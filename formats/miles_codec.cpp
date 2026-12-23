@@ -851,6 +851,29 @@ struct Pull
     }
 };
 thread_local Pull *Pull::active = nullptr;
+// Frames the source's packets hold. It can be fewer than the header declares.
+static std::uint64_t packet_frames(const View &data, std::uint32_t rate)
+{
+    const std::uint32_t full = rate < 22050 ? 480 : rate < 44100 ? 960 : 1920;
+    std::uint64_t total = 0;
+    for (std::size_t pos = 24 + 2 * std::size_t(data.u16(20)); pos < data.size();)
+    {
+        const auto sync = data.u16(pos);
+        std::uint32_t size = data.u16(pos + 2), held = full, header = 4;
+        if (size == 0xffff)
+        {
+            size = data.u16(pos + 4);
+            held = data.u16(pos + 6);
+            header = 8;
+        }
+        pos += header;
+        if (sync != 0x9999 || !size || size > data.size() - pos)
+            fail("source packet is invalid");
+        pos += size;
+        total += held;
+    }
+    return total;
+}
 AudioClip decode_streamed(const fs::path &codec_path, std::span<const std::uint8_t> bytes, const std::string &name)
 {
     using Info =
@@ -902,9 +925,11 @@ AudioClip decode_streamed(const fs::path &codec_path, std::span<const std::uint8
     out.sample_rate = rate;
     out.samples.reserve(std::size_t(frames) * channels);
     const auto *floats = static_cast<const float *>(block.data);
-    for (std::uint32_t done = 0; done < frames;)
+    // Asking the decoder for frames past the last packet never returns, so those stay silent.
+    const auto held = std::uint32_t(std::min<std::uint64_t>(frames, packet_frames(header, rate)));
+    for (std::uint32_t done = 0; done < held;)
     {
-        const auto want = std::min(request, frames - done);
+        const auto want = std::min(request, held - done);
         const auto count = reinterpret_cast<Next>(codec.table.notify)(
             nullptr, state.data, static_cast<float *>(block.data), want, &Pull::read);
         if (!count || count > want)
@@ -914,6 +939,7 @@ AudioClip decode_streamed(const fs::path &codec_path, std::span<const std::uint8
                 static_cast<std::int16_t>(std::clamp(std::lround(floats[i] * 32768.0f), -32768l, 32767l)));
         done += count;
     }
+    out.samples.resize(std::size_t(frames) * channels);
     out.warnings.push_back("Decoded with the game-owned BinkAudio decoder.");
     return out;
 }

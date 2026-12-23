@@ -2,7 +2,26 @@
 
 import ctypes as c
 from array import array
+import struct
 import wave
+
+
+def packet_frames(data, rate):
+    """Frames the source's packets hold. It can be fewer than the header declares."""
+    full = 480 if rate < 22050 else 960 if rate < 44100 else 1920
+    cursor = 24 + 2 * struct.unpack_from('<H', data, 20)[0]
+    total = 0
+    while cursor + 4 <= len(data):
+        sync, size = struct.unpack_from('<HH', data, cursor)
+        header, held = 4, full
+        if size == 0xFFFF and cursor + 8 <= len(data):
+            size, held = struct.unpack_from('<HH', data, cursor + 4)
+            header = 8
+        if sync != 0x9999 or not size or cursor + header + size > len(data):
+            raise ValueError(f'Titanfall 2 Bink packet at byte {cursor} is invalid.')
+        cursor += header + size
+        total += held
+    return total
 
 
 def decode(codec, table, data, target, frames, rate, channels, *, frame_limit):
@@ -57,7 +76,9 @@ def decode(codec, table, data, target, frames, rate, channels, *, frame_limit):
     block_frames = 1024
     output = c.create_string_buffer(block_frames * channels * 4 + 63)
     output_ptr = (c.addressof(output) + 63) & ~63
-    remaining = frame_limit
+    # Asking the decoder for frames past the last packet never returns, so those stay silent.
+    remaining = min(frame_limit, packet_frames(data, rate))
+    silent = frame_limit - remaining
     with wave.open(str(target), 'wb') as wav:
         wav.setparams((min(channels, 2), 2, rate, frame_limit, 'NONE', 'not compressed'))
         while remaining:
@@ -70,3 +91,4 @@ def decode(codec, table, data, target, frames, rate, channels, *, frame_limit):
             planes = [pcm[channel::channels] for channel in range(channels)]
             wav.writeframesraw(mix_planes(planes, count))
             remaining -= count
+        wav.writeframesraw(bytes(silent * min(channels, 2) * 2))

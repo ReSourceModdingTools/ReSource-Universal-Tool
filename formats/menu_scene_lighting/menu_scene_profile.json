@@ -1,0 +1,23 @@
+{
+  "schema": "resource-menu-scene-profile-v1",
+  "scene_reference": {
+    "classname": "info_target_clientside",
+    "script_name": "menu_scene_ref",
+    "angles": "0 -90 0",
+    "scale": "1",
+    "meaning": "Script entity the frontend scripts look up by script_name to place the menu camera/scene at the translated origin."
+  },
+  "environment_index_key": "lightEnvironmentIndex",
+  "volume_bounds_mins_key": "*trigger_bounds_mins",
+  "volume_plane_key_pattern": "\\*trigger_brush_(\\d+)_plane_(\\d+)",
+  "volume_strip_key_prefix": "*trigger_",
+  "spot_light_keys": ["_cone", "_inner_cone"],
+  "spot_light_keys_meaning": "A source light entity is a cone (spot) emitter when it carries every one of these keys; its classname is not consulted.",
+  "light_alias_prefix": "resource_tf2_menu_light_",
+  "light_alias_prefix_meaning": "script_name prefix of appended menu lights; the frontend scripts look them up by this prefix plus the light ordinal.",
+  "dormant_light": {
+    "radius": 2.0,
+    "clear_flags": ["realtime_shadow"],
+    "meaning": "Appended menu lights stay dormant until the menu opens; native setters restore the authored radius and shadow policy."
+  }
+}

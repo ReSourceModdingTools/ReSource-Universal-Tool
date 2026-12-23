@@ -1,0 +1,420 @@
+"""Porting boundary for the bundled native ReSource ReSearch.
+
+Uses the native CLI report contracts, not the historical reader protocol.
+Exports retain exact GUID ownership and hash-bound source versions. Validation
+checks structure and supported native payload readback, not GPU/game parity.
+The host is supplied by the Universal Tool, never by a saved external override.
+"""
+
+from pathlib import Path
+import collections
+import csv
+import json
+
+import port_packages as packages
+
+
+def _run(args, work, log, emit, cancel):
+    from research_argv import command
+
+    args = command(args, log.with_suffix('.argv.json'))
+    return packages.run_external(args, work, log, emit, cancel)
+
+
+def _json(path, schema):
+    if not path.is_file() or path.stat().st_size > 512 * 1024 * 1024:
+        raise ValueError('Missing or excessive ReSearch report: ' + str(path))
+    data = json.loads(path.read_text(encoding='utf-8-sig'))
+    if not isinstance(data, dict) or data.get('schema') != schema:
+        raise ValueError('Unexpected ReSearch report schema.')
+    return data
+
+
+def is_export_receipt(path):
+    try:
+        _json(path, 'resource-explorer-export-v1')
+    except (OSError, ValueError, RecursionError):
+        return False
+    return True
+
+
+def _inventory(host, inputs, work, emit, cancel):
+    path = work / 'inventory.json'
+    _run([host, 'list', *inputs, '--list', path], work, work / 'inventory.log', emit, cancel)
+    return _json(path, 'resource-explorer-inventory-v1')['assets']
+
+
+def _guid(value):
+    if isinstance(value, bool):
+        raise ValueError('Invalid selected asset GUID.')
+    number = int(value, 0) if isinstance(value, str) else int(value)
+    if not 0 < number <= 0xFFFFFFFFFFFFFFFF:
+        raise ValueError('Selected GUID is zero or out of range.')
+    return number
+
+
+def _evidence(exported, staged, published):
+    """Bind only type-correct primary files, never a model's rig companion."""
+    extensions = {
+        'shdr': '.msw',
+        'shds': '.msw',
+        'txtr': '.dds',
+        'matl': '.json',
+        'mdl_': '.rmdl',
+        'arig': '.rrig',
+        'aseq': '.rseq',
+        'stgs': '.json',
+        'stlt': '.json',
+        'dtbl': '.csv',
+        'txan': '.txan',
+        'anir': '.anir',
+    }
+
+    def inspect_asset(asset):
+        if asset.get('skipped'):
+            raise ValueError('ReSearch could not export a selected dependency: ' + asset.get('skipReason', 'unknown'))
+        extension = extensions.get(asset['type'])
+        records = []
+        if extension:
+            for name in asset['generated_files']:
+                source = (staged / name).resolve(strict=True)
+                if not source.is_relative_to(staged) or source.is_symlink():
+                    raise ValueError('ReSearch file ownership leaves its export directory.')
+                if source.suffix.lower() != extension:
+                    continue
+                key = str((published / source.relative_to(staged)).resolve())
+                metadata = dict(
+                    type=asset['type'], version=asset['version'], guid=asset['guid'], sha256=packages._sha256(source)
+                )
+                records.append((key, metadata, name))
+        return records
+
+    files = {}
+    for records in packages._map_io(inspect_asset, exported['assets']):
+        for key, metadata, name in records:
+            if key in files and files[key] != metadata:
+                raise ValueError('Conflicting source-version ownership for ' + name)
+            files[key] = metadata
+    return files
+
+
+def _name_selector(value):
+    if not isinstance(value, str) or not value.startswith('name:'):
+        raise ValueError('Expected an exact VPK name selector.')
+    name = value[5:].replace('\\', '/').casefold()
+    if (
+        not name
+        or name.startswith('/')
+        or ':' in name
+        or '..' in name.split('/')
+        or any(ord(ch) < 32 for ch in name)
+        or any(ch in name for ch in '*?,')
+    ):
+        raise ValueError('Unsafe or wildcard VPK asset name.')
+    return name
+
+
+def _extract_names(host, inputs, selectors, output_dir, emit, cancel, inventory):
+    """VPK assets have path identities; they do not have RPak GUIDs."""
+    if not inputs or any(p.suffix.casefold() != '.vpk' for p in inputs):
+        raise ValueError('Name selectors require explicitly supplied VPK packages.')
+    names = sorted({_name_selector(value) for value in selectors})
+    output = Path(output_dir).resolve()
+    if output.exists() and (not output.is_dir() or any(output.iterdir())):
+        raise ValueError('ReSearch extraction requires a fresh empty output directory.')
+    with packages._short_workspace() as work:
+        rows = inventory if inventory is not None else _inventory(host, inputs, work, emit, cancel)
+        routes = {}
+        selected = set(names)
+        for row in rows:
+            original = row.get('asset_name') or row.get('name', '')
+            route = original.replace('\\', '/').casefold()
+            if route in selected:
+                routes.setdefault(route, []).append(original)
+        args = [str(host), 'export', *map(str, inputs)]
+        for name in names:
+            if len(routes.get(name, ())) != 1:
+                raise ValueError('Requested VPK name is absent or ambiguous.')
+            args.extend(['--name-exact', routes[name][0]])
+        staged, receipt = work / 'export', work / 'export.json'
+        _run([*args, '--out', staged, '--report', receipt], work, work / 'export.log', emit, cancel)
+        report = _json(receipt, 'resource-explorer-export-v1')
+        actual = collections.Counter(asset['name'].replace('\\', '/').casefold() for asset in report['assets'])
+        if not report.get('passed') or actual != collections.Counter(names):
+            raise ValueError('ReSearch VPK export differs from the exact selected names.')
+        evidence = {}
+        for asset in report['assets']:
+            if asset.get('skipped') or not asset.get('generated_files'):
+                raise ValueError('ReSearch did not export a selected VPK asset.')
+            for name in asset['generated_files']:
+                file = (staged / name).resolve(strict=True)
+                if not file.is_relative_to(staged.resolve()) or file.is_symlink():
+                    raise ValueError('VPK file ownership leaves its export directory.')
+                evidence[str(output / file.relative_to(staged.resolve()))] = {
+                    'type': asset['type'],
+                    'version': asset['version'],
+                    'guid': None,
+                    'name': asset['name'],
+                    'sha256': packages._sha256(file),
+                }
+        reports = staged / '.port-reports'
+        reports.mkdir(exist_ok=True)
+        (reports / 'retriever-export.json').write_text(json.dumps(report, indent=2), encoding='utf-8')
+        (reports / 'exported-assets.json').write_text(
+            json.dumps(
+                {
+                    'schema': 'resource-port-export-v1',
+                    'assets': [{k: a[k] for k in ('guid', 'type', 'version', 'name')} for a in report['assets']],
+                },
+                indent=2,
+            ),
+            encoding='utf-8',
+        )
+        (reports / 'source-evidence.json').write_text(
+            json.dumps({'schema': 'resource-port-source-evidence-v1', 'files': evidence}, indent=2), encoding='utf-8'
+        )
+        if packages._cancelled(cancel):
+            raise RuntimeError('Port cancelled.')
+        created = packages._publish_tree(staged, output)
+        try:
+            packages.load_source_evidence(output)
+        except Exception:
+            for file in created:
+                file.unlink(missing_ok=True)
+            raise
+    return output
+
+
+def extract(host, inputs, guids, output_dir, emit=None, cancel=None, inventory=None, *, graph=None):
+    inputs = [Path(p).resolve(strict=True) for p in inputs]
+    guids = list(guids)
+    if any(isinstance(value, str) and value.startswith('name:') for value in guids):
+        return _extract_names(host, inputs, guids, output_dir, emit, cancel, inventory)
+    values = sorted({_guid(g) for g in guids})
+    if not inputs or not values or any(not p.is_file() for p in inputs):
+        raise ValueError('Choose source packages and at least one exact GUID.')
+    output = Path(output_dir).resolve()
+    if output.exists() and (not output.is_dir() or any(output.iterdir())):
+        raise ValueError('ReSearch extraction requires a fresh empty output directory.')
+    # One inventory load and one export load for the whole dependency closure.
+    # Bound CreateProcess arguments explicitly instead of silently truncating.
+    args = [str(host), 'export', *map(str, inputs), '--with-dependencies']
+    for value in values:
+        args.extend(['--guid', f'0x{value:016x}'])
+    with packages._short_workspace() as work:
+        rows = _inventory(host, inputs, work, emit, cancel)
+        seen = collections.Counter(_guid(r['guid']) for r in rows if r.get('guid'))
+        if any(seen[g] != 1 for g in values):
+            raise ValueError('A requested GUID is absent or ambiguous in the supplied packages.')
+        lookup = {}
+        for row in rows:
+            if row.get('guid'):
+                lookup.setdefault(_guid(row['guid']), row)
+        if graph is not None:
+            graph.update(lookup)
+        available, missing, pending = set(), set(), list(values)
+        while pending:
+            value = pending.pop()
+            if value in available or value in missing:
+                continue
+            if value not in lookup:
+                missing.add(value)
+                continue
+            available.add(value)
+            pending.extend(
+                _guid(d)
+                for d in lookup[value]['dependencies']
+                if isinstance(d, str) and d.lower().startswith('0x') and int(d, 16)
+            )
+        if missing:
+            # Native strict closure export correctly refuses unresolved references.
+            # Offline template inspection can still export the available bytes:
+            # select that exact available graph, retain every unresolved GUID in
+            # its receipt, and let conversion preflight require actual inputs.
+            # This does not mark the missing references verified or fabricate them.
+            args = [str(host), 'export', *map(str, inputs)]
+            for value in sorted(available):
+                args.extend(['--guid', f'0x{value:016x}'])
+
+            packages._emit(
+                emit, f'ReSearch retained {len(missing)} unresolved external references in its export receipt.'
+            )
+        staged, receipt = work / 'export', work / 'export.json'
+        _run([*args, '--out', staged, '--report', receipt], work, work / 'export.log', emit, cancel)
+        report = _json(receipt, 'resource-explorer-export-v1')
+        actual = {_guid(a['guid']) for a in report['assets'] if a.get('guid')}
+        if not report.get('passed') or not set(values).issubset(actual):
+            raise ValueError('ReSearch export omitted a selected GUID.')
+        if not report.get('files'):
+            raise ValueError('ReSearch produced no exported files.')
+        report['unresolvedDependencyGuids'] = [f'0x{value:016x}' for value in sorted(missing)]
+        report['dependencyClosureComplete'] = not missing
+        from research_interchange import normalize_materials, normalize_textures
+
+        report['materialInterchange'] = normalize_materials(staged, report['assets'])
+        report['textureInterchange'] = normalize_textures(staged, report['assets'])
+        evidence = _evidence(report, staged.resolve(), output)
+        reports = staged / '.port-reports'
+        reports.mkdir(exist_ok=True)
+        (reports / 'retriever-export.json').write_text(json.dumps(report, indent=2), encoding='utf-8')
+        # Existing authored rig/model ownership validators use this strict,
+        # reader-independent four-field contract. Preserve it without copying
+        # the old reader's exporter or guessing generated-file ownership.
+        ownership = {
+            'schema': 'resource-port-export-v1',
+            'assets': [{key: asset[key] for key in ('guid', 'type', 'version', 'name')} for asset in report['assets']],
+        }
+        (reports / 'exported-assets.json').write_text(json.dumps(ownership, indent=2), encoding='utf-8')
+        (reports / 'source-evidence.json').write_text(
+            json.dumps({'schema': 'resource-port-source-evidence-v1', 'files': evidence}, indent=2), encoding='utf-8'
+        )
+        if packages._cancelled(cancel):
+            raise RuntimeError('Port cancelled.')
+        created = packages._publish_tree(staged, output)
+        try:
+            packages.load_source_evidence(output)
+        except Exception:
+            for path in created:
+                path.unlink(missing_ok=True)
+            raise
+    packages._emit(emit, f'ReSource ReSearch exported {len(values)} selected assets and their available dependencies.')
+    return output
+
+
+def validate(host, rpak, report_dir, expected_assets=None, emit=None, cancel=None):
+    rpak = Path(rpak).resolve(strict=True)
+    destination = Path(report_dir).resolve()
+    report = packages.inspect_rpak(rpak)
+    for reference in report['stream_files']:
+        companion = rpak.parent / Path(reference.replace('\\', '/')).name
+        if not companion.is_file() or companion.stat().st_size < 4104:
+            raise ValueError('Missing or truncated companion STARPAK: ' + str(companion))
+    with packages._short_workspace() as work:
+        rows = _inventory(host, [rpak], work, emit, cancel)
+        log = packages.run_external(
+            [host, 'validate', rpak, '--payloads'], work, work / 'retriever-validation.log', emit, cancel
+        )
+        native = json.loads(log)
+        if (
+            native.get('schema') != 'resource-explorer-validation-v1'
+            or not native.get('passed')
+            or not native.get('assets')
+            or native.get('assetPayloadsChecked') != native['assets']
+        ):
+            destination.mkdir(parents=True, exist_ok=True)
+            failure = destination / 'retriever-payload-failure.json'
+            native['unsupportedInventory'] = [row for row in rows if not row.get('nativeExport')]
+            failure.write_text(json.dumps(native, indent=2), encoding='utf-8')
+            raise ValueError(
+                'ReSearch could not read back every packed asset payload; '
+                'validation remains incomplete. Details: ' + str(failure)
+            )
+        if report['asset_count'] is not None and len(rows) != report['asset_count']:
+            raise ValueError('ReSearch inventory count differs from the RPAK asset table.')
+        if expected_assets is not None:
+            if isinstance(expected_assets, dict):
+                expected, explicit = packages.expected_asset_graph(expected_assets)
+                actual = {_guid(row['guid']): row['type'] for row in rows}
+                if len(actual) != len(rows) or actual != expected:
+                    raise ValueError('Packed GUIDs or types differ from the manifest and automatically added assets.')
+                report.update(declared_assets=explicit, **packages.implicit_asset_counts(expected_assets, expected))
+            else:
+                expected = list(expected_assets)
+                if len(rows) != len(expected):
+                    raise ValueError('Packed asset count differs from the manifest.')
+                if all(isinstance(a, dict) and '_type' in a for a in expected):
+                    if collections.Counter(a['_type'] for a in expected) != collections.Counter(
+                        a['type'] for a in rows
+                    ):
+                        raise ValueError('Packed asset types differ from the manifest.')
+            profiles = packages.asset_inspection.asset_versions(report['version'])
+            for asset in report['assets']:
+                if asset['type'] in profiles and asset['version'] != profiles[asset['type']]:
+                    raise ValueError('Packed version differs from the selected schema: ' + asset['type'])
+        with (work / 'inventory.csv').open('w', encoding='utf-8', newline='') as stream:
+            writer = csv.writer(stream)
+            writer.writerow(['type', 'guid', 'file_name', 'asset_name'])
+            writer.writerows([a['type'], a['guid'], rpak.name, a['name']] for a in rows)
+        local = {a['guid'] for a in rows}
+        unresolved = []
+        with (work / 'dependencies.csv').open('w', encoding='utf-8', newline='') as stream:
+            writer = csv.writer(stream)
+            for row in rows:
+                missing = [d for d in row['dependencies'] if d not in local]
+                writer.writerow([row['name'], *[d + ('*' if d not in local else '') for d in row['dependencies']]])
+                if missing:
+                    unresolved.append(','.join([row['name'], *missing]))
+        report.update(
+            valid=True,
+            inventory=str(destination / 'inventory.csv'),
+            assets_loaded=len(rows),
+            dependency_report=str(destination / 'dependencies.csv'),
+            external_references=unresolved,
+            verifier='ReSource ReSearch',
+            scope=native['scope'],
+            gpuVisualParityChecked=False,
+            warning='Native payload readback does not prove typed semantic or in-game visual parity; external '
+                'dependencies need matching target packages.',
+        )
+        (work / 'package-validation.json').write_text(json.dumps(report, indent=2), encoding='utf-8')
+        packages._publish_tree(work, destination)
+    packages._emit(emit, f'ReSource ReSearch read back {len(rows)} packed asset payloads.')
+    return report
+
+
+def extract_template_graphs(host, inputs, selections, emit=None, cancel=None):
+    """Export a GUID union once, then retain only each template's own dependencies."""
+    import shutil
+
+    graph = {}
+    with packages._short_workspace() as work:
+        shared = extract(host, inputs, selections, work / 'union', emit, cancel, graph=graph)
+        evidence = packages.load_source_evidence(shared)
+        by_guid = {}
+        for raw, meta in evidence.items():
+            by_guid.setdefault(_guid(meta['guid']), []).append((Path(raw), meta))
+        for guid, destination in selections.items():
+            pending, visited, files = [_guid(guid)], set(), {}
+            while pending:
+                current = pending.pop()
+                if current in visited or current not in graph:
+                    continue
+                visited.add(current)
+                pending.extend(
+                    _guid(d)
+                    for d in graph[current]['dependencies']
+                    if isinstance(d, str) and d.lower().startswith('0x') and int(d, 16)
+                )
+                for source, meta in by_guid.get(current, ()):
+                    target = destination / source.relative_to(shared)
+                    target.parent.mkdir(parents=True, exist_ok=True)
+                    files[str(target)] = meta
+                    for member in (source, source.with_suffix('.uber'), source.with_suffix('.json')):
+                        if member.is_file():
+                            shutil.copyfile(member, target.with_suffix(member.suffix))
+            reports = destination / '.port-reports'
+            reports.mkdir(parents=True, exist_ok=True)
+            (reports / 'source-evidence.json').write_text(
+                json.dumps(dict(schema='resource-port-source-evidence-v1', files=files)), encoding='utf-8'
+            )
+
+
+def install(host):
+    """Install native contracts for this worker; preserve legacy call signatures."""
+    host = Path(host).resolve()
+    packages.extract_template_graphs = lambda inputs, selections, emit, cancel: extract_template_graphs(
+        host, inputs, selections, emit, cancel
+    )
+    packages.validate_package = (
+        lambda rpak, _reader, report_dir, expected_assets=None, emit=None, cancel=None: validate(
+            host, rpak, report_dir, expected_assets, emit, cancel
+        )
+    )
+    packages.extract_selection = lambda _reader, inputs, guid, output_dir, emit=None, cancel=None: extract(
+        host, inputs, [guid], output_dir, emit, cancel
+    )
+    packages.extract_selections = (
+        lambda _reader, inputs, guids, output_dir, emit=None, cancel=None, inventory=None: extract(
+            host, inputs, guids, output_dir, emit, cancel, inventory
+        )
+    )

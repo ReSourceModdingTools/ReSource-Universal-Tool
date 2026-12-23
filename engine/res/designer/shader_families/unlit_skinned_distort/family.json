@@ -1,0 +1,22 @@
+{
+  "schema": "resource-shader-family-v1",
+  "id": "unlit_skinned_distort",
+  "label": "Unlit emissive with normals, animated (skinned)",
+  "material_type": "sknp",
+  "skeleton": "../unlit_skinned/pixel.hlsl",
+  "defines": {
+    "RESOURCE_UNLIT_EMISSIVE": "1",
+    "RESOURCE_UNLIT_EMISSIVE_DISTORT": "1"
+  },
+  "vertex": "../../../../../modules/porting/shader_tool/converter-prototype/skinned-color-validation/skinned-color-vs.hlsl",
+  "vertex_defines": {
+    "RESOURCE_SKIN_VARIABLE_WEIGHTS": "1",
+    "RESOURCE_SKIN_HOLOGRAM": "1"
+  },
+  "reference_hint": "uberUnlitAoCavEmitEmulEefUvd1Uv1sUv1dUv1atUv2atUV4000012003Samp222222222_skn",
+  "surface_outputs": [
+    "albedo",
+    "ao",
+    "emissive"
+  ]
+}

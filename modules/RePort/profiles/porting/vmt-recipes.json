@@ -1,0 +1,224 @@
+{
+  "schema": "resource-vmt-recipe-registry-v1",
+  "meaning": "Source VMT -> Apex material recipe selection. Each recipe's 'match' is a predicate over the parsed VMT's own data (shader, parameter values, proxies, blocks) and the draw context (draw_family, runtime_proxy_contract). Conversion logic lives in the port_vmt_* handlers; which recipe applies is decided here. Loaded by modules/RePort/porting/vmt_recipe_registry.py. Predicates: all/any/not, shader, shader_in, has, value+equals/casefold_equals (optional default), proxies_nonempty, any_proxy{name,key,in_list}, all_proxies_named, keys_subset_of, no_other_blocks, context+in/equals.",
+  "lists": {
+    "damage_arrow_callbacks": {
+      "_doc": "entityscript callback -> VMT parameter it drives (damage-arrow runtime binding).",
+      "items": [
+        [
+          "VMTCallback_DamageArrowAlpha",
+          "$alpha"
+        ],
+        [
+          "VMTCallback_DamageArrowFlash",
+          "$layercolor1"
+        ]
+      ]
+    },
+    "additive_scroll_keys": {
+      "_doc": "Parameters admitted by the additive two-layer scrolling float-COLOR0 route.",
+      "items": [
+        "$nodecal",
+        "$allowoverbright",
+        "$additive",
+        "$vertexalpha",
+        "$vertexcolor",
+        "$model",
+        "$translucent",
+        "$nocull",
+        "$color2",
+        "$basetexture",
+        "$texture2",
+        "$addlayers",
+        "$surfaceprop"
+      ]
+    }
+  },
+  "recipes": {
+    "basic-as-unlittwotexture": {
+      "_doc": "Basic with godray, or proxy-driven additive: rewritten as single-texture UnlitTwoTexture ($texture2 = $basetexture).",
+      "match": {
+        "all": [
+          {
+            "shader": "basic"
+          },
+          {
+            "has": "$basetexture"
+          },
+          {
+            "any": [
+              {
+                "value": "$godray",
+                "equals": "1"
+              },
+              {
+                "all": [
+                  {
+                    "proxies_nonempty": true
+                  },
+                  {
+                    "value": "$additive",
+                    "equals": "1"
+                  }
+                ]
+              }
+            ]
+          }
+        ]
+      },
+      "rewrite": {
+        "_doc": "Parsed VMT after the match: new shader, flags, and parameters copied from existing ones (target <- source).",
+        "shader": "unlittwotexture",
+        "flags": {
+          "single_texture": true
+        },
+        "copy": {
+          "$texture2": "$basetexture"
+        }
+      }
+    },
+    "camera-monitor": {
+      "_doc": "Base texture bound to the engine camera render target.",
+      "match": {
+        "all": [
+          {
+            "shader": "unlittwotexture"
+          },
+          {
+            "value": "$basetexture",
+            "casefold_equals": "_rt_camera"
+          }
+        ]
+      },
+      "runtime_base_texture": true
+    },
+    "vgui-builtin-white": {
+      "_doc": "Screen-space square layer over the engine built-in white texture.",
+      "match": {
+        "all": [
+          {
+            "shader": "unlittwotexture"
+          },
+          {
+            "value": "$basetexture",
+            "casefold_equals": "white"
+          },
+          {
+            "value": "$screenspacecoordssquare2",
+            "equals": "1"
+          }
+        ]
+      },
+      "runtime_base_texture": true
+    },
+    "projected-impact": {
+      "_doc": "Second-pass decal projection.",
+      "match": {
+        "all": [
+          {
+            "shader": "unlittwotexture"
+          },
+          {
+            "has": "$decalsecondpass"
+          }
+        ]
+      }
+    },
+    "damage-arrow": {
+      "_doc": "entityscript proxies calling a damage-arrow callback.",
+      "match": {
+        "all": [
+          {
+            "shader": "unlittwotexture"
+          },
+          {
+            "any_proxy": {
+              "name": "entityscript",
+              "key": "scriptfuncname",
+              "in_list": "damage_arrow_callbacks"
+            }
+          }
+        ]
+      }
+    },
+    "bound-proxies": {
+      "_doc": "Runtime proxy contract bindings are only defined for UnlitTwoTexture.",
+      "match": {
+        "shader": "unlittwotexture"
+      }
+    },
+    "opaque-rigid-two-layer": {
+      "_doc": "Opaque UnlitTwoTexture on rigid draws.",
+      "match": {
+        "all": [
+          {
+            "context": "draw_family",
+            "in": [
+              "rgdp",
+              "rgdc"
+            ]
+          },
+          {
+            "shader": "unlittwotexture"
+          },
+          {
+            "value": "$godray",
+            "default": "0",
+            "equals": "0"
+          },
+          {
+            "value": "$translucent",
+            "default": "0",
+            "equals": "0"
+          }
+        ]
+      }
+    },
+    "additive-scroll-float": {
+      "_doc": "Additive two-layer texture-scroll model on float COLOR0 rigid draws (parameter checks on the derived profile stay in code).",
+      "match": {
+        "all": [
+          {
+            "context": "draw_family",
+            "equals": "rgdc"
+          },
+          {
+            "context": "vertex_color_stream",
+            "equals": true
+          },
+          {
+            "shader": "unlittwotexture"
+          },
+          {
+            "value": "$model",
+            "equals": "1"
+          },
+          {
+            "keys_subset_of": "additive_scroll_keys"
+          },
+          {
+            "proxies_nonempty": true
+          },
+          {
+            "all_proxies_named": [
+              "texturescroll"
+            ]
+          }
+        ]
+      }
+    },
+    "depth-edge": {
+      "_doc": "Flat UnlitTwoTexture depth-outline material.",
+      "match": {
+        "all": [
+          {
+            "shader": "unlittwotexture"
+          },
+          {
+            "no_other_blocks": true
+          }
+        ]
+      }
+    }
+  }
+}

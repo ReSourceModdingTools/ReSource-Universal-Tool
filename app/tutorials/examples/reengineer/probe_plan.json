@@ -1,0 +1,10 @@
+[
+  {
+    "module": "lantern.exe",
+    "sha256": "2e4589aa40e3eaa00c780e6e704a90ecc85b83ed7df405135cf9c632a0e6de03",
+    "rva": "0x1200",
+    "label": "brightness changes",
+    "kind": "execute",
+    "size": 1
+  }
+]

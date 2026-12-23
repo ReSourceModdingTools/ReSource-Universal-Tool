@@ -1,0 +1,79 @@
+{
+  "schema": "resource-s3-atlas-limit-profile-v1",
+  "sha256": "40e5bc721cd50341dfce0e7d32419f21d722d56ac2f46f00c83e08f4c1d3955f",
+  "imageBase": "0x140000000",
+  "oldCapacity": 8192,
+  "newCapacity": 32768,
+  "oldInlineBase": "0xf0000",
+  "newInlineBase": "0x100000",
+  "patches": [
+    {
+      "rva": "0x2f4d17",
+      "before": "8d8800000f00",
+      "after": "8d8800001000",
+      "meaning": "Inline-image UTF-8 producer: relocate to Plane 16 private-use range"
+    },
+    {
+      "rva": "0x2f547a",
+      "before": "8d830000f1ff",
+      "after": "8d830000f0ff",
+      "meaning": "Inline-image consumer: subtract relocated code point base"
+    },
+    {
+      "rva": "0x2f5eea",
+      "before": "8d830000f1ff",
+      "after": "8d830000f0ff",
+      "meaning": "Inline-image consumer: subtract relocated code point base"
+    },
+    {
+      "rva": "0x2f9365",
+      "before": "8d830000f1ff",
+      "after": "8d830000f0ff",
+      "meaning": "Inline-image consumer: subtract relocated code point base"
+    },
+    {
+      "rva": "0x2f5480",
+      "before": "3d00200000",
+      "after": "3d00800000",
+      "meaning": "Inline-image consumer: widened range check"
+    },
+    {
+      "rva": "0x2f5ef0",
+      "before": "3d00200000",
+      "after": "3d00800000",
+      "meaning": "Inline-image consumer: widened range check"
+    },
+    {
+      "rva": "0x2f936b",
+      "before": "3d00200000",
+      "after": "3d00800000",
+      "meaning": "Inline-image consumer: widened range check"
+    },
+    {
+      "rva": "0x2f5492",
+      "before": "0fb684d9060088ff",
+      "after": "0fb684d9060080ff",
+      "meaning": "Text measurement: relocated image-table indexing"
+    },
+    {
+      "rva": "0x2f549a",
+      "before": "4c0fbf8cd9040088ff",
+      "after": "4c0fbf8cd9040080ff",
+      "meaning": "Text measurement: relocated image-table indexing"
+    },
+    {
+      "rva": "0x2f8156",
+      "before": "4c8d9198f2030c",
+      "after": "4c8b91a0f2050c",
+      "meaning": "Replace direct static image-buffer address with dynamic registry pointer load"
+    },
+    {
+      "rva": "0x2f977e",
+      "before": "4d8dab98f2030c",
+      "after": "4d8baba0f2050c",
+      "meaning": "Replace direct static image-buffer address with dynamic registry pointer load"
+    }
+  ],
+  "uiInitRva": "0x2f4010",
+  "uiInitPrologue": "48895c240848896c2410"
+}

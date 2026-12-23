@@ -1,0 +1,38 @@
+{
+  "format": "resource-text-file-kinds-v1",
+  "about": "Text file kinds of a game or mod folder. A path pattern is matched on the end of the path from any folder boundary; * stays inside one folder, ** crosses folders. Every criterion of a rule must hold. first_token is the first word after comments. The most specific rule wins, then the earlier entry.",
+  "probe_bytes": 4096,
+  "languages": [
+    {"id": "plain"},
+    {"id": "squirrel", "line_comments": ["//", "#"], "block_comments": [["/*", "*/"]], "quotes": ["\"", "'"], "compiled": true},
+    {"id": "keyvalues", "line_comments": ["//"], "block_comments": [["/*", "*/"]], "block_comments_optional": true, "quotes": ["\""], "escapes": "either", "pairs": ["{}"], "structured": true},
+    {"id": "rson", "line_comments": ["//"], "block_comments": [["/*", "*/"]], "block_comments_optional": true, "quotes": ["\""], "escapes": "either", "pairs": ["{}", "[]"], "structured": true},
+    {"id": "json", "quotes": ["\""], "escapes": "always", "pairs": ["{}", "[]"], "structured": true},
+    {"id": "cfg", "line_comments": ["//"], "quotes": ["\""], "escapes": "never"}
+  ],
+  "fallback": {"text": "text", "binary": "binary"},
+  "kinds": [
+    {"id": "script", "label": "Scripts", "language": "squirrel", "compile": true, "match": [{"extensions": [".nut", ".gnut"]}]},
+    {"id": "rson", "label": "RSON", "language": "rson", "compile": true, "match": [{"extensions": [".rson"]}]},
+    {"id": "playlist", "label": "Playlists", "language": "keyvalues", "match": [{"paths": ["playlists*.txt"]}, {"extensions": [".txt"], "first_token": ["playlists"]}]},
+    {"id": "weapon", "label": "Weapon settings", "language": "keyvalues", "editor": "rearmory", "match": [{"paths": ["scripts/weapons/*.txt"]}, {"extensions": [".txt"], "first_token": ["WeaponData"]}]},
+    {"id": "impact", "label": "Impact tables", "language": "keyvalues", "match": [{"paths": ["scripts/impacts/*.txt"]}, {"extensions": [".txt"], "first_token": ["ImpactTable"]}]},
+    {"id": "ai_settings", "label": "AI settings", "language": "keyvalues", "match": [{"paths": ["scripts/aisettings/*.txt"]}]},
+    {"id": "ai_behavior", "label": "AI behavior", "language": "keyvalues", "match": [{"paths": ["scripts/aibehavior/*.txt"]}]},
+    {"id": "turret", "label": "Turret settings", "language": "keyvalues", "match": [{"paths": ["scripts/turrets/*.txt"]}]},
+    {"id": "damage", "label": "Damage definitions", "language": "keyvalues", "match": [{"paths": ["scripts/damage/*.txt"]}, {"extensions": [".txt"], "first_token": ["DamageDefs"]}]},
+    {"id": "soundscape", "label": "Sound scripts", "language": "keyvalues", "match": [{"paths": ["scripts/audio/*.txt"]}]},
+    {"id": "localization", "label": "Localization", "language": "keyvalues", "editor": "relocalize", "match": [{"paths": ["resource/localization/**/*.txt"]}, {"extensions": [".txt"], "first_token": ["lang"]}]},
+    {"id": "datatable", "label": "Data tables", "language": "plain", "match": [{"paths": ["datatable/**/*.csv"]}, {"extensions": [".csv"]}]},
+    {"id": "level", "label": "Level settings", "language": "keyvalues", "match": [{"paths": ["scripts/levels/settings/*.kv"]}, {"extensions": [".kv"], "first_token": ["LevelSet"]}]},
+    {"id": "ui", "label": "UI layouts", "language": "keyvalues", "match": [{"extensions": [".res", ".menu"]}]},
+    {"id": "cfg", "label": "Configs", "language": "cfg", "editor": "cfg", "match": [{"extensions": [".cfg"]}]},
+    {"id": "mod", "label": "Mod manifests", "language": "keyvalues", "match": [{"extensions": [".vdf"]}]},
+    {"id": "material", "label": "Materials", "language": "keyvalues", "match": [{"extensions": [".vmt"]}]},
+    {"id": "keyvalues", "label": "Other KeyValues", "language": "keyvalues", "match": [{"extensions": [".kv"]}]},
+    {"id": "json", "label": "JSON", "language": "json", "match": [{"extensions": [".json"]}]},
+    {"id": "encrypted", "label": "Encrypted KeyValues", "language": "plain", "binary": true, "match": [{"extensions": [".ekv"]}]},
+    {"id": "text", "label": "Other text", "language": "plain", "match": []},
+    {"id": "binary", "label": "Binary", "language": "plain", "binary": true, "match": []}
+  ]
+}

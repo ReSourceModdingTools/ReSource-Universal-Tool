@@ -1,0 +1,26 @@
+{
+  "schema": "resource-entity-partitions-v1",
+  "meaning": "Which .ent partition (maps/<map>_<part>.ent, or the BSP entity lump for 'entities') an entity with no declared _resource_entity_partition is written to. The S3 loader opens every declared partition regardless of class, so this is authoring policy taken from the stock .ent census. Rules are tried in order; the first match wins. Audio classes from the audio entity schema go to audioPartition before any rule.",
+  "audioPartition": "snd",
+  "outputField": {
+    "max_bytes": 255,
+    "meaning": "Longest comma/escape-separated entity output field the S3 output parser copies into its 256-byte field buffer (255 bytes plus NUL)."
+  },
+  "staticProps": {"meaning": "Classes the compiler bakes into the sprp static-prop dictionary instead of the entity stream.", "exact": ["prop_static"]},
+  "compileOnly": {"meaning": "Authoring and bake inputs (brush grouping, NavMesh shaping, AIN script nodes, reflection volumes, texture streaming hints) consumed by the compiler and never written to the runtime entity stream.", "exact": ["func_group", "rb_nav_exclusion", "rb_nav_jump", "rb_ain_script", "rb_npc_area", "rb_npc_squad_cycle", "envmap_volume", "stream_hint_point"]},
+  "scriptClasses": {
+    "meaning": "Classes created and driven by level scripts (script entity picker, script partition).",
+    "exact": ["point_template", "point_template_droppod"],
+    "prefix": ["script_", "logic_", "filter_"]
+  },
+  "rules": [
+    {"partition": "script", "prefix": ["trigger_"], "meaning": "Trigger submodels stay in sidecars covered by validate_trigger_sidecars; the client factory dispatches on classname."},
+    {"partition": "entities", "exact": ["info_lightprobe"], "meaning": "Stock BSPs keep these in the entity lump."},
+    {"partition": "env", "prefix": ["light", "color", "fog", "env", "sky"]},
+    {"partition": "fx", "prefix": ["info_particle"]},
+    {"partition": "script", "scriptClasses": true, "exact": ["assault_assaultpoint", "func_brush", "func_brush_lightweight", "prop_door"], "prefix": ["info_target", "prop_dynamic", "zipline"]},
+    {"partition": "snd", "prefix": ["ambient_generic", "soundscape_"]},
+    {"partition": "spawn", "prefix": ["info_"]}
+  ],
+  "fallback": "entities"
+}

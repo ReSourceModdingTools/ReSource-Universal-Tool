@@ -1,0 +1,19 @@
+{
+  "runStatus": "running",
+  "knownFunctions": 8,
+  "recoveredBodies": 3,
+  "findings": 0,
+  "staleFindings": 0,
+  "jobs": [
+    {
+      "binary": "lantern.exe",
+      "status": "running",
+      "stage": "decompile",
+      "fraction": 0.4
+    },
+    {
+      "binary": "lantern_lights.dll",
+      "status": "queued"
+    }
+  ]
+}

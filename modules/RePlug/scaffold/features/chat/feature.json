@@ -1,0 +1,9 @@
+{
+ "format": "resource-plugin-feature-v1",
+ "id": "chat",
+ "label": "Chat messages",
+ "about": "Reads each chat message on the server and can block it",
+ "needs": [],
+ "files": ["chat.cpp"],
+ "load": "chat_load"
+}

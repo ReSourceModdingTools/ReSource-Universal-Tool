@@ -1,0 +1,218 @@
+// Self-test family "efct-edit": one focused round trip (schema field write/read, pack JSON,
+// standalone RPak8 write -> open_rpak -> inspect_efct equality, compile_efct).
+#include "formats/efct_edit.hpp"
+#include "modules/ReIgnite/efct_rpak_patch.hpp"
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#include <windows.h>
+#include <cstdlib>
+#include <fstream>
+#include <optional>
+
+namespace rsr::efct_edit
+{
+namespace
+{
+void check(bool value, const std::string &what)
+{
+    if (!value)
+        throw Error("efct-edit: " + what);
+}
+const FieldSchema &field(const std::vector<FieldSchema> &fields, std::string_view name)
+{
+    for (const auto &f : fields)
+        if (f.name == name)
+            return f;
+    throw Error("efct-edit: schema field missing: " + std::string(name));
+}
+// Header bytes the writer owns (pointers, string blocks, counts) are excluded from equality.
+Bytes canonical_header(Bytes h)
+{
+    h.resize(0x140);
+    for (auto [at, n] : {std::pair{0x00, 8}, {0x18, 0x20}, {0x40, 0x20}, {0x80, 0x20}})
+        std::fill_n(h.begin() + at, n, std::uint8_t(0));
+    return h;
+}
+void same(const EfctDefinition &a, const EfctDefinition &b, bool exact_header, const std::string &stage)
+{
+    check(a.name == b.name && a.guid == b.guid && a.elements.size() == b.elements.size(),
+          stage + ": effect identity/element count");
+    for (std::size_t i = 0; i < a.elements.size(); ++i)
+    {
+        const auto &x = a.elements[i];
+        const auto &y = b.elements[i];
+        check(x.name == y.name && x.material == y.material && x.maximum_particles == y.maximum_particles,
+              stage + ": element " + x.name);
+        check(exact_header ? x.header == y.header : canonical_header(x.header) == canonical_header(y.header),
+              stage + ": header bytes of " + x.name);
+        check(x.children.size() == y.children.size(), stage + ": child count");
+        for (std::size_t c = 0; c < x.children.size(); ++c)
+            check(x.children[c].time == y.children[c].time && x.children[c].flags == y.children[c].flags &&
+                      x.children[c].index == y.children[c].index,
+                  stage + ": child link");
+        for (int g = 0; g < 6; ++g)
+        {
+            check(x.groups[g].size() == y.groups[g].size(), stage + ": operator count");
+            for (std::size_t j = 0; j < x.groups[g].size(); ++j)
+            {
+                const auto &p = x.groups[g][j];
+                const auto &q = y.groups[g][j];
+                check(p.name == q.name && p.prefix == q.prefix && p.payload == q.payload &&
+                          p.payload_strings == q.payload_strings,
+                      stage + ": operator " + p.name);
+            }
+        }
+    }
+}
+void round_trip(const EfctDefinition &source)
+{
+    const auto back = from_pack_json(to_pack_json(std::span(&source, 1)));
+    check(back.size() == 1, "pack JSON effect count");
+    same(source, back[0], true, "pack JSON");
+    const auto bytes = write_rpak(std::span(&source, 1));
+    const auto file = std::filesystem::temp_directory_path() /
+                      ("rut_efct_edit_selftest_" + std::to_string(GetCurrentProcessId()) + ".rpak");
+    {
+        std::ofstream out(file, std::ios::binary | std::ios::trunc);
+        out.write(reinterpret_cast<const char *>(bytes.data()), std::streamsize(bytes.size()));
+        check(bool(out), "temp RPak write");
+    }
+    std::optional<EfctDefinition> inspected;
+    std::string error;
+    try
+    {
+        const auto package = open_rpak(file);
+        check(package.assets.size() == 1 && package.assets[0].type == "efct", "written RPak asset table");
+        inspected = inspect_efct(package, package.assets[0]);
+    }
+    catch (const std::exception &e)
+    {
+        error = e.what();
+    }
+    std::error_code ignored;
+    std::filesystem::remove(file, ignored);
+    check(error.empty(), "written RPak did not load: " + error);
+    auto expected = source;
+    normalize_for_pack(expected);
+    same(expected, *inspected, false, "RPak round trip");
+    const auto compiled = compile_efct(*inspected);
+    check(bool(compiled.program), "compile_efct rejected the round-tripped effect: " + compiled.blocker);
+}
+std::optional<EfctDefinition> corpus_effect()
+{
+    std::filesystem::path path;
+    auto env = [](const wchar_t *name) -> std::wstring {
+        wchar_t buffer[32768];
+        const auto n = GetEnvironmentVariableW(name, buffer, 32768);
+        return n && n < 32768 ? std::wstring(buffer, n) : std::wstring();
+    };
+    if (auto corpus = env(L"RUT_EFCT_CORPUS"); !corpus.empty())
+        path = corpus;
+    else if (auto local = env(L"LOCALAPPDATA"); !local.empty())
+        path = std::filesystem::path(local) / "Programs/R5VLibrary/DEVSDKBUILD/paks/Win64/effects.rpak";
+    std::error_code e;
+    if (path.empty() || !std::filesystem::is_regular_file(path, e))
+        return std::nullopt;
+    const auto package = open_rpak(path);
+    std::size_t tried = 0;
+    for (const auto &a : package.assets)
+    {
+        if (a.type != "efct")
+            continue;
+        if (++tried > 400)
+            break;
+        try
+        {
+            auto d = inspect_efct(package, a);
+            bool decal = false;
+            for (const auto &el : d.elements)
+                for (const auto &g : el.groups)
+                    for (const auto &op : g)
+                        decal |= !op.payload_strings.empty();
+            if (d.elements.size() > 1 && !decal && compile_efct(d).program)
+                return d;
+        }
+        catch (const std::exception &)
+        {
+        }
+    }
+    return std::nullopt;
+}
+}
+
+void test_efct_edit()
+{
+    const auto &schema = Schema::get();
+    check(schema.operators.size() >= 150 && schema.header_fields().size() >= 70 && !schema.prefix_fields().empty(),
+          "schema profiles loaded");
+    check(schema.loads_in_engine("Lifetime Random", 0) && !schema.loads_in_engine("Lifetime Random", 2),
+          "native class registry gate");
+
+    auto d = make_definition("rut_selftest/efct_edit");
+    auto add = [&](EfctElement &e, const char *name, int g) -> EfctOperator & {
+        const auto *s = schema.find(name, g);
+        check(s != nullptr, std::string("profile operator ") + name);
+        e.groups[g].push_back(make_operator(*s));
+        return e.groups[g].back();
+    };
+    auto &root = d.elements[0];
+    root.material = "effects/white";
+    root.maximum_particles = 16;
+    add(root, "emit_instantaneously", 3);
+    add(root, "Lifetime Random", 0);
+    auto &radius = add(root, "Radius Random", 0);
+    add(root, "Lifespan Decay", 1);
+    add(root, "render_animated_sprites", 2);
+    auto child = make_element("rut_selftest/efct_edit/child");
+    child.material = "effects/white";
+    child.maximum_particles = 8;
+    add(child, "emit_instantaneously", 3);
+    add(child, "Lifetime Random", 0);
+    add(child, "Lifespan Decay", 1);
+    add(child, "render_animated_sprites", 2);
+    d.elements.push_back(std::move(child));
+    root.children.push_back({.25f, 0, 1});
+    for (auto &e : d.elements)
+        sync_header(e);
+    // Typed field write/read: payload, prefix and header.
+    const auto *radiusSchema = schema.find("Radius Random", 0);
+    Value v;
+    v.kind = FieldKind::Float;
+    v.f[0] = 7.5;
+    write_field(field(radiusSchema->fields, "radius_max"), radius, v);
+    check(read_field(field(radiusSchema->fields, "radius_max"), radius).f[0] == 7.5, "payload field write/read");
+    const auto &endcap = field(schema.prefix_fields(), "operator end cap state");
+    check(read_field(endcap, radius).f[0] == -1, "prefix default end-cap state");
+    v.kind = FieldKind::Int;
+    v.f[0] = 0;
+    write_field(endcap, radius, v);
+    check(read_field(endcap, radius).f[0] == 0, "prefix field write/read");
+    const auto &tint = field(schema.header_fields(), "color");
+    Value c;
+    c.kind = FieldKind::Rgba8;
+    c.f[0] = 255;
+    c.f[1] = 128;
+    c.f[2] = 0;
+    c.f[3] = 200;
+    write_header(tint, d.elements[0], c);
+    const auto tr = read_header(tint, d.elements[0]);
+    check(tr.f[1] == 128 && tr.f[3] == 200, "header field write/read");
+    check(read_header(field(schema.header_fields(), "max_particles"), d.elements[0]).f[0] == 16,
+          "max particles header view");
+    for (const auto &issue : validate(d))
+        check(issue.severity < 2, "validate: " + issue.text);
+    History h;
+    h.reset(d);
+    auto edited = d;
+    edited.elements[0].maximum_particles = 32;
+    h.commit(edited, "capacity");
+    check(h.can_undo() && h.undo_label() == "capacity" && h.undo()->elements[0].maximum_particles == 16 &&
+              h.redo()->elements[0].maximum_particles == 32,
+          "undo/redo");
+    round_trip(d);
+    if (auto corpus = corpus_effect())
+        round_trip(*corpus);
+    test_efct_rpak_patch(); // save-into-existing-RPak (modules/ReIgnite/efct_rpak_patch.cpp)
+}
+}

@@ -1,0 +1,101 @@
+{
+    "schema": "resource-map-soak-profile-v1",
+    "meaning": "Defaults of the unattended map soak test. Every value can be replaced with --profile FILE (deep merge) or --set key.path=value. Times are seconds, distances are game units.",
+    "mod": {
+        "id": "RUT.MapSoak",
+        "folder": "RUT.MapSoak",
+        "name": "ReSource map soak test",
+        "log_token": "RUTSOAK"
+    },
+    "launch": {
+        "extra_options": ["+fps_max 0", "+sound_without_focus 1"]
+    },
+    "route": {
+        "fly_speed": 1200,
+        "turn_seconds": 4,
+        "pitch": 8,
+        "eye_height": 60,
+        "navmesh_extents": [256, 256, 512],
+        "cell_size": 0
+    },
+    "probe": {
+        "hold_seconds": 2,
+        "distance": 160,
+        "ready_timeout": 120,
+        "step_timeout": 60,
+        "settle_seconds": 5
+    },
+    "monitor": {
+        "load_timeout": 600,
+        "stall_timeout": 90,
+        "close_timeout": 30,
+        "poll_seconds": 0.5,
+        "frame_line_chars": 400
+    },
+    "report": {
+        "slow_stops": 20,
+        "clock_drift_ratio": 0.1
+    },
+    "references": {
+        "model_extensions": [".rmdl", ".mdl"],
+        "model_keys": ["model", "modelname"],
+        "effect_keys": ["effect_name"],
+        "fade_keys": ["fadedist"],
+        "sound_calls": {
+            "EmitSoundAtPosition": 2,
+            "EmitSoundAtPositionAfterDelay": 2,
+            "EmitSoundAtPositionWithSeek": 2,
+            "EmitSoundAtPositionWithTimeOffset": 2,
+            "EmitSoundAtPositionExceptToPlayer": 3,
+            "EmitSoundAtPositionOnlyToPlayer": 3,
+            "EmitSoundOnEntity": 1,
+            "EmitSoundOnEntityAfterDelay": 1,
+            "EmitSoundOnEntityNoSave": 1,
+            "EmitSoundOnEntityToEnemies": 1,
+            "EmitSoundOnEntityToTeam": 1,
+            "EmitSoundOnEntityWithSeek": 1,
+            "EmitSoundOnEntityWithTimeOffset": 1,
+            "EmitSoundOnEntityDelayed": 1,
+            "EmitSoundOnEntityToTeamExceptPlayer": 1,
+            "EmitSoundOnEntityExceptToPlayer": 2,
+            "EmitSoundOnEntityExceptToPlayerNotPredicted": 2,
+            "EmitSoundOnEntityExceptToPlayerWithSeek": 2,
+            "EmitSoundOnEntityOnlyToPlayer": 2,
+            "EmitSoundOnEntityOnlyToPlayerWithFadeIn": 2,
+            "EmitSoundOnEntityOnlyToPlayerWithSeek": 2,
+            "EmitUISound": 0,
+            "EmitWeaponSound": 0
+        },
+        "effect_calls": {
+            "PrecacheParticleSystem": 0,
+            "GetParticleSystemIndex": 0,
+            "PlayFX": 0,
+            "PlayFXForEveryoneExceptPlayer": 0,
+            "PlayFXForPlayer": 0,
+            "PlayFXOnEntity": 0,
+            "PlayFXOnEntityForEveryoneExceptPlayer": 0,
+            "PlayFXOnEntityWithControlPoint": 0,
+            "PlayFXWithControlPoint": 0,
+            "PlayLoopFX": 0,
+            "PlayLoopFXOnEntity": 0
+        }
+    },
+    "log_rules": [
+        {"kind": "missing_model", "pattern": "Model \"(?P<name>[^\"]+)\" not found"},
+        {"kind": "missing_material", "pattern": "Material \"(?P<name>[^\"]+)\" not found"},
+        {"kind": "missing_sound", "pattern": "event '(?P<name>[^']+)' not found"},
+        {"kind": "missing_package", "pattern": "Couldn't read package file \"(?P<name>[^\"]+)\""},
+        {"kind": "invalid_model", "pattern": "model \"(?P<name>[^\"]+)\" with invalid studio data"},
+        {"kind": "invalid_skin", "pattern": "Invalid skin index for static prop \\d+ with model (?P<name>\\S+)"},
+        {"kind": "script_error", "pattern": "(?:SCRIPT (?:COMPILE )?ERROR|[Ss]cript compile error)"},
+        {"kind": "engine_error", "pattern": "(?:ENGINE ERROR|[Hh]ost_[Ee]rror)"},
+        {"kind": "error", "pattern": "Native\\(\\w\\):.*(?:[Ff]ailed|[Uu]nable to|[Cc]ould ?n[o']t|not found)"}
+    ],
+    "crash_files": ["apex_crash.txt", "*.dmp"],
+    "crash_explainer": {
+        "script": "",
+        "command": ["analyze", "{path}", "--out", "{out}"],
+        "timeout": 300
+    },
+    "respawn_calls": ["DecideRespawnPlayer( player )"]
+}

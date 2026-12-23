@@ -1,0 +1,10 @@
+
+void function @NAME@_AddDevEntry()
+{
+	SetupDevFunc( "@TITLE@", @NAME@_OpenFromDevMenu )
+}
+
+void function @NAME@_OpenFromDevMenu( var parameter )
+{
+	@NAME@_Open()
+}

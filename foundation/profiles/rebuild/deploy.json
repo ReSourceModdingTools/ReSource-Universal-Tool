@@ -1,0 +1,43 @@
+{
+ "schema": "resource-deploy-v1",
+ "meaning": "Arrivals that repeat (foundation/map_scripts_deploy.inl): scenes with a loop, and scripted props named under props. trigger and delay are used when the map sets none; delay = seconds from the end of an arrival until the next can start. A scene brings its own from its loop.",
+ "triggers": [
+  {"value": "button", "label": "Button"},
+  {"value": "automatic", "label": "Automatic"}
+ ],
+ "props": {
+  "dropship": {"title": "Dropship", "trigger": "button", "delay": 21},
+  "flyer": {"title": "Flyer", "trigger": "automatic", "delay": 5}
+ },
+ "button": {
+  "meaning": "The button faces away from its arrival, so the player looks at the arrival while pressing it. at = its place from the arrival's origin, turned with it. front_yaw = the way the model's front looks at yaw 0. The panel stands on the button; lift = its middle above the button's origin. {title} is the name of the arrival.",
+  "model": "mdl/props/global_access_panel_button/global_access_panel_button_console_w_stand.rmdl",
+  "front_yaw": -90,
+  "at": [-300, 0, 0],
+  "prompt": "%use% Start {title}",
+  "sound": "UI_Menu_back",
+  "panel": {
+   "rui": "ui/info_debug_text.rpak",
+   "width": 60,
+   "height": 180,
+   "lift": 20,
+   "args": {
+    "titleText": "string:{title}",
+    "mainText": "string:Press the button to start",
+    "textScale": "float:0.5",
+    "pos": "float3:0 0 0"
+   }
+  }
+ },
+ "superseded": {
+  "meaning": "sha256 of earlier exports of the scenes in rebuild/sequences that start by themselves. A map that still holds one unedited gets the current export when its scripts are made.",
+  "rut_drop_pod": [
+   "c71bff0b470d58c5806d088e34db6b36b5ef3f39e8d1d5d9a02f5410b52f4bfc",
+   "eb296440abeedf7c545a171ec30fed76130db1aa99da405897156ae943d4a661"
+  ],
+  "rut_dropship": [
+   "254ee0060328a5efcc9b369be93883dfe7461996a9cc7d4020fb27f1d505b99c",
+   "941069b0728179c4a3dd73ba53bdf7bb4042291851644b4e8d6161af83077f3e"
+  ]
+ }
+}

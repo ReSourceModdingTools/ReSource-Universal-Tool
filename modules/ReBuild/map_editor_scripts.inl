@@ -1,0 +1,217 @@
+// ReBuild Properties: entity script bindings and the map's own level scripts (rsr/map_scripts.hpp).
+// Included inside map_editor_detail from map_editor_right_column.cpp.
+namespace entity_scripts_ui
+{
+struct ScriptUi
+{
+    int open = -1;                  // index into Document::scripts being edited
+    std::string buffer;             // unsaved text of that script
+    bool dirty = false;
+    rsr::CodeEditor code;
+    std::string new_name = "entity_script.gnut", filter;
+    int kind = 0;
+};
+inline ScriptUi &ui_of(const State &s)
+{
+    static std::map<const State *, ScriptUi> all;
+    return all[&s];
+}
+inline void report(State &s, bool ok, const std::string &error, const char *done)
+{
+    if (ok)
+    {
+        changed(s);
+        s.status = done;
+    }
+    else
+        s.status = error;
+}
+inline void save_open(State &s, ScriptUi &u)
+{
+    auto scripts = s.editor.document().scripts;
+    if (!u.dirty || u.open < 0 || u.open >= int(scripts.size()))
+        return;
+    scripts[std::size_t(u.open)].text = u.buffer;
+    std::string error;
+    report(s, s.editor.set_scripts(std::move(scripts), error), error, "Script saved");
+    u.dirty = false;
+}
+inline void open_script(State &s, ScriptUi &u, int index)
+{
+    save_open(s, u);
+    const auto &scripts = s.editor.document().scripts;
+    u.open = index >= 0 && index < int(scripts.size()) ? index : -1;
+    u.buffer = u.open >= 0 ? scripts[std::size_t(u.open)].text : std::string();
+    u.code = {};
+    u.code.reload = true;
+    u.dirty = false;
+}
+inline int find_script(const State &s, const std::string &name)
+{
+    const auto &scripts = s.editor.document().scripts;
+    for (std::size_t i = 0; i < scripts.size(); ++i)
+        if (!scripts[i].level && scripts[i].name == name)
+            return int(i);
+    return -1;
+}
+// Script text editor for the open script, drawn in the panel (no popout).
+inline void editor_body(State &s, ScriptUi &u)
+{
+    const auto &scripts = s.editor.document().scripts;
+    if (u.open < 0 || u.open >= int(scripts.size()))
+        return;
+    ImGui::TextUnformatted(rsr::map::map_scripts::display_name(scripts[std::size_t(u.open)]).c_str());
+    ImGui::SameLine();
+    ImGui::TextDisabled("%s", scripts[std::size_t(u.open)].realm.c_str());
+    if (ImGui::BeginChild("script-text", ImVec2(-1, ImGui::GetFontSize() * 24), ImGuiChildFlags_Borders))
+    {
+        rsr::ui::push_font_mono();
+        u.dirty |= rsr::code_editor(u.code, ImGui::GetFont(), u.buffer, true);
+        u.code.reload = false;
+        ImGui::PopFont();
+    }
+    ImGui::EndChild();
+    ImGui::BeginDisabled(!u.dirty);
+    if (ImGui::Button("Save script"))
+        save_open(s, u);
+    ImGui::EndDisabled();
+    ImGui::SameLine();
+    if (ImGui::Button("Close"))
+        open_script(s, u, -1);
+}
+
+// Entity binding: attach a project script, or take a shipped binding the game scripts register.
+inline bool entity_section(State &s, const Entity &e)
+{
+    namespace ms = rsr::map::map_scripts;
+    auto &u = ui_of(s);
+    panel_ui::group("Script");
+    ImGui::PushID("entity-script");
+    const auto id = e.id;
+    const auto classname = e.property("classname");
+    bool edited = false;
+    std::string error;
+    if (const auto attached = e.property(ms::script_key); !attached.empty())
+    {
+        ImGui::Text("%s", attached.c_str());
+        ImGui::SameLine();
+        ImGui::TextDisabled("bound by %s", e.property(ms::bind_key).c_str());
+        if (ImGui::Button("Edit"))
+            open_script(s, u, find_script(s, attached));
+        ImGui::SameLine();
+        if (ImGui::Button("Detach"))
+        {
+            report(s, ms::detach_entity_script(s.editor, id, error), error, "Script detached");
+            edited = true;
+        }
+    }
+    else
+    {
+        ImGui::SetNextItemWidth(ImGui::GetContentRegionAvail().x * .5f);
+        ImGui::InputText("##name", &u.new_name);
+        ImGui::SameLine();
+        ImGui::SetNextItemWidth(-1);
+        std::string kinds;
+        for (auto k : ms::binding_kinds)
+            kinds.append(k).push_back('\0');
+        ImGui::Combo("##kind", &u.kind, kinds.c_str());
+        const bool exists = find_script(s, u.new_name) >= 0;
+        if (ImGui::Button(exists ? "Attach existing script" : "Attach new script"))
+        {
+            const bool ok = ms::attach_entity_script(s.editor, id, u.new_name,
+                                                     ms::binding_kinds[std::size_t(u.kind)], error);
+            report(s, ok, error, "Script attached");
+            if (ok)
+                open_script(s, u, find_script(s, u.new_name));
+            edited = true;
+        }
+    }
+    // Shipped bindings: what the game scripts register for this entity now, and the ones it can take.
+    if (!edited)
+        if (auto catalog = ms::shipped_catalog())
+        {
+            for (const auto *b : catalog->for_entity(e))
+                ImGui::TextDisabled("Game script %s (%s)", b->file.c_str(), b->function.c_str());
+            if (ImGui::TreeNode("Game script bindings"))
+            {
+                ImGui::SetNextItemWidth(-1);
+                ImGui::InputTextWithHint("##filter", "Filter", &u.filter);
+                if (ImGui::BeginChild("bindings", ImVec2(-1, ImGui::GetFontSize() * 12), ImGuiChildFlags_Borders))
+                    for (const auto &b : catalog->bindings)
+                    {
+                        if (b.kind == "classname" || (!b.classname.empty() && b.classname != classname))
+                            continue;
+                        const auto label = b.kind + " " + (b.kind == "editorclass" ? b.editorclass : b.value);
+                        if (!u.filter.empty() && !ImStristr(label.c_str(), nullptr, u.filter.c_str(), nullptr) &&
+                            !ImStristr(b.file.c_str(), nullptr, u.filter.c_str(), nullptr))
+                            continue;
+                        ImGui::PushID(&b);
+                        if (ImGui::Selectable(label.c_str()))
+                        {
+                            report(s, ms::apply_binding(s.editor, id, b, error), error, "Binding applied");
+                            edited = true;
+                        }
+                        if (ImGui::IsItemHovered())
+                            ImGui::SetTooltip("%s\n%s, %s", b.file.c_str(), b.function.c_str(), b.realm.c_str());
+                        ImGui::PopID();
+                        if (edited)
+                            break;
+                    }
+                ImGui::EndChild();
+                ImGui::TreePop();
+            }
+        }
+    if (!edited)
+        editor_body(s, u);
+    ImGui::PopID();
+    return edited;
+}
+
+// The map's own level scripts (scripts/levels/<map>.rson), like every shipped map.
+inline void map_section(State &s)
+{
+    namespace ms = rsr::map::map_scripts;
+    auto &u = ui_of(s);
+    panel_ui::group("Map scripts");
+    ImGui::PushID("map-scripts");
+    const auto scripts = s.editor.document().scripts;
+    for (std::size_t i = 0; i < scripts.size(); ++i)
+    {
+        ImGui::PushID(int(i));
+        if (ImGui::Selectable(ms::display_name(scripts[i]).c_str(), u.open == int(i)))
+            open_script(s, u, int(i));
+        ImGui::PopID();
+    }
+    for (auto realm : ms::realms)
+    {
+        const bool present = std::any_of(scripts.begin(), scripts.end(),
+                                          [&](const auto &m) { return m.level && m.realm == realm; });
+        if (present)
+            continue;
+        const auto label = "Add " + ms::display_name(ms::level_template(realm));
+        if (ImGui::Button(label.c_str()))
+        {
+            save_open(s, u);
+            auto next = s.editor.document().scripts;
+            next.push_back(ms::level_template(realm));
+            std::string error;
+            report(s, s.editor.set_scripts(next, error), error, "Level script added");
+            open_script(s, u, int(next.size()) - 1);
+        }
+        ImGui::SameLine();
+    }
+    ImGui::NewLine();
+    if (u.open >= 0 && ImGui::Button("Remove script"))
+    {
+        auto next = s.editor.document().scripts;
+        if (u.open < int(next.size()))
+            next.erase(next.begin() + u.open);
+        u.dirty = false;
+        std::string error;
+        report(s, s.editor.set_scripts(next, error), error, "Script removed");
+        open_script(s, u, -1);
+    }
+    editor_body(s, u);
+    ImGui::PopID();
+}
+} // namespace entity_scripts_ui

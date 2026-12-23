@@ -1,0 +1,24 @@
+{
+  "schema": "resource-map-naming-v1",
+  "profiles": [
+    {
+      "name": "Season 3 Apex (R5) maps",
+      "default": true,
+      "prefix": "mp_",
+      "charset": "abcdefghijklmnopqrstuvwxyz0123456789_",
+      "maxBytes": 54,
+      "note": "prefix: multiplayer level naming the target game resolves maps by. charset: the name is a file stem (maps/<name>.bsp/.ent/.ain, rpak names) on case-insensitive storage and is hashed lowercase. maxBytes: S3 level load (client and server) formats \"maps/%s%s.bsp\" (second %s is the empty string) into a 64-byte buffer through a helper that fails the load on truncation; 64 - 1 terminator - 5 (maps/) - 4 (.bsp) = 54. The name itself is then strncpy-ed into a 64-byte field.",
+      "layout": {
+        "bsp": "maps/{map}.bsp",
+        "entityPartition": "maps/{map}_{part}.ent",
+        "navmesh": "maps/navmesh/{map}_{part}.nm",
+        "aiGraph": "maps/graphs/{map}.ain",
+        "pakFolder": "paks/Win64/",
+        "scriptManifest": "platform/scripts/vscripts/scripts.rson",
+        "audioBanks": "audio/ship/{part}.mbnk"
+      },
+      "aiGraphHull": "large",
+      "layoutNote": "Game-relative paths the target engine loads a level's files from; navmesh {part} is the hull name, entityPartition {part} the lump partition."
+    }
+  ]
+}

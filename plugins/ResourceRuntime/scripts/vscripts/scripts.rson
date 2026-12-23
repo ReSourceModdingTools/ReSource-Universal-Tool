@@ -1,0 +1,6 @@
+When: "SERVER || CLIENT"
+Scripts:
+[
+    sh_resource_runtime.gnut
+    sh_resource_runtime_schema.gnut
+]

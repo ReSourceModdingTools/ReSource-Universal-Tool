@@ -1,0 +1,14 @@
+{
+  "schema": "resource-tool-surface-contents-v1",
+  "evidence": [
+    "contents: collision contents masks measured in the game's own Season 3 maps for the TOOLSCLIP and TOOLSPLAYERCLIP surface properties. A tool surface that is not listed here keeps solid collision.",
+    "TOOLSCLIP is PLAYERCLIP, MONSTERCLIP, TITANCLIP and OPERATORCLIP. TOOLSPLAYERCLIP has NOCLIMB and no MONSTERCLIP. Bullet (0x46404033) and grenade (0x4640400B) traces test none of those bits, player (0x0201400B) and NPC (0x0202400B) movement does.",
+    "surface_from_below: footsteps use the surface type of what a player stands on, so a clip laid over drawn geometry takes the type of that geometry.",
+    "step_height: the height in units a player or NPC walks up without jumping."
+  ],
+  "surfaces": [
+    {"material": "tools/toolsclip", "contents": "0x00A30000", "surface_from_below": true},
+    {"material": "tools/toolsplayerclip", "contents": "0x00B10000", "surface_from_below": true}
+  ],
+  "stairs": {"ramp_material": "tools/toolsclip", "step_height": 18}
+}

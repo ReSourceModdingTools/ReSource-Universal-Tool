@@ -1,0 +1,52 @@
+{
+  "schema": "resource-shader-design-v1",
+  "name": "tutorial_motion",
+  "family": "unlit_skinned_distort",
+  "layers": [
+    {
+      "id": "color",
+      "feature": "color",
+      "enabled": true,
+      "params": {
+        "color": [
+          0.08,
+          0.09,
+          0.12,
+          1
+        ]
+      },
+      "inputs": {}
+    },
+    {
+      "id": "time_wave",
+      "feature": "time_wave",
+      "enabled": true,
+      "params": {
+        "speed": 0.5,
+        "phase": 0,
+        "minimum": 0,
+        "maximum": 1,
+        "wave": 0
+      },
+      "inputs": {}
+    },
+    {
+      "id": "emissive",
+      "feature": "emissive",
+      "enabled": true,
+      "params": {
+        "color": [
+          1,
+          0.45,
+          0.1
+        ],
+        "intensity": 2
+      },
+      "inputs": {}
+    }
+  ],
+  "outputs": {
+    "albedo": "color.rgb",
+    "emissive": "emissive.emissive"
+  }
+}

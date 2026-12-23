@@ -1,0 +1,4 @@
+# Not runtime content: excluded from the release zip (see /.gitattributes).
+/build_capture.py export-ignore
+/s3_capture_plugin.cpp export-ignore
+/scene_share.hpp export-ignore

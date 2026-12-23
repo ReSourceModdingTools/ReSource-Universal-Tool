@@ -1,0 +1,1045 @@
+{
+  "schema": "rut-redeploy-ui-v1",
+  "about": "ReDeploy module UI (modules/ReDeploy/redeploy_ui.inl, modules/ReDeploy/redeploy_yard.inl and modules/ReDeploy/redeploy_tf2_yard.inl, layout brand/module_layouts/redeploy_replug_style). Every label, column, filter, group, tone, colour, size and default pane size the app shows. Sizes are pixels at UI scale 1. Colours are #rrggbb or a theme token name (bg, panel, raised, hover, line, text, dim, faint, accent, on_accent, ok, warn, err). Keys on the left of each table are the values universal_redeploy.py reports; a value missing here is shown as reported. Reloaded on Rescan.",
+  "layout": {
+    "headerHeight": 56,
+    "gameFieldWidth": 600,
+    "deckHeight": 430,
+    "deckLeast": 290,
+    "lowerLeast": 240,
+    "beamHeight": 48,
+    "deckPadX": 28,
+    "deckPadTop": 28,
+    "containerWidth": 256,
+    "containerHeight": 148,
+    "containerGap": 12,
+    "laneGap": 42,
+    "bayColumns": 4,
+    "offerColumns": 5,
+    "offerSideLeast": 350,
+    "offerStepsWidth": 330,
+    "ticketWidth": 400,
+    "ticketLeast": 300,
+    "sideWidth": 400,
+    "sideLeast": 300,
+    "waybillLeast": 460,
+    "emptyWidth": 900,
+    "cellPadX": 8,
+    "headRowHeight": 30,
+    "rowHeight": 33,
+    "groupRowHeight": 28,
+    "noteRowHeight": 33,
+    "allRowHeight": 58,
+    "statusHeight": 32
+  },
+  "sizes": {
+    "base": 1024,
+    "units": [
+      "B",
+      "KB",
+      "MB",
+      "GB",
+      "TB"
+    ],
+    "decimals": 1
+  },
+  "totalSize": {
+    "unit": 3,
+    "decimals": 2
+  },
+  "pathSeparator": "\\",
+  "pathVariables": [
+    "LOCALAPPDATA",
+    "APPDATA",
+    "USERPROFILE",
+    "ProgramFiles",
+    "ProgramFiles(x86)"
+  ],
+  "filters": [
+    {
+      "label": "All",
+      "states": []
+    },
+    {
+      "label": "Enabled",
+      "states": [
+        "enabled"
+      ]
+    },
+    {
+      "label": "Disabled",
+      "states": [
+        "disabled"
+      ]
+    },
+    {
+      "label": "Skipped",
+      "states": [
+        "skipped"
+      ]
+    }
+  ],
+  "filterFields": [
+    "id",
+    "folder",
+    "name",
+    "author"
+  ],
+  "loadStates": {
+    "enabled": {
+      "label": "Enabled",
+      "tone": "ok",
+      "action": "disable",
+      "paint": {
+        "light": "#a8d13a",
+        "dark": "#8bb02c",
+        "rail": "#50661a",
+        "ink": "#1a2107",
+        "bandFrom": "#90b72c",
+        "bandTo": "#b4dc48",
+        "bandText": "#161c05",
+        "switchBack": "#1d2308",
+        "switchKnob": "#a8d13a",
+        "plateTop": "#f3efe4",
+        "plateBottom": "#d5d0c1"
+      }
+    },
+    "disabled": {
+      "label": "Disabled",
+      "tone": "neutral",
+      "action": "enable",
+      "paint": {
+        "light": "#aeb4b7",
+        "dark": "#959ca0",
+        "rail": "#575e62",
+        "ink": "#24282a",
+        "bandFrom": "#9aa1a5",
+        "bandTo": "#b9bfc2",
+        "bandText": "#1d2022",
+        "switchBack": "#33383b",
+        "switchKnob": "#c9cdd0"
+      }
+    },
+    "skipped": {
+      "label": "Skipped",
+      "tone": "err",
+      "paint": {
+        "light": "#7d8386",
+        "dark": "#6b7174",
+        "rail": "#3e4447",
+        "ink": "#ffffff",
+        "bandFrom": "#8d2f24",
+        "bandTo": "#c14434",
+        "bandText": "#ffffff",
+        "stripe": "#e2503f"
+      }
+    }
+  },
+  "severities": {
+    "error": {
+      "tone": "err",
+      "rank": 2,
+      "nameInList": true
+    },
+    "warning": {
+      "tone": "warn",
+      "rank": 1
+    }
+  },
+  "conflictKinds": {
+    "duplicate_id": {
+      "label": "Duplicate id"
+    },
+    "shadowed_file": {
+      "label": "Shared file"
+    },
+    "override_file": {
+      "label": "Override file"
+    },
+    "pak_name": {
+      "label": "Same pak name"
+    },
+    "engine_slot": {
+      "label": "Missing dependency"
+    }
+  },
+  "scopes": [
+    {
+      "key": "mod",
+      "label": "Mod",
+      "group": "Paks and lists",
+      "loadsWhen": [
+        "enabled"
+      ]
+    },
+    {
+      "key": "override",
+      "label": "Override",
+      "group": "Overrides",
+      "loadsWhen": [
+        "enabled"
+      ]
+    },
+    {
+      "key": "search_path",
+      "label": "Search path",
+      "group": "Search path",
+      "loadsWhen": [
+        "enabled",
+        "disabled"
+      ]
+    },
+    {
+      "key": "metadata",
+      "label": "Metadata",
+      "group": "Metadata",
+      "loadsWhen": []
+    }
+  ],
+  "hashStates": {
+    "verified": {
+      "label": "Verified",
+      "tone": "ok"
+    },
+    "modified": {
+      "label": "Modified",
+      "tone": "warn",
+      "highlight": true
+    },
+    "size_mismatch": {
+      "label": "Size differs",
+      "tone": "warn",
+      "highlight": true
+    },
+    "declared": {
+      "label": "Not verified",
+      "tone": "dim"
+    },
+    "undeclared": {
+      "label": "Undeclared",
+      "tone": "dim"
+    },
+    "": {
+      "label": "Not hashed",
+      "tone": "dim"
+    }
+  },
+  "issueKinds": {
+    "problem": {
+      "label": "mod.vdf",
+      "path": "{folder}{sep}mod.vdf",
+      "tone": "err"
+    },
+    "missing_localization": {
+      "label": "Missing localization",
+      "tone": "warn"
+    },
+    "missing_script": {
+      "label": "Missing script",
+      "tone": "warn"
+    },
+    "declared_missing": {
+      "label": "Declared, not installed",
+      "tone": "warn"
+    },
+    "unknown_pak_cost": {
+      "label": "Pak cost unknown",
+      "tone": "dim"
+    },
+    "missing_pak": {
+      "label": "Missing pak",
+      "tone": "err"
+    },
+    "missing_stream": {
+      "label": "Missing stream",
+      "tone": "warn"
+    },
+    "stream_from_other_mod": {
+      "label": "Stream from another mod",
+      "tone": "warn"
+    },
+    "unreadable_level_settings": {
+      "label": "Unreadable level settings",
+      "tone": "err"
+    },
+    "unreadable_preload": {
+      "label": "Unreadable preload list",
+      "tone": "err"
+    },
+    "unreadable_scripts": {
+      "label": "Unreadable script list",
+      "tone": "err"
+    },
+    "unreadable_paks": {
+      "label": "Unreadable paks",
+      "tone": "err"
+    }
+  },
+  "detailFields": [
+    {
+      "label": "Folder",
+      "value": "folder"
+    },
+    {
+      "label": "Version",
+      "value": "version"
+    },
+    {
+      "label": "Author",
+      "value": "author"
+    },
+    {
+      "label": "Playlists",
+      "value": "playlists"
+    },
+    {
+      "label": "ConVars",
+      "value": "convars"
+    },
+    {
+      "label": "Localization",
+      "value": "localization"
+    },
+    {
+      "label": "Files",
+      "value": "files"
+    },
+    {
+      "label": "Size",
+      "value": "size"
+    },
+    {
+      "label": "Hashes",
+      "value": "hashes"
+    }
+  ],
+  "detailTabs": [
+    {
+      "key": "files",
+      "label": "Files"
+    },
+    {
+      "key": "conflicts",
+      "label": "Conflicts"
+    },
+    {
+      "key": "issues",
+      "label": "Issues"
+    },
+    {
+      "key": "all",
+      "label": "All conflicts"
+    }
+  ],
+  "fileColumns": [
+    {
+      "key": "path",
+      "label": "Path",
+      "weight": 426
+    },
+    {
+      "key": "scope",
+      "label": "Scope",
+      "weight": 160
+    },
+    {
+      "key": "size",
+      "label": "Size",
+      "fit": true,
+      "align": "right"
+    },
+    {
+      "key": "owner",
+      "label": "Owner",
+      "weight": 121
+    },
+    {
+      "key": "hash",
+      "label": "Hash",
+      "weight": 144
+    }
+  ],
+  "conflictColumns": [
+    {
+      "key": "kind",
+      "label": "Kind",
+      "weight": 17
+    },
+    {
+      "key": "keyWinner",
+      "label": "Key and winner",
+      "weight": 39
+    },
+    {
+      "key": "mods",
+      "label": "Mods",
+      "weight": 44
+    }
+  ],
+  "issueColumns": [
+    {
+      "key": "kind",
+      "label": "Kind",
+      "weight": 200
+    },
+    {
+      "key": "path",
+      "label": "Path",
+      "weight": 400
+    },
+    {
+      "key": "message",
+      "label": "Detail",
+      "weight": 358
+    }
+  ],
+  "residency": [
+    {
+      "key": "always_bytes",
+      "label": "Preload, always resident",
+      "color": "#a8d13a"
+    },
+    {
+      "key": "level_bytes",
+      "label": "Level {level}, {contexts}",
+      "perLevel": true,
+      "color": "#5ab0c4"
+    },
+    {
+      "key": "stream_bytes",
+      "label": "Streams",
+      "color": "#f0bd4a"
+    }
+  ],
+  "contexts": {
+    "server": "server",
+    "client": "client",
+    "both": "client and server",
+    "never": "never"
+  },
+  "historyActions": {
+    "install": "Install",
+    "enable": "Enable",
+    "disable": "Disable",
+    "rollback": "Roll back"
+  },
+  "historyStates": {
+    "committed": {
+      "label": "",
+      "tone": "neutral"
+    },
+    "rolledBack": {
+      "label": "Rolled back",
+      "tone": "neutral"
+    },
+    "aborted": {
+      "label": "Aborted",
+      "tone": "err"
+    },
+    "pending": {
+      "label": "Pending",
+      "tone": "warn"
+    }
+  },
+  "text": {
+    "title": "ReDeploy",
+    "gameFolder": "Game folder",
+    "gameFolderUnset": "From Settings",
+    "browse": "Browse",
+    "browseTip": "Pick the game folder that holds the mods folder",
+    "summary": "{mods} mods, {enabled} enabled, {disabled} disabled, {skipped} skipped, {conflicts} conflicts",
+    "verify": "Verify hashes",
+    "verifyTip": "Hash every file a producer manifest declares",
+    "rescan": "Rescan",
+    "filterHint": "Filter by id or folder",
+    "clean": "Clean",
+    "conflictOne": "1 conflict",
+    "conflictMany": "{n} conflicts",
+    "skippedReason": "Skipped, {reason}",
+    "listFoot": "Listed in load order. The earliest mod wins a shared path.",
+    "unreadable": "Folder {path} could not be read.",
+    "looseFiles": "{n} files in the mods folder belong to no mod.",
+    "folderValue": "{mods}{sep}{folder}",
+    "playlistsAll": "All",
+    "fileOne": "1 file",
+    "fileMany": "{n} files",
+    "missingSuffix": ", {n} missing",
+    "hashesVerified": "{n} verified",
+    "hashesModified": "{n} modified",
+    "hashesDeclared": "{n} declared",
+    "hashesNone": "No manifest",
+    "ownerHint": "Owner is the mod that wins the path",
+    "ownerSelf": "This mod",
+    "ownerNotLoaded": "Not loaded",
+    "ownerUnverified": "Unverified",
+    "noFiles": "No files",
+    "noConflicts": "No conflicts",
+    "noIssues": "No issues",
+    "loadCostHint": "From pak headers and lists",
+    "residentAll": "always resident, all enabled mods, {platform}",
+    "residentPlatform": "always resident, {platform}",
+    "thisModPlatform": "This mod, {platform}",
+    "installedModPlatform": "Installed mod, {platform}",
+    "conflictWinner": "{mod} wins",
+    "conflictNoWinner": "Winner unverified",
+    "sampleData": "Sample data",
+    "diskLine": "Disk {disk}, decompressed {decompressed}",
+    "unknownPaks": "{n} paks with unknown cost",
+    "noPaks": "This mod loads no paks",
+    "historyTitle": "{action} {target}",
+    "historyLine": "{date} {time}, {files}",
+    "historyLineRolledBack": "{date} {time}, rolled back",
+    "rollBack": "Roll back",
+    "noHistory": "No changes yet",
+    "conflictsHint": "Between installed mods",
+    "emptyTitle": "No mods installed",
+    "emptyNoMods": "No mods in {folder}",
+    "scanning": "Scanning",
+    "ready": "Ready",
+    "failed": "Failed",
+    "running": "{action} {target}",
+    "noChange": "{target} was already {state}",
+    "footer": "Enable, disable, install and roll back need the game closed. Each change is backed up first.",
+    "dismiss": "Dismiss",
+    "profileMissing": "modules/ReDeploy/redeploy/redeploy-ui.json could not be read: {error}",
+    "meterRemainderTip": "{label}: {size}",
+    "yes": "Yes",
+    "no": "No",
+    "emptyHint": "Install a mod folder here, or drop one on this page. ReDeploy then shows which mod owns each file, the conflicts between mods and their load cost.",
+    "notFoundTitle": "Game folder not found",
+    "notFoundHint": "Choose the folder that holds the game program and its mods folder.",
+    "failedTitle": "The mods could not be read",
+    "install": "Install mod folder",
+    "installTip": "Shows what the install would change, then asks. A folder can also be dropped on this page.",
+    "installHint": "A mod folder, or an export folder that holds a mods folder",
+    "dropHere": "Drop a mod folder here",
+    "dropNoGame": "Choose the game folder first, then drop the mod folder again.",
+    "dropNotFolder": "{path} is not a folder. Drop a mod folder.",
+    "planReady": "Ready to install",
+    "planChecking": "Checking the folder",
+    "planStopped": "Cannot be installed",
+    "installing": "Installing",
+    "planFrom": "From {source}",
+    "planOne": "1 mod folder",
+    "planMany": "{n} mod folders",
+    "planUpdatesOne": ", updates container {list}",
+    "planUpdatesMany": ", updates containers {list}",
+    "planQueueOne": "1 more folder waits",
+    "planQueueMany": "{n} more folders wait",
+    "planNote": "Nothing is written until you press Install.",
+    "planGameRunning": "The game is running. Close it to install.",
+    "installNow": "Install",
+    "cancel": "Cancel",
+    "planUpdate": "Update",
+    "planNew": "New",
+    "planBlocked": "Not valid",
+    "ticketMod": "Selected mod",
+    "ticketPlan": "Install plan",
+    "planSource": "Source",
+    "planTarget": "Target",
+    "planSize": "Size",
+    "planReplace": "Replace the installed mod folder",
+    "planEnable": "Enable after install",
+    "filesStay": "The files stay in place",
+    "planTab": "What will change",
+    "planTabHint": "Checked against the installed files",
+    "planOverwrite": "Overwrite",
+    "planRemove": "Remove",
+    "planLeftOut": "Left out",
+    "runningTitle": "Game running",
+    "runningBody": "The deck is locked. Close the game to install, enable, disable or roll back mods.",
+    "backups": "Backups",
+    "contentTitle": "{source} content",
+    "contentHint": "Check or port what this mod needs",
+    "localOnly": "This PC only",
+    "offerPort": "Port from {source}",
+    "offerDecline": "Install without it",
+    "offerChoose": "Choose {source} folder",
+    "offerRetry": "Try again",
+    "offerClose": "Close",
+    "offerNoAnswer": "The port tool ended without an answer (code {code}).",
+    "sourceTicket": "{source} install",
+    "sourceFound": "Found",
+    "sourceInUse": "In use",
+    "sourceNotFound": "Not found",
+    "sourceLooking": "Checking",
+    "sourceFolder": "Folder",
+    "sourceModels": "Models",
+    "sourceMaterials": "Materials",
+    "sourceChange": "Change folder",
+    "sourceAutomatic": "Found automatically",
+    "sourceUseAutomatic": "Find automatically",
+    "sourceSearched": "Looked in Steam, the registry and the store folders. If {source} is on another drive, choose its folder.",
+    "resultCan": "Can make",
+    "resultCannot": "Cannot",
+    "resultMissing": "Missing",
+    "resultMade": "Made",
+    "resultLeftOut": "Left out",
+    "resultUnread": "Not read",
+    "noteNoCollision": "No collision, visual only",
+    "noteUsedOne": "Used by 1 model",
+    "noteUsedMany": "Used by {n} models",
+    "stepsTitle": "How it works",
+    "stepsRunning": "Progress",
+    "stepFinished": "Finished",
+    "stepRunning": "Running",
+    "stepWaiting": "Waiting",
+    "stepCount": "{done} of {total} source files"
+  },
+  "colors": {
+    "primaryFill": "#a8d13a",
+    "primaryHover": "#bbe24f",
+    "primaryText": "#161a08",
+    "plainFill": "#3a3e46",
+    "plainHover": "#474c55",
+    "plainText": "#eceae4",
+    "checkLine": "#6a707a",
+    "small": "#a1a8b4",
+    "reason": "#ff9d8f",
+    "rule": "#3c4048",
+    "meterFill": "bg",
+    "okDot": "#4fc383",
+    "gold": "#f0bd4a",
+    "tf2": "#ff7a1a",
+    "tf2Ink": "#2a1303",
+    "ghostLine": "#2a2c2d",
+    "goldInk": "#1c1606",
+    "goldCount": "#4b3a0c",
+    "beamTop": "#3a3e41",
+    "beamBottom": "#24272a",
+    "beamText": "#c5cacf",
+    "beamCount": "#99a0a6",
+    "beamNote": "#d9dcdf",
+    "filterFill": "#17191b",
+    "filterLine": "#4d5257",
+    "floorTop": "#a3a294",
+    "floorMiddle": "#86877c",
+    "floorBottom": "#6b6e66",
+    "floorInk": "#161815",
+    "crane": "#24272a",
+    "yardButton": "#1c1e20",
+    "yardButtonHover": "#2e3134",
+    "emptyFill": "#1f2224",
+    "plateInk": "#1d1e20",
+    "plateDim": "#4b4c4c",
+    "plateReason": "#8c2114",
+    "lower": "#2a2d33",
+    "deckEdge": "#1b1d20",
+    "paperTop": "#f2eee3",
+    "paperBottom": "#dfdacb",
+    "paperDash": "#a9a494",
+    "paperLine": "#c9c4b5",
+    "paperHover": "#e3dfd1",
+    "paperGroup": "#d9d4c5",
+    "paperGroupText": "#46463f",
+    "paperMark": "#f0d48f",
+    "paperHead": "#55554e",
+    "paperCountOn": "#bfc3c6",
+    "paperGrab": "#a9a494",
+    "paperGrabHover": "#8b897f"
+  },
+  "tones": {
+    "neutral": {
+      "text": "text",
+      "ink": "#1d1e20",
+      "pillFill": "#33383b",
+      "pillText": "#dfe2e4"
+    },
+    "dim": {
+      "text": "dim",
+      "ink": "#6b6a62",
+      "pillFill": "#33383b",
+      "pillText": "#dfe2e4"
+    },
+    "accent": {
+      "text": "accent",
+      "ink": "#1d1e20",
+      "pillFill": "#33383b",
+      "pillText": "#dfe2e4"
+    },
+    "ok": {
+      "text": "#6bce96",
+      "ink": "#1d6b40",
+      "pillFill": "#1d2308",
+      "pillText": "#d5ee8f"
+    },
+    "warn": {
+      "text": "warn",
+      "ink": "#8a4a00",
+      "pillFill": "#f0bd4a",
+      "pillText": "#1c1606"
+    },
+    "local": {
+      "text": "#ffb070",
+      "ink": "#8a4a00",
+      "pillFill": "#2a1303",
+      "pillText": "#ffd0a3"
+    },
+    "err": {
+      "text": "#ff9d8f",
+      "ink": "#a42a1b",
+      "pillFill": "#e2503f",
+      "pillText": "#ffffff"
+    }
+  },
+  "meterRemainder": {
+    "key": "unlisted_bytes",
+    "label": "Installed, in no pak list"
+  },
+  "paint": {
+    "light": "#aeb4b7",
+    "dark": "#959ca0",
+    "rail": "#575e62",
+    "ink": "#24282a",
+    "bandFrom": "#9aa1a5",
+    "bandTo": "#b9bfc2",
+    "bandText": "#1d2022",
+    "switchBack": "#33383b",
+    "switchKnob": "#c9cdd0",
+    "plateTop": "#d9d8d0",
+    "plateBottom": "#cbcac1"
+  },
+  "switchOnAction": "disable",
+  "installEnabledState": "enabled",
+  "installDisabledState": "disabled",
+  "sideTabs": [
+    {
+      "key": "cost",
+      "label": "Load cost",
+      "width": 330
+    },
+    {
+      "key": "history",
+      "label": "History",
+      "width": 370
+    }
+  ],
+  "planCards": [
+    {
+      "key": "copy",
+      "one": "file to copy",
+      "label": "files to copy",
+      "color": "#5f8a12"
+    },
+    {
+      "key": "overwrite",
+      "one": "file to overwrite, backed up",
+      "label": "files to overwrite, backed up",
+      "color": "#d99a1c"
+    },
+    {
+      "key": "identical",
+      "one": "identical file, left alone",
+      "label": "identical files, left alone",
+      "color": "#8b897f"
+    },
+    {
+      "key": "remove",
+      "one": "old file to remove, backed up",
+      "label": "old files to remove, backed up",
+      "color": "#c53d2d"
+    }
+  ],
+  "planColumns": [
+    {
+      "key": "change",
+      "label": "Change",
+      "weight": 170
+    },
+    {
+      "key": "path",
+      "label": "Path",
+      "weight": 430
+    },
+    {
+      "key": "note",
+      "label": "Detail",
+      "weight": 360
+    }
+  ],
+  "collisionKinds": {
+    "invalid_mod": {
+      "label": "Not a valid mod"
+    },
+    "duplicate_id": {
+      "label": "Id twice in the source"
+    },
+    "mod_id": {
+      "label": "Id already installed"
+    },
+    "mod_folder": {
+      "label": "Folder already installed"
+    },
+    "file": {
+      "label": "Shared file"
+    }
+  },
+  "looks": {
+    "localContent": {
+      "paint": {
+        "light": "#ff8a2a",
+        "dark": "#dd6d15",
+        "rail": "#8a400b",
+        "ink": "#2a1303",
+        "bandFrom": "#ff7a1a",
+        "bandTo": "#ff9c4a",
+        "bandText": "#2a1303",
+        "switchBack": "#2a1303",
+        "switchKnob": "#ff8a2a",
+        "plateTop": "#f3efe4",
+        "plateBottom": "#d5d0c1"
+      }
+    },
+    "source": {
+      "paint": {
+        "bandFrom": "#ff7a1a",
+        "bandTo": "#ff9c4a",
+        "bandText": "#2a1303"
+      }
+    },
+    "sourceMissing": {
+      "paint": {
+        "bandFrom": "#8b9195",
+        "bandTo": "#aab0b3",
+        "bandText": "#1d2022"
+      }
+    }
+  },
+  "offerViews": {
+    "checking": {
+      "head": "Checking {source} content",
+      "body": "This mod lists content from {source}. RUT is comparing the list with the game and with your {source} install.",
+      "note": "Nothing is written by the check.",
+      "content": "checking",
+      "contentPill": "",
+      "tab": "What will be made",
+      "tabHint": "From the list in the mod"
+    },
+    "offer": {
+      "head": "Needs {source} content",
+      "body": "Uses {assets} from {source}.",
+      "more": "RUT found {can} of {files} for them in your install.",
+      "note": "Your {source} files are only read, never changed.",
+      "modPill": "Needs {source}",
+      "modTone": "warn",
+      "content": "will be made on this PC",
+      "contentPill": "{assets}",
+      "tab": "What will be made",
+      "tabHint": "Source files in your {source} install",
+      "asideTitle": "If you skip it",
+      "aside": "The mod is installed without this content. {models} and {materials} will be missing in the game. You can port them later: select the mod on this page and press {source} content.",
+      "asideInstalled": "{models} and {materials} stay missing in the game until they are ported."
+    },
+    "noSource": {
+      "head": "Needs {source} content",
+      "body": "Uses {assets} from {source}.",
+      "more": "{source} was not found on this PC.",
+      "note": "Your {source} files are only read, never changed.",
+      "modPill": "Needs {source}",
+      "modTone": "warn",
+      "content": "cannot be made here",
+      "contentPill": "{assets}",
+      "tab": "What is missing",
+      "tabHint": "From the list in the mod",
+      "asideTitle": "Without {source}",
+      "aside": "The mod is installed without this content. {models} and {materials} will be missing in the game. You can port them later: select the mod on this page and press {source} content.",
+      "asideInstalled": "{models} and {materials} stay missing in the game until they are ported."
+    },
+    "blocked": {
+      "head": "Needs {source} content",
+      "body": "Uses {assets} from {source}.",
+      "more": "None of it can be made from this {source} install. The list below says why.",
+      "modPill": "Needs {source}",
+      "modTone": "warn",
+      "content": "cannot be made here",
+      "contentPill": "{assets}",
+      "tab": "What is missing",
+      "tabHint": "From the list in the mod",
+      "asideTitle": "Without it",
+      "aside": "The mod is installed without this content. {models} and {materials} will be missing in the game. You can port them later: select the mod on this page and press {source} content.",
+      "asideInstalled": "{models} and {materials} stay missing in the game until they are ported."
+    },
+    "error": {
+      "head": "{source} content not checked",
+      "body": "{error}",
+      "modPill": "Needs {source}",
+      "modTone": "warn",
+      "content": "not checked",
+      "contentPill": "",
+      "tab": "What is missing",
+      "tabHint": "From the list in the mod",
+      "asideTitle": "Without it",
+      "aside": "The mod can be installed without this content. You can port it later: select the mod on this page and press {source} content."
+    },
+    "complete": {
+      "head": "Nothing is missing",
+      "body": "All {source} content this mod lists is installed.",
+      "content": "already installed",
+      "contentPill": "",
+      "tab": "What is missing",
+      "tabHint": "From the list in the mod"
+    },
+    "porting": {
+      "head": "Porting from {source}",
+      "body": "Step {step} of {steps}, {phase}.",
+      "more": "Nothing is installed until the check has run.",
+      "note": "Cancel leaves the game folder as it was.",
+      "content": "being made",
+      "contentPill": "{assets}",
+      "tab": "What will be made",
+      "tabHint": "Source files in your {source} install"
+    },
+    "placing": {
+      "head": "Installing",
+      "body": "Step {step} of {steps}, {phase}.",
+      "note": "Each install is backed up first.",
+      "content": "ready to install",
+      "contentPill": "{assets}",
+      "tab": "What will be made",
+      "tabHint": "Source files in your {source} install"
+    },
+    "done": {
+      "head": "Installed",
+      "body": "{made} of {assets} were made from your {source} install.",
+      "more": "Missing: {missing}.",
+      "note": "Roll back in History undoes each install on its own.",
+      "modPill": "Installed",
+      "modTone": "ok",
+      "content": "not installed",
+      "contentPill": "",
+      "tab": "What was made",
+      "tabHint": "Source files in your {source} install",
+      "asideTitle": "Stays on this PC",
+      "aside": "Container {container} holds content made from your own {source} files. Do not share it."
+    },
+    "failed": {
+      "head": "Not finished",
+      "body": "{error}",
+      "modPill": "",
+      "content": "not installed",
+      "contentPill": "",
+      "tab": "What will be made",
+      "tabHint": "Source files in your {source} install",
+      "asideTitle": "If you skip it",
+      "aside": "The mod is installed without this content. {models} and {materials} will be missing in the game. You can port them later: select the mod on this page and press {source} content.",
+      "asideInstalled": "{models} and {materials} stay missing in the game until they are ported."
+    }
+  },
+  "offerCounts": {
+    "mods": {
+      "one": "1 mod",
+      "many": "{n} mods"
+    },
+    "assets": {
+      "one": "1 asset",
+      "many": "{n} assets"
+    },
+    "models": {
+      "one": "1 model",
+      "many": "{n} models"
+    },
+    "materials": {
+      "one": "1 material",
+      "many": "{n} materials"
+    },
+    "files": {
+      "one": "1 source file",
+      "many": "{n} source files"
+    }
+  },
+  "offerSteps": [
+    {
+      "key": "read",
+      "label": "Read your {source} files",
+      "note": "Only what this mod needs",
+      "now": "reading your files"
+    },
+    {
+      "key": "convert",
+      "label": "Convert and pack",
+      "note": "With the RePort converters",
+      "now": "converting and packing"
+    },
+    {
+      "key": "check",
+      "label": "Check every asset",
+      "note": "Against the list in the mod",
+      "now": "checking the result"
+    },
+    {
+      "key": "install",
+      "label": "Install as container {container}",
+      "note": "A separate mod, backed up first",
+      "now": "writing to the game folder"
+    }
+  ],
+  "offerCards": [
+    {
+      "key": "present",
+      "one": "asset already here",
+      "label": "assets already here",
+      "color": "#8b897f"
+    },
+    {
+      "key": "can",
+      "one": "source file found",
+      "label": "source files found",
+      "color": "#5f8a12"
+    },
+    {
+      "key": "bare",
+      "one": "model without collision",
+      "label": "models without collision",
+      "color": "#d99a1c"
+    },
+    {
+      "key": "cannot",
+      "one": "source file cannot be used",
+      "label": "source files cannot be used",
+      "color": "#c53d2d"
+    }
+  ],
+  "offerDoneCards": [
+    {
+      "key": "made",
+      "one": "asset made",
+      "label": "assets made",
+      "color": "#5f8a12"
+    },
+    {
+      "key": "bare",
+      "one": "model without collision",
+      "label": "models without collision",
+      "color": "#d99a1c"
+    },
+    {
+      "key": "cannot",
+      "one": "source file left out",
+      "label": "source files left out",
+      "color": "#8b897f"
+    },
+    {
+      "key": "missing",
+      "one": "asset missing",
+      "label": "assets missing",
+      "color": "#c53d2d"
+    }
+  ],
+  "offerColumnList": [
+    {
+      "key": "result",
+      "label": "Result",
+      "weight": 110
+    },
+    {
+      "key": "path",
+      "label": "Source file",
+      "weight": 430
+    },
+    {
+      "key": "note",
+      "label": "Note",
+      "weight": 320
+    }
+  ]
+}

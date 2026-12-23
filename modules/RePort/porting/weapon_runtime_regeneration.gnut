@@ -1,0 +1,42 @@
+@REGEN_STATE_TYPE@
+void function @P@_Regenerate(entity weapon)
+{
+ weapon.EndSignal("OnDestroy")
+ weapon.EndSignal(@SERVER_SIGNAL@)
+@REGEN_STATE@
+ int previous = weapon.GetWeaponPrimaryClipCount()
+ float lastShot = Time()
+ float lastTick = lastShot
+ float credit = 0.0
+ while (IsValid(weapon))
+ {
+  WaitFrame()
+  float now = Time()
+  float elapsed = max(0.0, now - lastTick)
+  lastTick = now
+  int ammo = weapon.GetWeaponPrimaryClipCount()
+  if (ammo < previous)
+  {
+   lastShot = now
+   credit = 0.0
+  }
+@FORCED_RELOAD@
+  int capacity = weapon.GetWeaponPrimaryClipCountMax()
+  float delay = weapon.GetWeaponSettingFloat(@DELAY_SETTING@)
+  float rate = weapon.GetWeaponSettingFloat(@RATE_SETTING@)
+  if (ammo >= capacity || weapon.IsReloading() || weapon.IsInCustomActivity())
+   credit = 0.0
+  else if (now > lastShot + delay && rate > 0.0)
+  {
+   credit += min(elapsed, now - lastShot - delay) * rate
+   int rounds = int(credit)
+   if (rounds > 0)
+   {
+    ammo = int(min(capacity, ammo + rounds))
+    weapon.SetWeaponPrimaryClipCountNoRegenReset(ammo)
+    credit -= float(rounds)
+   }
+  }
+  previous = ammo
+ }
+}

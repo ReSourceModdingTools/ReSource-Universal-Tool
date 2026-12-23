@@ -1,0 +1,170 @@
+{
+ "format": "rut-sequence-v1",
+ "version": 1,
+ "name": "rut_marvin_cpr",
+ "title": "MRVN gives CPR",
+ "notes": "A MRVN tries to save a fallen grunt. It needs the grunt, so it only runs when the TF|2 grunt is installed.",
+ "fps": 30.0,
+ "duration": 17.0,
+ "start": {
+  "mode": "init"
+ },
+ "loop": {
+  "gap": 2.0
+ },
+ "anchor": "rut_marvin_cpr",
+ "actors": [
+  {
+   "id": "patient",
+   "name": "Fallen grunt",
+   "classname": "npc_soldier",
+   "model": "models/humans/grunts/imc_grunt_rifle.rmdl",
+   "aisettings": "npc_soldier",
+   "origin": [
+    0,
+    0,
+    0
+   ],
+   "angles": [
+    0,
+    0,
+    0
+   ],
+   "sequence_folders": [
+    "animseq\\ports\\tf2\\imc_grunt_rifle\\pete_reactions\\",
+    "animseq\\ports\\tf2\\imc_grunt_rifle\\pete_scripted_r1\\",
+    "animseq\\ports\\tf2\\imc_grunt_rifle\\pete_skits\\",
+    "animseq/humans/pete_r2/pete_scripted_r1/"
+   ],
+   "required": true
+  },
+  {
+   "id": "medic",
+   "name": "MRVN medic",
+   "classname": "npc_marvin",
+   "model": "mdl/robots/marvin/marvin.rmdl",
+   "aisettings": "npc_marvin",
+   "origin": [
+    0,
+    18,
+    0
+   ],
+   "angles": [
+    0,
+    0,
+    0
+   ],
+   "required": true
+  }
+ ],
+ "tracks": [
+  {
+   "id": "lie",
+   "actor": "patient",
+   "clips": [
+    {
+     "id": "lie_sense",
+     "type": "set_npc_flag",
+     "start": 0.0,
+     "length": 0.0,
+     "params": {
+      "flag": "NPC_DISABLE_SENSING",
+      "enabled": true
+     }
+    },
+    {
+     "id": "lie_0",
+     "type": "animation_scripted",
+     "start": 0.0,
+     "length": 8.5,
+     "params": {
+      "sequence": "pt_marvin_CPR_skit",
+      "ref_origin": [
+       0,
+       0,
+       0
+      ],
+      "ref_angles": [
+       0,
+       0,
+       0
+      ]
+     }
+    },
+    {
+     "id": "lie_1",
+     "type": "animation_scripted",
+     "start": 8.5,
+     "length": 8.5,
+     "params": {
+      "sequence": "pt_marvin_CPR_skit",
+      "ref_origin": [
+       0,
+       0,
+       0
+      ],
+      "ref_angles": [
+       0,
+       0,
+       0
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "id": "help",
+   "actor": "medic",
+   "clips": [
+    {
+     "id": "help_sense",
+     "type": "set_npc_flag",
+     "start": 0.0,
+     "length": 0.0,
+     "params": {
+      "flag": "NPC_DISABLE_SENSING",
+      "enabled": true
+     }
+    },
+    {
+     "id": "help_0",
+     "type": "animation_scripted",
+     "start": 0.0,
+     "length": 8.5,
+     "params": {
+      "sequence": "mv_marvin_CPR_skit",
+      "ref_origin": [
+       0,
+       0,
+       0
+      ],
+      "ref_angles": [
+       0,
+       0,
+       0
+      ]
+     }
+    },
+    {
+     "id": "help_1",
+     "type": "animation_scripted",
+     "start": 8.5,
+     "length": 8.5,
+     "params": {
+      "sequence": "mv_marvin_CPR_skit",
+      "ref_origin": [
+       0,
+       0,
+       0
+      ],
+      "ref_angles": [
+       0,
+       0,
+       0
+      ]
+     }
+    }
+   ]
+  }
+ ]
+}

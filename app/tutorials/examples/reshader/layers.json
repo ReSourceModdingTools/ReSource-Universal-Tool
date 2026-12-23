@@ -1,0 +1,70 @@
+{
+  "schema": "resource-shader-design-v1",
+  "name": "tutorial_layers",
+  "family": "unlit_skinned",
+  "layers": [
+    {
+      "id": "color",
+      "feature": "color",
+      "enabled": true,
+      "params": {
+        "color": [
+          0.9,
+          0.45,
+          0.15,
+          1
+        ]
+      },
+      "inputs": {}
+    },
+    {
+      "id": "tint",
+      "feature": "tint",
+      "enabled": true,
+      "params": {
+        "tint": [
+          0.6,
+          0.8,
+          1
+        ],
+        "strength": 0.5
+      },
+      "inputs": {
+        "color": "color.rgb"
+      }
+    },
+    {
+      "id": "adjust",
+      "feature": "adjust",
+      "enabled": true,
+      "params": {
+        "brightness": 0,
+        "contrast": 1,
+        "saturation": 1
+      },
+      "inputs": {
+        "color": "tint.color"
+      }
+    },
+    {
+      "id": "surface_values",
+      "feature": "surface_values",
+      "enabled": true,
+      "params": {
+        "gloss": 0.5,
+        "specular": [
+          0.04,
+          0.04,
+          0.04
+        ],
+        "ao": 1,
+        "opacity": 1
+      },
+      "inputs": {}
+    }
+  ],
+  "outputs": {
+    "albedo": "adjust.color",
+    "ao": "surface_values.ao"
+  }
+}

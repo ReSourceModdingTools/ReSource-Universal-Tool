@@ -1,0 +1,39 @@
+{
+  "schema": "resource-shader-feature-v1",
+  "id": "uv_scroll",
+  "label": "UV scroll",
+  "category": "UV",
+  "description": "Moves UVs over time.",
+  "params": [
+    {
+      "name": "speed",
+      "type": "float2",
+      "default": [
+        0.1,
+        0
+      ],
+      "label": "Speed",
+      "ui": "drag"
+    }
+  ],
+  "inputs": [
+    {
+      "name": "uv",
+      "type": "float2",
+      "default": "input.uv0"
+    },
+    {
+      "name": "time",
+      "type": "float",
+      "default": "input.time"
+    }
+  ],
+  "outputs": [
+    {
+      "name": "uv",
+      "type": "float2"
+    }
+  ],
+  "textures": [],
+  "hlsl": "uv_scroll.hlsl"
+}

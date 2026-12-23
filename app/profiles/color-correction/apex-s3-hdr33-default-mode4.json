@@ -1,0 +1,82 @@
+{
+  "schema": "resource-color-correction-profile-v1",
+  "id": "apex-s3-hdr33-default-mode4",
+  "weight_space": "pre-tone-pq-rgb",
+  "storage": {
+    "format": "raw-hdr33-r10g10b10a2",
+    "axis_order": "rgb",
+    "header_hex": "00000000",
+    "alpha_bits": 0
+  },
+  "reference_space": {
+    "input": "exposed-scene-linear-rgb",
+    "output": "post-tone-linear-rgb"
+  },
+  "input_to_reference": [
+    {"op": "st2084-decode"},
+    {"op": "affine", "scale": 100, "offset": 0}
+  ],
+  "output_to_reference": [
+    {"op": "st2084-decode"},
+    {"op": "affine", "scale": 100, "offset": 0},
+    {
+      "op": "peak-exponential-tone",
+      "threshold": 0.25,
+      "shoulder": 0.75,
+      "exponent": -1.9235934019088745,
+      "domain_max": 100,
+      "outside": "clamp"
+    }
+  ],
+  "address_mode": "clamp",
+  "pipeline_order": [
+    "scene-and-bloom-composition",
+    "exposure",
+    "optional-pre-tone-hdr33-pq-lookup",
+    "peak-exponential-tone-mode4",
+    "view-fade",
+    "optional-legacy32-correction",
+    "post-color-scale",
+    "fade-to-black"
+  ],
+  "controller": {
+    "classname": "color_correction",
+    "filename_key": "filename",
+    "runtime_route": "hdr33",
+    "property_overrides": {"exclusive": "1"}
+  },
+  "required_runtime_cvars": {
+    "mat_debug_tonemapping": 4,
+    "mat_debug_tonemapping_disable": 0
+  },
+  "applicability": {
+    "constant_full_weight_only": true,
+    "controller_weight": 1,
+    "constant_global_weight": true,
+    "additional_legacy32_grade": false,
+    "competing_hdr33_grade": false,
+    "view_fade": "identity for source/target appearance comparison",
+    "post_color_scale": "identity or equal in source and target",
+    "runtime_visual_parity_verified": false
+  },
+  "limits": [
+    "header_hex and alpha_bits are the values written for a source without an HDR header. They are not read requirements: the engine skips the 4 header bytes and reads RGB only, and 69 of 70 installed .raw_hdr files hold header 02000000. An HDR source keeps its own header.",
+    "Input/output radiance is limited to the native HDR lookup's 0..100 encoding range. Finite inverse endpoints clamp to100 explicitly.",
+    "RGB10 quantization and 33-cubed interpolation introduce representation error.",
+    "Pre-tone and post-tone controller blending do not commute. Arbitrary intermediate weights, local falloff and multiple competing grades are not appearance-equivalent.",
+    "A retained earlier frame bound an HDR33 lookup, but pointer-only capture metadata does not prove nonzero HDRInfo or grade weights; an active competing grade was not established.",
+    "Native color_correction supports the measured exclusive boolean KV. A constant global exclusive grade at full weight suppresses native default/nonexclusive grades; multiple exclusive controllers remain outside this appearance profile.",
+    "The runtime tone selectors must match this profile. Declared default4 is measured; current runtime CVar values have not been read in this task.",
+    "S3 legacy32 brightness masking differs from measured TF2 variants; this profile uses HDR33 instead of that legacy path."
+  ],
+  "evidence": {
+    "target_executable_sha256": "40e5bc721cd50341dfce0e7d32419f21d722d56ac2f46f00c83e08f4c1d3955f",
+    "vcs_sha256": "9e2c93caf548ed1beb805002b959642139f12203764bbb1d0b835c2ca2726d39",
+    "hdr_pixel_sha256": "1db0c8d1ad46945f530144c6153e2ac94b5980f873c9f3233e527fb0b7b691b2",
+    "legacy_pixel_sha256": "23bb606fb0f8dc243752ccb0a55712c35a089e06f7dc72db9b2c9876dd462eed",
+    "tone_mode_default_ascii_hex": "3400",
+    "mode4_exponent_float32_le": "4f38f6bf",
+    "exclusive_key_field_name": "m_bExclusive",
+    "exclusive_key_external_name": "exclusive"
+  }
+}

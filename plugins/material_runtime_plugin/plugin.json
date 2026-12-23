@@ -1,0 +1,8 @@
+{
+  "format": "resource-plugin-info-v1",
+  "label": "ReSource Material",
+  "about": "Lets client scripts read and change material values, such as numbers and colors, on entities while the game runs. Use it for mods with materials that react to gameplay.",
+  "files": [
+    "ResourceMaterial.dll"
+  ]
+}

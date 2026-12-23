@@ -1,0 +1,19 @@
+{
+  "schema": "resource-retriever-dependency-profiles-v1",
+  "profiles": [
+    {
+      "name": "Season 3 Apex shared gameplay assets",
+      "rpakVersion": 8,
+      "assetType": "arig",
+      "assetVersion": 4,
+      "packagePriority": [
+        "startup.rpak",
+        "common_early.rpak",
+        "common.rpak",
+        "common_mp.rpak",
+        "effects.rpak"
+      ],
+      "note": "Export source preference: stock core providers precede auxiliary UI bootstrap packages. This is not a claim about the full engine load order."
+    }
+  ]
+}

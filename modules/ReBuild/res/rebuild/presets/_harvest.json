@@ -1,0 +1,179 @@
+{
+ "max_name_words": 3,
+ "format": "ReBuild preset harvest rules. Categories are matched in order; the first match wins. native is a regular expression over the S3 schema native class; classnames match exactly. name_keys render preset names (color, number with unit, relative words against the median, flag words), in priority order, only when they tell presets apart; schema colour fields follow. Presets equal in every value (numbers by value, schema defaults as unset) merge, and so do presets the name cannot tell apart (the most used is kept, uses add up). Run: map-harvest-presets MAP... or Place > Quick presets > Harvest from open map.",
+ "coverage": 0.5,
+ "instance_keys": [
+  "origin",
+  "angles",
+  "angle",
+  "pitch",
+  "targetname",
+  "parentname",
+  "link_guid",
+  "instance_name",
+  "parentBrushModel",
+  "tweak_light_index",
+  "hammerid",
+  "editorclass"
+ ],
+ "instance_key_prefixes": [
+  "link_to_guid_",
+  "_resource_import",
+  "editor_"
+ ],
+ "modal_keys": [
+  "angles"
+ ],
+ "name_keys": [
+  {
+   "key": "_light",
+   "type": "color"
+  },
+  {
+   "key": "_zero_percent_distance",
+   "type": "number",
+   "unit": "u"
+  },
+  {
+   "key": "_distance",
+   "type": "number",
+   "unit": "u"
+  },
+  {
+   "key": "distance",
+   "type": "number",
+   "unit": "u"
+  },
+  {
+   "key": "_light",
+   "type": "relative",
+   "component": 3,
+   "words": [
+    "Dim",
+    "Bright"
+   ]
+  },
+  {
+   "key": "brightness",
+   "type": "relative",
+   "words": [
+    "Dim",
+    "Bright"
+   ]
+  },
+  {
+   "key": "_cone",
+   "type": "relative",
+   "words": [
+    "Narrow",
+    "Wide"
+   ]
+  },
+  {
+   "key": "realtime",
+   "type": "flag",
+   "words": [
+    "Baked",
+    "Realtime"
+   ]
+  },
+  {
+   "key": "shadow",
+   "type": "flag",
+   "words": [
+    "",
+    "Shadowed"
+   ]
+  },
+  {
+   "key": "_ambient",
+   "type": "color"
+  }
+ ],
+ "color_words": {
+  "white_saturation": 0.25,
+  "whites": [
+   [
+    3500,
+    "Warm"
+   ],
+   [
+    5500,
+    "Neutral"
+   ],
+   [
+    1000000,
+    "Cool"
+   ]
+  ],
+  "hues": [
+   [
+    15,
+    "Red"
+   ],
+   [
+    45,
+    "Orange"
+   ],
+   [
+    70,
+    "Yellow"
+   ],
+   [
+    165,
+    "Green"
+   ],
+   [
+    200,
+    "Cyan"
+   ],
+   [
+    255,
+    "Blue"
+   ],
+   [
+    290,
+    "Purple"
+   ],
+   [
+    335,
+    "Pink"
+   ],
+   [
+    360,
+    "Red"
+   ]
+  ],
+  "dark_value": 0.02,
+  "dark": "Black"
+ },
+ "categories": [
+  {
+   "file": "lights",
+   "category": "Lights",
+   "rail": "Lighting",
+   "icon": "Light",
+   "native": "^C(Light|EnvLight|DynamicLight|CascadeLight)$",
+   "classnames": [
+    "info_lightprobe"
+   ]
+  },
+  {
+   "file": "npc_spawners",
+   "category": "NPC spawners",
+   "rail": "NPCs",
+   "icon": "Entity",
+   "native": "^(CNPC_|CAI_BaseNPC$|CSpawner$|C\\w*NPC\\w*SpawnPoint$)"
+  },
+  {
+   "file": "spawn_points",
+   "category": "Spawn points",
+   "rail": "Spawns",
+   "icon": "Gameplay",
+   "native": "SpawnPoint$",
+   "classnames": [
+    "info_player_start"
+   ]
+  }
+ ]
+}

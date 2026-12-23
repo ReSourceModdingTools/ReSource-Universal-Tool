@@ -1,0 +1,7 @@
+{
+    "models": [
+        "mdl/weapons/r97/ptpov_r97.rmdl",
+        "mdl/weapons/rspn101/ptpov_rspn101.rmdl",
+        "mdl/weapons/wingman_elite/ptpov_wingman_elite.rmdl"
+    ]
+}

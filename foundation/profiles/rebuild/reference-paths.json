@@ -1,0 +1,952 @@
+{
+ "schema": "resource-reference-paths-v1",
+ "section": "paths",
+ "prop_radii": [
+  48,
+  40,
+  32,
+  24,
+  64
+ ],
+ "prop_height": 96,
+ "exhibits": [
+  {
+   "name": "Eased platform",
+   "note": "A brush platform that slides between 2 nodes. It speeds up softly, slows down softly and waits at each end. To make one: open Paths, pick what it moves as, select your object, press Make the selection move and click the path.",
+   "objects": [
+    {
+     "name": "path_slide_a",
+     "class": "info_target",
+     "at": [
+      -224,
+      0,
+      24
+     ],
+     "note": "Left end. Slow down on arrival, Speed up on departure and Wait are set here.",
+     "links": [
+      "path_slide_b"
+     ],
+     "fields": {
+      "editorclass": "script_mover_path",
+      "ease_to_node": "1",
+      "ease_from_node": "1",
+      "path_wait": "1.5"
+     }
+    },
+    {
+     "name": "path_slide_b",
+     "class": "info_target",
+     "at": [
+      224,
+      0,
+      24
+     ],
+     "note": "Right end. It links back to the left end, so the platform never stops for good.",
+     "links": [
+      "path_slide_a"
+     ],
+     "fields": {
+      "editorclass": "script_mover_path",
+      "ease_to_node": "1",
+      "ease_from_node": "1",
+      "path_wait": "1.5"
+     }
+    },
+    {
+     "name": "path_slide_platform",
+     "class": "func_brush",
+     "at": [
+      -224,
+      0,
+      24
+     ],
+     "note": "The platform the mover carries. Brushes move when they are an entity of their own.",
+     "boxes": [
+      {
+       "low": [
+        -80,
+        -80,
+        -8
+       ],
+       "high": [
+        80,
+        80,
+        8
+       ]
+      }
+     ]
+    },
+    {
+     "name": "path_slide_mover",
+     "class": "script_mover",
+     "at": [
+      -224,
+      0,
+      24
+     ],
+     "note": "An invisible mover. It links to the platform it carries and to the first node it goes to.",
+     "links": [
+      "path_slide_b",
+      "path_slide_platform"
+     ],
+     "fields": {
+      "SpawnAsPhysicsMover": "0",
+      "leveledplaced": "1",
+      "parent_linked_ents": "1",
+      "path_speed": "150"
+     },
+     "carrier": true
+    }
+   ]
+  },
+  {
+   "name": "Looping lift",
+   "note": "A lift that goes up and down without end and waits 3 seconds at each floor. Step on while it waits. To make one: open Paths, pick what it moves as, select your object, press Make the selection move and click the path.",
+   "objects": [
+    {
+     "name": "path_lift_low",
+     "class": "info_target",
+     "at": [
+      0,
+      0,
+      12
+     ],
+     "note": "Lower floor. Wait is 3 seconds.",
+     "links": [
+      "path_lift_high"
+     ],
+     "fields": {
+      "editorclass": "script_mover_path",
+      "ease_to_node": "1",
+      "ease_from_node": "1",
+      "path_wait": "3"
+     }
+    },
+    {
+     "name": "path_lift_high",
+     "class": "info_target",
+     "at": [
+      0,
+      0,
+      268
+     ],
+     "note": "Upper floor. Wait is 3 seconds.",
+     "links": [
+      "path_lift_low"
+     ],
+     "fields": {
+      "editorclass": "script_mover_path",
+      "ease_to_node": "1",
+      "ease_from_node": "1",
+      "path_wait": "3"
+     }
+    },
+    {
+     "name": "path_lift_platform",
+     "class": "func_brush",
+     "at": [
+      0,
+      0,
+      12
+     ],
+     "note": "The lift floor.",
+     "boxes": [
+      {
+       "low": [
+        -96,
+        -96,
+        -8
+       ],
+       "high": [
+        96,
+        96,
+        8
+       ],
+       "wall": 1
+      }
+     ]
+    },
+    {
+     "name": "path_lift_mover",
+     "class": "script_mover",
+     "at": [
+      0,
+      0,
+      12
+     ],
+     "note": "The mover that carries the lift floor. Push players is on, so nobody gets stuck under it.",
+     "links": [
+      "path_lift_high",
+      "path_lift_platform"
+     ],
+     "fields": {
+      "SpawnAsPhysicsMover": "0",
+      "leveledplaced": "1",
+      "parent_linked_ents": "1",
+      "path_speed": "100",
+      "player_collides": "1"
+     },
+     "carrier": true
+    }
+   ]
+  },
+  {
+   "name": "Branch by flag",
+   "note": "The path splits in 2. Each side is open while its flag is on, and each side closes itself and opens the other, so the block takes turns. To make one: open Paths, pick what it moves as, select your object, press Make the selection move and click the path.",
+   "objects": [
+    {
+     "name": "path_branch_start",
+     "class": "info_target",
+     "at": [
+      -288,
+      0,
+      40
+     ],
+     "note": "The split. It links to both sides, and the mover takes one that is open.",
+     "links": [
+      "path_branch_left",
+      "path_branch_right"
+     ],
+     "fields": {
+      "editorclass": "script_mover_path",
+      "path_wait": "1"
+     }
+    },
+    {
+     "name": "path_branch_left",
+     "class": "info_target",
+     "at": [
+      224,
+      224,
+      40
+     ],
+     "note": "Open while the flag path_left_open is on. Arriving turns it off and turns path_right_open on.",
+     "links": [
+      "path_branch_start"
+     ],
+     "fields": {
+      "editorclass": "script_mover_path",
+      "switchtrack_flag": "path_left_open",
+      "scr_flag_clear": "path_left_open",
+      "scr_flag_set": "path_right_open",
+      "path_wait": "1"
+     }
+    },
+    {
+     "name": "path_branch_right",
+     "class": "info_target",
+     "at": [
+      224,
+      -224,
+      40
+     ],
+     "note": "Open while the flag path_right_open is on. Arriving turns it off and turns path_left_open on.",
+     "links": [
+      "path_branch_start"
+     ],
+     "fields": {
+      "editorclass": "script_mover_path",
+      "switchtrack_flag": "path_right_open",
+      "scr_flag_clear": "path_right_open",
+      "scr_flag_set": "path_left_open",
+      "path_wait": "1"
+     }
+    },
+    {
+     "name": "path_branch_block",
+     "class": "func_brush",
+     "at": [
+      -288,
+      0,
+      40
+     ],
+     "note": "The block the mover carries.",
+     "boxes": [
+      {
+       "low": [
+        -32,
+        -32,
+        -32
+       ],
+       "high": [
+        32,
+        32,
+        32
+       ],
+       "wall": 2
+      }
+     ]
+    },
+    {
+     "name": "path_branch_mover",
+     "class": "script_mover",
+     "at": [
+      -288,
+      0,
+      40
+     ],
+     "note": "Both flags start on, so the first side is random. After that the sides take turns.",
+     "links": [
+      "path_branch_left",
+      "path_branch_right",
+      "path_branch_block"
+     ],
+     "fields": {
+      "SpawnAsPhysicsMover": "0",
+      "leveledplaced": "1",
+      "parent_linked_ents": "1",
+      "path_speed": "200"
+     },
+     "carrier": true
+    }
+   ]
+  },
+  {
+   "name": "Rotator",
+   "note": "A beam that turns without end at 45 degrees per second. To make one: open Paths, pick Rotator, select your brush entity and press Make the selection move.",
+   "objects": [
+    {
+     "name": "path_rotator_beam",
+     "class": "func_brush",
+     "at": [
+      0,
+      0,
+      48
+     ],
+     "note": "The beam the rotator carries.",
+     "boxes": [
+      {
+       "low": [
+        -192,
+        -16,
+        -16
+       ],
+       "high": [
+        192,
+        16,
+        16
+       ],
+       "wall": 3
+      }
+     ]
+    },
+    {
+     "name": "path_rotator",
+     "class": "script_mover_lightweight",
+     "at": [
+      0,
+      0,
+      48
+     ],
+     "note": "The rotator stands in the middle of the turn. Everything it links to turns with it.",
+     "links": [
+      "path_rotator_beam"
+     ],
+     "fields": {
+      "editorclass": "script_rotator",
+      "SpawnAsPhysicsMover": "0",
+      "rotate_forever_speed": "45",
+      "rotation_axis": "yaw"
+     },
+     "carrier": true
+    }
+   ]
+  },
+  {
+   "name": "Seesaw",
+   "note": "A plank that tips to the side you stand on. To make one: open Paths, pick Seesaw, select your brush entity, press Make the selection move, then link the seesaw to a trigger around the plank.",
+   "boxes": [
+    {
+     "low": [
+      -8,
+      -64,
+      0
+     ],
+     "high": [
+      8,
+      64,
+      36
+     ]
+    }
+   ],
+   "objects": [
+    {
+     "name": "path_seesaw_plank",
+     "class": "func_brush",
+     "at": [
+      0,
+      0,
+      42
+     ],
+     "note": "The plank. It links to the seesaw, not the other way round.",
+     "links": [
+      "path_seesaw"
+     ],
+     "boxes": [
+      {
+       "low": [
+        -224,
+        -48,
+        0
+       ],
+       "high": [
+        224,
+        48,
+        12
+       ],
+       "wall": 1
+      }
+     ]
+    },
+    {
+     "name": "path_seesaw_trigger",
+     "class": "trigger",
+     "at": [
+      0,
+      0,
+      0
+     ],
+     "note": "Players inside this volume tip the plank.",
+     "boxes": [
+      {
+       "low": [
+        -256,
+        -72,
+        0
+       ],
+       "high": [
+        256,
+        72,
+        224
+       ]
+      }
+     ]
+    },
+    {
+     "name": "path_seesaw",
+     "class": "script_mover_lightweight",
+     "at": [
+      0,
+      0,
+      42
+     ],
+     "note": "The hinge, at the underside of the plank. Its first link has to be the trigger.",
+     "links": [
+      "path_seesaw_trigger"
+     ],
+     "fields": {
+      "editorclass": "script_seesaw",
+      "SpawnAsPhysicsMover": "0",
+      "script_pitch_limit": "10"
+     },
+     "carrier": true
+    }
+   ]
+  },
+  {
+   "name": "Floating mover",
+   "note": "A prop that floats from node to node, bobs, and gives way when something pushes it. To make one: open Paths, pick what it moves as, select your object, press Make the selection move and click the path.",
+   "objects": [
+    {
+     "name": "path_float_1",
+     "class": "info_target",
+     "at": [
+      -224,
+      -224,
+      96
+     ],
+     "note": "Node 1 of 4. The last one links to the first.",
+     "links": [
+      "path_float_2"
+     ],
+     "fields": {
+      "editorclass": "script_mover_path"
+     }
+    },
+    {
+     "name": "path_float_2",
+     "class": "info_target",
+     "at": [
+      224,
+      -224,
+      96
+     ],
+     "note": "Node 2 of 4. The last one links to the first.",
+     "links": [
+      "path_float_3"
+     ],
+     "fields": {
+      "editorclass": "script_mover_path"
+     }
+    },
+    {
+     "name": "path_float_3",
+     "class": "info_target",
+     "at": [
+      224,
+      224,
+      160
+     ],
+     "note": "Node 3 of 4. The last one links to the first.",
+     "links": [
+      "path_float_4"
+     ],
+     "fields": {
+      "editorclass": "script_mover_path",
+      "path_wait": "2"
+     }
+    },
+    {
+     "name": "path_float_4",
+     "class": "info_target",
+     "at": [
+      -224,
+      224,
+      160
+     ],
+     "note": "Node 4 of 4. The last one links to the first.",
+     "links": [
+      "path_float_1"
+     ],
+     "fields": {
+      "editorclass": "script_mover_path"
+     }
+    },
+    {
+     "name": "path_float_mover",
+     "class": "script_mover",
+     "at": [
+      -224,
+      -224,
+      96
+     ],
+     "note": "Needs a model with collision. Speed, Pull and Bob set how it flies.",
+     "links": [
+      "path_float_2"
+     ],
+     "fields": {
+      "model": "@prop",
+      "solid": "6",
+      "SpawnAsPhysicsMover": "1",
+      "leveledplaced": "0",
+      "path_speed": "100"
+     }
+    }
+   ]
+  },
+  {
+   "name": "Train with cars and a stop",
+   "note": "3 props follow each other on a curved track and stop for 3 seconds on every round. To make one: open Paths, pick Train, select a prop, press Make the selection move, click the track, then press Add car.",
+   "objects": [
+    {
+     "name": "path_track_1",
+     "class": "script_mover_train_node",
+     "at": [
+      0,
+      -448,
+      8
+     ],
+     "note": "Track node 1 of 4. Curve to the next node is on.",
+     "links": [
+      "path_track_2"
+     ],
+     "fields": {
+      "num_smooth_points": "-1"
+     }
+    },
+    {
+     "name": "path_track_2",
+     "class": "script_mover_train_node",
+     "at": [
+      448,
+      0,
+      8
+     ],
+     "note": "Track node 2 of 4. Curve to the next node is on.",
+     "links": [
+      "path_track_3"
+     ],
+     "fields": {
+      "num_smooth_points": "-1"
+     }
+    },
+    {
+     "name": "path_track_3",
+     "class": "script_mover_train_node",
+     "at": [
+      0,
+      448,
+      8
+     ],
+     "note": "Track node 3 of 4. Stop for is 3 seconds here, so this is the station.",
+     "links": [
+      "path_track_4"
+     ],
+     "fields": {
+      "num_smooth_points": "-1",
+      "path_wait": "3"
+     }
+    },
+    {
+     "name": "path_track_4",
+     "class": "script_mover_train_node",
+     "at": [
+      -448,
+      0,
+      8
+     ],
+     "note": "Track node 4 of 4. Curve to the next node is on.",
+     "links": [
+      "path_track_1"
+     ],
+     "fields": {
+      "num_smooth_points": "-1"
+     }
+    },
+    {
+     "name": "path_train",
+     "class": "script_mover",
+     "at": [
+      0,
+      -448,
+      8
+     ],
+     "note": "The front of the train. It links to the track node it starts at. Lean strength makes it lean into turns.",
+     "links": [
+      "path_track_1"
+     ],
+     "fields": {
+      "model": "@prop",
+      "solid": "6",
+      "SpawnAsPhysicsMover": "0",
+      "leveledplaced": "0",
+      "path_speed": "200",
+      "rb_path_accel": "100",
+      "rb_path_roll": "1"
+     }
+    },
+    {
+     "name": "path_train_car_1",
+     "class": "script_mover",
+     "at": [
+      -112,
+      -448,
+      8
+     ],
+     "note": "A car links to what it follows. Its distance comes from the models when none is set.",
+     "links": [
+      "path_train"
+     ],
+     "fields": {
+      "model": "@prop",
+      "solid": "6",
+      "SpawnAsPhysicsMover": "0",
+      "leveledplaced": "0"
+     }
+    },
+    {
+     "name": "path_train_car_2",
+     "class": "script_mover",
+     "at": [
+      -224,
+      -448,
+      8
+     ],
+     "note": "The last car links to the car in front of it.",
+     "links": [
+      "path_train_car_1"
+     ],
+     "fields": {
+      "model": "@prop",
+      "solid": "6",
+      "SpawnAsPhysicsMover": "0",
+      "leveledplaced": "0"
+     }
+    }
+   ]
+  },
+  {
+   "name": "Flying ship",
+   "note": "A prop flies round a curved track in the air, turns its nose along the track and leans into the turns. The loot drones of the game fly this way. To make one: open Paths, pick Flying ship, select a prop, press Make the selection move and click the path.",
+   "objects": [
+    {
+     "name": "path_fly_1",
+     "class": "script_mover_train_node",
+     "at": [
+      0,
+      -448,
+      160
+     ],
+     "note": "Track node 1 of 4. Curve to the next node is on, and the height changes along the way.",
+     "links": [
+      "path_fly_2"
+     ],
+     "fields": {
+      "num_smooth_points": "-1"
+     }
+    },
+    {
+     "name": "path_fly_2",
+     "class": "script_mover_train_node",
+     "at": [
+      448,
+      0,
+      224
+     ],
+     "note": "Track node 2 of 4. Curve to the next node is on, and the height changes along the way.",
+     "links": [
+      "path_fly_3"
+     ],
+     "fields": {
+      "num_smooth_points": "-1"
+     }
+    },
+    {
+     "name": "path_fly_3",
+     "class": "script_mover_train_node",
+     "at": [
+      0,
+      448,
+      288
+     ],
+     "note": "Track node 3 of 4. Curve to the next node is on, and the height changes along the way.",
+     "links": [
+      "path_fly_4"
+     ],
+     "fields": {
+      "num_smooth_points": "-1"
+     }
+    },
+    {
+     "name": "path_fly_4",
+     "class": "script_mover_train_node",
+     "at": [
+      -448,
+      0,
+      224
+     ],
+     "note": "Track node 4 of 4. Curve to the next node is on, and the height changes along the way.",
+     "links": [
+      "path_fly_1"
+     ],
+     "fields": {
+      "num_smooth_points": "-1"
+     }
+    },
+    {
+     "name": "path_fly_ship",
+     "class": "prop_dynamic",
+     "at": [
+      0,
+      -448,
+      160
+     ],
+     "note": "The prop that flies. Any moving prop works, such as a dropship. More props can be linked to the same mover.",
+     "fields": {
+      "model": "@prop",
+      "solid": "6"
+     }
+    },
+    {
+     "name": "path_fly_mover",
+     "class": "script_mover",
+     "at": [
+      0,
+      -448,
+      160
+     ],
+     "note": "An invisible mover. It links to what it carries and to the track node it starts at. Lean strength sets how much it leans.",
+     "links": [
+      "path_fly_1",
+      "path_fly_ship"
+     ],
+     "fields": {
+      "editorclass": "rut_path_flyer",
+      "SpawnAsPhysicsMover": "0",
+      "leveledplaced": "0",
+      "path_speed": "200",
+      "rb_path_accel": "100",
+      "rb_path_roll_ahead": "128"
+     },
+     "carrier": true
+    }
+   ]
+  },
+  {
+   "name": "Drop pod landing",
+   "note": "A prop comes straight down, brakes before it lands, stands for 4 seconds, jumps back up and lands again. To make one: open Paths, pick Mover, select your object, press Make the selection move and click the path.",
+   "objects": [
+    {
+     "name": "path_pod_sky",
+     "class": "info_target",
+     "at": [
+      0,
+      0,
+      384
+     ],
+     "note": "Where the pod comes from. Jump here at once is on, so it never flies back up.",
+     "links": [
+      "path_pod_ground"
+     ],
+     "fields": {
+      "editorclass": "script_mover_path",
+      "teleport_to_node": "1",
+      "path_wait": "1"
+     }
+    },
+    {
+     "name": "path_pod_ground",
+     "class": "info_target",
+     "at": [
+      0,
+      0,
+      8
+     ],
+     "note": "The landing spot. Slow down on arrival is on and Wait is 4 seconds.",
+     "links": [
+      "path_pod_sky"
+     ],
+     "fields": {
+      "editorclass": "script_mover_path",
+      "ease_to_node": "1",
+      "path_wait": "4"
+     }
+    },
+    {
+     "name": "path_pod_body",
+     "class": "prop_dynamic",
+     "at": [
+      0,
+      0,
+      384
+     ],
+     "note": "The prop that lands. It keeps the angles of the nodes.",
+     "fields": {
+      "model": "@prop",
+      "solid": "6"
+     }
+    },
+    {
+     "name": "path_pod_mover",
+     "class": "script_mover",
+     "at": [
+      0,
+      0,
+      384
+     ],
+     "note": "An invisible mover that starts in the air and links to the prop and to the landing spot.",
+     "links": [
+      "path_pod_ground",
+      "path_pod_body"
+     ],
+     "fields": {
+      "SpawnAsPhysicsMover": "0",
+      "leveledplaced": "1",
+      "parent_linked_ents": "1",
+      "path_speed": "400"
+     },
+     "carrier": true
+    }
+   ]
+  },
+  {
+   "name": "Camera flight",
+   "note": "A camera that flies in a circle for spectators who have nobody to watch. To make one: open Paths, pick Camera, press Add and click the points it flies through. Show it picks when it plays, and a script can start it by name.",
+   "objects": [
+    {
+     "name": "path_camera_a",
+     "class": "info_target",
+     "at": [
+      -224,
+      0,
+      160
+     ],
+     "note": "The view is wide here.",
+     "links": [
+      "path_camera_b"
+     ],
+     "fields": {
+      "editorclass": "resource_camera_point",
+      "angles": "20 0 0",
+      "rb_camera_fov": "90"
+     }
+    },
+    {
+     "name": "path_camera_b",
+     "class": "info_target",
+     "at": [
+      0,
+      -224,
+      96
+     ],
+     "note": "The view narrows, and what is far away is blurred from 300 to 900 units.",
+     "links": [
+      "path_camera_c"
+     ],
+     "fields": {
+      "editorclass": "resource_camera_point",
+      "angles": "10 90 0",
+      "rb_camera_fov": "50",
+      "rb_camera_far_start": "300",
+      "rb_camera_far_end": "900"
+     }
+    },
+    {
+     "name": "path_camera_c",
+     "class": "info_target",
+     "at": [
+      224,
+      0,
+      160
+     ],
+     "note": "The camera waits here for 1 second.",
+     "links": [
+      "path_camera_d"
+     ],
+     "fields": {
+      "editorclass": "resource_camera_point",
+      "angles": "20 180 0",
+      "camera_wait": "1"
+     }
+    },
+    {
+     "name": "path_camera_d",
+     "class": "info_target",
+     "at": [
+      0,
+      224,
+      96
+     ],
+     "note": "It links back to the first point, so the flight goes round.",
+     "links": [
+      "path_camera_a"
+     ],
+     "fields": {
+      "editorclass": "resource_camera_point",
+      "angles": "10 270 0"
+     }
+    },
+    {
+     "name": "path_camera",
+     "class": "info_target",
+     "at": [
+      -224,
+      0,
+      160
+     ],
+     "note": "The camera. It links to the first point it flies to.",
+     "links": [
+      "path_camera_b"
+     ],
+     "fields": {
+      "editorclass": "resource_camera",
+      "angles": "20 0 0",
+      "path_speed": "150",
+      "rb_camera_play": "spectate",
+      "rb_camera_fov": "90"
+     }
+    }
+   ]
+  }
+ ]
+}

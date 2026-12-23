@@ -1,0 +1,259 @@
+{
+    "version": 1,
+    "rebuilder": {
+        "rail": "Spawns",
+        "icon": "Gameplay"
+    },
+    "presets": [
+        {
+            "name": "Spawn point",
+            "category": "Spawn points",
+            "source": "rebuilder",
+            "entity": {
+                "classname": "info_player_start"
+            }
+        },
+        {
+            "name": "Player start",
+            "category": "Spawn points",
+            "description": "Used 13 times in 8 of 8 maps",
+            "source": "harvest",
+            "count": 13,
+            "maps": [
+                "mp_rr_aqueduct",
+                "mp_rr_arena_composite",
+                "mp_rr_arena_habitat",
+                "mp_rr_arena_phase_runner",
+                "mp_rr_canyonlands_64k_x_64k",
+                "mp_rr_desertlands_64k_x_64k",
+                "mp_rr_olympus",
+                "mp_rr_tropic_island"
+            ],
+            "entity": {
+                "classname": "info_player_start",
+                "angles": "0 90 0",
+                "spawnflags": "0",
+                "scale": "1"
+            }
+        },
+        {
+            "name": "Spawnpoint titan",
+            "category": "Spawn points",
+            "description": "Used 12 times in 1 of 8 maps",
+            "source": "harvest",
+            "count": 12,
+            "maps": [
+                "mp_rr_aqueduct",
+                "mp_rr_arena_composite",
+                "mp_rr_arena_habitat",
+                "mp_rr_arena_phase_runner",
+                "mp_rr_canyonlands_64k_x_64k",
+                "mp_rr_desertlands_64k_x_64k",
+                "mp_rr_olympus",
+                "mp_rr_tropic_island"
+            ],
+            "entity": {
+                "classname": "info_spawnpoint_titan",
+                "angles": "0 90 0",
+                "teamnumber": "0",
+                "squadName": "titanSquad",
+                "phase_9": "0",
+                "phase_8": "0",
+                "phase_7": "0",
+                "phase_6": "0",
+                "phase_5": "0",
+                "phase_4": "0",
+                "phase_3": "0",
+                "phase_2": "0",
+                "phase_1": "0",
+                "gamemode_tdm": "1",
+                "gamemode_lh": "1",
+                "gamemode_fw": "0",
+                "gamemode_fd": "1",
+                "gamemode_ctf": "1",
+                "gamemode_cp": "1",
+                "gamemode_at": "1",
+                "scale": "1",
+                "model": "mdl/dev/mp_titan_spawn.rmdl"
+            }
+        },
+        {
+            "name": "Spawnpoint human",
+            "category": "Spawn points",
+            "description": "Used 80 times in 2 of 8 maps",
+            "source": "harvest",
+            "count": 80,
+            "maps": [
+                "mp_rr_aqueduct",
+                "mp_rr_arena_composite",
+                "mp_rr_arena_habitat",
+                "mp_rr_arena_phase_runner",
+                "mp_rr_canyonlands_64k_x_64k",
+                "mp_rr_desertlands_64k_x_64k",
+                "mp_rr_olympus",
+                "mp_rr_tropic_island"
+            ],
+            "entity": {
+                "classname": "info_spawnpoint_human",
+                "angles": "0 0 0",
+                "teamnumber": "0",
+                "phase_9": "0",
+                "phase_8": "0",
+                "phase_7": "0",
+                "phase_6": "0",
+                "phase_5": "0",
+                "phase_4": "0",
+                "phase_3": "0",
+                "phase_2": "0",
+                "phase_1": "0",
+                "model": "mdl/dev/mp_spawn.rmdl",
+                "gamemode_fw": "0",
+                "gamemode_freelance": "0",
+                "scale": "1",
+                "script_name": "survival_ship_spawn",
+                "gamemode_tdm": "0",
+                "gamemode_ffa": "1",
+                "gamemode_fd": "0",
+                "gamemode_ctf": "0",
+                "gamemode_cp": "0",
+                "gamemode_at": "0"
+            }
+        },
+        {
+            "name": "Spawnpoint human start",
+            "category": "Spawn points",
+            "description": "Used 60 times in 1 of 8 maps",
+            "source": "harvest",
+            "count": 60,
+            "maps": [
+                "mp_rr_aqueduct",
+                "mp_rr_arena_composite",
+                "mp_rr_arena_habitat",
+                "mp_rr_arena_phase_runner",
+                "mp_rr_canyonlands_64k_x_64k",
+                "mp_rr_desertlands_64k_x_64k",
+                "mp_rr_olympus",
+                "mp_rr_tropic_island"
+            ],
+            "entity": {
+                "classname": "info_spawnpoint_human_start",
+                "angles": "0 90 0.000205999",
+                "teamnumber": "2",
+                "model": "mdl/dev/mp_spawn_start.rmdl",
+                "gamemode_tdm": "1",
+                "gamemode_fw": "0",
+                "gamemode_freelance": "0",
+                "gamemode_ffa": "1",
+                "gamemode_fd": "1",
+                "gamemode_ctf": "1",
+                "gamemode_cp": "1",
+                "gamemode_at": "1",
+                "scale": "1"
+            }
+        },
+        {
+            "name": "Player teamspawn",
+            "category": "Spawn points",
+            "description": "Team spawn point",
+            "source": "schema",
+            "entity": {
+                "classname": "info_player_teamspawn",
+                "rendercolor": "255 255 255 255",
+                "VisibilityFlags": "7",
+                "TeamNum": "0",
+                "fadedist": "0"
+            }
+        },
+        {
+            "name": "Replacement titan",
+            "category": "Spawn points",
+            "description": "Spawn point for a replacement titan",
+            "source": "schema",
+            "entity": {
+                "classname": "info_replacement_titan_spawn",
+                "rendercolor": "255 255 255 255",
+                "VisibilityFlags": "7",
+                "TeamNum": "0",
+                "fadedist": "0"
+            }
+        },
+        {
+            "name": "Spawnpoint droppod",
+            "category": "Spawn points",
+            "description": "Drop pod spawn point",
+            "source": "schema",
+            "entity": {
+                "classname": "info_spawnpoint_droppod",
+                "rendercolor": "255 255 255 255",
+                "VisibilityFlags": "7",
+                "TeamNum": "0",
+                "fadedist": "0"
+            }
+        },
+        {
+            "name": "Spawnpoint droppod start",
+            "category": "Spawn points",
+            "description": "Drop pod spawn point at match start",
+            "source": "schema",
+            "entity": {
+                "classname": "info_spawnpoint_droppod_start",
+                "rendercolor": "255 255 255 255",
+                "VisibilityFlags": "7",
+                "TeamNum": "0",
+                "fadedist": "0"
+            }
+        },
+        {
+            "name": "Spawnpoint dropship",
+            "category": "Spawn points",
+            "description": "Dropship spawn point",
+            "source": "schema",
+            "entity": {
+                "classname": "info_spawnpoint_dropship",
+                "rendercolor": "255 255 255 255",
+                "VisibilityFlags": "7",
+                "TeamNum": "0",
+                "fadedist": "0"
+            }
+        },
+        {
+            "name": "Spawnpoint dropship start",
+            "category": "Spawn points",
+            "description": "Dropship spawn point at match start",
+            "source": "schema",
+            "entity": {
+                "classname": "info_spawnpoint_dropship_start",
+                "rendercolor": "255 255 255 255",
+                "VisibilityFlags": "7",
+                "TeamNum": "0",
+                "fadedist": "0"
+            }
+        },
+        {
+            "name": "Spawnpoint titan start",
+            "category": "Spawn points",
+            "description": "Titan spawn point at match start",
+            "source": "schema",
+            "entity": {
+                "classname": "info_spawnpoint_titan_start",
+                "rendercolor": "255 255 255 255",
+                "VisibilityFlags": "7",
+                "TeamNum": "0",
+                "fadedist": "0"
+            }
+        },
+        {
+            "name": "Vehicle groundspawn",
+            "category": "Spawn points",
+            "description": "Ground vehicle spawn point",
+            "source": "schema",
+            "entity": {
+                "classname": "info_vehicle_groundspawn",
+                "rendercolor": "255 255 255 255",
+                "VisibilityFlags": "7",
+                "TeamNum": "0",
+                "fadedist": "0"
+            }
+        }
+    ]
+}

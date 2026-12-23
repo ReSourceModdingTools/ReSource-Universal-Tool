@@ -1,0 +1,10 @@
+void function @P@_TryCombo(entity weapon, entity owner, int milestone)
+{
+ if (!IsValid(owner) || milestone != @MILESTONE@ || weapon.HasMod(@MOD@))
+  return
+ if (!(@CONDITION@))
+  return
+ weapon.AddMod(@MOD@)
+@DRYFIRE@
+@COMBO_SOUNDS@
+}

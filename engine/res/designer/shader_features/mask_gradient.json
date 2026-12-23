@@ -1,0 +1,64 @@
+{
+  "schema": "resource-shader-feature-v1",
+  "id": "mask_gradient",
+  "label": "Gradient mask",
+  "category": "Mask",
+  "description": "A linear gradient across UV space.",
+  "params": [
+    {
+      "name": "direction",
+      "type": "float2",
+      "default": [
+        0,
+        1
+      ],
+      "label": "Direction",
+      "ui": "drag"
+    },
+    {
+      "name": "start",
+      "type": "float",
+      "default": [
+        0
+      ],
+      "label": "Start",
+      "ui": "slider",
+      "min": [
+        -1
+      ],
+      "max": [
+        2
+      ]
+    },
+    {
+      "name": "end",
+      "type": "float",
+      "default": [
+        1
+      ],
+      "label": "End",
+      "ui": "slider",
+      "min": [
+        -1
+      ],
+      "max": [
+        2
+      ]
+    }
+  ],
+  "inputs": [
+    {
+      "name": "uv",
+      "type": "float2",
+      "default": "input.uv0"
+    }
+  ],
+  "outputs": [
+    {
+      "name": "mask",
+      "type": "float"
+    }
+  ],
+  "textures": [],
+  "hlsl": "mask_gradient.hlsl"
+}

@@ -1,0 +1,180 @@
+"""Build source-equivalent conditional legacy bloom from supplied VCS programs.
+
+Only negative cb0[1].x selects the source arithmetic; ordinary target behavior
+is retained. Inputs are explicit source/target legacy VCS, not game locations.
+"""
+
+from pathlib import Path
+import argparse, struct, json, hashlib, sys
+
+PROTOTYPE = Path(__file__).resolve().parent / 'shader_tool/converter-prototype'
+if str(PROTOTYPE) not in sys.path:
+    sys.path.insert(0, str(PROTOTYPE))
+from source_palette_dxbc import chunks, instructions, retail_checksum
+
+
+def patch(source, target):
+    if source == target:
+        return target, False
+    sc = dict(chunks(source))
+    tc = chunks(target)
+    tag = next(t for t, p in tc if t in (b'SHEX', b'SHDR'))
+    sh, si = instructions(sc[tag])
+    th, ti = instructions(dict(tc)[tag])
+    # Unthresholded permutations are already algorithm-identical; retain bytecode.
+    if [x for x in si if x[0] & 2047 < 88] == [x for x in ti if x[0] & 2047 < 88]:
+        return target, False
+    at = next((i for i, x in enumerate(ti) if x[0] & 2047 == 104), -1) + 1
+    start = next((i for i, x in enumerate(si) if x[0] & 2047 == 104), -1) + 1
+    source_ops = si[start:]
+    if (
+        not at
+        or not start
+        or not all(x[0] & 2047 in {88, 89, 90, 98, 101, 104, 106} for x in ti[:at])
+        or not any(x[0] & 2047 == 89 and x[2] == 0 and x[3] >= 2 for x in ti[:at])
+        or not source_ops
+        or source_ops[-1][0] & 2047 != 62
+    ):
+        raise ValueError('Unsupported bloom program declarations or source epilogue')
+    tmp = ti[at - 1][1]
+    ti[at - 1][1] += 1
+    # if (cb0[1].x < 0) { original TF2 instructions; return; }
+    ops = (
+        ti[:at]
+        + [[0x08000031, 0x100012, tmp, 0x20800A, 0, 1, 0x4001, 0], [0x0304001F, 0x10000A, tmp]]
+        + source_ops
+        + [[0x01000015]]
+        + ti[at:]
+    )
+    words = th + [a for x in ops for a in x]
+    words[1] = len(words)
+    payload = struct.pack('<%dI' % len(words), *words)
+    entries = [(t, payload if t == tag else p) for t, p in tc]
+    head = bytearray(target[:32])
+    struct.pack_into('<I', head, 28, len(entries))
+    out = head + bytes(4 * len(entries))
+    for i, (t, p) in enumerate(entries):
+        struct.pack_into('<I', out, 32 + 4 * i, len(out))
+        out += t + struct.pack('<I', len(p)) + p
+    struct.pack_into('<I', out, 24, len(out))
+    out[4:20] = retail_checksum(out)
+    return bytes(out), True
+
+
+def read_vcs(path):
+    b = Path(path).read_bytes()
+    if len(b) < 52 or struct.unpack_from('<I', b)[0] != 6:
+        raise ValueError('Expected legacy VCS format6')
+    off = 48
+    records = []
+    while off + 4 <= len(b):
+        word = struct.unpack_from('<I', b, off)[0]
+        off += 4
+        if word == 0xFFFFFFFF:
+            break
+        if not word & 0x80000000:
+            raise ValueError('Supply decompressed raw-block VCS input')
+        end = off + (word & 0x7FFFFFFF)
+        if end > len(b):
+            raise ValueError('Truncated VCS block')
+        while off < end:
+            if off + 8 > end:
+                raise ValueError('Truncated VCS program record')
+            idx, size = struct.unpack_from('<II', b, off)
+            off += 8
+            if off + size > end:
+                raise ValueError('Truncated VCS program')
+            code = b[off : off + size]
+            chunks(code)
+            records.append((idx, code))
+            off += size
+        if off != end:
+            raise ValueError('VCS block boundary mismatch')
+    if off != len(b) or not records or len({i for i, c in records}) != len(records):
+        raise ValueError('Unsupported VCS program table')
+    return b[:48], records
+
+
+def write_vcs(dest, header, records):
+    body = bytearray()
+    block = bytearray()
+    for i, code in records:
+        record = struct.pack('<II', i, len(code)) + code
+        if block and len(block) + len(record) > 128 * 1024:
+            body += struct.pack('<I', 0x80000000 | len(block)) + block
+            block = bytearray()
+        block += record
+    if block:
+        body += struct.pack('<I', 0x80000000 | len(block)) + block
+    body += struct.pack('<I', 0xFFFFFFFF)
+    head = bytearray(header)
+    struct.pack_into('<I', head, 40, 48 + len(body))
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    dest.write_bytes(head + body)
+    if read_vcs(dest)[1] != records:
+        raise ValueError('VCS serialization changed compiled programs')
+    # Disk-priority legacy shader reads also resolve split header/body companions.
+    # Ship all three exactly as the working mounted data-only lighting mod does.
+    payload = dest.read_bytes()
+    header_part = dest.with_name(dest.name + '00000000.vcssubfile')
+    body_part = dest.with_name(dest.name + '00000030.vcssubfile')
+    header_part.write_bytes(payload[:48])
+    body_part.write_bytes(payload[48:])
+    return header_part, body_part
+
+
+def build(source_vcs, target_vcs, output_dir):
+    _, source = read_vcs(source_vcs)
+    header, target = read_vcs(target_vcs)
+    if [i for i, c in source] != [i for i, c in target]:
+        raise ValueError('Source and target permutation IDs differ')
+    root = Path(output_dir)
+    root.mkdir(parents=True, exist_ok=True)
+    programs = root / 'programs'
+    programs.mkdir(exist_ok=True)
+    records = []
+    report = []
+    for (i, s), (j, t) in zip(source, target):
+        code, changed = patch(s, t)
+        records.append((i, code))
+        (programs / f'{i:02}.dxbc').write_bytes(code)
+        report.append(
+            dict(
+                index=i,
+                sourceBranchAdded=changed,
+                sourceSha256=hashlib.sha256(s).hexdigest(),
+                nativeSha256=hashlib.sha256(t).hexdigest(),
+                patchedSha256=hashlib.sha256(code).hexdigest(),
+            )
+        )
+    dest = root / 'shaders/fxc' / Path(target_vcs).name
+    header_part, body_part = write_vcs(dest, header, records)
+    result = dict(
+        schema='resource-conditional-source-bloom-v1',
+        source=str(Path(source_vcs).resolve()),
+        target=str(Path(target_vcs).resolve()),
+        output=str(dest.resolve()),
+        companions=[str(header_part.resolve()), str(body_part.resolve())],
+        programs=report,
+        changed=sum(x['sourceBranchAdded'] for x in report),
+        selector='negative cb0[1].x only',
+        runtimeSelector='mat_bloom_streak_cutoff_exposure_adapt=-1',
+        nativePathPreserved=True,
+    )
+    (root / 'report.json').write_text(json.dumps(result, indent=2), encoding='utf-8')
+    return result
+
+
+def main(argv=None):
+    p = argparse.ArgumentParser(description=__doc__)
+    sub = p.add_subparsers(dest='action', required=True)
+    a = sub.add_parser('build')
+    a.add_argument('--source-vcs', type=Path, required=True)
+    a.add_argument('--target-vcs', type=Path, required=True)
+    a.add_argument('--output-dir', type=Path, required=True)
+    args = p.parse_args(argv)
+    print(json.dumps(build(args.source_vcs, args.target_vcs, args.output_dir), indent=2))
+
+
+if __name__ == '__main__':
+    main()

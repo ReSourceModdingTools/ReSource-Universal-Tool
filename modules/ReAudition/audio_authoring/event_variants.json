@@ -1,0 +1,9 @@
+{
+  "source": "Season 3: suffix list, existence mask, pick loop, environment reader",
+  "environments": "scripts/audio/environments.rson",
+  "enemy_suffix": "_enemy",
+  "mask_bits": 64,
+  "suffix_bytes": 16,
+  "limits": {"environments": 128, "suffixes_per_environment": 8, "unique_suffixes": 128},
+  "default_environment": "default"
+}

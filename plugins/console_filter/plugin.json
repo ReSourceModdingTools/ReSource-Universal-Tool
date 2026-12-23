@@ -1,0 +1,8 @@
+{
+  "format": "resource-plugin-info-v1",
+  "label": "Console Filter",
+  "about": "Hides console lines you choose, such as 1 noisy group of sound messages while audio debugging stays on. Sounds and debugging keep working, hidden lines are still written to the log files, and the console says how many were hidden. Type console_filter_hide and a part of the line.",
+  "files": [
+    "ResourceConsoleFilter.dll"
+  ]
+}

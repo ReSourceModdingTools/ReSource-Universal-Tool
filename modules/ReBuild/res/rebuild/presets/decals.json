@@ -1,0 +1,17 @@
+{
+ "version": 1,
+ "rebuilder": {
+  "rail": "Decals",
+  "icon": "Decal"
+ },
+ "presets": [
+  {
+   "name": "Decal",
+   "category": "Decals",
+   "source": "rebuilder",
+   "entity": {
+    "classname": "infodecal"
+   }
+  }
+ ]
+}

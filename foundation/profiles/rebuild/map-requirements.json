@@ -1,0 +1,33 @@
+{
+ "schema": "resource-map-requirements-v1",
+ "meaning": "What a player needs beside the map's own mod, read from the map itself (modules/ReBuild/map_requirements.cpp). Each rule is a signal in the map and the text it stands for. {count} is the number of parts it affects (unit: 1 part, several parts), {names} their models or classes, {mod} the mod that holds them. basic rules are true for every map, so they never cause a label alone. The label uses the style \"label\" of reference-map.json.",
+ "title": "What this map needs",
+ "rules": [
+  {"id": "sdk", "when": "always", "basic": true, "need": "R5SDK", "affects": "loads the map and its scripts",
+   "evidence": "A map is installed as a mod of the R5SDK mod system (foundation/profiles/redeploy/mod-system.json)."},
+  {"id": "volumes", "when": "world_key", "key": "_resource_show_volumes", "value": "1",
+   "need": "sv_cheats 1 and enable_debug_overlays 1", "affects": "draw the volume outlines. Their names also need enable_debug_text_overlays 1",
+   "evidence": "foundation/map_volume_script.inl draws only while these settings are on. Both are cheat settings of the player."},
+  {"id": "npc_navigation", "when": "world_key", "key": "_resource_show_ai", "value": "1",
+   "need": "sv_cheats 1 and enable_debug_overlays 1 on the host", "affects": "draw NPC navigation. Texts also need enable_debug_text_overlays 1. The full NavMesh needs R5SDK navmesh_draw_enable 1, and current tasks need ai_debug_tasks 1",
+   "evidence": "foundation/map_scripts_npcnav.inl draws on the server only while these settings are on. No script function gives NavMesh polygons or an NPC's current task."},
+  {"id": "linked_patrol", "when": "npc_targets", "classes": ["path_patrol_point"],
+   "need": "AI Patrols plugin (LinkedPatrol)", "affects": "keeps {count} on the linked patrol path. Without it they can wander off", "unit": ["NPC", "NPCs"],
+   "evidence": "The engine's own linked patrol fails when 2 linked points share a NavMesh polygon, and the plugin repairs it. Patrols and squads made by the map script use assault points and need no plugin."},
+  {"id": "material_control", "when": "script_calls", "names": ["ResourceMaterial_"],
+   "need": "Script Material Control plugin (ResourceMaterial)", "affects": "runs the material changes of the map's scripts",
+   "evidence": "plugins/material_runtime_plugin registers the ResourceMaterial_ client script functions. Animation compiled into a material needs no plugin."},
+  {"id": "npc_mod", "when": "npc_model_mod", "need": "{mod} mod", "affects": "holds the model of {count} ({names}). Without it they are left out", "unit": ["NPC", "NPCs"],
+   "evidence": "NPC models come from the AI settings and are not packed with a map. The holder is the enabled mod whose preload.rson lists the package."},
+  {"id": "npc_absent", "when": "npc_model_absent", "need": "Models that this install does not have", "affects": "{count} ({names}) are left out without them", "unit": ["NPC", "NPCs"],
+   "evidence": "No installed package holds the model the AI settings name."},
+  {"id": "scene_mod", "when": "scene_model_mod", "need": "{mod} mod", "affects": "holds {names}, used in {count}. Without it a stand-in plays the part, or the part is left out", "unit": ["scene", "scenes"],
+   "evidence": "Scenes exported from ReDirect name their models with PrecacheModel; models of scripts are not packed with a map. The script itself checks what it can play (modules/ReDirect/scripts/universal_redirect_managed.py)."},
+  {"id": "scene_absent", "when": "scene_model_absent", "need": "Models that this install does not have", "affects": "a stand-in plays the part, or the part is left out, for {names} in {count}", "unit": ["scene", "scenes"],
+   "evidence": "No installed package holds a model the scene script names."},
+  {"id": "unpacked_models", "when": "unpacked", "type": "model", "need": "Models that are not packed with the map", "affects": "{count} ({names}) show the missing model look without them", "unit": ["object", "objects"],
+   "evidence": "Asset isolation packs every model it finds in the installed packages; these it could not."},
+  {"id": "unpacked_materials", "when": "unpacked", "type": "material", "need": "Materials that are not packed with the map", "affects": "{count} ({names}) show the missing texture look without them", "unit": ["surface", "surfaces"],
+   "evidence": "Asset isolation packs every material it finds in the installed packages; these it could not."}
+ ]
+}

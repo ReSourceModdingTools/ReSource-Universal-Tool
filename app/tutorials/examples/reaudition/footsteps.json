@@ -1,0 +1,13 @@
+{
+  "bank": "tutorial_footsteps",
+  "sources": {
+    "step_1": "step_1.wav",
+    "step_2": "step_2.wav",
+    "bell": "bell.wav"
+  },
+  "events": {
+    "Tutorial_Bell": {"actions": [{"layers": ["bell"]}]},
+    "Tutorial_Step": {"actions": [{"layers": ["step_1"]}]},
+    "Tutorial_Two_Steps": {"actions": [{"layers": ["step_1"]}, {"layers": ["step_2"], "pre_delay_ms": 500}]}
+  }
+}

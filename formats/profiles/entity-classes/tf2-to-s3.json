@@ -1,0 +1,266 @@
+{
+ "schema": "resource-entity-class-profile-v1",
+ "source_game": "tf2",
+ "target_game": "apex-s3",
+ "meaning": "Classname roles for TF|2 -> S3 entity conversion. Partition rules mirror partition()/emit_entities() in modules/ReBuild/map_bsp_container.cpp; campaign editors and NPC profiles come from TF|2 ai/_ai_spawn, sp/_combat_path, scripts/aisettings BaseClass chains.",
+ "npc_prefix": "npc_",
+ "spawner_class": "spawner",
+ "campaign_map_prefix": "sp_",
+ "spawn": {
+  "human": [
+   "info_spawnpoint_human",
+   "info_spawnpoint_human_start"
+  ],
+  "start": "info_player_start",
+  "npc": [
+   "info_replacement_titan_spawn",
+   "info_spawnpoint_droppod",
+   "info_spawnpoint_droppod_start",
+   "info_spawnpoint_dropship",
+   "info_spawnpoint_dropship_start",
+   "info_spawnpoint_marvin",
+   "info_spawnpoint_marvin_barrel",
+   "info_spawnpoint_mega_turret",
+   "info_spawnpoint_prowler",
+   "info_spawnpoint_spectre",
+   "info_spawnpoint_titan",
+   "info_spawnpoint_titan_start",
+   "info_spawnpoint_turret"
+  ],
+  "native_spawn_prefix": "info_spawnpoint_",
+  "spawn_prefixes": [
+   "info_spawnpoint_",
+   "info_player_"
+  ],
+  "native_spawn_classes": [
+   "CTitanSpawnPoint",
+   "CDropPodSpawnPoint",
+   "CDropShipSpawnPoint",
+   "CSpawnPointFlag",
+   "CHumanSizeNPCSpawnPoint",
+   "CNPCProwlerSpawnPoint"
+  ],
+  "npc_spawn_native_classes": [
+   "CPointEntity",
+   "CTitanSpawnPoint"
+  ],
+  "human_native_class": "CHumanSpawnPoint",
+  "default_gamemode_key": "gamemode_sur"
+ },
+ "scene_bootstrap": [
+  "env_fog_controller",
+  "env_sun",
+  "fog_controller",
+  "info_player_start",
+  "info_spawnpoint_human",
+  "info_spawnpoint_human_start",
+  "light",
+  "light_dynamic",
+  "light_environment",
+  "light_spot",
+  "sky_camera",
+  "worldspawn"
+ ],
+ "minimal_bootstrap": [
+  "worldspawn",
+  "info_player_start"
+ ],
+ "ai_points": [
+  "assault_assaultpoint",
+  "info_hint",
+  "info_radial_link_controller",
+  "path_corner",
+  "path_corner_crash",
+  "path_patrol_point",
+  "path_search_point",
+  "path_track",
+  "patrol_path",
+  "physics_npc_solver",
+  "script_marvin_job",
+  "spawner",
+  "traverse",
+  "trigger_indoor_area"
+ ],
+ "ai_point_prefixes": [
+  "npc_",
+  "ai_",
+  "info_node"
+ ],
+ "campaign_editors": {
+  "info_dropship_deploy_position": "info_target",
+  "info_move_animation": "info_target",
+  "info_move_target": "info_target",
+  "info_pet_titan_start": "info_target",
+  "info_potential_threat_target": "info_target",
+  "npc_dropship_soldiers": "npc_dropship",
+  "npc_dropship_widow": "npc_dropship",
+  "npc_marvin_drone": "npc_marvin",
+  "npc_shield_captain_imc": "npc_soldier",
+  "npc_soldier_imc_rifle": "npc_soldier",
+  "npc_soldier_imc_shotgun": "npc_soldier",
+  "npc_soldier_imc_smg": "npc_soldier",
+  "npc_specialist_imc": "npc_soldier",
+  "script_combatpath_centerline": "script_ref",
+  "script_combatpath_enemy_reinforce": "script_ref",
+  "script_combatpath_friendlygoal": "script_ref",
+  "script_combatpath_spawnposition_imc": "script_ref",
+  "script_combatpath_spawnposition_mil": "script_ref",
+  "script_combatpath_spawntrigger": "script_ref",
+  "script_marvin_drone_job": "script_marvin_job",
+  "trigger_flag_clear": "trigger_multiple",
+  "trigger_flag_set": "trigger_multiple",
+  "trigger_flag_touching": "trigger_multiple",
+  "trigger_friendly": "trigger_multiple",
+  "trigger_friendly_follow": "trigger_multiple",
+  "trigger_movetarget": "trigger_multiple",
+  "trigger_spawn": "trigger_multiple"
+ },
+ "npc_profiles": {
+  "npc_drone": "beam cloaked plasma plasma_fast plasma_fd rocket rocket_fast shield worker_fast",
+  "npc_dropship": "dogfighter hero",
+  "npc_frag_drone": "fd throwable",
+  "npc_pilot_elite": "assassin assassin_cqb assassin_sniper s2s",
+  "npc_soldier": "bish blisk drone_summoner drone_summoner_rocket hero_bear hero_sarah infected pve_eliteguard pve_sandbox pve_specialist shield_captain sidearm specialist specialist_militia spyglass training_sentry",
+  "npc_spectre": "mortar",
+  "npc_stalker": "crawling crawling_fd crawling_mossy fd zombie zombie_mossy",
+  "npc_super_spectre": "aitdm burnmeter calmer fd",
+  "npc_titan": "arc atlas atlas_ion_prime_bounty atlas_stickybomb atlas_stickybomb_boss_fd atlas_stickybomb_bounty atlas_tracker atlas_tracker_boss_fd atlas_tracker_bounty atlas_tracker_fd_sniper atlas_tracker_mortar atlas_vanguard atlas_vanguard_boss_fd atlas_vanguard_bounty auto auto_atlas auto_atlas_ion_prime auto_atlas_rocketeer auto_atlas_stickybomb auto_atlas_tone_prime auto_atlas_tracker auto_atlas_vanguard auto_ogre auto_ogre_fighter auto_ogre_legion_prime auto_ogre_meteor auto_ogre_minigun auto_ogre_scorch_prime auto_stryder auto_stryder_arc auto_stryder_leadwall auto_stryder_northstar_prime auto_stryder_ronin_prime auto_stryder_sniper buddy buddy_s2s buddy_skyway mortar nuke ogre ogre_fighter ogre_fighter_berserker_core ogre_legion_prime_bounty ogre_meteor ogre_meteor_boss_fd ogre_meteor_bounty ogre_meteor_nuke ogre_minigun ogre_minigun_boss_fd ogre_minigun_bounty ogre_minigun_nuke ogre_scorch_prime_bounty proto_stasisgun sarah sniper stryder stryder_arc stryder_leadwall stryder_leadwall_arc stryder_leadwall_boss_fd stryder_leadwall_bounty stryder_leadwall_shift_core stryder_northstar_prime_bounty stryder_rocketeer stryder_rocketeer_dash_core stryder_sniper stryder_sniper_boss_fd stryder_sniper_bounty stryder_sniper_fd vanguard",
+  "npc_turret_mega": "attrition fortwar frontierdefense nowindup old windup",
+  "npc_turret_sentry": "burn_card_ap burn_card_ap_fd burn_card_at burn_card_at_fd plasma plasma_skyway tactical_ability tday windup"
+ },
+ "marker_classes": [
+  "info_target",
+  "script_ref",
+  "info_hardpoint"
+ ],
+ "particle_system_class": "info_particle_system",
+ "client_only": [
+  [
+   "info_target_clientside",
+   "script"
+  ],
+  [
+   "light_environment_volume",
+   "env"
+  ],
+  [
+   "env_fog_controller",
+   "env"
+  ]
+ ],
+ "specialized_compilation": [
+  "func_group",
+  "prop_static",
+  "func_occluder",
+  "misc_model",
+  "envmap_volume"
+ ],
+ "trigger_prefix": "trigger_",
+ "audio_classes": [
+  "ambient_generic",
+  "trigger_soundscape",
+  "env_soundscape",
+  "env_soundscape_proxy",
+  "env_soundscape_triggerable",
+  "soundent",
+  "important_on_ent_sound",
+  "soundscape_floor"
+ ],
+ "audio_point_keys": [
+  "soundName",
+  "sound",
+  "ssoundName"
+ ],
+ "partitions": [
+  {
+   "partition": "snd",
+   "audio_classes": true
+  },
+  {
+   "partition": "script",
+   "ai_points": true,
+   "classes": [
+    "prop_door",
+    "move_rope",
+    "keyframe_rope",
+    "script_ref",
+    "point_template",
+    "point_template_droppod"
+   ],
+   "prefixes": [
+    "trigger_",
+    "logic_",
+    "filter_",
+    "script_"
+   ]
+  },
+  {
+   "partition": "env",
+   "prefixes": [
+    "light",
+    "color",
+    "fog",
+    "env",
+    "sky"
+   ]
+  },
+  {
+   "partition": "fx",
+   "prefixes": [
+    "info_particle"
+   ]
+  },
+  {
+   "partition": "script",
+   "prefixes": [
+    "info_target",
+    "prop_dynamic",
+    "trigger_hurt",
+    "trigger_out_of_bounds",
+    "trigger_no_zipline",
+    "trigger_multiple",
+    "trigger_once",
+    "trigger_slip",
+    "zipline",
+    "trigger_teleport",
+    "script_mover"
+   ]
+  },
+  {
+   "partition": "snd",
+   "prefixes": [
+    "ambient_generic",
+    "trigger_soundscape",
+    "soundscape_"
+   ]
+  },
+  {
+   "partition": "spawn",
+   "prefixes": [
+    "info_"
+   ]
+  }
+ ],
+ "default_partition": "main",
+ "stage_owned_classes": [
+  "light_environment_volume",
+  "light_environment",
+  "sky_camera",
+  "env_fog_controller",
+  "fog_controller",
+  "color_correction",
+  "prop_static"
+ ],
+ "stage_owned_meaning": "Classes emitted by dedicated stages (audio, environment, fog, color correction, static props); generic entity emission skips them.",
+ "runtime_path_prefixes": [
+  "info_node",
+  "zipline"
+ ],
+ "runtime_path_classes": [
+  "traverse",
+  "ai_hint",
+  "info_hint",
+  "trigger_indoor_area"
+ ],
+ "zipline_rest_point_key_prefix": "_zipline_rest_point_"
+}

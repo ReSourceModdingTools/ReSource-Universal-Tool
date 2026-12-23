@@ -1,0 +1,263 @@
+"""Original Source53 embedded convex collision reader; field evidence in docs.
+
+This structure is separate from the external PHY and old per-triangle BVH2.
+"""
+
+from dataclasses import dataclass
+import math
+import struct
+import sys
+
+
+class CollisionError(ValueError):
+    pass
+
+
+@dataclass(frozen=True)
+class CollisionSection:
+    source_index: int
+    vertices: tuple
+    faces: tuple
+    triangles: tuple
+    triangle_edge_masks: tuple
+    planes: tuple
+    raw_edges: bytes
+    raw_vertices: bytes
+    # Nonzero only when the caller authorized a bounded plane reconciliation.
+    plane_error: float = 0.0
+
+
+@dataclass(frozen=True)
+class CollisionBinding:
+    bone: int | None
+    section_indices: tuple
+    contents: int
+    surface: bytes
+
+
+@dataclass(frozen=True)
+class CollisionModel:
+    sections: tuple
+    bindings: tuple
+    source_offset: int
+    static_count: int
+
+
+def omit_source53_collision(data):
+    """Clear model and bone collision references under explicit omission policy.
+
+    Only the temporary metadata seed changes. Geometry/animation readers retain
+    the original source bytes and hitboxes are independent of these structures.
+    """
+    import struct
+
+    if len(data) < 472 or data[:4] != b'IDST' or struct.unpack_from('<I', data, 4)[0] != 53:
+        raise CollisionError('Collision omission requires a Source53 model')
+    count, offset = struct.unpack_from('<2I', data, 160)
+    if count > 4096 or offset + count * 244 > len(data):
+        raise CollisionError('Invalid Source53 skeleton during collision omission')
+    result = bytearray(data)
+    struct.pack_into('<4i', result, 408, 0, 0, 0, 0)
+    struct.pack_into('<2i', result, 460, 0, 0)
+    for index in range(count):
+        struct.pack_into('<2H', result, offset + index * 244 + 212, 65535, 0)
+    return result
+
+
+def source53_plane_error(data):
+    """Largest disagreement between the stored planes and vertices of a model's own hulls.
+
+    The reader bounds what it accepts by the size of each hull, so a broken hull still raises.
+    """
+    if bytes(data[:4]) != b'IDST' or struct.unpack_from('<i', data, 4)[0] != 53:
+        return 0.0
+    sections = parse_source53_collision(data, position_tolerance=sys.float_info.max).sections
+    return math.nextafter(max((s.plane_error for s in sections), default=0.0), math.inf)
+
+
+def parse_source53_collision(data, *, position_tolerance=0.0):
+    """Read bounded sections and reconstruct their closed polygon boundaries.
+
+    Preserve every plane and raw edge/vertex record in the IR, including bevel
+    planes that are not surface polygons. No target encoding is implied here.
+    """
+    if type(position_tolerance) not in (int, float) or not math.isfinite(position_tolerance) or position_tolerance < 0:
+        raise CollisionError('Collision position tolerance must be finite and nonnegative')
+    data = bytes(data)
+
+    def raw(at, n):
+        if at < 0 or n < 0 or at + n > len(data):
+            raise CollisionError(f'Collision range outside source: 0x{at:x}+{n}')
+        return data[at : at + n]
+
+    def get(fmt, at):
+        return struct.unpack('<' + fmt, raw(at, struct.calcsize('<' + fmt)))
+
+    def text(base, field):
+        relative = get('i', base + field)[0]
+        if not relative:
+            return b''
+        at = base + relative
+        raw(at, 1)
+        end = data.find(b'\0', at)
+        if end < 0:
+            raise CollisionError('Unterminated collision surface name')
+        return data[at:end]
+
+    if raw(0, 4) != b'IDST' or get('i', 4)[0] != 53:
+        raise CollisionError('Embedded convex section reader requires actual Source53 IDST')
+    offset, static_count = get('ii', 460)
+    count, bones = get('ii', 160)
+    if not 0 <= static_count <= 65535 or not 0 <= count <= 256:
+        raise CollisionError('Collision section/bone count outside bounded profile')
+    raw(bones, count * 244)
+    bindings = []
+    if static_count:
+        bindings.append(CollisionBinding(None, tuple(range(static_count)), get('I', 336)[0], text(0, 312)))
+    for i in range(count):
+        at = bones + i * 244
+        first, n = get('HH', at + 212)
+        if n:
+            if first == 65535 or first + n > 65535:
+                raise CollisionError(f'Bone {i}: invalid collision range {first}+{n}')
+            bindings.append(CollisionBinding(i, tuple(range(first, first + n)), get('I', at + 204)[0], text(at, 200)))
+        elif first not in (0, 65535):
+            raise CollisionError(f'Bone {i}: collision index {first} has zero count')
+    indices = sorted({j for binding in bindings for j in binding.section_indices})
+    if not indices:
+        return CollisionModel((), (), offset, static_count)
+    if offset <= 0:
+        raise CollisionError('Referenced convex collision sections have no source offset at0x1cc')
+    table_end = offset + (max(indices) + 1) * 20
+    raw(offset, table_end - offset)
+    sections = []
+    for index in indices:
+        at = offset + index * 20
+        face_count, plane_count, edge_count, vertex_count, relative = get('5i', at)
+        if not (
+            4 <= face_count <= 255
+            and face_count <= plane_count <= 1024
+            and 6 <= edge_count <= 65535
+            and 4 <= vertex_count <= 255
+        ):
+            raise CollisionError(f'Collision section {index}: counts outside verified convex profile')
+        start = at + relative
+        if start < table_end:
+            raise CollisionError(f'Collision section {index}: payload overlaps section headers')
+        planes = tuple(get('4f', start + i * 16) for i in range(plane_count))
+        edge_start = start + plane_count * 16
+        edges = raw(edge_start, edge_count * 28)
+        vertex_start = edge_start + len(edges)
+        vertices = tuple(get('3f', vertex_start + i * 12) for i in range(vertex_count))
+        if not all(math.isfinite(x) for row in planes + vertices for x in row):
+            raise CollisionError(f'Collision section {index}: nonfinite geometry')
+        extent = max(1.0, max(abs(x) for row in vertices for x in row))
+        tolerance = extent * 2e-5
+        # A caller may authorize a small disagreement between the independently
+        # stored planes and vertices. Never relax edge/vector or topology checks.
+        # Bound this by the hull size even under a generous conversion policy.
+        span = max(max(v[k] for v in vertices) - min(v[k] for v in vertices) for k in range(3))
+        budget = min(position_tolerance, span * 1e-3)
+        lengths = [math.hypot(*p[:3]) for p in planes]
+        if not all(lengths):
+            raise CollisionError(f'Collision section {index}: zero plane normal')
+        plane_error = 0.0
+        adjacency = [{} for _ in range(face_count)]
+        for i in range(edge_count):
+            values = struct.unpack_from('<6f4B', edges, i * 28)
+            # Native source fixtures independently establish FACE,FACE,VERT,VERT.
+            # Saved template labels reverse these pairs; do not follow that typo.
+            f, g, a, b = values[6:]
+            if max(f, g) >= face_count or max(a, b) >= vertex_count or f == g or a == b:
+                raise CollisionError(f'Collision section {index}: edge {i} has invalid references')
+            if not all(math.isfinite(x) for x in values[:6]):
+                raise CollisionError('Nonfinite collision edge')
+            if (
+                max(abs(values[k] - vertices[a][k]) for k in range(3)) > tolerance
+                or max(abs(values[k + 3] - (vertices[b][k] - vertices[a][k])) for k in range(3)) > tolerance
+            ):
+                raise CollisionError(f'Collision section {index}: edge {i} vectors disagree with vertex references')
+            for face in (f, g):
+                adjacency[face].setdefault(a, []).append(b)
+                adjacency[face].setdefault(b, []).append(a)
+        faces = []
+        triangles = []
+        masks = []
+        for i, graph in enumerate(adjacency):
+            if len(graph) < 3 or any(len(n) != 2 for n in graph.values()):
+                raise CollisionError(f'Collision section {index}: face {i} is not a closed simple polygon')
+            first = min(graph)
+            loop = [first]
+            previous = None
+            current = first
+            while True:
+                following = next(v for v in sorted(graph[current]) if v != previous)
+                if following == first:
+                    break
+                if following in loop:
+                    raise CollisionError('Collision face contains a disconnected cycle')
+                loop.append(following)
+                previous, current = current, following
+            if len(loop) != len(graph):
+                raise CollisionError('Collision face contains disconnected boundaries')
+            normal = planes[i][:3]
+            distance = planes[i][3]
+            residual = max(abs(sum(normal[k] * vertices[v][k] for k in range(3)) - distance) for v in loop)
+            if residual > tolerance:
+                if residual > budget * lengths[i]:
+                    raise CollisionError(f'Collision section {index}: face {i} disagrees with its plane')
+                plane_error = max(plane_error, residual / lengths[i])
+            a, b, c = (vertices[v] for v in loop[:3])
+            u = [b[k] - a[k] for k in range(3)]
+            v = [c[k] - a[k] for k in range(3)]
+            cross = (u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0])
+            orientation = sum(cross[k] * normal[k] for k in range(3))
+            if abs(orientation) < 1e-12:
+                raise CollisionError('Degenerate collision polygon')
+            if orientation < 0:
+                loop.reverse()
+            faces.append(tuple(loop))
+            boundary = {frozenset((a, b)) for a, b in zip(loop, loop[1:] + loop[:1])}
+            for j in range(1, len(loop) - 1):
+                triangle = (loop[0], loop[j], loop[j + 1])
+                triangles.append(triangle)
+                masks.append(
+                    sum(
+                        1 << k
+                        for k, (a, b) in enumerate(zip(triangle, triangle[1:] + triangle[:1]))
+                        if frozenset((a, b)) in boundary
+                    )
+                )
+        # Euler counts the vertices incident to an edge. Some source tables
+        # retain unused interior points. Keep them and require containment.
+        referenced = set().union(*adjacency)
+        if len(referenced) - edge_count + face_count != 2:
+            raise CollisionError('Collision section fails closed convex Euler invariant')
+        for i, normal in enumerate(planes):
+            for j, v in enumerate(vertices):
+                cut = sum(normal[k] * v[k] for k in range(3)) - normal[3]
+                if cut <= tolerance:
+                    continue
+                # A face point may move by one budget while its decoded
+                # distance to the source support stays within one budget.
+                # A bevel has no target face, so never project across it.
+                limit = budget * (2 if i < face_count else 1)
+                if j not in referenced or cut > limit * lengths[i]:
+                    raise CollisionError(
+                        'Collision section face/bevel plane cuts the reconstructed convex hull within source precision'
+                    )
+                plane_error = max(plane_error, cut / lengths[i])
+        sections.append(
+            CollisionSection(
+                index,
+                vertices,
+                tuple(faces),
+                tuple(triangles),
+                tuple(masks),
+                planes,
+                edges,
+                raw(vertex_start, vertex_count * 12),
+                plane_error,
+            )
+        )
+    return CollisionModel(tuple(sections), tuple(bindings), offset, static_count)

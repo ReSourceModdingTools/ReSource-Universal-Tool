@@ -1,0 +1,37 @@
+{
+  "schema": "resource-source-content-profile-v1",
+  "about": "What universal_tf2port.py knows about a game whose assets a mod can need. The games themselves (executable, folders, registry) are in game_profiles; override any key with --profile FILE (deep-merged). Nothing here names an asset, a map or a mod.",
+  "game_profiles": "foundation/runtime_diagnostics/game-profiles.json",
+  "default_source": "tf2",
+  "sources": {
+    "tf2": {
+      "label": "TF|2",
+      "content": ["r2/paks", "vpk"],
+      "_content_doc": "Stock content folders of the install. Mod loaders keep their files elsewhere (R2Northstar), so those are never read as stock.",
+      "model_archives": "vpk/*_dir.vpk",
+      "model_type": "mdl",
+      "material_suffixes": ["_fix", "_skn", "_gen", "_wld"],
+      "_material_suffixes_doc": "Last name part of every matl in common.rpak and mp_eden.rpak (6,320 names, 2026-12-22). Only used for a model that is known by name alone.",
+      "target": "apex-s3",
+      "patch_suffix": "\\((\\d+)\\)$"
+    }
+  },
+  "evidence": {
+    "_doc": "How an asset of a mod is recognised as made from source content. content_hash: the route holds the start of the SHA-256 of the source model (modules/RePort/porting/port_native_converter.py). name_prefix: the porter adds a shader part to the source material name.",
+    "mdl_": {"kind": "content_hash", "route": "^mdl/ports/(?P<stem>[a-z0-9_]+)_(?P<hash>[0-9a-f]{8})/[^/]+\\.rmdl$"},
+    "matl": {"kind": "name_prefix", "separator": "_", "extension": ".rpak"}
+  },
+  "requirement_types": {"model": "mdl_", "material": "matl"},
+  "port": {
+    "_doc": "Options for the existing porter. collision: modes tried in order for each model; omit makes a model without collision and is reported.",
+    "collision": ["map", "omit"],
+    "material_policy": "compatible",
+    "surfaces": "platform/scripts/surfaceproperties_manifest.txt",
+    "_surfaces_doc": "Surface list of the Season 3 install. Collision needs it; without it models are made without collision.",
+    "templates": ["paks/Win64/common.rpak", "paks/Win64/startup.rpak"],
+    "_templates_doc": "Packages of the Season 3 install that the porter reads material and shader templates from. Used when present; --target-package replaces them."
+  },
+  "manifest": "source-content.json",
+  "local_marker": "local-content.json",
+  "local_id_suffix": ".LocalContent"
+}

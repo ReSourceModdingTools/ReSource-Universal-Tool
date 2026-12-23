@@ -1,0 +1,137 @@
+{
+ "version": 1,
+ "rebuilder": {
+  "rail": "Entities",
+  "icon": "Entity"
+ },
+ "presets": [
+  {
+   "name": "Particle system",
+   "category": "Effects",
+   "source": "rebuilder",
+   "entity": {
+    "classname": "info_particle_system"
+   }
+  },
+  {
+   "name": "Particle system (client)",
+   "category": "Effects",
+   "source": "rebuilder",
+   "entity": {
+    "classname": "info_particle_system_clientside"
+   }
+  },
+  {
+   "name": "Sprite",
+   "category": "Effects",
+   "source": "rebuilder",
+   "entity": {
+    "classname": "env_sprite"
+   }
+  },
+  {
+   "name": "Sprite (client)",
+   "category": "Effects",
+   "source": "rebuilder",
+   "entity": {
+    "classname": "env_sprite_clientside"
+   }
+  },
+  {
+   "name": "Oriented sprite",
+   "category": "Effects",
+   "source": "rebuilder",
+   "entity": {
+    "classname": "env_sprite_oriented"
+   }
+  },
+  {
+   "name": "Screen shake",
+   "category": "Effects",
+   "source": "rebuilder",
+   "entity": {
+    "classname": "env_shake"
+   }
+  },
+  {
+   "name": "Beam",
+   "category": "Effects",
+   "source": "rebuilder",
+   "entity": {
+    "classname": "beam"
+   }
+  },
+  {
+   "name": "Beam emitter",
+   "category": "Effects",
+   "source": "rebuilder",
+   "entity": {
+    "classname": "env_beam"
+   }
+  },
+  {
+   "name": "Laser",
+   "category": "Effects",
+   "source": "rebuilder",
+   "entity": {
+    "classname": "env_laser"
+   }
+  },
+  {
+   "name": "Dissolver",
+   "category": "Effects",
+   "source": "rebuilder",
+   "entity": {
+    "classname": "env_entity_dissolver"
+   }
+  },
+  {
+   "name": "Explosion",
+   "category": "Effects",
+   "source": "rebuilder",
+   "entity": {
+    "classname": "env_explosion"
+   }
+  },
+  {
+   "name": "Physics explosion",
+   "category": "Effects",
+   "source": "rebuilder",
+   "entity": {
+    "classname": "env_physexplosion"
+   }
+  },
+  {
+   "name": "Physics impact",
+   "category": "Effects",
+   "source": "rebuilder",
+   "entity": {
+    "classname": "env_physimpact"
+   }
+  },
+  {
+   "name": "Volumetric spotlight",
+   "category": "Effects",
+   "source": "rebuilder",
+   "entity": {
+    "classname": "point_spotlight"
+   }
+  },
+  {
+   "name": "Spotlight end",
+   "category": "Effects",
+   "source": "rebuilder",
+   "entity": {
+    "classname": "spotlight_end"
+   }
+  },
+  {
+   "name": "Screen overlay",
+   "category": "Effects",
+   "source": "rebuilder",
+   "entity": {
+    "classname": "env_screenoverlay"
+   }
+  }
+ ]
+}

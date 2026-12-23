@@ -1,0 +1,38 @@
+{
+  "name": "tutorial_models",
+  "version": 8,
+  "keepDevOnly": true,
+  "assetsDir": "assets",
+  "outputDir": ".",
+  "streamFileMandatory": "paks/Win64/tutorial_models.starpak",
+  "files": [
+    {
+      "_type": "mdl_",
+      "_path": "mdl/tutorial/crate.rmdl",
+      "$materials": [
+        "material/tutorial/plate.rpak"
+      ]
+    },
+    {
+      "_type": "mdl_",
+      "_path": "mdl/tutorial/arm.rmdl",
+      "$animrigs": [
+        "animrig/tutorial/arm.rrig"
+      ],
+      "$materials": [
+        "material/tutorial/plate.rpak"
+      ]
+    },
+    {
+      "_type": "aseq",
+      "_path": "animseq/tutorial/arm_idle.rseq"
+    },
+    {
+      "_type": "arig",
+      "_path": "animrig/tutorial/arm.rrig",
+      "$sequences": [
+        "animseq/tutorial/arm_idle.rseq"
+      ]
+    }
+  ]
+}

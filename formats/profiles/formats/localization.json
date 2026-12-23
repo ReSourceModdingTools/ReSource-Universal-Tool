@@ -1,0 +1,60 @@
+{
+  "about": "Localization source formats read and written by universal_relocalize.py (ReLocalize). Format reference: research/relocalize_formats.md and docs/RELOCALIZE.md. Edit to support another KeyValues localization layout, encoding or font export without code changes.",
+  "decoder": "build/resource_universal.exe",
+  "workdir_prefix": "relocalize-",
+  "keyvalues": {
+    "tokens_block": "Tokens",
+    "language_key": "Language",
+    "reference_entry_prefix": "[",
+    "conditional_open": "[",
+    "conditional_close": "]"
+  },
+  "encodings": {
+    "boms": [
+      {"bytes": "efbbbf", "codec": "utf-8"},
+      {"bytes": "fffe", "codec": "utf-16-le"},
+      {"bytes": "feff", "codec": "utf-16-be"}
+    ],
+    "bomless_utf16": {"little": "utf-16-le", "big": "utf-16-be"},
+    "unicode": "utf-8",
+    "legacy_fallbacks": ["cp1252", "latin-1"]
+  },
+  "sources": {
+    "package_suffix": ".rpak",
+    "table_suffix": ".json",
+    "text_suffixes": [".txt", ".locl"],
+    "locl_suffix": ".locl",
+    "export_type": "locl"
+  },
+  "locl": {
+    "hash_key_pattern": "[0-9a-f]{16}",
+    "table_type": "locl",
+    "table_columns": ["hash", "text"],
+    "installable": false,
+    "install_blocker": "RUT has no LOCL packer yet; this .locl text matches the RUT export, not an RPAK asset"
+  },
+  "discovery": {
+    "about": "Finding the language text of a game or mod folder at run time (formats/localization/language_sources.py): loose files, entries of directory VPKs and locl assets of RPAKs, all recognised by content. No folder or file name is assumed. Results are remembered per file state in cache_folder.",
+    "cache_folder": "cache/localization",
+    "head_bytes": 4096,
+    "vpk_magic": "3412aa55",
+    "rpak_magic": "5250616b",
+    "package_suffixes": [".vpk", ".rpak"],
+    "program_suffix": ".exe",
+    "content_markers": ["gameinfo.txt", "mod.vdf", "mod.json"]
+  },
+  "references": {
+    "token_pattern": "\"#([A-Za-z0-9_]+)\""
+  },
+  "compare": {
+    "default_reference_language": "english"
+  },
+  "fonts": {
+    "file_suffixes": [".ttf", ".otf", ".ttc"],
+    "table_type": "font",
+    "unicode_column": "unicode",
+    "face_column": "font",
+    "export_type": "font",
+    "cmap_encodings": [[0, 3], [0, 4], [0, 6], [3, 1], [3, 10], [0, 0], [0, 1]]
+  }
+}

@@ -1,0 +1,453 @@
+"""Transfer authored weapon KeyValues while preserving RUI Args and mod switches."""
+
+from dataclasses import dataclass, field
+import re
+from typing import Mapping
+
+
+@dataclass
+class Token:
+    value: str
+    start: int
+    end: int
+    quoted: bool = False
+
+
+@dataclass
+class Node:
+    key: Token
+    value: Token | None = None
+    children: list["Node"] = field(default_factory=list)
+    close: int | None = None
+
+
+@dataclass
+class WeaponConfig:
+    text: str
+    nodes: list[Node]
+
+    @property
+    def weapon(self):
+        found = [n for n in self.nodes if n.key.value.casefold() == "weapondata"]
+        if len(found) != 1 or found[0].close is None:
+            raise ValueError("Expected one WeaponData block.")
+        return found[0]
+
+
+def _tokens(text):
+    offset = 0
+    while offset < len(text):
+        if text[offset].isspace() or text[offset] == "\ufeff":
+            offset += 1
+            continue
+        if text.startswith("//", offset):
+            end = text.find("\n", offset)
+            offset = len(text) if end < 0 else end + 1
+            continue
+        if text.startswith("/*", offset):
+            end = text.find("*/", offset + 2)
+            if end < 0:
+                raise ValueError("Unterminated KeyValues block comment.")
+            offset = end + 2
+            continue
+        start = offset
+        if text[offset] in "{}":
+            offset += 1
+            yield Token(text[start:offset], start, offset)
+        elif text[offset] == '"':
+            offset += 1
+            content = offset
+            while offset < len(text):
+                if text[offset] == "\\" and offset + 1 < len(text):
+                    offset += 2
+                elif text[offset] == '"':
+                    value = re.sub(r'\\(["\\])', r'\1', text[content:offset])
+                    offset += 1
+                    yield Token(value, start, offset, quoted=True)
+                    break
+                else:
+                    offset += 1
+            else:
+                raise ValueError("Unterminated KeyValues string.")
+        else:
+            while offset < len(text) and not text[offset].isspace() and text[offset] not in "{}":
+                offset += 1
+            yield Token(text[start:offset], start, offset)
+
+
+def parse_keyvalues(text: str) -> WeaponConfig:
+    """Any KeyValues file with its source positions; no WeaponData block needed."""
+    tokens = list(_tokens(text))
+    cursor = 0
+
+    def skip_condition():
+        nonlocal cursor
+        if cursor < len(tokens) and not tokens[cursor].quoted and tokens[cursor].value.startswith("["):
+            if not tokens[cursor].value.endswith("]"):
+                raise ValueError("Unsupported split KeyValues condition.")
+            cursor += 1
+
+    def block(nested):
+        nonlocal cursor
+        nodes = []
+        while cursor < len(tokens):
+            key = tokens[cursor]
+            cursor += 1
+            if key.value == "}" and not key.quoted:
+                if not nested:
+                    raise ValueError("Unexpected KeyValues closing brace.")
+                return nodes, key.start
+            # The engine takes a condition after the key (always so for a block) or after the value.
+            skip_condition()
+            if (key.value == "{" and not key.quoted) or cursor >= len(tokens):
+                raise ValueError("KeyValues key has no value.")
+            value = tokens[cursor]
+            cursor += 1
+            if value.value == "{" and not value.quoted:
+                children, close = block(True)
+                node = Node(key, children=children, close=close)
+            elif value.value == "}" and not value.quoted:
+                raise ValueError("KeyValues scalar value is missing.")
+            else:
+                node = Node(key, value=value)
+            skip_condition()
+            nodes.append(node)
+        if nested:
+            raise ValueError("Unterminated KeyValues block.")
+        return nodes, None
+
+    nodes, _ = block(False)
+    return WeaponConfig(text, nodes)
+
+
+def parse_weapon_config(text: str) -> WeaponConfig:
+    result = parse_keyvalues(text)
+    result.weapon
+    return result
+
+
+def adapt_s3_fire_modes(text: str) -> str:
+    """Translate authored TF2 modes to S3's native mode/trigger fields."""
+    document = parse_weapon_config(text)
+    aliases = {
+        'auto': 'automatic',
+        'semi-auto': 'automatic',
+        'offhand_instant': 'offhandInstant',
+        'offhand_hybrid': 'offhandHybrid',
+        'offhand_melee': 'offhandMelee',
+    }
+    edits = []
+
+    def visit(nodes, close):
+        semi = False
+        for node in nodes:
+            if node.value is not None and node.key.value.casefold() == 'fire_mode':
+                original = node.value.value.casefold()
+                if original in aliases:
+                    edits.append((node.value.start, node.value.end, '"' + aliases[original] + '"'))
+                    semi = semi or original == 'semi-auto'
+            if node.children:
+                visit(node.children, node.close)
+        if semi:
+            fields = [node for node in nodes if node.value is not None and node.key.value.casefold() == 'is_semi_auto']
+            if fields:
+                edits.extend((node.value.start, node.value.end, '"1"') for node in fields)
+            else:
+                edits.append((close, close, '\n    "is_semi_auto" "1"\n'))
+
+    visit(document.weapon.children, document.weapon.close)
+    for start, end, value in sorted(edits, reverse=True):
+        text = text[:start] + value + text[end:]
+    return text
+
+
+def adapt_s3_npc_mod_settings(text: str) -> str:
+    """Use S3's native no-leading flag for TF2's zero lead-time override."""
+    document = parse_weapon_config(text)
+    edits = []
+    for block in document.weapon.children:
+        if block.key.value.casefold() != 'mods':
+            continue
+        for mod in block.children:
+            for node in mod.children:
+                if node.value is None or node.key.value.casefold() != 'npc_lead_time_scale':
+                    continue
+                if float(node.value.value) != 0.0:
+                    raise ValueError('Nonzero TF2 NPC lead-time mods require an explicit S3 prediction mapping')
+                edits.append((node.key.start, node.key.end, '"npc_lead_projectiles"'))
+                edits.append((node.value.start, node.value.end, '"0"'))
+    for start, end, value in sorted(edits, reverse=True):
+        text = text[:start] + value + text[end:]
+    return text
+
+
+def adapt_s3_ricochet_mod_settings(text: str) -> str:
+    """Map the TF2 zero-loss ricochet override to S3's native field."""
+    edits = []
+    for block in parse_weapon_config(text).weapon.children:
+        if block.key.value.casefold() != 'mods':
+            continue
+        for mod in block.children:
+            for node in mod.children:
+                if node.value is None or node.key.value.casefold() != 'projectile_damage_reduction_per_bounce':
+                    continue
+                if float(node.value.value) != 0.0:
+                    raise ValueError('Nonzero TF2 bounce damage reduction needs an explicit S3 semantic mapping')
+                edits.append((node.key.start, node.key.end, '"projectile_bounce_damage_reduction_scale"'))
+    for start, end, value in sorted(edits, reverse=True):
+        text = text[:start] + value + text[end:]
+    return text
+
+
+def adapt_s3_trail_mod_settings(text: str) -> str:
+    """Use S3's shared trail slot when both authored views use the same effect."""
+    edits = []
+    for block in parse_weapon_config(text).weapon.children:
+        if block.key.value.casefold() != 'mods':
+            continue
+        for mod in block.children:
+            entries = {n.key.value.casefold(): n for n in mod.children if n.value is not None}
+            for slot in range(5):
+                key = f'projectile_trail_effect_{slot}'
+                first, third = entries.get(key + '_1p'), entries.get(key + '_3p')
+                if first is None and third is None:
+                    continue
+                if first is None or third is None or first.value.value != third.value.value:
+                    raise ValueError('Split-view trail overrides require an explicit native rendering implementation')
+                native = entries.get(key)
+                if native and native.value.value != first.value.value:
+                    raise ValueError('Conflicting shared and split-view projectile trails')
+                if native:
+                    edits.append((first.key.start, first.value.end, ''))
+                else:
+                    edits.append((first.key.start, first.key.end, '"' + key + '"'))
+                edits.append((third.key.start, third.value.end, ''))
+    for start, end, value in sorted(edits, reverse=True):
+        text = text[:start] + value + text[end:]
+    return text
+
+
+def adapt_s3_toss_flags(text: str) -> str:
+    """Translate TF2's toss marker to S3's native grenade animation contract."""
+    settings = {
+        n.key.value.casefold(): n.value.value for n in parse_weapon_config(text).weapon.children if n.value is not None
+    }
+    if settings.get('offhand_toss') != '1' and settings.get('is_toss_weapon') != '1':
+        return text
+    values = {'is_toss_weapon': '1'}
+    if 'activitymodifier' not in settings:
+        values['activitymodifier'] = 'ordnance'
+    return rewrite_weapon_config(text, settings=values)
+
+
+def adapt_s3_ui_sources(text: str) -> str:
+    """Use native S3 ammo-counter bindings in authored weapon RUI Args."""
+    aliases = {'weapon_stockpileclipcount': 'weapon_ammoClipCount'}
+    edits = []
+
+    def visit(nodes):
+        for node in nodes:
+            if node.key.value.casefold() in {'args', 'defaultargs'}:
+                for arg in node.children:
+                    if arg.value is not None and arg.value.value.casefold() in aliases:
+                        value = aliases[arg.value.value.casefold()]
+                        edits.append((arg.value.start, arg.value.end, '"' + value + '"' if arg.value.quoted else value))
+            visit(node.children)
+
+    visit(parse_weapon_config(text).weapon.children)
+    for start, end, value in sorted(edits, reverse=True):
+        text = text[:start] + value + text[end:]
+    return text
+
+
+def adapt_s3_lifetime_shots(text: str) -> str:
+    """Author S3's unlimited lifetime (-1) where TF2 omits lifetime_shots_default.
+
+    This matches native S3 configs and GetLifetimeShotsRemaining() != -1 checks.
+    RUI_TRACK_WEAPON_LIFETIME_SHOTS still reports it unsigned (65535); HUD
+    scripts need script_lifetime_shots.adapt.
+    """
+    if 'lifetime_shots_default' in {k.casefold() for k in scalar_settings(text)}:
+        return text
+    return rewrite_weapon_config(text, settings={'lifetime_shots_default': '-1'})
+
+
+def adapt_s3_weapon_config(text: str) -> str:
+    return adapt_s3_lifetime_shots(
+        adapt_s3_toss_flags(
+            adapt_s3_ui_sources(
+                adapt_s3_trail_mod_settings(
+                    adapt_s3_ricochet_mod_settings(adapt_s3_npc_mod_settings(adapt_s3_fire_modes(text)))
+                )
+            )
+        )
+    )
+
+
+def scalar_settings(text: str) -> dict[str, str]:
+    """Return root scalars using native KeyValues FindKey's first-match lookup."""
+    result = {}
+    seen = set()
+    for node in parse_weapon_config(text).weapon.children:
+        key = node.key.value.casefold()
+        if node.value is not None and key not in seen:
+            result[node.key.value] = node.value.value
+            seen.add(key)
+    return result
+
+
+def config_mods(text: str) -> dict[str, dict[str, str]]:
+    """Return scalar overrides in authored weapon mods."""
+    result = {}
+    for block in parse_weapon_config(text).weapon.children:
+        if block.key.value.casefold() != "mods":
+            continue
+        for mod in block.children:
+            result[mod.key.value] = {n.key.value: n.value.value for n in mod.children if n.value is not None}
+    return result
+
+
+def _quoted(value):
+    value = str(value)
+    if any(char in value for char in "\0\r\n"):
+        raise ValueError("A KeyValues scalar cannot contain NUL or line breaks.")
+    return '"' + value.replace("\\", "\\\\").replace('"', '\\"') + '"'
+
+
+def _route_map(routes):
+    result = {}
+    for source, target in routes.items():
+        source, target = str(source), str(target)
+        result[source.casefold()] = target
+        if source.casefold().startswith("ui/") and not source.casefold().endswith(".rpak"):
+            result[(source + ".rpak").casefold()] = target if target.casefold().endswith(".rpak") else target + ".rpak"
+    return result
+
+
+def rewrite_weapon_config(
+    text: str,
+    *,
+    routes: Mapping[str, str] | None = None,
+    slot_map: Mapping[int, int] | None = None,
+    settings: Mapping[str, object] | None = None,
+    mods: Mapping[str, Mapping[str, object]] | None = None,
+    callbacks: Mapping[str, str] | None = None,
+) -> str:
+    """Remap exact scalar routes, RUI slots and callbacks in authored weapon KV.
+
+    Routes apply to all scalar values, supporting models, effects, audio and UI.
+    Existing Args, mod blocks, directives, comments and conditions survive.
+    Settings apply to WeaponData and mods apply to its Mods block. Mod setting
+    keys use destination slot numbers after the source slot mapping.
+    """
+    document = parse_weapon_config(text)
+    routes = _route_map(routes or {})
+    callbacks = {key.casefold(): value for key, value in (callbacks or {}).items()}
+    slots = {int(source): int(target) for source, target in (slot_map or {}).items()}
+    if any(source < 1 or target < 1 for source, target in slots.items()):
+        raise ValueError("RUI slot numbers must be positive.")
+    newline = "\r\n" if "\r\n" in text else "\n"
+    edits = {}
+
+    def replace(token, value):
+        edits[(token.start, token.end)] = _quoted(value)
+
+    def insert(position, value):
+        edits[(position, position)] = edits.get((position, position), "") + value
+
+    def slot_key(key):
+        match = re.fullmatch(r"(UiData)(\d+)|(ui)(\d+)(_.*)", key, re.IGNORECASE)
+        if match:
+            source = int(match[2] or match[4])
+            if source in slots:
+                return f"UiData{slots[source]}" if match[1] else f"ui{slots[source]}{match[5]}"
+        return key
+
+    def remap(nodes):
+        mapped_blocks = set()
+        for node in nodes:
+            key = slot_key(node.key.value)
+            if key != node.key.value:
+                replace(node.key, key)
+            if node.close is not None and re.fullmatch(r"uidata\d+", key, re.IGNORECASE):
+                if key.casefold() in mapped_blocks:
+                    raise ValueError("RUI slot mapping merges authored UiData blocks.")
+                mapped_blocks.add(key.casefold())
+            if node.value is not None:
+                value = node.value.value
+                replacement = routes.get(value.casefold(), callbacks.get(value.casefold()))
+                if replacement is not None:
+                    replace(node.value, replacement)
+            remap(node.children)
+
+    def update(nodes, close, values, indent):
+        found = set()
+        folded = {str(key).casefold(): (str(key), value) for key, value in values.items()}
+        for node in nodes:
+            key = slot_key(node.key.value).casefold()
+            if key in folded:
+                if node.value is None:
+                    raise ValueError("Cannot replace a KeyValues block with a scalar.")
+                replace(node.value, folded[key][1])
+                found.add(key)
+        additions = [
+            indent + _quoted(key) + " " + _quoted(value) + newline
+            for folded_key, (key, value) in folded.items()
+            if folded_key not in found
+        ]
+        if additions:
+            insert(close, newline + "".join(additions))
+
+    remap(document.nodes)
+    root = document.weapon
+    update(root.children, root.close, settings or {}, "    ")
+    if mods:
+        blocks = [n for n in root.children if n.key.value.casefold() == "mods"]
+        if len(blocks) > 1:
+            raise ValueError("Expected at most one Mods block.")
+        if blocks:
+            mod_block = blocks[0]
+            if mod_block.close is None:
+                raise ValueError("Mods must be a block.")
+            existing = {n.key.value.casefold(): n for n in mod_block.children}
+            new_mods = []
+            for name, values in mods.items():
+                node = existing.get(name.casefold())
+                if node:
+                    if node.close is None:
+                        raise ValueError("A weapon mod must be a block.")
+                    update(node.children, node.close, values, "            ")
+                else:
+                    new_mods.append(_mod_text(name, values, newline))
+            if new_mods:
+                insert(mod_block.close, newline + "".join(new_mods))
+        else:
+            insert(
+                root.close,
+                newline
+                + "    Mods"
+                + newline
+                + "    {"
+                + newline
+                + "".join(_mod_text(name, values, newline) for name, values in mods.items())
+                + "    }"
+                + newline,
+            )
+    result = text
+    for (start, end), replacement in sorted(edits.items(), reverse=True):
+        result = result[:start] + replacement + result[end:]
+    parse_weapon_config(result)
+    return result
+
+
+def _mod_text(name, settings, newline):
+    return (
+        "        "
+        + _quoted(name)
+        + newline
+        + "        {"
+        + newline
+        + "".join("            " + _quoted(key) + " " + _quoted(value) + newline for key, value in settings.items())
+        + "        }"
+        + newline
+    )

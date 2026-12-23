@@ -1,0 +1,76 @@
+# Build outputs. build.ps1 recreates these; the release zip ships them.
+/build/
+/catalog.json
+/modules/ReMDL/studio/bin/
+/modules/RePackage/repackage/bin/
+**/bin/Debug/
+**/bin/Release/
+obj/
+obj-*/
+*.obj
+*.o
+*.lib
+*.exp
+*.pdb
+*.ilk
+*.idb
+*.iobj
+*.ipdb
+build-result.json
+
+# Release and packaging outputs
+/release/
+/dist/
+/MANIFEST.json
+/release-files.json
+/VALIDATION.json
+
+# Caches, generated working data and local state
+__pycache__/
+*.py[co]
+*.cache
+/cache/
+/.cache/
+/.resource-cache/
+/projects/
+/studiomdl-output/
+/remdl-output/
+runs/
+/universal-settings.json
+*.log
+hs_err_pid*.log
+
+# Backups, stale copies and rejected edits
+*.before-*
+*.orig
+*.rej
+*.bak
+*.ui-broken-*
+*-rejected
+/archive/
+-*/
+
+# Compiled game packages and maps (outputs, never sources)
+*.bsp
+*.rpak
+*.starpak
+*.vpk
+
+# Research, design work and agent tooling (not part of the tool)
+/research/
+/design-references/
+/brand/
+/.claude/
+/AGENTS.md
+/CLAUDE.md
+/source-origins.json
+
+# Internal review, comparison, audit, checkpoint and work-log material: kept locally, never published or released.
+/rv_compare.md
+/io_coverage.md
+
+# Working files belong in the workspace beside the repo; these rules only catch strays
+/tutorial-workspace/
+*.backup-*
+*.pkl
+!app/tutorials/**/*.vpk

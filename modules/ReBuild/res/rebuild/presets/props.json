@@ -1,0 +1,8 @@
+{
+ "version": 1,
+ "rebuilder": {
+  "rail": "Props",
+  "icon": "Prop"
+ },
+ "presets": []
+}

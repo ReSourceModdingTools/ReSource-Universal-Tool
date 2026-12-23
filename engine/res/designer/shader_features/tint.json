@@ -1,0 +1,59 @@
+{
+  "schema": "resource-shader-feature-v1",
+  "id": "tint",
+  "label": "Tint",
+  "category": "Color",
+  "description": "Multiplies a colour by a tint.",
+  "params": [
+    {
+      "name": "tint",
+      "type": "color3",
+      "default": [
+        1,
+        1,
+        1
+      ],
+      "label": "Tint",
+      "ui": "color",
+      "min": [
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "name": "strength",
+      "type": "float",
+      "default": [
+        1
+      ],
+      "label": "Strength",
+      "ui": "slider",
+      "min": [
+        0
+      ],
+      "max": [
+        1
+      ]
+    }
+  ],
+  "inputs": [
+    {
+      "name": "color",
+      "type": "float3",
+      "default": [
+        1,
+        1,
+        1
+      ]
+    }
+  ],
+  "outputs": [
+    {
+      "name": "color",
+      "type": "float3"
+    }
+  ],
+  "textures": [],
+  "hlsl": "tint.hlsl"
+}

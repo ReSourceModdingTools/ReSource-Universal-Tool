@@ -1,0 +1,10 @@
+{
+ "format": "resource-plugin-feature-v1",
+ "id": "empty",
+ "label": "Empty",
+ "about": "Your own code, run when the plugin loads and unloads",
+ "needs": [],
+ "files": ["empty.cpp"],
+ "load": "empty_load",
+ "unload": "empty_unload"
+}

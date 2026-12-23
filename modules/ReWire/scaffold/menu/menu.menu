@@ -1,0 +1,50 @@
+@MENU_FILE@
+{
+	menu
+	{
+		ControlName				Frame
+		xpos					0
+		ypos					0
+		zpos					3
+		wide					f0
+		tall					f0
+		visible					1
+		enabled					1
+		PaintBackgroundType		0
+
+		Background
+		{
+			ControlName				ImagePanel
+			xpos					0
+			ypos					0
+			wide					%100
+			tall					%100
+			visible					1
+			scaleImage				1
+			image					"vgui/white"
+			drawColor				"20 20 20 230"
+		}
+
+		MenuTitle
+		{
+			ControlName				Label
+			InheritProperties		MenuTitle
+			labelText				"@TITLE@"
+		}
+
+		ExampleButton
+		{
+			ControlName				RuiButton
+			InheritProperties		RuiSmallButton
+			xpos					106
+			ypos					200
+			tabPosition				1
+		}
+
+		FooterButtons
+		{
+			ControlName				CNestedPanel
+			InheritProperties		FooterButtons
+		}
+	}
+}

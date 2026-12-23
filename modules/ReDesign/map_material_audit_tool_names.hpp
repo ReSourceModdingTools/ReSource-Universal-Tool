@@ -1,0 +1,53 @@
+// Names of the existing embedded editor tool images; no image bytes duplicated.
+#pragma once
+#include <array>
+#include <string_view>
+namespace rsr::map::detail
+{
+inline constexpr std::array<std::string_view, 44> material_audit_tool_names = {{
+    "tools/toolsblock_los",
+    "tools/toolsblockbullets",
+    "tools/toolsblocklight",
+    "tools/toolsclip",
+    "tools/toolsclip_concrete",
+    "tools/toolsclip_dirt",
+    "tools/toolsclip_glass",
+    "tools/toolsclip_grass",
+    "tools/toolsclip_gravel",
+    "tools/toolsclip_human",
+    "tools/toolsclip_human_climbable",
+    "tools/toolsclip_metal",
+    "tools/toolsclip_metal_sand_barrel",
+    "tools/toolsclip_metalgrate",
+    "tools/toolsclip_metalvehicle",
+    "tools/toolsclip_physics",
+    "tools/toolsclip_plastic",
+    "tools/toolsclip_rubber",
+    "tools/toolsclip_rubbertire",
+    "tools/toolsclip_sand",
+    "tools/toolsclip_tile",
+    "tools/toolsclip_titan",
+    "tools/toolsclip_wood",
+    "tools/toolsclip_wood_basket",
+    "tools/toolsclip_wood_crate",
+    "tools/toolsenvmapvolume",
+    "tools/toolsfogvolume",
+    "tools/toolsinvisible",
+    "tools/toolslightprobevolume",
+    "tools/toolsnodraw",
+    "tools/toolsnpcclip",
+    "tools/toolsorigin",
+    "tools/toolsout_of_bounds",
+    "tools/toolsplayerclip",
+    "tools/toolsskip",
+    "tools/toolsskybox",
+    "tools/toolsskybox2d",
+    "tools/toolstrigger",
+    "tools/toolstrigger_capturepoint",
+    "tools/toolstrigger_checkpoint",
+    "tools/toolstrigger_checkpoint_off",
+    "tools/toolstrigger_flag",
+    "tools/toolstrigger_spawn",
+    "tools/toolswindowhint",
+}};
+}

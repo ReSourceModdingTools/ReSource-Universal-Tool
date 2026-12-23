@@ -1,0 +1,60 @@
+// HUD element @NAME@, drawn by @ASSET@
+global function @NAME@_Init
+global function @NAME@_Show
+global function @NAME@_Hide
+global function @NAME@_GetRui
+
+struct
+{
+	bool registered = false
+	var rui = null
+} file
+
+// The mod's CLIENT entry point calls this. The game can run that more than once, and registering twice is an error.
+void function @NAME@_Init()
+{
+	if ( file.registered )
+		return
+	file.registered = true
+
+	AddCallback_OnClientScriptInit( @NAME@_OnClientInit )
+	AddClientCallback_OnResolutionChanged( @NAME@_OnResolutionChanged )
+}
+
+void function @NAME@_OnClientInit( entity player )
+{
+	if ( !IsLobby() )
+		@NAME@_Show()
+}
+
+void function @NAME@_Show()
+{
+	if ( file.rui != null )
+		return
+
+	var rui = @NAME@_Create( @TOPOLOGY@ )
+	InitHUDRui( rui )
+@ARGUMENTS@
+	file.rui = rui
+}
+
+void function @NAME@_Hide()
+{
+	if ( file.rui == null )
+		return
+
+	@NAME@_Destroy( file.rui )
+	file.rui = null
+}
+
+// null while hidden
+var function @NAME@_GetRui()
+{
+	return file.rui
+}
+
+void function @NAME@_OnResolutionChanged()
+{
+	if ( file.rui != null )
+		InitHUDRui( file.rui )
+}

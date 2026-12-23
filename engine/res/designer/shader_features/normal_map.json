@@ -1,0 +1,44 @@
+{
+  "schema": "resource-shader-feature-v1",
+  "id": "normal_map",
+  "label": "Normal map",
+  "category": "Texture",
+  "description": "Samples a two-channel tangent-space normal map and rebuilds Z.",
+  "params": [
+    {
+      "name": "strength",
+      "type": "float",
+      "default": [
+        1
+      ],
+      "label": "Strength",
+      "ui": "slider",
+      "min": [
+        0
+      ],
+      "max": [
+        4
+      ]
+    }
+  ],
+  "inputs": [
+    {
+      "name": "uv",
+      "type": "float2",
+      "default": "input.uv0"
+    }
+  ],
+  "outputs": [
+    {
+      "name": "normal",
+      "type": "float3"
+    }
+  ],
+  "textures": [
+    {
+      "name": "map",
+      "role": "normalTexture"
+    }
+  ],
+  "hlsl": "normal_map.hlsl"
+}

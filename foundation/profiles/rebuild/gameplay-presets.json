@@ -1,0 +1,677 @@
+{
+ "schema": "resource-gameplay-presets-v1",
+ "meaning": "Gameplay placement presets from DEVSDKBUILD/platform/entities/entity_presets.json (Doors, Loot and Movement) and the scripts named in each evidence. Authoring templates, not a claim that every script is enabled in every playlist. kind selects the placement behavior; every class, script name, model and property is data.",
+ "presets": [
+  {
+   "kind": "JumpPad",
+   "label": "Neutral jump pad",
+   "classname": "prop_dynamic",
+   "editorclass": "script_survival_jumppad",
+   "model": "mdl/props/octane_jump_pad/octane_jump_pad.rmdl",
+   "note": "The neutral pad callback replaces this marker when enabled by the playlist.",
+   "evidence": "scripts/vscripts/mp/sh_jump_pads.gnut AddNeutralJumpPad, JUMP_PAD_MODEL and _utility_shared.nut GetEditorClass."
+  },
+  {
+   "kind": "Rope",
+   "label": "Linked rope",
+   "classname": "move_rope",
+   "alt_classnames": [
+    "keyframe_rope"
+   ],
+   "note": "2 linked rope points, raised above the ground so the rope hangs clear of it. The line shows the straight path between them.",
+   "lift": 192,
+   "name_prefix": "move_rope_",
+   "properties": {
+    "Barbed": "0",
+    "Breakable": "0",
+    "Collide": "0",
+    "Dangling": "0",
+    "Type": "0",
+    "UseWind": "0",
+    "TextureScale": "1",
+    "Zipline": "1",
+    "ZiplineSagEnable": "1",
+    "spawnflags": "1",
+    "Subdiv": "2",
+    "Width": "2",
+    "PositionInterpolator": "2",
+    "disableX360": "0",
+    "maxcpulevel": "0",
+    "maxgpulevel": "0",
+    "mincpulevel": "0",
+    "mingpulevel": "0",
+    "MoveSpeed": "64",
+    "RopeMaterial": "cable/zipline.vmt",
+    "Slack": "25",
+    "ZiplineAutoDetachDistance": "150",
+    "ZiplineSagHeight": "50"
+   },
+   "evidence": "Movement / move_rope preset. Source keys stay separate from zipline and zipline_end, which require native rest points.",
+   "fallback": true
+  },
+  {
+   "kind": "Bin",
+   "label": "Survival loot bin",
+   "classname": "prop_dynamic",
+   "script_name": "survival_lootbin",
+   "model": "mdl/props/loot_bin/loot_bin_01_animated.rmdl",
+   "note": "The loot script initializes this marker. Contents depend on game rules.",
+   "properties": {
+    "AnimateInStaticShadow": "0",
+    "ClientSide": "0",
+    "DefaultCycle": "0",
+    "DisableBoneFollowers": "0",
+    "ExplodeDamage": "0",
+    "ExplodeRadius": "0",
+    "HoldAnimation": "0",
+    "MaxAnimTime": "10",
+    "MinAnimTime": "5",
+    "PerformanceMode": "0",
+    "RandomAnimation": "0",
+    "SetBodyGroup": "0",
+    "StartDisabled": "0",
+    "SuppressAnimSounds": "0",
+    "collide_ai": "1",
+    "collide_titan": "1",
+    "disableX360": "0",
+    "disablereceiveshadows": "0",
+    "disableshadows": "0",
+    "fadedist": "-1",
+    "gamemode_cp": "1",
+    "gamemode_ctf": "1",
+    "gamemode_fd": "1",
+    "gamemode_lh": "1",
+    "gamemode_lts": "1",
+    "gamemode_sur": "1",
+    "gamemode_tdm": "1",
+    "maxcpulevel": "0",
+    "maxgpulevel": "0",
+    "mincpulevel": "0",
+    "mingpulevel": "0",
+    "pressuredelay": "0",
+    "renderamt": "255",
+    "rendercolor": "255 255 255",
+    "renderfx": "0",
+    "rendermode": "0",
+    "scale": "1",
+    "skin": "0",
+    "solid": "6",
+    "spawnflags": "0"
+   }
+  },
+  {
+   "kind": "SupportBin",
+   "label": "Support bin",
+   "classname": "prop_dynamic",
+   "script_name": "survival_lootbin",
+   "model": "mdl/props/loot_bin/loot_bin_01_animated.rmdl",
+   "note": "A supply bin with healing loot and the model's blue skin (playtest_blue). The Season 3 script has no support type, so the map script refills it with the loot group in rut_bin_loot once the map has loaded. Characters with a passive in rut_bin_lower_passives (Lifeline, and Loba when the game has her) also get the loot in rut_bin_lower_loot. A rut_bin_lower_count of 0 turns that off.",
+   "properties": {
+    "AnimateInStaticShadow": "0",
+    "ClientSide": "0",
+    "DefaultCycle": "0",
+    "DisableBoneFollowers": "0",
+    "ExplodeDamage": "0",
+    "ExplodeRadius": "0",
+    "HoldAnimation": "0",
+    "MaxAnimTime": "10",
+    "MinAnimTime": "5",
+    "PerformanceMode": "0",
+    "RandomAnimation": "0",
+    "SetBodyGroup": "0",
+    "StartDisabled": "0",
+    "SuppressAnimSounds": "0",
+    "collide_ai": "1",
+    "collide_titan": "1",
+    "disableX360": "0",
+    "disablereceiveshadows": "0",
+    "disableshadows": "0",
+    "fadedist": "-1",
+    "gamemode_cp": "1",
+    "gamemode_ctf": "1",
+    "gamemode_fd": "1",
+    "gamemode_lh": "1",
+    "gamemode_lts": "1",
+    "gamemode_sur": "1",
+    "gamemode_tdm": "1",
+    "maxcpulevel": "0",
+    "maxgpulevel": "0",
+    "mincpulevel": "0",
+    "mingpulevel": "0",
+    "pressuredelay": "0",
+    "renderamt": "255",
+    "rendercolor": "255 255 255",
+    "renderfx": "0",
+    "rendermode": "0",
+    "scale": "1",
+    "skin": "1",
+    "solid": "6",
+    "spawnflags": "0",
+    "rut_bin_loot": "Health_Medium",
+    "rut_bin_count": "4",
+    "rut_bin_lower_loot": "Health_Medium",
+    "rut_bin_lower_count": "2",
+    "rut_bin_lower_passives": "PAS_MEDIC PAS_LOBA_EYE_FOR_QUALITY"
+   }
+  },
+  {
+   "kind": "PlainDoor",
+   "label": "Survival plain door",
+   "classname": "prop_dynamic",
+   "script_name": "survival_door_plain",
+   "model": "mdl/door/door_256x256x8_elevatorstyle02_animated.rmdl",
+   "note": "Uses the OnDoorSpawned callback in sh_doors.nut.",
+   "properties": {
+    "AnimateInStaticShadow": "0",
+    "ClientSide": "0",
+    "DefaultCycle": "0",
+    "DisableBoneFollowers": "0",
+    "ExplodeDamage": "0",
+    "ExplodeRadius": "0",
+    "HoldAnimation": "0",
+    "MaxAnimTime": "10",
+    "MinAnimTime": "5",
+    "PerformanceMode": "0",
+    "RandomAnimation": "0",
+    "SetBodyGroup": "0",
+    "StartDisabled": "0",
+    "SuppressAnimSounds": "0",
+    "collide_ai": "1",
+    "collide_titan": "1",
+    "disableX360": "0",
+    "disablereceiveshadows": "0",
+    "disableshadows": "0",
+    "fadedist": "-1",
+    "gamemode_cp": "1",
+    "gamemode_ctf": "1",
+    "gamemode_fd": "1",
+    "gamemode_lh": "1",
+    "gamemode_lts": "1",
+    "gamemode_sur": "1",
+    "gamemode_tdm": "1",
+    "maxcpulevel": "0",
+    "maxgpulevel": "0",
+    "mincpulevel": "0",
+    "mingpulevel": "0",
+    "pressuredelay": "0",
+    "renderamt": "255",
+    "rendercolor": "255 255 255",
+    "renderfx": "0",
+    "rendermode": "0",
+    "scale": "1",
+    "skin": "0",
+    "solid": "6",
+    "spawnflags": "0"
+   }
+  },
+  {
+   "kind": "Door",
+   "label": "Single door",
+   "classname": "prop_door",
+   "model": "mdl/door/canyonlands_door_single_02.rmdl",
+   "note": "Place at the door pivot.",
+   "fallback": true,
+   "properties": {
+    "disableshadows": "0",
+    "only_spawn_in_freelance": "0",
+    "scale": "1"
+   }
+  },
+  {
+   "kind": "DoubleDoor",
+   "label": "Linked double door",
+   "classname": "prop_door",
+   "model": "mdl/door/canyonlands_door_single_02.rmdl",
+   "note": "Place at the center. Yaw rotates both pivots and facing directions.",
+   "pivot_offset": 60,
+   "yaw_offsets": [
+    270,
+    90
+   ]
+  },
+  {
+   "kind": "VaultPanel",
+   "label": "Loot vault panel",
+   "classname": "prop_dynamic",
+   "script_name": "LootVaultPanel",
+   "model": "mdl/props/global_access_panel_button/global_access_panel_button_wall.rmdl",
+   "note": "SDK preset model shown. Vault scripts select skin 1. Key and playlist setup remain external.",
+   "evidence": "scripts/vscripts/sh_loot_vault_panel.nut VaultDoorSpawned and SURVIVAL_AddVaultPanel",
+   "door_radius_sqr": 15000,
+   "door_radius_evidence": "sh_loot_vault_panel.nut PANEL_TO_DOOR_RADIUS_SQR"
+  },
+  {
+   "kind": "VaultDoor",
+   "label": "Loot vault door",
+   "classname": "prop_door",
+   "alt_classnames": [
+    "prop_dynamic"
+   ],
+   "script_name": "LootVaultDoor",
+   "model": "mdl/door/canyonlands_door_single_02.rmdl",
+   "note": "SDK preset model shown. Vault scripts select skin 1. Key and playlist setup remain external."
+  },
+  {
+   "kind": "VaultRight",
+   "label": "Loot vault right door",
+   "classname": "prop_door",
+   "alt_classnames": [
+    "prop_dynamic"
+   ],
+   "script_name": "LootVaultDoorRight",
+   "model": "mdl/door/canyonlands_door_single_02.rmdl",
+   "note": "SDK preset model shown. Vault scripts select skin 1. Key and playlist setup remain external."
+  },
+  {
+   "kind": "Lift",
+   "label": "Gravity lift",
+   "classname": "info_target",
+   "script_name": "rut_gravity_lift",
+   "note": "Requires the SDK server callback below. One deployment at entity load, radius 70, default height 1200 and lifetime 10 seconds before keep-alive."
+  },
+  {
+   "kind": "VaultSet",
+   "label": "Linked loot vault",
+   "classname": "prop_door",
+   "script_name": "LootVaultDoor",
+   "model": "mdl/door/canyonlands_door_single_02.rmdl",
+   "note": "Place at the door midpoint. Includes the SDK panel and both linked code doors. Check nearby panels before export.",
+   "pivot_offset": 60,
+   "yaw_offsets": [
+    270,
+    90
+   ],
+   "panel_offset": [
+    1,
+    -6,
+    54
+   ],
+   "panel_offset_evidence": "entity_presets.json, relative to the midpoint of the two hinges, in door yaw space."
+  },
+  {
+   "kind": "ModelDoor",
+   "label": "Survival model door",
+   "classname": "prop_dynamic",
+   "script_name": "survival_door_model",
+   "model": "mdl/door/door_108x60x4_generic_right_animated.rmdl",
+   "note": "OnDoorSpawned chooses a replacement by model and playlist."
+  },
+  {
+   "kind": "SlidingDoor",
+   "label": "Survival sliding door",
+   "classname": "prop_dynamic",
+   "script_name": "survival_door_sliding",
+   "model": "mdl/door/door_104x64x8_elevatorstyle01_right_animated.rmdl",
+   "note": "Sliding logic uses open and close animations and skins 0 and 1."
+  },
+  {
+   "kind": "VerticalDoor",
+   "label": "Survival vertical door",
+   "classname": "prop_dynamic",
+   "script_name": "survival_door_plain",
+   "model": "mdl/door/door_canyonlands_large_01_animated.rmdl",
+   "note": "Same script as the plain door, with a panel that lifts upward. Place at the bottom centre.",
+   "evidence": "scripts/vscripts/_mapeditor.gnut vertical door and sh_doors.nut OnDoorSpawned.",
+   "properties": {
+    "AnimateInStaticShadow": "0",
+    "ClientSide": "0",
+    "DefaultCycle": "0",
+    "DisableBoneFollowers": "0",
+    "ExplodeDamage": "0",
+    "ExplodeRadius": "0",
+    "HoldAnimation": "0",
+    "MaxAnimTime": "10",
+    "MinAnimTime": "5",
+    "PerformanceMode": "0",
+    "RandomAnimation": "0",
+    "SetBodyGroup": "0",
+    "StartDisabled": "0",
+    "SuppressAnimSounds": "0",
+    "collide_ai": "1",
+    "collide_titan": "1",
+    "disableX360": "0",
+    "disablereceiveshadows": "0",
+    "disableshadows": "0",
+    "fadedist": "-1",
+    "gamemode_cp": "1",
+    "gamemode_ctf": "1",
+    "gamemode_fd": "1",
+    "gamemode_lh": "1",
+    "gamemode_lts": "1",
+    "gamemode_sur": "1",
+    "gamemode_tdm": "1",
+    "maxcpulevel": "0",
+    "maxgpulevel": "0",
+    "mincpulevel": "0",
+    "mingpulevel": "0",
+    "pressuredelay": "0",
+    "renderamt": "255",
+    "rendercolor": "255 255 255",
+    "renderfx": "0",
+    "rendermode": "0",
+    "scale": "1",
+    "skin": "0",
+    "solid": "6",
+    "spawnflags": "0"
+   }
+  },
+  {
+   "kind": "LabDoor",
+   "label": "Legend lab door",
+   "classname": "prop_door",
+   "script_name": "CausticLabDoor",
+   "model": "mdl/door/canyonlands_door_single_02.rmdl",
+   "note": "Starts locked. A legend lab panel opens every lab door on the map, for Caustic and Wattson only. Place at the door pivot.",
+   "evidence": "scripts/vscripts/mp/sh_canyonlands_caustic_lore.nut LabDoorSpawned; sh_init.gnut runs its init on every map.",
+   "properties": {
+    "disableshadows": "0",
+    "only_spawn_in_freelance": "0",
+    "scale": "1"
+   }
+  },
+  {
+   "kind": "LabPanel",
+   "label": "Legend lab panel",
+   "classname": "prop_dynamic",
+   "script_name": "CausticLabAccess",
+   "model": "mdl/props/global_access_panel_button/global_access_panel_button_wall.rmdl",
+   "note": "Used by Caustic or Wattson, opens every legend lab door on the map once.",
+   "evidence": "scripts/vscripts/mp/sh_canyonlands_caustic_lore.nut OnLabAccessPanelUse."
+  },
+  {
+   "kind": "VaultKey",
+   "label": "Vault key",
+   "classname": "info_target",
+   "script_name": "rut_vault_key",
+   "note": "Spawns a vault key pickup here. A new key appears rut_key_respawn seconds after one is taken (0: never). The nearest loot vault closes and locks again rut_vault_reset seconds after it opens (0: stays open).",
+   "evidence": "scripts/vscripts/survival_loot.gnut SpawnVaultKey; ReBuild writes the server script for it (foundation/map_scripts_doors.inl).",
+   "properties": {
+    "rut_key_item": "data_knife",
+    "rut_key_respawn": "10",
+    "rut_vault_reset": "30"
+   }
+  },
+  {
+   "kind": "Music",
+   "label": "Map music",
+   "classname": "info_target",
+   "script_name": "rut_map_music",
+   "note": "Plays music from each player's equipped music pack when they join, the way the firing range does. rut_music_track names the music pack setting to play; musicLobby is the one the firing range plays.",
+   "evidence": "scripts/vscripts/gamemodes/survival/cl_gamemode_survival.nut PlayFiringRangeMusicForPlayer (EmitSoundOnEntity of MusicPack_GetLobbyMusic) and mp/sh_music.gnut MusicPack_Get*Music (the setting names); ReBuild writes the client script for it (foundation/map_scripts_music.inl).",
+   "properties": {
+    "rut_music_track": "musicLobby"
+   }
+  },
+  {
+   "kind": "HoverTank",
+   "label": "Hover tank",
+   "classname": "script_mover",
+   "script_name": "_hover_tank_mover",
+   "model": "mdl/vehicle/hovership/hovership_platform_mp.rmdl",
+   "note": "A King's Canyon hover tank that stays where it is placed, already hovering with the game's own bob, sway and shake, with its deck, loot spots, engines and sounds. When the first player is in the map it shoots 3 ziplines to its ground points. Move a ground point to move that zipline's end: 1 on each side and 1 behind the tank.",
+   "evidence": "Parts: assemblies.json _hover_tank_mover, harvested from King's Canyon. Interior: _hovertank.gnut, the script that builds a tank from its models uses HOVER_TANK_INTERIOR_MODEL at the mover with SOLID_VPHYSICS. lift and ground offsets: medians over the 83 zipline targets of the stock end nodes (712.3 below the tank, 2025.7 away horizontally, to both sides and behind). Zipline launch: script_function of script_file. BreakZiplines: stock movers state 1, which lets a moving tank destroy ziplines it touches; its own ziplines hang on it here, so it is 0.",
+   "lift": 712,
+   "script_file": "mp/levels/mp_rr_canyonlands_common.nut",
+   "script_function": "HovertankZiplineLaunchSequence",
+   "properties": {
+    "BreakZiplines": "0",
+    "rut_hover_tank_ground": "rut_hover_tank_ground"
+   },
+   "parts": [
+    {
+     "linked": true,
+     "offset": [
+      0,
+      0,
+      0
+     ],
+     "properties": {
+      "classname": "prop_dynamic",
+      "script_name": "_hover_tank_interior",
+      "model": "mdl/vehicle/hovership/hovership_platform_mp_body_static.rmdl",
+      "solid": "6",
+      "AnimateInStaticShadow": "0",
+      "ClientSide": "0",
+      "DefaultCycle": "0",
+      "DisableBoneFollowers": "0",
+      "ExplodeDamage": "0",
+      "ExplodeRadius": "0",
+      "HoldAnimation": "0",
+      "MaxAnimTime": "10",
+      "MinAnimTime": "5",
+      "PerformanceMode": "0",
+      "RandomAnimation": "0",
+      "StartDisabled": "0",
+      "SuppressAnimSounds": "0",
+      "collide_ai": "1",
+      "collide_titan": "1",
+      "disableX360": "0",
+      "disablereceiveshadows": "0",
+      "disableshadows": "0",
+      "fadedist": "-1",
+      "gamemode_cp": "1",
+      "gamemode_ctf": "1",
+      "gamemode_fd": "1",
+      "gamemode_lh": "1",
+      "gamemode_lts": "1",
+      "gamemode_sur": "1",
+      "gamemode_tdm": "1",
+      "maxcpulevel": "0",
+      "maxgpulevel": "0",
+      "mincpulevel": "0",
+      "mingpulevel": "0",
+      "pressuredelay": "0",
+      "renderamt": "255",
+      "rendercolor": "255 255 255",
+      "renderfx": "0",
+      "rendermode": "0",
+      "scale": "1",
+      "spawnflags": "0"
+     }
+    },
+    {
+     "ground": true,
+     "offset": [
+      0,
+      2026,
+      0
+     ],
+     "properties": {
+      "classname": "info_target",
+      "script_name": "rut_hover_tank_ground"
+     }
+    },
+    {
+     "ground": true,
+     "offset": [
+      0,
+      -2026,
+      0
+     ],
+     "properties": {
+      "classname": "info_target",
+      "script_name": "rut_hover_tank_ground"
+     }
+    },
+    {
+     "ground": true,
+     "offset": [
+      -2026,
+      0,
+      0
+     ],
+     "properties": {
+      "classname": "info_target",
+      "script_name": "rut_hover_tank_ground"
+     }
+    }
+   ]
+  }
+ ],
+ "manual_keys_meaning": "Native datamaps omit manual KeyValue dispatch. Keys handled by code outside the datamap, plus preset-only fields (not evidence of native interpretation).",
+ "manual_keys": [
+  {
+   "classes": [
+    "zipline",
+    "zipline_end"
+   ],
+   "keys": [
+    "ZiplineAutoDetachDistance",
+    "ZiplinePushOffInDirectionX",
+    "ZiplineBreakableBasePosition"
+   ],
+   "evidence": ""
+  },
+  {
+   "classes": [
+    "zipline"
+   ],
+   "keys": [
+    "Material",
+    "Width",
+    "DetachEndOnUse",
+    "DetachEndOnSpawn",
+    "ZiplineLengthScale",
+    "ZiplineDropToBottom",
+    "ZiplineVertical",
+    "ZiplinePreserveVelocity",
+    "ZiplineBreakable",
+    "ZiplineFadeDistance",
+    "ZiplineSpeedScale",
+    "ZiplineVersion",
+    "scale"
+   ]
+  },
+  {
+   "classes_not": [
+    "zipline",
+    "zipline_end"
+   ],
+   "keys": [
+    "link_to_guid_0"
+   ]
+  },
+  {
+   "classes": [
+    "move_rope",
+    "keyframe_rope"
+   ],
+   "keys": [
+    "Subdiv",
+    "Breakable",
+    "Collide",
+    "Barbed",
+    "UseWind",
+    "Dangling",
+    "RopeShader",
+    "RopeMaterial",
+    "Zipline",
+    "ZiplineAutoDetachDistance",
+    "ZiplineSagEnable",
+    "ZiplineSagHeight",
+    "MoveSpeed",
+    "PositionInterpolator",
+    "Type",
+    "disableX360",
+    "maxcpulevel",
+    "maxgpulevel",
+    "mincpulevel",
+    "mingpulevel"
+   ],
+   "evidence": "Movement preset"
+  },
+  {
+   "classes": [
+    "prop_dynamic"
+   ],
+   "keys": [
+    "AnimateInStaticShadow",
+    "ClientSide",
+    "DefaultCycle",
+    "DisableBoneFollowers",
+    "ExplodeDamage",
+    "ExplodeRadius",
+    "HoldAnimation",
+    "MaxAnimTime",
+    "MinAnimTime",
+    "PerformanceMode",
+    "RandomAnimation",
+    "SetBodyGroup",
+    "StartDisabled",
+    "SuppressAnimSounds",
+    "collide_ai",
+    "collide_titan",
+    "disableX360",
+    "disablereceiveshadows",
+    "disableshadows",
+    "fadedist",
+    "gamemode_cp",
+    "gamemode_ctf",
+    "gamemode_fd",
+    "gamemode_lh",
+    "gamemode_lts",
+    "gamemode_sur",
+    "gamemode_tdm",
+    "maxcpulevel",
+    "maxgpulevel",
+    "mincpulevel",
+    "mingpulevel",
+    "pressuredelay",
+    "renderamt",
+    "rendercolor",
+    "renderfx",
+    "rendermode",
+    "scale",
+    "skin",
+    "solid",
+    "spawnflags",
+    "editorclass",
+    "onMovingGeo",
+    "rut_bin_loot",
+    "rut_bin_count",
+    "rut_bin_lower_loot",
+    "rut_bin_lower_count",
+    "rut_bin_lower_passives"
+   ]
+  },
+  {
+   "classes": [
+    "prop_door"
+   ],
+   "keys": [
+    "only_spawn_in_freelance",
+    "scale"
+   ]
+  },
+  {
+   "classes": [
+    "info_target"
+   ],
+   "keys": [
+    "rut_key_item",
+    "rut_key_respawn",
+    "rut_vault_reset"
+   ],
+   "evidence": "Vault key preset, read by foundation/map_scripts_doors.inl."
+  },
+  {
+   "classes": [
+    "info_target"
+   ],
+   "keys": [
+    "rut_music_track"
+   ],
+   "evidence": "Map music preset, read by foundation/map_scripts_music.inl."
+  },
+  {
+   "classes": [
+    "script_mover"
+   ],
+   "keys": [
+    "rut_hover_tank_ground"
+   ],
+   "evidence": "Hover tank preset, read by foundation/map_scripts_hovertank.inl."
+  }
+ ],
+ "fallback_meaning": "A preset with fallback set identifies any entity of its classes that no script_name or editorclass preset claims."
+}

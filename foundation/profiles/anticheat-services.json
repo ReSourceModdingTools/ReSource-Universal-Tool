@@ -1,0 +1,13 @@
+{
+  "schema": "resource-anticheat-services-v1",
+  "services": {
+    "EasyAntiCheat": "Easy Anti-Cheat",
+    "EasyAntiCheat_EOS": "Easy Anti-Cheat",
+    "EasyAntiCheatSys": "Easy Anti-Cheat",
+    "EasyAntiCheat_EOSSys": "Easy Anti-Cheat",
+    "BEService": "BattlEye",
+    "BEDaisy": "BattlEye",
+    "EAAntiCheatService": "EA AntiCheat",
+    "EAAntiCheat": "EA AntiCheat"
+  }
+}

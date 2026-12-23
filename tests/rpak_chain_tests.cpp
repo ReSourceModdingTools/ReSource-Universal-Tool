@@ -1,0 +1,364 @@
+#include "formats/rpak_chain.hpp"
+#include <bit>
+#include <atomic>
+#include <chrono>
+#include <fstream>
+#include <map>
+#include <thread>
+
+namespace rsr
+{
+namespace
+{
+void check(bool ok, std::string_view why)
+{
+    if (!ok)
+        throw Error("RPak chain selftest: " + std::string(why));
+}
+template <class F> void rejects(F action, std::string_view why)
+{
+    bool failed = false;
+    try
+    {
+        action();
+    }
+    catch (const std::exception &)
+    {
+        failed = true;
+    }
+    check(failed, why);
+}
+void put(Bytes &b, size_t at, uint64_t value, unsigned n = 4)
+{
+    for (unsigned i = 0; i < n; ++i)
+        b.at(at + i) = uint8_t(value >> (i * 8));
+}
+void write(const fs::path &path, const Bytes &b)
+{
+    std::ofstream out(path, std::ios::binary);
+    out.write(reinterpret_cast<const char *>(b.data()), static_cast<std::streamsize>(b.size()));
+    out.flush();
+    check(bool(out), "fixture write");
+}
+struct Temp
+{
+    fs::path base, path;
+    Temp()
+    {
+        base = fs::weakly_canonical(fs::temp_directory_path());
+        path =
+            base / ("rsr-chain-tests-" + std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
+        check(path.parent_path() == base && fs::create_directory(path), "exclusive temporary test directory");
+    }
+    ~Temp()
+    {
+        std::error_code ec;
+        if (path.parent_path() == base && path.filename().wstring().starts_with(L"rsr-chain-tests-"))
+            fs::remove_all(path, ec);
+    }
+};
+struct Bits
+{
+    Bytes bytes = Bytes(3, 0);
+    size_t bit = 24;
+    void append(uint64_t value, unsigned n)
+    {
+        for (unsigned i = 0; i < n; ++i)
+        {
+            if (bit / 8 == bytes.size())
+                bytes.push_back(0);
+            bytes[bit / 8] |= uint8_t(((value >> i) & 1) << (bit % 8));
+            ++bit;
+        }
+    }
+};
+unsigned reverse(unsigned value, unsigned n)
+{
+    unsigned result = 0;
+    for (unsigned i = 0; i < n; ++i)
+    {
+        result = (result << 1) | (value & 1);
+        value >>= 1;
+    }
+    return result;
+}
+Bytes program(size_t metadata, size_t page)
+{
+    Bytes tables;
+    for (unsigned i = 0; i < 8; ++i)
+        tables.push_back(uint8_t(((i % 7) << 3) | 2));
+    for (unsigned i = 0; i < 32; ++i)
+        tables.push_back(uint8_t((i << 3) | 4));
+    Bits bits;
+    for (const auto [command, n] : std::vector<std::pair<unsigned, size_t>>{{1, metadata}, {0, page}})
+    {
+        bits.append(reverse(command, 3), 3);
+        const auto e = unsigned(std::bit_width(n) - 1);
+        bits.append(reverse(e, 5), 5);
+        bits.append(n - (size_t(1) << e), e);
+    }
+    bits.bytes.resize(bits.bytes.size() + 8, 0);
+    put(bits.bytes, 0, bits.bytes.size(), 3);
+    tables.insert(tables.end(), bits.bytes.begin(), bits.bytes.end());
+    return tables;
+}
+std::pair<Bytes, Bytes> fixture(bool streams = false)
+{
+    const std::string names = streams ? std::string("a.starpak\0b.starpak\0c.starpak\0", 30) : "";
+    const auto metadata = names.size() + 108;
+    Bytes base(128 + metadata + 64, 0);
+    put(base, 0, 0x6b615052);
+    put(base, 4, 8, 2);
+    put(base, 16, 0x111, 8);
+    put(base, 24, base.size(), 8);
+    put(base, 48, base.size(), 8);
+    put(base, 72, streams ? 20 : 0, 2);
+    put(base, 74, streams ? 10 : 0, 2);
+    put(base, 76, 1, 2);
+    put(base, 78, 1, 2);
+    put(base, 88, 1);
+    std::copy(names.begin(), names.end(), base.begin() + 128);
+    const auto seg = 128 + names.size();
+    put(base, seg, 1);
+    put(base, seg + 4, 8);
+    put(base, seg + 8, 64, 8);
+    put(base, seg + 20, 8);
+    put(base, seg + 24, 64);
+    const auto a = seg + 28;
+    put(base, a, 0xabc, 8);
+    put(base, a + 24, UINT32_MAX);
+    put(base, a + 32, streams ? 4097 : UINT64_MAX, 8);
+    put(base, a + 40, streams ? 4096 : UINT64_MAX, 8);
+    put(base, a + 48, 1, 2);
+    put(base, a + 50, 1, 2);
+    put(base, a + 68, 8);
+    put(base, a + 72, 1);
+    put(base, a + 76, 0x74736574);
+    std::fill(base.end() - 64, base.end(), uint8_t(0x5a));
+    const auto patch = program(metadata, 64);
+    Bytes top(base.begin(), base.begin() + 128);
+    put(top, 80, 1, 2);
+    put(top, 16, 0x222, 8);
+    top.resize(154);
+    put(top, 128, patch.size());
+    put(top, 132, 1);
+    put(top, 136, base.size(), 8);
+    put(top, 144, base.size(), 8);
+    put(top, 152, 0, 2);
+    top.insert(top.end(), base.begin() + 128, base.end() - 64);
+    top.insert(top.end(), patch.begin(), patch.end());
+    put(top, 24, top.size(), 8);
+    put(top, 48, top.size(), 8);
+    return {base, top};
+}
+Bytes encoded_literal(const Bytes &raw)
+{
+    const auto total = raw.size(), length = total - 128;
+    constexpr unsigned bases[]{74, 106, 138, 170, 202, 234, 266, 298, 330, 362, 394, 426, 938, 1450};
+    constexpr unsigned widths[]{5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 9, 9, 13};
+    unsigned index = 0;
+    for (; index < 14; ++index)
+        if (length >= 17 + bases[index] && length - (17 + bases[index]) < (size_t(1) << widths[index]))
+            break;
+    check(index < 14, "literal fixture length");
+    uint64_t control = 0;
+    unsigned used = 0;
+    const auto add = [&](uint64_t value, unsigned n) {
+        check(used + n <= 64, "literal fixture control size");
+        control |= value << used;
+        used += n;
+    };
+    const auto e = unsigned(std::bit_width(total) - 1);
+    add(e, 6);
+    add(total - (size_t(1) << e), e);
+    add(22, 6);
+    add(22, 6);
+    add(0, 1);
+    add(5, 4);
+    add(0, 3);
+    add(index, 4);
+    add(length - 17 - bases[index], widths[index]);
+    Bytes result(total + 14, 0);
+    std::copy_n(raw.begin(), 128, result.begin());
+    put(result, 6, 0x100, 2);
+    put(result, 24, result.size(), 8);
+    put(result, 128, control, 8);
+    put(result, 139, result.size(), 3);
+    std::copy(raw.begin() + 128, raw.end(), result.begin() + 142);
+    return result;
+}
+}
+void test_rpak_chain()
+{
+    Temp temp;
+    const auto base_path = temp.path / "chain.rpak", top_path = temp.path / "chain(01).rpak";
+    const auto [base, top] = fixture();
+    write(base_path, base);
+    write(top_path, top);
+    auto chain = reconstruct_rpak_chain(top_path);
+    auto expected = base;
+    put(expected, 16, 0x222, 8);
+    check(chain.image == expected && chain.inputs.size() == 2 && chain.inputs[0].path == fs::canonical(top_path) &&
+              chain.inputs[1].path == fs::canonical(base_path),
+          "in-memory reconstruction/dependency order");
+    check(chain.operations == 2 && chain.inputs[0].source_header[80] == 1,
+          "command accounting/source header retention");
+    const auto saved = save_flattened_rpak_chain(chain, temp.path / "output");
+    check(read_file(saved) == expected && read_file(base_path) == base && read_file(top_path) == top,
+          "fresh publication/source preservation");
+    auto changed = base;
+    changed.back() ^= 1;
+    write(base_path, changed);
+    rejects([&] { save_flattened_rpak_chain(chain, temp.path / "changed"); }, "changed source accepted");
+    check(!fs::exists(temp.path / "changed"), "changed source published artifacts");
+    write(base_path, base);
+    chain.image.back() ^= 1;
+    rejects([&] { save_flattened_rpak_chain(chain, temp.path / "image-change"); },
+            "modified reconstructed image accepted");
+    ChainDecodeCache cache(1024 * 1024);
+    ChainDecodeScope cache_scope(cache);
+    check(patch_asset_guids(top) == std::vector<std::uint64_t>{0xabc}, "top asset GUID table");
+    check(patch_asset_guids(encoded_literal(top)) == patch_asset_guids(top), "compressed top asset GUID table");
+    for (bool encode_top : {false, true})
+    {
+        auto b = base, t = top;
+        if (encode_top)
+            t = encoded_literal(t);
+        else
+        {
+            b = encoded_literal(b);
+            put(t, 136, b.size(), 8);
+        }
+        write(base_path, b);
+        write(top_path, t);
+        const auto result = reconstruct_rpak_chain(top_path);
+        check(result.image == expected, "RTech chain normalized golden");
+        check(result.inputs[encode_top ? 0 : 1].encoding == "rtech", "original encoding identity lost");
+    }
+    for (auto flag : {0x200, 0x8000})
+    {
+        auto t = top;
+        put(t, 6, flag, 2);
+        write(top_path, t);
+        rejects([&] { reconstruct_rpak_chain(top_path); }, "unsupported package codec admitted");
+    }
+    const auto [stream_base, stream_top] = fixture(true);
+    write(base_path, stream_base);
+    write(top_path, stream_top);
+    const auto references = reconstruct_rpak_chain(top_path);
+    check(references.mandatory_streams.size() == 2 && references.optional_streams.size() == 1 &&
+              references.streams.size() == 3,
+          "stream handle tables collapsed");
+    check(references.streams[1].handle == 1 && !references.streams[1].optional && references.streams[2].handle == 0 &&
+              references.streams[2].optional,
+          "mandatory/optional handle identity");
+    rejects([&] { save_flattened_rpak_chain(references, temp.path / "missing-banks"); },
+            "missing bank accepted for publication");
+    check(!fs::exists(temp.path / "missing-banks"), "missing banks published output");
+    std::map<fs::path, Bytes> banks;
+    unsigned ordinal = 0;
+    for (const auto &reference : references.streams)
+    {
+        Bytes bank(8216, uint8_t(++ordinal));
+        put(bank, 0, 0x6b505253);
+        put(bank, 4, 1);
+        put(bank, 8192, 4096, 8);
+        put(bank, 8200, 4096, 8);
+        put(bank, 8208, 1, 8);
+        write(reference.path, bank);
+        banks.emplace(reference.path.filename(), std::move(bank));
+    }
+    const auto multiple = save_flattened_rpak_chain(references, temp.path / "multiple-banks");
+    for (const auto &[name, bytes] : banks)
+        check(read_file(multiple.parent_path() / name) == bytes, "multiple-bank identity collapsed during copy");
+    check(View{read_file(multiple)}.u16(72) == 20 && View{read_file(multiple)}.u16(74) == 10,
+          "declared mandatory/optional stream metadata changed");
+    const auto bank_path = temp.path / "b.starpak";
+    auto malformed = banks.at("b.starpak");
+    put(malformed, 8208, UINT64_MAX, 8);
+    write(bank_path, malformed);
+    rejects([&] { save_flattened_rpak_chain(references, temp.path / "bad-footer"); }, "excessive bank footer admitted");
+    malformed = banks.at("b.starpak");
+    put(malformed, 8192, 4104, 8);
+    put(malformed, 8200, 4088, 8);
+    write(bank_path, malformed);
+    rejects([&] { save_flattened_rpak_chain(references, temp.path / "missing-entry"); },
+            "missing referenced entry admitted");
+}
+void test_rpak_chain_fixtures(const fs::path &root, const fs::path &output)
+{
+    for (const auto *name :
+         {"simple", "all_contained", "all_commands_rotated", "cmd6_prefix_boundary", "header_gaps", "two_dependencies"})
+    {
+        const auto folder = root / name,
+                   selected =
+                       folder / (std::string_view(name) == "two_dependencies" ? "chain(02).rpak" : "chain(01).rpak");
+        const auto chain = reconstruct_rpak_chain(selected);
+        check(chain.image == read_file(folder / "expected.rpak"),
+              std::string("complete-byte independent golden ") + name);
+        const auto saved = save_flattened_rpak_chain(chain, output);
+        check(read_file(saved) == chain.image &&
+                  read_file(saved.parent_path() / "fixture.starpak") == read_file(folder / "fixture.starpak"),
+              "golden publication/bank copy");
+    }
+    for (const auto *name : {"missing_dependency", "wrong_dependency_size", "invalid_table", "invalid_literal_offset",
+                             "truncated_stream", "duplicate_dependency", "wrong_version"})
+        rejects([&] { reconstruct_rpak_chain(root / name / "chain(01).rpak"); }, name);
+    const auto missing = reconstruct_rpak_chain(root / "missing_stream/chain(01).rpak");
+    check(!missing.streams.empty(), "missing bank prevented inventory metadata");
+    rejects([&] { save_flattened_rpak_chain(missing, output); }, "missing bank publication");
+    // Only this freshly generated 32 MiB synthetic family is mutated. The
+    // source fingerprint must be rechecked after private staging has begun.
+    const auto race_folder = root / "changed_source", race_source = race_folder / "chain.rpak";
+    const auto original = read_file(race_source);
+    check(original.size() > 32 * 1024 * 1024, "dedicated race fixture size");
+    const auto race = reconstruct_rpak_chain(race_folder / "chain(01).rpak");
+    const auto race_output =
+        output / ("race-" + std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
+    std::atomic<bool> done = false, mutated = false, thread_error = false;
+    std::thread change([&] {
+        try
+        {
+            while (!done)
+            {
+                std::error_code ec;
+                if (fs::exists(race_output, ec))
+                    for (const auto &item : fs::directory_iterator(race_output, ec))
+                        if (item.is_directory(ec) && item.path().filename().wstring().starts_with(L".rsr-flatten-"))
+                        {
+                            for (const auto &file : fs::directory_iterator(item.path(), ec))
+                                if (file.is_regular_file(ec))
+                                {
+                                    std::fstream source(race_source, std::ios::binary | std::ios::in | std::ios::out);
+                                    source.seekp(-1, std::ios::end);
+                                    source.put(char(original.back() ^ 1));
+                                    source.flush();
+                                    mutated = bool(source);
+                                    return;
+                                }
+                        }
+                std::this_thread::sleep_for(std::chrono::milliseconds(1));
+            }
+        }
+        catch (...)
+        {
+            thread_error = true;
+        }
+    });
+    bool failed = false;
+    try
+    {
+        save_flattened_rpak_chain(race, race_output);
+    }
+    catch (const std::exception &)
+    {
+        failed = true;
+    }
+    done = true;
+    change.join();
+    write(race_source, original);
+    check(mutated && !thread_error && failed, "during-publication source mutation refusal");
+    for (const auto &item : fs::directory_iterator(race_output))
+        check(!item.is_directory(), "failed publication left a staging/published directory");
+}
+}

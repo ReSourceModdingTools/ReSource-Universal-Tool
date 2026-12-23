@@ -1,0 +1,53 @@
+{
+  "format": "resource-prop-data-v1",
+  "sources": {
+    "keys": "S3, Applying propdata to a prop",
+    "interactions": "S3, Interactions; the bit is the row number",
+    "damage": "S3, damage gate of a breakable prop",
+    "model": "S3 studio header version 54: text offset 0x140, size 0x144"
+  },
+  "propDataFile": "platform/scripts/propdata.txt",
+  "chunkSection": "BreakableModels",
+  "model": {"version": 54, "textOffset": 320, "textSize": 324},
+  "section": "prop_data",
+  "keys": {
+    "base": {"type": "base", "help": "Starts from a class in the game's propdata.txt. Keys set here win over it."},
+    "health": {"type": "int", "help": "Damage the prop takes before it breaks. 0 cannot break from damage."},
+    "dmg.bullets": {"type": "float", "help": "Multiplies bullet damage."},
+    "dmg.club": {"type": "float", "help": "Multiplies melee damage."},
+    "dmg.explosive": {"type": "float", "help": "Multiplies explosion damage."},
+    "explosive_damage": {"type": "float", "help": "Damage of the explosion when it breaks. Multiplied by the model scale."},
+    "explosive_radius": {"type": "float", "help": "Radius of the explosion when it breaks. Multiplied by the model scale."},
+    "scriptDamageType": {"type": "int", "default": 0, "help": "Script damage type of the explosion."},
+    "damageSourceId": {"type": "int", "default": -1, "help": "Script damage source of the explosion."},
+    "breakable_model": {"type": "chunks", "help": "Group of generic pieces in the game's propdata.txt."},
+    "breakable_count": {"type": "int", "help": "Number of generic pieces."},
+    "breakable_skin": {"type": "int", "help": "Skin of the generic pieces."},
+    "physicsmode": {"type": "choice", "choices": {"1": "Solid", "2": "Debris", "3": "Client only"}, "help": "Without it, light props become debris."},
+    "multiplayer_break": {"type": "choice", "choices": {"server": "Server", "client": "Client", "both": "Both"}, "help": "Where the pieces are made."},
+    "blockLOS": {"type": "bool", "help": "Blocks the line of sight of NPCs."},
+    "damage_table": {"type": "text", "help": "Impact damage table."},
+    "allowstatic": {"type": "bool", "help": "The model may also be placed as a static prop."}
+  },
+  "overrideClasses": {
+    "names": ["prop_physics_override", "prop_dynamic_override"],
+    "ignoredKeys": ["health", "explosive_damage", "explosive_radius", "scriptDamageType", "damageSourceId"]
+  },
+  "interactions": [
+    {"bit": 0, "section": "physgun_interactions", "key": "onworldimpact", "value": "stick"},
+    {"bit": 1, "section": "physgun_interactions", "key": "onfirstimpact", "value": "break", "takesDamage": true},
+    {"bit": 2, "section": "physgun_interactions", "key": "onfirstimpact", "value": "paintsplat"},
+    {"bit": 3, "section": "physgun_interactions", "key": "onlaunch", "value": "spin_none"},
+    {"bit": 4, "section": "physgun_interactions", "key": "onlaunch", "value": "spin_zaxis"},
+    {"bit": 5, "section": "physgun_interactions", "key": "onbreak", "value": "explode_fire", "takesDamage": true},
+    {"bit": 6, "section": "physgun_interactions", "key": "onbreak", "value": "explode_ice", "takesDamage": true},
+    {"bit": 7, "section": "physgun_interactions", "key": "damage", "value": "none"},
+    {"bit": 8, "section": "fire_interactions", "key": "flammable", "value": "yes", "takesDamage": true},
+    {"bit": 9, "section": "fire_interactions", "key": "explosive_resist", "value": "yes", "takesDamage": true},
+    {"bit": 10, "section": "physgun_interactions", "key": "onpickup", "value": "create_flare"},
+    {"bit": 11, "section": "physgun_interactions", "key": "allow_overhead", "value": "yes"},
+    {"bit": 12, "section": "world_interactions", "key": "onworldimpact", "value": "bloodsplat"},
+    {"bit": 13, "section": "physgun_interactions", "key": "physgun_notify_children", "value": "yes"},
+    {"bit": 14, "section": "fire_interactions", "key": "melee_immune", "value": "yes", "takesDamage": true}
+  ]
+}

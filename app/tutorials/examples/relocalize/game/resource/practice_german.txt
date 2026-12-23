@@ -1,0 +1,16 @@
+"lang"
+{
+	"Language" "german"
+	"Tokens"
+	{
+		"PRACTICE_PLAY"	"Spielen"
+		"PRACTICE_OPTIONS"	"Optionen"
+		"PRACTICE_QUIT"	"Beenden"
+		"PRACTICE_WELCOME"	"Willkommen auf dem Hof"
+		"PRACTICE_OPEN_CRATE"	"%use% halten, um die Kiste zu öffnen"
+		"PRACTICE_EMPTY_CRATE"	"Diese Kiste ist leer"
+		"PRACTICE_HEART_CRATE"	"Die Kiste mit dem Herz"
+		"PRACTICE_SCORE"	"Punkte"
+		"PRACTICE_GOODBYE"	"Bis zum nächsten Mal"
+	}
+}

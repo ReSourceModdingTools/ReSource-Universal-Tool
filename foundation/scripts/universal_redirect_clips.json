@@ -1,0 +1,2968 @@
+{
+  "schema": "rut-sequence-registry-v1",
+  "about": "Data-driven clip, entity and start-mode registry for the RUT sequence/skit creator. The validator, exporter and preview read every rule from here; add a clip type by adding an entry. Every API named in an op is checked against the registered Squirrel API evidence (symbols.jsonl) and every classname against the native entity catalog at validate/export time. An op with no verified API is written as {\"unsupported\": reason}; it is exported as a marked comment and reported by validate, never emitted as code.",
+  "placeholders": {
+    "{actor}": "track actor handle (requires receiver actor)",
+    "{actor_or_null}": "track actor handle, or null on a world track",
+    "{length}": "clip length in seconds",
+    "{slot}": "generated per-clip file-struct slot (declared with slot_type)",
+    "{p:NAME}": "clip parameter NAME as a typed Squirrel literal",
+    "{ends}": "scene clock time at which the clip ends (managed scenes)",
+    "{scene}": "function name prefix of the scene (managed scenes)"
+  },
+  "param_types": {
+    "string": "Squirrel string literal",
+    "float": "number",
+    "int": "integer",
+    "bool": "true/false",
+    "vector": "[x, y, z] -> <x, y, z>",
+    "asset": "asset path -> $\"path\" (asset_kind selects lookup rules)",
+    "actor_ref": "id of an actor, trigger or skit node -> its generated entity handle",
+    "entity_name": "id of an actor, trigger or skit node -> its targetname string",
+    "ident": "Squirrel identifier of a mod-defined function (not an engine API; reported as a mod requirement)",
+    "const": "code constant name; checked against code constants evidence when supplied (const_prefix restricts the family)",
+    "marker_ref": "id of a sequence marker"
+  },
+  "asset_kinds": {
+    "model": {
+      "label": "Model",
+      "help": "A 3D model from the game files.",
+      "pattern": "^.+\\.rmdl$",
+      "locator": true,
+      "evidence": "A model is found by the hash of its whole path, so any folder is valid: the game's own models are under mdl/, ported ones can be under models/"
+    },
+    "effect": {
+      "label": "Effect",
+      "help": "A particle effect from the game files.",
+      "pattern": null,
+      "locator": true,
+      "evidence": "PrecacheParticleSystem(asset) in registered API"
+    },
+    "audio": {
+      "label": "Sound",
+      "help": "A sound from the game files.",
+      "pattern": null,
+      "locator": false,
+      "reason": "Sound names are not checked against the game files.",
+      "evidence": "Not established that the package locator indexes Miles audio event names; event names stay unchecked",
+      "asset_type": "miles_event"
+    }
+  },
+  "entities": {
+    "actor": {
+      "label": "Character or object",
+      "help": "Something placed in the scene: a character, prop, item or effect.",
+      "category": null,
+      "properties": [
+        [
+          "classname",
+          "{classname}"
+        ],
+        [
+          "origin",
+          "{origin}"
+        ],
+        [
+          "angles",
+          "{angles}"
+        ],
+        [
+          "targetname",
+          "{name}"
+        ],
+        [
+          "script_name",
+          "{name}"
+        ],
+        [
+          "model",
+          "{model}"
+        ],
+        [
+          "aisettings",
+          "{aisettings}"
+        ]
+      ],
+      "evidence": "classname/origin/angles/targetname: RUT entity text contract (universal_map_entities bootstrap keys); script_name: SetScriptName/GetEntByScriptName API descriptions; model: SetModel API + RUT model binding contract; aisettings: SetAISettings API + RUT S3 map converter NPC keyvalue (universal_map_tf2_s3_entities)"
+    },
+    "skit_node": {
+      "label": "Position marker",
+      "help": "A named spot in the map that steps can refer to.",
+      "classname": "ai_skit_node",
+      "properties": [
+        [
+          "classname",
+          "{classname}"
+        ],
+        [
+          "origin",
+          "{origin}"
+        ],
+        [
+          "angles",
+          "{angles}"
+        ],
+        [
+          "targetname",
+          "{name}"
+        ],
+        [
+          "script_name",
+          "{name}"
+        ]
+      ],
+      "evidence": "ai_skit_node -> CAI_SkitNode exact native registration; keyvalues beyond the shared set are not in evidence"
+    },
+    "trigger": {
+      "label": "Zone",
+      "help": "An area that starts something when someone enters it.",
+      "category": "Triggers and volumes",
+      "properties": [
+        [
+          "classname",
+          "{classname}"
+        ],
+        [
+          "origin",
+          "{origin}"
+        ],
+        [
+          "angles",
+          "{angles}"
+        ],
+        [
+          "targetname",
+          "{name}"
+        ],
+        [
+          "script_name",
+          "{name}"
+        ]
+      ],
+      "evidence": "Trigger classes from the native catalog category; volume keyvalues are not in evidence and must be supplied by the author",
+      "fields": {
+        "radius": {
+          "label": "Radius",
+          "help": "How far a round zone reaches from its position.",
+          "type": "float",
+          "min": 0
+        },
+        "above_height": {
+          "label": "Height above",
+          "help": "How far a round zone reaches up from its position.",
+          "type": "float",
+          "min": 0
+        },
+        "below_height": {
+          "label": "Height below",
+          "help": "How far a round zone reaches down from its position.",
+          "type": "float",
+          "min": 0
+        },
+        "mins": {
+          "label": "Size from",
+          "help": "One corner of a box zone, measured from its position.",
+          "type": "vector"
+        },
+        "maxs": {
+          "label": "Size to",
+          "help": "The opposite corner of a box zone, measured from its position.",
+          "type": "vector"
+        }
+      },
+      "setup": [
+        {
+          "when": "radius",
+          "apis": [
+            "SetRadius"
+          ],
+          "code": "{var}.SetRadius( {p:radius} )"
+        },
+        {
+          "when": "above_height",
+          "apis": [
+            "SetAboveHeight"
+          ],
+          "code": "{var}.SetAboveHeight( {p:above_height} )"
+        },
+        {
+          "when": "below_height",
+          "apis": [
+            "SetBelowHeight"
+          ],
+          "code": "{var}.SetBelowHeight( {p:below_height} )"
+        },
+        {
+          "when": "mins",
+          "needs": [
+            "mins",
+            "maxs"
+          ],
+          "apis": [
+            "SetBox"
+          ],
+          "code": "{var}.SetBox( {p:mins}, {p:maxs} )"
+        }
+      ],
+      "setup_evidence": "Game scripts set zone size before DispatchSpawn: trigger_cylinder SetRadius/SetAboveHeight/SetBelowHeight (about 66 uses), SetBox( mins, maxs ) \"Set the collision volume to an obb shape\"."
+    },
+    "camera": {
+      "label": "Camera",
+      "help": "A camera position for the scene.",
+      "classname": "point_viewcontrol",
+      "properties": [
+        [
+          "classname",
+          "{classname}"
+        ],
+        [
+          "origin",
+          "{origin}"
+        ],
+        [
+          "angles",
+          "{angles}"
+        ],
+        [
+          "targetname",
+          "{name}"
+        ],
+        [
+          "script_name",
+          "{name}"
+        ],
+        [
+          "spawnflags",
+          "56"
+        ]
+      ],
+      "evidence": "point_viewcontrol -> CTriggerCamera exact native registration; spawnflags 56 = \"infinite hold time, snap to goal angles, make player non-solid\" (mp/_base_gametype.gnut camera setup)"
+    },
+    "camera_carrier": {
+      "label": "Camera rig",
+      "help": "An invisible mover that carries the camera during a camera move.",
+      "classname": "script_mover_lightweight",
+      "model": "mdl/dev/empty_model.rmdl",
+      "carries": "camera",
+      "properties": [
+        [
+          "classname",
+          "{classname}"
+        ],
+        [
+          "origin",
+          "{origin}"
+        ],
+        [
+          "angles",
+          "{angles}"
+        ],
+        [
+          "targetname",
+          "{name}"
+        ],
+        [
+          "script_name",
+          "{name}"
+        ],
+        [
+          "model",
+          "{model}"
+        ],
+        [
+          "solid",
+          "0"
+        ],
+        [
+          "SpawnAsPhysicsMover",
+          "0"
+        ]
+      ],
+      "evidence": "CreateScriptMover (_utility.gnut): script_mover_lightweight, solid 0, SpawnAsPhysicsMover 0, model mdl/dev/empty_model.rmdl; NonPhysicsMoveTo/RotateTo are registered on script movers"
+    }
+  },
+  "runtime_entities": {
+    "default_keyvalues": {"npc_soldier": {"start_alert": "0"}},
+    "default_keyvalues_about": "Keys every object of a class starts with unless the scene sets them. start_alert 0: the scene, not the AI, decides what the character does, so between 2 animations it stands at ease. Evidence: CommonMinionInit in scripts/vscripts/ai/_ai_soldiers.gnut gives every other multiplayer npc_soldier alwaysAlert 1 and SCHED_ALERT_SCAN.",
+    "default_model_keyvalues": {"script_mover": {"solid": "0", "SpawnAsPhysicsMover": "0"}, "script_mover_lightweight": {"solid": "0", "SpawnAsPhysicsMover": "0"}},
+    "default_models": {
+      "script_mover": "mdl/dev/empty_model.rmdl",
+      "script_mover_lightweight": "mdl/dev/empty_model.rmdl"
+    },
+    "about": "Primary entity path: the generated Init creates every exported entity at runtime. Classnames are native factory registrations from the catalog; creation goes through the registered classname factory API.",
+    "evidence": "Entities_CreateByClassname: 'Creates an entity by classname but does not spawn it. Call DispatchSpawn( ent )'. Factory path per class, e.g. CEntityFactory<CAI_SkitNode>::Create(const char* className) (r5apex-ai-npc-re-2026-12-12)",
+    "create": {
+      "apis": [
+        "Entities_CreateByClassname"
+      ],
+      "code": "{var} = Entities_CreateByClassname( {classname} )"
+    },
+    "properties": {
+      "classname": null,
+      "origin": {
+        "apis": [
+          "SetOrigin"
+        ],
+        "code": "{var}.SetOrigin( {vector} )"
+      },
+      "angles": {
+        "apis": [
+          "SetAngles"
+        ],
+        "code": "{var}.SetAngles( {vector} )"
+      },
+      "start_alert": {
+        "apis": [],
+        "code": "{var}.kv.start_alert = {value}",
+        "evidence": "Read through HasKey and kv by CommonMinionInit while DispatchSpawn runs, so it is set before the spawn"
+      },
+      "script_name": {
+        "apis": [
+          "SetScriptName"
+        ],
+        "code": "{var}.SetScriptName( {value} )"
+      },
+      "aisettings": {
+        "apis": [
+          "SetAISettings"
+        ],
+        "code": "{var}.SetAISettings( {value} )"
+      },
+      "model": {
+        "apis": [
+          "SetValueForModelKey"
+        ],
+        "code": "{var}.SetValueForModelKey( {asset} )",
+        "evidence": "Game scripts set models before DispatchSpawn with SetValueForModelKey( $\"mdl/...\" ) (CreateScriptMover, CreatePropDynamic)"
+      },
+      "*": {
+        "apis": [
+          "SetValueForKey"
+        ],
+        "code": "{var}.SetValueForKey( {key}, {value} )"
+      }
+    },
+    "spawn": {
+      "apis": [
+        "DispatchSpawn"
+      ],
+      "code": "DispatchSpawn( {var} )"
+    },
+    "requires_entity_output": [
+      {
+        "key": "model",
+        "pattern": "^\\*",
+        "reason": "This zone type can only be made in the map editor.",
+        "evidence": "Brush submodel (*N) volumes are compiled into the map BSP; runtime creation cannot supply them"
+      }
+    ]
+  },
+  "actor_models": {
+    "about": "Ordered model sources for preview; the first that yields a model wins. Unresolved actors list every missing field.",
+    "package_preference": {
+      "about": "When several packages hold the same model GUID, the preview uses the copy the game loads: a package folder with a preload index loads only the packages it lists (others only on a script request); a folder without one holds engine-loaded core or level packages.",
+      "preload_index": "preload.rson",
+      "list_key": "Paks"
+    },
+    "sources": [
+      {
+        "kind": "field",
+        "field": "model"
+      },
+      {
+        "kind": "aisettings",
+        "field": "aisettings",
+        "default": "classname"
+      }
+    ],
+    "aisettings": {
+      "folder": "aisettings",
+      "index": "classes.txt",
+      "import_key": "import",
+      "search": [
+        "",
+        "scripts",
+        "platform/scripts"
+      ],
+      "class_key": "BaseClass",
+      "model_key": "DefaultModelName",
+      "evidence": "Game scripts/aisettings: classes.txt imports 1 file per settings name; each sets BaseClass (entity class) and DefaultModelName (plus team variants DefaultModelName_<TEAM>). SetAISettings(string) 'Sets the AI's settings file'. Settings named after the classname is the RUT map converter default."
+    }
+  },
+  "animation_sources": {
+    "about": "Clip sequence name -> package sequence asset: follow R list dependencies from the actor's located model through the chain of asset types; the sequence name is the file stem of the last type.",
+    "chain": [
+      "arig",
+      "aseq"
+    ],
+    "evidence": "R list dependencies: mdl_ -> arig (animrig/*.rrig) -> aseq (animseq/*.rseq)"
+  },
+  "lookup": {
+    "apis": [
+      "GetEntByScriptName"
+    ],
+    "code": "GetEntByScriptName( {name} )",
+    "about": "How the generated Init finds entities placed by entity-file output (--entities always/auto); runtime-created entities are held in file-struct handles"
+  },
+  "language": {
+    "wait": "wait {seconds}",
+    "thread": "thread {call}",
+    "about": "Squirrel language statements used for track timing; not engine APIs"
+  },
+  "actor_parent": {
+    "about": "An actor attached to another actor (props held or carried in a sequence). parent is an actor id; attachment is a model attachment name on the parent, empty attaches to its origin.",
+    "setup": [
+      {
+        "apis": [
+          "SetParent"
+        ],
+        "code": "{actor}.SetParent( {parent}, {attachment}, {offset}, 0.0 )"
+      }
+    ]
+  },
+  "actor_fields": {
+    "team": {
+      "label": "Team",
+      "help": "The team this character or object starts on.",
+      "type": "int",
+      "setup": [
+        {
+          "apis": [
+            "Code_SetTeam"
+          ],
+          "code": "{actor}.Code_SetTeam( {value} )"
+        }
+      ]
+    }
+  },
+  "actor_lifetime": {
+    "about": "When an actor exists, in seconds from Play. A runtime-created actor with a spawn time is created by its own spawn function at that time (not in Init) and destroyed at its despawn time. Every clip on its tracks must lie inside the lifetime. Preview hides the actor outside the lifetime.",
+    "fields": {
+      "spawn": {
+        "label": "Appears at (seconds)",
+        "help": "Seconds after the scene starts when it appears; 0 is at the start.",
+        "key": "spawn_time",
+        "type": "float",
+        "min": 0,
+        "default": 0,
+        "about": "Seconds after Play when the actor is created; 0 creates it with the other entities in Init"
+      },
+      "despawn": {
+        "label": "Disappears at (seconds)",
+        "help": "Seconds after the scene starts when it is removed; leave empty to keep it to the end.",
+        "key": "despawn_time",
+        "type": "float",
+        "min": 0,
+        "about": "Seconds after Play when the actor is destroyed; absent keeps it to the end"
+      }
+    },
+    "despawn": [
+      {
+        "apis": [
+          "Destroy"
+        ],
+        "code": "{actor}.Destroy()"
+      }
+    ],
+    "entity_file": {
+      "about": "An entity-file entity exists from map load and cannot be created later: it is hidden in Spawn and shown at its spawn time, then destroyed at despawn. Reported as warning lifetime_entity_file.",
+      "init": [
+        {
+          "apis": [
+            "Hide"
+          ],
+          "code": "{actor}.Hide()"
+        }
+      ],
+      "spawn": [
+        {
+          "apis": [
+            "Show"
+          ],
+          "code": "{actor}.Show()"
+        }
+      ]
+    }
+  },
+  "preview_playback": {
+    "about": "Clip preview roles: a clip type's preview.playback maps a role to the clip parameter that feeds it. preview-data resolves them per event (params, else registry defaults) into events[].playback; the viewport plays them at the clip time while playing and never on scrub.",
+    "roles": {
+      "audio": "Miles event name, played through the ReAudition animation-audio player from the game audio bank (audio/ship/general.mbnk above the game packages)",
+      "subtitle": "Text shown on the viewport while the clip runs (preview only; no runtime subtitle API is in evidence)",
+      "effect": "Particle effect name, drawn through the RUT effect preview (EFCT scene renderer of the map asset catalog)",
+      "origin": "World position of the effect; absent places it at the track actor"
+    }
+  },
+  "start_modes": {
+    "manual": {
+      "label": "When a mod script says so",
+      "help": "Your mod's script starts the scene by calling its play function.",
+      "init": [],
+      "about": "Mod code calls the exported Play function"
+    },
+    "init": {
+      "label": "When the map loads",
+      "help": "The scene starts by itself as soon as the map loads.",
+      "init": [
+        {
+          "apis": [],
+          "code": "thread {play}()"
+        }
+      ],
+      "about": "Play is threaded from the exported Init function"
+    },
+    "trigger": {
+      "label": "When someone enters a zone",
+      "help": "The scene starts when someone walks into the zone you pick.",
+      "requires": "trigger",
+      "init": [
+        {
+          "apis": [
+            "SetEnterCallback"
+          ],
+          "code": "{trigger}.SetEnterCallback( {handler} )"
+        }
+      ],
+      "handler_from": "SetEnterCallback",
+      "about": "Handler signature is taken from the SetEnterCallback documented functionref"
+    },
+    "player_spawn": {
+      "label": "When a player spawns",
+      "help": "The scene starts the first time a player spawns in the map.",
+      "default": true,
+      "once": true,
+      "init": [
+        {
+          "apis": [
+            "AddCallback_OnPlayerRespawned"
+          ],
+          "code": "AddCallback_OnPlayerRespawned( {handler} )"
+        }
+      ],
+      "handler_from": "AddCallback_OnPlayerRespawned",
+      "about": "Handler signature is taken from the AddCallback_OnPlayerRespawned functionref in the game scripts"
+    }
+  },
+  "display_about": "Plain names and one-sentence help for everything a user sees. Keys elsewhere in this file stay unchanged; the UI shows label and help and keeps the raw key for search and tooltips only.",
+  "fields": {
+    "name": {
+      "label": "Name",
+      "help": "The name of the scene."
+    },
+    "id": {
+      "label": "Name",
+      "help": "The name used for this item."
+    },
+    "fps": {
+      "label": "Frames per second",
+      "help": "How many frames the timeline has per second."
+    },
+    "duration": {
+      "label": "Length (seconds)",
+      "help": "How long the scene lasts."
+    },
+    "start": {
+      "label": "Starts",
+      "help": "What starts the scene in game."
+    },
+    "mode": {
+      "label": "Starts",
+      "help": "What starts the scene in game."
+    },
+    "trigger": {
+      "label": "Zone",
+      "help": "The zone that starts the scene."
+    },
+    "actors": {
+      "label": "Characters and objects",
+      "help": "Everything placed in the scene."
+    },
+    "skit_nodes": {
+      "label": "Position markers",
+      "help": "Named spots in the map that steps can refer to."
+    },
+    "triggers": {
+      "label": "Zones",
+      "help": "Areas that start something when someone enters them."
+    },
+    "markers": {
+      "label": "Markers",
+      "help": "Named points in time on the timeline."
+    },
+    "tracks": {
+      "label": "Rows",
+      "help": "Timeline rows that hold the steps."
+    },
+    "clips": {
+      "label": "Steps",
+      "help": "What happens on this row, in order."
+    },
+    "classname": {
+      "label": "Kind",
+      "help": "What kind of object this is."
+    },
+    "model": {
+      "label": "Model",
+      "help": "The 3D model shown for this object."
+    },
+    "aisettings": {
+      "label": "Character preset",
+      "help": "A game preset that sets up this character, including its model."
+    },
+    "origin": {
+      "label": "Position",
+      "help": "Where it is in the map."
+    },
+    "angles": {
+      "label": "Rotation",
+      "help": "Which way it faces."
+    },
+    "keyvalues": {
+      "label": "Extra properties",
+      "help": "More object properties by name, for advanced use."
+    },
+    "parent": {
+      "label": "Attached to",
+      "help": "The object this one is stuck to; it moves with it."
+    },
+    "attachment": {
+      "label": "Attach point",
+      "help": "The point on that object to stick to; empty uses its center."
+    },
+    "once": {
+      "label": "Only once",
+      "help": "When on, the zone reacts only the first time someone enters."
+    },
+    "label": {
+      "label": "Shown name",
+      "help": "The name shown on the timeline."
+    },
+    "muted": {
+      "label": "Muted",
+      "help": "Steps on a muted row are skipped."
+    },
+    "actor": {
+      "label": "Character or object",
+      "help": "Who the steps on this row act on; empty means the whole scene."
+    },
+    "time": {
+      "label": "Time (seconds)",
+      "help": "When the marker is on the timeline."
+    },
+    "preview": {
+      "label": "Preview",
+      "help": "Settings used only by the 3D preview.",
+      "advanced": true
+    },
+    "rig_file": {
+      "label": "Skeleton file",
+      "help": "Model file whose skeleton the preview animation uses.",
+      "advanced": true
+    },
+    "rseq": {
+      "label": "Animation files",
+      "help": "Animation files the preview uses, by animation name.",
+      "advanced": true
+    },
+    "format": {
+      "label": "File type",
+      "help": "Kind of file; set by RUT.",
+      "hidden": true
+    },
+    "version": {
+      "label": "File version",
+      "help": "File version; set by RUT.",
+      "hidden": true
+    }
+  },
+  "clip_fields": {
+    "id": {
+      "label": "Name",
+      "help": "The name of this step."
+    },
+    "type": {
+      "label": "Step kind",
+      "help": "What this step does."
+    },
+    "start": {
+      "label": "Starts at (seconds)",
+      "help": "When the step begins on the timeline."
+    },
+    "length": {
+      "label": "Length (seconds)",
+      "help": "How long the step lasts."
+    },
+    "params": {
+      "label": "Settings",
+      "help": "Settings for this step."
+    },
+    "label": {
+      "label": "Shown name",
+      "help": "The name shown on the timeline."
+    }
+  },
+  "groups": {
+    "animation": {
+      "label": "Animation",
+      "color": "6c58dc",
+      "icon": "Person",
+      "help": "Play or change animations."
+    },
+    "movement": {
+      "label": "Movement",
+      "color": "33658c",
+      "icon": "Push",
+      "help": "Move, turn or place a character or object."
+    },
+    "audio": {
+      "label": "Sound",
+      "color": "f0bd4a",
+      "icon": "Wave",
+      "help": "Play sounds and spoken lines."
+    },
+    "fx": {
+      "label": "Effects",
+      "color": "ff7a1a",
+      "icon": "Sun",
+      "help": "Show particle effects in the map or on a character."
+    },
+    "camera": {
+      "label": "Camera",
+      "color": "26282c",
+      "icon": "Camera",
+      "help": "Camera shots for the scene."
+    },
+    "script": {
+      "label": "Mod script",
+      "color": "2e7d58",
+      "icon": "Code",
+      "help": "Run code from your mod's own script."
+    },
+    "flow": {
+      "label": "Timing",
+      "color": "74797d",
+      "icon": "Clock",
+      "help": "Wait for time or for a marker."
+    },
+    "event": {
+      "label": "Commands",
+      "color": "a0407c",
+      "icon": "Bolt",
+      "help": "Send a command to an object in the map."
+    },
+    "state": {
+      "label": "Changes",
+      "color": "94552f",
+      "icon": "Sliders",
+      "help": "Change how a character or object looks or behaves."
+    }
+  },
+  "receivers": {
+    "actor": {
+      "label": "Character track",
+      "help": "Goes on a character track and acts on that character or object."
+    },
+    "world": {
+      "label": "Scene track",
+      "help": "Goes on the scene track and acts on the whole scene."
+    },
+    "any": {
+      "label": "Any track",
+      "help": "Goes on a character track or the scene track."
+    }
+  },
+  "entity_modes": {
+    "auto": {
+      "label": "When needed",
+      "help": "The scene creates its objects; only ones that cannot be created later are added to the map."
+    },
+    "never": {
+      "label": "Never",
+      "help": "The scene creates all its objects; nothing is added to the map."
+    },
+    "always": {
+      "label": "Always",
+      "help": "All objects are added to the map and the scene finds them there."
+    }
+  },
+  "menus": {
+    "characters": {
+      "label": "Characters (NPCs)",
+      "help": "Soldiers, creatures, robots and other computer-controlled characters."
+    },
+    "players": {
+      "label": "Players",
+      "help": "Player characters and things tied to a player."
+    },
+    "props": {
+      "label": "Props",
+      "help": "Models, doors, breakables and physics objects."
+    },
+    "weapons": {
+      "label": "Weapons",
+      "help": "Weapons and things they fire."
+    },
+    "items": {
+      "label": "Items",
+      "help": "Pickups and carried items."
+    },
+    "zones": {
+      "label": "Zones (triggers)",
+      "help": "Areas that react when someone enters them."
+    },
+    "sounds": {
+      "label": "Sounds",
+      "help": "Sound sources and ambient sound."
+    },
+    "effects": {
+      "label": "Effects and lights",
+      "help": "Lights, particles, beams and screen effects."
+    },
+    "advanced": {
+      "label": "Advanced",
+      "help": "Map logic, navigation, spawn points and other technical objects."
+    }
+  },
+  "categories": {
+    "about": "Native catalog category -> Add menu entry. A category missing here goes under fallback_menu.",
+    "fallback_menu": "advanced",
+    "map": {
+      "NPCs": {
+        "menu": "characters",
+        "label": "Characters"
+      },
+      "Players and first-person entities": {
+        "menu": "players",
+        "label": "Players"
+      },
+      "Props, brushes and physics": {
+        "menu": "props",
+        "label": "Props"
+      },
+      "Weapons and gameplay projectiles": {
+        "menu": "weapons",
+        "label": "Weapons"
+      },
+      "Items": {
+        "menu": "items",
+        "label": "Items"
+      },
+      "Triggers and volumes": {
+        "menu": "zones",
+        "label": "Zones"
+      },
+      "Audio": {
+        "menu": "sounds",
+        "label": "Sounds"
+      },
+      "Rendering, lighting and effects": {
+        "menu": "effects",
+        "label": "Effects and lights"
+      },
+      "AI navigation and paths": {
+        "menu": "advanced",
+        "label": "Navigation and paths"
+      },
+      "Networking and script data": {
+        "menu": "advanced",
+        "label": "Network data"
+      },
+      "Script helpers and movers": {
+        "menu": "advanced",
+        "label": "Script helpers and movers"
+      },
+      "Spawning and placement": {
+        "menu": "advanced",
+        "label": "Spawn points"
+      },
+      "World and game control": {
+        "menu": "advanced",
+        "label": "Game rules and world"
+      },
+      "UI and world screens": {
+        "menu": "advanced",
+        "label": "Screens and text"
+      }
+    }
+  },
+  "display_names": {
+    "about": "Readable name for a raw engine name (classname, or a const choice after its const_prefix): drop the first matching prefix, split on _, swap each word through words (empty drops it), capitalise the first word. Prefer a game data name (preset or weapon print name) when one exists; never show native_class.",
+    "drop_prefixes": [
+      "npc_",
+      "prop_",
+      "info_",
+      "point_",
+      "trigger_",
+      "func_",
+      "env_",
+      "script_",
+      "item_"
+    ],
+    "words": {
+      "npc": "NPC",
+      "ai": "AI",
+      "rpg": "RPG",
+      "weaponx": "weapon",
+      "mp": "multiplayer",
+      "sp": "single player",
+      "vgui": "screen",
+      "fx": "effect",
+      "phys": "physics",
+      "lod": "detail",
+      "proxy": "stand-in",
+      "hardpoint": "capture point",
+      "absorigin": "center",
+      "worldorigin": "world center",
+      "customorigin": "custom position",
+      "rootbone": "root bone"
+    }
+  },
+  "clip_types": {
+    "animation": {
+      "label": "Animation",
+      "help": "Plays an animation on this character or object.",
+      "group": "animation",
+      "receiver": "actor",
+      "params": {
+        "sequence": {
+          "label": "Animation",
+          "help": "The animation to play.",
+          "type": "string",
+          "required": true
+        },
+        "ref": {
+          "label": "Play relative to",
+          "help": "Another character or object the animation is placed against.",
+          "type": "actor_ref",
+          "not_self": true
+        },
+        "ref_attachment": {
+          "label": "Point on that object",
+          "help": "An attach point on that object to place the animation at.",
+          "type": "string"
+        },
+        "blend_time": {
+          "label": "Blend (seconds)",
+          "help": "How long the change from the previous animation takes.",
+          "type": "float",
+          "default": 0.0,
+          "min": 0
+        },
+        "initial_time": {
+          "label": "Start partway in (seconds)",
+          "help": "Skips this many seconds into the animation.",
+          "type": "float",
+          "min": 0
+        },
+        "use_ref_attachment": {
+          "label": "Snap to that point",
+          "help": "Places the animation at the attach point instead of the object's center.",
+          "type": "bool"
+        }
+      },
+      "ops": [
+        {
+          "unless": [
+            "ref"
+          ],
+          "apis": [
+            "Anim_Play"
+          ],
+          "code": "{actor}.Anim_Play( {p:sequence} )"
+        },
+        {
+          "needs": [
+            "ref"
+          ],
+          "unless": [
+            "ref_attachment"
+          ],
+          "apis": [
+            "Anim_PlayWithRefPoint",
+            "GetOrigin",
+            "GetAngles"
+          ],
+          "code": "{actor}.Anim_PlayWithRefPoint( {p:sequence}, {p:ref}.GetOrigin(), {p:ref}.GetAngles(), {p:blend_time} )"
+        },
+        {
+          "needs": [
+            "ref",
+            "ref_attachment"
+          ],
+          "apis": [
+            "Anim_PlayWithRefPoint",
+            "LookupAttachment",
+            "GetAttachmentOrigin",
+            "GetAttachmentAngles"
+          ],
+          "code": "{actor}.Anim_PlayWithRefPoint( {p:sequence}, {p:ref}.GetAttachmentOrigin( {p:ref}.LookupAttachment( {p:ref_attachment} ) ), {p:ref}.GetAttachmentAngles( {p:ref}.LookupAttachment( {p:ref_attachment} ) ), {p:blend_time} )"
+        },
+        {
+          "needs": [
+            "ref",
+            "use_ref_attachment"
+          ],
+          "apis": [
+            "Anim_EnableUseAnimatedRefAttachmentInsteadOfRootMotion"
+          ],
+          "code": "{actor}.Anim_EnableUseAnimatedRefAttachmentInsteadOfRootMotion()"
+        },
+        {
+          "needs": [
+            "initial_time"
+          ],
+          "apis": [
+            "Anim_SetInitialTime"
+          ],
+          "code": "{actor}.Anim_SetInitialTime( {p:initial_time} )"
+        }
+      ],
+      "preview": {
+        "kind": "animation",
+        "sequence": "sequence"
+      },
+      "reset_ops": [
+        {
+          "apis": [
+            "Anim_Stop"
+          ],
+          "code": "{actor}.Anim_Stop()"
+        }
+      ]
+    },
+    "animation_scripted": {
+      "label": "Animation (NPC stops thinking)",
+      "help": "Plays an animation on an NPC; the NPC ignores its own AI until it ends.",
+      "group": "animation",
+      "receiver": "actor",
+      "actor_categories": [
+        "NPCs"
+      ],
+      "params": {
+        "sequence": {
+          "label": "Animation",
+          "help": "The animation to play.",
+          "type": "string",
+          "required": true
+        },
+        "ref": {
+          "label": "Play relative to",
+          "help": "Another character or object the animation is placed against.",
+          "type": "actor_ref",
+          "not_self": true
+        },
+        "ref_attachment": {
+          "label": "Point on that object",
+          "help": "An attach point on that object to place the animation at.",
+          "type": "string"
+        },
+        "blend_time": {
+          "label": "Blend (seconds)",
+          "help": "How long the change from the previous animation takes.",
+          "type": "float",
+          "default": 0.0,
+          "min": 0
+        },
+        "initial_time": {
+          "label": "Start partway in (seconds)",
+          "help": "Skips this many seconds into the animation.",
+          "type": "float",
+          "min": 0
+        },
+        "use_ref_attachment": {
+          "label": "Snap to that point",
+          "help": "Places the animation at the attach point instead of the object's center.",
+          "type": "bool"
+        },
+        "ref_origin": {
+          "label": "Play at position",
+          "help": "A position the animation is placed against, instead of an object.",
+          "type": "vector",
+          "space": "position"
+        },
+        "ref_angles": {
+          "label": "Play at rotation",
+          "help": "Which way the animation faces at that position.",
+          "type": "vector",
+          "default": [
+            0,
+            0,
+            0
+          ],
+          "space": "angles"
+        }
+      },
+      "ops": [
+        {
+          "unless": [
+            "ref",
+            "ref_origin"
+          ],
+          "apis": [
+            "Anim_ScriptedPlay"
+          ],
+          "code": "{actor}.Anim_ScriptedPlay( {p:sequence} )"
+        },
+        {
+          "apis": [
+            "Anim_ScriptedPlayWithRefPoint"
+          ],
+          "code": "{actor}.Anim_ScriptedPlayWithRefPoint( {p:sequence}, {p:ref_origin}, {p:ref_angles}, {p:blend_time} )",
+          "needs": [
+            "ref_origin"
+          ],
+          "unless": [
+            "ref"
+          ]
+        },
+        {
+          "needs": [
+            "ref"
+          ],
+          "unless": [
+            "ref_attachment"
+          ],
+          "apis": [
+            "Anim_ScriptedPlayWithRefPoint",
+            "GetOrigin",
+            "GetAngles"
+          ],
+          "code": "{actor}.Anim_ScriptedPlayWithRefPoint( {p:sequence}, {p:ref}.GetOrigin(), {p:ref}.GetAngles(), {p:blend_time} )"
+        },
+        {
+          "needs": [
+            "ref",
+            "ref_attachment"
+          ],
+          "apis": [
+            "Anim_ScriptedPlayWithRefPoint",
+            "LookupAttachment",
+            "GetAttachmentOrigin",
+            "GetAttachmentAngles"
+          ],
+          "code": "{actor}.Anim_ScriptedPlayWithRefPoint( {p:sequence}, {p:ref}.GetAttachmentOrigin( {p:ref}.LookupAttachment( {p:ref_attachment} ) ), {p:ref}.GetAttachmentAngles( {p:ref}.LookupAttachment( {p:ref_attachment} ) ), {p:blend_time} )"
+        },
+        {
+          "needs": [
+            "ref",
+            "use_ref_attachment"
+          ],
+          "apis": [
+            "Anim_EnableUseAnimatedRefAttachmentInsteadOfRootMotion"
+          ],
+          "code": "{actor}.Anim_EnableUseAnimatedRefAttachmentInsteadOfRootMotion()"
+        },
+        {
+          "needs": [
+            "initial_time"
+          ],
+          "apis": [
+            "Anim_SetInitialTime"
+          ],
+          "code": "{actor}.Anim_SetInitialTime( {p:initial_time} )"
+        }
+      ],
+      "preview": {
+        "kind": "animation",
+        "sequence": "sequence"
+      },
+      "reset_ops": [
+        {
+          "apis": [
+            "Anim_Stop"
+          ],
+          "code": "{actor}.Anim_Stop()"
+        }
+      ]
+    },
+    "animation_ref": {
+      "label": "Animation at a spot",
+      "help": "Plays an animation at a position and rotation you choose.",
+      "group": "animation",
+      "receiver": "actor",
+      "params": {
+        "sequence": {
+          "label": "Animation",
+          "help": "The animation to play.",
+          "type": "string",
+          "required": true
+        },
+        "origin": {
+          "label": "Position",
+          "help": "Where the animation plays.",
+          "type": "vector",
+          "required": true,
+          "space": "position"
+        },
+        "angles": {
+          "label": "Rotation",
+          "help": "Which way the animation faces.",
+          "type": "vector",
+          "required": true,
+          "space": "angles"
+        },
+        "blend_time": {
+          "label": "Blend (seconds)",
+          "help": "How long the change from the previous animation takes.",
+          "type": "float",
+          "default": 0.0,
+          "min": 0
+        }
+      },
+      "ops": [
+        {
+          "apis": [
+            "Anim_PlayWithRefPoint"
+          ],
+          "code": "{actor}.Anim_PlayWithRefPoint( {p:sequence}, {p:origin}, {p:angles}, {p:blend_time} )"
+        }
+      ],
+      "preview": {
+        "kind": "animation",
+        "sequence": "sequence",
+        "snap_origin": "origin",
+        "snap_angles": "angles"
+      },
+      "reset_ops": [
+        {
+          "apis": [
+            "Anim_Stop"
+          ],
+          "code": "{actor}.Anim_Stop()"
+        }
+      ]
+    },
+    "move": {
+      "label": "Move",
+      "help": "Slides this object to a position over the length of the step.",
+      "group": "movement",
+      "receiver": "actor",
+      "params": {
+        "target": {
+          "label": "Destination",
+          "help": "Where the object moves to.",
+          "type": "vector",
+          "required": true,
+          "space": "position"
+        },
+        "accel": {
+          "label": "Speed up (seconds)",
+          "help": "Time spent speeding up at the start.",
+          "type": "float",
+          "default": 0.0,
+          "min": 0
+        },
+        "decel": {
+          "label": "Slow down (seconds)",
+          "help": "Time spent slowing down at the end.",
+          "type": "float",
+          "default": 0.0,
+          "min": 0
+        }
+      },
+      "constraints": [
+        {
+          "kind": "sum_le_length",
+          "params": [
+            "accel",
+            "decel"
+          ]
+        }
+      ],
+      "ops": [
+        {
+          "apis": [
+            "NonPhysicsMoveTo"
+          ],
+          "code": "{actor}.NonPhysicsMoveTo( {p:target}, {length}, {p:accel}, {p:decel} )"
+        }
+      ],
+      "preview": {
+        "kind": "translate",
+        "target": "target",
+        "accel": "accel",
+        "decel": "decel",
+        "uses_move_anim": true
+      },
+      "reset_ops": [
+        {
+          "apis": [
+            "NonPhysicsStop"
+          ],
+          "code": "{actor}.NonPhysicsStop()"
+        }
+      ]
+    },
+    "rotate": {
+      "label": "Turn",
+      "help": "Turns this object to a rotation over the length of the step.",
+      "group": "movement",
+      "receiver": "actor",
+      "params": {
+        "angles": {
+          "label": "Rotation",
+          "help": "The rotation to turn to.",
+          "type": "vector",
+          "required": true,
+          "space": "angles"
+        },
+        "accel": {
+          "label": "Speed up (seconds)",
+          "help": "Time spent speeding up at the start.",
+          "type": "float",
+          "default": 0.0,
+          "min": 0
+        },
+        "decel": {
+          "label": "Slow down (seconds)",
+          "help": "Time spent slowing down at the end.",
+          "type": "float",
+          "default": 0.0,
+          "min": 0
+        }
+      },
+      "constraints": [
+        {
+          "kind": "sum_le_length",
+          "params": [
+            "accel",
+            "decel"
+          ]
+        }
+      ],
+      "ops": [
+        {
+          "apis": [
+            "NonPhysicsRotateTo"
+          ],
+          "code": "{actor}.NonPhysicsRotateTo( {p:angles}, {length}, {p:accel}, {p:decel} )"
+        }
+      ],
+      "preview": {
+        "kind": "rotate",
+        "target": "angles",
+        "accel": "accel",
+        "decel": "decel"
+      },
+      "reset_ops": [
+        {
+          "apis": [
+            "NonPhysicsStop"
+          ],
+          "code": "{actor}.NonPhysicsStop()"
+        }
+      ]
+    },
+    "goto": {
+      "label": "Walk or run to",
+      "help": "The NPC walks or runs to a position by itself.",
+      "group": "movement",
+      "receiver": "actor",
+      "actor_categories": [
+        "NPCs"
+      ],
+      "params": {
+        "target": {
+          "label": "Destination",
+          "help": "Where the NPC goes.",
+          "type": "vector",
+          "required": true,
+          "space": "position"
+        }
+      },
+      "ops": [
+        {
+          "apis": [
+            "AssaultPoint"
+          ],
+          "code": "{actor}.AssaultPoint( {p:target} )"
+        }
+      ],
+      "preview": {
+        "kind": "translate",
+        "target": "target",
+        "uses_move_anim": true,
+        "approximation": "AI navigation is not simulated; straight line over the clip length"
+      }
+    },
+    "face": {
+      "label": "Turn to face",
+      "help": "The NPC turns to face a direction.",
+      "group": "movement",
+      "receiver": "actor",
+      "actor_categories": [
+        "NPCs"
+      ],
+      "params": {
+        "angles": {
+          "label": "Direction",
+          "help": "The direction to face.",
+          "type": "vector",
+          "required": true,
+          "space": "angles"
+        },
+        "face_angles": {
+          "label": "Also turn to this direction",
+          "help": "When on, the NPC turns its body to this direction.",
+          "type": "bool",
+          "default": true
+        }
+      },
+      "ops": [
+        {
+          "apis": [
+            "AssaultSetAngles"
+          ],
+          "code": "{actor}.AssaultSetAngles( {p:angles}, {p:face_angles} )"
+        }
+      ],
+      "preview": {
+        "kind": "rotate",
+        "target": "angles",
+        "approximation": "AI turn rate is not simulated; linear over the clip length"
+      }
+    },
+    "set_transform": {
+      "label": "Jump to position",
+      "help": "Instantly places this character or object at a position and rotation.",
+      "group": "movement",
+      "receiver": "actor",
+      "params": {
+        "origin": {
+          "label": "Position",
+          "help": "Where to place it; leave empty to keep the current position.",
+          "type": "vector",
+          "space": "position"
+        },
+        "angles": {
+          "label": "Rotation",
+          "help": "Which way it faces; leave empty to keep the current rotation.",
+          "type": "vector",
+          "space": "angles"
+        }
+      },
+      "ops": [
+        {
+          "apis": [
+            "SetOrigin"
+          ],
+          "code": "{actor}.SetOrigin( {p:origin} )",
+          "when": "origin"
+        },
+        {
+          "apis": [
+            "SetAngles"
+          ],
+          "code": "{actor}.SetAngles( {p:angles} )",
+          "when": "angles"
+        }
+      ],
+      "preview": {
+        "kind": "snap",
+        "origin": "origin",
+        "angles": "angles"
+      }
+    },
+    "audio": {
+      "label": "Play sound",
+      "help": "Plays a sound from this character or object.",
+      "group": "audio",
+      "receiver": "actor",
+      "params": {
+        "sound": {
+          "label": "Sound",
+          "help": "The sound to play.",
+          "type": "string",
+          "required": true,
+          "asset_kind": "audio"
+        },
+        "stop_at_end": {
+          "label": "Stop at the end of the step",
+          "help": "Stops it when the step ends. A repeating scene always stops it before it plays again.",
+          "type": "bool"
+        }
+      },
+      "ops": [
+        {
+          "apis": [
+            "EmitSoundOnEntity"
+          ],
+          "code": "EmitSoundOnEntity( {actor}, {p:sound} )"
+        }
+      ],
+      "preview": {
+        "kind": "event",
+        "playback": {
+          "audio": "sound"
+        }
+      },
+      "managed_ops": [
+        {
+          "apis": [
+            "EmitSoundOnEntity"
+          ],
+          "code": "EmitSoundOnEntity( {actor}, {p:sound} )"
+        },
+        {
+          "apis": [],
+          "code": "thread {scene}EndSound( {actor}, {p:sound}, {ends} )",
+          "needs": [
+            "stop_at_end"
+          ]
+        }
+      ],
+      "stop_ops": [
+        {
+          "apis": [
+            "StopSoundOnEntity"
+          ],
+          "code": "StopSoundOnEntity( {actor}, {p:sound} )"
+        }
+      ]
+    },
+    "audio_world": {
+      "label": "Sound at a place",
+      "help": "Plays a sound at a position in the map.",
+      "group": "audio",
+      "receiver": "world",
+      "params": {
+        "sound": {
+          "label": "Sound",
+          "help": "The sound to play.",
+          "type": "string",
+          "required": true,
+          "asset_kind": "audio"
+        },
+        "origin": {
+          "label": "Position",
+          "help": "Where the sound plays.",
+          "type": "vector",
+          "required": true,
+          "space": "position"
+        }
+      },
+      "ops": [
+        {
+          "apis": [
+            "EmitSoundAtPosition"
+          ],
+          "code": "EmitSoundAtPosition( TEAM_UNASSIGNED, {p:origin}, {p:sound} )"
+        }
+      ],
+      "preview": {
+        "kind": "event",
+        "playback": {
+          "audio": "sound"
+        }
+      },
+      "evidence": "EmitSoundAtPosition( TEAM_UNASSIGNED, origin, sound ) as called in the game scripts",
+      "stop_ops": [
+        {
+          "apis": [
+            "StopSoundAtPosition"
+          ],
+          "code": "StopSoundAtPosition( {p:origin}, {p:sound} )"
+        }
+      ]
+    },
+    "dialogue": {
+      "label": "Spoken line",
+      "help": "Plays a spoken line from this character, with optional subtitle text.",
+      "group": "audio",
+      "receiver": "actor",
+      "params": {
+        "sound": {
+          "label": "Sound",
+          "help": "The spoken line to play.",
+          "type": "string",
+          "required": true,
+          "asset_kind": "audio"
+        },
+        "subtitle": {
+          "label": "Subtitle",
+          "help": "Text shown while the line plays.",
+          "type": "string"
+        },
+        "subtitle_height": {
+          "label": "Subtitle height",
+          "help": "Where the subtitle shows: 0 is the top of the screen, 1 the bottom.",
+          "type": "float",
+          "default": 0.8,
+          "min": 0,
+          "max": 1,
+          "advanced": true
+        },
+        "subtitle_fade": {
+          "label": "Subtitle fade (seconds)",
+          "help": "How long the subtitle takes to fade in and out.",
+          "type": "float",
+          "default": 0.25,
+          "min": 0,
+          "advanced": true
+        },
+        "stop_at_end": {
+          "label": "Stop at the end of the step",
+          "help": "Stops it when the step ends. A repeating scene always stops it before it plays again.",
+          "type": "bool"
+        }
+      },
+      "ops": [
+        {
+          "apis": [
+            "EmitSoundOnEntity"
+          ],
+          "code": "EmitSoundOnEntity( {actor}, {p:sound} )"
+        },
+        {
+          "when": "subtitle",
+          "apis": [
+            "GetPlayerArray",
+            "SendHudMessage"
+          ],
+          "code": "foreach ( entity player in GetPlayerArray() )\n\tSendHudMessage( player, {p:subtitle}, -1, {p:subtitle_height}, 255, 255, 255, 255, {p:subtitle_fade}, {length}, {p:subtitle_fade} )",
+          "evidence": "SendHudMessage( player, text, x (-1 centres), y, r, g, b, a, fade in, hold, fade out ) as called in the game scripts"
+        }
+      ],
+      "preview": {
+        "kind": "event",
+        "playback": {
+          "audio": "sound",
+          "subtitle": "subtitle"
+        }
+      },
+      "managed_ops": [
+        {
+          "apis": [
+            "EmitSoundOnEntity"
+          ],
+          "code": "EmitSoundOnEntity( {actor}, {p:sound} )"
+        },
+        {
+          "when": "subtitle",
+          "apis": [
+            "GetPlayerArray",
+            "SendHudMessage"
+          ],
+          "code": "foreach ( entity player in GetPlayerArray() )\n\tSendHudMessage( player, {p:subtitle}, -1, {p:subtitle_height}, 255, 255, 255, 255, {p:subtitle_fade}, {length}, {p:subtitle_fade} )",
+          "evidence": "SendHudMessage( player, text, x (-1 centres), y, r, g, b, a, fade in, hold, fade out ) as called in the game scripts"
+        },
+        {
+          "apis": [],
+          "code": "thread {scene}EndSound( {actor}, {p:sound}, {ends} )",
+          "needs": [
+            "stop_at_end"
+          ]
+        }
+      ],
+      "stop_ops": [
+        {
+          "apis": [
+            "StopSoundOnEntity"
+          ],
+          "code": "StopSoundOnEntity( {actor}, {p:sound} )"
+        }
+      ]
+    },
+    "fx": {
+      "label": "Effect in world",
+      "help": "Shows a particle effect at a position in the map.",
+      "group": "fx",
+      "receiver": "any",
+      "params": {
+        "effect": {
+          "label": "Effect",
+          "help": "The particle effect to show.",
+          "type": "asset",
+          "required": true,
+          "asset_kind": "effect"
+        },
+        "origin": {
+          "label": "Position",
+          "help": "Where the effect appears.",
+          "type": "vector",
+          "required": true,
+          "space": "position"
+        },
+        "angles": {
+          "label": "Rotation",
+          "help": "Which way the effect faces.",
+          "type": "vector",
+          "default": [
+            0,
+            0,
+            0
+          ],
+          "space": "angles"
+        },
+        "stop_at_end": {
+          "label": "Stop at the end of the step",
+          "help": "Stops it when the step ends. A repeating scene always stops it before it plays again.",
+          "type": "bool"
+        }
+      },
+      "slot_type": "int",
+      "init": [
+        {
+          "apis": [
+            "PrecacheParticleSystem"
+          ],
+          "code": "file.{slot} = PrecacheParticleSystem( {p:effect} )"
+        }
+      ],
+      "ops": [
+        {
+          "apis": [
+            "StartParticleEffectInWorld"
+          ],
+          "code": "StartParticleEffectInWorld( file.{slot}, {p:origin}, {p:angles} )"
+        }
+      ],
+      "preview": {
+        "kind": "event",
+        "playback": {
+          "effect": "effect",
+          "origin": "origin"
+        }
+      },
+      "managed_ops": [
+        {
+          "apis": [
+            "StartParticleEffectInWorld_ReturnEntity"
+          ],
+          "code": "{\n\tentity effect = StartParticleEffectInWorld_ReturnEntity( file.{slot}, {p:origin}, {p:angles} )\n\tfile.effects.append( effect )\n}",
+          "unless": [
+            "stop_at_end"
+          ]
+        },
+        {
+          "apis": [
+            "StartParticleEffectInWorld_ReturnEntity"
+          ],
+          "code": "{\n\tentity effect = StartParticleEffectInWorld_ReturnEntity( file.{slot}, {p:origin}, {p:angles} )\n\tfile.effects.append( effect )\n\tthread {scene}EndEffect( effect, {ends} )\n}",
+          "needs": [
+            "stop_at_end"
+          ]
+        }
+      ]
+    },
+    "fx_attached": {
+      "label": "Effect on character",
+      "help": "Shows a particle effect stuck to this character or object.",
+      "group": "fx",
+      "receiver": "actor",
+      "params": {
+        "effect": {
+          "label": "Effect",
+          "help": "The particle effect to show.",
+          "type": "asset",
+          "required": true,
+          "asset_kind": "effect"
+        },
+        "attach_type": {
+          "label": "How it sticks",
+          "help": "Whether the effect follows the object as it moves, and from which point.",
+          "type": "const",
+          "const_prefix": "FX_PATTACH_",
+          "required": true
+        },
+        "attachment": {
+          "label": "Attach point",
+          "help": "Number of the attach point on the model; 0 uses the center.",
+          "type": "int",
+          "default": 0
+        },
+        "stop_at_end": {
+          "label": "Stop at the end of the step",
+          "help": "Stops it when the step ends. A repeating scene always stops it before it plays again.",
+          "type": "bool"
+        },
+        "attachment_name": {
+          "label": "Attach point name",
+          "help": "Name of the attach point on the model; used instead of its number.",
+          "type": "string"
+        }
+      },
+      "slot_type": "int",
+      "init": [
+        {
+          "apis": [
+            "PrecacheParticleSystem"
+          ],
+          "code": "file.{slot} = PrecacheParticleSystem( {p:effect} )"
+        }
+      ],
+      "ops": [
+        {
+          "apis": [
+            "StartParticleEffectOnEntity"
+          ],
+          "code": "StartParticleEffectOnEntity( {actor}, file.{slot}, {p:attach_type}, {p:attachment} )",
+          "unless": [
+            "attachment_name"
+          ]
+        },
+        {
+          "apis": [
+            "StartParticleEffectOnEntity",
+            "LookupAttachment"
+          ],
+          "code": "StartParticleEffectOnEntity( {actor}, file.{slot}, {p:attach_type}, {actor}.LookupAttachment( {p:attachment_name} ) )",
+          "needs": [
+            "attachment_name"
+          ]
+        }
+      ],
+      "preview": {
+        "kind": "event",
+        "playback": {
+          "effect": "effect"
+        }
+      },
+      "managed_ops": [
+        {
+          "apis": [
+            "StartParticleEffectOnEntity_ReturnEntity"
+          ],
+          "code": "{\n\tentity effect = StartParticleEffectOnEntity_ReturnEntity( {actor}, file.{slot}, {p:attach_type}, {p:attachment} )\n\tfile.effects.append( effect )\n}",
+          "unless": [
+            "attachment_name",
+            "stop_at_end"
+          ]
+        },
+        {
+          "apis": [
+            "StartParticleEffectOnEntity_ReturnEntity"
+          ],
+          "code": "{\n\tentity effect = StartParticleEffectOnEntity_ReturnEntity( {actor}, file.{slot}, {p:attach_type}, {p:attachment} )\n\tfile.effects.append( effect )\n\tthread {scene}EndEffect( effect, {ends} )\n}",
+          "unless": [
+            "attachment_name"
+          ],
+          "needs": [
+            "stop_at_end"
+          ]
+        },
+        {
+          "apis": [
+            "StartParticleEffectOnEntity_ReturnEntity",
+            "LookupAttachment"
+          ],
+          "code": "{\n\tentity effect = StartParticleEffectOnEntity_ReturnEntity( {actor}, file.{slot}, {p:attach_type}, {actor}.LookupAttachment( {p:attachment_name} ) )\n\tfile.effects.append( effect )\n}",
+          "needs": [
+            "attachment_name"
+          ],
+          "unless": [
+            "stop_at_end"
+          ]
+        },
+        {
+          "apis": [
+            "StartParticleEffectOnEntity_ReturnEntity",
+            "LookupAttachment"
+          ],
+          "code": "{\n\tentity effect = StartParticleEffectOnEntity_ReturnEntity( {actor}, file.{slot}, {p:attach_type}, {actor}.LookupAttachment( {p:attachment_name} ) )\n\tfile.effects.append( effect )\n\tthread {scene}EndEffect( effect, {ends} )\n}",
+          "needs": [
+            "attachment_name",
+            "stop_at_end"
+          ]
+        }
+      ]
+    },
+    "camera_cut": {
+      "label": "Camera cut",
+      "help": "Switches the view to a camera position.",
+      "group": "camera",
+      "receiver": "world",
+      "entity": "camera",
+      "params": {
+        "origin": {
+          "label": "Camera position",
+          "help": "Where the camera is.",
+          "type": "vector",
+          "required": true,
+          "space": "position"
+        },
+        "angles": {
+          "label": "Camera rotation",
+          "help": "Which way the camera looks.",
+          "type": "vector",
+          "required": true,
+          "space": "angles"
+        }
+      },
+      "ops": [
+        {
+          "apis": [
+            "GetPlayerArray",
+            "SetViewEntity"
+          ],
+          "code": "foreach ( entity player in GetPlayerArray() )\n\tplayer.SetViewEntity( {entity}, true )"
+        }
+      ],
+      "preview": {
+        "kind": "camera",
+        "origin": "origin",
+        "angles": "angles"
+      },
+      "sets_state": "view",
+      "evidence": "player.SetViewEntity( camera, true ) / ClearViewEntity() on a point_viewcontrol (mp/_base_gametype.gnut)"
+    },
+    "camera_move": {
+      "label": "Camera move",
+      "help": "Moves the camera from where the previous camera step left it to a new position over the length of the step.",
+      "group": "camera",
+      "receiver": "world",
+      "params": {
+        "origin": {
+          "label": "Camera position",
+          "help": "Where the camera ends up.",
+          "type": "vector",
+          "required": true,
+          "space": "position"
+        },
+        "angles": {
+          "label": "Camera rotation",
+          "help": "Which way the camera looks at the end.",
+          "type": "vector",
+          "required": true,
+          "space": "angles"
+        },
+        "accel": {
+          "label": "Speed up (seconds)",
+          "help": "Time spent speeding up at the start.",
+          "type": "float",
+          "default": 0.0,
+          "min": 0
+        },
+        "decel": {
+          "label": "Slow down (seconds)",
+          "help": "Time spent slowing down at the end.",
+          "type": "float",
+          "default": 0.0,
+          "min": 0
+        }
+      },
+      "constraints": [
+        {
+          "kind": "sum_le_length",
+          "params": [
+            "accel",
+            "decel"
+          ]
+        }
+      ],
+      "ops": [
+        {
+          "apis": [
+            "GetPlayerArray",
+            "SetViewEntity"
+          ],
+          "code": "foreach ( entity player in GetPlayerArray() )\n\tplayer.SetViewEntity( {entity}, true )"
+        },
+        {
+          "apis": [
+            "NonPhysicsMoveTo"
+          ],
+          "code": "{carrier}.NonPhysicsMoveTo( {p:origin}, {length}, {p:accel}, {p:decel} )"
+        },
+        {
+          "apis": [
+            "NonPhysicsRotateTo"
+          ],
+          "code": "{carrier}.NonPhysicsRotateTo( {p:angles}, {length}, {p:accel}, {p:decel} )"
+        }
+      ],
+      "preview": {
+        "kind": "camera",
+        "origin": "origin",
+        "angles": "angles",
+        "accel": "accel",
+        "decel": "decel"
+      },
+      "entity": "camera_carrier",
+      "entity_from_previous": [
+        "camera_cut",
+        "camera_move"
+      ],
+      "sets_state": "view",
+      "evidence": "Camera parented to a script mover moved with NonPhysicsMoveTo/RotateTo (registered mover APIs)"
+    },
+    "camera_release": {
+      "label": "Return view to players",
+      "help": "Gives players their own view back after camera steps.",
+      "group": "camera",
+      "receiver": "world",
+      "clears_state": "view",
+      "params": {},
+      "ops": [
+        {
+          "apis": [
+            "GetPlayerArray",
+            "ClearViewEntity"
+          ],
+          "code": "foreach ( entity player in GetPlayerArray() )\n\tplayer.ClearViewEntity()"
+        }
+      ],
+      "preview": {
+        "kind": "event"
+      },
+      "evidence": "player.ClearViewEntity() (mp/_base_gametype.gnut)"
+    },
+    "script_call": {
+      "label": "Run mod script",
+      "help": "Runs a function from your mod's own script.",
+      "group": "script",
+      "receiver": "any",
+      "params": {
+        "function": {
+          "label": "Mod function name",
+          "help": "The name of a function in your mod's script.",
+          "type": "ident",
+          "required": true
+        }
+      },
+      "ops": [
+        {
+          "apis": [],
+          "code": "{p:function}( {actor_or_null} )"
+        }
+      ],
+      "preview": {
+        "kind": "event"
+      }
+    },
+    "wait": {
+      "label": "Wait",
+      "help": "Does nothing for the length of the step.",
+      "group": "flow",
+      "receiver": "any",
+      "params": {},
+      "ops": [],
+      "preview": {
+        "kind": "none"
+      }
+    },
+    "sync": {
+      "label": "Wait for marker",
+      "help": "Waits until the timeline reaches a marker.",
+      "group": "flow",
+      "receiver": "any",
+      "params": {
+        "marker": {
+          "label": "Marker",
+          "help": "The marker to wait for.",
+          "type": "marker_ref",
+          "required": true
+        }
+      },
+      "constraints": [
+        {
+          "kind": "start_equals_marker",
+          "param": "marker"
+        }
+      ],
+      "ops": [],
+      "preview": {
+        "kind": "event"
+      }
+    },
+    "trigger_event": {
+      "label": "Send command to object",
+      "help": "Sends a command, like Open or Enable, to an object in the map.",
+      "group": "event",
+      "receiver": "any",
+      "params": {
+        "target": {
+          "label": "Object",
+          "help": "The object that receives the command.",
+          "type": "entity_name",
+          "required": true
+        },
+        "input": {
+          "label": "Command",
+          "help": "The command to send, for example Open or Enable.",
+          "type": "string",
+          "required": true,
+          "unverified": "Command names are not checked; make sure the object accepts this one.",
+          "evidence": "Entity input names are not in evidence"
+        },
+        "value": {
+          "label": "Value",
+          "help": "Extra value some commands need; leave empty if not.",
+          "type": "string",
+          "default": ""
+        }
+      },
+      "ops": [
+        {
+          "apis": [
+            "DoEntFire"
+          ],
+          "code": "DoEntFire( {p:target}, {p:input}, {p:value}, 0.0, {actor_or_null}, null )"
+        }
+      ],
+      "preview": {
+        "kind": "event"
+      }
+    },
+    "hide": {
+      "label": "Hide",
+      "help": "Makes this character or object invisible.",
+      "group": "state",
+      "receiver": "actor",
+      "params": {},
+      "ops": [
+        {
+          "apis": [
+            "Hide"
+          ],
+          "code": "{actor}.Hide()"
+        }
+      ],
+      "preview": {
+        "kind": "visibility",
+        "visible": false
+      },
+      "reset_ops": [
+        {
+          "apis": [
+            "Show"
+          ],
+          "code": "{actor}.Show()"
+        }
+      ]
+    },
+    "show": {
+      "label": "Show",
+      "help": "Makes this character or object visible again.",
+      "group": "state",
+      "receiver": "actor",
+      "params": {},
+      "ops": [
+        {
+          "apis": [
+            "Show"
+          ],
+          "code": "{actor}.Show()"
+        }
+      ],
+      "preview": {
+        "kind": "visibility",
+        "visible": true
+      }
+    },
+    "freeze": {
+      "label": "Freeze NPC",
+      "help": "Stops the NPC from moving or acting.",
+      "group": "state",
+      "receiver": "actor",
+      "actor_categories": [
+        "NPCs"
+      ],
+      "params": {},
+      "ops": [
+        {
+          "apis": [
+            "Freeze"
+          ],
+          "code": "{actor}.Freeze()"
+        }
+      ],
+      "preview": {
+        "kind": "event"
+      },
+      "reset_ops": [
+        {
+          "apis": [
+            "Unfreeze"
+          ],
+          "code": "{actor}.Unfreeze()"
+        }
+      ]
+    },
+    "unfreeze": {
+      "label": "Unfreeze NPC",
+      "help": "Lets a frozen NPC move and act again.",
+      "group": "state",
+      "receiver": "actor",
+      "actor_categories": [
+        "NPCs"
+      ],
+      "params": {},
+      "ops": [
+        {
+          "apis": [
+            "Unfreeze"
+          ],
+          "code": "{actor}.Unfreeze()"
+        }
+      ],
+      "preview": {
+        "kind": "event"
+      }
+    },
+    "set_invulnerable": {
+      "label": "Cannot be hurt",
+      "help": "This character or object takes no damage.",
+      "group": "state",
+      "receiver": "actor",
+      "params": {},
+      "ops": [
+        {
+          "apis": [
+            "SetInvulnerable"
+          ],
+          "code": "{actor}.SetInvulnerable()"
+        }
+      ],
+      "preview": {
+        "kind": "event"
+      },
+      "reset_ops": [
+        {
+          "apis": [
+            "ClearInvulnerable"
+          ],
+          "code": "{actor}.ClearInvulnerable()"
+        }
+      ]
+    },
+    "clear_invulnerable": {
+      "label": "Can be hurt again",
+      "help": "This character or object takes damage again.",
+      "group": "state",
+      "receiver": "actor",
+      "params": {},
+      "ops": [
+        {
+          "apis": [
+            "ClearInvulnerable"
+          ],
+          "code": "{actor}.ClearInvulnerable()"
+        }
+      ],
+      "preview": {
+        "kind": "event"
+      }
+    },
+    "set_health": {
+      "label": "Set health",
+      "help": "Sets how much health this character or object has.",
+      "group": "state",
+      "receiver": "actor",
+      "params": {
+        "health": {
+          "label": "Health",
+          "help": "The new health amount.",
+          "type": "int",
+          "required": true,
+          "min": 0
+        }
+      },
+      "ops": [
+        {
+          "apis": [
+            "SetHealth"
+          ],
+          "code": "{actor}.SetHealth( {p:health} )"
+        }
+      ],
+      "preview": {
+        "kind": "event"
+      }
+    },
+    "set_team": {
+      "label": "Set team",
+      "help": "Moves this character or object to another team.",
+      "group": "state",
+      "receiver": "actor",
+      "params": {
+        "team": {
+          "label": "Team",
+          "help": "The team number to join.",
+          "type": "int",
+          "required": true,
+          "min": 0
+        }
+      },
+      "ops": [
+        {
+          "apis": [
+            "Code_SetTeam"
+          ],
+          "code": "{actor}.Code_SetTeam( {p:team} )"
+        }
+      ],
+      "preview": {
+        "kind": "event"
+      }
+    },
+    "set_model": {
+      "label": "Change model",
+      "help": "Swaps the 3D model of this character or object.",
+      "group": "state",
+      "receiver": "actor",
+      "params": {
+        "model": {
+          "label": "Model",
+          "help": "The new model.",
+          "type": "asset",
+          "required": true,
+          "asset_kind": "model"
+        }
+      },
+      "ops": [
+        {
+          "apis": [
+            "SetModel"
+          ],
+          "code": "{actor}.SetModel( {p:model} )"
+        }
+      ],
+      "preview": {
+        "kind": "model",
+        "model": "model"
+      }
+    },
+    "parent": {
+      "label": "Attach to",
+      "help": "Sticks this object to another one so it moves with it.",
+      "group": "state",
+      "receiver": "actor",
+      "params": {
+        "parent": {
+          "label": "Attach to",
+          "help": "The object to attach to.",
+          "type": "actor_ref",
+          "not_self": true,
+          "required": true
+        },
+        "attachment": {
+          "label": "Attach point",
+          "help": "Attach point on that object; leave empty for its center.",
+          "type": "string",
+          "default": ""
+        }
+      },
+      "ops": [
+        {
+          "unless": [
+            "attachment"
+          ],
+          "apis": [
+            "SetParent"
+          ],
+          "code": "{actor}.SetParent( {p:parent}, {p:attachment}, true, 0.0 )"
+        },
+        {
+          "needs": [
+            "attachment"
+          ],
+          "apis": [
+            "SetParent"
+          ],
+          "code": "{actor}.SetParent( {p:parent}, {p:attachment}, false, 0.0 )"
+        }
+      ],
+      "preview": {
+        "kind": "parent",
+        "parent": "parent",
+        "attachment": "attachment"
+      },
+      "reset_ops": [
+        {
+          "apis": [
+            "ClearParent"
+          ],
+          "code": "{actor}.ClearParent()"
+        }
+      ]
+    },
+    "clear_parent": {
+      "label": "Detach",
+      "help": "Frees this object from what it was attached to.",
+      "group": "state",
+      "receiver": "actor",
+      "params": {},
+      "ops": [
+        {
+          "apis": [
+            "ClearParent"
+          ],
+          "code": "{actor}.ClearParent()"
+        }
+      ],
+      "preview": {
+        "kind": "parent"
+      }
+    },
+    "set_keyvalue": {
+      "label": "Set object property",
+      "help": "Changes one property of this object by name.",
+      "group": "state",
+      "receiver": "actor",
+      "params": {
+        "key": {
+          "label": "Property",
+          "help": "The name of the property to change.",
+          "type": "string",
+          "required": true,
+          "unverified": "Property names are not checked; make sure the object has this one.",
+          "evidence": "Per-class keyvalue names are not in evidence"
+        },
+        "value": {
+          "label": "Value",
+          "help": "The new value.",
+          "type": "string",
+          "required": true
+        }
+      },
+      "ops": [
+        {
+          "apis": [
+            "SetValueForKey"
+          ],
+          "code": "{actor}.SetValueForKey( {p:key}, {p:value} )"
+        }
+      ],
+      "preview": {
+        "kind": "event"
+      }
+    },
+    "set_npc_flag": {
+      "label": "Turn NPC option on/off",
+      "help": "Turns one NPC option on or off.",
+      "group": "state",
+      "receiver": "actor",
+      "actor_categories": [
+        "NPCs"
+      ],
+      "params": {
+        "flag": {
+          "label": "Option",
+          "help": "The NPC option to change.",
+          "type": "const",
+          "const_prefix": "NPC_",
+          "required": true
+        },
+        "enabled": {
+          "label": "On",
+          "help": "On turns the option on; off turns it off.",
+          "type": "bool",
+          "default": true
+        }
+      },
+      "ops": [
+        {
+          "apis": [
+            "SetNPCFlag"
+          ],
+          "code": "{actor}.SetNPCFlag( {p:flag}, {p:enabled} )"
+        }
+      ],
+      "preview": {
+        "kind": "event"
+      }
+    },
+    "set_behavior_selector": {
+      "label": "Change NPC behavior",
+      "help": "Switches the NPC to a different behavior.",
+      "group": "state",
+      "receiver": "actor",
+      "actor_categories": [
+        "NPCs"
+      ],
+      "params": {
+        "selector": {
+          "label": "Behavior name",
+          "help": "The name of the behavior to switch to.",
+          "type": "string",
+          "required": true
+        }
+      },
+      "ops": [
+        {
+          "apis": [
+            "SetBehaviorSelector"
+          ],
+          "code": "{actor}.SetBehaviorSelector( {p:selector} )"
+        }
+      ],
+      "preview": {
+        "kind": "event"
+      }
+    },
+    "set_idle_anim": {
+      "label": "Change standing animation",
+      "help": "Changes the animation the NPC plays while standing still.",
+      "group": "animation",
+      "receiver": "actor",
+      "actor_categories": [
+        "NPCs"
+      ],
+      "params": {
+        "sequence": {
+          "label": "Animation",
+          "help": "The animation to play.",
+          "type": "string",
+          "required": true
+        }
+      },
+      "ops": [
+        {
+          "apis": [
+            "SetIdleAnim"
+          ],
+          "code": "{actor}.SetIdleAnim( {p:sequence} )"
+        }
+      ],
+      "preview": {
+        "kind": "idle",
+        "sequence": "sequence"
+      }
+    },
+    "set_move_anim": {
+      "label": "Change walking animation",
+      "help": "Changes the animation the NPC plays while moving.",
+      "group": "animation",
+      "receiver": "actor",
+      "actor_categories": [
+        "NPCs"
+      ],
+      "params": {
+        "sequence": {
+          "label": "Animation",
+          "help": "The animation to play.",
+          "type": "string",
+          "required": true
+        }
+      },
+      "ops": [
+        {
+          "apis": [
+            "SetMoveAnim"
+          ],
+          "code": "{actor}.SetMoveAnim( {p:sequence} )"
+        }
+      ],
+      "preview": {
+        "kind": "move_anim",
+        "sequence": "sequence",
+        "about": "The actor plays this sequence (looped) during later clips whose preview sets uses_move_anim, until the next set_move_anim"
+      }
+    },
+    "set_enemy": {
+      "label": "Attack target",
+      "help": "Makes the NPC attack another character.",
+      "group": "state",
+      "receiver": "actor",
+      "actor_categories": [
+        "NPCs"
+      ],
+      "params": {
+        "enemy": {
+          "label": "Target",
+          "help": "The character to attack.",
+          "type": "actor_ref",
+          "required": true
+        }
+      },
+      "ops": [
+        {
+          "apis": [
+            "SetEnemy"
+          ],
+          "code": "{actor}.SetEnemy( {p:enemy} )"
+        }
+      ],
+      "preview": {
+        "kind": "event"
+      }
+    },
+    "destroy": {
+      "label": "Remove",
+      "help": "Removes this character or object from the map for good.",
+      "group": "state",
+      "receiver": "actor",
+      "ends_lifetime": true,
+      "params": {},
+      "ops": [
+        {
+          "apis": [
+            "Destroy"
+          ],
+          "code": "{actor}.Destroy()"
+        }
+      ],
+      "preview": {
+        "kind": "visibility",
+        "visible": false
+      }
+    },
+    "snap_to": {
+      "label": "Jump to an attach point",
+      "help": "Instantly places this character or object at an attach point of another one, without sticking to it.",
+      "group": "movement",
+      "receiver": "actor",
+      "params": {
+        "ref": {
+          "type": "actor_ref",
+          "not_self": true,
+          "required": true,
+          "label": "Object",
+          "help": "The object to jump to."
+        },
+        "attachment": {
+          "label": "Attach point",
+          "help": "Attach point on that object.",
+          "type": "string",
+          "required": true
+        },
+        "offset": {
+          "label": "Offset",
+          "help": "Distance from that point, in map directions.",
+          "type": "vector",
+          "default": [
+            0,
+            0,
+            0
+          ]
+        }
+      },
+      "ops": [
+        {
+          "apis": [
+            "SetOrigin",
+            "GetAttachmentOrigin",
+            "LookupAttachment"
+          ],
+          "code": "{actor}.SetOrigin( {p:ref}.GetAttachmentOrigin( {p:ref}.LookupAttachment( {p:attachment} ) ) + {p:offset} )"
+        }
+      ],
+      "preview": {
+        "kind": "event"
+      }
+    },
+    "rope": {
+      "label": "Rope",
+      "help": "Hangs a rope between this object and another one. It is removed when the scene repeats or the step ends.",
+      "group": "fx",
+      "receiver": "actor",
+      "params": {
+        "attachment": {
+          "label": "Attach point here",
+          "help": "Attach point on this object.",
+          "type": "string",
+          "required": true
+        },
+        "target": {
+          "type": "actor_ref",
+          "not_self": true,
+          "required": true,
+          "label": "Other end",
+          "help": "The object at the other end."
+        },
+        "target_attachment": {
+          "label": "Attach point there",
+          "help": "Attach point on the other object; empty uses its center.",
+          "type": "string",
+          "default": ""
+        },
+        "rope_length": {
+          "label": "Slack length",
+          "help": "Length of the rope; 0 keeps it straight.",
+          "type": "float",
+          "default": 0.0,
+          "min": 0
+        },
+        "width": {
+          "label": "Width",
+          "help": "Thickness of the rope.",
+          "type": "int",
+          "default": 2,
+          "min": 0
+        },
+        "material": {
+          "label": "Material",
+          "help": "Material of the rope.",
+          "type": "string",
+          "default": "cable/zipline"
+        }
+      },
+      "ops": [
+        {
+          "apis": [
+            "CreateRope",
+            "LookupAttachment"
+          ],
+          "code": "{\n\tint rope_from = {actor}.LookupAttachment( {p:attachment} )\n\tint rope_to = {p:target_attachment} == \"\" ? 0 : {p:target}.LookupAttachment( {p:target_attachment} )\n\tentity rope = CreateRope( < 0.0, 0.0, 0.0 >, < 0.0, 0.0, 0.0 >, {p:rope_length}, {actor}, {p:target}, rope_from, rope_to, {p:width}, {p:material}, 5 )\n\tfile.ropes.append( rope )\n\tthread {scene}EndRope( rope, {ends} )\n}"
+        }
+      ],
+      "preview": {
+        "kind": "event"
+      },
+      "managed_only": true
+    },
+    "impact": {
+      "label": "Impact",
+      "help": "Plays an impact with its dust, sparks and sound at a position.",
+      "group": "fx",
+      "receiver": "actor",
+      "params": {
+        "table": {
+          "label": "Impact kind",
+          "help": "Name of the impact effect table.",
+          "type": "string",
+          "required": true
+        },
+        "origin": {
+          "label": "Position",
+          "help": "Where the impact is.",
+          "type": "vector",
+          "required": true,
+          "space": "position"
+        }
+      },
+      "ops": [
+        {
+          "apis": [
+            "PlayImpactFXTable"
+          ],
+          "code": "PlayImpactFXTable( {p:origin}, {actor}, {p:table} )"
+        }
+      ],
+      "preview": {
+        "kind": "event"
+      },
+      "init": [
+        {
+          "apis": [
+            "PrecacheImpactEffectTable"
+          ],
+          "code": "PrecacheImpactEffectTable( {p:table} )"
+        }
+      ]
+    },
+    "shake": {
+      "label": "Shake",
+      "help": "Shakes the view of players near a position.",
+      "group": "fx",
+      "receiver": "actor",
+      "params": {
+        "origin": {
+          "label": "Position",
+          "help": "Center of the shake.",
+          "type": "vector",
+          "required": true,
+          "space": "position"
+        },
+        "amplitude": {
+          "label": "Strength",
+          "help": "How strong the shake is.",
+          "type": "float",
+          "default": 12.0,
+          "min": 0
+        },
+        "frequency": {
+          "label": "Speed",
+          "help": "How fast it shakes.",
+          "type": "float",
+          "default": 150.0,
+          "min": 0
+        },
+        "radius": {
+          "label": "Radius",
+          "help": "How far away players feel it.",
+          "type": "float",
+          "default": 1536.0,
+          "min": 0
+        }
+      },
+      "ops": [
+        {
+          "apis": [
+            "CreateAirShake"
+          ],
+          "code": "CreateAirShake( {p:origin}, {p:amplitude}, {p:frequency}, {length}, {p:radius} )"
+        }
+      ],
+      "preview": {
+        "kind": "event"
+      }
+    },
+    "animation_rate": {
+      "label": "Animation speed",
+      "help": "Changes how fast this object plays its animation; 0 holds the pose.",
+      "group": "animation",
+      "receiver": "actor",
+      "params": {
+        "rate": {
+          "label": "Speed",
+          "help": "1 is normal, 0 holds the pose.",
+          "type": "float",
+          "default": 1.0,
+          "min": 0
+        }
+      },
+      "ops": [
+        {
+          "apis": [
+            "Anim_SetPlaybackRate"
+          ],
+          "code": "{actor}.Anim_SetPlaybackRate( {p:rate} )"
+        }
+      ],
+      "preview": {
+        "kind": "event"
+      },
+      "reset_ops": [
+        {
+          "apis": [
+            "Anim_SetPlaybackRate"
+          ],
+          "code": "{actor}.Anim_SetPlaybackRate( 1.0 )"
+        }
+      ]
+    },
+    "stop_animation": {
+      "label": "Stop animation",
+      "help": "Ends the animation, so an NPC thinks for itself again.",
+      "group": "animation",
+      "receiver": "actor",
+      "params": {},
+      "ops": [
+        {
+          "apis": [
+            "Anim_Stop"
+          ],
+          "code": "{actor}.Anim_Stop()"
+        }
+      ],
+      "preview": {
+        "kind": "event"
+      }
+    },
+    "plant_feet": {
+      "label": "Plant feet",
+      "help": "Lets an NPC put its feet on the ground again after an animation that lifted it.",
+      "group": "animation",
+      "receiver": "actor",
+      "params": {},
+      "ops": [
+        {
+          "apis": [
+            "Anim_EnablePlanting"
+          ],
+          "code": "{actor}.Anim_EnablePlanting()"
+        }
+      ],
+      "preview": {
+        "kind": "event"
+      },
+      "actor_categories": [
+        "NPCs"
+      ]
+    }
+  },
+  "mod": {
+    "about": "Packaging of an exported scene as a game mod (shared universal_mod_files writers).",
+    "vm": "SERVER",
+    "id_prefix": "RUT.Sequence.",
+    "script_file": "rut_sequence_{name}.nut",
+    "author": "ReSource Universal Tool",
+    "description": "Scripted scene made in ReSource Universal Tool.",
+    "version": "1.0.0",
+    "level_ready": [
+      {
+        "apis": [
+          "AddCallback_EntitiesDidLoad"
+        ],
+        "code": "AddCallback_EntitiesDidLoad( {setup} )"
+      }
+    ],
+    "map_guard": [
+      {
+        "apis": [
+          "GetMapName"
+        ],
+        "code": "if ( GetMapName() != {map} )\n\treturn"
+      }
+    ]
+  },
+  "managed": {
+    "about": "Scenes that repeat, move with a map anchor, run steps from animation events, or animate characters are exported by universal_redirect_managed.py. Its helper calls are listed here and checked like clip APIs; without them the plain exporter is used and the missing part is reported.",
+    "npc_categories": [
+      "NPCs"
+    ],
+    "apis": [
+      "IsValid",
+      "IsAlive",
+      "Time",
+      "EndSignal",
+      "WaitSignal",
+      "RegisterSignal",
+      "OnThreadEnd",
+      "WaitForever",
+      "AddAnimEvent",
+      "HasAnimEvent",
+      "GetEntArrayByScriptName",
+      "RotateVector",
+      "AnglesCompose",
+      "OriginToGround",
+      "Anim_HasSequence",
+      "CreatePropDynamic",
+      "PrecacheModel",
+      "printt",
+      "GetParent",
+      "ClearParent",
+      "StopSoundOnEntity",
+      "EffectStop",
+      "SetOrigin",
+      "SetAngles",
+      "GetOrigin",
+      "GetAngles",
+      "Destroy"
+    ],
+    "fields": {
+      "loop": {
+        "label": "Repeat",
+        "help": "Plays the scene again and again. Characters that died come back, and effects are cleared each time."
+      },
+      "gap": {
+        "label": "Pause between (seconds)",
+        "help": "How long to wait after the scene ends before it can play again."
+      },
+      "trigger": {
+        "label": "Started by",
+        "help": "automatic plays the scene by itself. button waits until a player presses the button that ReBuild places next to it."
+      },
+      "anchor": {
+        "label": "Placed at",
+        "help": "Name of an object in the map. Every position in the scene is measured from it, so the scene moves with it."
+      },
+      "required": {
+        "label": "Scene needs this",
+        "help": "The scene does not run when this character or object is not in the player's game."
+      },
+      "sequence_folders": {
+        "label": "Animation folders",
+        "help": "Folders to look in for this character's animations when the short name is not enough."
+      },
+      "fallbacks": {
+        "label": "Stand-ins",
+        "help": "Used in order when the character's own model is not in the player's game."
+      },
+      "sequences": {
+        "label": "Animations of the stand-in",
+        "help": "Which of its own animations a stand-in plays in place of each one. Empty text plays nothing."
+      },
+      "on_event": {
+        "label": "Run on animation event",
+        "help": "Runs when the animation fires this event between the start and end of the step. Start with signal: for script signals."
+      },
+      "event_actor": {
+        "label": "Whose animation",
+        "help": "The character whose animation fires the event; empty uses the one on this row."
+      }
+    }
+  }
+}

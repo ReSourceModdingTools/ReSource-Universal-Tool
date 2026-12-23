@@ -1,0 +1,9 @@
+{
+ "format": "resource-plugin-feature-v1",
+ "id": "connect",
+ "label": "Player connects",
+ "about": "Runs when a player connects to the server and can turn them away",
+ "needs": [],
+ "files": ["connect.cpp"],
+ "load": "connect_load"
+}

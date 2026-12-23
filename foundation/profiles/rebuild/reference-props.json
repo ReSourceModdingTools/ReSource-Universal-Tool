@@ -1,0 +1,975 @@
+{
+ "schema": "resource-reference-props-v1",
+ "meaning": "Showcase exhibits of the reference map (modules/ReBuild/map_reference_props.cpp). models: short name -> model of the installed game. exhibits: size is the ground (width, depth); gap the space between cells; form tube|wall says how parts end; surfaces, when set, are the surface types the models may be made of, checked against their collision. cells stand side by side and are never given a position: a model name, {model, yaw, lie}, {stack: [{model, at, yaw}]} where each model rests on what lies under it, or {run: [steps], heading}. A step is a part name or {part, aim, branch, turn, side}: aim points the part's side outlet (or rolls a straight part), branch goes on from that outlet, turn goes on in another direction without a corner part, side with branch starts a wall on the side of the last one. Ends, heights, solid and spacing come from the models.",
+ "section": "showcase",
+ "models": {
+  "pipe 8": "mdl/pipes/pipe_modular_painted_yellow_8.rmdl",
+  "pipe 16": "mdl/pipes/pipe_modular_painted_yellow_16.rmdl",
+  "pipe 32": "mdl/pipes/pipe_modular_painted_yellow_32.rmdl",
+  "pipe 64": "mdl/pipes/pipe_modular_painted_yellow_64.rmdl",
+  "pipe 128": "mdl/pipes/pipe_modular_painted_yellow_128.rmdl",
+  "pipe 256": "mdl/pipes/pipe_modular_painted_yellow_256.rmdl",
+  "pipe corner": "mdl/pipes/pipe_modular_painted_yellow_corner.rmdl",
+  "pipe junction": "mdl/pipes/pipe_modular_painted_yellow_32_tjunk.rmdl",
+  "pipe valve": "mdl/pipes/pipe_modular_painted_yellow_32_valve.rmdl",
+  "pipe bend": "mdl/pipes/pipe_modular_painted_yellow_45_angle.rmdl",
+  "pipe cap": "mdl/pipes/pipe_modular_grey_bracket_cap.rmdl",
+  "colony 32": "mdl/tropics/tropics_colony_fence_hlf_02.rmdl",
+  "colony 64": "mdl/tropics/tropics_colony_fence_1x2_01.rmdl",
+  "colony 96": "mdl/tropics/tropics_colony_fence_1hlfx2_02.rmdl",
+  "colony 128": "mdl/tropics/tropics_colony_fence_2x2_01.rmdl",
+  "colony 192": "mdl/tropics/tropics_colony_fence_3x2_01.rmdl",
+  "colony corner": "mdl/tropics/tropics_colony_fence_corner_01.rmdl",
+  "colony post": "mdl/tropics/tropics_colony_fence_mid_01.rmdl",
+  "colony end": "mdl/tropics/tropics_colony_fence_end_01.rmdl",
+  "concrete and metal 64": "mdl/desertlands/fence_large_concrete_metal_dirty_64_01.rmdl",
+  "concrete and metal 128": "mdl/desertlands/fence_large_concrete_metal_dirty_128_01.rmdl",
+  "concrete and metal 192": "mdl/desertlands/fence_large_concrete_metal_dirty_192_01.rmdl",
+  "low short": "mdl/canyonlands/octane_tt_fence_low_short.rmdl",
+  "rail short": "mdl/canyonlands/octane_tt_fence_short.rmdl",
+  "low medium": "mdl/canyonlands/octane_tt_fence_low_medium.rmdl",
+  "rail medium": "mdl/canyonlands/octane_tt_fence_medium.rmdl",
+  "low long": "mdl/canyonlands/octane_tt_fence_low_long.rmdl",
+  "rail long": "mdl/canyonlands/octane_tt_fence_long.rmdl",
+  "rusted 64": "mdl/colony/farmland_fence_rusted_01.rmdl",
+  "rusted 128": "mdl/colony/farmland_fence_rusted_03_large.rmdl",
+  "wall fence 32": "mdl/slum_city/slumcity_fencewall_32x72_dirty.rmdl",
+  "wall fence 64": "mdl/slum_city/slumcity_fencewall_64x72_dirty.rmdl",
+  "wall fence 128": "mdl/slum_city/slumcity_fencewall_128x72_dirty.rmdl",
+  "barrier": "mdl/barriers/concrete/concrete_barrier_fence.rmdl",
+  "barrier tall": "mdl/barriers/concrete/concrete_barrier_fence_128.rmdl",
+  "barrier tarp": "mdl/barriers/concrete/concrete_barrier_fence_tarp_128.rmdl",
+  "Samson truck": "mdl/vehicles_r5/land/msc_truck_samson_v2/veh_land_msc_truck_samson_v2.rmdl",
+  "Paladin tank": "mdl/vehicles_r5/land/mil_tank_paladin_mkv/veh_land_mil_tank_paladin_mkv.rmdl",
+  "military truck": "mdl/vehicles_r5/land/msc_truck_mod_lrg/veh_land_msc_truck_mod_military_lrg_01_closed_static.rmdl",
+  "police truck": "mdl/vehicles_r5/land/msc_truck_mod_lrg/veh_land_msc_truck_mod_police_lrg_01_closed_static.rmdl",
+  "car": "mdl/vehicles_r5/land/msc_suv_partum/veh_land_msc_suv_partum_static.rmdl",
+  "forklift": "mdl/vehicles_r5/land/msc_forklift_imc_v2/veh_land_msc_forklift_imc_v2_static.rmdl",
+  "freight hauler": "mdl/vehicles_r5/land_med/msc_freight_tortus_mod/veh_land_msc_freight_tortus_mod_wheeled_v1_static.rmdl",
+  "moped": "mdl/vehicle/moped/moped_static.rmdl",
+  "Goblin dropship": "mdl/vehicles_r5/air/dropship_goblin/veh_air_dship_goblin_prk_opn_v1_static.rmdl",
+  "air taxi": "mdl/vehicles_r5/air/olympus_taxi_vtol/veh_air_olympus_taxi_vtol_prk_closed_static.rmdl",
+  "Widow": "mdl/vehicles_r5/air/widow/veh_air_widow_olympus_prk_open_static.rmdl",
+  "metal box": "mdl/containers/box_metal.rmdl",
+  "utility box": "mdl/firstgen/firstgen_utility_box_01.rmdl",
+  "hard case": "mdl/containers/pelican_case_large.rmdl",
+  "green hard case": "mdl/containers/pelican_case_large_drabgreen.rmdl",
+  "small hard case": "mdl/containers/pelican_case_large_drabgreen_reducedsize.rmdl",
+  "metal barrel": "mdl/containers/barrel.rmdl",
+  "old barrel": "mdl/firstgen/firstgen_barrel_01.rmdl",
+  "cargo container blue": "mdl/imc_base/cargo_container_imc_01_blue.rmdl",
+  "cargo container red": "mdl/imc_base/cargo_container_imc_01_red.rmdl",
+  "cargo container white": "mdl/imc_base/cargo_container_imc_01_white.rmdl",
+  "long container": "mdl/containers/underbelly_cargo_container_256_red_01.rmdl",
+  "short container": "mdl/containers/underbelly_cargo_container_128_green_01.rmdl",
+  "wooden crate": "mdl/domestic/wood_crate.rmdl",
+  "pallet": "mdl/industrial/pallet_wood.rmdl",
+  "cardboard small": "mdl/containers/box_small_cardboard.rmdl",
+  "cardboard medium": "mdl/containers/box_med_cardboard_01.rmdl",
+  "cardboard tall": "mdl/containers/box_med_cardboard_02.rmdl",
+  "cardboard large": "mdl/containers/box_large_cardboard.rmdl",
+  "cardboard mini": "mdl/containers/box_mini_cardboard.rmdl",
+  "cardboard cube": "mdl/angel_city/box_small_01.rmdl",
+  "cardboard wide": "mdl/angel_city/box_small_02.rmdl",
+  "farm crate 1": "mdl/colony/farmland_crate_md_80x64x72_01.rmdl",
+  "farm crate 2": "mdl/colony/farmland_crate_md_80x64x72_02.rmdl",
+  "farm crate 3": "mdl/colony/farmland_crate_md_80x64x72_03.rmdl",
+  "plastic crate": "mdl/colony/farmland_crate_plastic_01.rmdl",
+  "plastic crate red": "mdl/colony/farmland_crate_plastic_01_red.rmdl",
+  "plastic crate yellow": "mdl/colony/farmland_crate_plastic_yellow_01.rmdl",
+  "storage box": "mdl/containers/box_large_plastic.rmdl",
+  "blue bin": "mdl/containers/crate_blue_plastic.rmdl",
+  "orange bin": "mdl/containers/crate_orange_plastic.rmdl",
+  "plastic pallet": "mdl/containers/plastic_pallet_01.rmdl",
+  "orchard crate": "mdl/olympus/olympus_farms_crate_01.rmdl",
+  "orchard crate wide": "mdl/olympus/olympus_farms_crate_02.rmdl",
+  "covered crate": "mdl/tropics/tropics_crate_single_tarp_01.rmdl",
+  "covered crates": "mdl/tropics/tropics_crate_double_tarp_01.rmdl",
+  "covered stack": "mdl/tropics/tropics_crate_triple_tarp_01.rmdl"
+ },
+ "exhibits": [
+  {
+   "name": "Modular pipes",
+   "size": [
+    512,
+    320
+   ],
+   "gap": 48,
+   "note": "Pipes set together from the parts beside them: straights, corners, a junction, a valve, bends and end caps.\nEvery part starts at its own origin and ends in a flat face. Put the next part's origin on that face and turn it the same way, and the pipe goes on without a gap.\nWalk under it and shoot it: it is solid and sounds like metal.",
+   "form": "tube",
+   "cells": [
+    {
+     "run": [
+      "pipe cap",
+      {
+       "part": "pipe valve",
+       "aim": [
+        0,
+        -1,
+        0
+       ]
+      },
+      "pipe 64",
+      {
+       "part": "pipe corner",
+       "aim": [
+        1,
+        0,
+        0
+       ]
+      },
+      "pipe 128",
+      {
+       "part": "pipe junction",
+       "aim": [
+        0,
+        0,
+        -1
+       ],
+       "branch": [
+        "pipe 64",
+        "pipe 32",
+        "pipe cap"
+       ]
+      },
+      "pipe 64",
+      {
+       "part": "pipe corner",
+       "aim": [
+        0,
+        1,
+        0
+       ]
+      },
+      "pipe 128",
+      "pipe 16",
+      {
+       "part": "pipe corner",
+       "aim": [
+        0,
+        0,
+        -1
+       ]
+      },
+      "pipe 64",
+      "pipe 32",
+      "pipe cap"
+     ],
+     "heading": [
+      0,
+      0,
+      1
+     ]
+    },
+    {
+     "run": [
+      "pipe cap",
+      "pipe 32",
+      {
+       "part": "pipe bend",
+       "aim": [
+        1,
+        0,
+        0
+       ]
+      },
+      "pipe 64",
+      {
+       "part": "pipe bend",
+       "aim": [
+        0,
+        0,
+        1
+       ]
+      },
+      "pipe 32",
+      "pipe cap"
+     ],
+     "heading": [
+      0,
+      0,
+      1
+     ]
+    }
+   ]
+  },
+  {
+   "name": "Pipe parts",
+   "size": [
+    704,
+    448
+   ],
+   "gap": 48,
+   "note": "Every pipe part on its own, lying on the ground. The number in a model's name is its length in units: 8, 16, 32, 64, 128 and 256.\nThe corner turns the pipe by a right angle, the bend turns it less, and the junction adds an outlet to the side.\nThe same parts exist in more colors.",
+   "form": "tube",
+   "cells": [
+    {
+     "model": "pipe 256",
+     "lie": true
+    },
+    {
+     "model": "pipe 128",
+     "lie": true
+    },
+    {
+     "model": "pipe 64",
+     "lie": true
+    },
+    {
+     "model": "pipe 32",
+     "lie": true
+    },
+    {
+     "model": "pipe 16",
+     "lie": true
+    },
+    {
+     "model": "pipe 8",
+     "lie": true
+    },
+    {
+     "model": "pipe corner",
+     "lie": true
+    },
+    {
+     "model": "pipe bend",
+     "lie": true
+    },
+    {
+     "model": "pipe junction",
+     "lie": true
+    },
+    {
+     "model": "pipe valve",
+     "lie": true
+    },
+    "pipe cap"
+   ]
+  },
+  {
+   "name": "Modular fences",
+   "size": [
+    1024,
+    1024
+   ],
+   "gap": 48,
+   "note": "Fences set together from the parts beside them.\nThe tall one uses posts at its ends and corner parts that turn it. The others have no corner part: the next panel starts flush beside the last one, or on its side.\nA part's origin lies on the ground at its end or its middle. Snap to the grid and the ends meet. Try to walk through a seam: there is no gap.",
+   "form": "wall",
+   "cells": [
+    {
+     "run": [
+      "colony end",
+      "colony 128",
+      "colony post",
+      "colony 64",
+      {
+       "part": "colony corner",
+       "aim": [
+        0,
+        1,
+        0
+       ]
+      },
+      "colony 32",
+      {
+       "part": "colony corner",
+       "aim": [
+        0,
+        1,
+        0
+       ]
+      },
+      "colony 96",
+      "colony end"
+     ],
+     "heading": [
+      1,
+      0,
+      0
+     ]
+    },
+    {
+     "run": [
+      "concrete and metal 128",
+      {
+       "side": [
+        0,
+        -1,
+        0
+       ],
+       "branch": [
+        "concrete and metal 64"
+       ]
+      },
+      "concrete and metal 64",
+      {
+       "part": "concrete and metal 128",
+       "turn": [
+        0,
+        1,
+        0
+       ]
+      }
+     ],
+     "heading": [
+      1,
+      0,
+      0
+     ]
+    },
+    {
+     "run": [
+      "barrier",
+      "barrier tall",
+      "barrier tarp"
+     ],
+     "heading": [
+      1,
+      0,
+      0
+     ]
+    },
+    {
+     "run": [
+      "wall fence 128",
+      "wall fence 64",
+      {
+       "part": "wall fence 128",
+       "turn": [
+        0,
+        1,
+        0
+       ]
+      },
+      "wall fence 32"
+     ],
+     "heading": [
+      1,
+      0,
+      0
+     ]
+    },
+    {
+     "run": [
+      "rusted 128",
+      "rusted 64",
+      {
+       "part": "rusted 128",
+       "turn": [
+        0,
+        1,
+        0
+       ]
+      }
+     ],
+     "heading": [
+      1,
+      0,
+      0
+     ]
+    },
+    {
+     "run": [
+      "low long",
+      "low medium",
+      {
+       "part": "rail medium",
+       "turn": [
+        0,
+        1,
+        0
+       ]
+      },
+      "rail short"
+     ],
+     "heading": [
+      1,
+      0,
+      0
+     ]
+    }
+   ]
+  },
+  {
+   "name": "Fence parts",
+   "size": [
+    1024,
+    640
+   ],
+   "gap": 48,
+   "note": "Every fence part on its own, with its post and corner. The number in a model's name is its length: in units, or in steps of 64 units.\nMost parts come in several lengths, so any gap can be filled by adding 2 of them.",
+   "form": "wall",
+   "cells": [
+    {
+     "model": "colony end"
+    },
+    {
+     "model": "colony post"
+    },
+    {
+     "model": "colony 32"
+    },
+    {
+     "model": "colony 64"
+    },
+    {
+     "model": "colony 96"
+    },
+    {
+     "model": "colony 128"
+    },
+    {
+     "model": "colony 192"
+    },
+    {
+     "model": "colony corner"
+    },
+    {
+     "model": "concrete and metal 64"
+    },
+    {
+     "model": "concrete and metal 128"
+    },
+    {
+     "model": "concrete and metal 192"
+    },
+    {
+     "model": "low short"
+    },
+    {
+     "model": "low medium"
+    },
+    {
+     "model": "low long"
+    },
+    {
+     "model": "rail short"
+    },
+    {
+     "model": "rail medium"
+    },
+    {
+     "model": "rail long"
+    },
+    {
+     "model": "rusted 64",
+     "yaw": 90
+    },
+    {
+     "model": "rusted 128",
+     "yaw": 90
+    },
+    {
+     "model": "wall fence 32",
+     "yaw": 90
+    },
+    {
+     "model": "wall fence 64",
+     "yaw": 90
+    },
+    {
+     "model": "wall fence 128",
+     "yaw": 90
+    },
+    {
+     "model": "barrier",
+     "yaw": 90
+    },
+    {
+     "model": "barrier tall",
+     "yaw": 90
+    },
+    {
+     "model": "barrier tarp",
+     "yaw": 90
+    }
+   ]
+  },
+  {
+   "name": "Parked vehicles",
+   "size": [
+    1408,
+    1024
+   ],
+   "gap": 96,
+   "note": "Vehicles as static props: the Samson truck, the Paladin tank, a military and a police truck, a car, a forklift, a freight hauler and a moped.\nThey are scenery. Nobody can drive them, but they are solid: climb on them and shoot them.\nTo make one: place a prop_static, choose the model and set it on the ground.",
+   "cells": [
+    {
+     "model": "Paladin tank",
+     "yaw": 270
+    },
+    {
+     "model": "Samson truck",
+     "yaw": 270
+    },
+    {
+     "model": "military truck",
+     "yaw": 270
+    },
+    {
+     "model": "police truck",
+     "yaw": 270
+    },
+    {
+     "model": "car",
+     "yaw": 270
+    },
+    {
+     "model": "forklift",
+     "yaw": 270
+    },
+    {
+     "model": "freight hauler",
+     "yaw": 270
+    },
+    {
+     "model": "moped",
+     "yaw": 270
+    }
+   ]
+  },
+  {
+   "name": "Parked aircraft",
+   "size": [
+    1536,
+    1408
+   ],
+   "gap": 96,
+   "note": "Aircraft as static props: a Goblin dropship with its doors open, an air taxi and a Widow.\nWalk up to the open ones and look inside: shots and steps should follow the shape you see.",
+   "cells": [
+    {
+     "model": "Widow"
+    },
+    {
+     "model": "Goblin dropship"
+    },
+    {
+     "model": "air taxi",
+     "yaw": 90
+    }
+   ]
+  },
+  {
+   "name": "Metal crates",
+   "size": [
+    1024,
+    640
+   ],
+   "gap": 48,
+   "note": "Metal boxes, cases, barrels and cargo containers, alone and stacked.\nShoot them and walk on them: it should sound like metal.",
+   "surfaces": [
+    "metal"
+   ],
+   "cells": [
+    {
+     "stack": [
+      {
+       "model": "cargo container blue",
+       "at": [
+        0,
+        0
+       ]
+      },
+      {
+       "model": "cargo container red",
+       "at": [
+        0,
+        112
+       ]
+      },
+      {
+       "model": "cargo container white",
+       "at": [
+        0,
+        56
+       ]
+      }
+     ]
+    },
+    "long container",
+    "short container",
+    "cargo container white",
+    {
+     "stack": [
+      {
+       "model": "hard case",
+       "at": [
+        0,
+        0
+       ]
+      },
+      {
+       "model": "green hard case",
+       "at": [
+        0,
+        40
+       ]
+      },
+      {
+       "model": "hard case",
+       "at": [
+        0,
+        20
+       ],
+       "yaw": 3
+      }
+     ]
+    },
+    "small hard case",
+    {
+     "stack": [
+      {
+       "model": "metal box",
+       "at": [
+        0,
+        0
+       ]
+      },
+      {
+       "model": "metal box",
+       "at": [
+        22,
+        0
+       ]
+      },
+      {
+       "model": "metal box",
+       "at": [
+        11,
+        0
+       ],
+       "yaw": 4
+      }
+     ]
+    },
+    "utility box",
+    {
+     "stack": [
+      {
+       "model": "metal barrel",
+       "at": [
+        0,
+        0
+       ]
+      },
+      {
+       "model": "metal barrel",
+       "at": [
+        34,
+        0
+       ]
+      },
+      {
+       "model": "old barrel",
+       "at": [
+        17,
+        32
+       ]
+      }
+     ]
+    },
+    "metal barrel"
+   ]
+  },
+  {
+   "name": "Wooden crates",
+   "size": [
+    448,
+    256
+   ],
+   "gap": 48,
+   "note": "Wooden crates, alone, stacked and on a pallet.\nShoot a crate and stand on it: it should sound and splinter like wood. The pallet is wood too, but the game's own model answers with its default sound.",
+   "surfaces": [
+    "wood",
+    "default"
+   ],
+   "cells": [
+    "wooden crate",
+    {
+     "stack": [
+      {
+       "model": "wooden crate",
+       "at": [
+        0,
+        0
+       ]
+      },
+      {
+       "model": "wooden crate",
+       "at": [
+        24,
+        0
+       ]
+      },
+      {
+       "model": "wooden crate",
+       "at": [
+        48,
+        0
+       ]
+      },
+      {
+       "model": "wooden crate",
+       "at": [
+        12,
+        0
+       ]
+      },
+      {
+       "model": "wooden crate",
+       "at": [
+        36,
+        0
+       ]
+      },
+      {
+       "model": "wooden crate",
+       "at": [
+        24,
+        0
+       ]
+      }
+     ]
+    },
+    {
+     "stack": [
+      {
+       "model": "pallet",
+       "at": [
+        0,
+        0
+       ]
+      },
+      {
+       "model": "wooden crate",
+       "at": [
+        -13,
+        -20
+       ]
+      },
+      {
+       "model": "wooden crate",
+       "at": [
+        12,
+        -20
+       ],
+       "yaw": 3
+      },
+      {
+       "model": "wooden crate",
+       "at": [
+        -13,
+        1
+       ]
+      },
+      {
+       "model": "wooden crate",
+       "at": [
+        12,
+        1
+       ]
+      },
+      {
+       "model": "wooden crate",
+       "at": [
+        0,
+        -10
+       ],
+       "yaw": 90
+      }
+     ]
+    },
+    "pallet"
+   ]
+  },
+  {
+   "name": "Cardboard boxes",
+   "size": [
+    576,
+    320
+   ],
+   "gap": 48,
+   "note": "Cardboard boxes from small to large, alone and stacked.\nShoot them and walk on them: it should sound and look like cardboard, not metal.",
+   "surfaces": [
+    "cardboard"
+   ],
+   "cells": [
+    "cardboard mini",
+    "cardboard small",
+    "cardboard medium",
+    "cardboard tall",
+    "cardboard large",
+    "cardboard cube",
+    "cardboard wide",
+    {
+     "stack": [
+      {
+       "model": "cardboard cube",
+       "at": [
+        0,
+        0
+       ]
+      },
+      {
+       "model": "cardboard cube",
+       "at": [
+        36,
+        0
+       ],
+       "yaw": 4
+      },
+      {
+       "model": "cardboard cube",
+       "at": [
+        18,
+        0
+       ],
+       "yaw": 2
+      },
+      {
+       "model": "cardboard small",
+       "at": [
+        18,
+        -2
+       ],
+       "yaw": 20
+      }
+     ]
+    },
+    {
+     "stack": [
+      {
+       "model": "cardboard large",
+       "at": [
+        0,
+        0
+       ]
+      },
+      {
+       "model": "cardboard medium",
+       "at": [
+        0,
+        0
+       ],
+       "yaw": 6
+      },
+      {
+       "model": "cardboard mini",
+       "at": [
+        0,
+        0
+       ],
+       "yaw": 30
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "name": "Plastic crates",
+   "size": [
+    768,
+    512
+   ],
+   "gap": 48,
+   "note": "Plastic crates, bins and a pallet, alone and stacked.\nShoot them and walk on them: it should sound like plastic.",
+   "surfaces": [
+    "plastic",
+    "plastic_box"
+   ],
+   "cells": [
+    "farm crate 1",
+    {
+     "stack": [
+      {
+       "model": "farm crate 2",
+       "at": [
+        0,
+        0
+       ]
+      },
+      {
+       "model": "farm crate 3",
+       "at": [
+        0,
+        0
+       ],
+       "yaw": 2
+      }
+     ]
+    },
+    "plastic crate red",
+    {
+     "stack": [
+      {
+       "model": "plastic pallet",
+       "at": [
+        0,
+        0
+       ]
+      },
+      {
+       "model": "plastic crate",
+       "at": [
+        0,
+        -19
+       ]
+      },
+      {
+       "model": "plastic crate yellow",
+       "at": [
+        0,
+        19
+       ]
+      },
+      {
+       "model": "plastic crate red",
+       "at": [
+        0,
+        -19
+       ]
+      },
+      {
+       "model": "plastic crate",
+       "at": [
+        0,
+        19
+       ]
+      },
+      {
+       "model": "plastic crate yellow",
+       "at": [
+        0,
+        0
+       ],
+       "yaw": 3
+      }
+     ]
+    },
+    "plastic pallet",
+    "storage box",
+    "blue bin",
+    "orange bin",
+    "orchard crate",
+    "orchard crate wide"
+   ]
+  },
+  {
+   "name": "Covered cargo",
+   "size": [
+    640,
+    384
+   ],
+   "gap": 48,
+   "note": "Large crates under a tarp: 1, 2 and 3 in a piece.\nThe tarp is cloth, so shots and steps should sound soft.",
+   "surfaces": [
+    "upholstery"
+   ],
+   "cells": [
+    "covered crate",
+    "covered crates",
+    "covered stack"
+   ]
+  }
+ ]
+}

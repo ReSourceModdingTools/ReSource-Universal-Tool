@@ -1,0 +1,12 @@
+{
+  "format": "s3-rui-preview",
+  "version": 2,
+  "name": "Blank Widget",
+  "width": 1920,
+  "height": 1080,
+  "background": "#000000",
+  "duration": 2.0,
+  "loop": true,
+  "arguments": [],
+  "layers": []
+}

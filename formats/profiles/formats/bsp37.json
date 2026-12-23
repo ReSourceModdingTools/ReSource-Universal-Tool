@@ -1,0 +1,38 @@
+{
+  "schema": "resource-bsp-format-profile-v1",
+  "format": "rBSP",
+  "magic": "rBSP",
+  "version": 37,
+  "meaning": "Titanfall 2 rBSP version 37 (TF|2 source maps).",
+  "header": {
+    "version_offset": 4,
+    "lump_table_offset": 16,
+    "lump_entry_size": 16,
+    "lump_entry_format": "<4I",
+    "lump_entry_fields": [
+      "offset",
+      "length",
+      "version",
+      "fourcc"
+    ],
+    "lump_count": 128,
+    "meaning": "Header is magic, version, map revision, lump_count - 1, then lump_count entries."
+  },
+  "lumps": {
+    "vertex_lumps": {"lit_flat": {"type": 0, "id": 72, "stride": 36}, "lit_bump": {"type": 1, "id": 73, "stride": 44}, "unlit": {"type": 2, "id": 71, "stride": 20}, "unlit_ts": {"type": 3, "id": 74, "stride": 28}, "type_mask": 1536, "type_shift": 9, "meaning": "TF|2 mesh vertex lumps and record strides; a mesh selects one by its vertex type, (mesh flags & type_mask) >> type_shift."},
+    "models": {"id": 14, "stride": 32, "format": "<6f2I", "meaning": "mins, maxs, first mesh and mesh count (TF|2 dmodel_t)."}
+  },
+  "map_exposure": {
+    "defaults": {"auto_min": 0.5, "auto_max": 2, "auto_speed": 0.1},
+    "controller": "env_tonemap_controller",
+    "spawn_event": "OnMapSpawn",
+    "inputs": {"auto_min": "SetAutoExposureMin", "auto_max": "SetAutoExposureMax", "auto_speed": "SetAutoExposureRate"},
+    "runtime_inputs": ["SetBloomScale", "UseDefaultAutoExposure"],
+    "meaning": "Automatic exposure of a map. defaults: the values the TF|2 client uses when a map sets none, from the registrations of mat_autoexposure_min, _max and _speed, named by the matching S3 env_exposure key. inputs: the controller input that sets each value (server). runtime_inputs: other controller inputs, with no env_exposure key."
+  },
+  "material_sort": {
+    "texdata_index_format": "<H",
+    "texdata_limit": 65536,
+    "meaning": "Material-sort records index texdata with an unsigned 16-bit field, so a map holds at most 65536 texdata rows."
+  }
+}

@@ -1,0 +1,2 @@
+# Not runtime content: excluded from the release zip (see /.gitattributes).
+/** export-ignore

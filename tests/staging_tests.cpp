@@ -1,0 +1,131 @@
+#include "formats/staging.hpp"
+#include <chrono>
+#include <thread>
+
+namespace rsr
+{
+namespace
+{
+void need(bool value, const char *message)
+{
+    if (!value)
+        throw Error(std::string("Staging test: ") + message);
+}
+template <class F> void reject(F &&f)
+{
+    bool caught = false;
+    try
+    {
+        f();
+    }
+    catch (const std::exception &)
+    {
+        caught = true;
+    }
+    need(caught, "expected rejection");
+}
+ExportResult one(std::string path, Bytes bytes = {1, 2, 3})
+{
+    ExportResult result;
+    result.files.push_back({std::move(path), std::move(bytes)});
+    return result;
+}
+}
+void test_staging()
+{
+    const auto root =
+        fs::temp_directory_path() /
+        path_utf8("rsr-staging-tests-" + std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
+    need(fs::create_directory(root), "private test directory");
+    struct Cleanup
+    {
+        fs::path path;
+        ~Cleanup()
+        {
+            std::error_code ec;
+            auto absolute = fs::absolute(path).lexically_normal();
+            absolute.make_preferred();
+            fs::remove_all(fs::path(L"\\\\?\\" + absolute.native()), ec);
+        }
+    } cleanup{root};
+    {
+        StagedExport job(root / "complete");
+        std::mutex failures_mutex;
+        std::exception_ptr failure;
+        std::vector<std::jthread> threads;
+        for (unsigned i = 0; i < 8; ++i)
+            threads.emplace_back([&, i] {
+                try
+                {
+                    job.accept(
+                        one("files/" + std::to_string(i) + ".bin", Bytes(1024 * 1024, static_cast<std::uint8_t>(i))));
+                    job.accept(one("shared.bin"));
+                }
+                catch (...)
+                {
+                    std::lock_guard lock(failures_mutex);
+                    if (!failure)
+                        failure = std::current_exception();
+                }
+            });
+        threads.clear();
+        if (failure)
+            std::rethrow_exception(failure);
+        need(job.files().size() == 9, "concurrent staging deduplicated shared payload");
+        job.accept(one("SHARED.bin"));
+        need(job.files().size() == 9, "case-insensitive identical duplicate");
+        for (const auto &file : job.files())
+            need(file.sha256.size() == 64, "recorded SHA256");
+        need(!fs::exists(root / "complete"), "destination remains unpublished");
+        job.publish("{\"passed\":true}");
+        need(read_file(root / "complete/shared.bin") == Bytes({1, 2, 3}), "complete original bytes");
+        reject([&] { job.publish("{}"); });
+        reject([&] { job.accept(one("late.bin")); });
+    }
+    {
+        StagedExport job(root / "complete");
+        job.accept(one("shared.bin", {9}));
+        job.accept(one("added.bin"));
+        job.publish("{}");
+        need(read_file(root / "complete/shared.bin") == Bytes({9}), "identically named file overwritten");
+        need(fs::exists(root / "complete/added.bin"), "new file merged into existing directory");
+    }
+    {
+        StagedExport job(root / "conflict");
+        job.accept(one("same.bin"));
+        reject([&] { job.accept(one("SAME.bin", {4})); });
+        reject([&] { job.publish("{}"); });
+    }
+    for (const auto &name : {"../escape.bin", "resource-export.json", "resource-export.json/child"})
+    {
+        StagedExport job(root / "invalid");
+        reject([&] { job.accept(one(name)); });
+        reject([&] { job.publish("{}"); });
+    }
+    need(!fs::exists(root / "conflict"), "failed job is not published");
+    {
+        StagedExport job(root / "appeared");
+        job.accept(one("payload"));
+        fs::create_directory(root / "appeared");
+        job.publish("{}");
+    }
+    need(fs::exists(root / "appeared/payload"), "published into a directory that appeared");
+    {
+        StagedExport job(root / "long-file");
+        const std::string name = "materials/" + std::string(80, 'a') + "/" + std::string(180, 'b') + ".json";
+        const auto final_path = fs::absolute(root / "long-file" / path_utf8(name));
+        need(final_path.native().size() > 260, "authored long export exceeds legacy MAX_PATH");
+        job.accept(one(name));
+        job.accept(one(name));
+        need(job.files().size() == 1, "long identical file deduplicates");
+        job.publish("{}");
+        auto native = final_path;
+        native.make_preferred();
+        need(read_file(fs::path(L"\\\\?\\" + native.native())) == Bytes({1, 2, 3}),
+             "long original asset identity and bytes retained");
+    }
+    for (const auto &item : fs::directory_iterator(root))
+        need(path_text(item.path().filename()).find(".partial-") == std::string::npos,
+             "owned partial directories cleaned");
+}
+}

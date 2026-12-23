@@ -1,0 +1,12 @@
+{
+  "0x67761fb7d3d265da": {
+    "name": "tutorial/crate",
+    "shaderType": "skn",
+    "glueFlags": "0x0"
+  },
+  "0x99a6cb3bd44bdfe6": {
+    "name": "tutorial/crate_blue",
+    "shaderType": "skn",
+    "glueFlags": "0x40000"
+  }
+}

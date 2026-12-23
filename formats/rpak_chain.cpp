@@ -1,0 +1,1021 @@
+// SPDX-License-Identifier: MIT
+#include "formats/rpak_chain.hpp"
+#include "formats/parallel_open.hpp"
+#include "formats/scratch.hpp"
+#include "foundation/publish_rename.hpp"
+#include "formats/rpak_codec.hpp"
+#include "formats/rpak_legacy.hpp"
+#include <algorithm>
+#include <array>
+#include <chrono>
+#include <cstddef>
+#include <cstdint>
+#include <cstring>
+#include <deque>
+#include <format>
+#include <fstream>
+#include <limits>
+#include <map>
+#include <mutex>
+#include <set>
+#include <span>
+#include <stdexcept>
+#include <string>
+#include <vector>
+// Patch format research credit to r-ex / RSX contributors.
+// https://github.com/r-ex/rsx/blob/main/LICENSE
+// Local bounded raw-page adapter; never compacts headers or relocates pointers.
+
+namespace rsr::chain_decode
+{
+inline void Require(bool good, const char *message)
+{
+    if (!good)
+        throw std::runtime_error(message);
+}
+struct Result
+{
+    std::vector<std::vector<uint8_t>> pages;
+    size_t sourceConsumed = 0, replacementConsumed = 0, commandBitsConsumed = 0, tableBytesConsumed = 0, operations = 0;
+};
+namespace Detail
+{
+struct Code
+{
+    uint8_t symbol = 0, bits = 0;
+};
+struct Table
+{
+    std::array<Code, 256> values{};
+    size_t consumed = 0;
+};
+inline uint32_t ReverseByte(uint32_t value)
+{
+    uint32_t result = 0;
+    for (unsigned int i = 0; i < 8; ++i)
+    {
+        result = (result << 1) | (value & 1);
+        value >>= 1;
+    }
+    return result;
+}
+inline Table ReadTable(std::span<const uint8_t> input, unsigned int depth)
+{
+    Require(depth == 6 || depth == 8, "Unsupported patch lookup-table depth");
+    Table table;
+    std::array<bool, 256> assigned{};
+    const size_t count = size_t(1) << depth;
+    size_t remaining = count;
+    uint32_t canonical = 0;
+    unsigned int previousLength = 0;
+    while (remaining)
+    {
+        Require(table.consumed < input.size() && table.consumed < 256, "Truncated or excessive patch lookup table");
+        const uint8_t descriptor = input[table.consumed++];
+        const unsigned int length = (descriptor & 7u) + 1u;
+        Require(length <= depth, "Patch code exceeds lookup-table bit depth");
+        if (previousLength)
+        {
+            Require(length >= previousLength, "Patch code lengths are not canonical");
+            canonical = (canonical + 1u) << (length - previousLength);
+        }
+        Require(canonical < (1u << length), "Oversubscribed patch lookup table");
+        const uint32_t first = ReverseByte(canonical << (8u - length));
+        for (size_t index = first; index < count; index += size_t(1) << length)
+        {
+            Require(!assigned[index], "Overlapping patch lookup-table codes");
+            assigned[index] = true;
+            table.values[index] = {uint8_t(descriptor >> 3), uint8_t(length)};
+            --remaining;
+        }
+        previousLength = length;
+    }
+    return table;
+}
+struct Bits
+{
+    std::span<const uint8_t> input;
+    size_t position = 24, limit = 0;
+    uint64_t Peek(unsigned int count) const
+    {
+        Require(count <= 32, "Excessive patch bit request");
+        // One little-endian load covers 32 bits at any bit offset; bytes past the end read as zero.
+        const size_t at = position / 8;
+        uint64_t word = 0;
+        if (at < input.size())
+            std::memcpy(&word, input.data() + at, std::min<size_t>(sizeof word, input.size() - at));
+        return (word >> (position & 7)) & ((uint64_t{1} << count) - 1);
+    }
+    void Consume(unsigned int count)
+    {
+        Require(position <= limit && size_t(count) <= limit - position, "Patch command overlaps replacement data");
+        position += count;
+    }
+    uint64_t Read(unsigned int count)
+    {
+        const auto value = Peek(count);
+        Consume(count);
+        return value;
+    }
+};
+}
+
+// sourceConcat begins at the top file's first contained page. Its remaining bytes
+// include the bodies (metadata included, version-specific headers excluded) of referenced
+// chain files in the exact order recorded by the top package.
+inline Result Decode(std::span<const uint8_t> patchStream, std::span<const uint8_t> sourceConcat,
+                     size_t initialCopyCount, std::span<const uint32_t> pageSizes, size_t firstPageIdx)
+{
+    Require(!pageSizes.empty() && pageSizes.size() <= std::numeric_limits<uint16_t>::max() &&
+                firstPageIdx < pageSizes.size(),
+            "Invalid flattened page order");
+    size_t total = 0;
+    for (auto size : pageSizes)
+    {
+        Require(size <= std::numeric_limits<size_t>::max() - total, "Flattened page sizes overflow");
+        total += size;
+    }
+    // The decoded pages are allocated up front; bound them by the RAM actually available.
+    Require(total <= available_physical_memory(), "Flattened pages exceed available memory");
+    Require(initialCopyCount <= total && initialCopyCount <= sourceConcat.size(),
+            "Contained patch pages exceed source/output");
+    const auto commands = Detail::ReadTable(patchStream, 6);
+    const auto lengths = Detail::ReadTable(patchStream.subspan(commands.consumed), 8);
+    const size_t tableBytes = commands.consumed + lengths.consumed;
+    const auto encoded = patchStream.subspan(tableBytes);
+    Require(encoded.size() >= 8, "Truncated patch bitstream header");
+    const size_t literalOffset = size_t(encoded[0]) | (size_t(encoded[1]) << 8) | (size_t(encoded[2]) << 16);
+    Require(literalOffset >= 3 && literalOffset <= encoded.size(), "Invalid patch replacement-data offset");
+    Detail::Bits bits{encoded, 24, literalOffset * 8};
+    const auto literals = encoded.subspan(literalOffset);
+    Result result;
+    result.pages.resize(pageSizes.size());
+    result.tableBytesConsumed = tableBytes;
+    for (size_t i = 0; i < pageSizes.size(); ++i)
+        result.pages[i].resize(pageSizes[i]);
+    size_t written = 0, page = firstPageIdx, pageOffset = 0, source = 0, replacement = 0;
+    auto append = [&](std::span<const uint8_t> bytes) {
+        Require(bytes.size() <= total - written, "Patch operation exceeds final raw-page extent");
+        while (!bytes.empty())
+        {
+            size_t visited = 0;
+            while (pageOffset == result.pages[page].size())
+            {
+                page = (page + 1) % result.pages.size();
+                pageOffset = 0;
+                Require(++visited <= result.pages.size(), "Patch has no remaining output page");
+            }
+            const size_t count = std::min(bytes.size(), result.pages[page].size() - pageOffset);
+            memcpy(result.pages[page].data() + pageOffset, bytes.data(), count);
+            pageOffset += count;
+            written += count;
+            bytes = bytes.subspan(count);
+        }
+    };
+    append(sourceConcat.first(initialCopyCount));
+    source = initialCopyCount;
+    while (written < total)
+    {
+        // Every command consumes at least one bit before replacement data, so the loop is bounded.
+        ++result.operations;
+        const auto command = commands.values[size_t(bits.Peek(6))];
+        Require(command.bits && command.symbol <= 6, "Invalid patch command");
+        bits.Consume(command.bits);
+        uint64_t length = 0;
+        if (command.symbol <= 3)
+        {
+            const auto code = lengths.values[size_t(bits.Peek(8))];
+            Require(code.bits && code.symbol <= 31, "Invalid patch operand code");
+            bits.Consume(code.bits);
+            length = (uint64_t(1) << code.symbol) + bits.Read(code.symbol);
+        }
+        else
+            length = command.symbol == 4 ? 3 : command.symbol == 5 ? 7 : 6;
+        const size_t count = static_cast<size_t>(length);
+        const size_t prefix = command.symbol == 6 ? 2 : command.symbol >= 4 ? 1 : 0;
+        const size_t sourceNeeded = command.symbol == 2 ? 0 : count + prefix;
+        const size_t literalNeeded = command.symbol == 2 || command.symbol == 3 ? count : prefix;
+        Require(source <= sourceConcat.size() && sourceNeeded <= sourceConcat.size() - source,
+                "Patch source is truncated");
+        Require(replacement <= literals.size() && literalNeeded <= literals.size() - replacement,
+                "Patch replacement data is truncated");
+        if (command.symbol == 1)
+        {
+            source += count;
+            continue;
+        }
+        const size_t outputNeeded = count + prefix;
+        Require(outputNeeded <= total - written, "Patch command has unfinished output beyond final pages");
+        if (command.symbol == 0)
+            append(sourceConcat.subspan(source, count));
+        else if (command.symbol == 2 || command.symbol == 3)
+            append(literals.subspan(replacement, count));
+        else
+        {
+            append(literals.subspan(replacement, prefix));
+            append(sourceConcat.subspan(source + prefix, count));
+        }
+        source += sourceNeeded;
+        replacement += literalNeeded;
+    }
+    result.sourceConsumed = source;
+    result.replacementConsumed = replacement;
+    result.commandBitsConsumed = bits.position;
+    return result;
+}
+}
+
+namespace rsr::chain_detail
+{
+
+#pragma pack(push, 1)
+struct PagePtr_t
+{
+    int32_t index = 0, offset = 0;
+};
+struct PakSegmentHdr_t
+{
+    uint32_t flags = 0, align = 0;
+    int64_t size = 0;
+};
+struct PakPageHdr_t
+{
+    int32_t segment = 0, align = 0;
+    uint32_t size = 0;
+};
+struct PakHdr_v8_t
+{
+    uint32_t magic;
+    uint16_t version, flags;
+    uint64_t createdTime, checksum;
+    int64_t cmpSize;
+    uint8_t gap_20[16];
+    int64_t dcmpSize;
+    uint8_t gap_38[16];
+    int16_t streamingFilesBufSize, optStreamingFilesBufSize;
+    uint16_t numSegments, numPages, patchCount, padding52;
+    int32_t numPointers, numAssets, numGuidRefs, numDependencies, numExternalAssetRefs, externalAssetRefsSize;
+    uint32_t unknown6c, unknown70, unkDataSize_74, unkDataSize_78, unknown7c;
+};
+struct PakAsset_v8_t
+{
+    uint64_t guid, unknown8;
+    PagePtr_t headPagePtr, dataPagePtr;
+    int64_t starpakOffset, optStarpakOffset;
+    uint16_t pageEnd, remainingDependencyCount;
+    uint32_t dependentsIndex, dependenciesIndex;
+    int32_t dependentsCount;
+    uint16_t dependenciesCount, unknown42;
+    uint32_t headerStructSize, version, type;
+};
+#pragma pack(pop)
+static_assert(sizeof(PagePtr_t) == 8 && sizeof(PakHdr_v8_t) == 128 && sizeof(PakAsset_v8_t) == 80);
+static_assert(sizeof(PakSegmentHdr_t) == 16 && sizeof(PakPageHdr_t) == 12);
+static_assert(offsetof(PakHdr_v8_t, cmpSize) == 24 && offsetof(PakHdr_v8_t, dcmpSize) == 48 &&
+              offsetof(PakHdr_v8_t, numPointers) == 84);
+static_assert(offsetof(PakAsset_v8_t, remainingDependencyCount) == 50 && offsetof(PakAsset_v8_t, type) == 76);
+constexpr uint16_t PAK_HEADER_FLAGS_COMPRESSED = 0x8F00;
+
+struct PakPatchDataHdr_t
+{
+    int32_t patchDataStreamSize, patchPageCount;
+};
+struct PakPatchFileHdr_t
+{
+    int64_t cmpSize, dcmpSize;
+};
+using Bytes = std::vector<uint8_t>;
+// Overflow guard for size arithmetic only; allocations are bounded by available RAM.
+inline constexpr size_t Limit = std::numeric_limits<size_t>::max();
+inline void Need(bool ok, std::string_view why)
+{
+    if (!ok)
+        throw Error(std::string(why));
+}
+inline bool Fits(size_t at, size_t n, size_t length)
+{
+    return at <= length && n <= length - at;
+}
+template <class T> inline T Get(std::span<const uint8_t> bytes, size_t at)
+{
+    Need(Fits(at, sizeof(T), bytes.size()), "Truncated flattening metadata");
+    T value;
+    memcpy(&value, bytes.data() + at, sizeof(value));
+    return value;
+}
+template <class T> inline void Put(Bytes &bytes, size_t at, const T &value)
+{
+    Need(Fits(at, sizeof(T), bytes.size()), "Flattening write exceeds image");
+    memcpy(bytes.data() + at, &value, sizeof(value));
+}
+// Walks a null-separated STARPAK path table: add(stored path, file name) for each entry.
+template <class Add> void ForEachStreamPath(std::span<const uint8_t> image, size_t begin, size_t bytes, Add &&add)
+{
+    const auto end = begin + bytes;
+    while (begin < end)
+    {
+        if (!image[begin])
+        {
+            Need(std::all_of(image.begin() + begin, image.begin() + end, [](uint8_t c) { return c == 0; }),
+                 "Invalid stream path padding");
+            break;
+        }
+        const auto *zero = static_cast<const uint8_t *>(std::memchr(image.data() + begin, 0, end - begin));
+        Need(zero, "Unterminated stream path");
+        const std::string name(reinterpret_cast<const char *>(image.data() + begin),
+                               size_t(zero - (image.data() + begin)));
+        auto normalized = name;
+        std::replace(normalized.begin(), normalized.end(), '\\', '/');
+        const auto filename = path_utf8(normalized).filename();
+        Need(!filename.empty() && filename != "." && filename != "..", "Invalid stream filename");
+        add(name, filename);
+        begin = size_t(zero - image.data()) + 1;
+    }
+}
+inline Bytes Read(const std::filesystem::path &path)
+{
+    const auto n = std::filesystem::file_size(path);
+    Need(n <= available_physical_memory(), "RPAK exceeds available memory: " + path.string());
+    Bytes bytes(static_cast<size_t>(n));
+    std::ifstream file(path, std::ios::binary);
+    Need(bool(file), "Cannot open chain file: " + path.string());
+    if (n)
+        file.read(reinterpret_cast<char *>(bytes.data()), n);
+    Need(bool(file), "Incomplete chain read");
+    return bytes;
+}
+// Normalize only header declarations here. Patch command input remains in the
+// original version-specific byte layout until all raw pages are reconstructed.
+PakHdr_v8_t ReadHeader(std::span<const uint8_t> bytes)
+{
+    const auto version = Get<uint16_t>(bytes, 4);
+    if (version == 8)
+        return Get<PakHdr_v8_t>(bytes, 0);
+    Need(version == 7 && bytes.size() >= 88, "Patch chain requires RPAK version 7 or 8");
+    PakHdr_v8_t h{};
+    memcpy(&h, bytes.data(), 32);
+    h.dcmpSize = Get<int64_t>(bytes, 40);
+    Need(!Get<uint64_t>(bytes, 32) && !Get<uint64_t>(bytes, 48), "Auxiliary legacy chain storage is unsupported");
+    h.streamingFilesBufSize = Get<int16_t>(bytes, 56);
+    h.numSegments = Get<uint16_t>(bytes, 58);
+    h.numPages = Get<uint16_t>(bytes, 60);
+    h.patchCount = Get<uint16_t>(bytes, 62);
+    h.numPointers = Get<int32_t>(bytes, 64);
+    h.numAssets = Get<int32_t>(bytes, 68);
+    h.numGuidRefs = Get<int32_t>(bytes, 72);
+    h.numDependencies = Get<int32_t>(bytes, 76);
+    h.numExternalAssetRefs = Get<int32_t>(bytes, 80);
+    h.externalAssetRefsSize = Get<int32_t>(bytes, 84);
+    return h;
+}
+PakAsset_v8_t ReadAsset(std::span<const uint8_t> bytes, size_t at, size_t stride)
+{
+    if (stride == 80)
+        return Get<PakAsset_v8_t>(bytes, at);
+    Need(stride == 72 && Fits(at, 72, bytes.size()), "Invalid legacy chain asset record");
+    PakAsset_v8_t a{};
+    memcpy(&a, bytes.data() + at, 40);
+    a.optStarpakOffset = -1;
+    memcpy(reinterpret_cast<uint8_t *>(&a) + 48, bytes.data() + at + 40, 32);
+    Need(Get<uint32_t>(bytes, at + 56) <= 65535, "Legacy dependency count exceeds normalized representation");
+    return a;
+}
+struct ChainView
+{
+    PakHdr_v8_t header;
+    size_t headerSize = 128, assetStride = 80, patchEnd = 128, segments = 0, pages = 0, pointers = 0, assets = 0,
+           metadataEnd = 0, patchBytes = 0, first = 0;
+    std::vector<uint32_t> sizes;
+    std::vector<PakPageHdr_t> pageHeaders;
+    std::vector<PakSegmentHdr_t> segmentHeaders;
+    explicit ChainView(std::span<const uint8_t> bytes) : header(ReadHeader(bytes))
+    {
+        headerSize = header.version == 7 ? 88 : 128;
+        assetStride = header.version == 7 ? 72 : 80;
+        patchEnd = headerSize;
+        Need(header.patchCount <= 256, "Unsupported chain length");
+        Need(header.streamingFilesBufSize >= 0 && header.optStreamingFilesBufSize >= 0 && header.numSegments > 0 &&
+                 header.numSegments <= 20 && header.numPages > 0,
+             "Invalid chain container counts");
+        Need(header.numPointers >= 0 && header.numAssets >= 0 && header.numGuidRefs >= 0 &&
+                 header.numDependencies >= 0 && header.numExternalAssetRefs >= 0 && header.externalAssetRefsSize >= 0,
+             "Invalid chain metadata counts");
+        Need(!header.unkDataSize_74 && !header.unkDataSize_78 && !Get<uint64_t>(bytes, 32) &&
+                 (header.version == 7 || !Get<uint64_t>(bytes, 56)),
+             "Auxiliary sections or embedded STARPAKs cannot be flattened yet");
+        size_t cursor = headerSize;
+        auto take = [&](size_t count, size_t stride) {
+            Need(count <= (bytes.size() - std::min(cursor, bytes.size())) / stride &&
+                     Fits(cursor, count * stride, bytes.size()),
+                 "Chain metadata exceeds file");
+            const auto at = cursor;
+            cursor += count * stride;
+            return at;
+        };
+        if (header.patchCount)
+        {
+            const auto ph = Get<PakPatchDataHdr_t>(bytes, take(1, 8));
+            Need(ph.patchDataStreamSize > 0 && ph.patchPageCount >= 0 && ph.patchPageCount <= header.numPages,
+                 "Invalid patch stream/page boundary");
+            patchBytes = ph.patchDataStreamSize;
+            first = ph.patchPageCount;
+            take(header.patchCount, 16);
+            take(header.patchCount, 2);
+            patchEnd = cursor;
+        }
+        take(header.streamingFilesBufSize, 1);
+        take(header.optStreamingFilesBufSize, 1);
+        segments = take(header.numSegments, 16);
+        pages = take(header.numPages, 12);
+        pointers = take(header.numPointers, 8);
+        assets = take(header.numAssets, assetStride);
+        take(header.numGuidRefs, 8);
+        take(header.numDependencies, 4);
+        take(header.numExternalAssetRefs, 4);
+        take(header.externalAssetRefsSize, 1);
+        metadataEnd = cursor;
+        Need(Fits(metadataEnd, patchBytes, bytes.size()), "Patch stream exceeds decoded package");
+        size_t total = 0;
+        for (size_t i = 0; i < header.numSegments; ++i)
+            segmentHeaders.push_back(Get<PakSegmentHdr_t>(bytes, segments + i * 16));
+        for (size_t i = 0; i < header.numPages; ++i)
+        {
+            auto page = Get<PakPageHdr_t>(bytes, pages + i * 12);
+            Need(page.segment >= 0 && page.segment < header.numSegments && page.align > 0 &&
+                     (page.align & (page.align - 1)) == 0,
+                 "Invalid chain page");
+            Need(page.size <= Limit - total, "Flattened page sizes overflow");
+            total += page.size;
+            sizes.push_back(page.size);
+            pageHeaders.push_back(page);
+        }
+        size_t contained = 0;
+        for (size_t i = first; i < sizes.size(); ++i)
+            contained += sizes[i];
+        Need(contained == bytes.size() - metadataEnd - patchBytes, "Declared contained pages differ from file payload");
+    }
+};
+struct Input
+{
+    std::filesystem::path path;
+    Bytes original;
+    std::string digest;
+    std::shared_ptr<const Bytes> decoded;
+    std::span<const uint8_t> image;
+    Input() = default;
+    Input(const Input &) = delete;
+    Input &operator=(const Input &) = delete;
+    Input(Input &&) noexcept = default;
+    Input &operator=(Input &&) noexcept = default;
+};
+void ValidateImage(std::span<const uint8_t> bytes)
+{
+    const ChainView v(bytes);
+    const auto &h = v.header;
+    Need(h.magic == 0x6b615052 && h.version == 8 && !h.patchCount && !(h.flags & uint16_t(0x8300)) &&
+             h.cmpSize == int64_t(bytes.size()) && h.dcmpSize == h.cmpSize,
+         "Invalid normalized chain header");
+    std::vector<size_t> starts;
+    std::vector<uint64_t> used(h.numSegments);
+    size_t cursor = v.metadataEnd;
+    for (const auto &p : v.pageHeaders)
+    {
+        starts.push_back(cursor);
+        Need(Fits(cursor, p.size, bytes.size()), "Normalized page exceeds image");
+        cursor += p.size;
+        const auto &segment = v.segmentHeaders[p.segment];
+        Need(segment.align && (segment.align & (segment.align - 1)) == 0 && segment.size >= 0 &&
+                 uint64_t(segment.size) <= Limit,
+             "Invalid chain segment allocation");
+        auto &size = used[p.segment];
+        size = (size + uint64_t(p.align) - 1) & ~(uint64_t(p.align) - 1);
+        size += p.size;
+        Need(size <= uint64_t(segment.size), "Chain pages exceed segment allocation");
+    }
+    const auto resolve = [&](PagePtr_t p, size_t n) {
+        Need(p.index >= 0 && size_t(p.index) < starts.size() && p.offset >= 0 && Fits(p.offset, n, v.sizes[p.index]),
+             "Normalized PagePtr is out of bounds");
+        return starts[p.index] + size_t(p.offset);
+    };
+    std::set<std::pair<int32_t, int32_t>> locations;
+    for (int32_t i = 0; i < h.numPointers; ++i)
+    {
+        const auto p = Get<PagePtr_t>(bytes, v.pointers + size_t(i) * 8);
+        Need(locations.insert({p.index, p.offset}).second, "Duplicate normalized relocation location");
+        const auto at = resolve(p, 8);
+        const auto target = Get<PagePtr_t>(bytes, at);
+        if (target.index == -1 && target.offset == 0)
+            continue;
+        (void)resolve(target, 1);
+    }
+    const size_t guids = v.assets + size_t(h.numAssets) * 80, dependents = guids + size_t(h.numGuidRefs) * 8;
+    std::set<uint64_t> identities;
+    for (int32_t i = 0; i < h.numGuidRefs; ++i)
+        (void)resolve(Get<PagePtr_t>(bytes, guids + size_t(i) * 8), 8);
+    for (int32_t i = 0; i < h.numDependencies; ++i)
+    {
+        const auto index = Get<int32_t>(bytes, dependents + size_t(i) * 4);
+        Need(index >= 0 && index < h.numAssets, "Normalized dependent asset is out of bounds");
+    }
+    for (int32_t i = 0; i < h.numAssets; ++i)
+    {
+        const auto a = Get<PakAsset_v8_t>(bytes, v.assets + size_t(i) * 80);
+        Need(identities.insert(a.guid).second, "Duplicate normalized asset GUID");
+        (void)resolve(a.headPagePtr, a.headerStructSize);
+        if (a.dataPagePtr.index != -1 && a.dataPagePtr.offset != -1)
+            (void)resolve(a.dataPagePtr, 1);
+        Need(a.pageEnd <= h.numPages && a.dependentsCount >= 0 &&
+                 Fits(a.dependentsIndex, a.dependentsCount, h.numDependencies) &&
+                 Fits(a.dependenciesIndex, a.dependenciesCount, h.numGuidRefs),
+             "Normalized asset metadata exceeds package tables");
+    }
+}
+}
+namespace rsr
+{
+namespace
+{
+thread_local ChainDecodeCache *active_cache = nullptr;
+}
+ChainDecodeScope::ChainDecodeScope(ChainDecodeCache &cache) : previous(active_cache)
+{
+    active_cache = &cache;
+}
+ChainDecodeScope::~ChainDecodeScope()
+{
+    active_cache = previous;
+}
+struct ChainDecodeCache::Impl
+{
+    struct Entry
+    {
+        std::once_flag once;
+        std::shared_ptr<const Bytes> image;
+    };
+    std::mutex mutex;
+    std::map<std::string, std::shared_ptr<Entry>> entries;
+    std::deque<std::string> ready;
+    std::uint64_t used = 0, limit = 0;
+};
+ChainDecodeCache::ChainDecodeCache(std::uint64_t budget) : impl(std::make_shared<Impl>())
+{
+    impl->limit = budget;
+}
+std::shared_ptr<const Bytes> ChainDecodeCache::decode(const std::string &key, const Bytes &bytes)
+{
+    std::shared_ptr<Impl::Entry> entry;
+    {
+        std::lock_guard lock(impl->mutex);
+        auto &slot = impl->entries[key];
+        if (!slot)
+            slot = std::make_shared<Impl::Entry>();
+        entry = slot;
+    }
+    std::call_once(entry->once, [&] {
+        entry->image = std::make_shared<const Bytes>(decode_rpak_storage(bytes));
+        std::lock_guard lock(impl->mutex);
+        impl->ready.push_back(key);
+        impl->used += entry->image->size();
+        while (impl->used > impl->limit)
+        {
+            auto oldest = impl->entries.find(impl->ready.front());
+            impl->used -= oldest->second->image->size();
+            impl->entries.erase(oldest);
+            impl->ready.pop_front();
+        }
+    });
+    return entry->image;
+}
+std::vector<std::uint64_t> patch_asset_guids(const Bytes &top)
+{
+    using namespace chain_detail;
+    std::shared_ptr<const Bytes> decoded;
+    if (ReadHeader(top).flags & 0x8300)
+        decoded = active_cache ? active_cache->decode(sha256_hex(top), top)
+                               : std::make_shared<const Bytes>(decode_rpak_storage(top));
+    const auto &image = decoded ? *decoded : top;
+    const ChainView view(image);
+    std::vector<std::uint64_t> ids;
+    ids.reserve(view.header.numAssets);
+    for (int i = 0; i < view.header.numAssets; ++i)
+        ids.push_back(Get<std::uint64_t>(image, view.assets + size_t(i) * view.assetStride));
+    return ids;
+}
+RpakChain reconstruct_rpak_chain(const fs::path &topPath, Bytes top_bytes)
+{
+    using namespace chain_detail;
+    const auto source = std::filesystem::canonical(topPath);
+    std::vector<Input> inputs;
+    size_t budget = 0;
+    auto load = [&](const std::filesystem::path &path) {
+        Input file;
+        file.path = std::filesystem::canonical(path);
+        for (const auto &old : inputs)
+        {
+            std::error_code ec;
+            const bool same = std::filesystem::equivalent(old.path, file.path, ec);
+            Need(!ec, "Cannot verify chain file identity");
+            Need(!same, "Patch chain repeats the same physical file");
+        }
+        file.original = inputs.empty() && !top_bytes.empty() ? std::move(top_bytes) : Read(file.path);
+        file.digest = sha256_hex(file.original);
+        const auto hdr = ReadHeader(file.original);
+        Need(hdr.magic == 0x6b615052 && (hdr.version == 7 || hdr.version == 8) &&
+                 (hdr.cmpSize == int64_t(file.original.size()) ||
+                  ((hdr.flags & 0x200) &&
+                   hdr.cmpSize + (hdr.version == 7 ? 88 : 128) == int64_t(file.original.size()))) &&
+                 hdr.dcmpSize >= (hdr.version == 7 ? 88 : 128),
+             "Invalid chain storage header");
+        if (!(hdr.flags & 0x8300))
+        {
+            Need(hdr.cmpSize == hdr.dcmpSize, "Unsupported raw chain flags/sizes");
+            file.image = file.original;
+        }
+        else
+        {
+            file.decoded = active_cache ? active_cache->decode(file.digest, file.original)
+                                        : std::make_shared<const Bytes>(decode_rpak_storage(file.original));
+            file.image = *file.decoded;
+        }
+        Need(file.image.size() <= Limit - budget, "Combined chain size overflows");
+        budget += file.image.size();
+        return file;
+    };
+    inputs.push_back(load(source));
+    const ChainView top(inputs.front().image);
+    Need(top.header.patchCount > 0, "Select a numbered patch RPAK; this file has no patch chain");
+    const auto stem = source.stem().native();
+    const auto open = stem.rfind(L'(');
+    Need(open != std::wstring::npos && open > 0 && stem.back() == L')',
+         "Select the numbered patch file, such as common(01).rpak");
+    const auto number = stem.substr(open + 1, stem.size() - open - 2);
+    Need(!number.empty() && number.size() <= 5 &&
+             std::all_of(number.begin(), number.end(), [](wchar_t c) { return c >= L'0' && c <= L'9'; }),
+         "Invalid numbered patch filename");
+    const auto selected = std::stoul(number);
+    Need(selected > 0 && selected <= 65535, "Invalid patch file index");
+    const auto family = stem.substr(0, open);
+    std::set<uint16_t> indices;
+    for (size_t i = 0; i < size_t(top.header.patchCount); ++i)
+    {
+        const auto index =
+            Get<uint16_t>(inputs[0].image, top.headerSize + 8 + size_t(top.header.patchCount) * 16 + i * 2);
+        Need(index != selected && indices.insert(index).second, "Patch chain contains self or duplicate indices");
+        const auto name = index ? std::format(L"{}({:02}).rpak", family, index) : family + L".rpak";
+        auto file = load(source.parent_path() / name);
+        const auto expected = Get<PakPatchFileHdr_t>(inputs[0].image, top.headerSize + 8 + i * 16);
+        const auto hdr = ReadHeader(file.image);
+        Need(expected.cmpSize == int64_t(file.original.size()) && expected.dcmpSize == int64_t(file.image.size()) &&
+                 hdr.version == top.header.version,
+             "Required chain file size or version does not match patch metadata: " + file.path.string());
+        ChainView checked(file.image);
+        (void)checked;
+        inputs.push_back(std::move(file));
+    }
+    const auto start = top.metadataEnd + top.patchBytes;
+    size_t initial = 0;
+    for (size_t i = top.first; i < top.sizes.size(); ++i)
+        initial += top.sizes[i];
+    const auto patch = std::span<const uint8_t>(inputs[0].image).subspan(top.metadataEnd, top.patchBytes);
+    // Each ChainView has validated its header and the decoded lengths sum to budget.
+    // Drop the concatenation before allocating the normalized image.
+    auto decoded = [&] {
+        Bytes combined;
+        combined.reserve(budget - start - (inputs.size() - 1) * top.headerSize);
+        combined.insert(combined.end(), inputs[0].image.begin() + start, inputs[0].image.end());
+        for (size_t i = 1; i < inputs.size(); ++i)
+        {
+            const size_t skip = top.headerSize;
+            Need(inputs[i].image.size() - skip <= Limit - combined.size(), "Patch source concatenation overflows");
+            combined.insert(combined.end(), inputs[i].image.begin() + skip, inputs[i].image.end());
+        }
+        return chain_decode::Decode(patch, combined, initial, top.sizes, top.first % top.sizes.size());
+    }();
+    Bytes result(128);
+    size_t output_size = 128 + top.metadataEnd - top.patchEnd + size_t(top.header.numAssets) * (80 - top.assetStride);
+    for (const auto &page : decoded.pages)
+    {
+        Need(page.size() <= Limit - output_size, "Flattened output size overflows");
+        output_size += page.size();
+    }
+    result.reserve(output_size);
+    result.insert(result.end(), inputs[0].image.begin() + top.patchEnd, inputs[0].image.begin() + top.assets);
+    const size_t ptrAt = 128 + top.pointers - top.patchEnd, assetAt = result.size();
+    for (int32_t i = 0; i < top.header.numAssets; ++i)
+    {
+        const auto asset = ReadAsset(inputs[0].image, top.assets + size_t(i) * top.assetStride, top.assetStride);
+        const auto *bytes = reinterpret_cast<const uint8_t *>(&asset);
+        result.insert(result.end(), bytes, bytes + sizeof(asset));
+    }
+    result.insert(result.end(), inputs[0].image.begin() + top.assets + size_t(top.header.numAssets) * top.assetStride,
+                  inputs[0].image.begin() + top.metadataEnd);
+    std::vector<PagePtr_t> pointers;
+    for (int i = 0; i < top.header.numPointers; ++i)
+    {
+        auto ptr = Get<PagePtr_t>(result, ptrAt + size_t(i) * 8);
+        Need(ptr.index >= 0 && size_t(ptr.index) < top.sizes.size() && ptr.offset >= 0 &&
+                 Fits(ptr.offset, 8, top.sizes[ptr.index]),
+             "Invalid relocation location in merged chain");
+        pointers.push_back(ptr);
+    }
+    std::sort(pointers.begin(), pointers.end(),
+              [](auto a, auto b) { return a.index != b.index ? a.index < b.index : a.offset < b.offset; });
+    for (size_t i = 0; i < pointers.size(); ++i)
+    {
+        if (i)
+            Need(pointers[i].index != pointers[i - 1].index || pointers[i].offset != pointers[i - 1].offset,
+                 "Duplicate chain relocation location");
+        Put(result, ptrAt + i * 8, pointers[i]);
+    }
+    size_t maxEnd = 0;
+    std::set<int32_t> headerPages;
+    for (int i = 0; i < top.header.numAssets; ++i)
+    {
+        const auto at = assetAt + size_t(i) * 80;
+        auto asset = Get<PakAsset_v8_t>(result, at);
+        Need(asset.pageEnd <= top.header.numPages && asset.headPagePtr.index >= 0 &&
+                 size_t(asset.headPagePtr.index) < top.sizes.size(),
+             "Invalid merged asset page range");
+        headerPages.insert(asset.headPagePtr.index);
+        size_t pageEnd = asset.pageEnd;
+        if (top.first && top.first < top.sizes.size() && pageEnd)
+            pageEnd = pageEnd <= top.sizes.size() - top.first ? top.first + pageEnd : top.sizes.size();
+        pageEnd = std::max(pageEnd, size_t(asset.headPagePtr.index) + 1);
+        if (asset.dataPagePtr.index != -1 && asset.dataPagePtr.offset != -1)
+        {
+            Need(asset.dataPagePtr.index >= 0 && size_t(asset.dataPagePtr.index) < top.sizes.size(),
+                 "Invalid asset CPU page");
+            pageEnd = std::max(pageEnd, size_t(asset.dataPagePtr.index) + 1);
+        }
+        asset.pageEnd = static_cast<uint16_t>(pageEnd);
+        Put(result, at, asset);
+        maxEnd = std::max(maxEnd, pageEnd);
+    }
+    for (size_t i = 0; i < maxEnd; ++i)
+        Need((top.segmentHeaders[top.pageHeaders[i].segment].flags & 1) != 0 ||
+                 headerPages.contains(static_cast<int32_t>(i)),
+             "A required header page has no asset headers; this chain layout cannot be flattened safely yet");
+    for (const auto &page : decoded.pages)
+    {
+        Need(page.size() <= Limit - result.size(), "Flattened output size overflows");
+        result.insert(result.end(), page.begin(), page.end());
+    }
+    auto hdr = top.header;
+    hdr.version = 8;
+    hdr.patchCount = 0;
+    hdr.flags = static_cast<uint16_t>(hdr.flags & ~PAK_HEADER_FLAGS_COMPRESSED);
+    hdr.cmpSize = hdr.dcmpSize = result.size();
+    Put(result, 0, hdr);
+    RpakChain output;
+    output.image = std::move(result);
+    output.selected_path = source;
+    output.family = path_text(fs::path(family));
+    output.operations = decoded.operations;
+    output.source_consumed = decoded.sourceConsumed;
+    output.replacement_consumed = decoded.replacementConsumed;
+    for (const auto &input : inputs)
+    {
+        ChainInputIdentity identity;
+        identity.path = input.path;
+        identity.stored_bytes = input.original.size();
+        identity.expanded_bytes = input.image.size();
+        identity.sha256 = input.digest;
+        identity.encoding = (Get<uint16_t>(input.original, 6) & 0x8000)  ? "zstd"
+                            : (Get<uint16_t>(input.original, 6) & 0x200) ? "oodle"
+                            : (Get<uint16_t>(input.original, 6) & 0x100) ? "rtech"
+                                                                         : "raw";
+        std::copy_n(input.original.begin(), top.headerSize, identity.source_header.begin());
+        output.inputs.push_back(std::move(identity));
+    }
+    const auto paths = [&](size_t begin, size_t bytes, bool optional) {
+        size_t handle = 0;
+        ForEachStreamPath(inputs[0].image, begin, bytes, [&](const std::string &name, const fs::path &filename) {
+            (optional ? output.optional_streams : output.mandatory_streams).push_back(name);
+            output.streams.push_back({name, source.parent_path() / filename, handle++, optional});
+        });
+        Need(handle <= 4096, "Chain stream handle count exceeds encoded 12-bit namespace");
+    };
+    paths(top.patchEnd, top.header.streamingFilesBufSize, false);
+    paths(top.patchEnd + top.header.streamingFilesBufSize, top.header.optStreamingFilesBufSize, true);
+    // Source content fingerprints identify the bytes actually selected, while
+    // top metadata itself verifies sizes/order rather than intended hashes.
+    ValidateImage(output.image);
+    output.normalized_sha256 = sha256_hex(output.image);
+    verify_rpak_chain_sources(output);
+    return output;
+}
+void verify_rpak_chain_sources(const RpakChain &chain)
+{
+    using namespace chain_detail;
+    Need(!chain.inputs.empty() && chain.inputs.size() <= 257 && chain.inputs.front().path == chain.selected_path,
+         "Chain input identities are absent or inconsistent");
+    parallel_for_budgeted(
+        chain.inputs.size(), [&](size_t i) { return std::uint64_t(chain.inputs[i].stored_bytes); },
+        parallel_package_budget, [&](size_t i) {
+            const auto &input = chain.inputs[i];
+            const auto bytes = Read(input.path);
+            Need(bytes.size() == input.stored_bytes && sha256_hex(bytes) == input.sha256,
+                 "A chain source changed since reconstruction: " + path_text(input.path));
+            const size_t headerSize = Get<uint16_t>(bytes, 4) == 7 ? 88 : 128;
+            Need(bytes.size() >= headerSize &&
+                     std::equal(input.source_header.begin(), input.source_header.begin() + headerSize, bytes.begin()),
+                 "Chain source header identity changed");
+        });
+}
+Bytes serialize_flattened_rpak_chain(const RpakChain &chain)
+{
+    using namespace chain_detail;
+    ValidateImage(chain.image);
+    Need(!chain.inputs.empty(), "Missing original chain container identity");
+    const auto version = View{chain.inputs.front().source_header}.u16(4);
+    if (version == 8)
+        return chain.image;
+    Need(version == 7, "Unsupported original flattened RPAK version");
+    const ChainView view(chain.image);
+    const auto &h = view.header;
+    Need(!h.optStreamingFilesBufSize && !h.numExternalAssetRefs && !h.externalAssetRefsSize && !h.unknown6c &&
+             !h.unknown70 && !h.unkDataSize_74 && !h.unkDataSize_78 && !h.unknown7c,
+         "Normalized metadata cannot be represented as native v7");
+    Bytes result(88);
+    memcpy(result.data(), chain.image.data(), 24);
+    const auto set = [&](size_t at, uint64_t value, unsigned n) {
+        for (unsigned i = 0; i < n; ++i)
+            result.at(at + i) = uint8_t(value >> (8 * i));
+    };
+    set(4, 7, 2);
+    set(6, h.flags, 2);
+    set(56, uint16_t(h.streamingFilesBufSize), 2);
+    set(58, h.numSegments, 2);
+    set(60, h.numPages, 2);
+    set(64, h.numPointers, 4);
+    set(68, h.numAssets, 4);
+    set(72, h.numGuidRefs, 4);
+    set(76, h.numDependencies, 4);
+    result.insert(result.end(), chain.image.begin() + 128, chain.image.begin() + view.assets);
+    for (int32_t i = 0; i < h.numAssets; ++i)
+    {
+        const auto at = view.assets + size_t(i) * 80;
+        const auto a = Get<PakAsset_v8_t>(chain.image, at);
+        Need(a.optStarpakOffset == -1 && !a.unknown42, "Asset metadata cannot be represented as native v7");
+        result.insert(result.end(), chain.image.begin() + at, chain.image.begin() + at + 40);
+        result.insert(result.end(), chain.image.begin() + at + 48, chain.image.begin() + at + 80);
+    }
+    result.insert(result.end(), chain.image.begin() + view.assets + size_t(h.numAssets) * 80, chain.image.end());
+    set(24, result.size(), 8);
+    set(40, result.size(), 8);
+    // Exact roundtrip establishes every PagePtr/table/version survived inverse
+    // normalization, without interpreting diagnostic offsets as file offsets.
+    auto normalized = normalize_legacy_rpak(result);
+    Need(normalized.image == chain.image, "Native v7 serialization changed normalized content");
+    return result;
+}
+fs::path save_flattened_rpak_chain(const RpakChain &chain, const fs::path &outputDirectory)
+{
+    using namespace chain_detail;
+    ValidateImage(chain.image);
+    Need(!chain.normalized_sha256.empty() && sha256_hex(chain.image) == chain.normalized_sha256,
+         "Reconstructed chain image was modified");
+    verify_rpak_chain_sources(chain);
+    const auto outputImage = serialize_flattened_rpak_chain(chain);
+    const auto filename = checked_relative(chain.family + ".rpak");
+    Need(filename == filename.filename(), "Flattened family must be a single filename");
+    struct Bank
+    {
+        fs::path path;
+        uint64_t size;
+        fs::file_time_type time;
+        std::set<uint64_t> wanted;
+    };
+    std::vector<Bank> banks;
+    std::vector<size_t> mandatory, optional;
+    const ChainView top(chain.image);
+    const auto paths = [&](size_t begin, size_t bytes, std::vector<size_t> &refs) {
+        ForEachStreamPath(chain.image, begin, bytes, [&](const std::string &, const fs::path &leaf) {
+            auto path = chain.selected_path.parent_path() / leaf;
+            Need(fs::is_regular_file(path), "Missing referenced STARPAK: " + path_text(path));
+            size_t index = 0;
+            for (; index < banks.size(); ++index)
+                if (_wcsicmp(banks[index].path.filename().c_str(), path.filename().c_str()) == 0)
+                {
+                    std::error_code ec;
+                    Need(fs::equivalent(banks[index].path, path, ec) && !ec,
+                         "Conflicting case-aliased STARPAK filenames");
+                    break;
+                }
+            if (index == banks.size())
+                banks.push_back({path, fs::file_size(path), fs::last_write_time(path), {}});
+            refs.push_back(index);
+        });
+        Need(refs.size() <= 4096, "Stream handle count exceeds encoded 12-bit namespace");
+    };
+    paths(128, top.header.streamingFilesBufSize, mandatory);
+    paths(128 + top.header.streamingFilesBufSize, top.header.optStreamingFilesBufSize, optional);
+    for (int32_t i = 0; i < top.header.numAssets; ++i)
+    {
+        const auto a = Get<PakAsset_v8_t>(chain.image, top.assets + size_t(i) * 80);
+        const auto reference = [&](int64_t encoded, const std::vector<size_t> &refs) {
+            if (encoded == -1 || (encoded >= 0 && (uint64_t(encoded) & ~uint64_t(4095)) == 0))
+                return;
+            Need(encoded >= 0 && size_t(encoded & 4095) < refs.size(), "Merged asset has an invalid STARPAK handle");
+            banks[refs[size_t(encoded & 4095)]].wanted.insert(uint64_t(encoded) & ~uint64_t(4095));
+        };
+        reference(a.starpakOffset, mandatory);
+        reference(a.optStarpakOffset, optional);
+    }
+    for (const auto &bank : banks)
+    {
+        Need(bank.size >= 4104, "Truncated referenced STARPAK");
+        std::ifstream in(bank.path, std::ios::binary);
+        uint32_t identity[2]{};
+        in.read(reinterpret_cast<char *>(identity), 8);
+        Need(bool(in) && identity[0] == 0x6b505253 && identity[1] == 1, "Unsupported referenced STARPAK header");
+        in.seekg(static_cast<std::streamoff>(bank.size - 8));
+        uint64_t count = 0;
+        in.read(reinterpret_cast<char *>(&count), 8);
+        Need(bool(in) && count <= (bank.size - 4104) / 16, "Invalid STARPAK footer");
+        const auto table = bank.size - 8 - count * 16;
+        in.seekg(static_cast<std::streamoff>(table));
+        std::vector<std::array<uint64_t, 2>> extents(static_cast<size_t>(count)); // offset, size
+        in.read(reinterpret_cast<char *>(extents.data()), static_cast<std::streamsize>(count * 16));
+        Need(bool(in), "Invalid STARPAK entry");
+        for (const auto &[at, size] : extents)
+            Need(at >= 4096 && at <= table && size <= table - at, "Invalid STARPAK entry");
+        std::sort(extents.begin(), extents.end());
+        Need(std::adjacent_find(extents.begin(), extents.end(),
+                                [](const auto &a, const auto &b) { return a[0] == b[0]; }) == extents.end(),
+             "Duplicate STARPAK entry offset");
+        uint64_t end = 4096;
+        for (const auto &[at, size] : extents)
+        {
+            Need(at >= end, "Overlapping STARPAK entries");
+            end = at + size;
+        }
+        for (const auto offset : bank.wanted)
+        {
+            const auto found = std::lower_bound(extents.begin(), extents.end(), std::array<uint64_t, 2>{offset, 0});
+            Need(found != extents.end() && (*found)[0] == offset, "Referenced STARPAK entry is missing");
+        }
+    }
+    Need(!outputDirectory.empty(), "Choose a flattened output directory");
+    fs::create_directories(outputDirectory);
+    const auto parent = fs::canonical(outputDirectory);
+    const auto token = std::chrono::system_clock::now().time_since_epoch().count();
+    const auto stage = parent / (".rsr-flatten-" + std::to_string(token)),
+               destination = parent / path_utf8(chain.family + "_flattened_" + std::to_string(token));
+    Need(!fs::exists(destination) && fs::create_directory(stage), "Cannot create exclusive flattening directory");
+    rsr::own_scratch(stage);
+    try
+    {
+        const auto pak = stage / filename;
+        {
+            std::ofstream out(pak, std::ios::binary | std::ios::trunc);
+            Need(bool(out), "Cannot create flattened RPAK");
+            out.write(reinterpret_cast<const char *>(outputImage.data()),
+                      static_cast<std::streamsize>(outputImage.size()));
+            out.flush();
+            Need(bool(out), "Flattened RPAK write failed");
+        }
+        const auto readback = Read(pak);
+        Need(readback == outputImage, "Flattened RPAK readback differs");
+        if (Get<uint16_t>(readback, 4) == 7)
+            ValidateImage(normalize_legacy_rpak(readback).image);
+        else
+            ValidateImage(readback);
+        for (const auto &bank : banks)
+        {
+            const auto target = stage / bank.path.filename();
+            Need(_wcsicmp(target.filename().c_str(), pak.filename().c_str()) != 0,
+                 "Output package/stream filename collision");
+            Need(fs::copy_file(bank.path, target), "Cannot copy required STARPAK");
+            Need(fs::file_size(target) == bank.size, "STARPAK copy size differs");
+            std::ifstream source(bank.path, std::ios::binary), copy(target, std::ios::binary);
+            Need(bool(source) && bool(copy), "Cannot verify STARPAK copy");
+            std::vector<char> a(1024 * 1024), b(a.size());
+            uint64_t left = bank.size;
+            while (left)
+            {
+                const auto n = static_cast<std::streamsize>(std::min<uint64_t>(left, a.size()));
+                source.read(a.data(), n);
+                copy.read(b.data(), n);
+                Need(source.gcount() == n && copy.gcount() == n && std::equal(a.begin(), a.begin() + n, b.begin()),
+                     "STARPAK copy bytes differ");
+                left -= n;
+            }
+        }
+        verify_rpak_chain_sources(chain);
+        for (const auto &bank : banks)
+            Need(fs::file_size(bank.path) == bank.size && fs::last_write_time(bank.path) == bank.time,
+                 "A STARPAK changed during flattening");
+        rsr::publish_rename(stage, destination);
+        return destination / filename;
+    }
+    catch (...)
+    {
+        std::error_code ec;
+        Need(stage.parent_path() == parent && stage.filename().wstring().starts_with(L".rsr-flatten-"),
+             "Owned flatten stage path changed");
+        fs::remove_all(stage, ec);
+        throw;
+    }
+}
+}

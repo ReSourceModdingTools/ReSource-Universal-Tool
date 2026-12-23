@@ -1,0 +1,173 @@
+{
+  "format": "rut-sequence-v1",
+  "version": 1,
+  "name": "tutorial_scene",
+  "fps": 30,
+  "duration": 10,
+  "start": {
+    "mode": "init"
+  },
+  "actors": [
+    {
+      "id": "crate",
+      "label": "Crate",
+      "classname": "prop_dynamic",
+      "origin": [
+        0,
+        0,
+        0
+      ],
+      "angles": [
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "id": "lift",
+      "label": "Lift",
+      "classname": "prop_dynamic",
+      "origin": [
+        160,
+        96,
+        0
+      ],
+      "angles": [
+        0,
+        90,
+        0
+      ]
+    }
+  ],
+  "skit_nodes": [
+    {
+      "id": "landing_spot",
+      "label": "Landing spot",
+      "origin": [
+        256,
+        -128,
+        0
+      ],
+      "angles": [
+        0,
+        180,
+        0
+      ]
+    }
+  ],
+  "triggers": [
+    {
+      "id": "start_zone",
+      "label": "Start zone",
+      "classname": "trigger_cylinder",
+      "origin": [
+        -256,
+        0,
+        0
+      ],
+      "radius": 96,
+      "above_height": 128,
+      "below_height": 16,
+      "once": true
+    }
+  ],
+  "markers": [
+    {
+      "id": "lift_starts",
+      "time": 4,
+      "label": "Lift starts"
+    }
+  ],
+  "tracks": [
+    {
+      "id": "crate_track",
+      "actor": "crate",
+      "clips": [
+        {
+          "id": "slide",
+          "type": "move",
+          "start": 0,
+          "length": 3,
+          "params": {
+            "target": [
+              256,
+              -128,
+              0
+            ],
+            "accel": 0.5,
+            "decel": 0.5
+          },
+          "label": "Slide across"
+        },
+        {
+          "id": "turn",
+          "type": "rotate",
+          "start": 8,
+          "length": 2,
+          "params": {
+            "angles": [
+              0,
+              180,
+              0
+            ]
+          },
+          "label": "Turn around"
+        }
+      ]
+    },
+    {
+      "id": "lift_track",
+      "actor": "lift",
+      "clips": [
+        {
+          "id": "hold",
+          "type": "sync",
+          "start": 4,
+          "length": 0.5,
+          "params": {
+            "marker": "lift_starts"
+          },
+          "label": "Wait for the marker"
+        },
+        {
+          "id": "rise",
+          "type": "move",
+          "start": 4.5,
+          "length": 5.5,
+          "params": {
+            "target": [
+              160,
+              96,
+              192
+            ],
+            "accel": 0.5,
+            "decel": 0.5
+          },
+          "label": "Go up"
+        }
+      ]
+    },
+    {
+      "id": "scene_track",
+      "actor": null,
+      "clips": [
+        {
+          "id": "opening",
+          "type": "wait",
+          "start": 0,
+          "length": 1,
+          "params": {},
+          "label": "Quiet opening"
+        },
+        {
+          "id": "ending",
+          "type": "wait",
+          "start": 9,
+          "length": 1,
+          "params": {},
+          "label": "Quiet ending"
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,5 @@
+name,count,weight
+crate_small,4,1.5
+crate_large,2,3.0
+crate_open,1,2.25
+string,int,float

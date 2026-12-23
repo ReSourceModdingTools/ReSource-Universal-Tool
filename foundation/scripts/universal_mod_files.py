@@ -1,0 +1,145 @@
+"""Shared writers for R5Valkyrie (S3 SDK) mod files: mod.vdf, scripts.rson and localization.
+
+Ground truth is the SDK mod system shipped with the game
+(DEVSDKBUILD/r5sdkbuildstuff/src/pluginsystem/modsystem.cpp, localize/localize.cpp,
+game/shared/pluginsystem/modsystem.cpp, vscript/vscript.cpp):
+- mod.vdf requires non-empty "author", "name", "id", "description" and "version";
+  a mod missing any of them is skipped.
+- The id needs at least MIN_MOD_ID_LENGTH (4) characters from letters, "." and "_".
+- "LocalizationFiles" subkey names are paths relative to the mod folder, passed to
+  CLocalize::AddFile(path, "GAME").
+- scripts/vscripts/scripts.rson is appended to each VM's compile list; the VM then calls
+  <prefix>_<id with "." replaced by "_">_ModInit(), prefix CodeCallback (SERVER),
+  ClientCodeCallback (CLIENT) or UICodeCallback (UI).
+- Stock localization files (platform/resource/localization/*_english.txt) are UTF-16 LE
+  with a BOM and CRLF line ends, shaped "lang" { "Language" "<lang>" "Tokens" { ... } }.
+- New mods are enabled automatically when mods/mods.vdf has no entry for their id.
+"""
+
+from pathlib import Path
+import re
+
+MOD_ID_CHARS = re.compile(r'[A-Za-z._]+')
+MOD_ID_MIN_LENGTH = 4
+REQUIRED_KEYS = ('author', 'name', 'id', 'description', 'version')
+SCRIPT_ROOT = 'scripts/vscripts'
+CALLBACK_PREFIX = {'SERVER': 'CodeCallback', 'CLIENT': 'ClientCodeCallback', 'UI': 'UICodeCallback'}
+
+
+def mod_id_error(mod_id):
+    """None when the SDK accepts the id, else the reason it would skip the mod."""
+    if not isinstance(mod_id, str) or len(mod_id) < MOD_ID_MIN_LENGTH:
+        return f'Mod id needs at least {MOD_ID_MIN_LENGTH} characters'
+    if not MOD_ID_CHARS.fullmatch(mod_id):
+        return 'Mod id may contain only letters, "." and "_" (SDK ModSystem_ValidateModID)'
+    return None
+
+
+def normalized_mod_id(mod_id):
+    return mod_id.replace('.', '_')
+
+
+def mod_init_callback(mod_id, context):
+    return f'{CALLBACK_PREFIX[context]}_{normalized_mod_id(mod_id)}_ModInit'
+
+
+def kv_quote(value):
+    """Quote a KeyValues string; the SDK KeyValues reader honours \\" and \\n escapes."""
+    text = str(value)
+    if '\0' in text:
+        raise ValueError('KeyValues text cannot contain NUL')
+    return '"' + text.replace('"', '\\"').replace('\r\n', '\\n').replace('\n', '\\n').replace('\r', '\\n') + '"'
+
+
+def mod_vdf(fields, *, localization_files=(), indent='    '):
+    """mod.vdf text. fields: ordered mapping of top-level keys (order is kept)."""
+    missing = [key for key in REQUIRED_KEYS if not str(fields.get(key) or '').strip()]
+    if missing:
+        raise ValueError('mod.vdf is missing required keys: ' + ', '.join(missing))
+    error = mod_id_error(fields['id'])
+    if error:
+        raise ValueError(error)
+    lines = ['"Mod"', '{']
+    lines += [f'{indent}{kv_quote(key)} {kv_quote(value)}' for key, value in fields.items()]
+    if localization_files:
+        lines += ['', f'{indent}"LocalizationFiles"', f'{indent}{{']
+        lines += [f'{indent * 2}{kv_quote(path)} "1"' for path in localization_files]
+        lines.append(f'{indent}}}')
+    lines.append('}')
+    return '\n'.join(lines) + '\n'
+
+
+def scripts_rson(blocks, *, indent='    ', separator=''):
+    """scripts.rson text from [(when, [script paths relative to scripts/vscripts])]."""
+    out = []
+    for when, scripts in blocks:
+        scripts = list(scripts)
+        if not scripts:
+            continue
+        for name in scripts:
+            if not name or any(ch in name for ch in '"\r\n[]') or name.startswith('/') or '..' in Path(name).parts:
+                raise ValueError('Unsafe script path in scripts.rson: ' + repr(name))
+        out.append(f'When: "{when}"\nScripts:\n[\n' + ''.join(f'{indent}{name}\n' for name in scripts) + ']\n')
+    return separator.join(out)
+
+
+def localization_text(tokens, language='english'):
+    """Localization file text (decoded). tokens: ordered mapping token -> text."""
+    lines = ['"lang"', '{', f'\t"Language" {kv_quote(language)}', '\t"Tokens"', '\t{']
+    for token, text in tokens.items():
+        if not re.fullmatch(r'[A-Za-z0-9_]+', token):
+            raise ValueError('Invalid localization token name: ' + repr(token))
+        lines.append(f'\t\t{kv_quote(token)} {kv_quote(text)}')
+    lines += ['\t}', '}']
+    return '\r\n'.join(lines) + '\r\n'
+
+
+def localization_bytes(text):
+    """Encode like the stock files: UTF-16 LE with BOM, CRLF line ends."""
+    text = text.replace('\r\n', '\n').replace('\n', '\r\n')
+    return b'\xff\xfe' + text.encode('utf-16-le')
+
+
+def file_bytes(path, text):
+    """Bytes for a generated mod file; localization files under resource/ use the stock encoding."""
+    if Path(path).parts[:1] == ('resource',) and path.endswith('.txt'):
+        return localization_bytes(text)
+    return text.encode('utf-8')
+
+
+def write_tree(root, files):
+    """Write {relative path: text} under root, refusing paths that escape it. Returns written paths."""
+    root = Path(root).resolve()
+    written = []
+    for relative, text in files.items():
+        target = (root / relative).resolve()
+        if not target.is_relative_to(root) or target == root:
+            raise ValueError('Mod file escapes the mod folder: ' + relative)
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_bytes(file_bytes(relative, text))
+        written.append(str(target))
+    return written
+
+
+def read_mod_id(mod_vdf_path):
+    """The "id" value of an existing mod.vdf (None when absent or unreadable)."""
+    try:
+        raw = Path(mod_vdf_path).read_bytes()
+    except OSError:
+        return None
+    text = raw.decode('utf-16') if raw[:2] in (b'\xff\xfe', b'\xfe\xff') else raw.decode('utf-8', 'replace')
+    match = re.search(r'"id"\s+"([^"]*)"', text, re.I)
+    return match.group(1) if match else None
+
+
+def mod_status(game_root, mod_id):
+    """True/False from mods/mods.vdf, None when the id is not listed (the SDK then enables it)."""
+    path = Path(game_root) / 'mods' / 'mods.vdf'
+    try:
+        text = path.read_text(encoding='utf-8', errors='replace')
+    except OSError:
+        return None
+    match = re.search(r'"' + re.escape(mod_id) + r'"\s+"([^"]*)"', text)
+    if not match:
+        return None
+    return match.group(1).strip() not in ('0', 'false', '')

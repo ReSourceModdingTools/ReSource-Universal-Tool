@@ -1,0 +1,33 @@
+{
+  "format": "rut-ai-schema-sources",
+  "note": "Where generate_schema.py reads each table. The key tables are the engine's own settings descriptors; the text tables are the Season 3 Compendium.",
+  "executable": {"file": "r5apex.exe", "sha256": "40e5bc721cd50341dfce0e7d32419f21d722d56ac2f46f00c83e08f4c1d3955f"},
+  "settings": {
+    "stride": 48,
+    "fields": {"name": 0, "default": 8, "size": 24, "type": 32},
+    "types": {"1": "float", "2": "string", "3": "vector", "5": "int", "6": "bool"},
+    "tables": {
+      "server": {"address": "0x1427c9ef0", "first": "noModel", "last": "maxTurretYaw"},
+      "client": {"address": "0x14233c0c0", "first": "noModel", "last": "maxTurretYaw"}
+    }
+  },
+  "flags": {"address": "0x14150bd60", "count": 30, "end": "NPC_FLAG_LAST"},
+  "states": {"address": "0x14131b548", "count": 7},
+  "text": {
+    "activities": {"file": "data/ai/tables/activities.txt", "pattern": "^(?P<name>\\w+),(?P<id>-?(?:0x[0-9a-fA-F]+|\\d+))$"},
+    "conditions": {"file": "data/ai/tables/conditions.txt", "pattern": "^(?P<id>\\d+) 0x[0-9a-fA-F]+ (?P<name>\\w+)$"},
+    "schedules": {"file": "data/ai/tables/schedules.txt", "pattern": "^(?P<id>\\d+) 0x[0-9a-fA-F]+ (?P<name>\\w+)$"},
+    "tasks": {"file": "ai-npc.md", "section": "#### AI task name table", "pattern": "(?P<id>\\d+):(?P<name>[A-Z][A-Z0-9_]*)", "prefix": "TASK_", "skip_lines": "source "},
+    "selectors": {"file": "ai-npc.md", "section": "#### Schedule selector registry of CAI_BaseNPC", "pattern": "(?:^|: |; )(?P<name>[A-Z]\\w*) (?P<id>14[0-9a-f]{7})", "prefix": "SelectSchedule_"}
+  },
+  "installed": {
+    "note": "Names the installed files use that the registry tables do not list: class-qualified selectors.",
+    "selectors": "platform/scripts/aibehavior"
+  },
+  "schedule_format": {
+    "max_tasks": 20,
+    "max_tasks_reason": "The engine's schedule record has room for 20 tasks.",
+    "values": {"ACTIVITY": "activities", "SCHEDULE": "schedules", "FLAG": "flags", "MEMORY": "memory", "STATE": null},
+    "memory": ["PROVOKED", "INCOVER", "SUSPICIOUS", "PATH_FAILED", "PATH_INTERRUPTED", "LOCKED_HINT", "TURNING", "CUSTOM1", "CUSTOM2", "CUSTOM3", "CUSTOM4"]
+  }
+}

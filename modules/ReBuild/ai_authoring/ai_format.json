@@ -1,0 +1,18 @@
+{
+  "format": "rut-ai-format",
+  "settings": {"folder": "scripts/aisettings", "index": "classes.txt", "suffix": ".txt", "import_key": "import", "base_directive": "#base", "class_key": "BaseClass", "selector_key": "BehaviorSelector"},
+  "behavior": {"folder": "scripts/aibehavior", "index": "behaviors.txt", "schedules": "common_schedules.txt", "suffix": ".txt"},
+  "game_subfolders": ["", "platform"],
+  "comment": "//",
+  "selector": {"open": "Selector", "close": "Selector_End", "condition": "health", "operators": ["<", ">"], "ignored_operator": ">", "opposite_operator": "<", "fraction": [0, 1]},
+  "schedule": {"open": "Schedule", "close": "End_Schedule", "tasks": "Tasks", "interrupts": "Interrupts"},
+  "messages": {
+    "never_picked": "The game never picks this rule.",
+    "restart": "Restart the game to use this.",
+    "schedule_map": "Schedules cannot be changed for 1 map: the game reads this file once, when it starts, before any map is loaded. Save it to a mod instead.",
+    "no_selector": "This NPC type has no behavior selector. It does nothing until a script gives it one.",
+    "unlisted_selector": "The game has no behavior selector named {name}. Add it to {index} or choose another.",
+    "unlisted_type": "{index} does not import this file, so the game does not load it.",
+    "unknown_key": "Not read by the game. Scripts may still read it."
+  }
+}

@@ -1,0 +1,6 @@
+"SpriteCard"
+{
+    "$basetexture" "tutorial/tutorial_tile"
+    "$translucent" "1"
+    "$additive" "1"
+}

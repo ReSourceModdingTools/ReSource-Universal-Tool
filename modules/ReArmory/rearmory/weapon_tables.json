@@ -1,0 +1,117 @@
+{
+  "schema": "resource-rearmory-weapon-tables-v1",
+  "about": "Weapon side tables the engine reads beside the weapon files. weapon_tables.py reads, edits and checks them from this file alone; add a table or correct a limit here. Limits are the engine's own (r5apex Season 3); source names where each was read. Paths are game file paths, searched below the roots in order.",
+  "roots": ["platform", "."],
+  "weapon_folder": "scripts/weapons",
+  "script_folder": "scripts/vscripts",
+  "surface_file": "scripts/surfaceproperties.rson",
+  "project_folder": "tables",
+  "mod_folder": "overrides",
+  "tables": [
+    {
+      "id": "blast", "label": "Blast patterns", "kind": "keyvalues", "one": "pattern",
+      "files": ["scripts/weapons/blast_patterns.txt", "scripts/blast_patterns.txt"],
+      "root": "WeaponBlastPatterns", "ignored_records": [""],
+      "weapon_keys": ["blast_pattern", "sustained_laser_spread_pattern"],
+      "max_records": 7, "record_over": "stops the game while loading", "name_bytes": 32,
+      "entry": {"prefix": "bullet_", "first_letters": "bule_t", "columns": ["x", "y", "random x", "random y"], "max": 16, "over": "stops the game while loading"},
+      "plot": "spread", "reload": "weapon_files",
+      "source": "S3 engine, blast patterns: 7 usable, the eighth is fatal; 16 bullets; name buffer 32"
+    },
+    {
+      "id": "viewkick", "label": "Recoil patterns", "kind": "keyvalues", "one": "pattern",
+      "files": ["scripts/weapons/viewkick_patterns.txt", "scripts/viewkick_patterns.txt"],
+      "root": "WeaponViewkickPatterns", "ignored_records": [""],
+      "weapon_keys": ["viewkick_pattern"],
+      "max_records": 31, "record_over": "stops the game while loading", "name_bytes": 32,
+      "entry": {"prefix": "bullet_", "first_letters": "bule_t", "columns": ["yaw", "pitch", "random yaw", "random pitch"], "max": 64, "over": "stops the game while loading"},
+      "fields": {"loop_offset": {"type": "integer", "within_entries": true}, "start_max": {"type": "integer"}},
+      "plot": "path", "reload": "weapon_files",
+      "source": "S3 engine, viewkick patterns: 31 usable, 64 bullets, name buffer 32"
+    },
+    {
+      "id": "damage", "label": "Damage definitions", "kind": "keyvalues", "one": "damage definition",
+      "files": ["scripts/damage/damageDefs.txt"],
+      "root": "DamageDefs", "name_prefix": "damagedef_", "first_index": 1,
+      "fields": {
+        "obituary": {"type": "text"},
+        "code_damage_id": {"type": "engine_name", "pattern": "CODE_DAMAGE_ID_[A-Z0-9_]+"},
+        "impact_effect_table": {"type": "record", "table": "impact"},
+        "damage": {"type": "number"}, "damage_heavy_armor": {"type": "number"},
+        "inner_radius": {"type": "number"}, "radius": {"type": "number"}, "impulse_force": {"type": "number"},
+        "explosion_flags": {"type": "flags", "names": ["SF_ENVEXPLOSION_NO_DAMAGEOWNER", "SF_ENVEXPLOSION_MASK_BRUSHONLY", "SF_ENVEXPLOSION_INCLUDE_ENTITIES", "SF_ENVEXPLOSION_NOSOUND_FOR_ALLIES", "SF_ENVEXPLOSION_NO_NPC_SOUND_EVENT", "SF_ENVEXPLOSION_UPWARD_FORCE"]},
+        "damage_flags": {"type": "flags", "table": "damage_flags"},
+        "death_protection": {"type": "integer"}
+      },
+      "script_pattern": "\\b(damagedef_\\w+)\\b",
+      "script_enum": {"name": "eDamageSourceId", "file": "sh_damage_types.nut"},
+      "reload": "damage_definitions",
+      "source": "S3 engine, damage definitions: script constant = position from 1"
+    },
+    {
+      "id": "damage_flags", "label": "Damage flags", "kind": "names", "one": "damage flag",
+      "files": ["scripts/damage/damageFlags.txt"],
+      "second_names": ["CODE_DF_RADIUS_DAMAGE", "CODE_DF_EXPLOSION", "CODE_DF_MELEE", "CODE_DF_KNOCK_BACK"],
+      "weapon_keys": ["damage_flags"], "flag_values": true,
+      "max_records": 32, "record_over": "does not fit the 32 bit flag field",
+      "script_pattern": "\\b(DF_\\w+)\\b", "reload": "weapon_lists",
+      "source": "S3 engine, damage flags: 32 names, an unknown CODE_DF_ name is fatal"
+    },
+    {
+      "id": "impact", "label": "Impact tables", "kind": "keyvalues", "one": "impact table", "per_file": true,
+      "folder": "scripts/impacts", "root": "ImpactTable", "default_record": "default",
+      "weapon_keys": ["impact_effect_table"],
+      "max_records": 256, "record_over": "is not loaded", "name_bytes": 32,
+      "sections": {
+        "Info": {"keys": ["whizby_sound_from_player", "whizby_sound_from_AI", "whizby_maxDistancePilot", "whizby_maxDistanceTitan", "ricochet_sound_1P", "ricochet_sound_3P"]},
+        "FX": {"surfaces": true, "repeat": 2}, "FX_victim": {"surfaces": true}, "FX_attacker_replace": {"surfaces": true},
+        "FX_attacker_layered_MP": {"surfaces": true}, "FX_attacker_layered_SP": {"surfaces": true},
+        "sound": {"surfaces": true, "value_bytes": 64}, "sound_attacker": {"surfaces": true, "value_bytes": 64},
+        "sound_victim": {"surfaces": true, "value_bytes": 64}, "sound_victim_from_AI": {"surfaces": true, "value_bytes": 64},
+        "sound_whiz_hit": {"surfaces": true, "value_bytes": 64}
+      },
+      "surface_pattern": "[A-Z0-9]",
+      "surface_names": ["splash", "slime_splash", "airburst", "shieldhit", "holohit", "shadowhit", "critical_hit", "headshot_flesh", "headshot_mechanical", "pass_through"],
+      "script_pattern": "PrecacheImpactEffectTable\\s*\\(\\s*\"([^\"]+)\"", "reload": "impact_tables",
+      "source": "S3 engine, impact tables: 256 tables, 46 surface rows, 64 byte sound names; each table starts as a copy of default"
+    },
+    {
+      "id": "status", "label": "Status effects", "kind": "names", "one": "status effect",
+      "files": ["scripts/status_effect_types.txt"],
+      "max_records": 128, "record_over": "does not fit the 7 bit effect field", "name_bytes": 128,
+      "required": ["anti_slow", "move_slow", "turn_slow", "dodge_speed_slow", "dodge_regen_slow", "frozencontrols", "grapple_slow", "speed_boost", "disable_wall_run_and_double_jump", "gravity_grenade_visual", "flamethrower", "stim_visual_effect", "timeshift_visual_effect", "enemy_only_threat_vision", "threat_vision", "hunt_mode"],
+      "script_pattern": "\\beStatusEffect\\s*\\.\\s*(\\w+)", "script_name": "eStatusEffect", "reload": "weapon_lists",
+      "source": "S3 engine, status effects: 128 types, 16 names the engine looks up"
+    },
+    {
+      "id": "ammo_pool", "label": "Ammo pools", "kind": "names", "one": "ammo pool",
+      "files": ["scripts/weapons/constant_types/ammo_pool_types.txt"],
+      "weapon_keys": ["ammo_pool_type"], "max_records": 8, "record_over": "stops the game while loading",
+      "terminator": "_count",
+      "script_pattern": "\\beAmmoPoolType\\s*\\.\\s*(\\w+)", "script_name": "eAmmoPoolType", "reload": "weapon_lists",
+      "add_note": "A new ammo pool also needs an ammo loot row with the same name and a carry limit.",
+      "source": "S3 engine, constant types: 8 ammo pools, missing file or too many names is fatal"
+    },
+    {
+      "id": "cooldown", "label": "Cooldown types", "kind": "names", "one": "cooldown type",
+      "files": ["scripts/weapons/constant_types/weapon_cooldown_types.txt"],
+      "weapon_keys": ["cooldown_type"], "max_records": 20, "record_over": "stops the game while loading",
+      "terminator": "_count",
+      "script_pattern": "\\beWeaponCooldownType\\s*\\.\\s*(\\w+)", "script_name": "eWeaponCooldownType", "reload": "weapon_lists",
+      "source": "S3 engine, constant types: 20 cooldown types"
+    },
+    {
+      "id": "ammo_suck", "label": "Ammo pickup rules", "kind": "keyvalues", "one": "ammo pickup rule",
+      "files": ["scripts/weapons/ammo_suck_behaviors.txt", "scripts/ammo_suck_behaviors.txt"],
+      "root": "WeaponAmmoSuckBehaviors", "weapon_keys": ["ammo_suck_behavior"],
+      "max_records": 11, "record_over": "stops the game while loading", "name_bytes": 32,
+      "fields": {
+        "rifle": {"type": "switch"}, "pistol": {"type": "switch"}, "anti-titan": {"type": "switch"}, "special": {"type": "switch"},
+        "core": {"type": "switch"}, "ordnance": {"type": "switch"}, "tactical": {"type": "switch"}, "melee": {"type": "switch"},
+        "FORCE_SAME_WEAPON": {"type": "switch"}, "FORCE_NO_SUCK": {"type": "switch"}
+      },
+      "reload": "weapon_lists",
+      "source": "S3 engine, ammo suck behaviors: 11 usable rows, name buffer 32"
+    }
+  ]
+}

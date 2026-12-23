@@ -1,0 +1,30 @@
+{
+ "schema": "resource-reference-particles-v1",
+ "meaning": "Particle exhibits of the reference map (modules/ReBuild/map_reference_particles.cpp). 1 exhibit per kind. The effect of each kind is found by simulating the installed game's effects, never by name. kind: burst (plays once, every particle is born before the first one could have died), looping (goes empty and starts again), continuous (keeps emitting from its source), ambient (keeps emitting all over a volume larger than the way its particles travel). size: floor size and height an effect has to stay inside; minimum: smallest extent that is worth showing. light: share of the exhibit face (width times height) the particles have to light on average, measured from their size, colour and texture; when no effect reaches it the brightest one is shown. Effects that only refract light nothing and are never shown. rise: share of the particles' travel that has to go up, as fire and steam do. withdrawn: effects the map no longer shows, with the reason. Every section that picks an effect by itself skips them, and skips any effect that draws with a material of theirs or with a material whose name starts with a listed materials entry; the next effect that qualifies takes the place. An exhibit with replay also gets a trigger of the given trigger template (triggers.json) in front of the effect. notes may use {effect}.",
+ "section": "particles",
+ "size": [256, 256, 256],
+ "minimum": 32,
+ "replay": {
+  "template": "touch-reusable",
+  "output": "OnStartTouch",
+  "depth": 64,
+  "height": 96,
+  "gap": 32,
+  "delay": 0.1,
+  "note": "Replay trigger\nWalk in to play the effect again. Its OnStartTouch output sends Stop, then Start, to the effect by its name."
+ },
+ "withdrawn": [
+  {"effect": "LS3Lava_chunk", "why": "Continuous effect, placed by the map in the build where a stray beam was seen"},
+  {"effect": "LL_med_drone_open_smk2", "why": "Burst effect, placed by the map in the build where a stray beam was seen"},
+  {"effect": "P_rampart_wall_damaged_elec_idle", "why": "Looping effect; its 4 arc layers draw with a beam material, placed by the map in the build where a stray beam was seen"},
+  {"effect": "LS4_refract_left", "why": "Ambient effect, placed by the map in the build where a stray beam was seen"},
+  {"effect": "bSilGlow_dark_smk_FP", "why": "texture: flipbook, placed by the map in the build where a stray beam was seen"},
+  {"materials": "material/particle/beam/", "why": "the game's own folder of beam materials, so no replacement draws a beam"}
+ ],
+ "exhibits": [
+  {"kind": "continuous", "name": "Continuous effect", "light": 0.02, "rise": 0.5, "note": "Keeps emitting from 1 place, like fire or steam.\nMake one: place an info_particle_system and choose {effect} as its effect."},
+  {"kind": "burst", "name": "Burst effect", "replay": true, "note": "Plays once and ends, like an explosion. It needs something that starts it again.\nMake one: place an info_particle_system with the effect {effect}, give it a targetname, and send it Stop and Start from a trigger."},
+  {"kind": "looping", "name": "Looping effect", "note": "Ends and starts again by itself, like sparks from a broken wire.\nMake one: place an info_particle_system and choose {effect} as its effect."},
+  {"kind": "ambient", "name": "Ambient effect", "note": "Fills the air of an area, like dust or embers.\nMake one: place an info_particle_system in the middle of the area and choose {effect} as its effect."}
+ ]
+}

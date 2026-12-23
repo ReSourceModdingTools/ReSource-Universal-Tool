@@ -1,0 +1,9 @@
+{
+  "format": "resource-plugin-info-v1",
+  "label": "ReSource Graphics Debug (RSGD)",
+  "about": "Captures the draw calls, shaders, textures and render targets of game frames from an in-game panel. Use it to find out why something renders wrong. F8 captures and F9 opens the settings.",
+  "files": [
+    "ReSourceGraphicsDebug.dll"
+  ],
+  "binaries": "foundation/runtime_diagnostics/build"
+}

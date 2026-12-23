@@ -1,0 +1,7 @@
+{
+  "action": "read-memory",
+  "address": "0x140001000",
+  "size": 16,
+  "bytes": "54 75 74 6f 72 69 61 6c 20 65 78 61 6d 70 6c 65",
+  "note": "Prepared tutorial example, not a live program"
+}

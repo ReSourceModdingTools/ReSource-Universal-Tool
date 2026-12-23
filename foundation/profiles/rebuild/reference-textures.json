@@ -1,0 +1,29 @@
+{
+ "schema": "resource-reference-textures-v1",
+ "meaning": "Animated texture exhibits of the reference map (modules/ReBuild/map_reference_textures.cpp), 1 per way the game moves a material. kind: scroll (the pixel shader adds time * a c_uvNTranslate constant to the coordinates of that texture role), distort (a moving map bends the coordinates of other textures; maps = how many bend 1 texture), displace (the vertex shader moves the surface with a moving map), flipbook (a texture animation plays frames; the game has it on particle materials only, so a particle effect shows it). role is the shader's texture name without Texture and its layer number. The material is found by reading the shaders and constants of the installed game's world materials: the one with the fewest other moving parts, not water when another exists. avoid_surface_props: surface types taken only when no other material shows the method.",
+ "section": "textures",
+ "avoid_surface_props": ["water"],
+ "measures": {"panel": 256, "thickness": 16, "patch_spacing": 16, "surface_lift": 8, "effect_lift": 64},
+ "methods": [
+  {"name": "texture: scrolling color", "kind": "scroll", "role": "albedo", "note": "The color texture slides. Stand still: the picture should keep moving."},
+  {"name": "texture: scrolling normal map", "kind": "scroll", "role": "normal", "note": "The bumps slide, like ripples. Watch the highlights."},
+  {"name": "texture: scrolling gloss", "kind": "scroll", "role": "gloss", "note": "The shine slides. Walk past it and watch the reflection."},
+  {"name": "texture: scrolling specular", "kind": "scroll", "role": "spec", "note": "The reflection color slides. Walk past it and watch the reflection change."},
+  {"name": "texture: scrolling glow", "kind": "scroll", "role": "emissive", "note": "The glowing texture slides. The bright parts should keep moving."},
+  {"name": "texture: scrolling glow mask", "kind": "scroll", "role": "emissiveMultiply", "note": "The glow stays and a mask slides over it, so light seems to run along."},
+  {"name": "texture: scrolling opacity mask", "kind": "scroll", "role": "opacityMultiply", "note": "A mask slides and changes what is see-through. Look through it: the gaps should keep moving."},
+  {"name": "texture: scrolling detail", "kind": "scroll", "role": "detail", "note": "The fine detail texture slides over the color. Stand close: the fine pattern should move and the color should not."},
+  {"name": "texture: scrolling detail bumps", "kind": "scroll", "role": "detailNormal", "note": "Fine bumps slide over the main ones. Stand close and watch the small highlights move."},
+  {"name": "texture: scrolling layer blend", "kind": "scroll", "role": "layerBlend", "note": "The border between 2 layers slides. The edge between the 2 materials should keep moving."},
+  {"name": "texture: distortion, 1 map", "kind": "distort", "maps": 1, "note": "A moving distortion map bends another texture, like heat or water."},
+  {"name": "texture: distortion, 2 maps", "kind": "distort", "maps": 2, "note": "2 distortion maps move apart from each other, so the bending never repeats visibly."},
+  {"name": "texture: moving surface", "kind": "displace", "note": "The surface itself waves, like cloth or plants. It needs many small triangles, so this is a terrain patch."},
+  {"name": "texture: flipbook", "kind": "flipbook", "note": "Frames of 1 sheet play in turn. The game does this on particles only."}
+ ],
+ "how": {
+  "scroll": "Make one: in the material, set %layer% (now %value%, texture lengths per second across and down).",
+  "distort": "Make one: use a shader with a uvDistortion texture and set %layer% (now %value%) so the distortion map moves.",
+  "displace": "Make one: use a shader with a vertexDisplacementTexture, set %layer% (now %value%) and put it on a finely divided surface.",
+  "flipbook": "Make one: give a particle material a texture animation (txan) and place an effect that uses it."
+ }
+}

@@ -1,0 +1,15 @@
+{
+ "schema": "resource-reference-sequences-v1",
+ "meaning": "Scripted scenes of the reference map (modules/ReBuild/map_reference_sequences.cpp). Each one is a ReDirect document and its exported script in foundation/profiles/rebuild/sequences. width and depth = the floor the scene needs; at = where its origin stands from the middle of that floor.",
+ "section": "titanfall",
+ "how": "To make your own: build the scene in ReDirect, export it, attach the script to the map and place an info_target with the script_name the scene asks for. The map starts it.",
+ "scenes": [
+  {"scene": "rut_barrel_relay", "width": 640, "depth": 512, "at": [0, -45, 0]},
+  {"scene": "rut_repair_crew", "width": 640, "depth": 512, "at": [10, -45, 0]},
+  {"scene": "rut_grunts_talking", "width": 384, "depth": 448, "at": [0, 70, 0]},
+  {"scene": "rut_grunt_brawl", "width": 512, "depth": 512, "at": [0, 0, 0]},
+  {"scene": "rut_marvin_cpr", "width": 384, "depth": 384, "at": [0, 0, 0]},
+  {"scene": "rut_drop_pod", "width": 1024, "depth": 640, "at": [-130, 0, 0]},
+  {"scene": "rut_dropship", "width": 1024, "depth": 1152, "at": [0, 0, 0]}
+ ]
+}

@@ -1,0 +1,8 @@
+{
+  "format": "resource-plugin-info-v1",
+  "label": "Pak File Probe",
+  "about": "Logs every file the game opens and every RPAK it loads or unloads, and supplies files stored inside RPAKs when no other copy exists. Use it to investigate how the game finds its files.",
+  "files": [
+    "ResourcePakFileProbe.dll"
+  ]
+}

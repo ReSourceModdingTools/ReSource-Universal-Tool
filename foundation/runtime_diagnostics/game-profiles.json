@@ -1,0 +1,219 @@
+{
+  "schema": "resource-runtime-diagnostics-games-v1",
+  "games": {
+    "apex": {
+      "label": "Apex Legends Season 3",
+      "aliases": [
+        "apex-s3"
+      ],
+      "executable": "r5apex.exe",
+      "pluginDir": "bin/x64_retail/plugin-packages",
+      "pluginListing": "plugins.txt",
+      "pluginExports": [
+        "PluginInstance_OnLoad",
+        "PluginInstance_OnUnload"
+      ],
+      "pluginLoader": {
+        "dir": "bin/x64_retail/plugins",
+        "file": "PluginLoader.dll",
+        "loadsOne": true,
+        "evidence": "The SDK loads plugins/*.dll but its duplicate check lets only 1 DLL through. PluginLoader.dll is that DLL and loads the ones pluginListing names from pluginDir, top to bottom."
+      },
+      "components": [
+        "graphics",
+        "cpu",
+        "capacity"
+      ],
+      "capacityHashFiles": {
+        "kHostHash": "r5apex.exe",
+        "kSdkHash": "gamesdk.dll"
+      },
+      "discovery": {
+        "folderNames": [
+          "Apex Legends",
+          "Apex",
+          "R5Reloaded",
+          "R5SDK"
+        ],
+        "libraryRoots": [
+          {
+            "env": "LOCALAPPDATA",
+            "path": "Programs/R5VLibrary"
+          }
+        ],
+        "registry": [
+          {
+            "key": "SOFTWARE\\Respawn\\Apex",
+            "values": [
+              "Install Dir",
+              "InstallLocation",
+              "InstallDir"
+            ]
+          },
+          {
+            "key": "SOFTWARE\\EA Games\\Apex Legends",
+            "values": [
+              "Install Dir",
+              "InstallLocation",
+              "InstallDir"
+            ]
+          }
+        ]
+      }
+    },
+    "tf2": {
+      "label": "Titanfall 2 (Northstar)",
+      "aliases": [
+        "r2"
+      ],
+      "executable": "Titanfall2.exe",
+      "pluginDir": "R2Northstar/plugins",
+      "pluginListing": null,
+      "components": [
+        "graphics",
+        "cpu"
+      ],
+      "discovery": {
+        "folderNames": [
+          "Titanfall2"
+        ],
+        "registry": [
+          {
+            "key": "SOFTWARE\\Respawn\\Titanfall2",
+            "values": [
+              "Install Dir"
+            ]
+          }
+        ]
+      }
+    }
+  },
+  "components": {
+    "graphics": {
+      "label": "Graphics (RSGD)",
+      "installPath": "ReSourceGraphicsDebug.dll",
+      "listed": true,
+      "settings": {
+        "frames": [
+          1,
+          null
+        ],
+        "cadence": [
+          0,
+          1
+        ],
+        "delayMs": [
+          1,
+          null
+        ],
+        "payloadMiB": [
+          1,
+          null
+        ],
+        "eventLimit": [
+          1,
+          null
+        ]
+      }
+    },
+    "cpu": {
+      "label": "CPU (RSCPUD)",
+      "installPath": "RSGD/RSCPUD.dll",
+      "listed": false,
+      "needs": [
+        "graphics"
+      ],
+      "settings": {
+        "sampleIntervalMs": [
+          1,
+          null
+        ],
+        "durationMs": [
+          1,
+          null
+        ],
+        "maxStackDepth": [
+          1,
+          null
+        ],
+        "maxThreads": [
+          1,
+          null
+        ],
+        "maxPayloadMiB": [
+          1,
+          null
+        ],
+        "suspendBudgetUs": [
+          1,
+          null
+        ],
+        "mode": [
+          0,
+          2
+        ],
+        "frameCount": [
+          1,
+          null
+        ],
+        "staggerDelayMs": [
+          1,
+          null
+        ],
+        "watchdogDelayMs": [
+          1,
+          null
+        ],
+        "watchdogEnabled": [
+          0,
+          1
+        ],
+        "resolveLocalSymbols": [
+          0,
+          1
+        ]
+      }
+    },
+    "capacity": {
+      "label": "Engine capacity",
+      "installPath": "resource_s3_asset_limit.dll",
+      "listed": true,
+      "listFirst": true
+    },
+    "_needsDoc": "needs: the components that load this one, or that it does not work without.",
+    "_settingsDoc": "Each setting is [minimum, maximum]; a null maximum means no upper bound. Minimums are validity rules (counts and periods at least 1); [0,1] and [0,2] are enum domains."
+  },
+  "discovery": {
+    "storeRoots": [
+      {
+        "env": "ProgramFiles",
+        "path": "EA Games"
+      },
+      {
+        "env": "ProgramFiles",
+        "path": "Origin Games"
+      },
+      {
+        "env": "ProgramFiles",
+        "path": "Steam/steamapps/common"
+      },
+      {
+        "env": "ProgramFiles(x86)",
+        "path": "EA Games"
+      },
+      {
+        "env": "ProgramFiles(x86)",
+        "path": "Origin Games"
+      },
+      {
+        "env": "ProgramFiles(x86)",
+        "path": "Steam/steamapps/common"
+      }
+    ],
+    "registryHives": [
+      "HKEY_LOCAL_MACHINE",
+      "HKEY_CURRENT_USER"
+    ]
+  },
+  "settingsMeaning": "components.<id>.settings: [low, high] each plugin clamps a settings.json value to on load (rsgd_main.cpp Load, rscpud.cpp options); the CLI rejects values the plugin would clamp."
+}

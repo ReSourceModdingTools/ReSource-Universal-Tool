@@ -1,0 +1,700 @@
+"""Cooperative cross-process CPU, RAM and DXGI GPU admission.
+
+Estimates are soft budgets, not OS quotas or reservations. Only actual GPU
+backends request GPU leases; compiling HLSL and packing archives remain CPU work.
+"""
+
+import sys
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / 'foundation/scripts'))
+import rut_paths  # noqa: E402  (finds every scripts folder and the workspace)
+
+
+import rut_paths
+from pathlib import Path
+from contextlib import contextmanager
+import ctypes, json, os, time, uuid
+
+MIB = 1024**2
+ROOT = (rut_paths.WORKSPACE / '.resource-cache/resource-pool')
+
+
+def integer(value, maximum, name, default):
+    if value in (None, 'auto'):
+        return default
+    text = str(value)
+    if not text.isascii() or not text.isdecimal() or len(text) > 20:
+        raise ValueError(name + ' must be auto or a bounded positive integer')
+    number = int(text)
+    if not 1 <= number <= maximum:
+        raise ValueError(f'{name} must be 1..{maximum}')
+    return number
+
+
+def cpu_count():
+    count = max(1, (getattr(os, 'process_cpu_count', os.cpu_count)() or 1))
+    if hasattr(os, 'sched_getaffinity'):
+        count = min(count, len(os.sched_getaffinity(0)))
+    elif os.name == 'nt':
+        kernel = ctypes.WinDLL('kernel32', use_last_error=True)
+        kernel.GetCurrentProcess.restype = ctypes.c_void_p
+        kernel.GetProcessAffinityMask.argtypes = [
+            ctypes.c_void_p,
+            ctypes.POINTER(ctypes.c_size_t),
+            ctypes.POINTER(ctypes.c_size_t),
+        ]
+        mask = ctypes.c_size_t()
+        system = ctypes.c_size_t()
+        if kernel.GetProcessAffinityMask(kernel.GetCurrentProcess(), ctypes.byref(mask), ctypes.byref(system)):
+            count = min(count, mask.value.bit_count() or 1)
+    return max(1, count)
+
+
+def memory():
+    if os.name == 'nt':
+
+        class Status(ctypes.Structure):
+            _fields_ = [('length', ctypes.c_ulong), ('load', ctypes.c_ulong)] + [
+                (n, ctypes.c_uint64)
+                for n in (
+                    'total',
+                    'available',
+                    'page_total',
+                    'page_available',
+                    'virtual_total',
+                    'virtual_available',
+                    'extended',
+                )
+            ]
+
+        value = Status()
+        value.length = ctypes.sizeof(value)
+        if not ctypes.WinDLL('kernel32').GlobalMemoryStatusEx(ctypes.byref(value)):
+            raise OSError('Cannot query available RAM')
+        return value.total, value.available
+    return os.sysconf('SC_PHYS_PAGES') * os.sysconf('SC_PAGE_SIZE'), os.sysconf('SC_AVPHYS_PAGES') * os.sysconf(
+        'SC_PAGE_SIZE'
+    )
+
+
+def cpu_budget():
+    capacity = cpu_count()
+    return integer(os.environ.get('RESOURCE_UNIVERSAL_CPU_HINT', 'auto'), capacity, 'CPU budget', capacity)
+
+
+def staging_workers(jobs):
+    # File staging uses logical CPU slots, independent of model-converter RAM estimates.
+    capacity = cpu_count()
+    granted = integer(os.environ.get('RESOURCE_UNIVERSAL_CPU_LIMIT'), capacity, 'Inherited CPU limit', cpu_budget())
+    return min(jobs, granted)
+
+
+def pool_workers(requested, jobs, *, worker_mib=256):
+    """Existing inner pools share their owning job's CPU/RAM allowance."""
+    if type(jobs) is not int or jobs < 0 or type(worker_mib) is not int or worker_mib < 1:
+        raise ValueError('Invalid inner pool work or memory estimate')
+    if not jobs:
+        return 0
+    capacity = cpu_count()
+    limit = os.environ.get('RESOURCE_UNIVERSAL_CPU_LIMIT', 'auto')
+    admitted = integer(limit, capacity, 'Inherited CPU limit', capacity)
+    desired = integer('auto' if requested in (None, 0) else requested, capacity, 'Workers', admitted)
+    _, available = memory()
+    inherited_ram = os.environ.get('RESOURCE_UNIVERSAL_RAM_LIMIT_MIB')
+    if inherited_ram:
+        available = min(available, integer(inherited_ram, ((1 << 64) - 1) // MIB, 'Inherited RAM limit', 1) * MIB)
+    return max(1, min(desired, admitted, jobs, max(1, available // (worker_mib * MIB))))
+
+
+def _process(pid):
+    """Creation identity, None only when definitely gone; unknown stays live."""
+    if os.name != 'nt':
+        try:
+            return Path(f'/proc/{pid}/stat').read_text().rsplit(')', 1)[1].split()[19]
+        except FileNotFoundError:
+            return None
+        except OSError:
+            return 'unknown'
+    kernel = ctypes.WinDLL('kernel32', use_last_error=True)
+    kernel.OpenProcess.argtypes = [ctypes.c_ulong, ctypes.c_int, ctypes.c_ulong]
+    kernel.OpenProcess.restype = ctypes.c_void_p
+    kernel.CloseHandle.argtypes = [ctypes.c_void_p]
+    kernel.GetProcessTimes.argtypes = [ctypes.c_void_p, *([ctypes.POINTER(ctypes.c_uint64)] * 4)]
+    handle = kernel.OpenProcess(0x1000, False, pid)
+    if not handle:
+        return None if ctypes.get_last_error() == 87 else 'unknown'
+    try:
+        values = [ctypes.c_uint64() for _ in range(4)]
+        if not kernel.GetProcessTimes(handle, *(ctypes.byref(v) for v in values)):
+            return 'unknown'
+        return None if values[1].value else str(values[0].value)
+    finally:
+        kernel.CloseHandle(handle)
+
+
+def gpu_info():
+    """Read DXGI local budget and D3D feature level, independent of GPU vendor.
+
+    DXGI Budget/CurrentUsage are per-process OS estimates, not global free VRAM.
+    Shared Tool claims are separately subtracted during admission.
+    """
+    if os.name != 'nt':
+        return []
+    import uuid as uu
+
+    class Guid(ctypes.Structure):
+        _fields_ = [('bytes', ctypes.c_ubyte * 16)]
+
+    def guid(text):
+        return Guid((ctypes.c_ubyte * 16).from_buffer_copy(uu.UUID(text).bytes_le))
+
+    def call(ptr, slot, restype, *types):
+        table = ctypes.cast(ptr, ctypes.POINTER(ctypes.POINTER(ctypes.c_void_p))).contents
+        return ctypes.WINFUNCTYPE(restype, ctypes.c_void_p, *types)(table[slot])
+
+    def release(ptr):
+        if ptr:
+            call(ptr, 2, ctypes.c_ulong)(ptr)
+
+    class Desc(ctypes.Structure):
+        _fields_ = [
+            ('description', ctypes.c_wchar * 128),
+            ('vendor', ctypes.c_uint),
+            ('device', ctypes.c_uint),
+            ('subsystem', ctypes.c_uint),
+            ('revision', ctypes.c_uint),
+            ('dedicated', ctypes.c_size_t),
+            ('system', ctypes.c_size_t),
+            ('shared', ctypes.c_size_t),
+            ('luid_low', ctypes.c_ulong),
+            ('luid_high', ctypes.c_long),
+            ('flags', ctypes.c_uint),
+        ]
+
+    class Budget(ctypes.Structure):
+        _fields_ = [(n, ctypes.c_uint64) for n in ('budget', 'usage', 'available_reservation', 'reservation')]
+
+    factory = ctypes.c_void_p()
+    result = []
+    dxgi = ctypes.WinDLL('dxgi')
+    create = dxgi.CreateDXGIFactory1
+    create.argtypes = [ctypes.POINTER(Guid), ctypes.POINTER(ctypes.c_void_p)]
+    create.restype = ctypes.c_long
+    if create(ctypes.byref(guid('770aae78-f26f-4dba-a829-253c83d1b387')), ctypes.byref(factory)) < 0:
+        return []
+    try:
+        for index in range(16):
+            adapter = ctypes.c_void_p()
+            advanced = ctypes.c_void_p()
+            if (
+                call(factory, 12, ctypes.c_long, ctypes.c_uint, ctypes.POINTER(ctypes.c_void_p))(
+                    factory, index, ctypes.byref(adapter)
+                )
+                < 0
+            ):
+                break
+            try:
+                desc = Desc()
+                if (
+                    call(adapter, 10, ctypes.c_long, ctypes.POINTER(Desc))(adapter, ctypes.byref(desc)) < 0
+                    or desc.flags & 2
+                ):
+                    continue
+                if (
+                    call(adapter, 0, ctypes.c_long, ctypes.POINTER(Guid), ctypes.POINTER(ctypes.c_void_p))(
+                        adapter, ctypes.byref(guid('645967a4-1392-4310-a798-8053ce3e93fd')), ctypes.byref(advanced)
+                    )
+                    < 0
+                ):
+                    continue
+                budget = Budget()
+                if (
+                    call(advanced, 14, ctypes.c_long, ctypes.c_uint, ctypes.c_uint, ctypes.POINTER(Budget))(
+                        advanced, 0, 0, ctypes.byref(budget)
+                    )
+                    < 0
+                ):
+                    continue
+                feature = ctypes.c_uint()
+                levels = (ctypes.c_uint * 4)(0xB100, 0xB000, 0xA100, 0xA000)
+                probe = ctypes.WinDLL('d3d11').D3D11CreateDevice
+                probe.argtypes = [
+                    ctypes.c_void_p,
+                    ctypes.c_uint,
+                    ctypes.c_void_p,
+                    ctypes.c_uint,
+                    ctypes.POINTER(ctypes.c_uint),
+                    ctypes.c_uint,
+                    ctypes.c_uint,
+                    ctypes.c_void_p,
+                    ctypes.POINTER(ctypes.c_uint),
+                    ctypes.c_void_p,
+                ]
+                probe.restype = ctypes.c_long
+                if probe(adapter, 0, None, 0, levels, 4, 7, None, ctypes.byref(feature), None) < 0:
+                    continue
+                result.append(
+                    dict(
+                        id=f'{desc.luid_high&0xffffffff:08x}{desc.luid_low:08x}',
+                        name=desc.description,
+                        feature_level=feature.value,
+                        budget_bytes=budget.budget,
+                        process_usage_bytes=budget.usage,
+                        dedicated_bytes=desc.dedicated,
+                    )
+                )
+            finally:
+                release(advanced)
+                release(adapter)
+    finally:
+        release(factory)
+    return result
+
+
+@contextmanager
+def _locked():
+    ROOT.mkdir(parents=True, exist_ok=True)
+    if ROOT.is_symlink() or (getattr(ROOT, 'is_junction', lambda: False)()):
+        raise ValueError('Resource pool must not be a reparse point')
+    with (rut_paths.WORKSPACE / '.resource-cache/resource-pool/pool.lock').open('a+b') as handle:
+        handle.seek(0, 2)
+        if not handle.tell():
+            handle.write(b'0')
+            handle.flush()
+        deadline = time.monotonic() + 86400
+        while True:
+            try:
+                handle.seek(0)
+                if os.name == 'nt':
+                    import msvcrt
+
+                    msvcrt.locking(handle.fileno(), msvcrt.LK_NBLCK, 1)
+                else:
+                    import fcntl
+
+                    fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                break
+            except OSError:
+                if time.monotonic() > deadline:
+                    raise TimeoutError('Resource pool lock is busy')
+                time.sleep(0.05)
+        try:
+            yield
+        finally:
+            handle.seek(0)
+            if os.name == 'nt':
+                msvcrt.locking(handle.fileno(), msvcrt.LK_UNLCK, 1)
+            else:
+                fcntl.flock(handle, fcntl.LOCK_UN)
+
+
+def _read():
+    path = (rut_paths.WORKSPACE / '.resource-cache/resource-pool/leases.json')
+    if not path.exists():
+        return []
+    if path.stat().st_size > 512 * 1024 * 1024:
+        raise ValueError('Resource lease state exceeds limit')
+    rows = json.loads(path.read_text(encoding='utf-8'))
+    if not isinstance(rows, list) or len(rows) > 10_000_000:
+        raise ValueError('Invalid resource lease state')
+    cpu_limit = max(64, cpu_count() * 2)
+    live = []
+    for row in rows:
+        if (
+            not isinstance(row, dict)
+            or not all(type(row.get(k)) is int and row[k] >= 0 for k in ('pid', 'cpu', 'ram', 'vram'))
+            or not 1 <= row['pid'] <= 0xFFFFFFFF
+            or row['cpu'] > cpu_limit
+            or row['ram'] > (1 << 64) - 1
+            or row['vram'] > (1 << 64) - 1
+            or not isinstance(row.get('token'), str)
+            or not isinstance(row.get('process'), str)
+        ):
+            raise ValueError('Invalid resource lease row')
+        owner = _process(row['pid'])
+        if owner is not None and (owner == 'unknown' or row['process'] == 'unknown' or owner == row['process']):
+            live.append(row)
+    return live
+
+
+def _write(rows):
+    path = ROOT / ('leases-' + uuid.uuid4().hex + '.tmp')
+    try:
+        with path.open('w', encoding='utf-8') as stream:
+            json.dump(rows, stream)
+        if path.stat().st_size > 512 * 1024 * 1024:
+            raise ValueError('Resource lease state exceeds limit')
+        os.replace(path, (rut_paths.WORKSPACE / '.resource-cache/resource-pool/leases.json'))
+    finally:
+        path.unlink(missing_ok=True)
+
+
+def snapshot(gpu=False):
+    total, available = memory()
+    with _locked():
+        rows = _read()
+        _write(rows)
+    return dict(
+        schema='resource-hardware-pool-v1',
+        cpus=cpu_count(),
+        available_ram_bytes=available,
+        total_ram_bytes=total,
+        gpus=gpu_info() if gpu else [],
+        leases=rows,
+        policy='cooperative estimated budgets; not hard quotas',
+    )
+
+
+def pool_share(key):
+    """Cooperative pool share from the settings store (same keys as C++ resource_pool.cpp)."""
+    from universal_worker import settings
+
+    value = settings().get(key)
+    if type(value) not in (int, float) or not 0 < value <= 1:
+        raise ValueError(f'{key} must be a share in (0,1] (foundation/profiles/universal-settings-defaults.json)')
+    return value
+
+
+@contextmanager
+def lease(
+    *,
+    cpu='auto',
+    memory_mib='auto',
+    gpu=False,
+    gpu_workers='auto',
+    vram_mib='auto',
+    timeout=86400,
+    cancel=None,
+    _backend_only=False,
+    independent_cpu=False,
+    memory_base_mib=256,
+    memory_per_cpu_mib=256,
+):
+    if not 1 <= timeout <= 86400:
+        raise ValueError('Resource wait timeout must be 1..86400 seconds')
+    capacity = cpu_count()
+    adaptive = cpu in (None, 'auto') and not _backend_only
+    want = 0 if _backend_only else integer(cpu, capacity, 'Resource CPU threads', capacity)
+    if adaptive:
+        want = min(want, cpu_budget())
+    if not 0 <= memory_base_mib <= 1048576 or not 1 <= memory_per_cpu_mib <= 1048576:
+        raise ValueError('Invalid backend memory model')
+    total, available = memory()
+    ram = (
+        integer(memory_mib, ((1 << 64) - 1) // MIB, 'Resource RAM MiB', memory_base_mib + memory_per_cpu_mib * want)
+        * MIB
+    )
+    if _backend_only:
+        # A GPU phase inside an admitted job is already covered by its RAM
+        # estimate. Double charging can deadlock a fully occupied CPU pool.
+        inherited = os.environ.get('RESOURCE_UNIVERSAL_LEASE')
+        with _locked():
+            parents = _read()
+        if any(r['token'] == inherited and r['ram'] >= ram for r in parents):
+            ram = 0
+    adapters = gpu_info() if gpu else []
+    if gpu and not adapters:
+        raise ValueError('GPU backend requested but no DXGI budget/D3D adapter is available')
+    # Native default-adapter D3D11 backends use enumeration adapter zero, not
+    # whichever integrated/shared-memory adapter reports the largest budget.
+    adapter = adapters[0] if adapters else None
+    vram = integer(vram_mib, ((1 << 64) - 1) // MIB, 'Resource VRAM MiB', 256) * MIB if gpu else 0
+    gpu_limit = integer(gpu_workers, 64, 'GPU workers', 64)
+
+    token = uuid.uuid4().hex
+    pid = os.getpid()
+    identity = _process(pid)
+    start = time.monotonic()
+    granted = None
+    while granted is None:
+        if cancel is not None and cancel.is_set():
+            raise RuntimeError('Resource wait cancelled')
+        _, available = memory()
+        if gpu:
+            current = next((x for x in gpu_info() if x['id'] == adapter['id']), None)
+            if current:
+                adapter = current
+        # Settings files are read before taking the cross-process lock, never while holding it.
+        ram_total_share = pool_share('resourcePoolRamTotalShare')
+        ram_available_share = pool_share('resourcePoolRamAvailableShare')
+        vram_share = pool_share('resourcePoolVramBudgetShare') if gpu else 0
+        with _locked():
+            rows = _read()
+            used = sum(r['cpu'] for r in rows)
+            gpu_rows = [r for r in rows if r.get('gpu') == (adapter['id'] if adapter else None) and r.get('vram', 0)]
+            cpu_room = capacity - used
+            ram_room = min(
+                int(total * ram_total_share) - sum(r['ram'] for r in rows),
+                int(available * ram_available_share),
+            )
+            current_cpu = want
+            current_ram = ram
+            if adaptive:
+                current_cpu = min(want, max(0, cpu_room))
+                if memory_mib in (None, 'auto'):
+                    ram_workers = min(current_cpu, max(0, (ram_room // MIB - memory_base_mib) // memory_per_cpu_mib))
+                    # Map stages have different footprints. Pass the RAM grant to
+                    # memory-heavy pools without throttling the streaming stages.
+                    if not independent_cpu or not ram_workers:
+                        current_cpu = ram_workers
+                    current_ram = (memory_base_mib + memory_per_cpu_mib * ram_workers) * MIB
+            effective_limit = min([gpu_limit, *[r.get('gpu_limit', 64) for r in gpu_rows]])
+            gpu_room = not gpu or (
+                len(gpu_rows) < effective_limit
+                and sum(r['vram'] for r in gpu_rows) + vram
+                <= max(
+                    0,
+                    int(adapter['budget_bytes'] * vram_share)
+                    - adapter['process_usage_bytes'],
+                )
+            )
+            # An oversized estimate can take the pool exclusively. A nested
+            # backend may share its own parent reservation.
+            alone = not rows or (_backend_only and all(r['token'] == inherited for r in rows))
+            if alone and adaptive and not current_cpu:
+                current_cpu = 1
+                current_ram = (memory_base_mib + memory_per_cpu_mib) * MIB
+            exclusive = alone and (ram_room < current_ram or not gpu_room)
+            blocked = any(r.get('exclusive') and not (_backend_only and r['token'] == inherited) for r in rows)
+            if (
+                len(rows) < 10_000_000
+                and not blocked
+                and (current_cpu > 0 or _backend_only)
+                and cpu_room >= current_cpu
+                and (exclusive or (ram_room >= current_ram and gpu_room))
+            ):
+                granted = dict(
+                    exclusive=exclusive,
+                    token=token,
+                    pid=pid,
+                    process=identity,
+                    cpu=current_cpu,
+                    ram=current_ram,
+                    gpu=adapter['id'] if adapter else None,
+                    vram=vram,
+                    gpu_limit=gpu_limit,
+                    started=time.time(),
+                )
+                rows.append(granted)
+            _write(rows)
+        if granted is None:
+            if time.monotonic() - start >= timeout:
+                raise TimeoutError('Waiting for available CPU/RAM/GPU resource budget timed out')
+            time.sleep(0.2)
+    try:
+        yield granted
+    finally:
+        with _locked():
+            _write([r for r in _read() if r['token'] != token])
+
+
+@contextmanager
+def gpu_phase(*, memory_mib=64, cancel=None):
+    """Share one actual D3D phase with native children, avoiding double claims."""
+    with lease(
+        gpu=True,
+        _backend_only=True,
+        memory_mib=memory_mib,
+        gpu_workers=os.environ.get('RESOURCE_UNIVERSAL_GPU_WORKERS', 'auto'),
+        vram_mib=os.environ.get('RESOURCE_UNIVERSAL_VRAM_MIB', 'auto'),
+        cancel=cancel,
+    ) as granted:
+        previous = os.environ.get('RESOURCE_UNIVERSAL_GPU_LEASE')
+        os.environ['RESOURCE_UNIVERSAL_GPU_LEASE'] = granted['token']
+        try:
+            yield granted
+        finally:
+            if previous is None:
+                os.environ.pop('RESOURCE_UNIVERSAL_GPU_LEASE', None)
+            else:
+                os.environ['RESOURCE_UNIVERSAL_GPU_LEASE'] = previous
+
+
+@contextmanager
+def dispatch(tool, args):
+    """Normal workers own leases; orchestration/control actions do not."""
+    names = {
+        '--resource-cpu': 'cpu',
+        '--resource-memory-mib': 'memory_mib',
+        '--resource-gpu-workers': 'gpu_workers',
+        '--resource-vram-mib': 'vram_mib',
+    }
+    options = {}
+    index = 0
+    while index < len(args):
+        key, sep, value = args[index].partition('=')
+        if sep and key in names:
+            options[names[key]] = value
+            del args[index]
+        elif args[index] in names:
+            if index + 1 >= len(args):
+                raise ValueError('Missing resource option value')
+            options[names[args[index]]] = args[index + 1]
+            del args[index : index + 2]
+        else:
+            index += 1
+    envnames = {
+        'cpu': 'RESOURCE_UNIVERSAL_CPU_HINT',
+        'memory_mib': 'RESOURCE_UNIVERSAL_RAM_MIB',
+        'gpu_workers': 'RESOURCE_UNIVERSAL_GPU_WORKERS',
+        'vram_mib': 'RESOURCE_UNIVERSAL_VRAM_MIB',
+    }
+    maxima = {
+        'cpu': cpu_count(),
+        'memory_mib': ((1 << 64) - 1) // MIB,
+        'gpu_workers': 64,
+        'vram_mib': ((1 << 64) - 1) // MIB,
+    }
+    for key, value in options.items():
+        integer(value, maxima[key], key, 1)
+    previous = {envnames[k]: os.environ.get(envnames[k]) for k in options}
+    for key, value in options.items():
+        os.environ[envnames[key]] = str(value)
+    try:
+        with _dispatch_lease(tool, args, options):
+            yield
+    finally:
+        for key, value in previous.items():
+            if value is None:
+                os.environ.pop(key, None)
+            else:
+                os.environ[key] = value
+
+
+@contextmanager
+def _dispatch_lease(tool, args, options):
+    options = dict(options)
+    if options.get('cpu') == 'auto':
+        options.pop('cpu')
+    native_parallel = tool == 'native-analysis' and args[:1] in (['analyze'], ['ghidra'])
+    native_control = tool == 'native-analysis' and args[:1] in (
+        [name]
+        for name in (
+            'perf-capture',
+            'perf-gpu-capture',
+            'dxcap-capture',
+            'renderdoc-capture',
+            'runtime-trace',
+            'debug-control',
+            'live-snapshot',
+            'catalog',
+            'workbench',
+            'investigate',
+            'progress',
+            'packet',
+            'finding',
+            'import-findings',
+            'search',
+            'xref',
+        )
+    )
+    if (
+        tool in ('pipeline', 'conversion-batch', 'project', 'catalog')
+        or native_control
+        or (tool == 'maps' and args[:1] == ['deliver'])
+        or any(a in ('--help', 'help') for a in args)
+    ):
+        yield
+        return
+    # Nested modules reuse the parent's CPU claim; GPU backend leases remain explicit.
+    inherited = os.environ.get('RESOURCE_UNIVERSAL_LEASE')
+    with _locked():
+        rows = _read()
+    parent = next((r for r in rows if r['token'] == inherited), None)
+    if parent:
+        # A nested stage may narrow the parent grant, never expand it.
+        old = os.environ.get('RESOURCE_UNIVERSAL_CPU_LIMIT')
+        cap = cpu_count()
+        granted = min(
+            parent['cpu'],
+            integer(old, cap, 'Inherited CPU limit', cap),
+            integer(options.get('cpu'), cap, 'CPU threads', cap),
+        )
+        os.environ['RESOURCE_UNIVERSAL_CPU_LIMIT'] = str(max(1, granted))
+        try:
+            yield
+        finally:
+            if old is None:
+                os.environ.pop('RESOURCE_UNIVERSAL_CPU_LIMIT', None)
+            else:
+                os.environ['RESOURCE_UNIVERSAL_CPU_LIMIT'] = old
+        return
+    hint = os.environ.get('RESOURCE_UNIVERSAL_CPU_HINT', 'auto')
+    flag = {'models': '--workers', 'porting': '--model-workers'}.get(tool)
+    explicit = args[args.index(flag) + 1] if flag and flag in args and args.index(flag) + 1 < len(args) else 'auto'
+    # Metadata/bookkeeping is single-threaded. Reserve parallel CPU capacity
+    # only for routes whose existing backends really own worker pools.
+    # convert-tf2 children inherit this lease, including the material and model pools.
+    parallel_map = tool == 'maps' and args[:1] in (
+        ['convert-tf2'],
+        ['convert-installed'],
+        ['convert-materials'],
+        ['prepare-source-test'],
+        ['plan-models'],
+    )
+    if parallel_map:
+        options.setdefault('independent_cpu', True)
+        # Allow texture-bearing jobs headroom under resolve_execution's 64x estimate.
+        # The adaptive lease still clamps both CPU and RAM to available capacity.
+        options.setdefault('memory_per_cpu_mib', min(1536, max(256, (memory()[0] // MIB // 2 - 256) // cpu_count())))
+    parallel = (
+        parallel_map
+        or tool == 'models'
+        or (tool == 'porting' and args[:1] == ['port'])
+        or (tool == 'retriever' and args[:1] in (['export'], ['validate'], ['efct-report']))
+        or (
+            tool == 'particles'
+            and args[:1] in (['inspect'], ['census'], ['model-events'], ['validate'], ['native-fields'])
+        )
+        or (tool == 'rui' and any(a.endswith('-batch') for a in args[:1]))
+        or (tool == 'native-analysis' and args[:1] == ['bsp-collision'])
+    )
+    if native_parallel:
+
+        def number(flag, default):
+            if flag not in args or args.index(flag) + 1 >= len(args):
+                return default
+            value = args[args.index(flag) + 1]
+            return default if value == '0' else integer(value, 64, flag, default)
+
+        threads = number('--threads', cpu_count()) if args[0] == 'ghidra' else number('--threads-per-worker', 1)
+        workers = 1 if args[0] == 'ghidra' else number('--workers', 0) or min(8, max(1, cpu_count() // threads))
+        options.setdefault('cpu', str(threads * workers))
+        options.setdefault(
+            'memory_mib',
+            (
+                args[args.index('--memory-budget-mib') + 1]
+                if '--memory-budget-mib' in args and args[args.index('--memory-budget-mib') + 1] != '0'
+                else str(min(8192, max(512, memory()[1] // MIB // 2)))
+            ),
+        )
+    requested = explicit if explicit != 'auto' else hint
+    if requested == 'auto' and not parallel:
+        requested = '1'
+    options.setdefault('cpu', requested)
+    options.setdefault('memory_mib', os.environ.get('RESOURCE_UNIVERSAL_RAM_MIB', 'auto'))
+    options.setdefault('gpu_workers', os.environ.get('RESOURCE_UNIVERSAL_GPU_WORKERS', 'auto'))
+    options.setdefault('vram_mib', os.environ.get('RESOURCE_UNIVERSAL_VRAM_MIB', 'auto'))
+    with lease(**options) as granted:
+        keys = (
+            'RESOURCE_UNIVERSAL_CPU_LIMIT',
+            'RESOURCE_UNIVERSAL_RAM_LIMIT_MIB',
+            'RESOURCE_UNIVERSAL_LEASE',
+            'RESOURCE_UNIVERSAL_GPU_WORKERS',
+            'RESOURCE_UNIVERSAL_VRAM_MIB',
+        )
+        old = {key: os.environ.get(key) for key in keys}
+        os.environ['RESOURCE_UNIVERSAL_CPU_LIMIT'] = str(granted['cpu'])
+        os.environ['RESOURCE_UNIVERSAL_LEASE'] = granted['token']
+        os.environ['RESOURCE_UNIVERSAL_RAM_LIMIT_MIB'] = str(max(1, granted['ram'] // MIB))
+        os.environ['RESOURCE_UNIVERSAL_GPU_WORKERS'] = str(options.get('gpu_workers', 'auto'))
+        os.environ['RESOURCE_UNIVERSAL_VRAM_MIB'] = str(options.get('vram_mib', 'auto'))
+        try:
+            yield
+        finally:
+            for key, value in old.items():
+                if value is None:
+                    os.environ.pop(key, None)
+                else:
+                    os.environ[key] = value

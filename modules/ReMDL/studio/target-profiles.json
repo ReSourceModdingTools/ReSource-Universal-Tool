@@ -1,0 +1,15 @@
+{
+  "schema": "resource-studio-targets-v1",
+  "meaning": "ReMDL --target values and the native asset types each one can emit through --outputs (mirrors the target and outputs validation in modules/ReMDL/studio/source/Program.cs). universal_worker.py copies this into the catalog's target field; the ReMDL page builds its target and output toggles from it.",
+  "defaultTarget": "apex-s3",
+  "targets": [
+    {"id": "tf2", "label": "Titanfall 2", "title": "Titanfall 2 (R2)", "outputs": []},
+    {"id": "apex-s3", "label": "Apex Season 3", "title": "Apex Legends (R5) - Season 3", "outputs": ["rmdl", "rrig", "rseq"]},
+    {"id": "both", "label": "Both", "title": "Both games", "outputs": ["rmdl", "rrig", "rseq"]}
+  ],
+  "outputs": [
+    {"id": "rmdl", "label": "RMDL", "default": true},
+    {"id": "rrig", "label": "RRIG", "default": false},
+    {"id": "rseq", "label": "RSEQ", "default": false}
+  ]
+}

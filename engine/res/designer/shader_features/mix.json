@@ -1,0 +1,53 @@
+{
+  "schema": "resource-shader-feature-v1",
+  "id": "mix",
+  "label": "Mix",
+  "category": "Blend",
+  "description": "Linear interpolation between two values.",
+  "params": [],
+  "inputs": [
+    {
+      "name": "a",
+      "type": "float4",
+      "default": [
+        0,
+        0,
+        0,
+        1
+      ]
+    },
+    {
+      "name": "b",
+      "type": "float4",
+      "default": [
+        1,
+        1,
+        1,
+        1
+      ]
+    },
+    {
+      "name": "t",
+      "type": "float",
+      "default": [
+        0.5
+      ]
+    }
+  ],
+  "outputs": [
+    {
+      "name": "color",
+      "type": "float4"
+    },
+    {
+      "name": "rgb",
+      "type": "float3"
+    },
+    {
+      "name": "value",
+      "type": "float"
+    }
+  ],
+  "textures": [],
+  "hlsl": "mix.hlsl"
+}

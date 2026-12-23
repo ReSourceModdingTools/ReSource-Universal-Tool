@@ -1,0 +1,58 @@
+#pragma once
+#include "foundation/core.hpp"
+#include <array>
+
+namespace rsr
+{
+struct ChainInputIdentity
+{
+    fs::path path;
+    std::uint64_t stored_bytes = 0, expanded_bytes = 0;
+    std::string sha256, encoding;
+    std::array<std::uint8_t, 128> source_header{};
+};
+struct ChainStreamReference
+{
+    std::string reference;
+    fs::path path;
+    std::size_t handle = 0;
+    bool optional = false;
+};
+struct RpakChain
+{
+    Bytes image; // owned normalized standalone image, never runtime-relocated
+    fs::path selected_path;
+    std::string family;
+    std::vector<ChainInputIdentity> inputs; // selected top first, then its declared dependency order
+    std::vector<std::string> mandatory_streams, optional_streams;
+    std::vector<ChainStreamReference> streams; // preserves handles and duplicate references
+    std::string normalized_sha256;
+    std::size_t operations = 0, source_consumed = 0, replacement_consumed = 0;
+};
+// Shared only by readers in one directory scan. The digest also authenticates
+// the chain receipt, so file replacements cannot reuse an old decode.
+class ChainDecodeCache
+{
+    struct Impl;
+    std::shared_ptr<Impl> impl;
+
+  public:
+    explicit ChainDecodeCache(std::uint64_t budget);
+    std::shared_ptr<const Bytes> decode(const std::string &, const Bytes &);
+};
+struct ChainDecodeScope
+{
+    explicit ChainDecodeScope(ChainDecodeCache &);
+    ~ChainDecodeScope();
+    ChainDecodeCache *previous;
+};
+// The complete asset table lives in the top patch, before the page commands.
+std::vector<std::uint64_t> patch_asset_guids(const Bytes &top);
+// Accepts native v7/v8 patch sources; produces a normalized v8 logical image.
+RpakChain reconstruct_rpak_chain(const fs::path &top_path, Bytes top_bytes = {});
+void verify_rpak_chain_sources(const RpakChain &chain);
+// Serialize the normalized image in its original engine container version.
+Bytes serialize_flattened_rpak_chain(const RpakChain &chain);
+fs::path save_flattened_rpak_chain(const RpakChain &chain, const fs::path &output_directory);
+void test_rpak_chain();
+}

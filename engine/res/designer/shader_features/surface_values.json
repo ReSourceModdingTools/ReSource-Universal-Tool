@@ -1,0 +1,91 @@
+{
+  "schema": "resource-shader-feature-v1",
+  "id": "surface_values",
+  "label": "Surface values",
+  "category": "Surface",
+  "description": "Constant gloss, specular, ambient occlusion and opacity.",
+  "params": [
+    {
+      "name": "gloss",
+      "type": "float",
+      "default": [
+        0.5
+      ],
+      "label": "Gloss",
+      "ui": "slider",
+      "min": [
+        0
+      ],
+      "max": [
+        1
+      ]
+    },
+    {
+      "name": "specular",
+      "type": "color3",
+      "default": [
+        0.04,
+        0.04,
+        0.04
+      ],
+      "label": "Specular",
+      "ui": "color",
+      "min": [
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "name": "ao",
+      "type": "float",
+      "default": [
+        1
+      ],
+      "label": "Ambient occlusion",
+      "ui": "slider",
+      "min": [
+        0
+      ],
+      "max": [
+        1
+      ]
+    },
+    {
+      "name": "opacity",
+      "type": "float",
+      "default": [
+        1
+      ],
+      "label": "Opacity",
+      "ui": "slider",
+      "min": [
+        0
+      ],
+      "max": [
+        1
+      ]
+    }
+  ],
+  "inputs": [],
+  "outputs": [
+    {
+      "name": "gloss",
+      "type": "float"
+    },
+    {
+      "name": "specular",
+      "type": "float3"
+    },
+    {
+      "name": "ao",
+      "type": "float"
+    },
+    {
+      "name": "opacity",
+      "type": "float"
+    }
+  ],
+  "textures": [],
+  "hlsl": "surface_values.hlsl"
+}

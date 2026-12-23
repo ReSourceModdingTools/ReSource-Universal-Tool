@@ -1,0 +1,47 @@
+{
+  "schema": "resource-shader-feature-v1",
+  "id": "vertex_color",
+  "label": "Vertex colour",
+  "category": "Vertex",
+  "description": "Mesh vertex colour.",
+  "params": [
+    {
+      "name": "strength",
+      "type": "float",
+      "default": [
+        1
+      ],
+      "label": "Strength",
+      "ui": "slider",
+      "min": [
+        0
+      ],
+      "max": [
+        1
+      ]
+    }
+  ],
+  "inputs": [
+    {
+      "name": "color",
+      "type": "float4",
+      "default": "input.vertexColor"
+    }
+  ],
+  "outputs": [
+    {
+      "name": "color",
+      "type": "float4"
+    },
+    {
+      "name": "rgb",
+      "type": "float3"
+    },
+    {
+      "name": "alpha",
+      "type": "float"
+    }
+  ],
+  "textures": [],
+  "hlsl": "vertex_color.hlsl"
+}

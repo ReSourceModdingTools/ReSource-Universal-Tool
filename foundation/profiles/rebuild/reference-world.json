@@ -1,0 +1,48 @@
+{
+ "schema": "resource-reference-world-v1",
+ "maps": ["mp_rr_desertlands_64k_x_64k", "mp_rr_canyonlands_64k_x_64k", "mp_rr_tropic_island", "mp_rr_olympus"],
+ "shared_packages": "common",
+ "materials": {
+  "walls": ["world/walls/lobby_basic_wall_blue_01", "world/wood/wood_planks_01", "world/haven/metal/metal_panel_polished_orange_01", "world/sleek_city/sleek_city_interior_wall_travertine_red_01", "world/metal/metal_corrugated_wall_white_01", "world/walls/wall_green_dirty_plaster_01", "models/mendoko/interior/white_floor_tile_mendoko/white_floor_tile_mendoko", "world/floors/tile_tech_orange_01", "world/walls/lobby_basic_wall_yellow_01", "world/metal/metal_panel_blue", "world/wood/wood_bamboo_tan_solid", "world/walls/wall_paint_red_02", "world/timeshift/marble/ts_marble_floor02", "world/metal/diamond_plate_dirty_02", "world/walls/store_indented_wall_blue_01", "world/floors/cafeteria_floor_01", "world/wood/wood_plywood_tight_grain_saturated", "world/haven/metal/metal_panel_polished_red_01", "world/floors/marble_tile", "world/walls/lobby_basic_wall_green_01", "world/sleek_city/sleek_city_interior_wall_travertine_yellow_01", "world/metal/metal_corrugated_wall_blue_01", "world/floors/hospital_rubber_flooring_01", "world/walls/lobby_basic_wall_red_01", "world/wood/wood_planks_02_grey", "world/floors/tile_tech_yellow_01", "world/metal/metal_corrugat_panels_yell", "world/walls/building_walls_white_polished", "world/firstgen/firstgen_floor_128x128_linoleum_red", "world/haven/metal/metal_panel_polished_blue", "world/ola/sewers_wall_01_orange", "world/sleek_city/sleek_city_flat_marble_wall_01"],
+  "grounds": ["world/stone/rock_white_chalk_tile_01", "world/sand/sand_desert_02_wld", "world/mud/canyonlands_mud_01_ws", "world/grass/grass_03", "world/thunderdome/sedimentary_red_rock_wall_01", "world/snow/desertlands_snow_02_wld_to_desertlands_snow_04_wld_bm", "world/stone/desertlands_sulfur_02_wld", "world/lava_land/obsidian_01", "world/thunderdome/thunderdome_gravel_ash_02", "world/dirt/icelandic_dirt_02_wld_icelandic_dirt_01_wld_bm", "world/moss/icelandic_moss_01_wld_icelandic_dirt_01_wld_bm", "world/dirt/mud_01_to_mud_02_bm"],
+  "structure": ["concrete", "concrete_block", "plaster", "tile", "metal"],
+  "layers": ["grass", "dirt", "rock", "sand", "gravel", "mud", "snow", "asphalt", "concrete"],
+  "layer_count": 4,
+  "contrast": 25,
+  "gloss": ["metal", "metalpanel", "tile", "glass", "plastic", "plaster", "concrete", "asphalt", "wood"]
+ },
+ "sculpted_wall": {"cell": 4},
+ "building": {
+  "folder": "mdl/desertlands/", "base": "_base", "floor": "_slice", "crown": "_top",
+  "floors": 6, "size": 1200
+ },
+ "grass": {"folder": "mdl/foliage/", "any": ["grass"], "none": ["anim", "burnt", "dead", "flower"], "count": 12, "size": 768, "varied": true},
+ "meadows": [
+  {"name": "Mixed meadow", "folder": "mdl/foliage/", "any": ["grass", "fern", "flower", "bush", "shrub", "plant_"], "none": ["anim", "burnt", "dead", "wall", "hanging", "lilypad", "pot"], "count": 16, "size": 1024, "varied": true},
+  {"name": "Ferns", "folder": "mdl/foliage/", "any": ["fern"], "none": ["anim", "burnt", "dead"], "count": 5, "size": 768, "varied": true},
+  {"name": "Flowers", "folder": "mdl/foliage/", "any": ["flower"], "none": ["anim", "burnt", "dead", "wall"], "count": 3, "size": 768, "varied": true},
+  {"name": "Bushes and shrubs", "folder": "mdl/foliage/", "any": ["bush", "shrub"], "none": ["anim", "burnt", "dead"], "count": 5, "size": 1024, "varied": true}
+ ],
+ "trees": {
+  "meaning": "Trees with a full crown of cut out leaves, deepest first: rows of about the same depth pack closest. width, depth: size of the drawn model seen from above, in whole units; a model that is wider is refused. A model no installed package holds is left out.",
+  "models": [
+   {"model": "mdl/foliage/tree_green_forest_01.rmdl", "width": 832, "depth": 810},
+   {"model": "mdl/foliage/tree_banyan_thin_swamp_light_01.rmdl", "width": 525, "depth": 737},
+   {"model": "mdl/foliage/tree_kapok_small_01.rmdl", "width": 424, "depth": 497},
+   {"model": "mdl/foliage/tree_bamboo_clump_01.rmdl", "width": 594, "depth": 443},
+   {"model": "mdl/foliage/tree_cherry_blossom_large_01.rmdl", "width": 442, "depth": 359},
+   {"model": "mdl/foliage/tree_cherry_blossom_large_01_anim.rmdl", "width": 442, "depth": 359},
+   {"model": "mdl/foliage/tree_green_forest_med_01.rmdl", "width": 321, "depth": 309},
+   {"model": "mdl/foliage/tree_palm_01.rmdl", "width": 313, "depth": 285},
+   {"model": "mdl/foliage/tree_fir_large_01.rmdl", "width": 249, "depth": 255},
+   {"model": "mdl/foliage/tree_thin_forest_01.rmdl", "width": 337, "depth": 252},
+   {"model": "mdl/foliage/tree_fir_large_03.rmdl", "width": 254, "depth": 250}
+  ]
+ },
+ "litter": [
+  {"name": "Rubbish bags", "folder": "mdl/garbage/", "any": ["garbage_bag"], "none": ["animated"], "count": 4, "size": 512},
+  {"name": "Bins", "folder": "mdl/garbage/", "any": ["trash_can", "trash_bin", "dumpster"], "none": ["animated"], "count": 4, "size": 768},
+  {"name": "Boxes and debris", "folder": "mdl/garbage/", "any": ["debris", "box"], "none": ["animated", "trap"], "count": 4, "size": 768},
+  {"name": "Trash piles", "folder": "mdl/", "any": ["ground_pile_trash", "trash_pile"], "none": ["animated"], "count": 4, "size": 1024}
+ ]
+}

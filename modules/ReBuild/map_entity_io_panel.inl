@@ -1,0 +1,243 @@
+// Inside the map editor's namespace. Use the existing Place and Details panes.
+// Picking a class (or typing one and pressing Enter) arms the cursor hologram at once: click places, Shift keeps
+// placing, Esc cancels. Script and logic classes carry no model, so the picker lists them by name.
+void place_script_entity(State &s)
+{
+    if (!ImGui::CollapsingHeader("Script and logic entities"))
+        return;
+    auto valid = [](const std::string &name) {
+        const auto *cls = rb_find_entity_s3(name);
+        return !name.empty() && entity_io::script_class(cls ? cls->classname : std::string_view(name)) &&
+               name.size() <= 255 && name.back() != '_' &&
+               name.find_first_not_of("abcdefghijklmnopqrstuvwxyz0123456789_ABCDEFGHIJKLMNOPQRSTUVWXYZ") ==
+                   name.npos;
+    };
+    auto arm = [&s](const std::string &name) {
+        Entity e;
+        e.set_property("classname", name);
+        arm_entity_placement(s, std::move(e));
+    };
+    ImGui::SetNextItemWidth(-1);
+    if (ImGui::InputTextWithHint("##io-class", "Type a class name, Enter places", &s.io_class,
+                                 ImGuiInputTextFlags_EnterReturnsTrue) &&
+        valid(s.io_class))
+        arm(s.io_class);
+    if (ImGui::BeginCombo("##io-factory", "Pick a class"))
+    {
+        std::vector<std::string_view> names;
+        for (const auto &cls : rb_entity_schema_s3())
+            if (entity_io::script_class(cls.classname))
+                names.push_back(cls.classname);
+        draw_entity_class_groups(
+            group_entity_classes(names), false, s.io_class, [](const EntityClassRow &) { return true; },
+            [&](const EntityClassRow &row) {
+                const std::string name(row.classname);
+                if (ImGui::Selectable(row.label.c_str(), s.io_class == row.classname))
+                {
+                    s.io_class = name;
+                    arm(name);
+                }
+                ImGui::SetItemTooltip("%.*s", int(row.classname.size()), row.classname.data());
+                place_drag_source(s, name.c_str(), [&] {
+                    s.io_class = name;
+                    arm(name);
+                });
+            });
+        ImGui::EndCombo();
+    }
+    const auto &name = s.io_class;
+    if (const auto *cls = rb_find_entity_s3(name))
+    {
+        if (const auto about = rb_entity_description_s3(cls->classname); !about.empty())
+            ImGui::TextWrapped("%s", std::string(about).c_str());
+    }
+    else if (!name.empty())
+        ImGui::TextDisabled("Not a known class");
+}
+
+#include "map_entity_io_choices.inl"
+
+bool draw_entity_io(State &s, const Entity &e)
+{
+    const bool io_open = ImGui::CollapsingHeader("Connections");
+    const auto *factory = rb_find_entity_s3(e.property("classname"));
+    if (factory)
+        inspector_tip(("S3 factory " + std::string(factory->native_class)).c_str());
+    else
+        inspector_tip(io_extra_evidence(e.property("classname")));
+    if (!io_open)
+        return false;
+    auto &p = s.io_panel;
+    if (p.owner != e.id || p.revision != s.editor.revision())
+    {
+        p = {};
+        p.owner = e.id;
+        p.revision = s.editor.revision();
+    }
+    ImGui::PushID("entity-io");
+    const auto field = [](const char *label, std::string &value) {
+        inspector_label(label);
+        ImGui::SetNextItemWidth(-1);
+        ImGui::PushID(label);
+        ImGui::InputText("##field", &value);
+        ImGui::PopID();
+    };
+    if (ImGui::TreeNode("S3 reference"))
+    {
+        for (const auto &cls : rb_entity_schema_s3())
+        {
+            if (!ImGui::TreeNode(cls.classname.data()))
+                continue;
+            for (const auto &port : cls.fields)
+            {
+                if (port.is_input() || port.is_output())
+                    ImGui::TextWrapped("%s   %s (%s)", port.is_input() ? "Input" : "Output", port.name.data(),
+                                       port.declared_by.data());
+            }
+            ImGui::TreePop();
+        }
+        ImGui::TreePop();
+    }
+    bool edited = io_partition_choice(s, e);
+    if (!edited && ImGui::TreeNode("Add property"))
+    {
+        field("Key", p.key);
+        field("Value", p.value);
+        if (ImGui::Button("Apply property"))
+        {
+            if (p.key.empty() || p.key.starts_with('*') || p.key.starts_with("_resource_") || p.key == "classname" ||
+                audio_output_key(p.key) || !entity_io::plain(p.key) || !entity_io::plain(p.value))
+            {
+                p.error = "Use an ordinary property key and plain text. Edit outputs below.";
+            }
+            else if (!(edited = s.editor.set_entity_property(e.id, p.key, p.value)))
+            {
+                p.error = "Property unchanged or invalid.";
+            }
+        }
+        ImGui::TreePop();
+    }
+    if (!edited && ImGui::TreeNode("Incoming"))
+    {
+        const auto target = e.property("targetname");
+        int matches = 0;
+        if (!target.empty())
+            for (const auto &source : s.editor.document().entities)
+            {
+                for (std::size_t row = 0; row < source.properties.size(); ++row)
+                {
+                    const auto &[key, value] = source.properties[row];
+                    if (!audio_output_key(key))
+                        continue;
+                    entity_io::Connection action;
+                    if (!entity_io::decode(key, value, action) || action.target != target)
+                        continue;
+                    ++matches;
+                    ImGui::TextWrapped("%s %s (#%llu)  %s -> %s (%s)", source.property("classname").c_str(),
+                                       source.property("targetname").c_str(),
+                                       static_cast<unsigned long long>(source.id), key.c_str(), action.input.c_str(),
+                                       action.parameter.c_str());
+                    ImGui::PushID(matches);
+                    const bool open = ImGui::SmallButton("Edit at source");
+                    ImGui::PopID();
+                    if (open)
+                    {
+                        p = {};
+                        p.owner = source.id;
+                        p.revision = s.editor.revision();
+                        p.index = row;
+                        p.draft = std::move(action);
+                        s.editor.select(source.id);
+                        ImGui::TreePop();
+                        ImGui::PopID();
+                        return true;
+                    }
+                }
+            }
+        if (!matches)
+            ImGui::TextDisabled("%s", target.empty() ? "Set targetname first." : "No exact matches.");
+        ImGui::TreePop();
+    }
+    if (!edited)
+    {
+        for (std::size_t i = 0; i < e.properties.size(); ++i)
+        {
+            const auto &[key, value] = e.properties[i];
+            if (!audio_output_key(key))
+                continue;
+            ImGui::PushID(static_cast<int>(i));
+            entity_io::Connection action;
+            if (entity_io::decode(key, value, action))
+            {
+                const auto line = key + "  " + action.target + "  " + action.input;
+                if (ImGui::Selectable(line.c_str(), p.index == i))
+                {
+                    p.index = i;
+                    p.draft = std::move(action);
+                    p.error.clear();
+                }
+                inspector_tip("Click to edit. Right-click to remove.");
+            }
+            else
+            {
+                ImGui::TextDisabled("%s", key.c_str());
+                inspector_tip("Has extra fields. Use Advanced to edit. Right-click to remove.");
+            }
+            if (ImGui::BeginPopupContextItem("connection-menu"))
+            {
+                if (ImGui::MenuItem("Remove"))
+                    edited = s.editor.edit_output(e.id, i, {}, {});
+                ImGui::EndPopup();
+            }
+            ImGui::PopID();
+            if (edited)
+                break;
+        }
+    }
+    if (!edited)
+    {
+        auto &c = p.draft;
+        field("Output", c.output);
+        if (factory)
+            io_ports(*factory, true, c.output);
+        field("Target", c.target);
+        if (ImGui::BeginCombo("##target-list", "Choose named entity"))
+        {
+            int row = 0;
+            for (const auto &candidate : s.editor.document().entities)
+            {
+                const auto name = candidate.property("targetname");
+                if (name.empty())
+                    continue;
+                ImGui::PushID(row++);
+                if (ImGui::Selectable(name.c_str(), name == c.target))
+                    c.target = name;
+                ImGui::PopID();
+            }
+            ImGui::EndCombo();
+        }
+        field("Input", c.input);
+        io_inputs(s, e, c);
+        field("Parameter", c.parameter);
+        field("Delay", c.delay);
+        field("Fire count (-1 unlimited)", c.times);
+        if (ImGui::Button(p.index == p.append ? "Add connection" : "Update connection"))
+        {
+            std::string value;
+            if (entity_io::encode(c, value, p.error))
+            {
+                edited = s.editor.edit_output(e.id, p.index, c.output, std::move(value));
+                if (!edited)
+                    p.error = "Connection unchanged or rejected.";
+            }
+        }
+        if (ImGui::Button("Clear draft"))
+            p = {};
+    }
+    if (!p.error.empty())
+        ImGui::TextWrapped("%s", p.error.c_str());
+    ImGui::PopID();
+    if (edited)
+        changed(s);
+    return edited;
+}

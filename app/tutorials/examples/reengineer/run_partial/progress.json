@@ -1,0 +1,17 @@
+{
+  "runStatus": "partial",
+  "knownFunctions": 8,
+  "recoveredBodies": 6,
+  "findings": 0,
+  "staleFindings": 0,
+  "jobs": [
+    {
+      "binary": "lantern.exe",
+      "status": "complete"
+    },
+    {
+      "binary": "lantern_lights.dll",
+      "status": "failed"
+    }
+  ]
+}

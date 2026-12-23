@@ -1,0 +1,19 @@
+{
+  "schema": "resource-shader-family-v1",
+  "id": "unlit_skinned",
+  "label": "Unlit (skinned)",
+  "material_type": "sknp",
+  "skeleton": "pixel.hlsl",
+  "defines": {},
+  "vertex": "../../../../../modules/porting/shader_tool/converter-prototype/skinned-color-validation/skinned-color-vs.hlsl",
+  "vertex_defines": {
+    "RESOURCE_SKIN_VARIABLE_WEIGHTS": "1",
+    "RESOURCE_SKIN_UNLIT": "1"
+  },
+  "reference_hint": "uberUnlitSamp2222_skn",
+  "surface_outputs": [
+    "albedo",
+    "ao",
+    "emissive"
+  ]
+}

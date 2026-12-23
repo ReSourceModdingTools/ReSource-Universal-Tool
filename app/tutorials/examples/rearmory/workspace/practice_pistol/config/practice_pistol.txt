@@ -1,0 +1,17 @@
+// Second practice weapon for the ReArmory tutorials. Everything here was written for RUT.
+WeaponData
+{
+	"printname" "Practice Pistol"
+	"weaponClass" "human"
+	"weaponType" "pistol"
+	"fire_mode" "semi-auto"
+	"damage_near_value" "35"
+	"damage_far_value" "22"
+	"damage_near_distance" "600"
+	"damage_far_distance" "1500"
+	"damage_headshot_scale" "2.0"
+	"ammo_clip_size" "10"
+	"fire_rate" "4.5"
+	"reload_time" "1.6"
+	"zoom_time_in" "0.15"
+}

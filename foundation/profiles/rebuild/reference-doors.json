@@ -1,0 +1,143 @@
+{
+ "schema": "resource-reference-doors-v1",
+ "meaning": "Door exhibits of the reference map. preset names a row of gameplay-presets.json by label. travel says where the closed door goes when it opens: swing (into the paths), sides (into the wall, shared by that many panels) or up (into the header). notes are keyed by the role of each created object.",
+ "section": "special",
+ "measures": {
+  "wall_width": 48,
+  "header_height": 32,
+  "wall_cover": 4,
+  "clearance": 1,
+  
+  "room_depth": 160,
+  "room_wall": 16,
+  "pedestal_size": 24,
+  "pedestal_height": 36,
+  "panel_height": 54
+ },
+ "hulls_meaning": "Model hull (min, max) read from the installed models; used only to reserve floor space before the packages are read. The frames are built from the hull read at run time.",
+ "hulls": {
+  "mdl/door/canyonlands_door_single_02.rmdl": [-4, -4, 0, 4, 60, 104],
+  "mdl/door/door_104x64x8_elevatorstyle01_right_animated.rmdl": [-4.3, 0, -1.1, 4.3, 64.2, 105],
+  "mdl/door/door_256x256x8_elevatorstyle02_animated.rmdl": [-7.9, -128, -0.9, 7.9, 128, 256.8],
+  "mdl/door/door_canyonlands_large_01_animated.rmdl": [-18.8, -92.5, -6, 33.9, 92.5, 192],
+  "mdl/door/door_104x64x8_generic_left_animated.rmdl": [-4.1, -64.2, 0, 4.1, 0, 104],
+  "mdl/props/global_access_panel_button/global_access_panel_button_wall.rmdl": [-5.9, -2.3, -10.4, 6.3, 0.3, 10.5],
+  "mdl/props/loot_bin/loot_bin_01_animated.rmdl": [-32.4, -79.1, -0.5, 36, 79.1, 64.4]
+ },
+ "exhibits": [
+  {
+   "name": "Single door",
+   "preset": "Single door",
+   "travel": "swing",
+   "note": "A normal hinged door. Press use to open or close it. A player standing against it blocks it, and a kick or an explosion breaks it. To make one: Gameplay, Single door, placed at the hinge.",
+   "notes": {
+    "door": "prop_door, the game's own hinged door. Its origin is the hinge, so place it at the edge of the opening and turn it so the panel fills the gap.",
+    "frame": "The wall around the door is 3 brushes sized from the door model with a small gap. Do the same in your map: measure the closed door, then leave that opening in the wall."
+   }
+  },
+  {
+   "name": "Double door",
+   "preset": "Linked double door",
+   "travel": "swing",
+   "note": "2 hinged doors linked together, so using 1 opens both. Each side can be blocked or broken like a single door. To make one: Gameplay, Linked double door, placed at the middle of the opening.",
+   "notes": {
+    "door": "Left half of the pair. link_to_guid_0 names the other half. Keep both links when you copy the pair.",
+    "door2": "Right half of the pair, turned to face the left half.",
+    "frame": "The wall around the door is 3 brushes sized from the door model with a small gap. Do the same in your map: measure the closed door, then leave that opening in the wall."
+   }
+  },
+  {
+   "name": "Sliding door",
+   "preset": "Survival sliding door",
+   "travel": "sides",
+   "panels": 1,
+   "note": "Slides sideways when used. Explosions can destroy it. Link a trigger to it if it should open when a player walks up. To make one: Gameplay, Survival sliding door.",
+   "notes": {
+    "door": "prop_dynamic with script_name survival_door_sliding. The game script plays its open and close animations and switches its collision.",
+    "frame": "The wall is wide enough on both sides to hide the panel when it slides open. Leave at least the panel width beside the opening in your map."
+   }
+  },
+  {
+   "name": "Large sideways door",
+   "preset": "Survival plain door",
+   "travel": "sides",
+   "panels": 2,
+   "note": "A large door whose 2 panels part to the sides when used. It cannot be broken. To make one: Gameplay, Survival plain door.",
+   "notes": {
+    "door": "prop_dynamic with script_name survival_door_plain. Its origin is the bottom centre of the opening. Any model with open and close animations works.",
+    "frame": "Each side of the wall hides 1 panel, which is half the opening."
+   }
+  },
+  {
+   "name": "Large vertical door",
+   "preset": "Survival vertical door",
+   "travel": "up",
+   "note": "A garage style door that lifts upward when used. It cannot be broken. To make one: Gameplay, Survival vertical door.",
+   "notes": {
+    "door": "prop_dynamic with script_name survival_door_plain and a model whose panel moves up. Its origin is the bottom centre of the opening.",
+    "frame": "The wall above the opening is as tall as the door, so the raised panel stays hidden."
+   }
+  },
+  {
+   "name": "Replaced model door",
+   "preset": "Survival model door",
+   "model": "mdl/door/door_104x64x8_generic_left_animated.rmdl",
+   "travel": "swing",
+   "needs_model_name": true,
+   "note": "An older door marker. At load the game swaps it for the normal hinged door, chosen by the model on the marker. Use the single or double door in new maps.",
+   "notes": {
+    "door": "prop_dynamic with script_name survival_door_model. The script reads the model name, so the model must keep its shipped name.",
+    "frame": "The wall around the door is 3 brushes sized from the door model with a small gap. Do the same in your map: measure the closed door, then leave that opening in the wall."
+   }
+  },
+  {
+   "name": "Legend lab door",
+   "preset": "Legend lab door",
+   "travel": "swing",
+   "wall_panel": "Legend lab panel",
+   "note": "A locked door that only Caustic or Wattson can open, from the panel on the wall. It opens once and stays unlocked for that match. To make one: place a Legend lab door and a Legend lab panel.",
+   "notes": {
+    "door": "prop_door with script_name CausticLabDoor. It starts locked and cannot be broken.",
+    "panel": "prop_dynamic with script_name CausticLabAccess. It opens every lab door on the map, so no link is needed.",
+    "frame": "The wall around the door is 3 brushes sized from the door model with a small gap. Do the same in your map: measure the closed door, then leave that opening in the wall."
+   }
+  },
+  {
+   "name": "Loot vault and key",
+   "preset": "Linked loot vault",
+   "travel": "swing",
+   "room_item": "Survival loot bin",
+   "key": "Vault key",
+   "note": "A locked vault. Take the key from the pedestal, then hold use on the panel between the doors. The vault locks again and a new key appears after a short wait, so you can repeat it. To make one: place a Linked loot vault, then a Vault key.",
+   "notes": {
+    "door": "Left vault door, script_name LootVaultDoor. It cannot be used or broken and opens only from the panel.",
+    "door2": "Right vault door, script_name LootVaultDoorRight.",
+    "panel": "Vault panel, script_name LootVaultPanel. The game binds it to the vault doors near it when the map loads. Keep each vault well away from the next so no door is near 2 panels.",
+    "key": "Vault key marker. rut_key_respawn is the wait in seconds before a new key appears. rut_vault_reset is how long the nearest vault stays open before it locks again. Set either to 0 to turn it off.",
+    "pedestal": "A plain brush that holds the key where players can see it.",
+    "room_item": "A loot bin as the reward. Put any loot or props inside your vault.",
+    "light": "Lights the closed room, which gets no sky light.",
+    "room": "The vault room is plain brushes behind the doors.",
+    "frame": "The wall around the door is 3 brushes sized from the door model with a small gap. Do the same in your map: measure the closed door, then leave that opening in the wall."
+   }
+  }
+ ],
+ "unsupported": [
+  {
+   "type": "Script door (script_door)",
+   "reason": "_script_movers.gnut accepts 13 door models and none of them is in the installed packages."
+  },
+  {
+   "type": "Blockable script door (survival_door_blockable)",
+   "reason": "No spawn callback exists for that name. The normal hinged door already blocks and breaks."
+  },
+  {
+   "type": "Ship vault door",
+   "reason": "The game attaches every vault door on the map to the ship vault panel, so it cannot share a map with a loot vault, and its door model is not in the installed packages."
+  },
+  {
+   "type": "Explosive hold door",
+   "reason": "Its container, panel and door models are not in the installed packages."
+  }
+ ]
+}

@@ -1,0 +1,6 @@
+{
+  "paths": ["tutorial/", ""],
+  "materials": [
+    { "name": "tutorial/crate", "guid": "0x0000000000000001", "type": 4 }
+  ]
+}

@@ -1,0 +1,44 @@
+{
+  "schema": "resource-shader-feature-v1",
+  "id": "mask_map",
+  "label": "Mask texture",
+  "category": "Texture",
+  "description": "Reads one channel of a texture as a mask.",
+  "params": [
+    {
+      "name": "channel",
+      "type": "int",
+      "default": [
+        0
+      ],
+      "label": "Channel",
+      "ui": "enum",
+      "options": [
+        "Red",
+        "Green",
+        "Blue",
+        "Alpha"
+      ]
+    }
+  ],
+  "inputs": [
+    {
+      "name": "uv",
+      "type": "float2",
+      "default": "input.uv0"
+    }
+  ],
+  "outputs": [
+    {
+      "name": "mask",
+      "type": "float"
+    }
+  ],
+  "textures": [
+    {
+      "name": "map",
+      "role": "maskTexture"
+    }
+  ],
+  "hlsl": "mask_map.hlsl"
+}

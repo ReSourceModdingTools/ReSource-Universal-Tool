@@ -1,0 +1,51 @@
+{
+  "name": "tutorial_pack",
+  "version": 8,
+  "keepDevOnly": true,
+  "assetsDir": "assets",
+  "outputDir": ".",
+  "files": [
+    {
+      "_type": "txtr",
+      "_path": "texture/tutorial/crate_col.rpak",
+      "$disableStreaming": true
+    },
+    {
+      "_type": "txtr",
+      "_path": "texture/tutorial/crate_nml.rpak",
+      "$disableStreaming": true
+    },
+    {
+      "_type": "txtr",
+      "_path": "texture/tutorial/plate_col.rpak"
+    },
+    {
+      "_type": "txtr",
+      "_path": "texture/tutorial/plate_nml.rpak"
+    },
+    {
+      "_type": "txtr",
+      "_path": "texture/tutorial/plate_gls.rpak"
+    },
+    {
+      "_type": "txtr",
+      "_path": "texture/tutorial/plate_spc.rpak"
+    },
+    {
+      "_type": "txtr",
+      "_path": "texture/tutorial/plate_ao.rpak"
+    },
+    {
+      "_type": "shds",
+      "_path": "shaderset/tutorial/plate.rpak"
+    },
+    {
+      "_type": "matl",
+      "_path": "material/tutorial/plate.rpak"
+    },
+    {
+      "_type": "dtbl",
+      "_path": "datatable/tutorial/supplies.rpak"
+    }
+  ]
+}

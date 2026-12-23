@@ -1,0 +1,1230 @@
+{
+ "schema": "resource-efct-s3-container-schema-v1",
+ "source": "Generated from the S3 container field layout; defaults are per-field corpus modes over effects.rpak (43071 elements, 557177 records) via RUT efct-export. Pointer/count/padding/GUID/descriptor fields are writer-owned (editable=false). Kinds: float,int,uint,bool,vec3,rgba8,string,pad,guid,pointer.",
+ "elementHeaderBytes": 320,
+ "elementStride": 416,
+ "prefixBytes": {
+  "initializers": 112,
+  "operators": 96,
+  "renderers": 160,
+  "emitters": 96,
+  "forces": 96,
+  "constraints": 96
+ },
+ "headerFields": [
+  {
+   "name": "name",
+   "offset": 0,
+   "size": 8,
+   "kind": "string",
+   "editable": true,
+   "meaning": "Element/system name. Hashed into the definition name dictionary (FUN_140b1c900) and copied to def+0x1E8 with strlen+1.",
+   "observed": "",
+   "default": ""
+  },
+  {
+   "name": "guid",
+   "offset": 8,
+   "size": 16,
+   "kind": "guid",
+   "editable": false,
+   "meaning": "Element GUID; copied to def+0xD0..0xDF. Used to find GUID-addressed definitions (mgr list +0x88, compare def+0xD0/0xD8) and by child links whose target has +0x30 set.",
+   "observed": "",
+   "default": null
+  },
+  {
+   "name": "children",
+   "offset": 24,
+   "size": 8,
+   "kind": "pointer",
+   "editable": false,
+   "meaning": "Array of 12-byte child link records (see childLink table).",
+   "observed": "",
+   "default": null
+  },
+  {
+   "name": "scripts",
+   "offset": 32,
+   "size": 8,
+   "kind": "pointer",
+   "editable": false,
+   "meaning": "Array of char* (each copied with max 0x104 chars) into def+0x2E8 entries of 0x115 bytes {16 B zeroed, char path[0x104], u8 flag}. When +0x131 is set, collection init collects entries with flag==0 and registers them via FUN_140aa8500 -> handle col+0x1B0 (script system queue DAT_14d4e6d50; stop/endcap events posted in FUN_140b18df0/FUN_140b19080). Name inferred from RUT root attrs 'scripts'/'scripted' + particle_script_* convars.",
+   "observed": "always null in corpus",
+   "default": null
+  },
+  {
+   "name": "childCount",
+   "offset": 40,
+   "size": 4,
+   "kind": "uint",
+   "editable": false,
+   "meaning": "Number of child link records at +0x18 (def+0x2E0).",
+   "observed": "0..31; 5611 elements nonzero",
+   "default": null
+  },
+  {
+   "name": "scriptCount",
+   "offset": 44,
+   "size": 4,
+   "kind": "uint",
+   "editable": false,
+   "meaning": "Count for +0x20 (def+0x300).",
+   "observed": "always 0",
+   "default": null
+  },
+  {
+   "name": "guidAddressed",
+   "offset": 48,
+   "size": 1,
+   "kind": "bool",
+   "editable": false,
+   "meaning": "If nonzero the element is registered as an anonymous GUID-keyed definition (manager list +0x88, matched on def+0xD0/+0xD8) instead of the name dictionary; child links to it store the GUID (child entry +0x14 = 0) instead of a name handle.",
+   "observed": "always 0",
+   "default": null
+  },
+  {
+   "name": "padding",
+   "offset": 49,
+   "size": 7,
+   "kind": "pad",
+   "editable": false,
+   "meaning": "Not read by loader (FUN_140b107c0/FUN_140b11970/FUN_140b11c80).",
+   "observed": "always 0",
+   "default": null
+  },
+  {
+   "name": "max_particles",
+   "offset": 56,
+   "size": 4,
+   "kind": "int",
+   "editable": true,
+   "meaning": "Copied to def+0xE0, clamped to [1,5000] (FUN_140b11970, again <=5000 in FUN_140b12090 when sizing per-particle context).",
+   "observed": "1..5000",
+   "default": 1
+  },
+  {
+   "name": "initial_particles",
+   "offset": 60,
+   "size": 4,
+   "kind": "int",
+   "editable": true,
+   "meaning": "def+0xE4, clamped >=0; on start (FUN_140b15a30) col particle count = min(initial, maxParticles); if 0 and +0x131 set, count forced to 1.",
+   "observed": "always 0",
+   "default": 0
+  },
+  {
+   "name": "material",
+   "offset": 64,
+   "size": 32,
+   "kind": "string",
+   "editable": true,
+   "meaning": "Material path. Loader passes ptr (+0x40) and length incl. NUL (+0x58) to the string setter (def+0xE8). +0x48 equals +0x58, +0x50 always 1; neither is read by the loader.",
+   "observed": "+0x48==+0x58 in all 43071; +0x50==1",
+   "default": ""
+  },
+  {
+   "name": "bounding_box_min",
+   "offset": 96,
+   "size": 12,
+   "kind": "vec3",
+   "editable": true,
+   "meaning": "def+0x108. Loader swaps per-axis so min<=max. Used as fixed bounds offset around cull CP when +0x131 set (FUN_140b183f0).",
+   "observed": "mostly -10",
+   "default": [
+    -10.0,
+    -10.0,
+    -10.0
+   ]
+  },
+  {
+   "name": "bounding_box_max",
+   "offset": 108,
+   "size": 12,
+   "kind": "vec3",
+   "editable": true,
+   "meaning": "def+0x114 (see bounding_box_min).",
+   "observed": "mostly 10",
+   "default": [
+    10.0,
+    10.0,
+    10.0
+   ]
+  },
+  {
+   "name": "cull_radius",
+   "offset": 120,
+   "size": 4,
+   "kind": "float",
+   "editable": true,
+   "meaning": "def+0x120. If >0 the cull control point bit is OR'd into def control-point usage mask (def+0x20).",
+   "observed": "0 (39644) / 80 / 120 / ...",
+   "default": 0.0
+  },
+  {
+   "name": "cull_control_point",
+   "offset": 124,
+   "size": 4,
+   "kind": "int",
+   "editable": true,
+   "meaning": "def+0x124. CP index for cull mask and for fixed bounds (FUN_140b183f0: bounds = CP pos + bbox).",
+   "observed": "always 0",
+   "default": 0
+  },
+  {
+   "name": "fallback replacement definition",
+   "offset": 128,
+   "size": 32,
+   "kind": "string",
+   "editable": false,
+   "meaning": "String copied to def+0x128 (ptr +0x80, len +0x98).",
+   "observed": "always empty ('' len 1)",
+   "default": ""
+  },
+  {
+   "name": "fallback max count",
+   "offset": 160,
+   "size": 4,
+   "kind": "int",
+   "editable": true,
+   "meaning": "def+0x148.",
+   "observed": "-1 (42935), 10, 2, 1, 3",
+   "default": -1
+  },
+  {
+   "name": "radius",
+   "offset": 164,
+   "size": 4,
+   "kind": "float",
+   "editable": true,
+   "meaning": "def+0x14C -> constant attribute 3 (radius).",
+   "observed": "5, 1, 2, 32, ...",
+   "default": 5.0
+  },
+  {
+   "name": "color",
+   "offset": 168,
+   "size": 4,
+   "kind": "rgba8",
+   "editable": true,
+   "meaning": "def+0x150. Constant tint RGB = byte/255 * HDR scale(+0xAC); constant alpha (attr 7) = A/255 (not scaled).",
+   "observed": "",
+   "default": [
+    255,
+    255,
+    255,
+    255
+   ]
+  },
+  {
+   "name": "color HDR scale",
+   "offset": 172,
+   "size": 4,
+   "kind": "float",
+   "editable": true,
+   "meaning": "def+0x154. Multiplies constant tint RGB only.",
+   "observed": "1, 2, 3, 1.5, 5",
+   "default": 1.0
+  },
+  {
+   "name": "rotation",
+   "offset": 176,
+   "size": 4,
+   "kind": "float",
+   "editable": true,
+   "meaning": "def+0x158 -> constant attribute 4 (roll), copied raw (no degree conversion).",
+   "observed": "0 except 21 (1, 100, 1.6)",
+   "default": 0.0
+  },
+  {
+   "name": "rotation_speed",
+   "offset": 180,
+   "size": 4,
+   "kind": "float",
+   "editable": true,
+   "meaning": "def+0x15C -> constant attribute 5 (roll speed), raw.",
+   "observed": "0 except 15",
+   "default": 0.0
+  },
+  {
+   "name": "normal",
+   "offset": 184,
+   "size": 12,
+   "kind": "vec3",
+   "editable": true,
+   "meaning": "def+0x160 -> constant attribute 21 (normal).",
+   "observed": "(0,0,1) default",
+   "default": [
+    0.0,
+    0.0,
+    1.0
+   ]
+  },
+  {
+   "name": "constant attribute 19 angle",
+   "offset": 196,
+   "size": 4,
+   "kind": "float",
+   "editable": true,
+   "meaning": "def+0x16C * 0.0174533 (deg->rad) -> constant attribute 19 (lVar+0x390). Respawn attribute 19 meaning (yaw-like angle) not confirmed.",
+   "observed": "always 0",
+   "default": 0.0
+  },
+  {
+   "name": "sequence_number",
+   "offset": 200,
+   "size": 4,
+   "kind": "int",
+   "editable": true,
+   "meaning": "def+0x170 -> constant attribute 9 (as float).",
+   "observed": "0/3/1/10/2",
+   "default": 0
+  },
+  {
+   "name": "sequence_number 1",
+   "offset": 204,
+   "size": 4,
+   "kind": "int",
+   "editable": true,
+   "meaning": "def+0x174 -> constant attribute 13 (as float).",
+   "observed": "0/1/4/17/10",
+   "default": 0
+  },
+  {
+   "name": "group id",
+   "offset": 208,
+   "size": 4,
+   "kind": "int",
+   "editable": true,
+   "meaning": "def+0x178.",
+   "observed": "0/1/15/2/3",
+   "default": 0
+  },
+  {
+   "name": "maximum time step",
+   "offset": 212,
+   "size": 4,
+   "kind": "float",
+   "editable": true,
+   "meaning": "def+0x17C. Root collections only: if >0 replaces default max step; per-frame dt clamped to convar*maxStep, simulation sub-stepped at this size (FUN_140b15d70).",
+   "observed": "0.1 (42041), 0.01, 1, 0.05",
+   "default": 0.1
+  },
+  {
+   "name": "maximum sim tick rate (max sim time)",
+   "offset": 216,
+   "size": 4,
+   "kind": "float",
+   "editable": true,
+   "meaning": "def+0x180. If !=0 and simulated-frame counter (col+0x6F8) <= +0xE0: when time+dt passes this value, dt = max(+0xDC, this - time) (Source m_flMaximumSimTime).",
+   "observed": "0 / 0.01 (4016) / -0.3",
+   "default": 0.0
+  },
+  {
+   "name": "minimum sim tick rate (min sim time)",
+   "offset": 220,
+   "size": 4,
+   "kind": "float",
+   "editable": true,
+   "meaning": "def+0x184; lower bound of dt in the rule above.",
+   "observed": "0 / 0.025 / 0.05",
+   "default": 0.0
+  },
+  {
+   "name": "minimum rendered frames",
+   "offset": 224,
+   "size": 4,
+   "kind": "int",
+   "editable": true,
+   "meaning": "def+0x188; frame-count limit for the max-sim-time rule.",
+   "observed": "always 0",
+   "default": 0
+  },
+  {
+   "name": "control point to disable rendering if it is the camera",
+   "offset": 228,
+   "size": 4,
+   "kind": "int",
+   "editable": true,
+   "meaning": "def+0x18C; CP index whose entity handle (col+0x7B4+cp*4) is compared to the view entity (FUN_140735d40); -1 none.",
+   "observed": "always -1",
+   "default": -1
+  },
+  {
+   "name": "control point to only enable rendering if it is the camera",
+   "offset": 232,
+   "size": 4,
+   "kind": "int",
+   "editable": true,
+   "meaning": "def+0x190.",
+   "observed": "-1 (43028) / 2 (43)",
+   "default": -1
+  },
+  {
+   "name": "maximum draw distance",
+   "offset": 236,
+   "size": 4,
+   "kind": "float",
+   "editable": true,
+   "meaning": "def+0x194; distance from view to collection bounds compared squared (FUN_140b15310, FUN_140b14cd0).",
+   "observed": "1e5, 1500, 1000, 2000",
+   "default": 100000.0
+  },
+  {
+   "name": "minimum draw distance",
+   "offset": 240,
+   "size": 4,
+   "kind": "float",
+   "editable": true,
+   "meaning": "def+0x198 (same tests).",
+   "observed": "0 mostly",
+   "default": 0.0
+  },
+  {
+   "name": "apply draw distance (when child)",
+   "offset": 244,
+   "size": 1,
+   "kind": "bool",
+   "editable": true,
+   "meaning": "def+0x19C; in render traversal (FUN_140b14cd0) a collection with this set and not screen-space/view-model is skipped when outside [min,max] draw distance.",
+   "observed": "1 in 8261",
+   "default": false
+  },
+  {
+   "name": "padding 0xF5",
+   "offset": 245,
+   "size": 3,
+   "kind": "pad",
+   "editable": false,
+   "meaning": "Not copied.",
+   "observed": "0",
+   "default": null
+  },
+  {
+   "name": "time to sleep when not drawn",
+   "offset": 248,
+   "size": 4,
+   "kind": "float",
+   "editable": true,
+   "meaning": "def+0x1A0; col wake deadline = now + value (FUN_140b12ae0, FUN_140b19080, FUN_140b19220, FUN_140b14cd0).",
+   "observed": "8 (36246), 4, 0.1",
+   "default": 8.0
+  },
+  {
+   "name": "Sort particles",
+   "offset": 252,
+   "size": 1,
+   "kind": "bool",
+   "editable": true,
+   "meaning": "def+0x1A4; read in render prep FUN_140b07460 and siblings.",
+   "observed": "1 in 15369",
+   "default": false
+  },
+  {
+   "name": "batch particle systems",
+   "offset": 253,
+   "size": 1,
+   "kind": "bool",
+   "editable": true,
+   "meaning": "def+0x1A5; copied, no client reader found.",
+   "observed": "1 in 1359",
+   "default": false
+  },
+  {
+   "name": "view model effect",
+   "offset": 254,
+   "size": 1,
+   "kind": "bool",
+   "editable": true,
+   "meaning": "def+0x1A6; view-model lighting path (FUN_140af3e70, convar particle_lighting_viewmodel_enable), exempt from draw-distance skip (FUN_140b14cd0), read by FUN_14072fa90.",
+   "observed": "1 in 4291",
+   "default": false
+  },
+  {
+   "name": "screen space effect",
+   "offset": 255,
+   "size": 1,
+   "kind": "bool",
+   "editable": true,
+   "meaning": "def+0x1A7; passed to pixel-visibility query (FUN_140af2ea0), sets renderer flag 0x800/bit1 (FUN_140af5b20/FUN_140af6fc0), shader key bit 18 (FUN_140af39c0), exempt from draw distance.",
+   "observed": "1 in 1134",
+   "default": false
+  },
+  {
+   "name": "draw with screen space",
+   "offset": 256,
+   "size": 1,
+   "kind": "bool",
+   "editable": true,
+   "meaning": "def+0x1A8; OR'd with +0xFF only for renderer state flags (0x800 in FUN_140af5b20, bit1 in FUN_140af6fc0) - i.e. render like screen-space without being treated as a screen-space effect elsewhere.",
+   "observed": "1 in 503",
+   "default": false
+  },
+  {
+   "name": "draw through leafsystem",
+   "offset": 257,
+   "size": 1,
+   "kind": "bool",
+   "editable": true,
+   "meaning": "def+0x1A9; FUN_140735d40: if set and collection flag 0x6F4&0x20, the system is queued via FUN_140b1b650 (leaf-system/batched draw path).",
+   "observed": "1 in 43040",
+   "default": true
+  },
+  {
+   "name": "check owner dormant",
+   "offset": 258,
+   "size": 1,
+   "kind": "bool",
+   "editable": true,
+   "meaning": "def+0x1AA; FUN_140a3a320 (owner entity dormancy change) calls FUN_140b19220 to stop/resume emission and reset sleep timers only for systems with this set.",
+   "observed": "1 in 41482",
+   "default": true
+  },
+  {
+   "name": "padding 0x103",
+   "offset": 259,
+   "size": 1,
+   "kind": "pad",
+   "editable": false,
+   "meaning": "Not copied.",
+   "observed": "0",
+   "default": null
+  },
+  {
+   "name": "maximum portal recursion depth",
+   "offset": 260,
+   "size": 4,
+   "kind": "int",
+   "editable": true,
+   "meaning": "def+0x1AC; copied, no particle-code reader found.",
+   "observed": "8 (42676)/1/4/0",
+   "default": 8
+  },
+  {
+   "name": "aggregation radius",
+   "offset": 264,
+   "size": 4,
+   "kind": "float",
+   "editable": true,
+   "meaning": "def+0x1B0.",
+   "observed": "0 / 2048 / 256 / 512",
+   "default": 0.0
+  },
+  {
+   "name": "minimum free particles to aggregate",
+   "offset": 268,
+   "size": 4,
+   "kind": "int",
+   "editable": true,
+   "meaning": "def+0x1B4.",
+   "observed": "0 / 1 (69) / 8",
+   "default": 0
+  },
+  {
+   "name": "minimum simulation time step",
+   "offset": 272,
+   "size": 4,
+   "kind": "float",
+   "editable": true,
+   "meaning": "def+0x1B8; FUN_140b15d70 sub-step loop: a final remainder smaller than this is simulated as this step.",
+   "observed": "0 / 0.125 / 0.1",
+   "default": 0.0
+  },
+  {
+   "name": "minimum CPU level",
+   "offset": 276,
+   "size": 4,
+   "kind": "int",
+   "editable": true,
+   "meaning": "def+0x1BC; child collection instantiated only if <= engine CPU level (DAT+0x2B4) unless override (FUN_140b12ae0).",
+   "observed": "0/1/2",
+   "default": 0
+  },
+  {
+   "name": "minimum GPU level",
+   "offset": 280,
+   "size": 4,
+   "kind": "int",
+   "editable": true,
+   "meaning": "def+0x1C0; same gate vs DAT+0x2B8.",
+   "observed": "0/1/2",
+   "default": 0
+  },
+  {
+   "name": "freeze simulation after time",
+   "offset": 284,
+   "size": 4,
+   "kind": "float",
+   "editable": true,
+   "meaning": "def+0x1C4; when sim time > value collection sets frozen bit (col+0xAD) (FUN_140b15d70).",
+   "observed": "1e9 (43067)",
+   "default": 1000000000.0
+  },
+  {
+   "name": "warm-up (pre-simulation) time",
+   "offset": 288,
+   "size": 4,
+   "kind": "float",
+   "editable": true,
+   "meaning": "def+0x1C8 -> col+0x7C (propagated to children, FUN_140b1c6f0). Root simulate fast-forwards to this time on first step (FUN_140b15d70); restart blocked until time>=it (FUN_140b158f0); sleep check (FUN_140b14cd0).",
+   "observed": "0 / 20 / 5 / 1 / 10",
+   "default": 0.0
+  },
+  {
+   "name": "freeze after warm-up",
+   "offset": 292,
+   "size": 1,
+   "kind": "bool",
+   "editable": true,
+   "meaning": "def+0x1CC -> col+0xB1; FUN_140b1c7a0: once time>=warm-up the collection (and children) set frozen bit 2 of col+0xAD and stop simulating. Also clears 'killable' (col+0x6F0 bit2).",
+   "observed": "1 in 36",
+   "default": false
+  },
+  {
+   "name": "kill if over-limit",
+   "offset": 293,
+   "size": 1,
+   "kind": "bool",
+   "editable": true,
+   "meaning": "def+0x1CD; collection is 'killable' (col+0x6F0 bit2) only if this is set, all children are killable, every operator passes its check and +0x124==0. Killable systems are hidden by cl_particle_limiter_hide_killable (FUN_140b14cd0, FUN_140730810).",
+   "observed": "1 in 41564",
+   "default": true
+  },
+  {
+   "name": "use height in yaw (?)",
+   "offset": 294,
+   "size": 1,
+   "kind": "bool",
+   "editable": true,
+   "meaning": "def+0x1CE; packed as bit 20 of the sprite renderer shader/state key (FUN_140af39c0 via FUN_140af3b50). Consumer of the bit not located; RUT names it 'use height in yaw'.",
+   "observed": "1 in 1534",
+   "default": false
+  },
+  {
+   "name": "unknown",
+   "offset": 295,
+   "size": 1,
+   "kind": "bool",
+   "editable": true,
+   "meaning": "def+0x1CF; copied, no reader found in particle code.",
+   "observed": "1 in 110",
+   "default": false
+  },
+  {
+   "name": "unknown 0x128",
+   "offset": 296,
+   "size": 1,
+   "kind": "bool",
+   "editable": true,
+   "meaning": "def+0x1D0; copied, no reader isolated (offset collides with many unrelated fields).",
+   "observed": "1 in 7",
+   "default": false
+  },
+  {
+   "name": "inherit alpha visibility",
+   "offset": 297,
+   "size": 1,
+   "kind": "bool",
+   "editable": true,
+   "meaning": "def+0x1D1; renderer visibility (FUN_140af2ea0/af3b50/af5b20/af9070/af9970): if set and collection has a parent (col+0x198), alpha-visibility scale = parent col+0x80 instead of own input; also forces visibility path on.",
+   "observed": "1 in 1805",
+   "default": false
+  },
+  {
+   "name": "inherit proxy visibility",
+   "offset": 298,
+   "size": 1,
+   "kind": "bool",
+   "editable": true,
+   "meaning": "def+0x1D2; same, raw pixel-visibility value taken from parent col+0x84 instead of a proxy query.",
+   "observed": "1 in 1213",
+   "default": false
+  },
+  {
+   "name": "padding 0x12B",
+   "offset": 299,
+   "size": 1,
+   "kind": "pad",
+   "editable": false,
+   "meaning": "Not copied.",
+   "observed": "0",
+   "default": null
+  },
+  {
+   "name": "random seed override",
+   "offset": 300,
+   "size": 4,
+   "kind": "int",
+   "editable": true,
+   "meaning": "def+0x1D4; nonzero -> collection seed (col+0x704) fixed (children get seed+0x81 each); zero -> global counter * golden-ratio hash.",
+   "observed": "0 / 5 / 50 / 10 / 500",
+   "default": 0
+  },
+  {
+   "name": "unknown 0x130",
+   "offset": 304,
+   "size": 1,
+   "kind": "bool",
+   "editable": true,
+   "meaning": "def+0x1D8; copied, no reader isolated.",
+   "observed": "1 in 16",
+   "default": false
+  },
+  {
+   "name": "scripted / fixed bounds",
+   "offset": 305,
+   "size": 1,
+   "kind": "bool",
+   "editable": true,
+   "meaning": "def+0x1D9; bounds = cull CP position + bbox (FUN_140b183f0) instead of particle extents; initial count forced to 1 (FUN_140b15a30); enables script registration of +0x20 list (FUN_140b12ae0); read in FUN_140b19920.",
+   "observed": "1 in 6",
+   "default": false
+  },
+  {
+   "name": "unknown 0x132",
+   "offset": 306,
+   "size": 1,
+   "kind": "bool",
+   "editable": true,
+   "meaning": "def+0x1DA; copied, no reader found.",
+   "observed": "1 in 10",
+   "default": false
+  },
+  {
+   "name": "unknown 0x133",
+   "offset": 307,
+   "size": 1,
+   "kind": "bool",
+   "editable": true,
+   "meaning": "def+0x1DB; copied, no reader found.",
+   "observed": "1 in 64",
+   "default": false
+  },
+  {
+   "name": "low-res rendering allowed",
+   "offset": 308,
+   "size": 1,
+   "kind": "bool",
+   "editable": true,
+   "meaning": "def+0x1DC; FUN_140af4bc0: if r_particle_low_res_enable and view not special and def CP0 used, col+0x138 'render in low-res buffer' = distance(view, clamped bounds) <= +0x138 * factor; r_particle_low_res_force forces it.",
+   "observed": "1 in 260",
+   "default": false
+  },
+  {
+   "name": "unknown (not consumed)",
+   "offset": 309,
+   "size": 1,
+   "kind": "uint",
+   "editable": true,
+   "meaning": "NOT copied by FUN_140b11c80 (copy jumps from byte 0x134 to dword 0x138) and not read from the raw element; no client effect.",
+   "observed": "1 in 831",
+   "default": 0
+  },
+  {
+   "name": "padding 0x136",
+   "offset": 310,
+   "size": 2,
+   "kind": "pad",
+   "editable": false,
+   "meaning": "Not copied.",
+   "observed": "0",
+   "default": null
+  },
+  {
+   "name": "low-res max distance",
+   "offset": 312,
+   "size": 4,
+   "kind": "float",
+   "editable": true,
+   "meaning": "def+0x1E0; radius for the low-res test above (scaled 0..1 by a resolution factor). This is the field previously reported as '0x13A' (its high bytes).",
+   "observed": "800 (42363), 3500, 1000, 400, 2000",
+   "default": 800.0
+  },
+  {
+   "name": "inherit attachment scale",
+   "offset": 316,
+   "size": 1,
+   "kind": "bool",
+   "editable": true,
+   "meaning": "def+0x1E4; FUN_140af4df0: when 0 the attachment/parent transform axes are normalized (scale removed) before use; when 1 scale is kept.",
+   "observed": "1 (42613) / 0 (458)",
+   "default": true
+  },
+  {
+   "name": "padding 0x13D",
+   "offset": 317,
+   "size": 3,
+   "kind": "pad",
+   "editable": false,
+   "meaning": "Not copied.",
+   "observed": "0",
+   "default": null
+  },
+  {
+   "name": "initializers",
+   "offset": 320,
+   "size": 16,
+   "kind": "pointer",
+   "editable": false,
+   "meaning": "Records -> function type 2, def+0x248.",
+   "observed": "",
+   "default": null
+  },
+  {
+   "name": "operators",
+   "offset": 336,
+   "size": 16,
+   "kind": "pointer",
+   "editable": false,
+   "meaning": "Function type 1, def+0x208.",
+   "observed": "",
+   "default": null
+  },
+  {
+   "name": "renderers",
+   "offset": 352,
+   "size": 16,
+   "kind": "pointer",
+   "editable": false,
+   "meaning": "Function type 0, def+0x228.",
+   "observed": "",
+   "default": null
+  },
+  {
+   "name": "emitters",
+   "offset": 368,
+   "size": 16,
+   "kind": "pointer",
+   "editable": false,
+   "meaning": "Function type 3, def+0x268.",
+   "observed": "",
+   "default": null
+  },
+  {
+   "name": "forces",
+   "offset": 384,
+   "size": 16,
+   "kind": "pointer",
+   "editable": false,
+   "meaning": "Function type 6, def+0x288.",
+   "observed": "",
+   "default": null
+  },
+  {
+   "name": "constraints",
+   "offset": 400,
+   "size": 16,
+   "kind": "pointer",
+   "editable": false,
+   "meaning": "Function type 7, def+0x2A8.",
+   "observed": "",
+   "default": null
+  }
+ ],
+ "recordPrefixFields": [
+  {
+   "name": "dictionary index",
+   "offset": 0,
+   "size": 2,
+   "kind": "uint",
+   "editable": false,
+   "meaning": "Operator name index into asset string dictionary (data block +24); name compared against factory list of function type.",
+   "default": null
+  },
+  {
+   "name": "payload bytes",
+   "offset": 2,
+   "size": 2,
+   "kind": "uint",
+   "editable": false,
+   "meaning": "Size passed to definition copier (defVtbl+0x10).",
+   "default": null
+  },
+  {
+   "name": "renderer ext offset",
+   "offset": 4,
+   "size": 2,
+   "kind": "uint",
+   "editable": false,
+   "meaning": "Renderers: 0x60; renderer base copier FUN_140af2e20 copies 0x3C bytes from here to inst+0x70.",
+   "default": null
+  },
+  {
+   "name": "initializer ext offset",
+   "offset": 6,
+   "size": 2,
+   "kind": "uint",
+   "editable": false,
+   "meaning": "Initializers: 0x60; FUN_140aaedc0 copies 1 byte to inst+0x70.",
+   "default": null
+  },
+  {
+   "name": "payload offset",
+   "offset": 8,
+   "size": 2,
+   "kind": "uint",
+   "editable": false,
+   "meaning": "0x60 ops/emitters/forces/constraints, 0x70 initializers, 0xA0 renderers.",
+   "default": null
+  },
+  {
+   "name": "record bytes",
+   "offset": 10,
+   "size": 2,
+   "kind": "uint",
+   "editable": false,
+   "meaning": "Total record size (advance).",
+   "default": null
+  },
+  {
+   "name": "unused",
+   "offset": 12,
+   "size": 4,
+   "kind": "uint",
+   "editable": false,
+   "meaning": "Never read by FUN_140b11360/base copiers.",
+   "default": null
+  },
+  {
+   "name": "operator GUID",
+   "offset": 16,
+   "size": 16,
+   "kind": "guid",
+   "editable": false,
+   "meaning": "Passed to factory (defVtbl+8) -> inst+0x60.",
+   "default": null
+  },
+  {
+   "name": "op start fade in time",
+   "offset": 32,
+   "size": 4,
+   "kind": "float",
+   "editable": true,
+   "meaning": "inst+0x08; fade window arg 1 of FUN_140f4e600; also the anchor for time scaling.",
+   "default": 0.0
+  },
+  {
+   "name": "op end fade in time",
+   "offset": 36,
+   "size": 4,
+   "kind": "float",
+   "editable": true,
+   "meaning": "inst+0x0C.",
+   "default": 0.0
+  },
+  {
+   "name": "op start fade out time",
+   "offset": 40,
+   "size": 4,
+   "kind": "float",
+   "editable": true,
+   "meaning": "inst+0x10.",
+   "default": 0.0
+  },
+  {
+   "name": "op end fade out time",
+   "offset": 44,
+   "size": 4,
+   "kind": "float",
+   "editable": true,
+   "meaning": "inst+0x14.",
+   "default": 0.0
+  },
+  {
+   "name": "op fade oscillate period",
+   "offset": 48,
+   "size": 4,
+   "kind": "float",
+   "editable": true,
+   "meaning": "inst+0x18; if >0, time = fmod(colTime/period, 1) (overrides offset/scale result) before fade evaluation.",
+   "default": 0.0
+  },
+  {
+   "name": "op time offset seed",
+   "offset": 52,
+   "size": 4,
+   "kind": "int",
+   "editable": true,
+   "meaning": "inst+0x1C; if !=0 time = colTime + lerp(rand[(colSeed+seed)&0xFFF], min,max), clamped >=0.",
+   "default": 0
+  },
+  {
+   "name": "op time offset min",
+   "offset": 56,
+   "size": 4,
+   "kind": "float",
+   "editable": true,
+   "meaning": "inst+0x20.",
+   "default": 0.0
+  },
+  {
+   "name": "op time offset max",
+   "offset": 60,
+   "size": 4,
+   "kind": "float",
+   "editable": true,
+   "meaning": "inst+0x24.",
+   "default": 0.0
+  },
+  {
+   "name": "op time scale seed",
+   "offset": 64,
+   "size": 4,
+   "kind": "int",
+   "editable": true,
+   "meaning": "inst+0x28; if !=0 and time>fadeInStart: time = (time-fadeInStart)/max(eps,lerp(rand,min,max)) + fadeInStart.",
+   "default": 0
+  },
+  {
+   "name": "op time scale min",
+   "offset": 68,
+   "size": 4,
+   "kind": "float",
+   "editable": true,
+   "meaning": "inst+0x2C (default 1).",
+   "default": 1.0
+  },
+  {
+   "name": "op time scale max",
+   "offset": 72,
+   "size": 4,
+   "kind": "float",
+   "editable": true,
+   "meaning": "inst+0x30 (default 1).",
+   "default": 1.0
+  },
+  {
+   "name": "op strength scale seed",
+   "offset": 76,
+   "size": 4,
+   "kind": "int",
+   "editable": true,
+   "meaning": "inst+0x34; if !=0 strength scaled by lerp(rand,min,max) (clamped >=0).",
+   "default": 0
+  },
+  {
+   "name": "op strength scale min",
+   "offset": 80,
+   "size": 4,
+   "kind": "float",
+   "editable": true,
+   "meaning": "inst+0x38 (default 1).",
+   "default": 1.0
+  },
+  {
+   "name": "op strength scale max",
+   "offset": 84,
+   "size": 4,
+   "kind": "float",
+   "editable": true,
+   "meaning": "inst+0x3C (default 1).",
+   "default": 1.0
+  },
+  {
+   "name": "operator end cap state",
+   "offset": 88,
+   "size": 4,
+   "kind": "int",
+   "editable": true,
+   "meaning": "inst+0x40. -1: always run; 0: run only while NOT in end cap; 1: run only during end cap (col+0xAE set by StopEmission with play-endcap, FUN_140b18df0). Test: state==-1 || inEndCap==(state==1).",
+   "default": -1
+  },
+  {
+   "name": "unused 0x5C",
+   "offset": 92,
+   "size": 4,
+   "kind": "uint",
+   "editable": false,
+   "meaning": "Copied to inst+0x44 by base copier, never read by gate.",
+   "default": null
+  },
+  {
+   "name": "run for killed parent particles",
+   "offset": 96,
+   "size": 1,
+   "kind": "bool",
+   "editable": true,
+   "meaning": "inst+0x70 (FUN_140aaedc0). +0x61..+0x6F padding (not copied).",
+   "group": "initializers",
+   "default": true
+  },
+  {
+   "name": "Visibility input minimum",
+   "offset": 96,
+   "size": 4,
+   "kind": "float",
+   "editable": true,
+   "group": "renderers",
+   "meaning": "Copied to inst+0x70..+0xAB (FUN_140af2e20), consumed by FUN_140af2ea0: +0x60/+0x64 input min/max (pixel vis -> fraction), +0x68/+0x6C alpha scale min/max, +0x70/+0x74 radius scale min/max, +0x78 radius FOV scale base (deg; 0=off), +0x7C proxy radius, +0x80/+0x84 distance input min/max, +0x88/+0x8C dot input min/max (CP forward vs camera dir), +0x90 u8 snap-to-zero when fully occluded, +0x94 f32 smoothing threshold (8-sample history reset when |vis-avg| >= this), +0x98 i32 visibility CP (-1 none). +0x9C..+0x9F padding.",
+   "default": 0.0
+  },
+  {
+   "name": "Visibility input maximum",
+   "offset": 100,
+   "size": 4,
+   "kind": "float",
+   "editable": true,
+   "group": "renderers",
+   "meaning": "Copied to inst+0x70..+0xAB (FUN_140af2e20), consumed by FUN_140af2ea0: +0x60/+0x64 input min/max (pixel vis -> fraction), +0x68/+0x6C alpha scale min/max, +0x70/+0x74 radius scale min/max, +0x78 radius FOV scale base (deg; 0=off), +0x7C proxy radius, +0x80/+0x84 distance input min/max, +0x88/+0x8C dot input min/max (CP forward vs camera dir), +0x90 u8 snap-to-zero when fully occluded, +0x94 f32 smoothing threshold (8-sample history reset when |vis-avg| >= this), +0x98 i32 visibility CP (-1 none). +0x9C..+0x9F padding.",
+   "default": 1.0
+  },
+  {
+   "name": "Visibility Alpha Scale minimum",
+   "offset": 104,
+   "size": 4,
+   "kind": "float",
+   "editable": true,
+   "group": "renderers",
+   "meaning": "Copied to inst+0x70..+0xAB (FUN_140af2e20), consumed by FUN_140af2ea0: +0x60/+0x64 input min/max (pixel vis -> fraction), +0x68/+0x6C alpha scale min/max, +0x70/+0x74 radius scale min/max, +0x78 radius FOV scale base (deg; 0=off), +0x7C proxy radius, +0x80/+0x84 distance input min/max, +0x88/+0x8C dot input min/max (CP forward vs camera dir), +0x90 u8 snap-to-zero when fully occluded, +0x94 f32 smoothing threshold (8-sample history reset when |vis-avg| >= this), +0x98 i32 visibility CP (-1 none). +0x9C..+0x9F padding.",
+   "default": 0.0
+  },
+  {
+   "name": "Visibility Alpha Scale maximum",
+   "offset": 108,
+   "size": 4,
+   "kind": "float",
+   "editable": true,
+   "group": "renderers",
+   "meaning": "Copied to inst+0x70..+0xAB (FUN_140af2e20), consumed by FUN_140af2ea0: +0x60/+0x64 input min/max (pixel vis -> fraction), +0x68/+0x6C alpha scale min/max, +0x70/+0x74 radius scale min/max, +0x78 radius FOV scale base (deg; 0=off), +0x7C proxy radius, +0x80/+0x84 distance input min/max, +0x88/+0x8C dot input min/max (CP forward vs camera dir), +0x90 u8 snap-to-zero when fully occluded, +0x94 f32 smoothing threshold (8-sample history reset when |vis-avg| >= this), +0x98 i32 visibility CP (-1 none). +0x9C..+0x9F padding.",
+   "default": 1.0
+  },
+  {
+   "name": "Visibility Radius Scale minimum",
+   "offset": 112,
+   "size": 4,
+   "kind": "float",
+   "editable": true,
+   "group": "renderers",
+   "meaning": "Copied to inst+0x70..+0xAB (FUN_140af2e20), consumed by FUN_140af2ea0: +0x60/+0x64 input min/max (pixel vis -> fraction), +0x68/+0x6C alpha scale min/max, +0x70/+0x74 radius scale min/max, +0x78 radius FOV scale base (deg; 0=off), +0x7C proxy radius, +0x80/+0x84 distance input min/max, +0x88/+0x8C dot input min/max (CP forward vs camera dir), +0x90 u8 snap-to-zero when fully occluded, +0x94 f32 smoothing threshold (8-sample history reset when |vis-avg| >= this), +0x98 i32 visibility CP (-1 none). +0x9C..+0x9F padding.",
+   "default": 1.0
+  },
+  {
+   "name": "Visibility Radius Scale maximum",
+   "offset": 116,
+   "size": 4,
+   "kind": "float",
+   "editable": true,
+   "group": "renderers",
+   "meaning": "Copied to inst+0x70..+0xAB (FUN_140af2e20), consumed by FUN_140af2ea0: +0x60/+0x64 input min/max (pixel vis -> fraction), +0x68/+0x6C alpha scale min/max, +0x70/+0x74 radius scale min/max, +0x78 radius FOV scale base (deg; 0=off), +0x7C proxy radius, +0x80/+0x84 distance input min/max, +0x88/+0x8C dot input min/max (CP forward vs camera dir), +0x90 u8 snap-to-zero when fully occluded, +0x94 f32 smoothing threshold (8-sample history reset when |vis-avg| >= this), +0x98 i32 visibility CP (-1 none). +0x9C..+0x9F padding.",
+   "default": 1.0
+  },
+  {
+   "name": "Visibility Radius FOV Scale base",
+   "offset": 120,
+   "size": 4,
+   "kind": "float",
+   "editable": true,
+   "group": "renderers",
+   "meaning": "Copied to inst+0x70..+0xAB (FUN_140af2e20), consumed by FUN_140af2ea0: +0x60/+0x64 input min/max (pixel vis -> fraction), +0x68/+0x6C alpha scale min/max, +0x70/+0x74 radius scale min/max, +0x78 radius FOV scale base (deg; 0=off), +0x7C proxy radius, +0x80/+0x84 distance input min/max, +0x88/+0x8C dot input min/max (CP forward vs camera dir), +0x90 u8 snap-to-zero when fully occluded, +0x94 f32 smoothing threshold (8-sample history reset when |vis-avg| >= this), +0x98 i32 visibility CP (-1 none). +0x9C..+0x9F padding.",
+   "default": 0.0
+  },
+  {
+   "name": "Visibility Proxy Radius",
+   "offset": 124,
+   "size": 4,
+   "kind": "float",
+   "editable": true,
+   "group": "renderers",
+   "meaning": "Copied to inst+0x70..+0xAB (FUN_140af2e20), consumed by FUN_140af2ea0: +0x60/+0x64 input min/max (pixel vis -> fraction), +0x68/+0x6C alpha scale min/max, +0x70/+0x74 radius scale min/max, +0x78 radius FOV scale base (deg; 0=off), +0x7C proxy radius, +0x80/+0x84 distance input min/max, +0x88/+0x8C dot input min/max (CP forward vs camera dir), +0x90 u8 snap-to-zero when fully occluded, +0x94 f32 smoothing threshold (8-sample history reset when |vis-avg| >= this), +0x98 i32 visibility CP (-1 none). +0x9C..+0x9F padding.",
+   "default": 1.0
+  },
+  {
+   "name": "Visibility input distance minimum",
+   "offset": 128,
+   "size": 4,
+   "kind": "float",
+   "editable": true,
+   "group": "renderers",
+   "meaning": "Copied to inst+0x70..+0xAB (FUN_140af2e20), consumed by FUN_140af2ea0: +0x60/+0x64 input min/max (pixel vis -> fraction), +0x68/+0x6C alpha scale min/max, +0x70/+0x74 radius scale min/max, +0x78 radius FOV scale base (deg; 0=off), +0x7C proxy radius, +0x80/+0x84 distance input min/max, +0x88/+0x8C dot input min/max (CP forward vs camera dir), +0x90 u8 snap-to-zero when fully occluded, +0x94 f32 smoothing threshold (8-sample history reset when |vis-avg| >= this), +0x98 i32 visibility CP (-1 none). +0x9C..+0x9F padding.",
+   "default": 0.0
+  },
+  {
+   "name": "Visibility input distance maximum",
+   "offset": 132,
+   "size": 4,
+   "kind": "float",
+   "editable": true,
+   "group": "renderers",
+   "meaning": "Copied to inst+0x70..+0xAB (FUN_140af2e20), consumed by FUN_140af2ea0: +0x60/+0x64 input min/max (pixel vis -> fraction), +0x68/+0x6C alpha scale min/max, +0x70/+0x74 radius scale min/max, +0x78 radius FOV scale base (deg; 0=off), +0x7C proxy radius, +0x80/+0x84 distance input min/max, +0x88/+0x8C dot input min/max (CP forward vs camera dir), +0x90 u8 snap-to-zero when fully occluded, +0x94 f32 smoothing threshold (8-sample history reset when |vis-avg| >= this), +0x98 i32 visibility CP (-1 none). +0x9C..+0x9F padding.",
+   "default": 0.0
+  },
+  {
+   "name": "Visibility input dot minimum",
+   "offset": 136,
+   "size": 4,
+   "kind": "float",
+   "editable": true,
+   "group": "renderers",
+   "meaning": "Copied to inst+0x70..+0xAB (FUN_140af2e20), consumed by FUN_140af2ea0: +0x60/+0x64 input min/max (pixel vis -> fraction), +0x68/+0x6C alpha scale min/max, +0x70/+0x74 radius scale min/max, +0x78 radius FOV scale base (deg; 0=off), +0x7C proxy radius, +0x80/+0x84 distance input min/max, +0x88/+0x8C dot input min/max (CP forward vs camera dir), +0x90 u8 snap-to-zero when fully occluded, +0x94 f32 smoothing threshold (8-sample history reset when |vis-avg| >= this), +0x98 i32 visibility CP (-1 none). +0x9C..+0x9F padding.",
+   "default": 0.0
+  },
+  {
+   "name": "Visibility input dot maximum",
+   "offset": 140,
+   "size": 4,
+   "kind": "float",
+   "editable": true,
+   "group": "renderers",
+   "meaning": "Copied to inst+0x70..+0xAB (FUN_140af2e20), consumed by FUN_140af2ea0: +0x60/+0x64 input min/max (pixel vis -> fraction), +0x68/+0x6C alpha scale min/max, +0x70/+0x74 radius scale min/max, +0x78 radius FOV scale base (deg; 0=off), +0x7C proxy radius, +0x80/+0x84 distance input min/max, +0x88/+0x8C dot input min/max (CP forward vs camera dir), +0x90 u8 snap-to-zero when fully occluded, +0x94 f32 smoothing threshold (8-sample history reset when |vis-avg| >= this), +0x98 i32 visibility CP (-1 none). +0x9C..+0x9F padding.",
+   "default": 0.0
+  },
+  {
+   "name": "Visibility Proxy Instant Zero",
+   "offset": 144,
+   "size": 1,
+   "kind": "bool",
+   "editable": true,
+   "group": "renderers",
+   "meaning": "Copied to inst+0x70..+0xAB (FUN_140af2e20), consumed by FUN_140af2ea0: +0x60/+0x64 input min/max (pixel vis -> fraction), +0x68/+0x6C alpha scale min/max, +0x70/+0x74 radius scale min/max, +0x78 radius FOV scale base (deg; 0=off), +0x7C proxy radius, +0x80/+0x84 distance input min/max, +0x88/+0x8C dot input min/max (CP forward vs camera dir), +0x90 u8 snap-to-zero when fully occluded, +0x94 f32 smoothing threshold (8-sample history reset when |vis-avg| >= this), +0x98 i32 visibility CP (-1 none). +0x9C..+0x9F padding.",
+   "default": true
+  },
+  {
+   "name": "Visibility Proxy Null Zone",
+   "offset": 148,
+   "size": 4,
+   "kind": "float",
+   "editable": true,
+   "group": "renderers",
+   "meaning": "Copied to inst+0x70..+0xAB (FUN_140af2e20), consumed by FUN_140af2ea0: +0x60/+0x64 input min/max (pixel vis -> fraction), +0x68/+0x6C alpha scale min/max, +0x70/+0x74 radius scale min/max, +0x78 radius FOV scale base (deg; 0=off), +0x7C proxy radius, +0x80/+0x84 distance input min/max, +0x88/+0x8C dot input min/max (CP forward vs camera dir), +0x90 u8 snap-to-zero when fully occluded, +0x94 f32 smoothing threshold (8-sample history reset when |vis-avg| >= this), +0x98 i32 visibility CP (-1 none). +0x9C..+0x9F padding.",
+   "default": 0.2
+  },
+  {
+   "name": "Visibility Proxy Input Control Point Number",
+   "offset": 152,
+   "size": 4,
+   "kind": "int",
+   "editable": true,
+   "group": "renderers",
+   "meaning": "Copied to inst+0x70..+0xAB (FUN_140af2e20), consumed by FUN_140af2ea0: +0x60/+0x64 input min/max (pixel vis -> fraction), +0x68/+0x6C alpha scale min/max, +0x70/+0x74 radius scale min/max, +0x78 radius FOV scale base (deg; 0=off), +0x7C proxy radius, +0x80/+0x84 distance input min/max, +0x88/+0x8C dot input min/max (CP forward vs camera dir), +0x90 u8 snap-to-zero when fully occluded, +0x94 f32 smoothing threshold (8-sample history reset when |vis-avg| >= this), +0x98 i32 visibility CP (-1 none). +0x9C..+0x9F padding.",
+   "default": -1
+  }
+ ],
+ "childLinkFields": [
+  {
+   "name": "delay",
+   "offset": 0,
+   "size": 4,
+   "kind": "float",
+   "editable": true,
+   "meaning": "Copied with flags to def child entry +0x18. Restart (FUN_140b158f0) restarts each child at parentTime - delay, so the child begins 'delay' seconds after the parent.",
+   "default": 0
+  },
+  {
+   "name": "flags (end cap)",
+   "offset": 4,
+   "size": 4,
+   "kind": "uint",
+   "editable": true,
+   "meaning": "Copied to child entry +0x1C; every reader tests the low BYTE for nonzero (FUN_140b18ca0, FUN_140b18df0, FUN_140b19080, FUN_14072fa90, FUN_140b12ae0). Nonzero = end-cap child: at init its times are set to a far-past sentinel (+0x50=-3.4e37) so it does not run; when the parent stops with end cap (col+0xAE=1) it is restarted via FUN_140b19080 instead of being stopped; IsFinished logic treats it separately. Bit 1 has no separate reader: value 3 behaves exactly like 1.",
+   "default": 0
+  },
+  {
+   "name": "child element index",
+   "offset": 8,
+   "size": 4,
+   "kind": "uint",
+   "editable": true,
+   "meaning": "Index into the same asset's element array (stride 0x1A0); resolved to name handle or GUID depending on target +0x30.",
+   "default": 0
+  }
+ ]
+}

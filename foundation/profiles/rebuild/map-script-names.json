@@ -1,0 +1,37 @@
+{
+ "schema": "resource-map-script-names-v1",
+ "meaning": "Where a map names script signals and flags (foundation/map_scripts_names.inl, modules/ReBuild/map_requirements.cpp). The game stops with a script error when a signal nobody registered is sent or waited for, or a flag nobody created is read or set. The map's script registers every name found through these rules. No signal or flag is listed here: the names come from the map, its scripts and the animations its models can play.",
+ "event_separator": ":",
+ "events": [
+  {"token": "signal", "kind": "signal", "realms": ["SERVER", "CLIENT"],
+   "evidence": "sh_anim_events.gnut SendSignalFromTokens, called by CodeCallback_OnServerAnimEvent and ClientCodeCallback_HandleClientAnimEvent: self.Signal( tokens[1] )."},
+  {"token": "level_signal", "kind": "signal", "realms": ["CLIENT"],
+   "evidence": "sh_anim_events.gnut ClientCodeCallback_HandleClientAnimEvent: clGlobal.levelEnt.Signal( tokens[1] )."},
+  {"token": "flagset", "kind": "flag", "realms": ["SERVER"],
+   "evidence": "CodeCallback_OnServerAnimEvent: FlagSet( tokens[1] )."}
+ ],
+ "entity_separators": " ,",
+ "client_classes": ["trigger_multiple_clientside"],
+ "entity_keys": [
+  {"kind": "flag", "keys": ["scr_flagTrueAll", "scr_flagTrueAny", "scr_flagFalseAll", "scr_flagFalseAny"],
+   "evidence": "sh_flag.gnut GetTriggerEnabled and GetFlagsFromField, split on spaces."},
+  {"kind": "flag", "keys": ["script_flag", "scr_flagSet", "scr_flagClear", "scr_flagToggle", "scr_flagRequired", "scr_flag_hack_started", "script_flag_killed", "WaitFlag", "SetFlag"],
+   "evidence": "_trigger_functions.gnut, sh_flag.gnut and _spawn_functions.nut; lists are split on commas by GetFlagsFromString."},
+  {"kind": "flag", "keys": ["scr_flag_set", "scr_flag_clear", "scr_flag_wait", "scr_flag_wait_clear"],
+   "evidence": "Path nodes of the stock mover script."},
+  {"kind": "flag", "on": true, "keys": ["switchtrack_flag"],
+   "evidence": "A switch track of the stock mover script starts switched on."},
+  {"kind": "signal", "keys": ["scr_signal", "WaitSignal", "SendSignal"],
+   "evidence": "_ai_spawn.gnut and _spawn_functions.nut register the value of these keys."}
+ ],
+ "calls": [
+  {"kind": "signal", "functions": ["Signal", "EndSignal", "WaitSignal", "WaitSignalOnDeadEnt", "WaitSignalTimeout", "WaitSignalOrTimeout"],
+   "evidence": "Native script functions and entity methods; WaitSignalOrTimeout is stock script."},
+  {"kind": "flag", "functions": ["Flag", "FlagSet", "FlagClear", "FlagEnd", "FlagClearEnd", "FlagToggle", "FlagWait", "FlagWaitAll", "FlagWaitAny", "FlagWaitWithTimeout", "FlagWaitClear", "FlagWaitClearAll", "FlagWaitClearAny", "FlagWaitClearWithTimeout", "FlagSetOnFlag", "FlagClearOnFlag"],
+   "evidence": "Global functions of sh_flag.gnut that take flag names."}
+ ],
+ "flag_init": "FlagInit",
+ "flag_exists": "FlagExists",
+ "sequence_types": ["arig", "aseq"],
+ "still_classes": ["prop_static"]
+}

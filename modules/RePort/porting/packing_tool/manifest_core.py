@@ -1,0 +1,811 @@
+"""RePak build-map authoring, companion discovery and RSX relationship sidecars.
+
+Schemas derived from r-ex/RePak and r-ex/RSX; authors retain their notices.
+This module writes build maps, never rewrites imported assets.
+"""
+
+from pathlib import Path
+import copy, json, re, sys, subprocess, datetime, os
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[4] / 'foundation/scripts'))
+import rut_paths  # noqa: E402,F401  (finds every scripts folder)
+import rut_streams  # noqa: E402
+import model_break_pieces  # noqa: E402
+
+try:
+    from . import asset_inspection
+except ImportError:  # Preserve the original standalone backend entry point.
+    import asset_inspection
+
+# Asset types, build order, extensions and companions come from the shared RePackage format profile.
+PROFILE = json.loads(
+    (Path(__file__).resolve().parents[4] / 'formats/profiles/formats/rpak-repackage.json').read_text(encoding='utf-8')
+)
+RPAK = PROFILE['rpak']
+TYPE_RULES = {row['type']: row for row in PROFILE['types']}
+TYPES = list(TYPE_RULES)
+ORDER = {t: i for i, t in enumerate(TYPES)}
+EXT = {t: row['ext'] for t, row in TYPE_RULES.items()}
+ROOT_DIRS = {row['root_dir'].lower() for row in PROFILE['types'] if row.get('root_dir')}
+SIDECAR_OF = {
+    ext.lower(): [x.lower() for x in owners] for ext, owners in PROFILE.get('scan', {}).get('sidecar_of', {}).items()
+}
+COMPANION_OWNERS = {}
+for _row in PROFILE['types']:
+    for _ext in _row.get('companions', []):
+        COMPANION_OWNERS.setdefault(_ext, []).append(_row['ext'])
+PACKABLE_EXTS = {row['ext'].lower() for row in PROFILE['types'] if row['ext']}
+# Build-map keys owned by the editor; everything else in an opened manifest is preserved as 'extra'.
+MANIFEST_KEYS = ('name', 'version', 'assetsDir', 'outputDir', 'keepDevOnly', *RPAK['stream_files'])
+
+
+def rule(t, key, default=None):
+    return TYPE_RULES.get(t, {}).get(key, default)
+
+
+def _guid_value(value):
+    """Numeric asset GUID from an int or a hex string of any padding/case, else None."""
+    if isinstance(value, int):
+        return value
+    try:
+        return int(value, 16)
+    except (TypeError, ValueError):
+        return None
+
+
+def companions(t):
+    """Companion file extensions the profile declares for asset type t."""
+    return list(TYPE_RULES.get(t, {}).get('companions', []))
+
+
+def read_json(path):
+    return json.loads(Path(path).read_text(encoding='utf-8-sig'))
+
+
+def initial():
+    name = RPAK['default_package_name']
+    return {
+        'name': name,
+        'version': RPAK['default_version'],
+        'assetsDir': '',
+        'outputDir': '',
+        'keepDevOnly': True,
+        **{k: v.format(name=name) for k, v in RPAK['stream_files'].items()},
+        'entries': [],
+        'status': 'Choose an asset root, then add assets.',
+        'messages': [],
+        'extra': {},
+        'repakExe': '',
+    }
+
+
+class RsonParser:
+    """Relationship-RSON subset: objects/arrays/scalars, comments, optional commas.
+
+    RSX emits unquoted paths and hexadecimal GUIDs. Strings retain their spelling;
+    unsupported structures are rejected rather than silently discarding references.
+    """
+
+    def __init__(self, text):
+        self.text = text
+        self.i = 0
+
+    def skip(self):
+        while self.i < len(self.text):
+            if self.text[self.i].isspace() or self.text[self.i] == ',':
+                self.i += 1
+            elif self.text.startswith('//', self.i) or self.text[self.i] == '#':
+                self.i = self.text.find('\n', self.i)
+                if self.i < 0:
+                    self.i = len(self.text)
+            elif self.text.startswith('/*', self.i):
+                end = self.text.find('*/', self.i + 2)
+                if end < 0:
+                    self.error('Unterminated comment')
+                self.i = end + 2
+            else:
+                break
+
+    def error(self, msg):
+        raise ValueError(f'RSON line {self.text.count(chr(10),0,self.i)+1}: {msg}')
+
+    def token(self):
+        self.skip()
+        if self.i >= len(self.text):
+            self.error('Unexpected end')
+        c = self.text[self.i]
+        if c == '"':
+            # Quoted paths may contain Windows separators; JSON escaping is supported.
+            try:
+                v, n = json.JSONDecoder().raw_decode(self.text[self.i :])
+            except json.JSONDecodeError:
+                self.error('Invalid quoted string; escape backslashes or use forward slashes')
+            self.i += n
+            return v
+        start = self.i
+        while self.i < len(self.text) and not self.text[self.i].isspace() and self.text[self.i] not in ':,{}[]':
+            self.i += 1
+        if self.i == start:
+            self.error('Expected name or path')
+        return self.text[start : self.i]
+
+    def value(self):
+        self.skip()
+        if self.i >= len(self.text):
+            self.error('Missing value')
+        if self.text[self.i] == '[':
+            self.i += 1
+            out = []
+            while True:
+                self.skip()
+                if self.i >= len(self.text):
+                    self.error('Unterminated array')
+                if self.text[self.i] == ']':
+                    self.i += 1
+                    return out
+                out.append(self.value())
+        if self.text[self.i] == '{':
+            return self.object(True)
+        return self.token()
+
+    def object(self, braced=False):
+        if braced:
+            self.i += 1
+        out = {}
+        while True:
+            self.skip()
+            if self.i >= len(self.text):
+                if braced:
+                    self.error('Unterminated object')
+                return out
+            if braced and self.text[self.i] == '}':
+                self.i += 1
+                return out
+            key = self.token()
+            self.skip()
+            if self.i >= len(self.text) or self.text[self.i] != ':':
+                self.error('Expected colon after ' + str(key))
+            self.i += 1
+            if key in out:
+                self.error('Duplicate field ' + key)
+            out[key] = self.value()
+
+    def parse(self):
+        self.skip()
+        out = self.object(self.text[self.i : self.i + 1] == '{')
+        self.skip()
+        if self.i != len(self.text):
+            self.error('Trailing content')
+        return out
+
+
+def sidecar(path):
+    result = RsonParser(Path(path).read_text(encoding='utf-8-sig')).parse()
+    aliases = {
+        'rigs': '$animrigs',
+        'animrigs': '$animrigs',
+        '$animrigs': '$animrigs',
+        'seqs': '$sequences',
+        'sequences': '$sequences',
+        '$sequences': '$sequences',
+    }
+    links = {}
+    unknown = []
+    for k, v in result.items():
+        if k not in aliases:
+            unknown.append(k)
+            continue
+        if not isinstance(v, list) or any(not isinstance(x, str) for x in v):
+            raise ValueError(k + ' must be an array of paths or GUIDs')
+        dest = links.setdefault(aliases[k], [])
+        for x in v:
+            x = x.replace('\\', '/')
+            if re.fullmatch(r'(?:0x)?[0-9a-fA-F]{1,16}', x):
+                x = '0x' + x.removeprefix('0x').zfill(16)
+            if x not in dest:
+                dest.append(x)
+    return links, unknown
+
+
+def detect(path):
+    info = asset_inspection.inspect(path)
+    return info['type'] if info['verified'] else ''
+
+
+def infer_root(path):
+    for d in path.parents:
+        if d.name.lower() in ROOT_DIRS:
+            return d.parent
+    return path.parent
+
+
+def logical(path, root, t):
+    rel = path.resolve().relative_to(Path(root).resolve())
+    if not rule(t, 'logical_keeps_extension'):
+        rel = rel.with_suffix(RPAK['logical_extension'])
+    return rel.as_posix()
+
+
+def _source_key(path):
+    return os.path.normcase(str(Path(path).resolve()))
+
+
+def add(state, paths, *, _known_sources=None):
+    known = _known_sources if _known_sources is not None else {_source_key(e['source']): e for e in state['entries']}
+    for raw in paths:
+        f = Path(raw).resolve()
+        if not f.is_file():
+            state['messages'].append('Missing input: ' + str(f))
+            continue
+        ext = f.suffix.lower()
+        owners = COMPANION_OWNERS.get(ext, [])
+        if len(owners) > 1:
+            mains = [f.with_suffix(x) for x in owners if f.with_suffix(x).is_file()]
+            if len(mains) != 1:
+                names = ' or '.join(x[1:].upper() for x in owners)
+                state['messages'].append(ext[1:].upper() + ' needs one matching ' + names + ': ' + str(f))
+                continue
+            f = mains[0]
+        elif owners:
+            f = f.with_suffix(owners[0])
+        elif ext in SIDECAR_OF:
+            # Profiled sidecar (scan.sidecar_of): it belongs to the first listed sibling when it is
+            # no asset of its own or inspects as that sibling's own asset type.
+            kind = detect(f)
+            # A sidecar may carry its own inner suffix (name.references.json describes name.rmdl).
+            stems = [f.with_suffix('')] + ([f.with_suffix('').with_suffix('')] if f.with_suffix('').suffix else [])
+            siblings = (stem.with_name(stem.name + x) for stem in stems for x in SIDECAR_OF[ext])
+            f = next((s for s in siblings if s.is_file() and (not kind or kind == detect(s))), f)
+        if not f.is_file():
+            state['messages'].append('Companion has no matching main file: ' + str(f))
+            continue
+        if not state['assetsDir']:
+            state['assetsDir'] = str(infer_root(f))
+        if not state['outputDir']:
+            state['outputDir'] = str(Path(state['assetsDir']).parent / 'repak_output')
+        key = _source_key(f)
+        if key in known:
+            continue
+        try:
+            t = detect(f)
+        except Exception as ex:
+            state['messages'].append(str(ex))
+            t = ''
+        if not t and ext not in PACKABLE_EXTS:
+            # No profiled RPAK type reads this format (Source models, images, VTF/VMT, ...).
+            state['messages'].append('Convert before packing: ' + str(f))
+            continue
+        try:
+            lp = logical(f, state['assetsDir'], t)
+        except ValueError:
+            lp = ''
+            state['messages'].append('Outside asset root: ' + str(f))
+        fields = {}
+        if t in ('stgs', 'stlt') and f.suffix.lower() == '.json':
+            metadata = read_json(f)
+            if metadata.get('schema') == 'resource-structured-asset-v1':
+                fields['$guid'] = '0x' + metadata['guid'].removeprefix('0x')
+        if t in ('txls', 'rlcd'):
+            metadata = read_json(f)
+            if metadata.get('schema') == 'resource-companion-v1' and metadata.get('guid'):
+                fields['$guid'] = metadata['guid']
+        if t in ['uimg', 'Ptch']:
+            fields = {k: v for k, v in read_json(f).items() if k not in ['_type', '_path']}
+            if t == 'uimg' and fields.get('type') == 'uimg' and 'columns' in fields:
+                # The ReSearch emits logical dimensions, normalized UVs and a
+                # sibling atlas DDS. Preserve its texture identity when packing.
+                table = fields
+                deps = table.get('dependencies', [])
+                if len(deps) != 1:
+                    raise ValueError('Expected one UIMG atlas dependency')
+                guid = int(deps[0], 16)
+                atlas = f.with_suffix('.atlas.dds')
+                if not atlas.is_file():
+                    candidates = [
+                        entry
+                        for entry in state['entries']
+                        if entry['_type'] == 'txtr' and _guid_value(entry['fields'].get('$guid')) == guid
+                    ]
+                    if len(candidates) != 1:
+                        raise ValueError('Missing UIMG atlas DDS for ' + str(f))
+                    atlas = Path(candidates[0]['source'])
+                atlas_path = logical(atlas, state['assetsDir'], 'txtr')
+                columns = table['columns']
+                fields = {
+                    'atlas': {'_path': atlas_path, '$guid': hex(guid)},
+                    'images': [],
+                    'sliceDescriptors': table.get('slice_descriptors', []),
+                }
+                identity = table.get('name', '')
+                if identity.startswith('0x') and int(identity, 16):
+                    fields['$guid'] = identity
+                for values in table['rows']:
+                    row = dict(zip(columns, values, strict=True))
+                    image = dict(
+                        path=row['name'],
+                        width=int(row['width']),
+                        height=int(row['height']),
+                        posX=0,
+                        posY=0,
+                        flags=int(row['flags']),
+                        uvRect=[float(row[k]) for k in ('u', 'v', 'size_u', 'size_v')],
+                    )
+                    for original, destination in [
+                        ('crop_left', 'cropInsetLeft'),
+                        ('crop_top', 'cropInsetTop'),
+                        ('anchor_end_x', 'endAnchorX'),
+                        ('anchor_end_y', 'endAnchorY'),
+                        ('anchor_start_x', 'startAnchorX'),
+                        ('anchor_start_y', 'startAnchorY'),
+                        ('ratio_x', 'scaleRatioX'),
+                        ('ratio_y', 'scaleRatioY'),
+                    ]:
+                        image[destination] = float(row[original])
+                    image['imageHash'] = int(row['hash'], 16)
+                    if not image['path']:
+                        del image['path']
+                    fields['images'].append(image)
+        state['entries'].append(
+            {'source': str(f), '_type': t, '_path': lp, 'fields': fields, 'companions': [], 'warnings': []}
+        )
+        known[key] = state['entries'][-1]
+
+
+def bounded_source(state, lp, suffix):
+    root = Path(state['assetsDir']).resolve()
+    normalized = lp.replace('\\', '/')
+    if not normalized or ':' in normalized or normalized.startswith('/') or '..' in Path(normalized).parts:
+        raise ValueError('Asset reference escapes the selected root: ' + lp)
+    source = (root / normalized).with_suffix(suffix).resolve()
+    if not source.is_relative_to(root):
+        raise ValueError('Asset reference escapes the selected root: ' + lp)
+    return source
+
+
+def source_for(state, lp, t):
+    return bounded_source(state, lp, EXT.get(t, Path(lp).suffix))
+
+
+def discover(state, *, map_io=map):
+    # Read each level in parallel. Only the coordinator admits new assets,
+    # in the same breadth-first order as the standalone editor.
+    pending = state['entries'][:]
+    seen = set()
+    sources = [e['source'] for e in pending]
+    source_keys = dict(zip(sources, map_io(_source_key, sources)))
+    known = {source_keys[e['source']]: e for e in pending}
+    discovery_dirs = {str(Path(e['source']).parent) for e in pending}
+
+    def inspect_entry(e):
+        discovery_dirs = set()
+        f = Path(e['source'])
+        e['companions'] = []
+        e['warnings'] = []
+        e['links'] = []
+        refs = []
+        for ext in companions(e['_type']):
+            p = f.with_suffix(ext)
+            if p.is_file():
+                e['companions'].append(str(p))
+        rson = f.with_suffix('.rson')
+        if e['_type'] in ['mdl_', 'arig'] and rson.is_file():
+            try:
+                links, unknown = sidecar(rson)
+                for k, v in links.items():
+                    if k == '$animrigs' and e['_type'] != 'mdl_':
+                        e['warnings'].append('Rig sidecar has model-only rigs field')
+                        continue
+                    target = e['fields'].setdefault(k, [])
+                    if not isinstance(target, list):
+                        raise ValueError(k + ' is not an array')
+                    for x in v:
+                        if x not in target:
+                            target.append(x)
+                if unknown:
+                    e['warnings'].append('Unmapped RSON fields: ' + ', '.join(unknown))
+            except Exception as ex:
+                e['warnings'].append(str(ex))
+        # Only unique, conventional animation subfolder when sidecar absent.
+        if e['_type'] == 'arig' and '$sequences' not in e['fields']:
+            candidates = [f.parent / ('anims_' + f.stem), f.parent / f.stem]
+            discovery_dirs.update(str(d) for d in candidates)
+            folder = next((d for d in candidates if d.is_dir()), None)
+            if folder:
+                seqs = sorted(folder.glob('*.rseq'))
+                if seqs:
+                    e['fields']['$sequences'] = [logical(x, state['assetsDir'], 'aseq') for x in seqs]
+        for k, t in [('$animrigs', 'arig'), ('$sequences', 'aseq')]:
+            for x in e['fields'].get(k, []):
+                refs.append((x, t))
+        if e['_type'] == 'matl':
+            try:
+                j = read_json(f)
+                for x in j.get('$textures', {}).values():
+                    refs.append((x, 'txtr'))
+                for k in [
+                    '$colpassMaterial',
+                    '$depthShadowMaterial',
+                    '$depthPrepassMaterial',
+                    '$depthVSMMaterial',
+                    '$depthShadowTightMaterial',
+                ]:
+                    if j.get(k):
+                        refs.append((j[k], 'matl'))
+                if isinstance(j.get('shaderSet'), str):
+                    refs.append((j['shaderSet'], 'shds'))
+                uber = bounded_source(state, j['$uber'] + '.uber', '.uber') if '$uber' in j else f.with_suffix('.uber')
+                if uber.is_file() and str(uber) not in e['companions']:
+                    e['companions'].append(str(uber))
+            except Exception as ex:
+                e['warnings'].append('Material metadata: ' + str(ex))
+        if e['_type'] == 'stgs':
+            try:
+                settings = read_json(f)
+                if 'layoutAsset' in settings:
+                    refs.append((settings['layoutAsset'], 'stlt'))
+            except Exception as ex:
+                e['warnings'].append('Settings metadata: ' + str(ex))
+        if e['_type'] == 'mdl_' and f.with_suffix('.phy').is_file():
+            try:
+                models, notes = model_break_pieces.package_references(
+                    f.with_suffix('.phy'), lambda model: source_for(state, model, 'mdl_')
+                )
+                refs.extend((model, 'mdl_') for model in models)
+                e['warnings'].extend(notes)
+            except (OSError, ValueError) as ex:
+                e['warnings'].append('Physics text: ' + str(ex))
+        if e['_type'] == 'uimg' and isinstance(e['fields'].get('atlas'), str):
+            refs.append((e['fields']['atlas'], 'txtr'))
+        checked = []
+        for lp, t in refs:
+            if not isinstance(lp, str) or lp.lower().startswith('0x'):
+                checked.append((lp, t, None, False))
+            else:
+                p = source_for(state, lp, t)
+                discovery_dirs.add(str(p.parent))
+                checked.append((lp, t, p, p.is_file()))
+        return e, discovery_dirs, checked
+
+    # Every current source has a resolved key in known. Keep the first
+    # occurrence for discovery even when the manifest contains duplicates.
+    while pending:
+        unique = []
+        for e in pending:
+            key = source_keys[e['source']]
+            if key not in seen:
+                seen.add(key)
+                unique.append(e)
+        pending = []
+        for e, directories, refs in map_io(inspect_entry, unique):
+            discovery_dirs.update(directories)
+            for lp, t, path, exists in refs:
+                if isinstance(lp, str):
+                    link_state = 'external' if path is None else 'present' if exists else 'missing'
+                    e['links'].append(
+                        {'type': t, 'path': lp, 'state': link_state, 'source': str(path) if path else ''}
+                    )
+                if path is None:
+                    e['warnings'].append(
+                        'External GUID reference: ' + lp if isinstance(lp, str) else 'Non-string reference'
+                    )
+                    continue
+                if not exists:
+                    e['warnings'].append('Unresolved ' + t + ': ' + lp)
+                    continue
+                # source_for already resolved this path and checked containment.
+                key = os.path.normcase(str(path))
+                if key not in known:
+                    old = len(state['entries'])
+                    add(state, [str(path)], _known_sources=known)
+                    if len(state['entries']) > old:
+                        child = state['entries'][-1]
+                        child['_type'] = t
+                        child['_path'] = lp.replace('\\', '/')
+                        source_keys[child['source']] = _source_key(child['source'])
+                        pending.append(child)
+                if e['_type'] == 'uimg' and key in known:
+                    known[key]['fields']['$disableStreaming'] = True
+    state['_discovery_dirs'] = sorted(discovery_dirs)
+
+
+def problems(state, *, map_io=map):
+    """Messages that block a build. state['issues'] gets the same messages with the entry each one belongs to."""
+    errors = []
+    dev_types = set(RPAK['dev_only_required'].get(str(state.get('version')), []))
+    if (
+        dev_types
+        and any(e.get('_type') in dev_types for e in state.get('entries', []))
+        and state.get('keepDevOnly') is not True
+    ):
+        errors.append(
+            ', '.join(sorted(dev_types)) + ' require development mode (keepDevOnly=true): ' + RPAK['dev_only_meaning']
+        )
+    if not re.fullmatch(r'[A-Za-z0-9_-]+', state.get('name', '')):
+        errors.append('Package name: letters, digits, underscore or hyphen only')
+    if state.get('version') not in RPAK['versions']:
+        errors.append('Choose RPAK version ' + ' or '.join(map(str, RPAK['versions'])))
+    if not Path(state.get('assetsDir', '')).is_dir() or not state.get('assetsDir'):
+        errors.append('Choose an existing asset root')
+    if not state.get('outputDir'):
+        errors.append('Choose an output folder')
+    if not state['entries']:
+        errors.append('Add at least one asset')
+    if not state.get('streamFileMandatory'):
+        errors.append('Set a mandatory STARPAK path')
+    if not state.get('streamFileOptional') and state.get('version') in RPAK['optional_stream_required_versions']:
+        errors.append('Set an optional STARPAK path for texture mips')
+
+    def check_row(item):
+        i, e = item
+        errors = []
+        key = None
+        tag = f'Row {i+1}: '
+        try:
+            e['inspection'] = asset_inspection.inspect(e['source'], state.get('version', 8))
+        except (OSError, ValueError) as ex:
+            e['inspection'] = {
+                'verified': False,
+                'type': '',
+                'error': str(ex),
+                'version_label': 'Unknown',
+                'version_note': '',
+            }
+        info = e['inspection']
+        if not info['verified']:
+            errors.append(tag + 'Asset type could not be verified: ' + info.get('error', 'unknown format'))
+            return key, errors
+        if e['_type'] != info['type']:
+            errors.append(
+                tag + 'Declared asset type does not match detected ' + info['type'] + '; remove and re-add this file'
+            )
+            return key, errors
+        if e['_type'] not in TYPES:
+            errors.append(tag + 'Unsupported asset type')
+            return key, errors
+        lp = e['_path']
+        norm = lp.replace('\\', '/')
+        if not lp or ':' in norm or norm.startswith('/') or '..' in Path(norm).parts:
+            errors.append(tag + 'asset path must be relative to the root')
+            return key, errors
+        key = norm.lower()
+        if not isinstance(e.get('fields', {}), dict):
+            errors.append(tag + 'extra fields must be a JSON object')
+        if e['_type'] == 'uimg' and not ('atlas' in e['fields'] and isinstance(e['fields'].get('images'), list)):
+            errors.append(tag + 'uimg requires atlas and images entry fields')
+        if e['_type'] == 'Ptch' and not isinstance(e['fields'].get('entries'), list):
+            errors.append(tag + 'Ptch requires entries array')
+        missing = [k for k in rule(e['_type'], 'requires_extra', []) if not state.get('extra', {}).get(k)]
+        if missing:
+            errors.append(
+                tag
+                + e['_type']
+                + ' packaging requires '
+                + ', '.join(missing)
+                + ' in the imported build manifest; game-specific DLL integration is separate'
+            )
+        expected = source_for(state, lp, e['_type'])
+        if not expected.is_file():
+            errors.append(tag + 'source not found at logical path: ' + str(expected))
+            return key, errors
+        if expected != Path(e['source']).resolve():
+            errors.append(tag + 'asset path must resolve to the selected source file')
+            return key, errors
+        versions = rule(e['_type'], 'versions', RPAK['versions'])
+        if state.get('version') not in versions:
+            errors.append(tag + 'type requires version ' + ' or '.join(map(str, versions)) + ' in this RePak schema')
+        for ext, req in rule(e['_type'], 'required_siblings', {}).items():
+            sibling = expected.with_suffix(ext)
+            magic = bytes.fromhex(req['header_hex'])
+            if not sibling.is_file():
+                errors.append(tag + 'missing sibling ' + ext[1:].upper())
+            else:
+                with sibling.open('rb') as f:
+                    header = f.read(len(magic))
+                if header != magic:
+                    errors.append(
+                        tag + 'unsupported or invalid ' + ext[1:].upper() + ' header; conversion may be required'
+                    )
+        if (
+            e['_type'] == 'stlt'
+            and not expected.with_suffix('.csv').is_file()
+            and not (expected.is_file() and read_json(expected).get('schema') == 'resource-structured-asset-v1')
+        ):
+            errors.append(tag + 'settings layout needs sibling CSV')
+        if e['_type'] == 'matl':
+            try:
+                j = read_json(expected)
+                uber = (
+                    bounded_source(state, j['$uber'] + '.uber', '.uber')
+                    if '$uber' in j
+                    else expected.with_suffix('.uber')
+                )
+                if not uber.is_file():
+                    errors.append(tag + 'missing material .uber')
+            except Exception as ex:
+                errors.append(tag + str(ex))
+        for k in ['$animrigs', '$sequences']:
+            if not isinstance(e.get('fields', {}).get(k, []), list):
+                errors.append(tag + k + ' must be an array')
+        return key, errors
+
+    issues = [{'row': None, 'message': message} for message in errors]
+    seen = set()
+    for i, (key, row_errors) in enumerate(map_io(check_row, enumerate(state['entries']))):
+        tag = f'Row {i+1}: '
+        if key is not None:
+            if key in seen:
+                row_errors = [tag + 'duplicate asset path', *row_errors]
+            seen.add(key)
+        errors.extend(row_errors)
+        issues.extend({'row': i, 'message': message.removeprefix(tag)} for message in row_errors)
+    state['issues'] = issues
+    return errors
+
+
+def manifest(state, *, map_io=map):
+    errors = problems(state, map_io=map_io)
+    if errors:
+        raise ValueError('\n'.join(errors))
+    return _manifest_data(state)
+
+
+def _manifest_data(state):
+    """Serialize internally after the caller has completed problems(state)."""
+    result = copy.deepcopy(state.get('extra', {}))
+    for k in MANIFEST_KEYS:
+        if state.get(k) != '':
+            result[k] = state[k]
+    entries = sorted(state['entries'], key=lambda e: ORDER.get(e['_type'], 999))
+    result['files'] = [
+        {
+            '_type': e['_type'],
+            '_path': e['_path'],
+            **{k: v for k, v in e['fields'].items() if k not in ['_type', '_path']},
+        }
+        for e in entries
+    ]
+    return result
+
+
+def open_manifest(state, path, *, map_io=map):
+    j = read_json(path)
+    fresh = initial()
+    base = Path(path).resolve().parent
+    if not isinstance(j, dict) or not isinstance(j.get('files'), list):
+        raise ValueError('Not a RePak build manifest')
+    for k in list(fresh):
+        if k in j and k not in ['entries', 'messages', 'status', 'extra']:
+            fresh[k] = j[k]
+    for k in ['assetsDir', 'outputDir']:
+        if not Path(fresh[k]).is_absolute():
+            fresh[k] = str((base / fresh[k]).resolve())
+    known = {'files', *MANIFEST_KEYS}
+    fresh['extra'] = {k: v for k, v in j.items() if k not in known}
+
+    def open_entry(e):
+        if not isinstance(e, dict) or not isinstance(e.get('_type'), str) or not isinstance(e.get('_path'), str):
+            raise ValueError('Manifest file entries need string _type and _path')
+        t = e['_type']
+        lp = e['_path']
+        f = source_for(fresh, lp, t)
+        return {
+            'source': str(f),
+            '_type': t,
+            '_path': lp,
+            'fields': {k: v for k, v in e.items() if k not in ['_type', '_path']},
+            'companions': [],
+            'warnings': [],
+        }
+
+    fresh['entries'] = list(map_io(open_entry, j['files']))
+    fresh['status'] = 'Opened ' + str(path)
+    return fresh
+
+
+def run(state, request, *, map_io=map):
+    action = request.get('action', 'validate')
+    errors = None
+    state['messages'] = []
+    state['issues'] = []
+    # Status reports this run only; a failure from an earlier run must not outlive a successful one.
+    state['status'] = ''
+    if action == 'new':
+        state = initial()
+    elif action == 'add':
+        add(state, request['paths'])
+        discover(state, map_io=map_io)
+    elif action == 'discover':
+        discover(state, map_io=map_io)
+    elif action == 'open':
+        state = open_manifest(state, request['path'], map_io=map_io)
+        discover(state, map_io=map_io)
+    elif action == 'save':
+        output = Path(request['path'])
+        data = manifest(state, map_io=map_io)
+        errors = []
+        # Atomic replacement, with overwrite confirmation handled by native Save dialog.
+        temp = output.with_suffix(output.suffix + '.tmp')
+        temp.write_text(json.dumps(data, indent=2) + '\n', encoding='utf-8')
+        temp.replace(output)
+        state['status'] = 'Saved ' + str(output)
+    elif action == 'build':
+        data = manifest(state, map_io=map_io)
+        errors = []
+        bundled = (Path(__file__).resolve().parents[4] / 'modules/RePackage/repackage/bin/RePackage.exe')
+        fallback = (request.get('_bundledPacker') or bundled) if data['version'] in RPAK['versions'] else ''
+        exe = Path(state.get('repakExe') or fallback)
+        if not exe.is_file():
+            raise ValueError('Choose a packer that supports the selected RPak version before building')
+        run = Path(__file__).resolve().parent / 'runs' / datetime.datetime.now().strftime('%Y%m%d-%H%M%S-%f')
+        run.mkdir(parents=True)
+        buildfile = run / 'build.json'
+        buildfile.write_text(json.dumps(data, indent=2) + '\n', encoding='utf-8')
+        out = Path(data['outputDir'])
+        out.mkdir(parents=True, exist_ok=True)
+        # Preserve prior outputs before letting RePak replace them.
+        previous = [out / (data['name'] + ext) for ext in RPAK['build_outputs']]
+        previous += [
+            out / Path(data[k].replace('\\', '/')).name
+            for k in ['streamFileMandatory', 'streamFileOptional']
+            if data.get(k)
+        ]
+        if data.get('streamFileMandatory'):
+            previous.append((out / Path(data['streamFileMandatory'].replace('\\', '/')).name).with_suffix('.starmap'))
+        import shutil
+
+        for old in previous:
+            if old.is_file():
+                history = run / 'previous_outputs'
+                history.mkdir(exist_ok=True)
+                shutil.copy2(old, history / old.name)
+        with (run / 'build.log').open('wb') as log:
+            result = subprocess.run(
+                [str(exe.resolve()), str(buildfile)],
+                cwd=run,
+                stdout=log,
+                stderr=subprocess.STDOUT,
+                creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0),
+                timeout=state.get('buildTimeoutSeconds'),
+            )
+        log = (run / 'build.log').read_text(errors='replace')
+        state['buildLog'] = log
+        state['buildLogPath'] = str(run / 'build.log')
+        state['buildExitCode'] = result.returncode
+        package = out / (data['name'] + '.rpak')
+        state['builtRpak'] = str(package)
+        if result.returncode or not package.is_file():
+            raise ValueError('RPak build failed. Read the Build log below.')
+        starmaps = [p for p in previous if p.suffix == '.starmap']
+        notes = rut_streams.deduplicate([package], starmaps)
+        with (run / 'build.log').open('a', encoding='utf-8') as extra:
+            extra.writelines(note + '\n' for note in notes)
+        state['buildLog'] = '\n'.join([log.rstrip(), *notes]) + '\n'
+        # The replaced outputs were only kept for a failed build.
+        shutil.rmtree(run / 'previous_outputs', ignore_errors=True)
+        state['status'] = 'Built ' + str(package)
+    # Validate once; the preview reuses that result instead of re-inspecting every asset.
+    state['errors'] = errors if errors is not None else problems(state, map_io=map_io)
+    if state['errors']:
+        state['preview'] = 'Resolve validation errors before saving a RePak manifest.'
+    else:
+        state['preview'] = json.dumps(_manifest_data(state), indent=2)
+    return state
+
+
+if __name__ == '__main__':
+    statepath = Path(sys.argv[1])
+    requestpath = Path(sys.argv[2])
+    # The native host seeds a fresh session with entries only; every key it leaves out takes the engine default.
+    state = {**initial(), **(read_json(statepath) if statepath.exists() else {})}
+    from concurrent.futures import ThreadPoolExecutor
+
+    try:
+        # Asset inspection and discovery are file-bound; map keeps row order deterministic.
+        with ThreadPoolExecutor() as pool:
+            state = run(state, read_json(requestpath), map_io=pool.map)
+    except Exception as ex:
+        state['status'] = 'Error: ' + str(ex)
+        state['errors'] = [str(ex)]
+        # Validation has already listed its own issues; otherwise the action itself failed and may be tried again.
+        state['issues'] = state.get('issues') or [{'row': None, 'message': str(ex), 'failed': True}]
+    statepath.write_text(json.dumps(state, indent=2) + '\n', encoding='utf-8')

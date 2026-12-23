@@ -1,0 +1,547 @@
+// Both rails scroll independently of their panel bodies.
+// Each caller passes 1 glyph per tab.
+void studio_rail(const char *id, const ui::PropTab *tabs, const SI *glyphs, int count, int &active,
+                 const char *const *hints /* = nullptr */)
+{
+    const auto &m = ui::met();
+    ImGui::PushStyleColor(ImGuiCol_ChildBg, ui::tok().bg);
+    const float width = studio_px(46);
+    if (ImGui::BeginChild(id, {width, 0}, 0, ImGuiWindowFlags_NoScrollbar))
+    {
+        ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, {0, studio_px(2)});
+        ImGui::Dummy({0, m.space_xs});
+        for (int i = 0; i < count; ++i)
+        {
+            ImGui::SetCursorPosX((width - m.button_h) * .5f);
+            const std::string tip = hints ? std::string(tabs[i].tooltip) + "\n" + hints[i] : tabs[i].tooltip;
+            if (studio_button(tabs[i].tooltip, "", glyphs[i], SS::Rail, i == active, m.button_h, tip.c_str(),
+                              m.button_h))
+                active = i;
+            if (std::string_view(id) == "categories")
+                RSR_TUT_CONTROL_N("rebuild.create.category.", tabs[i].tooltip);
+            if (std::string_view(id) == "properties")
+                RSR_TUT_CONTROL_N("rebuild.editor.properties.page.", tabs[i].tooltip);
+            if (glyphs[i] == SI::None)
+            {
+                const auto a = ImGui::GetItemRectMin(), b = ImGui::GetItemRectMax();
+                ui::draw_icon(
+                    ImGui::GetWindowDrawList(), tabs[i].icon, {(a.x + b.x) * .5f, (a.y + b.y) * .5f}, (b.y - a.y) * .5f,
+                    ImGui::GetColorU32(i == active || ImGui::IsItemHovered() ? ImGuiCol_Text : ImGuiCol_TextDisabled));
+            }
+        }
+        ImGui::PopStyleVar();
+    }
+    ImGui::EndChild();
+    ImGui::PopStyleColor();
+    ImGui::SameLine(0, m.space_s);
+}
+// Default size of a new shape (box, wedge, stairs, every primitive): a quarter of the view height where the camera
+// looks (the surface at the view centre, else the ground plane), as the power-of-2 count of grid cells nearest to it,
+// never under 1 cell. A new shape always reads at the current zoom and lands on the grid; it never takes the shape's
+// own maximum.
+double place_default_size(const State &s)
+{
+    const double grid = s.grid > 0 ? double(s.grid) : 1.;
+    const Vec3 eye = s.camera.eye, forward = s.camera.forward();
+    double distance = 0;
+    if (const auto hit = pick_surface(s.geometry(), eye, forward, forward); hit.id)
+        distance = length(hit.position - eye);
+    else if (std::abs(forward.z) > 1e-8 && -eye.z / forward.z > 0)
+        distance = -eye.z / forward.z;
+    if (!(distance > 0) || !std::isfinite(distance))
+        return s.cube; // nothing in view to measure against: the editor's new-brush size
+    const double view_height = 2 * distance / std::max(double(s.camera.projection_scale), 1e-6),
+                 cells = std::max(1., view_height * .25 / grid);
+    return grid * std::exp2(std::round(std::log2(cells)));
+}
+// Build the ramp and stair flight as a single undoable map edit.
+void studio_geometry(State &s, bool stairs)
+{
+    const double h = place_default_size(s), c = h / 2;
+    std::vector<Brush> brushes;
+    for (int i = 0; i < (stairs ? 8 : 1); ++i)
+    {
+        auto brush = make_box(0, {-c + i * h / 8, -c, 0},
+                              {stairs ? -c + (i + 1) * h / 8 : c, c, stairs ? (i + 1) * h / 8 : h}, s.material);
+        if (!stairs)
+        {
+            brush.faces.pop_back();
+            brush.faces.erase(brush.faces.begin());
+            Face ramp;
+            ramp.material = s.material;
+            ramp.points = {Vec3{c, c, h}, Vec3{c, -c, h}, Vec3{-c, -c, 0}};
+            brush.faces.push_back(ramp);
+        }
+        brushes.push_back(std::move(brush));
+    }
+    begin_placement(s, std::move(brushes), {});
+}
+void place_box(State &s)
+{
+    const double h = place_default_size(s), c = h * .5;
+    begin_placement(s, {make_box(0, {-c, -c, 0}, {c, c, h}, s.material)}, {});
+}
+// The primitives panel's shape as a placement payload: local to its pivot, grouped into its entity when asked.
+bool primitive_payload(BrushPrimitiveOptions o, std::vector<Brush> &brushes, std::vector<Entity> &entities,
+                       std::string &error)
+{
+    o.pivot = {};
+    o.snap_pivot = false;
+    BrushPrimitiveGeometry g;
+    if (!make_brush_primitive(o, g, error))
+        return false;
+    brushes.clear();
+    entities.clear();
+    if (o.group_as_entity)
+    {
+        Entity e;
+        e.set_property("classname", o.group_classname);
+        e.brushes = std::move(g.brushes);
+        entities.push_back(std::move(e));
+    }
+    else
+        brushes = std::move(g.brushes);
+    return true;
+}
+// Starts or refreshes the primitive hologram; refresh keeps its turn. Also rebuilds the last placed primitive.
+void primitive_placement(State &s, bool start)
+{
+    std::vector<Brush> brushes;
+    std::vector<Entity> entities;
+    std::string error;
+    if (!primitive_payload(s.primitives.options, brushes, entities, error))
+    {
+        s.status = error;
+        return;
+    }
+    if (!start)
+        place_rebuild_live(s, brushes, entities);
+    if (start)
+        begin_placement(s, std::move(brushes), std::move(entities), PlaceHologram::Primitive);
+    else if (s.place.source == PlaceHologram::Primitive)
+        update_placement(s, std::move(brushes), std::move(entities));
+}
+void place_shape(State &s, BrushPrimitiveKind kind)
+{
+    auto &o = s.primitives.options;
+    o.kind = kind;
+    o.material = s.material;
+    o.pivot = s.camera.eye + s.camera.forward() * 256;
+    o.grid = s.grid;
+    // Same footprint and height as a new box at this zoom; ring walls a quarter of the radius thick.
+    const double unit = place_default_size(s);
+    o.radius = unit * .5;
+    o.height = unit;
+    o.top_radius = 0;
+    o.thickness = o.radius * .25;
+    o.axis = kind == BrushPrimitiveKind::Arch ? BrushPrimitiveAxis::Y : BrushPrimitiveAxis::Z;
+    o.start_angle = 0;
+    o.end_angle = kind == BrushPrimitiveKind::Arch ? 180 : 90;
+    s.primitives.dirty = true;
+    s.primitives.show_preview = true;
+    s.show_primitives = true;
+    primitive_placement(s, true);
+    focus_prop_tab(s, PropTab::Tool);
+}
+constexpr int traversal_page = 8;
+void place_page(State &s, int page)
+{
+    activate_authoring(s, AuthoringMode::None);
+    s.authoring_page = page;
+    focus_prop_tab(s, PropTab::Authoring);
+}
+// Place category that hosts the Models pane (index into draw_place_panel's categories).
+constexpr int props_category = 2;
+// Defined in map_editor_tutorial_create.inl (another translation unit of this namespace).
+bool tutorial_wants_category(const char *name);
+void tutorial_shows_category(const char *name);
+void draw_place_panel(State &s, ID3D11Device *device)
+{
+    using I = ui::Icon;
+    using K = BrushPrimitiveKind;
+    static constexpr ui::PropTab categories[] = {{I::Cube, "Geometry"}, {I::Target, "Entities"}, {I::Layers, "Props"},
+                                                 {I::Sun, "Lighting"},  {I::Flag, "Spawns"},     {I::Cube, "Triggers"},
+                                                 {I::Rope, "Ziplines"}, {I::Water, "Water"},     {I::Person, "NPCs"},
+                                                 {I::Graph, "NavMesh"}, {I::Camera, "Sky"},      {I::Image, "Decals"},
+                                                 {I::Graph, "Terrain"}, {I::Brush, "Paint"}};
+    // primary: the tool its category switches to the moment the category is opened.
+    struct Action
+    {
+        int group;
+        const char *label;
+        const char *about;
+        void (*run)(State &);
+        SI icon = SI::None;
+        bool primary = false;
+    };
+    static const Action actions[] = {
+        {0, "Box brush", "Solid world block. Drag on the ground to size it",
+         [](State &st) {
+             place_box(st);
+         }},
+        // One shared Presets browser (map_editor_presets_browser.inl) for brushes, models or both, shapes and buildings.
+        {0, "Presets", "Saved and ready made presets of brushes, models or both",
+         [](State &st) {
+             brush_presets::open(st);
+         }},
+        {0, "Cylinder", "Round solid column",
+         [](State &st) {
+             place_shape(st, K::Cylinder);
+         }},
+        {0, "Wedge", "Sloped ramp block",
+         [](State &st) {
+             studio_geometry(st, false);
+         }},
+        {0, "Arch", "Curved opening over a gap or doorway",
+         [](State &st) {
+             place_shape(st, K::Arch);
+         }},
+        {0, "Stairs", "Set of walkable steps",
+         [](State &st) {
+             studio_geometry(st, true);
+         }},
+        {0, "Spike", "Pointed cone block",
+         [](State &st) {
+             place_shape(st, K::Cone);
+         }},
+        {11, "Decal", "Sticks images onto surfaces. Pick a material, then click a surface",
+         [](State &st) {
+             activate_authoring(st, AuthoringMode::Decal);
+             focus_prop_tab(st, PropTab::Authoring);
+         },
+         SI::None, true},
+        {5, "Trigger volume", "Invisible volume that reacts to what touches it\nPick the trigger type in the panel",
+         [](State &st) {
+             activate_authoring(st, AuthoringMode::None);
+             focus_prop_tab(st, PropTab::Triggers);
+         },
+         SI::None, true},
+        {6, "Zipline", "Cable to ride. The build regenerates its rest path\nTest the ride in game", [](State &st) { place_page(st, 1); }, SI::None, true},
+        {2, "Presets", "Saved and ready made presets of models, brushes or both",
+         [](State &st) {
+             brush_presets::open(st);
+         }},
+        {2, "Jump pads and doors", "Presets for jump pads, doors, loot bins and loot vaults\nZiplines are on this page too",
+         [](State &st) {
+             place_page(st, traversal_page);
+         }},
+        {0, "Curved wall", "Wall bent along an arc",
+         [](State &st) {
+             place_shape(st, K::CurvedWall);
+         }},
+        {0, "Cone", "Pointed cone block",
+         [](State &st) {
+             place_shape(st, K::Cone);
+         }},
+        {12, "Terrain brush", "Shapes and paints terrain where you drag",
+         [](State &st) {
+             activate_authoring(st, AuthoringMode::TerrainPaint);
+             focus_prop_tab(st, PropTab::Authoring);
+         },
+         SI::Sculpt, true},
+        {12, "Terrain tile", "Adds a ground sheet you can then sculpt", [](State &st) { add_terrain(st); }, SI::Layer},
+        {7, "Water volume", "Box of water. The build adds no water reflections or probes",
+         [](State &st) {
+             activate_authoring(st, AuthoringMode::Water);
+             focus_prop_tab(st, PropTab::Authoring);
+         },
+         SI::None, true},
+        {1, "Audio entities", "Points that play sound. Set the sound in Properties",
+         [](State &st) {
+             place_page(st, 4);
+         }},
+        {1, "Particles", "Effects such as smoke or sparks\nLoad the EFCT before building",
+         [](State &st) {
+             activate_authoring(st, AuthoringMode::Particles);
+             focus_prop_tab(st, PropTab::Authoring);
+         }},
+        {2, "Bind brushes to func_brush", "Turns selected brushes into one func_brush entity\nScripts can move, hide and show it in game",
+         [](State &st) {
+             bind_prop_brushes(st);
+         }},
+        {2, "Vegetation", "Paints the models you pick as static props where you drag",
+         [](State &st) {
+             activate_authoring(st, AuthoringMode::Vegetation);
+             focus_prop_tab(st, PropTab::Authoring);
+         }},
+        {8, "NPCs", "NPCs, spawn points, AI points and cover\nNPCs move on the NavMesh, so build with NavMesh on", [](State &st) { place_page(st, 3); }, SI::None, true},
+        {9, "Generation", "Builds the NavMesh that NPCs walk on", [](State &st) { focus_prop_tab(st, PropTab::NavMesh); }, SI::None, true},
+        {10, "Skybox", "Sets the sky around the map", [](State &st) { place_page(st, 2); }, SI::None, true},
+        {paint_category, "Paint materials", "Paints and blends materials on the selected terrain where you drag",
+         [](State &st) {
+             activate_authoring(st, AuthoringMode::None);
+             st.material_paint_mode = true;
+             focus_prop_tab(st, PropTab::Authoring);
+         },
+         SI::Paint, true},
+    };
+    auto &rt = layout_rt;
+    int before = rt.place_category;
+    if (rsr::ui::tutorial::g_live)
+    {
+        for (int i = 0; i < int(std::size(categories)); ++i)
+            if (tutorial_wants_category(categories[i].tooltip))
+                rt.place_category = i;
+        tutorial_shows_category(categories[rt.place_category].tooltip);
+    }
+    static constexpr SI glyphs[] = {SI::Geometry, SI::Entity, SI::Prop, SI::Light, SI::None,  SI::Box,   SI::Zipline,
+                                    SI::None,     SI::None,   SI::Nav,  SI::Sky,   SI::Decal, SI::Sculpt, SI::Paint};
+    static_assert(std::size(glyphs) == std::size(categories));
+    static_assert(paint_category + 1 == int(std::size(categories)));
+    static constexpr const char *hints[] = {"Solid blocks and shapes that make up the world",
+                                            "Things with behaviour, placed as points or volumes",
+                                            "Models that decorate the map",
+                                            "Lights, sun and probes",
+                                            "Where players and others are meant to appear",
+                                            "Invisible volumes that react to touch",
+                                            "Cables to ride",
+                                            "Water volumes",
+                                            "Computer controlled characters",
+                                            "Walkable paths for NPCs",
+                                            "The sky around the map",
+                                            "Images stuck onto surfaces",
+                                            "Sculpted ground",
+                                            "Paint and blend materials on terrain"};
+    static_assert(std::size(hints) == std::size(categories));
+    studio_rail("categories", categories, glyphs, int(std::size(categories)), rt.place_category, hints);
+    // --ui-capture ReBuild: RUT_CAPTURE_PLACE=<category name> opens that Place category once, the same as its rail
+    // button (case-insensitive match on the category names above).
+    static bool capture_checked = false;
+    if (!capture_checked)
+    {
+        capture_checked = true;
+        if (wchar_t wanted[64]{}; rsr::env_setting_w(L"RUT_CAPTURE_PLACE", wanted, DWORD(std::size(wanted))))
+            for (int i = 0; i < int(std::size(categories)); ++i)
+                if (const std::string_view name = categories[i].tooltip;
+                    std::equal(name.begin(), name.end(), wanted, wanted + wcslen(wanted),
+                               [](char a, wchar_t b) { return towlower(wchar_t(a)) == towlower(b); }))
+                    rt.place_category = i;
+    }
+    auto only_action = [&](int category) {
+        int found = -1;
+        for (std::size_t i = 0; i < std::size(actions); ++i)
+            if (actions[i].group == category)
+            {
+                if (found >= 0)
+                    return -1;
+                found = int(i);
+            }
+        return found;
+    };
+    // The tool that was active before a Place tool took over; leaving the category gives it back.
+    struct Prior
+    {
+        bool held = false;
+        AuthoringMode mode{};
+        int page = 0;
+        bool paint = false;
+        PropTab tab{};
+        bool sculpt = false;
+    };
+    static Prior prior;
+    // The tool the open card shows. The toolbar, menus, shortcuts and the viewport can arm another one at any time.
+    auto armed_tool = [&] {
+        return std::tuple(s.authoring, s.authoring_page, s.material_paint_mode, rt.tool_tab, s.sculpt_mode);
+    };
+    static decltype(armed_tool()) shown_tool;
+    auto snapshot = [&] {
+        return Prior{true, s.authoring, s.authoring_page, s.material_paint_mode, rt.tool_tab, s.sculpt_mode};
+    };
+    auto restore = [&] {
+        if (!prior.held)
+            return;
+        activate_authoring(s, prior.mode);
+        s.authoring_page = prior.page;
+        s.material_paint_mode = prior.paint;
+        rt.tool_tab = prior.tab;
+        s.sculpt_mode = prior.sculpt;
+        prior.held = false;
+        rt.place_open = -1;
+    };
+    auto use = [&](std::size_t index) {
+        const Prior before_use = snapshot();
+        rt.tool_request = false;
+        actions[index].run(s);
+        if (rt.tool_request)
+        {
+            if (!prior.held)
+                prior = before_use;
+            rt.place_open = int(index);
+            shown_tool = armed_tool();
+        }
+    };
+    // A card never shows another card's tool: a tool armed elsewhere takes the top of the pane under its own title.
+    if (rt.place_open >= 0 && armed_tool() != shown_tool)
+    {
+        prior.held = false;
+        const bool armed = s.authoring != AuthoringMode::None || s.sculpt_mode || s.material_paint_mode ||
+                           rt.tool_tab == PropTab::Triggers || rt.tool_tab == PropTab::NavMesh;
+        rt.place_open = armed ? -2 : -1;
+    }
+    if (before != rt.place_category)
+    {
+        rt.place_filter[0] = 0;
+        restore();
+        rt.place_open = -1;
+        for (std::size_t i = 0; i < std::size(actions); ++i)
+            if (actions[i].group == rt.place_category && actions[i].primary)
+            {
+                use(i);
+                break;
+            }
+    }
+    // Settings come first (search, the open tool, the Models pane's placement settings), then what is picked from, all
+    // in 1 scrolling region (scroll_pane): the pane has exactly 1 vertical scrollbar at any height.
+    auto head = [&] {
+        if (!rt.together && (rt.card || !shared_tools(map_layout::active_preset())))
+        {
+            studio_button("place-tab", "Place", SI::None, SS::Tab, true);
+            if (ImGui::GetWindowContentRegionMax().x > studio_px(105))
+                ImGui::SameLine(ImGui::GetWindowContentRegionMax().x - ui::met().icon_button);
+            studio_pin(MapPanel::Place, rt.card);
+        }
+        // Search stays inside the open category: a category never lists another one's items.
+        ui::search_field("##search", rt.place_filter, sizeof(rt.place_filter),
+                         rt.place_category == 1 ? "Search entities" : "Search");
+        RSR_TUT_TEXT("rebuild.create.place.search", rt.place_filter, sizeof(rt.place_filter));
+        ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, {0, studio_px(3)});
+        // One line about what is armed, from the data of the entity classes it places.
+        if (placing(s))
+            for (const auto &e : s.place.entities)
+                if (const auto about = rb_entity_description_s3(e.property("classname")); !about.empty())
+                {
+                    std::string line(about);
+                    std::replace(line.begin(), line.end(), '\n', ' ');
+                    ImGui::PushTextWrapPos(0);
+                    ImGui::TextDisabled("%s", line.c_str());
+                    ImGui::PopTextWrapPos();
+                    break;
+                }
+        ImGui::PopStyleVar();
+    };
+    auto settings = [&] {
+        ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImGui::GetStyle().ItemSpacing);
+        ImGui::Indent(studio_px(8));
+        tool_body(s, device);
+        // Controls inside the open card switch its tool themselves.
+        shown_tool = armed_tool();
+        ImGui::Unindent(studio_px(8));
+        ImGui::PopStyleVar();
+        ImGui::Separator();
+    };
+    auto pinned = [&] {
+        head();
+        if (rt.place_open == -2)
+        {
+            bool close = false;
+            // Blend painting has its own title row.
+            if (s.material_paint_mode)
+                blend_paint::offer_close();
+            else
+            {
+                rsr::ui::section_title(tool_title(s));
+                ImGui::SameLine(ImGui::GetContentRegionMax().x - ui::met().icon_button);
+                close = ui::icon_button("##close-tool", ui::Icon::Close, "Close");
+            }
+            if (close)
+            {
+                restore();
+                rt.place_open = -1;
+            }
+            settings();
+            if (blend_paint::close_asked())
+            {
+                restore();
+                rt.place_open = -1;
+            }
+        }
+        if (rt.place_category == props_category)
+        {
+            // The Models pane's source, type, size and model settings; its grid is the pick list below.
+            ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImGui::GetStyle().ItemSpacing);
+            model_browser_settings(s, device);
+            ImGui::PopStyleVar();
+        }
+    };
+    auto picks = [&] {
+        ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, {0, studio_px(3)});
+        int group = -1;
+        // Props: the model grid is the point of the pane, so its other tools fold away above it. A search or an open
+        // tool shows them.
+        bool tools = true;
+        if (rt.place_category == props_category)
+        {
+            const bool in_use = rt.place_open >= 0 && actions[rt.place_open].group == props_category;
+            tools = ui::section_header("Prop tools and presets", -1, false) || *rt.place_filter || in_use;
+        }
+        for (std::size_t index = 0; tools && index < std::size(actions); ++index)
+        {
+            const auto &item = actions[index];
+            if (item.group != rt.place_category)
+                continue;
+            const auto &cat = categories[item.group];
+            if (*rt.place_filter && !ImStristr(item.label, nullptr, rt.place_filter, nullptr))
+                continue;
+            if (group < 0)
+            {
+                group = item.group;
+                if (before != rt.place_category)
+                    ImGui::SetScrollY(0);
+                if (group != props_category)
+                {
+                    ui::push_font_title();
+                    ImGui::TextUnformatted(cat.tooltip);
+                    ui::pop_font();
+                }
+            }
+            SI glyph = item.icon != SI::None                       ? item.icon
+                       : item.label == std::string_view("Zipline") ? SI::Zipline
+                       : item.group == 0 && index != 0             ? SI::Box
+                                                                   : glyphs[item.group];
+            const bool open = rt.place_open == int(index);
+            if (open && !*rt.place_filter && only_action(item.group) == int(index))
+            {
+                settings();
+                continue;
+            }
+            // Props: its other tools are compact so the Models pane below keeps the room.
+            if (studio_button(item.label, item.label, glyph, SS::Card, open, ImGui::GetContentRegionAvail().x, item.about,
+                              rt.place_category == props_category ? ImGui::GetFrameHeight() : studio_px(35)))
+            {
+                if (open)
+                    restore();
+                else
+                {
+                    rt.place_open = -1;
+                    use(index);
+                }
+            }
+            RSR_TUT_CONTROL_N("rebuild.create.card.", item.label);
+            place_drag_source(s, item.label, [&] {
+                rt.place_open = -1;
+                use(index);
+            });
+            if (rt.place_open == int(index))
+                settings();
+        }
+        const bool quick =
+            tools && quick_presets_ui::draw(s, std::string_view(categories[rt.place_category].tooltip),
+                                            rt.place_filter, device);
+        if (rt.place_category == 1 && !*rt.place_filter)
+            place_script_entity(s);
+        const bool palette = s3_editor::palette(s, rt.place_category, rt.place_filter);
+        if (rt.place_category == props_category)
+        {
+            // The model grid (or the map RPak pool): the same list as Content > Models.
+            ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImGui::GetStyle().ItemSpacing);
+            model_browser_list(s, device);
+            ImGui::PopStyleVar();
+        }
+        else if (!palette && group < 0 && !quick)
+            ImGui::TextDisabled("No matches");
+        ImGui::PopStyleVar();
+        if (rt.place_category == 4)
+            draw_spawn_markers(s);
+    };
+    scroll_pane("place-list", pinned, picks);
+}

@@ -1,0 +1,67 @@
+{
+  "source": "Season 3 scripts: sh_sp_dialogue.gnut RegisterCSVDialogue, mp/sh_quickchat.gnut comms table, sh_dialogue.gnut RegisterConversation",
+  "column_types": ["bool", "int", "float", "vector", "string", "asset", "asset_noprecache"],
+  "script_root": "platform/scripts/vscripts",
+  "script_flags": {"MP": true, "PC_PROG": true, "HAS_GAMEMODES": true, "true": true},
+  "sides": ["SERVER", "CLIENT"],
+  "comment_prefix": "//",
+  "voice_token": "%voice%",
+  "perspective_token": "%perspective%",
+  "perspectives": ["1p", "3p"],
+  "perspective_list": {"file": "sh_sp_dialogue.gnut", "name": "validPerspectives"},
+  "priority_constants": {"dialogue": "PRIORITY_", "conversation": "VO_PRIORITY_"},
+  "line_parameters": ["chatterLine", "conversationType", "conversation", "convAlias", "dialogueName", "name"],
+  "player_parameters": ["speakingPlayer", "listeningPlayer", "otherPlayer", "player", "speaker", "self"],
+  "functions": {
+    "register_table": "RegisterCSVDialogue",
+    "register_conversation": "RegisterConversation",
+    "disable_lines": "RegisterDisabledBattleChatterEvents"
+  },
+  "play_files": {
+    "Battle chatter": ["conversation/_survival_commentary.gnut", "conversation/sh_survival_commentary.gnut"],
+    "Conversations": ["conversation/_conversation_schedule.gnut", "conversation/cl_conversation.gnut"],
+    "Dialogue": ["sh_sp_dialogue.gnut"],
+    "Pings": ["mp/sh_quickchat.gnut"],
+    "Quips": ["mp/sh_quips.nut"]
+  },
+  "tables": {
+    "dialogue": {
+      "register": true,
+      "columns": [
+        {"name": "name", "type": "string", "required": true},
+        {"name": "alias", "type": "string", "required": true},
+        {"name": "priority", "type": "int", "required": true},
+        {"name": "perspective", "type": "string"},
+        {"name": "canPlayIfSolo", "type": "bool", "default": true},
+        {"name": "voice", "type": "string"},
+        {"name": "radioDisplayName", "type": "string", "required": true},
+        {"name": "radioIntercept", "type": "bool"},
+        {"name": "vduVideo", "type": "asset_noprecache"},
+        {"name": "dialogue", "type": "string", "required": true}
+      ]
+    },
+    "comms": {
+      "register": false,
+      "enum": {"column": "event", "name": "eCommsAction"},
+      "alias_column": "aliasSubname",
+      "alias_pattern": "diag_mp_%voice%_{alias}{suffix}_%perspective%",
+      "alias_suffixes": {"hasUrgentFar": "_urgentFar", "hasUrgent": "_urgent", "hasCalmFar": "_calmFar", "hasCalm": "_calm"},
+      "columns": [
+        {"name": "featureFlag", "type": "string", "required": true},
+        {"name": "event", "type": "string", "required": true},
+        {"name": "menuText", "type": "string", "required": true},
+        {"name": "shortText", "type": "string", "required": true},
+        {"name": "chatText", "type": "string", "required": true},
+        {"name": "aliasSubname", "type": "string", "required": true},
+        {"name": "hasCalm", "type": "bool", "required": true},
+        {"name": "hasCalmFar", "type": "bool", "required": true},
+        {"name": "hasUrgent", "type": "bool", "required": true},
+        {"name": "hasUrgentFar", "type": "bool", "required": true},
+        {"name": "subEvent", "type": "string", "required": true},
+        {"name": "flavorEvent", "type": "string", "required": true},
+        {"name": "defaultIcon", "type": "asset_noprecache", "required": true},
+        {"name": "pingAsset", "type": "asset", "required": true}
+      ]
+    }
+  }
+}

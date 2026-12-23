@@ -1,0 +1,19 @@
+{
+ "schema": "resource-reference-brush-models-v1",
+ "meaning": "Brush entity exhibits of the reference map (modules/ReBuild/map_reference_brush_models.cpp). types: 1 exhibit each. size: footprint and height in units. blocks: [low, high] corners inside the footprint, together the brushes of 1 entity of the given class. keys: extra key values of the entity. trigger: volume in front whose output sends the input to the entity by its name; template is a trigger template of triggers.json.",
+ "section": "brushes",
+ "types": [
+  {"name": "Brush entity",
+   "class": "func_brush",
+   "note": "A wall that is an entity of its own, with its own faces, collision and light. Walk into the volume in front: the wall should disappear and let you through. Walk in again and it should come back.\nTo make one: select brushes, choose Bind brushes to func_brush, give the entity a targetname and send it Enable, Disable or Toggle.",
+   "size": [256, 192, 128],
+   "blocks": [[[0, 160, 0], [96, 176, 128]], [[160, 160, 0], [256, 176, 128]], [[96, 160, 80], [160, 176, 128]], [[96, 160, 0], [160, 176, 80]]],
+   "trigger": {"template": "touch-reusable", "output": "OnStartTouch", "input": "Toggle", "low": [0, 0, 0], "high": [256, 96, 96]}},
+  {"name": "Light brush entity",
+   "class": "func_brush_lightweight",
+   "note": "Steps made as 1 light brush entity with a rotation of its own. Walk up: what you see and what you stand on should line up.\nTo make one: select the bound brushes and set the class to func_brush_lightweight.",
+   "size": [192, 192, 64],
+   "blocks": [[[0, 0, 0], [192, 64, 16]], [[0, 64, 0], [192, 128, 32]], [[0, 128, 0], [192, 192, 48]]],
+   "keys": {"angles": "0 30 0"}}
+ ]
+}

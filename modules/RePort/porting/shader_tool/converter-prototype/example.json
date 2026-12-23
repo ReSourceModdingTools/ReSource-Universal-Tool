@@ -1,0 +1,17 @@
+{
+  "target": "apex-s3",
+  "jobs": [
+    {
+      "id": "white",
+      "profile": "auto",
+      "source_wrapper": "../conversion-contracts/particle-gen-transfer/packing/exports-tf2-exact/exported_files/shaderset/uberUnlitVcoltVcolaAddSamp2_gen.msw",
+      "source_material": "../conversion-contracts/particle-gen-transfer/packing/exports-tf2-exact/exported_files/material/white_gen/white_gen.uber"
+    },
+    {
+      "id": "revenge",
+      "profile": "auto",
+      "source_wrapper": "../conversion-contracts/coverage-samples/tf2/exported_files/shaderset/uberAoCavEmitSamp2222222_fix.msw",
+      "source_material": "../conversion-contracts/revenge-rgdc-warp/tf2/exported_files/material/revenge_body_fix/revenge_body_fix.uber"
+    }
+  ]
+}

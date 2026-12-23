@@ -1,0 +1,79 @@
+{
+  "about": "ReAudition game/format profiles. Read by audio_profiles.py and ReAudition discovery (modules/ReAudition/reaudition_discovery.inl). Add a game or build here, not in code.",
+  "profiles": [
+    {
+      "id": "apex_s3",
+      "label": "Season 3 (Miles 10.0.62.0.RSPN27; bank v40)",
+      "short_label": "Apex Season 3",
+      "aliases": ["Apex S3"],
+      "install_label": "Apex Legends",
+      "bank_version": 40,
+      "project_file": "audio.mprj",
+      "rooms": true,
+      "installable_mod": true,
+      "exporter": "miles_v40_pack",
+      "install_folders": ["Apex Legends", "Apex"],
+      "registry_names": ["Apex", "Apex Legends"],
+      "bank_folders": ["audio/ship", "audio"],
+      "executable": "r5apex.exe",
+      "launcher_libraries": ["Programs/R5VLibrary"]
+    },
+    {
+      "id": "tf2",
+      "label": "Titanfall 2",
+      "short_label": "Titanfall 2",
+      "aliases": ["TF|2", "Titanfall2"],
+      "install_label": "TF|2",
+      "bank_version": 13,
+      "project_file": "titanfall_2.mprj",
+      "rooms": false,
+      "installable_mod": false,
+      "exporter": "reaudition_tf2_compile",
+      "install_folders": ["Titanfall2", "Titanfall 2"],
+      "registry_names": ["Titanfall2", "Titanfall 2"],
+      "bank_folders": ["r2/sound"],
+      "steam_app": 1237970,
+      "launcher_libraries": []
+    }
+  ],
+  "install_registry": {
+    "about": "HKLM/HKCU Software\\<client> values that hold a launcher-wide games folder, and Software\\<company><registry_name> values that hold one game folder.",
+    "clients": ["Origin", "Electronic Arts\\EA Desktop", "EA Sports\\EA Desktop"],
+    "client_values": ["DownloadInPlaceDir", "InstallLocation", "GamesInstallDir", "DefaultInstallDir"],
+    "companies": ["Respawn\\", "EA Games\\", "Electronic Arts\\", "Microsoft\\Windows\\CurrentVersion\\Uninstall\\"],
+    "game_values": ["Install Dir", "InstallLocation", "InstallDir"]
+  },
+  "bank_format": {
+    "about": "Miles bank v40 authoring profile enforced by miles_v40_pack.py and the importers.",
+    "mix_rate": 48000,
+    "authoring_channels": 2,
+    "authoring_sample_width": 2,
+    "authoring_min_frames": 64,
+    "authoring_max_seconds": 30,
+    "bank_rate_range": [8000, 48000],
+    "name_max_chars": 63,
+    "gain_db_range": [-96, 12],
+    "delay_ms_max": 600000,
+    "ir_rate": 48000,
+    "ir_channels": [1, 2],
+    "editable": {
+      "about": "Editor model capacity shared by the v40 packer and the stock importer.",
+      "layers_max": 8,
+      "random_pool_max": 64,
+      "ordered_pool_max": 32,
+      "plays_max": 255,
+      "route_sends_max": 8
+    }
+  },
+  "preview": {
+    "about": "Audition settings. quick_seconds is the short preview window; full previews ignore it.",
+    "quick_seconds": 30,
+    "trim_db_range": [-48, 12],
+    "cache_ram_fraction": 0.25
+  },
+  "workers": {
+    "about": "Seconds a helper process may run before it is treated as hung, plus extra seconds per MiB of input.",
+    "base_seconds": {"bank_metadata": 30, "ir_bake": 90, "bink_preview": 20, "bink_full": 120},
+    "seconds_per_mib": 2
+  }
+}

@@ -1,0 +1,26 @@
+ReSource Asset Porting Tool — local experimental authored integration.
+
+Incorporated authored sources:
+- ReSource Shader and Material Tool: Python converter/UI and authored HLSL
+  source from the existing local source archive; source notices remain intact.
+- ReSource Asset Packing Tool: authored manifest_core.py and asset_inspection.py.
+  Their format/schema attribution and notices remain intact.
+- Authored generic integration/correction work from the prior local
+  Flatline/Devotion port workflows, generalized without weapon-specific paths.
+
+External dependencies (neither source nor executable bundled):
+- RePak: r-ex/rexx and RePak contributors.
+- ReVPK / R5SDK: Kawe Mazidjatari (Amos), R5SDK contributors and applicable
+  original Valve and third-party notices. ReVPK is not ReVPKEdit.
+- RSX Alpha / ReSource Xtractor: r-ex and RSX contributors; original RSX AGPLv3
+  and dependency notices apply to the separately located program.
+- rmdlconv: r-ex and rmdlconv contributors.
+- R5-AnimConv: someoneatemylastsliceofpizza and R5-AnimConv contributors.
+- Python/Tk and the Microsoft Windows Direct3D compiler are separately installed
+  runtimes/system components, not bundled here.
+
+Format analysis credits: r-ex/rexx/r5templates, rika/resource_model_templates,
+Kawe Mazidjatari (Amos), and the respective RePak/RSX/tool contributors.
+Existing source-specific credits are preserved in their files. Local integration
+and tests do not imply upstream endorsement or permission to redistribute game
+assets. No game assets or external dependency source/binaries are bundled.

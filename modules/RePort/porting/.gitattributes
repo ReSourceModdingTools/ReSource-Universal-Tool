@@ -1,0 +1,10 @@
+# Not runtime content: excluded from the release zip (see /.gitattributes).
+/converter_tests/** export-ignore
+/tests/** export-ignore
+/docs/** export-ignore
+/launcher.cpp export-ignore
+/cli_launcher.cpp export-ignore
+/build-launcher.cmd export-ignore
+/build_bundle.py export-ignore
+/../../../plugins/native_offhand_input/build.cmd export-ignore
+/../../../plugins/native_offhand_input/*.cpp export-ignore

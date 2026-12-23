@@ -1,0 +1,6 @@
+{
+  "format": "resource-plugin-info-v1",
+  "label": "RUI Motion Driver",
+  "about": "Source template that ReInterface compiles so scripts can control the animation timeline of a custom RUI. There is nothing to install by hand.",
+  "files": []
+}

@@ -1,0 +1,36 @@
+{
+  "schema": "resource-shader-feature-v1",
+  "id": "texture_sample",
+  "label": "Texture",
+  "category": "Texture",
+  "description": "Samples a 2D texture at a UV.",
+  "params": [],
+  "inputs": [
+    {
+      "name": "uv",
+      "type": "float2",
+      "default": "input.uv0"
+    }
+  ],
+  "outputs": [
+    {
+      "name": "color",
+      "type": "float4"
+    },
+    {
+      "name": "rgb",
+      "type": "float3"
+    },
+    {
+      "name": "alpha",
+      "type": "float"
+    }
+  ],
+  "textures": [
+    {
+      "name": "map",
+      "role": "albedoTexture"
+    }
+  ],
+  "hlsl": "texture_sample.hlsl"
+}

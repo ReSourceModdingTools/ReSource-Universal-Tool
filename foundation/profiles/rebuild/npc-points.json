@@ -1,0 +1,1431 @@
+{
+ "schema": "resource-npc-points-v1",
+ "meaning": "ReBuild NPC, encounter and graph source points. Actor classes are the entity schema factories whose datamap chain includes actor_base; other points are listed in points. Texts are authoring guidance, not runtime guarantees.",
+ "actor_base": "CAI_BaseNPC",
+ "actor_exclude": [
+  "aitesthull",
+  "base_npc"
+ ],
+ "actor_exclude_meaning": "Registered CAI_BaseNPC factories that are not placeable actors: the hull test entity and the abstract base.",
+ "actor": {
+  "description": "Native NPC class. Choose an AI settings profile and squad for this encounter.",
+  "requirements": "Requires matching AI settings, assets, navigation and level logic on the target server.",
+  "readiness": "PointDataExperimental"
+ },
+ "actor_labels": {
+  "npc_soldier": "Soldier",
+  "npc_spectre": "Spectre",
+  "npc_stalker": "Stalker",
+  "npc_super_spectre": "Reaper",
+  "npc_pilot": "Pilot",
+  "npc_pilot_elite": "Elite pilot",
+  "npc_titan": "Titan",
+  "npc_marvin": "MRVN",
+  "npc_prowler": "Prowler",
+  "npc_drone": "Drone",
+  "npc_drone_cloak": "Cloak drone",
+  "npc_drone_worker": "Worker drone",
+  "npc_frag_drone": "Frag drone",
+  "npc_dropship": "Dropship",
+  "npc_gunship": "Gunship",
+  "npc_gunship_scripted": "Scripted gunship",
+  "npc_turret_mega": "Mega turret",
+  "npc_turret_sentry": "Sentry turret",
+  "npc_bullseye": "Bullseye",
+  "npc_anchor": "Anchor",
+  "npc_bish": "Bish",
+  "npc_dummie": "Dummie",
+  "npc_flyer": "Flyer",
+  "npc_goliath": "Goliath",
+  "npc_operator": "Operator",
+  "npc_saito": "Saito",
+  "npc_sarah": "Sarah",
+  "npc_spider": "Spider",
+  "npc_support": "Support"
+ },
+ "points": [
+  {
+   "classname": "spawner",
+   "label": "NPC spawner",
+   "description": "Template activated by level logic. Spawn class names the NPC and script name identifies the template.",
+   "requirements": "Requires matching AI settings, assets, navigation and level logic on the target server.",
+   "readiness": "PointDataExperimental"
+  },
+  {
+   "classname": "assault_assaultpoint",
+   "label": "Assault goal point",
+   "description": "A named native goal point. Does not spawn an NPC or automatically command one.",
+   "requirements": "Experimental point data. A compatible NPC/controller, navigation and runtime validation are still required.",
+   "readiness": "PointDataExperimental"
+  },
+  {
+   "classname": "info_spawnpoint_droppod",
+   "label": "Drop pod deployment",
+   "description": "Spawn location used by the selected game mode. Set team and group to match the encounter.",
+   "requirements": "Requires matching AI settings, assets, navigation and level logic on the target server.",
+   "readiness": "PointDataExperimental"
+  },
+  {
+   "classname": "info_spawnpoint_droppod_start",
+   "label": "Drop pod initial deployment",
+   "description": "Spawn location used by the selected game mode. Set team and group to match the encounter.",
+   "requirements": "Requires matching AI settings, assets, navigation and level logic on the target server.",
+   "readiness": "PointDataExperimental"
+  },
+  {
+   "classname": "info_spawnpoint_dropship",
+   "label": "Dropship deployment",
+   "description": "Spawn location used by the selected game mode. Set team and group to match the encounter.",
+   "requirements": "Requires matching AI settings, assets, navigation and level logic on the target server.",
+   "readiness": "PointDataExperimental"
+  },
+  {
+   "classname": "info_spawnpoint_dropship_start",
+   "label": "Dropship initial deployment",
+   "description": "Spawn location used by the selected game mode. Set team and group to match the encounter.",
+   "requirements": "Requires matching AI settings, assets, navigation and level logic on the target server.",
+   "readiness": "PointDataExperimental"
+  },
+  {
+   "classname": "info_spawnpoint_marvin",
+   "label": "MRVN spawn",
+   "description": "Spawn location used by the selected game mode. Set team and group to match the encounter.",
+   "requirements": "Requires matching AI settings, assets, navigation and level logic on the target server.",
+   "readiness": "PointDataExperimental"
+  },
+  {
+   "classname": "info_spawnpoint_marvin_barrel",
+   "label": "MRVN barrel location",
+   "description": "Spawn location used by the selected game mode. Set team and group to match the encounter.",
+   "requirements": "Requires matching AI settings, assets, navigation and level logic on the target server.",
+   "readiness": "PointDataExperimental"
+  },
+  {
+   "classname": "info_spawnpoint_mega_turret",
+   "label": "Mega turret location",
+   "description": "Spawn location used by the selected game mode. Set team and group to match the encounter.",
+   "requirements": "Requires matching AI settings, assets, navigation and level logic on the target server.",
+   "readiness": "PointDataExperimental"
+  },
+  {
+   "classname": "info_spawnpoint_prowler",
+   "label": "Prowler spawn",
+   "description": "Spawn location used by the selected game mode. Set team and group to match the encounter.",
+   "requirements": "Requires matching AI settings, assets, navigation and level logic on the target server.",
+   "readiness": "PointDataExperimental"
+  },
+  {
+   "classname": "info_spawnpoint_spectre",
+   "label": "Spectre spawn",
+   "description": "Spawn location used by the selected game mode. Set team and group to match the encounter.",
+   "requirements": "Requires matching AI settings, assets, navigation and level logic on the target server.",
+   "readiness": "PointDataExperimental"
+  },
+  {
+   "classname": "info_spawnpoint_turret",
+   "label": "Turret location",
+   "description": "Spawn location used by the selected game mode. Set team and group to match the encounter.",
+   "requirements": "Requires matching AI settings, assets, navigation and level logic on the target server.",
+   "readiness": "PointDataExperimental"
+  },
+  {
+   "classname": "info_pet_titan_start",
+   "label": "Companion Titan start",
+   "description": "Spawn location used by the selected game mode. Set team and group to match the encounter.",
+   "requirements": "Requires matching AI settings, assets, navigation and level logic on the target server.",
+   "readiness": "PointDataExperimental"
+  },
+  {
+   "classname": "info_move_target",
+   "label": "Assault move target",
+   "description": "Set the assault radius, facing, signals and waits. Link the next target by GUID.",
+   "requirements": "Requires matching AI settings, assets, navigation and level logic on the target server.",
+   "readiness": "PointDataExperimental"
+  },
+  {
+   "classname": "info_move_animation",
+   "label": "Assault animation",
+   "description": "Supply a leveled animation for the linked NPC and choose its arrival behavior.",
+   "requirements": "Requires matching AI settings, assets, navigation and level logic on the target server.",
+   "readiness": "PointDataExperimental"
+  },
+  {
+   "classname": "script_mover_path",
+   "label": "Scripted movement waypoint",
+   "description": "Set travel speed, easing, wait and the next GUID for a mover.",
+   "requirements": "Needs a mover that links to it. The Paths tool makes both.",
+   "readiness": "PointDataExperimental"
+  },
+  {
+   "classname": "script_combatpath_centerline",
+   "label": "Combat path centerline",
+   "description": "TF|2 combat path reference. Link positions and goals by GUID.",
+   "requirements": "Requires combat path level scripts and a linked centerline.",
+   "readiness": "PointDataExperimental"
+  },
+  {
+   "classname": "script_combatpath_enemy_reinforce",
+   "label": "Enemy reinforcement goal",
+   "description": "TF|2 combat path reference. Link positions and goals by GUID.",
+   "requirements": "Requires combat path level scripts and a linked centerline.",
+   "readiness": "PointDataExperimental"
+  },
+  {
+   "classname": "script_combatpath_friendlygoal",
+   "label": "Friendly combat goal",
+   "description": "TF|2 combat path reference. Link positions and goals by GUID.",
+   "requirements": "Requires combat path level scripts and a linked centerline.",
+   "readiness": "PointDataExperimental"
+  },
+  {
+   "classname": "script_combatpath_spawnposition_imc",
+   "label": "IMC combat spawn position",
+   "description": "TF|2 combat path reference. Link positions and goals by GUID.",
+   "requirements": "Requires combat path level scripts and a linked centerline.",
+   "readiness": "PointDataExperimental"
+  },
+  {
+   "classname": "script_combatpath_spawnposition_mil",
+   "label": "Militia combat spawn position",
+   "description": "TF|2 combat path reference. Link positions and goals by GUID.",
+   "requirements": "Requires combat path level scripts and a linked centerline.",
+   "readiness": "PointDataExperimental"
+  },
+  {
+   "classname": "script_combatpath_spawntrigger",
+   "label": "Combat path spawn trigger",
+   "description": "TF|2 combat path reference. Link positions and goals by GUID.",
+   "requirements": "Requires combat path level scripts and a linked centerline.",
+   "readiness": "PointDataExperimental"
+  },
+  {
+   "classname": "script_marvin_job",
+   "label": "MRVN job",
+   "description": "Assign a scripted work location.",
+   "requirements": "Requires matching AI settings, assets, navigation and level logic on the target server.",
+   "readiness": "PointDataExperimental"
+  },
+  {
+   "classname": "ai_skit_node",
+   "label": "Skit node",
+   "description": "Anchor a scripted AI interaction.",
+   "requirements": "Requires matching AI settings, assets, navigation and level logic on the target server.",
+   "readiness": "PointDataExperimental"
+  },
+  {
+   "classname": "ai_hint",
+   "label": "AI runtime hint",
+   "description": "Native hint entity for AI searches.",
+   "requirements": "Requires matching AI settings, assets, navigation and level logic on the target server.",
+   "readiness": "PointDataExperimental"
+  },
+  {
+   "classname": "patrol_path",
+   "label": "Patrol path",
+   "description": "Define a patrol route for level logic.",
+   "requirements": "Requires matching AI settings, assets, navigation and level logic on the target server.",
+   "readiness": "PointDataExperimental"
+  },
+  {
+   "classname": "path_patrol_point",
+   "label": "Patrol point",
+   "description": "Link a patrol waypoint to its next target.",
+   "requirements": "Requires matching AI settings, assets, navigation and level logic on the target server.",
+   "readiness": "PointDataExperimental"
+  },
+  {
+   "classname": "path_search_point",
+   "label": "Search point",
+   "description": "Mark a location for a search route.",
+   "requirements": "Requires matching AI settings, assets, navigation and level logic on the target server.",
+   "readiness": "PointDataExperimental"
+  },
+  {
+   "classname": "path_corner",
+   "label": "Path corner",
+   "description": "Link a waypoint or branch to its next target.",
+   "requirements": "Requires matching AI settings, assets, navigation and level logic on the target server.",
+   "readiness": "PointDataExperimental"
+  },
+  {
+   "classname": "path_corner_crash",
+   "label": "Crash path corner",
+   "description": "Mark a crash path waypoint.",
+   "requirements": "Requires matching AI settings, assets, navigation and level logic on the target server.",
+   "readiness": "PointDataExperimental"
+  },
+  {
+   "classname": "path_track",
+   "label": "Path track",
+   "description": "Link waypoints for a moving or flying actor.",
+   "requirements": "Requires matching AI settings, assets, navigation and level logic on the target server.",
+   "readiness": "PointDataExperimental"
+  },
+  {
+   "classname": "rb_ain_script",
+   "label": "AIN script node",
+   "description": "Store a position and 64 script-defined bits in the graph.",
+   "requirements": "Use the script analysis version expected by the map scripts. This does not install scripts.",
+   "readiness": "RequiresAiGraph"
+  },
+  {
+   "classname": "rb_nav_exclusion",
+   "label": "Navigation exclusion",
+   "description": "Exclude a local axis-aligned box from selected navigation hulls.",
+   "requirements": "ReBuild bake input only. Use hull mask 31 for all 5 hulls.",
+   "readiness": "PointDataExperimental"
+  },
+  {
+   "classname": "rb_npc_area",
+   "label": "NPC area",
+   "description": "A box NPCs stay in. Name it, then enter that name in an NPC's Stay inside area option.",
+   "requirements": "ReBuild bake input. Its sides split the NavMesh, and the generated map script brings back an NPC that gets out. Players walk through.",
+   "readiness": "PointDataExperimental"
+  },
+  {
+   "classname": "rb_npc_squad_cycle",
+   "label": "Squad behavior cycle",
+   "description": "Runs a squad through stages in order, then starts again: patrol, cover, spread, regroup, attack, defend, alert, relax.",
+   "requirements": "Set the squad name and an NPC area. Its position is the objective. Patrol needs a closed move target route, cover needs cover nodes in the area. Attack uses the target NPC while it lives, then the place it stood at. Name a point to attack that place, or leave the target empty to attack the objective.",
+   "readiness": "PointDataExperimental"
+  },
+  {
+   "classname": "rb_nav_jump",
+   "label": "Navigation jump",
+   "description": "Use origin as the start and an absolute world position as the destination. Traversal type 0 picks the movement from the height and length.",
+   "requirements": "ReBuild bake input. Both endpoints must reach walkable polygons on the selected hulls.",
+   "readiness": "PointDataExperimental"
+  },
+  {
+   "classname": "traverse",
+   "label": "Traversal",
+   "description": "Orient a traversal marker and choose a traversal type.",
+   "requirements": "Build the matching AI graph and navigation. Some hint, traversal and link behaviors also require level scripts.",
+   "readiness": "RequiresAiGraph"
+  },
+  {
+   "classname": "info_node_link",
+   "label": "Node link",
+   "description": "Connect 2 explicit node IDs.",
+   "requirements": "Build the matching AI graph and navigation. Some hint, traversal and link behaviors also require level scripts.",
+   "readiness": "RequiresAiGraph"
+  },
+  {
+   "classname": "info_node_link_controller",
+   "label": "Link controller",
+   "description": "Control dynamic AI links.",
+   "requirements": "Build the matching AI graph and navigation. Some hint, traversal and link behaviors also require level scripts.",
+   "readiness": "RequiresAiGraph"
+  },
+  {
+   "classname": "info_node_cover_stand",
+   "label": "Standing cover",
+   "description": "Native CNodeEnt cover profile.",
+   "requirements": "Manual cover source. Build the matching AI graph and large-hull NavMesh.",
+   "readiness": "ManualCoverData"
+  },
+  {
+   "classname": "info_node_cover_crouch",
+   "label": "Crouching cover",
+   "description": "Native CNodeEnt cover profile.",
+   "requirements": "Manual cover source. Build the matching AI graph and large-hull NavMesh.",
+   "readiness": "ManualCoverData"
+  },
+  {
+   "classname": "info_node_cover_left",
+   "label": "Left-edge cover",
+   "description": "Native CNodeEnt cover profile.",
+   "requirements": "Build the matching AI graph and navigation. Some hint, traversal and link behaviors also require level scripts.",
+   "readiness": "RequiresAiGraph"
+  },
+  {
+   "classname": "info_node_cover_right",
+   "label": "Right-edge cover",
+   "description": "Native CNodeEnt cover profile.",
+   "requirements": "Build the matching AI graph and navigation. Some hint, traversal and link behaviors also require level scripts.",
+   "readiness": "RequiresAiGraph"
+  },
+  {
+   "classname": "info_node_cover_vantage",
+   "label": "Vantage cover",
+   "description": "Native CNodeEnt cover profile.",
+   "requirements": "Manual cover source. Build the matching AI graph and large-hull NavMesh.",
+   "readiness": "ManualCoverData"
+  },
+  {
+   "classname": "info_hint",
+   "label": "Graph hint",
+   "description": "Native CNodeEnt hint. Script hotspot values additionally require a registered hotspot catalog.",
+   "requirements": "Build the matching AI graph and navigation. Some hint, traversal and link behaviors also require level scripts.",
+   "readiness": "RequiresAiGraph"
+  },
+  {
+   "classname": "info_node",
+   "label": "Ground AI node",
+   "description": "Native CNodeEnt node.",
+   "requirements": "Build the matching AI graph and navigation. Some hint, traversal and link behaviors also require level scripts.",
+   "readiness": "RequiresAiGraph"
+  },
+  {
+   "classname": "info_node_hint",
+   "label": "Ground hint node",
+   "description": "Native CNodeEnt hint node.",
+   "requirements": "Build the matching AI graph and navigation. Some hint, traversal and link behaviors also require level scripts.",
+   "readiness": "RequiresAiGraph"
+  },
+  {
+   "classname": "info_node_safe_hint",
+   "label": "Safe hint node",
+   "description": "Native CNodeEnt hint node.",
+   "requirements": "Build the matching AI graph and navigation. Some hint, traversal and link behaviors also require level scripts.",
+   "readiness": "RequiresAiGraph"
+  },
+  {
+   "classname": "info_node_air",
+   "label": "Air AI node",
+   "description": "Native CNodeEnt air node.",
+   "requirements": "Build the matching AI graph and navigation. Some hint, traversal and link behaviors also require level scripts.",
+   "readiness": "RequiresAiGraph"
+  },
+  {
+   "classname": "info_node_air_hint",
+   "label": "Air hint node",
+   "description": "Native CNodeEnt air hint.",
+   "requirements": "Build the matching AI graph and navigation. Some hint, traversal and link behaviors also require level scripts.",
+   "readiness": "RequiresAiGraph"
+  },
+  {
+   "classname": "info_node_climb",
+   "label": "Climb AI node",
+   "description": "Native CNodeEnt climb node.",
+   "requirements": "Build the matching AI graph and navigation. Some hint, traversal and link behaviors also require level scripts.",
+   "readiness": "RequiresAiGraph"
+  },
+  {
+   "classname": "info_node_sniper",
+   "label": "Sniper AI node",
+   "description": "Native CNodeEnt sniper node.",
+   "requirements": "Build the matching AI graph and navigation. Some hint, traversal and link behaviors also require level scripts.",
+   "readiness": "RequiresAiGraph"
+  }
+ ],
+ "native_points_meaning": "Retail scripts dispatch editor-class callbacks on shared native entities: the editor class is written as editorclass on the native class.",
+ "native_points": {
+  "info_move_target": "info_target",
+  "info_move_animation": "info_target",
+  "info_pet_titan_start": "info_target",
+  "script_mover_path": "info_target"
+ },
+ "native_prefixes": {
+  "script_combatpath_": "script_ref"
+ },
+ "ai_settings_meaning": "Retail TF|2 scripts/aisettings/classes.txt imports grouped by inherited BaseClass, each #base chain resolved. Target packages vary.",
+ "ai_settings": {
+  "npc_bullseye": [
+   "npc_bullseye"
+  ],
+  "npc_drone": [
+   "npc_drone",
+   "npc_drone_beam",
+   "npc_drone_cloaked",
+   "npc_drone_plasma",
+   "npc_drone_plasma_fd",
+   "npc_drone_plasma_fast",
+   "npc_drone_rocket",
+   "npc_drone_rocket_fast",
+   "npc_drone_shield",
+   "npc_drone_worker",
+   "npc_drone_worker_fast"
+  ],
+  "npc_dropship": [
+   "npc_dropship",
+   "npc_dropship_dogfighter",
+   "npc_dropship_hero"
+  ],
+  "npc_frag_drone": [
+   "npc_frag_drone",
+   "npc_frag_drone_fd",
+   "npc_frag_drone_throwable"
+  ],
+  "npc_gunship": [
+   "npc_gunship"
+  ],
+  "npc_gunship_scripted": [
+   "npc_gunship_scripted"
+  ],
+  "npc_marvin": [
+   "npc_marvin"
+  ],
+  "npc_pilot_elite": [
+   "npc_pilot_elite",
+   "npc_pilot_elite_assassin",
+   "npc_pilot_elite_assassin_cqb",
+   "npc_pilot_elite_assassin_sniper",
+   "npc_pilot_elite_s2s"
+  ],
+  "npc_prowler": [
+   "npc_prowler"
+  ],
+  "npc_soldier": [
+   "npc_soldier",
+   "npc_soldier_bish",
+   "npc_soldier_blisk",
+   "npc_soldier_drone_summoner",
+   "npc_soldier_hero_bear",
+   "npc_soldier_hero_sarah",
+   "npc_soldier_shield_captain",
+   "npc_soldier_sidearm",
+   "npc_soldier_specialist",
+   "npc_soldier_specialist_militia",
+   "npc_soldier_spyglass",
+   "npc_soldier_training_sentry",
+   "npc_soldier_pve_sandbox",
+   "npc_soldier_pve_specialist",
+   "npc_soldier_pve_eliteguard"
+  ],
+  "npc_spectre": [
+   "npc_spectre",
+   "npc_spectre_mortar"
+  ],
+  "npc_stalker": [
+   "npc_stalker",
+   "npc_stalker_fd",
+   "npc_stalker_crawling",
+   "npc_stalker_crawling_fd",
+   "npc_stalker_crawling_mossy",
+   "npc_stalker_zombie",
+   "npc_stalker_zombie_mossy"
+  ],
+  "npc_super_spectre": [
+   "npc_super_spectre",
+   "npc_super_spectre_burnmeter",
+   "npc_super_spectre_aitdm",
+   "npc_super_spectre_fd",
+   "npc_super_spectre_calmer"
+  ],
+  "npc_titan": [
+   "npc_titan",
+   "npc_titan_arc",
+   "npc_titan_atlas",
+   "npc_titan_atlas_stickybomb",
+   "npc_titan_atlas_stickybomb_boss_fd",
+   "npc_titan_atlas_tracker",
+   "npc_titan_atlas_tracker_fd_sniper",
+   "npc_titan_atlas_tracker_boss_fd",
+   "npc_titan_atlas_tracker_mortar",
+   "npc_titan_atlas_vanguard",
+   "npc_titan_atlas_vanguard_boss_fd",
+   "npc_titan_auto",
+   "npc_titan_auto_atlas",
+   "npc_titan_auto_atlas_rocketeer",
+   "npc_titan_auto_atlas_stickybomb",
+   "npc_titan_auto_atlas_ion_prime",
+   "npc_titan_auto_atlas_tracker",
+   "npc_titan_auto_atlas_tone_prime",
+   "npc_titan_auto_atlas_vanguard",
+   "npc_titan_auto_ogre",
+   "npc_titan_auto_ogre_fighter",
+   "npc_titan_auto_ogre_meteor",
+   "npc_titan_auto_ogre_scorch_prime",
+   "npc_titan_auto_ogre_minigun",
+   "npc_titan_auto_ogre_legion_prime",
+   "npc_titan_auto_stryder",
+   "npc_titan_auto_stryder_arc",
+   "npc_titan_auto_stryder_leadwall",
+   "npc_titan_auto_stryder_ronin_prime",
+   "npc_titan_auto_stryder_sniper",
+   "npc_titan_auto_stryder_northstar_prime",
+   "npc_titan_buddy",
+   "npc_titan_buddy_skyway",
+   "npc_titan_buddy_s2s",
+   "npc_titan_mortar",
+   "npc_titan_nuke",
+   "npc_titan_ogre",
+   "npc_titan_ogre_fighter",
+   "npc_titan_ogre_fighter_berserker_core",
+   "npc_titan_ogre_meteor",
+   "npc_titan_ogre_meteor_boss_fd",
+   "npc_titan_ogre_minigun",
+   "npc_titan_ogre_minigun_boss_fd",
+   "npc_titan_ogre_minigun_nuke",
+   "npc_titan_proto_stasisgun",
+   "npc_titan_sarah",
+   "npc_titan_vanguard",
+   "npc_titan_sniper",
+   "npc_titan_stryder",
+   "npc_titan_stryder_arc",
+   "npc_titan_stryder_leadwall",
+   "npc_titan_stryder_leadwall_boss_fd",
+   "npc_titan_stryder_leadwall_shift_core",
+   "npc_titan_stryder_leadwall_arc",
+   "npc_titan_stryder_rocketeer",
+   "npc_titan_stryder_rocketeer_dash_core",
+   "npc_titan_stryder_sniper",
+   "npc_titan_stryder_sniper_fd",
+   "npc_titan_stryder_sniper_boss_fd",
+   "npc_titan_atlas_stickybomb_bounty",
+   "npc_titan_atlas_ion_prime_bounty",
+   "npc_titan_atlas_tracker_bounty",
+   "npc_titan_atlas_vanguard_bounty",
+   "npc_titan_stryder_leadwall_bounty",
+   "npc_titan_stryder_sniper_bounty",
+   "npc_titan_stryder_northstar_prime_bounty",
+   "npc_titan_ogre_meteor_bounty",
+   "npc_titan_ogre_scorch_prime_bounty",
+   "npc_titan_ogre_minigun_bounty",
+   "npc_titan_ogre_legion_prime_bounty"
+  ],
+  "npc_turret_mega": [
+   "npc_turret_mega",
+   "npc_turret_mega_nowindup",
+   "npc_turret_mega_old",
+   "npc_turret_mega_windup",
+   "npc_turret_mega_attrition",
+   "npc_turret_mega_fortwar",
+   "npc_turret_mega_frontierdefense"
+  ],
+  "npc_turret_sentry": [
+   "npc_turret_sentry",
+   "npc_turret_sentry_plasma",
+   "npc_turret_sentry_plasma_skyway",
+   "npc_turret_sentry_burn_card_at",
+   "npc_turret_sentry_burn_card_ap",
+   "npc_turret_sentry_burn_card_at_fd",
+   "npc_turret_sentry_burn_card_ap_fd",
+   "npc_turret_sentry_tactical_ability",
+   "npc_turret_sentry_tday",
+   "npc_turret_sentry_windup"
+  ]
+ },
+ "actor_insert_at": 2,
+ "reserved_keys": [
+  "classname",
+  "origin",
+  "angles",
+  "targetname",
+  "script_name"
+ ],
+ "reserved_keys_by_class": {
+  "assault_assaultpoint": [
+   "allowdiversionradius",
+   "arrivaltolerance",
+   "faceassaultpointangles",
+   "finaldestination"
+  ]
+ },
+ "fields_meaning": "Authoring keys offered per class, in order; the first label of a key wins. A rule applies when the class is listed, starts with a listed prefix, or is an actor (actors). except removes classes; exclusive rules stop before the schema keys. Schema keys (non-output, not declared by CBaseEntity) follow.",
+ "field_rules": [
+  {
+   "classes": [
+    "rb_ain_script"
+   ],
+   "exclusive": true,
+   "fields": [
+    [
+     "script_version",
+     "AIN script version"
+    ],
+    [
+     "script_bits",
+     "Raw data (unsigned decimal, 64 bits)"
+    ]
+   ]
+  },
+  {
+   "classes": [
+    "rb_nav_exclusion"
+   ],
+   "exclusive": true,
+   "fields": [
+    [
+     "mins",
+     "Local minimum (X Y Z)"
+    ],
+    [
+     "maxs",
+     "Local maximum (X Y Z)"
+    ],
+    [
+     "hull_mask",
+     "Hull mask"
+    ]
+   ]
+  },
+  {
+   "classes": [
+    "rb_npc_area"
+   ],
+   "exclusive": true,
+   "fields": [
+    [
+     "mins",
+     "Local minimum (X Y Z)"
+    ],
+    [
+     "maxs",
+     "Local maximum (X Y Z)"
+    ]
+   ]
+  },
+  {
+   "classes": [
+    "rb_npc_squad_cycle"
+   ],
+   "exclusive": true,
+   "fields": [
+    [
+     "squadname",
+     "Squad name"
+    ],
+    [
+     "stages",
+     "Stages in order"
+    ],
+    [
+     "stage_time",
+     "Seconds per stage"
+    ],
+    [
+     "area",
+     "NPC area name"
+    ],
+    [
+     "route",
+     "Patrol route (first move target name)"
+    ],
+    [
+     "attack_target",
+     "Attack target (NPC or point name, empty for the objective)"
+    ],
+    [
+     "show_stage",
+     "Show the stage in game (0 / 1)"
+    ]
+   ]
+  },
+  {
+   "classes": [
+    "npc_marvin"
+   ],
+   "fields": [
+    [
+     "rb_npc_jobs",
+     "Does MRVN jobs (0 / 1)"
+    ]
+   ]
+  },
+  {
+   "classes": [
+    "spawner"
+   ],
+   "fields": [
+    [
+     "aisetting_collideWithPlayer",
+     "Blocks players on its team (0 / 1, every NPC with these AI settings)"
+    ]
+   ]
+  },
+  {
+   "classes": [
+    "spawner",
+    "info_spawnpoint_marvin"
+   ],
+   "fields": [
+    [
+     "rb_spawn_now",
+     "Spawn when the map starts (0 / 1)"
+    ],
+    [
+     "rb_npc_ai_off",
+     "AI off (0 / 1)"
+    ]
+   ]
+  },
+  {
+   "actors": true,
+   "fields": [
+    [
+     "rb_npc_ai_off",
+     "AI off (0 / 1)"
+    ],
+    [
+     "rb_npc_friendly",
+     "Never attacks players (0 / 1)"
+    ],
+    [
+     "aisetting_collideWithPlayer",
+     "Blocks players on its team (0 / 1, every NPC with these AI settings)"
+    ],
+    [
+     "rb_npc_weapons",
+     "Random weapon from (class names with spaces between)"
+    ],
+    [
+     "rb_npc_loop",
+     "Walk a loop (first move target name)"
+    ],
+    [
+     "rb_npc_wander",
+     "Wander in its NPC area, never fights or flees (0 / 1)"
+    ],
+    [
+     "rb_npc_area",
+     "Stay inside area (NPC area name)"
+    ]
+   ]
+  },
+  {
+   "classes": [
+    "rb_nav_jump"
+   ],
+   "exclusive": true,
+   "fields": [
+    [
+     "end",
+     "World destination (X Y Z)"
+    ],
+    [
+     "radius",
+     "Connection radius"
+    ],
+    [
+     "hull_mask",
+     "Hull mask"
+    ],
+    [
+     "bidirectional",
+     "Allow return (0 / 1)"
+    ],
+    [
+     "traverse_type",
+     "Traversal type"
+    ]
+   ]
+  },
+  {
+   "classes": [
+    "traverse"
+   ],
+   "fields": [
+    [
+     "traverseType",
+     "Traversal type"
+    ]
+   ]
+  },
+  {
+   "prefixes": [
+    "info_spawnpoint_"
+   ],
+   "fields": [
+    [
+     "teamnumber",
+     "Team number"
+    ],
+    [
+     "script_group",
+     "Spawn group"
+    ],
+    [
+     "spawnflags",
+     "Spawn flags"
+    ]
+   ]
+  },
+  {
+   "classes": [
+    "spawner"
+   ],
+   "fields": [
+    [
+     "spawnclass",
+     "NPC class to spawn"
+    ]
+   ]
+  },
+  {
+   "actors": true,
+   "fields": [
+    [
+     "spawner",
+     "Use as spawner (0 / 1)"
+    ]
+   ]
+  },
+  {
+   "actors": true,
+   "classes": [
+    "spawner"
+   ],
+   "fields": [
+    [
+     "editorclass",
+     "Editor class"
+    ],
+    [
+     "model",
+     "Model path"
+    ],
+    [
+     "modelskin",
+     "Model skin"
+    ],
+    [
+     "start_alert",
+     "Start alert"
+    ],
+    [
+     "script_buddha",
+     "Cannot die, still reacts to hits (0 / 1)"
+    ],
+    [
+     "repeat_count",
+     "Repeat count"
+    ],
+    [
+     "repeat_delay_min",
+     "Minimum repeat delay"
+    ],
+    [
+     "repeat_delay_max",
+     "Maximum repeat delay"
+    ],
+    [
+     "repeat_delay_mult",
+     "Repeat delay multiplier"
+    ],
+    [
+     "repeat_death_wait",
+     "Wait for death"
+    ],
+    [
+     "repeat_pause_flag",
+     "Pause flag"
+    ],
+    [
+     "script_delay",
+     "Script delay"
+    ],
+    [
+     "aiClass",
+     "AI settings"
+    ],
+    [
+     "leveled_aisettings",
+     "Level AI settings"
+    ],
+    [
+     "teamnumber",
+     "Team number"
+    ],
+    [
+     "squadname",
+     "Squad"
+    ],
+    [
+     "spawnflags",
+     "Spawn flags"
+    ],
+    [
+     "script_group",
+     "Script group"
+    ],
+    [
+     "script_hotdrop",
+     "Hot drop"
+    ],
+    [
+     "script_noteworthy",
+     "Script tag"
+    ],
+    [
+     "additionalequipment",
+     "Primary equipment"
+    ],
+    [
+     "secondaryWeaponName",
+     "Secondary equipment"
+    ],
+    [
+     "grenadeWeaponName",
+     "Grenade"
+    ],
+    [
+     "alwaysalert",
+     "Always alert"
+    ],
+    [
+     "wakeradius",
+     "Wake radius"
+    ],
+    [
+     "sleepstate",
+     "Sleep state"
+    ],
+    [
+     "wakesquad",
+     "Wake squad"
+    ]
+   ]
+  },
+  {
+   "classes": [
+    "npc_titan",
+    "spawner"
+   ],
+   "fields": [
+    [
+     "leveled_titan_settings",
+     "Level Titan settings"
+    ],
+    [
+     "leveled_titan_loadout",
+     "Titan loadout"
+    ],
+    [
+     "TitanType",
+     "Titan type"
+    ],
+    [
+     "skip_boss_intro",
+     "Skip boss intro"
+    ],
+    [
+     "disable_vdu",
+     "Disable VDU"
+    ],
+    [
+     "disable_offhand_core",
+     "Disable core"
+    ],
+    [
+     "disable_offhand_tactical",
+     "Disable tactical"
+    ],
+    [
+     "disable_offhand_defense",
+     "Disable defense"
+    ],
+    [
+     "disable_offhand_ordnance",
+     "Disable ordnance"
+    ]
+   ]
+  },
+  {
+   "prefixes": [
+    "npc_drone"
+   ],
+   "classes": [
+    "spawner"
+   ],
+   "fields": [
+    [
+     "script_drone_type",
+     "Drone type"
+    ]
+   ]
+  },
+  {
+   "prefixes": [
+    "npc_turret_"
+   ],
+   "classes": [
+    "spawner"
+   ],
+   "fields": [
+    [
+     "aiControlled",
+     "AI controlled"
+    ],
+    [
+     "turretFOV",
+     "Turret field of view"
+    ],
+    [
+     "npc_Use_EnemyMinDist",
+     "Minimum distance"
+    ],
+    [
+     "npc_Use_EnemyMinDistTitan",
+     "Minimum Titan distance"
+    ],
+    [
+     "npc_Use_MaxDist",
+     "Maximum distance"
+    ]
+   ]
+  },
+  {
+   "classes": [
+    "npc_marvin",
+    "spawner"
+   ],
+   "fields": [
+    [
+     "LinkedJobsOnly",
+     "Linked jobs only"
+    ]
+   ]
+  },
+  {
+   "classes": [
+    "npc_spectre",
+    "spawner"
+   ],
+   "fields": [
+    [
+     "carrying_battery",
+     "Carry battery"
+    ]
+   ]
+  },
+  {
+   "classes": [
+    "npc_super_spectre",
+    "spawner"
+   ],
+   "fields": [
+    [
+     "drop_battery",
+     "Drop battery"
+    ]
+   ]
+  },
+  {
+   "classes": [
+    "info_move_target",
+    "info_move_animation"
+   ],
+   "fields": [
+    [
+     "script_goal_radius",
+     "Goal radius"
+    ],
+    [
+     "script_goal_height",
+     "Goal height"
+    ],
+    [
+     "script_fight_radius",
+     "Fight radius"
+    ],
+    [
+     "face_angles",
+     "Face target angles"
+    ],
+    [
+     "script_predelay",
+     "Delay before movement"
+    ],
+    [
+     "path_wait",
+     "Wait on arrival"
+    ],
+    [
+     "unlink",
+     "Unlink on arrival"
+    ],
+    [
+     "clear_potential_threat_pos",
+     "Clear potential threat"
+    ],
+    [
+     "skip_runto",
+     "Skip run to target"
+    ],
+    [
+     "disable_assault_on_goal",
+     "End assault on arrival"
+    ],
+    [
+     "scr_signal",
+     "Signal"
+    ],
+    [
+     "scr_flag_set",
+     "Set flag"
+    ],
+    [
+     "scr_flag_clear",
+     "Clear flag"
+    ],
+    [
+     "scr_flag_wait",
+     "Wait for flag"
+    ],
+    [
+     "scr_flag_wait_clear",
+     "Wait for flag to clear"
+    ]
+   ]
+  },
+  {
+   "classes": [
+    "info_move_animation"
+   ],
+   "fields": [
+    [
+     "leveled_animation",
+     "Animation"
+    ],
+    [
+     "leveled_model",
+     "Actor model"
+    ],
+    [
+     "script_loop",
+     "Loop"
+    ],
+    [
+     "script_delay",
+     "Delay"
+    ],
+    [
+     "script_delay_min",
+     "Minimum delay"
+    ],
+    [
+     "script_delay_max",
+     "Maximum delay"
+    ],
+    [
+     "script_sound",
+     "Sound"
+    ],
+    [
+     "script_sound_delay",
+     "Sound delay"
+    ]
+   ]
+  },
+  {
+   "classes": [
+    "script_combatpath_centerline"
+   ],
+   "fields": [
+    [
+     "path_start",
+     "First centerline point"
+    ]
+   ]
+  },
+  {
+   "prefixes": [
+    "script_combatpath_"
+   ],
+   "fields": [
+    [
+     "script_goal_radius",
+     "Goal radius"
+    ]
+   ]
+  },
+  {
+   "prefixes": [
+    "path_"
+   ],
+   "classes": [
+    "patrol_path",
+    "script_mover_path"
+   ],
+   "fields": [
+    [
+     "target",
+     "Next target"
+    ],
+    [
+     "path_speed",
+     "Path speed"
+    ],
+    [
+     "path_wait",
+     "Path wait"
+    ],
+    [
+     "hover",
+     "Hover"
+    ],
+    [
+     "ease_to_node",
+     "Ease into node"
+    ],
+    [
+     "ease_from_node",
+     "Ease out of node"
+    ],
+    [
+     "teleport_to_node",
+     "Teleport to node"
+    ],
+    [
+     "perfect_circular_rotation",
+     "Circular rotation"
+    ],
+    [
+     "script_flag",
+     "Script flag"
+    ],
+    [
+     "WaitFlag",
+     "Wait for flag"
+    ],
+    [
+     "SetFlag",
+     "Set flag"
+    ],
+    [
+     "WaitSignal",
+     "Wait for signal"
+    ],
+    [
+     "SendSignal",
+     "Send signal"
+    ]
+   ]
+  },
+  {
+   "not": true,
+   "prefixes": [
+    "info_node"
+   ],
+   "classes": [
+    "info_hint",
+    "traverse"
+   ],
+   "fields": [
+    [
+     "link_guid",
+     "Own link GUID"
+    ],
+    [
+     "link_to_guid_0",
+     "First linked GUID"
+    ],
+    [
+     "link_to_guid_1",
+     "Second linked GUID"
+    ],
+    [
+     "script_noteworthy",
+     "Script tag"
+    ]
+   ]
+  },
+  {
+   "classes": [
+    "assault_assaultpoint"
+   ],
+   "fields": [
+    [
+     "script_goal_radius",
+     "Script goal radius"
+    ]
+   ]
+  },
+  {
+   "classes": [
+    "info_node_link"
+   ],
+   "fields": [
+    [
+     "spawnflags",
+     "Link hull mask (low 5 bits)"
+    ],
+    [
+     "linktype",
+     "Link type (1 walk, 4 fly)"
+    ],
+    [
+     "startnode",
+     "Start node ID"
+    ],
+    [
+     "endnode",
+     "End node ID"
+    ]
+   ]
+  },
+  {
+   "prefixes": [
+    "info_node"
+   ],
+   "classes": [
+    "info_hint"
+   ],
+   "fields": [
+    [
+     "spawnflags",
+     "Node flags"
+    ]
+   ]
+  },
+  {
+   "prefixes": [
+    "info_node"
+   ],
+   "classes": [
+    "info_hint"
+   ],
+   "except": [
+    "info_node_link",
+    "info_node_link_controller"
+   ],
+   "fields": [
+    [
+     "nodeid",
+     "Node ID"
+    ],
+    [
+     "hinttype",
+     "Hint type"
+    ]
+   ]
+  }
+ ],
+ "draft_defaults_meaning": "Starting values for a new point. class rows replace the field list; field rows add a value for every class that offers that key; end_offset places the jump destination relative to the origin.",
+ "draft_defaults": {
+  "class": {
+   "rb_ain_script": {
+    "script_version": "-1",
+    "script_bits": "0"
+   },
+   "rb_nav_exclusion": {
+    "mins": "-64 -64 -64",
+    "maxs": "64 64 64",
+    "hull_mask": "31"
+   },
+   "rb_npc_area": {
+    "mins": "-256 -256 -16",
+    "maxs": "256 256 128"
+   },
+   "rb_npc_squad_cycle": {
+    "stages": "patrol cover spread regroup attack defend alert relax",
+    "stage_time": "12",
+    "show_stage": "1"
+   },
+   "rb_nav_jump": {
+    "radius": "32",
+    "hull_mask": "1",
+    "bidirectional": "0",
+    "traverse_type": "0"
+   }
+  },
+  "field": {
+   "traverseType": "0",
+   "spawnclass": "npc_soldier"
+  },
+  "end_offset": {
+   "rb_nav_jump": [
+    128,
+    0,
+    0
+   ]
+  },
+  "named_classes": [
+   "assault_assaultpoint",
+   "rb_npc_area",
+   "info_move_target"
+  ]
+ }
+}

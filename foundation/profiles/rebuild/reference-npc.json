@@ -1,0 +1,1010 @@
+{
+ "schema": "resource-reference-npc-v1",
+ "meaning": "NPC section of the reference map. at = where an object stands compared with the others, ReBuild moves them as close together as their footprints and routes allow and sizes the exhibit from that; links = objects it links to in order; #name = a free node number; @crouch / @stand = the installed cover prop of that height; cover = this object is a cover prop of that height. section = another section than the profile's. settings = AI settings in order of preference. stand_ins = AI settings used when the game loads no model of the class. An NPC without any loaded model is left out.",
+ "section": "npcs",
+ "cover_min_fill_meaning": "The search stops early once both cover props fill at least this part of their bounding box (1 = a perfect box); otherwise it keeps the most box-like models.",
+ "cover_min_fill": 0.95,
+ "cover_min_seen_meaning": "Part of the collision box the drawn model must hide from the front and from the side (1 = closed). A frame or scaffold hides less, so it is picked only when nothing better is installed, and the self-test then reports it.",
+ "cover_min_seen": 0.8,
+ "marker_meaning": "Post beside each point of an exhibit in which nothing else can be seen in the game, from the point's spot on the floor. It reaches up to a point in the air.",
+ "marker": {"low": [-4, 20, 0], "high": [4, 28, 48]},
+ "cover_hidden_materials_meaning": "Material path parts of blockers, clips and editor helpers. A model that uses one is not a visible cover prop.",
+ "cover_hidden_materials": ["tools/", "tools\\", "dev/", "dev\\", "nodraw", "invisible"],
+ "exhibits": [
+  {
+   "name": "NPC test area",
+   "section": "titanfall",
+   "cover_from": "npc_squad_target",
+   "note": "2 MRVNs, a Grunt squad and a target dummy show what NPCs can do. They never attack you and cannot leave the area. The squad's current stage is written above its objective.",
+   "objects": [
+    {
+     "name": "npc_test_area",
+     "class": "rb_npc_area",
+     "at": [
+      0,
+      0,
+      0
+     ],
+     "fields": {
+      "mins": "-780 -600 -16",
+      "maxs": "780 600 192"
+     },
+     "note": "NPC area. Its 4 sides cut the NavMesh, so NPCs inside have no path out, and the map script puts back an NPC that is pushed out. Players walk through. In your map: place an NPC area, size it, name it, then enter that name in each NPC's Stay inside area option."
+    },
+    {
+     "name": "npc_mrvn_worker",
+     "class": "npc_marvin",
+     "at": [
+      0,
+      600,
+      0
+     ],
+     "links": [
+      "npc_mrvn_job"
+     ],
+     "fields": {
+      "rb_npc_jobs": "1",
+      "LinkedJobsOnly": "1",
+      "rb_npc_friendly": "1",
+      "rb_npc_area": "npc_test_area",
+      "teamnumber": "2",
+      "aisetting_collideWithPlayer": "1"
+     },
+     "note": "MRVN that works. Does MRVN jobs is on, and it links to the job next to it, so it only does that job. It never attacks because Never attacks players is on, and it stays here because its Stay inside area option names the NPC area."
+    },
+    {
+     "name": "npc_mrvn_job",
+     "class": "script_marvin_job",
+     "at": [
+      200,
+      600,
+      0
+     ],
+     "fields": {
+      "job": "welding"
+     },
+     "note": "MRVN job. A MRVN linked to it walks here and plays the work animation of the job type, here welding. In your map: place it facing the thing to work on, choose the job type and link a MRVN to it."
+    },
+    {
+     "name": "npc_mrvn_actor",
+     "class": "npc_marvin",
+     "at": [
+      0,
+      -600,
+      0
+     ],
+     "links": [
+      "npc_actor_walk"
+     ],
+     "fields": {
+      "rb_npc_friendly": "1",
+      "rb_npc_area": "npc_test_area",
+      "teamnumber": "2",
+      "aisetting_collideWithPlayer": "1"
+     },
+     "note": "MRVN that is linked to a move target, so the game itself walks it along the chain when it spawns: first the move target, then the assault animation. It never attacks because Never attacks players is on, and it stays here because its Stay inside area option names the NPC area."
+    },
+    {
+     "name": "npc_actor_walk",
+     "class": "info_move_target",
+     "at": [
+      200,
+      -600,
+      0
+     ],
+     "links": [
+      "npc_actor_play"
+     ],
+     "fields": {
+      "path_wait": "2"
+     },
+     "note": "Move target that an NPC links to directly. The game sends the NPC here, then on to the next linked point. Path wait is the pause here in seconds."
+    },
+    {
+     "name": "npc_actor_play",
+     "class": "info_move_animation",
+     "at": [
+      400,
+      -600,
+      0
+     ],
+     "fields": {
+      "leveled_animation": "mv_idle_weld"
+     },
+     "note": "Assault animation. The NPC walks here and plays the animation named in the leveled animation field. The NPC's model must have that animation. In your map: link the last move target to it."
+    },
+    {
+     "name": "npc_spawner_demo",
+     "class": "spawner",
+     "at": [
+      600,
+      -600,
+      0
+     ],
+     "fields": {
+      "spawnclass": "npc_dummie",
+      "rb_spawn_now": "1",
+      "rb_npc_ai_off": "1",
+      "teamnumber": "2",
+      "aisetting_collideWithPlayer": "1"
+     },
+     "note": "NPC spawner. It creates the NPC named in Spawn class. Spawn when the map starts is on, so you see a training dummy here, with its AI off. Without that option your own map script calls SpawnEntity on it when it wants the NPC."
+    },
+    {
+     "name": "npc_marvin_spawn_demo",
+     "class": "info_spawnpoint_marvin",
+     "at": [
+      400,
+      600,
+      0
+     ],
+     "fields": {
+      "teamnumber": "2"
+     },
+     "note": "MRVN spawn point. The game's MRVN script spawns an ambient MRVN here. Nothing appears here by itself. To see 1 at once, turn on Spawn when the map starts."
+    },
+    {
+     "name": "npc_squad_route_1",
+     "class": "info_move_target",
+     "at": [
+      -80,
+      -440,
+      0
+     ],
+     "links": [
+      "npc_squad_route_2"
+     ],
+     "note": "Point 1 of 4 of the squad's perimeter patrol. The squad cycle names the first point as its patrol route."
+    },
+    {
+     "name": "npc_squad_route_2",
+     "class": "info_move_target",
+     "at": [
+      700,
+      -440,
+      0
+     ],
+     "links": [
+      "npc_squad_route_3"
+     ],
+     "note": "Point 2 of 4 of the squad's perimeter patrol. The squad cycle names the first point as its patrol route."
+    },
+    {
+     "name": "npc_squad_route_3",
+     "class": "info_move_target",
+     "at": [
+      700,
+      440,
+      0
+     ],
+     "links": [
+      "npc_squad_route_4"
+     ],
+     "note": "Point 3 of 4 of the squad's perimeter patrol. The squad cycle names the first point as its patrol route."
+    },
+    {
+     "name": "npc_squad_route_4",
+     "class": "info_move_target",
+     "at": [
+      -80,
+      440,
+      0
+     ],
+     "links": [
+      "npc_squad_route_1"
+     ],
+     "note": "Point 4 of 4 of the squad's perimeter patrol. The squad cycle names the first point as its patrol route."
+    },
+    {
+     "name": "npc_grunt_1",
+     "class": "npc_soldier",
+     "stand_ins": [
+      "npc_soldier_infected"
+     ],
+     "at": [
+      0,
+      -120,
+      0
+     ],
+     "fields": {
+      "squadname": "npc_test_squad",
+      "rb_npc_weapons": "mp_weapon_doubletake mp_weapon_shotgun mp_weapon_mastiff mp_weapon_r97 mp_weapon_rspn101 mp_weapon_lmg",
+      "rb_npc_friendly": "1",
+      "rb_npc_area": "npc_test_area",
+      "teamnumber": "2",
+      "aisetting_collideWithPlayer": "1"
+     },
+     "note": "Grunt 1 of 4. All 4 share 1 squad name, which makes them a squad that the squad cycle commands. It carries 1 random weapon: Triple Take, EVA-8, Mastiff, R-99, R-301 or Spitfire. The AI settings decide the model, and each Grunt uses different installed settings when there are enough. It only shoots the target dummy, on the squad cycle's order, and damage it would do to players is set to 0. It never attacks because Never attacks players is on, and it stays here because its Stay inside area option names the NPC area."
+    },
+    {
+     "name": "npc_grunt_2",
+     "class": "npc_soldier",
+     "stand_ins": [
+      "npc_soldier_infected"
+     ],
+     "at": [
+      0,
+      120,
+      0
+     ],
+     "fields": {
+      "squadname": "npc_test_squad",
+      "rb_npc_weapons": "mp_weapon_doubletake mp_weapon_shotgun mp_weapon_mastiff mp_weapon_r97 mp_weapon_rspn101 mp_weapon_lmg",
+      "rb_npc_friendly": "1",
+      "rb_npc_area": "npc_test_area",
+      "teamnumber": "2",
+      "aisetting_collideWithPlayer": "1"
+     },
+     "note": "Grunt 2 of 4. All 4 share 1 squad name, which makes them a squad that the squad cycle commands. It carries 1 random weapon: Triple Take, EVA-8, Mastiff, R-99, R-301 or Spitfire. The AI settings decide the model, and each Grunt uses different installed settings when there are enough. It only shoots the target dummy, on the squad cycle's order, and damage it would do to players is set to 0. It never attacks because Never attacks players is on, and it stays here because its Stay inside area option names the NPC area."
+    },
+    {
+     "name": "npc_grunt_3",
+     "class": "npc_soldier",
+     "stand_ins": [
+      "npc_soldier_infected"
+     ],
+     "at": [
+      80,
+      -60,
+      0
+     ],
+     "fields": {
+      "squadname": "npc_test_squad",
+      "rb_npc_weapons": "mp_weapon_doubletake mp_weapon_shotgun mp_weapon_mastiff mp_weapon_r97 mp_weapon_rspn101 mp_weapon_lmg",
+      "rb_npc_friendly": "1",
+      "rb_npc_area": "npc_test_area",
+      "teamnumber": "2",
+      "aisetting_collideWithPlayer": "1"
+     },
+     "note": "Grunt 3 of 4. All 4 share 1 squad name, which makes them a squad that the squad cycle commands. It carries 1 random weapon: Triple Take, EVA-8, Mastiff, R-99, R-301 or Spitfire. The AI settings decide the model, and each Grunt uses different installed settings when there are enough. It only shoots the target dummy, on the squad cycle's order, and damage it would do to players is set to 0. It never attacks because Never attacks players is on, and it stays here because its Stay inside area option names the NPC area."
+    },
+    {
+     "name": "npc_grunt_4",
+     "class": "npc_soldier",
+     "stand_ins": [
+      "npc_soldier_infected"
+     ],
+     "at": [
+      80,
+      60,
+      0
+     ],
+     "fields": {
+      "squadname": "npc_test_squad",
+      "rb_npc_weapons": "mp_weapon_doubletake mp_weapon_shotgun mp_weapon_mastiff mp_weapon_r97 mp_weapon_rspn101 mp_weapon_lmg",
+      "rb_npc_friendly": "1",
+      "rb_npc_area": "npc_test_area",
+      "teamnumber": "2",
+      "aisetting_collideWithPlayer": "1"
+     },
+     "note": "Grunt 4 of 4. All 4 share 1 squad name, which makes them a squad that the squad cycle commands. It carries 1 random weapon: Triple Take, EVA-8, Mastiff, R-99, R-301 or Spitfire. The AI settings decide the model, and each Grunt uses different installed settings when there are enough. It only shoots the target dummy, on the squad cycle's order, and damage it would do to players is set to 0. It never attacks because Never attacks players is on, and it stays here because its Stay inside area option names the NPC area."
+    },
+    {
+     "name": "npc_squad_cycle",
+     "class": "rb_npc_squad_cycle",
+     "at": [
+      160,
+      0,
+      0
+     ],
+     "fields": {
+      "squadname": "npc_test_squad",
+      "area": "npc_test_area",
+      "route": "npc_squad_route_1",
+      "attack_target": "npc_squad_target"
+     },
+     "note": "Squad behavior cycle. It runs the Grunt squad through patrol, cover, spread, regroup, attack, defend, alert and relax, then starts again. The current stage is written above it. Its position is the objective. In your map: place 1, enter the squad name, the NPC area, the first patrol point and the target, then choose the stages and the seconds per stage."
+    },
+    {
+     "name": "npc_squad_target",
+     "class": "npc_dummie",
+     "settings": [
+      "npc_dummie_combat"
+     ],
+     "at": [
+      620,
+      0,
+      0
+     ],
+     "angles": [
+      0,
+      180,
+      0
+     ],
+     "fields": {
+      "rb_npc_wander": "1",
+      "script_buddha": "1",
+      "rb_npc_friendly": "1",
+      "rb_npc_area": "npc_test_area",
+      "teamnumber": "3",
+      "aisetting_collideWithPlayer": "1"
+     },
+     "note": "Target dummy for the attack stage. It is on another team than the Grunts, wanders around the area without fighting back or fleeing, and cannot die, so the squad always has a moving target that is not a player."
+    },
+    {
+     "name": "squad_1",
+     "cover": "crouch",
+     "at": [
+      400,
+      -130,
+      0
+     ],
+     "note": "Low cover that hides a crouching NPC. It is a solid prop with collision: the NavMesh goes around it, players and NPCs can hide behind it, and a cover node stands on the side away from the target dummy. ReBuild chose the model from the installed game by its collision and height."
+    },
+    {
+     "name": "squad_2",
+     "cover": "crouch",
+     "at": [
+      400,
+      130,
+      0
+     ],
+     "note": "Low cover that hides a crouching NPC. It is a solid prop with collision: the NavMesh goes around it, players and NPCs can hide behind it, and a cover node stands on the side away from the target dummy. ReBuild chose the model from the installed game by its collision and height."
+    },
+    {
+     "name": "squad_3",
+     "cover": "stand",
+     "at": [
+      330,
+      -310,
+      0
+     ],
+     "note": "High cover that hides a standing NPC. It is a solid prop with collision: the NavMesh goes around it, players and NPCs can hide behind it, and a cover node stands on the side away from the target dummy. ReBuild chose the model from the installed game by its collision and height."
+    },
+    {
+     "name": "squad_4",
+     "cover": "stand",
+     "at": [
+      330,
+      310,
+      0
+     ],
+     "note": "High cover that hides a standing NPC. It is a solid prop with collision: the NavMesh goes around it, players and NPCs can hide behind it, and a cover node stands on the side away from the target dummy. ReBuild chose the model from the installed game by its collision and height."
+    }
+   ]
+  },
+  {
+   "name": "AI nodes and hints",
+   "note": "Each kind of AI node, hint and link that ReBuild writes into the AI graph. They are invisible in the game, so a post stands beside each one.",
+   "objects": [
+    {
+     "name": "npc_node_a",
+     "class": "info_node",
+     "at": [
+      -280,
+      -120,
+      0
+     ],
+     "fields": {
+      "nodeid": "#a"
+     },
+     "note": "Ground AI node. NPCs use the graph between nodes to choose places to go. It has a node number, so the node link can name it. Build the AI graph to use it.",
+     "body": [
+      64,
+      40,
+      48
+     ]
+    },
+    {
+     "name": "npc_node_b",
+     "class": "info_node",
+     "at": [
+      -120,
+      -120,
+      0
+     ],
+     "fields": {
+      "nodeid": "#b"
+     },
+     "note": "Second ground AI node, the other end of the node link. Build the AI graph to use it.",
+     "body": [
+      64,
+      40,
+      48
+     ]
+    },
+    {
+     "name": "npc_node_link",
+     "class": "info_node_link",
+     "at": [
+      -200,
+      -120,
+      0
+     ],
+     "fields": {
+      "startnode": "#a",
+      "endnode": "#b"
+     },
+     "note": "Node link. It names a start node and an end node by number and defines the link between them. In your map: give both nodes a number, then enter the numbers here.",
+     "body": [
+      64,
+      40,
+      48
+     ]
+    },
+    {
+     "name": "npc_node_hint",
+     "class": "info_node_hint",
+     "at": [
+      40,
+      -120,
+      0
+     ],
+     "note": "Ground hint node: a node that also carries a hint type for the AI. Hint types that are not cover also need a script that uses them.",
+     "body": [
+      64,
+      40,
+      48
+     ]
+    },
+    {
+     "name": "npc_node_safe",
+     "class": "info_node_safe_hint",
+     "at": [
+      200,
+      -120,
+      0
+     ],
+     "note": "Safe hint node: a ground node with a hint, marked as a safe place. A script has to ask for it.",
+     "body": [
+      64,
+      40,
+      48
+     ]
+    },
+    {
+     "name": "npc_node_sniper",
+     "class": "info_node_sniper",
+     "at": [
+      -280,
+      40,
+      0
+     ],
+     "angles": [
+      0,
+      90,
+      0
+     ],
+     "note": "Sniper node: a ground node for NPCs that shoot from far away. Point it at the area to watch.",
+     "body": [
+      64,
+      40,
+      48
+     ]
+    },
+    {
+     "name": "npc_node_air",
+     "class": "info_node_air",
+     "at": [
+      -120,
+      40,
+      128
+     ],
+     "note": "Air node for flying NPCs such as drones. Air nodes only connect to other air nodes.",
+     "body": [
+      64,
+      40,
+      48
+     ]
+    },
+    {
+     "name": "npc_node_air_hint",
+     "class": "info_node_air_hint",
+     "at": [
+      40,
+      40,
+      128
+     ],
+     "note": "Air hint node: an air node that also carries a hint type. It connects to the air node next to it.",
+     "body": [
+      64,
+      40,
+      48
+     ]
+    },
+    {
+     "name": "npc_node_climb",
+     "class": "info_node_climb",
+     "at": [
+      200,
+      40,
+      0
+     ],
+     "note": "Climb node for NPCs that can climb. It connects to ground nodes, never straight to another climb node.",
+     "body": [
+      64,
+      40,
+      48
+     ]
+    },
+    {
+     "name": "npc_info_hint",
+     "class": "info_hint",
+     "at": [
+      -200,
+      180,
+      0
+     ],
+     "note": "Graph hint: a hint without a node. The hint type says what it marks. Use it to mark a spot without adding a place to walk to.",
+     "body": [
+      64,
+      40,
+      48
+     ]
+    },
+    {
+     "name": "npc_node_controller",
+     "class": "info_node_link_controller",
+     "at": [
+      -40,
+      180,
+      0
+     ],
+     "note": "Link controller: switches the node links inside its box on or off, for example when a door closes. Level logic has to trigger it.",
+     "body": [
+      64,
+      40,
+      48
+     ]
+    },
+    {
+     "name": "npc_script_node",
+     "class": "rb_ain_script",
+     "at": [
+      120,
+      180,
+      0
+     ],
+     "note": "AIN script node: stores a position and 64 script-defined bits in the AI graph. Only a map script that reads those bits uses it.",
+     "body": [
+      64,
+      40,
+      48
+     ]
+    }
+   ]
+  },
+  {
+   "name": "Edge and vantage cover",
+   "cover_from": "npc_cover_vantage_demo",
+   "note": "4 Grunts take turns between resting and taking cover: 1 at each end of the wall, 1 behind the cover prop and 1 at the lookout spot across from them. The cover nodes are invisible in the game, so the Grunts show where they are.",
+   "objects": [
+    {
+     "name": "npc_edge_area",
+     "class": "rb_npc_area",
+     "at": [
+      0,
+      0,
+      0
+     ],
+     "fields": {
+      "mins": "-300 -216 -16",
+      "maxs": "300 216 128"
+     },
+     "note": "NPC area. It keeps the 4 Grunts at this exhibit."
+    },
+    {
+     "name": "edge",
+     "cover": "stand",
+     "at": [
+      0,
+      110,
+      0
+     ],
+     "note": "High cover prop. It is a solid prop with collision, and a standing cover node stands behind it."
+    },
+    {
+     "name": "npc_cover_left_demo",
+     "class": "info_node_cover_left",
+     "at": [
+      -40,
+      -28,
+      0
+     ],
+     "note": "Left-edge cover node: the NPC stands at the left edge of the cover and leans out. In your map: place it at a wall's end, facing the enemy side."
+    },
+    {
+     "name": "npc_cover_right_demo",
+     "class": "info_node_cover_right",
+     "at": [
+      -40,
+      -148,
+      0
+     ],
+     "note": "Right-edge cover node: the NPC stands at the right edge of the cover and leans out. In your map: place it at a wall's end, facing the enemy side."
+    },
+    {
+     "name": "npc_cover_vantage_demo",
+     "class": "info_node_cover_vantage",
+     "at": [
+      220,
+      0,
+      0
+     ],
+     "angles": [
+      0,
+      180,
+      0
+     ],
+     "note": "Vantage cover node: a place to look out over an area. A Grunt stands here and watches the wall from the other side."
+    },
+    {
+     "name": "npc_edge_grunt_1",
+     "class": "npc_soldier",
+     "stand_ins": [
+      "npc_soldier_infected"
+     ],
+     "at": [
+      -250,
+      -150,
+      0
+     ],
+     "fields": {
+      "squadname": "npc_edge_squad",
+      "rb_npc_weapons": "mp_weapon_doubletake mp_weapon_shotgun mp_weapon_mastiff mp_weapon_r97 mp_weapon_rspn101 mp_weapon_lmg",
+      "rb_npc_friendly": "1",
+      "rb_npc_area": "npc_edge_area",
+      "teamnumber": "2",
+      "aisetting_collideWithPlayer": "1"
+     },
+     "note": "Grunt 1 of 4. It takes the left end of the wall. The squad cycle gives each member the cover node with the same place in the list."
+    },
+    {
+     "name": "npc_edge_grunt_2",
+     "class": "npc_soldier",
+     "stand_ins": [
+      "npc_soldier_infected"
+     ],
+     "at": [
+      -250,
+      -50,
+      0
+     ],
+     "fields": {
+      "squadname": "npc_edge_squad",
+      "rb_npc_weapons": "mp_weapon_doubletake mp_weapon_shotgun mp_weapon_mastiff mp_weapon_r97 mp_weapon_rspn101 mp_weapon_lmg",
+      "rb_npc_friendly": "1",
+      "rb_npc_area": "npc_edge_area",
+      "teamnumber": "2",
+      "aisetting_collideWithPlayer": "1"
+     },
+     "note": "Grunt 2 of 4. It takes the right end of the wall."
+    },
+    {
+     "name": "npc_edge_grunt_3",
+     "class": "npc_soldier",
+     "stand_ins": [
+      "npc_soldier_infected"
+     ],
+     "at": [
+      -250,
+      50,
+      0
+     ],
+     "fields": {
+      "squadname": "npc_edge_squad",
+      "rb_npc_weapons": "mp_weapon_doubletake mp_weapon_shotgun mp_weapon_mastiff mp_weapon_r97 mp_weapon_rspn101 mp_weapon_lmg",
+      "rb_npc_friendly": "1",
+      "rb_npc_area": "npc_edge_area",
+      "teamnumber": "2",
+      "aisetting_collideWithPlayer": "1"
+     },
+     "note": "Grunt 3 of 4. It takes the lookout spot."
+    },
+    {
+     "name": "npc_edge_grunt_4",
+     "class": "npc_soldier",
+     "stand_ins": [
+      "npc_soldier_infected"
+     ],
+     "at": [
+      -250,
+      150,
+      0
+     ],
+     "fields": {
+      "squadname": "npc_edge_squad",
+      "rb_npc_weapons": "mp_weapon_doubletake mp_weapon_shotgun mp_weapon_mastiff mp_weapon_r97 mp_weapon_rspn101 mp_weapon_lmg",
+      "rb_npc_friendly": "1",
+      "rb_npc_area": "npc_edge_area",
+      "teamnumber": "2",
+      "aisetting_collideWithPlayer": "1"
+     },
+     "note": "Grunt 4 of 4. It takes the node behind the cover prop."
+    },
+    {
+     "name": "npc_edge_cycle",
+     "class": "rb_npc_squad_cycle",
+     "at": [
+      -170,
+      0,
+      0
+     ],
+     "fields": {
+      "squadname": "npc_edge_squad",
+      "area": "npc_edge_area",
+      "stages": "cover relax"
+     },
+     "note": "Squad behavior cycle with 2 stages. It sends the squad to the cover nodes in the area, then lets it rest here, and starts again."
+    }
+   ],
+   "boxes": [
+    {
+     "low": [
+      -16,
+      -160,
+      0
+     ],
+     "high": [
+      16,
+      -16,
+      96
+     ]
+    }
+   ]
+  },
+  {
+   "name": "NavMesh gap and jump",
+   "note": "A gap in the NavMesh and the jump that crosses it. The 2 low kerbs mark the edges of the gap. The dummy walks up to it, jumps across and comes back the same way.",
+   "objects": [
+    {
+     "name": "npc_gap_area",
+     "class": "rb_npc_area",
+     "at": [
+      0,
+      0,
+      0
+     ],
+     "fields": {
+      "mins": "-336 -240 -16",
+      "maxs": "336 240 192"
+     },
+     "note": "NPC area. It keeps the dummy at this exhibit."
+    },
+    {
+     "name": "npc_nav_exclusion",
+     "class": "rb_nav_exclusion",
+     "at": [
+      0,
+      0,
+      0
+     ],
+     "fields": {
+      "mins": "-48 -256 -16",
+      "maxs": "48 256 128",
+      "hull_mask": "31"
+     },
+     "note": "Navigation exclusion. The NavMesh has a gap in this box, so NPCs cannot walk through it. The hull mask chooses for which NPC sizes. Players are not affected."
+    },
+    {
+     "name": "npc_nav_jump",
+     "class": "rb_nav_jump",
+     "at": [
+      -88,
+      0,
+      0
+     ],
+     "fields": {
+      "end": "88 0 0",
+      "bidirectional": "1",
+      "traverse_type": "0"
+     },
+     "note": "Navigation jump. It connects this spot to its end point on the other side of the exclusion, so an NPC can cross the gap. In your map: put both ends on walkable floor."
+    },
+    {
+     "name": "npc_traverse",
+     "class": "traverse",
+     "at": [
+      -96,
+      96,
+      0
+     ],
+     "note": "Traversal marker for the AI graph. The traversal type chooses the movement, and it points in the direction of travel."
+    },
+    {
+     "name": "npc_gap_loop_1",
+     "class": "info_move_target",
+     "at": [
+      -200,
+      -40,
+      0
+     ],
+     "links": [
+      "npc_gap_loop_2"
+     ],
+     "note": "Route point 1 of 4 of the dummy's loop. 2 points lie on each side of the gap."
+    },
+    {
+     "name": "npc_gap_loop_2",
+     "class": "info_move_target",
+     "at": [
+      200,
+      -40,
+      0
+     ],
+     "links": [
+      "npc_gap_loop_3"
+     ],
+     "note": "Route point 2 of 4 of the dummy's loop. 2 points lie on each side of the gap."
+    },
+    {
+     "name": "npc_gap_loop_3",
+     "class": "info_move_target",
+     "at": [
+      200,
+      40,
+      0
+     ],
+     "links": [
+      "npc_gap_loop_4"
+     ],
+     "note": "Route point 3 of 4 of the dummy's loop. 2 points lie on each side of the gap."
+    },
+    {
+     "name": "npc_gap_loop_4",
+     "class": "info_move_target",
+     "at": [
+      -200,
+      40,
+      0
+     ],
+     "links": [
+      "npc_gap_loop_1"
+     ],
+     "note": "Route point 4 of 4 of the dummy's loop. 2 points lie on each side of the gap."
+    },
+    {
+     "name": "npc_gap_dummy",
+     "class": "npc_dummie",
+     "settings": [
+      "npc_dummie_combat"
+     ],
+     "at": [
+      -200,
+      -40,
+      0
+     ],
+     "fields": {
+      "rb_npc_loop": "npc_gap_loop_1",
+      "rb_npc_area": "npc_gap_area",
+      "rb_npc_friendly": "1",
+      "teamnumber": "2",
+      "aisetting_collideWithPlayer": "1"
+     },
+     "note": "Training dummy that repeats the loop. The jump is its only way across the gap."
+    }
+   ],
+   "boxes": [
+    {
+     "low": [
+      -52,
+      -256,
+      0
+     ],
+     "high": [
+      -48,
+      256,
+      4
+     ]
+    },
+    {
+     "low": [
+      48,
+      -256,
+      0
+     ],
+     "high": [
+      52,
+      256,
+      4
+     ]
+    }
+   ]
+  },
+  {
+   "name": "Scripted movement path",
+   "note": "A prop that follows linked waypoints without an NPC.",
+   "objects": [
+    {
+     "name": "npc_mover_path_1",
+     "class": "script_mover_path",
+     "at": [
+      -160,
+      -96,
+      48
+     ],
+     "links": [
+      "npc_mover_path_2"
+     ],
+     "note": "Waypoint 1 of 4 for a scripted mover. It links to the next waypoint, and the last links to the first. Path speed, wait and easing are set per waypoint."
+    },
+    {
+     "name": "npc_mover_path_2",
+     "class": "script_mover_path",
+     "at": [
+      160,
+      -96,
+      48
+     ],
+     "links": [
+      "npc_mover_path_3"
+     ],
+     "note": "Waypoint 2 of 4 for a scripted mover. It links to the next waypoint, and the last links to the first. Path speed, wait and easing are set per waypoint."
+    },
+    {
+     "name": "npc_mover_path_3",
+     "class": "script_mover_path",
+     "at": [
+      160,
+      96,
+      48
+     ],
+     "links": [
+      "npc_mover_path_4"
+     ],
+     "note": "Waypoint 3 of 4 for a scripted mover. It links to the next waypoint, and the last links to the first. Path speed, wait and easing are set per waypoint."
+    },
+    {
+     "name": "npc_mover_path_4",
+     "class": "script_mover_path",
+     "at": [
+      -160,
+      96,
+      48
+     ],
+     "links": [
+      "npc_mover_path_1"
+     ],
+     "note": "Waypoint 4 of 4 for a scripted mover. It links to the next waypoint, and the last links to the first. Path speed, wait and easing are set per waypoint."
+    },
+    {
+     "name": "npc_mover_demo",
+     "class": "script_mover",
+     "at": [
+      -160,
+      -96,
+      48
+     ],
+     "links": [
+      "npc_mover_path_2"
+     ],
+     "fields": {
+      "model": "@crouch",
+      "solid": "6",
+      "SpawnAsPhysicsMover": "0",
+      "leveledplaced": "1",
+      "path_speed": "60"
+     },
+     "note": "Scripted mover. It links to the first waypoint and the game's mover script moves it along the path. In your map: set leveledplaced to 1, SpawnAsPhysicsMover to 0 and a path speed, then link it to a waypoint. Without SpawnAsPhysicsMover 0 it is a loose physics object that does not follow the path."
+    }
+   ]
+  }
+ ],
+ "unsupported": {
+  "assault_assaultpoint": "No Season 3 script reads this class and no use by the engine is proven, so placing it does nothing you can see.",
+  "info_spawnpoint_dropship_start": "No Season 3 script reads this class and no use by the engine is proven, so placing it does nothing you can see.",
+  "info_spawnpoint_marvin_barrel": "No Season 3 script reads this class and no use by the engine is proven, so placing it does nothing you can see.",
+  "info_spawnpoint_mega_turret": "No Season 3 script reads this class and no use by the engine is proven, so placing it does nothing you can see.",
+  "info_spawnpoint_prowler": "No Season 3 script reads this class and no use by the engine is proven, so placing it does nothing you can see.",
+  "info_spawnpoint_spectre": "No Season 3 script reads this class and no use by the engine is proven, so placing it does nothing you can see.",
+  "info_spawnpoint_turret": "No Season 3 script reads this class and no use by the engine is proven, so placing it does nothing you can see.",
+  "ai_skit_node": "No Season 3 script reads this class and no use by the engine is proven, so placing it does nothing you can see.",
+  "ai_hint": "No Season 3 script reads this class and no use by the engine is proven, so placing it does nothing you can see.",
+  "patrol_path": "No Season 3 script reads this class and no use by the engine is proven, so placing it does nothing you can see.",
+  "path_patrol_point": "No Season 3 script reads this class and no use by the engine is proven, so placing it does nothing you can see.",
+  "path_search_point": "No Season 3 script reads this class and no use by the engine is proven, so placing it does nothing you can see.",
+  "path_corner": "No Season 3 script reads this class and no use by the engine is proven, so placing it does nothing you can see.",
+  "path_corner_crash": "No Season 3 script reads this class and no use by the engine is proven, so placing it does nothing you can see.",
+  "info_spawnpoint_droppod": "Season 3 scripts only draw it as a debug marker. Nothing spawns there.",
+  "info_spawnpoint_droppod_start": "Season 3 scripts only draw it as a debug marker. Nothing spawns there.",
+  "info_spawnpoint_dropship": "Season 3 only collects it for the zipline dropship script, which a game mode has to call.",
+  "path_track": "Season 3 only prepares its flags and signals. A script of your own has to send a vehicle along it.",
+  "info_pet_titan_start": "Only TF|2 scripts use it. Season 3 has no companion Titan start.",
+  "script_combatpath_centerline": "Only TF|2 combat path scripts use it. Season 3 does not have them.",
+  "script_combatpath_enemy_reinforce": "Only TF|2 combat path scripts use it. Season 3 does not have them.",
+  "script_combatpath_friendlygoal": "Only TF|2 combat path scripts use it. Season 3 does not have them.",
+  "script_combatpath_spawnposition_imc": "Only TF|2 combat path scripts use it. Season 3 does not have them.",
+  "script_combatpath_spawnposition_mil": "Only TF|2 combat path scripts use it. Season 3 does not have them.",
+  "script_combatpath_spawntrigger": "Only TF|2 combat path scripts use it. Season 3 does not have them."
+ }
+}

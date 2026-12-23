@@ -1,0 +1,81 @@
+{
+  "schema": "resource-shader-feature-v1",
+  "id": "time_wave",
+  "label": "Wave",
+  "category": "Animation",
+  "description": "A periodic value over time.",
+  "params": [
+    {
+      "name": "speed",
+      "type": "float",
+      "default": [
+        1
+      ],
+      "label": "Speed",
+      "ui": "drag"
+    },
+    {
+      "name": "phase",
+      "type": "float",
+      "default": [
+        0
+      ],
+      "label": "Phase",
+      "ui": "slider",
+      "min": [
+        0
+      ],
+      "max": [
+        1
+      ]
+    },
+    {
+      "name": "minimum",
+      "type": "float",
+      "default": [
+        0
+      ],
+      "label": "Minimum",
+      "ui": "drag"
+    },
+    {
+      "name": "maximum",
+      "type": "float",
+      "default": [
+        1
+      ],
+      "label": "Maximum",
+      "ui": "drag"
+    },
+    {
+      "name": "wave",
+      "type": "int",
+      "default": [
+        0
+      ],
+      "label": "Wave",
+      "ui": "enum",
+      "options": [
+        "Sine",
+        "Triangle",
+        "Square",
+        "Sawtooth"
+      ]
+    }
+  ],
+  "inputs": [
+    {
+      "name": "time",
+      "type": "float",
+      "default": "input.time"
+    }
+  ],
+  "outputs": [
+    {
+      "name": "value",
+      "type": "float"
+    }
+  ],
+  "textures": [],
+  "hlsl": "time_wave.hlsl"
+}

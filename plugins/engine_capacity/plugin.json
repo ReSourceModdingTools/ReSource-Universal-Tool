@@ -1,0 +1,8 @@
+{
+  "format": "resource-plugin-info-v1",
+  "label": "Engine Capacity",
+  "about": "Raises the Season 3 limits for loaded assets, materials, image atlases and weapon mod names. Use it when large maps or many mods run into those limits.",
+  "files": [
+    "resource_s3_asset_limit.dll"
+  ]
+}

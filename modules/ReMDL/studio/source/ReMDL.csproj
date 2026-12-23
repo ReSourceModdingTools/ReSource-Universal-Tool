@@ -1,0 +1,22 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <EnableDefaultCompileItems>false</EnableDefaultCompileItems>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net10.0</TargetFramework>
+    <AssemblyName>remdl</AssemblyName>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <InvariantGlobalization>true</InvariantGlobalization>
+    <!-- RUT ships the .NET runtime in build/dotnet; an installed one is only used when that folder is missing. -->
+    <AppHostDotNetSearch>AppRelative;EnvironmentVariable;Global</AppHostDotNetSearch>
+    <AppHostRelativeDotNet>../../../../build/dotnet</AppHostRelativeDotNet>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="Program.cs;TF.cs;Apex.cs;ModelInput.cs;Decompile.cs;DecodeTf.cs;DecodeApex.cs;StudioSource.cs;QcModelMetadata.cs;StudioLods.cs;ApexAnimation.cs;ApexAnimationAuthoring.cs;AnimationAuthoringOptions.cs;AnimationLayers.cs;NativeAnimationFeatures.cs;NativeRigFeatures.cs;NativeTfAnimationFeatures.cs;AdvancedMetadata.cs;Transitions.cs;SequenceLabels.cs;SequenceReport.cs;SequenceAuthoring.cs;Collision.cs;CollisionProxy.cs;TfCollision.cs;Ragdoll.cs;RagdollAuthoring.cs;CollisionText.cs;AnimationWindows.cs;BvhAuthoring.cs;BvhDocuments.cs;BvhRecipes.cs;ApexBvh.cs;ModelAuthoring.cs;AppendAssets.cs;Dmx.cs;DmxBinary.cs;ModelCommands.cs" />
+  </ItemGroup>
+</Project>
+
+
+
+
+

@@ -1,0 +1,20 @@
+ENTITIES01
+{
+"classname" "prop_dynamic"
+"script_name" "example_lever"
+"model" "mdl/example/lever.rmdl"
+"origin" "128 0 32"
+"angles" "0 90 0"
+}
+{
+"classname" "prop_dynamic"
+"script_name" "example_hatch"
+"model" "mdl/example/hatch.rmdl"
+"origin" "256 64 0"
+"angles" "0 0 0"
+}
+{
+"classname" "info_target"
+"script_name" "example_marker"
+"origin" "0 0 0"
+}

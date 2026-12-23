@@ -1,0 +1,242 @@
+{
+  "schema": "resource-universal-settings-defaults-v1",
+  "about": "Defaults and meaning of every universal-settings.json key. A key in universal-settings.json overrides its default here; null means unset. 'environment' lists the RSR_* diagnostic switches: set them in universal-settings.json under \"environment\" (an environment variable of the same name still overrides).",
+  "settings": {
+    "redeploy": {
+      "default": null,
+      "meaning": "ReDeploy profile overrides, deep-merged over foundation/profiles/redeploy/mod-system.json (same sections: game, mod_system, ...); a --profile file merges last"
+    },
+    "gameLaunchOptions": {
+      "default": "-dev -devsdk -novid +sv_cheats 1 +cl_showpos 1 +cl_showfps 1",
+      "meaning": "Added to every game start RUT makes; a switch or command the launch already sets is left as it is"
+    },
+    "liveGameMap": {
+      "default": "mp_rr_canyonlands_64k_x_64k",
+      "meaning": "Map ReInterface starts a listen server on for live game data; the picker lists the installed maps and saves the last choice here"
+    },
+    "liveGameArguments": {
+      "default": "-windowed +map {map}",
+      "meaning": "Start options of the game for live game data; {map} is the chosen map"
+    },
+    "sequenceTimelineWheelZoom": {
+      "default": 1.15,
+      "meaning": "Sequence timeline zoom factor per mouse-wheel step"
+    },
+    "efctUndoDepth": {
+      "default": 200,
+      "meaning": "EFCT editor undo states kept per open effect (oldest dropped first)"
+    },
+    "textureStreamingBaseMip": {
+      "default": 256,
+      "meaning": "Largest mip dimension in texels kept resident for a streamed texture before full residency is granted"
+    },
+    "textureResidencyRetries": {
+      "default": 5,
+      "meaning": "Failed residency uploads retried per texture before it stays at its base mip"
+    },
+    "textureDecodeCpuShare": {
+      "default": 0.25,
+      "meaning": "Share of logical CPUs used by background texture decode workers (at least 1, at most the native resource lease)"
+    },
+    "blenderFocusWaitMs": {
+      "default": 200,
+      "meaning": "Wait after restoring the Blender window before checking it took focus"
+    },
+    "blenderCommandSettleMs": {
+      "default": 500,
+      "meaning": "Wait after opening Blender's console before typing the connection command"
+    },
+    "blenderReplyPollMs": {
+      "default": 100,
+      "meaning": "Interval between Blender bridge readiness checks"
+    },
+    "blenderReplyTimeoutMs": {
+      "default": 8000,
+      "meaning": "Total wait for the Blender bridge to answer a connection request"
+    },
+    "exportLeaseWaitSeconds": {
+      "default": 5,
+      "meaning": "Wait for a native CPU/RAM/GPU lease before an interactive texture or UI image export reports the pool busy"
+    },
+    "resourcePoolRamTotalShare": {
+      "default": 0.5,
+      "meaning": "Share of physical RAM all cooperative resource leases may claim together (C++ resource_pool and universal_resources.py)"
+    },
+    "resourcePoolRamAvailableShare": {
+      "default": 0.75,
+      "meaning": "Share of currently available RAM a single new lease may claim"
+    },
+    "resourcePoolVramBudgetShare": {
+      "default": 0.75,
+      "meaning": "Share of the adapter's DXGI local-memory budget GPU leases may claim together"
+    },
+    "diskReserveBytes": {
+      "default": 4294967296,
+      "meaning": "Free disk space kept in reserve during DXCAP exports"
+    },
+    "dxcapExportTimeoutSeconds": {
+      "default": null,
+      "meaning": "Wall clock for a DXCAP XML export; null means no timeout"
+    },
+    "ghidraFunctionTimeoutSeconds": {
+      "default": 30,
+      "meaning": "Per-function Ghidra decompile timeout"
+    },
+    "ghidraMaxFunctions": {
+      "default": null,
+      "meaning": "Functions decompiled per Ghidra run; null means the adapter ceiling"
+    },
+    "ghidraDeadlineSeconds": {
+      "default": null,
+      "meaning": "Whole Ghidra run wall clock; null means none"
+    },
+    "subprocessTimeoutSeconds": {
+      "default": null,
+      "meaning": "Single native/tool subprocess run timeout; null means none"
+    },
+    "jobTimeoutSeconds": {
+      "default": null,
+      "meaning": "Workflow producer job timeout; null means none"
+    }
+  },
+  "environment": {
+    "RSR_CRASH_TRACE": null,
+    "RSR_CSM": null,
+    "RSR_CSM_DEPTH_BIAS": null,
+    "RSR_CSM_DUMP": null,
+    "RSR_CSM_LOG": null,
+    "RSR_CSM_SLOPE_BIAS": null,
+    "RSR_DISPLACEMENT_DUMP": null,
+    "RSR_EARLY_FLUSH": null,
+    "RSR_EDITOR_SYNC_BUILD": null,
+    "RSR_F3_STATS": null,
+    "RSR_FOG": null,
+    "RSR_FP_LEGACY_COPIES": null,
+    "RSR_GEOMETRY_DELTA": null,
+    "RSR_GEOMETRY_HISTORY_MAX_MB": null,
+    "RSR_GPU_PROFILE": null,
+    "RSR_GPU_PROFILE_FRAMES": null,
+    "RSR_GPU_SPIKE_MS": null,
+    "RSR_GUI_CAPTURE_ACTION": null,
+    "RSR_GUI_CAPTURE_ASSET": null,
+    "RSR_GUI_CAPTURE_ASSET_NAME": null,
+    "RSR_GUI_CAPTURE_ASSET_TYPE": null,
+    "RSR_GUI_CAPTURE_ATLAS_INPUT": null,
+    "RSR_GUI_CAPTURE_ATLAS_PARTICLES": null,
+    "RSR_GUI_CAPTURE_CONVERSION_INPUT": null,
+    "RSR_GUI_CAPTURE_EXPAND_OPTIONS": null,
+    "RSR_GUI_CAPTURE_INTERACTIVE": null,
+    "RSR_GUI_CAPTURE_LOADING": null,
+    "RSR_GUI_CAPTURE_MODULE_GRID": null,
+    "RSR_GUI_CAPTURE_PATH": null,
+    "RSR_GUI_CAPTURE_PREFS": null,
+    "RSR_GUI_CAPTURE_PROJECT": null,
+    "RSR_GUI_CAPTURE_RUI_ATLAS": null,
+    "RSR_GUI_CAPTURE_RUN_BATCH": null,
+    "RSR_GUI_CAPTURE_SHELL_TABS": null,
+    "RSR_GUI_CAPTURE_STATIC_MODEL": null,
+    "RSR_GUI_CAPTURE_STUDIO_ROUNDTRIP": null,
+    "RSR_GUI_CAPTURE_TYPE_FILTER": null,
+    "RSR_GUI_CAPTURE_WORKSPACE": null,
+    "RSR_GUI_FRAME_LATENCY": null,
+    "RSR_HIBERNATE_TOUR": null,
+    "RSR_HIDE_MARKERS": null,
+    "RSR_INCREMENTAL_EDIT": null,
+    "RSR_INDEXED_PS_LOG": null,
+    "RSR_LIGHT_DEBUG": null,
+    "RSR_LOAD_PROFILE": null,
+    "RSR_LOD_SWITCH_SCALE": null,
+    "RSR_LOD_TRACE": null,
+    "RSR_MATERIAL_DISASM": null,
+    "RSR_MATERIAL_GALLERY_LIST": null,
+    "RSR_MATERIAL_GALLERY_MODELS": null,
+    "RSR_MATERIAL_GALLERY_MODEL_PNG": null,
+    "RSR_MATERIAL_GALLERY_NAMES": null,
+    "RSR_MATERIAL_GALLERY_PNG": null,
+    "RSR_MATERIAL_GALLERY_RPAK": null,
+    "RSR_MATERIAL_GALLERY_SETS": null,
+    "RSR_MATERIAL_GALLERY_SIDE": null,
+    "RSR_MATERIAL_HIDE": null,
+    "RSR_MATERIAL_PREVIEW_BENCH": null,
+    "RSR_MATERIAL_PREVIEW_MIP_MARGIN": null,
+    "RSR_MATERIAL_PREVIEW_PROOF": null,
+    "RSR_MATERIAL_REFLECT": null,
+    "RSR_MATERIAL_TRACE": null,
+    "RSR_NAN_VIEW": null,
+    "RSR_NATIVE_BLEND_LOG": null,
+    "RSR_NATIVE_DISPLACEMENT_LOG": null,
+    "RSR_NATIVE_EDITOR_BIND": null,
+    "RSR_NATIVE_FORCE_VS_ONLY": null,
+    "RSR_NATIVE_SHADERS": null,
+    "RSR_NATIVE_SYNC_COMPILE": null,
+    "RSR_PORTAL_VIS": null,
+    "RSR_PREVIEW_BENCH_CSV": null,
+    "RSR_PREVIEW_BENCH_EVENT": null,
+    "RSR_PREVIEW_BENCH_FLY": null,
+    "RSR_PREVIEW_BENCH_FLY_LEGACY": null,
+    "RSR_PREVIEW_BENCH_FRAMES": null,
+    "RSR_PREVIEW_BENCH_LATENCY": null,
+    "RSR_PREVIEW_BENCH_MODE": null,
+    "RSR_PREVIEW_BENCH_PIPELINE": null,
+    "RSR_PREVIEW_BENCH_TURN": null,
+    "RSR_PREVIEW_BENCH_VSYNC": null,
+    "RSR_PREVIEW_BENCH_WARMUP": null,
+    "RSR_PREVIEW_BENCH_WINDOW": null,
+    "RSR_PREVIEW_CAPTURE_EARLY_MS": null,
+    "RSR_PREVIEW_GENERATED_OCEAN": null,
+    "RSR_PREVIEW_SECONDS": null,
+    "RSR_PREVIEW_SELECT": null,
+    "RSR_PROBE_DEBUG": null,
+    "RSR_PROBE_LIGHTING": null,
+    "RSR_PROFILE_SKIP": null,
+    "RSR_PROJECTED_SKY": null,
+    "RSR_PROP_BUDGET": null,
+    "RSR_PROP_FADE": null,
+    "RSR_PROP_FADE_SCALE": null,
+    "RSR_PROP_FADE_TRACE": null,
+    "RSR_PROP_GATHER": null,
+    "RSR_PROP_GRID_EXTEND": null,
+    "RSR_PROP_INDEXED": null,
+    "RSR_PROP_LOD": null,
+    "RSR_PROP_OCCLUSION": null,
+    "RSR_PROP_OCCLUSION_TRACE": null,
+    "RSR_PROP_PAGE_SHIFT": null,
+    "RSR_RANGE_POOL": null,
+    "RSR_RENDER_DISTANCE": null,
+    "RSR_SCENE_CACHE": null,
+    "RSR_SCENE_UI_EFCT": null,
+    "RSR_SCENE_UI_FRAMES": null,
+    "RSR_SCENE_UI_PRESET": null,
+    "RSR_SCENE_UI_RPAK": null,
+    "RSR_SCENE_UI_SIZE": null,
+    "RSR_SCREEN_DEBUG": null,
+    "RSR_SHADER_CACHE": null,
+    "RSR_SHADER_CACHE_DIR": null,
+    "RSR_SHADER_CACHE_MB": null,
+    "RSR_SHADOW_ALWAYS": null,
+    "RSR_SHADOW_TINY": null,
+    "RSR_SKY_DEBUG": null,
+    "RSR_STALL_TRACE": null,
+    "RSR_STALL_TRACE_MS": null,
+    "RSR_STREAM_BUDGET_US": null,
+    "RSR_TAA": null,
+    "RSR_TAA_SHARPEN": null,
+    "RSR_TEXTURE_BUDGET_MB": null,
+    "RSR_TEXTURE_DUMP": null,
+    "RSR_TEXTURE_PRESSURE_BUDGET_MB": null,
+    "RSR_TEXTURE_STREAMING": null,
+    "RSR_TEX_PUBLISH_MB": null,
+    "RSR_UI_CAPTURE_EXPLORER_DEMO": null,
+    "RSR_UI_KIT_PAGE": null,
+    "RSR_UI_KIT_VARIANT": null,
+    "RSR_VERTEX_DISPLACEMENT": null,
+    "RSR_VIEW_ALBEDO_ONLY": null,
+    "RSR_VIEW_LIGHTING_ONLY": null,
+    "RSR_VIEW_LOD0": null,
+    "RSR_VIEW_UV": null,
+    "RSR_WORLD_BIND_SKIP": null,
+    "RSR_WORLD_DIRECT": null,
+    "RSR_WORLD_MERGE": null,
+    "RSR_WORLD_MERGE_STATS": null
+  }
+}

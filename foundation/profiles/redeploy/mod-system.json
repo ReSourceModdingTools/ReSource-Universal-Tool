@@ -1,0 +1,93 @@
+{
+  "schema": "rut-redeploy-profile-v1",
+  "about": "Everything ReDeploy (universal_redeploy.py) knows about a game's mod system, its conflicts and its backups. Override any key, at any depth, in universal-settings.json under \"redeploy\" or with a file passed to --profile (both are deep-merged over this file, --profile last). Values here are taken from the R5 SDK source shipped with the game (r5sdkbuildstuff/src) and RUT's runtime plugins.",
+  "game": {
+    "_doc": "Which game ReDeploy manages and how its folder is found. profile = key in game_profiles (its executable and discovery.libraryRoots are used); settings_path = RUT setting holding a path inside the game (that path and its parents are tried first).",
+    "profile": "apex",
+    "game_profiles": "foundation/runtime_diagnostics/game-profiles.json",
+    "settings_path": ["dependencies", "gamePaks"]
+  },
+  "mod_system": {
+    "_doc": "pluginsystem/modsystem.h/.cpp and tier2/fileutils.cpp.",
+    "mods_dir": "mods",
+    "status_list": "mods.vdf",
+    "required_list": "required_mods.vdf",
+    "settings_file": "mod.vdf",
+    "max_mods": 1024,
+    "hidden_prefix": ".",
+    "required_keys": ["author", "name", "id", "description", "version"],
+    "id_key": "id",
+    "id_normalize": {".": "_"},
+    "status_values": {
+      "_doc": "mods.vdf values: numbers are GetBool (non-zero = enabled); these words are also true. enable/disable write the first value of each list.",
+      "true_words": ["true"],
+      "write_enabled": "1",
+      "write_disabled": "0",
+      "list_root": "ModList"
+    },
+    "settings_lists": {
+      "localization": "LocalizationFiles",
+      "playlist_filter": "PakLoadOnPlaylists",
+      "convars": "ConVars"
+    },
+    "script_root": "scripts/vscripts",
+    "script_list": "scripts/vscripts/scripts.rson",
+    "script_list_key": "Scripts",
+    "search_path_load_states": ["enabled", "disabled"],
+    "_search_path_doc": "Load states whose loose files are on the GAME search path. modsystem.cpp adds the path when the mod loads, before mods.vdf is applied (code read, unverified at runtime).",
+    "order_basis": "SDK depth-first walk in directory name order (NTFS enumeration order; not observed in game)"
+  },
+  "paks": {
+    "_doc": "engine/cmodel_bsp.cpp; pak header fields come from formats/profiles/formats/rpak-container.json.",
+    "dir": "paks",
+    "suffix": ".rpak",
+    "magic": "RPak",
+    "preload_list": "preload.rson",
+    "preload_key": "Paks",
+    "level_settings_dir": "scripts/levels/settings",
+    "level_settings_suffix": ".kv",
+    "level_pak_key": "PakList",
+    "contexts": ["server", "client", "both"],
+    "resident_load_states": ["enabled"]
+  },
+  "overrides": {
+    "_doc": "RUT core_script_overrides plugin (plugins/core_script_overrides): mounts <mods>/<folder>/<dir> at the head of the GAME path for direct children of mods whose status value is listed, ordered by priority then lower-case id; the last mount wins; duplicate ids are skipped.",
+    "dir": "overrides",
+    "priority_key": "overridePriority",
+    "default_priority": 0,
+    "status_values": ["1"],
+    "direct_children_only": true
+  },
+  "conflicts": {
+    "_doc": "Per kind: enabled, severity, load_states of the mods compared, winner (first | last | none).",
+    "duplicate_id": {"enabled": true, "severity": "error", "winner": "first"},
+    "shadowed_file": {"enabled": true, "severity": "warning", "load_states": ["enabled", "disabled"], "winner": "first"},
+    "override_file": {"enabled": true, "severity": "warning", "winner": "last"},
+    "pak_name": {"enabled": true, "severity": "warning", "load_states": ["enabled"], "winner": "none"},
+    "engine_slot": {
+      "_doc": "A loaded mod reads an engine slot (font face of a ui text style) that only other mods fill (rui_engine_slots.py). on_disable: warn | refuse (refuse needs --force).",
+      "enabled": true, "severity": "error", "load_states": ["enabled"], "winner": "none", "on_disable": "warn"
+    }
+  },
+  "producer_manifest": {
+    "_doc": "Producer reports at a mod or export root: JSON objects naming a kind; their file rows give declared ownership.",
+    "glob": "*.json",
+    "kind_keys": ["schema", "format"],
+    "files_key": "files",
+    "path_key": "path",
+    "size_key": "bytes",
+    "hash_key": "sha256"
+  },
+  "backups": {
+    "_doc": "Under the game folder.",
+    "dir": "platform/RUT-backups",
+    "prefix": "redeploy-",
+    "journal": "journal.json",
+    "before": "before"
+  },
+  "install": {
+    "_doc": "redeploy install: a folder holding settings_file is one mod (copied to <mods_dir>/<folder name>); otherwise the folder is a game overlay (export layout) whose <mods_dir> children are the mods and whose other files keep their game-relative paths. Root producer manifests are reports, not game files.",
+    "skip_root_manifests": true,
+    "enable": true
+  }
+}

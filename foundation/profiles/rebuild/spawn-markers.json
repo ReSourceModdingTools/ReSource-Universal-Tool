@@ -1,0 +1,1082 @@
+{
+ "schema": "resource-spawn-markers-v1",
+ "meaning": "Spawn, marker and jump tower authoring data. jump_tower and scripted_markers are reproduced from the installed SDK (platform/entities/entity_presets.json and mods/*/maps/*_script.ent) by tests/check_spawn_presets.py; playlists from platform/playlists_r5_patch.txt; notes cite the installed scripts.",
+ "marker_classes_evidence": "Class names present in the game. Names alone establish neither factory registration nor playlist support.",
+ "marker_classes": [
+  "info_hardpoint",
+  "info_hardpoint_frontier",
+  "info_player_start",
+  "info_player_deathmatch",
+  "info_player_teamspawn",
+  "info_vehicle_groundspawn",
+  "info_replacement_titan_spawn",
+  "info_spawnpoint_human",
+  "info_spawnpoint_human_start",
+  "info_target",
+  "info_spawnpoint_dropship",
+  "info_spawnpoint_dropship_start",
+  "info_spawnpoint_droppod",
+  "info_spawnpoint_droppod_start",
+  "info_spawnpoint_titan",
+  "info_spawnpoint_titan_start",
+  "info_spawnpoint_flag",
+  "info_spawnpoint_control_panel",
+  "info_spawnpoint_spectre",
+  "info_spawnpoint_prowler",
+  "info_spawnpoint_marvin",
+  "info_spawnpoint_marvin_barrel",
+  "info_spawnpoint_turret",
+  "info_spawnpoint_mega_turret",
+  "info_node",
+  "info_node_air",
+  "info_node_air_hint",
+  "info_node_hint",
+  "info_node_safe_hint",
+  "info_node_climb",
+  "info_node_sniper",
+  "info_node_cover_left",
+  "info_node_cover_right",
+  "info_node_cover_stand",
+  "info_node_cover_crouch",
+  "info_node_cover_vantage"
+ ],
+ "marker_class_prefixes": [
+  "info_spawnpoint_",
+  "info_node"
+ ],
+ "graph_class_prefixes": [
+  "info_node"
+ ],
+ "excluded_classes": [
+  "worldspawn",
+  "zipline",
+  "prop_static"
+ ],
+ "candidate_editorclasses": [
+  "script_survival_revival_chamber"
+ ],
+ "candidate_key_prefixes": [
+  "gamemode_"
+ ],
+ "candidate_value_keys": [
+  "classname",
+  "targetname",
+  "model"
+ ],
+ "candidate_value_tokens": [
+  "survival",
+  "respawn",
+  "beacon",
+  "jump_tower",
+  "jumptower",
+  "dropship"
+ ],
+ "team": {
+  "meaning": "Source restoration policy in universal_map_spawns.py, not a game limit.",
+  "classes": [
+   "info_spawnpoint_human",
+   "info_spawnpoint_human_start"
+  ],
+  "keys": [
+   "TeamNum",
+   "teamnum",
+   "teamnumber"
+  ],
+  "max_digits": 2
+ },
+ "gamemode_flags_evidence": "Installed Survival Loot Bin preset and mod spawn sidecars.",
+ "gamemode_flags": [
+  [
+   "gamemode_at",
+   "1"
+  ],
+  [
+   "gamemode_ffa",
+   "1"
+  ],
+  [
+   "gamemode_fw",
+   "0"
+  ],
+  [
+   "gamemode_cp",
+   "1"
+  ],
+  [
+   "gamemode_ctf",
+   "1"
+  ],
+  [
+   "gamemode_fd",
+   "1"
+  ],
+  [
+   "gamemode_lh",
+   "1"
+  ],
+  [
+   "gamemode_lts",
+   "1"
+  ],
+  [
+   "gamemode_sur",
+   "1"
+  ],
+  [
+   "gamemode_tdm",
+   "1"
+  ]
+ ],
+ "scripted_markers": [
+  {
+   "label": "Geyser",
+   "rows": [
+    [
+     "classname",
+     "info_target"
+    ],
+    [
+     "script_name",
+     "geyser_jump"
+    ]
+   ],
+   "companions": [{"x": 23, "y": -16, "z": 30, "rows": [["classname", "info_particle_system"], ["effect_name", "P_env_geyser_idle_lrg"], ["angles", "0 -110.059 0"], ["scale", "5"], ["start_active", "1"]]},
+    {"x": 28.5, "y": -8.67, "z": 2636.24, "low": [-312, -316, -240], "high": [312, 316, 240], "rows": [["classname", "trigger_multiple"], ["editorclass", "trigger_skydive"], ["initial_fwd_velocity", "0"], ["initial_vert_velocity", "0"], ["spawnflags", "4099"], ["triggerFilterLifeState", "alive"], ["triggerFilterNonCharacter", "0"], ["triggerFilterNpc", "all"], ["triggerFilterNpcFlip", "0"], ["triggerFilterNpcOwnedByPlayer", "any"], ["triggerFilterPhaseShift", "any"], ["triggerFilterPlayer", "all"], ["triggerFilterPlayerDecoys", "1"], ["triggerFilterPlayerVehicles", "1"], ["triggerFilterTeamBeast", "1"], ["triggerFilterTeamIMC", "1"], ["triggerFilterTeamMilitia", "1"], ["triggerFilterTeamNeutral", "1"], ["triggerFilterTeamOther", "1"], ["triggerFilterUseNew", "1"]]}],
+   "evidence": "scripts/vscripts/mp/levels/mp_rr_desertlands_common.nut GeyserInit: GetEntArrayByScriptName( \"geyser_jump\" ), origin and angles only; ReBuild copies the shipped handler into the map script on compile. That handler only launches; the skydive comes from the trigger_multiple with editorclass trigger_skydive the shipped map holds above the geyser (mp_rr_desertlands_64k_x_64k_script.ent, model *1176, box from its *coll vertices), handled by sh_survival_freefall.gnut ForcedSkydiveTriggerThink."
+  },
+  {
+   "label": "Survey beacon",
+   "rows": [
+    [
+     "classname",
+     "prop_dynamic"
+    ],
+    [
+     "editorclass",
+     "script_survival_survey_beacon"
+    ],
+    [
+     "model",
+     "mdl/props/pathfinder_beacon_radar/pathfinder_beacon_radar_animated.rmdl"
+    ],
+    [
+     "scale",
+     "1"
+    ],
+    [
+     "solid",
+     "6"
+    ],
+    [
+     "spawnflags",
+     "0"
+    ]
+   ]
+  },
+  {
+   "label": "Respawn chamber",
+   "rows": [
+    [
+     "classname",
+     "prop_dynamic"
+    ],
+    [
+     "editorclass",
+     "script_survival_revival_chamber"
+    ],
+    [
+     "model",
+     "mdl/Robots/mobile_hardpoint/mobile_hardpoint_static.rmdl"
+    ],
+    [
+     "scale",
+     "1"
+    ],
+    [
+     "solid",
+     "6"
+    ],
+    [
+     "spawnflags",
+     "0"
+    ]
+   ]
+  },
+  {
+   "label": "Survival loot bin",
+   "rows": [
+    [
+     "AnimateInStaticShadow",
+     "0"
+    ],
+    [
+     "ClientSide",
+     "0"
+    ],
+    [
+     "DefaultCycle",
+     "0"
+    ],
+    [
+     "DisableBoneFollowers",
+     "0"
+    ],
+    [
+     "ExplodeDamage",
+     "0"
+    ],
+    [
+     "ExplodeRadius",
+     "0"
+    ],
+    [
+     "HoldAnimation",
+     "0"
+    ],
+    [
+     "MaxAnimTime",
+     "10"
+    ],
+    [
+     "MinAnimTime",
+     "5"
+    ],
+    [
+     "PerformanceMode",
+     "0"
+    ],
+    [
+     "RandomAnimation",
+     "0"
+    ],
+    [
+     "SetBodyGroup",
+     "0"
+    ],
+    [
+     "StartDisabled",
+     "0"
+    ],
+    [
+     "SuppressAnimSounds",
+     "0"
+    ],
+    [
+     "angles",
+     "0 0 0"
+    ],
+    [
+     "classname",
+     "prop_dynamic"
+    ],
+    [
+     "collide_ai",
+     "1"
+    ],
+    [
+     "collide_titan",
+     "1"
+    ],
+    [
+     "disableX360",
+     "0"
+    ],
+    [
+     "disablereceiveshadows",
+     "0"
+    ],
+    [
+     "disableshadows",
+     "0"
+    ],
+    [
+     "fadedist",
+     "-1"
+    ],
+    [
+     "gamemode_cp",
+     "1"
+    ],
+    [
+     "gamemode_ctf",
+     "1"
+    ],
+    [
+     "gamemode_fd",
+     "1"
+    ],
+    [
+     "gamemode_lh",
+     "1"
+    ],
+    [
+     "gamemode_lts",
+     "1"
+    ],
+    [
+     "gamemode_sur",
+     "1"
+    ],
+    [
+     "gamemode_tdm",
+     "1"
+    ],
+    [
+     "maxcpulevel",
+     "0"
+    ],
+    [
+     "maxgpulevel",
+     "0"
+    ],
+    [
+     "mincpulevel",
+     "0"
+    ],
+    [
+     "mingpulevel",
+     "0"
+    ],
+    [
+     "model",
+     "mdl/props/loot_bin/loot_bin_01_animated.rmdl"
+    ],
+    [
+     "pressuredelay",
+     "0"
+    ],
+    [
+     "renderamt",
+     "255"
+    ],
+    [
+     "rendercolor",
+     "255 255 255"
+    ],
+    [
+     "renderfx",
+     "0"
+    ],
+    [
+     "rendermode",
+     "0"
+    ],
+    [
+     "scale",
+     "1"
+    ],
+    [
+     "script_name",
+     "survival_lootbin"
+    ],
+    [
+     "skin",
+     "0"
+    ],
+    [
+     "solid",
+     "6"
+    ],
+    [
+     "spawnflags",
+     "0"
+    ]
+   ]
+  },
+  {
+   "label": "Static loot tick",
+   "rows": [
+    [
+     "classname",
+     "info_target"
+    ],
+    [
+     "scale",
+     "1"
+    ],
+    [
+     "script_name",
+     "static_loot_tick_spawn"
+    ],
+    [
+     "spawnflags",
+     "0"
+    ]
+   ]
+  }
+ ],
+ "playlist_source": "SDK v228",
+ "playlists": [
+  {
+   "name": "Unspecified",
+   "mode": ""
+  },
+  {
+   "name": "survival",
+   "mode": "survival"
+  },
+  {
+   "name": "survival_duos",
+   "mode": "survival"
+  },
+  {
+   "name": "survival_solos",
+   "mode": "survival"
+  },
+  {
+   "name": "survival_firingrange",
+   "mode": "survival",
+   "flags": [
+    "ticks_disabled"
+   ]
+  },
+  {
+   "name": "survival_training",
+   "mode": "survival",
+   "flags": [
+    "ticks_disabled"
+   ]
+  },
+  {
+   "name": "winterexpress",
+   "mode": "winterexpress",
+   "flags": [
+    "bin_loot_disabled"
+   ]
+  },
+  {
+   "name": "survival_dev",
+   "mode": "survival"
+  },
+  {
+   "name": "dev_default",
+   "mode": "survival"
+  },
+  {
+   "name": "Movement_Recorder",
+   "mode": "survival",
+   "inherits": "survival_dev"
+  }
+ ],
+ "modes": {
+  "winterexpress": {
+   "flags": [
+    "ticks_disabled",
+    "removes_chambers"
+   ],
+   "evidence": "sh_gamemode_winterexpress.nut removes respawn chambers and loot ticks."
+  }
+ },
+ "audit_roles": {
+  "players": {
+   "classname": "info_player_start"
+  },
+  "starts": {
+   "classname": "info_spawnpoint_human_start"
+  },
+  "humans": {
+   "classname": "info_spawnpoint_human"
+  },
+  "chambers": {
+   "classname": "prop_dynamic",
+   "editorclass": "script_survival_revival_chamber"
+  },
+  "ticks": {
+   "classname": "info_target",
+   "script_name": "static_loot_tick_spawn"
+  },
+  "bins": {
+   "script_name": "survival_lootbin"
+  }
+ },
+ "mode_note": "Configured mode {mode}. Runtime overrides are unknown.",
+ "notes_fallback": "No verified playlist rule for this marker.",
+ "notes": [
+  {
+   "evidence": "sh_onboarding.gnut default branch, GetAltSpawn and _utility.gnut",
+   "match": {
+    "classname": [
+     "info_player_start",
+     "info_spawnpoint_human_start",
+     "info_spawnpoint_human"
+    ]
+   },
+   "lines": [
+    {
+     "text": "Default onboarding tries info_player_start, then a random human start, then a random human spawn. Map scripts can override this."
+    },
+    {
+     "when": {
+      "classname": "info_spawnpoint_human"
+     },
+     "text": "Random staging also uses human spawns."
+    }
+   ]
+  },
+  {
+   "evidence": "_ai_marvins.gnut, EntitiesDidLoad and Marvin_SetModels",
+   "match": {
+    "classname": [
+     "info_spawnpoint_marvin"
+    ]
+   },
+   "lines": [
+    {
+     "text": "Requires NPC auto-population. The script checks Disable_Marvins and fewer than five living Marvins. Body type accepts 0 to 2."
+    }
+   ]
+  },
+  {
+   "match": {
+    "classname": [
+     "info_spawnpoint_dropship"
+    ]
+   },
+   "lines": [
+    {
+     "text": "The zipline script registers dropship points for GetZiplineSpawns. Playlist selection is unknown."
+    }
+   ]
+  },
+  {
+   "match": {
+    "classname": [
+     "info_replacement_titan_spawn",
+     "info_spawnpoint_titan",
+     "info_spawnpoint_titan_start"
+    ]
+   },
+   "lines": [
+    {
+     "text": "Replacement titan callbacks are commented out in the installed script. Mode support is unknown."
+    }
+   ]
+  },
+  {
+   "evidence": "sh_respawn_beacon.gnut, OnRespawnChamberSpawned",
+   "match": {
+    "editorclass": [
+     "script_survival_revival_chamber"
+    ]
+   },
+   "lines": [
+    {
+     "when": {
+      "classname_not": "prop_dynamic"
+     },
+     "text": "Chamber callback expects prop_dynamic.",
+     "stop": true
+    },
+    {
+     "when": {
+      "flag": "removes_chambers"
+     },
+     "text": "Chamber removed. Recreation requires Survival mode.",
+     "stop": true
+    },
+    {
+     "text": "Recreated only in Survival with survival_respawn_style set to respawn_chambers (script default)."
+    }
+   ]
+  },
+  {
+   "evidence": "sh_survival_deathfield.gnut, Pathfinder_AddSurveyBeacon",
+   "match": {
+    "editorclass": [
+     "script_survival_survey_beacon"
+    ]
+   },
+   "lines": [
+    {
+     "text": "Death field initialization registers prop_dynamic or prop_script depending on the map. Survey locations are randomized at Playing."
+    }
+   ]
+  },
+  {
+   "evidence": "_loot_ticks.nut, LootTicks_Init and SpawnMultipleLootTicksForMap",
+   "match": {
+    "script_name": [
+     "static_loot_tick_spawn"
+    ]
+   },
+   "lines": [
+    {
+     "when": {
+      "classname_not": "info_target"
+     },
+     "text": "Loot tick lookup requires info_target.",
+     "stop": true
+    },
+    {
+     "when": {
+      "flag": "ticks_disabled"
+     },
+     "text": "Loot ticks disabled by the configured mode or loot_ticks_enabled.",
+     "stop": true
+    },
+    {
+     "text": "Survival with loot_ticks_enabled picks up to 12 random markers and spawns ticks 50 units above them."
+    }
+   ]
+  },
+  {
+   "evidence": "sh_lootbin.gnut",
+   "match": {
+    "script_name": [
+     "survival_lootbin"
+    ]
+   },
+   "lines": [
+    {
+     "when": {
+      "flag": "bin_loot_disabled"
+     },
+     "text": "Playlist sets lootbin_loot_enable to zero. Standard loot insertion is disabled.",
+     "stop": true
+    },
+    {
+     "text": "InitLootBinFromMap handles this marker. Contents depend on mode and playlist."
+    }
+   ]
+  },
+  {
+   "match": {
+    "script_name": [
+     "jump_tower"
+    ]
+   },
+   "lines": [
+    {
+     "text": "Winter Express looks up jump_tower. Forced skydive depends on the trigger_skydive volume and freefall callbacks."
+    }
+   ]
+  }
+ ],
+ "key_prefix_notes": [
+  {
+   "prefix": "gamemode_",
+   "text": "Mode flags are source data. The installed removal script is commented out.",
+   "evidence": "GameModeRemove in _base_gametype.gnut is commented out."
+  }
+ ],
+ "extra_keys": [
+  {
+   "match": {
+    "classname": [
+     "info_spawnpoint_marvin"
+    ]
+   },
+   "keys": [
+    "bodytype",
+    "headtype"
+   ]
+  },
+  {
+   "evidence": "Additional source fields in installed *_spawn.ent.",
+   "match": {
+    "classname": [
+     "info_spawnpoint_human",
+     "info_spawnpoint_human_start"
+    ]
+   },
+   "keys": [
+    "phase_1",
+    "phase_2",
+    "phase_3",
+    "phase_4",
+    "phase_5",
+    "phase_6",
+    "phase_7",
+    "phase_8",
+    "phase_9"
+   ]
+  }
+ ],
+ "spawn_check": {
+  "meaning": "Conservative authoring checks, independent of engine movement settings. Roles in onboarding order; missing roles are generated from the first present one.",
+  "roles": [
+   "info_player_start",
+   "info_spawnpoint_human_start",
+   "info_spawnpoint_human"
+  ],
+  "copied_keys": [
+   "origin",
+   "angles",
+   "teamnumber"
+  ],
+  "radius": 16,
+  "height": 72,
+  "max_drop": 256,
+  "min_floor_normal": 0.7
+ },
+ "jump_tower": {
+  "meaning": "Jump Tower preset: cable start/end (zipline), base and balloon props, trigger_skydive volume. Offsets are from the cable foot.",
+  "cable": {
+   "classname": "zipline",
+   "script_name": "skydive_tower"
+  },
+  "rest_key": "_zipline_rest_point_",
+  "trigger_material": "tools/toolstrigger",
+  "low": [
+   -144,
+   -144,
+   4746
+  ],
+  "high": [
+   152,
+   144,
+   5114
+  ],
+  "base_offset": [
+   0,
+   0,
+   -64.0098
+  ],
+  "balloon_offset": [
+   0,
+   0,
+   5114
+  ],
+  "end_offset": [
+   0,
+   0,
+   5114
+  ],
+  "rest": [
+   [
+    0,
+    0,
+    0
+   ],
+   [
+    0,
+    0,
+    340.933
+   ],
+   [
+    0,
+    0,
+    681.867
+   ],
+   [
+    0,
+    0,
+    1022.8
+   ],
+   [
+    0,
+    0,
+    1363.73
+   ],
+   [
+    0,
+    0,
+    1704.67
+   ],
+   [
+    0,
+    0,
+    2045.6
+   ],
+   [
+    0,
+    0,
+    2386.53
+   ],
+   [
+    0,
+    0,
+    2727.47
+   ],
+   [
+    0,
+    0,
+    3068.4
+   ],
+   [
+    0,
+    0,
+    3409.33
+   ],
+   [
+    0,
+    0,
+    3750.27
+   ],
+   [
+    0,
+    0,
+    4091.2
+   ],
+   [
+    0,
+    0,
+    4432.13
+   ],
+   [
+    0,
+    0,
+    4773.07
+   ],
+   [
+    0,
+    0,
+    5114
+   ]
+  ],
+  "start": [
+   [
+    "DetachEndOnSpawn",
+    "0"
+   ],
+   [
+    "DetachEndOnUse",
+    "0"
+   ],
+   [
+    "Material",
+    "cable/zipline.vmt"
+   ],
+   [
+    "Width",
+    "2"
+   ],
+   [
+    "ZiplineAutoDetachDistance",
+    "350"
+   ],
+   [
+    "ZiplineDropToBottom",
+    "1"
+   ],
+   [
+    "ZiplineFadeDistance",
+    "20000"
+   ],
+   [
+    "ZiplineLengthScale",
+    "1"
+   ],
+   [
+    "ZiplinePreserveVelocity",
+    "1"
+   ],
+   [
+    "ZiplinePushOffInDirectionX",
+    "0"
+   ],
+   [
+    "ZiplineSpeedScale",
+    "1"
+   ],
+   [
+    "ZiplineVersion",
+    "2"
+   ],
+   [
+    "ZiplineVertical",
+    "1"
+   ],
+   [
+    "angles",
+    "0 0 0"
+   ],
+   [
+    "classname",
+    "zipline"
+   ],
+   [
+    "scale",
+    "1"
+   ],
+   [
+    "script_name",
+    "skydive_tower"
+   ]
+  ],
+  "base": [
+   [
+    "angles",
+    "0 0 0"
+   ],
+   [
+    "classname",
+    "prop_dynamic"
+   ],
+   [
+    "model",
+    "mdl/props/zipline_balloon/zipline_balloon_base.rmdl"
+   ],
+   [
+    "script_name",
+    "jump_tower"
+   ]
+  ],
+  "trigger": [
+   [
+    "classname",
+    "trigger_multiple"
+   ],
+   [
+    "editorclass",
+    "trigger_skydive"
+   ],
+   [
+    "initial_fwd_velocity",
+    "0"
+   ],
+   [
+    "initial_vert_velocity",
+    "0"
+   ],
+   [
+    "spawnflags",
+    "4099"
+   ],
+   [
+    "triggerFilterLifeState",
+    "alive"
+   ],
+   [
+    "triggerFilterNonCharacter",
+    "0"
+   ],
+   [
+    "triggerFilterNpc",
+    "all"
+   ],
+   [
+    "triggerFilterNpcFlip",
+    "0"
+   ],
+   [
+    "triggerFilterNpcOwnedByPlayer",
+    "any"
+   ],
+   [
+    "triggerFilterPhaseShift",
+    "any"
+   ],
+   [
+    "triggerFilterPlayer",
+    "all"
+   ],
+   [
+    "triggerFilterPlayerDecoys",
+    "1"
+   ],
+   [
+    "triggerFilterPlayerVehicles",
+    "1"
+   ],
+   [
+    "triggerFilterTeamBeast",
+    "1"
+   ],
+   [
+    "triggerFilterTeamIMC",
+    "1"
+   ],
+   [
+    "triggerFilterTeamMilitia",
+    "1"
+   ],
+   [
+    "triggerFilterTeamNeutral",
+    "1"
+   ],
+   [
+    "triggerFilterTeamOther",
+    "1"
+   ],
+   [
+    "triggerFilterUseNew",
+    "1"
+   ]
+  ],
+  "end": [
+   [
+    "DetachEndOnSpawn",
+    "0"
+   ],
+   [
+    "DetachEndOnUse",
+    "0"
+   ],
+   [
+    "Material",
+    "cable/zipline.vmt"
+   ],
+   [
+    "Width",
+    "2"
+   ],
+   [
+    "ZiplineAutoDetachDistance",
+    "100"
+   ],
+   [
+    "ZiplineDropToBottom",
+    "1"
+   ],
+   [
+    "ZiplineFadeDistance",
+    "20000"
+   ],
+   [
+    "ZiplineLengthScale",
+    "1"
+   ],
+   [
+    "ZiplinePreserveVelocity",
+    "1"
+   ],
+   [
+    "ZiplinePushOffInDirectionX",
+    "0"
+   ],
+   [
+    "ZiplineSpeedScale",
+    "1"
+   ],
+   [
+    "ZiplineVertical",
+    "1"
+   ],
+   [
+    "angles",
+    "0 0 0"
+   ],
+   [
+    "classname",
+    "zipline"
+   ],
+   [
+    "scale",
+    "1"
+   ],
+   [
+    "script_name",
+    "skydive_tower"
+   ]
+  ],
+  "balloon": [
+   [
+    "angles",
+    "0 0 0"
+   ],
+   [
+    "classname",
+    "prop_dynamic"
+   ],
+   [
+    "model",
+    "mdl/props/zipline_balloon/zipline_balloon.rmdl"
+   ],
+   [
+    "script_name",
+    "jump_tower"
+   ]
+  ]
+ }
+}

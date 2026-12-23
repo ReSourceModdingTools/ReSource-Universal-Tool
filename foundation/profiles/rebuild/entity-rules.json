@@ -1,0 +1,1169 @@
+{
+ "format": "rut-entity-rules",
+ "version": 1,
+ "exe_layout_meaning": "Byte offsets in the datamap records of the game executable; named_flags are the flag bits of a named record.",
+ "exe_layout": {
+  "stride": 112,
+  "type": 0,
+  "member": 8,
+  "offset": 16,
+  "count": 20,
+  "flags": 24,
+  "name": 32,
+  "embedded": 56,
+  "map_fields": 0,
+  "map_count": 8,
+  "map_name": 16,
+  "map_size": 24,
+  "map_base": 40,
+  "named_flags": 28,
+  "embedded_type": 10
+ },
+ "special_keys_evidence": "Additional literal key comparisons in the key parser outside the datamap. rendercolor, intensity and rendermode already have descriptors. The link_to_guid_ prefix takes a caller-supplied suffix.",
+ "special_keys": [
+  {
+   "name": "mins",
+   "type": 3
+  },
+  {
+   "name": "maxs",
+   "type": 3
+  },
+  {
+   "name": "rendercolor32",
+   "type": 9
+  },
+  {
+   "name": "renderamt",
+   "type": 2,
+   "editor_type": 8
+  },
+  {
+   "name": "disableshadows",
+   "type": 5,
+   "editor_type": 6
+  },
+  {
+   "name": "nodamageforces",
+   "type": 5,
+   "editor_type": 6
+  },
+  {
+   "name": "angle",
+   "type": 1,
+   "world_fixed": true
+  },
+  {
+   "name": "angles",
+   "type": 3,
+   "world_fixed": true
+  },
+  {
+   "name": "origin",
+   "type": 3,
+   "world_fixed": true,
+   "position": true
+  },
+  {
+   "name": "script_name",
+   "type": 2
+  },
+  {
+   "name": "instance_name",
+   "type": 2
+  },
+  {
+   "name": "grappleAutoAimTarget",
+   "type": 5,
+   "editor_type": 6
+  },
+  {
+   "name": "targetname",
+   "type": 2
+  },
+  {
+   "name": "PassDamageToParent",
+   "type": 5,
+   "editor_type": 6,
+   "server_only": true
+  },
+  {
+   "name": "link_guid",
+   "type": 2,
+   "server_only": true
+  }
+ ],
+ "link_key": {
+  "prefix": "link_to_guid_",
+  "suffix_charset": "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_.-",
+  "max_key_bytes": 128,
+  "value_format": "%llx",
+  "value_max_hex_digits": 16,
+  "evidence": "The key parser matches the 13-byte prefix; the value is printed with %llx."
+ },
+ "identity_key": "classname",
+ "world_class": "worldspawn",
+ "world_class_note": "The world entity is unique: placing it selects the existing one; world_fixed special keys are guarded by the parser.",
+ "bitmask_keys": [
+  "spawnflags",
+  "VisibilityFlags",
+  "UseInputFlags"
+ ],
+ "type_overrides": [
+  {
+   "declared_by": "CBaseEntity",
+   "name": "intensity",
+   "type": 1,
+   "evidence": "The key parser scales textual intensity to its internal byte."
+  }
+ ],
+ "map_output_blocked_inputs": [
+  "CallScriptFunction"
+ ],
+ "class_kinds": {
+  "meaning": "Game roles of entity classes that the editor needs (volumes, cameras, lights, spawns, props, effects). A class has a kind when its name is listed in exact, starts with one of prefixes, contains one of contains, has a kind listed in kinds, declares one of native_keys in this schema, or uses one of datamaps; registered true/false additionally requires the class to be (un)registered in this schema, and except_kinds removes classes. The first exact name is the class the editor creates for that role. Names compare ASCII case-insensitively.",
+  "trigger_volume": {
+   "prefixes": [
+    "trigger_"
+   ],
+   "exact": [
+    "fog_volume",
+    "envmap_volume",
+    "light_probe_volume"
+   ]
+  },
+  "fluid_volume": {
+   "exact": [
+    "resource_water_volume"
+   ]
+  },
+  "non_solid_volume": {
+   "kinds": [
+    "trigger_volume",
+    "fluid_volume"
+   ]
+  },
+  "sky_camera": {
+   "exact": [
+    "sky_camera"
+   ]
+  },
+  "sun_light": {
+   "exact": [
+    "light_environment"
+   ]
+  },
+  "point_light": {
+   "exact": [
+    "light"
+   ]
+  },
+  "spot_light": {
+   "exact": [
+    "light_spot"
+   ]
+  },
+  "local_light": {
+   "kinds": [
+    "point_light",
+    "spot_light"
+   ]
+  },
+  "lighting": {
+   "contains": [
+    "light"
+   ]
+  },
+  "player_start": {
+   "exact": [
+    "info_player_start"
+   ]
+  },
+  "human_spawn": {
+   "prefixes": [
+    "info_spawnpoint_human"
+   ]
+  },
+  "spawn_point": {
+   "prefixes": [
+    "info_spawnpoint_"
+   ]
+  },
+  "player_spawn": {
+   "prefixes": [
+    "info_player"
+   ]
+  },
+  "npc": {
+   "prefixes": [
+    "npc_"
+   ]
+  },
+  "cover_node": {
+   "prefixes": [
+    "info_node_cover_"
+   ]
+  },
+  "cover_stand": {
+   "exact": [
+    "info_node_cover_stand"
+   ]
+  },
+  "cover_crouch": {
+   "exact": [
+    "info_node_cover_crouch"
+   ]
+  },
+  "node_link": {
+   "exact": [
+    "info_node_link"
+   ]
+  },
+  "ai_marker": {
+   "kinds": [
+    "cover_node",
+    "npc"
+   ],
+   "exact": [
+    "traverse",
+    "assault_assaultpoint"
+   ]
+  },
+  "zipline": {
+   "contains": [
+    "zipline"
+   ]
+  },
+  "gameplay": {
+   "kinds": [
+    "trigger_volume",
+    "npc",
+    "player_spawn",
+    "zipline"
+   ]
+  },
+  "prop": {
+   "prefixes": [
+    "prop_"
+   ]
+  },
+  "static_prop": {
+   "exact": [
+    "prop_static"
+   ]
+  },
+  "dynamic_prop": {
+   "exact": [
+    "prop_dynamic"
+   ]
+  },
+  "target_point": {
+   "exact": [
+    "info_target"
+   ]
+  },
+  "brush_model": {
+   "exact": [
+    "func_brush",
+    "func_brush_lightweight",
+    "func_breakable",
+    "func_breakable_surf",
+    "func_movelinear",
+    "func_physbox",
+    "func_pushable",
+    "simple_physics_brush"
+   ]
+  },
+  "brush_mover": {
+   "exact": [
+    "func_brush"
+   ]
+  },
+  "linear_mover": {
+   "exact": [
+    "func_movelinear"
+   ]
+  },
+  "door": {
+   "exact": [
+    "prop_door"
+   ]
+  },
+  "train_node": {
+   "exact": [
+    "script_mover_train_node"
+   ]
+  },
+  "script_mover": {
+   "exact": [
+    "script_mover",
+    "script_mover_lightweight"
+   ]
+  },
+  "physics_mover": {
+   "native_keys": [
+    "SpawnAsPhysicsMover"
+   ]
+  },
+  "breakable_override": {
+   "exact": [
+    "prop_dynamic_override",
+    "prop_physics_override"
+   ]
+  },
+  "breakable_prop": {
+   "native_keys": [
+    "physdamagescale"
+   ],
+   "except_kinds": [
+    "breakable_override"
+   ]
+  },
+  "prop_editor_named": {
+   "prefixes": [
+    "func_",
+    "script_mover_",
+    "prop_dynamic_",
+    "prop_physics_",
+    "prop_door"
+   ],
+   "exact": [
+    "script_mover",
+    "door_mover",
+    "dynamic_prop",
+    "physics_prop",
+    "simple_physics_prop"
+   ]
+  },
+  "prop_editor_registered": {
+   "prefixes": [
+    "prop_"
+   ],
+   "registered": true
+  },
+  "prop_editor": {
+   "kinds": [
+    "prop_editor_named",
+    "prop_editor_registered"
+   ]
+  },
+  "prop_editor_starters": {
+   "exact": [
+    "prop_dynamic",
+    "prop_physics",
+    "prop_door",
+    "prop_script",
+    "script_mover",
+    "func_brush"
+   ]
+  },
+  "fx_sprite": {
+   "prefixes": [
+    "env_sprite"
+   ]
+  },
+  "particle_system": {
+   "prefixes": [
+    "info_particle_system"
+   ]
+  },
+  "screen_shake": {
+   "exact": [
+    "env_shake"
+   ]
+  },
+  "fx_unregistered_client": {
+   "kinds": [
+    "fx_sprite",
+    "particle_system"
+   ],
+   "registered": false
+  },
+  "fx_spawnflags": {
+   "kinds": [
+    "fx_sprite",
+    "screen_shake"
+   ],
+   "registered": true
+  },
+  "fx_entity": {
+   "exact": [
+    "info_particle_system",
+    "info_particle_system_clientside",
+    "env_sprite",
+    "env_sprite_clientside",
+    "env_sprite_oriented",
+    "env_shake",
+    "infodecal",
+    "env_screenoverlay",
+    "beam",
+    "env_beam",
+    "env_laser",
+    "env_entity_dissolver",
+    "env_explosion",
+    "env_physexplosion",
+    "env_physimpact",
+    "point_spotlight",
+    "spotlight_end"
+   ]
+  },
+  "any": {
+   "prefixes": [
+    ""
+   ]
+  }
+ },
+ "class_keys": [
+  {
+   "classes": [
+    "envmap_volume"
+   ],
+   "keys": [
+    [
+     "target",
+     2
+    ]
+   ],
+   "shortcut": true,
+   "hint": "Name of the env_cubemap that everything inside this volume reflects. Give that env_cubemap a targetname first.",
+   "evidence": "Read by RUT when the map is built (map_lighting_volumes.hpp), never by the game. Season 3 maps write the same key."
+  },
+  {
+   "classes": [
+    "envmap_volume"
+   ],
+   "keys": [
+    [
+     "priority",
+     1
+    ]
+   ],
+   "shortcut": true,
+   "hint": "Where volumes overlap, the highest number wins. With equal numbers the smaller volume wins. Empty counts as 0.",
+   "evidence": "Read by RUT when the map is built (map_lighting_volumes.hpp), never by the game. In mp_rr_canyonlands_64k_x_64k the highest priority chose the cubemap of the props and probes in overlapping volumes."
+  },
+  {
+   "classes": [
+    "light_probe_volume"
+   ],
+   "keys": [
+    [
+     "parentname",
+     2
+    ]
+   ],
+   "shortcut": true,
+   "hint": "Name of the func_brush this volume rides on. Models inside keep the light of the place where the brush stood when the map was built.",
+   "evidence": "The build writes it as parentBrushModel, the key the client reads."
+  },
+  {
+   "classes": [
+    "env_cubemap"
+   ],
+   "keys": [
+    [
+     "_resource_projection_fit",
+     6
+    ]
+   ],
+   "toggle": true,
+   "shortcut": true,
+   "hint": "Lines reflections up with the room: the build measures the closed room around this cubemap. Leave mins and maxs empty.",
+   "evidence": "Read by RUT when the map is built (map_cubemap_projection.hpp), never by the game."
+  },
+  {
+   "classes": [
+    "env_cubemap"
+   ],
+   "keys": [
+    [
+     "mins",
+     3
+    ],
+    [
+     "maxs",
+     3
+    ]
+   ],
+   "shortcut": true,
+   "hint": "Reflection box by hand: its low and high corner relative to this cubemap, turned by angles. Reflections line up with its walls. Empty: no box.",
+   "evidence": "Read by RUT when the map is built (map_cubemap_projection.hpp), never by the game."
+  },
+  {
+   "kind": "static_prop",
+   "keys": [
+    "solid"
+   ],
+   "value": "6",
+   "suggest": false,
+   "evidence": "Written when the editor places the class: solid 6 (SOLID_VPHYSICS) collides by the model's physics mesh."
+  },
+  {
+   "kind": "dynamic_prop",
+   "keys": [
+    "solid"
+   ],
+   "value": "6",
+   "suggest": false,
+   "evidence": "Written when the editor places the class: CDynamicProp_Spawn makes a prop_dynamic with no solid key not solid. Season 3 maps write 6."
+  },
+  {
+   "kind": "any",
+   "keys": [
+    [
+     "origin",
+     3,
+     "Position"
+    ],
+    [
+     "angles",
+     3,
+     "Rotation"
+    ]
+   ],
+   "shortcut": true,
+   "evidence": "Document position keys, offered on every class."
+  },
+  {
+   "kind": "any",
+   "keys": [
+    [
+     "targetname",
+     2,
+     "Entity name"
+    ]
+   ]
+  },
+  {
+   "kind": "any",
+   "keys": [
+    "model"
+   ]
+  },
+  {
+   "kind": "prop",
+   "keys": [
+    "skin",
+    "solid",
+    "fadedist"
+   ],
+   "shortcut": true
+  },
+  {
+   "kind": "dynamic_prop",
+   "keys": [
+    "SetBodyGroup",
+    "DefaultCycle"
+   ],
+   "shortcut": true
+  },
+  {
+   "kind": "dynamic_prop",
+   "keys": [
+    "DefaultAnim"
+   ],
+   "shortcut": true,
+   "role": "default_animation",
+   "hint": "Animation the prop plays when the map starts",
+   "evidence": "The client plays it for ClientSide 1 and only looks for DefaultCycle after a nonempty DefaultAnim. The server never reads it, so the map script plays it for the others (map_scripts_animated.inl)."
+  },
+  {
+   "kind": "dynamic_prop",
+   "keys": [
+    "DefaultCycle"
+   ],
+   "role": "default_cycle",
+   "hint": "The client clamps this to 0 through 1 when DefaultAnim is nonempty."
+  },
+  {
+   "kind": "dynamic_prop",
+   "keys": [
+    "fadedist"
+   ],
+   "hint": "Client applies positive distances"
+  },
+  {
+   "kind": "dynamic_prop",
+   "keys": [
+    "AnimateInStaticShadow",
+    "ClientSide",
+    "collide_ai",
+    "collide_titan",
+    "DefaultAnim",
+    "DefaultCycle",
+    "DisableBoneFollowers",
+    "disablereceiveshadows",
+    "disableshadows",
+    "disableshadowsinbake",
+    "disableX360",
+    "editorclass",
+    "ExplodeDamage",
+    "ExplodeRadius",
+    "fadedist",
+    "gamemode_cp",
+    "gamemode_ctf",
+    "gamemode_fd",
+    "gamemode_lh",
+    "gamemode_lts",
+    "gamemode_sur",
+    "gamemode_tdm",
+    "HoldAnimation",
+    "lightingMethod",
+    "link_guid",
+    "link_to_guid_0",
+    "luxelsize",
+    "MaxAnimTime",
+    "maxcpulevel",
+    "maxgpulevel",
+    "MinAnimTime",
+    "mincpulevel",
+    "mingpulevel",
+    "navMeshUnwalkable_extra_large",
+    "onMovingGeo",
+    "PerformanceMode",
+    "pressuredelay",
+    "RandomAnimation",
+    "renderamt",
+    "rendercolor",
+    "renderfx",
+    "rendermode",
+    "scale",
+    "script_name",
+    "SetBodyGroup",
+    "skin",
+    "solid",
+    "spawnflags",
+    "StartDisabled",
+    "SuppressAnimSounds"
+   ],
+   "evidence": "Exact spellings from installed ResourceTF2MenuLighting/maps/mp_rr_{arena_composite,desertlands_64k_x_64k}_script.ent; suggestions, not defaults."
+  },
+  {
+   "kind": "door",
+   "keys": [
+    "disableshadows",
+    "link_guid",
+    "link_to_guid_0",
+    "only_spawn_in_freelance",
+    "scale",
+    "script_name"
+   ]
+  },
+  {
+   "kind": "brush_mover",
+   "keys": [
+    "bakedSunFraction",
+    "disableshadows",
+    "editorclass",
+    "invert_exclusion",
+    "link_guid",
+    "navMeshIgnore",
+    "solid",
+    "solidbsp",
+    "solidity",
+    "spawnflags",
+    "splitNavmesh",
+    "startdisabled",
+    "triangle_collision",
+    "useNonLocalWorldLights",
+    "link_to_guid_1",
+    "script_name"
+   ]
+  },
+  {
+   "kind": "script_mover",
+   "keys": [
+    "AllowZiplines",
+    "BreakZiplines",
+    "change_navmesh",
+    "fadedist",
+    "leveledplaced",
+    "link_guid",
+    "link_to_guid_0",
+    "link_to_guid_1",
+    "parent_linked_ents",
+    "path_speed",
+    "player_collides",
+    "scale",
+    "script_name",
+    "solid",
+    "SpawnAsPhysicsMover",
+    "start_delay",
+    "stop_sound_move_on_stop",
+    "zero_g_movement"
+   ]
+  },
+  {
+   "classes": [
+    "prop_dynamic_lightweight"
+   ],
+   "keys": [
+    "ClientSide",
+    "StartDisabled",
+    "collide_ability",
+    "collide_ai",
+    "collide_human",
+    "collide_titan",
+    "disablereceiveshadows",
+    "disableshadows",
+    "fadedist",
+    "gamemode_cp",
+    "gamemode_ctf",
+    "gamemode_fd",
+    "gamemode_lh",
+    "gamemode_lts",
+    "gamemode_sur",
+    "gamemode_tdm",
+    "renderamt",
+    "rendercolor",
+    "renderfx",
+    "rendermode",
+    "scale",
+    "script_name",
+    "skin",
+    "solid",
+    "spawnflags"
+   ]
+  },
+  {
+   "classes": [
+    "script_mover"
+   ],
+   "keys": [
+    "change_navmesh",
+    "parent_linked_ents",
+    "path_speed",
+    "player_collides",
+    "rb_path_accel",
+    "rb_path_bob",
+    "rb_path_face",
+    "rb_path_pull",
+    "rb_path_roll",
+    "rb_path_roll_ahead",
+    "rb_path_roll_max",
+    "rb_path_spacing",
+    "script_flag",
+    "start_delay"
+   ],
+   "evidence": "Read by _script_movers.gnut or by the path code the build writes (path-followers.json)."
+  },
+  {
+   "classes": [
+    "script_mover_lightweight"
+   ],
+   "keys": [
+    "change_navmesh",
+    "flag_clear_resets",
+    "parent_linked_ents",
+    "path_speed",
+    "player_collides",
+    "rotate_forever_speed",
+    "rotate_to_degrees",
+    "rotate_to_ease",
+    "rotate_to_loop_time",
+    "rotate_to_return_delay",
+    "rotate_to_time",
+    "rotation_axis",
+    "script_flag",
+    "script_pitch_limit",
+    "script_player_ignore",
+    "script_start_moving",
+    "start_delay",
+    "use_local_rotation"
+   ],
+   "evidence": "Read by _script_movers.gnut or by the path code the build writes (path-followers.json)."
+  },
+  {
+   "classes": [
+    "npc_dropship",
+    "npc_gunship",
+    "npc_gunship_scripted"
+   ],
+   "keys": [
+    "start_delay"
+   ],
+   "evidence": "Read by _script_movers.gnut or by the path code the build writes (path-followers.json)."
+  },
+  {
+   "classes": [
+    "info_target"
+   ],
+   "keys": [
+    "circular_rotation_time",
+    "ease_from_node",
+    "ease_to_node",
+    "path_speed",
+    "path_wait",
+    "perfect_circular_rotation",
+    "scr_flag_clear",
+    "scr_flag_set",
+    "scr_flag_wait",
+    "scr_flag_wait_clear",
+    "script_noteworthy",
+    "switchtrack_flag",
+    "teleport_to_node"
+   ],
+   "evidence": "Read by _script_movers.gnut or by the path code the build writes (path-followers.json)."
+  },
+  {
+   "classes": [
+    "script_mover_train_node"
+   ],
+   "keys": [
+    "num_smooth_points",
+    "path_wait",
+    "perfect_circular_rotation",
+    "tangent_type"
+   ],
+   "evidence": "Read by _script_movers.gnut or by the path code the build writes (path-followers.json)."
+  },
+  {
+   "classes": [
+    "path_track"
+   ],
+   "keys": [
+    "speed"
+   ],
+   "evidence": "Read by _script_movers.gnut or by the path code the build writes (path-followers.json)."
+  },
+  {
+   "kind": "train_node",
+   "keys": [
+    "num_smooth_points",
+    "tangent_type"
+   ],
+   "hint": "Native integer",
+   "evidence": "The engine handles num_smooth_points, tangent_type and perfect_circular_rotation."
+  },
+  {
+   "kind": "train_node",
+   "keys": [
+    "perfect_circular_rotation"
+   ],
+   "hint": "Nonzero integer enables circular rotation",
+   "toggle": true
+  },
+  {
+   "kind": "train_node",
+   "keys": [
+    "teleport_to_node",
+    "no_parent",
+    "path_speed",
+    "script_noteworthy"
+   ],
+   "evidence": "Other names occur in train node records."
+  },
+  {
+   "classes": [
+    "script_mover_lightweight"
+   ],
+   "keys": [
+    "FollowMoverDistance",
+    "MoveToWaypointSpeed",
+    "editorclass",
+    "flag_clear_resets",
+    "link_to_guid_2",
+    "link_to_guid_3",
+    "rotate_forever_speed",
+    "rotate_to_degrees",
+    "rotate_to_ease",
+    "rotate_to_loop_time",
+    "rotate_to_return_delay",
+    "rotate_to_time",
+    "rotation_axis",
+    "spawnflags",
+    "use_local_rotation"
+   ]
+  },
+  {
+   "classes": [
+    "script_mover",
+    "script_mover_lightweight",
+    "door_mover"
+   ],
+   "keys": [
+    "AllowZiplines",
+    "BreakZiplines"
+   ],
+   "hint": "Nonzero integer enables this option"
+  },
+  {
+   "kind": "physics_mover",
+   "keys": [
+    "BreakZiplines",
+    "AllowZiplines"
+   ],
+   "toggle": true,
+   "evidence": "Networked in DT_ScriptProp."
+  },
+  {
+   "kind": "physics_mover",
+   "keys": [
+    "rendercolorfriendly"
+   ]
+  },
+  {
+   "datamaps": [
+    "CScriptProp"
+   ],
+   "keys": [
+    "rendercolorfriendly"
+   ]
+  },
+  {
+   "kind": "any",
+   "keys": [
+    "rendercolorfriendly"
+   ],
+   "hint": "Friendly render color",
+   "suggest": false
+  },
+  {
+   "classes": [
+    "prop_shield"
+   ],
+   "keys": [
+    "impacteffectcolorid"
+   ],
+   "hint": "Palette index from 0 to 255",
+   "evidence": "Networked in DT_ShieldProp."
+  },
+  {
+   "kind": "breakable_prop",
+   "keys": [
+    "health"
+   ],
+   "hint": "The breakable prop handler ignores health outside the two override classes.",
+   "suggest": false,
+   "evidence": "Health is consumed without forwarding it except on overrides."
+  },
+  {
+   "kind": "fx_sprite",
+   "keys": [
+    [
+     "model",
+     2
+    ],
+    [
+     "scale",
+     1
+    ],
+    [
+     "framerate",
+     1
+    ],
+    [
+     "GlowProxySize",
+     1
+    ],
+    [
+     "frame",
+     1
+    ],
+    [
+     "HDRColorScale",
+     1
+    ],
+    [
+     "rendermode",
+     8
+    ],
+    [
+     "rendercolor",
+     9
+    ],
+    [
+     "renderamt",
+     8
+    ]
+   ],
+   "source": "Sprite",
+   "evidence": "Parsed by the class before the base class keys."
+  },
+  {
+   "kind": "fx_sprite",
+   "keys": [
+    [
+     "fadedist",
+     1
+    ]
+   ],
+   "source": "Sprite script"
+  },
+  {
+   "kind": "particle_system",
+   "keys": [
+    [
+     "effect_name",
+     2
+    ]
+   ],
+   "source": "Particle",
+   "role": "particle_effect",
+   "evidence": "The effect_name search is exact and case-sensitive; the editor matches this key exactly."
+  },
+  {
+   "kind": "particle_system",
+   "keys": [
+    [
+     "ClientSide",
+     6
+    ],
+    [
+     "start_active",
+     6
+    ],
+    [
+     "in_skybox",
+     6
+    ],
+    [
+     "kill_for_replay",
+     6
+    ],
+    [
+     "kill_if_over_limit",
+     6
+    ],
+    [
+     "warmup_and_pause",
+     6
+    ],
+    [
+     "warmup_time",
+     1
+    ]
+   ],
+   "source": "Client particle",
+   "evidence": "Seven client descriptors, stride 0x80."
+  },
+  {
+   "kind": "particle_system",
+   "keys": [
+    [
+     "scale",
+     1
+    ]
+   ],
+   "source": "Map value",
+   "evidence": "Observed numeric value in mp_glitch_fx.ent. No scale descriptor."
+  },
+  {
+   "kind": "particle_system",
+   "keys": [
+    [
+     "VisibilityFlags",
+     5
+    ]
+   ],
+   "source": "CBaseEntity"
+  },
+  {
+   "kind": "fx_unregistered_client",
+   "keys": [
+    [
+     "intensity",
+     1
+    ],
+    [
+     "rendermode",
+     8
+    ],
+    [
+     "rendercolor",
+     9
+    ]
+   ],
+   "source": "Client parser",
+   "extra": true
+  },
+  {
+   "kind": "fx_spawnflags",
+   "keys": [
+    [
+     "spawnflags",
+     5
+    ]
+   ],
+   "source": "CBaseEntity"
+  }
+ ],
+ "class_notes": [
+  {
+   "kind": "dynamic_prop",
+   "note": "The client skips DefaultCycle without a nonempty DefaultAnim.",
+   "when": [
+    [
+     "DefaultCycle",
+     "*"
+    ]
+   ],
+   "unless": [
+    [
+     "DefaultAnim",
+     "*"
+    ]
+   ]
+  },
+  {
+   "classes": [
+    "infodecal",
+    "env_screenoverlay"
+   ],
+   "note": "No verified S3 registration or class keys. Choose formats for imported or new keys. Formats only check editor input."
+  },
+  {
+   "classes": [
+    "info_particle_system_clientside"
+   ],
+   "note": "Compatibility name. The S3 client parser uses info_particle_system with ClientSide."
+  },
+  {
+   "classes": [
+    "env_sprite_clientside"
+   ],
+   "note": "Client sprite fields. Server registration is unverified."
+  },
+  {
+   "kind": "screen_shake",
+   "note": "The installed sh_titan.gnut script fires StartShake after spawning."
+  },
+  {
+   "kind": "door",
+   "section": "links",
+   "note": "BlockableDoorThink expects at most one partner. The standard spawn callback sets health from blockable_door_health (playlist fallback 30).",
+   "evidence": "Installed sh_doors.nut, BlockableDoorThink and OnCodeDoorSpawned."
+  },
+  {
+   "kind": "physics_mover",
+   "section": "links",
+   "note": "SpawnAsPhysicsMover is initialized on in the native constructor. Train node movement requires a nonphysics mover without a parent.",
+   "evidence": "Entity field +15cc."
+  },
+  {
+   "kind": "physics_mover",
+   "section": "links",
+   "note": "Check physics and parenting before calling train node movement.",
+   "when": [
+    [
+     "SpawnAsPhysicsMover",
+     "1"
+    ],
+    [
+     "parentname",
+     "*"
+    ]
+   ]
+  },
+  {
+   "kind": "door",
+   "section": "multiple_links",
+   "note": "Multiple outgoing links. Check the blockable door partner."
+  },
+  {
+   "kind": "train_node",
+   "section": "links",
+   "note": "The conveyor script follows the first linked node, stops at repeats and skips travel time into teleport nodes."
+  }
+ ]
+}

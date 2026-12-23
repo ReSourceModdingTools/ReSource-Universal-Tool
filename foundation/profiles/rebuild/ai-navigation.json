@@ -1,0 +1,50 @@
+{
+  "format": "rut-ai-navigation",
+  "version": 1,
+  "note": "Editor entities that feed NavMesh generation. Hull bits come from the generator's hull table (map_navmesh_hull_specs) and traverse activities from map_navmesh.hpp (nav_traverse_types, nav_reserved_traverse).",
+  "jump_class": "rb_nav_jump",
+  "exclusion_class": "rb_nav_exclusion",
+  "area_class": "rb_npc_area",
+  "area_class_meaning": "A box NPCs stay in: its 4 sides are baked as exclusions as thick as the smallest hull's radius, so its floor is a separate NavMesh island.",
+  "mover_classes": ["spawner", "assault_assaultpoint", "info_move_target", "info_move_animation", "script_marvin_job", "rb_npc_squad_cycle"],
+  "mover_classes_meaning": "Entities besides NPC classes that send an NPC over the NavMesh. A map with an NPC or one of these always gets a NavMesh for every hull.",
+  "graph_classes": {"prefixes": ["info_node"], "names": ["info_hint", "rb_ain_script", "traverse", "trigger_indoor_area"]},
+  "traversal_radius": {"min": 1, "max": 512},
+  "world_extent": 10000000,
+  "min_traversal_length": 0.01,
+  "traverse_types": [
+    {"type": 1, "name": "Small gap", "rise": [0, 48], "distance": [30, 100]},
+    {"type": 2, "name": "Low climb", "rise": [36, 102], "distance": [120, 160]},
+    {"type": 8, "name": "Wall climb", "rise": [50, 176], "distance": [80, 200]},
+    {"type": 3, "name": "Medium gap", "rise": [0, 112], "distance": [160, 220]},
+    {"type": 9, "name": "Tall wall climb", "rise": [163, 320], "distance": [220, 390]},
+    {"type": 16, "name": "Long gap", "rise": [0, 66], "distance": [230, 400]},
+    {"type": 20, "name": "Steep climb", "rise": [208, 367], "distance": [230, 390]},
+    {"type": 17, "name": "Long climb", "rise": [104, 346], "distance": [230, 560]},
+    {"type": 11, "name": "Short jump", "rise": [0, 58], "distance": [430, 780]},
+    {"type": 21, "name": "High climb", "rise": [404, 616], "distance": [460, 680]},
+    {"type": 10, "name": "Building climb", "rise": [632, 896], "distance": [680, 920]},
+    {"type": 12, "name": "Medium jump", "rise": [353, 592], "distance": [660, 900]},
+    {"type": 13, "name": "Long jump", "rise": [260, 596], "distance": [850, 1200]},
+    {"type": 7, "name": "Large gap", "rise": [0, 89], "distance": [830, 1190]}
+  ],
+  "traverse_types_meaning": "Links whose traverse_type is 0 get the first type here that holds their height difference (rise) and straight length (distance), else the closest one. Ranges are the 5th to 95th percentile of the Small hull links in the stock King's Canyon NavMesh (mp_rr_canyonlands_mu1). Type 0 itself never occurs in a stock NavMesh. Stock links of every type go both ways.",
+  "traverse_masks": {
+    "small": ["0x13F", "0x0013FF7E", "0x0033DF7F", "0x0033FFFF", "0x8013F"],
+    "med_short": ["0x33FB7"],
+    "medium": ["0x33FB2"],
+    "large": ["0x30"],
+    "extra_large": ["0x30"]
+  },
+  "traverse_masks_meaning": "Types each reachability table of a hull may cross, in table order: small = human, spectre, stalker, frag drone, pilot; med_short = prowler; medium = super spectre; large = titan; extra_large = goliath. Order checked against the stock King's Canyon tables: a type in the mask is reachable in every link, a type outside it is not.",
+  "ain": {
+    "version": 57,
+    "script_node_class": "rb_ain_script",
+    "max_path_nodes": 8000,
+    "max_traverses": 32767,
+    "max_clusters": 65536,
+    "max_cluster_refs": 65536,
+    "max_hints": 2000,
+    "meaning": "max_path_nodes: the S3 loader stops with 'AI node graph %s is corrupt' above 8000 path nodes; script nodes are a separate count. AIN v57 field widths: path-link endpoints are signed i16 node indices (0..32767), traverse ids and hint types are signed i16, cluster and cluster-reference indices are u16. max_hints: CAI_NetworkBuilder::ComputeHintBlockedFlags (140f290f0) fails with 'Too many AI hints' above 2000. Other record counts are u32 and bounded only by the file."
+  }
+}

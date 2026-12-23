@@ -1,0 +1,110 @@
+{
+    "version": 1,
+    "rebuilder": {
+        "rail": "Entities",
+        "icon": "Entity"
+    },
+    "presets": [
+        {
+            "name": "Live camera and screen",
+            "category": "Screens and panels",
+            "description": "A camera that pans there and back, and the VGUI screen that shows it",
+            "source": "rebuilder",
+            "entities": [
+                {
+                    "name": "Camera",
+                    "entity": {
+                        "classname": "info_target",
+                        "origin": "0 0 0",
+                        "angles": "0 0 0",
+                        "_resource_camera": "camera",
+                        "_resource_camera_fov": "70",
+                        "_resource_camera_far": "100000",
+                        "_resource_camera_exposure": "2",
+                        "_resource_camera_pan": "0 60 0",
+                        "_resource_camera_pan_time": "8"
+                    }
+                },
+                {
+                    "name": "Screen",
+                    "entity": {
+                        "classname": "info_target",
+                        "origin": "0 160 0",
+                        "angles": "0 0 0",
+                        "_resource_vgui": "flowstate_inworld_test",
+                        "_resource_vgui_size": "160 90",
+                        "_resource_vgui_set_SomePanel0.camera": "camera",
+                        "_resource_vgui_set_SomePanel0.width": "500",
+                        "_resource_vgui_set_SomePanel0.height": "500"
+                    }
+                }
+            ]
+        },
+        {
+            "name": "VGUI text panel",
+            "category": "Screens and panels",
+            "description": "A control panel screen with 2 lines of text",
+            "source": "rebuilder",
+            "entity": {
+                "classname": "info_target",
+                "origin": "0 0 0",
+                "angles": "0 0 0",
+                "_resource_vgui": "control_panel_generic_screen",
+                "_resource_vgui_size": "128 96",
+                "_resource_vgui_set_State.text": "READY",
+                "_resource_vgui_set_ControlledItem.text": "CONTROL PANEL"
+            }
+        },
+        {
+            "name": "VGUI picture",
+            "category": "Screens and panels",
+            "description": "A VGUI screen that shows 1 material",
+            "source": "rebuilder",
+            "entity": {
+                "classname": "info_target",
+                "origin": "0 0 0",
+                "angles": "0 0 0",
+                "_resource_vgui": "flowstate_inworld_test",
+                "_resource_vgui_size": "112 112",
+                "_resource_vgui_set_SomePanel0.image": "vgui/hud/screen_grid_overlay",
+                "_resource_vgui_set_SomePanel0.color": "255 255 255 255",
+                "_resource_vgui_set_SomePanel0.width": "500",
+                "_resource_vgui_set_SomePanel0.height": "500"
+            }
+        },
+        {
+            "name": "RUI text panel",
+            "category": "Screens and panels",
+            "description": "A RUI with a title and text",
+            "source": "rebuilder",
+            "entity": {
+                "classname": "info_target",
+                "origin": "0 0 0",
+                "angles": "0 0 0",
+                "_resource_world_rui": "ui/announcement_quick_right.rpak",
+                "_resource_world_rui_size": "250 250",
+                "_resource_world_rui_arg_startTime": "gametime:0",
+                "_resource_world_rui_arg_duration": "float:99999999",
+                "_resource_world_rui_arg_messageText": "string:Title",
+                "_resource_world_rui_arg_messageSubText": "string:Text",
+                "_resource_world_rui_arg_eventColor": "float3:0.2 0.5 1"
+            }
+        },
+        {
+            "name": "RUI picture",
+            "category": "Screens and panels",
+            "description": "A RUI that shows 1 image",
+            "source": "rebuilder",
+            "entity": {
+                "classname": "info_target",
+                "origin": "0 0 0",
+                "angles": "0 0 0",
+                "_resource_world_rui": "ui/basic_image.rpak",
+                "_resource_world_rui_size": "96 96",
+                "_resource_world_rui_arg_basicImage": "image:white",
+                "_resource_world_rui_arg_basicImageColor": "float3:1 1 1",
+                "_resource_world_rui_arg_basicImageAlpha": "float:1"
+            }
+        }
+    ]
+}

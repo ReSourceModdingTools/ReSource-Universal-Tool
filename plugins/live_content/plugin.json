@@ -1,0 +1,18 @@
+{
+  "format": "resource-plugin-info-v1",
+  "label": "Live Content",
+  "about": "Loads what mods supply as loose files. Ordinary files are used before their VPK copies. Datatables, textures, materials, models and other assets load without being packed first, and most apply as soon as you save them.",
+  "files": [
+    "ResourceLiveContent.dll"
+  ],
+  "data": [
+    {
+      "from": "plugins/live_content/live_content.json",
+      "to": "platform/live_content/live_content.json"
+    },
+    {
+      "from": "modules/RePackage/repackage/bin/RePackage.exe",
+      "to": "platform/live_content/packer/RePackage.exe"
+    }
+  ]
+}

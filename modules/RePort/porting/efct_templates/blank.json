@@ -1,0 +1,36 @@
+{
+ "schema": "resource-efct-pack-v1",
+ "source": "RUT EFCT template",
+ "template": {
+  "id": "blank",
+  "title": "Blank",
+  "summary": "1 empty element",
+  "order": 0,
+  "description": "One empty element with no operators. Add an emitter, initializers and a renderer to make it visible."
+ },
+ "effects": [
+  {
+   "guid": "0xddd4b44c7e1e662e",
+   "name": "templates/blank",
+   "elements": [
+    {
+     "name": "templates/blank",
+     "id": "06132841e01f514b8747090e934ed179",
+     "material": "effects\\white",
+     "fallback": "",
+     "maximumParticles": 64,
+     "headerHex": "b901000068f90000ef6ae33a8cad6aa952d9cec5dadd44f500000000000000000000000000000000000000000000000000000000000000000100000000000000b901000018fb00002d0000000000000001000000000000002d00000000000000000020c1000020c1000020c10000204100002041000020410000000000000000b9010000a5f80000010000000000000001000000000000000100000000000000ffffffff0000a040ffffffff0000803f000000000000000000000000000000000000803f00000000000000000000000000000000cdcccc3d000000000000000000000000ffffffffffffffff0050c3470000000000000000000000410100000000010100080000000000000000000000000000000000000000000000286b6e4e0000000000010000000000000000000000000000000000000000484401000000",
+     "children": [],
+     "initializers": [],
+     "operators": [],
+     "renderers": [],
+     "emitters": [],
+     "forces": [],
+     "constraints": []
+    }
+   ]
+  }
+ ],
+ "unsupportedFeatures": [],
+ "inGameValidated": false
+}

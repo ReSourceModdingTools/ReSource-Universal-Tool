@@ -1,0 +1,404 @@
+{
+ "schema": "resource-audio-entities-v1",
+ "meaning": "Map audio entity classes, their editable fields, roles and authoring presets. Roles: emitter (point Miles emitter; soundName is copied into 64 bytes), soundscape (point soundscape; radius -1 means unlimited), volume (brush soundscape zone), floor (floor reference linked to a volume by keys.floorLink). eventKeys lists the keys holding Miles event names, first key canonical; later keys are RUT import aliases. Field kinds: text, event, target, real, integer, boolean.",
+ "keys": {
+  "identity": "link_guid",
+  "floorLink": "link_to_guid_0",
+  "radius": "radius",
+  "distances": [
+   "radius",
+   "fade_dist"
+  ]
+ },
+ "fieldSets": {
+  "point": [
+   [
+    "soundName",
+    "Sound name / Miles event",
+    "",
+    "event"
+   ],
+   [
+    "enabled",
+    "Start enabled",
+    "1",
+    "boolean"
+   ],
+   [
+    "radius",
+    "Audible radius (world units)",
+    "0",
+    "real"
+   ]
+  ],
+  "soundscape": [
+   [
+    "soundscape",
+    "Soundscape name",
+    "",
+    "text"
+   ],
+   [
+    "radius",
+    "Radius (-1 for unlimited)",
+    "128",
+    "real"
+   ],
+   [
+    "requireLOS",
+    "Require line of sight",
+    "0",
+    "boolean"
+   ],
+   [
+    "StartDisabled",
+    "Start disabled",
+    "0",
+    "boolean"
+   ],
+   [
+    "position0",
+    "Position target 0",
+    "",
+    "target"
+   ],
+   [
+    "position1",
+    "Position target 1",
+    "",
+    "target"
+   ],
+   [
+    "position2",
+    "Position target 2",
+    "",
+    "target"
+   ],
+   [
+    "position3",
+    "Position target 3",
+    "",
+    "target"
+   ],
+   [
+    "position4",
+    "Position target 4",
+    "",
+    "target"
+   ],
+   [
+    "position5",
+    "Position target 5",
+    "",
+    "target"
+   ],
+   [
+    "position6",
+    "Position target 6",
+    "",
+    "target"
+   ],
+   [
+    "position7",
+    "Position target 7",
+    "",
+    "target"
+   ]
+  ],
+  "proxy": [
+   [
+    "MainSoundscapeName",
+    "Main soundscape target",
+    "",
+    "target"
+   ],
+   [
+    "radius",
+    "Radius (-1 for unlimited)",
+    "128",
+    "real"
+   ],
+   [
+    "requireLOS",
+    "Require line of sight",
+    "0",
+    "boolean"
+   ]
+  ],
+  "volume": [
+   [
+    "link_guid",
+    "Native entity GUID",
+    "",
+    "text"
+   ],
+   [
+    "soundscape_name",
+    "Legacy soundscape name",
+    "",
+    "target"
+   ],
+   [
+    "environment",
+    "Audio environment",
+    "",
+    "text"
+   ],
+   [
+    "play_event",
+    "Miles zone event",
+    "",
+    "event"
+   ],
+   [
+    "StartDisabled",
+    "Start disabled",
+    "0",
+    "boolean"
+   ],
+   [
+    "priority",
+    "Priority",
+    "0",
+    "integer"
+   ],
+   [
+    "fade_dist",
+    "Fade distance",
+    "0",
+    "real"
+   ],
+   [
+    "floor_skip",
+    "Skip floor processing",
+    "0",
+    "boolean"
+   ],
+   [
+    "floor_occlusion_base",
+    "Floor occlusion base",
+    "0",
+    "real"
+   ],
+   [
+    "floor_occlusion_incremental",
+    "Floor occlusion increment",
+    "0",
+    "real"
+   ],
+   [
+    "occlusion_adjustment",
+    "Occlusion adjustment",
+    "0",
+    "real"
+   ],
+   [
+    "allow_delegate_occlusion",
+    "Allow delegated occlusion",
+    "0",
+    "boolean"
+   ]
+  ],
+  "floor": [
+   [
+    "priority",
+    "Priority",
+    "0",
+    "integer"
+   ],
+   [
+    "fade_dist",
+    "Fade distance",
+    "0",
+    "real"
+   ],
+   [
+    "link_guid",
+    "Native entity GUID",
+    "",
+    "text"
+   ],
+   [
+    "link_to_guid_0",
+    "Linked soundscape GUID",
+    "",
+    "text"
+   ]
+  ]
+ },
+ "classes": [
+  {
+   "classname": "ambient_generic",
+   "label": "Ambient sound emitter",
+   "description": "Plays a sound at a point or along a path.",
+   "volume": false,
+   "fields": "point",
+   "role": "emitter",
+   "requireAny": [
+    "soundName",
+    "sound",
+    "ssoundName"
+   ],
+   "requireMessage": "Choose a Miles sound event before placing an ambient emitter",
+   "eventKeys": [
+    "soundName",
+    "sound",
+    "ssoundName"
+   ]
+  },
+  {
+   "classname": "env_soundscape",
+   "label": "Soundscape",
+   "description": "Sets the ambient soundscape for players near it.",
+   "volume": false,
+   "fields": "soundscape",
+   "role": "soundscape",
+   "requireAny": [
+    "soundscape"
+   ],
+   "requireMessage": "Enter the native soundscape name",
+   "unlimitedRadius": -1
+  },
+  {
+   "classname": "env_soundscape_proxy",
+   "label": "Soundscape proxy",
+   "description": "Reuses another soundscape at this spot.",
+   "volume": false,
+   "fields": "proxy",
+   "role": "soundscape",
+   "requireAny": [
+    "MainSoundscapeName"
+   ],
+   "requireMessage": "Enter the main soundscape target name",
+   "unlimitedRadius": -1
+  },
+  {
+   "classname": "env_soundscape_triggerable",
+   "label": "Triggerable soundscape",
+   "description": "Soundscape switched on by a trigger or script.",
+   "volume": false,
+   "fields": "soundscape",
+   "role": "soundscape",
+   "requireAny": [
+    "soundscape"
+   ],
+   "requireMessage": "Enter the native soundscape name",
+   "unlimitedRadius": -1
+  },
+  {
+   "classname": "trigger_soundscape",
+   "label": "Soundscape volume",
+   "description": "Area that sets the ambience and audio environment inside it.",
+   "volume": true,
+   "fields": "volume",
+   "role": "volume",
+   "eventKeys": [
+    "play_event"
+   ]
+  },
+  {
+   "classname": "soundscape_floor",
+   "label": "Soundscape floor reference",
+   "description": "Marks a floor of a soundscape area for multi-level buildings.",
+   "volume": false,
+   "fields": "floor",
+   "role": "floor"
+  },
+  {
+   "classname": "soundent",
+   "label": "AI sound manager",
+   "description": "Lets NPCs hear sounds. Makes no sound itself.",
+   "volume": false
+  },
+  {
+   "classname": "important_on_ent_sound",
+   "label": "Important attached sound state",
+   "description": "Keeps important attached sounds audible. Makes no sound itself.",
+   "volume": false
+  }
+ ],
+ "presets": [
+  {
+   "label": "Audio zone",
+   "classname": "trigger_soundscape",
+   "help": "Select an environment or a named soundscape.",
+   "focus": [
+    "environment",
+    "soundscape_name",
+    "priority",
+    "fade_dist",
+    "StartDisabled"
+   ]
+  },
+  {
+   "label": "Sound event trigger",
+   "classname": "trigger_soundscape",
+   "help": "Assign the Miles event mixed within the zone and its fade distance.",
+   "focus": [
+    "play_event",
+    "StartDisabled"
+   ]
+  },
+  {
+   "label": "Stinger trigger",
+   "classname": "trigger_soundscape",
+   "help": "Choose a stinger event. Duration and replay behavior depend on the bank and runtime.",
+   "focus": [
+    "play_event",
+    "StartDisabled"
+   ]
+  },
+  {
+   "label": "Ambient volume",
+   "classname": "trigger_soundscape",
+   "help": "Combine an environment and zone event with floor occlusion.",
+   "focus": [
+    "environment",
+    "play_event",
+    "priority",
+    "fade_dist",
+    "floor_skip",
+    "floor_occlusion_base",
+    "floor_occlusion_incremental",
+    "occlusion_adjustment",
+    "allow_delegate_occlusion",
+    "StartDisabled"
+   ]
+  },
+  {
+   "label": "Music trigger",
+   "classname": "trigger_soundscape",
+   "help": "Assign a music event from the loaded Miles bank. The event controls playback.",
+   "focus": [
+    "play_event",
+    "StartDisabled"
+   ]
+  },
+  {
+   "label": "Reverb environment",
+   "classname": "trigger_soundscape",
+   "help": "Use a game environment with the desired reverb. The environment supplies the effect.",
+   "focus": [
+    "environment",
+    "priority",
+    "fade_dist",
+    "StartDisabled"
+   ]
+  },
+  {
+   "label": "Occlusion volume",
+   "classname": "trigger_soundscape",
+   "help": "Configure floor occlusion and delegation. Link floor references in the floor inspector.",
+   "focus": [
+    "floor_skip",
+    "floor_occlusion_base",
+    "floor_occlusion_incremental",
+    "occlusion_adjustment",
+    "allow_delegate_occlusion",
+    "priority",
+    "fade_dist",
+    "StartDisabled"
+   ]
+  }
+ ]
+}

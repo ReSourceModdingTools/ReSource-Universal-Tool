@@ -1,0 +1,13 @@
+{
+  "action": "registers",
+  "threads": [
+    {
+      "thread": 1,
+      "rip": "0x140001208",
+      "rax": "0x64",
+      "rcx": "0x1e",
+      "rsp": "0x14fe20"
+    }
+  ],
+  "note": "Prepared tutorial example, not a live program"
+}

@@ -1,0 +1,21 @@
+{
+ "format": "resource-plugin-feature-v1",
+ "id": "script-native",
+ "label": "Script function",
+ "about": "A function that server, client and UI scripts can call",
+ "needs": ["sdk"],
+ "files": ["script_native.cpp"],
+ "load": "script_native_load",
+ "natives": [
+  {
+   "name": "@NAME@_Echo",
+   "kind": "function",
+   "sides": ["server", "client", "ui"],
+   "returns": "string",
+   "params": [{"type": "string", "name": "text"}],
+   "help": "Returns the text it was given",
+   "signature_source": "text"
+  }
+ ],
+ "note": "The game registers script functions with each script VM as it starts, so a new one works from the next map load. It has no way to take a function back from a running VM. After an unload the DLL therefore stays in memory, and calling the function raises a script error until the next map load."
+}

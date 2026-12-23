@@ -1,0 +1,42 @@
+{
+    "version": 1,
+    "rebuilder": {
+        "rail": "Lighting",
+        "icon": "Sky"
+    },
+    "presets": [
+        {
+            "name": "Fog controller",
+            "category": "Environment",
+            "source": "rebuilder",
+            "entity": {
+                "classname": "env_fog_controller",
+                "fogenable": "0"
+            }
+        },
+        {
+            "name": "Color correction",
+            "category": "Environment",
+            "source": "rebuilder",
+            "entity": {
+                "classname": "color_correction"
+            }
+        },
+        {
+            "name": "Cubemap",
+            "category": "Environment",
+            "source": "rebuilder",
+            "entity": {
+                "classname": "env_cubemap"
+            }
+        },
+        {
+            "name": "Sun marker",
+            "category": "Environment",
+            "source": "rebuilder",
+            "entity": {
+                "classname": "env_sun"
+            }
+        }
+    ]
+}

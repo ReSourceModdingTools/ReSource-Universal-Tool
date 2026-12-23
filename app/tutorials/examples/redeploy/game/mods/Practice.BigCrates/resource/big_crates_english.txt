@@ -1,0 +1,8 @@
+"lang"
+{
+	"Language" "english"
+	"Tokens"
+	{
+		"PRACTICE_CRATE" "Big crate"
+	}
+}

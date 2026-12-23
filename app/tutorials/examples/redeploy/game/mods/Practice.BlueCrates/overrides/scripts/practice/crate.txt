@@ -1,0 +1,5 @@
+CrateSettings
+{
+	scale 1
+	colour blue
+}

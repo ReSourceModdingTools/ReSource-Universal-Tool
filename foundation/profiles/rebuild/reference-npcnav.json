@@ -1,0 +1,558 @@
+{
+ "schema": "resource-reference-npc-v1",
+ "meaning": "NPC navigation courses and stock creatures of the reference map, added to the exhibits of reference-npc.json. No exhibit has a size: ReBuild works it out from what stands in it. at = where an object stands compared with the others; ReBuild moves them as close together as their footprints and routes allow. with = object it keeps its distance to. hull = NavMesh hull of an NPC larger than a human. body = half width, half depth and height of the stock model that a script spawns here. course = parts in the order NPCs reach them; lanes run side by side, every second one back. traverse = the traverse type that gives a part its height or length, taken from the game's animation and stock links; table = the reachability table of the NPCs on the course. wall = which wall material. settings = AI settings in order of preference, the first installed one is used; optional = left out when none is installed. show_ai turns on the NPC navigation drawing.",
+ "section": "npcs",
+ "exhibits": [
+  {
+   "name": "Stock NPC navigation course",
+   "show_ai": 1,
+   "note": "Stock Season 3 NPCs repeat a course with stairs, a gap, a ramp, walls, 2 climbs and 2 drops. Blue marks are the NavMesh, purple lines are jumps, green lines are the path to the goal. The text on each NPC is its state and schedule.",
+   "objects": [
+    {
+     "name": "nav_stock_area",
+     "class": "rb_npc_area",
+     "at": [
+      0,
+      0,
+      0
+     ],
+     "note": "NPC area of the course. The NPCs cannot leave it."
+    },
+    {
+     "name": "nav_stock_dummy",
+     "class": "npc_dummie",
+     "settings": [
+      "npc_dummie_combat"
+     ],
+     "at": [
+      -680,
+      -400,
+      0
+     ],
+     "fields": {
+      "rb_npc_loop": "nav_stock_loop_1",
+      "rb_npc_area": "nav_stock_area",
+      "rb_npc_friendly": "1",
+      "teamnumber": "2",
+      "aisetting_collideWithPlayer": "1"
+     },
+     "note": "Training dummy from the stock game, with its combat settings so it can walk. It repeats the course and never attacks."
+    },
+    {
+     "name": "nav_stock_zombie",
+     "class": "npc_soldier",
+     "settings": [
+      "npc_soldier_infected"
+     ],
+     "at": [
+      640,
+      300,
+      0
+     ],
+     "fields": {
+      "rb_npc_loop": "nav_stock_loop_5",
+      "rb_npc_area": "nav_stock_area",
+      "rb_npc_friendly": "1",
+      "teamnumber": "2",
+      "aisetting_collideWithPlayer": "1"
+     },
+     "note": "Zombie grunt from the stock game. It repeats the course and never attacks."
+    }
+   ],
+   "course": {
+    "prefix": "nav_stock",
+    "table": 1,
+    "lanes": [
+     [
+      {
+       "part": "floor",
+       "point": "Start. Next are the stairs."
+      },
+      {
+       "part": "stairs",
+       "traverse": 8,
+       "wall": 1,
+       "point": "Top of the stairs. Next is a jump over a gap."
+      },
+      {
+       "part": "gap",
+       "traverse": 3,
+       "point": "Past the gap. Next is a ramp down.",
+       "note": "Navigation jump. Jump over a gap. Type 0 picks the movement from the height and length."
+      },
+      {
+       "part": "ramp",
+       "wall": 2
+      },
+      {
+       "part": "floor",
+       "point": "Bottom of the ramp. Next are 2 walls to walk around."
+      }
+     ],
+     [
+      {
+       "part": "floor",
+       "point": "Next are the walls."
+      },
+      {
+       "part": "walls",
+       "wall": 1
+      },
+      {
+       "part": "floor",
+       "point": "Past the walls. Next is a climb."
+      },
+      {
+       "part": "climb",
+       "traverse": 8,
+       "note": "Navigation jump. Climb onto a ledge. NPCs also come down here. Type 0 picks the movement from the height and length.",
+       "point": "On the ledge. Next is a drop to the floor."
+      },
+      {
+       "part": "drop",
+       "traverse": 8,
+       "note": "Navigation jump. Drop to the floor, 1 way. Type 0 picks the movement from the height and length."
+      },
+      {
+       "part": "floor",
+       "point": "Back on the floor. Next is a tall climb."
+      },
+      {
+       "part": "climb",
+       "traverse": 9,
+       "wall": 2,
+       "point": "On top. Next is a tall drop to the floor.",
+       "note": "Navigation jump. Tall wall climb. Only NPCs with the Spectre movement set can do it: dummies, zombie grunts and Spectres. Type 0 picks the movement from the height and length."
+      },
+      {
+       "part": "drop",
+       "traverse": 9,
+       "note": "Navigation jump. Tall drop to the floor, 1 way. Type 0 picks the movement from the height and length."
+      },
+      {
+       "part": "floor",
+       "point": "Last point. It links back to the start."
+      }
+     ]
+    ]
+   }
+  },
+  {
+   "name": "Stock creatures and ships",
+   "show_ai": 1,
+   "note": "The spider and prowler are NPCs with AI. The flyer, cargo bot and dropship are props moved by scripts and have no AI. The flyer and cargo bot need a game mode with loot.",
+   "objects": [
+    {
+     "name": "show_area",
+     "class": "rb_npc_area",
+     "at": [
+      0,
+      0,
+      0
+     ],
+     "fields": {
+      "mins": "-640 -500 -16",
+      "maxs": "640 -60 192"
+     },
+     "note": "NPC area for the 2 creatures that have AI."
+    },
+    {
+     "name": "show_spider_1",
+     "class": "info_move_target",
+     "at": [
+      -560,
+      -420,
+      0
+     ],
+     "links": [
+      "show_spider_2"
+     ],
+     "note": "Route point 1 of 4 of the spider."
+    },
+    {
+     "name": "show_spider_2",
+     "class": "info_move_target",
+     "at": [
+      -80,
+      -420,
+      0
+     ],
+     "links": [
+      "show_spider_3"
+     ],
+     "note": "Route point 2 of 4 of the spider."
+    },
+    {
+     "name": "show_spider_3",
+     "class": "info_move_target",
+     "at": [
+      -80,
+      -140,
+      0
+     ],
+     "links": [
+      "show_spider_4"
+     ],
+     "note": "Route point 3 of 4 of the spider."
+    },
+    {
+     "name": "show_spider_4",
+     "class": "info_move_target",
+     "at": [
+      -560,
+      -140,
+      0
+     ],
+     "links": [
+      "show_spider_1"
+     ],
+     "note": "Route point 4 of 4 of the spider."
+    },
+    {
+     "name": "show_spider",
+     "class": "npc_spider",
+     "settings": [
+      "npc_spider"
+     ],
+     "at": [
+      -560,
+      -420,
+      0
+     ],
+     "fields": {
+      "rb_npc_loop": "show_spider_1",
+      "rb_npc_area": "show_area",
+      "rb_npc_friendly": "1",
+      "teamnumber": "2",
+      "aisetting_collideWithPlayer": "1"
+     },
+     "note": "Spider from the stock game. A real NPC: it finds its own way around the route."
+    },
+    {
+     "name": "show_prowler_1",
+     "class": "info_move_target",
+     "at": [
+      80,
+      -420,
+      0
+     ],
+     "links": [
+      "show_prowler_2"
+     ],
+     "note": "Route point 1 of 4 of the prowler."
+    },
+    {
+     "name": "show_prowler_2",
+     "class": "info_move_target",
+     "at": [
+      560,
+      -420,
+      0
+     ],
+     "links": [
+      "show_prowler_3"
+     ],
+     "note": "Route point 2 of 4 of the prowler."
+    },
+    {
+     "name": "show_prowler_3",
+     "class": "info_move_target",
+     "at": [
+      560,
+      -140,
+      0
+     ],
+     "links": [
+      "show_prowler_4"
+     ],
+     "note": "Route point 3 of 4 of the prowler."
+    },
+    {
+     "name": "show_prowler_4",
+     "class": "info_move_target",
+     "at": [
+      80,
+      -140,
+      0
+     ],
+     "links": [
+      "show_prowler_1"
+     ],
+     "note": "Route point 4 of 4 of the prowler."
+    },
+    {
+     "name": "show_prowler",
+     "class": "npc_prowler",
+     "settings": [
+      "npc_prowler"
+     ],
+     "at": [
+      80,
+      -420,
+      0
+     ],
+     "fields": {
+      "rb_npc_loop": "show_prowler_1",
+      "rb_npc_area": "show_area",
+      "rb_npc_friendly": "1",
+      "teamnumber": "2",
+      "aisetting_collideWithPlayer": "1"
+     },
+     "note": "Prowler from the stock game. A real NPC: it finds its own way around the route.",
+     "hull": "med_short"
+    },
+    {
+     "name": "show_flyer",
+     "class": "info_target",
+     "at": [
+      -400,
+      620,
+      0
+     ],
+     "fields": {
+      "rb_scripted_prop": "flyer"
+     },
+     "note": "Flyer. A scripted prop with animations, not an NPC. It sits here, flies off when you come close or shoot, and a new one comes later.",
+     "body": [
+      163,
+      333,
+      131
+     ]
+    },
+    {
+     "name": "show_dropship",
+     "class": "info_target",
+     "at": [
+      350,
+      620,
+      0
+     ],
+     "fields": {
+      "rb_scripted_prop": "dropship"
+     },
+     "note": "Dropship. A scripted prop, not an NPC: the respawn script plays its flight animation and it makes no decisions. Press the button beside it to call it.",
+     "body": [
+      417,
+      330,
+      304
+     ]
+    },
+    {
+     "name": "show_cargo_bot",
+     "class": "info_target",
+     "at": [
+      -400,
+      620,
+      360
+     ],
+     "fields": {
+      "rb_scripted_prop": "cargo bot"
+     },
+     "note": "Cargo bot. A scripted prop, not an NPC: the script moves it from node to node. Shoot it and it drops its loot ball. It does not come back.",
+     "with": "show_flyer"
+    },
+    {
+     "name": "show_cargo_1",
+     "class": "script_mover_train_node",
+     "at": [
+      -532,
+      320,
+      420
+     ],
+     "links": [
+      "show_cargo_2"
+     ],
+     "fields": {
+      "script_name": "loot_drone_path_node",
+      "num_smooth_points": "-1"
+     },
+     "note": "Cargo bot path node 1 of 4. The nodes link in a closed loop, 1 loop for each bot.",
+     "with": "show_flyer"
+    },
+    {
+     "name": "show_cargo_2",
+     "class": "script_mover_train_node",
+     "at": [
+      -268,
+      320,
+      420
+     ],
+     "links": [
+      "show_cargo_3"
+     ],
+     "fields": {
+      "script_name": "loot_drone_path_node",
+      "num_smooth_points": "-1"
+     },
+     "note": "Cargo bot path node 2 of 4. The nodes link in a closed loop, 1 loop for each bot.",
+     "with": "show_flyer"
+    },
+    {
+     "name": "show_cargo_3",
+     "class": "script_mover_train_node",
+     "at": [
+      -268,
+      920,
+      420
+     ],
+     "links": [
+      "show_cargo_4"
+     ],
+     "fields": {
+      "script_name": "loot_drone_path_node",
+      "num_smooth_points": "-1"
+     },
+     "note": "Cargo bot path node 3 of 4. The nodes link in a closed loop, 1 loop for each bot.",
+     "with": "show_flyer"
+    },
+    {
+     "name": "show_cargo_4",
+     "class": "script_mover_train_node",
+     "at": [
+      -532,
+      920,
+      420
+     ],
+     "links": [
+      "show_cargo_1"
+     ],
+     "fields": {
+      "script_name": "loot_drone_path_node",
+      "num_smooth_points": "-1"
+     },
+     "note": "Cargo bot path node 4 of 4. The nodes link in a closed loop, 1 loop for each bot.",
+     "with": "show_flyer"
+    }
+   ]
+  },
+  {
+   "name": "Titanfall NPC navigation course",
+   "show_ai": 1,
+   "note": "TF|2 NPCs repeat a course with stairs, a gap, a ramp, walls, a climb, a zipline and a drop. The tower at the end of the zipline has no other way up. A stock NPC takes the place of one that is not installed.",
+   "objects": [
+    {
+     "name": "nav_tf_area",
+     "class": "rb_npc_area",
+     "at": [
+      0,
+      0,
+      0
+     ],
+     "note": "NPC area of the course. The NPCs cannot leave it."
+    },
+    {
+     "name": "nav_tf_grunt",
+     "class": "npc_soldier",
+     "settings": [
+      "npc_soldier_tf2_smg",
+      "npc_soldier",
+      "npc_soldier_infected"
+     ],
+     "at": [
+      -680,
+      -400,
+      0
+     ],
+     "fields": {
+      "rb_npc_loop": "nav_tf_loop_1",
+      "rb_npc_area": "nav_tf_area",
+      "rb_npc_friendly": "1",
+      "teamnumber": "2",
+      "aisetting_collideWithPlayer": "1"
+     },
+     "note": "Grunt from TF|2. It repeats the course and never attacks."
+    },
+    {
+     "name": "nav_tf_spectre",
+     "class": "npc_spectre",
+     "settings": [
+      "npc_spectre_tf2_port",
+      "npc_spectre",
+      "npc_dummie_combat"
+     ],
+     "at": [
+      640,
+      300,
+      0
+     ],
+     "fields": {
+      "rb_npc_loop": "nav_tf_loop_5",
+      "rb_npc_area": "nav_tf_area",
+      "rb_npc_friendly": "1",
+      "teamnumber": "2",
+      "aisetting_collideWithPlayer": "1"
+     },
+     "note": "Spectre from TF|2. It repeats the course and never attacks."
+    }
+   ],
+   "course": {
+    "prefix": "nav_tf",
+    "table": 0,
+    "lanes": [
+     [
+      {
+       "part": "floor",
+       "point": "Start. Next are the stairs."
+      },
+      {
+       "part": "stairs",
+       "traverse": 8,
+       "wall": 1,
+       "point": "Top of the stairs. Next is a jump over a gap."
+      },
+      {
+       "part": "gap",
+       "traverse": 3,
+       "point": "Past the gap. Next is a ramp down.",
+       "note": "Navigation jump. Jump over a gap. Type 0 picks the movement from the height and length."
+      },
+      {
+       "part": "ramp",
+       "wall": 2
+      },
+      {
+       "part": "floor",
+       "point": "Bottom of the ramp. Next are 2 walls to walk around."
+      }
+     ],
+     [
+      {
+       "part": "floor",
+       "point": "Next are the walls."
+      },
+      {
+       "part": "walls",
+       "wall": 1
+      },
+      {
+       "part": "floor",
+       "point": "Past the walls. Next is a climb."
+      },
+      {
+       "part": "climb",
+       "traverse": 8,
+       "note": "Navigation jump. Climb onto a ledge. NPCs also come down here. Type 0 picks the movement from the height and length.",
+       "point": "On the ledge. Next is a zipline ride to the tower."
+      },
+      {
+       "part": "zipline",
+       "traverse": 5,
+       "wall": 2,
+       "point": "On the tower, which only the zipline reaches. Next is a tall drop to the floor.",
+       "note": "NPCs ride this zipline when it is their shortest way to where they are going. Every zipline in a map works like this, nothing has to be set."
+      },
+      {
+       "part": "drop",
+       "traverse": 5,
+       "note": "Navigation jump. Tall drop to the floor, 1 way. Type 5 is a drop of about 256 units that Grunts can do."
+      },
+      {
+       "part": "floor",
+       "point": "Last point. It links back to the start."
+      }
+     ]
+    ]
+   }
+  }
+ ]
+}

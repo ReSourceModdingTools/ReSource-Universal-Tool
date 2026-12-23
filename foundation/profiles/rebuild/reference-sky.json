@@ -1,0 +1,38 @@
+{
+ "schema": "resource-reference-sky-v1",
+ "meaning": "Skybox and fog exhibits of the reference map (modules/ReBuild/map_reference_sky.cpp). Each fog exhibit is a pad under a fog_volume whose target is its own env_fog_controller: the client uses that fog while the view is inside, highest priority first. volumes: outermost first; inset shrinks the volume on every side. keys are written to the controller; floor_keys are heights above the exhibit's floor, written as world heights; toward_sun aims the directional color at the map's sun. slats: that many beams across the pad that cast shadows. An exhibit without volumes is only a label with its note. Pads and slats take the first wall of reference-world.json that stands out from the floor. notes are keyed by the role of each created object.",
+ "section": "sky",
+ "volume_class": "fog_volume",
+ "fog_class": "env_fog_controller",
+ "sun_class": "light_environment",
+ "volume_material": "tools/toolstrigger",
+ "measures": {"pad": 512, "pad_height": 8, "volume_height": 384, "fog_lift": 64, "slat_width": 32, "slat_height": 192},
+ "base_keys": {"fogenable": "1", "fogcolor": "150 165 180", "fogcolorstrength": "1", "fogdensity": "1", "fogdistoffset": "0", "foghalfdistbottom": "400", "foghalfdisttop": "400", "fogzbottom": "-1000000", "fogztop": "1000000", "fogdircolor": "255 255 255", "fogdircolorstrength": "0", "fogdirhalfangle": "90", "fogangles": "0 0 0", "use_angles": "0", "HDRColorScale": "1", "minfadetime": "1", "forceontosky": "0"},
+ "exhibits": [
+  {"name": "sky and sun", "note": "1 sky and 1 sun serve the whole map. 2D sky: 6 images named by sv_skyname, picked in the Skybox panel. 3D sky: far scenery around a sky_camera, skyscale times larger. Its fog keys fog only the scenery; useworldfog 1 uses the map's fog. Sun: the light_environment. angles is the direction, _light the sun color and brightness, _ambient the light of the sky, SunSpreadAngle the shadow softness. Only client scripts can change sun and sky brightness in play: ScaleSunSkyIntensity on the light_environment, never for 1 area."},
+  {"name": "fog: distance", "note": "The same fog at every height. Walk onto the pad to see it.", "volumes": [
+    {"notes": {"volume": "Fog volume\nThe fog applies while your view is in here. target names the fog controller.", "fog": "Distance fog\nfoghalfdistbottom and foghalfdisttop are equal. Half of the view is hidden after 400 units."}, "keys": {}}]},
+  {"name": "fog: height", "note": "Thick near the ground, clear above.", "volumes": [
+    {"notes": {"volume": "Fog volume\nLook along the ground, then up.", "fog": "Height fog\nBelow fogzbottom the lower half distance counts, above fogztop the upper one, and it blends between. Both are heights in the world."}, "keys": {"foghalfdistbottom": "120", "foghalfdisttop": "20000"}, "floor_keys": {"fogzbottom": 32, "fogztop": 160}}]},
+  {"name": "fog: start distance", "note": "Clear near you, fog further away.", "volumes": [
+    {"notes": {"volume": "Fog volume\nThe pad itself stays clear.", "fog": "Start distance\nfogdistoffset 600 keeps the first 600 units free of fog."}, "keys": {"fogdistoffset": "600", "foghalfdistbottom": "200", "foghalfdisttop": "200"}}]},
+  {"name": "fog: density", "note": "Fog that never hides everything.", "volumes": [
+    {"notes": {"volume": "Fog volume\nThe far walls stay visible.", "fog": "Density\nfogdensity 0.5 lets the fog cover at most half of what is behind it."}, "keys": {"fogdensity": "0.5", "foghalfdistbottom": "100", "foghalfdisttop": "100"}}]},
+  {"name": "fog: color and strength", "note": "Colored fog that glows.", "volumes": [
+    {"notes": {"volume": "Fog volume\nA toxic green.", "fog": "Color\nfogcolor is the color, fogcolorstrength its brightness. Above 1 it glows. HDRColorScale scales every fog color."}, "keys": {"fogcolor": "90 200 60", "fogcolorstrength": "2"}}]},
+  {"name": "fog: sun color", "note": "Fog that is brighter toward the sun.", "volumes": [
+    {"toward_sun": true, "notes": {"volume": "Fog volume\nTurn toward the sun and away from it.", "fog": "Directional color\nfogdircolor is added around the direction fogangles. fogdirhalfangle is how wide, fogdircolorstrength how bright. use_angles 1 uses the entity's own angles."}, "keys": {"fogcolor": "70 90 130", "fogdircolor": "255 150 60", "fogdircolorstrength": "2", "fogdirhalfangle": "60", "fogangles": "35 90 0"}}]},
+  {"name": "fog: light shafts", "note": "Sunlight you can see in the air.", "slats": 3, "volumes": [
+    {"notes": {"volume": "Fog volume\nLook toward the sun between the beams.", "fog": "Volumetric light\nvl_intensity is the strength, vl_color the color as 3 numbers from 0 to 1, vl_scatter how much lit air glows, vl_in_shadow_scatter the same in shadow, vl_distFalloff how far it reaches. Seen in the game only."}, "keys": {"foghalfdistbottom": "4000", "foghalfdisttop": "4000", "vl_color": "0.9 0.7 0.4", "vl_intensity": "0.5", "vl_scatter": "0.8", "vl_in_shadow_scatter": "0", "vl_distFalloff": "1500"}}], "slat_note": "Beam\nIts shadow cuts the light into shafts."},
+  {"name": "fog: slow fade", "note": "The change takes 5 seconds.", "volumes": [
+    {"notes": {"volume": "Fog volume\nStep in and wait, then step out.", "fog": "Fade time\nminfadetime 5. The longer time of the old and the new fog counts."}, "keys": {"fogcolor": "200 120 110", "foghalfdistbottom": "150", "foghalfdisttop": "150", "minfadetime": "5"}}]},
+  {"name": "fog: priority", "note": "A small volume inside a large one.", "volumes": [
+    {"priority": 1, "notes": {"volume": "Outer volume\npriority 1.", "fog": "Fog of the outer volume."}, "keys": {"fogcolor": "80 110 200", "foghalfdistbottom": "250", "foghalfdisttop": "250"}},
+    {"priority": 2, "inset": 128, "notes": {"volume": "Inner volume\npriority 2. The higher number wins where volumes overlap.", "fog": "Fog of the inner volume."}, "keys": {"fogcolor": "210 160 70", "foghalfdistbottom": "250", "foghalfdisttop": "250"}}]},
+  {"name": "fog: none", "note": "An area without the map's fog.", "volumes": [
+    {"notes": {"volume": "Fog volume\nThe map's own fog is off in here.", "fog": "No fog\nfogenable 0."}, "keys": {"fogenable": "0"}}]},
+  {"name": "fog: on the sky", "note": "Fog that also covers the sky.", "volumes": [
+    {"notes": {"volume": "Fog volume\nLook up at the 3D sky.", "fog": "Fog on the sky\nforceontosky 1 replaces the sky camera's own fog. Seen in the game only."}, "keys": {"forceontosky": "1", "fogcolor": "170 170 190"}}]}
+ ],
+ "pad_note": "Pad\nMarks the ground of the fog volume above it."
+}

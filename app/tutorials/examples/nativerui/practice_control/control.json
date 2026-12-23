@@ -1,0 +1,187 @@
+{
+  "name": "practice_control",
+  "guid": "0x0000000000000000",
+  "native_version": 39,
+  "layout": {
+    "width": 1920,
+    "height": 1080,
+    "style_words": [
+      [
+        0,
+        4,
+        8,
+        12,
+        16,
+        20,
+        24,
+        28,
+        32,
+        36,
+        40,
+        44,
+        48,
+        52,
+        56,
+        60,
+        64,
+        68,
+        72,
+        76,
+        80,
+        84,
+        88,
+        92,
+        96,
+        100,
+        104,
+        108
+      ],
+      [
+        1,
+        4,
+        8,
+        12,
+        16,
+        20,
+        24,
+        28,
+        32,
+        36,
+        40,
+        44,
+        48,
+        52,
+        56,
+        60,
+        64,
+        68,
+        72,
+        76,
+        80,
+        84,
+        88,
+        92,
+        96,
+        100,
+        104,
+        108
+      ]
+    ],
+    "job_records": [
+      "00000000000000000000240024002400240024002400",
+      "01000000000008002400240024002400240024002400240024002400240024002400240024002400240000000100",
+      "0400000000000c002400240024002400240024002400240024002400240024002400240024002400240000000100"
+    ]
+  },
+  "counts": {
+    "styles": 2,
+    "jobs": 3,
+    "instance_bytes": 64,
+    "defaults_bytes": 32
+  },
+  "argument_descriptors": [
+    {
+      "slot": 0,
+      "offset": 0,
+      "name": "health",
+      "type": "float",
+      "hash": "0x0001",
+      "kind": 3,
+      "default": 60.0
+    },
+    {
+      "slot": 1,
+      "offset": 4,
+      "name": "glow",
+      "type": "float",
+      "hash": "0x0002",
+      "kind": 3,
+      "default": 0.5
+    },
+    {
+      "slot": 2,
+      "offset": 8,
+      "name": "picture",
+      "type": "image",
+      "hash": "0x0003",
+      "kind": 12,
+      "default": 0
+    }
+  ],
+  "argument_clusters": [
+    {
+      "index": 0,
+      "first": 0,
+      "count": 3,
+      "multiplier": 3,
+      "addend": 7,
+      "defaults_bytes": 32,
+      "instance_bytes": 64
+    }
+  ],
+  "render_jobs": {
+    "jobs": [
+      {
+        "index": 0,
+        "offset": 0,
+        "family": "text",
+        "type": 0,
+        "size": 22
+      },
+      {
+        "index": 1,
+        "offset": 22,
+        "family": "image",
+        "type": 1,
+        "size": 46
+      },
+      {
+        "index": 2,
+        "offset": 68,
+        "family": "camera",
+        "type": 4,
+        "size": 46
+      }
+    ]
+  },
+  "transform_groups": [],
+  "mapping_records": [
+    {
+      "offset": 0,
+      "count": 2,
+      "word_a": 0,
+      "word_b": 0,
+      "target_page": 0,
+      "target_offset": 32,
+      "interpolation": "Linear",
+      "keys": [
+        {
+          "time": 0.0,
+          "values": [
+            0.0
+          ]
+        },
+        {
+          "time": 1.0,
+          "values": [
+            1.0
+          ]
+        }
+      ]
+    }
+  ],
+  "relocations": [
+    {
+      "source_page": 0,
+      "source_offset": 8,
+      "target_page": 0,
+      "target_offset": 32
+    }
+  ],
+  "sections": {
+    "practice": {
+      "file": "practice.bin",
+      "size": 64
+    }
+  }
+}

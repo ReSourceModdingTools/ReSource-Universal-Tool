@@ -1,0 +1,78 @@
+{
+  "format": "resource-networking-v1",
+  "sources": {
+    "capacity": "S3, slot arrays per category (compiled datatables)",
+    "slots": "S3: a float range over time takes 2 range slots and 1 time slot",
+    "definitions": "S3: 250-entry hash table",
+    "callbacks": "S3: 64 change callbacks per category, 1 per variable, none for a float range over time",
+    "ranges": "S3 setter",
+    "functions": "S3 compendium networking.md section 15: 8-bit index on the wire, 0xf1 bytes of argument data, 0x3ec characters of type string",
+    "functionBytesTotal": "sh_net_wrapper.gnut of the SDK scripts, MAX_BUFFER; not confirmed in the engine",
+    "accessors": "S3 compendium vscript.md section 9.3 and data/vscript/script-api-signatures.csv"
+  },
+  "natives": {
+    "begin": ["Remote_BeginRegisteringFunctions", "Remote_BeginRegisteringLevelFunctions"],
+    "end": ["Remote_EndRegisteringFunctions", "Remote_EndRegisteringLevelFunctions"],
+    "variable": "RegisterNetworkedVariable",
+    "functions": {
+      "Remote_RegisterClientFunction": {"target": "client", "optional": false},
+      "Remote_RegisterClientFunction_Optional": {"target": "client", "optional": true},
+      "Remote_RegisterUIFunction": {"target": "ui", "optional": false},
+      "Remote_RegisterUIFunction_Optional": {"target": "ui", "optional": true},
+      "Remote_RegisterUntypedFunction_deprecated": {"target": "client", "optional": false}
+    },
+    "modCallbacks": "ModSystem_RunCallbacks",
+    "changeCallback": "RegisterNetworkedVariableChangeCallback_"
+  },
+  "sides": ["SERVER", "CLIENT"],
+  "maxDefinitions": 250,
+  "maxChangeCallbacks": 64,
+  "scopes": {
+    "SNDC_GLOBAL": {
+      "capacity": {"bools": 16, "ranges": 32, "int32s": 8, "times": 24, "entities": 16},
+      "owner": null, "get": "GetGlobalNet{kind}", "set": "SetGlobalNet{kind}"
+    },
+    "SNDC_PLAYER_GLOBAL": {
+      "capacity": {"bools": 8, "ranges": 32, "int32s": 12, "times": 8, "entities": 4},
+      "owner": "player", "get": "GetPlayerNet{kind}", "set": "SetPlayerNet{kind}"
+    },
+    "SNDC_PLAYER_EXCLUSIVE": {
+      "capacity": {"bools": 16, "ranges": 32, "int32s": 8, "times": 8, "entities": 8},
+      "owner": "player", "get": "GetPlayerNet{kind}", "set": "SetPlayerNet{kind}"
+    },
+    "SNDC_TITAN_SOUL": {
+      "capacity": {"bools": 8, "ranges": 16, "int32s": 2, "times": 8, "entities": 4},
+      "owner": "soul", "get": "GetTitanSoulNet{kind}", "set": "SetTitanSoulNet{kind}"
+    },
+    "SNDC_DEATH_BOX": {
+      "capacity": {"bools": 2, "ranges": 16, "int32s": 1, "times": 1, "entities": 1},
+      "owner": "box", "get": "GetNet{kind}", "set": "SetNet{kind}"
+    }
+  },
+  "types": {
+    "SNVT_BOOL": {"slots": {"bools": 1}, "script": "bool", "kind": "Bool", "callback": "bool"},
+    "SNVT_INT": {"slots": {"ranges": 1}, "script": "int", "kind": "Int", "callback": "int", "limits": [-512, 511]},
+    "SNVT_UNSIGNED_INT": {"slots": {"ranges": 1}, "script": "int", "kind": "Int", "callback": "int", "limits": [0, 1023]},
+    "SNVT_BIG_INT": {"slots": {"int32s": 1}, "script": "int", "kind": "Int", "callback": "int", "limits": [-2147483648, 2147483647]},
+    "SNVT_FLOAT_RANGE": {"slots": {"ranges": 1}, "script": "float", "kind": "Float", "callback": "float", "ranged": true},
+    "SNVT_FLOAT_RANGE_OVER_TIME": {"slots": {"ranges": 2, "times": 1}, "script": "float", "kind": "Float", "ranged": true, "overTime": "FloatOverTime", "callback": null},
+    "SNVT_TIME": {"slots": {"times": 1}, "script": "float", "kind": "Time", "callback": "time"},
+    "SNVT_ENTITY": {"slots": {"entities": 1}, "script": "entity", "kind": "Ent", "callback": "ent"}
+  },
+  "functions": {
+    "maxCount": 256,
+    "maxArgumentBytes": 241,
+    "maxTypeString": 1004,
+    "maxBytesTotal": 2048,
+    "typeStringPrefix": "void functionref(",
+    "typeStringSuffix": ")",
+    "arguments": {
+      "bool": {"bytes": 1},
+      "entity": {"bytes": 1},
+      "int": {"bytes": 9, "range": "int", "limits": [-2147483648, 2147483646]},
+      "float": {"bytes": 13, "range": "float", "bits": [1, 32]},
+      "vector": {"bytes": 13, "range": "float", "bits": [1, 32]}
+    },
+    "call": {"client": ["Remote_CallFunction_NonReplay", "Remote_CallFunction_Replay"], "ui": ["Remote_CallFunction_UI"]}
+  }
+}

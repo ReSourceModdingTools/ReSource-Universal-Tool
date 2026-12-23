@@ -1,0 +1,9 @@
+{
+  "format": "resource-plugin-info-v1",
+  "label": "ReSource CPU Debug (RSCPUD)",
+  "about": "Samples what the game threads are doing and writes a report, on request or when the game stops presenting frames. Use it to track down freezes and slow frames. Its panel opens inside ReSource Graphics Debug, which is installed with it when it is missing.",
+  "files": [
+    "RSCPUD.dll"
+  ],
+  "binaries": "foundation/runtime_diagnostics/build"
+}

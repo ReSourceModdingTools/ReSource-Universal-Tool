@@ -1,0 +1,22 @@
+{
+  "schema": "resource-rearmory-project-v1",
+  "weapon": "practice_pistol",
+  "source_profile": "new",
+  "imported_from": null,
+  "config": "config/practice_pistol.txt",
+  "folders": [
+    "config"
+  ],
+  "request": {
+    "schema": "resource-weapon-port-v1",
+    "namespace": "PracticePistol",
+    "weapon": "practice_pistol",
+    "source_scripts": [],
+    "init_functions": {
+      "SERVER": [],
+      "CLIENT": []
+    },
+    "asset_routes": {},
+    "asset_packages": []
+  }
+}

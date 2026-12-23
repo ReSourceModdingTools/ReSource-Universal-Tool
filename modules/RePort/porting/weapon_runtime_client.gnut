@@ -1,0 +1,28 @@
+void function @P@_ClientLoop(entity owner, entity equipped)
+{
+ owner.EndSignal("OnDestroy")
+ equipped.EndSignal("OnDestroy")
+ equipped.EndSignal(@CLIENT_SIGNAL@)
+@CLIENT_STATE@
+@CLIENT_TIMING@
+ while (IsValid(owner))
+ {
+  float now = Time()
+@CLIENT_ELAPSED@
+  entity weapon = owner.GetActiveWeapon(eActiveInventorySlot.mainHand)
+  entity model = owner.GetViewModelEntity()
+  if (weapon == equipped && IsValid(model))
+  {
+   bool visible = owner == GetLocalViewPlayer() && IsAlive(owner) && !owner.IsThirdPersonShoulderModeOn()
+@HEAT_READ@
+@WARNING_UPDATE@
+@EFFECT_UPDATE@
+@BINDING_UPDATE@
+  }
+  else
+  {
+@INACTIVE@
+  }
+  WaitFrame()
+ }
+}

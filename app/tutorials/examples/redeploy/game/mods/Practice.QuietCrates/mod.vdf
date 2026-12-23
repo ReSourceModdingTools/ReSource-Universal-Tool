@@ -1,0 +1,8 @@
+"Mod"
+{
+	"name" "Quiet Crates"
+	"id" "practice.quiet_crates"
+	"author" "RUT tutorials"
+	"version" "0.9.0"
+	"description" "Makes the practice crates quieter"
+}

@@ -1,0 +1,17 @@
+{
+ "id": "menu",
+ "label": "Menu",
+ "about": "A new full screen menu: layout file, script and registration",
+ "context": "UI",
+ "menuFile": "scripts/resource/ui/menus/@FILE@.menu",
+ "files": [
+  {"template": "menu.menu", "path": "scripts/resource/ui/menus/@FILE@.menu"},
+  {"template": "menu.gnut", "path": "scripts/vscripts/ui/ui_@FILE@.gnut", "script": true}
+ ],
+ "init": "@NAME@_Init",
+ "parts": [
+  {"option": "open_from", "template": "open_from.gnut", "call": "@NAME@_AddFooterEntry()"},
+  {"option": "dev_menu", "template": "dev_menu.gnut", "call": "AddUICallback_OnDevMenuLoaded( @NAME@_AddDevEntry )"}
+ ],
+ "note": "Open it from UI script with @NAME@_Open(), from CLIENT script with RunUIScript( \"@NAME@_Open\" ), or from the console with script_ui @NAME@_Open(). uiscript_reset loads the menu and its script again."
+}

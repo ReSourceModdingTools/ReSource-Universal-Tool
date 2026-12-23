@@ -1,0 +1,364 @@
+#define WIN32_LEAN_AND_MEAN
+#include <windows.h>
+#include <algorithm>
+#include <cctype>
+#include <stdexcept>
+#include <filesystem>
+#include <fstream>
+#include <iomanip>
+#include <map>
+#include <set>
+#include <sstream>
+#include <string>
+#include <string_view>
+#include <vector>
+
+namespace fs = std::filesystem;
+namespace
+{
+using CreateInterface = void *(*)(const char *, int *);
+struct Factory
+{
+    virtual void AddFactory(void *(*)(), const char *) const = 0;
+    virtual void *GetFactory(const char *) const = 0;
+    virtual const char *GetVersion() const = 0;
+};
+
+// Initial virtual slots of the DEVSDKBUILD IFileSystem interface, in SDK order.
+struct GameFileSystem
+{
+    virtual ~GameFileSystem() = default;
+    virtual bool Connect(CreateInterface) = 0;
+    virtual void Disconnect() = 0;
+    virtual void *QueryInterface(const char *) = 0;
+    virtual int Init() = 0;
+    virtual void Shutdown() = 0;
+    virtual const void *GetDependencies() = 0;
+    virtual void Reconnect(CreateInterface, const char *) = 0;
+    virtual bool IsSteam() const = 0;
+    virtual int MountSteamContent(int) = 0;
+    virtual bool InitFeatureFlags() = 0;
+    virtual bool InitFeatureFlags(const char *) = 0;
+    virtual void AddSearchPath(const char *, const char *, int) = 0;
+    virtual bool RemoveSearchPath(const char *, const char *) = 0;
+    virtual void RemoveAllSearchPaths() = 0;
+    virtual void RemoveSearchPaths(const char *) = 0;
+    virtual void MarkPathIDByRequestOnly(const char *, bool) = 0;
+    virtual const char *RelativePathToFullPath(const char *, const char *, char *, ptrdiff_t, int, int *) = 0;
+};
+
+constexpr int addToHead = 0;
+GameFileSystem *gameFiles = nullptr;
+fs::path gameRoot;
+std::vector<std::string> mounted;
+
+void log(std::string_view message)
+{
+    // One append stream for the plugin lifetime; mounting logs every override file.
+    static std::ofstream out;
+    if (!out.is_open())
+        out.open(gameRoot / "platform" / "ResourceCoreScriptOverrides.log", std::ios::app);
+    out << message << '\n';
+    out.flush();
+}
+
+std::string lower(std::string value)
+{
+    for (char &ch : value)
+        if (ch >= 'A' && ch <= 'Z')
+            ch = static_cast<char>(ch - 'A' + 'a');
+    return value;
+}
+
+bool isReparsePoint(const fs::path &path)
+{
+    const auto flags = GetFileAttributesW(path.c_str());
+    return flags == INVALID_FILE_ATTRIBUTES || (flags & FILE_ATTRIBUTE_REPARSE_POINT);
+}
+
+// Valve KeyValues: collect only the requested object's direct scalar metadata;
+// nested ConVars/settings remain owned by the SDK rather than flattening them.
+struct VdfToken
+{
+    std::string text;
+    bool brace = false;
+};
+std::vector<VdfToken> tokenizeVdf(std::istream &input)
+{
+    std::vector<VdfToken> tokens;
+    for (int c; (c = input.get()) != EOF;)
+    {
+        if (std::isspace(static_cast<unsigned char>(c)))
+            continue;
+        if (c == '/' && input.peek() == '/')
+        {
+            std::string ignored;
+            std::getline(input, ignored);
+            continue;
+        }
+        if (c == '{' || c == '}')
+        {
+            tokens.push_back({std::string(1, char(c)), true});
+            continue;
+        }
+        std::string value;
+        if (c == '"')
+        {
+            bool closed = false;
+            while ((c = input.get()) != EOF)
+            {
+                if (c == '"')
+                {
+                    closed = true;
+                    break;
+                }
+                if (c == '\\' && (input.peek() == '"' || input.peek() == '\\'))
+                    c = input.get();
+                value.push_back(char(c));
+            }
+            if (!closed)
+                throw std::runtime_error("Unterminated VDF string");
+        }
+        else
+        {
+            value.push_back(char(c));
+            while ((c = input.peek()) != EOF && !std::isspace(static_cast<unsigned char>(c)) && c != '{' && c != '}')
+                value.push_back(char(input.get()));
+        }
+        tokens.push_back({value, false});
+    }
+    return tokens;
+}
+std::map<std::string, std::string> readVdf(const fs::path &path, std::string_view expectedHeader)
+{
+    std::ifstream input(path);
+    if (!input)
+        return {};
+    // Skip a UTF-8 byte order mark written by common text editors.
+    char bom[3]{};
+    if (!input.read(bom, 3) || std::string_view(bom, 3) != "\xEF\xBB\xBF")
+    {
+        input.clear();
+        input.seekg(0);
+    }
+    auto tokens = tokenizeVdf(input);
+    if (tokens.size() < 3 || tokens[0].brace || lower(tokens[0].text) != expectedHeader || tokens[1].text != "{" ||
+        !tokens[1].brace)
+        return {};
+    std::map<std::string, std::string> entries;
+    size_t i = 2;
+    while (i < tokens.size())
+    {
+        if (tokens[i].brace)
+        {
+            if (tokens[i].text == "}" && i + 1 == tokens.size())
+                return entries;
+            return {};
+        }
+        auto key = lower(tokens[i++].text);
+        if (i == tokens.size())
+            return {};
+        if (!tokens[i].brace)
+        {
+            if (!entries.emplace(key, tokens[i++].text).second)
+                return {};
+        }
+        else
+        {
+            if (tokens[i++].text != "{")
+                return {};
+            unsigned depth = 1;
+            while (i < tokens.size() && depth)
+            {
+                if (tokens[i].brace)
+                    depth += tokens[i].text == "{" ? 1 : -1;
+                ++i;
+            }
+            if (depth)
+                return {};
+        }
+    }
+    return {};
+}
+
+bool isWithin(const fs::path &child, const fs::path &parent)
+{
+    auto item = child.begin();
+    for (auto part = parent.begin(); part != parent.end(); ++part, ++item)
+        if (item == child.end() || _wcsicmp(item->c_str(), part->c_str()) != 0)
+            return false;
+    return true;
+}
+
+std::vector<std::string> overrideFiles(const fs::path &root)
+{
+    if (isReparsePoint(root) || !fs::is_directory(root))
+        return {};
+    const auto canonicalRoot = fs::canonical(root);
+    const auto canonicalMods = fs::canonical(gameRoot / "mods");
+    if (!isWithin(canonicalRoot, canonicalMods) || canonicalRoot == canonicalMods)
+        return {};
+
+    std::vector<std::string> files;
+    for (const auto &entry : fs::recursive_directory_iterator(root))
+    {
+        if (isReparsePoint(entry.path()))
+            return {};
+        if (entry.is_directory())
+            continue;
+        if (!entry.is_regular_file())
+            return {};
+
+        const auto relative = entry.path().lexically_relative(root);
+        if (relative.empty() || relative.is_absolute() || relative.has_root_name() || relative.has_root_directory())
+            return {};
+        for (const auto &part : relative)
+            if (part.empty() || part == L"." || part == L"..")
+                return {};
+        const auto canonicalFile = fs::canonical(entry.path());
+        if (!isWithin(canonicalFile, canonicalRoot) || canonicalFile == canonicalRoot)
+            return {};
+        // The native GAME filesystem owns format interpretation. Every ordinary
+        // file in an explicit enabled-mod override root is eligible, including
+        // core scripts, manifests, native configs, UI resources and sidecars.
+        files.push_back(relative.generic_string());
+    }
+    std::sort(files.begin(), files.end());
+    return files;
+}
+
+void unmount()
+{
+    for (auto it = mounted.rbegin(); gameFiles && it != mounted.rend(); ++it)
+        gameFiles->RemoveSearchPath(it->c_str(), "GAME");
+    mounted.clear();
+}
+
+void mountEnabledMods()
+{
+    const auto mods = gameRoot / "mods";
+    const auto statuses = readVdf(mods / "mods.vdf", "modlist");
+    struct ModRoot
+    {
+        std::string id;
+        fs::path root;
+        int priority;
+    };
+    std::map<std::string, ModRoot> roots;
+    std::set<std::string> duplicateIds;
+    for (const auto &entry : fs::directory_iterator(mods))
+    {
+        if (!entry.is_directory() || isReparsePoint(entry.path()))
+            continue;
+        const auto root = entry.path() / "overrides";
+        if (!fs::is_directory(root))
+            continue;
+        const auto metadata = readVdf(entry.path() / "mod.vdf", "mod");
+        const auto id = metadata.find("id");
+        if (id == metadata.end())
+            continue;
+        const auto normalized = lower(id->second);
+        const auto status = statuses.find(normalized);
+        if (status == statuses.end() || status->second != "1")
+            continue;
+        int priority = 0;
+        const auto configured = metadata.find("overridepriority");
+        if (configured != metadata.end())
+        {
+            try
+            {
+                size_t used = 0;
+                priority = std::stoi(configured->second, &used);
+                if (used != configured->second.size())
+                    throw std::invalid_argument("priority");
+            }
+            catch (...)
+            {
+                log("Skipped invalid overridePriority: " + normalized);
+                continue;
+            }
+        }
+        if (!roots.emplace(normalized, ModRoot{normalized, root, priority}).second)
+            duplicateIds.insert(normalized);
+    }
+
+    std::vector<ModRoot> ordered;
+    for (const auto &[id, mod] : roots)
+        ordered.push_back(mod);
+    std::sort(ordered.begin(), ordered.end(), [](const ModRoot &a, const ModRoot &b) {
+        return a.priority != b.priority ? a.priority < b.priority : a.id < b.id;
+    });
+    std::map<std::string, std::string> claimed;
+    for (const auto &mod : ordered)
+    {
+        const auto &id = mod.id;
+        const auto &root = mod.root;
+        if (duplicateIds.contains(id))
+        {
+            log("Skipped duplicate mod ID: " + id);
+            continue;
+        }
+        const auto files = overrideFiles(root);
+        if (files.empty())
+        {
+            log("Skipped empty or invalid override directory: " + id);
+            continue;
+        }
+        mounted.push_back(root.string());
+        gameFiles->AddSearchPath(mounted.back().c_str(), "GAME", addToHead);
+        for (const auto &path : files)
+        {
+            const auto key = lower(path);
+            const auto previous = claimed.find(key);
+            if (previous != claimed.end())
+                log("Override conflict " + path + ": " + id + " (priority " + std::to_string(mod.priority) +
+                    ") wins over " + previous->second);
+            claimed[key] = id;
+            char resolved[4096]{};
+            const char *chosen =
+                gameFiles->RelativePathToFullPath(path.c_str(), "GAME", resolved, sizeof(resolved), 0, nullptr);
+            log(id + " " + path + " -> " + (chosen ? chosen : "<unresolved>"));
+        }
+    }
+}
+}
+
+extern "C" __declspec(dllexport) bool PluginInstance_OnLoad(const char *, const char *sdkName)
+{
+    try
+    {
+        wchar_t executable[32768]{};
+        const auto length = GetModuleFileNameW(nullptr, executable, static_cast<DWORD>(std::size(executable)));
+        if (!length || length == std::size(executable))
+            return false;
+        const auto filename = fs::path(executable).filename();
+        if (_wcsicmp(filename.c_str(), L"r5apex.exe") != 0 && _wcsicmp(filename.c_str(), L"r5apex_ds.exe") != 0)
+            return true;
+        gameRoot = fs::path(executable).parent_path();
+        const auto sdk = GetModuleHandleA(sdkName);
+        using GetFactory = Factory *(*)();
+        const auto getFactory = sdk ? reinterpret_cast<GetFactory>(GetProcAddress(sdk, "GetFactorySystem")) : nullptr;
+        const auto factory = getFactory ? getFactory() : nullptr;
+        if (!factory || std::string_view(factory->GetVersion()) != "VFactorySystem002")
+            return false;
+        gameFiles = static_cast<GameFileSystem *>(factory->GetFactory("VFileSystem017"));
+        if (!gameFiles)
+            return false;
+
+        log("Loading enabled mod native filesystem overrides");
+        mountEnabledMods();
+        return true;
+    }
+    catch (const std::exception &error)
+    {
+        log(error.what());
+        unmount();
+        return false;
+    }
+}
+
+extern "C" __declspec(dllexport) bool PluginInstance_OnUnload()
+{
+    unmount();
+    return true;
+}

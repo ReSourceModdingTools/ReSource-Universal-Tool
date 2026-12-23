@@ -1,0 +1,32 @@
+{
+  "name": "material/tutorial/plate.rpak",
+  "shaderType": "ptcu",
+  "glueFlags": "0x86",
+  "glueFlags2": "0x0",
+  "blendStates": [
+    "0xF0138086",
+    "0x138286",
+    "0xF0008286",
+    "0x0",
+    "0xF0138086",
+    "0x0",
+    "0x0",
+    "0x0"
+  ],
+  "blendStateMask": "0x7",
+  "depthStencilFlags": "0x7",
+  "rasterizerFlags": "0x2",
+  "uberBufferFlags": "0x4",
+  "features": "0x75C8DF6F",
+  "samplers": "0x1D02",
+  "surfaceProp": "default",
+  "surfaceProp2": "",
+  "shaderSet": "shaderset/tutorial/plate.rpak",
+  "$textures": {
+    "0": "texture/tutorial/plate_col.rpak",
+    "1": "texture/tutorial/plate_nml.rpak",
+    "2": "texture/tutorial/plate_gls.rpak",
+    "3": "texture/tutorial/plate_spc.rpak",
+    "4": "texture/tutorial/plate_ao.rpak"
+  }
+}

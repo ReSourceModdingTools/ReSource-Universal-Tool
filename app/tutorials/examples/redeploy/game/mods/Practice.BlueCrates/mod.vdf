@@ -1,0 +1,8 @@
+"Mod"
+{
+	"name" "Blue Crates"
+	"id" "practice.blue_crates"
+	"author" "RUT tutorials"
+	"version" "1.2.0"
+	"description" "Paints the practice crates blue"
+}

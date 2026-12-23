@@ -1,0 +1,70 @@
+{
+  "format": "rut-live-reload",
+  "note": "One row per kind of file. Another module adds its own row; no code changes.",
+  "paste": "Open the game console and paste the commands. They need a server with cheats or developer mode on.",
+  "kinds": [
+    {
+      "id": "aisettings",
+      "label": "NPC settings",
+      "folder": "scripts/aisettings",
+      "server": ["aisettings_reparse"],
+      "client": ["aisettings_reparse_client"],
+      "restart": "",
+      "note": "Whether NPCs already in the level change is not tested yet. Spawn a new one to be sure."
+    },
+    {
+      "id": "selector",
+      "label": "Behavior selectors",
+      "folder": "scripts/aibehavior",
+      "server": ["aisettings_reparse"],
+      "client": ["aisettings_reparse_client"],
+      "restart": "",
+      "note": "Whether NPCs already in the level change is not tested yet. Spawn a new one to be sure."
+    },
+    {
+      "id": "schedule",
+      "label": "Schedules",
+      "folder": "scripts/aibehavior",
+      "server": [],
+      "client": [],
+      "restart": "Restart the game to use this. Schedules load only when the game starts.",
+      "note": ""
+    },
+    {
+      "id": "weapon_files",
+      "label": "Weapon files and patterns",
+      "folder": "scripts/weapons",
+      "server": [],
+      "client": ["weapon_reparse"],
+      "restart": "",
+      "note": "Install the mod first: the game reads the installed files. Works for the player who hosts the game."
+    },
+    {
+      "id": "impact_tables",
+      "label": "Impact tables",
+      "folder": "scripts/impacts",
+      "server": [],
+      "client": ["fx_impact_reparse"],
+      "restart": "",
+      "note": "Install the mod first: the game reads the installed files."
+    },
+    {
+      "id": "damage_definitions",
+      "label": "Damage definitions",
+      "folder": "scripts/damage",
+      "server": ["damagedefs_reparse"],
+      "client": ["damagedefs_reparse_client"],
+      "restart": "",
+      "note": "Install the mod first: the game reads the installed files. These commands need a game started with -devsdk."
+    },
+    {
+      "id": "weapon_lists",
+      "label": "Status effects, ammo and damage flags",
+      "folder": "scripts",
+      "server": [],
+      "client": [],
+      "restart": "Restart the game to use this. No reload command is known for this file.",
+      "note": ""
+    }
+  ]
+}

@@ -1,0 +1,72 @@
+"""Refresh native conversion evidence after an explicitly authorized edit stage."""
+
+import hashlib
+import json
+from pathlib import Path
+import uuid
+from .binary import FormatError
+from .bundle import asset_path
+from .cache_lock import producer_lock
+from .rigs import parse_skeleton
+from .validation import validate_bundle
+
+
+def record_native_edits(directory, names, *, stage, details=None):
+    root = Path(directory).resolve()
+    names = set(names)
+    if not names or not isinstance(stage, str) or not stage:
+        raise FormatError('A named edit stage and exact edited asset paths are required')
+    key = hashlib.sha256(str(root).encode()).hexdigest()
+    with producer_lock(root, key):
+        path = root / 'conversion.json'
+        if path.stat().st_size > 16 * 1024**2:
+            raise FormatError('Conversion receipt exceeds the control-file limit')
+        receipt = json.loads(path.read_text(encoding='utf-8'))
+        if not names <= set(receipt['outputs']):
+            raise FormatError('Edited assets are absent from the native receipt')
+        refreshed = {}
+        for name, expected in receipt['outputs'].items():
+            asset_path(name)
+            target = root.joinpath(*name.split('/')).resolve()
+            if root not in target.parents:
+                raise FormatError('Native edit asset leaves the bundle')
+            raw = target.read_bytes()
+            current = {'size': len(raw), 'sha256': hashlib.sha256(raw).hexdigest()}
+            if name not in names and current != expected:
+                raise FormatError('An undeclared asset changed during native editing: ' + name)
+            if name in names:
+                if name.endswith(('.rmdl', '.rrig')):
+                    parse_skeleton(raw, 54)
+                elif (
+                    name.endswith('.rseq')
+                    and stage == 'effect-reference-relink'
+                    and isinstance(details, dict)
+                    and details.get('eventPolicy') == 'namespace-mapped-particle-events'
+                ):
+                    # The complete prospective bundle below resolves each sequence's
+                    # owning rig and parses the animation before publishing evidence.
+                    pass
+                else:
+                    raise FormatError('This edit stage does not permit the requested native asset kind')
+                refreshed[name] = current
+        receipt['outputs'].update(refreshed)
+        for job in receipt.get('jobs', {}).values():
+            for name, current in refreshed.items():
+                if name in job.get('outputs', {}):
+                    job['outputs'][name] = current
+        receipt.setdefault('edit_stages', []).append({'stage': stage, 'assets': sorted(names), 'details': details})
+        # Validate the prospective receipt against the edited files first.
+        # Failed native validation must not publish replacement evidence.
+        if receipt.get('target') == 'Apex ' + 'S3':
+            receipt['target'] = 'Apex Season 3'
+        validate_bundle(root, receipt=receipt)
+        encoded = (json.dumps(receipt, indent=2) + '\n').encode()
+        temporary = root / ('conversion-' + uuid.uuid4().hex + '.tmp')
+        try:
+            with temporary.open('xb') as stream:
+                stream.write(encoded)
+            temporary.replace(path)
+        finally:
+            if temporary.exists():
+                temporary.unlink()
+        return receipt

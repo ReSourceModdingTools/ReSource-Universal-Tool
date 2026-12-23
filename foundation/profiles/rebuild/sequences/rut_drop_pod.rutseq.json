@@ -1,0 +1,631 @@
+{
+ "format": "rut-sequence-v1",
+ "version": 1,
+ "name": "rut_drop_pod",
+ "title": "Drop pod arrival",
+ "notes": "A drop pod crashes in, throws its door off and 4 grunts climb out.",
+ "fps": 30.0,
+ "duration": 22.65,
+ "start": {
+  "mode": "init"
+ },
+ "loop": {
+  "gap": 22.65,
+  "trigger": "button"
+ },
+ "anchor": "rut_drop_pod",
+ "actors": [
+  {
+   "id": "fall",
+   "name": "Drop path",
+   "classname": "script_mover",
+   "origin": [
+    0,
+    0,
+    3000
+   ],
+   "angles": [
+    0,
+    0,
+    0
+   ]
+  },
+  {
+   "id": "pod",
+   "name": "Drop pod",
+   "classname": "prop_dynamic",
+   "model": "mdl/vehicle/droppod_fireteam/droppod_fireteam.rmdl",
+   "origin": [
+    0,
+    0,
+    3000
+   ],
+   "angles": [
+    0,
+    0,
+    0
+   ],
+   "parent": "fall"
+  },
+  {
+   "id": "door",
+   "name": "Pod door",
+   "classname": "prop_dynamic",
+   "model": "mdl/vehicle/droppod_fireteam/droppod_fireteam_door.rmdl",
+   "origin": [
+    0,
+    0,
+    3000
+   ],
+   "angles": [
+    0,
+    0,
+    0
+   ],
+   "parent": "pod",
+   "attachment": "HATCH"
+  },
+  {
+   "id": "door_path",
+   "name": "Door path",
+   "classname": "script_mover",
+   "origin": [
+    60,
+    0,
+    20
+   ],
+   "angles": [
+    0,
+    0,
+    0
+   ]
+  },
+  {
+   "id": "rider_a",
+   "name": "Grunt A",
+   "classname": "npc_soldier",
+   "model": "models/humans/grunts/imc_grunt_rifle.rmdl",
+   "aisettings": "npc_soldier",
+   "origin": [
+    0,
+    0,
+    0
+   ],
+   "angles": [
+    0,
+    0,
+    0
+   ],
+   "sequence_folders": [
+    "animseq\\ports\\tf2\\imc_grunt_rifle\\pete_reactions\\",
+    "animseq\\ports\\tf2\\imc_grunt_rifle\\pete_scripted_r1\\",
+    "animseq\\ports\\tf2\\imc_grunt_rifle\\pete_skits\\",
+    "animseq/humans/pete_r2/pete_scripted_r1/"
+   ],
+   "parent": "pod",
+   "attachment": "ATTACH",
+   "spawn_time": 5.2,
+   "despawn_time": 21.65,
+   "fallbacks": [
+    {
+     "model": "mdl/Humans/grunts/imc_grunt_lmg_corpse.rmdl",
+     "aisettings": "npc_soldier_infected",
+     "sequences": {
+      "pt_dp_exit_a": "pt_infected_lootbox_leap"
+     }
+    }
+   ]
+  },
+  {
+   "id": "rider_b",
+   "name": "Grunt B",
+   "classname": "npc_soldier",
+   "model": "models/humans/grunts/imc_grunt_rifle.rmdl",
+   "aisettings": "npc_soldier",
+   "origin": [
+    0,
+    0,
+    0
+   ],
+   "angles": [
+    0,
+    0,
+    0
+   ],
+   "sequence_folders": [
+    "animseq\\ports\\tf2\\imc_grunt_rifle\\pete_reactions\\",
+    "animseq\\ports\\tf2\\imc_grunt_rifle\\pete_scripted_r1\\",
+    "animseq\\ports\\tf2\\imc_grunt_rifle\\pete_skits\\",
+    "animseq/humans/pete_r2/pete_scripted_r1/"
+   ],
+   "parent": "pod",
+   "attachment": "ATTACH",
+   "spawn_time": 5.5,
+   "despawn_time": 21.65,
+   "fallbacks": [
+    {
+     "model": "mdl/Humans/grunts/imc_grunt_lmg_corpse.rmdl",
+     "aisettings": "npc_soldier_infected",
+     "sequences": {
+      "pt_dp_exit_b": "pt_infected_lootbox_rollout"
+     }
+    }
+   ]
+  },
+  {
+   "id": "rider_c",
+   "name": "Grunt C",
+   "classname": "npc_soldier",
+   "model": "models/humans/grunts/imc_grunt_rifle.rmdl",
+   "aisettings": "npc_soldier",
+   "origin": [
+    0,
+    0,
+    0
+   ],
+   "angles": [
+    0,
+    0,
+    0
+   ],
+   "sequence_folders": [
+    "animseq\\ports\\tf2\\imc_grunt_rifle\\pete_reactions\\",
+    "animseq\\ports\\tf2\\imc_grunt_rifle\\pete_scripted_r1\\",
+    "animseq\\ports\\tf2\\imc_grunt_rifle\\pete_skits\\",
+    "animseq/humans/pete_r2/pete_scripted_r1/"
+   ],
+   "parent": "pod",
+   "attachment": "ATTACH",
+   "spawn_time": 5.8,
+   "despawn_time": 21.65,
+   "fallbacks": [
+    {
+     "model": "mdl/Humans/grunts/imc_grunt_lmg_corpse.rmdl",
+     "aisettings": "npc_soldier_infected",
+     "sequences": {
+      "pt_dp_exit_c": "pt_infected_lootbox_creepy"
+     }
+    }
+   ]
+  },
+  {
+   "id": "rider_d",
+   "name": "Grunt D",
+   "classname": "npc_soldier",
+   "model": "models/humans/grunts/imc_grunt_rifle.rmdl",
+   "aisettings": "npc_soldier",
+   "origin": [
+    0,
+    0,
+    0
+   ],
+   "angles": [
+    0,
+    0,
+    0
+   ],
+   "sequence_folders": [
+    "animseq\\ports\\tf2\\imc_grunt_rifle\\pete_reactions\\",
+    "animseq\\ports\\tf2\\imc_grunt_rifle\\pete_scripted_r1\\",
+    "animseq\\ports\\tf2\\imc_grunt_rifle\\pete_skits\\",
+    "animseq/humans/pete_r2/pete_scripted_r1/"
+   ],
+   "parent": "pod",
+   "attachment": "ATTACH",
+   "spawn_time": 6.1,
+   "despawn_time": 21.65,
+   "fallbacks": [
+    {
+     "model": "mdl/Humans/grunts/imc_grunt_lmg_corpse.rmdl",
+     "aisettings": "npc_soldier_infected",
+     "sequences": {
+      "pt_dp_exit_d": "pt_infected_lootbox_inbox"
+     }
+    }
+   ]
+  }
+ ],
+ "tracks": [
+  {
+   "id": "fall_path",
+   "actor": "fall",
+   "clips": [
+    {
+     "id": "fall_move",
+     "type": "move",
+     "start": 0.0,
+     "length": 4.75,
+     "params": {
+      "target": [
+       0,
+       0,
+       0
+      ],
+      "accel": 4.75,
+      "decel": 0.0
+     }
+    }
+   ]
+  },
+  {
+   "id": "pod_steps",
+   "actor": "pod",
+   "clips": [
+    {
+     "id": "a_closed",
+     "type": "animation",
+     "start": 0,
+     "length": 0.0,
+     "params": {
+      "sequence": "idle"
+     }
+    },
+    {
+     "id": "b_still",
+     "type": "animation_rate",
+     "start": 0,
+     "length": 0.0,
+     "params": {
+      "rate": 0.0
+     }
+    },
+    {
+     "id": "hit",
+     "type": "impact",
+     "start": 4.75,
+     "length": 0.0,
+     "params": {
+      "table": "droppod_impact",
+      "origin": [
+       0,
+       0,
+       0
+      ]
+     }
+    },
+    {
+     "id": "hit_shake",
+     "type": "shake",
+     "start": 4.75,
+     "length": 1.25,
+     "params": {
+      "origin": [
+       0,
+       0,
+       0
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "id": "pod_sound",
+   "actor": "pod",
+   "clips": [
+    {
+     "id": "roar",
+     "type": "audio",
+     "start": 0.0,
+     "length": 20.1,
+     "params": {
+      "sound": "spectre_drop_pod"
+     }
+    }
+   ]
+  },
+  {
+   "id": "pod_steps_2",
+   "actor": "pod",
+   "clips": [
+    {
+     "id": "trail",
+     "type": "fx_attached",
+     "start": 0.0,
+     "length": 4.75,
+     "params": {
+      "effect": "droppod_trail",
+      "attach_type": "FX_PATTACH_ABSORIGIN_FOLLOW",
+      "attachment": 0,
+      "stop_at_end": true
+     }
+    }
+   ]
+  },
+  {
+   "id": "pod_steps_3",
+   "actor": "pod",
+   "clips": [
+    {
+     "id": "c_open",
+     "type": "animation",
+     "start": 4.95,
+     "length": 0.0,
+     "params": {
+      "sequence": "idle_door_open"
+     }
+    },
+    {
+     "id": "d_still",
+     "type": "animation_rate",
+     "start": 4.95,
+     "length": 0.0,
+     "params": {
+      "rate": 0.0
+     }
+    }
+   ]
+  },
+  {
+   "id": "door_steps",
+   "actor": "door",
+   "clips": [
+    {
+     "id": "a_free",
+     "type": "clear_parent",
+     "start": 4.95,
+     "length": 0.0
+    },
+    {
+     "id": "b_throw",
+     "type": "parent",
+     "start": 4.95,
+     "length": 0.0,
+     "params": {
+      "parent": "door_path"
+     }
+    },
+    {
+     "id": "door_pop",
+     "type": "audio",
+     "start": 4.95,
+     "length": 1,
+     "params": {
+      "sound": "droppod_door_open"
+     }
+    }
+   ]
+  },
+  {
+   "id": "door_steps_2",
+   "actor": "door",
+   "clips": [
+    {
+     "id": "door_hit",
+     "type": "audio",
+     "start": 5.85,
+     "length": 1,
+     "params": {
+      "sound": "metal_barrel_impacthard"
+     }
+    }
+   ]
+  },
+  {
+   "id": "door_moves",
+   "actor": "door_path",
+   "clips": [
+    {
+     "id": "up",
+     "type": "move",
+     "start": 5.0,
+     "length": 0.42,
+     "params": {
+      "target": [
+       230,
+       0,
+       130
+      ],
+      "accel": 0.0,
+      "decel": 0.2
+     }
+    },
+    {
+     "id": "down",
+     "type": "move",
+     "start": 5.42,
+     "length": 0.43,
+     "params": {
+      "target": [
+       420,
+       0,
+       16
+      ],
+      "accel": 0.2,
+      "decel": 0.0
+     }
+    }
+   ]
+  },
+  {
+   "id": "door_moves_2",
+   "actor": "door_path",
+   "clips": [
+    {
+     "id": "tip",
+     "type": "rotate",
+     "start": 5.0,
+     "length": 0.85,
+     "params": {
+      "angles": [
+       90,
+       0,
+       0
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "id": "exit_a",
+   "actor": "rider_a",
+   "clips": [
+    {
+     "id": "sense_a",
+     "type": "set_npc_flag",
+     "start": 5.2,
+     "length": 0.0,
+     "params": {
+      "flag": "NPC_DISABLE_SENSING",
+      "enabled": true
+     }
+    },
+    {
+     "id": "exit_a_anim",
+     "type": "animation_scripted",
+     "start": 5.2,
+     "length": 1.63,
+     "params": {
+      "sequence": "pt_dp_exit_a"
+     }
+    }
+   ]
+  },
+  {
+   "id": "exit_a_2",
+   "actor": "rider_a",
+   "clips": [
+    {
+     "id": "exit_a_free",
+     "type": "clear_parent",
+     "start": 5.21,
+     "length": 0.0
+    },
+    {
+     "id": "exit_a_feet",
+     "type": "plant_feet",
+     "start": 5.22,
+     "length": 0.0
+    }
+   ]
+  },
+  {
+   "id": "exit_b",
+   "actor": "rider_b",
+   "clips": [
+    {
+     "id": "sense_b",
+     "type": "set_npc_flag",
+     "start": 5.5,
+     "length": 0.0,
+     "params": {
+      "flag": "NPC_DISABLE_SENSING",
+      "enabled": true
+     }
+    },
+    {
+     "id": "exit_b_anim",
+     "type": "animation_scripted",
+     "start": 5.5,
+     "length": 2.07,
+     "params": {
+      "sequence": "pt_dp_exit_b"
+     }
+    }
+   ]
+  },
+  {
+   "id": "exit_b_2",
+   "actor": "rider_b",
+   "clips": [
+    {
+     "id": "exit_b_free",
+     "type": "clear_parent",
+     "start": 5.51,
+     "length": 0.0
+    },
+    {
+     "id": "exit_b_feet",
+     "type": "plant_feet",
+     "start": 5.52,
+     "length": 0.0
+    }
+   ]
+  },
+  {
+   "id": "exit_c",
+   "actor": "rider_c",
+   "clips": [
+    {
+     "id": "sense_c",
+     "type": "set_npc_flag",
+     "start": 5.8,
+     "length": 0.0,
+     "params": {
+      "flag": "NPC_DISABLE_SENSING",
+      "enabled": true
+     }
+    },
+    {
+     "id": "exit_c_anim",
+     "type": "animation_scripted",
+     "start": 5.8,
+     "length": 2.8,
+     "params": {
+      "sequence": "pt_dp_exit_c"
+     }
+    }
+   ]
+  },
+  {
+   "id": "exit_c_2",
+   "actor": "rider_c",
+   "clips": [
+    {
+     "id": "exit_c_free",
+     "type": "clear_parent",
+     "start": 5.81,
+     "length": 0.0
+    },
+    {
+     "id": "exit_c_feet",
+     "type": "plant_feet",
+     "start": 5.82,
+     "length": 0.0
+    }
+   ]
+  },
+  {
+   "id": "exit_d",
+   "actor": "rider_d",
+   "clips": [
+    {
+     "id": "sense_d",
+     "type": "set_npc_flag",
+     "start": 6.1,
+     "length": 0.0,
+     "params": {
+      "flag": "NPC_DISABLE_SENSING",
+      "enabled": true
+     }
+    },
+    {
+     "id": "exit_d_anim",
+     "type": "animation_scripted",
+     "start": 6.1,
+     "length": 2.67,
+     "params": {
+      "sequence": "pt_dp_exit_d"
+     }
+    }
+   ]
+  },
+  {
+   "id": "exit_d_2",
+   "actor": "rider_d",
+   "clips": [
+    {
+     "id": "exit_d_free",
+     "type": "clear_parent",
+     "start": 6.11,
+     "length": 0.0
+    },
+    {
+     "id": "exit_d_feet",
+     "type": "plant_feet",
+     "start": 6.12,
+     "length": 0.0
+    }
+   ]
+  }
+ ]
+}

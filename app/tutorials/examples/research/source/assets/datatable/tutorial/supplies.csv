@@ -1,0 +1,6 @@
+name,count,weight,fragile
+crate_small,4,1.5,false
+crate_large,2,3.0,false
+crate_glass,1,2.25,true
+barrel_blue,6,4.75,false
+string,int,float,bool

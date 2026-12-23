@@ -1,0 +1,79 @@
+{
+  "schema": "resource-rearmory-format-v1",
+  "about": "Weapon configuration and ReArmory project conventions read by rearmory.py and rearmory_cli.py (format reference: modules/rearmory/README.md). Stat formulas live in stat_profiles.json. Edit to target another KeyValues weapon layout, script language or project layout without code changes.",
+  "config": {
+    "root_block": "WeaponData",
+    "mods_block": "Mods",
+    "base_directive": "#base",
+    "display_name_key": "printname",
+    "suffix": ".txt",
+    "encoding": "utf-8",
+    "bom": "efbbbf"
+  },
+  "localization": {
+    "about": "Text of #tokens comes from the shared finder, formats/localization/language_sources.py.",
+    "token_prefix": "#"
+  },
+  "scripts": {
+    "suffixes": [
+      ".nut",
+      ".gnut"
+    ],
+    "function_pattern": "\\bfunction\\s+([A-Za-z_]\\w*)\\s*\\(",
+    "global_function_pattern": "\\bglobal\\s+function\\s+([A-Za-z_]\\w*)"
+  },
+  "project": {
+    "manifest_file": "rearmory.json",
+    "config_folder": "config",
+    "scripts_folder": "scripts",
+    "export_request_file": "export-request.json",
+    "weapon_name_pattern": "[A-Za-z_][A-Za-z0-9_]*",
+    "default_source_profile": "tf2",
+    "new_source_profile": "new",
+    "init_scopes": [
+      "SERVER",
+      "CLIENT"
+    ]
+  },
+  "write_guard": {
+    "installed_mod_markers": [
+      "mod.vdf"
+    ],
+    "game_install_folders": [
+      "platform",
+      "vpk"
+    ],
+    "game_install_files": [
+      "*.exe"
+    ],
+    "read_only_markers": [
+      "rearmory-sources.json"
+    ]
+  },
+  "packages": {
+    "about": "Weapon scripts inside directory VPKs. The directory tree names the entries and only those are read; compressed ones are decoded together by one RUT host process and kept in the cache per package state. This replaces the package notes under discovery, whose text is part of the key of the remembered file verdicts.",
+    "weapon_folders": [
+      "scripts/weapons",
+      "scripts"
+    ],
+    "weapon_folders_about": "Where the engine opens a weapon file: scripts/weapons/<name>.txt, then scripts/<name>.txt."
+  },
+  "discovery": {
+    "about": "Finding existing weapon files in any folder: every file whose content is a weapon configuration (any extension, any subfolder), and every entry of every directory VPK found there. Packages are read through the RUT host (list, export) into the cache; originals are never written.",
+    "binary_sniff_bytes": 4096,
+    "progress_interval_seconds": 0.2,
+    "progress_about": "How often a running workspace scan rewrites its progress file (rearmory workspace --progress); the GUI polls that file for the splash.",
+    "vpk_directory_magic": "3412aa55",
+    "mod_markers": [
+      "mod.vdf",
+      "mod.json"
+    ],
+    "cache_folder": "cache/rearmory/sources",
+    "cache_marker": "rearmory-sources.json",
+    "package_candidates": "Package entries are read when their extension is the format suffix or the extension of any weapon file found loose in the same scan.",
+    "steam_apps": [
+      1237970
+    ],
+    "steam_apps_about": "Steam app ids whose installs are searched automatically (found through RUT's Steam library lookup, modules/audio_authoring/reaudition_tf2.steam_install): 1237970 is TF|2."
+  }
+}

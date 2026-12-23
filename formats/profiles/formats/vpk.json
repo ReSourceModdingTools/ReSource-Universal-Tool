@@ -1,0 +1,9 @@
+{
+  "about": "VPK container facts read by formats/resource_kv/vpk_reader.py. Layout as in formats/vpk.cpp.",
+  "directory_magic": "3412aa55",
+  "respawn_version": 196610,
+  "header_bytes": {"1": 12, "2": 28, "196610": 16},
+  "directory_suffix": "_dir.vpk",
+  "contexts": ["client_", "server_"],
+  "decode_suffix": ".txt"
+}

@@ -1,0 +1,65 @@
+{
+  "schema": "resource-shader-feature-v1",
+  "id": "mask_threshold",
+  "label": "Threshold",
+  "category": "Mask",
+  "description": "Turns a value into a soft-edged mask.",
+  "params": [
+    {
+      "name": "threshold",
+      "type": "float",
+      "default": [
+        0.5
+      ],
+      "label": "Threshold",
+      "ui": "slider",
+      "min": [
+        0
+      ],
+      "max": [
+        1
+      ]
+    },
+    {
+      "name": "softness",
+      "type": "float",
+      "default": [
+        0.05
+      ],
+      "label": "Softness",
+      "ui": "slider",
+      "min": [
+        0
+      ],
+      "max": [
+        1
+      ]
+    },
+    {
+      "name": "invert",
+      "type": "bool",
+      "default": [
+        0
+      ],
+      "label": "Invert",
+      "ui": "toggle"
+    }
+  ],
+  "inputs": [
+    {
+      "name": "value",
+      "type": "float",
+      "default": [
+        0.5
+      ]
+    }
+  ],
+  "outputs": [
+    {
+      "name": "mask",
+      "type": "float"
+    }
+  ],
+  "textures": [],
+  "hlsl": "mask_threshold.hlsl"
+}

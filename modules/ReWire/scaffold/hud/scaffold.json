@@ -1,0 +1,17 @@
+{
+ "id": "hud",
+ "label": "HUD element",
+ "about": "A RUI drawn on the HUD: script that creates it, fills its arguments and removes it",
+ "context": "CLIENT",
+ "files": [
+  {"generate": "rui_bindings", "path": "scripts/vscripts/client/cl_@FILE@_rui.gnut", "script": true},
+  {"template": "hud.gnut", "path": "scripts/vscripts/client/cl_@FILE@.gnut", "script": true}
+ ],
+ "init": "@NAME@_Init",
+ "surfaces": {
+  "cockpit": {"about": "Hidden together with the HUD", "topology": "clGlobal.topoFullscreenHud", "drawGroup": "RUI_DRAW_HUD"},
+  "permanent": {"about": "On the HUD surface, stays when the HUD is hidden", "topology": "clGlobal.topoFullscreenHudPermanent", "drawGroup": "RUI_DRAW_HUD"},
+  "screen": {"about": "Flat on the screen, after post effects", "topology": "clGlobal.topoFullScreen", "drawGroup": "RUI_DRAW_POSTEFFECTS"}
+ },
+ "note": "It appears when a level starts. Other CLIENT script can call @NAME@_Show(), @NAME@_Hide() and @NAME@_GetRui()."
+}

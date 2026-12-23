@@ -1,0 +1,77 @@
+{
+  "schema": "resource-install-roles-v1",
+  "meaning": "Roles native_catalog assigns to files of a cataloged game installation. Rules are tried in order against the lowercase install-relative path (forward slashes); match is prefix, contains or exact. Add rows for other installs here, not in code.",
+  "default": "provenance-unverified",
+  "rules": [
+    {
+      "match": "contains",
+      "value": "northstar",
+      "role": "mod-addition"
+    },
+    {
+      "match": "prefix",
+      "value": "__installer/",
+      "role": "installer-support"
+    },
+    {
+      "match": "prefix",
+      "value": "support/",
+      "role": "installer-support"
+    },
+    {
+      "match": "prefix",
+      "value": "__overlay/",
+      "role": "overlay-provenance-unverified"
+    },
+    {
+      "match": "prefix",
+      "value": "bin/x64_dedi/",
+      "role": "dedicated-provenance-unverified"
+    },
+    {
+      "match": "prefix",
+      "value": "core/",
+      "role": "activation-runtime"
+    },
+    {
+      "match": "prefix",
+      "value": "r2/paks/",
+      "role": "ui-module-candidate"
+    },
+    {
+      "match": "prefix",
+      "value": "bin/x64_retail/",
+      "role": "retail-runtime-candidate"
+    },
+    {
+      "match": "exact",
+      "value": "titanfall2.exe",
+      "role": "retail-runtime-candidate"
+    },
+    {
+      "match": "exact",
+      "value": "titanfall2_trial.exe",
+      "role": "retail-runtime-candidate"
+    }
+  ],
+  "layout": {
+    "meaning": "Folders and assets of a game installation that the map editor reads: RPak package folders and extensions (relative to the install root), frontend VPK directories (searched in every folder above a package) and the engine's animated loading spinner inside them. Add entries for other installs here, not in code. sharedRpaks are packages every map loads alongside its own (newest patch of each).",
+    "rpakDirectories": [
+      "paks/Win64"
+    ],
+    "rpakExtensions": [
+      ".rpak"
+    ],
+    "frontendVpks": [
+      "vpk/englishclient_frontend.bsp.pak000_dir.vpk"
+    ],
+    "loadingSpinners": [
+      "materials/vgui/spinner.vtf"
+    ],
+    "sharedRpaks": [
+      "common",
+      "common_mp",
+      "common_early"
+    ]
+  }
+}

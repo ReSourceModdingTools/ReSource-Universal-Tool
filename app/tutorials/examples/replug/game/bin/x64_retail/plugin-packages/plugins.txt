@@ -1,0 +1,4 @@
+# Practice load order for the RePlug tutorial. The game loads these from top to bottom.
+Practice_Lantern.dll
+Practice_Compass.dll
+Practice_Notebook.dll

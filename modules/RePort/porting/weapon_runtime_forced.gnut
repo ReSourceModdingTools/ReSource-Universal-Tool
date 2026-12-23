@@ -1,0 +1,29 @@
+  entity owner = weapon.GetOwner()
+  if (ammo <= 0 && !weapon.IsInCustomActivity() && !weapon.IsReloading() && IsValid(owner) && owner.GetActiveWeapon(eActiveInventorySlot.mainHand) == weapon)
+  {
+   state.forced = true
+   weapon.StartCustomActivity(@ACTIVITY@, @FLAGS@)
+   float duration = weapon.GetCustomActivityDuration()
+   if (duration > 0.0)
+   {
+@FORCED_START@
+    float finished = Time() + duration
+    while (Time() < finished && weapon.IsInCustomActivity() && IsValid(owner) && owner.GetActiveWeapon(eActiveInventorySlot.mainHand) == weapon)
+    {
+@CHECKPOINT@
+     WaitFrame()
+    }
+    if (Time() >= finished && IsValid(owner) && owner.GetActiveWeapon(eActiveInventorySlot.mainHand) == weapon)
+    {
+@REFILL@
+    }
+   }
+   if (weapon.IsInCustomActivity())
+    weapon.StopCustomActivity()
+   state.forced = false
+   previous = weapon.GetWeaponPrimaryClipCount()
+   lastShot = Time()
+   lastTick = lastShot
+   credit = 0.0
+   continue
+  }

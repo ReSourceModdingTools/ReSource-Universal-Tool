@@ -1,0 +1,8 @@
+{
+  "format": "resource-plugin-info-v1",
+  "label": "RUI Scene Capture",
+  "about": "Shares the rendered 3D scene of a running game with ReInterface. Use it to preview RUIs against the live game. It works only when the game starts with -offline, or with -dev and -developer.",
+  "files": [
+    "ResourceRuiCapture.dll"
+  ]
+}

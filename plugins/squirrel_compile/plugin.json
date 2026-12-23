@@ -1,0 +1,8 @@
+{
+  "format": "resource-plugin-info-v1",
+  "label": "Squirrel Compile Host",
+  "about": "Lets ReWire compile scripts with the compiler of the game and report errors. It does nothing in normal play because it is active only when RUT starts the game for a compile.",
+  "files": [
+    "ResourceSquirrelCompile.dll"
+  ]
+}

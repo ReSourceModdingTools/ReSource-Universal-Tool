@@ -1,0 +1,1130 @@
+/* ReDeploy module: mods installed in the game (layout brand/module_layouts/redeploy_replug_style).
+   Every value comes from the worker (`redeploy scan --files [--verify]`, `history`, `install`, `enable`, `disable`,
+   `rollback`; universal_redeploy.py). Every label, column, filter, scope group, tone, colour, size and default pane
+   size comes from modules/ReDeploy/redeploy/redeploy-ui.json (sizes in pixels at UI scale 1, colours as #rrggbb or a theme
+   token name), reloaded on Rescan; a worker value the file does not name is shown as reported. Selection, filter,
+   tabs, pane sizes and the game folder override are view state; the override and pane sizes are kept in the
+   project values (redeploy/...). Mutations run in the worker, which checks that the game is closed and journals a
+   backup of each change. This file holds the state and the worker calls; redeploy_yard.inl draws the page.
+   redeploy_tf2.inl holds the offer to port the TF|2 content a mod needs (universal_tf2port.py). */
+namespace redeploy
+{
+using skit::member;
+using skit::num;
+using skit::parse_object;
+using skit::ready;
+using skit::Run;
+using skit::run;
+using skit::text_of;
+
+struct Row
+{
+    int group = -1; // >= 0: scope group heading; -1: file row
+    int file = -1;
+};
+enum class Running
+{
+    Unknown,
+    Yes,
+    No
+};
+/* A mod folder on its way into the game: the worker's dry run is shown first, then the same options install it. */
+struct Install
+{
+    bool open = false, replace = true, enable = true;
+    bool again = false;   // the plan is out of date (options, game folder or installed files changed)
+    bool declined = false; // install without the TF|2 content the mod needs
+    bool hasPlan = false; // plan holds the worker's answer, also when it refuses the install
+    std::string source, error;
+    std::deque<std::string> queue; // further dropped folders, installed one after another
+    J plan;
+    std::future<Run> job;
+};
+/* A cancellable worker run: `owner` holds its job object and its output while it runs. */
+struct Task
+{
+    std::shared_ptr<State> owner = std::make_shared<State>();
+    std::future<Run> job;
+    fs::path work; // removed once the run has ended, for a run that was given up
+    void stop()
+    {
+        if (HANDLE h = owner->job.load())
+            TerminateJobObject(h, 130);
+    }
+    ~Task()
+    {
+        while (job.valid() && job.wait_for(std::chrono::milliseconds(20)) != std::future_status::ready)
+            stop();
+    }
+};
+/* 1 mod whose list names TF|2 content. */
+struct Need
+{
+    std::string source, folder, id, title; // folder with the list, folder name in the game, mod id and shown name
+    std::string error, out, local;  // local: installed folder of the content made here
+    bool ported = false, placed = false;
+    J check, made; // answers of tf2port check and port
+};
+enum class Step
+{
+    None,
+    Checking,
+    Ready,
+    Porting,
+    Placing, // both installs, through redeploy install
+    Done,
+    Failed
+};
+/* 1 source file, or 1 pak that could not be read, as the page lists it. */
+struct OfferRow
+{
+    std::string label, tone, path, note;
+};
+struct Tally
+{
+    int needed = 0, present = 0, made = 0, missing = 0;         // assets
+    int can = 0, cannot = 0, bare = 0, models = 0, materials = 0; // source files; bare: models without collision
+};
+struct Offer
+{
+    Step step = Step::None;
+    std::vector<Need> needs;
+    size_t at = 0;
+    std::string key;     // what the checks were made for
+    std::string error;
+    std::string phase;   // the worker's step with its counts
+    int done = 0, total = 0;
+    bool enable = true;  // the local mod follows its mod
+    bool placing = false; // cmdJob installs needs[at]
+    bool replan = false; // check the plan again before the install
+    int tab = 0;
+    Tally tally;
+    std::vector<OfferRow> rows;
+    fs::path work;
+    std::unique_ptr<Task> task;
+};
+struct Ui
+{
+    J prof;
+    J tf2;               // modules/ReDeploy/profiles/tf2port/source-content.json
+    std::string tf2Root; // folder chosen by the user; empty: found by the worker
+    Offer offer;
+    std::set<std::string> needing, localContent; // installed folders with a TF|2 content list, and made from one
+    std::vector<std::unique_ptr<Task>> leaving; // given up, still ending
+    std::vector<std::future<void>> sweeps;      // working folders being removed
+    bool scanAgain = false;                     // scan once the running one is through
+    std::string profError;
+    J scan, hist;
+    bool hasScan = false, hasHist = false;
+    std::string scanError, histError, notice;
+    std::future<Run> scanJob, histJob, cmdJob;
+    std::string cmdText;
+    bool started = false, verify = false, capture = false, focusFilter = false, restored = false;
+    std::string game;     // folder override; empty: RUT settings
+    std::string selected; // mod folder
+    int filter = 0, tab = 0;
+    ui::ListView list;
+    char query[256]{};
+    int side = 0;            // right column tab
+    bool noFolder = false;   // the last scan failed because the folder is not a game folder
+    Install install;
+    bool installing = false; // cmdJob is the install of install.source
+    Running running = Running::Unknown;
+    std::future<bool> runJob;
+    double nextRunCheck = 0;
+    bool bayWas = false, revealBay = false;
+    float bayScroll = 0;       // deck scroll before the bay opened
+    std::string shownSelected; // selection the deck last scrolled to
+    unsigned long long scanRev = 0, rowsRev = ~0ull;
+    std::string rowsFor;
+    std::vector<Row> rows;
+    std::vector<std::string> groups;
+    std::vector<float> fits; // widths of the file columns sized from their content, at fitScale
+    float fitScale = 0;
+};
+Ui &view()
+{
+    static Ui u;
+    return u;
+}
+float sc()
+{
+    return ui::met().scale;
+}
+
+// ---------------------------------------------------------------- data file
+const V *pm(const char *a, const char *b = nullptr)
+{
+    const V *v = member(view().prof, a);
+    return b && v ? member(*v, b) : v;
+}
+std::string txt(const char *key)
+{
+    const V *v = pm("text", key);
+    return v && v->IsString() ? text_of(v) : std::string(key);
+}
+float lay(const char *key)
+{
+    return float(num(pm("layout", key)));
+}
+/* A layout size in screen pixels. */
+float px(const char *key)
+{
+    return std::round(lay(key) * sc());
+}
+/* "#rrggbb" or a theme token name. */
+ImU32 resolve(const std::string &c)
+{
+    const auto &t = ui::tok();
+    if (!c.empty() && c[0] == '#')
+        return hex(c);
+    const std::pair<const char *, ImU32> tokens[] = {
+        {"bg", t.bg},         {"panel", t.panel},     {"raised", t.raised},       {"hover", t.hover},
+        {"line", t.line},     {"text", t.text},       {"dim", t.dim},             {"faint", t.faint},
+        {"accent", t.accent}, {"on_accent", t.on_accent}, {"accent_soft", t.accent_soft}, {"ok", t.ok},
+        {"warn", t.warn},     {"err", t.err}};
+    for (const auto &[name, value] : tokens)
+        if (c == name)
+            return value;
+    return t.text;
+}
+ImU32 col(const char *key)
+{
+    return resolve(text_of(pm("colors", key)));
+}
+/* Tone colours from the data file: text (cells, legend), tagFill and tagText. */
+ImU32 tone_part(const std::string &tone, const char *part)
+{
+    const V *t = pm("tones");
+    const V *e = t && t->IsObject() && t->HasMember(tone.c_str()) ? &(*t)[tone.c_str()] : nullptr;
+    if (!e)
+        e = t && t->IsObject() && t->HasMember("neutral") ? &(*t)["neutral"] : nullptr;
+    return resolve(text_of(e ? member(*e, part) : nullptr));
+}
+std::string fmt(std::string t, std::initializer_list<std::pair<const char *, std::string>> vars)
+{
+    for (const auto &[k, v] : vars)
+    {
+        const std::string tag = std::string("{") + k + "}";
+        for (size_t at = 0; (at = t.find(tag, at)) != std::string::npos; at += v.size())
+            t.replace(at, tag.size(), v);
+    }
+    return t;
+}
+/* Entry of a data table keyed by a worker value: a string label or {"label", "tone", ...}. */
+const V *entry(const char *table, const std::string &key)
+{
+    const V *t = pm(table);
+    return t && t->IsObject() && t->HasMember(key.c_str()) ? &(*t)[key.c_str()] : nullptr;
+}
+std::string label_of(const char *table, const std::string &key)
+{
+    const V *e = entry(table, key);
+    if (e && e->IsString())
+        return text_of(e);
+    const V *l = e ? member(*e, "label") : nullptr;
+    return l && l->IsString() ? text_of(l) : key;
+}
+std::string tone_of(const char *table, const std::string &key)
+{
+    const V *e = entry(table, key);
+    const V *t = e ? member(*e, "tone") : nullptr;
+    return t && t->IsString() ? text_of(t) : std::string("neutral");
+}
+void load_profile(Ui &u)
+{
+    u.profError.clear();
+    try
+    {
+        J d;
+        d.Parse(read(root() / "modules/ReDeploy/redeploy/redeploy-ui.json").c_str());
+        if (d.HasParseError() || !d.IsObject())
+            throw Error("not a JSON object");
+        u.prof.Swap(d);
+    }
+    catch (const std::exception &e)
+    {
+        u.profError = e.what();
+        if (!u.prof.IsObject())
+            u.prof.SetObject();
+    }
+    J d;
+    std::error_code ec;
+    const auto source = root() / "modules/ReDeploy/profiles/tf2port/source-content.json";
+    if (fs::is_regular_file(source, ec))
+        d.Parse(read(source).c_str());
+    if (d.HasParseError() || !d.IsObject())
+        d.SetObject(); // without it no mod is recognised as needing content
+    u.tf2.Swap(d);
+}
+
+// ---------------------------------------------------------------- formatting
+std::string lower(std::string s)
+{
+    for (auto &c : s)
+        c = char(std::tolower(static_cast<unsigned char>(c)));
+    return s;
+}
+std::string number(double v, int decimals)
+{
+    char b[64];
+    std::snprintf(b, sizeof b, "%.*f", std::max(0, decimals), v);
+    return b;
+}
+std::string unit_name(int i)
+{
+    const V *units = pm("sizes", "units");
+    return units && units->IsArray() && i < int(units->Size()) ? text_of(&(*units)[i]) : std::string();
+}
+double size_base()
+{
+    return std::max(2.0, num(pm("sizes", "base"), 1024));
+}
+std::string size_text(double bytes)
+{
+    const V *units = pm("sizes", "units");
+    const int n = units && units->IsArray() ? int(units->Size()) : 1;
+    const double base = size_base();
+    int i = 0;
+    while (i + 1 < n && bytes >= base)
+    {
+        bytes /= base;
+        ++i;
+    }
+    return (i ? number(bytes, int(num(pm("sizes", "decimals")))) : number(bytes, 0)) + " " + unit_name(i);
+}
+/* Totals in one fixed unit (data file totalSize), so the per-platform lines compare at a glance. */
+std::string total_text(double bytes)
+{
+    const int unit = int(num(pm("totalSize", "unit")));
+    return number(bytes / std::pow(size_base(), unit), int(num(pm("totalSize", "decimals")))) + " " + unit_name(unit);
+}
+std::string shown_path(std::string p)
+{
+    const std::string sep = text_of(pm("pathSeparator"));
+    if (!sep.empty())
+        for (size_t at = 0; (at = p.find('/', at)) != std::string::npos; at += sep.size())
+            p.replace(at, 1, sep);
+    return p;
+}
+/* A folder below one of the data file's environment folders is shown as %NAME%\rest. */
+std::string collapse_vars(const std::string &path)
+{
+    if (const V *vars = pm("pathVariables"); vars && vars->IsArray())
+        for (const auto &v : vars->GetArray())
+        {
+            const auto name = text_of(&v);
+            std::wstring wide(32768, L'\0');
+            const auto n = GetEnvironmentVariableW(fs::u8path(name).wstring().c_str(), wide.data(), DWORD(wide.size()));
+            if (!n || n >= wide.size())
+                continue;
+            wide.resize(n);
+            const auto prefix = path_text(fs::path(wide), false);
+            if (prefix.size() < path.size() && lower(path.substr(0, prefix.size())) == lower(prefix) &&
+                (path[prefix.size()] == '\\' || path[prefix.size()] == '/'))
+                return "%" + name + "%" + path.substr(prefix.size());
+        }
+    return path;
+}
+/* The same short form for the other pages that show a game folder. */
+std::string folder_text(const std::string &path)
+{
+    if (!view().prof.IsObject())
+        load_profile(view());
+    return collapse_vars(path);
+}
+std::string join(const V *a, const std::string &sep = ", ")
+{
+    std::string out;
+    if (a && a->IsArray())
+        for (const auto &x : a->GetArray())
+            out += (out.empty() ? "" : sep) + (x.IsString() ? text_of(&x) : x.IsNumber() ? number(x.GetDouble(), 0) : "");
+    return out;
+}
+size_t count(const V *a)
+{
+    return a && a->IsArray() ? a->Size() : 0;
+}
+bool contains(const V *a, const std::string &s)
+{
+    if (a && a->IsArray())
+        for (const auto &x : a->GetArray())
+            if (x.IsString() && text_of(&x) == s)
+                return true;
+    return false;
+}
+
+// ---------------------------------------------------------------- worker
+std::string game_arg(Ui &u, State &s)
+{
+    return !u.game.empty() ? u.game : skit::game_root(s);
+}
+std::vector<std::string> with_game(Ui &u, State &s, std::vector<std::string> a)
+{
+    if (auto g = game_arg(u, s); !g.empty())
+        a.insert(a.end(), {"--game", g});
+    return a;
+}
+/* Worker result object, or an error text. */
+std::string result(const Run &r, J &d, const char *what)
+{
+    if (!r.error.empty())
+        return r.error;
+    if (!parse_object(d, r.out))
+        return std::string("redeploy ") + what + " returned no JSON (exit " + std::to_string(r.code) + ")";
+    if (const V *ok = member(d, "ok"); ok && ok->IsBool() && !ok->GetBool())
+    {
+        const V *e = member(d, "errors");
+        return e && e->IsArray() && e->Size() ? text_of(member((*e)[0], "message")) : std::string(what) + " failed";
+    }
+    return {};
+}
+void start_scan(Ui &u, State &s)
+{
+    if (u.scanJob.valid())
+        return;
+    load_profile(u);
+    std::vector<std::string> a{"redeploy", "scan", "--files"};
+    if (u.verify)
+        a.push_back("--verify");
+    u.scanJob = std::async(std::launch::async, [python = s.python, a = with_game(u, s, a)] { return run(python, a); });
+    if (!u.histJob.valid())
+        u.histJob = std::async(std::launch::async, [python = s.python, a = with_game(u, s, {"redeploy", "history"})] {
+            return run(python, a);
+        });
+}
+bool busy(const Ui &u)
+{
+    return u.cmdJob.valid();
+}
+/* Nothing can be changed now: a change is being written or the game runs. */
+bool locked(const Ui &u)
+{
+    return busy(u) || u.running == Running::Yes;
+}
+/* A folder that cannot be a game folder: unset, missing, or with neither a mods folder nor a program in it. */
+bool no_game_folder(const std::string &path)
+{
+    std::error_code ec;
+    const auto root = fs::u8path(path);
+    if (path.empty() || !fs::is_directory(root, ec))
+        return true;
+    if (fs::is_directory(root / "mods", ec))
+        return false;
+    for (fs::directory_iterator it(root, ec), end; !ec && it != end; it.increment(ec))
+        if (lower(path_text(it->path().extension(), false)) == ".exe")
+            return false;
+    return true;
+}
+void start_cmd(Ui &u, State &s, std::vector<std::string> a, std::string label)
+{
+    if (busy(u))
+        return;
+    u.cmdText = std::move(label);
+    u.notice.clear();
+    u.cmdJob = std::async(std::launch::async, [python = s.python, a = with_game(u, s, std::move(a))] {
+        return run(python, a);
+    });
+}
+const V *mods(const Ui &u)
+{
+    const V *m = u.hasScan ? member(u.scan, "mods") : nullptr;
+    return m && m->IsArray() ? m : nullptr;
+}
+const V *find_mod(const Ui &u, const std::string &folder)
+{
+    if (const V *m = mods(u))
+        for (const auto &x : m->GetArray())
+            if (text_of(member(x, "folder")) == folder)
+                return &x;
+    return nullptr;
+}
+/* The worker checks the source against the installed files and writes nothing. */
+void start_plan(Ui &u, State &s)
+{
+    auto &in = u.install;
+    in.hasPlan = false;
+    in.error.clear();
+    in.again = in.job.valid(); // one check at a time; the running one is stale and is repeated when it ends
+    if (!in.open || in.again)
+        return;
+    std::vector<std::string> a{"redeploy", "install", "--source", in.source, "--dry-run"};
+    if (in.replace)
+        a.push_back("--replace");
+    if (!in.enable)
+        a.push_back("--no-enable");
+    in.job = std::async(std::launch::async, [python = s.python, a = with_game(u, s, std::move(a))] { return run(python, a); });
+}
+void queue_install(Ui &u, State &s, const std::string &source)
+{
+    auto &in = u.install;
+    if (in.open || u.offer.step != Step::None)
+    {
+        if (source != in.source && std::find(in.queue.begin(), in.queue.end(), source) == in.queue.end())
+            in.queue.push_back(source);
+        return;
+    }
+    in.open = true;
+    in.declined = false;
+    in.source = source;
+    start_plan(u, s);
+}
+void offer_leave(Ui &u);
+/* Closes the shown plan and opens the next dropped folder, if there is one. */
+void next_install(Ui &u, State &s)
+{
+    auto &in = u.install;
+    offer_leave(u);
+    in.open = in.hasPlan = in.again = false;
+    in.error.clear();
+    if (in.queue.empty())
+        return;
+    const auto source = in.queue.front();
+    in.queue.pop_front();
+    queue_install(u, s, source);
+}
+void cancel_install(Ui &u, State &s)
+{
+    if (!u.installing)
+        next_install(u, s);
+}
+void start_install(Ui &u, State &s)
+{
+    auto &in = u.install;
+    if (busy(u) || !in.hasPlan || !in.error.empty())
+        return;
+    std::vector<std::string> a{"redeploy", "install", "--source", in.source};
+    if (in.replace)
+        a.push_back("--replace");
+    if (!in.enable)
+        a.push_back("--no-enable");
+    u.installing = true;
+    start_cmd(u, s, std::move(a),
+              fmt(txt("running"), {{"action", label_of("historyActions", "install")},
+                                   {"target", path_text(fs::u8path(in.source).filename(), false)}}));
+}
+#include "redeploy_tf2.inl"
+
+void poll_plan(Ui &u, State &s)
+{
+    auto &in = u.install;
+    if (!ready(in.job))
+        return;
+    const Run r = in.job.get();
+    if (!in.open)
+        return;
+    if (in.again)
+        return start_plan(u, s);
+    J d;
+    in.error = result(r, d, "install");
+    if (d.IsObject() && member(d, "mods")) // a refused plan still lists its mods and collisions
+    {
+        in.plan.Swap(d);
+        in.hasPlan = true;
+    }
+    if (in.hasPlan && in.error.empty())
+        offer_from_plan(u, s);
+}
+/* The game can start or close at any time; the worker checks again before each change. */
+void poll_running(Ui &u)
+{
+    if (ready(u.runJob))
+        u.running = u.runJob.get() ? Running::Yes : Running::No;
+    if (!u.hasScan || u.runJob.valid() || ImGui::GetTime() < u.nextRunCheck)
+        return;
+    u.nextRunCheck = ImGui::GetTime() + 2;
+    u.runJob = std::async(std::launch::async, [root = fs::u8path(text_of(member(u.scan, "game")))] {
+        std::error_code ec;
+        for (fs::directory_iterator it(root, ec), end; !ec && it != end; it.increment(ec))
+            if (lower(path_text(it->path().extension(), false)) == ".exe" && !game::running_games(it->path()).empty())
+                return true;
+        return false;
+    });
+}
+void poll(Ui &u, State &s)
+{
+    poll_plan(u, s);
+    poll_running(u);
+    if (ready(u.scanJob))
+    {
+        J d;
+        u.scanError = result(u.scanJob.get(), d, "scan");
+        if (u.scanError.empty())
+        {
+            u.scan.Swap(d);
+            u.hasScan = true;
+            u.noFolder = false;
+            ++u.scanRev;
+            mark_content(u);
+            const V *m = mods(u);
+            if (m && m->Size() && !find_mod(u, u.selected))
+                u.selected = text_of(member((*m)[0], "folder"));
+        }
+        else
+        {
+            u.hasScan = false;
+            u.noFolder = no_game_folder(game_arg(u, s));
+        }
+    }
+    if (ready(u.histJob))
+    {
+        J d;
+        u.histError = result(u.histJob.get(), d, "history");
+        u.hasHist = u.histError.empty();
+        if (u.hasHist)
+            u.hist.Swap(d);
+    }
+    poll_offer(u, s);
+    if (ready(u.cmdJob))
+    {
+        J d;
+        const auto error = result(u.cmdJob.get(), d, "change");
+        const bool installed = std::exchange(u.installing, false);
+        u.cmdText.clear();
+        if (error.empty())
+            RSR_TUT_EVENT("redeploy.changed");
+        if (offer_placed(u, s, d, error, installed))
+            return;
+        if (!error.empty())
+        {
+            u.notice = error;
+            if (installed)
+                start_plan(u, s); // shows what stops it now
+        }
+        else
+        {
+            if (installed)
+            {
+                if (const V *m = member(d, "mods"); count(m))
+                    u.selected = text_of(member((*m)[0], "folder"));
+                next_install(u, s);
+            }
+            else if (u.install.open)
+                start_plan(u, s);
+            u.notice = join(member(d, "warnings"), " ");
+            if (const V *c = member(d, "changed"); c && c->IsBool() && !c->GetBool())
+            {
+                const V *en = member(d, "enabled");
+                u.notice = fmt(txt("noChange"),
+                               {{"target", text_of(member(d, "id"))},
+                                {"state", lower(label_of("loadStates", en && en->IsBool() && en->GetBool()
+                                                                           ? "enabled"
+                                                                           : "disabled"))}});
+            }
+            start_scan(u, s);
+        }
+    }
+}
+
+// ---------------------------------------------------------------- derived per mod
+std::vector<const V *> involved(const Ui &u, const std::string &folder)
+{
+    std::vector<const V *> out;
+    if (const V *c = u.hasScan ? member(u.scan, "conflicts") : nullptr; c && c->IsArray())
+        for (const auto &x : c->GetArray())
+            if (contains(member(x, "mods"), folder))
+                out.push_back(&x);
+    return out;
+}
+double severity_rank(const V &c)
+{
+    const V *e = entry("severities", text_of(member(c, "severity")));
+    return num(e ? member(*e, "rank") : nullptr);
+}
+std::string severity_tone(const V &c)
+{
+    return tone_of("severities", text_of(member(c, "severity")));
+}
+/* Switch action of a load state (data file loadStates.<state>.action); empty: the mod cannot be switched. */
+std::string action_of(const std::string &state)
+{
+    const V *e = entry("loadStates", state);
+    return text_of(e ? member(*e, "action") : nullptr);
+}
+struct Tag
+{
+    std::string label, tone;
+};
+/* List tag: the load state when the mod does not load, else its worst conflict (named when its severity says so),
+   else the conflict count, else clean. */
+Tag mod_tag(const Ui &u, const V &mod)
+{
+    const auto state = text_of(member(mod, "load_state"));
+    if (state != "enabled")
+        return {label_of("loadStates", state), tone_of("loadStates", state)};
+    const auto list = involved(u, text_of(member(mod, "folder")));
+    if (list.empty())
+        return {txt("clean"), "ok"};
+    const V *worst = *std::max_element(list.begin(), list.end(),
+                                       [](const V *a, const V *b) { return severity_rank(*a) < severity_rank(*b); });
+    const V *sev = entry("severities", text_of(member(*worst, "severity")));
+    if (const V *named = sev ? member(*sev, "nameInList") : nullptr; named && named->IsBool() && named->GetBool())
+        return {label_of("conflictKinds", text_of(member(*worst, "kind"))), severity_tone(*worst)};
+    return {list.size() == 1 ? txt("conflictOne") : fmt(txt("conflictMany"), {{"n", std::to_string(list.size())}}),
+            severity_tone(*worst)};
+}
+std::string mod_title(const V &mod)
+{
+    auto id = text_of(member(mod, "id"));
+    return id.empty() ? text_of(member(mod, "folder")) : id;
+}
+struct Issue
+{
+    std::string kind, path, message;
+};
+std::vector<Issue> issues(const V &mod)
+{
+    std::vector<Issue> out;
+    if (const V *p = member(mod, "problems"); p && p->IsArray())
+        for (const auto &x : p->GetArray())
+            out.push_back({"problem", {}, text_of(&x)});
+    if (const V *p = member(mod, "issues"); p && p->IsArray())
+        for (const auto &x : p->GetArray())
+            out.push_back({text_of(member(x, "kind")), text_of(member(x, "path")), text_of(member(x, "message"))});
+    auto list = [&](const V *a, const char *kind) {
+        if (a && a->IsArray())
+            for (const auto &x : a->GetArray())
+                out.push_back({kind, text_of(&x), {}});
+    };
+    if (const V *l = member(mod, "localization"))
+        list(member(*l, "missing"), "missing_localization");
+    if (const V *l = member(mod, "scripts"))
+        list(member(*l, "missing"), "missing_script");
+    if (const V *l = member(mod, "ownership"))
+        list(member(*l, "declared_missing"), "declared_missing");
+    if (const V *paks = member(mod, "paks"); paks && paks->IsObject())
+        for (const auto &p : paks->GetObj())
+            if (const V *r = member(p.value, "residency"))
+                list(member(*r, "unknown_paks"), "unknown_pak_cost");
+    return out;
+}
+/* Who wins a file of this mod: the scope's load rule (data file loadsWhen), then the conflict naming the path. */
+std::pair<std::string, std::string> owner(const V &mod, const V &file, const std::vector<const V *> &conflicts)
+{
+    const auto scope = text_of(member(file, "scope"));
+    const auto state = text_of(member(mod, "load_state"));
+    if (const V *scopes = pm("scopes"); scopes && scopes->IsArray())
+        for (const auto &x : scopes->GetArray())
+            if (text_of(member(x, "key")) == scope)
+                if (const V *w = member(x, "loadsWhen"); w && w->IsArray() && !contains(w, state))
+                    return {txt("ownerNotLoaded"), "dim"};
+    const auto path = lower(text_of(member(file, "path")));
+    const auto self = text_of(member(mod, "folder"));
+    for (const V *c : conflicts)
+    {
+        const auto key = lower(text_of(member(*c, "key")));
+        /* Override conflicts are keyed below the overrides folder; the file row keeps it. */
+        if (key != path && (path.size() <= key.size() || path.compare(path.size() - key.size(), key.size(), key) != 0 ||
+                            path[path.size() - key.size() - 1] != '/'))
+            continue;
+        const V *w = member(*c, "winner");
+        if (!w || !w->IsString())
+            return {txt("ownerUnverified"), "dim"};
+        const auto winner = text_of(w);
+        return {winner == self ? txt("ownerSelf") : winner, winner == self ? "neutral" : severity_tone(*c)};
+    }
+    return {txt("ownerSelf"), "neutral"};
+}
+
+// ---------------------------------------------------------------- page state
+void set_game(Ui &u, State &s, const std::string &g)
+{
+    offer_leave(u); // made for the other game folder
+    u.game = g;
+    s.values["redeploy/game"] = g;
+    u.hasScan = u.hasHist = false;
+    u.running = Running::Unknown;
+    start_scan(u, s);
+    if (u.install.open)
+        start_plan(u, s);
+}
+void browse_game(Ui &u, State &s)
+{
+    if (auto g = pick(true); !g.empty())
+        set_game(u, s, g);
+}
+/* Folders dropped on the page are planned one after another; a dropped file is not a mod folder. */
+void take_drops(Ui &u, State &s)
+{
+    auto &dropped = s.dropped[ReDeployPage];
+    if (dropped.empty() || u.scanJob.valid())
+        return;
+    const auto paths = std::exchange(dropped, {});
+    if (!u.hasScan)
+    {
+        u.notice = txt("dropNoGame");
+        return;
+    }
+    for (const auto &p : paths)
+    {
+        std::error_code ec;
+        if (fs::is_directory(fs::u8path(p), ec))
+            queue_install(u, s, p);
+        else
+            u.notice = fmt(txt("dropNotFolder"), {{"path", path_text(fs::u8path(p).filename(), false)}});
+    }
+}
+bool visible(const Ui &u, const V &mod)
+{
+    const V *f = pm("filters");
+    if (f && f->IsArray() && u.filter < int(f->Size()))
+        if (const V *states = member((*f)[u.filter], "states");
+            count(states) && !contains(states, text_of(member(mod, "load_state"))))
+            return false;
+    if (!u.query[0])
+        return true;
+    const auto q = lower(u.query);
+    if (const V *fields = pm("filterFields"); fields && fields->IsArray())
+        for (const auto &k : fields->GetArray())
+            if (lower(text_of(member(mod, text_of(&k).c_str()))).find(q) != std::string::npos)
+                return true;
+    return false;
+}
+void toggle_mod(Ui &u, State &s, const V &mod)
+{
+    const auto action = action_of(text_of(member(mod, "load_state")));
+    if (action.empty() || locked(u))
+        return;
+    u.list.hold(text_of(member(mod, "folder")));
+    start_cmd(u, s, {"redeploy", action, "--mod", text_of(member(mod, "folder"))},
+              fmt(txt("running"), {{"action", label_of("historyActions", action)}, {"target", mod_title(mod)}}));
+}
+/* A mod's folder as shown: below the scan's mods folder. */
+std::string mod_path(const Ui &u, const std::string &folder)
+{
+    return fmt(txt("folderValue"), {{"mods", path_text(fs::u8path(text_of(member(u.scan, "mods_folder"))).filename(), false)},
+                                    {"sep", text_of(pm("pathSeparator"))},
+                                    {"folder", shown_path(folder)}});
+}
+std::string field_value(const Ui &u, const V &mod, const std::string &k, std::string &tone, bool &mono)
+{
+    const V *own = member(mod, "ownership");
+    if (k == "folder")
+    {
+        mono = true;
+        return mod_path(u, text_of(member(mod, "folder")));
+    }
+    if (k == "order")
+        return number(num(member(mod, "order")) + 1, 0);
+    if (k == "playlists")
+    {
+        auto v = join(member(mod, "playlist_filter"));
+        return v.empty() ? txt("playlistsAll") : v;
+    }
+    if (k == "convars")
+        return std::to_string(count(member(mod, "convars")));
+    if (k == "localization")
+    {
+        const V *l = member(mod, "localization");
+        const size_t n = count(l ? member(*l, "files") : nullptr), miss = count(l ? member(*l, "missing") : nullptr);
+        auto v = n == 1 ? txt("fileOne") : fmt(txt("fileMany"), {{"n", std::to_string(n)}});
+        if (miss)
+        {
+            tone = "warn";
+            v += fmt(txt("missingSuffix"), {{"n", std::to_string(miss)}});
+        }
+        return v;
+    }
+    if (k == "files")
+        return number(num(own ? member(*own, "files") : nullptr), 0);
+    if (k == "size")
+        return size_text(num(own ? member(*own, "bytes") : nullptr));
+    if (k == "hashes")
+    {
+        size_t verified = 0, declared = 0;
+        if (const V *f = member(mod, "files"); f && f->IsArray())
+            for (const auto &x : f->GetArray())
+            {
+                const auto st = text_of(member(x, "state"));
+                verified += st == "verified";
+                declared += !st.empty() && st != "undeclared";
+            }
+        const size_t modified = count(own ? member(*own, "modified") : nullptr);
+        if (!count(member(mod, "producers")))
+        {
+            tone = "dim";
+            return txt("hashesNone");
+        }
+        if (modified)
+        {
+            tone = tone_of("hashStates", "modified");
+            return fmt(txt("hashesModified"), {{"n", std::to_string(modified)}});
+        }
+        if (verified)
+        {
+            tone = tone_of("hashStates", "verified");
+            return fmt(txt("hashesVerified"), {{"n", std::to_string(verified)}});
+        }
+        tone = "dim";
+        return fmt(txt("hashesDeclared"), {{"n", std::to_string(declared)}});
+    }
+    /* Any other key is the mod.vdf field or scan value of that name. */
+    const V *v = member(mod, k.c_str());
+    if (v && v->IsArray())
+        return join(v);
+    if (v && v->IsNumber())
+        return number(v->GetDouble(), 0);
+    if (v && v->IsBool())
+        return txt(v->GetBool() ? "yes" : "no");
+    return text_of(v);
+}
+void build_rows(Ui &u, const V &mod)
+{
+    if (u.rowsRev == u.scanRev && u.rowsFor == u.selected)
+        return;
+    u.rowsRev = u.scanRev;
+    u.rowsFor = u.selected;
+    u.rows.clear();
+    u.groups.clear();
+    u.fits.clear();
+    const V *files = member(mod, "files");
+    if (!files || !files->IsArray())
+        return;
+    std::vector<std::string> keys;
+    if (const V *sc = pm("scopes"); sc && sc->IsArray())
+        for (const auto &x : sc->GetArray())
+        {
+            keys.push_back(text_of(member(x, "key")));
+            u.groups.push_back(text_of(member(x, "group")));
+        }
+    for (const auto &x : files->GetArray()) // scopes the data file does not name keep the worker's name
+        if (auto k = text_of(member(x, "scope")); std::find(keys.begin(), keys.end(), k) == keys.end())
+        {
+            keys.push_back(k);
+            u.groups.push_back(k);
+        }
+    for (int g = 0; g < int(keys.size()); ++g)
+    {
+        bool any = false;
+        for (int i = 0; i < int(files->Size()); ++i)
+            if (text_of(member((*files)[i], "scope")) == keys[g])
+            {
+                if (!any)
+                    u.rows.push_back({g, -1});
+                any = true;
+                u.rows.push_back({-1, i});
+            }
+    }
+}
+std::string scope_label(const std::string &k)
+{
+    if (const V *sc = pm("scopes"); sc && sc->IsArray())
+        for (const auto &x : sc->GetArray())
+            if (text_of(member(x, "key")) == k)
+                return text_of(member(x, "label"));
+    return k;
+}
+std::string contexts_of(const V *rows)
+{
+    std::vector<std::string> seen;
+    if (rows && rows->IsArray())
+        for (const auto &r : rows->GetArray())
+            if (auto c = text_of(member(r, "context")); std::find(seen.begin(), seen.end(), c) == seen.end())
+                seen.push_back(c);
+    std::string out;
+    for (const auto &c : seen)
+        out += (out.empty() ? "" : ", ") + label_of("contexts", c);
+    return out;
+}
+std::string history_when(const V &tx, bool rolledBack)
+{
+    const auto created = text_of(member(tx, "created")); // ISO yyyy-mm-ddThh:mm:ss
+    const auto tpos = created.find('T');
+    const auto date = created.substr(0, tpos);
+    const auto time = tpos == std::string::npos ? std::string() : created.substr(tpos + 1, 5);
+    std::string files;
+    if (const V *f = member(tx, "files"); f && f->IsArray())
+        for (const auto &x : f->GetArray())
+            files += (files.empty() ? "" : ", ") + shown_path(text_of(&x));
+    return fmt(txt(rolledBack ? "historyLineRolledBack" : "historyLine"), {{"date", date}, {"time", time}, {"files", files}});
+}
+void keys(Ui &u, State &s)
+{
+    if (!ImGui::IsWindowFocused(ImGuiFocusedFlags_RootAndChildWindows))
+        return;
+    if (ImGui::IsKeyPressed(ImGuiKey_F5, false) && !busy(u))
+        start_scan(u, s);
+    if (ImGui::IsKeyChordPressed(ImGuiMod_Ctrl | ImGuiKey_F))
+    {
+        rsr::keys::claim_chord(ImGuiMod_Ctrl | ImGuiKey_F);
+        u.focusFilter = true;
+    }
+}
+
+#include "redeploy_yard.inl"
+
+/* Tutorials (app/tutorials/tut_redeploy.cpp): what they wait on and what they may ask for. The practice game folder is
+   used without being stored as the user's choice; the folder in use before comes back when the tutorial ends. Mods are
+   only switched or rolled back by the user's own click. */
+struct TutorialFolder
+{
+    bool pending = false; // applied once no worker job reads the other folder any more
+    std::string game;
+};
+TutorialFolder &tutorial_folder()
+{
+    static TutorialFolder f;
+    return f;
+}
+void tutorial_keep(Ui &u)
+{
+    struct Kept
+    {
+        std::string game, selected, query;
+        int filter, tab, side;
+        bool verify;
+    };
+    Kept k{u.game, u.selected, u.query, u.filter, u.tab, u.side, u.verify};
+    ui::tutorial::on_exit([&u, k = std::move(k)] {
+        u.filter = k.filter;
+        u.tab = k.tab;
+        u.side = k.side;
+        u.query[k.query.copy(u.query, sizeof u.query - 1)] = 0;
+        u.list.held.clear();
+        auto &f = tutorial_folder();
+        if (!f.pending && !ui::tutorial::in_workspace(fs::u8path(u.game)))
+            return; // the user chose a folder of their own meanwhile
+        u.verify = k.verify;
+        u.selected = k.selected;
+        f = {true, k.game};
+    });
+}
+const V *tutorial_scan_mod(const Ui &u, const char *folder)
+{
+    return u.hasScan && ui::tutorial::in_workspace(fs::u8path(text_of(member(u.scan, "game")))) ? find_mod(u, folder)
+                                                                                                 : nullptr;
+}
+bool tutorial_can_roll_back(const Ui &u)
+{
+    if (const V *list = u.hasHist ? member(u.hist, "transactions") : nullptr; list && list->IsArray())
+        for (const auto &x : list->GetArray())
+            if (const V *can = member(x, "can_rollback"); can && can->IsBool() && can->GetBool())
+                return true;
+    return false;
+}
+void tutorial_hooks(Ui &u, State &s)
+{
+    auto &f = tutorial_folder();
+    if (const char *example = RSR_TUT_REQUEST("redeploy.load_example"))
+    {
+        tutorial_keep(u);
+        f = {true, path_text(ui::tutorial::example(example), false)};
+        u.filter = u.tab = u.side = 0;
+        u.query[0] = 0;
+        u.list.held.clear();
+        u.selected.clear();
+    }
+    if (f.pending && !u.scanJob.valid() && !u.histJob.valid() && !busy(u))
+    {
+        f.pending = false;
+        u.game = f.game;
+        u.hasScan = u.hasHist = false;
+        u.running = Running::Unknown;
+        u.install.queue.clear();
+        next_install(u, s); // a plan belongs to the folder it was made for
+        u.notice.clear();
+        start_scan(u, s);
+    }
+    if (const char *wanted = RSR_TUT_REQUEST("redeploy.show")) // "tab=0;side=history;filter=0;query=text;mod=folder"
+    {
+        tutorial_keep(u);
+        std::istringstream in(wanted);
+        for (std::string part; std::getline(in, part, ';');)
+        {
+            const auto at = part.find('=');
+            const auto name = part.substr(0, at), value = at == std::string::npos ? std::string() : part.substr(at + 1);
+            if (name == "tab")
+                u.tab = std::atoi(value.c_str());
+            else if (name == "side")
+            {
+                if (const V *tabs = pm("sideTabs"); tabs && tabs->IsArray())
+                    for (int i = 0; i < int(tabs->Size()); ++i)
+                        if (text_of(member((*tabs)[i], "key")) == value)
+                            u.side = i;
+            }
+            else if (name == "filter")
+                u.filter = std::atoi(value.c_str());
+            else if (name == "query")
+                u.query[value.copy(u.query, sizeof u.query - 1)] = 0;
+            else if (name == "mod")
+                u.selected = value;
+            u.list.held.clear();
+        }
+    }
+    RSR_TUT_STATE("redeploy.example_open", !f.pending && tutorial_scan_mod(u, "Practice.BigCrates"));
+    RSR_TUT_STATE("redeploy.idle", !f.pending && !u.scanJob.valid() && !u.histJob.valid() && !busy(u));
+    RSR_TUT_STATE("redeploy.quiet_on", [&] {
+        const V *m = tutorial_scan_mod(u, "Practice.QuietCrates");
+        return m && text_of(member(*m, "load_state")) == "enabled";
+    }());
+    RSR_TUT_STATE("redeploy.can_roll_back",
+                  tutorial_scan_mod(u, "Practice.BigCrates") && tutorial_can_roll_back(u));
+    RSR_TUT_STATE("redeploy.verified", u.verify && u.hasScan && !u.scanJob.valid());
+}
+void draw(State &s)
+{
+    auto &u = view();
+    if (!u.restored)
+    {
+        u.restored = true;
+        if (auto it = s.values.find("redeploy/game"); it != s.values.end())
+            u.game = it->second;
+        if (auto it = s.values.find("redeploy/tf2"); it != s.values.end())
+            u.tf2Root = it->second;
+    }
+    if (!u.started)
+    {
+        u.started = true;
+        start_scan(u, s);
+    }
+    poll(u, s);
+    tutorial_hooks(u, s);
+    take_drops(u, s);
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, {0, 0});
+    ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, {0, 0});
+    ImGui::BeginChild("redeploy-page", {0, 0}, 0, ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse);
+    keys(u, s);
+    yard::header(u, s);
+    const float statusH = px("statusHeight");
+    ImGui::BeginChild("##redeploy-body", {0, std::max(1.f, ImGui::GetContentRegionAvail().y - statusH)}, 0,
+                      ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse | ImGuiWindowFlags_NoBackground);
+    yard::page(u, s);
+    ImGui::EndChild();
+    yard::status_bar(u);
+    ImGui::EndChild();
+    ImGui::PopStyleVar(2);
+}
+bool loading()
+{
+    auto &u = view();
+    return u.scanJob.valid() || u.histJob.valid() || u.cmdJob.valid() || u.install.job.valid() ||
+           u.offer.task || !u.leaving.empty() || !u.sweeps.empty() || u.scanAgain;
+}
+/* --ui-capture only: scans the game folder named by RUT_REDEPLOY_CAPTURE_GAME (else the configured one) through
+   the real worker and marks the status bar as sample data. RUT_REDEPLOY_CAPTURE_VERIFY=1 hashes.
+   RUT_REDEPLOY_CAPTURE_SOURCE names a mod folder whose install plan, and TF|2 offer, is shown. */
+void capture_sample(State &s)
+{
+    auto &u = view();
+    u.capture = u.restored = u.started = true;
+    std::array<wchar_t, 32768> input{};
+    if (const auto n = GetEnvironmentVariableW(L"RUT_REDEPLOY_CAPTURE_GAME", input.data(), DWORD(input.size()));
+        n && n < input.size())
+        u.game = path_text(fs::path(input.data()), false);
+    u.verify = GetEnvironmentVariableW(L"RUT_REDEPLOY_CAPTURE_VERIFY", input.data(), DWORD(input.size())) > 0;
+    start_scan(u, s);
+    u.scanJob.wait();
+    u.histJob.wait();
+    poll(u, s);
+    if (const auto n = GetEnvironmentVariableW(L"RUT_REDEPLOY_CAPTURE_SOURCE", input.data(), DWORD(input.size()));
+        n && n < input.size())
+    {
+        queue_install(u, s, path_text(fs::path(input.data()), false));
+        while (u.install.job.valid() || u.offer.task)
+        {
+            (u.install.job.valid() ? u.install.job : u.offer.task->job).wait();
+            poll(u, s);
+        }
+    }
+}
+} // namespace redeploy

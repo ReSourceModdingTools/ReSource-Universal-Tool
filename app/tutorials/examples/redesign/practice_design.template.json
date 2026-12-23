@@ -1,0 +1,80 @@
+{
+  "schema": "resource-material-design-v1",
+  "flow": "material",
+  "package": "tutorial_pack",
+  "material": "tutorial/practice_plate",
+  "type": "ptcu",
+  "shader": {
+    "kind": "file",
+    "path": "{folder}/0xC81A227831DAE215.msw"
+  },
+  "state": {
+    "glueFlags": "0x86",
+    "glueFlags2": "0x0",
+    "blendStates": [
+      "0xF0138086",
+      "0x138286",
+      "0xF0008286",
+      "0x0",
+      "0xF0138086",
+      "0x0",
+      "0x0",
+      "0x0"
+    ],
+    "blendStateMask": "0x7",
+    "depthStencilFlags": "0x7",
+    "rasterizerFlags": "0x2",
+    "uberBufferFlags": "0x4",
+    "features": "0x75C8DF6F",
+    "samplers": "0x1D02",
+    "surfaceProp": "default",
+    "surfaceProp2": ""
+  },
+  "slots": [
+    {
+      "slot": 0,
+      "role": "albedo",
+      "enabled": true,
+      "source": {
+        "kind": "dds",
+        "path": "{folder}/tut_plate_col.dds"
+      }
+    },
+    {
+      "slot": 1,
+      "role": "normal",
+      "enabled": true,
+      "source": {
+        "kind": "dds",
+        "path": "{folder}/tut_plate_nml.dds"
+      }
+    },
+    {
+      "slot": 2,
+      "role": "gloss",
+      "enabled": true,
+      "source": {
+        "kind": "dds",
+        "path": "{folder}/tut_plate_gls.dds"
+      }
+    },
+    {
+      "slot": 3,
+      "role": "specular",
+      "enabled": true,
+      "source": {
+        "kind": "dds",
+        "path": "{folder}/tut_plate_spc.dds"
+      }
+    },
+    {
+      "slot": 4,
+      "role": "ao",
+      "enabled": true,
+      "source": {
+        "kind": "dds",
+        "path": "{folder}/tut_plate_ao.dds"
+      }
+    }
+  ]
+}

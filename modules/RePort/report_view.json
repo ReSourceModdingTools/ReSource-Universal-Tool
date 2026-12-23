@@ -1,0 +1,53 @@
+{
+  "_doc": "RePort pages. Pictures are never stored here: they are rendered from the installed games. game: where the source game keeps the models and materials the start page shows (file patterns below its install folder). versions: the game named for a model file version. picks: how the example models are chosen from that game, by skins times materials times triangles; the aspects are the length over height that fills the large picture and the card; the rig is the model with the most bones. models: the converter options the Models page lists first; the rest are under Options. stage: gate position and width as drawn at UI scale 1; pair_height is the height of a before or after picture, pair_wire the wireframe inside the gate against its width.",
+  "game": {
+    "label": "TF|2",
+    "packages": ["vpk/*common*_dir.vpk", "r2/paks/Win64/common*.rpak"]
+  },
+  "versions": {
+    "MDL v48": "Source",
+    "MDL v49": "Source",
+    "MDL v52": "Titanfall",
+    "MDL v53": "TF|2",
+    "RMDL v54": "Apex"
+  },
+  "picks": {
+    "hero_aspect": [2.6, 2.9],
+    "card_aspect": [2.0, 2.45]
+  },
+  "stage": {
+    "split_position": 0.53,
+    "split_width": 110,
+    "port_width": 150,
+    "blocked_position": 0.88,
+    "blocked_width": 70,
+    "surface_position": 0.5,
+    "surface_width": 120,
+    "pair_height": 0.86,
+    "pair_wire": 1.3,
+    "start_position": 0.69,
+    "start_width": 150,
+    "orbit_degrees_per_pixel": 0.4,
+    "zoom_step": 1.12,
+    "zoom": [0.5, 12]
+  },
+  "models": {
+    "essentials": [
+      {"title": "Convert", "section": "Inputs and output"},
+      {"title": "Animation and rig", "fields": ["rig_only"]},
+      {"title": "Physics and collision", "fields": ["omit_physics", "convert_physics", "preserve_compatible_physics"]}
+    ]
+  },
+  "start": {
+    "title": "Take it to Season 3",
+    "text": "Models, materials, textures, shaders and rigs from TF|2, Source and newer Apex go in. Season 3 assets come out, packed and checked.",
+    "cards": [
+      {"art": "model", "page": "packages", "title": "Models", "text": "TF|2, Source and newer Apex models become Season 3 models, skins included."},
+      {"art": "textures", "page": "materials", "title": "Materials and textures", "text": "VMT and TF|2 materials become MATL v15. Textures keep every mip."},
+      {"art": "shader", "page": "shaders", "title": "Shaders", "text": "Known TF|2 shaders become Season 3 shaders. See both side by side."},
+      {"art": "rig", "page": "models", "title": "Rigs and animation", "text": "Bring rigs and sequences back from newer seasons.", "choices": "modern_rig_season", "ranged": "Bring rigs and sequences back from Seasons {first} to {last}."},
+      {"art": "dependencies", "page": "packages", "title": "No missing files", "text": "See everything an asset uses, and locate what is not there."},
+      {"art": "checked", "page": "packages", "title": "Packed and checked", "text": "Drops duplicates, packs an RPAK, and reads every asset back."}
+    ]
+  }
+}

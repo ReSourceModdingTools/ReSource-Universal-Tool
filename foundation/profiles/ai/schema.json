@@ -1,0 +1,8097 @@
+{
+ "format": "rut-ai-schema",
+ "generator": "modules/ReBuild/ai_authoring/generate_schema.py",
+ "executable_sha256": "40e5bc721cd50341dfce0e7d32419f21d722d56ac2f46f00c83e08f4c1d3955f",
+ "settings": [
+  {
+   "name": "aggresiveCombatHealthChangeRateDiff",
+   "type": "float",
+   "default": "200.0",
+   "scope": [
+    "server",
+    "client"
+   ]
+  },
+  {
+   "name": "aggressiveCombatHealthSegmentPct",
+   "type": "float",
+   "default": "0.1",
+   "scope": [
+    "server",
+    "client"
+   ]
+  },
+  {
+   "name": "aggressiveCombatTotalHealthDiffPct",
+   "type": "float",
+   "default": "0.5",
+   "scope": [
+    "server",
+    "client"
+   ]
+  },
+  {
+   "name": "ai_passThroughThickness",
+   "type": "int",
+   "default": "32",
+   "scope": [
+    "server",
+    "client"
+   ]
+  },
+  {
+   "name": "AIClass",
+   "type": "string",
+   "default": "",
+   "size": 80,
+   "scope": [
+    "server",
+    "client"
+   ]
+  },
+  {
+   "name": "aiEnemy_immediateThreatDist",
+   "type": "float",
+   "default": "0",
+   "scope": [
+    "server",
+    "client"
+   ]
+  },
+  {
+   "name": "aiEnemy_priority",
+   "type": "int",
+   "default": "10",
+   "scope": [
+    "server",
+    "client"
+   ]
+  },
+  {
+   "name": "aiEnemy_usePriorityDist",
+   "type": "float",
+   "default": "1000",
+   "scope": [
+    "server",
+    "client"
+   ]
+  },
+  {
+   "name": "aimAngleBackward",
+   "type": "float",
+   "default": "120",
+   "scope": [
+    "server",
+    "client"
+   ]
+  },
+  {
+   "name": "aimAngleForward",
+   "type": "float",
+   "default": "60",
+   "scope": [
+    "server",
+    "client"
+   ]
+  },
+  {
+   "name": "aimAngularSpeed",
+   "type": "float",
+   "default": "20",
+   "scope": [
+    "server",
+    "client"
+   ]
+  },
+  {
+   "name": "aimassist_adspull_centerAttachmentName",
+   "type": "string",
+   "default": "",
+   "size": 80,
+   "scope": [
+    "server",
+    "client"
+   ]
+  },
+  {
+   "name": "aimassist_adspull_centerRadius",
+   "type": "float",
+   "default": "0",
+   "scope": [
+    "server",
+    "client"
+   ]
+  },
+  {
+   "name": "aimassist_adspull_headshotAttachmentName",
+   "type": "string",
+   "default": "",
+   "size": 80,
+   "scope": [
+    "server",
+    "client"
+   ]
+  },
+  {
+   "name": "aimassist_adspull_headshotRadius",
+   "type": "float",
+   "default": "0",
+   "scope": [
+    "server",
+    "client"
+   ]
+  },
+  {
+   "name": "aimassist_adspull_noPitchUp",
+   "type": "bool",
+   "default": "0",
+   "scope": [
+    "server",
+    "client"
+   ]
+  },
+  {
+   "name": "aimassist_bounds_override",
+   "type": "float",
+   "default": "-1.0",
+   "scope": [
+    "server",
+    "client"
+   ]
+  },
+  {
+   "name": "aimassist_use_short_inner_bounds",
+   "type": "bool",
+   "default": "0",
+   "scope": [
+    "server",
+    "client"
+   ]
+  },
+  {
+   "name": "aimConeCloseCos",
+   "type": "float",
+   "default": "0.9397",
+   "scope": [
+    "server"
+   ]
+  },
+  {
+   "name": "aimConeCos",
+   "type": "float",
+   "default": "0.9945",
+   "scope": [
+    "server"
+   ]
+  },
+  {
+   "name": "aimingPrecisionDecreaseRate",
+   "type": "float",
+   "default": "0.5",
+   "scope": [
+    "server",
+    "client"
+   ]
+  },
+  {
+   "name": "aimingPrecisionIncreaseRate",
+   "type": "float",
+   "default": "0.175",
+   "scope": [
+    "server",
+    "client"
+   ]
+  },
+  {
+   "name": "aimingPrecisionMax",
+   "type": "float",
+   "default": "1",
+   "scope": [
+    "server",
+    "client"
+   ]
+  },
+  {
+   "name": "aimingPrecisionMin",
+   "type": "float",
+   "default": "0",
+   "scope": [
+    "server",
+    "client"
+   ]
+  },
+  {
+   "name": "allowCower",
+   "type": "bool",
+   "default": "1",
+   "scope": [
+    "server"
+   ]
+  },
+  {
+   "name": "allowCrouchAnims",
+   "type": "bool",
+   "default": "1",
+   "scope": [
+    "server"
+   ]
+  },
+  {
+   "name": "allowCrouchCombat",
+   "type": "bool",
+   "default": "1",
+   "scope": [
+    "server"
+   ]
+  },
+  {
+   "name": "allowFlee",
+   "type": "bool",
+   "default": "0",
+   "scope": [
+    "server"
+   ]
+  },
+  {
+   "name": "allowInvestigate",
+   "type": "bool",
+   "default": "1",
+   "scope": [
+    "server"
+   ]
+  },
+  {
+   "name": "allowPatrol",
+   "type": "bool",
+   "default": "1",
+   "scope": [
+    "server"
+   ]
+  },
+  {
+   "name": "allowSignals",
+   "type": "bool",
+   "default": "0",
+   "scope": [
+    "server"
+   ]
+  },
+  {
+   "name": "allowTurn45Anims",
+   "type": "bool",
+   "default": "1",
+   "scope": [
+    "server"
+   ]
+  },
+  {
+   "name": "allowUseCover",
+   "type": "bool",
+   "default": "0",
+   "scope": [
+    "server"
+   ]
+  },
+  {
+   "name": "allowWalkAnims",
+   "type": "bool",
+   "default": "1",
+   "scope": [
+    "server"
+   ]
+  },
+  {
+   "name": "ArmorType",
+   "type": "string",
+   "default": "",
+   "size": 80,
+   "scope": [
+    "server",
+    "client"
+   ]
+  },
+  {
+   "name": "attackRunDist",
+   "type": "float",
+   "default": "0",
+   "scope": [
+    "server",
+    "client"
+   ]
+  },
+  {
+   "name": "attackRunHeight",
+   "type": "float",
+   "default": "0",
+   "scope": [
+    "server",
+    "client"
+   ]
+  },
+  {
+   "name": "BaseClass",
+   "type": "string",
+   "default": "",
+   "size": 80,
+   "scope": [
+    "server",
+    "client"
+   ]
+  },
+  {
+   "name": "BehaviorSelector",
+   "type": "string",
+   "default": "",
+   "size": 80,
+   "scope": [
+    "server",
+    "client"
+   ]
+  },
+  {
+   "name": "blockPeriod",
+   "type": "float",
+   "default": "0",
+   "scope": [
+    "server",
+    "client"
+   ]
+  },
+  {
+   "name": "BodyType",
+   "type": "string",
+   "default": "",
+   "size": 80,
+   "scope": [
+    "server",
+    "client"
+   ]
+  },
+  {
+   "name": "braceWhenDangerousAreaDisplacementFails",
+   "type": "bool",
+   "default": "0",
+   "scope": [
+    "server"
+   ]
+  },
+  {
+   "name": "breakOutOfPainDamageThreshold",
+   "type": "float",
+   "default": "0",
+   "scope": [
+    "server",
+    "client"
+   ]
+  },
+  {
+   "name": "canBeAlertedByEnemiesOutsideOfMaxDist",
+   "type": "bool",
+   "default": "1",
+   "scope": [
+    "server"
+   ]
+  },
+  {
+   "name": "canCloak",
+   "type": "bool",
+   "default": "0",
+   "scope": [
+    "server"
+   ]
+  },
+  {
+   "name": "chancetohit_spread_ontarget",
+   "type": "float",
+   "default": "0.0",
+   "scope": [
+    "server",
+    "client"
+   ]
+  },
+  {
+   "name": "chasecamDistanceMax",
+   "type": "float",
+   "default": "75",
+   "scope": [
+    "server",
+    "client"
+   ]
+  },
+  {
+   "name": "chasecamFoV",
+   "type": "float",
+   "default": "0",
+   "scope": [
+    "server",
+    "client"
+   ]
+  },
+  {
+   "name": "chasecamMaxOrbitDepth",
+   "type": "float",
+   "default": "20",
+   "scope": [
+    "server",
+    "client"
+   ]
+  },
+  {
+   "name": "chasecamMaxPitchUp",
+   "type": "float",
+   "default": "-45",
+   "scope": [
+    "server",
+    "client"
+   ]
+  },
+  {
+   "name": "chasecamOffsetForward",
+   "type": "float",
+   "default": "0",
+   "scope": [
+    "server",
+    "client"
+   ]
+  },
+  {
+   "name": "chasecamOffsetRight",
+   "type": "float",
+   "default": "18",
+   "scope": [
+    "server",
+    "client"
+   ]
+  },
+  {
+   "name": "chasecamOffsetUp",
+   "type": "float",
+   "default": "0",
+   "scope": [
+    "server",
+    "client"
+   ]
+  },
+  {
+   "name": "chaseOnlyReachable",
+   "type": "bool",
+   "default": "0",
+   "scope": [
+    "server",
+    "client"
+   ]
+  },
+  {
+   "name": "chaseStopDist",
+   "type": "float",
+   "default": "0",
+   "scope": [
+    "server",
+    "client"
+   ]
+  },
+  {
+   "name": "chaseStopDistHeavyArmor",
+   "type": "float",
+   "default": "0",
+   "scope": [
+    "server",
+    "client"
+   ]
+  },
+  {
+   "name": "chaseStopVerticalDist",
+   "type": "float",
+   "default": "0",
+   "scope": [
+    "server",
+    "client"
+   ]
+  },
+  {
+   "name": "chaseTryRunningDodgeWhenAimedAtMinDist",
+   "type": "float",
+   "default": "-1",
+   "scope": [
+    "server",
+    "client"
+   ]
+  },
+  {
+   "name": "circleStrafeAngleIncrement",
+   "type": "float",
+   "default": "45",
+   "scope": [
+    "server",
+    "client"
+   ]
+  },
+  {
+   "name": "circleStrafeDist",
+   "type": "float",
+   "default": "0",
+   "scope": [
+    "server",
+    "client"
+   ]
+  },
+  {
+   "name": "closestToCameraSound",
+   "type": "string",
+   "default": "",
+   "size": 80,
+   "scope": [
+    "server",
+    "client"
+   ]
+  },
+  {
+   "name": "collideWithPlayer",
+   "type": "bool",
+   "default": "0",
+   "scope": [
+    "server",
+    "client"
+   ]
+  },
+  {
+   "name": "crouchCombatDistInner",
+   "type": "float",
+   "default": "400",
+   "scope": [
+    "server"
+   ]
+  },
+  {
+   "name": "crouchCombatDistOuter",
+   "type": "float",
+   "default": "500",
+   "scope": [
+    "server"
+   ]
+  },
+  {
+   "name": "decloakOnShoot",
+   "type": "bool",
+   "default": "0",
+   "scope": [
+    "server"
+   ]
+  },
+  {
+   "name": "DefaultModelName",
+   "type": "string",
+   "default": "",
+   "size": 80,
+   "scope": [
+    "server",
+    "client"
+   ]
+  },
+  {
+   "name": "DefaultModelName_IMC",
+   "type": "string",
+   "default": "",
+   "size": 80,
+   "scope": [
+    "server",
+    "client"
+   ]
+  },
+  {
+   "name": "DefaultModelName_MIL",
+   "type": "string",
+   "default": "",
+   "size": 80,
+   "scope": [
+    "server",
+    "client"
+   ]
+  },
+  {
+   "name": "defaultWeapon",
+   "type": "string",
+   "default": "",
+   "size": 80,
+   "scope": [
+    "server",
+    "client"
+   ]
+  },
+  {
+   "name": "difficultTraverseFlags",
+   "type": "int",
+   "default": "0",
+   "scope": [
+    "server"
+   ]
+  },
+  {
+   "name": "discardAbsentEnemyDuration",
+   "type": "float",
+   "default": "60",
+   "scope": [
+    "server"
+   ]
+  },
+  {
+   "name": "dodgeBackwardThreshold",
+   "type": "float",
+   "default": "0",
+   "scope": [
+    "server",
+    "client"
+   ]
+  },
+  {
+   "name": "dodgeForwardThreshold",
+   "type": "float",
+   "default": "0",
+   "scope": [
+    "server",
+    "client"
+   ]
+  },
+  {
+   "name": "dodgeImpactTable",
+   "type": "string",
+   "default": "",
+   "size": 80,
+   "scope": [
+    "server",
+    "client"
+   ]
+  },
+  {
+   "name": "dodgePeriod",
+   "type": "float",
+   "default": "0",
+   "scope": [
+    "server",
+    "client"
+   ]
+  },
+  {
+   "name": "enemyAimAtMeWidth",
+   "type": "float",
+   "default": "0",
+   "scope": [
+    "server",
+    "client"
+   ]
+  },
+  {
+   "name": "enemyAimAtMeWidthHeavyArmor",
+   "type": "float",
+   "default": "0",
+   "scope": [
+    "server",
+    "client"
+   ]
+  },
+  {
+   "name": "eSmartAmmoLockType",
+   "type": "string",
+   "default": "small",
+   "size": 80,
+   "scope": [
+    "server",
+    "client"
+   ]
+  },
+  {
+   "name": "evasiveCombatHealthChangeRateDiff",
+   "type": "float",
+   "default": "-200.0",
+   "scope": [
+    "server",
+    "client"
+   ]
+  },
+  {
+   "name": "evasiveCombatHealthSegmentPct",
+   "type": "float",
+   "default": "0",
+   "scope": [
+    "server",
+    "client"
+   ]
+  },
+  {
+   "name": "evasiveCombatShieldPct",
+   "type": "float",
+   "default": "1",
+   "scope": [
+    "server",
+    "client"
+   ]
+  },
+  {
+   "name": "evasiveCombatTotalHealthDiffPct",
+   "type": "float",
+   "default": "0",
+   "scope": [
+    "server",
+    "client"
+   ]
+  },
+  {
+   "name": "eyeOffsetOverride",
+   "type": "vector",
+   "default": "",
+   "scope": [
+    "server"
+   ]
+  },
+  {
+   "name": "eyeOffsetOverride_enabled",
+   "type": "bool",
+   "default": "0",
+   "scope": [
+    "server"
+   ]
+  },
+  {
+   "name": "faceEnemyAnticipateMovementDeltaTime",
+   "type": "float",
+   "default": "1.5",
+   "scope": [
+    "server",
+    "client"
+   ]
+  },
+  {
+   "name": "faceEnemyStrictToleranceAngle",
+   "type": "float",
+   "default": "10",
+   "scope": [
+    "server",
+    "client"
+   ]
+  },
+  {
+   "name": "faceEnemyToleranceAngle",
+   "type": "float",
+   "default": "60",
+   "scope": [
+    "server",
+    "client"
+   ]
+  },
+  {
+   "name": "faceEnemyWhileMovingDist",
+   "type": "float",
+   "default": "2048",
+   "scope": [
+    "server",
+    "client"
+   ]
+  },
+  {
+   "name": "faceEnemyWhileMovingDuration",
+   "type": "float",
+   "default": "1",
+   "scope": [
+    "server",
+    "client"
+   ]
+  },
+  {
+   "name": "fallDeathHeight",
+   "type": "float",
+   "default": "0",
+   "scope": [
+    "server",
+    "client"
+   ]
+  },
+  {
+   "name": "flyingDodgeDist",
+   "type": "float",
+   "default": "0",
+   "scope": [
+    "server",
+    "client"
+   ]
+  },
+  {
+   "name": "flyingStoppingTime",
+   "type": "float",
+   "default": "1.5",
+   "scope": [
+    "server"
+   ]
+  },
+  {
+   "name": "footstep_type",
+   "type": "string",
+   "default": "",
+   "size": 80,
+   "scope": [
+    "server",
+    "client"
+   ]
+  },
+  {
+   "name": "footstepImpactTable",
+   "type": "string",
+   "default": "",
+   "size": 80,
+   "scope": [
+    "server",
+    "client"
+   ]
+  },
+  {
+   "name": "footstepSprintSpeedThreshold",
+   "type": "float",
+   "default": "100",
+   "scope": [
+    "server",
+    "client"
+   ]
+  },
+  {
+   "name": "FOV_Alert_Far_Horz",
+   "type": "float",
+   "default": "60",
+   "scope": [
+    "server",
+    "client"
+   ]
+  },
+  {
+   "name": "FOV_Alert_Far_Vert",
+   "type": "float",
+   "default": "60",
+   "scope": [
+    "server",
+    "client"
+   ]
+  },
+  {
+   "name": "FOV_Alert_Near_Horz",
+   "type": "float",
+   "default": "130",
+   "scope": [
+    "server",
+    "client"
+   ]
+  },
+  {
+   "name": "FOV_Alert_Near_Vert",
+   "type": "float",
+   "default": "180",
+   "scope": [
+    "server",
+    "client"
+   ]
+  },
+  {
+   "name": "FOV_Combat_Far_Horz",
+   "type": "float",
+   "default": "60",
+   "scope": [
+    "server",
+    "client"
+   ]
+  },
+  {
+   "name": "FOV_Combat_Far_Vert",
+   "type": "float",
+   "default": "60",
+   "scope": [
+    "server",
+    "client"
+   ]
+  },
+  {
+   "name": "FOV_Combat_Near_Horz",
+   "type": "float",
+   "default": "130",
+   "scope": [
+    "server",
+    "client"
+   ]
+  },
+  {
+   "name": "FOV_Combat_Near_Vert",
+   "type": "float",
+   "default": "180",
+   "scope": [
+    "server",
+    "client"
+   ]
+  },
+  {
+   "name": "FOV_Far_Dist",
+   "type": "float",
+   "default": "2000",
+   "scope": [
+    "server",
+    "client"
+   ]
+  },
+  {
+   "name": "FOV_Idle_Far_Horz",
+   "type": "float",
+   "default": "60",
+   "scope": [
+    "server",
+    "client"
+   ]
+  },
+  {
+   "name": "FOV_Idle_Far_Vert",
+   "type": "float",
+   "default": "60",
+   "scope": [
+    "server",
+    "client"
+   ]
+  },
+  {
+   "name": "FOV_Idle_Near_Horz",
+   "type": "float",
+   "default": "130",
+   "scope": [
+    "server",
+    "client"
+   ]
+  },
+  {
+   "name": "FOV_Idle_Near_Vert",
+   "type": "float",
+   "default": "180",
+   "scope": [
+    "server",
+    "client"
+   ]
+  },
+  {
+   "name": "FOV_Near_Dist",
+   "type": "float",
+   "default": "150",
+   "scope": [
+    "server",
+    "client"
+   ]
+  },
+  {
+   "name": "FOV_Vert_Offset",
+   "type": "float",
+   "default": "0",
+   "scope": [
+    "server",
+    "client"
+   ]
+  },
+  {
+   "name": "fx1",
+   "type": "string",
+   "default": "",
+   "size": 80,
+   "scope": [
+    "server",
+    "client"
+   ]
+  },
+  {
+   "name": "fx2",
+   "type": "string",
+   "default": "",
+   "size": 80,
+   "scope": [
+    "server",
+    "client"
+   ]
+  },
+  {
+   "name": "fxParam1",
+   "type": "float",
+   "default": "0",
+   "scope": [
+    "server",
+    "client"
+   ]
+  },
+  {
+   "name": "fxParam2",
+   "type": "float",
+   "default": "0",
+   "scope": [
+    "server",
+    "client"
+   ]
+  },
+  {
+   "name": "gibAngularSpeed",
+   "type": "float",
+   "default": "30",
+   "scope": [
+    "server",
+    "client"
+   ]
+  },
+  {
+   "name": "gibAttachment0",
+   "type": "string",
+   "default": "",
+   "size": 80,
+   "scope": [
+    "server",
+    "client"
+   ]
+  },
+  {
+   "name": "gibAttachment1",
+   "type": "string",
+   "default": "",
+   "size": 80,
+   "scope": [
+    "server",
+    "client"
+   ]
+  },
+  {
+   "name": "gibAttachment2",
+   "type": "string",
+   "default": "",
+   "size": 80,
+   "scope": [
+    "server",
+    "client"
+   ]
+  },
+  {
+   "name": "gibAttachment3",
+   "type": "string",
+   "default": "",
+   "size": 80,
+   "scope": [
+    "server",
+    "client"
+   ]
+  },
+  {
+   "name": "gibAttachment4",
+   "type": "string",
+   "default": "",
+   "size": 80,
+   "scope": [
+    "server",
+    "client"
+   ]
+  },
+  {
+   "name": "gibAttachmentIdx[0]",
+   "type": "int",
+   "default": "-1",
+   "scope": [
+    "server",
+    "client"
+   ]
+  },
+  {
+   "name": "gibAttachmentIdx[1]",
+   "type": "int",
+   "default": "-1",
+   "scope": [
+    "server",
+    "client"
+   ]
+  },
+  {
+   "name": "gibAttachmentIdx[2]",
+   "type": "int",
+   "default": "-1",
+   "scope": [
+    "server",
+    "client"
+   ]
+  },
+  {
+   "name": "gibAttachmentIdx[3]",
+   "type": "int",
+   "default": "-1",
+   "scope": [
+    "server",
+    "client"
+   ]
+  },
+  {
+   "name": "gibAttachmentIdx[4]",
+   "type": "int",
+   "default": "-1",
+   "scope": [
+    "server",
+    "client"
+   ]
+  },
+  {
+   "name": "gibFX",
+   "type": "string",
+   "default": "",
+   "size": 80,
+   "scope": [
+    "server",
+    "client"
+   ]
+  },
+  {
+   "name": "gibMaxDist",
+   "type": "float",
+   "default": "1024",
+   "scope": [
+    "server",
+    "client"
+   ]
+  },
+  {
+   "name": "gibModel0",
+   "type": "string",
+   "default": "",
+   "size": 80,
+   "scope": [
+    "server",
+    "client"
+   ]
+  },
+  {
+   "name": "gibModel1",
+   "type": "string",
+   "default": "",
+   "size": 80,
+   "scope": [
+    "server",
+    "client"
+   ]
+  },
+  {
+   "name": "gibModel2",
+   "type": "string",
+   "default": "",
+   "size": 80,
+   "scope": [
+    "server",
+    "client"
+   ]
+  },
+  {
+   "name": "gibModel3",
+   "type": "string",
+   "default": "",
+   "size": 80,
+   "scope": [
+    "server",
+    "client"
+   ]
+  },
+  {
+   "name": "gibModel4",
+   "type": "string",
+   "default": "",
+   "size": 80,
+   "scope": [
+    "server",
+    "client"
+   ]
+  },
+  {
+   "name": "gibModelSoftened0",
+   "type": "string",
+   "default": "",
+   "size": 80,
+   "scope": [
+    "server",
+    "client"
+   ]
+  },
+  {
+   "name": "gibModelSoftened1",
+   "type": "string",
+   "default": "",
+   "size": 80,
+   "scope": [
+    "server",
+    "client"
+   ]
+  },
+  {
+   "name": "gibModelSoftened2",
+   "type": "string",
+   "default": "",
+   "size": 80,
+   "scope": [
+    "server",
+    "client"
+   ]
+  },
+  {
+   "name": "gibModelSoftened3",
+   "type": "string",
+   "default": "",
+   "size": 80,
+   "scope": [
+    "server",
+    "client"
+   ]
+  },
+  {
+   "name": "gibModelSoftened4",
+   "type": "string",
+   "default": "",
+   "size": 80,
+   "scope": [
+    "server",
+    "client"
+   ]
+  },
+  {
+   "name": "gibSound",
+   "type": "string",
+   "default": "",
+   "size": 80,
+   "scope": [
+    "server",
+    "client"
+   ]
+  },
+  {
+   "name": "gibSpeed",
+   "type": "float",
+   "default": "400",
+   "scope": [
+    "server",
+    "client"
+   ]
+  },
+  {
+   "name": "goalTolerance",
+   "type": "float",
+   "default": "48",
+   "scope": [
+    "server"
+   ]
+  },
+  {
+   "name": "grenadeWeaponName",
+   "type": "string",
+   "default": "",
+   "size": 80,
+   "scope": [
+    "server",
+    "client"
+   ]
+  },
+  {
+   "name": "headshotFX",
+   "type": "string",
+   "default": "",
+   "size": 80,
+   "scope": [
+    "server",
+    "client"
+   ]
+  },
+  {
+   "name": "health",
+   "type": "int",
+   "default": "500",
+   "scope": [
+    "server",
+    "client"
+   ]
+  },
+  {
+   "name": "heavyPainMinInterval",
+   "type": "float",
+   "default": "0.5",
+   "scope": [
+    "server",
+    "client"
+   ]
+  },
+  {
+   "name": "hoverHeight",
+   "type": "float",
+   "default": "0",
+   "scope": [
+    "server",
+    "client"
+   ]
+  },
+  {
+   "name": "HullType",
+   "type": "string",
+   "default": "",
+   "size": 80,
+   "scope": [
+    "server"
+   ]
+  },
+  {
+   "name": "landingImpactTable",
+   "type": "string",
+   "default": "",
+   "size": 80,
+   "scope": [
+    "server",
+    "client"
+   ]
+  },
+  {
+   "name": "leechAnimSet",
+   "type": "string",
+   "default": "",
+   "size": 80,
+   "scope": [
+    "server",
+    "client"
+   ]
+  },
+  {
+   "name": "leechAnimTag",
+   "type": "string",
+   "default": "",
+   "size": 80,
+   "scope": [
+    "server",
+    "client"
+   ]
+  },
+  {
+   "name": "leechDataKnifeTag",
+   "type": "string",
+   "default": "",
+   "size": 80,
+   "scope": [
+    "server",
+    "client"
+   ]
+  },
+  {
+   "name": "leechMaxDist",
+   "type": "float",
+   "default": "0",
+   "scope": [
+    "server",
+    "client"
+   ]
+  },
+  {
+   "name": "lightPainMinInterval",
+   "type": "float",
+   "default": "0.2",
+   "scope": [
+    "server",
+    "client"
+   ]
+  },
+  {
+   "name": "LocationScoringCriteria",
+   "type": "string",
+   "default": "",
+   "size": 80,
+   "scope": [
+    "server"
+   ]
+  },
+  {
+   "name": "lockOnDodgeHealthThreshold",
+   "type": "float",
+   "default": "1",
+   "scope": [
+    "server",
+    "client"
+   ]
+  },
+  {
+   "name": "longJumpCheckMaxInterval",
+   "type": "float",
+   "default": "25",
+   "scope": [
+    "server",
+    "client"
+   ]
+  },
+  {
+   "name": "longJumpCheckMinInterval",
+   "type": "float",
+   "default": "15",
+   "scope": [
+    "server",
+    "client"
+   ]
+  },
+  {
+   "name": "longJumpHeight",
+   "type": "float",
+   "default": "300",
+   "scope": [
+    "server",
+    "client"
+   ]
+  },
+  {
+   "name": "longJumpMaxDist",
+   "type": "float",
+   "default": "0",
+   "scope": [
+    "server",
+    "client"
+   ]
+  },
+  {
+   "name": "longJumpMinDist",
+   "type": "float",
+   "default": "0",
+   "scope": [
+    "server",
+    "client"
+   ]
+  },
+  {
+   "name": "LookDistDefault_Alert",
+   "type": "float",
+   "default": "5000",
+   "scope": [
+    "server",
+    "client"
+   ]
+  },
+  {
+   "name": "LookDistDefault_Combat",
+   "type": "float",
+   "default": "5000",
+   "scope": [
+    "server",
+    "client"
+   ]
+  },
+  {
+   "name": "LookDistDefault_Idle",
+   "type": "float",
+   "default": "5000",
+   "scope": [
+    "server",
+    "client"
+   ]
+  },
+  {
+   "name": "magneticRange",
+   "type": "float",
+   "default": "0",
+   "scope": [
+    "server",
+    "client"
+   ]
+  },
+  {
+   "name": "maxArrivalDist",
+   "type": "float",
+   "default": "150",
+   "scope": [
+    "server"
+   ]
+  },
+  {
+   "name": "maxBlockPerPeriod",
+   "type": "int",
+   "default": "0",
+   "scope": [
+    "server",
+    "client"
+   ]
+  },
+  {
+   "name": "maxDodgePerPeriod",
+   "type": "int",
+   "default": "0",
+   "scope": [
+    "server",
+    "client"
+   ]
+  },
+  {
+   "name": "maxEnemyDist",
+   "type": "float",
+   "default": "5000",
+   "scope": [
+    "server"
+   ]
+  },
+  {
+   "name": "maxEnemyDistForAttacker",
+   "type": "float",
+   "default": "16000",
+   "scope": [
+    "server"
+   ]
+  },
+  {
+   "name": "maxEnemyDistHeavyArmor",
+   "type": "float",
+   "default": "5000",
+   "scope": [
+    "server"
+   ]
+  },
+  {
+   "name": "maxEnemyDistHeavyArmorForAttacker",
+   "type": "float",
+   "default": "16000",
+   "scope": [
+    "server"
+   ]
+  },
+  {
+   "name": "maxFlyingAccel",
+   "type": "float",
+   "default": "0",
+   "scope": [
+    "server",
+    "client"
+   ]
+  },
+  {
+   "name": "maxFlyingSpeed",
+   "type": "float",
+   "default": "0",
+   "scope": [
+    "server",
+    "client"
+   ]
+  },
+  {
+   "name": "maxFlyingSpeedNonCombat",
+   "type": "float",
+   "default": "0",
+   "scope": [
+    "server",
+    "client"
+   ]
+  },
+  {
+   "name": "maxPitch",
+   "type": "float",
+   "default": "0",
+   "scope": [
+    "server",
+    "client"
+   ]
+  },
+  {
+   "name": "maxRoll",
+   "type": "float",
+   "default": "0",
+   "scope": [
+    "server",
+    "client"
+   ]
+  },
+  {
+   "name": "maxTurretYaw",
+   "type": "float",
+   "default": "180",
+   "scope": [
+    "server",
+    "client"
+   ]
+  },
+  {
+   "name": "mechanical",
+   "type": "bool",
+   "default": "0",
+   "scope": [
+    "server",
+    "client"
+   ]
+  },
+  {
+   "name": "meleeable",
+   "type": "bool",
+   "default": "1",
+   "scope": [
+    "server",
+    "client"
+   ]
+  },
+  {
+   "name": "meleeCameraShakeDuration",
+   "type": "float",
+   "default": "0",
+   "scope": [
+    "server",
+    "client"
+   ]
+  },
+  {
+   "name": "MeleeChargeDamageFlags",
+   "type": "string",
+   "default": "",
+   "size": 80,
+   "scope": [
+    "server"
+   ]
+  },
+  {
+   "name": "meleeChargeDamageForce",
+   "type": "float",
+   "default": "-1",
+   "scope": [
+    "server",
+    "client"
+   ]
+  },
+  {
+   "name": "meleeChargeDamageHeight",
+   "type": "float",
+   "default": "0",
+   "scope": [
+    "server",
+    "client"
+   ]
+  },
+  {
+   "name": "meleeChargeDamageMax",
+   "type": "float",
+   "default": "100",
+   "scope": [
+    "server",
+    "client"
+   ]
+  },
+  {
+   "name": "meleeChargeDamageMaxHeavyArmor",
+   "type": "float",
+   "default": "0",
+   "scope": [
+    "server",
+    "client"
+   ]
+  },
+  {
+   "name": "meleeChargeDamageMin",
+   "type": "float",
+   "default": "100",
+   "scope": [
+    "server",
+    "client"
+   ]
+  },
+  {
+   "name": "meleeChargeDamageMinHeavyArmor",
+   "type": "float",
+   "default": "0",
+   "scope": [
+    "server",
+    "client"
+   ]
+  },
+  {
+   "name": "meleeChargeDamageRadius",
+   "type": "float",
+   "default": "100",
+   "scope": [
+    "server",
+    "client"
+   ]
+  },
+  {
+   "name": "MeleeChargeEnemyArmorType",
+   "type": "string",
+   "default": "",
+   "size": 80,
+   "scope": [
+    "server",
+    "client"
+   ]
+  },
+  {
+   "name": "meleeChargeInterval",
+   "type": "float",
+   "default": "4",
+   "scope": [
+    "server",
+    "client"
+   ]
+  },
+  {
+   "name": "meleeChargeOnlyPlayers",
+   "type": "bool",
+   "default": "0",
+   "scope": [
+    "server",
+    "client"
+   ]
+  },
+  {
+   "name": "meleeChargeRange",
+   "type": "float",
+   "default": "-1",
+   "scope": [
+    "server",
+    "client"
+   ]
+  },
+  {
+   "name": "meleeChargeRequiresStrictFacing",
+   "type": "bool",
+   "default": "0",
+   "scope": [
+    "server",
+    "client"
+   ]
+  },
+  {
+   "name": "meleeChargeSet",
+   "type": "string",
+   "default": "",
+   "size": 80,
+   "scope": [
+    "server",
+    "client"
+   ]
+  },
+  {
+   "name": "meleeChargeSprintDist",
+   "type": "float",
+   "default": "0",
+   "scope": [
+    "server",
+    "client"
+   ]
+  },
+  {
+   "name": "MeleeDamageFlags",
+   "type": "string",
+   "default": "",
+   "size": 80,
+   "scope": [
+    "server"
+   ]
+  },
+  {
+   "name": "meleeDamageForce",
+   "type": "float",
+   "default": "30000",
+   "scope": [
+    "server",
+    "client"
+   ]
+  },
+  {
+   "name": "meleeDamageMax",
+   "type": "float",
+   "default": "1",
+   "scope": [
+    "server",
+    "client"
+   ]
+  },
+  {
+   "name": "meleeDamageMaxHeavyArmor",
+   "type": "float",
+   "default": "0",
+   "scope": [
+    "server",
+    "client"
+   ]
+  },
+  {
+   "name": "meleeDamageMin",
+   "type": "float",
+   "default": "1",
+   "scope": [
+    "server",
+    "client"
+   ]
+  },
+  {
+   "name": "meleeDamageMinHeavyArmor",
+   "type": "float",
+   "default": "0",
+   "scope": [
+    "server",
+    "client"
+   ]
+  },
+  {
+   "name": "meleeDamageRadius",
+   "type": "float",
+   "default": "100",
+   "scope": [
+    "server",
+    "client"
+   ]
+  },
+  {
+   "name": "meleeDamageUpwardBias",
+   "type": "float",
+   "default": "0",
+   "scope": [
+    "server",
+    "client"
+   ]
+  },
+  {
+   "name": "MeleeEnemyArmorType",
+   "type": "string",
+   "default": "",
+   "size": 80,
+   "scope": [
+    "server",
+    "client"
+   ]
+  },
+  {
+   "name": "meleeHighOffset",
+   "type": "float",
+   "default": "10",
+   "scope": [
+    "server"
+   ]
+  },
+  {
+   "name": "meleeImpactEffectTable",
+   "type": "string",
+   "default": "melee_ai",
+   "size": 80,
+   "scope": [
+    "server",
+    "client"
+   ]
+  },
+  {
+   "name": "meleeInterval",
+   "type": "float",
+   "default": "4",
+   "scope": [
+    "server",
+    "client"
+   ]
+  },
+  {
+   "name": "meleeMaxCombo",
+   "type": "int",
+   "default": "3",
+   "scope": [
+    "server",
+    "client"
+   ]
+  },
+  {
+   "name": "meleeOmnidirectional",
+   "type": "bool",
+   "default": "0",
+   "scope": [
+    "server",
+    "client"
+   ]
+  },
+  {
+   "name": "meleeRange",
+   "type": "float",
+   "default": "64",
+   "scope": [
+    "server",
+    "client"
+   ]
+  },
+  {
+   "name": "meleeRangeMaxVerticalOffset",
+   "type": "float",
+   "default": "50",
+   "scope": [
+    "server",
+    "client"
+   ]
+  },
+  {
+   "name": "meleeRequiresStrictFacing",
+   "type": "bool",
+   "default": "1",
+   "scope": [
+    "server",
+    "client"
+   ]
+  },
+  {
+   "name": "minConsecutiveDodgeTime",
+   "type": "float",
+   "default": "0",
+   "scope": [
+    "server",
+    "client"
+   ]
+  },
+  {
+   "name": "minForceWalkDist",
+   "type": "float",
+   "default": "0",
+   "scope": [
+    "server"
+   ]
+  },
+  {
+   "name": "minForceWalkDistVsHeavyArmor",
+   "type": "float",
+   "default": "0",
+   "scope": [
+    "server"
+   ]
+  },
+  {
+   "name": "minGoalRadius",
+   "type": "float",
+   "default": "64",
+   "scope": [
+    "server"
+   ]
+  },
+  {
+   "name": "minStartMoveDist",
+   "type": "float",
+   "default": "100",
+   "scope": [
+    "server"
+   ]
+  },
+  {
+   "name": "missileAwarenessCos",
+   "type": "float",
+   "default": "-0.1",
+   "scope": [
+    "server",
+    "client"
+   ]
+  },
+  {
+   "name": "moveDeflectionLookAheadTime",
+   "type": "float",
+   "default": "0",
+   "scope": [
+    "server"
+   ]
+  },
+  {
+   "name": "moveDeflectionRadiusScalar",
+   "type": "float",
+   "default": "1",
+   "scope": [
+    "server"
+   ]
+  },
+  {
+   "name": "moveDeflectionSmallObstacleRadius",
+   "type": "float",
+   "default": "0",
+   "scope": [
+    "server"
+   ]
+  },
+  {
+   "name": "moveLoopingSound",
+   "type": "string",
+   "default": "",
+   "size": 80,
+   "scope": [
+    "server",
+    "client"
+   ]
+  },
+  {
+   "name": "moveYawSpeed",
+   "type": "float",
+   "default": "15",
+   "scope": [
+    "server",
+    "client"
+   ]
+  },
+  {
+   "name": "noModel",
+   "type": "bool",
+   "default": "0",
+   "scope": [
+    "server",
+    "client"
+   ]
+  },
+  {
+   "name": "nonCombatAI",
+   "type": "bool",
+   "default": "0",
+   "scope": [
+    "server",
+    "client"
+   ]
+  },
+  {
+   "name": "nonCombatTurnAnimsOnlyForIdle",
+   "type": "bool",
+   "default": "0",
+   "scope": [
+    "server"
+   ]
+  },
+  {
+   "name": "NoticeDistFar_Alert",
+   "type": "float",
+   "default": "2000",
+   "scope": [
+    "server",
+    "client"
+   ]
+  },
+  {
+   "name": "NoticeDistFar_Combat",
+   "type": "float",
+   "default": "2000",
+   "scope": [
+    "server",
+    "client"
+   ]
+  },
+  {
+   "name": "NoticeDistFar_Idle",
+   "type": "float",
+   "default": "2000",
+   "scope": [
+    "server",
+    "client"
+   ]
+  },
+  {
+   "name": "NoticeDistNear_Alert",
+   "type": "float",
+   "default": "1000",
+   "scope": [
+    "server",
+    "client"
+   ]
+  },
+  {
+   "name": "NoticeDistNear_Combat",
+   "type": "float",
+   "default": "1000",
+   "scope": [
+    "server",
+    "client"
+   ]
+  },
+  {
+   "name": "NoticeDistNear_Idle",
+   "type": "float",
+   "default": "200",
+   "scope": [
+    "server",
+    "client"
+   ]
+  },
+  {
+   "name": "NoticeForgetPostTime",
+   "type": "float",
+   "default": "5.0",
+   "scope": [
+    "server",
+    "client"
+   ]
+  },
+  {
+   "name": "NoticeForgetPreTime",
+   "type": "float",
+   "default": "0.3",
+   "scope": [
+    "server",
+    "client"
+   ]
+  },
+  {
+   "name": "NoticeTimeFar_Alert",
+   "type": "float",
+   "default": "1.0",
+   "scope": [
+    "server",
+    "client"
+   ]
+  },
+  {
+   "name": "NoticeTimeFar_Combat",
+   "type": "float",
+   "default": "1.0",
+   "scope": [
+    "server",
+    "client"
+   ]
+  },
+  {
+   "name": "NoticeTimeFar_Idle",
+   "type": "float",
+   "default": "1.0",
+   "scope": [
+    "server",
+    "client"
+   ]
+  },
+  {
+   "name": "NoticeTimeNear_Alert",
+   "type": "float",
+   "default": "0.0",
+   "scope": [
+    "server",
+    "client"
+   ]
+  },
+  {
+   "name": "NoticeTimeNear_Combat",
+   "type": "float",
+   "default": "0.0",
+   "scope": [
+    "server",
+    "client"
+   ]
+  },
+  {
+   "name": "NoticeTimeNear_Idle",
+   "type": "float",
+   "default": "0.1",
+   "scope": [
+    "server",
+    "client"
+   ]
+  },
+  {
+   "name": "NoticeTimePeripheral_Alert",
+   "type": "float",
+   "default": "0",
+   "scope": [
+    "server",
+    "client"
+   ]
+  },
+  {
+   "name": "NoticeTimePeripheral_Combat",
+   "type": "float",
+   "default": "0",
+   "scope": [
+    "server",
+    "client"
+   ]
+  },
+  {
+   "name": "NoticeTimePeripheral_Idle",
+   "type": "float",
+   "default": "0",
+   "scope": [
+    "server",
+    "client"
+   ]
+  },
+  {
+   "name": "numRodeoSlots",
+   "type": "int",
+   "default": "1",
+   "scope": [
+    "server",
+    "client"
+   ]
+  },
+  {
+   "name": "onLeechFuncName",
+   "type": "string",
+   "default": "",
+   "size": 80,
+   "scope": [
+    "server",
+    "client"
+   ]
+  },
+  {
+   "name": "onlyAttackableByTitans",
+   "type": "bool",
+   "default": "0",
+   "scope": [
+    "server"
+   ]
+  },
+  {
+   "name": "orientToGround",
+   "type": "bool",
+   "default": "0",
+   "scope": [
+    "server"
+   ]
+  },
+  {
+   "name": "painOnHeavyDamageThreshold",
+   "type": "float",
+   "default": "0",
+   "scope": [
+    "server",
+    "client"
+   ]
+  },
+  {
+   "name": "painOnRepeatDamageThreshold",
+   "type": "float",
+   "default": "0",
+   "scope": [
+    "server",
+    "client"
+   ]
+  },
+  {
+   "name": "painOnSurpriseHit",
+   "type": "bool",
+   "default": "0",
+   "scope": [
+    "server",
+    "client"
+   ]
+  },
+  {
+   "name": "painWhileRunning",
+   "type": "bool",
+   "default": "0",
+   "scope": [
+    "server",
+    "client"
+   ]
+  },
+  {
+   "name": "pathMaxDetourBase",
+   "type": "float",
+   "default": "0",
+   "scope": [
+    "server"
+   ]
+  },
+  {
+   "name": "pathMaxDetourMultiplier",
+   "type": "float",
+   "default": "1",
+   "scope": [
+    "server"
+   ]
+  },
+  {
+   "name": "patrolRangeMax",
+   "type": "float",
+   "default": "600",
+   "scope": [
+    "server"
+   ]
+  },
+  {
+   "name": "patrolRangeMin",
+   "type": "float",
+   "default": "300",
+   "scope": [
+    "server"
+   ]
+  },
+  {
+   "name": "quadruped",
+   "type": "bool",
+   "default": "0",
+   "scope": [
+    "client"
+   ]
+  },
+  {
+   "name": "ragdollOnTraverseDeath",
+   "type": "bool",
+   "default": "1",
+   "scope": [
+    "server"
+   ]
+  },
+  {
+   "name": "randomHoverAmount",
+   "type": "float",
+   "default": "3.0",
+   "scope": [
+    "server"
+   ]
+  },
+  {
+   "name": "reactBulletChanceDefault",
+   "type": "int",
+   "default": "0",
+   "scope": [
+    "server"
+   ]
+  },
+  {
+   "name": "reactChanceDefault",
+   "type": "int",
+   "default": "0",
+   "scope": [
+    "server"
+   ]
+  },
+  {
+   "name": "reactFriendlyChanceDefault",
+   "type": "int",
+   "default": "0",
+   "scope": [
+    "server"
+   ]
+  },
+  {
+   "name": "reactInterval",
+   "type": "float",
+   "default": "5",
+   "scope": [
+    "server"
+   ]
+  },
+  {
+   "name": "reactionTime",
+   "type": "float",
+   "default": "0",
+   "scope": [
+    "server"
+   ]
+  },
+  {
+   "name": "reactSurprised_angleDelta",
+   "type": "float",
+   "default": "70",
+   "scope": [
+    "server"
+   ]
+  },
+  {
+   "name": "reactSurprised_distDelta",
+   "type": "float",
+   "default": "400",
+   "scope": [
+    "server"
+   ]
+  },
+  {
+   "name": "reactSurprised_maxRadius",
+   "type": "float",
+   "default": "1200",
+   "scope": [
+    "server"
+   ]
+  },
+  {
+   "name": "reactSurprised_unseenDuration",
+   "type": "float",
+   "default": "4",
+   "scope": [
+    "server"
+   ]
+  },
+  {
+   "name": "repeatDamageTimeInterval",
+   "type": "float",
+   "default": "5",
+   "scope": [
+    "server",
+    "client"
+   ]
+  },
+  {
+   "name": "resetBurstOnStopShootOverlay",
+   "type": "bool",
+   "default": "0",
+   "scope": [
+    "server"
+   ]
+  },
+  {
+   "name": "restrictAimGunToValidSequences",
+   "type": "bool",
+   "default": "0",
+   "scope": [
+    "server"
+   ]
+  },
+  {
+   "name": "returnToIdleTime",
+   "type": "float",
+   "default": "60",
+   "scope": [
+    "server",
+    "client"
+   ]
+  },
+  {
+   "name": "rodeoMaxDist",
+   "type": "float",
+   "default": "0",
+   "scope": [
+    "server",
+    "client"
+   ]
+  },
+  {
+   "name": "runawayPathFromEnemyDist",
+   "type": "float",
+   "default": "1000",
+   "scope": [
+    "server"
+   ]
+  },
+  {
+   "name": "sharedEnergyRegenDelay",
+   "type": "float",
+   "default": "0.0",
+   "scope": [
+    "server"
+   ]
+  },
+  {
+   "name": "sharedEnergyRegenRate",
+   "type": "float",
+   "default": "0.0",
+   "scope": [
+    "server"
+   ]
+  },
+  {
+   "name": "sharedEnergyTotal",
+   "type": "int",
+   "default": "0",
+   "scope": [
+    "server"
+   ]
+  },
+  {
+   "name": "shootableByFriendlyPlayer",
+   "type": "bool",
+   "default": "0",
+   "scope": [
+    "server",
+    "client"
+   ]
+  },
+  {
+   "name": "shootingCoverFightRadius",
+   "type": "float",
+   "default": "1000",
+   "scope": [
+    "server"
+   ]
+  },
+  {
+   "name": "shootingCoverVantageOnly",
+   "type": "bool",
+   "default": "0",
+   "scope": [
+    "server"
+   ]
+  },
+  {
+   "name": "shouldConsiderFacingDir",
+   "type": "bool",
+   "default": "1",
+   "scope": [
+    "server"
+   ]
+  },
+  {
+   "name": "showFriendlyIcon",
+   "type": "bool",
+   "default": "0",
+   "scope": [
+    "client"
+   ]
+  },
+  {
+   "name": "showHolsteredWeapons",
+   "type": "bool",
+   "default": "0",
+   "scope": [
+    "server",
+    "client"
+   ]
+  },
+  {
+   "name": "showTitle",
+   "type": "bool",
+   "default": "1",
+   "scope": [
+    "client"
+   ]
+  },
+  {
+   "name": "smartAmmoLockAttachmentName0",
+   "type": "string",
+   "default": "HEADSHOT",
+   "size": 80,
+   "scope": [
+    "server",
+    "client"
+   ]
+  },
+  {
+   "name": "smartAmmoLockAttachmentName1",
+   "type": "string",
+   "default": "",
+   "size": 80,
+   "scope": [
+    "server",
+    "client"
+   ]
+  },
+  {
+   "name": "smartAmmoLockAttachmentName10",
+   "type": "string",
+   "default": "",
+   "size": 80,
+   "scope": [
+    "server",
+    "client"
+   ]
+  },
+  {
+   "name": "smartAmmoLockAttachmentName11",
+   "type": "string",
+   "default": "",
+   "size": 80,
+   "scope": [
+    "server",
+    "client"
+   ]
+  },
+  {
+   "name": "smartAmmoLockAttachmentName12",
+   "type": "string",
+   "default": "",
+   "size": 80,
+   "scope": [
+    "server",
+    "client"
+   ]
+  },
+  {
+   "name": "smartAmmoLockAttachmentName13",
+   "type": "string",
+   "default": "",
+   "size": 80,
+   "scope": [
+    "server",
+    "client"
+   ]
+  },
+  {
+   "name": "smartAmmoLockAttachmentName2",
+   "type": "string",
+   "default": "",
+   "size": 80,
+   "scope": [
+    "server",
+    "client"
+   ]
+  },
+  {
+   "name": "smartAmmoLockAttachmentName3",
+   "type": "string",
+   "default": "",
+   "size": 80,
+   "scope": [
+    "server",
+    "client"
+   ]
+  },
+  {
+   "name": "smartAmmoLockAttachmentName4",
+   "type": "string",
+   "default": "",
+   "size": 80,
+   "scope": [
+    "server",
+    "client"
+   ]
+  },
+  {
+   "name": "smartAmmoLockAttachmentName5",
+   "type": "string",
+   "default": "",
+   "size": 80,
+   "scope": [
+    "server",
+    "client"
+   ]
+  },
+  {
+   "name": "smartAmmoLockAttachmentName6",
+   "type": "string",
+   "default": "",
+   "size": 80,
+   "scope": [
+    "server",
+    "client"
+   ]
+  },
+  {
+   "name": "smartAmmoLockAttachmentName7",
+   "type": "string",
+   "default": "",
+   "size": 80,
+   "scope": [
+    "server",
+    "client"
+   ]
+  },
+  {
+   "name": "smartAmmoLockAttachmentName8",
+   "type": "string",
+   "default": "",
+   "size": 80,
+   "scope": [
+    "server",
+    "client"
+   ]
+  },
+  {
+   "name": "smartAmmoLockAttachmentName9",
+   "type": "string",
+   "default": "",
+   "size": 80,
+   "scope": [
+    "server",
+    "client"
+   ]
+  },
+  {
+   "name": "smartAmmoLockFromTitansOnly",
+   "type": "bool",
+   "default": "0",
+   "scope": [
+    "server",
+    "client"
+   ]
+  },
+  {
+   "name": "sound0",
+   "type": "string",
+   "default": "",
+   "size": 80,
+   "scope": [
+    "server",
+    "client"
+   ]
+  },
+  {
+   "name": "sound1",
+   "type": "string",
+   "default": "",
+   "size": 80,
+   "scope": [
+    "server",
+    "client"
+   ]
+  },
+  {
+   "name": "sound2",
+   "type": "string",
+   "default": "",
+   "size": 80,
+   "scope": [
+    "server",
+    "client"
+   ]
+  },
+  {
+   "name": "sound3",
+   "type": "string",
+   "default": "",
+   "size": 80,
+   "scope": [
+    "server",
+    "client"
+   ]
+  },
+  {
+   "name": "sound4",
+   "type": "string",
+   "default": "",
+   "size": 80,
+   "scope": [
+    "server",
+    "client"
+   ]
+  },
+  {
+   "name": "sound5",
+   "type": "string",
+   "default": "",
+   "size": 80,
+   "scope": [
+    "server",
+    "client"
+   ]
+  },
+  {
+   "name": "specialRangeAttackMaxDist",
+   "type": "float",
+   "default": "1500",
+   "scope": [
+    "server",
+    "client"
+   ]
+  },
+  {
+   "name": "specialRangeAttackMinDist",
+   "type": "float",
+   "default": "0",
+   "scope": [
+    "server",
+    "client"
+   ]
+  },
+  {
+   "name": "strafeDodgeDamage",
+   "type": "float",
+   "default": "0",
+   "scope": [
+    "server",
+    "client"
+   ]
+  },
+  {
+   "name": "strictPointTolerance",
+   "type": "float",
+   "default": "64",
+   "scope": [
+    "server"
+   ]
+  },
+  {
+   "name": "summonDrone",
+   "type": "string",
+   "default": "",
+   "size": 80,
+   "scope": [
+    "server",
+    "client"
+   ]
+  },
+  {
+   "name": "suppressLSP_duration",
+   "type": "float",
+   "default": "0",
+   "scope": [
+    "server"
+   ]
+  },
+  {
+   "name": "syncedMeleeEngageDist",
+   "type": "float",
+   "default": "25",
+   "scope": [
+    "server",
+    "client"
+   ]
+  },
+  {
+   "name": "syncedMeleePressToInitiateDist",
+   "type": "float",
+   "default": "120",
+   "scope": [
+    "server",
+    "client"
+   ]
+  },
+  {
+   "name": "takeCoverFromEnemyRadius",
+   "type": "float",
+   "default": "150",
+   "scope": [
+    "server"
+   ]
+  },
+  {
+   "name": "tauntInterval",
+   "type": "float",
+   "default": "0",
+   "scope": [
+    "server",
+    "client"
+   ]
+  },
+  {
+   "name": "tiltLookaheadTime",
+   "type": "float",
+   "default": "1.5",
+   "scope": [
+    "server"
+   ]
+  },
+  {
+   "name": "titan_footstep_damage",
+   "type": "float",
+   "default": "5000",
+   "scope": [
+    "server",
+    "client"
+   ]
+  },
+  {
+   "name": "titan_footstep_damage_dist_interval",
+   "type": "float",
+   "default": "150.0",
+   "scope": [
+    "server",
+    "client"
+   ]
+  },
+  {
+   "name": "titan_footstep_damage_height_check_ratio",
+   "type": "float",
+   "default": "0.36",
+   "scope": [
+    "server",
+    "client"
+   ]
+  },
+  {
+   "name": "titan_footstep_damage_interval",
+   "type": "float",
+   "default": "1.0",
+   "scope": [
+    "server",
+    "client"
+   ]
+  },
+  {
+   "name": "titan_footstep_damage_min_speed",
+   "type": "float",
+   "default": "50.0",
+   "scope": [
+    "server",
+    "client"
+   ]
+  },
+  {
+   "name": "titanStompable",
+   "type": "bool",
+   "default": "1",
+   "scope": [
+    "server",
+    "client"
+   ]
+  },
+  {
+   "name": "title",
+   "type": "string",
+   "default": "",
+   "size": 80,
+   "scope": [
+    "server",
+    "client"
+   ]
+  },
+  {
+   "name": "title_imc",
+   "type": "string",
+   "default": "",
+   "size": 80,
+   "scope": [
+    "server",
+    "client"
+   ]
+  },
+  {
+   "name": "title_mil",
+   "type": "string",
+   "default": "",
+   "size": 80,
+   "scope": [
+    "server",
+    "client"
+   ]
+  },
+  {
+   "name": "TraverseAnimType",
+   "type": "string",
+   "default": "",
+   "size": 80,
+   "scope": [
+    "server",
+    "client"
+   ]
+  },
+  {
+   "name": "traverseCostFactor",
+   "type": "float",
+   "default": "1",
+   "scope": [
+    "server"
+   ]
+  },
+  {
+   "name": "ui_targetinfo",
+   "type": "string",
+   "default": "",
+   "size": 80,
+   "scope": [
+    "server",
+    "client"
+   ]
+  },
+  {
+   "name": "ui_targetinfo_offset_z",
+   "type": "float",
+   "default": "0",
+   "scope": [
+    "client"
+   ]
+  },
+  {
+   "name": "useSequenceBounds",
+   "type": "bool",
+   "default": "0",
+   "scope": [
+    "server"
+   ]
+  },
+  {
+   "name": "waitBetweenWeaponBurst",
+   "type": "bool",
+   "default": "0",
+   "scope": [
+    "server"
+   ]
+  },
+  {
+   "name": "waypointTolerance",
+   "type": "float",
+   "default": "256",
+   "scope": [
+    "server"
+   ]
+  },
+  {
+   "name": "yawChangeSound",
+   "type": "string",
+   "default": "",
+   "size": 80,
+   "scope": [
+    "server"
+   ]
+  },
+  {
+   "name": "yawChangeSoundAngle",
+   "type": "float",
+   "default": "45",
+   "scope": [
+    "server"
+   ]
+  },
+  {
+   "name": "yawLookaheadTime",
+   "type": "float",
+   "default": "1.5",
+   "scope": [
+    "server"
+   ]
+  }
+ ],
+ "states": [
+  "Common",
+  "Idle",
+  "Alert",
+  "Combat",
+  "CombatAggressive",
+  "CombatEvasive",
+  "CombatCommitted"
+ ],
+ "flags": [
+  "NPC_ALLOW_PATROL",
+  "NPC_ALLOW_INVESTIGATE",
+  "NPC_ALLOW_FLEE",
+  "NPC_ALLOW_HAND_SIGNALS",
+  "NPC_STAY_CLOSE_TO_SQUAD",
+  "NPC_DISABLE",
+  "NPC_ANIM_FOV",
+  "NPC_ANIM_ADVANCE_CYCLE_EVERY_FRAME",
+  "NPC_LOOK_FOR_CORPSE",
+  "NPC_DIRECTIONAL_MELEE",
+  "NPC_RAGDOLL_IMMEDIATE",
+  "NPC_DIE_ON_ANY_DAMAGE",
+  "NPC_AIM_DIRECT_AT_ENEMY",
+  "NPC_MUTE_TEAMMATE",
+  "NPC_NO_LISTEN_TEAMMATE",
+  "NPC_IGNORE_FRIENDLY_SOUND",
+  "NPC_NEW_ENEMY_FROM_SOUND",
+  "NPC_TEAM_SPOTTED_ENEMY",
+  "NPC_PAIN_IN_SCRIPTED_ANIM",
+  "NPC_NO_PAIN",
+  "NPC_NO_GESTURE_PAIN",
+  "NPC_IGNORE_ALL",
+  "NPC_DISABLE_SENSING",
+  "NPC_CROUCH_COMBAT",
+  "NPC_RODEO_ATTACK",
+  "NPC_USE_SHOOTING_COVER",
+  "NPC_NO_WEAPON_DROP",
+  "NPC_NO_MOVING_PLATFORM_DEATH",
+  "NPC_COMPLETE_ASSAULT_ON_FOUND_ENEMY"
+ ],
+ "schedule_format": {
+  "max_tasks": 20,
+  "max_tasks_reason": "The engine's schedule record has room for 20 tasks.",
+  "values": {
+   "ACTIVITY": "activities",
+   "SCHEDULE": "schedules",
+   "FLAG": "flags",
+   "MEMORY": "memory",
+   "STATE": null
+  }
+ },
+ "activities": [
+  {
+   "name": "ACT_RESET",
+   "id": 0
+  },
+  {
+   "name": "ACT_IDLE_CASUAL",
+   "id": 1
+  },
+  {
+   "name": "ACT_IDLE",
+   "id": 2
+  },
+  {
+   "name": "ACT_IDLE_COMBAT",
+   "id": 3
+  },
+  {
+   "name": "ACT_IDLE_COMBAT_AIM",
+   "id": 4
+  },
+  {
+   "name": "ACT_IDLE_SCAN",
+   "id": 5
+  },
+  {
+   "name": "ACT_TRANSITION",
+   "id": 6
+  },
+  {
+   "name": "ACT_COVER",
+   "id": 7
+  },
+  {
+   "name": "ACT_COVER_MED",
+   "id": 8
+  },
+  {
+   "name": "ACT_COVER_LOW",
+   "id": 9
+  },
+  {
+   "name": "ACT_WALK_CASUAL",
+   "id": 10
+  },
+  {
+   "name": "ACT_WALK",
+   "id": 11
+  },
+  {
+   "name": "ACT_WALK_AIM",
+   "id": 12
+  },
+  {
+   "name": "ACT_WALK_AIM_FORWARD",
+   "id": 13
+  },
+  {
+   "name": "ACT_WALK_AIM_BACKWARD",
+   "id": 14
+  },
+  {
+   "name": "ACT_WALK_AIM_LEFT",
+   "id": 15
+  },
+  {
+   "name": "ACT_WALK_AIM_RIGHT",
+   "id": 16
+  },
+  {
+   "name": "ACT_WALK_CROUCH",
+   "id": 17
+  },
+  {
+   "name": "ACT_WALK_CROUCH_AIM",
+   "id": 18
+  },
+  {
+   "name": "ACT_WALK_STUMBLE",
+   "id": 19
+  },
+  {
+   "name": "ACT_RUN",
+   "id": 20
+  },
+  {
+   "name": "ACT_RUN_FORWARD",
+   "id": 21
+  },
+  {
+   "name": "ACT_RUN_BACKWARD",
+   "id": 22
+  },
+  {
+   "name": "ACT_RUN_LEFT",
+   "id": 23
+  },
+  {
+   "name": "ACT_RUN_RIGHT",
+   "id": 24
+  },
+  {
+   "name": "ACT_RUN_UP",
+   "id": 25
+  },
+  {
+   "name": "ACT_RUN_DOWN",
+   "id": 26
+  },
+  {
+   "name": "ACT_RUN_AIM",
+   "id": 27
+  },
+  {
+   "name": "ACT_RUN_AIM_FORWARD",
+   "id": 28
+  },
+  {
+   "name": "ACT_RUN_AIM_BACKWARD",
+   "id": 29
+  },
+  {
+   "name": "ACT_RUN_AIM_LEFT",
+   "id": 30
+  },
+  {
+   "name": "ACT_RUN_AIM_RIGHT",
+   "id": 31
+  },
+  {
+   "name": "ACT_RUN_AIM_UP",
+   "id": 32
+  },
+  {
+   "name": "ACT_RUN_AIM_DOWN",
+   "id": 33
+  },
+  {
+   "name": "ACT_RUN_CROUCH",
+   "id": 34
+  },
+  {
+   "name": "ACT_RUN_CROUCH_AIM",
+   "id": 35
+  },
+  {
+   "name": "ACT_SPRINT_UNARMED",
+   "id": 36
+  },
+  {
+   "name": "ACT_SPRINT",
+   "id": 37
+  },
+  {
+   "name": "ACT_SPRINT_FORWARD",
+   "id": 38
+  },
+  {
+   "name": "ACT_SPRINT_BACKWARD",
+   "id": 39
+  },
+  {
+   "name": "ACT_SPRINT_LEFT",
+   "id": 40
+  },
+  {
+   "name": "ACT_SPRINT_RIGHT",
+   "id": 41
+  },
+  {
+   "name": "ACT_SPRINT_RUNAWAY",
+   "id": 42
+  },
+  {
+   "name": "ACT_SCRIPT_CUSTOM_MOVE",
+   "id": 43
+  },
+  {
+   "name": "ACT_SCRIPT_CUSTOM_ATTACK",
+   "id": 44
+  },
+  {
+   "name": "ACT_SCRIPT_CUSTOM_ATTACK2",
+   "id": 45
+  },
+  {
+   "name": "ACT_RANGE_ATTACK1",
+   "id": 46
+  },
+  {
+   "name": "ACT_RANGE_ATTACK1_EVASIVE",
+   "id": 47
+  },
+  {
+   "name": "ACT_RANGE_ATTACK1_SINGLE",
+   "id": 48
+  },
+  {
+   "name": "ACT_RANGE_ATTACK1_LOW",
+   "id": 49
+  },
+  {
+   "name": "ACT_RANGE_ATTACK1_LOW_SINGLE",
+   "id": 50
+  },
+  {
+   "name": "ACT_RANGE_ATTACK2",
+   "id": 51
+  },
+  {
+   "name": "ACT_RANGE_ATTACK_TWITCH",
+   "id": 52
+  },
+  {
+   "name": "ACT_SPECIAL_ATTACK_START",
+   "id": 53
+  },
+  {
+   "name": "ACT_SPECIAL_ATTACK",
+   "id": 54
+  },
+  {
+   "name": "ACT_SPECIAL_ATTACK_END",
+   "id": 55
+  },
+  {
+   "name": "ACT_THROW_GRENADE",
+   "id": 56
+  },
+  {
+   "name": "ACT_FLY",
+   "id": 57
+  },
+  {
+   "name": "ACT_FALL",
+   "id": 58
+  },
+  {
+   "name": "ACT_FALL_RECOVERY",
+   "id": 59
+  },
+  {
+   "name": "ACT_JUMP",
+   "id": 60
+  },
+  {
+   "name": "ACT_JUMP_START",
+   "id": 61
+  },
+  {
+   "name": "ACT_JUMP_FLOAT",
+   "id": 62
+  },
+  {
+   "name": "ACT_JUMP_LAND",
+   "id": 63
+  },
+  {
+   "name": "ACT_DOUBLEJUMP",
+   "id": 64
+  },
+  {
+   "name": "ACT_LAND",
+   "id": 65
+  },
+  {
+   "name": "ACT_CLIMB_UP",
+   "id": 66
+  },
+  {
+   "name": "ACT_CLIMB_DOWN",
+   "id": 67
+  },
+  {
+   "name": "ACT_CLIMB_DISMOUNT",
+   "id": 68
+  },
+  {
+   "name": "ACT_WALLRUN_LEFT",
+   "id": 69
+  },
+  {
+   "name": "ACT_WALLRUN_RIGHT",
+   "id": 70
+  },
+  {
+   "name": "ACT_WALLJUMP_LEFT",
+   "id": 71
+  },
+  {
+   "name": "ACT_WALLJUMP_RIGHT",
+   "id": 72
+  },
+  {
+   "name": "ACT_CROUCH",
+   "id": 73
+  },
+  {
+   "name": "ACT_CROUCHIDLE",
+   "id": 74
+  },
+  {
+   "name": "ACT_CROUCHIDLE_SCAN",
+   "id": 75
+  },
+  {
+   "name": "ACT_CROUCHIDLE_AIM",
+   "id": 76
+  },
+  {
+   "name": "ACT_STAND",
+   "id": 77
+  },
+  {
+   "name": "ACT_SIGNAL_ADVANCE",
+   "id": 78
+  },
+  {
+   "name": "ACT_SIGNAL_FORWARD",
+   "id": 79
+  },
+  {
+   "name": "ACT_SIGNAL_GROUP",
+   "id": 80
+  },
+  {
+   "name": "ACT_SIGNAL_HALT",
+   "id": 81
+  },
+  {
+   "name": "ACT_SIGNAL_LEFT",
+   "id": 82
+  },
+  {
+   "name": "ACT_SIGNAL_RIGHT",
+   "id": 83
+  },
+  {
+   "name": "ACT_SIGNAL_TAKECOVER",
+   "id": 84
+  },
+  {
+   "name": "ACT_SIGNAL_ACKNOWLEDGE",
+   "id": 85
+  },
+  {
+   "name": "ACT_SIGNAL_SALUTE",
+   "id": 86
+  },
+  {
+   "name": "ACT_SIGNAL_SALUTE_HIGH",
+   "id": 87
+  },
+  {
+   "name": "ACT_SIGNAL_SALUTE_CROUCH",
+   "id": 88
+  },
+  {
+   "name": "ACT_SIGNAL_FORWARD_CROUCH",
+   "id": 89
+  },
+  {
+   "name": "ACT_SIGNAL_TAUNT",
+   "id": 90
+  },
+  {
+   "name": "ACT_SIGNAL_ENRAGE",
+   "id": 91
+  },
+  {
+   "name": "ACT_SHOOTING_COVER_IDLE",
+   "id": 92
+  },
+  {
+   "name": "ACT_SHOOTING_COVER_IDLE_L",
+   "id": 93
+  },
+  {
+   "name": "ACT_SHOOTING_COVER_IDLE_R",
+   "id": 94
+  },
+  {
+   "name": "ACT_SHOOTING_COVER_CHECK",
+   "id": 95
+  },
+  {
+   "name": "ACT_SHOOTING_COVER_CHECK_L",
+   "id": 96
+  },
+  {
+   "name": "ACT_SHOOTING_COVER_CHECK_R",
+   "id": 97
+  },
+  {
+   "name": "ACT_SHOOTING_COVER_ADVANCE_FORWARD",
+   "id": 98
+  },
+  {
+   "name": "ACT_SHOOTING_COVER_ADVANCE_FORWARD_L",
+   "id": 99
+  },
+  {
+   "name": "ACT_SHOOTING_COVER_ADVANCE_FORWARD_R",
+   "id": 100
+  },
+  {
+   "name": "ACT_SHOOTING_COVER_RETREAT_BACKWARD",
+   "id": 101
+  },
+  {
+   "name": "ACT_SHOOTING_COVER_RETREAT_BACKWARD_L",
+   "id": 102
+  },
+  {
+   "name": "ACT_SHOOTING_COVER_RETREAT_BACKWARD_R",
+   "id": 103
+  },
+  {
+   "name": "ACT_SHOOTING_COVER_ADVANCE_SIDELEAN",
+   "id": 104
+  },
+  {
+   "name": "ACT_SHOOTING_COVER_ADVANCE_SIDELEAN_L",
+   "id": 105
+  },
+  {
+   "name": "ACT_SHOOTING_COVER_ADVANCE_SIDELEAN_R",
+   "id": 106
+  },
+  {
+   "name": "ACT_SHOOTING_COVER_RETREAT_SIDELEAN",
+   "id": 107
+  },
+  {
+   "name": "ACT_SHOOTING_COVER_RETREAT_SIDELEAN_L",
+   "id": 108
+  },
+  {
+   "name": "ACT_SHOOTING_COVER_RETREAT_SIDELEAN_R",
+   "id": 109
+  },
+  {
+   "name": "ACT_SHOOTING_COVER_ARRIVAL_SIDE_L",
+   "id": 110
+  },
+  {
+   "name": "ACT_SHOOTING_COVER_ARRIVAL_SIDE_R",
+   "id": 111
+  },
+  {
+   "name": "ACT_SHOOTING_COVER_ARRIVAL_45_L",
+   "id": 112
+  },
+  {
+   "name": "ACT_SHOOTING_COVER_ARRIVAL_45_R",
+   "id": 113
+  },
+  {
+   "name": "ACT_SHOOTING_COVER_ARRIVAL_FRONT_L",
+   "id": 114
+  },
+  {
+   "name": "ACT_SHOOTING_COVER_ARRIVAL_FRONT_R",
+   "id": 115
+  },
+  {
+   "name": "ACT_SHOOTING_COVER_ARRIVAL_FRONT_INV_L",
+   "id": 116
+  },
+  {
+   "name": "ACT_SHOOTING_COVER_ARRIVAL_FRONT_INV_R",
+   "id": 117
+  },
+  {
+   "name": "ACT_SHOOTING_COVER_GRENADE",
+   "id": 118
+  },
+  {
+   "name": "ACT_SHOOTING_COVER_GRENADE_L",
+   "id": 119
+  },
+  {
+   "name": "ACT_SHOOTING_COVER_GRENADE_R",
+   "id": 120
+  },
+  {
+   "name": "ACT_SHOOTING_COVER_GRENADE_ADVANCE",
+   "id": 121
+  },
+  {
+   "name": "ACT_SHOOTING_COVER_GRENADE_ADVANCE_L",
+   "id": 122
+  },
+  {
+   "name": "ACT_SHOOTING_COVER_GRENADE_ADVANCE_R",
+   "id": 123
+  },
+  {
+   "name": "ACT_DISENGAGE",
+   "id": 124
+  },
+  {
+   "name": "ACT_COWER",
+   "id": 125
+  },
+  {
+   "name": "ACT_BRACE",
+   "id": 126
+  },
+  {
+   "name": "ACT_MELEE_ATTACK1",
+   "id": 127
+  },
+  {
+   "name": "ACT_MELEE_ATTACK_WAIT",
+   "id": 128
+  },
+  {
+   "name": "ACT_MELEE_HIGH",
+   "id": 129
+  },
+  {
+   "name": "ACT_MELEE_CHARGE",
+   "id": 130
+  },
+  {
+   "name": "ACT_MELEE_CHARGE_HIT",
+   "id": 131
+  },
+  {
+   "name": "ACT_MELEE_CHARGE_MISS",
+   "id": 132
+  },
+  {
+   "name": "ACT_MELEE_CHARGE_HIGH",
+   "id": 133
+  },
+  {
+   "name": "ACT_MELEE_CHARGE_HIGH_HIT",
+   "id": 134
+  },
+  {
+   "name": "ACT_MELEE_CHARGE_HIGH_MISS",
+   "id": 135
+  },
+  {
+   "name": "ACT_MELEE_RAM",
+   "id": 136
+  },
+  {
+   "name": "ACT_MELEE_LEFT",
+   "id": 137
+  },
+  {
+   "name": "ACT_MELEE_RIGHT",
+   "id": 138
+  },
+  {
+   "name": "ACT_MELEE_BACK",
+   "id": 139
+  },
+  {
+   "name": "ACT_MELEE_JUMP_UP",
+   "id": 140
+  },
+  {
+   "name": "ACT_RELOAD",
+   "id": 141
+  },
+  {
+   "name": "ACT_RELOAD_LOW",
+   "id": 142
+  },
+  {
+   "name": "ACT_SWITCH_WEAPON",
+   "id": 143
+  },
+  {
+   "name": "ACT_ARM",
+   "id": 144
+  },
+  {
+   "name": "ACT_DISARM",
+   "id": 145
+  },
+  {
+   "name": "ACT_VICTORY_DANCE",
+   "id": 146
+  },
+  {
+   "name": "ACT_DIESIMPLE",
+   "id": 147
+  },
+  {
+   "name": "ACT_DIEBACKWARD",
+   "id": 148
+  },
+  {
+   "name": "ACT_DIEFORWARD",
+   "id": 149
+  },
+  {
+   "name": "ACT_DIE_LEFT",
+   "id": 150
+  },
+  {
+   "name": "ACT_DIE_RIGHT",
+   "id": 151
+  },
+  {
+   "name": "ACT_DIERAGDOLL",
+   "id": 152
+  },
+  {
+   "name": "ACT_DIE_HEADSHOT",
+   "id": 153
+  },
+  {
+   "name": "ACT_DIE_CHESTSHOT",
+   "id": 154
+  },
+  {
+   "name": "ACT_DIE_GUTSHOT",
+   "id": 155
+  },
+  {
+   "name": "ACT_DIE_BACKSHOT",
+   "id": 156
+  },
+  {
+   "name": "ACT_DIE_FRONT_CROUCH",
+   "id": 157
+  },
+  {
+   "name": "ACT_DIE_BACK_CROUCH",
+   "id": 158
+  },
+  {
+   "name": "ACT_DIE_RUNNING",
+   "id": 159
+  },
+  {
+   "name": "ACT_DIE_INSTANT_STANDING",
+   "id": 160
+  },
+  {
+   "name": "ACT_DIE_INSTANT_RUNNING",
+   "id": 161
+  },
+  {
+   "name": "ACT_DIE_INSTANT_CROUCH",
+   "id": 162
+  },
+  {
+   "name": "ACT_DIE_KNOCKBACK_FORWARD",
+   "id": 163
+  },
+  {
+   "name": "ACT_DIE_KNOCKBACK_LEFT",
+   "id": 164
+  },
+  {
+   "name": "ACT_DIE_KNOCKBACK_RIGHT",
+   "id": 165
+  },
+  {
+   "name": "ACT_DIE_KNOCKBACK_BACK",
+   "id": 166
+  },
+  {
+   "name": "ACT_DIE_GRAPPLE",
+   "id": 167
+  },
+  {
+   "name": "ACT_DIE_BLEEDOUT",
+   "id": 168
+  },
+  {
+   "name": "ACT_DIE_DOWNED_KILL",
+   "id": 169
+  },
+  {
+   "name": "ACT_SMALL_FLINCH",
+   "id": 170
+  },
+  {
+   "name": "ACT_BIG_FLINCH",
+   "id": 171
+  },
+  {
+   "name": "ACT_STUNNED",
+   "id": 172
+  },
+  {
+   "name": "ACT_FLINCH_HEAD",
+   "id": 173
+  },
+  {
+   "name": "ACT_FLINCH_CHEST",
+   "id": 174
+  },
+  {
+   "name": "ACT_FLINCH_STOMACH",
+   "id": 175
+  },
+  {
+   "name": "ACT_FLINCH_LEFTARM",
+   "id": 176
+  },
+  {
+   "name": "ACT_FLINCH_RIGHTARM",
+   "id": 177
+  },
+  {
+   "name": "ACT_FLINCH_LEFTLEG",
+   "id": 178
+  },
+  {
+   "name": "ACT_FLINCH_RIGHTLEG",
+   "id": 179
+  },
+  {
+   "name": "ACT_FLINCH_CROUCH_FRONT",
+   "id": 180
+  },
+  {
+   "name": "ACT_FLINCH_CROUCH_BACK",
+   "id": 181
+  },
+  {
+   "name": "ACT_FLINCH_CROUCH_LEFT",
+   "id": 182
+  },
+  {
+   "name": "ACT_FLINCH_CROUCH_RIGHT",
+   "id": 183
+  },
+  {
+   "name": "ACT_FLINCH_RUNNING",
+   "id": 184
+  },
+  {
+   "name": "ACT_FLINCH_RUNNING_BUMP",
+   "id": 185
+  },
+  {
+   "name": "ACT_FLINCH_RAM_CRASH",
+   "id": 186
+  },
+  {
+   "name": "ACT_FLINCH_GRAPPLE",
+   "id": 187
+  },
+  {
+   "name": "ACT_FLINCH_KNOCKBACK_FORWARD",
+   "id": 188
+  },
+  {
+   "name": "ACT_FLINCH_KNOCKBACK_LEFT",
+   "id": 189
+  },
+  {
+   "name": "ACT_FLINCH_KNOCKBACK_RIGHT",
+   "id": 190
+  },
+  {
+   "name": "ACT_FLINCH_KNOCKBACK_BACK",
+   "id": 191
+  },
+  {
+   "name": "ACT_45_LEFT",
+   "id": 192
+  },
+  {
+   "name": "ACT_45_RIGHT",
+   "id": 193
+  },
+  {
+   "name": "ACT_90_LEFT",
+   "id": 194
+  },
+  {
+   "name": "ACT_90_RIGHT",
+   "id": 195
+  },
+  {
+   "name": "ACT_180_LEFT",
+   "id": 196
+  },
+  {
+   "name": "ACT_180_RIGHT",
+   "id": 197
+  },
+  {
+   "name": "ACT_45_LEFT_CROUCH",
+   "id": 198
+  },
+  {
+   "name": "ACT_45_RIGHT_CROUCH",
+   "id": 199
+  },
+  {
+   "name": "ACT_90_LEFT_CROUCH",
+   "id": 200
+  },
+  {
+   "name": "ACT_90_RIGHT_CROUCH",
+   "id": 201
+  },
+  {
+   "name": "ACT_180_LEFT_CROUCH",
+   "id": 202
+  },
+  {
+   "name": "ACT_180_RIGHT_CROUCH",
+   "id": 203
+  },
+  {
+   "name": "ACT_45_LEFT_NONCOMBAT",
+   "id": 204
+  },
+  {
+   "name": "ACT_45_RIGHT_NONCOMBAT",
+   "id": 205
+  },
+  {
+   "name": "ACT_90_LEFT_NONCOMBAT",
+   "id": 206
+  },
+  {
+   "name": "ACT_90_RIGHT_NONCOMBAT",
+   "id": 207
+  },
+  {
+   "name": "ACT_180_LEFT_NONCOMBAT",
+   "id": 208
+  },
+  {
+   "name": "ACT_180_RIGHT_NONCOMBAT",
+   "id": 209
+  },
+  {
+   "name": "ACT_GESTURE_RANGE_ATTACK1",
+   "id": 210
+  },
+  {
+   "name": "ACT_GESTURE_GUN_UP",
+   "id": 211
+  },
+  {
+   "name": "ACT_GESTURE_THREAT_DISPLAY",
+   "id": 212
+  },
+  {
+   "name": "ACT_GESTURE_BLOCK",
+   "id": 213
+  },
+  {
+   "name": "ACT_GESTURE_MELEE_ATTACK1",
+   "id": 214
+  },
+  {
+   "name": "ACT_GESTURE_MELEE_ATTACK2",
+   "id": 215
+  },
+  {
+   "name": "ACT_GESTURE_MELEE_ATTACK3",
+   "id": 216
+  },
+  {
+   "name": "ACT_GESTURE_SMALL_FLINCH",
+   "id": 217
+  },
+  {
+   "name": "ACT_GESTURE_BIG_FLINCH",
+   "id": 218
+  },
+  {
+   "name": "ACT_GESTURE_FLINCH_BLAST",
+   "id": 219
+  },
+  {
+   "name": "ACT_GESTURE_FLINCH_BLAST_SHOTGUN",
+   "id": 220
+  },
+  {
+   "name": "ACT_GESTURE_FLINCH_BLAST_DAMAGED",
+   "id": 221
+  },
+  {
+   "name": "ACT_GESTURE_FLINCH_BLAST_DAMAGED_SHOTGUN",
+   "id": 222
+  },
+  {
+   "name": "ACT_GESTURE_FLINCH_HEAD",
+   "id": 223
+  },
+  {
+   "name": "ACT_GESTURE_FLINCH_CHEST",
+   "id": 224
+  },
+  {
+   "name": "ACT_GESTURE_FLINCH_STOMACH",
+   "id": 225
+  },
+  {
+   "name": "ACT_GESTURE_FLINCH_LEFTARM",
+   "id": 226
+  },
+  {
+   "name": "ACT_GESTURE_FLINCH_RIGHTARM",
+   "id": 227
+  },
+  {
+   "name": "ACT_GESTURE_FLINCH_LEFTLEG",
+   "id": 228
+  },
+  {
+   "name": "ACT_GESTURE_FLINCH_RIGHTLEG",
+   "id": 229
+  },
+  {
+   "name": "ACT_GESTURE_TURN_LEFT",
+   "id": 230
+  },
+  {
+   "name": "ACT_GESTURE_TURN_RIGHT",
+   "id": 231
+  },
+  {
+   "name": "ACT_GESTURE_TURN_LEFT45",
+   "id": 232
+  },
+  {
+   "name": "ACT_GESTURE_TURN_RIGHT45",
+   "id": 233
+  },
+  {
+   "name": "ACT_GESTURE_TURN_LEFT90",
+   "id": 234
+  },
+  {
+   "name": "ACT_GESTURE_TURN_RIGHT90",
+   "id": 235
+  },
+  {
+   "name": "ACT_GESTURE_TURN_LEFT45_FLAT",
+   "id": 236
+  },
+  {
+   "name": "ACT_GESTURE_TURN_RIGHT45_FLAT",
+   "id": 237
+  },
+  {
+   "name": "ACT_GESTURE_TURN_LEFT90_FLAT",
+   "id": 238
+  },
+  {
+   "name": "ACT_GESTURE_TURN_RIGHT90_FLAT",
+   "id": 239
+  },
+  {
+   "name": "ACT_RANGE_ATTACK_SMG1",
+   "id": 240
+  },
+  {
+   "name": "ACT_GESTURE_RELOAD",
+   "id": 241
+  },
+  {
+   "name": "ACT_DODGE_FORWARD",
+   "id": 242
+  },
+  {
+   "name": "ACT_DODGE_BACKWARD",
+   "id": 243
+  },
+  {
+   "name": "ACT_DODGE_LEFT",
+   "id": 244
+  },
+  {
+   "name": "ACT_DODGE_RIGHT",
+   "id": 245
+  },
+  {
+   "name": "ACT_DODGE_LEFT_FAR",
+   "id": 246
+  },
+  {
+   "name": "ACT_DODGE_RIGHT_FAR",
+   "id": 247
+  },
+  {
+   "name": "ACT_DODGE_LEFT_RUN",
+   "id": 248
+  },
+  {
+   "name": "ACT_DODGE_RIGHT_RUN",
+   "id": 249
+  },
+  {
+   "name": "ACT_DODGE_LEFT_WALLHOP",
+   "id": 250
+  },
+  {
+   "name": "ACT_DODGE_RIGHT_WALLHOP",
+   "id": 251
+  },
+  {
+   "name": "ACT_OPEN_DOOR",
+   "id": 252
+  },
+  {
+   "name": "ACT_IDLE_CARRY",
+   "id": 253
+  },
+  {
+   "name": "ACT_WALK_CARRY",
+   "id": 254
+  },
+  {
+   "name": "ACT_DEPLOY",
+   "id": 255
+  },
+  {
+   "name": "ACT_DEPLOY_IDLE",
+   "id": 256
+  },
+  {
+   "name": "ACT_UNDEPLOY",
+   "id": 257
+  },
+  {
+   "name": "ACT_REACT_JUMPED_OVER",
+   "id": 258
+  },
+  {
+   "name": "ACT_REACT_SURPRISED",
+   "id": 259
+  },
+  {
+   "name": "ACT_REACT_SURPRISED_LEFT",
+   "id": 260
+  },
+  {
+   "name": "ACT_REACT_SURPRISED_RIGHT",
+   "id": 261
+  },
+  {
+   "name": "ACT_REACT_SURPRISED_BACK",
+   "id": 262
+  },
+  {
+   "name": "ACT_REACT_BULLET",
+   "id": 263
+  },
+  {
+   "name": "ACT_REACT_BULLET_FAR",
+   "id": 264
+  },
+  {
+   "name": "ACT_REACT_CLOAK_APPEAR_NEAR",
+   "id": 265
+  },
+  {
+   "name": "ACT_REACT_CLOAK_APPEAR_FAR",
+   "id": 266
+  },
+  {
+   "name": "ACT_REACT_CLOAK_DISAPPEAR_NEAR",
+   "id": 267
+  },
+  {
+   "name": "ACT_REACT_CLOAK_DISAPPEAR_FAR",
+   "id": 268
+  },
+  {
+   "name": "ACT_SEARCH_AREA_CLEAR",
+   "id": 269
+  },
+  {
+   "name": "ACT_SEARCH_LOOK_AROUND",
+   "id": 270
+  },
+  {
+   "name": "ACT_SEARCH_CORPSE",
+   "id": 271
+  },
+  {
+   "name": "ACT_SEARCH_WALK",
+   "id": 272
+  },
+  {
+   "name": "ACT_SEARCH_LEAD_WALK",
+   "id": 273
+  },
+  {
+   "name": "ACT_RUN_CHECK_LEFT",
+   "id": 274
+  },
+  {
+   "name": "ACT_RUN_CHECK_RIGHT",
+   "id": 275
+  },
+  {
+   "name": "ACT_RUN_PEEK_CORNER_LEFT",
+   "id": 276
+  },
+  {
+   "name": "ACT_RUN_PEEK_CORNER_RIGHT",
+   "id": 277
+  },
+  {
+   "name": "ACT_PIE_OFF_LEFT",
+   "id": 278
+  },
+  {
+   "name": "ACT_PIE_OFF_RIGHT",
+   "id": 279
+  },
+  {
+   "name": "ACT_PIE_OFF_AND_BACK_LEFT",
+   "id": 280
+  },
+  {
+   "name": "ACT_PIE_OFF_AND_BACK_RIGHT",
+   "id": 281
+  },
+  {
+   "name": "ACT_RELOAD_DODGE_LEFT",
+   "id": 282
+  },
+  {
+   "name": "ACT_RELOAD_DODGE_RIGHT",
+   "id": 283
+  },
+  {
+   "name": "ACT_STAND_TO_CRAWL",
+   "id": 284
+  },
+  {
+   "name": "ACT_STAND_TO_STAGGER",
+   "id": 285
+  },
+  {
+   "name": "ACT_STAND_TO_RUN_180_RIGHT",
+   "id": 286
+  },
+  {
+   "name": "ACT_STAND_TO_RUN_135_RIGHT",
+   "id": 287
+  },
+  {
+   "name": "ACT_STAND_TO_RUN_90_RIGHT",
+   "id": 288
+  },
+  {
+   "name": "ACT_STAND_TO_RUN_45_RIGHT",
+   "id": 289
+  },
+  {
+   "name": "ACT_STAND_TO_RUN_FORWARD",
+   "id": 290
+  },
+  {
+   "name": "ACT_STAND_TO_RUN_45_LEFT",
+   "id": 291
+  },
+  {
+   "name": "ACT_STAND_TO_RUN_90_LEFT",
+   "id": 292
+  },
+  {
+   "name": "ACT_STAND_TO_RUN_135_LEFT",
+   "id": 293
+  },
+  {
+   "name": "ACT_STAND_TO_RUN_180_LEFT",
+   "id": 294
+  },
+  {
+   "name": "ACT_STAND_TO_WALK_180_RIGHT",
+   "id": 295
+  },
+  {
+   "name": "ACT_STAND_TO_WALK_135_RIGHT",
+   "id": 296
+  },
+  {
+   "name": "ACT_STAND_TO_WALK_90_RIGHT",
+   "id": 297
+  },
+  {
+   "name": "ACT_STAND_TO_WALK_45_RIGHT",
+   "id": 298
+  },
+  {
+   "name": "ACT_STAND_TO_WALK_FORWARD",
+   "id": 299
+  },
+  {
+   "name": "ACT_STAND_TO_WALK_45_LEFT",
+   "id": 300
+  },
+  {
+   "name": "ACT_STAND_TO_WALK_90_LEFT",
+   "id": 301
+  },
+  {
+   "name": "ACT_STAND_TO_WALK_135_LEFT",
+   "id": 302
+  },
+  {
+   "name": "ACT_STAND_TO_WALK_180_LEFT",
+   "id": 303
+  },
+  {
+   "name": "ACT_STAND_TO_WALK_CASUAL_180_RIGHT",
+   "id": 304
+  },
+  {
+   "name": "ACT_STAND_TO_WALK_CASUAL_135_RIGHT",
+   "id": 305
+  },
+  {
+   "name": "ACT_STAND_TO_WALK_CASUAL_90_RIGHT",
+   "id": 306
+  },
+  {
+   "name": "ACT_STAND_TO_WALK_CASUAL_45_RIGHT",
+   "id": 307
+  },
+  {
+   "name": "ACT_STAND_TO_WALK_CASUAL_FORWARD",
+   "id": 308
+  },
+  {
+   "name": "ACT_STAND_TO_WALK_CASUAL_45_LEFT",
+   "id": 309
+  },
+  {
+   "name": "ACT_STAND_TO_WALK_CASUAL_90_LEFT",
+   "id": 310
+  },
+  {
+   "name": "ACT_STAND_TO_WALK_CASUAL_135_LEFT",
+   "id": 311
+  },
+  {
+   "name": "ACT_STAND_TO_WALK_CASUAL_180_LEFT",
+   "id": 312
+  },
+  {
+   "name": "ACT_STAND_TO_STRAFE_RIGHT",
+   "id": 313
+  },
+  {
+   "name": "ACT_STAND_TO_STRAFE_LEFT",
+   "id": 314
+  },
+  {
+   "name": "ACT_STAND_TO_BACKPEDAL",
+   "id": 315
+  },
+  {
+   "name": "ACT_CROUCH_TO_STRAFE_RIGHT",
+   "id": 316
+  },
+  {
+   "name": "ACT_CROUCH_TO_STRAFE_LEFT",
+   "id": 317
+  },
+  {
+   "name": "ACT_CROUCH_TO_BACKPEDAL",
+   "id": 318
+  },
+  {
+   "name": "ACT_CROUCH_TO_RUN_180_RIGHT",
+   "id": 319
+  },
+  {
+   "name": "ACT_CROUCH_TO_RUN_135_RIGHT",
+   "id": 320
+  },
+  {
+   "name": "ACT_CROUCH_TO_RUN_90_RIGHT",
+   "id": 321
+  },
+  {
+   "name": "ACT_CROUCH_TO_RUN_45_RIGHT",
+   "id": 322
+  },
+  {
+   "name": "ACT_CROUCH_TO_RUN_FORWARD",
+   "id": 323
+  },
+  {
+   "name": "ACT_CROUCH_TO_RUN_45_LEFT",
+   "id": 324
+  },
+  {
+   "name": "ACT_CROUCH_TO_RUN_90_LEFT",
+   "id": 325
+  },
+  {
+   "name": "ACT_CROUCH_TO_RUN_135_LEFT",
+   "id": 326
+  },
+  {
+   "name": "ACT_CROUCH_TO_RUN_180_LEFT",
+   "id": 327
+  },
+  {
+   "name": "ACT_RUN_TO_STAND_180_RIGHT",
+   "id": 328
+  },
+  {
+   "name": "ACT_RUN_TO_STAND_135_RIGHT",
+   "id": 329
+  },
+  {
+   "name": "ACT_RUN_TO_STAND_90_RIGHT",
+   "id": 330
+  },
+  {
+   "name": "ACT_RUN_TO_STAND_45_RIGHT",
+   "id": 331
+  },
+  {
+   "name": "ACT_RUN_TO_STAND_FORWARD",
+   "id": 332
+  },
+  {
+   "name": "ACT_RUN_TO_STAND_45_LEFT",
+   "id": 333
+  },
+  {
+   "name": "ACT_RUN_TO_STAND_90_LEFT",
+   "id": 334
+  },
+  {
+   "name": "ACT_RUN_TO_STAND_135_LEFT",
+   "id": 335
+  },
+  {
+   "name": "ACT_RUN_TO_STAND_180_LEFT",
+   "id": 336
+  },
+  {
+   "name": "ACT_WALK_TO_STAND_180_RIGHT",
+   "id": 337
+  },
+  {
+   "name": "ACT_WALK_TO_STAND_135_RIGHT",
+   "id": 338
+  },
+  {
+   "name": "ACT_WALK_TO_STAND_90_RIGHT",
+   "id": 339
+  },
+  {
+   "name": "ACT_WALK_TO_STAND_45_RIGHT",
+   "id": 340
+  },
+  {
+   "name": "ACT_WALK_TO_STAND_FORWARD",
+   "id": 341
+  },
+  {
+   "name": "ACT_WALK_TO_STAND_45_LEFT",
+   "id": 342
+  },
+  {
+   "name": "ACT_WALK_TO_STAND_90_LEFT",
+   "id": 343
+  },
+  {
+   "name": "ACT_WALK_TO_STAND_135_LEFT",
+   "id": 344
+  },
+  {
+   "name": "ACT_WALK_TO_STAND_180_LEFT",
+   "id": 345
+  },
+  {
+   "name": "ACT_WALK_CASUAL_TO_STAND_180_RIGHT",
+   "id": 346
+  },
+  {
+   "name": "ACT_WALK_CASUAL_TO_STAND_135_RIGHT",
+   "id": 347
+  },
+  {
+   "name": "ACT_WALK_CASUAL_TO_STAND_90_RIGHT",
+   "id": 348
+  },
+  {
+   "name": "ACT_WALK_CASUAL_TO_STAND_45_RIGHT",
+   "id": 349
+  },
+  {
+   "name": "ACT_WALK_CASUAL_TO_STAND_FORWARD",
+   "id": 350
+  },
+  {
+   "name": "ACT_WALK_CASUAL_TO_STAND_45_LEFT",
+   "id": 351
+  },
+  {
+   "name": "ACT_WALK_CASUAL_TO_STAND_90_LEFT",
+   "id": 352
+  },
+  {
+   "name": "ACT_WALK_CASUAL_TO_STAND_135_LEFT",
+   "id": 353
+  },
+  {
+   "name": "ACT_WALK_CASUAL_TO_STAND_180_LEFT",
+   "id": 354
+  },
+  {
+   "name": "ACT_STRAFE_TO_STAND_RIGHT",
+   "id": 355
+  },
+  {
+   "name": "ACT_STRAFE_TO_STAND_LEFT",
+   "id": 356
+  },
+  {
+   "name": "ACT_STRAFE_TO_STAND_BACKPEDAL",
+   "id": 357
+  },
+  {
+   "name": "ACT_STRAFE_TO_CROUCH_RIGHT",
+   "id": 358
+  },
+  {
+   "name": "ACT_STRAFE_TO_CROUCH_LEFT",
+   "id": 359
+  },
+  {
+   "name": "ACT_STRAFE_TO_CROUCH_BACKPEDAL",
+   "id": 360
+  },
+  {
+   "name": "ACT_STAND_TO_RUN_BLINDFIRE_180",
+   "id": 361
+  },
+  {
+   "name": "ACT_EXIT_BACKPEDAL_TO_FORWARD_180",
+   "id": 362
+  },
+  {
+   "name": "ACT_RUN_TO_CROUCH_180_RIGHT",
+   "id": 363
+  },
+  {
+   "name": "ACT_RUN_TO_CROUCH_135_RIGHT",
+   "id": 364
+  },
+  {
+   "name": "ACT_RUN_TO_CROUCH_90_RIGHT",
+   "id": 365
+  },
+  {
+   "name": "ACT_RUN_TO_CROUCH_45_RIGHT",
+   "id": 366
+  },
+  {
+   "name": "ACT_RUN_TO_CROUCH_FORWARD",
+   "id": 367
+  },
+  {
+   "name": "ACT_RUN_TO_CROUCH_45_LEFT",
+   "id": 368
+  },
+  {
+   "name": "ACT_RUN_TO_CROUCH_90_LEFT",
+   "id": 369
+  },
+  {
+   "name": "ACT_RUN_TO_CROUCH_135_LEFT",
+   "id": 370
+  },
+  {
+   "name": "ACT_RUN_TO_CROUCH_180_LEFT",
+   "id": 371
+  },
+  {
+   "name": "ACT_STAND_TO_FLEE_180_RIGHT",
+   "id": 372
+  },
+  {
+   "name": "ACT_STAND_TO_FLEE_135_RIGHT",
+   "id": 373
+  },
+  {
+   "name": "ACT_STAND_TO_FLEE_90_RIGHT",
+   "id": 374
+  },
+  {
+   "name": "ACT_STAND_TO_FLEE_45_RIGHT",
+   "id": 375
+  },
+  {
+   "name": "ACT_STAND_TO_FLEE_FORWARD",
+   "id": 376
+  },
+  {
+   "name": "ACT_STAND_TO_FLEE_45_LEFT",
+   "id": 377
+  },
+  {
+   "name": "ACT_STAND_TO_FLEE_90_LEFT",
+   "id": 378
+  },
+  {
+   "name": "ACT_STAND_TO_FLEE_135_LEFT",
+   "id": 379
+  },
+  {
+   "name": "ACT_STAND_TO_FLEE_180_LEFT",
+   "id": 380
+  },
+  {
+   "name": "ACT_RUN_TURN_180_RIGHT",
+   "id": 381
+  },
+  {
+   "name": "ACT_RUN_TURN_135_RIGHT",
+   "id": 382
+  },
+  {
+   "name": "ACT_RUN_TURN_90_RIGHT",
+   "id": 383
+  },
+  {
+   "name": "ACT_RUN_TURN_45_RIGHT",
+   "id": 384
+  },
+  {
+   "name": "ACT_RUN_TURN_FORWARD",
+   "id": 385
+  },
+  {
+   "name": "ACT_RUN_TURN_45_LEFT",
+   "id": 386
+  },
+  {
+   "name": "ACT_RUN_TURN_90_LEFT",
+   "id": 387
+  },
+  {
+   "name": "ACT_RUN_TURN_135_LEFT",
+   "id": 388
+  },
+  {
+   "name": "ACT_RUN_TURN_180_LEFT",
+   "id": 389
+  },
+  {
+   "name": "ACT_WALK_TURN_180_RIGHT",
+   "id": 390
+  },
+  {
+   "name": "ACT_WALK_TURN_135_RIGHT",
+   "id": 391
+  },
+  {
+   "name": "ACT_WALK_TURN_90_RIGHT",
+   "id": 392
+  },
+  {
+   "name": "ACT_WALK_TURN_45_RIGHT",
+   "id": 393
+  },
+  {
+   "name": "ACT_WALK_TURN_FORWARD",
+   "id": 394
+  },
+  {
+   "name": "ACT_WALK_TURN_45_LEFT",
+   "id": 395
+  },
+  {
+   "name": "ACT_WALK_TURN_90_LEFT",
+   "id": 396
+  },
+  {
+   "name": "ACT_WALK_TURN_135_LEFT",
+   "id": 397
+  },
+  {
+   "name": "ACT_WALK_TURN_180_LEFT",
+   "id": 398
+  },
+  {
+   "name": "ACT_WALK_CASUAL_TURN_180_RIGHT",
+   "id": 399
+  },
+  {
+   "name": "ACT_WALK_CASUAL_TURN_135_RIGHT",
+   "id": 400
+  },
+  {
+   "name": "ACT_WALK_CASUAL_TURN_90_RIGHT",
+   "id": 401
+  },
+  {
+   "name": "ACT_WALK_CASUAL_TURN_45_RIGHT",
+   "id": 402
+  },
+  {
+   "name": "ACT_WALK_CASUAL_TURN_FORWARD",
+   "id": 403
+  },
+  {
+   "name": "ACT_WALK_CASUAL_TURN_45_LEFT",
+   "id": 404
+  },
+  {
+   "name": "ACT_WALK_CASUAL_TURN_90_LEFT",
+   "id": 405
+  },
+  {
+   "name": "ACT_WALK_CASUAL_TURN_135_LEFT",
+   "id": 406
+  },
+  {
+   "name": "ACT_WALK_CASUAL_TURN_180_LEFT",
+   "id": 407
+  },
+  {
+   "name": "ACT_KNOCK_AWAY_PHYS_ENTS",
+   "id": 408
+  },
+  {
+   "name": "ACT_TRAVERSE_DOWN_40",
+   "id": 409
+  },
+  {
+   "name": "ACT_TRAVERSE_DOWN_64",
+   "id": 410
+  },
+  {
+   "name": "ACT_TRAVERSE_DOWN_128",
+   "id": 411
+  },
+  {
+   "name": "ACT_TRAVERSE_DOWN_256",
+   "id": 412
+  },
+  {
+   "name": "ACT_TRAVERSE_DOWN_640",
+   "id": 413
+  },
+  {
+   "name": "ACT_TRAVERSE_UP_40",
+   "id": 414
+  },
+  {
+   "name": "ACT_TRAVERSE_UP_64",
+   "id": 415
+  },
+  {
+   "name": "ACT_TRAVERSE_UP_128",
+   "id": 416
+  },
+  {
+   "name": "ACT_TRAVERSE_UP_256",
+   "id": 417
+  },
+  {
+   "name": "ACT_TRAVERSE_UP_256_CLIMB",
+   "id": 418
+  },
+  {
+   "name": "ACT_TRAVERSE_UP_640",
+   "id": 419
+  },
+  {
+   "name": "ACT_TRAVERSE_UP_640_CLIMB",
+   "id": 420
+  },
+  {
+   "name": "ACT_TRAVERSE_OVER",
+   "id": 421
+  },
+  {
+   "name": "ACT_TRAVERSE_DOOR",
+   "id": 422
+  },
+  {
+   "name": "ACT_TRAVERSE_ACROSS_128",
+   "id": 423
+  },
+  {
+   "name": "ACT_TRAVERSE_ACROSS_128_REVERSE",
+   "id": 424
+  },
+  {
+   "name": "ACT_TRAVERSE_ACROSS_256",
+   "id": 425
+  },
+  {
+   "name": "ACT_TRAVERSE_ACROSS_256_REVERSE",
+   "id": 426
+  },
+  {
+   "name": "ACT_TRAVERSE_ACROSS_256_DOWN_128",
+   "id": 427
+  },
+  {
+   "name": "ACT_TRAVERSE_ACROSS_256_UP_128",
+   "id": 428
+  },
+  {
+   "name": "ACT_TRAVERSE_ACROSS_512",
+   "id": 429
+  },
+  {
+   "name": "ACT_TRAVERSE_ACROSS_512_REVERSE",
+   "id": 430
+  },
+  {
+   "name": "ACT_TRAVERSE_ACROSS_512_DOWN_128",
+   "id": 431
+  },
+  {
+   "name": "ACT_TRAVERSE_ACROSS_512_UP_128",
+   "id": 432
+  },
+  {
+   "name": "ACT_TRAVERSE_ACROSS_1024",
+   "id": 433
+  },
+  {
+   "name": "ACT_TRAVERSE_ACROSS_1024_REVERSE",
+   "id": 434
+  },
+  {
+   "name": "ACT_TRAVERSE_ACROSS_1024_DOWN_256",
+   "id": 435
+  },
+  {
+   "name": "ACT_TRAVERSE_ACROSS_1024_UP_256",
+   "id": 436
+  },
+  {
+   "name": "ACT_TRAVERSE_DOWN_WINDOW_192",
+   "id": 437
+  },
+  {
+   "name": "ACT_TRAVERSE_UP_WINDOW_192",
+   "id": 438
+  },
+  {
+   "name": "ACT_TRAVERSE_DOWN_WINDOW_256",
+   "id": 439
+  },
+  {
+   "name": "ACT_TRAVERSE_UP_WINDOW_256",
+   "id": 440
+  },
+  {
+   "name": "ACT_DO_NOT_DISTURB",
+   "id": 441
+  },
+  {
+   "name": "ACT_SPECIFIC_SEQUENCE",
+   "id": 442
+  },
+  {
+   "name": "ACT_RODEOED_STAND_IDLE",
+   "id": 443
+  },
+  {
+   "name": "ACT_RODEOED_CROUCH_IDLE",
+   "id": 444
+  },
+  {
+   "name": "ACT_RODEOED_WALK",
+   "id": 445
+  },
+  {
+   "name": "ACT_RODEOED_CROUCHWALK",
+   "id": 446
+  },
+  {
+   "name": "ACT_ZIPLINE_MOUNT",
+   "id": 447
+  },
+  {
+   "name": "ACT_ZIPLINING",
+   "id": 448
+  },
+  {
+   "name": "ACT_VM_DRAW",
+   "id": 449
+  },
+  {
+   "name": "ACT_VM_DRAW_TO_SPRINT",
+   "id": 450
+  },
+  {
+   "name": "ACT_VM_DRAWFIRST",
+   "id": 451
+  },
+  {
+   "name": "ACT_VM_DRAWCATCH",
+   "id": 452
+  },
+  {
+   "name": "ACT_VM_HOLSTER",
+   "id": 453
+  },
+  {
+   "name": "ACT_VM_HOLSTER_FROM_SPRINT",
+   "id": 454
+  },
+  {
+   "name": "ACT_VM_RAISE",
+   "id": 455
+  },
+  {
+   "name": "ACT_VM_RAISE_FROM_SPRINT",
+   "id": 456
+  },
+  {
+   "name": "ACT_VM_RAISE_FROM_MELEE",
+   "id": 457
+  },
+  {
+   "name": "ACT_VM_LOWER",
+   "id": 458
+  },
+  {
+   "name": "ACT_VM_DISCARD",
+   "id": 459
+  },
+  {
+   "name": "ACT_VM_ADS_IN",
+   "id": 460
+  },
+  {
+   "name": "ACT_VM_ADS_IN_ALT1",
+   "id": 461
+  },
+  {
+   "name": "ACT_VM_ADS_IN_ALT2",
+   "id": 462
+  },
+  {
+   "name": "ACT_VM_ADS_IN_ALT3",
+   "id": 463
+  },
+  {
+   "name": "ACT_VM_ADS_OUT",
+   "id": 464
+  },
+  {
+   "name": "ACT_VM_ADS_OUT_ALT1",
+   "id": 465
+  },
+  {
+   "name": "ACT_VM_ADS_OUT_ALT2",
+   "id": 466
+  },
+  {
+   "name": "ACT_VM_ADS_OUT_ALT3",
+   "id": 467
+  },
+  {
+   "name": "ACT_VM_IDLE",
+   "id": 468
+  },
+  {
+   "name": "ACT_VM_IDLE_ALT1",
+   "id": 469
+  },
+  {
+   "name": "ACT_VM_IDLE_ALT2",
+   "id": 470
+  },
+  {
+   "name": "ACT_VM_IDLE_ALT3",
+   "id": 471
+  },
+  {
+   "name": "ACT_VM_CHARGE",
+   "id": 472
+  },
+  {
+   "name": "ACT_VM_CHARGE_VER1",
+   "id": 473
+  },
+  {
+   "name": "ACT_VM_CHARGE_VER2",
+   "id": 474
+  },
+  {
+   "name": "ACT_VM_CHARGE_VER3",
+   "id": 475
+  },
+  {
+   "name": "ACT_VM_CHARGE_VER4",
+   "id": 476
+  },
+  {
+   "name": "ACT_VM_CHARGE_LEVEL_INCREASE",
+   "id": 477
+  },
+  {
+   "name": "ACT_VM_SPRINT",
+   "id": 478
+  },
+  {
+   "name": "ACT_VM_FIDGET",
+   "id": 479
+  },
+  {
+   "name": "ACT_VM_PULLBACK",
+   "id": 480
+  },
+  {
+   "name": "ACT_VM_PULLBACK_HIGH",
+   "id": 481
+  },
+  {
+   "name": "ACT_VM_PULLBACK_LOW",
+   "id": 482
+  },
+  {
+   "name": "ACT_VM_THROW",
+   "id": 483
+  },
+  {
+   "name": "ACT_VM_PRIMARYATTACK",
+   "id": 484
+  },
+  {
+   "name": "ACT_VM_PRIMARYATTACK_ALT1",
+   "id": 485
+  },
+  {
+   "name": "ACT_VM_PRIMARYATTACK_ALT2",
+   "id": 486
+  },
+  {
+   "name": "ACT_VM_PRIMARYATTACK_ALT3",
+   "id": 487
+  },
+  {
+   "name": "ACT_VM_PRIMARYATTACK_SEQUENTIAL",
+   "id": 488
+  },
+  {
+   "name": "ACT_VM_PRIMARYATTACK_ALT1_SEQUENTIAL",
+   "id": 489
+  },
+  {
+   "name": "ACT_VM_PRIMARYATTACK_ALT2_SEQUENTIAL",
+   "id": 490
+  },
+  {
+   "name": "ACT_VM_PRIMARYATTACK_ALT3_SEQUENTIAL",
+   "id": 491
+  },
+  {
+   "name": "ACT_VM_SECONDARYATTACK",
+   "id": 492
+  },
+  {
+   "name": "ACT_VM_MELEE_ATTACK1",
+   "id": 493
+  },
+  {
+   "name": "ACT_VM_MELEE_ATTACK2",
+   "id": 494
+  },
+  {
+   "name": "ACT_VM_MELEE_ATTACK3",
+   "id": 495
+  },
+  {
+   "name": "ACT_VM_MELEE_KNIFE_FIRST",
+   "id": 496
+  },
+  {
+   "name": "ACT_VM_MELEE_KNIFE",
+   "id": 497
+  },
+  {
+   "name": "ACT_VM_MELEE_CHARGE",
+   "id": 498
+  },
+  {
+   "name": "ACT_VM_RELOAD",
+   "id": 499
+  },
+  {
+   "name": "ACT_VM_RELOAD_LATE1",
+   "id": 500
+  },
+  {
+   "name": "ACT_VM_RELOAD_LATE2",
+   "id": 501
+  },
+  {
+   "name": "ACT_VM_RELOAD_LATE3",
+   "id": 502
+  },
+  {
+   "name": "ACT_VM_RELOAD_LATE4",
+   "id": 503
+  },
+  {
+   "name": "ACT_VM_RELOAD_LATE5",
+   "id": 504
+  },
+  {
+   "name": "ACT_VM_RELOADEMPTY",
+   "id": 505
+  },
+  {
+   "name": "ACT_VM_RELOADEMPTY_LATE1",
+   "id": 506
+  },
+  {
+   "name": "ACT_VM_RELOADEMPTY_LATE2",
+   "id": 507
+  },
+  {
+   "name": "ACT_VM_RELOADEMPTY_LATE3",
+   "id": 508
+  },
+  {
+   "name": "ACT_VM_RELOADEMPTY_LATE4",
+   "id": 509
+  },
+  {
+   "name": "ACT_VM_RELOADEMPTY_LATE5",
+   "id": 510
+  },
+  {
+   "name": "ACT_VM_RELOAD_ALT1",
+   "id": 511
+  },
+  {
+   "name": "ACT_VM_RELOAD_LATE1_ALT1",
+   "id": 512
+  },
+  {
+   "name": "ACT_VM_RELOAD_LATE2_ALT1",
+   "id": 513
+  },
+  {
+   "name": "ACT_VM_RELOAD_LATE3_ALT1",
+   "id": 514
+  },
+  {
+   "name": "ACT_VM_RELOAD_LATE4_ALT1",
+   "id": 515
+  },
+  {
+   "name": "ACT_VM_RELOAD_LATE5_ALT1",
+   "id": 516
+  },
+  {
+   "name": "ACT_VM_RELOADEMPTY_ALT1",
+   "id": 517
+  },
+  {
+   "name": "ACT_VM_RELOADEMPTY_LATE1_ALT1",
+   "id": 518
+  },
+  {
+   "name": "ACT_VM_RELOADEMPTY_LATE2_ALT1",
+   "id": 519
+  },
+  {
+   "name": "ACT_VM_RELOADEMPTY_LATE3_ALT1",
+   "id": 520
+  },
+  {
+   "name": "ACT_VM_RELOADEMPTY_LATE4_ALT1",
+   "id": 521
+  },
+  {
+   "name": "ACT_VM_RELOADEMPTY_LATE5_ALT1",
+   "id": 522
+  },
+  {
+   "name": "ACT_VM_SEGMENTEDRELOAD_LOOP",
+   "id": 523
+  },
+  {
+   "name": "ACT_VM_SEGMENTEDRELOAD_END",
+   "id": 524
+  },
+  {
+   "name": "ACT_VM_SEGMENTEDEMPTYRELOAD_END",
+   "id": 525
+  },
+  {
+   "name": "ACT_VM_DRYFIRE",
+   "id": 526
+  },
+  {
+   "name": "ACT_VM_HITCENTER",
+   "id": 527
+  },
+  {
+   "name": "ACT_VM_HITCENTER2",
+   "id": 528
+  },
+  {
+   "name": "ACT_VM_MISSCENTER",
+   "id": 529
+  },
+  {
+   "name": "ACT_VM_MISSCENTER2",
+   "id": 530
+  },
+  {
+   "name": "ACT_VM_HAULBACK",
+   "id": 531
+  },
+  {
+   "name": "ACT_VM_RECOIL1",
+   "id": 532
+  },
+  {
+   "name": "ACT_VM_RECOIL2",
+   "id": 533
+  },
+  {
+   "name": "ACT_VM_RECOIL3",
+   "id": 534
+  },
+  {
+   "name": "ACT_VM_PICKUP",
+   "id": 535
+  },
+  {
+   "name": "ACT_VM_RELEASE",
+   "id": 536
+  },
+  {
+   "name": "ACT_VM_RECHAMBER",
+   "id": 537
+  },
+  {
+   "name": "ACT_VM_RECHAMBER_LATE1",
+   "id": 538
+  },
+  {
+   "name": "ACT_VM_RECHAMBER_LATE2",
+   "id": 539
+  },
+  {
+   "name": "ACT_VM_RECHAMBER_LATE3",
+   "id": 540
+  },
+  {
+   "name": "ACT_VM_ZIPLINE_MOUNT",
+   "id": 541
+  },
+  {
+   "name": "ACT_VM_TOSS",
+   "id": 542
+  },
+  {
+   "name": "ACT_VM_TOSS_OVERHEAD",
+   "id": 543
+  },
+  {
+   "name": "ACT_VM_TOSS_PREP",
+   "id": 544
+  },
+  {
+   "name": "ACT_VM_TOSS_PREP_PULLOUT",
+   "id": 545
+  },
+  {
+   "name": "ACT_VM_TOSS_HOLD",
+   "id": 546
+  },
+  {
+   "name": "ACT_VM_TOSS_HOLD_SPRINTING",
+   "id": 547
+  },
+  {
+   "name": "ACT_VM_COOLDOWN",
+   "id": 548
+  },
+  {
+   "name": "ACT_VM_COOLDOWN_OVERHEAT",
+   "id": 549
+  },
+  {
+   "name": "ACT_VM_COOLDOWN_OVERHEAT_LATE1",
+   "id": 550
+  },
+  {
+   "name": "ACT_VM_COOLDOWN_OVERHEAT_LATE2",
+   "id": 551
+  },
+  {
+   "name": "ACT_VM_COOLDOWN_OVERHEAT_LATE3",
+   "id": 552
+  },
+  {
+   "name": "ACT_VM_DASH",
+   "id": 553
+  },
+  {
+   "name": "ACT_VM_GRAPPLE_START",
+   "id": 554
+  },
+  {
+   "name": "ACT_VM_GRAPPLE_IDLE",
+   "id": 555
+  },
+  {
+   "name": "ACT_VM_GRAPPLE_STOP",
+   "id": 556
+  },
+  {
+   "name": "ACT_VM_WEAPON_INSPECT",
+   "id": 557
+  },
+  {
+   "name": "ACT_VM_JUMP",
+   "id": 558
+  },
+  {
+   "name": "ACT_VM_DOUBLEJUMP",
+   "id": 559
+  },
+  {
+   "name": "ACT_VM_LAND",
+   "id": 560
+  },
+  {
+   "name": "ACT_VM_LAND_LOW",
+   "id": 561
+  },
+  {
+   "name": "ACT_VM_LAND_MEDIUM",
+   "id": 562
+  },
+  {
+   "name": "ACT_VM_LAND_HIGH",
+   "id": 563
+  },
+  {
+   "name": "ACT_VM_WEAPON_MOD_ADD",
+   "id": 564
+  },
+  {
+   "name": "ACT_VM_WEAPON_MOD_REMOVE",
+   "id": 565
+  },
+  {
+   "name": "ACT_VM_SUSTAINED_DISCHARGE",
+   "id": 566
+  },
+  {
+   "name": "ACT_VM_TRAVERSAL_WINDOW_LEFT",
+   "id": 567
+  },
+  {
+   "name": "ACT_VM_TRAVERSAL_WINDOW_RIGHT",
+   "id": 568
+  },
+  {
+   "name": "ACT_VM_MANTLE_BELOW",
+   "id": 569
+  },
+  {
+   "name": "ACT_VM_MANTLE_LEVEL",
+   "id": 570
+  },
+  {
+   "name": "ACT_VM_MANTLE_ABOVE",
+   "id": 571
+  },
+  {
+   "name": "ACT_VM_MANTLE_HIGH",
+   "id": 572
+  },
+  {
+   "name": "ACT_VM_MANTLE_CROUCH_BELOW",
+   "id": 573
+  },
+  {
+   "name": "ACT_VM_MANTLE_CROUCH_LEVEL",
+   "id": 574
+  },
+  {
+   "name": "ACT_VM_MANTLE_CROUCH_ABOVE",
+   "id": 575
+  },
+  {
+   "name": "ACT_VM_MANTLE_CROUCH_HIGH",
+   "id": 576
+  },
+  {
+   "name": "ACT_VM_MANTLE_IDLE",
+   "id": 577
+  },
+  {
+   "name": "ACT_VM_MANTLE_JUMPOFF",
+   "id": 578
+  },
+  {
+   "name": "ACT_VM_ONEHANDED_ADS_IN",
+   "id": 579
+  },
+  {
+   "name": "ACT_VM_ONEHANDED_ADS_IN_ALT1",
+   "id": 580
+  },
+  {
+   "name": "ACT_VM_ONEHANDED_ADS_IN_ALT2",
+   "id": 581
+  },
+  {
+   "name": "ACT_VM_ONEHANDED_ADS_IN_ALT3",
+   "id": 582
+  },
+  {
+   "name": "ACT_VM_ONEHANDED_ADS_OUT",
+   "id": 583
+  },
+  {
+   "name": "ACT_VM_ONEHANDED_ADS_OUT_ALT1",
+   "id": 584
+  },
+  {
+   "name": "ACT_VM_ONEHANDED_ADS_OUT_ALT2",
+   "id": 585
+  },
+  {
+   "name": "ACT_VM_ONEHANDED_ADS_OUT_ALT3",
+   "id": 586
+  },
+  {
+   "name": "ACT_VM_ONEHANDED_IDLE",
+   "id": 587
+  },
+  {
+   "name": "ACT_VM_ONEHANDED_IDLE_ALT1",
+   "id": 588
+  },
+  {
+   "name": "ACT_VM_ONEHANDED_IDLE_ALT2",
+   "id": 589
+  },
+  {
+   "name": "ACT_VM_ONEHANDED_IDLE_ALT3",
+   "id": 590
+  },
+  {
+   "name": "ACT_VM_ONEHANDED_CHARGE",
+   "id": 591
+  },
+  {
+   "name": "ACT_VM_ONEHANDED_SPRINT",
+   "id": 592
+  },
+  {
+   "name": "ACT_VM_ONEHANDED_PRIMARYATTACK",
+   "id": 593
+  },
+  {
+   "name": "ACT_VM_ONEHANDED_PRIMARYATTACK_ALT1",
+   "id": 594
+  },
+  {
+   "name": "ACT_VM_ONEHANDED_PRIMARYATTACK_ALT2",
+   "id": 595
+  },
+  {
+   "name": "ACT_VM_ONEHANDED_PRIMARYATTACK_ALT3",
+   "id": 596
+  },
+  {
+   "name": "ACT_VM_ONEHANDED_PRIMARYATTACK_SEQUENTIAL",
+   "id": 597
+  },
+  {
+   "name": "ACT_VM_ONEHANDED_PRIMARYATTACK_ALT1_SEQUENTIAL",
+   "id": 598
+  },
+  {
+   "name": "ACT_VM_ONEHANDED_PRIMARYATTACK_ALT2_SEQUENTIAL",
+   "id": 599
+  },
+  {
+   "name": "ACT_VM_ONEHANDED_PRIMARYATTACK_ALT3_SEQUENTIAL",
+   "id": 600
+  },
+  {
+   "name": "ACT_VM_ONEHANDED_RELOAD",
+   "id": 601
+  },
+  {
+   "name": "ACT_VM_ONEHANDED_RELOAD_LATE1",
+   "id": 602
+  },
+  {
+   "name": "ACT_VM_ONEHANDED_RELOAD_LATE2",
+   "id": 603
+  },
+  {
+   "name": "ACT_VM_ONEHANDED_RELOAD_LATE3",
+   "id": 604
+  },
+  {
+   "name": "ACT_VM_ONEHANDED_RELOAD_LATE4",
+   "id": 605
+  },
+  {
+   "name": "ACT_VM_ONEHANDED_RELOAD_LATE5",
+   "id": 606
+  },
+  {
+   "name": "ACT_VM_ONEHANDED_RELOADEMPTY",
+   "id": 607
+  },
+  {
+   "name": "ACT_VM_ONEHANDED_RELOADEMPTY_LATE1",
+   "id": 608
+  },
+  {
+   "name": "ACT_VM_ONEHANDED_RELOADEMPTY_LATE2",
+   "id": 609
+  },
+  {
+   "name": "ACT_VM_ONEHANDED_RELOADEMPTY_LATE3",
+   "id": 610
+  },
+  {
+   "name": "ACT_VM_ONEHANDED_RELOADEMPTY_LATE4",
+   "id": 611
+  },
+  {
+   "name": "ACT_VM_ONEHANDED_RELOADEMPTY_LATE5",
+   "id": 612
+  },
+  {
+   "name": "ACT_VM_ONEHANDED_RELOAD_ALT1",
+   "id": 613
+  },
+  {
+   "name": "ACT_VM_ONEHANDED_RELOAD_LATE1_ALT1",
+   "id": 614
+  },
+  {
+   "name": "ACT_VM_ONEHANDED_RELOAD_LATE2_ALT1",
+   "id": 615
+  },
+  {
+   "name": "ACT_VM_ONEHANDED_RELOAD_LATE3_ALT1",
+   "id": 616
+  },
+  {
+   "name": "ACT_VM_ONEHANDED_RELOAD_LATE4_ALT1",
+   "id": 617
+  },
+  {
+   "name": "ACT_VM_ONEHANDED_RELOAD_LATE5_ALT1",
+   "id": 618
+  },
+  {
+   "name": "ACT_VM_ONEHANDED_RELOADEMPTY_ALT1",
+   "id": 619
+  },
+  {
+   "name": "ACT_VM_ONEHANDED_RELOADEMPTY_LATE1_ALT1",
+   "id": 620
+  },
+  {
+   "name": "ACT_VM_ONEHANDED_RELOADEMPTY_LATE2_ALT1",
+   "id": 621
+  },
+  {
+   "name": "ACT_VM_ONEHANDED_RELOADEMPTY_LATE3_ALT1",
+   "id": 622
+  },
+  {
+   "name": "ACT_VM_ONEHANDED_RELOADEMPTY_LATE4_ALT1",
+   "id": 623
+  },
+  {
+   "name": "ACT_VM_ONEHANDED_RELOADEMPTY_LATE5_ALT1",
+   "id": 624
+  },
+  {
+   "name": "ACT_VM_ONEHANDED_SEGMENTEDRELOAD_LOOP",
+   "id": 625
+  },
+  {
+   "name": "ACT_VM_ONEHANDED_SEGMENTEDRELOAD_END",
+   "id": 626
+  },
+  {
+   "name": "ACT_VM_ONEHANDED_SEGMENTEDEMPTYRELOAD_END",
+   "id": 627
+  },
+  {
+   "name": "ACT_VM_ONEHANDED_RECHAMBER",
+   "id": 628
+  },
+  {
+   "name": "ACT_VM_ONEHANDED_RECHAMBER_LATE1",
+   "id": 629
+  },
+  {
+   "name": "ACT_VM_ONEHANDED_RECHAMBER_LATE2",
+   "id": 630
+  },
+  {
+   "name": "ACT_VM_ONEHANDED_RECHAMBER_LATE3",
+   "id": 631
+  },
+  {
+   "name": "ACT_VM_ONEHANDED_DRAW",
+   "id": 632
+  },
+  {
+   "name": "ACT_VM_ONEHANDED_DRAWFIRST",
+   "id": 633
+  },
+  {
+   "name": "ACT_VM_ONEHANDED_HOLSTER",
+   "id": 634
+  },
+  {
+   "name": "ACT_VM_ONEHANDED_LOWER",
+   "id": 635
+  },
+  {
+   "name": "ACT_VM_ONEHANDED_RAISE",
+   "id": 636
+  },
+  {
+   "name": "ACT_VM_ONEHANDED_RAISE_FROM_SPRINT",
+   "id": 637
+  },
+  {
+   "name": "ACT_VM_ONEHANDED_RAISE_FROM_MELEE",
+   "id": 638
+  },
+  {
+   "name": "ACT_VM_ONEHANDED_TOSS",
+   "id": 639
+  },
+  {
+   "name": "ACT_VM_ONEHANDED_TOSS_OVERHEAD",
+   "id": 640
+  },
+  {
+   "name": "ACT_VM_ONEHANDED_TOSS_PREP",
+   "id": 641
+  },
+  {
+   "name": "ACT_VM_ONEHANDED_TOSS_PREP_PULLOUT",
+   "id": 642
+  },
+  {
+   "name": "ACT_VM_ONEHANDED_TOSS_HOLD",
+   "id": 643
+  },
+  {
+   "name": "ACT_VM_ONEHANDED_COOLDOWN_OVERHEAT",
+   "id": 644
+  },
+  {
+   "name": "ACT_VM_ONEHANDED_COOLDOWN_OVERHEAT_LATE1",
+   "id": 645
+  },
+  {
+   "name": "ACT_VM_ONEHANDED_COOLDOWN_OVERHEAT_LATE2",
+   "id": 646
+  },
+  {
+   "name": "ACT_VM_ONEHANDED_COOLDOWN_OVERHEAT_LATE3",
+   "id": 647
+  },
+  {
+   "name": "ACT_VM_ONEHANDED_SUSTAINED_DISCHARGE",
+   "id": 648
+  },
+  {
+   "name": "ACT_MP_STAND_IDLE",
+   "id": 649
+  },
+  {
+   "name": "ACT_MP_CROUCH_IDLE",
+   "id": 650
+  },
+  {
+   "name": "ACT_MP_CROUCH_DEPLOYED_IDLE",
+   "id": 651
+  },
+  {
+   "name": "ACT_MP_CROUCH_DEPLOYED",
+   "id": 652
+  },
+  {
+   "name": "ACT_MP_DEPLOYED_IDLE",
+   "id": 653
+  },
+  {
+   "name": "ACT_MP_RUN",
+   "id": 654
+  },
+  {
+   "name": "ACT_MP_RUN_FORWARD",
+   "id": 655
+  },
+  {
+   "name": "ACT_MP_RUN_BACKWARD",
+   "id": 656
+  },
+  {
+   "name": "ACT_MP_RUN_LEFT",
+   "id": 657
+  },
+  {
+   "name": "ACT_MP_RUN_RIGHT",
+   "id": 658
+  },
+  {
+   "name": "ACT_MP_STAGGERED_RUN",
+   "id": 659
+  },
+  {
+   "name": "ACT_MP_STAGGERED_RUN_FORWARD",
+   "id": 660
+  },
+  {
+   "name": "ACT_MP_STAGGERED_RUN_BACKWARD",
+   "id": 661
+  },
+  {
+   "name": "ACT_MP_STAGGERED_RUN_LEFT",
+   "id": 662
+  },
+  {
+   "name": "ACT_MP_STAGGERED_RUN_RIGHT",
+   "id": 663
+  },
+  {
+   "name": "ACT_MP_WALK",
+   "id": 664
+  },
+  {
+   "name": "ACT_MP_WALK_FORWARD",
+   "id": 665
+  },
+  {
+   "name": "ACT_MP_WALK_BACKWARD",
+   "id": 666
+  },
+  {
+   "name": "ACT_MP_WALK_LEFT",
+   "id": 667
+  },
+  {
+   "name": "ACT_MP_WALK_RIGHT",
+   "id": 668
+  },
+  {
+   "name": "ACT_MP_STAGGERED_WALK",
+   "id": 669
+  },
+  {
+   "name": "ACT_MP_STAGGERED_WALK_FORWARD",
+   "id": 670
+  },
+  {
+   "name": "ACT_MP_STAGGERED_WALK_BACKWARD",
+   "id": 671
+  },
+  {
+   "name": "ACT_MP_STAGGERED_WALK_LEFT",
+   "id": 672
+  },
+  {
+   "name": "ACT_MP_STAGGERED_WALK_RIGHT",
+   "id": 673
+  },
+  {
+   "name": "ACT_MP_AIRWALK",
+   "id": 674
+  },
+  {
+   "name": "ACT_MP_CROUCHWALK",
+   "id": 675
+  },
+  {
+   "name": "ACT_MP_CROUCHWALK_FORWARD",
+   "id": 676
+  },
+  {
+   "name": "ACT_MP_CROUCHWALK_BACKWARD",
+   "id": 677
+  },
+  {
+   "name": "ACT_MP_CROUCHWALK_LEFT",
+   "id": 678
+  },
+  {
+   "name": "ACT_MP_CROUCHWALK_RIGHT",
+   "id": 679
+  },
+  {
+   "name": "ACT_MP_STAGGERED_CROUCHWALK",
+   "id": 680
+  },
+  {
+   "name": "ACT_MP_STAGGERED_CROUCHWALK_FORWARD",
+   "id": 681
+  },
+  {
+   "name": "ACT_MP_STAGGERED_CROUCHWALK_BACKWARD",
+   "id": 682
+  },
+  {
+   "name": "ACT_MP_STAGGERED_CROUCHWALK_LEFT",
+   "id": 683
+  },
+  {
+   "name": "ACT_MP_STAGGERED_CROUCHWALK_RIGHT",
+   "id": 684
+  },
+  {
+   "name": "ACT_MP_SPRINT",
+   "id": 685
+  },
+  {
+   "name": "ACT_MP_STAGGERED_SPRINT",
+   "id": 686
+  },
+  {
+   "name": "ACT_MP_SLIDE",
+   "id": 687
+  },
+  {
+   "name": "ACT_MP_SLIDE_FORWARD",
+   "id": 688
+  },
+  {
+   "name": "ACT_MP_SLIDE_BACKWARD",
+   "id": 689
+  },
+  {
+   "name": "ACT_MP_SLIDE_LEFT",
+   "id": 690
+  },
+  {
+   "name": "ACT_MP_SLIDE_RIGHT",
+   "id": 691
+  },
+  {
+   "name": "ACT_MP_JUMP",
+   "id": 692
+  },
+  {
+   "name": "ACT_MP_JUMP_START",
+   "id": 693
+  },
+  {
+   "name": "ACT_MP_JUMP_FLOAT",
+   "id": 694
+  },
+  {
+   "name": "ACT_MP_JUMP_LAND",
+   "id": 695
+  },
+  {
+   "name": "ACT_MP_JUMP_LAND_FORWARD",
+   "id": 696
+  },
+  {
+   "name": "ACT_MP_JUMP_LAND_BACKWARD",
+   "id": 697
+  },
+  {
+   "name": "ACT_MP_JUMP_LAND_LEFT",
+   "id": 698
+  },
+  {
+   "name": "ACT_MP_JUMP_LAND_RIGHT",
+   "id": 699
+  },
+  {
+   "name": "ACT_MP_JUMP_LAND_LOW",
+   "id": 700
+  },
+  {
+   "name": "ACT_MP_JUMP_LAND_LOW_FORWARD",
+   "id": 701
+  },
+  {
+   "name": "ACT_MP_JUMP_LAND_LOW_BACKWARD",
+   "id": 702
+  },
+  {
+   "name": "ACT_MP_JUMP_LAND_LOW_LEFT",
+   "id": 703
+  },
+  {
+   "name": "ACT_MP_JUMP_LAND_LOW_RIGHT",
+   "id": 704
+  },
+  {
+   "name": "ACT_MP_JUMP_LAND_MEDIUM",
+   "id": 705
+  },
+  {
+   "name": "ACT_MP_JUMP_LAND_MEDIUM_FORWARD",
+   "id": 706
+  },
+  {
+   "name": "ACT_MP_JUMP_LAND_MEDIUM_BACKWARD",
+   "id": 707
+  },
+  {
+   "name": "ACT_MP_JUMP_LAND_MEDIUM_LEFT",
+   "id": 708
+  },
+  {
+   "name": "ACT_MP_JUMP_LAND_MEDIUM_RIGHT",
+   "id": 709
+  },
+  {
+   "name": "ACT_MP_JUMP_LAND_HIGH",
+   "id": 710
+  },
+  {
+   "name": "ACT_MP_JUMP_LAND_HIGH_FORWARD",
+   "id": 711
+  },
+  {
+   "name": "ACT_MP_JUMP_LAND_HIGH_BACKWARD",
+   "id": 712
+  },
+  {
+   "name": "ACT_MP_JUMP_LAND_HIGH_LEFT",
+   "id": 713
+  },
+  {
+   "name": "ACT_MP_JUMP_LAND_HIGH_RIGHT",
+   "id": 714
+  },
+  {
+   "name": "ACT_MP_JUMP_IMPACT_N",
+   "id": 715
+  },
+  {
+   "name": "ACT_MP_JUMP_IMPACT_E",
+   "id": 716
+  },
+  {
+   "name": "ACT_MP_JUMP_IMPACT_W",
+   "id": 717
+  },
+  {
+   "name": "ACT_MP_JUMP_IMPACT_S",
+   "id": 718
+  },
+  {
+   "name": "ACT_MP_JUMP_IMPACT_TOP",
+   "id": 719
+  },
+  {
+   "name": "ACT_MP_DOUBLEJUMP",
+   "id": 720
+  },
+  {
+   "name": "ACT_MP_DEPLOYED",
+   "id": 721
+  },
+  {
+   "name": "ACT_MP_VCD",
+   "id": 722
+  },
+  {
+   "name": "ACT_MP_DODGE",
+   "id": 723
+  },
+  {
+   "name": "ACT_MP_DODGE_FORWARD",
+   "id": 724
+  },
+  {
+   "name": "ACT_MP_DODGE_BACKWARD",
+   "id": 725
+  },
+  {
+   "name": "ACT_MP_DODGE_LEFT",
+   "id": 726
+  },
+  {
+   "name": "ACT_MP_DODGE_RIGHT",
+   "id": 727
+  },
+  {
+   "name": "ACT_MP_DODGE_FLOAT",
+   "id": 728
+  },
+  {
+   "name": "ACT_MP_DODGE_FLOAT_FORWARD",
+   "id": 729
+  },
+  {
+   "name": "ACT_MP_DODGE_FLOAT_BACKWARD",
+   "id": 730
+  },
+  {
+   "name": "ACT_MP_DODGE_FLOAT_LEFT",
+   "id": 731
+  },
+  {
+   "name": "ACT_MP_DODGE_FLOAT_RIGHT",
+   "id": 732
+  },
+  {
+   "name": "ACT_MP_DODGE_LAND",
+   "id": 733
+  },
+  {
+   "name": "ACT_MP_DODGE_LAND_FORWARD",
+   "id": 734
+  },
+  {
+   "name": "ACT_MP_DODGE_LAND_BACKWARD",
+   "id": 735
+  },
+  {
+   "name": "ACT_MP_DODGE_LAND_LEFT",
+   "id": 736
+  },
+  {
+   "name": "ACT_MP_DODGE_LAND_RIGHT",
+   "id": 737
+  },
+  {
+   "name": "ACT_MP_WALLRUN_UP",
+   "id": 738
+  },
+  {
+   "name": "ACT_MP_WALLRUN_LEFT",
+   "id": 739
+  },
+  {
+   "name": "ACT_MP_WALLRUN_RIGHT",
+   "id": 740
+  },
+  {
+   "name": "ACT_MP_WALLRUN_FALL_BACK",
+   "id": 741
+  },
+  {
+   "name": "ACT_MP_WALLRUN_FALL_FRONT",
+   "id": 742
+  },
+  {
+   "name": "ACT_MP_WALLRUN_FALL_LEFT",
+   "id": 743
+  },
+  {
+   "name": "ACT_MP_WALLRUN_FALL_RIGHT",
+   "id": 744
+  },
+  {
+   "name": "ACT_MP_WALLHANG_IDLE",
+   "id": 745
+  },
+  {
+   "name": "ACT_MP_WALLHANG_LEFT",
+   "id": 746
+  },
+  {
+   "name": "ACT_MP_WALLHANG_RIGHT",
+   "id": 747
+  },
+  {
+   "name": "ACT_MP_WALLHANG_UP",
+   "id": 748
+  },
+  {
+   "name": "ACT_MP_WALLHANG_FRONT",
+   "id": 749
+  },
+  {
+   "name": "ACT_MP_WALLJUMP_LEFT",
+   "id": 750
+  },
+  {
+   "name": "ACT_MP_WALLJUMP_RIGHT",
+   "id": 751
+  },
+  {
+   "name": "ACT_MP_WALLJUMP_UP",
+   "id": 752
+  },
+  {
+   "name": "ACT_MP_CROUCHSLIDE",
+   "id": 753
+  },
+  {
+   "name": "ACT_MP_CROUCHSLIDE_END_FORWARD",
+   "id": 754
+  },
+  {
+   "name": "ACT_MP_CROUCHSLIDE_END_BACKWARD_LEFT",
+   "id": 755
+  },
+  {
+   "name": "ACT_MP_CROUCHSLIDE_END_BACKWARD_RIGHT",
+   "id": 756
+  },
+  {
+   "name": "ACT_MP_CROUCHSLIDE_END_LEFT",
+   "id": 757
+  },
+  {
+   "name": "ACT_MP_CROUCHSLIDE_END_RIGHT",
+   "id": 758
+  },
+  {
+   "name": "ACT_MP_CROUCHSLIDE_AIR",
+   "id": 759
+  },
+  {
+   "name": "ACT_MP_GRAPPLE",
+   "id": 760
+  },
+  {
+   "name": "ACT_MP_GESTURE_GRAPPLE_FIRE",
+   "id": 761
+  },
+  {
+   "name": "ACT_MP_FREEFALL",
+   "id": 762
+  },
+  {
+   "name": "ACT_MP_FREEFALL_ANTICIPATE",
+   "id": 763
+  },
+  {
+   "name": "ACT_MP_FREEFALL_TRANSITION_TO_ANTICIPATE",
+   "id": 764
+  },
+  {
+   "name": "ACT_MP_FREEFALL_TRANSITION_FROM_ANTICIPATE",
+   "id": 765
+  },
+  {
+   "name": "ACT_MP_VEHICLE_DRIVER_IDLE",
+   "id": 766
+  },
+  {
+   "name": "ACT_MP_TRAVERSAL_WINDOW_LEFT",
+   "id": 767
+  },
+  {
+   "name": "ACT_MP_TRAVERSAL_WINDOW_RIGHT",
+   "id": 768
+  },
+  {
+   "name": "ACT_MP_MANTLE_BELOW",
+   "id": 769
+  },
+  {
+   "name": "ACT_MP_MANTLE_LEVEL",
+   "id": 770
+  },
+  {
+   "name": "ACT_MP_MANTLE_ABOVE",
+   "id": 771
+  },
+  {
+   "name": "ACT_MP_MANTLE_HIGH",
+   "id": 772
+  },
+  {
+   "name": "ACT_MP_MANTLE_CROUCH_BELOW",
+   "id": 773
+  },
+  {
+   "name": "ACT_MP_MANTLE_CROUCH_LEVEL",
+   "id": 774
+  },
+  {
+   "name": "ACT_MP_MANTLE_CROUCH_ABOVE",
+   "id": 775
+  },
+  {
+   "name": "ACT_MP_MANTLE_CROUCH_HIGH",
+   "id": 776
+  },
+  {
+   "name": "ACT_MP_MANTLE_IDLE",
+   "id": 777
+  },
+  {
+   "name": "ACT_MP_MANTLE_JUMPOFF",
+   "id": 778
+  },
+  {
+   "name": "ACT_MP_ATTACK_STAND_PRIMARYFIRE",
+   "id": 779
+  },
+  {
+   "name": "ACT_MP_ATTACK_STAND_SECONDARYFIRE",
+   "id": 780
+  },
+  {
+   "name": "ACT_MP_ATTACK_STAND_GRENADE",
+   "id": 781
+  },
+  {
+   "name": "ACT_MP_ATTACK_STAND_GRENADE_PULLOUT",
+   "id": 782
+  },
+  {
+   "name": "ACT_MP_ATTACK_CROUCH_PRIMARYFIRE",
+   "id": 783
+  },
+  {
+   "name": "ACT_MP_ATTACK_CROUCH_SECONDARYFIRE",
+   "id": 784
+  },
+  {
+   "name": "ACT_MP_ATTACK_CROUCH_GRENADE",
+   "id": 785
+  },
+  {
+   "name": "ACT_MP_ATTACK_AIRWALK_PRIMARYFIRE",
+   "id": 786
+  },
+  {
+   "name": "ACT_MP_ATTACK_AIRWALK_SECONDARYFIRE",
+   "id": 787
+  },
+  {
+   "name": "ACT_MP_ATTACK_AIRWALK_GRENADE",
+   "id": 788
+  },
+  {
+   "name": "ACT_MP_RELOAD_STAND",
+   "id": 789
+  },
+  {
+   "name": "ACT_MP_RELOAD_CROUCH",
+   "id": 790
+  },
+  {
+   "name": "ACT_MP_OFFHAND_START",
+   "id": 791
+  },
+  {
+   "name": "ACT_MP_OFFHAND_END",
+   "id": 792
+  },
+  {
+   "name": "ACT_MP_OFFHAND_FIRE",
+   "id": 793
+  },
+  {
+   "name": "ACT_MP_OFFHAND_CHARGING",
+   "id": 794
+  },
+  {
+   "name": "ACT_MP_OFFHAND_CHARGING_ALT_1",
+   "id": 795
+  },
+  {
+   "name": "ACT_MP_OFFHAND_CHARGING_ALT_2",
+   "id": 796
+  },
+  {
+   "name": "ACT_MP_OFFHAND_CHARGING_ALT_3",
+   "id": 797
+  },
+  {
+   "name": "ACT_MP_OFFHAND_CHARGING_ALT_4",
+   "id": 798
+  },
+  {
+   "name": "ACT_MP_MELEE",
+   "id": 799
+  },
+  {
+   "name": "ACT_MP_MELEE_KNIFE_FIRST",
+   "id": 800
+  },
+  {
+   "name": "ACT_MP_MELEE_KNIFE",
+   "id": 801
+  },
+  {
+   "name": "ACT_MP_EQUIP_FROM_RIFLE_TO_RIFLE",
+   "id": 802
+  },
+  {
+   "name": "ACT_MP_EQUIP_FROM_RIFLE_TO_PISTOL",
+   "id": 803
+  },
+  {
+   "name": "ACT_MP_EQUIP_FROM_RIFLE_TO_ROCKET",
+   "id": 804
+  },
+  {
+   "name": "ACT_MP_EQUIP_FROM_PISTOL_TO_PISTOL",
+   "id": 805
+  },
+  {
+   "name": "ACT_MP_EQUIP_FROM_PISTOL_TO_RIFLE",
+   "id": 806
+  },
+  {
+   "name": "ACT_MP_EQUIP_FROM_PISTOL_TO_ROCKET",
+   "id": 807
+  },
+  {
+   "name": "ACT_MP_EQUIP_FROM_ROCKET_TO_ROCKET",
+   "id": 808
+  },
+  {
+   "name": "ACT_MP_EQUIP_FROM_ROCKET_TO_RIFLE",
+   "id": 809
+  },
+  {
+   "name": "ACT_MP_EQUIP_FROM_ROCKET_TO_PISTOL",
+   "id": 810
+  },
+  {
+   "name": "ACT_MP_LOOT_IDLE_STAND",
+   "id": 811
+  },
+  {
+   "name": "ACT_MP_LOOT_IDLE_CROUCH",
+   "id": 812
+  },
+  {
+   "name": "ACT_TRANSITION_TO_DOWNED_FROM_STANDING",
+   "id": 813
+  },
+  {
+   "name": "ACT_TRANSITION_TO_STANDING_FROM_DOWNED",
+   "id": 814
+  },
+  {
+   "name": "ACT_MP_DOWNED_IDLE",
+   "id": 815
+  },
+  {
+   "name": "ACT_MP_DOWNED_CRAWL",
+   "id": 816
+  },
+  {
+   "name": "ACT_MP_DOWNED_CRAWL_FORWARD",
+   "id": 817
+  },
+  {
+   "name": "ACT_MP_DOWNED_CRAWL_BACKWARD",
+   "id": 818
+  },
+  {
+   "name": "ACT_MP_DOWNED_CRAWL_LEFT",
+   "id": 819
+  },
+  {
+   "name": "ACT_MP_DOWNED_CRAWL_RIGHT",
+   "id": 820
+  },
+  {
+   "name": "ACT_MP_MENU_LOBBY_LEFT_IDLE",
+   "id": 821
+  },
+  {
+   "name": "ACT_MP_MENU_LOBBY_CENTER_IDLE",
+   "id": 822
+  },
+  {
+   "name": "ACT_MP_MENU_LOBBY_RIGHT_IDLE",
+   "id": 823
+  },
+  {
+   "name": "ACT_MP_MENU_LOBBY_SELECT_IDLE",
+   "id": 824
+  },
+  {
+   "name": "ACT_MP_MENU_MAIN_INTRO",
+   "id": 825
+  },
+  {
+   "name": "ACT_MP_MENU_MAIN_IDLE",
+   "id": 826
+  },
+  {
+   "name": "ACT_MP_MENU_READYUP_INTRO",
+   "id": 827
+  },
+  {
+   "name": "ACT_MP_MENU_READYUP_IDLE",
+   "id": 828
+  },
+  {
+   "name": "ACT_MP_MENU_DETAILS_INTRO",
+   "id": 829
+  },
+  {
+   "name": "ACT_MP_MENU_DETAILS_IDLE",
+   "id": 830
+  },
+  {
+   "name": "ACT_MP_MENU_SQUAD_IDLE",
+   "id": 831
+  },
+  {
+   "name": "ACT_MP_MENU_GROUPSHOT_SLOT_A",
+   "id": 832
+  },
+  {
+   "name": "ACT_MP_MENU_GROUPSHOT_SLOT_B",
+   "id": 833
+  },
+  {
+   "name": "ACT_MP_MENU_GROUPSHOT_SLOT_C",
+   "id": 834
+  },
+  {
+   "name": "ACT_MP_MENU_LOOT_CEREMONY_IDLE",
+   "id": 835
+  },
+  {
+   "name": "ACT_MP_STAND_PRIMARY",
+   "id": 836
+  },
+  {
+   "name": "ACT_MP_CROUCH_PRIMARY",
+   "id": 837
+  },
+  {
+   "name": "ACT_MP_RUN_PRIMARY",
+   "id": 838
+  },
+  {
+   "name": "ACT_MP_WALK_PRIMARY",
+   "id": 839
+  },
+  {
+   "name": "ACT_MP_AIRWALK_PRIMARY",
+   "id": 840
+  },
+  {
+   "name": "ACT_MP_CROUCHWALK_PRIMARY",
+   "id": 841
+  },
+  {
+   "name": "ACT_MP_JUMP_PRIMARY",
+   "id": 842
+  },
+  {
+   "name": "ACT_MP_JUMP_START_PRIMARY",
+   "id": 843
+  },
+  {
+   "name": "ACT_MP_JUMP_FLOAT_PRIMARY",
+   "id": 844
+  },
+  {
+   "name": "ACT_MP_JUMP_LAND_PRIMARY",
+   "id": 845
+  },
+  {
+   "name": "ACT_MP_DEPLOYED_PRIMARY",
+   "id": 846
+  },
+  {
+   "name": "ACT_MP_STAND_SECONDARY",
+   "id": 847
+  },
+  {
+   "name": "ACT_MP_RUN_SECONDARY",
+   "id": 848
+  },
+  {
+   "name": "ACT_MP_STAND_MELEE",
+   "id": 849
+  },
+  {
+   "name": "ACT_MP_CROUCH_MELEE",
+   "id": 850
+  },
+  {
+   "name": "ACT_MP_RUN_MELEE",
+   "id": 851
+  },
+  {
+   "name": "ACT_MP_WALK_MELEE",
+   "id": 852
+  },
+  {
+   "name": "ACT_MP_AIRWALK_MELEE",
+   "id": 853
+  },
+  {
+   "name": "ACT_MP_CROUCHWALK_MELEE",
+   "id": 854
+  },
+  {
+   "name": "ACT_MP_JUMP_MELEE",
+   "id": 855
+  },
+  {
+   "name": "ACT_MP_JUMP_START_MELEE",
+   "id": 856
+  },
+  {
+   "name": "ACT_MP_JUMP_FLOAT_MELEE",
+   "id": 857
+  },
+  {
+   "name": "ACT_MP_JUMP_LAND_MELEE",
+   "id": 858
+  },
+  {
+   "name": "ACT_MP_GESTURE_FLINCH_BACKWARDS",
+   "id": 859
+  },
+  {
+   "name": "ACT_MP_GESTURE_FLINCH_LEFT",
+   "id": 860
+  },
+  {
+   "name": "ACT_MP_GESTURE_FLINCH_FORWARDS",
+   "id": 861
+  },
+  {
+   "name": "ACT_MP_GESTURE_FLINCH_RIGHT",
+   "id": 862
+  },
+  {
+   "name": "ACT_MP_DEATH_CRUSH",
+   "id": 863
+  },
+  {
+   "name": "ACT_MP_DEATH_GENERIC",
+   "id": 864
+  },
+  {
+   "name": "ACT_MP_DEATH_CROUCH",
+   "id": 865
+  },
+  {
+   "name": "ACT_MP_DEATH_WALK",
+   "id": 866
+  },
+  {
+   "name": "ACT_MP_DEATH_WALK_FORWARD",
+   "id": 867
+  },
+  {
+   "name": "ACT_MP_DEATH_WALK_BACKWARD",
+   "id": 868
+  },
+  {
+   "name": "ACT_MP_DEATH_WALK_LEFT",
+   "id": 869
+  },
+  {
+   "name": "ACT_MP_DEATH_WALK_RIGHT",
+   "id": 870
+  },
+  {
+   "name": "ACT_MP_DEATH_RUN",
+   "id": 871
+  },
+  {
+   "name": "ACT_MP_DEATH_RUN_FORWARD",
+   "id": 872
+  },
+  {
+   "name": "ACT_MP_DEATH_RUN_BACKWARD",
+   "id": 873
+  },
+  {
+   "name": "ACT_MP_DEATH_RUN_LEFT",
+   "id": 874
+  },
+  {
+   "name": "ACT_MP_DEATH_RUN_RIGHT",
+   "id": 875
+  },
+  {
+   "name": "ACT_MP_DEATH_SPRINT",
+   "id": 876
+  },
+  {
+   "name": "ACT_MP_DEATH_SPRINT_FORWARD",
+   "id": 877
+  },
+  {
+   "name": "ACT_MP_RUN_SPEEDPAINT_PRIMARY",
+   "id": 878
+  },
+  {
+   "name": "ACT_MP_DROWNING_PRIMARY",
+   "id": 879
+  },
+  {
+   "name": "ACT_MP_LONG_FALL_PRIMARY",
+   "id": 880
+  },
+  {
+   "name": "ACT_MP_TRACTORBEAM_FLOAT_PRIMARY",
+   "id": 881
+  },
+  {
+   "name": "ACT_MP_DEATH_CRUSH_PRIMARY",
+   "id": 882
+  }
+ ],
+ "conditions": [
+  {
+   "name": "COND_NONE",
+   "id": 0
+  },
+  {
+   "name": "COND_IN_PVS",
+   "id": 1
+  },
+  {
+   "name": "COND_IDLE_INTERRUPT",
+   "id": 2
+  },
+  {
+   "name": "COND_NO_PRIMARY_CLIP_AMMO",
+   "id": 3
+  },
+  {
+   "name": "COND_NO_PRIMARY_AMMO",
+   "id": 4
+  },
+  {
+   "name": "COND_SEE_FEAR",
+   "id": 5
+  },
+  {
+   "name": "COND_SEE_ENEMY",
+   "id": 6
+  },
+  {
+   "name": "COND_SEE_ENEMY_LKP",
+   "id": 7
+  },
+  {
+   "name": "COND_SEE_ENEMY_VERY_CLOSE",
+   "id": 8
+  },
+  {
+   "name": "COND_LOST_ENEMY",
+   "id": 9
+  },
+  {
+   "name": "COND_ENEMY_OCCLUDED",
+   "id": 10
+  },
+  {
+   "name": "COND_FACING_ENEMY",
+   "id": 11
+  },
+  {
+   "name": "COND_NOT_FACING_ENEMY",
+   "id": 12
+  },
+  {
+   "name": "COND_LOS_TO_ENEMY_LKP",
+   "id": 13
+  },
+  {
+   "name": "COND_CAN_SUPPRESS_ENEMY_LSP",
+   "id": 14
+  },
+  {
+   "name": "COND_LIGHT_DAMAGE",
+   "id": 15
+  },
+  {
+   "name": "COND_HEAVY_DAMAGE",
+   "id": 16
+  },
+  {
+   "name": "COND_REPEATED_DAMAGE",
+   "id": 17
+  },
+  {
+   "name": "COND_INTERRUPT_DAMAGE",
+   "id": 18
+  },
+  {
+   "name": "COND_NO_HEAVY_DAMAGE_INTERRUPT",
+   "id": 19
+  },
+  {
+   "name": "COND_CAN_RANGE_ATTACK1",
+   "id": 20
+  },
+  {
+   "name": "COND_CAN_RANGE_ATTACK2",
+   "id": 21
+  },
+  {
+   "name": "COND_CAN_MELEE_ATTACK1",
+   "id": 22
+  },
+  {
+   "name": "COND_CAN_MELEE_ATTACK2",
+   "id": 23
+  },
+  {
+   "name": "COND_NO_IDEAL_TOSS_ATTACK",
+   "id": 24
+  },
+  {
+   "name": "COND_CAN_SYNCED_MELEE_ATTACK",
+   "id": 25
+  },
+  {
+   "name": "COND_ANY_MELEE_ATTACK",
+   "id": 26
+  },
+  {
+   "name": "COND_PRESS_TO_INITIATE_SYNCED_MELEE_ATTACK",
+   "id": 27
+  },
+  {
+   "name": "COND_ATTACK_SLOT_AVAILABLE",
+   "id": 28
+  },
+  {
+   "name": "COND_PROVOKED",
+   "id": 29
+  },
+  {
+   "name": "COND_NEW_ENEMY",
+   "id": 30
+  },
+  {
+   "name": "COND_VERY_DIFFERENT_NEW_ENEMY",
+   "id": 31
+  },
+  {
+   "name": "COND_ENEMY_FACING_ME",
+   "id": 32
+  },
+  {
+   "name": "COND_ENEMY_AIMING_AT_ME",
+   "id": 33
+  },
+  {
+   "name": "COND_ENEMY_DEAD",
+   "id": 34
+  },
+  {
+   "name": "COND_ENEMY_UNREACHABLE",
+   "id": 35
+  },
+  {
+   "name": "COND_SHOOTING_COVER_HINT_COMPROMISED",
+   "id": 36
+  },
+  {
+   "name": "COND_TOO_CLOSE_FOR_SHOOTING_COVER",
+   "id": 37
+  },
+  {
+   "name": "COND_IN_DANGER",
+   "id": 38
+  },
+  {
+   "name": "COND_DEFENSIVE_PLACEMENT",
+   "id": 39
+  },
+  {
+   "name": "COND_SEE_PLAYER",
+   "id": 40
+  },
+  {
+   "name": "COND_LOST_PLAYER",
+   "id": 41
+  },
+  {
+   "name": "COND_TOO_CLOSE_TO_ATTACK",
+   "id": 42
+  },
+  {
+   "name": "COND_TOO_FAR_TO_ATTACK",
+   "id": 43
+  },
+  {
+   "name": "COND_WEAPON_HAS_LOS",
+   "id": 44
+  },
+  {
+   "name": "COND_WEAPON_BLOCKED_BY_FRIEND",
+   "id": 45
+  },
+  {
+   "name": "COND_WEAPON_PLAYER_IN_SPREAD",
+   "id": 46
+  },
+  {
+   "name": "COND_WEAPON_SIGHT_OCCLUDED",
+   "id": 47
+  },
+  {
+   "name": "COND_WEAPON_BLOCKED_TIMER",
+   "id": 48
+  },
+  {
+   "name": "COND_SWITCH_WEAPON_REQUEST",
+   "id": 49
+  },
+  {
+   "name": "COND_GIVE_WAY",
+   "id": 50
+  },
+  {
+   "name": "COND_WAY_CLEAR",
+   "id": 51
+  },
+  {
+   "name": "COND_NEW_INVESTIGATE_SOUND",
+   "id": 52
+  },
+  {
+   "name": "COND_INSIDE_DANGEROUS_AREA",
+   "id": 53
+  },
+  {
+   "name": "COND_ATTEMPT_STRAFE_DODGE",
+   "id": 54
+  },
+  {
+   "name": "COND_HEAR_COMBAT",
+   "id": 55
+  },
+  {
+   "name": "COND_HEAR_PLAYER",
+   "id": 56
+  },
+  {
+   "name": "COND_HEAR_BULLET_IMPACT",
+   "id": 57
+  },
+  {
+   "name": "COND_FLOATING_OFF_GROUND",
+   "id": 58
+  },
+  {
+   "name": "COND_NO_GROUND_ENTITY",
+   "id": 59
+  },
+  {
+   "name": "COND_PLAYER_PUSHING",
+   "id": 60
+  },
+  {
+   "name": "COND_NO_CUSTOM_INTERRUPTS",
+   "id": 61
+  },
+  {
+   "name": "COND_SQUAD_SEARCH",
+   "id": 62
+  },
+  {
+   "name": "COND_SQUAD_ENGAGE",
+   "id": 63
+  },
+  {
+   "name": "COND_SQUAD_TAKING_POSITION",
+   "id": 64
+  },
+  {
+   "name": "COND_REACT_JUMPED_OVER",
+   "id": 65
+  },
+  {
+   "name": "COND_REACT_CORPSE",
+   "id": 66
+  },
+  {
+   "name": "COND_REACT_CLOAK",
+   "id": 67
+  },
+  {
+   "name": "COND_REACT_SURPRISED",
+   "id": 68
+  },
+  {
+   "name": "COND_REACT_BULLET",
+   "id": 69
+  },
+  {
+   "name": "COND_REACT_FRIENDLY_PLAYER",
+   "id": 70
+  },
+  {
+   "name": "COND_PATH_INVOLVES_DANGEROUS_CLUSTER",
+   "id": 71
+  },
+  {
+   "name": "COND_TARGET_MOVED_FROM_MARK",
+   "id": 72
+  },
+  {
+   "name": "COND_FOUND_WAIT_POINT",
+   "id": 73
+  },
+  {
+   "name": "COND_FOLLOW_DELAY_EXPIRED",
+   "id": 74
+  },
+  {
+   "name": "COND_FOLLOW_TARGET_VISIBLE",
+   "id": 75
+  },
+  {
+   "name": "COND_FOLLOW_TARGET_NOT_VISIBLE",
+   "id": 76
+  },
+  {
+   "name": "COND_FOLLOW_WAIT_POINT_INVALID",
+   "id": 77
+  }
+ ],
+ "schedules": [
+  {
+   "name": "SCHED_NONE",
+   "id": 0
+  },
+  {
+   "name": "SCHED_IDLE_STAND",
+   "id": 1
+  },
+  {
+   "name": "SCHED_IDLE_WALK",
+   "id": 2
+  },
+  {
+   "name": "SCHED_IDLE_WANDER",
+   "id": 3
+  },
+  {
+   "name": "SCHED_ALERT_FACE",
+   "id": 4
+  },
+  {
+   "name": "SCHED_ALERT_FACE_BESTSOUND",
+   "id": 5
+  },
+  {
+   "name": "SCHED_ALERT_SCAN",
+   "id": 6
+  },
+  {
+   "name": "SCHED_ALERT_AREA_CLEAR",
+   "id": 7
+  },
+  {
+   "name": "SCHED_ALERT_STAND",
+   "id": 8
+  },
+  {
+   "name": "SCHED_ALERT_WALK",
+   "id": 9
+  },
+  {
+   "name": "SCHED_INVESTIGATE_SOUND",
+   "id": 10
+  },
+  {
+   "name": "SCHED_INVESTIGATE_CORPSE",
+   "id": 11
+  },
+  {
+   "name": "SCHED_COMBAT_FACE",
+   "id": 12
+  },
+  {
+   "name": "SCHED_COMBAT_SWEEP",
+   "id": 13
+  },
+  {
+   "name": "SCHED_COMBAT_WAIT",
+   "id": 14
+  },
+  {
+   "name": "SCHED_WAIT_FACING_ENEMY",
+   "id": 15
+  },
+  {
+   "name": "SCHED_STAND_UP",
+   "id": 16
+  },
+  {
+   "name": "SCHED_CROUCH_DOWN",
+   "id": 17
+  },
+  {
+   "name": "SCHED_COMBAT_STAND",
+   "id": 18
+  },
+  {
+   "name": "SCHED_COMBAT_WALK",
+   "id": 19
+  },
+  {
+   "name": "SCHED_PRESS_ATTACK",
+   "id": 20
+  },
+  {
+   "name": "SCHED_CHASE_ENEMY",
+   "id": 21
+  },
+  {
+   "name": "SCHED_CHASE_ENEMY_RANGE_ATTACKING",
+   "id": 22
+  },
+  {
+   "name": "SCHED_CHARGE_ATTACK_RUN",
+   "id": 23
+  },
+  {
+   "name": "SCHED_RAM_ATTACK",
+   "id": 24
+  },
+  {
+   "name": "SCHED_VICTORY_DANCE",
+   "id": 25
+  },
+  {
+   "name": "SCHED_BIG_FLINCH",
+   "id": 26
+  },
+  {
+   "name": "SCHED_BACK_AWAY_FROM_ENEMY",
+   "id": 27
+  },
+  {
+   "name": "SCHED_BACK_AWAY_FROM_SAVE_POSITION",
+   "id": 28
+  },
+  {
+   "name": "SCHED_TAKE_COVER_FROM_ENEMY",
+   "id": 29
+  },
+  {
+   "name": "SCHED_TAKE_COVER_FROM_BEST_SOUND",
+   "id": 30
+  },
+  {
+   "name": "SCHED_FLEE_FROM_BEST_SOUND",
+   "id": 31
+  },
+  {
+   "name": "SCHED_RUN_FROM_ENEMY",
+   "id": 32
+  },
+  {
+   "name": "SCHED_DISPLACE_FROM_DANGEROUS_AREA",
+   "id": 33
+  },
+  {
+   "name": "SCHED_MOVE_TO_ENEMY",
+   "id": 34
+  },
+  {
+   "name": "SCHED_MOVE_TO_ENGAGEMENT_RANGE",
+   "id": 35
+  },
+  {
+   "name": "SCHED_MOVE_TO_WEAPON_RANGE",
+   "id": 36
+  },
+  {
+   "name": "SCHED_MOVE_TO_SQUAD_RANGE",
+   "id": 37
+  },
+  {
+   "name": "SCHED_MOVE_TO_SQUAD_LEADER_GOAL",
+   "id": 38
+  },
+  {
+   "name": "SCHED_MOVE_TO_SQUAD_ASSIGNED_NODE",
+   "id": 39
+  },
+  {
+   "name": "SCHED_ESTABLISH_LINE_OF_FIRE",
+   "id": 40
+  },
+  {
+   "name": "SCHED_MOVE_TO_HIGH_GROUND",
+   "id": 41
+  },
+  {
+   "name": "SCHED_PREPARE_TO_SNIPE",
+   "id": 42
+  },
+  {
+   "name": "SCHED_SNIPE_WAIT",
+   "id": 43
+  },
+  {
+   "name": "SCHED_COWER",
+   "id": 44
+  },
+  {
+   "name": "SCHED_MELEE_DISENGAGE",
+   "id": 45
+  },
+  {
+   "name": "SCHED_DIRECTIONAL_MELEE",
+   "id": 46
+  },
+  {
+   "name": "SCHED_MELEE_ATTACK1",
+   "id": 47
+  },
+  {
+   "name": "SCHED_MELEE_CHARGE",
+   "id": 48
+  },
+  {
+   "name": "SCHED_MELEE_ATTACK_WAIT",
+   "id": 49
+  },
+  {
+   "name": "SCHED_RANGE_ATTACK_WAIT",
+   "id": 50
+  },
+  {
+   "name": "SCHED_RANGE_ATTACK1_EVASIVE",
+   "id": 51
+  },
+  {
+   "name": "SCHED_RANGE_ATTACK1",
+   "id": 52
+  },
+  {
+   "name": "SCHED_RANGE_ATTACK2",
+   "id": 53
+  },
+  {
+   "name": "SCHED_RANGE_ATTACK_TWITCH",
+   "id": 54
+  },
+  {
+   "name": "SCHED_SPECIAL_ATTACK",
+   "id": 55
+  },
+  {
+   "name": "SCHED_THROW_GRENADE",
+   "id": 56
+  },
+  {
+   "name": "SCHED_RODEO_ATTACK",
+   "id": 57
+  },
+  {
+   "name": "SCHED_HIDE_AND_RELOAD",
+   "id": 58
+  },
+  {
+   "name": "SCHED_RELOAD",
+   "id": 59
+  },
+  {
+   "name": "SCHED_AMBUSH",
+   "id": 60
+  },
+  {
+   "name": "SCHED_DIE",
+   "id": 61
+  },
+  {
+   "name": "SCHED_DIE_RAGDOLL",
+   "id": 62
+  },
+  {
+   "name": "SCHED_AISCRIPT",
+   "id": 63
+  },
+  {
+   "name": "SCHED_WAIT_FOR_SCRIPT_ANIM_END",
+   "id": 64
+  },
+  {
+   "name": "SCHED_WAIT_FOR_SYNCED_MELEE_ANIM_END",
+   "id": 65
+  },
+  {
+   "name": "SCHED_PRESS_TO_INITIATE_SYNCED_MELEE_ATTACK",
+   "id": 66
+  },
+  {
+   "name": "SCHED_SWITCH_TO_PENDING_WEAPON",
+   "id": 67
+  },
+  {
+   "name": "SCHED_MOVE_AWAY",
+   "id": 68
+  },
+  {
+   "name": "SCHED_MOVE_AWAY_FAIL",
+   "id": 69
+  },
+  {
+   "name": "SCHED_MOVE_AWAY_END",
+   "id": 70
+  },
+  {
+   "name": "SCHED_FORCED_GO",
+   "id": 71
+  },
+  {
+   "name": "SCHED_FORCED_GO_RUN",
+   "id": 72
+  },
+  {
+   "name": "SCHED_PATROL_PATH",
+   "id": 73
+  },
+  {
+   "name": "SCHED_PATROL_RUN",
+   "id": 74
+  },
+  {
+   "name": "SCHED_FALL_TO_GROUND",
+   "id": 75
+  },
+  {
+   "name": "SCHED_FALL_RECOVERY",
+   "id": 76
+  },
+  {
+   "name": "SCHED_FAIL",
+   "id": 77
+  },
+  {
+   "name": "SCHED_FAIL_NOSTOP",
+   "id": 78
+  },
+  {
+   "name": "SCHED_DODGE_USE_DANGEROUS_AREA",
+   "id": 79
+  },
+  {
+   "name": "SCHED_DODGE_FORWARD",
+   "id": 80
+  },
+  {
+   "name": "SCHED_DODGE_BACKWARD",
+   "id": 81
+  },
+  {
+   "name": "SCHED_DODGE",
+   "id": 82
+  },
+  {
+   "name": "SCHED_DODGE_PATH",
+   "id": 83
+  },
+  {
+   "name": "SCHED_STRAFE_DODGE",
+   "id": 84
+  },
+  {
+   "name": "SCHED_STRAFE_DODGE_PATH",
+   "id": 85
+  },
+  {
+   "name": "SCHED_FREE_JUMP",
+   "id": 86
+  },
+  {
+   "name": "SCHED_CIRCLE_STRAFE",
+   "id": 87
+  },
+  {
+   "name": "SCHED_ATTACK_RUN",
+   "id": 88
+  },
+  {
+   "name": "SCHED_SLEEP",
+   "id": 89
+  },
+  {
+   "name": "SCHED_TITAN_MOVE_TO_DEFENSIVE_PLACMENT",
+   "id": 90
+  },
+  {
+   "name": "SCHED_REACT_JUMPED_OVER",
+   "id": 91
+  },
+  {
+   "name": "SCHED_REACT_CLOAK_APPEAR",
+   "id": 92
+  },
+  {
+   "name": "SCHED_REACT_CLOAK_DISAPPEAR",
+   "id": 93
+  },
+  {
+   "name": "SCHED_REACT_SURPRISED",
+   "id": 94
+  },
+  {
+   "name": "SCHED_REACT_BULLET",
+   "id": 95
+  },
+  {
+   "name": "SCHED_SIGNAL_ACKNOWLEDGE",
+   "id": 96
+  },
+  {
+   "name": "SCHED_SIGNAL_SALUTE",
+   "id": 97
+  },
+  {
+   "name": "SCHED_SIGNAL_FORWARD",
+   "id": 98
+  },
+  {
+   "name": "SCHED_SIGNAL_TAUNT",
+   "id": 99
+  },
+  {
+   "name": "SCHED_SIGNAL_ENRAGE",
+   "id": 100
+  },
+  {
+   "name": "SCHED_KNOCK_AWAY_PHYS_ENTS",
+   "id": 101
+  },
+  {
+   "name": "SCHED_DANGEROUS_CLUSTER_STANDOFF",
+   "id": 102
+  },
+  {
+   "name": "SCHED_MOVE_TO_SHOOTING_COVER",
+   "id": 103
+  },
+  {
+   "name": "SCHED_IDLE_INSIDE_SHOOTING_COVER",
+   "id": 104
+  },
+  {
+   "name": "SCHED_CHECK_INSIDE_SHOOTING_COVER",
+   "id": 105
+  },
+  {
+   "name": "SCHED_ADVANCE_FROM_SHOOTING_COVER",
+   "id": 106
+  },
+  {
+   "name": "SCHED_RETREAT_TO_SHOOTING_COVER",
+   "id": 107
+  },
+  {
+   "name": "SCHED_GRENADE_FROM_SHOOTING_COVER",
+   "id": 108
+  },
+  {
+   "name": "SCHED_GRENADE_ADVANCE_FROM_SHOOTING_COVER",
+   "id": 109
+  },
+  {
+   "name": "SCHED_WAIT_WHILE_ADVANCED_FROM_SHOOTING_COVER",
+   "id": 110
+  },
+  {
+   "name": "SCHED_MOVE_TO_BATTLE_LOCATION",
+   "id": 111
+  },
+  {
+   "name": "SCHED_GRAPPLED",
+   "id": 112
+  },
+  {
+   "name": "SCHED_FIND_THROWABLE_OBJECT",
+   "id": 113
+  },
+  {
+   "name": "SCHED_BLOCK_DAMAGE",
+   "id": 114
+  },
+  {
+   "name": "SCHED_FOLLOWER_MOVE_AWAY_FAIL",
+   "id": 115
+  },
+  {
+   "name": "SCHED_FOLLOWER_MOVE_AWAY_END",
+   "id": 116
+  },
+  {
+   "name": "SCHED_FOLLOW",
+   "id": 117
+  },
+  {
+   "name": "SCHED_FOLLOW_NO_INTERRUPT",
+   "id": 118
+  },
+  {
+   "name": "SCHED_FOLLOWER_IDLE_STAND",
+   "id": 119
+  },
+  {
+   "name": "SCHED_FACE_FOLLOW_TARGET",
+   "id": 120
+  },
+  {
+   "name": "SCHED_FOLLOWER_GO_TO_WAIT_POINT",
+   "id": 121
+  },
+  {
+   "name": "SCHED_FOLLOWER_GO_TO_WAIT_POINT_FAIL",
+   "id": 122
+  },
+  {
+   "name": "SCHED_FOLLOWER_STAND_AT_WAIT_POINT",
+   "id": 123
+  },
+  {
+   "name": "SCHED_FOLLOWER_COMBAT_FACE",
+   "id": 124
+  },
+  {
+   "name": "SCHED_FOLLOWER_COVER_IDLE",
+   "id": 125
+  },
+  {
+   "name": "SCHED_MOVE_TO_ASSAULT_POINT",
+   "id": 126
+  },
+  {
+   "name": "SCHED_WALK_TO_ASSAULT_POINT",
+   "id": 127
+  },
+  {
+   "name": "SCHED_AT_ASSAULT_POINT",
+   "id": 128
+  },
+  {
+   "name": "SCHED_ASSAULT_MOVE_AWAY",
+   "id": 129
+  }
+ ],
+ "tasks": [
+  {
+   "name": "TASK_INVALID",
+   "id": 0
+  },
+  {
+   "name": "TASK_RESET_ACTIVITY",
+   "id": 1
+  },
+  {
+   "name": "TASK_WAIT",
+   "id": 2
+  },
+  {
+   "name": "TASK_ANNOUNCE_ATTACK",
+   "id": 3
+  },
+  {
+   "name": "TASK_WAIT_WHILE_FACING_ENEMY",
+   "id": 4
+  },
+  {
+   "name": "TASK_WAIT_PVS",
+   "id": 5
+  },
+  {
+   "name": "TASK_NOTIFY_ENEMY_ELUDED",
+   "id": 6
+  },
+  {
+   "name": "TASK_MOVE_AWAY_PATH",
+   "id": 7
+  },
+  {
+   "name": "TASK_SET_PATH_CLUSTER_EXCLUDE",
+   "id": 8
+  },
+  {
+   "name": "TASK_GET_PATH_AWAY_FROM_BEST_SOUND",
+   "id": 9
+  },
+  {
+   "name": "TASK_GET_PATH_TO_ENEMY",
+   "id": 10
+  },
+  {
+   "name": "TASK_GET_PATH_TO_ENEMY_LKP",
+   "id": 11
+  },
+  {
+   "name": "TASK_GET_PATH_TO_ENEMY_LKP_LOS",
+   "id": 12
+  },
+  {
+   "name": "TASK_GET_PATH_TO_ENEMY_CORPSE",
+   "id": 13
+  },
+  {
+   "name": "TASK_GET_PATH_TO_SQUAD_LEADER_GOAL",
+   "id": 14
+  },
+  {
+   "name": "TASK_GET_PATH_TO_SQUAD_ASSIGNED_NODE",
+   "id": 15
+  },
+  {
+   "name": "TASK_GET_PATH_TO_RANGE_ENEMY_LKP_LOS",
+   "id": 16
+  },
+  {
+   "name": "TASK_GET_PATH_OFF_OF_NPC",
+   "id": 17
+  },
+  {
+   "name": "TASK_GET_PATH_TO_HINTNODE",
+   "id": 18
+  },
+  {
+   "name": "TASK_GET_PATH_TO_NEXT_SEARCH_POINT",
+   "id": 19
+  },
+  {
+   "name": "TASK_GET_PATH_TO_INITIATE_SYNCED_MELEE",
+   "id": 20
+  },
+  {
+   "name": "TASK_GET_RUNAWAY_PATH_FROM_ENEMY",
+   "id": 21
+  },
+  {
+   "name": "TASK_RESERVE_NEXT_SEARCH_POINT",
+   "id": 22
+  },
+  {
+   "name": "TASK_INIT_SEARCH_PATH",
+   "id": 23
+  },
+  {
+   "name": "TASK_STORE_POSITION_IN_SAVEPOSITION",
+   "id": 24
+  },
+  {
+   "name": "TASK_STORE_BESTSOUND_IN_SAVEPOSITION",
+   "id": 25
+  },
+  {
+   "name": "TASK_STORE_BESTSOUND_REACTORIGIN_IN_SAVEPOSITION",
+   "id": 26
+  },
+  {
+   "name": "TASK_STORE_ENEMY_POSITION_IN_SAVEPOSITION",
+   "id": 27
+  },
+  {
+   "name": "TASK_STORE_CORPSE_POSITION_IN_SAVEPOSITION",
+   "id": 28
+  },
+  {
+   "name": "TASK_GET_PATH_TO_SAVEPOSITION",
+   "id": 32
+  },
+  {
+   "name": "TASK_GET_PATH_TO_SAVEPOSITION_LOS",
+   "id": 33
+  },
+  {
+   "name": "TASK_GET_PATH_TO_RANDOM_NODE",
+   "id": 34
+  },
+  {
+   "name": "TASK_GET_PATH_TO_BESTSOUND",
+   "id": 35
+  },
+  {
+   "name": "TASK_MOVE_PATH",
+   "id": 36
+  },
+  {
+   "name": "TASK_SPRINT_PATH",
+   "id": 37
+  },
+  {
+   "name": "TASK_SPRINT_RUNAWAY_PATH",
+   "id": 38
+  },
+  {
+   "name": "TASK_RUN_PATH",
+   "id": 39
+  },
+  {
+   "name": "TASK_WALK_PATH",
+   "id": 40
+  },
+  {
+   "name": "TASK_SPRINT_PATH_TIMED",
+   "id": 41
+  },
+  {
+   "name": "TASK_STRAFE_PATH",
+   "id": 42
+  },
+  {
+   "name": "TASK_CLEAR_MOVE_WAIT",
+   "id": 43
+  },
+  {
+   "name": "TASK_DISABLE_ARRIVAL_ONCE",
+   "id": 44
+  },
+  {
+   "name": "TASK_BIG_FLINCH",
+   "id": 45
+  },
+  {
+   "name": "TASK_FACE_IDEAL",
+   "id": 46
+  },
+  {
+   "name": "TASK_FACE_REASONABLE",
+   "id": 47
+  },
+  {
+   "name": "TASK_FACE_PLAYER",
+   "id": 48
+  },
+  {
+   "name": "TASK_FACE_ENEMY",
+   "id": 49
+  },
+  {
+   "name": "TASK_FACE_ENEMY_STRICT",
+   "id": 50
+  },
+  {
+   "name": "TASK_FACE_ENEMY_IF_HAS_LOS",
+   "id": 51
+  },
+  {
+   "name": "TASK_SET_WEAPON_BLOCKED_TIMER",
+   "id": 52
+  },
+  {
+   "name": "TASK_AIM_AT_ENEMY",
+   "id": 53
+  },
+  {
+   "name": "TASK_FACE_HINTNODE",
+   "id": 54
+  },
+  {
+   "name": "TASK_PLAY_HINT_ACTIVITY",
+   "id": 55
+  },
+  {
+   "name": "TASK_FACE_SAVEPOSITION",
+   "id": 56
+  },
+  {
+   "name": "TASK_LOOKAT_ENEMY",
+   "id": 57
+  },
+  {
+   "name": "TASK_LOOKAT_SAVEPOSITION",
+   "id": 58
+  },
+  {
+   "name": "TASK_SET_IDEAL_YAW_TO_CURRENT",
+   "id": 59
+  },
+  {
+   "name": "TASK_RANGE_ATTACK1",
+   "id": 60
+  },
+  {
+   "name": "TASK_RANGE_ATTACK2",
+   "id": 61
+  },
+  {
+   "name": "TASK_MELEE_ATTACK1",
+   "id": 62
+  },
+  {
+   "name": "TASK_MELEE_CHARGE",
+   "id": 63
+  },
+  {
+   "name": "TASK_MELEE_DIRECTIONAL_ATTACK",
+   "id": 64
+  },
+  {
+   "name": "TASK_SPECIAL_ATTACK",
+   "id": 65
+  },
+  {
+   "name": "TASK_MELEE_RAM",
+   "id": 66
+  },
+  {
+   "name": "TASK_WAIT_BETWEEN_BURSTS",
+   "id": 67
+  },
+  {
+   "name": "TASK_WAIT_UNTIL_ATTACK_READY",
+   "id": 68
+  },
+  {
+   "name": "TASK_RANGE_ATTACK1_EVASIVE",
+   "id": 69
+  },
+  {
+   "name": "TASK_RELOAD",
+   "id": 70
+  },
+  {
+   "name": "TASK_SET_RUNNING_FROM_ENEMY",
+   "id": 71
+  },
+  {
+   "name": "TASK_CLEAR_HINTNODE",
+   "id": 72
+  },
+  {
+   "name": "TASK_LOCK_HINTNODE",
+   "id": 73
+  },
+  {
+   "name": "TASK_SET_ACTIVITY",
+   "id": 74
+  },
+  {
+   "name": "TASK_WAIT_FOR_ACTIVITY_TO_FINISH",
+   "id": 75
+  },
+  {
+   "name": "TASK_SET_IDLE_ACTIVITY",
+   "id": 76
+  },
+  {
+   "name": "TASK_RANDOMIZE_FRAMERATE",
+   "id": 77
+  },
+  {
+   "name": "TASK_SET_SCHEDULE",
+   "id": 78
+  },
+  {
+   "name": "TASK_SET_FAIL_SCHEDULE",
+   "id": 79
+  },
+  {
+   "name": "TASK_SET_TOLERANCE_DISTANCE",
+   "id": 80
+  },
+  {
+   "name": "TASK_SET_STOP_AT_GOAL",
+   "id": 81
+  },
+  {
+   "name": "TASK_SET_ROUTE_SEARCH_TIME",
+   "id": 82
+  },
+  {
+   "name": "TASK_CLEAR_FAIL_SCHEDULE",
+   "id": 83
+  },
+  {
+   "name": "TASK_PLAY_SEQUENCE",
+   "id": 84
+  },
+  {
+   "name": "TASK_PLAY_SEQUENCE_FACE_ENEMY",
+   "id": 85
+  },
+  {
+   "name": "TASK_PLAY_REACTION_SEQUENCE",
+   "id": 86
+  },
+  {
+   "name": "TASK_FIND_COVER_FROM_BEST_SOUND",
+   "id": 87
+  },
+  {
+   "name": "TASK_FIND_COVER_FROM_ENEMY",
+   "id": 88
+  },
+  {
+   "name": "TASK_FIND_COVER_FROM_ENEMY_WITHIN_RADIUS",
+   "id": 89
+  },
+  {
+   "name": "TASK_FIND_COVER_FROM_ENEMY_LIMITLESS",
+   "id": 90
+  },
+  {
+   "name": "TASK_FIND_LATERAL_COVER_FROM_ENEMY",
+   "id": 91
+  },
+  {
+   "name": "TASK_FIND_BACKAWAY_FROM_SAVEPOSITION",
+   "id": 92
+  },
+  {
+   "name": "TASK_FIND_SAFE_HINT_FROM_ENEMY",
+   "id": 93
+  },
+  {
+   "name": "TASK_FIND_HIGH_GROUND_NODE_FROM_ORIGIN",
+   "id": 94
+  },
+  {
+   "name": "TASK_DIE",
+   "id": 95
+  },
+  {
+   "name": "TASK_WAIT_FOR_SCRIPT_ANIM_END",
+   "id": 96
+  },
+  {
+   "name": "TASK_WAIT_FOR_SYNCED_MELEE_ANIM_END",
+   "id": 97
+  },
+  {
+   "name": "TASK_WAIT_RANDOM",
+   "id": 99
+  },
+  {
+   "name": "TASK_WAIT_INDEFINITE",
+   "id": 100
+  },
+  {
+   "name": "TASK_STOP_MOVING",
+   "id": 101
+  },
+  {
+   "name": "TASK_REMEMBER",
+   "id": 102
+  },
+  {
+   "name": "TASK_FORGET",
+   "id": 103
+  },
+  {
+   "name": "TASK_ARRIVAL_ANIMATION",
+   "id": 104
+  },
+  {
+   "name": "TASK_SET_ADJUST_MOVE_SPEED_TO_SQUAD",
+   "id": 105
+  },
+  {
+   "name": "TASK_WAIT_FOR_MOVEMENT",
+   "id": 106
+  },
+  {
+   "name": "TASK_WAIT_FOR_MOVEMENT_CHASE",
+   "id": 107
+  },
+  {
+   "name": "TASK_WAIT_FOR_MOVEMENT_STEP",
+   "id": 108
+  },
+  {
+   "name": "TASK_WAIT_FOR_MOVEMENT_FACE_TARGET_AT_END",
+   "id": 109
+  },
+  {
+   "name": "TASK_FALL_TO_GROUND",
+   "id": 110
+  },
+  {
+   "name": "TASK_WANDER",
+   "id": 111
+  },
+  {
+   "name": "TASK_GATHER_CONDITIONS",
+   "id": 112
+  },
+  {
+   "name": "TASK_ADD_HEALTH",
+   "id": 113
+  },
+  {
+   "name": "TASK_PRE_SCRIPT",
+   "id": 116
+  },
+  {
+   "name": "TASK_DISPLACE_FROM_DANGEROUS_AREA",
+   "id": 117
+  },
+  {
+   "name": "TASK_DODGE",
+   "id": 118
+  },
+  {
+   "name": "TASK_DODGE_PATH",
+   "id": 119
+  },
+  {
+   "name": "TASK_STRAFE_DODGE",
+   "id": 120
+  },
+  {
+   "name": "TASK_STRAFE_SLIDE",
+   "id": 121
+  },
+  {
+   "name": "TASK_CIRCLE_STRAFE_PATH",
+   "id": 122
+  },
+  {
+   "name": "TASK_ATTACK_RUN_PATH",
+   "id": 123
+  },
+  {
+   "name": "TASK_REFRESH_REACT_TO_SOUND",
+   "id": 124
+  },
+  {
+   "name": "TASK_SCRIPTED_DIALOGUE",
+   "id": 125
+  },
+  {
+   "name": "TASK_SET_NPC_FLAG",
+   "id": 126
+  },
+  {
+   "name": "TASK_CLEAR_NPC_FLAG",
+   "id": 127
+  },
+  {
+   "name": "TASK_GET_PATH_TO_THROWABLE_OBJECT",
+   "id": 128
+  },
+  {
+   "name": "TASK_GET_PATH_TO_SHOOTING_COVER",
+   "id": 129
+  },
+  {
+   "name": "TASK_ALIGN_WITH_SHOOTING_COVER_IDEAL_YAW",
+   "id": 130
+  },
+  {
+   "name": "TASK_SET_SHOOTING_COVER_ACTIVITY",
+   "id": 131
+  },
+  {
+   "name": "TASK_SET_ADVANCE_FROM_SHOOTING_COVER_ACTIVITY",
+   "id": 132
+  },
+  {
+   "name": "TASK_SET_RETREAT_TO_SHOOTING_COVER_ACTIVITY",
+   "id": 133
+  },
+  {
+   "name": "TASK_BEGIN_SHOOTING_COVER_BURST_FIRE",
+   "id": 134
+  },
+  {
+   "name": "TASK_GET_PATH_TO_BATTLE_LOCATION",
+   "id": 135
+  },
+  {
+   "name": "TASK_FACE_BLOCKING_PHYS_ENT",
+   "id": 136
+  },
+  {
+   "name": "TASK_KNOCK_AWAY_PHYS_ENTS",
+   "id": 137
+  },
+  {
+   "name": "TASK_BLOCK_DAMAGE",
+   "id": 138
+  },
+  {
+   "name": "TASK_WAIT_FOR_BLOCK",
+   "id": 139
+  },
+  {
+   "name": "TASK_CANT_FOLLOW",
+   "id": 140
+  },
+  {
+   "name": "TASK_FACE_FOLLOW_TARGET",
+   "id": 141
+  },
+  {
+   "name": "TASK_MOVE_TO_FOLLOW_POSITION",
+   "id": 142
+  },
+  {
+   "name": "TASK_GET_PATH_TO_FOLLOW_POSITION",
+   "id": 143
+  },
+  {
+   "name": "TASK_SET_FOLLOW_TARGET_MARK",
+   "id": 144
+  },
+  {
+   "name": "TASK_FOLLOWER_FACE_TACTICAL",
+   "id": 145
+  },
+  {
+   "name": "TASK_SET_FOLLOW_DELAY",
+   "id": 146
+  },
+  {
+   "name": "TASK_GET_PATH_TO_FOLLOW_POINT",
+   "id": 147
+  },
+  {
+   "name": "TASK_ARRIVE_AT_FOLLOW_POINT",
+   "id": 148
+  },
+  {
+   "name": "TASK_SET_FOLLOW_POINT_STAND_SCHEDULE",
+   "id": 149
+  },
+  {
+   "name": "TASK_BEGIN_STAND_AT_WAIT_POINT",
+   "id": 150
+  },
+  {
+   "name": "TASK_GET_PATH_TO_ASSAULT_POINT",
+   "id": 151
+  },
+  {
+   "name": "TASK_FACE_ASSAULT_POINT",
+   "id": 152
+  }
+ ],
+ "selectors": [
+  "CAI_Combatant::SelectSchedule_CombatNewEnemy",
+  "CAI_Combatant::SelectSchedule_CombatOccludedEnemy",
+  "CAI_Combatant::SelectSchedule_EnemyNotAttackable",
+  "CAI_Combatant::SelectSchedule_MoveToSquadAssignedNode",
+  "CNPC_Titan::SelectSchedule_GotoDefensivePlacement",
+  "CNPC_Titan::SelectSchedule_PhysEntKnock",
+  "CNPC_Titan::SelectSchedule_TitanCore",
+  "SelectSchedule_Alert",
+  "SelectSchedule_AntiMassiveEnemy",
+  "SelectSchedule_AtEnemyLKP",
+  "SelectSchedule_AttackRun",
+  "SelectSchedule_BackwardDodge",
+  "SelectSchedule_BreakEnemyLosIfOutsideEngageDist",
+  "SelectSchedule_CantSeeEnemy",
+  "SelectSchedule_ChangeToDesiredStance",
+  "SelectSchedule_ChargeApproach",
+  "SelectSchedule_ChaseEnemy",
+  "SelectSchedule_CircleStrafe",
+  "SelectSchedule_CombatFace",
+  "SelectSchedule_DangerousClusterStandoff",
+  "SelectSchedule_DisengageAfterMeleeAttack",
+  "SelectSchedule_DisplaceFromDangerousArea",
+  "SelectSchedule_EnemyAimDodge",
+  "SelectSchedule_EnemyTooClose",
+  "SelectSchedule_EngagementDistMax",
+  "SelectSchedule_EngagementDistMin",
+  "SelectSchedule_EvasiveLowAmmo",
+  "SelectSchedule_FallToGround",
+  "SelectSchedule_FearEnemy",
+  "SelectSchedule_Flinch",
+  "SelectSchedule_ForwardDodge",
+  "SelectSchedule_Idle",
+  "SelectSchedule_IdleStand",
+  "SelectSchedule_LayeredBehavior",
+  "SelectSchedule_LongJump",
+  "SelectSchedule_MeleeAttack",
+  "SelectSchedule_MeleeAttackJumpUp",
+  "SelectSchedule_MeleeAttackWait",
+  "SelectSchedule_MissileDodge",
+  "SelectSchedule_MoveToBattleLocation",
+  "SelectSchedule_MoveToWeaponRange",
+  "SelectSchedule_NewEnemySignal",
+  "SelectSchedule_PatrolRun",
+  "SelectSchedule_PressToInitiateSyncedMeleeAttack",
+  "SelectSchedule_RamAttack",
+  "SelectSchedule_RangeAttack",
+  "SelectSchedule_RangeAttack2",
+  "SelectSchedule_RangeAttackEvasive",
+  "SelectSchedule_RangeAttackTwitch",
+  "SelectSchedule_ReactBullet",
+  "SelectSchedule_ReactCloak",
+  "SelectSchedule_ReactFriendlyPlayer",
+  "SelectSchedule_ReactJumpedOver",
+  "SelectSchedule_ReactSurprised",
+  "SelectSchedule_ReactToSound",
+  "SelectSchedule_RodeoAttack",
+  "SelectSchedule_RunFromEnemy",
+  "SelectSchedule_ShootJump",
+  "SelectSchedule_ShootingCover",
+  "SelectSchedule_ShootingCover_PathOnly",
+  "SelectSchedule_SpecialAttack",
+  "SelectSchedule_StationaryLowAmmo",
+  "SelectSchedule_StrafeDodge",
+  "SelectSchedule_SwitchWeapon",
+  "SelectSchedule_SyncedMeleeAttack",
+  "SelectSchedule_TakeCoverFromEnemy",
+  "SelectSchedule_TakeCoverFromUnreachableEnemy",
+  "SelectSchedule_Taunt",
+  "SelectSchedule_ThrowGrenade",
+  "SelectSchedule_WaitInCover",
+  "SelectSchedule_WeaponBlocked",
+  "SelectSchedule_WeaponBlockedByFriend"
+ ],
+ "memory": [
+  "PROVOKED",
+  "INCOVER",
+  "SUSPICIOUS",
+  "PATH_FAILED",
+  "PATH_INTERRUPTED",
+  "LOCKED_HINT",
+  "TURNING",
+  "CUSTOM1",
+  "CUSTOM2",
+  "CUSTOM3",
+  "CUSTOM4"
+ ]
+}

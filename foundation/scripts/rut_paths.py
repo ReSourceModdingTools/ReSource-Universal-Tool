@@ -1,0 +1,61 @@
+"""Layout of the ReSource Universal Tool, shared by every Python entry point.
+
+Source folders are grouped by level (foundation, formats, engine, plugins, modules/<Module>, app). Scripts live in the
+`scripts` folder of the level or module they belong to and are found by looking, so a new folder needs no entry here.
+WORKSPACE holds everything that is not source: settings, projects, caches, logs. It is created beside the tool on first
+use; RUT_WORKSPACE overrides it. The native host resolves the same places through rsr::script_path(),
+rsr::tool_folder() and rsr::workspace_root().
+"""
+
+import os
+import sys
+from pathlib import Path
+
+SCRIPTS = Path(__file__).resolve().parent
+ROOT = SCRIPTS.parents[1]
+HOST = ROOT / 'build' / 'resource_universal.exe'
+
+
+def _workspace():
+    given = os.environ.get('RUT_WORKSPACE')
+    choices = [Path(given)] if given else [ROOT.with_name(ROOT.name + ' Workspace')]
+    if os.environ.get('LOCALAPPDATA'):
+        choices.append(Path(os.environ['LOCALAPPDATA'], ROOT.name + ' Workspace'))
+    for folder in choices:
+        try:
+            folder.mkdir(parents=True, exist_ok=True)
+            return folder
+        except OSError:
+            continue
+    raise OSError('No writable workspace folder: ' + ', '.join(map(str, choices)))
+
+
+WORKSPACE = _workspace()
+
+
+def folders(name):
+    """Every folder called name in a level or in a module or plugin, lowest path first."""
+    return sorted(p for pattern in ('*/', '*/*/') for p in ROOT.glob(pattern + name) if p.is_dir())
+
+
+def folder(name):
+    found = folders(name)
+    if not found:
+        raise FileNotFoundError(f'No folder {name} in {ROOT}')
+    return found[0]
+
+
+def script(name):
+    """A top-level script by file name, wherever its level or module keeps it."""
+    return next((p / name for p in folders('scripts') if (p / name).is_file()), SCRIPTS / name)
+
+
+def bootstrap():
+    for path in map(str, reversed([SCRIPTS, *(p for p in folders('scripts') if p != SCRIPTS)])):
+        if path not in sys.path:
+            sys.path.insert(0, path)
+    if str(ROOT) not in sys.path:
+        sys.path.append(str(ROOT))
+
+
+bootstrap()

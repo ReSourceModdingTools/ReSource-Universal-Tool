@@ -1,0 +1,167 @@
+# One line-ending standard: LF in the repository and in every checkout, whatever core.autocrlf says.
+# Batch files are the exception because cmd.exe needs CRLF. Later rules override these.
+* text=auto eol=lf
+*.bat text eol=crlf
+*.cmd text eol=crlf
+
+# Byte-exact source: do not normalize line endings.
+/plugins/engine_capacity/pakparse-authoritative-pool.cpp -text
+
+# Release contents (tools/package_release.py): every published file plus the build outputs, except
+# paths marked export-ignore. Each folder declares its own build-only and developer-only content in
+# its own .gitattributes, next to the files it describes.
+/src/** export-ignore
+/include/** export-ignore
+/vendor/** export-ignore
+/tests/** export-ignore
+/build.ps1 export-ignore
+/.clang-format export-ignore
+.gitattributes export-ignore
+.gitignore export-ignore
+test_*.py export-ignore
+
+# profiles
+/foundation/profiles/rebuild/entity-schema/generate_entity_schema.py export-ignore
+
+# res
+/foundation/res/rut.rc export-ignore
+/foundation/res/rut.manifest export-ignore
+
+# Native host sources by folder
+/app/*.cpp export-ignore
+/app/*.hpp export-ignore
+/app/*.inl export-ignore
+/app/*.h export-ignore
+/app/tutorials/*.cpp export-ignore
+/app/tutorials/*.hpp export-ignore
+/app/tutorials/*.inl export-ignore
+/app/tutorials/*.h export-ignore
+/engine/*.cpp export-ignore
+/engine/*.hpp export-ignore
+/engine/*.inl export-ignore
+/engine/*.h export-ignore
+/engine/alpha/*.cpp export-ignore
+/engine/alpha/*.hpp export-ignore
+/engine/alpha/*.inl export-ignore
+/engine/alpha/*.h export-ignore
+/engine/core/render/preview/*.cpp export-ignore
+/engine/core/render/preview/*.hpp export-ignore
+/engine/core/render/preview/*.inl export-ignore
+/engine/core/render/preview/*.h export-ignore
+/formats/*.cpp export-ignore
+/formats/*.hpp export-ignore
+/formats/*.inl export-ignore
+/formats/*.h export-ignore
+/formats/alpha/*.cpp export-ignore
+/formats/alpha/*.hpp export-ignore
+/formats/alpha/*.inl export-ignore
+/formats/alpha/*.h export-ignore
+/formats/core/render/preview/*.cpp export-ignore
+/formats/core/render/preview/*.hpp export-ignore
+/formats/core/render/preview/*.inl export-ignore
+/formats/core/render/preview/*.h export-ignore
+/foundation/*.cpp export-ignore
+/foundation/*.hpp export-ignore
+/foundation/*.inl export-ignore
+/foundation/*.h export-ignore
+/foundation/alpha/*.cpp export-ignore
+/foundation/alpha/*.hpp export-ignore
+/foundation/alpha/*.inl export-ignore
+/foundation/alpha/*.h export-ignore
+/foundation/core/render/preview/*.cpp export-ignore
+/foundation/core/render/preview/*.hpp export-ignore
+/foundation/core/render/preview/*.inl export-ignore
+/foundation/core/render/preview/*.h export-ignore
+/modules/Atlas/*.cpp export-ignore
+/modules/Atlas/*.hpp export-ignore
+/modules/Atlas/*.inl export-ignore
+/modules/Atlas/*.h export-ignore
+/modules/Converter/*.cpp export-ignore
+/modules/Converter/*.hpp export-ignore
+/modules/Converter/*.inl export-ignore
+/modules/Converter/*.h export-ignore
+/modules/Project/*.cpp export-ignore
+/modules/Project/*.hpp export-ignore
+/modules/Project/*.inl export-ignore
+/modules/Project/*.h export-ignore
+/modules/ReArmory/*.cpp export-ignore
+/modules/ReArmory/*.hpp export-ignore
+/modules/ReArmory/*.inl export-ignore
+/modules/ReArmory/*.h export-ignore
+/modules/ReAudition/*.cpp export-ignore
+/modules/ReAudition/*.hpp export-ignore
+/modules/ReAudition/*.inl export-ignore
+/modules/ReAudition/*.h export-ignore
+/modules/ReBuild/*.cpp export-ignore
+/modules/ReBuild/*.hpp export-ignore
+/modules/ReBuild/*.inl export-ignore
+/modules/ReBuild/*.h export-ignore
+/modules/ReDeploy/*.cpp export-ignore
+/modules/ReDeploy/*.hpp export-ignore
+/modules/ReDeploy/*.inl export-ignore
+/modules/ReDeploy/*.h export-ignore
+/modules/ReDesign/*.cpp export-ignore
+/modules/ReDesign/*.hpp export-ignore
+/modules/ReDesign/*.inl export-ignore
+/modules/ReDesign/*.h export-ignore
+/modules/ReDesign/core/render/preview/*.cpp export-ignore
+/modules/ReDesign/core/render/preview/*.hpp export-ignore
+/modules/ReDesign/core/render/preview/*.inl export-ignore
+/modules/ReDesign/core/render/preview/*.h export-ignore
+/modules/ReDirect/*.cpp export-ignore
+/modules/ReDirect/*.hpp export-ignore
+/modules/ReDirect/*.inl export-ignore
+/modules/ReDirect/*.h export-ignore
+/modules/ReEngineer/*.cpp export-ignore
+/modules/ReEngineer/*.hpp export-ignore
+/modules/ReEngineer/*.inl export-ignore
+/modules/ReEngineer/*.h export-ignore
+/modules/ReIgnite/*.cpp export-ignore
+/modules/ReIgnite/*.hpp export-ignore
+/modules/ReIgnite/*.inl export-ignore
+/modules/ReIgnite/*.h export-ignore
+/modules/ReIgnite/alpha/*.cpp export-ignore
+/modules/ReIgnite/alpha/*.hpp export-ignore
+/modules/ReIgnite/alpha/*.inl export-ignore
+/modules/ReIgnite/alpha/*.h export-ignore
+/modules/ReIgnite/core/render/preview/*.cpp export-ignore
+/modules/ReIgnite/core/render/preview/*.hpp export-ignore
+/modules/ReIgnite/core/render/preview/*.inl export-ignore
+/modules/ReIgnite/core/render/preview/*.h export-ignore
+/modules/ReInterface/*.cpp export-ignore
+/modules/ReInterface/*.hpp export-ignore
+/modules/ReInterface/*.inl export-ignore
+/modules/ReInterface/*.h export-ignore
+/modules/ReLocalize/*.cpp export-ignore
+/modules/ReLocalize/*.hpp export-ignore
+/modules/ReLocalize/*.inl export-ignore
+/modules/ReLocalize/*.h export-ignore
+/modules/ReMDL/*.cpp export-ignore
+/modules/ReMDL/*.hpp export-ignore
+/modules/ReMDL/*.inl export-ignore
+/modules/ReMDL/*.h export-ignore
+/modules/RePaint/*.cpp export-ignore
+/modules/RePaint/*.hpp export-ignore
+/modules/RePaint/*.inl export-ignore
+/modules/RePaint/*.h export-ignore
+/modules/RePlug/*.cpp export-ignore
+/modules/RePlug/*.hpp export-ignore
+/modules/RePlug/*.inl export-ignore
+/modules/RePlug/*.h export-ignore
+/modules/RePort/*.cpp export-ignore
+/modules/RePort/*.hpp export-ignore
+/modules/RePort/*.inl export-ignore
+/modules/RePort/*.h export-ignore
+/modules/ReShader/*.cpp export-ignore
+/modules/ReShader/*.hpp export-ignore
+/modules/ReShader/*.inl export-ignore
+/modules/ReShader/*.h export-ignore
+/modules/ReWire/*.cpp export-ignore
+/modules/ReWire/*.hpp export-ignore
+/modules/ReWire/*.inl export-ignore
+/modules/ReWire/*.h export-ignore
+/modules/Settings/*.cpp export-ignore
+/modules/Settings/*.hpp export-ignore
+/modules/Settings/*.inl export-ignore
+/modules/Settings/*.h export-ignore
+/.editorconfig export-ignore

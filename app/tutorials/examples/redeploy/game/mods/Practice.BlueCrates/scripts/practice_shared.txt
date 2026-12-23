@@ -1,0 +1,2 @@
+// Shared practice settings, version of Blue Crates
+crate_scale 1

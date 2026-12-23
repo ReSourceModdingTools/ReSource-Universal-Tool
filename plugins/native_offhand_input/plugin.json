@@ -1,0 +1,8 @@
+{
+  "format": "resource-plugin-info-v1",
+  "label": "Titanfall Ordnance Input",
+  "about": "Makes the ordnance key throw the offhand weapon of a ported Titanfall ordnance mod while the player carries one. Use it with that mod. Other weapons keep the normal key behavior.",
+  "files": [
+    "ResourceTitanfallOrdnanceInput.dll"
+  ]
+}

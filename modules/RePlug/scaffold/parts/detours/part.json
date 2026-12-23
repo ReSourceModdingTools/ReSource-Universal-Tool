@@ -1,0 +1,9 @@
+{
+ "format": "resource-plugin-part-v1",
+ "id": "detours",
+ "files": [],
+ "sdkIncludes": ["src/thirdparty/detours/include"],
+ "sdkLibraries": ["lib/libdetours/Release/libdetours.lib"],
+ "libraries": ["advapi32.lib"],
+ "linkOptions": ["/LTCG"]
+}

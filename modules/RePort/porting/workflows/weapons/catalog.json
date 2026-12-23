@@ -1,0 +1,167 @@
+[
+  {
+    "key": "mastiff",
+    "label": "Mastiff Shotgun",
+    "source_config": "scripts/weapons/mp_weapon_mastiff.txt",
+    "models": [
+      {
+        "role": "viewmodel",
+        "path": "models/weapons/mastiff_stgn/ptpov_mastiff.mdl"
+      },
+      {
+        "role": "worldmodel",
+        "path": "models/weapons/mastiff_stgn/w_mastiff.mdl"
+      }
+    ]
+  },
+  {
+    "key": "alternator",
+    "label": "Alternator SMG",
+    "source_config": "scripts/weapons/mp_weapon_alternator_smg.txt",
+    "models": [
+      {
+        "role": "viewmodel",
+        "path": "models/weapons/alternator_smg/ptpov_alternator_smg.mdl"
+      },
+      {
+        "role": "worldmodel",
+        "path": "models/weapons/alternator_smg/w_alternator_smg.mdl"
+      }
+    ]
+  },
+  {
+    "key": "r201",
+    "label": "R-201 SOAR",
+    "source_config": "scripts/weapons/mp_weapon_rspn101.txt",
+    "models": [
+      {
+        "role": "viewmodel",
+        "path": "models/weapons/rspn101/ptpov_rspn101.mdl"
+      },
+      {
+        "role": "worldmodel",
+        "path": "models/weapons/rspn101/w_rspn101.mdl"
+      }
+    ]
+  },
+  {
+    "key": "volt",
+    "label": "Volt",
+    "source_config": "scripts/weapons/mp_weapon_hemlok_smg.txt",
+    "models": [
+      {
+        "role": "viewmodel",
+        "path": "models/weapons/hemlok_smg/ptpov_hemlok_smg.mdl"
+      },
+      {
+        "role": "worldmodel",
+        "path": "models/weapons/hemlok_smg/w_hemlok_smg.mdl"
+      }
+    ]
+  },
+  {
+    "key": "double_take",
+    "label": "Double Take",
+    "source_config": "scripts/weapons/mp_weapon_doubletake.txt",
+    "models": [
+      {
+        "role": "viewmodel",
+        "path": "models/weapons/doubletake/ptpov_doubletake.mdl"
+      },
+      {
+        "role": "worldmodel",
+        "path": "models/weapons/doubletake/w_doubletake.mdl"
+      }
+    ]
+  },
+  {
+    "key": "hemlok",
+    "label": "Hemlok BF-R",
+    "source_config": "scripts/weapons/mp_weapon_hemlok.txt",
+    "models": [
+      {
+        "role": "viewmodel",
+        "path": "models/weapons/m1a1_hemlok/ptpov_hemlok.mdl"
+      },
+      {
+        "role": "worldmodel",
+        "path": "models/weapons/m1a1_hemlok/w_hemlok.mdl"
+      }
+    ]
+  },
+  {
+    "key": "longbow",
+    "label": "Longbow-DMR",
+    "source_config": "scripts/weapons/mp_weapon_dmr.txt",
+    "models": [
+      {
+        "role": "viewmodel",
+        "path": "models/weapons/rspn101_dmr/ptpov_rspn101_dmr.mdl"
+      },
+      {
+        "role": "worldmodel",
+        "path": "models/weapons/rspn101_dmr/w_rspn101_dmr.mdl"
+      }
+    ]
+  },
+  {
+    "key": "r97",
+    "label": "R-97 SMG",
+    "source_config": "scripts/weapons/mp_weapon_r97.txt",
+    "models": [
+      {
+        "role": "viewmodel",
+        "path": "models/weapons/r97/ptpov_r97.mdl"
+      },
+      {
+        "role": "worldmodel",
+        "path": "models/weapons/r97/w_r97.mdl"
+      }
+    ]
+  },
+  {
+    "key": "kraber",
+    "label": "Kraber-AP Sniper",
+    "source_config": "scripts/weapons/mp_weapon_sniper.txt",
+    "models": [
+      {
+        "role": "viewmodel",
+        "path": "models/weapons/at_rifle/ptpov_at_rifle.mdl"
+      },
+      {
+        "role": "worldmodel",
+        "path": "models/weapons/at_rifle/w_at_rifle.mdl"
+      }
+    ]
+  },
+  {
+    "key": "spitfire",
+    "label": "Spitfire",
+    "source_config": "scripts/weapons/mp_weapon_lmg.txt",
+    "models": [
+      {
+        "role": "viewmodel",
+        "path": "models/weapons/lmg_hemlok/ptpov_lmg_hemlok.mdl"
+      },
+      {
+        "role": "worldmodel",
+        "path": "models/weapons/lmg_hemlok/w_lmg_hemlok.mdl"
+      }
+    ]
+  },
+  {
+    "key": "p2016",
+    "label": "P2016",
+    "source_config": "scripts/weapons/mp_weapon_semipistol.txt",
+    "models": [
+      {
+        "role": "viewmodel",
+        "path": "models/weapons/p2011/ptpov_p2011.mdl"
+      },
+      {
+        "role": "worldmodel",
+        "path": "models/weapons/p2011/w_p2011.mdl"
+      }
+    ]
+  }
+]

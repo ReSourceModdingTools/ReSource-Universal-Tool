@@ -1,0 +1,39 @@
+{
+  "about": "Build-internal rows and code addresses (RVAs into mileswin64.dll) that ReAudition's live preview reads, keyed by the DLL's own version (MilesGetVersionString). Export, IR baking and bank metadata need only the exports and accept any Miles build; live preview (bus meters, native seek, layer gates) needs the entry of the running build. Add a build here, not in code. Read by modules/ReAudition/audio_authoring/miles_s3_mod.py miles_runtime().",
+  "fields": {
+    "driver_project": "driver struct offset of the loaded project pointer",
+    "project_bus_rows": "project struct offset of the bus row array pointer",
+    "project_bus_count": "project struct offset of the bus row count (u32)",
+    "bus_row_size": "bytes per bus row",
+    "bus_handle": "bus row offset of the live bus handle",
+    "authored_control_seek": "RVA of the native authored-control processor used to seek a playing event",
+    "layer_gate_function": "RVA of the function whose call is redirected to gate layers (voice allocation in v40, Play in Titanfall 2)",
+    "layer_gate_call": "RVA of the 5-byte call instruction to layer_gate_function; checked before patching"
+  },
+  "builds": [
+    {
+      "version": "10.0.62.0.RSPN27",
+      "meaning": "Apex Season 3 DEVSDK runtime (bank v40)",
+      "driver_project": "0xb0",
+      "project_bus_rows": "0x6d8",
+      "project_bus_count": "0x6e0",
+      "bus_row_size": "0x80",
+      "bus_handle": "0x8",
+      "authored_control_seek": "0x41060",
+      "layer_gate_function": "0x4dd50",
+      "layer_gate_call": "0x44687"
+    },
+    {
+      "version": "10.0.10",
+      "meaning": "Titanfall 2 runtime (bank v13)",
+      "driver_project": "0xc0",
+      "project_bus_rows": "0x9c8",
+      "project_bus_count": "0x9d0",
+      "bus_row_size": "0xb0",
+      "bus_handle": "0x8",
+      "authored_control_seek": "0x2b4c0",
+      "layer_gate_function": "0x2e090",
+      "layer_gate_call": "0x319fb"
+    }
+  ]
+}

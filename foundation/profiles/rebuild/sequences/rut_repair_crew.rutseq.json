@@ -1,0 +1,306 @@
+{
+ "format": "rut-sequence-v1",
+ "version": 1,
+ "name": "rut_repair_crew",
+ "title": "MRVN repair crew",
+ "notes": "1 MRVN welds a drop pod, 1 swaps data cards and 2 greet each other with a spoken line.",
+ "fps": 30.0,
+ "duration": 17.0,
+ "start": {
+  "mode": "init"
+ },
+ "loop": {
+  "gap": 1.0
+ },
+ "anchor": "rut_repair_crew",
+ "actors": [
+  {
+   "id": "pod",
+   "name": "Drop pod",
+   "classname": "prop_dynamic",
+   "model": "mdl/vehicle/droppod_fireteam/droppod_fireteam.rmdl",
+   "origin": [
+    0,
+    110,
+    0
+   ],
+   "angles": [
+    0,
+    0,
+    0
+   ]
+  },
+  {
+   "id": "welder",
+   "name": "MRVN welder",
+   "classname": "npc_marvin",
+   "model": "mdl/robots/marvin/marvin.rmdl",
+   "aisettings": "npc_marvin",
+   "origin": [
+    0,
+    -20,
+    0
+   ],
+   "angles": [
+    0,
+    90,
+    0
+   ]
+  },
+  {
+   "id": "tech",
+   "name": "MRVN technician",
+   "classname": "npc_marvin",
+   "model": "mdl/robots/marvin/marvin.rmdl",
+   "aisettings": "npc_marvin",
+   "origin": [
+    150,
+    30,
+    0
+   ],
+   "angles": [
+    0,
+    150,
+    0
+   ]
+  },
+  {
+   "id": "greeter",
+   "name": "MRVN greeter",
+   "classname": "npc_marvin",
+   "model": "mdl/robots/marvin/marvin.rmdl",
+   "aisettings": "npc_marvin",
+   "origin": [
+    -190,
+    -60,
+    0
+   ],
+   "angles": [
+    0,
+    0,
+    0
+   ]
+  },
+  {
+   "id": "visitor",
+   "name": "MRVN visitor",
+   "classname": "npc_marvin",
+   "model": "mdl/robots/marvin/marvin.rmdl",
+   "aisettings": "npc_marvin",
+   "origin": [
+    -110,
+    -60,
+    0
+   ],
+   "angles": [
+    0,
+    180,
+    0
+   ]
+  }
+ ],
+ "tracks": [
+  {
+   "id": "weld",
+   "actor": "welder",
+   "clips": [
+    {
+     "id": "weld_sense",
+     "type": "set_npc_flag",
+     "start": 0.0,
+     "length": 0.0,
+     "params": {
+      "flag": "NPC_DISABLE_SENSING",
+      "enabled": true
+     }
+    },
+    {
+     "id": "weld_work",
+     "type": "animation_scripted",
+     "start": 0,
+     "length": 14.03,
+     "params": {
+      "sequence": "mv_idle_weld"
+     }
+    },
+    {
+     "id": "weld_check",
+     "type": "animation_scripted",
+     "start": 14.03,
+     "length": 2.67,
+     "params": {
+      "sequence": "mv_emote_scan2"
+     }
+    }
+   ]
+  },
+  {
+   "id": "sparks",
+   "actor": null,
+   "clips": [
+    {
+     "id": "spark_one",
+     "type": "fx",
+     "start": 4,
+     "length": 1.5,
+     "params": {
+      "effect": "xo_spark_med",
+      "origin": [
+       0,
+       36,
+       52
+      ],
+      "stop_at_end": true
+     }
+    },
+    {
+     "id": "spark_two",
+     "type": "fx",
+     "start": 10,
+     "length": 1.5,
+     "params": {
+      "effect": "xo_spark_med",
+      "origin": [
+       0,
+       36,
+       52
+      ],
+      "stop_at_end": true
+     }
+    }
+   ]
+  },
+  {
+   "id": "cards",
+   "actor": "tech",
+   "clips": [
+    {
+     "id": "card_sense",
+     "type": "set_npc_flag",
+     "start": 0.0,
+     "length": 0.0,
+     "params": {
+      "flag": "NPC_DISABLE_SENSING",
+      "enabled": true
+     }
+    },
+    {
+     "id": "card_swap",
+     "type": "animation_scripted",
+     "start": 0,
+     "length": 15.35,
+     "params": {
+      "sequence": "mv_job_replace_datacards"
+     }
+    }
+   ]
+  },
+  {
+   "id": "greet",
+   "actor": "greeter",
+   "clips": [
+    {
+     "id": "greet_sense",
+     "type": "set_npc_flag",
+     "start": 0.0,
+     "length": 0.0,
+     "params": {
+      "flag": "NPC_DISABLE_SENSING",
+      "enabled": true
+     }
+    },
+    {
+     "id": "greet_wave",
+     "type": "animation_scripted",
+     "start": 1,
+     "length": 2.63,
+     "params": {
+      "sequence": "mv_wave_unarmed"
+     }
+    },
+    {
+     "id": "greet_meet",
+     "type": "animation_scripted",
+     "start": 4,
+     "length": 2.67,
+     "params": {
+      "sequence": "mv_react_introduce_A"
+     }
+    },
+    {
+     "id": "greet_happy",
+     "type": "animation_scripted",
+     "start": 9.2,
+     "length": 2.6,
+     "params": {
+      "sequence": "mv_emote_happy"
+     }
+    }
+   ]
+  },
+  {
+   "id": "greet_voice",
+   "actor": "greeter",
+   "clips": [
+    {
+     "id": "greet_line",
+     "type": "dialogue",
+     "start": 4.2,
+     "length": 3,
+     "params": {
+      "sound": "diag_mp_pathfinder_bc_congratsKill_3p"
+     }
+    }
+   ]
+  },
+  {
+   "id": "visit",
+   "actor": "visitor",
+   "clips": [
+    {
+     "id": "visit_sense",
+     "type": "set_npc_flag",
+     "start": 0.0,
+     "length": 0.0,
+     "params": {
+      "flag": "NPC_DISABLE_SENSING",
+      "enabled": true
+     }
+    },
+    {
+     "id": "visit_meet",
+     "type": "animation_scripted",
+     "start": 4,
+     "length": 4.9,
+     "params": {
+      "sequence": "mv_react_introduce_B"
+     }
+    },
+    {
+     "id": "visit_bounce",
+     "type": "animation_scripted",
+     "start": 9.2,
+     "length": 2.67,
+     "params": {
+      "sequence": "mv_emote_bouncy"
+     }
+    }
+   ]
+  },
+  {
+   "id": "visit_voice",
+   "actor": "visitor",
+   "clips": [
+    {
+     "id": "visit_line",
+     "type": "dialogue",
+     "start": 9.4,
+     "length": 3,
+     "params": {
+      "sound": "diag_mp_pathfinder_bc_reviveThanks_3p"
+     }
+    }
+   ]
+  }
+ ]
+}

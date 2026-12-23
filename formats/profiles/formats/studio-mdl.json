@@ -1,0 +1,316 @@
+{
+  "schema": "resource-studio-mdl-layout-v1",
+  "meaning": "Byte layout of Source/Respawn studio models (studiohdr_t and its records) per version. Keys of each field: the studio MDL version (44..54), or the RSEQ version for standalone sequence records (7); '*' is the value for every other version reaching that code path. Loaded by modules/RePort/porting/resource_model/format_profiles.py.",
+  "fields": {
+    "header_shift": {
+      "_doc": "Bytes inserted into studiohdr_t before numbones relative to the v48/49/52 layout (v53/v54 add 4).",
+      "53": 4,
+      "54": 4,
+      "*": 0
+    },
+    "localseq_pair": {
+      "_doc": "studiohdr_t numlocalseq, localseqindex (2 x int32).",
+      "53": 192,
+      "*": 188
+    },
+    "localanim_pair": {
+      "_doc": "studiohdr_t numlocalanim, localanimindex (2 x int32).",
+      "53": 184,
+      "*": 180
+    },
+    "bonecontroller_count": {
+      "_doc": "studiohdr_t numbonecontrollers.",
+      "53": 168,
+      "*": 164
+    },
+    "ikchain_pair": {
+      "_doc": "studiohdr_t numikchains, ikchainindex.",
+      "53": 288,
+      "54": 292,
+      "*": 284
+    },
+    "localposeparam_pair": {
+      "_doc": "studiohdr_t numlocalposeparameters, localposeparamindex.",
+      "53": 304,
+      "54": 308,
+      "*": 300
+    },
+    "ikautoplaylock_pair": {
+      "_doc": "studiohdr_t numlocalikautoplaylocks, localikautoplaylockindex.",
+      "53": 324,
+      "54": 328,
+      "*": 320
+    },
+    "surfaceprop_index": {
+      "_doc": "studiohdr_t surfacepropindex.",
+      "52": 308,
+      "53": 312,
+      "54": 316,
+      "*": 308
+    },
+    "contents": {
+      "_doc": "studiohdr_t contents flags.",
+      "52": 332,
+      "*": 336
+    },
+    "node_pair": {
+      "_doc": "studiohdr_t numlocalnodes, unused, localnodenameindex (3 x int32).",
+      "53": 252,
+      "*": 248,
+      "54": 252
+    },
+    "named100_count": {
+      "_doc": "Count of the 100-byte named record table in v53/v54 headers (string at record offset 0).",
+      "53": 384,
+      "54": 392
+    },
+    "named100_trailer": {
+      "_doc": "int32 copied after the 100-byte named record table pair into the RRIG54 header.",
+      "53": 392,
+      "54": 400
+    },
+    "texture_stride": {
+      "_doc": "sizeof(mstudiotexture_t).",
+      "53": 44,
+      "*": 64
+    },
+    "bone_stride": {
+      "_doc": "sizeof(mstudiobone_t).",
+      "53": 244,
+      "*": 216,
+      "54": 184
+    },
+    "bone_flags": {
+      "_doc": "mstudiobone_t flags.",
+      "53": 184,
+      "*": 160
+    },
+    "bone_proctype": {
+      "_doc": "mstudiobone_t proctype.",
+      "53": 188,
+      "*": 164
+    },
+    "bone_scale": {
+      "_doc": "mstudiobone_t rest scale vector (v52/v53).",
+      "52": 188,
+      "*": 72
+    },
+    "bone_rotscale": {
+      "_doc": "mstudiobone_t rotscale vector.",
+      "53": 96,
+      "*": 84
+    },
+    "bone_scalescale": {
+      "_doc": "mstudiobone_t scale-track scale vector.",
+      "52": 200,
+      "*": 108
+    },
+    "seqdesc_stride": {
+      "_doc": "sizeof(mstudioseqdesc_t).",
+      "53": 232,
+      "*": 212
+    },
+    "seqdesc_event_stride": {
+      "_doc": "sizeof(mstudioevent_t); RSEQ v7 stores the 256-byte name inline.",
+      "7": 272,
+      "*": 80
+    },
+    "seqdesc_event_name_size": {
+      "_doc": "mstudioevent_t inline name field size.",
+      "7": 256,
+      "*": 64
+    },
+    "seqdesc_autolayer_stride": {
+      "_doc": "sizeof(mstudioautolayer_t).",
+      "7": 32,
+      "*": 24
+    },
+    "seqdesc_iklock_stride": {
+      "_doc": "sizeof(mstudioiklock_t).",
+      "7": 16,
+      "54": 16,
+      "*": 32
+    },
+    "seqdesc_activity_modifier_stride": {
+      "_doc": "sizeof(mstudioactivitymodifier_t) (v49: name index only).",
+      "49": 4,
+      "*": 8
+    },
+    "animdesc_stride": {
+      "_doc": "sizeof(mstudioanimdesc_t).",
+      "53": 92,
+      "*": 100
+    },
+    "animdesc_unused_start": {
+      "_doc": "First reserved int32 of mstudioanimdesc_t that must be zero.",
+      "52": 36,
+      "*": 32
+    },
+    "animdesc_hierarchy_count": {
+      "_doc": "mstudioanimdesc_t hierarchy (local hierarchy) count.",
+      "53": 44,
+      "*": 72
+    },
+    "animdesc_ikrule_count": {
+      "_doc": "mstudioanimdesc_t numikrules.",
+      "53": 36,
+      "*": 60
+    },
+    "animdesc_framemovement": {
+      "_doc": "mstudioanimdesc_t framemovementindex (absent before v52).",
+      "53": 28,
+      "52": 32,
+      "*": null
+    },
+    "anim_track_header_size": {
+      "_doc": "Minimum advance of a legacy per-bone animation track header.",
+      "53": 32,
+      "*": 4
+    },
+    "ikrule_unused_start": {
+      "_doc": "First reserved int32 run of mstudioikrule_t.",
+      "52": 128,
+      "*": 124
+    },
+    "ikrule_pos": {
+      "_doc": "mstudioikrule_t pos vector.",
+      "53": 88,
+      "*": 96
+    },
+    "hitbox_stride": {
+      "_doc": "sizeof(mstudiobbox_t).",
+      "54": 44,
+      "*": 68
+    },
+    "hitbox_reserved": {
+      "_doc": "mstudiobbox_t reserved tail start.",
+      "49": 36,
+      "*": 44
+    },
+    "ikchain_stride": {
+      "_doc": "sizeof(mstudioikchain_t).",
+      "54": 60,
+      "*": 92
+    },
+    "iklink_stride": {
+      "_doc": "sizeof(mstudioiklink_t).",
+      "54": 16,
+      "*": 28
+    },
+    "vtx_stripgroup_size": {
+      "_doc": "sizeof(StripGroupHeader_t) in VTX (v49+ adds topology fields).",
+      "44": 25,
+      "45": 25,
+      "46": 25,
+      "47": 25,
+      "48": 25,
+      "*": 33
+    },
+    "vtx_strip_size": {
+      "_doc": "sizeof(StripHeader_t) in VTX.",
+      "44": 27,
+      "45": 27,
+      "46": 27,
+      "47": 27,
+      "48": 27,
+      "*": 35
+    },
+    "bone_index_format": {
+      "_doc": "Struct format of the per-vertex bone index (mstudioboneweight_t bone[]): bounds the bone count.",
+      "*": "B"
+    },
+    "transition_sequence_index_format": {
+      "_doc": "Struct format of RRIG transition sequence indices.",
+      "*": "H"
+    },
+    "version": {
+      "_doc": "studiohdr_t version (int32 after the IDST id).",
+      "*": 4
+    },
+    "length": {
+      "_doc": "studiohdr_t length: declared file size.",
+      "*": 80
+    },
+    "flags": {
+      "_doc": "studiohdr_t flags.",
+      "53": 156,
+      "54": 156,
+      "*": 152
+    },
+    "boneindex": {
+      "_doc": "studiohdr_t boneindex.",
+      "53": 164,
+      "54": 164,
+      "*": 160
+    },
+    "numtextures": {
+      "_doc": "studiohdr_t numtextures.",
+      "53": 208,
+      "*": 204
+    },
+    "numbodyparts": {
+      "_doc": "studiohdr_t numbodyparts.",
+      "53": 236,
+      "*": 232
+    },
+    "bodypartindex": {
+      "_doc": "studiohdr_t bodypartindex.",
+      "53": 240,
+      "*": 236
+    },
+    "vtx_offset": {
+      "_doc": "v53 embedded VTX offset.",
+      "53": 428
+    },
+    "vvd_offset": {
+      "_doc": "v53 embedded VVD offset.",
+      "53": 432
+    },
+    "vvc_offset": {
+      "_doc": "v53 embedded VVC (vertex color) offset.",
+      "53": 436
+    },
+    "phy_offset": {
+      "_doc": "v53 embedded PHY offset.",
+      "53": 440
+    },
+    "vtx_size": {
+      "_doc": "v53 embedded VTX size.",
+      "53": 444
+    },
+    "vvd_size": {
+      "_doc": "v53 embedded VVD size.",
+      "53": 448
+    },
+    "vvc_size": {
+      "_doc": "v53 embedded VVC size.",
+      "53": 452
+    },
+    "phy_size": {
+      "_doc": "v53 embedded PHY size.",
+      "53": 456
+    },
+    "node_names_index": {
+      "_doc": "v54 localnodenameindex.",
+      "54": 260
+    },
+    "node_transition_table": {
+      "_doc": "v54 localnodeindex (transition table).",
+      "54": 268
+    },
+    "seqdesc_label": {
+      "_doc": "mstudioseqdesc_t szlabelindex.",
+      "*": 4
+    },
+    "seqdesc_activity_modifier_index": {
+      "_doc": "mstudioseqdesc_t activitymodifierindex.",
+      "*": 184
+    }
+  },
+  "rseq": {
+    "compact_weight_fixup_count": {
+      "_doc": "Compact RSEQ header weight-fixup count field (uint16 at 110).",
+      "format": "H"
+    }
+  }
+}

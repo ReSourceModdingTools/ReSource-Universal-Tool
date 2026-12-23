@@ -1,0 +1,6 @@
+# Not runtime content: excluded from the release zip (see /.gitattributes).
+/native-material-plugin/** export-ignore
+/runtime-input-proof/** export-ignore
+/script-material-bridge/** export-ignore
+/Build-ResourceMaterial.py export-ignore
+/build-profile.json export-ignore

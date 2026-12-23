@@ -1,0 +1,1084 @@
+"""ReDeploy: manager for mods installed in an R5 SDK game (Season 3 / R5Valkyrie).
+
+Discovers installed mods exactly the way the SDK mod system does, shows which mod owns
+each file, the conflicts between mods, the pak residency/load cost derivable from the
+pak headers and lists, and enables/disables mods through the SDK status list with a
+backed-up, journaled rollback.
+
+Ground truth (SDK source shipped with the game, r5sdkbuildstuff/src):
+- pluginsystem/modsystem.h: mods live under "mods"; status list "mods/mods.vdf";
+  required list "mods/required_mods.vdf"; settings file "mod.vdf"; MAX_MODS_TO_LOAD.
+- tier2/fileutils.cpp RecursiveFindFilesMatchingName: every mod.vdf below "mods" is a
+  mod; the walk is depth-first in directory enumeration order and never enters folders
+  whose name starts with ".".
+- pluginsystem/modsystem.cpp: a mod is skipped when mod.vdf misses a required key or has
+  an invalid id, or when its id (with "." replaced by "_") was already taken by an earlier
+  mod. Ids absent from mods.vdf are enabled; listed ids are matched case-insensitively
+  (UtlStringLessFunc = Q_stricmp). Each loaded mod folder is appended to the GAME search
+  path (PATH_ADD_TO_TAIL), so for loose files the earliest mod wins.
+- engine/cmodel_bsp.cpp: per enabled mod, paks/<read path>/preload.rson "Paks" are loaded
+  at startup and stay resident; scripts/levels/settings/<level>.kv "PakList" paks load per
+  level with a context (0 server, 1 client, 2 both); "PakLoadOnPlaylists" filters level paks.
+- RPak header fields come from formats/profiles/formats/rpak-container.json (format_profiles).
+
+Every name, list, key, rule and location above comes from foundation/profiles/redeploy/mod-system.json,
+deep-merged with universal-settings.json "redeploy" and an optional --profile file.
+
+Mutations (enable, disable, install, rollback) require the game to be closed and journal
+byte-exact backups under the profile's backups.dir (default platform/RUT-backups).
+"""
+
+import sys
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[3] / 'foundation/scripts'))
+import rut_paths  # noqa: E402  (finds every scripts folder and the workspace)
+
+
+import rut_paths
+from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path, PurePosixPath
+import argparse
+import json
+import os
+import re
+import sys
+
+HOME = Path(__file__).resolve().parents[3]
+sys.path.insert(0, str(HOME))
+sys.path.insert(0, str(Path(__file__).resolve().parents[3] / 'modules/RePort/porting/resource_model'))
+sys.path.append(str(Path(__file__).resolve().parents[3] / 'modules/ReInterface/rui'))  # rui_engine_slots
+
+import universal_mod_files as modfiles  # noqa: E402
+from universal_transactions import Store, inside as _inside, rel as _rel, sha256 as _sha256  # noqa: E402
+
+PROFILE_FILE = (Path(__file__).resolve().parents[3] / 'foundation/profiles/redeploy/mod-system.json')
+SETTINGS_KEY = 'redeploy'  # universal-settings.json key deep-merged over PROFILE_FILE
+SCHEMA = 'rut-redeploy-v1'  # output contract versions of this module
+JOURNAL_SCHEMA = 'rut-redeploy-transaction-v1'
+PROFILE = {}
+
+
+def _merge(base, extra):
+    out = dict(base)
+    for key, value in (extra or {}).items():
+        out[key] = _merge(out[key], value) if isinstance(value, dict) and isinstance(out.get(key), dict) else value
+    return out
+
+
+def configure(profile=None, use_settings=False):
+    """Load the ReDeploy profile: PROFILE_FILE, then settings["redeploy"], then the --profile file."""
+    global PROFILE, MODS_DIR, STATUS_LIST, REQUIRED_LIST, SETTINGS_FILE, MAX_MODS_TO_LOAD, HIDDEN_PREFIX
+    global REQUIRED_KEYS, ID_KEY, ID_NORMALIZE, STATUS, SETTINGS_LISTS, SCRIPT_ROOT, SCRIPT_LIST, SCRIPT_LIST_KEY
+    global SEARCH_PATH_STATES, ORDER_BASIS, PAKS, PAKS_DIR, OVERRIDES, OVERRIDES_DIR, CONFLICT_RULES, MANIFEST
+    global BACKUPS, BACKUP_DIR, INSTALL, GAME
+    data = json.loads(PROFILE_FILE.read_text(encoding='utf-8-sig'))
+    if use_settings:
+        try:
+            import universal_worker
+
+            data = _merge(data, universal_worker.settings().get(SETTINGS_KEY))
+        except (ImportError, OSError, ValueError):
+            pass
+    if profile:
+        data = _merge(data, json.loads(Path(profile).read_text(encoding='utf-8-sig')))
+    PROFILE = data
+    ms = data['mod_system']
+    MODS_DIR, STATUS_LIST, REQUIRED_LIST = ms['mods_dir'], ms['status_list'], ms['required_list']
+    SETTINGS_FILE, MAX_MODS_TO_LOAD, HIDDEN_PREFIX = ms['settings_file'], ms['max_mods'], ms['hidden_prefix']
+    REQUIRED_KEYS, ID_KEY, ID_NORMALIZE, STATUS = tuple(ms['required_keys']), ms['id_key'], ms['id_normalize'], ms['status_values']
+    SETTINGS_LISTS, SCRIPT_ROOT, SCRIPT_LIST, SCRIPT_LIST_KEY = ms['settings_lists'], ms['script_root'], ms['script_list'], ms['script_list_key']
+    SEARCH_PATH_STATES, ORDER_BASIS = tuple(ms['search_path_load_states']), ms['order_basis']
+    PAKS, OVERRIDES, CONFLICT_RULES, MANIFEST = data['paks'], data['overrides'], data['conflicts'], data['producer_manifest']
+    PAKS_DIR, OVERRIDES_DIR = PAKS['dir'], OVERRIDES['dir']
+    b = data['backups']
+    BACKUP_DIR = b['dir']
+    BACKUPS = Store(b['dir'], b['prefix'], JOURNAL_SCHEMA, b['journal'], b['before'])
+    INSTALL, GAME = data['install'], data['game']
+    return data
+
+
+configure()
+
+
+def normalized_id(mod_id):
+    """The id the SDK compares (mod_system.id_normalize replacements)."""
+    for old, new in ID_NORMALIZE.items():
+        mod_id = mod_id.replace(old, new)
+    return mod_id
+
+
+def _rule(kind):
+    rule = CONFLICT_RULES.get(kind) or {}
+    return rule if rule.get('enabled', True) else None
+
+
+def _winner(rule, group):
+    return {'first': group[0], 'last': group[-1]}.get(rule.get('winner'))
+
+
+# ---------------------------------------------------------------- readers
+
+
+def _text(path):
+    raw = Path(path).read_bytes()
+    if raw[:2] in (b'\xff\xfe', b'\xfe\xff'):
+        return raw.decode('utf-16')
+    return raw.decode('utf-8-sig', 'replace')
+
+
+def _kv(path):
+    from formats.resource_kv.resource_kv import parse
+
+    return parse(_text(path))
+
+
+def _kv_children(entries, key):
+    for entry in entries:
+        if entry.key.casefold() == key.casefold():
+            return entry.children
+    return None
+
+
+def _rson_arrays(path):
+    """{key: [strings]} of the "Key: [ ... ]" arrays of an RSON file (preload.rson, scripts.rson)."""
+    text = re.sub(r'//[^\r\n]*|/\*[\s\S]*?\*/', '', _text(path))
+    out = {}
+    for key, body in re.findall(r'([A-Za-z_][A-Za-z0-9_]*)\s*:\s*\[([^\]]*)\]', text):
+        items = [s.strip().strip('"') for s in re.split(r'[\s,]+', body)]
+        out.setdefault(key, []).extend(s for s in items if s)
+    return out
+
+
+def rpak_info(path):
+    """Container facts from the RPak header; fields come from the format layout profile."""
+    from format_profiles import rpak_header
+    import struct
+
+    path = Path(path)
+    info = {'bytes': path.stat().st_size}
+    with path.open('rb') as stream:
+        head = stream.read(1 << 16)
+    magic = PAKS['magic'].encode('ascii')
+    if head[: len(magic)] != magic:
+        return {**info, 'error': 'not an RPak'}
+    try:
+        version = struct.unpack_from('<H', head, rpak_header('version', '*'))[0]
+    except (KeyError, ValueError):
+        return {**info, 'error': 'format profile has no RPak version field'}
+    info['version'] = version
+    try:
+        size = rpak_header('size', version)
+        info['compressed_bytes'] = struct.unpack_from('<Q', head, rpak_header('compressed_size', version))[0]
+        info['decompressed_bytes'] = struct.unpack_from('<Q', head, rpak_header('decompressed_size', version))[0]
+    except (KeyError, ValueError, struct.error) as exc:
+        return {**info, 'error': f'no header layout for RPak version {version}: {exc}'}
+    if info['compressed_bytes'] != info['decompressed_bytes']:
+        # The stream tables sit inside the compressed body; listing them needs decompression.
+        info['streams_known'] = False
+        return info
+    try:
+        tables = struct.unpack_from('<HH', head, rpak_header('stream_table_sizes', version))
+    except (KeyError, ValueError, struct.error):
+        info['streams_known'] = False
+        return info
+    end = size + sum(tables)
+    if end > len(head):
+        with path.open('rb') as stream:
+            head = stream.read(end)
+    if end > len(head):
+        return {**info, 'error': 'truncated stream tables'}
+    streams, at = [], size
+    for optional, length in enumerate(tables):
+        names = head[at : at + length].split(b'\0')
+        at += length
+        streams += [{'ref': n.decode('utf-8', 'replace').replace('\\', '/'), 'optional': bool(optional)} for n in names if n]
+    info['streams_known'] = True
+    info['streams'] = streams
+    return info
+
+
+# ---------------------------------------------------------------- game root
+
+
+def configured_game_roots():
+    """Game roots derivable from RUT settings (dependencies.gamePaks and its parents), then launcher libraries."""
+    try:
+        import universal_worker
+
+        value = universal_worker.settings()
+        for key in GAME['settings_path']:
+            value = (value or {}).get(key) if isinstance(value, dict) else None
+    except (ImportError, OSError, ValueError):
+        value = None
+    found = [Path(value), *Path(value).parents] if isinstance(value, str) and value else []
+    # Then the launcher libraries of the game profile: builds holding its executable.
+    game = game_profile()
+    executable = game.get('executable')
+    for library in (game.get('discovery') or {}).get('libraryRoots', ()):
+        base = os.environ.get(library.get('env', ''))
+        folder = Path(base) / library.get('path', '') if base else None
+        if folder and folder.is_dir() and executable:
+            found += sorted(p for p in folder.iterdir() if (p / executable).is_file())
+    return found
+
+
+def game_profile():
+    """The runtime game profile named by game.profile (executable, discovery)."""
+    try:
+        games = json.loads((HOME / GAME['game_profiles']).read_text(encoding='utf-8-sig'))['games']
+    except (OSError, ValueError, KeyError):
+        return {}
+    return games.get(GAME['profile']) or next((g for g in games.values() if GAME['profile'] in g.get('aliases', ())), {})
+
+
+def _home(path):
+    """The game folder as the user chose it (absolute, links kept), so reports name the folder from the settings.
+
+    Links (junctions, symlinks, substituted drives) are followed only inside containment checks, by _inside.
+    """
+    return Path(os.path.abspath(path))
+
+
+def game_root(value=None):
+    candidates = [Path(value)] if value else configured_game_roots()
+    executable = game_profile().get('executable')
+    for folder in candidates:
+        if (folder / MODS_DIR).is_dir() or (value and executable and (folder / executable).is_file()):
+            return _home(folder)
+    if value:
+        raise ValueError(f'Not a game folder (no {MODS_DIR} folder or game executable): {value}')
+    raise ValueError('No game folder given and none derivable from RUT settings or launcher libraries; pass --game')
+
+
+# ---------------------------------------------------------------- discovery
+
+
+def _walk(mods_root, unreadable):
+    """(mod roots in SDK order, every file) below mods_root, mirroring RecursiveFindFilesMatchingName."""
+    roots, files = [], []
+
+    def visit(folder):
+        try:
+            entries = sorted(os.scandir(folder), key=lambda e: e.name.upper())
+        except OSError as exc:
+            unreadable.append({'path': str(folder), 'error': exc.strerror or str(exc)})
+            return
+        for entry in entries:
+            try:
+                is_dir = entry.is_dir(follow_symlinks=False)
+            except OSError:
+                is_dir = False
+            if is_dir:
+                if not (HIDDEN_PREFIX and entry.name.startswith(HIDDEN_PREFIX)):
+                    visit(Path(entry.path))
+                continue
+            if not entry.is_file(follow_symlinks=False):
+                continue
+            files.append(Path(entry.path))
+            if entry.name.casefold() == SETTINGS_FILE.casefold():
+                roots.append(Path(folder))
+
+    visit(mods_root)
+    return roots, files
+
+
+def _status_list(game):
+    """({casefold id: (enabled, raw value)}, path) from mods/mods.vdf; KeyValues GetBool semantics."""
+    path = game / MODS_DIR / STATUS_LIST
+    if not path.is_file():
+        return {}, path
+    status = {}
+    entries = _kv(path)
+    for entry in entries[0].children if entries else ():
+        value = (entry.value or '').strip()
+        try:
+            enabled = float(value) != 0
+        except ValueError:
+            enabled = value.casefold() in {w.casefold() for w in STATUS['true_words']}
+        status[entry.key.casefold()] = (enabled, value)
+    return status, path
+
+
+def _required(game):
+    path = game / MODS_DIR / REQUIRED_LIST
+    if not path.is_file():
+        return set()
+    entries = _kv(path)
+    return {e.key.casefold() for e in (entries[0].children if entries else ()) if e.key}
+
+
+def _settings(root):
+    entries = _kv(root / SETTINGS_FILE)
+    body = entries[0].children if entries else []
+    fields = {e.key.casefold(): e.value for e in body if e.value is not None}
+    problems = [f'{SETTINGS_FILE} is missing "{key}"' for key in REQUIRED_KEYS if not (fields.get(key.casefold()) or '').strip()]
+    mod_id = fields.get(ID_KEY.casefold()) or ''
+    if mod_id and (error := modfiles.mod_id_error(mod_id)):
+        problems.append(error)
+    localization = [e.key for e in (_kv_children(body, SETTINGS_LISTS['localization']) or ())]
+    playlists = [e.key for e in (_kv_children(body, SETTINGS_LISTS['playlist_filter']) or ()) if (e.value or '0').strip() not in ('0', '')]
+    convars = [e.key for e in (_kv_children(body, SETTINGS_LISTS['convars']) or ())]
+    return fields, problems, localization, playlists, convars
+
+
+def _markers(root):
+    """Producer manifests at the mod root: JSON objects naming a "schema" or "format"."""
+    found = []
+    for path in sorted(root.glob(MANIFEST['glob'])):
+        try:
+            value = json.loads(_text(path))
+        except (OSError, ValueError):
+            continue
+        if not isinstance(value, dict):
+            continue
+        kind = next((value[k] for k in MANIFEST['kind_keys'] if isinstance(value.get(k), str)), None)
+        if kind is None:
+            continue
+        key = MANIFEST['path_key']
+        rows = [dict(r, path=r[key]) for r in value.get(MANIFEST['files_key']) or () if isinstance(r, dict) and isinstance(r.get(key), str)]
+        found.append({'file': path.name, 'schema': kind, 'rows': rows})
+    return found
+
+
+def _engine_slots(rpaks, loaded):
+    """Engine slots the listed paks of one mod fill and read, per slot kind (rui_engine_slots)."""
+    import struct
+    from rui_engine_slots import package_slots
+
+    out, unread = {}, []
+    for key in sorted(loaded):
+        name = rpaks[key].name
+        try:
+            kinds = package_slots(rpaks[key])
+        except (OSError, ValueError, KeyError, IndexError, struct.error) as exc:
+            # Not readable without decoding: what it fills or reads is unknown, never guessed.
+            unread.append({'pak': name, 'message': str(exc)})
+            continue
+        for kind, row in kinds.items():
+            if not (row['provides'] or row['requires'] or row['unread']):
+                continue
+            slots = out.setdefault(kind, {'provides': {}, 'requires': {}, 'unread': []})
+            for index, label in sorted(row['provides'].items()):
+                slots['provides'].setdefault(str(index), {'name': label, 'pak': name})
+            for index, users in sorted(row['requires'].items()):
+                use = slots['requires'].setdefault(str(index), {'paks': [], 'users': []})
+                use['paks'].append(name)
+                use['users'] += sorted(users)
+            slots['unread'] += [{'pak': name, 'user': user} for user in row['unread']]
+    return out, unread
+
+
+def _paks(game, root, rel_files):
+    """Pak lists, residency and stream references of one mod, per pak read folder."""
+    out, scoped, issues = {}, set(), []
+    pak_root = root / PAKS_DIR
+    platforms = sorted(p.name for p in pak_root.iterdir() if p.is_dir()) if pak_root.is_dir() else []
+    level_dir = root / PAKS['level_settings_dir']
+    levels = sorted(level_dir.glob('*' + PAKS['level_settings_suffix'])) if level_dir.is_dir() else []
+    contexts = PAKS['contexts']
+    level_lists = {}
+    for path in levels:
+        scoped.add(_rel(path, root))
+        try:
+            rows = _kv_children(_kv(path)[0].children, PAKS['level_pak_key']) or []
+        except (OSError, ValueError, IndexError) as exc:
+            issues.append({'kind': 'unreadable_level_settings', 'path': _rel(path, root), 'message': str(exc)})
+            continue
+        level_lists[path.stem] = [
+            {'pak': e.key, 'context': contexts[int(e.value)] if (e.value or '').strip().isdigit() and int(e.value) < len(contexts) else 'never'}
+            for e in rows
+        ]
+    for platform in platforms:
+        folder = pak_root / platform
+        preload = []
+        listing = folder / PAKS['preload_list']
+        if listing.is_file():
+            scoped.add(_rel(listing, root))
+            try:
+                preload = _rson_arrays(listing).get(PAKS['preload_key'], [])
+            except (OSError, ValueError) as exc:
+                issues.append({'kind': 'unreadable_preload', 'path': _rel(listing, root), 'message': str(exc)})
+        rpaks = {p.name.casefold(): p for p in folder.iterdir() if p.is_file() and p.suffix.casefold() == PAKS['suffix'].casefold()}
+        info = {}
+        for key, path in rpaks.items():
+            try:
+                info[key] = rpak_info(path)
+            except OSError as exc:
+                info[key] = {'error': str(exc)}
+        referenced, missing, unknown = set(), set(), set()
+
+        def cost(name):
+            row = info.get(name.casefold())
+            if row is None:
+                if name.casefold() not in missing:
+                    missing.add(name.casefold())
+                    issues.append({'kind': 'missing_pak', 'path': f'{PAKS_DIR}/{platform}/{name}', 'message': 'listed but not installed'})
+                return 0
+            referenced.add(name.casefold())
+            scoped.add(_rel(rpaks[name.casefold()], root))
+            if 'decompressed_bytes' not in row:
+                # Header not readable with the format profile: cost is unknown, never guessed.
+                unknown.add(rpaks[name.casefold()].name)
+                return 0
+            return row['decompressed_bytes']
+
+        always = sum(cost(n) for n in preload)
+        per_level = {level: sum(cost(r['pak']) for r in rows if r['context'] != 'never') for level, rows in level_lists.items()}
+        streams = {}
+        for key, row in info.items():
+            for ref in row.get('streams', ()):
+                # Stream names are GAME-path relative; the GAME search path is the game root
+                # followed by the mod folders, so look in the root, then this mod. Other mods
+                # are resolved by scan() once the load order is known.
+                ref.update(resolved_in=None, bytes=0, referenced_by=rpaks[key].name)
+                for where, base in (('game', game), ('mod', root)):
+                    target = (base / ref['ref']).resolve()
+                    if _inside(target, base) and target.is_file():
+                        ref.update(resolved_in=where, bytes=target.stat().st_size)
+                        break
+                streams[ref['ref'].casefold()] = ref
+        slots, slots_unread = _engine_slots(rpaks, referenced) if _rule('engine_slot') else ({}, [])
+        out[platform] = {
+            'preload': preload,
+            'engine_slots': slots,
+            'engine_slots_unread': slots_unread,
+            'levels': {lv: rows for lv, rows in level_lists.items()},
+            'rpaks': [{'file': rpaks[k].name, **v} for k, v in sorted(info.items())],
+            'unlisted': sorted(rpaks[k].name for k in info if k not in referenced),
+            'residency': {
+                'always_bytes': always,
+                'level_bytes': per_level,
+                'stream_bytes': sum(s['bytes'] for s in streams.values()),
+                'disk_bytes': sum(v.get('bytes', 0) for v in info.values()),
+                # Installed rpaks no preload or level list names: on disk, loaded by no list.
+                'unlisted_bytes': sum(v.get('decompressed_bytes', 0) for k, v in info.items() if k not in referenced),
+                'unknown_paks': sorted(unknown),
+            },
+        }
+    return out, scoped, issues
+
+
+def _mod(game, root, files, order, status, required, verify):
+    mods_root = game / MODS_DIR
+    rel_files = {_rel(f, root): f for f in files}
+    mod = {'folder': _rel(root, mods_root), 'path': str(root), 'order': order, 'problems': [], 'issues': []}
+    try:
+        fields, problems, localization, playlists, convars = _settings(root)
+    except (OSError, ValueError, IndexError) as exc:
+        fields, problems, localization, playlists, convars = {}, [f'mod.vdf unreadable: {exc}'], [], [], []
+    mod.update({k: fields.get(k.casefold(), '') for k in REQUIRED_KEYS})
+    mod['id'] = fields.get(ID_KEY.casefold(), '')
+    mod['problems'] = problems
+    mod['valid'] = not problems
+    listed, raw = status.get(mod['id'].casefold(), (None, None)) if mod['id'] else (None, None)
+    mod['status_listed'] = listed is not None
+    mod['status_value'] = raw
+    mod['enabled'] = True if listed is None else listed
+    priority = (fields.get(OVERRIDES['priority_key'].casefold()) or str(OVERRIDES['default_priority'])).strip()
+    mod['override_priority'] = int(priority) if re.fullmatch(r'[+-]?\d+', priority) else None
+    overridable = root.parent == mods_root or not OVERRIDES['direct_children_only']
+    mod['required'] = mod['id'].casefold() in required if mod['id'] else False
+    mod['playlist_filter'] = playlists
+    mod['convars'] = convars
+    scoped = {SETTINGS_FILE}
+    mod['localization'] = {'files': localization, 'missing': [p for p in localization if p.replace('\\', '/') not in rel_files]}
+    scoped.update(p.replace('\\', '/') for p in localization)
+    scripts = []
+    if SCRIPT_LIST in rel_files:
+        scoped.add(SCRIPT_LIST)
+        try:
+            scripts = _rson_arrays(rel_files[SCRIPT_LIST]).get(SCRIPT_LIST_KEY, [])
+        except (OSError, ValueError) as exc:
+            mod['issues'].append({'kind': 'unreadable_scripts', 'path': SCRIPT_LIST, 'message': str(exc)})
+    script_root = PurePosixPath(SCRIPT_ROOT)
+    mod['scripts'] = {'count': len(scripts), 'missing': [s for s in scripts if str(script_root / s) not in rel_files]}
+    try:
+        mod['paks'], pak_scoped, pak_issues = _paks(game, root, rel_files)
+    except OSError as exc:
+        mod['paks'], pak_scoped, pak_issues = {}, set(), [{'kind': 'unreadable_paks', 'message': str(exc)}]
+    scoped |= pak_scoped
+    mod['issues'] += pak_issues
+    markers = _markers(root)
+    mod['producers'] = [{'file': m['file'], 'schema': m['schema'], 'declared_files': len(m['rows'])} for m in markers]
+    declared = {}
+    for marker in markers:
+        for row in marker['rows']:
+            declared[row['path'].replace('\\', '/')] = (marker['file'], row)
+    marker_names = {m['file'] for m in markers}
+    rows = []
+    for rel, path in sorted(rel_files.items()):
+        size = path.stat().st_size
+        scope = 'metadata' if rel in marker_names else 'mod' if rel in scoped else 'search_path'
+        if overridable and rel.casefold().startswith(OVERRIDES_DIR.casefold() + '/'):
+            scope = 'override'
+        row = {'path': rel, 'bytes': size, 'scope': scope}
+        if rel in declared:
+            row['declared_by'] = declared[rel][0]
+            expected = declared[rel][1]
+            expected_size = expected.get(MANIFEST['size_key'])
+            row['state'] = 'size_mismatch' if isinstance(expected_size, int) and expected_size != size else 'declared'
+        elif declared and rel not in marker_names:
+            row['state'] = 'undeclared'
+        rows.append(row)
+    if verify:
+        hash_key = MANIFEST['hash_key']
+        targets = [(r, rel_files[r['path']]) for r in rows if r['path'] in declared and declared[r['path']][1].get(hash_key)]
+        with ThreadPoolExecutor(min(32, (os.cpu_count() or 1) + 4)) as pool:
+            for (row, _), digest in zip(targets, pool.map(lambda t: _sha256(t[1]), targets)):
+                row['state'] = 'verified' if digest == declared[row['path']][1][hash_key] else 'modified'
+    present = {r['path'] for r in rows}
+    missing = sorted(p for p in declared if p not in present)
+    mod['ownership'] = {
+        'files': len(rows),
+        'bytes': sum(r['bytes'] for r in rows),
+        'declared_missing': missing,
+        'modified': [r['path'] for r in rows if r.get('state') in ('modified', 'size_mismatch')],
+        'undeclared': [r['path'] for r in rows if r.get('state') == 'undeclared'],
+        'search_path_files': sum(r['scope'] == 'search_path' for r in rows),
+    }
+    mod['_files'] = rows
+    return mod
+
+
+def scan(game, *, verify=False, files=False):
+    game = _home(game)
+    mods_root = game / MODS_DIR
+    result = {'ok': True, 'schema': SCHEMA, 'game': str(game), 'mods_folder': str(mods_root), 'order_basis': ORDER_BASIS}
+    if not mods_root.is_dir():
+        return {**result, 'mods': [], 'dependencies': [], 'conflicts': [], 'unreadable': [], 'loose_files': [], 'totals': {}}
+    unreadable = []
+    roots, all_files = _walk(mods_root, unreadable)
+    status, _ = _status_list(game)
+    required = _required(game)
+    owners = {}
+    by_depth = sorted(roots, key=lambda r: len(r.parts), reverse=True)
+    loose = []
+    for path in all_files:
+        owner = next((r for r in by_depth if path.is_relative_to(r)), None)
+        if owner is None:
+            loose.append(_rel(path, mods_root))
+        else:
+            owners.setdefault(owner, []).append(path)
+    mods = [_mod(game, root, owners.get(root, []), i, status, required, verify) for i, root in enumerate(roots)]
+    # SDK load state: invalid settings, duplicate normalized id, MAX_MODS_TO_LOAD.
+    taken = {}
+    for mod in mods:
+        if mod['order'] >= MAX_MODS_TO_LOAD:
+            mod['load_state'], mod['skip_reason'] = 'skipped', f'beyond the mod system limit of {MAX_MODS_TO_LOAD} mods (profile mod_system.max_mods)'
+        elif not mod['valid']:
+            mod['load_state'], mod['skip_reason'] = 'skipped', '; '.join(mod['problems'])
+        elif (key := normalized_id(mod['id'])) in taken:
+            mod['load_state'], mod['skip_reason'] = 'skipped', f'id already used by {taken[key]}'
+        else:
+            taken[key] = mod['folder']
+            mod['load_state'] = 'enabled' if mod['enabled'] else 'disabled'
+    _resolve_streams(mods)
+    result['mods'] = mods
+    result['dependencies'] = dependencies(mods)
+    for mod in mods:
+        mod['depends_on'] = sorted({p['mod'] for r in result['dependencies'] if r['mod'] == mod['folder'] for p in r['providers']})
+        mod['needed_by'] = sorted({r['mod'] for r in result['dependencies'] if any(p['mod'] == mod['folder'] for p in r['providers'])})
+    result['conflicts'] = conflicts(mods, result['dependencies'])
+    result['unreadable'] = unreadable
+    result['loose_files'] = loose
+    result['totals'] = {
+        'mods': len(mods),
+        'enabled': sum(m['load_state'] == 'enabled' for m in mods),
+        'disabled': sum(m['load_state'] == 'disabled' for m in mods),
+        'skipped': sum(m['load_state'] == 'skipped' for m in mods),
+        'conflicts': len(result['conflicts']),
+        'bytes': sum(m['ownership']['bytes'] for m in mods),
+        'always_resident_bytes': {
+            p: sum(m['paks'].get(p, {}).get('residency', {}).get('always_bytes', 0) for m in mods if m['load_state'] in PAKS['resident_load_states'])
+            for p in sorted({p for m in mods for p in m['paks']})
+        },
+    }
+    for mod in mods:
+        rows = mod.pop('_files')
+        if files:
+            mod['files'] = rows
+    return result
+
+
+def _resolve_streams(mods):
+    """Resolve each starpak reference like the GAME search path: game root, then mods in load order."""
+    provided = {}
+    for mod in mods:
+        if mod.get('load_state') in SEARCH_PATH_STATES:
+            for row in mod['_files']:
+                if row['scope'] == 'search_path':
+                    provided.setdefault(row['path'].casefold(), (mod['folder'], row['bytes']))
+    for mod in mods:
+        own = {row['path'].casefold() for row in mod['_files'] if row['scope'] == 'search_path'}
+        for platform in mod['paks'].values():
+            unique = {}
+            for rpak in platform['rpaks']:
+                for ref in rpak.get('streams', ()):
+                    key = ref['ref'].casefold()
+                    if ref['resolved_in'] != 'game':
+                        winner, size = provided.get(key, (None, 0))
+                        if winner is None and key in own:
+                            winner = mod['folder']  # the mod itself when it is not enabled
+                        if winner is not None and winner != mod['folder']:
+                            ref.update(resolved_in='mod:' + winner, bytes=size)
+                            mod['issues'].append({'kind': 'stream_from_other_mod', 'path': ref['ref'], 'provider': winner, 'optional': ref['optional'], 'message': f'{ref["referenced_by"]} streams from another mod'})
+                        elif winner is None:
+                            mod['issues'].append({'kind': 'missing_stream', 'path': ref['ref'], 'optional': ref['optional'], 'message': f'referenced by {ref["referenced_by"]}'})
+                    unique[key] = ref
+            platform['residency']['stream_bytes'] = sum(r['bytes'] for r in unique.values())
+
+
+def dependencies(mods):
+    """Engine slots a mod reads that it does not fill itself and another mod does (profile conflicts.engine_slot).
+
+    A slot no mod fills is left to the game's own packages and gives no row.
+    """
+    rule = _rule('engine_slot')
+    if not rule:
+        return []
+    loaded_states = rule.get('load_states', PAKS['resident_load_states'])
+
+    def state(mod):
+        return mod.get('load_state', 'enabled' if mod['enabled'] else 'disabled')
+
+    fills = {}
+    for mod in mods:
+        for platform, row in mod['paks'].items():
+            for kind, slots in row.get('engine_slots', {}).items():
+                for slot, how in slots['provides'].items():
+                    fills.setdefault((platform, kind, slot), []).append((mod, how))
+    out = []
+    for mod in mods:
+        if state(mod) == 'skipped':
+            continue
+        for platform, row in mod['paks'].items():
+            for kind, slots in row.get('engine_slots', {}).items():
+                for slot, use in slots['requires'].items():
+                    owners = fills.get((platform, kind, slot), [])
+                    if not owners or any(m is mod for m, _ in owners):
+                        continue
+                    providers = [
+                        {'mod': m['folder'], 'id': m['id'], 'pak': how['pak'], 'name': how['name'], 'loaded': state(m) in loaded_states}
+                        for m, how in owners
+                    ]
+                    out.append({
+                        'mod': mod['folder'], 'id': mod['id'], 'platform': platform, 'kind': kind, 'slot': slot,
+                        'paks': use['paks'], 'users': len(use['users']), 'providers': providers,
+                        'loaded': state(mod) in loaded_states, 'satisfied': any(p['loaded'] for p in providers),
+                    })
+    return out
+
+
+def _dependency_text(row):
+    names = ', '.join(sorted({p['mod'] for p in row['providers']}))
+    return f'{row["mod"]} reads {row["kind"]} slot {row["slot"]} ({row["users"]} uses), which only {names} fills'
+
+
+def conflicts(mods, needs=None):
+    """Conflicts between mods, by the kinds and rules of the profile's "conflicts" section."""
+    out = []
+
+    def state(mod):
+        return mod.get('load_state', 'enabled' if mod['enabled'] else 'disabled')
+
+    def emit(kind, rule, key, group, folders=None, **extra):
+        winner = _winner(rule, group)
+        out.append({
+            'kind': kind, 'severity': rule.get('severity', 'warning'), 'key': key,
+            'mods': folders or [m['folder'] for m in group], 'winner': winner['folder'] if winner else None, **extra,
+        })
+
+    if rule := _rule('duplicate_id'):
+        groups = {}
+        for mod in mods:
+            if mod['valid'] and mod['id']:
+                groups.setdefault(normalized_id(mod['id']), []).append(mod)
+        for key, group in groups.items():
+            if len(group) > 1:
+                emit('duplicate_id', rule, key, group, message='The mod system loads only the first mod with this id; the others are skipped')
+    if rule := _rule('shadowed_file'):
+        paths = {}
+        for mod in mods:
+            if state(mod) in rule.get('load_states', SEARCH_PATH_STATES):
+                for row in mod['_files']:
+                    if row['scope'] == 'search_path':
+                        paths.setdefault(row['path'].casefold(), []).append((mod, row))
+        for _, rows in sorted(paths.items()):
+            if len(rows) > 1:
+                group = [m for m, _ in rows]
+                emit(
+                    'shadowed_file', rule, rows[0][1]['path'], group,
+                    same_size=len({r['bytes'] for _, r in rows}) == 1,
+                    disabled_mods=[m['folder'] for m in group if state(m) == 'disabled'],
+                    message='Same path on the GAME search path (mods in load order)',
+                )
+    if rule := _rule('override_file'):
+        ids = {}
+        for mod in mods:
+            if mod['id'] and any(r['scope'] == 'override' for r in mod['_files']):
+                ids.setdefault(mod['id'].casefold(), []).append(mod)
+        values = set(OVERRIDES['status_values'])
+        mounted = [g[0] for g in ids.values() if len(g) == 1 and g[0]['status_value'] in values and g[0]['override_priority'] is not None]
+        mounted.sort(key=lambda m: (m['override_priority'], m['id'].casefold()))
+        overrides = {}
+        for mod in mounted:
+            for row in mod['_files']:
+                if row['scope'] == 'override':
+                    key = row['path'][len(OVERRIDES_DIR) + 1 :]
+                    overrides.setdefault(key.casefold(), (key, []))[1].append(mod)
+        for _, (key, group) in sorted(overrides.items()):
+            if len(group) > 1:
+                emit('override_file', rule, key, group, priorities=[m['override_priority'] for m in group],
+                     message='Same overrides path; mounted by priority then id (core_script_overrides plugin)')
+    if rule := _rule('pak_name'):
+        paks = {}
+        for mod in mods:
+            if state(mod) in rule.get('load_states', ('enabled',)):
+                for platform, row in mod['paks'].items():
+                    names = {n.casefold() for n in row['preload']} | {r['pak'].casefold() for rows in row['levels'].values() for r in rows}
+                    for name in names:
+                        paks.setdefault((platform, name), []).append(mod)
+        for (platform, name), group in sorted(paks.items()):
+            if len(group) > 1:
+                emit('pak_name', rule, f'{PAKS_DIR}/{platform}/{name}', group,
+                     message='Several mods load a pak with this file name (engine behaviour for duplicate names unverified)')
+    if rule := _rule('engine_slot'):
+        by_folder = {m['folder']: m for m in mods}
+        for row in dependencies(mods) if needs is None else needs:
+            if row['loaded'] and not row['satisfied']:
+                group = [by_folder[row['mod']]] + [by_folder[p['mod']] for p in row['providers']]
+                emit('engine_slot', rule, f'{row["kind"]} slot {row["slot"]}', group, platform=row['platform'],
+                     slot_kind=row['kind'], slot=row['slot'], users=row['users'], providers=row['providers'],
+                     message=_dependency_text(row) + '; none of them is loaded, so the game reads an empty slot (crash on use)')
+    return out
+
+
+def inspect(game, ident, *, verify=False):
+    result = scan(game, verify=verify, files=True)
+    mod = _find(result['mods'], ident)
+    involved = [c for c in result['conflicts'] if mod['folder'] in c['mods']]
+    return {'ok': True, 'schema': SCHEMA, 'game': result['game'], 'mod': mod, 'conflicts': involved}
+
+
+def _find(mods, ident):
+    key = str(ident).replace('\\', '/').strip('/').casefold()
+    hits = [m for m in mods if m['folder'].casefold() == key] or [m for m in mods if m['id'].casefold() == key]
+    if not hits:
+        raise ValueError(f'No installed mod with folder or id "{ident}"')
+    if len(hits) > 1:
+        raise ValueError(f'"{ident}" matches several mods ({", ".join(m["folder"] for m in hits)}); pass the folder')
+    return hits[0]
+
+
+# ---------------------------------------------------------------- mutations
+
+
+def _game_closed(game):
+    # Shared fail-closed check from map delivery: the executables are the ones in the game root.
+    from universal_map_delivery_run import _game_closed as closed
+
+    closed(game)
+
+
+def status_text(text, mod_id, enabled):
+    """Status list text with mod_id set to the profile's enabled/disabled value, editing in place and keeping the layout."""
+    value = STATUS['write_enabled'] if enabled else STATUS['write_disabled']
+    if text is None:
+        return modfiles.kv_quote(STATUS['list_root']) + '\n{\n\t' + modfiles.kv_quote(mod_id) + '\t\t"' + value + '"\n}\n'
+    pattern = r'^(\s*"' + re.escape(mod_id) + r'"\s+"?)([^"\r\n]*)'
+    listed = list(re.finditer(pattern, text, re.M | re.I))
+    if listed:
+        for match in reversed(listed):
+            text = text[: match.start(2)] + value + text[match.end(2) :]
+        return text
+    close = text.rfind('}')
+    if close < 0:
+        raise ValueError('mods.vdf has no mod list to extend')
+    line = '\r\n' if '\r\n' in text else '\n'
+    head = text[:close]
+    if not head.endswith('\n'):
+        head += line
+    return head + '\t' + modfiles.kv_quote(mod_id) + '\t\t"' + value + '"' + line + text[close:]
+
+
+def _encode_like(raw, text):
+    if raw[:2] == b'\xff\xfe':
+        return b'\xff\xfe' + text.encode('utf-16-le')
+    if raw[:2] == b'\xfe\xff':
+        return b'\xfe\xff' + text.encode('utf-16-be')
+    return (b'\xef\xbb\xbf' if raw[:3] == b'\xef\xbb\xbf' else b'') + text.encode('utf-8')
+
+
+def _begin(game, action, target):
+    return BACKUPS.begin(game, action, target)
+
+
+def set_enabled(game, ident, enabled, force=False):
+    game = _home(game)
+    state = scan(game)
+    mod = _find(state['mods'], ident)
+    if not mod['valid']:
+        raise ValueError(f'{mod["folder"]} is skipped by the SDK ({"; ".join(mod["problems"])}); fix mod.vdf first')
+    same = [m['folder'] for m in state['mods'] if m['id'].casefold() == mod['id'].casefold()]
+    # Slots another loaded mod reads and only this status change leaves empty (or this mod reads and nothing loaded fills).
+    if enabled:
+        breaks = [r for r in state['dependencies'] if r['mod'] in same and not r['satisfied']]
+    else:
+        breaks = [r for r in state['dependencies'] if r['loaded'] and r['mod'] not in same
+                  and any(p['loaded'] and p['mod'] in same for p in r['providers'])
+                  and not any(p['loaded'] and p['mod'] not in same for p in r['providers'])]
+    broken = [_dependency_text(r) for r in breaks]
+    if broken and not enabled and not force and (_rule('engine_slot') or {}).get('on_disable') == 'refuse':
+        raise ValueError('Disabling ' + mod['folder'] + ' leaves slots empty that loaded mods read: ' + '; '.join(broken)
+                         + '. Disable those mods first or pass --force')
+    _game_closed(game)
+    rel = f'{MODS_DIR}/{STATUS_LIST}'
+    path = game / rel
+    raw = path.read_bytes() if path.is_file() else None
+    text = status_text(_text(path) if raw is not None else None, mod['id'], enabled)
+    data = _encode_like(raw or b'', text)
+    if raw == data:
+        return {'ok': True, 'changed': False, 'mod': mod['folder'], 'id': mod['id'], 'enabled': enabled, 'transaction': None, 'shares_status_with': same}
+    with _begin(game, 'enable' if enabled else 'disable', mod['id']) as txn:
+        txn.change(rel, data)
+    warnings = [text + ('; enable one of them too, the game crashes on an empty slot' if enabled else '; it now reads an empty slot and the game crashes on use')
+                for text in broken]
+    if not enabled and mod['ownership']['search_path_files']:
+        warnings.append(f'{mod["ownership"]["search_path_files"]} loose files stay on the GAME search path while disabled (SDK code read; paks, scripts and overrides stop)')
+    if not enabled and mod['required']:
+        warnings.append(f'{mod["id"]} is listed in {MODS_DIR}/{REQUIRED_LIST}')
+    if len(same) > 1:
+        warnings.append('The status list is keyed by id; this also applies to ' + ', '.join(f for f in same if f != mod['folder']))
+    return {
+        'ok': True, 'changed': True, 'mod': mod['folder'], 'id': mod['id'], 'enabled': enabled,
+        'transaction': txn.id, 'backup': str(txn.folder), 'shares_status_with': same, 'warnings': warnings, 'breaks': breaks,
+    }
+
+
+def history(game):
+    game = _home(game)
+    rows = BACKUPS.history(game)
+    return {'ok': True, 'schema': SCHEMA, 'game': str(game), 'backups': str(game / BACKUP_DIR), 'transactions': rows}
+
+
+def rollback(game, transaction):
+    return {'ok': True, **BACKUPS.rollback(_home(game), transaction, _game_closed)}
+
+
+# ---------------------------------------------------------------- install
+
+
+def _tree(folder):
+    """Every regular file below folder (no links followed), sorted."""
+    out = []
+    for base, dirs, names in os.walk(folder):
+        dirs.sort()
+        out += [Path(base) / n for n in sorted(names) if (Path(base) / n).is_file() and not (Path(base) / n).is_symlink()]
+    return out
+
+
+def install_plan(game, source, *, folder=None, replace=False):
+    """What `install` would copy, from a mod folder or a game overlay (export) folder; nothing is written."""
+    game, source = _home(game), _home(source)
+    if not source.is_dir():
+        raise ValueError(f'Not a folder: {source}')
+    if _inside(game, source) or _inside(source, game):
+        raise ValueError('The source folder must be outside the game folder')
+    skipped = []
+    if any(p.name.casefold() == SETTINGS_FILE.casefold() for p in source.iterdir() if p.is_file()):
+        layout, roots = 'mod', [source]
+        prefix = PurePosixPath(MODS_DIR, folder or source.name)
+        entries = [(f, str(prefix / _rel(f, source))) for f in _tree(source)]
+        targets = {source: str(prefix)}
+    else:
+        if folder:
+            raise ValueError('--folder applies to a single mod folder, not to an overlay')
+        unreadable = []
+        mods_src = next((p for p in source.iterdir() if p.is_dir() and p.name.casefold() == MODS_DIR.casefold()), None)
+        roots = _walk(mods_src, unreadable)[0] if mods_src else []
+        if unreadable:
+            raise ValueError('Unreadable source folders: ' + ', '.join(u['path'] for u in unreadable))
+        if not roots:
+            raise ValueError(f'No {SETTINGS_FILE} in {source} or below its {MODS_DIR} folder; not a mod or export folder')
+        layout = 'overlay'
+        manifests = {m['file'] for m in _markers(source)} if INSTALL['skip_root_manifests'] else set()
+        entries = []
+        for f in _tree(source):
+            rel = _rel(f, source)
+            if rel in manifests:
+                skipped.append(rel)
+            else:
+                entries.append((f, PurePosixPath(MODS_DIR, *PurePosixPath(rel).parts[1:]).as_posix() if PurePosixPath(rel).parts[0] == mods_src.name else rel))
+        targets = {r: PurePosixPath(MODS_DIR, _rel(r, mods_src)).as_posix() for r in roots}
+    collisions, mods, ids = [], [], {}
+    installed = scan(game)['mods']
+    for root in roots:
+        target = str(targets[root])
+        try:
+            fields, problems, *_ = _settings(root)
+        except (OSError, ValueError, IndexError) as exc:
+            fields, problems = {}, [f'{SETTINGS_FILE} unreadable: {exc}']
+        mod_id = fields.get(ID_KEY.casefold(), '')
+        mods.append({'source': str(root), 'folder': _rel(game / target, game / MODS_DIR), 'id': mod_id, 'problems': problems})
+        if problems:
+            collisions.append({'kind': 'invalid_mod', 'blocking': True, 'path': target, 'message': '; '.join(problems)})
+            continue
+        key = normalized_id(mod_id)
+        if key in ids:
+            collisions.append({'kind': 'duplicate_id', 'blocking': True, 'id': mod_id, 'path': target, 'message': f'Same id as {ids[key]} in the source'})
+        ids[key] = target
+        folder_rel = _rel(game / target, game / MODS_DIR).casefold()
+        for other in installed:
+            if other['id'] and normalized_id(other['id']) == key and other['folder'].casefold() != folder_rel:
+                collisions.append({'kind': 'mod_id', 'blocking': True, 'id': mod_id, 'path': target, 'installed': other['folder'],
+                                   'message': f'Installed mod {other["folder"]} already uses this id; the mod system would skip one'})
+        if (game / target).exists():
+            collisions.append({'kind': 'mod_folder', 'blocking': not replace, 'path': target,
+                               'message': 'Mod folder exists' + ('; replaced, stale files removed' if replace else '; pass --replace to update it')})
+    planned = {rel.casefold() for _, rel in entries}
+    copy, identical, overwrite = [], [], []
+    for src, rel in entries:
+        dest = game / rel
+        if dest.is_dir():
+            collisions.append({'kind': 'file', 'blocking': True, 'path': rel, 'message': 'A folder exists at this file path'})
+        elif not dest.is_file():
+            copy.append((src, rel))
+        elif dest.stat().st_size == src.stat().st_size and _sha256(dest) == _sha256(src):
+            identical.append(rel)
+        else:
+            overwrite.append((src, rel))
+            inside = any(PurePosixPath(rel).is_relative_to(t) for t in targets.values())
+            if not inside:
+                collisions.append({'kind': 'file', 'blocking': not replace, 'path': rel,
+                                   'message': 'Different file exists' + ('; replaced (backed up)' if replace else '; pass --replace to overwrite it (backed up)')})
+    remove = []
+    if replace:
+        for target in targets.values():
+            if (game / target).is_dir():
+                remove += [r for r in (_rel(f, game) for f in _tree(game / target)) if r.casefold() not in planned]
+    return {
+        'ok': not any(c['blocking'] for c in collisions), 'schema': SCHEMA, 'action': 'install', 'game': str(game),
+        'source': str(source), 'layout': layout, 'mods': mods, 'collisions': collisions, 'metadata_skipped': skipped,
+        'files': {
+            'copy': len(copy), 'overwrite': [r for _, r in overwrite], 'identical': identical, 'remove': remove,
+            'bytes': sum(s.stat().st_size for s, _ in copy + overwrite),
+        },
+        '_writes': copy + overwrite,
+    }
+
+
+def install(game, source, *, folder=None, replace=False, enable=None, dry_run=False):
+    """Copy a mod or overlay folder into the game as one transaction, then enable its mods."""
+    game = _home(game)
+    plan = install_plan(game, source, folder=folder, replace=replace)
+    writes = plan.pop('_writes')
+    enable = INSTALL['enable'] if enable is None else enable
+    plan.update(dry_run=dry_run, enable=enable, transaction=None)
+    if not plan['ok']:
+        plan['errors'] = [{'message': c['message'] + ': ' + c['path']} for c in plan['collisions'] if c['blocking']]
+        return plan
+    if dry_run:
+        return plan
+    _game_closed(game)
+    with _begin(game, 'install', ', '.join(m['id'] for m in plan['mods'])) as txn:
+        for rel in plan['files']['remove']:
+            txn.change(rel, None)
+        for src, rel in writes:
+            txn.change(rel, source=src)
+        if enable:
+            rel = f'{MODS_DIR}/{STATUS_LIST}'
+            path = game / rel
+            raw = path.read_bytes() if path.is_file() else None
+            text = _text(path) if raw is not None else None
+            for mod in plan['mods']:
+                text = status_text(text, mod['id'], True)
+            data = _encode_like(raw or b'', text)
+            if data != raw:
+                txn.change(rel, data)
+    plan.update(transaction=txn.id, backup=str(txn.folder))
+    state = scan(game)
+    folders = {m['folder'].casefold() for m in plan['mods']}
+    rows = {m['folder'].casefold(): m for m in state['mods']}
+    for mod in plan['mods']:
+        row = rows.get(mod['folder'].casefold(), {})
+        mod.update(load_state=row.get('load_state'), skip_reason=row.get('skip_reason'))
+    plan['conflicts'] = [c for c in state['conflicts'] if folders & {f.casefold() for f in c['mods']}]
+    return plan
+
+
+# ---------------------------------------------------------------- CLI
+
+READ_ONLY = ('scan', 'inspect', 'conflicts', 'history', 'locate')
+
+
+def parser():
+    p = argparse.ArgumentParser(prog='universal_worker.py redeploy', description='Installed mod manager (ReDeploy)')
+    sub = p.add_subparsers(dest='action', required=True)
+
+    def add(name, help_text, mod=False):
+        q = sub.add_parser(name, help=help_text)
+        q.add_argument('--game', help='Game folder (default: derived from RUT settings dependencies.gamePaks)')
+        if mod:
+            q.add_argument('--mod', required=True, help='Mod folder (relative to mods) or mod id')
+        return q
+
+    add('locate', 'Print the game folder ReDeploy would use')
+    q = add('scan', 'List installed mods, ownership, conflicts and residency')
+    q.add_argument('--verify', action='store_true', help='Hash files declared by producer manifests')
+    q.add_argument('--files', action='store_true', help='Include the per-file ownership rows')
+    q = add('inspect', 'One mod with its files and conflicts', mod=True)
+    q.add_argument('--verify', action='store_true')
+    add('conflicts', 'Only the conflicts between mods')
+    add('enable', 'Enable a mod in mods/mods.vdf (backed up)', mod=True)
+    q = add('disable', 'Disable a mod in mods/mods.vdf (backed up)', mod=True)
+    q.add_argument('--force', action='store_true', help='Disable even when conflicts.engine_slot.on_disable is "refuse" and loaded mods read slots only this mod fills')
+    add('history', 'ReDeploy transactions that can be rolled back')
+    q = add('rollback', 'Restore the files changed by a transaction', mod=False)
+    q.add_argument('--transaction', required=True)
+    q = add('install', 'Copy a mod folder or an export (game overlay) folder into the game, journaled, then enable it')
+    q.add_argument('--source', required=True, help='Folder holding the mod settings file, or an export folder with a mods folder')
+    q.add_argument('--folder', help='Target folder name under mods (single mod folder only; default: the source folder name)')
+    q.add_argument('--replace', action='store_true', help='Update an installed mod folder and overwrite differing files (all backed up)')
+    q.add_argument('--no-enable', dest='enable', action='store_false', default=None, help='Copy only; leave the status list untouched')
+    q.add_argument('--dry-run', action='store_true', help='Report the plan and collisions without writing')
+    for action in sub.choices.values():
+        action.add_argument('--profile', help='JSON deep-merged over foundation/profiles/redeploy/mod-system.json and settings["redeploy"]')
+    return p
+
+
+def run(opts):
+    configure(opts.profile, use_settings=True)
+    game = game_root(opts.game)
+    if opts.action == 'locate':
+        return {'ok': True, 'game': str(game), 'mods_folder': str(game / MODS_DIR)}
+    if opts.action == 'scan':
+        return scan(game, verify=opts.verify, files=opts.files)
+    if opts.action == 'inspect':
+        return inspect(game, opts.mod, verify=opts.verify)
+    if opts.action == 'conflicts':
+        result = scan(game)
+        return {'ok': True, 'schema': SCHEMA, 'game': result['game'], 'conflicts': result['conflicts']}
+    if opts.action in ('enable', 'disable'):
+        return set_enabled(game, opts.mod, opts.action == 'enable', force=getattr(opts, 'force', False))
+    if opts.action == 'history':
+        return history(game)
+    if opts.action == 'rollback':
+        return rollback(game, opts.transaction)
+    if opts.action == 'install':
+        return install(game, opts.source, folder=opts.folder, replace=opts.replace, enable=opts.enable, dry_run=opts.dry_run)
+    raise ValueError('Unknown action ' + opts.action)
+
+
+def main(args):
+    opts = parser().parse_args(args)
+    try:
+        result = run(opts)
+    except (ValueError, OSError, RuntimeError) as exc:
+        result = {'ok': False, 'errors': [{'message': str(exc)}]}
+    print(json.dumps(result, ensure_ascii=True))
+    return 0 if result.get('ok') else 1
+
+
+if __name__ == '__main__':
+    sys.exit(main(sys.argv[1:]))

@@ -1,0 +1,7 @@
+{
+  "variables": [
+    {"name": "WeaponHeat", "type": "float", "scope": "owner", "default": 0.0, "min": 0.0, "max": 1.0},
+    {"name": "RoundCounter", "type": "int", "scope": "global", "default": 0, "min": 0, "max": 511},
+    {"name": "CooldownEnd", "type": "time", "scope": "owner", "default": 0.0, "min": 0.0, "max": 50000.0}
+  ]
+}

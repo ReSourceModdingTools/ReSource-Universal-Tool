@@ -1,0 +1,221 @@
+{
+ "format": "rut-sequence-v1",
+ "version": 1,
+ "name": "rut_grunt_brawl",
+ "title": "Grunt brawl",
+ "notes": "3 grunts fight. All 3 animations share 1 point, so every hit lands.",
+ "fps": 30.0,
+ "duration": 9.3,
+ "start": {
+  "mode": "init"
+ },
+ "loop": {
+  "gap": 3.0
+ },
+ "anchor": "rut_grunt_brawl",
+ "actors": [
+  {
+   "id": "fighter_a",
+   "name": "Grunt A",
+   "classname": "npc_soldier",
+   "model": "models/humans/grunts/imc_grunt_rifle.rmdl",
+   "aisettings": "npc_soldier",
+   "origin": [
+    -50,
+    0,
+    0
+   ],
+   "angles": [
+    0,
+    0,
+    0
+   ],
+   "sequence_folders": [
+    "animseq\\ports\\tf2\\imc_grunt_rifle\\pete_reactions\\",
+    "animseq\\ports\\tf2\\imc_grunt_rifle\\pete_scripted_r1\\",
+    "animseq\\ports\\tf2\\imc_grunt_rifle\\pete_skits\\",
+    "animseq/humans/pete_r2/pete_scripted_r1/"
+   ],
+   "fallbacks": [
+    {
+     "model": "mdl/Humans/grunts/imc_grunt_lmg_corpse.rmdl",
+     "aisettings": "npc_soldier_infected",
+     "sequences": {
+      "pt_brawl_A_skit": "pt_infected_melee_swipe_01"
+     }
+    }
+   ]
+  },
+  {
+   "id": "fighter_b",
+   "name": "Grunt B",
+   "classname": "npc_soldier",
+   "model": "models/humans/grunts/imc_grunt_rifle.rmdl",
+   "aisettings": "npc_soldier",
+   "origin": [
+    50,
+    0,
+    0
+   ],
+   "angles": [
+    0,
+    180,
+    0
+   ],
+   "sequence_folders": [
+    "animseq\\ports\\tf2\\imc_grunt_rifle\\pete_reactions\\",
+    "animseq\\ports\\tf2\\imc_grunt_rifle\\pete_scripted_r1\\",
+    "animseq\\ports\\tf2\\imc_grunt_rifle\\pete_skits\\",
+    "animseq/humans/pete_r2/pete_scripted_r1/"
+   ],
+   "fallbacks": [
+    {
+     "model": "mdl/Humans/grunts/imc_grunt_lmg_corpse.rmdl",
+     "aisettings": "npc_soldier_infected",
+     "sequences": {
+      "pt_brawl_B_skit": "pt_infected_stun_reaction_01"
+     }
+    }
+   ]
+  },
+  {
+   "id": "fighter_c",
+   "name": "Grunt C",
+   "classname": "npc_soldier",
+   "model": "models/humans/grunts/imc_grunt_rifle.rmdl",
+   "aisettings": "npc_soldier",
+   "origin": [
+    0,
+    90,
+    0
+   ],
+   "angles": [
+    0,
+    -90,
+    0
+   ],
+   "sequence_folders": [
+    "animseq\\ports\\tf2\\imc_grunt_rifle\\pete_reactions\\",
+    "animseq\\ports\\tf2\\imc_grunt_rifle\\pete_scripted_r1\\",
+    "animseq\\ports\\tf2\\imc_grunt_rifle\\pete_skits\\",
+    "animseq/humans/pete_r2/pete_scripted_r1/"
+   ],
+   "fallbacks": [
+    {
+     "model": "mdl/Humans/grunts/imc_grunt_lmg_corpse.rmdl",
+     "aisettings": "npc_soldier_infected",
+     "sequences": {
+      "pt_brawl_C_skit": "pt_infected_react_threat_front_01"
+     }
+    }
+   ]
+  }
+ ],
+ "tracks": [
+  {
+   "id": "fight_a",
+   "actor": "fighter_a",
+   "clips": [
+    {
+     "id": "sense_a",
+     "type": "set_npc_flag",
+     "start": 0.0,
+     "length": 0.0,
+     "params": {
+      "flag": "NPC_DISABLE_SENSING",
+      "enabled": true
+     }
+    },
+    {
+     "id": "brawl_a",
+     "type": "animation_scripted",
+     "start": 0,
+     "length": 9.25,
+     "params": {
+      "sequence": "pt_brawl_A_skit",
+      "ref_origin": [
+       0,
+       0,
+       0
+      ],
+      "ref_angles": [
+       0,
+       0,
+       0
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "id": "fight_b",
+   "actor": "fighter_b",
+   "clips": [
+    {
+     "id": "sense_b",
+     "type": "set_npc_flag",
+     "start": 0.0,
+     "length": 0.0,
+     "params": {
+      "flag": "NPC_DISABLE_SENSING",
+      "enabled": true
+     }
+    },
+    {
+     "id": "brawl_b",
+     "type": "animation_scripted",
+     "start": 0,
+     "length": 9.25,
+     "params": {
+      "sequence": "pt_brawl_B_skit",
+      "ref_origin": [
+       0,
+       0,
+       0
+      ],
+      "ref_angles": [
+       0,
+       0,
+       0
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "id": "fight_c",
+   "actor": "fighter_c",
+   "clips": [
+    {
+     "id": "sense_c",
+     "type": "set_npc_flag",
+     "start": 0.0,
+     "length": 0.0,
+     "params": {
+      "flag": "NPC_DISABLE_SENSING",
+      "enabled": true
+     }
+    },
+    {
+     "id": "brawl_c",
+     "type": "animation_scripted",
+     "start": 0,
+     "length": 9.25,
+     "params": {
+      "sequence": "pt_brawl_C_skit",
+      "ref_origin": [
+       0,
+       0,
+       0
+      ],
+      "ref_angles": [
+       0,
+       0,
+       0
+      ]
+     }
+    }
+   ]
+  }
+ ]
+}

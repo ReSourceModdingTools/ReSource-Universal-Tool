@@ -1,0 +1,57 @@
+// Menu @NAME@. Layout: @MENU_FILE@
+global function @NAME@_Init
+global function @NAME@_Open
+global function @NAME@_Close
+
+struct
+{
+	bool registered = false
+	var menu = null
+} file
+
+// The mod's UI entry point calls this. The game runs that again on every level, and registering twice is an error.
+void function @NAME@_Init()
+{
+	if ( file.registered )
+		return
+	file.registered = true
+
+	AddUICallback_OnInitMenus( @NAME@_Register )
+@PART_CALLS@
+}
+
+void function @NAME@_Register()
+{
+	file.menu = AddMenu( "@NAME@", $"@MENU_FILE@", @NAME@_InitMenu, "@TITLE@" )
+}
+
+// Runs once, after every menu is registered.
+void function @NAME@_InitMenu( var menu )
+{
+	AddMenuEventHandler( menu, eUIEvent.MENU_OPEN, @NAME@_OnOpen )
+	Hud_AddEventHandler( Hud_GetChild( menu, "ExampleButton" ), UIE_CLICK, @NAME@_OnExampleClick )
+	AddMenuFooterOption( menu, LEFT, BUTTON_B, true, "#B_BUTTON_BACK", "#B_BUTTON_BACK" )
+}
+
+void function @NAME@_OnOpen()
+{
+	RuiSetString( Hud_GetRui( Hud_GetChild( file.menu, "ExampleButton" ) ), "buttonText", "Close" )
+}
+
+void function @NAME@_OnExampleClick( var button )
+{
+	@NAME@_Close()
+}
+
+// AdvanceMenu, not the native OpenMenu, so that Back and Escape know about this menu.
+void function @NAME@_Open()
+{
+	if ( file.menu != null )
+		AdvanceMenu( file.menu )
+}
+
+void function @NAME@_Close()
+{
+	if ( file.menu != null && GetActiveMenu() == file.menu )
+		CloseActiveMenu()
+}

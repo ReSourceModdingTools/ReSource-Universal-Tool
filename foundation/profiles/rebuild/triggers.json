@@ -1,0 +1,372 @@
+{
+  "format": "rut-trigger-catalog",
+  "version": 1,
+  "halfspace_keys": {"verified": {"brush_groups": 64, "planes_per_group": 128}, "meaning": "*trigger_brush_<group>_plane_<ordinal> keys. Compiled triggers are bounded only by the type 8 convex leaf fields (u8 vertex, face and 16-triangle block counts) and the 24-bit BVH node address; counts above verified compile with a warning until the engine key parse is checked in game."},
+  "evidence": ["families: entity factory pairs at r5apex.exe 0x140d396d0, in registration order within each family.", "trigger_multiple_clientside is listed separately at file offset 0x13cea10 and referenced by 0x1406da16d, outside the server factory.", "Base entity registration 0x140ce88e7; 0x140d68900 handles script_name while loading the entity.", "Filter comparisons in 0x140e240e0, selector 0x140e27040 / 0x140e305f0; base trigger keys FUN_140e27040, DAT_141512564 and DAT_14136b570.", "Per-class keys: brush 0x140d6ae80/0x280ed60, hurt 0x140e283f0, slip 0x140e31290, push 0x2828360, teleport 0x2836bb0, look 0x282da70, proximity 0x140e2f610, wind 0x283adc0/0x140e305f0, impact 0x2836130, location 0x2823cf0 (PE file offsets where not 0x14 addresses).", "Outputs: base entity 0x140ce88e7, trigger 0x28252d0 and 0x140e24930, multiple 0x140e29450, hurt 0x140e283f0.", "Script classes: _trigger_functions.gnut TriggerInit and its editor class callbacks; the final five AddSpawnCallbackEditorClass bindings name trigger_multiple explicitly (zones, freefall, hovertank, fog, warp).", "Client class: FUN_1406d9840 and FUN_1407d59c0; no server datamap.", "Script geometry: FUN_140e31bc0 selects solid type 10, shape set through script methods (FUN_140e32250, FUN_140e34880, _utility.gnut CreateTriggerCylinderNoCylinderRadius; SetParams FUN_140e35b20 / 140e36180).", "Spawn flags: FUN_140ce87e0 m_spawnflags +5b4, m_fFlags +234, m_MoveType +308; FUN_140c671c0 registers MOVETYPE_VPHYSICS = 7. Names from other Source branches are not assigned."],
+  "sets": {
+    "multiple": ["trigger_multiple", "trigger_startpoint", "trigger_spawn", "trigger_flag_set", "trigger_flag_clear", "trigger_capture_point", "trigger_player_flashlight_zone", "trigger_player_flashlight_on", "trigger_player_flashlight_off", "trigger_weaponless", "trigger_door", "trigger_hardpoint", "trigger_indoor_area", "trigger_out_of_bounds", "trigger_mp_spawn_zone"],
+    "others": ["trigger_brush", "trigger_remove", "trigger_look", "trigger_push", "trigger_teleport", "trigger_slip", "trigger_gravity", "trigger_proximity", "trigger_wind", "trigger_impact", "trigger_playermovement", "trigger_auto_crouch", "trigger_location", "trigger_location_sp", "trigger_no_grapple", "trigger_no_zipline", "trigger_cylinder", "trigger_cylinder_heavy", "trigger_point_gravity", "trigger_multiple_clientside"],
+    "non_base": ["trigger_brush", "trigger_multiple_clientside", "trigger_wind"],
+    "client": ["trigger_multiple_clientside"],
+    "script": ["trigger_multiple", "trigger_once", "trigger_hurt", "trigger_out_of_bounds"]
+  },
+  "kind_defaults": {"Identifier": "example_target", "Real": "0", "Integer": "0", "Boolean": "0", "Vector": "0 0 0", "Text": "", "Choice": "", "FlagList": ""},
+  "ranges": {"Integer": [-2147483648, 2147483647], "other": [-1000000, 1000000]},
+  "descriptions": {"native": "Native key. Suggested values and numeric limits are editor settings.", "schema": "S3 descriptor or custom handler. Suggested values are editor settings.", "client": "Client field support is unverified.", "script_argument": "Server script argument. Omitted from native entity data."},
+  "choice_sets": {"players": ["all", "none", "pilot", "titan"], "npcs": ["all", "none", "soldier", "titan", "etc"], "phases": ["any", "nonphaseshift", "phaseshift"], "ownership": ["any", "owned", "notowned"], "life": ["any", "alive", "dead"]},
+  "native_rules": [
+    {
+      "when": {"any": ["@client"]},
+      "schema_fields": true,
+      "stop": true
+    },
+    {
+      "add": [["target", "Identifier"], ["parentname", "Identifier"], ["script_name", "Identifier"], ["teamnumber", "Integer"], ["gravity", "Real"], ["speed", "Real"], ["friction", "Real"]]
+    },
+    {
+      "when": {"none": ["trigger_soundscape"]},
+      "add": [
+        ["effects", "Integer"],
+        ["renderfx", "Integer"],
+        ["rendermode", "Integer"],
+        ["MoveType", "Integer"],
+        ["CollisionGroup", "Integer"],
+        ["contents", "Integer"],
+        ["hammerid", "Integer"],
+        ["max_health", "Integer"],
+        ["health", "Integer"],
+        ["VisibilityFlags", "Integer"],
+        ["TeamNum", "Integer"],
+        ["damageNotifications", "Boolean"],
+        ["deathNotifications", "Boolean"],
+        ["CollideWithOwner", "Boolean"],
+        ["LagCompensate", "Boolean"],
+        ["velocity", "Vector"],
+        ["avelocity", "Vector"],
+        ["view_ofs", "Vector"],
+        ["rendercolor", "Text", "255 255 255"],
+        ["intensity", "Real"],
+        ["ltime", "Real"],
+        ["fadedist", "Real"]
+      ]
+    },
+    {
+      "when": {"none": ["@non_base"], "also": ["trigger_wind"]},
+      "set_choices": [
+        {"key": "triggerFilterPlayer", "choices": "players"},
+        {"key": "triggerFilterNpc", "choices": "npcs"},
+        {"key": "triggerFilterPhaseShift", "choices": "phases"}
+      ],
+      "choice_description": "Native filter choices from r5apex.exe 0x140e240e0.",
+      "add": [
+        ["triggerFilterNpcFlip", "Boolean"],
+        ["triggerFilterPlayerDecoys", "Boolean"],
+        ["triggerFilterPlayerVehicles", "Boolean"],
+        ["triggerFilterTeamMilitia", "Boolean"],
+        ["triggerFilterTeamIMC", "Boolean"],
+        ["triggerFilterTeamNeutral", "Boolean"],
+        ["triggerFilterTeamBeast", "Boolean"],
+        ["triggerFilterTeamOther", "Boolean"],
+        ["triggerFilterNpcOwnedByPlayer", "Choice", "any", "ownership"],
+        ["triggerFilterLifeState", "Choice", "any", "life"]
+      ]
+    },
+    {
+      "when": {"none": ["@non_base"]},
+      "add": [["lip", "Real"], ["wait", "Real"], ["distance", "Real"], ["master", "Identifier"]]
+    },
+    {
+      "when": {"any": ["trigger_brush"]},
+      "add": [["InputFilter", "Integer"], ["DontMessageParent", "Integer"]]
+    },
+    {
+      "when": {"any": ["trigger_hurt"]},
+      "add": [["damagetype", "Integer"], ["damagemodel", "Integer"], ["scriptDamageType", "Integer"], ["damageSourceId", "Integer"]]
+    },
+    {
+      "when": {"any": ["trigger_slip"]},
+      "add": [["slipSpeed", "Real"], ["slipAcceleration", "Real"]]
+    },
+    {
+      "when": {"any": ["trigger_push"]},
+      "add": [["pushdir", "Vector"], ["alternateticksfix", "Real"], ["pushspeed", "Real"]]
+    },
+    {
+      "when": {"any": ["trigger_teleport"]},
+      "add": [["landmark", "Identifier"], ["UseLandmarkAngles", "Boolean"]]
+    },
+    {
+      "when": {"any": ["trigger_look"]},
+      "add": [["FieldOfView", "Real"], ["LookTime", "Real"], ["timeout", "Real"]]
+    },
+    {
+      "when": {"any": ["trigger_proximity"]},
+      "add": [["measuretarget", "Identifier"], ["radius", "Real"]]
+    },
+    {
+      "when": {"any": ["trigger_wind"]},
+      "rename": [
+        {"key": "speed", "to": "Speed", "kind": "Integer"}
+      ],
+      "add": [["SpeedNoise", "Integer"], ["DirectionNoise", "Integer"], ["HoldTime", "Integer"], ["HoldNoise", "Integer"]]
+    },
+    {
+      "when": {"any": ["trigger_impact"]},
+      "add": [["Magnitude", "Real"], ["Noise", "Real"], ["Viewkick", "Real"]]
+    },
+    {
+      "when": {"any": ["trigger_location", "trigger_location_sp"]},
+      "add": [["location", "Text", "example_location"], ["precise", "Boolean"]]
+    },
+    {"schema_fields": true}
+  ],
+  "schema_fields": {
+    "special_key_skip": ["origin", "angle", "angles", "targetname", "script_name"],
+    "client_special_key_skip": ["PassDamageToParent", "link_guid"],
+    "script_flag": ["script_flag", "FlagList", "example_flag"],
+    "editorclass": {"key": "editorclass", "handlers": ["trigger_spawn", "trigger_flag_set", "trigger_flag_clear", "trigger_flag_touching", "trigger_force_slide", "trigger_teleporter", "trigger_death_fall", "trigger_pve_zone", "trigger_skydive", "info_hover_tank_nav_volume", "trigger_deadly_fog", "trigger_warp_gate"], "general_count": 7, "all_handlers_classes": ["trigger_multiple"]},
+    "script_fields": [["script_delay", "Real"], ["damagePilots", "Boolean"], ["damageTitans", "Boolean"], ["useAngles", "Boolean"]],
+    "script_class_fields": {
+      "trigger_multiple": [["electricEffect", "Boolean"], ["zone_name", "Text"], ["use_fixed_travel_time", "Boolean"], ["instant_travel", "Boolean"], ["start_active", "Boolean"], ["fixed_travel_time", "Real"], ["active_time", "Real"], ["warp_travel_speed", "Real"], ["activate_flag", "Text"]]
+    },
+    "script_class_fields_evidence": "zone_name: sh_map_zones.nut InitZoneTrigger; warp keys: sh_warp_gates.gnut InitWarpGateData.",
+    "client_fields": [
+      ["script_name", "Identifier"],
+      ["rendercolor", "Text"],
+      ["intensity", "Text"],
+      ["rendermode", "Text"],
+      ["target", "Identifier"],
+      ["parentname", "Identifier"],
+      ["speed", "Real"],
+      ["gravity", "Real"],
+      ["friction", "Real"],
+      ["intensity", "Real"],
+      ["ltime", "Real"],
+      ["fadedist", "Real"],
+      ["teamnumber", "Integer"],
+      ["effects", "Integer"],
+      ["renderfx", "Integer"],
+      ["MoveType", "Integer"],
+      ["CollisionGroup", "Integer"],
+      ["contents", "Integer"],
+      ["hammerid", "Integer"],
+      ["max_health", "Integer"],
+      ["health", "Integer"],
+      ["VisibilityFlags", "Integer"],
+      ["TeamNum", "Integer"],
+      ["damageNotifications", "Boolean"],
+      ["deathNotifications", "Boolean"],
+      ["CollideWithOwner", "Boolean"],
+      ["LagCompensate", "Boolean"],
+      ["velocity", "Vector"],
+      ["avelocity", "Vector"],
+      ["view_ofs", "Vector"]
+    ],
+    "client_fields_note": "Keeps earlier client draft fields readable without claiming native support.",
+    "schema_key_skip": ["classname", "model", "modelindex"],
+    "schema_key_skip_by_class": {"trigger_wind": ["speed"]},
+    "schema_key_skip_note": "The box compiler owns model selection, including the numeric model index.",
+    "class_extra": {
+      "trigger_soundscape": [["soundscape_name", "Text"]]
+    },
+    "class_extra_evidence": "soundscape_name: The class reads it."
+  },
+  "alias_fields": {
+    "skip_kinds": ["FlagList"],
+    "skip_keys": ["trigger_once"],
+    "wait_key": "wait",
+    "keep_wait_classes": ["trigger_look"],
+    "filter_prefix": "triggerFilter",
+    "filter_classes": {"none": ["@non_base"], "also": ["trigger_wind"]},
+    "note": "The alias factory alone does not establish a TriggerInit script binding. Filter keys stay on base triggers and trigger_wind; client classes keep the script flag fields."
+  },
+  "class_notes": {
+    "trigger_indoor_area": {"description": "Requires navigation and an AI graph. Included in the entity checksum. Indoor classification is unverified."},
+    "trigger_multiple_clientside": {"description": "Client model and script_flag. Experimental script partition routing. Client touch behavior is unverified.", "evidence": "Client factory 0x1413d0410, model reader 0x1406d9840", "io_note": "The client touch flag handler expects script_flag (up to 63 bytes). Server I/O and legacy draft fields are unverified."},
+    "trigger_multiple": {"spawnflags_note": "The pressure plate handler in _script_movers.gnut requires mask 3 for a usable pressure plate."}
+  },
+  "category_notes": {"script_geometry": "Script geometry. Use the server script export below.", "multiple": "CTriggerMultiple alias. Game-mode behavior depends on scripts.", "default": "Experimental box volume. Runtime behavior is unverified.", "evidence": "r5apex.exe 0x140d396d0, server factory"},
+  "script_geometry": {
+    "trigger_point_gravity": {"shape": "point_gravity", "arguments": ["Pull inner radius", "Reduce speed inner radius", "Reduce speed outer radius", "Pull acceleration", "Pull speed"]},
+    "trigger_cylinder": {"shape": "cylinder", "arguments": ["Cylinder origin Z"]},
+    "trigger_cylinder_heavy": {"shape": "cylinder", "arguments": ["Cylinder origin Z"]}
+  },
+  "outputs": {
+    "events": ["OnUse", "OnUser1", "OnDeath", "OnDestroy", "OnStartTouch", "OnStartTouchAll", "OnEndTouch", "OnEndTouchAll", "OnTouching", "OnNotTouching", "OnTrigger", "OnHurt", "OnHurtPlayer", "OnRemove", "OnTimeout", "NearestEntityDistance", "ImpactForce"],
+    "repeatable_named": ["NearestEntityDistance", "ImpactForce"],
+    "repeatable_named_note": "entity_output::event_key admits repeated On* keys on every class; these non-On outputs repeat only on the trigger classes that register them.",
+    "audio_output_classes": ["trigger_soundscape"],
+    "client_legacy": ["OnUser1", "OnDeath", "OnDestroy"],
+    "client_legacy_note": "Preserves earlier client drafts without implying a client datamap."
+  },
+  "spawnflag_meanings": [
+    {
+      "when": {"any": ["trigger_look"]},
+      "bits": {"7": "Schedule cleanup after trigger or timeout", "8": "Test normalized absolute velocity as look direction"},
+      "evidence": "140e29c20, 140e2a000, 140e29d40, 140b38820"
+    },
+    {
+      "when": {"any": ["trigger_push"]},
+      "bits": {"7": "Single push, then queue cleanup", "12": "Continuous VPhysics push uses the physics object list"},
+      "evidence": "140e2a2e0"
+    },
+    {
+      "when": {"any": ["trigger_playermovement"]},
+      "bits": {"11": "Either bit 11 or 12 sets byte 0xCA8 and clears flag 0x20 at 0xC8", "12": "Either bit 11 or 12 sets byte 0xCA8 and clears flag 0x20 at 0xC8"},
+      "evidence": "140e311c0"
+    },
+    {
+      "when": {"any": ["trigger_slip"]},
+      "bits": {"0": "Set by the conditional spawn mask override (0x1001)", "12": "Set by the conditional spawn mask override (0x1001)"},
+      "evidence": "140e313b0"
+    },
+    {
+      "when": {"none": ["@non_base"]},
+      "bits": {"10": "Trigger initialization adds solid flag 0x200"},
+      "evidence": "140e271f0 and teleport 140e2ab00"
+    },
+    {
+      "when": {"none": ["@non_base", "trigger_auto_crouch"], "also": ["trigger_wind"]},
+      "bits": {"0": "Legacy filter accepts m_fFlags 0x40", "1": "Legacy filter accepts m_fFlags 0x2000", "2": "Accept func_pushable before explicit actor filters", "3": "Accept VPhysics movers before explicit actor filters", "6": "Bypass actor selection. Subsequent checks still apply"},
+      "blank_for_script_geometry": [0, 1],
+      "evidence": "FUN_140e273c0 and wind FUN_140e31690; auto crouch uses 140e31800"
+    }
+  ],
+  "designer": {
+    "evidence": "Designer classes, templates and field specs; template properties are the complete initial key set of the draft.",
+    "fields": {
+      "shared": [
+        {"key": "targetname", "label": "Entity name", "description": "Native entity lookup name. Naming the trigger alone does not connect an action or callback.", "value": "example_trigger", "kind": "Identifier", "range": [0, 0]},
+        {"key": "StartDisabled", "label": "Start disabled", "description": "Native authoring definition; 0 enables initial activation, 1 starts disabled.", "value": "0", "kind": "Boolean", "range": [0, 1]},
+        {"key": "spawnflags", "label": "Raw spawn flags", "description": "Native integer field. Expand Spawn flag bits for verified behavior.", "value": "0", "kind": "Integer", "range": [0, 2147483647]},
+        {"key": "scr_flagSet", "label": "Set script flags", "description": "S3 TriggerInit installs flag changes on OnTrigger; comma-separated script flag identifiers.", "value": "example_flag", "kind": "FlagList", "range": [0, 0]},
+        {"key": "scr_flagClear", "label": "Clear script flags", "description": "S3 TriggerInit installs flag changes on OnTrigger; comma-separated script flag identifiers.", "value": "example_clear_flag", "kind": "FlagList", "range": [0, 0]},
+        {"key": "scr_flagTrueAll", "label": "Enable when all flags are true", "description": "TriggerInit activation condition. Do not combine with Any true.", "value": "map_event_ready", "kind": "FlagList", "range": [0, 0]},
+        {"key": "scr_flagTrueAny", "label": "Enable when any flag is true", "description": "TriggerInit activation condition. Do not combine with All true.", "value": "map_event_ready", "kind": "FlagList", "range": [0, 0]},
+        {"key": "scr_flagFalseAll", "label": "Enable when all flags are false", "description": "TriggerInit activation condition. Do not combine with Any false.", "value": "map_event_blocked", "kind": "FlagList", "range": [0, 0]},
+        {"key": "scr_flagFalseAny", "label": "Enable when any flag is false", "description": "TriggerInit activation condition. Do not combine with All false.", "value": "map_event_blocked", "kind": "FlagList", "range": [0, 0]},
+        {"key": "trigger_once", "label": "Run flag action once", "description": "S3 script flag handler stops after its first OnTrigger when this is 1. This is separate from the native trigger_once class.", "value": "0", "kind": "Boolean", "range": [0, 1]},
+        {"key": "triggerFilterUseNew", "label": "Use explicit filters", "description": "Observed native authoring key. Encoded with the native AABB volume; runtime filter behavior still requires validation.", "value": "1", "kind": "Boolean", "range": [0, 1]},
+        {"key": "triggerFilterPlayer", "label": "Players", "description": "Only the all/none values corroborated by stock trigger data are admitted.", "value": "all", "kind": "Choice", "range": [0, 0], "choices": ["all", "none"]},
+        {"key": "triggerFilterNpc", "label": "NPCs", "description": "Only the all/none values corroborated by stock trigger data are admitted.", "value": "none", "kind": "Choice", "range": [0, 0], "choices": ["all", "none"]},
+        {"key": "triggerFilterNonCharacter", "label": "Non-character entities", "description": "Observed native boolean filter field.", "value": "0", "kind": "Boolean", "range": [0, 1]},
+        {"key": "triggerFilterPhaseShift", "label": "Phase shift", "description": "Stock trigger data contains any and nonphaseshift; other values are not assumed.", "value": "any", "kind": "Choice", "range": [0, 0], "choices": ["any", "nonphaseshift"]}
+      ],
+      "touch": [
+        {"key": "wait", "label": "Wait between activations", "description": "Native authoring field. This designer accepts seconds from -1 to 3600; game behavior has not been validated here.", "value": "1", "kind": "Real", "range": [-1, 3600]}
+      ],
+      "hurt": [
+        {"key": "damage", "label": "Damage", "description": "Native trigger_hurt authoring field. Actual damage cadence depends on runtime behavior.", "value": "10", "kind": "Real", "range": [0, 1000000]},
+        {"key": "damagecap", "label": "Damage cap", "description": "Native trigger_hurt authoring field; units and model behavior require runtime validation.", "value": "20", "kind": "Real", "range": [0, 1000000]},
+        {"key": "nodmgforce", "label": "Suppress damage force", "description": "Native boolean authoring field.", "value": "1", "kind": "Boolean", "range": [0, 1]},
+        {"key": "damageSourceName", "label": "Damage source", "description": "Stock S3 World's Edge trigger_hurt instances corroborate burn and fall. WARNING: the current SDK marks fall damage force-kill; use burn for a non-fall hazard. Other enum values are excluded.", "value": "burn", "kind": "Choice", "range": [0, 0], "choices": ["burn", "fall"]}
+      ],
+      "oob": [
+        {"key": "teamnumber", "label": "Team restriction", "description": "Stock S3 OOB instances use 0 (unrestricted); current script requires a nonnegative team ID. The designer admits 0..65535 without assigning team-name meanings.", "value": "0", "kind": "Integer", "range": [0, 65535]}
+      ]
+    },
+    "audio_field": {"description": "Native soundscape property"},
+    "classes": [
+      {"classname": "trigger_soundscape", "label": "Soundscape volume", "description": "Native audio environment and entry-event volume.", "evidence": "S3 CTriggerSoundscape native KeyValue and source sound entities", "fields": ["shared"], "audio_fields": true},
+      {"classname": "trigger_multiple", "label": "Touch volume", "description": "Reusable native touch volume; actions depend on linked scripts or configured script flags.", "evidence": "S3 _trigger_functions.gnut:54; authored trigger_multiple definition", "fields": ["shared", "touch"]},
+      {"classname": "trigger_once", "label": "One-shot touch volume", "description": "Native one-shot touch class; scripting still requires a callback or configured flag action.", "evidence": "S3 _trigger_functions.gnut:55; authored trigger_once definition", "fields": ["shared", "touch"]},
+      {"classname": "trigger_hurt", "label": "Damage volume", "description": "Native hurt trigger with S3 script initialization. Advanced damage-source enums are deliberately excluded.", "evidence": "S3 _trigger_functions.gnut:56; mp/_base_gametype.gnut TriggerHurtSetup; authored trigger_hurt definition", "fields": ["shared", "hurt"]},
+      {"classname": "trigger_out_of_bounds", "label": "Out-of-bounds volume", "description": "S3 game-mode scripts connect enter/leave callbacks; countdown behavior depends on game mode.", "evidence": "S3 _trigger_functions.gnut:57; mp/_base_gametype.gnut OutOfBoundsSetup", "fields": ["shared", "oob"]}
+    ],
+    "requirements": {
+      "touch": ["Native brush-submodel and generated *coll encoding is required for a native candidate; runtime validation remains pending.", "Touch events do not imply an action: link a supported script consumer or explicitly configure flag actions later.", "Raw spawn-flag meanings and filter runtime behavior need validation before playable export."],
+      "hurt": ["Native brush-submodel and generated *coll encoding is required for a native candidate; runtime validation remains pending.", "Native hurt behavior and installed game-mode damage initialization are required; no copied VScript is bundled.", "Only stock-correlated burn/fall damage-source names are admitted; damage cadence still needs runtime validation."],
+      "oob": ["Native brush-submodel and generated *coll encoding is required for a native candidate; runtime validation remains pending.", "Installed game mode must initialize OOB enter/leave handling and countdown state.", "Overlap, team, alive-state and noclip handling belong to the runtime consumer; a box alone does not provide them."],
+      "flag": ["The installed TriggerInit consumer handles scr_flagSet/scr_flagClear on OnTrigger; no copied VScript is bundled.", "Installed TriggerInit registers referenced flags. Meaningful downstream behavior still requires runtime flag consumers; the editor does not synthesize arbitrary entity inputs.", "Only changes to script flags are configured. Teleports, entity inputs, spawning and zone links require separate supported runtime consumers."]
+    },
+    "generated_requirements": {
+      "draft_only": ["Draft only. Use the script geometry export. Native brush placement is unavailable."],
+      "native": ["Native brush-submodel and generated *coll encoding is required for a native candidate; runtime validation remains pending.", "Touch events do not imply an action: link a supported script consumer or explicitly configure flag actions later.", "Raw spawn-flag meanings and filter runtime behavior need validation before playable export."]
+    },
+    "templates": [
+      {
+        "id": "touch-reusable",
+        "label": "Reusable touch area",
+        "classname": "trigger_multiple",
+        "description": "Player-only reusable touch draft; actions remain explicitly unconfigured.",
+        "evidence": "Native authoring schema; stock S3 trigger_multiple plus script callback registration",
+        "requirements": "touch",
+        "properties": {"StartDisabled": "0", "spawnflags": "0", "triggerFilterUseNew": "1", "triggerFilterPlayer": "all", "triggerFilterNpc": "none", "triggerFilterNonCharacter": "0", "triggerFilterPhaseShift": "any", "wait": "1"}
+      },
+      {
+        "id": "touch-once",
+        "label": "One-shot touch area",
+        "classname": "trigger_once",
+        "description": "Player-only one-shot class draft. This is not a custom editorclass or an arbitrary script template.",
+        "evidence": "Native authoring schema; current SDK TriggerInit callback registration; no stock sidecar instance claimed",
+        "requirements": "touch",
+        "properties": {"StartDisabled": "0", "spawnflags": "0", "triggerFilterUseNew": "1", "triggerFilterPlayer": "all", "triggerFilterNpc": "none", "triggerFilterNonCharacter": "0", "triggerFilterPhaseShift": "any"}
+      },
+      {
+        "id": "damage-area",
+        "label": "Damage area",
+        "classname": "trigger_hurt",
+        "description": "Player-only damage draft with requested damage 10, cap 20, burn source and force suppression; damage cadence still needs validation.",
+        "evidence": "Stock S3 trigger_hurt field identities and burn/fall source values; native authoring schema",
+        "requirements": "hurt",
+        "properties": {"StartDisabled": "0", "spawnflags": "0", "triggerFilterUseNew": "1", "triggerFilterPlayer": "all", "triggerFilterNpc": "none", "triggerFilterNonCharacter": "0", "triggerFilterPhaseShift": "any", "damage": "10", "damagecap": "20", "nodmgforce": "1", "damageSourceName": "burn"}
+      },
+      {
+        "id": "flag-set",
+        "label": "Set script flags on touch",
+        "classname": "trigger_multiple",
+        "description": "Reusable player touch sets named existing script flags. Configure the flag names before placing.",
+        "evidence": "Reviewed TriggerInit and TriggerSetFlagOnTrigger handlers in installed _trigger_functions.gnut",
+        "requirements": "flag",
+        "properties": {"StartDisabled": "0", "spawnflags": "0", "triggerFilterUseNew": "1", "triggerFilterPlayer": "all", "triggerFilterNpc": "none", "triggerFilterNonCharacter": "0", "triggerFilterPhaseShift": "any", "wait": "1", "scr_flagSet": "map_event_ready"}
+      },
+      {
+        "id": "flag-clear",
+        "label": "Clear script flags on touch",
+        "classname": "trigger_multiple",
+        "description": "Reusable player touch clears named existing script flags. Configure the flag names before placing.",
+        "evidence": "Reviewed TriggerInit and TriggerClearFlagOnTrigger handlers in installed _trigger_functions.gnut",
+        "requirements": "flag",
+        "properties": {"StartDisabled": "0", "spawnflags": "0", "triggerFilterUseNew": "1", "triggerFilterPlayer": "all", "triggerFilterNpc": "none", "triggerFilterNonCharacter": "0", "triggerFilterPhaseShift": "any", "wait": "1", "scr_flagClear": "map_event_ready"}
+      },
+      {
+        "id": "flag-gated-touch",
+        "label": "Touch area enabled by flags",
+        "classname": "trigger_multiple",
+        "description": "Touch area activates when every named flag is true. Another flag-action trigger can provide the shared flag.",
+        "evidence": "Reviewed TriggerInit true-all activation mask; no raw entity I/O is invented",
+        "requirements": "flag",
+        "properties": {"StartDisabled": "0", "spawnflags": "0", "triggerFilterUseNew": "1", "triggerFilterPlayer": "all", "triggerFilterNpc": "none", "triggerFilterNonCharacter": "0", "triggerFilterPhaseShift": "any", "wait": "1", "scr_flagTrueAll": "map_event_ready"}
+      },
+      {
+        "id": "flag-set-once",
+        "label": "Set script flags once",
+        "classname": "trigger_once",
+        "description": "Player-only one-shot touch sets named existing script flags; no arbitrary entity actions are synthesized.",
+        "evidence": "Reviewed TriggerInit OnTrigger flag handler and trigger_once registration",
+        "requirements": "flag",
+        "properties": {"StartDisabled": "0", "spawnflags": "0", "triggerFilterUseNew": "1", "triggerFilterPlayer": "all", "triggerFilterNpc": "none", "triggerFilterNonCharacter": "0", "triggerFilterPhaseShift": "any", "scr_flagSet": "map_event_ready", "trigger_once": "1"}
+      },
+      {
+        "id": "out-of-bounds",
+        "label": "Out-of-bounds area",
+        "classname": "trigger_out_of_bounds",
+        "description": "Player-only unrestricted-team OOB draft; countdown policy remains the game mode's responsibility.",
+        "evidence": "Stock S3 trigger_out_of_bounds with teamnumber0; current SDK OOB consumer",
+        "requirements": "oob",
+        "properties": {"StartDisabled": "0", "spawnflags": "0", "triggerFilterUseNew": "1", "triggerFilterPlayer": "all", "triggerFilterNpc": "none", "triggerFilterNonCharacter": "0", "triggerFilterPhaseShift": "any", "teamnumber": "0"}
+      }
+    ],
+    "client_volumes": {
+      "classes": ["fog_volume", "light_probe_volume"],
+      "evidence": "Client entity classes that read their brush model as the same convex plane sets as sound volumes: fog_volume factory r5apex.exe 0x140637f00, plane set reader 0x1402ec190. light_probe_volume reader 0x1406da7b0.",
+      "brush_parents": {"light_probe_volume": ["func_brush", "func_brush_lightweight"]},
+      "brush_parents_meaning": "Volumes the client uses only through the brush entity named by the parentBrushModel key, and the classes that attach them. Authored as parentname, the targetname of that entity. Attached when a C_FuncBrush or C_FuncBrushLightweight is created."
+    },
+    "tool_materials": {
+      "default": "TOOLS\\TOOLSTRIGGER",
+      "by_class": {"trigger_out_of_bounds": "TOOLS\\TOOLSOUT_OF_BOUNDS", "light_probe_volume": "TOOLS\\TOOLSLIGHTPROBEVOLUME"},
+      "evidence": "Brush surface the compiler writes for trigger volumes; tool texture names of the target game's materials."
+    }
+  }
+}

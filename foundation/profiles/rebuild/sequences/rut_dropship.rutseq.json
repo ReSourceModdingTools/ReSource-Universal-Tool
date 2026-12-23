@@ -1,0 +1,1216 @@
+{
+ "format": "rut-sequence-v1",
+ "version": 1,
+ "name": "rut_dropship",
+ "title": "Dropship arrival",
+ "notes": "A Goblin dropship warps in, drops 4 ropes and grunts slide down, then it warps out.",
+ "fps": 30.0,
+ "duration": 21.0,
+ "start": {
+  "mode": "init"
+ },
+ "loop": {
+  "gap": 21.0,
+  "trigger": "button"
+ },
+ "anchor": "rut_dropship",
+ "actors": [
+  {
+   "id": "flight",
+   "name": "Flight path",
+   "classname": "script_mover",
+   "origin": [
+    -2600,
+    0,
+    1720.0
+   ],
+   "angles": [
+    0,
+    0,
+    0
+   ]
+  },
+  {
+   "id": "ship",
+   "name": "Goblin dropship",
+   "classname": "npc_dropship",
+   "model": "mdl/vehicle/goblin_dropship/goblin_dropship.rmdl",
+   "aisettings": "npc_dropship_respawn",
+   "origin": [
+    -2600,
+    0,
+    1720.0
+   ],
+   "angles": [
+    0,
+    0,
+    0
+   ],
+   "parent": "flight",
+   "spawn_time": 0.5,
+   "despawn_time": 14.3
+  },
+  {
+   "id": "slide_left_a",
+   "name": "Rope slide left a",
+   "classname": "script_mover",
+   "origin": [
+    36.3,
+    86.4,
+    528.1
+   ],
+   "angles": [
+    0,
+    90,
+    0
+   ]
+  },
+  {
+   "id": "hook_left_a",
+   "name": "Rope hook left a",
+   "classname": "script_mover",
+   "origin": [
+    110,
+    390,
+    2.0
+   ],
+   "angles": [
+    0,
+    0,
+    0
+   ]
+  },
+  {
+   "id": "rider_left_a",
+   "name": "Grunt left a",
+   "classname": "npc_soldier",
+   "model": "models/humans/grunts/imc_grunt_rifle.rmdl",
+   "aisettings": "npc_soldier",
+   "origin": [
+    -2563.7,
+    86.4,
+    1828.1
+   ],
+   "angles": [
+    0,
+    90,
+    0
+   ],
+   "sequence_folders": [
+    "animseq\\ports\\tf2\\imc_grunt_rifle\\pete_reactions\\",
+    "animseq\\ports\\tf2\\imc_grunt_rifle\\pete_scripted_r1\\",
+    "animseq\\ports\\tf2\\imc_grunt_rifle\\pete_skits\\",
+    "animseq/humans/pete_r2/pete_scripted_r1/"
+   ],
+   "parent": "ship",
+   "attachment": "RopeAttachLeftA",
+   "spawn_time": 0.55,
+   "despawn_time": 20.0,
+   "fallbacks": [
+    {
+     "model": "mdl/Humans/grunts/imc_grunt_lmg_corpse.rmdl",
+     "aisettings": "npc_soldier_infected",
+     "sequences": {
+      "pt_dropship_rider_L_A_idle": "Classic_MP_flyin_exit_playerA_idle",
+      "pt_zipline_ready2slide": "",
+      "pt_zipline_slide_idle": "ai_grunt_skyfall",
+      "pt_escape_grenade_roll_F": "pt_infected_dodge_forward_roll"
+     }
+    }
+   ]
+  },
+  {
+   "id": "slide_right_a",
+   "name": "Rope slide right a",
+   "classname": "script_mover",
+   "origin": [
+    36.3,
+    -90.1,
+    525.0
+   ],
+   "angles": [
+    0,
+    -90,
+    0
+   ]
+  },
+  {
+   "id": "hook_right_a",
+   "name": "Rope hook right a",
+   "classname": "script_mover",
+   "origin": [
+    110,
+    -390,
+    2.0
+   ],
+   "angles": [
+    0,
+    0,
+    0
+   ]
+  },
+  {
+   "id": "rider_right_a",
+   "name": "Grunt right a",
+   "classname": "npc_soldier",
+   "model": "models/humans/grunts/imc_grunt_rifle.rmdl",
+   "aisettings": "npc_soldier",
+   "origin": [
+    -2563.7,
+    -90.1,
+    1825.0
+   ],
+   "angles": [
+    0,
+    -90,
+    0
+   ],
+   "sequence_folders": [
+    "animseq\\ports\\tf2\\imc_grunt_rifle\\pete_reactions\\",
+    "animseq\\ports\\tf2\\imc_grunt_rifle\\pete_scripted_r1\\",
+    "animseq\\ports\\tf2\\imc_grunt_rifle\\pete_skits\\",
+    "animseq/humans/pete_r2/pete_scripted_r1/"
+   ],
+   "parent": "ship",
+   "attachment": "RopeAttachRightA",
+   "spawn_time": 0.55,
+   "despawn_time": 20.0,
+   "fallbacks": [
+    {
+     "model": "mdl/Humans/grunts/imc_grunt_lmg_corpse.rmdl",
+     "aisettings": "npc_soldier_infected",
+     "sequences": {
+      "pt_dropship_rider_R_A_idle": "Classic_MP_flyin_exit_playerC_idle",
+      "pt_zipline_ready2slide": "",
+      "pt_zipline_slide_idle": "ai_grunt_skyfall",
+      "pt_escape_grenade_roll_F": "pt_infected_dodge_forward_roll"
+     }
+    }
+   ]
+  },
+  {
+   "id": "slide_left_c",
+   "name": "Rope slide left c",
+   "classname": "script_mover",
+   "origin": [
+    -23.7,
+    86.4,
+    527.4
+   ],
+   "angles": [
+    0,
+    90,
+    0
+   ]
+  },
+  {
+   "id": "hook_left_c",
+   "name": "Rope hook left c",
+   "classname": "script_mover",
+   "origin": [
+    -110,
+    390,
+    2.0
+   ],
+   "angles": [
+    0,
+    0,
+    0
+   ]
+  },
+  {
+   "id": "rider_left_c",
+   "name": "Grunt left c",
+   "classname": "npc_soldier",
+   "model": "models/humans/grunts/imc_grunt_rifle.rmdl",
+   "aisettings": "npc_soldier",
+   "origin": [
+    -2623.7,
+    86.4,
+    1827.4
+   ],
+   "angles": [
+    0,
+    90,
+    0
+   ],
+   "sequence_folders": [
+    "animseq\\ports\\tf2\\imc_grunt_rifle\\pete_reactions\\",
+    "animseq\\ports\\tf2\\imc_grunt_rifle\\pete_scripted_r1\\",
+    "animseq\\ports\\tf2\\imc_grunt_rifle\\pete_skits\\",
+    "animseq/humans/pete_r2/pete_scripted_r1/"
+   ],
+   "parent": "ship",
+   "attachment": "RopeAttachLeftC",
+   "spawn_time": 0.55,
+   "despawn_time": 20.0,
+   "fallbacks": [
+    {
+     "model": "mdl/Humans/grunts/imc_grunt_lmg_corpse.rmdl",
+     "aisettings": "npc_soldier_infected",
+     "sequences": {
+      "pt_dropship_rider_L_C_idle": "Classic_MP_flyin_exit_playerA_idle",
+      "pt_zipline_ready2slide": "",
+      "pt_zipline_slide_idle": "ai_grunt_skyfall",
+      "pt_escape_grenade_roll_F": "pt_infected_dodge_forward_roll"
+     }
+    }
+   ]
+  },
+  {
+   "id": "slide_right_c",
+   "name": "Rope slide right c",
+   "classname": "script_mover",
+   "origin": [
+    -23.7,
+    -90.1,
+    524.4
+   ],
+   "angles": [
+    0,
+    -90,
+    0
+   ]
+  },
+  {
+   "id": "hook_right_c",
+   "name": "Rope hook right c",
+   "classname": "script_mover",
+   "origin": [
+    -110,
+    -390,
+    2.0
+   ],
+   "angles": [
+    0,
+    0,
+    0
+   ]
+  },
+  {
+   "id": "rider_right_c",
+   "name": "Grunt right c",
+   "classname": "npc_soldier",
+   "model": "models/humans/grunts/imc_grunt_rifle.rmdl",
+   "aisettings": "npc_soldier",
+   "origin": [
+    -2623.7,
+    -90.1,
+    1824.4
+   ],
+   "angles": [
+    0,
+    -90,
+    0
+   ],
+   "sequence_folders": [
+    "animseq\\ports\\tf2\\imc_grunt_rifle\\pete_reactions\\",
+    "animseq\\ports\\tf2\\imc_grunt_rifle\\pete_scripted_r1\\",
+    "animseq\\ports\\tf2\\imc_grunt_rifle\\pete_skits\\",
+    "animseq/humans/pete_r2/pete_scripted_r1/"
+   ],
+   "parent": "ship",
+   "attachment": "RopeAttachRightC",
+   "spawn_time": 0.55,
+   "despawn_time": 20.0,
+   "fallbacks": [
+    {
+     "model": "mdl/Humans/grunts/imc_grunt_lmg_corpse.rmdl",
+     "aisettings": "npc_soldier_infected",
+     "sequences": {
+      "pt_dropship_rider_R_C_idle": "Classic_MP_flyin_exit_playerC_idle",
+      "pt_zipline_ready2slide": "",
+      "pt_zipline_slide_idle": "ai_grunt_skyfall",
+      "pt_escape_grenade_roll_F": "pt_infected_dodge_forward_roll"
+     }
+    }
+   ]
+  }
+ ],
+ "tracks": [
+  {
+   "id": "flight_path",
+   "actor": "flight",
+   "clips": [
+    {
+     "id": "arrive",
+     "type": "move",
+     "start": 0.6,
+     "length": 4.4,
+     "params": {
+      "target": [
+       0,
+       0,
+       420.0
+      ],
+      "accel": 0.0,
+      "decel": 2.6
+     }
+    }
+   ]
+  },
+  {
+   "id": "ship_steps",
+   "actor": "ship",
+   "clips": [
+    {
+     "id": "a_safe",
+     "type": "set_invulnerable",
+     "start": 0.5,
+     "length": 0.0
+    },
+    {
+     "id": "b_hover",
+     "type": "animation",
+     "start": 0.5,
+     "length": 0.0,
+     "params": {
+      "sequence": "dropship_VTOL_evac_idle_no_motion"
+     }
+    },
+    {
+     "id": "warp_trails",
+     "type": "fx_attached",
+     "start": 0.5,
+     "length": 1.5,
+     "params": {
+      "effect": "veh_gunship_warp_FULL",
+      "attach_type": "FX_PATTACH_ABSORIGIN_FOLLOW",
+      "attachment": 0,
+      "stop_at_end": true
+     }
+    },
+    {
+     "id": "x_free",
+     "type": "clear_parent",
+     "start": 12.0,
+     "length": 0.0
+    },
+    {
+     "id": "y_leave",
+     "type": "animation",
+     "start": 12.0,
+     "length": 2.3,
+     "params": {
+      "sequence": "dropship_VTOL_evac_end"
+     }
+    }
+   ]
+  },
+  {
+   "id": "ship_steps_2",
+   "actor": "ship",
+   "clips": [
+    {
+     "id": "warp_sound",
+     "type": "audio",
+     "start": 0.5,
+     "length": 2,
+     "params": {
+      "sound": "dropship_warpout"
+     }
+    },
+    {
+     "id": "z_out",
+     "type": "audio",
+     "start": 12.0,
+     "length": 2.3,
+     "params": {
+      "sound": "goblin_dropship_refuel_engine_depart",
+      "stop_at_end": true
+     }
+    }
+   ]
+  },
+  {
+   "id": "ship_steps_3",
+   "actor": "ship",
+   "clips": [
+    {
+     "id": "fly_in",
+     "type": "audio",
+     "start": 0.7,
+     "length": 11.3,
+     "params": {
+      "sound": "goblin_dropship_refuel_engine_approach",
+      "stop_at_end": true
+     }
+    }
+   ]
+  },
+  {
+   "id": "sky",
+   "actor": null,
+   "clips": [
+    {
+     "id": "warp_flash",
+     "type": "fx",
+     "start": 0.5,
+     "length": 0,
+     "params": {
+      "effect": "P_phase_dash_end",
+      "origin": [
+       -2600,
+       0,
+       1720.0
+      ]
+     }
+    },
+    {
+     "id": "warp_away",
+     "type": "fx",
+     "start": 14.3,
+     "length": 0,
+     "params": {
+      "effect": "P_phase_dash_end",
+      "origin": [
+       110,
+       130,
+       1791.0
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "id": "rope_left_a",
+   "actor": "ship",
+   "clips": [
+    {
+     "id": "rope_left_a_fire",
+     "type": "audio",
+     "start": 5.8,
+     "length": 1,
+     "params": {
+      "sound": "dropship_zipline_zipfire"
+     }
+    }
+   ]
+  },
+  {
+   "id": "rope_left_a_2",
+   "actor": "ship",
+   "clips": [
+    {
+     "id": "rope_left_a_hang",
+     "type": "rope",
+     "start": 5.8,
+     "length": 5.6,
+     "params": {
+      "attachment": "RopeAttachLeftA",
+      "target": "hook_left_a"
+     }
+    }
+   ]
+  },
+  {
+   "id": "land_left_a",
+   "actor": "hook_left_a",
+   "clips": [
+    {
+     "id": "land_left_a_hit",
+     "type": "audio",
+     "start": 6.1,
+     "length": 1,
+     "params": {
+      "sound": "dropship_zipline_impact"
+     }
+    }
+   ]
+  },
+  {
+   "id": "path_left_a",
+   "actor": "slide_left_a",
+   "clips": [
+    {
+     "id": "path_left_a_off",
+     "type": "move",
+     "start": 6.62,
+     "length": 0.48,
+     "params": {
+      "target": [
+       36.3,
+       86.4,
+       456.5
+      ],
+      "accel": 0.1,
+      "decel": 0.0
+     }
+    },
+    {
+     "id": "path_left_a_down",
+     "type": "move",
+     "start": 7.1,
+     "length": 1.3,
+     "params": {
+      "target": [
+       94.1,
+       324.5,
+       42.4
+      ],
+      "accel": 0.35,
+      "decel": 0.1
+     }
+    }
+   ]
+  },
+  {
+   "id": "ride_left_a",
+   "actor": "rider_left_a",
+   "clips": [
+    {
+     "id": "ride_left_a_sense",
+     "type": "set_npc_flag",
+     "start": 0.55,
+     "length": 0.0,
+     "params": {
+      "flag": "NPC_DISABLE_SENSING",
+      "enabled": true
+     }
+    },
+    {
+     "id": "ride_left_a_a_seat",
+     "type": "animation_scripted",
+     "start": 0.55,
+     "length": 6.05,
+     "params": {
+      "sequence": "pt_dropship_rider_L_A_idle"
+     }
+    },
+    {
+     "id": "ride_left_a_b_free",
+     "type": "clear_parent",
+     "start": 6.6,
+     "length": 0.0
+    },
+    {
+     "id": "ride_left_a_c_place",
+     "type": "set_transform",
+     "start": 6.6,
+     "length": 0.0,
+     "params": {
+      "origin": [
+       36.3,
+       86.4,
+       528.1
+      ],
+      "angles": [
+       0,
+       90,
+       0
+      ]
+     }
+    },
+    {
+     "id": "ride_left_a_d_hook",
+     "type": "parent",
+     "start": 6.6,
+     "length": 0.0,
+     "params": {
+      "parent": "slide_left_a"
+     }
+    },
+    {
+     "id": "ride_left_a_e_off",
+     "type": "animation_scripted",
+     "start": 6.6,
+     "length": 0.5,
+     "params": {
+      "sequence": "pt_zipline_ready2slide"
+     }
+    },
+    {
+     "id": "ride_left_a_f_slide",
+     "type": "animation_scripted",
+     "start": 7.1,
+     "length": 1.3,
+     "params": {
+      "sequence": "pt_zipline_slide_idle"
+     }
+    },
+    {
+     "id": "ride_left_a_g_free",
+     "type": "clear_parent",
+     "start": 8.4,
+     "length": 0.0
+    },
+    {
+     "id": "ride_left_a_h_land",
+     "type": "animation_scripted",
+     "start": 8.4,
+     "length": 4.13,
+     "params": {
+      "sequence": "pt_escape_grenade_roll_F"
+     }
+    }
+   ]
+  },
+  {
+   "id": "ride_left_a_2",
+   "actor": "rider_left_a",
+   "clips": [
+    {
+     "id": "ride_left_a_i_feet",
+     "type": "plant_feet",
+     "start": 8.42,
+     "length": 0.0
+    }
+   ]
+  },
+  {
+   "id": "rope_right_a",
+   "actor": "ship",
+   "clips": [
+    {
+     "id": "rope_right_a_fire",
+     "type": "audio",
+     "start": 5.8,
+     "length": 1,
+     "params": {
+      "sound": "dropship_zipline_zipfire"
+     }
+    }
+   ]
+  },
+  {
+   "id": "rope_right_a_2",
+   "actor": "ship",
+   "clips": [
+    {
+     "id": "rope_right_a_hang",
+     "type": "rope",
+     "start": 5.8,
+     "length": 5.6,
+     "params": {
+      "attachment": "RopeAttachRightA",
+      "target": "hook_right_a"
+     }
+    }
+   ]
+  },
+  {
+   "id": "land_right_a",
+   "actor": "hook_right_a",
+   "clips": [
+    {
+     "id": "land_right_a_hit",
+     "type": "audio",
+     "start": 6.1,
+     "length": 1,
+     "params": {
+      "sound": "dropship_zipline_impact"
+     }
+    }
+   ]
+  },
+  {
+   "id": "path_right_a",
+   "actor": "slide_right_a",
+   "clips": [
+    {
+     "id": "path_right_a_off",
+     "type": "move",
+     "start": 6.97,
+     "length": 0.48,
+     "params": {
+      "target": [
+       36.3,
+       -90.1,
+       453.4
+      ],
+      "accel": 0.1,
+      "decel": 0.0
+     }
+    },
+    {
+     "id": "path_right_a_down",
+     "type": "move",
+     "start": 7.45,
+     "length": 1.3,
+     "params": {
+      "target": [
+       94.0,
+       -324.9,
+       42.4
+      ],
+      "accel": 0.35,
+      "decel": 0.1
+     }
+    }
+   ]
+  },
+  {
+   "id": "ride_right_a",
+   "actor": "rider_right_a",
+   "clips": [
+    {
+     "id": "ride_right_a_sense",
+     "type": "set_npc_flag",
+     "start": 0.55,
+     "length": 0.0,
+     "params": {
+      "flag": "NPC_DISABLE_SENSING",
+      "enabled": true
+     }
+    },
+    {
+     "id": "ride_right_a_a_seat",
+     "type": "animation_scripted",
+     "start": 0.55,
+     "length": 6.4,
+     "params": {
+      "sequence": "pt_dropship_rider_R_A_idle"
+     }
+    },
+    {
+     "id": "ride_right_a_b_free",
+     "type": "clear_parent",
+     "start": 6.95,
+     "length": 0.0
+    },
+    {
+     "id": "ride_right_a_c_place",
+     "type": "set_transform",
+     "start": 6.95,
+     "length": 0.0,
+     "params": {
+      "origin": [
+       36.3,
+       -90.1,
+       525.0
+      ],
+      "angles": [
+       0,
+       -90,
+       0
+      ]
+     }
+    },
+    {
+     "id": "ride_right_a_d_hook",
+     "type": "parent",
+     "start": 6.95,
+     "length": 0.0,
+     "params": {
+      "parent": "slide_right_a"
+     }
+    },
+    {
+     "id": "ride_right_a_e_off",
+     "type": "animation_scripted",
+     "start": 6.95,
+     "length": 0.5,
+     "params": {
+      "sequence": "pt_zipline_ready2slide"
+     }
+    },
+    {
+     "id": "ride_right_a_f_slide",
+     "type": "animation_scripted",
+     "start": 7.45,
+     "length": 1.3,
+     "params": {
+      "sequence": "pt_zipline_slide_idle"
+     }
+    },
+    {
+     "id": "ride_right_a_g_free",
+     "type": "clear_parent",
+     "start": 8.75,
+     "length": 0.0
+    },
+    {
+     "id": "ride_right_a_h_land",
+     "type": "animation_scripted",
+     "start": 8.75,
+     "length": 4.13,
+     "params": {
+      "sequence": "pt_escape_grenade_roll_F"
+     }
+    }
+   ]
+  },
+  {
+   "id": "ride_right_a_2",
+   "actor": "rider_right_a",
+   "clips": [
+    {
+     "id": "ride_right_a_i_feet",
+     "type": "plant_feet",
+     "start": 8.77,
+     "length": 0.0
+    }
+   ]
+  },
+  {
+   "id": "rope_left_c",
+   "actor": "ship",
+   "clips": [
+    {
+     "id": "rope_left_c_fire",
+     "type": "audio",
+     "start": 5.8,
+     "length": 1,
+     "params": {
+      "sound": "dropship_zipline_zipfire"
+     }
+    }
+   ]
+  },
+  {
+   "id": "rope_left_c_2",
+   "actor": "ship",
+   "clips": [
+    {
+     "id": "rope_left_c_hang",
+     "type": "rope",
+     "start": 5.8,
+     "length": 5.6,
+     "params": {
+      "attachment": "RopeAttachLeftC",
+      "target": "hook_left_c"
+     }
+    }
+   ]
+  },
+  {
+   "id": "land_left_c",
+   "actor": "hook_left_c",
+   "clips": [
+    {
+     "id": "land_left_c_hit",
+     "type": "audio",
+     "start": 6.1,
+     "length": 1,
+     "params": {
+      "sound": "dropship_zipline_impact"
+     }
+    }
+   ]
+  },
+  {
+   "id": "path_left_c",
+   "actor": "slide_left_c",
+   "clips": [
+    {
+     "id": "path_left_c_off",
+     "type": "move",
+     "start": 7.32,
+     "length": 0.48,
+     "params": {
+      "target": [
+       -23.7,
+       86.4,
+       455.8
+      ],
+      "accel": 0.1,
+      "decel": 0.0
+     }
+    },
+    {
+     "id": "path_left_c_down",
+     "type": "move",
+     "start": 7.8,
+     "length": 1.3,
+     "params": {
+      "target": [
+       -91.3,
+       324.4,
+       42.4
+      ],
+      "accel": 0.35,
+      "decel": 0.1
+     }
+    }
+   ]
+  },
+  {
+   "id": "ride_left_c",
+   "actor": "rider_left_c",
+   "clips": [
+    {
+     "id": "ride_left_c_sense",
+     "type": "set_npc_flag",
+     "start": 0.55,
+     "length": 0.0,
+     "params": {
+      "flag": "NPC_DISABLE_SENSING",
+      "enabled": true
+     }
+    },
+    {
+     "id": "ride_left_c_a_seat",
+     "type": "animation_scripted",
+     "start": 0.55,
+     "length": 6.75,
+     "params": {
+      "sequence": "pt_dropship_rider_L_C_idle"
+     }
+    },
+    {
+     "id": "ride_left_c_b_free",
+     "type": "clear_parent",
+     "start": 7.3,
+     "length": 0.0
+    },
+    {
+     "id": "ride_left_c_c_place",
+     "type": "set_transform",
+     "start": 7.3,
+     "length": 0.0,
+     "params": {
+      "origin": [
+       -23.7,
+       86.4,
+       527.4
+      ],
+      "angles": [
+       0,
+       90,
+       0
+      ]
+     }
+    },
+    {
+     "id": "ride_left_c_d_hook",
+     "type": "parent",
+     "start": 7.3,
+     "length": 0.0,
+     "params": {
+      "parent": "slide_left_c"
+     }
+    },
+    {
+     "id": "ride_left_c_e_off",
+     "type": "animation_scripted",
+     "start": 7.3,
+     "length": 0.5,
+     "params": {
+      "sequence": "pt_zipline_ready2slide"
+     }
+    },
+    {
+     "id": "ride_left_c_f_slide",
+     "type": "animation_scripted",
+     "start": 7.8,
+     "length": 1.3,
+     "params": {
+      "sequence": "pt_zipline_slide_idle"
+     }
+    },
+    {
+     "id": "ride_left_c_g_free",
+     "type": "clear_parent",
+     "start": 9.1,
+     "length": 0.0
+    },
+    {
+     "id": "ride_left_c_h_land",
+     "type": "animation_scripted",
+     "start": 9.1,
+     "length": 4.13,
+     "params": {
+      "sequence": "pt_escape_grenade_roll_F"
+     }
+    }
+   ]
+  },
+  {
+   "id": "ride_left_c_2",
+   "actor": "rider_left_c",
+   "clips": [
+    {
+     "id": "ride_left_c_i_feet",
+     "type": "plant_feet",
+     "start": 9.12,
+     "length": 0.0
+    }
+   ]
+  },
+  {
+   "id": "rope_right_c",
+   "actor": "ship",
+   "clips": [
+    {
+     "id": "rope_right_c_fire",
+     "type": "audio",
+     "start": 5.8,
+     "length": 1,
+     "params": {
+      "sound": "dropship_zipline_zipfire"
+     }
+    }
+   ]
+  },
+  {
+   "id": "rope_right_c_2",
+   "actor": "ship",
+   "clips": [
+    {
+     "id": "rope_right_c_hang",
+     "type": "rope",
+     "start": 5.8,
+     "length": 5.6,
+     "params": {
+      "attachment": "RopeAttachRightC",
+      "target": "hook_right_c"
+     }
+    }
+   ]
+  },
+  {
+   "id": "land_right_c",
+   "actor": "hook_right_c",
+   "clips": [
+    {
+     "id": "land_right_c_hit",
+     "type": "audio",
+     "start": 6.1,
+     "length": 1,
+     "params": {
+      "sound": "dropship_zipline_impact"
+     }
+    }
+   ]
+  },
+  {
+   "id": "path_right_c",
+   "actor": "slide_right_c",
+   "clips": [
+    {
+     "id": "path_right_c_off",
+     "type": "move",
+     "start": 7.67,
+     "length": 0.48,
+     "params": {
+      "target": [
+       -23.7,
+       -90.1,
+       452.8
+      ],
+      "accel": 0.1,
+      "decel": 0.0
+     }
+    },
+    {
+     "id": "path_right_c_down",
+     "type": "move",
+     "start": 8.15,
+     "length": 1.3,
+     "params": {
+      "target": [
+       -91.2,
+       -324.8,
+       42.4
+      ],
+      "accel": 0.35,
+      "decel": 0.1
+     }
+    }
+   ]
+  },
+  {
+   "id": "ride_right_c",
+   "actor": "rider_right_c",
+   "clips": [
+    {
+     "id": "ride_right_c_sense",
+     "type": "set_npc_flag",
+     "start": 0.55,
+     "length": 0.0,
+     "params": {
+      "flag": "NPC_DISABLE_SENSING",
+      "enabled": true
+     }
+    },
+    {
+     "id": "ride_right_c_a_seat",
+     "type": "animation_scripted",
+     "start": 0.55,
+     "length": 7.1,
+     "params": {
+      "sequence": "pt_dropship_rider_R_C_idle"
+     }
+    },
+    {
+     "id": "ride_right_c_b_free",
+     "type": "clear_parent",
+     "start": 7.65,
+     "length": 0.0
+    },
+    {
+     "id": "ride_right_c_c_place",
+     "type": "set_transform",
+     "start": 7.65,
+     "length": 0.0,
+     "params": {
+      "origin": [
+       -23.7,
+       -90.1,
+       524.4
+      ],
+      "angles": [
+       0,
+       -90,
+       0
+      ]
+     }
+    },
+    {
+     "id": "ride_right_c_d_hook",
+     "type": "parent",
+     "start": 7.65,
+     "length": 0.0,
+     "params": {
+      "parent": "slide_right_c"
+     }
+    },
+    {
+     "id": "ride_right_c_e_off",
+     "type": "animation_scripted",
+     "start": 7.65,
+     "length": 0.5,
+     "params": {
+      "sequence": "pt_zipline_ready2slide"
+     }
+    },
+    {
+     "id": "ride_right_c_f_slide",
+     "type": "animation_scripted",
+     "start": 8.15,
+     "length": 1.3,
+     "params": {
+      "sequence": "pt_zipline_slide_idle"
+     }
+    },
+    {
+     "id": "ride_right_c_g_free",
+     "type": "clear_parent",
+     "start": 9.45,
+     "length": 0.0
+    },
+    {
+     "id": "ride_right_c_h_land",
+     "type": "animation_scripted",
+     "start": 9.45,
+     "length": 4.13,
+     "params": {
+      "sequence": "pt_escape_grenade_roll_F"
+     }
+    }
+   ]
+  },
+  {
+   "id": "ride_right_c_2",
+   "actor": "rider_right_c",
+   "clips": [
+    {
+     "id": "ride_right_c_i_feet",
+     "type": "plant_feet",
+     "start": 9.47,
+     "length": 0.0
+    }
+   ]
+  }
+ ]
+}

@@ -1,0 +1,264 @@
+using System.Globalization;
+using System.Text.Json;
+
+internal static class Program
+{
+    // Repack a complete, non-streaming source asset without changing its ABI.
+    private static void NativeGraph(AssetInput input, PakBuilder builder)
+    {
+        var g = input.Entry.GetProperty("nativeGraph");
+        var type = g.RequiredString("type");
+        var blocks = g.GetProperty("blocks").EnumerateArray().ToArray();
+        var pages = new ushort[blocks.Length];
+        for (int i = 0; i < blocks.Length; i++)
+        {
+            var b = blocks[i];
+            pages[i] = builder.AddPage(b.GetProperty("data").GetBytesFromBase64(),
+                b.GetProperty("flags").GetUInt32(), b.GetProperty("alignment").GetUInt32());
+        }
+        PakPtr Address(JsonElement item) => new(pages[item[0].GetInt32()], item[1].GetUInt32());
+        foreach (var link in g.GetProperty("links").EnumerateArray())
+            builder.Relocate(Address(link[0]), Address(link[1]));
+        foreach (var field in g.GetProperty("references").EnumerateArray())
+            builder.Reference(Address(field[0]), AssetGuid.Parse(field[1]));
+        var cpu = g.GetProperty("cpu");
+        builder.AddAsset(input.Guid, type, g.GetProperty("version").GetUInt32(),
+            Address(g.GetProperty("header")), g.GetProperty("size").GetUInt32(),
+            cpu.ValueKind == JsonValueKind.Null ? null : Address(cpu));
+    }
+
+    internal const string Version = "0.3.0";
+    private static readonly JsonDocumentOptions JsonOptions = new()
+    {
+        AllowTrailingCommas = true,
+        CommentHandling = JsonCommentHandling.Skip
+    };
+
+    private static int Main(string[] args)
+    {
+        try
+        {
+            if (args is ["--version"])
+                Console.WriteLine($"RePackage {Version}");
+            else if (args.Length == 0 || args is ["--help" or "-h"])
+                PrintHelp();
+            else if (args[0] is "-pakguid" or "-uimghash")
+                PrintIdentity(args);
+            else if (args[0] == "-created")
+                CreatedTime(args);
+            else if (args[0] is "-compress" or "-decompress")
+                Compress(args);
+            else
+                Build(args);
+            return 0;
+        }
+        catch (Exception error) when (IsInputError(error))
+        {
+            Console.Error.WriteLine($"RePackage: {error.Message}");
+            return 1;
+        }
+    }
+
+    private static void PrintHelp()
+    {
+        Console.WriteLine($"RePackage {Version} — RPak v7 and v8 asset packer");
+        Console.WriteLine("RePackage.exe BUILD.json [--output DIRECTORY] [--check]");
+        Console.WriteLine("RePackage.exe STARPAK_DIRECTORY");
+        Console.WriteLine("RePackage.exe -pakguid STRING | -uimghash STRING");
+        Console.WriteLine("RePackage.exe -compress PACKAGE [LEVEL [WORKERS]]");
+        Console.WriteLine("RePackage.exe -decompress PACKAGE");
+        Console.WriteLine("RePackage.exe -created PACKAGE [now | TIME]");
+        Console.WriteLine("RePackage.exe --version");
+    }
+
+    private static void PrintIdentity(string[] args)
+    {
+        if (args.Length != 2)
+            throw new ArgumentException($"{args[0]} requires one text argument.");
+        ulong guid = AssetGuid.HashCommandArgument(args[1]);
+        if (args[0] == "-pakguid")
+            Console.WriteLine($"0x{guid:X}");
+        else
+            Console.WriteLine($"0x{(uint)(guid ^ (guid >> 32)):X}");
+    }
+
+    private static void CreatedTime(string[] args)
+    {
+        if (args.Length is < 2 or > 3)
+            throw new ArgumentException("-created requires a package pathname and an optional time.");
+        if (args.Length == 3)
+            PackageTime.Write(args[1], PackageTime.Parse(args[2]));
+        DateTime time = PackageTime.Read(args[1]);
+        Console.WriteLine($"{time.ToString("O", CultureInfo.InvariantCulture)} {time.ToFileTimeUtc()}");
+    }
+
+    private static void Compress(string[] args)
+    {
+        bool encode = args[0] == "-compress";
+        if (args.Length < 2 || args.Length > (encode ? 4 : 2))
+            throw new ArgumentException($"{args[0]} requires a package pathname.");
+        int level = args.Length > 2 ? int.Parse(args[2], CultureInfo.InvariantCulture) : 6;
+        int workers = args.Length > 3 ? int.Parse(args[3], CultureInfo.InvariantCulture) : 16;
+        PakCompression.Rewrite(args[1], encode, level, workers);
+        Console.WriteLine(Path.GetFullPath(args[1]));
+    }
+
+    private static void Build(string[] args)
+    {
+        string? manifestPath = null;
+        string? outputDirectory = null;
+        bool check = false;
+        for (int index = 0; index < args.Length; index++)
+        {
+            string argument = args[index];
+            switch (argument)
+            {
+                case "--check" when !check:
+                    check = true;
+                    break;
+                case "--output" or "-o" when outputDirectory is null && index + 1 < args.Length:
+                    outputDirectory = args[++index];
+                    break;
+                default:
+                    if (argument.StartsWith('-') || manifestPath is not null)
+                        throw new ArgumentException($"Unexpected argument '{argument}'. Use --help for usage.");
+                    manifestPath = Path.GetFullPath(argument);
+                    break;
+            }
+        }
+        if (manifestPath is null)
+            throw new ArgumentException("Supply a build manifest path.");
+        if (Directory.Exists(manifestPath))
+        {
+            if (check || outputDirectory is not null)
+                throw new ArgumentException("Directory mode takes only a STARPAK directory.");
+            Console.WriteLine(StarMap.BuildDirectory(manifestPath));
+            return;
+        }
+
+        using var document = ReadDocument(manifestPath);
+        var root = document.RootElement;
+        if (root.ValueKind != JsonValueKind.Object)
+            throw new InvalidDataException("The build manifest must be a JSON object.");
+        var jobs = new List<(BuildManifest Manifest, PakBuilder Builder)>();
+        bool batch = root.TryGetProperty("paks", out var members);
+        if (batch)
+        {
+            string folder = Path.GetDirectoryName(manifestPath)!;
+            int count = members.GetArrayLength();
+            if (count < 1)
+                throw new InvalidDataException("The paks list is empty.");
+            foreach (JsonElement listed in members.EnumerateArray())
+            {
+                string child = Path.GetFullPath(listed.GetString()!, folder);
+                using var definition = ReadDocument(child);
+                var manifest = new BuildManifest(manifestPath, definition.RootElement, outputDirectory, root);
+                jobs.Add((manifest, Encode(manifest)));
+            }
+        }
+        else
+        {
+            var manifest = new BuildManifest(manifestPath, root, outputDirectory);
+            jobs.Add((manifest, Encode(manifest)));
+        }
+
+        if (jobs.Select(job => job.Manifest.OutputPath).Distinct(StringComparer.OrdinalIgnoreCase).Count() != jobs.Count)
+            throw new InvalidDataException("The build lists more than one package with the same output path.");
+        if (batch && check)
+        {
+            string[] streamNames = jobs.SelectMany(job => job.Builder.PotentialArchiveNames(job.Manifest.MandatoryStream, job.Manifest.OptionalStream)).Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
+            foreach (var job in jobs)
+                job.Builder.ExcludedCacheArchiveNames = streamNames;
+        }
+        if (check)
+        {
+            foreach (var job in jobs)
+                job.Builder.Validate(job.Manifest.OutputPath, job.Manifest.MandatoryStream, job.Manifest.OptionalStream);
+            Console.WriteLine($"Validated {jobs.Count} package(s).");
+            return;
+        }
+
+        var first = jobs[0];
+        var outputs = batch || first.Manifest.CompressLevel > 0
+            ? BatchOutput.Write(Path.GetDirectoryName(first.Manifest.OutputPath)!, jobs)
+            : first.Builder.Write(first.Manifest.OutputPath, first.Manifest.MandatoryStream, first.Manifest.OptionalStream);
+        foreach (string file in outputs)
+            Console.WriteLine(file);
+    }
+
+    private static JsonDocument ReadDocument(string path) => JsonDocument.Parse(File.ReadAllText(path), JsonOptions);
+
+    private static PakBuilder Encode(BuildManifest manifest)
+    {
+        IReadOnlyList<AssetInput> inputs = manifest.Plan();
+        if (manifest.ShowDebugInfo)
+            Console.WriteLine($"RPak v{manifest.Version} | {manifest.OutputPath} | {inputs.Count} source entries");
+        var builder = new PakBuilder(manifest.Version)
+        {
+            HasDynamicLibrary = manifest.HasDynamicLibrary,
+            StreamCache = manifest.StreamCachePath is string cache
+                ? StarMap.Load(cache, manifest.StreamCacheFilter) : null
+        };
+        if (manifest.CreatedTime is DateTime created)
+            builder.TimestampUtc = created;
+        foreach (AssetInput input in inputs)
+        {
+            try
+            {
+                if (manifest.ShowDebugInfo)
+                    Console.WriteLine($"  {input.Type} 0x{input.Guid:X16} {input.Path}");
+                if (builder.HasAsset(input.Guid))
+                    continue;
+                switch (input.Type)
+                {
+                    case "nativeGraph":
+                        NativeGraph(input, builder);
+                        break;
+                    case "mdl_" or "arig" or "aseq":
+                        Geometry.Encode(input, builder);
+                        break;
+                    case "txtr":
+                        RenderAssets.EncodeTexture(input, builder, manifest.IsUiAtlasTexture(input.Guid));
+                        break;
+                    case "matl" or "shdr" or "shds":
+                        RenderAssets.Encode(input, builder);
+                        break;
+                    case "font":
+                        FontAssets.Encode(input, manifest, builder);
+                        break;
+                    case "dtbl":
+                        DataTable.Encode(input, builder);
+                        break;
+                    case "txls" or "rlcd" or "Ptch" or "mt4a":
+                        CompanionAssets.Encode(input, builder);
+                        break;
+                    case "wrap" or "hsys" or "subt":
+                        EngineAssets.Encode(input, builder);
+                        break;
+                    case "rson":
+                        RsonAssets.Encode(input, builder);
+                        break;
+                    case "stlt" or "stgs":
+                        SettingsAssets.Encode(input, builder);
+                        break;
+                    case "anir" or "ui":
+                        LegacyAssets.Encode(input, builder);
+                        break;
+                    default:
+                        AtlasAssets.Encode(input, manifest, builder);
+                        break;
+                }
+            }
+            catch (Exception error) when (IsInputError(error))
+            {
+                throw new InvalidDataException($"'{input.Path}' ({input.Type}): {error.Message}", error);
+            }
+        }
+        return builder;
+    }
+
+    private static bool IsInputError(Exception error) => error is IOException or InvalidDataException
+        or UnauthorizedAccessException or JsonException or ArgumentException or FormatException or OverflowException
+        or InvalidOperationException or NotSupportedException or KeyNotFoundException or AggregateException
+        or Microsoft.VisualBasic.FileIO.MalformedLineException;
+}

@@ -1,0 +1,187 @@
+global function RUI_SCRIPT_Create
+global function RUI_SCRIPT_Set
+global function RUI_SCRIPT_Clear
+global function RUI_SCRIPT_Play
+global function RUI_SCRIPT_Pause
+global function RUI_SCRIPT_Seek
+global function RUI_SCRIPT_Destroy
+global function RUI_SCRIPT_SetArg
+global function RUI_SCRIPT_SetArgBool
+global function RUI_SCRIPT_GetArg
+global function RUI_SCRIPT_ResetArgs
+
+struct TimelinePose
+{
+    int layer
+    float x
+    float y
+    float width
+    float height
+    float degrees
+    float opacity
+}
+
+struct
+{
+    var widget = null
+    var controller = null
+    int sequence = 0
+    bool playing = true
+    int seekRevision = 0
+    float seekSeconds = 0.0
+    array<TimelinePose> poses
+    bool argumentsReady = false
+    array<string> argumentNames
+    array<float> argumentValues
+} file
+
+void function EnsureArguments()
+{
+    if ( file.argumentsReady )
+        return
+    file.argumentNames = RUI_ARGUMENT_NAMES
+    file.argumentValues = RUI_ARGUMENT_DEFAULTS
+    file.argumentsReady = true
+}
+
+void function SyncTimeline( bool seek = false, float seconds = 0.0 )
+{
+    if ( file.controller == null )
+        return
+
+    file.sequence++
+    if ( seek )
+    {
+        file.seekRevision++
+        file.seekSeconds = seconds
+    }
+    int running = file.playing ? 1 : 0
+    string message = format( "RST %d %d %d %.5f %d", file.sequence, running,
+                             file.seekRevision, file.seekSeconds, file.poses.len() )
+    foreach ( TimelinePose pose in file.poses )
+        message += format( " %d %.6f %.6f %.6f %.6f %.6f %.6f",
+                           pose.layer, pose.x, pose.y, pose.width, pose.height, pose.degrees, pose.opacity )
+    EnsureArguments()
+    message += format( " A %d", file.argumentValues.len() )
+    foreach ( float value in file.argumentValues )
+        message += format( " %.6f", value )
+    RuiSetString( file.controller, "titleText", message )
+}
+
+void function RUI_SCRIPT_Create()
+{
+    RUI_SCRIPT_Destroy()
+    file.widget = CreateTransientFullscreenRui( $"RUI_WIDGET.rpak", 1000 )
+    file.controller = CreateTransientFullscreenRui( $"RUI_CONTROLLER.rpak", 1001 )
+    file.playing = true
+    SyncTimeline( true )
+}
+
+void function RUI_SCRIPT_Set( int layer, float x, float y, float width, float height, float degrees, float opacity )
+{
+    if ( !IsTimelineLayer( layer ) )
+        return
+    int index = FindTimelinePose( layer )
+    if ( index < 0 )
+    {
+        TimelinePose pose
+        pose.layer = layer
+        file.poses.append( pose )
+        index = file.poses.len() - 1
+    }
+    file.poses[index].x = x
+    file.poses[index].y = y
+    file.poses[index].width = width
+    file.poses[index].height = height
+    file.poses[index].degrees = degrees
+    file.poses[index].opacity = opacity
+    SyncTimeline()
+}
+
+int function FindTimelinePose( int layer )
+{
+    foreach ( int index, TimelinePose pose in file.poses )
+    {
+        if ( pose.layer == layer )
+            return index
+    }
+    return -1
+}
+
+bool function IsTimelineLayer( int layer )
+{
+    return RUI_LIVE_LAYERS
+}
+
+void function RUI_SCRIPT_Clear( int layer )
+{
+    int index = FindTimelinePose( layer )
+    if ( index >= 0 )
+        file.poses.remove( index )
+    SyncTimeline()
+}
+
+void function RUI_SCRIPT_Play()
+{
+    file.playing = true
+    SyncTimeline()
+}
+
+void function RUI_SCRIPT_Pause()
+{
+    file.playing = false
+    SyncTimeline()
+}
+
+void function RUI_SCRIPT_Seek( float seconds )
+{
+    SyncTimeline( true, seconds )
+}
+
+void function RUI_SCRIPT_Destroy()
+{
+    if ( file.controller != null )
+    {
+        RuiDestroyIfAlive( file.controller )
+        file.controller = null
+    }
+    if ( file.widget != null )
+    {
+        RuiDestroyIfAlive( file.widget )
+        file.widget = null
+    }
+    file.poses = []
+}
+
+
+// Widget arguments drive the layer bindings compiled into the native callback.
+void function RUI_SCRIPT_SetArg( string name, float value )
+{
+    EnsureArguments()
+    int index = file.argumentNames.find( name )
+    if ( index < 0 )
+    {
+        printt( "RUI_SCRIPT: unknown widget argument " + name )
+        return
+    }
+    file.argumentValues[index] = value
+    SyncTimeline()
+}
+
+void function RUI_SCRIPT_SetArgBool( string name, bool value )
+{
+    RUI_SCRIPT_SetArg( name, value ? 1.0 : 0.0 )
+}
+
+float function RUI_SCRIPT_GetArg( string name )
+{
+    EnsureArguments()
+    int index = file.argumentNames.find( name )
+    return index < 0 ? 0.0 : file.argumentValues[index]
+}
+
+void function RUI_SCRIPT_ResetArgs()
+{
+    file.argumentValues = RUI_ARGUMENT_DEFAULTS
+    SyncTimeline()
+}

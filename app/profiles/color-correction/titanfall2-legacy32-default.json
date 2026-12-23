@@ -1,0 +1,88 @@
+{
+  "schema": "resource-color-correction-profile-v1",
+  "id": "titanfall2-legacy32-default",
+  "address_mode": "clamp",
+  "weight_space": "post-tone-linear-rgb",
+  "storage": {
+    "format": "raw32-rgb8",
+    "axis_order": "rgb"
+  },
+  "reference_space": {
+    "input": "exposed-scene-linear-rgb",
+    "output": "post-tone-linear-rgb"
+  },
+  "input_to_reference": [
+    {
+      "op": "srgb-decode"
+    },
+    {
+      "op": "rational-tone",
+      "coefficients": [
+        10,
+        0.3,
+        10,
+        0.5,
+        1.5
+      ],
+      "inverse": true
+    }
+  ],
+  "output_to_reference": [
+    {
+      "op": "srgb-decode"
+    }
+  ],
+  "defaults": {
+    "mat_debug_tonemapping": 0,
+    "mat_debug_tonemapping_disable": 0,
+    "view_fade_scale": [
+      1,
+      1,
+      1
+    ],
+    "view_fade_bias": [
+      0,
+      0,
+      0
+    ]
+  },
+  "sampling": {
+    "dimension": 32,
+    "coordinate_scale": 0.96875,
+    "coordinate_bias": 0.015625,
+    "texture_dxgi_format": 29,
+    "maximum_active_luts": 3
+  },
+  "native_evidence": {
+    "binary": "Titanfall2/bin/x64_retail/materialsystem_dx11.dll",
+    "sha256": "1afffb8dfe2a97a00ca3c5a68ca5277249176c2fd51ee7c5ad70f6eb699a6050",
+    "functions": {
+      "raw_loader": "180042FA0",
+      "texture_constructor": "180042530",
+      "regenerator": "180043480",
+      "runtime_texture_flags": "180079500",
+      "gpu_format_selection": "1800281F0",
+      "post_state": "18003AEC0",
+      "weights": "180042AB0",
+      "tonemap_cvar_constructor": "1801B5B20",
+      "tonemap_disable_constructor": "1801B5B60"
+    },
+    "shader": {
+      "container": "shaders/fxc/engine_post_ps50.vcs",
+      "offset": 876820,
+      "bytes": 11180,
+      "sha256": "23033a25d25e8c54a7be4f5fb79eb5838ff1962dc621f2970e760ade63028328"
+    },
+    "constants": {
+      "native_rgba8_format_table": "1801C7610: 1c000000",
+      "tonemap_defaults": "1801C4508: 3000"
+    }
+  },
+  "limitations": [
+    "Normal view with identity view fade and declared tone-mapping defaults; not a claim about user-overridden runtime settings.",
+    "Tone mapping follows exposure. Bloom, film grain, sharpening and dynamic effects remain renderer operations, not LUT conversion.",
+    "Appearance conversion requires a target profile with the same input/output reference-space pair. The S3 legacy branch has an additional dynamic brightness guard absent from the measured TF2 variants.",
+    "No runtime pixel-parity claim."
+  ]
+}
+

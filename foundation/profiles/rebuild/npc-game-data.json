@@ -1,0 +1,26 @@
+{
+  "format": "resource-npc-game-data",
+  "version": 1,
+  "note": "Where the installed game keeps NPC data and which keys carry it (map_npc_authoring.cpp npc_game_data). No NPC, model or hull values live here; they are read from the game.",
+  "aisettings": {
+    "search": ["", "scripts", "platform/scripts"],
+    "folder": "aisettings",
+    "index": "classes.txt",
+    "import_key": "import",
+    "class_key": "BaseClass",
+    "model_key": "DefaultModelName",
+    "hull_key": "HullType",
+    "base_key": "#base",
+    "select_keys": ["leveled_aisettings", "aisettings", "spawnclass"],
+    "override_prefix": "aisetting_",
+    "archive_folder": "scripts/aisettings",
+    "record_keys": {"LocationScoringCriteria": {"file": "location_scoring_criteria.rson", "name_key": "name"}},
+    "evidence": "Game scripts/aisettings: classes.txt imports 1 file per settings name; each sets BaseClass (entity class, also the settings it inherits from), DefaultModelName and HullType. A file may start with #base \"other.txt\" lines: KeyValues includes from the same folder whose keys it inherits under its own (25 of the S3 files, e.g. npc_stalker_tf2_port.txt #base npc_stalker.txt), before its BaseClass. Same rule as universal_redirect_clips.json actor_models.aisettings."
+  },
+  "hulls": {
+    "constants": "codeconsts_server.txt",
+    "prefix": "HULL_",
+    "record": {"stride": 64, "name": 0, "mins": 12, "maxs": 24, "navmesh": 56},
+    "evidence": "S3 engine hull table, 64-byte records: name pointer at 0, hull bit at 8, mins and maxs float3 at 12 and 24, step height at 36, NavMesh index (int32) at 56. Read: HULL_HUMAN 16x72 -> 0, HULL_MEDIUM 48x150 -> 2, HULL_FLYING_VEHICLE 150x300 -> 3, HULL_SMALL 16x32 -> 0, HULL_TITAN 60x235 -> 3, HULL_GOLIATH 80x235 -> 4, HULL_PROWLER 40x72 -> 1; the radius and height of each NavMesh match the generator's hull table (map_navmesh.cpp)."
+  }
+}

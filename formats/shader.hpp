@@ -1,0 +1,13 @@
+#pragma once
+#include "foundation/core.hpp"
+namespace rsr
+{
+std::string shader_blocker(std::span<const Package> loaded, const Package &, const Asset &);
+ExportResult export_shader(std::span<const Package> loaded, const Package &, const Asset &);
+std::string shader_preview_json(std::span<const Package> loaded, const Package &, const Asset &);
+// Call after a loaded package set changes. Uses the same eligibility route as
+// contextual export; it does not make empty permutations executable.
+void refresh_shader_eligibility(std::span<Package> loaded);
+void test_shader_context();
+void test_shader_native_framing();
+}

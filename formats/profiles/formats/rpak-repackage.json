@@ -1,0 +1,60 @@
+{
+  "schema": "resource-rpak-repackage-profile-v1",
+  "meaning": "RePackage build-map rules for RPAK assets (derived from r-ex/RePak). Read by modules/RePackage/packing/manifest_core.py; the C++ packing scan may read the same file. Types are listed in build order.",
+  "rpak": {
+    "versions": [7, 8],
+    "default_version": 8,
+    "default_package_name": "my_assets",
+    "package_extension": ".rpak",
+    "build_outputs": [".rpak", ".starmap"],
+    "logical_extension": ".rpak",
+    "stream_files": {
+      "streamFileMandatory": "paks/Win64/{name}.starpak",
+      "streamFileOptional": "paks/Win64/{name}.opt.starpak"
+    },
+    "optional_stream_required_versions": [8],
+    "dev_only_required": {"8": ["uimg"]},
+    "dev_only_meaning": "S3 UI atlases require keepDevOnly=true: release-mode atlas transparency can render black.",
+    "header_layouts": {
+      "7": {"size": 88, "decompressed_size_offset": 40, "counts_offset": 58, "relocations_offset": 64, "stream_name_sizes": [56], "asset_entry_dropped_range": [40, 48]},
+      "8": {"size": 128, "decompressed_size_offset": 48, "counts_offset": 76, "relocations_offset": 84, "stream_name_sizes": [72, 74], "asset_entry_dropped_range": null}
+    },
+    "header_layouts_meaning": "Per RPak version: header byte size; offsets of the decompressed size (u64), the segment/page counts (2 x u16) and the relocation/asset counts (2 x u32); stream_name_sizes lists the u16 offsets of the mandatory (then optional) STARPAK name block sizes, whose names follow the header. asset_entry_dropped_range is the optional-STARPAK field RUT's reader inserts into legacy asset entries and the writer removes.",
+    "rui_native_versions": {
+      "30": {"package_version": 7, "legacy_widget": true, "style_record_size": 52},
+      "39": {"package_version": 8, "legacy_widget": false, "style_record_size": 68}
+    },
+    "rui_native_versions_meaning": "RUI asset (ui) native version -> RPak container version that carries it. style_record_size is the byte size of one style record. legacy_widget marks the retail TF|2 widget-job layout (no image layers, tint or render-target edits; module flag always set)."
+  },
+  "scan": {
+    "meaning": "Disk scan for assets not yet in the manifest: profiled type extensions are candidates; a file whose stem ends in a type companion suffix is that companion; a file with a key extension is a sidecar (skipped) when a sibling with the same stem has one of the listed extensions.",
+    "sidecar_of": {".json": [".dds", ".rmdl"], ".csv": [".json"], ".rson": [".rmdl", ".rrig"]}
+  },
+  "types_meaning": "raw_file marks a type that packs any file as it is: the entry path is the complete game path with its extension and the type is chosen, not detected. alternate_ext lists further source extensions, used when the file with the main one does not exist.",
+  "types": [
+    {"type": "stlt", "ext": ".json", "versions": [8], "root_dir": "settings_layout"},
+    {"type": "stgs", "ext": ".json", "versions": [8], "root_dir": "settings"},
+    {"type": "txan", "ext": ".txan", "versions": [8], "root_dir": "texture_anim"},
+    {"type": "dtbl", "ext": ".csv", "versions": [7, 8], "root_dir": "datatable"},
+    {"type": "shdr", "ext": ".msw", "versions": [7, 8], "root_dir": "shader"},
+    {"type": "shds", "ext": ".msw", "versions": [7, 8], "root_dir": "shaderset"},
+    {"type": "txtr", "ext": ".dds", "versions": [7, 8], "root_dir": "texture"},
+    {"type": "matl", "ext": ".json", "versions": [7, 8], "root_dir": "material", "companions": [".uber"]},
+    {"type": "mt4a", "ext": ".json", "versions": [8]},
+    {"type": "aseq", "ext": ".rseq", "versions": [8], "root_dir": "animseq", "logical_keeps_extension": true},
+    {"type": "arig", "ext": ".rrig", "versions": [8], "root_dir": "animrig", "logical_keeps_extension": true, "companions": [".rson"], "relationship_sidecar": ".rson"},
+    {"type": "mdl_", "ext": ".rmdl", "versions": [8], "root_dir": "mdl", "logical_keeps_extension": true, "companions": [".vg", ".phy", ".rson"], "relationship_sidecar": ".rson",
+     "required_siblings": {".vg": {"header_hex": "3074564701000000", "meaning": "VG magic '0tVG' and version 1"}}},
+    {"type": "txls", "ext": ".json", "versions": [8]},
+    {"type": "uimg", "ext": ".json", "versions": [7, 8]},
+    {"type": "rlcd", "ext": ".json", "versions": [8]},
+    {"type": "anir", "ext": ".anir", "versions": [7, 8]},
+    {"type": "Ptch", "ext": ".json", "versions": [7, 8]},
+    {"type": "wrap", "ext": "", "versions": [8], "logical_keeps_extension": true, "raw_file": true},
+    {"type": "rson", "ext": ".rson", "versions": [8], "alternate_ext": [".json"]},
+    {"type": "hsys", "ext": ".json", "versions": [8]},
+    {"type": "subt", "ext": ".csv", "versions": [8], "root_dir": "subtitles"},
+    {"type": "font", "ext": ".json", "versions": [7, 8], "root_dir": "font"},
+    {"type": "ui", "ext": ".ruip", "versions": [7], "requires_extra": ["hasDynamicLibrary"]}
+  ]
+}

@@ -1,0 +1,691 @@
+{
+ "schema": "resource-reference-rui-v1",
+ "meaning": "World RUI exhibits of the reference map. at is relative to the exhibit's floor corner. $origin in a key value is the object's own place. Keys: formats/map_scripts.hpp.",
+ "section": "rui",
+ "exhibits": [
+  {
+   "name": "RUI flat panel",
+   "note": "A flat RUI in the world. It should be readable from the front.",
+   "width": 192,
+   "depth": 128,
+   "objects": [
+    {
+     "class": "info_target",
+     "at": [
+      96,
+      64,
+      192
+     ],
+     "angles": "0 90 0",
+     "keys": {
+      "_resource_world_rui": "ui/info_debug_text.rpak",
+      "_resource_world_rui_arg_titleText": "string:Flat panel",
+      "_resource_world_rui_arg_mainText": "string:RuiTopology_CreatePlane and RuiCreate.",
+      "_resource_world_rui_arg_pos": "float3:$origin",
+      "_resource_world_rui_arg_textScale": "float:1",
+      "_resource_world_rui_size": "120 360"
+     },
+     "note": "Make one: add an info_target, set _resource_world_rui to the RUI, _resource_world_rui_size to its width and height, and 1 _resource_world_rui_arg_<name> per argument. Script: RuiTopology_CreatePlane, RuiCreate with RUI_DRAW_WORLD."
+    }
+   ]
+  },
+  {
+   "name": "RUI custom shape",
+   "note": "A panel with its own 2 edges: slanted and tilted. Its picture should follow the slanted edges.",
+   "width": 192,
+   "depth": 160,
+   "objects": [
+    {
+     "class": "info_target",
+     "at": [
+      36,
+      128,
+      336
+     ],
+     "angles": "0 90 0",
+     "keys": {
+      "_resource_world_rui": "ui/info_debug_text.rpak",
+      "_resource_world_rui_arg_titleText": "string:Custom shape",
+      "_resource_world_rui_arg_mainText": "string:2 edges of any length and direction.",
+      "_resource_world_rui_arg_pos": "float3:$origin",
+      "_resource_world_rui_arg_textScale": "float:1",
+      "_resource_world_rui_topology": "vectors",
+      "_resource_world_rui_right": "0 120 24",
+      "_resource_world_rui_down": "-60 0 -300"
+     },
+     "note": "Make one: add an info_target, set _resource_world_rui to the RUI, _topology to vectors, and _right and _down (all start with _resource_world_rui) to the 2 edges as forward right up. The entity is the top left corner. Script: RuiTopology_CreatePlane."
+    }
+   ]
+  },
+  {
+   "name": "RUI curved panel",
+   "note": "A RUI bent on a sphere. Walk around it: it should look curved, not flat.",
+   "width": 256,
+   "depth": 336,
+   "objects": [
+    {
+     "class": "info_target",
+     "at": [
+      128,
+      48,
+      192
+     ],
+     "angles": "0 90 0",
+     "keys": {
+      "_resource_world_rui": "ui/info_debug_text.rpak",
+      "_resource_world_rui_arg_titleText": "string:Curved panel",
+      "_resource_world_rui_arg_mainText": "string:RuiTopology_CreateSphere.",
+      "_resource_world_rui_arg_pos": "float3:$origin",
+      "_resource_world_rui_arg_textScale": "float:1",
+      "_resource_world_rui_topology": "sphere",
+      "_resource_world_rui_sphere": "240 30 80 5"
+     },
+     "note": "Make one: add an info_target, set _resource_world_rui to the RUI, _topology to sphere and _sphere to radius, width angle, height angle and step angle. The entity is the center of the sphere and the panel is in front of it. Script: RuiTopology_CreateSphere."
+    }
+   ]
+  },
+  {
+   "name": "RUI curved panel that opens",
+   "note": "A curved RUI whose angles change all the time. Stand still: it should open and close.",
+   "width": 320,
+   "depth": 336,
+   "objects": [
+    {
+     "class": "info_target",
+     "at": [
+      160,
+      48,
+      192
+     ],
+     "angles": "0 90 0",
+     "keys": {
+      "_resource_world_rui": "ui/info_debug_text.rpak",
+      "_resource_world_rui_arg_titleText": "string:Opening panel",
+      "_resource_world_rui_arg_mainText": "string:RuiTopology_UpdateSphereArcs, every frame.",
+      "_resource_world_rui_arg_pos": "float3:$origin",
+      "_resource_world_rui_arg_textScale": "float:1",
+      "_resource_world_rui_topology": "sphere",
+      "_resource_world_rui_sphere": "240 20 50 5",
+      "_resource_world_rui_sphere_to": "60 80",
+      "_resource_world_rui_sphere_time": "6"
+     },
+     "note": "Same as the curved panel, plus _sphere_to with the 2 end angles and _sphere_time with the seconds of 1 round trip. Script: RuiTopology_UpdateSphereArcs."
+    }
+   ]
+  },
+  {
+   "name": "RUI moving panel",
+   "note": "A RUI that slides to the side and back. Stand still and watch it move.",
+   "width": 288,
+   "depth": 128,
+   "objects": [
+    {
+     "class": "info_target",
+     "at": [
+      80,
+      64,
+      192
+     ],
+     "angles": "0 90 0",
+     "keys": {
+      "_resource_world_rui": "ui/info_debug_text.rpak",
+      "_resource_world_rui_arg_titleText": "string:Moving panel",
+      "_resource_world_rui_arg_mainText": "string:RuiTopology_UpdatePos, every frame.",
+      "_resource_world_rui_arg_pos": "float3:$origin",
+      "_resource_world_rui_arg_textScale": "float:1",
+      "_resource_world_rui_size": "120 360",
+      "_resource_world_rui_move": "128 0 0",
+      "_resource_world_rui_move_time": "6"
+     },
+     "note": "A flat panel plus _move with the distance as x y z and _move_time with the seconds of 1 round trip. Script: RuiTopology_UpdatePos."
+    }
+   ]
+  },
+  {
+   "name": "RUI turning panel",
+   "note": "A RUI that turns around itself. Stand still and watch it turn.",
+   "width": 192,
+   "depth": 192,
+   "objects": [
+    {
+     "class": "info_target",
+     "at": [
+      96,
+      96,
+      192
+     ],
+     "angles": "0 90 0",
+     "keys": {
+      "_resource_world_rui": "ui/info_debug_text.rpak",
+      "_resource_world_rui_arg_titleText": "string:Turning panel",
+      "_resource_world_rui_arg_mainText": "string:RuiTopology_UpdatePos with turned edges.",
+      "_resource_world_rui_arg_pos": "float3:$origin",
+      "_resource_world_rui_arg_textScale": "float:1",
+      "_resource_world_rui_size": "120 360",
+      "_resource_world_rui_spin": "0 45 0"
+     },
+     "note": "A flat panel plus _spin with the degrees per second as pitch yaw roll. Script: RuiTopology_UpdatePos."
+    }
+   ]
+  },
+  {
+   "name": "RUI attached to an object",
+   "note": "A RUI that belongs to a prop and follows it. It should stay fixed to the prop.",
+   "width": 256,
+   "depth": 192,
+   "objects": [
+    {
+     "class": "prop_dynamic",
+     "model": "mdl/props/loot_bin/loot_bin_01_animated.rmdl",
+     "at": [
+      128,
+      96,
+      1
+     ],
+     "angles": "0 270 0",
+     "keys": {
+      "script_name": "rut_rui_parent",
+      "solid": "6"
+     },
+     "note": "The parent. Its script_name is what the panel looks for. When a script moves this prop, the panel moves with it."
+    },
+    {
+     "class": "info_target",
+     "at": [
+      128,
+      96,
+      170
+     ],
+     "angles": "0 90 0",
+     "keys": {
+      "_resource_world_rui": "ui/info_debug_text.rpak",
+      "_resource_world_rui_arg_titleText": "string:Attached panel",
+      "_resource_world_rui_arg_mainText": "string:RuiTopology_SetParent.",
+      "_resource_world_rui_arg_pos": "float3:$origin",
+      "_resource_world_rui_arg_textScale": "float:0.5",
+      "_resource_world_rui_size": "60 180",
+      "_resource_world_rui_parent": "rut_rui_parent"
+     },
+     "note": "A flat panel plus _resource_world_rui_parent with the script_name of 1 prop. _attachment picks an attachment of its model. Script: RuiTopology_SetParent."
+    }
+   ]
+  },
+  {
+   "name": "RUI inside a RUI",
+   "note": "A host RUI that shows another RUI in its slot. You should see a blue panel with a second one inside it.",
+   "width": 192,
+   "depth": 128,
+   "objects": [
+    {
+     "class": "info_target",
+     "at": [
+      96,
+      64,
+      192
+     ],
+     "angles": "0 90 0",
+     "keys": {
+      "_resource_world_rui": "ui/preview_screen_rui.rpak",
+      "_resource_world_rui_size": "192 108",
+      "_resource_world_rui_arg_bgCol": "color:0.05 0.1 0.2 0.8",
+      "_resource_world_rui_nest_instance": "ui/announcement_quick_right.rpak",
+      "_resource_world_rui_nestarg_instance.startTime": "gametime:0",
+      "_resource_world_rui_nestarg_instance.duration": "float:99999999",
+      "_resource_world_rui_nestarg_instance.messageText": "string:Nested RUI",
+      "_resource_world_rui_nestarg_instance.messageSubText": "string:RuiCreateNested.",
+      "_resource_world_rui_nestarg_instance.eventColor": "float3:0.2 0.5 1"
+     },
+     "note": "Make one: add an info_target, set _resource_world_rui to the RUI, _nest_<slot> to the inner RUI and _nestarg_<slot>.<name> to its arguments. The slot must exist in the host: here it is instance. The inner RUI keeps its own size, so its canvas must fit inside the canvas of the host. Script: RuiCreateNested."
+    }
+   ]
+  },
+  {
+   "name": "RUI timer",
+   "note": "An animated RUI: a 10 second timer that starts again.",
+   "width": 160,
+   "depth": 128,
+   "objects": [
+    {
+     "class": "info_target",
+     "at": [
+      80,
+      64,
+      96
+     ],
+     "angles": "0 90 0",
+     "keys": {
+      "_resource_world_rui": "ui/phase_tunnel_timer.rpak",
+      "_resource_world_rui_size": "96 96",
+      "_resource_world_rui_arg_startTime": "gametime:0",
+      "_resource_world_rui_arg_lifeTime": "float:10",
+      "_resource_world_rui_repeat": "10"
+     },
+     "note": "A flat panel with a gametime argument, which is seconds from now. _resource_world_rui_repeat sets it again after that many seconds. Script: RuiSetGameTime."
+    }
+   ]
+  },
+  {
+   "name": "RUI button",
+   "note": "Look at it and press use: the text changes.",
+   "width": 192,
+   "depth": 192,
+   "objects": [
+    {
+     "class": "info_target",
+     "at": [
+      96,
+      128,
+      192
+     ],
+     "angles": "0 90 0",
+     "keys": {
+      "_resource_world_rui": "ui/info_debug_text.rpak",
+      "_resource_world_rui_arg_titleText": "string:Press use",
+      "_resource_world_rui_arg_mainText": "string:Waiting.",
+      "_resource_world_rui_arg_pos": "float3:$origin",
+      "_resource_world_rui_arg_textScale": "float:1",
+      "_resource_world_rui_size": "120 360",
+      "_resource_world_rui_on": "use",
+      "_resource_world_rui_on_radius": "192",
+      "_resource_world_rui_on_arg_mainText": "string:Pressed. Use it again to go back."
+     },
+     "note": "A flat panel plus _on set to use, _on_radius with the reach, and _on_arg_<name> for each argument that changes. Only the player who presses it sees the change. Script: RegisterConCommandTriggeredCallback, RuiSetString."
+    }
+   ]
+  },
+  {
+   "name": "RUI that sees you",
+   "note": "Walk up to it: the text changes.",
+   "width": 192,
+   "depth": 192,
+   "objects": [
+    {
+     "class": "info_target",
+     "at": [
+      96,
+      128,
+      192
+     ],
+     "angles": "0 90 0",
+     "keys": {
+      "_resource_world_rui": "ui/info_debug_text.rpak",
+      "_resource_world_rui_arg_titleText": "string:Come closer",
+      "_resource_world_rui_arg_mainText": "string:Nobody is near.",
+      "_resource_world_rui_arg_pos": "float3:$origin",
+      "_resource_world_rui_arg_textScale": "float:1",
+      "_resource_world_rui_size": "120 360",
+      "_resource_world_rui_on": "near",
+      "_resource_world_rui_on_radius": "192",
+      "_resource_world_rui_on_arg_mainText": "string:Hello. Walk away to reset."
+     },
+     "note": "A flat panel plus _on set to near, _on_radius with the distance, and _on_arg_<name> for each argument that changes. Script: RuiSetString."
+    }
+   ]
+  },
+  {
+   "name": "RUI on a static prop",
+   "note": "A model with a screen in it shows the RUI its prop names. The sign should show a white weapon icon.",
+   "width": 320,
+   "depth": 96,
+   "objects": [
+    {
+     "class": "prop_static",
+     "model": "mdl/desertlands/desertlands_convenience_store_sign_01_rui.rmdl",
+     "at": [
+      289,
+      48,
+      0
+     ],
+     "angles": "0 270 0",
+     "keys": {
+      "solid": "6",
+      "_resource_prop_kind": "rui_screen",
+      "_resource_prop_rui": "ui/basic_image.rpak",
+      "_resource_prop_rui_arg_basicImage": "rui/weapon_icons/r5/weapon_charge_rifle",
+      "_resource_prop_rui_arg_basicImageAlpha": "1"
+     },
+     "note": "Place a static prop whose model has a RUI screen, set _resource_prop_rui to the RUI and _resource_prop_rui_arg_<name> to plain values. An unknown argument name removes the RUI. Script: RuiCreateOnStaticProp."
+    }
+   ]
+  },
+  {
+   "name": "Apex Screen center",
+   "note": "A Thunderdome flex screen. The game picks its pages. Wait: the page should change.",
+   "width": 288,
+   "depth": 128,
+   "objects": [
+    {
+     "class": "prop_static",
+     "model": "mdl/thunderdome/survival_modular_flexscreens_04.rmdl",
+     "at": [
+      145,
+      64,
+      640
+     ],
+     "angles": "0 0 0",
+     "keys": {
+      "solid": "6",
+      "_resource_prop_kind": "rui_screen"
+     },
+     "note": "Place this model as a static prop without a script_name. It shows the center page of the match: champion, squads left, ring. Script: RuiCreateOnStaticProp in sh_apex_screens.nut."
+    }
+   ]
+  },
+  {
+   "name": "Apex Screen left",
+   "note": "A Thunderdome flex screen. The game picks its pages. Wait: the page should change.",
+   "width": 288,
+   "depth": 128,
+   "objects": [
+    {
+     "class": "prop_static",
+     "model": "mdl/thunderdome/survival_modular_flexscreens_04.rmdl",
+     "at": [
+      145,
+      64,
+      640
+     ],
+     "angles": "0 0 0",
+     "keys": {
+      "solid": "6",
+      "_resource_prop_kind": "rui_screen",
+      "script_name": "leftScreen"
+     },
+     "note": "Place this model as a static prop with script_name leftScreen. It shows the left page of the match: champion, squads left, ring. Script: RuiCreateOnStaticProp in sh_apex_screens.nut."
+    }
+   ]
+  },
+  {
+   "name": "Apex Screen right",
+   "note": "A Thunderdome flex screen. The game picks its pages. Wait: the page should change.",
+   "width": 288,
+   "depth": 128,
+   "objects": [
+    {
+     "class": "prop_static",
+     "model": "mdl/thunderdome/survival_modular_flexscreens_04.rmdl",
+     "at": [
+      145,
+      64,
+      640
+     ],
+     "angles": "0 0 0",
+     "keys": {
+      "solid": "6",
+      "_resource_prop_kind": "rui_screen",
+      "script_name": "rightScreen"
+     },
+     "note": "Place this model as a static prop with script_name rightScreen. It shows the right page of the match: champion, squads left, ring. Script: RuiCreateOnStaticProp in sh_apex_screens.nut."
+    }
+   ]
+  },
+  {
+   "name": "Apex Screen TV, Pathfinder",
+   "note": "A horizontal screen with its own fixed page. The page should stay the same.",
+   "width": 176,
+   "depth": 128,
+   "objects": [
+    {
+     "class": "prop_static",
+     "model": "mdl/olympus/path_tt_screen_01_off.rmdl",
+     "at": [
+      88,
+      64,
+      0
+     ],
+     "angles": "0 0 0",
+     "keys": {
+      "solid": "6",
+      "_resource_prop_kind": "rui_screen",
+      "script_name": "rut_tv_path",
+      "_resource_prop_rui_override": "ui/apex_screen.rpak",
+      "_resource_prop_rui_override_arg_modeIndex": "int:1",
+      "_resource_prop_rui_override_arg_commenceTime": "gametime:0",
+      "_resource_prop_rui_override_arg_transitionStyle": "int:0"
+     },
+     "note": "Give the static prop a script_name, set _resource_prop_rui_override to an Apex Screen RUI and _resource_prop_rui_override_arg_<name> to its values. modeIndex 1 is the logo. Without an override this model stays dark. Script: ClApexScreens_AddScreenOverride."
+    }
+   ]
+  },
+  {
+   "name": "Apex Screen TV, small",
+   "note": "A horizontal screen with its own fixed page. The page should stay the same.",
+   "width": 176,
+   "depth": 128,
+   "objects": [
+    {
+     "class": "prop_static",
+     "model": "mdl/eden/beacon_small_screen_02_off.rmdl",
+     "at": [
+      88,
+      64,
+      0
+     ],
+     "angles": "0 0 0",
+     "keys": {
+      "solid": "6",
+      "_resource_prop_kind": "rui_screen",
+      "script_name": "rut_tv_small",
+      "_resource_prop_rui_override": "ui/apex_screen.rpak",
+      "_resource_prop_rui_override_arg_modeIndex": "int:1",
+      "_resource_prop_rui_override_arg_commenceTime": "gametime:0",
+      "_resource_prop_rui_override_arg_transitionStyle": "int:0"
+     },
+     "note": "Give the static prop a script_name, set _resource_prop_rui_override to an Apex Screen RUI and _resource_prop_rui_override_arg_<name> to its values. modeIndex 1 is the logo. Without an override this model stays dark. Script: ClApexScreens_AddScreenOverride."
+    }
+   ]
+  },
+  {
+   "name": "VGUI live camera",
+   "note": "2 screens show what a second camera sees while it pans across the props.",
+   "width": 640,
+   "depth": 320,
+   "objects": [
+    {
+     "class": "info_target",
+     "at": [
+      448,
+      40,
+      96
+     ],
+     "angles": "10 125 0",
+     "keys": {
+      "_resource_camera": "reference_camera",
+      "_resource_camera_fov": "70",
+      "_resource_camera_far": "100000",
+      "_resource_camera_exposure": "2",
+      "_resource_camera_pan": "0 -70 0",
+      "_resource_camera_pan_time": "10",
+      "_resource_camera_range": "1024"
+     },
+     "note": "The camera. _resource_camera names it, _fov is its angle, _pan turns it by pitch yaw roll and back every _pan_time seconds, _range is how near a player must be. Script: CreateClientSidePointCamera, BeginMovingPIP."
+    },
+    {
+     "class": "info_target",
+     "at": [
+      128,
+      288,
+      128
+     ],
+     "angles": "0 90 0",
+     "keys": {
+      "_resource_vgui": "flowstate_inworld_test",
+      "_resource_vgui_size": "224 126",
+      "_resource_vgui_set_SomePanel0.camera": "reference_camera",
+      "_resource_vgui_set_SomePanel0.width": "500",
+      "_resource_vgui_set_SomePanel0.height": "500"
+     },
+     "note": "The screen. _resource_vgui is a screen of scripts/vgui_screens.txt and _resource_vgui_set_<element>.camera names the camera it shows. Script: CreateClientsideVGuiScreen, Hud_SetImage."
+    },
+    {
+     "class": "info_target",
+     "at": [
+      288,
+      288,
+      128
+     ],
+     "angles": "0 90 0",
+     "keys": {
+      "_resource_vgui": "control_panel_generic_screen",
+      "_resource_vgui_size": "80 60",
+      "_resource_vgui_set_Background.camera": "reference_camera",
+      "_resource_vgui_set_State.text": "CAMERA 1",
+      "_resource_vgui_set_ControlledItem.visible": "0"
+     },
+     "note": "The same camera behind the text of another screen. Screens that share a camera use 1 camera picture."
+    },
+    {
+     "class": "prop_dynamic",
+     "model": "mdl/props/loot_bin/loot_bin_01_animated.rmdl",
+     "at": [
+      352,
+      256,
+      0
+     ],
+     "angles": "0 270 0",
+     "keys": {},
+     "note": "Something for the camera to pan across."
+    },
+    {
+     "class": "prop_dynamic",
+     "model": "mdl/props/loot_bin/loot_bin_01_animated.rmdl",
+     "at": [
+      544,
+      256,
+      0
+     ],
+     "angles": "0 225 0",
+     "keys": {},
+     "note": "Something for the camera to pan across."
+    }
+   ]
+  },
+  {
+   "name": "VGUI text panel",
+   "note": "A control panel screen with its own text. Walk up to it and read the text.",
+   "width": 192,
+   "depth": 128,
+   "objects": [
+    {
+     "class": "info_target",
+     "at": [
+      96,
+      64,
+      96
+     ],
+     "angles": "0 90 0",
+     "keys": {
+      "_resource_vgui": "control_panel_generic_screen",
+      "_resource_vgui_size": "128 96",
+      "_resource_vgui_set_State.text": "READY",
+      "_resource_vgui_set_ControlledItem.text": "CONTROL PANEL"
+     },
+     "note": "Make one: add an info_target, set _resource_vgui to the screen, _resource_vgui_size to its width and height and _resource_vgui_set_<element>.text to the words. Script: RuiCreate at the element, because the game crashes on VGUI text in the world."
+    }
+   ]
+  },
+  {
+   "name": "VGUI picture",
+   "note": "A VGUI image element with another material. The picture should fill its card.",
+   "width": 160,
+   "depth": 128,
+   "objects": [
+    {
+     "class": "info_target",
+     "at": [
+      80,
+      64,
+      96
+     ],
+     "angles": "0 90 0",
+     "keys": {
+      "_resource_vgui": "flowstate_inworld_test",
+      "_resource_vgui_size": "112 112",
+      "_resource_vgui_set_SomePanel0.image": "vgui/hud/screen_grid_overlay",
+      "_resource_vgui_set_SomePanel0.color": "255 170 60 255",
+      "_resource_vgui_set_SomePanel0.width": "500",
+      "_resource_vgui_set_SomePanel0.height": "500"
+     },
+     "note": "Set _resource_vgui_set_<element>.image to a material under vgui/, and .color, .width and .height to fit it. Script: Hud_SetImage."
+    }
+   ]
+  },
+  {
+   "name": "RUI picture",
+   "note": "A RUI that shows 1 image. The image should be complete and not stretched.",
+   "width": 160,
+   "depth": 128,
+   "objects": [
+    {
+     "class": "info_target",
+     "at": [
+      80,
+      64,
+      96
+     ],
+     "angles": "0 90 0",
+     "keys": {
+      "_resource_world_rui": "ui/basic_image.rpak",
+      "_resource_world_rui_size": "96 96",
+      "_resource_world_rui_arg_basicImage": "image:rui/hud/common/crypto_logo",
+      "_resource_world_rui_arg_basicImageColor": "float3:1 1 1",
+      "_resource_world_rui_arg_basicImageAlpha": "float:1"
+     },
+     "note": "An image argument takes the path of a RUI image. Script: RuiSetImage."
+    }
+   ]
+  },
+  {
+   "name": "RUI announcement",
+   "note": "The game's announcement banner, placed in the world. Walk around it: it should stay in place.",
+   "width": 320,
+   "depth": 128,
+   "objects": [
+    {
+     "class": "info_target",
+     "at": [
+      160,
+      64,
+      128
+     ],
+     "angles": "0 90 0",
+     "keys": {
+      "_resource_world_rui": "ui/announcement_quick_right.rpak",
+      "_resource_world_rui_size": "250 250",
+      "_resource_world_rui_arg_startTime": "gametime:0",
+      "_resource_world_rui_arg_duration": "float:99999999",
+      "_resource_world_rui_arg_messageText": "string:Announcement",
+      "_resource_world_rui_arg_messageSubText": "string:A HUD RUI in the world",
+      "_resource_world_rui_arg_eventColor": "float3:0.2 0.5 1"
+     },
+     "note": "A HUD RUI on a world panel. A very long duration keeps it on screen. Script: RuiCreate with RUI_DRAW_WORLD."
+    }
+   ]
+  },
+  {
+   "name": "RUI countdown ring",
+   "note": "A 5 second countdown that starts again.",
+   "width": 128,
+   "depth": 128,
+   "objects": [
+    {
+     "class": "info_target",
+     "at": [
+      64,
+      64,
+      96
+     ],
+     "angles": "0 90 0",
+     "keys": {
+      "_resource_world_rui": "ui/concussive_breach_timer.rpak",
+      "_resource_world_rui_size": "64 64",
+      "_resource_world_rui_arg_startTime": "gametime:0",
+      "_resource_world_rui_arg_lifeTime": "float:5",
+      "_resource_world_rui_repeat": "5"
+     },
+     "note": "The timer of a breach charge. Script: RuiSetGameTime."
+    }
+   ]
+  }
+ ]
+}

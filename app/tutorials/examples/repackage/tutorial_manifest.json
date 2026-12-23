@@ -1,0 +1,14 @@
+{
+  "name": "my_first_pak",
+  "version": 8,
+  "keepDevOnly": true,
+  "assetsDir": "assets",
+  "outputDir": "repak_output",
+  "streamFileMandatory": "paks/Win64/my_first_pak.starpak",
+  "streamFileOptional": "paks/Win64/my_first_pak.opt.starpak",
+  "files": [
+    { "_type": "txtr", "_path": "texture/tutorial/crate_col.rpak" },
+    { "_type": "txtr", "_path": "texture/tutorial/crate_nml.rpak" },
+    { "_type": "dtbl", "_path": "datatable/tutorial_items.rpak" }
+  ]
+}

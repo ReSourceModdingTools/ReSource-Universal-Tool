@@ -1,0 +1,20 @@
+{
+  "schema": "rut-tutorial-build-v1",
+  "files": [
+    {
+      "path": "overrides/scripts/practice/crate.txt",
+      "bytes": 40,
+      "sha256": "55e72e328c467f996ea04e653dd5662a0a867b76317dd7e6984948ca50940c47"
+    },
+    {
+      "path": "scripts/practice_shared.txt",
+      "bytes": 66,
+      "sha256": "1a4b06a5d2e0881ed5696d1084e0aeb906abd94329d3e3c98b2931dc79a8a360"
+    },
+    {
+      "path": "scripts/blue_notes.txt",
+      "bytes": 27,
+      "sha256": "ce73ac4e4898e54e9a31a9308daa8644007b6c0a4e1237208dd7bda2286557b7"
+    }
+  ]
+}

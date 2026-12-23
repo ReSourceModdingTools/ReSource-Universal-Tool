@@ -1,0 +1,11 @@
+{
+    "kind": "zipline",
+    "post_model": "mdl/industrial/security_fence_post.rmdl",
+    "post_height": 165.76008000000002,
+    "post_samples": 850,
+    "cables": [
+        "cable/zipline.vmt",
+        "cable/zipline_w_shadows_fog"
+    ],
+    "presets": []
+}

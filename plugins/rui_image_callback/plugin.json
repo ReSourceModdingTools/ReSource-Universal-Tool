@@ -1,0 +1,6 @@
+{
+  "format": "resource-plugin-info-v1",
+  "label": "RUI Image Callback",
+  "about": "Source template that ReInterface compiles into the DLL of a RUI with custom images. There is nothing to install by hand.",
+  "files": []
+}

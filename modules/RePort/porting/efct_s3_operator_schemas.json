@@ -1,0 +1,9603 @@
+{
+ "schema": "resource-efct-s3-operator-schemas-v1",
+ "binarySha256": "40e5bc721cd50341dfce0e7d32419f21d722d56ac2f46f00c83e08f4c1d3955f",
+ "operators": {
+  "alpha fade in random": {
+   "efct": "Alpha Fade In Random",
+   "groups": [
+    "operators"
+   ],
+   "variants": {
+    "operators": {
+     "defaultHex": "0000803e0000803e0000803f01000000",
+     "fields": [
+      [
+       "fade in time min",
+       3,
+       "f",
+       0,
+       0.25
+      ],
+      [
+       "fade in time max",
+       3,
+       "f",
+       4,
+       0.25
+      ],
+      [
+       "fade in time exponent",
+       3,
+       "f",
+       8,
+       1.0
+      ],
+      [
+       "proportional 0/1",
+       4,
+       "B",
+       12,
+       true
+      ]
+     ],
+     "confidence": "high"
+    }
+   },
+   "source": "S3 operator layout"
+  },
+  "alpha fade in simple": {
+   "efct": "Alpha Fade In Simple",
+   "groups": [
+    "operators"
+   ],
+   "variants": {
+    "operators": {
+     "defaultHex": "0000803e",
+     "fields": [
+      [
+       "proportional fade in time",
+       3,
+       "f",
+       0,
+       0.25
+      ]
+     ],
+     "confidence": "high"
+    }
+   },
+   "source": "S3 operator layout"
+  },
+  "alpha fade out random": {
+   "efct": "Alpha Fade Out Random",
+   "groups": [
+    "operators"
+   ],
+   "variants": {
+    "operators": {
+     "defaultHex": "0000803e0000803e0000803f010100000000003f",
+     "fields": [
+      [
+       "fade out time min",
+       3,
+       "f",
+       0,
+       0.25
+      ],
+      [
+       "fade out time max",
+       3,
+       "f",
+       4,
+       0.25
+      ],
+      [
+       "fade out time exponent",
+       3,
+       "f",
+       8,
+       1.0
+      ],
+      [
+       "proportional 0/1",
+       4,
+       "B",
+       12,
+       true
+      ],
+      [
+       "ease in and out",
+       4,
+       "B",
+       13,
+       true
+      ],
+      [
+       "fade bias",
+       3,
+       "f",
+       16,
+       0.5
+      ]
+     ],
+     "confidence": "high"
+    }
+   },
+   "source": "S3 operator layout"
+  },
+  "alpha fade out simple": {
+   "efct": "Alpha Fade Out Simple",
+   "groups": [
+    "operators"
+   ],
+   "variants": {
+    "operators": {
+     "defaultHex": "0000803e",
+     "fields": [
+      [
+       "proportional fade out time",
+       3,
+       "f",
+       0,
+       0.25
+      ]
+     ],
+     "confidence": "high"
+    }
+   },
+   "source": "S3 operator layout"
+  },
+  "alpha fade and decay": {
+   "efct": "Alpha Fade and Decay",
+   "groups": [
+    "operators"
+   ],
+   "variants": {
+    "operators": {
+     "defaultHex": "0000803f00000000000000000000003f0000003f0000803f",
+     "fields": [
+      [
+       "start_alpha",
+       3,
+       "f",
+       0,
+       1.0
+      ],
+      [
+       "end_alpha",
+       3,
+       "f",
+       4,
+       0.0
+      ],
+      [
+       "start_fade_in_time",
+       3,
+       "f",
+       8,
+       0.0
+      ],
+      [
+       "end_fade_in_time",
+       3,
+       "f",
+       12,
+       0.5
+      ],
+      [
+       "start_fade_out_time",
+       3,
+       "f",
+       16,
+       0.5
+      ],
+      [
+       "end_fade_out_time",
+       3,
+       "f",
+       20,
+       1.0
+      ]
+     ],
+     "confidence": "high"
+    }
+   },
+   "source": "S3 operator layout"
+  },
+  "alpha fade and decay for tracers": {
+   "efct": "Alpha Fade and Decay for Tracers",
+   "groups": [
+    "operators"
+   ],
+   "variants": {
+    "operators": {
+     "defaultHex": "0000803f00000000000000000000003f0000003f0000803f",
+     "fields": [
+      [
+       "start_alpha",
+       3,
+       "f",
+       0,
+       1.0
+      ],
+      [
+       "end_alpha",
+       3,
+       "f",
+       4,
+       0.0
+      ],
+      [
+       "start_fade_in_time",
+       3,
+       "f",
+       8,
+       0.0
+      ],
+      [
+       "end_fade_in_time",
+       3,
+       "f",
+       12,
+       0.5
+      ],
+      [
+       "start_fade_out_time",
+       3,
+       "f",
+       16,
+       0.5
+      ],
+      [
+       "end_fade_out_time",
+       3,
+       "f",
+       20,
+       1.0
+      ]
+     ],
+     "confidence": "high"
+    }
+   },
+   "source": "S3 operator layout"
+  },
+  "alpha random": {
+   "efct": "Alpha Random",
+   "groups": [
+    "initializers"
+   ],
+   "variants": {
+    "initializers": {
+     "defaultHex": "ff000000ff00000000000000000000000000803f",
+     "fields": [
+      [
+       "alpha_min",
+       2,
+       "i",
+       0,
+       255
+      ],
+      [
+       "alpha_max",
+       2,
+       "i",
+       4,
+       255
+      ],
+      [
+       "alpha_random_exponent",
+       3,
+       "f",
+       16,
+       1.0
+      ]
+     ],
+     "confidence": "high"
+    }
+   },
+   "source": "S3 operator layout"
+  },
+  "clamp scalar": {
+   "efct": "Clamp Scalar",
+   "groups": [
+    "operators"
+   ],
+   "variants": {
+    "operators": {
+     "defaultHex": "03000000000000000000803f",
+     "fields": [
+      [
+       "output field",
+       2,
+       "i",
+       0,
+       3
+      ],
+      [
+       "output minimum",
+       3,
+       "f",
+       4,
+       0.0
+      ],
+      [
+       "output maximum",
+       3,
+       "f",
+       8,
+       1.0
+      ]
+     ],
+     "confidence": "high"
+    }
+   },
+   "source": "S3 operator layout"
+  },
+  "clamp vector": {
+   "efct": "Clamp Vector",
+   "groups": [
+    "initializers"
+   ],
+   "variants": {
+    "initializers": {
+     "defaultHex": "000000000000000000000000000000000000803f0000803f0000803f",
+     "fields": [
+      [
+       "output field",
+       2,
+       "i",
+       0,
+       0
+      ],
+      [
+       "output minimum",
+       10,
+       "3f",
+       4,
+       [
+        0.0,
+        0.0,
+        0.0
+       ]
+      ],
+      [
+       "output maximum",
+       10,
+       "3f",
+       16,
+       [
+        1.0,
+        1.0,
+        1.0
+       ]
+      ]
+     ],
+     "confidence": "high"
+    }
+   },
+   "source": "S3 operator layout"
+  },
+  "collision via traces": {
+   "efct": "Collision via traces",
+   "groups": [
+    "constraints"
+   ],
+   "variants": {
+    "constraints": {
+     "defaultHex": "00000000000000000000000000000000000000000000803f0000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000a04000000000000080bf000000000000c041",
+     "fields": [
+      [
+       "collision mode",
+       2,
+       "i",
+       0,
+       0
+      ],
+      [
+       "force immediate traces",
+       4,
+       "B",
+       4,
+       false
+      ],
+      [
+       "amount of bounce",
+       3,
+       "f",
+       8,
+       0.0
+      ],
+      [
+       "amount of slide",
+       3,
+       "f",
+       12,
+       0.0
+      ],
+      [
+       "bounce is proportional to incoming speed",
+       4,
+       "B",
+       16,
+       false
+      ],
+      [
+       "radius scale",
+       3,
+       "f",
+       20,
+       1.0
+      ],
+      [
+       "brush only",
+       4,
+       "B",
+       24,
+       false
+      ],
+      [
+       "collision group",
+       5,
+       "131s",
+       25,
+       ""
+      ],
+      [
+       "control point offset for fast collisions",
+       10,
+       "3f",
+       156,
+       [
+        0.0,
+        0.0,
+        0.0
+       ]
+      ],
+      [
+       "control point movement distance tolerance",
+       3,
+       "f",
+       168,
+       5.0
+      ],
+      [
+       "kill particle on collision",
+       4,
+       "B",
+       172,
+       false
+      ],
+      [
+       "minimum speed to kill on collision",
+       3,
+       "f",
+       176,
+       -1.0
+      ],
+      [
+       "Confirm Collision",
+       4,
+       "B",
+       180,
+       false
+      ],
+      [
+       "trace accuracy tolerance",
+       3,
+       "f",
+       184,
+       24.0
+      ]
+     ],
+     "confidence": "medium"
+    }
+   },
+   "source": "S3 operator layout"
+  },
+  "color fade": {
+   "efct": "Color Fade",
+   "groups": [
+    "operators"
+   ],
+   "variants": {
+    "operators": {
+     "defaultHex": "ffffffff000000000000803f0100000006000000",
+     "fields": [
+      [
+       "color_fade",
+       8,
+       "4B",
+       0,
+       [
+        255,
+        255,
+        255,
+        255
+       ]
+      ],
+      [
+       "fade_start_time",
+       3,
+       "f",
+       4,
+       0.0
+      ],
+      [
+       "fade_end_time",
+       3,
+       "f",
+       8,
+       1.0
+      ],
+      [
+       "ease_in_and_out",
+       4,
+       "B",
+       12,
+       true
+      ],
+      [
+       "output field",
+       2,
+       "i",
+       16,
+       6
+      ]
+     ],
+     "confidence": "high"
+    }
+   },
+   "source": "S3 operator layout"
+  },
+  "color light from control point": {
+   "efct": "Color Light from Control Point",
+   "groups": [
+    "operators"
+   ],
+   "variants": {
+    "operators": {
+     "defaultHex": "0000000000000000000000000000000000000000000000000000000000000000000000000000c842000048430000f041000034420000000000000000000000000000000000000000000000000000000000000000000000000000c842000048430000f041000034420000000000000000000000000000000000000000000000000000000000000000000000000000c842000048430000f041000034420000000000000000000000000000000000000000000000000000000000000000000000000000c842000048430000f041000034420000000000000000",
+     "fields": [
+      [
+       "light 1 control point",
+       2,
+       "i",
+       0,
+       0
+      ],
+      [
+       "light 1 control point offset",
+       10,
+       "3f",
+       4,
+       [
+        0.0,
+        0.0,
+        0.0
+       ]
+      ],
+      [
+       "light 1 type 0=point 1=spot",
+       4,
+       "B",
+       16,
+       false
+      ],
+      [
+       "light 1 dynamic light",
+       4,
+       "B",
+       21,
+       false
+      ],
+      [
+       "light 1 spot direction",
+       10,
+       "3f",
+       24,
+       [
+        0.0,
+        0.0,
+        0.0
+       ]
+      ],
+      [
+       "light 1 50% distance",
+       3,
+       "f",
+       36,
+       100.0
+      ],
+      [
+       "light 1 0% distance",
+       3,
+       "f",
+       40,
+       200.0
+      ],
+      [
+       "light 1 spot inner angle",
+       3,
+       "f",
+       44,
+       30.0
+      ],
+      [
+       "light 1 spot outer angle",
+       3,
+       "f",
+       48,
+       45.0
+      ],
+      [
+       "light 2 control point",
+       2,
+       "i",
+       52,
+       0
+      ],
+      [
+       "light 2 control point offset",
+       10,
+       "3f",
+       56,
+       [
+        0.0,
+        0.0,
+        0.0
+       ]
+      ],
+      [
+       "light 2 type 0=point 1=spot",
+       4,
+       "B",
+       68,
+       false
+      ],
+      [
+       "light 2 dynamic light",
+       4,
+       "B",
+       73,
+       false
+      ],
+      [
+       "light 2 spot direction",
+       10,
+       "3f",
+       76,
+       [
+        0.0,
+        0.0,
+        0.0
+       ]
+      ],
+      [
+       "light 2 50% distance",
+       3,
+       "f",
+       88,
+       100.0
+      ],
+      [
+       "light 2 0% distance",
+       3,
+       "f",
+       92,
+       200.0
+      ],
+      [
+       "light 2 spot inner angle",
+       3,
+       "f",
+       96,
+       30.0
+      ],
+      [
+       "light 2 spot outer angle",
+       3,
+       "f",
+       100,
+       45.0
+      ],
+      [
+       "light 3 control point",
+       2,
+       "i",
+       104,
+       0
+      ],
+      [
+       "light 3 control point offset",
+       10,
+       "3f",
+       108,
+       [
+        0.0,
+        0.0,
+        0.0
+       ]
+      ],
+      [
+       "light 3 type 0=point 1=spot",
+       4,
+       "B",
+       120,
+       false
+      ],
+      [
+       "light 3 dynamic light",
+       4,
+       "B",
+       125,
+       false
+      ],
+      [
+       "light 3 spot direction",
+       10,
+       "3f",
+       128,
+       [
+        0.0,
+        0.0,
+        0.0
+       ]
+      ],
+      [
+       "light 3 50% distance",
+       3,
+       "f",
+       140,
+       100.0
+      ],
+      [
+       "light 3 0% distance",
+       3,
+       "f",
+       144,
+       200.0
+      ],
+      [
+       "light 3 spot inner angle",
+       3,
+       "f",
+       148,
+       30.0
+      ],
+      [
+       "light 3 spot outer angle",
+       3,
+       "f",
+       152,
+       45.0
+      ],
+      [
+       "light 4 control point",
+       2,
+       "i",
+       156,
+       0
+      ],
+      [
+       "light 4 control point offset",
+       10,
+       "3f",
+       160,
+       [
+        0.0,
+        0.0,
+        0.0
+       ]
+      ],
+      [
+       "light 4 type 0=point 1=spot",
+       4,
+       "B",
+       172,
+       false
+      ],
+      [
+       "light 4 dynamic light",
+       4,
+       "B",
+       177,
+       false
+      ],
+      [
+       "light 4 spot direction",
+       10,
+       "3f",
+       180,
+       [
+        0.0,
+        0.0,
+        0.0
+       ]
+      ],
+      [
+       "light 4 50% distance",
+       3,
+       "f",
+       192,
+       100.0
+      ],
+      [
+       "light 4 0% distance",
+       3,
+       "f",
+       196,
+       200.0
+      ],
+      [
+       "light 4 spot inner angle",
+       3,
+       "f",
+       200,
+       30.0
+      ],
+      [
+       "light 4 spot outer angle",
+       3,
+       "f",
+       204,
+       45.0
+      ],
+      [
+       "initial color bias",
+       3,
+       "f",
+       208,
+       0.0
+      ],
+      [
+       "clamp minimum light value to initial color",
+       4,
+       "B",
+       212,
+       false
+      ],
+      [
+       "clamp maximum light value to initial color",
+       4,
+       "B",
+       213,
+       false
+      ],
+      [
+       "compute normals from control points",
+       4,
+       "B",
+       214,
+       false
+      ],
+      [
+       "half-lambert normals",
+       4,
+       "B",
+       215,
+       false
+      ]
+     ],
+     "confidence": "medium"
+    }
+   },
+   "source": "S3 operator layout"
+  },
+  "color lit per particle": {
+   "efct": "Color Lit Per Particle",
+   "groups": [
+    "initializers"
+   ],
+   "variants": {
+    "initializers": {
+     "defaultHex": "000000000000000000000000000000000000000000000000ffffffffffffffff00000000000000000000803f0000803f",
+     "fields": [
+      [
+       "color1",
+       8,
+       "4B",
+       24,
+       [
+        255,
+        255,
+        255,
+        255
+       ]
+      ],
+      [
+       "color2",
+       8,
+       "4B",
+       28,
+       [
+        255,
+        255,
+        255,
+        255
+       ]
+      ],
+      [
+       "tint perc",
+       3,
+       "f",
+       32,
+       0.0
+      ],
+      [
+       "tint blend mode",
+       2,
+       "i",
+       36,
+       0
+      ],
+      [
+       "light amplification amount",
+       3,
+       "f",
+       40,
+       1.0
+      ],
+      [
+       "light sky scale",
+       3,
+       "f",
+       44,
+       1.0
+      ]
+     ],
+     "confidence": "high"
+    }
+   },
+   "source": "S3 operator layout"
+  },
+  "color random": {
+   "efct": "Color Random",
+   "groups": [
+    "initializers"
+   ],
+   "variants": {
+    "initializers": {
+     "defaultHex": "000000000000000000000000000000000000000000000000ffffffffffffffff00000000000000420000000006000000000000000000803f0000803f",
+     "fields": [
+      [
+       "color1",
+       8,
+       "4B",
+       24,
+       [
+        255,
+        255,
+        255,
+        255
+       ]
+      ],
+      [
+       "color2",
+       8,
+       "4B",
+       28,
+       [
+        255,
+        255,
+        255,
+        255
+       ]
+      ],
+      [
+       "tint_perc",
+       3,
+       "f",
+       32,
+       0.0
+      ],
+      [
+       "tint update movement threshold",
+       3,
+       "f",
+       36,
+       32.0
+      ],
+      [
+       "tint control point",
+       2,
+       "i",
+       40,
+       0
+      ],
+      [
+       "output field",
+       2,
+       "i",
+       44,
+       6
+      ],
+      [
+       "tint blend mode",
+       2,
+       "i",
+       48,
+       0
+      ],
+      [
+       "light amplification amount",
+       3,
+       "f",
+       52,
+       1.0
+      ],
+      [
+       "light sky scale",
+       3,
+       "f",
+       56,
+       1.0
+      ]
+     ],
+     "confidence": "high"
+    }
+   },
+   "source": "S3 operator layout"
+  },
+  "constrain distance to control point": {
+   "efct": "Constrain distance to control point",
+   "groups": [
+    "constraints"
+   ],
+   "variants": {
+    "constraints": {
+     "defaultHex": "000000000000c8420000000000000000000000000000000000000000",
+     "fields": [
+      [
+       "minimum distance",
+       3,
+       "f",
+       0,
+       0.0
+      ],
+      [
+       "maximum distance",
+       3,
+       "f",
+       4,
+       100.0
+      ],
+      [
+       "control point number",
+       2,
+       "i",
+       8,
+       0
+      ],
+      [
+       "offset of center",
+       10,
+       "3f",
+       12,
+       [
+        0.0,
+        0.0,
+        0.0
+       ]
+      ],
+      [
+       "global center point",
+       4,
+       "B",
+       24,
+       false
+      ]
+     ],
+     "confidence": "high"
+    }
+   },
+   "source": "S3 operator layout"
+  },
+  "constrain distance to path between two control points": {
+   "efct": "Constrain distance to path between two control points",
+   "groups": [
+    "constraints"
+   ],
+   "variants": {
+    "constraints": {
+     "defaultHex": "000000000000c842000080bf000080bf0000803f000000000100000000000000000000000000003f",
+     "fields": [
+      [
+       "minimum distance",
+       3,
+       "f",
+       0,
+       0.0
+      ],
+      [
+       "maximum distance",
+       3,
+       "f",
+       4,
+       100.0
+      ],
+      [
+       "maximum distance middle",
+       3,
+       "f",
+       8,
+       -1.0
+      ],
+      [
+       "maximum distance end",
+       3,
+       "f",
+       12,
+       -1.0
+      ],
+      [
+       "travel time",
+       3,
+       "f",
+       16,
+       1.0
+      ],
+      [
+       "start control point number",
+       2,
+       "i",
+       20,
+       0
+      ],
+      [
+       "end control point number",
+       2,
+       "i",
+       24,
+       1
+      ],
+      [
+       "bulge control",
+       2,
+       "i",
+       28,
+       0
+      ],
+      [
+       "bulge",
+       3,
+       "f",
+       32,
+       0.0
+      ],
+      [
+       "mid point position",
+       3,
+       "f",
+       36,
+       0.5
+      ]
+     ],
+     "confidence": "high"
+    }
+   },
+   "source": "S3 operator layout"
+  },
+  "constrain particles to a box": {
+   "efct": "Constrain particles to a box",
+   "groups": [
+    "constraints"
+   ],
+   "variants": {
+    "constraints": {
+     "defaultHex": "000000000000000000000000000000000000000000000000",
+     "fields": [
+      [
+       "min coords",
+       10,
+       "3f",
+       0,
+       [
+        0.0,
+        0.0,
+        0.0
+       ]
+      ],
+      [
+       "max coords",
+       10,
+       "3f",
+       12,
+       [
+        0.0,
+        0.0,
+        0.0
+       ]
+      ]
+     ],
+     "confidence": "high"
+    }
+   },
+   "source": "S3 operator layout"
+  },
+  "cull random": {
+   "efct": "Cull Random",
+   "groups": [
+    "operators"
+   ],
+   "variants": {
+    "operators": {
+     "defaultHex": "000000000000803f0000803f0000003f",
+     "fields": [
+      [
+       "Cull Start Time",
+       3,
+       "f",
+       0,
+       0.0
+      ],
+      [
+       "Cull End Time",
+       3,
+       "f",
+       4,
+       1.0
+      ],
+      [
+       "Cull Time Exponent",
+       3,
+       "f",
+       8,
+       1.0
+      ],
+      [
+       "Cull Percentage",
+       3,
+       "f",
+       12,
+       0.5
+      ]
+     ],
+     "confidence": "high"
+    }
+   },
+   "source": "S3 operator layout"
+  },
+  "cull when crossing plane": {
+   "efct": "Cull when crossing plane",
+   "groups": [
+    "operators"
+   ],
+   "variants": {
+    "operators": {
+     "defaultHex": "000000000000000000000000000000000000803f",
+     "fields": [
+      [
+       "Control Point for point on plane",
+       2,
+       "i",
+       0,
+       0
+      ],
+      [
+       "Cull plane offset",
+       3,
+       "f",
+       4,
+       0.0
+      ],
+      [
+       "Plane Normal",
+       10,
+       "3f",
+       8,
+       [
+        0.0,
+        0.0,
+        1.0
+       ]
+      ]
+     ],
+     "confidence": "high"
+    }
+   },
+   "source": "S3 operator layout"
+  },
+  "cull when crossing sphere": {
+   "efct": "Cull when crossing sphere",
+   "groups": [
+    "operators"
+   ],
+   "variants": {
+    "operators": {
+     "defaultHex": "000000000000000000000000000000000000000000000000",
+     "fields": [
+      [
+       "Control Point",
+       2,
+       "i",
+       0,
+       0
+      ],
+      [
+       "Cull Distance",
+       3,
+       "f",
+       4,
+       0.0
+      ],
+      [
+       "Control Point offset",
+       10,
+       "3f",
+       8,
+       [
+        0.0,
+        0.0,
+        0.0
+       ]
+      ],
+      [
+       "Cull Inside instead of Outside",
+       4,
+       "B",
+       20,
+       false
+      ]
+     ],
+     "confidence": "high"
+    }
+   },
+   "source": "S3 operator layout"
+  },
+  "emit decal": {
+   "efct": "Emit Decal",
+   "groups": [
+    "renderers"
+   ],
+   "variants": {
+    "renderers": {
+     "defaultHex": "0000c842010100000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000",
+     "fields": [
+      [
+       "emission distance",
+       3,
+       "f",
+       0,
+       100.0
+      ],
+      [
+       "randomize orientation",
+       4,
+       "B",
+       4,
+       true
+      ],
+      [
+       "use collision normal",
+       4,
+       "B",
+       5,
+       true
+      ]
+     ],
+     "confidence": "medium",
+     "relocatedStrings": {
+      "name": "material",
+      "offset": 8,
+      "stride": 32,
+      "count": 4,
+      "defaults": [
+       "vgui/white"
+      ]
+     }
+    }
+   },
+   "source": "S3 operator layout"
+  },
+  "follow projectile arc (for use with weapons)": {
+   "efct": "Follow Projectile Arc (for use with weapons)",
+   "groups": [
+    "operators"
+   ],
+   "variants": {
+    "operators": {
+     "defaultHex": "0000004000000000000000000000000001000000",
+     "fields": [
+      [
+       "max path prediction duration",
+       3,
+       "f",
+       0,
+       2.0
+      ],
+      [
+       "scroll speed",
+       3,
+       "f",
+       4,
+       0.0
+      ],
+      [
+       "fade in dist",
+       3,
+       "f",
+       8,
+       0.0
+      ],
+      [
+       "fade out dist",
+       3,
+       "f",
+       12,
+       0.0
+      ],
+      [
+       "match arc endpoints exactly",
+       4,
+       "B",
+       16,
+       true
+      ]
+     ],
+     "confidence": "medium"
+    }
+   },
+   "source": "S3 operator layout"
+  },
+  "force based on distance from plane": {
+   "efct": "Force based on distance from plane",
+   "groups": [
+    "forces"
+   ],
+   "variants": {
+    "forces": {
+     "defaultHex": "000000000000000000000000000000000000803f00000000000000000000000000000000000000000000803f000000000000803f",
+     "fields": [
+      [
+       "Min distance from plane",
+       3,
+       "f",
+       0,
+       0.0
+      ],
+      [
+       "Force at Min distance",
+       10,
+       "3f",
+       4,
+       [
+        0.0,
+        0.0,
+        0.0
+       ]
+      ],
+      [
+       "Max distance from plane",
+       3,
+       "f",
+       16,
+       1.0
+      ],
+      [
+       "Force at Max distance",
+       10,
+       "3f",
+       20,
+       [
+        0.0,
+        0.0,
+        0.0
+       ]
+      ],
+      [
+       "Plane Normal",
+       10,
+       "3f",
+       32,
+       [
+        0.0,
+        0.0,
+        1.0
+       ]
+      ],
+      [
+       "Control point number",
+       2,
+       "i",
+       44,
+       0
+      ],
+      [
+       "Exponent",
+       3,
+       "f",
+       48,
+       1.0
+      ]
+     ],
+     "confidence": "high"
+    }
+   },
+   "source": "S3 operator layout"
+  },
+  "graph scalar": {
+   "efct": "Graph Scalar",
+   "groups": [
+    "operators"
+   ],
+   "variants": {
+    "operators": {
+     "defaultHex": "0000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000803f010000000300000000000000ffffffff000000000000803f",
+     "fields": [
+      [
+       "graph loop",
+       4,
+       "B",
+       128,
+       false
+      ],
+      [
+       "graph time",
+       3,
+       "f",
+       132,
+       1.0
+      ],
+      [
+       "graph time is in lifespans",
+       4,
+       "B",
+       136,
+       true
+      ],
+      [
+       "output field",
+       2,
+       "i",
+       140,
+       3
+      ],
+      [
+       "output op",
+       2,
+       "i",
+       144,
+       0
+      ],
+      [
+       "input control point",
+       2,
+       "i",
+       148,
+       -1
+      ],
+      [
+       "output minimum",
+       3,
+       "f",
+       152,
+       0.0
+      ],
+      [
+       "output maximum",
+       3,
+       "f",
+       156,
+       1.0
+      ]
+     ],
+     "confidence": "medium"
+    }
+   },
+   "source": "S3 operator layout"
+  },
+  "graph vector": {
+   "efct": "Graph Vector",
+   "groups": [
+    "operators"
+   ],
+   "variants": {
+    "operators": {
+     "defaultHex": "00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000803f01000000060000000000000000000000ffffffff0000000000000000000000000000803f0000803f0000803f",
+     "fields": [
+      [
+       "graph loop",
+       4,
+       "B",
+       256,
+       false
+      ],
+      [
+       "graph time",
+       3,
+       "f",
+       260,
+       1.0
+      ],
+      [
+       "graph time is in lifespans",
+       4,
+       "B",
+       264,
+       true
+      ],
+      [
+       "transform output by control point",
+       4,
+       "B",
+       265,
+       false
+      ],
+      [
+       "output field",
+       2,
+       "i",
+       268,
+       6
+      ],
+      [
+       "output op",
+       2,
+       "i",
+       272,
+       0
+      ],
+      [
+       "transform control point",
+       2,
+       "i",
+       276,
+       0
+      ],
+      [
+       "input control point",
+       2,
+       "i",
+       280,
+       -1
+      ],
+      [
+       "output minimum",
+       10,
+       "3f",
+       284,
+       [
+        0.0,
+        0.0,
+        0.0
+       ]
+      ],
+      [
+       "output maximum",
+       10,
+       "3f",
+       296,
+       [
+        1.0,
+        1.0,
+        1.0
+       ]
+      ]
+     ],
+     "confidence": "medium"
+    }
+   },
+   "source": "S3 operator layout"
+  },
+  "inherit attribute from parent particle": {
+   "efct": "Inherit Attribute From Parent Particle",
+   "groups": [
+    "operators"
+   ],
+   "variants": {
+    "operators": {
+     "defaultHex": "030000000000803f0000000001000000",
+     "fields": [
+      [
+       "Inherited Field",
+       2,
+       "i",
+       0,
+       3
+      ],
+      [
+       "Scale",
+       3,
+       "f",
+       4,
+       1.0
+      ],
+      [
+       "Random Parent Particle Distribution",
+       4,
+       "B",
+       8,
+       false
+      ],
+      [
+       "Particle Increment Amount",
+       2,
+       "i",
+       12,
+       1
+      ]
+     ],
+     "confidence": "high"
+    }
+   },
+   "source": "S3 operator layout"
+  },
+  "inherit initial value from parent particle": {
+   "efct": "Inherit Initial Value From Parent Particle",
+   "groups": [
+    "initializers"
+   ],
+   "variants": {
+    "initializers": {
+     "defaultHex": "0000803f030000000100000000000000",
+     "fields": [
+      [
+       "Scale",
+       3,
+       "f",
+       0,
+       1.0
+      ],
+      [
+       "Inherited Field",
+       2,
+       "i",
+       4,
+       3
+      ],
+      [
+       "Particle Increment Amount",
+       2,
+       "i",
+       8,
+       1
+      ],
+      [
+       "Random Parent Particle Distribution",
+       4,
+       "B",
+       12,
+       false
+      ]
+     ],
+     "confidence": "high"
+    }
+   },
+   "source": "S3 operator layout"
+  },
+  "init from killed parent particle": {
+   "efct": "Init From Killed Parent Particle",
+   "groups": [
+    "initializers"
+   ],
+   "variants": {
+    "initializers": {
+     "defaultHex": "ffffffff0000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000",
+     "fields": [
+      [
+       "attribute to copy",
+       2,
+       "i",
+       0,
+       -1
+      ]
+     ],
+     "confidence": "medium"
+    }
+   },
+   "source": "S3 operator layout"
+  },
+  "lerp endcap scalar": {
+   "efct": "Lerp EndCap Scalar",
+   "groups": [
+    "operators"
+   ],
+   "variants": {
+    "operators": {
+     "defaultHex": "0000803f030000000000803f",
+     "fields": [
+      [
+       "lerp time",
+       3,
+       "f",
+       0,
+       1.0
+      ],
+      [
+       "output field",
+       2,
+       "i",
+       4,
+       3
+      ],
+      [
+       "value to lerp to",
+       3,
+       "f",
+       8,
+       1.0
+      ]
+     ],
+     "confidence": "high"
+    }
+   },
+   "source": "S3 operator layout"
+  },
+  "lerp initial scalar": {
+   "efct": "Lerp Initial Scalar",
+   "groups": [
+    "operators"
+   ],
+   "variants": {
+    "operators": {
+     "defaultHex": "000000000000803f030000000000803f",
+     "fields": [
+      [
+       "start time",
+       3,
+       "f",
+       0,
+       0.0
+      ],
+      [
+       "end time",
+       3,
+       "f",
+       4,
+       1.0
+      ],
+      [
+       "output field",
+       2,
+       "i",
+       8,
+       3
+      ],
+      [
+       "value to lerp to",
+       3,
+       "f",
+       12,
+       1.0
+      ]
+     ],
+     "confidence": "high"
+    }
+   },
+   "source": "S3 operator layout"
+  },
+  "lifespan decay": {
+   "efct": "Lifespan Decay",
+   "groups": [
+    "operators"
+   ],
+   "variants": {
+    "operators": {
+     "defaultHex": "00",
+     "fields": [],
+     "confidence": "high"
+    }
+   },
+   "source": "S3 operator layout"
+  },
+  "lifespan minimum alpha decay": {
+   "efct": "Lifespan Minimum Alpha Decay",
+   "groups": [
+    "operators"
+   ],
+   "variants": {
+    "operators": {
+     "defaultHex": "00000000",
+     "fields": [
+      [
+       "minimum alpha",
+       3,
+       "f",
+       0,
+       0.0
+      ]
+     ],
+     "confidence": "high"
+    }
+   },
+   "source": "S3 operator layout"
+  },
+  "lifespan minimum radius decay": {
+   "efct": "Lifespan Minimum Radius Decay",
+   "groups": [
+    "operators"
+   ],
+   "variants": {
+    "operators": {
+     "defaultHex": "0000803f",
+     "fields": [
+      [
+       "minimum radius",
+       3,
+       "f",
+       0,
+       1.0
+      ]
+     ],
+     "confidence": "high"
+    }
+   },
+   "source": "S3 operator layout"
+  },
+  "lifespan minimum velocity decay": {
+   "efct": "Lifespan Minimum Velocity Decay",
+   "groups": [
+    "operators"
+   ],
+   "variants": {
+    "operators": {
+     "defaultHex": "0000803f",
+     "fields": [
+      [
+       "minimum velocity",
+       3,
+       "f",
+       0,
+       1.0
+      ]
+     ],
+     "confidence": "high"
+    }
+   },
+   "source": "S3 operator layout"
+  },
+  "lifetime from sequence": {
+   "efct": "Lifetime From Sequence",
+   "groups": [
+    "initializers"
+   ],
+   "variants": {
+    "initializers": {
+     "defaultHex": "0000f041",
+     "fields": [
+      [
+       "Frames Per Second",
+       3,
+       "f",
+       0,
+       30.0
+      ]
+     ],
+     "confidence": "high"
+    }
+   },
+   "source": "S3 operator layout"
+  },
+  "lifetime pre-age noise": {
+   "efct": "Lifetime Pre-Age Noise",
+   "groups": [
+    "initializers"
+   ],
+   "variants": {
+    "initializers": {
+     "defaultHex": "0000000000000000000000000000803f0000803f0000803f000000000000000000000000",
+     "fields": [
+      [
+       "absolute value",
+       4,
+       "B",
+       0,
+       false
+      ],
+      [
+       "invert absolute value",
+       4,
+       "B",
+       1,
+       false
+      ],
+      [
+       "time noise coordinate offset",
+       3,
+       "f",
+       4,
+       0.0
+      ],
+      [
+       "start age minimum",
+       3,
+       "f",
+       8,
+       0.0
+      ],
+      [
+       "start age maximum",
+       3,
+       "f",
+       12,
+       1.0
+      ],
+      [
+       "time coordinate scale",
+       3,
+       "f",
+       16,
+       1.0
+      ],
+      [
+       "spatial coordinate scale",
+       3,
+       "f",
+       20,
+       1.0
+      ],
+      [
+       "spatial coordinate offset",
+       10,
+       "3f",
+       24,
+       [
+        0.0,
+        0.0,
+        0.0
+       ]
+      ]
+     ],
+     "confidence": "high"
+    }
+   },
+   "source": "S3 operator layout"
+  },
+  "lifetime random": {
+   "efct": "Lifetime Random",
+   "groups": [
+    "initializers"
+   ],
+   "variants": {
+    "initializers": {
+     "defaultHex": "00000000000000000000803f",
+     "fields": [
+      [
+       "lifetime_min",
+       3,
+       "f",
+       0,
+       0.0
+      ],
+      [
+       "lifetime_max",
+       3,
+       "f",
+       4,
+       0.0
+      ],
+      [
+       "lifetime_random_exponent",
+       3,
+       "f",
+       8,
+       1.0
+      ]
+     ],
+     "confidence": "high"
+    }
+   },
+   "source": "S3 operator layout"
+  },
+  "lifetime from time to impact": {
+   "efct": "Lifetime from Time to Impact",
+   "groups": [
+    "initializers"
+   ],
+   "variants": {
+    "initializers": {
+     "defaultHex": "0000803f0000803f0000803f00000000000080440000804200000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000001000000",
+     "fields": [
+      [
+       "component scale",
+       10,
+       "3f",
+       0,
+       [
+        1.0,
+        1.0,
+        1.0
+       ]
+      ],
+      [
+       "trace offset",
+       3,
+       "f",
+       12,
+       0.0
+      ],
+      [
+       "maximum trace length",
+       3,
+       "f",
+       16,
+       1024.0
+      ],
+      [
+       "trace recycle tolerance",
+       3,
+       "f",
+       20,
+       64.0
+      ],
+      [
+       "collision group",
+       5,
+       "128s",
+       36,
+       ""
+      ],
+      [
+       "collide with water",
+       4,
+       "B",
+       168,
+       true
+      ]
+     ],
+     "confidence": "medium"
+    }
+   },
+   "source": "S3 operator layout"
+  },
+  "move particles between 2 control points": {
+   "efct": "Move Particles Between 2 Control Points",
+   "groups": [
+    "initializers"
+   ],
+   "variants": {
+    "initializers": {
+     "defaultHex": "0000803f0000803f0000000000000000000000000100000000000000",
+     "fields": [
+      [
+       "minimum speed",
+       3,
+       "f",
+       0,
+       1.0
+      ],
+      [
+       "maximum speed",
+       3,
+       "f",
+       4,
+       1.0
+      ],
+      [
+       "end spread",
+       3,
+       "f",
+       8,
+       0.0
+      ],
+      [
+       "start offset",
+       3,
+       "f",
+       12,
+       0.0
+      ],
+      [
+       "end offset",
+       3,
+       "f",
+       16,
+       0.0
+      ],
+      [
+       "end control point",
+       2,
+       "i",
+       20,
+       1
+      ],
+      [
+       "bias lifetime by trail length",
+       4,
+       "B",
+       24,
+       false
+      ]
+     ],
+     "confidence": "high"
+    }
+   },
+   "source": "S3 operator layout"
+  },
+  "movement basic": {
+   "efct": "Movement Basic",
+   "groups": [
+    "operators"
+   ],
+   "variants": {
+    "operators": {
+     "defaultHex": "0000000000000000000000000000000003000000",
+     "fields": [
+      [
+       "gravity",
+       10,
+       "3f",
+       0,
+       [
+        0.0,
+        0.0,
+        0.0
+       ]
+      ],
+      [
+       "drag",
+       3,
+       "f",
+       12,
+       0.0
+      ],
+      [
+       "max constraint passes",
+       2,
+       "i",
+       16,
+       3
+      ]
+     ],
+     "confidence": "high"
+    }
+   },
+   "source": "S3 operator layout"
+  },
+  "movement dampen relative to control point": {
+   "efct": "Movement Dampen Relative to Control Point",
+   "groups": [
+    "operators"
+   ],
+   "variants": {
+    "operators": {
+     "defaultHex": "000000000000c8420000803f",
+     "fields": [
+      [
+       "control_point_number",
+       2,
+       "i",
+       0,
+       0
+      ],
+      [
+       "falloff range",
+       3,
+       "f",
+       4,
+       100.0
+      ],
+      [
+       "dampen scale",
+       3,
+       "f",
+       8,
+       1.0
+      ]
+     ],
+     "confidence": "high"
+    }
+   },
+   "source": "S3 operator layout"
+  },
+  "movement lag compensation": {
+   "efct": "Movement Lag Compensation",
+   "groups": [
+    "operators"
+   ],
+   "variants": {
+    "operators": {
+     "defaultHex": "ffffffffffffffffffffffff00000000",
+     "fields": [
+      [
+       "desired velocity CP",
+       2,
+       "i",
+       0,
+       -1
+      ],
+      [
+       "desired velocity CP field",
+       2,
+       "i",
+       4,
+       -1
+      ],
+      [
+       "latency CP",
+       2,
+       "i",
+       8,
+       -1
+      ],
+      [
+       "latency CP field",
+       2,
+       "i",
+       12,
+       0
+      ]
+     ],
+     "confidence": "high"
+    }
+   },
+   "source": "S3 operator layout"
+  },
+  "movement lock to bone": {
+   "efct": "Movement Lock to Bone",
+   "groups": [
+    "operators"
+   ],
+   "variants": {
+    "operators": {
+     "defaultHex": "0000000000000000000000006566666563747300000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000",
+     "fields": [
+      [
+       "control_point_number",
+       2,
+       "i",
+       0,
+       0
+      ],
+      [
+       "lifetime fade start",
+       3,
+       "f",
+       4,
+       0.0
+      ],
+      [
+       "lifetime fade end",
+       3,
+       "f",
+       8,
+       0.0
+      ],
+      [
+       "hitbox set",
+       5,
+       "128s",
+       12,
+       "effects"
+      ]
+     ],
+     "confidence": "high"
+    }
+   },
+   "source": "S3 operator layout"
+  },
+  "movement lock to control point": {
+   "efct": "Movement Lock to Control Point",
+   "groups": [
+    "operators"
+   ],
+   "variants": {
+    "operators": {
+     "defaultHex": "000000000000803f0000803f0000803f0000803f0000803f0000803f0000000000000000",
+     "fields": [
+      [
+       "control_point_number",
+       2,
+       "i",
+       0,
+       0
+      ],
+      [
+       "start_fadeout_min",
+       3,
+       "f",
+       4,
+       1.0
+      ],
+      [
+       "start_fadeout_max",
+       3,
+       "f",
+       8,
+       1.0
+      ],
+      [
+       "start_fadeout_exponent",
+       3,
+       "f",
+       12,
+       1.0
+      ],
+      [
+       "end_fadeout_min",
+       3,
+       "f",
+       16,
+       1.0
+      ],
+      [
+       "end_fadeout_max",
+       3,
+       "f",
+       20,
+       1.0
+      ],
+      [
+       "end_fadeout_exponent",
+       3,
+       "f",
+       24,
+       1.0
+      ],
+      [
+       "distance fade range",
+       3,
+       "f",
+       28,
+       0.0
+      ],
+      [
+       "lock rotation",
+       4,
+       "B",
+       32,
+       false
+      ]
+     ],
+     "confidence": "medium"
+    }
+   },
+   "source": "S3 operator layout"
+  },
+  "movement maintain position along path": {
+   "efct": "Movement Maintain Position Along Path",
+   "groups": [
+    "operators"
+   ],
+   "variants": {
+    "operators": {
+     "defaultHex": "00000000000000000000000000000000000000000000003f0000c842010000000000803f0000000000000000",
+     "fields": [
+      [
+       "maximum distance",
+       3,
+       "f",
+       0,
+       0.0
+      ],
+      [
+       "bulge",
+       3,
+       "f",
+       4,
+       0.0
+      ],
+      [
+       "start control point number",
+       2,
+       "i",
+       8,
+       0
+      ],
+      [
+       "end control point number",
+       2,
+       "i",
+       12,
+       0
+      ],
+      [
+       "bulge control 0=random 1=orientation of start pnt 2=orientation of end point",
+       2,
+       "i",
+       16,
+       0
+      ],
+      [
+       "mid point position",
+       3,
+       "f",
+       20,
+       0.5
+      ],
+      [
+       "particles to map from start to end",
+       3,
+       "f",
+       24,
+       100.0
+      ],
+      [
+       "restart behavior (0 = bounce, 1 = loop )",
+       4,
+       "B",
+       28,
+       true
+      ],
+      [
+       "cohesion strength",
+       3,
+       "f",
+       32,
+       1.0
+      ],
+      [
+       "use existing particle count",
+       4,
+       "B",
+       36,
+       false
+      ],
+      [
+       "control point movement tolerance",
+       3,
+       "f",
+       40,
+       0.0
+      ]
+     ],
+     "confidence": "high"
+    }
+   },
+   "source": "S3 operator layout"
+  },
+  "movement match particle velocities": {
+   "efct": "Movement Match Particle Velocities",
+   "groups": [
+    "operators"
+   ],
+   "variants": {
+    "operators": {
+     "defaultHex": "0000803e0000803effffffff",
+     "fields": [
+      [
+       "direction matching strength",
+       3,
+       "f",
+       0,
+       0.25
+      ],
+      [
+       "speed matching strength",
+       3,
+       "f",
+       4,
+       0.25
+      ],
+      [
+       "control point to broadcast speed and direction to",
+       2,
+       "i",
+       8,
+       -1
+      ]
+     ],
+     "confidence": "high"
+    }
+   },
+   "source": "S3 operator layout"
+  },
+  "movement max velocity": {
+   "efct": "Movement Max Velocity",
+   "groups": [
+    "operators"
+   ],
+   "variants": {
+    "operators": {
+     "defaultHex": "00000000ffffffff00000000",
+     "fields": [
+      [
+       "Maximum Velocity",
+       3,
+       "f",
+       0,
+       0.0
+      ],
+      [
+       "Override Max Velocity from this CP",
+       2,
+       "i",
+       4,
+       -1
+      ],
+      [
+       "Override CP field",
+       2,
+       "i",
+       8,
+       0
+      ]
+     ],
+     "confidence": "high"
+    }
+   },
+   "source": "S3 operator layout"
+  },
+  "movement place on ground": {
+   "efct": "Movement Place On Ground",
+   "groups": [
+    "operators"
+   ],
+   "variants": {
+    "operators": {
+     "defaultHex": "000000000000000000000043000080420000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000ffffffffffffffff0000004200000000ffffffff",
+     "fields": [
+      [
+       "offset",
+       3,
+       "f",
+       0,
+       0.0
+      ],
+      [
+       "kill on no collision",
+       4,
+       "B",
+       4,
+       false
+      ],
+      [
+       "include water",
+       4,
+       "B",
+       5,
+       false
+      ],
+      [
+       "max trace length",
+       3,
+       "f",
+       8,
+       128.0
+      ],
+      [
+       "trace offset",
+       3,
+       "f",
+       12,
+       64.0
+      ],
+      [
+       "collision group",
+       5,
+       "128s",
+       16,
+       ""
+      ],
+      [
+       "reference CP 1",
+       2,
+       "i",
+       144,
+       -1
+      ],
+      [
+       "reference CP 2",
+       2,
+       "i",
+       148,
+       -1
+      ],
+      [
+       "CP movement distance tolerance",
+       3,
+       "f",
+       152,
+       32.0
+      ],
+      [
+       "interpolation rate",
+       3,
+       "f",
+       156,
+       0.0
+      ],
+      [
+       "interploation distance tolerance cp",
+       2,
+       "i",
+       160,
+       -1
+      ]
+     ],
+     "confidence": "medium"
+    }
+   },
+   "source": "S3 operator layout"
+  },
+  "movement rotate particle around axis": {
+   "efct": "Movement Rotate Particle Around Axis",
+   "groups": [
+    "operators"
+   ],
+   "variants": {
+    "operators": {
+     "defaultHex": "00000000000000000000803f000034430000000000000000",
+     "fields": [
+      [
+       "Rotation Axis",
+       10,
+       "3f",
+       0,
+       [
+        0.0,
+        0.0,
+        1.0
+       ]
+      ],
+      [
+       "Rotation Rate",
+       3,
+       "f",
+       12,
+       180.0
+      ],
+      [
+       "Control Point",
+       2,
+       "i",
+       16,
+       0
+      ],
+      [
+       "Use Local Space",
+       4,
+       "B",
+       20,
+       false
+      ]
+     ],
+     "confidence": "high"
+    }
+   },
+   "source": "S3 operator layout"
+  },
+  "noise scalar": {
+   "efct": "Noise Scalar",
+   "groups": [
+    "operators"
+   ],
+   "variants": {
+    "operators": {
+     "defaultHex": "0000000000000000000000000000000003000000000000000000803f00000000",
+     "fields": [
+      [
+       "output field",
+       2,
+       "i",
+       16,
+       3
+      ],
+      [
+       "output minimum",
+       3,
+       "f",
+       20,
+       0.0
+      ],
+      [
+       "output maximum",
+       3,
+       "f",
+       24,
+       1.0
+      ],
+      [
+       "additive",
+       4,
+       "B",
+       28,
+       false
+      ]
+     ],
+     "confidence": "high"
+    }
+   },
+   "source": "S3 operator layout"
+  },
+  "noise vector": {
+   "efct": "Noise Vector",
+   "groups": [
+    "operators"
+   ],
+   "variants": {
+    "operators": {
+     "defaultHex": "00000000000000000000000000000000060000000000000000000000000000000000803f0000803f0000803f00000000",
+     "fields": [
+      [
+       "output field",
+       2,
+       "i",
+       16,
+       6
+      ],
+      [
+       "output minimum",
+       10,
+       "3f",
+       20,
+       [
+        0.0,
+        0.0,
+        0.0
+       ]
+      ],
+      [
+       "output maximum",
+       10,
+       "3f",
+       32,
+       [
+        1.0,
+        1.0,
+        1.0
+       ]
+      ],
+      [
+       "additive",
+       4,
+       "B",
+       44,
+       false
+      ]
+     ],
+     "confidence": "medium"
+    }
+   },
+   "source": "S3 operator layout"
+  },
+  "normal align to cp": {
+   "efct": "Normal Align to CP",
+   "groups": [
+    "initializers"
+   ],
+   "variants": {
+    "initializers": {
+     "defaultHex": "00000000000000000000000000000000000000000000000000000000",
+     "fields": [
+      [
+       "control_point_number",
+       2,
+       "i",
+       0,
+       0
+      ]
+     ],
+     "confidence": "medium"
+    }
+   },
+   "source": "S3 operator layout"
+  },
+  "normal lock to control point": {
+   "efct": "Normal Lock to Control Point",
+   "groups": [
+    "operators"
+   ],
+   "variants": {
+    "operators": {
+     "defaultHex": "00000000",
+     "fields": [
+      [
+       "control_point_number",
+       2,
+       "i",
+       0,
+       0
+      ]
+     ],
+     "confidence": "medium"
+    }
+   },
+   "source": "S3 operator layout"
+  },
+  "normal modify offset random": {
+   "efct": "Normal Modify Offset Random",
+   "groups": [
+    "initializers"
+   ],
+   "variants": {
+    "initializers": {
+     "defaultHex": "0000000000000000000000000000000000000000000000000000000000000000",
+     "fields": [
+      [
+       "offset min",
+       10,
+       "3f",
+       0,
+       [
+        0.0,
+        0.0,
+        0.0
+       ]
+      ],
+      [
+       "offset max",
+       10,
+       "3f",
+       12,
+       [
+        0.0,
+        0.0,
+        0.0
+       ]
+      ],
+      [
+       "control point number",
+       2,
+       "i",
+       24,
+       0
+      ],
+      [
+       "offset in local space 0/1",
+       4,
+       "B",
+       28,
+       false
+      ],
+      [
+       "normalize output 0/1",
+       4,
+       "B",
+       30,
+       false
+      ]
+     ],
+     "confidence": "high"
+    }
+   },
+   "source": "S3 operator layout"
+  },
+  "orient toward player": {
+   "efct": "Orient Toward Player",
+   "groups": [
+    "operators"
+   ],
+   "variants": {
+    "operators": {
+     "defaultHex": "0000000000000000",
+     "fields": [
+      [
+       "control point",
+       2,
+       "i",
+       0,
+       0
+      ],
+      [
+       "ignore Z / flatten to horizontal",
+       4,
+       "B",
+       4,
+       false
+      ]
+     ],
+     "confidence": "medium"
+    }
+   },
+   "source": "S3 operator layout"
+  },
+  "oscillate scalar": {
+   "efct": "Oscillate Scalar",
+   "groups": [
+    "operators"
+   ],
+   "variants": {
+    "operators": {
+     "defaultHex": "0700000000000000000000000000803f0000803f0100000000000000000000000000803f0000803f01000000000000400000003f",
+     "fields": [
+      [
+       "oscillation field",
+       2,
+       "i",
+       0,
+       7
+      ],
+      [
+       "oscillation rate min",
+       3,
+       "f",
+       4,
+       0.0
+      ],
+      [
+       "oscillation rate max",
+       3,
+       "f",
+       8,
+       0.0
+      ],
+      [
+       "oscillation frequency min",
+       3,
+       "f",
+       12,
+       1.0
+      ],
+      [
+       "oscillation frequency max",
+       3,
+       "f",
+       16,
+       1.0
+      ],
+      [
+       "proportional 0/1",
+       4,
+       "B",
+       20,
+       true
+      ],
+      [
+       "start time min",
+       3,
+       "f",
+       24,
+       0.0
+      ],
+      [
+       "start time max",
+       3,
+       "f",
+       28,
+       0.0
+      ],
+      [
+       "end time min",
+       3,
+       "f",
+       32,
+       1.0
+      ],
+      [
+       "end time max",
+       3,
+       "f",
+       36,
+       1.0
+      ],
+      [
+       "start/end proportional",
+       4,
+       "B",
+       40,
+       true
+      ],
+      [
+       "oscillation multiplier",
+       3,
+       "f",
+       44,
+       2.0
+      ],
+      [
+       "oscillation start phase",
+       3,
+       "f",
+       48,
+       0.5
+      ]
+     ],
+     "confidence": "high"
+    }
+   },
+   "source": "S3 operator layout"
+  },
+  "oscillate scalar simple": {
+   "efct": "Oscillate Scalar Simple",
+   "groups": [
+    "operators"
+   ],
+   "variants": {
+    "operators": {
+     "defaultHex": "07000000000000000000803f000000400000003f",
+     "fields": [
+      [
+       "oscillation field",
+       2,
+       "i",
+       0,
+       7
+      ],
+      [
+       "oscillation rate",
+       3,
+       "f",
+       4,
+       0.0
+      ],
+      [
+       "oscillation frequency",
+       3,
+       "f",
+       8,
+       1.0
+      ],
+      [
+       "oscillation multiplier",
+       3,
+       "f",
+       12,
+       2.0
+      ],
+      [
+       "oscillation start phase",
+       3,
+       "f",
+       16,
+       0.5
+      ]
+     ],
+     "confidence": "high"
+    }
+   },
+   "source": "S3 operator layout"
+  },
+  "oscillate vector": {
+   "efct": "Oscillate Vector",
+   "groups": [
+    "operators"
+   ],
+   "variants": {
+    "operators": {
+     "defaultHex": "000000000000000000000000000000000000000000000000000000000000803f0000803f0000803f0000803f0000803f0000803f0100000000000000000000000000803f0000803f01000000000000400000003f",
+     "fields": [
+      [
+       "oscillation field",
+       2,
+       "i",
+       0,
+       0
+      ],
+      [
+       "oscillation rate min",
+       10,
+       "3f",
+       4,
+       [
+        0.0,
+        0.0,
+        0.0
+       ]
+      ],
+      [
+       "oscillation rate max",
+       10,
+       "3f",
+       16,
+       [
+        0.0,
+        0.0,
+        0.0
+       ]
+      ],
+      [
+       "oscillation frequency min",
+       10,
+       "3f",
+       28,
+       [
+        1.0,
+        1.0,
+        1.0
+       ]
+      ],
+      [
+       "oscillation frequency max",
+       10,
+       "3f",
+       40,
+       [
+        1.0,
+        1.0,
+        1.0
+       ]
+      ],
+      [
+       "proportional 0/1",
+       4,
+       "B",
+       52,
+       true
+      ],
+      [
+       "start time min",
+       3,
+       "f",
+       56,
+       0.0
+      ],
+      [
+       "start time max",
+       3,
+       "f",
+       60,
+       0.0
+      ],
+      [
+       "end time min",
+       3,
+       "f",
+       64,
+       1.0
+      ],
+      [
+       "end time max",
+       3,
+       "f",
+       68,
+       1.0
+      ],
+      [
+       "start/end proportional",
+       4,
+       "B",
+       72,
+       true
+      ],
+      [
+       "oscillation multiplier",
+       3,
+       "f",
+       76,
+       2.0
+      ],
+      [
+       "oscillation start phase",
+       3,
+       "f",
+       80,
+       0.5
+      ]
+     ],
+     "confidence": "medium"
+    }
+   },
+   "source": "S3 operator layout"
+  },
+  "oscillate vector simple": {
+   "efct": "Oscillate Vector Simple",
+   "groups": [
+    "operators"
+   ],
+   "variants": {
+    "operators": {
+     "defaultHex": "000000000000000000000000000000000000803f0000803f0000803f000000400000003f",
+     "fields": [
+      [
+       "oscillation field",
+       2,
+       "i",
+       0,
+       0
+      ],
+      [
+       "oscillation rate",
+       10,
+       "3f",
+       4,
+       [
+        0.0,
+        0.0,
+        0.0
+       ]
+      ],
+      [
+       "oscillation frequency",
+       10,
+       "3f",
+       16,
+       [
+        1.0,
+        1.0,
+        1.0
+       ]
+      ],
+      [
+       "oscillation multiplier",
+       3,
+       "f",
+       28,
+       2.0
+      ],
+      [
+       "oscillation start phase",
+       3,
+       "f",
+       32,
+       0.5
+      ]
+     ],
+     "confidence": "medium"
+    }
+   },
+   "source": "S3 operator layout"
+  },
+  "position along epitrochoid": {
+   "efct": "Position Along Epitrochoid",
+   "groups": [
+    "initializers"
+   ],
+   "variants": {
+    "initializers": {
+     "defaultHex": "000000000100000000000000ffffffff0000803f00000000000000000000000000000000",
+     "fields": [
+      [
+       "first dimension",
+       2,
+       "i",
+       0,
+       0
+      ],
+      [
+       "second dimension",
+       2,
+       "i",
+       4,
+       1
+      ],
+      [
+       "control point number",
+       2,
+       "i",
+       8,
+       0
+      ],
+      [
+       "scale from conrol point",
+       2,
+       "i",
+       12,
+       -1
+      ],
+      [
+       "particle density",
+       3,
+       "f",
+       16,
+       1.0
+      ],
+      [
+       "point offset",
+       3,
+       "f",
+       20,
+       0.0
+      ],
+      [
+       "radius 1",
+       3,
+       "f",
+       24,
+       0.0
+      ],
+      [
+       "radius 2",
+       3,
+       "f",
+       28,
+       0.0
+      ],
+      [
+       "use particle count instead of creation time",
+       4,
+       "B",
+       32,
+       false
+      ],
+      [
+       "local space",
+       4,
+       "B",
+       33,
+       false
+      ],
+      [
+       "offset from existing position",
+       4,
+       "B",
+       34,
+       false
+      ]
+     ],
+     "confidence": "medium"
+    }
+   },
+   "source": "S3 operator layout"
+  },
+  "position along path random": {
+   "efct": "Position Along Path Random",
+   "groups": [
+    "initializers"
+   ],
+   "variants": {
+    "initializers": {
+     "defaultHex": "00000000000000000000000000000000000000000000003f00000000",
+     "fields": [
+      [
+       "maximum distance",
+       3,
+       "f",
+       0,
+       0.0
+      ],
+      [
+       "start control point number",
+       2,
+       "i",
+       4,
+       0
+      ],
+      [
+       "end control point number",
+       2,
+       "i",
+       8,
+       0
+      ],
+      [
+       "bulge control 0=random 1=orientation of start pnt 2=orientation of end point",
+       2,
+       "i",
+       12,
+       0
+      ],
+      [
+       "bulge",
+       3,
+       "f",
+       16,
+       0.0
+      ],
+      [
+       "mid point position",
+       3,
+       "f",
+       20,
+       0.5
+      ],
+      [
+       "randomly select sequential CP pairs between start and end",
+       4,
+       "B",
+       24,
+       false
+      ]
+     ],
+     "confidence": "high"
+    }
+   },
+   "source": "S3 operator layout"
+  },
+  "position along path sequential": {
+   "efct": "Position Along Path Sequential",
+   "groups": [
+    "initializers"
+   ],
+   "variants": {
+    "initializers": {
+     "defaultHex": "000000000000000000000000000000000000003f000000000000c8420001000000000000",
+     "fields": [
+      [
+       "start control point number",
+       2,
+       "i",
+       0,
+       0
+      ],
+      [
+       "end control point number",
+       2,
+       "i",
+       4,
+       0
+      ],
+      [
+       "bulge control 0=random 1=orientation of start pnt 2=orientation of end point",
+       2,
+       "i",
+       8,
+       0
+      ],
+      [
+       "bulge",
+       3,
+       "f",
+       12,
+       0.0
+      ],
+      [
+       "mid point position",
+       3,
+       "f",
+       16,
+       0.5
+      ],
+      [
+       "maximum distance",
+       3,
+       "f",
+       20,
+       0.0
+      ],
+      [
+       "particles to map from start to end",
+       3,
+       "f",
+       24,
+       100.0
+      ],
+      [
+       "use existing particle count",
+       4,
+       "B",
+       28,
+       false
+      ],
+      [
+       "restart behavior (0 = bounce, 1 = loop )",
+       4,
+       "B",
+       29,
+       true
+      ],
+      [
+       "Use sequential CP pairs between start and end point",
+       4,
+       "B",
+       30,
+       false
+      ],
+      [
+       "Save Offset",
+       4,
+       "B",
+       31,
+       false
+      ]
+     ],
+     "confidence": "high"
+    }
+   },
+   "source": "S3 operator layout"
+  },
+  "position along ring": {
+   "efct": "Position Along Ring",
+   "groups": [
+    "initializers"
+   ],
+   "variants": {
+    "initializers": {
+     "defaultHex": "000000000000000000000000000000000000000000000000000000000000000000000000000080bf01000000ffffffffffffffff000080bf000080bf",
+     "fields": [
+      [
+       "control point number",
+       2,
+       "i",
+       0,
+       0
+      ],
+      [
+       "initial radius",
+       3,
+       "f",
+       4,
+       0.0
+      ],
+      [
+       "thickness",
+       3,
+       "f",
+       8,
+       0.0
+      ],
+      [
+       "min initial speed",
+       3,
+       "f",
+       12,
+       0.0
+      ],
+      [
+       "max initial speed",
+       3,
+       "f",
+       16,
+       0.0
+      ],
+      [
+       "yaw",
+       3,
+       "f",
+       20,
+       0.0
+      ],
+      [
+       "roll",
+       3,
+       "f",
+       24,
+       0.0
+      ],
+      [
+       "pitch",
+       3,
+       "f",
+       28,
+       0.0
+      ],
+      [
+       "even distribution",
+       4,
+       "B",
+       32,
+       false
+      ],
+      [
+       "even distribution count",
+       3,
+       "f",
+       36,
+       -1.0
+      ],
+      [
+       "XY velocity only",
+       4,
+       "B",
+       40,
+       true
+      ],
+      [
+       "scale CP",
+       2,
+       "i",
+       44,
+       -1
+      ],
+      [
+       "angle scale CP",
+       2,
+       "i",
+       48,
+       -1
+      ],
+      [
+       "start angle",
+       3,
+       "f",
+       52,
+       -1.0
+      ],
+      [
+       "end angle",
+       3,
+       "f",
+       56,
+       -1.0
+      ]
+     ],
+     "confidence": "medium"
+    }
+   },
+   "source": "S3 operator layout"
+  },
+  "position from parent particles": {
+   "efct": "Position From Parent Particles",
+   "groups": [
+    "initializers"
+   ],
+   "variants": {
+    "initializers": {
+     "defaultHex": "000000000000000001000000",
+     "fields": [
+      [
+       "Inherited Velocity Scale",
+       3,
+       "f",
+       0,
+       0.0
+      ],
+      [
+       "Random Parent Particle Distribution",
+       4,
+       "B",
+       4,
+       false
+      ],
+      [
+       "Particle Increment Amount",
+       2,
+       "i",
+       8,
+       1
+      ]
+     ],
+     "confidence": "high"
+    }
+   },
+   "source": "S3 operator layout"
+  },
+  "position modify offset random": {
+   "efct": "Position Modify Offset Random",
+   "groups": [
+    "initializers"
+   ],
+   "variants": {
+    "initializers": {
+     "defaultHex": "0000000000000000000000000000000000000000000000000000000000000000",
+     "fields": [
+      [
+       "offset min",
+       10,
+       "3f",
+       0,
+       [
+        0.0,
+        0.0,
+        0.0
+       ]
+      ],
+      [
+       "offset max",
+       10,
+       "3f",
+       12,
+       [
+        0.0,
+        0.0,
+        0.0
+       ]
+      ],
+      [
+       "control_point_number",
+       2,
+       "i",
+       24,
+       0
+      ],
+      [
+       "offset in local space 0/1",
+       4,
+       "B",
+       28,
+       false
+      ],
+      [
+       "offset proportional to radius 0/1",
+       4,
+       "B",
+       29,
+       false
+      ]
+     ],
+     "confidence": "high"
+    }
+   },
+   "source": "S3 operator layout"
+  },
+  "position modify place on ground": {
+   "efct": "Position Modify Place On Ground",
+   "groups": [
+    "initializers"
+   ],
+   "variants": {
+    "initializers": {
+     "defaultHex": "00000000000000430000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000",
+     "fields": [
+      [
+       "offset",
+       3,
+       "f",
+       0,
+       0.0
+      ],
+      [
+       "max trace length",
+       3,
+       "f",
+       4,
+       128.0
+      ],
+      [
+       "collision group",
+       5,
+       "128s",
+       8,
+       ""
+      ],
+      [
+       "kill on no collision",
+       4,
+       "B",
+       144,
+       false
+      ],
+      [
+       "include water",
+       4,
+       "B",
+       145,
+       false
+      ],
+      [
+       "set normal",
+       4,
+       "B",
+       146,
+       false
+      ]
+     ],
+     "confidence": "high"
+    }
+   },
+   "source": "S3 operator layout"
+  },
+  "position modify warp random": {
+   "efct": "Position Modify Warp Random",
+   "groups": [
+    "initializers"
+   ],
+   "variants": {
+    "initializers": {
+     "defaultHex": "0000803f0000803f0000803f0000803f0000803f0000803f00000000000000000000000000000000",
+     "fields": [
+      [
+       "warp min",
+       10,
+       "3f",
+       0,
+       [
+        1.0,
+        1.0,
+        1.0
+       ]
+      ],
+      [
+       "warp max",
+       10,
+       "3f",
+       12,
+       [
+        1.0,
+        1.0,
+        1.0
+       ]
+      ],
+      [
+       "control point number",
+       2,
+       "i",
+       24,
+       0
+      ],
+      [
+       "warp transition time (treats min/max as start/end sizes)",
+       3,
+       "f",
+       28,
+       0.0
+      ],
+      [
+       "warp transition start time",
+       3,
+       "f",
+       32,
+       0.0
+      ],
+      [
+       "reverse warp (0/1)",
+       4,
+       "B",
+       36,
+       false
+      ],
+      [
+       "use particle count instead of time",
+       4,
+       "B",
+       37,
+       false
+      ]
+     ],
+     "confidence": "high"
+    }
+   },
+   "source": "S3 operator layout"
+  },
+  "position within box random": {
+   "efct": "Position Within Box Random",
+   "groups": [
+    "initializers"
+   ],
+   "variants": {
+    "initializers": {
+     "defaultHex": "0000000000000000000000000000000000000000000000000000000000000000",
+     "fields": [
+      [
+       "min",
+       10,
+       "3f",
+       0,
+       [
+        0.0,
+        0.0,
+        0.0
+       ]
+      ],
+      [
+       "max",
+       10,
+       "3f",
+       12,
+       [
+        0.0,
+        0.0,
+        0.0
+       ]
+      ],
+      [
+       "control point number",
+       2,
+       "i",
+       24,
+       0
+      ],
+      [
+       "use local space",
+       4,
+       "B",
+       28,
+       false
+      ]
+     ],
+     "confidence": "high"
+    }
+   },
+   "source": "S3 operator layout"
+  },
+  "position within sphere random": {
+   "efct": "Position Within Sphere Random",
+   "groups": [
+    "initializers"
+   ],
+   "variants": {
+    "initializers": {
+     "defaultHex": "00000000000000000000803f0000803f0000803f00000000000000000000000000000000ffffffff00000000000000000000803f0000000000000000000000000000000000000000000000000000000000000000",
+     "fields": [
+      [
+       "distance_min",
+       3,
+       "f",
+       0,
+       0.0
+      ],
+      [
+       "distance_max",
+       3,
+       "f",
+       4,
+       0.0
+      ],
+      [
+       "distance_bias",
+       10,
+       "3f",
+       8,
+       [
+        1.0,
+        1.0,
+        1.0
+       ]
+      ],
+      [
+       "distance_bias_absolute_value",
+       10,
+       "3f",
+       20,
+       [
+        0.0,
+        0.0,
+        0.0
+       ]
+      ],
+      [
+       "control_point_number",
+       2,
+       "i",
+       32,
+       0
+      ],
+      [
+       "scale cp (distance/speed/local speed)",
+       2,
+       "i",
+       36,
+       -1
+      ],
+      [
+       "speed_min",
+       3,
+       "f",
+       40,
+       0.0
+      ],
+      [
+       "speed_max",
+       3,
+       "f",
+       44,
+       0.0
+      ],
+      [
+       "speed_random_exponent",
+       3,
+       "f",
+       48,
+       1.0
+      ],
+      [
+       "bias in local system",
+       4,
+       "B",
+       52,
+       false
+      ],
+      [
+       "randomly distribute to highest supplied Control Point",
+       4,
+       "B",
+       54,
+       false
+      ],
+      [
+       "randomly distribution growth time",
+       3,
+       "f",
+       56,
+       0.0
+      ],
+      [
+       "speed_in_local_coordinate_system_min",
+       10,
+       "3f",
+       60,
+       [
+        0.0,
+        0.0,
+        0.0
+       ]
+      ],
+      [
+       "speed_in_local_coordinate_system_max",
+       10,
+       "3f",
+       72,
+       [
+        0.0,
+        0.0,
+        0.0
+       ]
+      ]
+     ],
+     "confidence": "high"
+    }
+   },
+   "source": "S3 operator layout"
+  },
+  "position from parent cache": {
+   "efct": "Position from Parent Cache",
+   "groups": [
+    "initializers"
+   ],
+   "variants": {
+    "initializers": {
+     "defaultHex": "00000000000000000000000000000000000000000000000000000000",
+     "fields": [
+      [
+       "Local Offset Min",
+       10,
+       "3f",
+       0,
+       [
+        0.0,
+        0.0,
+        0.0
+       ]
+      ],
+      [
+       "Local Offset Max",
+       10,
+       "3f",
+       12,
+       [
+        0.0,
+        0.0,
+        0.0
+       ]
+      ],
+      [
+       "Set Normal",
+       4,
+       "B",
+       25,
+       false
+      ]
+     ],
+     "confidence": "medium"
+    }
+   },
+   "source": "S3 operator layout"
+  },
+  "position on model random": {
+   "efct": "Position on Model Random",
+   "groups": [
+    "initializers"
+   ],
+   "variants": {
+    "initializers": {
+     "defaultHex": "0000000000000000ffffffff000000000000803f0000000000000000000000006566666563747300000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000",
+     "fields": [
+      [
+       "control_point_number",
+       2,
+       "i",
+       0,
+       0
+      ],
+      [
+       "number of tries to be inside model. 0-5",
+       2,
+       "i",
+       4,
+       0
+      ],
+      [
+       "desired hitbox",
+       2,
+       "i",
+       8,
+       -1
+      ],
+      [
+       "use current hitbox",
+       4,
+       "B",
+       12,
+       false
+      ],
+      [
+       "model hitbox scale",
+       3,
+       "f",
+       16,
+       1.0
+      ],
+      [
+       "direction bias",
+       10,
+       "3f",
+       20,
+       [
+        0.0,
+        0.0,
+        0.0
+       ]
+      ],
+      [
+       "hitbox set",
+       5,
+       "128s",
+       32,
+       "effects"
+      ]
+     ],
+     "confidence": "medium"
+    }
+   },
+   "source": "S3 operator layout"
+  },
+  "prevent passing through a plane": {
+   "efct": "Prevent passing through a plane",
+   "groups": [
+    "constraints"
+   ],
+   "variants": {
+    "constraints": {
+     "defaultHex": "0000000000000000000000000000000000000000000000000000803f00000000",
+     "fields": [
+      [
+       "control point number",
+       2,
+       "i",
+       0,
+       0
+      ],
+      [
+       "plane point",
+       10,
+       "3f",
+       4,
+       [
+        0.0,
+        0.0,
+        0.0
+       ]
+      ],
+      [
+       "plane normal",
+       10,
+       "3f",
+       16,
+       [
+        0.0,
+        0.0,
+        1.0
+       ]
+      ],
+      [
+       "global origin",
+       4,
+       "B",
+       28,
+       false
+      ],
+      [
+       "global normal",
+       4,
+       "B",
+       29,
+       false
+      ]
+     ],
+     "confidence": "high"
+    }
+   },
+   "source": "S3 operator layout"
+  },
+  "pull towards control point": {
+   "efct": "Pull towards control point",
+   "groups": [
+    "forces"
+   ],
+   "variants": {
+    "forces": {
+     "defaultHex": "0000c8420000004000000000",
+     "fields": [
+      [
+       "amount of force",
+       3,
+       "f",
+       0,
+       100.0
+      ],
+      [
+       "falloff power",
+       3,
+       "f",
+       4,
+       2.0
+      ],
+      [
+       "control point number",
+       2,
+       "i",
+       8,
+       0
+      ]
+     ],
+     "confidence": "high"
+    }
+   },
+   "source": "S3 operator layout"
+  },
+  "radius random": {
+   "efct": "Radius Random",
+   "groups": [
+    "initializers"
+   ],
+   "variants": {
+    "initializers": {
+     "defaultHex": "0000803f0000803f0000803f000000000000000000000000",
+     "fields": [
+      [
+       "radius_min",
+       3,
+       "f",
+       0,
+       1.0
+      ],
+      [
+       "radius_max",
+       3,
+       "f",
+       4,
+       1.0
+      ],
+      [
+       "radius_random_exponent",
+       3,
+       "f",
+       8,
+       1.0
+      ]
+     ],
+     "confidence": "high"
+    }
+   },
+   "source": "S3 operator layout"
+  },
+  "radius scale": {
+   "efct": "Radius Scale",
+   "groups": [
+    "operators"
+   ],
+   "variants": {
+    "operators": {
+     "defaultHex": "000000000000803f0000803f0000803f000000000000003f",
+     "fields": [
+      [
+       "start_time",
+       3,
+       "f",
+       0,
+       0.0
+      ],
+      [
+       "end_time",
+       3,
+       "f",
+       4,
+       1.0
+      ],
+      [
+       "radius_start_scale",
+       3,
+       "f",
+       8,
+       1.0
+      ],
+      [
+       "radius_end_scale",
+       3,
+       "f",
+       12,
+       1.0
+      ],
+      [
+       "ease_in_and_out",
+       4,
+       "B",
+       16,
+       false
+      ],
+      [
+       "scale_bias",
+       3,
+       "f",
+       20,
+       0.5
+      ]
+     ],
+     "confidence": "high"
+    }
+   },
+   "source": "S3 operator layout"
+  },
+  "ramp scalar linear random": {
+   "efct": "Ramp Scalar Linear Random",
+   "groups": [
+    "operators"
+   ],
+   "variants": {
+    "operators": {
+     "defaultHex": "03000000000000000000000000000000000000000000803f0000803f01000000",
+     "fields": [
+      [
+       "ramp field",
+       2,
+       "i",
+       0,
+       3
+      ],
+      [
+       "ramp rate min",
+       3,
+       "f",
+       4,
+       0.0
+      ],
+      [
+       "ramp rate max",
+       3,
+       "f",
+       8,
+       0.0
+      ],
+      [
+       "start time min",
+       3,
+       "f",
+       12,
+       0.0
+      ],
+      [
+       "start time max",
+       3,
+       "f",
+       16,
+       0.0
+      ],
+      [
+       "end time min",
+       3,
+       "f",
+       20,
+       1.0
+      ],
+      [
+       "end time max",
+       3,
+       "f",
+       24,
+       1.0
+      ],
+      [
+       "start/end proportional",
+       4,
+       "B",
+       28,
+       true
+      ]
+     ],
+     "confidence": "high"
+    }
+   },
+   "source": "S3 operator layout"
+  },
+  "ramp scalar linear simple": {
+   "efct": "Ramp Scalar Linear Simple",
+   "groups": [
+    "operators"
+   ],
+   "variants": {
+    "operators": {
+     "defaultHex": "0300000000000000000000000000803f",
+     "fields": [
+      [
+       "ramp field",
+       2,
+       "i",
+       0,
+       3
+      ],
+      [
+       "ramp rate",
+       3,
+       "f",
+       4,
+       0.0
+      ],
+      [
+       "start time",
+       3,
+       "f",
+       8,
+       0.0
+      ],
+      [
+       "end time",
+       3,
+       "f",
+       12,
+       1.0
+      ]
+     ],
+     "confidence": "high"
+    }
+   },
+   "source": "S3 operator layout"
+  },
+  "ramp scalar spline random": {
+   "efct": "Ramp Scalar Spline Random",
+   "groups": [
+    "operators"
+   ],
+   "variants": {
+    "operators": {
+     "defaultHex": "03000000000000000000000000000000000000000000803f0000803f010000000000003f",
+     "fields": [
+      [
+       "ramp field",
+       2,
+       "i",
+       0,
+       3
+      ],
+      [
+       "ramp rate min",
+       3,
+       "f",
+       4,
+       0.0
+      ],
+      [
+       "ramp rate max",
+       3,
+       "f",
+       8,
+       0.0
+      ],
+      [
+       "start time min",
+       3,
+       "f",
+       12,
+       0.0
+      ],
+      [
+       "start time max",
+       3,
+       "f",
+       16,
+       0.0
+      ],
+      [
+       "end time min",
+       3,
+       "f",
+       20,
+       1.0
+      ],
+      [
+       "end time max",
+       3,
+       "f",
+       24,
+       1.0
+      ],
+      [
+       "start/end proportional",
+       4,
+       "B",
+       28,
+       true
+      ],
+      [
+       "ease out",
+       4,
+       "B",
+       29,
+       false
+      ],
+      [
+       "bias",
+       3,
+       "f",
+       32,
+       0.5
+      ]
+     ],
+     "confidence": "medium"
+    }
+   },
+   "source": "S3 operator layout"
+  },
+  "remap cp speed to cp": {
+   "efct": "Remap CP Speed to CP",
+   "groups": [
+    "operators"
+   ],
+   "variants": {
+    "operators": {
+     "defaultHex": "00000000000000000000803f0100000000000000000000000000803f",
+     "fields": [
+      [
+       "input control point number",
+       2,
+       "i",
+       0,
+       0
+      ],
+      [
+       "input minimum",
+       3,
+       "f",
+       4,
+       0.0
+      ],
+      [
+       "input maximum",
+       3,
+       "f",
+       8,
+       1.0
+      ],
+      [
+       "output control point number",
+       2,
+       "i",
+       12,
+       1
+      ],
+      [
+       "output field 0-2 X/Y/Z",
+       2,
+       "i",
+       16,
+       0
+      ],
+      [
+       "output minimum",
+       3,
+       "f",
+       20,
+       0.0
+      ],
+      [
+       "output maximum",
+       3,
+       "f",
+       24,
+       1.0
+      ]
+     ],
+     "confidence": "high"
+    }
+   },
+   "source": "S3 operator layout"
+  },
+  "remap cp velocity to vector": {
+   "efct": "Remap CP Velocity to Vector",
+   "groups": [
+    "operators"
+   ],
+   "variants": {
+    "operators": {
+     "defaultHex": "1500000000000000000000000000803f",
+     "fields": [
+      [
+       "output field",
+       2,
+       "i",
+       0,
+       21
+      ],
+      [
+       "control point number",
+       2,
+       "i",
+       4,
+       0
+      ],
+      [
+       "normalize",
+       4,
+       "B",
+       8,
+       false
+      ],
+      [
+       "scale",
+       3,
+       "f",
+       12,
+       1.0
+      ]
+     ],
+     "confidence": "high"
+    }
+   },
+   "source": "S3 operator layout"
+  },
+  "remap control point to scalar": {
+   "efct": "Remap Control Point to Scalar",
+   "groups": [
+    "operators",
+    "initializers"
+   ],
+   "variants": {
+    "initializers": {
+     "defaultHex": "000000000300000000000000000000000000803f000000000000803f000080bf000080bf00000000",
+     "fields": [
+      [
+       "input control point number",
+       2,
+       "i",
+       0,
+       0
+      ],
+      [
+       "output field",
+       2,
+       "i",
+       4,
+       3
+      ],
+      [
+       "input field 0-2 X/Y/Z",
+       2,
+       "i",
+       8,
+       0
+      ],
+      [
+       "input minimum",
+       3,
+       "f",
+       12,
+       0.0
+      ],
+      [
+       "input maximum",
+       3,
+       "f",
+       16,
+       1.0
+      ],
+      [
+       "output minimum",
+       3,
+       "f",
+       20,
+       0.0
+      ],
+      [
+       "output maximum",
+       3,
+       "f",
+       24,
+       1.0
+      ],
+      [
+       "emitter lifetime start time (seconds)",
+       3,
+       "f",
+       28,
+       -1.0
+      ],
+      [
+       "emitter lifetime end time (seconds)",
+       3,
+       "f",
+       32,
+       -1.0
+      ],
+      [
+       "output is scalar of initial random range",
+       4,
+       "B",
+       36,
+       false
+      ]
+     ],
+     "confidence": "high"
+    },
+    "operators": {
+     "defaultHex": "000080bf000080bf00000000000000000000803f0000000003000000000000000000803f00000000",
+     "fields": [
+      [
+       "emitter lifetime start time (seconds)",
+       3,
+       "f",
+       0,
+       -1.0
+      ],
+      [
+       "emitter lifetime end time (seconds)",
+       3,
+       "f",
+       4,
+       -1.0
+      ],
+      [
+       "input control point number",
+       2,
+       "i",
+       8,
+       0
+      ],
+      [
+       "input minimum",
+       3,
+       "f",
+       12,
+       0.0
+      ],
+      [
+       "input maximum",
+       3,
+       "f",
+       16,
+       1.0
+      ],
+      [
+       "input field 0-2 X/Y/Z",
+       2,
+       "i",
+       20,
+       0
+      ],
+      [
+       "output field",
+       2,
+       "i",
+       24,
+       3
+      ],
+      [
+       "output minimum",
+       3,
+       "f",
+       28,
+       0.0
+      ],
+      [
+       "output maximum",
+       3,
+       "f",
+       32,
+       1.0
+      ],
+      [
+       "output is scalar of initial random range",
+       4,
+       "B",
+       36,
+       false
+      ],
+      [
+       "output is scalar of current value",
+       4,
+       "B",
+       37,
+       false
+      ]
+     ],
+     "confidence": "high"
+    }
+   },
+   "source": "S3 operator layout"
+  },
+  "remap control point to vector": {
+   "efct": "Remap Control Point to Vector",
+   "groups": [
+    "operators",
+    "initializers"
+   ],
+   "variants": {
+    "operators": {
+     "defaultHex": "000080bf000080bf000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000ffffffff",
+     "fields": [
+      [
+       "emitter lifetime start time (seconds)",
+       3,
+       "f",
+       0,
+       -1.0
+      ],
+      [
+       "emitter lifetime end time (seconds)",
+       3,
+       "f",
+       4,
+       -1.0
+      ],
+      [
+       "input control point number",
+       2,
+       "i",
+       8,
+       0
+      ],
+      [
+       "input minimum",
+       10,
+       "3f",
+       12,
+       [
+        0.0,
+        0.0,
+        0.0
+       ]
+      ],
+      [
+       "input maximum",
+       10,
+       "3f",
+       24,
+       [
+        0.0,
+        0.0,
+        0.0
+       ]
+      ],
+      [
+       "output field",
+       2,
+       "i",
+       36,
+       0
+      ],
+      [
+       "output minimum",
+       10,
+       "3f",
+       40,
+       [
+        0.0,
+        0.0,
+        0.0
+       ]
+      ],
+      [
+       "output maximum",
+       10,
+       "3f",
+       52,
+       [
+        0.0,
+        0.0,
+        0.0
+       ]
+      ],
+      [
+       "output is scalar of initial random range",
+       4,
+       "B",
+       64,
+       false
+      ],
+      [
+       "output is scalar of current value",
+       4,
+       "B",
+       65,
+       false
+      ],
+      [
+       "offset position",
+       4,
+       "B",
+       66,
+       false
+      ],
+      [
+       "accelerate position",
+       4,
+       "B",
+       67,
+       false
+      ],
+      [
+       "local space CP",
+       2,
+       "i",
+       68,
+       -1
+      ]
+     ],
+     "confidence": "medium"
+    },
+    "initializers": {
+     "defaultHex": "0000000006000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000080bf000080bf00000000ffffffff",
+     "fields": [
+      [
+       "input control point number",
+       2,
+       "i",
+       0,
+       0
+      ],
+      [
+       "output field",
+       2,
+       "i",
+       4,
+       6
+      ],
+      [
+       "input minimum",
+       10,
+       "3f",
+       8,
+       [
+        0.0,
+        0.0,
+        0.0
+       ]
+      ],
+      [
+       "input maximum",
+       10,
+       "3f",
+       20,
+       [
+        0.0,
+        0.0,
+        0.0
+       ]
+      ],
+      [
+       "output minimum",
+       10,
+       "3f",
+       32,
+       [
+        0.0,
+        0.0,
+        0.0
+       ]
+      ],
+      [
+       "output maximum",
+       10,
+       "3f",
+       44,
+       [
+        0.0,
+        0.0,
+        0.0
+       ]
+      ],
+      [
+       "emitter lifetime start time (seconds)",
+       3,
+       "f",
+       56,
+       -1.0
+      ],
+      [
+       "emitter lifetime end time (seconds)",
+       3,
+       "f",
+       60,
+       -1.0
+      ],
+      [
+       "output is scalar of initial random range",
+       4,
+       "B",
+       64,
+       false
+      ],
+      [
+       "offset position",
+       4,
+       "B",
+       65,
+       false
+      ],
+      [
+       "accelerate position",
+       4,
+       "B",
+       66,
+       false
+      ],
+      [
+       "local space CP",
+       2,
+       "i",
+       68,
+       -1
+      ]
+     ],
+     "confidence": "high"
+    }
+   },
+   "source": "S3 operator layout"
+  },
+  "remap difference of sequential particle vector to scalar": {
+   "efct": "Remap Difference of Sequential Particle Vector to Scalar",
+   "groups": [
+    "operators"
+   ],
+   "variants": {
+    "operators": {
+     "defaultHex": "00000000000000430000000003000000000000000000803f00000000",
+     "fields": [
+      [
+       "input minimum",
+       3,
+       "f",
+       0,
+       0.0
+      ],
+      [
+       "input maximum",
+       3,
+       "f",
+       4,
+       128.0
+      ],
+      [
+       "input field",
+       2,
+       "i",
+       8,
+       0
+      ],
+      [
+       "output field",
+       2,
+       "i",
+       12,
+       3
+      ],
+      [
+       "output minimum",
+       3,
+       "f",
+       16,
+       0.0
+      ],
+      [
+       "output maximum",
+       3,
+       "f",
+       20,
+       1.0
+      ],
+      [
+       "output is scalar of current value",
+       4,
+       "B",
+       24,
+       false
+      ],
+      [
+       "only active within specified input range",
+       4,
+       "B",
+       25,
+       false
+      ],
+      [
+       "also set output to previous particle",
+       4,
+       "B",
+       26,
+       false
+      ]
+     ],
+     "confidence": "high"
+    }
+   },
+   "source": "S3 operator layout"
+  },
+  "remap direction to cp to vector": {
+   "efct": "Remap Direction to CP to Vector",
+   "groups": [
+    "operators"
+   ],
+   "variants": {
+    "operators": {
+     "defaultHex": "000000001500000000000000000000000000000000000000000000000000803f",
+     "fields": [
+      [
+       "control point",
+       2,
+       "i",
+       0,
+       0
+      ],
+      [
+       "output field",
+       2,
+       "i",
+       4,
+       21
+      ],
+      [
+       "normalize",
+       4,
+       "B",
+       8,
+       false
+      ],
+      [
+       "offset axis",
+       10,
+       "3f",
+       12,
+       [
+        0.0,
+        0.0,
+        0.0
+       ]
+      ],
+      [
+       "offset rotation",
+       3,
+       "f",
+       24,
+       0.0
+      ],
+      [
+       "scale",
+       3,
+       "f",
+       28,
+       1.0
+      ]
+     ],
+     "confidence": "medium"
+    }
+   },
+   "source": "S3 operator layout"
+  },
+  "remap distance between two control points to cp": {
+   "efct": "Remap Distance Between Two Control Points to CP",
+   "groups": [
+    "operators"
+   ],
+   "variants": {
+    "operators": {
+     "defaultHex": "00000000000000430200000000000000000000000000803f0000000001000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000080bf00000000",
+     "fields": [
+      [
+       "distance minimum",
+       3,
+       "f",
+       0,
+       0.0
+      ],
+      [
+       "distance maximum",
+       3,
+       "f",
+       4,
+       128.0
+      ],
+      [
+       "output control point",
+       2,
+       "i",
+       8,
+       2
+      ],
+      [
+       "output control point field",
+       2,
+       "i",
+       12,
+       0
+      ],
+      [
+       "output minimum",
+       3,
+       "f",
+       16,
+       0.0
+      ],
+      [
+       "output maximum",
+       3,
+       "f",
+       20,
+       1.0
+      ],
+      [
+       "starting control point",
+       2,
+       "i",
+       24,
+       0
+      ],
+      [
+       "ending control point",
+       2,
+       "i",
+       28,
+       1
+      ],
+      [
+       "ensure line of sight",
+       4,
+       "B",
+       32,
+       false
+      ],
+      [
+       "LOS collision group",
+       5,
+       "128s",
+       33,
+       ""
+      ],
+      [
+       "maximum trace length",
+       3,
+       "f",
+       164,
+       -1.0
+      ],
+      [
+       "LOS failure scale",
+       3,
+       "f",
+       168,
+       0.0
+      ]
+     ],
+     "confidence": "high"
+    }
+   },
+   "source": "S3 operator layout"
+  },
+  "remap distance between two control points to scalar": {
+   "efct": "Remap Distance Between Two Control Points to Scalar",
+   "groups": [
+    "operators"
+   ],
+   "variants": {
+    "operators": {
+     "defaultHex": "000000000000004303000000000000000000803f0000000001000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000080bf0000000000000000",
+     "fields": [
+      [
+       "distance minimum",
+       3,
+       "f",
+       0,
+       0.0
+      ],
+      [
+       "distance maximum",
+       3,
+       "f",
+       4,
+       128.0
+      ],
+      [
+       "output field",
+       2,
+       "i",
+       8,
+       3
+      ],
+      [
+       "output minimum",
+       3,
+       "f",
+       12,
+       0.0
+      ],
+      [
+       "output maximum",
+       3,
+       "f",
+       16,
+       1.0
+      ],
+      [
+       "starting control point",
+       2,
+       "i",
+       20,
+       0
+      ],
+      [
+       "ending control point",
+       2,
+       "i",
+       24,
+       1
+      ],
+      [
+       "ensure line of sight",
+       4,
+       "B",
+       28,
+       false
+      ],
+      [
+       "LOS collision group",
+       5,
+       "128s",
+       29,
+       ""
+      ],
+      [
+       "Maximum Trace Length",
+       3,
+       "f",
+       160,
+       -1.0
+      ],
+      [
+       "LOS Failure Scalar",
+       3,
+       "f",
+       164,
+       0.0
+      ],
+      [
+       "output is scalar of initial random range",
+       4,
+       "B",
+       168,
+       false
+      ],
+      [
+       "output is scalar of current value",
+       4,
+       "B",
+       169,
+       false
+      ]
+     ],
+     "confidence": "high"
+    }
+   },
+   "source": "S3 operator layout"
+  },
+  "remap distance to control point to scalar": {
+   "efct": "Remap Distance to Control Point to Scalar",
+   "groups": [
+    "operators"
+   ],
+   "variants": {
+    "operators": {
+     "defaultHex": "000000000000004303000000000000000000803f00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000080bf0000000000000000",
+     "fields": [
+      [
+       "distance minimum",
+       3,
+       "f",
+       0,
+       0.0
+      ],
+      [
+       "distance maximum",
+       3,
+       "f",
+       4,
+       128.0
+      ],
+      [
+       "output field",
+       2,
+       "i",
+       8,
+       3
+      ],
+      [
+       "output minimum",
+       3,
+       "f",
+       12,
+       0.0
+      ],
+      [
+       "output maximum",
+       3,
+       "f",
+       16,
+       1.0
+      ],
+      [
+       "control point",
+       2,
+       "i",
+       20,
+       0
+      ],
+      [
+       "ensure line of sight",
+       4,
+       "B",
+       24,
+       false
+      ],
+      [
+       "LOS collision group",
+       5,
+       "128s",
+       25,
+       ""
+      ],
+      [
+       "Maximum Trace Length",
+       3,
+       "f",
+       156,
+       -1.0
+      ],
+      [
+       "LOS Failure Scalar",
+       3,
+       "f",
+       160,
+       0.0
+      ],
+      [
+       "output is scalar of initial random range",
+       4,
+       "B",
+       164,
+       false
+      ],
+      [
+       "output is scalar of current value",
+       4,
+       "B",
+       165,
+       false
+      ],
+      [
+       "only active within specified distance",
+       4,
+       "B",
+       166,
+       false
+      ]
+     ],
+     "confidence": "high"
+    }
+   },
+   "source": "S3 operator layout"
+  },
+  "remap initial direction to cp to vector": {
+   "efct": "Remap Initial Direction to CP to Vector",
+   "groups": [
+    "initializers"
+   ],
+   "variants": {
+    "initializers": {
+     "defaultHex": "00000000150000000000803f0000000000000000000000000000000000000000",
+     "fields": [
+      [
+       "control point",
+       2,
+       "i",
+       0,
+       0
+      ],
+      [
+       "output field",
+       2,
+       "i",
+       4,
+       21
+      ],
+      [
+       "scale factor",
+       3,
+       "f",
+       8,
+       1.0
+      ],
+      [
+       "offset rotation",
+       3,
+       "f",
+       12,
+       0.0
+      ],
+      [
+       "offset axis",
+       10,
+       "3f",
+       16,
+       [
+        0.0,
+        0.0,
+        0.0
+       ]
+      ],
+      [
+       "normalize",
+       4,
+       "B",
+       28,
+       false
+      ]
+     ],
+     "confidence": "medium"
+    }
+   },
+   "source": "S3 operator layout"
+  },
+  "remap initial distance to control point to scalar": {
+   "efct": "Remap Initial Distance to Control Point to Scalar",
+   "groups": [
+    "initializers"
+   ],
+   "variants": {
+    "initializers": {
+     "defaultHex": "030000000000000000000043000000000000803f0000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000080bf0000000000000000",
+     "fields": [
+      [
+       "output field",
+       2,
+       "i",
+       0,
+       3
+      ],
+      [
+       "distance minimum",
+       3,
+       "f",
+       4,
+       0.0
+      ],
+      [
+       "distance maximum",
+       3,
+       "f",
+       8,
+       128.0
+      ],
+      [
+       "output minimum",
+       3,
+       "f",
+       12,
+       0.0
+      ],
+      [
+       "output maximum",
+       3,
+       "f",
+       16,
+       1.0
+      ],
+      [
+       "control point",
+       2,
+       "i",
+       20,
+       0
+      ],
+      [
+       "ensure line of sight",
+       4,
+       "B",
+       24,
+       false
+      ],
+      [
+       "LOS collision group",
+       5,
+       "128s",
+       25,
+       ""
+      ],
+      [
+       "maximum trace length",
+       3,
+       "f",
+       160,
+       -1.0
+      ],
+      [
+       "LOS failure scalar",
+       3,
+       "f",
+       164,
+       0.0
+      ],
+      [
+       "output is scalar of initial random range",
+       4,
+       "B",
+       168,
+       false
+      ],
+      [
+       "only active within specified distance",
+       4,
+       "B",
+       169,
+       false
+      ]
+     ],
+     "confidence": "high"
+    }
+   },
+   "source": "S3 operator layout"
+  },
+  "remap initial scalar": {
+   "efct": "Remap Initial Scalar",
+   "groups": [
+    "initializers"
+   ],
+   "variants": {
+    "initializers": {
+     "defaultHex": "0800000003000000000000000000803f000000000000803f000080bf000080bf00000000",
+     "fields": [
+      [
+       "input field",
+       2,
+       "i",
+       0,
+       8
+      ],
+      [
+       "output field",
+       2,
+       "i",
+       4,
+       3
+      ],
+      [
+       "input minimum",
+       3,
+       "f",
+       8,
+       0.0
+      ],
+      [
+       "input maximum",
+       3,
+       "f",
+       12,
+       1.0
+      ],
+      [
+       "output minimum",
+       3,
+       "f",
+       16,
+       0.0
+      ],
+      [
+       "output maximum",
+       3,
+       "f",
+       20,
+       1.0
+      ],
+      [
+       "emitter lifetime start time",
+       3,
+       "f",
+       24,
+       -1.0
+      ],
+      [
+       "emitter lifetime end time",
+       3,
+       "f",
+       28,
+       -1.0
+      ],
+      [
+       "output is scalar of initial random range",
+       4,
+       "B",
+       32,
+       false
+      ],
+      [
+       "only active within specified input range",
+       4,
+       "B",
+       33,
+       false
+      ]
+     ],
+     "confidence": "high"
+    }
+   },
+   "source": "S3 operator layout"
+  },
+  "remap model volume to cp": {
+   "efct": "Remap Model Volume to CP",
+   "groups": [
+    "operators"
+   ],
+   "variants": {
+    "operators": {
+     "defaultHex": "000000000000000000000043ffffffff000000000000803f",
+     "fields": [
+      [
+       "input control point",
+       2,
+       "i",
+       0,
+       0
+      ],
+      [
+       "input volume minimum in cubic units",
+       3,
+       "f",
+       4,
+       0.0
+      ],
+      [
+       "input volume maximum in cubic units",
+       3,
+       "f",
+       8,
+       128.0
+      ],
+      [
+       "output control point",
+       2,
+       "i",
+       12,
+       -1
+      ],
+      [
+       "output minimum",
+       3,
+       "f",
+       16,
+       0.0
+      ],
+      [
+       "output maximum",
+       3,
+       "f",
+       20,
+       1.0
+      ]
+     ],
+     "confidence": "high"
+    }
+   },
+   "source": "S3 operator layout"
+  },
+  "remap noise to scalar": {
+   "efct": "Remap Noise to Scalar",
+   "groups": [
+    "initializers"
+   ],
+   "variants": {
+    "initializers": {
+     "defaultHex": "030000000000000000000000000000000000803fcdcccc3d6f12833a00000000000000000000000000000000",
+     "fields": [
+      [
+       "output field",
+       2,
+       "i",
+       0,
+       3
+      ],
+      [
+       "absolute value",
+       4,
+       "B",
+       4,
+       false
+      ],
+      [
+       "invert absolute value",
+       4,
+       "B",
+       5,
+       false
+      ],
+      [
+       "time coordinate offset",
+       3,
+       "f",
+       8,
+       0.0
+      ],
+      [
+       "output minimum",
+       3,
+       "f",
+       12,
+       0.0
+      ],
+      [
+       "output maximum",
+       3,
+       "f",
+       16,
+       1.0
+      ],
+      [
+       "time noise coordinate scale",
+       3,
+       "f",
+       20,
+       0.1
+      ],
+      [
+       "spatial noise coordinate scale",
+       3,
+       "f",
+       24,
+       0.001
+      ],
+      [
+       "spatial coordinate offset",
+       10,
+       "3f",
+       28,
+       [
+        0.0,
+        0.0,
+        0.0
+       ]
+      ],
+      [
+       "world time noise coordinate scale",
+       3,
+       "f",
+       40,
+       0.0
+      ]
+     ],
+     "confidence": "medium"
+    }
+   },
+   "source": "S3 operator layout"
+  },
+  "remap particle count to scalar": {
+   "efct": "Remap Particle Count to Scalar",
+   "groups": [
+    "initializers"
+   ],
+   "variants": {
+    "initializers": {
+     "defaultHex": "0000000003000000000000000a000000000000000000803f00000000",
+     "fields": [
+      [
+       "output field",
+       2,
+       "i",
+       4,
+       3
+      ],
+      [
+       "input minimum",
+       2,
+       "i",
+       8,
+       0
+      ],
+      [
+       "input maximum",
+       2,
+       "i",
+       12,
+       10
+      ],
+      [
+       "output minimum",
+       3,
+       "f",
+       16,
+       0.0
+      ],
+      [
+       "output maximum",
+       3,
+       "f",
+       20,
+       1.0
+      ],
+      [
+       "output is scalar of initial random range",
+       4,
+       "B",
+       24,
+       false
+      ],
+      [
+       "only active within specified input range",
+       4,
+       "B",
+       25,
+       false
+      ],
+      [
+       "from end of list",
+       4,
+       "B",
+       26,
+       false
+      ]
+     ],
+     "confidence": "high"
+    }
+   },
+   "source": "S3 operator layout"
+  },
+  "remap percentage between two control points to scalar": {
+   "efct": "Remap Percentage Between Two Control Points to Scalar",
+   "groups": [
+    "operators"
+   ],
+   "variants": {
+    "operators": {
+     "defaultHex": "000000000000803f03000000000000000000803f000000000100000000000001",
+     "fields": [
+      [
+       "percentage minimum",
+       3,
+       "f",
+       0,
+       0.0
+      ],
+      [
+       "percentage maximum",
+       3,
+       "f",
+       4,
+       1.0
+      ],
+      [
+       "output field",
+       2,
+       "i",
+       8,
+       3
+      ],
+      [
+       "output minimum",
+       3,
+       "f",
+       12,
+       0.0
+      ],
+      [
+       "output maximum",
+       3,
+       "f",
+       16,
+       1.0
+      ],
+      [
+       "starting control point",
+       2,
+       "i",
+       20,
+       0
+      ],
+      [
+       "ending control point",
+       2,
+       "i",
+       24,
+       1
+      ],
+      [
+       "output is scalar of initial random range",
+       4,
+       "B",
+       28,
+       false
+      ],
+      [
+       "output is scalar of current value",
+       4,
+       "B",
+       29,
+       false
+      ],
+      [
+       "only active within input range",
+       4,
+       "B",
+       30,
+       false
+      ],
+      [
+       "treat distance between points as radius",
+       4,
+       "B",
+       31,
+       true
+      ]
+     ],
+     "confidence": "high"
+    }
+   },
+   "source": "S3 operator layout"
+  },
+  "remap percentage between two control points to vector": {
+   "efct": "Remap Percentage Between Two Control Points to Vector",
+   "groups": [
+    "operators"
+   ],
+   "variants": {
+    "operators": {
+     "defaultHex": "000000000000803f060000000000000000000000000000000000803f0000803f0000803f000000000100000000000000",
+     "fields": [
+      [
+       "percentage minimum",
+       3,
+       "f",
+       0,
+       0.0
+      ],
+      [
+       "percentage maximum",
+       3,
+       "f",
+       4,
+       1.0
+      ],
+      [
+       "output field",
+       2,
+       "i",
+       8,
+       6
+      ],
+      [
+       "output minimum",
+       10,
+       "3f",
+       12,
+       [
+        0.0,
+        0.0,
+        0.0
+       ]
+      ],
+      [
+       "output maximum",
+       10,
+       "3f",
+       24,
+       [
+        1.0,
+        1.0,
+        1.0
+       ]
+      ],
+      [
+       "starting control point",
+       2,
+       "i",
+       36,
+       0
+      ],
+      [
+       "ending control point",
+       2,
+       "i",
+       40,
+       1
+      ],
+      [
+       "output is scalar of initial random range",
+       4,
+       "B",
+       44,
+       false
+      ],
+      [
+       "output is scalar of current value",
+       4,
+       "B",
+       45,
+       false
+      ],
+      [
+       "only active within input range",
+       4,
+       "B",
+       46,
+       false
+      ],
+      [
+       "treat distance between points as radius",
+       4,
+       "B",
+       47,
+       false
+      ]
+     ],
+     "confidence": "high"
+    }
+   },
+   "source": "S3 operator layout"
+  },
+  "remap scalar": {
+   "efct": "Remap Scalar",
+   "groups": [
+    "operators"
+   ],
+   "variants": {
+    "operators": {
+     "defaultHex": "07000000000000000000803f03000000000000000000803f00000000",
+     "fields": [
+      [
+       "input field",
+       2,
+       "i",
+       0,
+       7
+      ],
+      [
+       "input minimum",
+       3,
+       "f",
+       4,
+       0.0
+      ],
+      [
+       "input maximum",
+       3,
+       "f",
+       8,
+       1.0
+      ],
+      [
+       "output field",
+       2,
+       "i",
+       12,
+       3
+      ],
+      [
+       "output minimum",
+       3,
+       "f",
+       16,
+       0.0
+      ],
+      [
+       "output maximum",
+       3,
+       "f",
+       20,
+       1.0
+      ],
+      [
+       "input use absolute value",
+       4,
+       "B",
+       24,
+       false
+      ],
+      [
+       "output is scalar of initial random range",
+       4,
+       "B",
+       25,
+       false
+      ]
+     ],
+     "confidence": "high"
+    }
+   },
+   "source": "S3 operator layout"
+  },
+  "remap scalar to vector": {
+   "efct": "Remap Scalar to Vector",
+   "groups": [
+    "initializers"
+   ],
+   "variants": {
+    "initializers": {
+     "defaultHex": "0800000000000000000000000000803f0000000000000000000000000000803f0000803f0000803f000080bf000080bf000000000000000001000000",
+     "fields": [
+      [
+       "input field",
+       2,
+       "i",
+       0,
+       8
+      ],
+      [
+       "output field",
+       2,
+       "i",
+       4,
+       0
+      ],
+      [
+       "input minimum",
+       3,
+       "f",
+       8,
+       0.0
+      ],
+      [
+       "input maximum",
+       3,
+       "f",
+       12,
+       1.0
+      ],
+      [
+       "output minimum",
+       10,
+       "3f",
+       16,
+       [
+        0.0,
+        0.0,
+        0.0
+       ]
+      ],
+      [
+       "output maximum",
+       10,
+       "3f",
+       28,
+       [
+        1.0,
+        1.0,
+        1.0
+       ]
+      ],
+      [
+       "emitter lifetime start time (seconds)",
+       3,
+       "f",
+       40,
+       -1.0
+      ],
+      [
+       "emitter lifetime end time (seconds)",
+       3,
+       "f",
+       44,
+       -1.0
+      ],
+      [
+       "output is scalar of initial random range",
+       4,
+       "B",
+       48,
+       false
+      ],
+      [
+       "control_point_number",
+       2,
+       "i",
+       52,
+       0
+      ],
+      [
+       "use local system",
+       4,
+       "B",
+       56,
+       true
+      ]
+     ],
+     "confidence": "high"
+    }
+   },
+   "source": "S3 operator layout"
+  },
+  "remap speed to scalar": {
+   "efct": "Remap Speed to Scalar",
+   "groups": [
+    "operators",
+    "initializers"
+   ],
+   "variants": {
+    "operators": {
+     "defaultHex": "000000000000803f03000000000000000000803f00000000",
+     "fields": [
+      [
+       "input minimum",
+       3,
+       "f",
+       0,
+       0.0
+      ],
+      [
+       "input maximum",
+       3,
+       "f",
+       4,
+       1.0
+      ],
+      [
+       "output field",
+       2,
+       "i",
+       8,
+       3
+      ],
+      [
+       "output minimum",
+       3,
+       "f",
+       12,
+       0.0
+      ],
+      [
+       "output maximum",
+       3,
+       "f",
+       16,
+       1.0
+      ],
+      [
+       "output is scalar of initial random range",
+       4,
+       "B",
+       20,
+       false
+      ],
+      [
+       "output is scalar of current value",
+       4,
+       "B",
+       21,
+       false
+      ]
+     ],
+     "confidence": "high"
+    },
+    "initializers": {
+     "defaultHex": "0300000000000000000080bf000080bf000000000000803f000000000000803f00000000",
+     "fields": [
+      [
+       "output field",
+       2,
+       "i",
+       0,
+       3
+      ],
+      [
+       "control point number",
+       2,
+       "i",
+       4,
+       0
+      ],
+      [
+       "emitter lifetime start time (seconds)",
+       3,
+       "f",
+       8,
+       -1.0
+      ],
+      [
+       "emitter lifetime end time (seconds)",
+       3,
+       "f",
+       12,
+       -1.0
+      ],
+      [
+       "input minimum",
+       3,
+       "f",
+       16,
+       0.0
+      ],
+      [
+       "input maximum",
+       3,
+       "f",
+       20,
+       1.0
+      ],
+      [
+       "output minimum",
+       3,
+       "f",
+       24,
+       0.0
+      ],
+      [
+       "output maximum",
+       3,
+       "f",
+       28,
+       1.0
+      ],
+      [
+       "output is scalar of initial random range",
+       4,
+       "B",
+       32,
+       false
+      ],
+      [
+       "per particle",
+       4,
+       "B",
+       33,
+       false
+      ]
+     ],
+     "confidence": "high"
+    }
+   },
+   "source": "S3 operator layout"
+  },
+  "remap velocity to vector": {
+   "efct": "Remap Velocity to Vector",
+   "groups": [
+    "operators"
+   ],
+   "variants": {
+    "operators": {
+     "defaultHex": "00000000000000000000803f",
+     "fields": [
+      [
+       "output field",
+       2,
+       "i",
+       0,
+       0
+      ],
+      [
+       "normalize",
+       4,
+       "B",
+       4,
+       false
+      ],
+      [
+       "scale factor",
+       3,
+       "f",
+       8,
+       1.0
+      ]
+     ],
+     "confidence": "high"
+    }
+   },
+   "source": "S3 operator layout"
+  },
+  "remap world cp to screen cp": {
+   "efct": "Remap World CP to Screen CP",
+   "groups": [
+    "operators",
+    "initializers"
+   ],
+   "variants": {
+    "initializers": {
+     "defaultHex": "00000000ffffffff00007a44",
+     "fields": [
+      [
+       "input control point",
+       2,
+       "i",
+       0,
+       0
+      ],
+      [
+       "output control point",
+       2,
+       "i",
+       4,
+       -1
+      ],
+      [
+       "max screen space coordinate",
+       3,
+       "f",
+       8,
+       1000.0
+      ]
+     ],
+     "confidence": "high"
+    },
+    "operators": {
+     "defaultHex": "00000000ffffffff00007a44",
+     "fields": [
+      [
+       "input control point",
+       2,
+       "i",
+       0,
+       0
+      ],
+      [
+       "output control point",
+       2,
+       "i",
+       4,
+       -1
+      ],
+      [
+       "max screen space coordinate",
+       3,
+       "f",
+       8,
+       1000.0
+      ]
+     ],
+     "confidence": "high"
+    }
+   },
+   "source": "S3 operator layout"
+  },
+  "render light source": {
+   "efct": "Render light source",
+   "groups": [
+    "renderers"
+   ],
+   "variants": {
+    "renderers": {
+     "defaultHex": "0000803f000000000000803f000000000000803f9a99993e",
+     "fields": [
+      [
+       "color scale",
+       3,
+       "f",
+       0,
+       1.0
+      ],
+      [
+       "color scale by alpha",
+       4,
+       "B",
+       4,
+       false
+      ],
+      [
+       "radius scale",
+       3,
+       "f",
+       8,
+       1.0
+      ],
+      [
+       "is cockpit light",
+       4,
+       "B",
+       12,
+       false
+      ],
+      [
+       "priority multiplier",
+       3,
+       "f",
+       16,
+       1.0
+      ],
+      [
+       "falloff halfway fraction",
+       3,
+       "f",
+       20,
+       0.3
+      ]
+     ],
+     "confidence": "medium"
+    }
+   },
+   "source": "S3 operator layout"
+  },
+  "render models": {
+   "efct": "Render models",
+   "groups": [
+    "renderers"
+   ],
+   "variants": {
+    "renderers": {
+     "defaultHex": "00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000f041000000000a0000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000001",
+     "fields": [
+      [
+       "sequence 0 model",
+       5,
+       "256s",
+       0,
+       ""
+      ],
+      [
+       "animated",
+       4,
+       "B",
+       256,
+       false
+      ],
+      [
+       "animation rate",
+       3,
+       "f",
+       260,
+       30.0
+      ],
+      [
+       "scale animation rate by field",
+       4,
+       "B",
+       264,
+       false
+      ],
+      [
+       "animation rate scale field",
+       2,
+       "i",
+       268,
+       10
+      ],
+      [
+       "orient model z to normal",
+       4,
+       "B",
+       272,
+       false
+      ],
+      [
+       "Model-space yaw degrees",
+       3,
+       "f",
+       276,
+       0.0
+      ],
+      [
+       "Model-space pitch degrees",
+       3,
+       "f",
+       280,
+       0.0
+      ],
+      [
+       "Model-space roll degrees",
+       3,
+       "f",
+       284,
+       0.0
+      ],
+      [
+       "skin number",
+       2,
+       "i",
+       288,
+       0
+      ],
+      [
+       "activity name",
+       5,
+       "256s",
+       292,
+       ""
+      ],
+      [
+       "sequence name",
+       5,
+       "256s",
+       548,
+       ""
+      ],
+      [
+       "use control point 0",
+       4,
+       "B",
+       804,
+       false
+      ],
+      [
+       "draw at control point 0",
+       4,
+       "B",
+       805,
+       false
+      ],
+      [
+       "update lighting while moving",
+       4,
+       "B",
+       807,
+       true
+      ]
+     ],
+     "confidence": "medium"
+    }
+   },
+   "source": "S3 operator layout"
+  },
+  "restart effect after duration": {
+   "efct": "Restart Effect after Duration",
+   "groups": [
+    "operators"
+   ],
+   "variants": {
+    "operators": {
+     "defaultHex": "000000000000803fffffffff000000000000000000000000",
+     "fields": [
+      [
+       "Minimum Restart Time",
+       3,
+       "f",
+       0,
+       0.0
+      ],
+      [
+       "Maximum Restart Time",
+       3,
+       "f",
+       4,
+       1.0
+      ],
+      [
+       "Control Point to Scale Duration",
+       2,
+       "i",
+       8,
+       -1
+      ],
+      [
+       "Control Point Field X/Y/Z",
+       2,
+       "i",
+       12,
+       0
+      ],
+      [
+       "Only Restart Children",
+       4,
+       "B",
+       16,
+       false
+      ],
+      [
+       "Kill particles on restart",
+       4,
+       "B",
+       17,
+       false
+      ],
+      [
+       "Child Group ID",
+       2,
+       "i",
+       20,
+       0
+      ]
+     ],
+     "confidence": "high"
+    }
+   },
+   "source": "S3 operator layout"
+  },
+  "rotate vector random": {
+   "efct": "Rotate Vector Random",
+   "groups": [
+    "operators"
+   ],
+   "variants": {
+    "operators": {
+     "defaultHex": "1500000000000000000000000000803f00000000000000000000803f000034430000344300000000",
+     "fields": [
+      [
+       "output field",
+       2,
+       "i",
+       0,
+       21
+      ],
+      [
+       "rotation axis min",
+       10,
+       "3f",
+       4,
+       [
+        0.0,
+        0.0,
+        1.0
+       ]
+      ],
+      [
+       "rotation axis max",
+       10,
+       "3f",
+       16,
+       [
+        0.0,
+        0.0,
+        1.0
+       ]
+      ],
+      [
+       "rotation rate min",
+       3,
+       "f",
+       28,
+       180.0
+      ],
+      [
+       "rotation rate max",
+       3,
+       "f",
+       32,
+       180.0
+      ],
+      [
+       "normalize output",
+       4,
+       "B",
+       36,
+       false
+      ]
+     ],
+     "confidence": "high"
+    }
+   },
+   "source": "S3 operator layout"
+  },
+  "rotation basic": {
+   "efct": "Rotation Basic",
+   "groups": [
+    "operators"
+   ],
+   "variants": {
+    "operators": {
+     "defaultHex": "00",
+     "fields": [],
+     "confidence": "high"
+    }
+   },
+   "source": "S3 operator layout"
+  },
+  "rotation orient relative to cp": {
+   "efct": "Rotation Orient Relative to CP",
+   "groups": [
+    "operators"
+   ],
+   "variants": {
+    "operators": {
+     "defaultHex": "000000000000803f0000000004000000",
+     "fields": [
+      [
+       "Rotation Offset",
+       3,
+       "f",
+       0,
+       0.0
+      ],
+      [
+       "Spin Strength",
+       3,
+       "f",
+       4,
+       1.0
+      ],
+      [
+       "Control Point",
+       2,
+       "i",
+       8,
+       0
+      ],
+      [
+       "rotation field",
+       2,
+       "i",
+       12,
+       4
+      ]
+     ],
+     "confidence": "high"
+    }
+   },
+   "source": "S3 operator layout"
+  },
+  "rotation orient to 2d direction": {
+   "efct": "Rotation Orient to 2D Direction",
+   "groups": [
+    "operators"
+   ],
+   "variants": {
+    "operators": {
+     "defaultHex": "000000000000803f04000000",
+     "fields": [
+      [
+       "rotation offset",
+       3,
+       "f",
+       0,
+       0.0
+      ],
+      [
+       "spin strength",
+       3,
+       "f",
+       4,
+       1.0
+      ],
+      [
+       "rotation field",
+       2,
+       "i",
+       8,
+       4
+      ]
+     ],
+     "confidence": "high"
+    }
+   },
+   "source": "S3 operator layout"
+  },
+  "rotation random": {
+   "efct": "Rotation Random",
+   "groups": [
+    "initializers"
+   ],
+   "variants": {
+    "initializers": {
+     "defaultHex": "000000000000b443000000000000000000000000000000000000803f01000000",
+     "fields": [
+      [
+       "rotation_offset_min",
+       3,
+       "f",
+       0,
+       0.0
+      ],
+      [
+       "rotation_offset_max",
+       3,
+       "f",
+       4,
+       360.0
+      ],
+      [
+       "rotation_initial",
+       3,
+       "f",
+       8,
+       0.0
+      ],
+      [
+       "rotation_random_exponent",
+       3,
+       "f",
+       24,
+       1.0
+      ],
+      [
+       "randomly_flip_direction",
+       4,
+       "B",
+       28,
+       true
+      ]
+     ],
+     "confidence": "high"
+    }
+   },
+   "source": "S3 operator layout"
+  },
+  "rotation speed random": {
+   "efct": "Rotation Speed Random",
+   "groups": [
+    "initializers"
+   ],
+   "variants": {
+    "initializers": {
+     "defaultHex": "000000000000b443000000000000000000000000000000000000803f01000000",
+     "fields": [
+      [
+       "rotation_speed_random_min",
+       3,
+       "f",
+       0,
+       0.0
+      ],
+      [
+       "rotation_speed_random_max",
+       3,
+       "f",
+       4,
+       360.0
+      ],
+      [
+       "rotation_speed_constant",
+       3,
+       "f",
+       8,
+       0.0
+      ],
+      [
+       "rotation_speed_random_exponent",
+       3,
+       "f",
+       24,
+       1.0
+      ],
+      [
+       "randomly_flip_direction",
+       4,
+       "B",
+       28,
+       true
+      ]
+     ],
+     "confidence": "high"
+    }
+   },
+   "source": "S3 operator layout"
+  },
+  "rotation spin roll": {
+   "efct": "Rotation Spin Roll",
+   "groups": [
+    "operators"
+   ],
+   "variants": {
+    "operators": {
+     "defaultHex": "00000000000000000000000000000000",
+     "fields": [
+      [
+       "spin_rate_degrees",
+       2,
+       "i",
+       0,
+       0
+      ],
+      [
+       "spin_stop_time",
+       3,
+       "f",
+       4,
+       0.0
+      ],
+      [
+       "spin_rate_min",
+       2,
+       "i",
+       8,
+       0
+      ],
+      [
+       "reverse spin direction",
+       4,
+       "B",
+       12,
+       false
+      ]
+     ],
+     "confidence": "medium"
+    }
+   },
+   "source": "S3 operator layout"
+  },
+  "rotation spin yaw": {
+   "efct": "Rotation Spin Yaw",
+   "groups": [
+    "operators"
+   ],
+   "variants": {
+    "operators": {
+     "defaultHex": "00000000000000000000000000000000",
+     "fields": [
+      [
+       "yaw_rate_degrees",
+       2,
+       "i",
+       0,
+       0
+      ],
+      [
+       "yaw_stop_time",
+       3,
+       "f",
+       4,
+       0.0
+      ],
+      [
+       "yaw_rate_min",
+       2,
+       "i",
+       8,
+       0
+      ],
+      [
+       "reverse / flip spin direction",
+       4,
+       "B",
+       12,
+       false
+      ]
+     ],
+     "confidence": "high"
+    }
+   },
+   "source": "S3 operator layout"
+  },
+  "rotation yaw flip random": {
+   "efct": "Rotation Yaw Flip Random",
+   "groups": [
+    "initializers"
+   ],
+   "variants": {
+    "initializers": {
+     "defaultHex": "0000003f",
+     "fields": [
+      [
+       "Flip Percentage",
+       3,
+       "f",
+       0,
+       0.5
+      ]
+     ],
+     "confidence": "high"
+    }
+   },
+   "source": "S3 operator layout"
+  },
+  "rotation yaw random": {
+   "efct": "Rotation Yaw Random",
+   "groups": [
+    "initializers"
+   ],
+   "variants": {
+    "initializers": {
+     "defaultHex": "000000000000b443000000000000000000000000000000000000803f00000000",
+     "fields": [
+      [
+       "yaw_offset_min",
+       3,
+       "f",
+       0,
+       0.0
+      ],
+      [
+       "yaw_offset_max",
+       3,
+       "f",
+       4,
+       360.0
+      ],
+      [
+       "yaw_initial",
+       3,
+       "f",
+       8,
+       0.0
+      ],
+      [
+       "yaw_random_exponent",
+       3,
+       "f",
+       24,
+       1.0
+      ],
+      [
+       "randomly_flip_direction",
+       4,
+       "B",
+       28,
+       false
+      ]
+     ],
+     "confidence": "high"
+    }
+   },
+   "source": "S3 operator layout"
+  },
+  "rotation about 3d axis": {
+   "efct": "Rotation about 3D Axis",
+   "groups": [
+    "operators"
+   ],
+   "variants": {
+    "operators": {
+     "defaultHex": "000000000000b4430000803f0000000000000000000000000000803f",
+     "fields": [
+      [
+       "enable modulate by roll speed attribute",
+       4,
+       "B",
+       0,
+       false
+      ],
+      [
+       "enable decay over time",
+       4,
+       "B",
+       1,
+       false
+      ],
+      [
+       "starting spin rate in degrees per second",
+       3,
+       "f",
+       4,
+       360.0
+      ],
+      [
+       "decay time in lifetimes",
+       3,
+       "f",
+       8,
+       1.0
+      ],
+      [
+       "fully decayed spin rate",
+       3,
+       "f",
+       12,
+       0.0
+      ],
+      [
+       "model-space axis of rotation",
+       10,
+       "3f",
+       16,
+       [
+        0.0,
+        0.0,
+        1.0
+       ]
+      ]
+     ],
+     "confidence": "medium"
+    }
+   },
+   "source": "S3 operator layout"
+  },
+  "scalar random": {
+   "efct": "Scalar Random",
+   "groups": [
+    "initializers"
+   ],
+   "variants": {
+    "initializers": {
+     "defaultHex": "00000000000000000000803f03000000",
+     "fields": [
+      [
+       "min",
+       3,
+       "f",
+       0,
+       0.0
+      ],
+      [
+       "max",
+       3,
+       "f",
+       4,
+       0.0
+      ],
+      [
+       "exponent",
+       3,
+       "f",
+       8,
+       1.0
+      ],
+      [
+       "output field",
+       2,
+       "i",
+       12,
+       3
+      ]
+     ],
+     "confidence": "high"
+    }
+   },
+   "source": "S3 operator layout"
+  },
+  "sequence random": {
+   "efct": "Sequence Random",
+   "groups": [
+    "initializers"
+   ],
+   "variants": {
+    "initializers": {
+     "defaultHex": "000000000000000000000000",
+     "fields": [
+      [
+       "sequence_min",
+       2,
+       "i",
+       0,
+       0
+      ],
+      [
+       "sequence_max",
+       2,
+       "i",
+       4,
+       0
+      ],
+      [
+       "shuffle",
+       4,
+       "B",
+       8,
+       false
+      ],
+      [
+       "linear",
+       4,
+       "B",
+       9,
+       false
+      ]
+     ],
+     "confidence": "high"
+    }
+   },
+   "source": "S3 operator layout"
+  },
+  "sequence two random": {
+   "efct": "Sequence Two Random",
+   "groups": [
+    "initializers"
+   ],
+   "variants": {
+    "initializers": {
+     "defaultHex": "0000000000000000",
+     "fields": [
+      [
+       "sequence_min",
+       2,
+       "i",
+       0,
+       0
+      ],
+      [
+       "sequence_max",
+       2,
+       "i",
+       4,
+       0
+      ]
+     ],
+     "confidence": "high"
+    }
+   },
+   "source": "S3 operator layout"
+  },
+  "set cp orientation to cp direction": {
+   "efct": "Set CP Orientation to CP Direction",
+   "groups": [
+    "operators"
+   ],
+   "variants": {
+    "operators": {
+     "defaultHex": "0000000000000000",
+     "fields": [
+      [
+       "input control point",
+       2,
+       "i",
+       0,
+       0
+      ],
+      [
+       "output control point",
+       2,
+       "i",
+       4,
+       0
+      ]
+     ],
+     "confidence": "high"
+    }
+   },
+   "source": "S3 operator layout"
+  },
+  "set cp position": {
+   "efct": "Set CP Position",
+   "groups": [
+    "initializers"
+   ],
+   "variants": {
+    "initializers": {
+     "defaultHex": "ffffffff000000000000000000000000",
+     "fields": [
+      [
+       "output control point",
+       2,
+       "i",
+       0,
+       -1
+      ],
+      [
+       "position",
+       10,
+       "3f",
+       4,
+       [
+        0.0,
+        0.0,
+        0.0
+       ]
+      ]
+     ],
+     "confidence": "high"
+    }
+   },
+   "source": "S3 operator layout"
+  },
+  "set control point positions": {
+   "efct": "Set Control Point Positions",
+   "groups": [
+    "operators"
+   ],
+   "variants": {
+    "operators": {
+     "defaultHex": "010000000000000000000043000000000000000002000000000000000000000000000043000000000300000000000000000000c30000000000000000040000000000000000000000000000c3000000000000000000000000",
+     "fields": [
+      [
+       "First Control Point Number",
+       2,
+       "i",
+       0,
+       1
+      ],
+      [
+       "First Control Point Parent",
+       2,
+       "i",
+       4,
+       0
+      ],
+      [
+       "First Control Point Location",
+       10,
+       "3f",
+       8,
+       [
+        128.0,
+        0.0,
+        0.0
+       ]
+      ],
+      [
+       "Second Control Point Number",
+       2,
+       "i",
+       20,
+       2
+      ],
+      [
+       "Second Control Point Parent",
+       2,
+       "i",
+       24,
+       0
+      ],
+      [
+       "Second Control Point Location",
+       10,
+       "3f",
+       28,
+       [
+        0.0,
+        128.0,
+        0.0
+       ]
+      ],
+      [
+       "Third Control Point Number",
+       2,
+       "i",
+       40,
+       3
+      ],
+      [
+       "Third Control Point Parent",
+       2,
+       "i",
+       44,
+       0
+      ],
+      [
+       "Third Control Point Location",
+       10,
+       "3f",
+       48,
+       [
+        -128.0,
+        0.0,
+        0.0
+       ]
+      ],
+      [
+       "Fourth Control Point Number",
+       2,
+       "i",
+       60,
+       4
+      ],
+      [
+       "Fourth Control Point Parent",
+       2,
+       "i",
+       64,
+       0
+      ],
+      [
+       "Fourth Control Point Location",
+       10,
+       "3f",
+       68,
+       [
+        0.0,
+        -128.0,
+        0.0
+       ]
+      ],
+      [
+       "Set positions in world space",
+       4,
+       "B",
+       80,
+       false
+      ],
+      [
+       "Control Point to offset positions from",
+       2,
+       "i",
+       84,
+       0
+      ]
+     ],
+     "confidence": "high"
+    }
+   },
+   "source": "S3 operator layout"
+  },
+  "set control point rotation": {
+   "efct": "Set Control Point Rotation",
+   "groups": [
+    "operators"
+   ],
+   "variants": {
+    "operators": {
+     "defaultHex": "00000000000000000000803f0000344301000000ffffffff",
+     "fields": [
+      [
+       "Rotation Axis",
+       10,
+       "3f",
+       0,
+       [
+        0.0,
+        0.0,
+        1.0
+       ]
+      ],
+      [
+       "Rotation Rate",
+       3,
+       "f",
+       12,
+       180.0
+      ],
+      [
+       "Control Point",
+       2,
+       "i",
+       16,
+       1
+      ],
+      [
+       "Local Space Control Point",
+       2,
+       "i",
+       20,
+       -1
+      ]
+     ],
+     "confidence": "medium"
+    }
+   },
+   "source": "S3 operator layout"
+  },
+  "set control point to particles' center": {
+   "efct": "Set Control Point To Particles' Center",
+   "groups": [
+    "operators"
+   ],
+   "variants": {
+    "operators": {
+     "defaultHex": "01000000000000000000000000000000",
+     "fields": [
+      [
+       "control point number to set",
+       2,
+       "i",
+       0,
+       1
+      ],
+      [
+       "center offset",
+       10,
+       "3f",
+       4,
+       [
+        0.0,
+        0.0,
+        0.0
+       ]
+      ]
+     ],
+     "confidence": "high"
+    }
+   },
+   "source": "S3 operator layout"
+  },
+  "set control point to player": {
+   "efct": "Set Control Point To Player",
+   "groups": [
+    "operators"
+   ],
+   "variants": {
+    "operators": {
+     "defaultHex": "0100000000000000000000000000000000000000",
+     "fields": [
+      [
+       "Control Point Number",
+       2,
+       "i",
+       0,
+       1
+      ],
+      [
+       "Control Point Offset",
+       10,
+       "3f",
+       4,
+       [
+        0.0,
+        0.0,
+        0.0
+       ]
+      ],
+      [
+       "Use Eye Orientation",
+       4,
+       "B",
+       16,
+       false
+      ]
+     ],
+     "confidence": "high"
+    }
+   },
+   "source": "S3 operator layout"
+  },
+  "set control point to impact point": {
+   "efct": "Set Control Point to Impact Point",
+   "groups": [
+    "operators"
+   ],
+   "variants": {
+    "operators": {
+     "defaultHex": "01000000010000000000000000000000000000000000003f00008044000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000",
+     "fields": [
+      [
+       "Control Point to Set",
+       2,
+       "i",
+       0,
+       1
+      ],
+      [
+       "Control Point to Trace From",
+       2,
+       "i",
+       4,
+       1
+      ],
+      [
+       "Trace Direction Override",
+       10,
+       "3f",
+       8,
+       [
+        0.0,
+        0.0,
+        0.0
+       ]
+      ],
+      [
+       "Trace Update Rate",
+       3,
+       "f",
+       20,
+       0.5
+      ],
+      [
+       "Max Trace Length",
+       3,
+       "f",
+       24,
+       1024.0
+      ],
+      [
+       "Offset End Point Amount",
+       3,
+       "f",
+       28,
+       0.0
+      ],
+      [
+       "trace collision group",
+       5,
+       "128s",
+       32,
+       ""
+      ]
+     ],
+     "confidence": "high"
+    }
+   },
+   "source": "S3 operator layout"
+  },
+  "set hitbox to closest hitbox": {
+   "efct": "Set Hitbox to Closest Hitbox",
+   "groups": [
+    "initializers"
+   ],
+   "variants": {
+    "initializers": {
+     "defaultHex": "0000000000000000ffffffff000000000000803f6566666563747300000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000",
+     "fields": [
+      [
+       "control_point_number",
+       2,
+       "i",
+       0,
+       0
+      ],
+      [
+       "desired hitbox",
+       2,
+       "i",
+       8,
+       -1
+      ],
+      [
+       "use control point",
+       4,
+       "B",
+       12,
+       false
+      ],
+      [
+       "model hitbox scale",
+       3,
+       "f",
+       16,
+       1.0
+      ],
+      [
+       "hitbox set",
+       5,
+       "128s",
+       20,
+       "effects"
+      ]
+     ],
+     "confidence": "medium"
+    }
+   },
+   "source": "S3 operator layout"
+  },
+  "set position between two control points": {
+   "efct": "Set Position Between Two Control Points",
+   "groups": [
+    "operators"
+   ],
+   "variants": {
+    "operators": {
+     "defaultHex": "000000000000803f000000000000803f0300000000000000010000000000803f0000803f0000803f",
+     "fields": [
+      [
+       "input minimum",
+       3,
+       "f",
+       0,
+       0.0
+      ],
+      [
+       "input maximum",
+       3,
+       "f",
+       4,
+       1.0
+      ],
+      [
+       "output minimum",
+       3,
+       "f",
+       8,
+       0.0
+      ],
+      [
+       "output maximum",
+       3,
+       "f",
+       12,
+       1.0
+      ],
+      [
+       "input field",
+       2,
+       "i",
+       16,
+       3
+      ],
+      [
+       "starting control point",
+       2,
+       "i",
+       20,
+       0
+      ],
+      [
+       "ending control point",
+       2,
+       "i",
+       24,
+       1
+      ],
+      [
+       "clamp delta factor",
+       10,
+       "3f",
+       28,
+       [
+        1.0,
+        1.0,
+        1.0
+       ]
+      ]
+     ],
+     "confidence": "high"
+    }
+   },
+   "source": "S3 operator layout"
+  },
+  "set child control points from particle positions": {
+   "efct": "Set child control points from particle positions",
+   "groups": [
+    "operators"
+   ],
+   "variants": {
+    "operators": {
+     "defaultHex": "0000000000000000010000000000000000000000",
+     "fields": [
+      [
+       "Group ID to affect",
+       2,
+       "i",
+       0,
+       0
+      ],
+      [
+       "First control point to set",
+       2,
+       "i",
+       4,
+       0
+      ],
+      [
+       "# of control points to set",
+       2,
+       "i",
+       8,
+       1
+      ],
+      [
+       "first particle to copy",
+       2,
+       "i",
+       12,
+       0
+      ],
+      [
+       "set orientation",
+       4,
+       "B",
+       16,
+       false
+      ]
+     ],
+     "confidence": "high"
+    }
+   },
+   "source": "S3 operator layout"
+  },
+  "set control points from particle positions": {
+   "efct": "Set control points from particle positions",
+   "groups": [
+    "operators"
+   ],
+   "variants": {
+    "operators": {
+     "defaultHex": "00000000010000000000000000000000",
+     "fields": [
+      [
+       "First control point to set",
+       2,
+       "i",
+       0,
+       0
+      ],
+      [
+       "# of control points to set",
+       2,
+       "i",
+       4,
+       1
+      ],
+      [
+       "first particle to copy",
+       2,
+       "i",
+       8,
+       0
+      ],
+      [
+       "set orientation",
+       4,
+       "B",
+       12,
+       false
+      ]
+     ],
+     "confidence": "high"
+    }
+   },
+   "source": "S3 operator layout"
+  },
+  "set per child control point from particle positions": {
+   "efct": "Set per child control point from particle positions",
+   "groups": [
+    "operators"
+   ],
+   "variants": {
+    "operators": {
+     "defaultHex": "0000000000000000010000000000000000000000",
+     "fields": [
+      [
+       "Group ID to affect",
+       2,
+       "i",
+       0,
+       0
+      ],
+      [
+       "control point to set",
+       2,
+       "i",
+       4,
+       0
+      ],
+      [
+       "# of children to set",
+       2,
+       "i",
+       8,
+       1
+      ],
+      [
+       "first particle to copy",
+       2,
+       "i",
+       12,
+       0
+      ],
+      [
+       "set orientation",
+       4,
+       "B",
+       16,
+       false
+      ]
+     ],
+     "confidence": "high"
+    }
+   },
+   "source": "S3 operator layout"
+  },
+  "sound meter scalar": {
+   "efct": "Sound Meter Scalar",
+   "groups": [
+    "operators"
+   ],
+   "variants": {
+    "operators": {
+     "defaultHex": "0000000000000000000000000000803f07000000000000000000803f00000000",
+     "fields": [
+      [
+       "use synthetic test signal",
+       4,
+       "B",
+       0,
+       false
+      ],
+      [
+       "sound meter index",
+       2,
+       "i",
+       4,
+       0
+      ],
+      [
+       "input minimum",
+       3,
+       "f",
+       8,
+       0.0
+      ],
+      [
+       "input maximum",
+       3,
+       "f",
+       12,
+       1.0
+      ],
+      [
+       "output field",
+       2,
+       "i",
+       16,
+       7
+      ],
+      [
+       "output minimum",
+       3,
+       "f",
+       20,
+       0.0
+      ],
+      [
+       "output maximum",
+       3,
+       "f",
+       24,
+       1.0
+      ],
+      [
+       "output is scalar of initial random range",
+       4,
+       "B",
+       28,
+       false
+      ]
+     ],
+     "confidence": "medium"
+    }
+   },
+   "source": "S3 operator layout"
+  },
+  "stop effect after duration": {
+   "efct": "Stop Effect after Duration",
+   "groups": [
+    "operators"
+   ],
+   "variants": {
+    "operators": {
+     "defaultHex": "0000803fffffffff0000000000010000",
+     "fields": [
+      [
+       "Duration at which to Stop",
+       3,
+       "f",
+       0,
+       1.0
+      ],
+      [
+       "Control Point to Scale Duration",
+       2,
+       "i",
+       4,
+       -1
+      ],
+      [
+       "Control Point Field X/Y/Z",
+       2,
+       "i",
+       8,
+       0
+      ],
+      [
+       "Destroy All Particles Immediately",
+       4,
+       "B",
+       12,
+       false
+      ],
+      [
+       "Play End Cap Effect",
+       4,
+       "B",
+       13,
+       true
+      ]
+     ],
+     "confidence": "high"
+    }
+   },
+   "source": "S3 operator layout"
+  },
+  "trail length random": {
+   "efct": "Trail Length Random",
+   "groups": [
+    "initializers"
+   ],
+   "variants": {
+    "initializers": {
+     "defaultHex": "cdcccc3dcdcccc3d0000803f",
+     "fields": [
+      [
+       "length_min",
+       3,
+       "f",
+       0,
+       0.1
+      ],
+      [
+       "length_max",
+       3,
+       "f",
+       4,
+       0.1
+      ],
+      [
+       "length_random_exponent",
+       3,
+       "f",
+       8,
+       1.0
+      ]
+     ],
+     "confidence": "high"
+    }
+   },
+   "source": "S3 operator layout"
+  },
+  "vector random": {
+   "efct": "Vector Random",
+   "groups": [
+    "initializers"
+   ],
+   "variants": {
+    "initializers": {
+     "defaultHex": "00000000000000000000000000000000000000000000000000000000",
+     "fields": [
+      [
+       "min",
+       10,
+       "3f",
+       0,
+       [
+        0.0,
+        0.0,
+        0.0
+       ]
+      ],
+      [
+       "max",
+       10,
+       "3f",
+       12,
+       [
+        0.0,
+        0.0,
+        0.0
+       ]
+      ],
+      [
+       "output field",
+       2,
+       "i",
+       24,
+       0
+      ]
+     ],
+     "confidence": "high"
+    }
+   },
+   "source": "S3 operator layout"
+  },
+  "velocity inherit from control point": {
+   "efct": "Velocity Inherit from Control Point",
+   "groups": [
+    "initializers"
+   ],
+   "variants": {
+    "initializers": {
+     "defaultHex": "000000000000803f",
+     "fields": [
+      [
+       "control point number",
+       2,
+       "i",
+       0,
+       0
+      ],
+      [
+       "velocity scale",
+       3,
+       "f",
+       4,
+       1.0
+      ]
+     ],
+     "confidence": "high"
+    }
+   },
+   "source": "S3 operator layout"
+  },
+  "velocity noise": {
+   "efct": "Velocity Noise",
+   "groups": [
+    "initializers"
+   ],
+   "variants": {
+    "initializers": {
+     "defaultHex": "000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000803f0000803f0000803f0000803f0ad7233c000000000000000000000000",
+     "fields": [
+      [
+       "Absolute Value",
+       10,
+       "3f",
+       0,
+       [
+        0.0,
+        0.0,
+        0.0
+       ]
+      ],
+      [
+       "Invert Abs Value",
+       10,
+       "3f",
+       12,
+       [
+        0.0,
+        0.0,
+        0.0
+       ]
+      ],
+      [
+       "Spatial Coordinate Offset",
+       10,
+       "3f",
+       24,
+       [
+        0.0,
+        0.0,
+        0.0
+       ]
+      ],
+      [
+       "Time Coordinate Offset",
+       3,
+       "f",
+       36,
+       0.0
+      ],
+      [
+       "output minimum",
+       10,
+       "3f",
+       40,
+       [
+        0.0,
+        0.0,
+        0.0
+       ]
+      ],
+      [
+       "output maximum",
+       10,
+       "3f",
+       52,
+       [
+        1.0,
+        1.0,
+        1.0
+       ]
+      ],
+      [
+       "Time Noise Coordinate Scale",
+       3,
+       "f",
+       64,
+       1.0
+      ],
+      [
+       "Spatial Noise Coordinate Scale",
+       3,
+       "f",
+       68,
+       0.01
+      ],
+      [
+       "unused",
+       2,
+       "I",
+       72,
+       0
+      ],
+      [
+       "Control Point Number",
+       2,
+       "i",
+       76,
+       0
+      ],
+      [
+       "Apply Velocity in Local Space (0/1)",
+       4,
+       "B",
+       80,
+       false
+      ]
+     ],
+     "confidence": "high"
+    }
+   },
+   "source": "S3 operator layout"
+  },
+  "velocity random": {
+   "efct": "Velocity Random",
+   "groups": [
+    "initializers"
+   ],
+   "variants": {
+    "initializers": {
+     "defaultHex": "00000000000000000000000000000000000000000000000000000000000000000000000000000000",
+     "fields": [
+      [
+       "control_point_number",
+       2,
+       "i",
+       0,
+       0
+      ],
+      [
+       "random_speed_min",
+       3,
+       "f",
+       4,
+       0.0
+      ],
+      [
+       "random_speed_max",
+       3,
+       "f",
+       8,
+       0.0
+      ],
+      [
+       "speed_in_local_coordinate_system_min",
+       10,
+       "3f",
+       12,
+       [
+        0.0,
+        0.0,
+        0.0
+       ]
+      ],
+      [
+       "speed_in_local_coordinate_system_max",
+       10,
+       "3f",
+       24,
+       [
+        0.0,
+        0.0,
+        0.0
+       ]
+      ]
+     ],
+     "confidence": "high"
+    }
+   },
+   "source": "S3 operator layout"
+  },
+  "velocity set from control point": {
+   "efct": "Velocity Set from Control Point",
+   "groups": [
+    "initializers"
+   ],
+   "variants": {
+    "initializers": {
+     "defaultHex": "00000000ffffffffffffffff0000803f00000000",
+     "fields": [
+      [
+       "control point number",
+       2,
+       "i",
+       0,
+       0
+      ],
+      [
+       "comparison control point number",
+       2,
+       "i",
+       4,
+       -1
+      ],
+      [
+       "local space control point number",
+       2,
+       "i",
+       8,
+       -1
+      ],
+      [
+       "velocity scale",
+       3,
+       "f",
+       12,
+       1.0
+      ],
+      [
+       "direction only",
+       4,
+       "B",
+       16,
+       false
+      ]
+     ],
+     "confidence": "high"
+    }
+   },
+   "source": "S3 operator layout"
+  },
+  "emit_continuously": {
+   "efct": "emit_continuously",
+   "groups": [
+    "emitters"
+   ],
+   "variants": {
+    "emitters": {
+     "defaultHex": "000000000000c842000000000000000000000000ffffffff0000000000000000",
+     "fields": [
+      [
+       "emission_start_time",
+       3,
+       "f",
+       0,
+       0.0
+      ],
+      [
+       "emission_rate",
+       3,
+       "f",
+       4,
+       100.0
+      ],
+      [
+       "emission_duration",
+       3,
+       "f",
+       8,
+       0.0
+      ],
+      [
+       "scale emission to used control points",
+       3,
+       "f",
+       12,
+       0.0
+      ],
+      [
+       "use parent particles for emission scaling",
+       4,
+       "B",
+       16,
+       false
+      ],
+      [
+       "emission count scale control point",
+       2,
+       "i",
+       20,
+       -1
+      ],
+      [
+       "emission count scale control point field",
+       2,
+       "i",
+       24,
+       0
+      ],
+      [
+       "emit particles for killed parent particles",
+       4,
+       "B",
+       28,
+       false
+      ]
+     ],
+     "confidence": "high"
+    }
+   },
+   "source": "S3 operator layout"
+  },
+  "emit_instantaneously": {
+   "efct": "emit_instantaneously",
+   "groups": [
+    "emitters"
+   ],
+   "variants": {
+    "emitters": {
+     "defaultHex": "00000000000080bfffffffff64000000ffffffffffffffff000000000000000000000000000000000000000000000000",
+     "fields": [
+      [
+       "emission_start_time",
+       3,
+       "f",
+       0,
+       0.0
+      ],
+      [
+       "emission_start_time max",
+       3,
+       "f",
+       4,
+       -1.0
+      ],
+      [
+       "num_to_emit_minimum",
+       2,
+       "i",
+       8,
+       -1
+      ],
+      [
+       "num_to_emit",
+       2,
+       "i",
+       12,
+       100
+      ],
+      [
+       "maximum emission per frame",
+       2,
+       "i",
+       16,
+       -1
+      ],
+      [
+       "emission count scale control point",
+       2,
+       "i",
+       20,
+       -1
+      ],
+      [
+       "emission count scale control point field",
+       2,
+       "i",
+       24,
+       0
+      ],
+      [
+       "init creation time with current time",
+       4,
+       "B",
+       28,
+       false
+      ],
+      [
+       "distance per particle",
+       3,
+       "f",
+       32,
+       0.0
+      ],
+      [
+       "minimum count",
+       2,
+       "i",
+       36,
+       0
+      ],
+      [
+       "control point A",
+       2,
+       "i",
+       40,
+       0
+      ],
+      [
+       "control point B",
+       2,
+       "i",
+       44,
+       0
+      ]
+     ],
+     "confidence": "high"
+    }
+   },
+   "source": "S3 operator layout"
+  },
+  "emit_instantaneously by distance": {
+   "efct": "emit_instantaneously by distance",
+   "groups": [
+    "emitters"
+   ],
+   "variants": {
+    "emitters": {
+     "defaultHex": "00000000000080bf0000000000000000ffffffffffffffff00000000000000000000c842020000000000000001000000",
+     "fields": [
+      [
+       "emission_start_time",
+       3,
+       "f",
+       0,
+       0.0
+      ],
+      [
+       "emission_start_time max",
+       3,
+       "f",
+       4,
+       -1.0
+      ],
+      [
+       "num_to_emit min",
+       2,
+       "i",
+       8,
+       0
+      ],
+      [
+       "num_to_emit",
+       2,
+       "i",
+       12,
+       0
+      ],
+      [
+       "maximum emission per frame",
+       2,
+       "i",
+       16,
+       -1
+      ],
+      [
+       "emission count scale control point",
+       2,
+       "i",
+       20,
+       -1
+      ],
+      [
+       "emission count scale control point field",
+       2,
+       "i",
+       24,
+       0
+      ],
+      [
+       "use current time as creation time",
+       4,
+       "B",
+       28,
+       false
+      ],
+      [
+       "spacing",
+       3,
+       "f",
+       32,
+       100.0
+      ],
+      [
+       "minimum count",
+       2,
+       "i",
+       36,
+       2
+      ],
+      [
+       "control point A",
+       2,
+       "i",
+       40,
+       0
+      ],
+      [
+       "control point B",
+       2,
+       "i",
+       44,
+       1
+      ]
+     ],
+     "confidence": "high"
+    }
+   },
+   "source": "S3 operator layout"
+  },
+  "emit noise": {
+   "efct": "emit noise",
+   "groups": [
+    "emitters"
+   ],
+   "variants": {
+    "emitters": {
+     "defaultHex": "000000000000000000000000cdcccc3d0000000000000000000000000000c84200000000",
+     "fields": [
+      [
+       "emission_start_time",
+       3,
+       "f",
+       0,
+       0.0
+      ],
+      [
+       "emission_duration",
+       3,
+       "f",
+       4,
+       0.0
+      ],
+      [
+       "scale emission to used control points",
+       3,
+       "f",
+       8,
+       0.0
+      ],
+      [
+       "time noise coordinate scale",
+       3,
+       "f",
+       12,
+       0.1
+      ],
+      [
+       "time coordinate offset",
+       3,
+       "f",
+       16,
+       0.0
+      ],
+      [
+       "absolute value",
+       4,
+       "B",
+       20,
+       false
+      ],
+      [
+       "invert absolute value",
+       4,
+       "B",
+       21,
+       false
+      ],
+      [
+       "emission minimum",
+       3,
+       "f",
+       24,
+       0.0
+      ],
+      [
+       "emission maximum",
+       3,
+       "f",
+       28,
+       100.0
+      ],
+      [
+       "world time noise coordinate scale",
+       3,
+       "f",
+       32,
+       0.0
+      ]
+     ],
+     "confidence": "medium"
+    }
+   },
+   "source": "S3 operator layout"
+  },
+  "emit over distance": {
+   "efct": "emit over distance",
+   "groups": [
+    "emitters"
+   ],
+   "variants": {
+    "emitters": {
+     "defaultHex": "0000c8420000000000000000ffffffff0000000000000000",
+     "fields": [
+      [
+       "distance between emissions",
+       3,
+       "f",
+       0,
+       100.0
+      ],
+      [
+       "emission start time",
+       3,
+       "f",
+       4,
+       0.0
+      ],
+      [
+       "control point",
+       2,
+       "i",
+       8,
+       0
+      ],
+      [
+       "distance scale control point",
+       2,
+       "i",
+       12,
+       -1
+      ],
+      [
+       "distance scale control point field",
+       2,
+       "i",
+       16,
+       0
+      ],
+      [
+       "base speed (added to real speed)",
+       3,
+       "f",
+       20,
+       0.0
+      ]
+     ],
+     "confidence": "high"
+    }
+   },
+   "source": "S3 operator layout"
+  },
+  "emit to maintain count": {
+   "efct": "emit to maintain count",
+   "groups": [
+    "emitters"
+   ],
+   "variants": {
+    "emitters": {
+     "defaultHex": "0000000064000000ffffffff00000000",
+     "fields": [
+      [
+       "emission start time",
+       3,
+       "f",
+       0,
+       0.0
+      ],
+      [
+       "count to maintain",
+       2,
+       "i",
+       4,
+       100
+      ],
+      [
+       "control point to scale count",
+       2,
+       "i",
+       8,
+       -1
+      ],
+      [
+       "scale control point component",
+       2,
+       "i",
+       12,
+       0
+      ]
+     ],
+     "confidence": "high"
+    }
+   },
+   "source": "S3 operator layout"
+  },
+  "random force": {
+   "efct": "random force",
+   "groups": [
+    "forces"
+   ],
+   "variants": {
+    "forces": {
+     "defaultHex": "000000000000000000000000000000000000000000000000",
+     "fields": [
+      [
+       "min force",
+       10,
+       "3f",
+       0,
+       [
+        0.0,
+        0.0,
+        0.0
+       ]
+      ],
+      [
+       "max force",
+       10,
+       "3f",
+       12,
+       [
+        0.0,
+        0.0,
+        0.0
+       ]
+      ]
+     ],
+     "confidence": "high"
+    }
+   },
+   "source": "S3 operator layout"
+  },
+  "render_animated_sprites": {
+   "efct": "render_animated_sprites",
+   "groups": [
+    "renderers"
+   ],
+   "variants": {
+    "renderers": {
+     "defaultHex": "cdcccc3d0000000000000000000000000000000000000000020000000000000000000000ffffffff0000000000000000ffffffffffffffff000000000000000000000000",
+     "fields": [
+      [
+       "animation rate",
+       3,
+       "f",
+       0,
+       0.1
+      ],
+      [
+       "animation_fit_lifetime",
+       4,
+       "B",
+       4,
+       false
+      ],
+      [
+       "orientation_type",
+       2,
+       "i",
+       8,
+       0
+      ],
+      [
+       "GPU/instanced render enable",
+       4,
+       "B",
+       12,
+       false
+      ],
+      [
+       "orientation_2_axis",
+       2,
+       "i",
+       24,
+       2
+      ],
+      [
+       "orientation control point",
+       2,
+       "i",
+       36,
+       -1
+      ],
+      [
+       "second sequence animation rate",
+       3,
+       "f",
+       40,
+       0.0
+      ],
+      [
+       "use animation rate as FPS",
+       4,
+       "B",
+       44,
+       false
+      ],
+      [
+       "cull system when CP normal faces away from camera",
+       2,
+       "i",
+       48,
+       -1
+      ],
+      [
+       "cull system starting at this recursion depth",
+       2,
+       "i",
+       52,
+       -1
+      ],
+      [
+       "alpha erosion hardness",
+       3,
+       "f",
+       56,
+       0.0
+      ],
+      [
+       "post-multiply alpha with alpha alternate",
+       4,
+       "B",
+       60,
+       false
+      ]
+     ],
+     "confidence": "low"
+    }
+   },
+   "source": "S3 operator layout"
+  },
+  "render_rope": {
+   "efct": "render_rope",
+   "groups": [
+    "renderers"
+   ],
+   "variants": {
+    "renderers": {
+     "defaultHex": "03000000ffffffff000080400000000000000000ffffffffffffffff0000000001000000ffffffffffffffff000000000000000000007a44",
+     "fields": [
+      [
+       "subdivision_count",
+       2,
+       "i",
+       0,
+       3
+      ],
+      [
+       "orientation",
+       2,
+       "i",
+       4,
+       -1
+      ],
+      [
+       "texel_size",
+       3,
+       "f",
+       8,
+       4.0
+      ],
+      [
+       "texture_scroll_rate",
+       3,
+       "f",
+       12,
+       0.0
+      ],
+      [
+       "texture_offset",
+       3,
+       "f",
+       16,
+       0.0
+      ],
+      [
+       "scale CP start",
+       2,
+       "i",
+       20,
+       -1
+      ],
+      [
+       "scale CP end",
+       2,
+       "i",
+       24,
+       -1
+      ],
+      [
+       "scale texture by CP distance",
+       4,
+       "B",
+       28,
+       false
+      ],
+      [
+       "scale scroll by CP distance",
+       4,
+       "B",
+       29,
+       false
+      ],
+      [
+       "scale offset by CP distance",
+       4,
+       "B",
+       30,
+       false
+      ],
+      [
+       "scale texture by particle distance",
+       4,
+       "B",
+       31,
+       false
+      ],
+      [
+       "twist overlap workaround",
+       4,
+       "B",
+       32,
+       true
+      ],
+      [
+       "twist squish",
+       4,
+       "B",
+       33,
+       false
+      ],
+      [
+       "cull system when CP normal faces away from camera",
+       2,
+       "i",
+       36,
+       -1
+      ],
+      [
+       "cull system starting at this recursion depth",
+       2,
+       "i",
+       40,
+       -1
+      ],
+      [
+       "alpha erosion hardness",
+       3,
+       "f",
+       44,
+       0.0
+      ],
+      [
+       "post-multiply alpha with alpha alternate",
+       4,
+       "B",
+       48,
+       false
+      ],
+      [
+       "random texture offset",
+       4,
+       "B",
+       49,
+       false
+      ],
+      [
+       "random texture offset range",
+       3,
+       "f",
+       52,
+       1000.0
+      ]
+     ],
+     "confidence": "medium"
+    }
+   },
+   "source": "S3 operator layout"
+  },
+  "render_screen_velocity_rotate": {
+   "efct": "render_screen_velocity_rotate",
+   "groups": [
+    "renderers"
+   ],
+   "variants": {
+    "renderers": {
+     "defaultHex": "000000000000b4c2",
+     "fields": [
+      [
+       "rotate_rate(dps)",
+       3,
+       "f",
+       0,
+       0.0
+      ],
+      [
+       "forward_angle",
+       3,
+       "f",
+       4,
+       -90.0
+      ]
+     ],
+     "confidence": "high"
+    }
+   },
+   "source": "S3 operator layout"
+  },
+  "render_scripts": {
+   "efct": "render_scripts",
+   "groups": [
+    "renderers"
+   ],
+   "variants": {
+    "renderers": {
+     "defaultHex": "00",
+     "fields": [],
+     "confidence": "medium"
+    }
+   },
+   "source": "S3 operator layout"
+  },
+  "render_sprite_trail": {
+   "efct": "render_sprite_trail",
+   "groups": [
+    "renderers"
+   ],
+   "variants": {
+    "renderers": {
+     "defaultHex": "cdcccc3d000000000000fa4400000000010000000000000000000000000000000000000000000000ffffffffffffffff0000000000000000",
+     "fields": [
+      [
+       "animation rate",
+       3,
+       "f",
+       0,
+       0.1
+      ],
+      [
+       "length fade in time",
+       3,
+       "f",
+       4,
+       0.0
+      ],
+      [
+       "max length",
+       3,
+       "f",
+       8,
+       2000.0
+      ],
+      [
+       "min length",
+       3,
+       "f",
+       12,
+       0.0
+      ],
+      [
+       "constrain radius to length",
+       4,
+       "B",
+       16,
+       true
+      ],
+      [
+       "ignore delta time",
+       4,
+       "B",
+       17,
+       false
+      ],
+      [
+       "flip texture coord u",
+       4,
+       "B",
+       36,
+       false
+      ],
+      [
+       "flip texture coord v",
+       4,
+       "B",
+       37,
+       false
+      ],
+      [
+       "cull system when CP normal faces away from camera",
+       2,
+       "i",
+       40,
+       -1
+      ],
+      [
+       "cull system starting at this recursion depth",
+       2,
+       "i",
+       44,
+       -1
+      ],
+      [
+       "alpha erosion hardness",
+       3,
+       "f",
+       48,
+       0.0
+      ],
+      [
+       "post-multiply alpha with alpha alternate",
+       4,
+       "B",
+       52,
+       false
+      ]
+     ],
+     "confidence": "medium"
+    }
+   },
+   "source": "S3 operator layout"
+  },
+  "time varying force": {
+   "efct": "time varying force",
+   "groups": [
+    "forces"
+   ],
+   "variants": {
+    "forces": {
+     "defaultHex": "000000000000000000000000000000000000803f0000000000000000000000000000000000000000",
+     "fields": [
+      [
+       "time to start transition",
+       3,
+       "f",
+       0,
+       0.0
+      ],
+      [
+       "starting force",
+       10,
+       "3f",
+       4,
+       [
+        0.0,
+        0.0,
+        0.0
+       ]
+      ],
+      [
+       "time to end transition",
+       3,
+       "f",
+       16,
+       1.0
+      ],
+      [
+       "ending force",
+       10,
+       "3f",
+       20,
+       [
+        0.0,
+        0.0,
+        0.0
+       ]
+      ],
+      [
+       "use local space",
+       4,
+       "B",
+       32,
+       false
+      ],
+      [
+       "local space control point",
+       2,
+       "i",
+       36,
+       0
+      ]
+     ],
+     "confidence": "high"
+    }
+   },
+   "source": "S3 operator layout"
+  },
+  "turbulent force": {
+   "efct": "turbulent force",
+   "groups": [
+    "forces"
+   ],
+   "variants": {
+    "forces": {
+     "defaultHex": "0000803f0000000000000000000000000000803f0000803f0000803f0000003f0000003f0000003f0000803e0000803e0000803e0000003e0000003e0000003e",
+     "fields": [
+      [
+       "Noise scale 0",
+       3,
+       "f",
+       0,
+       1.0
+      ],
+      [
+       "Noise scale 1",
+       3,
+       "f",
+       4,
+       0.0
+      ],
+      [
+       "Noise scale 2",
+       3,
+       "f",
+       8,
+       0.0
+      ],
+      [
+       "Noise scale 3",
+       3,
+       "f",
+       12,
+       0.0
+      ],
+      [
+       "Noise amount 0",
+       10,
+       "3f",
+       16,
+       [
+        1.0,
+        1.0,
+        1.0
+       ]
+      ],
+      [
+       "Noise amount 1",
+       10,
+       "3f",
+       28,
+       [
+        0.5,
+        0.5,
+        0.5
+       ]
+      ],
+      [
+       "Noise amount 2",
+       10,
+       "3f",
+       40,
+       [
+        0.25,
+        0.25,
+        0.25
+       ]
+      ],
+      [
+       "Noise amount 3",
+       10,
+       "3f",
+       52,
+       [
+        0.125,
+        0.125,
+        0.125
+       ]
+      ]
+     ],
+     "confidence": "medium"
+    }
+   },
+   "source": "S3 operator layout"
+  },
+  "twist around axis": {
+   "efct": "twist around axis",
+   "groups": [
+    "forces"
+   ],
+   "variants": {
+    "forces": {
+     "defaultHex": "0000000000000000000000000000803f00000000",
+     "fields": [
+      [
+       "amount of force",
+       3,
+       "f",
+       0,
+       0.0
+      ],
+      [
+       "twist axis",
+       10,
+       "3f",
+       4,
+       [
+        0.0,
+        0.0,
+        1.0
+       ]
+      ],
+      [
+       "object local space axis 0/1",
+       4,
+       "B",
+       16,
+       false
+      ]
+     ],
+     "confidence": "medium"
+    }
+   },
+   "source": "S3 operator layout"
+  }
+ }
+}

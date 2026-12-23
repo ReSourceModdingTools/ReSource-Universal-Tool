@@ -1,0 +1,630 @@
+"""RePlug: native SDK plugins of an installed game. List, install, remove, and undo either.
+
+plugins list     --game DIR
+plugins install  --game DIR PLUGIN.dll [PLUGIN.dll ...]   (prerequisites first)
+plugins remove   --game DIR NAME.dll [NAME.dll ...]
+plugins history  --game DIR
+plugins rollback --game DIR --transaction ID
+
+Where plugins live, how they are listed and what they must export comes from the game profile
+(foundation/runtime_diagnostics/game-profiles.json). Its components say which plugins go in a subfolder and are loaded
+by another plugin. A plugins/<name>/plugin.json with "binaries" (a folder of RUT) offers its DLLs for install. Its "data" lists the other files the plugin needs in the
+game, each {"from": file of RUT, "to": path in the game}; they go in and out with the first DLL of the plugin. Changes
+need the game closed and are journaled (universal_transactions.py). <game>/.resource-universal-plugins holds the journals, the record of what RUT installed
+and the file each plugin replaced, so a plugin can be removed at any later time.
+"""
+
+from __future__ import annotations
+
+import sys
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[3] / 'foundation/scripts'))
+import rut_paths  # noqa: E402  (finds every scripts folder and the workspace)
+
+
+import argparse
+import json
+import os
+from pathlib import Path, PureWindowsPath
+import subprocess
+import sys
+import uuid
+
+from universal_transactions import Store, sha256 as _sha
+
+ROOT = Path(__file__).resolve().parents[3]
+STATE = '.resource-universal-plugins'
+SCHEMA = 'resource-universal-plugins-v1'
+PROFILES = (Path(__file__).resolve().parents[3] / 'foundation/runtime_diagnostics/game-profiles.json')
+BUNDLED = ROOT / 'plugins'
+INFO, INFO_FORMAT = 'plugin.json', 'resource-plugin-info-v1'
+
+
+HISTORY = Store(f'{STATE}/history', 'plugins-', 'resource-universal-plugins-transaction-v1')
+
+
+class Refused(ValueError):
+    """A change RUT does not make: what happened to which plugin, and why."""
+
+    def __init__(self, plugin, outcome, reason):
+        self.title, self.reason, self.plugin = f'{plugin} {outcome}', reason, plugin
+        super().__init__(f'{self.title}. {reason}')
+
+
+UNFIT, KEPT_OUT, KEPT_IN = 'does not fit', 'was not installed', 'was not removed'
+
+
+class Layout:
+    """The plugin folders of one installed game."""
+
+    def __init__(self, game):
+        self.root = Path(game).expanduser().absolute()
+        profiles = json.loads(PROFILES.read_text(encoding='utf-8'))
+        profile = next((g for g in profiles['games'].values() if (self.root / g['executable']).is_file()), None)
+        if profile is None:
+            raise ValueError(f'No game RUT knows is installed in {self.root}')
+        if not profile.get('pluginDir'):
+            raise ValueError('The game profile does not say where plugins live')
+        self.game = profile
+        self.exports = profile.get('pluginExports') or []
+        managed = self.root / profile['pluginDir']
+        loader = profile.get('pluginLoader')
+        self.direct = self.root / loader['dir'] if loader else managed
+        self.loader = self.direct / loader['file'] if loader else None
+        self.loads_one = bool(loader and loader.get('loadsOne'))
+        # Without the loader DLL the listing is never read, so plugins go in the folder the SDK itself loads.
+        self.listed = bool(profile.get('pluginListing') and self.loader and self.loader.is_file())
+        self.folder = managed if self.listed else self.direct
+        self.listing = managed / profile['pluginListing'] if self.listed else None
+        rows = {k: v for k, v in profiles.get('components', {}).items() if isinstance(v, dict) and v.get('installPath')}
+        self.components = {_dll_name(row['installPath']): (key, row) for key, row in rows.items()}
+        self.component_files = {key: Path(row['installPath']).name for key, row in rows.items()}
+
+    def fits(self, name):
+        """A plugin the profiles know goes only in the games that name it; any other one is not RUT's to judge."""
+        known = self.components.get(name.lower())
+        return known is None or known[0] in self.game.get('components', [])
+
+    def target(self, name):
+        known = self.components.get(name.lower())
+        return self.folder / (known[1]['installPath'] if known else name)
+
+    def is_nested(self, name):
+        """Loaded by another plugin, so neither the SDK nor the list knows it."""
+        known = self.components.get(name.lower())
+        return known is not None and not known[1].get('listed')
+
+    def nested(self):
+        return [self.target(name) for name in self.components if self.is_nested(name) and self.fits(name)]
+
+    def needs(self, name):
+        known = self.components.get(name.lower())
+        return [self.component_files[key] for key in known[1].get('needs', [])] if known else []
+
+    def loads(self, name):
+        if not self.target(name).is_file():
+            return False
+        return not self.listed or self.is_nested(name) or name.lower() in {line.lower() for line in self.active()}
+
+    def rel(self, path):
+        return path.relative_to(self.root).as_posix()
+
+    def direct_plugins(self):
+        return sorted(p.name for p in self.direct.glob('*.dll')) if self.direct.is_dir() else []
+
+    def listing_text(self):
+        if not self.listing or not self.listing.is_file():
+            return ''
+        return self.listing.read_bytes().decode('utf-8')
+
+    def active(self):
+        lines = (line.strip() for line in self.listing_text().lstrip('\ufeff').splitlines())
+        return [line for line in lines if line and not line.startswith('#')]
+
+
+def read_info(path):
+    """The label, description and DLL names a plugin folder gives of itself."""
+    try:
+        value = json.loads(path.read_text(encoding='utf-8-sig'))
+    except ValueError as error:
+        raise ValueError(f'{path} is not valid JSON: {error}') from error
+    if not isinstance(value, dict) or value.get('format') != INFO_FORMAT:
+        raise ValueError(f'{path} is not in the format {INFO_FORMAT}')
+    for key in ('label', 'about'):
+        if not isinstance(value.get(key), str) or not value[key].strip():
+            raise ValueError(f'{path} has no {key}')
+    files = value.get('files')
+    if not isinstance(files, list) or not all(isinstance(f, str) and f.lower().endswith('.dll') for f in files):
+        raise ValueError(f'{path} does not list its DLL files')
+    binaries = value.get('binaries')
+    if binaries is not None and not (isinstance(binaries, str) and (ROOT / binaries).resolve().is_relative_to(ROOT)):
+        raise ValueError(f'{path} has a binaries folder that is not inside RUT')
+    return dict(label=value['label'], about=value['about'], files=files, binaries=binaries, data=_read_data(path, value))
+
+
+def _read_data(path, value):
+    data = value.get('data', [])
+    if not isinstance(data, list) or not all(
+        isinstance(d, dict) and all(isinstance(d.get(k), str) and d[k].strip() for k in ('from', 'to')) for d in data
+    ):
+        raise ValueError(f'{path} does not give "from" and "to" for each data file')
+    if data and not value['files']:
+        raise ValueError(f'{path} has data files but no DLL to install them with')
+    targets = set()
+    for entry in data:
+        if not (ROOT / entry['from']).resolve().is_relative_to(ROOT):
+            raise ValueError(f"{path} has a data file that is not inside RUT: {entry['from']}")
+        to = PureWindowsPath(entry['to'])
+        if to.anchor or '..' in to.parts or not to.parts or to.parts[0].lower() == STATE:
+            raise ValueError(f"{path} has a data file that does not go in the game folder: {entry['to']}")
+        if to in targets:
+            raise ValueError(f"{path} names the data file {entry['to']} twice")
+        targets.add(to)
+    return [dict(source=ROOT / d['from'], to=PureWindowsPath(d['to']).as_posix()) for d in data]
+
+
+def bundled_plugins():
+    """What the plugins that come with RUT say about themselves, and why any of them could not be read."""
+    plugins, problems = [], []
+    for path in sorted(BUNDLED.glob('*/' + INFO)):
+        try:
+            plugins.append(read_info(path))
+        except (OSError, ValueError) as error:
+            problems.append(f'A plugin description could not be read: {error}')
+    return sorted(plugins, key=lambda p: p['label'].lower()), problems
+
+
+def _offer(layout, bundled):
+    """Give each plugin that comes with RUT the DLLs to install for it, prerequisites first; none when it cannot be."""
+    built = {}
+    for info in bundled:
+        folder = info.pop('binaries')
+        found = {_dll_name(f): ROOT / folder / f for f in info['files'] if (ROOT / folder / f).is_file()} if folder else {}
+        info['not_built'] = bool(folder) and len(found) < len(info['files'])
+        built.update(found)
+
+    def collect(name, into, asked=()):
+        """Add the DLL and what it needs. False when one of them is not there or not for this game."""
+        key = _dll_name(name)
+        if key in asked or not layout.fits(name) or key not in built:
+            return False
+        for need in layout.needs(name):
+            if not layout.loads(need) and not collect(need, into, (*asked, key)):
+                return False
+        if str(built[key]) not in into:
+            into.append(str(built[key]))
+        return True
+
+    for info in bundled:
+        sources = []
+        have_data = all(d['source'].is_file() for d in info.pop('data', []))
+        whole = have_data and bool(info['files']) and all([collect(f, sources) for f in info['files']])
+        info['sources'] = sources if whole else []
+
+
+def _dll_name(name):
+    return name.replace('\\', '/').rsplit('/', 1)[-1].lower()
+
+
+def _receipt(layout):
+    path = layout.root / STATE / 'installed.json'
+    if not path.is_file():
+        return {}
+    value = json.loads(path.read_text(encoding='utf-8'))
+    if value.get('schema') != SCHEMA:
+        raise ValueError('The plugin install record is not one RUT can read: ' + str(path))
+    for plugin in value['plugins'].values():
+        plugin.setdefault('data', [])  # records from before plugins had data files
+        for row in (plugin, *plugin['data']):
+            if row['original'] and Path(row['original']['file']).name != row['original']['file']:
+                raise ValueError('The plugin install record names an unsafe backup: ' + str(path))
+    return value['plugins']
+
+
+def _installer_files(layout):
+    """Files of the standalone plugin installer by lower-case path: the hash it installed, when recorded."""
+    record = layout.root / '.resource-plugin-installer/installed.json'
+    if not record.is_file():
+        return {}
+    files = json.loads(record.read_text(encoding='utf-8-sig')).get('Files', [])
+    return {f['Target'].replace('\\', '/').lower(): f.get('InstalledHash') for f in files}
+
+
+def _check_plugin(layout, source):
+    # The PE export reader ReAudition checks Miles with; its module imports its own siblings by name.
+    folder = str(Path(__file__).resolve().parents[3] / 'modules/ReAudition/audio_authoring')
+    if folder not in sys.path:
+        sys.path.append(folder)
+    from miles_s3_mod import _pe_image
+
+    if source.suffix.lower() != '.dll' or not source.is_file():
+        raise Refused(source.name, UNFIT, 'It is not a DLL file.')
+    try:
+        exports, _ = _pe_image(source)
+        with source.open('rb') as stream:
+            stream.seek(0x3C)
+            stream.seek(int.from_bytes(stream.read(4), 'little') + 4)
+            if stream.read(2) != b'\x64\x86':  # IMAGE_FILE_MACHINE_AMD64
+                raise ValueError('it is built for another processor type')
+    except Exception as error:
+        raise Refused(source.name, UNFIT, f'It is not a 64-bit Windows DLL: {error}') from error
+    missing = [name for name in layout.exports if name not in exports]
+    if missing:
+        raise Refused(source.name, UNFIT, 'It does not export ' + ', '.join(missing) + '.')
+    if not layout.fits(source.name):
+        raise Refused(source.name, UNFIT, f"It is not made for {layout.game['label']}.")
+    # A DLL that shares its name with one of the game's or the SDK's own is not a plugin.
+    for folder in {layout.root, *layout.direct.parents} - set(layout.root.parents):
+        if (folder / source.name).is_file():
+            raise Refused(source.name, KEPT_OUT, 'It is a file of the game or its SDK; RUT does not replace those.')
+    if layout.loader and source.name.lower() == layout.loader.name.lower():
+        raise Refused(source.name, KEPT_OUT, 'It is the plugin loader; RUT does not install or replace it.')
+
+
+def _write_receipt(txn, plugins):
+    body = json.dumps(dict(schema=SCHEMA, plugins=plugins), indent=2, ensure_ascii=False) + '\n'
+    txn.change(f'{STATE}/installed.json', body.encode('utf-8') if plugins else None)
+
+
+def _write_listing(layout, txn, add=(), drop=()):
+    """Add or drop active lines; comments, order and every other line stay as they are."""
+    text = layout.listing_text()
+    ending = '\r\n' if '\r\n' in text else '\n'
+    gone = {name.lower() for name in drop}
+    lines = [line for line in text.splitlines(keepends=True) if line.lstrip('\ufeff').strip().lower() not in gone]
+    body = ''.join(lines)
+    if add and body and not body.endswith('\n'):
+        body += ending
+    body += ''.join(name + ending for name in add)
+    if body != text:
+        txn.change(layout.rel(layout.listing), body.encode('utf-8'))
+
+
+def _running(root):
+    """Whether a program of the game folder runs. Raises RuntimeError when Windows does not tell."""
+    from universal_map_delivery_run import _game_closed as closed
+
+    if os.name != 'nt':
+        raise RuntimeError('RUT can check for a running game on Windows only')
+    try:
+        closed(root)
+    except ValueError:
+        return True
+    except subprocess.SubprocessError as error:
+        raise RuntimeError(f'Could not establish whether the game is closed: {error}') from error
+    return False
+
+
+def _game_closed(game):
+    if _running(game):
+        raise ValueError('The game is running. Close it to install, remove or roll back plugins.')
+
+
+def _data_files(name):
+    """The data files RUT has for the plugin this DLL belongs to; they go with the first DLL it lists."""
+    for info in bundled_plugins()[0]:
+        if info['files'] and _dll_name(info['files'][0]) == name.lower():
+            return info['data']
+    return []
+
+
+def _check_data(layout, name, data, owned, installer):
+    """Refuse when a data file is not there to install, or its place holds something RUT may not replace."""
+    key = name.lower()
+    others = {row['path'].lower() for other, plugin in owned.items() for row in (plugin, *plugin['data']) if other != key}
+    recorded = {row['path'].lower(): row for row in owned.get(key, {}).get('data', [])}
+    wanted = {entry['to'].lower(): entry for entry in data}
+    for path, entry in wanted.items():
+        if not entry['source'].is_file():
+            raise Refused(name, KEPT_OUT, f"RUT does not have its file {entry['source'].relative_to(ROOT).as_posix()}.")
+        if path in others or path in installer:
+            raise Refused(name, KEPT_OUT, f"{entry['to']} belongs to another plugin.")
+        if (layout.root / entry['to']).is_dir():
+            raise Refused(name, KEPT_OUT, f"{entry['to']} is a folder in the game.")
+    for path, row in recorded.items():
+        target = layout.root / row['path']
+        same = (row['sha256'], _sha(wanted[path]['source'])) if path in wanted else (row['sha256'],)
+        if target.is_file() and _sha(target) not in same:
+            raise Refused(
+                name, KEPT_OUT, f"{row['path']} was changed after RUT installed it; restore that file first."
+            )
+        if path not in wanted and (problem := _backup_problem(layout, row)):
+            raise Refused(name, KEPT_OUT, problem)
+
+
+def _put(layout, txn, target, source, row):
+    """Install a file. What it replaces is kept once: when RUT has no record of the file yet."""
+    original = row['original'] if row else None
+    if not row and target.is_file():
+        original = dict(sha256=_sha(target), file=uuid.uuid4().hex)
+        txn.change(f"{STATE}/original/{original['file']}", source=target)
+    txn.change(layout.rel(target), source=source)
+    return original
+
+
+def _put_data(layout, txn, data, rows):
+    recorded = {row['path'].lower(): row for row in rows}
+    result = []
+    for entry in data:
+        target = layout.root / entry['to']
+        original = _put(layout, txn, target, entry['source'], recorded.pop(entry['to'].lower(), None))
+        result.append(dict(path=entry['to'], sha256=_sha(target), original=original))
+    for row in recorded.values():  # an earlier version of the plugin had these
+        _take_out(layout, txn, row)
+    return result
+
+
+def _take_out(layout, txn, row):
+    """Delete an installed file, or put back the one it replaced."""
+    if row['original']:
+        backup = f"{STATE}/original/{row['original']['file']}"
+        txn.change(row['path'], source=layout.root / backup)
+        txn.change(backup)
+    else:
+        txn.change(row['path'])
+
+
+def install(game, sources):
+    layout = Layout(game)
+    sources = [Path(s).expanduser().resolve() for s in sources]
+    names = [s.name.lower() for s in sources]
+    if len(set(names)) != len(names):
+        raise ValueError('The same plugin name is given twice')
+    owned, installer = _receipt(layout), _installer_files(layout)
+    claimed = set()  # what the plugins of this change put in the game
+    for source in sources:
+        _check_plugin(layout, source)
+        target = layout.target(source.name)
+        for need in layout.needs(source.name):
+            if need.lower() not in names and not layout.loads(need):
+                raise Refused(source.name, KEPT_OUT, f'It needs {need}, which the game does not load. Install that first.')
+        if layout.rel(target).lower() in installer:
+            raise Refused(source.name, KEPT_OUT, 'It belongs to the ReSource plugin installer; update it there.')
+        row = owned.get(source.name.lower())
+        if row and target.is_file() and _sha(target) not in (row['sha256'], _sha(source)):
+            raise Refused(
+                source.name, KEPT_OUT, 'The installed file was changed after RUT installed it; restore that file first.'
+            )
+        data = _data_files(source.name)
+        _check_data(layout, source.name, data, owned, installer)
+        for path in (layout.rel(target), *(entry['to'] for entry in data)):
+            if path.lower() in claimed:
+                raise Refused(source.name, KEPT_OUT, f'{path} belongs to another plugin.')
+            claimed.add(path.lower())
+    if not layout.listed and layout.loads_one:
+        present = {n.lower() for n in layout.direct_plugins()}
+        for source in sources:
+            if layout.is_nested(source.name):
+                continue
+            present.add(source.name.lower())
+            if len(present) > 1:
+                raise Refused(
+                    source.name,
+                    KEPT_OUT,
+                    f'The SDK loads only 1 DLL. Install {layout.loader.name} in the port first; it loads any number.',
+                )
+    _game_closed(layout.root)
+    active = {name.lower() for name in layout.active()}
+    result = []
+    with HISTORY.begin(layout.root, 'install', ', '.join(s.name for s in sources)) as txn:
+        added = []
+        for source in sources:
+            key, target = source.name.lower(), layout.target(source.name)
+            row = owned.get(key)
+            original = _put(layout, txn, target, source, row)
+            lists = layout.listed and not layout.is_nested(source.name) and key not in active
+            if lists:
+                added.append(source.name)
+            owned[key] = dict(
+                name=source.name,
+                path=layout.rel(target),
+                sha256=_sha(target),
+                listed=lists or bool(row and row['listed']),
+                original=original,
+                data=_put_data(layout, txn, _data_files(source.name), row['data'] if row else []),
+            )
+            result.append(owned[key])
+        if added:
+            _write_listing(layout, txn, add=added)
+        _write_receipt(txn, owned)
+    return dict(
+        ok=True,
+        installed=result,
+        listing=str(layout.listing) if layout.listed else None,
+        transaction=txn.id,
+        restart_required=True,
+    )
+
+
+def _backup_problem(layout, row):
+    if row['original']:
+        backup = layout.root / STATE / 'original' / row['original']['file']
+        if not backup.is_file() or _sha(backup) != row['original']['sha256']:
+            return f'The file it replaced is missing from {layout.rel(backup.parent)}.'
+    return None
+
+
+def _removal_problem(layout, row, owned, leaving=()):
+    """Why RUT cannot take this plugin out; None when it can. leaving: names that go out in the same change."""
+    if row is None:
+        return 'RUT did not install it.'
+    target = layout.root / row['path']
+    if target.is_file() and _sha(target) != row['sha256']:
+        return 'It was changed after RUT installed it.'
+    for data in row['data']:
+        target = layout.root / data['path']
+        if target.is_file() and _sha(target) != data['sha256']:
+            return f"{data['path']} was changed after RUT installed it."
+    for entry in (row, *row['data']):
+        if problem := _backup_problem(layout, entry):
+            return problem
+    if row['original']:
+        return None  # the earlier file goes back in, so what needs this plugin still has it
+    for key, other in owned.items():
+        if key not in leaving and row['name'].lower() in map(str.lower, layout.needs(key)):
+            return f"{other['name']} needs it. Remove that one first."
+    return None
+
+
+def remove(game, names):
+    layout = Layout(game)
+    owned = _receipt(layout)
+    rows, leaving = {}, {name.lower() for name in names}
+    for name in names:
+        row = owned.get(name.lower())
+        if problem := _removal_problem(layout, row, owned, leaving):
+            raise Refused(name, KEPT_IN, problem)
+        rows[name.lower()] = row
+    _game_closed(layout.root)
+    with HISTORY.begin(layout.root, 'remove', ', '.join(r['name'] for r in rows.values())) as txn:
+        for key, row in rows.items():
+            for entry in (row, *row['data']):
+                _take_out(layout, txn, entry)
+            del owned[key]
+        dropped = [row['name'] for row in rows.values() if row['listed']]
+        if dropped and layout.listed:
+            _write_listing(layout, txn, drop=dropped)
+        _write_receipt(txn, owned)
+    return dict(
+        ok=True,
+        removed=[row['name'] for row in rows.values()],
+        restored=[row['name'] for row in rows.values() if row['original']],
+        transaction=txn.id,
+        restart_required=True,
+    )
+
+
+def listing(game):
+    """What the game loads, in load order when a list gives one, with who installed it and what a removal does."""
+    layout = Layout(game)
+    owned, installer = _receipt(layout), _installer_files(layout)
+    direct = layout.direct_plugins()
+
+    def shown(path):
+        return layout.rel(path) if path.is_relative_to(layout.root) else str(path)
+
+    def describe(target, row):
+        key = shown(target).lower()
+        recorded = row['sha256'] if row else installer.get(key)
+        state = 'missing' if not target.is_file() else 'installed'
+        if recorded and state == 'installed' and _sha(target) != recorded.lower():
+            state = 'changed'
+        return dict(
+            path=shown(target), state=state, owner='rut' if row else 'installer' if key in installer else 'other'
+        )
+
+    bundled, warnings = bundled_plugins()
+    described = {_dll_name(f): info for info in bundled for f in info['files']}
+    plugins = []
+    loaded = [(name, layout.folder / name) for name in (layout.active() if layout.listed else direct)]
+    loaded += [(p.name, p) for p in layout.nested() if p.is_file() or p.name.lower() in owned]
+    for name, target in loaded:
+        row = owned.get(name.lower())
+        if row and (layout.root / row['path']) != target:
+            row = None  # RUT's record is about a file of this name in the other plugin folder
+        about = describe(target, row)
+        problem = _removal_problem(layout, row, owned)
+        if about['owner'] == 'installer':
+            problem = 'It belongs to the ReSource plugin installer; remove it there.'
+        plugins.append(
+            dict(
+                name=name,
+                label=described.get(_dll_name(name), {}).get('label', ''),
+                about=described.get(_dll_name(name), {}).get('about', ''),
+                **about,
+                installed_by_rut=bool(row),
+                replaced_file=bool(row and row['original']),
+                leaves_list=bool(row and row['listed'] and layout.listed),
+                removable=problem is None,
+                remove_problem=problem,
+            )
+        )
+    # Some plugins are loaded by another plugin from a subfolder, so the listing alone does not tell what is there.
+    present = {p.name.lower() for folder in {layout.folder, layout.direct} for p in folder.rglob('*.dll')}
+    for info in bundled:
+        info['installed'] = bool(info['files']) and all(_dll_name(f) in present for f in info['files'])
+    _offer(layout, bundled)
+    if layout.loads_one and len(direct) > 1:
+        warnings.append(
+            f'The SDK loads only 1 of the {len(direct)} DLLs in {shown(layout.direct)}: ' + ', '.join(direct)
+        )
+    loader = None
+    if layout.loader:
+        loader = dict(
+            name=layout.loader.name,
+            installed=layout.loader.is_file(),
+            loads_one=layout.loads_one,
+            folder=shown(layout.direct),
+            **describe(layout.loader, None),
+        )
+    running, running_error = None, None
+    try:
+        running = _running(layout.root)
+    except (RuntimeError, OSError) as error:
+        running_error = str(error)
+    return dict(
+        ok=True,
+        game=layout.game['label'],
+        root=str(layout.root),
+        folder=str(layout.folder),
+        listing=str(layout.listing) if layout.listed else None,
+        loader=loader,
+        plugins=plugins,
+        bundled=bundled,
+        programs=sorted(p.name for p in layout.root.glob('*.exe')),
+        running=running,
+        running_error=running_error,
+        history_folder=STATE,
+        warnings=warnings,
+    )
+
+
+def history(game):
+    root = Layout(game).root
+    return dict(ok=True, game=str(root), transactions=HISTORY.history(root))
+
+
+def rollback(game, transaction):
+    return dict(ok=True, **HISTORY.rollback(Layout(game).root, transaction, _game_closed), restart_required=True)
+
+
+def parser():
+    result = argparse.ArgumentParser(prog='universal_worker.py plugins', description='RePlug: native plugins of a game')
+    actions = result.add_subparsers(dest='action', required=True)
+    for name, text, extra in (
+        ('list', 'List the plugins the game loads', None),
+        ('install', 'Install plugin DLLs', 'Plugin DLL file; prerequisites first'),
+        ('remove', 'Remove plugins RUT installed and put back the files they replaced', 'Plugin DLL name'),
+        ('history', 'Plugin changes that can be rolled back', None),
+        ('rollback', 'Undo a plugin change', None),
+    ):
+        action = actions.add_parser(name, help=text)
+        action.add_argument('--game', required=True, help='Installed game folder')
+        if extra:
+            action.add_argument('plugins', nargs='+', help=extra)
+        if name == 'rollback':
+            action.add_argument('--transaction', required=True)
+    return result
+
+
+def main(args):
+    opts = parser().parse_args(args)
+    try:
+        if opts.action in ('install', 'remove'):
+            value = (install if opts.action == 'install' else remove)(opts.game, opts.plugins)
+        elif opts.action == 'rollback':
+            value = rollback(opts.game, opts.transaction)
+        else:
+            value = (listing if opts.action == 'list' else history)(opts.game)
+    except (ValueError, OSError, RuntimeError) as error:
+        row = dict(message=str(error))
+        if isinstance(error, Refused):
+            row.update(title=error.title, reason=error.reason, plugin=error.plugin)
+        value = dict(ok=False, errors=[row])
+    print(json.dumps(value))
+    return 0 if value['ok'] else 1
+
+
+if __name__ == '__main__':
+    sys.exit(main(sys.argv[1:]))

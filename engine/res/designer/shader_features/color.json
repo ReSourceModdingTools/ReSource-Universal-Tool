@@ -1,0 +1,40 @@
+{
+  "schema": "resource-shader-feature-v1",
+  "id": "color",
+  "label": "Color",
+  "category": "Color",
+  "description": "A constant colour.",
+  "params": [
+    {
+      "name": "color",
+      "type": "color4",
+      "default": [
+        1,
+        1,
+        1,
+        1
+      ],
+      "label": "Color",
+      "ui": "color",
+      "min": [
+        0,
+        0,
+        0,
+        0
+      ]
+    }
+  ],
+  "inputs": [],
+  "outputs": [
+    {
+      "name": "color",
+      "type": "float4"
+    },
+    {
+      "name": "rgb",
+      "type": "float3"
+    }
+  ],
+  "textures": [],
+  "hlsl": "color.hlsl"
+}

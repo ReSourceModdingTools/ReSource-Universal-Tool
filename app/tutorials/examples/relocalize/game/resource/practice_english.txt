@@ -1,0 +1,16 @@
+"lang"
+{
+	"Language" "english"
+	"Tokens"
+	{
+		"PRACTICE_PLAY"	"Play"
+		"PRACTICE_OPTIONS"	"Options"
+		"PRACTICE_QUIT"	"Quit"
+		"PRACTICE_WELCOME"	"Welcome to the practice yard"
+		"PRACTICE_OPEN_CRATE"	"Hold %use% to open the crate"
+		"PRACTICE_EMPTY_CRATE"	"This crate is empty"
+		"PRACTICE_HEART_CRATE"	"The crate with the heart"
+		"PRACTICE_SCORE"	"Score"
+		"PRACTICE_GOODBYE"	"See you next time"
+	}
+}

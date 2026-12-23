@@ -1,0 +1,12 @@
+{
+ "format": "resource-plugin-feature-v1",
+ "id": "hook",
+ "label": "Function hook",
+ "about": "Runs your code when the game calls one of its own functions",
+ "needs": ["detours"],
+ "files": ["hook.cpp", "hook_target.hpp"],
+ "load": "hook_load",
+ "unload": "hook_unload",
+ "libraries": ["bcrypt.lib"],
+ "note": "Set kTarget and Function in hook.cpp first. Until then, or when the game does not match, the plugin does not load and the console says why."
+}

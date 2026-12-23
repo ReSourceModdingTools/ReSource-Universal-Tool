@@ -1,0 +1,9 @@
+{
+  "name": "material/tutorial/crate.rpak",
+  "shaderType": "sknp",
+  "shaderSet": "shaderset/tutorial/example_shader_set.rpak",
+  "$textures": {
+    "0": "texture/tutorial/crate_col.rpak",
+    "1": "texture/tutorial/crate_nml.rpak"
+  }
+}

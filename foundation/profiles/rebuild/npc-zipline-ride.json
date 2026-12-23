@@ -1,0 +1,18 @@
+{
+ "schema": "resource-npc-zipline-ride-v1",
+ "meaning": "Animation sets for NPCs that ride ziplines. An NPC uses the first set whose mount and slide its model has; sets made for vertical cables come first on those. Names are sequence names; the build adds every installed sequence file of that name. The engine and the stock scripts own speed, reach and collision, so none of it is set here.",
+ "sets": [
+  {
+   "note": "The grunt set the stock dropship riders play",
+   "mount": "pt_zipline_ready2slide",
+   "slide": "pt_zipline_slide_idle",
+   "land": ["pt_zipline_dismount_standF", "pt_zipline_dismount_crouchF", "pt_zipline_dismount_crouch180", "pt_zipline_dismount_breakright", "pt_zipline_land"]
+  },
+  {"mount": "medium_ziplinemount_rifle_vertical", "slide": "medium_ziplineidle_rifle_vertical", "vertical": true},
+  {"mount": "heavy_ziplinemount_rifle_vertical", "slide": "heavy_ziplineidle_rifle_vertical", "vertical": true},
+  {"mount": "light_ziplinemount_rifle_vertical", "slide": "light_ziplineidle_rifle_vertical", "vertical": true},
+  {"mount": "medium_ziplinemount_rifle", "slide": "medium_ziplineidle_rifle"},
+  {"mount": "heavy_ziplinemount_rifle", "slide": "heavy_ziplineidle_rifle"},
+  {"mount": "light_ziplinemount_rifle", "slide": "light_ziplineidle_rifle"}
+ ]
+}

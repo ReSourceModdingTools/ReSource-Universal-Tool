@@ -1,0 +1,2 @@
+// Shared practice settings, version of Big Crates
+crate_scale 2

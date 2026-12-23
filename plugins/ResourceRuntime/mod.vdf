@@ -1,0 +1,8 @@
+"Mod"
+{
+    "id" "ResourceRuntimeNetwork"
+    "name" "ReSource Runtime Network Values"
+    "author" "ReSource"
+    "description" "Typed replicated values, generated VScript accessors and SDK callback bridge. Requires ResourceRuntime.dll on client and server."
+    "version" "0.2.3"
+}

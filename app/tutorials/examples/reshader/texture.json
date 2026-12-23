@@ -1,0 +1,42 @@
+{
+  "schema": "resource-shader-design-v1",
+  "name": "tutorial_texture",
+  "family": "unlit_skinned",
+  "layers": [
+    {
+      "id": "uv_transform",
+      "feature": "uv_transform",
+      "enabled": true,
+      "params": {
+        "scale": [
+          2,
+          2
+        ],
+        "offset": [
+          0,
+          0
+        ],
+        "rotation": 0,
+        "pivot": [
+          0.5,
+          0.5
+        ]
+      },
+      "inputs": {}
+    },
+    {
+      "id": "texture_sample",
+      "feature": "texture_sample",
+      "enabled": true,
+      "params": {
+        "map": ""
+      },
+      "inputs": {
+        "uv": "uv_transform.uv"
+      }
+    }
+  ],
+  "outputs": {
+    "albedo": "texture_sample.rgb"
+  }
+}

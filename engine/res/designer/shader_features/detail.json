@@ -1,0 +1,63 @@
+{
+  "schema": "resource-shader-feature-v1",
+  "id": "detail",
+  "label": "Detail texture",
+  "category": "Detail",
+  "description": "Adds tiled detail to a colour (overlay around mid grey).",
+  "params": [
+    {
+      "name": "scale",
+      "type": "float2",
+      "default": [
+        8,
+        8
+      ],
+      "label": "Tiling",
+      "ui": "drag"
+    },
+    {
+      "name": "strength",
+      "type": "float",
+      "default": [
+        1
+      ],
+      "label": "Strength",
+      "ui": "slider",
+      "min": [
+        0
+      ],
+      "max": [
+        1
+      ]
+    }
+  ],
+  "inputs": [
+    {
+      "name": "uv",
+      "type": "float2",
+      "default": "input.uv0"
+    },
+    {
+      "name": "color",
+      "type": "float3",
+      "default": [
+        0.5,
+        0.5,
+        0.5
+      ]
+    }
+  ],
+  "outputs": [
+    {
+      "name": "color",
+      "type": "float3"
+    }
+  ],
+  "textures": [
+    {
+      "name": "map",
+      "role": "detailTexture"
+    }
+  ],
+  "hlsl": "detail.hlsl"
+}

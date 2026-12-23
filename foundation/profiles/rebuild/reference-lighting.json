@@ -1,0 +1,154 @@
+{
+ "schema": "resource-reference-lighting-v1",
+ "meaning": "Lighting and cubemap lessons of the reference map (modules/ReBuild/map_reference_lighting.cpp). Each exhibit is a closed hall with bays side by side; 1 thing changes from bay to bay. hall: sizes in units; bay is the inside of 1 bay; lane is the walkway in front of and behind the screen that keeps daylight out. materials: parts of names in the walls list of reference-world.json, first one the game holds is used; dull, half and shiny are measured. Bay positions count from its front left corner. open: share of the roof left out. blocks: boxes; reflects names the bay whose cubemap must be the nearest one. points: entities with their keys. volumes: entities made of 1 box; at is its low corner, without a material it gets the tool material of its class. prop: where a small prop stands.",
+ "hall": {
+  "wall": 16,
+  "lane": 112,
+  "door_width": 96,
+  "door_height": 128,
+  "bay": [
+   192,
+   224,
+   192
+  ]
+ },
+ "materials": {
+  "wall": [
+   "building_walls_white_polished",
+   "white_floor_tile",
+   "lobby_basic_wall"
+  ],
+  "red": [
+   "wall_paint_red",
+   "lobby_basic_wall_red"
+  ],
+  "blue": [
+   "lobby_basic_wall_blue",
+   "store_indented_wall_blue"
+  ],
+  "yellow": [
+   "lobby_basic_wall_yellow",
+   "tile_tech_yellow"
+  ]
+ },
+ "exhibits": [
+  {"name": "Light types", "section": "lighting",
+   "note": "Left: light, shines in all directions. Right: light_spot, shines a cone where you turn it.\nPlace them from the entity list. The sun is a light_environment: 1 per map sets the sun, its color and the ambient light, and only the first one counts.\nlight_dynamic and point_spotlight are not baked by ReBuild.",
+   "bays": [
+    {"name": "point", "points": [{"class": "light", "at": [96, 112, 128], "keys": {"_light": "255 255 255 300", "_zero_percent_distance": "320"}}]},
+    {"name": "spot", "points": [{"class": "light_spot", "at": [96, 24, 96], "keys": {"_light": "255 255 255 600", "angles": "0 90 0", "_zero_percent_distance": "512", "_cone": "25", "_inner_cone": "15"}}]}
+   ]},
+  {"name": "Color correction", "section": "lighting",
+   "note": "Left: colors as they are. Right: a color_correction with edited colors that covers only its bay.\n1. Place a color_correction and click Edit colors in the inspector.\n2. Change gain, offset, power and saturation.\nBoth falloffs at -1 cover the whole map, which is what the viewport previews. Here they are distances, so the change shows in the game only.",
+   "bays": [
+    {"name": "plain", "blocks": [{"at": [8, 216, 0], "size": [176, 8, 192], "material": "yellow"}], "points": [{"class": "light", "at": [96, 112, 128], "keys": {"_light": "255 255 255 300", "_zero_percent_distance": "320"}}]},
+    {"name": "edited", "blocks": [{"at": [8, 216, 0], "size": [176, 8, 192], "material": "yellow"}], "points": [{"class": "light", "at": [96, 112, 128], "keys": {"_light": "255 255 255 300", "_zero_percent_distance": "320"}}, {"class": "color_correction", "at": [96, 112, 64], "keys": {"filename": "materials/correction/rut_reference_grade.raw_hdr", "maxweight": "1", "minfalloff": "96", "maxfalloff": "160", "_resource_grade_slope": "0.7 0.9 1.4", "_resource_grade_offset": "0 0 0", "_resource_grade_power": "1.1 1.1 1.1", "_resource_grade_saturation": "0.6"}}]}
+   ]},
+  {"name": "Color and brightness", "section": "lighting",
+   "note": "From left: white 300, white 900, orange 300, blue 300.\nThe _light key holds red, green, blue and brightness. Very bright light clips to a flat patch, and the build warns about it.\nClick a light and change its color and brightness in the inspector.",
+   "bays": [
+    {"name": "white", "points": [{"class": "light", "at": [96, 112, 128], "keys": {"_light": "255 255 255 300", "_zero_percent_distance": "320"}}]},
+    {"name": "bright", "points": [{"class": "light", "at": [96, 112, 128], "keys": {"_light": "255 255 255 900", "_zero_percent_distance": "320"}}]},
+    {"name": "orange", "points": [{"class": "light", "at": [96, 112, 128], "keys": {"_light": "255 140 40 300", "_zero_percent_distance": "320"}}]},
+    {"name": "blue", "points": [{"class": "light", "at": [96, 112, 128], "keys": {"_light": "60 120 255 300", "_zero_percent_distance": "320"}}]}
+   ]},
+  {"name": "Light radius", "section": "lighting",
+   "note": "The same lamp with radius 96, 192 and no radius.\nLight fades to 0 at _zero_percent_distance. Without a radius it only gets weaker and never ends.\nA radius keeps light where you want it.",
+   "bays": [
+    {"name": "96", "points": [{"class": "light", "at": [96, 160, 64], "keys": {"_light": "255 255 255 500", "_zero_percent_distance": "96"}}]},
+    {"name": "192", "points": [{"class": "light", "at": [96, 160, 64], "keys": {"_light": "255 255 255 500", "_zero_percent_distance": "192"}}]},
+    {"name": "none", "points": [{"class": "light", "at": [96, 160, 64], "keys": {"_light": "255 255 255 500", "_zero_percent_distance": "0", "_distance": "0"}}]}
+   ]},
+  {"name": "Light falloff", "section": "lighting",
+   "note": "The same lamp and radius of 256, fading in 3 ways.\nLeft: half bright at 30 percent of the radius. Middle: half bright at 70 percent. Set it with _fifty_percent_distance.\nRight: _pbr_falloff 1, like a real lamp: strong up close, then a fast drop. It is far brighter near the lamp, so its brightness is 3 and not 300.",
+   "bays": [
+    {"name": "30", "points": [{"class": "light", "at": [96, 160, 64], "keys": {"_light": "255 255 255 300", "_zero_percent_distance": "256", "_fifty_percent_distance": "77"}}]},
+    {"name": "70", "points": [{"class": "light", "at": [96, 160, 64], "keys": {"_light": "255 255 255 300", "_zero_percent_distance": "256", "_fifty_percent_distance": "179"}}]},
+    {"name": "pbr", "points": [{"class": "light", "at": [96, 160, 64], "keys": {"_light": "255 255 255 3", "_zero_percent_distance": "256", "_pbr_falloff": "1"}}]}
+   ]},
+  {"name": "Spotlight cones", "section": "lighting",
+   "note": "The same light_spot with other cone keys.\nFrom left: _cone 12 is narrow. _cone 25 is wide. _inner_cone 0 gives a soft edge. _exponent 2 pulls the light to the middle.\nThe first 2 have an inner cone 1 degree smaller, so their edge is hard. Angles count from the middle of the cone to its edge.",
+   "bays": [
+    {"name": "narrow", "points": [{"class": "light_spot", "at": [96, 24, 96], "keys": {"_light": "255 255 255 600", "angles": "0 90 0", "_zero_percent_distance": "512", "_cone": "12", "_inner_cone": "11"}}]},
+    {"name": "wide", "points": [{"class": "light_spot", "at": [96, 24, 96], "keys": {"_light": "255 255 255 600", "angles": "0 90 0", "_zero_percent_distance": "512", "_cone": "25", "_inner_cone": "24"}}]},
+    {"name": "soft", "points": [{"class": "light_spot", "at": [96, 24, 96], "keys": {"_light": "255 255 255 600", "angles": "0 90 0", "_zero_percent_distance": "512", "_cone": "25", "_inner_cone": "0"}}]},
+    {"name": "exponent", "points": [{"class": "light_spot", "at": [96, 24, 96], "keys": {"_light": "255 255 255 600", "angles": "0 90 0", "_zero_percent_distance": "512", "_cone": "25", "_inner_cone": "0", "_exponent": "2"}}]}
+   ]},
+  {"name": "Lights that overlap", "section": "lighting",
+   "note": "Left: a red light. Middle: a green light. Right: both.\nLight adds up: red and green make yellow where they meet, and 2 white lights are brighter than 1.",
+   "bays": [
+    {"name": "red", "points": [{"class": "light", "at": [48, 150, 96], "keys": {"_light": "255 30 20 300", "_zero_percent_distance": "320"}}]},
+    {"name": "green", "points": [{"class": "light", "at": [144, 150, 96], "keys": {"_light": "30 255 30 300", "_zero_percent_distance": "320"}}]},
+    {"name": "both", "points": [{"class": "light", "at": [48, 150, 96], "keys": {"_light": "255 30 20 300", "_zero_percent_distance": "320"}}, {"class": "light", "at": [144, 150, 96], "keys": {"_light": "30 255 30 300", "_zero_percent_distance": "320"}}]}
+   ]},
+  {"name": "Baked shadows", "section": "lighting",
+   "note": "The same lamp with nothing, a thick pillar and thin bars in front of it.\nThe build stores light and shadow of lamps in lightmaps, so they never move in game. Only the sun casts live shadows.\nLight detail in the Build panel is the size of 1 lightmap pixel. The bars are 8 units wide: at the default of 32 their shadows blur. Lower it for sharper shadows and a slower build.",
+   "bays": [
+    {"name": "nothing", "points": [{"class": "light", "at": [96, 24, 96], "keys": {"_light": "255 255 255 500", "_zero_percent_distance": "384"}}]},
+    {"name": "pillar", "blocks": [{"at": [80, 96, 0], "size": [32, 32, 192], "material": "wall"}], "points": [{"class": "light", "at": [96, 24, 96], "keys": {"_light": "255 255 255 500", "_zero_percent_distance": "384"}}]},
+    {"name": "bars", "blocks": [{"at": [52, 104, 0], "size": [8, 8, 192], "material": "wall"}, {"at": [80, 104, 0], "size": [8, 8, 192], "material": "wall"}, {"at": [108, 104, 0], "size": [8, 8, 192], "material": "wall"}, {"at": [136, 104, 0], "size": [8, 8, 192], "material": "wall"}], "points": [{"class": "light", "at": [96, 24, 96], "keys": {"_light": "255 255 255 500", "_zero_percent_distance": "384"}}]}
+   ]},
+  {"name": "Sun and sky light", "section": "lighting",
+   "note": "3 bays without a lamp: closed roof, a gap in the roof, no roof.\nThe sky shines from every direction, so its light is soft and spreads under an opening. The sun comes from 1 direction and has a hard edge.\nA closed room gets neither. All it has is Ambient, a small light added everywhere, set under Advanced in the Build panel. Close every gap, or daylight leaks in.",
+   "bays": [
+    {"name": "closed"},
+    {"name": "gap", "open": 0.25},
+    {"name": "open", "open": 1}
+   ]},
+  {"name": "Bounced light", "section": "lighting",
+   "note": "In real life a red wall colors the room around it. The ReBuild bake does the same: every surface sends light on in its own color.\nLeft: a white lamp and a red wall. The floor and the other walls near it turn red.\nRight: the same, with a weak red light in front of the red wall. This makes the effect stronger than it is in real life. Keep it dim and give it a small radius.",
+   "bays": [
+    {"name": "without", "blocks": [{"at": [184, 0, 0], "size": [8, 224, 192], "material": "red"}], "points": [{"class": "light", "at": [96, 112, 128], "keys": {"_light": "255 255 255 300", "_zero_percent_distance": "320"}}]},
+    {"name": "with", "blocks": [{"at": [184, 0, 0], "size": [8, 224, 192], "material": "red"}], "points": [{"class": "light", "at": [96, 112, 128], "keys": {"_light": "255 255 255 300", "_zero_percent_distance": "320"}}, {"class": "light", "at": [152, 112, 64], "keys": {"_light": "255 50 30 120", "_zero_percent_distance": "192"}}]}
+   ]},
+  {"name": "Light probes", "section": "lighting",
+   "note": "Props and players have no lightmap. They take their light from the nearest light probe: a point that stores the lamp light, sky and sun that reach it.\nLeft and middle: the same prop in red and in blue light. Right: an info_lightprobe in the air.\nThe build places probes on every surface and at every static prop. Add an info_lightprobe where the light changes and there is no surface nearby.",
+   "bays": [
+    {"name": "red", "prop": [96, 128, 0], "points": [{"class": "light", "at": [96, 112, 128], "keys": {"_light": "255 40 30 400", "_zero_percent_distance": "320"}}]},
+    {"name": "blue", "prop": [96, 128, 0], "points": [{"class": "light", "at": [96, 112, 128], "keys": {"_light": "40 90 255 400", "_zero_percent_distance": "320"}}]},
+    {"name": "marker", "points": [{"class": "light", "at": [96, 112, 128], "keys": {"_light": "255 255 255 300", "_zero_percent_distance": "320"}}, {"class": "info_lightprobe", "at": [96, 144, 64], "keys": {}}]}
+   ]},
+  {"name": "The nearest cubemap wins", "section": "cubemaps",
+   "note": "A shiny panel hangs on the left wall of each bay. Look at it from the front right.\nLeft: blue room, own cubemap. Middle: yellow room, own cubemap. Right: blue room without one, so its panel uses the nearest cubemap and shows the yellow room.\nGive every room its own env_cubemap. Surfaces of 1 material built one after another can share a cubemap, so use another material in the next room when a reflection looks wrong.",
+   "bays": [
+    {"name": "blue", "blocks": [{"at": [184, 0, 0], "size": [8, 224, 192], "material": "blue"}, {"at": [8, 216, 0], "size": [176, 8, 192], "material": "blue"}, {"at": [0, 48, 16], "size": [8, 128, 144], "material": "shiny", "reflects": "blue"}], "points": [{"class": "light", "at": [96, 112, 128], "keys": {"_light": "255 255 255 400", "_zero_percent_distance": "320"}}, {"class": "env_cubemap", "at": [96, 112, 64], "keys": {}}]},
+    {"name": "yellow", "blocks": [{"at": [184, 0, 0], "size": [8, 224, 192], "material": "yellow"}, {"at": [8, 216, 0], "size": [176, 8, 192], "material": "yellow"}, {"at": [0, 48, 16], "size": [8, 128, 144], "material": "shiny", "reflects": "yellow"}], "points": [{"class": "light", "at": [96, 112, 128], "keys": {"_light": "255 255 255 400", "_zero_percent_distance": "320"}}, {"class": "env_cubemap", "at": [96, 112, 64], "keys": {}}]},
+    {"name": "missing", "blocks": [{"at": [184, 0, 0], "size": [8, 224, 192], "material": "blue"}, {"at": [8, 216, 0], "size": [176, 8, 192], "material": "blue"}, {"at": [0, 48, 16], "size": [8, 128, 144], "material": "shiny", "reflects": "yellow"}], "points": [{"class": "light", "at": [96, 112, 128], "keys": {"_light": "255 255 255 400", "_zero_percent_distance": "320"}}]}
+   ]},
+  {"name": "Where to put a cubemap", "section": "cubemaps",
+   "note": "The same shiny panel and room twice. Look at the panel from the front right.\nLeft: the cubemap is in the middle of the room, at eye height. Right: it is 8 units from the blue back wall, so that wall fills half of its picture.\nKeep cubemaps in open space and out of walls and props. A static prop uses the cubemap nearest to it too.",
+   "bays": [
+    {"name": "middle", "blocks": [{"at": [184, 0, 0], "size": [8, 224, 192], "material": "blue"}, {"at": [8, 216, 0], "size": [176, 8, 192], "material": "blue"}, {"at": [0, 48, 16], "size": [8, 128, 144], "material": "shiny", "reflects": "middle"}], "points": [{"class": "light", "at": [96, 112, 128], "keys": {"_light": "255 255 255 400", "_zero_percent_distance": "320"}}, {"class": "env_cubemap", "at": [96, 112, 64], "keys": {}}]},
+    {"name": "wall", "blocks": [{"at": [184, 0, 0], "size": [8, 224, 192], "material": "blue"}, {"at": [8, 216, 0], "size": [176, 8, 192], "material": "blue"}, {"at": [0, 48, 16], "size": [8, 128, 144], "material": "shiny", "reflects": "wall"}], "points": [{"class": "light", "at": [96, 112, 128], "keys": {"_light": "255 255 255 400", "_zero_percent_distance": "320"}}, {"class": "env_cubemap", "at": [48, 208, 64], "keys": {}}]}
+   ]},
+  {"name": "Cubemap projection box", "section": "cubemaps",
+   "note": "The same shiny panel and room twice. Walk past the panel and watch the corner between the blue and the yellow wall in it.\nLeft: no box, so the reflection moves with you as if the walls were far away. Right: the cubemap has a box the size of the room, so the reflected corner stays where the walls meet.\nSet mins and maxs on the env_cubemap, or turn on _resource_projection_fit in a closed room. This works on materials packed with the map.",
+   "bays": [
+    {"name": "flat", "blocks": [{"at": [184, 0, 0], "size": [8, 224, 192], "material": "blue"}, {"at": [8, 216, 0], "size": [176, 8, 192], "material": "yellow"}, {"at": [0, 48, 16], "size": [8, 128, 144], "material": "shiny", "reflects": "flat"}], "points": [{"class": "light", "at": [96, 112, 128], "keys": {"_light": "255 255 255 400", "_zero_percent_distance": "320"}}, {"class": "env_cubemap", "at": [96, 112, 64], "keys": {}}]},
+    {"name": "box", "blocks": [{"at": [184, 0, 0], "size": [8, 224, 192], "material": "blue"}, {"at": [8, 216, 0], "size": [176, 8, 192], "material": "yellow"}, {"at": [0, 48, 16], "size": [8, 128, 144], "material": "shiny", "reflects": "box"}], "points": [{"class": "light", "at": [96, 112, 128], "keys": {"_light": "255 255 255 400", "_zero_percent_distance": "320"}}, {"class": "env_cubemap", "at": [96, 112, 64], "keys": {"mins": "-88 -112 -64", "maxs": "88 104 128"}}]}
+   ]},
+  {"name": "Cubemap volume", "section": "cubemaps",
+   "note": "A shiny panel hangs on the left wall of each bay. Look at it from the front right.\nLeft: blue room, own cubemap. Middle: yellow room, own cubemap. Right: blue room with its own cubemap too, but an envmap_volume around the panel names the yellow one, so the panel shows the yellow room.\nDraw a brush, set its class to envmap_volume and put the targetname of an env_cubemap in target. Use it where the nearest cubemap is behind a wall.",
+   "bays": [
+    {"name": "blue", "blocks": [{"at": [184, 0, 0], "size": [8, 224, 192], "material": "blue"}, {"at": [8, 216, 0], "size": [176, 8, 192], "material": "blue"}, {"at": [0, 48, 16], "size": [8, 128, 144], "material": "shiny"}], "points": [{"class": "light", "at": [96, 112, 128], "keys": {"_light": "255 255 255 400", "_zero_percent_distance": "320"}}, {"class": "env_cubemap", "at": [96, 112, 64], "keys": {}}]},
+    {"name": "yellow", "blocks": [{"at": [184, 0, 0], "size": [8, 224, 192], "material": "yellow"}, {"at": [8, 216, 0], "size": [176, 8, 192], "material": "yellow"}, {"at": [0, 48, 16], "size": [8, 128, 144], "material": "shiny"}], "points": [{"class": "light", "at": [96, 112, 128], "keys": {"_light": "255 255 255 400", "_zero_percent_distance": "320"}}, {"class": "env_cubemap", "at": [96, 112, 64], "keys": {"targetname": "reference_cubemap_yellow"}}]},
+    {"name": "volume", "blocks": [{"at": [184, 0, 0], "size": [8, 224, 192], "material": "blue"}, {"at": [8, 216, 0], "size": [176, 8, 192], "material": "blue"}, {"at": [0, 48, 16], "size": [8, 128, 144], "material": "shiny"}], "points": [{"class": "light", "at": [96, 112, 128], "keys": {"_light": "255 255 255 400", "_zero_percent_distance": "320"}}, {"class": "env_cubemap", "at": [96, 112, 64], "keys": {}}], "volumes": [{"class": "envmap_volume", "at": [0, 40, 8], "size": [16, 144, 160], "keys": {"target": "reference_cubemap_yellow"}}]}
+   ]},
+  {"name": "Light for brush entities", "section": "lighting",
+   "note": "2 blocks that are brush entities, in red and in blue light. Each has a light_probe_volume around it, so what is inside takes its light from the probes of the place where the block was built.\nMake a func_brush, give it a targetname, draw a light_probe_volume around it and put that name in parentname.\nRight: a stream_hint_point, a place where textures should be sharp. The build does not write a streaming file yet, so it changes nothing for now.",
+   "bays": [
+    {"name": "red", "points": [{"class": "light", "at": [96, 112, 160], "keys": {"_light": "255 40 30 400", "_zero_percent_distance": "320"}}], "volumes": [{"class": "func_brush", "at": [64, 96, 0], "size": [64, 64, 64], "material": "dull", "keys": {"targetname": "reference_probe_block_red"}}, {"class": "light_probe_volume", "at": [48, 80, 0], "size": [96, 96, 112], "keys": {"parentname": "reference_probe_block_red"}}]},
+    {"name": "blue", "points": [{"class": "light", "at": [96, 112, 160], "keys": {"_light": "40 90 255 400", "_zero_percent_distance": "320"}}], "volumes": [{"class": "func_brush", "at": [64, 96, 0], "size": [64, 64, 64], "material": "dull", "keys": {"targetname": "reference_probe_block_blue"}}, {"class": "light_probe_volume", "at": [48, 80, 0], "size": [96, 96, 112], "keys": {"parentname": "reference_probe_block_blue"}}]},
+    {"name": "hint", "points": [{"class": "light", "at": [96, 112, 128], "keys": {"_light": "255 255 255 400", "_zero_percent_distance": "320"}}, {"class": "stream_hint_point", "at": [96, 112, 64], "keys": {}}]}
+   ]},
+  {"name": "Runtime lights, beams and wind", "section": "lighting",
+   "note": "Entities the game draws while it runs. The viewport shows them from their keys.\n1: light_dynamic, a red light. 2: light_dynamic with _cone, a blue cone. 3: env_laser, a beam to the entity named in LaserTarget. 4: point_spotlight, a beam of SpotlightLength. 5: env_wind. The arrows show where the wind blows and how far it gets in 1 second; the orange ones are gusts. It moves plants on the whole map.",
+   "bays": [
+    {"name": "dynamic", "points": [{"class": "light_dynamic", "at": [96, 112, 96], "keys": {"_light": "255 50 30", "distance": "256", "brightness": "1"}}]},
+    {"name": "cone", "points": [{"class": "light_dynamic", "at": [96, 112, 176], "keys": {"_light": "60 110 255", "distance": "320", "brightness": "2", "_cone": "35", "_inner_cone": "20", "angles": "90 0 0"}}]},
+    {"name": "laser", "points": [{"class": "env_laser", "at": [32, 176, 64], "keys": {"targetname": "reference_laser", "LaserTarget": "reference_laser_end", "texture": "sprites/laserbeam.vmt", "width": "4", "rendercolor": "255 40 40", "renderamt": "255", "spawnflags": "1"}}, {"class": "info_target", "at": [160, 176, 96], "keys": {"targetname": "reference_laser_end"}}]},
+    {"name": "spotlight", "points": [{"class": "point_spotlight", "at": [96, 160, 176], "keys": {"SpotlightLength": "160", "SpotlightWidth": "32", "rendercolor": "255 240 200", "angles": "90 0 0", "spawnflags": "1"}}]},
+    {"name": "wind", "points": [{"class": "light", "at": [96, 112, 128], "keys": {"_light": "255 255 255 400", "_zero_percent_distance": "320"}}, {"class": "env_wind", "at": [96, 48, 64], "keys": {"angles": "0 90 0", "minwind": "20", "maxwind": "50", "mingust": "60", "maxgust": "100", "mingustdelay": "10", "maxgustdelay": "20", "gustduration": "5", "gustdirchange": "20"}}]}
+   ]}
+ ]
+}

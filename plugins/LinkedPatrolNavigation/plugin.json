@@ -1,0 +1,8 @@
+{
+  "format": "resource-plugin-info-v1",
+  "label": "Linked Patrol Navigation",
+  "about": "Fixes NPCs on linked patrol routes when 2 patrol points lie on the same navmesh polygon, so they walk to each corner in turn. Use it on a listen server whose map has patrolling NPCs.",
+  "files": [
+    "LinkedPatrolNavigation.dll"
+  ]
+}

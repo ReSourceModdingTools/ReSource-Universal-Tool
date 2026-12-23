@@ -1,0 +1,643 @@
+"""Owned-output retention and bounded disposable caches for RUT workers.
+
+No directory-name guessing or workspace crawls. Producers register fresh output
+directories; cleanup requires a matching ownership marker and a dead lease.
+"""
+
+import sys
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / 'foundation/scripts'))
+import rut_paths  # noqa: E402  (finds every scripts folder and the workspace)
+
+
+import rut_paths
+from pathlib import Path
+from contextlib import contextmanager
+from contextvars import ContextVar
+from functools import wraps
+import argparse, json, os, shutil, sqlite3, stat, sys, tempfile, time, uuid
+
+HOME = Path(__file__).resolve().parents[2]
+MARKER = '.resource-managed-output.json'
+DEFAULTS = {
+    'enabled': True,
+    'keep_builds': 2,
+    'keep_failed': 1,
+    'failed_hours': 24,
+    'cache_gib': 2,
+    'min_free_gib': 20,
+    'interval_seconds': 60,
+}
+_OWNED = ContextVar('resource_owned_outputs', default=None)
+
+
+def store():
+    return Path(os.environ.get('RESOURCE_CLEANUP_HOME', (rut_paths.WORKSPACE / '.resource-cache/cleanup'))).absolute()
+
+
+def config():
+    value = dict(DEFAULTS)
+    try:
+        value.update(json.loads((store() / 'settings.json').read_text()))
+    except (OSError, ValueError):
+        pass
+    value['keep_builds'] = max(1, min(20, int(value['keep_builds'])))
+    value['keep_failed'] = max(0, min(20, int(value['keep_failed'])))
+    value['failed_hours'] = max(0, min(720, float(value['failed_hours'])))
+    value['cache_gib'] = max(0.001, min(1024, float(value['cache_gib'])))
+    value['min_free_gib'] = max(0, min(1024, float(value['min_free_gib'])))
+    return value
+
+
+def identity(pid):
+    from universal_project import _process_identity
+
+    return _process_identity(pid)
+
+
+def live(pid, birth):
+    current = identity(pid)
+    return current is None or (current != 'missing' and current == birth)
+
+
+def checked(raw):
+    path = Path(raw).expanduser().absolute()
+    if '..' in path.parts:
+        raise ValueError('Cleanup paths cannot contain parent traversal')
+    for p in (path, *path.parents):
+        if p.is_symlink() or (hasattr(p, 'is_junction') and p.is_junction()):
+            raise ValueError('Cleanup refuses linked paths')
+    resolved = path.resolve()
+    if resolved == Path(resolved.anchor):
+        raise ValueError('Cleanup refuses a volume root')
+    return resolved
+
+
+def input_path(raw):
+    """Physical location of a read-only input (a lease pin, never a cleanup target).
+
+    Inputs may live behind junctions, symlinks or substituted drives (a game install reached
+    through a link); they are resolved, not refused, so leases compare against the same physical
+    paths that checked() yields for outputs.
+    """
+    return Path(raw).expanduser().absolute().resolve()
+
+
+def db():
+    root = checked(store())
+    root.mkdir(parents=True, exist_ok=True)
+    c = sqlite3.connect(root / 'retention.sqlite', timeout=0.25)
+    c.row_factory = sqlite3.Row
+    c.execute(
+        'CREATE TABLE IF NOT EXISTS outputs(path TEXT PRIMARY KEY, token TEXT, family TEXT, kind TEXT, project TEXT, producer TEXT, pid INTEGER, birth TEXT, status TEXT, created REAL, finished REAL)'
+    )
+    c.execute('CREATE TABLE IF NOT EXISTS leases(token TEXT PRIMARY KEY,path TEXT,pid INTEGER,birth TEXT,inputs TEXT)')
+    return c
+
+
+def atomic(path, value):
+    temp = path.with_name(path.name + '.' + uuid.uuid4().hex + '.tmp')
+    try:
+        temp.write_text(json.dumps(value, indent=2))
+        os.replace(temp, path)
+    finally:
+        temp.unlink(missing_ok=True)
+
+
+def begin(path, family, *, project=None, kind='build', inputs=()):
+    """Claim only a newly-created empty output directory, never existing inputs."""
+    if not config()['enabled']:
+        return None
+    path = checked(path)
+    if not path.is_dir() or any(path.iterdir()):
+        return None
+    token = uuid.uuid4().hex
+    pid = os.getpid()
+    birth = identity(pid)
+    if birth in (None, 'missing'):
+        return None
+    c = db()
+    try:
+        with c:
+            c.execute('BEGIN IMMEDIATE')
+            atomic(
+                path / MARKER, {'schema': 'resource-managed-output-v1', 'path': str(path), 'token': token, 'kind': kind}
+            )
+            c.execute(
+                'INSERT INTO outputs VALUES(?,?,?,?,?,?,?,?,?,?,?)',
+                (
+                    str(path),
+                    token,
+                    str(family),
+                    kind,
+                    str(project) if project else '',
+                    os.environ.get('RESOURCE_PRODUCER_JOB_ID', ''),
+                    pid,
+                    birth,
+                    'running',
+                    time.time(),
+                    None,
+                ),
+            )
+            c.execute(
+                'INSERT INTO leases VALUES(?,?,?,?,?)',
+                (token, str(path), pid, birth, json.dumps([str(input_path(p)) for p in inputs])),
+            )
+        handle = (str(path), token)
+        if _OWNED.get() is not None:
+            _OWNED.get().append(handle)
+        return handle
+    finally:
+        c.close()
+
+
+def finish(handle, success):
+    if not handle:
+        return
+    c = db()
+    try:
+        with c:
+            c.execute(
+                'UPDATE outputs SET status=?,finished=? WHERE path=? AND token=?',
+                ('passed' if success else 'failed', time.time(), *handle),
+            )
+            c.execute('DELETE FROM leases WHERE token=?', (handle[1],))
+    finally:
+        c.close()
+
+
+def start_output(path, family, **kwargs):
+    try:
+        return begin(path, family, **kwargs)
+    except (OSError, ValueError, TypeError, sqlite3.Error):
+        return None
+
+
+def resume_output(path):
+    """Reacquire a registered output before an explicit resume."""
+    try:
+        path = checked(path)
+        marker = json.loads((path / MARKER).read_text())
+        c = db()
+        try:
+            with c:
+                row = c.execute('SELECT * FROM outputs WHERE path=?', (str(path),)).fetchone()
+                if row is None or marker.get('token') != row['token']:
+                    return None
+                pid = os.getpid()
+                birth = identity(pid)
+                c.execute('UPDATE outputs SET pid=?,birth=?,status=? WHERE path=?', (pid, birth, 'running', str(path)))
+                c.execute(
+                    'INSERT OR REPLACE INTO leases VALUES(?,?,?,?,?)', (row['token'], str(path), pid, birth, '[]')
+                )
+                handle = (str(path), row['token'])
+                if _OWNED.get() is not None:
+                    _OWNED.get().append(handle)
+                return handle
+        finally:
+            c.close()
+    except (OSError, ValueError, TypeError, sqlite3.Error):
+        return None
+
+
+def tracked(success=lambda result: bool(result)):
+    """Finish producer ownership even when an in-process caller catches errors."""
+
+    def decorate(function):
+        @wraps(function)
+        def call(*args, **kwargs):
+            handles = []
+            token = _OWNED.set(handles)
+            passed = False
+            try:
+                result = function(*args, **kwargs)
+                passed = success(result)
+                return result
+            finally:
+                for handle in handles:
+                    try:
+                        finish(handle, passed)
+                    except (OSError, sqlite3.Error):
+                        pass
+                _OWNED.reset(token)
+                best_effort_prune(force=True)
+
+        return call
+
+    return decorate
+
+
+def _unlink(path):
+    # Never change read-only attributes on an inode shared with retained files.
+    path = checked(path)
+    s = path.stat(follow_symlinks=False)
+    if getattr(s, 'st_file_attributes', 0) & 1:
+        if s.st_nlink != 1:
+            raise PermissionError('Shared read-only file retained')
+        path.chmod(s.st_mode | stat.S_IWRITE)
+    path.unlink()
+    return s.st_size if s.st_nlink == 1 else 0
+
+
+def _remove(path):
+    """Preflight every descendant before deleting; refuse reparse trees."""
+    path = checked(path)
+    entries = []
+    directories = []
+    for folder, dirs, files in os.walk(path, followlinks=False):
+        for name in dirs:
+            checked(Path(folder) / name)
+        for name in files:
+            p = Path(folder) / name
+            checked(p)
+            if name == '.resource-keep':
+                raise ValueError('Pinned descendant retained')
+            if not p.is_file():
+                raise ValueError('Unexpected cleanup file type')
+            entries.append(p)
+        directories.append(Path(folder))
+    freed = 0
+    for p in entries:
+        if p != path / MARKER:
+            freed += _unlink(p)
+    # Keep ownership intact on a partial failure so the next run can retry.
+    for p in reversed(directories):
+        if p == path:
+            (p / MARKER).unlink()
+            p.rmdir()
+        else:
+            p.rmdir()
+    return freed
+
+
+def _project_pins(rows, retired, initial=()):
+    """Inputs of live/successful jobs, pinned rows and their ancestry (indexed project store)."""
+    import universal_project as graph
+
+    pins = []
+    for project in {r['project'] for r in rows if r['project']}:
+        p = Path(project)
+        if not p.is_file():
+            continue
+        retired_ids = {r['producer'] for r in retired if r['project'] == project and r['producer']}
+        with graph.query(p) as view:
+            seeds = []
+            for job in view.jobs(status='running') + view.jobs(status='passed'):
+                if job.get('id') not in retired_ids:
+                    seeds.extend(job.get('inputs', []))
+            for row in view.under([Path(q) for q in initial]):
+                seeds.append(row['id'])
+            for data in view.iter_documents('artifacts', containing='"pinned":'):
+                row = json.loads(data)
+                if row.get('pinned'):
+                    seeds.append(row['id'])
+            visited = set()
+            while seeds:
+                found = view.artifacts(key for key in dict.fromkeys(seeds) if key not in visited)
+                seeds = []
+                for key, row in found.items():
+                    visited.add(key)
+                    pins.append(Path(row['path']).absolute())
+                    seeds.extend(row.get('inputs', []))
+    return pins
+
+
+def prune(*, force=False):
+    cfg = config()
+    if not cfg['enabled']:
+        return {'enabled': False}
+    previous = store() / 'last-cleanup.json'
+    now = time.time()
+    if not force and previous.exists() and now - previous.stat().st_mtime < cfg['interval_seconds']:
+        return {'throttled': True}
+    c = db()
+    result = {'removed_outputs': 0, 'reclaimed_bytes': 0, 'retained_dependencies': 0, 'blocked_outputs': 0, 'time': now}
+    try:
+        with c:
+            c.execute('BEGIN IMMEDIATE')
+            rows = list(c.execute('SELECT * FROM outputs ORDER BY COALESCE(finished,created) DESC'))
+            leases = list(c.execute('SELECT * FROM leases'))
+            pins = []
+            active = set()
+            for row in leases:
+                if live(row['pid'], row['birth']):
+                    active.add(row['path'])
+                    pins.append(Path(row['path']).absolute())
+                    pins.extend(Path(p).absolute() for p in json.loads(row['inputs']))
+                else:
+                    c.execute('DELETE FROM leases WHERE token=?', (row['token'],))
+            pressured = shutil.disk_usage(store()).free < cfg['min_free_gib'] * 1024**3
+            counts = {}
+            failures = {}
+            retired = []
+            pins.extend(Path(row['path']) for row in rows if (Path(row['path']) / '.resource-keep').exists())
+            for row in rows:
+                if not Path(row['path']).exists():
+                    c.execute('DELETE FROM outputs WHERE path=?', (row['path'],))
+                    continue
+                if row['path'] in active or (row['status'] == 'running' and live(row['pid'], row['birth'])):
+                    continue
+                if row['kind'] == 'scratch' and row['status'] == 'passed':
+                    retired.append(row)
+                    continue
+                if row['status'] != 'passed':
+                    ended = row['finished'] if row['finished'] is not None else row['created']
+                    key = (row['project'], row['family'])
+                    failures[key] = failures.get(key, 0) + 1
+                    if pressured or failures[key] > cfg['keep_failed'] or now - ended >= cfg['failed_hours'] * 3600:
+                        retired.append(row)
+                    continue
+                key = (row['project'], row['family'])
+                counts[key] = counts.get(key, 0) + 1
+                if counts[key] > (1 if pressured else cfg['keep_builds']):
+                    retired.append(row)
+            # Retiring a whole workflow retires its inactive owned child jobs,
+            # rather than making every historical child pin its parent forever.
+            retired_paths = [Path(row['path']) for row in retired]
+            retired_tokens = {row['token'] for row in retired}
+            for row in rows:
+                if row['token'] in retired_tokens or row['path'] in active:
+                    continue
+                if row['status'] == 'running' and live(row['pid'], row['birth']):
+                    continue
+                if any(Path(row['path']).is_relative_to(parent) for parent in retired_paths):
+                    retired.append(row)
+            if retired:  # reading every project store is only needed when something can be removed
+                pins += _project_pins(rows, retired, pins)
+            for row in retired:
+                path = Path(row['path'])
+                if not path.exists():
+                    c.execute('DELETE FROM outputs WHERE path=?', (str(path),))
+                    continue
+                if any(p == path or p.is_relative_to(path) or path.is_relative_to(p) for p in pins):
+                    result['retained_dependencies'] += 1
+                    continue
+                try:
+                    path = checked(path)
+                    if (path / '.resource-keep').exists():
+                        result['retained_dependencies'] += 1
+                        continue
+                    marker = json.loads((path / MARKER).read_text())
+                    if (
+                        marker.get('schema') != 'resource-managed-output-v1'
+                        or marker.get('path') != str(path)
+                        or marker.get('token') != row['token']
+                    ):
+                        raise ValueError('Ownership mismatch')
+                    result['reclaimed_bytes'] += _remove(path)
+                    for child in rows:
+                        if Path(child['path']).is_relative_to(path):
+                            c.execute('DELETE FROM outputs WHERE path=?', (child['path'],))
+                    result['removed_outputs'] += 1
+                except (OSError, ValueError):
+                    result['blocked_outputs'] += 1
+        atomic(previous, result)
+        return result
+    finally:
+        c.close()
+
+
+def best_effort_prune(*, force=False):
+    try:
+        return prune(force=force)
+    except (OSError, ValueError, TypeError, sqlite3.Error):
+        return {'deferred': True}
+
+
+@contextmanager
+def session(project, tool, args):
+    """All CLI/desktop workers get owned temporary storage and input leases."""
+    state = {'success': True}
+    if not config()['enabled']:
+        yield state
+        return
+    root = Path(project).with_name(Path(project).name + '.cache') / 'staging'
+    root.mkdir(parents=True, exist_ok=True)
+    scratch = root / ('job-' + uuid.uuid4().hex)
+    scratch.mkdir()
+    inputs = [str(input_path(a)) for a in args if isinstance(a, str) and not a.startswith('-') and Path(a).exists()]
+    handle = start_output(scratch, 'temporary:' + tool, project=project, kind='scratch', inputs=inputs)
+    best_effort_prune()
+    old = {key: os.environ.get(key) for key in ('TMP', 'TEMP', 'TMPDIR')}
+    old_temp = tempfile.tempdir
+    success = False
+    try:
+        if handle:
+            os.environ.update({key: str(scratch) for key in old})
+            tempfile.tempdir = str(scratch)
+        yield state
+        success = state['success']
+    except SystemExit as error:
+        success = error.code in (None, 0)
+        raise
+    finally:
+        tempfile.tempdir = old_temp
+        for key, value in old.items():
+            if value is None:
+                os.environ.pop(key, None)
+            else:
+                os.environ[key] = value
+        try:
+            finish(handle, success)
+        except (OSError, sqlite3.Error):
+            pass
+        best_effort_prune(force=True)
+
+
+@contextmanager
+def cache_session(root):
+    """Register a cache lease; trim only after the final cooperating user exits."""
+    if root is None or not config()['enabled']:
+        yield True
+        return
+    try:
+        root = checked(root)
+        root.mkdir(parents=True, exist_ok=True)
+        token = uuid.uuid4().hex
+        pid = os.getpid()
+        birth = identity(pid)
+        c = db()
+        try:
+            with c:
+                c.execute('INSERT INTO leases VALUES(?,?,?,?,?)', (token, str(root), pid, birth, '[]'))
+        finally:
+            c.close()
+    except (OSError, ValueError, sqlite3.Error):
+        yield False
+        return
+    try:
+        yield True
+    finally:
+        try:
+            c = db()
+            try:
+                with c:
+                    c.execute('DELETE FROM leases WHERE token=?', (token,))
+            finally:
+                c.close()
+        except (OSError, sqlite3.Error):
+            pass
+        try:
+            trim_cache(root)
+        except (OSError, ValueError, sqlite3.Error):
+            pass
+
+
+def _cache_candidate(receipt, info):
+    """Check a direct child of a checked namespace without following links."""
+    if not stat.S_ISREG(info.st_mode) or info.st_size > 256 * 1024:
+        return None
+    if getattr(info, 'st_file_attributes', 0) & stat.FILE_ATTRIBUTE_REPARSE_POINT:
+        return None
+    blob = receipt.with_suffix('.bin')
+    try:
+        # Windows DirEntry.stat does not reliably supply a link count.
+        s = blob.stat(follow_symlinks=False)
+        if not stat.S_ISREG(s.st_mode) or s.st_nlink != 1:
+            return None
+        if getattr(s, 'st_file_attributes', 0) & stat.FILE_ATTRIBUTE_REPARSE_POINT:
+            return None
+        if receipt.with_suffix('.lock').exists():
+            return None
+        with receipt.open('rb') as stream:
+            data = stream.read(256 * 1024 + 1)
+        if len(data) != info.st_size:
+            return None
+        record = json.loads(data)
+    except (OSError, ValueError):
+        return None
+    if not isinstance(record, dict) or record.get('key') != receipt.stem:
+        return None
+    identity_record = record.get('identity')
+    if (
+        not isinstance(identity_record, dict)
+        or identity_record.get('schema') != 'resource-work-cache-v1'
+        or identity_record.get('namespace') != receipt.parent.name
+    ):
+        return None
+    access = record.get('last_access_utc_seconds', info.st_mtime)
+    if type(access) not in (int, float):
+        return None
+    return access, s.st_size, blob, receipt
+
+
+def trim_cache(root):
+    """Evict oldest independent cache blobs; linked assets do not count as extra copies."""
+    import re
+
+    root = checked(root)
+    c = db()
+    removed = 0
+    freed = 0
+    try:
+        with c:
+            c.execute('BEGIN IMMEDIATE')
+            if any(
+                row['path'] == str(root) and live(row['pid'], row['birth']) for row in c.execute('SELECT * FROM leases')
+            ):
+                return {'active': True}
+            entries = []
+            total = 0
+            for folder in root.iterdir():
+                if not folder.is_dir() or not re.fullmatch('[a-z][a-z0-9_-]{0,31}', folder.name):
+                    continue
+                checked(folder)
+                # Inventory direct children once under the lease transaction.
+                # Defer the full ancestor walk to actual eviction candidates.
+                with os.scandir(folder) as files:
+                    for item in files:
+                        if not re.fullmatch(r'[a-f0-9]{64}\.json', item.name):
+                            continue
+                        candidate = _cache_candidate(Path(item.path), item.stat(follow_symlinks=False))
+                        if candidate is None:
+                            continue
+                        total += candidate[1]
+                        entries.append(candidate)
+            limit = int(config()['cache_gib'] * 1024**3)
+            if total > limit:
+                entries.sort()
+            for candidate in entries:
+                if total <= limit:
+                    break
+                access, size, blob, receipt = candidate
+                try:
+                    # Re-check paths, ownership, lock and hardlinks immediately
+                    # before eviction. _unlink also guards read-only attributes.
+                    checked(receipt)
+                    checked(blob)
+                    if candidate != _cache_candidate(receipt, receipt.stat(follow_symlinks=False)):
+                        continue
+                    freed += _unlink(blob)
+                    receipt.unlink()
+                    total -= size
+                    removed += 1
+                except OSError:
+                    pass
+        return {'removed': removed, 'reclaimed_bytes': freed, 'independent_bytes': total, 'limit_bytes': limit}
+    finally:
+        c.close()
+
+
+def main(args):
+    parser = argparse.ArgumentParser(description=__doc__)
+    sub = parser.add_subparsers(dest='action', required=True)
+    sub.add_parser('status')
+    sub.add_parser('prune')
+    for action in ('pin', 'unpin'):
+        p = sub.add_parser(action)
+        p.add_argument('--path', required=True)
+    p = sub.add_parser('configure')
+    p.add_argument('--keep-builds', type=int)
+    p.add_argument('--keep-failed', type=int)
+    p.add_argument('--failed-hours', type=float)
+    p.add_argument('--cache-gib', type=float)
+    p.add_argument('--min-free-gib', type=float)
+    p.add_argument('--enabled', choices=('true', 'false'))
+    a = parser.parse_args(args)
+    if a.action in ('pin', 'unpin'):
+        path = checked(a.path)
+        c = db()
+        try:
+            row = c.execute('SELECT * FROM outputs WHERE path=?', (str(path),)).fetchone()
+            marker = json.loads((path / MARKER).read_text())
+            if row is None or marker.get('token') != row['token']:
+                raise ValueError('Not an owned output')
+            pin = path / '.resource-keep'
+            if a.action == 'pin':
+                pin.touch()
+            else:
+                pin.unlink(missing_ok=True)
+            print(json.dumps({'path': str(path), 'pinned': a.action == 'pin'}))
+            return 0
+        finally:
+            c.close()
+    if a.action == 'configure':
+        cfg = config()
+        for key in ('keep_builds', 'keep_failed', 'failed_hours', 'cache_gib', 'min_free_gib'):
+            value = getattr(a, key)
+            if value is not None:
+                cfg[key] = value
+        if a.enabled is not None:
+            cfg['enabled'] = a.enabled == 'true'
+        store().mkdir(parents=True, exist_ok=True)
+        atomic(store() / 'settings.json', cfg)
+        print(json.dumps(config()))
+        return 0
+    if a.action == 'prune':
+        print(json.dumps(prune(force=True)))
+        return 0
+    c = db()
+    try:
+        print(
+            json.dumps(
+                {
+                    'settings': config(),
+                    'owned_outputs': c.execute('SELECT COUNT(*) FROM outputs').fetchone()[0],
+                    'registry': str(store() / 'retention.sqlite'),
+                }
+            )
+        )
+    finally:
+        c.close()
+    return 0

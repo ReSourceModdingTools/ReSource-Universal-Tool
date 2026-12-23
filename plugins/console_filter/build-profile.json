@@ -1,0 +1,60 @@
+{
+ "format": "resource-plugin-build-v1",
+ "name": "ResourceConsoleFilter",
+ "features": [
+  "console-filter"
+ ],
+ "standard": "c++20",
+ "sources": [
+  "plugin.cpp",
+  "sdk.cpp",
+  "rules.cpp",
+  "sink.cpp",
+  "console_filter.cpp"
+ ],
+ "sdk": true,
+ "sdkMarker": "src/pluginsystem/ipluginsystem.h",
+ "defines": [
+  "NDEBUG",
+  "WIN32",
+  "_WINDOWS",
+  "COMPILER_MSVC",
+  "_CRT_SECURE_NO_WARNINGS",
+  "FMT_UNICODE=0",
+  "SPDLOG_COMPILED_LIB",
+  "SPDLOG_NO_EXCEPTIONS",
+  "CURL_STATICLIB",
+  "BOOST_ALL_NO_LIB",
+  "RAPIDJSON_SSE2",
+  "PLATFORM_64BITS",
+  "_CERT",
+  "_RETAIL",
+  "ThreadInterlockedExchangeAdd64=_InterlockedExchangeAdd64"
+ ],
+ "libraries": [
+  "kernel32.lib",
+  "user32.lib",
+  "shell32.lib",
+  "ole32.lib",
+  "advapi32.lib"
+ ],
+ "libraryLists": [
+  {
+   "file": "src/pluginsdk/CMakeLists.txt",
+   "path": "lib/{name}/Release/{name}.lib"
+  }
+ ],
+ "sdkIncludes": [
+  "src",
+  "src/public",
+  "src/thirdparty",
+  "src/thirdparty/boost",
+  "src/thirdparty/imgui",
+  "src/thirdparty/recast"
+ ],
+ "sdkForceIncludes": [
+  "src/core/stdafx.h"
+ ],
+ "sdkLibraries": [],
+ "linkOptions": []
+}

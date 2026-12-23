@@ -1,0 +1,5 @@
+$bodygroup "lid"
+{
+	studio "crate_lid.smd"
+	blank
+}

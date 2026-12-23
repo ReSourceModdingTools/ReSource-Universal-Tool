@@ -1,0 +1,282 @@
+{
+ "format": "rut-sequence-v1",
+ "version": 1,
+ "name": "rut_grunts_talking",
+ "title": "Grunts on guard",
+ "notes": "2 grunts talk while a third strolls up and down and listens to his radio.",
+ "fps": 30.0,
+ "duration": 24.8,
+ "start": {
+  "mode": "init"
+ },
+ "loop": {
+  "gap": 1.0
+ },
+ "anchor": "rut_grunts_talking",
+ "actors": [
+  {
+   "id": "talker_a",
+   "name": "Grunt A",
+   "classname": "npc_soldier",
+   "model": "models/humans/grunts/imc_grunt_rifle.rmdl",
+   "aisettings": "npc_soldier",
+   "origin": [
+    -40,
+    0,
+    0
+   ],
+   "angles": [
+    0,
+    0,
+    0
+   ],
+   "sequence_folders": [
+    "animseq\\ports\\tf2\\imc_grunt_rifle\\pete_reactions\\",
+    "animseq\\ports\\tf2\\imc_grunt_rifle\\pete_scripted_r1\\",
+    "animseq\\ports\\tf2\\imc_grunt_rifle\\pete_skits\\",
+    "animseq/humans/pete_r2/pete_scripted_r1/"
+   ],
+   "fallbacks": [
+    {
+     "model": "mdl/Humans/grunts/imc_grunt_lmg_corpse.rmdl",
+     "aisettings": "npc_soldier_infected",
+     "sequences": {
+      "pt_bored_stand_talker_A": "pt_infected_idle_casual_01"
+     }
+    }
+   ]
+  },
+  {
+   "id": "talker_b",
+   "name": "Grunt B",
+   "classname": "npc_soldier",
+   "model": "models/humans/grunts/imc_grunt_rifle.rmdl",
+   "aisettings": "npc_soldier",
+   "origin": [
+    40,
+    0,
+    0
+   ],
+   "angles": [
+    0,
+    180,
+    0
+   ],
+   "sequence_folders": [
+    "animseq\\ports\\tf2\\imc_grunt_rifle\\pete_reactions\\",
+    "animseq\\ports\\tf2\\imc_grunt_rifle\\pete_scripted_r1\\",
+    "animseq\\ports\\tf2\\imc_grunt_rifle\\pete_skits\\",
+    "animseq/humans/pete_r2/pete_scripted_r1/"
+   ],
+   "fallbacks": [
+    {
+     "model": "mdl/Humans/grunts/imc_grunt_lmg_corpse.rmdl",
+     "aisettings": "npc_soldier_infected",
+     "sequences": {
+      "pt_bored_stand_talker_B": "pt_infected_idle_casual_04"
+     }
+    }
+   ]
+  },
+  {
+   "id": "radio",
+   "name": "Grunt on the radio",
+   "classname": "npc_soldier",
+   "model": "models/humans/grunts/imc_grunt_rifle.rmdl",
+   "aisettings": "npc_soldier",
+   "origin": [
+    -110,
+    -150,
+    0
+   ],
+   "angles": [
+    0,
+    0,
+    0
+   ],
+   "sequence_folders": [
+    "animseq\\ports\\tf2\\imc_grunt_rifle\\pete_reactions\\",
+    "animseq\\ports\\tf2\\imc_grunt_rifle\\pete_scripted_r1\\",
+    "animseq\\ports\\tf2\\imc_grunt_rifle\\pete_skits\\",
+    "animseq/humans/pete_r2/pete_scripted_r1/",
+    "animseq\\ports\\tf2\\imc_grunt_rifle\\pete_core\\",
+    "animseq/humans/pete_r2/pete_core/"
+   ],
+   "fallbacks": [
+    {
+     "model": "mdl/Humans/grunts/imc_grunt_lmg_corpse.rmdl",
+     "aisettings": "npc_soldier_infected",
+     "sequences": {
+      "React_radiocall_listen_A": "React_radiocall_listen_A",
+      "patrol_walk_bored": "patrol_walk_bored"
+     }
+    }
+   ]
+  }
+ ],
+ "tracks": [
+  {
+   "id": "talk_a",
+   "actor": "talker_a",
+   "clips": [
+    {
+     "id": "sense_a",
+     "type": "set_npc_flag",
+     "start": 0.0,
+     "length": 0.0,
+     "params": {
+      "flag": "NPC_DISABLE_SENSING",
+      "enabled": true
+     }
+    },
+    {
+     "id": "chat_a",
+     "type": "animation_scripted",
+     "start": 0,
+     "length": 24.73,
+     "params": {
+      "sequence": "pt_bored_stand_talker_A",
+      "ref_origin": [
+       0,
+       0,
+       0
+      ],
+      "ref_angles": [
+       0,
+       0,
+       0
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "id": "talk_b",
+   "actor": "talker_b",
+   "clips": [
+    {
+     "id": "sense_b",
+     "type": "set_npc_flag",
+     "start": 0.0,
+     "length": 0.0,
+     "params": {
+      "flag": "NPC_DISABLE_SENSING",
+      "enabled": true
+     }
+    },
+    {
+     "id": "chat_b",
+     "type": "animation_scripted",
+     "start": 0,
+     "length": 24.73,
+     "params": {
+      "sequence": "pt_bored_stand_talker_B",
+      "ref_origin": [
+       0,
+       0,
+       0
+      ],
+      "ref_angles": [
+       0,
+       0,
+       0
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "id": "listen",
+   "actor": "radio",
+   "clips": [
+    {
+     "id": "sense_c",
+     "type": "set_npc_flag",
+     "start": 0.0,
+     "length": 0.0,
+     "params": {
+      "flag": "NPC_DISABLE_SENSING",
+      "enabled": true
+     }
+    },
+    {
+     "id": "calm_walk",
+     "type": "set_move_anim",
+     "start": 0,
+     "length": 0,
+     "params": {
+      "sequence": "patrol_walk_bored"
+     }
+    },
+    {
+     "id": "stroll_out",
+     "type": "goto",
+     "start": 0,
+     "length": 6.5,
+     "params": {
+      "target": [
+       110,
+       -150,
+       0
+      ]
+     }
+    },
+    {
+     "id": "listen_out",
+     "type": "animation_scripted",
+     "start": 6.5,
+     "length": 5,
+     "params": {
+      "sequence": "React_radiocall_listen_A"
+     }
+    },
+    {
+     "id": "stroll_back",
+     "type": "goto",
+     "start": 12,
+     "length": 6.5,
+     "params": {
+      "target": [
+       -110,
+       -150,
+       0
+      ]
+     }
+    },
+    {
+     "id": "listen_back",
+     "type": "animation_scripted",
+     "start": 18.5,
+     "length": 5,
+     "params": {
+      "sequence": "React_radiocall_listen_A"
+     }
+    }
+   ]
+  },
+  {
+   "id": "radio_voice",
+   "actor": "radio",
+   "clips": [
+    {
+     "id": "radio_one",
+     "type": "dialogue",
+     "start": 6.7,
+     "length": 5,
+     "params": {
+      "sound": "diag_gm_gc_roundfinalwarn_imc_blisk"
+     }
+    },
+    {
+     "id": "radio_two",
+     "type": "dialogue",
+     "start": 18.7,
+     "length": 5,
+     "params": {
+      "sound": "diag_gm_gc_roundfinalcheer_imc_blisk"
+     }
+    }
+   ]
+  }
+ ]
+}

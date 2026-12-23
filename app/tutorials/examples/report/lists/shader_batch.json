@@ -1,0 +1,23 @@
+{
+  "target": "apex-s3",
+  "jobs": [
+    {
+      "id": "tile",
+      "profile": "auto",
+      "source_wrapper": "../../reshader/example_reference.msw",
+      "source_material": "",
+      "pixel": 0,
+      "vertex": 0,
+      "settings": {}
+    },
+    {
+      "id": "glow",
+      "profile": "auto",
+      "source_wrapper": "../../buffers/example_shaderset.msw",
+      "source_material": "",
+      "pixel": 0,
+      "vertex": 0,
+      "settings": {}
+    }
+  ]
+}

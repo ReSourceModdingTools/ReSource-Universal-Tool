@@ -1,0 +1,28 @@
+
+void function @NAME@_AddFooterEntry()
+{
+	thread @NAME@_AddFooterEntryThread()
+}
+
+void function @NAME@_AddFooterEntryThread()
+{
+	// By the next frame every menu is registered.
+	WaitFrame()
+	if ( !( "@OPEN_FROM@" in uiGlobal.menus ) )
+	{
+		printt( "@NAME@: there is no menu @OPEN_FROM@ to open it from" )
+		return
+	}
+	AddMenuFooterOption( GetMenu( "@OPEN_FROM@" ), LEFT, @OPEN_BUTTON@, true, "@OPEN_LABEL@", "@TITLE@", @NAME@_OpenFromFooter, @NAME@_CanOpen )
+}
+
+void function @NAME@_OpenFromFooter( var button )
+{
+	@NAME@_Open()
+}
+
+// Two entries can share a button only when each has a condition.
+bool function @NAME@_CanOpen()
+{
+	return true
+}

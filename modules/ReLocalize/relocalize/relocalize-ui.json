@@ -1,0 +1,341 @@
+{
+  "comment": "ReLocalize UI data (modules/ReLocalize/relocalize_ui.inl). Defaults are the approved layout brand/module_layouts/relocalize_d.html. Sizes are pixels at UI scale 1. Edit and reopen RUT to change them.",
+  "layout": {
+    "header_height": 58,
+    "header_padding": 18,
+    "header_gap": 10,
+    "header_separator_height": 24,
+    "sources_width": 372,
+    "inspector_width": 452,
+    "issues_height": 196,
+    "pane_gap": 1,
+    "splitter_grab": 6,
+    "pane_padding": 16,
+    "bar_height": 46,
+    "footer_height": 32,
+    "source_row_height": 66,
+    "source_icon_size": 20,
+    "section_title_top": 14,
+    "section_title_bottom": 6,
+    "language_row_height": 34,
+    "language_name_width": 110,
+    "language_count_width": 56,
+    "meter_height": 6,
+    "path_row_height": 30,
+    "filter_bar_height": 48,
+    "filter_padding_x": 12,
+    "chip_gap": 4,
+    "chip_padding_x": 11,
+    "chip_height": 31,
+    "search_width": 210,
+    "table_header_height": 37,
+    "table_row_height": 39,
+    "cell_padding_x": 12,
+    "token_column_width": 330,
+    "status_column_width": 178,
+    "status_padding_x": 8,
+    "status_height": 23,
+    "selected_bar_width": 3,
+    "inspector_padding_x": 16,
+    "inspector_padding_y": 12,
+    "inspector_gap": 12,
+    "label_gap": 6,
+    "field_padding_x": 11,
+    "field_padding_y": 9,
+    "candidate_padding_x": 10,
+    "candidate_padding_y": 8,
+    "candidate_gap": 6,
+    "glyph_cell_size": 36,
+    "other_language_name_width": 92,
+    "issue_padding_x": 20,
+    "issue_padding_y": 6,
+    "issue_row_height": 24,
+    "issue_kind_width": 84,
+    "issue_scope_width": 120,
+    "issue_column_gap": 10,
+    "tab_gap": 10,
+    "tab_padding_x": 6,
+    "output_field_width": 470,
+    "header_title_gap": 16,
+    "button_height": 40,
+    "button_padding_x": 12,
+    "primary_padding_x": 18,
+    "icon_size": 20,
+    "icon_gap": 8,
+    "field_height": 38,
+    "source_line_gap": 4,
+    "title_action_inset": 10,
+    "segment_padding_x": 11,
+    "segment_padding_y": 7,
+    "tab_underline": 2,
+    "status_dot": 8,
+    "footer_gap": 12,
+    "radio_size": 14
+  },
+  "fonts": {
+    "title": 22,
+    "bar": 15,
+    "label": 15,
+    "small": 16,
+    "row": 17,
+    "body": 19,
+    "mono": 16,
+    "token": 17,
+    "status": 15,
+    "chip": 16,
+    "tab": 17,
+    "glyph": 20
+  },
+  "colors": {
+    "token": "#e6c07b",
+    "code": "#c9d1de",
+    "bar_title": "#c2c7d0",
+    "label": "#a1a8b4",
+    "chip_text": "#b7bdc7",
+    "reference_language": "#85b3ff",
+    "selected_text": "#85b3ff",
+    "source_icon": "#83acdf",
+    "table_header": "#23252b",
+    "field_border": "#3b4049",
+    "separator": "#41454e",
+    "selected_row": "#26364e",
+    "candidate": "#26292f",
+    "candidate_border": "#393d46",
+    "candidate_picked": "#243651",
+    "pane_gap": "#353840",
+    "header_border": "#353942",
+    "meter_track": "#30343b",
+    "glyph_text": "#e3c3ee",
+    "glyph_fill": "#2a2230",
+    "glyph_border": "#5b3d63",
+    "show": "#85b3ff",
+    "tab": "#9da5b3",
+    "button": "#1e2025",
+    "button_hover": "#2f333a",
+    "primary": "#4c8dff",
+    "primary_hover": "#639bff",
+    "selected_chip": "#4c8dff33",
+    "missing_cell": "#626873"
+  },
+  "text": {
+    "bom": "BOM",
+    "duplicate_one": "1 duplicate key",
+    "duplicate_many": "{n} duplicate keys",
+    "references": "{n} references",
+    "codepoints": "{n} codepoints",
+    "languages_title": "LANGUAGES, AGAINST {reference}",
+    "every_glyph": "Every character is in {fonts}",
+    "all_scope": "all",
+    "missing_cell": "missing"
+  },
+  "encoding_names": {
+    "utf-8": "UTF-8",
+    "utf-16-le": "UTF-16 LE",
+    "utf-16-be": "UTF-16 BE",
+    "cp1252": "Windows-1252",
+    "latin-1": "Latin-1"
+  },
+  "newline_names": {
+    "crlf": "CRLF",
+    "lf": "LF"
+  },
+  "output_path": "{dir}/relocalized/{family}_{language}{ext}",
+  "statuses": [
+    {
+      "id": "conflict",
+      "label": "Conflict",
+      "filter": "Conflicts",
+      "priority": 0,
+      "chip": "err",
+      "text": "#ef8a8a",
+      "fill": "#432a2c"
+    },
+    {
+      "id": "missing",
+      "label": "Missing",
+      "filter": "Missing",
+      "priority": 1,
+      "chip": "warn",
+      "text": "#e4b964",
+      "fill": "#3e3326"
+    },
+    {
+      "id": "extra",
+      "label": "Extra",
+      "filter": "Extra",
+      "priority": 2,
+      "chip": "neutral",
+      "text": "#e4b964",
+      "fill": "#3e3326"
+    },
+    {
+      "id": "untranslated",
+      "label": "Untranslated",
+      "filter": "Untranslated",
+      "priority": 5,
+      "chip": "neutral",
+      "text": "#9fb8ff",
+      "fill": "#2d3243"
+    },
+    {
+      "id": "unresolved",
+      "label": "Unresolved",
+      "filter": "Unresolved",
+      "priority": 4,
+      "chip": "neutral",
+      "text": "#9fb8ff",
+      "fill": "#2d3243"
+    },
+    {
+      "id": "glyph",
+      "label": "Missing glyph",
+      "filter": "Missing glyphs",
+      "priority": 3,
+      "chip": "neutral",
+      "text": "#d59ee6",
+      "fill": "#3b2c40"
+    },
+    {
+      "id": "edited",
+      "label": "Edited",
+      "filter": "Edited",
+      "priority": 6,
+      "chip": "neutral",
+      "text": "#91bcff",
+      "fill": "#25344a"
+    },
+    {
+      "id": "ok",
+      "label": "OK",
+      "filter": "",
+      "priority": 7,
+      "chip": "neutral",
+      "text": "#75d39e",
+      "fill": "#263e34"
+    }
+  ],
+  "issues": [
+    {
+      "id": "conflict",
+      "status": "conflict",
+      "show": "row",
+      "label": "conflict",
+      "color": "#ef8a8a",
+      "scope": "{language}",
+      "text": "{key}, {places} differ"
+    },
+    {
+      "id": "missing",
+      "status": "missing",
+      "show": "row",
+      "label": "missing",
+      "color": "#e4b964",
+      "scope": "{language}",
+      "text": "{missing} of {reference_count} {reference} tokens are absent, {untranslated} are identical to {reference}"
+    },
+    {
+      "id": "extra",
+      "status": "extra",
+      "show": "row",
+      "label": "extra",
+      "color": "#e4b964",
+      "scope": "{language}",
+      "text": "{extra} tokens are not in {reference}"
+    },
+    {
+      "id": "reference",
+      "status": "unresolved",
+      "show": "row",
+      "label": "reference",
+      "color": "#9fb8ff",
+      "scope": "{language}",
+      "text": "#{key}, {file} line {line}, {language} does not define it",
+      "text_all": "#{key}, {file} line {line}, no loaded language defines it"
+    },
+    {
+      "id": "glyph",
+      "status": "glyph",
+      "show": "row",
+      "label": "glyph",
+      "color": "#d59ee6",
+      "scope": "{language}",
+      "text": "{codepoint} {name} in {keys}, not in {fonts}"
+    },
+    {
+      "id": "duplicate",
+      "status": "",
+      "show": "row",
+      "label": "duplicate",
+      "color": "#e4b964",
+      "scope": "{language}",
+      "text": "{key} is defined twice in {source}, lines {lines}"
+    },
+    {
+      "id": "output",
+      "status": "",
+      "show": "output",
+      "label": "output",
+      "color": "#75d39e",
+      "color_blocked": "#e4b964",
+      "scope": "{state}",
+      "text": "New file {name}, layout and encoding of the source kept, {encoding}"
+    },
+    {
+      "id": "warning",
+      "status": "",
+      "show": "log",
+      "label": "warning",
+      "color": "#e4b964",
+      "scope": "{all}",
+      "text": "{text}"
+    },
+    {
+      "id": "error",
+      "status": "",
+      "show": "log",
+      "label": "error",
+      "color": "#ef8a8a",
+      "scope": "{all}",
+      "text": "{text}"
+    }
+  ],
+  "output_states": {
+    "installable": "installable",
+    "not_installable": "not installable"
+  },
+  "icons": {
+    "comment": "20 x 20 SVG path data from the approved mockup, drawn as strokes. Commands M L H V C Z (absolute or relative).",
+    "load": {
+      "path": "M2.5 5.5h5l1.5 2h8.5v8.5h-15z",
+      "stroke": 1.6
+    },
+    "dropdown": {
+      "path": "M6 8l4 4 4-4",
+      "stroke": 1.6
+    },
+    "check": {
+      "path": "M4 10.5l4 4 8-9",
+      "stroke": 1.6
+    },
+    "merge": {
+      "path": "M5 3v4c0 3 5 3 5 6v4M15 3v4c0 3-5 3-5 6",
+      "stroke": 1.6
+    },
+    "new_file": {
+      "path": "M2.5 5.5h5l1.5 2h8.5v8.5h-15z",
+      "stroke": 1.6
+    },
+    "write": {
+      "path": "M10 3v10M5.5 8.5L10 13l4.5-4.5M3.5 17h13",
+      "stroke": 1.8
+    },
+    "source": {
+      "path": "M4 2.5h8l4 4v11H4z",
+      "stroke": 1.6
+    },
+    "search": {
+      "path": "M13.5 8.5C13.5 11.26 11.26 13.5 8.5 13.5C5.74 13.5 3.5 11.26 3.5 8.5C3.5 5.74 5.74 3.5 8.5 3.5C11.26 3.5 13.5 5.74 13.5 8.5ZM12.5 12.5l4.5 4.5",
+      "stroke": 1.6
+    }
+  }
+}

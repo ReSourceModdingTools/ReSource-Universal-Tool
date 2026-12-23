@@ -1,0 +1,97 @@
+{
+  "schema": "resource-rpak-container-layout-v1",
+  "meaning": "RPak container header and asset-entry layout per RPak version. Loaded by modules/RePort/porting/resource_model/format_profiles.py.",
+  "header": {
+    "size": {
+      "_doc": "sizeof(RPakHeader).",
+      "7": 88,
+      "8": 128
+    },
+    "compressed_size": {
+      "_doc": "uint64 file size as stored on disk.",
+      "*": 24
+    },
+    "max_segments": {
+      "_doc": "Length of the engine's per-pak segment (slab) array; the header's u16 segment count must not exceed it.",
+      "8": 20
+    },
+    "decompressed_size": {
+      "_doc": "uint64 decompressed file size.",
+      "7": 40,
+      "8": 48
+    },
+    "version": {
+      "_doc": "uint16 RPak version after the 4-byte magic.",
+      "*": 4
+    },
+    "stream_table_sizes": {
+      "_doc": "Two uint16 byte sizes of the mandatory and optional starpak name tables that follow the header (NUL-terminated GAME-relative paths).",
+      "8": 72
+    }
+  },
+  "asset": {
+    "dependencies_count": {
+      "_doc": "PakAsset_t dependenciesCount field: the number of assets one asset may reference.",
+      "format": "H"
+    },
+    "dependents_count": {
+      "_doc": "PakAsset_t dependentsCount field.",
+      "format": "i"
+    }
+  },
+  "dedup": {
+    "texture_alias_safe_types": {
+      "_doc": "Asset types whose payload texture references are all known to the deduplicator (material/shader/model/rig/sequence references are rewritten; texture content aliasing is disabled when any other type is present).",
+      "types": [
+        "shdr",
+        "shds",
+        "txtr",
+        "matl",
+        "mdl_",
+        "arig",
+        "aseq"
+      ]
+    }
+  },
+  "asset_versions": {
+    "_doc": "Asset header version RePak writes for each asset type, per RPak version.",
+    "_target_doc": "RPak version the porter and packer write by default (the Season 3 target).",
+    "_target": "8",
+    "8": {
+      "mdl_": 10,
+      "arig": 4,
+      "aseq": 7,
+      "txtr": 8,
+      "matl": 15,
+      "shdr": 12,
+      "shds": 11,
+      "dtbl": 1,
+      "stgs": 1,
+      "stlt": 0,
+      "txan": 1,
+      "uimg": 10,
+      "mt4a": 3,
+      "txls": 1,
+      "rlcd": 0,
+      "anir": 1,
+      "Ptch": 1,
+      "wrap": 1,
+      "rson": 1,
+      "hsys": 5,
+      "subt": 0,
+      "font": 7
+    },
+    "7": {
+      "txtr": 8,
+      "matl": 12,
+      "shdr": 8,
+      "shds": 8,
+      "dtbl": 0,
+      "uimg": 10,
+      "anir": 1,
+      "Ptch": 1,
+      "font": 7,
+      "ui": 30
+    }
+  }
+}

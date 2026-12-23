@@ -1,0 +1,293 @@
+untyped
+
+global function ResourceRuntime_Init
+#if SERVER
+global function CodeCallback_ResourceRuntimeNetwork_ModInit
+#else
+global function ClientCodeCallback_ResourceRuntimeNetwork_ModInit
+#endif
+global function ResourceNet_RegisterInt
+global function ResourceNet_RegisterBigInt
+global function ResourceNet_RegisterFloat
+global function ResourceNet_RegisterTime
+global function ResourceNet_OnChanged
+global function ResourceNet_Preflight
+global function ResourceNet_Predeclare
+global function ResourceNet_Install
+global function ResourceNet_Read
+global function ResourceNet_Write
+global function ResourceNet_SetOwner
+global function ResourceHooks_On
+global function ResourceHooks_Off
+global function ResourceHooks_Emit
+
+struct
+{
+    table definitions
+    table listeners
+    table staticAccessors
+    table tracked
+    bool initialized = false
+    int dispatchDepth = 0
+} file
+
+#if SERVER
+void function CodeCallback_ResourceRuntimeNetwork_ModInit() { ResourceRuntime_Init() }
+#else
+void function ClientCodeCallback_ResourceRuntimeNetwork_ModInit() { ResourceRuntime_Init() }
+#endif
+
+void function ResourceRuntime_Init()
+{
+    if ( file.initialized )
+        return
+    file.initialized = true
+    file.definitions = {}
+    file.listeners = {}
+    file.staticAccessors = {}
+    file.tracked = {}
+    // Both DLLs finalize the same native schema. No stock netvar slots are used.
+    ResourceNet_Begin()
+    ResourceRuntime_RegisterSchema()
+    ResourceNet_End()
+    printt( "[ResourceRuntime] schema", ResourceNet_SchemaFingerprint() )
+    #if SERVER
+        AddCallback_OnWeaponAttack( ResourceRuntime_WeaponAttack )
+    #endif
+    thread ResourceRuntime_Pump()
+}
+
+bool function ResourceNet_RegisterInt( string name, int scope, int initialValue = 0, int minimum = INT_MIN, int maximum = INT_MAX )
+{
+    return ResourceNet_DefineInt( name, scope, initialValue, minimum, maximum, 0 )
+}
+bool function ResourceNet_RegisterBigInt( string name, int scope, int initialValue = 0, int minimum = INT_MIN, int maximum = INT_MAX )
+{
+    return ResourceNet_DefineInt( name, scope, initialValue, minimum, maximum, 1 )
+}
+bool function ResourceNet_RegisterFloat( string name, int scope, float initialValue = 0.0, float minimum = 0.0, float maximum = 1.0 )
+{
+    return ResourceNet_DefineFloat( name, scope, initialValue, minimum, maximum, 0 )
+}
+bool function ResourceNet_RegisterTime( string name, int scope, float initialValue = 0.0, float minimum = -1.0, float maximum = 50000.0 )
+{
+    return ResourceNet_DefineFloat( name, scope, initialValue, minimum, maximum, 1 )
+}
+
+void function ResourceNet_Preflight( string name )
+{
+    local root = getroottable()
+    if ( name in file.staticAccessors )
+    {
+        if ( name in file.definitions ) throw "Duplicate network definition: " + name
+        return
+    }
+    if ( name in file.definitions || ( "Get" + name ) in root || ( "Set" + name ) in root )
+        throw "ResourceRuntime: accessor name already exists: " + name
+}
+void function ResourceNet_Predeclare( string name )
+{
+    if ( name in file.staticAccessors ) throw "Duplicate predeclared accessor: " + name
+    // Typed global function declarations are checked by the script compiler.
+    // Passing functionrefs through var is forbidden by this compiler.
+    file.staticAccessors[name] <- true
+}
+
+void function ResourceNet_Install( string name, int kind, int scope )
+{
+    file.definitions[name] <- { kind = kind, scope = scope }
+    local root = getroottable()
+    if ( !( name in file.staticAccessors ) )
+    {
+    root["Get" + name] <- function( target = null ) : ( name )
+    {
+        return ResourceNet_Read( name, target )
+    }
+    root["Set" + name] <- function( target, value ) : ( name )
+    {
+        ResourceNet_Write( name, target, value )
+    }
+    }
+}
+
+var function ResourceNet_Read( string name, var target = null )
+{
+    if ( !( name in file.definitions ) ) throw "Unknown network value: " + name
+    local d = file.definitions[name]
+    int kind = expect int( d.kind )
+    int scope = expect int( d.scope )
+    int handle = ResourceRuntime_TargetHandle( scope, target )
+    if ( kind == 0 || kind == 1 ) return ResourceNet_GetInt( name, handle )
+    return ResourceNet_GetFloat( name, handle )
+}
+int function ResourceRuntime_TargetHandle( int scope, var target )
+{
+    if ( scope == 0 ) return 0
+    if ( !IsValid( target ) ) throw "ResourceRuntime: valid entity target required"
+    entity subject = expect entity( target )
+    return subject.GetEncodedEHandle()
+}
+
+void function ResourceNet_Write( string name, var target, var value )
+{
+    #if CLIENT
+        throw "ResourceRuntime: replicated setters are server-only"
+    #else
+        if ( !( name in file.definitions ) ) throw "Unknown network value: " + name
+        local d = file.definitions[name]
+        int kind = expect int( d.kind )
+        int scope = expect int( d.scope )
+        int handle = ResourceRuntime_TargetHandle( scope, target )
+        if ( kind == 0 || kind == 1 )
+        {
+            if ( typeof value != "int" && typeof value != "integer" ) throw "ResourceRuntime: integer required"
+            ResourceNet_ValidateInt( name, expect int( value ) )
+        }
+        else
+        {
+            if ( typeof value != "float" ) throw "ResourceRuntime: float required"
+            ResourceNet_ValidateFloat( name, expect float( value ) )
+        }
+        if ( scope != 0 && !( handle in file.tracked ) )
+        {
+            file.tracked[handle] <- true
+            thread ResourceRuntime_TrackTarget( expect entity( target ), handle )
+        }
+        if ( scope == 2 )
+        {
+            entity subject = expect entity( target )
+            if ( subject.IsPlayer() ) ResourceNet_SetOwner( subject, subject )
+            else if ( subject.GetClassName() == "weaponx" )
+                ResourceNet_SetOwner( subject, subject.GetWeaponOwner() )
+            // Other owner-scoped entities require an explicit SetOwner call.
+        }
+        local old = ResourceNet_Read( name, target )
+        if ( old == value ) return
+        bool changed = false
+        if ( kind == 0 || kind == 1 ) changed = ResourceNet_SetInt( name, handle, expect int( value ) )
+        else changed = ResourceNet_SetFloat( name, handle, expect float( value ) )
+        if ( changed ) ResourceHooks_Emit( "net." + name, [ target, old, value ] )
+    #endif
+}
+
+void function ResourceNet_SetOwner( entity target, var player )
+{
+    #if CLIENT
+        throw "ResourceRuntime: owner assignment is server-only"
+    #else
+        if ( !IsValid( target ) ) throw "Valid entity required"
+        int ownerIndex = 0
+        if ( IsValid( player ) )
+        {
+            entity ownerPlayer = expect entity( player )
+            if ( !ownerPlayer.IsPlayer() ) throw "Owner must be a player or null"
+            ownerIndex = ownerPlayer.GetEntIndex()
+        }
+        int handle = target.GetEncodedEHandle()
+        if ( !( handle in file.tracked ) )
+        {
+            file.tracked[handle] <- true
+            thread ResourceRuntime_TrackTarget( target, handle )
+        }
+        ResourceNet_AssignOwner( handle, ownerIndex )
+    #endif
+}
+#if SERVER
+void function ResourceRuntime_TrackTarget( entity target, int handle )
+{
+    target.WaitSignal( "OnDestroy" )
+    ResourceNet_Forget( handle )
+    if ( handle in file.tracked ) delete file.tracked[handle]
+}
+#endif
+
+void function ResourceNet_OnChanged( string name, var callback )
+{
+    if ( !( name in file.definitions ) ) throw "Unknown network value: " + name
+    ResourceHooks_On( "net." + name, callback )
+}
+void function ResourceHooks_On( string eventName, var callback )
+{
+    if ( eventName.len() == 0 || eventName.len() > 96 ) throw "Invalid event name"
+    if ( !( eventName in file.listeners ) )
+    {
+        if ( file.listeners.len() >= 64 ) throw "Event-name budget exceeded"
+        file.listeners[eventName] <- []
+    }
+    local list = file.listeners[eventName]
+    if ( list.contains( callback ) ) return
+    if ( list.len() >= 32 ) throw "Event-listener budget exceeded"
+    list.append( callback )
+}
+void function ResourceHooks_Off( string eventName, var callback )
+{
+    if ( !( eventName in file.listeners ) ) return
+    local list = file.listeners[eventName]
+    local index = list.find( callback )
+    if ( index != null ) list.remove( index )
+    if ( list.len() == 0 ) delete file.listeners[eventName]
+}
+void function ResourceHooks_Emit( string eventName, array args )
+{
+    if ( !( eventName in file.listeners ) ) return
+    if ( file.dispatchDepth >= 16 ) throw "ResourceRuntime: recursive callback limit"
+    file.dispatchDepth++
+    // Copy listeners so adding/removing subscriptions during dispatch is safe.
+    local listeners = clone file.listeners[eventName]
+    foreach ( callback in listeners )
+    {
+        try
+        {
+            local parameters = [ getroottable() ]
+            parameters.extend( args )
+            callback.acall( parameters )
+        }
+        catch ( error ) { printt( "[ResourceRuntime] callback error", eventName, error ) }
+    }
+    file.dispatchDepth--
+}
+
+#if SERVER
+void function ResourceRuntime_WeaponAttack( entity player, entity weapon, string weaponName, int ammoUsed, vector origin, vector direction )
+{
+    ResourceHooks_Emit( "weapon_attack", [ player, weapon, weaponName, ammoUsed, origin, direction ] )
+}
+#endif
+void function ResourceRuntime_Pump()
+{
+    while ( true )
+    {
+        ResourceNet_Tick()
+        #if CLIENT
+            if ( ResourceNet_IsReady() )
+            {
+                for ( int changedBudget = 0; changedBudget < 64; changedBudget++ )
+                {
+                    string changedName = ResourceNet_ChangedName()
+                    if ( changedName == "" ) break
+                    int handle = ResourceNet_ChangedHandle()
+                    local target = handle == 0 ? null : GetEntityFromEncodedEHandle( handle )
+                    if ( handle != 0 && !IsValid( target ) ) continue
+                    int oldBits = ResourceNet_ChangedOldBits()
+                    int newBits = ResourceNet_ChangedNewBits()
+                    local kind = file.definitions[changedName].kind
+                    local oldValue = ( kind == 2 || kind == 3 ) ? ResourceNet_DecodeFloat( oldBits ) : oldBits
+                    local newValue = ( kind == 2 || kind == 3 ) ? ResourceNet_DecodeFloat( newBits ) : newBits
+                    ResourceHooks_Emit( "net." + changedName, [ target, oldValue, newValue ] )
+                }
+            }
+        #endif
+        #if SERVER
+            int count = ResourceHooks_PollConnections()
+            if ( count > 0 ) ResourceHooks_Emit( "sdk_client_connected", [ count ] )
+        #endif
+        // Bound each frame's custom callback work even when native producers flood.
+        for ( int i = 0; i < 32; i++ )
+        {
+            string name = ResourceHooks_PollEvent()
+            if ( name == "" ) break
+            ResourceHooks_Emit( name, [ ResourceHooks_EventInteger(), ResourceHooks_EventFloat() ] )
+        }
+        WaitFrame()
+    }
+}

@@ -1,0 +1,10 @@
+// Practice layout made for the ReInterface tutorial.
+// ArgCluster 0 Hash Consts: 3/7
+// Shader Data Size: 64
+string playerName@0 "Pilot"
+int healthNow@8 60
+int healthMax@12 100
+float glowAmount@16 0.5
+bool isVisible@20 true
+Color barColor@24 1.0, 0.54, 0.16, 1.0
+float2 barSize@40 480.0, 28.0

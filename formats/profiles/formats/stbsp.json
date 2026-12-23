@@ -1,0 +1,23 @@
+{
+  "schema": "resource-stbsp-format-profile-v1",
+  "format": "StreamDB",
+  "magic": "0xCB00CBB5",
+  "major": 8,
+  "minors": [
+    {"minor": 0, "game": "Titanfall 2", "material_bits": 10, "mip_bits": 6, "coverage_bits": 16},
+    {"minor": 1, "game": "Apex Season 3", "material_bits": 12, "mip_bits": 4, "coverage_bits": 16}
+  ],
+  "lumps": [
+    {"name": "names", "element_size": 1},
+    {"name": "materials", "element_size": 24},
+    {"name": "vtfs", "element_size": 4},
+    {"name": "vmts", "element_size": 2},
+    {"name": "pages", "element_size": 24},
+    {"name": "page_data", "element_size": 1}
+  ],
+  "unconfirmed": [
+    "Second u32 of a material record",
+    "Unit of the coverage before each page is scaled to its largest value"
+  ],
+  "meaning": "Material texture coverage per ground cell, stbsp/<map>.stbsp. A page is a list of cells, x first: u16 word count, then the words. Word fields start at the low bit: material, mip, coverage. Layout confirmed in the Season 3 engine and in the shipped Titanfall 2 files."
+}

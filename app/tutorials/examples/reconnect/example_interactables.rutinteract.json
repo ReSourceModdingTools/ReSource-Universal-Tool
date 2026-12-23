@@ -1,0 +1,46 @@
+{
+  "format": "rutinteract",
+  "version": 1,
+  "mod": "Example.Interact",
+  "map": "",
+  "items": [
+    {
+      "name": "Example switch",
+      "id": "example_switch",
+      "place": "map",
+      "classname": "prop_dynamic",
+      "model": "",
+      "target": "example_switch",
+      "pos": [0, 0, 0],
+      "ang": [0, 0, 0],
+      "group": "pilot",
+      "dist": 0,
+      "fov": 0,
+      "prio": 0,
+      "cooldown": 0,
+      "single": false,
+      "tap": {"on": true, "text": "Press %use% to test the switch", "actions": [{"type": "message", "value": "The switch works"}]},
+      "hold": {"on": false, "text": "", "busy": "", "duration": 1, "tapWindow": 0.3, "lockMovement": false, "holster": false, "exclusive": false, "loopSound": "", "doneSound": "", "actions": []},
+      "alt": {"on": false, "text": "", "actions": []}
+    },
+    {
+      "name": "Example console",
+      "id": "example_console",
+      "place": "map",
+      "classname": "prop_dynamic",
+      "model": "",
+      "target": "example_console",
+      "pos": [0, 0, 0],
+      "ang": [0, 0, 0],
+      "group": "pilot",
+      "dist": 96,
+      "fov": 45,
+      "prio": 1,
+      "cooldown": 2,
+      "single": false,
+      "tap": {"on": true, "text": "Press %use% to read the screen", "actions": [{"type": "message", "value": "Console ready"}]},
+      "hold": {"on": true, "text": "Hold %use_long% to restart", "busy": "Restarting", "duration": 2, "tapWindow": 0.3, "lockMovement": true, "holster": false, "exclusive": true, "loopSound": "", "doneSound": "", "actions": [{"type": "message", "value": "Console restarted"}]},
+      "alt": {"on": false, "text": "", "actions": []}
+    }
+  ]
+}

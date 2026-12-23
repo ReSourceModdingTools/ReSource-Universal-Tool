@@ -1,0 +1,240 @@
+{
+ "schema": "resource-efct-template-spec-v1",
+ "notes": [
+  "Input for build_templates.py. Operators are named by their native EFCT record name and compiled through pcf_operator_codecs.compile_operator using efct_s3_operator_schemas.json; 'fields' override profile defaults by field name (kinds come from the profile).",
+  "Header keys use pcf_to_efct ROOT_FIELDS names plus max_particles, material and color (packed RGBA).",
+  "Stacks follow the most common renderer/operator combinations mined from effects.rpak (13.7k elements matching smoke/spark/glow/impact/trail/decal/ring/shock/debris/light); materials, decal materials and the model are among the most used corpus strings.",
+  "Every operator/group pair must exist in include/core/render/preview/efct_native_class_registry.h (checked by the builder)."
+ ],
+ "templates": [
+  {
+   "id": "blank", "title": "Blank", "summary": "1 empty element", "description": "One empty element with no operators. Add an emitter, initializers and a renderer to make it visible.",
+   "elements": [
+    {"name": "element", "header": {"max_particles": 64, "material": "effects\\white"}}
+   ]
+  },
+  {
+   "id": "sprite_burst", "title": "Sprite burst", "summary": "Flies out and fades", "description": "Instant burst of animated sprites flying outward, fading over their lifetime.",
+   "elements": [
+    {"name": "burst", "header": {"max_particles": 32, "material": "particle\\glows\\glow_soft_linear_noz.vmt"},
+     "emitters": [{"op": "emit_instantaneously", "fields": {"num_to_emit": 24}}],
+     "initializers": [
+      {"op": "Lifetime Random", "fields": {"lifetime_min": 0.4, "lifetime_max": 0.8}},
+      {"op": "Radius Random", "fields": {"radius_min": 6, "radius_max": 12}},
+      {"op": "Rotation Random"},
+      {"op": "Position Within Sphere Random", "fields": {"distance_max": 4, "speed_min": 80, "speed_max": 200}},
+      {"op": "Alpha Random", "fields": {"alpha_min": 200, "alpha_max": 255}},
+      {"op": "Color Random", "fields": {"color1": [255, 200, 120, 255], "color2": [255, 240, 200, 255]}}
+     ],
+     "operators": [
+      {"op": "Movement Basic", "fields": {"drag": 0.08}},
+      {"op": "Lifespan Decay"},
+      {"op": "Alpha Fade and Decay", "fields": {"end_fade_in_time": 0.05, "start_fade_out_time": 0.4}},
+      {"op": "Radius Scale", "fields": {"radius_start_scale": 1.0, "radius_end_scale": 0.3}}
+     ],
+     "renderers": [{"op": "render_animated_sprites"}]}
+   ]
+  },
+  {
+   "id": "sprite_continuous", "title": "Continuous sprites", "summary": "Drifts up", "description": "Rate emitter spawning sprites that drift upward and fade in and out.",
+   "elements": [
+    {"name": "stream", "header": {"max_particles": 128, "material": "particle\\glows\\glow_pointlight_noz.vmt"},
+     "emitters": [{"op": "emit_continuously", "fields": {"emission_rate": 30}}],
+     "initializers": [
+      {"op": "Lifetime Random", "fields": {"lifetime_min": 1.0, "lifetime_max": 2.0}},
+      {"op": "Radius Random", "fields": {"radius_min": 3, "radius_max": 6}},
+      {"op": "Rotation Random"},
+      {"op": "Position Within Sphere Random", "fields": {"distance_max": 16, "speed_in_local_coordinate_system_min": [-8, -8, 20], "speed_in_local_coordinate_system_max": [8, 8, 40]}},
+      {"op": "Alpha Random", "fields": {"alpha_min": 160, "alpha_max": 255}}
+     ],
+     "operators": [
+      {"op": "Movement Basic", "fields": {"drag": 0.05}},
+      {"op": "Lifespan Decay"},
+      {"op": "Alpha Fade and Decay", "fields": {"end_fade_in_time": 0.2, "start_fade_out_time": 0.6}}
+     ],
+     "renderers": [{"op": "render_animated_sprites"}]}
+   ]
+  },
+  {
+   "id": "smoke_plume", "title": "Smoke plume", "summary": "Rising, spinning puffs", "description": "Continuous rising smoke: growing, slowly spinning puffs with turbulence and a graph-driven alpha curve.",
+   "elements": [
+    {"name": "smoke", "header": {"max_particles": 96, "material": "particle\\smoke\\smoke_charge02_lp_db.vmt", "radius": 64},
+     "emitters": [{"op": "emit_continuously", "fields": {"emission_rate": 12}}],
+     "initializers": [
+      {"op": "Lifetime Random", "fields": {"lifetime_min": 2.5, "lifetime_max": 4.0}},
+      {"op": "Radius Random", "fields": {"radius_min": 16, "radius_max": 28}},
+      {"op": "Rotation Random"},
+      {"op": "Position Within Sphere Random", "fields": {"distance_max": 12, "speed_in_local_coordinate_system_min": [-6, -6, 40], "speed_in_local_coordinate_system_max": [6, 6, 70]}},
+      {"op": "Alpha Random", "fields": {"alpha_min": 80, "alpha_max": 140}},
+      {"op": "Color Random", "fields": {"color1": [110, 110, 110, 255], "color2": [150, 150, 150, 255]}}
+     ],
+     "operators": [
+      {"op": "Movement Basic", "fields": {"drag": 0.04}},
+      {"op": "Lifespan Decay"},
+      {"op": "Rotation Spin Roll", "fields": {"spin_rate_degrees": 15}},
+      {"op": "Radius Scale", "fields": {"radius_start_scale": 1.0, "radius_end_scale": 3.0}},
+      {"op": "Graph Scalar", "fields": {"output field": 7, "graph": [[0.0, 0.0], [0.2, 1.0], [1.0, 0.0]]}}
+     ],
+     "forces": [{"op": "turbulent force", "fields": {"Noise scale 0": 0.5, "Noise amount 0": [12, 12, 4]}}],
+     "renderers": [{"op": "render_animated_sprites"}]}
+   ]
+  },
+  {
+   "id": "sparks", "title": "Sparks", "summary": "Fast trails with gravity", "description": "Instant spray of fast sparks rendered as velocity-stretched sprite trails, pulled down by gravity with drag.",
+   "elements": [
+    {"name": "sparks", "header": {"max_particles": 48, "material": "particle\\particle_spark.vmt"},
+     "emitters": [{"op": "emit_instantaneously", "fields": {"num_to_emit": 32}}],
+     "initializers": [
+      {"op": "Lifetime Random", "fields": {"lifetime_min": 0.4, "lifetime_max": 0.9}},
+      {"op": "Radius Random", "fields": {"radius_min": 0.6, "radius_max": 1.2}},
+      {"op": "Trail Length Random", "fields": {"length_min": 0.04, "length_max": 0.1}},
+      {"op": "Position Within Sphere Random", "fields": {"distance_max": 2, "speed_min": 250, "speed_max": 600, "speed_in_local_coordinate_system_min": [0, 0, 100], "speed_in_local_coordinate_system_max": [0, 0, 250]}},
+      {"op": "Color Random", "fields": {"color1": [255, 190, 90, 255], "color2": [255, 240, 180, 255]}}
+     ],
+     "operators": [
+      {"op": "Movement Basic", "fields": {"gravity": [0, 0, -800], "drag": 0.06}},
+      {"op": "Lifespan Decay"},
+      {"op": "Alpha Fade and Decay", "fields": {"end_fade_in_time": 0.0, "start_fade_out_time": 0.5}}
+     ],
+     "renderers": [{"op": "render_sprite_trail", "fields": {"max length": 64}}]}
+   ]
+  },
+  {
+   "id": "glow_light", "title": "Glow with light", "summary": "Lights the scene", "description": "Short glow sprite that also drives a dynamic light (sprite and light renderers on one element).",
+   "elements": [
+    {"name": "glow", "header": {"max_particles": 4, "material": "particle\\glows\\glow_soft_linear_noz.vmt"},
+     "emitters": [{"op": "emit_instantaneously", "fields": {"num_to_emit": 1}}],
+     "initializers": [
+      {"op": "Lifetime Random", "fields": {"lifetime_min": 0.6, "lifetime_max": 0.6}},
+      {"op": "Radius Random", "fields": {"radius_min": 48, "radius_max": 64}},
+      {"op": "Position Within Sphere Random"},
+      {"op": "Color Random", "fields": {"color1": [255, 170, 80, 255], "color2": [255, 200, 120, 255]}}
+     ],
+     "operators": [
+      {"op": "Movement Basic"},
+      {"op": "Lifespan Decay"},
+      {"op": "Alpha Fade and Decay", "fields": {"end_fade_in_time": 0.1, "start_fade_out_time": 0.3}}
+     ],
+     "renderers": [
+      {"op": "render_animated_sprites"},
+      {"op": "Render light source", "fields": {"color scale": 2.0, "color scale by alpha": true, "radius scale": 3.0}}
+     ]}
+   ]
+  },
+  {
+   "id": "ring_shockwave", "title": "Ring shockwave", "summary": "Flat ring, expanding", "description": "Single flat ring sprite (orientation_type 2) expanding quickly and fading out.",
+   "elements": [
+    {"name": "ring", "header": {"max_particles": 2, "material": "particle\\glows\\glow_ring_01.vmt", "radius": 256},
+     "emitters": [{"op": "emit_instantaneously", "fields": {"num_to_emit": 1}}],
+     "initializers": [
+      {"op": "Lifetime Random", "fields": {"lifetime_min": 0.5, "lifetime_max": 0.5}},
+      {"op": "Radius Random", "fields": {"radius_min": 200, "radius_max": 200}},
+      {"op": "Rotation Random"},
+      {"op": "Position Within Sphere Random"}
+     ],
+     "operators": [
+      {"op": "Movement Basic"},
+      {"op": "Lifespan Decay"},
+      {"op": "Radius Scale", "fields": {"radius_start_scale": 0.05, "radius_end_scale": 1.0, "ease_in_and_out": true, "scale_bias": 0.7}},
+      {"op": "Alpha Fade and Decay", "fields": {"end_fade_in_time": 0.05, "start_fade_out_time": 0.3}}
+     ],
+     "renderers": [{"op": "render_animated_sprites", "fields": {"orientation_type": 2}}]}
+   ]
+  },
+  {
+   "id": "model_debris", "title": "Model debris", "summary": "Tumbling rock models", "description": "Instant burst of tumbling rock models thrown up and falling under gravity.",
+   "elements": [
+    {"name": "debris", "header": {"max_particles": 12, "material": "effects\\white"},
+     "emitters": [{"op": "emit_instantaneously", "fields": {"num_to_emit": 8}}],
+     "initializers": [
+      {"op": "Lifetime Random", "fields": {"lifetime_min": 1.5, "lifetime_max": 2.5}},
+      {"op": "Radius Random", "fields": {"radius_min": 0.5, "radius_max": 1.0}},
+      {"op": "Rotation Random"},
+      {"op": "Rotation Yaw Random"},
+      {"op": "Position Within Sphere Random", "fields": {"distance_max": 4, "speed_min": 150, "speed_max": 300, "speed_in_local_coordinate_system_min": [0, 0, 150], "speed_in_local_coordinate_system_max": [0, 0, 300]}}
+     ],
+     "operators": [
+      {"op": "Movement Basic", "fields": {"gravity": [0, 0, -800], "drag": 0.02}},
+      {"op": "Lifespan Decay"},
+      {"op": "Rotation Spin Roll", "fields": {"spin_rate_degrees": 180, "spin_rate_min": 60}},
+      {"op": "Alpha Fade and Decay", "fields": {"end_fade_in_time": 0.0, "start_fade_out_time": 0.8}}
+     ],
+     "renderers": [{"op": "Render models", "fields": {"sequence 0 model": "mdl\\rocks\\rock_small_02.rmdl"}}]}
+   ]
+  },
+  {
+   "id": "decal", "title": "Decal", "summary": "Scorch on a surface", "description": "One particle that projects a random scorch decal onto the nearest surface (Emit Decal renderer).",
+   "elements": [
+    {"name": "decal", "header": {"max_particles": 1, "material": "effects\\white"},
+     "emitters": [{"op": "emit_instantaneously", "fields": {"num_to_emit": 1}}],
+     "initializers": [
+      {"op": "Lifetime Random", "fields": {"lifetime_min": 0.1, "lifetime_max": 0.1}},
+      {"op": "Radius Random", "fields": {"radius_min": 48, "radius_max": 64}},
+      {"op": "Position Within Sphere Random"}
+     ],
+     "operators": [{"op": "Lifespan Decay"}],
+     "renderers": [{"op": "Emit Decal", "fields": {"material 0": "decals\\scorch1.vmt", "material 1": "decals\\scorch2.vmt", "emission distance": 100}}]}
+   ]
+  },
+  {
+   "id": "trail_rope", "title": "Rope trail", "summary": "Textured rope", "description": "Continuously emitted particles joined into a textured rope (render_rope), tapering and fading with age.",
+   "elements": [
+    {"name": "trail", "header": {"max_particles": 64, "material": "particle\\smoke\\rocket_trail_128x256.vmt"},
+     "emitters": [{"op": "emit_continuously", "fields": {"emission_rate": 30}}],
+     "initializers": [
+      {"op": "Lifetime Random", "fields": {"lifetime_min": 1.0, "lifetime_max": 1.0}},
+      {"op": "Radius Random", "fields": {"radius_min": 6, "radius_max": 8}},
+      {"op": "Alpha Random", "fields": {"alpha_min": 180, "alpha_max": 220}},
+      {"op": "Position Within Sphere Random", "fields": {"speed_in_local_coordinate_system_min": [0, 0, 60], "speed_in_local_coordinate_system_max": [0, 0, 60]}}
+     ],
+     "operators": [
+      {"op": "Movement Basic"},
+      {"op": "Lifespan Decay"},
+      {"op": "Radius Scale", "fields": {"radius_start_scale": 1.0, "radius_end_scale": 0.2}},
+      {"op": "Alpha Fade and Decay", "fields": {"end_fade_in_time": 0.05, "start_fade_out_time": 0.5}}
+     ],
+     "forces": [{"op": "turbulent force", "fields": {"Noise amount 0": [6, 6, 2]}}],
+     "renderers": [{"op": "render_rope", "fields": {"texel_size": 16}}]}
+   ]
+  },
+  {
+   "id": "parent_with_children", "title": "Parent with children", "summary": "Sparks, then a glow", "description": "Renderer-less root element that emits once and launches two child elements via child links: a spark spray and a delayed glow.",
+   "elements": [
+    {"name": "root", "header": {"max_particles": 1, "material": "effects\\white"},
+     "children": [{"element": "child_sparks", "time": 0.0, "flags": 0}, {"element": "child_glow", "time": 0.05, "flags": 0}],
+     "emitters": [{"op": "emit_instantaneously", "fields": {"num_to_emit": 1}}],
+     "initializers": [
+      {"op": "Lifetime Random", "fields": {"lifetime_min": 1.0, "lifetime_max": 1.0}},
+      {"op": "Position Within Sphere Random"}
+     ],
+     "operators": [{"op": "Lifespan Decay"}]},
+    {"name": "child_sparks", "header": {"max_particles": 24, "material": "particle\\particle_spark.vmt"},
+     "emitters": [{"op": "emit_instantaneously", "fields": {"num_to_emit": 16}}],
+     "initializers": [
+      {"op": "Lifetime Random", "fields": {"lifetime_min": 0.3, "lifetime_max": 0.7}},
+      {"op": "Radius Random", "fields": {"radius_min": 0.6, "radius_max": 1.0}},
+      {"op": "Trail Length Random", "fields": {"length_min": 0.04, "length_max": 0.08}},
+      {"op": "Position Within Sphere Random", "fields": {"distance_max": 2, "speed_min": 200, "speed_max": 450}}
+     ],
+     "operators": [
+      {"op": "Movement Basic", "fields": {"gravity": [0, 0, -600], "drag": 0.05}},
+      {"op": "Lifespan Decay"},
+      {"op": "Alpha Fade and Decay", "fields": {"end_fade_in_time": 0.0, "start_fade_out_time": 0.5}}
+     ],
+     "renderers": [{"op": "render_sprite_trail", "fields": {"max length": 48}}]},
+    {"name": "child_glow", "header": {"max_particles": 2, "material": "particle\\glows\\glow_pointlight_noz.vmt"},
+     "emitters": [{"op": "emit_instantaneously", "fields": {"num_to_emit": 1}}],
+     "initializers": [
+      {"op": "Lifetime Random", "fields": {"lifetime_min": 0.4, "lifetime_max": 0.4}},
+      {"op": "Radius Random", "fields": {"radius_min": 32, "radius_max": 40}},
+      {"op": "Position Within Sphere Random"}
+     ],
+     "operators": [
+      {"op": "Lifespan Decay"},
+      {"op": "Alpha Fade and Decay", "fields": {"end_fade_in_time": 0.05, "start_fade_out_time": 0.2}}
+     ],
+     "renderers": [{"op": "render_animated_sprites"}]}
+   ]
+  }
+ ]
+}

@@ -1,0 +1,12 @@
+{
+  "name": "tutorial/crate_blue",
+  "shaderType": "skn",
+  "glueFlags": "0x40000",
+  "shaderSet": "0x1111222233334444",
+  "guid": "0x99a6cb3bd44bdfe6",
+  "paletteGuid": "0x5555666677778888",
+  "$textures": {
+    "0": "0x9999aaaabbbbcccc"
+  },
+  "textureSlotCount": 1
+}

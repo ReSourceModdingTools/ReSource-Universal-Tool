@@ -1,0 +1,65 @@
+{
+  "schema": "resource-shader-feature-v1",
+  "id": "triplanar",
+  "label": "Triplanar texture",
+  "category": "Texture",
+  "description": "Projects a texture along the three world axes and blends by the normal.",
+  "params": [
+    {
+      "name": "scale",
+      "type": "float",
+      "default": [
+        0.01
+      ],
+      "label": "Scale",
+      "ui": "drag",
+      "min": [
+        0
+      ]
+    },
+    {
+      "name": "sharpness",
+      "type": "float",
+      "default": [
+        4
+      ],
+      "label": "Sharpness",
+      "ui": "slider",
+      "min": [
+        1
+      ],
+      "max": [
+        32
+      ]
+    }
+  ],
+  "inputs": [
+    {
+      "name": "position",
+      "type": "float3",
+      "default": "input.positionWS"
+    },
+    {
+      "name": "normal",
+      "type": "float3",
+      "default": "input.normalWS"
+    }
+  ],
+  "outputs": [
+    {
+      "name": "color",
+      "type": "float4"
+    },
+    {
+      "name": "rgb",
+      "type": "float3"
+    }
+  ],
+  "textures": [
+    {
+      "name": "map",
+      "role": "albedoTexture"
+    }
+  ],
+  "hlsl": "triplanar.hlsl"
+}

@@ -1,0 +1,248 @@
+using System.Globalization;
+using System.Text;
+
+sealed record QcBounds(Vector3 Min, Vector3 Max);
+sealed record QcHitbox(string Bone, int Group, QcBounds Bounds, string Name, bool Critical,
+    string HitGroup);
+sealed record QcHitboxSet(string Name, List<QcHitbox> Boxes);
+sealed class QcModelMetadata
+{
+    internal Vector3? Eye, Illumination;
+    internal string? IlluminationBone, KeyValues;
+    internal QcBounds? Hull, View;
+    internal string Surface = "default";
+    internal int Contents = 1, Flags, IlluminationAttachment;
+    internal readonly Dictionary<string,string> Surfaces = new(StringComparer.OrdinalIgnoreCase);
+    internal readonly Dictionary<string,int> Masks = new(StringComparer.OrdinalIgnoreCase);
+    internal readonly HashSet<string> Merge = new(StringComparer.OrdinalIgnoreCase);
+    internal readonly HashSet<string> HitBones = new(StringComparer.OrdinalIgnoreCase);
+    internal readonly HashSet<string> Single = new(StringComparer.OrdinalIgnoreCase);
+    internal readonly List<string> Includes = new();
+    internal readonly List<string> Followers = new();
+    internal readonly List<QcHitboxSet> Sets = new();
+    internal int BoneFlags(string name) =>
+        (Merge.Contains(name) ? 0x40000 : 0) | (HitBones.Contains(name) ? 0x100 : 0);
+}
+
+static partial class StudioCompiler
+{
+    private static Vector3 QcPoint(string[] f, int i) => new(Number(f[i]),Number(f[i+1]),Number(f[i+2]));
+
+    private static QcBounds QcBox(string[] f, int i)
+    {
+        var min=QcPoint(f,i); var max=QcPoint(f,i+3);
+        if (min.X>max.X || min.Y>max.Y || min.Z>max.Z)
+            throw new FormatException($"{f[0]} minimum exceeds maximum.");
+        return new(min,max);
+    }
+
+    private static int QcContents(IEnumerable<string> tokens)
+    {
+        int mask=0; bool any=false, empty=false;
+        foreach (var token in tokens.SelectMany(t=>t.Split(' ',StringSplitOptions.RemoveEmptyEntries)))
+        {
+            any=true;
+            switch(token.ToLowerInvariant())
+            {
+                case "notsolid": empty=true; break;
+                case "solid": mask|=1; break;
+                case "window": mask|=2; break;
+                case "grate": mask|=8; break;
+                case "water": mask|=32; break;
+                case "playerclip": mask|=0x10000; break;
+                case "titanclip": mask|=0x200000; break;
+                case "bulletclip": mask|=0x400000; break;
+                case "monster": mask|=0x2000000; break;
+                case "debris": mask|=0x4000000; break;
+                default: throw new FormatException($"Unknown contents value '{token}'.");
+            }
+        }
+        if (!any || (empty && mask!=0)) throw new FormatException("Invalid or conflicting contents values.");
+        return mask;
+    }
+
+    private static string QcText(string text)
+    {
+        if (string.IsNullOrWhiteSpace(text) || text.Length>4095 || text.Any(char.IsControl))
+            throw new FormatException("Invalid model metadata string.");
+        return text;
+    }
+
+    private static void ParseHitbox(QcModelMetadata meta,string[] f)
+    {
+        if (meta.Sets.Count==0) meta.Sets.Add(new("default",new()));
+        var set=meta.Sets[^1];
+        if (set.Boxes.Count>=65536
+            || !int.TryParse(f[1],NumberStyles.Integer,CultureInfo.InvariantCulture,out int group))
+            throw new FormatException("Invalid hitbox count or group.");
+        string name="",hitGroup=""; bool critical=false;
+        for(int i=9;i<f.Length;i++)
+        {
+            if(f[i].Equals("force_crit",StringComparison.OrdinalIgnoreCase)) critical=true;
+            else if(f[i].Equals("hitdata_group",StringComparison.OrdinalIgnoreCase) && i+1<f.Length)
+                hitGroup=QcText(f[++i]);
+            else if(i==9) name=f[i];
+            else throw new FormatException($"Unknown hitbox option '{f[i]}'.");
+        }
+        meta.HitBones.Add(f[2]);
+        set.Boxes.Add(new(f[2],group,QcBox(f,3),name,critical,hitGroup));
+    }
+
+    private static bool ReadModelDirective(QcModelMetadata meta, string[] f)
+    {
+        string key=f[0].ToLowerInvariant();
+        switch(key)
+        {
+            case "$eyeposition" when f.Length==4: meta.Eye=QcPoint(f,1); break;
+            case "$illumposition" when f.Length is 4 or 5:
+                var p=QcPoint(f,1);
+                if(f.Length==5){meta.IlluminationBone=QcText(f[4]);meta.Illumination=p;}
+                else meta.Illumination=new(p.Y,-p.X,p.Z);
+                break;
+            case "$bbox" when f.Length==7: meta.Hull=QcBox(f,1); break;
+            case "$cbox" when f.Length==7: meta.View=QcBox(f,1); break;
+            case "$surfaceprop" when f.Length==2: meta.Surface=QcText(f[1]); break;
+            case "$contents" when f.Length>=2: meta.Contents=QcContents(f.Skip(1)); break;
+            case "$jointsurfaceprop" when f.Length==3:
+                if(!meta.Surfaces.TryAdd(f[1],QcText(f[2])))
+                    throw new FormatException($"Repeated surface for '{f[1]}'.");
+                return true;
+            case "$jointcontents" when f.Length>=3:
+                if(!meta.Masks.TryAdd(f[1],QcContents(f.Skip(2))))
+                    throw new FormatException($"Repeated contents for '{f[1]}'.");
+                return true;
+            case "$bonemerge" when f.Length==2: meta.Merge.Add(QcText(f[1])); return true;
+            case "$includemodel" when f.Length==2 && meta.Includes.Count<4096:
+                string path=QcText(f[1]).Replace('\\','/');
+                if(path.Contains(':')||path.Split('/').Any(s=>s is "" or "." or ".."))
+                    throw new FormatException("Expected a relative model include path.");
+                meta.Includes.Add(path); return true;
+            case "$casttextureshadows" when f.Length==1: meta.Flags|=0x40000; break;
+            case "$sectionframes" when f.Length==3
+                && int.TryParse(f[1],NumberStyles.Integer,CultureInfo.InvariantCulture,out int frames) && frames>0
+                && int.TryParse(f[2],NumberStyles.Integer,CultureInfo.InvariantCulture,out int threshold)
+                && threshold>=0:
+                Console.Error.WriteLine(
+                    "Warning: $sectionframes is a source packing hint. ReMDL uses the target animation section size.");
+                break;
+            case "$opaque" when f.Length==1: meta.Flags|=4; break;
+            case "$ambientboost" when f.Length==1: meta.Flags|=0x10000; break;
+            case "$donotcastshadows" when f.Length==1: meta.Flags|=0x20000; break;
+            case "$hboxset" when f.Length==2 && meta.Sets.Count<4096:
+                meta.Sets.Add(new(QcText(f[1]),new())); return true;
+            case "$hbox" when f.Length>=9: ParseHitbox(meta,f); return true;
+            case "$skipboneinbbox" when f.Length==1:
+                // Hitboxes are already serialized with their authored extents, without expanding to the bone origin.
+                break;
+            case "$bonefollowers" when f.Length>=2:
+                foreach(var name in f.Skip(1))
+                {
+                    if(meta.Followers.Contains(name,StringComparer.OrdinalIgnoreCase))
+                        throw new FormatException($"Repeated bone follower '{name}'.");
+                    meta.Followers.Add(QcText(name));
+                }
+                break;
+            case "$keyvalues":
+                if(f.Length==3 && f[1]=="" && f[2]=="") break;
+                var text=new StringBuilder("mdlkeyvalue\n{\n");
+                foreach(var field in f.Skip(1))
+                {
+                    if(field==OpenBrace) text.Append("{\n");
+                    else if(field==CloseBrace) text.Append("}\n");
+                    else text.Append('"').Append(field).Append("\" ");
+                }
+                meta.KeyValues=text.Append("\n}\n").ToString();
+                if(Encoding.UTF8.GetByteCount(meta.KeyValues)>=16*1024*1024)
+                    throw new FormatException("Keyvalues too large.");
+                break;
+            case "$maxverts" when f.Length==2
+                && int.TryParse(f[1],NumberStyles.Integer,CultureInfo.InvariantCulture,out int limit) && limit>0:
+                Console.Error.WriteLine(
+                    "Warning: $maxverts is a source compiler hint. ReMDL uses the target format's mesh limits.");
+                break;
+            default:return false;
+        }
+        if(!meta.Single.Add(key))throw new FormatException($"Repeated QC command: {key}");
+        return true;
+    }
+
+    private static void ResolveMetadata(QcModelMetadata meta, StudioBone[] bones, List<NativeAttachment> attachments)
+    {
+        var known=bones.Select(b=>b.Name).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        foreach(var bone in meta.Surfaces.Keys.Concat(meta.Masks.Keys).Concat(meta.Merge).Concat(meta.HitBones))
+            if(!known.Contains(bone))throw new FormatException($"Model metadata refers to unknown bone '{bone}'.");
+        if(meta.IlluminationBone is string parent && meta.Illumination is Vector3 p)
+        {
+            if(!known.Contains(parent))throw new FormatException($"Unknown illumination bone '{parent}'.");
+            string name="illumposition";
+            for(int i=1;attachments.Any(a=>a.Name.Equals(name,StringComparison.OrdinalIgnoreCase));++i)
+                name="illumposition_"+i;
+            attachments.Add(new(name,parent,[1,0,0,p.X, 0,1,0,p.Y, 0,0,1,p.Z]));
+            meta.IlluminationAttachment=attachments.Count;
+        }
+    }
+
+    // The engine attaches one physics follower per listed bone, using the collision solid with that bone's name.
+    // Runs after collision is built and merges with any authored $keyvalues.
+    private static void ResolveBoneFollowers(QcModelMetadata meta, StudioBone[] bones, StudioCollision? collision)
+    {
+        if(meta.Followers.Count==0)return;
+        var solids=(collision?.Ragdoll?.Solids ?? []).Select(s=>bones[s.Bone].Name).ToArray();
+        var block=new StringBuilder("\"bone_followers\"\n{\n");
+        foreach(var name in meta.Followers)
+        {
+            string bone=solids.FirstOrDefault(s=>s.Equals(name,StringComparison.OrdinalIgnoreCase))
+                ?? throw new FormatException($"$bonefollowers: '{name}' has no $collisionjoints solid.");
+            block.Append("\"bone\" \"").Append(bone).Append("\"\n");
+        }
+        block.Append("}\n");
+        string text=meta.KeyValues ?? "mdlkeyvalue\n{\n\"prop_data\"\n{\n\"base\" \"\"\n}\n}\n";
+        if(text.Contains("\"bone_followers\"",StringComparison.OrdinalIgnoreCase))
+            throw new FormatException("Use either $bonefollowers or a bone_followers $keyvalues block, not both.");
+        meta.KeyValues=text.Insert(text.LastIndexOf('}'),block.ToString());
+        if(Encoding.UTF8.GetByteCount(meta.KeyValues)>=16*1024*1024)throw new FormatException("Keyvalues too large.");
+    }
+
+    // IDST53 and IDST54 share the position and hitbox header. After the texture tables
+    // IDST53 uses one fewer 32-bit field. Keep all references relative to their owning record.
+    private static void WriteModelMetadata(StudioAsset asset, int version, Func<int,int> reserve,
+        Action<int,int> integer, Action<int,Vector3> vector, Func<string,int> text)
+    {
+        if(asset.Metadata is not {} m)return;
+        int offset=version==53?-4:0;
+        if(m.Eye is {} eye)vector(84,eye);
+        if(m.IlluminationAttachment!=0)integer(400+offset,m.IlluminationAttachment);
+        else if(m.Illumination is {} illum)vector(96,illum);
+        if(m.Hull is {} hull){vector(108,hull.Min);vector(120,hull.Max);}
+        if(m.View is {} view){vector(132,view.Min);vector(144,view.Max);}
+        integer(340+offset,m.Contents);
+        if(m.KeyValues is {} kv){
+            integer(320+offset,text(kv));
+            integer(324+offset,Encoding.UTF8.GetByteCount(kv)+1);
+        }
+        if(m.Includes.Count!=0){
+            int table=reserve(checked(m.Includes.Count*8));
+            integer(344+offset,m.Includes.Count);integer(348+offset,table);
+            for(int i=0;i<m.Includes.Count;++i){
+                int row=table+8*i;
+                integer(row+4,text(m.Includes[i])-row);
+            }
+        }
+        if(m.Sets.Count==0)return;
+        var bones=asset.Bones.Select((b,i)=>(b.Name,i)).ToDictionary(x=>x.Name,x=>x.i,StringComparer.OrdinalIgnoreCase);
+        int sets=reserve(checked(m.Sets.Count*12)),stride=version==54?44:68;
+        integer(176,m.Sets.Count);integer(180,sets);
+        for(int i=0;i<m.Sets.Count;++i){
+            var set=m.Sets[i]; int start=sets+12*i,boxes=reserve(checked(stride*set.Boxes.Count));
+            integer(start,text(set.Name)-start);integer(start+4,set.Boxes.Count);integer(start+8,boxes-start);
+            for(int j=0;j<set.Boxes.Count;++j){
+                var box=set.Boxes[j];int row=boxes+j*stride;
+                integer(row,bones[box.Bone]);integer(row+4,box.Group);
+                vector(row+8,box.Bounds.Min);vector(row+20,box.Bounds.Max);
+                if(box.Name.Length>0)integer(row+32,text(box.Name)-row);
+                integer(row+36,box.Critical?1:0);
+                if(box.HitGroup.Length>0)integer(row+40,text(box.HitGroup)-row);
+            }
+        }
+    }
+}

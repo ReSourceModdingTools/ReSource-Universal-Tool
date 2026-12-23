@@ -1,0 +1,11 @@
+// Practice script 1: greets a player.
+// Lines that start with 2 slashes are comments. The game skips them.
+
+global function Practice_Greet
+global const string PRACTICE_WELCOME = "Welcome to the practice range"
+
+void function Practice_Greet( string playerName )
+{
+	string message = PRACTICE_WELCOME + ", " + playerName
+	printt( message )
+}

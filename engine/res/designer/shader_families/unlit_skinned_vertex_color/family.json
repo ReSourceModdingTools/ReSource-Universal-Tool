@@ -1,0 +1,22 @@
+{
+  "schema": "resource-shader-family-v1",
+  "id": "unlit_skinned_vertex_color",
+  "label": "Unlit vertex colour, animated (skinned)",
+  "material_type": "sknp",
+  "skeleton": "../unlit_skinned/pixel.hlsl",
+  "defines": {
+    "RESOURCE_UNLIT_SCROLL_TINT": "1"
+  },
+  "vertex": "../../../../../modules/porting/shader_tool/converter-prototype/skinned-color-validation/skinned-color-vs.hlsl",
+  "vertex_defines": {
+    "RESOURCE_SKIN_VARIABLE_WEIGHTS": "1",
+    "RESOURCE_SKIN_UNLIT": "1",
+    "RESOURCE_SKIN_VERTEX_COLOR": "1"
+  },
+  "reference_hint": "uberUnlitVcoltUv1atUV21000Samp2222_skn",
+  "surface_outputs": [
+    "albedo",
+    "ao",
+    "emissive"
+  ]
+}

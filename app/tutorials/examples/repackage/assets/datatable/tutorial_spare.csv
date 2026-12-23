@@ -1,0 +1,4 @@
+name,count,weight
+barrel_small,3,2.5
+barrel_large,1,6.0
+string,int,float

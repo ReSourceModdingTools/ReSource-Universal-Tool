@@ -1,0 +1,63 @@
+{
+  "format": "s3-rui-preview",
+  "version": 2,
+  "name": "Practice Widget",
+  "width": 1280,
+  "height": 720,
+  "background": "#18222C",
+  "duration": 2.0,
+  "loop": true,
+  "arguments": [
+    {
+      "name": "health",
+      "kind": "int",
+      "default": 60
+    }
+  ],
+  "layers": [
+    {
+      "name": "Panel",
+      "kind": "rectangle",
+      "anchor": "center",
+      "x": 0,
+      "y": 0,
+      "width": 600,
+      "height": 220,
+      "color": "#263B4D"
+    },
+    {
+      "name": "Bar",
+      "kind": "rectangle",
+      "anchor": "center",
+      "x": 0,
+      "y": 50,
+      "width": 480,
+      "height": 28,
+      "color": "#FF8A2A"
+    },
+    {
+      "name": "Title",
+      "kind": "text",
+      "anchor": "center",
+      "x": 0,
+      "y": -40,
+      "width": 360,
+      "height": 64,
+      "color": "#FFFFFF",
+      "text": "HEALTH {health}",
+      "font_size": 48,
+      "align": "center"
+    },
+    {
+      "name": "Icon",
+      "kind": "image",
+      "anchor": "center",
+      "x": -220,
+      "y": -40,
+      "width": 96,
+      "height": 96,
+      "color": "#FFFFFF",
+      "image_path": "practice_icon.png"
+    }
+  ]
+}

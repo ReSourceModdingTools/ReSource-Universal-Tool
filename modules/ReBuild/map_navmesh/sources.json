@@ -1,0 +1,17 @@
+[
+  "modules/ReBuild/map_navmesh/vendor/Detour/Source/DetourNavMesh.cpp",
+  "modules/ReBuild/map_navmesh/vendor/Detour/Source/DetourNavMeshBuilder.cpp",
+  "modules/ReBuild/map_navmesh/vendor/Detour/Source/DetourNavMeshQuery.cpp",
+  "modules/ReBuild/map_navmesh/vendor/Detour/Source/DetourNode.cpp",
+  "modules/ReBuild/map_navmesh/vendor/Recast/Source/Recast.cpp",
+  "modules/ReBuild/map_navmesh/vendor/Recast/Source/RecastArea.cpp",
+  "modules/ReBuild/map_navmesh/vendor/Recast/Source/RecastContour.cpp",
+  "modules/ReBuild/map_navmesh/vendor/Recast/Source/RecastFilter.cpp",
+  "modules/ReBuild/map_navmesh/vendor/Recast/Source/RecastMesh.cpp",
+  "modules/ReBuild/map_navmesh/vendor/Recast/Source/RecastMeshDetail.cpp",
+  "modules/ReBuild/map_navmesh/vendor/Recast/Source/RecastRasterization.cpp",
+  "modules/ReBuild/map_navmesh/vendor/Recast/Source/RecastRegion.cpp",
+  "modules/ReBuild/map_navmesh/vendor/Shared/Source/SharedAlloc.cpp",
+  "modules/ReBuild/map_navmesh/vendor/Shared/Source/SharedAssert.cpp",
+  "modules/ReBuild/map_navmesh/vendor/Shared/Source/SharedCommon.cpp"
+]

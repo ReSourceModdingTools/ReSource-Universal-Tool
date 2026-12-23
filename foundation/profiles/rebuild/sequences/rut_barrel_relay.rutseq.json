@@ -1,0 +1,850 @@
+{
+ "format": "rut-sequence-v1",
+ "version": 1,
+ "name": "rut_barrel_relay",
+ "title": "MRVNs moving barrels",
+ "notes": "2 MRVNs carry barrels back and forth while a third directs them. The animations say when each barrel is lifted and set down.",
+ "fps": 30.0,
+ "duration": 54.02,
+ "start": {
+  "mode": "init"
+ },
+ "loop": {
+  "gap": 0.5
+ },
+ "anchor": "rut_barrel_relay",
+ "actors": [
+  {
+   "id": "mrvn_a",
+   "name": "MRVN A",
+   "classname": "npc_marvin",
+   "model": "mdl/robots/marvin/marvin.rmdl",
+   "aisettings": "npc_marvin",
+   "origin": [
+    146.7,
+    60.0,
+    0.0
+   ],
+   "angles": [
+    0,
+    0,
+    0
+   ]
+  },
+  {
+   "id": "mrvn_b",
+   "name": "MRVN B",
+   "classname": "npc_marvin",
+   "model": "mdl/robots/marvin/marvin.rmdl",
+   "aisettings": "npc_marvin",
+   "origin": [
+    -146.7,
+    -60.0,
+    0.0
+   ],
+   "angles": [
+    0,
+    180,
+    0
+   ]
+  },
+  {
+   "id": "guide",
+   "name": "MRVN guide",
+   "classname": "npc_marvin",
+   "model": "mdl/robots/marvin/marvin.rmdl",
+   "aisettings": "npc_marvin",
+   "origin": [
+    0,
+    190,
+    0
+   ],
+   "angles": [
+    0,
+    -90,
+    0
+   ]
+  },
+  {
+   "id": "barrel_a",
+   "name": "Barrel A",
+   "classname": "prop_dynamic",
+   "model": "mdl/containers/barrel.rmdl",
+   "origin": [
+    206.7,
+    64.9,
+    0.0
+   ],
+   "angles": [
+    0,
+    0,
+    0
+   ]
+  },
+  {
+   "id": "barrel_b",
+   "name": "Barrel B",
+   "classname": "prop_dynamic",
+   "model": "mdl/containers/barrel.rmdl",
+   "origin": [
+    -206.7,
+    -64.9,
+    0.0
+   ],
+   "angles": [
+    0,
+    0,
+    0
+   ]
+  }
+ ],
+ "tracks": [
+  {
+   "id": "mrvn_a_steps",
+   "actor": "mrvn_a",
+   "clips": [
+    {
+     "id": "place_a0",
+     "type": "set_transform",
+     "start": 0.0,
+     "length": 0.0,
+     "params": {
+      "origin": [
+       146.7,
+       60.0,
+       0.0
+      ],
+      "angles": [
+       0.0,
+       0,
+       0.0
+      ]
+     }
+    },
+    {
+     "id": "sense_a",
+     "type": "set_npc_flag",
+     "start": 0.0,
+     "length": 0.0,
+     "params": {
+      "flag": "NPC_DISABLE_SENSING",
+      "enabled": true
+     }
+    },
+    {
+     "id": "pick_a0",
+     "type": "animation_scripted",
+     "start": 0.05,
+     "length": 5.93,
+     "params": {
+      "sequence": "mv_carry_barrel_pickup"
+     }
+    },
+    {
+     "id": "walk_a0_0",
+     "type": "animation_scripted",
+     "start": 5.98,
+     "length": 2.2,
+     "params": {
+      "sequence": "mv_carry_barrel_walk"
+     }
+    },
+    {
+     "id": "walk_a0_1",
+     "type": "animation_scripted",
+     "start": 8.18,
+     "length": 2.2,
+     "params": {
+      "sequence": "mv_carry_barrel_walk"
+     }
+    },
+    {
+     "id": "walk_a0_2",
+     "type": "animation_scripted",
+     "start": 10.38,
+     "length": 2.2,
+     "params": {
+      "sequence": "mv_carry_barrel_walk"
+     }
+    },
+    {
+     "id": "walk_a0_3",
+     "type": "animation_scripted",
+     "start": 12.58,
+     "length": 2.2,
+     "params": {
+      "sequence": "mv_carry_barrel_walk"
+     }
+    },
+    {
+     "id": "walk_a0_4",
+     "type": "animation_scripted",
+     "start": 14.78,
+     "length": 2.2,
+     "params": {
+      "sequence": "mv_carry_barrel_walk"
+     }
+    },
+    {
+     "id": "put_a0",
+     "type": "animation_scripted",
+     "start": 16.98,
+     "length": 7.83,
+     "params": {
+      "sequence": "mv_carry_barrel_putdown"
+     }
+    },
+    {
+     "id": "go_a0",
+     "type": "goto",
+     "start": 24.81,
+     "length": 1.0,
+     "params": {
+      "target": [
+       -146.8,
+       49.2,
+       0.0
+      ]
+     }
+    },
+    {
+     "id": "turn_a0",
+     "type": "face",
+     "start": 25.81,
+     "length": 1.2,
+     "params": {
+      "angles": [
+       0.0,
+       180,
+       0.0
+      ]
+     }
+    },
+    {
+     "id": "place_a1",
+     "type": "set_transform",
+     "start": 27.01,
+     "length": 0.0,
+     "params": {
+      "origin": [
+       -146.8,
+       49.2,
+       0.0
+      ],
+      "angles": [
+       0.0,
+       180,
+       0.0
+      ]
+     }
+    },
+    {
+     "id": "pick_a1",
+     "type": "animation_scripted",
+     "start": 27.06,
+     "length": 5.93,
+     "params": {
+      "sequence": "mv_carry_barrel_pickup"
+     }
+    },
+    {
+     "id": "walk_a1_0",
+     "type": "animation_scripted",
+     "start": 32.99,
+     "length": 2.2,
+     "params": {
+      "sequence": "mv_carry_barrel_walk"
+     }
+    },
+    {
+     "id": "walk_a1_1",
+     "type": "animation_scripted",
+     "start": 35.19,
+     "length": 2.2,
+     "params": {
+      "sequence": "mv_carry_barrel_walk"
+     }
+    },
+    {
+     "id": "walk_a1_2",
+     "type": "animation_scripted",
+     "start": 37.39,
+     "length": 2.2,
+     "params": {
+      "sequence": "mv_carry_barrel_walk"
+     }
+    },
+    {
+     "id": "walk_a1_3",
+     "type": "animation_scripted",
+     "start": 39.59,
+     "length": 2.2,
+     "params": {
+      "sequence": "mv_carry_barrel_walk"
+     }
+    },
+    {
+     "id": "walk_a1_4",
+     "type": "animation_scripted",
+     "start": 41.79,
+     "length": 2.2,
+     "params": {
+      "sequence": "mv_carry_barrel_walk"
+     }
+    },
+    {
+     "id": "put_a1",
+     "type": "animation_scripted",
+     "start": 43.99,
+     "length": 7.83,
+     "params": {
+      "sequence": "mv_carry_barrel_putdown"
+     }
+    },
+    {
+     "id": "go_a1",
+     "type": "goto",
+     "start": 51.82,
+     "length": 1.0,
+     "params": {
+      "target": [
+       146.7,
+       60.0,
+       0.0
+      ]
+     }
+    },
+    {
+     "id": "turn_a1",
+     "type": "face",
+     "start": 52.82,
+     "length": 1.2,
+     "params": {
+      "angles": [
+       0.0,
+       0,
+       0.0
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "id": "barrel_a_steps",
+   "actor": "barrel_a",
+   "clips": [
+    {
+     "id": "hold_a0",
+     "type": "parent",
+     "start": 0.05,
+     "length": 5.93,
+     "on_event": "signal:pickup_barrel",
+     "event_actor": "mrvn_a",
+     "params": {
+      "parent": "mrvn_a",
+      "attachment": "PROPGUN"
+     }
+    },
+    {
+     "id": "free_a0",
+     "type": "clear_parent",
+     "start": 16.98,
+     "length": 7.83,
+     "on_event": "signal:putdown_barrel",
+     "event_actor": "mrvn_a"
+    },
+    {
+     "id": "hold_a1",
+     "type": "parent",
+     "start": 27.06,
+     "length": 5.93,
+     "on_event": "signal:pickup_barrel",
+     "event_actor": "mrvn_a",
+     "params": {
+      "parent": "mrvn_a",
+      "attachment": "PROPGUN"
+     }
+    },
+    {
+     "id": "free_a1",
+     "type": "clear_parent",
+     "start": 43.99,
+     "length": 7.83,
+     "on_event": "signal:putdown_barrel",
+     "event_actor": "mrvn_a"
+    }
+   ]
+  },
+  {
+   "id": "barrel_a_steps_2",
+   "actor": "barrel_a",
+   "clips": [
+    {
+     "id": "drop_a0",
+     "type": "clear_parent",
+     "start": 24.76,
+     "length": 0.0
+    },
+    {
+     "id": "rest_a0",
+     "type": "set_transform",
+     "start": 24.76,
+     "length": 0.0,
+     "params": {
+      "origin": [
+       -206.8,
+       44.3,
+       0.0
+      ],
+      "angles": [
+       0.0,
+       0.0,
+       0.0
+      ]
+     }
+    },
+    {
+     "id": "drop_a1",
+     "type": "clear_parent",
+     "start": 51.77,
+     "length": 0.0
+    },
+    {
+     "id": "rest_a1",
+     "type": "set_transform",
+     "start": 51.77,
+     "length": 0.0,
+     "params": {
+      "origin": [
+       206.7,
+       64.9,
+       0.0
+      ],
+      "angles": [
+       0.0,
+       0.0,
+       0.0
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "id": "mrvn_b_steps",
+   "actor": "mrvn_b",
+   "clips": [
+    {
+     "id": "place_b0",
+     "type": "set_transform",
+     "start": 0.0,
+     "length": 0.0,
+     "params": {
+      "origin": [
+       -146.7,
+       -60.0,
+       0.0
+      ],
+      "angles": [
+       0.0,
+       180,
+       0.0
+      ]
+     }
+    },
+    {
+     "id": "sense_b",
+     "type": "set_npc_flag",
+     "start": 0.0,
+     "length": 0.0,
+     "params": {
+      "flag": "NPC_DISABLE_SENSING",
+      "enabled": true
+     }
+    },
+    {
+     "id": "pick_b0",
+     "type": "animation_scripted",
+     "start": 0.05,
+     "length": 5.93,
+     "params": {
+      "sequence": "mv_carry_barrel_pickup"
+     }
+    },
+    {
+     "id": "walk_b0_0",
+     "type": "animation_scripted",
+     "start": 5.98,
+     "length": 2.2,
+     "params": {
+      "sequence": "mv_carry_barrel_walk"
+     }
+    },
+    {
+     "id": "walk_b0_1",
+     "type": "animation_scripted",
+     "start": 8.18,
+     "length": 2.2,
+     "params": {
+      "sequence": "mv_carry_barrel_walk"
+     }
+    },
+    {
+     "id": "walk_b0_2",
+     "type": "animation_scripted",
+     "start": 10.38,
+     "length": 2.2,
+     "params": {
+      "sequence": "mv_carry_barrel_walk"
+     }
+    },
+    {
+     "id": "walk_b0_3",
+     "type": "animation_scripted",
+     "start": 12.58,
+     "length": 2.2,
+     "params": {
+      "sequence": "mv_carry_barrel_walk"
+     }
+    },
+    {
+     "id": "walk_b0_4",
+     "type": "animation_scripted",
+     "start": 14.78,
+     "length": 2.2,
+     "params": {
+      "sequence": "mv_carry_barrel_walk"
+     }
+    },
+    {
+     "id": "put_b0",
+     "type": "animation_scripted",
+     "start": 16.98,
+     "length": 7.83,
+     "params": {
+      "sequence": "mv_carry_barrel_putdown"
+     }
+    },
+    {
+     "id": "go_b0",
+     "type": "goto",
+     "start": 24.81,
+     "length": 1.0,
+     "params": {
+      "target": [
+       146.8,
+       -49.2,
+       0.0
+      ]
+     }
+    },
+    {
+     "id": "turn_b0",
+     "type": "face",
+     "start": 25.81,
+     "length": 1.2,
+     "params": {
+      "angles": [
+       0.0,
+       0,
+       0.0
+      ]
+     }
+    },
+    {
+     "id": "place_b1",
+     "type": "set_transform",
+     "start": 27.01,
+     "length": 0.0,
+     "params": {
+      "origin": [
+       146.8,
+       -49.2,
+       0.0
+      ],
+      "angles": [
+       0.0,
+       0,
+       0.0
+      ]
+     }
+    },
+    {
+     "id": "pick_b1",
+     "type": "animation_scripted",
+     "start": 27.06,
+     "length": 5.93,
+     "params": {
+      "sequence": "mv_carry_barrel_pickup"
+     }
+    },
+    {
+     "id": "walk_b1_0",
+     "type": "animation_scripted",
+     "start": 32.99,
+     "length": 2.2,
+     "params": {
+      "sequence": "mv_carry_barrel_walk"
+     }
+    },
+    {
+     "id": "walk_b1_1",
+     "type": "animation_scripted",
+     "start": 35.19,
+     "length": 2.2,
+     "params": {
+      "sequence": "mv_carry_barrel_walk"
+     }
+    },
+    {
+     "id": "walk_b1_2",
+     "type": "animation_scripted",
+     "start": 37.39,
+     "length": 2.2,
+     "params": {
+      "sequence": "mv_carry_barrel_walk"
+     }
+    },
+    {
+     "id": "walk_b1_3",
+     "type": "animation_scripted",
+     "start": 39.59,
+     "length": 2.2,
+     "params": {
+      "sequence": "mv_carry_barrel_walk"
+     }
+    },
+    {
+     "id": "walk_b1_4",
+     "type": "animation_scripted",
+     "start": 41.79,
+     "length": 2.2,
+     "params": {
+      "sequence": "mv_carry_barrel_walk"
+     }
+    },
+    {
+     "id": "put_b1",
+     "type": "animation_scripted",
+     "start": 43.99,
+     "length": 7.83,
+     "params": {
+      "sequence": "mv_carry_barrel_putdown"
+     }
+    },
+    {
+     "id": "go_b1",
+     "type": "goto",
+     "start": 51.82,
+     "length": 1.0,
+     "params": {
+      "target": [
+       -146.7,
+       -60.0,
+       0.0
+      ]
+     }
+    },
+    {
+     "id": "turn_b1",
+     "type": "face",
+     "start": 52.82,
+     "length": 1.2,
+     "params": {
+      "angles": [
+       0.0,
+       180,
+       0.0
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "id": "barrel_b_steps",
+   "actor": "barrel_b",
+   "clips": [
+    {
+     "id": "hold_b0",
+     "type": "parent",
+     "start": 0.05,
+     "length": 5.93,
+     "on_event": "signal:pickup_barrel",
+     "event_actor": "mrvn_b",
+     "params": {
+      "parent": "mrvn_b",
+      "attachment": "PROPGUN"
+     }
+    },
+    {
+     "id": "free_b0",
+     "type": "clear_parent",
+     "start": 16.98,
+     "length": 7.83,
+     "on_event": "signal:putdown_barrel",
+     "event_actor": "mrvn_b"
+    },
+    {
+     "id": "hold_b1",
+     "type": "parent",
+     "start": 27.06,
+     "length": 5.93,
+     "on_event": "signal:pickup_barrel",
+     "event_actor": "mrvn_b",
+     "params": {
+      "parent": "mrvn_b",
+      "attachment": "PROPGUN"
+     }
+    },
+    {
+     "id": "free_b1",
+     "type": "clear_parent",
+     "start": 43.99,
+     "length": 7.83,
+     "on_event": "signal:putdown_barrel",
+     "event_actor": "mrvn_b"
+    }
+   ]
+  },
+  {
+   "id": "barrel_b_steps_2",
+   "actor": "barrel_b",
+   "clips": [
+    {
+     "id": "drop_b0",
+     "type": "clear_parent",
+     "start": 24.76,
+     "length": 0.0
+    },
+    {
+     "id": "rest_b0",
+     "type": "set_transform",
+     "start": 24.76,
+     "length": 0.0,
+     "params": {
+      "origin": [
+       206.8,
+       -44.3,
+       0.0
+      ],
+      "angles": [
+       0.0,
+       0.0,
+       0.0
+      ]
+     }
+    },
+    {
+     "id": "drop_b1",
+     "type": "clear_parent",
+     "start": 51.77,
+     "length": 0.0
+    },
+    {
+     "id": "rest_b1",
+     "type": "set_transform",
+     "start": 51.77,
+     "length": 0.0,
+     "params": {
+      "origin": [
+       -206.7,
+       -64.9,
+       0.0
+      ],
+      "angles": [
+       0.0,
+       0.0,
+       0.0
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "id": "guide_steps",
+   "actor": "guide",
+   "clips": [
+    {
+     "id": "wave_0",
+     "type": "animation_scripted",
+     "start": 0.0,
+     "length": 5.67,
+     "params": {
+      "sequence": "mv_trafic_controller_A"
+     }
+    },
+    {
+     "id": "wave_1",
+     "type": "animation_scripted",
+     "start": 5.67,
+     "length": 5.33,
+     "params": {
+      "sequence": "mv_trafic_controller_B"
+     }
+    },
+    {
+     "id": "wave_2",
+     "type": "animation_scripted",
+     "start": 11.0,
+     "length": 5.67,
+     "params": {
+      "sequence": "mv_trafic_controller_A"
+     }
+    },
+    {
+     "id": "wave_3",
+     "type": "animation_scripted",
+     "start": 16.67,
+     "length": 5.33,
+     "params": {
+      "sequence": "mv_trafic_controller_B"
+     }
+    },
+    {
+     "id": "wave_4",
+     "type": "animation_scripted",
+     "start": 22.0,
+     "length": 5.67,
+     "params": {
+      "sequence": "mv_trafic_controller_A"
+     }
+    },
+    {
+     "id": "wave_5",
+     "type": "animation_scripted",
+     "start": 27.67,
+     "length": 5.33,
+     "params": {
+      "sequence": "mv_trafic_controller_B"
+     }
+    },
+    {
+     "id": "wave_6",
+     "type": "animation_scripted",
+     "start": 33.0,
+     "length": 5.67,
+     "params": {
+      "sequence": "mv_trafic_controller_A"
+     }
+    },
+    {
+     "id": "wave_7",
+     "type": "animation_scripted",
+     "start": 38.67,
+     "length": 5.33,
+     "params": {
+      "sequence": "mv_trafic_controller_B"
+     }
+    },
+    {
+     "id": "wave_8",
+     "type": "animation_scripted",
+     "start": 44.0,
+     "length": 5.67,
+     "params": {
+      "sequence": "mv_trafic_controller_A"
+     }
+    }
+   ]
+  }
+ ]
+}

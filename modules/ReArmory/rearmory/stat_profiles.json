@@ -1,0 +1,294 @@
+{
+  "schema": "resource-rearmory-stats-v1",
+  "note": "Derived-stat definitions are data, not code. Expressions use weapon setting keys with + - * / min max. Keys observed in shipped TF|2 and Season 3 weapon configurations. defaults apply only when a weapon does not author the key. Stats: decimals and unit_position (before or after) format the value. sections: rows of label + keys (+ tags shown in each field); a section with references true shows reference rows. mod_labels: display names for mod keys (fnmatch patterns).",
+  "defaults": {
+    "projectiles_per_shot": 1
+  },
+  "stats": [
+    {
+      "id": "damage_near",
+      "label": "Damage near",
+      "expr": "damage_near_value",
+      "unit": "",
+      "decimals": 0
+    },
+    {
+      "id": "damage_far",
+      "label": "Damage far",
+      "expr": "damage_far_value",
+      "unit": "",
+      "decimals": 0
+    },
+    {
+      "id": "headshot",
+      "label": "Headshot",
+      "expr": "damage_headshot_scale",
+      "unit": "x",
+      "decimals": 1,
+      "unit_position": "before"
+    },
+    {
+      "id": "fire_rate",
+      "label": "Fire rate",
+      "expr": "fire_rate",
+      "unit": "/s",
+      "decimals": 1
+    },
+    {
+      "id": "magazine",
+      "label": "Magazine",
+      "expr": "ammo_clip_size",
+      "unit": "",
+      "decimals": 0
+    },
+    {
+      "id": "reload",
+      "label": "Reload",
+      "expr": "reload_time",
+      "unit": "s",
+      "decimals": 1
+    },
+    {
+      "id": "ads_time",
+      "label": "ADS time",
+      "expr": "zoom_time_in",
+      "unit": "s",
+      "decimals": 2
+    },
+    {
+      "id": "dps",
+      "label": "Damage per sec",
+      "expr": "damage_near_value * projectiles_per_shot * fire_rate",
+      "unit": "",
+      "decimals": 0
+    }
+  ],
+  "curves": [
+    {
+      "id": "damage_falloff",
+      "label": "Damage falloff",
+      "unit": "u",
+      "points": [
+        [
+          "damage_near_distance",
+          "damage_near_value"
+        ],
+        [
+          "damage_far_distance",
+          "damage_far_value"
+        ],
+        [
+          "damage_very_far_distance",
+          "damage_very_far_value"
+        ]
+      ]
+    }
+  ],
+  "sections": [
+    {
+      "label": "Identity",
+      "rows": [
+        {
+          "label": "Name",
+          "keys": [
+            "printname"
+          ]
+        },
+        {
+          "label": "Short name",
+          "keys": [
+            "shortprintname"
+          ]
+        },
+        {
+          "label": "Class",
+          "keys": [
+            "weaponClass"
+          ]
+        },
+        {
+          "label": "Type",
+          "keys": [
+            "weaponType"
+          ]
+        },
+        {
+          "label": "Fire mode",
+          "keys": [
+            "fire_mode"
+          ]
+        }
+      ]
+    },
+    {
+      "label": "Damage",
+      "rows": [
+        {
+          "label": "Near and far",
+          "keys": [
+            "damage_near_value",
+            "damage_far_value"
+          ],
+          "tags": [
+            "near",
+            "far"
+          ]
+        },
+        {
+          "label": "Very far",
+          "keys": [
+            "damage_very_far_value"
+          ]
+        },
+        {
+          "label": "Distance",
+          "keys": [
+            "damage_near_distance",
+            "damage_far_distance"
+          ],
+          "tags": [
+            "near",
+            "far"
+          ]
+        },
+        {
+          "label": "Very far distance",
+          "keys": [
+            "damage_very_far_distance"
+          ]
+        },
+        {
+          "label": "Headshot",
+          "keys": [
+            "damage_headshot_scale"
+          ]
+        }
+      ]
+    },
+    {
+      "label": "Ammo and handling",
+      "rows": [
+        {
+          "label": "Magazine",
+          "keys": [
+            "ammo_clip_size"
+          ]
+        },
+        {
+          "label": "Reserve",
+          "keys": [
+            "ammo_default_total"
+          ]
+        },
+        {
+          "label": "Fire rate",
+          "keys": [
+            "fire_rate"
+          ]
+        },
+        {
+          "label": "Reload",
+          "keys": [
+            "reload_time",
+            "reload_time_late1"
+          ],
+          "tags": [
+            "reload_time",
+            "late1"
+          ]
+        },
+        {
+          "label": "Reload late",
+          "keys": [
+            "reload_time_late2"
+          ],
+          "tags": [
+            "late2"
+          ]
+        },
+        {
+          "label": "Deploy and holster",
+          "keys": [
+            "deploy_time",
+            "holster_time"
+          ],
+          "tags": [
+            "deploy",
+            "holster"
+          ]
+        },
+        {
+          "label": "ADS zoom",
+          "keys": [
+            "zoom_fov",
+            "zoom_time_in"
+          ],
+          "tags": [
+            "zoom_fov",
+            "time_in"
+          ]
+        },
+        {
+          "label": "ADS out",
+          "keys": [
+            "zoom_time_out"
+          ],
+          "tags": [
+            "time_out"
+          ]
+        }
+      ]
+    },
+    {
+      "label": "References",
+      "references": true,
+      "rows": [
+        {
+          "label": "First person model",
+          "keys": [
+            "viewmodel"
+          ]
+        },
+        {
+          "label": "World model",
+          "keys": [
+            "playermodel"
+          ]
+        },
+        {
+          "label": "Fire sound first person",
+          "keys": [
+            "fire_sound_1_player_1p"
+          ]
+        },
+        {
+          "label": "Fire sound third person",
+          "keys": [
+            "fire_sound_1_player_3p"
+          ]
+        },
+        {
+          "label": "Reload sound",
+          "keys": [
+            "sound_reload"
+          ]
+        },
+        {
+          "label": "Dry fire sound",
+          "keys": [
+            "sound_dryfire"
+          ]
+        }
+      ]
+    }
+  ],
+  "mod_labels": {
+    "extended_ammo": "Extended mag",
+    "silencer": "Suppressor",
+    "hcog": "HCOG Classic",
+    "redline_sight": "HCOG Ranger",
+    "threat_scope": "Threat scope",
+    "pro_screen": "Gun ready",
+    "burn_mod_*": "Amped weapon"
+  }
+}

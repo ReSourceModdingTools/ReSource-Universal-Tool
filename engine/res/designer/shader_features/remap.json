@@ -1,0 +1,71 @@
+{
+  "schema": "resource-shader-feature-v1",
+  "id": "remap",
+  "label": "Remap",
+  "category": "Math",
+  "description": "Maps a value from one range to another.",
+  "params": [
+    {
+      "name": "in_min",
+      "type": "float",
+      "default": [
+        0
+      ],
+      "label": "Input min",
+      "ui": "drag"
+    },
+    {
+      "name": "in_max",
+      "type": "float",
+      "default": [
+        1
+      ],
+      "label": "Input max",
+      "ui": "drag"
+    },
+    {
+      "name": "out_min",
+      "type": "float",
+      "default": [
+        0
+      ],
+      "label": "Output min",
+      "ui": "drag"
+    },
+    {
+      "name": "out_max",
+      "type": "float",
+      "default": [
+        1
+      ],
+      "label": "Output max",
+      "ui": "drag"
+    },
+    {
+      "name": "clamp",
+      "type": "bool",
+      "default": [
+        1
+      ],
+      "label": "Clamp",
+      "ui": "toggle"
+    }
+  ],
+  "inputs": [
+    {
+      "name": "value",
+      "type": "float",
+      "default": [
+        0
+      ]
+    }
+  ],
+  "outputs": [
+    {
+      "name": "value",
+      "type": "float"
+    }
+  ],
+  "textures": [],
+  "hlsl": "remap.hlsl"
+}

@@ -1,0 +1,16 @@
+{
+  "about": "Bink Audio decoder ABIs, chosen by the driver's own file version (binkawin64.dll VERSIONINFO). RUT finds the decoder table through the MilesDriverRegisterBinkAudio export (lea rdx,table) and checks the table header; the ABI below says which table slots and call signatures RUT uses. A driver takes the entry with the highest from_version that is not above its own version. Read by formats/miles_codec.cpp and modules/ReAudition/audio_authoring/miles_s3_mod.py.",
+  "table_header": {"version": 1, "type": 2},
+  "decoder_abis": [
+    {
+      "abi": "streamed_float",
+      "from_version": "10.0.0.0",
+      "meaning": "metadata (slot 0x08) reports channels, rate, frames and 1 state size; open (0x10) takes a read callback; pull (0x18) returns float frames. Miles 10.0.10 driver (Titanfall 2)."
+    },
+    {
+      "abi": "block_pcm16",
+      "from_version": "10.0.62.0",
+      "meaning": "metadata (0x08) reports state, packet, block-frame and format sizes; open (0x10); decode (0x30) and block (0x38) produce 16-bit PCM blocks. Miles 10.0.62 driver (Apex Season 3)."
+    }
+  ]
+}

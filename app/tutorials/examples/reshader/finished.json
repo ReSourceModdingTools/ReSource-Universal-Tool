@@ -1,0 +1,55 @@
+{
+  "schema": "resource-shader-design-v1",
+  "name": "tutorial_finished",
+  "family": "unlit_skinned",
+  "layers": [
+    {
+      "id": "color",
+      "feature": "color",
+      "enabled": true,
+      "params": {
+        "color": [
+          0.9,
+          0.35,
+          0.1,
+          1
+        ]
+      },
+      "inputs": {}
+    },
+    {
+      "id": "mask_gradient",
+      "feature": "mask_gradient",
+      "enabled": true,
+      "params": {
+        "direction": [
+          0,
+          1
+        ],
+        "start": 0.2,
+        "end": 0.9
+      },
+      "inputs": {}
+    },
+    {
+      "id": "emissive",
+      "feature": "emissive",
+      "enabled": true,
+      "params": {
+        "color": [
+          0.1,
+          0.4,
+          1
+        ],
+        "intensity": 1
+      },
+      "inputs": {
+        "mask": "mask_gradient.mask"
+      }
+    }
+  ],
+  "outputs": {
+    "albedo": "color.rgb",
+    "emissive": "emissive.emissive"
+  }
+}

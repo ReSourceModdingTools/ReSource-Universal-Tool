@@ -1,0 +1,8 @@
+"Mod"
+{
+    "author" "ReSource"
+    "name" "Pak File Probe"
+    "id" "ReSource.PakFileProbe"
+    "description" "1 text file inside an RPAK, for the ResourcePakFileProbe plugin"
+    "version" "1.0.0"
+}

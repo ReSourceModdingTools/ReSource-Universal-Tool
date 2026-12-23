@@ -1,0 +1,40 @@
+#pragma once
+#include "foundation/core.hpp"
+#include "foundation/publish_rename.hpp"
+#include <map>
+#include <mutex>
+#include <array>
+#include <shared_mutex>
+
+namespace rsr
+{
+struct StagedFile
+{
+    std::string path, sha256;
+    std::uint64_t bytes = 0;
+};
+// Owns only a newly created private sibling directory. Payloads are released
+// after each worker stages its result; the whole job need not fit in memory.
+class StagedExport
+{
+  public:
+    explicit StagedExport(const fs::path &destination);
+    ~StagedExport();
+    StagedExport(const StagedExport &) = delete;
+    StagedExport &operator=(const StagedExport &) = delete;
+    void accept(ExportResult result);
+    std::vector<StagedFile> files() const;
+    std::vector<std::string> warnings() const;
+    void publish(std::string_view manifest);
+
+  private:
+    fs::path destination_, staging_;
+    mutable std::mutex mutex_;
+    mutable std::shared_mutex publication_;
+    std::array<std::mutex, 128> writers_;
+    std::map<std::string, StagedFile> files_;
+    std::vector<std::string> warnings_;
+    bool published_ = false, failed_ = false;
+};
+void test_staging();
+}

@@ -1,0 +1,1145 @@
+{
+  "schema": "resource-bsp-format-profile-v1",
+  "format": "rBSP",
+  "magic": "rBSP",
+  "version": 47,
+  "meaning": "Apex Season 3 rBSP version 47. Lump ids, record strides and field offsets read by the native S3 loaders (22a770 environments, 24d970 probe parents/tree/refs, 24df00 probes). Checked against mp_rr_aqueduct.",
+  "header": {
+    "version_offset": 4,
+    "lump_table_offset": 16,
+    "lump_entry_size": 16,
+    "lump_count": 128,
+    "container_revision": 30,
+    "lump_entry_format": "<4I",
+    "lump_entry_fields": [
+      "offset",
+      "length",
+      "version",
+      "uncompressed_size"
+    ],
+    "meaning": "Each lump entry; the 4th field is the uncompressed size, 0 when not compressed. Stock lumps store version 0 and uncompressed size 0; the runtime loader reads neither and never decompresses. External .bsp_lump files store offset 0. length is the lump size the engine uses, also for external files. The header's 4th u32 stores lump_count - 1. container_revision is the map revision RUT stamps on packed S3 containers; the engine never validates it. accepted_versions are the header versions the engine loads.",
+    "accepted_versions": [
+      44,
+      45,
+      46,
+      47
+    ],
+    "older_versions": {
+      "ignored_lumps_below_47": [
+        "sky lightmap 0x62",
+        "realtime lightmap 0x69",
+        "real_time_light_pages 0x7A"
+      ],
+      "vertex_strides_below_47": {
+        "vertices_unlit": 20,
+        "vertices_lit_flat": 36,
+        "vertices_lit_bump": 44,
+        "vertices_unlit_ts": 28
+      },
+      "level_info_stride_below_46": 32,
+      "meaning": "Below version 46 level_info has no static_prop_base: static_prop_count is at +0x0C, the sun direction at +0x10 and model_count at +0x1C."
+    }
+  },
+  "external_lump_suffix": ".{id:04x}.bsp_lump",
+  "external_lumps": {
+    "stock_ids": [
+      1,
+      3,
+      5,
+      15,
+      16,
+      17,
+      18,
+      19,
+      20,
+      30,
+      37,
+      38,
+      39,
+      71,
+      72,
+      73,
+      74,
+      79,
+      98,
+      99,
+      100,
+      101,
+      103,
+      104,
+      105,
+      106,
+      107,
+      108,
+      109,
+      110,
+      111,
+      112,
+      113,
+      114,
+      115,
+      116,
+      117,
+      118,
+      119,
+      120,
+      121,
+      124,
+      126,
+      127
+    ],
+    "meaning": "stock_ids are the 44 lumps the unmodified engine takes from .bsp_lump files; every other lump must be inside the .bsp unless the R5 SDK loader is used, which tries a file for any id. The lump size is still the header length: the engine never compares it with the file size. Shipped names use 4 lowercase hex digits; the engine formats uppercase and parses the id as base 16."
+  },
+  "lumps": {
+    "entities": {
+      "id": 0,
+      "stride": 1,
+      "meaning": "Entity text with \\n line ends and 1 trailing NUL. Must be present exactly when entity_partitions lists the * token."
+    },
+    "planes": {
+      "id": 1,
+      "stride": 16,
+      "format": "<4f",
+      "fields": [
+        "normal_x",
+        "normal_y",
+        "normal_z",
+        "dist"
+      ],
+      "meaning": "Unit normal and distance, no type field. Referenced by cell_bsp_nodes and portals."
+    },
+    "texture_data": {
+      "id": 2,
+      "stride": 16,
+      "format": "<4I",
+      "fields": [
+        "name_offset",
+        "width",
+        "height",
+        "surface_flags"
+      ],
+      "meaning": "name_offset is a byte offset into surface_names and the only field the engine reads. surface_flags is mirrored in the mesh flags. Record count: limits.texture_records."
+    },
+    "vertices": {
+      "id": 3,
+      "stride": 12,
+      "format": "<3f",
+      "meaning": "World vertex positions."
+    },
+    "light_probe_parent_infos": {
+      "id": 4,
+      "stride": 28,
+      "format": "<i6I",
+      "fields": [
+        "brush_index",
+        "first_light_probe",
+        "light_probe_count",
+        "first_light_probe_ref",
+        "light_probe_ref_count",
+        "light_probe_tree_head",
+        "light_probe_tree_node_count"
+      ],
+      "meaning": "Per-model probe lookup roots, 1 row per brush model. brush_index repeats the row index, -1 = the model has no tree of its own. first_light_probe and light_probe_count are 0 on disk and are copied unchanged by the loader. Inferred names: the row the engine builds for a map without probes holds 0 and the probe count there. Tree and reference indices are absolute lump rows."
+    },
+    "shadow_environments": {
+      "id": 5,
+      "stride": 36,
+      "relocation_format": "<6I",
+      "relocations": [
+        "csm_aabb_nodes",
+        "csm_obj_refs",
+        "shadow_meshes",
+        "csm_aabb_nodes",
+        "csm_obj_refs",
+        "shadow_meshes"
+      ],
+      "sun_normal": {
+        "offset": 24,
+        "format": "<3f"
+      },
+      "meaning": "First 6 u32 are 3 first rows and 3 exclusive end rows in the named lumps; they are rebased when records are appended. The last 12 bytes are the sun normal: the normal of the sun light in world_lights, equal to within 1 unit in the last place."
+    },
+    "models": {
+      "id": 14,
+      "stride": 64,
+      "format": "<6f6I4f",
+      "meaning": "mins, maxs, first mesh (+0x18), mesh count (+0x1C), bvh node base (+0x20), bvh leaf base (+0x24), vertex base (+0x28), bvh flags (+0x2C), bvh origin and scale. bvh_flags.packed_vertices: the vertex base indexes packed_vertices (lump 0x14) instead of vertices.",
+      "bvh_flags": {
+        "packed_vertices": 1
+      }
+    },
+    "surface_names": {
+      "id": 15,
+      "stride": 1,
+      "meaning": "Null-terminated collision surface names referenced by surface_properties."
+    },
+    "contents_masks": {
+      "id": 16,
+      "stride": 4,
+      "format": "<I",
+      "meaning": "Collision contents masks; BVH node content bytes index this table."
+    },
+    "surface_properties": {
+      "id": 17,
+      "stride": 8,
+      "meaning": "Collision surface properties referenced by BVH leaves. contents_mask is a row of contents_masks, name_offset a byte offset into surface_names.",
+      "format": "<HBBI",
+      "fields": [
+        "surface_flags",
+        "surface_prop",
+        "contents_mask",
+        "name_offset"
+      ]
+    },
+    "bvh_nodes": {
+      "id": 18,
+      "stride": 64,
+      "meaning": "Collision BVH nodes."
+    },
+    "bvh_leaf_data": {
+      "id": 19,
+      "stride": 4,
+      "meaning": "Collision BVH leaf DWORDs; appended runs are padded to the stride."
+    },
+    "packed_vertices": {
+      "id": 20,
+      "stride": 6,
+      "format": "<3h",
+      "fields": [
+        "x",
+        "y",
+        "z"
+      ],
+      "meaning": "Packed collision vertices, used by models whose bvh_flags has packed_vertices set. position = (int32(v) << 16) * model scale + model origin."
+    },
+    "entity_partitions": {
+      "id": 24,
+      "stride": 1,
+      "meaning": "Text: 01 then space-separated names, 1 trailing NUL, no trailing space (stock: 01* env fx script snd spawn). * is the entities lump, every other name opens <map>_<name>.ent and a missing file is fatal. The engine holds at most 16 entity text blocks."
+    },
+    "vertex_normals": {
+      "id": 30,
+      "stride": 12,
+      "format": "<3f",
+      "fields": [
+        "x",
+        "y",
+        "z"
+      ],
+      "meaning": "Normals and tangents, indexed by the vertex lumps 0x47 to 0x4A."
+    },
+    "game_lump": {
+      "id": 35,
+      "stride": 1,
+      "meaning": "Game lump; holds the static prop dictionary (sprp). Exactly 1 directory entry: the engine reads the entries into a 16-byte stack buffer without a count check. The entry offset is absolute in a single-file .bsp and relative to the file (20) in an external lump file. Payload: static_props.",
+      "directory": {
+        "count_format": "<I",
+        "entry_format": "<I2H2I",
+        "entry_fields": [
+          "id",
+          "flags",
+          "version",
+          "offset",
+          "length"
+        ],
+        "max_entries": 1
+      }
+    },
+    "leaf_water_data": {
+      "id": 36,
+      "stride": 12,
+      "format": "<2fI",
+      "fields": [
+        "surface_z",
+        "min_z",
+        "texture_data"
+      ],
+      "meaning": "Selected by the water_data field of cells; texture_data is a row of texture_data. Every checked map has 0 rows. Inferred: the name min_z; the loader copies that field unchanged."
+    },
+    "cell_aabb_subtree_refs": {
+      "id": 37,
+      "stride": 4,
+      "format": "<I",
+      "meaning": "Row = cell_aabb_nodes index: object references of the node plus all descendants. Read only for nodes with children, so stock maps end the array after the sibling block of the last parent node; writing all rows is also valid."
+    },
+    "csm_aabb_subtree_refs": {
+      "id": 38,
+      "stride": 4,
+      "format": "<I",
+      "meaning": "Row = csm_aabb_nodes index: object references of the node plus all descendants. Same length rule as cell_aabb_subtree_refs."
+    },
+    "cell_aabb_fade": {
+      "id": 39,
+      "stride": 2,
+      "format": "<H",
+      "never_culled": 65535,
+      "meaning": "1 row per cell_aabb_nodes row: ceil((largest fade distance in the subtree + half the node box diagonal) / sqrt(12)), capped at never_culled. World meshes count as infinite. An absent lump is filled with never_culled."
+    },
+    "pakfile": {
+      "id": 40,
+      "stride": 1,
+      "meaning": "Stored zip archive.",
+      "cubemap_entry": "materials/maps/{map}/cubemaps.hdr.vtf"
+    },
+    "cubemaps": {
+      "id": 42,
+      "stride": 16,
+      "origin_format": "<3i",
+      "index_bits": 16,
+      "meaning": "Cubemap samples; origin is integer int32 world position. Count bound comes from the cubemap index of light_probe_refs (<3fIhh, signed 16-bit, -1 none), so index_bits 16 admits 2^15 samples. The runtime cube array (maps/<map>/cubemaps.hdr) holds 6 faces per sample; whether the engine splits it above the D3D11 2048-slice array limit (341 cubes) is not yet checked in game."
+    },
+    "cubemap_unknown": {
+      "id": 43,
+      "stride": 4,
+      "format": "<f",
+      "meaning": "The S3 engine never loads this lump; a writer can leave it empty. Verified on files only. 1 value per cubemaps row, 0.0 in the maps checked. Purpose unknown."
+    },
+    "ocean_surfaces": {
+      "id": 44,
+      "stride": 80,
+      "format": "<10f6IQ2f",
+      "fields": [
+        "origin_x",
+        "origin_y",
+        "origin_z",
+        "surface_z",
+        "min_x",
+        "min_y",
+        "min_z",
+        "max_x",
+        "max_y",
+        "max_z",
+        "first_quad",
+        "quad_count",
+        "first_vertex",
+        "first_index",
+        "vertex_count",
+        "index_count",
+        "guid",
+        "unknown_48",
+        "unknown_4c"
+      ],
+      "meaning": "The S3 engine never loads this lump; a writer can leave it empty. Verified on files only. Seen in 2 of the 28 installed maps. Inferred: all field names."
+    },
+    "ocean_quads": {
+      "id": 45,
+      "strides": [
+        16,
+        24
+      ],
+      "meaning": "The S3 engine never loads this lump; a writer can leave it empty. Verified on files only. No single stride: records are 16 or 24 bytes depending on the map, with the same lump version 0. f32 center[3] at +0, 2 u16 cubemap indices (65535 none) in the last 4 bytes; the 24-byte form has 2 more f32 at +12. Inferred: all field names."
+    },
+    "ocean_vertices": {
+      "id": 46,
+      "stride": 24,
+      "format": "<5f2H",
+      "fields": [
+        "x",
+        "y",
+        "z",
+        "unknown_0c",
+        "unknown_10",
+        "cubemap_index",
+        "cubemap_index_2"
+      ],
+      "meaning": "The S3 engine never loads this lump; a writer can leave it empty. Verified on files only. 4 per ocean_quads record. Inferred: all field names."
+    },
+    "ocean_indices": {
+      "id": 47,
+      "stride": 2,
+      "format": "<H",
+      "meaning": "The S3 engine never loads this lump; a writer can leave it empty. Verified on files only. 6 per ocean_quads record (2 1 0 0 3 2), relative to first_vertex of ocean_surfaces. Inferred: the name."
+    },
+    "ocean_image": {
+      "id": 48,
+      "stride": 2,
+      "format": "<H",
+      "meaning": "The S3 engine never loads this lump; a writer can leave it empty. Verified on files only. 1024 x 1024 u16 values, seen in 1 map. Purpose unknown. Inferred: the name."
+    },
+    "world_lights": {
+      "id": 54,
+      "stride": 112,
+      "disk_version": 0,
+      "fields": {
+        "origin": {
+          "offset": 0,
+          "format": "<3f"
+        },
+        "type": {
+          "offset": 52,
+          "format": "<I"
+        },
+        "radius": {
+          "offset": 72,
+          "format": "<f"
+        },
+        "flags": {
+          "offset": 88,
+          "format": "<I"
+        }
+      },
+      "types": {
+        "point": 1,
+        "spot": 2,
+        "sun": 3,
+        "ambient": 5
+      },
+      "flags": {
+        "realtime_shadow": 64
+      },
+      "max_count": 16352,
+      "meaning": "dworldlight_t. Ambient records form a prefix; sun i pairs with ambient i (native index ambientCount + environmentIndex). max_count is the native 16384-slot table minus 32 reserved global-light slots."
+    },
+    "world_light_parent_infos": {
+      "id": 55,
+      "stride": 76,
+      "fields": {
+        "model_to_light": {
+          "offset": 0,
+          "format": "<12f"
+        },
+        "local_origin": {
+          "offset": 48,
+          "format": "<3f"
+        },
+        "local_direction": {
+          "offset": 60,
+          "format": "<3f"
+        },
+        "brush_model": {
+          "offset": 72,
+          "format": "<H"
+        },
+        "world_light_index": {
+          "offset": 74,
+          "format": "<H"
+        }
+      },
+      "meaning": "Lights that move with a brush model. model_to_light is a 3x4 matrix that maps local_origin to 0, its row 2 is -local_direction. local_origin and local_direction are in the space of the parent brush model (brush_model, a row of models). world_light_index is an absolute row of world_lights."
+    },
+    "vertices_unlit": {
+      "id": 71,
+      "stride": 20,
+      "format": "<2I2f4B",
+      "fields": [
+        "position_index",
+        "normal_index",
+        "u",
+        "v",
+        "r",
+        "g",
+        "b",
+        "a"
+      ],
+      "type": 2,
+      "meaning": "The engine selects this lump when (mesh flags & 0x600) >> 9 equals type. position_index is a row of vertices, normal_index a row of vertex_normals."
+    },
+    "vertices_lit_flat": {
+      "id": 72,
+      "stride": 28,
+      "format": "<2I2f4B2f",
+      "fields": [
+        "position_index",
+        "normal_index",
+        "u",
+        "v",
+        "r",
+        "g",
+        "b",
+        "a",
+        "lightmap_u",
+        "lightmap_v"
+      ],
+      "older_layout": {
+        "below_version": 47,
+        "stride": 36,
+        "format": "<2I2f4B2f8x",
+        "meaning": "Below header version 47 the strides of lumps 0x47 to 0x4A are 20, 36, 44, 28: same fields, bytes +28 to +35 are not read."
+      },
+      "type": 0,
+      "meaning": "The engine selects this lump when (mesh flags & 0x600) >> 9 equals type. position_index is a row of vertices, normal_index a row of vertex_normals. Empty in every checked map."
+    },
+    "vertices_lit_bump": {
+      "id": 73,
+      "stride": 32,
+      "format": "<2I2f4B2fI",
+      "fields": [
+        "position_index",
+        "normal_index",
+        "u",
+        "v",
+        "r",
+        "g",
+        "b",
+        "a",
+        "lightmap_u",
+        "lightmap_v",
+        "tangent_index"
+      ],
+      "older_layout": {
+        "below_version": 47,
+        "stride": 44,
+        "format": "<2I2f4B2f8xI4x",
+        "meaning": "Below header version 47 the strides of lumps 0x47 to 0x4A are 20, 36, 44, 28: same fields, tangent_index is at +36; bytes +28 to +35 and +40 to +43 are not read."
+      },
+      "type": 1,
+      "meaning": "The engine selects this lump when (mesh flags & 0x600) >> 9 equals type. position_index is a row of vertices, normal_index a row of vertex_normals. tangent_index: bits 0-30 are a row of vertex_normals, bit 31 set means the binormal sign is negative."
+    },
+    "vertices_unlit_ts": {
+      "id": 74,
+      "stride": 24,
+      "format": "<2I2f4BI",
+      "fields": [
+        "position_index",
+        "normal_index",
+        "u",
+        "v",
+        "r",
+        "g",
+        "b",
+        "a",
+        "tangent_index"
+      ],
+      "older_layout": {
+        "below_version": 47,
+        "stride": 28,
+        "format": "<2I2f4BI4x",
+        "meaning": "Below header version 47 the strides of lumps 0x47 to 0x4A are 20, 36, 44, 28: same fields, bytes +24 to +27 are not read."
+      },
+      "type": 3,
+      "meaning": "The engine selects this lump when (mesh flags & 0x600) >> 9 equals type. position_index is a row of vertices, normal_index a row of vertex_normals. tangent_index: bits 0-30 are a row of vertex_normals, bit 31 set means the binormal sign is negative."
+    },
+    "mesh_indices": {
+      "id": 79,
+      "stride": 2,
+      "format": "<H",
+      "meaning": "Relative to vertex_offset of the material sort. The engine rounds a mesh triangle count up to even, so every odd mesh is followed by 3 copies of its last index."
+    },
+    "meshes": {
+      "id": 80,
+      "stride": 28,
+      "format": "<I3H2B4x2h2xHI",
+      "fields": [
+        "first_index",
+        "triangle_count",
+        "first_vertex",
+        "last_vertex",
+        "vertex_type",
+        "cubemap_index",
+        "luxel_x",
+        "luxel_y",
+        "material_sort",
+        "flags"
+      ],
+      "meaning": "first_vertex is the smallest index and last_vertex the vertex count - 1; the engine does not add first_vertex to an index. cubemap_index is a row of cubemaps, 63 or more means none (stock writes 255). The engine does not read vertex_type (0 to 3 = lumps 0x47 to 0x4A) or luxel_x/luxel_y (-1 when unlit). flags: mesh_flags."
+    },
+    "mesh_bounds": {
+      "id": 81,
+      "stride": 32,
+      "format": "<8f",
+      "fields": [
+        "center_x",
+        "center_y",
+        "center_z",
+        "radius",
+        "extent_x",
+        "extent_y",
+        "extent_z",
+        "tan_yaw"
+      ],
+      "meaning": "1 row per meshes row, else fatal. radius is the largest vertex distance from center and is never recomputed: with 0, lights and sphere queries that do not reach the center skip the mesh. The box is yawed: abs(dx - dy*tan_yaw) <= extent_x, abs(dx*tan_yaw + dy) <= extent_y, abs(dz) <= extent_z."
+    },
+    "material_sorts": {
+      "id": 82,
+      "stride": 12,
+      "format": "<HhHHI",
+      "fields": [
+        "texture_data",
+        "lightmap_page",
+        "zero",
+        "last_vertex",
+        "vertex_offset"
+      ],
+      "meaning": "texture_data is a row of texture_data, lightmap_page a row of the lightmap headers (-1 unlit), vertex_offset the base vertex in the vertex lump. last_vertex is the vertex count - 1; no reader found."
+    },
+    "tweak_lights": {
+      "id": 85,
+      "stride": 4,
+      "format": "<i",
+      "unused": -1,
+      "meaning": "Raw world light index per tweakable light entity."
+    },
+    "unknown_61": {
+      "id": 97,
+      "stride": 1,
+      "meaning": "The S3 engine never loads this lump; a writer can leave it empty. Verified on files only: 2 BC7 images per lightmap page, 2 bytes per texel together. The first is a lossy copy of plane 0 of lump 0x62, the second a copy of plane 1."
+    },
+    "csm_aabb_nodes": {
+      "id": 99,
+      "stride": 32,
+      "format": "<3fI3fI",
+      "meaning": "CSM AABB tree nodes (mins, child, maxs, objects), 1 tree per shadow environment, in sun space. Packed words: bits 0-7 count, bits 8-29 first row, bit 30 never read, bit 31 runtime only (0 on disk). child indexes this lump, objects indexes csm_obj_refs."
+    },
+    "csm_obj_refs": {
+      "id": 100,
+      "stride": 4,
+      "meaning": "CSM object references: below static_prop_base of level_info a shadow_meshes row, else static prop index + static_prop_base."
+    },
+    "light_probes": {
+      "id": 101,
+      "stride": 48,
+      "fields": {
+        "sh": {
+          "offset": 0,
+          "format": "<12h"
+        },
+        "sky": {
+          "offset": 24,
+          "format": "<4h"
+        },
+        "weights": {
+          "offset": 32,
+          "format": "<4B"
+        },
+        "handles": {
+          "offset": 36,
+          "format": "<4H"
+        },
+        "dynamic_lights": {
+          "offset": 44,
+          "format": "<I"
+        }
+      },
+      "slots": 4,
+      "unit": 8192,
+      "meaning": "Packed SH probe. sh is 3 rows (red, green, blue) of 4 int16 and sky is 4 int16; all 16 values are scaled by 1/unit. Each of the 4 slots is a weight and an encoded world light handle. At load the engine reshapes an sh row whose xyz is longer than its w, and a probe row past the table gives a prop the values of no probe: rows (0,0,0,1), the rest 0."
+    },
+    "static_prop_light_probe_indices": {
+      "id": 102,
+      "stride": 4,
+      "format": "<I",
+      "meaning": "1 row per static prop: index into light_probes. The engine also accepts 0xFFFFFFFF as none; stock maps never store it."
+    },
+    "light_probe_tree": {
+      "id": 103,
+      "stride": 8,
+      "format": "<I",
+      "payload_offset": 4,
+      "plane_format": "<f",
+      "leaf_count_format": "<I",
+      "tag": {
+        "axis_mask": 3,
+        "index_shift": 2,
+        "leaf_axis": 3
+      },
+      "max_depth": 64,
+      "meaning": "max_depth: deepest node chain the S3 probe lookup (256720) walks with its child stack; deeper trees are rejected. Node tag u32 (axis in low bits, child/ref index above); payload is f32 split plane or u32 leaf ref count."
+    },
+    "light_probe_refs": {
+      "id": 104,
+      "stride": 20,
+      "format": "<3fIhh",
+      "fields": [
+        "x",
+        "y",
+        "z",
+        "probe_index",
+        "cubemap_index",
+        "tag"
+      ],
+      "meaning": "Probe reference: position, probe index, cubemap index (-1 none), tag."
+    },
+    "cell_bsp_nodes": {
+      "id": 106,
+      "stride": 8,
+      "format": "<iI",
+      "fields": [
+        "plane",
+        "child"
+      ],
+      "meaning": "plane -1 is a leaf and child is its cell; otherwise child is the first of 2 sibling nodes: front child, back child + 1."
+    },
+    "cells": {
+      "id": 107,
+      "stride": 8,
+      "format": "<3Hh",
+      "fields": [
+        "portal_count",
+        "first_portal",
+        "flags",
+        "water_data"
+      ],
+      "flags": {
+        "sees_sky": 1,
+        "sky_cell": 2,
+        "only_sky_portals": 4
+      },
+      "meaning": "water_data is a row of leaf_water_data, -1 none. flags: sees_sky on cells that own a sky portal and on the 3D sky cell; sky_cell on the 3D sky cell, always the last cell (no engine reader found); only_sky_portals on cells whose portals are all sky portals."
+    },
+    "portals": {
+      "id": 108,
+      "stride": 12,
+      "format": "<4B2HI",
+      "fields": [
+        "side",
+        "type",
+        "corner_count",
+        "pad",
+        "first_reference",
+        "destination_cell",
+        "plane"
+      ],
+      "types": {
+        "normal": 0,
+        "sky": 1
+      },
+      "meaning": "side 0: owner cell in front of the plane, 1: behind. A normal portal is stored as 2 rows with opposite side that share references and plane; a sky portal is 1 row with destination_cell = cell count + 1. Inferred: types 2 and 3 are water surfaces; the engine crosses 2 only with r_WaterDrawRefraction and never crosses 3, and no S3 map uses them."
+    },
+    "portal_vertices": {
+      "id": 109,
+      "stride": 12,
+      "format": "<3f",
+      "fields": [
+        "x",
+        "y",
+        "z"
+      ],
+      "meaning": "Row 0 is a reserved (0,0,0) vertex, because 0 means not found in portal_edge_intersect_at_vertex."
+    },
+    "portal_edges": {
+      "id": 110,
+      "stride": 4,
+      "format": "<2H",
+      "fields": [
+        "vertex_0",
+        "vertex_1"
+      ],
+      "meaning": "2 rows of portal_vertices. Edge ids have 15 bits, see portal_edge_references."
+    },
+    "portal_vertex_edges": {
+      "id": 111,
+      "stride": 16,
+      "format": "<8H",
+      "unused": 65535,
+      "meaning": "1 row per portal_vertices row: every portal_edges row that passes through the vertex, packed left."
+    },
+    "portal_vertex_references": {
+      "id": 112,
+      "stride": 2,
+      "format": "<H",
+      "meaning": "Rows of portal_vertices, counterclockwise about the positive plane normal for both sides."
+    },
+    "portal_edge_references": {
+      "id": 113,
+      "stride": 2,
+      "format": "<H",
+      "meaning": "1 row per portal_vertex_references row: edge id << 1, bit 0 set when the edge runs against the corner order. Row k is the incoming edge, from corner k - 1 to corner k."
+    },
+    "portal_edge_intersect_at_edge": {
+      "id": 114,
+      "stride": 16,
+      "format": "<8H",
+      "unused": 65535,
+      "meaning": "Other edges that share a vertex with the edge, ascending ids, packed left."
+    },
+    "portal_edge_intersect_at_vertex": {
+      "id": 115,
+      "stride": 16,
+      "format": "<8H",
+      "unused": 65535,
+      "meaning": "1 row per portal_edge_intersect_at_edge row: the shared portal_vertices row for each of its entries."
+    },
+    "portal_edge_intersect_header": {
+      "id": 116,
+      "stride": 8,
+      "format": "<2I",
+      "fields": [
+        "first_row",
+        "row_count"
+      ],
+      "meaning": "1 row per portal_edges row: range in the 2 intersect lumps. row_count must not be 0, the engine loop would run away."
+    },
+    "occlusion_mesh_vertices": {
+      "id": 117,
+      "stride": 12,
+      "format": "<3f",
+      "fields": [
+        "x",
+        "y",
+        "z"
+      ],
+      "meaning": "Occluder draw only."
+    },
+    "occlusion_mesh_indices": {
+      "id": 118,
+      "stride": 2,
+      "format": "<H",
+      "meaning": "Triangle list, count is a multiple of 3, clockwise seen from outside."
+    },
+    "cell_aabb_nodes": {
+      "id": 119,
+      "stride": 32,
+      "format": "<3fI3fI",
+      "fields": [
+        "min_x",
+        "min_y",
+        "min_z",
+        "children",
+        "max_x",
+        "max_y",
+        "max_z",
+        "objects"
+      ],
+      "meaning": "Packed words: bits 0-7 count, bits 8-29 first row, bit 30 never read, bit 31 runtime only (0 on disk). children indexes this lump, objects indexes obj_references. Rows 0 to cell count - 1 are the cell roots; references are preorder contiguous. World space."
+    },
+    "obj_references": {
+      "id": 120,
+      "stride": 4,
+      "format": "<I",
+      "meaning": "Visibility bit index: below vis_mesh_end of level_info a meshes row, from static_prop_base a static prop row."
+    },
+    "obj_reference_bounds": {
+      "id": 121,
+      "stride": 32,
+      "format": "<3fI3fI",
+      "fields": [
+        "min_x",
+        "min_y",
+        "min_z",
+        "pad_0",
+        "max_x",
+        "max_y",
+        "max_z",
+        "pad_1"
+      ],
+      "meaning": "1 row per obj_references row: the object bounds clipped to the cell, world space."
+    },
+    "real_time_light_pages": {
+      "id": 122,
+      "stride": 126,
+      "format": "<H",
+      "meaning": "63 encoded u16 world light handles per page."
+    },
+    "level_info": {
+      "id": 123,
+      "stride": 36,
+      "format": "<5I3fI",
+      "fields": [
+        "opaque_end",
+        "decal_end",
+        "vis_mesh_end",
+        "static_prop_base",
+        "static_prop_count",
+        "sun_x",
+        "sun_y",
+        "sun_z",
+        "model_count"
+      ],
+      "older_layout": {
+        "below_version": 46,
+        "stride": 32,
+        "format": "<4I3fI",
+        "fields": [
+          "opaque_end",
+          "decal_end",
+          "vis_mesh_end",
+          "static_prop_count",
+          "sun_x",
+          "sun_y",
+          "sun_z",
+          "model_count"
+        ],
+        "meaning": "Header versions 44 and 45 store 32 bytes without static_prop_base."
+      },
+      "meaning": "1 mandatory record. Model 0 mesh ranges: opaque, decal, transparent, then never-drawn meshes from vis_mesh_end. static_prop_base = vis_mesh_end rounded up to 64. model_count = models with collision in the BSP lumps, stored first in models, and equals num_models in the .ent headers. The engine does not read the sun direction. Below version 46: header.older_versions."
+    },
+    "shadow_mesh_vertices": {
+      "id": 124,
+      "stride": 12,
+      "format": "<3f",
+      "meaning": "Opaque shadow mesh vertices."
+    },
+    "shadow_mesh_alpha_vertices": {
+      "id": 125,
+      "stride": 20,
+      "format": "<5f",
+      "fields": [
+        "x",
+        "y",
+        "z",
+        "u",
+        "v"
+      ],
+      "meaning": "Alpha-tested shadow mesh vertices, used by shadow_meshes type 0."
+    },
+    "shadow_mesh_indices": {
+      "id": 126,
+      "stride": 2,
+      "meaning": "Shadow mesh u16 indices."
+    },
+    "shadow_meshes": {
+      "id": 127,
+      "stride": 12,
+      "format": "<IIHH",
+      "fields": [
+        "first_vertex",
+        "triangle_count",
+        "type",
+        "material"
+      ],
+      "no_material": 65535,
+      "meaning": "Shadow mesh ranges; material is a row of material_sorts, 65535 means no material. type: 0 uses shadow_mesh_alpha_vertices, 1 uses shadow_mesh_vertices, 2 draws the world mesh whose meshes row is first_vertex (triangle_count 0).",
+      "types": {
+        "alpha_tested": 0,
+        "opaque": 1,
+        "world_mesh": 2
+      }
+    }
+  },
+  "world_collision_packet": {
+    "section_id_format": "{id:02x}_{operation}",
+    "sections": [
+      {
+        "lump": "vertices",
+        "operation": "append"
+      },
+      {
+        "lump": "contents_masks",
+        "operation": "replace"
+      },
+      {
+        "lump": "surface_properties",
+        "operation": "append"
+      },
+      {
+        "lump": "bvh_nodes",
+        "operation": "replace"
+      },
+      {
+        "lump": "bvh_leaf_data",
+        "operation": "replace"
+      }
+    ],
+    "meaning": "Ordered lump streams owned by a RUT world collision packet (RSCWBP1): append extends the map lump, replace rewrites it. Section ids are the lump id in hex plus the operation."
+  },
+  "encoded_world_light_handle": {
+    "format": "<H",
+    "unused": 65535,
+    "reserved_global_slots": 32,
+    "limit": 65504,
+    "meaning": "Probe (light_probes) and light page (lump 0x7A) values are world light rows without the ambient prefix. The 32 reserved global-light slots are added at load for probes and by the pixel shader for lump 0x7A, so stored values stay below 65536 - 32."
+  },
+  "mesh_flags": {
+    "shader_mask": 1536,
+    "sky": 1024,
+    "ordinary": 512,
+    "meaning": "Mesh row flags (mesh +24, mirrored in texdata +12). Bits 9-10 pick the shader category and vertex lump: 0x200 lit, 0x400 unlit, 0x600 unlit with tangent. 0x400 is not a sky mark: sky tool meshes (0x404) are unlit, but so are drawn meshes such as TOOLSBLACK (0x100400). The key sky keeps its name for its readers and has the value of unlit; undrawn sky meshes are those from vis_mesh_end of level_info. ordinary is lit. decal_or_transparent (0x10, verified on files) marks decal and transparent meshes.",
+    "unlit": 1024,
+    "decal_or_transparent": 16
+  },
+  "lightmap_pages": {
+    "headers_lump": 83,
+    "sky_lump": 98,
+    "realtime_lump": 105,
+    "header_stride": 8,
+    "page_index_bits": 16,
+    "page_table": {
+      "cleared_bytes": 512,
+      "entry_stride": 16
+    },
+    "texture_max_dimension": 16384,
+    "visibility_height_factor": 2,
+    "dimension_alignment": 4,
+    "meaning": "Baked lightmap pages: 8-byte headers (type u8, unknown u8, zero u16, width u16, height u16). Only pages of type data_type have data in the sky and realtime lumps; pages of other types own no bytes. Sky lump: sky_bytes_per_texel x width x height per page. Realtime lump: with T = width x height and A = both edges rounded up to 4 and multiplied, the header length must be the sum of 4T + 2A + A/2. The engine never uploads the A/2 part: when the sky lump is external, the shipped realtime file omits it and is shorter than its header length; when the sky lump is inside the .bsp, the part must be present. Page count bound is the smaller of two: the page index field (material sort +2 is a signed 16-bit index with -1 (0xffff) as no-page, so page_index_bits 16 admits 2^15 pages) and the S3 engine page tables. The engine keeps 1 fixed global table of sky page views (entry_stride 16 bytes) and 1 of realtime page views (24 bytes), both indexed by page + 1 and written without a bounds check; CMaterialSystem_CreateLightmapTextures clears page_table.cleared_bytes (0x200) from entry 1, and other render globals follow the tables, so each table holds cleared_bytes / entry_stride = 32 pages. A BSP with more pages overwrites the render globals behind the tables (render state caches, the frame query) and the game crashes in d3d11 or the GPU driver while loading the map. Per-component (sky, realtime) bytes are bounded only by the i32 lump length. Page edge: u16 header field, and each page is a D3D11 Texture2D whose BC5 visibility plane is visibility_height_factor x page height, so the edge is texture_max_dimension (D3D11 Texture2D limit) / visibility_height_factor, 4-aligned for BC blocks.",
+    "header_format": "<2B3H",
+    "header_fields": [
+      "type",
+      "unknown_1",
+      "zero",
+      "width",
+      "height"
+    ],
+    "data_type": 1,
+    "sky_bytes_per_texel": 8
+  },
+  "static_prop_fade": {
+    "meaning": "Retail static-prop fade distance of the target engine: authored sprp fade, else studiohdr flag noForcedFadeFlag gives noFadeDistance, else studiohdr fadeDistance * scale, else max(defaultMin, half bounds diagonal * scale * defaultScale); never below floor. Gather weight noFadeGatherScalar applies to no-fade props.",
+    "noForcedFadeFlag": 2048,
+    "noFadeDistance": 227023.36,
+    "defaultMin": 400,
+    "defaultScale": 40,
+    "floor": 100,
+    "noFadeGatherScalar": 0.7,
+    "source": {
+      "noForcedFadeFlag": "STUDIOHDR_FLAGS_NO_FORCED_FADE",
+      "defaultMin": "model_defaultFadeDistMin",
+      "defaultScale": "model_defaultFadeDistScale",
+      "noFadeGatherScalar": "staticProp_no_fade_scalar"
+    }
+  },
+  "static_props": {
+    "id": "sprp",
+    "versions": [
+      47,
+      48,
+      49,
+      50,
+      51
+    ],
+    "model_name_size": 128,
+    "stride": 64,
+    "fields": {
+      "origin": {
+        "offset": 0,
+        "format": "<3f"
+      },
+      "angles": {
+        "offset": 12,
+        "format": "<3f"
+      },
+      "scale": {
+        "offset": 24,
+        "format": "<f"
+      },
+      "model_index": {
+        "offset": 28,
+        "format": "<H"
+      },
+      "solid": {
+        "offset": 30,
+        "format": "<B"
+      },
+      "flags": {
+        "offset": 31,
+        "format": "<B"
+      },
+      "skin": {
+        "offset": 32,
+        "format": "<H"
+      },
+      "cubemap_index": {
+        "offset": 34,
+        "format": "<H"
+      },
+      "fade_distance": {
+        "offset": 36,
+        "format": "<f"
+      },
+      "lighting_origin": {
+        "offset": 40,
+        "format": "<3f"
+      },
+      "diffuse": {
+        "offset": 52,
+        "format": "<4B"
+      },
+      "contents_add": {
+        "offset": 56,
+        "format": "<I"
+      },
+      "contents_remove": {
+        "offset": 60,
+        "format": "<I"
+      }
+    },
+    "parent_stride": 64,
+    "parent_fields": {
+      "local_transform": {
+        "offset": 0,
+        "format": "<12f"
+      },
+      "brush_model_index": {
+        "offset": 48,
+        "format": "<I"
+      },
+      "prop_index": {
+        "offset": 52,
+        "format": "<I"
+      },
+      "pad": {
+        "offset": 56,
+        "format": "<8B"
+      }
+    },
+    "meaning": "Payload of the sprp game lump: u32 model count, model names, u32 prop count, u32 first transparent, u32 first alpha sorted (<= first transparent), prop rows, u32 parent count, parent rows. All versions share these rows and the engine never reads the version. skin: the engine keeps the low byte, 0 when out of range. fade_distance <= 0 is automatic, see static_prop_fade. contents_remove: 32-bit contents bits the map compiler removes from the prop collision node mask (verified on files, not read by the engine). contents_add: not read by the engine and 0 in every version 47 map; write 0. Inferred: its name. Parent rows attach a prop to a brush model (*N), sorted by prop_index; local_transform is the 3x4 prop transform in the space of that entity, scale included. Write pad as 0. Collision leaf word: prop index in bits 0-23, bit 31 set exactly when solid is 7. Prop count: limits.static_props."
+  },
+  "map_exposure": {
+    "classname": "env_exposure",
+    "defaults": {"auto_min": 0.5, "auto_max": 6, "auto_speed": 0.1},
+    "evidence": "engine limit",
+    "meaning": "Automatic exposure of a map. The client resets mat_autoexposure_min, _max and _speed to these defaults before each map, then env_exposure sets each key it states. The keys auto_compensation and auto_force_value also exist; TF|2 has no such setting."
+  },
+  "limits": {
+    "texture_records": {
+      "max": 2048,
+      "evidence": "engine limit",
+      "meaning": "texture_data rows; at least 1. Fatal above."
+    },
+    "material_sorts": {
+      "max": 8256,
+      "evidence": "engine limit",
+      "meaning": "material_sorts rows that fit the loader stack frame; more overwrite saved registers without a check. Inferred: the intended limit is 8192."
+    },
+    "batches_per_view": {
+      "max": 2048,
+      "evidence": "engine limit",
+      "meaning": "Later meshes are silently not drawn. The depth-only pass holds 2047."
+    },
+    "indices_per_view": {
+      "max": 9437184,
+      "evidence": "engine limit",
+      "meaning": "Later meshes are silently not drawn."
+    },
+    "vertex_offset": {
+      "max": 16777215,
+      "evidence": "engine limit",
+      "meaning": "material_sorts vertex_offset; from 2^24 it overlaps the vertex type bits of the merge key."
+    },
+    "static_props": {
+      "max": 500000,
+      "evidence": "engine limit",
+      "meaning": "sprp prop rows. Fatal above."
+    },
+    "static_prop_batches_per_view": {
+      "max": 1024,
+      "evidence": "engine limit",
+      "meaning": "Static prop batches of 1 view. A batch is a run of visible props with the same model, skin and LOD, in distance bucket then row order. No bound check: later batches overwrite the mesh list and the game crashes."
+    },
+    "bvh_child_address": {
+      "max": 16777215,
+      "evidence": "engine limit",
+      "meaning": "Unsigned 24-bit child address in bvh_nodes. No checked map exceeds 0x7FFFFF."
+    },
+    "bvh_surface_property_index": {
+      "max": 4095,
+      "evidence": "field size",
+      "meaning": "12-bit surface_properties index in a primitive batch."
+    },
+    "bvh_contents_mask_index": {
+      "max": 255,
+      "evidence": "field size",
+      "meaning": "8-bit contents_masks index."
+    },
+    "bvh_group_entry_dwords": {
+      "max": 65535,
+      "evidence": "field size",
+      "meaning": "u16 payload length of a leaf group entry, in 32-bit words."
+    },
+    "bvh_batch_primitives": {
+      "max": 16,
+      "evidence": "field size",
+      "meaning": "4-bit count - 1 in a triangle or parallelogram batch."
+    },
+    "bvh_hull_vertices": {
+      "max": 255,
+      "evidence": "field size",
+      "meaning": "u8 vertex count of a convex hull."
+    },
+    "bvh_hull_planes": {
+      "max": 255,
+      "evidence": "field size",
+      "meaning": "u8 plane count of a convex hull."
+    },
+    "meaning": "Largest valid values the S3 engine or the record fields admit. evidence: engine limit = fixed by the engine, field size = follows from the width of the record field. Not tested in a running game."
+  }
+}

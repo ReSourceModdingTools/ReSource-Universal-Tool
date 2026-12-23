@@ -1,0 +1,2 @@
+Practice notes
+This is a plain text file, not a script. The file list shows it only when All files is ticked.

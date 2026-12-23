@@ -1,0 +1,14 @@
+{
+  "format": "rut-ai-senses",
+  "note": "Settings keys behind the NPC sight overlay. Defaults come from schema.json.",
+  "states": [
+    {"name": "Idle", "look": "LookDistDefault_Idle", "near_horizontal": "FOV_Idle_Near_Horz", "near_vertical": "FOV_Idle_Near_Vert", "far_horizontal": "FOV_Idle_Far_Horz", "far_vertical": "FOV_Idle_Far_Vert"},
+    {"name": "Alert", "look": "LookDistDefault_Alert", "near_horizontal": "FOV_Alert_Near_Horz", "near_vertical": "FOV_Alert_Near_Vert", "far_horizontal": "FOV_Alert_Far_Horz", "far_vertical": "FOV_Alert_Far_Vert"},
+    {"name": "Combat", "look": "LookDistDefault_Combat", "near_horizontal": "FOV_Combat_Near_Horz", "near_vertical": "FOV_Combat_Near_Vert", "far_horizontal": "FOV_Combat_Far_Horz", "far_vertical": "FOV_Combat_Far_Vert"}
+  ],
+  "near_distance": "FOV_Near_Dist",
+  "far_distance": "FOV_Far_Dist",
+  "vertical_offset": "FOV_Vert_Offset",
+  "eye_offset": "eyeOffsetOverride",
+  "eye_offset_enabled": "eyeOffsetOverride_enabled"
+}

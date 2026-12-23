@@ -1,0 +1,8 @@
+"lang"
+{
+	"Language" "french"
+	"Tokens"
+	{
+		"PRACTICE_QUIT"	"Partir"
+	}
+}

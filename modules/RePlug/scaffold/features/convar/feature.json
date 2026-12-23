@@ -1,0 +1,9 @@
+{
+ "format": "resource-plugin-feature-v1",
+ "id": "convar",
+ "label": "Console variable",
+ "about": "A console variable and a console command",
+ "needs": ["sdk"],
+ "files": ["convar.cpp"],
+ "load": "convar_load"
+}

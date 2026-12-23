@@ -1,0 +1,63 @@
+{
+  "schema": "resource-shader-feature-v1",
+  "id": "emissive",
+  "label": "Emission",
+  "category": "Emissive",
+  "description": "Light emitted by the surface.",
+  "params": [
+    {
+      "name": "color",
+      "type": "color3",
+      "default": [
+        1,
+        1,
+        1
+      ],
+      "label": "Color",
+      "ui": "color",
+      "min": [
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "name": "intensity",
+      "type": "float",
+      "default": [
+        1
+      ],
+      "label": "Intensity",
+      "ui": "drag",
+      "min": [
+        0
+      ]
+    }
+  ],
+  "inputs": [
+    {
+      "name": "color",
+      "type": "float3",
+      "default": [
+        1,
+        1,
+        1
+      ]
+    },
+    {
+      "name": "mask",
+      "type": "float",
+      "default": [
+        1
+      ]
+    }
+  ],
+  "outputs": [
+    {
+      "name": "emissive",
+      "type": "float3"
+    }
+  ],
+  "textures": [],
+  "hlsl": "emissive.hlsl"
+}

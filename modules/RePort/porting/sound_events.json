@@ -1,0 +1,16 @@
+{
+  "about": "Animation events that name a sound (S3 engine event names and ids) and the engine's footstep name format: <footstep_type>.<movement>.<surface>[.stealth][_3P]. The engine reads '.' in an event name as '_'.",
+  "named": {
+    "AE_CL_PLAYSOUND": 35,
+    "AE_CL_PLAYSOUND_FOR_TYPE": 36,
+    "AE_CL_PLAYSOUND_SPECTRE": 37,
+    "AE_CL_PLAYSOUND_HUMAN": 38,
+    "AE_SV_PLAYSOUND": 39,
+    "AE_CL_STOPSOUND": 40
+  },
+  "footstep": {
+    "AE_FOOTSTEP_L": 125,
+    "AE_FOOTSTEP_R": 126
+  },
+  "footstep_movements": ["jog", "sprint", "wallrun", "crouch", "down", "land", "heavyland", "jumppadland"]
+}

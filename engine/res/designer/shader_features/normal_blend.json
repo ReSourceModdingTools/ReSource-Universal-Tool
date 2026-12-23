@@ -1,0 +1,52 @@
+{
+  "schema": "resource-shader-feature-v1",
+  "id": "normal_blend",
+  "label": "Normal blend",
+  "category": "Normal",
+  "description": "Combines two tangent-space normals (reoriented normal mapping).",
+  "params": [
+    {
+      "name": "strength",
+      "type": "float",
+      "default": [
+        1
+      ],
+      "label": "Detail strength",
+      "ui": "slider",
+      "min": [
+        0
+      ],
+      "max": [
+        1
+      ]
+    }
+  ],
+  "inputs": [
+    {
+      "name": "base",
+      "type": "float3",
+      "default": [
+        0,
+        0,
+        1
+      ]
+    },
+    {
+      "name": "detail",
+      "type": "float3",
+      "default": [
+        0,
+        0,
+        1
+      ]
+    }
+  ],
+  "outputs": [
+    {
+      "name": "normal",
+      "type": "float3"
+    }
+  ],
+  "textures": [],
+  "hlsl": "normal_blend.hlsl"
+}

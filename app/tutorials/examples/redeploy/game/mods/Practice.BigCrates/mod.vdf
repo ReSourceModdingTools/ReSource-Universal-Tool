@@ -1,0 +1,17 @@
+"Mod"
+{
+	"name" "Big Crates"
+	"id" "practice.big_crates"
+	"author" "RUT tutorials"
+	"version" "1.0.0"
+	"description" "Makes the practice crates larger"
+	"ConVars"
+	{
+		"practice_crate_scale" "2"
+	}
+	"LocalizationFiles"
+	{
+		"resource/big_crates_english.txt" "1"
+		"resource/big_crates_french.txt" "1"
+	}
+}

@@ -1,0 +1,354 @@
+{
+ "kind": "skybox",
+ "format": 1,
+ "presets": [
+  {
+   "name": "Aqueduct",
+   "source": "mp_rr_aqueduct.bsp",
+   "description": "Uses the sky from mp_rr_aqueduct: its sky props, sky camera and sun light",
+   "sky_props": [
+    {
+     "model": "mdl/vistas/iceland_sloped.rmdl",
+     "offset": "-53.9902 23 -9.06006",
+     "angles": "-18.4981 2.72865 -6.46308",
+     "modelscale": "0.6"
+    },
+    {
+     "model": "mdl/vistas/iceland_sloped.rmdl",
+     "offset": "-56.2798 25.1992 -9.12",
+     "angles": "-10.8403 171.538 -10.7579",
+     "modelscale": "0.8"
+    },
+    {
+     "model": "mdl/vistas/iceland_sloped.rmdl",
+     "offset": "-59.96 19.3008 -9.20996",
+     "angles": "6.81858 94.3607 -19.8829",
+     "modelscale": "0.4"
+    },
+    {
+     "model": "mdl/vistas/iceland_sloped.rmdl",
+     "offset": "-29.23 72.4004 -8.54004",
+     "angles": "3.23952 -66.6719 -4.55793",
+     "modelscale": "0.625"
+    },
+    {
+     "model": "mdl/vistas/iceland_sloped.rmdl",
+     "offset": "-35.4102 74.1992 -12.58",
+     "angles": "25.2164 47.2908 -0.602985",
+     "modelscale": "1.3"
+    },
+    {
+     "model": "mdl/vistas/iceland_sloped.rmdl",
+     "offset": "-93.23 -41.8008 -12.42",
+     "angles": "-0.559884 30.7342 -1.65209",
+     "modelscale": "1.67"
+    },
+    {
+     "model": "mdl/vistas/iceland_sloped.rmdl",
+     "offset": "-82.6499 -73.4004 -3.15002",
+     "angles": "0 27.982 0",
+     "modelscale": "2.05"
+    },
+    {
+     "model": "mdl/vistas/iceland_sloped.rmdl",
+     "offset": "-42.9302 -70.6992 -15.75",
+     "angles": "-0.00228121 -0.353563 -0.45161",
+     "modelscale": "1.34"
+    },
+    {
+     "model": "mdl/vistas/iceland_sloped.rmdl",
+     "offset": "-108.63 75.1992 -11.62",
+     "angles": "19.0381 -10.0748 2.25508",
+     "modelscale": "1"
+    },
+    {
+     "model": "mdl/vistas/iceland_sloped.rmdl",
+     "offset": "-113.91 -40.3008 2.32996",
+     "angles": "9.06496 -11.7014 -17.1256",
+     "modelscale": "3.5"
+    },
+    {
+     "model": "mdl/vistas/iceland_sloped.rmdl",
+     "offset": "-126.16 6.09961 -7.56006",
+     "angles": "-9.31269 -9.40382 -13.2943",
+     "modelscale": "2"
+    },
+    {
+     "model": "mdl/vistas/iceland_sloped.rmdl",
+     "offset": "-67.4302 -20.0996 -8.76001",
+     "angles": "-15.6089 -18.685 -1.10418",
+     "modelscale": "1.25"
+    },
+    {
+     "model": "mdl/vistas/iceland_sloped.rmdl",
+     "offset": "-146.84 32.5 -8.18994",
+     "angles": "-10.0358 1.13399 -1.06046",
+     "modelscale": "2"
+    },
+    {
+     "model": "mdl/vistas/iceland_sloped.rmdl",
+     "offset": "-169.65 -105.6 9.94995",
+     "angles": "4.04491 15.8886 -3.26925",
+     "modelscale": "4"
+    },
+    {
+     "model": "mdl/vistas/iceland_sloped.rmdl",
+     "offset": "-209.72 34 -14.86",
+     "angles": "23.0618 -35.3839 -25.0013",
+     "modelscale": "4"
+    },
+    {
+     "model": "mdl/vistas/iceland_sloped.rmdl",
+     "offset": "-45.8101 -57.9004 -7.04004",
+     "angles": "-4.0809 47.9752 0.529175",
+     "modelscale": "0.8"
+    },
+    {
+     "model": "mdl/vistas/iceland_sloped.rmdl",
+     "offset": "-1.3999 81.9004 -7.5",
+     "angles": "-7.6815 -99.5406 -10.5191",
+     "modelscale": "1.3"
+    },
+    {
+     "model": "mdl/vistas/iceland_sloped.rmdl",
+     "offset": "-15.9199 69.8008 -9.87",
+     "angles": "24.9493 -1.64895 -4.5141",
+     "modelscale": "0.625"
+    },
+    {
+     "model": "mdl/vistas/iceland_sloped.rmdl",
+     "offset": "-22.9902 -82 -19.59",
+     "angles": "-1.04772 -15.8478 3.57474",
+     "modelscale": "0.71"
+    },
+    {
+     "model": "mdl/vistas/iceland_sloped.rmdl",
+     "offset": "-12.8398 57.5 -8.41003",
+     "angles": "-8.15216 -121.292 -1.35703",
+     "modelscale": "0.9"
+    },
+    {
+     "model": "mdl/vistas/iceland_sloped.rmdl",
+     "offset": "-18.8301 -80.5 -22.92",
+     "angles": "-2.8402 -16.0924 4.08639",
+     "modelscale": "0.98"
+    },
+    {
+     "model": "mdl/vistas/iceland_sloped.rmdl",
+     "offset": "-13.8301 -78.5996 -28",
+     "angles": "-2.04191 36.6577 3.2965",
+     "modelscale": "1.28"
+    },
+    {
+     "model": "mdl/vistas/iceland_sloped.rmdl",
+     "offset": "-44.3901 -74.9004 -17.15",
+     "angles": "-0.0873229 0.00416596 -0.581392",
+     "modelscale": "1.34"
+    },
+    {
+     "model": "mdl/vistas/iceland_sloped.rmdl",
+     "offset": "-45.48 -73.4004 -6.82996",
+     "angles": "-0.0230999 -0.733379 -0.88021",
+     "modelscale": "1.02"
+    },
+    {
+     "model": "mdl/vistas/iceland_sloped.rmdl",
+     "offset": "-37.6201 40.6992 -8.01001",
+     "angles": "-14.5381 88.5439 0.384598",
+     "modelscale": "0.4"
+    },
+    {
+     "model": "mdl/vistas/iceland_sloped.rmdl",
+     "offset": "-110.22 71.5 -11.71",
+     "angles": "-10.8134 -57.8421 12.8541",
+     "modelscale": "1.6"
+    },
+    {
+     "model": "mdl/vistas/iceland_slopeb.rmdl",
+     "offset": "-19.8799 -42 -30.04",
+     "angles": "26.1407 99.3875 -19.6449",
+     "modelscale": "0.5"
+    },
+    {
+     "model": "mdl/vistas/iceland_slopeb.rmdl",
+     "offset": "-18.75 87.3008 -7.81006",
+     "angles": "18.2304 167.79 -2.20178",
+     "modelscale": "0.75"
+    },
+    {
+     "model": "mdl/vistas/iceland_slopeb.rmdl",
+     "offset": "-9.56982 55.4004 -13.38",
+     "angles": "14.55 -59.8205 -3.1819",
+     "modelscale": "1"
+    },
+    {
+     "model": "mdl/vistas/iceland_slopeb.rmdl",
+     "offset": "-6.79004 62.3008 -13.8101",
+     "angles": "27.2028 107.059 5.70098",
+     "modelscale": "1"
+    },
+    {
+     "model": "mdl/vistas/iceland_slopeb.rmdl",
+     "offset": "-7.22021 65.5996 -14.9399",
+     "angles": "14.6239 -59.9193 -3.1067",
+     "modelscale": "1"
+    },
+    {
+     "model": "mdl/vistas/iceland_slopeb.rmdl",
+     "offset": "-52.5698 20.5 -10.74",
+     "angles": "3.65137 -87.2448 -3.14769",
+     "modelscale": "0.75"
+    },
+    {
+     "model": "mdl/vistas/iceland_slopeb.rmdl",
+     "offset": "-38.5698 40.3008 -10.24",
+     "angles": "4.37054 21.4009 -7.98708",
+     "modelscale": "0.5"
+    },
+    {
+     "model": "mdl/vistas/iceland_slopeb.rmdl",
+     "offset": "-54.48 27.0996 -9.82996",
+     "angles": "7.81979 -44.3719 -13.2468",
+     "modelscale": "0.5"
+    },
+    {
+     "model": "mdl/vistas/iceland_slopeb.rmdl",
+     "offset": "-41.3599 -56.5 -11.58",
+     "angles": "18.9293 16.0362 12.5167",
+     "modelscale": "0.7"
+    },
+    {
+     "model": "mdl/vistas/iceland_slopeb.rmdl",
+     "offset": "-21.6899 -62.5996 -32.85",
+     "angles": "43.0126 -172.399 -137.644",
+     "modelscale": "1.5"
+    },
+    {
+     "model": "mdl/vistas/iceland_slopeb.rmdl",
+     "offset": "-27.0698 -70.0996 -21",
+     "angles": "17.8419 -31.9163 -40.7295",
+     "modelscale": "0.9"
+    },
+    {
+     "model": "mdl/vistas/iceland_slopeb.rmdl",
+     "offset": "-25.0298 -61.9004 -16.09",
+     "angles": "-46.951 119.689 39.0871",
+     "modelscale": "0.9"
+    },
+    {
+     "model": "mdl/vistas/iceland_slopeb.rmdl",
+     "offset": "-23.0698 -64.0996 -22.08",
+     "angles": "41.1169 0.325941 12.4937",
+     "modelscale": "0.9"
+    },
+    {
+     "model": "mdl/vistas/iceland_slopeb.rmdl",
+     "offset": "-28.9399 -68 -14.1",
+     "angles": "-1.73015 129.681 8.97707",
+     "modelscale": "0.8"
+    },
+    {
+     "model": "mdl/vistas/iceland_slopeb.rmdl",
+     "offset": "-22.1099 -57 -32.9399",
+     "angles": "63.0311 -178.467 -147.784",
+     "modelscale": "0.9"
+    },
+    {
+     "model": "mdl/vistas/iceland_slopeb.rmdl",
+     "offset": "-13.8999 -46 -29.92",
+     "angles": "16.4799 98.046 -79.7577",
+     "modelscale": "0.2"
+    },
+    {
+     "model": "mdl/vistas/iceland_slopeb.rmdl",
+     "offset": "-40.3198 -49.1992 -10.0699",
+     "angles": "4.68126 36.4778 5.80547",
+     "modelscale": "0.5"
+    },
+    {
+     "model": "mdl/vistas/iceland_slopeb.rmdl",
+     "offset": "-33.5698 -58.8008 -12.9301",
+     "angles": "17.5705 -93.2636 2.36475",
+     "modelscale": "0.8"
+    },
+    {
+     "model": "mdl/vistas/iceland_slopeb.rmdl",
+     "offset": "6.02979 104.9 -14.88",
+     "angles": "69.2251 -162.138 -67.1677",
+     "modelscale": "1.75"
+    },
+    {
+     "model": "mdl/vistas/iceland_slopeb.rmdl",
+     "offset": "8.14014 78.3008 -28.34",
+     "angles": "41.6431 104.77 -136.003",
+     "modelscale": "1.75"
+    },
+    {
+     "model": "mdl/vistas/iceland_slopeb.rmdl",
+     "offset": "10.6299 96.4004 -12.55",
+     "angles": "20.1357 -5.72389 4.12239",
+     "modelscale": "1.3"
+    },
+    {
+     "model": "mdl/vistas/iceland_slopeb.rmdl",
+     "offset": "3.68018 73.0996 -13.62",
+     "angles": "-5.2123 -65.9483 -4.47335",
+     "modelscale": "1"
+    },
+    {
+     "model": "mdl/vistas/iceland_slopeb.rmdl",
+     "offset": "-36.1001 -63 -11.08",
+     "angles": "-5.70216 -76.492 -4.03554",
+     "modelscale": "0.7"
+    },
+    {
+     "model": "mdl/vistas/aqueduct_se.rmdl",
+     "offset": "0 0 0",
+     "angles": "0 0 0",
+     "modelscale": "1"
+    },
+    {
+     "model": "mdl/levels_terrain/mp_rr_aqueduct/mp_rr_aqueduct_godrays_01.rmdl",
+     "offset": "-7940 21102 1448",
+     "angles": "0 90 0",
+     "modelscale": "1"
+    }
+   ],
+   "sky_camera": {
+    "spawnclass": "reFog",
+    "fogangles": "28 -55 -1.86543e-15",
+    "scale": "1",
+    "angles": "0 -90 0",
+    "useworldfog": "0",
+    "use_angles": "0",
+    "targetname": "skybox_cam_level",
+    "skyscale": "1000",
+    "fogztop": "10000",
+    "fogzbottom": "-5000",
+    "foghalfdisttop": "4000000",
+    "foghalfdistbottom": "8000",
+    "fogenable": "1",
+    "fogdistoffset": "0",
+    "fogdirhalfangle": "90",
+    "fogdircolorstrength": "1",
+    "fogdircolor": "125 163 183",
+    "fogdensity": ".4",
+    "fogcolorstrength": "1",
+    "fogcolor": "157 140 138"
+   },
+   "light_environment": {
+    "lightEnvironmentIndex": "*0",
+    "SunSpreadAngle": "0",
+    "sun_highlight_size": "0",
+    "spawnclass": "reLight",
+    "shadows": "1",
+    "_ambient": "155 204 255 255",
+    "_light": "255 249 239 510",
+    "pitch": "-24.0436",
+    "angles": "24.0436 -145.797 -23.4614",
+    "cloudoffset": "27103 -8683 24317 35272",
+    "cloudmask": "world/cloud_masks/mp_rr_aqueduct_cloud_mask_col"
+   }
+  }
+ ]
+}

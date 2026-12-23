@@ -1,0 +1,451 @@
+{
+    "version": 1,
+    "rebuilder": {
+        "rail": "NPCs",
+        "icon": "Entity"
+    },
+    "presets": [
+        {
+            "name": "Base",
+            "category": "NPC spawners",
+            "description": "Generic NPC base class",
+            "source": "schema",
+            "entity": {
+                "classname": "base_npc",
+                "rendercolor": "255 255 255 255",
+                "VisibilityFlags": "7",
+                "TeamNum": "0",
+                "fadedist": "0"
+            }
+        },
+        {
+            "name": "Info spawnpoint marvin",
+            "category": "NPC spawners",
+            "description": "Marvin spawn point",
+            "source": "schema",
+            "entity": {
+                "classname": "info_spawnpoint_marvin",
+                "rendercolor": "255 255 255 255",
+                "VisibilityFlags": "7",
+                "TeamNum": "0",
+                "fadedist": "0"
+            }
+        },
+        {
+            "name": "Info spawnpoint prowler",
+            "category": "NPC spawners",
+            "description": "Prowler spawn point",
+            "source": "schema",
+            "entity": {
+                "classname": "info_spawnpoint_prowler",
+                "rendercolor": "255 255 255 255",
+                "VisibilityFlags": "7",
+                "TeamNum": "0",
+                "fadedist": "0"
+            }
+        },
+        {
+            "name": "Info spawnpoint spectre",
+            "category": "NPC spawners",
+            "description": "Spectre spawn point",
+            "source": "schema",
+            "entity": {
+                "classname": "info_spawnpoint_spectre",
+                "rendercolor": "255 255 255 255",
+                "VisibilityFlags": "7",
+                "TeamNum": "0",
+                "fadedist": "0"
+            }
+        },
+        {
+            "name": "Anchor",
+            "category": "NPC spawners",
+            "description": "Anchor point for NPC logic",
+            "source": "schema",
+            "entity": {
+                "classname": "npc_anchor",
+                "rendercolor": "255 255 255 255",
+                "VisibilityFlags": "7",
+                "TeamNum": "0",
+                "fadedist": "0"
+            }
+        },
+        {
+            "name": "Bish",
+            "category": "NPC spawners",
+            "description": "Scripted character NPC",
+            "source": "schema",
+            "entity": {
+                "classname": "npc_bish",
+                "rendercolor": "255 255 255 255",
+                "VisibilityFlags": "7",
+                "TeamNum": "0",
+                "fadedist": "0"
+            }
+        },
+        {
+            "name": "Bullseye",
+            "category": "NPC spawners",
+            "description": "Invisible target for NPCs to shoot",
+            "source": "schema",
+            "entity": {
+                "classname": "npc_bullseye",
+                "rendercolor": "255 255 255 255",
+                "VisibilityFlags": "7",
+                "TeamNum": "0",
+                "fadedist": "0"
+            }
+        },
+        {
+            "name": "Drone",
+            "category": "NPC spawners",
+            "description": "Drone NPC",
+            "source": "schema",
+            "entity": {
+                "classname": "npc_drone",
+                "rendercolor": "255 255 255 255",
+                "VisibilityFlags": "7",
+                "TeamNum": "0",
+                "fadedist": "0"
+            }
+        },
+        {
+            "name": "Drone cloak",
+            "category": "NPC spawners",
+            "description": "Cloaking drone NPC",
+            "source": "schema",
+            "entity": {
+                "classname": "npc_drone_cloak",
+                "rendercolor": "255 255 255 255",
+                "VisibilityFlags": "7",
+                "TeamNum": "0",
+                "fadedist": "0"
+            }
+        },
+        {
+            "name": "Drone worker",
+            "category": "NPC spawners",
+            "description": "Worker drone NPC",
+            "source": "schema",
+            "entity": {
+                "classname": "npc_drone_worker",
+                "rendercolor": "255 255 255 255",
+                "VisibilityFlags": "7",
+                "TeamNum": "0",
+                "fadedist": "0"
+            }
+        },
+        {
+            "name": "Dropship",
+            "category": "NPC spawners",
+            "description": "Dropship NPC",
+            "source": "schema",
+            "entity": {
+                "classname": "npc_dropship",
+                "rendercolor": "255 255 255 255",
+                "VisibilityFlags": "7",
+                "TeamNum": "0",
+                "fadedist": "0"
+            }
+        },
+        {
+            "name": "Dummie",
+            "category": "NPC spawners",
+            "description": "Training dummy NPC",
+            "source": "schema",
+            "entity": {
+                "classname": "npc_dummie",
+                "rendercolor": "255 255 255 255",
+                "VisibilityFlags": "7",
+                "TeamNum": "0",
+                "fadedist": "0"
+            }
+        },
+        {
+            "name": "Flyer",
+            "category": "NPC spawners",
+            "description": "Flyer creature NPC",
+            "source": "schema",
+            "entity": {
+                "classname": "npc_flyer",
+                "rendercolor": "255 255 255 255",
+                "VisibilityFlags": "7",
+                "TeamNum": "0",
+                "fadedist": "0"
+            }
+        },
+        {
+            "name": "Frag drone",
+            "category": "NPC spawners",
+            "description": "Explosive tick NPC",
+            "source": "schema",
+            "entity": {
+                "classname": "npc_frag_drone",
+                "rendercolor": "255 255 255 255",
+                "VisibilityFlags": "7",
+                "TeamNum": "0",
+                "fadedist": "0"
+            }
+        },
+        {
+            "name": "Goliath",
+            "category": "NPC spawners",
+            "description": "Goliath NPC",
+            "source": "schema",
+            "entity": {
+                "classname": "npc_goliath",
+                "rendercolor": "255 255 255 255",
+                "VisibilityFlags": "7",
+                "TeamNum": "0",
+                "fadedist": "0"
+            }
+        },
+        {
+            "name": "Gunship",
+            "category": "NPC spawners",
+            "description": "Gunship NPC",
+            "source": "schema",
+            "entity": {
+                "classname": "npc_gunship",
+                "rendercolor": "255 255 255 255",
+                "VisibilityFlags": "7",
+                "TeamNum": "0",
+                "fadedist": "0"
+            }
+        },
+        {
+            "name": "Gunship scripted",
+            "category": "NPC spawners",
+            "description": "Scripted gunship NPC",
+            "source": "schema",
+            "entity": {
+                "classname": "npc_gunship_scripted",
+                "rendercolor": "255 255 255 255",
+                "VisibilityFlags": "7",
+                "TeamNum": "0",
+                "fadedist": "0"
+            }
+        },
+        {
+            "name": "Marvin",
+            "category": "NPC spawners",
+            "description": "Marvin robot NPC",
+            "source": "schema",
+            "entity": {
+                "classname": "npc_marvin",
+                "rendercolor": "255 255 255 255",
+                "VisibilityFlags": "7",
+                "TeamNum": "0",
+                "fadedist": "0"
+            }
+        },
+        {
+            "name": "Operator",
+            "category": "NPC spawners",
+            "description": "Operator NPC",
+            "source": "schema",
+            "entity": {
+                "classname": "npc_operator",
+                "rendercolor": "255 255 255 255",
+                "VisibilityFlags": "7",
+                "TeamNum": "0",
+                "fadedist": "0"
+            }
+        },
+        {
+            "name": "Pilot",
+            "category": "NPC spawners",
+            "description": "Pilot NPC",
+            "source": "schema",
+            "entity": {
+                "classname": "npc_pilot",
+                "rendercolor": "255 255 255 255",
+                "VisibilityFlags": "7",
+                "TeamNum": "0",
+                "fadedist": "0"
+            }
+        },
+        {
+            "name": "Pilot elite",
+            "category": "NPC spawners",
+            "description": "Elite pilot NPC",
+            "source": "schema",
+            "entity": {
+                "classname": "npc_pilot_elite",
+                "rendercolor": "255 255 255 255",
+                "VisibilityFlags": "7",
+                "TeamNum": "0",
+                "fadedist": "0"
+            }
+        },
+        {
+            "name": "Prowler",
+            "category": "NPC spawners",
+            "description": "Prowler creature NPC",
+            "source": "schema",
+            "entity": {
+                "classname": "npc_prowler",
+                "rendercolor": "255 255 255 255",
+                "VisibilityFlags": "7",
+                "TeamNum": "0",
+                "fadedist": "0"
+            }
+        },
+        {
+            "name": "Saito",
+            "category": "NPC spawners",
+            "description": "Scripted character NPC",
+            "source": "schema",
+            "entity": {
+                "classname": "npc_saito",
+                "rendercolor": "255 255 255 255",
+                "VisibilityFlags": "7",
+                "TeamNum": "0",
+                "fadedist": "0"
+            }
+        },
+        {
+            "name": "Sarah",
+            "category": "NPC spawners",
+            "description": "Scripted character NPC",
+            "source": "schema",
+            "entity": {
+                "classname": "npc_sarah",
+                "rendercolor": "255 255 255 255",
+                "VisibilityFlags": "7",
+                "TeamNum": "0",
+                "fadedist": "0"
+            }
+        },
+        {
+            "name": "Soldier",
+            "category": "NPC spawners",
+            "description": "Soldier NPC",
+            "source": "schema",
+            "entity": {
+                "classname": "npc_soldier",
+                "rendercolor": "255 255 255 255",
+                "VisibilityFlags": "7",
+                "TeamNum": "0",
+                "fadedist": "0"
+            }
+        },
+        {
+            "name": "Spectre",
+            "category": "NPC spawners",
+            "description": "Spectre robot NPC",
+            "source": "schema",
+            "entity": {
+                "classname": "npc_spectre",
+                "rendercolor": "255 255 255 255",
+                "VisibilityFlags": "7",
+                "TeamNum": "0",
+                "fadedist": "0"
+            }
+        },
+        {
+            "name": "Spider",
+            "category": "NPC spawners",
+            "description": "Spider creature NPC",
+            "source": "schema",
+            "entity": {
+                "classname": "npc_spider",
+                "rendercolor": "255 255 255 255",
+                "VisibilityFlags": "7",
+                "TeamNum": "0",
+                "fadedist": "0"
+            }
+        },
+        {
+            "name": "Stalker",
+            "category": "NPC spawners",
+            "description": "Stalker robot NPC",
+            "source": "schema",
+            "entity": {
+                "classname": "npc_stalker",
+                "rendercolor": "255 255 255 255",
+                "VisibilityFlags": "7",
+                "TeamNum": "0",
+                "fadedist": "0"
+            }
+        },
+        {
+            "name": "Super spectre",
+            "category": "NPC spawners",
+            "description": "Reaper robot NPC",
+            "source": "schema",
+            "entity": {
+                "classname": "npc_super_spectre",
+                "rendercolor": "255 255 255 255",
+                "VisibilityFlags": "7",
+                "TeamNum": "0",
+                "fadedist": "0"
+            }
+        },
+        {
+            "name": "Support",
+            "category": "NPC spawners",
+            "description": "Support NPC",
+            "source": "schema",
+            "entity": {
+                "classname": "npc_support",
+                "rendercolor": "255 255 255 255",
+                "VisibilityFlags": "7",
+                "TeamNum": "0",
+                "fadedist": "0"
+            }
+        },
+        {
+            "name": "Titan",
+            "category": "NPC spawners",
+            "description": "Titan NPC",
+            "source": "schema",
+            "entity": {
+                "classname": "npc_titan",
+                "rendercolor": "255 255 255 255",
+                "VisibilityFlags": "7",
+                "TeamNum": "0",
+                "fadedist": "0"
+            }
+        },
+        {
+            "name": "Turret mega",
+            "category": "NPC spawners",
+            "description": "Heavy turret NPC",
+            "source": "schema",
+            "entity": {
+                "classname": "npc_turret_mega",
+                "rendercolor": "255 255 255 255",
+                "VisibilityFlags": "7",
+                "TeamNum": "0",
+                "fadedist": "0"
+            }
+        },
+        {
+            "name": "Turret sentry",
+            "category": "NPC spawners",
+            "description": "Sentry turret NPC",
+            "source": "schema",
+            "entity": {
+                "classname": "npc_turret_sentry",
+                "rendercolor": "255 255 255 255",
+                "VisibilityFlags": "7",
+                "TeamNum": "0",
+                "fadedist": "0"
+            }
+        },
+        {
+            "name": "Spawner",
+            "category": "NPC spawners",
+            "description": "Spawns an NPC or entity on demand",
+            "source": "schema",
+            "entity": {
+                "classname": "spawner",
+                "rendercolor": "255 255 255 255",
+                "VisibilityFlags": "7",
+                "TeamNum": "0",
+                "fadedist": "0"
+            }
+        }
+    ]
+}

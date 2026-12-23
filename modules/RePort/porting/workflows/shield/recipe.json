@@ -1,0 +1,18 @@
+{
+  "name": "tf2_imc_captain_shield",
+  "effect_name": "P_drone_shield_wall_sm",
+  "material_namespace": "ports/tf2_captain_shield",
+  "edge_template_guid": "0x8FA9BFD09D0EC0F1",
+  "mod": {
+    "id": "ShieldCaptainFX",
+    "name": "TF|2 Shield Captain Particle",
+    "version": "1.0.0"
+  },
+  "scripts": [
+    {
+      "source": "shield_captain_fx.gnut",
+      "route": "debug/shield_captain_fx.gnut",
+      "when": "SERVER"
+    }
+  ]
+}

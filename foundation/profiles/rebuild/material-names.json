@@ -1,0 +1,16 @@
+{
+ "schema": "resource-material-names-v1",
+ "meaning": "Normalises material names so BSP texture names (world/water/x) and RPAK binding names (material/world/water/x_wldc.rpak) compare equal. Prefixes and suffixes are removed in order; shader_families are the RPAK material type suffixes (_<family>). source_prefixes/source_suffixes are the BSP/VPK (VMT) path forms of the same names. world_family is the S3 world-surface (type7) family the compiler binds; legacy_world_family is the version-12 source world family.",
+ "strip_prefixes": ["material/"],
+ "strip_suffixes": [".rpak"],
+ "shader_families": ["wldc", "wldp", "rgdc", "rgdp", "rgdu", "rgds", "skn", "sknp", "sknc", "fix", "ptcu", "ptcs"],
+ "strip_after_family": ["_colpass"],
+ "packed_suffix": ".rpak",
+ "source_prefixes": ["textures/", "materials/"],
+ "source_suffixes": [".vmt"],
+ "world_family": "wldc",
+ "legacy_world_family": "wld",
+ "water_markers": ["/water/", "ocean_water", "oceanwater", "waterfall", "water_foam"],
+ "hidden_water_materials_meaning": "Water materials the user reported as not rendering in game (2026-12-21). Logical keys (same normalisation as above, so every pass/colpass form is covered); water pickers, the water library and the reference map never offer them.",
+ "hidden_water_materials": ["world/water/tropics_water_01_depth_blend_slow"]
+}

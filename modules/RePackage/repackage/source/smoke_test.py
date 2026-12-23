@@ -1,0 +1,289 @@
+import argparse
+import hashlib
+import json
+import struct
+import subprocess
+import tempfile
+from pathlib import Path
+
+from verify_package import inspect
+
+
+def invoke(exe, manifest, *args, success=True):
+    result = subprocess.run([str(exe), str(manifest), *map(str, args)], capture_output=True, text=True, timeout=30)
+    if (result.returncode == 0) != success:
+        raise AssertionError(result.stdout + result.stderr)
+    return result
+
+
+def fixture(root):
+    folder = root / "assets" / "texture"
+    folder.mkdir(parents=True)
+    words = [124, 0x100F, 2, 2, 8, 0, 0] + [0] * 11
+    words += [32, 0x41, 0, 32, 0xFF, 0xFF00, 0xFF0000, 0xFF000000]
+    words += [0x1000, 0, 0, 0, 0]
+    rgba = bytes.fromhex("ff0000ff 00ff0080 0000ffff ffffff00")
+    (folder / "test.dds").write_bytes(b"DDS " + struct.pack("<31I", *words) + rgba)
+    manifest = root / "build.json"
+    document = {
+        "name": "atlas_test",
+        "version": 8,
+        "assetsDir": "assets",
+        "outputDir": "built",
+        "keepDevOnly": True,
+        "files": [
+            {
+                "_type": "uimg",
+                "_path": "ui_image/test.rpak",
+                "atlas": "texture/test.rpak",
+                "images": [
+                    {"path": "first", "posX": 0, "posY": 0, "width": 1, "height": 1},
+                    {"path": "second", "posX": 1, "posY": 1, "width": 1, "height": 1},
+                ],
+            }
+        ],
+    }
+    manifest.write_text(json.dumps(document), encoding="utf-8")
+    return manifest, document
+
+
+class Image:
+    """Assets and memory of an uncompressed, standalone v8 package."""
+
+    def __init__(self, package):
+        self.data = data = package.read_bytes()
+        self.created = struct.unpack_from("<q", data, 8)[0]
+        mandatory, optional, segments, pages = struct.unpack_from("<4H", data, 72)
+        relocations, assets = struct.unpack_from("<2I", data, 84)
+        cursor = 128 + mandatory + optional + segments * 16
+        sizes = [struct.unpack_from("<3I", data, cursor + i * 12)[2] for i in range(pages)]
+        table = cursor + pages * 12 + relocations * 8
+        self.pages = [len(data) - sum(sizes[i:]) for i in range(pages)]
+        self.assets = {}
+        for i in range(assets):
+            at = table + i * 80
+            guid = struct.unpack_from("<Q", data, at)[0]
+            self.assets[data[at + 76 : at + 80].rstrip(b"\0").decode()] = (self.target(at + 16), guid)
+
+    def u32(self, at):
+        return struct.unpack_from("<I", self.data, at)[0]
+
+    def u64(self, at):
+        return struct.unpack_from("<Q", self.data, at)[0]
+
+    def target(self, at):
+        page, offset = struct.unpack_from("<2I", self.data, at)
+        return self.pages[page] + offset
+
+    def text(self, at):
+        return self.data[at : self.data.index(b"\0", at)].decode()
+
+    def rson(self, at):
+        """(tag, value) of an RSON value, checking the counted strings and the field links on the way."""
+        tag, count = self.u32(at), self.u32(at + 4)
+        if tag == 8:
+            return tag, self.fields(at + 8)
+        if tag & 0x1000:
+            data = self.target(at + 8) if count else 0
+            if tag == 0x1004:
+                return tag, [self.rson(data + i * 16) for i in range(count)]
+            return tag, [self.scalar(tag & 0xFFF, data + i * 8) for i in range(count)]
+        assert count == 1
+        return tag, self.scalar(tag, at + 8)
+
+    def scalar(self, tag, at):
+        if tag == 2:
+            text = self.text(self.target(at))
+            counts = struct.unpack_from("<2I", self.data, self.target(at) - 8)
+            assert counts == (1, len(text.encode()))
+            return text
+        if tag == 8:
+            return self.fields(at)
+        if tag in (0x20, 0x40):
+            return struct.unpack_from("<q", self.data, at)[0]
+        if tag == 0x100:
+            return struct.unpack_from("<d", self.data, at)[0]
+        return {1: None, 0x10: bool(self.u64(at)), 0x80: self.u64(at)}[tag]
+
+    def fields(self, at):
+        out, previous = {}, 0
+        while self.u64(at):
+            field = self.target(at)
+            assert (self.target(field + 32) if self.u64(field + 32) else 0) == previous
+            out[self.text(self.target(field))] = self.rson(field + 8)
+            previous, at = field, field + 24
+        return out
+
+
+RSON_TEXT = """
+name: "a\\n\\u00e9"
+list: [ 5, -7 ]
+words: [ "x", "y" ]
+real: 2.5
+yes: true
+empty: {}
+none: []
+nested: { inner: { deep: 1 } }
+mixed: [ 1, "two" ]
+"""
+RSON_VALUE = {
+    "name": (2, "a\n\u00e9"),
+    "list": (0x1040, [5, -7]),
+    "words": (0x1002, ["x", "y"]),
+    "real": (0x100, 2.5),
+    "yes": (0x10, True),
+    "empty": (8, {}),
+    "none": (0x1004, []),
+    "nested": (8, {"inner": (8, {"deep": (0x20, 1)})}),
+    "mixed": (0x1004, [(0x20, 1), (2, "two")]),
+}
+
+
+def engine_types(exe, root):
+    """wrap, hsys, subt, rson, font and the package creation time."""
+    assets = root / "assets"
+    for name in ("cfg", "highlight", "subtitles", "rson", "font"):
+        (assets / name).mkdir(parents=True)
+    manifest = root / "build.json"
+
+    def build(entry, success=True, **options):
+        document = {"name": "engine", "version": 8, "assetsDir": "assets", "outputDir": "built", "files": [entry]}
+        manifest.write_text(json.dumps({**document, **options}), encoding="utf-8")
+        result = invoke(exe, manifest, success=success)
+        if not success:
+            return result.stderr
+        package = root / "built/engine.rpak"
+        inspect(package)
+        return Image(package)
+
+    (assets / "cfg/test.txt").write_bytes(b"hello")
+    wrap = {"_type": "wrap", "_path": "cfg/test.txt"}
+    image = build(wrap)
+    head = image.assets["wrap"][0]
+    assert image.u32(head) == 5 and image.data[image.target(head + 8) :][:6] == b"hello\0"
+    default = image.created
+    (assets / "cfg/empty.txt").write_bytes(b"")
+    assert "empty" in build({"_type": "wrap", "_path": "cfg/empty.txt"}, success=False)
+
+    slots = [None, "", "0x1122334455667788"] + [None] * 23
+    table = assets / "highlight/test.json"
+    table.write_text(json.dumps({"_type": "hsys", "version": 5, "slots": slots}), encoding="utf-8")
+    hsys = {"_type": "hsys", "_path": "highlight/test.rpak"}
+    image = build(hsys)
+    head = image.assets["hsys"][0]
+    assert [image.u64(head + i * 8) for i in range(26)] == [0, 0, 0x1122334455667788] + [0] * 23
+    table.write_text(json.dumps({"_type": "hsys", "version": 5, "slots": slots[:-1]}), encoding="utf-8")
+    assert "26 slots" in build(hsys, success=False)
+
+    rows = {i * 7919 + 1: f"line {i % 40}, \u00e9" for i in range(100)}
+    table = assets / "subtitles/subtitles_test.csv"
+    text = "hash,subtitle\n" + "".join(f'{key:08x},"{value}"\n' for key, value in rows.items())
+    table.write_text(text, encoding="utf-8", newline="\n")
+    subt = {"_type": "subt", "_path": "subtitles/subtitles_test.rpak"}
+    image = build(subt)
+    head = image.assets["subt"][0]
+    count, size = image.u32(head), image.u32(head + 4)
+    slots, strings = image.target(head + 8), image.target(head + 16)
+    assert count == len(rows) < size
+    for key, value in rows.items():
+        slot = key % size
+        while image.u32(slots + slot * 8) != key:
+            assert image.u32(slots + slot * 8), "a stored subtitle cannot be found"
+            slot = (slot + 1) % size
+        assert image.text(strings + image.u32(slots + slot * 8 + 4)) == value
+    for bad, message in (("00000001,again\n", "repeats hash"), ("00000000,zero\n", "hash 0")):
+        table.write_text(text + bad, encoding="utf-8", newline="\n")
+        assert message in build(subt, success=False)
+
+    source = assets / "rson/test.rson"
+    source.write_text(RSON_TEXT, encoding="utf-8", newline="\n")
+    rson = {"_type": "rson", "_path": "rson/test.rpak"}
+    image = build(rson)
+    assert image.rson(image.assets["rson"][0]) == (8, RSON_VALUE)
+    source.write_text("name: [ 1, 2", encoding="utf-8")
+    build(rson, success=False)
+    source.unlink()
+    export = {"schema": "resource-structured-asset-v1", "asset_type": "rson"}
+    export["data"] = {"list": [5, -7], "one": {"$tag": 0x1004, "$values": [3]}, "big": 2**63, "none": None}
+    source.with_suffix(".json").write_text(json.dumps(export), encoding="utf-8")
+    image = build(rson)
+    assert image.rson(image.assets["rson"][0]) == (
+        8,
+        {"list": (0x1040, [5, -7]), "one": (0x1004, [(0x20, 3)]), "big": (0x80, 2**63), "none": (1, None)},
+    )
+
+    native = {
+        "schema": "resource-font-native-v1",
+        "version": 7,
+        "blocks": [{"hex": "00" * 40, "flags": 0, "alignment": 8}, {"hex": "2a" * 16, "flags": 1, "alignment": 16}],
+        "relocations": [{"sourceBlock": 0, "sourceOffset": 0, "targetBlock": 1, "targetOffset": 8}],
+    }
+    (assets / "font/test.native.json").write_text(json.dumps(native), encoding="utf-8")
+    font = {"_type": "font", "_path": "font/test.native.rpak", "atlas": {"$guid": "0x1122334455667788"}}
+    image = build(font)
+    head = image.assets["font"][0]
+    assert image.u64(head + 32) == 0x1122334455667788
+    assert image.data[image.target(head) - 8 :][:16] == b"\x2a" * 16
+
+    package = root / "built/engine.rpak"
+    first = build(wrap).data
+    assert build(wrap).data == first
+    assert build(wrap, createdTime=default + 5).created == default + 5
+    newer = build(wrap, createdTime={"newerThan": ["built/engine.rpak"]})
+    assert newer.created == default + 6
+    assert newer.data[:8] + newer.data[16:] == first[:8] + first[16:]
+    assert build(wrap, createdTime="2020-01-01T00:00:00Z").created == 132223104000000000
+    assert "creation time" in build(wrap, success=False, createdTime="soon")
+    subprocess.run([str(exe), "-created", str(package), str(default)], check=True, capture_output=True)
+    assert package.read_bytes() == first
+
+
+def main():
+    parser = argparse.ArgumentParser(description="Exercise the packer with authored disposable inputs.")
+    parser.add_argument("executable", type=lambda value: Path(value).resolve(strict=True))
+    args = parser.parse_args()
+    with tempfile.TemporaryDirectory(prefix="repackage-") as directory:
+        root = Path(directory)
+        manifest, document = fixture(root)
+        invoke(args.executable, manifest, "--check")
+        assert not (root / "built").exists()
+        invoke(args.executable, manifest)
+        package = root / "built/atlas_test.rpak"
+        assert package.is_file()
+        report = inspect(package)
+        assert report["counts"] == {"txtr": 1, "uimg": 1}
+        first = hashlib.sha256(package.read_bytes()).digest()
+        invoke(args.executable, manifest)
+        assert hashlib.sha256(package.read_bytes()).digest() == first
+
+        document["files"][0]["images"][1]["width"] = 2
+        manifest.write_text(json.dumps(document), encoding="utf-8")
+        error = invoke(args.executable, manifest, success=False)
+        assert "Atlas rectangle" in error.stderr
+        assert hashlib.sha256(package.read_bytes()).digest() == first
+
+        document["files"][0]["images"][1]["width"] = 1
+        document["version"] = 7
+        document["keepDevOnly"] = False
+        manifest.write_text(json.dumps(document), encoding="utf-8")
+        invoke(args.executable, manifest, "--output", root / "legacy")
+        legacy = root / "legacy" / "atlas_test.rpak"
+        assert inspect(legacy)["version"] == 7
+        raw = legacy.read_bytes()
+        subprocess.run([str(args.executable), "-compress", str(legacy), "6", "2"], check=True, capture_output=True)
+        assert legacy.read_bytes()[7] & 0x80
+        subprocess.run([str(args.executable), "-decompress", str(legacy)], check=True, capture_output=True)
+        assert legacy.read_bytes() == raw
+
+        document["version"] = 6
+        manifest.write_text(json.dumps(document), encoding="utf-8")
+        error = invoke(args.executable, manifest, "--output", root / "rejected", success=False)
+        assert "version 7 or 8" in error.stderr
+        assert not (root / "rejected").exists()
+    with tempfile.TemporaryDirectory(prefix="repackage-") as directory:
+        engine_types(args.executable, Path(directory))
+    print("v7/v8 atlas, engine types, creation time, native structure, repeat build, Zstandard roundtrip, and negative cases passed.")
+
+
+if __name__ == "__main__":
+    main()

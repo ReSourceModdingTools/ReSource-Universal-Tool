@@ -1,0 +1,53 @@
+{
+  "schema": "resource-entity-previews-v1",
+  "meaning": "How the viewport draws entities from their own keys. known_by: keys that only 1 engine class reads, so every entity class built on it is found in the installed game's key tables without listing its name.",
+  "beams": [
+    {
+      "known_by": ["LaserTarget", "EndSprite"],
+      "texture_key": "texture", "width_key": "width", "width_limit": 102.3, "end_target_key": "LaserTarget",
+      "evidence": "env_laser. Keys width, texture, limit 102.3. End is the entity named by LaserTarget."
+    },
+    {
+      "known_by": ["SpotlightLength", "SpotlightWidth"],
+      "texture": "engine/point_spotlight_beam.vmt", "width_key": "SpotlightWidth", "width_default": 10, "width_limit": 102.3,
+      "length_key": "SpotlightLength", "length_default": 500,
+      "evidence": "point_spotlight. Material, defaults and limit as CPointSpotlight spawns them. The game also stops the beam at the first surface."
+    }
+  ],
+  "sprites_meaning": "Every sprite material the game loads for an entity. The map package carries them: a sprite material the game cannot find has 0 frames, and drawing a beam with it divides by its frame count. keys: entity keys that name one. materials: names fixed in the game.",
+  "sprites": [
+    {
+      "known_by": ["LaserTarget", "EndSprite"], "keys": ["texture", "EndSprite"],
+      "evidence": "env_laser. Keys texture and EndSprite."
+    },
+    {
+      "known_by": ["LightningStart", "LightningEnd"], "keys": ["texture"],
+      "evidence": "env_beam. Loaded when it spawns."
+    },
+    {
+      "known_by": ["SpotlightLength", "SpotlightWidth"],
+      "materials": ["engine/point_spotlight_beam.vmt", "sprites/light_glow03.vmt"],
+      "evidence": "point_spotlight. Always loaded. No key changes them."
+    }
+  ],
+  "lights": [
+    {
+      "known_by": ["spotlight_radius", "_inner_cone", "distance"],
+      "color_keys": ["_light", "rendercolor"], "exponent_key": "brightness", "range_key": "distance",
+      "outer_key": "_cone", "inner_key": "_inner_cone",
+      "evidence": "light_dynamic. CDynamicLight keys: distance is the radius, brightness the power of 2 the color is multiplied by. _light sets the render color."
+    }
+  ],
+  "winds": [
+    {
+      "known_by": ["minwind", "maxwind", "mingust", "maxgust"],
+      "steady_keys": ["minwind", "maxwind"], "gust_key": "maxgust", "turn_key": "gustdirchange", "yaw_key": "angles",
+      "color": [0.55, 0.8, 1.0], "gust_color": [1.0, 0.72, 0.3],
+      "evidence": "env_wind. CEnvWind keys: the direction is the yaw. Arrow length is the distance the wind travels in 1 second."
+    }
+  ],
+  "ropes": {
+    "nodes_by_type": [15, 4, 2], "subdivision": [2, 15],
+    "evidence": "keyframe_rope and move_rope. Type sets the node count, Subdiv its range. Length is distance plus Slack. Zipline ropes are a parabola with ZiplineSagHeight."
+  }
+}

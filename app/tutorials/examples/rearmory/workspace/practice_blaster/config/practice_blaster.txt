@@ -1,0 +1,52 @@
+// Practice weapon for the ReArmory tutorials. Everything here was written for RUT.
+WeaponData
+{
+	"printname" "Practice Blaster"
+	"shortprintname" "Blaster"
+	"weaponClass" "human"
+	"weaponType" "assault_rifle"
+	"fire_mode" "automatic"
+
+	"damage_near_value" "20"
+	"damage_far_value" "14"
+	"damage_very_far_value" "9"
+	"damage_near_distance" "800"
+	"damage_far_distance" "2000"
+	"damage_very_far_distance" "3600"
+	"damage_headshot_scale" "1.5"
+
+	"ammo_clip_size" "24"
+	"ammo_default_total" "120"
+	"fire_rate" "8.0"
+	"reload_time" "2.2"
+	"reload_time_late1" "1.4"
+	"reload_time_late2" "0.7"
+	"deploy_time" "0.6"
+	"holster_time" "0.5"
+	"zoom_fov" "55"
+	"zoom_time_in" "0.25"
+	"zoom_time_out" "0.2"
+
+	"playermodel" "models/practice/crate.rmdl"
+	"viewmodel" "models/practice/crate.rmdl"
+	"fire_sound_1_player_1p" "Practice_Blaster_Fire_1P"
+	"fire_sound_1_player_3p" "Practice_Blaster_Fire_3P"
+	"sound_reload" "Practice_Blaster_Reload"
+
+	Mods
+	{
+		"extended_ammo"
+		{
+			"ammo_clip_size" "++8"
+			"reload_time" "*1.15"
+		}
+		"silencer"
+		{
+			"damage_near_value" "*0.9"
+			"damage_near_distance" "*0.8"
+		}
+		"practice_empty"
+		{
+		}
+	}
+}

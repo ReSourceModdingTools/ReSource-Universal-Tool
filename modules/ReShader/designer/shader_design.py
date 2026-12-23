@@ -40,6 +40,38 @@ def _guid(value):
     return int(str(value), 0) if isinstance(value, str) else int(value)
 
 
+def _reference_packages(reference, host):
+    """The packages of a {rpak, guid} reference: its own first, then those of the shader stages it does not hold.
+
+    A design from another installation is found again by its GUID.
+    """
+    package, guid = Path(reference['rpak']), _guid(reference['guid'])
+    known = package.is_file()
+    result = _run_host(
+        host, ['locate', *([package] if known else []), '--guid', f'{guid:016X}', '--expand-types', 'shds']
+    )
+    if result.returncode:
+        if known:
+            return [package]  # no game to search; the package may hold everything itself
+        raise ValueError(f'Reference shaderset {guid:016X} could not be looked up: {result.stderr.strip()}')
+    found = {
+        int(row['query'], 16): [Path(c['package']) for c in row['candidates']]
+        for row in json.loads(result.stdout)['queries']
+    }
+    owners = found.pop(guid, [])
+    if not known:
+        if not owners:
+            raise ValueError(
+                f"Reference shaderset {guid:016X} is in no package of the game ({reference['rpak']} is not there)."
+            )
+        package = owners[0]
+    packages = [package]
+    for candidates in found.values():
+        if candidates and not any(p in packages for p in candidates):
+            packages.append(candidates[0])
+    return packages
+
+
 def resolve_reference(reference, work, host=None):
     """Return a local MSW for a reference given as a path or as {rpak, guid} (extracted with ReSearch)."""
     if isinstance(reference, str):
@@ -59,7 +91,7 @@ def resolve_reference(reference, work, host=None):
 
     output = Path(tempfile.mkdtemp(prefix='reference-', dir=work))
     output.rmdir()  # extract() requires a fresh directory it creates itself
-    root = extract(_host(host), [Path(reference['rpak'])], [_guid(reference['guid'])], output)
+    root = extract(_host(host), _reference_packages(reference, host), [_guid(reference['guid'])], output)
     path = Path(source_path(root, {'shaderSet': f"0x{_guid(reference['guid']):016X}"}))
     if not path.is_file():
         raise ValueError('ReSearch did not export the reference shaderset.')

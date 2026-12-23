@@ -43,7 +43,7 @@ $sourceFiles += @('modules/ReBuild/map_tool_contents.cpp','modules/ReBuild/map_s
 $sourceFiles += @('formats/rpak_codec.cpp','formats/rpak_zstd.cpp')
 $sourceFiles += @('formats/scratch.cpp','formats/stream_dedup.cpp','tests/stream_dedup_tests.cpp')
 $sourceFiles += Get-ChildItem -Path (Join-Path $projectDirectory 'vendor/zstd/common'),(Join-Path $projectDirectory 'vendor/zstd/decompress') -Filter '*.c' | ForEach-Object { 'vendor/zstd/' + $_.Directory.Name + '/' + $_.Name }
-$sourceFiles += @('tests/settings_tests.cpp','tests/game_material_packages_tests.cpp','tests/asset_locator_tests.cpp','tests/text_file_kinds_tests.cpp','tests/script_api_tests.cpp','tests/convar_catalog_tests.cpp','modules/ReDesign/material_census.cpp','modules/ReDesign/game_material_packages.cpp','modules/Atlas/atlas.cpp','tests/atlas_tests.cpp')
+$sourceFiles += @('tests/settings_tests.cpp','tests/game_material_packages_tests.cpp','tests/material_references_tests.cpp','modules/ReDesign/material_references.cpp','tests/asset_locator_tests.cpp','tests/text_file_kinds_tests.cpp','tests/script_api_tests.cpp','tests/convar_catalog_tests.cpp','modules/ReDesign/material_census.cpp','modules/ReDesign/game_material_packages.cpp','modules/Atlas/atlas.cpp','tests/atlas_tests.cpp')
 $sourceFiles += @('modules/ReIgnite/efct_edit.cpp','tests/efct_edit_tests.cpp','modules/ReIgnite/efct_rpak_patch.cpp')
 # Shader and material designers. Their data (engine/res/designer, modules/ReShader/designer) is read in place from the RUT root.
 $sourceFiles += @('modules/ReShader/shader_composer.cpp')

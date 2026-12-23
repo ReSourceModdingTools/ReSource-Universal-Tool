@@ -7,7 +7,7 @@
   "defines": {
     "RESOURCE_UNLIT_EMISSIVE": "1"
   },
-  "vertex": "../../../../../modules/porting/shader_tool/converter-prototype/skinned-color-validation/skinned-color-vs.hlsl",
+  "vertex": "../../../../../modules/RePort/porting/shader_tool/converter-prototype/skinned-color-validation/skinned-color-vs.hlsl",
   "vertex_defines": {
     "RESOURCE_SKIN_VARIABLE_WEIGHTS": "1",
     "RESOURCE_SKIN_UNLIT": "1"

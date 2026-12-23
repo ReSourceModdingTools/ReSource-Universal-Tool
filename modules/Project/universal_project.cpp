@@ -3,6 +3,7 @@
 #include "app/universal_internal.hpp"
 #include "app/universal_project_internal.hpp"
 #include "foundation/ui_tutorial.hpp"
+#include "formats/scratch.hpp"
 namespace rsr
 {
 namespace universal_internal
@@ -3761,7 +3762,7 @@ void project_workspace_ui(State &s)
 /* -------------------------------------------------- headless page renders (ui-kit-self-test, RSR_UI_KIT_PAGE) */
 fs::path ueng_test_dir()
 {
-    auto dir = fs::temp_directory_path() / "rut-ueng-test";
+    static const auto dir = new_scratch_folder("rut-ueng-test");
     std::error_code ec;
     fs::create_directories(dir / "run", ec);
     return dir;

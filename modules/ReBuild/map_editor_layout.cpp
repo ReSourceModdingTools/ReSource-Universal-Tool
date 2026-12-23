@@ -2,6 +2,7 @@
 #include "modules/ReBuild/map_editor_panels.hpp"
 #include "foundation/keybindings.hpp"
 #include "foundation/core.hpp"
+#include "formats/scratch.hpp"
 #ifndef NOMINMAX
 #define NOMINMAX
 #endif
@@ -1027,9 +1028,8 @@ int self_test()
         if (!ok)
             throw std::runtime_error(std::string("map layout self-test: ") + what);
     };
-    const auto dir = std::filesystem::temp_directory_path() / "rut-map-layout-self-test";
+    const auto dir = new_scratch_folder("rut-map-layout-self-test");
     std::error_code ec;
-    std::filesystem::remove_all(dir, ec);
     struct Restore
     {
         Session saved;

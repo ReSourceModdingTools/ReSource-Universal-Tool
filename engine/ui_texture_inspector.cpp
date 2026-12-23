@@ -2,6 +2,7 @@
 #include "engine/ui_texture_inspector.hpp"
 #include "foundation/core.hpp"
 #include "formats/atlas.hpp"
+#include "formats/scratch.hpp"
 #include "formats/texture_export_options.hpp"
 #include "foundation/ui_tutorial.hpp"
 #ifndef NOMINMAX
@@ -1454,7 +1455,7 @@ void test_ui_thumbnails(const char *png_path)
             ImGui::SetCurrentContext(p);
             std::error_code ec;
             if (!tmp.empty())
-                std::filesystem::remove(tmp, ec);
+                std::filesystem::remove_all(tmp, ec);
         }
     };
     Cleanup cleanup{ImGui::GetCurrentContext(), ImGui::CreateContext()};
@@ -1528,8 +1529,8 @@ void test_ui_thumbnails(const char *png_path)
                      "planes decoded together differ from planes decoded 1 by 1");
         }
     }
-    const std::filesystem::path tmp = std::filesystem::temp_directory_path() / "rut_uthumb_selftest.png";
-    cleanup.tmp = tmp;
+    cleanup.tmp = new_scratch_folder("rut-uthumb-selftest");
+    const std::filesystem::path tmp = cleanup.tmp / "thumbnail.png";
     {
         auto png = encode_texture_png(glow->width, glow->height, glow->rgba);
         write_bytes(tmp, png);

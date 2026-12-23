@@ -105,7 +105,7 @@ void shader_render_reference(ShaderWorkspace &w, const fs::path &path, const std
 {
     shader_apply_reference(w, read(path), family, path_text(path.filename(), false));
 }
-void shader_load_library(State &s, ShaderWorkspace &w, int index);
+void shader_load_library(State &s, ShaderWorkspace &w, int index, bool adopt = true);
 J shader_material_request(State &s, ShaderWorkspace &w, bool pack)
 {
     J req;
@@ -297,7 +297,7 @@ std::string md_design_json(State &s, ShaderWorkspace &w)
         if (auto *ref = shader_current_reference(w))
         {
             shader_string(shader, a, "guid", shader_guid_text(ref->guid));
-            shader_string(shader, a, "path", ref->file);
+            shader_string(shader, a, "path", ref->label);
         }
     }
     else

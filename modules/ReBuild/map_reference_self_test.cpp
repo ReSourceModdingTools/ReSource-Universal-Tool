@@ -10,6 +10,7 @@
 #include "map_reference_npc.hpp"
 #include "map_reference_props.hpp"
 #include "formats/rb_ai_navigation.hpp"
+#include "formats/scratch.hpp"
 #include "foundation/core.hpp"
 #include "modules/ReBuild/map_face_smoothing.hpp"
 #include "formats/map_animated_props.hpp"
@@ -819,11 +820,10 @@ int run_map_reference_self_test(const std::string &save_path)
         t.check("saved authored map " + save_path, bool(f), f ? "" : "cannot write the file");
     }
 
-    // One work folder, replaced by every run, so kept failure output never piles up.
-    auto work = fs::temp_directory_path() / "rut-reference-self-test";
+    // A work folder of this run alone: the bake reads files back from it while other runs may be going. What a failed
+    // run keeps is removed by a later run.
+    const auto work = new_scratch_folder("rut-reference-self-test");
     std::error_code ec;
-    fs::remove_all(work, ec);
-    fs::create_directories(work, ec);
 
     bsp::CandidateJobOptions options;
     auto providers = std::make_shared<const std::vector<Package>>(
@@ -910,7 +910,7 @@ int run_map_reference_self_test(const std::string &save_path)
     std::cout << std::flush;
     if (!compiled)
     {
-        std::cout << "work dir kept: " << path_text(work) << '\n';
+        std::cout << "work dir kept until a later run: " << path_text(work) << '\n';
         return 1;
     }
 
@@ -1372,7 +1372,7 @@ int run_map_reference_self_test(const std::string &save_path)
     if (t.failed == 0)
         fs::remove_all(work, ec);
     else
-        std::cout << "work dir kept: " << path_text(work) << '\n';
+        std::cout << "work dir kept until a later run: " << path_text(work) << '\n';
     std::cout << (t.failed ? "FAILED " : "PASSED ") << t.failed << " failures\n";
     return t.failed ? 1 : 0;
 }

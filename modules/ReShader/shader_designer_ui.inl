@@ -623,45 +623,35 @@ bool shader_design_build_ok(const ShaderDesigner &d)
     return !d.buildReport.empty() && d.buildError.empty() && !d.jobActive;
 }
 
-/* ---------------------------------------------------------------- reference library (s3-material-references) */
+/* ---------------------------------------------------------------- reference library (formats/material_references.hpp) */
 struct ShaderDesignReference
 {
     std::string label, json;
 };
+/* The shader sets the installed game uses for a material type, each named by a material that uses it. */
 const std::vector<ShaderDesignReference> &shader_design_references(const std::string &materialType)
 {
     static std::map<std::string, std::vector<ShaderDesignReference>> cache;
-    static bool loaded = false;
-    if (!loaded)
+    static std::uint64_t version = 0;
+    const auto now = material_references_status().version; // first: a read that ends meanwhile is taken next time
+    const auto references = material_references();
+    if (now != version)
     {
-        loaded = true;
-        const auto index = shader_home() / "s3-material-references/index.json";
-        std::error_code ec;
-        if (fs::exists(index, ec))
-        {
-            J lib;
-            lib.Parse(read(index).c_str());
-            if (!lib.HasParseError() && lib.IsObject() && lib.HasMember("layouts") && lib["layouts"].IsObject())
-                for (auto layout = lib["layouts"].MemberBegin(); layout != lib["layouts"].MemberEnd(); ++layout)
-                {
-                    if (!layout->value.IsArray())
-                        continue;
-                    auto &list = cache[layout->name.GetString()];
-                    for (const auto &e : layout->value.GetArray())
-                    {
-                        if (str(e, "sourceRpak").empty() || str(e, "materialGuid").empty())
-                            continue;
-                        J r;
-                        r.SetObject();
-                        auto &a = r.GetAllocator();
-                        r.AddMember("rpak", V(str(e, "sourceRpak").c_str(), a), a);
-                        r.AddMember("guid", V(str(e, "materialGuid").c_str(), a), a);
-                        const auto label = str(e, "label").empty() ? str(e, "material") : str(e, "label");
-                        r.AddMember("material", V(label.c_str(), a), a);
-                        list.push_back({label, json(r)});
-                    }
-                }
-        }
+        version = now;
+        cache.clear();
+        if (references)
+            for (const auto &one : *references)
+            {
+                if (one.shader_package.empty())
+                    continue;
+                J r;
+                r.SetObject();
+                auto &a = r.GetAllocator();
+                r.AddMember("rpak", V(path_text(one.shader_package).c_str(), a), a);
+                r.AddMember("guid", V(shader_guid_text(one.group.shader_set).c_str(), a), a);
+                r.AddMember("material", V(one.group.material.c_str(), a), a);
+                cache[one.group.family].push_back({one.group.material, json(r)});
+            }
     }
     static const std::vector<ShaderDesignReference> none;
     const auto it = cache.find(materialType);
@@ -765,6 +755,7 @@ void shader_designer_capture(int variant)
         if (binds)
             shader_design_add(d, f);
     }
+    (void)wait_material_references();
     const auto &refs = shader_design_references(fam.material_type);
     if (!refs.empty())
         shader_design_set_reference(d, refs.front().json, refs.front().label);
@@ -1097,15 +1088,19 @@ void shader_design_header(State &, ShaderDesigner &d, ShaderWorkspace &w)
         if (fam)
         {
             const auto &refs = shader_design_references(fam->material_type);
-            if (!refs.empty())
-                ImGui::Separator();
-            for (size_t i = 0; i < refs.size(); ++i)
-            {
-                ImGui::PushID(int(i));
-                if (ImGui::Selectable(refs[i].label.c_str(), refs[i].json == d.referenceJson))
-                    shader_design_set_reference(d, refs[i].json, refs[i].label);
-                ImGui::PopID();
-            }
+            ImGui::Separator();
+            if (refs.empty() || !material_references_status().notice.empty())
+                redesign_library_status();
+            ImGuiListClipper clipper;
+            clipper.Begin(int(refs.size()));
+            while (clipper.Step())
+                for (int i = clipper.DisplayStart; i < clipper.DisplayEnd; ++i)
+                {
+                    ImGui::PushID(i);
+                    if (ImGui::Selectable(refs[i].label.c_str(), refs[i].json == d.referenceJson))
+                        shader_design_set_reference(d, refs[i].json, refs[i].label);
+                    ImGui::PopID();
+                }
         }
         ImGui::EndCombo();
     }

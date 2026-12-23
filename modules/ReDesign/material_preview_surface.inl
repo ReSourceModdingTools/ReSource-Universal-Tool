@@ -370,7 +370,7 @@ void ensure_surface(Gpu &g)
 {
     if (!g.surface_ps)
     {
-        const std::string source = std::string(MapViewportShadow::receiver_hlsl()) + kStudioSource + kSurfaceSource;
+        const std::string source = studio_source() + kSurfaceSource;
         auto vs = compile(source, "surfaceVS", "vs_4_0"), ps = compile(source, "surfacePS", "ps_4_0");
         auto layout = map_viewport_vertex_layout();
         const D3D11_INPUT_ELEMENT_DESC attributes[] = {layout[0], layout[3], layout[4]};
@@ -579,7 +579,7 @@ void build_program(Gpu &g, const MaterialPreviewProgram &p, ProgramEntry &e)
         throw Error("engine/res/designer was not found next to RUT");
     // The parameter block (RUT_PARAM_REGISTER, reference prefix then design parameters, Composed::uber_defaults
     // layout) goes to the first constant buffer register the studio preamble does not declare.
-    const std::string preamble = std::string(MapViewportShadow::receiver_hlsl()) + kStudioSource + kSurfaceSource;
+    const std::string preamble = studio_source() + kSurfaceSource;
     std::set<int> taken;
     for (size_t at = preamble.find("register(b"); at != std::string::npos; at = preamble.find("register(b", at + 1))
         taken.insert(std::atoi(preamble.c_str() + at + 10));

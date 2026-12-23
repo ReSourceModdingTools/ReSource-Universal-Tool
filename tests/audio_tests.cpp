@@ -1,4 +1,5 @@
 #include "formats/audio.hpp"
+#include "formats/scratch.hpp"
 #include <bit>
 #include <fstream>
 namespace rsr
@@ -64,8 +65,16 @@ void test_audio()
     auto bad = wav;
     put(bad, 32, 1, 2);
     reject(bad);
-    const auto dir = fs::temp_directory_path() / "rsr-original-audio-fixtures";
-    fs::create_directories(dir);
+    const auto dir = new_scratch_folder("rsr-original-audio-fixtures");
+    struct Remove
+    {
+        const fs::path &path;
+        ~Remove()
+        {
+            std::error_code ec;
+            fs::remove_all(path, ec);
+        }
+    } remove{dir};
     const auto path = dir / "pcm.wav", bankpath = dir / "bank.mbnk";
     {
         auto root = dir / "discovery";

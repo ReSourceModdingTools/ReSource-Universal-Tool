@@ -163,6 +163,8 @@
   {"id": "body_pair", "classes": ["body"], "actors": 2, "any_stance": true, "turns": true, "holds_death": true},
   {"id": "captive", "classes": ["captive"], "any_stance": true},
   {"id": "ride", "classes": ["zipline"], "leaves_ground": true, "turns": true, "any_stance": true},
+  {"id": "flinch_layer", "classes": ["gesture"], "layer": true, "shoots": true, "weight": 1, "fade": 0.1,
+   "only": {"layer": true, "activities": ["ACT_GESTURE_SMALL_FLINCH*", "ACT_GESTURE_BIG_FLINCH*"]}},
   {"id": "gesture", "classes": ["gesture"], "layer": true, "shoots": true, "weight": 1, "fade": 0.1}
  ],
  "approved_scenes": [],
@@ -263,7 +265,7 @@
     "ends": []},
    {"id": "downed", "face": "face_pain", "priority": 86, "seconds": 0, "fade": 0.2, "weight": 1,
     "starts": [{"event": "soldier.downed"}],
-    "ends": [{"event": "soldier.died"}]},
+    "ends": [{"event": "soldier.died"}, {"event": "soldier.recovered"}]},
    {"id": "executed", "face": "face_fear", "priority": 95, "seconds": 0, "fade": 0.1, "weight": 1,
     "starts": [{"event": "stealth.execution_began"}],
     "ends": [{"event": "stealth.execution_over"}]},

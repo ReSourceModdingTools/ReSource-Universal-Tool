@@ -461,7 +461,7 @@ bool read_actuation_settings(std::string_view text_in, ActuationSettings& out, P
                              {"format", "about", "leg_fallback", "leg_fallback_combat", "leg_condition",
                               "salute_condition", "grenade_schedule", "melee_schedule", "long_bursts", "aim_model",
                               "patrol_turns", "salute", "captain", "turn_schedule", "fighting_leg", "script_jobs",
-                              "deadly_events", "body_bones"},
+                              "disabled_clips", "deadly_events", "body_bones"},
                              "actuation", problems);
     good = wanted_text(document, "leg_fallback", read.leg_fallback, problems) && good;
     good = wanted_text(document, "leg_fallback_combat", read.leg_fallback_combat, problems) && good;
@@ -505,7 +505,8 @@ bool read_actuation_settings(std::string_view text_in, ActuationSettings& out, P
     {
         report_unknown_keys(*jobs,
                             {"about", "watch_hits", "hit_event", "stand_down", "synced_melee", "ride", "ride_event",
-                             "hold_death", "death_event", "let_die", "hold_kill", "hackable"},
+                             "hold_death", "death_event", "let_die", "disable", "get_up",
+                             "drop_weapon", "take_up_weapon", "weapon_event", "hold_kill", "hackable"},
                             "script_jobs", problems);
         good = wanted_text(*jobs, "watch_hits", read.jobs.watch_hits, problems) && good;
         good = wanted_text(*jobs, "hit_event", read.jobs.hit_event, problems) && good;
@@ -517,9 +518,15 @@ bool read_actuation_settings(std::string_view text_in, ActuationSettings& out, P
         text(*jobs, "hold_death", read.jobs.hold_death);
         text(*jobs, "death_event", read.jobs.death_event);
         text(*jobs, "let_die", read.jobs.let_die);
+        text(*jobs, "disable", read.jobs.disable);
+        text(*jobs, "get_up", read.jobs.get_up);
+        text(*jobs, "drop_weapon", read.jobs.drop_weapon);
+        text(*jobs, "take_up_weapon", read.jobs.take_up_weapon);
+        text(*jobs, "weapon_event", read.jobs.weapon_event);
         text(*jobs, "hold_kill", read.jobs.hold_kill);
         text(*jobs, "hackable", read.jobs.hackable);
     }
+    read.disabled_clips = texts(document, "disabled_clips");
     read.deadly_events = texts(document, "deadly_events");
     read.body_bones = texts(document, "body_bones");
     const Json* const captain = member(document, "captain");

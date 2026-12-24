@@ -409,6 +409,18 @@ void soldier_values(Entries& on, ActuationCore& core)
     on.soldier("downed", "he lies there, out of the fight", Kind::boolean,
                [](Handle, const SoldierHands& row) { return Value::flag(row.downed); }, nullptr,
                "a hit does it when actuation.downable is on");
+    on.soldier("weapon_down", "his weapon lies on the ground. Set true to make him drop it, false to give it back",
+               Kind::boolean, [](Handle, const SoldierHands& row) { return Value::flag(row.weapon_down); },
+               [it](Handle npc, const Value& in) {
+                   std::string error;
+                   return in.boolean ? it->drop_weapon(npc, error) : it->take_up_weapon(npc, error);
+               });
+    on.soldier("disabled", "he lies there with health left. Set true to take him out of the fight, false to bring him back",
+               Kind::boolean, [](Handle, const SoldierHands& row) { return Value::flag(row.downed && row.disabled); },
+               [it](Handle npc, const Value& in) {
+                   std::string error;
+                   return in.boolean ? it->disable(npc, error) : it->get_up(npc, 0);
+               });
     on.soldier("dying", "the clip of his model he dies with. Empty: he dies at once", Kind::text,
                [](Handle, const SoldierHands& row) { return Value::str(row.dying); },
                [it](Handle npc, const Value& in) { return it->set_dying(npc, in.text); });
@@ -909,6 +921,9 @@ void register_actuation(Registry& registry, ActuationCore& core, Problems& probl
     on.outside_event("soldier.shoots_trap", "a trap of his, the subject, is worth a shot; the position is where to aim",
                      {Param{"seconds", Value::Kind::number, false, "how long that counts"}});
     on.outside_event("soldier.downed", "a deadly hit left him lying, the subject did it", {});
+    on.outside_event("soldier.weapon_dropped", "his weapon fell out of his hands, the subject hit him", {});
+    on.outside_event("soldier.weapon_taken_up", "he holds the weapon again that he had dropped", {});
+    on.outside_event("soldier.recovered", "a downed soldier is on his feet and fights again", {});
     on.outside_event("soldier.bled_out", "a downed soldier dies", {});
     on.outside_event("soldier.healed", "he got health back", {});
     on.outside_event("soldier.killed_unarmed", "he was killed after he had surrendered, the subject did it", {});

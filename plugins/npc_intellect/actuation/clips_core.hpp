@@ -268,6 +268,11 @@ struct ScriptJobs
     std::string hold_death;   // number "on": the hit that would kill him leaves him his last health point
     std::string death_event;  // the script tells that such a hit came, the subject is who did it
     std::string let_die;      // he dies of the hit that was kept from him
+    std::string disable;      // he is taken out of the fight like that, the subject is who did it
+    std::string drop_weapon;  // it falls to the ground, where anybody can take it
+    std::string take_up_weapon; // he has it again
+    std::string weapon_event; // where it lies, or the number "gone"
+    std::string get_up;       // and is back in it
     std::string hold_kill;    // number "on": an event of a clip that would kill him passes
     std::string hackable;     // number "on"
 };
@@ -277,6 +282,8 @@ struct ActuationSettings
     SaluteSettings salute;
     FightingLegSettings fighting;
     ScriptJobs jobs;
+    // A soldier can only be disabled while his model has 1 of these to lie there with.
+    std::vector<std::string> disabled_clips;
     // Events of a clip that kill who plays it, by their name or their options.
     std::vector<std::string> deadly_events;
     // Parts of bone names. A clip that gives all these bones no weight leaves the body alone.

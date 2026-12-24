@@ -47,6 +47,7 @@ struct FakeWorld final : MedicWorld
     std::vector<Played> played;
     std::map<Handle, Vec3> walks;
     std::map<Handle, double> owned;
+    std::map<Handle, double> up;
     std::map<Handle, bool> downable;
     std::vector<std::uint64_t> found_bodies, removed_bodies;
 
@@ -130,6 +131,11 @@ struct FakeWorld final : MedicWorld
     bool set_downable(Handle who, bool on) override
     {
         downable[who] = on;
+        return true;
+    }
+    bool get_up(Handle who, double health) override
+    {
+        up[who] = health;
         return true;
     }
     void found(std::uint64_t body, Handle) override

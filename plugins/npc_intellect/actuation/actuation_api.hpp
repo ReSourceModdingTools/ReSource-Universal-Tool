@@ -76,6 +76,13 @@ enum class ClipUse
     relaxed_walk
 };
 
+struct DroppedWeapon
+{
+    bool known = false; // where it lies
+    bool gone = false;  // somebody took it
+    Vec3 at;
+};
+
 struct BodyFacts
 {
     Vec3 origin;
@@ -322,6 +329,35 @@ class Actuation
     // A hit that would kill him leaves him lying instead, out of the fight and with his last health point: he is
     // downed, "soldier.downed". Switched off for a downed man it lets him die, "soldier.bled_out".
     virtual bool set_downable(Handle, bool)
+    {
+        return false;
+    }
+    // His weapon falls to the ground, "soldier.weapon_dropped". He takes it up again, "soldier.weapon_taken_up",
+    // unless somebody else has.
+    virtual bool drop_weapon(Handle, std::string&)
+    {
+        return false;
+    }
+    virtual bool take_up_weapon(Handle, std::string&)
+    {
+        return false;
+    }
+    // False while he holds one.
+    virtual bool weapon_dropped(Handle, DroppedWeapon&) const
+    {
+        return false;
+    }
+    // Out of the fight with the health he has, downed as well. For a model that can lie there.
+    virtual bool disable(Handle, std::string&)
+    {
+        return false;
+    }
+    virtual bool disabled(Handle) const
+    {
+        return false;
+    }
+    // A downed man is back in the fight with at least this share of his health, "soldier.recovered".
+    virtual bool get_up(Handle, double)
     {
         return false;
     }

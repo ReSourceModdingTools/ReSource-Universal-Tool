@@ -30,7 +30,9 @@ constexpr std::pair<const char*, EffectKind> kEffects[] = {{"mark", EffectKind::
                                                            {"publish", EffectKind::publish},
                                                            {"found", EffectKind::found},
                                                            {"remove_body", EffectKind::remove_body},
-                                                           {"let_die", EffectKind::let_die}};
+                                                           {"let_die", EffectKind::let_die},
+                                                           {"stabilise", EffectKind::stabilise},
+                                                           {"get_up", EffectKind::get_up}};
 
 class Reader
 {
@@ -200,6 +202,7 @@ class Reader
             text(item, "do", kind);
             word(row, "do", kEffects, effect.kind, place);
             row.words("what", effect.what);
+            maybe(row, "health", effect.amount, 0, 1);
             if (kind.empty())
                 wrong(place + " does nothing");
             if (effect.what.empty() && (effect.kind == EffectKind::mark || effect.kind == EffectKind::publish))
@@ -333,6 +336,11 @@ bool read_medic_settings(std::string_view source, MedicSettings& out, Problems& 
                 reader.wrong(where + " needs lasts_s");
             next.downable.push_back(std::move(row));
         });
+        if (member(document, "disabled"))
+        {
+            SettingsSection disabled(top.nested("disabled"), "disabled", report);
+            reader.seconds(disabled, "lasts_s", next.disabled_low, next.disabled_high, "disabled");
+        }
         std::set<std::string> ids;
         reader.each(top.nested("acts"), "act", [&](const Json& item, const std::string& where) {
             next.acts.push_back(reader.act(item, where));

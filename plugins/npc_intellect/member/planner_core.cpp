@@ -181,7 +181,7 @@ bool read_planner_settings(std::string_view text_in, PlannerSettings& out, Probl
                               {"flank_angle", &read.moves.flank_angle}},
                              {"format", "about", "game", "ready", "danger_says", "burst_says", "move_says",
                               "comments", "dodges", "strides", "dazed", "wounds", "leg_face", "cower", "surrender",
-                              "rides", "exploits", "acts", "cover_flinches"},
+                              "rides", "exploits", "acts", "cover_flinches", "flinches", "disarms"},
                              "member", problems);
     good = read_ready(document, read.ready, problems) && good;
     good = read_moves(document, read.moves, problems) && good;
@@ -1316,7 +1316,7 @@ MemberAction MemberPlanner::step(const MemberFacts& facts, PlannerWorld& world, 
     feel(facts, settings, out);
     move_.held = out_of_action(facts, out) || yield(facts, world, settings, out) ||
                  trip(facts, world, settings, out) || stagger(facts, world, settings, out) ||
-                 work(facts, world, settings, out);
+                 fetch(facts, world, settings, out) || work(facts, world, settings, out);
     if (!move_.held)
     {
         const PlanAsk asked = asked_;
@@ -1329,6 +1329,7 @@ MemberAction MemberPlanner::step(const MemberFacts& facts, PlannerWorld& world, 
                         (facts.now < facts.calls_until && !facts.fires_on_call);
         move(facts, world, settings, out);
     }
+    wince(facts, world, settings, out);
     if (facts.now < move_.limps_until)
         out.stress = std::max(out.stress, move_.limp_stress);
     if (state_ != before)

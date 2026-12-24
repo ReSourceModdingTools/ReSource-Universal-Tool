@@ -134,16 +134,26 @@ const MedicCore::Running* MedicCore::running(Handle who) const
 std::vector<MedicCore::Subject> MedicCore::look_for_subjects(double now)
 {
     std::vector<Subject> out;
-    const auto remember = [&](const Subject& subject) {
+    const auto remember = [&](const Subject& subject, bool disabled) {
         const auto [entry, fresh] = memory_.try_emplace({subject.kind == SubjectKind::body, subject.key});
         Memory& memory = entry->second;
         if (!fresh && memory.kind == subject.kind)
             return;
+        if (!fresh && memory.kind == SubjectKind::downed)
+        {
+            // On his feet again: another time everything is new.
+            memory.marks.clear();
+            memory.pose.clear();
+            memory.luck.reset();
+            memory.downable = false;
+        }
         memory.kind = subject.kind;
         memory.since = now;
         memory.next.clear();
-        memory.until = subject.kind == SubjectKind::downed && memory.high > 0
-                           ? now + kernel_.stream("medic").range(memory.low, memory.high)
+        const double low = disabled ? settings_.disabled_low : memory.low;
+        const double high = disabled ? settings_.disabled_high : memory.high;
+        memory.until = subject.kind == SubjectKind::downed && high > 0
+                           ? now + kernel_.stream("medic").range(low, high)
                            : kNever;
     };
     for (const Handle who : world_.soldiers())
@@ -160,7 +170,7 @@ std::vector<MedicCore::Subject> MedicCore::look_for_subjects(double now)
         subject.place = look.place;
         subject.yaw = look.yaw;
         subject.team = look.team;
-        remember(subject);
+        remember(subject, look.disabled);
         Memory& memory = memory_[{false, who}];
         if (subject.kind == SubjectKind::downed && now >= memory.until)
         {
@@ -187,7 +197,7 @@ std::vector<MedicCore::Subject> MedicCore::look_for_subjects(double now)
         subject.died = body.died;
         subject.found = body.found;
         there.insert(body.id);
-        remember(subject);
+        remember(subject, false);
         out.push_back(subject);
     }
     for (auto it = memory_.begin(); it != memory_.end();)
@@ -765,6 +775,13 @@ void MedicCore::finish_stage(Running& run, const MedicStageRow& stage)
         case EffectKind::let_die:
             if (run.kind == SubjectKind::downed)
                 memory_[run.subject].until = 0;
+            break;
+        case EffectKind::stabilise:
+            memory_[run.subject].until = kNever;
+            break;
+        case EffectKind::get_up:
+            if (run.kind == SubjectKind::downed && !world_.get_up(static_cast<Handle>(run.subject.second), effect.amount))
+                failed_[run.act->id] = "he could not be brought back into the fight";
             break;
         }
 }

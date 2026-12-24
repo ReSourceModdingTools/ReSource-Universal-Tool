@@ -91,13 +91,16 @@ enum class EffectKind : std::uint8_t
     publish,     // an event of the kind `what`
     found,       // the body counts as found by the first living part
     remove_body, // it is gone from the level
-    let_die      // the downed man is not kept alive any longer
+    let_die,     // the downed man is not kept alive any longer
+    stabilise,   // his time does not run out any more
+    get_up       // he is back in the fight, with at least the share `amount` of his health
 };
 
 struct MedicEffectRow
 {
     EffectKind kind = EffectKind::mark;
     std::string what;
+    double amount = 0;
 };
 
 struct MedicStageRow
@@ -151,6 +154,7 @@ struct MedicSettings
     std::string walk;                // kind of the order that sends somebody to his part
     double walk_priority = 0;
     std::vector<DownRow> downable;
+    double disabled_low = 0, disabled_high = 0; // seconds a disabled man has, both 0: no end
     std::vector<MedicActRow> acts;
 };
 
@@ -180,6 +184,7 @@ struct PersonLook
     std::string kind; // AI class of the game
     bool alive = false;
     bool downed = false;
+    bool disabled = false; // downed, but not by a deadly hit
     bool stood_down = false;
     bool free = false; // nothing else owns his body
 };
@@ -233,6 +238,7 @@ class MedicWorld
     // The planner leaves him alone until then, 0 gives him back.
     virtual void own(Handle who, double until) = 0;
     virtual bool set_downable(Handle who, bool on) = 0;
+    virtual bool get_up(Handle who, double health) = 0;
     virtual void found(std::uint64_t body, Handle by) = 0;
     virtual void remove_body(std::uint64_t body) = 0;
 

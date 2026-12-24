@@ -98,6 +98,23 @@ struct CoverFlinchRow
     double again_s = 0;
 };
 
+bool agrees(Wanted wanted, bool is);
+
+// 1 row of "flinches": he was hit or shot at, wherever he is.
+struct FlinchRow
+{
+    bool hit = false;               // else a near miss
+    std::vector<std::string> parts; // of a hit, empty: any
+    double share = 0;               // least damage, against his full health
+    Wanted moving = Wanted::any;
+    Wanted crouched = Wanted::any;
+    Wanted relaxed = Wanted::any;
+    std::vector<MoveClip> clips;    // 1 of them, drawn
+    bool layer = false;             // over whatever he does: his legs and his fire go on
+    Curve chance;                   // over his trait "footing"
+    double again_s = 0;
+};
+
 // 1 row of "dazed", for a strength from `from` on.
 struct DazeRow
 {
@@ -117,6 +134,7 @@ struct WoundRow
     double share = 0;                       // least damage, against his full health
     double speed_least = 0, speed_most = 0; // of his own, most 0: any
     Curve chance;                           // over his trait "footing"
+    Curve disables; // the same: he cannot stand any more and is out of the fight
     std::vector<MoveClip> clips;
     bool down = false; // nothing else is done until he is up again
     double limps_s = 0; // the leg troubles him this long
@@ -145,6 +163,23 @@ struct EndRow
     double after_s = 0; // it has to hold this long
     Curve chance;       // over his trait "surrender", drawn once each time it holds
     bool rearms = false; // else he runs, unarmed
+};
+
+// 1 row of "disarms" "hits": such a hit makes him drop his weapon.
+struct DropRow
+{
+    std::vector<std::string> parts; // empty: any
+    double share = 0;               // least damage, against his full health
+    Curve chance;                   // over his trait "footing"
+};
+
+struct DisarmRule
+{
+    std::vector<DropRow> hits;
+    double reach = 0;            // units from where it lies he can take it up
+    std::vector<MoveClip> clips; // at_s: when it is in his hands
+    double retry_s = 0;          // no way to it: he tries again then
+    double gives_up_s = 0;       // and after this long he is a man without a weapon
 };
 
 struct SurrenderRule
@@ -207,9 +242,11 @@ struct MoveSettings
     std::map<std::string, std::string, std::less<>> leg_face; // by why he goes: "automatic", "enemy" or "path"
     CowerRule cower;
     SurrenderRule surrender;
+    DisarmRule disarms;
     RideRule rides;
     std::vector<ActRow> acts;
     std::vector<CoverFlinchRow> cover_flinches;
+    std::vector<FlinchRow> flinches;
     std::vector<ExploitRow> exploits;
     double exploit_least = 0; // below this strength times confidence nobody tries
     double flank_angle = 0;   // degrees, as the opponent sees it, that make another side

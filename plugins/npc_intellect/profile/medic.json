@@ -4,7 +4,7 @@
  // cast from those near him. Every clip is looked up on the model of whoever plays it, what is missing skips the act.
  // Facts of a person: health (0 to 1), enemy, alert (0 relaxed, 1 suspicious, 2 combat), hit_s (seconds since a hit),
  // calm_s (since his squad fought), exposed (0 to 1), mates, leader, mechanical. Of the one it is about also: since_s,
- // left_s (a downed man), died_s and found (a body), mark.<name>. Of a part also: above (how much higher the one it is
+ // left_s (a downed man), disabled (his legs, not a deadly hit), died_s and found (a body), mark.<name>. Of a part also: above (how much higher the one it is
  // about lies).
  "glue": {
   "look_s": 0.25,
@@ -20,9 +20,11 @@
  "downable": [
   {"id": "soldier", "when": {"mechanical": [0, 0], "mates": [1]}, "chance": 0.35, "lasts_s": [25, 45]}
  ],
+ // How long a man lasts whose legs were shot from under him, 0 and 0: he does not die of it.
+ "disabled": {"lasts_s": [60, 90]},
  "acts": [
   // Hit beside a mate, who catches him and lets him down.
-  {"id": "caught", "of": "downed", "when": {"since_s": [0, 1]}, "rank": 90, "weight": 2, "again_s": 60,
+  {"id": "caught", "of": "downed", "when": {"since_s": [0, 1], "disabled": [0, 0]}, "rank": 90, "weight": 2, "again_s": 60,
    "parts": [{"id": "carrier", "from": "mate", "within": 72, "when": {"mechanical": [0, 0]}}],
    "stages": [
     {"id": "hold", "seconds": [0.3, 0.6], "clips": [
@@ -32,7 +34,7 @@
      {"part": "subject", "clips": ["pt_wounded_carry_zinger_A"], "cut_before": ["kill"]},
      {"part": "carrier", "clips": ["pt_wounded_carry_zinger_B"]}]}]},
   // Hit with a wall behind him: leans on it and slides down.
-  {"id": "slides_down_wall", "of": "downed", "when": {"since_s": [0, 1]}, "rank": 90, "weight": 2, "again_s": 60,
+  {"id": "slides_down_wall", "of": "downed", "when": {"since_s": [0, 1], "disabled": [0, 0]}, "rank": 90, "weight": 2, "again_s": 60,
    "place": {"kind": "wall_behind", "within": 48},
    "stages": [
     {"id": "lean", "root": "place", "seconds": [0.5, 1.5], "clips": [
@@ -40,35 +42,42 @@
     {"id": "slide", "clips": [
      {"part": "subject", "clips": ["pt_dying_wallslide_zinger"], "hold_death": true}]}]},
   // 2 men carry him the long way out of fire.
-  {"id": "dragged_by_two", "of": "downed", "when": {"since_s": [1], "left_s": [16], "exposed": [0.2]}, "rank": 75,
+  {"id": "dragged_by_two", "of": "downed", "when": {"since_s": [1], "left_s": [6], "exposed": [0.05]}, "rank": 75,
    "again_s": 20,
    "parts": [
-    {"id": "medic", "from": "mate", "ability": "treat", "within": 700, "when": {"exposed": [0, 0.8]}},
+    {"id": "medic", "from": "mate", "ability": "treat", "within": 900},
     {"id": "helper", "from": "mate", "within": 500, "when": {"mechanical": [0, 0]}}],
-   "place": {"kind": "cover", "within": 900},
+   "place": {"kind": "cover", "within": 600},
    "stages": [
     {"id": "come", "timeout_s": 8, "go": [
      {"part": "medic", "to": "subject", "apart": 40}, {"part": "helper", "to": "subject", "apart": 40}], "clips": [
-     {"part": "subject", "clips": ["pt_wounded_drag_zinger_A_idle"]}]},
+     {"part": "subject", "clips": ["pt_wounded_drag_zinger_A_idle"]}],
+     "effects": [{"do": "stabilise"}]},
     {"id": "drag", "root": "subject", "drag": "repeat", "clips": [
      {"part": "subject", "clips": ["a_mmt_drag_prisoner"]},
      {"part": "medic", "clips": ["a_mmt_drag_soldierA"]},
      {"part": "helper", "clips": ["a_mmt_drag_soldierB"]}]}]},
-  // The medic alone drags him to cover and works on him there.
-  {"id": "dragged_to_cover", "of": "downed", "when": {"since_s": [1], "left_s": [14], "exposed": [0.2]}, "rank": 70,
+  // The medic alone drags him to cover, works on him there and gets him back on his feet. Treated where he lies, below,
+  // he is only when no cover is in reach or he has it already.
+  {"id": "dragged_to_cover", "of": "downed", "when": {"since_s": [1], "left_s": [6], "exposed": [0.05], "mark.tended": [0, 0]}, "rank": 70,
    "again_s": 20,
-   "parts": [{"id": "medic", "from": "mate", "ability": "treat", "within": 900, "when": {"exposed": [0, 0.8]}}],
-   "place": {"kind": "cover", "within": 700},
+   "parts": [{"id": "medic", "from": "mate", "ability": "treat", "within": 900}],
+   "place": {"kind": "cover", "within": 300},
    "stages": [
     {"id": "come", "timeout_s": 8, "go": [{"part": "medic", "to": "subject", "apart": 40}], "clips": [
-     {"part": "subject", "clips": ["pt_wounded_drag_zinger_A_idle"]}]},
+     {"part": "subject", "clips": ["pt_wounded_drag_zinger_A_idle"]}],
+     "effects": [{"do": "stabilise"}]},
     {"id": "drag", "root": "subject", "drag": "repeat", "clips": [
      {"part": "subject", "clips": ["pt_wounded_drag_zinger_A"], "cut_before": ["kill"]},
      {"part": "medic", "clips": ["pt_wounded_drag_zinger_B"]}]},
     {"id": "work", "root": "subject", "seconds": [6, 12], "clips": [
      {"part": "subject", "clips": ["pt_wounded_drag_zinger_A_idle"]},
      {"part": "medic", "clips": ["pt_wounded_drag_zinger_B_idle"]}],
-     "effects": [{"do": "mark", "what": "tended"}, {"do": "publish", "what": "medic.tended"}]}]},
+     "effects": [{"do": "mark", "what": "tended"}, {"do": "publish", "what": "medic.tended"}]},
+    {"id": "up", "clips": [
+     {"part": "subject", "clips": ["pt_timeshift_wake"], "else": ["pt_loot_corpse_skit_idle"]},
+     {"part": "medic", "clips": ["pt_loot_corpse_skit_A"]}],
+     "effects": [{"do": "get_up", "health": 0.6}, {"do": "publish", "what": "medic.revived"}]}]},
   // A Marvin pumps his chest; when he has hardly any time left it is what finishes him.
   {"id": "marvin_cpr", "of": "downed", "when": {"left_s": [12], "exposed": [0, 0.2]}, "rank": 65, "again_s": 30,
    "parts": [{"id": "marvin", "from": "anybody", "classes": ["marvin"], "within": 80}],
@@ -89,7 +98,7 @@
      {"part": "marvin", "clips": ["mv_marvin_CPRkill_skit"]}],
      "effects": [{"do": "let_die"}]}]},
   // The medic kneels at him, a mate guards the 2.
-  {"id": "tended_guarded", "of": "downed", "when": {"since_s": [1], "left_s": [14], "mark.tended": [0, 0]},
+  {"id": "tended_guarded", "of": "downed", "when": {"since_s": [1], "left_s": [6], "mark.tended": [0, 0]},
    "rank": 62, "again_s": 15,
    "parts": [
     {"id": "medic", "from": "mate", "ability": "treat", "within": 900},
@@ -97,30 +106,60 @@
    "stages": [
     {"id": "come", "timeout_s": 8, "go": [
      {"part": "medic", "to": "subject", "apart": 40}, {"part": "guard", "to": "subject", "apart": 64}], "clips": [
-     {"part": "subject", "clips": ["pt_loot_corpse_skit_idle"]}]},
+     {"part": "subject", "clips": ["pt_loot_corpse_skit_idle"]}],
+     "effects": [{"do": "stabilise"}]},
     {"id": "work", "root": "subject", "seconds": [6, 11], "clips": [
      {"part": "subject", "clips": ["pt_loot_corpse_skit_idle"]},
      {"part": "medic", "clips": ["pt_loot_corpse_skit_A_idle"]},
      {"part": "guard", "clips": ["pt_loot_corpse_skit_B_idle"]}],
      "effects": [{"do": "mark", "what": "tended"}, {"do": "publish", "what": "medic.tended"}]},
     {"id": "up", "clips": [
-     {"part": "subject", "clips": ["pt_loot_corpse_skit"], "else": ["pt_loot_corpse_skit_idle"], "hold_death": true},
+     {"part": "subject", "clips": ["pt_timeshift_wake"], "else": ["pt_loot_corpse_skit_idle"]},
      {"part": "medic", "clips": ["pt_loot_corpse_skit_A"]},
-     {"part": "guard", "clips": ["pt_loot_corpse_skit_B"]}]}]},
+     {"part": "guard", "clips": ["pt_loot_corpse_skit_B"]}],
+     "effects": [{"do": "get_up", "health": 0.6}, {"do": "publish", "what": "medic.revived"}]}]},
   // Nobody is free to guard.
-  {"id": "tended", "of": "downed", "when": {"since_s": [1], "left_s": [14], "mark.tended": [0, 0]},
+  {"id": "tended", "of": "downed", "when": {"since_s": [1], "left_s": [6], "mark.tended": [0, 0]},
    "rank": 60, "again_s": 15,
    "parts": [{"id": "medic", "from": "mate", "ability": "treat", "within": 900}],
    "stages": [
     {"id": "come", "timeout_s": 8, "go": [{"part": "medic", "to": "subject", "apart": 40}], "clips": [
-     {"part": "subject", "clips": ["pt_loot_corpse_skit_idle"]}]},
+     {"part": "subject", "clips": ["pt_loot_corpse_skit_idle"]}],
+     "effects": [{"do": "stabilise"}]},
     {"id": "work", "root": "subject", "seconds": [6, 11], "clips": [
      {"part": "subject", "clips": ["pt_loot_corpse_skit_idle"]},
      {"part": "medic", "clips": ["pt_loot_corpse_skit_A_idle"]}],
      "effects": [{"do": "mark", "what": "tended"}, {"do": "publish", "what": "medic.tended"}]},
     {"id": "up", "clips": [
-     {"part": "subject", "clips": ["pt_loot_corpse_skit"], "else": ["pt_loot_corpse_skit_idle"], "hold_death": true},
-     {"part": "medic", "clips": ["pt_loot_corpse_skit_A"]}]}]},
+     {"part": "subject", "clips": ["pt_timeshift_wake"], "else": ["pt_loot_corpse_skit_idle"]},
+     {"part": "medic", "clips": ["pt_loot_corpse_skit_A"]}],
+     "effects": [{"do": "get_up", "health": 0.6}, {"do": "publish", "what": "medic.revived"}]}]},
+  // Treated, but whoever did it was called away: he gets up by himself.
+  {"id": "gets_up", "of": "downed", "when": {"mark.tended": [1]}, "rank": 58, "again_s": 5,
+   "stages": [
+    {"id": "up", "root": "subject", "clips": [
+     {"part": "subject", "clips": ["pt_timeshift_wake"], "else": ["pt_loot_corpse_skit_idle"]}],
+     "effects": [{"do": "get_up", "health": 0.6}]}]},
+  // Shot in the legs, see "disables" of the wounds in member.json: he goes down and crawls off to cover.
+  {"id": "legs_give_way", "of": "downed", "when": {"since_s": [0, 1], "disabled": [1]}, "rank": 90, "again_s": 60,
+   "stages": [
+    {"id": "fall", "root": "subject", "clips": [
+     {"part": "subject", "clips": ["React_drop_crawl"], "cut_before": ["AE_NPC_RAGDOLL_IMMEDIATE_ON"]}]}]},
+  {"id": "crawls_to_cover", "of": "downed", "when": {"disabled": [1]}, "rank": 5, "again_s": 3600, "yields": true,
+   "place": {"kind": "cover", "within": 500},
+   "stages": [
+    {"id": "crawl", "root": "subject", "drag": "repeat", "clips": [
+     {"part": "subject", "clips": ["sp_spectre_crawl"], "cut_before": ["kill"]}]}]},
+  // No cover to crawl to, or something is in the way.
+  {"id": "crawls", "of": "downed", "when": {"disabled": [1], "since_s": [0, 20]}, "rank": 4, "again_s": 6,
+   "yields": true,
+   "stages": [
+    {"id": "crawl", "root": "subject", "clips": [
+     {"part": "subject", "clips": ["sp_spectre_crawl"], "cut_before": ["kill"]}]}]},
+  {"id": "lies_disabled", "of": "downed", "when": {"disabled": [1]}, "rank": 2, "again_s": 0, "yields": true,
+   "stages": [
+    {"id": "lie", "root": "subject", "seconds": [3600, 3600], "clips": [
+     {"part": "subject", "clips": ["sp_spectre_crawl_idle"]}]}]},
   // What he does while nobody is with him.
   {"id": "lies_wounded", "of": "downed", "when": {}, "rank": 1, "again_s": 0, "yields": true,
    "stages": [

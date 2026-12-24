@@ -20,7 +20,7 @@ bool ActuationCore::present(Handle npc, const SoldierHands& row) const
     if (hands_.manages(npc))
         return true;
     BodyFacts facts;
-    return (row.stood_down || row.downed || row.dies) && hands_.body(npc, facts) && facts.alive;
+    return (row.stood_down || row.downed || row.dies || row.weapon_down) && hands_.body(npc, facts) && facts.alive;
 }
 
 // ---- what the models hold
@@ -344,6 +344,118 @@ bool ActuationCore::set_downable(Handle npc, bool on)
         return true;
     row->downable = before;
     return false;
+}
+
+bool ActuationCore::drop_weapon(Handle npc, std::string& error)
+{
+    SoldierHands* const row = find(npc);
+    const char* const why = !row                                 ? "he is not managed"
+                            : row->weapon_down || row->stood_down ? "he holds none"
+                            : row->downed || row->dies           ? "he is out of the fight"
+                            : row->riding                        ? "he is on a line"
+                                                                 : nullptr;
+    if (why || settings_.jobs.drop_weapon.empty() ||
+        !hands_.script_job(settings_.jobs.drop_weapon, npc, kNoHandle, nullptr, 1))
+    {
+        error = why ? why : "the loaded scripts cannot drop his weapon";
+        return false;
+    }
+    // The script may have told already where it lies.
+    row->weapon_down = true;
+    hands_.allow_shoot(npc, false);
+    tell("soldier.weapon_dropped", npc, {}, row->hit.attacker);
+    return true;
+}
+
+bool ActuationCore::take_up_weapon(Handle npc, std::string& error)
+{
+    SoldierHands* const row = find(npc);
+    if (!row || !row->weapon_down || row->weapon.gone)
+    {
+        error = "none of his lies there";
+        return false;
+    }
+    if (!hands_.script_job(settings_.jobs.take_up_weapon, npc, kNoHandle, nullptr, 1))
+    {
+        error = "the loaded scripts cannot give it back to him";
+        return false;
+    }
+    row->weapon_down = false;
+    row->weapon = DroppedWeapon();
+    hands_.allow_shoot(npc, !row->stood_down && !row->downed);
+    tell("soldier.weapon_taken_up", npc, {});
+    return true;
+}
+
+bool ActuationCore::weapon_dropped(Handle npc, DroppedWeapon& out) const
+{
+    const SoldierHands* const row = find(npc);
+    if (!row || !row->weapon_down)
+        return false;
+    out = row->weapon;
+    return true;
+}
+
+void ActuationCore::note_weapon(Handle npc, const DroppedWeapon& weapon)
+{
+    if (SoldierHands* const row = find(npc))
+        row->weapon = weapon;
+}
+
+bool ActuationCore::disable(Handle npc, std::string& error)
+{
+    SoldierHands* const row = find(npc);
+    const auto lies = [&](const std::string& clip) { return hands_.clip_seconds(npc, clip) > 0; };
+    const char* const why = !row                            ? "he is not managed"
+                            : row->downed || row->dies      ? "he is down already"
+                            : row->stood_down               ? "he has surrendered"
+                            : row->riding                   ? "he is on a line"
+                            : settings_.jobs.disable.empty() ? "the data names no script for it"
+                                                            : nullptr;
+    if (why)
+    {
+        error = why;
+        return false;
+    }
+    if (std::none_of(settings_.disabled_clips.begin(), settings_.disabled_clips.end(), lies))
+    {
+        error = "his model has no clip to lie there with";
+        return false;
+    }
+    const bool before = row->downable;
+    row->downable = true;
+    row->disabled = true;
+    if (hold_death(npc, *row) && hands_.script_job(settings_.jobs.disable, npc, row->hit.attacker, nullptr, 1))
+        return true; // the script tells that he is down
+    row->disabled = false;
+    row->downable = before;
+    hold_death(npc, *row);
+    error = "the loaded scripts cannot take him out of the fight";
+    return false;
+}
+
+bool ActuationCore::disabled(Handle npc) const
+{
+    const SoldierHands* const row = find(npc);
+    return row && row->downed && row->disabled;
+}
+
+bool ActuationCore::get_up(Handle npc, double share)
+{
+    SoldierHands* const row = find(npc);
+    BodyFacts facts;
+    if (!row || !row->downed || !hands_.body(npc, facts))
+        return refuse("he is not down");
+    if (!hands_.script_job(settings_.jobs.get_up, npc, kNoHandle, nullptr, 1))
+        return refuse("the loaded scripts cannot bring him back into the fight");
+    row->downed = row->disabled = row->downable = row->death_held = false;
+    hold_death(npc, *row);
+    if (!row->stood_down && !row->weapon_down)
+        hands_.allow_shoot(npc, true);
+    if (const double wanted = share * facts.max_health; wanted > facts.health)
+        heal(npc, wanted - facts.health);
+    tell("soldier.recovered", npc, {});
+    return true;
 }
 
 bool ActuationCore::downed(Handle npc) const

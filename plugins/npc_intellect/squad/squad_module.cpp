@@ -387,7 +387,7 @@ class SquadModule final : public Module
             find_body(said, now);
         else if (said.kind == "soldier.surrendered" || said.kind == "soldier.downed")
             out_of_fight(said.source, true, now);
-        else if (said.kind == "soldier.rearmed")
+        else if (said.kind == "soldier.rearmed" || said.kind == "soldier.recovered")
             out_of_fight(said.source, false, now);
         else if (said.kind == "soldier.ride_started" || said.kind == "soldier.ride_ended")
         {

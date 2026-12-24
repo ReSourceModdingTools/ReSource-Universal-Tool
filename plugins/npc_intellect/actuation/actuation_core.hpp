@@ -292,6 +292,9 @@ struct SoldierHands
     bool melee_pairs = false; // the game's two-man melee is on for him
     bool downable = false;
     bool downed = false;
+    bool weapon_down = false; // it lies somewhere
+    DroppedWeapon weapon;
+    bool disabled = false; // that way, he had health left
     std::string dying;       // the clip he dies with, empty: none
     bool dies = false;       // it plays
     bool death_held = false; // the scripts keep the hit that would kill him from doing so
@@ -457,6 +460,13 @@ class ActuationCore final : public Actuation, public ClipHands
     bool riding(Handle npc) const override;
     bool heal(Handle npc, double health) override;
     bool set_downable(Handle npc, bool on) override;
+    bool drop_weapon(Handle npc, std::string& error) override;
+    bool take_up_weapon(Handle npc, std::string& error) override;
+    bool weapon_dropped(Handle npc, DroppedWeapon& out) const override;
+    void note_weapon(Handle npc, const DroppedWeapon& weapon);
+    bool disable(Handle npc, std::string& error) override;
+    bool disabled(Handle npc) const override;
+    bool get_up(Handle npc, double share) override;
     bool downed(Handle npc) const override;
     bool set_dying(Handle npc, std::string_view sequence) override;
     bool set_hackable(Handle npc, bool on) override;

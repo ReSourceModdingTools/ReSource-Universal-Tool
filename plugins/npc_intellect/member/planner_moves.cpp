@@ -8,6 +8,11 @@
 
 namespace npci
 {
+
+bool agrees(Wanted wanted, bool is)
+{
+    return wanted == Wanted::any || (wanted == Wanted::yes) == is;
+}
 namespace
 {
 constexpr double kDegrees = 57.29577951308232; // of 1 radian
@@ -171,11 +176,6 @@ bool in_band(double value, double least, double most)
     return value >= least && (most <= 0 || value <= most);
 }
 
-bool agrees(Wanted wanted, bool is)
-{
-    return wanted == Wanted::any || (wanted == Wanted::yes) == is;
-}
-
 bool shares(const std::vector<std::string>& some, const std::vector<std::string>& others)
 {
     return std::any_of(some.begin(), some.end(), [&](const std::string& at) {
@@ -245,6 +245,28 @@ bool read_cover_flinch(const Json& item, const std::string& where, CoverFlinchRo
     return read_clips(item, "clips", row.clips, where, problems) && good;
 }
 
+bool read_drop(const Json& item, const std::string& where, DropRow& row, Problems& problems)
+{
+    bool good = read_numbers(item, {{"share", &row.share, NumberRule::share}}, {"parts", "chance"}, where, problems);
+    good = read_texts(item, "parts", row.parts, where, problems) && good;
+    return read_curve(item, "chance", row.chance, where, problems) && good;
+}
+
+bool read_flinch(const Json& item, const std::string& where, FlinchRow& row, Problems& problems)
+{
+    bool good = read_numbers(item, {{"share", &row.share, NumberRule::share}, {"again_s", &row.again_s}},
+                             {"on", "parts", "moving", "crouched", "relaxed", "clips", "layer", "chance"}, where,
+                             problems);
+    good = read_word<bool>(item, "on", {{"hit", true}, {"near_miss", false}}, row.hit, where, problems) && good;
+    good = read_texts(item, "parts", row.parts, where, problems) && good;
+    good = read_word<Wanted>(item, "moving", kWanted, row.moving, where, problems) && good;
+    good = read_word<Wanted>(item, "crouched", kWanted, row.crouched, where, problems) && good;
+    good = read_word<Wanted>(item, "relaxed", kWanted, row.relaxed, where, problems) && good;
+    good = read_flag(item, "layer", row.layer, where, problems) && good;
+    good = read_curve(item, "chance", row.chance, where, problems) && good;
+    return read_clips(item, "clips", row.clips, where, problems) && good;
+}
+
 bool read_daze(const Json& item, const std::string& where, DazeRow& row, Problems& problems)
 {
     bool good = read_numbers(item,
@@ -265,9 +287,11 @@ bool read_wound(const Json& item, const std::string& where, WoundRow& row, Probl
                               {"speed_most", &row.speed_most},
                               {"limps_s", &row.limps_s},
                               {"limp_stress", &row.limp_stress, NumberRule::share}},
-                             {"parts", "chance", "clips", "down"}, where, problems);
+                             {"parts", "chance", "clips", "down", "disables"}, where, problems);
     good = read_texts(item, "parts", row.parts, where, problems) && good;
     good = read_curve(item, "chance", row.chance, where, problems) && good;
+    if (member(item, "disables"))
+        good = read_curve(item, "disables", row.disables, where, problems) && good;
     good = read_flag(item, "down", row.down, where, problems) && good;
     return read_clips(item, "clips", row.clips, where, problems) && good;
 }
@@ -342,6 +366,8 @@ bool read_moves(const Json& document, MoveSettings& out, Problems& problems)
     good = read_rows(document, "strides", top, out.strides, problems, with(read_stride)) && good;
     good = read_rows(document, "acts", top, out.acts, problems, with(read_act)) && good;
     good = read_rows(document, "cover_flinches", top, out.cover_flinches, problems, with(read_cover_flinch)) && good;
+    if (member(document, "flinches"))
+        good = read_rows(document, "flinches", top, out.flinches, problems, with(read_flinch)) && good;
     good = read_rows(document, "dazed", top, out.dazed, problems, with(read_daze)) && good;
     good = read_rows(document, "wounds", top, out.wounds, problems, with(read_wound)) && good;
     good = read_rows(document, "exploits", top, out.exploits, problems, with(read_exploit)) && good;
@@ -369,6 +395,18 @@ bool read_moves(const Json& document, MoveSettings& out, Problems& problems)
     }
     else
         good = false;
+    if (member(document, "disarms"))
+        if (const Json* const drops = table_of(document, "disarms", problems))
+        {
+            const std::string where = "member.disarms";
+            DisarmRule& rule = out.disarms;
+            good = read_numbers(*drops,
+                                {{"reach", &rule.reach}, {"retry_s", &rule.retry_s}, {"gives_up_s", &rule.gives_up_s}},
+                                {"hits", "clips"}, where, problems) &&
+                   good;
+            good = read_clips(*drops, "clips", rule.clips, where, problems, true) && good;
+            good = read_rows(*drops, "hits", where, rule.hits, problems, with(read_drop)) && good;
+        }
     if (const Json* const yields = table_of(document, "surrender", problems))
     {
         const std::string where = "member.surrender";

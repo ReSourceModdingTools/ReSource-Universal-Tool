@@ -186,6 +186,7 @@ class MedicModule final : public Module, public MedicWorld
         out.kind = classes_.of(*host_, who);
         out.alive = body.alive;
         out.downed = hands_->downed(who);
+        out.disabled = hands_->disabled(who);
         out.stood_down = hands_->stood_down(who);
         out.free = !body.scripted && !body.traversing && !hands_->riding(who);
         return true;
@@ -200,6 +201,11 @@ class MedicModule final : public Module, public MedicWorld
         {
             out = body.max_health > 0 ? static_cast<double>(body.health) / body.max_health : 0;
             return body.max_health > 0;
+        }
+        if (name == "disabled")
+        {
+            out = hands_->disabled(who) ? 1 : 0;
+            return true;
         }
         if (name == "enemy")
         {
@@ -386,6 +392,11 @@ class MedicModule final : public Module, public MedicWorld
     bool set_downable(Handle who, bool on) override
     {
         return hands_->set_downable(who, on);
+    }
+
+    bool get_up(Handle who, double health) override
+    {
+        return hands_->get_up(who, health);
     }
 
     void found(std::uint64_t body, Handle by) override

@@ -217,6 +217,11 @@ struct MemberFacts
     double yields = 0; // how readily he surrenders
     std::vector<Wound> wounds; // since the last step
     bool flinches = false;     // the game plays its own flinch
+    bool crouched = false;
+    bool weapon_down = false; // he dropped it
+    bool weapon_known = false; // then: where it lies
+    bool weapon_gone = false;  // somebody took it
+    Vec3 weapon_at;
     bool stood_down = false;   // unarmed, and nobody's enemy
     bool seen = false;         // an opponent he knows of is in view
     bool friend_near = false;  // of another squad
@@ -336,6 +341,9 @@ struct MemberAction
     Vec3 ordnance_at;
     Handle ordnance_target = kNoHandle;
     bool stand_down = false; // he gives himself up
+    bool drop_weapon = false;    // it is shot out of his hands
+    bool take_up_weapon = false; // he has it again
+    bool disable = false;    // his legs do not carry him any more
     bool rearm = false;      // and takes that back
     bool no_clip = false;    // his model has none of the clips to surrender with
     bool ride = false;       // take the zipline
@@ -620,6 +628,7 @@ class MemberPlanner
     // These 5 come before every plan. True when one of them holds him.
     bool out_of_action(const MemberFacts& facts, MemberAction& out);
     bool yield(const MemberFacts& facts, PlannerWorld& world, const PlannerSettings& settings, MemberAction& out);
+    bool fetch(const MemberFacts& facts, PlannerWorld& world, const PlannerSettings& settings, MemberAction& out);
     bool trip(const MemberFacts& facts, PlannerWorld& world, const PlannerSettings& settings, MemberAction& out);
     bool stagger(const MemberFacts& facts, PlannerWorld& world, const PlannerSettings& settings, MemberAction& out);
     bool work(const MemberFacts& facts, PlannerWorld& world, const PlannerSettings& settings, MemberAction& out);
@@ -635,6 +644,7 @@ class MemberPlanner
     // What he does with his body after he decided where to go.
     void move(const MemberFacts& facts, PlannerWorld& world, const PlannerSettings& settings, MemberAction& out);
     bool cower(const MemberFacts& facts, PlannerWorld& world, const PlannerSettings& settings, MemberAction& out);
+    void wince(const MemberFacts& facts, PlannerWorld& world, const PlannerSettings& settings, MemberAction& out);
     void flinch(const MemberFacts& facts, PlannerWorld& world, const PlannerSettings& settings, MemberAction& out);
     bool stride(const MemberFacts& facts, PlannerWorld& world, const PlannerSettings& settings, MemberAction& out);
     bool dodge(const MemberFacts& facts, PlannerWorld& world, const PlannerSettings& settings, MemberAction& out);
@@ -747,6 +757,13 @@ class MemberPlanner
         bool act_over = false; // another order came
 
         double flinches_at = 0; // not before
+        std::map<std::size_t, double> winces_at; // the same, by row
+        double winced_until = 0;
+
+        double lost_at = -1;  // his weapon, below 0: he holds it
+        double takes_at = -1; // it is in his hands then, below 0: he does not bend down for it
+        double risen_at = 0;  // and that clip is over
+        double way_at = 0;    // the next look for a way to it
 
         bool yields = false;
         bool stood = false; // the weapon is out of his hands

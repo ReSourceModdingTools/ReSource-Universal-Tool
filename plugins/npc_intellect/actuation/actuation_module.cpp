@@ -848,6 +848,14 @@ void ActuationModule::event(Host&, const Event& event)
     }
     else if (!jobs.death_event.empty() && event.kind == jobs.death_event)
         core_->note_death_held(event.source, event.subject);
+    else if (!jobs.weapon_event.empty() && event.kind == jobs.weapon_event)
+    {
+        DroppedWeapon weapon;
+        weapon.gone = event.number("gone") > 0;
+        weapon.known = !weapon.gone;
+        weapon.at = event.position;
+        core_->note_weapon(event.source, weapon);
+    }
     else if (!jobs.ride_event.empty() && event.kind == jobs.ride_event)
         core_->ride_ended(event.source, event.text("how"));
     else if (event.kind == "comm.gesture")

@@ -8,6 +8,10 @@ global function NpcIntellect_BringByDropship
 global function NpcIntellect_WalkIn
 global function NpcIntellect_HoldDeath
 global function NpcIntellect_LetDie
+global function NpcIntellect_Disable
+global function NpcIntellect_GetUp
+global function NpcIntellect_DropWeapon
+global function NpcIntellect_TakeUpWeapon
 global function NpcIntellect_HoldKill
 global function NpcIntellect_SetHackable
 
@@ -22,8 +26,17 @@ struct DeathHold
     int source
 }
 
+struct DroppedWeapon
+{
+    entity weapon // lies there, anybody can take it
+    string name
+    array<string> mods
+    int rounds
+}
+
 struct
 {
+    table<entity, DroppedWeapon> dropped // by whoever has not picked it up again
     table<entity, bool> remembered // those the thread below cleans up after
     table<entity, bool> watched
     table<entity, string> laidDown // the weapon a surrendered soldier held
@@ -50,6 +63,8 @@ void function ForgetThread( entity who )
         delete file.watched[ who ]
     if ( who in file.laidDown )
         delete file.laidDown[ who ]
+    if ( who in file.dropped )
+        delete file.dropped[ who ]
     if ( who in file.deaths )
         delete file.deaths[ who ]
     if ( who in file.deathWatched )
@@ -103,6 +118,10 @@ bool function NpcIntellect_StandDown( entity npc, int on )
         return true
     }
 
+    // His weapon was taken by somebody else: there is nothing to fight with.
+    if ( !( npc in file.laidDown ) && !IsValid( npc.GetActiveWeapon( eActiveInventorySlot.mainHand ) ) )
+        return false
+
     npc.SetNoTarget( false )
     npc.DisableNPCFlag( NPC_IGNORE_ALL )
     if ( npc in file.laidDown )
@@ -115,6 +134,89 @@ bool function NpcIntellect_StandDown( entity npc, int on )
             npc.SetActiveWeaponByName( eActiveInventorySlot.mainHand, weaponName )
         }
     }
+    return true
+}
+
+// The weapon falls out of his hands and lies on the ground. Where it lies is told as an event of the given kind
+// each time it has moved, looked at every `every` seconds, and with the number "gone" when somebody took it.
+// `stays`: seconds it lies there after his death.
+bool function NpcIntellect_DropWeapon( entity npc, string eventKind, float every, float stays )
+{
+    if ( !IsAlive( npc ) || !npc.IsNPC() || npc in file.dropped || every <= 0.0 )
+        return false
+
+    entity held = npc.GetActiveWeapon( eActiveInventorySlot.mainHand )
+    if ( !IsValid( held ) || !WeaponIsPrecached( held.GetWeaponClassName() ) )
+        return false
+
+    DroppedWeapon lost
+    lost.name = held.GetWeaponClassName()
+    lost.mods = held.GetMods()
+    lost.rounds = held.GetWeaponPrimaryClipCount()
+    lost.weapon = CreateWeaponEntityByNameWithPhysics( lost.name, npc.GetWorldSpaceCenter(), npc.GetAngles() )
+    if ( !IsValid( lost.weapon ) )
+        return false
+
+    lost.weapon.SetMods( lost.mods )
+    npc.TakeActiveWeapon( WEAPON_INVENTORY_SLOT_ANY )
+    file.dropped[ npc ] <- lost
+    Remember( npc )
+    thread WatchDroppedThread( npc, lost.weapon, eventKind, every, stays )
+    return true
+}
+
+void function WatchDroppedThread( entity npc, entity weapon, string eventKind, float every, float stays )
+{
+    weapon.EndSignal( "OnDestroy" )
+
+    OnThreadEnd(
+        function() : ( npc, weapon, eventKind )
+        {
+            // Destroyed under him, by somebody's hand or a script. He took it himself: he is in the table no more.
+            if ( IsAlive( npc ) && npc in file.dropped && file.dropped[ npc ].weapon == weapon )
+            {
+                delete file.dropped[ npc ]
+                NpcIntellect_Tell( eventKind, npc, null, NpcIntellect_NumberFact( "gone", 1.0 ) )
+            }
+        }
+    )
+
+    vector told = weapon.GetOrigin()
+    NpcIntellect_Tell( eventKind, npc, null, NpcIntellect_PlaceFact( told ) )
+    while ( IsAlive( npc ) && npc in file.dropped )
+    {
+        wait every
+        if ( IsValid( weapon.GetWeaponOwner() ) )
+            return
+        if ( weapon.GetOrigin() != told && IsAlive( npc ) )
+        {
+            told = weapon.GetOrigin()
+            NpcIntellect_Tell( eventKind, npc, null, NpcIntellect_PlaceFact( told ) )
+        }
+    }
+
+    wait stays
+    if ( !IsValid( weapon.GetWeaponOwner() ) )
+        weapon.Destroy()
+}
+
+// He has it in his hands again, as it was.
+bool function NpcIntellect_TakeUpWeapon( entity npc )
+{
+    if ( !IsAlive( npc ) || !( npc in file.dropped ) )
+        return false
+
+    DroppedWeapon lost = file.dropped[ npc ]
+    if ( !IsValid( lost.weapon ) || IsValid( lost.weapon.GetWeaponOwner() ) )
+        return false
+
+    delete file.dropped[ npc ]
+    lost.weapon.Destroy()
+    npc.GiveWeapon( lost.name, WEAPON_INVENTORY_SLOT_ANY, lost.mods )
+    npc.SetActiveWeaponByName( eActiveInventorySlot.mainHand, lost.name )
+    entity held = npc.GetActiveWeapon( eActiveInventorySlot.mainHand )
+    if ( IsValid( held ) )
+        held.SetWeaponPrimaryClipCount( lost.rounds )
     return true
 }
 
@@ -316,15 +418,45 @@ void function KeepFromDeath( entity npc, var damageInfo )
     if ( hold.told )
         return
 
-    hold.told = true
-    hold.until = Time() + hold.grace
-    hold.attacker = DamageInfo_GetAttacker( damageInfo )
     hold.inflictor = DamageInfo_GetInflictor( damageInfo )
     hold.source = DamageInfo_GetDamageSourceIdentifier( damageInfo )
+    TakeOutOfFight( npc, hold, DamageInfo_GetAttacker( damageInfo ) )
+}
+
+void function TakeOutOfFight( entity npc, DeathHold hold, entity attacker )
+{
+    hold.told = true
+    hold.until = Time() + hold.grace
+    hold.attacker = attacker
     npc.SetNoTarget( true )
     npc.EnableNPCFlag( NPC_IGNORE_ALL )
     npc.ClearEnemy()
     NpcIntellect_Tell( hold.eventKind, npc, hold.attacker, "" )
+}
+
+// He is out of the fight as after a deadly hit, with the health he has. His deadly hits have to be held already.
+bool function NpcIntellect_Disable( entity npc, entity attacker )
+{
+    if ( !IsAlive( npc ) || !( npc in file.deaths ) )
+        return false
+
+    DeathHold hold = file.deaths[ npc ]
+    if ( !hold.told )
+        TakeOutOfFight( npc, hold, attacker )
+    return true
+}
+
+// He is back in the fight, and the next deadly hit is not held back from him any more.
+bool function NpcIntellect_GetUp( entity npc )
+{
+    if ( !IsAlive( npc ) )
+        return false
+
+    if ( npc in file.deaths )
+        delete file.deaths[ npc ]
+    npc.SetNoTarget( false )
+    npc.DisableNPCFlag( NPC_IGNORE_ALL )
+    return true
 }
 
 // He dies now, by the hand of whoever gave him the hit that was held back.

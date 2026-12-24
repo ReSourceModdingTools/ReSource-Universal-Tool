@@ -528,6 +528,7 @@ bool ActuationCore::stand_down(Handle npc, bool on, std::string& error)
         return false;
     }
     row->stood_down = on;
+    row->weapon_down = false;
     if (on && row->leg_state != LegState::none && hands_.end_leg(npc))
         set_leg(npc, *row, LegState::none);
     hands_.allow_shoot(npc, !on);

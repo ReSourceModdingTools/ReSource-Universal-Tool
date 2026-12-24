@@ -287,7 +287,7 @@ class Planner final : public Module, public PlannerWorld
         row.played = false;
         const MemberFacts facts = gather(who, row, body, snapshot, host.time());
         // Somebody else moves his body, or he gave himself up: he fights nobody.
-        const bool passive = facts.held || facts.stood_down;
+        const bool passive = facts.held || facts.stood_down || facts.weapon_down;
         if (passive && !row.passive && squads_)
             for (const Token token : {Token::shoot, Token::reload})
                 squads_->drop_token(who, token);
@@ -851,6 +851,13 @@ void Planner::add_body(Handle who, Row& row, const Snapshot& snapshot, const std
     out.yields = trait("surrender", in_squad ? view.traits.surrender : common("surrender", out.yields));
     out.wounds = std::exchange(row.wounds, {});
     out.stood_down = hands_->stood_down(who);
+    DroppedWeapon weapon;
+    out.weapon_down = hands_->weapon_dropped(who, weapon);
+    out.weapon_known = weapon.known;
+    out.weapon_gone = weapon.gone;
+    out.weapon_at = weapon.at;
+    BodyFacts body;
+    out.crouched = hands_->body(who, body) && body.stance == Stance::crouched;
     out.held = book_->body_taken(who);
     out.seen = std::any_of(contacts.begin(), contacts.end(), [](const Contact& at) { return at.visible; });
     out.friend_near = out.stood_down && friend_near(who, row);
@@ -1106,6 +1113,12 @@ void Planner::use_body(Handle who, Row& row, const MemberAction& action, double 
     }
     if (action.stand_down && !hands_->stand_down(who, true, error))
         once("a soldier cannot give himself up: " + error);
+    if (action.drop_weapon && !hands_->drop_weapon(who, error))
+        once("a soldier who was hit does not drop his weapon: " + error);
+    if (action.take_up_weapon && !hands_->take_up_weapon(who, error))
+        once("a soldier cannot take up his weapon: " + error);
+    if (action.disable && !hands_->disable(who, error))
+        once("a soldier who was hit in the legs cannot be disabled: " + error);
     if (action.rearm && !hands_->stand_down(who, false, error))
         once("a soldier cannot take up arms again: " + error);
     if (action.no_clip)
@@ -1183,7 +1196,8 @@ double Planner::play(Handle npc, const MoveClip& clip, const double* yaw, double
         return 0;
     // A leg would take his body back in the middle of it.
     const MemberPlanner* const planner = book_->planner(npc);
-    const bool walks = planner && planner->under_way() && !row->second.leg_waits;
+    const bool over = clip.kind == ClipKind::use && pick.layer; // then nothing he does is cut short
+    const bool walks = !over && planner && planner->under_way() && !row->second.leg_waits;
     if (walks)
         hands_->stop_leg(npc);
     const bool begun = clip.kind == ClipKind::use        ? repertoire_->play(pick, error)
@@ -1195,8 +1209,11 @@ double Planner::play(Handle npc, const MoveClip& clip, const double* yaw, double
             send_leg(npc, row->second);
         return 0;
     }
-    row->second.played = true;
-    row->second.leg_waits = false;
+    if (!over)
+    {
+        row->second.played = true;
+        row->second.leg_waits = false;
+    }
     return clip.until_s > 0 ? std::min(clip.until_s, seconds) : seconds;
 }
 

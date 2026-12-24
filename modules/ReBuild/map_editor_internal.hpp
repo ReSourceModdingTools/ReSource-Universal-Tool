@@ -48,6 +48,7 @@
 #include "engine/ui_command_palette.hpp"
 
 #include "engine/ui_kit.hpp"
+#include "modules/ReBuild/map_number_fields.hpp"
 #include "engine/ui_panes.hpp"
 
 #ifndef WIN32_LEAN_AND_MEAN
@@ -402,6 +403,10 @@ inline void install(ID3D11Device *device)
 #include "foundation/ui_tutorial.hpp"
 
 #include <charconv>
+
+#include <span>
+
+#include <tuple>
 
 #include <cfloat>
 
@@ -882,8 +887,25 @@ struct Geometry
         Vec3 position;
         std::string text;
         ObjectId id{};
+        std::optional<Vec3> color{}; // color of the entity type
     };
-    std::vector<MarkerLabel> marker_labels; /* screen-space classname/targetname labels of drawn point markers */
+    std::vector<MarkerLabel> marker_labels; /* screen-space classname/targetname labels of drawn markers and triggers */
+    // See-through faces of the volumes of a type with a fill (entity-previews.json type_colors), 3 corners a triangle.
+    struct VolumeFill
+    {
+        ObjectId id{};
+        Vec3 color;
+        float opacity{};
+        std::vector<Vec3> corners;
+        bool selected{}; // follows the move preview, like the selected vertices
+    };
+    std::vector<VolumeFill> volume_fills;
+    std::uint64_t volume_fill_serial{}; // new after every change of volume_fills
+    void volume_fills_changed()
+    {
+        static std::atomic<std::uint64_t> serial{0};
+        volume_fill_serial = ++serial;
+    }
     bool props_hidden{};
     std::shared_ptr<const map::ApexLightProbeSet> probes;
     std::vector<map::ModelInstanceGpu> prop_lighting;
@@ -1460,7 +1482,12 @@ class Canvas
     std::array<ComPtr<ID3D11SamplerState>, 16> native_saved_samplers;
     std::array<ComPtr<ID3D11ShaderResourceView>, 48> native_saved_srv;
     map::NativePsSlots native_editor_material_slots = editor_material_ps_slots(), native_editor_reads;
-    ComPtr<ID3D11PixelShader> ps, highlight_ps;
+    ComPtr<ID3D11PixelShader> ps, highlight_ps, volume_fill_ps;
+    // Geometry::volume_fills as drawn.
+    ComPtr<ID3D11Buffer> volume_fill_vertices;
+    std::size_t volume_fill_capacity{}, volume_fill_count{};
+    std::uint64_t volume_fill_seen{};
+    void draw_volume_fills(const Geometry &geo);
     ComPtr<ID3D11BlendState> highlight_blend;
     // Blend painting overlay: cbuffer BlendOverlay (b13) of the map viewport shader.
     struct BlendOverlayConstants
@@ -2596,8 +2623,6 @@ struct Panel
     bool arm = false;     // start its placement hologram as soon as it generates
     int frame = -10, game_frame = -10;
     bool browse_maps = true;
-    int pick_slot = -1, pick_tier = -1; // building asset pick in progress: 0 model, 1 facade, 2 band, 3 roof
-    std::string pick_start;
     std::string material, error;
 };
 void fit_uv(Brush &b, const Fit &f);
@@ -3086,6 +3111,8 @@ const char *parse_prop_transform(const Entity &entity, PropTransform &t);
 struct ClassMarkerDefaults
 {
     std::optional<Vec3> color, mins, maxs, angles;
+    std::optional<Vec3> type_color; // of the entity type the class belongs to; the same for all its classes
+    double fill{};                  // opacity of the faces of a volume of that type
     bool oriented{};
     Vec3 derived_color{};
 };
@@ -3095,6 +3122,8 @@ struct MarkerStyle
     bool oriented{};
     Vec3 angles{};
     bool region{}; /* extent authored on the entity (mins/maxs): a volume, drawn as an outline */
+    double fill{}; /* opacity of the faces of such a volume */
+    bool typed{};  /* color is that of the entity type */
 };
 using MarkerDefaultsCache = std::unordered_map<std::string, ClassMarkerDefaults>;
 MarkerStyle marker_style(MarkerDefaultsCache &cache, const Entity &e, const std::string &cls, double size);
@@ -3291,6 +3320,15 @@ struct LayoutRuntime
     // Place list entry whose tool settings are open under it; -2 shows them at the top of the list.
     int place_open = -1;
     bool tool_request = false;
+    // A tool rail click: the Place category and card to open; the pane takes it over when it next draws.
+    struct PlaceRequest
+    {
+        const char *category = nullptr, *tool = nullptr;
+    } place_request;
+    const char *place_category_name = "";       // the open category, written by the Place pane
+    const struct RailTool *rail_pick = nullptr; // last clicked tool rail row
+    bool scatter_request = false;               // scroll to the Vegetation tool's Fill area once
+    bool options_open = false, options_new = false; // the Options window of the viewport header
     char place_filter[96]{}, property_filter[96]{};
     MapPanel drawer = MapPanel::Content;
     int content_tab = 0;    // 0 Assets, 1 Materials, 2 Models
@@ -3378,6 +3416,7 @@ enum class StudioIcon
     Inset,
     Bevel,
     Measure,
+    Angle,
     Annotate,
     Filter,
     Sculpt,
@@ -3391,6 +3430,20 @@ enum class StudioIcon
     Layer,
     Layout,
     Comment,
+    BlendPaint,
+    Vegetation,
+    Scatter,
+    Water,
+    Generators,
+    Spawn,
+    Trigger,
+    Particles,
+    Sound,
+    Npc,
+    Path,
+    Presets,
+    Problems,
+    Log,
     None
 };
 using SI = StudioIcon;
@@ -3410,11 +3463,27 @@ enum class StudioStyle
     Card,
     Tool,
     Primary,
-    Action, // build/compile class commands: accent tint, distinct from neutral and from the solid Primary
+    Action, // build/compile class commands: orange, distinct from neutral and from the solid Primary
     Field,
     Rail
 };
 using SS = StudioStyle;
+// 1 row of the tool rail (map_editor_tool_rail.inl).
+struct RailTool
+{
+    const char *group; // null: fixed at the bottom
+    const char *label;
+    SI icon;
+    const char *tip;
+    const char *category; // Place category it opens, null when the tool is not a Place category
+    const char *tool;     // Place card it arms, null shows the category's list
+    bool main;            // the row that stands for its whole category
+    bool (*armed)(const State &) = nullptr;
+    void (*open)(State &) = nullptr;
+    MapPanel panel = MapPanel::Viewport; // a panel row (Log, Problems) instead of a tool
+};
+bool tool_rail_shown();                          // the labelled rail stands in for the Place pane's icon rail
+const RailTool *tool_rail_armed(const State &s); // row of the tool in use, null when none
 float studio_width(const char *label, SI icon = SI::None);
 void studio_text(ImVec2 p, float width, float height, const char *text, ImU32 color);
 bool studio_tip_adds(std::string_view tip, std::string_view label);
@@ -4203,6 +4272,27 @@ struct ModelFrame
 ModelFrame model_frame(const Entity &e);
 } // namespace placement
 
+// Map clipboard and menu actions shared with the viewport's context menu (map_editor_menu.inl).
+enum class ClipboardAction
+{
+    Copy,
+    Cut,
+    Paste,
+    Duplicate
+};
+void clipboard_action(State &s, ClipboardAction action);
+bool clipboard_filled();
+void merge_overlapping_terrain(State &s);
+void place_player_start(State &s);
+void place_point_light(State &s);
+void displacement_from_face(State &s);
+// map_editor_place.inl
+void place_box(State &s);
+void place_shape(State &s, BrushPrimitiveKind kind);
+void studio_geometry(State &s, bool stairs);
+void place_page(State &s, int page);
+void place_traversal(State &s); // jump pads and doors
+void end_placement(State &s);   // map_editor_placement.inl
 bool placing(const State &s);
 bool owns_turn_keys(const State &s);
 void begin_placement(State &s, std::vector<Brush> brushes, std::vector<Entity> entities,
@@ -4377,23 +4467,14 @@ inline bool values(const char *label, const char *id, std::initializer_list<Fiel
 inline bool toggle(const char *label, bool &v, const char *tooltip = nullptr)
 {
     const bool changed = ImGui::Checkbox(label, &v);
-    // The theme draws frames without borders, which leaves an unticked box as a dark square; outline the box so it
-    // reads as a checkbox (accent when ticked, brighter when hovered).
-    const ImVec2 box = ImGui::GetItemRectMin();
-    const float side = ImGui::GetFrameHeight();
-    ImGui::GetWindowDrawList()->AddRect(
-        box, {box.x + side, box.y + side},
-        v ? kit::tone_color(kit::Tone::Accent)
-          : kit::with_alpha(ImGui::GetColorU32(ImGuiCol_Text), ImGui::IsItemHovered() ? .7f : .4f),
-        ImGui::GetStyle().FrameRounding, 0, std::max(1.f, side / 16));
     tip(tooltip);
     return changed;
 }
-// Collapsed "Advanced" disclosure for engine-level and rarely used fields.
-inline bool advanced(const char *id, const char *label = "Advanced")
+// A foldable group of further settings. Open until the user folds it: every setting is in sight.
+inline bool advanced(const char *id, const char *label = "More settings")
 {
     ImGui::PushID(id);
-    const bool open = kit::section_header(label, -1, false);
+    const bool open = kit::section_header(label, -1, true);
     ImGui::PopID();
     return open;
 }
@@ -4413,7 +4494,7 @@ inline int tile_columns(float edge)
 {
     return rsr::map::map_picker_tile_columns(edge);
 }
-// The shared "Preview: N px" control every picker grid shows above its tiles.
+// The shared "Picture size" control every picker grid shows above its tiles.
 inline bool tile_size_control()
 {
     return rsr::map::map_picker_tile_size_control();
@@ -4548,10 +4629,10 @@ inline unsigned thumbnail_pixels(float shown)
     return shown > 0 ? unsigned(std::max(1l, std::lround(double(shown) * ImGui::GetIO().DisplayFramebufferScale.x)))
                      : 0u;
 }
-// Edge of the image inside an image_tile of this edge (kit::thumb_card insets it by the small spacing each side).
+// Edge of the image inside an image_tile of this edge (kit::thumb_card insets a bone card by the extra small spacing).
 inline float tile_image_edge(float edge)
 {
-    return std::max(1.f, edge - 2 * kit::met().space_s);
+    return std::max(1.f, edge - 2 * kit::met().space_xs);
 }
 inline ID3D11ShaderResourceView *model_thumbnail(ID3D11Device *device, const std::string &name, float shown = 0)
 {
@@ -5374,6 +5455,37 @@ float reserve_drawer(const State &s, float available);
 void offer_close();
 bool close_asked();
 } // namespace blend_paint
+namespace inspector_pickers // map_editor_inspector_pickers.inl
+{
+// Packages a model comes from, the first ones shown and the rest behind their count.
+void package_rows(const std::string &model);
+// The same in 1 line: "name.rpak and 3 more". Empty when no loaded package holds the model.
+std::string package_summary(const std::string &model);
+// A model's picture and name with a second line.
+void model_card(const std::string &model, const char *detail, ID3D11Device *device);
+// A path as 1 fitted line; a click turns it into a text field. True when Enter changed value.
+bool path_line(const std::string &owner, std::string &value, const char *hint);
+// The model's own skins as tiles with a render of each. owner names the edited object. True when picked changed it.
+bool skin_field(const std::string &owner, const std::string &model, const std::string &current, std::string &picked,
+                ID3D11Device *device);
+// Label with 1 to 3 number fields under it, a coloured letter before each. live: values follow every step of a drag,
+// else only its end. Returns the edited component, or -1.
+int number_row(const char *id, const char *label, std::span<const char *const> letters, double *values, float speed,
+               double low, const char *format, bool live, const char *tooltip = nullptr, bool axis_colors = true);
+// What an entity key names: from the entity schema's key roles, else from what the loaded packages call its value.
+enum class ValueKind
+{
+    Text,
+    Model,
+    Material,
+    Effect,
+    Target
+};
+ValueKind value_kind(State &s, std::string_view classname, std::string_view key, const std::string &value);
+// The picker of that kind; drawn is false (and nothing is drawn) when the key takes plain text.
+bool value_field(State &s, const std::string &owner, std::string_view classname, std::string_view key,
+                 std::string &value, ID3D11Device *device, bool &drawn);
+} // namespace inspector_pickers
 namespace brush_presets
 {
 
@@ -5500,6 +5612,8 @@ float tool_tile_edge(std::span<const char *const> captions);
 const TerrainMesh *selected_terrain(const State &s);
 bool refine_selected_terrain(State &s);
 void terrain_tool_hint(State &);
+void tool_guide(State &);                                            // map_editor_tool_guides.inl
+void tool_guide(const char *key, const char *action = nullptr);      // the guide of 1 named tool
 void terrain_tool_tiles(State &);
 double tool_extent(const State &);
 void box_hologram(const State &s, Vec3 lower, Vec3 upper, ImU32 color, ImDrawList *draw, ImVec2 origin, ImVec2 size);
@@ -6510,6 +6624,8 @@ const char *tool_title(const State &s);
 void tool_body(State &s, ID3D11Device *device);
 void tools_panel(State &s, ID3D11Device *device);
 void annotation_panel(State &s);
+bool delete_selection_available(const State &s);
+void delete_selection(State &s);
 void properties_panel(State &s, ID3D11Device *device);
 #include "map_editor_brush_resize.inl" // resize the selection: face handles, Width/Depth/Height, adjust box
 
@@ -6647,6 +6763,8 @@ void terrain_tool_hint(State &s);
 void terrain_tool_tiles(State &s);
 void draw_menu_status(State &s, ImVec2 p, float width);
 void annotation_panel(State &s);
+bool delete_selection_available(const State &s);
+void delete_selection(State &s);
 void viewport(State &s, ID3D11Device *device);
 void command_palette_frame(State &s);
 void draw_layout_menu(State &s);

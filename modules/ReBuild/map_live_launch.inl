@@ -24,6 +24,24 @@ bool live_preflight(const std::filesystem::path &install_dir, const std::string 
         error = "The mod " + id + " is turned off in mods.vdf";
         return false;
     }
+    try
+    {
+        const auto missing = map::missing_mod_plugins(install_dir);
+        if (!missing.empty())
+        {
+            error = missing.front();
+            return false;
+        }
+        for (const auto &package : map::read_mod_requirements(install_dir).files)
+            for (const auto &path : package.paths)
+                if (live_lower(path) == live_lower("maps/" + map + ".bsp"))
+                    return true;
+    }
+    catch (const std::exception &problem)
+    {
+        error = problem.what();
+        return false;
+    }
     if (std::filesystem::is_regular_file(install_dir / "maps" / (map + ".bsp"), ec))
         return true;
     const auto suffix = live_lower("client_" + map + ".bsp.pak000_dir.vpk");

@@ -1,5 +1,5 @@
 // Included in map_audio_entities_ui.cpp after the common field / preview hooks.
-void point_properties(MapAudioPanelState &s)
+void point_properties(MapAudioPanelState &s, const Editor *editor)
 {
     using K = AudioFieldKind;
     auto &props = s.draft.properties;
@@ -13,25 +13,80 @@ void point_properties(MapAudioPanelState &s)
             s.dirty = true;
         }
     }
-    if (!ImGui::TreeNode("Sound path along a brush"))
-        return;
-    // Keep segment keys and ordering as authored. No
-    // assumption about numbering, coordinate space or a mandatory suffix.
-    edit_field(s, {"parentBrushModel", "Parent brush model (*number)", "", K::Text});
-    for (auto &[key, v] : props)
-        if (key.starts_with("polyline_segment_"))
+    // The sound sits at the point of the path nearest to the listener. Coordinates count from the entity.
+    std::vector<std::string> unreadable;
+    const auto segments = audio_path(props, &unreadable);
+    auto points = audio_path_points(segments);
+    if (rsr::ui::section_header("Sound path", int(points.empty() ? segments.size() : points.size()), true))
+    {
+        note("The sound follows the listener along this path. Drag the square handles in the viewport.");
+        bool changed = false;
+        std::size_t remove = SIZE_MAX, insert = SIZE_MAX;
+        for (std::size_t i = 0; i < points.size(); ++i)
         {
-            ImGui::PushID(key.c_str());
-            ImGui::TextUnformatted(key.c_str());
-            ImGui::SetNextItemWidth(-1);
-            s.dirty |= ImGui::InputText("##endpoints", &v);
+            ImGui::PushID(int(i));
+            double at[] = {points[i].x, points[i].y, points[i].z};
+            const float side = rsr::ui::met().icon_button + ImGui::GetStyle().ItemSpacing.x;
+            ImGui::SetNextItemWidth(-side * 2);
+            if (ImGui::InputScalarN("##point", ImGuiDataType_Double, at, 3, nullptr, nullptr, "%.6g"))
+            {
+                points[i] = {at[0], at[1], at[2]};
+                changed = true;
+            }
+            ImGui::SameLine();
+            if (rsr::ui::icon_button("##insert", rsr::ui::Icon::Plus, "Add a point after this one"))
+                insert = i;
+            ImGui::SameLine();
+            if (rsr::ui::icon_button("##remove", rsr::ui::Icon::Trash,
+                                     points.size() > 2 ? "Remove this point" : "Remove the path"))
+                remove = i;
             ImGui::PopID();
         }
-    // Retain previous RUT controls without emitting these by default.
-    edit_field(s, {"environment", "Audio environment", "", K::Text});
-    edit_field(s, {"isWaveAmbient", "Wave ambient", "0", K::Boolean});
-    edit_field(s, {"occlusion_adjustment", "Occlusion adjustment", "0", K::Real});
-    ImGui::TreePop();
+        if (insert < points.size())
+        {
+            // Halfway to the next point, or one more step in the direction of the last segment.
+            const Vec3 next = insert + 1 < points.size() ? (points[insert] + points[insert + 1]) * .5
+                                                         : points[insert] * 2 - points[insert - 1];
+            points.insert(points.begin() + std::ptrdiff_t(insert) + 1, next);
+            changed = true;
+        }
+        if (remove < points.size())
+        {
+            points.erase(points.begin() + std::ptrdiff_t(remove));
+            changed = true;
+        }
+        if (segments.empty() && unreadable.empty() &&
+            rsr::ui::secondary_button("Add a sound path", rsr::ui::Icon::Plus, {-FLT_MIN, 0}))
+        {
+            // As long as the box a new audio entity gets.
+            const auto box = default_audio_entity(s.draft.classname, {});
+            points = {{0, 0, 0}, {box.maximum.x - box.minimum.x, 0, 0}};
+            changed = true;
+        }
+        if (changed)
+        {
+            set_audio_path_points(props, points);
+            s.dirty = true;
+        }
+        // Segments that do not join, and text that is no segment, stay as written.
+        if (points.empty())
+            for (const auto &segment : segments)
+                edit_field(s, {segment.key, segment.key, "", K::Text});
+        for (const auto &key : unreadable)
+        {
+            edit_field(s, {key, key, "", K::Text});
+            note("Not a path segment. Write it as (x y z) (x y z).");
+        }
+        edit_field(s, {"parentBrushModel", "Moves with brush model (*number)", "", K::Text});
+    }
+    if (ImGui::TreeNode("Other emitter keys"))
+    {
+        note("The Season 3 emitter does not read these. They are kept for maps that have them.");
+        edit_field(s, {"environment", "Audio environment", "", K::Text, "environment"}, editor);
+        edit_field(s, {"isWaveAmbient", "Wave ambient", "0", K::Boolean});
+        edit_field(s, {"occlusion_adjustment", "Occlusion adjustment", "0", K::Real});
+        ImGui::TreePop();
+    }
 }
 
 void preview_reference(MapAudioPanelState &s, std::string_view ref, bool client_key)

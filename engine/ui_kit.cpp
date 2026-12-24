@@ -112,6 +112,7 @@ float base_font_size()
         return io.Fonts->Fonts[0]->LegacySize;
     return 19.f;
 }
+TokensScope::Tune tokens_tune = nullptr;
 void refresh_tokens()
 {
     auto &t = kit().tokens;
@@ -155,6 +156,9 @@ void refresh_tokens()
         t.warn = hex(0xb07d12);
         t.err = hex(0xc8413f);
     }
+    t.tile_top = t.tile_bottom = t.tile_edge = 0;
+    if (tokens_tune)
+        tokens_tune(t, light);
 }
 void ensure_fonts()
 {
@@ -312,6 +316,29 @@ MetricsScope::~MetricsScope()
 Metrics &MetricsScope::values()
 {
     return kit().metrics;
+}
+TokensScope::TokensScope(Tune tune) : saved(tokens_tune)
+{
+    tokens_tune = tune;
+    refresh_tokens();
+}
+TokensScope::~TokensScope()
+{
+    tokens_tune = saved;
+    refresh_tokens();
+}
+void tile_backdrop(ImDrawList *d, ImVec2 a, ImVec2 b, float rounding, bool hovered)
+{
+    const auto &t = T();
+    if (!t.tile_top)
+    {
+        d->AddRectFilled(a, b, hovered ? t.hover : t.raised, rounding);
+        return;
+    }
+    const int first = d->VtxBuffer.Size;
+    d->AddRectFilled(a, b, IM_COL32_WHITE, rounding);
+    ImGui::ShadeVertsLinearColorGradientKeepAlpha(d, first, d->VtxBuffer.Size, a, {a.x, b.y}, t.tile_top, t.tile_bottom);
+    d->AddRect(a, b, hovered ? t.text : t.tile_edge, rounding);
 }
 ImU32 with_alpha(ImU32 color, float alpha)
 {
@@ -1495,7 +1522,7 @@ void area_header_row2_end()
 
 // ---------------------------------------------------------------- controls
 bool segmented(const char *id, int *value, const char *const *labels, int count, const Icon *icons,
-               const char *const *tips, float width)
+               const char *const *tips, float width, const bool *enabled)
 {
     auto *window = ImGui::GetCurrentWindow();
     if (window->SkipItems || count <= 0)
@@ -1540,6 +1567,7 @@ bool segmented(const char *id, int *value, const char *const *labels, int count,
         const float seg_w = filled_width(i);
         const ImRect bb({x, p.y + inset}, {x + seg_w, p.y + h - inset});
         bool hovered = false, held = false;
+        ImGui::BeginDisabled(enabled && !enabled[i]);
         const bool segment_hit = behave(bb, window->GetID(i), &hovered, &held);
         RSR_TUT_CONTROL_N("kit.segment.", tutorial_entry(id, labels ? labels[i] : nullptr, i));
         if (segment_hit && value && *value != i)
@@ -1554,7 +1582,8 @@ bool segmented(const char *id, int *value, const char *const *labels, int count,
             d->AddRectFilled(bb.Min, bb.Max, t.accent, m.radius_s);
         else if (hovered)
             d->AddRectFilled(bb.Min, bb.Max, t.hover, m.radius_s);
-        const ImU32 c = on ? t.on_accent : hovered ? t.text : t.dim;
+        const ImU32 shown = on ? t.on_accent : hovered ? t.text : t.dim;
+        const ImU32 c = enabled && !enabled[i] ? ImGui::GetColorU32(shown) : shown;
         float cx = bb.Min.x + (icons && icons[i] != Icon::None && !(labels && labels[i] && *labels[i])
                                    ? (bb.GetWidth() - fs * .85f) * .5f
                                    : m.space_m + (seg_w - segment_width(i)) * .5f);
@@ -1568,6 +1597,7 @@ bool segmented(const char *id, int *value, const char *const *labels, int count,
             draw_text(d, ImGui::GetFont(), fs, {cx, bb.Min.y + (bb.GetHeight() - fs) * .5f}, c, labels[i],
                       label_end(labels[i]));
         }
+        ImGui::EndDisabled();
         x += seg_w;
     }
     ImGui::PopID();
@@ -2407,9 +2437,16 @@ bool thumb_card(const char *id, const ThumbCard &card, ImVec2 size)
     const bool pressed = behave(bb, window->GetID(id), &hovered, &held);
     auto *d = window->DrawList;
     const ImRect tile(p, {p.x + size.x, p.y + size.y - cap_h});
-    d->AddRectFilled(tile.Min, tile.Max, hovered ? t.hover : t.raised, m.radius_m);
-    const float inset = m.space_s;
+    const auto &brand = brand_tok();
+    const float inset = card.bone ? m.space_xs : m.space_s;
     ImRect inner({tile.Min.x + inset, tile.Min.y + inset}, {tile.Max.x - inset, tile.Max.y - inset});
+    if (card.bone)
+    {
+        d->AddRectFilled(bb.Min, bb.Max, hovered ? brand.white : brand.bone, m.radius_s);
+        tile_backdrop(d, inner.Min, inner.Max, m.radius_s * .5f);
+    }
+    else
+        tile_backdrop(d, tile.Min, tile.Max, m.radius_m, hovered);
     if (cap_h > allowance)
     {
         // Keep the aspect of the one-line layout: fit it into the shorter tile, centred.
@@ -2424,6 +2461,7 @@ bool thumb_card(const char *id, const ThumbCard &card, ImVec2 size)
         draw_icon(d, card.icon, inner.GetCenter(), std::min(inner.GetWidth(), inner.GetHeight()) * .55f,
                   card.tone == Tone::Err ? t.err
                   : card.icon_color      ? card.icon_color
+                  : t.tile_top           ? t.text
                                          : t.dim);
     if (card.slash && !card.has_texture)
     {
@@ -2434,11 +2472,13 @@ bool thumb_card(const char *id, const ThumbCard &card, ImVec2 size)
     }
     if (card.tone == Tone::Err)
         d->AddRect(tile.Min, tile.Max, t.err, m.radius_m, 0, 1.5f * m.scale);
+    else if (card.selected && card.bone)
+        d->AddRect(bb.Min, bb.Max, t.accent, m.radius_s, 0, 3 * m.scale);
     else if (card.selected)
         d->AddRect(tile.Min, tile.Max, t.accent, m.radius_m, 0, 1.5f * m.scale);
     if (!lines.empty())
     {
-        const ImU32 color = card.selected ? t.text : t.dim;
+        const ImU32 color = card.bone ? brand.ink : card.selected ? t.text : t.dim;
         d->PushClipRect({bb.Min.x, tile.Max.y}, bb.Max, true);
         float y = tile.Max.y + m.space_xs;
         for (std::size_t i = 0; i < lines.size(); ++i, y += line_h)

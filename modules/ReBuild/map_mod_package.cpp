@@ -7,6 +7,8 @@
 #include "formats/rb_audio_zones_scripts.hpp"
 #include "modules/ReBuild/map_mod_package.hpp"
 #include "modules/ReBuild/map_mod_package_panel.hpp"
+#include "foundation/map_mod_rpak_only.hpp"
+#include "formats/wrap.hpp"
 #include "foundation/map_vpk_source.hpp"
 #include "modules/ReBuild/map_cubemap_vtf.hpp"
 #include "modules/ReBuild/map_cubemap.hpp"
@@ -74,7 +76,6 @@ using Path = std::filesystem::path;
 using J = rapidjson::Document;
 using V = rapidjson::Value;
 constexpr std::uint64_t max_copy = UINT64_MAX;
-constexpr std::array<std::uint8_t, 18> empty_vpk{0x34, 0x12, 0xaa, 0x55, 2, 0, 3, 0, 2, 0, 0, 0, 0, 0, 0, 0, 0, 0};
 void need(bool good, const char *why)
 {
     if (!good)
@@ -546,6 +547,14 @@ void move_handle_into(HANDLE object, HANDLE directory, const Path &leaf)
         throw Error("Packaging move into pinned directory failed (NTSTATUS " +
                     std::to_string(static_cast<ULONG>(result)) + ")");
 }
+// A folder name no other package of this or an earlier run uses.
+Path unique_name(const char *prefix)
+{
+    static std::atomic_uint64_t serial{};
+    const auto stamp = std::chrono::steady_clock::now().time_since_epoch().count();
+    return path_utf8(std::string(prefix) + std::to_string(stamp) + "-" + std::to_string(++serial));
+}
+}
 // Rebuild backups live beside the mods folder, never inside it: the game would load a backup as a second mod
 // with the same mod id. Sibling of the mods parent, so the move stays on the same volume.
 Path map_mod_backup_root(const Path &mods_parent)
@@ -554,17 +563,23 @@ Path map_mod_backup_root(const Path &mods_parent)
     need(!above.empty() && above != mods_parent, "Mod parent has no containing folder for rebuild backups");
     return above / L"resource-map-mod-backups";
 }
+Path next_map_mod_backup(const Path &mods_parent)
+{
+    return map_mod_backup_root(mods_parent) / unique_name("resource-map-mod-backup-");
+}
+namespace
+{
 // True when the folder is a mod RUT built for this map and holds only the files its marker lists, at their listed
 // sizes. Anything a user added, removed or resized makes it theirs.
 bool untouched_map_mod(const Path &folder, std::string_view map_name)
 {
-    if (!std::filesystem::is_regular_file(std::filesystem::symlink_status(folder / L"ReSourceMapMod.json")))
+    if (!std::filesystem::is_regular_file(std::filesystem::symlink_status(folder / path_utf8(MapModReceipt::file))))
         return false;
     std::map<std::string, std::uint64_t> listed;
     {
-        auto marker = open_file(folder / L"ReSourceMapMod.json");
+        auto marker = open_file(folder / path_utf8(MapModReceipt::file));
         const auto previous = json(read(marker.get(), whole_file));
-        if (text(previous, "schema") != "resource-map-mod-v1" || text(previous, "map") != map_name)
+        if (text(previous, "schema") != MapModReceipt::schema || text(previous, "map") != map_name)
             return false;
         const auto files = previous.FindMember("files");
         if (files == previous.MemberEnd() || !files->value.IsArray())
@@ -1824,6 +1839,14 @@ std::string read_map_match_script(const std::filesystem::path &path)
         throw Error("Server script must define void function ReSourceMatchInit()");
     return script;
 }
+PluginState map_mod_file_plugin(const Path &mods_parent, const Path &game_folder)
+{
+    auto state = plugin_state(mods_parent, RpakOnlyMapsPlugin::file);
+    if (!state.game.empty())
+        return state;
+    return plugin_state(game_folder.empty() ? map_live_game_folder(MapLiveTestSettings{}) : game_folder,
+                        RpakOnlyMapsPlugin::file);
+}
 bool package_map_mod(const MapModPackageOptions &o, MapModPackageResult &out, std::string &error)
 {
     MapModPackageResult result;
@@ -2322,7 +2345,17 @@ bool package_map_mod(const MapModPackageOptions &o, MapModPackageResult &out, st
                      "Supply the map cubemaps.hdr.vtf that matches the BSP cubemap samples");
             }
         }
-        // Textures the game reads by name from this map's VPK. Without them the map renders with the engine's error
+        // The files the game reads by name go in the map VPK, or in an RPAK of their own when the user chose that. The
+        // game reads that RPAK only through the plugin, so without it the mod is refused, not built another way.
+        const bool files_in_rpak = o.file_store == MapFileStore::rpak;
+        if (files_in_rpak)
+        {
+            const auto problem = plugin_problem("A mod with its map files in RPAKs", RpakOnlyMapsPlugin::file,
+                                                map_mod_file_plugin(parent, o.game_folder));
+            need(problem.empty(), problem);
+        }
+        const std::string file_package = files_in_rpak ? "files package of the map" : "map VPK";
+        // Textures the game reads by name from this map's VPK or files package. Without them the map renders with the engine's error
         // texture: a missing cloud mask turns every sun-lit surface magenta.
         std::set<std::string> required_map_textures;
         for (const auto &authored_name : runtime_environment_textures)
@@ -2340,11 +2373,43 @@ bool package_map_mod(const MapModPackageOptions &o, MapModPackageResult &out, st
             need(resolve_installed_vpk_texture(
                      original == source_proof.environment_sources.end() ? name : original->second,
                      {parent.parent_path()}, target, texture, why),
-                 "The light_environment cloud mask \"" + authored_name + "\" cannot be put in the map VPK: " + why +
+                 "The light_environment cloud mask \"" + authored_name + "\" cannot be put in the " + file_package + ": " + why +
                      ". Select a game folder that has it in Settings, or clear the cloudmask key.");
             admit(texture.file, route);
             notes.push_back("The cloud mask " + authored_name + " was copied from " +
-                            path_text(texture.origin.filename()) + " into the map VPK.");
+                            path_text(texture.origin.filename()) + " into the " + file_package + ".");
+        }
+        // Sprite materials the game loads for the entities, with their textures. A material the game cannot find is
+        // replaced by its native error material, which has 0 frames: a beam then divides by 0 and the game stops.
+        if (rb_entity_schema_s3().empty())
+            notes.push_back("The entity classes of the game could not be read, so the materials of beams and spotlights "
+                            "were not checked: " +
+                            std::string(rb_entity_schema_error_s3()));
+        for (const auto &name : runtime_sprites)
+        {
+            const auto route = "materials/" + name + ".vmt";
+            need(path_text(checked_relative(route)) == route, "An entity names a sprite that is no material name: " + name);
+            if (routes.contains(route))
+            {
+                required_map_textures.insert(route);
+                continue;
+            }
+            InstalledVpkMaterial material;
+            std::string why;
+            const bool found = resolve_installed_vpk_material(name, {parent.parent_path()}, target, material, why);
+            if (!found)
+                material = placeholder_sprite_material(name);
+            for (const auto &file : material.files)
+                if (required_map_textures.insert(lower(file.route)).second && !routes.contains(lower(file.route)))
+                    admit(file.file, file.route);
+            if (found)
+                notes.push_back("The sprite material " + name + " was copied from " +
+                                path_text(material.files.front().origin.filename()) + " into the map VPK.");
+            else
+                notes.push_back("Warning: the sprite material " + name +
+                                " shows as plain white, because it was not found: " + why);
+            for (const auto &missing : material.missing)
+                notes.push_back("Warning: the sprite material " + name + " lacks a file: " + missing);
         }
         // Sprite materials the game loads for the entities, with their textures. A material the game cannot find is
         // replaced by its native error material, which has 0 frames: a beam then divides by 0 and the game stops.
@@ -2414,7 +2479,7 @@ bool package_map_mod(const MapModPackageOptions &o, MapModPackageResult &out, st
             need(made.second || made.first->second.second == bytes,
                  "2 color_correction entities give different colors to " + route + ". Give 1 of them another filename.");
         }
-        // NPC settings the map changes: the installed game's own files with the requested keys, in the map VPK only.
+        // NPC settings the map changes: the installed game's own files with the requested keys, in the map VPK or files package only.
         std::set<std::string> required_ai_settings;
         for (const auto &file :
              build_ai_settings(ai_settings, {parent.parent_path(), map_live_game_folder(MapLiveTestSettings{})}))
@@ -3001,9 +3066,9 @@ bool package_map_mod(const MapModPackageOptions &o, MapModPackageResult &out, st
         {
             plain_chain(target);
             target_handle = relative_file(parent_handle.get(), target.filename(), true, true);
-            auto marker = relative_file(target_handle.get(), L"ReSourceMapMod.json");
+            auto marker = relative_file(target_handle.get(), path_utf8(MapModReceipt::file));
             auto previous = json(read(marker.get(), whole_file));
-            need(text(previous, "schema") == "resource-map-mod-v1" && text(previous, "map") == o.map_name,
+            need(text(previous, "schema") == MapModReceipt::schema && text(previous, "map") == o.map_name,
                  "Existing mod is unowned or belongs to a different map");
             for (const auto &item : std::filesystem::recursive_directory_iterator(target))
             {
@@ -3016,14 +3081,9 @@ bool package_map_mod(const MapModPackageOptions &o, MapModPackageResult &out, st
                      "Owned mod contains a reparse point");
             }
         }
-        static std::atomic<std::uint64_t> serial{};
-        auto stamp = std::chrono::steady_clock::now().time_since_epoch().count();
-        auto unique = [&](const char *prefix) {
-            return parent / path_utf8(std::string(prefix) + std::to_string(stamp) + "-" + std::to_string(++serial));
-        };
         for (unsigned attempt = 0; attempt < 32; ++attempt)
         {
-            result.retained_staging = unique(".resource-map-mod-stage-");
+            result.retained_staging = parent / unique_name(".resource-map-mod-stage-");
             bool collision = false;
             stage_handle = relative_file(parent_handle.get(), result.retained_staging.filename(), true, true, true,
                                          false, &collision);
@@ -3084,8 +3144,8 @@ bool package_map_mod(const MapModPackageOptions &o, MapModPackageResult &out, st
         // The native streaming loader opens every declared stream file with CreateFileA relative to the game
         // root; mod search paths do not apply. Every RPAK that streams from a STARPAK shipped in this mod is
         // therefore bound to that STARPAK's installed path, and nothing is published while one is unresolved.
+        std::map<std::string, std::string> supplied_streams;
         {
-            std::map<std::string, std::string> supplied_streams;
             for (const auto &[name, index] : assets)
                 if (lower(path_text(inputs[index].path.extension())) == ".starpak")
                     supplied_streams.emplace(name, std::string(RespawnModLayout::mods) + o.mod_folder + "/" +
@@ -3120,12 +3180,24 @@ bool package_map_mod(const MapModPackageOptions &o, MapModPackageResult &out, st
         const auto named_material_file = [](std::string_view route) {
             return route.starts_with("materials/") && (route.ends_with(".vtf") || route.ends_with(".vmt"));
         };
+        // What the map VPK carries, or the files package of the map (map_mod_package_rpak.inl). The map and its entities
+        // stay loose besides a VPK. Besides a files package they do not: without the plugin the game would find the loose
+        // map, start it and fail on the files it lacks, where a map that is not there gets a clear message.
+        const auto archive_member = [&](const std::string &route) {
+            if (required_ai_settings.contains(route) || named_material_file(route))
+                return true;
+            return o.archive_map && route.substr(0, route.rfind('/')) == "maps" &&
+                   (route.ends_with(".bsp") || route.ends_with(".ent"));
+        };
         std::vector<char> archived_only(inputs.size(), 0);
+        const auto level = map_layout_folder("pakFolder") + o.map_name + ".rpak";
+        const bool own_level = routes.contains(lower(level));
         for (std::size_t i = 0; i < inputs.size(); ++i)
         {
             const auto &input = inputs[i];
             if (const auto route = lower(input.route);
-                named_material_file(route) || required_ai_settings.contains(route))
+                named_material_file(route) || required_ai_settings.contains(route) ||
+                (files_in_rpak && archive_member(route)))
             {
                 need(!relocated_outputs.contains(input.route), "Unexpected map archive member");
                 archived_only[i] = 1;
@@ -3227,20 +3299,19 @@ bool package_map_mod(const MapModPackageOptions &o, MapModPackageResult &out, st
                 generated(file.path, file.bytes);
         }
 #include "map_mod_package_vpk.inl"
-        if (!map_archive_written)
+        if (!files_in_rpak && !map_archive_written)
             for (const auto context : RespawnMapVpkNaming::contexts)
             {
-                generated("vpk/" + RespawnMapVpkNaming::dir_name(context, o.map_name), empty_vpk);
+                generated("vpk/" + RespawnMapVpkNaming::dir_name(context, o.map_name),
+                          empty_vpk_directory());
                 generated("vpk/" + RespawnMapVpkNaming::archive_name(context, o.map_name, 0), {});
             }
-        generated_text(
-            "vpk/enable.txt",
-            // S3 always opens the map-named level package ("Loading pak file: '<map>.rpak'"). When no authored level
-            // package was supplied, publish a valid empty RPak v8 (128-byte header, no assets) so that load succeeds.
-            // It is loaded by the engine itself and therefore stays out of preload.rson.
-            "1\n");
-        const auto level = map_layout_folder("pakFolder") + o.map_name + ".rpak";
-        const bool own_level = routes.contains(lower(level));
+        if (!files_in_rpak)
+            generated_text("vpk/enable.txt", "1\n");
+        // S3 always opens the map-named level package ("Loading pak file: '<map>.rpak'"). When no authored level
+        // package was supplied, publish a valid empty RPak v8 (128-byte header, no assets) so that load succeeds.
+        // It is loaded by the engine itself and therefore stays out of preload.rson.
+        Bytes made_level;
         if (!prop_rui.empty())
         {
             FILETIME now{};
@@ -3249,26 +3320,21 @@ bool package_map_mod(const MapModPackageOptions &o, MapModPackageResult &out, st
                 o.map_name, prop_rui, (std::uint64_t(now.dwHighDateTime) << 32) | now.dwLowDateTime);
             // Beside a level package the project supplies, the data is a package of its own that preload.rson lists.
             const auto name = own_level ? o.map_name + "_props.rpak" : o.map_name + ".rpak";
-            generated(map_layout_folder("pakFolder") + name, pak);
             if (own_level)
+            {
+                generated(map_layout_folder("pakFolder") + name, pak);
                 rpaks.push_back(name);
+            }
+            else
+                made_level = pak;
         }
         else if (!own_level)
         {
-            std::array<std::uint8_t, 128> pak{};
-            auto put = [&](std::size_t at, std::uint64_t value, unsigned width) {
-                for (unsigned i = 0; i < width; ++i)
-                    pak[at + i] = std::uint8_t(value >> (8 * i));
-            };
             FILETIME now{};
             GetSystemTimeAsFileTime(&now);
-            put(0, 0x6b615052, 4);
-            put(4, 8, 2);
-            put(8, (std::uint64_t(now.dwHighDateTime) << 32) | now.dwLowDateTime, 8);
-            put(24, pak.size(), 8);
-            put(48, pak.size(), 8);
-            generated(level, pak);
+            made_level = empty_pak((std::uint64_t(now.dwHighDateTime) << 32) | now.dwLowDateTime);
         }
+#include "map_mod_package_rpak.inl"
         // A quoted VDF value cannot carry quotes, backslashes or line breaks.
         // mod.vdf values are quoted KeyValues strings: control characters, backslashes and quotes cannot appear
         // literally, so they are replaced, and every replacement or default is reported.
@@ -3306,9 +3372,11 @@ bool package_map_mod(const MapModPackageOptions &o, MapModPackageResult &out, st
         }
         manifest << ']';
         std::ostringstream receipt_out;
-        receipt_out << "{\"schema\":\"resource-map-mod-v1\",\"map\":" << json_string(o.map_name)
+        receipt_out << "{\"schema\":" << json_string(MapModReceipt::schema) << ",\"map\":" << json_string(o.map_name)
                     << ",\"map_version\":" << json_string(o.map_version)
-                    << ",\"engine_ready\":false,\"files\":" << manifest.str()
+                    << ",\"engine_ready\":false"
+                    << (files_in_rpak ? ",\"requires_plugins\":" + map_mod_plugin_requirement_json() : std::string())
+                    << ",\"files\":" << manifest.str()
                     << ",\"marker_self_hashed\":false,\"warnings\":[";
         for (std::size_t i = 0; i < result.warnings.size(); ++i)
         {
@@ -3318,7 +3386,7 @@ bool package_map_mod(const MapModPackageOptions &o, MapModPackageResult &out, st
         }
         receipt_out << "]}\n";
         result.receipt_json = receipt_out.str();
-        generated_text("ReSourceMapMod.json", result.receipt_json);
+        generated_text(MapModReceipt::file, result.receipt_json);
         // Windows refuses directory publication while writable descendant handles
         // remain open. Every file has been flushed and SHA-verified; close only the
         // staged descendants, retaining the stage object and selected-parent pins.
@@ -3327,12 +3395,11 @@ bool package_map_mod(const MapModPackageOptions &o, MapModPackageResult &out, st
         cancelled(o);
         if (target_handle.get() != INVALID_HANDLE_VALUE)
         {
-            auto backups = map_mod_backup_root(result.output_directory.parent_path());
+            result.backup_directory = next_map_mod_backup(result.output_directory.parent_path());
+            const auto backups = result.backup_directory.parent_path();
             std::filesystem::create_directories(backups);
             plain_chain(backups);
             backup_handle = open_file(backups, true);
-            result.backup_directory =
-                backups / unique("resource-map-mod-backup-").filename();
             move_handle_into(target_handle.get(), backup_handle.get(), result.backup_directory.filename());
             moved_old = true;
         }
@@ -3401,6 +3468,13 @@ int run_map_mod_package(std::span<const std::string> args)
                 {
                     need(value == "0" || value == "1", "Expected --vpk 0 or 1");
                     o.archive_map = value == "1";
+                }
+                else if (key == "--game-folder")
+                    o.game_folder = path_utf8(value);
+                else if (key == "--files")
+                {
+                    need(value == "vpk" || value == "rpak", "Expected --files vpk or rpak");
+                    o.file_store = value == "rpak" ? MapFileStore::rpak : MapFileStore::vpk;
                 }
                 else if (key == "--candidate")
                     o.candidate_directory = path_utf8(value);

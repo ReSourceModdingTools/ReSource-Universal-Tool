@@ -1,6 +1,6 @@
 {
  "schema": "resource-audio-entities-v1",
- "meaning": "Map audio entity classes, their editable fields, roles and authoring presets. Roles: emitter (point Miles emitter; soundName is copied into 64 bytes), soundscape (point soundscape; radius -1 means unlimited), volume (brush soundscape zone), floor (floor reference linked to a volume by keys.floorLink). eventKeys lists the keys holding Miles event names, first key canonical; later keys are RUT import aliases. Field kinds: text, event, target, real, integer, boolean.",
+ "meaning": "Map audio entity classes, their editable fields, roles and authoring presets. Roles: emitter (point Miles emitter; soundName is copied into 64 bytes), soundscape (point soundscape; radius -1 means unlimited), volume (brush soundscape zone), floor (floor reference linked to a volume by keys.floorLink). eventKeys lists the keys holding Miles event names, first key canonical; later keys are RUT import aliases. Field kinds: text, event, target, real, integer, boolean. A field row may add the game list its value is picked from (environment or soundscape, empty for none) and a note on what the game does with it. A class note says the same for the class.",
  "keys": {
   "identity": "link_guid",
   "floorLink": "link_to_guid_0",
@@ -28,7 +28,9 @@
     "radius",
     "Audible radius (world units)",
     "0",
-    "real"
+    "real",
+    "",
+    "0 uses the range of the sound event."
    ]
   ],
   "soundscape": [
@@ -36,7 +38,8 @@
     "soundscape",
     "Soundscape name",
     "",
-    "text"
+    "text",
+    "soundscape"
    ],
    [
     "radius",
@@ -136,13 +139,16 @@
     "soundscape_name",
     "Legacy soundscape name",
     "",
-    "target"
+    "target",
+    "",
+    "The game plays this as a sound event when Miles zone event is empty."
    ],
    [
     "environment",
     "Audio environment",
     "",
-    "text"
+    "text",
+    "environment"
    ],
    [
     "play_event",
@@ -154,49 +160,65 @@
     "StartDisabled",
     "Start disabled",
     "0",
-    "boolean"
+    "boolean",
+    "",
+    "Not confirmed to have an effect on the sound in Season 3."
    ],
    [
     "priority",
     "Priority",
     "0",
-    "integer"
+    "integer",
+    "",
+    "The highest priority wins. At the same priority the smaller volume sets the environment."
    ],
    [
     "fade_dist",
     "Fade distance",
     "0",
-    "real"
+    "real",
+    "",
+    "Distance outside the volume over which the sound fades. The game takes 2 s to fade in and 4 s to fade out."
    ],
    [
     "floor_skip",
     "Skip floor processing",
     "0",
-    "boolean"
+    "boolean",
+    "",
+    "Season 3 does not read this."
    ],
    [
     "floor_occlusion_base",
     "Floor occlusion base",
     "0",
-    "real"
+    "real",
+    "",
+    "Added when 1 floor is between the listener and the sound."
    ],
    [
     "floor_occlusion_incremental",
     "Floor occlusion increment",
     "0",
-    "real"
+    "real",
+    "",
+    "Added for each floor after the first."
    ],
    [
     "occlusion_adjustment",
     "Occlusion adjustment",
     "0",
-    "real"
+    "real",
+    "",
+    "Added when the listener and the sound are in different volumes."
    ],
    [
     "allow_delegate_occlusion",
     "Allow delegated occlusion",
     "0",
-    "boolean"
+    "boolean",
+    "",
+    "Season 3 does not read this."
    ]
   ],
   "floor": [
@@ -257,7 +279,8 @@
     "soundscape"
    ],
    "requireMessage": "Enter the native soundscape name",
-   "unlimitedRadius": -1
+   "unlimitedRadius": -1,
+   "note": "Season 3 keeps this entity but plays no sound from it. Use a soundscape volume to hear the sound in the game."
   },
   {
    "classname": "env_soundscape_proxy",
@@ -270,7 +293,8 @@
     "MainSoundscapeName"
    ],
    "requireMessage": "Enter the main soundscape target name",
-   "unlimitedRadius": -1
+   "unlimitedRadius": -1,
+   "note": "Season 3 keeps this entity but plays no sound from it. Use a soundscape volume to hear the sound in the game."
   },
   {
    "classname": "env_soundscape_triggerable",
@@ -283,7 +307,8 @@
     "soundscape"
    ],
    "requireMessage": "Enter the native soundscape name",
-   "unlimitedRadius": -1
+   "unlimitedRadius": -1,
+   "note": "Season 3 keeps this entity but plays no sound from it. Use a soundscape volume to hear the sound in the game."
   },
   {
    "classname": "trigger_soundscape",

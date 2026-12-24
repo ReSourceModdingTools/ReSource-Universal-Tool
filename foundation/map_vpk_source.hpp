@@ -9,6 +9,8 @@ namespace rsr::map
 {
 std::filesystem::path normalize_game_install(std::filesystem::path root);
 std::filesystem::path environment_game_folder();
+// The same folder for code that asks every frame: the settings are read again only after their file changed.
+std::filesystem::path watched_game_folder();
 std::string game_folder_missing_text(); // what to tell the user when there is none
 // Respawn map VPK naming (R5): <language><context>_<map>.bsp.pak000_dir.vpk holds the directory tree and
 // <context>_<map>.bsp.pak000_<NNN>.vpk the data archives. Map directories ship under the base language only;

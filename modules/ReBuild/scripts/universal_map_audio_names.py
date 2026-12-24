@@ -34,6 +34,7 @@ import zlib
 from pathlib import Path
 
 from universal_map_audio_point import FIELD_ROLES
+import universal_mod_rpak_only as rpak_only
 
 PAIR = re.compile(rb'"([^"\r\n]*)"[ \t]+"([^"\r\n]*)"')
 BLOCK = re.compile(rb'\{[^{}]*\}')
@@ -355,6 +356,21 @@ def repair_mod(mod, native, banks, install_root, *, apply=False, backup=None):
             # Only archives that received a rewritten member change on disk.
             for path in modified:
                 writes[path] = bytes(archives[path])
+    for pak, name, offset, size in rpak_only.packed_files(mod):
+        if not name.lower().endswith('.ent'):
+            continue
+        data = rpak_only.read_payload(pak, offset, size)
+        new, changes, problems = canon.partition(data)
+        member = str(pak.relative_to(mod)) + ':' + name
+        report['problems'] += [dict(file=member, **p) for p in problems]
+        if not changes:
+            continue
+        if len(new) != size:
+            raise ValueError('Canonical spelling changes the size of ' + member + '; rebuild the map package')
+        blob = bytearray(writes.get(pak) or pak.read_bytes())
+        blob[offset : offset + size] = new
+        writes[pak] = bytes(blob)
+        report['files'].append(dict(file=member, changes=changes))
     report['changed_files'] = sorted(str(p.relative_to(mod)) for p in writes)
     if not apply or not writes:
         return report

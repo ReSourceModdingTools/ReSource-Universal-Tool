@@ -1,6 +1,18 @@
 {
   "schema": "resource-entity-previews-v1",
   "meaning": "How the viewport draws entities from their own keys. known_by: keys that only 1 engine class reads, so every entity class built on it is found in the installed game's key tables without listing its name.",
+  "type_colors_meaning": "Editor color and name of an entity type, for markers, volumes and links. The first row that fits a class is used. kinds: class_kinds of entity-rules.json. source: classes the editor finds by what they do (audio, effect, navigation). fill: opacity of the faces of a volume.",
+  "type_colors": [
+    {"label": "Sound", "color": [0.78, 0.61, 1.0], "source": "audio", "fill": 0.08},
+    {"label": "NPC", "color": [1.0, 0.18, 0.53], "kinds": ["npc"]},
+    {"label": "Navigation", "color": [0.31, 0.53, 1.0], "source": "navigation", "kinds": ["cover_node", "node_link", "ai_marker"]},
+    {"label": "Zipline", "color": [1.0, 0.92, 0.1], "kinds": ["zipline"]},
+    {"label": "Effect", "color": [0.2, 0.85, 0.94], "source": "effect", "kinds": ["particle_system", "fx_sprite", "fx_entity"]},
+    {"label": "Light", "color": [0.96, 0.94, 0.86], "kinds": ["sun_light", "local_light", "lighting"]},
+    {"label": "Spawn", "color": [0.62, 0.9, 0.2], "kinds": ["player_start", "human_spawn", "spawn_point", "player_spawn"]},
+    {"label": "Trigger", "color": [1.0, 0.6, 0.15], "kinds": ["trigger"], "fill": 0.1},
+    {"label": "Volume", "color": [1.0, 0.6, 0.15], "kinds": ["trigger_volume"], "fill": 0.06}
+  ],
   "beams": [
     {
       "known_by": ["LaserTarget", "EndSprite"],
@@ -12,6 +24,22 @@
       "texture": "engine/point_spotlight_beam.vmt", "width_key": "SpotlightWidth", "width_default": 10, "width_limit": 102.3,
       "length_key": "SpotlightLength", "length_default": 500,
       "evidence": "point_spotlight. Material, defaults and limit as CPointSpotlight spawns them. The game also stops the beam at the first surface."
+    }
+  ],
+  "sprites_meaning": "Every sprite material the game loads for an entity. The map package carries them: a sprite material the game cannot find has 0 frames, and drawing a beam with it divides by its frame count. keys: entity keys that name one. materials: names fixed in the game.",
+  "sprites": [
+    {
+      "known_by": ["LaserTarget", "EndSprite"], "keys": ["texture", "EndSprite"],
+      "evidence": "env_laser. Keys texture and EndSprite."
+    },
+    {
+      "known_by": ["LightningStart", "LightningEnd"], "keys": ["texture"],
+      "evidence": "env_beam. Loaded when it spawns."
+    },
+    {
+      "known_by": ["SpotlightLength", "SpotlightWidth"],
+      "materials": ["engine/point_spotlight_beam.vmt", "sprites/light_glow03.vmt"],
+      "evidence": "point_spotlight. Always loaded. No key changes them."
     }
   ],
   "sprites_meaning": "Every sprite material the game loads for an entity. The map package carries them: a sprite material the game cannot find has 0 frames, and drawing a beam with it divides by its frame count. keys: entity keys that name one. materials: names fixed in the game.",

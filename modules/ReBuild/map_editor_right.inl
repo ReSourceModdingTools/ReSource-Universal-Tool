@@ -55,23 +55,17 @@ void surface_panel(State &s)
     ImGui::TextUnformatted("Material");
     // Same inline picker as the terrain and decal panes (thumbnails, search), offering only world materials: brush
     // faces load through the world (_wldc) lookup. Picking applies at once when there is a face or selection;
-    // the path field below still takes typed names.
+    // the path under it still takes typed names.
     const bool chosen = tool_kit::material_picker("surface-material", "Choose material", s.material,
                                                   tool_kit::MaterialRole::World) &&
                         !busy && (face || !s.editor.selection().empty());
-    const float apply_w = ImGui::CalcTextSize("Apply").x + ImGui::GetStyle().FramePadding.x * 2;
-    ImGui::SetNextItemWidth(-(apply_w + gap));
-    ImGui::InputText("##material", &s.material);
-    if (ImGui::IsItemHovered())
-    {
-        if (!s.material_plan_error.empty())
-            ImGui::SetTooltip("%s", s.material_plan_error.c_str());
-        else if (!s.material_plan.requirements.empty())
-            ImGui::SetTooltip("%s", s.material_plan.requirements.front().asset_path.c_str());
-    }
-    ImGui::SameLine();
+    inspector_pickers::path_line("surface-material", s.material, "Type a material");
+    if (!s.material_plan_error.empty())
+        tool_kit::tip(s.material_plan_error.c_str());
+    else if (!s.material_plan.requirements.empty())
+        tool_kit::tip(s.material_plan.requirements.front().asset_path.c_str());
     ImGui::BeginDisabled(busy || (!face && s.editor.selection().empty()));
-    if (ImGui::Button("Apply", {apply_w, 0}) || chosen)
+    if (ImGui::Button("Apply", {-1, 0}) || chosen)
     {
         if (face)
         {
@@ -399,6 +393,10 @@ void terrain_panel(State &s)
     };
     tk::presets("terrain");
     terrain_tool_tiles(s);
+    if (s.sculpt_mode || s.authoring == AuthoringMode::TerrainPaint)
+        tool_guide(s);
+    else
+        terrain_tool_hint(s);
     if (s.authoring == AuthoringMode::TerrainPaint)
     {
         auto &p = s.terrain_paint;
@@ -478,7 +476,7 @@ void terrain_panel(State &s)
         default:
             break;
         }
-        if (tk::advanced("terrain-sculpt"))
+        if (tk::advanced("terrain-sculpt", "Brush shape"))
         {
             rsr::ui::prop_label("Falloff");
             int falloff = static_cast<int>(s.terrain_falloff);
@@ -525,6 +523,7 @@ void terrain_panel(State &s)
     const auto *mesh = selected_terrain(s);
     if (panel_ui::group("New tile"))
     {
+        tool_guide("terrain_tool.add_tile", "terrain_tool.add_tile");
         std::uint32_t cells = std::uint32_t(std::max(1, s.terrain_cells));
         if (tk::count("Size (cells)", "##tile-cells", cells, .25f, 4, 128, "Cells per side"))
             s.terrain_cells = int(cells);
@@ -593,7 +592,7 @@ void terrain_panel(State &s)
     }
     if (s.editor.selection().size() == 2 && panel_ui::group("Stitch tiles"))
     {
-        if (tk::advanced("terrain-stitch"))
+        if (tk::advanced("terrain-stitch", "Matching"))
         {
             tk::toggle("Match density", s.terrain_stitch.resample_boundaries,
                        "Join edges with different point spacing");
@@ -805,6 +804,7 @@ void water_authoring_panel(State &s)
     const double extent = tool_extent(s), step = std::max(1., double(s.grid));
     const bool selected = selected_water(s) != nullptr;
     tk::presets("water");
+    tool_guide(s);
     if (selected)
     {
         auto &w = s.water_edit;
@@ -830,7 +830,7 @@ void water_authoring_panel(State &s)
             w.bounds.maximum.y = center.y + length_y * .5;
             w.dirty = true;
         }
-        if (tk::advanced("water-edit"))
+        if (tk::advanced("water-edit", "Exact corners"))
         {
             if (tk::values("Minimum", "##water-min",
                            {{"X %.0f", &w.bounds.minimum.x, 1, -extent, extent},
@@ -853,7 +853,7 @@ void water_authoring_panel(State &s)
     double depth = s.water_bounds.maximum.z - s.water_bounds.minimum.z;
     if (tk::value("Depth (u)", "##water-depth", depth, step * .25, step, extent, "%.0f", "Depth of volumes you draw"))
         s.water_bounds.maximum.z = s.water_bounds.minimum.z + depth;
-    if (tk::advanced("water-new"))
+    if (tk::advanced("water-new", "Exact corners"))
     {
         tk::values("Minimum", "##water-new-min",
                    {{"X %.0f", &s.water_bounds.minimum.x, 1, -extent, extent},
@@ -881,6 +881,8 @@ void water_authoring_panel(State &s)
         ImGui::EndDisabled();
     }
 }
+bool audio_ranges(State &, MapAudioPanelState &, const AudioEntitySpec &, Vec3 ray, bool hovered, ImDrawList *, ImVec2 origin,
+                  ImVec2 size, ImU32 color, bool *hot); // map_audio_ranges.cpp
 bool audio_viewport(State &s, bool hovered, Vec3 ray, ImDrawList *draw, ImVec2 origin, ImVec2 size)
 {
     namespace tk = tool_kit;
@@ -953,6 +955,8 @@ bool audio_viewport(State &s, bool hovered, Vec3 ray, ImDrawList *draw, ImVec2 o
             }
         }
     }
+    if (shown && audio_ranges(s, a, *spec, ray, hovered && !hot, draw, origin, size, color, &hot))
+        apply();
     if (!a.placing)
         return hot;
     if (!ImGui::GetIO().WantTextInput && ImGui::IsKeyPressed(ImGuiKey_Escape))
@@ -1424,6 +1428,10 @@ void zipline_panel(State &s, bool can_edit)
             ImGui::PopID();
         }
     }
+    if (tk::material_picker("zipline-cable", "Cable material", z.draft.material, tk::MaterialRole::Any))
+        z.draft_dirty = true;
+    if (inspector_pickers::path_line("zipline-cable", z.draft.material, "Type a material"))
+        z.draft_dirty = true;
     double sag = zipline_sag(z.draft);
     const double span = length(z.draft.end - z.draft.start);
     if (tk::value("Sag (u)", "##zipline-sag", sag, step * .25, 0, std::max(step, span * .5), "%.0f",
@@ -1434,21 +1442,16 @@ void zipline_panel(State &s, bool can_edit)
     }
     if (tk::value("Speed", "##zipline-speed", z.draft.speed_scale, .01, .05, 10, "%.2fx", "Travel speed"))
         z.draft_dirty = true;
-    if (tk::advanced("zipline"))
+    if (tk::advanced("zipline-shape", "Cable"))
     {
-        if (tk::material_picker("zipline-cable", "Other cable", z.draft.material, tk::MaterialRole::Any))
-            z.draft_dirty = true;
         if (tk::value("Width", "##zipline-width", z.draft.width, .05, .1, 16, "%.1f", "Cable thickness"))
             z.draft_dirty = true;
         if (tk::value("Length scale", "##zipline-length", z.draft.length_scale, .01, .5, 2, "%.2fx",
                       "Cable length compared to the path. Above 1 the cable hangs when Sag is 0"))
             z.draft_dirty = true;
-        if (tk::count("Detach (u)", "##zipline-detach", z.draft.detach_distance, 1, 1, 4096,
-                      "Riders let go this close to the end"))
-            z.draft_dirty = true;
-        if (tk::count("End detach (u)", "##zipline-end-detach", z.draft.end_detach_distance, 1, 0, 4096,
-                      "Same for the end point. 0 uses Detach."))
-            z.draft_dirty = true;
+    }
+    if (tk::advanced("zipline-ride", "Ride"))
+    {
         if (tk::toggle("Vertical", z.draft.vertical, "Ride straight up or down"))
             z.draft_dirty = true;
         if (tk::toggle("Keep momentum", z.draft.preserve_velocity, "Riders keep their speed when they get on"))
@@ -1456,6 +1459,15 @@ void zipline_panel(State &s, bool can_edit)
         if (tk::toggle("Drop to bottom", z.draft.drop_to_bottom, "Riders slide to the low end"))
             z.draft_dirty = true;
         if (tk::toggle("Push off sideways", z.draft.push_off_direction_x, "Riders leave along the start's X axis"))
+            z.draft_dirty = true;
+    }
+    if (tk::advanced("zipline-ends", "Ends"))
+    {
+        if (tk::count("Detach (u)", "##zipline-detach", z.draft.detach_distance, 1, 1, 4096,
+                      "Riders let go this close to the end"))
+            z.draft_dirty = true;
+        if (tk::count("End detach (u)", "##zipline-end-detach", z.draft.end_detach_distance, 1, 0, 4096,
+                      "Same for the end point. 0 uses Detach."))
             z.draft_dirty = true;
         if (tk::values("Start", "##zipline-start",
                        {{"X %.0f", &z.draft.start.x, step * .25, -extent, extent},
@@ -1530,6 +1542,18 @@ void traversal_panel(State &s, bool can_edit, ID3D11Device *device)
     auto &z = s.zipline_panel;
     z.thumbnail = [device](const std::string &model, float shown) -> void * {
         return tool_kit::model_thumbnail(device, model, shown);
+    };
+    z.model_field = [&s, device](std::string &model) {
+        if (std::string picked; blend_paint::model_field(s, "gameplay-model", model, picked, device) && !picked.empty())
+        {
+            model = picked;
+            return true;
+        }
+        return inspector_pickers::path_line("gameplay-model", model, "Model of the preset");
+    };
+    z.value_field = [&s, device](const std::string &owner, const std::string &classname, const std::string &key,
+                                 std::string &value, bool &drawn) {
+        return inspector_pickers::value_field(s, owner, classname, key, value, device, drawn);
     };
     z.armed = z.armed && placing(s);
     auto action = draw_map_zipline_gameplay_panel(s.editor, z, s.camera.eye, can_edit);
@@ -1807,8 +1831,11 @@ void vegetation_fill_section(State &s)
         return studio_button(label, label, SI::None, style, active, width, nullptr, height);
     };
     ImGui::Spacing();
+    if (std::exchange(layout_rt.scatter_request, false)) // the tool rail's Scatter row
+        ImGui::SetScrollHereY(0);
     rsr::ui::section_title("Fill area");
     ImGui::PushID("vegetation-fill");
+    tool_guide("scatter");
     const auto view_target = [&] { return s.camera.eye + s.camera.forward() * 256; };
     if (!s.fill_centered)
     {
@@ -1876,7 +1903,7 @@ void vegetation_fill_section(State &s)
     if (!has_selection)
         ImGui::EndDisabled();
 
-    if (tk::advanced("vegetation-fill-advanced", "Fill advanced"))
+    if (tk::advanced("vegetation-fill-advanced", "Fit to the ground"))
     {
         edited |= tk::value("Footprint (u)", "##fill-footprint", s.fill_footprint, 1, 0, 65536,
                             s.fill_footprint > 0 ? "%.0f" : "Auto",
@@ -2187,6 +2214,7 @@ void authoring_panel(State &s, ID3D11Device *device, bool embedded = false)
         };
         static bool size_pending = false;
         tk::presets("decal");
+        tool_guide(s);
         if (tk::material_picker("decal-material", "Choose decal", s.decal.material, tk::MaterialRole::Decal))
             size_pending = true;
         // A depth pass material (e.g. kept from a preset) would place invisible decals: offer the visible ones.
@@ -2212,7 +2240,7 @@ void authoring_panel(State &s, ID3D11Device *device, bool embedded = false)
         tk::toggle("Repeat texture", s.decal.tile,
                    "On: a decal larger than its texture repeats the image. Off: the image spans the decal once.");
         tk::value("Rotation (deg)", "##decal-angle", s.decal.rotation_degrees, 1, -360, 360, "%.0f");
-        if (tk::advanced("decal"))
+        if (tk::advanced("decal", "Fit"))
         {
             tk::value("Surface offset (u)", "##decal-offset", s.decal.surface_offset, .01, 0,
                       std::max(1., double(s.grid)), "%.2f", "Lifts the decal off the surface to avoid flicker");
@@ -2228,6 +2256,7 @@ void authoring_panel(State &s, ID3D11Device *device, bool embedded = false)
         const double extent = tool_extent(s);
         auto &v = s.vegetation;
         tk::presets("vegetation");
+        tool_guide(s);
         tk::model_palette("vegetation-models", v.model_paths, v.model_weights, s.model_catalog, device);
         tk::value("Brush radius (u)", "##vegetation-radius", v.radius, std::max(.5, double(s.grid) * .25), 1,
                   extent * .5, "%.0f", "Drag in the viewport to paint. [ and ] resize the brush.");
@@ -2238,7 +2267,7 @@ void authoring_panel(State &s, ID3D11Device *device, bool embedded = false)
                   "Instances per 100 x 100 units. 0: the brush uses the per-stroke count, fill area fills to the spacing.");
         tk::range("Scale", "##vegetation-scale", v.min_scale, v.max_scale, .01, .001, 1000, "%.2fx",
                   "Random size range");
-        if (tk::advanced("vegetation"))
+        if (tk::advanced("vegetation", "Placement"))
         {
             tk::value("Max slope (deg)", "##vegetation-slope", v.max_slope_degrees, 1, 0, 89, "%.0f",
                       "Steeper surfaces stay empty");
@@ -2285,6 +2314,7 @@ void authoring_panel(State &s, ID3D11Device *device, bool embedded = false)
     {
         namespace tk = tool_kit;
         tk::presets("particles");
+        tool_guide(s);
         tk::effect_browser("particle-effects", s.particle.effect_name, effect_sources(s), device);
         tk::tip("Pick an effect, then click to place it.");
         tk::value("Scale", "##particle-scale", s.particle.scale, .01, .001, 1024, "%.2fx");
@@ -3270,8 +3300,8 @@ void studio_material(State &s, ID3D11Device *)
             std::string value = summary.material_mixed ? std::string{} : summary.material;
             if (tool_kit::material_picker("face-material", "##face-material", value, tool_kit::MaterialRole::World))
                 set_material(value);
-            ImGui::SetNextItemWidth(-1);
-            if (ImGui::InputTextWithHint("##material", "mixed", &value, ImGuiInputTextFlags_EnterReturnsTrue))
+            else if (inspector_pickers::path_line("face-material", value,
+                                                  summary.material_mixed ? "Mixed materials" : "No material"))
                 set_material(value);
             ImGui::EndDisabled();
             if (summary.material_mixed)
@@ -3283,8 +3313,7 @@ void studio_material(State &s, ID3D11Device *)
         else
         {
             tool_kit::material_picker("brush-material", "##brush-material", s.material, tool_kit::MaterialRole::World);
-            ImGui::SetNextItemWidth(-1);
-            ImGui::InputText("##material", &s.material);
+            inspector_pickers::path_line("brush-material", s.material, "Type a material");
             ImGui::TextDisabled("%s", s.material.empty() ? "No material for new brushes" : "Material for new brushes");
         }
         ImGui::EndGroup();
@@ -3327,14 +3356,11 @@ void studio_material(State &s, ID3D11Device *)
             }
             ImGui::EndPopup();
         }
-        if (ui::more_options("material-options", -1,
-                             ImGui::GetContentRegionAvail().x > studio_px(205) ? "Advanced  lightmap scale, flags"
-                                                                               : "Advanced"))
-        {
-            ImGui::SetNextItemWidth(-1);
-            ImGui::DragFloat("##lightmap", &s.effects.lightmap_scale, .1f, .1f, 128, "Lightmap scale %.1f");
+        label("Lightmap scale");
+        ImGui::SetNextItemWidth(-1);
+        ImGui::DragFloat("##lightmap", &s.effects.lightmap_scale, .1f, .1f, 128, "%.1f");
+        if (ui::more_options("material-options", -1, "Fit and flags")) // also the Surface tab
             surface_panel(s);
-        }
     }
 }
 #include "map_editor_prop_entities.inl"
@@ -3674,13 +3700,15 @@ bool model_size_rows(State &s, const std::vector<const Entity *> &picked)
     }
     return false;
 }
-// Class and size rows; true when an edit was applied this frame.
-bool draw(State &s)
+// Class and size rows, and for 1 model all its placement rows; true when an edit was applied this frame.
+bool draw(State &s, ID3D11Device *device)
 {
     const auto picked = selected_entities(s);
     bool edited = class_row(s, picked);
     if (!edited)
-        edited = model_size_rows(s, picked);
+        edited = picked.size() == 1 && model_entity(*picked.front())
+                     ? model_rows(s, picked.front(), *picked.front(), false, device)
+                     : model_size_rows(s, picked);
     if (!edited && std::none_of(picked.begin(), picked.end(), [](const Entity *e) { return model_entity(*e); }))
         brush_resize::inspector_fields(s); // brushes, brush entities and volumes: Width, Depth, Height
     return edited;
@@ -3688,8 +3716,9 @@ bool draw(State &s)
 } // namespace object_overview
 void studio_details(State &s, ID3D11Device *device)
 {
+    tool_kit::panel_device() = device; // panels below without a device parameter draw thumbnails too
     // Class, size and scale of every selection come first (one undo step per edit).
-    if (object_overview::draw(s))
+    if (object_overview::draw(s, device))
         return;
     if (s.editor.selection().size() != 1)
     {
@@ -3716,31 +3745,66 @@ void studio_details(State &s, ID3D11Device *device)
         return;
     if (const auto name = e->property("targetname"); !name.empty())
         ImGui::TextWrapped("%s", name.c_str());
-    const char *keys[] = {"origin", "angles", "model", "skin", "solid", "fadedist"};
-    const char *labels[] = {"Position", "Rotation", "Model", "Skin", "Solid", "Fade distance"};
     bool edited = false;
-    for (int i = 0; i < 6; ++i)
+    ImGui::PushID(std::to_string(id).c_str());
+    if (!object_overview::model_entity(*e)) // a model's position and rotation are drawn above
     {
-        auto value = e->property(keys[i]);
-        if (value.empty() && i > 1 && !e->property("classname").starts_with("prop_"))
-            continue;
-        const auto p = ImGui::GetCursorScreenPos();
-        float w = std::min(studio_px(108), ImGui::GetContentRegionAvail().x * .45f);
-        ImGui::Dummy({w, ui::met().control_h});
-        studio_text(p, w, ui::met().control_h, labels[i], ui::tok().dim);
-        ImGui::SameLine(0, 0);
-        ImGui::SetNextItemWidth(-1);
-        ImGui::PushID(i);
-        if (ImGui::InputText("##value", &value, ImGuiInputTextFlags_EnterReturnsTrue))
+        static constexpr const char *axes[] = {"X", "Y", "Z"}, *turns[] = {"P", "Y", "R"};
+        const std::tuple<const char *, const char *, std::span<const char *const>, const char *> rows[] = {
+            {"origin", "Position", axes, nullptr}, {"angles", "Rotation", turns, "Pitch, yaw and roll in degrees"}};
+        for (const auto &[key, label, letters, about] : rows)
         {
-            edited = s.editor.set_entity_property(id, keys[i], value);
+            Vec3 at{};
+            const auto text = e->property(key);
+            if (!text.empty() && !placement::read3(text, at))
+            {
+                // Not 3 numbers: shown as written so nothing is lost.
+                auto value = text;
+                inspector_label(label);
+                ImGui::SetNextItemWidth(-1);
+                ImGui::PushID(key);
+                if (ImGui::InputText("##value", &value, ImGuiInputTextFlags_EnterReturnsTrue))
+                    edited = prop_commit(s, *e, key, value);
+                ImGui::PopID();
+            }
+            else
+            {
+                double v[] = {at.x, at.y, at.z};
+                if (inspector_pickers::number_row(key, label, letters, v, 1, -std::numeric_limits<double>::max(),
+                                                  "%.2f", false, about, letters.data() == axes) >= 0)
+                    edited = prop_commit(s, *e, key, placement::text3({v[0], v[1], v[2]}));
+            }
             if (edited)
-                changed(s);
+                break;
+        }
+    }
+    constexpr std::pair<const char *, const char *> texts[] = {
+        {"model", "Model"}, {"skin", "Skin"}, {"solid", "Solid"}, {"fadedist", "Fade distance"}};
+    for (const auto &[key, label] : texts)
+    {
+        if (edited)
+            break;
+        const std::string_view name = key;
+        if ((name == "model" || name == "skin") && object_overview::model_entity(*e))
+            continue;
+        auto value = e->property(key);
+        if (value.empty() && !e->property("classname").starts_with("prop_"))
+            continue;
+        inspector_label(label);
+        ImGui::PushID(key);
+        bool picker = false;
+        edited = inspector_pickers::value_field(s, std::to_string(id), e->property("classname"), key, value, device,
+                                                picker);
+        if (!picker)
+        {
+            ImGui::SetNextItemWidth(-1);
+            edited = ImGui::InputText("##value", &value, ImGuiInputTextFlags_EnterReturnsTrue);
         }
         ImGui::PopID();
         if (edited)
-            break;
+            edited = prop_commit(s, *e, key, value);
     }
+    ImGui::PopID();
     if (!edited)
         edited = s3_editor::details(s, *e);
     if (!edited)
@@ -3766,6 +3830,7 @@ const char *tool_title(const State &s)
 // The active tool's settings, drawn inline wherever the tool was picked.
 void tool_body(State &s, ID3D11Device *device)
 {
+    tool_kit::panel_device() = device;
     auto &rt = layout_rt;
     if (rt.tool_tab == PropTab::Tool && !s.show_primitives && !s.show_displacements)
         rt.tool_tab = PropTab::Authoring;

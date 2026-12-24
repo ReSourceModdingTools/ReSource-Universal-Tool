@@ -3455,6 +3455,10 @@ Canvas::Canvas(ID3D11Device *d)
             check(d->CreatePixelShader(hb->GetBufferPointer(), hb->GetBufferSize(), nullptr, &highlight_ps),
                   "Create map selection highlight");
             add_editor_ps_reads(hb.Get());
+            compile(shader.data(), shader.size(), "ReSource map viewport", "volumefill", "ps_4_0", hb,
+                    "Compile map volume fill");
+            check(d->CreatePixelShader(hb->GetBufferPointer(), hb->GetBufferSize(), nullptr, &volume_fill_ps),
+                  "Create map volume fill");
             D3D11_BLEND_DESC hd{};
             auto &r = hd.RenderTarget[0];
             r.BlendEnable = TRUE;
@@ -3965,6 +3969,64 @@ map::ParticleViewFrame Canvas::effect_view(unsigned w, unsigned h, const Camera 
     view.near_plane = p[3];
     view.far_plane = far_plane;
     return view;
+}
+// After the scene, tested against its depth without writing any, so what a volume holds and stands behind stays visible.
+void Canvas::draw_volume_fills(const Geometry &geo)
+{
+    if (!volume_fill_ps || geo.volume_fills.empty())
+        return;
+    if (volume_fill_seen != geo.volume_fill_serial)
+    {
+        std::vector<Vertex> upload;
+        for (const auto &fill : geo.volume_fills)
+            for (const auto &p : fill.corners)
+            {
+                auto v = vertex(p, fill.color, fill.selected ? 1.f : 0.f);
+                v.weights[0] = fill.opacity;
+                upload.push_back(v);
+            }
+        volume_fill_count = 0;
+        volume_fill_seen = geo.volume_fill_serial;
+        if (upload.empty())
+            return;
+        if (!volume_fill_vertices || volume_fill_capacity < upload.size())
+        {
+            volume_fill_vertices.Reset();
+            volume_fill_capacity = 0;
+            D3D11_BUFFER_DESC d{};
+            d.ByteWidth = UINT(upload.size() * sizeof(Vertex));
+            d.Usage = D3D11_USAGE_DYNAMIC;
+            d.BindFlags = D3D11_BIND_VERTEX_BUFFER;
+            d.CPUAccessFlags = D3D11_CPU_ACCESS_WRITE;
+            check(device->CreateBuffer(&d, nullptr, &volume_fill_vertices), "Create map volume fill vertices");
+            volume_fill_capacity = upload.size();
+        }
+        D3D11_MAPPED_SUBRESOURCE m{};
+        check(context->Map(volume_fill_vertices.Get(), 0, D3D11_MAP_WRITE_DISCARD, 0, &m),
+              "Write map volume fill vertices");
+        std::memcpy(m.pData, upload.data(), upload.size() * sizeof(Vertex));
+        context->Unmap(volume_fill_vertices.Get(), 0);
+        volume_fill_count = upload.size();
+    }
+    if (!volume_fill_count)
+        return;
+    const UINT stride = sizeof(Vertex), offset = 0;
+    auto *vertices = volume_fill_vertices.Get();
+    context->IASetInputLayout(layout.Get());
+    context->IASetPrimitiveTopology(D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
+    context->IASetVertexBuffers(0, 1, &vertices, &stride, &offset);
+    context->VSSetShader(vs.Get(), nullptr, 0);
+    context->GSSetShader(nullptr, nullptr, 0);
+    context->PSSetShader(volume_fill_ps.Get(), nullptr, 0);
+    context->OMSetBlendState(highlight_blend.Get(), nullptr, 0xffffffff);
+    context->OMSetDepthStencilState(transparent_depth_state.Get(), 0);
+    context->RSSetState(decal_raster.Get());
+    context->Draw(UINT(volume_fill_count), 0);
+    context->RSSetState(raster.Get());
+    context->OMSetDepthStencilState(depth_state.Get(), 0);
+    context->OMSetBlendState(nullptr, nullptr, 0xffffffff);
+    context->PSSetShader(ps.Get(), nullptr, 0);
+    bind_world_streams();
 }
 void Canvas::step_placed_effects(const map::ParticleViewFrame &view, const Geometry &geo, Vec3 drag)
 {
@@ -5639,6 +5701,8 @@ auto Canvas::render(unsigned w, unsigned h, const Camera &cam, const Geometry &g
                     context->OMSetBlendState(nullptr, nullptr, 0xffffffff);
                     context->PSSetShader(ps.Get(), nullptr, 0);
                 }
+                if (!capture)
+                    draw_volume_fills(geo);
                 // Temporal AA resolve: after every scene pass (opaque, decal, transparent, props, water) and the
                 // selection tint, which stays in the scene so it is antialiased and reprojected with its surface.
                 // Editor lines (wireframe, outlines, markers) then draw unjittered on the resolved HDR image without a

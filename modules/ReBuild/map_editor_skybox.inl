@@ -820,28 +820,166 @@ void panel(State &s, ID3D11Device *device)
     const auto shown = s.geometry().sky_props.size();
     const float gap = ImGui::GetStyle().ItemSpacing.x,
                 half = std::max(1.f, (ImGui::GetContentRegionAvail().x - gap) / 2);
-    // Pick a sky: 1 click applies it (creating the sky camera when the map has none).
+    const auto frame = std::uint64_t(ImGui::GetFrameCount());
+    // Large live view of the hovered (else the selected, else the last shown) sky: drag to look around from the
+    // sky_camera.
+    static int looked = -1, hovered = -1;
+    static double yaw = 0, pitch = 0;
+    if (const int shown_preset = hovered >= 0 ? hovered : w.preset >= 0 ? w.preset : looked;
+        shown_preset >= 0 && shown_preset < int(w.presets.size()))
+    {
+        if (looked != shown_preset)
+            looked = shown_preset, yaw = 0, pitch = 0;
+        const float width = std::max(1.f, ImGui::GetContentRegionAvail().x);
+        // A 3:5 band out of the middle of the square view.
+        constexpr float band = 3.f / 5;
+        const ImVec2 size{width, width * band};
+        ImGui::InvisibleButton("sky look", size);
+        const ImVec2 lo = ImGui::GetItemRectMin(), hi = ImGui::GetItemRectMax();
+        if (ImGui::IsItemActive())
+        {
+            // The scene follows the pointer: 1 pixel turns the view by the field of view over the view width.
+            const auto delta = ImGui::GetIO().MouseDelta;
+            const double per_pixel = scene_thumbnail_field_of_view / double(width);
+            yaw = std::remainder(yaw + delta.x * per_pixel, 360.);
+            pitch = std::clamp(pitch + delta.y * per_pixel, -90., 90.);
+        }
+        const auto pixels = unsigned(std::lround(double(width) * ImGui::GetIO().DisplayFramebufferScale.x));
+        auto *view = sky_preset_view(device, w.presets[std::size_t(shown_preset)], yaw, pitch, pixels, frame);
+        auto *draw = ImGui::GetWindowDrawList();
+        if (view)
+            draw->AddImage(ImTextureRef(reinterpret_cast<ImTextureID>(view)), lo, hi, {0, (1 - band) / 2},
+                           {1, (1 + band) / 2});
+        else
+            draw->AddRectFilled(lo, hi, ImGui::GetColorU32(ImGuiCol_FrameBg));
+        // Chamfered corner, then the name and scale over a dark foot.
+        const auto &m = rsr::ui::met();
+        const float cut = m.space_m, foot = ImGui::GetTextLineHeight() + 2 * m.space_s;
+        draw->AddTriangleFilled({hi.x - cut, lo.y}, {hi.x, lo.y}, {hi.x, lo.y + cut},
+                                ImGui::GetColorU32(ImGuiCol_WindowBg));
+        const ImU32 shade = IM_COL32(0, 0, 0, 190), clear = IM_COL32(0, 0, 0, 0);
+        draw->AddRectFilledMultiColor({lo.x, std::max(lo.y, hi.y - 2 * foot)}, hi, clear, clear, shade, shade);
+        const auto &preset = w.presets[std::size_t(shown_preset)];
+        std::string scale;
+        for (const auto &[k, v] : preset.sky_camera)
+            if (k == "skyscale")
+                scale = "Scale 1:" + v;
+        const float text = hi.y - m.space_s - ImGui::GetTextLineHeight(),
+                    scale_x = hi.x - m.space_s - ImGui::CalcTextSize(scale.c_str()).x;
+        rsr::ui::push_font_semibold();
+        rsr::ui::text_fit(draw, {lo.x + m.space_s, text}, scale_x - m.space_s, IM_COL32_WHITE, preset.name.c_str());
+        rsr::ui::pop_font();
+        draw->AddText({scale_x, text}, IM_COL32(255, 255, 255, 205), scale.c_str());
+        if (ImGui::IsItemHovered())
+            ImGui::SetTooltip("Drag to look around");
+    }
+    ImGui::Spacing();
+    ImGui::BeginDisabled(!w.cameras);
+    // Toggles as checkboxes.
+    ImGui::Checkbox("Show as in game", &s.effects.projected_sky);
+    if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
+        ImGui::SetTooltip("Draw the sky scene %u times larger behind the map, as in game (%zu props drawn)", w.scale,
+                          shown);
+    ImGui::BeginDisabled(w.members.empty());
+    bool isolated = w.isolated;
+    if (ImGui::Checkbox("Show only the sky", &isolated))
+        isolate(s, isolated);
+    tip("Hide everything except the sky scene");
+    ImGui::EndDisabled();
+    ImGui::Checkbox("Place new models in sky", &w.place_in_sky);
+    tip("Models you place go into the sky scene at miniature size");
+    if (w.place_in_sky)
+    {
+        ImGui::SetNextItemWidth(-1);
+        ImGui::DragFloat("##world-size", &w.world_scale, .01f, .001f, 1000.f, "Size %.3gx",
+                         ImGuiSliderFlags_AlwaysClamp | ImGuiSliderFlags_Logarithmic);
+        tip("How large the model looks from the map");
+    }
+    ImGui::EndDisabled();
+    if (!w.presets.empty())
+        ImGui::TextDisabled("Click a sky to use it on this map.");
+    ImGui::Spacing();
+    if (w.cameras)
+    {
+        ImGui::Text("%zu %s", w.members.size(), w.members.size() == 1 ? "object" : "objects");
+        if (ImGui::IsItemHovered())
+        {
+            std::string t = source_text(w);
+            if (w.bsp_cells)
+                t += "\nBSP: " + std::to_string(w.bsp_cells) + " cells, " + std::to_string(w.bsp_sky_cells) + " sky, " +
+                     std::to_string(w.sky_ordinals.size()) + " sky props, " + std::to_string(w.bsp_sky_meshes) +
+                     " sky meshes";
+            if (!w.cells_note.empty())
+                t += "\n" + w.cells_note;
+            ImGui::SetTooltip("%s", t.c_str());
+        }
+        if (w.scale)
+        {
+            ImGui::SameLine();
+            ImGui::TextDisabled("Scale 1:%u", w.scale);
+            tip("The game draws the sky scene this many times larger");
+        }
+        if (w.cameras > 1)
+        {
+            ImGui::SameLine();
+            ImGui::TextColored(warn, "%zu sky cameras", w.cameras);
+            tip("The game uses 1; remove the extras");
+        }
+    }
+    // Actions side by side; a narrow pane stacks them so their text never spills.
+    float widest = 0;
+    for (const char *label : {"Add empty sky", "Go to sky", "Select sky"})
+        widest = std::max(widest, ImGui::CalcTextSize(label).x);
+    const bool pair = widest + 2 * ImGui::GetStyle().FramePadding.x <= half;
+    const float wide = pair ? half : -1;
+    if (!w.cameras)
+    {
+        if (pu::action("Add empty sky", pu::view, false, wide))
+            create_camera(s);
+        tip("Add a sky camera ahead of the view");
+    }
+    else
+    {
+        if (pu::action("Go to sky", pu::view, false, wide))
+            go_to(s);
+        tip("Frame the view on the sky scene");
+    }
+    if (pair)
+        ImGui::SameLine();
+    ImGui::BeginDisabled(!w.cameras || w.members.empty());
+    if (ImGui::Button("Select sky", {wide, 0}))
+        select(s);
+    tip("Select the sky scene");
+    ImGui::EndDisabled();
+    ImGui::Spacing();
+    rsr::ui::section_title("Skies from the installed maps", int(w.presets.size()));
     if (std::size_t done = 0, total = 0; map_sky_presets_progress(done, total))
         ImGui::TextDisabled("Reading the skies of installed maps, %zu of %zu", done, total);
     else if (w.presets.empty())
         ImGui::TextDisabled("No skies found");
+    static std::string search;
     if (!w.presets.empty())
+    {
+        tool_kit::search("##sky-search", search, "Search skies");
         tool_kit::tile_size_control();
+    }
     const float edge = tool_kit::tile_edge();
     const int columns = tool_kit::tile_columns(edge);
-    const auto frame = std::uint64_t(ImGui::GetFrameCount());
     // One caption band for the whole grid: every tile keeps the same image size.
     std::vector<std::string> captions;
     captions.reserve(w.presets.size());
     for (const auto &p : w.presets)
         captions.push_back(p.name);
     const int caption_lines = tool_kit::grid_caption_lines(captions, edge);
-    int hovered = -1;
+    hovered = -1;
+    int column = 0;
     for (int i = 0; i < int(w.presets.size()); ++i)
     {
         const auto &p = w.presets[std::size_t(i)];
+        if (!tool_kit::contains_ci(p.name, search))
+            continue;
         ImGui::PushID(i);
-        if (i % columns)
+        if (column++ % columns)
             ImGui::SameLine();
         // Thumbnail: the whole sky seen from its sky_camera toward the horizon, with its game materials. Only tiles
         // on screen ask for theirs, so visible skies load first and scrolled-away ones cost nothing.
@@ -874,104 +1012,8 @@ void panel(State &s, ID3D11Device *device)
         }
         ImGui::PopID();
     }
-    // Larger live view of the hovered (else the selected, else the last shown) sky: drag to look around from the
-    // sky_camera.
-    static int looked = -1;
-    static double yaw = 0, pitch = 0;
-    if (const int shown_preset = hovered >= 0 ? hovered : w.preset >= 0 ? w.preset : looked;
-        shown_preset >= 0 && shown_preset < int(w.presets.size()))
-    {
-        if (looked != shown_preset)
-            looked = shown_preset, yaw = 0, pitch = 0;
-        const float width = std::max(1.f, ImGui::GetContentRegionAvail().x);
-        const ImVec2 size{width, width};
-        ImGui::Spacing();
-        ImGui::InvisibleButton("sky look", size);
-        const ImVec2 lo = ImGui::GetItemRectMin(), hi = ImGui::GetItemRectMax();
-        if (ImGui::IsItemActive())
-        {
-            // The scene follows the pointer: 1 pixel turns the view by the field of view over the view width.
-            const auto delta = ImGui::GetIO().MouseDelta;
-            const double per_pixel = scene_thumbnail_field_of_view / double(width);
-            yaw = std::remainder(yaw + delta.x * per_pixel, 360.);
-            pitch = std::clamp(pitch + delta.y * per_pixel, -90., 90.);
-        }
-        const auto pixels = unsigned(std::lround(double(width) * ImGui::GetIO().DisplayFramebufferScale.x));
-        auto *view = sky_preset_view(device, w.presets[std::size_t(shown_preset)], yaw, pitch, pixels, frame);
-        auto *draw = ImGui::GetWindowDrawList();
-        if (view)
-            draw->AddImage(ImTextureRef(reinterpret_cast<ImTextureID>(view)), lo, hi);
-        else
-            draw->AddRectFilled(lo, hi, ImGui::GetColorU32(ImGuiCol_FrameBg));
-        if (ImGui::IsItemHovered())
-            ImGui::SetTooltip("%s\nDrag to look around", w.presets[std::size_t(shown_preset)].name.c_str());
-    }
-    ImGui::Spacing();
-    if (w.cameras)
-    {
-        ImGui::Text("%zu objects", w.members.size());
-        if (ImGui::IsItemHovered())
-        {
-            std::string t = source_text(w);
-            if (w.bsp_cells)
-                t += "\nBSP: " + std::to_string(w.bsp_cells) + " cells, " + std::to_string(w.bsp_sky_cells) + " sky, " +
-                     std::to_string(w.sky_ordinals.size()) + " sky props, " + std::to_string(w.bsp_sky_meshes) +
-                     " sky meshes";
-            if (!w.cells_note.empty())
-                t += "\n" + w.cells_note;
-            ImGui::SetTooltip("%s", t.c_str());
-        }
-        if (w.scale)
-        {
-            ImGui::SameLine();
-            ImGui::TextDisabled("Scale 1:%u", w.scale);
-            tip("The game draws the sky scene this many times larger");
-        }
-        if (w.cameras > 1)
-        {
-            ImGui::SameLine();
-            ImGui::TextColored(warn, "%zu sky cameras", w.cameras);
-            tip("The game uses 1; remove the extras");
-        }
-    }
-    else if (pu::action("Add empty sky", pu::view, false, -1))
-        create_camera(s);
-    if (!w.cameras)
-        tip("Add a sky camera ahead of the view");
-    ImGui::Spacing();
-    ImGui::BeginDisabled(!w.cameras);
-    // Actions: look at it, then select it.
-    if (pu::action("Go to sky", pu::view, false, half))
-        go_to(s);
-    tip("Frame the view on the sky scene");
-    ImGui::SameLine();
-    ImGui::BeginDisabled(w.members.empty());
-    if (ImGui::Button("Select sky", {half, 0}))
-        select(s);
-    tip("Select the sky scene");
-    ImGui::EndDisabled();
-    ImGui::Spacing();
-    // Toggles as checkboxes.
-    ImGui::Checkbox("Show as in game", &s.effects.projected_sky);
-    if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
-        ImGui::SetTooltip("Draw the sky scene %u times larger behind the map, as in game (%zu props drawn)", w.scale,
-                          shown);
-    ImGui::BeginDisabled(w.members.empty());
-    bool isolated = w.isolated;
-    if (ImGui::Checkbox("Show only the sky", &isolated))
-        isolate(s, isolated);
-    tip("Hide everything except the sky scene");
-    ImGui::EndDisabled();
-    ImGui::Checkbox("Place new models in sky", &w.place_in_sky);
-    tip("Models you place go into the sky scene at miniature size");
-    if (w.place_in_sky)
-    {
-        ImGui::SetNextItemWidth(-1);
-        ImGui::DragFloat("##world-size", &w.world_scale, .01f, .001f, 1000.f, "Size %.3gx",
-                         ImGuiSliderFlags_AlwaysClamp | ImGuiSliderFlags_Logarithmic);
-        tip("How large the model looks from the map");
-    }
-    ImGui::EndDisabled();
+    if (!w.presets.empty() && !column)
+        ImGui::TextDisabled("No sky has that name");
     if (pu::section("Save as sky", pu::view, false))
     {
         ImGui::SetNextItemWidth(-1);

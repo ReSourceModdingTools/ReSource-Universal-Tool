@@ -5,6 +5,7 @@
 #include <shobjidl.h>
 #include "modules/ReBuild/map_mod_package_panel.hpp"
 #include "modules/ReBuild/map_mod_package.hpp"
+#include "formats/map_compile_panel.hpp"
 #include "foundation/core.hpp"
 #include "imgui.h"
 #include <atomic>
@@ -116,6 +117,20 @@ void set_map_mod_package_candidate(const std::filesystem::path &path, std::strin
     s.candidate = path;
     s.map_name = std::string(map_name);
 }
+std::string map_mod_rpak_problem(const std::filesystem::path &mods_parent)
+{
+    try
+    {
+        return map::plugin_problem(
+            "This choice", map::RpakOnlyMapsPlugin::file,
+            map::map_mod_file_plugin(mods_parent, map_live_game_folder(map_live_test_settings())));
+    }
+    catch (const std::exception &e)
+    {
+        return std::string(map::RpakOnlyMapsPlugin::label) +
+               " cannot be used because the plugins of the game could not be checked: " + e.what();
+    }
+}
 bool start_map_mod_package()
 {
     auto &s = state();
@@ -131,8 +146,10 @@ bool start_map_mod_package()
     }
     map::MapModPackageOptions options;
     options.archive_map = s.settings.archive_map;
+    options.file_store = s.settings.file_store;
     options.candidate_directory = s.candidate;
     options.destination_parent = s.candidate.parent_path();
+    options.game_folder = map_live_game_folder(map_live_test_settings());
     options.mod_folder = s.map_name + "_mod";
     options.map_name = s.map_name;
     options.map_version = s.settings.version;

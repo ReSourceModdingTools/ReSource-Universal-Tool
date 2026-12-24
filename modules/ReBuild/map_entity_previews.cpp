@@ -1,6 +1,9 @@
 #include "modules/ReBuild/map_entity_previews.hpp"
+#include "formats/map_audio_entities.hpp"
 #include "foundation/rb_entity_schema_s3.hpp"
 #include "foundation/rb_profile.hpp"
+#include "modules/ReBuild/map_ai_graph_entities.hpp"
+#include "modules/ReBuild/map_particle_viewport.hpp"
 #include <algorithm>
 #include <cmath>
 #include <cstdlib>
@@ -76,6 +79,7 @@ struct Profile
     std::vector<Rule<Beam>> beams;
     std::vector<Rule<LightKeys>> lights;
     std::vector<Rule<WindKeys>> winds;
+    std::vector<TypeStyle> types;
     std::vector<Rule<SpriteKeys>> sprites;
     std::vector<unsigned> rope_nodes;
     std::array<double, 2> subdivision{};
@@ -129,6 +133,10 @@ const Profile &profile()
                             color(row, "color"),
                             color(row, "gust_color")};
         });
+        if (const auto *rows = rb_profile::member(root, "type_colors"); rows && rows->IsArray())
+            for (const auto &row : rows->GetArray())
+                p.types.push_back({text(row, "label"), color(row, "color"), rb_profile::real(row, "fill", 0),
+                                   text(row, "source"), rb_profile::strings(rb_profile::member(&row, "kinds"))});
         rules(root, "sprites", p.sprites, [&](const rapidjson::Value &row) {
             return SpriteKeys{rb_profile::strings(rb_profile::member(&row, "keys")),
                               rb_profile::strings(rb_profile::member(&row, "materials"))};
@@ -269,6 +277,43 @@ double Beam::length(const Entity &e) const
 {
     const auto v = number(e, length_key, length_default);
     return v > 0 ? v : length_default;
+}
+const TypeStyle *type_style(std::string_view classname)
+{
+    static std::mutex mutex;
+    static std::map<const void *, std::map<std::string, const TypeStyle *>> cache; // per installed key tables
+    const auto *tables = rb_entity_schema_s3().data();
+    auto name = folded(classname);
+    {
+        std::lock_guard lock(mutex);
+        const auto &classes = cache[tables];
+        if (const auto known = classes.find(name); known != classes.end())
+            return known->second;
+    }
+    const auto from = [&](std::string_view source) {
+        return source == "audio"        ? find_audio_entity(name) != nullptr
+               : source == "effect"     ? placed_effect_class(name)
+               : source == "navigation" ? ai_graph_point_profile(name) != nullptr
+                                        : false;
+    };
+    const TypeStyle *found = nullptr;
+    for (const auto &type : profile().types)
+        if (from(type.source) || std::any_of(type.kinds.begin(), type.kinds.end(),
+                                             [&](const std::string &kind) { return rb_class_is_s3(kind, name); }))
+        {
+            found = &type;
+            break;
+        }
+    std::lock_guard lock(mutex);
+    return cache[tables].emplace(std::move(name), found).first->second;
+}
+const TypeStyle *type_style_of(std::string_view source_or_kind)
+{
+    for (const auto &type : profile().types)
+        if (type.source == source_or_kind ||
+            std::find(type.kinds.begin(), type.kinds.end(), source_or_kind) != type.kinds.end())
+            return &type;
+    return nullptr;
 }
 const Beam *beam(std::string_view classname)
 {

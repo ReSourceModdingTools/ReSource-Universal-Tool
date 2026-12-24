@@ -15,6 +15,7 @@
 #include "foundation/universal.hpp"
 #include "formats/map_editor.hpp"
 #include "modules/ReBuild/map_mod_package_panel.hpp"
+#include "foundation/map_mod_rpak_only.hpp"
 #include "formats/map_bsp_job.hpp"
 #include "formats/map_baked_lighting.hpp"
 #include "modules/ReBuild/map_baked_cache.hpp"
@@ -259,9 +260,7 @@ void begin(State &s, const std::filesystem::path &source_map_path)
         s.error = "Choose fewer workers or less memory";
         return;
     }
-    auto chosen = set.output.empty() ? source_map_path.parent_path() : set.output;
-    if (chosen.empty())
-        chosen = unsaved_build_folder();
+    const auto chosen = map_build_parent(source_map_path);
     if (chosen.empty())
     {
         s.error = "Choose an output folder";
@@ -278,6 +277,10 @@ void begin(State &s, const std::filesystem::path &source_map_path)
     // A folder that is something else keeps its files: the build takes the first free numbered name.
     if (map::bsp::previous_build(parent, name))
         parent = parent.parent_path();
+    // Refused before the map is built, not after it.
+    if (set.make_mod && map_mod_package_settings().file_store == map::MapFileStore::rpak)
+        if (s.error = map_mod_rpak_problem(parent); !s.error.empty())
+            return;
     std::filesystem::path output;
     for (unsigned n = 1;; ++n)
     {
@@ -935,6 +938,12 @@ MapBuildSettings &map_build_settings()
 bool map_build_preview_available()
 {
     return bool(ensure().preview_callback);
+}
+std::filesystem::path map_build_parent(const std::filesystem::path &source_map_path)
+{
+    const auto &set = map_build_settings();
+    const auto chosen = set.output.empty() ? source_map_path.parent_path() : set.output;
+    return chosen.empty() ? unsaved_build_folder() : chosen;
 }
 std::string map_build_default_name(const std::filesystem::path &source_map_path)
 {

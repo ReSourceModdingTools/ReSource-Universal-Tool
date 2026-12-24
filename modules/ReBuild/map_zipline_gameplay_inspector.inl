@@ -1,5 +1,5 @@
 // Included inside the gameplay UI anonymous namespace.
-bool gameplay_fields(Editor &editor, ZiplineGameplayState &d)
+bool gameplay_fields(Editor &editor, ZiplineGameplayState &d, const MapZiplinePanelState &host)
 {
     if (editor.selection().empty() || !ImGui::TreeNode("Selected entity keyvalues"))
         return false;
@@ -61,9 +61,22 @@ bool gameplay_fields(Editor &editor, ZiplineGameplayState &d)
             ImGui::TextWrapped("Repeated output. Use the entity output editor.");
             continue;
         }
-        ImGui::SetNextItemWidth(-1);
-        ImGui::InputText("##value", d.edit_value.data(), d.edit_value.size());
-        const bool apply = ImGui::Button("Set value", {-1, 0});
+        bool picker = false, picked = false;
+        std::string typed = d.edit_value.data();
+        if (host.value_field)
+            picked = host.value_field("gameplay-" + std::to_string(id), cls, key, typed, picker);
+        if (!picker)
+        {
+            ImGui::SetNextItemWidth(-1);
+            ImGui::InputText("##value", d.edit_value.data(), d.edit_value.size());
+        }
+        else if (picked)
+        {
+            d.edit_value.fill(0);
+            std::copy_n(typed.begin(), std::min(typed.size(), d.edit_value.size() - 1), d.edit_value.begin());
+        }
+        // A picker applies its choice at once; text waits for the button.
+        const bool apply = picker ? picked : ImGui::Button("Set value", {-1, 0});
         const bool remove = ImGui::Button("Remove key", {-1, 0});
         if (!apply && !remove)
             continue;

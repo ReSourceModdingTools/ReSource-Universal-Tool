@@ -1,5 +1,5 @@
 #pragma once
-#include "formats/rb_audio_zones_scripts.hpp"
+#include "formats/map_audio_library.hpp"
 #include "formats/map_document.hpp"
 #include "formats/audio.hpp"
 #include "foundation/map_audio_script.hpp"
@@ -7,6 +7,7 @@
 #include <map>
 #include <optional>
 #include <span>
+#include <unordered_map>
 namespace rsr::map
 {
 enum class AudioFieldKind
@@ -22,6 +23,10 @@ struct AudioField
 {
     std::string_view key, label, initial;
     AudioFieldKind kind;
+    // Game list the value is picked from: "environment", "soundscape" or none.
+    std::string_view source{};
+    // What the game does with the value, shown under the field.
+    std::string_view note{};
 };
 // Roles of the classes in foundation/profiles/rebuild/audio-entities.json.
 enum class AudioRole
@@ -41,6 +46,7 @@ struct AudioEntitySpec
     std::span<const std::string_view> event_keys, require_any;
     std::string_view require_message;
     std::optional<double> unlimited_radius;
+    std::string_view note{}; // what the game does with the class when that is not obvious
 };
 // Property keys shared by the audio classes (native identity, floor-to-volume link).
 struct AudioKeys
@@ -145,6 +151,19 @@ struct MapAudioPanelState
     AudioEventCatalog catalog;
     bool catalog_started{};
     std::string browse_key, browse_filter;
+    int browse_source{}, browse_repeat{}; // sound events or soundscapes; every event, loops or one shot
+    std::filesystem::path game_folder; // the game the lists below were read from
+    std::uint64_t reads{};             // counts finished reads of those lists
+    // Soundscapes and environments of the installed game (zones.folder overrides where they are read).
+    std::future<audio_zones::Library> library_job;
+    audio_zones::Library library;
+    bool library_started{};
+    // How each event of the installed banks plays, by sound id.
+    using Playback = std::unordered_map<std::uint64_t, MilesEventPlayback>;
+    std::future<std::pair<Playback, std::vector<std::string>>> playback_job;
+    Playback playback;
+    std::vector<std::string> playback_errors;
+    bool playback_started{};
 };
 enum class MapAudioAction
 {
@@ -153,6 +172,10 @@ enum class MapAudioAction
     Changed
 };
 MapAudioAction draw_map_audio_panel(Editor &, MapAudioPanelState &, Vec3, bool can_edit = true);
+// Play behavior of an event in the installed banks; null while they are read or when no bank has it.
+const MilesEventPlayback *audio_event_playback(const MapAudioPanelState &, std::string_view event);
+// Reads the installed soundscapes and environments again, from zones.folder when it is set.
+void read_audio_library(MapAudioPanelState &);
 bool draw_audio_zones(Editor &, MapAudioPanelState &, bool can_edit);
 void test_map_audio_compile();
 }

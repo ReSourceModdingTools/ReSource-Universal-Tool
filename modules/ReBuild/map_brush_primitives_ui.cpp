@@ -1,6 +1,7 @@
 #include <limits>
 #include "modules/ReBuild/map_brush_primitives_ui.hpp"
 #include "imgui.h"
+#include "modules/ReBuild/map_number_fields.hpp"
 #include "misc/cpp/imgui_stdlib.h"
 namespace rsr::map
 {

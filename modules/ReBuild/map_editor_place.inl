@@ -150,6 +150,10 @@ void place_page(State &s, int page)
     s.authoring_page = page;
     focus_prop_tab(s, PropTab::Authoring);
 }
+void place_traversal(State &s)
+{
+    place_page(s, traversal_page);
+}
 // Place category that hosts the Models pane (index into draw_place_panel's categories).
 constexpr int props_category = 2;
 // Defined in map_editor_tutorial_create.inl (another translation unit of this namespace).
@@ -277,6 +281,16 @@ void draw_place_panel(State &s, ID3D11Device *device)
     };
     auto &rt = layout_rt;
     int before = rt.place_category;
+    // A tool rail click ends the tool in use and opens its own category and card.
+    const auto ask = std::exchange(rt.place_request, {});
+    if (ask.category)
+    {
+        for (int i = 0; i < int(std::size(categories)); ++i)
+            if (std::string_view(categories[i].tooltip) == ask.category)
+                rt.place_category = i;
+        activate_authoring(s, AuthoringMode::None);
+        rt.tool_tab = PropTab::Authoring;
+    }
     if (rsr::ui::tutorial::g_live)
     {
         for (int i = 0; i < int(std::size(categories)); ++i)
@@ -303,7 +317,8 @@ void draw_place_panel(State &s, ID3D11Device *device)
                                             "Sculpted ground",
                                             "Paint and blend materials on terrain"};
     static_assert(std::size(hints) == std::size(categories));
-    studio_rail("categories", categories, glyphs, int(std::size(categories)), rt.place_category, hints);
+    if (!tool_rail_shown())
+        studio_rail("categories", categories, glyphs, int(std::size(categories)), rt.place_category, hints);
     // --ui-capture ReBuild: RUT_CAPTURE_PLACE=<category name> opens that Place category once, the same as its rail
     // button (case-insensitive match on the category names above).
     static bool capture_checked = false;
@@ -375,21 +390,53 @@ void draw_place_panel(State &s, ID3D11Device *device)
     {
         prior.held = false;
         const bool armed = s.authoring != AuthoringMode::None || s.sculpt_mode || s.material_paint_mode ||
-                           rt.tool_tab == PropTab::Triggers || rt.tool_tab == PropTab::NavMesh;
+                           rt.tool_tab == PropTab::Triggers || rt.tool_tab == PropTab::NavMesh ||
+                           (rt.tool_tab == PropTab::Authoring && s.authoring_page);
         rt.place_open = armed ? -2 : -1;
     }
-    if (before != rt.place_category)
+    if (before != rt.place_category || ask.category)
     {
         rt.place_filter[0] = 0;
+        if (ask.category)
+            prior.held = false; // already ended above
         restore();
         rt.place_open = -1;
         for (std::size_t i = 0; i < std::size(actions); ++i)
-            if (actions[i].group == rt.place_category && actions[i].primary)
+            if (actions[i].group == rt.place_category &&
+                (ask.tool ? actions[i].label == std::string_view(ask.tool) : actions[i].primary))
             {
                 use(i);
                 break;
             }
     }
+    // A tool armed elsewhere moves the pane to its own category and card, so no other category's list stays under it.
+    const RailTool *home = tool_rail_armed(s);
+    if (rt.place_open == -2 && home)
+    {
+        if (!prior.held)
+        {
+            prior = {};
+            prior.held = true; // leaving the pane returns to Select
+            prior.tab = PropTab::Authoring;
+        }
+        if (home->category && home->tool)
+            for (std::size_t i = 0; i < std::size(actions); ++i)
+                if (actions[i].label == std::string_view(home->tool) &&
+                    categories[actions[i].group].tooltip == std::string_view(home->category))
+                {
+                    rt.place_category = actions[i].group;
+                    rt.place_filter[0] = 0;
+                    rt.place_open = int(i);
+                    shown_tool = armed_tool();
+                    break;
+                }
+    }
+    rt.place_category_name = categories[rt.place_category].tooltip;
+    // A rail row that is 1 tool of a larger category (Vegetation, Sound) or has no category (Paths) fills the pane.
+    const bool alone = tool_rail_shown() && home && !home->main &&
+                       (rt.place_open == -2 ? !home->category
+                                            : rt.place_open >= 0 && home->tool &&
+                                                  actions[rt.place_open].label == std::string_view(home->tool));
     // Settings come first (search, the open tool, the Models pane's placement settings), then what is picked from, all
     // in 1 scrolling region (scroll_pane): the pane has exactly 1 vertical scrollbar at any height.
     auto head = [&] {
@@ -419,17 +466,25 @@ void draw_place_panel(State &s, ID3D11Device *device)
                 }
         ImGui::PopStyleVar();
     };
+    // The card lists are drawn tight; what opens inside them keeps the pane's own spacing.
+    const ImVec2 spacing = ImGui::GetStyle().ItemSpacing;
     auto settings = [&] {
-        ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImGui::GetStyle().ItemSpacing);
+        ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, spacing);
         ImGui::Indent(studio_px(8));
         tool_body(s, device);
         // Controls inside the open card switch its tool themselves.
         shown_tool = armed_tool();
         ImGui::Unindent(studio_px(8));
         ImGui::PopStyleVar();
-        ImGui::Separator();
+        if (!alone)
+            ImGui::Separator();
     };
     auto pinned = [&] {
+        if (alone)
+        {
+            settings();
+            return;
+        }
         head();
         if (rt.place_open == -2)
         {
@@ -458,12 +513,14 @@ void draw_place_panel(State &s, ID3D11Device *device)
         if (rt.place_category == props_category)
         {
             // The Models pane's source, type, size and model settings; its grid is the pick list below.
-            ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImGui::GetStyle().ItemSpacing);
+            ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, spacing);
             model_browser_settings(s, device);
             ImGui::PopStyleVar();
         }
     };
     auto picks = [&] {
+        if (alone)
+            return;
         ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, {0, studio_px(3)});
         int group = -1;
         // Props: the model grid is the point of the pane, so its other tools fold away above it. A search or an open
@@ -487,7 +544,7 @@ void draw_place_panel(State &s, ID3D11Device *device)
                 group = item.group;
                 if (before != rt.place_category)
                     ImGui::SetScrollY(0);
-                if (group != props_category)
+                if (group != props_category && (rt.card || !tool_rail_shown())) // the pane header names it
                 {
                     ui::push_font_title();
                     ImGui::TextUnformatted(cat.tooltip);
@@ -533,7 +590,7 @@ void draw_place_panel(State &s, ID3D11Device *device)
         if (rt.place_category == props_category)
         {
             // The model grid (or the map RPak pool): the same list as Content > Models.
-            ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImGui::GetStyle().ItemSpacing);
+            ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, spacing);
             model_browser_list(s, device);
             ImGui::PopStyleVar();
         }

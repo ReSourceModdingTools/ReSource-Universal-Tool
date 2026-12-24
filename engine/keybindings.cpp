@@ -307,13 +307,13 @@ void ensure_builtins()
     add("rebuild.edit.redo", "Redo", B, "rebuild.viewport", {"Ctrl+Y"}, map);
     add("rebuild.edit.delete", "Delete selection", B, "rebuild.viewport", {"X", "Delete"}, map);
     add("rebuild.edit.group", "Group brushes", B, "rebuild.viewport", {"Ctrl+G"}, map);
-    add("rebuild.edit.ungroup", "Ungroup brushes", B, "rebuild.viewport", {"Ctrl+Shift+G"}, map);
+    add("rebuild.edit.ungroup", "Ungroup brushes", B, "rebuild.viewport", {"Ctrl+U", "Ctrl+Shift+G"}, map);
     // tools
     add("rebuild.tool.select", "Select and drag tool", B, "rebuild.viewport", {"W"}, map);
     add("rebuild.tool.move", "Move tool (gizmo)", B, "rebuild.viewport", {"Q"}, map);
     add("rebuild.tool.rotate", "Rotate tool (gizmo)", B, "rebuild.viewport", {"Ctrl+R"}, map);
     add("rebuild.tool.scale", "Scale tool", B, "rebuild.viewport", {"S"}, map);
-    add("rebuild.tool.faces", "Face select tool", B, "rebuild.viewport.world", {"3", "Shift+F"}, map);
+    add("rebuild.tool.faces", "Face select tool", B, "rebuild.viewport.world", {"1", "Shift+F"}, map);
     add("rebuild.tool.paint", "Material paint tool", B, "rebuild.viewport", {"T"}, map);
     add("rebuild.tool.terrain", "Terrain brush tool", B, "rebuild.viewport", {"B"}, map);
     add("rebuild.view.quick_tools", "Quick tool selector", B, "rebuild.viewport", {},
@@ -332,13 +332,14 @@ void ensure_builtins()
     add("rebuild.terrain.smaller", "Smaller terrain brush", B, "rebuild.viewport", {"LeftBracket"}, map);
     add("rebuild.terrain.larger", "Larger terrain brush", B, "rebuild.viewport", {"RightBracket"}, map);
     // Blender-style editing: sub-element modes, modal move/rotate with axis and plane locks, transform clearing, hiding
-    add("rebuild.select_mode.vertex", "Vertex edit tool (brushes)", B, "rebuild.viewport.world", {"1"}, map);
+    add("rebuild.select_mode.vertex", "Vertex edit tool (brushes)", B, "rebuild.viewport.world", {"3"}, map);
     add("rebuild.select_mode.edge", "Edge edit tool (brushes)", B, "rebuild.viewport.world", {"2"}, map);
     // Tool strip tools (registry in modules/ReBuild/map_editor_tools.inl); world tools and terrain brushes share number keys by
     // workspace.
     add("rebuild.tool.clip", "Clip tool", B, "rebuild.viewport.world", {"Shift+X"}, map);
     add("rebuild.tool.decal", "Decal tool", B, "rebuild.viewport.world", {}, map);
     add("rebuild.tool.measure", "Measure tool", B, "rebuild.viewport", {}, map);
+    add("rebuild.tool.angle", "Angle tool", B, "rebuild.viewport", {}, map);
     add("rebuild.tool.sketch", "Sketch tool", B, "rebuild.viewport.world", {}, map);
     add("rebuild.tool.annotate", "Annotate tool", B, "rebuild.viewport.world", {}, map);
     add("rebuild.create.block", "Add block brush", B, "rebuild.viewport.world", {}, map);

@@ -364,7 +364,7 @@ RSR_TUTORIAL("rebuild.editor.select", "rebuild", "Selecting objects", "Pick 1 ob
     room_step(t, "Take the group apart",
               "Ungrouping leaves every brush where it is and only removes the link between them.")
         .target("rebuild.editor.viewport")
-        .action("Put the mouse over the view and press Ctrl+Shift+G.")
+        .action("Put the mouse over the view and press Ctrl+U.")
         .missing("The viewport is the large area in the middle of ReBuild.")
         .on_state("rebuild.editor.ungrouped")
         .request("rebuild.editor.edit", "ungroup");

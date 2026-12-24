@@ -62,7 +62,7 @@ std::vector<live::Root> testRoots(const fs::path &game, live::Config config)
     write(game / "mods/e/mod.vdf", "\"Mod\" { \"id\" \"broken");
     write(game / "extra/cfg/x.cfg", "x");
     config.roots = {"extra", "absent"};
-    auto roots = live::findRoots(game, config, note);
+    auto roots = live::findRoots(game, config.roots, note);
     check(roots.size() == 3 && roots[0].id == "Test.One" && roots[1].id == "Test.New" && roots[2].id == "extra",
           "enabled mods, then extra folders");
     check(logged("id of another mod") && logged("closing quote") && logged("absent does not exist"),

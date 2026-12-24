@@ -1,5 +1,6 @@
 #include "modules/ReBuild/map_face_surface_ui.hpp"
 #include "imgui.h"
+#include "modules/ReBuild/map_number_fields.hpp"
 namespace rsr::map
 {
 bool draw_face_surface_options(FaceSurfaceOptions &o, bool &changed)

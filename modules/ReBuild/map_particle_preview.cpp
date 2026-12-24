@@ -3,6 +3,7 @@
 #include "engine/map_asset_preview.hpp"
 #include "engine/scene_view.hpp"
 #include "imgui.h"
+#include "modules/ReBuild/map_number_fields.hpp"
 #include "engine/preview_canvas_input.hpp"
 #include <wrl/client.h>
 #include <algorithm>

@@ -63,9 +63,15 @@ bool draw_fx_entity(State &s, const Entity &e, ID3D11Device *device)
             ImGui::EndPopup();
         }
         const auto type = fx_fields::choose_type(declared, guid);
-        if (fx_fields::edit(type, text, stored != nullptr) && (stored ? text != *stored : !text.empty()))
+        // A key that names an effect, model, material or entity takes its picker.
+        bool picker = false;
+        bool edited = !guid && inspector_pickers::value_field(s, scope + "-" + std::to_string(index), kind, name, text,
+                                                              device, picker);
+        if (!picker)
+            edited = fx_fields::edit(type, text, stored != nullptr);
+        if (edited && (stored ? text != *stored : !text.empty()))
         {
-            if (guid && type == S3FieldType::String ? fx_fields::valid_guid(text) : fx_fields::valid(type, text))
+            if (picker || (guid && type == S3FieldType::String ? fx_fields::valid_guid(text) : fx_fields::valid(type, text)))
             {
                 key = name;
                 value = std::move(text);
@@ -77,12 +83,6 @@ bool draw_fx_entity(State &s, const Entity &e, ID3D11Device *device)
         ImGui::PopID();
         ImGui::PopID();
     };
-    for (std::size_t i = 0; i < e.properties.size(); ++i)
-    {
-        const auto &p = e.properties[i];
-        if (p.first != "classname")
-            field(p.first, &p.second, i);
-    }
     auto missing = [&](std::string_view name) {
         return std::none_of(e.properties.begin(), e.properties.end(), [&](const auto &p) { return p.first == name; });
     };
@@ -93,42 +93,23 @@ bool draw_fx_entity(State &s, const Entity &e, ID3D11Device *device)
     };
     if (particle)
     {
+        // The effect comes first: its live tile, unfolding into the effect browser.
+        for (std::size_t i = 0; i < e.properties.size(); ++i)
+            if (e.properties[i].first == effect_key)
+                field(effect_key, &e.properties[i].second, i);
         if (const auto *effect = lookup(effect_key))
             suggest(*effect);
-        if (ImGui::CollapsingHeader("Choose effect"))
-        {
-            refresh_authoring_catalog(s);
-            ImGui::SetNextItemWidth(-1);
-            ImGui::InputTextWithHint("##filter", "Search effect names", &s.effect_filter);
-            const auto &matches = authoring_matches(s.effect_catalog, s.effect_filter, s.effect_match_filter,
-                                                    s.effect_matches, s.effect_matches_dirty);
-            if (ImGui::BeginChild("effects", {0, ImGui::GetTextLineHeightWithSpacing() * 7}, true))
-            {
-                const auto current = e.property(effect_key);
-                ImGuiListClipper clip;
-                clip.Begin(static_cast<int>(matches.size()));
-                while (clip.Step())
-                    for (int i = clip.DisplayStart; i < clip.DisplayEnd; ++i)
-                    {
-                        const auto &name = s.effect_catalog[matches[i]];
-                        ImGui::PushID(i);
-                        if (ImGui::Selectable(name.c_str(), name == current) && name != current)
-                        {
-                            key = effect_key;
-                            value = name;
-                        }
-                        if (ImGui::IsItemHovered())
-                            ImGui::SetTooltip("%s", name.c_str());
-                        ImGui::PopID();
-                    }
-            }
-            ImGui::EndChild();
-        }
         if (ImGui::CollapsingHeader("EFCT preview"))
         {
             (void)0;
             draw_map_particle_preview(device, e.property(effect_key));
         }
+    }
+    for (std::size_t i = 0; i < e.properties.size(); ++i)
+    {
+        const auto &p = e.properties[i];
+        if (p.first != "classname" && !(particle && p.first == effect_key))
+            field(p.first, &p.second, i);
     }
     for (const auto &f : fields)
         if (!f.extra && f.name != effect_key)

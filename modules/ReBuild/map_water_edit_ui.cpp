@@ -1,6 +1,7 @@
 // Original existing-water inspector. No unsupported fluid runtime fields.
 #include "modules/ReBuild/map_water_edit_ui.hpp"
 #include "imgui.h"
+#include "modules/ReBuild/map_number_fields.hpp"
 #include "misc/cpp/imgui_stdlib.h"
 #include <cmath>
 #include <stdexcept>

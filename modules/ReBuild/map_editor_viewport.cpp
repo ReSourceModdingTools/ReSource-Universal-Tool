@@ -2,6 +2,8 @@
 #include "formats/map_scripts.hpp"
 #include "formats/map_world_rui.hpp"
 #include "map_ai_senses.hpp"
+#include <cctype>
+#include <cstdlib>
 
 namespace rsr
 {
@@ -19,11 +21,15 @@ namespace map_editor_detail
 
 #include "map_editor_tools.inl"
 
+#include "map_editor_tool_guides.inl"
+
 #include "map_editor_terrain_tiles.inl"
 
 #include "map_editor_asset_status.inl"
 
 #include "map_editor_viewport_hud.inl"
+
+#include "map_editor_context_menu.inl"
 
 #include "map_editor_annotations.inl"
 
@@ -53,6 +59,7 @@ void draw_marker_labels(const State &s, ImDrawList *draw, ImVec2 origin, ImVec2 
     {
         ImVec2 low, high;
         const std::string *text;
+        ImU32 edge; // color of the entity type, 0 without one
     };
     struct LayoutKey
     {
@@ -87,6 +94,8 @@ void draw_marker_labels(const State &s, ImDrawList *draw, ImVec2 origin, ImVec2 
         for (const auto &p : placed)
         {
             draw->AddRectFilled(p.low, p.high, ui::with_alpha(t.bg, .7f), pad);
+            if (p.edge)
+                draw->AddRect(p.low, p.high, p.edge, pad, 0, ui::met().scale);
             draw->AddText({p.low.x + pad, p.low.y + pad}, t.text, p.text->c_str());
         }
     };
@@ -157,7 +166,9 @@ void draw_marker_labels(const State &s, ImDrawList *draw, ImVec2 origin, ImVec2 
             continue;
         for (auto y = y0; y <= y1; ++y)
             std::fill_n(occupied.begin() + std::ptrdiff_t(y * grid_w + x0), x1 - x0 + 1, std::uint8_t(1));
-        placed.push_back({low, high, &labels[label.index].text});
+        const auto &color = labels[label.index].color;
+        placed.push_back({low, high, &labels[label.index].text,
+                          color ? ImGui::GetColorU32(ImVec4(float(color->x), float(color->y), float(color->z), 1)) : 0u});
     }
     paint();
 }
@@ -529,6 +540,7 @@ void viewport(State &s, ID3D11Device *device)
             s.effects.live_reflections = !s.effects.live_reflections;
     }
     edit_ops_input(s, hovered, origin, size);
+    const bool was_flying = s.flying;
     if (pointer_in_viewport && fly_held && s.drag_axis < 0)
         s.flying = true;
     if (s.flying && s.camera.custom)
@@ -540,6 +552,7 @@ void viewport(State &s, ID3D11Device *device)
     }
     if (!shortcut_down("fly.activate"))
         s.flying = false;
+    const bool context_tap = context_menu_tap(s, was_flying);
     map_shortcuts_set_context((hovered || s.flying) && !modal_owns_pointer(s), s.flying);
     if (s.flying)
     {
@@ -749,17 +762,14 @@ void viewport(State &s, ID3D11Device *device)
         const bool rotate = s.gizmo_mode == MapGizmoMode::Rotate;
         if ((rotate || !numerical || transformable) && project(s.camera, center, origin, size, base))
         {
-            const double extent = std::max(32., dot(center - s.camera.eye, s.camera.forward()) * .13);
             const Vec3 axes[] = {{1, 0, 0}, {0, 1, 0}, {0, 0, 1}};
             const auto sphere = rotate ? rotate_sphere_gizmo(s.camera, center, origin, size, draw, io.MousePos,
                                                              hovered && s.drag_axis < 0,
                                                              s.gizmo_transform_drag ? s.drag_axis : -1)
                                        : RotateSphereGizmo{};
-            auto arrow_view = rebuild_gizmo_view(s.camera, origin, size);
-            arrow_view.px = 1; // the object gizmo's arrows are in unscaled pixels, as before
             const auto arrows =
                 rotate ? GizmoMove{}
-                       : draw_move_handles(arrow_view, center, draw, io.MousePos, hovered && !resize_hot,
+                       : draw_move_handles(rebuild_gizmo_view(s.camera, origin, size), center, draw, io.MousePos, hovered && !resize_hot,
                                            s.gizmo_scale_all ? 6 : s.drag_axis,
                                            {.square_tips = s.gizmo_mode == MapGizmoMode::Scale,
                                             .uniform_handle = s.gizmo_mode == MapGizmoMode::Scale});
@@ -823,7 +833,7 @@ void viewport(State &s, ID3D11Device *device)
                     s.drag_axis = a;
                     s.drag_start = io.MousePos;
                     s.drag_direction = {end.x - base.x, end.y - base.y};
-                    s.drag_pixels = rotate ? sphere.radius_px : float(extent);
+                    s.drag_pixels = rotate ? sphere.radius_px : float(arrows.extent);
                     if (!numerical)
                         prepare_move_snap(s);
                     if (numerical)
@@ -913,24 +923,21 @@ void viewport(State &s, ID3D11Device *device)
     }
     if (ImGui::IsMouseClicked(ImGuiMouseButton_Left))
         s.viewport_click_route |= (hovered ? 64u : 0u) | (handle_hit ? 128u : 0u);
-    if (hovered && !s.face_mode && !s.sculpt_mode && !s.paint_mode && !s.material_paint_mode &&
-        s.authoring == AuthoringMode::None && !s.flying && s.drag_axis < 0 && !handle_hit && s.trigger_drag_axis < 0 &&
+    if (hovered && annotation_ui.hovered && !handle_hit && s.drag_axis < 0 &&
         ImGui::IsMouseClicked(ImGuiMouseButton_Left))
+    {
+        annotation_select(s, annotation_ui.hovered, false);
+        focus_prop_tab(s, PropTab::Notes);
+    }
+    else if (hovered && !s.face_mode && !s.sculpt_mode && !s.paint_mode && !s.material_paint_mode &&
+             s.authoring == AuthoringMode::None && !s.flying && s.drag_axis < 0 && !handle_hit &&
+             s.trigger_drag_axis < 0 && ImGui::IsMouseClicked(ImGuiMouseButton_Left))
     {
         s.viewport_click_route |= 256u;
         auto picked = pick();
-        const auto to_group = [&](PickResult &p) {
-            if (p.id && !shortcut_held("select.inside_group"))
-                for (const auto &group : s.editor.document().entities)
-                    if (is_editor_brush_group(group) &&
-                        std::any_of(group.brushes.begin(), group.brushes.end(),
-                                    [&](const auto &brush) { return brush.id == p.id; }))
-                    {
-                        p.id = group.id;
-                        p.face_index = std::numeric_limits<std::size_t>::max();
-                        break;
-                    }
-        };
+        if (!picked.id)
+            annotation_ui.selected = 0;
+        const auto to_group = [&](PickResult &p) { pick_group(s, p); };
         to_group(picked);
         const bool toggle = shortcut_held("select.toggle");
         // A repeat click on the selected object steps to the one behind it: at once, or on release when the press
@@ -1010,29 +1017,9 @@ void viewport(State &s, ID3D11Device *device)
     if (hovered && !io.WantTextInput && !s.flying && !fly_held && !owns_turn_keys(s))
     {
         if (shortcut_pressed("edit.group"))
-        {
-            finish_material_stroke(s);
-            std::string error;
-            if (group_selected_brushes(s.editor, "Brush group", error))
-            {
-                adopt_group_edit(s);
-                RSR_TUT_EVENT("rebuild.editor.grouped");
-            }
-            else
-                s.status = error;
-        }
+            group_selection(s);
         if (shortcut_pressed("edit.ungroup"))
-        {
-            finish_material_stroke(s);
-            std::string error;
-            if (ungroup_selected_brushes(s.editor, error))
-            {
-                adopt_group_edit(s);
-                RSR_TUT_EVENT("rebuild.editor.ungrouped");
-            }
-            else
-                s.status = error;
-        }
+            ungroup_selection(s);
         if (ImGui::IsKeyPressed(ImGuiKey_Escape, false))
         {
             const bool mode_active = escape_mode_active;
@@ -1058,9 +1045,7 @@ void viewport(State &s, ID3D11Device *device)
         }
         if (s.drag_axis < 0 && shortcut_pressed("edit.delete"))
         {
-            s.editor.erase_selection();
-            changed(s);
-            RSR_TUT_EVENT("rebuild.editor.deleted");
+            delete_selection(s);
         }
         if (s.drag_axis < 0 && shortcut_pressed("edit.undo"))
         {
@@ -1075,6 +1060,8 @@ void viewport(State &s, ID3D11Device *device)
             changed(s);
         }
     }
+    context_menu(s, context_tap && !annotation_context_open(s) ? std::optional<PickResult>(pick()) : std::nullopt);
+    annotation_context_menu(s);
     // Last, after every tool frame chose its cursor: the active tool's pointer over the bare viewport.
     tool_pointer(s, hovered && !fly_held && !s.flying && !handle_hit && s.drag_axis < 0);
     draw_viewport_hints(s, ImRect{origin, {origin.x + size.x, origin.y + size.y}});

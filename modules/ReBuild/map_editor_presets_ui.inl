@@ -85,7 +85,6 @@ void open(State &s, int kind /* = -1 */)
     s.trigger_preview = false;
     s.place = {};
     auto &p = s.presets;
-    p.pick_slot = -1;
     p.arm = false;
     if (kind >= 0)
     {
@@ -221,57 +220,16 @@ ID3D11ShaderResourceView *thumbnail(ID3D11Device *device, int slot, const std::s
                                ModelThumbnailPose::reference, {}, {}, 0, tool_kit::thumbnail_pixels(shown))
         .image;
 }
-void start_pick(State &s, int slot, int tier)
+// Building material slot: what it covers above the shared material picker, which opens beside the pane; accepts
+// browser drags.
+void material_slot(State &s, const char *id, const char *role, const char *choose, std::string &value)
 {
     auto &p = s.presets;
-    p.pick_slot = slot;
-    p.pick_tier = tier;
-    p.pick_start = slot == ModelSlot ? map_model_browser_selection() : s.material;
-    show_prop_tab(s, slot == ModelSlot ? PropTab::Models : PropTab::Material);
-}
-std::string *slot_value(Panel &p, int slot, int tier)
-{
-    auto &b = p.options.building;
-    if (slot == ModelSlot)
-        return tier >= 0 && size_t(tier) < b.tiers.size() ? &b.tiers[size_t(tier)].asset : nullptr;
-    return slot == FacadeSlot ? &b.facade : slot == BandSlot ? &b.band_material : &b.roof_material;
-}
-// Asset slot: thumbnail plus a button that picks from the model or material browser; accepts browser drags.
-void asset_slot(State &s, ID3D11Device *device, int slot, int tier, const char *role)
-{
-    auto &p = s.presets;
-    auto *value = slot_value(p, slot, tier);
-    if (!value)
-        return;
-    ImGui::PushID(slot * 65536 + tier + 1);
-    const float side = ImGui::GetFrameHeight() * 2;
-    ImGui::BeginGroup();
-    auto origin = ImGui::GetCursorScreenPos();
-    if (auto *image = thumbnail(device, slot, *value, side))
-        ImGui::Image((ImTextureID)(intptr_t)image, {side, side});
-    else
-    {
-        ImGui::Dummy({side, side});
-        ImGui::GetWindowDrawList()->AddRect(origin, {origin.x + side, origin.y + side},
-                                            ImGui::GetColorU32(ImGuiCol_Border));
-    }
-    ImGui::SameLine();
+    ImGui::PushID(id);
     ImGui::BeginGroup();
     ImGui::TextDisabled("%s", role);
-    const bool active = p.pick_slot == slot && p.pick_tier == tier;
-    std::string label = active           ? "Choose in the browser (cancel)"
-                        : value->empty() ? std::string("Pick ") + (slot == ModelSlot ? "a model" : "a material") + "..."
-                                         : short_name(*value);
-    if (ImGui::Button(label.c_str(), {-1, 0}))
-    {
-        if (active)
-            p.pick_slot = -1;
-        else
-            start_pick(s, slot, tier);
-    }
-    if (!value->empty() && ImGui::IsItemHovered())
-        ImGui::SetTooltip("%s", value->c_str());
-    ImGui::EndGroup();
+    if (tool_kit::material_picker("material", choose, value, tool_kit::MaterialRole::World))
+        p.dirty = p.visible = true;
     ImGui::EndGroup();
     if (ImGui::BeginDragDropTarget())
     {
@@ -281,15 +239,12 @@ void asset_slot(State &s, ID3D11Device *device, int slot, int tier, const char *
             std::string error;
             if (!decode_map_asset_drop(payload->Data, size_t(payload->DataSize), selection, error))
                 s.status = error;
-            else if (slot == ModelSlot && selection.kind != MapBrowserAssetKind::Model)
-                s.status = "Drop a model on a model tier.";
-            else if (slot != ModelSlot && selection.kind != MapBrowserAssetKind::Material)
+            else if (selection.kind != MapBrowserAssetKind::Material)
                 s.status = "Drop a game material here.";
             else
             {
-                *value = slot == ModelSlot ? selection.path : selection.authoring_path;
-                p.pick_slot = -1;
-                p.dirty = true;
+                value = selection.authoring_path;
+                p.dirty = p.visible = true;
             }
         }
         ImGui::EndDragDropTarget();
@@ -324,20 +279,6 @@ void building_panel(State &s, ID3D11Device *device, const std::function<void(con
     auto &p = s.presets;
     auto &o = p.options;
     auto &b = o.building;
-    // Take the browser choice made since the pick started.
-    if (p.pick_slot >= 0)
-    {
-        const std::string &now = p.pick_slot == ModelSlot ? map_model_browser_selection() : s.material;
-        if (!now.empty() && now != p.pick_start)
-        {
-            if (auto *value = slot_value(p, p.pick_slot, p.pick_tier))
-            {
-                *value = now;
-                p.dirty = true;
-            }
-            p.pick_slot = -1;
-        }
-    }
     ImGui::SeparatorText("Tiers, bottom to top");
     for (size_t i = 0; i < b.tiers.size(); ++i)
     {
@@ -423,16 +364,16 @@ void building_panel(State &s, ID3D11Device *device, const std::function<void(con
     }
     if (floors)
     {
-        asset_slot(s, device, FacadeSlot, -1, "Facade / windows");
+        material_slot(s, "facade", "Facade and windows", "Choose a facade", b.facade);
         number("Band height", b.band, 0, 65536);
         ImGui::SameLine();
         number("Ledge", b.ledge, 0, 65536);
         if (b.band > 0)
-            asset_slot(s, device, BandSlot, -1, "Floor band");
+            material_slot(s, "band", "Floor band", "Choose a floor band", b.band_material);
     }
     number("Roof cap", b.roof, 0, 65536);
     if (b.roof > 0)
-        asset_slot(s, device, RoofSlot, -1, "Roof");
+        material_slot(s, "roof", "Roof", "Choose a roof", b.roof_material);
     // Elevation preview: the stack as it will be placed, top first.
     if (p.error.empty() && !p.dirty)
     {
@@ -559,7 +500,8 @@ void panel(State &s, ID3D11Device *device, bool can_edit)
                 p.preview.brushes.size() == std::size_t(o.steps) * std::size_t(o.count))
                 ImGui::TextDisabled("These stairs are too steep for a ramp");
         }
-        ImGui::TextWrapped("Material  %s", s.material.c_str());
+        ImGui::SeparatorText("Material");
+        tool_kit::material_picker("shape-material", "Choose a material", s.material, tool_kit::MaterialRole::World);
     }
     else
         ImGui::TextWrapped("%zu source brushes. Original face materials are preserved.", p.custom.size());
@@ -616,7 +558,7 @@ void panel(State &s, ID3D11Device *device, bool can_edit)
     }
     if (building)
     {
-        // Never place untextured shells: a missing or non-visible asset turns the button into its picker.
+        // Never place untextured shells: a missing or non-visible asset is named here and picked above.
         auto [slot, tier] = missing_asset(p, assets);
         if (slot >= 0)
         {
@@ -629,10 +571,7 @@ void panel(State &s, ID3D11Device *device, bool can_edit)
                 label += std::to_string(tier + 1);
             if (!p.error.empty())
                 ImGui::TextWrapped("%s", p.error.c_str());
-            if (slot == ModelSlot)
-                ImGui::TextDisabled("%s above", label.c_str()); // tier models are picked from their thumbnails
-            else if (ImGui::Button(label.c_str(), {-1, 0}))
-                start_pick(s, slot, tier);
+            ImGui::TextDisabled("%s above", label.c_str()); // every asset is picked from its own thumbnail
             save_row();
             return;
         }
@@ -652,10 +591,10 @@ void panel(State &s, ID3D11Device *device, bool can_edit)
     }
     const auto span = p.preview.high - p.preview.low;
     if (building)
-        ImGui::TextDisabled("%zu brushes, %zu models  /  %.1f high", p.preview.brushes.size(), p.preview.props.size(),
+        ImGui::TextDisabled("%zu brushes, %zu models, %.1f high", p.preview.brushes.size(), p.preview.props.size(),
                             span.z);
     else
-        ImGui::TextDisabled("%zu brushes  /  %.1f high", p.preview.brushes.size(), span.z);
+        ImGui::TextDisabled("%zu brushes, %.1f high", p.preview.brushes.size(), span.z);
     ImGui::BeginDisabled(!can_edit);
     // A building arms its hologram when a tier model is picked or the preset is picked in the browser.
     if (!building && ImGui::Button("Place brushes", {-1, 0}))

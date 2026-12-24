@@ -21,6 +21,7 @@ import rut_paths
 rut_paths.bootstrap()
 
 import universal_mod_files as modfiles  # noqa: E402
+import universal_mod_rpak_only as rpak_only  # noqa: E402
 import universal_redeploy as redeploy  # noqa: E402
 
 from . import soak_game, soak_map, soak_report, soak_script  # noqa: E402
@@ -64,26 +65,38 @@ def work_root():
 
 
 def map_names(root):
-    """Maps a mod provides: level scripts, loose .bsp files and client VPKs."""
+    """Maps a mod provides: level scripts, loose .bsp files, .bsp files in RPAKs and client VPKs."""
     names = {p.stem for p in (root / 'maps').glob('*.bsp')} | {p.stem for p in (root / 'scripts/levels').glob('*.rson')}
     for path in root.rglob('*.pak000_dir.vpk'):
         found = re.search(r'client_(.+)\.bsp\.pak000_dir\.vpk$', path.name, re.I)
         if found:
             names.add(found.group(1))
+    for package in rpak_only.requirements(root).get('files', []):
+        names |= {Path(p).stem for p in package['paths'] if re.fullmatch(r'maps/[^/]+\.bsp', p, re.I)}
     return sorted(names)
 
 
 def map_file(root, name, folder):
-    """The .bsp: loose in the mod, else taken out of its VPK into folder by the native host."""
+    """The .bsp: loose in the mod, else taken out of its RPAK, or out of its VPK by the native host, into folder."""
     loose = root / 'maps' / f'{name}.bsp'
     if loose.is_file():
         return loose
+    wanted = re.compile(r'maps/' + re.escape(name) + r'(?:\.bsp(?:\.[0-9a-f]{4}\.bsp_lump)?|_[^/]*\.ent)', re.I)
+    found = None
+    for pak, member, offset, size in rpak_only.packed_files(root):
+        if wanted.fullmatch(member):
+            target = Path(folder) / member
+            target.parent.mkdir(parents=True, exist_ok=True)
+            target.write_bytes(rpak_only.read_payload(pak, offset, size))
+            if member.lower().endswith('.bsp'):
+                found = target
+    if found:
+        return found
     archives = [p for p in root.rglob('*_dir.vpk') if p.name.lower().endswith(f'client_{name}.bsp.pak000_dir.vpk'.lower())]
     if not archives:
-        raise ValueError(f'{name} has neither maps/{name}.bsp nor a client VPK in {root}')
+        raise ValueError(f'{name} has neither maps/{name}.bsp, loose or in an RPAK, nor a client VPK in {root}')
     if not rut_paths.HOST.is_file():
         raise ValueError('The native host is needed to read a map inside a VPK: ' + str(rut_paths.HOST))
-    wanted = re.compile(r'maps/' + re.escape(name) + r'(?:\.bsp(?:\.[0-9a-f]{4}\.bsp_lump)?|_[^/]*\.ent)', re.I)
     for archive in archives:
         rows = json.loads(_host('list', str(archive), '--match', name))['assets']
         entries = sorted({row['name'] for row in rows if wanted.fullmatch(row['name'])})

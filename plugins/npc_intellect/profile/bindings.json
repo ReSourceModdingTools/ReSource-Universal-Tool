@@ -13,7 +13,7 @@
    "sizes": {
     "clip_event": "0x110",
     "clip_modifier": "0x8",
-    "model_bone": "0xb4",
+    "model_bone": "0xb8",
     "shared_group": "0x18",
     "npc": "0x6650",
     "waypoint": "0x38",

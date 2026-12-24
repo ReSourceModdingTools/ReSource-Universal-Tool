@@ -1315,8 +1315,11 @@ MemberAction MemberPlanner::step(const MemberFacts& facts, PlannerWorld& world, 
     const MemberState before = state_;
     feel(facts, settings, out);
     move_.held = out_of_action(facts, out) || yield(facts, world, settings, out) ||
-                 trip(facts, world, settings, out) || stagger(facts, world, settings, out) ||
-                 fetch(facts, world, settings, out) || work(facts, world, settings, out);
+                 trip(facts, world, settings, out) || stagger(facts, world, settings, out);
+    // Before he decides anything else, so that nothing he would begin now cuts it short.
+    show_hit(facts, world, settings, out);
+    move_.held = move_.held || fetch(facts, world, settings, out) || facts.now < move_.reacts_until ||
+                 work(facts, world, settings, out);
     if (!move_.held)
     {
         const PlanAsk asked = asked_;

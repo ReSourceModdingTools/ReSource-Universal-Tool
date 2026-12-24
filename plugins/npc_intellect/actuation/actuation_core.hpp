@@ -320,6 +320,7 @@ struct SoldierHands
     std::string clip; // the use it was started for, or its own name
     double clip_until = 0;
     ClipRule clip_rule = ClipRule::suspicion;
+    double reacts_until = 0; // to a hit: the clip is his until then
     bool clip_cut = false; // it goes on after clip_until, so it is ended in the tick before
     bool kill_held = false; // the scripts let an event of the clip pass that would kill him
     std::vector<LayerHold> layers;
@@ -518,6 +519,8 @@ class ActuationCore final : public Actuation, public ClipHands
     bool salute(Handle npc, Handle player) override;
     bool guard_post(Handle npc, bool on) override;
     bool free_body(Handle npc) override;
+    bool may_react(Handle npc) const override;
+    bool react(Handle npc, double seconds) override;
     bool throw_grenade(Handle npc, const Vec3* at, Handle weapon = kNoHandle) override;
     bool melee(Handle npc, Handle target) override;
     bool look_at(Handle npc, const Vec3* at, double seconds, bool turn) override;

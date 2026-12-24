@@ -96,6 +96,8 @@ class Kernel
 
     // Every event, in the order of publication.
     void listen(Listener listener);
+    // With a priority above 0 it is handed out at once, or right after the event that is being handed out. What it
+    // answers must not be told with a priority again by whoever hears the answer, or the tick never ends.
     void publish(Event event);
     // Handed out at the first tick at or after `due`. This is how a human delay is added.
     void publish_at(double due, Event event);
@@ -182,6 +184,7 @@ class Kernel
         Event event;
     };
     void hand_out(const Event& event);
+    void hand_out_now(const Event& event);
     std::size_t best(const std::string* layer, const std::vector<bool>& done, const std::vector<Rank>& ranks,
                      bool idle, double left) const;
     std::size_t wanted_workers() const;
@@ -196,6 +199,7 @@ class Kernel
     Listener tracer_;
     std::map<std::string, std::size_t, std::less<>> watched_; // pattern to number of watchers
     std::deque<Event> queue_;
+    std::deque<Event> urgent_; // published with priority while another event was handed out
     std::vector<Timed> timed_;
     std::vector<Waiting> jobs_;
     Clock clock_;

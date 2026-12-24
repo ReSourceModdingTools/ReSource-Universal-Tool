@@ -400,9 +400,11 @@ class KnowledgeModule final : public Module
         follow_ladder(npc, soldier, enemy);
     }
 
-    void event(Host&, const Event& said) override
+    void event(Host& host, const Event& said) override
     {
-        if (said.kind == "perception.noise")
+        if (said.kind == "actuation.hit")
+            read_hit(host, said);
+        else if (said.kind == "perception.noise")
         {
             const Vec3 from{static_cast<float>(said.number("from_x")), static_cast<float>(said.number("from_y")),
                             static_cast<float>(said.number("from_z"))};
@@ -468,7 +470,6 @@ class KnowledgeModule final : public Module
             for (const Percept& percept : senses->percepts())
                 if (percept.sense == Sense::pain)
                     attacks_[percept.observer] = {percept.target, percept.time};
-        read_hits(host);
         bury(host, now, senses);
         follow_squads(host);
         if (senses)
@@ -556,38 +557,29 @@ class KnowledgeModule final : public Module
         return result;
     }
 
-    // Each new hit a soldier took, with what kind it was and where it landed.
-    void read_hits(Host& host)
+    // A hit a soldier took, with what kind it was and where it landed.
+    void read_hit(Host& host, const Event& said)
     {
-        const Actuation* const hands = service_of<Actuation>(host, "actuation");
-        if (!hands)
+        const Handle soldier = said.source;
+        const void* const npc = host.npc(soldier);
+        if (!npc || !board_.ready())
             return;
-        for (const Handle soldier : board_.soldiers())
-        {
-            HitFacts hit;
-            const void* const npc = host.npc(soldier);
-            if (!npc || !hands->last_hit(soldier, hit))
-                continue;
-            hits_read_ = true;
-            double& last = hit_at_.try_emplace(soldier, -1.0).first->second;
-            if (hit.at <= last)
-                continue;
-            last = hit.at;
-            const Handle attacker = clean(hit.attacker);
-            // The game leaves the flags of the hit before when nobody did it.
-            const std::int64_t flags = attacker != kNoHandle && layout_.damage_flags.known
-                                           ? read<std::int32_t>(npc, layout_.damage_flags.at)
-                                           : 0;
-            const double full = layout_.max_health.known
-                                    ? static_cast<double>(read<std::int32_t>(npc, layout_.max_health.at))
-                                    : 0.0;
-            Contact known;
-            const Vec3 where = attacker != kNoHandle && board_.contact_of_member(soldier, attacker, known)
-                                   ? known.position
-                                   : read<Vec3>(npc, layout_.origin);
-            board_.hurt_by(soldier, attacker, damage_kind(settings_.damage_kinds, hit.kind, flags),
-                           body_part(settings_.body_parts, hit.group), full > 0 ? hit.damage / full : 0.0, where);
-        }
+        hits_read_ = true;
+        const Handle attacker = clean(said.subject);
+        // The game leaves the flags of the hit before when nobody did it.
+        const std::int64_t flags = attacker != kNoHandle && layout_.damage_flags.known
+                                       ? read<std::int32_t>(npc, layout_.damage_flags.at)
+                                       : 0;
+        const double full =
+            layout_.max_health.known ? static_cast<double>(read<std::int32_t>(npc, layout_.max_health.at)) : 0.0;
+        Contact known;
+        const Vec3 where = attacker != kNoHandle && board_.contact_of_member(soldier, attacker, known)
+                               ? known.position
+                               : read<Vec3>(npc, layout_.origin);
+        board_.hurt_by(soldier, attacker,
+                       damage_kind(settings_.damage_kinds, static_cast<int>(said.number("kind")), flags),
+                       body_part(settings_.body_parts, static_cast<int>(said.number("group"))),
+                       full > 0 ? said.number("damage") / full : 0.0, where);
     }
 
     static bool has_number(const Event& said, std::string_view name)
@@ -808,7 +800,6 @@ class KnowledgeModule final : public Module
         board_.removed(soldier);
         signs_.erase(soldier);
         attacks_.erase(soldier);
-        hit_at_.erase(soldier);
     }
 
     void forget_all()
@@ -820,7 +811,6 @@ class KnowledgeModule final : public Module
         board_.clear();
         signs_.clear();
         attacks_.clear();
-        hit_at_.clear();
         hits_read_ = false;
         discovered_ = 0;
         watched_.clear();
@@ -1322,7 +1312,6 @@ class KnowledgeModule final : public Module
     std::vector<std::pair<int, std::string>> conditions_; // bit and the row of alert.json it stands for
     std::map<Handle, Sign> signs_;
     std::map<Handle, Attack> attacks_; // soldier to who hurt him last
-    std::map<Handle, double> hit_at_;  // when the last hit that was read landed
     std::map<Handle, Watched> watched_;
     std::map<SquadId, Roster> rosters_;
     std::map<std::uintptr_t, SquadId> engine_squads_;

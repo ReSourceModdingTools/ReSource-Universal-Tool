@@ -207,6 +207,18 @@ void Kernel::hand_out(const Event& event)
         listeners_[i](event);
 }
 
+// The event and then, before anything else that waits, what its listeners said that cannot wait.
+void Kernel::hand_out_now(const Event& event)
+{
+    hand_out(event);
+    while (!urgent_.empty())
+    {
+        const Event next = std::move(urgent_.front());
+        urgent_.pop_front();
+        hand_out(next);
+    }
+}
+
 void Kernel::tracer(Listener tracer)
 {
     tracer_ = std::move(tracer);
@@ -233,10 +245,15 @@ void Kernel::publish(Event event)
     if (event.time == 0)
         event.time = now_;
     trace(event);
-    if (event.priority > 0 && !delivering_)
+    if (event.priority > 0)
     {
+        if (delivering_)
+        {
+            urgent_.push_back(std::move(event));
+            return;
+        }
         delivering_ = true;
-        hand_out(event);
+        hand_out_now(event);
         delivering_ = false;
         return;
     }
@@ -279,12 +296,12 @@ void Kernel::deliver(double now)
     // Only what waited when the call began; the rest is for the next tick.
     std::size_t count = queue_.size();
     for (const Timed& timed : due)
-        hand_out(timed.event);
+        hand_out_now(timed.event);
     for (; count > 0 && !queue_.empty(); --count)
     {
         const Event event = std::move(queue_.front());
         queue_.pop_front();
-        hand_out(event);
+        hand_out_now(event);
     }
     delivering_ = false;
 }

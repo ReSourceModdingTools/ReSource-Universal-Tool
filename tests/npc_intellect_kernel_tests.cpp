@@ -75,6 +75,28 @@ void event_tests()
     kernel.deliver(2.0);
     check(seen.size() == 5 && seen[3] == "later" && seen[4] == "answer", "kernel: a timed event comes when due");
 
+    {
+        Kernel chain;
+        std::vector<std::string> order;
+        chain.listen([&](const Event& event) {
+            order.push_back(event.kind);
+            if (event.kind != "first")
+                return;
+            Event next;
+            next.kind = "at once";
+            next.priority = 1;
+            chain.publish(next);
+        });
+        Event first, second;
+        first.kind = "first";
+        second.kind = "second";
+        chain.publish(first);
+        chain.publish(second);
+        chain.deliver(1.0);
+        check(order == std::vector<std::string>{"first", "at once", "second"},
+              "kernel: what is urgent and follows from an event comes right after it, in the same tick");
+    }
+
     Event event;
     event.set("range", 3.5).set("role", "leader").set("range", 4.0);
     check(event.number("range") == 4.0 && event.text("role") == "leader" && event.number("none", -1) == -1 &&

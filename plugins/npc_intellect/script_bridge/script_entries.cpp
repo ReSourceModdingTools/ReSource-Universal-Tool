@@ -172,6 +172,7 @@ void fetch_events(ScriptBridge& bridge, const std::function<bool(const Value&, s
         std::getline(lines, line);
         Value event = Value::object(), numbers = Value::object(), texts = Value::object();
         event.set("kind", Value::str(line));
+        event.set("priority", Value::num(1)); // it happened already, nobody hears of it a tick later
         const std::string kind = line;
         for (const char* const who : {"source", "subject"})
             if (ScriptValue found; bridge.run(std::string("events.") + who, ask, &found, nullptr) == ScriptStatus::done &&

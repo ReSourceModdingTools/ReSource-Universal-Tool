@@ -140,6 +140,7 @@ struct WoundRow
     std::vector<std::string> parts;
     double share = 0;                       // least damage, against his full health
     double speed_least = 0, speed_most = 0; // of his own, most 0: any
+    Wanted crouched = Wanted::any;
     Curve chance;                           // over his trait "footing"
     Curve disables; // the same: he cannot stand any more and is out of the fight
     std::vector<MoveClip> clips;
@@ -333,7 +334,7 @@ const ActRow* pick_act(const MoveSettings& settings, std::string_view order);
 // Where the corner is as he looks at the threat. Both start at him.
 Side side_of(const Vec3& to_threat, const Vec3& to_corner);
 const DazeRow* pick_daze(const MoveSettings& settings, double strength);
-const WoundRow* pick_wound(const MoveSettings& settings, const Wound& wound, double speed);
+const WoundRow* pick_wound(const MoveSettings& settings, const Wound& wound, double speed, bool crouched);
 bool may_ride(const RideRule& rule, std::string_view goal, bool exposed, bool watched);
 bool fits(const ExploitRow& row, const Opening& opening, const ExploitCase& his);
 } // namespace npci

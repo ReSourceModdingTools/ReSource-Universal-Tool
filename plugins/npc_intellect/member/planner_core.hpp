@@ -219,6 +219,7 @@ struct MemberFacts
     double yields = 0; // how readily he surrenders
     std::vector<Wound> wounds; // since the last step
     bool flinches = false;     // the game plays its own flinch
+    bool taken = false; // his body does what no hit may cut short: a climb, a throw, a ride, a roll, a scene
     bool crouched = false;
     bool weapon_down = false; // he dropped it
     bool weapon_known = false; // then: where it lies
@@ -272,6 +273,8 @@ class PlannerWorld
     }
     // Plays it with his whole body, toward the heading `yaw` when 1 is given. Seconds, 0: his model lacks it. What
     // he did with his legs ends.
+    // The clip that plays shows a hit and is his for so long; 0 before it: makes room for it.
+    virtual void react(Handle, double /*seconds*/) {}
     // `travel` is how far it may carry him, 0: he stays where he is.
     virtual double play(Handle, const MoveClip&, const double* /*yaw*/, double /*travel*/)
     {
@@ -646,6 +649,10 @@ class MemberPlanner
     // What he does with his body after he decided where to go.
     void move(const MemberFacts& facts, PlannerWorld& world, const PlannerSettings& settings, MemberAction& out);
     bool cower(const MemberFacts& facts, PlannerWorld& world, const PlannerSettings& settings, MemberAction& out);
+    void show_hit(const MemberFacts& facts, PlannerWorld& world, const PlannerSettings& settings, MemberAction& out);
+    double react(const std::vector<MoveClip>& clips, const MemberFacts& facts, PlannerWorld& world);
+    bool drawn(std::size_t index, const FlinchRow& row, const MemberFacts& facts);
+    std::vector<MoveClip> shuffled(std::vector<MoveClip> clips);
     void wince(const MemberFacts& facts, PlannerWorld& world, const PlannerSettings& settings, MemberAction& out);
     void flinch(const MemberFacts& facts, PlannerWorld& world, const PlannerSettings& settings, MemberAction& out);
     bool stride(const MemberFacts& facts, PlannerWorld& world, const PlannerSettings& settings, MemberAction& out);
@@ -761,6 +768,7 @@ class MemberPlanner
         double flinches_at = 0; // not before
         std::map<std::size_t, double> winces_at; // the same, by row
         double winced_until = 0;
+        double reacts_until = 0; // his body shows a hit, he does nothing else
 
         double lost_at = -1;  // his weapon, below 0: he holds it
         double takes_at = -1; // it is in his hands then, below 0: he does not bend down for it

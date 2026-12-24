@@ -579,6 +579,7 @@ void fetch_tests()
               heard[0].number("damage") == 35.5 && heard[0].text("how") == "fell down" && heard[0].has_position &&
               heard[0].position.y == -2.5f && !heard[1].has_position,
           "script_bridge: with whom it is about, its place, numbers and texts");
+    check(heard.size() == 2 && heard[0].priority > 0, "script_bridge: and it does not wait for the next tick");
     bridge.told = {"third.kind\nnonsense\n"};
     fetch_events(bridge, publish, problems);
     check(problems.size() == 1 && heard.size() == 3, "script_bridge: a fact nobody can read is named");

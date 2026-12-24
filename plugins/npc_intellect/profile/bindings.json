@@ -109,6 +109,11 @@
      "bytes": "88 4c 24 08 55 56 57 41 54 41 55 41 56 41 57 48",
      "may_be_hooked": true
     },
+    "player_commands": {
+     "rva": "0xd82430",
+     "bytes": "40 53 41 56 48 81 ec 68 04 00 00 44 0f b6 f1",
+     "may_be_hooked": true
+    },
     "think_budget_read": {
      "rva": "0xe8c684",
      "bytes": "f2 0f 10 05 14 09 66 0c 66 0f 2f 05 9c f1 72 00"

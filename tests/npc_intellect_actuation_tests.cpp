@@ -1270,6 +1270,28 @@ void script_job_tests()
         HitFacts read;
         check(scene.core.last_hit(kSoldier, read) && read.group == 6 && read.attacker == kOpponent,
               "the last hit is kept as the script told it");
+        scene.core.note_hit(kSoldier, hit);
+        check(std::count_if(scene.events.begin(), scene.events.end(),
+                            [](const Event& event) { return event.kind == "actuation.hit"; }) == 2,
+              "every hit is told, 2 in 1 tick as well");
+    }
+    {
+        Scene scene;
+        const std::string flinch = "act";
+        ClipFacts known;
+        known.name = flinch;
+        known.seconds = 2;
+        scene.hands.model_clips = {known};
+        check(scene.core.may_react(kSoldier) && scene.core.react(kSoldier, 0) && !scene.core.react(kSoldier, 1),
+              "a reaction needs a clip");
+        check(scene.core.play_sequence(kSoldier, flinch, nullptr) && scene.core.react(kSoldier, 1),
+              "a clip shows a hit");
+        check(!scene.core.free_body(kSoldier) && !scene.core.play_sequence(kSoldier, flinch, nullptr) &&
+                  scene.core.clear_clip(kSoldier) && scene.hands.clip_runs(kSoldier),
+              "nothing else takes it off him");
+        check(scene.core.may_react(kSoldier) && scene.core.react(kSoldier, 0) &&
+                  scene.core.play_sequence(kSoldier, flinch, nullptr),
+              "but the next hit");
     }
     {
         Scene scene;

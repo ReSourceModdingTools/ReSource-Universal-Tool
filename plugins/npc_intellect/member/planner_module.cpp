@@ -212,13 +212,18 @@ class Planner final : public Module, public PlannerWorld
         told_blind_ = false;
     }
 
-    void event(Host&, const Event& event) override
+    void event(Host& host, const Event& event) override
     {
         book_->ears().hear(event);
         if (event.kind == "soldier.hurt_by")
         {
             if (const auto row = rows_.find(event.source); row != rows_.end())
+            {
                 row->second.wounds.push_back({std::string(event.text("part")), event.number("share")});
+                // He shows it in this tick, not when his next decision is due.
+                if (hands_)
+                    hands_->think_at(event.source, host.time());
+            }
         }
         else if (event.kind == "soldier.burns")
         {
@@ -361,6 +366,11 @@ class Planner final : public Module, public PlannerWorld
     Mend repair(Handle npc, SpotChoice& spot) override;
     bool has_activity(Handle npc, std::string_view activity) const override;
     bool can_use(Handle npc, std::string_view purpose, const Vec3& at, Handle target) const override;
+    void react(Handle npc, double seconds) override
+    {
+        if (hands_)
+            hands_->react(npc, seconds);
+    }
     double play(Handle npc, const MoveClip& clip, const double* yaw, double travel) override;
     bool clear_way(Handle npc, const Vec3& to) const override;
     Mend way_to(Handle npc, const Vec3& place, SpotChoice& out) override;
@@ -906,7 +916,9 @@ void Planner::add_body(Handle who, Row& row, const Snapshot& snapshot, const std
     out.fires_on_call = row.fires_on_call;
     const Pastime* const pastime = service_of<Pastime>(*host_, "idle");
     const bool strolls = out.relaxed && pastime && pastime->walks(who);
-    out.busy = out.busy || strolls || out.riding || dodging_.count(snapshot.schedule) != 0;
+    const bool rolls = dodging_.count(snapshot.schedule) != 0;
+    out.busy = out.busy || strolls || out.riding || rolls;
+    out.taken = rolls || !hands_->may_react(who);
 }
 
 MemberFacts Planner::gather(Handle who, Row& row, const BodyFacts& body, const Snapshot& snapshot, double now)

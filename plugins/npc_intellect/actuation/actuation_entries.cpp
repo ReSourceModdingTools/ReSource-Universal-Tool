@@ -908,8 +908,14 @@ void register_actuation(Registry& registry, ActuationCore& core, Problems& probl
     const Param reason{"reason", Value::Kind::text, false, ""};
     on.event("managed", "a soldier is steered by this module from now on");
     on.event("capabilities", "the clips of a model were looked up",
-             {Param{"model", Value::Kind::text, false, ""}, Param{"clips", Value::Kind::number, false, "that fit"},
-              Param{"refused", Value::Kind::number, false, "same name, another rig's length"}});
+             {Param{"model", Value::Value::Kind::text, false, ""}, Param{"clips", Value::Value::Kind::number, false, "that fit"},
+              Param{"refused", Value::Value::Kind::number, false, "same name, another rig's length"}});
+    on.event("hit", "he was hit, once for each hit: the game's hit group, its damage type bits and the damage",
+             {Param{"group", Value::Kind::number, false, "hit group"}, Param{"kind", Value::Kind::number, false, "damage type bits"},
+              Param{"damage", Value::Kind::number, false, "damage"}});
+    on.event("reaction", "his whole body shows a hit",
+             {Param{"clip", Value::Kind::text, false, "the clip"}, Param{"seconds", Value::Kind::number, false, "how long"},
+              Param{"after", Value::Kind::number, false, "seconds since the last hit"}});
     on.event("leg", "a leg changed its state, the reason is the new one", {reason});
     on.event("fighting_leg", "he starts or stops facing his enemy with the weapon up while he moves: on or off",
              {reason});

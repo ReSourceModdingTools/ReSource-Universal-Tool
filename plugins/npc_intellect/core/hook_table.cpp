@@ -37,6 +37,8 @@ constexpr char kRegistrar[] = "selector_registrar";
 constexpr char kGetNewSchedule[] = "get_new_schedule";
 constexpr char kRunSelector[] = "run_schedule_selector";
 constexpr char kThinkPass[] = "think_pass";
+// Inside of think_pass: the game runs what the players did, then the NPCs think.
+constexpr char kPlayerCommands[] = "player_commands";
 // Its bytes hold the addresses of the engine's think time and think limit. Equal bytes prove both globals.
 constexpr char kThinkBudget[] = "think_budget_read";
 
@@ -115,6 +117,7 @@ using RunSelectorFn = int (*)(void*, void*);
 using InterruptableFn = bool (*)(void*);
 using TranslateFn = int (*)(void*, int);
 using ThinkPassFn = std::uintptr_t (*)(std::uintptr_t, std::uintptr_t, std::uintptr_t, std::uintptr_t);
+using PlayerCommandsFn = void (*)(bool, float);
 
 Image g_image;
 BuildTable g_table;
@@ -147,6 +150,8 @@ RegistrarFn g_registrar = nullptr;
 GetNewScheduleFn g_get_new_schedule = nullptr;
 RunSelectorFn g_run_selector = nullptr;
 ThinkPassFn g_think_pass = nullptr;
+PlayerCommandsFn g_player_commands = nullptr;
+double g_pass_now = 0; // game time of the running think pass
 Kernel g_kernel;
 Registry g_registry;
 bool g_ticks = false; // the server tick is hooked
@@ -232,7 +237,7 @@ class Core final : public Host
         };
         if (!owner->wants(site_name))
             return refuse("hooks.json does not list it for this module");
-        for (const char* shared : {kGather, kDestructor, kRegistrar, kGetNewSchedule, kRunSelector, kThinkPass})
+        for (const char* shared : {kGather, kDestructor, kRegistrar, kGetNewSchedule, kRunSelector, kThinkPass, kPlayerCommands})
             if (std::string_view(shared) == site_name)
                 return refuse("the core owns it");
         for (const Subscription& taken : g_subscriptions)
@@ -498,6 +503,22 @@ double clock_seconds()
     return static_cast<double>(now.QuadPart) / static_cast<double>(frequency.QuadPart);
 }
 
+void take_in()
+{
+    for (const Entry& entry : g_entries)
+        at_work(entry, [](Module& module) { module.intake(g_core, g_pass_now); });
+}
+
+// The game clock stands at the time of each player's command while they run, so the time of the pass is used.
+void hook_player_commands(bool simulating, float time)
+{
+    g_player_commands(simulating, time);
+    if (!g_running.load(std::memory_order_acquire))
+        return;
+    const Dispatch lock;
+    take_in();
+}
+
 // The 1 tick entry. Before the NPCs think: events, the modules' tick, queued work inside the budget.
 // After: the modules' results. The 4 register arguments are passed through as they came.
 std::uintptr_t hook_think_pass(std::uintptr_t a, std::uintptr_t b, std::uintptr_t c, std::uintptr_t d)
@@ -507,8 +528,9 @@ std::uintptr_t hook_think_pass(std::uintptr_t a, std::uintptr_t b, std::uintptr_
     double now = 0;
     {
         const Dispatch lock;
-        now = g_core.time();
+        now = g_pass_now = g_core.time();
         g_kernel.begin_tick(now, g_think_limit ? *g_think_limit : -1, g_think_used);
+        take_in();
         g_kernel.deliver(now);
         for (const Entry& entry : g_entries)
             at_work(entry, [&](Module& module) { module.tick(g_core, now); });
@@ -1032,6 +1054,15 @@ void start()
         g_think_pass = reinterpret_cast<ThinkPassFn>(g_core.callable(kThinkPass));
         g_installed.push_back(
             Detour{reinterpret_cast<void**>(&g_think_pass), reinterpret_cast<void*>(&hook_think_pass)});
+        if (const Site* const commands = g_build->site(kPlayerCommands); commands && usable(g_image, *commands))
+        {
+            g_player_commands = reinterpret_cast<PlayerCommandsFn>(g_core.callable(kPlayerCommands));
+            g_installed.push_back(Detour{reinterpret_cast<void**>(&g_player_commands),
+                                         reinterpret_cast<void*>(&hook_player_commands)});
+        }
+        else
+            plugin::warn("site %s is missing or does not hold the expected bytes. The NPCs learn 1 tick later what "
+                         "the players did", kPlayerCommands);
     }
     for (const Subscription& subscription : g_subscriptions)
         g_installed.push_back(Detour{subscription.original, subscription.replacement});

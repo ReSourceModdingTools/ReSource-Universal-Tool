@@ -120,6 +120,12 @@ class Module
     virtual void removed(void* /*npc*/)
     {
     }
+    // What happened in the game since the last call goes onto the bus here. Called at the start of each server tick and
+    // again when the commands of the players have run, which is after tick and before the NPCs think. So what a player
+    // did, a hit above all, is known to the NPCs in the tick in which he did it.
+    virtual void intake(Host&, double /*now*/)
+    {
+    }
     // Once per server tick on the frame thread, before the NPCs think. Game objects may be read and written here.
     virtual void tick(Host&, double /*now*/)
     {

@@ -187,7 +187,7 @@ class ActuationModule final : public Module, public EngineHands
         std::uint32_t active_weapon = 0, shots_left = 0, burst_min = 0, burst_max = 0, next_shot = 0, rest_min = 0,
                       rest_max = 0, resting = 0, allow_shoot = 0, crouching = 0, aim_direction = 0, aim_valid = 0,
                       miss_time = 0, scripted_anim = 0, grenade_weapon = 0, schedule = 0, schedule_id = 0, cycle = 0,
-                      next_throw = 0, engage_min = 0, engage_max = 0;
+                      next_throw = 0, next_decision = 0, engage_min = 0, engage_max = 0;
         std::uint32_t nav_type = 0, path = 0, first_waypoint = 0, goal_type = 0, path_activity = 0;
         std::uint32_t way_position = 0, way_corner = 0, way_flags = 0, way_next = 0;
         std::uint32_t leg_arrived = 0, leg_goal = 0;
@@ -464,6 +464,7 @@ bool ActuationModule::read_offsets(const Build& build)
              {"schedule.id", 4, &o.schedule_id},
              {"npc.cycle", 4, &o.cycle},
              {"npc.next_throw", 4, &o.next_throw},
+             {"npc.next_decision", 4, &o.next_decision},
              {"npc.engage_min", 4, &o.engage_min},
              {"npc.engage_max", 4, &o.engage_max},
              {"navigator.nav_type", 4, &o.nav_type},
@@ -1387,6 +1388,9 @@ bool ActuationModule::think_at(Handle who, double time)
     if (!npc || !next_think_)
         return false;
     next_think_(npc, static_cast<float>(time), nullptr);
+    // A think before this time only moves him, he decides nothing in it.
+    if (read<float>(npc, at_.next_decision) > static_cast<float>(time))
+        write(npc, at_.next_decision, static_cast<float>(time));
     return true;
 }
 

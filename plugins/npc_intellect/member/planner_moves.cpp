@@ -292,7 +292,8 @@ bool read_wound(const Json& item, const std::string& where, WoundRow& row, Probl
                               {"speed_most", &row.speed_most},
                               {"limps_s", &row.limps_s},
                               {"limp_stress", &row.limp_stress, NumberRule::share}},
-                             {"parts", "chance", "clips", "down", "disables"}, where, problems);
+                             {"parts", "crouched", "chance", "clips", "down", "disables"}, where, problems);
+    good = read_word<Wanted>(item, "crouched", kWanted, row.crouched, where, problems) && good;
     good = read_texts(item, "parts", row.parts, where, problems) && good;
     good = read_curve(item, "chance", row.chance, where, problems) && good;
     if (member(item, "disables"))
@@ -518,11 +519,12 @@ const DazeRow* pick_daze(const MoveSettings& settings, double strength)
     return best;
 }
 
-const WoundRow* pick_wound(const MoveSettings& settings, const Wound& wound, double speed)
+const WoundRow* pick_wound(const MoveSettings& settings, const Wound& wound, double speed, bool crouched)
 {
     for (const WoundRow& row : settings.wounds)
         if (std::find(row.parts.begin(), row.parts.end(), wound.part) != row.parts.end() &&
-            wound.share >= row.share && in_band(speed, row.speed_least, row.speed_most))
+            wound.share >= row.share && in_band(speed, row.speed_least, row.speed_most) &&
+            agrees(row.crouched, crouched))
             return &row;
     return nullptr;
 }

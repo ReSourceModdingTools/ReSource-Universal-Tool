@@ -259,7 +259,12 @@ class ScriptBridgeModule final : public Module, public ScriptBridge
         dispatcher_->run_waiting(problems);
         for (const std::string& problem : problems)
             plugin::warn("script_bridge: a change a script asked for failed: %s", problem.c_str());
-        problems.clear();
+    }
+
+    void intake(Host&, double) override
+    {
+        server_runs_ = vms_.running(VmKind::server) != nullptr;
+        std::vector<std::string> problems;
         fetch_events(
             *this,
             [this](const Value& event, std::string& error) {

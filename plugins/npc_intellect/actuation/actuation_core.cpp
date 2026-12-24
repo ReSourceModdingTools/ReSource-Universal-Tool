@@ -539,6 +539,16 @@ void ActuationCore::note_hit(Handle npc, const HitFacts& hit)
     {
         row->hit = hit;
         row->was_hit = true;
+        Event event;
+        event.kind = "actuation.hit";
+        event.time = hit.at;
+        event.source = npc;
+        event.subject = hit.attacker;
+        event.priority = 1;
+        event.set("group", static_cast<double>(hit.group));
+        event.set("kind", static_cast<double>(hit.kind));
+        event.set("damage", hit.damage);
+        kernel_.publish(std::move(event));
     }
 }
 
@@ -892,7 +902,7 @@ void ActuationCore::step_salute(Handle npc, SoldierHands& row, const BodyFacts& 
 
 void ActuationCore::step_turn(Handle npc, SoldierHands& row, double now)
 {
-    if (!settings_.patrol_turns)
+    if (!settings_.patrol_turns || now < row.reacts_until)
         return;
     const bool relaxed = hands_.relaxed(npc) && !hands_.threatened(npc);
     if (!relaxed && row.turn.phase() == CornerTurn::Phase::walking)
@@ -1530,7 +1540,7 @@ bool ActuationCore::clear_clip(Handle npc)
     SoldierHands* const row = clip_row(npc);
     if (!row)
         return false;
-    if (row->clip.empty())
+    if (row->clip.empty() || now_ < row->reacts_until)
         return true;
     row->clip.clear();
     if (row->dies)
@@ -1587,9 +1597,55 @@ std::string ActuationCore::taken_by(Handle npc, const SoldierHands& row, const B
         return "he throws a grenade";
     if (facts.traversing)
         return "he climbs or jumps";
+    if (now_ < row.reacts_until)
+        return "he reacts to a hit";
     if (row.clip.empty() && hands_.clip_runs(npc))
         return "a script animation owns his body";
     return {};
+}
+
+bool ActuationCore::may_react(Handle npc) const
+{
+    const SoldierHands* const row = find(npc);
+    BodyFacts facts;
+    if (!row || row->riding || row->downed || row->dies || !hands_.body(npc, facts) || !facts.alive)
+        return false;
+    const bool own = !row->clip.empty() || row->turn.phase() != CornerTurn::Phase::walking;
+    return row->throwing == ThrowStep::none && !facts.throwing && !facts.traversing &&
+           (own || !hands_.clip_runs(npc));
+}
+
+bool ActuationCore::react(Handle npc, double seconds)
+{
+    SoldierHands* const row = find(npc);
+    if (!row)
+        return refuse("the plugin does not steer him");
+    if (seconds <= 0)
+    {
+        row->reacts_until = 0;
+        // The turn at a corner is no clip of his row and would count as somebody else's.
+        if (row->turn.phase() != CornerTurn::Phase::walking)
+        {
+            if (row->clip.empty() && hands_.clip_runs(npc))
+                hands_.stop_clip(npc);
+            row->turn = CornerTurn();
+        }
+        return true;
+    }
+    if (row->clip.empty())
+        return refuse("he plays no clip");
+    row->reacts_until = now_ + seconds;
+    row->clip_rule = ClipRule::time;
+    Event event;
+    event.kind = "actuation.reaction";
+    event.time = now_;
+    event.source = npc;
+    event.set("clip", row->clip);
+    event.set("seconds", seconds);
+    if (row->was_hit)
+        event.set("after", now_ - row->hit.at);
+    kernel_.publish(std::move(event));
+    return true;
 }
 
 bool ActuationCore::free_body(Handle npc)

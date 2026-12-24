@@ -63,6 +63,7 @@ struct FakeWorld final : PlannerWorld
     Vec3 at;
     std::map<std::string, double> has; // clips and activities of his model, and their seconds
     std::vector<std::string> played;
+    double reacts = 0;
     std::vector<std::string> purposes; // what he carries serves these
     double ridden = std::numeric_limits<double>::infinity();
     bool reaches = true; // a way to any place
@@ -74,6 +75,10 @@ struct FakeWorld final : PlannerWorld
     bool can_use(Handle, std::string_view purpose, const Vec3&, Handle) const override
     {
         return std::find(purposes.begin(), purposes.end(), purpose) != purposes.end();
+    }
+    void react(Handle, double seconds) override
+    {
+        reacts = seconds;
     }
     double play(Handle, const MoveClip& clip, const double*, double) override
     {
@@ -1564,6 +1569,73 @@ void wince_tests()
     check(scene.world.played.size() == before, "and no longer");
 }
 
+void hit_reaction_tests()
+{
+    FlinchRow body;
+    body.cause = FlinchCause::hit;
+    body.clips = {clip_named("flinches")};
+    body.chance = {{0, 1}};
+    FlinchRow top = body;
+    top.clips = {clip_named("jerks")};
+    top.layer = true;
+    FlinchRow near = top;
+    near.cause = FlinchCause::near_miss;
+    near.clips = {clip_named("ducks")};
+    const auto shot = [&](Scene& scene) {
+        scene.settings.moves.flinches = {body, top, near};
+        scene.world.has = {{"flinches", 1}, {"jerks", 1}, {"ducks", 1}};
+        scene.facts.wounds = {{"arm", 0.1}};
+        scene.step();
+        scene.facts.wounds.clear();
+    };
+    const auto times = [](const Scene& scene, std::string_view clip) {
+        return std::count(scene.world.played.begin(), scene.world.played.end(), clip);
+    };
+    {
+        Scene scene;
+        shot(scene);
+        check(times(scene, "flinches") == 1 && scene.world.reacts == 1, "he reacts in the step he is hit in");
+        shot(scene);
+        check(times(scene, "flinches") == 1 && times(scene, "jerks") == 1, "the next hit shows on top of it");
+        scene.run(1.5);
+        shot(scene);
+        check(times(scene, "flinches") == 2, "and with his whole body when that is over");
+    }
+    {
+        Scene scene;
+        scene.facts.busy = true;
+        shot(scene);
+        check(times(scene, "flinches") == 1, "a signal or other clip of the plugin gives way to it");
+    }
+    {
+        Scene scene;
+        scene.facts.busy = scene.facts.taken = true;
+        shot(scene);
+        check(times(scene, "flinches") == 0 && times(scene, "jerks") == 1, "a climb does not, there it shows on top");
+    }
+    {
+        Scene scene;
+        scene.settings.moves.flinches = {body, top, near};
+        scene.world.has = {{"flinches", 1}, {"jerks", 1}, {"ducks", 1}};
+        scene.facts.near_misses = 1;
+        scene.step();
+        scene.facts.near_misses = 0;
+        shot(scene);
+        check(times(scene, "ducks") == 1 && times(scene, "flinches") == 1, "a near miss before it does not hide it");
+    }
+    {
+        Scene scene;
+        scene.world.places = {cover_at(1, 900)};
+        scene.until_leg(3);
+        const int before = scene.legs;
+        shot(scene);
+        scene.run(0.5);
+        const bool waits = scene.legs == before;
+        scene.run(2);
+        check(times(scene, "flinches") == 1 && waits && scene.legs > before, "hit on his way he reacts, then goes on");
+    }
+}
+
 void disarm_tests()
 {
     const auto shot = [](Scene& scene) {
@@ -1970,6 +2042,7 @@ const npci_tests::Suite suite("member", [] {
     stride_tests();
     trip_tests();
     wince_tests();
+    hit_reaction_tests();
     disarm_tests();
     daze_tests();
     cower_tests();

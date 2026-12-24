@@ -135,6 +135,7 @@ void ActuationCore::hold_clip(Handle npc, SoldierHands& row, std::string name, c
     row.clip = std::move(name);
     row.clip_until = now_ + end.seconds;
     row.clip_rule = rule;
+    row.reacts_until = 0;
     row.clip_cut = end.cut;
     if (row.kill_held && !end.kill_held)
         release_kill(npc, row);

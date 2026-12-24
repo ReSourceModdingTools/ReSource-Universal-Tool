@@ -326,6 +326,7 @@ void KnowledgeBoard::hurt_by(Handle soldier, Handle attacker, const DamageKindRo
         return;
     Event told = event("soldier.hurt_by", soldier, attacker, own->squad);
     told.at(where);
+    told.priority = 1; // his body answers to it in this tick
     told.set("share", share);
     if (kind)
         told.set("kind", std::string_view(kind->id));

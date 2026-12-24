@@ -184,7 +184,7 @@ bool MemberPlanner::trip(const MemberFacts& facts, PlannerWorld& world, const Pl
         move_.down_until = -1;
     for (const Wound& wound : facts.wounds)
     {
-        const WoundRow* const row = pick_wound(settings.moves, wound, facts.speed);
+        const WoundRow* const row = pick_wound(settings.moves, wound, facts.speed, facts.crouched);
         if (row && !row->disables.empty() && !facts.riding && !facts.stood_down && !out.disable &&
             random_.chance(curve_at(row->disables, facts.footing)))
         {
@@ -195,21 +195,19 @@ bool MemberPlanner::trip(const MemberFacts& facts, PlannerWorld& world, const Pl
             continue;
         move_.limps_until = std::max(move_.limps_until, facts.now + row->limps_s);
         move_.limp_stress = row->limp_stress;
-        // The game plays 1 of its own for this hit, or his body is taken: only the leg troubles him.
-        if (facts.flinches || facts.busy)
+        // The game plays 1 of its own for this hit, or his body is taken: only the leg troubles him. While he reacts
+        // to the hit before, only one that throws him down is more.
+        if (facts.flinches || facts.taken || (!row->down && facts.now < move_.reacts_until))
             continue;
-        const double seconds = play_first(row->clips, world);
+        const double seconds = react(row->clips, facts, world);
         if (seconds <= 0)
             continue;
-        move_.winced_until = facts.now + seconds;
         out.news.push_back({"soldier.tripped", {}, facts.position, kNoHandle, {}, {{"part", wound.part}}, seconds});
         if (row->down)
         {
             halt("down", out);
             move_.down_until = facts.now + seconds;
         }
-        else if (under_way_)
-            move_.cut_until = facts.now + seconds;
     }
     if (move_.down_until < 0)
         return false;
@@ -528,56 +526,96 @@ void MemberPlanner::flinch(const MemberFacts& facts, PlannerWorld& world, const 
     }
 }
 
-// Hit or shot at, wherever he is and whatever he does. The rows are asked in turn until 1 of them plays.
+// A clip that shows a hit takes the place of whatever clip of the plugin he plays, and his body until it is over.
+double MemberPlanner::react(const std::vector<MoveClip>& clips, const MemberFacts& facts, PlannerWorld& world)
+{
+    world.react(npc_, 0);
+    const double seconds = play_first(clips, world);
+    if (seconds <= 0)
+        return 0;
+    world.react(npc_, seconds);
+    move_.winced_until = move_.reacts_until = facts.now + seconds;
+    if (under_way_)
+        move_.cut_until = facts.now + seconds; // he goes on then
+    return seconds;
+}
+
+// Every hit shows. His whole body reacts unless something no hit may cut short has it, or it reacts already: then
+// the hit shows on top of that. The rows are asked in turn until 1 of them plays.
+void MemberPlanner::show_hit(const MemberFacts& facts, PlannerWorld& world, const PlannerSettings& settings,
+                             MemberAction& out)
+{
+    // The clip of a burning man shows it.
+    if (facts.wounds.empty() || facts.burning)
+        return;
+    const bool body = !facts.held && !facts.stood_down && !facts.taken && !facts.flinches && !facts.in_synced_melee &&
+                      !out.disable && !move_.yields && !move_.dazed && move_.down_until < 0 &&
+                      facts.now >= move_.reacts_until;
+    const std::vector<FlinchRow>& rows = settings.moves.flinches;
+    for (std::size_t i = 0; i < rows.size(); ++i)
+    {
+        const FlinchRow& row = rows[i];
+        const auto hurts = [&row](const Wound& wound) {
+            return wound.share >= row.share &&
+                   (row.parts.empty() || std::find(row.parts.begin(), row.parts.end(), wound.part) != row.parts.end());
+        };
+        if (row.cause != FlinchCause::hit || (!row.layer && !body) || row.clips.empty() ||
+            !std::any_of(facts.wounds.begin(), facts.wounds.end(), hurts) || !agrees(row.moving, facts.moving) ||
+            !agrees(row.crouched, facts.crouched) || !agrees(row.relaxed, facts.relaxed) || !drawn(i, row, facts))
+            continue;
+        const std::vector<MoveClip> clips = shuffled(row.clips);
+        if ((row.layer ? play_first(clips, world) : react(clips, facts, world)) > 0)
+            return;
+    }
+}
+
+// Whether a row that fits plays this time.
+bool MemberPlanner::drawn(std::size_t index, const FlinchRow& row, const MemberFacts& facts)
+{
+    double& again = move_.winces_at[index];
+    if (facts.now < again)
+        return false;
+    again = facts.now + row.again_s;
+    return random_.chance(curve_at(row.chance, facts.footing));
+}
+
+std::vector<MoveClip> MemberPlanner::shuffled(std::vector<MoveClip> clips)
+{
+    std::rotate(clips.begin(), clips.begin() + static_cast<std::ptrdiff_t>(random_.index(clips.size())), clips.end());
+    return clips;
+}
+
+// Shot at or in a fire, wherever he is and whatever he does.
 void MemberPlanner::wince(const MemberFacts& facts, PlannerWorld& world, const PlannerSettings& settings,
                           MemberAction& out)
 {
-    if ((facts.near_misses <= 0 && facts.wounds.empty() && !facts.burning) || facts.held || facts.stood_down || facts.busy ||
+    if ((facts.near_misses <= 0 && !facts.burning) || facts.held || facts.stood_down || facts.busy ||
         facts.flinches || facts.riding || facts.in_synced_melee || out.ride || out.disable || !out.schedule.empty() ||
         move_.yields || move_.dazed || move_.down_until >= 0 || move_.cut_until >= 0 ||
         facts.now < move_.winced_until)
         return;
     const std::vector<FlinchRow>& rows = settings.moves.flinches;
-    const auto hurts = [&](const FlinchRow& row) {
-        return std::any_of(facts.wounds.begin(), facts.wounds.end(), [&](const Wound& wound) {
-            return wound.share >= row.share &&
-                   (row.parts.empty() || std::find(row.parts.begin(), row.parts.end(), wound.part) != row.parts.end());
-        });
-    };
-    const auto happens = [&](const FlinchRow& row) {
-        switch (row.cause)
-        {
-        case FlinchCause::hit:
-            return hurts(row);
-        case FlinchCause::burning:
-            return facts.burning;
-        case FlinchCause::near_miss:
-            break;
-        }
-        return facts.near_misses > 0;
-    };
     for (std::size_t i = 0; i < rows.size(); ++i)
     {
         const FlinchRow& row = rows[i];
-        if (!happens(row) || !agrees(row.moving, under_way_ || facts.moving) ||
-            !agrees(row.crouched, facts.crouched) || !agrees(row.relaxed, facts.relaxed))
+        const bool happens = row.cause == FlinchCause::burning ? facts.burning
+                                                               : row.cause == FlinchCause::near_miss && facts.near_misses > 0;
+        if (!happens || !agrees(row.moving, under_way_ || facts.moving) || !agrees(row.crouched, facts.crouched) ||
+            !agrees(row.relaxed, facts.relaxed) || row.clips.empty())
             continue;
-        double& again = move_.winces_at[i];
         // A leg that begins now would end his clip at once.
-        if (facts.now < again || row.clips.empty() || (!row.layer && out.go))
+        if ((!row.layer && out.go) || !drawn(i, row, facts))
             continue;
-        again = facts.now + row.again_s;
-        if (!random_.chance(curve_at(row.chance, facts.footing)))
-            continue;
-        std::vector<MoveClip> clips = row.clips;
-        std::rotate(clips.begin(), clips.begin() + static_cast<std::ptrdiff_t>(random_.index(clips.size())),
-                    clips.end());
-        const double seconds = play_first(clips, world);
+        const double seconds = play_first(shuffled(row.clips), world);
         if (seconds <= 0)
             continue; // his model has none of them, another row may have
-        move_.winced_until = facts.now + seconds;
-        if (!row.layer && under_way_)
-            move_.cut_until = facts.now + seconds;
+        // A clip on top leaves his body free for the next hit.
+        if (!row.layer)
+        {
+            move_.winced_until = facts.now + seconds;
+            if (under_way_)
+                move_.cut_until = facts.now + seconds;
+        }
         return;
     }
 }

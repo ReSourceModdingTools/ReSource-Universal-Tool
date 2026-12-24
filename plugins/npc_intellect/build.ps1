@@ -54,7 +54,7 @@ $arguments += @($buildProfile.defines) | Where-Object { $_ } | ForEach-Object { 
 $arguments += @($buildProfile.includes) | Where-Object { $_ } | ForEach-Object { "/I$(Join-Path $PSScriptRoot $_)" }
 $arguments += @($Include) | Where-Object { $_ } | ForEach-Object { "/I$_" }
 if ($Tests) {
-    $result = Join-Path $output "$($buildProfile.tests.name).exe"
+    $result = Join-Path $objects "$($buildProfile.tests.name).exe"
     $arguments += @("/Fo$objects/", "/Fe$result")
     $arguments += @($buildProfile.tests.sources) | ForEach-Object { Join-Path $PSScriptRoot $_ }
 }

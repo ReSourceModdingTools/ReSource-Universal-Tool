@@ -125,6 +125,10 @@
       "to": "platform/npc_intellect/breach.json"
     },
     {
+      "from": "plugins/npc_intellect/profile/ropes.json",
+      "to": "platform/npc_intellect/ropes.json"
+    },
+    {
       "from": "plugins/npc_intellect/script/mod.vdf",
       "to": "mods/ResourceNpcIntellect/mod.vdf"
     },
@@ -171,6 +175,10 @@
     {
       "from": "plugins/npc_intellect/script/scripts/vscripts/sv_npc_intellect_breach.gnut",
       "to": "mods/ResourceNpcIntellect/scripts/vscripts/sv_npc_intellect_breach.gnut"
+    },
+    {
+      "from": "plugins/npc_intellect/script/scripts/vscripts/sv_npc_intellect_ropes.gnut",
+      "to": "mods/ResourceNpcIntellect/scripts/vscripts/sv_npc_intellect_ropes.gnut"
     },
     {
       "from": "plugins/npc_intellect/script/scripts/weapons/mp_weapon_npc_intellect_distraction.txt",

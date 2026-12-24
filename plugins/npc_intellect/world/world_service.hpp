@@ -229,6 +229,7 @@ class WorldService final : public WorldApi
     spatial::Exposure exposure(const Vec3& feet, spatial::Stance stance, const std::vector<Threat>& threats) override;
     bool sees(const Vec3& eye, const Vec3& target) override;
     bool can_hit(const Vec3& muzzle, const Vec3& target) override;
+    bool level_clear(const Vec3& from, const Vec3& to, Vec3& stop) override;
     bool visible_part(const Vec3& eye, const Vec3& feet, spatial::Stance stance, Vec3& out, double& share) override;
     spatial::Sight visibility(const Vec3& a, const Vec3& b) override;
     bool sound_path(const Vec3& from, const Vec3& to, SoundPath& out) override;

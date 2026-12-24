@@ -1,0 +1,69 @@
+{
+ "format": "npc-intellect-ropes-v1",
+ // Ropes from heights soldiers cannot jump from, and ziplines they shoot to places they cannot walk to. As shipped
+ // nobody does it: set "everyone" of a table below to true, or give a role or rank of outfit.json the ability, or let a
+ // script allow it for 1 soldier with NpcIntellect_Set( "ropes.may_rappel", soldier, true ) and "ropes.may_zipline".
+ "enabled": true,       // false: nobody, whatever else is set
+ "look": 0.25,          // seconds between 2 looks at everybody
+ "retry": [6, 12],      // seconds until a soldier thinks of it again
+ "again": [20, 40],     // seconds between 2 ropes of a squad
+ "in_combat": true,     // false: only while the squad fights nobody
+ "tries": 2,            // edges or landings looked at in 1 look. More finds a way sooner and costs more
+
+ // When it is worth it: the place is farther than goal_least, and there is no way on foot, or one that takes more than
+ // `detour` times the straight way and `saves` seconds besides. The rope has to save that many seconds too.
+ "goal_least": 200,
+ "detour": 2,
+ "saves": 6,
+
+ "walk": 15,            // seconds he walks to the rope at most
+ "priority": 70,        // of that walk against his other orders
+ "reach": 40,           // units from the place, to the side and up or down, that count as there
+ "reach_up": 60,
+ "body": 40,            // height above the ground at which his way has to be free
+ "ride_most": 20,       // seconds after which a ride counts as failed
+ "lasts": 45,           // seconds a rope stays, and until the last one is down. 0: for good
+ "breaks": "p_impact_exp_small_full", // the effect when it goes
+ // Mates who are near come after him: how many, from how far, and the seconds between them.
+ "follow": { "most": 5, "within": 900, "gap": 1.6 },
+
+ "rappel": {
+  "everyone": false,
+  "ability": "rappel",      // of outfit.json
+  "fall": [180, 3000],      // units he goes down, the least and the most
+  // The edge: up to `search` units away, looked at every `step` units, in so many directions that lie up to `spread`
+  // degrees left and right of the way to where he wants to go.
+  "search": 700,
+  "step": 32,
+  "directions": 12,
+  "spread": 120,
+  "over": 24,               // units beyond the edge the rope hangs
+  "side": 20,               // units left and right of it that have to be free
+  "height": 90,             // of the rope above the edge
+  "foot": 24,               // its lower end above the floor
+  "seconds": 1.6,           // it takes him
+  "at": 0.8,                // after so many of them the rope hangs
+  "speed": 400,             // units per second, to compare the ways
+  "clips": ["pt_zipline_ready_idleA", "pt_zipline_ready_idleB"], // 1 that his model has
+  "model": "mdl/props/pathfinder_zipline/pathfinder_zipline.rmdl",
+  "sound": "pathfinder_zipline_expand"
+ },
+ "zipline": {
+  "everyone": false,
+  "ability": "zipline_gun", // of outfit.json
+  "length": [350, 6000],    // units
+  // Landings: `points` places on each ring round where he wants to go, the rings at these distances.
+  "rings": [0, 150, 350, 600],
+  "points": 8,
+  "height": 90,
+  "foot": 90,
+  "seconds": 1.6,
+  "at": 1,
+  "speed": 600,
+  "clips": ["pt_GRAPPLE_MP"],
+  "model": "mdl/props/pathfinder_zipline/pathfinder_zipline.rmdl",
+  "end_model": "mdl/props/pathfinder_zipline/pathfinder_zipline.rmdl",
+  "sound": "weapon_zipline_gun_fire_3p",
+  "end_sound": "pathfinder_zipline_expand"
+ }
+}

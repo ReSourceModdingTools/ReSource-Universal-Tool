@@ -214,6 +214,20 @@
     "actuation",
     "squad"
    ]
+  },
+  {
+   "name": "ropes",
+   "enabled": true,
+   "hooks": [
+    "think_pass"
+   ],
+   "needs": [
+    "knowledge",
+    "actuation",
+    "squad",
+    "member",
+    "world"
+   ]
   }
  ]
 }

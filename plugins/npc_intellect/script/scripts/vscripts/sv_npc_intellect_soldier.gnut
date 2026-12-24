@@ -245,27 +245,26 @@ bool function NpcIntellect_SyncedMelee( entity npc, int on )
 }
 
 // He rides a line from where he stands to `off`. The clips are his model's own; without the slide clip he does not
-// ride. `speed` is units per second, `hang` how far below the line his feet are. The end is told as an event with
+// ride. `off` is where his feet end, `speed` is units per second. On a line steeper than `steep` (1 is upright) he
+// goes over the edge first and then down, or up first and then over the edge. The end is told as an event with
 // the text "how": arrived, fell (he died or was torn off) or cut (the line is gone).
 bool function NpcIntellect_RideLine( entity npc, entity line, vector off, string eventKind, float speed,
-	float hang, string mount, string slide, string land )
+	float steep, string mount, string slide, string land )
 {
     if ( !IsAlive( npc ) || !npc.IsNPC() || !npc.IsInterruptable() || speed <= 0.0 )
         return false
     if ( !npc.Anim_HasSequence( slide ) )
         return false
 
-    thread RideThread( npc, line, off, eventKind, speed, hang, mount, slide, land )
+    thread RideThread( npc, line, off, eventKind, speed, steep, mount, slide, land )
     return true
 }
 
 void function RideThread( entity npc, entity line, vector off, string eventKind, float speed,
-	float hang, string mount, string slide, string land )
+	float steep, string mount, string slide, string land )
 {
     vector from = npc.GetOrigin()
-    vector to = off - <0, 0, hang>
-    vector along = to - from
-    float seconds = Length( along ) / speed
+    vector along = off - from
     vector facing = VectorToAngles( along )
     entity mover = CreateScriptMover( from, <0, facing.y, 0> )
     table<string, string> result = { how = "fell" }
@@ -294,17 +293,26 @@ void function RideThread( entity npc, entity line, vector off, string eventKind,
 
     npc.SetParent( mover )
     thread PlayAnim( npc, slide, mover )
-    mover.NonPhysicsMoveTo( to, seconds, 0.0, 0.0 )
 
-    float endTime = Time() + seconds
-    while ( Time() < endTime )
+    array<vector> way = [ off ]
+    if ( fabs( along.z ) > Length( along ) * steep )
+        way.insert( 0, along.z < 0.0 ? < off.x, off.y, from.z > : < from.x, from.y, off.z > )
+    foreach ( vector next in way )
     {
-        if ( !IsValid( line ) )
+        float seconds = Distance( mover.GetOrigin(), next ) / speed
+        if ( seconds <= 0.0 )
+            continue
+        mover.NonPhysicsMoveTo( next, seconds, 0.0, 0.0 )
+        float endTime = Time() + seconds
+        while ( Time() < endTime )
         {
-            result[ "how" ] = "cut"
-            return
+            if ( !IsValid( line ) )
+            {
+                result[ "how" ] = "cut"
+                return
+            }
+            WaitFrame()
         }
-        WaitFrame()
     }
 
     npc.ClearParent()

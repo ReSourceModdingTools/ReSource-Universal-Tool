@@ -1,0 +1,102 @@
+// ReSource Universal Tool: NPC Intellect. The lines soldiers hang from an edge or shoot to a far place, made with the
+// game's own ziplines, so players can ride and cut them too. The plugin decides where; models and sounds are in ropes.json.
+global function NpcIntellect_MakeRope
+global function NpcIntellect_RopeOver
+
+struct
+{
+    table<entity, array<entity> > parts // of a line: its other end and what stands there
+} file
+
+entity function NpcIntellect_MakeRope( entity soldier, vector on, vector top, vector foot, vector off, string model, string endModel, string sound, string endSound )
+{
+    if ( !IsAlive( soldier ) )
+        return null
+
+    array<entity> ends = CreateZipline( top, foot )
+    entity line = ends[ 0 ]
+    if ( !IsValid( line ) )
+        return null
+
+    array<entity> parts = [ ends[ 1 ] ]
+    vector along = foot - top
+    entity stand = PlaceStand( model, on, along )
+    if ( IsValid( stand ) )
+        parts.append( stand )
+    entity endStand = PlaceStand( endModel, off, along * -1.0 )
+    if ( IsValid( endStand ) )
+        parts.append( endStand )
+
+    // The line hangs beyond the edge, what holds it stands on this side.
+    if ( IsValid( stand ) && Distance2D( on, top ) > 1.0 )
+        SpanCable( stand, top, parts )
+
+    file.parts[ line ] <- parts
+    thread WatchRope( line )
+
+    if ( sound != "" )
+        EmitSoundAtPosition( TEAM_UNASSIGNED, on, sound )
+    if ( endSound != "" )
+        EmitSoundAtPosition( TEAM_UNASSIGNED, off, endSound )
+    return line
+}
+
+bool function NpcIntellect_RopeOver( entity line, string effect )
+{
+    if ( !IsValid( line ) )
+        return false
+
+    if ( effect != "" && line in file.parts )
+    {
+        asset particles = CastStringToAsset( effect )
+        int id = GetParticleSystemIndex( particles )
+        foreach ( entity part in file.parts[ line ] )
+        {
+            if ( IsValid( part ) )
+                StartParticleEffectInWorld( id, part.GetOrigin(), < 0, 0, 0 > )
+        }
+    }
+    line.Destroy()
+    return true
+}
+
+entity function PlaceStand( string model, vector at, vector along )
+{
+    if ( model == "" || !ModelIsPrecached( CastStringToAsset( model ) ) )
+        return null
+    return CreatePropDynamic( CastStringToAsset( model ), at, < 0, VectorToAngles( along ).y, 0 > )
+}
+
+void function SpanCable( entity stand, vector top, array<entity> parts )
+{
+    int tag = stand.LookupAttachment( "ATTACH_TOP_ROPE" )
+    vector from = tag > 0 ? stand.GetAttachmentOrigin( tag ) : stand.GetOrigin()
+    entity anchor = CreateScriptMover( top, < 0, 0, 0 > )
+    parts.append( anchor )
+    entity cable = CreateRope( < 0, 0, 0 >, < 0, 0, 0 >, max( Distance( from, top ), 1.0 ), stand, anchor, tag > 0 ? tag : 0, 0, 2, "cable/zipline", 5 )
+    if ( !IsValid( cable ) )
+        return
+    cable.Rope_SetSlack( 2 )
+    cable.Rope_SetGravityEnabled( false )
+    cable.Rope_SetCollisionEnabled( false )
+    parts.append( cable )
+}
+
+// However the line goes, everything that belongs to it goes too.
+void function WatchRope( entity line )
+{
+    OnThreadEnd( function() : ( line )
+    {
+        if ( !( line in file.parts ) )
+            return
+        array<entity> parts = file.parts[ line ]
+        delete file.parts[ line ]
+        foreach ( entity part in parts )
+        {
+            if ( IsValid( part ) )
+                part.Destroy()
+        }
+    } )
+
+    line.WaitSignal( "OnDestroy" )
+}

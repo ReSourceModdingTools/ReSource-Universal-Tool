@@ -157,6 +157,8 @@ class WorldApi
     // Eye to eye. Smoke counts.
     virtual bool sees(const Vec3& eye, const Vec3& target) = 0;
     virtual bool can_hit(const Vec3& muzzle, const Vec3& target) = 0;
+    // Nothing of the level itself is in between, people aside. Else `stop` is where the line ends.
+    virtual bool level_clear(const Vec3& from, const Vec3& to, Vec3& stop) = 0;
     // Where to aim at a person: the point of the body a shot from `eye` can reach, and the share of the body in view.
     // False: nothing of it can be hit.
     virtual bool visible_part(const Vec3& eye, const Vec3& feet, spatial::Stance stance, Vec3& out,

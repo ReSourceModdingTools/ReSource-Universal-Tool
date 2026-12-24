@@ -64,6 +64,7 @@ constexpr Factory kFactories[] = {
     {"idle", idle_module},
     {"stealth", stealth_module},
     {"security", security_module},
+    {"ropes", ropes_module},
 };
 
 struct Entry

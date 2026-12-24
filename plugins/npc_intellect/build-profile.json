@@ -124,6 +124,7 @@
   "security/repair_core.cpp",
   "security/breach_core.cpp",
   "security/passage_core.cpp",
+   "ropes/ropes_core.cpp",
   "remains/remains_module.cpp",
   "ordnance/ordnance_module.cpp",
   "outfit/outfit_module.cpp",
@@ -131,7 +132,8 @@
   "repertoire/repertoire_module.cpp",
   "patrol/idle_module.cpp",
   "stealth/stealth_module.cpp",
-  "security/security_module.cpp"
+  "security/security_module.cpp",
+  "ropes/ropes_module.cpp"
  ],
  "tests": {
   "name": "npc_intellect_tests",
@@ -250,6 +252,7 @@
    "security/repair_core.cpp",
    "security/breach_core.cpp",
    "security/passage_core.cpp",
+   "ropes/ropes_core.cpp",
    "../../tests/npc_intellect_remains_tests.cpp",
    "../../tests/npc_intellect_ordnance_tests.cpp",
    "../../tests/npc_intellect_outfit_tests.cpp",
@@ -258,7 +261,8 @@
    "../../tests/npc_intellect_idle_tests.cpp",
    "../../tests/npc_intellect_stealth_tests.cpp",
    "../../tests/npc_intellect_security_tests.cpp",
-   "../../tests/npc_intellect_breach_tests.cpp"
+   "../../tests/npc_intellect_breach_tests.cpp",
+   "../../tests/npc_intellect_ropes_tests.cpp"
   ]
  },
  "includes": [

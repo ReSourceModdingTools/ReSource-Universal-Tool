@@ -185,4 +185,5 @@ Module* repertoire_module();
 Module* idle_module();
 Module* stealth_module();
 Module* security_module();
+Module* ropes_module();
 } // namespace npci

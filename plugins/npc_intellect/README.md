@@ -47,6 +47,11 @@ Each module is 1 folder. They run in the order of `profile/hooks.json`.
 - `repertoire`: which clip a soldier plays for a use, which face he makes, and which clips are never asked for.
 - `idle`: what soldiers do while nothing happens. It lives in the folder `patrol`.
 - `stealth`: executions of a soldier from behind.
+- `security`: reports over the radio, alarms, and the props of a map that watch, make noise or can be hacked: cameras,
+  laser gates, metal detectors, motion and sound sensors, consoles, panels, doors and loudspeakers. Soldiers mend what
+  was hacked. A squad breaches a locked door as a team, looks into every corner behind a doorway and shares the sides
+  by how many they are, and throws a few grenades off a wall into a dangerous room first.
+- `ropes`: ropes down from heights soldiers cannot jump from, and ziplines they shoot. As shipped nobody uses them.
 
 A module names what it needs in `hooks.json`. When a module cannot load, it and those that need it stand down and
 the log says why. Modules reach each other through services (`Host::provide`, `service_of`) and through events
@@ -76,6 +81,14 @@ list to `platform/npc_intellect/script-reference.md`. Engine fields are opened b
 `bindings.json`. A setting of any data file can be read and changed by file and JSON pointer; changes last until
 the game closes and the files on disk are never written.
 
+    NpcIntellect_SetSetting( "security.json", "/alarm/radius", 9000 )
+    NpcIntellect_SetSetting( "ropes.json", "/rappel/everyone", true )
+    NpcIntellect_Set( "knowledge.suspicion", soldier, 60 )
+
+A map marks its props by script name, listed as `names` in `security.json`, or its script calls
+`NpcIntellect_AddSecurityProp`, `NpcIntellect_MarkArea`, `NpcIntellect_StartNoise` and `NpcIntellect_Intercom`. Doors of
+a map's own scripts take part in breaches after `NpcIntellect_AddDoorKind`.
+
 ## Data files
 
 Every address, offset, enum value, threshold and reaction is in these files. Nothing of it is in code.
@@ -92,6 +105,8 @@ Every address, offset, enum value, threshold and reaction is in these files. Not
   own decisions or game seconds, never frames. It is read again at each level start.
 - `patrol.json`: the 3 tolerances of the patrol repair.
 - `senses.json`, `knowledge.json`, `alert.json`: noticing, memory, reports, search and the alert ladder.
+  `senses.json` also holds the ranges, quiet weapons and what each wall material lets through; `alert.json` the memory
+  that makes a soldier warier each time something happens near the same place.
 - `actuation.json`, `fire.json`, `member.json`, `patrol-animation.json`: the body, fire control, the planner and
   the patrol clips.
 - `captain.json`: the Shield Captain record, with the TF|2 source of each value.
@@ -104,6 +119,10 @@ Every address, offset, enum value, threshold and reaction is in these files. Not
   weapon of this game, so they are used where those models are installed; elsewhere the weapon of this game is.
 - `medic.json`: 1 row per act: who it is about, when, who else takes part, the stages with their clips.
 - `repertoire.json`, `idle.json`, `stealth.json`: clips by use, idle life, executions.
+- `security.json`: reports, alarms, repairs, sensors, devices, loudspeakers, what the intercom and the soldiers say,
+  noises, areas with their own suspicion, and things to throw that only make noise.
+- `breach.json`: how a squad gets through a door, the methods, the grenades before it, and the corner checks.
+- `ropes.json`: who may use ropes and ziplines, when it is worth it, and how they are made.
 - `remains.json`: how long the dead are remembered and the script functions that keep and pose bodies.
 - `script-bridge.json`: which VM may do what, tasks handed to script, map keys.
 

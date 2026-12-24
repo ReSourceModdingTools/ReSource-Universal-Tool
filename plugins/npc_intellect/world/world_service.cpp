@@ -1455,6 +1455,15 @@ bool WorldService::can_hit(const Vec3& muzzle, const Vec3& target)
     return tracer_.clear_line(muzzle, target, Ray::shot);
 }
 
+bool WorldService::level_clear(const Vec3& from, const Vec3& to, Vec3& stop)
+{
+    ++queries_;
+    const spatial::Hit hit = traces_.line(from, to, Ray::ground);
+    if (hit.hit)
+        stop = hit.position;
+    return !hit.hit;
+}
+
 Sight WorldService::visibility(const Vec3& a, const Vec3& b)
 {
     ++queries_;

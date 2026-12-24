@@ -786,20 +786,10 @@ double turn_keys(int *axis, std::string &typed, bool hovered)
     if (shortcut_pressed("place.rotate_back"))
         turn -= 90;
     if (hovered)
-    {
-        for (ImWchar c : ImGui::GetIO().InputQueueCharacters)
-            if ((c >= '0' && c <= '9') || (c == '.' && typed.find('.') == std::string::npos) ||
-                (c == '-' && typed.empty()))
-                typed.push_back(char(c));
-        if (!typed.empty() && ImGui::IsKeyPressed(ImGuiKey_Backspace))
-            typed.pop_back();
-    }
+        type_number_keys(typed);
     if (!typed.empty() && shortcut_pressed("place.turn_typed"))
     {
-        double degrees = 0;
-        const auto r = std::from_chars(typed.data(), typed.data() + typed.size(), degrees);
-        if (r.ec == std::errc{} && r.ptr == typed.data() + typed.size() && std::isfinite(degrees))
-            turn += degrees;
+        turn += typed_number(typed).value_or(0);
         typed.clear();
     }
     return turn;

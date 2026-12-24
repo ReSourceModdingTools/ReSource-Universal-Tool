@@ -33,6 +33,8 @@ namespace map_editor_detail
 
 #include "map_editor_annotations.inl"
 
+#include "map_editor_multi_select.inl"
+
 #include "map_editor_world_rui.inl"
 
 // Screen-space classname/targetname labels of the point markers the last build drew, nearest first;
@@ -176,7 +178,7 @@ void viewport(State &s, ID3D11Device *device)
 {
     StallTimer stall_timer{"viewport"};
     // Escape clears the selection only when no gesture/pick that Escape itself cancels was live at frame start.
-    const bool escape_idle = !gameplay_tools::escape_busy() && !path_tools::escape_busy() && !modal_active(s) && !s.gizmo_transform_drag &&
+    const bool escape_idle = !gameplay_tools::escape_busy() && !path_tools::escape_busy() && !modal_active(s) && s.edit_ops.armed.op == ModalOp::None && !s.gizmo_transform_drag &&
                              s.drag_axis < 0 && s.trigger_drag_axis < 0 && !placing(s) && !s.terrain_pick_height &&
                              !s.terrain_stroke && !s.authoring_drag;
     const bool escape_mode_active =
@@ -518,7 +520,9 @@ void viewport(State &s, ID3D11Device *device)
         s.gizmo_mode = *mode;
         s.move_tool = *mode == MapGizmoMode::Move;
     }
-    if (hovered && !s.flying && !fly_held && !io.WantTextInput && !owns_turn_keys(s))
+    if (!owns_turn_keys(s))
+        typed_transform_takeover(s, hovered, origin, size);
+    if (hovered && !s.flying && !fly_held && !io.WantTextInput && !owns_turn_keys(s) && !modal_active(s))
     {
         if (shortcut_pressed("view.snapping") && s.drag_axis < 0)
             s.move_grid = !s.move_grid;
@@ -673,7 +677,7 @@ void viewport(State &s, ID3D11Device *device)
     {
         auto target = hovered ? pick() : PickResult{};
         const bool plain_click =
-            hovered && ImGui::IsMouseClicked(ImGuiMouseButton_Left) && !shortcut_held("select.toggle");
+            hovered && ImGui::IsMouseClicked(ImGuiMouseButton_Left) && !select_additive();
         // A repeat click on a still selected face takes the next face behind it.
         const auto &last = s.click_cycle;
         const bool still_selected =
@@ -899,7 +903,16 @@ void viewport(State &s, ID3D11Device *device)
     vp_part.emplace("vp:click");
     if (s.drag_axis >= 0 && s.drag_axis < 3 && ImGui::IsMouseReleased(ImGuiMouseButton_Left))
     {
-        if (s.gizmo_transform_drag)
+        if (!ImGui::IsMouseDragPastThreshold(ImGuiMouseButton_Left))
+        {
+            // Clicked, not dragged: the handle waits for a typed value.
+            const auto op = gizmo_op(s.gizmo_mode);
+            const int axis = s.gizmo_scale_all ? s.gizmo_scale_lock : s.drag_axis;
+            s.gizmo_preview = {};
+            s.gizmo_transform_drag = false;
+            arm_handle(s, op, axis);
+        }
+        else if (s.gizmo_transform_drag)
         {
             GeometryTransformOptions options;
             options.pivot = s.gizmo_preview.pivot;
@@ -926,7 +939,7 @@ void viewport(State &s, ID3D11Device *device)
     if (hovered && annotation_ui.hovered && !handle_hit && s.drag_axis < 0 &&
         ImGui::IsMouseClicked(ImGuiMouseButton_Left))
     {
-        annotation_select(s, annotation_ui.hovered, false);
+        click_note(s, annotation_ui.hovered);
         focus_prop_tab(s, PropTab::Notes);
     }
     else if (hovered && !s.face_mode && !s.sculpt_mode && !s.paint_mode && !s.material_paint_mode &&
@@ -935,11 +948,11 @@ void viewport(State &s, ID3D11Device *device)
     {
         s.viewport_click_route |= 256u;
         auto picked = pick();
-        if (!picked.id)
-            annotation_ui.selected = 0;
+        const bool range = shortcut_held("select.range"), toggle = select_additive();
+        if (!picked.id && !toggle)
+            clear_selected_notes(s);
         const auto to_group = [&](PickResult &p) { pick_group(s, p); };
         to_group(picked);
-        const bool toggle = shortcut_held("select.toggle");
         // A repeat click on the selected object steps to the one behind it: at once, or on release when the press
         // could still become a drag of the current one.
         ObjectId next{};
@@ -956,7 +969,10 @@ void viewport(State &s, ID3D11Device *device)
             }
         }
         auto hit = picked.id;
-        if (next)
+        const auto notes = toggle ? selected_notes(s) : std::vector<std::uint64_t>{};
+        if (hit && range)
+            select_line(s, hit, shortcut_held("select.toggle"));
+        else if (next)
         {
             if ((s.gizmo_mode == MapGizmoMode::Select || s.gizmo_mode == MapGizmoMode::Move) &&
                 begin_direct_move(s, picked, io.MousePos, origin, size))
@@ -975,17 +991,17 @@ void viewport(State &s, ID3D11Device *device)
         else if (hit)
         {
             bool was_selected = move_selected(s, hit);
-            if (was_selected && shortcut_held("select.toggle"))
+            if (was_selected && select_additive())
             {
                 toggle_move_selection(s, hit);
             }
             else
             {
                 if (!was_selected)
-                    s.editor.select(hit, shortcut_held("select.toggle"));
+                    s.editor.select(hit, select_additive());
                 selection_changed(s);
                 if ((s.gizmo_mode == MapGizmoMode::Select || s.gizmo_mode == MapGizmoMode::Move) &&
-                    !shortcut_held("select.toggle"))
+                    !select_additive())
                 {
                     s.move_toggle_on_click = was_selected;
                     if (!begin_direct_move(s, picked, io.MousePos, origin, size) && was_selected)
@@ -998,12 +1014,14 @@ void viewport(State &s, ID3D11Device *device)
             }
             if (!toggle)
                 remember_click(s, io.MousePos, picked);
+            else
+                select_notes(s, notes); // objects added or removed next to selected notes keep them
         }
         else if (s.authoring == AuthoringMode::None)
         {
-            begin_marquee(s, io.MousePos, origin, size, shortcut_held("select.toggle"), false);
+            begin_marquee(s, io.MousePos, origin, size, select_additive(), false);
         }
-        else if (!shortcut_held("select.toggle"))
+        else if (!select_additive())
         {
             s.editor.clear_selection();
             selection_changed(s);
@@ -1025,8 +1043,9 @@ void viewport(State &s, ID3D11Device *device)
             const bool mode_active = escape_mode_active;
             activate_authoring(s, AuthoringMode::None);
             if (!mode_active && escape_idle && !ImGui::IsPopupOpen("", ImGuiPopupFlags_AnyPopupId) &&
-                (!s.editor.selection().empty() || s.selected_face))
+                (!s.editor.selection().empty() || s.selected_face || !selected_notes(s).empty()))
             {
+                clear_selected_notes(s);
                 s.editor.clear_selection();
                 s.selected_face.reset();
                 selection_changed(s);

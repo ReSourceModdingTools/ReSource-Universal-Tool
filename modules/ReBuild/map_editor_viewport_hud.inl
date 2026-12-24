@@ -75,17 +75,25 @@ void draw_edit_ops_hud(State &s, ImRect r, float y, float h, bool floating, floa
                                              ? std::string("   on global ") + plane_name(e.lock_plane) + " plane"
                                              : std::string("   in view plane"));
         }
+        else if (e.modal == ModalOp::Scale)
+        {
+            std::snprintf(value, sizeof(value), "Scale %s   X %.4g   Y %.4g   Z %.4g", what, e.scale.x, e.scale.y,
+                          e.scale.z);
+            text = value;
+        }
         else if (!shape_op(e.modal))
         {
             std::snprintf(value, sizeof(value), "Rotate %s   %.1f deg", what, e.degrees);
             text = std::string(value) + (locked >= 0 ? std::string("   around global ") + axis_name(locked)
                                                      : std::string("   around view axis"));
         }
-        hint = shortcut_label("modal.axis_x") + " / " + shortcut_label("modal.axis_y") + " / " +
+        if (!shape_op(e.modal) && !e.typed.empty())
+            text += "   typed " + e.typed;
+        hint = "Type a value    " + shortcut_label("modal.axis_x") + " / " + shortcut_label("modal.axis_y") + " / " +
                shortcut_label("modal.axis_z") + " axis    " + shortcut_label("modal.plane_yz") + " / " +
                shortcut_label("modal.plane_xz") + " / " + shortcut_label("modal.plane_xy") + " plane    " +
                shortcut_label("modal.confirm") + " confirm    " + shortcut_label("modal.cancel") + " / Esc cancel" +
-               (e.modal == ModalOp::Rotate ? "    " + shortcut_label("gizmo.snap") + " snap" : "");
+               (e.modal == ModalOp::Rotate && e.typed.empty() && !e.typed_only ? "    " + shortcut_label("gizmo.snap") + " snap" : "");
         if (shape_op(e.modal))
         {
             std::snprintf(value, sizeof(value), "%s %s   %.2f u", shape_name(e.modal), what, e.shape.amount);
@@ -97,6 +105,16 @@ void draw_edit_ops_hud(State &s, ImRect r, float y, float h, bool floating, floa
             hint = "Drag or type a distance    " + shortcut_label("modal.confirm") + " confirm    " +
                    shortcut_label("modal.cancel") + " / Esc cancel";
         }
+    }
+    else if (e.armed.op != ModalOp::None)
+    {
+        if (e.armed.axis >= 0)
+            dot = axis_colors[e.armed.axis];
+        text = std::string(modal_name(e.armed.op)) + " selection   " +
+               (e.armed.axis < 0 ? std::string("on all axes")
+                                 : std::string(e.armed.op == ModalOp::Rotate ? "around global " : "along global ") +
+                                       axis_name(e.armed.axis));
+        hint = "Type a value    Drag the handle for the mouse    Esc cancel";
     }
     else
     {

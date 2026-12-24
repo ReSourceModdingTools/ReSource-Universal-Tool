@@ -922,21 +922,25 @@ void draw_document_references(State &s)
     ImGui::Combo("##references", &category, "Models\0Effects\0Prefabs\0");
     ImGui::SetNextItemWidth(-1);
     ImGui::InputTextWithHint("##filter", "Search this map", rt.content_filter, sizeof(rt.content_filter));
-    bool any = false;
-    for (const auto &[path, id] : document_references(s, category + 1))
+    std::vector<std::pair<std::string, ObjectId>> listed;
+    std::vector<ObjectId> shown;
+    for (const auto &reference : document_references(s, category + 1))
+        if (!*rt.content_filter || contains_text(reference.first, rt.content_filter))
+        {
+            listed.push_back(reference);
+            shown.push_back(reference.second);
+        }
+    for (const auto &[path, id] : listed)
     {
-        if (*rt.content_filter && !contains_text(path, rt.content_filter))
-            continue;
-        any = true;
         const auto leaf = path.substr(path.find_last_of("/\\") + 1);
         ImGui::PushID(path.c_str());
         if (ImGui::Selectable(leaf.c_str(), selected(s, id)))
-            scene_select(s, id);
+            scene_select(s, id, shown);
         if (ImGui::IsItemHovered())
             ImGui::SetTooltip("%s", path.c_str());
         ImGui::PopID();
     }
-    if (!any)
+    if (listed.empty())
         ImGui::TextDisabled("%s", *rt.content_filter ? "No matches" : "None in this map");
 }
 void studio_shelf(State &s, ID3D11Device *device, MapPanel panel)

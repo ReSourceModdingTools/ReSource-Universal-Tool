@@ -78,37 +78,6 @@ void ungroup_selection(State &s)
     else
         s.status = error;
 }
-// World brushes one by one, every other entity and terrain as a whole; hidden objects stay unselected.
-void select_everything(State &s)
-{
-    const auto &doc = s.editor.document();
-    std::vector<ObjectId> ids;
-    const auto add = [&](ObjectId id) {
-        if (id && !s.hidden_objects.contains(id))
-            ids.push_back(id);
-    };
-    for (const auto &entity : doc.entities)
-        if (rb_is_world_class_s3(entity.property("classname")))
-            for (const auto &brush : entity.brushes)
-                add(brush.id);
-        else
-            add(entity.id);
-    for (const auto &terrain : doc.terrains)
-        add(terrain.id);
-    if (ids.empty())
-    {
-        s.status = "Nothing to select.";
-        return;
-    }
-    std::string error;
-    if (s.editor.select_many(ids, error))
-    {
-        selection_changed(s);
-        s.status = std::to_string(ids.size()) + " selected.";
-    }
-    else
-        s.status = error;
-}
 // The browser material on every selected face, one undo step.
 void paint_selected_faces(State &s)
 {
@@ -538,7 +507,7 @@ void context_empty(State &s)
     ImGui::Separator();
     if (context_row(I::File, "Paste", "edit.paste", clipboard_filled()))
         clipboard_action(s, ClipboardAction::Paste);
-    if (context_row(SI::Select, "Select all"))
+    if (context_row(SI::Select, "Select all", "edit.select_all"))
         select_everything(s);
     if (context_row(I::Eye, "Reveal hidden objects", "view.unhide_all", !s.hidden_objects.empty()))
         unhide_all(s);

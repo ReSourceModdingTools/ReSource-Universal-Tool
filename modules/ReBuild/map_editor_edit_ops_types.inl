@@ -12,6 +12,7 @@ enum class ModalOp
     None,
     Move,
     Rotate,
+    Scale, // by a typed factor (map_editor_typed_transform.inl); the mouse scales with the gizmo handles
     Extrude,
     Inset,
     Bevel
@@ -37,6 +38,19 @@ struct EditOps
     Vec3 pivot{}, delta{}, axis{0, 0, 1};
     double angle_total{}, angle_last{}, degrees{};
     std::uint64_t modal_revision{};
+    Vec3 scale{1, 1, 1};
+    // A value typed during move, rotate or scale replaces what the mouse gives. typed_only: the operation was taken
+    // over from a gizmo handle, so the mouse no longer steers it and nothing changes until a number is typed.
+    std::string typed;
+    bool typed_only{};
+    // A gizmo handle clicked without dragging waits for a value: the first number key starts its operation.
+    struct ArmedHandle
+    {
+        ModalOp op = ModalOp::None; // None: nothing armed
+        int axis = -1;              // -1 all axes (the centre scale handle)
+        MapGizmoMode gizmo{};
+        std::uint64_t revision{}, selection_revision{};
+    } armed;
     // Extrude, inset and bevel (map_editor_edit_ops_shape.inl): the amount in units, dragged or typed, and the outline
     // of its result. An operation asked for by a key or a tool button starts on the next viewport frame.
     struct Shape

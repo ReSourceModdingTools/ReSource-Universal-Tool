@@ -953,7 +953,15 @@ void scene_lights(State &s)
                 std::find(s.editor.selection().begin(), s.editor.selection().end(), e.id) != s.editor.selection().end();
             if (ImGui::Selectable(label.c_str(), chosen))
             {
-                s.editor.select(e.id, ImGui::GetIO().KeyCtrl);
+                if (shortcut_held("select.range"))
+                {
+                    std::vector<ObjectId> rows;
+                    for (const auto *light : shown)
+                        rows.push_back(light->id);
+                    select_list_range(s, rows, e.id, shortcut_held("select.toggle"));
+                }
+                else
+                    s.editor.select(e.id, shortcut_held("select.toggle"));
                 const double reach = std::max(64., scalar(e, range_keys, 256) * .5);
                 const Vec3 o = e.origin(), span{reach, reach, reach};
                 frame_bounds(s, o - span, o + span);

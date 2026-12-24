@@ -303,6 +303,7 @@ void ensure_builtins()
     add("rebuild.edit.cut", "Cut selection", B, "rebuild", {"Ctrl+X"}, map);
     add("rebuild.edit.paste", "Paste", B, "rebuild", {"Ctrl+V"}, map);
     add("rebuild.edit.duplicate", "Duplicate selection", B, "rebuild", {"Ctrl+D"}, map);
+    add("rebuild.edit.select_all", "Select all objects and developer notes", B, "rebuild", {"Ctrl+A"}, map);
     add("rebuild.edit.undo", "Undo", B, "rebuild.viewport", {"Ctrl+Z"}, map);
     add("rebuild.edit.redo", "Redo", B, "rebuild.viewport", {"Ctrl+Y"}, map);
     add("rebuild.edit.delete", "Delete selection", B, "rebuild.viewport", {"X", "Delete"}, map);
@@ -385,7 +386,9 @@ void ensure_builtins()
     add("rebuild.modal.plane_xz", "Modal edit: lock to XZ plane", B, "rebuild.modal", {"Shift+Y"}, modal);
     add("rebuild.modal.plane_xy", "Modal edit: lock to XY plane", B, "rebuild.modal", {"Shift+Z"}, modal);
     // click and drag modifiers (held while clicking or dragging)
-    add("rebuild.select.toggle", "Add to or toggle selection (hold)", B, "rebuild.click", {"Ctrl", "Shift"});
+    add("rebuild.select.toggle", "Add to or toggle selection (hold)", B, "rebuild.click", {"Ctrl"});
+    add("rebuild.select.range", "Select everything between the last pick and this one (hold)", B, "rebuild.click",
+        {"Shift"});
     add("rebuild.paint.sample", "Material paint: pick up a face material (hold while clicking)", B, "rebuild.paint",
         {"Alt"});
     add("rebuild.select.inside_group", "Pick inside brush groups (hold)", B, "rebuild.click", {"Alt"});

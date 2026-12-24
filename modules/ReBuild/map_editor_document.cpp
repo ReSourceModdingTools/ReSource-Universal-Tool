@@ -6120,6 +6120,7 @@ void perform(State &s, int action)
     }
     if (action == 1)
     {
+        remember_open_view();
         if (!s.editor.start_map())
         {
             s.status = "Cannot create map: object identity space exhausted";
@@ -6544,6 +6545,7 @@ void restore_selected_recovery(State &s)
         finish_authoring_stroke(s);
     finish_terrain_stroke(s);
     cancel_build_job(s); // abort the replaced document's build; its result is stale by generation
+    remember_open_view();
     if (!s.editor.load_document(std::move(document), error))
     {
         s.status = "Recovery: " + error;

@@ -423,6 +423,10 @@ bool entity_has_model_scale(const Entity &e)
                 return true;
     return false;
 }
+Vec3 transform_point(const GeometryTransformOptions &options, Vec3 p)
+{
+    return Transform(options).position(p);
+}
 std::string transform_summary(const GeometryTransformStats &s)
 {
     std::string out = "Transform applied";
@@ -447,8 +451,9 @@ bool transform_selected_geometry(Editor &editor, const GeometryTransformOptions 
     {
         if (editor.selection().empty())
             throw std::runtime_error("Select individual brushes or mesh layers to transform");
-        if (!finite(options.pivot) || !finite(options.rotation_degrees, 1e6) || !finite(options.scale, 1e4) ||
-            (std::min)({options.scale.x, options.scale.y, options.scale.z}) < 1e-4)
+        if (!finite(options.pivot) || !finite(options.rotation_degrees, geometry_max_degrees) ||
+            !finite(options.scale, geometry_max_scale) ||
+            (std::min)({options.scale.x, options.scale.y, options.scale.z}) < geometry_min_scale)
             throw std::runtime_error("Invalid transform: use positive scales 1e-4..1e4 and finite pivot/angles");
         Budget budget(options);
         budget.cancelled();

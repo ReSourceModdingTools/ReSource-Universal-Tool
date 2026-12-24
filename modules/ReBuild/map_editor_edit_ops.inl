@@ -61,6 +61,11 @@ Vec3 rotate_about(Vec3 p, Vec3 pivot, Vec3 axis, double degrees)
 }
 Vec3 element_transform(const EditOps &e, ModalOp op, Vec3 p)
 {
+    if (op == ModalOp::Scale)
+    {
+        const Vec3 v = p - e.pivot;
+        return e.pivot + Vec3{v.x * e.scale.x, v.y * e.scale.y, v.z * e.scale.z};
+    }
     return op == ModalOp::Rotate ? rotate_about(p, e.pivot, e.axis, e.degrees) : p + e.delta;
 }
 // Axis-angle as the Euler degrees of transform_selected_geometry (p' = Rz*Ry*Rx*p): column c of R is the image of basis
@@ -228,6 +233,11 @@ void pick_element(State &s, ImVec2 mouse, ImVec2 origin, ImVec2 size, bool addit
         ++e.elements_serial;
     }
 }
+const char *shape_name(ModalOp op);
+const char *modal_name(ModalOp op)
+{
+    return op == ModalOp::Move ? "Move" : op == ModalOp::Rotate ? "Rotate" : op == ModalOp::Scale ? "Scale" : shape_name(op);
+}
 void begin_modal(State &s, ModalOp op, ImVec2 origin, ImVec2 size)
 {
     auto &e = s.edit_ops;
@@ -281,13 +291,17 @@ void begin_modal(State &s, ModalOp op, ImVec2 origin, ImVec2 size)
     e.degrees = 0;
     e.angle_total = 0;
     e.axis = s.camera.forward();
+    e.scale = {1, 1, 1};
+    e.typed.clear();
+    e.typed_only = false;
+    e.armed = {};
     e.mouse_start = io.MousePos;
     e.modal_revision = s.editor.revision();
     ImVec2 center;
     e.angle_last = project(s.camera, e.pivot, origin, size, center)
                        ? std::atan2(io.MousePos.y - center.y, io.MousePos.x - center.x)
                        : 0.;
-    s.status = op == ModalOp::Move ? "Move" : "Rotate";
+    s.status = modal_name(op);
 }
 void apply_element_edit(State &s, ModalOp op)
 {
@@ -335,16 +349,20 @@ void apply_element_edit(State &s, ModalOp op)
                shortcut_hint("Undo", "edit.undo") + ".";
     // Adjust last operation: the same picked vertices, edges or faces moved or turned by the edited amount.
     using redo_box::number;
-    const bool turn = op == ModalOp::Rotate;
+    const bool turn = op == ModalOp::Rotate, resize = op == ModalOp::Scale;
     const double step = s.grid > 0 ? s.grid : 1;
     std::vector<redo_box::Field> fields;
     if (turn)
         fields.push_back(number("Angle", e.degrees, "\xC2\xB0", 1));
+    else if (resize)
+        fields = {number("Scale X", e.scale.x, {}, .01, geometry_min_scale, geometry_max_scale),
+                  number("Y", e.scale.y, {}, .01, geometry_min_scale, geometry_max_scale),
+                  number("Z", e.scale.z, {}, .01, geometry_min_scale, geometry_max_scale)};
     else
         fields = {number("Move X", e.delta.x, "u", step / 8), number("Y", e.delta.y, "u", step / 8),
                   number("Z", e.delta.z, "u", step / 8)};
-    redo_box::offer(s, token, turn ? "Rotate" : "Move", std::move(fields),
-                    [op, turn, elements_before, pivot = e.pivot, axis = e.axis](
+    redo_box::offer(s, token, modal_name(op), std::move(fields),
+                    [op, turn, resize, elements_before, pivot = e.pivot, axis = e.axis](
                         State &st, const std::vector<redo_box::Field> &f, std::string &error) {
                         auto &x = st.edit_ops;
                         x.elements = elements_before;
@@ -353,6 +371,8 @@ void apply_element_edit(State &s, ModalOp op)
                         x.axis = axis;
                         if (turn)
                             x.degrees = f[0].value;
+                        else if (resize)
+                            x.scale = {f[0].value, f[1].value, f[2].value};
                         else
                             x.delta = {f[0].value, f[1].value, f[2].value};
                         const auto revision = st.editor.revision();
@@ -367,6 +387,7 @@ void apply_element_edit(State &s, ModalOp op)
 void end_modal(State &s, bool apply);
 void draw_world_line(const State &s, ImDrawList *draw, ImVec2 origin, ImVec2 size, Vec3 a, Vec3 b, ImU32 color,
                      float width);
+#include "map_editor_typed_transform.inl"
 #include "map_editor_edit_ops_shape.inl"
 void end_modal(State &s, bool apply)
 {
@@ -409,20 +430,22 @@ void end_modal(State &s, bool apply)
             GeometryTransformOptions options;
             options.pivot = s.gizmo_preview.pivot;
             options.rotation_degrees = s.gizmo_preview.rotation;
+            options.scale = s.gizmo_preview.scale;
             GeometryTransformStats stats;
             std::string error;
             if (redo_box::transform(s, options, stats, error))
             {
                 changed(s);
-                s.status = "Rotated. " + shortcut_hint("Undo", "edit.undo") + ".";
+                s.status = op == ModalOp::Scale ? transform_summary(stats)
+                                                : "Rotated. " + shortcut_hint("Undo", "edit.undo") + ".";
             }
-            else if (!error.empty())
-                s.status = error;
+            else
+                s.status = error.empty() ? "Nothing changed." : error;
         }
         s.gizmo_preview = {};
     }
     if (!apply)
-        s.status = std::string(shape_op(op) ? shape_name(op) : op == ModalOp::Move ? "Move" : "Rotate") + " canceled.";
+        s.status = std::string(modal_name(op)) + " canceled.";
 }
 void update_modal(State &s, ImVec2 origin, ImVec2 size)
 {
@@ -464,31 +487,19 @@ void update_modal(State &s, ImVec2 origin, ImVec2 size)
         }
     }
     const Vec3 forward = s.camera.forward();
-    if (e.modal == ModalOp::Move)
+    if (type_number_keys(e.typed) && e.gizmo_drag)
     {
-        // Drag plane through the pivot: the locked plane, the view plane, or for an axis the plane containing it that
-        // faces the camera.
-        Vec3 normal = forward;
-        if (e.lock_plane >= 0)
-            normal = world_axis(e.lock_plane);
-        else if (e.lock_axis >= 0)
-        {
-            const Vec3 a = world_axis(e.lock_axis);
-            normal = forward - a * dot(forward, a);
-            normal = length(normal) > 1e-6 ? normalized(normal) : s.camera.up();
-        }
-        Vec3 from, to;
-        if (move_ray_plane(s.camera.eye, cursor_ray_at(s, e.mouse_start, origin, size), e.pivot, normal, from) &&
-            move_ray_plane(s.camera.eye, cursor_ray_at(s, io.MousePos, origin, size), e.pivot, normal, to))
-        {
-            Vec3 d = to - from;
-            if (e.lock_axis >= 0)
-            {
-                const Vec3 a = world_axis(e.lock_axis);
-                d = a * dot(d, a);
-            }
+        // Typing during a handle drag: letting go no longer applies, Enter or a click does.
+        e.gizmo_drag = false;
+        e.typed_only = true;
+    }
+    if (typed_transform(s, origin, size))
+    {
+    }
+    else if (e.modal == ModalOp::Move)
+    {
+        if (Vec3 d; modal_mouse_delta(s, origin, size, d))
             e.delta = d;
-        }
         auto options = drag_snap_options(s);
         if (e.lock_axis >= 0)
         {
@@ -544,15 +555,26 @@ void update_modal(State &s, ImVec2 origin, ImVec2 size)
             degrees = std::round(degrees / step) * step;
         e.degrees = degrees;
         if (!e.modal_elements)
-            s.gizmo_preview.rotation = euler_degrees(e.axis, degrees);
+            s.gizmo_preview.rotation = locked >= 0 ? e.axis * degrees : euler_degrees(e.axis, degrees);
     }
     if (e.gizmo_drag)
     {
         if (!ImGui::IsMouseDown(ImGuiMouseButton_Left))
-            end_modal(s, true);
+        {
+            const bool dragged = ImGui::IsMouseDragPastThreshold(ImGuiMouseButton_Left);
+            const auto op = e.modal;
+            end_modal(s, dragged);
+            if (!dragged)
+                arm_handle(s, op, e.lock_axis);
+        }
     }
     else if (shortcut_pressed("modal.confirm"))
-        end_modal(s, true);
+    {
+        if (const auto refusal = typed_refusal(e); refusal.empty())
+            end_modal(s, true);
+        else
+            s.status = refusal;
+    }
 }
 // Gizmo on the picked vertices/edges: arrows (rings in Rotate mode) at their centre. Dragging a handle runs the
 // axis-locked modal edit, applied on release. Returns the handle under the mouse, -1 for none; draws when draw is set.
@@ -773,7 +795,7 @@ void edit_ops_input(State &s, bool &hovered, ImVec2 origin, ImVec2 size)
     }
     if (ImGui::IsMouseClicked(ImGuiMouseButton_Left))
     {
-        const bool additive = shortcut_held("select.toggle");
+        const bool additive = select_additive();
         if (const int axis = element_gizmo(s, nullptr, origin, size, io.MousePos); axis >= 0)
         {
             begin_modal(s, s.gizmo_mode == MapGizmoMode::Rotate ? ModalOp::Rotate : ModalOp::Move, origin, size);

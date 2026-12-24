@@ -51,6 +51,7 @@ struct WorldPorts
     std::function<bool(const std::string&, const std::string&, std::string&)> write_file;
     std::function<spatial::PolyKey(spatial::PolyKey)> unsalted; // the reverse of `salted`
     std::function<std::vector<spatial::Line>()> lines; // the ziplines that can be ridden now
+    std::function<bool(Handle, std::vector<Vec3>&)> line_points; // of 1 line, as it hangs now
     std::function<std::string(Handle)> thrown_weapon; // the name of the grenade weapon this NPC carries
 };
 
@@ -271,6 +272,7 @@ class WorldService final : public WorldApi
                                                 const std::vector<Threat>& unseen_by, float sky, float room,
                                                 std::size_t wanted) override;
     std::vector<spatial::Ride> ziplines() const override;
+    bool line_points(Handle line, std::vector<Vec3>& out) const override;
     spatial::Throw throw_arc(const ThrowWish& wish) override;
     const spatial::Projectile* projectile(const std::string& id) const override;
     std::string thrown_by(Handle npc) const override;

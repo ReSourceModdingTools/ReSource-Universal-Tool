@@ -388,6 +388,8 @@ class ActuationModule final : public Module, public EngineHands
     int backward_ = -1, fight_run_ = -1; // activities by the names of actuation.json
     std::string backward_name_;
     std::vector<int> sprints_;
+    FightingLegSettings fighting_rule_;
+    bool fighting_due_ = false; // the names have to be looked up
     bool told_fighting_ = false;
 
     // What the models say of their clips, and the clips on top of others.
@@ -846,7 +848,8 @@ void ActuationModule::configure(Host& host)
         core_->set_settings(settings);
         hit_rules_told_ = false;
         settings_known_ = true;
-        read_fighting(settings.fighting);
+        fighting_rule_ = settings.fighting;
+        fighting_due_ = true;
         throw_schedule_ = host.build().schedule(settings.grenade_schedule);
         for (const std::string& name : {settings.leg_fallback, settings.leg_fallback_combat,
                                         settings.grenade_schedule, settings.melee_schedule, settings.turn_schedule})
@@ -879,10 +882,15 @@ void ActuationModule::level_start(Host&)
     core_->clear();
     behaviors_.clear();
     throws_.clear();
+    // The game fills its list of activities anew.
+    fighting_due_ = settings_known_;
 }
 
 void ActuationModule::decision(Host& host, void* npc, const Snapshot&)
 {
+    // The game has no activities before a level is up, and somebody who decides is proof that it is.
+    if (std::exchange(fighting_due_, false))
+        read_fighting(fighting_rule_);
     const Handle who = handle_of(npc);
     core_->decide(who, host.time());
     const SoldierHands* const row = core_->soldier(who);
@@ -2325,6 +2333,17 @@ bool ActuationModule::script_job(const std::string& job, Handle who, Handle subj
     if (at)
         facts.at(*at);
     facts.set("on", on);
+    // A ride follows the line as it hangs.
+    if (const WorldApi* const world = service_of<WorldApi>(*host_, "world");
+        world && subject != kNoHandle && job == core_->settings().jobs.ride)
+        if (std::vector<Vec3> points; world->line_points(subject, points))
+        {
+            std::string text;
+            for (const Vec3& point : points)
+                text += (text.empty() ? "" : ",") + std::to_string(point.x) + " " + std::to_string(point.y) + " " +
+                        std::to_string(point.z);
+            facts.set("points", std::string_view(text));
+        }
     return script_event(job, facts);
 }
 

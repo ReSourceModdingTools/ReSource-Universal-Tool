@@ -245,27 +245,83 @@ bool function NpcIntellect_SyncedMelee( entity npc, int on )
 }
 
 // He rides a line from where he stands to `off`. The clips are his model's own; without the slide clip he does not
-// ride. `off` is where his feet end, `speed` is units per second. On a line steeper than `steep` (1 is upright) he
-// goes over the edge first and then down, or up first and then over the edge. The end is told as an event with
-// the text "how": arrived, fell (he died or was torn off) or cut (the line is gone).
+// ride. `off` is where his feet end, `speed` is units per second. `points` is the line as it hangs, "x y z,x y z", and
+// `hand` the attachment of his model that holds it: he is moved so that this hand stays on the line. The end is told as
+// an event with the text "how": arrived, fell (he died or was torn off) or cut (the line is gone).
 bool function NpcIntellect_RideLine( entity npc, entity line, vector off, string eventKind, float speed,
-	float steep, string mount, string slide, string land )
+	string points, string hand, string mount, string slide, string land )
 {
     if ( !IsAlive( npc ) || !npc.IsNPC() || !npc.IsInterruptable() || speed <= 0.0 )
         return false
     if ( !npc.Anim_HasSequence( slide ) )
         return false
 
-    thread RideThread( npc, line, off, eventKind, speed, steep, mount, slide, land )
+    array<vector> way = []
+    foreach ( string point in split( points, "," ) )
+    {
+        array<string> parts = split( point, " " )
+        if ( parts.len() != 3 )
+            return false
+        way.append( < parts[0].tofloat(), parts[1].tofloat(), parts[2].tofloat() > )
+    }
+    if ( way.len() < 2 )
+        return false
+
+    thread RideThread( npc, line, off, eventKind, speed, way, hand, mount, slide, land )
     return true
 }
 
+// How far along the line its point nearest to a place is.
+float function LineNearest( array<vector> way, vector place )
+{
+    float gone = 0.0
+    float best = 0.0
+    float least = Distance( way[0], place )
+    for ( int i = 1; i < way.len(); i++ )
+    {
+        vector part = way[i] - way[i - 1]
+        float size = Length( part )
+        if ( size <= 0.0 )
+            continue
+        float at = min( max( DotProduct( place - way[i - 1], part ) / size, 0.0 ), size )
+        float away = Distance( way[i - 1] + part * ( at / size ), place )
+        if ( away < least )
+        {
+            least = away
+            best = gone + at
+        }
+        gone += size
+    }
+    return best
+}
+
+vector function LinePoint( array<vector> way, float along )
+{
+    float left = along
+    for ( int i = 1; i < way.len(); i++ )
+    {
+        float size = Distance( way[i - 1], way[i] )
+        if ( size > 0.0 && left <= size )
+            return way[i - 1] + ( way[i] - way[i - 1] ) * ( max( left, 0.0 ) / size )
+        left -= size
+    }
+    return way[way.len() - 1]
+}
+
+// Where the hand that holds the line is, seen from what carries him. A model without that attachment hangs straight
+// below the line, as far as he stood below it.
+vector function RideGrip( entity npc, entity mover, int hand, float below )
+{
+    if ( hand > 0 )
+        return npc.GetAttachmentOrigin( hand ) - mover.GetOrigin()
+    return < 0.0, 0.0, below >
+}
+
 void function RideThread( entity npc, entity line, vector off, string eventKind, float speed,
-	float steep, string mount, string slide, string land )
+	array<vector> way, string hand, string mount, string slide, string land )
 {
     vector from = npc.GetOrigin()
-    vector along = off - from
-    vector facing = VectorToAngles( along )
+    vector facing = VectorToAngles( off - from )
     entity mover = CreateScriptMover( from, <0, facing.y, 0> )
     table<string, string> result = { how = "fell" }
 
@@ -293,26 +349,48 @@ void function RideThread( entity npc, entity line, vector off, string eventKind,
 
     npc.SetParent( mover )
     thread PlayAnim( npc, slide, mover )
+    WaitFrame()
 
-    array<vector> way = [ off ]
-    if ( fabs( along.z ) > Length( along ) * steep )
-        way.insert( 0, along.z < 0.0 ? < off.x, off.y, from.z > : < from.x, from.y, off.z > )
-    foreach ( vector next in way )
+    int tag = npc.LookupAttachment( hand )
+    float below = LinePoint( way, LineNearest( way, from ) ).z - from.z
+    vector grip = RideGrip( npc, mover, tag, below )
+    float along = LineNearest( way, mover.GetOrigin() + grip )
+    float end = LineNearest( way, off + grip )
+    float ahead = end < along ? -1.0 : 1.0
+
+    // To the line, along it, and off it. The hand is looked at all the time, since the clip moves it.
+    bool holds = false
+    while ( true )
     {
-        float seconds = Distance( mover.GetOrigin(), next ) / speed
-        if ( seconds <= 0.0 )
-            continue
-        mover.NonPhysicsMoveTo( next, seconds, 0.0, 0.0 )
-        float endTime = Time() + seconds
-        while ( Time() < endTime )
+        if ( !IsValid( line ) )
         {
-            if ( !IsValid( line ) )
-            {
-                result[ "how" ] = "cut"
-                return
-            }
-            WaitFrame()
+            result[ "how" ] = "cut"
+            return
         }
+        float before = Time()
+        vector here = mover.GetOrigin()
+        vector next = LinePoint( way, along ) - RideGrip( npc, mover, tag, below )
+        float seconds = max( Distance( here, next ) / speed, 0.1 )
+        mover.NonPhysicsMoveTo( next, seconds, 0.0, 0.0 )
+        if ( !holds )
+        {
+            wait seconds
+            holds = true
+        }
+        else
+            WaitFrame()
+        if ( along == end )
+            break
+        along += ahead * speed * ( Time() - before )
+        if ( ( end - along ) * ahead < 0.0 )
+            along = end
+    }
+
+    float last = Distance( mover.GetOrigin(), off ) / speed
+    if ( last > 0.0 )
+    {
+        mover.NonPhysicsMoveTo( off, max( last, 0.1 ), 0.0, 0.0 )
+        wait max( last, 0.1 )
     }
 
     npc.ClearParent()

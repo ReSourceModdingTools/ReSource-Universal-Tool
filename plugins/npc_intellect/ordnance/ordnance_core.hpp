@@ -83,7 +83,8 @@ struct OrdnancePorts
     std::function<std::vector<spatial::Friend>(Handle npc, float seconds)> friends;
     std::function<spatial::Throw(const ThrowWish& wish)> solve;
     std::function<Handle(Handle npc, const std::string& weapon)> give;
-    std::function<bool(Handle npc, const Vec3& aim, Handle weapon)> toss;
+    // false: `error` says why he may not throw
+    std::function<bool(Handle npc, const Vec3& aim, Handle weapon, std::string& error)> toss;
     std::function<bool(Handle npc, const OrdnanceKind& kind, const Vec3& at)> trigger;
     std::function<void(Handle npc, const OrdnanceKind& kind, const Vec3& lands)> left; // it left his hand
     std::function<void(const spatial::Zone& zone)> zone;

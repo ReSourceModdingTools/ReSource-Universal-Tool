@@ -186,6 +186,7 @@ class RopesCore
     void search(RopeWorld& world, const RopeSquad& squad, double now);
     void look_for_edge(RopeWorld& world, Search& job, double yaw) const;
     void look_for_landing(RopeWorld& world, Search& job, const Vec3& at) const;
+    double lift_of(RopeWorld& world, const RopeOrder& rope) const;
     void take(RopeWorld& world, Search& job, const RopeOrder& rope) const;
     void start(RopeWorld& world, const RopeSquad& squad, const Search& job, double now);
     bool step(RopeWorld& world, Rope& rope, const RopeSquad* squad, double now); // false: it is over

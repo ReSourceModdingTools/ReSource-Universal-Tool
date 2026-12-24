@@ -1716,6 +1716,9 @@ bool ActuationCore::throw_grenade(Handle npc, const Vec3* at, Handle weapon)
         return refuse("he is gone or dead");
     if (std::string reason = taken_by(npc, *row, facts); !reason.empty())
         return refuse(std::move(reason));
+    // The game asks the same bit before a throw as before a shot.
+    if (row->hold.ceased)
+        return refuse("a cease fire is ordered");
     // The game takes the owner off a grenade weapon after the throw, and crashes on a carried weapon without one.
     if (weapon != kNoHandle && hands_.carrier(weapon) != kNoHandle)
         return refuse("somebody carries that weapon, a throw needs a loose one");

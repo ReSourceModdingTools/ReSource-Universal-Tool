@@ -1463,6 +1463,10 @@ void command_tests()
     check(desk.command("actuation.salute", with("player", Value::ent(kPlayer))), "salute");
     check(desk.command("actuation.guard_post", with("on", Value::flag(true))) && desk.get("actuation.guard").boolean,
           "guard_post");
+    check(desk.command_refused("actuation.throw_grenade", with("at", Value::vec({500, 0, 0}))) &&
+              desk.error == "a cease fire is ordered" && desk.hands.throws == 0 &&
+              desk.command("actuation.cease_fire", with("on", Value::flag(false))),
+          "a cease fire forbids throws as well, and says so");
     check(desk.command("actuation.throw_grenade", with("at", Value::vec({500, 0, 0}))) && desk.hands.throws == 1 &&
               desk.core.take_schedule(kSoldier) == desk.data.settings.grenade_schedule,
           "throw_grenade");

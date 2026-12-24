@@ -711,6 +711,39 @@ void DebuggerCore::anim(double now, Handle npc, const Npc& row, const NpcLook& l
     write(line);
 }
 
+void DebuggerCore::thing(double now, Handle who_is, const ThingLook& look)
+{
+    const auto [at, fresh] = things_.try_emplace(who_is);
+    Thing& row = at->second;
+    // A rate of 0 on 1 side does not tell whether the other side stands still.
+    const bool runs = !fresh && look.cycle != row.look.cycle;
+    const bool shown_runs = !fresh && look.shown && row.look.shown && look.shown_cycle != row.look.shown_cycle;
+    row.look = look;
+    const std::string words = look.model + "|" + look.clip + "|" + number_text(look.rate) + "|" + look.shown_clip + "|" +
+                              number_text(look.shown_rate) + "|" + (runs ? "r" : "") + (shown_runs ? "s" : "") +
+                              (look.shown ? "p" : "") + (look.shown_model ? "m" : "");
+    if (!fresh && row.written == words)
+        return;
+    row.written = words;
+    Row line(now, "thing");
+    line.set("thing", static_cast<double>(who_is & mask_)).set("model", look.model).set("clip", look.clip);
+    line.set("cycle", look.cycle).set("rate", look.rate).set("runs", runs ? 1.0 : 0.0).set("at", look.at);
+    line.set("on_screen_side", look.shown ? 1.0 : 0.0);
+    if (look.shown)
+        line.set("shown_model", look.shown_model ? 1.0 : 0.0).set("shown", look.shown_clip)
+            .set("shown_cycle", look.shown_cycle).set("shown_rate", look.shown_rate)
+            .set("shown_runs", shown_runs ? 1.0 : 0.0).set("shown_at", look.shown_at);
+    write(line);
+}
+
+void DebuggerCore::thing_gone(double now, Handle who_is)
+{
+    if (things_.erase(who_is) == 0)
+        return;
+    Row line(now, "thing_gone");
+    write(line.set("thing", static_cast<double>(who_is & mask_)));
+}
+
 void DebuggerCore::removed(double now, Handle npc)
 {
     if (npcs_.erase(npc) == 0 || !records(npc))
@@ -737,6 +770,7 @@ void DebuggerCore::mark(double now, Handle npc, std::string_view text)
 
 void DebuggerCore::level(double now)
 {
+    things_.clear();
     npcs_.clear();
     Row line(now, "level");
     write(line);

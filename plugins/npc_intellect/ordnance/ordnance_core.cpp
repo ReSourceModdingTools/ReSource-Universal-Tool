@@ -548,9 +548,8 @@ bool OrdnanceCore::use(const OrdnanceUse& use, std::string& error)
             error = "he was not given a " + kind->weapon;
             return false;
         }
-        if (!ports_.toss(use.npc, thrown.aim, weapon))
+        if (!ports_.toss(use.npc, thrown.aim, weapon, error))
         {
-            error = "the game does not let him throw there";
             return false;
         }
         flying.lands = thrown.burst;

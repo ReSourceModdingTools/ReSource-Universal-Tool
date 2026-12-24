@@ -98,6 +98,10 @@ class DebuggerModule final : public Module
             return false;
         }
         g_debugger = this;
+        if (!host.build().value("entity_slot.animating", animating_slot_) ||
+            !host.build().value("entity_slot.is_npc", is_npc_slot_) ||
+            !host.build().value("entity_slot.is_player", is_player_slot_))
+            plugin::warn("debugger: this game build has no known way to tell what a thing is, only NPCs are recorded");
         // Without 1 of them the look every tick still tells that a clip changed, only not who did it.
         watch("set_sequence", &on_set_sequence, set_sequence_);
         watch("set_layer_sequence", &on_set_layer, set_layer_);
@@ -107,6 +111,8 @@ class DebuggerModule final : public Module
             const std::lock_guard<std::recursive_mutex> held(own_);
             drain();
             core_.event(event, acting());
+            if (event.subject != kNoHandle)
+                things_.insert(event.subject);
         });
         plugin::warnings_to(&on_warning);
         register_entries(host.registry());
@@ -158,6 +164,7 @@ class DebuggerModule final : public Module
         flush();
         write_report();
         npcs_.clear();
+        things_.clear();
         models_.clear();
         core_.level(host.time());
     }
@@ -187,6 +194,8 @@ class DebuggerModule final : public Module
         for (auto& [handle, last] : npcs_)
             if (void* const npc = host.npc(handle); npc && core_.records(handle))
                 look_at(host, now, handle, npc, last);
+        for (auto at = things_.begin(); at != things_.end();)
+            at = look_at_thing(host, now, *at) ? std::next(at) : things_.erase(at);
         flush();
         if (const double every = core_.settings().report_seconds; every > 0 && std::abs(now - reported_) >= every)
         {
@@ -712,6 +721,52 @@ class DebuggerModule final : public Module
         core_.sample(now, handle, look);
     }
 
+    bool asks(const void* entity, std::int64_t slot) const
+    {
+        using AskFn = bool (*)(const void*);
+        return slot > 0 && read<AskFn>(read<const void*>(entity, 0), static_cast<std::uint32_t>(slot))(entity);
+    }
+
+    // False: it is gone, or it is no thing with a model.
+    bool look_at_thing(Host& host, double now, Handle handle)
+    {
+        void* const entity = host.entity(handle);
+        if (!entity)
+        {
+            core_.thing_gone(now, handle);
+            return false;
+        }
+        if (animating_slot_ <= 0 || is_npc_slot_ <= 0 || is_player_slot_ <= 0 || asks(entity, is_npc_slot_) ||
+            asks(entity, is_player_slot_))
+            return false;
+        using AnimatingFn = void* (*)(void*);
+        const auto ask = read<AnimatingFn>(read<const void*>(entity, 0), static_cast<std::uint32_t>(animating_slot_));
+        void* const animated = ask(entity);
+        const void* const header = animated ? header_(animated) : nullptr;
+        if (!header)
+            return false;
+        describe_model(animated);
+        ThingLook look;
+        if (const char* const model = read<const char*>(animated, at_.model_name))
+            look.model = model;
+        look.clip = clip_name(header, read<int>(animated, at_.sequence));
+        look.cycle = read<float>(animated, at_.cycle);
+        look.rate = read<float>(animated, at_.rate);
+        look.at = read<Vec3>(animated, at_.origin);
+        if (const void* const body = client_of(handle))
+        {
+            const void* const shown = read<const void*>(body, at_.client_header);
+            look.shown = true;
+            look.shown_model = shown != nullptr;
+            look.shown_clip = clip_name(shown, read<int>(body, at_.client_sequence));
+            look.shown_cycle = read<float>(body, at_.client_cycle);
+            look.shown_rate = read<float>(body, at_.client_rate);
+            look.shown_at = read<Vec3>(body, at_.client_origin);
+        }
+        core_.thing(now, handle, look);
+        return true;
+    }
+
     // ---- the files
 
     std::filesystem::path path(const char* ending) const
@@ -868,6 +923,8 @@ class DebuggerModule final : public Module
     Places at_;
     DebuggerCore core_;
     std::map<Handle, Last> npcs_;
+    std::set<Handle> things_; // what events were about and is no NPC and no player
+    std::int64_t animating_slot_ = 0, is_npc_slot_ = 0, is_player_slot_ = 0;
     std::set<std::string, std::less<>> models_;
     std::recursive_mutex own_;
     std::mutex queue_lock_;

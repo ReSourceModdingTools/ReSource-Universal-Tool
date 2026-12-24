@@ -99,6 +99,27 @@ void run()
     }
     {
         DebuggerCore core = recorder();
+        ThingLook body;
+        body.model = "mdl/a.rmdl";
+        body.clip = body.shown_clip = "wounded";
+        body.shown = body.shown_model = true;
+        const auto rows_of = [&] {
+            return std::count_if(core.rows().begin(), core.rows().end(), [](const std::string& row) {
+                return row.find("\"k\":\"thing\"") != std::string::npos;
+            });
+        };
+        core.thing(1, 300, body);
+        core.thing(1.05, 300, body);
+        check(rows_of() == 1, "a thing that lies still is 1 row");
+        body.shown_cycle = 0.1;
+        core.thing(1.1, 300, body);
+        check(rows_of() == 2 && has(core.rows(), "\"shown_runs\":1"),
+              "a clip that runs on the player's side only is told");
+        core.thing_gone(1.2, 300);
+        check(has(core.rows(), "\"k\":\"thing_gone\""), "a thing that is gone is told");
+    }
+    {
+        DebuggerCore core = recorder();
         core.clip(1, kSoldier, clip("run", 1, 1, true), "", "");
         core.clip(2, kSoldier, clip("a", 2, 3), "member", "");
         core.clip(2, kSoldier, clip("b", 3, 3), "", "");

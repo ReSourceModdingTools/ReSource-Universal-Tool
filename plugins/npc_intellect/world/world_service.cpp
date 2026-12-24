@@ -417,6 +417,11 @@ std::vector<spatial::Ride> WorldService::ziplines() const
     return result;
 }
 
+bool WorldService::line_points(Handle line, std::vector<Vec3>& out) const
+{
+    return ports_.line_points && ports_.line_points(line, out);
+}
+
 // What is known about polygons.
 
 WorldService::Known& WorldService::known(const NavPolygon& polygon)

@@ -1535,7 +1535,8 @@ bool function NpcTest_Use( int run, entity soldier, string purpose, entity targe
 		if ( file.testRun != run || !IsAlive( soldier ) || !IsAlive( target ) )
 			return false
 		string kind = NpcTest_Text( NpcTest_Try( "ordnance.can", { soldier = soldier, purpose = purpose, at = target.GetOrigin(), target = target } ) )
-		if ( kind != "" && kind != "null" )
+		// The last try asks for the throw itself, which says why there is none.
+		if ( ( kind != "" && kind != "null" ) || i == tries - 1 )
 		{
 			bool used = false
 			try
@@ -1557,6 +1558,20 @@ bool function NpcTest_Use( int run, entity soldier, string purpose, entity targe
 	}
 	printt( "NPC test:", soldier, "did not", purpose, "because", why )
 	return false
+}
+
+// The same for somebody under a cease fire, which forbids throws as well: it is lifted for as long as he throws.
+bool function NpcTest_UseHeld( int run, entity soldier, string purpose, entity target, int tries )
+{
+	if ( !IsAlive( soldier ) )
+		return false
+	NpcTest_Call( "actuation.cease_fire", { npc = soldier, on = false } )
+	bool used = NpcTest_Use( run, soldier, purpose, target, tries )
+	if ( used )
+		wait 4.0
+	if ( IsAlive( soldier ) )
+		NpcTest_Call( "actuation.cease_fire", { npc = soldier, on = true } )
+	return used
 }
 
 void function DEV_TestGrenades()
@@ -1589,8 +1604,7 @@ void function TestGrenades_Thread()
 		{
 			if ( NpcTest_Over( run, soldiers ) )
 				return
-			if ( NpcTest_Use( run, soldier, purpose, player, 4 ) )
-				wait 4.0
+			NpcTest_UseHeld( run, soldier, purpose, player, 4 )
 		}
 	}
 	printt( "NPC test: all purposes are through" )
@@ -1686,7 +1700,7 @@ void function TestDodge_Thread()
 				if ( !IsAlive( soldier ) || !IsAlive( thrower ) )
 					continue
 				NpcTest_Alarm( throwers, soldier )
-				NpcTest_Use( run, thrower, purpose, soldier, 4 )
+				NpcTest_UseHeld( run, thrower, purpose, soldier, 4 )
 				break
 			}
 			wait 6.0
@@ -2600,6 +2614,59 @@ void function DEV_TestUnarmed( string row = "" )
 	thread TestIdle_Thread( row, false )
 }
 
+// 1 chair for each soldier. The plugin looks for seats where the walkable ground ends, as it does before the furniture of
+// a map. A prop placed now does not change that ground, so the test has it look on open ground, and puts the chairs where
+// that search stands.
+void function NpcTest_Chairs( array<entity> soldiers, vector middle )
+{
+	int row = NpcTest_Ids( "world.json", "/clip_places" ).find( "seat" )
+	if ( row == -1 )
+	{
+		printt( "NPC test: world.json has no place to sit" )
+		return
+	}
+	string pointer = "/clip_places/" + row
+	var probes = NpcTest_Setting( "world.json", pointer + "/probes" )
+	NpcTest_Change( "world.json", pointer + "/from", "ground" )
+	NpcTest_Change( "world.json", pointer + "/probes", [ // room for the chair and for him
+		{ from = [ -32, 0, 40 ], to = [ -32, 0, 10 ], size = 8, hits = false },
+		{ from = [ 0, 0, 40 ], to = [ 40, 0, 40 ], size = 8, hits = false }
+	] )
+	var found = null
+	for ( int i = 0; i < 20; i++ ) // the search has little time in a tick and gives what it has
+	{
+		found = NpcTest_Try( "world.clip_places", { who = soldiers[0], kind = "seat", around = middle, within = 300.0, wanted = soldiers.len() } )
+		if ( typeof( found ) == "array" && expect array( found ).len() == soldiers.len() )
+			break
+		wait 0.1
+	}
+	NpcTest_Change( "world.json", pointer + "/probes", probes )
+	if ( typeof( found ) != "array" || expect array( found ).len() == 0 )
+	{
+		printt( "NPC test: no ground for a chair here, try another spot" )
+		return
+	}
+
+	array<asset> models = [ $"mdl/IMC_base/chair_IMC_02.rmdl", $"mdl/furniture/office_chair_leather.rmdl", $"mdl/playback/playback_barstool_02.rmdl" ]
+	asset model = NpcTest_Model( models )
+	array places = expect array( found )
+	foreach ( var one in places )
+	{
+		table place = expect table( one )
+		vector feet = expect vector( place.position )
+		float yaw = float( place.yaw )
+		vector behind = feet - AnglesToForward( < 0, yaw, 0 > ) * 32.0
+		entity chair = CreatePropDynamic( model, behind, < 0, yaw, 0 >, SOLID_VPHYSICS )
+		file.testSpawned.append( chair )
+		// The seat has to be at the height the plugin looks for, whatever model this level has.
+		TraceResults down = TraceLine( behind + < 0, 0, 40 >, behind + < 0, 0, 2 >, [], TRACE_MASK_SOLID, TRACE_COLLISION_GROUP_NONE )
+		float seat = down.hitEnt == chair ? down.endPos.z - feet.z : chair.GetBoundingMaxs().z
+		if ( seat < 12.0 || seat > 22.0 )
+			chair.SetOrigin( behind + < 0, 0, 17.0 - seat > )
+		printt( "NPC test: chair", model, "at", behind, "seat height", seat, "fits", NpcTest_Text( NpcTest_Try( "world.clip_fits", { kind = "seat", feet = feet, yaw = yaw } ) ) )
+	}
+}
+
 void function TestIdle_Thread( string row, bool armed )
 {
 	int run = NpcTest_Begin( armed ? "routines" : "unarmed soldiers", "they are on your team, so you can stand next to them: they walk rounds, stand guard, visit each other, talk, lean, sit. Sitting needs a chair near them, consoles a console", "alert.,comms.banter,comm.voiced" )
@@ -2642,6 +2709,9 @@ void function TestIdle_Thread( string row, bool armed )
 		}
 		wait 2.0
 	}
+	if ( NpcTest_Over( run, soldiers ) )
+		return
+	NpcTest_Chairs( soldiers, NpcTest_Place( player, 600.0, 0.0 ) )
 	array<string> last = []
 	foreach ( entity soldier in soldiers )
 		last.append( "" )
@@ -3227,7 +3297,7 @@ void function TestFlinch_Thread()
 	int run = NpcTest_Begin( "flinches", "shoot close past them, then hit them: they flinch from both", "actuation.reacted,soldier.hurt_by" )
 	int rows = NpcTest_RowCount( "member.json", "/flinches" )
 	for ( int i = 0; i < rows; i++ )
-		NpcTest_Change( "member.json", "/flinches/" + i + "/chance", 1.0 )
+		NpcTest_Change( "member.json", "/flinches/" + i + "/chance", [ [ 0.0, 1.0 ], [ 1.0, 1.0 ] ] ) // a curve over his trait
 	entity player = NpcTest_Player()
 	array<entity> soldiers = NpcTest_Squad( "rifleman,rifleman", file.testTeam, NpcTest_Place( player, 700.0, 0.0 ), player.EyeAngles().y )
 	if ( soldiers.len() == 0 )

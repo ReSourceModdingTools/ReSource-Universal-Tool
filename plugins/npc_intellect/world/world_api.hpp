@@ -229,6 +229,12 @@ class WorldApi
     virtual bool clip_place_kind(const std::string& kind) const = 0;
     // Every zipline a person on foot can take now, 1 for each way it can be ridden.
     virtual std::vector<spatial::Ride> ziplines() const = 0;
+    // How a line hangs now, from its first end to its last. Any stretch of it will do, a line made this tick too.
+    // False when it is no line, or one nobody can take.
+    virtual bool line_points(Handle, std::vector<Vec3>&) const
+    {
+        return false;
+    }
 
     virtual spatial::Throw throw_arc(const ThrowWish& wish) = 0;
     // Null when world.json has no such row.

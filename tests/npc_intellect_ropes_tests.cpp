@@ -278,6 +278,12 @@ void zipline_tests()
     const double length = up.town.made.empty() ? 0 : static_cast<double>(distance(up.town.made[0].top, up.town.made[0].foot));
     check(length >= settings.zipline.size.low && length <= settings.zipline.size.high,
           "ropes: the line is as long as the settings allow");
+    const RopeOrder line = up.town.made.empty() ? RopeOrder{} : up.town.made[0];
+    const double lift = static_cast<double>(line.top.z - line.on.z) - settings.zipline.height;
+    const Vec3 higher{0, 0, static_cast<float>(lift) + 1};
+    check(!up.town.made.empty() && lift >= 0 && lift <= settings.reach_up &&
+              up.town.free(line.on + higher, line.off + higher, nullptr),
+          "ropes: his legs clear the edge of the roof on the way up");
 
     settings.zipline.size = {100, 300};
     Scene far(settings, 1, street, roof);

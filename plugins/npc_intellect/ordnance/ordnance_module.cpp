@@ -281,9 +281,12 @@ class OrdnanceModule final : public Module
             ScriptValue result;
             return run(kWeaponTask, with, result) && result.type == ScriptType::entity ? result.entity : kNoHandle;
         };
-        out.toss = [this](Handle npc, const Vec3& aim, Handle weapon) {
+        out.toss = [this](Handle npc, const Vec3& aim, Handle weapon, std::string& error) {
             auto* const actuation = get<Actuation>("actuation");
-            return actuation && actuation->throw_grenade(npc, &aim, weapon);
+            if (actuation && actuation->throw_grenade(npc, &aim, weapon))
+                return true;
+            error = actuation ? actuation->why() : "nothing carries out throws";
+            return false;
         };
         out.trigger = [this](Handle npc, const OrdnanceKind& kind, const Vec3& at) {
             Event with = facts(kind.task.c_str(), npc, at);

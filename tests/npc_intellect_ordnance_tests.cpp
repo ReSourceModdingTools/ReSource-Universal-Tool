@@ -107,9 +107,11 @@ struct Range
             given.push_back(weapon);
             return kGiven;
         };
-        out.toss = [this](Handle, const Vec3& aim, Handle weapon) {
+        out.toss = [this](Handle, const Vec3& aim, Handle weapon, std::string& error) {
             if (weapon == kGiven)
                 aims.push_back(aim);
+            if (!lets_him)
+                error = "a cease fire is ordered";
             return lets_him;
         };
         out.trigger = [this](Handle, const OrdnanceKind&, const Vec3&) { return lets_him; };
@@ -279,9 +281,9 @@ void throw_tests()
     check(range.asked("kill").empty(), "ordnance: a rate of 0 is never");
     range.rate = 1;
     range.lets_him = false;
-    check(!range.core.use({kMan, "kill", kThere, kFoe}, error) && !error.empty() &&
+    check(!range.core.use({kMan, "kill", kThere, kFoe}, error) && error == "a cease fire is ordered" &&
               range.count("ordnance.thrown") == 1,
-          "ordnance: a throw the game refuses is an error and no event");
+          "ordnance: a throw that is refused says why and is no event");
 }
 
 void effect_tests()

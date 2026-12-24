@@ -263,13 +263,64 @@ void RopesCore::look_for_landing(RopeWorld& world, Search& job, const Vec3& at) 
     rope.kind = RopeKind::zipline;
     if (!world.ground(job.from, rope.on) || !world.ground(at, rope.off))
         return;
-    rope.top = up(rope.on, way.height);
-    rope.foot = up(rope.off, way.foot);
-    const double length = apart(rope.top, rope.foot);
-    if (length < way.size.low || length > way.size.high || !world.free(rope.top, rope.foot, nullptr) ||
-        !world.free(up(rope.on, settings_.body), up(rope.off, settings_.body), nullptr))
+    // He hangs below the line, so on the way up to a roof his legs would go through its edge. The landing moves
+    // towards him until all of him gets over, and both ends hang a little higher where that is enough.
+    const double step = settings_.rappel.step, far = static_cast<double>(distance_2d(rope.on, rope.off));
+    const Vec3 back = far > 0 ? Vec3{(rope.on.x - rope.off.x) / static_cast<float>(far),
+                                     (rope.on.y - rope.off.y) / static_cast<float>(far), 0}
+                              : Vec3{};
+    for (double gone = 0; gone < far; gone += step)
+    {
+        if (gone > 0)
+        {
+            const Vec3 next = rope.off + back * static_cast<float>(step);
+            Vec3 floor;
+            if (!world.ground(next, floor) || static_cast<double>(distance_2d(floor, next)) > settings_.reach ||
+                std::abs(static_cast<double>(floor.z - rope.off.z)) > settings_.reach_up)
+                return; // the ground ends here
+            rope.off = floor;
+        }
+        const double length = apart(rope.on, rope.off);
+        if (length < way.size.low)
+            return;
+        if (length > way.size.high)
+            continue;
+        const double lift = lift_of(world, rope);
+        if (lift < 0)
+            continue;
+        rope.top = up(rope.on, way.height + lift);
+        rope.foot = up(rope.off, way.foot + lift);
+        take(world, job, rope);
         return;
-    take(world, job, rope);
+    }
+}
+
+// How much higher than the settings say the line has to hang for him to get along it, below 0 when that is too much.
+double RopesCore::lift_of(RopeWorld& world, const RopeOrder& rope) const
+{
+    constexpr int kParts = 4; // of the height he can reach
+    const RopeWay& way = settings_.zipline;
+    const Vec3 along = rope.off - rope.on;
+    const float flat = distance_2d(rope.on, rope.off);
+    const Vec3 across = flat > 0 ? Vec3{-along.y / flat, along.x / flat, 0} : Vec3{};
+    const auto fits = [&](double lift) {
+        // The feet a hair above the ground they start and end on.
+        if (!world.free(up(rope.on, lift + 1), up(rope.off, lift + 1), nullptr) ||
+            !world.free(up(rope.on, way.height + lift), up(rope.off, way.foot + lift), nullptr))
+            return false;
+        for (const float side : {-1.0f, 0.0f, 1.0f})
+        {
+            const Vec3 beside = across * (side * static_cast<float>(settings_.rappel.side));
+            if (!world.free(up(rope.on + beside, settings_.body + lift), up(rope.off + beside, settings_.body + lift),
+                            nullptr))
+                return false;
+        }
+        return true;
+    };
+    for (int part = 0; part <= kParts; ++part)
+        if (const double lift = settings_.reach_up * part / kParts; fits(lift))
+            return lift;
+    return -1;
 }
 
 bool RopesCore::begin(RopeWorld& world, const RopeSquad& squad, const RopeMan& man, const Vec3& goal, bool ordered)

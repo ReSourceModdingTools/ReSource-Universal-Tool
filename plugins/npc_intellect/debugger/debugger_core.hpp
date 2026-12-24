@@ -110,6 +110,16 @@ struct NpcLook
     std::vector<LayerLook> shown_layers;
 };
 
+// What else has a model and an event was about: the body a soldier leaves, a drone, a door.
+struct ThingLook
+{
+    std::string model, clip, shown_clip;
+    double cycle = 0, rate = 0, shown_cycle = 0, shown_rate = 0;
+    bool shown = false;       // the player's side has it
+    bool shown_model = false; // and its model
+    Vec3 at, shown_at;
+};
+
 // Everything a model says about its clips, for the model file.
 struct ModelClipRow
 {
@@ -145,6 +155,9 @@ class DebuggerCore
     // An event of the bus, or a row a module traced ("trace." in front of its kind).
     void event(const Event& event, std::string_view by);
     void message(double now, std::string_view text, std::string_view by);
+    // Every tick. 1 row when it is new, and when what it plays, stands still or shows changes.
+    void thing(double now, Handle who, const ThingLook& look);
+    void thing_gone(double now, Handle who);
     void clip(double now, Handle npc, const SeenClip& look, std::string_view by, std::string_view callers);
     void layer(double now, Handle npc, int slot, std::string_view clip, std::string_view by,
                std::string_view callers);
@@ -239,6 +252,12 @@ class DebuggerCore
     DebuggerSettings settings_;
     std::uint32_t mask_ = ~0u;
     std::uint64_t number_ = 0;
+    struct Thing
+    {
+        ThingLook look;
+        std::string written;
+    };
+    std::map<Handle, Thing> things_;
     std::map<Handle, Npc> npcs_;
     std::map<std::string, std::map<std::string, std::int64_t>> found_; // kind to about to times
     std::map<std::string, std::int64_t> refused_;

@@ -6,7 +6,7 @@
   "vms.changes": "now, or next_tick for a VM that does not run on the server's thread.",
   "tasks": "Jobs the plugin gives to functions the game's scripts already have, the best first. The first function the loaded scripts have is used. List only functions that do not wait. from is source, subject, squad, position or the name of a number or text of the event; a vector X reads the numbers X_x, X_y, X_z. query instead of from takes the answer of a query of the plugin, with its own args by name. then is the function to call right after, when the first one gave something; there from can also be result, what the first one gave. A script the plugin calls never has to call the plugin back, so it also compiles without the plugin.",
   "tasks.backup": "The script mod ResourceNpcIntellect, which comes with the plugin, has these 2 functions. They answer at once with the seconds until help lands, 0 when nobody comes. After who, team and place come the numbers of the drop: for machines first their AI settings, then how many come, the nearest and farthest landing from the place in units (keep the farthest below backup.arrive_radius of team.json, or they count as late), how many landing spots are tried, and the seconds the pod stays. Without the mod only a free squad can help.",
-  "tasks.soldier": "The same script mod, file sv_npc_intellect_soldier.gnut. soldier.watch_hits makes every hit of a soldier an event of the kind named here (actuation.json script_jobs.hit_event must name the same). soldier.stand_down and soldier.synced_melee take the number on. soldier.ride: after who, the line and where he leaves it come the event that tells the end, the speed in units per second, how steep a line is up to which he goes straight (1 is upright; on a steeper one he goes over the edge and then down, or up and then over), and the clips of his model for getting on, sliding and landing; a model without the slide clip does not ride. backup.dropship: after who, team and place come the numbers count and seconds of the event. backup.walk_in: the last value is how fast they come, in units per second. soldier.hold_death: the event that tells of the deadly hit (actuation.json script_jobs.death_event must name the same) and the seconds after which another one kills. soldier.hold_kill: the clip events that kill. soldier.hackable: the classes the game has a hack for.",
+  "tasks.soldier": "The same script mod, file sv_npc_intellect_soldier.gnut. soldier.watch_hits makes every hit of a soldier an event of the kind named here (actuation.json script_jobs.hit_event must name the same). soldier.stand_down and soldier.synced_melee take the number on. soldier.ride: after who, the line and where he leaves it come the event that tells the end, the speed in units per second, the points of the line as it hangs, the attachment of his model that holds it, and the clips of his model for getting on, sliding and landing; a model without the slide clip does not ride. backup.dropship: after who, team and place come the numbers count and seconds of the event. backup.walk_in: the last value is how fast they come, in units per second. soldier.hold_death: the event that tells of the deadly hit (actuation.json script_jobs.death_event must name the same) and the seconds after which another one kills. soldier.hold_kill: the clip events that kill. soldier.hackable: the classes the game has a hack for.",
   "tasks.remains": "The same script mod, file sv_npc_intellect_remains.gnut. remains.keep_bodies: on, the event that tells of a body (remains.json body_event must name the same) and the clip events a body does not follow.",
   "tasks.events": "The same script mod, file sv_npc_intellect_events.gnut: what its scripts tell the plugin. Its scripts name no function of the plugin, so the mod can stay on without it. events.next gives the next event as text, events.source and events.subject whom it is about. They are run in every server tick.",
   "tasks.security": "The same script mod, file sv_npc_intellect_security.gnut. security.rule gives it the rows of security.json that are about props, security.siren begins and ends the noise of an alarm, security.heard tells of a noise a sound sensor picked up, security.repaired that a soldier has mended a hacked prop, security.say what soldiers or the loudspeakers say about it.",
@@ -423,14 +423,15 @@
   "soldier.ride": [
    {
     "function": "NpcIntellect_RideLine",
-    "signature": "bool functionref( entity, entity, vector, string, float, float, string, string, string )",
+    "signature": "bool functionref( entity, entity, vector, string, float, string, string, string, string, string )",
     "args": [
      { "type": "entity", "from": "source" },
      { "type": "entity", "from": "subject" },
      { "type": "vector", "from": "position" },
      { "type": "string", "value": "script.soldier_ride_ended" },
      { "type": "float", "value": 600 },
-     { "type": "float", "value": 0.7 },
+     { "type": "string", "from": "points" },
+     { "type": "string", "value": "L_HAND" },
      { "type": "string", "query": "actuation.sequence", "args": {
       "who": { "type": "entity", "from": "source" }, "name": { "type": "string", "value": "pt_zipline_ready2slide" } } },
      { "type": "string", "query": "actuation.sequence", "args": {

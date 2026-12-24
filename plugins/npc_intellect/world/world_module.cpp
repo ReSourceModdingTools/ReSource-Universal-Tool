@@ -1125,7 +1125,24 @@ class World final : public Module
             return write_level_file(folder, name, bytes, error);
         };
         if (reads_lines_)
+        {
             ports.lines = [this, &host] { return find_lines(host); };
+            ports.line_points = [this, &host](Handle who, std::vector<Vec3>& out) {
+                const void* part = host.entity(who);
+                std::set<const void*> seen;
+                while (is_line(host, part) && seen.insert(part).second)
+                {
+                    const void* const before = host.entity(read<Handle>(part, g_layout.line_previous));
+                    if (!is_line(host, before))
+                        break;
+                    part = before;
+                }
+                Line line;
+                const bool whole = is_line(host, part) && read_line(host, part, line);
+                out = std::move(line.points);
+                return whole;
+            };
+        }
         if (names_grenades_)
             ports.thrown_weapon = [&host](Handle who) -> std::string {
                 const void* const npc = host.npc(who);
@@ -1686,15 +1703,36 @@ class World final : public Module
         return points;
     }
 
+    bool is_line(const Host& host, const void* entity)
+    {
+        return entity && classes_.native(host.image(), entity) == g_service->settings().line_class;
+    }
+
+    // From its first stretch on. False when it cannot be ridden from end to end.
+    bool read_line(const Host& host, const void* first, Line& line)
+    {
+        const Layout& l = g_layout;
+        line.id = read<Handle>(first, l.handle);
+        line.speed_scale = read<float>(first, l.line_scale);
+        bool whole = std::isfinite(line.speed_scale);
+        std::set<const void*> seen;
+        for (const void* part = first; is_line(host, part) && seen.insert(part).second;
+             part = host.entity(read<Handle>(part, l.line_next)))
+        {
+            const std::vector<Vec3> rope = rope_of(host, part);
+            whole = whole && rope.size() > 1 && read<std::uint8_t>(part, l.line_enabled) != 0;
+            line.points.insert(line.points.end(), rope.begin(), rope.end());
+            // Its far end falls once somebody takes it, so nobody starts from there.
+            line.backward = line.backward && read<std::uint8_t>(part, l.line_detaches) == 0;
+        }
+        return whole;
+    }
+
     // Every zipline of the level. A line over several nodes is 1 line.
     std::vector<Line> find_lines(const Host& host)
     {
         const Layout& l = g_layout;
-        const std::string& wanted = g_service->settings().line_class;
         std::vector<Line> result;
-        const auto is_line = [&](const void* entity) {
-            return entity && classes_.native(host.image(), entity) == wanted;
-        };
         const std::uint64_t slots = std::uint64_t{1} << l.index_bits;
         for (std::uint64_t i = 0; i < slots; ++i)
         {
@@ -1702,23 +1740,10 @@ class World final : public Module
             if (at + l.entry_size > host.image().size)
                 break;
             const void* const first = read<const void*>(at_rva(at), l.entry_entity);
-            if (!is_line(first) || is_line(host.entity(read<Handle>(first, l.line_previous))))
+            if (!is_line(host, first) || is_line(host, host.entity(read<Handle>(first, l.line_previous))))
                 continue;
             Line line;
-            line.id = read<Handle>(first, l.handle);
-            line.speed_scale = read<float>(first, l.line_scale);
-            bool whole = std::isfinite(line.speed_scale);
-            std::set<const void*> seen;
-            for (const void* part = first; is_line(part) && seen.insert(part).second;
-                 part = host.entity(read<Handle>(part, l.line_next)))
-            {
-                const std::vector<Vec3> rope = rope_of(host, part);
-                whole = whole && rope.size() > 1 && read<std::uint8_t>(part, l.line_enabled) != 0;
-                line.points.insert(line.points.end(), rope.begin(), rope.end());
-                // Its far end falls once somebody takes it, so nobody starts from there.
-                line.backward = line.backward && read<std::uint8_t>(part, l.line_detaches) == 0;
-            }
-            if (whole)
+            if (read_line(host, first, line))
                 result.push_back(std::move(line));
         }
         return result;

@@ -2,7 +2,7 @@
   "date": "2026-12-06",
   "sourceFiles": {
     "sources\\engine_capacity\\asset_identity_watch.hpp": "1044df6e043a59764b124f7c89c246d8252572f9cd880a5da78d17957fe74601",
-    "sources\\engine_capacity\\asset_tracker_plugin.cpp": "23260803600691e7cd79599f8e581b72057ae51a5b69bc0888eb1c564f4fbf5c",
+    "sources\\engine_capacity\\asset_tracker_plugin.cpp": "eb68869b078fa6feabf2b3531de816d93001feb3442b592e6fa26f20c96ab42b",
     "sources\\engine_capacity\\atlas_metadata.hpp": "51424e3287d4c16cd2990f7f54b1b1e4352d575a3b9941e788fab6ceb16daa76",
     "sources\\engine_capacity\\material_allocator.hpp": "54e4eb1079ea8e8c667e195e019eb6755eb61e2b908b98c8e8d13f230f30a09f",
     "sources\\engine_capacity\\material_index_mapping.hpp": "bf7ea2bc17c0383ec43b7f5516427d0d7256055d043612dd2c7e3e787e9148ab",
@@ -10,6 +10,7 @@
     "sources\\engine_capacity\\partial_map_cleanup.hpp": "f705225ad21884c53ba163648cdea3a51359d071b0d6b69180f497e86e461c79",
     "sources\\engine_capacity\\profile.inl": "6c561cf8a64566527259177fb069a6b1f86ecb7d141ab097c32d6a03179388fc",
     "sources\\engine_capacity\\RETAINED-README.md": "3c1dd0040f8d3a8b1af6d7f723b6a2edb0b3ea5ee16417d2d1617c5063587f7f",
+    "sources\\engine_capacity\\server_sound_registry.hpp": "806fed0e8b604ff9ced12e1d6cf9ca6299227fe9d1f3c9dbfa626afd83096d7e",
     "sources\\engine_capacity\\tracker_migration.hpp": "720a2f08dda5b819c1c482867f3cff7ae60303f2cc254d2b99b5a9adf1d0ff31",
     "sources\\engine_capacity\\tracker_storage.hpp": "a9202aa4c7d8bacbf1b1acf5b46fcd625b0982a766113bde7bfd6e2bc5811796",
     "sources\\ReSourceGraphicsDebug\\engine_convars.inl": "2561fac4a9e295e3f684478a3163fed1be6747bf9747277d02fbac9908581166",

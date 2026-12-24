@@ -75,9 +75,9 @@ RSR_TUTORIAL("rebuild.editor.start", "rebuild", "First look at ReBuild", "What a
         .press("rebuild.editor.menu.file");
 
     t.step("3 ways to start",
-           "New map loads the reference map, a sample that holds 1 of everything, for you to change. Open map... opens "
-           "a map file from your disk. Open retail Apex map... reads a map that came with the game, so it needs the "
-           "game's files on this PC.")
+           "New map gives you the empty map: a floor, a player spawn and a skybox. Open map... opens a map file from your "
+           "disk. Open retail Apex map... reads a map that came with the game, so it needs the game's files on this PC. "
+           "To open the reference map, a sample that holds 1 of everything, use Start on in the bar above the view.")
         .target("rebuild.editor.menu.file.list")
         .focus("rebuild.editor.menu.file")
         .missing("Click File in the menu bar to see the list again.");
@@ -123,8 +123,9 @@ RSR_TUTORIAL("rebuild.editor.start", "rebuild", "First look at ReBuild", "What a
         .missing("Open Content with View, then Layout, then Panels.");
 
     room_step(t, "The bar above the view",
-              "This bar holds New map, Open map, Save map, Undo and Redo, a search button and the layout buttons. Rest "
-              "the mouse on an icon to read its name.")
+              "This bar holds New map, Open map, Save map, Undo and Redo, Start on, a search button and the layout "
+              "buttons. Start on picks the map ReBuild opens when it starts. Rest the mouse on an icon to read its "
+              "name.")
         .target("rebuild.editor.bar")
         .missing("The bar is directly under the menu bar of ReBuild.");
 

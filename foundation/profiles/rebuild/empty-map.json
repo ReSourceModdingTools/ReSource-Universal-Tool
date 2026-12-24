@@ -1,0 +1,17 @@
+{
+ "schema": "resource-empty-map-v1",
+ "meaning": "Empty map, the default: what New map and ReBuild's first start open (modules/ReBuild/map_empty_map.cpp). 1 brush floor, 1 player spawn and the skybox of 1 installed map, nothing else. floor: a square of size units on each side, thickness units deep, its top at height 0, with a material of the installed game on every side. spawn.class_kind: an entity kind of the Season 3 entity schema, whose class stands on the middle of the floor. sky.map: the installed map whose skybox is read from the game's own files; camera_lift and sun_lift are how far above the floor its sky_camera and sun entity stand. The compiler makes the space around the sky_camera a separate sky region, so the camera stands far above where anyone builds or plays and the sun stays below that region.",
+ "floor": {
+  "size": 4096,
+  "thickness": 16,
+  "material": "world/dev/dev_gray_512"
+ },
+ "spawn": {
+  "class_kind": "player_start"
+ },
+ "sky": {
+  "map": "mp_rr_canyonlands_64k_x_64k",
+  "camera_lift": 8192,
+  "sun_lift": 512
+ }
+}

@@ -37,6 +37,8 @@ struct MapSkyEntry
 };
 // Reads one map VPK set (blocking). False with entry.reason set when the map yields no sky.
 bool extract_map_sky_preset(const std::filesystem::path &dir_vpk, const std::string &map, MapSkyEntry &entry);
+// The sky of an installed map by name (blocking). False with why set when no installed map package gives one.
+bool installed_map_sky(const std::string &map, SkyPreset &preset, std::string &why);
 // Starts the background reader once per session; later calls return at once.
 void map_sky_presets_request();
 // Changes whenever the list changes (cache loaded, a map read).

@@ -13,6 +13,8 @@ const MapAssetLoadingSummary &asset_status_summary(const State &s)
             summary.errors.push_back(failure);
         for (const auto &problem : reference_map_problems(s.editor))
             summary.errors.push_back(problem);
+        if (auto problem = empty_map_problem(s.editor); !problem.empty())
+            summary.errors.push_back(std::move(problem));
         next = now + .5;
     }
     return summary;

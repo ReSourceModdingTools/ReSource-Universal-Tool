@@ -9,6 +9,50 @@
 #include <vector>
 namespace rsr::map
 {
+std::string encode_path_setting(const fs::path &path)
+{
+    auto utf = path.u8string();
+    constexpr char hex[] = "0123456789abcdef";
+    std::string text;
+    text.reserve(utf.size() * 2);
+    for (auto c : utf)
+    {
+        text.push_back(hex[static_cast<unsigned char>(c) >> 4]);
+        text.push_back(hex[static_cast<unsigned char>(c) & 15]);
+    }
+    return text;
+}
+fs::path decode_path_setting(std::string_view text)
+{
+    if (text.empty() || text.size() > 65536 || (text.size() & 1))
+        return {};
+    auto digit = [](char c) {
+        return c >= '0' && c <= '9'   ? c - '0'
+               : c >= 'a' && c <= 'f' ? c - 'a' + 10
+               : c >= 'A' && c <= 'F' ? c - 'A' + 10
+                                      : -1;
+    };
+    std::u8string utf;
+    utf.reserve(text.size() / 2);
+    for (std::size_t i = 0; i < text.size(); i += 2)
+    {
+        int a = digit(text[i]), b = digit(text[i + 1]);
+        if (a < 0 || b < 0 || (a == 0 && b == 0))
+            return {};
+        utf.push_back(static_cast<char8_t>((a << 4) | b));
+    }
+    try
+    {
+        fs::path path(utf);
+        if (!path.is_absolute())
+            return {};
+        return path.lexically_normal();
+    }
+    catch (...)
+    {
+        return {};
+    }
+}
 namespace
 {
 constexpr std::size_t limit = 20;
@@ -58,50 +102,6 @@ void merge_pending(History &history)
     pending.clear();
     ImGui::MarkIniSettingsDirty();
 }
-std::string encode(const fs::path &path)
-{
-    auto utf = path.u8string();
-    constexpr char hex[] = "0123456789abcdef";
-    std::string text;
-    text.reserve(utf.size() * 2);
-    for (auto c : utf)
-    {
-        text.push_back(hex[static_cast<unsigned char>(c) >> 4]);
-        text.push_back(hex[static_cast<unsigned char>(c) & 15]);
-    }
-    return text;
-}
-fs::path decode(std::string_view text)
-{
-    if (text.empty() || text.size() > 65536 || (text.size() & 1))
-        return {};
-    auto digit = [](char c) {
-        return c >= '0' && c <= '9'   ? c - '0'
-               : c >= 'a' && c <= 'f' ? c - 'a' + 10
-               : c >= 'A' && c <= 'F' ? c - 'A' + 10
-                                      : -1;
-    };
-    std::u8string utf;
-    utf.reserve(text.size() / 2);
-    for (std::size_t i = 0; i < text.size(); i += 2)
-    {
-        int a = digit(text[i]), b = digit(text[i + 1]);
-        if (a < 0 || b < 0 || (a == 0 && b == 0))
-            return {};
-        utf.push_back(static_cast<char8_t>((a << 4) | b));
-    }
-    try
-    {
-        fs::path path(utf);
-        if (!path.is_absolute() || !supported(path))
-            return {};
-        return path.lexically_normal();
-    }
-    catch (...)
-    {
-        return {};
-    }
-}
 History &history()
 {
     auto *context = ImGui::GetCurrentContext();
@@ -123,9 +123,9 @@ History &history()
             std::string_view text(line);
             if (!text.starts_with("Path="))
                 return;
-            auto path = decode(text.substr(5));
+            auto path = decode_path_setting(text.substr(5));
             auto &h = *static_cast<History *>(entry);
-            if (path.empty() || h.paths.size() >= limit)
+            if (path.empty() || !supported(path) || h.paths.size() >= limit)
                 return;
             for (const auto &old : h.paths)
                 if (same(old, path))
@@ -140,7 +140,7 @@ History &history()
             merge_pending(history);
             out->append("[ReSourceMapRecentProjects][Documents]\n");
             for (const auto &path : history.paths)
-                out->appendf("Path=%s\n", encode(path).c_str());
+                out->appendf("Path=%s\n", encode_path_setting(path).c_str());
             out->append("\n");
         };
         ImGui::AddSettingsHandler(&h);

@@ -51,4 +51,5 @@ void test_map_live_terrain_paint();
 void test_map_rebuild_splice();
 void test_map_editor_handoffs();
 void test_map_editor_recovery();
+void test_map_editor_start();
 }

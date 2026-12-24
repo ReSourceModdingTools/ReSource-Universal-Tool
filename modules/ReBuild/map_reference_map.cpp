@@ -1,4 +1,4 @@
-// Reference (default) map authoring. Layout, surface kinds, item classes/kinds and the sky map come from
+// Reference map authoring. Layout, surface kinds, item classes/kinds and the sky map come from
 // foundation/profiles/rebuild/reference-map.json; materials, models, effects, audio events, NPC settings and the sky preset are
 // resolved from the installed game (loaded catalog first, then the shared installed asset index) by property or
 // capability. Data that needs a catalog is resolved on a background worker; reference_map_poll applies it on the
@@ -1218,20 +1218,7 @@ void run_scan(std::stop_token stop, ScanInput in, std::shared_ptr<ScanResult> ou
             {
                 // Sky preset of the profile's map, read from its installed map VPK.
                 if (!in.sky_map.empty())
-                {
-                    std::string error;
-                    const auto maps = list_retail_apex_maps(error);
-                    auto it = std::find_if(maps.begin(), maps.end(), [&](const RetailMapVpk &v) { return v.map == in.sky_map; });
-                    if (it == maps.end())
-                        r.sky_why = "no installed map VPK carries " + in.sky_map + (error.empty() ? "" : " (" + error + ")");
-                    else
-                    {
-                        MapSkyEntry entry;
-                        r.sky_ok = extract_map_sky_preset(it->dir_vpk, it->map, entry) && entry.ok;
-                        r.sky = entry.preset;
-                        r.sky_why = r.sky_ok ? "" : entry.reason;
-                    }
-                }
+                    r.sky_ok = installed_map_sky(in.sky_map, r.sky, r.sky_why);
             }
             catch (const std::exception &e)
             {

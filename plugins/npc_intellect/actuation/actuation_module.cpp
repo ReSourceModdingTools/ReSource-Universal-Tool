@@ -37,6 +37,8 @@ using NextThinkFn = void (*)(void*, float, void*);
 using SequenceSecondsFn = float (*)(void*, const char*);
 using SequenceNameFn = const char* (*)(void*, int);
 using WeightedSequenceFn = int (*)(void*, int, const void*, int);
+using ActivityIdFn = int (*)(const char*);
+using TranslateFn = int (*)(void*, int, int*);
 using OnNpcFn = void (*)(void*);
 using NamedClipFn = void (*)(void*, const char*);
 using PlacedClipFn = void (*)(void*, const char*, const Vec3*, const Vec3*, float);
@@ -97,6 +99,8 @@ class ActuationModule final : public Module, public EngineHands
     bool play_clip(Handle npc, const ModelClip& clip, const double* yaw) override;
     bool stop_clip(Handle npc) override;
     bool clip_runs(Handle npc) const override;
+    bool signal_clip(Handle npc, std::string_view activity, ModelSequence& out) const override;
+    bool endangered(Handle npc) const override;
     void friends(Handle npc, std::vector<LaneBody>& out) const override;
     void players(std::vector<Handle>& out) const override;
     bool relaxed(Handle npc) const override;
@@ -233,7 +237,10 @@ class ActuationModule final : public Module, public EngineHands
                  corner_goal_ = 0, shoot_position_ = 0, walk_ = 0, run_ = 0, start_move_ = 0, start_walk_ = 0,
                  shot_standard_ = 0, shot_gravity_ = 0;
     std::vector<std::int64_t> traverse_;
-    int hurt_light_ = -1, hurt_heavy_ = -1;
+    int hurt_light_ = -1, hurt_heavy_ = -1, in_danger_ = -1, danger_area_ = -1;
+    const Field* modifiers_ = nullptr;
+    const Field* modifier_count_ = nullptr;
+    std::set<std::string> told_signals_;
     bool fire_known_ = false, clips_known_ = false, settings_known_ = false, captain_known_ = false;
 
     GetBehaviorFn get_behavior_ = nullptr;
@@ -247,6 +254,8 @@ class ActuationModule final : public Module, public EngineHands
     NamedClipFn anim_play_ = nullptr, set_idle_ = nullptr, set_move_ = nullptr;
     PlacedClipFn placed_play_ = nullptr;
     InterruptibleFn interruptible_ = nullptr;
+    ActivityIdFn activity_id_ = nullptr;
+    TranslateFn translate_ = nullptr;
     ShotDirectionFn shot_direction_ = nullptr;
     KeyFindFn key_find_ = nullptr;
     CanThrowFn can_throw_ = nullptr;
@@ -411,6 +420,8 @@ bool ActuationModule::read_offsets(const Build& build)
         lack("nav_type.traverse");
     hurt_light_ = build.condition("LIGHT_DAMAGE");
     hurt_heavy_ = build.condition("HEAVY_DAMAGE");
+    in_danger_ = build.condition("IN_DANGER");
+    danger_area_ = build.condition("INSIDE_DANGEROUS_AREA");
     return missing_.empty();
 }
 
@@ -449,6 +460,9 @@ bool ActuationModule::load(Host& host)
     take(host, "set_move_anim", set_move_);
     take(host, "clear_move_anim", clear_move_);
     take(host, "is_interruptable", interruptible_);
+    take(host, "activity_by_name", activity_id_);
+    take(host, "translate_activity", translate_);
+    modifiers_ = host.build().field("npc.activity_modifiers");
     take(host, "compute_shot_direction", shot_direction_);
     take(host, "key_values_find", key_find_);
     take(host, "can_throw_grenade", can_throw_);
@@ -477,6 +491,7 @@ bool ActuationModule::load(Host& host)
         const Field* const field = host.build().field(name);
         return field && field->size == sizeof(int) ? field : nullptr;
     };
+    modifier_count_ = whole_number("npc.activity_modifier_count");
     max_shield_ = whole_number("npc.max_shield");
     shield_ = whole_number("npc.shield");
 
@@ -513,6 +528,8 @@ bool ActuationModule::load(Host& host)
         plugin::warn("actuation: weapon files with only the plain burst keys are not repaired");
     if (!sequence_name_ || !sequence_seconds_)
         plugin::warn("actuation: the clips of a model cannot be read, so only the game's own clips play");
+    if (!activity_id_ || !translate_ || !sequence_ || !modifiers_ || !modifier_count_)
+        plugin::warn("actuation: a model cannot be asked for its hand signals, only the measured ones are shown");
 
     Problems problems;
     register_actuation(host.registry(), *core_, problems);
@@ -617,7 +634,11 @@ void ActuationModule::decision(Host& host, void* npc, const Snapshot&)
 void ActuationModule::event(Host&, const Event& event)
 {
     if (event.kind == "comm.gesture")
-        core_->gesture(event.source, event.text("gesture"));
+    {
+        if (!core_->gesture(event.source, event.text("gesture"), event.number("until")) &&
+            told_signals_.insert(core_->why()).second)
+            plugin::log("actuation: a hand signal is not shown: %s", core_->why().c_str());
+    }
     else if (event.kind == "actuation.captain")
     {
         const std::string left_out(event.text("reason"));
@@ -1169,6 +1190,39 @@ bool ActuationModule::clip_runs(Handle who) const
 {
     const void* const npc = npc_of(who);
     return npc && read<unsigned char>(npc, at_.scripted_anim) != 0;
+}
+
+bool ActuationModule::signal_clip(Handle who, std::string_view activity, ModelSequence& out) const
+{
+    void* const npc = npc_of(who);
+    if (!npc || !activity_id_ || !translate_ || !sequence_ || !modifiers_ || !modifier_count_ || !sequence_name_ ||
+        !sequence_seconds_)
+        return false;
+    const int plain = activity_id_(std::string(activity).c_str());
+    if (plain < 0)
+        return false;
+    // As the game does for its own signals: the form for his stance first, then what fits his weapon.
+    const int index = sequence_(npc, translate_(npc, plain, nullptr),
+                                static_cast<const unsigned char*>(npc) + modifiers_->at,
+                                read<int>(npc, modifier_count_->at));
+    const char* const name = index < 0 ? nullptr : sequence_name_(npc, index);
+    if (!name)
+        return false;
+    out.name = name;
+    out.index = index;
+    out.seconds = sequence_seconds_(npc, name);
+    return out.seconds > 0;
+}
+
+bool ActuationModule::endangered(Handle who) const
+{
+    const void* const npc = npc_of(who);
+    if (!npc)
+        return false;
+    for (const int bit : {hurt_light_, hurt_heavy_, in_danger_, danger_area_})
+        if (bit >= 0 && has_condition(npc, bit))
+            return true;
+    return false;
 }
 
 bool ActuationModule::aim_throw(Handle who, const Vec3* at, std::string& error)

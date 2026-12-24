@@ -1,5 +1,9 @@
 # NPC Intellect in scripts
 
+Install the plugin with RePlug. Voice lines come from your own Titanfall 2 installation: without it the Soldiers stay
+silent, and `plugins voices --game <game folder> ResourceNpcIntellect.dll --source <Titanfall 2 folder>` (or Add voices
+in RePlug) adds them later.
+
 Everything the plugin's soldiers know, decide, do and say can be read, changed and listened to from Squirrel. The same
 11 functions exist in the server, client and UI script VMs.
 

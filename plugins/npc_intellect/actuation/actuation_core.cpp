@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <cmath>
 #include <iterator>
+#include <set>
 #include <utility>
 
 namespace npci
@@ -288,6 +289,7 @@ void ActuationCore::tick(double now)
         step_lane(npc, row, facts, now, false);
         step_fire(npc, row, facts, now);
         step_clip(npc, row, now);
+        step_gesture(npc, row, now);
         step_salute(npc, row, facts, now);
         step_turn(npc, row, now);
         step_look(npc, row, facts, now);
@@ -553,7 +555,8 @@ void ActuationCore::step_clip(Handle npc, SoldierHands& row, double now)
         return;
     const bool ends = now >= row.clip_until;
     // Relaxed clips end with the first suspicion, a lowered weapon does not.
-    const bool startled = !row.gesture && row.clip != "lowered" && (!hands_.relaxed(npc) || hands_.threatened(npc));
+    const bool startled = row.gesture ? hands_.endangered(npc)
+                                      : row.clip != "lowered" && (!hands_.relaxed(npc) || hands_.threatened(npc));
     if (!ends && !startled)
         return;
     hands_.stop_clip(npc);
@@ -1029,43 +1032,103 @@ bool ActuationCore::play(Handle npc, ClipUse use, double seconds)
     return true;
 }
 
-bool ActuationCore::show_gesture(Handle npc, std::string_view activity)
+bool ActuationCore::find_signal(Handle npc, std::string_view activity, bool crouched, ModelClip& out,
+                                double& seconds) const
 {
-    SoldierHands* const row = find(npc);
-    if (!row)
-        return false;
-    if (!hands_.signals(npc))
-        return refuse("the game's data gives this kind of NPC no hand signals");
-    BodyFacts facts;
-    if (!hands_.body(npc, facts) || !facts.alive)
-        return refuse("he is gone or dead");
-    // The clips move the whole body, so they would stop him on his way.
-    if (facts.moving || facts.traversing)
-        return refuse("he is moving");
-    ClipWish wish;
-    wish.use = activity;
-    wish.crouched = facts.stance == Stance::crouched;
-    const ModelClips* const known = activity.empty() ? nullptr : table(npc);
-    const ModelClip* const clip = known ? known->choose(wish, clips_) : nullptr;
-    if (!clip)
-        return refuse("his model has no clip measured for " + std::string(activity));
-    if (!hands_.play_clip(npc, *clip, nullptr))
-        return refuse("the game does not let him play a clip now");
-    row->clip = std::string(activity);
-    row->clip_until = now_ + clip->clip->seconds;
-    row->gesture = true;
-    return true;
+    const ModelClips* const known = table(npc);
+    std::set<std::string_view> tried;
+    while (!activity.empty() && tried.insert(activity).second)
+    {
+        // The model itself says which clips are this signal. The measured ones are for signals it has no clip bound to.
+        if (ModelSequence own; hands_.signal_clip(npc, activity, own))
+        {
+            out.clip = nullptr;
+            out.name = own.name;
+            out.sequence = own.index;
+            seconds = own.seconds;
+            return true;
+        }
+        ClipWish wish;
+        wish.use = activity;
+        wish.crouched = crouched;
+        if (const ModelClip* const clip = known ? known->choose(wish, clips_) : nullptr)
+        {
+            out = *clip;
+            seconds = clip->clip->seconds;
+            return true;
+        }
+        const auto other = clips_.signals.find(activity);
+        activity = other == clips_.signals.end() ? std::string_view() : std::string_view(other->second);
+    }
+    return false;
 }
 
-bool ActuationCore::gesture(Handle npc, std::string_view activity)
+ActuationCore::Shown ActuationCore::show_gesture(Handle npc, std::string_view activity)
 {
-    if (!show_gesture(npc, activity))
+    const auto no = [this](Shown how, std::string reason) {
+        refuse(std::move(reason));
+        return how;
+    };
+    SoldierHands* const row = find(npc);
+    if (!row)
+        return Shown::never;
+    if (!hands_.signals(npc))
+        return no(Shown::never, "the game's data gives this kind of NPC no hand signals");
+    BodyFacts facts;
+    if (!hands_.body(npc, facts) || !facts.alive)
+        return no(Shown::never, "he is gone or dead");
+    ModelClip clip;
+    double seconds = 0;
+    if (!find_signal(npc, activity, facts.stance == Stance::crouched, clip, seconds))
+        return no(Shown::never, "his model has no clip for " + std::string(activity));
+    // The clips move the whole body, so they would stop him on his way.
+    if (facts.moving || facts.traversing)
+        return no(Shown::not_now, "he is moving");
+    if (hands_.endangered(npc))
+        return no(Shown::not_now, "he is in danger");
+    if (!hands_.play_clip(npc, clip, nullptr))
+        return no(Shown::not_now, "the game does not let him play a clip now");
+    row->clip = std::string(activity);
+    row->clip_until = now_ + seconds;
+    row->gesture = true;
+    tell("actuation.gesture", npc, activity);
+    return Shown::yes;
+}
+
+bool ActuationCore::gesture(Handle npc, std::string_view activity, double until)
+{
+    const Shown shown = show_gesture(npc, activity);
+    SoldierHands* const row = shown == Shown::never ? nullptr : find(npc);
+    const bool waits = row && shown == Shown::not_now && until > now_;
+    // What he says now takes the place of what he still wanted to show.
+    if (row && !row->wish.empty())
     {
         ++gestures_missed_;
-        return false;
+        row->wish.clear();
     }
-    tell("actuation.gesture", npc, activity);
-    return true;
+    if (waits)
+    {
+        row->wish = std::string(activity);
+        row->wish_until = until;
+        return true;
+    }
+    if (shown == Shown::yes)
+        return true;
+    ++gestures_missed_;
+    return false;
+}
+
+void ActuationCore::step_gesture(Handle npc, SoldierHands& row, double now)
+{
+    if (row.wish.empty())
+        return;
+    const std::string wish = row.wish;
+    const Shown shown = now > row.wish_until ? Shown::never : show_gesture(npc, wish);
+    if (shown == Shown::not_now)
+        return;
+    row.wish.clear();
+    if (shown == Shown::never)
+        ++gestures_missed_;
 }
 
 void ActuationCore::trait_row(Handle npc, std::string_view row)

@@ -14,6 +14,7 @@
  "corner_far_share": 1.0,
  "corner_height": 8,
  "turn_timeout": 2,
+ "signals": {"ACT_SIGNAL_ADVANCE": "ACT_SIGNAL_FORWARD", "ACT_SIGNAL_TAKECOVER": "ACT_SIGNAL_GROUP"},
  "clips": [
   {"rig": "pete_core", "name": "CQB_CrouchIdle", "uses": ["aimed"], "seconds": 3.3, "muzzle_low": -1.0, "muzzle_high": 8.0, "hip": 17.0, "head": 41.0, "speed": 0.0, "turn": 0.0, "forward": 0.0, "left": 0.0, "crouched": true, "loop": true},
   {"rig": "pete_core", "name": "CQB_Crouch_Aim", "uses": ["aimed"], "seconds": 2.733, "muzzle_low": -1.0, "muzzle_high": 0.0, "hip": 17.0, "head": 41.0, "speed": 0.0, "turn": 0.0, "forward": 0.0, "left": 0.0, "crouched": true, "loop": true, "aims": true},

@@ -64,6 +64,17 @@ class EngineHands
     virtual bool play_clip(Handle npc, const ModelClip& clip, const double* yaw) = 0;
     virtual bool stop_clip(Handle npc) = 0;
     virtual bool clip_runs(Handle npc) const = 0;
+    // The clip his own model has for a hand signal, picked by the game: for his stance, his weapon and by the weights
+    // in the model. False when the model has none.
+    virtual bool signal_clip(Handle, std::string_view, ModelSequence&) const
+    {
+        return false;
+    }
+    // Hit, or where it is dangerous to stay. The game's own hand signals end with that too.
+    virtual bool endangered(Handle) const
+    {
+        return false;
+    }
 
     // Everybody on his side who is alive, of any squad, players too.
     virtual void friends(Handle npc, std::vector<LaneBody>& out) const = 0;
@@ -161,7 +172,9 @@ struct SoldierHands
     bool pose_moves = false;
     std::string clip; // the use it was started for
     double clip_until = 0;
-    bool gesture = false; // the clip is a hand signal: suspicion does not cut it
+    bool gesture = false; // the clip is a hand signal: suspicion does not cut it, danger does
+    std::string wish;      // the hand signal he shows as soon as he can
+    double wish_until = 0; // what it says is old then
     CornerTurn turn;
     bool guard = false;
     Handle salute_to = kNoHandle;
@@ -265,8 +278,9 @@ class ActuationCore final : public Actuation
     {
         return refuse(std::move(reason));
     }
-    // A hand signal by the name of its activity. False, and counted, when he cannot show it.
-    bool gesture(Handle npc, std::string_view activity);
+    // A hand signal by the name of its activity. When he is on his way or in danger he shows it once he stands, but
+    // not after `until`. False, and counted, when he cannot show it.
+    bool gesture(Handle npc, std::string_view activity, double until = 0);
     std::uint64_t gestures_missed() const
     {
         return gestures_missed_;
@@ -344,7 +358,15 @@ class ActuationCore final : public Actuation
     void step_clip(Handle npc, SoldierHands& row, double now);
     void step_salute(Handle npc, SoldierHands& row, const BodyFacts& facts, double now);
     void step_turn(Handle npc, SoldierHands& row, double now);
-    bool show_gesture(Handle npc, std::string_view activity);
+    enum class Shown : std::uint8_t
+    {
+        yes,
+        not_now,
+        never
+    };
+    Shown show_gesture(Handle npc, std::string_view activity);
+    bool find_signal(Handle npc, std::string_view activity, bool crouched, ModelClip& out, double& seconds) const;
+    void step_gesture(Handle npc, SoldierHands& row, double now);
     void step_captain(Handle npc, SoldierHands& row);
     void step_part(SoldierHands& row, const BodyFacts& facts, double now);
     void step_look(Handle npc, SoldierHands& row, const BodyFacts& facts, double now);

@@ -53,6 +53,8 @@ struct ClipSettings
     double corner_height = 0;
     double turn_timeout = 0; // seconds added to a clip's length before the turn is given up
     std::vector<Clip> clips;
+    // The hand signal shown for one that the model has no clip of at all.
+    std::map<std::string, std::string, std::less<>> signals;
 };
 
 bool read_clip_settings(std::string_view text, ClipSettings& out, Problems& problems);

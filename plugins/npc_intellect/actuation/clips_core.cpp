@@ -92,7 +92,26 @@ bool read_clip_settings(std::string_view text_in, ClipSettings& out, Problems& p
                               {"corner_far_share", &read.corner_far_share, NumberRule::above_zero},
                               {"corner_height", &read.corner_height, NumberRule::above_zero},
                               {"turn_timeout", &read.turn_timeout, NumberRule::above_zero}},
-                             {"format", "about", "measured", "clips"}, "patrol-animation", problems);
+                             {"format", "about", "measured", "clips", "signals"}, "patrol-animation", problems);
+    if (const Json* const signals = member(document, "signals"))
+    {
+        if (!signals->IsObject())
+        {
+            problems.push_back("patrol-animation: \"signals\" is not a list of names");
+            return false;
+        }
+        for (auto at = signals->MemberBegin(); at != signals->MemberEnd(); ++at)
+        {
+            if (!at->value.IsString() || at->value.GetStringLength() == 0)
+            {
+                problems.push_back(std::string("patrol-animation: signal ") + at->name.GetString() +
+                                   " names no other signal");
+                good = false;
+                continue;
+            }
+            read.signals.emplace(at->name.GetString(), at->value.GetString());
+        }
+    }
     const Json* const clips = member(document, "clips");
     if (!clips || !clips->IsArray())
     {

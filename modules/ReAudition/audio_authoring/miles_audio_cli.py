@@ -159,11 +159,12 @@ def main(argv=None):
         "voice-lines",
         help="Bring recorded voice lines into Season 3 with a line catalog, beside the untouched stock files",
         description="Reads the source game's bank, picks the lines a rules file can use by what is said in them, "
-        "and installs 1 voice bank and its line catalog. The words come from --transcripts: this tool has no "
-        "speech recognition.",
+        "and installs 1 voice bank and its line catalog. What each line says comes from the line index the "
+        "rules name, or from --transcripts: this tool has no speech recognition.",
     )
     voice.add_argument("--rules", type=Path, help="Voice rules (default: the shipped voice-rules.json)")
-    voice.add_argument("--transcripts", type=Path, help="Required to install: tab-separated file name, tags, words")
+    voice.add_argument("--transcripts", type=Path, help="Tab-separated file name, tags, words (default: the line index)")
+    voice.add_argument("--write-index", type=Path, help="Only write a line index, without words, from --transcripts")
     voice.add_argument("--bank", type=Path, help="Source v13 .mbnk (default: the installed game's)")
     voice.add_argument("--language", help="Voice language (default: the first one installed)")
     voice.add_argument("--game", type=Path, help="Season 3 folder (default: the detected install)")
@@ -247,8 +248,13 @@ def main(argv=None):
 
             if args.uninstall:
                 result = miles_voice_lines.uninstall(args.rules, args.game)
-            elif not args.transcripts:
-                raise ValueError("Name the transcripts file with --transcripts.")
+            elif args.write_index:
+                if not args.transcripts:
+                    raise ValueError("Name the transcripts file with --transcripts.")
+                spoken, unfinished = miles_voice_lines.read_transcripts(args.transcripts)
+                labels = miles_voice_lines.label_lines(miles_voice_lines.load_rules(args.rules), spoken)
+                events = miles_voice_lines.write_index(args.write_index, labels)
+                result = {"events": events, "unfinishedLines": unfinished, "index": str(args.write_index)}
             else:
                 result = miles_voice_lines.deliver(
                     args.transcripts,

@@ -2,6 +2,8 @@
   "format": "npc-intellect-voice-rules-v1",
 
   // Which rows of the game's own sound tables are usable voices. A take without such a row is never cast.
+  // What each sound event says, without its words. Made with: voice-lines --transcripts T --write-index F
+  "lines": "voice-lines.json",
   "cast": {
     "not_empty": ["faction", "speaker_set", "voice"],
     "equal": {"event_kind": ["take"], "family": ["chatter"], "silent_sources": ["0"]},

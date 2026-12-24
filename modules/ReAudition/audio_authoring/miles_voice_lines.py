@@ -24,6 +24,7 @@ from miles_v13_import import LegacyBank, export_map_events
 from reaudition_legacy_export import describe_source, open_sources, read_source
 
 DEFAULT_RULES = ("profile", "voice-rules.json")
+INDEX_FORMAT = "miles-voice-lines-index-v1"
 
 
 def read_json_with_comments(path):
@@ -46,6 +47,8 @@ def load_rules(path=None):
     missing = [k for k in ("cast", "names", "leave_out", "spelling", "kinds", "claims", "install") if k not in rules]
     if missing:
         raise ValueError(f"The rules file has no {', '.join(missing)}.")
+    if rules.get("lines"):
+        rules["lines"] = Path(path).parent / rules["lines"]
     return rules
 
 
@@ -193,30 +196,75 @@ def why_not_cast(row, cast, known=None):
     return ""
 
 
+# What a line means
+
+
+def label_lines(rules, spoken):
+    """What the rules make of each transcribed line, by event."""
+    spelling = rules["spelling"]
+    kind_rules, claim_rules = compiled(rules["kinds"], spelling), compiled(rules["claims"], spelling)
+    labels = {}
+    for event, words in spoken.items():
+        line = normal(words, spelling)
+        labels[event] = {
+            "words": line,
+            "kinds": [rule["kind"] for rule in kind_rules if line and fits(rule, line)],
+            "claims": [rule["claim"] for rule in claim_rules if line and fits(rule, line)],
+        }
+    return labels
+
+
+def write_index(path, labels):
+    """The labels without the words, so that a game with the same sound events needs no transcripts."""
+    claims, number, events = [], {}, []
+    for event, label in sorted(labels.items()):
+        if not label["kinds"]:
+            continue
+        at = []
+        for claim in label["claims"]:
+            key = json.dumps(claim, sort_keys=True)
+            if key not in number:
+                number[key] = len(claims)
+                claims.append(claim)
+            at.append(number[key])
+        events.append(f"{json.dumps(event)}: {json.dumps([label['kinds'], at])}")
+    with Path(path).open("w", encoding="utf-8", newline="\n") as out:
+        out.write(f'{{"format": "{INDEX_FORMAT}",\n"claims": [\n' + ",\n".join(map(json.dumps, claims)))
+        out.write('],\n"events": {\n' + ",\n".join(events) + "}}\n")
+    return len(events)
+
+
+def read_index(path):
+    index = json.loads(Path(path).read_text(encoding="utf-8"))
+    if index.get("format") != INDEX_FORMAT:
+        raise ValueError(f"{Path(path).name} is not a voice line index.")
+    return {
+        event: {"words": None, "kinds": kinds, "claims": [index["claims"][at] for at in claims]}
+        for event, (kinds, claims) in index["events"].items()
+    }
+
+
 # The catalog
 
 
-def build_catalog(rules, spoken, rows):
+def build_catalog(rules, labels, rows):
     """(catalog, lines without a kind, report). Lines are chosen by what is said, never by the event name."""
-    cast, spelling = rules["cast"], rules["spelling"]
-    kind_rules, claim_rules = compiled(rules["kinds"], spelling), compiled(rules["claims"], spelling)
+    cast = rules["cast"]
     left_out, unmapped, chosen = Counter(), defaultdict(list), []
-    for event, words in sorted(spoken.items()):
+    for event, label in sorted(labels.items()):
         row = rows.get(event)
         reason = why_not_cast(row, cast)
         if not reason and any(fnmatch.fnmatchcase(event, pattern) for pattern in rules["leave_out"]):
             reason = "left out by hand"
-        line = normal(words, spelling)
-        if not reason and not line:
+        line, kinds, claims = label["words"], label["kinds"], label["claims"]
+        if not reason and line == "":
             reason = "no words"
         if reason:
             left_out[reason] += 1
             continue
-        kinds = [rule["kind"] for rule in kind_rules if fits(rule, line)]
         if not kinds:
             unmapped[line].append(event)
             continue
-        claims = [rule["claim"] for rule in claim_rules if fits(rule, line)]
         chosen.append((event, "_".join(row[column] for column in cast["voice_id"]), row, line, kinds, claims))
 
     # Banks have a few events with a mistyped voice number. A voice with next to no takes is not a person.
@@ -238,8 +286,11 @@ def build_catalog(rules, spoken, rows):
             if claim_index[key] not in numbers:
                 numbers.append(claim_index[key])
         by_kind.update(kinds)
-        takes.append({"event": event, "voice": voices.index(voice), "line": row["alias"] + "_" + row["variant"],
-                      "duration": row["duration"], "kinds": kinds, "claims": numbers, "words": line})
+        take = {"event": event, "voice": voices.index(voice), "line": row["alias"] + "_" + row["variant"],
+                "duration": row["duration"], "kinds": kinds, "claims": numbers}
+        if line is not None:
+            take["words"] = line
+        takes.append(take)
     catalog = {"format": rules["install"]["catalog_format"], "voices": voices, "claims": claim_list, "takes": takes}
     report = {
         "takes": len(takes), "voices": len(voices), "leftOut": dict(left_out.most_common()),
@@ -298,7 +349,7 @@ def uninstall(rules_path=None, game=None):
     return uninstall_files(game_folder(game), load_rules(rules_path)["install"]["manifest"])
 
 
-def deliver(transcripts, rules_path=None, *, bank=None, language=None, game=None, name=None, catalog_path=None,
+def deliver(transcripts=None, rules_path=None, *, bank=None, language=None, game=None, name=None, catalog_path=None,
             out=None, install=True):
     started = time.monotonic()
     rules, game = load_rules(rules_path), game_folder(game)
@@ -308,21 +359,29 @@ def deliver(transcripts, rules_path=None, *, bank=None, language=None, game=None
     if bank is None:
         raise ValueError("No installed game with a v13 bank was found. Name the bank with --bank.")
     out = Path(out or rut_paths.WORKSPACE / "voice-lines" / name).resolve()
+    out.mkdir(parents=True, exist_ok=True)
     package = out / "package"
     if package.exists():
         if not (package / places["manifest"]).is_file():
             raise FileExistsError(f"{package} was not made by this step.")
         shutil.rmtree(package)
 
-    spoken, unfinished = read_transcripts(Path(transcripts))
+    spoken, unfinished = read_transcripts(Path(transcripts)) if transcripts else ({}, 0)
+    if transcripts:
+        labels = label_lines(rules, spoken)
+    elif rules.get("lines"):
+        labels = read_index(rules["lines"])
+    else:
+        raise ValueError("The rules name no line index. Name the transcripts file with --transcripts.")
     source, (catalog, reader) = LegacyBank(bank), open_sources(bank, language)
     spelled = {event.casefold(): event for event in catalog.events}
-    spoken = {spelled.get(event.casefold(), event): words for event, words in spoken.items()}
-    rows = event_rows(source, reader, catalog, [event for event in spoken if event.casefold() in spelled], rules)
-    lines, unmapped, report = build_catalog(rules, spoken, rows)
+    labels = {spelled.get(event.casefold(), event): label for event, label in labels.items()}
+    rows = event_rows(source, reader, catalog, [event for event in labels if event.casefold() in spelled], rules)
+    lines, unmapped, report = build_catalog(rules, labels, rows)
     if not lines["takes"]:
-        raise ValueError(f"The rules fit no transcribed line: {report['leftOut']}")
-    write_reports(out, lines, unmapped)
+        raise ValueError(f"The rules fit no line of this bank: {report['leftOut']}")
+    if transcripts:
+        write_reports(out, lines, unmapped)
     chosen = [take["event"] for take in lines["takes"]]
     seconds = {"catalog": round(time.monotonic() - started, 1)}
 
@@ -363,7 +422,7 @@ def deliver(transcripts, rules_path=None, *, bank=None, language=None, game=None
     seconds["total"] = round(time.monotonic() - started, 1)
     return {
         "status": status, "game": str(game), "sourceBank": str(bank), "language": catalog.language, "bank": name,
-        "transcripts": len(spoken), "unfinishedLines": unfinished, "eventsAsked": len(chosen),
+        "transcripts": len(spoken), "linesKnown": len(labels), "unfinishedLines": unfinished, "eventsAsked": len(chosen),
         "eventsPacked": len(packed["events"]), "sources": len(packed["sources"]), "bytes": size, "seconds": seconds,
         "package": str(package) if package.exists() else None, "reports": str(out), "catalog": report,
         "manifest": windows(places["manifest"]), "files": manifest["files"],

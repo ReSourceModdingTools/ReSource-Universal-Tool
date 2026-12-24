@@ -470,6 +470,9 @@ void Bus::begin(BusWorld& world, Message message, double now)
         {
             Event shown = report("comm.gesture", message);
             shown.set("gesture", std::string_view(signal.gesture)).set("pause", signal.pause);
+            // He may be on his way. What he says stays true as long as it could have waited for its turn.
+            if (message.expires > 0)
+                shown.set("until", now + message.expires - message.not_before);
             // Who shows it turns to what he means.
             if (Vec3 place; !shown.has_position && world.believed_place(what, place))
                 shown.at(place);

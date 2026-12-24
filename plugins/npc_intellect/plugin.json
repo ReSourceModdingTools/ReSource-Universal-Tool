@@ -1,7 +1,9 @@
 {
   "format": "resource-plugin-info-v1",
   "label": "NPC Intellect",
-  "about": "Holds all NPC behavior in 1 plugin. It watches each NPC for bad outcomes such as standing idle in a fight, flipping between 2 actions, repeated path failures or a blocked weapon, and makes it choose again. It also keeps NPCs on linked patrol routes when 2 patrol points lie on the same navmesh polygon. Use it on a listen server. Its settings are the JSON files in platform/npc_intellect.",
+  "about": "Smarter Soldiers in 1 plugin. Squads with ranks under a Shield Captain take cover, advance, flank, throw grenades, lose morale and panic, and call out what they see. Scripts can read and set their state. It also gets NPCs out of stuck states and keeps them on patrol routes. Their voice lines are copied from your own Titanfall 2 install; without Titanfall 2 everything works but Soldiers stay silent. Use it on a listen server. Its settings are the JSON files in platform/npc_intellect.",
+  "binaries": "plugins/npc_intellect/bin",
+  "voices": "plugins/npc_intellect/profile/voice-rules.json",
   "files": [
     "ResourceNpcIntellect.dll"
   ],

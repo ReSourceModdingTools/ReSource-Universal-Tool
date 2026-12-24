@@ -772,7 +772,7 @@ void register_actuation(Registry& registry, ActuationCore& core, Problems& probl
                        return it->make_captain(npc);
                    return it->refuse_with("only true can be set; set his health, shield and weapon to undo it");
                });
-    on.command("gesture", "shows a hand signal. Refused and counted when his model has no measured clip for it",
+    on.command("gesture", "shows a hand signal. Refused and counted when his model has no clip for it",
                {Param{"activity", Value::Kind::text, false, "such as ACT_SIGNAL_HALT"}},
                [it](Handle npc, const Value& args) { return it->gesture(npc, args.text_or("activity", "")); });
     on.command("make_captain", "gives him the values of captain.json at the next tick", {},

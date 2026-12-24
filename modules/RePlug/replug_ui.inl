@@ -1,6 +1,6 @@
 /* RePlug module: native plugins of a game (approved layout brand/module_layouts/replug_d and its _refused, _running
    and _noloader states). A plugin is a cartridge in a rack that the plugin loader powers, in load order.
-   Every value comes from the worker (`plugins list`, `history`, `install`, `remove`, `rollback`; universal_replug.py);
+   Every value comes from the worker (`plugins list`, `history`, `install`, `remove`, `rollback`, `voices`; universal_replug.py);
    the worker makes every check again before it changes a file and journals each change. Sizes are the mockup's CSS
    pixels at UI scale 1. The rack, the cartridges and the side panel are painted objects with fixed colours; the header
    and status bar use the theme. */
@@ -31,6 +31,8 @@ struct Bundled // a plugin that comes with RUT
     std::vector<std::string> files; // empty: a source template RUT builds when it needs it
     bool installed = false, notBuilt = false;
     std::vector<std::string> sources; // the DLLs an install takes, prerequisites first; empty: not offered
+    // Voice lines ported from Titanfall 2 for a plugin that speaks; hasSource: that game was found.
+    bool hasVoices = false, voicesInstalled = false, hasSource = false;
 };
 struct Game
 {
@@ -148,8 +150,17 @@ Game read_game(const V &d)
                                  field(row, "label"), field(row, "about")});
     if (const V *rows = member(d, "bundled"); rows && rows->IsArray())
         for (const auto &row : rows->GetArray())
-            g.bundled.push_back({field(row, "label"), field(row, "about"), strings(row, "files"), flag(row, "installed"),
-                                 flag(row, "not_built"), strings(row, "sources")});
+        {
+            Bundled b{field(row, "label"), field(row, "about"), strings(row, "files"), flag(row, "installed"),
+                      flag(row, "not_built"), strings(row, "sources")};
+            if (const V *v = member(row, "voices"); v && v->IsObject())
+            {
+                b.hasVoices = true;
+                b.voicesInstalled = flag(*v, "installed");
+                b.hasSource = flag(*v, "source");
+            }
+            g.bundled.push_back(std::move(b));
+        }
     return g;
 }
 std::vector<Change> read_changes(const V &d)
@@ -282,6 +293,18 @@ void poll(Ui &u, State &s)
                 u.selected = field((*rows)[0], "name");
                 u.reveal = true;
             }
+            // Voices that did not go in (or out) are said on the plate; the plugin change itself went through.
+            if (const V *rows = member(d, "voices"); rows && rows->IsArray())
+                for (const auto &row : rows->GetArray())
+                {
+                    const auto status = field(row, "status");
+                    if (status != "no-source" && status != "kept" && status != "failed")
+                        continue;
+                    u.notice.title = status == "failed" ? "Voices failed" : "No voices added";
+                    if (!u.notice.text.empty())
+                        u.notice.text += " ";
+                    u.notice.text += field(row, "plugin") + ": " + field(row, "detail");
+                }
         }
         else
         {
@@ -916,7 +939,29 @@ float bundled_list(Ui &u, State &s_, float x, float y, float right)
                 text_within(mono, {x, y}, 22 * s, right - tail - 12 * s, kSideDim, file);
                 y += 22 * s;
             }
-            y = paragraph(body, p.about, x, y, w, 24 * s, kSideText) + 18 * s;
+            y = paragraph(body, p.about, x, y, w, 24 * s, kSideText);
+            if (p.installed && p.hasVoices)
+            {
+                const char *const voices = p.voicesInstalled ? "Voices installed"
+                                           : p.hasSource     ? "Voices not installed"
+                                                             : "Titanfall 2 was not found, so there are no voices";
+                y = paragraph(body, voices, x, y + 6 * s, w, 24 * s, p.voicesInstalled ? kWhite : kSideDim);
+                if (!p.voicesInstalled && !p.files.empty())
+                {
+                    const char *const add = p.hasSource ? "Add voices" : "Choose Titanfall 2 folder";
+                    if (button(("##voices-" + p.label).c_str(), add, {x, y + 6 * s}, kPlain, !locked(u)))
+                    {
+                        std::vector<std::string> a{"voices", p.files[0]};
+                        const auto folder = p.hasSource ? std::string() : pick(true);
+                        if (!folder.empty())
+                            a.insert(a.end(), {"--source", folder});
+                        if (p.hasSource || !folder.empty())
+                            change(u, s_, std::move(a), "Adding voices for " + p.label);
+                    }
+                    y += 44 * s;
+                }
+            }
+            y += 18 * s;
         }
     return y + 8 * s;
 }

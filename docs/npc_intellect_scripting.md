@@ -48,19 +48,19 @@ own name, before any script runs:
 ```squirrel
 if ( "NpcIntellect_Call" in getroottable() )
 {
-    var entry = getroottable()[ "NpcIntellect_Call" ]
-    expect var functionref( string, var )( entry )
-    var id = entry( "squad.by_name", { name = "alpha", team = TEAM_IMC } )
+    local entry = getroottable()[ "NpcIntellect_Call" ]
+    local id = entry.acall( [ getroottable(), "squad.by_name", { name = "alpha", team = TEAM_IMC } ] )
 }
 ```
 
 - The test works for every function in the table above, in all 3 VMs, and for the functions other modules of the plugin
   add to the server VM.
-- The `functionref` has the return type and the parameter types of the function it stands for.
+- The compiler does not allow a `functionref` to come out of a `var`, so call it with `acall`. The first element of the
+  array is the root table, the rest are the arguments.
 - Without the plugin the test is false. It is also false in a game build where the plugin cannot reach the root table.
   The log then says so once.
 - `getroottable()` finds only what somebody put there. The game's own functions are not in it.
-- Not tried in the game yet: that the cast accepts a function of the plugin.
+- Not tried in the game yet: that `acall` accepts a function of the plugin.
 - A script made only for the plugin does not need this and calls the functions by name.
 
 ## Server

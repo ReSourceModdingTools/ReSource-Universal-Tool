@@ -354,6 +354,10 @@ void settings_tests()
     const auto scripts = npci_tests::profile_folder().parent_path() / "script";
     std::size_t files = 0;
     std::string named;
+    // Anim_PlayOnly keeps the place of the clip before it (flag 0x8 of m_animNetworkFlags), and the entity goes back
+    // there when nothing else moves it.
+    std::string held;
+    const std::regex plays("(\\w+)\\.Anim_PlayOnly\\(");
     for (const auto& each : std::filesystem::recursive_directory_iterator(scripts))
     {
         if (each.path().extension() != ".gnut" && each.path().extension() != ".nut")
@@ -364,7 +368,15 @@ void settings_tests()
         for (const std::string& name : names)
             if (std::regex_search(source, std::regex("\\b" + name + "\\b")))
                 named += name + " ";
+        for (std::sregex_iterator play(source.begin(), source.end(), plays), end; play != end; ++play)
+        {
+            const std::string after = play->suffix().str();
+            const std::string function = after.substr(0, after.find("\n}"));
+            if (function.find((*play)[1].str() + ".Anim_DisableUpdatePosition()") == std::string::npos)
+                held += each.path().filename().string() + " ";
+        }
     }
+    check(held.empty(), ("script_bridge: a clip without a place does not keep the one before it " + held).c_str());
     check(files > 0 && named.empty(), ("script_bridge: a shipped script needs no native of the plugin " + named).c_str());
 }
 

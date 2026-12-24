@@ -97,7 +97,8 @@ entity function NpcIntellect_HealDroneRises( entity npc, entity drone, string dr
 
     // Of the other model when this one has none.
     string droneAnim = launch.open ? droneOpen : droneLow
-    if ( droneAnim == "" )
+    bool madeForBoth = droneAnim != ""
+    if ( !madeForBoth )
         droneAnim = otherRises
     string rests = hover != "" ? hover : otherHover
     vector origin = npc.GetOrigin()
@@ -105,7 +106,7 @@ entity function NpcIntellect_HealDroneRises( entity npc, entity drone, string dr
     NpcIntellect_Tell( "script.drone_out", npc, drone, NpcIntellect_TextFact( "model", string( drone.GetModelName() ) ) +
         NpcIntellect_TextFact( "clip", droneAnim ) + NpcIntellect_NumberFact( "seconds", seconds ) )
     PlayDeed( npc, launch.soldierAnim, angles )
-    thread HealDroneThread( npc, drone, droneAnim, rests, hoverSound, origin, angles, height, side, speed, radius, perSecond, most, seconds )
+    thread HealDroneThread( npc, drone, droneAnim, madeForBoth, rests, hoverSound, origin, angles, height, side, speed, radius, perSecond, most, seconds )
     return drone
 }
 
@@ -129,7 +130,31 @@ entity function DroneEffect( entity drone, asset effect, string attachment )
     return StartParticleEffectOnEntity_ReturnEntity( drone, GetParticleSystemIndex( effect ), FX_PATTACH_ABSORIGIN_FOLLOW, 0 )
 }
 
-void function HealDroneThread( entity npc, entity drone, string rises, string hover, string hoverSound, vector origin,
+// An animation played at a place holds its entity to that place, and the game keeps this for the next one, also for
+// Anim_PlayOnly: whenever nothing else moves the entity it is back where the first one began. This lets go of it.
+void function RestWhereItIs( entity mover, string animation )
+{
+    if ( animation != "" )
+        mover.Anim_PlayOnly( animation )
+    mover.Anim_DisableUpdatePosition()
+}
+
+// Where a thing of this size has room on the way to a place, clear of the roof or the wall the way ends at.
+vector function RoomOnTheWay( TraceResults way, entity thing )
+{
+    if ( way.fraction >= 1.0 )
+        return way.endPos
+    vector normal = way.surfaceNormal
+    vector mins = thing.GetBoundingMins()
+    vector maxs = thing.GetBoundingMaxs()
+    float reach = fabs( normal.x ) * max( maxs.x, -mins.x ) + fabs( normal.y ) * max( maxs.y, -mins.y )
+    reach += normal.z < 0.0 ? -normal.z * maxs.z : normal.z * -mins.z
+    return way.endPos + normal * reach
+}
+
+// `madeForBoth`: the animation takes it from his hand to its place beside him, and there it stays. Else `height` and
+// `side` say where.
+void function HealDroneThread( entity npc, entity drone, string rises, bool madeForBoth, string hover, string hoverSound, vector origin,
 	vector angles, float height, float side, float speed, float radius, float perSecond, int most, float seconds )
 {
     drone.EndSignal( "OnDestroy" )
@@ -163,54 +188,65 @@ void function HealDroneThread( entity npc, entity drone, string rises, string ho
 
     if ( rises != "" )
         waitthread PlayAnimTeleport( drone, rises, origin, angles )
-    if ( hover != "" )
-        drone.Anim_PlayOnly( hover ) // the others would hold it in its place
+    RestWhereItIs( drone, hover )
+
+    // As he sees it: ahead, to his left, up.
+    vector beside = AnglesToRight( <0, 0, 0> ) * side + <0, 0, height>
+    if ( madeForBoth )
+        beside = VectorRotate( drone.GetOrigin() - origin, <0, -angles.y, 0> )
 
     effects.append( DroneEffect( drone, $"P_LL_med_drone_jet_ctr_loop", "VENT_BOT" ) )
     effects.append( DroneEffect( drone, $"P_LL_med_drone_eye", "EYEGLOW" ) )
     if ( hoverSound != "" )
         EmitSoundOnEntity( drone, hoverSound )
-    thread HealAroundThread( npc, drone, radius, perSecond, most )
 
     began = Time()
+    float before = began
+    float nextHeal = began
+    float pace = 0.0
     while ( Time() < began + seconds )
     {
         float yaw = npc.EyeAngles().y % 360
-        vector place = npc.GetOrigin() + <0, 0, height> + AnglesToRight( <0, yaw, 0> ) * side
+        vector place = npc.GetOrigin() + VectorRotate( beside, <0, yaw, 0> )
         // Under a low roof or beside a wall it stays on his side of it.
         TraceResults way = TraceLine( npc.EyePosition(), place, [ npc, drone ], TRACE_MASK_SOLID_BRUSHONLY, TRACE_COLLISION_GROUP_NONE )
-        drone.NonPhysicsMoveTo( way.endPos, max( 0.1, Distance( drone.GetOrigin(), way.endPos ) / speed ), 0.0, 0.0 )
+        place = RoomOnTheWay( way, drone )
+
+        // It gathers speed, a second to its full one, and slows down when it is there.
+        float far = Distance( drone.GetOrigin(), place )
+        pace = min( min( speed, pace + speed * ( Time() - before ) ), far / 0.1 )
+        before = Time()
+        drone.NonPhysicsMoveTo( place, max( 0.1, far / max( pace, 1.0 ) ), 0.0, 0.0 )
         drone.NonPhysicsRotateTo( <0, yaw, 0>, 1.35, 0, 0 )
+
+        // Here and not in a thread of its own, so that it is over when the drone's time is.
+        for ( ; nextHeal <= Time(); nextHeal += 1.0 / perSecond )
+            HealAround( npc, drone, radius, most )
         WaitFrame()
     }
 }
 
-// Everybody of his side near the drone who is hurt, the worst first, 1 point at a time.
-void function HealAroundThread( entity npc, entity drone, float radius, float perSecond, int most )
+// Everybody of his side who is hurt near the drone, the worst first, 1 point at a time. How high it flies does not count:
+// near is measured from the point below it, as high as the medic stands.
+void function HealAround( entity npc, entity drone, float radius, int most )
 {
-    drone.EndSignal( "OnDestroy" )
-    npc.EndSignal( "OnDeath" )
-    npc.EndSignal( "OnDestroy" )
+    vector center = drone.GetOrigin()
+    center.z = npc.GetOrigin().z
 
-    while ( true )
+    array<entity> hurt
+    array<entity> own = GetNPCArrayEx( "any", npc.GetTeam(), TEAM_ANY, center, radius )
+    own.extend( GetPlayerArrayOfTeam_Alive( npc.GetTeam() ) )
+    foreach ( ent in own )
     {
-        array<entity> hurt
-        array<entity> own = GetNPCArrayEx( "any", npc.GetTeam(), TEAM_ANY, drone.GetOrigin(), radius )
-        own.extend( GetPlayerArrayOfTeam_Alive( npc.GetTeam() ) )
-        foreach ( ent in own )
-        {
-            if ( !IsAlive( ent ) || ent.IsTitan() || ent.IsMechanical() || ent.GetHealth() >= ent.GetMaxHealth() )
-                continue
-            if ( ent.DoesShareRealms( drone ) && Distance( ent.GetOrigin(), drone.GetOrigin() ) <= radius )
-                hurt.append( ent )
-        }
-        hurt.sort( SortByHealthShare )
-
-        for ( int i = 0; i < hurt.len() && i < most; i++ )
-            hurt[i].SetHealth( minint( hurt[i].GetHealth() + 1, hurt[i].GetMaxHealth() ) )
-
-        wait 1.0 / perSecond
+        if ( !IsAlive( ent ) || ent.IsTitan() || ent.IsMechanical() || ent.GetHealth() >= ent.GetMaxHealth() )
+            continue
+        if ( ent.DoesShareRealms( drone ) && Distance( ent.GetOrigin(), center ) <= radius )
+            hurt.append( ent )
     }
+    hurt.sort( SortByHealthShare )
+
+    for ( int i = 0; i < hurt.len() && i < most; i++ )
+        hurt[i].SetHealth( minint( hurt[i].GetHealth() + 1, hurt[i].GetMaxHealth() ) )
 }
 
 int function SortByHealthShare( entity a, entity b )

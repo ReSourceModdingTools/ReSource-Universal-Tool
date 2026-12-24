@@ -24,7 +24,7 @@ enum : std::int16_t
     kInt = 5,
     kBool = 6,
     kText = 0x22,
-    kObject = 0x23,
+    kObject = kVariantObject,
     kTextOrNull = 0x2a,
     kOwned = 1
 };
@@ -432,7 +432,7 @@ ScriptStatus GameVms::call(void* function, const std::vector<ScriptValue>& args,
                 *result = ScriptValue::of_entity(handle);
         }
     }
-    free_(vm, &answer);
+    free_answer(free_, vm, answer);
     return ScriptStatus::done;
 }
 
@@ -457,8 +457,8 @@ bool GameVms::call_back(VmKind kind, void* function, const Value& value, bool en
     ScriptVariant answer = variant(kVoid);
     const bool good = api_->ExecuteFunction(vm, function, &argument, 1, &answer, nullptr) >= 0;
     if (good)
-        free_(vm, &answer);
-    free_(vm, &argument);
+        free_answer(free_, vm, answer);
+    free_(vm, &argument); // kept above, so its reference is ours to give back
     return good;
 }
 

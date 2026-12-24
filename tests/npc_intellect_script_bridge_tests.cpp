@@ -7,6 +7,7 @@
 #include "../plugins/npc_intellect/script_bridge/dispatch_core.hpp"
 #include "../plugins/npc_intellect/script_bridge/script_bridge_api.hpp"
 #include "../plugins/npc_intellect/script_bridge/script_entries.hpp"
+#include "../plugins/npc_intellect/script_bridge/script_variant.hpp"
 #include "../plugins/npc_intellect/script_bridge/value_stack.hpp"
 #include "npc_intellect_tests.hpp"
 
@@ -600,6 +601,51 @@ void signature_tests()
     check(!same_signature("bool functionref( entity )", "void functionref( entity )"), "so is another answer");
 }
 
+// The game's side of an answer, counted as r5apex counts: an entity has 1 reference of the game's own, a new holder for
+// an answer adds none, and freeing a variant gives 1 back for an object and frees the holder.
+void answer_tests()
+{
+    constexpr std::uint32_t kEntityTag = 0x0a400000, kCounted = 0x08000000;
+    int references = 1, holders = 0;
+    int instance = 0;
+    const auto answered = [&](std::uint32_t tag, void* value) {
+        ++holders;
+        ScriptVariant out{};
+        out.type = kVariantObject;
+        out.flags = 1;
+        out.object = new SqObject{tag, 0, value};
+        return out;
+    };
+    const auto game_frees = [&](void*, ScriptVariant* variant) {
+        if (variant->type == kVariantObject)
+        {
+            SqObject* const holder = static_cast<SqObject*>(variant->object);
+            if ((holder->type & kCounted) != 0 && holder->value == &instance)
+                --references;
+            if ((variant->flags & 1) != 0)
+            {
+                delete holder;
+                --holders;
+            }
+        }
+        *variant = ScriptVariant{};
+    };
+    for (int times = 0; times < 2; ++times)
+    {
+        ScriptVariant answer = answered(kEntityTag, &instance);
+        free_answer(game_frees, nullptr, answer);
+    }
+    check(references == 1, "an entity a script function answers keeps the reference the game has for it");
+    check(holders == 0, "and what the game made for the answer is freed");
+
+    int frees = 0;
+    ScriptVariant number{};
+    number.type = 5;
+    number.integer = 7;
+    free_answer([&](void*, ScriptVariant* variant) { frees += variant->integer == 7 ? 1 : 0; }, nullptr, number);
+    check(frees == 1, "an answer that is no object reaches the game as it is");
+}
+
 void task_tests()
 {
     Bench bench;
@@ -856,6 +902,7 @@ const npci_tests::Suite suite("script_bridge", [] {
     callback_tests();
     fetch_tests();
     signature_tests();
+    answer_tests();
     task_tests();
     chain_tests();
     entry_tests();

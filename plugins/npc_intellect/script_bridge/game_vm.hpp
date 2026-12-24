@@ -13,6 +13,7 @@
 #include <vector>
 
 #include "script_bridge_api.hpp"
+#include "script_variant.hpp"
 #include "value_stack.hpp"
 
 namespace npci
@@ -25,33 +26,6 @@ enum class VmKind : std::uint8_t
 };
 constexpr std::array<VmKind, 3> kVmKinds = {VmKind::server, VmKind::client, VmKind::ui};
 const char* vm_name(VmKind kind);
-
-// A Squirrel value as the game holds it.
-struct SqObject
-{
-    std::uint32_t type = 0;
-    std::uint32_t pad = 0;
-    void* value = nullptr;
-};
-static_assert(sizeof(SqObject) == 16);
-
-// What the game passes to and gets from a script function.
-#pragma pack(push, 4)
-struct ScriptVariant
-{
-    union
-    {
-        std::int32_t integer;
-        float number;
-        float vector[3];
-        const char* text;
-        void* object;
-    };
-    std::int16_t flags;
-    std::int16_t type;
-};
-#pragma pack(pop)
-static_assert(sizeof(ScriptVariant) == 16);
 
 // How the game describes a native function to a VM.
 struct NativeBinding

@@ -9,8 +9,23 @@
     "voice_sets": [["imc", "grunt"]],
     "min_voice_share": 0.1
   },
-  // Takes to leave out by hand, by event name or with * for any text. Empty: the rows above decide.
-  "leave_out": [],
+  // Takes to leave out by hand, by event name or with * for any text.
+  "leave_out": ["*_[Tt][Ss][Ff][Tt]*", "*[Aa][Bb]_[Ff][Hh]*"],
+
+  // What the parts of an event name mean: the first pattern that fits the whole name, without regard to case, names them.
+  "names": [
+    {"family": "chatter", "pattern": "diag_(?P<faction>imc|mcor|militia)_(?P<speaker_set>[^_]*?[^_0-9])(?P<voice>[0-9]+)_(?P<alias>.+?)(?:_(?P<variant>[0-9]+[a-z]?))?"}
+  ],
+  "lower_case": ["faction", "speaker_set"],
+
+  // Where the voice step of the audio tool puts its results, from the game folder.
+  "install": {
+    "bank": "npc_intellect_voice",
+    "catalog": "platform/npc_intellect/voice-catalog.json",
+    "catalog_format": "npc-intellect-voice-catalog-v1",
+    "manifest": "platform/npc_intellect/voice-bank.json",
+    "manifest_format": "npc-intellect-voice-bank-v1"
+  },
 
   // Same meaning, written differently by the speech recognition.
   "spelling": {

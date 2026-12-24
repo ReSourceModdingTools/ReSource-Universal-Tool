@@ -11,6 +11,7 @@
 #include "bus_core.hpp"
 #include "comms_api.hpp"
 #include "comms_entries.hpp"
+#include "voice_bank.hpp"
 #include "world_facts.hpp"
 
 #include <algorithm>
@@ -226,6 +227,10 @@ class CommsModule final : public Module, public CommsApi, public BusWorld
     std::string catalog_file_; // the one in use, empty without 1
     std::string catalog_text_;
     std::string catalog_problem_; // the one logged last
+    bool voice_bank_told_ = false;
+    std::vector<std::string> catalog_events_; // of the catalog in use
+    bool sounds_counted_ = false;             // for this catalog in this level
+    bool first_line_told_ = false;            // in this level
     Offsets at_;
     const Field* buttons_ = nullptr;
     const Field* boss_ = nullptr;
@@ -345,12 +350,15 @@ bool CommsModule::load(Host& host)
     if (!register_comms(host.registry(), parts, problem))
         plugin::warn("registry: %s", problem.c_str());
     host.provide("comms", static_cast<CommsApi*>(this));
+    // Now, while the plugin loads: the game loads its sound project and its bank list after the plugins.
+    voice_bank_start(host, kSettingsFile);
     loaded_ = true;
     return true;
 }
 
 void CommsModule::unload()
 {
+    voice_bank_stop();
     watch_kinds(false);
     bus_->clear();
     loaded_ = false;
@@ -414,7 +422,7 @@ bool CommsModule::load_catalog(std::string& error)
     bool changed = false;
     if (!host_->data(world_.catalog, text_in, changed))
     {
-        error = world_.catalog + " is not there. tools/voice/build_catalog.py makes it from your own game files";
+        error = world_.catalog + " is not there. RUT's voice-lines step makes it from your own game files";
         return false;
     }
     // The same text would only empty what the squads remember.
@@ -430,6 +438,10 @@ bool CommsModule::load_catalog(std::string& error)
         error = world_.catalog + ": " + (problems.empty() ? std::string("cannot be read") : problems.front());
         return false;
     }
+    catalog_events_.clear();
+    for (const Take& take : catalog.takes)
+        catalog_events_.push_back(take.event);
+    sounds_counted_ = false;
     bus_->set_catalog(std::move(catalog));
     catalog_file_ = world_.catalog;
     catalog_text_ = std::move(text_in);
@@ -455,6 +467,15 @@ void CommsModule::watch_kinds(bool on)
 
 void CommsModule::level_start(Host&)
 {
+    // The bank is listed from the start of the plugin on. A game that loaded its sounds before that has neither
+    // the project nor the bank until its sound is started again.
+    if (const VoiceBankState bank = voice_bank_state(); bank.in_use && !bank.given && !voice_bank_told_)
+    {
+        voice_bank_told_ = true;
+        plugin::warn("comms: the game loaded its sound project before the plugin, the voice bank is not in it");
+    }
+    sounds_counted_ = false;
+    first_line_told_ = false;
     bus_->clear();
     players_.clear();
     player_alive_.clear();
@@ -689,6 +710,12 @@ bool CommsModule::play(Handle speaker, const Take& take, bool aloud, const std::
         emit_on_(entity, take.event.c_str());
         playing.aloud = take.event;
         played = true;
+        // The first of a level, as the sign that lines are spoken at all. The debug log has every one.
+        if (!first_line_told_)
+        {
+            first_line_told_ = true;
+            plugin::log("comms: the first line of this level is spoken: %s", take.event.c_str());
+        }
     }
     if (!emit_to_ || radio.empty())
         return played;
@@ -1064,6 +1091,17 @@ void CommsModule::tick(Host& host, double now_time)
     players_ = find_players();
     watch_soldiers(now_time);
     watch_players(now_time);
+    // Once per catalog and level, when somebody plays: by then the game knows its sounds. A line without a sound
+    // in this game is never chosen, so this number says how much of the catalog can be heard.
+    if (!sounds_counted_ && !players_.empty() && !catalog_events_.empty())
+    {
+        sounds_counted_ = true;
+        std::size_t with_sound = 0;
+        for (const std::string& name : catalog_events_)
+            with_sound += has_sound(name) ? 1 : 0;
+        plugin::log("comms: %zu of the %zu lines of %s have a sound in this game", with_sound,
+                    catalog_events_.size(), catalog_file_.c_str());
+    }
     use_buttons(now_time);
     bus_->taps.update(now_time, [this](const TapView& tap) { return sight_of(tap); });
     cut_radios(now_time);

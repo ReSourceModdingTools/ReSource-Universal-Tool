@@ -1,129 +1,124 @@
 """Export original Bink sources from retail Miles v13 banks.
 
-MilesBankGetSourceName and SourceTemplateId establish
-the directory at 0x40, descriptor pools at 0x48/0x50, 0x58-byte descriptors,
-name strings at 0x70 and source count at 0xa0. Sources remain encoded verbatim.
-Stream selection requires a complete matching Bink header and packet graph,
-not a filename or weapon-specific exception. Original banks are never changed.
+The directory at 0x40, the descriptor pools at 0x48 (shared sources first, then
+one block per language), 0x58-byte descriptors and names are read by
+reaudition_tf2.SourceReader. Sources remain encoded verbatim. A recording is
+taken only when the stream holds a complete matching Bink header and packet
+graph, for shared and per-language sources alike. Original banks are never changed.
 """
 
+from concurrent.futures import ThreadPoolExecutor
 import hashlib
 import json
+import os
 from pathlib import Path
 import struct
 
 from miles_v40_pack import bink_info
-from reaudition_stock_catalog import text_at, check_extent, u32
+from reaudition_stock_catalog import load_stock_catalog, read_project, u32
 from reaudition_stock_import import safe_alias
+from reaudition_tf2 import SourceReader, source_names
 
 
-def localized_sources(data):
-    """Casefolded names of v13 sources whose descriptors are stored per language, outside the bank."""
-    strings, directory, count = u32(data, 0x70), u32(data, 0x40), u32(data, 0xA0)
-    check_extent(data, directory, count * 8, "source directory")
-    rows = (struct.unpack_from("<II", data, directory + index * 8) for index in range(count))
-    return {text_at(data, strings + ref, "source name").casefold() for ref, tag in rows if tag & 0x80000000}
-
-
-def export_sources(bank, output, find="", names=None, *, resume=False):
-    bank, output = Path(bank).resolve(), Path(output).resolve()
+def open_sources(bank, language=None):
+    """(catalog, SourceReader) of a v13 bank, in the given language or the first one the install has."""
+    bank = Path(bank).resolve()
     data = bank.read_bytes()
     if data[:8] != b"KNBC\x0d\0\0\0":
         raise ValueError("This export profile requires a retail Miles v13 bank.")
+    for project in sorted(bank.parent.glob("*.mprj")):
+        _, languages, banks = read_project(project)
+        if bank.stem.casefold() not in {name.casefold() for name, _ in banks}:
+            continue
+        for value in [language] if language else languages:
+            try:
+                catalog = load_stock_catalog(project, bank, value)
+            except FileNotFoundError:
+                continue
+            return catalog, SourceReader(catalog, data)
+        raise FileNotFoundError(f"No {language or 'language'} streams are installed for {bank.name}.")
+    raise FileNotFoundError(f"No Miles project beside {bank.name} declares this bank.")
+
+
+def describe_source(reader, name):
+    return reader.sources.pop(reader.source(name))
+
+
+def read_source(catalog, source):
+    """(encoded bytes, stream file) of one source, from the stream its descriptor names."""
+    if not 24 <= source.resident_bytes <= source.total_bytes:
+        raise ValueError(f"Unsupported resident source extent: {source.name}")
+    pair = catalog.patches[source.patch] if source.patch < len(catalog.patches) else None
+    path = pair and (pair.base if source.language == -1 else pair.localized)
+    if not path:
+        raise ValueError(f"The stream that holds {source.name} is not installed.")
+    with path.open("rb") as handle:
+        prefix_bytes = u32(handle.read(32), 8)
+        if source.prefix_offset + source.resident_bytes <= prefix_bytes:
+            handle.seek(source.prefix_offset)
+            raw = handle.read(source.resident_bytes)
+            if source.resident_bytes < source.total_bytes:
+                handle.seek(prefix_bytes + source.stream_offset)
+                raw += handle.read(source.total_bytes - source.resident_bytes)
+            # The bank's own frame count can differ from the stream's, so it does not identify a recording.
+            if (
+                len(raw) == source.total_bytes
+                and raw[:5] == b"1FCB\x02"
+                and struct.unpack_from("<H", raw, 6)[0] == source.sample_rate
+                and u32(raw, 16) == source.total_bytes
+            ):
+                return raw, path
+    raise ValueError(f"Expected one complete source stream for {source.name} in {path.name}")
+
+
+def export_sources(bank, output, find="", names=None, *, resume=False, language=None):
+    bank, output = Path(bank).resolve(), Path(output).resolve()
+    catalog, reader = open_sources(bank, language)
     if output.exists() and not resume:
         raise FileExistsError(output)
-    strings, directory, count = u32(data, 0x70), u32(data, 0x40), u32(data, 0xA0)
-    check_extent(data, directory, count * 8, "source directory")
     if names is not None:
         names = {name.casefold() for name in names}
-    streams = []
-    for path in sorted(bank.parent.glob(bank.stem + "*.mstr")):
-        with path.open("rb") as handle:
-            header = handle.read(32)
-        if len(header) >= 24 and header[:6] == b"RTSC\x02\0":
-            streams.append((path, struct.unpack_from("<hI", header, 6)))
     output.mkdir(parents=True, exist_ok=resume)
-    rows, aliases = [], {}
-    for index in range(count):
-        ref, tag = struct.unpack_from("<II", data, directory + index * 8)
-        name = text_at(data, strings + ref, "source name")
+    aliases, wanted = {}, []
+    for name, _ in source_names(bank):
         if find.casefold() not in name.casefold() or (names is not None and name.casefold() not in names):
             continue
-        pool = u32(data, 0x50 if tag & 0x80000000 else 0x48)
-        at = pool + (tag & 0x7FFFFFFF) * 0x58
-        check_extent(data, at, 0x58, "source descriptor")
-        rate = struct.unpack_from("<H", data, at + 0x14)[0]
-        # Ordinary v13 sources use the nonlocalized RTSC stream. The following
-        # ushort is a channel mask (6-channel sources store 0x003f), not locale.
-        if tag & 0x80000000:
-            raise ValueError(f"Localized source requires its language descriptor pool: {name}")
-        language = -1
-        total, resident = (u32(data, at + n) for n in (0x28, 0x30))
-        prefix, tail = struct.unpack_from("<QQ", data, at + 0x38)
-        if not 24 <= resident <= total:
-            raise ValueError(f"Unsupported resident source extent: {name}")
-        # The bank's own frame count (0x34) can differ from the stream's, so it does not identify a stream.
-        matches = {}
-        for path, (stream_language, prefix_bytes) in streams:
-            if stream_language != language or prefix + resident > prefix_bytes:
-                continue
-            stream_size = path.stat().st_size
-            if prefix_bytes > stream_size or (
-                resident < total and prefix_bytes + tail + total - resident > stream_size
-            ):
-                continue
-            with path.open("rb") as handle:
-                handle.seek(prefix)
-                header = handle.read(24)
-                if (
-                    header[:5] != b"1FCB\x02"
-                    or struct.unpack_from("<H", header, 6)[0] != rate
-                    or u32(header, 16) != total
-                ):
-                    continue
-                handle.seek(prefix)
-                raw = handle.read(resident)
-                if resident < total:
-                    handle.seek(prefix_bytes + tail)
-                    raw += handle.read(total - resident)
-            if len(raw) != total:
-                continue
-            alias = safe_alias(name, aliases, source=True)
-            temporary = output / (alias + ".bcf")
-            temporary.write_bytes(raw)
-            try:
-                bink_info(temporary, for_preview=True)
-            except ValueError:
-                temporary.unlink()
-                continue
-            matches[hashlib.sha256(raw).hexdigest()] = (raw, str(path))
-        if len(matches) != 1:
-            raise ValueError(f"Expected one complete source stream for {name}; found {len(matches)}")
-        digest, (raw, stream) = next(iter(matches.items()))
         alias = safe_alias(name, aliases, source=True)
         aliases[alias] = name
+        wanted.append((alias, describe_source(reader, name)))
+
+    def export(item):
+        alias, source = item
+        raw, stream = read_source(catalog, source)
         file = output / (alias + ".bcf")
         file.write_bytes(raw)
-        rows.append(
-            dict(
-                name=name,
-                alias=alias,
-                index=index,
-                file=str(file),
-                sha256=digest,
-                stream=stream,
-                sampleRate=rate,
-                frames=u32(raw, 8),
-                channels=raw[5],
-                descriptorOffset=at,
-            )
+        try:
+            bink_info(file, for_preview=True)
+        except ValueError:
+            file.unlink()
+            raise
+        return dict(
+            name=source.name,
+            alias=alias,
+            index=source.directory_index,
+            file=str(file),
+            sha256=hashlib.sha256(raw).hexdigest(),
+            stream=str(stream),
+            language=None if source.language == -1 else catalog.language,
+            sampleRate=source.sample_rate,
+            frames=u32(raw, 8),
+            channels=raw[5],
+            descriptorOffset=source.descriptor_offset,
         )
+
+    with ThreadPoolExecutor(os.cpu_count()) as pool:
+        rows = list(pool.map(export, wanted))
     report = dict(
         schema="reverberate-retail-source-export-v1",
         bank=str(bank),
-        bankSha256=hashlib.sha256(data).hexdigest(),
+        bankSha256=hashlib.sha256(reader.data).hexdigest(),
         version=13,
         sources=rows,
     )
-    (output / "export.json").write_text(json.dumps(report, indent=2) + "\n")
+    (output / "export.json").write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8", newline="\n")
     return report

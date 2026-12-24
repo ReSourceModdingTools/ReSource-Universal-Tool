@@ -1,10 +1,13 @@
 // The running game: which build it is, whether a place in its code still holds the expected bytes, and detours.
-// The plugin binds to the game in 1 way only: an address from bindings.json, used after the image was identified
-// and the bytes at that address were compared. Nothing is found by name, pattern or guess.
+// The plugin binds to the game's own code in 1 way only: an address from bindings.json, used after the image was
+// identified and the bytes at that address were compared. Nothing there is found by name, pattern or guess.
+// A function the game imports from a library is the other case: the image names it in its import table, which
+// the system itself fills, so the cell is found there by that name and is exact for every build.
 #pragma once
 
 #include <cstdint>
 #include <cstring>
+#include <string_view>
 #include <vector>
 
 #include "bindings.hpp"
@@ -55,4 +58,11 @@ struct Detour
 
 // All in 1 transaction: either every detour is changed or none.
 bool change_detours(const std::vector<Detour>& detours, bool attach);
+
+// The cell of the game's import table through which it calls `function` of the library `module`. Null when the
+// game does not import that function.
+void** import_cell(const Image& image, std::string_view module, std::string_view function);
+
+// Puts another function into such a cell. False when the cell cannot be written; it then holds what it held.
+bool set_import(void** cell, void* function);
 } // namespace npci

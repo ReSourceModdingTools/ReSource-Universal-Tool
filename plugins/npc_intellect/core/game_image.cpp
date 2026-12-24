@@ -7,6 +7,8 @@
 
 #include <detours.h>
 
+#include <cstring>
+
 namespace npci
 {
 Image game_image()
@@ -72,5 +74,46 @@ bool change_detours(const std::vector<Detour>& detours, bool attach)
         }
     }
     return DetourTransactionCommit() == NO_ERROR;
+}
+void** import_cell(const Image& image, std::string_view module, std::string_view function)
+{
+    const auto* const dos = reinterpret_cast<const IMAGE_DOS_HEADER*>(image.base);
+    const auto* const nt = reinterpret_cast<const IMAGE_NT_HEADERS64*>(image.base + dos->e_lfanew);
+    const IMAGE_DATA_DIRECTORY& directory = nt->OptionalHeader.DataDirectory[IMAGE_DIRECTORY_ENTRY_IMPORT];
+    if (!directory.VirtualAddress || !directory.Size)
+        return nullptr;
+    const auto same_module = [&](const char* name) {
+        return std::strlen(name) == module.size() && _strnicmp(name, module.data(), module.size()) == 0;
+    };
+    for (const auto* library = reinterpret_cast<const IMAGE_IMPORT_DESCRIPTOR*>(image.base + directory.VirtualAddress);
+         library->Name; ++library)
+    {
+        // Without the table of names the cells cannot be told apart.
+        if (!library->OriginalFirstThunk || !same_module(reinterpret_cast<const char*>(image.base + library->Name)))
+            continue;
+        const auto* name = reinterpret_cast<const IMAGE_THUNK_DATA64*>(image.base + library->OriginalFirstThunk);
+        auto* cell = reinterpret_cast<void**>(image.base + library->FirstThunk);
+        for (; name->u1.AddressOfData; ++name, ++cell)
+        {
+            if (IMAGE_SNAP_BY_ORDINAL64(name->u1.Ordinal))
+                continue;
+            const auto* const by_name =
+                reinterpret_cast<const IMAGE_IMPORT_BY_NAME*>(image.base + name->u1.AddressOfData);
+            if (function == by_name->Name)
+                return cell;
+        }
+    }
+    return nullptr;
+}
+
+bool set_import(void** cell, void* function)
+{
+    DWORD before = 0;
+    if (!VirtualProtect(cell, sizeof(*cell), PAGE_READWRITE, &before))
+        return false;
+    *cell = function;
+    DWORD ignored = 0;
+    VirtualProtect(cell, sizeof(*cell), before, &ignored);
+    return true;
 }
 } // namespace npci

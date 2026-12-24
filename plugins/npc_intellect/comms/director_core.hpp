@@ -1,5 +1,5 @@
 // The dialogue director: which soldier has which voice, and which recorded take says a message truthfully. The
-// catalog comes from tools/voice/build_catalog.py; nothing here knows a line, a voice or a name. Engine-free.
+// catalog comes from RUT's voice-lines step (miles_voice_lines.py); nothing here knows a line, a voice or a name. Engine-free.
 #pragma once
 
 #include <cstdint>

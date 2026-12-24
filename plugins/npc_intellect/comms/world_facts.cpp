@@ -9,7 +9,7 @@ bool read_comms_world(const Json& document, CommsWorldSettings& out, Problems& p
     const std::size_t before = problems.size();
     report_unknown_keys(document,
                         {"enabled", "catalog", "mechanical_speaks", "timing", "world", "facts", "radio",
-                         "engine_dialogue", "types", "listens", "legibility", "taps"},
+                         "engine_dialogue", "types", "listens", "legibility", "taps", "voice_bank"},
                         "comms.json", problems);
     CommsWorldSettings settings;
     text(document, "catalog", settings.catalog);

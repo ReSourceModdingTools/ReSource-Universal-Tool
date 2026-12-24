@@ -244,7 +244,10 @@ def compile_play(row, intern, expressions, state_index, used_controllers):
             return [(intern(node['name']), node['weight'])], 0
         if node['kind'] != 'pool' or any(n['kind'] != 'source' for n in node['children']):
             raise ValueError('Nested native selector requires the hierarchical v40 writer')
-        return [(intern(n['name']), n['weight']) for n in node['children']], node['mode'] + 1
+        return [(intern(n['name']), n['weight']) for n in node['children']], (
+            # v13 flag 0x80 and v40 bit 3: every pool of the event draws from 1 random number.
+            node['mode'] + 1 | (8 if node['flags'] & 0x80 else 0)
+        )
 
     refs, mode = source_node(row['selector'])
     routes = [(r['targetBus'], 0) for r in row['routes']]
@@ -341,7 +344,7 @@ def compile_play(row, intern, expressions, state_index, used_controllers):
     return play, next_state
 
 
-def export_map_events(bank, requested, ship, bank_name, out):
+def export_map_events(bank, requested, ship, bank_name, out, *, language=None, side_project=False):
     """Build a standalone S3 audio mod for event references from a map inventory."""
     from collections import Counter, defaultdict
     from tempfile import TemporaryDirectory
@@ -399,8 +402,30 @@ def export_map_events(bank, requested, ship, bank_name, out):
             else:
                 if offset <= length and max(buses) < u32(project, 0xE8):
                     catalog[tuple(key)].append((words(label), tuple(buses), u32(rec, 0x4C)))
+    routed = {}
+
+    def route(key, tokens):
+        if (key, tokens) not in routed:
+            choices = catalog.get(key)
+            if not choices:
+                # Preserve source route kinds and matrix data. Infer only the
+                # target bus and voice from matching send count and spatiality.
+                spatial = tuple(flags for _, flags in key)
+                choices = [
+                    item
+                    for layout, items in catalog.items()
+                    if tuple(flags for _, flags in layout) == spatial
+                    for item in items
+                ]
+            if not choices:
+                raise ValueError(f'No target route for {key}')
+            best = max(len(tokens & w) for w, _, _ in choices)
+            votes = Counter((b, v) for w, b, v in choices if len(tokens & w) == best)
+            routed[key, tokens] = votes.most_common(1)[0][0]
+        return routed[key, tokens]
+
     with TemporaryDirectory(dir=out.parent) as temp:
-        report = export_sources(bank, Path(temp) / 'sources', names={n.casefold() for n in source.sources})
+        report = export_sources(bank, Path(temp) / 'sources', names=source.sources, language=language)
         aliases = {r['name'].casefold(): r['alias'] for r in report['sources']}
         spec = dict(bank=bank_name, sources={r['alias']: r['file'] for r in report['sources']}, events={})
         for event in events.values():
@@ -427,30 +452,13 @@ def export_map_events(bank, requested, ship, bank_name, out):
                 for node in selector.get('children', [selector]):
                     node['name'] = aliases[node['name'].casefold()]
                 key = tuple((r['kind'], r['flags'] & 0x4000) for r in row['routes'])
-                tokens = words(event['name'])
-                choices = catalog.get(key)
-                if not choices:
-                    # Preserve source route kinds and matrix data. Infer only the
-                    # target bus and voice from matching send count and spatiality.
-                    spatial = tuple(flags for _, flags in key)
-                    choices = [
-                        item
-                        for layout, items in catalog.items()
-                        if tuple(flags for _, flags in layout) == spatial
-                        for item in items
-                    ]
-                if not choices:
-                    raise ValueError(f'No target route for {key}')
-                best = max(len(tokens & w) for w, _, _ in choices)
-                votes = Counter((b, v) for w, b, v in choices if len(tokens & w) == best)
-                (buses, voice), _ = votes.most_common(1)[0]
-                row['targetVoiceClass'] = voice
-                for route, bus in zip(row['routes'], buses):
-                    route['targetBus'] = bus
+                buses, row['targetVoiceClass'] = route(key, frozenset(words(event['name'])))
+                for target, bus in zip(row['routes'], buses):
+                    target['targetBus'] = bus
                 actions.append(LegacyPlay(row))
             spec['events'][event['name']] = dict(actions=actions)
         bind_control_buses(spec, project)
-        return export_mod(ship, spec, Path(temp), out)
+        return export_mod(ship, spec, Path(temp), out, side_project=side_project)
 
 
 def bind_control_buses(spec, project):

@@ -4,6 +4,7 @@
 #include "../plugins/npc_intellect/comms/comms_api.hpp"
 #include "../plugins/npc_intellect/comms/comms_entries.hpp"
 #include "../plugins/npc_intellect/comms/director_core.hpp"
+#include "../plugins/npc_intellect/comms/voice_bank_core.hpp"
 #include "../plugins/npc_intellect/comms/world_facts.hpp"
 #include "../plugins/npc_intellect/data/settings_json.hpp"
 #include "../plugins/npc_intellect/kernel/kernel.hpp"
@@ -16,6 +17,8 @@
 #include <algorithm>
 #include <cstddef>
 #include <cstdint>
+#include <filesystem>
+#include <fstream>
 #include <map>
 #include <set>
 #include <string>
@@ -1147,6 +1150,70 @@ void script_tests()
     check(covered, "comms: these tests set or call everything there is");
 }
 
+void voice_bank_tests()
+{
+    // The 2 published examples of the hash, and a length that needs a second closing block.
+    const auto hash = [](std::string_view text_in) {
+        return sha256_hex(reinterpret_cast<const unsigned char*>(text_in.data()), text_in.size());
+    };
+    check(hash("") == "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855" &&
+              hash("abc") == "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad" &&
+              hash("abcdbcdecdefdefgefghfghighijhijkijkljklmklmnlmnomnopnopq") ==
+                  "248d6a61d20638b8e5c026930c3e6039a33ce45964ff2167f6ecedd419db06c1",
+          "voice bank: the hash of a file is SHA-256");
+
+    check(inside_game("audio\\ship\\a.mprj") && inside_game("mods/a.b/scripts/audio/banks.rson") &&
+              !inside_game("") && !inside_game("..\\a") && !inside_game("a\\..\\b") && !inside_game("c:\\a") &&
+              !inside_game("\\a") && !inside_game("/a") && !inside_game("a\\\\b") && !inside_game("a\\.\\b"),
+          "voice bank: a path that leads out of the game folder is refused");
+    check(same_game_path("audio\\ship\\audio.mprj", "AUDIO/Ship/audio.MPRJ") &&
+              !same_game_path("audio\\ship\\audio.mprj", "audio\\dev\\audio.mprj"),
+          "voice bank: the game's project is known whatever the case and the slashes");
+    check(bank_list_text({"one", "two"}) == "{\n    name: \"one\"\n}\n{\n    name: \"two\"\n}\n",
+          "voice bank: the bank list has 1 entry per bank, as the game's own list");
+
+    const std::string stock = "the game's project";
+    const auto list_of = [&](const std::string& bank, const std::string& project, const std::string& sha) {
+        return std::string("{\"format\": \"npc-intellect-voice-bank-v1\", \"project\": \"") + project +
+               "\", \"stock_project\": {\"file\": \"audio/ship/audio.mprj\", \"size\": " +
+               std::to_string(stock.size()) + ", \"sha256\": \"" + sha +
+               "\"}, \"bank_list\": \"mods/a/scripts/audio/banks.rson\", \"banks\": [\"" + bank +
+               "\"], \"files\": [\"audio/ship/voice.mbnk\"]}";
+    };
+    VoiceBank bank;
+    Problems problems;
+    const bool read = read_voice_bank(list_of("voice", "audio/ship/voice.mprj", hash(stock)), bank, problems);
+    check(read && problems.empty() && bank.banks == std::vector<std::string>{"voice"} &&
+              bank.project == "audio/ship/voice.mprj" && bank.stock_size == stock.size() && bank.files.size() == 1,
+          "voice bank: the list RUT writes is read");
+    VoiceBank other;
+    Problems refused;
+    check(!read_voice_bank(list_of("vo\\\"ice", "audio/ship/voice.mprj", hash(stock)), other, refused) &&
+              !read_voice_bank(list_of("voice", "../voice.mprj", hash(stock)), other, refused) &&
+              !read_voice_bank("{\"format\": \"something else\"}", other, refused) && refused.size() == 3,
+          "voice bank: a list with a bank name or a path that cannot be right is refused, with the reason");
+
+    // A game folder of its own: the project the bank was made for, then another one in its place.
+    std::error_code error;
+    const std::filesystem::path game = std::filesystem::temp_directory_path(error) / "npc_intellect_voice_bank_test";
+    std::filesystem::remove_all(game, error);
+    std::filesystem::create_directories(game / "audio" / "ship", error);
+    const auto put = [&](const char* name, const std::string& content) {
+        std::ofstream(game / "audio" / "ship" / name, std::ios::binary) << content;
+    };
+    put("audio.mprj", stock);
+    const bool missing = !why_not_usable(bank, game).empty();
+    put("voice.mbnk", "bank");
+    put("voice.mprj", "project");
+    const bool fits = why_not_usable(bank, game).empty();
+    put("audio.mprj", "another project!!!");
+    const bool stale = !why_not_usable(bank, game).empty();
+    std::filesystem::remove_all(game, error);
+    check(missing, "voice bank: not used while 1 of its files is missing");
+    check(fits, "voice bank: used when every file is there and the game's project is the one it was made for");
+    check(stale, "voice bank: not used once the game's project is another file, also of the same length");
+}
+
 const npci_tests::Suite suite("comms", [] {
     shipped_tests();
     catalog_tests();
@@ -1166,5 +1233,6 @@ const npci_tests::Suite suite("comms", [] {
     legibility_tests();
     radio_cut_tests();
     script_tests();
+    voice_bank_tests();
 });
 } // namespace

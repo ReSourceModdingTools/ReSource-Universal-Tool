@@ -6,6 +6,7 @@ import json
 import math
 import os
 from pathlib import Path
+import re
 import shutil
 import struct
 import subprocess
@@ -181,7 +182,9 @@ def write_bank_digest(path, events):
     path.write_bytes(header + rows + names)
 
 
-def export_mod(ship, spec, base, out, *, stock_project=None):
+def export_mod(ship, spec, base, out, *, stock_project=None, side_project=False):
+    """Write an audio mod package. side_project: the changed project keeps the bank's name beside the untouched
+    stock project, and whoever loads it at run time writes the mod's bank list; install_files() installs it."""
     bank = checked_name(spec['bank'])
     sdk = ship.resolve().parents[1]
     sdk_hash = file_hash(sdk / 'gamesdk.dll')
@@ -194,9 +197,13 @@ def export_mod(ship, spec, base, out, *, stock_project=None):
         staging = Path(temp) / 'package'
         output_ship = staging / 'audio' / 'ship'
         result = build_project(ship, spec, base, output_ship, stock_project=stock_project)
+        project_name = 'audio.mprj'
+        if side_project:
+            project_name = f'{bank}.mprj'
+            (output_ship / 'audio.mprj').rename(output_ship / project_name)
         python = Path(sys.executable).with_name('python.exe')
         metadata = subprocess.run(
-            [str(python), '-B', str(Path(__file__).resolve()), str(sdk), str(output_ship), bank],
+            [str(python), '-B', str(Path(__file__).resolve()), str(sdk), str(output_ship), bank, project_name],
             capture_output=True,
             text=True,
             timeout=audio_profiles.worker_timeout(
@@ -219,8 +226,10 @@ def export_mod(ship, spec, base, out, *, stock_project=None):
         mod = staging / 'mods' / mod_id
         scripts = mod / 'scripts'
         audio = scripts / 'audio'
-        audio.mkdir(parents=True)
-        (audio / 'banks.rson').write_text(f'{{\n    name: "{bank}"\n}}\n', encoding='ascii')
+        scripts.mkdir(parents=True)
+        if not side_project:
+            audio.mkdir()
+            (audio / 'banks.rson').write_text(f'{{\n    name: "{bank}"\n}}\n', encoding='ascii')
         (mod / 'mod.vdf').write_text(
             f'"Mod"\n{{\n    "id" "{mod_id}"\n    "name" "{bank}"\n'
             '    "author" "ReAudition"\n    "description" "Custom Miles audio bank."\n'
@@ -236,14 +245,19 @@ def export_mod(ship, spec, base, out, *, stock_project=None):
             )
             result['gameScript'] = (vscripts / game_script).relative_to(staging).as_posix()
 
-        manifest = dict(
-            modId=mod_id,
-            project=file_hash(Path(stock_project or ship / "audio.mprj")),
-            sdk=sdk_hash,
-            bankList=file_hash(sdk / 'platform' / 'scripts' / 'audio' / 'banks.rson'),
-        )
-        (staging / 'audio-mod.json').write_text(json.dumps(manifest, indent=2) + '\n', encoding='ascii')
-        shutil.copyfile(Path(__file__).with_name('Install-S3AudioMod.ps1'), staging / 'Install-S3AudioMod.ps1')
+        stock = Path(stock_project or ship / 'audio.mprj')
+        if side_project:
+            if not any(scripts.iterdir()):
+                scripts.rmdir()
+        else:
+            manifest = dict(
+                modId=mod_id,
+                project=file_hash(stock),
+                sdk=sdk_hash,
+                bankList=file_hash(sdk / 'platform' / 'scripts' / 'audio' / 'banks.rson'),
+            )
+            (staging / 'audio-mod.json').write_text(json.dumps(manifest, indent=2) + '\n', encoding='ascii')
+            shutil.copyfile(Path(__file__).with_name('Install-S3AudioMod.ps1'), staging / 'Install-S3AudioMod.ps1')
         # A Windows temporary directory can grant access only to its creator.
         # Copy into a sibling that inherits the same access as the output folder.
         publication = out.parent / f'.s3-audio-publish-{uuid4().hex}'
@@ -260,13 +274,122 @@ def export_mod(ship, spec, base, out, *, stock_project=None):
         result,
         package=str(out),
         modId=mod_id,
-        installer=str(out / 'Install-S3AudioMod.ps1'),
+        installer=None if side_project else str(out / 'Install-S3AudioMod.ps1'),
+        project=f'audio/ship/{project_name}',
+        stockProject=dict(size=stock.stat().st_size, sha256=file_hash(stock)),
+        bankList=f'mods/{mod_id}/scripts/audio/banks.rson',
         eventRoutes={name: name for name in result['events']},
         qualifiedEventRoutes={name: f'/{bank}/{name}' for name in result['events']},
     )
 
 
-def read_native_event_metadata(sdk, ship, bank):
+def game_running():
+    """True while the game of the default audio profile runs."""
+    name = audio_profiles.default_profile()['executable']
+    listed = subprocess.run(
+        ['tasklist', '/FI', f'IMAGENAME eq {name}', '/FO', 'CSV', '/NH'],
+        capture_output=True,
+        text=True,
+        check=True,
+        creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0),
+    )
+    return name.casefold() in listed.stdout.casefold()
+
+
+def _inside(game, relative):
+    path = (game / relative.replace('\\', '/')).resolve()
+    if not path.is_relative_to(game):
+        raise ValueError(f'{relative} lies outside the game folder.')
+    return path
+
+
+def _mod_row(game, mod_id, present):
+    """Add or remove the mod's row in the SDK mod list; every other byte stays."""
+    path = game / 'mods' / 'mods.vdf'
+    text = path.read_bytes().decode('utf-8') if path.is_file() else '"ModList"\r\n{\r\n}\r\n'
+    row = re.compile(r'^[ \t]*"' + re.escape(mod_id) + r'"[ \t]+"[^"\r\n]*"[^\r\n]*(?:\r?\n|\Z)', re.M | re.I)
+    if present:
+        closing = re.search(r'^\s*\}\s*\Z', text, re.M)
+        if row.search(text) or not closing or not re.match(r'\ufeff?\s*"ModList"\s*\{', text):
+            raise ValueError(f'The mod list already contains {mod_id}, or its layout could not be recognized.')
+        newline = '\r\n' if '\r\n' in text else '\n'
+        changed = f'{text[: closing.start()]}\t"{mod_id}"\t\t"1"{newline}{text[closing.start() :]}'
+    else:
+        changed = row.sub('', text)
+    if changed != text:
+        # A new file takes the place of the old one, so other hard links to it keep their content.
+        path.parent.mkdir(parents=True, exist_ok=True)
+        staged = path.with_name(f'{path.name}.{uuid4().hex}')
+        staged.write_bytes(changed.encode('utf-8'))
+        os.replace(staged, path)
+
+
+def uninstall_files(game, manifest_path):
+    """Remove what install_files() wrote: the listed files, the run-time bank list, the mod and the manifest."""
+    game = Path(game).resolve()
+    if game_running():
+        raise ValueError('Close the game before removing audio files.')
+    manifest_file = _inside(game, manifest_path)
+    manifest = json.loads(manifest_file.read_text(encoding='utf-8'))
+    bank_list = _inside(game, manifest['bank_list'])
+    mod = game / 'mods' / bank_list.relative_to(game / 'mods').parts[0]
+    targets = [_inside(game, name) for name in manifest['files']]
+    if _inside(game, manifest['stock_project']['file']) in targets:
+        raise ValueError('The manifest lists the stock project as an added file.')
+    _mod_row(game, mod.name, False)
+    removed = []
+    for path in [*targets, bank_list, manifest_file]:
+        if path.is_file():
+            path.unlink()
+            removed.append(path.relative_to(game).as_posix())
+    if mod.is_dir():
+        for folder in sorted((p for p in mod.rglob('*') if p.is_dir()), key=lambda p: -len(p.parts)):
+            if not any(folder.iterdir()):
+                folder.rmdir()
+        if not any(mod.iterdir()):
+            mod.rmdir()
+    return dict(removed=removed, modFolderLeft=mod.is_dir())
+
+
+def install_files(game, package, manifest_path, manifest):
+    """Install a side_project package. Only new files are added; an earlier install by this manifest is replaced."""
+    game, package = Path(game).resolve(), Path(package).resolve()
+    if game_running():
+        raise ValueError('Close the game before installing audio files.')
+    stock = _inside(game, manifest['stock_project']['file'])
+    if file_hash(stock) != manifest['stock_project']['sha256']:
+        raise ValueError('The installed audio project has changed since this package was made. Make it again.')
+    manifest_file = _inside(game, manifest_path)
+    own = set()
+    if manifest_file.is_file():
+        own = {_inside(game, name) for name in json.loads(manifest_file.read_text(encoding='utf-8'))['files']}
+    targets = {name: _inside(game, name) for name in manifest['files']}
+    for path in targets.values():
+        if path.exists() and path not in own:
+            raise FileExistsError(f'{path} exists and was not written by this step.')
+    if own:
+        uninstall_files(game, manifest_path)
+    mod_id = Path(manifest['bank_list'].replace('\\', '/')).parts[1]
+    written = []
+    _mod_row(game, mod_id, True)
+    try:
+        for name, path in targets.items():
+            path.parent.mkdir(parents=True, exist_ok=True)
+            written.append(path)
+            shutil.copyfile(package / name.replace('\\', '/'), path)
+        manifest_file.parent.mkdir(parents=True, exist_ok=True)
+        written.append(manifest_file)
+        manifest_file.write_text(json.dumps(manifest, indent=2) + '\n', encoding='utf-8', newline='\n')
+    except OSError:
+        for path in written:
+            path.unlink(missing_ok=True)
+        if (game / 'mods' / mod_id).is_dir() and not any((game / 'mods' / mod_id).iterdir()):
+            (game / 'mods' / mod_id).rmdir()
+        _mod_row(game, mod_id, False)
+        raise
+
+
+def read_native_event_metadata(sdk, ship, bank, project='audio.mprj'):
     """Run in the exporter child, with Miles' Null Output Mixer."""
     c.WinDLL('kernel32', winmode=0x800).SetErrorMode(0x8003)
     miles_path = sdk / 'mileswin64.dll'
@@ -307,7 +430,7 @@ def read_native_event_metadata(sdk, ship, bank):
             time.sleep(0.002)
         raise ValueError('Miles load timed out.')
 
-    if api('ProjectLoad', i32, ptr, text, text, text)(driver, path('audio.mprj'), b'english', b'audio') != 1:
+    if api('ProjectLoad', i32, ptr, text, text, text)(driver, path(project), b'english', b'audio') != 1:
         raise ValueError('Miles rejected the exported project.')
     project_status = api('ProjectGetStatus', i32, ptr)
     wait(lambda: project_status(driver))
@@ -337,5 +460,5 @@ def read_native_event_metadata(sdk, ship, bank):
 
 
 if __name__ == '__main__':
-    install, ship, bank_name = sys.argv[1:]
-    print(json.dumps(read_native_event_metadata(Path(install), Path(ship), bank_name)))
+    install, ship, bank_name, project_file = sys.argv[1:]
+    print(json.dumps(read_native_event_metadata(Path(install), Path(ship), bank_name, project_file)))

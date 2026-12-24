@@ -2,9 +2,18 @@
   // How soldiers talk: what they say, who may say it, how fast it is acted on, and who can listen in.
   "enabled": true,
 
-  // The list of recorded lines, made by tools/voice/build_catalog.py from the user's own files. Without the file
+  // The list of recorded lines, made by RUT's voice-lines step from the user's own files. Without the file
   // soldiers use hand signals and stay silent.
   "catalog": "voice-catalog.json",
+
+  // The sound bank with those lines, made by RUT from the user's own files too. "manifest" is the list RUT wrote of
+  // it. The game's own sound project is never changed: where the game asks its sound library ("import") for that
+  // project it is given the one RUT made, which has the row of the bank. false: the game starts without the bank.
+  "voice_bank": {
+    "enabled": true,
+    "manifest": "voice-bank.json",
+    "import": {"module": "mileswin64.dll", "function": "MilesProjectLoad"}
+  },
 
   // Machines pass everything on without a human voice.
   "mechanical_speaks": false,

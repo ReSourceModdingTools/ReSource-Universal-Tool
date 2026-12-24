@@ -67,7 +67,9 @@ void function Example( entity npc )
 
 void function OnSoldierSpoke( var event )
 {
-    printt( event.source, event.texts.of )
+    table data = expect table( event )
+    table texts = expect table( data.texts )
+    printt( data.source, texts.of )
 }
 ```
 
@@ -89,12 +91,15 @@ bool speaks = expect bool( NpcIntellect_Call( "comms.speaking", { soldier = capt
 ```
 
 Listen. The callback gets 1 table: `kind`, `time`, `numbers`, `texts` and, when the event has them, `source`,
-`subject`, `squad`, `position` and `priority`.
+`subject`, `squad`, `position` and `priority`. The game compiler cannot index a `var`, so type each table with
+`expect table` first, as the examples do.
 
 ```squirrel
 void function OnVoiced( var event )
 {
-    printt( event.source, event.texts.of, event.texts.result )
+    table data = expect table( event )
+    table texts = expect table( data.texts )
+    printt( data.source, texts.of, texts.result )
 }
 
 int id = NpcIntellect_Listen( "comm.voiced", OnVoiced )   // 1 kind
@@ -144,8 +149,10 @@ is also the way for a dropship or a spawn rack, because those functions wait:
 ```squirrel
 void function OnWanted( var event )
 {
-    if ( event.texts.task == "deliver.dropship" )
-        thread DeliverByDropship( expect vector( event.position ) )
+    table data = expect table( event )
+    table texts = expect table( data.texts )
+    if ( texts.task == "deliver.dropship" )
+        thread DeliverByDropship( expect vector( data.position ) )
 }
 
 NpcIntellect_Listen( "script.wanted", OnWanted )
@@ -184,7 +191,9 @@ For full control, take the tasks out of the file. Listen for the call and promis
 ```squirrel
 void function OnBackupRequest( var event )
 {
-    thread BringHelp( expect int( event.numbers.request ), expect vector( event.position ) )
+    table data = expect table( event )
+    table numbers = expect table( data.numbers )
+    thread BringHelp( expect int( numbers.request ), expect vector( data.position ) )
 }
 
 void function BringHelp( int request, vector where )
@@ -363,8 +372,10 @@ and `settings.changed`. This works on the machine that runs the server.
 ```squirrel
 void function OnTapHeard( var event )
 {
-    if ( event.subject == GetLocalClientPlayer() )
-        printt( event.texts.line )
+    table data = expect table( event )
+    table texts = expect table( data.texts )
+    if ( data.subject == GetLocalClientPlayer() )
+        printt( texts.line )
 }
 
 NpcIntellect_Listen( "tap.heard", OnTapHeard )

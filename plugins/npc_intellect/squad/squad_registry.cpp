@@ -1256,7 +1256,7 @@ void event_entries(ScriptEntries& entries)
                   {text("plan"), text("step")});
     entries.event("squad.repair", "Something went wrong and the plan was repaired.",
                   {text("plan"), text("step"), text("failure"), text("repair")});
-    entries.event("squad.deployed", "Source sent out a machine, subject when it already exists.", {text("what")});
+    entries.event("squad.deployed", "Source sent out a machine: it exists and is the subject, or it has left his hand.", {text("what")});
     entries.event("squad.deploy_refused", "Source was chosen to send one out and could not.",
                   {text("what"), text("reason")});
     entries.event("squad.order_active", "Subject has heard his order and acts on it.",
@@ -1434,7 +1434,8 @@ void register_deploys(Registry& registry,
     using S = ScriptEntries;
     entries.command("deploy",
                     "A soldier sends out a machine now, as his squad has him do it in a fight. What there is: deploys "
-                    "in npc-tactics.json. 1 he throws needs an enemy.",
+                    "in npc-tactics.json. 1 he throws needs an enemy, and squad.deployed or "
+                    "squad.deploy_refused tells whether it left his hand.",
                     {S::needs("npc", Kind::entity), S::needs("what", Kind::text),
                      S::takes("at", Kind::vector, "left out: at his enemy")},
                     Kind::none, [send = std::move(send)](const Value& args, Value&, std::string& error) {

@@ -293,6 +293,9 @@ The first 5 return null when nothing is known, except `knowledge.watched`, which
 The command `squad.deploy` (npc, what, at) has a soldier send out a machine now, as his squad does in a fight. `what` is a
 row of `/glue/deploys`, such as `drone` or `tick`. Without `at` it goes to his enemy, and 1 he throws needs an enemy. A
 refusal says why, and so does `reason` of the event `squad.deploy_refused`.
+A hand signal he gives ends for it; the clip of another script does not, then the command is refused. What he throws is on
+its way only when it has left his hand: `squad.deployed` comes then, or `squad.deploy_refused` when it never does. Any
+other throw tells the same with `actuation.thrown` and `actuation.throw_failed`.
 
 The event `aim.ray` tells how far a line of fire is free: `npc`, `free_length` and `target_distance`. It is only built
 while somebody listens.

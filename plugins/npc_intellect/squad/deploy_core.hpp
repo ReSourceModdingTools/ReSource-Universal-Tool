@@ -49,6 +49,8 @@ class DeployCore
     // Null when nobody sends out anything now. `delay`: seconds of a fight before the first one.
     const DeployRow* next(SquadId squad, const std::vector<DeployMan>& men, const Tuning& tuning, double delay,
                           double scale, double now, Handle& who) const;
+    // He was told to and has not done it yet: until done() nobody else is asked for the same machine.
+    void begin(SquadId squad, const DeployRow& row, Handle who, double now);
     // `made`: the machine, when the game told it.
     void done(SquadId squad, const DeployRow& row, Handle who, bool worked, Handle made, double now);
     // Forgets machines that are gone and squads that are.
@@ -60,6 +62,7 @@ class DeployCore
     {
         double last = -1;
         std::vector<Handle> machines;
+        Handle under_way = kNoHandle; // the man who does it now
     };
     struct Unit
     {

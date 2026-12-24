@@ -181,6 +181,11 @@ class Actuation
     virtual bool salute(Handle npc, Handle player) = 0;
     // Stands guard with the clip measured for it until told otherwise or until the first suspicion.
     virtual bool guard_post(Handle npc, bool on) = 0;
+    // Takes his own hand signal or other clip of this module off him, for something that needs the whole body. False
+    // while he throws, climbs or plays a clip of somebody else's.
+    virtual bool free_body(Handle npc) = 0;
+    // True: he is told to. The event actuation.thrown comes when it leaves his hand, actuation.throw_failed when it
+    // never does, 1 of the 2 for certain.
     // The game's own throw. Null `at`: at the enemy. Needs an enemy and a grenade weapon. `weapon`: this 1 throw is made
     // with that weapon entity and to a place, after it he has his own again.
     virtual bool throw_grenade(Handle npc, const Vec3* at, Handle weapon = kNoHandle) = 0;

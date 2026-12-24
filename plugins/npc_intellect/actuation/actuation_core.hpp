@@ -91,6 +91,8 @@ class EngineHands
 
     // `weapon`: thrown this once instead of his own grenade, kNoHandle for his own.
     virtual bool aim_throw(Handle npc, const Vec3* at, Handle weapon, std::string& error) = 0;
+    // A value the game changes only when a grenade has left his hand.
+    virtual float throw_stamp(Handle npc) const = 0;
     virtual bool set_enemy(Handle npc, Handle target, std::string& error) = 0;
 
     // The highest value, and the present one is filled up to it.
@@ -122,6 +124,14 @@ enum class CaptainStep : std::uint8_t
     none,
     due, // at the next tick
     done
+};
+
+// A throw from the order to the moment the grenade leaves his hand.
+enum class ThrowStep
+{
+    none,
+    ordered,
+    running
 };
 
 // Everything held for 1 soldier.
@@ -172,6 +182,9 @@ struct SoldierHands
     double leg_ordered = 0;
     bool leg_again = false; // the fallback schedule was tried
     float throw_cycle = 0;  // where the clip of his throw was seen last
+
+    ThrowStep throwing = ThrowStep::none;
+    float throw_stamp = 0; // when it was ordered
 
     const ModelClip* pose = nullptr;
     bool pose_moves = false;
@@ -325,6 +338,7 @@ class ActuationCore final : public Actuation
     bool lower_weapon(Handle npc, bool on) override;
     bool salute(Handle npc, Handle player) override;
     bool guard_post(Handle npc, bool on) override;
+    bool free_body(Handle npc) override;
     bool throw_grenade(Handle npc, const Vec3* at, Handle weapon = kNoHandle) override;
     bool melee(Handle npc, Handle target) override;
     bool look_at(Handle npc, const Vec3* at, double seconds, bool turn) override;
@@ -374,6 +388,10 @@ class ActuationCore final : public Actuation
     Shown show_gesture(Handle npc, std::string_view activity);
     bool find_signal(Handle npc, std::string_view activity, bool crouched, ModelClip& out, double& seconds) const;
     void step_gesture(Handle npc, SoldierHands& row, double now);
+    void step_throw(Handle npc, SoldierHands& row, const BodyFacts& facts);
+    void throw_fails(Handle npc, SoldierHands& row, std::string_view reason);
+    // Why something that needs his whole body cannot begin now, empty when it can.
+    std::string taken_by(Handle npc, const SoldierHands& row, const BodyFacts& facts) const;
     void step_captain(Handle npc, SoldierHands& row);
     void step_part(SoldierHands& row, const BodyFacts& facts, double now);
     void step_look(Handle npc, SoldierHands& row, const BodyFacts& facts, double now);

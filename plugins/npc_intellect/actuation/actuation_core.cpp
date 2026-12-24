@@ -216,6 +216,8 @@ bool ActuationCore::see(Handle npc)
 
 void ActuationCore::forget(Handle npc)
 {
+    if (SoldierHands* const row = find(npc))
+        throw_fails(npc, *row, "he is gone");
     soldiers_.erase(npc);
     aimed_.erase(npc);
     salutes_.forget(npc);
@@ -291,7 +293,11 @@ void ActuationCore::tick(double now)
     {
         BodyFacts facts;
         if (!hands_.manages(npc) || !hands_.body(npc, facts) || !facts.alive)
+        {
+            throw_fails(npc, row, "he is gone");
             continue;
+        }
+        step_throw(npc, row, facts);
         step_captain(npc, row);
         step_leg(npc, row, facts, now);
         step_part(row, facts, now);
@@ -669,7 +675,13 @@ void ActuationCore::decide(Handle npc, double now)
 std::string ActuationCore::take_schedule(Handle npc)
 {
     const auto at = soldiers_.find(npc);
-    return at == soldiers_.end() ? std::string() : std::exchange(at->second.schedule, std::string());
+    if (at == soldiers_.end())
+        return {};
+    // The game throws away what it chose in the scripted state as soon as the clip ends, so the order stays for the
+    // first choice after it.
+    if (BodyFacts facts; !at->second.schedule.empty() && hands_.body(npc, facts) && facts.scripted)
+        return {};
+    return std::exchange(at->second.schedule, std::string());
 }
 
 FireRanges ActuationCore::shape(Handle npc, const FireRanges& own, int clip_size)
@@ -1041,7 +1053,9 @@ bool ActuationCore::play(Handle npc, ClipUse use, double seconds)
     const ModelClip* const clip = known ? known->choose(wish, clips_) : nullptr;
     if (!clip)
         return refuse("his model has no clip measured for " + std::string(wish.use));
-    if (facts.traversing || !hands_.play_clip(npc, *clip, nullptr))
+    if (std::string reason = taken_by(npc, *row, facts); !reason.empty())
+        return refuse(std::move(reason));
+    if (!hands_.play_clip(npc, *clip, nullptr))
         return refuse("the game does not let him play a clip now");
     row->clip = clip_use_name(use);
     row->gesture = false;
@@ -1100,8 +1114,10 @@ ActuationCore::Shown ActuationCore::show_gesture(Handle npc, std::string_view ac
     if (!find_signal(npc, activity, facts.stance == Stance::crouched, clip, seconds))
         return no(Shown::never, "his model has no clip for " + std::string(activity));
     // The clips move the whole body, so they would stop him on his way.
-    if (facts.moving || facts.traversing)
+    if (facts.moving)
         return no(Shown::not_now, "he is moving");
+    if (std::string reason = taken_by(npc, *row, facts); !reason.empty())
+        return no(Shown::not_now, std::move(reason));
     if (hands_.endangered(npc))
         return no(Shown::not_now, "he is in danger");
     if (!hands_.play_clip(npc, clip, nullptr))
@@ -1256,6 +1272,57 @@ bool ActuationCore::guard_post(Handle npc, bool on)
     return true;
 }
 
+std::string ActuationCore::taken_by(Handle npc, const SoldierHands& row, const BodyFacts& facts) const
+{
+    if (row.throwing != ThrowStep::none || facts.throwing)
+        return "he throws a grenade";
+    if (facts.traversing)
+        return "he climbs or jumps";
+    if (row.clip.empty() && hands_.clip_runs(npc))
+        return "a script animation owns his body";
+    return {};
+}
+
+bool ActuationCore::free_body(Handle npc)
+{
+    SoldierHands* const row = find(npc);
+    if (!row)
+        return refuse("the plugin does not steer him");
+    BodyFacts facts;
+    if (!hands_.body(npc, facts) || !facts.alive)
+        return refuse("he is gone or dead");
+    if (std::string reason = taken_by(npc, *row, facts); !reason.empty())
+        return refuse(std::move(reason));
+    return clear_clip(npc);
+}
+
+void ActuationCore::step_throw(Handle npc, SoldierHands& row, const BodyFacts& facts)
+{
+    if (row.throwing == ThrowStep::none)
+        return;
+    if (hands_.throw_stamp(npc) != row.throw_stamp)
+    {
+        row.throwing = ThrowStep::none;
+        tell("actuation.thrown", npc, {});
+    }
+    else if (facts.throwing)
+        row.throwing = ThrowStep::running;
+    else if (row.throwing == ThrowStep::running)
+        throw_fails(npc, row, "the throw ended before the grenade left his hand");
+    else if (row.schedule != settings_.grenade_schedule)
+        throw_fails(npc, row, "the game did not begin the throw");
+}
+
+void ActuationCore::throw_fails(Handle npc, SoldierHands& row, std::string_view reason)
+{
+    if (row.throwing == ThrowStep::none)
+        return;
+    row.throwing = ThrowStep::none;
+    if (row.schedule == settings_.grenade_schedule)
+        row.schedule.clear();
+    tell("actuation.throw_failed", npc, reason);
+}
+
 bool ActuationCore::throw_grenade(Handle npc, const Vec3* at, Handle weapon)
 {
     SoldierHands* const row = find(npc);
@@ -1263,6 +1330,11 @@ bool ActuationCore::throw_grenade(Handle npc, const Vec3* at, Handle weapon)
         return false;
     if (!hands_.knows_schedule(settings_.grenade_schedule))
         return refuse("the game has no schedule " + settings_.grenade_schedule);
+    BodyFacts facts;
+    if (!hands_.body(npc, facts) || !facts.alive)
+        return refuse("he is gone or dead");
+    if (std::string reason = taken_by(npc, *row, facts); !reason.empty())
+        return refuse(std::move(reason));
     spatial::Throw arc;
     // The plan knows the flight of his own grenade only. For another weapon the game itself looks for the arc.
     if (at && weapon == kNoHandle && hands_.throw_plan(npc, *at, arc) && !arc.found)
@@ -1270,12 +1342,15 @@ bool ActuationCore::throw_grenade(Handle npc, const Vec3* at, Handle weapon)
     std::string error;
     if (!hands_.aim_throw(npc, at, weapon, error))
         return refuse(std::move(error));
+    clear_clip(npc);
+    row->throw_stamp = hands_.throw_stamp(npc);
     row->schedule = settings_.grenade_schedule;
     if (!hands_.reselect(npc))
     {
         row->schedule.clear();
         return refuse("the game does not interrupt him now");
     }
+    row->throwing = ThrowStep::ordered;
     tell("actuation.grenade", npc, {}, kNoHandle, at);
     return true;
 }
@@ -1293,6 +1368,8 @@ bool ActuationCore::melee(Handle npc, Handle target)
     BodyFacts facts;
     if (!hands_.body(npc, facts) || facts.enemy == kNoHandle)
         return refuse("he has no enemy");
+    if (!free_body(npc))
+        return false;
     row->schedule = settings_.melee_schedule;
     if (!hands_.reselect(npc))
     {

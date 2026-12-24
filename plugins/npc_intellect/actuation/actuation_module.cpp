@@ -110,6 +110,7 @@ class ActuationModule final : public Module, public EngineHands
     std::uint64_t squad(Handle npc) const override;
     bool corner(Handle npc, CornerTurn::Input& out) const override;
     bool aim_throw(Handle npc, const Vec3* at, Handle weapon, std::string& error) override;
+    float throw_stamp(Handle npc) const override;
     void end_throw(Handle who);
     bool set_enemy(Handle npc, Handle target, std::string& error) override;
     bool set_health(Handle npc, int most, std::string& error) override;
@@ -142,7 +143,8 @@ class ActuationModule final : public Module, public EngineHands
         std::uint32_t state = 0, conditions = 0, flags = 0, enemy = 0, navigator = 0, squad = 0, settings_index = 0;
         std::uint32_t active_weapon = 0, shots_left = 0, burst_min = 0, burst_max = 0, next_shot = 0, rest_min = 0,
                       rest_max = 0, resting = 0, allow_shoot = 0, crouching = 0, aim_direction = 0, aim_valid = 0,
-                      miss_time = 0, scripted_anim = 0, grenade_weapon = 0, schedule = 0, schedule_id = 0, cycle = 0, engage_min = 0, engage_max = 0;
+                      miss_time = 0, scripted_anim = 0, grenade_weapon = 0, schedule = 0, schedule_id = 0, cycle = 0,
+                      next_throw = 0, engage_min = 0, engage_max = 0;
         std::uint32_t nav_type = 0, path = 0, first_waypoint = 0, goal_type = 0, path_activity = 0;
         std::uint32_t way_position = 0, way_corner = 0, way_flags = 0, way_next = 0;
         std::uint32_t leg_arrived = 0, leg_goal = 0;
@@ -339,6 +341,7 @@ bool ActuationModule::read_offsets(const Build& build)
              {"npc.schedule", 8, &o.schedule},
              {"schedule.id", 4, &o.schedule_id},
              {"npc.cycle", 4, &o.cycle},
+             {"npc.next_throw", 4, &o.next_throw},
              {"npc.engage_min", 4, &o.engage_min},
              {"npc.engage_max", 4, &o.engage_max},
              {"navigator.nav_type", 4, &o.nav_type},
@@ -700,8 +703,10 @@ void* ActuationModule::selected(Host& host, void* npc, void* record, int id, con
         else
             plugin::warn("actuation: schedule %s is not loaded, the game's own choice stays", wanted.c_str());
     }
+    const SoldierHands* const row = core_->soldier(who);
+    const bool waits = row && row->schedule == core_->settings().grenade_schedule;
     const auto thrown = throws_.find(who);
-    if (thrown != throws_.end())
+    if (thrown != throws_.end() && !waits)
     {
         // The point stays in force for the 1 throw it was given for.
         if (thrown->second.started || chosen_id != host.build().schedule(core_->settings().grenade_schedule))
@@ -1322,6 +1327,12 @@ bool ActuationModule::aim_throw(Handle who, const Vec3* at, Handle weapon, std::
     end_throw(who);
     error = "the game finds no arc for the throw";
     return false;
+}
+
+float ActuationModule::throw_stamp(Handle who) const
+{
+    const void* const npc = npc_of(who);
+    return npc ? read<float>(npc, at_.next_throw) : 0;
 }
 
 bool ActuationModule::set_enemy(Handle who, Handle target, std::string& error)

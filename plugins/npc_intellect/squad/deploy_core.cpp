@@ -49,6 +49,8 @@ const DeployRow* DeployCore::next(SquadId squad, const std::vector<DeployMan>& m
         const double last = sent == unit.sent.end() ? -1 : sent->second.last;
         if (rate <= 0 || (last >= 0 && now - last < 60 / rate))
             continue;
+        if (sent != unit.sent.end() && sent->second.under_way != kNoHandle)
+            continue;
         if (row.live > 0 && live(squad, row.name) >= row.live)
             continue;
         order.emplace_back(last, &row);
@@ -87,13 +89,22 @@ const DeployRow* DeployCore::next(SquadId squad, const std::vector<DeployMan>& m
     return nullptr;
 }
 
+void DeployCore::begin(SquadId squad, const DeployRow& row, Handle who, double now)
+{
+    Unit& unit = units_[squad];
+    unit.asked[row.name][who] = now;
+    unit.sent[row.name].under_way = who;
+}
+
 void DeployCore::done(SquadId squad, const DeployRow& row, Handle who, bool worked, Handle made, double now)
 {
     Unit& unit = units_[squad];
     unit.asked[row.name][who] = now;
+    Sent& sent = unit.sent[row.name];
+    if (sent.under_way == who)
+        sent.under_way = kNoHandle;
     if (!worked)
         return;
-    Sent& sent = unit.sent[row.name];
     sent.last = now;
     if (made != kNoHandle)
         sent.machines.push_back(made);

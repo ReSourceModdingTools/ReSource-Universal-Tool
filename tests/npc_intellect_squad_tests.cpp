@@ -1599,6 +1599,19 @@ void deploy_tests()
     check(row && who == 3, "deploy: the man nobody shoots at does it, never 1 whose hands are busy");
     check(!core.next(squad, men, tuning, delay, 0, now, who), "deploy: a difficulty can turn it off");
 
+    // Not before the throw is over 1 way or the other is anybody else asked for the same machine.
+    {
+        DeployCore waiting = core;
+        Handle other = kNoHandle;
+        const DeployRow first = *row;
+        waiting.begin(squad, first, who, now);
+        const DeployRow* const next = waiting.next(squad, men, tuning, delay, 1, now, other);
+        check(!next || next->name != first.name, "deploy: 1 machine of a kind is under way at a time");
+        waiting.done(squad, first, who, false, kNoHandle, now);
+        const DeployRow* const again = waiting.next(squad, men, tuning, delay, 1, now, other);
+        check(again && again->name == first.name && other != who, "deploy: a throw that failed is no deployment");
+    }
+
     // A refusal is no deployment: another man tries at once, the same man later.
     core.done(squad, *row, who, false, kNoHandle, now);
     row = core.next(squad, men, tuning, delay, 1, now, who);

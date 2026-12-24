@@ -57,7 +57,7 @@ def _legacy_event(data, at, child):
 
 
 def _event(data, at, child):
-    from reaudition_stock_import import expand_event
+    from miles_records import expand_event
 
     raw, stored = _u16(data, at), _u16(data, at + 2)
     events = data[at + 4 : at + 4 + stored]

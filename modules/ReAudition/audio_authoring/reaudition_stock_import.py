@@ -53,8 +53,10 @@ def shared_directory(catalog):
         return entry
 
 
+from miles_records import expand_event, extent, f32, u16, u32
 from miles_v40_pack import CURVE_SHAPES, EDITABLE, NAME_MAX, SELECTION_MODES, SETTINGS
-from reaudition_stock_catalog import StockCatalog, text_at, u32
+from miles_v40_occlusion import filter_chain, filters_to_json
+from reaudition_stock_catalog import StockCatalog, text_at
 
 NONE = 0xFFFFFFFF
 CURVE_BY_CODE = {value: name for name, value in CURVE_SHAPES.items()}
@@ -91,19 +93,6 @@ class StockImport:
     event_names: dict[str, str]
 
 
-def u16(data, offset):
-    return struct.unpack_from("<H", data, offset)[0]
-
-
-def f32(data, offset):
-    return struct.unpack_from("<f", data, offset)[0]
-
-
-def extent(data, offset, length):
-    if offset < 0 or length < 0 or offset + length > len(data):
-        raise ValueError("A Miles record extends outside its containing section.")
-
-
 def safe_alias(original, aliases, *, source=False):
     preferred = original.lower() if source else original
     preferred = re.sub(r"[^A-Za-z0-9_]", "_", preferred)
@@ -123,67 +112,6 @@ def in_range(value, minimum, maximum, label):
     if not math.isfinite(value) or not minimum <= value <= maximum:
         raise ValueError(f"{label} is outside the editable range.")
     return value
-
-
-def expand_event(data, size):
-    """Unpack the event token stream of a stock event."""
-    cursor = 0
-    decoded = bytearray()
-
-    def take_byte():
-        nonlocal cursor
-        if cursor >= len(data):
-            raise ValueError("The compressed event token is truncated.")
-        byte = data[cursor]
-        cursor += 1
-        return byte
-
-    def distance():
-        return take_byte() | (take_byte() << 8)
-
-    def extension():
-        value = take_byte()
-        if value >= 0xC0:
-            for shift in (6, 13, 20, 27):
-                continuation = take_byte()
-                value += continuation << shift
-                if continuation < 0x80:
-                    break
-        return value
-
-    while len(decoded) < size:
-        token = take_byte()
-        literals = token & 15
-        if literals == 15:
-            literals += extension()
-        if literals == 9:
-            literals = min(literals, size - len(decoded))
-        if literals > min(size - len(decoded), len(data) - cursor):
-            raise ValueError("A literal run exceeds the compressed event bounds.")
-        decoded.extend(data[cursor : cursor + literals])
-        cursor += literals
-        if len(decoded) == size:
-            break
-        match = token >> 4
-        if match < 15:
-            offset, length = distance(), match + 4
-        else:
-            control = take_byte()
-            if control & 0x80:
-                offset, length = control & 7, (control & 127) // 8 + 4
-                if length == 19:
-                    length += extension()
-            else:
-                offset, length = distance(), control + 19
-                if control == 127:
-                    length += extension()
-        if not 0 < offset <= len(decoded) or length > size - len(decoded):
-            raise ValueError("A match exceeds the compressed event bounds.")
-        for _ in range(length):
-            decoded.append(decoded[-offset])
-    if cursor != len(data):
-        raise ValueError("The compressed event has trailing bytes.")
-    return bytes(decoded)
 
 
 class EventReader:
@@ -471,6 +399,7 @@ class EventReader:
         if f32(record, 8):
             reasons.append("Native gain randomization has no editable action field.")
         row["native_scalar_words"] = {hex(at): u32(record, at) for at in (0x10, 0x14, 0x18, 0x2C, 0x34, 0x40, 0x4C)}
+        row["filters"] = filters_to_json(filter_chain(self.data, u32(record, 0x30)))
         self.routes(record, row, reasons)
         return row
 

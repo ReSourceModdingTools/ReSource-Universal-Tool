@@ -18,6 +18,15 @@ def f32(d, p):
     return struct.unpack_from('<f', d, p)[0]
 
 
+def sources_of(selector):
+    """The source nodes of a selector, at every depth."""
+    if 'children' in selector:
+        for child in selector['children']:
+            yield from sources_of(child)
+    elif selector['kind'] != 'silence':
+        yield selector
+
+
 class LegacyBank:
     def __init__(self, path):
         self.path = Path(path)
@@ -34,6 +43,7 @@ class LegacyBank:
         self.events = {self.name(u32(d, self.directory + 8 * i)).casefold(): i for i in range(u32(d, 0xA8))}
         self.sources = set()
         self.references = set()
+        self.controls = None
 
     def name(self, ref):
         if ref == NONE:
@@ -43,6 +53,41 @@ class LegacyBank:
         p = self.strings + ref
         end = self.data.index(b'\0', p, p + 4096)
         return self.data[p:end].decode('utf-8')
+
+    def records(self, index):
+        """(kind, first byte, size) of every action of an event."""
+        d = self.data
+        p = self.event_data + u32(d, self.directory + 8 * index + 4)
+        while p + 4 <= len(d):
+            kind = d[p] & 15
+            size = 4 if kind == 10 else d[p + 1] * 4
+            if not size or p + size > len(d):
+                raise ValueError('Invalid native action size')
+            yield kind, p, size
+            if d[p] & 16:
+                return
+            p += size
+        raise ValueError('Unterminated native event')
+
+    def idle(self, action):
+        """Whether a control changes nothing: it resumes what no event pauses, or sets a group to the only value
+        that any event gives it."""
+        d = self.data
+        if self.controls is None:
+            self.controls = {}
+            for index in self.events.values():
+                for kind, p, size in self.records(index):
+                    if kind == 1 and size == 12:
+                        self.controls.setdefault(u32(d, p + 4), set()).add(u32(d, p + 8))
+                    elif kind == 2 and size == 24 and u32(d, p + 12) == 1:
+                        self.controls['pause'] = True
+        if action['action'] == 'null_child':
+            return True
+        if action['action'] == 'transport':
+            return action['operation'] == 2 and 'pause' not in self.controls
+        if action['action'] == 'named_control':
+            return len(self.controls[u32(bytes.fromhex(action['nativeBytes']), 4)]) == 1
+        return False
 
     def expression(self, ref):
         if ref == NONE:
@@ -162,14 +207,8 @@ class LegacyBank:
     def event(self, name):
         index = self.events[name.casefold()]
         d = self.data
-        p = self.event_data + u32(d, self.directory + 8 * index + 4)
         actions = []
-        while p + 4 <= len(d):
-            kind = d[p] & 15
-            last = d[p] & 16
-            size = 4 if kind == 10 else d[p + 1] * 4
-            if not size or p + size > len(d):
-                raise ValueError("Invalid native action size")
+        for kind, p, size in self.records(index):
             if kind == 0:
                 actions.append(self.play(d[p : p + size]))
             elif kind == 8 and size == 12:
@@ -211,18 +250,16 @@ class LegacyBank:
                 actions.append(row)
             else:
                 raise ValueError(f'Unsupported Miles13 action opcode {kind}')
-            p += size
-            if last:
-                return dict(name=self.name(u32(d, self.directory + 8 * index)), actions=actions)
-        raise ValueError('Unterminated native event')
+        return dict(name=self.name(u32(d, self.directory + 8 * index)), actions=actions)
 
 
-def compile_play(row, intern, expressions, state_index, used_controllers):
+def compile_play(row, intern, expressions, state_index, used_controllers, chains, axes):
     """Rehouse an original one-voice v13 Play in v40 action/subgroup/layer tables.
 
     Routing destinations are resolved by the caller's source-project bus adapter.
     Curves retain their native knots, range endpoints, interpolation and boundaries.
     """
+    from miles_v40_occlusion import partial_occlusion
     from miles_v40_pack import play_action, append
 
     prefix = bytes.fromhex(row['prefix'])
@@ -233,23 +270,25 @@ def compile_play(row, intern, expressions, state_index, used_controllers):
             return NONE
         raw = bytearray.fromhex(value['bytes'])
         name = value['controller']
-        if name is not None:
+        if name == 'AutoDistance':
+            # Season 3 has no such controller: its own distance curves carry no name.
+            struct.pack_into('<I', raw, 4, NONE)
+        elif name is not None:
             struct.pack_into('<I', raw, 4, intern(name))
-            if not name.startswith('Auto'):
-                used_controllers.add(name)
+            raw = partial_occlusion(raw, axes.get(name.casefold()))
+            used_controllers.add(name)
         return append(expressions, raw, 4)
 
     def source_node(node):
         if node['kind'] == 'source':
-            return [(intern(node['name']), node['weight'])], 0
-        if node['kind'] != 'pool' or any(n['kind'] != 'source' for n in node['children']):
-            raise ValueError('Nested native selector requires the hierarchical v40 writer')
-        return [(intern(n['name']), n['weight']) for n in node['children']], (
-            # v13 flag 0x80 and v40 bit 3: every pool of the event draws from 1 random number.
-            node['mode'] + 1 | (8 if node['flags'] & 0x80 else 0)
-        )
+            return intern(node['name']), node['weight']
+        # v13 flag 0x80 and v40 bit 3: every pool of the event draws from 1 random number.
+        mode = node['mode'] + 1 | (8 if node['flags'] & 0x80 else 0)
+        return [source_node(child) for child in node['children']], node['weight'], mode
 
-    refs, mode = source_node(row['selector'])
+    refs, *_, mode = source_node(row['selector'])
+    if not isinstance(refs, list):
+        refs, mode = [source_node(row['selector'])], 0
     routes = [(r['targetBus'], 0) for r in row['routes']]
     settings = [dict(route_kind=r['kind'], channel_matrix=r['pairs']) for r in row['routes']]
     play, next_state = play_action([(refs, 0, mode, None, 1)], routes, u16(prefix, 0x38), 0, state_index, {}, settings)
@@ -282,12 +321,16 @@ def compile_play(row, intern, expressions, state_index, used_controllers):
     play[group + 0x30 : group + 0x34] = prefix[0x10:0x14]
     play[group + 0x34 : group + 0x38] = prefix[0x6C:0x70]
     play[group + 0x54 : group + 0x58] = prefix[0x70:0x74]
-    if f32(prefix, 0x14):
-        raise ValueError('Secondary random gain needs a native range expression')
     # Native subgroup parameter flags: incoming fade bit1, outgoing fade bit9.
     gf = (2 if flags & 8 else 0) | (0x200 if flags & 16 else 0)
     struct.pack_into('<H', play, group + 0x12, gf)
     lf = 1 if flags & 2 else 0
+    # The random part of the source gain, up and down (v13 0x2ee0e). A v40 layer only has it as a range.
+    if spread := f32(prefix, 0x14):
+        level = f32(prefix, 0x50)
+        raw = struct.pack('<BBHIff', 0, 0, 1, NONE, level - spread, level + spread)
+        struct.pack_into('<I', play, layer + 8, append(expressions, raw, 4))
+        lf |= 1
     struct.pack_into('<H', play, layer + 4, lf)
     target_flags = flags & ~(2 | 8 | 16)
     if not flags & 4 and f32(prefix, 0x58):
@@ -316,8 +359,8 @@ def compile_play(row, intern, expressions, state_index, used_controllers):
             struct.pack_into('<I', play, dst, expr(row['expressions'][hex(src)]))
     if u32(prefix, 0x74) != NONE:
         struct.pack_into('<I', play, 0x54, intern(row['signalName']))
-    # Both versions retain the exact 8-byte filter header/12-byte property ABI;
-    # v40 merges the old expression and filter pools into its expression section.
+    # Both versions retain the exact 8-byte filter header/12-byte property ABI. A chain is read from the filter
+    # section (bank +0x90, mileswin64 0x42e47), the curves of its properties from the expression section.
     filters = bytearray()
     for i, fil in enumerate(row['filters']):
         filters.extend(
@@ -327,7 +370,7 @@ def compile_play(row, intern, expressions, state_index, used_controllers):
         )
         for prop in fil['properties']:
             filters.extend(struct.pack('<III', prop['index'], expr(prop['expression']), prop['literalWord']))
-    struct.pack_into('<I', play, 0x30, append(expressions, filters, 4) if filters else NONE)
+    struct.pack_into('<I', play, 0x30, append(chains, filters, 4) if filters else NONE)
     pos = 4 * u16(play, 0x6E)
     for route in row['routes']:
         # v13 bit14 marks non-spatial routing; v40 retains this bit, while
@@ -344,28 +387,69 @@ def compile_play(row, intern, expressions, state_index, used_controllers):
     return play, next_state
 
 
-def export_map_events(bank, requested, ship, bank_name, out, *, language=None, side_project=False):
-    """Build a standalone S3 audio mod for event references from a map inventory."""
+def unsupported(bank, event):
+    """Why the writer cannot carry an event of its own, or None."""
+    for action in event['actions']:
+        if 'selector' in action:
+            kinds = set()
+            pending = [action['selector']]
+            while pending:
+                node = pending.pop()
+                kinds.add(node['kind'])
+                pending.extend(node.get('children', ()))
+            if kinds - {'pool', 'source'}:
+                return 'sources chosen by ' + ', '.join(sorted(kinds - {'pool', 'source'}))
+            if f32(bytes.fromhex(action['prefix']), 0x14) and u32(bytes.fromhex(action['prefix']), 0x88) & 2:
+                return 'a random gain on top of a gain curve'
+        elif 'action' in action and action['action'] not in ('stop', 'stop_bus', 'marker') and not bank.idle(action):
+            return f"the control {action['action']}"
+    return None
+
+
+def called(event):
+    """The events that an event plays or stops."""
+    for action in event['actions']:
+        if 'childEvent' in action:
+            yield action['childEvent']
+        elif action.get('action') == 'stop':
+            yield action['target'].rsplit('/', 1)[-1]
+
+
+def export_map_events(
+    bank, requested, ship, bank_name, out, *, language=None, side_project=False, stock_project=None, renames=None, stock=None
+):
+    """Build a standalone S3 audio mod for event references from a map inventory. stock_project: used for audio.mprj.
+
+    renames: source event -> its name in the new bank, for a name the target already uses for another sound.
+    stock: source event -> (bank, name, inputs) of the same sound in another bank of the target, played or stopped there.
+    """
     from collections import Counter, defaultdict
     from tempfile import TemporaryDirectory
     import re
-    from reaudition_stock_import import expand_event
+    from miles_records import expand_event
     from reaudition_legacy_export import export_sources
     from miles_s3_mod import export_mod
 
     source = LegacyBank(bank)
+    renames = {old.casefold(): new for old, new in (renames or {}).items()}
+    stock = {old.casefold(): row for old, row in (stock or {}).items()}
     events = {}
-    pending = list(requested)
+    pending = [*requested]
     while pending:
         name = pending.pop()
-        if name.casefold() in events:
+        if name.casefold() in events or name.casefold() in stock:
             continue
         event = source.event(name)
+        if reason := unsupported(source, event):
+            raise ValueError(f"{event['name']}: {reason} has no counterpart")
         events[name.casefold()] = event
-        pending.extend(a['childEvent'] for a in event['actions'] if 'childEvent' in a)
-        pending.extend(a['target'].rsplit('/', 1)[-1] for a in event['actions'] if a.get('action') == 'stop')
+        event['sourceName'] = event['name']
+        event['name'] = renames.get(name.casefold(), event['name'])
+        pending.extend(called(event))
+    if len({event['name'].casefold() for event in events.values()}) != len(events):
+        raise ValueError('Two events of the bank would have the same name')
     # Infer routing from target actions with matching send layout and event vocabulary.
-    project = (ship / 'audio.mprj').read_bytes()
+    project = Path(stock_project or ship / 'audio.mprj').read_bytes()
     catalog = defaultdict(list)
     data = (ship / 'general.mbnk').read_bytes()
 
@@ -425,6 +509,14 @@ def export_map_events(bank, requested, ship, bank_name, out, *, language=None, s
         return routed[key, tokens]
 
     with TemporaryDirectory(dir=out.parent) as temp:
+        # Only the sources of the events that go into the bank.
+        source.sources = {
+            node['name']
+            for event in events.values()
+            for action in event['actions']
+            if 'selector' in action
+            for node in sources_of(action['selector'])
+        }
         report = export_sources(bank, Path(temp) / 'sources', names=source.sources, language=language)
         aliases = {r['name'].casefold(): r['alias'] for r in report['sources']}
         spec = dict(bank=bank_name, sources={r['alias']: r['file'] for r in report['sources']}, events={})
@@ -432,7 +524,12 @@ def export_map_events(bank, requested, ship, bank_name, out, *, language=None, s
             actions = []
             for row in event['actions']:
                 if 'childEvent' in row:
-                    actions.append(dict(event=events[row['childEvent'].casefold()]['name']))
+                    key = row['childEvent'].casefold()
+                    if key in stock:
+                        owner, name, inputs = stock[key]
+                        actions.append(dict(event=name, bank=owner, inputs=sorted(inputs)))
+                    else:
+                        actions.append(dict(event=events[key]['name']))
                     continue
                 if row.get('action') == 'stop_bus':
                     actions.append(dict(action='stop_bus', bus=row['target'].casefold(), fade_ms=row['fade_ms']))
@@ -441,24 +538,25 @@ def export_map_events(bank, requested, ship, bank_name, out, *, language=None, s
                     actions.append(dict(action='marker'))
                     continue
                 if row.get('action') == 'stop':
-                    target = events[row['target'].rsplit('/', 1)[-1].casefold()]['name']
-                    actions.append(dict(action='stop', target=target, fade_ms=row['fade_ms']))
+                    key = row['target'].rsplit('/', 1)[-1].casefold()
+                    if key in stock:
+                        actions.append(dict(action='stop', target=stock[key][1], bank=stock[key][0], fade_ms=row['fade_ms']))
+                    else:
+                        actions.append(dict(action='stop', target=events[key]['name'], fade_ms=row['fade_ms']))
                     continue
                 if 'action' in row:
-                    raise ValueError(
-                        f"{event['name']}: decoded {row['action']} requires a matching target control binding"
-                    )
-                selector = row['selector']
-                for node in selector.get('children', [selector]):
+                    continue
+                for node in sources_of(row['selector']):
                     node['name'] = aliases[node['name'].casefold()]
                 key = tuple((r['kind'], r['flags'] & 0x4000) for r in row['routes'])
-                buses, row['targetVoiceClass'] = route(key, frozenset(words(event['name'])))
+                buses, row['targetVoiceClass'] = route(key, frozenset(words(event['sourceName'])))
                 for target, bus in zip(row['routes'], buses):
                     target['targetBus'] = bus
                 actions.append(LegacyPlay(row))
-            spec['events'][event['name']] = dict(actions=actions)
+            # An event of nothing but idle controls still exists for the scripts that play it.
+            spec['events'][event['name']] = dict(actions=actions or [dict(action='marker')])
         bind_control_buses(spec, project)
-        return export_mod(ship, spec, Path(temp), out, side_project=side_project)
+        return export_mod(ship, spec, Path(temp), out, stock_project=stock_project, side_project=side_project)
 
 
 def bind_control_buses(spec, project):

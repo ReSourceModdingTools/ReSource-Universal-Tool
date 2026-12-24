@@ -2,6 +2,7 @@
 // game's own scripts can do a job for the plugin. Engine-free.
 #pragma once
 
+#include <functional>
 #include <map>
 #include <string>
 #include <string_view>
@@ -37,9 +38,15 @@ struct VmRights
 struct TaskArgument
 {
     ScriptType type = ScriptType::none;
-    std::string from; // "source", "subject", "squad", "position", or the name of a number or text of the event
+    // "source", "subject", "squad", "position", the name of a number or text of the event, or "result": what the
+    // function before this one gave
+    std::string from;
     ScriptValue value;
-    bool optional = false; // null when the event does not tell
+    bool optional = false; // null when nobody tells
+    // A query of the registry whose answer is the value, with its own arguments by name.
+    std::string query;
+    std::string name;
+    std::vector<TaskArgument> args;
 };
 
 struct TaskFunction
@@ -47,6 +54,8 @@ struct TaskFunction
     std::string function;
     std::string signature;
     std::vector<TaskArgument> arguments;
+    // Called right after it, in the same frame, when it gave something. At most 1, which can have its own.
+    std::vector<TaskFunction> then;
 };
 
 struct BridgeSettings
@@ -59,9 +68,10 @@ struct BridgeSettings
 
 bool read_bridge_settings(std::string_view text, BridgeSettings& out, Problems& problems);
 
-// The arguments of a call, in the order of the function. False when the event leaves a needed one out.
-bool fill_arguments(const TaskFunction& function, const Event& facts, std::vector<ScriptValue>& out,
-                    std::string& error);
+// The arguments of a call, in the order of the function. `before` is what the function before it gave, null for the
+// first. False when a needed one is not known or a query fails.
+bool fill_arguments(const TaskFunction& function, const Event& facts, const ScriptValue* before,
+                    const Registry& registry, std::vector<ScriptValue>& out, std::string& error);
 
 Value to_value(const ScriptValue& value);
 // A whole number becomes an integer, every other number a float. Lists and tables cannot be passed.

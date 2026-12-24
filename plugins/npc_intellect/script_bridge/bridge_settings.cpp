@@ -59,7 +59,7 @@ VmRights read_rights(const Json& row, const std::string& where, Problems& proble
 
 bool read_argument(const Json& row, TaskArgument& out, const std::string& where, Problems& problems)
 {
-    report_unknown_keys(row, {"type", "from", "value", "optional"}, where, problems);
+    report_unknown_keys(row, {"type", "from", "value", "optional", "query", "args"}, where, problems);
     std::string word;
     if (!text(row, "type", word) || !type_of(word, out.type))
     {
@@ -68,6 +68,21 @@ bool read_argument(const Json& row, TaskArgument& out, const std::string& where,
     }
     flag(row, "optional", out.optional);
     text(row, "from", out.from);
+    text(row, "query", out.query);
+    if (!out.query.empty())
+    {
+        bool good = true;
+        if (const Json* const args = member(row, "args"); args && args->IsObject())
+            for (auto at = args->MemberBegin(); at != args->MemberEnd(); ++at)
+            {
+                TaskArgument argument;
+                argument.name = at->name.GetString();
+                good = read_argument(at->value, argument, where + " " + out.query + " " + argument.name, problems) &&
+                       good;
+                out.args.push_back(std::move(argument));
+            }
+        return good;
+    }
     if (!out.from.empty() || out.type == ScriptType::none)
         return true;
     out.value.type = out.type;
@@ -98,8 +113,116 @@ bool read_argument(const Json& row, TaskArgument& out, const std::string& where,
     else
         good = false;
     if (!good)
-        problems.push_back(where + ": needs from, or a value of its type");
+        problems.push_back(where + ": needs from, query, or a value of its type");
     return good;
+}
+
+TaskFunction read_function(const Json& entry, const std::string& where, Problems& problems)
+{
+    report_unknown_keys(entry, {"function", "signature", "args", "then"}, where, problems);
+    TaskFunction function;
+    if (!text(entry, "function", function.function) || !text(entry, "signature", function.signature))
+        problems.push_back(where + ": function or signature is missing");
+    if (const Json* const args = member(entry, "args"); args && args->IsArray())
+        for (const Json& arg : args->GetArray())
+        {
+            TaskArgument argument;
+            if (read_argument(arg, argument, where + " " + function.function, problems))
+                function.arguments.push_back(std::move(argument));
+        }
+    if (const Json* const then = member(entry, "then"))
+        function.then.push_back(read_function(*then, where + " " + function.function + " then", problems));
+    return function;
+}
+
+bool fill_argument(const TaskArgument& argument, const Event& facts, const ScriptValue* before,
+                   const Registry& registry, ScriptValue& value, std::string& error)
+{
+    if (!argument.query.empty())
+    {
+        Value args = Value::object();
+        for (const TaskArgument& each : argument.args)
+        {
+            ScriptValue given;
+            if (!fill_argument(each, facts, before, registry, given, error))
+                return false;
+            args.set(each.name, to_value(given));
+        }
+        // Only a question: a task changes nothing through its arguments.
+        const RegistryEntry* const entry = registry.entry(argument.query);
+        if (!entry || entry->command)
+        {
+            error = "there is no query " + argument.query;
+            return false;
+        }
+        Value answer;
+        if (!registry.call(argument.query, args, answer, error) || !to_script_value(answer, value))
+        {
+            error = argument.query + ": " + error;
+            return false;
+        }
+        // A number of the registry is whole or not, the function wants 1 of the 2.
+        if (value.type == ScriptType::integer && argument.type == ScriptType::number)
+            value.type = ScriptType::number;
+        if (value.type == argument.type || (value.type == ScriptType::none && argument.optional))
+            return true;
+        error = argument.query + " answered with another type than the function takes";
+        return false;
+    }
+    if (argument.from.empty())
+    {
+        value = argument.value;
+        return true;
+    }
+    bool known = false;
+    const auto number = [&](double held) {
+        known = argument.type == ScriptType::boolean || argument.type == ScriptType::integer ||
+                argument.type == ScriptType::number;
+        value.number = argument.type == ScriptType::boolean ? (held != 0 ? 1 : 0) : held;
+    };
+    if (argument.from == "result")
+    {
+        known = before && before->type == argument.type;
+        if (known)
+            value = *before;
+    }
+    else if (argument.from == "source" || argument.from == "subject")
+    {
+        value.entity = argument.from == "source" ? facts.source : facts.subject;
+        known = argument.type == ScriptType::entity && value.entity != kNoHandle;
+    }
+    else if (argument.from == "position")
+    {
+        value.vector = facts.position;
+        known = argument.type == ScriptType::vector && facts.has_position;
+    }
+    else if (argument.from == "squad")
+        number(facts.squad);
+    else if (argument.type == ScriptType::text)
+    {
+        value.text = std::string(facts.text(argument.from));
+        known = !value.text.empty();
+    }
+    else if (argument.type == ScriptType::vector)
+    {
+        // An event carries numbers, so a direction such as "angles" comes as angles_x, angles_y and angles_z.
+        const double none = std::numeric_limits<double>::quiet_NaN();
+        const double x = facts.number(argument.from + "_x", none), y = facts.number(argument.from + "_y", none),
+                     z = facts.number(argument.from + "_z", none);
+        known = !std::isnan(x) && !std::isnan(y) && !std::isnan(z);
+        value.vector = {static_cast<float>(x), static_cast<float>(y), static_cast<float>(z)};
+    }
+    else
+        for (const auto& [name, held] : facts.numbers)
+            if (name == argument.from)
+                number(held);
+    if (!known && !argument.optional)
+    {
+        error = "needs " + argument.from + ", which nobody gave";
+        return false;
+    }
+    value.type = known ? argument.type : ScriptType::none;
+    return true;
 }
 } // namespace
 
@@ -159,20 +282,7 @@ bool read_bridge_settings(std::string_view text_in, BridgeSettings& out, Problem
                 continue;
             }
             for (const Json& entry : row.value.GetArray())
-            {
-                report_unknown_keys(entry, {"function", "signature", "args"}, where, problems);
-                TaskFunction function;
-                if (!text(entry, "function", function.function) || !text(entry, "signature", function.signature))
-                    problems.push_back(where + ": function or signature is missing");
-                if (const Json* const args = member(entry, "args"); args && args->IsArray())
-                    for (const Json& arg : args->GetArray())
-                    {
-                        TaskArgument argument;
-                        if (read_argument(arg, argument, where + " " + function.function, problems))
-                            function.arguments.push_back(std::move(argument));
-                    }
-                functions.push_back(std::move(function));
-            }
+                functions.push_back(read_function(entry, where, problems));
         }
     }
     else
@@ -183,59 +293,18 @@ bool read_bridge_settings(std::string_view text_in, BridgeSettings& out, Problem
     return true;
 }
 
-bool fill_arguments(const TaskFunction& function, const Event& facts, std::vector<ScriptValue>& out, std::string& error)
+bool fill_arguments(const TaskFunction& function, const Event& facts, const ScriptValue* before,
+                    const Registry& registry, std::vector<ScriptValue>& out, std::string& error)
 {
     out.clear();
     for (const TaskArgument& argument : function.arguments)
     {
-        if (argument.from.empty())
-        {
-            out.push_back(argument.value);
-            continue;
-        }
         ScriptValue value;
-        bool known = false;
-        const auto number = [&](double held) {
-            known = argument.type == ScriptType::boolean || argument.type == ScriptType::integer ||
-                    argument.type == ScriptType::number;
-            value.number = argument.type == ScriptType::boolean ? (held != 0 ? 1 : 0) : held;
-        };
-        if (argument.from == "source" || argument.from == "subject")
+        if (!fill_argument(argument, facts, before, registry, value, error))
         {
-            value.entity = argument.from == "source" ? facts.source : facts.subject;
-            known = argument.type == ScriptType::entity && value.entity != kNoHandle;
-        }
-        else if (argument.from == "position")
-        {
-            value.vector = facts.position;
-            known = argument.type == ScriptType::vector && facts.has_position;
-        }
-        else if (argument.from == "squad")
-            number(facts.squad);
-        else if (argument.type == ScriptType::text)
-        {
-            value.text = std::string(facts.text(argument.from));
-            known = !value.text.empty();
-        }
-        else if (argument.type == ScriptType::vector)
-        {
-            // An event carries numbers, so a direction such as "angles" comes as angles_x, angles_y and angles_z.
-            const double none = std::numeric_limits<double>::quiet_NaN();
-            const double x = facts.number(argument.from + "_x", none), y = facts.number(argument.from + "_y", none),
-                         z = facts.number(argument.from + "_z", none);
-            known = !std::isnan(x) && !std::isnan(y) && !std::isnan(z);
-            value.vector = {static_cast<float>(x), static_cast<float>(y), static_cast<float>(z)};
-        }
-        else
-            for (const auto& [name, held] : facts.numbers)
-                if (name == argument.from)
-                    number(held);
-        if (!known && !argument.optional)
-        {
-            error = function.function + " needs " + argument.from + ", which nobody gave";
+            error = function.function + ": " + error;
             return false;
         }
-        value.type = known ? argument.type : ScriptType::none;
         out.push_back(std::move(value));
     }
     return true;

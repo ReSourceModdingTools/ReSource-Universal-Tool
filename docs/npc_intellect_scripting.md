@@ -45,6 +45,8 @@ A script that calls a function of the plugin does not compile without the plugin
 script call a function it takes from `getroottable()` (a `var`), so call the functions by name. Put such scripts in a
 mod that is only enabled together with the plugin.
 
+The mod `ResourceNpcIntellect` that ships with the plugin calls none of these functions, so it can stay on without it.
+
 ## Server
 
 1 of each, in a server script:
@@ -161,6 +163,10 @@ NpcIntellect_Call( "script.run_task", { task = "deliver.pod", facts = { position
 
 `script.run_task` stops with a script error when no loaded function does the task, after `script.wanted` was sent.
 Ask `script.can_run` first when that can happen.
+
+An argument in `script-bridge.json` is a fixed `value`, comes `from` the facts, or is the answer of a `query` of the
+plugin. `then` names a function to call right after, with `result` for what the first one gave. So a script that only
+does jobs for the plugin never calls it, and compiles without it.
 
 `deliver.soldier` only creates the soldier. Call `DispatchSpawn` on the entity it returns.
 

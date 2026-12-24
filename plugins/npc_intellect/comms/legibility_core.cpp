@@ -1,6 +1,7 @@
 #include "legibility_core.hpp"
 
 #include <algorithm>
+#include <iterator>
 
 namespace npci
 {
@@ -10,7 +11,7 @@ bool read_legibility(const Json& object, LegibilitySettings& out, Problems& prob
     const std::size_t before = problems.size();
     report_unknown_keys(object,
                         {"enabled", "salience", "soldier_seconds", "squad_seconds", "pause_seconds", "stealth_silent",
-                         "aware_shortens"},
+                         "aware_shortens", "repeat_seconds", "squad_repeat_seconds"},
                         where, problems);
     LegibilitySettings settings;
     flag(object, "enabled", settings.enabled);
@@ -18,6 +19,8 @@ bool read_legibility(const Json& object, LegibilitySettings& out, Problems& prob
     read_number(object, "salience", 0, true, settings.salience, where, problems);
     read_number(object, "soldier_seconds", 0, true, settings.soldier_seconds, where, problems);
     read_number(object, "squad_seconds", 0, true, settings.squad_seconds, where, problems);
+    read_number(object, "repeat_seconds", 0, false, settings.repeat_seconds, where, problems);
+    read_number(object, "squad_repeat_seconds", 0, false, settings.squad_repeat_seconds, where, problems);
     read_number(object, "pause_seconds", 0, true, settings.pause_seconds, where, problems);
     read_number(object, "aware_shortens", 0, true, settings.aware_shortens, where, problems);
     if (settings.aware_shortens > 1)
@@ -33,8 +36,37 @@ void Legibility::configure(const LegibilitySettings& settings)
     settings_ = settings;
 }
 
+bool Legibility::repeats(const Intent& intent, double now) const
+{
+    const auto recent = [&](const auto& times, auto key, double seconds) {
+        const auto known = times.find({key, intent.gesture});
+        return known != times.end() && now >= known->second && now - known->second < seconds;
+    };
+    return !intent.urgent && (recent(soldier_signs_, intent.who, settings_.repeat_seconds) ||
+                              (intent.squad != kNoSquad &&
+                               recent(squad_signs_, intent.squad, settings_.squad_repeat_seconds)));
+}
+
+void Legibility::shown(const Intent& intent, double now)
+{
+    soldier_signs_[{intent.who, intent.gesture}] = now;
+    if (intent.squad != kNoSquad)
+        squad_signs_[{intent.squad, intent.gesture}] = now;
+}
+
 Signal Legibility::choose(const Intent& intent, double now)
 {
+    Signal signal = decide(intent, now);
+    if (!signal.gesture.empty())
+        shown(intent, now);
+    return signal;
+}
+
+Signal Legibility::decide(const Intent& given, double now)
+{
+    Intent intent = given;
+    if (!intent.gesture.empty() && repeats(intent, now))
+        intent.gesture.clear();
     Signal signal;
     signal.voice = intent.has_line;
     if (intent.stealth && settings_.stealth_silent)
@@ -73,11 +105,22 @@ Signal Legibility::choose(const Intent& intent, double now)
 void Legibility::forget(Handle who)
 {
     soldier_.erase(who);
+    for (auto at = soldier_signs_.begin(); at != soldier_signs_.end();)
+        at = at->first.first == who ? soldier_signs_.erase(at) : std::next(at);
+}
+
+void Legibility::squad_ended(SquadId squad)
+{
+    squad_.erase(squad);
+    for (auto at = squad_signs_.begin(); at != squad_signs_.end();)
+        at = at->first.first == squad ? squad_signs_.erase(at) : std::next(at);
 }
 
 void Legibility::clear()
 {
     soldier_.clear();
     squad_.clear();
+    soldier_signs_.clear();
+    squad_signs_.clear();
 }
 } // namespace npci

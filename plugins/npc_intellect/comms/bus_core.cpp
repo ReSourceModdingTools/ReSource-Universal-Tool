@@ -34,7 +34,7 @@ bool read_type(const Json& types, const std::string& kind, std::vector<std::stri
     report_unknown_keys(*row,
                         {"like", "priority", "expires", "own_seconds", "squad_seconds", "all_seconds", "reaction",
                          "salience", "net", "obeyed", "cuts_in", "gesture", "instead", "needs", "answer",
-                         "answer_chance", "answer_voices", "no_answer", "facts"},
+                         "answer_chance", "answer_voices", "no_answer", "facts", "topic", "line_seconds"},
                         where, problems);
     std::string like;
     if (text(*row, "like", like) && !read_type(types, like, chain, out, problems))
@@ -46,6 +46,7 @@ bool read_type(const Json& types, const std::string& kind, std::vector<std::stri
     read_number(*row, "own_seconds", 0, false, out.own_seconds, where, problems);
     read_number(*row, "squad_seconds", 0, false, out.squad_seconds, where, problems);
     read_number(*row, "all_seconds", 0, false, out.all_seconds, where, problems);
+    read_number(*row, "line_seconds", 0, false, out.line_seconds, where, problems);
     read_number(*row, "salience", 0, false, out.salience, where, problems);
     read_number(*row, "answer_chance", 0, false, out.answer_chance, where, problems);
     read_span(*row, "reaction", first, out.reaction, where, problems);
@@ -54,6 +55,7 @@ bool read_type(const Json& types, const std::string& kind, std::vector<std::stri
     flag(*row, "obeyed", out.obeyed);
     flag(*row, "cuts_in", out.cuts_in);
     text(*row, "gesture", out.gesture);
+    text(*row, "topic", out.topic);
     text(*row, "answer", out.answer);
     text(*row, "no_answer", out.no_answer);
     if (member(*row, "instead"))
@@ -118,8 +120,10 @@ bool read_bus(const Json& document, BusSettings& out, Problems& problems)
     if (const Json* const timing = member(document, "timing"); timing && timing->IsObject())
     {
         report_unknown_keys(
-            *timing, {"heard_share", "silent_seconds", "gesture_seconds", "gap", "answer_gap", "death_cuts"}, "timing",
-            problems);
+            *timing,
+            {"heard_share", "silent_seconds", "gesture_seconds", "gap", "answer_gap", "death_cuts", "line_seconds"},
+            "timing", problems);
+        read_number(*timing, "line_seconds", 0, false, settings.line_seconds, "timing", problems);
         flag(*timing, "death_cuts", settings.death_cuts);
         read_number(*timing, "heard_share", 0, true, settings.heard_share, "timing", problems);
         read_number(*timing, "silent_seconds", 0, true, settings.silent_seconds, "timing", problems);
@@ -218,14 +222,31 @@ std::vector<std::string> Bus::line_kinds(const Event& what, const CommType& row)
     return kinds;
 }
 
-bool Bus::said_recently(const CommType& row, const Event& what, double now) const
+bool Bus::said_recently(const CommType& row, const Event& what, std::string_view kind, double now) const
 {
+    const std::string topic = row.topic.empty() ? std::string(kind) : row.topic;
     const auto within = [&](std::uint64_t key, double seconds) {
-        const auto known = said_.find({what.kind, key});
+        const auto known = said_.find({topic, key});
         return seconds > 0 && known != said_.end() && now - known->second < seconds;
     };
     return within(soldier_key(what.source), row.own_seconds) ||
            (what.squad != kNoSquad && within(what.squad, row.squad_seconds)) || within(0, row.all_seconds);
+}
+
+bool Bus::line_recent(const Take& take, std::uint64_t key, double seconds, double now) const
+{
+    const auto known = lines_.find({take.line, key});
+    return seconds > 0 && known != lines_.end() && now - known->second < seconds;
+}
+
+void Bus::mark(const Event& what, std::string_view kind, double now)
+{
+    const CommType* const row = type(kind);
+    const std::string topic = !row || row->topic.empty() ? std::string(kind) : row->topic;
+    said_[{topic, soldier_key(what.source)}] = now;
+    if (what.squad != kNoSquad)
+        said_[{topic, what.squad}] = now;
+    said_[{topic, 0}] = now;
 }
 
 CommId Bus::add(BusWorld& world, CommRequest request, double now, double delay, bool nod)
@@ -369,7 +390,12 @@ void Bus::begin(BusWorld& world, Message message, double now)
         reason = "it is not true";
         may_show = false;
     }
-    else if (said_recently(row, what, now))
+    else if (what.number("news", 1) <= 0)
+    {
+        reason = "nothing new";
+        may_show = false;
+    }
+    else if (said_recently(row, what, what.kind, now))
     {
         reason = "said too recently";
         may_show = false;
@@ -383,8 +409,24 @@ void Bus::begin(BusWorld& world, Message message, double now)
         return;
     }
 
-    const std::function<bool(const Take&)> playable = [&world](const Take& take) { return world.has_sound(take); };
-    const std::vector<std::string> kinds = line_kinds(what, row);
+    const double line_seconds = row.line_seconds < 0 ? settings_.line_seconds : row.line_seconds;
+    const std::uint64_t net = net_of(message);
+    const std::function<bool(const Take&)> has_sound = [&world](const Take& take) { return world.has_sound(take); };
+    const std::function<bool(const Take&)> playable = [&](const Take& take) {
+        return !line_recent(take, net, line_seconds, now) && world.has_sound(take);
+    };
+    // Words another squad has just said are taken only when nothing else is left.
+    const std::function<bool(const Take&)> stale = [&](const Take& take) {
+        return line_recent(take, 0, line_seconds, now);
+    };
+    std::vector<std::string> kinds = line_kinds(what, row);
+    // What may be said instead has its own pause. Else its lines come back under another name.
+    kinds.erase(std::remove_if(kinds.begin(), kinds.end(),
+                               [&](const std::string& kind) {
+                                   const CommType* const other = type(kind);
+                                   return other && other != &row && said_recently(*other, what, kind, now);
+                               }),
+                kinds.end());
     CommResult result = CommResult::dropped;
     double duration = settings_.silent_seconds;
     // A report nobody has a line or a sign for takes no time on the net.
@@ -400,8 +442,12 @@ void Bus::begin(BusWorld& world, Message message, double now)
         choice.reason = "the speaker has no voice";
         if (!world.mute(what.source))
             choice = director.find(what.source, kinds, what, playable);
-        reason = choice.reason;
+        // Silence because its words were heard just now does not count as having said it.
+        const bool worn = !choice.take && !world.mute(what.source) &&
+                          director.find(what.source, line_kinds(what, row), what, has_sound).take;
+        reason = worn ? "its lines were said too recently" : choice.reason;
         Intent intent;
+        intent.urgent = row.cuts_in;
         intent.who = what.source;
         intent.squad = what.squad;
         intent.salience = row.salience;
@@ -421,11 +467,15 @@ void Bus::begin(BusWorld& world, Message message, double now)
         {
             if (audience.heard || !radio.empty())
             {
-                choice = director.pick(what.source, what.squad, kinds, what, playable, random);
+                choice = director.pick(what.source, what.squad, kinds, what, playable, random, stale);
                 duration = choice.take->duration;
                 if (world.play(what.source, *choice.take, audience.heard, radio))
                 {
                     result = choice.result;
+                    lines_[{choice.take->line, net}] = now;
+                    lines_[{choice.take->line, 0}] = now;
+                    if (choice.kind != what.kind)
+                        mark(what, choice.kind, now);
                     sounds_[what.source] = now + duration;
                     for (const Taps::Receiver& listener : radio)
                     {
@@ -451,10 +501,8 @@ void Bus::begin(BusWorld& world, Message message, double now)
             result = CommResult::gesture;
             duration = std::max(settings_.gesture_seconds, choice.take && signal.voice ? duration : 0.0);
         }
-        said_[{what.kind, soldier_key(what.source)}] = now;
-        if (what.squad != kNoSquad)
-            said_[{what.kind, what.squad}] = now;
-        said_[{what.kind, 0}] = now;
+        if (!worn || result != CommResult::dropped)
+            mark(what, what.kind, now);
     }
 
     if (!message.nod)
@@ -708,8 +756,10 @@ void Bus::squad_ended(SquadId squad)
 {
     nets_.erase(squad);
     director.squad_ended(squad);
-    for (auto at = said_.begin(); at != said_.end();)
-        at = at->first.second == squad ? said_.erase(at) : std::next(at);
+    legibility.squad_ended(squad);
+    for (auto* const times : {&said_, &lines_})
+        for (auto at = times->begin(); at != times->end();)
+            at = at->first.second == squad ? times->erase(at) : std::next(at);
 }
 
 void Bus::clear()
@@ -720,6 +770,7 @@ void Bus::clear()
     sounds_.clear();
     nets_.clear();
     said_.clear();
+    lines_.clear();
     director.clear();
     legibility.clear();
     taps.clear();
@@ -734,7 +785,8 @@ void Bus::forget(Handle who)
     legibility.forget(who);
     taps.forget(who);
     const std::uint64_t key = soldier_key(who);
-    for (auto at = said_.begin(); at != said_.end();)
-        at = at->first.second == key ? said_.erase(at) : std::next(at);
+    for (auto* const times : {&said_, &lines_})
+        for (auto at = times->begin(); at != times->end();)
+            at = at->first.second == key ? times->erase(at) : std::next(at);
 }
 } // namespace npci

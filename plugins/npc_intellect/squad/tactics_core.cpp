@@ -32,6 +32,7 @@ constexpr NumberKey<C> kCommand[] = {
     {"answer_margin_s", &C::answer_margin, 0, kAnyNumber},
     {"decision_s", &C::decision, 0, kAnyNumber},
     {"order_life_s", &C::order_life, 0, kAnyNumber},
+    {"fire_gap_settle_s", &C::fire_gap_settle, 0, kAnyNumber},
     {"exposure_budget_s", &C::exposure_budget, 0, kAnyNumber},
     {"comply_issuer_acting", &C::comply_issuer_acting, 0, kAnyNumber},
     {"comply_issuer_none", &C::comply_issuer_none, 0, kAnyNumber},

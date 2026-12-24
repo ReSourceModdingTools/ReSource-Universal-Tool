@@ -72,13 +72,15 @@ class Director
     std::map<std::string, Bag> used(SquadId squad) const;
     void set_used(SquadId squad, const std::map<std::string, Bag>& lines);
 
-    // `kinds`: what is to be said, then what may be said instead, each claiming less. `playable` asks the game
-    // whether it has the sound. The take is not marked as used.
+    // `kinds`: what is to be said, then what may be said instead. `playable` says whether a take may be used now.
+    // The first take that fits. It is not marked as used.
     Choice find(Handle speaker, const std::vector<std::string>& kinds, const Event& facts,
                 const std::function<bool(const Take&)>& playable) const;
-    // The same, picks at random among the takes the squad did not use since the bag was full, and marks the pick.
+    // The same, picks at random among the takes of all those kinds that the squad did not use since the bag was full,
+    // and marks the pick. One that is `stale` is taken only when all are.
     Choice pick(Handle speaker, SquadId squad, const std::vector<std::string>& kinds, const Event& facts,
-                const std::function<bool(const Take&)>& playable, Random& random);
+                const std::function<bool(const Take&)>& playable, Random& random,
+                const std::function<bool(const Take&)>& stale = {});
 
   private:
     struct Cast

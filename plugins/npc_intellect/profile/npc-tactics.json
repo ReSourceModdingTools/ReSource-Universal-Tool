@@ -316,6 +316,7 @@
   "answer_margin_s": 1.5,
   "decision_s": 0.5,
   "order_life_s": 6,
+  "fire_gap_settle_s": 10, // a gap in the squad's fire is told again only after so long without 1
   "exposure_budget_s": 3,
   "comply_issuer_acting": 1,
   "comply_issuer_none": 0.8,

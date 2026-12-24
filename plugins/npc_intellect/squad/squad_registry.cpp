@@ -1268,11 +1268,14 @@ void event_entries(ScriptEntries& entries)
                   {number("shooters"), number("bound")});
     entries.event("squad.traits", "The traits of source changed.", {text("row")});
     entries.event("squad.reservation_lost", "Source lost something to subject.", {text("resource"), text("purpose")});
-    entries.event("order.", "Source gives an order. The last part of the kind is the verb.",
+    entries.event("order.", "Source gives an order. The last part of the kind is the verb. `news`: how many men it "
+                            "tells something they do not do already. At 0 nobody says it aloud.",
                   {number("id"), number("count"), text("role"), text("place"), text("plan"), text("step"),
-                   number("standing"), number("insists"), text("intent")});
-    entries.event("acknowledge.moving", "Source goes.", {number("id"), text("verb"), number("delayed")});
-    entries.event("acknowledge.plain", "Source understood.", {number("id"), text("verb"), number("delayed")});
+                   number("standing"), number("insists"), text("intent"), number("news")});
+    entries.event("acknowledge.moving", "Source goes.",
+                  {number("id"), text("verb"), number("delayed"), number("news")});
+    entries.event("acknowledge.plain", "Source understood.",
+                  {number("id"), text("verb"), number("delayed"), number("news")});
     entries.event("cannot_comply.", "Source refuses: broken, pinned, too_dangerous or no_safe_route.",
                   {number("id"), text("verb")});
     entries.event("morale.", "The state of mind of source: shaken, emboldened, steady, rallied, breaking, panic, "

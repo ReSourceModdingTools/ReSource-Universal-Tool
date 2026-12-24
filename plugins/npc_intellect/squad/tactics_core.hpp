@@ -76,6 +76,7 @@ struct CommandSettings
     double empty_below = 0;          // share of a magazine that counts as empty
     double comms_range = 0;          // 0: the radio reaches everybody
     double effective_fire_window = 0; // the enemy counts as held down this long after the last sustained fire
+    double fire_gap_settle = 0;      // a gap in the fire is told again only after so long without 1
     Curve comply_curve;              // risk against the share of his will that is left
 };
 

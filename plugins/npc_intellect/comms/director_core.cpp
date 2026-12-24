@@ -186,7 +186,7 @@ std::map<std::string, Director::Bag> Director::used(SquadId squad) const
 {
     std::map<std::string, Bag> out;
     for (const auto& [key, bag] : bags_)
-        if (key.first == squad)
+        if (key.first == squad && !bag.empty())
             out.emplace(key.second, bag);
     return out;
 }
@@ -229,32 +229,51 @@ Choice Director::find(Handle speaker, const std::vector<std::string>& kinds, con
 }
 
 Choice Director::pick(Handle speaker, SquadId squad, const std::vector<std::string>& kinds, const Event& facts,
-                      const std::function<bool(const Take&)>& playable, Random& random)
+                      const std::function<bool(const Take&)>& playable, Random& random,
+                      const std::function<bool(const Take&)>& stale)
 {
     Choice choice = find(speaker, kinds, facts, playable);
     if (!choice.take)
         return choice;
-    const std::vector<const Take*> fit = fitting(voice_of(speaker), choice.kind, facts, playable);
-    Bag& bag = bags_[{squad, choice.kind}];
-    const auto used = [&](const Take* take) { return std::find(bag.begin(), bag.end(), take->line) != bag.end(); };
-    std::vector<const Take*> fresh;
-    for (const Take* const take : fit)
-        if (!used(take))
-            fresh.push_back(take);
+    struct Fit
+    {
+        const Take* take = nullptr;
+        std::size_t kind = 0; // the closest it is for
+    };
+    // Every kind that says it truthfully adds its lines, so a kind with few of its own does not repeat them.
+    std::vector<Fit> fit;
+    for (std::size_t i = 0; i < kinds.size(); ++i)
+        for (const Take* const take : fitting(voice_of(speaker), kinds[i], facts, playable))
+            if (std::none_of(fit.begin(), fit.end(), [&](const Fit& row) { return row.take == take; }))
+                fit.push_back({take, i});
+    const auto bag_of = [&](const Fit& row) -> Bag& { return bags_[{squad, kinds[row.kind]}]; };
+    const auto used = [&](const Fit& row) {
+        const Bag& bag = bag_of(row);
+        return std::find(bag.begin(), bag.end(), row.take->line) != bag.end();
+    };
+    std::vector<Fit> fresh;
+    std::copy_if(fit.begin(), fit.end(), std::back_inserter(fresh), [&](const Fit& row) { return !used(row); });
     if (fresh.empty())
     {
-        // The bag is empty for these takes: they all go back in, only the one heard last waits 1 more turn.
-        const std::string last = bag.back();
-        for (const Take* const take : fit)
-            bag.erase(std::remove(bag.begin(), bag.end(), take->line), bag.end());
-        for (const Take* const take : fit)
-            if (take->line != last)
-                fresh.push_back(take);
+        // The bag is empty for these takes: they all go back in, only those heard last wait 1 more turn.
+        std::copy_if(fit.begin(), fit.end(), std::back_inserter(fresh),
+                     [&](const Fit& row) { return bag_of(row).back() != row.take->line; });
+        for (const Fit& row : fit)
+        {
+            Bag& bag = bag_of(row);
+            bag.erase(std::remove(bag.begin(), bag.end(), row.take->line), bag.end());
+        }
         if (fresh.empty())
             fresh = fit;
     }
-    choice.take = fresh[random.index(fresh.size())];
-    bag.push_back(choice.take->line);
+    if (stale && !std::all_of(fresh.begin(), fresh.end(), [&](const Fit& row) { return stale(*row.take); }))
+        fresh.erase(std::remove_if(fresh.begin(), fresh.end(), [&](const Fit& row) { return stale(*row.take); }),
+                    fresh.end());
+    const Fit& row = fresh[random.index(fresh.size())];
+    choice.take = row.take;
+    choice.kind = kinds[row.kind];
+    choice.result = row.kind == 0 ? CommResult::played : CommResult::generic;
+    bag_of(row).push_back(row.take->line);
     return choice;
 }
 } // namespace npci

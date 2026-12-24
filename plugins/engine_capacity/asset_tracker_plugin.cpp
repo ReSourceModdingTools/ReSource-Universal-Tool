@@ -20,6 +20,7 @@
 #include "asset_identity_watch.hpp"
 #include "weapon_mod_names.hpp"
 #include "server_sound_registry.hpp"
+#include "sound_bank_slots.hpp"
 #pragma comment(lib, "bcrypt.lib")
 namespace
 {
@@ -33,6 +34,7 @@ PartialMapCubemapCleanup partialMapCleanup;
 AssetIdentityWatch assetIdentityWatch;
 WeaponModNameStorage weaponModNames;
 ServerSoundRegistry serverSounds;
+SoundBankSlots soundBanks;
 std::uintptr_t host = 0, sdkHost = 0;
 bool prepared = false;
 std::string status = "Not prepared";
@@ -385,6 +387,8 @@ bool install()
     replacement.push_back({cubemapRelease.address, std::move(cubemapRelease.before), std::move(cubemapRelease.after)});
     for (auto &patch : serverSounds.Prepare(host, [](const char *line) { logStatus(line); }))
         replacement.push_back({patch.address, std::move(patch.before), std::move(patch.after)});
+    for (auto &patch : soundBanks.Prepare(host))
+        replacement.push_back({patch.address, std::move(patch.before), std::move(patch.after)});
     // The ID bitmap already supports 65536 entries, but the original pointer
     // table has only 32768. Its index 35160 aliases the TLS context cache.
     // Never migrate after overflow: adjacent state would already be corrupted.
@@ -468,6 +472,7 @@ bool install()
     atlasMetadata.Publish();
     partialMapCleanup.Publish();
     serverSounds.Publish();
+    soundBanks.Publish();
     prepared = true;
     bool restored = true;
     for (auto &page : pages)
@@ -518,6 +523,9 @@ bool install()
                   "banks, now %u",
                   unsigned(ServerSoundRegistry::stockRecords), unsigned(serverSounds.Capacity()));
     logStatus(text);
+    std::snprintf(text, sizeof(text), "Sound bank lists of client and server expanded %u -> %u banks",
+                  unsigned(SoundBankSlots::stockBanks), unsigned(SoundBankSlots::banks));
+    logStatus(text);
     std::wstring watchPath = platformFile(module, L"resource_asset_identity_watch.log");
     if (!watchPath.empty())
         logStatus(assetIdentityWatch.Install(host, storage.trackers, watchPath.c_str())
@@ -540,7 +548,7 @@ bool active()
     return pool.buffer == storage.trackers && pool.capacity == expandedCapacity && pool.stride == trackerStride &&
            hash.items == storage.hashItems && hash.capacity == expandedCapacity && hash.bucketMask == 0x3ffff &&
            materialAllocator.Active() && weaponModNames.Active() && atlasMetadata.Active() &&
-           serverSounds.Active();
+           serverSounds.Active() && soundBanks.Active();
 }
 }
 extern "C" __declspec(dllexport) bool PluginInstance_OnLoad(const char *, const char *sdk)
@@ -560,6 +568,7 @@ extern "C" __declspec(dllexport) bool PluginInstance_OnLoad(const char *, const 
             atlasMetadata.DiscardUnpublished();
             partialMapCleanup.DiscardUnpublished();
             serverSounds.DiscardUnpublished();
+            soundBanks.DiscardUnpublished();
             materialMapping.DiscardUnpublished();
             materialAllocator.DiscardUnpublished();
         }

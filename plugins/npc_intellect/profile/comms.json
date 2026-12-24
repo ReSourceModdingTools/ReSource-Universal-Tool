@@ -23,6 +23,7 @@
     "silent_seconds": 0.8,   // what a message takes that nobody can hear
     "gesture_seconds": 1.0,
     "gap": [0.3, 0.6],       // silence on a squad's net between 2 messages
+    "begin_gap": [0.5, 1.3], // between the beginnings of 2 voices of a squad, also of those that talk over each other
     "answer_gap": [0.15, 0.5],
     "line_seconds": 60,      // a squad does not repeat the same words for so long. A type can have its own
     "death_cuts": true       // whoever dies stops in the middle of the word, also in the radio of a player who taps
@@ -37,13 +38,21 @@
     "height": 100,           // units above or below the speaker before he says so
     "moving_speed": 60,      // units per second
     "fast_speed": 320,
-    "witness_distance": 3150, // who saw a player fall, units
-    "witness_seconds": 1     // how fresh his last look at the player must be
+    "roof": 160,             // units above a place: with a ceiling this near it is inside a building
+    "people": ["human", "pilot"] // AI classes that are a person to them. Players always are
   },
 
   // True of every speaker. A fact the event or the game gives comes first. The lines' own claims are checked
   // against it: 0 keeps lines away that speak of the militia.
-  "facts": {"militia": 0, "banter": 1},
+  // callsign: whoever is called is somebody of the squad.
+  "facts": {"militia": 0, "banter": 1, "callsign": "told"},
+  // True of everybody of another team, as the recorded lines name them.
+  "opponent_facts": {"militia": 1},
+
+  // What appears around a squad: friendly machines, titans and turrets, and the C++ classes of decoys. All entities are
+  // gone through once in `look` seconds. `near_by` and `far_away` are units, and who went `leaves` times as far as
+  // near_by may come near once more. scene.friend_appears, scene.friend_near, scene.machine_turned, scene.decoy.
+  "scene": {"look": 0.5, "near_by": 600, "far_away": 3150, "leaves": 1.5, "decoys": ["CPlayerDecoy"]},
 
   "radio": {
     "leaders_carry": true,   // each squad leader carries a radio
@@ -71,7 +80,9 @@
   // part: order.flank.left, then order.flank, then order. `facts` is what is true whenever somebody says it.
   // `own_seconds`, `squad_seconds` and `all_seconds` are how long the same soldier, his squad and everybody wait
   // before it is said or shown again. Types with the same `topic` mean the same and wait together. The lines of the
-  // kinds in `instead` are mixed with its own.
+  // kinds in `instead` are mixed with its own. `answers` are the kinds it is a reply to when another module sends it:
+  // it waits until those words are heard, and only then its `expires` begins. `talks_over`: a man may say it while a
+  // mate speaks, and it holds nobody back but himself.
   "types": {
     "order": {"priority": 60, "expires": 4, "own_seconds": 20, "squad_seconds": 20, "reaction": [0.25, 0.7],
               "salience": 0.8, "obeyed": true, "gesture": "ACT_SIGNAL_ADVANCE"},
@@ -98,8 +109,9 @@
     "order.regroup": {"like": "order", "gesture": "ACT_SIGNAL_GROUP", "instead": ["order.tighten_up", "order.move"]},
     "order.cease_fire": {"like": "order", "gesture": "ACT_SIGNAL_HALT"},
 
-    "acknowledge": {"priority": 50, "expires": 2, "topic": "acknowledge", "own_seconds": 15, "squad_seconds": 6,
-                    "reaction": [0, 0], "salience": 0.3, "gesture": "ACT_SIGNAL_ACKNOWLEDGE"},
+    "acknowledge": {"priority": 50, "expires": 2, "topic": "acknowledge", "own_seconds": 10, "squad_seconds": 2,
+                    "reaction": [0, 0], "salience": 0.3, "gesture": "ACT_SIGNAL_ACKNOWLEDGE",
+                    "answers": "order.", "talks_over": true},
     "acknowledge.moving": {"like": "acknowledge", "instead": ["acknowledge.plain"], "facts": {"will_move": 1}},
     "acknowledge.cover": {"like": "acknowledge", "instead": ["acknowledge.plain"],
                           "facts": {"will_move": 1, "will_take_cover": 1}},
@@ -109,8 +121,8 @@
     "cannot_comply.pinned": {"like": "cannot_comply", "gesture": "ACT_SIGNAL_TAKECOVER"},
 
     "contact": {"priority": 40, "expires": 3, "own_seconds": 25, "squad_seconds": 20, "all_seconds": 2,
-                "reaction": [0.2, 0.6], "salience": 0.5},
-    "contact.new": {"like": "contact", "priority": 70, "line_seconds": 90, "gesture": "ACT_SIGNAL_FORWARD"},
+                "reaction": [0.2, 0.6], "salience": 0.5, "talks_over": true},
+    "contact.new": {"like": "contact", "talks_over": false, "priority": 70, "line_seconds": 90, "gesture": "ACT_SIGNAL_FORWARD"},
     "contact.reacquired": {"like": "contact", "priority": 55, "squad_seconds": 25, "instead": ["contact.new"]},
     "contact.moved": {"like": "contact", "squad_seconds": 25, "instead": ["contact.fast", "contact.behind",
                       "contact.above", "contact.below", "contact.distance"]},
@@ -160,6 +172,14 @@
                          "instead": ["order.focus_fire"]},
     "contact.titan": {"like": "contact", "priority": 71, "squad_seconds": 40, "gesture": "ACT_SIGNAL_TAKECOVER",
                       "instead": ["contact.new", "order.take_cover"]},
+    "contact.close": {"like": "contact", "priority": 57, "instead": ["contact.distance", "contact.reacquired"]},
+    "contact.jumped_over": {"like": "contact", "priority": 57, "facts": {"target_fast": 1, "target_moving": 1},
+                            "instead": ["contact.fast", "contact.moved"]},
+    // Ticks run at people and burst: everybody shoots them and keeps away.
+    "contact.ticks": {"like": "contact", "priority": 73, "squad_seconds": 12, "gesture": "ACT_SIGNAL_TAKECOVER",
+                      "instead": ["order.keep_distance", "order.focus_fire"]},
+    "contact.ability": {"like": "contact", "squad_seconds": 20, "gesture": "ACT_SIGNAL_TAKECOVER",
+                        "instead": ["order.spread_out", "order.focus_fire", "order.take_cover"]},
     "contact.question": {"like": "contact", "squad_seconds": 40, "answer": "contact.negative", "answer_chance": 0.6,
                          "answer_voices": [1, 1]},
     "contact.negative": {"like": "contact", "squad_seconds": 0, "all_seconds": 0, "own_seconds": 20},
@@ -168,22 +188,43 @@
                 "reaction": [0.15, 0.4],
                 "salience": 1, "cuts_in": true, "gesture": "ACT_SIGNAL_TAKECOVER"},
     "warning.grenade": {"like": "warning", "facts": {"grenade": 1}, "answer": "warning.grenade_answer",
-                        "answer_chance": 0.7, "answer_voices": [1, 1]},
+                        "answer_chance": 0.7, "answer_voices": [1, 1], "instead": ["warning.ability"]},
     "warning.grenade_answer": {"like": "warning", "priority": 80, "cuts_in": false, "gesture": "",
                                "facts": {"grenade": 1, "will_move": 1, "will_take_cover": 1}},
     "warning.ability": {"like": "warning", "facts": {"grenade": 1},
                         "instead": ["order.spread_out"]},
+    "warning.machine_turned": {"like": "warning", "priority": 76, "cuts_in": false, "expires": 3},
+    "warning.melee": {"like": "warning", "instead": ["contact.distance", "contact.reacquired"]},
     "warning.behind": {"like": "warning", "facts": {"bearing": "behind"},
                        "instead": ["contact.behind"], "topic": "behind"},
     "warning.crossing your lane": {"like": "warning", "priority": 60, "cuts_in": false,
                                    "gesture": "ACT_SIGNAL_HALT"},
 
     "status": {"priority": 35, "expires": 3, "own_seconds": 25, "squad_seconds": 15, "reaction": [0.2, 0.6],
-               "salience": 0.4},
-    "status.reloading": {"like": "status", "salience": 0.2},
+               "salience": 0.4, "talks_over": true},
+    // What a soldier does himself. No line says that he reloads or goes around them: he asks for fire meanwhile.
+    "status.moving": {"like": "status", "own_seconds": 10, "squad_seconds": 3, "facts": {"will_move": 1},
+                      "instead": ["acknowledge.moving", "order.move"]},
+    "status.taking_cover": {"like": "status", "priority": 38, "own_seconds": 10, "squad_seconds": 3,
+                            "facts": {"will_move": 1, "will_take_cover": 1},
+                            "instead": ["acknowledge.cover", "order.take_cover", "taking_fire.pinned"]},
+    "status.flanking": {"like": "status.moving", "priority": 40},
+    "status.falling_back": {"like": "status.moving", "priority": 40,
+                            "instead": ["order.fall_back", "acknowledge.moving"]},
+    "status.engaging": {"like": "status", "own_seconds": 12, "squad_seconds": 4,
+                        "instead": ["order.focus_fire", "contact.reacquired", "contact.distance"]},
+    "status.suppressing": {"like": "status", "own_seconds": 12, "squad_seconds": 4, "facts": {"suppressing": 1},
+                           "instead": ["status.fire_gap", "order.suppress", "order.focus_fire"]},
+    "status.reloading": {"like": "status", "salience": 0.2, "own_seconds": 12, "squad_seconds": 6,
+                         "facts": {"suppressing": 1}, "instead": ["status.fire_gap"]},
     "status.grenade_out": {"like": "status", "priority": 85, "own_seconds": 8, "squad_seconds": 5, "line_seconds": 30,
                            "cuts_in": true, "salience": 1,
-                           "facts": {"grenade": 1}},
+                           "facts": {"grenade": 1, "own_throw": 1}},
+    "status.blinded": {"like": "status", "priority": 70, "own_seconds": 10, "squad_seconds": 4, "facts": {"grenade": 1}},
+    "status.searching": {"like": "status", "own_seconds": 20, "squad_seconds": 10, "facts": {"lost": 1},
+                         "instead": ["order.search", "order.watch", "contact.question"]},
+    "status.target_down_question": {"like": "status", "priority": 55, "own_seconds": 20, "squad_seconds": 15,
+                                    "facts": {"lost": 1}, "instead": ["contact.lost"]},
     "status.target_down": {"like": "status", "priority": 65, "own_seconds": 8, "squad_seconds": 4, "line_seconds": 40,
                            "facts": {"killed": 1}},
     "status.shield": {"like": "status", "own_seconds": 60, "squad_seconds": 30, "facts": {"own_shield": 1}},
@@ -191,17 +232,17 @@
                        "instead": ["order.take_cover"]},
     "status.sector_clear": {"like": "status", "instead": ["contact.negative"]},
     "status.no_shot": {"like": "status", "instead": ["contact.question"]},
-    "status.call": {"like": "status", "priority": 80, "expires": 6},
-    "status.moving": {"like": "status", "facts": {"will_move": 1}},
+    "status.call": {"like": "status", "talks_over": false, "priority": 80, "expires": 6},
     "status.fire_gap": {"like": "status", "topic": "keep_firing", "priority": 58, "own_seconds": 60, "squad_seconds": 45,
                         "gesture": "ACT_SIGNAL_FORWARD", "instead": ["order.suppress", "order.focus_fire"],
                         "facts": {"suppressing": 1}},
 
-    "regroup": {"like": "status", "priority": 64, "expires": 5, "gesture": "ACT_SIGNAL_GROUP"},
+    "regroup": {"like": "status", "talks_over": false, "priority": 64, "expires": 5, "gesture": "ACT_SIGNAL_GROUP"},
     "regroup.link_up_answer": {"like": "regroup", "gesture": "ACT_SIGNAL_ACKNOWLEDGE",
                                "instead": ["acknowledge.plain"], "facts": {"will_move": 1, "will_follow": 1}},
     "taking_fire": {"priority": 62, "expires": 2, "topic": "taking_fire", "own_seconds": 30, "squad_seconds": 20,
-                    "reaction": [0.2, 0.6], "salience": 0.6, "gesture": "ACT_SIGNAL_TAKECOVER"},
+                    "reaction": [0.2, 0.6], "salience": 0.6, "gesture": "ACT_SIGNAL_TAKECOVER",
+                    "talks_over": true},
     "taking_fire.pinned": {"like": "taking_fire", "instead": ["order.take_cover"]},
     "status.pinned": {"like": "taking_fire", "instead": ["taking_fire.pinned"]},
 
@@ -259,7 +300,30 @@
     {"event": "alert.missing_squadmate", "say": "alert.suspicious"},
     {"event": "alert.combat"},
     {"event": "alert.still_near"},
+    {"event": "contact.new", "say": "contact.titan", "when": [{"fact": "subject_class", "is": ["titan"]}]},
+    {"event": "contact.new", "say": "contact.ticks", "when": [{"fact": "subject_class", "is": ["frag_drone"]}]},
+    {"event": "contact.moved", "say": "contact.behind", "when": [{"fact": "bearing", "is": ["behind"]}]},
+    {"event": "contact.moved", "say": "contact.flanking", "when": [{"fact": "bearing", "is": ["side"]},
+     {"fact": "target_moving", "min": 1}]},
+    {"event": "contact.moved", "say": "contact.above", "when": [{"fact": "bearing_height", "is": ["above"]}]},
+    {"event": "contact.moved", "say": "contact.below", "when": [{"fact": "bearing_height", "is": ["below"]}]},
+    {"event": "contact.reacquired", "say": "contact.behind", "when": [{"fact": "bearing", "is": ["behind"]}]},
+    {"event": "contact.reacquired", "say": "contact.above", "when": [{"fact": "bearing_height", "is": ["above"]}]},
+    {"event": "contact.reacquired", "say": "contact.below", "when": [{"fact": "bearing_height", "is": ["below"]}]},
+    {"event": "contact.lost", "say": "status.target_down_question", "when": [{"fact": "target_hurt", "min": 0.5}]},
     {"event": "contact."},
+    {"event": "world.opponent_uncovered", "say": "contact.exposed"},
+    {"event": "world.grenade_thrown", "say": "status.grenade_out", "speaker": "source_only"},
+    {"event": "scene.decoy", "say": "contact.decoy", "facts": {"subject_class": "player", "subject_human": 1}},
+    {"event": "scene.machine_turned", "say": "warning.machine_turned"},
+    {"event": "scene.friend_appears", "say": "alert.suspicious", "facts": {"turret": 1},
+     "when": [{"fact": "subject_class", "is": ["turret", "small_turret"]}]},
+    {"event": "scene.friend_near", "say": "alert.combat", "facts": {"turret": 1},
+     "when": [{"fact": "subject_class", "is": ["turret", "small_turret"]}]},
+    {"event": "scene.friend_appears", "say": "backup.arriving",
+     "when": [{"fact": "subject_class", "is": ["titan", "spectre", "stalker", "stalker_crawling"]}]},
+    {"event": "scene.friend_appears", "say": "backup.arrived"},
+    {"event": "scene.friend_near", "say": "backup.arrived"},
     {"event": "player_action.reload", "say": "contact.reloading"},
     {"event": "player_action.hurt", "say": "contact.hurt"},
     {"event": "player_action.fast_movement", "say": "contact.fast"},
@@ -276,6 +340,11 @@
     {"event": "player_action.absorbed_damage", "say": "contact.tough"},
     {"event": "player_action.heavy_weapon", "say": "contact.heavy_weapon"},
     {"event": "player_action.titan_size", "say": "contact.titan"},
+    {"event": "player_action.shield_break", "say": "contact.weakened"},
+    {"event": "player_action.heal", "say": "contact.weakened"},
+    {"event": "player_action.grenade", "say": "contact.ability"},
+    {"event": "player_action.ability_tactical", "say": "contact.ability"},
+    {"event": "player_action.ultimate", "say": "contact.ability"},
     {"event": "knowledge.shield_broken", "say": "contact.weakened"},
     {"event": "knowledge.healing", "say": "contact.weakened"},
     {"event": "player_action.cloak", "say": "contact.cloaked"},
@@ -290,6 +359,7 @@
     {"event": "casualty.last_survivor"},
     {"event": "casualty.", "when": [{"fact": "losses", "min": 3}], "say": "casualty.heavy"},
     {"event": "casualty."},
+    {"event": "taking_fire"},
     {"event": "taking_fire."},
     {"event": "regroup.link_up_call"},
     {"event": "regroup.link_up_answer"},

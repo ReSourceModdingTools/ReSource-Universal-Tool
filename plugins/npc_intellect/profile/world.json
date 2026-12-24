@@ -200,32 +200,50 @@
  },
  // The game's danger list names the weapon. The first row that lists it gives the kind; the row without weapons is
  // for all others. Damage is at the centre. projectile: only where the flight of that weapon is known.
+ // grenade: what soldiers call it, in the words of the voice lines.
  "dangers": [
   {
-   "kind": "grenade", "projectile": "frag", "damage": 100, "lasting": false, "blocks_sight": false,
+   "kind": "grenade", "grenade": "frag", "projectile": "frag", "damage": 100, "lasting": false, "blocks_sight": false,
    "weapons": ["mp_weapon_frag_grenade"]
   },
   {
    "kind": "grenade", "projectile": "", "damage": 70, "lasting": false, "blocks_sight": false,
-   "weapons": ["mp_weapon_sticky_grenade", "mp_weapon_grenade_flashbang", "mp_weapon_grenade_emp"]
+   "weapons": ["mp_weapon_sticky_grenade", "mp_weapon_grenade_flashbang"]
   },
   {
-   "kind": "fire", "projectile": "", "damage": 25, "lasting": true, "blocks_sight": false,
+   "kind": "grenade", "grenade": "arc", "projectile": "", "damage": 70, "lasting": false, "blocks_sight": false,
+   "weapons": ["mp_weapon_grenade_emp"]
+  },
+  {
+   "kind": "fire", "grenade": "thermite", "projectile": "", "damage": 25, "lasting": true, "blocks_sight": false,
    "weapons": ["mp_weapon_thermite_grenade"]
   },
   {
    "kind": "gas", "projectile": "", "damage": 5, "lasting": true, "blocks_sight": false,
    "weapons": ["mp_weapon_grenade_gas", "mp_weapon_dirty_bomb"]
   },
+  // It only brings the tick, which is an NPC of its own.
+  {
+   "kind": "grenade", "projectile": "", "damage": 0, "lasting": false, "blocks_sight": false,
+   "weapons": ["mp_weapon_frag_drone"]
+  },
   {
    "kind": "smoke", "projectile": "", "damage": 10, "lasting": false, "blocks_sight": false,
-   "weapons": ["mp_weapon_grenade_bangalore", "mp_weapon_grenade_electric_smoke"]
+   "weapons": ["mp_weapon_grenade_bangalore"]
+  },
+  {
+   "kind": "smoke", "grenade": "electric_smoke", "projectile": "", "damage": 10, "lasting": false,
+   "blocks_sight": false, "weapons": ["mp_weapon_grenade_electric_smoke"]
+  },
+  {
+   "kind": "ability_area", "grenade": "gravity", "projectile": "", "damage": 40, "lasting": false,
+   "blocks_sight": false, "weapons": ["mp_weapon_grenade_gravity"]
   },
   {
    "kind": "ability_area", "projectile": "", "damage": 40, "lasting": false, "blocks_sight": false,
    "weapons": [
-    "mp_weapon_grenade_gravity", "mp_weapon_grenade_sonar", "mp_weapon_cluster_bomb",
-    "mp_weapon_cluster_bomb_launcher", "mp_weapon_grenade_defensive_bombardment",
+    "mp_weapon_grenade_sonar", "mp_weapon_cluster_bomb", "mp_weapon_cluster_bomb_launcher",
+    "mp_weapon_grenade_defensive_bombardment",
     "mp_weapon_defensive_bombardment_weapon", "mp_weapon_grenade_creeping_bombardment",
     "mp_weapon_creeping_bombardment_weapon"
    ]

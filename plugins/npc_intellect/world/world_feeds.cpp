@@ -600,6 +600,18 @@ std::string WorldService::thrown_by(Handle npc) const
     return weapon.empty() ? std::string{} : danger_row(weapon).projectile;
 }
 
+std::string WorldService::grenade_of(Handle npc) const
+{
+    const std::string weapon = ports_.thrown_weapon ? ports_.thrown_weapon(npc) : std::string{};
+    return weapon.empty() ? std::string{} : danger_row(weapon).grenade;
+}
+
+std::string WorldService::grenade_at(const std::string& danger) const
+{
+    const auto known = mirrored_.find(danger);
+    return known == mirrored_.end() ? std::string{} : known->second.grenade;
+}
+
 void WorldService::mirror_dangers(const std::vector<GameDanger>& list)
 {
     std::set<std::string> there;
@@ -610,7 +622,8 @@ void WorldService::mirror_dangers(const std::vector<GameDanger>& list)
         const Projectile* const kind = row.projectile.empty() ? nullptr : projectile(row.projectile);
         const bool flies = kind && length(danger.velocity) > settings_.throwing.rest_speed;
         const auto before = mirrored_.find(danger.id);
-        if (before != mirrored_.end())
+        const bool fresh = before == mirrored_.end();
+        if (!fresh)
         {
             const Mirrored& told = before->second;
             const float since = static_cast<float>(now_ - told.time);
@@ -646,7 +659,17 @@ void WorldService::mirror_dangers(const std::vector<GameDanger>& list)
             zone.starts = now_ + landing.seconds;
         }
         set_danger(zone);
-        mirrored_[danger.id] = {danger.position, danger.velocity, now_, flies};
+        mirrored_[danger.id] = {danger.position, danger.velocity, now_, flies, row.grenade};
+        // The hand of an NPC threw it: who carries such a weapon is one.
+        if (fresh && !row.grenade.empty() && ports_.thrown_weapon &&
+            !ports_.thrown_weapon(danger.source).empty())
+        {
+            Event thrown;
+            thrown.kind = "world.grenade_thrown";
+            thrown.source = danger.source;
+            thrown.at(zone.centre).set("grenade_kind", std::string_view(row.grenade));
+            publish(std::move(thrown));
+        }
     }
     for (auto it = mirrored_.begin(); it != mirrored_.end();)
     {

@@ -68,7 +68,7 @@ bool read_planner_game(std::string_view text_in, PlannerGame& out, Problems& pro
                               {"push_angle", &read.push_angle, NumberRule::above_zero},
                               {"push_again_s", &read.push_again_s, NumberRule::above_zero}},
                              {"about", "comments", "cover_wanted", "near_miss_conditions", "hit_conditions",
-                              "reload_schedule"},
+                              "reload_schedule", "condition_says", "schedule_says"},
                              "member.game", problems);
     if (const auto name = object.FindMember("reload_schedule"); name != object.MemberEnd() && name->value.IsString())
         read.reload_schedule = name->value.GetString();
@@ -85,9 +85,41 @@ bool read_planner_game(std::string_view text_in, PlannerGame& out, Problems& pro
     }
     good = read_names(object, "near_miss_conditions", read.near_miss_conditions, problems) && good;
     good = read_names(object, "hit_conditions", read.hit_conditions, problems) && good;
+    for (const auto& [name, says] : {std::pair("condition_says", &read.condition_says),
+                                     std::pair("schedule_says", &read.schedule_says)})
+    {
+        const auto table = object.FindMember(name);
+        if (table == object.MemberEnd() || !table->value.IsObject())
+        {
+            problems.push_back(std::string("member.game: \"") + name + "\" is not a table");
+            good = false;
+            continue;
+        }
+        for (auto row = table->value.MemberBegin(); row != table->value.MemberEnd(); ++row)
+            if (row->value.IsString())
+                (*says)[row->name.GetString()] = row->value.GetString();
+    }
     if (good)
         out = std::move(read);
     return good;
+}
+
+void MemberBook::tell(Handle npc, const MemberNews& news)
+{
+    Event event;
+    event.kind = news.kind;
+    event.time = kernel_.now();
+    event.source = npc;
+    event.subject = news.subject;
+    event.at(news.position);
+    // The place is that of the news, not of whom it is about.
+    if (news.subject != kNoHandle)
+        event.set("target", static_cast<double>(news.subject));
+    if (!news.reason.empty())
+        event.set("reason", std::string_view(news.reason));
+    if (!news.grenade.empty())
+        event.set("grenade_kind", std::string_view(news.grenade));
+    kernel_.publish(std::move(event));
 }
 
 void MemberBook::tell(Handle npc, std::string_view kind, std::string_view reason, const Vec3& where, Handle subject)
@@ -120,7 +152,7 @@ MemberAction MemberBook::step(Handle npc, const MemberFacts& facts, PlannerWorld
         if (is != was)
             tell(npc, "member.fault", name, facts.position);
     for (const MemberNews& news : out.news)
-        tell(npc, news.kind, news.reason, news.position, news.subject);
+        tell(npc, news);
     if (out.order_done)
         tell(npc, "member.order_done", out.order_success ? "done" : out.order_reason, facts.position);
     return out;
@@ -132,7 +164,7 @@ bool MemberBook::ask(Handle npc, PlanAsk what, PlannerWorld& world, MemberAction
     if (row == rows_.end() || !row->second.planner.ask(what, row->second.facts, world, settings_, out))
         return false;
     for (const MemberNews& news : out.news)
-        tell(npc, news.kind, news.reason, news.position, news.subject);
+        tell(npc, news);
     return true;
 }
 

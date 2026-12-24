@@ -94,6 +94,16 @@ class Planner final : public Module, public PlannerWorld
         }
         near_miss_ = bits(host, game.near_miss_conditions);
         hit_ = bits(host, game.hit_conditions);
+        condition_says_.clear();
+        for (const auto& [name, says] : game.condition_says)
+            if (const std::vector<int> bit = bits(host, {name}); !bit.empty())
+                condition_says_.emplace_back(bit.front(), says);
+        schedule_says_.clear();
+        for (const auto& [name, says] : game.schedule_says)
+            if (const int id = host.build().schedule(name); id >= 0)
+                schedule_says_[id] = says;
+            else
+                plugin::warn("%s: the game has no schedule %s", kFile, name.c_str());
         book_->set_settings(settings, game);
         configured_ = true;
     }
@@ -212,6 +222,8 @@ class Planner final : public Module, public PlannerWorld
     {
         // Of the last step.
         bool met = false;
+        int schedule = -1;
+        std::uint32_t conditions[std::size(Snapshot().conditions)] = {};
         double time = 0;
         int health = 0;
         int clip = 0;
@@ -277,13 +289,12 @@ class Planner final : public Module, public PlannerWorld
     }
     static bool any(const Snapshot& snapshot, const std::vector<int>& wanted)
     {
-        for (const int bit : wanted)
-        {
-            const std::size_t word = static_cast<std::size_t>(bit) / 32;
-            if (word < std::size(snapshot.conditions) && ((snapshot.conditions[word] >> (bit % 32)) & 1u) != 0)
-                return true;
-        }
-        return false;
+        return std::any_of(wanted.begin(), wanted.end(), [&](int bit) { return holds(snapshot.conditions, bit); });
+    }
+    template <std::size_t N> static bool holds(const std::uint32_t (&conditions)[N], int bit)
+    {
+        const std::size_t word = static_cast<std::size_t>(bit) / 32;
+        return word < N && ((conditions[word] >> (bit % 32)) & 1u) != 0;
     }
 
     void find_services(Host& host)
@@ -378,6 +389,8 @@ class Planner final : public Module, public PlannerWorld
     std::map<Handle, Row> rows_;
     std::uint32_t handle_at_ = 0;
     std::vector<int> near_miss_, hit_;
+    std::vector<std::pair<int, std::string>> condition_says_; // number of the condition, event
+    std::map<int, std::string> schedule_says_;                // id of the schedule, event
     bool configured_ = false;
     bool told_blind_ = false;
     bool told_no_reload_ = false;
@@ -487,6 +500,7 @@ void Planner::add_dangers(const Row& row, double now, std::vector<DangerFact>& o
         DangerFact danger;
         danger.id = std::hash<std::string>()(zone.id) | 1u;
         danger.kind = zone.kind;
+        danger.grenade = world_->grenade_at(zone.id);
         danger.position = zone.centre;
         if (zone.shape == spatial::ZoneShape::capsule || zone.shape == spatial::ZoneShape::cone)
         {
@@ -618,6 +632,18 @@ MemberFacts Planner::gather(Handle who, Row& row, const BodyFacts& body, const S
     if (row.burst_over)
         row.firing = false;
     out.bursts = row.burst_over ? 1 : 0;
+    if (row.met)
+    {
+        if (const auto says = schedule_says_.find(snapshot.schedule);
+            snapshot.schedule != row.schedule && says != schedule_says_.end())
+            out.began.push_back(says->second);
+        for (const auto& [bit, says] : condition_says_)
+            if (holds(snapshot.conditions, bit) && !holds(row.conditions, bit))
+                out.began.push_back(says);
+    }
+    row.schedule = snapshot.schedule;
+    std::copy(std::begin(snapshot.conditions), std::end(snapshot.conditions), row.conditions);
+    out.target = row.target;
     row.met = true;
     row.clip = clip;
     row.clip_size = weapon.clip_size;

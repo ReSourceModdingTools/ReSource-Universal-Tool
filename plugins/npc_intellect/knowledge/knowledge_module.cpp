@@ -9,6 +9,7 @@
 #include <filesystem>
 #include <fstream>
 #include <iterator>
+#include <limits>
 #include <map>
 #include <set>
 #include <sstream>
@@ -737,13 +738,22 @@ class KnowledgeModule final : public Module
         return board_.contact_of_member(soldier, who, known) && known.visible;
     }
 
-    // Written down once per group, by somebody who saw it if there is 1, else by somebody who heard it. Returns who,
-    // kNoHandle when nobody could perceive it.
+    // Written down once per group, by the nearest who saw it if there is 1, else by the nearest who heard it. Returns
+    // who, kNoHandle when nobody could perceive it.
     Handle witness(const Senses* senses, const Group& group, Handle who, std::string_view what, const Vec3& where,
                    double amount, Handle victim)
     {
+        std::vector<std::pair<float, Handle>> members;
+        for (const Handle member : group.members)
+        {
+            const void* const npc = host_->npc(member);
+            members.emplace_back(npc ? distance(read<Vec3>(npc, layout_.origin), where)
+                                     : std::numeric_limits<float>::max(),
+                                 member);
+        }
+        std::sort(members.begin(), members.end());
         for (const bool seen : {true, false})
-            for (const Handle member : group.members)
+            for (const auto& [away, member] : members)
             {
                 Contact known;
                 if (!board_.contact_of_member(member, who, known) || in_sight(senses, member, who) != seen)
@@ -905,7 +915,7 @@ class KnowledgeModule final : public Module
                     continue;
                 if (!now_like.alive)
                 {
-                    saw_him_dead(group, senses, who, before.alive && !fresh);
+                    saw_him_dead(group, senses, who, where, before.alive && !fresh);
                     continue;
                 }
                 if (layout_.angles.known)
@@ -989,20 +999,36 @@ class KnowledgeModule final : public Module
     }
 
     // `just_now`: he died in this tick, before the senses lost him.
-    void saw_him_dead(const Group& group, const Senses* senses, Handle who, bool just_now)
+    void saw_him_dead(const Group& group, const Senses* senses, Handle who, const Vec3& where, bool just_now)
     {
         if (!just_now)
             return;
-        bool seen = false;
+        Handle witness = kNoHandle;
+        float nearest = std::numeric_limits<float>::max();
         for (const Handle member : group.members)
         {
             Contact known;
-            seen = seen || in_sight(senses, member, who) ||
-                   (board_.contact_of_member(member, who, known) && known.visible);
+            const void* const npc = host_->npc(member);
+            const float away = npc ? distance(read<Vec3>(npc, layout_.origin), where) : nearest;
+            if (away < nearest && (in_sight(senses, member, who) ||
+                                   (board_.contact_of_member(member, who, known) && known.visible)))
+            {
+                nearest = away;
+                witness = member;
+            }
         }
-        if (!seen)
+        if (witness == kNoHandle)
             return; // they go on believing in him until they looked
         const SquadId id = board_.squad_of(group.members.front());
+        Event down;
+        down.kind = "status.target_down";
+        down.time = board_.now();
+        down.source = witness;
+        down.subject = who;
+        down.squad = id;
+        down.at(where);
+        // Told before he is forgotten: what they knew of him is part of what they say.
+        host_->kernel().publish(std::move(down));
         if (id != kNoSquad)
             board_.forget_squad(id, who);
         else

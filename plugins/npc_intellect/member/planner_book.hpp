@@ -27,6 +27,8 @@ struct PlannerGame
     double settled_speed = 0; // slower counts as standing
     std::vector<std::string> near_miss_conditions;
     std::vector<std::string> hit_conditions;
+    // Events for what the game does with him by itself, by the name of the condition or schedule that began.
+    std::map<std::string, std::string> condition_says, schedule_says;
     double suppressed_gain = 0; // share of a squad's suppression that counts as pressure on his aim
     double danger_notice_s = 0; // a danger this far ahead counts
     double compromised_mark_s = 0;
@@ -119,6 +121,7 @@ class MemberBook final : public Members
         MemberFacts facts;
         SpotSearches searches;
     };
+    void tell(Handle npc, const MemberNews& news);
     void tell(Handle npc, std::string_view kind, std::string_view reason, const Vec3& where,
               Handle subject = kNoHandle);
 

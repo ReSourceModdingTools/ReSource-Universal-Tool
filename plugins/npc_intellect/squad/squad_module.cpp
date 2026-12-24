@@ -23,6 +23,7 @@
 #include "../script_bridge/script_bridge_api.hpp"
 #include "../senses/senses_api.hpp"
 #include "../world/world_api.hpp"
+#include "deploy_core.hpp"
 #include "place_finder.hpp"
 #include "player_list.hpp"
 #include "squad_registry.hpp"
@@ -220,6 +221,7 @@ class SquadModule final : public Module
         core_->configure(std::move(next));
         service_->loss_carry(glue.loss_carry);
         service_->verbs(glue.kinds());
+        deploys_.configure(glue.deploys);
         places_->configure(std::move(glue));
         configured_ = true;
     }
@@ -228,6 +230,7 @@ class SquadModule final : public Module
     {
         core_->clear();
         places_->clear();
+        deploys_.clear();
         sync_.clear();
         men_.clear();
         looks_.clear();
@@ -304,6 +307,12 @@ class SquadModule final : public Module
             if (has_sync_)
                 sync_.settle(host, *core_);
             check_traits(host);
+            deploys_.settle(
+                [&host](Handle one) {
+                    const void* const entity = host.entity(one);
+                    return entity && alive_now(entity);
+                },
+                [this](SquadId squad) { return core_->groups().find(squad) != nullptr; });
         }
         for (const SquadId squad : core_->groups().ids())
         {
@@ -816,8 +825,80 @@ class SquadModule final : public Module
         // This can end the squad: nothing of `group` may be used after it.
         for (const Handle who : buried)
             core_->leave(who);
-        if (anybody)
-            core_->look(squad, picture, *places_, now);
+        if (!anybody)
+            return;
+        core_->look(squad, picture, *places_, now);
+        deploy(host, squad, picture, now);
+    }
+
+    // A drone, a tick or whatever else the settings list, by 1 man who has his hands free.
+    void deploy(Host& host, SquadId squad, const SquadPicture& picture, double now)
+    {
+        const Group* const group = core_->groups().find(squad);
+        if (!group || !script_ || !body_)
+            return;
+        deploys_.fight(squad, picture.state == "combat", now);
+        if (picture.enemies.empty())
+            return;
+        std::vector<DeployMan> men;
+        std::map<Handle, const EnemyPicture*> against;
+        for (const MemberPicture& member : picture.members)
+        {
+            DeployMan man;
+            man.who = member.who;
+            const EnemyPicture* nearest = nullptr;
+            for (const EnemyPicture& enemy : picture.enemies)
+                if (const double apart = distance(member.position, enemy.threat.position);
+                    !nearest || apart < man.distance)
+                {
+                    nearest = &enemy;
+                    man.distance = apart;
+                }
+            against[member.who] = nearest;
+            Order order;
+            const auto& verbs = places_->settings().verbs;
+            const auto verb = core_->order_for(member.who, now, order) ? verbs.find(order.verb) : verbs.end();
+            const bool deed = verb != verbs.end() && !verb->second.does.empty();
+            man.free = member.can_act && !member.reloading && !member.moving && !deed;
+            man.seen = member.sees_enemy;
+            man.cover = std::max(0.0, member.cover);
+            men.push_back(man);
+        }
+        Handle who = kNoHandle;
+        const DeployRow* const row = deploys_.next(
+            squad, men, [&](std::string_view key) { return core_->tuning(squad, key, 0); },
+            core_->tuning(squad, "first_deploy_delay_s", 0), core_->tuning(squad, "deploy_scale", 1), now, who);
+        if (!row)
+            return;
+        const EnemyPicture& enemy = *against[who];
+        const Vec3 at = enemy.has_aim ? enemy.aim : enemy.threat.position;
+        Event facts;
+        facts.kind = row->task;
+        facts.time = now;
+        facts.source = who;
+        facts.subject = enemy.threat.who;
+        facts.squad = squad;
+        facts.at(at);
+        facts.set("team", static_cast<double>(group->team));
+        ScriptValue result;
+        std::string used;
+        const ScriptStatus status =
+            script_->can_run(row->task) ? script_->run(row->task, facts, &result, &used) : ScriptStatus::no_function;
+        const Handle made = status == ScriptStatus::done && result.type == ScriptType::entity ? result.entity : kNoHandle;
+        const bool worked = made != kNoHandle && (!row->thrown || body_->throw_grenade(who, &at, made));
+        // `row` stays valid: only configure() replaces the rows.
+        deploys_.done(squad, *row, who, worked, row->thrown ? kNoHandle : made, now);
+        if (status != ScriptStatus::done && status != ScriptStatus::not_ready && told_.insert(row->task).second)
+            plugin::warn("squad: nobody can send out a %s, the task %s did not run", row->name.c_str(),
+                         row->task.c_str());
+        Event said;
+        said.kind = worked ? "squad.deployed" : "squad.deploy_refused";
+        said.time = now;
+        said.source = who;
+        said.subject = worked && !row->thrown ? made : kNoHandle;
+        said.squad = squad;
+        said.at(at).set("what", std::string_view(row->name));
+        host.kernel().publish(std::move(said));
     }
 
     // The circle a grenade or suppressive fire is meant for.
@@ -989,6 +1070,7 @@ class SquadModule final : public Module
     std::unique_ptr<Coordinator> core_;
     std::unique_ptr<CoordinatorService> service_;
     std::unique_ptr<PlaceFinder> places_;
+    DeployCore deploys_;
     SquadSync sync_;
     PlayerList players_;
     bool has_sync_ = false;

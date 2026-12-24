@@ -396,6 +396,57 @@ void order_tests()
     check(taken_back.all("comm.voiced").empty(), "comms: a message that was taken back is not said");
 }
 
+// The reply of another module comes before the words it answers have been said.
+void reply_tests()
+{
+    const auto send = [](Stage& stage, const char* kind, Handle from, Handle to, double id, double count) {
+        Event event;
+        event.kind = kind;
+        event.source = from;
+        event.subject = to;
+        event.squad = kSquad;
+        event.set("id", id).set("news", 1.0);
+        if (count > 0)
+            event.set("count", count);
+        stage.bus.hear(stage.world, event, stage.now);
+    };
+    const auto long_lines = [](Stage& stage) {
+        Catalog lines = catalog();
+        for (int voice = 0; voice < 3; ++voice)
+            for (int i = 0; i < 4; ++i)
+            {
+                const std::string words = "yes " + std::to_string(i);
+                lines.takes.push_back(
+                    take_of((std::to_string(voice) + words).c_str(), words.c_str(), voice, "acknowledge.plain"));
+            }
+        for (Take& take : lines.takes)
+            if (kind_matches(take.kinds.front(), "order."))
+                take.duration = 2 * stage.bus.type("acknowledge")->expires;
+        stage.bus.set_catalog(lines);
+    };
+    Stage stage;
+    long_lines(stage);
+    send(stage, "order.hold", kLeader, kSecond, 5, 2);
+    stage.run(0.5);
+    send(stage, "acknowledge.plain", kThird, kLeader, 6, 0);
+    stage.run(stage.bus.type("acknowledge")->expires + 1);
+    check(stage.world.played.size() == 1 && stage.all("comm.lost").empty(),
+          "comms: a reply waits for the end of the words it answers, however long they are");
+    stage.run(5);
+    check(stage.world.played.size() == 2 && stage.world.played.back().speaker == kThird,
+          "comms: and is said after them");
+
+    Stage other;
+    long_lines(other);
+    send(other, "order.hold", kLeader, kSecond, 5, 2);
+    other.run(0.5);
+    send(other, "acknowledge.plain", kThird, kLeader, 7, 0);
+    other.run(other.bus.type("acknowledge")->expires + 1);
+    check(other.world.played.size() == 2 && other.world.played.back().speaker == kThird &&
+              other.all("comm.lost").empty(),
+          "comms: the reply to another order is said while this 1 is still being said");
+}
+
 void voice_tests()
 {
     Stage stage;
@@ -1334,11 +1385,60 @@ void voice_bank_tests()
     check(stale, "voice bank: not used once the game's project is another file, also of the same length");
 }
 
+// What the squad sees around it, as events the rows of comms.json listen to.
+void scene_tests()
+{
+    constexpr SquadId squad = 3;
+    SceneCore core;
+    core.settings = {0.5, 600, 3000, 1.5};
+    std::vector<SceneMan> men{{1, squad, 2, {0, 0, 0}, 50}, {2, squad, 2, {100, 0, 0}, 0}};
+    std::vector<SceneThing> things{{10, "spectre", 2, {300, 0, 0}, false}};
+    bool clear_view = true;
+    double now = 0;
+    const auto look = [&] {
+        std::vector<std::string> kinds;
+        for (const Event& event : core.look(things, men, now += 0.5, [&](Handle, const Vec3&) { return clear_view; }))
+            kinds.push_back(event.kind);
+        return kinds;
+    };
+    using Kinds = std::vector<std::string>;
+    check(look().empty(), "scene: what stood there before the squad came is no news");
+    things.push_back({11, "flyingdrone", 2, {2000, 0, 0}, false});
+    clear_view = false;
+    check(look().empty(), "scene: nobody tells of what nobody sees");
+    clear_view = true;
+    check(look() == Kinds{"scene.friend_appears"} && look().empty(), "scene: a friendly drone that turns up is told once");
+    things.back().position = {400, 0, 0};
+    check(look() == Kinds{"scene.friend_near"} && look().empty(), "scene: and once more when it comes near");
+    things.back().team = 3;
+    check(look() == Kinds{"scene.machine_turned"} && look().empty(), "scene: a machine that changes sides is told");
+    things.push_back({12, "", 3, {500, 0, 0}, true});
+    check(look() == Kinds{"scene.decoy"} && look().empty(), "scene: the decoy of an opponent is told once");
+    men.front().shield = 20;
+    check(look() == Kinds{"status.shield"} && look().empty(), "scene: a man feels his shield go down");
+
+    CommsWorldSettings settings;
+    settings.moving_speed = 50;
+    SpeakerView view;
+    view.there = {1000, 0, 0};
+    view.has_place = view.has_velocity = true;
+    view.velocity = {-200, 0, 0};
+    view.own_velocity = {-200, 0, 0};
+    Event flees;
+    place_facts(view, settings, flees);
+    view.own_velocity = {};
+    Event stands;
+    place_facts(view, settings, stands);
+    check(flees.number("chased", 0) == 1 && stands.number("chased", 0) == 0,
+          "place: chased is who gets away with the other behind him");
+}
+
 const npci_tests::Suite suite("comms", [] {
     shipped_tests();
     catalog_tests();
     truth_tests();
     order_tests();
+    reply_tests();
     voice_tests();
     arbiter_tests();
     bag_tests();
@@ -1355,5 +1455,6 @@ const npci_tests::Suite suite("comms", [] {
     radio_cut_tests();
     script_tests();
     voice_bank_tests();
+    scene_tests();
 });
 } // namespace

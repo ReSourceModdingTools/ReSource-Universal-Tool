@@ -67,7 +67,9 @@ void function Example( entity npc )
 
 void function OnSoldierSpoke( var event )
 {
-    printt( event.source, event.texts.of )
+    table data = expect table( event )
+    table texts = expect table( data.texts )
+    printt( data.source, texts.of )
 }
 ```
 
@@ -89,12 +91,15 @@ bool speaks = expect bool( NpcIntellect_Call( "comms.speaking", { soldier = capt
 ```
 
 Listen. The callback gets 1 table: `kind`, `time`, `numbers`, `texts` and, when the event has them, `source`,
-`subject`, `squad`, `position` and `priority`.
+`subject`, `squad`, `position` and `priority`. The game compiler cannot index a `var`, so type each table with
+`expect table` first, as the examples do.
 
 ```squirrel
 void function OnVoiced( var event )
 {
-    printt( event.source, event.texts.of, event.texts.result )
+    table data = expect table( event )
+    table texts = expect table( data.texts )
+    printt( data.source, texts.of, texts.result )
 }
 
 int id = NpcIntellect_Listen( "comm.voiced", OnVoiced )   // 1 kind
@@ -144,8 +149,10 @@ is also the way for a dropship or a spawn rack, because those functions wait:
 ```squirrel
 void function OnWanted( var event )
 {
-    if ( event.texts.task == "deliver.dropship" )
-        thread DeliverByDropship( expect vector( event.position ) )
+    table data = expect table( event )
+    table texts = expect table( data.texts )
+    if ( texts.task == "deliver.dropship" )
+        thread DeliverByDropship( expect vector( data.position ) )
 }
 
 NpcIntellect_Listen( "script.wanted", OnWanted )
@@ -184,7 +191,9 @@ For full control, take the tasks out of the file. Listen for the call and promis
 ```squirrel
 void function OnBackupRequest( var event )
 {
-    thread BringHelp( expect int( event.numbers.request ), expect vector( event.position ) )
+    table data = expect table( event )
+    table numbers = expect table( data.numbers )
+    thread BringHelp( expect int( numbers.request ), expect vector( data.position ) )
 }
 
 void function BringHelp( int request, vector where )
@@ -363,8 +372,10 @@ and `settings.changed`. This works on the machine that runs the server.
 ```squirrel
 void function OnTapHeard( var event )
 {
-    if ( event.subject == GetLocalClientPlayer() )
-        printt( event.texts.line )
+    table data = expect table( event )
+    table texts = expect table( data.texts )
+    if ( data.subject == GetLocalClientPlayer() )
+        printt( texts.line )
 }
 
 NpcIntellect_Listen( "tap.heard", OnTapHeard )
@@ -417,8 +428,17 @@ game as the source, the values are chosen and not tuned in the game.
 | `watchdog.json` | `aim_free_below`, `aim_reading_seconds` of a detector | when a soldier aims into the level |
 | `comms.json` | `/timing/death_cuts` | whoever dies stops talking at once |
 | `comms.json` | `/legibility/aware_shortens` | how much a player's awareness shortens the pause after a signal |
+| `comms.json` | `answers` of a type | the kinds it is a reply to: it waits until they are heard, then its `expires` begins |
 | `comms.json` | `cuts`, `cuts_who`, `cut_seconds` of a tap | when, whose and how long a radio is cut |
+| `comms.json` | `talks_over` of a type, `/timing/begin_gap` | who may speak while a mate speaks, and how soon after him |
+| `comms.json` | `/scene`, `/facts`, `/opponent_facts` | which newcomers a squad notices, and what is true of everybody |
+| `comms.json` | `/world/roof`, `/world/people` | what counts as a building and as a person |
 | `script-bridge.json` | `/tasks/backup.reinforcements`, `/tasks/backup.mechanized` | how help is dropped |
+| `script-bridge.json` | `/tasks/deploy.drone`, `/tasks/deploy.tick` | animations of a drone, weapon and slot of a tick |
+| `npc-tactics.json` | `/glue/deploys` | the machines soldiers send out: `task`, `rate`, `thrown`, `live`, `near`, `far`, |
+| | | `again_s` |
+| `npc-tactics.json` | `drone_rate`, `tick_rate`, `first_deploy_delay_s` of an aggression | how many in a minute and how soon |
+| `npc-tactics.json` | `deploy_scale` of a difficulty | changes all those rates, 0 turns them off |
 | `knowledge.json` | `/search` | `reach_time`, `look_interval`, `look_angle`, `look_chance`, `reveal_step` |
 | `knowledge.json` | `/prediction`, `/tactics`, `/relevance`, `/dangers` | what is learned of players and what matters |
 | `knowledge.json` | `/challenge`, `/persistence` | fair pressure and memory between levels, both off |
@@ -431,6 +451,8 @@ game as the source, the values are chosen and not tuned in the game.
 | `team.json` | `entries` of a backup type | which ways in of `world.json` it uses |
 | `member.json` | `/think_spread`, `/open_react_share`, `/relocate_spread` | timing of decisions and moves |
 | `member.json` | `/danger_says`, `/ready` | what is called out for a danger, and the answers kept ready |
+| `member.json` | `/move_says`, `/burst_says` | what he calls out when he moves or shoots |
+| `member.json` | `/game/condition_says`, `/game/schedule_says` | what he calls out when the game's part of him does it |
 | `member.json` | `/game` | `hold_steps`, `watch_s`, `suppress_radius`, `lane_half_width`, `reload_wait_s`, |
 | | | `reload_schedule` |
 | `actuation.json` | `/turn_schedule`, `/turn_degrees`, `/turn_retry_s` | turning to the place he watches |

@@ -3,14 +3,17 @@
 // button for taps and turns the events of the other modules into messages. Who says what is decided by bus_core.
 // Each place in the game that cannot be trusted switches off only the part that needs it.
 #include "../actuation/actuation_api.hpp"
+#include "../core/engine_class.hpp"
 #include "../core/module.hpp"
 #include "../knowledge/knowledge_api.hpp"
 #include "../plugin.hpp"
 #include "../script_bridge/script_bridge_api.hpp"
 #include "../squad/squad_api.hpp"
+#include "../world/world_api.hpp"
 #include "bus_core.hpp"
 #include "comms_api.hpp"
 #include "comms_entries.hpp"
+#include "scene_core.hpp"
 #include "voice_bank.hpp"
 #include "world_facts.hpp"
 
@@ -213,7 +216,9 @@ class CommsModule final : public Module, public CommsApi, public BusWorld
     void refresh(SquadId squad);
     void use_buttons(double now);
     void watch_soldiers(double now);
-    void watch_players(double now);
+    void watch_scene(double now);
+    static Handle talked_of(const Event& what);
+    void subject_facts(Event& what, Handle about) const;
     void cut_radios(double now);
     void squad_event(const Event& event);
     void watch_kinds(bool on);
@@ -244,7 +249,13 @@ class CommsModule final : public Module, public CommsApi, public BusWorld
     StartTaskFn start_task_ = nullptr;
 
     std::vector<Player> players_; // of this tick
-    std::map<Handle, bool> player_alive_;
+    EngineClasses classes_;
+    const Field* shield_ = nullptr;
+    SceneCore scene_;
+    std::vector<SceneThing> things_;  // found so far in this round
+    std::uint32_t slots_ = 0;         // of the game's entity list
+    std::uint32_t scene_slot_ = 0;    // the next one to look at
+    double scene_at_ = -1;
     std::map<Handle, std::int64_t> held_buttons_;
     std::map<Handle, Soldier> soldiers_;
     std::map<Handle, Playing> playing_;
@@ -323,6 +334,18 @@ bool CommsModule::load(Host& host)
         plugin::warn("comms: this game build does not tell where players look, so any direction counts");
 
     const Build& build = host.build();
+    if (!classes_.load(build))
+        plugin::warn("comms: the AI class cannot be read, nobody says what kind of machine he sees");
+    shield_ = build.field("npc.shield");
+    if (!shield_ || shield_->size != 4)
+    {
+        shield_ = nullptr;
+        plugin::warn("comms: the shield of a soldier cannot be read, nobody calls out his own");
+    }
+    if (std::int64_t bits = 0; build.value("handle.index_bits", bits) && bits > 0 && bits < 32)
+        slots_ = std::uint32_t{1} << bits;
+    else
+        plugin::warn("comms: the entities cannot be counted, nobody notices machines that arrive or decoys");
     buttons_ = build.field("player.buttons");
     if (!buttons_ || buttons_->size != 4 || !build.value("button.use", use_button_))
     {
@@ -478,7 +501,10 @@ void CommsModule::level_start(Host&)
     first_line_told_ = false;
     bus_->clear();
     players_.clear();
-    player_alive_.clear();
+    scene_.clear();
+    things_.clear();
+    scene_slot_ = 0;
+    scene_at_ = -1;
     held_buttons_.clear();
     soldiers_.clear();
     playing_.clear();
@@ -636,28 +662,58 @@ double CommsModule::delay_scale(Handle who) const
     return squads && squads->member(who, view) && view.traits.ack_speed > 0 ? view.traits.ack_speed : 1.0;
 }
 
+// Whom the words are about: the target of an order, else the subject.
+Handle CommsModule::talked_of(const Event& what)
+{
+    for (const auto& [name, value] : what.numbers)
+        if (name == "target")
+            return value > 0 && value < static_cast<double>(kNoHandle) ? static_cast<Handle>(value) : kNoHandle;
+    return what.subject;
+}
+
+void CommsModule::subject_facts(Event& what, Handle about) const
+{
+    const void* const speaker = what.source == kNoHandle ? nullptr : host_->entity(what.source);
+    const void* const other = about == kNoHandle ? nullptr : host_->entity(about);
+    if (other && speaker && read<int>(other, at_.team) != read<int>(speaker, at_.team))
+        world_.opponent_facts.fill(what);
+    // What he is can be seen. What they only believe of him comes after it, a player has no AI class.
+    if (const std::string kind = classes_.of(*host_, about); !kind.empty())
+        GivenFacts::fill_text(what, "subject_class", kind);
+    else if (const std::string believed(what.text("threat_class")); !believed.empty())
+        GivenFacts::fill_text(what, "subject_class", believed);
+    else if (is_player(about))
+        GivenFacts::fill_text(what, "subject_class", "player");
+    if (is_player(about) || world_.people.contains(std::string(what.text("subject_class"))))
+        GivenFacts::fill_number(what, "subject_human", 1.0);
+}
+
 void CommsModule::add_facts(Event& what) const
 {
     SpeakerView view;
+    const Handle about = talked_of(what);
     const bool known_place = place_of(what.source, view.here);
-    if (what.has_position)
+    // The place of an order is where they go, not where its target is.
+    const bool his_place = what.has_position && about == what.subject && what.number("target", -1) < 0;
+    if (his_place)
     {
         view.there = what.position;
         view.has_place = known_place;
     }
     if (const Actuation* const bodies = service_of<Actuation>(*host_, "actuation"))
         if (BodyFacts body; bodies->body(what.source, body))
+        {
             view.aim = body.aim;
+            view.own_velocity = body.velocity;
+        }
 
-    if (is_player(what.subject))
-        GivenFacts::fill_number(what, "subject_human", 1.0);
     Contact contact;
     const Knowledge* const knowledge = service_of<Knowledge>(*host_, "knowledge");
-    if (knowledge && what.subject != kNoHandle && (knowledge->contact_of_member(what.source, what.subject, contact) ||
-                                                   knowledge->contact_of_squad(what.squad, what.subject, contact)))
+    if (knowledge && about != kNoHandle && (knowledge->contact_of_member(what.source, about, contact) ||
+                                            knowledge->contact_of_squad(what.squad, about, contact)))
     {
         // What he believes, never where the opponent really is.
-        if (!what.has_position)
+        if (!his_place)
         {
             view.there = contact.position;
             view.has_place = known_place;
@@ -667,18 +723,22 @@ void CommsModule::add_facts(Event& what) const
         GivenFacts::fill_number(what, "visible", contact.visible ? 1.0 : 0.0);
         if (!contact.threat_class.empty())
             GivenFacts::fill_text(what, "threat_class", contact.threat_class);
+        const ResourceEstimate has = knowledge->resources(what.squad, about);
+        GivenFacts::fill_number(what, "target_hurt", has.hurt);
+        GivenFacts::fill_number(what, "target_reloading", has.reloading);
     }
-    if (const std::string kind(what.text("threat_class")); !kind.empty())
-        GivenFacts::fill_text(what, "subject_class", kind);
-    else if (is_player(what.subject))
-        GivenFacts::fill_text(what, "subject_class", "player");
-    else if (const SquadService* const known = service_of<SquadService>(*host_, "squad"))
+    subject_facts(what, about);
+    WorldApi* const ground = service_of<WorldApi>(*host_, "world");
+    if (ground && what.has_position && !his_place && world_.roof > 0)
     {
-        // One of their own is no contact, but everybody sees whether he is a machine.
-        MemberView friendly;
-        if (what.subject != kNoHandle && known->member(what.subject, friendly) && friendly.traits.mechanical)
-            GivenFacts::fill_text(what, "subject_class", "mechanical");
+        // From just above the floor up to where the ceiling of a room is.
+        const Vec3 floor = what.position + Vec3{0, 0, ground->body().step};
+        if (!ground->sees(floor, what.position + Vec3{0, 0, static_cast<float>(world_.roof)}))
+            GivenFacts::fill_text(what, "surroundings", "building"); // "place" of an order is a row of the plans
     }
+    if (ground && what.number("own_throw", 0) > 0)
+        if (const std::string kind = ground->grenade_of(what.source); !kind.empty())
+            GivenFacts::fill_text(what, "grenade_kind", kind);
     if (const std::string by(what.text("by")); !by.empty())
         GivenFacts::fill_text(what, "sense", by);
     place_facts(view, world_, what);
@@ -1046,42 +1106,70 @@ void CommsModule::cut_radios(double now_time)
             knowledge->set_comms(who, works);
 }
 
-// Somebody of the squad who saw a player fall says so.
-void CommsModule::watch_players(double now_time)
+// The entities of the game are looked through piece by piece, so the whole list costs no frame anything. At its end the
+// squads look at what was found.
+void CommsModule::watch_scene(double now_time)
 {
-    const Knowledge* const knowledge = service_of<Knowledge>(*host_, "knowledge");
-    for (const Player& player : players_)
+    if (!(world_.scene.look > 0) || slots_ == 0)
+        return;
+    const double passed = scene_at_ < 0 || now_time < scene_at_ ? 0 : now_time - scene_at_;
+    scene_at_ = now_time;
+    const auto piece = static_cast<std::uint32_t>(std::min(1.0, passed / world_.scene.look) * slots_) + 1;
+    const std::uint32_t end = std::min(slots_, scene_slot_ + piece);
+    const auto* const base = reinterpret_cast<const unsigned char*>(host_->image().base);
+    for (; scene_slot_ < end; ++scene_slot_)
     {
-        const auto known = player_alive_.find(player.who);
-        const bool fell = known != player_alive_.end() && known->second && !player.alive;
-        player_alive_[player.who] = player.alive;
-        if (!fell || !knowledge)
+        const std::size_t entry = at_.entity_list + static_cast<std::size_t>(scene_slot_) * at_.stride;
+        const void* const entity = read<void*>(base + entry, at_.slot);
+        if (!entity)
             continue;
-        Handle witness = kNoHandle;
-        double best = world_.witness_distance;
-        for (const auto& row : soldiers_)
+        SceneThing thing;
+        thing.who = read<Handle>(entity, at_.handle);
+        if (is_player(thing.who))
+            continue;
+        if (host_->npc(thing.who))
         {
-            const void* const entity = living(row.first);
-            if (!entity || read<int>(entity, at_.team) == player.team)
+            thing.kind = classes_.of(*host_, thing.who);
+            if (world_.people.contains(thing.kind) || !living(thing.who))
                 continue;
-            const double away = static_cast<double>(distance(read<Vec3>(entity, at_.origin), player.origin));
-            Contact contact;
-            if (away > best || !knowledge->contact_of_member(row.first, player.who, contact) ||
-                contact.last_seen < 0 || now_time - contact.last_seen > world_.witness_seconds)
-                continue;
-            best = away;
-            witness = row.first;
         }
-        if (witness == kNoHandle)
+        else if (world_.decoys.contains(classes_.native(host_->image(), entity)))
+            thing.decoy = true;
+        else
             continue;
-        Event down;
-        down.kind = "status.target_down";
-        down.source = witness;
-        down.subject = player.who;
-        down.squad = squad_of(witness);
-        down.at(player.origin);
-        host_->kernel().publish(std::move(down));
+        thing.team = read<int>(entity, at_.team);
+        thing.position = read<Vec3>(entity, at_.origin);
+        things_.push_back(std::move(thing));
     }
+    if (scene_slot_ < slots_)
+        return;
+    scene_slot_ = 0;
+    std::vector<SceneMan> men;
+    for (const auto& [who, soldier] : soldiers_)
+    {
+        const void* const entity = living(who);
+        if (!entity)
+            continue;
+        SceneMan man;
+        man.who = who;
+        man.squad = squad_of(who);
+        man.team = read<int>(entity, at_.team);
+        man.position = read<Vec3>(entity, at_.origin);
+        man.shield = shield_ ? read<int>(entity, shield_->at) : 0;
+        men.push_back(man);
+    }
+    scene_.settings = world_.scene;
+    WorldApi* const ground = service_of<WorldApi>(*host_, "world");
+    const Actuation* const bodies = service_of<Actuation>(*host_, "actuation");
+    std::vector<Event> news = scene_.look(things_, men, now_time, [&](Handle who, const Vec3& place) {
+        BodyFacts body;
+        if (!ground || !bodies || !bodies->body(who, body))
+            return false;
+        return ground->sees(body.eye, place + Vec3{0, 0, body.eye.z - body.origin.z});
+    });
+    things_.clear();
+    for (Event& event : news)
+        host_->kernel().publish(std::move(event));
 }
 
 void CommsModule::tick(Host& host, double now_time)
@@ -1090,7 +1178,7 @@ void CommsModule::tick(Host& host, double now_time)
         return;
     players_ = find_players();
     watch_soldiers(now_time);
-    watch_players(now_time);
+    watch_scene(now_time);
     // Once per catalog and level, when somebody plays: by then the game knows its sounds. A line without a sound
     // in this game is never chosen, so this number says how much of the catalog can be heard.
     if (!sounds_counted_ && !players_.empty() && !catalog_events_.empty())

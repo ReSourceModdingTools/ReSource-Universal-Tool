@@ -4,9 +4,11 @@
 
 #include <cstdint>
 #include <map>
+#include <set>
 #include <string>
 
 #include "facts.hpp"
+#include "scene_core.hpp"
 
 namespace npci
 {
@@ -21,9 +23,12 @@ struct CommsWorldSettings
     double height = 0;              // units
     double moving_speed = 0;        // units per second
     double fast_speed = 0;
-    double witness_distance = 0;    // units
-    double witness_seconds = 0;     // how fresh his last look must be to have seen somebody fall
+    double roof = 0;                // units above a place: a ceiling this near makes it a building
+    std::set<std::string> people;   // AI classes that are a person to them
     GivenFacts facts;               // true of every speaker
+    GivenFacts opponent_facts;      // true of everybody of another team
+    SceneSettings scene;
+    std::set<std::string> decoys;   // C++ classes of what only looks like an opponent
     bool leaders_carry = true;      // a radio
     std::string radio_suffix;
     std::string object_key;         // key of a comms object that names its squad
@@ -39,12 +44,13 @@ struct SpeakerView
     Vec3 here;
     Vec3 aim;
     Vec3 there;
-    Vec3 velocity;
+    Vec3 velocity;     // of the other
+    Vec3 own_velocity;
     bool has_place = false;
     bool has_velocity = false;
 };
 
-// distance_m, bearing, bearing_height, target_moving and target_fast. Only what the event does not say itself.
+// distance_m, bearing, bearing_height, target_moving, target_fast and chased. Only what the event does not say itself.
 void place_facts(const SpeakerView& view, const CommsWorldSettings& settings, Event& event);
 
 // "ahead", "behind" or "side" of a direction, by the flat angle to `aim`. Empty when it cannot be told.

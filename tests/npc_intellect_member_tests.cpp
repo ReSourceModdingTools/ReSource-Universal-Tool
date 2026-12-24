@@ -676,6 +676,50 @@ void choice_tests()
         check(wait > 0 && scene.planner.spot().id == 2 && scene.planner.intention().goal_kind == "relocate",
               "cover that is shot to pieces is left, after a reaction time");
         check(scene.heard("taking_fire") && scene.clean(), "he says so and breaks no rule");
+        check(scene.heard("status.taking_cover") && !scene.heard("status.moving"),
+              "he calls out why he goes, not only that he does");
+    }
+    {
+        Scene scene;
+        scene.world.places = {cover_at(1, 0)};
+        scene.run(1);
+        scene.facts.target = kOpponent;
+        scene.facts.bursts = 1;
+        scene.step();
+        const bool one = scene.heard("status.engaging") || scene.heard("status.suppressing");
+        const auto told = std::find_if(scene.news.begin(), scene.news.end(), [](const MemberNews& at) {
+            return at.kind == "status.engaging" || at.kind == "status.suppressing";
+        });
+        check(one && told->subject == kOpponent, "he calls out whom he shoots at");
+        scene.facts.began = {"status.reloading"};
+        scene.step();
+        scene.facts.began.clear();
+        check(scene.heard("status.reloading"), "he calls out what the game's part of him begins");
+        scene.facts.lane_blocked = true;
+        scene.step();
+        check(scene.heard("status.no_shot"), "he calls out that a friend is in his line of fire");
+    }
+    for (const char* const grenade : {"arc", "frag"})
+    {
+        Scene scene;
+        scene.world.places = {cover_at(1, 0)};
+        scene.run(1);
+        DangerFact danger;
+        danger.id = 9;
+        danger.kind = "grenade";
+        danger.grenade = grenade;
+        danger.position = scene.facts.position;
+        danger.radius = 300;
+        danger.seconds_left = kStep;
+        scene.facts.dangers = {danger};
+        scene.step();
+        const auto told = std::find_if(scene.news.begin(), scene.news.end(),
+                                       [&](const MemberNews& at) { return at.grenade == grenade; });
+        check(told != scene.news.end() && told->kind.starts_with("warning."), "he warns of the grenade by its kind");
+        scene.facts.dangers.clear();
+        scene.step();
+        check(scene.heard("status.blinded") == (std::string_view(grenade) == "arc"),
+              "only the arc grenade that went off beside him blinds him");
     }
     {
         Scene scene;

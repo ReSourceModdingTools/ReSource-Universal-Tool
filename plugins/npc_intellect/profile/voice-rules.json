@@ -155,7 +155,7 @@
     {"words": ["electric smoke", "deploying smoke"], "claim": {"fact": "grenade_kind", "is": ["electric_smoke"]}},
     {"words": ["arc grenade", "equipment's fried", "i'm blind"], "claim": {"fact": "grenade_kind", "is": ["arc"]}},
     {"words": ["grav grenade", "gravity grenade"], "claim": {"fact": "grenade_kind", "is": ["gravity"]}},
-    {"words": ["building"], "claim": {"fact": "place", "is": ["building"]}},
+    {"words": ["building"], "claim": {"fact": "surroundings", "is": ["building"]}},
     {"words": ["man down", "soldier down", "friendly down", "casualties", "casualty", "lost a soldier", "friendlies down", "wiping us out", "tearing us apart", "one by one", "getting destroyed"], "claim": {"fact": "losses", "min": 1}},
     {"words": ["multiple casualties", "multiple friendlies", "heavy casualties", "wiping us out", "tearing us apart", "one by one", "dropping fast", "getting destroyed", "kill run"], "claim": {"fact": "losses", "min": 2}},
     {"words": ["three friendlies"], "claim": {"fact": "losses", "min": 3, "max": 3}},

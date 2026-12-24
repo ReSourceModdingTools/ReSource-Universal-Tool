@@ -1,6 +1,7 @@
 #include "bus_core.hpp"
 
 #include <algorithm>
+#include <optional>
 #include <cmath>
 #include <functional>
 #include <iterator>
@@ -33,8 +34,9 @@ bool read_type(const Json& types, const std::string& kind, std::vector<std::stri
     chain.push_back(kind);
     report_unknown_keys(*row,
                         {"like", "priority", "expires", "own_seconds", "squad_seconds", "all_seconds", "reaction",
-                         "salience", "net", "obeyed", "cuts_in", "gesture", "instead", "needs", "answer",
-                         "answer_chance", "answer_voices", "no_answer", "facts", "topic", "line_seconds"},
+                         "salience", "net", "obeyed", "cuts_in", "talks_over", "gesture", "instead", "needs", "answer",
+                         "answer_chance", "answer_voices", "no_answer", "answers", "facts", "topic",
+                         "line_seconds"},
                         where, problems);
     std::string like;
     if (text(*row, "like", like) && !read_type(types, like, chain, out, problems))
@@ -54,10 +56,12 @@ bool read_type(const Json& types, const std::string& kind, std::vector<std::stri
     flag(*row, "net", out.net);
     flag(*row, "obeyed", out.obeyed);
     flag(*row, "cuts_in", out.cuts_in);
+    flag(*row, "talks_over", out.talks_over);
     text(*row, "gesture", out.gesture);
     text(*row, "topic", out.topic);
     text(*row, "answer", out.answer);
     text(*row, "no_answer", out.no_answer);
+    text(*row, "answers", out.answers);
     if (member(*row, "instead"))
         out.instead = texts(*row, "instead");
     if (member(*row, "needs"))
@@ -121,7 +125,8 @@ bool read_bus(const Json& document, BusSettings& out, Problems& problems)
     {
         report_unknown_keys(
             *timing,
-            {"heard_share", "silent_seconds", "gesture_seconds", "gap", "answer_gap", "death_cuts", "line_seconds"},
+            {"heard_share", "silent_seconds", "gesture_seconds", "gap", "begin_gap", "answer_gap", "death_cuts",
+             "line_seconds"},
             "timing", problems);
         read_number(*timing, "line_seconds", 0, false, settings.line_seconds, "timing", problems);
         flag(*timing, "death_cuts", settings.death_cuts);
@@ -129,6 +134,7 @@ bool read_bus(const Json& document, BusSettings& out, Problems& problems)
         read_number(*timing, "silent_seconds", 0, true, settings.silent_seconds, "timing", problems);
         read_number(*timing, "gesture_seconds", 0, true, settings.gesture_seconds, "timing", problems);
         read_span(*timing, "gap", true, settings.gap, "timing", problems);
+        read_span(*timing, "begin_gap", true, settings.begin_gap, "timing", problems);
         read_span(*timing, "answer_gap", true, settings.answer_gap, "timing", problems);
     }
     else
@@ -147,6 +153,11 @@ bool read_bus(const Json& document, BusSettings& out, Problems& problems)
                 settings.types.emplace(kind, std::move(row));
         }
         for (const auto& [kind, row] : settings.types)
+        {
+            if (!row.answers.empty() &&
+                std::none_of(settings.types.begin(), settings.types.end(),
+                             [&](const auto& other) { return kind_matches(other.first, row.answers); }))
+                problems.push_back("type " + kind + ": there is no type " + row.answers);
             for (const std::string* const named : {&row.answer, &row.no_answer})
             {
                 if (named->empty())
@@ -157,6 +168,7 @@ bool read_bus(const Json& document, BusSettings& out, Problems& problems)
                 else if (!found->second.answer.empty())
                     problems.push_back("type " + kind + ": " + *named + " is answered itself, that would never end");
             }
+        }
     }
     else
         problems.push_back("types is missing or not an object");
@@ -265,10 +277,31 @@ CommId Bus::add(BusWorld& world, CommRequest request, double now, double delay, 
     message.id = next_++;
     message.type = row->kind;
     message.priority = request.priority < 0 ? row->priority : request.priority;
-    const double wait = request.expires_in < 0 ? row->expires : request.expires_in;
+    if (request.answers == 0)
+        request.answers = answered(*row, request.what);
+    message.wait = request.expires_in < 0 ? row->expires : request.expires_in;
     message.not_before = now + delay;
-    message.expires = wait > 0 ? message.not_before + wait : 0;
+    message.expires = message.wait > 0 ? message.not_before + message.wait : 0;
     message.nod = nod;
+    // He says what he already wants to say once, with what is true by then. An order goes its own way: somebody
+    // waits for exactly that 1.
+    if (!nod && !row->obeyed)
+        for (Message& old : waiting_)
+        {
+            if (old.nod || old.request.what.kind != request.what.kind ||
+                old.request.what.source != request.what.source || old.request.what.subject != request.what.subject ||
+                old.request.addressees != request.addressees)
+                continue;
+            const double news = std::max(old.request.what.number("news", 1), request.what.number("news", 1));
+            if (on_its_way(old.request.answers))
+                request.answers = old.request.answers;
+            request.what.set("news", news);
+            old.request = std::move(request);
+            old.priority = std::max(old.priority, message.priority);
+            old.wait = message.wait;
+            old.expires = message.expires;
+            return old.id;
+        }
     message.request = std::move(request);
     waiting_.push_back(std::move(message));
     return waiting_.back().id;
@@ -284,9 +317,21 @@ CommId Bus::hear(BusWorld& world, const Event& event, double now)
     // The bus does not answer itself.
     if (!settings_.enabled || kind_matches(event.kind, "comm."))
         return 0;
+    // Rows may ask for what the event itself does not say, such as from which side somebody comes.
+    std::optional<Event> full;
+    const auto fits = [&](const ListenRow& row) {
+        if (holds(row.when, event))
+            return true;
+        if (!full)
+        {
+            full = event;
+            world.add_facts(*full);
+        }
+        return holds(row.when, *full);
+    };
     for (const ListenRow& row : settings_.listens)
     {
-        if (!kind_matches(event.kind, row.event) || !holds(row.when, event))
+        if (!kind_matches(event.kind, row.event) || !fits(row))
             continue;
         const Handle speaker = world.speaker(row.speaker, event);
         if (speaker == kNoHandle)
@@ -360,6 +405,8 @@ Event Bus::report(const char* kind, const Message& message) const
     event.has_position = what.has_position;
     event.set("id", static_cast<double>(message.id));
     event.set("of", std::string_view(what.kind));
+    if (message.request.answers != 0)
+        event.set("answers", static_cast<double>(message.request.answers));
     return event;
 }
 
@@ -368,6 +415,69 @@ void Bus::lose(const Message& message, const char* reason)
     Event event = report("comm.lost", message);
     event.set("reason", std::string_view(reason));
     kernel_.publish(std::move(event));
+}
+
+CommId Bus::answered(const CommType& row, const Event& reply) const
+{
+    if (row.answers.empty() || reply.subject == kNoHandle)
+        return 0;
+    CommId found = 0;
+    for (const std::vector<Message>* const list : {&spoken_, &waiting_})
+        for (const Message& message : *list)
+        {
+            const Event& what = message.request.what;
+            if (what.source != reply.subject || !kind_matches(what.kind, row.answers))
+                continue;
+            // 1 message can stand for several orders: `id` is the first of them, `count` how many follow each other.
+            if (const double first = what.number("id"), his = reply.number("id");
+                first > 0 && his > 0 && (his < first || his >= first + what.number("count", 1)))
+                continue;
+            found = std::max(found, message.id);
+        }
+    return found;
+}
+
+bool Bus::on_its_way(CommId id) const
+{
+    const auto is = [id](const Message& message) { return message.id == id; };
+    return id != 0 && (std::any_of(spoken_.begin(), spoken_.end(), is) ||
+                       std::any_of(waiting_.begin(), waiting_.end(), is));
+}
+
+void Bus::heard(const Message& message, double now)
+{
+    for (Message& reply : waiting_)
+    {
+        if (reply.request.answers != message.id)
+            continue;
+        const NumberPair& gap = settings_.answer_gap;
+        reply.not_before = std::max(
+            reply.not_before, now + kernel_.stream("comms.answer", net_of(message)).range(gap.low, gap.high));
+        reply.expires = reply.wait > 0 ? reply.not_before + reply.wait : 0;
+    }
+}
+
+const char* Bus::silent_because(const CommType& row, const Event& what, double now) const
+{
+    if (what.number("news", 1) <= 0)
+        return "nothing new";
+    return said_recently(row, what, what.kind, now) ? "said too recently" : nullptr;
+}
+
+bool Bus::has_turn(const Message& message, double now) const
+{
+    const CommType* const row = type(message.type);
+    if (message.nod || !row || silent_because(*row, message.request.what, now))
+        return true;
+    if (speaking(message.request.what.source, now))
+        return false;
+    if (row->cuts_in)
+        return true;
+    const auto taken = [&](const auto& times) {
+        const auto known = times.find(net_of(message));
+        return known != times.end() && now < known->second;
+    };
+    return !taken(begins_) && (row->talks_over || !taken(nets_));
 }
 
 void Bus::begin(BusWorld& world, Message message, double now)
@@ -390,14 +500,9 @@ void Bus::begin(BusWorld& world, Message message, double now)
         reason = "it is not true";
         may_show = false;
     }
-    else if (what.number("news", 1) <= 0)
+    else if (const char* const silent = silent_because(row, what, now))
     {
-        reason = "nothing new";
-        may_show = false;
-    }
-    else if (said_recently(row, what, what.kind, now))
-    {
-        reason = "said too recently";
+        reason = silent;
         may_show = false;
     }
     if (!may_show && !row.obeyed && !message.nod)
@@ -429,8 +534,8 @@ void Bus::begin(BusWorld& world, Message message, double now)
                 kinds.end());
     CommResult result = CommResult::dropped;
     double duration = settings_.silent_seconds;
-    // A report nobody has a line or a sign for takes no time on the net.
-    bool uses_net = row.obeyed;
+    // Only a voice takes time on the net. A sign keeps the man busy who gives it, silence keeps nobody.
+    bool speaks = false;
     Signal signal;
     if (may_show)
     {
@@ -460,7 +565,7 @@ void Bus::begin(BusWorld& world, Message message, double now)
         intent.has_line = choice.take != nullptr;
         intent.gesture = row.gesture;
         signal = legibility.choose(intent, now);
-        uses_net = uses_net || choice.take || !signal.gesture.empty();
+        speaks = choice.take && signal.voice;
         if (choice.take && !signal.voice)
             reason = signal.reason;
         if (choice.take && signal.voice)
@@ -526,10 +631,13 @@ void Bus::begin(BusWorld& world, Message message, double now)
                 shown.at(place);
             kernel_.publish(std::move(shown));
         }
-        if (uses_net)
-        {
+        if (speaks || !signal.gesture.empty())
             busy_[what.source] = now + duration;
-            nets_[net_of(message)] = now + duration + random.range(settings_.gap.low, settings_.gap.high);
+        if (speaks)
+        {
+            begins_[net_of(message)] = now + random.range(settings_.begin_gap.low, settings_.begin_gap.high);
+            if (!row.talks_over)
+                nets_[net_of(message)] = now + duration + random.range(settings_.gap.low, settings_.gap.high);
         }
     }
     message.heard_at = now + duration * settings_.heard_share + signal.pause;
@@ -625,19 +733,25 @@ void Bus::update(BusWorld& world, double now)
         {
             lose(spoken_[i], "the speaker died");
             nets_.erase(net_of(spoken_[i]));
+            begins_.erase(net_of(spoken_[i]));
         }
         else
             arrived.push_back(std::move(spoken_[i]));
         spoken_.erase(spoken_.begin() + static_cast<std::ptrdiff_t>(i));
     }
     for (const Message& message : arrived)
+    {
+        heard(message, now);
         arrive(world, message, now);
+    }
 
     for (std::size_t i = 0; i < waiting_.size();)
     {
         const Message& message = waiting_[i];
         const char* const reason = !world.alive(message.request.what.source)          ? "the speaker died"
-                                   : message.expires > 0 && now > message.expires ? "it waited too long"
+                                   : message.expires > 0 && now > message.expires &&
+                                           !on_its_way(message.request.answers)
+                                       ? "it waited too long"
                                                                                       : nullptr;
         if (!reason)
         {
@@ -655,16 +769,9 @@ void Bus::update(BusWorld& world, double now)
         for (std::size_t i = 0; i < waiting_.size(); ++i)
         {
             const Message& message = waiting_[i];
-            if (now < message.not_before)
+            // Nobody answers what is still being said.
+            if (now < message.not_before || on_its_way(message.request.answers) || !has_turn(message, now))
                 continue;
-            if (!message.nod)
-            {
-                const CommType* const row = type(message.type);
-                const auto net = nets_.find(net_of(message));
-                if (speaking(message.request.what.source, now) ||
-                    (net != nets_.end() && now < net->second && !(row && row->cuts_in)))
-                    continue;
-            }
             if (best == waiting_.size() || message.priority > waiting_[best].priority)
                 best = i;
         }
@@ -755,6 +862,7 @@ void Bus::merged(SquadId from, SquadId into)
 void Bus::squad_ended(SquadId squad)
 {
     nets_.erase(squad);
+    begins_.erase(squad);
     director.squad_ended(squad);
     legibility.squad_ended(squad);
     for (auto* const times : {&said_, &lines_})
@@ -769,6 +877,7 @@ void Bus::clear()
     busy_.clear();
     sounds_.clear();
     nets_.clear();
+    begins_.clear();
     said_.clear();
     lines_.clear();
     director.clear();
@@ -781,6 +890,7 @@ void Bus::forget(Handle who)
     busy_.erase(who);
     sounds_.erase(who);
     nets_.erase(soldier_key(who));
+    begins_.erase(soldier_key(who));
     director.forget(who);
     legibility.forget(who);
     taps.forget(who);

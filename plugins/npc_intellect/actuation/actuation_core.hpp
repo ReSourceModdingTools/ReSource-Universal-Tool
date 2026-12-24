@@ -86,7 +86,8 @@ class EngineHands
     // Where he walks on his patrol. Fills everything but now, relaxed and playing.
     virtual bool corner(Handle npc, CornerTurn::Input& out) const = 0;
 
-    virtual bool aim_throw(Handle npc, const Vec3* at, std::string& error) = 0;
+    // `weapon`: thrown this once instead of his own grenade, kNoHandle for his own.
+    virtual bool aim_throw(Handle npc, const Vec3* at, Handle weapon, std::string& error) = 0;
     virtual bool set_enemy(Handle npc, Handle target, std::string& error) = 0;
 
     // The highest value, and the present one is filled up to it.
@@ -318,7 +319,7 @@ class ActuationCore final : public Actuation
     bool lower_weapon(Handle npc, bool on) override;
     bool salute(Handle npc, Handle player) override;
     bool guard_post(Handle npc, bool on) override;
-    bool throw_grenade(Handle npc, const Vec3* at) override;
+    bool throw_grenade(Handle npc, const Vec3* at, Handle weapon = kNoHandle) override;
     bool melee(Handle npc, Handle target) override;
     bool look_at(Handle npc, const Vec3* at, double seconds, bool turn) override;
     bool choose_enemy(Handle npc, Handle target) override;

@@ -94,6 +94,7 @@ struct DangerRow
     std::string kind;
     std::vector<std::string> weapons;
     std::string projectile; // a row of `projectiles`, empty: its flight is not known
+    std::string grenade;    // what a soldier calls such a grenade: frag, arc, ... Empty: he has no word for it
     float damage = 0;       // at the centre, the game does not say
     bool lasting = false, blocks_sight = false;
 };

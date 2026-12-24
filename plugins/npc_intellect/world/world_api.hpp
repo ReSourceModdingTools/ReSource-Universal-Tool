@@ -201,6 +201,16 @@ class WorldApi
     virtual const spatial::Projectile* projectile(const std::string& id) const = 0;
     // The row for ThrowWish::projectile that fits the grenade weapon of this NPC. Empty: not known.
     virtual std::string thrown_by(Handle npc) const = 0;
+    // What soldiers call the grenade this NPC carries, and the one a danger of dangers() comes from: "frag", "arc", ...
+    // Empty: it is none, or world.json has no word for it.
+    virtual std::string grenade_of(Handle) const
+    {
+        return {};
+    }
+    virtual std::string grenade_at(const std::string& /*danger*/) const
+    {
+        return {};
+    }
     // Where a flying thing will go off.
     virtual spatial::Prediction predict(const Vec3& position, const Vec3& velocity, const std::string& projectile,
                                         float fuse_left, Handle ignore) = 0;

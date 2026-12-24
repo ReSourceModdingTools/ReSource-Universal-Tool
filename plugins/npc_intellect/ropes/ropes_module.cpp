@@ -130,6 +130,7 @@ class RopesModule final : public Module, public RopeWorld
     bool go(Handle who, const Vec3& at, double seconds) override
     {
         MemberOrder order;
+        order.by = "ropes";
         order.kind = kGoTo;
         order.goal = at;
         order.has_goal = true;
@@ -141,7 +142,7 @@ class RopesModule final : public Module, public RopeWorld
 
     void stop_going(Handle who) override
     {
-        members_->cancel_order(who);
+        members_->cancel_order(who, "ropes");
     }
 
     void own(Handle who, double until) override

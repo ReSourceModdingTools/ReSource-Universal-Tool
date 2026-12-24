@@ -24,6 +24,9 @@
 
 #include <windows.h>
 
+#include <detours.h>
+#include <psapi.h>
+
 namespace npci
 {
 namespace
@@ -125,7 +128,10 @@ class DebuggerModule final : public Module
         if (host_)
             host_->kernel().tracer(nullptr);
         if (watching_faults_)
+        {
             RemoveVectoredExceptionHandler(watching_faults_);
+            watch_ends(false);
+        }
         watching_faults_ = nullptr;
         flush();
         write_report();
@@ -201,6 +207,7 @@ class DebuggerModule final : public Module
         {
             reported_ = now;
             write_report();
+            put_memory(now);
         }
     }
 
@@ -796,7 +803,11 @@ class DebuggerModule final : public Module
             plugin::warn("debugger: %s cannot be written", folder.c_str());
             return;
         }
-        watching_faults_ = AddVectoredExceptionHandler(0, &on_fault);
+        watching_faults_ = AddVectoredExceptionHandler(1, &on_fault);
+        // First of all handlers: another one may end the game. The rest of the stack is for a row about its overflow.
+        unsigned long kept = 0x10000;
+        SetThreadStackGuarantee(&kept);
+        watch_ends(true);
         plugin::log("debugger: records to %s/%s.jsonl", folder.c_str(), stamp_.c_str());
     }
 
@@ -822,6 +833,59 @@ class DebuggerModule final : public Module
                 plugin::log("debugger: %s", finding.c_str());
     }
 
+    // A game that runs out of memory ends without a word.
+    void put_memory(double now) const
+    {
+        MEMORYSTATUSEX system{};
+        system.dwLength = sizeof(system);
+        PROCESS_MEMORY_COUNTERS own{};
+        if (!open_ || !GlobalMemoryStatusEx(&system) || !K32GetProcessMemoryInfo(GetCurrentProcess(), &own, sizeof(own)))
+            return;
+        const auto mb = [](std::uint64_t bytes) { return static_cast<unsigned long long>(bytes >> 20); };
+        char text[200];
+        std::snprintf(text, sizeof(text),
+                      "{\"t\":%.2f,\"k\":\"memory\",\"game_mb\":%llu,\"free_mb\":%llu,\"free_with_page_file_mb\":%llu}\n",
+                      now, mb(own.PagefileUsage), mb(system.ullAvailPhys), mb(system.ullAvailPageFile));
+        put(text);
+    }
+
+    // Who ends the game, for the case that no error came before it.
+    void put_end(const char* how, unsigned int code) const
+    {
+        void* frames[48];
+        const unsigned short got = RtlCaptureStackBackTrace(1, 48, frames, nullptr);
+        std::string text = std::string("{\"k\":\"end\",\"how\":\"") + how + "\",\"code\":" + std::to_string(code) +
+                           ",\"by\":\"" + std::string(acting()) + "\",\"callers\":\"";
+        for (unsigned short i = 0; i < got; ++i)
+            text += (i ? " " : "") + place_text(frames[i]);
+        put(text + "\"}\n");
+    }
+    static int __stdcall on_terminate(void* process, unsigned int code)
+    {
+        if (g_debugger && GetProcessId(process) == GetCurrentProcessId())
+            g_debugger->put_end("TerminateProcess", code);
+        return terminate_(process, code);
+    }
+    static void __stdcall on_exit(unsigned int code)
+    {
+        if (g_debugger)
+            g_debugger->put_end("ExitProcess", code);
+        exit_(code);
+    }
+    static void watch_ends(bool on)
+    {
+        if (DetourTransactionBegin() != NO_ERROR)
+            return;
+        DetourUpdateThread(GetCurrentThread());
+        const auto change = [on](void** original, void* replacement) {
+            return on ? DetourAttach(original, replacement) : DetourDetach(original, replacement);
+        };
+        change(reinterpret_cast<void**>(&terminate_), reinterpret_cast<void*>(&on_terminate));
+        change(reinterpret_cast<void**>(&exit_), reinterpret_cast<void*>(&on_exit));
+        if (DetourTransactionCommit() != NO_ERROR)
+            plugin::warn("debugger: the end of the game cannot be watched");
+    }
+
     void write_report() const
     {
         if (!open_)
@@ -843,25 +907,31 @@ class DebuggerModule final : public Module
     {
         DebuggerModule* const self = g_debugger;
         const unsigned long code = fault->ExceptionRecord->ExceptionCode;
-        const bool deadly = code == EXCEPTION_ACCESS_VIOLATION || code == EXCEPTION_ILLEGAL_INSTRUCTION ||
-                            code == EXCEPTION_INT_DIVIDE_BY_ZERO || code == EXCEPTION_PRIV_INSTRUCTION;
+        // Every error of the system, and what C++ throws. Not the notes programs send to a debugger.
+        constexpr unsigned long kThrown = 0xE06D7363;
+        const bool deadly = (code & 0xF0000000) == 0xC0000000 || code == kThrown;
         static thread_local bool busy = false;
         if (!self || !deadly || busy)
             return EXCEPTION_CONTINUE_SEARCH;
-        // The same place again and again is 1 row.
-        static std::atomic<const void*> last{nullptr};
-        const void* const at = fault->ExceptionRecord->ExceptionAddress;
-        if (last.exchange(at) == at)
-            return EXCEPTION_CONTINUE_SEARCH;
         busy = true;
-        if (self->own_.try_lock())
+        // The same error by the same way again and again is 1 row. What is thrown always comes from 1 address.
+        const void* const at = fault->ExceptionRecord->ExceptionAddress;
+        void* frames[48];
+        unsigned long way = 0;
+        const unsigned short got = RtlCaptureStackBackTrace(0, 48, frames, &way);
+        static std::atomic<std::uint64_t> last{0};
+        const std::uint64_t same = (static_cast<std::uint64_t>(code) << 32 | way) ^ reinterpret_cast<std::uintptr_t>(at);
+        if (last.exchange(same) != same)
         {
-            void* frames[48];
-            const unsigned short got = RtlCaptureStackBackTrace(0, 48, frames, nullptr);
+            // Without the lock another thread is at the rows: then this one goes alone.
+            const bool held = self->own_.try_lock();
             std::string text;
-            for (const std::string& row : self->core_.rows())
-                (text += row) += '\n';
-            self->core_.rows().clear();
+            if (held)
+            {
+                for (const std::string& row : self->core_.rows())
+                    (text += row) += '\n';
+                self->core_.rows().clear();
+            }
             char number[32];
             std::snprintf(number, sizeof(number), "%08lx", code);
             text += std::string("{\"k\":\"fault\",\"code\":\"") + number + "\",\"at\":\"" + self->place_text(at) +
@@ -869,7 +939,8 @@ class DebuggerModule final : public Module
             for (unsigned short i = 0; i < got; ++i)
                 text += (i ? " " : "") + self->place_text(frames[i]);
             self->put(text + "\"}\n");
-            self->own_.unlock();
+            if (held)
+                self->own_.unlock();
         }
         busy = false;
         return EXCEPTION_CONTINUE_SEARCH;
@@ -935,6 +1006,8 @@ class DebuggerModule final : public Module
     std::string stamp_;
     HANDLE file_ = INVALID_HANDLE_VALUE;
     void* watching_faults_ = nullptr;
+    static inline int(__stdcall* terminate_)(void*, unsigned int) = &TerminateProcess;
+    static inline void(__stdcall* exit_)(unsigned int) = &ExitProcess;
     double reported_ = 0;
 };
 } // namespace

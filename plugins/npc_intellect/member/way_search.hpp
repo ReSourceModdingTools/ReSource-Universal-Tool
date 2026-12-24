@@ -22,6 +22,7 @@ struct SpotSearch
     // As asked for last while it ran: somebody on the move asks from somewhere else in every step.
     Vec3 last_around, last_from;
     double begun = 0;
+    double ended = 0; // when he first saw that all answers are there
     double wanted = 0; // asked for last
     bool used = false; // its result was seen, from then on it gets old
     std::vector<SpotChoice> spots;
@@ -36,7 +37,7 @@ struct SpotSearch
 
 struct SearchLimits
 {
-    double wait_s = 0; // without an answer by then the way counts as not known
+    double wait_s = 0; // without an answer by then the way counts as not known, 0: he waits for the answer
     double keep_s = 0; // a result he has seen is good for this long
     double reach = 0;  // units he and the place may have moved
 };

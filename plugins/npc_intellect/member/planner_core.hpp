@@ -337,6 +337,7 @@ struct MemberAction
     bool order_done = false;
     bool order_success = false;
     std::string order_reason;
+    std::string order_by; // who gave the order that is done
     bool prepare = false; // time to work out his ready plans, see MemberPlanner::prepare
     std::vector<MemberNews> news;
     std::string schedule; // of the game, chosen now. Empty: none
@@ -450,9 +451,9 @@ class MemberPlanner
         asked_ = what;
     }
     bool give(const MemberOrder& order, double now, const PlannerSettings& settings);
-    void cancel_order()
+    void cancel_order(std::string_view by = {})
     {
-        has_order_ = false;
+        has_order_ = has_order_ && !by.empty() && order_.by != by;
     }
     // After a change of level or when the game moved him by script.
     void drop_plan();

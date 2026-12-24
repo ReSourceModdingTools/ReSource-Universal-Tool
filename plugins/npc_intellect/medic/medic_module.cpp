@@ -337,6 +337,7 @@ class MedicModule final : public Module, public MedicWorld
             return false;
         const MedicSettings& settings = core_->settings();
         MemberOrder order;
+        order.by = "medic";
         order.kind = settings.walk;
         order.goal = to;
         order.has_goal = true;
@@ -349,7 +350,7 @@ class MedicModule final : public Module, public MedicWorld
     void stop_walk(Handle who) override
     {
         if (members_)
-            members_->cancel_order(who);
+            members_->cancel_order(who, "medic");
     }
 
     bool play(const std::vector<PartPlay>& parts, const Vec3& at, double yaw, std::string& error) override

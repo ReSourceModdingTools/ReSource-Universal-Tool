@@ -401,6 +401,7 @@ class Planner final : public Module, public PlannerWorld
 
         std::uint64_t order = 0; // of the squad, as taken over
         bool order_runs = false;
+        bool displaced = false; // by an order of somebody else
         bool needs_turn = true;
         double budget = 0; // seconds in the open the order allows, 0: his own
         std::uint64_t reserved = 0;
@@ -588,6 +589,7 @@ class Planner final : public Module, public PlannerWorld
     void judge(Handle npc, const Row& row, SpotChoice& spot) const;
     PreAim aimed_place(const Threat& threat, const Row& row, const MemberPlanner* planner) const;
     SearchLimits limits() const;
+    SearchLimits answered() const;
     SearchPorts ports(Handle npc);
     void find_spots(Handle npc, Row& row, SpotSearch& search, std::vector<std::uint64_t>& ways) const;
     void sweep(Handle who, Row& row, double now);
@@ -650,16 +652,22 @@ void Planner::take_order(Handle who, Row& row, double now)
     {
         // The squad took it back.
         if (row.order_runs)
-            planner->cancel_order();
+            planner->cancel_order(kSquadOrder);
         book_->ears().settle(who);
         row.order = 0;
-        row.order_runs = false;
+        row.order_runs = row.displaced = false;
         row.needs_turn = true;
         row.budget = 0;
         return;
     }
+    const bool others = planner->has_order() && planner->order().by != kSquadOrder;
     if (given.id == row.order)
-        return;
+    {
+        // Somebody else sent him in between. When that is over he takes the squad's order up again.
+        row.displaced = row.order_runs && (row.displaced || others);
+        if (!row.displaced || planner->has_order())
+            return;
+    }
     // He goes on with what he does until the order reached him.
     CalledOrder called;
     called.who = who;
@@ -675,6 +683,7 @@ void Planner::take_order(Handle who, Row& row, double now)
         return;
     MemberOrder order;
     order.kind = given.verb;
+    order.by = kSquadOrder;
     order.goal = given.position;
     order.has_goal = given.has_position;
     order.target = given.target;
@@ -687,6 +696,7 @@ void Planner::take_order(Handle who, Row& row, double now)
     planner->timers().order = now;
     row.order = given.id;
     row.order_runs = true;
+    row.displaced = false;
     row.needs_turn = given.wait_for_token;
     row.budget = given.exposure_budget;
 }
@@ -965,7 +975,10 @@ MemberFacts Planner::gather(Handle who, Row& row, const BodyFacts& body, const S
     out.speed = length(Vec3{body.velocity.x, body.velocity.y, 0});
     out.moving = out.speed > book_->game().settled_speed;
     out.busy = body.traversing || body.scripted || body.throwing;
-    out.can_go = squad_of(who) == kNoSquad || !row.needs_turn || squads_->has_token(who, Token::move);
+    // Turns are for what the squad does together, not for what somebody else sends him to do.
+    const MemberPlanner* const mind = book_->planner(who);
+    const bool errand = mind && mind->has_order() && mind->order().by != kSquadOrder;
+    out.can_go = squad_of(who) == kNoSquad || !row.needs_turn || errand || squads_->has_token(who, Token::move);
     out.threat_watching = watched(who, contacts, now);
     out.cover_fire = row.threats.empty() || cover_fire(who, now);
     const LegState leg = hands_->leg(who);
@@ -1116,7 +1129,7 @@ void Planner::carry_out(Handle who, Row& row, const MemberAction& action, double
             squads_->take_token(who, Token::move);
         if (action.drop_token)
             squads_->drop_token(who, Token::move);
-        if (action.order_done && row.order_runs)
+        if (action.order_done && row.order_runs && action.order_by == kSquadOrder)
         {
             squads_->order_done(who, row.order, action.order_success, action.order_reason);
             row.order_runs = false;
@@ -1653,6 +1666,15 @@ SearchLimits Planner::limits() const
     return {book_->game().search_wait_s, book_->game().search_keep_s, book_->settings().arrive_radius};
 }
 
+// For the 1 way he needs. Among many spots one whose way takes long to find is passed over; here "not found yet"
+// would be taken for "there is none". The search always ends, and is dropped when he stops asking for it.
+SearchLimits Planner::answered() const
+{
+    SearchLimits out = limits();
+    out.wait_s = 0;
+    return out;
+}
+
 // The ways are searched beside the game, 1 search for each spot.
 SearchPorts Planner::ports(Handle npc)
 {
@@ -1952,7 +1974,7 @@ Mend Planner::repair(Handle npc, SpotChoice& spot)
     if (!no_line && world_->route_intact(row.route))
         return Mend::none;
     const SpotSearch* const search =
-        searches->look(spot.position, spot.id, row.origin, book_->now(), limits(), ports(npc));
+        searches->look(spot.position, spot.id, row.origin, book_->now(), answered(), ports(npc));
     if (!search)
         return Mend::waiting;
     if (search->routes.empty() || search->routes.begin()->second.legs.empty() ||
@@ -1974,7 +1996,7 @@ Mend Planner::way_to(Handle npc, const Vec3& place, SpotChoice& out)
     Row& row = found->second;
     const std::uint64_t id = id_of_place(place);
     const SpotSearch* const search =
-        searches->look(place, id, row.origin, book_->now(), limits(), ports(npc));
+        searches->look(place, id, row.origin, book_->now(), answered(), ports(npc));
     if (!search)
         return Mend::waiting;
     if (search->routes.empty() || search->routes.begin()->second.legs.empty())

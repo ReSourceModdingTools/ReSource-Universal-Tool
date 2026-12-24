@@ -343,10 +343,10 @@ bool MemberBook::order(Handle npc, const MemberOrder& order)
     return true;
 }
 
-void MemberBook::cancel_order(Handle npc)
+void MemberBook::cancel_order(Handle npc, std::string_view by)
 {
     if (MemberPlanner* const found = planner(npc))
-        found->cancel_order();
+        found->cancel_order(by);
 }
 
 bool MemberBook::take_body(Handle npc, double until)

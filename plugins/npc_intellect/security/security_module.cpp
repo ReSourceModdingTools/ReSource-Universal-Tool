@@ -275,6 +275,7 @@ class SecurityModule final : public Module,
     bool go(Handle who, const Vec3& at, double seconds) override
     {
         MemberOrder order;
+        order.by = "security";
         order.kind = kGoTo;
         order.goal = settle(at);
         order.has_goal = true;
@@ -287,7 +288,7 @@ class SecurityModule final : public Module,
     void stop_going(Handle who) override
     {
         if (members_)
-            members_->cancel_order(who);
+            members_->cancel_order(who, "security");
     }
 
     void own(Handle who, double until) override
@@ -361,6 +362,7 @@ class SecurityModule final : public Module,
     bool send(Handle who, const std::string& kind, const Vec3& at, double seconds, double priority) override
     {
         MemberOrder order;
+        order.by = "security";
         order.kind = kind;
         order.goal = settle(at);
         order.has_goal = true;
@@ -373,6 +375,7 @@ class SecurityModule final : public Module,
     bool stay(Handle who, const std::string& kind, double seconds, double priority) override
     {
         MemberOrder order;
+        order.by = "security";
         order.kind = kind;
         order.priority = static_cast<int>(priority);
         order.issued = host_->time();

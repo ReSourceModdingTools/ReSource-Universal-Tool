@@ -618,6 +618,7 @@ void MemberPlanner::finish(bool success, std::string reason, MemberAction& out)
     has_order_ = false;
     out.order_done = true;
     out.order_success = success;
+    out.order_by = order_.by;
     out.order_reason = std::move(reason);
     at_.waiting = -1;
 }

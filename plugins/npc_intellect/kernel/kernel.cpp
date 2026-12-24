@@ -329,6 +329,8 @@ void Kernel::unwatch(std::string_view pattern)
 
 bool Kernel::wanted(std::string_view kind) const
 {
+    if (tracer_)
+        return true;
     for (const auto& [pattern, count] : watched_)
         if (pattern.empty() || kind_matches(kind, pattern))
             return true;

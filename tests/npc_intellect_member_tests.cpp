@@ -520,6 +520,8 @@ void order_tests()
                   !scene.planner.give(advance_to(900, scene.now, 1), scene.now, scene.settings) &&
                   scene.planner.order().goal.x == 600,
               "a less important order does not replace a more important one");
+        scene.planner.cancel_order("medic");
+        check(scene.planner.has_order(), "nobody takes back what somebody else ordered");
         check(scene.planner.give(advance_to(900, scene.now, 6), scene.now, scene.settings) &&
                   scene.planner.order().goal.x == 900,
               "a more important one does");
@@ -1056,6 +1058,22 @@ void search_tests()
               "he does not wait for ever: the way without an answer is not known");
         world.answer(2);
         check(done && done->routes.size() == 1, "an answer that comes too late changes nothing");
+    }
+    {
+        const SearchLimits answered{0, 1, 48};
+        FakeSearch world;
+        SpotSearches searches;
+        searches.look(around, 0, from, 10, answered, world.ports);
+        check(!searches.look(around, 0, from, 14, answered, world.ports) && world.dropped.empty() &&
+                  world.asked.size() == 2,
+              "for a way he needs he waits: not found yet is not the same as no way");
+        world.answer(1);
+        world.answer(2);
+        const SpotSearch* const done = searches.look(around, 0, from, 15, answered, world.ports);
+        check(done && done->routes.size() == 2, "an answer that took long counts");
+        searches.sweep(15, 15.5, answered, world.ports.drop);
+        check(searches.look(around, 0, from, 15.5, answered, world.ports) && world.asked.size() == 2,
+              "and is good from when he saw it");
     }
     {
         FakeSearch world;

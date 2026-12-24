@@ -17,7 +17,7 @@ bool fits(const SpotSearch& search, const Vec3& around, std::uint64_t only, cons
 // A result he has not seen yet is never too old, or a soldier who thinks seldom would search for ever.
 bool too_old(const SpotSearch& search, double now, const SearchLimits& limits)
 {
-    return search.done() && search.used && now - search.begun > limits.wait_s + limits.keep_s;
+    return search.done() && search.used && now - search.ended > limits.keep_s;
 }
 
 void drop_all(SpotSearch& search, const std::function<void(std::uint64_t)>& drop)
@@ -57,7 +57,7 @@ const SpotSearch* SpotSearches::look(const Vec3& around, std::uint64_t only, con
                 continue;
             const std::weak_ptr<SpotSearch> held = search;
             const std::uint64_t ticket =
-                ports.ask(goal->position, now + limits.wait_s,
+                ports.ask(goal->position, limits.wait_s > 0 ? now + limits.wait_s : 0.0,
                           [held](std::uint64_t answered, const spatial::Route& route) {
                               const std::shared_ptr<SpotSearch> of = held.lock();
                               if (!of)
@@ -79,10 +79,12 @@ const SpotSearch* SpotSearches::look(const Vec3& around, std::uint64_t only, con
         search->last_around = around;
         search->last_from = from;
     }
-    if (!search->done() && now - search->begun >= limits.wait_s)
+    if (!search->done() && limits.wait_s > 0 && now - search->begun >= limits.wait_s)
         drop_all(*search, ports.drop);
     if (!search->done())
         return nullptr;
+    if (!search->used)
+        search->ended = now;
     search->used = true;
     return search.get();
 }

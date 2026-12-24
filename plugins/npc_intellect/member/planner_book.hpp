@@ -115,7 +115,7 @@ class MemberBook final : public Members
     MemberState state(Handle npc) const override;
     bool intention(Handle npc, MemberIntention& out) const override;
     bool order(Handle npc, const MemberOrder& order) override;
-    void cancel_order(Handle npc) override;
+    void cancel_order(Handle npc, std::string_view by) override;
     bool take_body(Handle npc, double until) override;
     bool body_taken(Handle npc) const;
     MemberFaults faults() const override;

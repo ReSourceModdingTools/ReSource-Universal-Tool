@@ -1,3 +1,4 @@
+#include <set>
 // Authored filesystem/format fixtures. No proprietary assets or game launch.
 #include "modules/ReBuild/map_mod_package.hpp"
 #include "formats/wrap.hpp"
@@ -296,6 +297,38 @@ void test_map_mod_package()
              "Escaped mod version was not written as reported");
     }
     test_plugin_state(fixture_base);
+    {
+        // A rebuild into the same folder replaces the whole earlier build, also files the new one no longer has.
+        const auto folder = candidate.output_dir;
+        const auto partitions = [&] {
+            std::set<std::string> found;
+            for (const auto &item : std::filesystem::directory_iterator(folder))
+                if (item.path().extension() == ".ent")
+                    found.insert(item.path().filename().string());
+            return found;
+        };
+        const auto before = partitions();
+        const auto plain_map = editor.document();
+        Editor with_door;
+        with_door.add_box({-32, -32, -8}, {32, 32, 0}, "author/ground");
+        with_door.add_point_entity("info_player_start", {0, 0, 16});
+        with_door.add_point_entity("prop_door", {0, 0, 16});
+        bsp::CandidateJobResult rebuilt;
+        need(bsp::compile_candidate(with_door.document(), folder, "mp_package_fixture", rebuilt, error), error);
+        need(partitions().size() > before.size(), "The fixture's door did not add an entity file");
+        text(folder / L"mp_package_fixture_older.ent", "left by a build before that");
+        text(folder / L"notes.txt", "mine");
+        std::filesystem::create_directories(folder / L"mod/mine");
+        text(folder / L"mod/mine/keep.txt", "mine");
+        need(bsp::compile_candidate(plain_map, folder, "mp_package_fixture", rebuilt, error), error);
+        need(partitions() == before, "A rebuild kept entity files of an earlier build");
+        need(std::filesystem::exists(folder / L"notes.txt") && std::filesystem::exists(folder / L"mod/mine/keep.txt"),
+             "A rebuild removed files no build wrote");
+        const auto made = warned(options, "foreign-file", "notes.txt");
+        need(!std::filesystem::exists(made.output_directory / L"notes.txt"), "A foreign file went into the mod");
+        std::filesystem::remove(folder / L"notes.txt");
+        std::filesystem::remove_all(folder / L"mod/mine");
+    }
     bad = options;
     bad.mod_folder = "rpak_mod";
     bad.game_folder = fixture_base / "rpak_game";

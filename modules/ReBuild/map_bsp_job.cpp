@@ -57,6 +57,7 @@
 #include <stdexcept>
 #include <system_error>
 #include <map>
+#include <optional>
 #include <set>
 #include <rapidjson/document.h>
 #ifdef _WIN32
@@ -127,10 +128,30 @@ void text_file(const std::filesystem::path &path, std::string_view text)
     write_file(path, {reinterpret_cast<const std::uint8_t *>(text.data()), text.size()});
 }
 void publish(const std::filesystem::path &stage, const std::filesystem::path &target);
-// A newer build takes the place of an earlier one. Files the build does not write stay in the folder, and the
-// earlier build comes back if publication fails.
-void publish_over(const std::filesystem::path &stage, const std::filesystem::path &target)
+struct Listed
 {
+    std::uint64_t bytes;
+    std::string crc32;
+};
+std::optional<std::map<std::string, Listed>> receipt_files(const std::filesystem::path &folder);
+std::string relative_name(const std::filesystem::path &file, const std::filesystem::path &folder)
+{
+    const auto utf8 = file.lexically_relative(folder).generic_u8string();
+    return {utf8.begin(), utf8.end()};
+}
+// A newer build takes the place of an earlier one: everything the earlier build wrote goes, also what the newer one
+// no longer has. Files no build wrote stay in the folder, and the earlier build comes back if publication fails.
+void publish_over(const std::filesystem::path &stage, const std::filesystem::path &target, std::string_view map_name)
+{
+    std::map<std::string, Listed> written;
+    if (auto files = receipt_files(target))
+        written = std::move(*files);
+    // The entity partitions of the map are the compiler's by name, whichever build left them.
+    const auto from_build = [&](const std::string &name) {
+        return name == "receipt.json" || written.contains(name) ||
+               (name.starts_with(std::string(map_name) + "_") && name.ends_with(".ent") &&
+                name.find('/') == std::string::npos);
+    };
     auto old = stage;
     old += "-old";
     std::filesystem::rename(target, old);
@@ -145,14 +166,27 @@ void publish_over(const std::filesystem::path &stage, const std::filesystem::pat
         throw;
     }
     std::error_code ec;
-    for (const auto &entry : std::filesystem::directory_iterator(old, ec))
+    std::vector<std::filesystem::path> foreign;
+    for (std::filesystem::recursive_directory_iterator item(old, ec), end; !ec && item != end; item.increment(ec))
     {
-        const auto kept = target / entry.path().filename();
-        std::error_code missing;
-        if (!std::filesystem::exists(kept, missing))
-            std::filesystem::rename(entry.path(), kept, missing);
+        const auto kind = item->symlink_status().type();
+        if (kind != std::filesystem::file_type::directory && !from_build(relative_name(item->path(), old)))
+            foreign.push_back(item->path());
     }
-    std::filesystem::remove_all(old, ec);
+    bool moved = !ec;
+    for (const auto &file : foreign)
+    {
+        const auto kept = target / file.lexically_relative(old);
+        std::error_code problem;
+        if (std::filesystem::exists(kept, problem))
+            continue;
+        std::filesystem::create_directories(kept.parent_path(), problem);
+        std::filesystem::rename(file, kept, problem);
+        moved &= !problem;
+    }
+    // A file that could not be moved back stays in the old folder.
+    if (moved)
+        std::filesystem::remove_all(old, ec);
 }
 void publish(const std::filesystem::path &stage, const std::filesystem::path &target)
 {
@@ -805,41 +839,44 @@ bool previous_build(const std::filesystem::path &folder, std::string_view map_na
 }
 namespace
 {
-// True when the folder holds only the files its receipt lists, byte for byte as the build wrote them.
-bool untouched_build(const std::filesystem::path &folder)
+// The files the receipt of a build lists, by their name in its folder.
+std::optional<std::map<std::string, Listed>> receipt_files(const std::filesystem::path &folder)
 {
     const auto text = read_file(folder / "receipt.json");
     rapidjson::Document receipt;
     receipt.Parse(reinterpret_cast<const char *>(text.data()), text.size());
     if (receipt.HasParseError() || !receipt.IsObject())
-        return false;
+        return {};
     const auto rows = receipt.FindMember("files");
     if (rows == receipt.MemberEnd() || !rows->value.IsArray())
-        return false;
-    struct Listed
-    {
-        std::uint64_t bytes;
-        std::string crc32;
-    };
+        return {};
     std::map<std::string, Listed> listed;
     for (const auto &row : rows->value.GetArray())
     {
         if (!row.IsObject())
-            return false;
+            return {};
         const auto name = row.FindMember("name"), bytes = row.FindMember("bytes"), crc = row.FindMember("crc32");
         if (name == row.MemberEnd() || !name->value.IsString() || bytes == row.MemberEnd() ||
             !bytes->value.IsUint64() || crc == row.MemberEnd() || !crc->value.IsString())
-            return false;
+            return {};
         listed[name->value.GetString()] = {bytes->value.GetUint64(), crc->value.GetString()};
     }
+    return listed;
+}
+// True when the folder holds only the files its receipt lists, byte for byte as the build wrote them.
+bool untouched_build(const std::filesystem::path &folder)
+{
+    const auto read = receipt_files(folder);
+    if (!read)
+        return false;
+    const auto &listed = *read;
     std::vector<std::pair<std::filesystem::path, Listed>> files;
     for (const auto &item : std::filesystem::recursive_directory_iterator(folder))
     {
         const auto kind = item.symlink_status().type();
         if (kind == std::filesystem::file_type::directory)
             continue;
-        const auto utf8 = item.path().lexically_relative(folder).generic_u8string();
-        const std::string name(utf8.begin(), utf8.end());
+        const auto name = relative_name(item.path(), folder);
         if (name == "receipt.json")
             continue;
         const auto row = listed.find(name);
@@ -2273,7 +2310,7 @@ bool compile_candidate(const Document &document, const std::filesystem::path &fr
         cancelled();
         result.stage = "Publication";
         if (previous_build(target, mp_name))
-            publish_over(result.retained_staging, target);
+            publish_over(result.retained_staging, target, mp_name);
         else
             publish(result.retained_staging, target);
         result.retained_staging.clear();

@@ -2168,15 +2168,9 @@ bool package_map_mod(const MapModPackageOptions &o, MapModPackageResult &out, st
             auto attr = GetFileAttributesW(entry.path().c_str());
             need(attr != INVALID_FILE_ATTRIBUTES && !(attr & FILE_ATTRIBUTE_REPARSE_POINT),
                  "Candidate contains a reparse point");
-            if (entry.is_directory())
-            {
-                need(std::any_of(names.begin(), names.end(),
-                                 [&](const auto &name) { return name.starts_with(relative + "/"); }),
-                     "Candidate contains an unlisted directory");
-            }
-            else
-                need(entry.is_regular_file() && names.contains(relative),
-                     "Candidate contains an unlisted/nonregular file");
+            // Only what the build lists goes into the mod.
+            if (!entry.is_directory() && !names.contains(relative))
+                notes.push_back("Left out of the mod, because the build did not write it: " + relative);
         }
         admit(candidate / L"receipt.json", "source/candidate-receipt.json");
         for (const auto &[route, path] : source_proof.receipts)

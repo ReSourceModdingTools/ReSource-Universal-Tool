@@ -69,6 +69,11 @@ void settings_tests()
     settings.notice.identify = 9;
     check(!read_senses_settings("[", settings, problems) && !problems.empty() && settings.notice.identify == 9,
           "senses: a broken file is refused and changes nothing");
+
+    check(step_range(Gait::Loud, 900, 200) == 900 && step_range(Gait::Walking, 900, 200) == 200 &&
+              step_range(Gait::Walking, 90, 200) == 90 && step_range(Gait::Walking, 0, 200) == 200 &&
+              step_range(Gait::Crouched, 900, 200) < 0,
+          "senses: a walking step is heard only close by, a crouched one not at all");
 }
 
 void notice_tests()

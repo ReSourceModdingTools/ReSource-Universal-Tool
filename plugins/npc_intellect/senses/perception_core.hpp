@@ -57,6 +57,7 @@ struct HearingSettings
     double least_error = 40;
     double react = 0.3; // seconds between a noise and the reaction to it. Above 0.
     double repeat_after = 2; // the same source is a new sign after this
+    double walk_range = 200;  // units. A player's walking step is heard no farther than this
 };
 
 // A kind of noise by the engine's own sound bits.
@@ -66,7 +67,20 @@ struct NoiseRow
     std::string stimulus;          // row of alert.json
     bool places = false;           // tells where its owner is
     bool own_range = false;        // carries as far as the engine says, not as far as alert.json does
+    bool footstep = false;         // of a player, it carries by how he moves
 };
+
+// How a player moves when his step sounds. Sliding and sprinting are both Loud.
+enum class Gait
+{
+    Loud,
+    Walking,
+    Crouched
+};
+
+// How far a player's step carries: the game's own range when loud, walk_range at most when walking. Below 0: no
+// one hears it.
+double step_range(Gait gait, double engine_range, double walk_range);
 
 struct ShareSettings
 {

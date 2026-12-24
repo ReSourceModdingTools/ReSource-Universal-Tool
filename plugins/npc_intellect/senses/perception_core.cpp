@@ -64,6 +64,8 @@ void read_noises(const Json* list, std::vector<NoiseRow>& out, SettingsReport& r
         section.toggle("places", row.places);
         if (section.nested("own_range"))
             section.toggle("own_range", row.own_range);
+        if (section.nested("footstep"))
+            section.toggle("footstep", row.footstep);
         section.nested("bits");
         row.bits = texts(entry, "bits");
         if (row.bits.empty() || row.stimulus.empty())
@@ -72,6 +74,15 @@ void read_noises(const Json* list, std::vector<NoiseRow>& out, SettingsReport& r
     }
 }
 } // namespace
+
+double step_range(Gait gait, double engine_range, double walk_range)
+{
+    if (gait == Gait::Loud)
+        return engine_range;
+    if (gait == Gait::Crouched || walk_range <= 0)
+        return -1;
+    return engine_range > 0 && engine_range < walk_range ? engine_range : walk_range;
+}
 
 bool read_senses_settings(std::string_view text, SensesSettings& out, Problems& problems)
 {
@@ -95,6 +106,7 @@ bool read_senses_settings(std::string_view text, SensesSettings& out, Problems& 
             hearing.number("least_error", next.hearing.least_error);
             hearing.positive("react", next.hearing.react);
             hearing.number("repeat_after", next.hearing.repeat_after);
+            hearing.number("walk_range", next.hearing.walk_range);
         }
         {
             SettingsSection sharing(file.nested("sharing"), "senses.sharing", report);

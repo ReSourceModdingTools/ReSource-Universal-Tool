@@ -40,6 +40,7 @@ struct Layout
     std::int64_t sound_capacity = 0;
     std::int64_t invalid = 0;
     std::int64_t alert = 0, combat = 0;
+    std::uint32_t sprinting = 0, sliding = 0, duck_state = 0; // of a player
     std::int64_t is_player = -1, is_cloaked = -1; // places in the table of virtual functions
 };
 
@@ -51,6 +52,7 @@ NoticeFn g_notice = nullptr;
 bool g_have_notice = false;
 bool g_have_angles = false;
 bool g_have_noises = false;
+bool g_have_gait = false;
 bool g_have_cloak = false;
 SensesBoard g_board;
 
@@ -200,6 +202,10 @@ class SensesModule final : public Module, public Senses
         g_have_noises = find_noise_layout(build);
         if (!g_have_noises)
             plugin::warn("senses: bindings lack a part of the sound list, so noises raise no suspicion");
+        g_have_gait = find_gait_layout(build);
+        if (!g_have_gait)
+            plugin::warn("senses: bindings lack how a player moves, so a walking or crouched player is heard like a "
+                         "running one");
 
         g_host = &host;
         g_have_cloak = build.value("vtable.is_player", g_layout.is_player) &&
@@ -255,6 +261,7 @@ class SensesModule final : public Module, public Senses
             noise_bits_.push_back(bits);
         }
         noises_ = next.noises;
+        walk_range_ = next.hearing.walk_range;
         g_board.configure(next);
     }
 
@@ -377,6 +384,36 @@ class SensesModule final : public Module, public Senses
     }
 
   private:
+    static bool find_gait_layout(const Build& build)
+    {
+        Layout& l = g_layout;
+        const auto field = [&](const char* name, std::uint32_t size, std::uint32_t& out) {
+            const Field* const known = build.field(name);
+            if (!known || known->size != size)
+                return false;
+            out = known->at;
+            return true;
+        };
+        return field("player.sprinting", 1, l.sprinting) && field("player.sliding", 1, l.sliding) &&
+               field("player.duck_state", 4, l.duck_state) && build.value("vtable.is_player", l.is_player);
+    }
+
+    static bool is_player(const void* entity)
+    {
+        using AskFn = bool(__fastcall*)(const void* self);
+        const auto table = read<std::uintptr_t>(entity, 0);
+        return (*reinterpret_cast<const AskFn*>(table + static_cast<std::uintptr_t>(g_layout.is_player)))(entity);
+    }
+
+    static Gait gait_of(const void* player)
+    {
+        // The duck state is 1 or 2 while he crouches or goes down.
+        if (read<std::uint8_t>(player, g_layout.sprinting) != 0 || read<std::uint8_t>(player, g_layout.sliding) != 0)
+            return Gait::Loud;
+        const std::int32_t duck = read<std::int32_t>(player, g_layout.duck_state);
+        return duck == 1 || duck == 2 ? Gait::Crouched : Gait::Walking;
+    }
+
     static bool find_noise_layout(const Build& build)
     {
         Layout& l = g_layout;
@@ -422,15 +459,30 @@ class SensesModule final : public Module, public Senses
                 const Handle owner = static_cast<std::int64_t>(maker) == l.invalid ? kNoHandle : maker;
                 const void* const entity = owner != kNoHandle ? host.entity(owner) : nullptr;
                 // A friend who walks or shoots is nothing to worry about.
-                if (!noises_[row].places || !entity ||
-                    read<std::int32_t>(entity, l.team) != read<std::int32_t>(npc, l.team))
-                    g_board.noise(listener, here, owner, source, noises_[row], now, range);
+                if (noises_[row].places && entity &&
+                    read<std::int32_t>(entity, l.team) == read<std::int32_t>(npc, l.team))
+                    break;
+                NoiseRow heard = noises_[row];
+                double carries = range;
+                if (heard.footstep && g_have_gait && entity && is_player(entity))
+                {
+                    const Gait gait = gait_of(entity);
+                    carries = step_range(gait, range, walk_range_);
+                    if (gait != Gait::Loud)
+                    {
+                        if (carries < 0 || static_cast<double>(distance(here, source)) > carries)
+                            break;
+                        heard.own_range = true;
+                    }
+                }
+                g_board.noise(listener, here, owner, source, heard, now, carries);
                 break;
             }
         }
     }
 
     std::vector<NoiseRow> noises_;
+    double walk_range_ = 0;
     std::vector<std::uint32_t> noise_bits_; // 1 per row of noises_
     bool delivery_ = false;
 };

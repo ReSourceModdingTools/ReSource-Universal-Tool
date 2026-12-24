@@ -1312,6 +1312,10 @@
      ]
     },
     "player": {
+     "duck_state": [
+      "0x65f0",
+      4
+     ],
      "sprinting": [
       "0x6d24",
       1

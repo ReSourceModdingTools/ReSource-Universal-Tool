@@ -620,6 +620,24 @@ void task_tests()
               bridge.last.back().vector.y == 90,
           "script_bridge: the first function the scripts have gets the facts");
 
+    // An alarm without a reason, a role without immunities: the text is given and empty.
+    {
+        Event alarm;
+        alarm.kind = "alarm.raised";
+        alarm.at({1, 2, 3}).set("id", 1.0).set("on", 1.0).set("radius", 500.0);
+        bridge.functions = {"NpcIntellect_Siren"};
+        error.clear();
+        check(run_task(bridge, bench.settings, bench.kernel, bench.registry, "security.siren", alarm, &result, &used,
+                       error) == ScriptStatus::bad_argument,
+              "script_bridge: a text nobody gave is missing");
+        alarm.set("why", std::string_view());
+        error.clear();
+        check(run_task(bridge, bench.settings, bench.kernel, bench.registry, "security.siren", alarm, &result, &used,
+                       error) == ScriptStatus::done &&
+                  bridge.last.size() == 5 && bridge.last.back().type == ScriptType::text && bridge.last.back().text.empty(),
+              "script_bridge: an empty text that was given reaches the script");
+    }
+
     // What the team module gives when a squad calls for help: who, for which side and where.
     for (const char* const task : {"backup.reinforcements", "backup.mechanized"})
     {

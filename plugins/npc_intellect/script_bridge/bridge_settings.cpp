@@ -200,8 +200,13 @@ bool fill_argument(const TaskArgument& argument, const Event& facts, const Scrip
         number(facts.squad);
     else if (argument.type == ScriptType::text)
     {
-        value.text = std::string(facts.text(argument.from));
-        known = !value.text.empty();
+        // An empty text is an answer too, such as a list with nothing in it.
+        for (const auto& [name, held] : facts.texts)
+            if (name == argument.from)
+            {
+                value.text = held;
+                known = true;
+            }
     }
     else if (argument.type == ScriptType::vector)
     {

@@ -119,7 +119,8 @@
     "order.focus_fire": {"like": "order", "own_seconds": 30, "squad_seconds": 25, "gesture": "ACT_SIGNAL_FORWARD"},
     "order.hold": {"like": "order", "gesture": "ACT_SIGNAL_HALT", "instead": ["order.watch"]},
     "order.watch": {"like": "order", "gesture": "ACT_SIGNAL_HALT"},
-    "order.guard": {"like": "order.hold"},
+    // `calm` is 1 while nobody in his squad suspects anything and no player is spoken to. Then nobody calls out.
+    "order.guard": {"like": "order.hold", "needs": [{"fact": "calm", "max": 0}]},
     "order.overwatch": {"like": "order.watch"},
     "order.cover": {"like": "order.suppress"},
     "order.search": {"like": "order", "instead": ["order.watch"]},
@@ -136,7 +137,8 @@
 
     "acknowledge": {"priority": 50, "expires": 2, "topic": "acknowledge", "own_seconds": 10, "squad_seconds": 2,
                     "reaction": [0, 0], "salience": 0.3, "gesture": "ACT_SIGNAL_ACKNOWLEDGE",
-                    "answers": "order.", "talks_over": true},
+                    "answers": "order.", "talks_over": true,
+                    "needs": [{"fact": "calm", "max": 0}]},
     "acknowledge.moving": {"like": "acknowledge", "instead": ["acknowledge.plain"], "facts": {"will_move": 1}},
     "acknowledge.cover": {"like": "acknowledge", "instead": ["acknowledge.plain"],
                           "facts": {"will_move": 1, "will_take_cover": 1}},

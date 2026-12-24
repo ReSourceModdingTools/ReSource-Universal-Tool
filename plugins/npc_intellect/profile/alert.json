@@ -16,6 +16,8 @@
  "report_contact": 0.5,
  "report_share": 0.8,
  // The game's own state of an idle soldier goes to alert when he gets suspicious, and back when he calms down.
+ // The game's scripts spawn soldiers as always alert, so they search and run all the time. With this on they do that
+ // only while they suspect something, and stand and walk at ease before.
  "raise_game_state": true,
  "publish_interval": 4,
  // He remembers where something disturbed him, also after he found nothing and relaxed.

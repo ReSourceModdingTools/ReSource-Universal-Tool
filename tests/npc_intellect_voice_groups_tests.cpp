@@ -219,8 +219,9 @@ struct Street final : BusWorld
     {
         return 1;
     }
-    void add_facts(Event&) const override
+    void add_facts(Event& what) const override
     {
+        what.set("calm", 0.0);
     }
     bool has_sound(const Take&) const override
     {

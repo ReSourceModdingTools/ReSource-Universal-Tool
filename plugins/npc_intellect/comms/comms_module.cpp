@@ -230,6 +230,7 @@ class CommsModule final : public Module, public CommsApi, public BusWorld
     void use_buttons(double now);
     void watch_soldiers(double now);
     void watch_scene(double now);
+    bool calm(SquadId squad) const; // nobody of it suspects anything
     void watch_banter(double now);
     std::vector<SceneMan> squad_men() const;
     void arms_event(const Event& event);
@@ -772,6 +773,7 @@ void CommsModule::add_facts(Event& what) const
         GivenFacts::fill_number(what, "target_reloading", has.reloading);
     }
     subject_facts(what, about);
+    GivenFacts::fill_number(what, "calm", calm(what.squad) && !is_player(what.subject) ? 1.0 : 0.0);
     WorldApi* const ground = service_of<WorldApi>(*host_, "world");
     if (ground && what.has_position && !his_place && world_.roof > 0)
     {
@@ -1344,6 +1346,16 @@ std::vector<SceneMan> CommsModule::squad_men() const
     return men;
 }
 
+bool CommsModule::calm(SquadId squad) const
+{
+    const Knowledge* const knowledge = service_of<Knowledge>(*host_, "knowledge");
+    const SquadService* const squads = service_of<SquadService>(*host_, "squad");
+    SquadService::Condition state;
+    return knowledge && squads && squad != kNoSquad &&
+           knowledge->alert_of_squad(squad).level == AlertLevel::relaxed && squads->condition(squad, state) &&
+           !state.in_combat;
+}
+
 // Soldiers who suspect nothing talk to each other. The first suspicion ends it.
 void CommsModule::watch_banter(double now_time)
 {
@@ -1353,16 +1365,12 @@ void CommsModule::watch_banter(double now_time)
         return;
     banter_at_ = now_time + world_.banter.look;
     std::vector<SceneMan> men = squad_men();
-    std::map<SquadId, bool> calm;
+    std::map<SquadId, bool> at_ease;
     for (SceneMan& man : men)
     {
-        const auto [row, fresh] = calm.emplace(man.squad, false);
-        if (fresh && man.squad != kNoSquad)
-        {
-            SquadService::Condition state;
-            row->second = knowledge->alert_of_squad(man.squad).level == AlertLevel::relaxed &&
-                          squads->condition(man.squad, state) && !state.in_combat;
-        }
+        const auto [row, fresh] = at_ease.emplace(man.squad, false);
+        if (fresh)
+            row->second = calm(man.squad);
         man.relaxed = row->second && knowledge->alert_of_member(man.who).level == AlertLevel::relaxed;
         man.radio = bus_->taps.carrier(man.who) && !bus_->taps.silent(man.who);
         // Somebody without a voice neither begins nor answers.

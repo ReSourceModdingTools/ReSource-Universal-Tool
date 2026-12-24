@@ -4,6 +4,7 @@
 #include "../plugins/npc_intellect/data/settings_json.hpp"
 #include "../plugins/npc_intellect/kernel/kernel.hpp"
 #include "../plugins/npc_intellect/kernel/registry.hpp"
+#include "../plugins/npc_intellect/knowledge/game_state.hpp"
 #include "../plugins/npc_intellect/knowledge/knowledge_board.hpp"
 #include "../plugins/npc_intellect/remains/remains_api.hpp"
 #include "npc_intellect_tests.hpp"
@@ -403,6 +404,53 @@ void memory_tests()
           "areas: the smaller one counts");
     check(nested.board.unmark_area("vault") && nested.board.area_at({300, 0, 0}).suspicion == 1.5,
           "areas: one can be taken away");
+}
+
+// What the game's spawn script leaves behind: always alert, with a schedule of searching.
+void game_state_tests()
+{
+    using Kind = GameState::Kind;
+    constexpr int kScan = 6;
+    const auto look = [](GameStateKeeper& who, GameState& now, bool relaxed) {
+        const GameStateKeeper::Change change = who.look(now, relaxed);
+        if (change.drop_always_alert)
+            now.always_alert = false;
+        if (change.set_schedule)
+            now.schedule = change.schedule;
+        if (change.to_idle)
+            now.kind = now.always_alert ? Kind::alert : Kind::idle;
+        if (change.to_alert)
+            now.kind = Kind::alert;
+    };
+    GameState body{Kind::alert, true, kScan, false};
+    GameStateKeeper keeper;
+    look(keeper, body, true);
+    check(body.kind == Kind::idle && !body.always_alert && body.schedule == 0,
+          "knowledge: a soldier the game spawned as always alert is at ease when he suspects nothing");
+    look(keeper, body, false);
+    check(body.kind == Kind::alert && body.schedule == kScan, "knowledge: he searches once he suspects something");
+    body.kind = Kind::other;
+    body.enemy = true;
+    look(keeper, body, true);
+    check(body.kind == Kind::other, "knowledge: the state of a fighting soldier is left to the game");
+    body.kind = Kind::alert;
+    body.enemy = false;
+    look(keeper, body, true);
+    check(body.kind == Kind::idle && body.schedule == 0, "knowledge: after the fight he is at ease again");
+    body.always_alert = true;
+    body.kind = Kind::alert;
+    look(keeper, body, true);
+    check(body.always_alert && body.kind == Kind::alert, "knowledge: a script that wants him alert later is obeyed");
+
+    GameState fights{Kind::other, true, kScan, true};
+    GameStateKeeper second;
+    look(second, fights, false);
+    check(!fights.always_alert && fights.schedule == kScan && fights.kind == Kind::other,
+          "knowledge: who spawns into a fight keeps his schedule");
+    GameState own{Kind::alert, false, 9, false};
+    GameStateKeeper third;
+    look(third, own, true);
+    check(own.schedule == 9 && own.kind == Kind::alert, "knowledge: a schedule without the mark is left alone");
 }
 
 void alert_tests()
@@ -1338,6 +1386,7 @@ const npci_tests::Suite suite("knowledge", [] {
     decay_tests();
     propagation_tests();
     memory_tests();
+    game_state_tests();
     alert_tests();
     search_tests();
     model_tests();

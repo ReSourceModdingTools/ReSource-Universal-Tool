@@ -99,7 +99,7 @@ struct Ears final : BusWorld
     void add_facts(Event& what) const override
     {
         what.set("subject_class", std::string_view("pilot")).set("subject_human", 1.0).set("distance_m", 30.0);
-        what.set("visible", 1.0).set("in_combat", 1.0).set("squad_alive", static_cast<double>(men.size()));
+        what.set("visible", 1.0).set("in_combat", 1.0).set("calm", 0.0).set("squad_alive", static_cast<double>(men.size()));
     }
     bool has_sound(const Take&) const override
     {

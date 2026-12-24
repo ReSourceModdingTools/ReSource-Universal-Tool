@@ -73,6 +73,7 @@ struct FakeWorld final : BusWorld
     std::vector<Vec3> players; // soldiers stand at the origin
     float earshot = 1000;
     bool silent = false; // nobody has a mouth
+    bool calm = false;   // nobody suspects anything
     bool unaware = false; // the players do not know of the soldiers
     double awareness = 0;
     bool near_each_other = true;
@@ -121,8 +122,9 @@ struct FakeWorld final : BusWorld
     {
         return 1;
     }
-    void add_facts(Event&) const override
+    void add_facts(Event& what) const override
     {
+        what.set("calm", calm ? 1.0 : 0.0);
     }
     bool has_sound(const Take&) const override
     {
@@ -391,6 +393,14 @@ void order_tests()
     check(silent.world.played.empty() && shown.size() == 1 && !shown.front().event.text("gesture").empty(),
           "comms: without a voice there is a hand signal");
     check(silent.all("comm.obey").size() == 2, "comms: an order that is only shown is obeyed too");
+
+    Stage at_ease;
+    at_ease.world.calm = true;
+    at_ease.say("order.guard", kLeader);
+    at_ease.say("acknowledge.moving", kSecond);
+    at_ease.run(5);
+    check(at_ease.world.played.empty() && at_ease.all("comm.obey").size() == 2,
+          "comms: soldiers who suspect nothing guard and walk without calling it out, and still obey");
 
     Stage taken_back;
     const CommId id = taken_back.say("order.hold", kLeader);

@@ -25,6 +25,7 @@
 #include "../senses/senses_api.hpp"
 #include "../squad/squad_api.hpp"
 #include "../world/world_api.hpp"
+#include "game_state.hpp"
 #include "knowledge_api.hpp"
 #include "knowledge_board.hpp"
 
@@ -49,6 +50,7 @@ struct Layout
     Spot angles, health, enemy, squad;
     Spot last_fired, weapon, in_reload, sprinting, sliding;
     Spot velocity, view_offset, shield, max_shield, max_health, state, active_weapons, account;
+    Spot always_alert, default_schedule;
     Spot gun_data, gun_name, gun_reload, gun_empty_reload, gun_charge, gun_flags, gun_clip, gun_damage;
     Spot class_offset, class_strings;
     Spot team, damage_flags;
@@ -174,6 +176,8 @@ class KnowledgeModule final : public Module
         wanted("entity.max_shield", 4, layout_.max_shield);
         wanted("npc.max_health", 4, layout_.max_health);
         wanted("npc.state", 4, layout_.state);
+        wanted("npc.always_alert", 1, layout_.always_alert);
+        wanted("npc.default_schedule", 4, layout_.default_schedule);
         wanted("character.active_weapons", 12, layout_.active_weapons);
         wanted("player.account", 8, layout_.account);
         wanted("weapon.data", 8, layout_.gun_data);
@@ -486,8 +490,7 @@ class KnowledgeModule final : public Module
         std::vector<bool> on; // 1 per row of conditions_
         double last_attack = 0;
         bool met = false;
-        AlertLevel level = AlertLevel::relaxed; // when the game's state was looked at last
-        bool raised = false;                    // the game's state is alert because of the ladder
+        GameStateKeeper state;
     };
     using SetStateFn = void(__fastcall*)(void* npc, int state);
 
@@ -593,28 +596,30 @@ class KnowledgeModule final : public Module
         return said.number(name, 0) == said.number(name, 1);
     }
 
-    // The game's own idle and alert follow the ladder. Combat, scripts and death stay the game's business. Only a
-    // change of the ladder counts, so nothing is fought over when the game decides otherwise.
+    // The game's own idle and alert follow the ladder, see game_state.hpp.
     void follow_ladder(void* npc, Handle soldier, Handle enemy)
     {
-        Sign& sign = signs_[soldier];
-        const AlertLevel level = board_.alert_of_member(soldier).level;
-        const bool changed = level != sign.level;
-        sign.level = level;
-        if (!changed || !raise_state_ || !set_state_ || !layout_.have_states || !layout_.state.known)
+        if (!raise_state_ || !set_state_ || !layout_.have_states || !layout_.state.known)
             return;
         const std::int64_t state = read<std::int32_t>(npc, layout_.state.at);
-        if (level != AlertLevel::relaxed && state == layout_.idle)
-        {
+        const bool marks = layout_.always_alert.known && layout_.default_schedule.known;
+        GameState now;
+        now.kind = state == layout_.idle    ? GameState::Kind::idle
+                   : state == layout_.alert ? GameState::Kind::alert
+                                            : GameState::Kind::other;
+        now.always_alert = marks && read<unsigned char>(npc, layout_.always_alert.at) != 0;
+        now.schedule = marks ? read<std::int32_t>(npc, layout_.default_schedule.at) : 0;
+        now.enemy = enemy != kNoHandle;
+        const GameStateKeeper::Change change =
+            signs_[soldier].state.look(now, board_.alert_of_member(soldier).level == AlertLevel::relaxed);
+        if (change.drop_always_alert)
+            write<unsigned char>(npc, layout_.always_alert.at, 0);
+        if (change.set_schedule)
+            write<std::int32_t>(npc, layout_.default_schedule.at, change.schedule);
+        if (change.to_alert)
             set_state_(npc, static_cast<int>(layout_.alert));
-            sign.raised = true;
-        }
-        else if (level == AlertLevel::relaxed && sign.raised)
-        {
-            sign.raised = false;
-            if (state == layout_.alert && enemy == kNoHandle)
-                set_state_(npc, static_cast<int>(layout_.idle));
-        }
+        else if (change.to_idle)
+            set_state_(npc, static_cast<int>(layout_.idle));
     }
 
     std::vector<SearchPlace> places_around(const Vec3& centre, float radius) const

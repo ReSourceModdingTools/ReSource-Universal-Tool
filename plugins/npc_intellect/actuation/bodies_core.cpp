@@ -122,7 +122,7 @@ bool ActuationCore::survive(Handle npc, ClipEnd& end, std::string& error)
     if (end.kill_held)
         return true;
     end.seconds = end.deadly;
-    end.cut = true;
+    end.cut = end.at_deadly = true;
     // The first tick that sees the clip is already too late for an event before it.
     if (end.seconds > tick_)
         return true;
@@ -137,6 +137,7 @@ void ActuationCore::hold_clip(Handle npc, SoldierHands& row, std::string name, c
     row.clip_rule = rule;
     row.reacts_until = 0;
     row.clip_cut = end.cut;
+    row.clip_deadly = end.at_deadly;
     if (row.kill_held && !end.kill_held)
         release_kill(npc, row);
     row.kill_held = end.kill_held;
@@ -404,10 +405,25 @@ void ActuationCore::note_weapon(Handle npc, const DroppedWeapon& weapon)
         row->weapon = weapon;
 }
 
+// The first of the list his model has. Empty when it has none.
+std::string ActuationCore::lying_clip(Handle npc) const
+{
+    const auto lies = [&](const std::string& clip) { return hands_.clip_seconds(npc, clip) > 0; };
+    const auto at = std::find_if(settings_.disabled_clips.begin(), settings_.disabled_clips.end(), lies);
+    return at == settings_.disabled_clips.end() ? std::string() : *at;
+}
+
+// To be down is a state of his own. Between the clips others play with him he lies there, so that neither the game nor
+// his planner gets his body back before somebody helped him up or he is dead.
+void ActuationCore::lie(Handle npc)
+{
+    std::string error;
+    start_clip({npc, lying_clip(npc), 0}, nullptr, nullptr, true, error);
+}
+
 bool ActuationCore::disable(Handle npc, std::string& error)
 {
     SoldierHands* const row = find(npc);
-    const auto lies = [&](const std::string& clip) { return hands_.clip_seconds(npc, clip) > 0; };
     const char* const why = !row                            ? "he is not managed"
                             : row->downed || row->dies      ? "he is down already"
                             : row->stood_down               ? "he has surrendered"
@@ -419,7 +435,7 @@ bool ActuationCore::disable(Handle npc, std::string& error)
         error = why;
         return false;
     }
-    if (std::none_of(settings_.disabled_clips.begin(), settings_.disabled_clips.end(), lies))
+    if (lying_clip(npc).empty())
     {
         error = "his model has no clip to lie there with";
         return false;
@@ -452,6 +468,7 @@ bool ActuationCore::get_up(Handle npc, double share)
         return refuse("the loaded scripts cannot bring him back into the fight");
     row->downed = row->disabled = row->downable = row->death_held = false;
     hold_death(npc, *row);
+    clear_clip(npc);
     if (!row->stood_down && !row->weapon_down)
         hands_.allow_shoot(npc, true);
     if (const double wanted = share * facts.max_health; wanted > facts.health)
@@ -489,13 +506,23 @@ void ActuationCore::note_death_held(Handle npc, Handle attacker)
         set_leg(npc, *row, LegState::none);
     hands_.allow_shoot(npc, false);
     row->hit.attacker = attacker;
-    clear_clip(npc);
-    if (row->downable)
+    // Whose model has no clip to lie there with would stand and fight on.
+    if (row->downable && !lying_clip(npc).empty())
     {
+        // What he played goes on until this tick gives him the next clip.
+        row->clip.clear();
+        row->reacts_until = 0;
         row->downed = true;
-        tell("soldier.downed", npc, {}, attacker);
+        Event event;
+        event.kind = "soldier.downed";
+        event.time = now_;
+        event.source = npc;
+        event.subject = attacker;
+        event.priority = 1; // how he falls is shown at once
+        kernel_.publish(std::move(event));
         return;
     }
+    clear_clip(npc);
     std::string error;
     ClipEnd end;
     ModelClip clip;

@@ -262,6 +262,11 @@ class MedicCore final : public Medic
     void release_all();
     void gone(Handle who);
     void tick(double now);
+    // Somebody went down: the next tick does not wait for its turn to look.
+    void look_now()
+    {
+        next_look_ = 0;
+    }
 
     bool busy(Handle who) const override;
     std::string_view act_of(Handle who) const override;

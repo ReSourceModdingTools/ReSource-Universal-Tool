@@ -44,6 +44,7 @@ struct FakeWorld final : MedicWorld
     std::map<std::string, ClipLook> clips;
     PlaceLook spot;
     bool has_spot = false, way_clear = true;
+    std::set<Handle> given_up; // no longer in a squad
     std::vector<Played> played;
     std::map<Handle, Vec3> walks;
     std::map<Handle, double> owned;
@@ -55,7 +56,8 @@ struct FakeWorld final : MedicWorld
     {
         std::vector<Handle> out;
         for (const auto& [who, man] : men)
-            out.push_back(who);
+            if (!given_up.count(who))
+                out.push_back(who);
         return out;
     }
     std::vector<Handle> others() override
@@ -272,6 +274,27 @@ void tend_tests()
     check(kneels() == 2 && stage.core.act_of(kPatient) == "pose", "a man who was tended is not tended again");
 }
 
+void given_up_tests()
+{
+    Stage stage(kTend);
+    stage.world.add_clip("lie", 2, true);
+    stage.world.add_clip("kneel", 1);
+    stage.world.add(kPatient, 0, 2);
+    stage.world.add(kMedic, 300, 2);
+    stage.world.men[kMedic].abilities.insert("treat");
+    stage.run(0.3);
+    stage.world.men[kPatient].look.downed = true;
+    stage.world.given_up.insert(kPatient);
+    stage.run(0.3);
+    check(stage.core.act_of(kPatient) == "tend", "whom his squad gave up is still tended");
+    stage.run(5.2);
+    check(!stage.core.busy(kMedic) && stage.core.act_of(kPatient) == "pose",
+          "and still lies in his pose when the medic did not reach him");
+    stage.world.men[kPatient].look.downed = false;
+    stage.run(0.3);
+    check(!stage.core.busy(kPatient), "until he is on his feet");
+}
+
 void broken_tests()
 {
     Stage stage(kTend);
@@ -448,6 +471,7 @@ void script_tests()
 const npci_tests::Suite suite("medic", [] {
     shipped_tests();
     tend_tests();
+    given_up_tests();
     broken_tests();
     deadly_tests();
     drag_tests();

@@ -106,6 +106,12 @@ class MedicModule final : public Module, public MedicWorld
             seen_.insert(read<Handle>(npc, handle_));
     }
 
+    void event(Host&, const Event& said) override
+    {
+        if (said.kind == "soldier.downed")
+            core_->look_now();
+    }
+
     void removed(void* npc) override
     {
         if (!npc)

@@ -156,7 +156,17 @@ std::vector<MedicCore::Subject> MedicCore::look_for_subjects(double now)
                            ? now + kernel_.stream("medic").range(low, high)
                            : kNever;
     };
-    for (const Handle who : world_.soldiers())
+    // A squad gives up on who is out of the fight, and it ends with its last man. He still lies there.
+    std::vector<Handle> soldiers = world_.soldiers();
+    for (const auto& [id, memory] : memory_)
+    {
+        const auto who = static_cast<Handle>(id.second);
+        PersonLook look;
+        if (!id.first && std::find(soldiers.begin(), soldiers.end(), who) == soldiers.end() &&
+            world_.person(who, look) && (look.downed || look.stood_down))
+            soldiers.push_back(who);
+    }
+    for (const Handle who : soldiers)
     {
         PersonLook look;
         if (!world_.person(who, look) || !look.alive)

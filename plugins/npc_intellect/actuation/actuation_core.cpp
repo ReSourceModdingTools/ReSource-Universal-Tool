@@ -332,6 +332,9 @@ void ActuationCore::tick(double now)
                     step_look(npc, row, facts, now);
                 }
                 step_clip(npc, row, now);
+                // Also when the game or a script ended it.
+                if (row.downed && (row.clip.empty() || !hands_.clip_runs(npc)))
+                    lie(npc);
                 step_layers(npc, row, now);
             }
             continue;
@@ -580,7 +583,7 @@ bool ActuationCore::stand_down(Handle npc, bool on, std::string& error)
     row->weapon_down = false;
     if (on && row->leg_state != LegState::none && hands_.end_leg(npc))
         set_leg(npc, *row, LegState::none);
-    hands_.allow_shoot(npc, !on);
+    hands_.allow_shoot(npc, !on && !row->downed);
     tell(on ? "soldier.surrendered" : "soldier.rearmed", npc, {}, kNoHandle, nullptr);
     return true;
 }
@@ -836,7 +839,10 @@ void ActuationCore::step_clip(Handle npc, SoldierHands& row, double now)
 {
     if (row.clip.empty())
         return;
-    const bool ends = (row.clip_cut ? now + tick_ : now) >= row.clip_until;
+    // A downed man goes from clip to clip, and whoever plays them comes with the next one at the very end. Only what
+    // would kill him is ended a tick before.
+    const bool early = row.downed ? row.clip_deadly : row.clip_cut;
+    const bool ends = (early ? now + tick_ : now) >= row.clip_until;
     bool startled = false;
     if (row.clip_rule == ClipRule::danger)
         startled = hands_.endangered(npc);
@@ -849,6 +855,12 @@ void ActuationCore::step_clip(Handle npc, SoldierHands& row, double now)
         // The clip runs on until he is dead, so that he does not get up in between.
         row.clip.clear();
         let_die(npc, row);
+        return;
+    }
+    if (row.downed)
+    {
+        // The clip stays until the next one takes its place, else the game would have him stand up in between.
+        row.clip.clear();
         return;
     }
     hands_.stop_clip(npc);
@@ -1245,7 +1257,8 @@ bool ActuationCore::cease_fire(Handle npc, bool on)
         return false;
     if (row->hold.ceased == on)
         return true;
-    if (!hands_.allow_shoot(npc, !on))
+    // His planner may let go of the trigger after he went down.
+    if (!hands_.allow_shoot(npc, !on && !row->downed))
         return refuse("this game build has no known way to forbid firing");
     row->hold.ceased = on;
     tell("actuation.hold", npc, on ? "cease fire" : "weapons free");
@@ -1545,6 +1558,8 @@ bool ActuationCore::clear_clip(Handle npc)
     row->clip.clear();
     if (row->dies)
         return let_die(npc, *row);
+    if (row->downed)
+        return true; // he goes over into lying there with his next tick
     hands_.stop_clip(npc);
     release_kill(npc, *row);
     tell("actuation.clip", npc, "ended");

@@ -322,6 +322,7 @@ struct SoldierHands
     ClipRule clip_rule = ClipRule::suspicion;
     double reacts_until = 0; // to a hit: the clip is his until then
     bool clip_cut = false; // it goes on after clip_until, so it is ended in the tick before
+    bool clip_deadly = false; // what comes at clip_until would kill him
     bool kill_held = false; // the scripts let an event of the clip pass that would kill him
     std::vector<LayerHold> layers;
     std::string wish;      // the hand signal he shows as soon as he can
@@ -567,6 +568,7 @@ class ActuationCore final : public Actuation, public ClipHands
         bool cut = false;                                          // before its own end
         double deadly = std::numeric_limits<double>::infinity(); // when something in it would kill him
         bool kill_held = false;                                    // the scripts let that pass
+        bool at_deadly = false;                                    // it is cut where it would kill him
     };
     // In the game and alive, with a weapon to steer or without one because he is out of the fight.
     bool present(Handle npc, const SoldierHands& row) const;
@@ -580,6 +582,8 @@ class ActuationCore final : public Actuation, public ClipHands
     void release_kill(Handle npc, SoldierHands& row);
     bool hold_death(Handle npc, SoldierHands& row);
     bool let_die(Handle npc, SoldierHands& row);
+    std::string lying_clip(Handle npc) const;
+    void lie(Handle npc);
     void tell_death(Handle npc, SoldierHands& row, const BodyFacts& facts);
     void step_salute(Handle npc, SoldierHands& row, const BodyFacts& facts, double now);
     void step_turn(Handle npc, SoldierHands& row, double now);

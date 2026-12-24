@@ -1861,6 +1861,7 @@ struct BodyScene : Scene
         hands.model_clips = {clip_of("act", 1), clip_of("deadly_act", 2, 1.5), clip_of("loop", 1),
                              clip_of("dies", 1, 0.9), clip_of("dies_at_once", 1, 0)};
         hands.model_clips[2].loop = true;
+        data.settings.disabled_clips = {"lost_clip", "loop"};
         hands.weapons[kMate] = machine_gun();
         hands.bodies[kMate] = hands.bodies[kSoldier];
         core.set_settings(data.settings); // reads the models again
@@ -2020,6 +2021,45 @@ void wound_tests()
         const auto deaths = std::count_if(scene.events.begin(), scene.events.end(),
                                           [](const Event& at) { return at.kind == "soldier.died"; });
         check(scene.heard("soldier.bled_out") && deaths == 1, "his death is told once");
+    }
+    {
+        BodyScene scene;
+        const auto stops = [&] { return scene.hands.stops[kSoldier]; };
+        std::string error;
+        scene.core.set_downable(kSoldier, true);
+        scene.core.play_sequence(kSoldier, "act", nullptr);
+        const int before = stops();
+        scene.core.note_death_held(kSoldier, kOpponent);
+        scene.tick();
+        check(scene.hands.played == "loop" && scene.hands.clip_runs(kSoldier) && stops() == before,
+              "a downed man lies there by himself, with no gap");
+        check(scene.core.play_clip({kSoldier, "act", 0.5}, nullptr, false, error), "others may play a clip with him");
+        scene.run(0.4);
+        check(scene.hands.played == "act", "it is shown to its end");
+        scene.run(0.3);
+        check(scene.hands.played == "loop" && stops() == before, "then he lies there again");
+        check(scene.core.play_sequence(kSoldier, "act", nullptr) && scene.core.clear_clip(kSoldier) &&
+                  scene.hands.clip_runs(kSoldier),
+              "a clip taken from him does not set him free");
+        scene.run(1.2);
+        check(scene.hands.played == "loop" && stops() == before, "he goes over into lying there");
+        scene.hands.stop_clip(kSoldier);
+        scene.tick();
+        check(scene.hands.clip_runs(kSoldier), "nor does the game when it ends his clip");
+        scene.core.cease_fire(kSoldier, true);
+        scene.core.cease_fire(kSoldier, false);
+        check(!scene.hands.may_shoot, "nobody lets him shoot");
+        check(scene.core.get_up(kSoldier, 0.5) && !scene.hands.clip_runs(kSoldier) && scene.hands.may_shoot,
+              "helped up he has his body back");
+    }
+    {
+        BodyScene scene;
+        scene.data.settings.disabled_clips = {"lost_clip"};
+        scene.core.set_settings(scene.data.settings);
+        scene.core.set_downable(kSoldier, true);
+        scene.core.note_death_held(kSoldier, kOpponent);
+        check(!scene.core.downed(kSoldier) && scene.did(scene.data.settings.jobs.let_die, true),
+              "who has no clip to lie there with dies");
     }
     {
         BodyScene scene;

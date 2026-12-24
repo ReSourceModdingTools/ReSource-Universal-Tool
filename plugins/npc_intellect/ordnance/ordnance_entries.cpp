@@ -36,6 +36,34 @@ void register_ordnance(Registry& registry, OrdnanceCore& core, Problems* problem
                           out.add(Value::str(kind));
                       return true;
                   });
+    entries.property(
+        "supply", "Grenades a soldier still has, -1: without end", Scope::soldier, Kind::number,
+        [to](std::uint64_t who, Value& out, std::string&) {
+            out = Value::num(to->supply(static_cast<Handle>(who)));
+            return true;
+        },
+        [to](std::uint64_t who, const Value& in, std::string& error) {
+            if (!(in.number >= 0))
+            {
+                error = "0 or more";
+                return false;
+            }
+            if (to->settings().supply.most < 0)
+            {
+                error = "ordnance.json gives them grenades without end";
+                return false;
+            }
+            to->set_supply(static_cast<Handle>(who), static_cast<int>(in.number));
+            return true;
+        });
+    entries.query("ready", "Whether he has a grenade left and no pause runs",
+                  {soldier, takes("purpose", Kind::text, "row of purposes in ordnance.json, missing: any grenade")},
+                  Kind::boolean, [to](const Value& args, Value& out, std::string&) {
+                      std::string why;
+                      out = Value::flag(to->ready(args.entity_or("soldier", kNoHandle),
+                                                  std::string(args.text_or("purpose", "")), why));
+                      return true;
+                  });
     entries.query("can",
                   "The kind he would use, empty when he cannot. A new place needs some ticks to be worked out: ask "
                   "again",

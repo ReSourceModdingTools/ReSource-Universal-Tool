@@ -34,6 +34,14 @@ struct Friend
     Vec3 position; // where the feet will be when it bursts
 };
 
+// When surfaces are used to get to the target.
+enum class Banking
+{
+    blocked, // only when nothing else gets there
+    first,   // off a wall or a ceiling when 1 leads there, else straight
+    only     // never straight
+};
+
 struct ThrowSettings
 {
     float chord_error = 0;     // how far a straight piece of the sweep may cut the arc
@@ -45,6 +53,7 @@ struct ThrowSettings
     float squeeze = 0;         // the share of the time range at which bisection stops
     float settle_seconds = 0;  // how long a thing without a fuse is followed after the first hit
     float bank_step = 0;       // degrees between 2 looks for a surface to bounce it off, 0: no banked throws
+    Banking bank = Banking::blocked;
 };
 
 struct Throw
@@ -80,7 +89,7 @@ Throw solve_throw(TraceSource& traces, const Vec3& from, const Vec3& to, float t
 
 // The same for a hand that has 1 launch per point, the slowest one that gets there. That is how the game's NPCs throw.
 // When that arc is blocked, surfaces around the hand are tried as a bank: the thing is thrown at the surface and comes
-// to the target after 1 or more bounces.
+// to the target after 1 or more bounces. ThrowSettings::bank can ask for that before the straight arc is tried.
 Throw solve_toss(TraceSource& traces, const Vec3& from, const Vec3& to, float tolerance, const Projectile& projectile,
                  const Body& body, const std::vector<Friend>& friends, const ThrowSettings& settings, Handle thrower,
                  const More& more);

@@ -44,6 +44,8 @@ struct Range
     bool able = true, lets_him = true;
     double rate = 1;
     int solved = 0;
+    double load = 1; // of his supply
+    spatial::Banking bank = spatial::Banking::blocked;
     std::vector<std::string> given;
     std::vector<std::string> left; // kinds that had something to do once out of the hand
     std::vector<Vec3> aims;
@@ -74,6 +76,7 @@ struct Range
         out.able = [this](Handle, const std::string&) { return able; };
         out.preferred = [this](Handle) { return likes; };
         out.rate = [this](Handle) { return rate; };
+        out.load = [this](Handle) { return load; };
         out.squad_of = [](Handle) { return kSquad; };
         out.place = [this](Handle npc, Vec3& feet, Vec3& hand) {
             const auto at = places.find(npc);
@@ -91,6 +94,7 @@ struct Range
         };
         out.solve = [this](const ThrowWish& wish) {
             ++solved;
+            bank = wish.bank;
             spatial::Throw made;
             made.found = blocked.count(wish.projectile) == 0;
             made.reason = made.found ? "" : "blocked";
@@ -269,7 +273,7 @@ void throw_tests()
     range.pass(3.25);
     check(range.count("ordnance.burst") == 1, "ordnance: it goes off once");
     check(range.asked("kill").empty(), "ordnance: the pause of the squad holds");
-    range.pass(20);
+    range.pass(40);
     check(range.asked("kill") == "frag", "ordnance: and ends");
     range.rate = 0;
     check(range.asked("kill").empty(), "ordnance: a rate of 0 is never");
@@ -355,7 +359,49 @@ void settings_tests()
           "ordnance: bad settings are refused with a reason and the old ones stay");
 }
 
+// How many he has, and how long everybody waits.
+void supply_tests()
+{
+    const OrdnanceSettings settings = shipped();
+    std::string error, why;
+    {
+        Range range;
+        range.load = 0;
+        check(!range.core.ready(kMan, "clear", why) && !why.empty() && range.core.supply(kMan) == 0,
+              "ordnance: who was given none throws none");
+        range.core.set_supply(kMan, 2);
+        check(range.core.ready(kMan, "clear", why), "ordnance: a script hands him some");
+        check(!range.asked("clear").empty() && range.bank == spatial::Banking::first,
+              "ordnance: into a room it goes off a wall if there is a way");
+        check(range.core.use({kMan, "clear", kThere, kFoe}, error) && range.core.supply(kMan) == 1,
+              "ordnance: a throw costs him 1");
+        range.core.left_hand(kMan, nullptr);
+        range.pass(5);
+        check(!range.core.ready(kMan, "kill", why) && !range.core.ready(kMate, "clear", why),
+              "ordnance: then the whole squad waits");
+        range.pass(120);
+        check(range.core.ready(kMan, "clear", why) && !range.asked("clear").empty() &&
+                  range.core.use({kMan, "clear", kThere, kFoe}, error),
+              "ordnance: and can again after the pause");
+        range.core.left_hand(kMan, nullptr);
+        range.pass(300);
+        check(range.core.supply(kMan) == 0 && !range.core.ready(kMan, "clear", why) && range.asked("kill").empty(),
+              "ordnance: no pause brings back what is used up");
+    }
+    {
+        Range range;
+        const int had = (range.core.set_supply(kMan, 2), range.core.supply(kMan));
+        range.asked("clear");
+        check(range.core.use({kMan, "clear", kThere, kFoe}, error), "ordnance: thrown");
+        range.core.held_back(kMan);
+        range.pass(0.25);
+        check(range.count("ordnance.held_back") == 1 && range.core.supply(kMan) == had,
+              "ordnance: one that never left his hand he still has");
+    }
+}
+
 const npci_tests::Suite suite("ordnance", [] {
+    supply_tests();
     settings_tests();
     choice_tests();
     ported_tests();

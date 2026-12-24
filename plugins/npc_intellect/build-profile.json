@@ -122,6 +122,8 @@
   "stealth/stealth_core.cpp",
   "security/security_core.cpp",
   "security/repair_core.cpp",
+  "security/breach_core.cpp",
+  "security/passage_core.cpp",
   "remains/remains_module.cpp",
   "ordnance/ordnance_module.cpp",
   "outfit/outfit_module.cpp",
@@ -246,6 +248,8 @@
    "stealth/stealth_core.cpp",
    "security/security_core.cpp",
    "security/repair_core.cpp",
+   "security/breach_core.cpp",
+   "security/passage_core.cpp",
    "../../tests/npc_intellect_remains_tests.cpp",
    "../../tests/npc_intellect_ordnance_tests.cpp",
    "../../tests/npc_intellect_outfit_tests.cpp",
@@ -253,7 +257,8 @@
    "../../tests/npc_intellect_repertoire_tests.cpp",
    "../../tests/npc_intellect_idle_tests.cpp",
    "../../tests/npc_intellect_stealth_tests.cpp",
-   "../../tests/npc_intellect_security_tests.cpp"
+   "../../tests/npc_intellect_security_tests.cpp",
+   "../../tests/npc_intellect_breach_tests.cpp"
   ]
  },
  "includes": [

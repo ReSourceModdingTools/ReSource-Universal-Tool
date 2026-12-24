@@ -1,0 +1,407 @@
+// ReSource Universal Tool: NPC Intellect. What a breach does to a door: rattling, charges, kicks and explosions, for every
+// kind of door the game's own scripts make. The plugin decides who does what and when; the rows come from breach.json.
+global function NpcIntellect_BreachClosed
+global function NpcIntellect_BreachLocked
+global function NpcIntellect_BreachTry
+global function NpcIntellect_BreachPrepare
+global function NpcIntellect_BreachOpen
+global function NpcIntellect_BreachOver
+global function NpcIntellect_AddDoorKind
+
+struct DoorKind
+{
+    bool functionref( entity ) isKind
+    bool functionref( entity ) isLocked
+    void functionref( entity, entity, vector ) open
+    void functionref( entity, entity, vector ) breaks
+}
+
+struct
+{
+    array<DoorKind> kinds
+    table<entity, entity> charges // by the door they are on
+} file
+
+// Doors of a map's own scripts take part once their mod says how: which entities, whether 1 is locked, how a soldier
+// opens it (door, soldier, direction inwards; unlocking included) and how it is destroyed for good.
+void function NpcIntellect_AddDoorKind( bool functionref( entity ) isKind, bool functionref( entity ) isLocked, void functionref( entity, entity, vector ) open, void functionref( entity, entity, vector ) breaks )
+{
+    DoorKind kind
+    kind.isKind = isKind
+    kind.isLocked = isLocked
+    kind.open = open
+    kind.breaks = breaks
+    file.kinds.append( kind )
+}
+
+// ---- rows ----
+
+table<string, array<string> > function WordsOf( string text )
+{
+    table<string, array<string> > out
+    foreach ( string line in split( text, "\n" ) )
+    {
+        array<string> words = split( line, " " )
+        if ( words.len() == 0 )
+            continue
+        string name = words.remove( 0 )
+        out[ name ] <- words
+    }
+    return out
+}
+
+float function NumberOf( table<string, array<string> > row, string name, int at = 0 )
+{
+    if ( name in row && row[ name ].len() > at )
+        return float( row[ name ][ at ] )
+    return 0.0
+}
+
+string function WordOf( table<string, array<string> > row, string name )
+{
+    if ( name in row && row[ name ].len() > 0 )
+        return row[ name ][ 0 ]
+    return ""
+}
+
+// ---- doors ----
+
+DoorKind ornull function KindOf( entity door )
+{
+    foreach ( DoorKind kind in file.kinds )
+    {
+        if ( kind.isKind( door ) )
+            return kind
+    }
+    return null
+}
+
+vector function LevelCenter( entity door )
+{
+    vector center = door.GetWorldSpaceCenter()
+    return < center.x, center.y, 0 >
+}
+
+// A double door is 2 doors: what hangs in the same doorway belongs together.
+array<entity> function DoorsAt( entity door, vector place )
+{
+    array<entity> doors = [ door ]
+    vector size = door.GetBoundingMaxs() - door.GetBoundingMins()
+    float reach = max( size.x, size.y ) * 0.75
+    foreach ( entity other in GetAllPropDoors() )
+    {
+        if ( !IsValid( other ) || doors.contains( other ) || fabs( other.GetOrigin().z - door.GetOrigin().z ) > size.z * 0.5 )
+            continue
+        if ( Distance( LevelCenter( other ), < place.x, place.y, 0 > ) <= reach )
+            doors.append( other )
+    }
+    foreach ( entity other in door.GetLinkEntArray() )
+    {
+        if ( IsValid( other ) && IsDoor( other ) && !doors.contains( other ) )
+            doors.append( other )
+    }
+    return doors
+}
+
+// Looked through beside the middle as well: a double door has its gap there.
+bool function Closes( array<entity> doors, vector place, vector inward )
+{
+    array<entity> ignore = GetPlayerArray()
+    ignore.extend( GetNPCArray() )
+    vector side = < -inward.y, inward.x, 0 > * 16.0
+    int hits = 0
+    foreach ( vector at in [ place, place + side, place - side ] )
+    {
+        TraceResults look = TraceLine( at - inward * 48.0, at + inward * 48.0, ignore, TRACE_MASK_SOLID, TRACE_COLLISION_GROUP_NONE )
+        if ( IsValid( look.hitEnt ) && doors.contains( look.hitEnt ) )
+            hits++
+    }
+    return hits > 1
+}
+
+bool function NpcIntellect_BreachClosed( entity door, vector place, vector inward )
+{
+    if ( !IsValid( door ) )
+        return false
+    return Closes( DoorsAt( door, place ), AtChest( door, place ), inward )
+}
+
+// The doorway's middle comes from the floor.
+vector function AtChest( entity door, vector place )
+{
+    return < place.x, place.y, door.GetWorldSpaceCenter().z >
+}
+
+bool function NpcIntellect_BreachLocked( entity door )
+{
+    if ( !IsValid( door ) )
+        return false
+    DoorKind ornull own = KindOf( door )
+    if ( own != null )
+    {
+        expect DoorKind( own )
+        return own.isLocked( door )
+    }
+    return IsDoor( door ) && IsDoorLocked( door )
+}
+
+bool function NpcIntellect_BreachTry( entity soldier, entity door, string text )
+{
+    string sound = WordOf( WordsOf( text ), "sound" )
+    if ( IsValid( door ) && sound != "" )
+        EmitSoundAtPosition( TEAM_UNASSIGNED, door.GetWorldSpaceCenter(), sound )
+    return true
+}
+
+// Each kind of the game's scripts has its own way of being told.
+void function PushOpen( entity door, entity soldier, vector inward )
+{
+    DoorKind ornull own = KindOf( door )
+    if ( own != null )
+    {
+        expect DoorKind( own )
+        own.open( door, soldier, inward )
+        return
+    }
+    if ( !IsDoor( door ) )
+        return
+    UnlockDoor( door )
+    if ( IsDoorOpen( door ) )
+        return
+    if ( IsCodeDoor( door ) )
+    {
+        door.OpenDoor( soldier )
+        return
+    }
+    string kind = door.GetScriptName()
+    if ( kind == "survival_door_sliding" )
+    {
+        Signal( door, "TryDoorInteraction", { player = null } )
+    }
+    else if ( kind == "survival_door_blockable" )
+    {
+        // Away from the soldier.
+        vector up = AnglesToUp( door.GetAngles() )
+        vector swings = CrossProduct( AnglesToForward( door.GetAngles() ), up ) * ( door.e.isLeftDoor ? 1.0 : -1.0 )
+        vector clockwise = CrossProduct( swings, up * -1.0 )
+        int notch = DotProduct( inward, clockwise ) < 0 ? -1 : 1
+        Signal( door, "OperateLinkedDoor", { player = soldier, goalNotch = notch } )
+    }
+    else
+    {
+        Signal( door, "ForceToggleScriptedDoor", { player = null } )
+    }
+}
+
+void function BreakDoor( entity door, entity soldier, vector inward, table<string, array<string> > row )
+{
+    if ( !IsValid( door ) )
+        return
+    vector center = door.GetWorldSpaceCenter()
+    DoorKind ornull own = KindOf( door )
+    if ( own != null )
+    {
+        expect DoorKind( own )
+        own.breaks( door, soldier, inward )
+        return
+    }
+    if ( !IsDoor( door ) )
+        return
+    door.EndSignal( "OnDestroy" )
+    if ( IsValid( soldier ) )
+    {
+        // The game's own way first, with its own pieces and sound. Kinds that cannot be hurt are still there after it.
+        door.TakeDamage( float( door.GetMaxHealth() ) * 10.0 + 1000.0, soldier, soldier, { origin = center - inward * 16.0, force = inward, scriptType = DF_EXPLOSION, damageSourceId = eDamageSourceId.damagedef_unknown } )
+        wait 0.15
+    }
+    string effect = WordOf( row, "effect" )
+    StartParticleEffectInWorld( GetParticleSystemIndex( effect != "" ? CastStringToAsset( effect ) : $"P_door_breach" ), center, VectorToAngles( inward ) )
+    EmitSoundAtPosition( TEAM_UNASSIGNED, center, "Survival_Door_Destroy_Frag" )
+    door.Destroy()
+}
+
+// ---- the charge ----
+
+bool function NpcIntellect_BreachPrepare( entity soldier, entity door, string text, float seconds, vector inward )
+{
+    if ( !IsValid( door ) || !IsValid( soldier ) )
+        return false
+    table<string, array<string> > row = WordsOf( text )
+    if ( "model" in row )
+        thread ChargeThread( soldier, door, row, seconds, inward )
+    return true
+}
+
+void function ChargeThread( entity soldier, entity door, table<string, array<string> > row, float seconds, vector inward )
+{
+    TakeCharge( door )
+    soldier.EndSignal( "OnDeath" )
+    soldier.EndSignal( "OnDestroy" )
+    door.EndSignal( "OnDestroy" )
+    door.Signal( "NpcIntellect_ChargeOver" )
+    door.EndSignal( "NpcIntellect_ChargeOver" )
+
+    float began = Time()
+    wait NumberOf( row, "attach" )
+
+    asset model = $""
+    foreach ( string one in row[ "model" ] )
+    {
+        if ( ModelIsPrecached( CastStringToAsset( one ) ) )
+        {
+            model = CastStringToAsset( one )
+            break
+        }
+    }
+
+    vector center = door.GetWorldSpaceCenter()
+    vector spot = < center.x, center.y, soldier.GetOrigin().z + NumberOf( row, "height" ) >
+    TraceResults look = TraceLine( spot - inward * 48.0, spot + inward * 16.0, [ soldier ], TRACE_MASK_SOLID, TRACE_COLLISION_GROUP_NONE )
+    if ( look.hitEnt == door )
+        spot = look.endPos
+    spot -= inward * NumberOf( row, "ahead" )
+
+    entity charge
+    if ( model != $"" )
+    {
+        // Its back is on the door.
+        charge = CreatePropDynamic( model, spot, AnglesCompose( VectorToAngles( inward * -1.0 ), < 90, 0, 0 > ) )
+        charge.SetParent( door, "", true, 0.0 )
+        file.charges[ door ] <- charge
+    }
+
+    OnThreadEnd( function() : ( door, charge )
+    {
+        // Nobody is left to set it off, or it went off.
+        if ( IsValid( charge ) )
+            charge.Destroy()
+        if ( door in file.charges )
+            delete file.charges[ door ]
+    } )
+
+    string beep = WordOf( row, "beep" )
+    float every = NumberOf( row, "beep_every" )
+    float last = NumberOf( row, "beep_last" )
+    if ( beep == "" || every <= 0 || last <= 0 )
+        WaitForever()
+    while ( true )
+    {
+        EmitSoundAtPosition( TEAM_UNASSIGNED, spot, beep )
+        float done = seconds > 0 ? min( ( Time() - began ) / seconds, 1.0 ) : 1.0
+        wait max( every + ( last - every ) * done, 0.05 )
+    }
+}
+
+void function TakeCharge( entity door )
+{
+    if ( IsValid( door ) && door in file.charges )
+        door.Signal( "NpcIntellect_ChargeOver" )
+}
+
+// They gave up, or went in.
+bool function NpcIntellect_BreachOver( entity door )
+{
+    TakeCharge( door )
+    return true
+}
+
+// ---- open ----
+
+bool function NpcIntellect_BreachOpen( entity soldier, entity door, string text, vector place, vector inward )
+{
+    if ( !IsValid( door ) )
+        return false
+    table<string, array<string> > row = WordsOf( text )
+    array<entity> doors = DoorsAt( door, place )
+    foreach ( entity one in doors )
+        TakeCharge( one )
+
+    vector center = AtChest( door, place )
+    if ( WordOf( row, "sound" ) != "" )
+        EmitSoundAtPosition( TEAM_UNASSIGNED, center, WordOf( row, "sound" ) )
+    if ( WordOf( row, "effect" ) != "" )
+        StartParticleEffectInWorld( GetParticleSystemIndex( CastStringToAsset( WordOf( row, "effect" ) ) ), < place.x, place.y, place.z + NumberOf( row, "effect_height" ) >, VectorToAngles( inward ) )
+    if ( NumberOf( row, "shake" ) > 0 )
+        CreateShake( center, NumberOf( row, "shake" ), NumberOf( row, "shake", 1 ), NumberOf( row, "shake", 2 ), NumberOf( row, "shake", 3 ) )
+
+    // Nobody mends what a hack did to a door that was opened by force.
+    foreach ( entity one in doors )
+        NpcIntellect_SecurityDoorForced( one, soldier )
+
+    if ( WordOf( row, "opens" ) == "break" )
+    {
+        foreach ( entity one in doors )
+            thread BreakDoor( one, soldier, inward, row )
+        Blast( soldier, place, inward, row )
+        return true
+    }
+    foreach ( entity one in doors )
+        thread KickThread( one, soldier, place, inward, row )
+    return true
+}
+
+// Pushes it open and watches it: what is kept from opening by somebody or something breaks.
+void function KickThread( entity door, entity soldier, vector place, vector inward, table<string, array<string> > row )
+{
+    door.EndSignal( "OnDestroy" )
+    vector stood = AnglesToForward( door.GetAngles() )
+    vector origin = door.GetOrigin()
+    vector center = AtChest( door, place )
+    PushOpen( door, soldier, inward )
+
+    float end = Time() + NumberOf( row, "swing" )
+    float moved = Time()
+    float before = 0.0
+    while ( Time() < end && Time() - moved < NumberOf( row, "still" ) )
+    {
+        WaitFrame()
+        float turned = DotToAngle( min( 1.0, max( -1.0, DotProduct( stood, AnglesToForward( door.GetAngles() ) ) ) ) )
+        if ( turned >= NumberOf( row, "least_swing" ) )
+            return
+        float way = turned + Distance( origin, door.GetOrigin() )
+        if ( fabs( way - before ) > 0.1 )
+            moved = Time()
+        before = way
+    }
+    // Doors that slide or fold away have not turned, but nothing is in the doorway any more.
+    if ( before < 0.1 || !IsHinged( door ) )
+    {
+        if ( !Closes( [ door ], center, inward ) && !Closes( [ door ], LevelTo( door.GetWorldSpaceCenter(), center.z ), inward ) )
+            return
+    }
+    waitthread BreakDoor( door, soldier, inward, row )
+}
+
+vector function LevelTo( vector place, float z )
+{
+    return < place.x, place.y, z >
+}
+
+bool function IsHinged( entity door )
+{
+    return IsCodeDoor( door ) || door.GetScriptName() == "survival_door_blockable"
+}
+
+// Whoever stands right behind the door, unless he is on the soldier's side.
+void function Blast( entity soldier, vector place, vector inward, table<string, array<string> > row )
+{
+    float damage = NumberOf( row, "damage" )
+    float radius = NumberOf( row, "radius" )
+    if ( damage <= 0 || radius <= 0 || !IsValid( soldier ) )
+        return
+    vector from = place + inward * NumberOf( row, "blast_ahead" ) + < 0, 0, NumberOf( row, "blast_height" ) >
+    array<entity> bodies = GetPlayerArray_Alive()
+    bodies.extend( GetNPCArray() )
+    foreach ( entity body in bodies )
+    {
+        if ( !IsValid( body ) || !IsAlive( body ) || body.GetTeam() == soldier.GetTeam() )
+            continue
+        float away = Distance( from, body.GetWorldSpaceCenter() )
+        if ( away >= radius )
+            continue
+        TraceResults look = TraceLine( from, body.GetWorldSpaceCenter(), bodies, TRACE_MASK_SOLID, TRACE_COLLISION_GROUP_NONE )
+        if ( look.fraction < 1.0 )
+            continue
+        body.TakeDamage( damage * ( 1.0 - away / radius ), soldier, soldier, { origin = from, force = Normalize( body.GetWorldSpaceCenter() - from ), scriptType = DF_EXPLOSION, damageSourceId = eDamageSourceId.damagedef_unknown } )
+    }
+}

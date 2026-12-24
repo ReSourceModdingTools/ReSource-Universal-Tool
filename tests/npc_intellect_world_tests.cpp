@@ -820,6 +820,20 @@ void toss_tests()
         const Throw spared = toss(around, thrower, hidden, frag->second, {{kSoldier + 1, banked.burst}});
         check(!spared.found || distance(spared.burst, banked.burst) > 1, "world: no banked throw onto a teammate");
     }
+    // Into a room: off a wall although the straight arc is free, and only so when asked for that.
+    BoxRays beside(std::vector<Box>{{{0, 2000, 0}, {1200, 2016, 400}}});
+    const auto by = [&](TraceSource& rays, Banking bank) {
+        spatial::ThrowSettings ways = settings.throwing;
+        ways.bank = bank;
+        return solve_toss(rays, hand, target, frag->second.outer_radius, frag->second, settings.body, {}, ways,
+                          kSoldier, {});
+    };
+    check(by(beside, Banking::first).banked && !by(beside, Banking::blocked).banked,
+          "world: a wall is used first when the thrower wants that");
+    const Throw bare = by(open_ground, Banking::first);
+    check(bare.found && !bare.banked && !by(open_ground, Banking::only).found,
+          "world: without a wall it goes straight, or not at all");
+
     const Throw stuck = toss(around, thrower, hidden, sticky->second, {});
     check(!stuck.banked, "world: what sticks is never thrown off a wall");
 

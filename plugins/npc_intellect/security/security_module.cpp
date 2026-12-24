@@ -16,12 +16,15 @@
 #include "../knowledge/knowledge_api.hpp"
 #include "../knowledge/script_entries.hpp"
 #include "../member/member_api.hpp"
+#include "../ordnance/ordnance_api.hpp"
 #include "../outfit/outfit_api.hpp"
 #include "../plugin.hpp"
 #include "../script_bridge/script_bridge_api.hpp"
 #include "../senses/senses_api.hpp"
 #include "../squad/squad_api.hpp"
 #include "../world/world_api.hpp"
+#include "breach_core.hpp"
+#include "passage_core.hpp"
 #include "repair_core.hpp"
 #include "security_core.hpp"
 
@@ -30,11 +33,19 @@ namespace npci
 namespace
 {
 constexpr const char* kFile = "security.json";
+constexpr const char* kBreachFile = "breach.json";
 // Rows of script-bridge.json.
 constexpr const char* kRuleTask = "security.rule";
 constexpr const char* kSirenTask = "security.siren";
 constexpr const char* kHeardTask = "security.heard";
 constexpr const char* kRepairedTask = "security.repaired";
+constexpr const char* kSayTask = "security.say";
+constexpr const char* kClosedTask = "breach.closed";
+constexpr const char* kLockedTask = "breach.locked";
+constexpr const char* kTryTask = "breach.try";
+constexpr const char* kPrepareTask = "breach.prepare";
+constexpr const char* kOpenTask = "breach.open";
+constexpr const char* kOverTask = "breach.over";
 // A kind of order of member.json.
 constexpr const char* kGoTo = "go_to";
 // What the scripts publish.
@@ -44,7 +55,11 @@ constexpr const char* kRestored = "security.restored";
 constexpr const char* kBroken = "security.broken";
 constexpr const char* kMicrophone = "security.microphone";
 
-class SecurityModule final : public Module, public SecurityWorld, public RepairWorld
+class SecurityModule final : public Module,
+                             public SecurityWorld,
+                             public RepairWorld,
+                             public BreachWorld,
+                             public PassageWorld
 {
   public:
     bool load(Host& host) override
@@ -57,11 +72,41 @@ class SecurityModule final : public Module, public SecurityWorld, public RepairW
         host_ = &host;
         core_ = std::make_unique<SecurityCore>(host.kernel());
         repairs_ = std::make_unique<RepairCore>(host.kernel());
+        breach_ = std::make_unique<BreachCore>(host.kernel());
+        passage_ = std::make_unique<PassageCore>(host.kernel());
         register_entries(host.registry());
         return true;
     }
 
     void configure(Host& host) override
+    {
+        configure_security(host);
+        configure_breach(host);
+    }
+
+    void configure_breach(Host& host)
+    {
+        std::string text_in;
+        bool changed = false;
+        if (!host.data(kBreachFile, text_in, changed) || !changed)
+            return;
+        BreachSettings breach;
+        PassageSettings passage;
+        Problems problems;
+        const bool good =
+            read_breach_settings(text_in, breach, problems) && read_passage_settings(text_in, passage, problems);
+        for (const std::string& problem : problems)
+            plugin::warn("%s: %s", kBreachFile, problem.c_str());
+        if (!good)
+        {
+            plugin::warn("%s cannot be used", kBreachFile);
+            return;
+        }
+        breach_->configure(std::move(breach));
+        passage_->configure(std::move(passage));
+    }
+
+    void configure_security(Host& host)
     {
         std::string text_in;
         bool changed = false;
@@ -89,6 +134,8 @@ class SecurityModule final : public Module, public SecurityWorld, public RepairW
     {
         core_->clear();
         repairs_->clear();
+        breach_->clear(*this);
+        passage_->clear();
         microphones_.clear();
         next_look_ = 0;
         rules_told_ = false; // the scripts forget them with each level
@@ -119,10 +166,25 @@ class SecurityModule final : public Module, public SecurityWorld, public RepairW
         core_->tick(*this, squads, now);
         members_ = service_of<Members>(host, "member");
         world_ = service_of<WorldApi>(host, "world");
-        if (members_)
-            repairs_->tick(*this, squads, now);
+        ordnance_ = service_of<Ordnance>(host, "ordnance");
+        if (!members_)
+        {
+            once("security: the module member is missing, so nobody mends hacked equipment or breaches a door");
+            return;
+        }
+        repairs_->tick(*this, squads, now);
+        if (!world_ || !world_->ready())
+            return;
+        if (script_ && script_->ready() && script_->can_run(kClosedTask) && script_->can_run(kOpenTask))
+            breach_->tick(*this, squads, now);
         else
-            once("security: the module member is missing, so nobody mends hacked equipment");
+            once("security: the loaded scripts have no functions for breach.closed and breach.open, so nobody breaches "
+                 "a door");
+        std::vector<SquadId> busy;
+        for (const SecuritySquad& squad : squads)
+            if (BreachCore::Phase phase{}; breach_->phase_of(squad.id, phase))
+                busy.push_back(squad.id);
+        passage_->tick(*this, squads, busy, now);
     }
 
     void event(Host& host, const Event& said) override
@@ -167,6 +229,14 @@ class SecurityModule final : public Module, public SecurityWorld, public RepairW
             else
                 microphones_[said.source] = {said.position, said.number("range"), said.number("keenness", 1), {}};
         }
+        else if (said.kind == "ordnance.burst")
+            breach_->burst(said.source, said.number("seconds"), now);
+        else if (said.kind == "ordnance.held_back")
+            breach_->held_back(said.source);
+        else if (said.kind == "breach.stopped" || said.kind == "breach.done")
+            script(kOverTask, said);
+        else if (said.kind == "repair.noticed")
+            say(said.source, "breach", said.position);
         else if (said.kind == "alarm.raised" || said.kind == "alarm.over")
         {
             Event facts = said;
@@ -248,6 +318,128 @@ class SecurityModule final : public Module, public SecurityWorld, public RepairW
             hands_->clear_clip(who);
     }
 
+    bool shut(Handle door, const Vec3& at, const Vec3& inward) override
+    {
+        Event facts;
+        facts.source = door;
+        facts.at(at);
+        return ask(kClosedTask, towards(facts, inward));
+    }
+
+    bool locked(Handle door) override
+    {
+        Event facts;
+        facts.source = door;
+        return ask(kLockedTask, facts);
+    }
+
+    std::vector<spatial::Threshold> passages(const Vec3& at, double radius) override
+    {
+        return world_ ? world_->thresholds(at, static_cast<float>(radius)) : std::vector<spatial::Threshold>{};
+    }
+
+    spatial::ClearingPlan plan(const Vec3& from, const Vec3& through, std::size_t people) override
+    {
+        return world_ ? world_->clearing(from, through, people) : spatial::ClearingPlan{};
+    }
+
+    bool can(Handle who, const std::string& ability) const override
+    {
+        return outfits_ && outfits_->can(who, ability);
+    }
+
+    bool in_view(Handle who, const Vec3& at, double cone) override
+    {
+        BodyFacts body;
+        if (!hands_->body(who, body) || length(body.aim) <= 0)
+            return false;
+        const Vec3 way = normalized(at - body.eye), aim = normalized(body.aim);
+        const double dot = static_cast<double>(way.x * aim.x + way.y * aim.y + way.z * aim.z);
+        return dot >= std::cos(cone * std::numbers::pi / 180) && world_ && world_->sees(body.eye, at);
+    }
+
+    bool send(Handle who, const std::string& kind, const Vec3& at, double seconds, double priority) override
+    {
+        MemberOrder order;
+        order.kind = kind;
+        order.goal = settle(at);
+        order.has_goal = true;
+        order.priority = static_cast<int>(priority);
+        order.issued = host_->time();
+        order.expires = order.issued + seconds;
+        return members_ && members_->order(who, order);
+    }
+
+    bool stay(Handle who, const std::string& kind, double seconds, double priority) override
+    {
+        MemberOrder order;
+        order.kind = kind;
+        order.priority = static_cast<int>(priority);
+        order.issued = host_->time();
+        order.expires = order.issued + seconds;
+        return members_ && members_->order(who, order);
+    }
+
+    void look(Handle who, const Vec3& at, double seconds, bool turn) override
+    {
+        if (hands_)
+            hands_->look_at(who, &at, seconds, turn);
+    }
+
+    void try_door(Handle who, Handle door, const std::string& row) override
+    {
+        script(kTryTask, work_on(who, door, row));
+    }
+
+    void prepare(Handle who, Handle door, const std::string& row, double seconds, const Vec3& inward) override
+    {
+        Event facts = work_on(who, door, row);
+        facts.set("seconds", seconds);
+        script(kPrepareTask, towards(facts, inward));
+    }
+
+    void open(Handle who, Handle door, const std::string& row, const Vec3& at, const Vec3& inward) override
+    {
+        Event facts = work_on(who, door, row);
+        facts.at(at);
+        script(kOpenTask, towards(facts, inward));
+    }
+
+    bool can_throw(Handle who, const std::string& purpose, const Vec3& at) override
+    {
+        std::string kind;
+        return ordnance_ && ordnance_->can({who, purpose, at, kNoHandle}, kind);
+    }
+
+    bool may_throw(Handle who, const std::string& purpose) override
+    {
+        std::string why;
+        return ordnance_ && ordnance_->ready(who, purpose, why);
+    }
+
+    bool throwing(Handle who) override
+    {
+        double burst = 0;
+        return ordnance_ && ordnance_->throwing(who, burst);
+    }
+
+    bool throw_in(Handle who, const std::string& purpose, const Vec3& at) override
+    {
+        std::string error;
+        return ordnance_ && ordnance_->use({who, purpose, at, kNoHandle}, error);
+    }
+
+    void say(Handle who, const std::string& occasion, const Vec3& at) override
+    {
+        Event facts;
+        facts.source = who;
+        facts.at(at);
+        facts.set("occasion", std::string_view(occasion));
+        facts.set("radio", squads_ && comms_ && !comms_->radio_works(squads_->squad_of(who)) ? 0 : 1);
+        if (!script(kSayTask, facts))
+            once("security: the loaded scripts have no function for security.say, so nobody speaks of a breach");
+    }
+
     void mended(Handle prop, Handle by) override
     {
         Event facts;
@@ -272,6 +464,30 @@ class SecurityModule final : public Module, public SecurityWorld, public RepairW
     {
         return script_ && script_->ready() && script_->can_run(task) &&
                script_->run(task, facts, nullptr, nullptr) == ScriptStatus::done;
+    }
+
+    // What a function answers. No answer counts as no.
+    bool ask(const char* task, const Event& facts)
+    {
+        ScriptValue answer;
+        return script_ && script_->ready() && script_->run(task, facts, &answer, nullptr) == ScriptStatus::done &&
+               answer.type == ScriptType::boolean && answer.number != 0;
+    }
+
+    static Event work_on(Handle who, Handle door, const std::string& row)
+    {
+        Event facts;
+        facts.source = who;
+        facts.subject = door;
+        facts.set("row", std::string_view(row));
+        return facts;
+    }
+
+    static Event towards(Event facts, const Vec3& inward)
+    {
+        facts.set("inward_x", static_cast<double>(inward.x)).set("inward_y", static_cast<double>(inward.y));
+        facts.set("inward_z", static_cast<double>(inward.z));
+        return facts;
     }
 
     void tell_rules()
@@ -344,7 +560,10 @@ class SecurityModule final : public Module, public SecurityWorld, public RepairW
             SecuritySquad squad;
             squad.id = id;
             squad.team = squads_->team_of(id);
-            squad.level = knowledge_->alert_of_squad(id).level;
+            const AlertState alert = knowledge_->alert_of_squad(id);
+            squad.level = alert.level;
+            squad.cause = alert.cause;
+            squad.has_cause = alert.has_cause;
             squad.radio = !comms_ || comms_->radio_works(id);
             for (const Handle who : squads_->members(id))
             {
@@ -355,6 +574,7 @@ class SecurityModule final : public Module, public SecurityWorld, public RepairW
                 SecurityMan man;
                 man.who = who;
                 man.at = body.origin;
+                man.velocity = body.velocity;
                 man.fit = !hands_->downed(who) && !hands_->stood_down(who) &&
                           !knowledge_->disoriented(who, until, strength);
                 man.prefers = outfits_ && !prefers.empty() && outfits_->can(who, prefers);
@@ -441,9 +661,42 @@ class SecurityModule final : public Module, public SecurityWorld, public RepairW
                         error = "the thing is not hacked, or he is busy or cannot get there";
                         return false;
                     });
+        add.command("breach", "The soldier's squad goes in through a doorway as a team now, whatever the chances say",
+                    {S::needs("soldier", Kind::entity), S::takes("door", Kind::entity),
+                     S::takes("position", Kind::vector, "beyond the doorway, or where the door is")},
+                    Kind::none, [this](const Value& args, Value&, std::string& error) {
+                        const Handle who = args.entity_or("soldier", kNoHandle);
+                        const Handle door = args.entity_or("door", kNoHandle);
+                        Vec3 at;
+                        if (!vector_of(args, "position", at) && !behind_door(who, door, at))
+                        {
+                            error = "needs a door near the soldier, or a position";
+                            return false;
+                        }
+                        breach_->order(who, door, at);
+                        return true;
+                    });
+        add.query("breaches", "How many squads are at a doorway", {}, Kind::number,
+                  [this](const Value&, Value& out, std::string&) {
+                      out = Value::num(static_cast<double>(breach_->count()));
+                      return true;
+                  });
+        add.query("breach_phase", "What the soldier's squad does at a doorway: probe, try, planning, gather, ready, "
+                                  "approach, work, back, count, strike, opens, grenades, enter, corners, hold, "
+                                  "or nothing",
+                  {S::needs("soldier", Kind::entity)}, Kind::text,
+                  [this](const Value& args, Value& out, std::string&) {
+                      BreachCore::Phase phase{};
+                      const auto* const squads = service_of<SquadService>(*host_, "squad");
+                      const Handle who = args.entity_or("soldier", kNoHandle);
+                      const bool there = squads && breach_->phase_of(squads->squad_of(who), phase);
+                      out = Value::str(there ? BreachCore::name(phase) : "");
+                      return true;
+                  });
         const Param place = S::needs("position", Kind::vector);
         const Param soldier = S::needs("source", Kind::entity, "the soldier");
-        add.event("alarm.report", "A soldier tells other squads over the radio roughly where an enemy is", {soldier, place});
+        add.event("alarm.report", "A soldier tells other squads over the radio roughly where an enemy is",
+                  {soldier, place});
         add.event("alarm.call_started", "A soldier calls for the alarm. Stopping him stops it", {soldier, place});
         add.event("alarm.call_cut", "He did not get through",
                   {soldier, place, S::needs("why", Kind::text, "caller, or no_signal when the radio is dead")});
@@ -462,6 +715,25 @@ class SecurityModule final : public Module, public SecurityWorld, public RepairW
         add.event("repair.started", "He goes to mend it. Stopping him stops the repair", {soldier, thing, place});
         add.event("repair.stopped", "He did not get to the end of it", {soldier, thing, place});
         add.event("repair.done", "It works again", {soldier, thing, place});
+        const Param door = S::takes("subject", Kind::entity, "the door, none for an open doorway");
+        add.event("breach.trying", "A soldier goes to a door that is locked, which he does not know",
+                  {soldier, door, place});
+        add.event("breach.locked", "He found out", {soldier, door, place});
+        add.event("breach.started", "The squad lines up at a doorway", {soldier, door, place});
+        add.event("breach.ready", "All are there", {soldier, door, place});
+        add.event("breach.count", "The countdown", {soldier, door, place, S::needs("number", Kind::number)});
+        add.event("breach.opened", "The door was kicked in or blown up",
+                  {soldier, door, place, S::needs("why", Kind::text, "id of the method in breach.json")});
+        add.event("breach.grenade", "Somebody threw something in there, or it went off",
+                  {soldier, door, place, S::needs("why", Kind::text, "thrown or burst")});
+        add.event("breach.role", "What a soldier does in the entry",
+                  {soldier, door, place, S::needs("why", Kind::text, "point, clear or rear")});
+        add.event("breach.entered", "He goes in", {soldier, door, place});
+        add.event("breach.stopped", "They gave up before they went in",
+                  {soldier, door, place,
+                   S::needs("why", Kind::text, "men, stack, method, jammed, open, contact or impossible")});
+        add.event("breach.done", "The room is theirs, or they met an enemy",
+                  {soldier, door, place, S::needs("why", Kind::text, "clear or contact")});
         add.event(kBroken, "Something was hacked and soldiers can mend it, or with on 0 it works again by itself",
                   {S::needs("source", Kind::entity, "the thing"), place,
                    S::takes("against", Kind::number, "the side that does not mend it"),
@@ -472,6 +744,24 @@ class SecurityModule final : public Module, public SecurityWorld, public RepairW
                   {S::needs("source", Kind::entity, "the sensor"), place});
         for (const std::string& problem : problems)
             plugin::warn("security: %s", problem.c_str());
+    }
+
+    // A point behind that door, as the soldier sees it.
+    bool behind_door(Handle soldier, Handle door, Vec3& out) const
+    {
+        BodyFacts body;
+        if (door == kNoHandle || !world_ || !world_->ready() || !hands_ || !hands_->body(soldier, body))
+            return false;
+        const BreachSettings& settings = breach_->settings();
+        for (const spatial::Threshold& one : world_->thresholds(body.origin, static_cast<float>(settings.gather)))
+            if (one.door == door)
+            {
+                Vec3 way = one.centre - body.origin;
+                way.z = 0;
+                out = one.centre + normalized(way) * static_cast<float>(settings.reach);
+                return true;
+            }
+        return false;
     }
 
     static bool vector_of(const Value& args, const char* name, Vec3& out)
@@ -492,6 +782,9 @@ class SecurityModule final : public Module, public SecurityWorld, public RepairW
     Host* host_ = nullptr;
     std::unique_ptr<SecurityCore> core_;
     std::unique_ptr<RepairCore> repairs_;
+    std::unique_ptr<BreachCore> breach_;
+    std::unique_ptr<PassageCore> passage_;
+    Ordnance* ordnance_ = nullptr;
     Members* members_ = nullptr;
     WorldApi* world_ = nullptr;
     bool configured_ = false;

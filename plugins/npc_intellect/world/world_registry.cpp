@@ -2124,10 +2124,20 @@ void add_queries(Entries& entries, WorldService& s)
          need("target", Kind::vector, ""), need("projectile", Kind::text, "a row of projectiles in world.json"),
          may("tolerance", Kind::number, "how far from the target it may go off, left out: its damage radius"),
          may("friends", Kind::list, "entities, or vectors where they will stand"),
-         may("toss", Kind::boolean, "as an NPC of the game throws: 1 launch per point, off a wall when it is blocked")},
+         may("toss", Kind::boolean, "as an NPC of the game throws: 1 launch per point, off a wall when it is blocked"),
+         may("bank", Kind::text, "with toss: blocked, first (off a wall when 1 leads there) or only")},
         Kind::table, [&s](const Value& args, Value& out, std::string& error) {
             ThrowWish wish;
             wish.toss = args.flag_or("toss", false);
+            const std::string bank(args.text_or("bank", "blocked"));
+            if (bank != "blocked" && bank != "first" && bank != "only")
+            {
+                error = "bank is blocked, first or only";
+                return false;
+            }
+            wish.bank = bank == "first"  ? spatial::Banking::first
+                        : bank == "only" ? spatial::Banking::only
+                                         : spatial::Banking::blocked;
             wish.thrower = args.entity_or("thrower", kNoHandle);
             wish.hand = args.get("hand")->vector;
             wish.target = args.get("target")->vector;

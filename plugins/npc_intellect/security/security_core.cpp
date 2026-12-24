@@ -8,10 +8,6 @@
 
 namespace npci
 {
-namespace
-{
-constexpr double kFullTurn = 6.283185307179586;
-
 void read_between(const Json& from, const char* name, Between& out, const std::string& where, Problems& problems)
 {
     const Json* const pair = member(from, name);
@@ -20,13 +16,6 @@ void read_between(const Json& from, const char* name, Between& out, const std::s
         out = {(*pair)[0].GetDouble(), (*pair)[1].GetDouble()};
     else
         problems.push_back(where + "." + name + " is not 2 numbers, the smaller first");
-}
-
-void read_news(const Json& from, SecurityNews& out, const std::string& where, Problems& problems)
-{
-    if (!text(from, "stimulus", out.stimulus) || out.stimulus.empty())
-        problems.push_back(where + ".stimulus is missing");
-    read_number(from, "strength", 0, false, out.strength, where, problems);
 }
 
 // A row for the scripts: "name value value ..." per line, the table it is from first.
@@ -84,6 +73,17 @@ void read_rules(const Json& document, const char* table, const std::vector<std::
     }
 }
 
+namespace
+{
+constexpr double kFullTurn = 6.283185307179586;
+
+void read_news(const Json& from, SecurityNews& out, const std::string& where, Problems& problems)
+{
+    if (!text(from, "stimulus", out.stimulus) || out.stimulus.empty())
+        problems.push_back(where + ".stimulus is missing");
+    read_number(from, "strength", 0, false, out.strength, where, problems);
+}
+
 struct ScriptTable
 {
     const char* name;
@@ -101,6 +101,7 @@ const std::vector<ScriptTable> kScriptTables = {
       "plays", "reach", "blocked", "near", "locked", "opens", "off_for", "holster", "kinds", "repairs"}},
     {"speakers", {"id", "names", "models", "siren", "repeat", "noise"}},
     {"intercom", {"id", "on", "lines", "after", "every", "again", "reach"}},
+    {"callouts", {"id", "on", "lines", "chance", "again"}},
     {"noises", {"id", "names", "models", "classes", "range"}},
     {"areas", {"id", "names", "models", "classes", "size", "radius", "suspicion", "search"}},
     {"throwables", {"id", "weapon", "noise", "sound", "every", "lasts", "bounces"}},
@@ -135,7 +136,7 @@ bool read_security_settings(std::string_view text_in, SecuritySettings& out, Pro
     }
     report_unknown_keys(document,
                         {"format", "enabled", "look", "prefers", "report", "alarm", "repair", "scripts", "sensors", "devices",
-                         "speakers", "intercom", "noises", "areas", "throwables", "gas_barrel"},
+                         "speakers", "intercom", "callouts", "noises", "areas", "throwables", "gas_barrel"},
                         "file", problems);
     flag(document, "enabled", out.enabled);
     read_number(document, "look", 0, false, out.look, "file", problems);

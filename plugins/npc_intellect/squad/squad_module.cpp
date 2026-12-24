@@ -638,14 +638,21 @@ class SquadModule final : public Module
 #endif
     }
 
-    // A step of a plan wants smoke, a scan or the like: by the man who throws most, then by the nearest.
+    // A step of a plan wants smoke, a scan or the like: by somebody who cannot be seen from there, then by the man who
+    // throws most, then by the nearest.
     void use_ordnance(const Event& said, double now)
     {
         const Group* const group = core_->groups().find(said.squad);
         if (!group || !has_ordnance())
             return;
         const std::string purpose(said.text("purpose"));
-        std::vector<std::tuple<double, double, Handle>> order;
+        const auto exposed = [&](const Vec3& feet) {
+            if (!world_ || !world_->ready())
+                return false;
+            const Vec3 up{0, 0, world_->body().standing_eye};
+            return world_->sees(said.position + up, feet + up);
+        };
+        std::vector<std::tuple<bool, double, double, Handle>> order;
         for (const GroupMember& member : group->members)
         {
             const auto him = men_.find(member.who);
@@ -653,11 +660,12 @@ class SquadModule final : public Module
                 !can_use(member.who, purpose, said.position, said.subject))
                 continue;
             const double rate = outfits_ ? outfits_->trait(member.who, "grenade_rate", 1) : 1.0;
-            order.emplace_back(-rate, static_cast<double>(distance(member.position, said.position)), member.who);
+            order.emplace_back(exposed(member.position), -rate,
+                               static_cast<double>(distance(member.position, said.position)), member.who);
         }
         std::sort(order.begin(), order.end());
         std::string why;
-        for (const auto& [rate, away, who] : order)
+        for (const auto& [seen, rate, away, who] : order)
             if (throw_for(who, purpose, said.position, said.subject, why))
             {
                 begin_use(who, 0, now);
@@ -1574,6 +1582,13 @@ class SquadModule final : public Module
                     core_->order_done(said.source, order.id, false, why, now);
                 return;
             }
+#if NPCI_SQUAD_ORDNANCE
+            if (std::string none; ordnance_ && !ordnance_->ready(said.source, {}, none))
+            {
+                core_->order_done(said.source, order.id, false, none, now);
+                return;
+            }
+#endif
             // Mates have moved since it was planned, so it is looked at once more.
             const bool safe = !at || (body_->plan_throw(said.source, *at, arc) && arc.found);
             const bool thrown = safe && body_->throw_grenade(said.source, at);

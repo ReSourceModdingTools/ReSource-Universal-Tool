@@ -21,6 +21,11 @@ struct Between
     double low = 0, high = 0;
 };
 
+void read_between(const Json& from, const char* name, Between& out, const std::string& where, Problems& problems);
+// Each row of a table, or the 1 object it is, for the scripts: "name value value ..." per line, the table first.
+void read_rules(const Json& document, const char* table, const std::vector<std::string_view>& known,
+                std::vector<std::string>& out, Problems& problems);
+
 // What a squad gets to hear: a row of alert.json for each man, and how strongly it counts.
 struct SecurityNews
 {
@@ -101,6 +106,7 @@ struct SecurityMan
     Vec3 at;
     bool fit = false;   // alive, on his feet and in his right mind
     bool prefers = false;
+    Vec3 velocity;
     bool mends = false; // has the ability of RepairSettings::prefers
 };
 
@@ -113,6 +119,8 @@ struct SecuritySquad
     Handle enemy = kNoHandle; // the one they know best
     Vec3 enemy_at;
     double enemy_age = 0; // seconds since somebody of them perceived him
+    Vec3 cause;           // what alerted them came from there
+    bool has_cause = false;
     std::vector<SecurityMan> men;
 };
 

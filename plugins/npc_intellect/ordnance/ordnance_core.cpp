@@ -78,6 +78,20 @@ void read_purpose(const Json& row, OrdnanceSettings& out, Problems& problems)
     const std::string where = "purposes " + purpose.id;
     purpose.effects = texts(row, "effects");
     number(row, "pause_s", purpose.pause, where, problems);
+    if (member(row, "most"))
+    {
+        double most = 0;
+        number(row, "most", most, where, problems);
+        purpose.most = static_cast<int>(most);
+    }
+    std::string bank = "blocked";
+    text(row, "bank", bank);
+    if (bank == "first")
+        purpose.bank = spatial::Banking::first;
+    else if (bank == "only")
+        purpose.bank = spatial::Banking::only;
+    else if (bank != "blocked")
+        problems.push_back(where + ": bank is blocked, first or only");
     for (const std::string& effect : purpose.effects)
         if (std::none_of(out.kinds.begin(), out.kinds.end(),
                          [&](const OrdnanceKind& kind) { return holds(kind.does, effect); }))
@@ -87,7 +101,7 @@ void read_purpose(const Json& row, OrdnanceSettings& out, Problems& problems)
     if (std::any_of(out.purposes.begin(), out.purposes.end(),
                     [&](const OrdnancePurpose& other) { return other.id == purpose.id; }))
         problems.push_back(where + " is there twice");
-    report_unknown_keys(row, {"id", "effects", "pause_s"}, where, problems);
+    report_unknown_keys(row, {"id", "effects", "pause_s", "bank", "most"}, where, problems);
     out.purposes.push_back(std::move(purpose));
 }
 } // namespace
@@ -134,7 +148,22 @@ bool read_ordnance_settings(const std::string& text_in, OrdnanceSettings& out, P
     }
     else
         problems.push_back("ahead is missing");
-    report_unknown_keys(root, {"format", "kinds", "purposes", "hand_s", "ahead"}, "ordnance", problems);
+    if (const Json* const supply = member(root, "supply"); supply && supply->IsObject())
+    {
+        const Json* const man = member(*supply, "man");
+        if (man && man->IsArray() && man->Size() == 2 && (*man)[0].IsInt() && (*man)[1].IsInt() &&
+            (*man)[0].GetInt() >= 0 && (*man)[1].GetInt() >= (*man)[0].GetInt())
+        {
+            made.supply.least = (*man)[0].GetInt();
+            made.supply.most = (*man)[1].GetInt();
+        }
+        else if (man)
+            problems.push_back("supply: man has to be 2 whole numbers, the lower one first");
+        number(*supply, "pause_man_s", made.supply.pause_man, "supply", problems);
+        number(*supply, "pause_squad_s", made.supply.pause_squad, "supply", problems);
+        report_unknown_keys(*supply, {"man", "pause_man_s", "pause_squad_s"}, "supply", problems);
+    }
+    report_unknown_keys(root, {"format", "kinds", "purposes", "hand_s", "ahead", "supply"}, "ordnance", problems);
     if (problems.size() != before)
         return false;
     out = std::move(made);
@@ -159,6 +188,9 @@ void OrdnanceCore::clear()
 {
     answers_.clear();
     used_.clear();
+    times_.clear();
+    last_.clear();
+    supply_.clear();
     flying_.clear();
 }
 
@@ -227,6 +259,8 @@ bool OrdnanceCore::fits(const OrdnanceUse& use, const OrdnanceKind& kind, const 
     wish.target = use.at;
     wish.projectile = kind.projectile;
     wish.toss = true;
+    if (const OrdnancePurpose* const purpose = purpose_of(use.purpose))
+        wish.bank = purpose->bank;
     const bool harms = kind.safe_distance > 0;
     if (harms)
         wish.friends = ports_.friends(use.npc, 0);
@@ -248,20 +282,81 @@ std::pair<bool, std::uint64_t> OrdnanceCore::who_waits(Handle npc) const
                              : std::pair<bool, std::uint64_t>{false, npc};
 }
 
-std::string OrdnanceCore::refusal(const OrdnanceUse& use) const
+int OrdnanceCore::supply(Handle npc) const
 {
-    const OrdnancePurpose* const purpose = purpose_of(use.purpose);
-    if (!purpose)
-        return "ordnance.json has no purpose " + use.purpose;
-    if (std::any_of(flying_.begin(), flying_.end(), [&](const Flying& one) { return one.npc == use.npc; }))
+    if (settings_.supply.most < 0)
+        return -1;
+    const auto [at, added] = supply_.try_emplace(npc, 0);
+    if (added)
+    {
+        const int drawn = settings_.supply.least +
+                          static_cast<int>(kernel_->stream("ordnance").index(static_cast<std::size_t>(
+                              settings_.supply.most - settings_.supply.least + 1)));
+        at->second = std::max(0, static_cast<int>(std::lround(drawn * (ports_.load ? ports_.load(npc) : 1.0))));
+    }
+    return at->second;
+}
+
+void OrdnanceCore::set_supply(Handle npc, int grenades)
+{
+    supply_[npc] = std::max(0, grenades);
+}
+
+std::string OrdnanceCore::withheld(Handle npc) const
+{
+    if (std::any_of(flying_.begin(), flying_.end(), [&](const Flying& one) { return one.npc == npc; }))
         return "his last one has not gone off yet";
-    const double rate = ports_.rate(use.npc);
+    if (ports_.rate(npc) <= 0)
+        return "he throws nothing";
+    if (supply(npc) == 0)
+        return "he has no grenade left";
+    const auto waits = [&](const std::pair<bool, std::uint64_t>& who, double pause) {
+        const auto last = last_.find(who);
+        return last != last_.end() && kernel_->now() - last->second < pause;
+    };
+    if (waits({false, npc}, settings_.supply.pause_man))
+        return "he threw one a moment ago";
+    if (const auto squad = who_waits(npc); squad.first && waits(squad, settings_.supply.pause_squad))
+        return "his squad threw one a moment ago";
+    return {};
+}
+
+std::string OrdnanceCore::refusal(Handle npc, const std::string& name) const
+{
+    const OrdnancePurpose* const purpose = purpose_of(name);
+    if (!purpose)
+        return "ordnance.json has no purpose " + name;
+    const bool thrown = std::any_of(settings_.kinds.begin(), settings_.kinds.end(), [&](const OrdnanceKind& kind) {
+        return !kind.weapon.empty() && std::any_of(purpose->effects.begin(), purpose->effects.end(),
+                                                   [&](const std::string& effect) { return holds(kind.does, effect); });
+    });
+    if (std::string why = thrown ? withheld(npc) : std::string(); !why.empty())
+        return why;
+    const double rate = ports_.rate(npc);
     if (rate <= 0)
         return "he throws nothing";
-    const auto last = used_.find({who_waits(use.npc), use.purpose});
+    const auto key = std::make_pair(who_waits(npc), name);
+    const auto last = used_.find(key);
     if (last != used_.end() && kernel_->now() - last->second < purpose->pause / rate)
-        return "the pause for " + use.purpose + " is not over";
+        return "the pause for " + name + " is not over";
+    const auto times = times_.find(key);
+    if (purpose->most > 0 && times != times_.end() && times->second >= purpose->most)
+        return "the squad did that often enough";
     return {};
+}
+
+bool OrdnanceCore::ready(Handle npc, const std::string& purpose, std::string& why) const
+{
+    why = purpose.empty() ? withheld(npc) : refusal(npc, purpose);
+    return why.empty();
+}
+
+void OrdnanceCore::spend(Handle npc)
+{
+    if (const int left = supply(npc); left > 0)
+        supply_[npc] = left - 1;
+    last_[{false, npc}] = kernel_->now();
+    last_[who_waits(npc)] = kernel_->now();
 }
 
 bool OrdnanceCore::fresh(const Answer& answer, const Vec3& feet, const Vec3& at, double age) const
@@ -282,7 +377,7 @@ OrdnanceCore::Answer& OrdnanceCore::note(const OrdnanceUse& use) const
 void OrdnanceCore::prepare(const OrdnanceUse& use) const
 {
     // While he may not throw there is nothing to work out.
-    if (!refusal(use).empty())
+    if (!refusal(use.npc, use.purpose).empty())
         return;
     note(use).foreseen = kernel_->now();
     start_work(true);
@@ -291,7 +386,7 @@ void OrdnanceCore::prepare(const OrdnanceUse& use) const
 bool OrdnanceCore::can(const OrdnanceUse& use, std::string& kind) const
 {
     Vec3 feet, hand;
-    if (!refusal(use).empty() || !ports_.place(use.npc, feet, hand))
+    if (!refusal(use.npc, use.purpose).empty() || !ports_.place(use.npc, feet, hand))
         return false;
     Answer& answer = note(use);
     answer.asked = kernel_->now();
@@ -399,7 +494,7 @@ Event OrdnanceCore::told(std::string_view kind, Handle npc, const Vec3& at) cons
 
 bool OrdnanceCore::use(const OrdnanceUse& use, std::string& error)
 {
-    error = refusal(use);
+    error = refusal(use.npc, use.purpose);
     if (!error.empty())
         return false;
     Vec3 feet, hand;
@@ -468,8 +563,10 @@ bool OrdnanceCore::use(const OrdnanceUse& use, std::string& error)
         event.set("seconds", flying.bursts - kernel_->now());
         kernel_->publish(std::move(event));
         flying_.push_back(std::move(flying));
+        spend(use.npc);
     }
     used_[{who_waits(use.npc), use.purpose}] = kernel_->now();
+    ++times_[{who_waits(use.npc), use.purpose}];
     return true;
 }
 
@@ -486,6 +583,9 @@ bool OrdnanceCore::throwing(Handle npc, double& burst_seconds) const
 
 void OrdnanceCore::left_hand(Handle npc, const Vec3* lands)
 {
+    // One nobody here asked for, the game's own idea or an order's, comes out of the same pocket.
+    if (lands && std::none_of(flying_.begin(), flying_.end(), [&](const Flying& one) { return one.npc == npc; }))
+        spend(npc);
     // He throws 1 at a time, and is told of twice: by his own throw and by the grenade that appears.
     for (Flying& one : flying_)
         if (one.npc == npc)
@@ -513,6 +613,11 @@ void OrdnanceCore::held_back(Handle npc)
     Event event = told("ordnance.held_back", npc, at->lands);
     event.set("kind", std::string_view(at->kind));
     event.set("purpose", std::string_view(at->purpose));
+    // He still has it. The pauses run all the same.
+    if (const auto his = supply_.find(npc); his != supply_.end())
+        ++his->second;
+    if (const auto times = times_.find({who_waits(npc), at->purpose}); times != times_.end() && times->second > 0)
+        --times->second;
     flying_.erase(at);
     kernel_->publish(std::move(event));
 }
@@ -525,8 +630,12 @@ void OrdnanceCore::gone(Handle npc)
         return used_.lower_bound(std::make_pair(std::make_pair(false, who), std::string()));
     };
     used_.erase(first_of(npc), first_of(std::uint64_t{npc} + 1));
+    times_.erase(times_.lower_bound({{false, npc}, std::string()}),
+                 times_.lower_bound({{false, std::uint64_t{npc} + 1}, std::string()}));
+    last_.erase({false, npc});
     // Out of the hand of a dead man it still goes off.
     held_back(npc);
+    supply_.erase(npc);
 }
 
 // The effect starts.

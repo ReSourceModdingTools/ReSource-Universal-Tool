@@ -45,11 +45,13 @@ const array<string> NPC_INTELLECT_WEAPONS = [
     "mp_weapon_npc_intellect_distraction"
 ]
 
-// Effects the settings of the plugin name, "hit_rules" in actuation.json and "sensors" in security.json. The game only plays what it has loaded.
+// Effects the settings of the plugin name: "hit_rules" in actuation.json, "sensors" in security.json and "methods" in
+// breach.json. The game only plays what it has loaded.
 const array<asset> NPC_INTELLECT_EFFECTS = [
     $"P_burn_player",
     $"P_headshot_human",
     $"P_security_laser",
+    $"P_door_breach",
 ]
 
 void function NpcIntellect_PrecacheWeapons()

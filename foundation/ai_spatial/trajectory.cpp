@@ -358,7 +358,8 @@ struct Bank
     float miss = 0;
 };
 
-std::vector<Bank> find_banks(const Question& ask, const More& more)
+// Without `floors` nothing it only skips over counts: that would still be a throw in the open.
+std::vector<Bank> find_banks(const Question& ask, bool floors, const More& more)
 {
     std::vector<Bank> banks;
     const Projectile& projectile = ask.projectile;
@@ -380,7 +381,8 @@ std::vector<Bank> find_banks(const Question& ask, const More& more)
             const float yaw = radians(360.0f * static_cast<float>(i) / static_cast<float>(rays));
             const Vec3 way{across * std::cos(yaw), across * std::sin(yaw), up};
             const Hit hit = ask.traces.line(ask.from, ask.from + way * reach, Ray::thrown, ask.thrower);
-            if (!hit.hit || hit.inside || stops(projectile, hit.normal))
+            if (!hit.hit || hit.inside || stops(projectile, hit.normal) ||
+                (!floors && hit.normal.z > ask.settings.floor_normal))
                 continue;
             // The thing is a box to the game, its corner touches first.
             const float room = projectile.radius * (std::fabs(hit.normal.x) + std::fabs(hit.normal.y) +
@@ -455,7 +457,33 @@ Throw solve_toss(TraceSource& traces, const Vec3& from, const Vec3& to, float to
 {
     const Vec3 rest = rest_on(traces, to, projectile.radius, thrower);
     const Question ask{traces, from, to, rest, tolerance, projectile, body, friends, settings, thrower};
+    const bool bounces = projectile.stops_on > 0 && (projectile.fuse > 0 || projectile.stops_on <= 1) &&
+                         settings.bank_step > 0;
+    const auto off_a_surface = [&](bool floors, Throw& out) {
+        for (const Bank& bank : find_banks(ask, floors, more))
+        {
+            if (!go_on(more))
+                return false;
+            fly_bank(ask, bank, out);
+            if (out.found)
+                return true;
+        }
+        return false;
+    };
     Throw direct;
+    if (settings.bank != Banking::blocked)
+    {
+        if (bounces && off_a_surface(false, direct))
+            return direct;
+        direct = {};
+        if (settings.bank == Banking::only)
+        {
+            direct.from = from;
+            direct.aim = rest;
+            direct.reason = "blocked";
+            return direct;
+        }
+    }
     direct.from = from;
     direct.aim = rest;
     const float seconds = toss_seconds(from, rest, projectile.gravity);
@@ -471,19 +499,10 @@ Throw solve_toss(TraceSource& traces, const Vec3& from, const Vec3& to, float to
     }
     bool ask_higher = true;
     fly(ask, seconds, direct, ask_higher);
-    const bool bounces = projectile.stops_on > 0 && (projectile.fuse > 0 || projectile.stops_on <= 1);
-    if (direct.found || direct.reason != "blocked" || !bounces || settings.bank_step <= 0)
+    if (direct.found || direct.reason != "blocked" || !bounces)
         return direct;
-    for (const Bank& bank : find_banks(ask, more))
-    {
-        if (!go_on(more))
-            break;
-        Throw one;
-        fly_bank(ask, bank, one);
-        if (one.found)
-            return one;
-    }
-    return direct;
+    Throw banked;
+    return off_a_surface(true, banked) ? banked : direct;
 }
 
 Throw solve_throw(TraceSource& traces, const Vec3& from, const Vec3& to, float tolerance, const Projectile& projectile,

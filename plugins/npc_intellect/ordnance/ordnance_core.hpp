@@ -41,12 +41,23 @@ struct OrdnancePurpose
     std::string id;
     std::vector<std::string> effects; // the best first
     double pause = 0;                 // of a squad, for a grenade rate of 1
+    spatial::Banking bank = spatial::Banking::blocked;
+    int most = 0;                     // times a squad does it in a level, 0: no limit but the supply
+};
+
+// What a soldier carries, and what keeps grenades rare whatever they are for. Things set off by a task are free.
+struct OrdnanceSupply
+{
+    int least = -1, most = -1;    // grenades of 1 man, below 0: no end to them
+    double pause_man = 0;         // seconds between 2 throws of the same man, and of his squad. No rate shortens them
+    double pause_squad = 0;
 };
 
 struct OrdnanceSettings
 {
     std::vector<OrdnanceKind> kinds;
     std::vector<OrdnancePurpose> purposes;
+    OrdnanceSupply supply;
     double hand_seconds = 0;           // from the order until it leaves the hand
     double answer_seconds = 0;         // how long a worked out throw counts
     double answer_moved = 0;           // and how far thrower and place may have moved since
@@ -65,6 +76,7 @@ struct OrdnancePorts
     std::function<bool(Handle npc, const std::string& ability)> able;
     std::function<std::vector<std::string>(Handle npc)> preferred; // weapon names, the best first
     std::function<double(Handle npc)> rate;                        // 1: as the pauses say, 0: never
+    std::function<double(Handle npc)> load;                        // times the supply, 1: as the file says
     std::function<SquadId(Handle npc)> squad_of;
     std::function<bool(Handle npc, Vec3& feet, Vec3& hand)> place; // false: he is dead or gone
     // Everybody on his side with him, where each will be in that many seconds.
@@ -96,6 +108,9 @@ class OrdnanceCore final : public Ordnance
     bool use(const OrdnanceUse& use, std::string& error) override;
     bool throwing(Handle npc, double& burst_seconds) const override;
     std::vector<std::string> kinds(Handle npc) const override;
+    bool ready(Handle npc, const std::string& purpose, std::string& why) const override;
+    int supply(Handle npc) const override;
+    void set_supply(Handle npc, int grenades);
 
     // Works a throw out before anybody asks for it, in time nothing else needs.
     void prepare(const OrdnanceUse& use) const;
@@ -140,7 +155,10 @@ class OrdnanceCore final : public Ordnance
     bool fits(const OrdnanceUse& use, const OrdnanceKind& kind, const Vec3& feet, const Vec3& hand,
               spatial::Throw& out) const;
     // Why he may not now. Empty: he may.
-    std::string refusal(const OrdnanceUse& use) const;
+    std::string refusal(Handle npc, const std::string& purpose) const;
+    // The same for any grenade, whatever it is for.
+    std::string withheld(Handle npc) const;
+    void spend(Handle npc);
     std::pair<bool, std::uint64_t> who_waits(Handle npc) const;
     bool fresh(const Answer& answer, const Vec3& feet, const Vec3& at, double age) const;
     Answer& note(const OrdnanceUse& use) const;
@@ -158,6 +176,9 @@ class OrdnanceCore final : public Ordnance
     mutable bool asked_job_ = false, ahead_job_ = false;
     std::shared_ptr<int> alive_; // a job that outlives this does nothing
     std::map<std::pair<std::pair<bool, std::uint64_t>, std::string>, double> used_;
+    std::map<std::pair<std::pair<bool, std::uint64_t>, std::string>, int> times_;
+    std::map<std::pair<bool, std::uint64_t>, double> last_; // throw of a squad, or of a man: (false, him)
+    mutable std::map<Handle, int> supply_;                  // drawn when it is first asked for
     std::vector<Flying> flying_;
 };
 

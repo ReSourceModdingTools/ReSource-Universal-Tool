@@ -8,6 +8,8 @@ global function NpcIntellect_AddSecurityProp
 global function NpcIntellect_SecuritySwitch
 global function NpcIntellect_SecurityHack
 global function NpcIntellect_SecurityRepaired
+global function NpcIntellect_SecurityDoorForced
+global function NpcIntellect_SecuritySay
 global function NpcIntellect_Intercom
 global function NpcIntellect_StartNoise
 global function NpcIntellect_StopNoise
@@ -1021,6 +1023,19 @@ bool function NpcIntellect_SecurityRepaired( entity ent, entity soldier )
     return false
 }
 
+// Soldiers broke it open: what a hack did to it is no more, and no repair brings it back.
+void function NpcIntellect_SecurityDoorForced( entity door, entity soldier )
+{
+    foreach ( Prop prop in file.props )
+    {
+        if ( !IsValid( prop.ent ) || !( prop.lockedDoors.contains( door ) || prop.openedDoors.contains( door ) ) )
+            continue
+        prop.lockedDoors.fastremovebyvalue( door )
+        prop.openedDoors.fastremovebyvalue( door )
+        TellBroken( prop, null )
+    }
+}
+
 // The prop itself, what the map links to it, and what stands within "near".
 array<entity> function DoorsOf( Prop prop )
 {
@@ -1247,6 +1262,28 @@ void function Say( string occasion, vector place )
     }
 }
 
+// What soldiers know of is said: by the soldier himself, a row of "callouts", and when his radio works over the
+// loudspeakers too, a row of "intercom".
+bool function NpcIntellect_SecuritySay( entity soldier, string occasion, vector place, int radio )
+{
+    if ( radio != 0 )
+        Say( occasion, place )
+    if ( !IsValid( soldier ) || !IsAlive( soldier ) )
+        return true
+    foreach ( Row row in file.rows )
+    {
+        if ( row.kind != "callouts" || !Words( row, "on" ).contains( occasion ) || Time() < Number( row, "next" ) )
+            continue
+        array<string> lines = Words( row, "lines" )
+        if ( lines.len() == 0 || RandomFloat( 1.0 ) >= Number( row, "chance", 1.0 ) )
+            continue
+        row.words[ "next" ] <- [ string( Time() + Number( row, "again" ) ) ]
+        EmitSoundOnEntity( soldier, lines[ RandomInt( lines.len() ) ] )
+        break
+    }
+    return true
+}
+
 void function SayThread( Row row, vector place )
 {
     array<string> lines = Words( row, "lines" )
@@ -1357,6 +1394,7 @@ void function NpcIntellect_WatchPlayers()
     RegisterSignal( "NpcIntellect_Hacked" )
     RegisterSignal( "NpcIntellect_Repaired" )
     RegisterSignal( "NpcIntellect_SirenOver" )
+    RegisterSignal( "NpcIntellect_ChargeOver" )
     thread HeldThread()
 }
 

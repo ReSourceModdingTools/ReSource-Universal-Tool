@@ -79,6 +79,7 @@ struct ThrowWish
     // The hand of a game NPC: 1 launch per point, and off a wall when that arc is blocked. Then Throw::aim is the point
     // to give to the game.
     bool toss = false;
+    spatial::Banking bank = spatial::Banking::blocked; // for a toss: whether it goes off a wall by choice
 };
 
 // A place where 2 sides meet: the last ground of ours and the ground beyond it, which is theirs.

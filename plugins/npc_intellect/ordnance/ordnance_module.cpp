@@ -253,6 +253,10 @@ class OrdnanceModule final : public Module
             return (squad != kNoSquad ? squads->tuning(squad, kRate, 1) : 1.0) *
                    (outfits ? outfits->trait(npc, kRate, 1) : 1.0);
         };
+        out.load = [this](Handle npc) {
+            const auto* const outfits = get<Outfits>("outfit");
+            return outfits ? outfits->trait(npc, "grenade_supply", 1) : 1.0;
+        };
         out.squad_of = [this](Handle npc) {
             const auto* const squads = get<SquadService>("squad");
             return squads ? squads->squad_of(npc) : kNoSquad;

@@ -14,6 +14,16 @@
   // Takes to leave out by hand, by event name or with * for any text.
   "leave_out": ["*_[Tt][Ss][Ff][Tt]*", "*[Aa][Bb]_[Ff][Hh]*"],
 
+  // Lines that come into the bank beside those of the cast, by event name or with * for any text: what loudspeakers say
+  // (security.json) and what soldiers say at a door (breach.json). Nobody is cast for them, settings and scripts name them.
+  "also": [
+    "diag_sp_*_imc_facilityPA", "diag_sp_*_imc_ai", "diag_sp_*_imc_security*", "diag_sp_*_imc_command",
+    "diag_sp_*_imc_stalkerOld*", "diag_sp_*_imc_gcaptain", "diag_sp_maltaBreach_*_imc_bridgeGrunt*",
+    "diag_sp_pistolRun_*_imc_grunt*", "diag_sp_smashHallway_*_imc_grunt*", "diag_sp_security_*_imc_grunt*",
+    "diag_sp_wildlifeStudy_*_imc_grunt*", "diag_sp_assembly_*_imc_grunt*", "diag_sp_maltaDrone_*_imc_grunt*",
+    "diag_sp_deadRadio_*_imc_grunt*"
+  ],
+
   // What the parts of an event name mean: the first pattern that fits the whole name, without regard to case, names them.
   "names": [
     {"family": "chatter", "pattern": "diag_(?P<faction>imc|mcor|militia)_(?P<speaker_set>[^_]*?[^_0-9])(?P<voice>[0-9]+)_(?P<alias>.+?)(?:_(?P<variant>[0-9]+[a-z]?))?"}

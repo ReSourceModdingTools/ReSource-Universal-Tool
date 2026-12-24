@@ -30,6 +30,11 @@ class Ordnance
     virtual bool throwing(Handle npc, double& burst_seconds) const = 0;
     // What he can use: loaded here, and not kept from him by his role.
     virtual std::vector<std::string> kinds(Handle npc) const = 0;
+    // Whether he has a grenade left and no pause runs. Answered at once, says nothing about a place. An empty purpose
+    // asks for any grenade.
+    virtual bool ready(Handle npc, const std::string& purpose, std::string& why) const = 0;
+    // Grenades he still has, below 0: without end.
+    virtual int supply(Handle npc) const = 0;
 
   protected:
     ~Ordnance() = default;

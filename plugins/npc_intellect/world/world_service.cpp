@@ -1987,8 +1987,10 @@ Throw WorldService::throw_arc(const ThrowWish& wish)
     const float tolerance = wish.tolerance > 0 ? wish.tolerance : kind->outer_radius;
     bool open = false;
     const More more = work.until(1);
+    spatial::ThrowSettings how = settings_.throwing;
+    how.bank = wish.bank;
     result = (wish.toss ? spatial::solve_toss : spatial::solve_throw)(
-        traces_, wish.hand, wish.target, tolerance, *kind, body_, wish.friends, settings_.throwing, wish.thrower, [&] {
+        traces_, wish.hand, wish.target, tolerance, *kind, body_, wish.friends, how, wish.thrower, [&] {
             const bool going = go_on(more);
             open = open || !going;
             return going;

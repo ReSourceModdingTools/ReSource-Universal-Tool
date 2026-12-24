@@ -44,7 +44,10 @@
    "does": ["scan"], "safe_distance": 0, "radius": 3000, "seconds": 3, "cone": 125, "event": "ordnance.scan"}
  ],
  // What it is for. effects: the best first; what a role prefers goes before that. pause_s: of a squad between 2 uses,
- // divided by grenade_rate of npc-tactics.json and of the man in outfit.json.
+ // divided by grenade_rate of npc-tactics.json and of the man in outfit.json. most: how often a squad does it in a
+ // level, missing or 0: as long as they have grenades. bank: "blocked" throws straight and off a wall only when that is
+ // blocked, "first" looks for a wall or a ceiling to bounce it off before it throws straight, "only" never throws
+ // straight. What sticks or goes off where it hits cannot be bounced.
  "purposes": [
   {"id": "kill", "effects": ["damage", "fire", "gravity"], "pause_s": 20},
   {"id": "flush", "effects": ["fire", "damage", "gas"], "pause_s": 20},
@@ -52,8 +55,14 @@
   {"id": "screen", "effects": ["electric_smoke", "smoke"], "pause_s": 30},
   {"id": "stun", "effects": ["stun", "gravity"], "pause_s": 25},
   {"id": "anti_armor", "effects": ["electric", "electric_smoke", "damage"], "pause_s": 15},
+  {"id": "clear", "effects": ["damage", "fire", "stun", "gas"], "pause_s": 45, "bank": "first", "most": 3},
   {"id": "scan", "effects": ["scan"], "pause_s": 30}
  ],
+ // Nobody has grenades without end. man: how many each soldier has, drawn between the 2 numbers and multiplied by
+ // grenade_supply of his role in outfit.json. pause_man_s, pause_squad_s: seconds between 2 throws of the same man and
+ // of the same squad, whatever they are for; no rate shortens them. Without "supply" there is neither end nor pause. A
+ // scan costs nothing. Scripts read and set ordnance.supply.
+ "supply": {"man": [1, 2], "pause_man_s": 40, "pause_squad_s": 18},
  // From the order until it leaves the hand.
  "hand_s": 1.0,
  // Throws are worked out before somebody asks: for the purposes named here at every threat a squad knows, looked at

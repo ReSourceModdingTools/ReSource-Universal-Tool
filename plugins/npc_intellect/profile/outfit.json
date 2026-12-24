@@ -22,6 +22,8 @@
   "engage_far": { "middle": 1600, "margin": 250, "least": 0 },
   "mobility": { "middle": 0.5, "margin": 0.15, "least": 0, "most": 1 },
   "grenade_rate": { "middle": 1, "margin": 0.25, "least": 0 },
+  // Times the grenades of "supply" in ordnance.json.
+  "grenade_supply": { "middle": 1, "margin": 0, "least": 0 },
   "accuracy": { "points": [[0, 0.8], [0.3, 1], [1, 1.35]], "margin": 0.08, "least": 0.1 },
   "reaction": { "points": [[0, 1.25], [0.3, 1], [1, 0.75]], "margin": 0.08, "least": 0.1 },
   "composure": {
@@ -128,7 +130,8 @@
     "engage_near": { "middle": 600, "margin": 100, "least": 0 },
     "engage_far": { "middle": 2500, "margin": 300, "least": 0 },
     "mobility": { "middle": 0.35, "margin": 0.1, "least": 0, "most": 1 },
-    "grenade_rate": { "middle": 2, "margin": 0.3, "least": 0 }
+    "grenade_rate": { "middle": 2, "margin": 0.3, "least": 0 },
+    "grenade_supply": { "middle": 2, "margin": 0, "least": 0 }
    }
   },
   {

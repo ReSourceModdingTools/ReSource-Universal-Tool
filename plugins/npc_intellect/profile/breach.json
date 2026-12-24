@@ -1,0 +1,97 @@
+{
+ // How soldiers get through doors, and what they do behind them. A script changes every value while the game runs, e.g.
+ // NpcIntellect_SetSetting( "breach.json", "/locked", 0.5 ). Distances are units, times seconds, chances 0 to 1.
+ "format": "npc-intellect-breach-v1",
+ "enabled": true,
+
+ // Every "think" seconds a squad that looks for somebody, no more than "within" away, asks whether a door is in its way.
+ // "known": so long after they lost sight of an enemy he still is a reason. "gather": who is that near takes part.
+ "think": 1,
+ "within": 2500,
+ "known": 45,
+ "gather": 1500,
+ // How likely they go in as a team: through a locked door, one that is only shut, and a doorway that stands open.
+ "locked": 1,
+ "closed": 0.5,
+ "open": 0.6,
+ "again": 60,        // the same doorway is left alone so long afterwards
+ "men": {"least": 1, "most": 0}, // 0: as many as have a place at the door
+ "priority": 60,     // of these orders among all others of a soldier
+ "reach": 40,        // so near counts as there
+ "look_height": 56,  // where they aim, above the floor
+ "stack_seconds": 12, // to get into line at the door
+ "ready": [0.8, 1.6], // they stand still before the work begins
+
+ // Nobody knows that a door is locked: 1 of them tries it, says so, and then they plan.
+ "try": {
+  "enabled": true, "stands": 40, "seconds": 12, "clip": "pt_console_react_R", "at": 0.4, "answer": [0.8, 1.6],
+  "planning": [1, 2], "sound": "door_lock_large"
+ },
+
+ // Said as count_3, count_2, count_1 of "callouts" in security.json, and heard as the beeps of a charge.
+ "countdown": {"steps": 3, "seconds": 1},
+ "opens_in": 2.5,    // what is still shut after that is jammed, and another way is tried
+
+ // Ways to open it, picked by "weight" among those somebody can do. needs: an ability of outfit.json.
+ // locked, closed: for which doors. seconds: work at the door, with clip_begin, clip_loop and clip_end. stands: units in
+ // front of the door, 0 from the line. back: he gets behind the wall before the countdown. clip_wait is played during it,
+ // and clip_strike opens the door strike_at seconds in.
+ // opens: "open" pushes it open, and what keeps it from turning least_swing degrees within swing seconds, or stops it
+ // for still seconds, costs the door its life. "break" destroys it. A destroyed door stays destroyed.
+ // model: the first one the game has loaded is put on the door, ahead of it and height above the floor, attach seconds
+ // after he began. It beeps every beep_every seconds, up to every beep_last at the end.
+ // shake: strength, frequency, seconds, radius. damage: to enemies of the soldier within radius of a point blast_ahead
+ // behind the door and blast_height above the floor, less with the distance, nothing behind a wall.
+ "methods": [
+  {
+   "id": "kick", "weight": 1, "locked": true, "closed": true, "countdown": true, "stands": 44,
+   "clip_strike": "CQB_melee_kick", "strike_at": 0.4,
+   "opens": "open", "swing": 1.2, "still": 0.35, "least_swing": 60,
+   "sound": "Door_Impact_Breach", "shake": [4, 60, 0.4, 500]
+  },
+  {
+   "id": "charge", "needs": "breach", "weight": 3, "locked": true, "closed": false, "countdown": true, "seconds": 3,
+   "stands": 40, "back": true,
+   "clip_begin": "pt_satchel_charge_start", "clip_loop": "pt_satchel_charge_idle", "clip_end": "pt_satchel_charge_end",
+   "clip_wait": "Detonator_IdleCrouch_MP", "clip_strike": "MP_Move_Satchel_Pull", "strike_at": 0.3,
+   "opens": "break",
+   "model": ["mdl/weapons/at_satchel_charge/at_satchel_charge.rmdl", "mdl/weapons/grenades/m20_f_grenade.rmdl"],
+   "attach": 1.4, "height": 48, "ahead": 1,
+   "beep": "Wpn_ArcTrap_Beep", "beep_every": 1, "beep_last": 0.15,
+   "sound": "Survival_Door_Destroy_Frag", "effect": "P_door_breach", "effect_height": 48,
+   "shake": [16, 150, 1.2, 1200], "damage": 60, "radius": 200, "blast_ahead": 40, "blast_height": 48
+  }
+ ],
+
+ // Before they go in they throw something for a purpose of ordnance.json, off a wall rather than straight and from where
+ // nobody inside sees them, and wait until it has gone off. How many there are and how long the pauses last is up to
+ // "supply" and the purpose in ordnance.json. enemy, suspected, unknown: how likely when an enemy is in there, when
+ // something in there worried them, and else. most: for 1 door. depth: units behind the doorway that count as in there.
+ // corners: also the ones nobody sees from outside. ask: seconds to find a throw. stands: units in front of the doorway
+ // for the last one who tries, 0: nobody steps out. after: they go so long after its effect ended. longest: a grenade
+ // nothing is heard of is forgotten.
+ "grenades": {
+  "enabled": true, "enemy": 1, "suspected": 1, "unknown": 0.6, "depth": 900, "most": 1, "purposes": ["clear"],
+  "corners": true, "ask": 2.5, "stands": 0, "after": 0.4, "longest": 14
+ },
+
+ // 1 after the other, each to his own place and with his own corners. moves and holds: kinds of orders.
+ "entry": {"delay": 0.2, "gap": 0.6, "seconds": 6, "breacher_last": true, "moves": "go_to", "holds": "hold"},
+ // Who has the row with the most men they can fill: so many of them stay at the door and watch the way they came.
+ "teams": [{"men": 1, "rear": 0}, {"men": 4, "rear": 1}, {"men": 7, "rear": 2}],
+ // Each turns from corner to corner and through his part of the room. cone: degrees round his aim that he sees.
+ "sweep": {"dwell": [0.35, 0.7], "cone": 35, "turn": 45},
+ // Corners nobody could see: 1 goes there, another one covers him.
+ "corners": {"seconds": 6, "reach": 90},
+ "hold_seconds": 4,  // they stay so long after the last corner
+ "signals": {"ready": "pt_agent_signal_readyup", "go": "pt_agent_signal_gogogo"},
+
+ // Every soldier who walks through a doorway, a narrow place or out of a corridor looks into the corners behind it. A
+ // squad shares them. calm, alert: how likely. look: seconds between 2 looks for such a place, ahead: units before it.
+ // begin, past: from so many units before to so many behind it. aside: units his way may miss it. speed: slower than
+ // that is standing. dwell: for 1 corner. rear: in a squad of so many the last one looks behind them, 0: nobody does.
+ "passing": {
+  "enabled": true, "calm": 0.25, "alert": 1, "look": 0.3, "ahead": 260, "begin": 140, "past": 160, "aside": 24,
+  "speed": 30, "dwell": [0.3, 0.6], "height": 56, "rear": 3, "back": 400, "again": 20
+ }
+}

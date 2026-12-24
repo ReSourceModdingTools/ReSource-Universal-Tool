@@ -310,17 +310,173 @@
   }
  ],
 
- // What the loudspeakers say. on: "spotted" by a sensor, alarm "raised", "over" or "hacked", or "idle" now and then
+ // What the loudspeakers say. on: "spotted" by a sensor, alarm "raised", "over" or "hacked", "breach" when soldiers
+ // come across something hacked and report it, or "idle" now and then
  // ("every"). reach: from there, 0 for every loudspeaker. A script says a line with NpcIntellect_Intercom.
  "intercom": [
   {
+   "id": "spotted",
+   "on": ["spotted"],
+   "lines": [
+    "diag_sp_Spoke0_BE331_22_01_imc_facilityPA", "diag_sp_Spoke0_BE331_23_01_imc_facilityPA",
+    "diag_sp_Spoke0_BE331_24_01_imc_facilityPA", "diag_sp_security_TS181_01_01_imc_facilityPA",
+    "diag_sp_security_TS181_04_01_imc_facilityPA", "diag_sp_security_TS181_05_01_imc_facilityPA",
+    "diag_sp_security_TS181_06_01_imc_facilityPA", "diag_sp_spoke0_be102_01_01_imc_ai",
+    "diag_sp_Spoke0_BE102_01a_01_imc_ai", "diag_sp_security_TS181_03_01_imc_stalkerOld2"
+   ],
+   "after": [1, 2],
+   "again": 25,
+   "reach": 5000
+  },
+  {
    "id": "alarm_raised",
    "on": ["raised"],
-   "lines": ["diag_imc_grunt1_bc_engagepilotenemy_01", "diag_imc_grunt1_bc_engagepilotenemy_02",
-             "diag_imc_grunt1_bc_engagepilotenemy_03"],
+   "lines": [
+    "diag_sp_pipeClimb_SE145_07_01_imc_command", "diag_sp_pistolRun_SK110_10_01_imc_facilityPA",
+    "diag_sp_pistolRun_SK110_12_01_imc_facilityPA", "diag_sp_pistolRun_SK110_13_01_imc_facilityPA",
+    "diag_sp_pistolRun_SK114_06_01_imc_facilityPA", "diag_sp_maltaHangar_STS298_01_01_imc_command",
+    "diag_sp_spoke0_be100_04_01_imc_ai", "diag_sp_spoke0_be100_08_01_imc_ai", "diag_sp_Spoke0_BE100_01_01_imc_ai",
+    "diag_sp_wildlifeStudy_TS191_19_01_imc_command", "diag_sp_wildlifeStudy_TS191_22_01_imc_command",
+    "diag_sp_wildlifeStudy_TS191_27_01_imc_command", "diag_sp_targeting_TS231_11_01_imc_facilityPA",
+    "diag_sp_targeting_TS231_12_01_imc_facilityPA"
+   ],
    "after": [2, 3],
    "again": 20,
    "reach": 5000
+  },
+  {
+   "id": "breach",
+   "on": ["breach"],
+   "lines": [
+    "diag_sp_security_TS181_09_01_imc_grunt3", "diag_sp_wildlifeStudy_TS191_13_01_imc_security3",
+    "diag_sp_humanStudy_TS201_14_01_imc_security1", "diag_sp_humanStudy_TS201_15_01_imc_security2",
+    "diag_sp_targeting_TS231_12_01_imc_security", "diag_sp_targeting_TS231_13_01_imc_security",
+    "diag_sp_security_TS181_07_01_imc_grunt1", "diag_sp_security_TS181_08_01_imc_grunt2"
+   ],
+   "after": [2, 4],
+   "again": 30,
+   "reach": 5000
+  },
+  {
+   "id": "alarm_over",
+   "on": ["over", "hacked"],
+   "lines": [
+    "diag_sp_jumbleRun_BM182_06_01_imc_facilityPA"
+   ],
+   "after": [1, 2],
+   "again": 10,
+   "reach": 5000
+  },
+  {
+   "id": "idle",
+   "on": ["idle"],
+   "lines": [
+    "diag_sp_vistaHall_TS141_04_01_imc_security1", "diag_sp_vistaHall_TS141_07_01_imc_security1",
+    "diag_sp_scattered_SE501_03_01_imc_facilityPA", "diag_sp_spoke0_be100_03_01_imc_ai",
+    "diag_sp_sewerSplit_SE111_06b_01_imc_facilityPA"
+   ],
+   "after": [0, 0],
+   "again": 60,
+   "every": [120, 300],
+   "reach": 0
+  }
+ ],
+
+ // What soldiers say themselves about doors and hacked equipment, 1 of the "lines" of the first row that fits. on: "breach"
+ // when they come across something hacked, and while they go in through a door "locked", "stack", "ready", "work",
+ // "count_3" and so on down to "count_1", "go", "jammed", "grenade" and "clear". again: seconds until the row is said
+ // again. The loudspeakers know the same words, and say them when the radio of the squad works.
+ "callouts": [
+  {
+   "id": "locked",
+   "on": ["locked", "jammed"],
+   "lines": [
+    "diag_sp_pistolRun_SK111_08_01_imc_grunt5", "diag_sp_pistolRun_SK111_09_01_imc_grunt6"
+   ],
+   "chance": 1,
+   "again": 4
+  },
+  {
+   "id": "stack",
+   "on": ["stack"],
+   "lines": [
+    "diag_sp_wildlifeStudy_TS191_21_01_imc_grunt5", "diag_imc_grunt1_bc_transIdleToAlertInit_01a",
+    "diag_imc_grunt2_bc_transIdleToAlertInit_01a", "diag_imc_grunt3_bc_transIdleToAlertInit_01a",
+    "diag_imc_grunt4_bc_transIdleToAlertInit_01a", "diag_imc_grunt5_bc_transIdleToAlertInit_01a",
+    "diag_imc_grunt6_bc_transIdleToAlertInit_01a"
+   ],
+   "chance": 1,
+   "again": 8
+  },
+  {
+   "id": "ready",
+   "on": ["ready"],
+   "lines": [
+    "diag_sp_ReaperTown_BM102_29a_01_imc_gcaptain"
+   ],
+   "chance": 1,
+   "again": 8
+  },
+  {
+   "id": "work",
+   "on": ["work"],
+   "lines": [
+    "diag_sp_ReaperTown_BM102_31_01_imc_gcaptain", "diag_sp_maltaDrone_STS215_01_01_imc_grunt3",
+    "diag_sp_maltaDrone_STS229_01_01_imc_grunt2"
+   ],
+   "chance": 0.8,
+   "again": 8
+  },
+  {
+   "id": "count_1",
+   "on": ["count_1"],
+   "lines": [
+    "diag_sp_maltaBreach_STS463_01_01_imc_bridgeGrunt2"
+   ],
+   "chance": 1,
+   "again": 2
+  },
+  {
+   "id": "go",
+   "on": ["go"],
+   "lines": [
+    "diag_sp_ReaperTown_BM102_32_01_imc_gcaptain", "diag_sp_smashHallway_SK141_03_01_imc_grunt1"
+   ],
+   "chance": 1,
+   "again": 4
+  },
+  {
+   "id": "grenade",
+   "on": ["grenade"],
+   "lines": [
+    "diag_imc_grunt1_bc_grenaderesponse_08", "diag_imc_grunt2_bc_grenaderesponse_08",
+    "diag_imc_grunt3_bc_grenaderesponse_08", "diag_imc_grunt4_bc_grenaderesponse_08",
+    "diag_imc_grunt5_bc_grenaderesponse_08", "diag_imc_grunt6_bc_grenaderesponse_08"
+   ],
+   "chance": 0.6,
+   "again": 8
+  },
+  {
+   "id": "clear",
+   "on": ["clear"],
+   "lines": [
+    "diag_imc_grunt1_bc_transCombatToAlertInit_01", "diag_imc_grunt2_bc_transCombatToAlertInit_01",
+    "diag_imc_grunt3_bc_transCombatToAlertInit_01", "diag_imc_grunt4_bc_transCombatToAlertInit_01",
+    "diag_imc_grunt5_bc_transCombatToAlertInit_01", "diag_imc_grunt6_bc_transCombatToAlertInit_01"
+   ],
+   "chance": 0.8,
+   "again": 8
+  },
+  {
+   "id": "breach",
+   "on": ["breach"],
+   "lines": [
+    "diag_sp_assembly_BM161_14_01_imc_grunt2", "diag_sp_security_TS181_07_01_imc_grunt1",
+    "diag_sp_wildlifeStudy_TS191_18_01_imc_grunt3", "diag_sp_wildlifeStudy_TS191_26_01_imc_grunt8",
+    "diag_sp_deadRadio_SE802_01_01_imc_grunt1"
+   ],
+   "chance": 1,
+   "again": 15
   }
  ],
 

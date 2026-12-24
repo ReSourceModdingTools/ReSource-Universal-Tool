@@ -4,6 +4,7 @@
 #include "formats/map_entity_io.hpp"
 #include "formats/map_document.hpp"
 #include "formats/map_annotations.hpp"
+#include "formats/map_guard_duty.hpp"
 #include "formats/map_scripts.hpp"
 #include "modules/ReBuild/map_skybox.hpp"
 #include "map_reference_map.hpp"
@@ -3090,6 +3091,9 @@ bool Editor::erase_selection()
     Step change;
     std::unordered_set<ObjectId> erased;
     std::size_t removed = 0;
+    std::unordered_map<ObjectId, Entity> relinked; // patrol points around a deleted one
+    for (auto &e : duty::relinked(document_, [&](ObjectId id) { return wanted.contains(id); }))
+        relinked.emplace(e.id, std::move(e));
     for (std::size_t ei = 0; ei < document_.entities.size(); ++ei)
     {
         const auto &source = document_.entities[ei];
@@ -3102,6 +3106,8 @@ bool Editor::erase_selection()
                     any = true;
                     break;
                 }
+        if (const auto next = relinked.find(source.id); !any && next != relinked.end())
+            change.entities.modify.emplace_back(ei - removed, std::move(next->second));
         if (!any)
             continue;
         const bool world = source.property("classname") == "worldspawn";

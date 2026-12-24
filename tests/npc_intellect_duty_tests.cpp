@@ -148,6 +148,28 @@ void files()
               set.posts.found_as == std::vector<std::string>{"info_target"} &&
               set.points.classes == std::vector<std::string>{"path_patrol_point"} && set.owner_key == "rb_duty_for",
           "duty: the classes and keys the editor writes");
+    std::string text, error;
+    rapidjson::Document editor;
+    const bool read = read_file("foundation/profiles/rebuild/guard-duty.json", text) && parse_json(text, editor, error);
+    check(read, "duty: the names of the editor can be read");
+    if (read)
+    {
+        const auto word = [&](const char* key) {
+            const Json* value = member(editor, key);
+            return value && value->IsString() ? std::string(value->GetString()) : std::string();
+        };
+        const auto list = [&](const char* key) {
+            std::vector<std::string> all;
+            if (const Json* value = member(editor, key); value && value->IsArray())
+                for (const Json* v = value->Begin(); v != value->End(); ++v)
+                    all.push_back(v->GetString());
+            return all;
+        };
+        check(set.posts.classes.front() == word("post") && set.points.classes.front() == word("point") &&
+                  set.name_key == word("name") && set.next_key == word("next") && set.owner_key == word("owner") &&
+                  set.soldier_names == list("soldier_names") && set.squad_names == list("soldier_squads"),
+              "duty: the editor writes the classes and keys the plugin reads");
+    }
     DutySettings out;
     Problems problems;
     check(!read_duty_settings("{}", out, problems) && !problems.empty(), "duty: a file without keys is refused");

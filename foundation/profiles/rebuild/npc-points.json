@@ -227,10 +227,17 @@
    "readiness": "PointDataExperimental"
   },
   {
+   "classname": "info_guard_post",
+   "label": "Guard post",
+   "description": "A soldier stands guard here and faces the way it points.",
+   "requirements": "Requires the NPC Intellect plugin and navigation on the target server.",
+   "readiness": "PointDataExperimental"
+  },
+  {
    "classname": "path_patrol_point",
    "label": "Patrol point",
    "description": "Link a patrol waypoint to its next target.",
-   "requirements": "Requires matching AI settings, assets, navigation and level logic on the target server.",
+   "requirements": "A soldier whose target names it walks it by himself. Any other soldier needs the NPC Intellect plugin. Requires navigation on the target server.",
    "readiness": "PointDataExperimental"
   },
   {
@@ -411,6 +418,7 @@
  ],
  "native_points_meaning": "Retail scripts dispatch editor-class callbacks on shared native entities: the editor class is written as editorclass on the native class.",
  "native_points": {
+  "info_guard_post": "info_target",
   "info_move_target": "info_target",
   "info_move_animation": "info_target",
   "info_pet_titan_start": "info_target",
@@ -615,6 +623,18 @@
  },
  "fields_meaning": "Authoring keys offered per class, in order; the first label of a key wins. A rule applies when the class is listed, starts with a listed prefix, or is an actor (actors). except removes classes; exclusive rules stop before the schema keys. Schema keys (non-output, not declared by CBaseEntity) follow.",
  "field_rules": [
+  {
+   "classes": [
+    "info_guard_post",
+    "path_patrol_point"
+   ],
+   "fields": [
+    [
+     "rb_duty_for",
+     "For (soldier or squad name, empty for anyone)"
+    ]
+   ]
+  },
   {
    "classes": [
     "rb_ain_script"

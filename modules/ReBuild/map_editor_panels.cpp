@@ -332,6 +332,8 @@ void authoring_viewport(State &s, bool hovered, Vec3 ray, ImDrawList *draw, ImVe
         return;
     if (path_tools::viewport(s, hovered, ray, draw, origin, size))
         return;
+    if (guard_tools::viewport(s, hovered, ray, draw, origin, size))
+        return;
     if (gameplay_tools::viewport(s, hovered, ray, draw, origin, size))
         return;
     if (s.authoring == AuthoringMode::None)

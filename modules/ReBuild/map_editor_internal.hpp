@@ -60,6 +60,7 @@
 #include "modules/ReBuild/map_npc_authoring_ui.hpp"
 #include "formats/asset_locator.hpp"
 #include "map_reference_map.hpp"
+#include "formats/map_guard_duty.hpp"
 #include "formats/map_npc_authoring.hpp"
 #include "formats/map_path_eval.hpp"
 
@@ -5657,6 +5658,14 @@ ZiplineTool &zipline_tool();
 void zipline_panel(State &s, bool can_edit);
 bool zipline_viewport(State &s, bool hovered, Vec3 ray, ImDrawList *draw, ImVec2 origin, ImVec2 size);
 using KI = rsr::ui::Icon;
+// Guard posts and patrol paths (map_guard_tools.inl), a section of the NPCs page.
+namespace guard_tools
+{
+void panel(State &s, bool can_edit);
+bool viewport(State &s, bool hovered, Vec3 ray, ImDrawList *draw, ImVec2 origin, ImVec2 size);
+bool escape_busy();                       // Esc belongs to this tool now
+bool draws(ObjectId from, ObjectId to); // the leg between 2 patrol points, instead of the plain link line
+} // namespace guard_tools
 namespace gameplay_tools
 {
 
@@ -6375,6 +6384,8 @@ inline bool viewport(State &s, bool hovered, Vec3 ray, ImDrawList *draw, ImVec2 
     {
         const auto &from = t.nodes[a];
         const auto &to = t.nodes[b];
+        if (guard_tools::draws(from.id, to.id))
+            continue;
         ImVec2 p, q;
         if (!project(s.camera, from.center, origin, size, p) || !project(s.camera, to.center, origin, size, q))
             continue;

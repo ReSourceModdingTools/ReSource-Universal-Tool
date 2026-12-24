@@ -1,0 +1,11 @@
+{
+ "schema": "resource-guard-duty-v1",
+ "meaning": "Guard posts and patrol paths. The NPC Intellect plugin reads the same classes and keys (plugins/npc_intellect/profile/duty.json). A path is a chain of points, each naming the one after it; owner is the name of a soldier or of a squad, without it anyone may take it.",
+ "post": "info_guard_post",
+ "point": "path_patrol_point",
+ "name": "targetname",
+ "next": "target",
+ "owner": "rb_duty_for",
+ "soldier_names": ["targetname", "script_name"],
+ "soldier_squads": ["squadname"]
+}

@@ -1566,6 +1566,30 @@ void deploy_tests()
     Handle who = kNoHandle;
     DeployCore core;
     core.configure(glue.deploys);
+    check(core.row("tick") && core.row("tick")->thrown && core.row("drone") && !core.row("nothing"),
+          "deploy: a machine is found by its name");
+    Registry registry;
+    problems.clear();
+    Handle asked = kNoHandle;
+    bool aimed = false;
+    register_deploys(
+        registry,
+        [&](Handle npc, std::string_view what, const Vec3* at, std::string& error) {
+            asked = npc;
+            aimed = at != nullptr;
+            error = core.row(what) ? "" : "no such machine";
+            return error.empty();
+        },
+        &problems);
+    Value args = Value::object();
+    args.set("npc", Value::ent(3)).set("what", Value::str("tick"));
+    Value answer;
+    std::string error;
+    check(problems.empty() && registry.call("squad.deploy", args, answer, error) && asked == 3 && !aimed,
+          "deploy: a script can ask 1 man for it");
+    args.set("what", Value::str("nothing")).set("at", Value::vec({1, 2, 3}));
+    check(!registry.call("squad.deploy", args, answer, error) && aimed && error.find("no such machine") != error.npos,
+          "deploy: and hears why it did not work");
     check(!core.next(squad, men, tuning, 0, 1, 10, who), "deploy: nobody does it without a fight");
     core.fight(squad, true, 10);
     check(delay > 0 && !core.next(squad, men, tuning, delay, 1, 10 + delay / 2, who),

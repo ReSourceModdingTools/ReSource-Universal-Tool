@@ -1257,7 +1257,8 @@ void event_entries(ScriptEntries& entries)
     entries.event("squad.repair", "Something went wrong and the plan was repaired.",
                   {text("plan"), text("step"), text("failure"), text("repair")});
     entries.event("squad.deployed", "Source sent out a machine, subject when it already exists.", {text("what")});
-    entries.event("squad.deploy_refused", "Source was chosen to send one out and could not.", {text("what")});
+    entries.event("squad.deploy_refused", "Source was chosen to send one out and could not.",
+                  {text("what"), text("reason")});
     entries.event("squad.order_active", "Subject has heard his order and acts on it.",
                   {number("id"), text("verb"), text("role"), text("intent")});
     entries.event("squad.flank", "Source has finished his way around the enemy, or failed.", {number("success")});
@@ -1423,5 +1424,23 @@ void register_squad_names(Registry& registry, Coordinator& core,
                       out = Value::str(name_of(squad));
                       return true;
                   });
+}
+
+void register_deploys(Registry& registry,
+                      std::function<bool(Handle npc, std::string_view what, const Vec3* at, std::string& error)> send,
+                      Problems* problems)
+{
+    ScriptEntries entries(registry, "squad", problems);
+    using S = ScriptEntries;
+    entries.command("deploy",
+                    "A soldier sends out a machine now, as his squad has him do it in a fight. What there is: deploys "
+                    "in npc-tactics.json. 1 he throws needs an enemy.",
+                    {S::needs("npc", Kind::entity), S::needs("what", Kind::text),
+                     S::takes("at", Kind::vector, "left out: at his enemy")},
+                    Kind::none, [send = std::move(send)](const Value& args, Value&, std::string& error) {
+                        const Vec3 at = args.vector_or("at", Vec3{});
+                        return send(args.entity_or("npc", kNoHandle), args.text_or("what", ""),
+                                    args.get("at") ? &at : nullptr, error);
+                    });
 }
 } // namespace npci

@@ -259,6 +259,15 @@ const ModelClips* ActuationCore::clips(Handle npc) const
     return find(npc) ? table(npc) : nullptr;
 }
 
+bool ActuationCore::sequence_name(Handle entity, std::string_view wanted, std::string& out) const
+{
+    SequenceSearch search(wanted);
+    if (!hands_.each_sequence(entity, [&](int, const char* name) { return search.offer(name); }))
+        return refuse("there is no animated entity");
+    out = search.found();
+    return true;
+}
+
 const FireRate* ActuationCore::rate(const SoldierHands& row) const
 {
     const auto at = fire_.rates.find(row.rate);

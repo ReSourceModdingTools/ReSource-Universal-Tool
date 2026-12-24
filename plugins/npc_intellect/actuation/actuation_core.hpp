@@ -56,6 +56,9 @@ class EngineHands
     virtual bool continue_burst(Handle npc, int shots_left) = 0;
 
     virtual std::string model(Handle npc) const = 0;
+    // Every sequence of the model of any animated entity, in the model's order, until `take` answers true. False when
+    // it has no animations.
+    virtual bool each_sequence(Handle entity, const std::function<bool(int index, const char* name)>& take) const = 0;
     // The sequences of his model whose plain names the settings list.
     virtual void sequences(Handle npc, const ClipSettings& settings, std::vector<ModelSequence>& out) const = 0;
     // What he shows instead of the game's own standing or moving clip. Null: the game's own again.
@@ -268,9 +271,11 @@ class ActuationCore final : public Actuation
         return salutes_;
     }
     const ModelClips* clips(Handle npc) const;
+    // The game's name of the sequence `wanted` means on this entity's model, see SequenceSearch. Empty: it has none.
+    // False when the entity is gone or is not animated.
+    bool sequence_name(Handle entity, std::string_view wanted, std::string& out) const;
     bool change(const std::string& file, std::string_view pointer, const Value& value, std::string& error) const;
-    // Why the last call answered false.
-    const std::string& why() const
+    const std::string& why() const override
     {
         return why_;
     }

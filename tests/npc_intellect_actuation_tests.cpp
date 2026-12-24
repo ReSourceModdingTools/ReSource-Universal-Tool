@@ -190,6 +190,15 @@ struct FakeHands final : EngineHands
     {
         return "mdl/humans/test_soldier.rmdl";
     }
+    bool each_sequence(Handle entity, const std::function<bool(int, const char*)>& take) const override
+    {
+        if (!bodies.count(entity))
+            return false;
+        for (const ModelSequence& one : model_sequences)
+            if (take(one.index, one.name.c_str()))
+                break;
+        return true;
+    }
     void sequences(Handle, const ClipSettings&, std::vector<ModelSequence>& out) const override
     {
         out = model_sequences;
@@ -1133,6 +1142,31 @@ void command_tests()
               desk.hands.bodies[kSoldier].enemy == kOpponent &&
               desk.command_refused("actuation.melee", with("target", Value::ent(4000))),
           "melee");
+
+    const auto sequence = [&](Handle who, const char* name) {
+        Value args = Value::object();
+        args.set("who", Value::ent(who)).set("name", Value::str(name));
+        Value out;
+        return desk.registry.call("actuation.sequence", args, out, desk.error) ? out.text : std::string("refused");
+    };
+    const std::vector<ModelSequence> before = desk.hands.model_sequences;
+    desk.hands.model_sequences = {{"rigs\\first\\Wave_Hand.rseq", 0, 1},
+                                  {"rigs/second/wave_hand.rseq", 1, 1},
+                                  {"rigs/second/bow.rseq", 2, 1},
+                                  {"bow", 3, 1},
+                                  {"rigs/second/wave_hand_low.rseq", 4, 1}};
+    check(sequence(kSoldier, "wave_hand") == "rigs\\first\\Wave_Hand.rseq",
+          "sequence: a short name finds the file, first rig first");
+    check(sequence(kSoldier, "wave_hand.rseq") == "rigs\\first\\Wave_Hand.rseq",
+          "sequence: the ending changes nothing");
+    check(sequence(kSoldier, "BOW") == "bow", "sequence: the name itself comes before a file of that name");
+    check(sequence(kSoldier, "rigs\\second\\wave_hand.rseq") == "rigs/second/wave_hand.rseq",
+          "sequence: a whole path means that file, with either slash");
+    check(sequence(kSoldier, "rigs/third/wave_hand.rseq").empty() && sequence(kSoldier, "wave").empty() &&
+              sequence(kSoldier, "").empty(),
+          "sequence: another folder, a part of a name or none finds nothing");
+    check(sequence(4000, "bow") == "refused", "sequence: nothing animated is refused");
+    desk.hands.model_sequences = before;
 
     desk.hands.has_grenade = false;
     check(desk.command_refused("actuation.throw_grenade") && desk.error == "he has no grenade",

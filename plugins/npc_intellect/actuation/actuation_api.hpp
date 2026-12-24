@@ -138,6 +138,8 @@ class Actuation
   public:
     // Whether the NPC can be steered and shaped: it has the game's assault behavior and a weapon with NPC fire data.
     virtual bool manages(Handle npc) const = 0;
+    // Why the last call answered false.
+    virtual const std::string& why() const = 0;
 
     // Movement. A new leg replaces the old one.
     virtual bool move_to(Handle npc, const LegRequest& leg) = 0;

@@ -287,7 +287,12 @@ The first 5 return null when nothing is known, except `knowledge.watched`, which
 | `actuation.weapon_effect` (npc, distance) | chance to hit and damage per second with his present aim |
 | `actuation.enemy_effect` (npc, enemy, distance) | the same for the enemy's weapon against him in the open |
 | `actuation.plan_throw` (npc, at) | the arc of his grenade: `found`, `reason`, `seconds`, `burst_seconds`, `burst` |
+| `actuation.sequence` (who, name) | the game's name of an animation on the model of anything animated, from its short name; empty when it has none |
 | `actuation.captain` | the Shield Captain's values and where each was read |
+
+The command `squad.deploy` (npc, what, at) has a soldier send out a machine now, as his squad does in a fight. `what` is a
+row of `/glue/deploys`, such as `drone` or `tick`. Without `at` it goes to his enemy, and 1 he throws needs an enemy. A
+refusal says why, and so does `reason` of the event `squad.deploy_refused`.
 
 The event `aim.ray` tells how far a line of fire is free: `npc`, `free_length` and `target_distance`. It is only built
 while somebody listens.

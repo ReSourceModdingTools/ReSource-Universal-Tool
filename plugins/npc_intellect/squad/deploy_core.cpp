@@ -16,6 +16,13 @@ void DeployCore::clear()
     units_.clear();
 }
 
+const DeployRow* DeployCore::row(std::string_view name) const
+{
+    const auto found =
+        std::find_if(rows_.begin(), rows_.end(), [&](const DeployRow& one) { return one.name == name; });
+    return found == rows_.end() ? nullptr : &*found;
+}
+
 void DeployCore::fight(SquadId squad, bool on, double now)
 {
     Unit& unit = units_[squad];

@@ -6,6 +6,7 @@ global function NpcIntellect_BringReinforcements
 global function NpcIntellect_BringMechanized
 global function NpcIntellect_DeployDrone
 global function NpcIntellect_TickWeapon
+global function NpcIntellect_FindSequence
 
 // The fall every care package of the game uses.
 const string NPC_INTELLECT_POD_FALL = "droppod_loot_drop"
@@ -99,6 +100,17 @@ void function PodThread( entity pod, string aiSettings, int team, vector landing
     wait podSeconds
 }
 
+// The name the game takes for an animation on this entity's model, whatever rig it has: some rigs name their
+// animations by a short label, others by the path of the file. Empty when the model has none of that name.
+string function NpcIntellect_FindSequence( entity animated, string name )
+{
+    if ( animated.Anim_HasSequence( name ) )
+        return name
+
+    var found = NpcIntellect_Call( "actuation.sequence", { who = animated, name = name } )
+    return expect string( found )
+}
+
 // A soldier throws a drone into the air, with the game's own animations for both. Returns the drone, or null when he
 // cannot do it now. Must not wait.
 entity function NpcIntellect_DeployDrone( entity npc, string aiSettings, float ahead, float openHeight, float lowHeight, string soldierOpen, string droneOpen, string soldierLow, string droneLow, float solidAfter, float outliveLeast, float outliveMost )
@@ -114,9 +126,8 @@ entity function NpcIntellect_DeployDrone( entity npc, string aiSettings, float a
     if ( clearance <= lowHeight )
         return null
 
-    string soldierAnim = clearance >= openHeight ? soldierOpen : soldierLow
-    string droneAnim = clearance >= openHeight ? droneOpen : droneLow
-    if ( !npc.Anim_HasSequence( soldierAnim ) )
+    string soldierAnim = NpcIntellect_FindSequence( npc, clearance >= openHeight ? soldierOpen : soldierLow )
+    if ( soldierAnim == "" )
         return null
 
     vector origin = npc.GetOrigin()
@@ -127,7 +138,8 @@ entity function NpcIntellect_DeployDrone( entity npc, string aiSettings, float a
     if ( !IsAlive( drone ) )
         return null
 
-    if ( !drone.Anim_HasSequence( droneAnim ) )
+    string droneAnim = NpcIntellect_FindSequence( drone, clearance >= openHeight ? droneOpen : droneLow )
+    if ( droneAnim == "" )
     {
         drone.Destroy()
         return null

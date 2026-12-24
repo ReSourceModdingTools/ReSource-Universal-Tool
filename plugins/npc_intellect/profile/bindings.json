@@ -1666,6 +1666,7 @@
      "thrown": "0x4640400b"
     },
     "entity_slot": {
+     "animating": "0x188",
      "is_npc": "0x230",
      "is_player": "0x2e8"
     },

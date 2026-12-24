@@ -94,6 +94,7 @@ class ActuationModule final : public Module, public EngineHands
     bool set_next_shot(Handle npc, double time) override;
     bool continue_burst(Handle npc, int shots_left) override;
     std::string model(Handle npc) const override;
+    bool each_sequence(Handle entity, const std::function<bool(int index, const char* name)>& take) const override;
     void sequences(Handle npc, const ClipSettings& settings, std::vector<ModelSequence>& out) const override;
     bool pose(Handle npc, const ModelClip* clip, bool moving) override;
     bool play_clip(Handle npc, const ModelClip& clip, const double* yaw) override;
@@ -253,6 +254,7 @@ class ActuationModule final : public Module, public EngineHands
     NextThinkFn next_think_ = nullptr;
     SequenceSecondsFn sequence_seconds_ = nullptr;
     SequenceNameFn sequence_name_ = nullptr;
+    std::int64_t animating_slot_ = 0; // of the game's own question whether an entity is animated, 0 not known
     OnNpcFn anim_stop_ = nullptr, clear_idle_ = nullptr, clear_move_ = nullptr;
     NamedClipFn anim_play_ = nullptr, set_idle_ = nullptr, set_move_ = nullptr;
     PlacedClipFn placed_play_ = nullptr;
@@ -417,6 +419,9 @@ bool ActuationModule::read_offsets(const Build& build)
              {"shot_flag.gravity", &shot_gravity_}})
         if (!build.value(name, *out))
             lack(name);
+    // Without it only the animations of scripts cannot be looked up.
+    if (!build.value("entity_slot.animating", animating_slot_))
+        plugin::warn("actuation: the bindings lack entity_slot.animating, scripts cannot look up animations");
     if (const std::vector<std::int64_t>* const kinds = build.list("nav_type.traverse"))
         traverse_ = *kinds;
     else
@@ -1132,6 +1137,27 @@ std::string ActuationModule::model(Handle who) const
     return name ? name : "";
 }
 
+bool ActuationModule::each_sequence(Handle who, const std::function<bool(int, const char*)>& take) const
+{
+    // Any entity, also 1 that has not made a decision yet, so the game is asked whether it is animated.
+    void* const entity = who == kNoHandle ? nullptr : host_->entity(who);
+    if (!entity || !sequence_name_ || animating_slot_ <= 0)
+        return false;
+    using AnimatingFn = void* (*)(void*);
+    const auto ask = read<AnimatingFn>(read<const void*>(entity, 0), static_cast<std::uint32_t>(animating_slot_));
+    void* const animated = ask(entity);
+    if (!animated)
+        return false;
+    // Past its last sequence the game answers every number with the same words, so 1 answer tells what they are.
+    const std::string past_the_end = sequence_name_(animated, -2);
+    for (int index = 0;; ++index)
+    {
+        const char* const name = sequence_name_(animated, index);
+        if (!name || past_the_end == name || take(index, name))
+            return true;
+    }
+}
+
 void ActuationModule::sequences(Handle who, const ClipSettings& settings, std::vector<ModelSequence>& out) const
 {
     void* const npc = npc_of(who);
@@ -1140,16 +1166,11 @@ void ActuationModule::sequences(Handle who, const ClipSettings& settings, std::v
     std::set<std::string_view> wanted;
     for (const Clip& clip : settings.clips)
         wanted.insert(clip.name);
-    // Past its last sequence the game answers every number with the same words, so 1 answer tells what they are.
-    const std::string past_the_end = sequence_name_(npc, -2);
-    for (int index = 0;; ++index)
-    {
-        const char* const name = sequence_name_(npc, index);
-        if (!name || past_the_end == name)
-            break;
+    each_sequence(who, [&](int index, const char* name) {
         if (wanted.find(plain_clip_name(name)) != wanted.end())
             out.push_back({name, index, sequence_seconds_(npc, name)});
-    }
+        return false;
+    });
 }
 
 bool ActuationModule::pose(Handle who, const ModelClip* clip, bool moving)

@@ -42,6 +42,8 @@ class DeployCore
 
     void configure(std::vector<DeployRow> rows);
     void clear();
+    // Null when the settings list no machine of that name.
+    const DeployRow* row(std::string_view name) const;
     // A fight begins or is over. The first delay counts from there.
     void fight(SquadId squad, bool on, double now);
     // Null when nobody sends out anything now. `delay`: seconds of a fight before the first one.

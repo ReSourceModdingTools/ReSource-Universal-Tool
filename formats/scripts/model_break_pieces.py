@@ -76,6 +76,13 @@ def _blocks(text):
         yield name.casefold(), rows
 
 
+def ragdoll_joints(data):
+    """How many joints hold the solids of a PHY together. Zero for a rigid body."""
+    solids = struct.unpack_from('<i', data, 8)[0] if len(data) >= 12 else 0
+    joints = sum(name == 'ragdollconstraint' for name, _ in _blocks(property_text(data)))
+    return joints if solids > 1 else 0
+
+
 def break_pieces(text):
     """One ordered key dictionary per break block; the last value of a key wins, as in the engine."""
     pieces = []

@@ -536,10 +536,22 @@ def execute_project(
             if effective_options['preserve_compatible_physics']:
                 embedded = embedded_companions(source_bytes[identity]).get('physics')
                 external = job.get('companions', {}).get('physics')
-                if embedded or (external and sizes[str(Path(external['path']).resolve())] > 0):
-                    phy = name[:-5] + '.phy'
-                    routes.add(phy)
-                    required_routes[identity].add(phy)
+                kept = embedded or (external and sizes[str(Path(external['path']).resolve())] > 0)
+            elif effective_options['omit_physics']:
+                from .physics import ragdoll_physics
+
+                beside = Path(job['source']).with_suffix('.phy')
+                kept, _ = ragdoll_physics(
+                    embedded_companions(source_bytes[identity]).get('physics', b''),
+                    read_input(beside) if beside.is_file() else b'',
+                    expected_checksum=parse_model(source_bytes[identity]).checksum,
+                )
+            else:
+                kept = None
+            if kept:
+                phy = name[:-5] + '.phy'
+                routes.add(phy)
+                required_routes[identity].add(phy)
         if effective_options['adapt_slide']:
             for label in labels:
                 generated = sequence_paths(labels + [label + '_s3_twohanded_slide'], namespace)[-1]

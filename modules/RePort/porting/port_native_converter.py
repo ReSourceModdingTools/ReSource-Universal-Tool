@@ -414,6 +414,8 @@ def convert(
             f"Omitted {physics['source_bytes']} bytes of unconverted source physics; "
             'visual-only output retains model hitboxes.'
         )
+    if root_job['report'].get('ragdoll_problem'):
+        warnings.append(root_job['report']['ragdoll_problem'])
     # The report above proves the source bytes were kept; only the piece paths change after it.
     pieces, problem = _port_break_pieces(source, original, outputs, receipt, root_job)
     physics['break_pieces'] = pieces

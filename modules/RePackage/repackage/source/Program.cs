@@ -48,6 +48,8 @@ internal static class Program
                 CreatedTime(args);
             else if (args[0] == "-sort-clips")
                 return SortClips(args) ? 0 : 1;
+            else if (args[0] == "-bind-physics")
+                BindPhysics(args);
             else if (args[0] is "-compress" or "-decompress")
                 Compress(args);
             else
@@ -71,6 +73,7 @@ internal static class Program
         Console.WriteLine("RePackage.exe -decompress PACKAGE");
         Console.WriteLine("RePackage.exe -created PACKAGE [now | TIME]");
         Console.WriteLine("RePackage.exe -sort-clips PACKAGE [--output FILE] [--names PACKAGE]...");
+        Console.WriteLine("RePackage.exe -bind-physics PACKAGE PHY... --output FILE");
         Console.WriteLine("RePackage.exe --version");
     }
 
@@ -114,6 +117,24 @@ internal static class Program
         if (package is null)
             throw new ArgumentException("-sort-clips requires a package pathname.");
         return PackageClips.Sort(package, output, names, Console.Out) || output is not null;
+    }
+
+    private static void BindPhysics(string[] args)
+    {
+        string? output = null;
+        var files = new List<string>();
+        for (int index = 1; index < args.Length; index++)
+        {
+            if (args[index] == "--output" && output is null && index + 1 < args.Length)
+                output = args[++index];
+            else if (!args[index].StartsWith('-'))
+                files.Add(args[index]);
+            else
+                throw new ArgumentException($"Unexpected argument '{args[index]}'. Use --help for usage.");
+        }
+        if (files.Count < 2 || output is null)
+            throw new ArgumentException("-bind-physics requires a package, its PHY files and --output.");
+        PackagePhysics.Bind(files[0], files.Skip(1).ToArray(), output, Console.Out);
     }
 
     private static void Compress(string[] args)

@@ -216,6 +216,29 @@ def parse_valve_physics(data, *, expected_checksum=None):
     }
 
 
+def ragdoll_physics(embedded, external, *, expected_checksum):
+    """(the PHY of a jointed model, or None, and why a jointed one cannot be kept, or None).
+
+    A ragdoll is how the engine moves a dead character. It is not the collision a visual-only port leaves out.
+    """
+    from . import shared_scripts  # noqa: F401
+    from model_break_pieces import ragdoll_joints
+
+    payloads = list(dict.fromkeys(bytes(raw) for raw in (embedded, external) if raw))
+    jointed = 0
+    try:
+        for raw in payloads:
+            jointed += bool(ragdoll_joints(raw))
+        if not jointed:
+            return None, None
+        if len(payloads) > 1:
+            raise PhysicsError('the physics in the model and the PHY file beside it disagree')
+        inspect_physics(payloads[0], expected_checksum=expected_checksum)
+    except (ValueError, struct.error) as exc:
+        return None, f'The ragdoll could not be kept: {exc}'
+    return payloads[0], None
+
+
 def convert_physics(data, *, source_profile, expected_checksum=None):
     """Preserve admitted native S3 bytes; refuse unsupported cross-engine writes."""
     if source_profile == 'apex-s3-phy20-id1':

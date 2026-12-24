@@ -166,13 +166,21 @@ def convert_bundle(
         if physics_data and embedded_physics and physics_data != embedded_physics:
             raise FormatError('Embedded and external physics disagree; select an authoritative payload explicitly')
         native_physics_data = physics_data or embedded_physics or None
+    ragdoll_problem = None
+    if omit_physics and native_physics_data is None:
+        from .physics import ragdoll_physics
+
+        native_physics_data, ragdoll_problem = ragdoll_physics(
+            embedded_physics, physics_data, expected_checksum=metadata.checksum
+        )
+    keeps_ragdoll = omit_physics and native_physics is None and native_physics_data is not None
     physics_profile = 'apex-s3-phy20-id1'
     if native_physics_data is not None:
         from .physics import inspect_physics
 
         selected = inspect_physics(native_physics_data, expected_checksum=metadata.checksum)
         if selected['profile'] == 'valve-phy16-id0-vphy256':
-            if not preserve_compatible_physics:
+            if not (preserve_compatible_physics or keeps_ragdoll):
                 raise FormatError('Valve physics requires the explicit verified S3 compatibility preservation policy')
             physics_profile = 'apex-s3-compatible-valve-vphy256'
     if physics_data and physics_data != native_physics_data and not omit_physics:
@@ -318,6 +326,8 @@ def convert_bundle(
     report['animation_preservation'] = bank_report
     report['sequence_execution'] = sequence_execution
     report['event_policy'] = event_policy
+    report['ragdoll_kept'] = keeps_ragdoll
+    report['ragdoll_problem'] = ragdoll_problem
     report['external_physics_omitted'] = bool(physics_data) and physics_data != native_physics_data
     if native_physics_data is not None:
         report['physics_binding_policy'] = (

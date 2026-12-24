@@ -93,9 +93,12 @@ class JobKeys:
             )
             # The ported physics text holds the ported piece paths, which follow the content of each piece.
             data['break_pieces'] = (
-                {name: _sha(path) if path else None for name, path in source_pieces(source)[0].items()}
-                if self.options.get('physics_mode', 'omit') != 'omit'
-                else {}
+                {
+                    name: _sha(path) if path else None
+                    for name, path in source_pieces(
+                        source, ragdoll_only=self.options.get('physics_mode', 'omit') == 'omit'
+                    )[0].items()
+                }
             )
             data['model'] = {
                 k: v for k, v in self.options.items() if k.startswith('model_') or k == 'animation_projects'

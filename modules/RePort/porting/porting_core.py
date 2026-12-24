@@ -614,10 +614,13 @@ def _add_break_pieces(rows, rows_by_path, target, dependencies, evidence, option
     """Queue the models that kept physics text breaks into, and the pieces of those pieces."""
     from resource_model.break_pieces import source_pieces
 
+    ragdoll_only = (options or {}).get('physics_mode', 'omit') == 'omit'
     pending = [row for row in rows if row['action'] == 'Convert model' and row['status'] == 'Ready']
     while pending:
         found = {}
-        for row, (pieces, problem) in zip(pending, _ordered_io(lambda r: source_pieces(r['path']), pending, cancel=cancel)):
+        for row, (pieces, problem) in zip(pending, _ordered_io(
+            lambda r: source_pieces(r['path'], ragdoll_only=ragdoll_only), pending, cancel=cancel
+        )):
             absent = [name for name, file in pieces.items() if file is None]
             if problem:
                 row['note'] += f' {problem}.'
@@ -698,8 +701,7 @@ def scan(paths, target, dependencies=None, emit=None, cancel=None, evidence=None
     model_material_colors = {}
     model_material_frames = {}
     model_mesh_colors = {}
-    if (options or {}).get('physics_mode', 'omit') != 'omit':
-        _add_break_pieces(rows, rows_by_path, target, dependencies, evidence, options, cancel)
+    _add_break_pieces(rows, rows_by_path, target, dependencies, evidence, options, cancel)
     models = [row for row in rows if row['action'] == 'Convert model']
     companions = {}
     for row, found in _discover_models(models, options, cancel, evidence):

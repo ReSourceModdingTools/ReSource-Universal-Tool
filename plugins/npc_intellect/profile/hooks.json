@@ -1,0 +1,140 @@
+{
+ "format": "npc-intellect-hooks-v1",
+ "modules": [
+  {
+   "name": "debug",
+   "enabled": true,
+   "hooks": [
+    "gather_conditions",
+    "npc_destructor",
+    "selector_registrar",
+    "think_pass"
+   ]
+  },
+  {
+   "name": "member",
+   "enabled": true,
+   "hooks": [
+    "gather_conditions",
+    "npc_destructor",
+    "selector_registrar",
+    "get_new_schedule",
+    "run_schedule_selector"
+   ]
+  },
+  {
+   "name": "patrol",
+   "enabled": true,
+   "hooks": [
+    "selector_registrar",
+    "patrol_ground_dispatch",
+    "patrol_ground_motor",
+    "get_portal_points",
+    "find_straight_path"
+   ]
+  },
+  {
+   "name": "senses",
+   "enabled": true,
+   "hooks": [
+    "gather_conditions",
+    "npc_destructor",
+    "think_pass",
+    "update_enemy_memory",
+    "update_notice_delay"
+   ]
+  },
+  {
+   "name": "knowledge",
+   "enabled": true,
+   "hooks": [
+    "gather_conditions",
+    "npc_destructor",
+    "think_pass"
+   ]
+  },
+  {
+   "name": "actuation",
+   "enabled": true,
+   "hooks": [
+    "update_shot_regulator",
+    "fire_weapon_from_event",
+    "shoot_trajectory",
+    "shot_precision",
+    "parse_weapon_settings",
+    "compute_modded_settings",
+    "weighted_sequence",
+    "move_start_activity",
+    "resolve_patrol_corner",
+    "grenade_target",
+    "gather_conditions",
+    "npc_destructor",
+    "selector_registrar",
+    "get_new_schedule",
+    "think_pass"
+   ]
+  },
+  {
+   "name": "planner",
+   "enabled": true,
+   "hooks": [
+    "gather_conditions",
+    "npc_destructor",
+    "selector_registrar",
+    "think_pass"
+   ],
+   "needs": [
+    "actuation"
+   ]
+  },
+  {
+   "name": "script_bridge",
+   "enabled": true,
+   "hooks": [
+    "npc_destructor",
+    "think_pass",
+    "ui_vm_frame"
+   ]
+  },
+  {
+   "name": "comms",
+   "enabled": true,
+   "hooks": [
+    "npc_destructor",
+    "think_pass",
+    "npc_start_task"
+   ]
+  },
+  {
+   "name": "world",
+   "enabled": true,
+   "hooks": [
+    "find_path",
+    "find_shooting_cover_hint",
+    "gather_conditions",
+    "npc_destructor",
+    "selector_registrar",
+    "think_pass"
+   ]
+  },
+  {
+   "name": "squad",
+   "enabled": true,
+   "hooks": [
+    "gather_conditions",
+    "npc_destructor",
+    "think_pass",
+    "add_to_squad",
+    "find_create_squad"
+   ]
+  },
+  {
+   "name": "team",
+   "enabled": true,
+   "hooks": [
+    "npc_destructor",
+    "think_pass"
+   ]
+  }
+ ]
+}

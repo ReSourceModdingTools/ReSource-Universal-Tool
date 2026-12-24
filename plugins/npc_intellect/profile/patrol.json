@@ -1,0 +1,6 @@
+{
+ "format": "npc-intellect-patrol-v1",
+ "height_tolerance": 8,
+ "arrival_distance": 1,
+ "arrival_height": 1
+}

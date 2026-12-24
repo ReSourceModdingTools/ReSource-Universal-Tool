@@ -1,0 +1,36 @@
+{
+ "format": "npc-intellect-alert-v1",
+ "suspicious_above": 0.4,
+ "relaxed_below": 0.15,
+ "hold": 4,
+ "half_life": 20,
+ "combat_hold": 12,
+ "stand_down_level": 0.8,
+ "after_combat": 90,
+ "after_combat_level": 0.4,
+ "report_contact": 0.5,
+ "report_share": 0.8,
+ // The game's own state of an idle soldier goes to alert when he gets suspicious, and back when he calms down.
+ "raise_game_state": true,
+ "publish_interval": 4,
+ "conditions": {
+  "REACT_BULLET": "near_miss",
+  "REACT_CORPSE": "body",
+  "LIGHT_DAMAGE": "hurt",
+  "HEAVY_DAMAGE": "hurt",
+  "REPEATED_DAMAGE": "hurt"
+ },
+ "stimuli": {
+  "glimpse": { "weight": 0.35, "range": 2000, "at_least": 0, "contact": false, "says": "alert.suspicious", "sense": "seen" },
+  "movement": { "weight": 0.35, "range": 700, "at_least": 0, "contact": false, "says": "alert.suspicious", "sense": "heard" },
+  "quiet_movement": { "weight": 0.05, "range": 120, "at_least": 0, "contact": false, "says": "alert.suspicious", "sense": "heard" },
+  "gunfire": { "weight": 0.5, "range": 5000, "at_least": 0, "contact": false, "says": "alert.heard_shots" },
+  "impact": { "weight": 0.6, "range": 1500, "at_least": 0.4, "contact": false, "says": "alert.heard_shots" },
+  "explosion": { "weight": 0.6, "range": 5000, "at_least": 0, "contact": false, "says": "alert.heard_explosion" },
+  "death_cry": { "weight": 0.7, "range": 1000, "at_least": 0, "contact": false, "says": "alert.suspicious", "sense": "heard" },
+  "body": { "weight": 0.6, "range": 1024, "at_least": 0.6, "contact": false, "says": "alert.found_a_body" },
+  "missing_squadmate": { "weight": 0.45, "range": 0, "at_least": 0, "contact": false, "says": "alert.missing_squadmate" },
+  "near_miss": { "weight": 1, "range": 0, "at_least": 1, "contact": true },
+  "hurt": { "weight": 1, "range": 0, "at_least": 1, "contact": true }
+ }
+}

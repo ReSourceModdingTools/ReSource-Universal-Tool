@@ -1,0 +1,117 @@
+{
+ "format": "npc-intellect-script-bridge-v1",
+ "notes": {
+  "vms": "What each script VM may do. * is everything, a text that ends in a dot is a prefix, anything else is 1 name. A list that is left out allows nothing.",
+  "vms.entities": "entity: an NPC is passed as an entity. number: as its entity number, for a VM without entities.",
+  "vms.changes": "now, or next_tick for a VM that does not run on the server's thread.",
+  "tasks": "Jobs the plugin gives to functions the game's scripts already have, the best first. The first function the loaded scripts have is used. List only functions that do not wait. from is source, subject, squad, position or the name of a number or text of the event; a vector X reads the numbers X_x, X_y, X_z.",
+  "tasks.backup": "The script mod ResourceNpcIntellect, which comes with the plugin, has these 2 functions. They answer at once with the seconds until help lands, 0 when nobody comes. After who, team and place come the numbers of the drop: for machines first their AI settings, then how many come, the nearest and farthest landing from the place in units (keep the farthest below backup.arrive_radius of team.json, or they count as late), how many landing spots are tried, and the seconds the pod stays. Without the mod only a free squad can help."
+ },
+ "enabled": true,
+ "keep_failing_callbacks": false,
+ "vms": {
+  "server": {
+   "read": ["*"],
+   "write": ["*"],
+   "query": ["*"],
+   "command": ["*"],
+   "events": ["*"],
+   "publish": ["*"],
+   "settings": ["*"],
+   "change_settings": ["*"],
+   "entities": "entity",
+   "changes": "now"
+  },
+  "client": {
+   "read": ["*"],
+   "write": ["debug."],
+   "query": ["comms.", "script.", "debug.", "core."],
+   "command": ["debug."],
+   "events": ["tap.", "comm.", "debug.", "settings.changed"],
+   "publish": [],
+   "settings": ["*"],
+   "change_settings": ["*"],
+   "entities": "entity",
+   "changes": "next_tick"
+  },
+  "ui": {
+   "read": ["*"],
+   "write": ["debug."],
+   "query": ["comms.", "script.", "debug.", "core."],
+   "command": ["debug."],
+   "events": ["tap.", "comm.", "debug.", "settings.changed"],
+   "publish": [],
+   "settings": ["*"],
+   "change_settings": ["*"],
+   "entities": "number",
+   "changes": "next_tick"
+  }
+ },
+ "tasks": {
+  "backup.reinforcements": [
+   {
+    "function": "NpcIntellect_BringReinforcements",
+    "signature": "float functionref( entity, int, vector, int, float, float, int, float )",
+    "args": [
+     { "type": "entity", "from": "source", "optional": true },
+     { "type": "int", "from": "team" },
+     { "type": "vector", "from": "position" },
+     { "type": "int", "value": 4 },
+     { "type": "float", "value": 150 },
+     { "type": "float", "value": 550 },
+     { "type": "int", "value": 24 },
+     { "type": "float", "value": 20 }
+    ]
+   }
+  ],
+  "backup.mechanized": [
+   {
+    "function": "NpcIntellect_BringMechanized",
+    "signature": "float functionref( entity, int, vector, string, int, float, float, int, float )",
+    "args": [
+     { "type": "entity", "from": "source", "optional": true },
+     { "type": "int", "from": "team" },
+     { "type": "vector", "from": "position" },
+     { "type": "string", "value": "npc_spectre" },
+     { "type": "int", "value": 2 },
+     { "type": "float", "value": 150 },
+     { "type": "float", "value": 550 },
+     { "type": "int", "value": 24 },
+     { "type": "float", "value": 20 }
+    ]
+   }
+  ],
+  "deliver.pod": [
+   {
+    "function": "CreateDropPod",
+    "signature": "entity functionref( vector ornull, vector ornull, string )",
+    "args": [
+     { "type": "vector", "from": "position" },
+     { "type": "vector", "from": "angles", "optional": true },
+     { "type": "string", "value": "" }
+    ]
+   }
+  ],
+  "deliver.soldier": [
+   {
+    "function": "CreateNPCFromAISettings",
+    "signature": "entity functionref( string, int, vector, vector )",
+    "args": [
+     { "type": "string", "from": "ai_settings" },
+     { "type": "int", "from": "team" },
+     { "type": "vector", "from": "position" },
+     { "type": "vector", "from": "angles" }
+    ]
+   },
+   {
+    "function": "CreateSoldier",
+    "signature": "entity functionref( int, vector, vector )",
+    "args": [
+     { "type": "int", "from": "team" },
+     { "type": "vector", "from": "position" },
+     { "type": "vector", "from": "angles" }
+    ]
+   }
+  ]
+ }
+}

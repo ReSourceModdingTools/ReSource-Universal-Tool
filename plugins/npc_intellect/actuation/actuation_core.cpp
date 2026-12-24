@@ -1,0 +1,1392 @@
+#include "actuation_core.hpp"
+
+#include <algorithm>
+#include <cmath>
+#include <iterator>
+#include <utility>
+
+namespace npci
+{
+namespace
+{
+constexpr double kDegrees = 57.29577951308232;
+
+WeaponCurve curve_of(const WeaponFacts& weapon)
+{
+    WeaponCurve out;
+    out.damage_near = weapon.damage_near;
+    out.damage_far = weapon.damage_far;
+    out.near_distance = weapon.near_distance;
+    out.far_distance = weapon.far_distance;
+    out.range = weapon.range;
+    out.shots_per_second = weapon.shots_per_second;
+    out.burst = std::max(1.0, (weapon.burst_min + weapon.burst_max) / 2.0);
+    out.rest = std::max(0.0, (weapon.rest_min + weapon.rest_max) / 2.0);
+    out.spread_degrees = weapon.spread_high;
+    return out;
+}
+} // namespace
+
+const char* captain_name(CaptainStep step)
+{
+    switch (step)
+    {
+    case CaptainStep::none:
+        return "none";
+    case CaptainStep::due:
+        return "due";
+    case CaptainStep::done:
+        return "done";
+    }
+    return "";
+}
+
+const char* leg_name(LegState state)
+{
+    switch (state)
+    {
+    case LegState::waiting:
+        return "waiting";
+    case LegState::moving:
+        return "moving";
+    case LegState::arrived:
+        return "arrived";
+    case LegState::failed:
+        return "failed";
+    default:
+        return "none";
+    }
+}
+
+const char* clip_use_name(ClipUse use)
+{
+    switch (use)
+    {
+    case ClipUse::lowered:
+        return "lowered";
+    case ClipUse::salute:
+        return "salute";
+    case ClipUse::guard_post:
+        return "guard_post";
+    default:
+        return "relaxed_walk";
+    }
+}
+
+bool clip_use(std::string_view name, ClipUse& out)
+{
+    for (const ClipUse use : {ClipUse::lowered, ClipUse::salute, ClipUse::guard_post, ClipUse::relaxed_walk})
+        if (name == clip_use_name(use))
+        {
+            out = use;
+            return true;
+        }
+    return false;
+}
+
+const char* lowering_name(WeaponLowering::Phase phase)
+{
+    switch (phase)
+    {
+    case WeaponLowering::Phase::low:
+        return "low";
+    case WeaponLowering::Phase::raising:
+        return "raising";
+    default:
+        return "up";
+    }
+}
+
+const char* turn_name(CornerTurn::Phase phase)
+{
+    switch (phase)
+    {
+    case CornerTurn::Phase::stopping:
+        return "stopping";
+    case CornerTurn::Phase::starting:
+        return "starting";
+    default:
+        return "walking";
+    }
+}
+
+ActuationCore::ActuationCore(EngineHands& hands, Kernel& kernel) : hands_(hands), kernel_(kernel)
+{
+}
+
+void ActuationCore::set_fire(const FireSettings& fire, const AimSettings& aim, const EnvelopeSettings& envelope)
+{
+    fire_ = fire;
+    aim_ = aim;
+    envelope_ = envelope;
+}
+
+void ActuationCore::set_clips(ClipSettings clips)
+{
+    // The tables point into the settings, so nothing may keep a clip of the old ones.
+    for (auto& [npc, row] : soldiers_)
+    {
+        if (row.pose)
+            hands_.pose(npc, nullptr, row.pose_moves);
+        row.pose = nullptr;
+        row.turn = CornerTurn();
+    }
+    models_.clear();
+    clips_ = std::move(clips);
+}
+
+void ActuationCore::set_captain(CaptainRecord captain)
+{
+    captain_ = std::move(captain);
+}
+
+void ActuationCore::set_settings(const ActuationSettings& settings)
+{
+    settings_ = settings;
+}
+
+bool ActuationCore::change(const std::string& file, std::string_view pointer, const Value& value,
+                           std::string& error) const
+{
+    if (change_)
+        return change_(file, pointer, value, error);
+    error = "settings cannot be changed here";
+    return false;
+}
+
+bool ActuationCore::refuse(std::string reason) const
+{
+    why_ = std::move(reason);
+    return false;
+}
+
+void ActuationCore::tell(std::string_view kind, Handle npc, std::string_view reason, Handle subject,
+                         const Vec3* where) const
+{
+    Event event;
+    event.kind = std::string(kind);
+    event.time = now_;
+    event.source = npc;
+    event.subject = subject;
+    if (!reason.empty())
+        event.set("reason", reason);
+    if (where)
+        event.at(*where);
+    kernel_.publish(std::move(event));
+}
+
+SoldierHands* ActuationCore::find(Handle npc) const
+{
+    const auto at = soldiers_.find(npc);
+    if (at != soldiers_.end() && hands_.manages(npc))
+        return const_cast<SoldierHands*>(&at->second);
+    refuse("the NPC is gone, has not decided yet, or has no weapon and behavior that can be steered");
+    return nullptr;
+}
+
+const SoldierHands* ActuationCore::soldier(Handle npc) const
+{
+    return find(npc);
+}
+
+SoldierHands* ActuationCore::soldier(Handle npc)
+{
+    return find(npc);
+}
+
+std::vector<Handle> ActuationCore::all() const
+{
+    std::vector<Handle> out;
+    for (const auto& entry : soldiers_)
+        out.push_back(entry.first);
+    return out;
+}
+
+bool ActuationCore::see(Handle npc)
+{
+    if (soldiers_.find(npc) != soldiers_.end())
+        return true;
+    if (!hands_.manages(npc))
+        return false;
+    soldiers_.emplace(npc, SoldierHands());
+    tell("actuation.managed", npc, {});
+    return true;
+}
+
+void ActuationCore::forget(Handle npc)
+{
+    soldiers_.erase(npc);
+    aimed_.erase(npc);
+    salutes_.forget(npc);
+}
+
+void ActuationCore::clear()
+{
+    soldiers_.clear();
+    aimed_.clear();
+    models_.clear();
+    salutes_.clear();
+    gestures_missed_ = 0;
+}
+
+const ModelClips* ActuationCore::table(Handle npc) const
+{
+    const std::string model = hands_.model(npc);
+    if (model.empty())
+        return nullptr;
+    auto at = models_.find(model);
+    if (at == models_.end())
+    {
+        std::vector<ModelSequence> sequences;
+        hands_.sequences(npc, clips_, sequences);
+        at = models_.emplace(model, ModelClips()).first;
+        at->second.build(clips_, sequences);
+        Event event;
+        event.kind = "actuation.capabilities";
+        event.time = now_;
+        event.source = npc;
+        event.set("model", model);
+        event.set("clips", static_cast<double>(at->second.size()));
+        event.set("refused", static_cast<double>(at->second.refused().size()));
+        kernel_.publish(std::move(event));
+    }
+    return &at->second;
+}
+
+const ModelClips* ActuationCore::clips(Handle npc) const
+{
+    return find(npc) ? table(npc) : nullptr;
+}
+
+const FireRate* ActuationCore::rate(const SoldierHands& row) const
+{
+    const auto at = fire_.rates.find(row.rate);
+    return at == fire_.rates.end() ? nullptr : &at->second;
+}
+
+// ---- each tick
+
+void ActuationCore::tick(double now)
+{
+    now_ = now;
+    for (auto at = aimed_.begin(); at != aimed_.end();)
+    {
+        std::vector<AimedShot>& shots = at->second;
+        shots.erase(std::remove_if(shots.begin(), shots.end(),
+                                   [&](const AimedShot& shot) { return shot.until <= now || shot.at > now; }),
+                    shots.end());
+        at = shots.empty() ? aimed_.erase(at) : std::next(at);
+    }
+    for (auto& [npc, row] : soldiers_)
+    {
+        BodyFacts facts;
+        if (!hands_.manages(npc) || !hands_.body(npc, facts) || !facts.alive)
+            continue;
+        step_captain(npc, row);
+        step_leg(npc, row, facts, now);
+        step_part(row, facts, now);
+        step_lane(npc, row, facts, now, false);
+        step_fire(npc, row, facts, now);
+        step_clip(npc, row, now);
+        step_salute(npc, row, facts, now);
+        step_turn(npc, row, now);
+        step_look(npc, row, facts, now);
+        step_pose(npc, row, facts);
+    }
+}
+
+void ActuationCore::set_leg(Handle npc, SoldierHands& row, LegState state)
+{
+    if (row.leg_state == state)
+        return;
+    row.leg_state = state;
+    tell("actuation.leg", npc, leg_name(state), kNoHandle, &row.leg.point);
+}
+
+void ActuationCore::step_leg(Handle npc, SoldierHands& row, const BodyFacts& facts, double now)
+{
+    if (row.leg_state != LegState::waiting && row.leg_state != LegState::moving)
+        return;
+    LegFacts game;
+    const bool told = hands_.leg_facts(npc, game);
+    const bool there = row.leg.arrive_radius > 0 && distance_2d(facts.origin, row.leg.point) <= row.leg.arrive_radius &&
+                       std::abs(facts.origin.z - row.leg.point.z) <= settings_.arrive_height;
+    if (there || (told && game.arrived))
+    {
+        set_leg(npc, row, LegState::arrived);
+        return;
+    }
+    if (facts.moving || facts.traversing || facts.scripted)
+    {
+        row.leg_moved = now;
+        if (facts.moving)
+            set_leg(npc, row, LegState::moving);
+        return;
+    }
+    const double still = now - row.leg_moved;
+    if (still >= settings_.leg_give_up_s)
+    {
+        hands_.end_leg(npc);
+        set_leg(npc, row, LegState::failed);
+    }
+    else if (still >= settings_.leg_retry_s && !row.leg_again)
+    {
+        // The game's own choice went another way. The leg is set again and the schedule for it named outright.
+        row.leg_again = true;
+        const std::string& fallback =
+            facts.state == combat_ ? settings_.leg_fallback_combat : settings_.leg_fallback;
+        LegRequest again = row.leg;
+        again.urgent = true;
+        if (hands_.start_leg(npc, again) && hands_.knows_schedule(fallback))
+        {
+            row.schedule = fallback;
+            hands_.reselect(npc);
+        }
+    }
+}
+
+void ActuationCore::step_lane(Handle npc, SoldierHands& row, const BodyFacts& facts, double now, bool always)
+{
+    if (!always && now < row.lane_next)
+        return;
+    row.lane_next = now + settings_.lane_step_s;
+    BodyFacts enemy;
+    const bool fires = row.last_shot >= 0 && now - row.last_shot <= settings_.lane_active_s;
+    const bool target = facts.enemy != kNoHandle && hands_.body(facts.enemy, enemy);
+    row.line_active = target && (always || fires || facts.state == combat_);
+    LaneHit hit;
+    if (row.line_active)
+    {
+        WeaponFacts weapon_facts;
+        hands_.weapon(npc, weapon_facts);
+        row.line.from = facts.eye;
+        aim_point(row, facts.enemy, enemy, row.line.to);
+        row.line.spread_degrees = std::max(weapon_facts.spread_low, weapon_facts.spread_high);
+        std::vector<LaneBody> friends;
+        hands_.friends(npc, friends);
+        hit = test_lane(row.line, friends, npc, fire_.lane);
+    }
+    if (hit.blocked != row.lane.blocked || hit.who != row.lane.who)
+    {
+        row.lane_since = now;
+        tell("actuation.lane", npc, hit.blocked ? "blocked" : "clear", hit.who);
+    }
+    row.lane = hit;
+    double clear = 0;
+    if (row.line_active && !always && kernel_.wanted("aim.ray") &&
+        hands_.free_length(row.line.from, row.line.to, clear))
+    {
+        Event event;
+        event.kind = "aim.ray";
+        event.time = now;
+        event.source = npc;
+        event.subject = facts.enemy;
+        event.at(row.line.from);
+        event.set("npc", static_cast<double>(npc));
+        event.set("free_length", clear);
+        event.set("target_distance", distance(row.line.from, row.line.to));
+        kernel_.publish(std::move(event));
+    }
+}
+
+bool ActuationCore::aim_point(const SoldierHands& row, Handle target, const BodyFacts& enemy, Vec3& out) const
+{
+    if (row.has_place && now_ < row.place.until)
+    {
+        out = row.place.point;
+        return true;
+    }
+    const bool known = target != kNoHandle && row.part_of == target;
+    out = known ? enemy.origin + row.part : enemy.eye;
+    return known;
+}
+
+void ActuationCore::step_part(SoldierHands& row, const BodyFacts& facts, double now)
+{
+    if (facts.enemy == kNoHandle)
+    {
+        row.part_of = kNoHandle;
+        row.part_next = now;
+        return;
+    }
+    if (now < row.part_next && (row.part_of == kNoHandle || row.part_of == facts.enemy))
+        return;
+    row.part_next = now + settings_.part_every_s;
+    BodyFacts enemy;
+    Vec3 point;
+    double share = 0;
+    const bool hittable =
+        hands_.body(facts.enemy, enemy) && hands_.visible_part(facts.eye, facts.enemy, point, share);
+    row.part_of = hittable ? facts.enemy : kNoHandle;
+    row.part_share = hittable ? share : 0;
+    if (hittable)
+        row.part = point - enemy.origin;
+}
+
+void ActuationCore::step_look(Handle npc, SoldierHands& row, const BodyFacts& facts, double now)
+{
+    if (now >= row.look_until)
+        return;
+    if (!row.look_told)
+    {
+        row.look_told = true;
+        hands_.look(npc, row.look, row.look_until - now);
+    }
+    if (!row.look_turns || facts.enemy != kNoHandle || facts.moving || facts.traversing || facts.scripted ||
+        !row.clip.empty() || !row.schedule.empty())
+        return;
+    if (row.turned_at >= 0 && now - row.turned_at < settings_.turn_retry_s)
+        return;
+    const AimError off = error_between(row.look - facts.eye, facts.aim);
+    if (std::abs(off.yaw) <= settings_.turn_degrees || !hands_.knows_schedule(settings_.turn_schedule))
+        return;
+    row.turned_at = now;
+    if (!hands_.turn_to(npc, row.look))
+        return;
+    row.schedule = settings_.turn_schedule;
+    if (hands_.reselect(npc))
+        tell("actuation.turned", npc, {}, kNoHandle, &row.look);
+    else
+        row.schedule.clear();
+}
+
+void ActuationCore::step_fire(Handle npc, SoldierHands& row, const BodyFacts& facts, double now)
+{
+    ShotState shot;
+    if (!hands_.shots(npc, shot))
+        return;
+
+    WeaponLowering::Input input;
+    input.now = now;
+    input.blocked = row.lane.blocked || row.told_low;
+    input.shots_left = shot.shots_left;
+    input.resting = shot.resting;
+    const WeaponLowering::Phase before = row.lowering.phase();
+    const WeaponLowering::Output lowering = row.lowering.step(input, fire_.lowering);
+    if (row.lowering.phase() != before)
+        tell("actuation.lowered", npc, lowering_name(row.lowering.phase()), row.lane.who);
+    if (lowering.restore_shots > 0)
+        hands_.continue_burst(npc, lowering.restore_shots);
+
+    BodyFacts enemy;
+    Vec3 goal;
+    const bool target = facts.enemy != kNoHandle && hands_.body(facts.enemy, enemy);
+    if (target)
+    {
+        const bool reacted = row.aim.reacted();
+        aim_point(row, facts.enemy, enemy, goal);
+        row.aim.step(now, facts.enemy, normalized(goal - facts.eye), facts.aim, row.stress,
+                     kernel_.stream("actuation.aim", npc), aim_,
+                     AimSkill{row.skill.reaction_scale, row.skill.reaction_floor_s});
+        if (row.aim.reacted() && !reacted)
+        {
+            Event event;
+            event.kind = "actuation.reacted";
+            event.time = now;
+            event.source = npc;
+            event.subject = facts.enemy;
+            event.set("seconds", now - row.aim.started());
+            kernel_.publish(std::move(event));
+        }
+    }
+
+    FireHold hold = row.hold;
+    const FireRate* const how = rate(row);
+    if (how && how->holds)
+        hold.pause_until = std::max(hold.pause_until, now + fire_.pause_ahead_s);
+    // Only the first shot of a burst waits. A burst that runs is not cut for a better aim.
+    if (settings_.aim_model && target && how && how->precision_bias > 0 &&
+        (shot.resting || shot.shots_left <= 0 || shot.next_shot > now))
+    {
+        WeaponFacts weapon_facts;
+        const bool known = hands_.weapon(npc, weapon_facts);
+        const double chance = known ? hit_chance(row.aim.error().size(), weapon_facts.spread_high,
+                                                 distance(facts.eye, goal), aim_.target_radius)
+                                    : 1;
+        if (!row.aim.reacted() || !shot_ready(chance, now, row.aim.reacts_at(), aim_))
+            hold.pause_until = std::max(hold.pause_until, now + settings_.lane_step_s);
+    }
+    const double next = paused_next_shot(hold, now, shot.next_shot, fire_.pause_ahead_s);
+    if (next > shot.next_shot)
+        hands_.set_next_shot(npc, next);
+}
+
+void ActuationCore::step_pose(Handle npc, SoldierHands& row, const BodyFacts& facts)
+{
+    if (row.guard && (!hands_.relaxed(npc) || hands_.threatened(npc)))
+    {
+        // The first suspicion ends it.
+        row.guard = false;
+        tell("actuation.guard_post", npc, "ended");
+    }
+    ClipWish wish;
+    if (row.lowering.phase() == WeaponLowering::Phase::low)
+        wish.use = "lowered";
+    else if (row.guard && !facts.moving)
+        wish.use = "guard_post";
+    wish.crouched = facts.stance == Stance::crouched;
+    wish.speed = facts.moving ? length(facts.velocity) : 0;
+    const ModelClip* clip = nullptr;
+    if (!wish.use.empty() && !facts.traversing && !facts.scripted)
+        if (const ModelClips* const known = table(npc))
+            clip = known->choose(wish, clips_);
+    if (clip == row.pose && (!clip || facts.moving == row.pose_moves))
+        return;
+    if (row.pose && facts.moving != row.pose_moves)
+        hands_.pose(npc, nullptr, row.pose_moves);
+    if (hands_.pose(npc, clip, clip ? facts.moving : row.pose_moves))
+    {
+        row.pose = clip;
+        row.pose_moves = facts.moving;
+        Event event;
+        event.kind = "actuation.pose";
+        event.time = now_;
+        event.source = npc;
+        event.set("clip", clip ? std::string_view(clip->name) : std::string_view());
+        kernel_.publish(std::move(event));
+    }
+}
+
+void ActuationCore::step_clip(Handle npc, SoldierHands& row, double now)
+{
+    if (row.clip.empty())
+        return;
+    const bool ends = now >= row.clip_until;
+    // Relaxed clips end with the first suspicion, a lowered weapon does not.
+    const bool startled = !row.gesture && row.clip != "lowered" && (!hands_.relaxed(npc) || hands_.threatened(npc));
+    if (!ends && !startled)
+        return;
+    hands_.stop_clip(npc);
+    row.clip.clear();
+    tell("actuation.clip", npc, startled ? "startled" : "ended");
+}
+
+void ActuationCore::step_salute(Handle npc, SoldierHands& row, const BodyFacts& facts, double now)
+{
+    if (!hands_.relaxed(npc) || !hands_.signals(npc))
+    {
+        row.salute_to = kNoHandle;
+        return;
+    }
+    std::vector<Handle> players;
+    hands_.players(players);
+    Handle nearest = kNoHandle;
+    SaluteFacts seen;
+    seen.distance = settings_.salute.distance;
+    const double facing = std::atan2(facts.aim.y, facts.aim.x) * kDegrees;
+    for (const Handle player : players)
+    {
+        BodyFacts at;
+        if (!hands_.body(player, at) || !at.alive || at.team != facts.team)
+            continue;
+        const double away = distance(at.origin, facts.origin);
+        if (away > seen.distance)
+            continue;
+        nearest = player;
+        seen.distance = away;
+        seen.same_team = true;
+        const double to = std::atan2(at.origin.y - facts.origin.y, at.origin.x - facts.origin.x) * kDegrees;
+        seen.off_facing = std::remainder(to - facing, 360.0);
+    }
+    if (nearest != kNoHandle)
+    {
+        seen.relaxed = true;
+        seen.signals = true;
+        seen.threatened = hands_.threatened(npc);
+        const ModelClips* const known = table(npc);
+        seen.has_clip = known && known->can("salute");
+    }
+    if (salutes_.step(now, npc, hands_.squad(npc), nearest, may_salute(seen, settings_.salute),
+                      kernel_.stream("actuation.salute", npc), settings_.salute))
+    {
+        row.salute_to = nearest;
+        hands_.think_at(npc, now);
+    }
+}
+
+void ActuationCore::step_turn(Handle npc, SoldierHands& row, double now)
+{
+    if (!settings_.patrol_turns)
+        return;
+    const bool relaxed = hands_.relaxed(npc) && !hands_.threatened(npc);
+    if (!relaxed && row.turn.phase() == CornerTurn::Phase::walking)
+        return;
+    CornerTurn::Input input;
+    const bool on_route = hands_.corner(npc, input);
+    if (!on_route && row.turn.phase() == CornerTurn::Phase::walking)
+        return;
+    const ModelClips* const known = table(npc);
+    if (!known)
+        return;
+    input.now = now;
+    input.relaxed = relaxed;
+    input.playing = hands_.clip_runs(npc);
+    const CornerTurn::Phase before = row.turn.phase();
+    const CornerTurn::Output out = row.turn.step(input, *known, clips_);
+    if (out.play && !hands_.play_clip(npc, *out.play, &out.yaw))
+        row.turn = CornerTurn();
+    if (out.stop)
+        hands_.stop_clip(npc);
+    if (row.turn.phase() != before)
+        tell("actuation.turn", npc, turn_name(row.turn.phase()), input.corner_id, &input.corner);
+}
+
+void ActuationCore::decide(Handle npc, double now)
+{
+    now_ = now;
+    if (!see(npc))
+        return;
+    SoldierHands* const row = find(npc);
+    if (!row)
+        return;
+    if (row->salute_to != kNoHandle)
+    {
+        const Handle player = std::exchange(row->salute_to, kNoHandle);
+        if (hands_.relaxed(npc) && !hands_.threatened(npc) && hands_.raise(npc, settings_.salute_condition))
+            tell("actuation.salute", npc, {}, player);
+    }
+    for (const std::string& condition : std::exchange(row->conditions, {}))
+        if (hands_.raise(npc, condition))
+            tell("actuation.condition", npc, condition);
+}
+
+std::string ActuationCore::take_schedule(Handle npc)
+{
+    const auto at = soldiers_.find(npc);
+    return at == soldiers_.end() ? std::string() : std::exchange(at->second.schedule, std::string());
+}
+
+FireRanges ActuationCore::shape(Handle npc, const FireRanges& own, int clip_size)
+{
+    const auto at = soldiers_.find(npc);
+    if (at == soldiers_.end())
+        return own;
+    SoldierHands& row = at->second;
+    row.own = own;
+    row.shaped = row.has_forced ? row.forced : shape_fire(rate(row), own, clip_size, settings_.long_bursts && watched_);
+    if (row.has_forced && !watched_)
+        // The rule that no order breaks: no long burst that a friend could not stop.
+        row.shaped.burst_max = std::min(row.shaped.burst_max, own.burst_max);
+    row.shaped.burst_min = std::min(row.shaped.burst_min, row.shaped.burst_max);
+    return row.shaped;
+}
+
+double ActuationCore::precision_bias(Handle npc) const
+{
+    const auto at = soldiers_.find(npc);
+    const FireRate* const how = at == soldiers_.end() ? nullptr : rate(at->second);
+    return how ? how->precision_bias : 0;
+}
+
+bool ActuationCore::bullet(Handle npc, double now)
+{
+    now_ = now;
+    const auto at = soldiers_.find(npc);
+    if (at == soldiers_.end())
+        return true;
+    SoldierHands& row = at->second;
+    BodyFacts facts;
+    if (hands_.body(npc, facts))
+        step_lane(npc, row, facts, now, true);
+    const FireRate* const how = rate(row);
+    const char* reason = nullptr;
+    if (row.lane.blocked)
+        reason = "friend";
+    else if (row.lowering.phase() != WeaponLowering::Phase::up || row.told_low)
+        reason = "lowered";
+    else if (row.hold.ceased)
+        reason = "cease fire";
+    else if (how && how->holds)
+        reason = "rate";
+    else if (!bullet_allowed(row.hold, now))
+        reason = "stopped";
+    if (reason)
+    {
+        ++row.stopped;
+        if (kernel_.wanted("actuation.bullet_stopped"))
+            tell("actuation.bullet_stopped", npc, reason, row.lane.who);
+        return false;
+    }
+    ++row.bullets;
+    if (row.fired_at != facts.enemy || now - row.last_shot > aim_.forget_s)
+    {
+        row.fired_at = facts.enemy;
+        row.fired_since = now;
+    }
+    row.last_shot = now;
+    if (kernel_.wanted("actuation.shot"))
+        tell("actuation.shot", npc, {}, facts.enemy);
+    return true;
+}
+
+double ActuationCore::aimed_damage(Handle target, double window_s) const
+{
+    double out = 0;
+    if (const auto at = aimed_.find(target); at != aimed_.end())
+        for (const AimedShot& shot : at->second)
+            if (now_ - shot.at < window_s)
+                out += shot.damage;
+    return out;
+}
+
+bool ActuationCore::spend(Handle npc, const FireSkill& skill, Handle target, double full_health, double away)
+{
+    WeaponFacts weapon_facts;
+    if (!hands_.weapon(npc, weapon_facts))
+        return true;
+    const double damage = damage_at(curve_of(weapon_facts), away);
+    const double before = aimed_damage(target, skill.damage_window_s);
+    // The first shot always may, else a weapon that takes more at once could never hit.
+    if (before > 0 && before + damage > skill.damage_share * full_health)
+        return false;
+    aimed_[target].push_back({now_, now_ + skill.damage_window_s, damage});
+    return true;
+}
+
+bool ActuationCore::aim(Handle npc, Handle target, const Vec3& from, const Vec3& perfect, const Vec3& level,
+                        double spread_degrees, Vec3& out)
+{
+    const auto at = soldiers_.find(npc);
+    if (!settings_.aim_model || at == soldiers_.end() || target == kNoHandle || at->second.aim.target() != target)
+        return false;
+    SoldierHands& row = at->second;
+    BodyFacts enemy;
+    Vec3 goal;
+    Vec3 straight = perfect;
+    double away = 0;
+    double reach = 0; // to the part of him that can be hit, 0: none can
+    Vec3 at_him;
+    const bool region = row.has_place && now_ < row.place.until && row.place.radius > 0;
+    if (hands_.body(target, enemy))
+    {
+        const bool chosen = aim_point(row, target, enemy, goal);
+        if (region)
+        {
+            // Evenly over the circle, so the whole region is under fire.
+            Random& random = kernel_.stream("actuation.region", npc);
+            const double turn = random.range(0, 360) / kDegrees;
+            const double out_to = row.place.radius * std::sqrt(random.range(0, 1));
+            goal.x += static_cast<float>(std::cos(turn) * out_to);
+            goal.y += static_cast<float>(std::sin(turn) * out_to);
+        }
+        away = distance(from, goal);
+        if (chosen && away > 0)
+            straight = turned(normalized(goal - from), error_between(level, perfect));
+        if (row.part_of == target)
+        {
+            const Vec3 part = enemy.origin + row.part;
+            reach = distance(from, part);
+            if (reach > 0)
+                at_him = turned(normalized(part - from), error_between(level, perfect));
+        }
+    }
+    AimError off = row.aim.error();
+    off.yaw /= row.skill.accuracy_scale;
+    off.pitch /= row.skill.accuracy_scale;
+    const bool opening = row.aim.reacted() && now_ - row.aim.reacts_at() < row.skill.first_shots_s;
+    const bool grace = row.skill.unaware && now_ - row.fired_since < row.skill.unseen_grace_s;
+    const double kept = (1 - row.skill.miss_add) * (opening ? 1 - aim_.opening_miss : 1) *
+                        (grace ? 1 - aim_.unaware_miss : 1);
+    Random& chance = kernel_.stream("actuation.miss", npc);
+    const auto pass_by = [&](const Vec3& direction, double range) {
+        // Beside or over him, never into the ground in front of him.
+        const double side = chance.range(0, 180) / kDegrees;
+        const double angle =
+            std::atan(aim_.target_radius * chance.range(aim_.miss_near, aim_.miss_far) / range) * kDegrees;
+        out = turned(direction, {std::cos(side) * angle, std::sin(side) * angle});
+        ++row.near_misses;
+    };
+    if (!region && away > 0 && kept < 1 && !chance.chance(kept))
+    {
+        pass_by(straight, away);
+        return true;
+    }
+    out = in_cone(turned(straight, off), spread_degrees, kernel_.stream("actuation.cone", npc));
+    if (reach > 0 && row.skill.damage_share > 0 && row.skill.damage_window_s > 0)
+    {
+        const double close = std::cos(std::atan(aim_.target_radius / reach));
+        const bool hits = static_cast<double>(dot(normalized(out), normalized(at_him))) >= close;
+        if (hits && !spend(npc, row.skill, target, enemy.max_health, reach))
+            pass_by(at_him, reach);
+    }
+    return true;
+}
+
+Handle ActuationCore::outgoing(Handle npc) const
+{
+    const auto at = soldiers_.find(npc);
+    return at == soldiers_.end() ? kNoHandle : at->second.turn.outgoing();
+}
+
+// ---- the service
+
+bool ActuationCore::manages(Handle npc) const
+{
+    return find(npc) != nullptr;
+}
+
+bool ActuationCore::move_to(Handle npc, const LegRequest& leg)
+{
+    SoldierHands* const row = find(npc);
+    if (!row)
+        return false;
+    if (!hands_.start_leg(npc, leg))
+        return refuse("the game did not take the point");
+    row->leg = leg;
+    row->leg_state = LegState::none;
+    row->leg_ordered = row->leg_moved = now_;
+    row->leg_again = false;
+    // The game treats the same point given twice as no news. The condition makes him look at it either way.
+    if (hands_.knows_condition(settings_.leg_condition))
+        row->conditions.push_back(settings_.leg_condition);
+    set_leg(npc, *row, LegState::waiting);
+    return true;
+}
+
+bool ActuationCore::stop_leg(Handle npc)
+{
+    SoldierHands* const row = find(npc);
+    if (!row)
+        return false;
+    if (!hands_.end_leg(npc))
+        return refuse("the game did not end the leg");
+    set_leg(npc, *row, LegState::none);
+    return true;
+}
+
+LegState ActuationCore::leg(Handle npc) const
+{
+    const SoldierHands* const row = find(npc);
+    return row ? row->leg_state : LegState::none;
+}
+
+bool ActuationCore::reselect(Handle npc)
+{
+    if (!find(npc))
+        return false;
+    if (!hands_.reselect(npc))
+        return refuse("the game does not interrupt him now");
+    tell("actuation.reselect", npc, {});
+    return true;
+}
+
+bool ActuationCore::choose_schedule(Handle npc, std::string_view schedule)
+{
+    SoldierHands* const row = find(npc);
+    if (!row)
+        return false;
+    if (!schedule.empty() && !hands_.knows_schedule(schedule))
+        return refuse("the game has no schedule " + std::string(schedule));
+    row->schedule = std::string(schedule);
+    tell("actuation.schedule", npc, schedule);
+    return true;
+}
+
+bool ActuationCore::raise_condition(Handle npc, std::string_view condition)
+{
+    SoldierHands* const row = find(npc);
+    if (!row)
+        return false;
+    if (!hands_.knows_condition(condition))
+        return refuse("the game has no condition " + std::string(condition));
+    row->conditions.emplace_back(condition);
+    hands_.think_at(npc, now_);
+    return true;
+}
+
+bool ActuationCore::think_at(Handle npc, double time)
+{
+    if (!find(npc))
+        return false;
+    return hands_.think_at(npc, time) || refuse("this game build has no known way to set the next think");
+}
+
+bool ActuationCore::hold_fire_until(Handle npc, double time)
+{
+    SoldierHands* const row = find(npc);
+    if (!row)
+        return false;
+    if (row->hold.pause_until <= now_ && time > now_)
+        tell("actuation.hold", npc, "pause");
+    row->hold.pause_until = time;
+    return true;
+}
+
+bool ActuationCore::stop_bullets_until(Handle npc, double time)
+{
+    SoldierHands* const row = find(npc);
+    if (!row)
+        return false;
+    if (row->hold.bullets_until <= now_ && time > now_)
+        tell("actuation.hold", npc, "bullets");
+    row->hold.bullets_until = time;
+    return true;
+}
+
+bool ActuationCore::cease_fire(Handle npc, bool on)
+{
+    SoldierHands* const row = find(npc);
+    if (!row)
+        return false;
+    if (row->hold.ceased == on)
+        return true;
+    if (!hands_.allow_shoot(npc, !on))
+        return refuse("this game build has no known way to forbid firing");
+    row->hold.ceased = on;
+    tell("actuation.hold", npc, on ? "cease fire" : "weapons free");
+    return true;
+}
+
+bool ActuationCore::set_rate_of_fire(Handle npc, std::string_view name)
+{
+    SoldierHands* const row = find(npc);
+    if (!row)
+        return false;
+    if (!name.empty() && fire_.rates.find(name) == fire_.rates.end())
+        return refuse("fire.json has no rate " + std::string(name));
+    if (row->rate == name)
+        return true;
+    row->rate = std::string(name);
+    tell("actuation.rate", npc, name);
+    return true;
+}
+
+std::string_view ActuationCore::rate_of_fire(Handle npc) const
+{
+    const SoldierHands* const row = find(npc);
+    return row ? std::string_view(row->rate) : std::string_view();
+}
+
+LaneState ActuationCore::lane(Handle npc) const
+{
+    LaneState out;
+    if (const SoldierHands* const row = find(npc))
+    {
+        out.blocked = row->lane.blocked;
+        out.friend_in_lane = row->lane.who;
+        out.since = row->lane_since;
+        out.lowered = row->lowering.phase() == WeaponLowering::Phase::low;
+    }
+    return out;
+}
+
+void ActuationCore::set_stress(Handle npc, double stress)
+{
+    if (SoldierHands* const row = find(npc))
+        row->stress = std::clamp(stress, 0.0, 1.0);
+}
+
+bool ActuationCore::crosses_fire(Handle mover, const Vec3& from, const Vec3& to, Handle* shooter) const
+{
+    BodyFacts self;
+    if (!hands_.body(mover, self))
+        return false;
+    for (const auto& [npc, row] : soldiers_)
+    {
+        if (npc == mover || !row.line_active || !way_crosses_lane(from, to, row.line, fire_.lane))
+            continue;
+        BodyFacts other;
+        if (!hands_.body(npc, other) || !other.alive || other.team != self.team)
+            continue;
+        if (shooter)
+            *shooter = npc;
+        return true;
+    }
+    return false;
+}
+
+bool ActuationCore::has_clip(Handle npc, ClipUse use) const
+{
+    const ModelClips* const known = clips(npc);
+    return known && known->can(clip_use_name(use));
+}
+
+bool ActuationCore::play(Handle npc, ClipUse use, double seconds)
+{
+    SoldierHands* const row = find(npc);
+    if (!row)
+        return false;
+    if (use != ClipUse::lowered && (!hands_.relaxed(npc) || hands_.threatened(npc)))
+        return refuse("only a relaxed soldier plays this clip");
+    if (use == ClipUse::salute && !hands_.signals(npc))
+        return refuse("the game's data gives this kind of NPC no hand signals");
+    BodyFacts facts;
+    hands_.body(npc, facts);
+    ClipWish wish;
+    wish.use = clip_use_name(use);
+    wish.crouched = facts.stance == Stance::crouched;
+    wish.speed = facts.moving ? length(facts.velocity) : 0;
+    const ModelClips* const known = table(npc);
+    const ModelClip* const clip = known ? known->choose(wish, clips_) : nullptr;
+    if (!clip)
+        return refuse("his model has no clip measured for " + std::string(wish.use));
+    if (facts.traversing || !hands_.play_clip(npc, *clip, nullptr))
+        return refuse("the game does not let him play a clip now");
+    row->clip = clip_use_name(use);
+    row->gesture = false;
+    row->clip_until = now_ + (seconds > 0 ? seconds : clip->clip->seconds);
+    tell("actuation.clip", npc, row->clip);
+    return true;
+}
+
+bool ActuationCore::show_gesture(Handle npc, std::string_view activity)
+{
+    SoldierHands* const row = find(npc);
+    if (!row)
+        return false;
+    if (!hands_.signals(npc))
+        return refuse("the game's data gives this kind of NPC no hand signals");
+    BodyFacts facts;
+    if (!hands_.body(npc, facts) || !facts.alive)
+        return refuse("he is gone or dead");
+    // The clips move the whole body, so they would stop him on his way.
+    if (facts.moving || facts.traversing)
+        return refuse("he is moving");
+    ClipWish wish;
+    wish.use = activity;
+    wish.crouched = facts.stance == Stance::crouched;
+    const ModelClips* const known = activity.empty() ? nullptr : table(npc);
+    const ModelClip* const clip = known ? known->choose(wish, clips_) : nullptr;
+    if (!clip)
+        return refuse("his model has no clip measured for " + std::string(activity));
+    if (!hands_.play_clip(npc, *clip, nullptr))
+        return refuse("the game does not let him play a clip now");
+    row->clip = std::string(activity);
+    row->clip_until = now_ + clip->clip->seconds;
+    row->gesture = true;
+    return true;
+}
+
+bool ActuationCore::gesture(Handle npc, std::string_view activity)
+{
+    if (!show_gesture(npc, activity))
+    {
+        ++gestures_missed_;
+        return false;
+    }
+    tell("actuation.gesture", npc, activity);
+    return true;
+}
+
+void ActuationCore::trait_row(Handle npc, std::string_view row)
+{
+    SoldierHands* const held = find(npc);
+    if (held && held->captain == CaptainStep::none && !captain_.values.empty() && row == settings_.captain.row)
+        held->captain = CaptainStep::due;
+}
+
+bool ActuationCore::make_captain(Handle npc)
+{
+    SoldierHands* const row = find(npc);
+    if (!row)
+        return false;
+    if (captain_.values.empty())
+        return refuse("captain.json holds no values");
+    row->captain = CaptainStep::due;
+    return true;
+}
+
+void ActuationCore::step_captain(Handle npc, SoldierHands& row)
+{
+    if (row.captain != CaptainStep::due)
+        return;
+    row.captain = CaptainStep::done;
+    row.captain_left_out.clear();
+    const auto part = [&](const char* name, const std::string& value_name, bool is_text, const auto& give) {
+        const CaptainValue* const value = captain_.find(value_name);
+        std::string error;
+        if (!value || (is_text ? value->words.empty() : !(value->value >= 1)))
+            error = "captain.json has no usable " + value_name;
+        else if (give(*value, error))
+            return true;
+        row.captain_left_out += (row.captain_left_out.empty() ? "" : "; ") + std::string(name) + ": " + error;
+        return false;
+    };
+    // First: the record brings a health of its own.
+    row.captain_settings =
+        part("ai settings", settings_.captain.ai_settings, true, [&](const CaptainValue& value, auto& error) {
+            return hands_.set_ai_settings(npc, value.words, error);
+        });
+    row.captain_health = part("health", settings_.captain.health, false, [&](const CaptainValue& value, auto& error) {
+        return hands_.set_health(npc, static_cast<int>(value.value), error);
+    });
+    row.captain_shield = part("shield", settings_.captain.shield, false, [&](const CaptainValue& value, auto& error) {
+        return hands_.set_shield(npc, static_cast<int>(value.value), error);
+    });
+    // A second one of the same weapon would only be carried along.
+    if (!row.captain_weapon)
+        row.captain_weapon = part("weapon", settings_.captain.weapon, true,
+                                  [&](const CaptainValue& value, auto& error) {
+                                      return hands_.give_weapon(npc, value.words, error);
+                                  });
+    tell("actuation.captain", npc, row.captain_left_out.empty() ? "complete" : row.captain_left_out);
+}
+
+bool ActuationCore::clear_clip(Handle npc)
+{
+    SoldierHands* const row = find(npc);
+    if (!row)
+        return false;
+    if (row->clip.empty())
+        return true;
+    hands_.stop_clip(npc);
+    row->clip.clear();
+    tell("actuation.clip", npc, "ended");
+    return true;
+}
+
+bool ActuationCore::lower_weapon(Handle npc, bool on)
+{
+    SoldierHands* const row = find(npc);
+    if (!row)
+        return false;
+    row->told_low = on;
+    return true;
+}
+
+bool ActuationCore::salute(Handle npc, Handle player)
+{
+    SoldierHands* const row = find(npc);
+    if (!row)
+        return false;
+    if (!hands_.relaxed(npc) || hands_.threatened(npc))
+        return refuse("only a relaxed soldier salutes");
+    if (!hands_.signals(npc))
+        return refuse("the game's data gives this kind of NPC no hand signals");
+    if (!has_clip(npc, ClipUse::salute))
+        return refuse("his model has no clip measured for salute");
+    row->salute_to = player == kNoHandle ? npc : player;
+    hands_.think_at(npc, now_);
+    return true;
+}
+
+bool ActuationCore::guard_post(Handle npc, bool on)
+{
+    SoldierHands* const row = find(npc);
+    if (!row)
+        return false;
+    if (on && (!hands_.relaxed(npc) || hands_.threatened(npc)))
+        return refuse("only a relaxed soldier stands guard");
+    if (on && !has_clip(npc, ClipUse::guard_post))
+        return refuse("his model has no clip measured for guard_post");
+    if (row->guard != on)
+        tell("actuation.guard_post", npc, on ? "taken" : "ended");
+    row->guard = on;
+    return true;
+}
+
+bool ActuationCore::throw_grenade(Handle npc, const Vec3* at)
+{
+    SoldierHands* const row = find(npc);
+    if (!row)
+        return false;
+    if (!hands_.knows_schedule(settings_.grenade_schedule))
+        return refuse("the game has no schedule " + settings_.grenade_schedule);
+    spatial::Throw arc;
+    if (at && hands_.throw_plan(npc, *at, arc) && !arc.found)
+        return refuse("no safe arc for the throw: " + arc.reason);
+    std::string error;
+    if (!hands_.aim_throw(npc, at, error))
+        return refuse(std::move(error));
+    row->schedule = settings_.grenade_schedule;
+    if (!hands_.reselect(npc))
+    {
+        row->schedule.clear();
+        return refuse("the game does not interrupt him now");
+    }
+    tell("actuation.grenade", npc, {}, kNoHandle, at);
+    return true;
+}
+
+bool ActuationCore::melee(Handle npc, Handle target)
+{
+    SoldierHands* const row = find(npc);
+    if (!row)
+        return false;
+    if (!hands_.knows_schedule(settings_.melee_schedule))
+        return refuse("the game has no schedule " + settings_.melee_schedule);
+    std::string error;
+    if (target != kNoHandle && !hands_.set_enemy(npc, target, error))
+        return refuse(std::move(error));
+    BodyFacts facts;
+    if (!hands_.body(npc, facts) || facts.enemy == kNoHandle)
+        return refuse("he has no enemy");
+    row->schedule = settings_.melee_schedule;
+    if (!hands_.reselect(npc))
+    {
+        row->schedule.clear();
+        return refuse("the game does not interrupt him now");
+    }
+    tell("actuation.melee", npc, {}, facts.enemy);
+    return true;
+}
+
+bool ActuationCore::set_ranges(Handle npc, const FireRanges* ranges)
+{
+    SoldierHands* const row = find(npc);
+    if (!row)
+        return false;
+    if (ranges && (ranges->burst_min < 1 || ranges->burst_max < ranges->burst_min || ranges->rest_min < 0 ||
+                   ranges->rest_max < ranges->rest_min))
+        return refuse("a burst has at least 1 shot and every maximum is at or above its minimum");
+    row->has_forced = ranges != nullptr;
+    if (ranges)
+        row->forced = *ranges;
+    return true;
+}
+
+bool ActuationCore::set_band(Handle npc, const Band* band)
+{
+    SoldierHands* const row = find(npc);
+    if (!row)
+        return false;
+    if (band && (band->low < 0 || band->best < band->low || band->high < band->best))
+        return refuse("the distances have to be in the order low, best, high");
+    row->has_band = band != nullptr;
+    if (band)
+        row->band = *band;
+    return true;
+}
+
+bool ActuationCore::look_at(Handle npc, const Vec3* at, double seconds, bool turn)
+{
+    SoldierHands* const row = find(npc);
+    if (!row)
+        return false;
+    if (!at || !(seconds > 0))
+    {
+        row->look_until = -1;
+        return true;
+    }
+    // The same place again only lasts longer, unless the time the game was told runs out.
+    const bool same = row->look_told && now_ < row->look_until && distance(row->look, *at) <= settings_.ray_step;
+    row->look_turns = turn;
+    if (same)
+        return true;
+    row->look = *at;
+    row->look_until = now_ + seconds;
+    row->look_told = false;
+    return true;
+}
+
+bool ActuationCore::choose_enemy(Handle npc, Handle target)
+{
+    if (!find(npc))
+        return false;
+    BodyFacts facts, other;
+    if (!hands_.body(npc, facts) || !hands_.body(target, other) || !other.alive)
+        return refuse("the target is gone");
+    if (facts.enemy == target)
+        return true;
+    std::string error;
+    if (!hands_.set_enemy(npc, target, error))
+        return refuse(std::move(error));
+    tell("actuation.target", npc, {}, target);
+    return true;
+}
+
+bool ActuationCore::aim_at(Handle npc, const AimPlace* place)
+{
+    SoldierHands* const row = find(npc);
+    if (!row)
+        return false;
+    if (place && place->radius < 0)
+        return refuse("the radius is below 0");
+    row->has_place = place != nullptr;
+    if (place)
+        row->place = *place;
+    return true;
+}
+
+void ActuationCore::set_skill(Handle npc, const FireSkill& skill)
+{
+    SoldierHands* const row = find(npc);
+    if (!row)
+        return;
+    row->skill = skill;
+    row->skill.miss_add = std::clamp(skill.miss_add, 0.0, 1.0);
+    row->skill.damage_share = std::max(0.0, skill.damage_share);
+    row->skill.damage_window_s = std::max(0.0, skill.damage_window_s);
+    if (!(skill.accuracy_scale > 0))
+        row->skill.accuracy_scale = 1;
+}
+
+bool ActuationCore::weapon_named(std::string_view name, WeaponFacts& out) const
+{
+    return hands_.named_weapon(name, out) || refuse("no data of the weapon " + std::string(name) + " is loaded");
+}
+
+double ActuationCore::damage_rate(const WeaponFacts& weapon_facts, double away, double error_degrees) const
+{
+    return npci::damage_rate(curve_of(weapon_facts), away, aim_.target_radius, error_degrees);
+}
+
+bool ActuationCore::weapon_effect(Handle npc, double away, WeaponEffect& out) const
+{
+    const SoldierHands* const row = find(npc);
+    WeaponFacts own;
+    if (!row || !weapon(npc, own))
+        return false;
+    // Without a target his aim is what it settles to.
+    const double off = row->aim.target() == kNoHandle ? envelope_.settled_error
+                                                      : row->aim.error().size() / row->skill.accuracy_scale;
+    const double kept = 1 - row->skill.miss_add;
+    out.hit = away > own.range ? 0 : hit_chance(off, own.spread_high, away, aim_.target_radius) * kept;
+    out.damage_per_second = damage_rate(own, away, off) * kept;
+    return true;
+}
+
+bool ActuationCore::enemy_effect(Handle npc, Handle enemy, double away, WeaponEffect& out) const
+{
+    std::string name;
+    WeaponFacts theirs;
+    if (!hands_.seen_weapon(npc, enemy, name))
+        return refuse("nobody of his squad saw the enemy's weapon");
+    if (!weapon_named(name, theirs))
+        return false;
+    const double off = envelope_.settled_error;
+    out.hit = away > theirs.range ? 0 : hit_chance(off, theirs.spread_high, away, aim_.target_radius);
+    out.damage_per_second = damage_rate(theirs, away, off);
+    return true;
+}
+
+bool ActuationCore::plan_throw(Handle npc, const Vec3& at, spatial::Throw& out) const
+{
+    return find(npc) && (hands_.throw_plan(npc, at, out) || refuse("the arc of his grenade is not known"));
+}
+
+bool ActuationCore::body(Handle who, BodyFacts& out) const
+{
+    return hands_.body(who, out) || refuse("no such person");
+}
+
+bool ActuationCore::weapon(Handle npc, WeaponFacts& out) const
+{
+    return hands_.weapon(npc, out) || refuse("he has no weapon with NPC fire data");
+}
+
+bool ActuationCore::best_range(Handle npc, Handle enemy, RangeBand& out) const
+{
+    const SoldierHands* const row = find(npc);
+    if (!row)
+        return false;
+    if (row->has_band)
+    {
+        out = {row->band.low, row->band.high, row->band.best};
+        return true;
+    }
+    WeaponFacts own, other;
+    if (!weapon(npc, own))
+        return false;
+    const WeaponCurve mine = curve_of(own);
+    std::string name;
+    const bool armed = enemy != kNoHandle && hands_.seen_weapon(npc, enemy, name) && hands_.named_weapon(name, other);
+    const WeaponCurve theirs = armed ? curve_of(other) : WeaponCurve();
+    Band band;
+    if (!best_band(mine, armed ? &theirs : nullptr, own.engage_min, own.engage_max, aim_.target_radius, envelope_,
+                   band))
+        return refuse("his weapon does no damage at any distance");
+    out = {band.low, band.high, band.best};
+    return true;
+}
+} // namespace npci

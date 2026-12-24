@@ -1,0 +1,3141 @@
+{
+ "format": "npc-intellect-tactics-v1",
+ "traits": [
+  {
+   "id": "private",
+   "rank": 0,
+   "command_skill": 0.5,
+   "span_of_control": 5,
+   "team_size": 4,
+   "ack_speed": 1,
+   "composure": 0,
+   "composure_spread": 0.1,
+   "panic_resistance": 0,
+   "rally_strength": 0,
+   "rally_radius": 0,
+   "compliance": 0.85,
+   "can_lead": true,
+   "can_rally": false,
+   "has_morale": true,
+   "withdraws_fighting": false,
+   "mechanical": false,
+   "backup_requests": "none"
+  },
+  {
+   "id": "senior",
+   "rank": 1,
+   "command_skill": 0.75,
+   "span_of_control": 5,
+   "team_size": 4,
+   "ack_speed": 0.9,
+   "composure": 0.3,
+   "composure_spread": 0.1,
+   "panic_resistance": 0.5,
+   "rally_strength": 0.35,
+   "rally_radius": 500,
+   "compliance": 0.9,
+   "can_lead": true,
+   "can_rally": true,
+   "has_morale": true,
+   "withdraws_fighting": false,
+   "mechanical": false,
+   "backup_requests": "reinforcements"
+  },
+  {
+   "id": "captain",
+   "rank": 3,
+   "command_skill": 1,
+   "span_of_control": 5,
+   "team_size": 4,
+   "ack_speed": 0.8,
+   "composure": 0.6,
+   "composure_spread": 0.05,
+   "panic_resistance": 1,
+   "rally_strength": 0.7,
+   "rally_radius": 1000,
+   "compliance": 1,
+   "can_lead": true,
+   "can_rally": true,
+   "has_morale": true,
+   "withdraws_fighting": true,
+   "mechanical": false,
+   "backup_requests": "both"
+  },
+  {
+   "id": "machine",
+   "rank": -1,
+   "command_skill": 0.4,
+   "span_of_control": 5,
+   "team_size": 4,
+   "ack_speed": 0.6,
+   "composure": 0,
+   "composure_spread": 0,
+   "panic_resistance": 1,
+   "rally_strength": 0,
+   "rally_radius": 0,
+   "compliance": 1,
+   "can_lead": true,
+   "can_rally": false,
+   "has_morale": false,
+   "withdraws_fighting": true,
+   "mechanical": true,
+   "backup_requests": "none"
+  }
+ ],
+ "rank_table": [
+  {"row": "machine", "when": [{"fact": "mechanical", "at_least": 1.0}]},
+  {"row": "captain", "when": [{"fact": "max_shield", "at_least": 1.0}]},
+  {"row": "senior", "when": [{"fact": "health_against_squad", "at_least": 1.2}]}
+ ],
+ "default_row": "private",
+ "managed": [{"fact": "armed", "at_least": 1.0}, {"fact": "combat_ai", "at_least": 1.0}],
+ "aggression": {
+  "start": 0,
+  "profiles": [
+   {
+    "id": "passive",
+    "level": -1,
+    "values": {
+     "exposure_budget_s": 1.5,
+     "push_weight": 0.4,
+     "flank_weight": 0.6,
+     "hold_weight": 1.8,
+     "commitment_scale": 0.8,
+     "relocate_after_bursts": 3,
+     "grenade_rate": 0.5,
+     "first_grenade_delay_s": 20,
+     "retreat_threshold": 0.7,
+     "merge_below_share": 0.75,
+     "backup_threshold": 0.4,
+     "pursuit_s": 5,
+     "pursuit_distance": 500,
+     "last_survivor_fall_back": 0.7,
+     "last_survivor_hide": 0.3,
+     "last_survivor_fight": 0,
+     "break_scale_shift": 1.2,
+     "conf_gain_scale": 0.7,
+     "shooter_share_scale": 0.8,
+     "accuracy_scale": 1
+    }
+   },
+   {
+    "id": "careful",
+    "level": -0.5,
+    "values": {
+     "exposure_budget_s": 2,
+     "push_weight": 0.7,
+     "flank_weight": 0.9,
+     "hold_weight": 1.4,
+     "commitment_scale": 0.9,
+     "relocate_after_bursts": 3,
+     "grenade_rate": 1,
+     "first_grenade_delay_s": 15,
+     "retreat_threshold": 0.6,
+     "merge_below_share": 0.6,
+     "backup_threshold": 0.5,
+     "pursuit_s": 10,
+     "pursuit_distance": 1000,
+     "last_survivor_fall_back": 0.6,
+     "last_survivor_hide": 0.3,
+     "last_survivor_fight": 0.1,
+     "break_scale_shift": 1.1,
+     "conf_gain_scale": 0.85,
+     "shooter_share_scale": 0.9,
+     "accuracy_scale": 1
+    }
+   },
+   {
+    "id": "balanced",
+    "level": 0,
+    "values": {
+     "exposure_budget_s": 3,
+     "push_weight": 1,
+     "flank_weight": 1,
+     "hold_weight": 1,
+     "commitment_scale": 1,
+     "relocate_after_bursts": 3,
+     "grenade_rate": 2,
+     "first_grenade_delay_s": 10,
+     "retreat_threshold": 0.4,
+     "merge_below_share": 0.5,
+     "backup_threshold": 0.6,
+     "pursuit_s": 20,
+     "pursuit_distance": 2000,
+     "last_survivor_fall_back": 0.5,
+     "last_survivor_hide": 0.25,
+     "last_survivor_fight": 0.25,
+     "break_scale_shift": 1,
+     "conf_gain_scale": 1,
+     "shooter_share_scale": 1,
+     "accuracy_scale": 1
+    }
+   },
+   {
+    "id": "aggressive",
+    "level": 0.5,
+    "values": {
+     "exposure_budget_s": 4,
+     "push_weight": 1.4,
+     "flank_weight": 1.2,
+     "hold_weight": 0.7,
+     "commitment_scale": 1.1,
+     "relocate_after_bursts": 2,
+     "grenade_rate": 3,
+     "first_grenade_delay_s": 7,
+     "retreat_threshold": 0.25,
+     "merge_below_share": 0.4,
+     "backup_threshold": 0.7,
+     "pursuit_s": 35,
+     "pursuit_distance": 3500,
+     "last_survivor_fall_back": 0.35,
+     "last_survivor_hide": 0.15,
+     "last_survivor_fight": 0.5,
+     "break_scale_shift": 0.9,
+     "conf_gain_scale": 1.2,
+     "shooter_share_scale": 1.1,
+     "accuracy_scale": 1
+    }
+   },
+   {
+    "id": "relentless",
+    "level": 1,
+    "values": {
+     "exposure_budget_s": 5,
+     "push_weight": 1.8,
+     "flank_weight": 1.3,
+     "hold_weight": 0.4,
+     "commitment_scale": 1.3,
+     "relocate_after_bursts": 2,
+     "grenade_rate": 4,
+     "first_grenade_delay_s": 5,
+     "retreat_threshold": 0.15,
+     "merge_below_share": 0.3,
+     "backup_threshold": 0.8,
+     "pursuit_s": 60,
+     "pursuit_distance": 5000,
+     "last_survivor_fall_back": 0.2,
+     "last_survivor_hide": 0.1,
+     "last_survivor_fight": 0.7,
+     "break_scale_shift": 0.8,
+     "conf_gain_scale": 1.4,
+     "shooter_share_scale": 1.2,
+     "accuracy_scale": 1
+    }
+   }
+  ]
+ },
+ // Aimed fire takes at most spike_share of a target's full health within min_time_to_down_s, whatever the weapon; the
+ // rest of the rounds are near misses.
+ "difficulty": {
+  "start": 0.35,
+  "profiles": [
+   {
+    "id": "easy",
+    "level": 0,
+    "values": {
+     "min_time_to_down_s": 5,
+     "spike_share": 0.4,
+     "shooter_share": 0.35,
+     "first_shots_s": 1.2,
+     "unseen_grace_s": 3.5,
+     "react_scale": 1.4,
+     "order_time_scale": 1.4,
+     "plan_complexity": 0.4,
+     "grenade_scale": 0.5,
+     "backup_scale": 0.5,
+     "break_scale": 1.5,
+     "cutoff_share": 0.5,
+     "react_floor_s": 0.25
+    }
+   },
+   {
+    "id": "normal",
+    "level": 0.35,
+    "values": {
+     "min_time_to_down_s": 3.5,
+     "spike_share": 0.6,
+     "shooter_share": 0.5,
+     "first_shots_s": 0.8,
+     "unseen_grace_s": 2.5,
+     "react_scale": 1,
+     "order_time_scale": 1,
+     "plan_complexity": 0.7,
+     "grenade_scale": 1,
+     "backup_scale": 1,
+     "break_scale": 1,
+     "cutoff_share": 0.75,
+     "react_floor_s": 0.25
+    }
+   },
+   {
+    "id": "hard",
+    "level": 0.7,
+    "values": {
+     "min_time_to_down_s": 2.5,
+     "spike_share": 0.7,
+     "shooter_share": 0.65,
+     "first_shots_s": 0.5,
+     "unseen_grace_s": 1.5,
+     "react_scale": 0.85,
+     "order_time_scale": 0.9,
+     "plan_complexity": 0.9,
+     "grenade_scale": 1.25,
+     "backup_scale": 1,
+     "break_scale": 0.8,
+     "cutoff_share": 0.9,
+     "react_floor_s": 0.25
+    }
+   },
+   {
+    "id": "master",
+    "level": 1,
+    "values": {
+     "min_time_to_down_s": 1.8,
+     "spike_share": 0.8,
+     "shooter_share": 0.8,
+     "first_shots_s": 0.3,
+     "unseen_grace_s": 1,
+     "react_scale": 0.7,
+     "order_time_scale": 0.8,
+     "plan_complexity": 1,
+     "grenade_scale": 1.5,
+     "backup_scale": 1.25,
+     "break_scale": 0.65,
+     "cutoff_share": 1,
+     "react_floor_s": 0.25
+    }
+   }
+  ]
+ },
+ "command": {
+  "leader_silence_s": 4,
+  "assume_command_s": 2.5,
+  "speak_latency_s": 0.3,
+  "order_reaction_low_s": 0.5,
+  "order_reaction_high_s": 0.7,
+  "answer_margin_s": 1.5,
+  "decision_s": 0.5,
+  "order_life_s": 6,
+  "exposure_budget_s": 3,
+  "comply_issuer_acting": 1,
+  "comply_issuer_none": 0.8,
+  "comply_health_floor": 0.6,
+  "comply_confidence_gain": 0.2,
+  "comply_risk_suppression": 0.5,
+  "comply_free_risk": 0.5,
+  "delay_share": 0.7,
+  "delay_low_s": 1,
+  "delay_high_s": 3,
+  "insist_gain": 1.2,
+  "wounded_below": 0.25,
+  "empty_below": 0.1,
+  "comms_range": 0,
+  "effective_fire_window_s": 1.5,
+  "comply_curve": [[0, 1], [0.5, 1], [1, 0.9], [1.5, 0.5], [2, 0.15], [3, 0]]
+ },
+ "morale": {
+  "damage_weight": 0.6,
+  "loss_weight": 1,
+  "leader_weight": 0.25,
+  "damage_half_life_s": 20,
+  "loss_half_life_s": 45,
+  "leader_half_life_s": 15,
+  "proven_half_life_s": 30,
+  "suppression_half_life_s": 2.5,
+  "confidence_half_life_s": 10,
+  "calm_after_s": 10,
+  "burst_window_s": 0.6,
+  "suppress_gain": 0.35,
+  "heavy_round_gain": 2,
+  "suppress_composure_share": 0.5,
+  "shaken_suppression_share": 0.3,
+  "sustained_factor": 1.3,
+  "sustained_s": 8,
+  "flanked_factor": 1.3,
+  "flanked_s": 8,
+  "pinned_factor": 1.15,
+  "high_ground_against_factor": 1.1,
+  "poor_cover_below": 0.2,
+  "poor_cover_factor": 1.1,
+  "good_cover_above": 0.8,
+  "good_cover_factor": 0.9,
+  "high_ground_held_factor": 0.9,
+  "chain_gain": 0.35,
+  "chain_link": 0.5,
+  "chain_half_life_s": 20,
+  "machine_shock_half_life_s": 20,
+  "backup_failed_factor": 1.2,
+  "backup_failed_s": 20,
+  "backup_committed_factor": 0.85,
+  "backup_arrived_factor": 0.7,
+  "backup_arrived_s": 30,
+  "leader_near_factor": 0.75,
+  "mates_near_gain": 0.15,
+  "mates_near_radius": 650,
+  "machines_present_gain": 0.3,
+  "friend_factor": 0.85,
+  "confidence_factor": 0.4,
+  "pinned_leave": 0.15,
+  "pinned_s": 1.5,
+  "shaken_leave": 0.1,
+  "shaken_s": 4,
+  "embolden_leave": 0.25,
+  "confidence_gain": 0.8,
+  "confidence_shield_gain": 1.5,
+  "confidence_down_gain": 2,
+  "confidence_seen_share": 0.8,
+  "confidence_told_share": 0.6,
+  "confidence_loss_keep": 0.4,
+  "quiet_step_s": 5,
+  "recover_half_life_s": 20,
+  "rallied_s": 10,
+  "recover_at_rally_point": 0.5,
+  "recover_joined_squad": 0.6,
+  "recover_leader_in_sight": 0.35,
+  "recover_backup_arrived": 0.6,
+  "break_spacing_s": 1.5,
+  "perceive_low_s": 0.2,
+  "perceive_high_s": 1.2,
+  "chain_low_s": 0.6,
+  "chain_high_s": 2.5,
+  "rally_s": 1.5,
+  "rally_cooldown_s": 12,
+  "collapse_share": 0.5,
+  "collapse_share_leaderless": 0.35,
+  "status_call_s": 4,
+  "last_call_interval_s": 15,
+  "break_curve": [[0, 0], [0.2, 0.02], [0.4, 0.12], [0.6, 0.35], [0.8, 0.6], [1, 0.8], [1.4, 1]],
+  "shaken_curve": [[0, 0], [0.15, 0.1], [0.3, 0.4], [0.5, 0.7], [0.8, 0.95]],
+  "pinned_curve": [[0, 0], [0.3, 0], [0.5, 0.35], [0.7, 0.85], [1, 1]],
+  "embolden_curve": [[0, 0], [0.3, 0.1], [0.5, 0.4], [0.8, 0.8]],
+  "near_miss_curve": [[0, 1], [60, 0.8], [120, 0.5], [300, 0.1], [500, 0]],
+  "outnumbered_curve": [[1, 1], [2, 1.2], [4, 1.4]],
+  "states": {
+   "steady": {
+    "exposure": 1,
+    "peek": 1,
+    "miss_add": 0,
+    "reaction_time": 1,
+    "will": 1,
+    "may_attack": true,
+    "may_advance": true
+   },
+   "emboldened": {
+    "exposure": 1.4,
+    "peek": 1.2,
+    "miss_add": 0,
+    "reaction_time": 0.9,
+    "will": 1.2,
+    "may_attack": true,
+    "may_advance": true
+   },
+   "shaken": {
+    "exposure": 0.6,
+    "peek": 0.7,
+    "miss_add": 0.15,
+    "reaction_time": 1.3,
+    "will": 0.7,
+    "may_attack": true,
+    "may_advance": true
+   },
+   "pinned": {
+    "exposure": 0.2,
+    "peek": 0.3,
+    "miss_add": 0.35,
+    "reaction_time": 1.5,
+    "will": 0.3,
+    "may_attack": true,
+    "may_advance": false
+   },
+   "broken": {
+    "exposure": 0,
+    "peek": 0,
+    "miss_add": 0.5,
+    "reaction_time": 1,
+    "will": 0,
+    "may_attack": false,
+    "may_advance": false
+   },
+   "broken_fighting": {
+    "exposure": 0.8,
+    "peek": 0.7,
+    "miss_add": 0.1,
+    "reaction_time": 1.2,
+    "will": 0.5,
+    "may_attack": true,
+    "may_advance": false
+   },
+   "rallied": {
+    "exposure": 0.8,
+    "peek": 0.9,
+    "miss_add": 0.05,
+    "reaction_time": 1.1,
+    "will": 0.9,
+    "may_attack": true,
+    "may_advance": true
+   },
+   "last_survivor": {
+    "exposure": 0.8,
+    "peek": 0.8,
+    "miss_add": 0.1,
+    "reaction_time": 1,
+    "will": 1,
+    "may_attack": true,
+    "may_advance": true
+   }
+  }
+ },
+ "fire": {
+  // The next man fires before the last has stopped, by this many seconds and at most this share of his burst.
+  "overlap_s": 0.5,
+  "overlap_share": 0.5,
+  "plan_ahead_s": 8,
+  "opening_s": 3,
+  "move_share": 0.5,
+  "reload_share": 0.34,
+  "early_reload_below": 0.4,
+  "token_life_s": 8,
+  "opening": {"burst_share": 1.5, "rest_share": 0.5, "silence_s": 1.25},
+  "sustain": {"burst_share": 1, "rest_share": 1, "silence_s": 2.25},
+  "aimed": {"burst_share": 0.5, "rest_share": 1.25, "silence_s": 0}
+ },
+ "planning": {
+  "risk_aggression": 0.5,
+  "risk_weight": 0.5,
+  "time_weight": 0.1,
+  "time_scale_s": 20,
+  "fail_memory": 0.3,
+  "fail_fade_s": 30,
+  "switch_margin": 0.08,
+  "repeat_penalty": 0.08,
+  "unpredictability": 0.04,
+  "pick_window": 0.05,
+  "commit_share": 0.5,
+  "feature_jump": 0.3,
+  "role_switch_margin": 0.15,
+  "swap_margin": 0.3,
+  "late_margin": 0.5,
+  "loss_share": 0.25,
+  "base_lost_s": 3,
+  "pinned_s": 5,
+  "contact_lost_s": 8,
+  "too_quiet_s": 6,
+  "displaced": 315,
+  "low_ammo": 0.25,
+  "sync_window_s": 4,
+  "repair_stretch": 0.5,
+  "tries_per_step": 3,
+  "arrive_radius": 120,
+  "clear_look_s": 1,
+  "repairs": {
+   "late": ["reroute", "skip", "replan"],
+   "losses": ["merge", "replace", "replan"],
+   "base_lost": ["replace", "reserve", "replan"],
+   "pinned": ["hold", "swap_roles", "replan"],
+   "displaced": ["swap_cover", "ignore"],
+   "contact_lost": ["probe", "replan"],
+   "surprised": ["replan"],
+   "cover_spoiled": ["swap_cover", "reroute", "replan"],
+   "route_blocked": ["reroute", "swap_cover", "replan"],
+   "low_ammo": ["swap_roles", "hold", "replan"],
+   "helper_lost": ["merge", "replan"],
+   "morale": ["merge", "replan"],
+   "leader_down": ["hold", "repeat", "replan"],
+   "too_quiet": ["probe", "ignore"]
+  }
+ },
+ "plans": [
+  {
+   "id": "break_contact",
+   "withdraws": true,
+   "solo": "break_away",
+   "states": ["combat"],
+   "needs": [{"fact": "inf", "at_least": 0.3}],
+   "weights": {"~str": 4.0, "~mor": 3.0, "~win": 2.0, "~amo": 1.0, "psh": 1.0, "rtr": 4.0},
+   "base": 0,
+   "push": -0.25,
+   "risk": 0.2,
+   "complexity": 0,
+   "roles": [
+    {
+     "name": "cover",
+     "weight": 1,
+     "wanted": 1,
+     "least": 1,
+     "optional": false,
+     "fires": true,
+     "attacks": true,
+     "advances": false,
+     "suits": {"volume": 2, "endurance": 1, "reach": 1, "suppress": 2}
+    },
+    {
+     "name": "first",
+     "weight": 1,
+     "wanted": 1,
+     "least": 0,
+     "optional": false,
+     "merges_into": "cover",
+     "fires": false,
+     "attacks": false,
+     "advances": false,
+     "suits": {"health": -1}
+    }
+   ],
+   "steps": [
+    {
+     "id": "cover_the_first",
+     "orders": [
+      {"role": "cover", "verb": "suppress", "fire": "sustain"},
+      {"role": "first", "verb": "fall_back", "place": "back"}
+     ],
+     "until": [{"fact": "arrived.first", "at_least": 1.0}],
+     "expected_s": 6
+    },
+    {
+     "id": "the_others_follow",
+     "orders": [
+      {"role": "first", "verb": "suppress", "fire": "sustain"},
+      {"role": "cover", "verb": "fall_back", "place": "back"}
+     ],
+     "until": [{"fact": "arrived.cover", "at_least": 1.0}],
+     "expected_s": 8
+    },
+    {
+     "id": "meet",
+     "orders": [
+      {"role": "cover", "verb": "fall_back", "place": "rally"},
+      {"role": "first", "verb": "fall_back", "place": "rally"}
+     ],
+     "until": [{"fact": "arrived", "at_least": 1.0}],
+     "expected_s": 10
+    }
+   ]
+  },
+  {
+   "id": "break_away",
+   "withdraws": true,
+   "states": ["combat"],
+   "needs": [{"fact": "inf", "at_least": 0.3}],
+   "weights": {"~str": 4.0, "~mor": 3.0, "~win": 2.0, "~amo": 1.0, "psh": 1.0, "rtr": 4.0},
+   "base": 0,
+   "push": -0.25,
+   "risk": 0.2,
+   "complexity": 0,
+   "roles": [
+    {
+     "name": "runner",
+     "weight": 1,
+     "wanted": 1,
+     "least": 1,
+     "optional": false,
+     "fires": false,
+     "attacks": false,
+     "advances": false,
+     "suits": {}
+    }
+   ],
+   "steps": [
+    {
+     "id": "away",
+     "orders": [{"role": "runner", "verb": "fall_back", "place": "back"}],
+     "until": [{"fact": "arrived", "at_least": 1.0}],
+     "expected_s": 8
+    },
+    {
+     "id": "meet",
+     "orders": [{"role": "runner", "verb": "fall_back", "place": "rally"}],
+     "until": [{"fact": "arrived", "at_least": 1.0}],
+     "expected_s": 10
+    }
+   ]
+  },
+  {
+   "id": "react_to_contact",
+   "trigger": "contact",
+   "states": ["combat"],
+   "needs": [],
+   "weights": {},
+   "base": 0,
+   "push": 0,
+   "risk": 0.1,
+   "complexity": 0,
+   "roles": [
+    {
+     "name": "everyone",
+     "weight": 1,
+     "wanted": 1,
+     "least": 1,
+     "optional": false,
+     "fires": true,
+     "attacks": false,
+     "advances": false,
+     "suits": {}
+    }
+   ],
+   "steps": [
+    {
+     "id": "cover_and_return_fire",
+     "orders": [{"role": "everyone", "verb": "take_cover", "place": "cover", "fallback": "hold"}],
+     "until": [{"fact": "elapsed", "at_least": 2.0}],
+     "expected_s": 4
+    }
+   ]
+  },
+  {
+   "id": "last_survivor",
+   "trigger": "last_survivor",
+   "pick": "last_survivor_fall_back",
+   "states": ["combat"],
+   "needs": [],
+   "weights": {},
+   "base": 0,
+   "push": 0,
+   "risk": 0.2,
+   "complexity": 0,
+   "roles": [
+    {
+     "name": "survivor",
+     "weight": 1,
+     "wanted": 1,
+     "least": 1,
+     "optional": false,
+     "fires": false,
+     "attacks": false,
+     "advances": false,
+     "suits": {}
+    }
+   ],
+   "steps": [
+    {
+     "id": "get_away",
+     "orders": [{"role": "survivor", "verb": "fall_back", "place": "back", "fallback": "take_cover"}],
+     "until": [{"fact": "arrived", "at_least": 1.0}],
+     "expected_s": 8
+    },
+    {
+     "id": "hold_out",
+     "orders": [{"role": "survivor", "verb": "hold", "place": "cover", "fallback": "hold"}],
+     "until": [],
+     "expected_s": 20
+    }
+   ]
+  },
+  {
+   "id": "last_survivor_hides",
+   "trigger": "last_survivor",
+   "pick": "last_survivor_hide",
+   "states": ["combat"],
+   "needs": [],
+   "weights": {},
+   "base": 0,
+   "push": 0,
+   "risk": 0.1,
+   "complexity": 0,
+   "roles": [
+    {
+     "name": "survivor",
+     "weight": 1,
+     "wanted": 1,
+     "least": 1,
+     "optional": false,
+     "fires": false,
+     "attacks": false,
+     "advances": false,
+     "suits": {}
+    }
+   ],
+   "steps": [
+    {
+     "id": "hide",
+     "orders": [
+      {
+       "role": "survivor",
+       "verb": "take_cover",
+       "place": "back",
+       "fallback": "hold",
+       "fire": "hold",
+       "intent": "stealth"
+      }
+     ],
+     "until": [{"fact": "arrived", "at_least": 1.0}],
+     "expected_s": 8
+    },
+    {
+     "id": "wait",
+     "orders": [{"role": "survivor", "verb": "hold", "fire": "hold", "intent": "stealth"}],
+     "until": [],
+     "expected_s": 25
+    }
+   ]
+  },
+  {
+   "id": "last_survivor_fights",
+   "trigger": "last_survivor",
+   "pick": "last_survivor_fight",
+   "states": ["combat"],
+   "needs": [],
+   "weights": {},
+   "base": 0,
+   "push": 0,
+   "risk": 0.5,
+   "complexity": 0,
+   "roles": [
+    {
+     "name": "survivor",
+     "weight": 1,
+     "wanted": 1,
+     "least": 1,
+     "optional": false,
+     "fires": true,
+     "attacks": true,
+     "advances": false,
+     "suits": {}
+    }
+   ],
+   "steps": [
+    {
+     "id": "stand",
+     "orders": [{"role": "survivor", "verb": "suppress", "place": "fire_position", "fire": "aimed"}],
+     "until": [{"fact": "elapsed", "at_least": 10.0}],
+     "expected_s": 12
+    }
+   ]
+  },
+  {
+   "id": "fight_alone",
+   "repeats": true,
+   "states": ["combat"],
+   "needs": [{"fact": "men", "below": 2.0}],
+   "weights": {"win": 2.0, "cov": 1.0, "~psh": 1.0},
+   "base": 0,
+   "push": 0.05,
+   "risk": 0.2,
+   "complexity": 0,
+   "roles": [
+    {
+     "name": "fighter",
+     "weight": 1,
+     "wanted": 1,
+     "least": 1,
+     "optional": false,
+     "fires": true,
+     "attacks": false,
+     "advances": false,
+     "suits": {}
+    }
+   ],
+   "steps": [
+    {
+     "id": "fire",
+     "orders": [{"role": "fighter", "verb": "suppress", "fire": "aimed"}],
+     "until": [{"fact": "elapsed", "at_least": 5.0}],
+     "expected_s": 6
+    },
+    {
+     "id": "move",
+     "orders": [{"role": "fighter", "verb": "move", "place": "cover", "fallback": "hold"}],
+     "until": [{"fact": "arrived", "at_least": 1.0}],
+     "expected_s": 5
+    }
+   ]
+  },
+  {
+   "id": "fight_on",
+   "repeats": true,
+   "states": ["combat"],
+   "needs": [{"fact": "men", "at_least": 2.0}],
+   "weights": {
+    "cov": 2.0,
+    "win": 1.0,
+    "~psh": 1.0,
+    "~opn": 1.0,
+    "~lin": 1.0
+   },
+   "base": -0.1,
+   "push": 0,
+   "styles": {"hold_weight": 1},
+   "risk": 0.1,
+   "complexity": 0,
+   "roles": [
+    {
+     "name": "shooters",
+     "weight": 1,
+     "wanted": 1,
+     "least": 1,
+     "optional": false,
+     "fires": true,
+     "attacks": true,
+     "advances": false,
+     "suits": {"volume": 2, "endurance": 1, "reach": 1, "suppress": 2}
+    },
+    {
+     "name": "others",
+     "weight": 1,
+     "wanted": 1,
+     "least": 0,
+     "optional": false,
+     "merges_into": "shooters",
+     "fires": false,
+     "attacks": false,
+     "advances": false,
+     "suits": {"reach": 1}
+    }
+   ],
+   "steps": [
+    {
+     "id": "hold_the_line",
+     "orders": [
+      {"role": "shooters", "verb": "suppress", "fire": "aimed"},
+      {"role": "others", "verb": "take_cover", "place": "thin_line", "fallback": "hold"}
+     ],
+     "until": [{"fact": "elapsed", "at_least": 8.0}],
+     "expected_s": 10
+    }
+   ]
+  },
+  {
+   "id": "fire_and_movement",
+   "repeats": true,
+   "solo": "fight_alone",
+   "states": ["combat"],
+   "needs": [
+    {"fact": "inf", "at_least": 0.3},
+    {"fact": "cov", "at_least": 0.2},
+    {"fact": "men", "at_least": 2.0}
+   ],
+   "weights": {
+    "cov": 3.0,
+    "win": 2.0,
+    "~ehg": 2.0,
+    "sta": 1.0,
+    "~psh": 1.0,
+    "~ang": 1.0,
+    "mor": 1.0,
+    "inf": 1.0,
+    "opn": 1.0,
+    "will_hold": 1.0,
+    "~abl": 1.0,
+    "gap": 1.0
+   },
+   "base": 0,
+   "push": 0.1,
+   "styles": {"push_weight": 1},
+   "risk": 0.35,
+   "complexity": 0.2,
+   "roles": [
+    {
+     "name": "base",
+     "weight": 1,
+     "wanted": 2,
+     "least": 1,
+     "optional": false,
+     "fires": true,
+     "attacks": true,
+     "advances": false,
+     "suits": {"volume": 2, "endurance": 1, "reach": 1, "suppress": 2}
+    },
+    {
+     "name": "mover",
+     "weight": 1,
+     "wanted": 2,
+     "least": 1,
+     "optional": false,
+     "fires": false,
+     "attacks": true,
+     "advances": true,
+     "suits": {"close": 2, "health": 2}
+    },
+    {
+     "name": "reserve",
+     "weight": 0.5,
+     "wanted": 1,
+     "least": 0,
+     "optional": true,
+     "merges_into": "base",
+     "fires": false,
+     "attacks": false,
+     "advances": false,
+     "suits": {"command": 1}
+    }
+   ],
+   "steps": [
+    {
+     "id": "base_of_fire",
+     "orders": [
+      {"role": "base", "verb": "suppress", "fire": "opening"},
+      {"role": "mover", "verb": "hold"},
+      {"role": "reserve", "verb": "watch"}
+     ],
+     "until": [{"fact": "held_down", "at_least": 1.0}, {"fact": "elapsed", "at_least": 1.0}],
+     "expected_s": 5
+    },
+    {
+     "id": "bound",
+     "orders": [
+      {"role": "base", "verb": "suppress", "fire": "sustain"},
+      {"role": "mover", "verb": "advance", "place": "breach", "fallback": "hold"},
+      {"role": "reserve", "verb": "watch"}
+     ],
+     "until": [{"fact": "arrived.mover", "at_least": 1.0}],
+     "expected_s": 7,
+     "needs_cover_fire": true,
+     "go": [{"fact": "opn", "at_least": 0.4}],
+     "patience_s": 1.5
+    },
+    {
+     "id": "swap",
+     "orders": [
+      {"role": "mover", "verb": "suppress", "fire": "sustain"},
+      {"role": "base", "verb": "advance", "place": "breach", "fallback": "hold"},
+      {"role": "reserve", "verb": "move", "place": "near_leader"}
+     ],
+     "until": [{"fact": "arrived.base", "at_least": 1.0}],
+     "expected_s": 7,
+     "needs_cover_fire": true
+    }
+   ]
+  },
+  {
+   "id": "base_of_fire_and_flank",
+   "solo": "fight_alone",
+   "states": ["combat"],
+   "needs": [
+    {"fact": "men", "at_least": 2.0},
+    {"fact": "inf", "at_least": 0.5},
+    {"fact": "ang", "at_least": 0.33}
+   ],
+   "weights": {
+    "ang": 3.0,
+    "win": 2.0,
+    "sta": 2.0,
+    "bod": 2.0,
+    "~psh": 2.0,
+    "inf": 2.0,
+    "~ehg": 1.0,
+    "mor": 1.0,
+    "str": 1.0,
+    "hid": 1.0,
+    "opn": 1.0,
+    "will_hold": 1.0,
+    "~abl": 1.0,
+    "gap": 1.0,
+    "habit_cover_low": 0.5
+   },
+   "base": 0,
+   "push": 0.15,
+   "styles": {"flank_weight": 1},
+   "risk": 0.45,
+   "complexity": 0.3,
+   "roles": [
+    {
+     "name": "base",
+     "weight": 1,
+     "wanted": 2,
+     "least": 1,
+     "optional": false,
+     "fires": true,
+     "attacks": true,
+     "advances": false,
+     "suits": {"volume": 2, "endurance": 1, "reach": 1, "suppress": 2, "unnoticed": -1}
+    },
+    {
+     "name": "flanker",
+     "weight": 1,
+     "wanted": 2,
+     "least": 1,
+     "optional": false,
+     "fires": false,
+     "attacks": true,
+     "advances": true,
+     "suits": {"close": 2, "health": 2, "unnoticed": 3}
+    },
+    {
+     "name": "decoy",
+     "weight": 0.5,
+     "wanted": 1,
+     "least": 0,
+     "optional": true,
+     "merges_into": "base",
+     "fires": true,
+     "attacks": true,
+     "advances": false,
+     "suits": {"watched": 3}
+    },
+    {
+     "name": "reserve",
+     "weight": 0.5,
+     "wanted": 1,
+     "least": 0,
+     "optional": true,
+     "merges_into": "base",
+     "fires": false,
+     "attacks": false,
+     "advances": false,
+     "suits": {"command": 1}
+    }
+   ],
+   "steps": [
+    {
+     "id": "fix",
+     "orders": [
+      {"role": "base", "verb": "suppress", "place": "fire_position", "fire": "opening"},
+      {"role": "decoy", "verb": "suppress", "fire": "opening", "intent": "decoy"},
+      {"role": "flanker", "verb": "hold"},
+      {"role": "reserve", "verb": "watch"}
+     ],
+     "until": [{"fact": "held_down", "at_least": 1.0}],
+     "expected_s": 5
+    },
+    {
+     "id": "flank",
+     "orders": [
+      {"role": "base", "verb": "suppress", "fire": "sustain"},
+      {"role": "decoy", "verb": "suppress", "fire": "sustain", "intent": "decoy"},
+      {
+       "role": "flanker",
+       "verb": "flank",
+       "place": "flank",
+       "fallback": "hold",
+       "together": true,
+       "intent": "stealth"
+      },
+      {"role": "reserve", "verb": "watch"}
+     ],
+     "until": [{"fact": "arrived.flanker", "at_least": 1.0}],
+     "expected_s": 14,
+     "needs_cover_fire": true,
+     // Off he goes once the enemy looks at the decoy, or when that takes too long.
+     "go": [{"fact": "watched.decoy", "at_least": 0.5}],
+     "patience_s": 4
+    },
+    {
+     "id": "finish",
+     "orders": [
+      {"role": "base", "verb": "suppress", "fire": "sustain"},
+      {"role": "decoy", "verb": "suppress", "fire": "sustain", "intent": "decoy"},
+      {"role": "flanker", "verb": "advance", "place": "contact", "fallback": "hold"},
+      {"role": "reserve", "verb": "move", "place": "forward"}
+     ],
+     "until": [{"fact": "arrived.flanker", "at_least": 1.0}],
+     "expected_s": 8,
+     "needs_cover_fire": true,
+     "go": [{"fact": "opn", "at_least": 0.4}],
+     "patience_s": 3
+    }
+   ]
+  },
+  {
+   "id": "pincer",
+   "solo": "fight_alone",
+   "states": ["combat"],
+   "needs": [
+    {"fact": "men", "at_least": 3.0},
+    {"fact": "rts", "at_least": 2.0},
+    {"fact": "inf", "at_least": 0.5},
+    {"fact": "ang", "at_least": 0.33},
+    {"fact": "sta", "at_least": 0.4}
+   ],
+   "weights": {
+    "bod": 4.0,
+    "rts": 3.0,
+    "~psh": 3.0,
+    "ang": 2.0,
+    "win": 2.0,
+    "sta": 2.0,
+    "str": 2.0,
+    "inf": 2.0,
+    "~ehg": 1.0,
+    "mor": 1.0,
+    "hid": 1.0,
+    "opn": 1.0,
+    "will_hold": 1.0,
+    "~abl": 1.0,
+    "gap": 1.0,
+    "~habit_ability_area": 1.0
+   },
+   "base": 0,
+   "push": 0.2,
+   "styles": {"flank_weight": 1},
+   "risk": 0.55,
+   "complexity": 0.6,
+   "roles": [
+    {
+     "name": "fix",
+     "weight": 1,
+     "wanted": 2,
+     "least": 1,
+     "optional": false,
+     "fires": true,
+     "attacks": true,
+     "advances": false,
+     "suits": {"volume": 2, "endurance": 1, "reach": 1, "suppress": 2, "unnoticed": -1}
+    },
+    {
+     "name": "left",
+     "weight": 1,
+     "wanted": 1,
+     "least": 1,
+     "optional": false,
+     "fires": false,
+     "attacks": true,
+     "advances": true,
+     "suits": {"close": 2, "health": 2, "unnoticed": 3}
+    },
+    {
+     "name": "right",
+     "weight": 1,
+     "wanted": 1,
+     "least": 1,
+     "optional": false,
+     "fires": false,
+     "attacks": true,
+     "advances": true,
+     "suits": {"close": 2, "health": 2, "unnoticed": 3}
+    },
+    {
+     "name": "decoy",
+     "weight": 0.6,
+     "wanted": 1,
+     "least": 0,
+     "optional": true,
+     "merges_into": "fix",
+     "fires": true,
+     "attacks": true,
+     "advances": false,
+     "suits": {"watched": 3}
+    },
+    {
+     "name": "reserve",
+     "weight": 0.5,
+     "wanted": 1,
+     "least": 0,
+     "optional": true,
+     "merges_into": "fix",
+     "fires": false,
+     "attacks": false,
+     "advances": false,
+     "suits": {"command": 1}
+    }
+   ],
+   "steps": [
+    {
+     "id": "fix",
+     "orders": [
+      {"role": "fix", "verb": "suppress", "place": "fire_position", "fire": "opening"},
+      {"role": "decoy", "verb": "suppress", "fire": "opening", "intent": "decoy"},
+      {"role": "left", "verb": "hold"},
+      {"role": "right", "verb": "hold"},
+      {"role": "reserve", "verb": "watch"}
+     ],
+     "until": [{"fact": "held_down", "at_least": 1.0}],
+     "expected_s": 5
+    },
+    {
+     "id": "both_sides",
+     "orders": [
+      {"role": "fix", "verb": "suppress", "fire": "sustain"},
+      {"role": "decoy", "verb": "suppress", "fire": "sustain", "intent": "decoy"},
+      {
+       "role": "left",
+       "verb": "flank",
+       "place": "flank_left",
+       "fallback": "hold",
+       "together": true,
+       "intent": "stealth"
+      },
+      {
+       "role": "right",
+       "verb": "flank",
+       "place": "flank_right",
+       "fallback": "hold",
+       "together": true,
+       "intent": "stealth"
+      },
+      {"role": "reserve", "verb": "watch"}
+     ],
+     "until": [{"fact": "arrived.left", "at_least": 1.0}, {"fact": "arrived.right", "at_least": 1.0}],
+     "expected_s": 16,
+     "needs_cover_fire": true,
+     // Off he goes once the enemy looks at the decoy, or when that takes too long.
+     "go": [{"fact": "watched.decoy", "at_least": 0.5}],
+     "patience_s": 4
+    },
+    {
+     "id": "close_in",
+     "orders": [
+      {"role": "fix", "verb": "suppress", "fire": "sustain"},
+      {"role": "decoy", "verb": "suppress", "fire": "sustain", "intent": "decoy"},
+      {"role": "left", "verb": "advance", "place": "contact", "fallback": "hold"},
+      {"role": "right", "verb": "suppress", "fire": "sustain"},
+      {"role": "reserve", "verb": "move", "place": "forward"}
+     ],
+     "until": [{"fact": "arrived.left", "at_least": 1.0}],
+     "expected_s": 8,
+     "needs_cover_fire": true,
+     "go": [{"fact": "opn", "at_least": 0.4}],
+     "patience_s": 3
+    }
+   ]
+  },
+  {
+   "id": "suppress_and_flush",
+   "solo": "fight_alone",
+   "states": ["combat"],
+   "needs": [
+    {"fact": "men", "at_least": 2.0},
+    {"fact": "grn", "at_least": 1.0},
+    {"fact": "inf", "at_least": 0.6},
+    {"fact": "sta", "at_least": 0.5}
+   ],
+   "weights": {
+    "grn": 3.0,
+    "sta": 3.0,
+    "inf": 2.0,
+    "~cov": 2.0,
+    "~ang": 2.0,
+    "win": 1.0,
+    "will_hold": 1.0,
+    "~abl": 1.0,
+    "habit_cover_low": 1.0,
+    "habit_cover_high": 0.5
+   },
+   "base": 0,
+   "push": 0.1,
+   "styles": {"cutoff_share": 1},
+   "risk": 0.35,
+   "complexity": 0.45,
+   "roles": [
+    {
+     "name": "suppress",
+     "weight": 1,
+     "wanted": 2,
+     "least": 1,
+     "optional": false,
+     "fires": true,
+     "attacks": true,
+     "advances": false,
+     "suits": {"volume": 2, "endurance": 1, "reach": 1, "suppress": 2}
+    },
+    {
+     "name": "thrower",
+     "weight": 0.5,
+     "wanted": 1,
+     "least": 1,
+     "optional": false,
+     "fires": false,
+     "attacks": true,
+     "advances": false,
+     "suits": {"grenade": 3, "command": -1}
+    },
+    {
+     "name": "exits",
+     "weight": 1,
+     "wanted": 1,
+     "least": 0,
+     "optional": false,
+     "merges_into": "suppress",
+     "fires": false,
+     "attacks": true,
+     "advances": false,
+     "suits": {"reach": 1}
+    },
+    {
+     "name": "rush",
+     "weight": 1,
+     "wanted": 1,
+     "least": 0,
+     "optional": false,
+     "merges_into": "exits",
+     "fires": false,
+     "attacks": true,
+     "advances": true,
+     "suits": {"close": 2, "health": 2}
+    }
+   ],
+   "steps": [
+    {
+     "id": "fix",
+     "orders": [
+      {"role": "suppress", "verb": "suppress", "fire": "opening"},
+      {"role": "exits", "verb": "watch", "place": "cut_off", "fallback": "hold"},
+      {"role": "thrower", "verb": "hold"},
+      {"role": "rush", "verb": "hold"}
+     ],
+     "until": [{"fact": "held_down", "at_least": 1.0}],
+     "expected_s": 5
+    },
+    {
+     "id": "grenade",
+     "orders": [
+      {"role": "suppress", "verb": "suppress", "fire": "sustain"},
+      {"role": "thrower", "verb": "grenade", "place": "throw", "together": true},
+      {
+       "role": "rush",
+       "verb": "advance",
+       "place": "contact",
+       "fallback": "hold",
+       "lead_s": 1,
+       "together": true
+      }
+     ],
+     "until": [{"fact": "burst", "at_least": 1.0}, {"fact": "arrived.rush", "at_least": 1.0}],
+     "expected_s": 5
+    },
+    {
+     "id": "take_them",
+     "orders": [
+      {"role": "suppress", "verb": "suppress", "fire": "sustain"},
+      {"role": "exits", "verb": "focus_fire", "fire": "aimed"},
+      {"role": "thrower", "verb": "hold"},
+      {"role": "rush", "verb": "focus_fire", "fire": "aimed"}
+     ],
+     "until": [{"fact": "elapsed", "at_least": 5.0}],
+     "expected_s": 8
+    }
+   ]
+  },
+  {
+   "id": "pin_and_converge",
+   "solo": "fight_alone",
+   "states": ["combat"],
+   "needs": [
+    {"fact": "men", "at_least": 2.0},
+    {"fact": "sta", "at_least": 0.5},
+    {"fact": "inf", "at_least": 0.5},
+    {"fact": "win", "at_least": 0.5}
+   ],
+   "weights": {
+    "sta": 3.0,
+    "win": 3.0,
+    "hrt": 3.0,
+    "bod": 2.0,
+    "inf": 2.0,
+    "rts": 1.0,
+    "mor": 1.0,
+    "opn": 2.0,
+    "will_heal": 1.0,
+    "will_reload": 1.0,
+    "~abl": 1.0,
+    "gap": 1.0,
+    "~habit_ability_area": 1.0
+   },
+   "base": 0.05,
+   "push": 0.2,
+   "styles": {"push_weight": 1, "cutoff_share": 0.5},
+   "risk": 0.5,
+   "complexity": 0.4,
+   "roles": [
+    {
+     "name": "pin",
+     "weight": 1,
+     "wanted": 2,
+     "least": 1,
+     "optional": false,
+     "fires": true,
+     "attacks": true,
+     "advances": false,
+     "suits": {"volume": 2, "endurance": 1, "reach": 1, "suppress": 2}
+    },
+    {
+     "name": "converge",
+     "weight": 1.5,
+     "wanted": 2,
+     "least": 1,
+     "optional": false,
+     "fires": false,
+     "attacks": true,
+     "advances": true,
+     "suits": {"close": 2, "health": 2}
+    },
+    {
+     "name": "cut_off",
+     "weight": 0.5,
+     "wanted": 1,
+     "least": 0,
+     "optional": true,
+     "merges_into": "converge",
+     "fires": false,
+     "attacks": true,
+     "advances": true,
+     "suits": {"close": 2, "health": 2, "unnoticed": 3}
+    }
+   ],
+   "steps": [
+    {
+     "id": "pin",
+     "orders": [
+      {"role": "pin", "verb": "suppress", "fire": "opening"},
+      {"role": "converge", "verb": "hold"},
+      {
+       "role": "cut_off",
+       "verb": "move",
+       "place": "cut_off",
+       "fallback": "hold",
+       "intent": "stealth"
+      }
+     ],
+     "until": [{"fact": "held_down", "at_least": 1.0}],
+     "expected_s": 4
+    },
+    {
+     "id": "converge",
+     "orders": [
+      {"role": "pin", "verb": "suppress", "fire": "sustain"},
+      {
+       "role": "converge",
+       "verb": "advance",
+       "place": "breach",
+       "fallback": "hold",
+       "together": true
+      },
+      {"role": "cut_off", "verb": "watch"}
+     ],
+     "until": [{"fact": "arrived.converge", "at_least": 1.0}],
+     "expected_s": 10,
+     "needs_cover_fire": true,
+     "go": [{"fact": "opn", "at_least": 0.4}],
+     "patience_s": 2
+    },
+    {
+     "id": "finish",
+     "orders": [
+      {"role": "pin", "verb": "suppress", "fire": "sustain"},
+      {"role": "converge", "verb": "advance", "place": "contact", "fallback": "hold"},
+      {"role": "cut_off", "verb": "watch"}
+     ],
+     "until": [{"fact": "arrived.converge", "at_least": 1.0}],
+     "expected_s": 8,
+     "needs_cover_fire": true,
+     "go": [{"fact": "opn", "at_least": 0.4}],
+     "patience_s": 3
+    }
+   ]
+  },
+  {
+   "id": "ambush",
+   "states": ["suspicious", "search"],
+   "awaits": "contact",
+   "needs": [
+    {"fact": "men", "at_least": 2.0},
+    {"fact": "und", "at_least": 0.5},
+    {"fact": "inf", "below": 0.9}
+   ],
+   "weights": {
+    "und": 4.0,
+    "psh": 2.0,
+    "chk": 2.0,
+    "~sta": 1.0,
+    "~win": 1.0,
+    "una": 2.0,
+    "will_push": 1.0
+   },
+   "base": 0,
+   "push": -0.1,
+   "styles": {"cutoff_share": 0.5, "hold_weight": 0.5},
+   "risk": 0.15,
+   "complexity": 0.5,
+   "roles": [
+    {
+     "name": "near",
+     "weight": 1,
+     "wanted": 1,
+     "least": 1,
+     "optional": false,
+     "fires": true,
+     "attacks": true,
+     "advances": false,
+     "suits": {"volume": 2, "endurance": 1, "reach": 1, "suppress": 2}
+    },
+    {
+     "name": "far",
+     "weight": 1,
+     "wanted": 1,
+     "least": 0,
+     "optional": false,
+     "merges_into": "near",
+     "fires": false,
+     "attacks": true,
+     "advances": true,
+     "suits": {"close": 2, "health": 2, "unnoticed": 3}
+    },
+    {
+     "name": "reserve",
+     "weight": 0.5,
+     "wanted": 1,
+     "least": 0,
+     "optional": true,
+     "merges_into": "near",
+     "fires": false,
+     "attacks": false,
+     "advances": false,
+     "suits": {"command": 1}
+    }
+   ],
+   "steps": [
+    {
+     "id": "take_places",
+     "orders": [
+      {
+       "role": "near",
+       "verb": "move",
+       "place": "chokepoint",
+       "fallback": "hold",
+       "intent": "stealth"
+      },
+      {"role": "far", "verb": "move", "place": "cut_off", "fallback": "hold", "intent": "stealth"},
+      {"role": "reserve", "verb": "watch"}
+     ],
+     "until": [{"fact": "arrived", "at_least": 1.0}],
+     "expected_s": 12
+    },
+    {
+     "id": "wait",
+     "orders": [
+      {"role": "near", "verb": "hold", "fire": "hold"},
+      {"role": "far", "verb": "hold", "fire": "hold"},
+      {"role": "reserve", "verb": "watch", "fire": "hold"}
+     ],
+     "until": [{"fact": "sprung", "at_least": 1.0}],
+     "expected_s": 25
+    },
+    {
+     "id": "spring",
+     "orders": [
+      {"role": "near", "verb": "suppress", "fire": "opening"},
+      {"role": "far", "verb": "focus_fire", "fire": "aimed"},
+      {"role": "reserve", "verb": "suppress", "fire": "sustain"}
+     ],
+     "until": [{"fact": "elapsed", "at_least": 5.0}],
+     "expected_s": 8
+    }
+   ]
+  },
+  {
+   "id": "hold_chokepoint",
+   "solo": "fight_alone",
+   "states": ["combat"],
+   "needs": [{"fact": "men", "at_least": 2.0}, {"fact": "chk", "at_least": 0.3}],
+   "weights": {"chk": 3.0, "psh": 3.0, "~str": 2.0, "~mor": 1.0, "~hrt": 1.0, "will_push": 2.0},
+   "base": 0,
+   "push": -0.2,
+   "styles": {"hold_weight": 1},
+   "risk": 0.15,
+   "complexity": 0.1,
+   "roles": [
+    {
+     "name": "front",
+     "weight": 1,
+     "wanted": 2,
+     "least": 1,
+     "optional": false,
+     "fires": true,
+     "attacks": true,
+     "advances": false,
+     "suits": {"volume": 2, "endurance": 1, "reach": 1, "suppress": 2}
+    },
+    {
+     "name": "side",
+     "weight": 0.5,
+     "wanted": 1,
+     "least": 0,
+     "optional": false,
+     "merges_into": "front",
+     "fires": true,
+     "attacks": false,
+     "advances": false,
+     "suits": {"reach": 1}
+    },
+    {
+     "name": "reserve",
+     "weight": 0.5,
+     "wanted": 1,
+     "least": 0,
+     "optional": true,
+     "merges_into": "front",
+     "fires": false,
+     "attacks": false,
+     "advances": false,
+     "suits": {"command": 1}
+    }
+   ],
+   "steps": [
+    {
+     "id": "take_places",
+     "orders": [
+      {"role": "front", "verb": "move", "place": "chokepoint", "fallback": "hold"},
+      {"role": "side", "verb": "move", "place": "fire_position", "fallback": "hold"},
+      {"role": "reserve", "verb": "watch"}
+     ],
+     "until": [{"fact": "arrived", "at_least": 0.6}],
+     "expected_s": 8
+    },
+    {
+     "id": "hold",
+     "orders": [
+      {"role": "front", "verb": "suppress", "fire": "aimed"},
+      {"role": "side", "verb": "suppress", "fire": "aimed"},
+      {"role": "reserve", "verb": "watch"}
+     ],
+     "until": [],
+     "expected_s": 15
+    }
+   ]
+  },
+  {
+   "id": "attack_enemy_on_high_ground",
+   "solo": "fight_alone",
+   "states": ["combat"],
+   "needs": [
+    {"fact": "men", "at_least": 2.0},
+    {"fact": "ehg", "at_least": 0.5},
+    {"fact": "rts", "at_least": 1.0}
+   ],
+   "weights": {
+    "ehg": 4.0,
+    "rts": 2.0,
+    "bod": 2.0,
+    "win": 1.0,
+    "mor": 1.0,
+    "inf": 1.0,
+    "hid": 1.0,
+    "opn": 1.0,
+    "~abl": 1.0
+   },
+   "base": 0,
+   "push": 0.1,
+   "styles": {"push_weight": 0.5, "flank_weight": 0.5},
+   "risk": 0.5,
+   "complexity": 0.35,
+   "roles": [
+    {
+     "name": "ground",
+     "weight": 1,
+     "wanted": 2,
+     "least": 1,
+     "optional": false,
+     "fires": true,
+     "attacks": true,
+     "advances": false,
+     "suits": {"volume": 2, "endurance": 1, "reach": 1, "suppress": 2, "unnoticed": -1}
+    },
+    {
+     "name": "climbers",
+     "weight": 1,
+     "wanted": 2,
+     "least": 1,
+     "optional": false,
+     "fires": false,
+     "attacks": true,
+     "advances": true,
+     "suits": {"close": 2, "health": 2, "unnoticed": 3}
+    },
+    {
+     "name": "decoy",
+     "weight": 0.5,
+     "wanted": 1,
+     "least": 0,
+     "optional": true,
+     "merges_into": "ground",
+     "fires": true,
+     "attacks": true,
+     "advances": false,
+     "suits": {"watched": 3}
+    },
+    {
+     "name": "reserve",
+     "weight": 0.5,
+     "wanted": 1,
+     "least": 0,
+     "optional": true,
+     "merges_into": "ground",
+     "fires": false,
+     "attacks": false,
+     "advances": false,
+     "suits": {"command": 1}
+    }
+   ],
+   "steps": [
+    {
+     "id": "keep_heads_down",
+     "orders": [
+      {"role": "ground", "verb": "suppress", "place": "fire_position", "fire": "opening"},
+      {"role": "decoy", "verb": "suppress", "fire": "opening", "intent": "decoy"},
+      {"role": "climbers", "verb": "hold"},
+      {"role": "reserve", "verb": "watch"}
+     ],
+     "until": [{"fact": "held_down", "at_least": 1.0}],
+     "expected_s": 6
+    },
+    {
+     "id": "reach_dead_ground",
+     "orders": [
+      {"role": "ground", "verb": "suppress", "fire": "sustain"},
+      {"role": "decoy", "verb": "suppress", "fire": "sustain", "intent": "decoy"},
+      {
+       "role": "climbers",
+       "verb": "flank",
+       "place": "flank",
+       "fallback": "hold",
+       "together": true,
+       "intent": "stealth"
+      },
+      {"role": "reserve", "verb": "watch"}
+     ],
+     "until": [{"fact": "arrived.climbers", "at_least": 1.0}],
+     "expected_s": 12,
+     "needs_cover_fire": true,
+     // Off he goes once the enemy looks at the decoy, or when that takes too long.
+     "go": [{"fact": "watched.decoy", "at_least": 0.5}],
+     "patience_s": 4
+    },
+    {
+     "id": "up",
+     "orders": [
+      {"role": "ground", "verb": "suppress", "fire": "sustain"},
+      {"role": "decoy", "verb": "suppress", "fire": "sustain", "intent": "decoy"},
+      {"role": "climbers", "verb": "advance", "place": "height", "fallback": "hold"},
+      {"role": "reserve", "verb": "watch"}
+     ],
+     "until": [{"fact": "arrived.climbers", "at_least": 1.0}],
+     "expected_s": 12,
+     "needs_cover_fire": true,
+     "go": [{"fact": "opn", "at_least": 0.4}],
+     "patience_s": 3
+    }
+   ]
+  },
+  {
+   "id": "take_and_hold_high_ground",
+   "solo": "fight_alone",
+   "states": ["combat"],
+   "needs": [
+    {"fact": "men", "at_least": 2.0},
+    {"fact": "hgt", "at_least": 0.3},
+    {"fact": "standing_high", "below": 1.0}
+   ],
+   "weights": {"hgt": 6.0, "~ehg": 1.0, "~psh": 1.0, "str": 1.0},
+   "base": 0,
+   "push": 0,
+   "styles": {"hold_weight": 0.5},
+   "risk": 0.3,
+   "complexity": 0.2,
+   "roles": [
+    {
+     "name": "first",
+     "weight": 1,
+     "wanted": 1,
+     "least": 1,
+     "optional": false,
+     "fires": false,
+     "attacks": true,
+     "advances": true,
+     "suits": {"close": 2, "health": 2}
+    },
+    {
+     "name": "cover",
+     "weight": 1,
+     "wanted": 1,
+     "least": 1,
+     "optional": false,
+     "fires": true,
+     "attacks": true,
+     "advances": false,
+     "suits": {"volume": 2, "endurance": 1, "reach": 1, "suppress": 2}
+    },
+    {
+     "name": "reserve",
+     "weight": 0.5,
+     "wanted": 1,
+     "least": 0,
+     "optional": true,
+     "merges_into": "cover",
+     "fires": false,
+     "attacks": false,
+     "advances": false,
+     "suits": {"command": 1}
+    }
+   ],
+   "steps": [
+    {
+     "id": "up",
+     "orders": [
+      {"role": "cover", "verb": "suppress", "fire": "sustain"},
+      {"role": "first", "verb": "move", "place": "height", "fallback": "hold"},
+      {"role": "reserve", "verb": "watch"}
+     ],
+     "until": [{"fact": "arrived.first", "at_least": 1.0}],
+     "expected_s": 10
+    },
+    {
+     "id": "the_others_follow",
+     "orders": [
+      {"role": "first", "verb": "suppress", "fire": "sustain"},
+      {"role": "cover", "verb": "move", "place": "height", "fallback": "hold"},
+      {"role": "reserve", "verb": "move", "place": "height", "fallback": "hold"}
+     ],
+     "until": [{"fact": "arrived.cover", "at_least": 1.0}],
+     "expected_s": 10
+    },
+    {
+     "id": "hold",
+     "orders": [
+      {"role": "first", "verb": "suppress", "fire": "aimed"},
+      {"role": "cover", "verb": "suppress", "fire": "aimed"},
+      {"role": "reserve", "verb": "watch"}
+     ],
+     "until": [],
+     "expected_s": 15
+    }
+   ]
+  },
+  {
+   "id": "pursue",
+   "solo": "fight_alone",
+   "states": ["combat"],
+   "needs": [
+    {"fact": "men", "at_least": 2.0},
+    {"fact": "fle", "at_least": 0.4},
+    {"fact": "pur", "at_least": 1.0}
+   ],
+   "keeps": [{"fact": "pur", "at_least": 1.0}],
+   "weights": {
+    "fle": 4.0,
+    "hrt": 3.0,
+    "str": 1.0,
+    "mor": 1.0,
+    "win": 1.0,
+    "will_retreat": 1.0,
+    "~abl": 1.0,
+    "~habit_ability_displacement": 1.0
+   },
+   "base": 0,
+   "push": 0.25,
+   "styles": {"push_weight": 1},
+   "risk": 0.45,
+   "complexity": 0.2,
+   "roles": [
+    {
+     "name": "runners",
+     "weight": 1,
+     "wanted": 2,
+     "least": 1,
+     "optional": false,
+     "fires": false,
+     "attacks": true,
+     "advances": true,
+     "suits": {"close": 2, "health": 2}
+    },
+    {
+     "name": "cover",
+     "weight": 1,
+     "wanted": 1,
+     "least": 1,
+     "optional": false,
+     "fires": true,
+     "attacks": true,
+     "advances": false,
+     "suits": {"volume": 2, "endurance": 1, "reach": 1, "suppress": 2}
+    }
+   ],
+   "steps": [
+    {
+     "id": "after_him",
+     "orders": [
+      {"role": "cover", "verb": "suppress", "fire": "aimed"},
+      {"role": "runners", "verb": "advance", "place": "forward", "fallback": "hold"}
+     ],
+     "until": [{"fact": "arrived.runners", "at_least": 1.0}],
+     "expected_s": 8
+    },
+    {
+     "id": "follow_up",
+     "orders": [
+      {"role": "runners", "verb": "suppress", "fire": "aimed"},
+      {"role": "cover", "verb": "advance", "place": "forward", "fallback": "hold"}
+     ],
+     "until": [{"fact": "arrived.cover", "at_least": 1.0}],
+     "expected_s": 8
+    }
+   ]
+  },
+  {
+   "id": "shield_advance",
+   "repeats": true,
+   "states": ["combat"],
+   "needs": [
+    {"fact": "men", "at_least": 2.0},
+    {"fact": "hlp", "at_least": 0.1},
+    {"fact": "cov", "below": 0.5},
+    {"fact": "inf", "at_least": 0.3}
+   ],
+   "weights": {
+    "hlp": 3.0,
+    "~cov": 3.0,
+    "sta": 1.0,
+    "win": 1.0,
+    "~psh": 1.0,
+    "opn": 1.0,
+    "~abl": 1.0,
+    "gap": 1.0
+   },
+   "base": 0,
+   "push": 0.1,
+   "styles": {"push_weight": 1},
+   "risk": 0.35,
+   "complexity": 0.2,
+   "roles": [
+    {
+     "name": "shield",
+     "weight": 0.5,
+     "wanted": 1,
+     "least": 1,
+     "optional": false,
+     "fires": false,
+     "attacks": false,
+     "advances": true,
+     "suits": {"machine": 5}
+    },
+    {
+     "name": "behind",
+     "weight": 1,
+     "wanted": 1,
+     "least": 0,
+     "optional": false,
+     "merges_into": "shield",
+     "fires": false,
+     "attacks": true,
+     "advances": true,
+     "suits": {"close": 2, "health": 2}
+    },
+    {
+     "name": "cover",
+     "weight": 1,
+     "wanted": 1,
+     "least": 0,
+     "optional": false,
+     "merges_into": "behind",
+     "fires": true,
+     "attacks": true,
+     "advances": false,
+     "suits": {"volume": 2, "endurance": 1, "reach": 1, "suppress": 2}
+    }
+   ],
+   "steps": [
+    {
+     "id": "walk",
+     "orders": [
+      {"role": "cover", "verb": "suppress", "fire": "sustain"},
+      {"role": "shield", "verb": "advance", "place": "forward"},
+      {"role": "behind", "verb": "advance", "place": "behind_shield", "fallback": "hold"}
+     ],
+     "until": [{"fact": "arrived.shield", "at_least": 1.0}],
+     "expected_s": 10
+    }
+   ]
+  },
+  {
+   "id": "regroup",
+   "solo": "fight_alone",
+   "states": ["combat"],
+   "needs": [{"fact": "men", "at_least": 2.0}, {"fact": "sct", "at_least": 0.3}],
+   "weights": {
+    "sct": 4.0,
+    "~str": 3.0,
+    "~psh": 2.0,
+    "~amo": 1.0,
+    "rtr": 1.0,
+    "will_push": 1.0,
+    "~lin": 1.0
+   },
+   "base": 0,
+   "push": -0.1,
+   "risk": 0.2,
+   "complexity": 0.1,
+   "roles": [
+    {
+     "name": "near",
+     "weight": 1,
+     "wanted": 1,
+     "least": 1,
+     "optional": false,
+     "fires": true,
+     "attacks": true,
+     "advances": false,
+     "suits": {"volume": 2, "endurance": 1, "reach": 1, "suppress": 2}
+    },
+    {
+     "name": "far",
+     "weight": 1,
+     "wanted": 1,
+     "least": 0,
+     "optional": false,
+     "merges_into": "near",
+     "fires": false,
+     "attacks": false,
+     "advances": false,
+     "suits": {}
+    }
+   ],
+   "steps": [
+    {
+     "id": "come_together",
+     "orders": [
+      {"role": "near", "verb": "suppress", "fire": "sustain"},
+      {"role": "far", "verb": "tighten_up", "place": "near_leader", "fallback": "hold"}
+     ],
+     "until": [{"fact": "arrived.far", "at_least": 1.0}],
+     "expected_s": 10
+    }
+   ]
+  },
+  {
+   "id": "hold_for_backup",
+   "repeats": true,
+   "solo": "fight_alone",
+   "states": ["combat"],
+   "needs": [{"fact": "men", "at_least": 2.0}, {"fact": "bkp", "at_least": 1.0}],
+   "weights": {
+    "bkp": 4.0,
+    "~str": 2.0,
+    "~win": 1.0,
+    "cov": 1.0,
+    "lin": 1.0
+   },
+   "base": 0,
+   "push": -0.2,
+   "styles": {"hold_weight": 1},
+   "risk": 0.1,
+   "complexity": 0.1,
+   "roles": [
+    {
+     "name": "front",
+     "weight": 1,
+     "wanted": 2,
+     "least": 1,
+     "optional": false,
+     "fires": true,
+     "attacks": true,
+     "advances": false,
+     "suits": {"volume": 2, "endurance": 1, "reach": 1, "suppress": 2}
+    },
+    {
+     "name": "others",
+     "weight": 1,
+     "wanted": 1,
+     "least": 0,
+     "optional": false,
+     "merges_into": "front",
+     "fires": true,
+     "attacks": false,
+     "advances": false,
+     "suits": {}
+    }
+   ],
+   "steps": [
+    {
+     "id": "hold",
+     "orders": [
+      {"role": "front", "verb": "suppress", "fire": "aimed"},
+      {"role": "others", "verb": "take_cover", "place": "line", "fallback": "hold"}
+     ],
+     "until": [{"fact": "elapsed", "at_least": 12.0}],
+     "expected_s": 15
+    }
+   ]
+  },
+  {
+   "id": "search",
+   "repeats": true,
+   "states": ["suspicious", "search", "combat"],
+   "needs": [{"fact": "inf", "below": 0.3}],
+   "weights": {"~inf": 5.0, "str": 1.0, "mor": 1.0},
+   "base": 0,
+   "push": 0.05,
+   "risk": 0.25,
+   "complexity": 0,
+   "roles": [
+    {
+     "name": "searchers",
+     "weight": 2,
+     "wanted": 1,
+     "least": 1,
+     "optional": false,
+     "fires": false,
+     "attacks": false,
+     "advances": true,
+     "suits": {"close": 1, "health": 1}
+    },
+    {
+     "name": "cover",
+     "weight": 1,
+     "wanted": 1,
+     "least": 0,
+     "optional": false,
+     "merges_into": "searchers",
+     "fires": false,
+     "attacks": true,
+     "advances": false,
+     "suits": {"reach": 2}
+    }
+   ],
+   "steps": [
+    {
+     "id": "look",
+     "orders": [
+      {"role": "searchers", "verb": "search", "place": "search", "fallback": "watch"},
+      {"role": "cover", "verb": "watch", "place": "search_cover", "fallback": "watch"}
+     ],
+     "until": [{"fact": "arrived.searchers", "at_least": 1.0}, {"fact": "elapsed", "at_least": 2.0}],
+     "expected_s": 10
+    }
+   ]
+  },
+  {
+   "id": "investigate",
+   "repeats": true,
+   "states": ["suspicious"],
+   "needs": [],
+   "weights": {"str": 1.0, "mor": 1.0},
+   "base": 0.1,
+   "push": 0.05,
+   "risk": 0.2,
+   "complexity": 0,
+   "roles": [
+    {
+     "name": "scout",
+     "weight": 1,
+     "wanted": 1,
+     "least": 1,
+     "optional": false,
+     "fires": false,
+     "attacks": false,
+     "advances": true,
+     "suits": {"health": 1, "command": -1}
+    },
+    {
+     "name": "cover",
+     "weight": 1,
+     "wanted": 1,
+     "least": 0,
+     "optional": false,
+     "merges_into": "scout",
+     "fires": false,
+     "attacks": true,
+     "advances": false,
+     "suits": {"reach": 2}
+    }
+   ],
+   "steps": [
+    {
+     "id": "go_and_see",
+     "orders": [
+      {"role": "scout", "verb": "search", "place": "cause", "fallback": "watch"},
+      {"role": "cover", "verb": "watch", "place": "cause_cover", "fallback": "watch"}
+     ],
+     "until": [{"fact": "arrived.scout", "at_least": 1.0}],
+     "expected_s": 12
+    },
+    {
+     "id": "look_around",
+     "orders": [{"role": "scout", "verb": "watch"}, {"role": "cover", "verb": "watch"}],
+     "until": [{"fact": "elapsed", "at_least": 4.0}],
+     "expected_s": 5
+    }
+   ]
+  },
+  {
+   "id": "clear_room",
+   "solo": "clear_alone",
+   "states": ["suspicious", "search", "combat"],
+   "needs": [{"fact": "men", "at_least": 2.0}],
+   "weights": {"~inf": 3.0, "str": 1.0, "mor": 1.0},
+   "base": -0.3,
+   "push": 0.1,
+   "risk": 0.4,
+   "complexity": 0.2,
+   "roles": [
+    {
+     "name": "entry",
+     "weight": 2,
+     "wanted": 2,
+     "least": 1,
+     "optional": false,
+     "fires": false,
+     "attacks": true,
+     "advances": true,
+     "suits": {"close": 2, "health": 2}
+    },
+    {
+     "name": "security",
+     "weight": 1,
+     "wanted": 1,
+     "least": 0,
+     "optional": false,
+     "merges_into": "entry",
+     "fires": false,
+     "attacks": true,
+     "advances": false,
+     "suits": {"volume": 2, "endurance": 1, "reach": 1, "suppress": 2}
+    }
+   ],
+   "steps": [
+    {
+     "id": "stack",
+     "orders": [
+      {"role": "entry", "verb": "clear", "place": "stack"},
+      {"role": "security", "verb": "watch", "place": "stack", "fallback": "watch"}
+     ],
+     "until": [{"fact": "arrived.entry", "at_least": 1.0}],
+     "expected_s": 10
+    },
+    {
+     "id": "pie",
+     "orders": [
+      {"role": "entry", "verb": "clear", "place": "pie", "fallback": "hold", "token": true},
+      {"role": "security", "verb": "watch"}
+     ],
+     "until": [{"fact": "arrived.entry", "at_least": 1.0}, {"fact": "elapsed", "at_least": 2.0}],
+     "expected_s": 6
+    },
+    {
+     "id": "entry",
+     "orders": [
+      {"role": "entry", "verb": "clear", "place": "interior", "fallback": "hold"},
+      {"role": "security", "verb": "watch"}
+     ],
+     "until": [{"fact": "arrived.entry", "at_least": 1.0}],
+     "expected_s": 6
+    },
+    {
+     "id": "dominate",
+     "orders": [{"role": "entry", "verb": "watch"}, {"role": "security", "verb": "watch"}],
+     "until": [{"fact": "elapsed", "at_least": 2.0}],
+     "expected_s": 3
+    },
+    {
+     "id": "security_follows",
+     "orders": [
+      {"role": "security", "verb": "move", "place": "interior", "fallback": "hold"},
+      {"role": "entry", "verb": "watch"}
+     ],
+     "until": [],
+     "expected_s": 6
+    }
+   ]
+  },
+  {
+   "id": "clear_alone",
+   "states": ["suspicious", "search", "combat"],
+   "needs": [{"fact": "men", "below": 2.0}],
+   "weights": {"~inf": 3.0, "str": 1.0},
+   "base": -0.3,
+   "push": 0.1,
+   "risk": 0.5,
+   "complexity": 0,
+   "roles": [
+    {
+     "name": "man",
+     "weight": 1,
+     "wanted": 1,
+     "least": 1,
+     "optional": false,
+     "fires": false,
+     "attacks": false,
+     "advances": true,
+     "suits": {}
+    }
+   ],
+   "steps": [
+    {
+     "id": "stack",
+     "orders": [{"role": "man", "verb": "clear", "place": "stack"}],
+     "until": [{"fact": "arrived", "at_least": 1.0}],
+     "expected_s": 8
+    },
+    {
+     "id": "pie",
+     "orders": [{"role": "man", "verb": "clear", "place": "pie", "fallback": "hold"}],
+     "until": [{"fact": "arrived", "at_least": 1.0}, {"fact": "elapsed", "at_least": 2.0}],
+     "expected_s": 6
+    },
+    {
+     "id": "entry",
+     "orders": [{"role": "man", "verb": "clear", "place": "interior", "fallback": "hold"}],
+     "until": [{"fact": "arrived", "at_least": 1.0}],
+     "expected_s": 6
+    },
+    {
+     "id": "dominate",
+     "orders": [{"role": "man", "verb": "watch"}],
+     "until": [{"fact": "elapsed", "at_least": 2.0}],
+     "expected_s": 3
+    }
+   ]
+  },
+  {
+   "id": "clear_area",
+   "repeats": true,
+   "states": ["suspicious", "search", "combat"],
+   "needs": [],
+   "weights": {"~inf": 2.0, "str": 1.0},
+   "base": -0.4,
+   "push": 0.1,
+   "risk": 0.35,
+   "complexity": 0,
+   "roles": [
+    {
+     "name": "searchers",
+     "weight": 2,
+     "wanted": 1,
+     "least": 1,
+     "optional": false,
+     "fires": false,
+     "attacks": false,
+     "advances": true,
+     "suits": {"close": 1}
+    },
+    {
+     "name": "cover",
+     "weight": 1,
+     "wanted": 1,
+     "least": 0,
+     "optional": false,
+     "merges_into": "searchers",
+     "fires": false,
+     "attacks": true,
+     "advances": false,
+     "suits": {"reach": 2}
+    }
+   ],
+   "steps": [
+    {
+     "id": "next_place",
+     "orders": [
+      {"role": "searchers", "verb": "clear", "place": "search", "fallback": "watch"},
+      {"role": "cover", "verb": "watch", "place": "search_cover", "fallback": "watch"}
+     ],
+     "until": [{"fact": "arrived.searchers", "at_least": 1.0}, {"fact": "elapsed", "at_least": 2.0}],
+     "expected_s": 10
+    }
+   ]
+  },
+  {
+   "id": "guard_post",
+   "repeats": true,
+   "states": ["relaxed"],
+   "needs": [{"fact": "busy", "below": 1.0}],
+   "weights": {"str": 1.0},
+   "base": 0.1,
+   "push": 0,
+   "risk": 0,
+   "complexity": 0,
+   "roles": [
+    {
+     "name": "guards",
+     "weight": 1,
+     "wanted": 1,
+     "least": 1,
+     "optional": false,
+     "fires": false,
+     "attacks": false,
+     "advances": false,
+     "suits": {}
+    }
+   ],
+   "steps": [
+    {
+     "id": "stand",
+     "orders": [{"role": "guards", "verb": "guard", "place": "post", "fallback": "watch"}],
+     "until": [],
+     "expected_s": 60
+    }
+   ]
+  },
+  {
+   "id": "patrol",
+   "repeats": true,
+   "states": ["relaxed"],
+   "needs": [
+    {"fact": "men", "at_least": 2.0},
+    {"fact": "rts", "at_least": 1.0},
+    {"fact": "busy", "below": 1.0}
+   ],
+   "weights": {"str": 1.0},
+   "base": 0,
+   "push": 0.1,
+   "risk": 0,
+   "complexity": 0.1,
+   "roles": [
+    {
+     "name": "point",
+     "weight": 0.5,
+     "wanted": 1,
+     "least": 1,
+     "optional": false,
+     "fires": false,
+     "attacks": false,
+     "advances": true,
+     "suits": {"health": 1}
+    },
+    {
+     "name": "main",
+     "weight": 1,
+     "wanted": 1,
+     "least": 0,
+     "optional": false,
+     "merges_into": "point",
+     "fires": false,
+     "attacks": false,
+     "advances": false,
+     "suits": {"command": 1}
+    },
+    {
+     "name": "rear",
+     "weight": 0.5,
+     "wanted": 1,
+     "least": 0,
+     "optional": true,
+     "merges_into": "main",
+     "fires": false,
+     "attacks": true,
+     "advances": false,
+     "suits": {}
+    }
+   ],
+   "steps": [
+    {
+     "id": "walk",
+     "orders": [
+      {"role": "point", "verb": "patrol", "place": "patrol"},
+      {"role": "main", "verb": "patrol", "place": "patrol", "lead_s": 2},
+      {"role": "rear", "verb": "patrol", "place": "patrol", "lead_s": 4}
+     ],
+     "until": [{"fact": "arrived.point", "at_least": 1.0}],
+     "expected_s": 25
+    },
+    {
+     "id": "halt",
+     "orders": [
+      {"role": "point", "verb": "watch"},
+      {"role": "main", "verb": "watch"},
+      {"role": "rear", "verb": "watch"}
+     ],
+     "until": [{"fact": "elapsed", "at_least": 6.0}],
+     "expected_s": 8
+    }
+   ]
+  }
+ ],
+ "lookahead": {
+  "seconds": 12,
+  "tick_s": 0.5,
+  "runs": 24,
+  "weight": 0.2,
+  "loss_rate": 0.12,
+  "cover_factor": 0.35,
+  "down_factor": 0.5,
+  "luck": 0.5
+ },
+ "targets": {"keep": 0.15, "extra": 0.34, "shooters": 0.67, "any": 0.5},
+ "features": {
+  "closing_speed": 200,
+  "closing_half_life_s": 1,
+  "unseen_full_s": 15,
+  "heavy_damage": 40,
+  "sector_turn": 0.3,
+  "mates_radius": 650,
+  "threat_weight": 1,
+  "hurt_weight": 0.5,
+  "blind_share": 0.5,
+  "rally_edge": 0.5,
+  "kill_zone": 0.6,
+  "challenge_weight": 0.3,
+  // An enemy with less than this share of his magazine left will reload soon: the nearer to empty, the better the
+  // moment.
+  "reload_expected_below": 0.35,
+  // How much an ability counts that nobody saw him use. 0: only what was seen speaks against walking up to him.
+  "unseen_ability": 0
+ },
+ // Who answers what may happen next, shared out before it does. `event` is a row of the list ready in member.json. A
+ // man whose duty answers does what he prepared, the others go on. `fire` is how he shoots while all of `when` holds.
+ // Take a row out and every soldier decides for himself.
+ "ready": [
+  {
+   "event": "enemy pushes",
+   "when": [{"fact": "psh", "at_least": 0.5}],
+   "roles": [
+    {
+     "name": "meet",
+     "weight": 1,
+     "wanted": 2,
+     "least": 1,
+     "optional": false,
+     "fires": false,
+     "attacks": true,
+     "advances": false,
+     "suits": {"close": 2, "volume": 2, "health": 1}
+    },
+    {
+     "name": "rest",
+     "weight": 1,
+     "wanted": 1,
+     "least": 0,
+     "optional": false,
+     "fires": false,
+     "attacks": false,
+     "advances": false,
+     "suits": {}
+    }
+   ],
+   "duties": {"meet": {"answers": true, "fire": "opening"}, "rest": {"answers": false, "fire": ""}}
+  },
+  {
+   "event": "enemy appears",
+   "roles": [
+    {
+     "name": "shoot",
+     "weight": 1,
+     "wanted": 1,
+     "least": 1,
+     "optional": false,
+     "fires": false,
+     "attacks": true,
+     "advances": false,
+     "suits": {"reach": 1, "volume": 1, "health": 1}
+    },
+    {
+     "name": "rest",
+     "weight": 1,
+     "wanted": 1,
+     "least": 0,
+     "optional": false,
+     "fires": false,
+     "attacks": false,
+     "advances": false,
+     "suits": {}
+    }
+   ],
+   "duties": {"shoot": {"answers": true, "fire": ""}, "rest": {"answers": false, "fire": ""}}
+  },
+  {
+   "event": "enemy retreats",
+   "roles": [
+    {
+     "name": "follow",
+     "weight": 1,
+     "wanted": 2,
+     "least": 1,
+     "optional": false,
+     "fires": false,
+     "attacks": true,
+     "advances": true,
+     "suits": {"close": 1, "health": 2}
+    },
+    {
+     "name": "rest",
+     "weight": 1,
+     "wanted": 1,
+     "least": 0,
+     "optional": false,
+     "fires": false,
+     "attacks": false,
+     "advances": false,
+     "suits": {}
+    }
+   ],
+   "duties": {"follow": {"answers": true, "fire": ""}, "rest": {"answers": false, "fire": ""}}
+  },
+  {
+   "event": "mate down",
+   "roles": [
+    {
+     "name": "help",
+     "weight": 0.5,
+     "wanted": 1,
+     "least": 1,
+     "optional": false,
+     "fires": false,
+     "attacks": false,
+     "advances": true,
+     "suits": {"health": 2, "unnoticed": 2}
+    },
+    {
+     "name": "rest",
+     "weight": 1,
+     "wanted": 1,
+     "least": 0,
+     "optional": false,
+     "fires": false,
+     "attacks": false,
+     "advances": false,
+     "suits": {}
+    }
+   ],
+   "duties": {"help": {"answers": true, "fire": ""}, "rest": {"answers": false, "fire": ""}}
+  }
+ ],
+ "ordered_plans": {
+  "search": "search",
+  "clearing": "clear_area",
+  "room": "clear_room",
+  "guard": "guard_post",
+  "patrol": "patrol",
+  "break_contact": "break_contact"
+ },
+ "glue": {
+  "look_s": 0.25,
+  "loss_carry": 0.5,
+  "world_s": 1,
+  "relaxed_look_s": 1,
+  "ground_radius": 1500,
+  "high_ground_height": 100,
+  "hurt_by_s": 2,
+  "dealt_by_s": 1,
+  "near_miss_stimulus": "impact",
+  "near_miss_radius": 500,
+  "engine_check_s": 0.5,
+  "witness_radius": 1500,
+  "map_work_s": 20,
+  "flank_angle": 70,
+  "partial_sight": 0.5,
+  "rate_samples": 8,
+  "places": {
+   // Places on the front, where the ground the squad's side is stronger on meets the enemy's. "strong" is where it
+   // holds best, "thin" where it holds worst, "gap" where the enemy behind it is weakest. Without a front the rest of
+   // the row finds the place.
+   "line": {
+    "find": "front",
+    "front": "strong",
+    "toward": 0,
+    "side": 0,
+    "angle": 60,
+    "radius": 500,
+    "near": 0,
+    "far": 0,
+    "must_fire": false,
+    "spacing": 90,
+    "seconds": 5,
+    "caution": 1
+   },
+   "thin_line": {
+    "find": "front",
+    "front": "thin",
+    "toward": 0,
+    "side": 0,
+    "angle": 60,
+    "radius": 500,
+    "near": 0,
+    "far": 0,
+    "must_fire": false,
+    "spacing": 90,
+    "seconds": 10,
+    "caution": 1
+   },
+   "breach": {
+    "find": "front",
+    "front": "gap",
+    "toward": 0.35,
+    "side": 0,
+    "angle": 60,
+    "radius": 700,
+    "near": 0,
+    "far": 0,
+    "must_fire": true,
+    "spacing": 90,
+    "seconds": 12,
+    "caution": 1
+   },
+   "cover": {
+    "find": "cover",
+    "toward": 0,
+    "side": 0,
+    "angle": 60,
+    "radius": 500,
+    "near": 0,
+    "far": 0,
+    "must_fire": false,
+    "spacing": 90,
+    "seconds": 5,
+    "caution": 1
+   },
+   "fire_position": {
+    "find": "cover",
+    "toward": 0.1,
+    "side": 0,
+    "angle": 60,
+    "radius": 700,
+    "near": 0,
+    "far": 0,
+    "must_fire": true,
+    "spacing": 90,
+    "seconds": 12,
+    "caution": 1
+   },
+   "forward": {
+    "find": "cover",
+    "toward": 0.35,
+    "side": 0,
+    "angle": 60,
+    "radius": 700,
+    "near": 0,
+    "far": 0,
+    "must_fire": true,
+    "spacing": 90,
+    "seconds": 12,
+    "caution": 1
+   },
+   "back": {
+    "find": "cover",
+    "toward": -0.5,
+    "side": 0,
+    "angle": 60,
+    "radius": 900,
+    "near": 0,
+    "far": 0,
+    "must_fire": false,
+    "spacing": 90,
+    "seconds": 12,
+    "caution": 2
+   },
+   // `front` "gap": of the ways round, the one that crosses the front where the enemy is weakest. `habit_side`: what
+   // the enemy tends to do, and the side it speaks for, 1 left and -1 right. Who looks round the left of his cover is
+   // open on his right, which is the left of the squad in front of him.
+   "flank": {
+    "find": "flank",
+    "toward": 0,
+    "side": 0,
+    "angle": 70,
+    "radius": 300,
+    "near": 300,
+    "far": 1200,
+    "must_fire": false,
+    "spacing": 90,
+    "seconds": 30,
+    "caution": 1,
+    "front": "gap",
+    "habit_side": {"peek_left": 1, "peek_right": -1}
+   },
+   "flank_left": {
+    "find": "flank",
+    "toward": 0,
+    "side": 1,
+    "angle": 45,
+    "radius": 300,
+    "near": 300,
+    "far": 1200,
+    "must_fire": false,
+    "spacing": 90,
+    "seconds": 30,
+    "caution": 1
+   },
+   "flank_right": {
+    "find": "flank",
+    "toward": 0,
+    "side": -1,
+    "angle": 45,
+    "radius": 300,
+    "near": 300,
+    "far": 1200,
+    "must_fire": false,
+    "spacing": 90,
+    "seconds": 30,
+    "caution": 1
+   },
+   "contact": {
+    "find": "contact",
+    "toward": 0,
+    "side": 0,
+    "angle": 60,
+    "radius": 250,
+    "near": 0,
+    "far": 0,
+    "must_fire": false,
+    "spacing": 60,
+    "seconds": 12,
+    "caution": 1
+   },
+   "rally": {
+    "find": "rally",
+    "toward": -1,
+    "side": 0,
+    "angle": 60,
+    "radius": 1500,
+    "near": 0,
+    "far": 0,
+    "must_fire": false,
+    "spacing": 90,
+    "seconds": 40,
+    "caution": 2
+   },
+   "height": {
+    "find": "height",
+    "toward": 0,
+    "side": 0,
+    "angle": 60,
+    "radius": 1500,
+    "near": 0,
+    "far": 0,
+    "must_fire": true,
+    "spacing": 90,
+    "seconds": 25,
+    "caution": 1
+   },
+   "chokepoint": {
+    "find": "chokepoint",
+    "toward": 0.5,
+    "side": 0,
+    "angle": 60,
+    "radius": 1500,
+    "near": 0,
+    "far": 0,
+    "must_fire": false,
+    "spacing": 90,
+    "seconds": 20,
+    "caution": 1
+   },
+   "cut_off": {
+    "find": "cut_off",
+    "toward": 1.2,
+    "side": 0,
+    "angle": 60,
+    "radius": 900,
+    "near": 0,
+    "far": 0,
+    "must_fire": false,
+    "spacing": 90,
+    "seconds": 30,
+    "caution": 2
+   },
+   "behind_shield": {
+    "find": "shield",
+    "toward": 0,
+    "side": 0,
+    "angle": 60,
+    "radius": 120,
+    "near": 0,
+    "far": 0,
+    "must_fire": false,
+    "spacing": 50,
+    "seconds": 12,
+    "caution": 1
+   },
+   "near_leader": {
+    "find": "leader",
+    "toward": 0,
+    "side": 0,
+    "angle": 60,
+    "radius": 350,
+    "near": 0,
+    "far": 0,
+    "must_fire": false,
+    "spacing": 90,
+    "seconds": 12,
+    "caution": 1
+   },
+   "apart": {
+    "find": "cover",
+    "toward": 0,
+    "side": 0,
+    "angle": 60,
+    "radius": 700,
+    "near": 0,
+    "far": 0,
+    "must_fire": false,
+    "spacing": 250,
+    "seconds": 12,
+    "caution": 1
+   },
+   "last_seen": {
+    "find": "contact",
+    "toward": 0,
+    "side": 0,
+    "angle": 60,
+    "radius": 350,
+    "near": 0,
+    "far": 0,
+    "must_fire": false,
+    "spacing": 90,
+    "seconds": 12,
+    "caution": 1
+   },
+   "search": {
+    "find": "search",
+    "toward": 0,
+    "side": 0,
+    "angle": 60,
+    "radius": 300,
+    "near": 0,
+    "far": 0,
+    "must_fire": false,
+    "spacing": 90,
+    "seconds": 40,
+    "caution": 1
+   },
+   "search_cover": {
+    "find": "search_cover",
+    "toward": 0,
+    "side": 0,
+    "angle": 60,
+    "radius": 500,
+    "near": 0,
+    "far": 0,
+    "must_fire": false,
+    "spacing": 90,
+    "seconds": 40,
+    "caution": 1
+   },
+   "cause": {
+    "find": "cause",
+    "toward": 0,
+    "side": 0,
+    "angle": 60,
+    "radius": 200,
+    "near": 0,
+    "far": 0,
+    "must_fire": false,
+    "spacing": 90,
+    "seconds": 60,
+    "caution": 1
+   },
+   "cause_cover": {
+    "find": "cause",
+    "toward": -0.3,
+    "side": 0,
+    "angle": 60,
+    "radius": 500,
+    "near": 0,
+    "far": 0,
+    "must_fire": false,
+    "spacing": 90,
+    "seconds": 60,
+    "caution": 1
+   },
+   "stack": {
+    "find": "stack",
+    "toward": 0,
+    "side": 0,
+    "angle": 60,
+    "radius": 1500,
+    "near": 0,
+    "far": 0,
+    "must_fire": false,
+    "spacing": 40,
+    "seconds": 40,
+    "caution": 1
+   },
+   "pie": {
+    "find": "pie",
+    "toward": 0,
+    "side": 0,
+    "angle": 60,
+    "radius": 1500,
+    "near": 0,
+    "far": 0,
+    "must_fire": false,
+    "spacing": 40,
+    "seconds": 20,
+    "caution": 1
+   },
+   "interior": {
+    "find": "interior",
+    "toward": 0,
+    "side": 0,
+    "angle": 60,
+    "radius": 1500,
+    "near": 0,
+    "far": 0,
+    "must_fire": false,
+    "spacing": 60,
+    "seconds": 20,
+    "caution": 1
+   },
+   "entry": {
+    "find": "entry",
+    "toward": 0,
+    "side": 0,
+    "angle": 60,
+    "radius": 1500,
+    "near": 0,
+    "far": 0,
+    "must_fire": false,
+    "spacing": 60,
+    "seconds": 20,
+    "caution": 1
+   },
+   "patrol": {
+    "find": "patrol",
+    "toward": 0,
+    "side": 0,
+    "angle": 60,
+    "radius": 2500,
+    "near": 0,
+    "far": 0,
+    "must_fire": false,
+    "spacing": 90,
+    "seconds": 60,
+    "caution": 1
+   },
+   "post": {
+    "find": "post",
+    "toward": 0,
+    "side": 0,
+    "angle": 60,
+    "radius": 300,
+    "near": 0,
+    "far": 0,
+    "must_fire": false,
+    "spacing": 90,
+    "seconds": 30,
+    "caution": 1
+   },
+   "throw": {
+    "find": "throw",
+    "toward": 0,
+    "side": 0,
+    "angle": 60,
+    "radius": 250,
+    "near": 0,
+    "far": 0,
+    "must_fire": false,
+    "spacing": 0,
+    "seconds": 5,
+    "caution": 1
+   }
+  },
+  "verbs": {
+   "move": {"kind": "advance", "does": ""},
+   "advance": {"kind": "advance", "does": ""},
+   "flank": {"kind": "flank", "does": ""},
+   "suppress": {"kind": "suppress", "does": ""},
+   "focus_fire": {"kind": "suppress", "does": ""},
+   "hold": {"kind": "hold", "does": ""},
+   "watch": {"kind": "hold", "does": ""},
+   "take_cover": {"kind": "relocate", "does": ""},
+   "fall_back": {"kind": "withdraw", "does": ""},
+   "search": {"kind": "search", "does": ""},
+   "clear": {"kind": "search", "does": ""},
+   "tighten_up": {"kind": "advance", "does": ""},
+   "spread_out": {"kind": "relocate", "does": ""},
+   "keep_distance": {"kind": "withdraw", "does": ""},
+   "guard": {"kind": "guard", "does": "guard_post"},
+   "patrol": {"kind": "guard", "does": ""},
+   "grenade": {"kind": "hold", "does": "grenade"},
+   "cease_fire": {"kind": "hold", "does": "cease_fire"},
+   "switch_fire": {"kind": "suppress", "does": ""}
+  },
+  "traits_keys": ["npc_intellect_rank", "rb_npc_rank"],
+  "aggression_keys": ["npc_intellect_aggression", "rb_npc_aggression"],
+  "difficulty_keys": ["npc_intellect_difficulty", "rb_npc_difficulty"],
+  "patrol_keys": ["npc_intellect_patrol", "rb_npc_wander"],
+  "stages": {
+   "patrol": {"plan": "patrol"},
+   "cover": {"verb": "take_cover", "place": "cover"},
+   "spread": {"verb": "spread_out", "place": "apart"},
+   "regroup": {"verb": "tighten_up", "place": "near_leader"},
+   "attack": {"verb": "advance", "place": "contact"},
+   "defend": {"verb": "hold", "place": "cover"},
+   "alert": {"verb": "watch"},
+   "relax": {}
+  }
+ }
+}

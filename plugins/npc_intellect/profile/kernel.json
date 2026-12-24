@@ -1,0 +1,14 @@
+{
+ "format": "npc-intellect-kernel-v1",
+ "seed": 0,
+ // Share of the engine's unused think time the plugin may spend on jobs, 0 to 1.
+ "headroom_share": 1.0,
+ // How fast measured times follow a new reading, above 0 to 1.
+ "smoothing": 0.25,
+ // Steps of job priority the full relevance of a soldier is worth (near or seen by a player, in combat).
+ "relevance_weight": 1.0,
+ // Steps of job priority a job gains per second since its last step.
+ "age_weight": 1.0,
+ // Share of the machine's hardware threads used by the plugin's workers for game-free work. 0 uses the game's thread.
+ "worker_share": 0.25
+}

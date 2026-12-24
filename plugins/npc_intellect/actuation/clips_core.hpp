@@ -1,0 +1,272 @@
+// Which full-body clips the model of an NPC can play, and which of them fits. The table holds clips that were
+// measured (length, where the muzzle points, height of hip and head, turn, speed). A clip counts for a model only
+// when the loaded model has a sequence of that name and length, so a clip of another rig is never played.
+// Also here: the turn at a patrol corner, the salute rule and the reader of the Shield Captain's record.
+// Engine-free.
+#pragma once
+
+#include <cstdint>
+#include <map>
+#include <string>
+#include <string_view>
+#include <vector>
+
+#include "../data/settings_json.hpp"
+#include "../kernel/kernel.hpp"
+#include "../kernel/types.hpp"
+
+namespace npci
+{
+struct Clip
+{
+    std::string rig; // where it was measured
+    std::string name;
+    std::vector<std::string> uses; // "lowered", "aimed", "salute", "guard_post", "relaxed_walk", "turn_stop", ...
+    double seconds = 0;
+    double muzzle_low = 0; // degrees, the lowest and the highest during the clip; down is below 0
+    double muzzle_high = 0;
+    double hip = 0; // units above the ground
+    double head = 0;
+    double speed = 0; // units per second
+    double turn = 0;  // degrees, left is positive
+    double forward = 0;
+    double left = 0;
+    bool crouched = false;
+    bool loop = false;
+    bool aims = false; // has a layer that points the weapon at the target
+
+    bool has_use(std::string_view use) const;
+};
+
+struct ClipSettings
+{
+    double seconds_tolerance = 0;
+    double lowered_below = 0;   // the muzzle has to stay below this for a clip to count as lowered
+    double still_speed = 0;     // slower is standing
+    double speed_weight = 0;    // units of pose difference that 1 unit per second of speed difference counts as
+    double relaxed_low = 0;     // where the muzzle may point during a relaxed walk
+    double relaxed_high = 0;
+    double turn_least = 0;      // smaller corners are walked through
+    double turn_tolerance = 0;  // between the route's turn and the clip's
+    double corner_near = 0;     // the stop starts between these distances before the corner
+    double corner_far_share = 0; // of the distance the stop clip itself covers
+    double corner_height = 0;
+    double turn_timeout = 0; // seconds added to a clip's length before the turn is given up
+    std::vector<Clip> clips;
+};
+
+bool read_clip_settings(std::string_view text, ClipSettings& out, Problems& problems);
+
+// 1 sequence the loaded model has.
+struct ModelSequence
+{
+    std::string name; // as the game knows it, with folders
+    int index = -1;
+    double seconds = 0;
+};
+
+// "animseq\\ports\\x\\pete_core\\walk.rseq" gives "walk".
+std::string_view plain_clip_name(std::string_view name);
+
+struct ModelClip
+{
+    const Clip* clip = nullptr;
+    std::string name; // as the game knows it
+    int sequence = -1;
+};
+
+struct ClipWish
+{
+    std::string_view use;
+    bool crouched = false;
+    double speed = 0;
+};
+
+// The capability table of 1 model. It points into the settings it was made from.
+class ModelClips
+{
+  public:
+    void build(const ClipSettings& settings, const std::vector<ModelSequence>& model);
+    bool empty() const
+    {
+        return clips_.empty();
+    }
+    std::size_t size() const
+    {
+        return clips_.size();
+    }
+    // Names the model has, but with another length: another rig's clip. They are never played.
+    const std::vector<std::string>& refused() const
+    {
+        return refused_;
+    }
+    bool can(std::string_view use) const;
+    // Null when nothing fits. A lowered clip has the nearest pose to how the NPC stands or moves now.
+    const ModelClip* choose(const ClipWish& wish, const ClipSettings& settings) const;
+    // The clip whose measured turn is nearest to `degrees`. Null when none is within the tolerance.
+    const ModelClip* choose_turn(std::string_view use, double degrees, const ClipSettings& settings) const;
+    // Whether the sequence is one of the clips with this use.
+    const ModelClip* by_sequence(int sequence) const;
+
+  private:
+    std::vector<ModelClip> clips_;
+    std::vector<std::string> refused_;
+};
+
+// The stop, turn and restart at 1 patrol corner. The NPC keeps its route; this only says what to play and when.
+class CornerTurn
+{
+  public:
+    enum class Phase
+    {
+        walking,
+        stopping,
+        starting
+    };
+    struct Input
+    {
+        double now = 0;
+        bool relaxed = false; // walks its route and suspects nothing
+        bool playing = false; // the clip asked for last still runs
+        Vec3 at;
+        Vec3 corner;
+        Vec3 next;
+        Handle corner_id = kNoHandle;
+        Handle next_id = kNoHandle;
+        double heading = 0; // degrees
+    };
+    struct Output
+    {
+        const ModelClip* play = nullptr;
+        double yaw = 0; // direction to start the clip in, so that it ends along the route
+        bool stop = false; // end the clip now
+    };
+    Output step(const Input& input, const ModelClips& clips, const ClipSettings& settings);
+    Phase phase() const
+    {
+        return phase_;
+    }
+    // The corner to walk to next while a turn runs and right after it. kNoHandle: the game's own choice.
+    Handle outgoing() const
+    {
+        return outgoing_;
+    }
+
+  private:
+    Phase phase_ = Phase::walking;
+    Handle done_ = kNoHandle; // the corner of the last turn, so it is not turned at twice
+    Handle outgoing_ = kNoHandle;
+    double until_ = 0;
+    double began_ = 0;
+};
+
+struct SaluteSettings
+{
+    double distance = 0;
+    double facing_degrees = 0; // half angle in which the soldier has to see the player
+    double chance = 0;
+    double soldier_pause_s = 0;
+    double squad_pause_s = 0;
+    double notice_min_s = 0; // never 0
+    double notice_max_s = 0;
+};
+
+struct SaluteFacts
+{
+    bool relaxed = false;
+    bool threatened = false; // believes in any opponent, or was hurt
+    bool signals = false;    // the game's own data lets this kind of NPC give hand signals
+    bool has_clip = false;
+    bool same_team = false;
+    double distance = 0;
+    double off_facing = 0; // degrees
+};
+
+bool may_salute(const SaluteFacts& facts, const SaluteSettings& settings);
+
+// Remembers who was greeted when. A player is noticed first and saluted a moment later.
+class SaluteMemory
+{
+  public:
+    // True in the 1 step in which the soldier salutes. `squad` 0: alone.
+    bool step(double now, Handle soldier, std::uint64_t squad, Handle player, bool may, Random& random,
+              const SaluteSettings& settings);
+    void forget(Handle soldier);
+    void clear();
+    // The earliest time of his next salute, and who he looks at now.
+    double next(Handle soldier) const;
+    Handle greeting(Handle soldier) const;
+    void set_next(Handle soldier, double at);
+
+  private:
+    struct Row
+    {
+        Handle player = kNoHandle;
+        double at = 0;
+        bool decided = false; // this meeting is settled until the player leaves
+        double next = 0;
+    };
+    std::map<Handle, Row> rows_;
+    std::map<std::uint64_t, double> squads_;
+};
+
+// Who becomes a captain, and which values of captain.json he gets.
+struct CaptainRule
+{
+    std::string row;    // of the squad's traits
+    std::string health; // names of values
+    std::string shield;
+    std::string weapon;
+    std::string ai_settings; // the game's own record of turn speed, facing and more
+};
+
+struct ActuationSettings
+{
+    SaluteSettings salute;
+    CaptainRule captain;
+    double leg_retry_s = 0;  // no movement for this long after the order: the fallback schedule is tried
+    double leg_give_up_s = 0;
+    double arrive_height = 0;
+    double moving_speed = 0; // above it an NPC counts as moving
+    double lane_step_s = 0;  // the lanes of all soldiers are tested this often, never less than each frame
+    double lane_active_s = 0; // a soldier who fired within this time has a line of fire
+    double clip_blend_s = 0; // into a clip that is played once
+    std::string leg_fallback; // a schedule
+    std::string leg_fallback_combat;
+    std::string salute_condition;
+    std::string leg_condition;
+    std::string grenade_schedule;
+    std::string melee_schedule;
+    std::string turn_schedule;     // turns him on the spot
+    double turn_degrees = 0;       // the body turns to a watched place that is further off than this
+    double turn_retry_s = 0;       // not more often than this
+    double look_importance = 0;    // 0 to 1 against the game's own look targets
+    double look_ramp_s = 0;        // the head's way in and out
+    double part_every_s = 0;       // how often the part of the enemy that can be hit is looked for
+    double ray_step = 0;           // units, how exactly the free length of the aim ray is measured
+    bool long_bursts = false;
+    bool aim_model = false;
+    bool patrol_turns = false;
+};
+
+bool read_actuation_settings(std::string_view text, ActuationSettings& out, Problems& problems);
+
+// 1 number of the Shield Captain with where it was read.
+struct CaptainValue
+{
+    double value = 0;
+    std::string words; // for a value that is not a number
+    std::string file;  // under the TF|2 scripts
+    std::string key;
+    std::string block; // the part of the file, empty for the whole
+};
+
+struct CaptainRecord
+{
+    std::map<std::string, CaptainValue, std::less<>> values;
+    const CaptainValue* find(std::string_view name) const;
+};
+
+// Refuses a value without its source.
+bool read_captain_record(std::string_view text, CaptainRecord& out, Problems& problems);
+} // namespace npci

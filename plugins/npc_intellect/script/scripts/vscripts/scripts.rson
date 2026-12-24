@@ -1,0 +1,5 @@
+When: "SERVER"
+Scripts:
+[
+    sv_npc_intellect.gnut
+]

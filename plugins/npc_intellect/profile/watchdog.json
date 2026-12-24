@@ -1,0 +1,237 @@
+{
+ "format": "npc-intellect-watchdog-v1",
+ "mode": "act",
+ "log": {
+  "each_firing": true,
+  "summary_seconds": 60
+ },
+ "exempt": {
+  "states": [
+   "script",
+   "dead"
+  ],
+  "flags": [
+   "frozen"
+  ],
+  "traversing": true
+ },
+ "mask": {
+  "for": {
+   "decisions": 30
+  },
+  "fail_schedules": [
+   "SCHED_FAIL",
+   "SCHED_FAIL_NOSTOP"
+  ]
+ },
+ "protected_selectors": {
+  "behavior_files": {
+   "folder": "platform/scripts/aibehavior",
+   "pattern": "behavior_*.txt",
+   "block": "Common"
+  },
+  "also": []
+ },
+ "detectors": [
+  {
+   "id": "idle_in_combat",
+   "type": "sustained",
+   "when": {
+    "states": [
+     "combat"
+    ],
+    "all": [
+     "COND_SEE_ENEMY"
+    ],
+    "has_enemy": true,
+    "still_radius": 32,
+    "no_attack": true
+   },
+   "for": {
+    "decisions": 30
+   },
+   "quiet": {
+    "decisions": 150
+   },
+   "ladder": [
+    {
+     "request": "replan",
+     "fallback": "reselect"
+    },
+    {
+     "request": "change_position",
+     "fallback": "mask"
+    },
+    {
+     "request": "safe_plan",
+     "fallback": "prefer",
+     "schedule": "SCHED_TAKE_COVER_FROM_ENEMY",
+     "needs": {
+      "has_enemy": true
+     }
+    }
+   ]
+  },
+  {
+   "id": "schedule_thrash",
+   "type": "alternation",
+   "changes": 6,
+   "within": {
+    "decisions": 40
+   },
+   "quiet": {
+    "decisions": 150
+   },
+   "ladder": [
+    {
+     "request": "replan",
+     "fallback": "mask"
+    },
+    {
+     "request": "safe_plan",
+     "fallback": "prefer",
+     "schedule": "SCHED_TAKE_COVER_FROM_ENEMY",
+     "needs": {
+      "has_enemy": true
+     }
+    }
+   ]
+  },
+  {
+   "id": "path_failures",
+   "type": "failures",
+   "count": 3,
+   "within": {
+    "decisions": 80
+   },
+   "path_failed": true,
+   "quiet": {
+    "decisions": 150
+   },
+   "ladder": [
+    {
+     "request": "change_position",
+     "fallback": "mask"
+    },
+    {
+     "request": "safe_plan",
+     "fallback": "reselect"
+    }
+   ]
+  },
+  {
+   "id": "stuck_on_route",
+   "type": "sustained",
+   "when": {
+    "has_goal": true,
+    "still_radius": 16
+   },
+   "for": {
+    "decisions": 25
+   },
+   "quiet": {
+    "decisions": 150
+   },
+   "ladder": [
+    {
+     "request": "replan",
+     "fallback": "reselect"
+    },
+    {
+     "request": "change_position",
+     "fallback": "mask"
+    }
+   ]
+  },
+  {
+   "id": "weapon_blocked",
+   "type": "sustained",
+   "when": {
+    "states": [
+     "combat"
+    ],
+    "any": [
+     "COND_WEAPON_BLOCKED_BY_FRIEND",
+     "COND_WEAPON_SIGHT_OCCLUDED"
+    ]
+   },
+   "for": {
+    "decisions": 25
+   },
+   "quiet": {
+    "decisions": 150
+   },
+   "ladder": [
+    {
+     "request": "change_position",
+     "fallback": "reselect"
+    },
+    {
+     "request": "change_position",
+     "fallback": "mask"
+    }
+   ]
+  },
+  {
+   "id": "aim_into_geometry",
+   "type": "sustained",
+   "when": {
+    "states": [
+     "combat"
+    ],
+    "has_enemy": true,
+    "aim_free_below": 0.5,
+    "aim_reading_seconds": 1
+   },
+   "for": {
+    "decisions": 15
+   },
+   "quiet": {
+    "decisions": 150
+   },
+   "ladder": [
+    {
+     "request": "change_position",
+     "fallback": "reselect"
+    },
+    {
+     "request": "change_position",
+     "fallback": "mask"
+    }
+   ]
+  },
+  {
+   "id": "enemy_unreachable",
+   "type": "sustained",
+   "when": {
+    "states": [
+     "combat"
+    ],
+    "all": [
+     "COND_ENEMY_UNREACHABLE"
+    ],
+    "still_radius": 32
+   },
+   "for": {
+    "decisions": 40
+   },
+   "quiet": {
+    "decisions": 150
+   },
+   "ladder": [
+    {
+     "request": "change_position",
+     "fallback": "reselect"
+    },
+    {
+     "request": "safe_plan",
+     "fallback": "prefer",
+     "schedule": "SCHED_TAKE_COVER_FROM_ENEMY",
+     "needs": {
+      "has_enemy": true
+     }
+    }
+   ]
+  }
+ ]
+}

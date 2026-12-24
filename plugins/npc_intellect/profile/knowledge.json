@@ -1,0 +1,215 @@
+{
+ "format": "npc-intellect-knowledge-v1",
+ "memory": {
+  "position_half_life": 4,
+  "forget_after": 180,
+  "walk_speed": 120,
+  "sprint_speed": 300,
+  "visible_window": 1,
+  "velocity_window": 1,
+  "velocity_blend": 0.5,
+  "moved_distance": 400,
+  "inferred_confidence": 0.4,
+  "inferred_error": 400,
+  "seen_confidence": 1,
+  "heard_confidence": 0.6,
+  "hurt_confidence": 0.8,
+  "facts": {
+   "action": { "half_life": 10 },
+   "cover_compromised": { "half_life": 30 },
+   "route_dangerous": { "half_life": 40 },
+   "member_status": { "half_life": 8 },
+   "casualty": { "half_life": 0 },
+   "high_ground": { "half_life": 15 }
+  }
+ },
+ "propagation": {
+  "speak_min": 0.6,
+  "speak_max": 1.4,
+  "told_factor": 0.85,
+  "told_error": 60,
+  "voice_distance": 1200,
+  "repeat_after": 2,
+  "briefing_per_second": 1.5,
+  "refresh_below": 0.6
+ },
+ "search": {
+  "heading_weight": 0.6,
+  "seed_radius": 150,
+  "core_share": 0.8,
+  "walk_speed": 120,
+  "sprint_speed": 300,
+  "search_speed": 150,
+  "clear_chance": 0.8,
+  "give_up_uncertainty": 0.7,
+  "give_up_after": 60,
+  "least_duration": 12,
+  // A lost opponent without a search: seconds of running the places around it cover (doubled each time they are up),
+  // seconds between 2 looks at them, and the chance that 1 look finds somebody who is there.
+  "reach_time": 6,
+  "look_interval": 0.5,
+  "look_chance": 0.5,
+  // Degrees off the view direction in which a soldier looks for somebody.
+  "look_angle": 60,
+  "reveal_step": 32
+ },
+ "observations": {
+  "keep": 300,
+  "heard_error_share": 0.15,
+  "interval": 1,
+  "kill_within": 3,
+  "rows": {
+   "shot": { "seen_within": 5000, "heard_within": 5000, "remark_chance": 0, "remark_cooldown": 0, "effect": "shot" },
+   "reload": { "seen_within": 800, "heard_within": 300, "remark_chance": 0.5, "remark_cooldown": 12, "effect": "reload", "move": "reload" },
+   "hurt": { "seen_within": 2000, "heard_within": 0, "remark_chance": 0.35, "remark_cooldown": 12, "effect": "hit" },
+   "fast_movement": { "seen_within": 3000, "heard_within": 0, "remark_chance": 0.4, "remark_cooldown": 30 },
+   "slide": { "seen_within": 1500, "heard_within": 0, "remark_chance": 0.1, "remark_cooldown": 45, "habit": "movement" },
+   "sprint": { "seen_within": 2000, "heard_within": 0, "remark_chance": 0, "remark_cooldown": 0, "habit": "movement" },
+   "kill": { "seen_within": 3000, "heard_within": 1000, "remark_chance": 0.8, "remark_cooldown": 8, "effect": "kill" },
+   "damage_dealt": { "seen_within": 5000, "heard_within": 5000, "remark_chance": 0.2, "remark_cooldown": 15, "effect": "dealt" },
+   "weapon_switch": { "seen_within": 800, "heard_within": 0, "remark_chance": 0.2, "remark_cooldown": 30 },
+   "cloak": { "seen_within": 1500, "heard_within": 0, "remark_chance": 0.9, "remark_cooldown": 15, "trait": "concealment", "effect": "ability", "move": "ability" },
+   "phase": { "seen_within": 1500, "heard_within": 0, "remark_chance": 0.9, "remark_cooldown": 15, "trait": "concealment", "effect": "ability", "move": "ability" },
+   "ability_area": { "seen_within": 3000, "heard_within": 1500, "remark_chance": 0.9, "remark_cooldown": 10, "habit": "ability", "trait": "area_effect", "effect": "ability", "move": "ability" },
+   "ability_smoke": { "seen_within": 3000, "heard_within": 800, "remark_chance": 0.9, "remark_cooldown": 10, "habit": "ability", "trait": "concealment", "effect": "ability", "move": "ability" },
+   "ability_displacement": { "seen_within": 2000, "heard_within": 0, "remark_chance": 0.7, "remark_cooldown": 15, "habit": "ability", "trait": "movement", "effect": "ability", "move": "ability" },
+   "cover_high": { "seen_within": 2000, "heard_within": 0, "remark_chance": 0.2, "remark_cooldown": 20, "habit": "cover" },
+   "cover_low": { "seen_within": 2000, "heard_within": 0, "remark_chance": 0.2, "remark_cooldown": 20, "habit": "cover" },
+   "peek_left": { "seen_within": 2000, "heard_within": 0, "remark_chance": 0.2, "remark_cooldown": 20, "habit": "peek", "move": "peek" },
+   "peek_right": { "seen_within": 2000, "heard_within": 0, "remark_chance": 0.2, "remark_cooldown": 20, "habit": "peek", "move": "peek" },
+   "heal": { "seen_within": 1200, "heard_within": 250, "remark_chance": 0.6, "remark_cooldown": 15, "effect": "heal", "move": "heal" },
+   "heal_stop": { "seen_within": 1200, "heard_within": 0, "remark_chance": 0, "remark_cooldown": 0, "effect": "heal_stop" },
+   "shield": { "seen_within": 2000, "heard_within": 0, "remark_chance": 0, "remark_cooldown": 0, "effect": "shield" },
+   "shield_break": { "seen_within": 2000, "heard_within": 1000, "remark_chance": 0.8, "remark_cooldown": 8 },
+   "grenade": { "seen_within": 1500, "heard_within": 0, "remark_chance": 0.7, "remark_cooldown": 8 },
+   "ability_tactical": { "seen_within": 2000, "heard_within": 600, "remark_chance": 0.4, "remark_cooldown": 15, "habit": "ability", "effect": "ability", "move": "ability" },
+   "ultimate": { "seen_within": 3000, "heard_within": 2000, "remark_chance": 1, "remark_cooldown": 15, "habit": "ability", "effect": "ability", "move": "ability" },
+   "absorbed_damage": { "seen_within": 2000, "heard_within": 0, "remark_chance": 0.4, "remark_cooldown": 30, "trait": "absorbed_damage" },
+   "heavy_weapon": { "seen_within": 800, "heard_within": 0, "remark_chance": 0.5, "remark_cooldown": 30, "trait": "weapon" },
+   "titan_size": { "seen_within": 5000, "heard_within": 0, "remark_chance": 1, "remark_cooldown": 30, "trait": "titan_size" }
+  }
+ },
+ "resources": {
+  // Times and magazine come from the game's data of the weapon that was seen. These 3 stand in while nobody could tell it.
+  "reload_time": 2.5,
+  "magazine_shots": 30,
+  "heal_time": 5,
+  "hit_share": 0.15,
+  "hurt_half_life": 10,
+  "ability_time": 25,
+  "confidence_half_life": 15,
+  "shield_known_for": 20,
+  "shield_recovery": 25,
+  // Distances in game units at which the weapon can be told by sight and by its shot.
+  "weapon_seen_within": 1500,
+  "weapon_heard_within": 3000,
+  "weapon_heard_confidence": 0.6,
+  "weapon_half_life": 30,
+  // Distance between 2 points at which the damage of a weapon somebody saw is worked out.
+  "curve_step": 250,
+  // A count of shots can be off by all of it at this distance, and by this share more for each other one who shoots.
+  "miscount_distance": 5000,
+  "miscount_per_shooter": 0.15,
+  "shooting_window": 1,
+  // Shares of the full health of the soldier who watches: 1 shot that makes a weapon heavy, and damage taken within the
+  // window without going down.
+  "heavy_share": 0.5,
+  "absorb_share": 1.5,
+  "absorb_window": 6,
+  // Eye height compared with that of the soldier who watches.
+  "titan_eye_factor": 2,
+  "displaced_within": 1.5
+ },
+ "awareness": {
+  "half_life": 6,
+  "seen_gain": 0.5,
+  "heard_gain": 0.2,
+  "view_angle": 35,
+  "look_interval": 1,
+  "pre_aim_below": 0.2,
+  "unaware_below": 0.15,
+  // A look counts in full up to this distance, further off by the size of the soldier in its view.
+  "full_distance": 800,
+  "still_share": 0.5,
+  "still_speed": 40
+ },
+ "habits": {
+  "half_life": 120,
+  "least": 3
+ },
+ "threat": {
+  "kills_for_full": 4,
+  "kill_weight": 0.6,
+  "fast_factor": 1.3,
+  "climb_speed": 250,
+  "movement_trait": "movement",
+  "spot_threshold": 0.5,
+  "respot_after": 20,
+  "traits": {
+   "movement": 0.6,
+   "absorbed_damage": 0.5,
+   "weapon": 0.4,
+   "area_effect": 0.4,
+   "concealment": 0.4,
+   "titan_size": 1
+  },
+  "classes": [
+   { "name": "pilot", "at": 0.5 },
+   { "name": "titan", "at": 0.95 }
+  ]
+ },
+ // What a player does after what he did last. `doubt` is the number of moves that weigh as much as knowing nothing.
+ "prediction": {
+  "half_life": 180,
+  "doubt": 3,
+  "interval": 2,
+  "hold_speed": 60,
+  "toward_angle": 45
+ },
+ // How plans did against a player, 0 to 1. A plan starts at start_reward; the rewards and costs are added to that.
+ // 0.5 says nothing for or against it. Below, a plan that got nowhere is chosen less from then on.
+ "tactics": {
+  "prior": 2,
+  "half_life": 900,
+  "weight_min": 0.6,
+  "weight_max": 1.5,
+  "start_reward": 0.5,
+  "done_reward": 0.25,
+  "hit_reward": 0.05,
+  "loss_cost": 0.35
+ },
+ // Keeps a fight between 2 balances, -1 the player only loses to 1 the player only wins. Off unless it is switched on.
+ "challenge": {
+  "enabled": false,
+  "low": -0.2,
+  "high": 0.3,
+  "prior": 6,
+  "half_life": 90,
+  "loss_weight": 4
+ },
+ // Keeps what was learned of a player from level to level in this file of the game folder. Only a hash names him.
+ "persistence": {
+  "enabled": false,
+  "file": "npc_intellect_players.json"
+ },
+ // Share of the full priority of a soldier's work, by alert level. Falls off beyond close_distance down to far_share.
+ "relevance": {
+  "relaxed": 0.1,
+  "suspicious": 0.5,
+  "combat": 1,
+  "close_distance": 1500,
+  "far_share": 0.3
+ },
+ // What a danger of the world module says about who made it: kind of danger to the row of observations.
+ "dangers": {
+  "favour": 3,
+  "favour_for": 10,
+  "observed": {
+   "smoke": "ability_smoke",
+   "ability_area": "ability_area",
+   "fire": "ability_area",
+   "gas": "ability_area",
+   "grenade": "grenade"
+  }
+ }
+}

@@ -1,0 +1,476 @@
+#include "clips_core.hpp"
+
+#include <algorithm>
+#include <cctype>
+#include <cmath>
+#include <utility>
+
+#include "number_fields.hpp"
+
+namespace npci
+{
+namespace
+{
+constexpr double kDegrees = 57.295779513082321;
+
+bool same_name(std::string_view a, std::string_view b)
+{
+    return a.size() == b.size() && std::equal(a.begin(), a.end(), b.begin(), [](char x, char y) {
+               return std::tolower(static_cast<unsigned char>(x)) == std::tolower(static_cast<unsigned char>(y));
+           });
+}
+
+double turn_between(double from, double to)
+{
+    return std::remainder(to - from, 360.0);
+}
+
+double heading_of(const Vec3& from, const Vec3& to)
+{
+    return std::atan2(static_cast<double>(to.y - from.y), static_cast<double>(to.x - from.x)) * kDegrees;
+}
+
+bool read_clip(const Json& object, const std::string& where, Clip& out, Problems& problems)
+{
+    if (!text(object, "name", out.name) || out.name.empty() || !text(object, "rig", out.rig))
+    {
+        problems.push_back(where + ": \"name\" or \"rig\" is missing");
+        return false;
+    }
+    out.uses = texts(object, "uses");
+    flag(object, "crouched", out.crouched);
+    flag(object, "loop", out.loop);
+    flag(object, "aims", out.aims);
+    if (out.uses.empty())
+    {
+        problems.push_back(where + ": \"uses\" is missing");
+        return false;
+    }
+    return read_numbers(object,
+                        {{"seconds", &out.seconds, NumberRule::above_zero},
+                         {"muzzle_low", &out.muzzle_low, NumberRule::any},
+                         {"muzzle_high", &out.muzzle_high, NumberRule::any},
+                         {"hip", &out.hip, NumberRule::any},
+                         {"head", &out.head, NumberRule::any},
+                         {"speed", &out.speed},
+                         {"turn", &out.turn, NumberRule::any},
+                         {"forward", &out.forward, NumberRule::any},
+                         {"left", &out.left, NumberRule::any}},
+                        {"name", "rig", "uses", "crouched", "loop", "aims"}, where, problems);
+}
+
+bool wanted_text(const Json& object, const char* name, std::string& out, Problems& problems)
+{
+    if (text(object, name, out) && !out.empty())
+        return true;
+    problems.push_back(std::string("actuation: \"") + name + "\" is missing");
+    return false;
+}
+} // namespace
+
+bool Clip::has_use(std::string_view use) const
+{
+    return std::find(uses.begin(), uses.end(), use) != uses.end();
+}
+
+bool read_clip_settings(std::string_view text_in, ClipSettings& out, Problems& problems)
+{
+    rapidjson::Document document;
+    if (!open_settings(text_in, "npc-intellect-patrol-animation-v1", document, problems))
+        return false;
+    ClipSettings read;
+    bool good = read_numbers(document,
+                             {{"seconds_tolerance", &read.seconds_tolerance, NumberRule::above_zero},
+                              {"lowered_below", &read.lowered_below, NumberRule::any},
+                              {"still_speed", &read.still_speed},
+                              {"speed_weight", &read.speed_weight},
+                              {"relaxed_low", &read.relaxed_low, NumberRule::any},
+                              {"relaxed_high", &read.relaxed_high, NumberRule::any},
+                              {"turn_least", &read.turn_least},
+                              {"turn_tolerance", &read.turn_tolerance},
+                              {"corner_near", &read.corner_near},
+                              {"corner_far_share", &read.corner_far_share, NumberRule::above_zero},
+                              {"corner_height", &read.corner_height, NumberRule::above_zero},
+                              {"turn_timeout", &read.turn_timeout, NumberRule::above_zero}},
+                             {"format", "about", "measured", "clips"}, "patrol-animation", problems);
+    const Json* const clips = member(document, "clips");
+    if (!clips || !clips->IsArray())
+    {
+        problems.push_back("patrol-animation: \"clips\" is missing");
+        return false;
+    }
+    for (rapidjson::SizeType i = 0; i < clips->Size(); ++i)
+    {
+        Clip clip;
+        if (read_clip((*clips)[i], "clip " + std::to_string(i + 1), clip, problems))
+            read.clips.push_back(std::move(clip));
+        else
+            good = false;
+    }
+    if (good)
+        out = std::move(read);
+    return good;
+}
+
+std::string_view plain_clip_name(std::string_view name)
+{
+    const std::size_t folder = name.find_last_of("\\/");
+    if (folder != name.npos)
+        name.remove_prefix(folder + 1);
+    constexpr std::string_view ending = ".rseq";
+    if (name.size() > ending.size() && same_name(name.substr(name.size() - ending.size()), ending))
+        name.remove_suffix(ending.size());
+    return name;
+}
+
+void ModelClips::build(const ClipSettings& settings, const std::vector<ModelSequence>& model)
+{
+    clips_.clear();
+    refused_.clear();
+    std::multimap<std::string, const ModelSequence*> by_name;
+    const auto lower = [](std::string_view in) {
+        std::string made(in);
+        for (char& letter : made)
+            letter = static_cast<char>(std::tolower(static_cast<unsigned char>(letter)));
+        return made;
+    };
+    for (const ModelSequence& sequence : model)
+        by_name.emplace(lower(plain_clip_name(sequence.name)), &sequence);
+    for (const Clip& clip : settings.clips)
+    {
+        const auto range = by_name.equal_range(lower(clip.name));
+        if (range.first == range.second)
+            continue;
+        const ModelSequence* found = nullptr;
+        for (auto at = range.first; at != range.second && !found; ++at)
+            if (std::abs(at->second->seconds - clip.seconds) <= settings.seconds_tolerance)
+                found = at->second;
+        if (found)
+            clips_.push_back({&clip, found->name, found->index});
+        else
+            refused_.push_back(clip.name);
+    }
+}
+
+bool ModelClips::can(std::string_view use) const
+{
+    return std::any_of(clips_.begin(), clips_.end(), [&](const ModelClip& at) { return at.clip->has_use(use); });
+}
+
+const ModelClip* ModelClips::by_sequence(int sequence) const
+{
+    for (const ModelClip& at : clips_)
+        if (at.sequence == sequence)
+            return &at;
+    return nullptr;
+}
+
+const ModelClip* ModelClips::choose(const ClipWish& wish, const ClipSettings& settings) const
+{
+    const bool still = wish.speed < settings.still_speed;
+    const auto same_movement = [&](const Clip& clip) {
+        return clip.crouched == wish.crouched && (clip.speed < settings.still_speed) == still;
+    };
+    const ModelClip* best = nullptr;
+    double best_cost = 0;
+    for (const ModelClip& at : clips_)
+    {
+        const Clip& clip = *at.clip;
+        if (!clip.has_use(wish.use))
+            continue;
+        double cost = 0;
+        if (wish.use == "lowered")
+        {
+            // A clip with an aim layer would point the weapon at the target again.
+            if (!same_movement(clip) || !clip.loop || clip.aims || clip.muzzle_high > settings.lowered_below)
+                continue;
+            // Compared with how the same model stands or moves when it aims.
+            double nearest = -1;
+            for (const ModelClip& other : clips_)
+                if (other.clip->has_use("aimed") && same_movement(*other.clip))
+                {
+                    const double away =
+                        std::hypot(clip.hip - other.clip->hip, clip.head - other.clip->head);
+                    nearest = nearest < 0 ? away : std::min(nearest, away);
+                }
+            cost = std::max(0.0, nearest) +
+                   (still ? 0.0 : settings.speed_weight * std::abs(clip.speed - wish.speed));
+        }
+        else if (wish.use == "relaxed_walk")
+        {
+            if (!clip.loop || clip.aims || clip.muzzle_low < settings.relaxed_low ||
+                clip.muzzle_high > settings.relaxed_high)
+                continue;
+            cost = settings.speed_weight * std::abs(clip.speed - wish.speed);
+        }
+        else if (clip.crouched != wish.crouched)
+            continue;
+        if (!best || cost < best_cost)
+        {
+            best = &at;
+            best_cost = cost;
+        }
+    }
+    return best;
+}
+
+const ModelClip* ModelClips::choose_turn(std::string_view use, double degrees, const ClipSettings& settings) const
+{
+    const ModelClip* best = nullptr;
+    double best_miss = settings.turn_tolerance;
+    for (const ModelClip& at : clips_)
+    {
+        if (!at.clip->has_use(use))
+            continue;
+        const double miss = std::abs(turn_between(at.clip->turn, degrees));
+        if (miss <= best_miss && (!best || miss < best_miss))
+        {
+            best = &at;
+            best_miss = miss;
+        }
+    }
+    return best;
+}
+
+CornerTurn::Output CornerTurn::step(const Input& input, const ModelClips& clips, const ClipSettings& settings)
+{
+    Output out;
+    if (!input.relaxed || (phase_ != Phase::walking && input.now < began_))
+    {
+        // The first suspicion ends it at once.
+        out.stop = phase_ != Phase::walking && input.playing;
+        *this = CornerTurn();
+        return out;
+    }
+    const auto start = [&](Phase phase, const ModelClip& clip, double yaw) {
+        phase_ = phase;
+        began_ = input.now;
+        until_ = input.now + clip.clip->seconds + settings.turn_timeout;
+        out.play = &clip;
+        out.yaw = yaw;
+    };
+    if (phase_ != Phase::walking)
+    {
+        if (input.now > until_)
+        {
+            out.stop = input.playing;
+            phase_ = Phase::walking;
+            return out;
+        }
+        if (input.playing || input.now <= began_)
+            return out;
+        if (phase_ == Phase::stopping)
+        {
+            // The stop clip already made the turn, so the start goes straight on.
+            if (const ModelClip* const go = clips.choose_turn("turn_start", 0, settings))
+            {
+                start(Phase::starting, *go, input.heading);
+                return out;
+            }
+        }
+        phase_ = Phase::walking;
+        return out;
+    }
+    if (input.corner_id != done_)
+    {
+        // On its way to the outgoing corner the route is the game's own again.
+        if (outgoing_ != kNoHandle && input.corner_id == outgoing_)
+        {
+            outgoing_ = kNoHandle;
+            done_ = kNoHandle;
+        }
+    }
+    if (input.corner_id == kNoHandle || input.next_id == kNoHandle || input.corner_id == done_)
+        return out;
+    const double leaving = heading_of(input.corner, input.next);
+    const double turn = turn_between(input.heading, leaving);
+    if (std::abs(turn) < settings.turn_least)
+        return out;
+    const ModelClip* const stop = clips.choose_turn("turn_stop", turn, settings);
+    if (!stop)
+        return out;
+    const double away = distance_2d(input.at, input.corner);
+    const double covers = std::hypot(stop->clip->forward, stop->clip->left) * settings.corner_far_share;
+    if (away < settings.corner_near || away > covers ||
+        std::abs(input.at.z - input.corner.z) > settings.corner_height)
+        return out;
+    done_ = input.corner_id;
+    outgoing_ = input.next_id;
+    start(Phase::stopping, *stop, turn_between(stop->clip->turn, leaving));
+    return out;
+}
+
+bool may_salute(const SaluteFacts& facts, const SaluteSettings& settings)
+{
+    return facts.relaxed && !facts.threatened && facts.signals && facts.has_clip && facts.same_team &&
+           facts.distance <= settings.distance && std::abs(facts.off_facing) <= settings.facing_degrees;
+}
+
+bool SaluteMemory::step(double now, Handle soldier, std::uint64_t squad, Handle player, bool may, Random& random,
+                        const SaluteSettings& settings)
+{
+    Row& row = rows_[soldier];
+    if (!may || player == kNoHandle)
+    {
+        row.player = kNoHandle;
+        return false;
+    }
+    if (row.player != player)
+    {
+        row.player = player;
+        row.at = now + random.range(settings.notice_min_s, settings.notice_max_s);
+        row.decided = now < row.next || !random.chance(settings.chance);
+        return false;
+    }
+    if (row.decided || now < row.at)
+        return false;
+    row.decided = true;
+    if (squad != 0)
+    {
+        double& next = squads_[squad];
+        if (now < next)
+            return false;
+        next = now + settings.squad_pause_s;
+    }
+    row.next = now + settings.soldier_pause_s;
+    return true;
+}
+
+void SaluteMemory::forget(Handle soldier)
+{
+    rows_.erase(soldier);
+}
+
+void SaluteMemory::clear()
+{
+    rows_.clear();
+    squads_.clear();
+}
+
+double SaluteMemory::next(Handle soldier) const
+{
+    const auto at = rows_.find(soldier);
+    return at == rows_.end() ? 0 : at->second.next;
+}
+
+Handle SaluteMemory::greeting(Handle soldier) const
+{
+    const auto at = rows_.find(soldier);
+    return at == rows_.end() ? kNoHandle : at->second.player;
+}
+
+void SaluteMemory::set_next(Handle soldier, double at)
+{
+    Row& row = rows_[soldier];
+    row.next = at;
+    row.player = kNoHandle; // the meeting is judged again
+}
+
+bool read_actuation_settings(std::string_view text_in, ActuationSettings& out, Problems& problems)
+{
+    rapidjson::Document document;
+    if (!open_settings(text_in, "npc-intellect-actuation-v1", document, problems))
+        return false;
+    ActuationSettings read;
+    bool good = read_numbers(document,
+                             {{"leg_retry_s", &read.leg_retry_s, NumberRule::above_zero},
+                              {"leg_give_up_s", &read.leg_give_up_s, NumberRule::above_zero},
+                              {"arrive_height", &read.arrive_height, NumberRule::above_zero},
+                              {"moving_speed", &read.moving_speed, NumberRule::above_zero},
+                              {"lane_step_s", &read.lane_step_s},
+                              {"lane_active_s", &read.lane_active_s, NumberRule::above_zero},
+                              {"clip_blend_s", &read.clip_blend_s},
+                              {"turn_degrees", &read.turn_degrees, NumberRule::above_zero},
+                              {"turn_retry_s", &read.turn_retry_s, NumberRule::above_zero},
+                              {"look_importance", &read.look_importance, NumberRule::share},
+                              {"look_ramp_s", &read.look_ramp_s},
+                              {"part_every_s", &read.part_every_s},
+                              {"ray_step", &read.ray_step, NumberRule::above_zero}},
+                             {"format", "about", "leg_fallback", "leg_fallback_combat", "leg_condition",
+                              "salute_condition", "grenade_schedule", "melee_schedule", "long_bursts", "aim_model",
+                              "patrol_turns", "salute", "captain", "turn_schedule"},
+                             "actuation", problems);
+    good = wanted_text(document, "leg_fallback", read.leg_fallback, problems) && good;
+    good = wanted_text(document, "leg_fallback_combat", read.leg_fallback_combat, problems) && good;
+    good = wanted_text(document, "leg_condition", read.leg_condition, problems) && good;
+    good = wanted_text(document, "salute_condition", read.salute_condition, problems) && good;
+    good = wanted_text(document, "grenade_schedule", read.grenade_schedule, problems) && good;
+    good = wanted_text(document, "melee_schedule", read.melee_schedule, problems) && good;
+    good = wanted_text(document, "turn_schedule", read.turn_schedule, problems) && good;
+    flag(document, "long_bursts", read.long_bursts);
+    flag(document, "aim_model", read.aim_model);
+    flag(document, "patrol_turns", read.patrol_turns);
+    const Json* const salute = member(document, "salute");
+    if (!salute)
+    {
+        problems.push_back("actuation: \"salute\" is missing");
+        return false;
+    }
+    good = read_numbers(*salute,
+                        {{"distance", &read.salute.distance, NumberRule::above_zero},
+                         {"facing_degrees", &read.salute.facing_degrees, NumberRule::above_zero},
+                         {"chance", &read.salute.chance, NumberRule::share},
+                         {"soldier_pause_s", &read.salute.soldier_pause_s},
+                         {"squad_pause_s", &read.salute.squad_pause_s},
+                         {"notice_min_s", &read.salute.notice_min_s, NumberRule::above_zero},
+                         {"notice_max_s", &read.salute.notice_max_s, NumberRule::above_zero}},
+                        {"about"}, "salute", problems) &&
+           good;
+    const Json* const captain = member(document, "captain");
+    if (!captain)
+    {
+        problems.push_back("actuation: \"captain\" is missing");
+        return false;
+    }
+    report_unknown_keys(*captain, {"about", "row", "health", "shield", "weapon", "ai_settings"}, "captain",
+                        problems);
+    good = wanted_text(*captain, "row", read.captain.row, problems) && good;
+    good = wanted_text(*captain, "health", read.captain.health, problems) && good;
+    good = wanted_text(*captain, "shield", read.captain.shield, problems) && good;
+    good = wanted_text(*captain, "weapon", read.captain.weapon, problems) && good;
+    good = wanted_text(*captain, "ai_settings", read.captain.ai_settings, problems) && good;
+    if (good)
+        out = std::move(read);
+    return good;
+}
+
+const CaptainValue* CaptainRecord::find(std::string_view name) const
+{
+    const auto at = values.find(name);
+    return at == values.end() ? nullptr : &at->second;
+}
+
+bool read_captain_record(std::string_view text_in, CaptainRecord& out, Problems& problems)
+{
+    rapidjson::Document document;
+    if (!open_settings(text_in, "npc-intellect-captain-v1", document, problems))
+        return false;
+    report_unknown_keys(document, {"format", "about", "values"}, "captain", problems);
+    const Json* const values = member(document, "values");
+    if (!values || !values->IsObject())
+    {
+        problems.push_back("captain: \"values\" is missing");
+        return false;
+    }
+    CaptainRecord read;
+    bool good = true;
+    for (const auto& entry : json_members(*values))
+    {
+        const std::string name(entry.name.GetString(), entry.name.GetStringLength());
+        CaptainValue value;
+        const bool has = real(entry.value, "value", value.value) || text(entry.value, "value", value.words);
+        text(entry.value, "block", value.block);
+        report_unknown_keys(entry.value, {"value", "file", "key", "block"}, "captain " + name, problems);
+        if (!has || !text(entry.value, "file", value.file) || !text(entry.value, "key", value.key))
+        {
+            problems.push_back("captain: \"" + name + "\" has no value, no file or no key");
+            good = false;
+            continue;
+        }
+        read.values.emplace(name, std::move(value));
+    }
+    if (good)
+        out = std::move(read);
+    return good;
+}
+} // namespace npci

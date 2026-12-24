@@ -1,0 +1,2282 @@
+{
+ "format": "npc-intellect-bindings-v1",
+ "builds": [
+  {
+   "id": "r5apex Season 3 listen server",
+   "time_date_stamp": "0x5dba2a2f",
+   "size_of_image": "0x2a5a2000",
+   "notes": {
+    "source": "Addresses and prologue bytes were read from r5apex.exe on disk; offsets from decompiles, The Book and the shipped patrol plugin. See research/npc-intellect-20261223/build-handoff.md.",
+    "unconfirmed": "flag.frozen (0x20) is named in 2 research notes and was not found in code. squad.* comes from The Book and has no user yet.",
+    "names": "conditions and schedules are the game's own registration order (S3 compendium data/ai/tables)."
+   },
+   "sizes": {
+    "npc": "0x6650",
+    "waypoint": "0x38",
+    "selector_entry": "0x20",
+    "schedule": "0xb8",
+    "entity_entry": "0x30",
+    "sound": "0x28",
+    "ai_settings": "0x1e10",
+    "client_entity_entry": "0x20",
+    "nav_tile": "0x80",
+    "nav_polygon": "0x34",
+    "nav_link": "0x10",
+    "hull": "0x40",
+    "trace": "0x180",
+    "ray": "0x70",
+    "danger_area": "0x20",
+    "server_map_name": "0x40",
+    "hint_data": "0x50",
+    "weapon_info_row": "0x18"
+   },
+   "sites": {
+    "gather_conditions": {
+     "rva": "0xef3130",
+     "bytes": "40 57 48 83 ec 20 48 8b f9 48 8b 89 08 5a 00 00"
+    },
+    "npc_destructor": {
+     "rva": "0xeb8230",
+     "bytes": "48 89 5c 24 08 48 89 74 24 10 57 48 83 ec 20 80 b9 77 59 00 00 00"
+    },
+    "selector_registrar": {
+     "rva": "0xef5d90",
+     "bytes": "48 89 5c 24 18 48 89 74 24 20 55 57 41 56 48 8b ec 48 83 ec 30 45 33 f6"
+    },
+    "run_schedule_selector": {
+     "rva": "0xef2e60",
+     "bytes": "48 89 5c 24 08 57 48 83 ec 20 8b 05 a8 89 83 00 48 8b da 48 8b f9"
+    },
+    "get_new_schedule": {
+     "rva": "0xede090",
+     "bytes": "40 53 48 83 ec 30 8b 81 6c 5a 00 00 48 8b d9 83 e8 04 c6 81 30 5a 00 00"
+    },
+    "is_interruptable": {
+     "rva": "0xed66e0",
+     "bytes": "80 b9 4e 5a 00 00 00 75 03 32 c0 c3 48 8b 91 28 5c 00 00 48 8b 42 40 83"
+    },
+    "set_schedule_by_id": {
+     "rva": "0xec76e0",
+     "bytes": "40 53 48 83 ec 20 48 8b 01 48 8b d9 ff 90 80 0c 00 00 48 63 d0 48 8d 05"
+    },
+    "patrol_ground_dispatch": {
+     "rva": "0xf14dc0",
+     "bytes": "40 53 48 81 ec 40 01 00 00 48 8b d9"
+    },
+    "patrol_ground_motor": {
+     "rva": "0xeed2a0",
+     "bytes": "40 55 56 41 55 41 56 41 57 48 8d ac 24 f0 f8 ff ff"
+    },
+    "advance_waypoint": {
+     "rva": "0xf15820",
+     "bytes": "48 89 5c 24 10 48 89 6c 24 18 48 89 74 24 20 57"
+    },
+    "get_portal_points": {
+     "rva": "0xf4bf20",
+     "bytes": "48 89 5c 24 08 4c 89 4c 24 20 55 56 57"
+    },
+    "find_straight_path": {
+     "rva": "0xf4a760",
+     "bytes": "4c 89 44 24 18 48 89 4c 24 08 55 53 56 57 41 54 41 55 41 57 48 8d ac 24",
+     "may_be_hooked": true
+    },
+    "closest_point_on_poly_boundary": {
+     "rva": "0xf47a90",
+     "bytes": "40 53 57 41 55 41 56 41 57 48 81 ec e0 00 00 00 4d 8b e9 4d 8b f8 85 d2",
+     "may_be_hooked": true
+    },
+    "get_poly_height": {
+     "rva": "0xf47ff0",
+     "bytes": "4c 89 4c 24 20 4c 89 44 24 18 53 56 57 41 56 48 81 ec 88 00 00 00 41 8b",
+     "may_be_hooked": true
+    },
+    "steering_straight_path_call": {
+     "rva": "0xeed7b2",
+     "bytes": "e8 a9 cf 05 00"
+    },
+    "steering_portal_call": {
+     "rva": "0xeeda46",
+     "bytes": "e8 d5 e4 05 00"
+    },
+    "think_pass": {
+     "rva": "0xd829a0",
+     "bytes": "88 4c 24 08 55 56 57 41 54 41 55 41 56 41 57 48"
+    },
+    "think_budget_read": {
+     "rva": "0xe8c684",
+     "bytes": "f2 0f 10 05 14 09 66 0c 66 0f 2f 05 9c f1 72 00"
+    },
+    "overlay_line": {
+     "rva": "0x2093e0",
+     "bytes": "40 53 48 83 ec 40 0f b6 84 24 88 00 00 00 45 8b d1 f3 0f 10 84 24 90 00",
+     "may_be_hooked": true
+    },
+    "update_enemy_memory": {
+     "rva": "0xe94180",
+     "bytes": "48 89 5c 24 18 56 57 41 54 41 55 41 57 48 83 ec"
+    },
+    "update_notice_delay": {
+     "rva": "0xca1bb0",
+     "bytes": "40 56 41 57 48 81 ec e8 00 00 00 48 8b 02 48 8b"
+    },
+    "get_assault_behavior": {
+     "rva": "0xd10580",
+     "bytes": "48 89 5c 24 08 48 89 6c 24 10 48 89 74 24 18 48"
+    },
+    "clear_assault_point": {
+     "rva": "0xee0170",
+     "bytes": "40 53 48 83 ec 20 48 8b d9 e8 32 01 00 00 4c 8b"
+    },
+    "assault_point_native": {
+     "rva": "0xebd7d0",
+     "bytes": "48 89 74 24 10 57 48 81 ec d0 01 00 00 48 8b f2"
+    },
+    "assault_goal_radius": {
+     "rva": "0xebe1a0",
+     "bytes": "40 53 48 83 ec 30 0f 29 74 24 20 48 8d 54 24 50"
+    },
+    "assault_fight_radius": {
+     "rva": "0xebe360",
+     "bytes": "40 53 48 83 ec 30 0f 29 74 24 20 48 8d 54 24 50"
+    },
+    "set_next_think": {
+     "rva": "0xb5cec0",
+     "bytes": "48 89 5c 24 10 48 89 74 24 18 57 48 83 ec 20 0f"
+    },
+    "sequence_seconds": {
+     "rva": "0xb47550",
+     "bytes": "48 89 5c 24 08 48 89 74 24 10 57 48 83 ec 20 48"
+    },
+    "sequence_name": {
+     "rva": "0xb4ccf0",
+     "bytes": "48 89 5c 24 08 57 48 83 ec 20 8b da 48 8b f9 83"
+    },
+    "weighted_sequence": {
+     "rva": "0xb4c6f0",
+     "bytes": "48 89 5c 24 08 48 89 6c 24 10 48 89 74 24 18 57"
+    },
+    "anim_stop": {
+     "rva": "0xb468c0",
+     "bytes": "40 53 48 83 ec 40 80 b9 c0 0d 00 00 00 48 8b d9"
+    },
+    "anim_play": {
+     "rva": "0xeb9cb0",
+     "bytes": "48 89 5c 24 08 57 48 83 ec 30 48 8b da 48 8b f9"
+    },
+    "scripted_play": {
+     "rva": "0xeb9ea0",
+     "bytes": "48 89 5c 24 08 57 48 83 ec 50 4d 8b d1 4d 8b d8"
+    },
+    "set_idle_anim": {
+     "rva": "0xec0000",
+     "bytes": "48 89 5c 24 08 57 48 83 ec 20 48 8b fa 48 8b d9"
+    },
+    "clear_idle_anim": {
+     "rva": "0xec0080",
+     "bytes": "83 b9 04 0d 00 00 02 c7 81 20 5b 00 00 ff ff ff"
+    },
+    "set_move_anim": {
+     "rva": "0xebff40",
+     "bytes": "48 89 5c 24 08 57 48 83 ec 20 48 8b fa 48 8b d9"
+    },
+    "clear_move_anim": {
+     "rva": "0xebffe0",
+     "bytes": "48 8b 81 28 5c 00 00 48 8b 48 40 c7 41 64 ff ff"
+    },
+    "update_shot_regulator": {
+     "rva": "0xe98e60",
+     "bytes": "40 53 48 83 ec 30 48 8b 01 48 8b d9 ff 90 58 0a"
+    },
+    "fire_weapon_from_event": {
+     "rva": "0xe9eb70",
+     "bytes": "48 8b c4 48 89 58 10 48 89 70 18 55 57 41 56 48"
+    },
+    "compute_shot_direction": {
+     "rva": "0xea2210",
+     "bytes": "48 89 5c 24 10 48 89 74 24 18 4c 89 4c 24 20 55"
+    },
+    "shoot_trajectory": {
+     "rva": "0xea36b0",
+     "bytes": "48 89 5c 24 08 48 89 6c 24 10 48 89 74 24 18 48"
+    },
+    "shot_precision": {
+     "rva": "0xea2ac0",
+     "bytes": "48 89 5c 24 10 57 48 83 ec 20 48 8b b9 d0 5c 00"
+    },
+    "parse_weapon_settings": {
+     "rva": "0xc75730",
+     "bytes": "48 89 6c 24 10 48 89 74 24 18 4c 89 4c 24 20 57"
+    },
+    "compute_modded_settings": {
+     "rva": "0xc76ce0",
+     "bytes": "48 89 5c 24 08 4c 89 44 24 18 55 56 57 41 54 41"
+    },
+    "key_values_find": {
+     "rva": "0x4744e0",
+     "bytes": "40 56 57 41 57 48 81 ec 30 01 00 00 45 0f b6 f8"
+    },
+    "move_start_activity": {
+     "rva": "0xec57a0",
+     "bytes": "80 b9 fd 63 00 00 00 48 8b d1 74 06 b8 43 01 00"
+    },
+    "resolve_patrol_corner": {
+     "rva": "0xeca420",
+     "bytes": "40 55 53 56 48 8b ec 48 83 ec 60 48 8b 81 28 5c"
+    },
+    "grenade_target": {
+     "rva": "0xea46a0",
+     "bytes": "48 89 74 24 10 57 48 83 ec 20 48 8b 01 48 8b f9"
+    },
+    "can_throw_grenade": {
+     "rva": "0xec8c30",
+     "bytes": "48 89 5c 24 08 57 48 83 ec 70 48 8b 05 27 8d 8f"
+    },
+    "script_set_enemy": {
+     "rva": "0xec0e90",
+     "bytes": "48 89 5c 24 08 57 48 83 ec 30 48 8b da 48 8b f9"
+    },
+    "set_npc_state": {
+     "rva": "0xe8f860",
+     "bytes": "48 89 5c 24 08 48 89 6c 24 10 48 89 74 24 18 57"
+    },
+    "set_health": {
+     "rva": "0xd06240",
+     "bytes": "48 89 5c 24 18 57 48 81 ec b0 00 00 00 8b da 48"
+    },
+    "set_max_health": {
+     "rva": "0xd06400",
+     "bytes": "48 89 5c 24 10 57 48 83 ec 20 8b da 48 8b f9 85"
+    },
+    "set_shield_health": {
+     "rva": "0xd0c0c0",
+     "bytes": "40 53 48 83 ec 20 44 8b c2 48 8b d9 3b 91 bc 0a"
+    },
+    "set_team": {
+     "rva": "0xcfc990",
+     "bytes": "48 83 ec 28 8d 42 02 83 f8 01 76 0e 48 8b 01 48"
+    },
+    "set_abs_velocity": {
+     "rva": "0xd01d90",
+     "bytes": "48 8b c4 48 89 58 10 48 89 68 18 48 89 70 20 57"
+    },
+    "set_abs_origin": {
+     "rva": "0xd01340",
+     "bytes": "48 8b c4 55 53 57 48 8d 68 a1 48 81 ec f0 00 00"
+    },
+    "set_abs_angles": {
+     "rva": "0xd018f0",
+     "bytes": "40 55 53 57 48 8d 6c 24 b9 48 81 ec 00 01 00 00"
+    },
+    "set_weapon_clip": {
+     "rva": "0x1013130",
+     "bytes": "48 83 ec 28 44 8b 81 c8 1a 00 00 4c 8b d9 45 85"
+    },
+    "sound_emit_on_entity": {
+     "rva": "0x1040420",
+     "bytes": "48 89 74 24 18 48 89 7c 24 20 55 48 8d 6c 24 a9"
+    },
+    "sound_emit_to_player": {
+     "rva": "0x103fd20",
+     "bytes": "48 89 5c 24 08 48 89 74 24 10 57 48 83 ec 20 49"
+    },
+    "sound_lookup": {
+     "rva": "0x103e210",
+     "bytes": "48 83 ec 08 44 0f b6 09 49 ba 25 23 22 84 e4 9c"
+    },
+    "npc_start_task": {
+     "rva": "0xecdef0",
+     "bytes": "4c 8b dc 55 53 56 41 56 49 8d ab a8 fe ff ff 48"
+    },
+    "player_eye_angles": {
+     "rva": "0xbe0a20",
+     "bytes": "40 53 48 83 ec 30 f2 0f 10 05 42 46 63 26 4c 8d"
+    },
+    "entity_script_instance": {
+     "rva": "0xb5eb70",
+     "bytes": "48 8b c4 56 41 56 48 81 ec 48 04 00 00 48 83 b9"
+    },
+    "client_entity_script_instance": {
+     "rva": "0x7d9330",
+     "bytes": "48 89 5c 24 10 56 48 83 ec 20 80 b9 90 00 00 00"
+    },
+    "script_find_function": {
+     "rva": "0x1055900",
+     "bytes": "48 89 5c 24 08 48 89 74 24 10 57 48 83 ec 50 48"
+    },
+    "script_variant_free": {
+     "rva": "0x1057590",
+     "bytes": "40 53 48 83 ec 20 66 83 7a 0e 23 48 8b da 75 1f"
+    },
+    "script_new_table": {
+     "rva": "0x1061fb0",
+     "bytes": "48 89 5c 24 08 57 48 83 ec 30 48 8b d9 48 c7 44 24 20 20",
+     "may_be_hooked": true
+    },
+    "script_new_array": {
+     "rva": "0x1062040",
+     "bytes": "48 89 5c 24 08 57 48 83 ec 30 48 8b d9 48 c7 44 24 20 40",
+     "may_be_hooked": true
+    },
+    "script_array_append": {
+     "rva": "0x10621f0",
+     "bytes": "40 53 48 83 ec 20 8b 41 78 48 8b d9 2b 41 54 83",
+     "may_be_hooked": true
+    },
+    "script_new_slot": {
+     "rva": "0x1064250",
+     "bytes": "40 53 48 83 ec 30 44 8b 49 78 48 8b d9 41 8b c1",
+     "may_be_hooked": true
+    },
+    "script_next": {
+     "rva": "0x1065d70",
+     "bytes": "48 89 5c 24 18 48 89 74 24 20 89 54 24 10 55 57"
+    },
+    "script_keep_object": {
+     "rva": "0x10595e0",
+     "bytes": "40 53 48 83 ec 30 f7 02 00 00 00 08 48 8b da 74"
+    },
+    "entity_key_value_as_string": {
+     "rva": "0xb5c210",
+     "bytes": "48 89 5c 24 08 57 48 83 ec 20 45 33 c0 48 8b f9"
+    },
+    "ui_vm_frame": {
+     "rva": "0x7a0cf0",
+     "bytes": "48 83 ec 48 80 3d 6c 45 c7 0c 00 75 05 e8 ae fb ff ff 48 83 3d e6 44 c7"
+    },
+    "trace_ray_filtered": {
+     "rva": "0x2214f0",
+     "bytes": "40 53 48 81 ec 40 01 00 00 48 8b d9 c7 44 24 28"
+    },
+    "ray_init": {
+     "rva": "0x229510",
+     "bytes": "f3 41 0f 10 00 45 33 db f3 0f 5c 02 0f 57 ed f3"
+    },
+    "find_shooting_cover_hint": {
+     "rva": "0xecc2a0",
+     "bytes": "4c 89 4c 24 20 55 53 57 41 54 41 55 48 8d ac 24"
+    },
+    "create_hint": {
+     "rva": "0xefbe70",
+     "bytes": "48 89 5c 24 08 48 89 6c 24 10 48 89 74 24 18 48"
+    },
+    "find_path": {
+     "rva": "0xf49530",
+     "bytes": "44 89 44 24 18 56 57 41 56 41 57 48 81 ec a8 00",
+     "may_be_hooked": true
+    },
+    "build_route_find_path_call": {
+     "rva": "0xf30469",
+     "bytes": "e8 c2 90 01 00"
+    },
+    "add_to_squad": {
+     "rva": "0xca3f70",
+     "bytes": "48 85 d2 0f 84 4a 01 00 00 48 89 5c 24 08 57 48"
+    },
+    "find_create_squad": {
+     "rva": "0xe85c60",
+     "bytes": "48 89 5c 24 08 48 89 74 24 10 57 48 83 ec 20 48"
+    },
+    "find_weapon_info": {
+     "rva": "0xc72f60",
+     "bytes": "48 89 5c 24 08 48 89 6c 24 10 48 89 74 24 18 57 48 83 ec 30 48 85 c9 74 7e 0f b7 1d"
+    },
+    "npc_give_weapon": {
+     "rva": "0xe93910",
+     "bytes": "48 89 5c 24 08 57 48 83 ec 20 48 83 b9 d8 0f 00 00 00 48 8b fa 48 8b d9 75 21"
+    },
+    "set_active_weapon_by_name": {
+     "rva": "0xcdeec0",
+     "bytes": "48 89 5c 24 08 57 48 83 ec 20 8b da 48 8b f9 83 fa 03 72 16 48 8d 0d"
+    },
+    "script_raw_get": {
+     "rva": "0x1064ca0",
+     "bytes": "40 53 48 83 ec 30 48 8b d9 8b 49 78 4c 8b 83 88"
+    },
+    "sound_stop_on_entity": {
+     "rva": "0x1041ee0",
+     "bytes": "48 89 5c 24 10 56 48 81 ec 80 00 00 00 48 8b f2"
+    },
+    "add_look_target": {
+     "rva": "0xe84630",
+     "bytes": "48 81 c1 d0 66 00 00 e9 c4 af 07 00 cc cc cc cc"
+    },
+    "set_ideal_yaw": {
+     "rva": "0xf04f60",
+     "bytes": "40 53 48 83 ec 20 48 8b d9 48 8b 49 08 48 8b 01"
+    },
+    "set_ai_settings": {
+     "rva": "0xe97ca0",
+     "bytes": "48 89 5c 24 08 57 48 83 ec 20 48 8b d9 48 8b fa"
+    },
+    "find_ai_settings": {
+     "rva": "0xf82f80",
+     "bytes": "48 89 5c 24 08 48 89 74 24 10 48 89 7c 24 18 8b"
+    }
+   },
+   "globals": {
+    "globals_pointer": "0xd4ec368",
+    "entity_list": "0x241f1a8",
+    "schedule_table": "0x25c4ef30",
+    "think_seconds": "0xd4ecfa0",
+    "think_limit": "0x15bb830",
+    "debug_overlay": "0xd4ecc50",
+    "sounds_pointer": "0xd4ecc58",
+    "ai_list": "0x257894a8",
+    "ai_settings": "0x25e4b850",
+    "server_script_vm": "0xd4ea680",
+    "client_script_vm": "0xd4d9700",
+    "ui_script_vm": "0xd4151f0",
+    "client_entity_list": "0x1f33f58",
+    "engine_trace_server": "0xd4ec380",
+    "navmesh_array": "0xd4ecf00",
+    "hull_table": "0x27c2860",
+    "danger_areas_normal": "0x25c54d70",
+    "server_map_name": "0x2073ae15",
+    "ai_class_names": "0x131fe60",
+    "weapon_info_table": "0x2391238"
+   },
+   "fields": {
+    "entity": {
+     "handle": [
+      "0x8",
+      4
+     ],
+     "origin": [
+      "0x450",
+      12
+     ],
+     "team": [
+      "0x594",
+      4
+     ],
+     "angles": [
+      "0x45c",
+      12
+     ],
+     "health": [
+      "0x48c",
+      4
+     ],
+     "life_state": [
+      "0x499",
+      1
+     ],
+     "velocity": [
+      "0x3dc",
+      12
+     ],
+     "view_offset": [
+      "0x56c",
+      12
+     ],
+     "model_name": [
+      "0x68",
+      8
+     ],
+     "boss_player": [
+      "0x620",
+      4
+     ],
+     "shield": [
+      "0xab8",
+      4
+     ],
+     "max_shield": [
+      "0xabc",
+      4
+     ]
+    },
+    "npc": {
+     "state": [
+      "0x5a6c",
+      4
+     ],
+     "conditions": [
+      "0x5a34",
+      12
+     ],
+     "schedule": [
+      "0x5980",
+      8
+     ],
+     "previous_schedule": [
+      "0x5978",
+      8
+     ],
+     "task_status": [
+      "0x5994",
+      4
+     ],
+     "failed_schedule": [
+      "0x59a0",
+      4
+     ],
+     "fail_code": [
+      "0x59a8",
+      8
+     ],
+     "flags": [
+      "0x5bfc",
+      4
+     ],
+     "think_interval": [
+      "0x5a80",
+      4
+     ],
+     "next_decision": [
+      "0x5a90",
+      4
+     ],
+     "enemy": [
+      "0x5b94",
+      4
+     ],
+     "last_attack": [
+      "0x5d08",
+      4
+     ],
+     "navigator": [
+      "0x5c28",
+      8
+     ],
+     "pathfinder": [
+      "0x5c38",
+      8
+     ],
+     "selector_name": [
+      "0x6458",
+      8
+     ],
+     "senses": [
+      "0x5b48",
+      8
+     ],
+     "squad": [
+      "0x5dd0",
+      8
+     ],
+     "health": [
+      "0x48c",
+      4
+     ],
+     "max_health": [
+      "0x488",
+      4
+     ],
+     "shield": [
+      "0xab8",
+      4
+     ],
+     "max_shield": [
+      "0xabc",
+      4
+     ],
+     "team": [
+      "0x594",
+      4
+     ],
+     "origin": [
+      "0x450",
+      12
+     ],
+     "angles": [
+      "0x45c",
+      12
+     ],
+     "velocity": [
+      "0x3dc",
+      12
+     ],
+     "active_weapon": [
+      "0x16cc",
+      4
+     ],
+     "settings_index": [
+      "0x5b40",
+      4
+     ],
+     "shots_left": [
+      "0x5d2c",
+      4
+     ],
+     "burst_min": [
+      "0x5d30",
+      4
+     ],
+     "burst_max": [
+      "0x5d34",
+      4
+     ],
+     "next_shot": [
+      "0x5d38",
+      4
+     ],
+     "rest_min": [
+      "0x5d40",
+      4
+     ],
+     "rest_max": [
+      "0x5d44",
+      4
+     ],
+     "resting": [
+      "0x5d4c",
+      1
+     ],
+     "allow_shoot": [
+      "0x63f3",
+      1
+     ],
+     "crouching": [
+      "0x63fd",
+      1
+     ],
+     "aim_direction": [
+      "0x5b78",
+      12
+     ],
+     "aim_valid": [
+      "0x5b84",
+      1
+     ],
+     "precision_adjust": [
+      "0x5e10",
+      4
+     ],
+     "miss_time": [
+      "0x646c",
+      4
+     ],
+     "scripted_anim": [
+      "0xdc0",
+      1
+     ],
+     "grenade_weapon": [
+      "0x5ed8",
+      8
+     ],
+     "engage_min": [
+      "0x5ea0",
+      4
+     ],
+     "engage_max": [
+      "0x5ea4",
+      4
+     ],
+     "engage_script_min": [
+      "0x5ea8",
+      4
+     ],
+     "engage_script_max": [
+      "0x5eac",
+      4
+     ],
+     "capabilities": [
+      "0x5bf8",
+      4
+     ],
+     "motor": [
+      "0x5c48",
+      8
+     ]
+    },
+    "navigator": {
+     "nav_type": [
+      "0x18",
+      4
+     ],
+     "path": [
+      "0x40",
+      8
+     ]
+    },
+    "path": {
+     "first_waypoint": [
+      "0x10",
+      8
+     ],
+     "goal_pos": [
+      "0xe0",
+      12
+     ],
+     "goal_type": [
+      "0xf8",
+      4
+     ],
+     "activity": [
+      "0x5c",
+      4
+     ],
+     "move_sequence": [
+      "0x64",
+      4
+     ]
+    },
+    "pathfinder": {
+     "query": [
+      "0x30",
+      0
+     ],
+     "fail_reason": [
+      "0x17c",
+      4
+     ],
+     "filter": [
+      "0x90",
+      0
+     ]
+    },
+    "nav_query": {
+     "mesh": [
+      "0x0",
+      8
+     ]
+    },
+    "component": {
+     "owner": [
+      "0x8",
+      8
+     ]
+    },
+    "waypoint": {
+     "position": [
+      "0x0",
+      12
+     ],
+     "poly_ref": [
+      "0x14",
+      4
+     ],
+     "jump_type": [
+      "0x18",
+      1
+     ],
+     "corner": [
+      "0x1c",
+      4
+     ],
+     "flags": [
+      "0x20",
+      4
+     ],
+     "nav_type": [
+      "0x24",
+      4
+     ],
+     "next": [
+      "0x28",
+      8
+     ]
+    },
+    "path_corner": {
+     "authored_position": [
+      "0x554",
+      12
+     ]
+    },
+    "schedule": {
+     "id": [
+      "0x0",
+      4
+     ],
+     "interrupts": [
+      "0x4",
+      12
+     ],
+     "loaded": [
+      "0x10",
+      1
+     ],
+     "task_count": [
+      "0x14",
+      4
+     ]
+    },
+    "globals": {
+     "curtime": [
+      "0x10",
+      4
+     ],
+     "interval_per_tick": [
+      "0x44",
+      4
+     ],
+     "max_clients": [
+      "0x34",
+      4
+     ]
+    },
+    "selector_entry": {
+     "name": [
+      "0x0",
+      8
+     ],
+     "owner_class": [
+      "0x8",
+      4
+     ],
+     "no_history": [
+      "0xc",
+      1
+     ],
+     "function": [
+      "0x10",
+      4
+     ]
+    },
+    "entity_entry": {
+     "entity": [
+      "0x0",
+      8
+     ],
+     "serial": [
+      "0x8",
+      4
+     ]
+    },
+    "squad": {
+     "members": [
+      "0x10",
+      0
+     ],
+     "member_count": [
+      "0x50",
+      4
+     ],
+     "name": [
+      "0x8",
+      8
+     ]
+    },
+    "character": {
+     "active_weapon": [
+      "0x16cc",
+      4
+     ],
+     "last_fired_time": [
+      "0x15c0",
+      4
+     ],
+     "active_weapons": [
+      "0x16cc",
+      12
+     ]
+    },
+    "weapon": {
+     "in_reload": [
+      "0x123a",
+      1
+     ],
+     "clip": [
+      "0x1224",
+      4
+     ],
+     "clip_size": [
+      "0x1ac8",
+      4
+     ],
+     "fire_rate": [
+      "0x17f8",
+      4
+     ],
+     "burst_min": [
+      "0x21fc",
+      4
+     ],
+     "burst_max": [
+      "0x2200",
+      4
+     ],
+     "burst_min_high": [
+      "0x2204",
+      4
+     ],
+     "burst_max_high": [
+      "0x2208",
+      4
+     ],
+     "rest_min": [
+      "0x222c",
+      4
+     ],
+     "rest_max": [
+      "0x2230",
+      4
+     ],
+     "range_max": [
+      "0x2250",
+      4
+     ],
+     "damage_near": [
+      "0x2268",
+      4
+     ],
+     "damage_far": [
+      "0x2270",
+      4
+     ],
+     "near_distance": [
+      "0x225c",
+      4
+     ],
+     "far_distance": [
+      "0x2260",
+      4
+     ],
+     "engage_min": [
+      "0x2280",
+      4
+     ],
+     "engage_max": [
+      "0x2284",
+      4
+     ],
+     "spread_low": [
+      "0x22e0",
+      4
+     ],
+     "spread_high": [
+      "0x22e4",
+      4
+     ],
+     "projectile_speed": [
+      "0x1c28",
+      4
+     ],
+     "gravity_scale": [
+      "0x1c30",
+      4
+     ],
+     "plain_damage_near": [
+      "0x1b60",
+      4
+     ],
+     "plain_damage_far": [
+      "0x1b68",
+      4
+     ],
+     "plain_near_distance": [
+      "0x1b50",
+      4
+     ],
+     "plain_far_distance": [
+      "0x1b54",
+      4
+     ],
+     "compensates_gravity": [
+      "0x2221",
+      1
+     ],
+     "suppresses": [
+      "0x221d",
+      1
+     ],
+     "data": [
+      "0x15a8",
+      8
+     ],
+     "name": [
+      "0x15b0",
+      0
+     ],
+     "reload_time": [
+      "0x1c4c",
+      4
+     ],
+     "empty_reload_time": [
+      "0x1c64",
+      4
+     ],
+     "charge_time": [
+      "0x1ca4",
+      4
+     ],
+     "type_flags": [
+      "0x19b0",
+      4
+     ],
+     "info_index": [
+      "0x2948",
+      2
+     ]
+    },
+    "player": {
+     "sprinting": [
+      "0x6d24",
+      1
+     ],
+     "sliding": [
+      "0x67c5",
+      1
+     ],
+     "connected": [
+      "0x6300",
+      4
+     ],
+     "buttons": [
+      "0x60dc",
+      4
+     ],
+     "account": [
+      "0x5ee8",
+      8
+     ]
+    },
+    "senses": {
+     "owner": [
+      "0x8",
+      8
+     ],
+     "heard_head": [
+      "0x2c",
+      4
+     ],
+     "heard_links": [
+      "0x30",
+      0
+     ],
+     "look_distance": [
+      "0x1c",
+      4
+     ]
+    },
+    "sounds": {
+     "records": [
+      "0xb18",
+      0
+     ]
+    },
+    "sound": {
+     "owner": [
+      "0x0",
+      4
+     ],
+     "types": [
+      "0x14",
+      4
+     ],
+     "origin": [
+      "0x18",
+      12
+     ]
+    },
+    "assault": {
+     "arrived": [
+      "0xb2",
+      1
+     ],
+     "has_goal": [
+      "0xb3",
+      1
+     ]
+    },
+    "ai_settings": {
+     "allow_signals": [
+      "0x1919",
+      1
+     ],
+     "mechanical": [
+      "0xa08",
+      1
+     ],
+     "non_combat": [
+      "0xa09",
+      1
+     ],
+     "class": [
+      "0x10dc",
+      4
+     ]
+    },
+    "weapon_asset": {
+     "base": [
+      "0x1300",
+      0
+     ]
+    },
+    "weapon_settings": {
+     "plain_min": [
+      "0xa14",
+      4
+     ],
+     "plain_max": [
+      "0xa18",
+      4
+     ],
+     "low_min": [
+      "0xa1c",
+      4
+     ],
+     "low_max": [
+      "0xa20",
+      4
+     ],
+     "high_min": [
+      "0xa24",
+      4
+     ],
+     "high_max": [
+      "0xa28",
+      4
+     ]
+    },
+    "ai_list": {
+     "items": [
+      "0x0",
+      8
+     ],
+     "count": [
+      "0x18",
+      4
+     ]
+    },
+    "script_vm": {
+     "squirrel": [
+      "0x8",
+      8
+     ]
+    },
+    "squirrel_vm": {
+     "shared_state": [
+      "0x60",
+      8
+     ],
+     "root_table": [
+      "0xe0",
+      16
+     ]
+    },
+    "shared_state": {
+     "script_vm": [
+      "0x4428",
+      8
+     ],
+     "native_functions": [
+      "0x40e0",
+      8
+     ]
+    },
+    "script_instance": {
+     "native": [
+      "0x50",
+      8
+     ]
+    },
+    "client_entity": {
+     "handle": [
+      "0x8",
+      4
+     ],
+     "scriptable": [
+      "0x90",
+      1
+     ]
+    },
+    "nav_filter": {
+     "include": [
+      "0x80",
+      2
+     ],
+     "exclude": [
+      "0x82",
+      2
+     ],
+     "traverses": [
+      "0x84",
+      4
+     ]
+    },
+    "nav_mesh": {
+     "tiles": [
+      "0x10",
+      8
+     ],
+     "tile_width": [
+      "0x68",
+      4
+     ],
+     "max_tiles": [
+      "0x74",
+      4
+     ],
+     "salt_bits": [
+      "0x80",
+      4
+     ],
+     "tile_bits": [
+      "0x84",
+      4
+     ],
+     "polygon_bits": [
+      "0x88",
+      4
+     ]
+    },
+    "nav_tile": {
+     "salt": [
+      "0x0",
+      4
+     ],
+     "header": [
+      "0x8",
+      8
+     ],
+     "polygons": [
+      "0x10",
+      8
+     ],
+     "vertices": [
+      "0x20",
+      8
+     ],
+     "links": [
+      "0x28",
+      8
+     ]
+    },
+    "nav_header": {
+     "polygon_count": [
+      "0x18",
+      4
+     ],
+     "link_count": [
+      "0x24",
+      4
+     ],
+     "low": [
+      "0x50",
+      12
+     ],
+     "high": [
+      "0x5c",
+      12
+     ]
+    },
+    "nav_polygon": {
+     "first_link": [
+      "0x0",
+      4
+     ],
+     "vertices": [
+      "0x4",
+      0
+     ],
+     "flags": [
+      "0x1c",
+      2
+     ],
+     "vertex_count": [
+      "0x1e",
+      1
+     ],
+     "area": [
+      "0x1f",
+      1
+     ],
+     "group": [
+      "0x20",
+      2
+     ],
+     "centre": [
+      "0x28",
+      12
+     ]
+    },
+    "nav_link": {
+     "ref": [
+      "0x0",
+      4
+     ],
+     "next": [
+      "0x4",
+      4
+     ],
+     "edge": [
+      "0x8",
+      1
+     ],
+     "side": [
+      "0x9",
+      1
+     ],
+     "low": [
+      "0xa",
+      1
+     ],
+     "high": [
+      "0xb",
+      1
+     ],
+     "traverse": [
+      "0xc",
+      1
+     ]
+    },
+    "hull": {
+     "low": [
+      "0xc",
+      12
+     ],
+     "high": [
+      "0x18",
+      12
+     ],
+     "step": [
+      "0x24",
+      4
+     ],
+     "mesh": [
+      "0x38",
+      4
+     ]
+    },
+    "trace": {
+     "position": [
+      "0x10",
+      12
+     ],
+     "normal": [
+      "0x20",
+      12
+     ],
+     "fraction": [
+      "0x30",
+      4
+     ],
+     "contents": [
+      "0x34",
+      4
+     ],
+     "all_solid": [
+      "0x38",
+      1
+     ],
+     "start_solid": [
+      "0x39",
+      1
+     ],
+     "entity": [
+      "0x60",
+      8
+     ]
+    },
+    "utl_vector": {
+     "data": [
+      "0x0",
+      8
+     ],
+     "count": [
+      "0x18",
+      4
+     ]
+    },
+    "danger_area": {
+     "entity": [
+      "0x0",
+      4
+     ],
+     "origin": [
+      "0x4",
+      12
+     ],
+     "safe_team": [
+      "0x10",
+      4
+     ],
+     "created": [
+      "0x14",
+      4
+     ],
+     "reach_squared": [
+      "0x18",
+      4
+     ],
+     "weapon": [
+      "0x1e",
+      2
+     ]
+    },
+    "hint_data": {
+     "name": [
+      "0x0",
+      8
+     ],
+     "position": [
+      "0x8",
+      12
+     ],
+     "type": [
+      "0x14",
+      2
+     ],
+     "node": [
+      "0x18",
+      4
+     ]
+    },
+    "hint": {
+     "type": [
+      "0xb24",
+      2
+     ],
+     "owner": [
+      "0xb68",
+      4
+     ],
+     "next_use": [
+      "0xb6c",
+      4
+     ],
+     "fov": [
+      "0xb70",
+      4
+     ],
+     "fov_cosine": [
+      "0xb74",
+      4
+     ],
+     "forward": [
+      "0xb78",
+      12
+     ],
+     "ideal_yaw": [
+      "0xb84",
+      4
+     ],
+     "scalar": [
+      "0xb88",
+      4
+     ],
+     "disabled": [
+      "0xb8c",
+      1
+     ],
+     "cover": [
+      "0xb90",
+      4
+     ],
+     "polygon": [
+      "0xb94",
+      4
+     ]
+    },
+    "hint_answer": {
+     "hint": [
+      "0x0",
+      8
+     ],
+     "rating": [
+      "0x8",
+      4
+     ],
+     "wait": [
+      "0xc",
+      4
+     ]
+    },
+    "weapon_data": {
+     "class_offset": [
+      "0x25a",
+      2
+     ],
+     "strings": [
+      "0x6f8",
+      0
+     ]
+    },
+    "weapon_info_row": {
+     "info": [
+      "0x10",
+      8
+     ]
+    },
+    "weapon_info": {
+     "name": [
+      "0x6",
+      0
+     ]
+    }
+   },
+   "values": {
+    "state": {
+     "idle": 1,
+     "alert": 2,
+     "combat": 3,
+     "script": 6,
+     "dead": 7
+    },
+    "task_status": {
+     "new": 0,
+     "started": 1,
+     "complete": 3,
+     "failed": 4
+    },
+    "flag": {
+     "guard": "0xc00",
+     "frozen": "0x20"
+    },
+    "nav_type": {
+     "ground": 0,
+     "traverse": [
+      5,
+      6,
+      7
+     ]
+    },
+    "waypoint_flag": {
+     "path_corner": 2,
+     "goal": 8
+    },
+    "goal_type": {
+     "none": 0,
+     "path_corner": 3
+    },
+    "traverse_type": {
+     "none": "0xff",
+     "bits": "0x1f"
+    },
+    "poly_type": {
+     "ground": 0
+    },
+    "nav_status": {
+     "success": "0x40000000"
+    },
+    "handle": {
+     "index_bits": 16,
+     "invalid": "0xffffffff"
+    },
+    "schedule": {
+     "count": 130
+    },
+    "vtable": {
+     "translate_schedule": "0xc80",
+     "is_player": "0x2e8",
+     "shoot_position": "0xa30",
+     "get_key_value": 224,
+     "is_cloaked": "0x6d0",
+     "is_phase_shifted": "0x6e8",
+     "add_look_target": "0xdc8"
+    },
+    "squad": {
+     "member_capacity": 16
+    },
+    "memory_reason": {
+     "seen": 0,
+     "heard": 1,
+     "hurt": [
+      2,
+      3
+     ],
+     "told": 4,
+     "given": 7
+    },
+    "sound": {
+     "combat": 1,
+     "player": 2,
+     "bullet_impact": 8,
+     "pain_death": "0x10",
+     "gunfire": "0x200000",
+     "explosion": "0x2000000",
+     "subtle": "0x4000000",
+     "capacity": 256
+    },
+    "life_state": {
+     "alive": 0
+    },
+    "activity": {
+     "walk": 10,
+     "run": 11,
+     "start_move": 299,
+     "start_walk": 308
+    },
+    "player": {
+     "disconnected": 2
+    },
+    "npc_flag": {
+     "signals": "0x8"
+    },
+    "shot_flag": {
+     "standard": "0xb",
+     "gravity": "0x20"
+    },
+    "script_type": {
+     "null": 16777217,
+     "int": 83886082,
+     "float": 83886084,
+     "bool": 16777224,
+     "string": 134217744,
+     "table": 167772192,
+     "array": 134217792,
+     "closure": 134217984,
+     "native_closure": 134218240,
+     "vector": 262144,
+     "entity": 171966464
+    },
+    "button": {
+     "use": 32
+    },
+    "task": {
+     "scripted_dialogue": 125
+    },
+    "nav_flag": {
+     "walk": 1,
+     "disabled": "0x100"
+    },
+    "nav_polygon_type": {
+     "bits": "0xc0",
+     "off_mesh": "0x40"
+    },
+    "nav_group": {
+     "first_usable": 2
+    },
+    "nav_link_end": {
+     "none": "0xffffffff"
+    },
+    "nav_link_side": {
+     "inner": "0xff"
+    },
+    "nav_mesh": {
+     "count": 5
+    },
+    "hull_row": {
+     "human": 0
+    },
+    "trace_mask": {
+     "shot": "0x46404033",
+     "sight": "0x2084081",
+     "body": "0x0202400b",
+     "ground": "0x2000b",
+     "thrown": "0x4640400b"
+    },
+    "entity_slot": {
+     "is_npc": "0x230",
+     "is_player": "0x2e8"
+    },
+    "hint_type": {
+     "cover_left": 98,
+     "cover_right": 99,
+     "cover_medium": 100,
+     "cover_low": 101
+    },
+    "hint_cover": {
+     "left": 1,
+     "right": 2,
+     "standing": 3,
+     "crouched": 4,
+     "corner_scalar": 1
+    },
+    "hint_answer": {
+     "clear_line": 3,
+     "found": 0
+    },
+    "ai_class": {
+     "count": 20
+    },
+    "weapon_type": {
+     "tactical": 4,
+     "ultimate": 8,
+     "consumable": "0x10",
+     "grenade": "0x40"
+    },
+    "weapon_index": {
+     "none": 65535
+    }
+   },
+   "drop_schedule": [
+    {
+     "at": "0x5998",
+     "size": 8,
+     "value": 0
+    },
+    {
+     "at": "0x59b6",
+     "size": 4,
+     "value": "0x1000000"
+    },
+    {
+     "at": "0x5978",
+     "size": 8,
+     "copy_from": "0x5980"
+    },
+    {
+     "at": "0x5990",
+     "size": 8,
+     "value": 0
+    },
+    {
+     "at": "0x5980",
+     "size": 8,
+     "value": 0
+    },
+    {
+     "at": "0x59b0",
+     "size": 4,
+     "value": 0
+    },
+    {
+     "at": "0x59b4",
+     "size": 2,
+     "value": 0
+    },
+    {
+     "at": "0x59ba",
+     "size": 1,
+     "value": 0
+    },
+    {
+     "at": "0x63fe",
+     "size": 1,
+     "value": 0
+    }
+   ],
+   "conditions": [
+    "COND_NONE",
+    "COND_IN_PVS",
+    "COND_IDLE_INTERRUPT",
+    "COND_NO_PRIMARY_CLIP_AMMO",
+    "COND_NO_PRIMARY_AMMO",
+    "COND_SEE_FEAR",
+    "COND_SEE_ENEMY",
+    "COND_SEE_ENEMY_LKP",
+    "COND_SEE_ENEMY_VERY_CLOSE",
+    "COND_LOST_ENEMY",
+    "COND_ENEMY_OCCLUDED",
+    "COND_FACING_ENEMY",
+    "COND_NOT_FACING_ENEMY",
+    "COND_LOS_TO_ENEMY_LKP",
+    "COND_CAN_SUPPRESS_ENEMY_LSP",
+    "COND_LIGHT_DAMAGE",
+    "COND_HEAVY_DAMAGE",
+    "COND_REPEATED_DAMAGE",
+    "COND_INTERRUPT_DAMAGE",
+    "COND_NO_HEAVY_DAMAGE_INTERRUPT",
+    "COND_CAN_RANGE_ATTACK1",
+    "COND_CAN_RANGE_ATTACK2",
+    "COND_CAN_MELEE_ATTACK1",
+    "COND_CAN_MELEE_ATTACK2",
+    "COND_NO_IDEAL_TOSS_ATTACK",
+    "COND_CAN_SYNCED_MELEE_ATTACK",
+    "COND_ANY_MELEE_ATTACK",
+    "COND_PRESS_TO_INITIATE_SYNCED_MELEE_ATTACK",
+    "COND_ATTACK_SLOT_AVAILABLE",
+    "COND_PROVOKED",
+    "COND_NEW_ENEMY",
+    "COND_VERY_DIFFERENT_NEW_ENEMY",
+    "COND_ENEMY_FACING_ME",
+    "COND_ENEMY_AIMING_AT_ME",
+    "COND_ENEMY_DEAD",
+    "COND_ENEMY_UNREACHABLE",
+    "COND_SHOOTING_COVER_HINT_COMPROMISED",
+    "COND_TOO_CLOSE_FOR_SHOOTING_COVER",
+    "COND_IN_DANGER",
+    "COND_DEFENSIVE_PLACEMENT",
+    "COND_SEE_PLAYER",
+    "COND_LOST_PLAYER",
+    "COND_TOO_CLOSE_TO_ATTACK",
+    "COND_TOO_FAR_TO_ATTACK",
+    "COND_WEAPON_HAS_LOS",
+    "COND_WEAPON_BLOCKED_BY_FRIEND",
+    "COND_WEAPON_PLAYER_IN_SPREAD",
+    "COND_WEAPON_SIGHT_OCCLUDED",
+    "COND_WEAPON_BLOCKED_TIMER",
+    "COND_SWITCH_WEAPON_REQUEST",
+    "COND_GIVE_WAY",
+    "COND_WAY_CLEAR",
+    "COND_NEW_INVESTIGATE_SOUND",
+    "COND_INSIDE_DANGEROUS_AREA",
+    "COND_ATTEMPT_STRAFE_DODGE",
+    "COND_HEAR_COMBAT",
+    "COND_HEAR_PLAYER",
+    "COND_HEAR_BULLET_IMPACT",
+    "COND_FLOATING_OFF_GROUND",
+    "COND_NO_GROUND_ENTITY",
+    "COND_PLAYER_PUSHING",
+    "COND_NO_CUSTOM_INTERRUPTS",
+    "COND_SQUAD_SEARCH",
+    "COND_SQUAD_ENGAGE",
+    "COND_SQUAD_TAKING_POSITION",
+    "COND_REACT_JUMPED_OVER",
+    "COND_REACT_CORPSE",
+    "COND_REACT_CLOAK",
+    "COND_REACT_SURPRISED",
+    "COND_REACT_BULLET",
+    "COND_REACT_FRIENDLY_PLAYER",
+    "COND_PATH_INVOLVES_DANGEROUS_CLUSTER",
+    "COND_TARGET_MOVED_FROM_MARK",
+    "COND_FOUND_WAIT_POINT",
+    "COND_FOLLOW_DELAY_EXPIRED",
+    "COND_FOLLOW_TARGET_VISIBLE",
+    "COND_FOLLOW_TARGET_NOT_VISIBLE",
+    "COND_FOLLOW_WAIT_POINT_INVALID"
+   ],
+   "schedules": [
+    "SCHED_NONE",
+    "SCHED_IDLE_STAND",
+    "SCHED_IDLE_WALK",
+    "SCHED_IDLE_WANDER",
+    "SCHED_ALERT_FACE",
+    "SCHED_ALERT_FACE_BESTSOUND",
+    "SCHED_ALERT_SCAN",
+    "SCHED_ALERT_AREA_CLEAR",
+    "SCHED_ALERT_STAND",
+    "SCHED_ALERT_WALK",
+    "SCHED_INVESTIGATE_SOUND",
+    "SCHED_INVESTIGATE_CORPSE",
+    "SCHED_COMBAT_FACE",
+    "SCHED_COMBAT_SWEEP",
+    "SCHED_COMBAT_WAIT",
+    "SCHED_WAIT_FACING_ENEMY",
+    "SCHED_STAND_UP",
+    "SCHED_CROUCH_DOWN",
+    "SCHED_COMBAT_STAND",
+    "SCHED_COMBAT_WALK",
+    "SCHED_PRESS_ATTACK",
+    "SCHED_CHASE_ENEMY",
+    "SCHED_CHASE_ENEMY_RANGE_ATTACKING",
+    "SCHED_CHARGE_ATTACK_RUN",
+    "SCHED_RAM_ATTACK",
+    "SCHED_VICTORY_DANCE",
+    "SCHED_BIG_FLINCH",
+    "SCHED_BACK_AWAY_FROM_ENEMY",
+    "SCHED_BACK_AWAY_FROM_SAVE_POSITION",
+    "SCHED_TAKE_COVER_FROM_ENEMY",
+    "SCHED_TAKE_COVER_FROM_BEST_SOUND",
+    "SCHED_FLEE_FROM_BEST_SOUND",
+    "SCHED_RUN_FROM_ENEMY",
+    "SCHED_DISPLACE_FROM_DANGEROUS_AREA",
+    "SCHED_MOVE_TO_ENEMY",
+    "SCHED_MOVE_TO_ENGAGEMENT_RANGE",
+    "SCHED_MOVE_TO_WEAPON_RANGE",
+    "SCHED_MOVE_TO_SQUAD_RANGE",
+    "SCHED_MOVE_TO_SQUAD_LEADER_GOAL",
+    "SCHED_MOVE_TO_SQUAD_ASSIGNED_NODE",
+    "SCHED_ESTABLISH_LINE_OF_FIRE",
+    "SCHED_MOVE_TO_HIGH_GROUND",
+    "SCHED_PREPARE_TO_SNIPE",
+    "SCHED_SNIPE_WAIT",
+    "SCHED_COWER",
+    "SCHED_MELEE_DISENGAGE",
+    "SCHED_DIRECTIONAL_MELEE",
+    "SCHED_MELEE_ATTACK1",
+    "SCHED_MELEE_CHARGE",
+    "SCHED_MELEE_ATTACK_WAIT",
+    "SCHED_RANGE_ATTACK_WAIT",
+    "SCHED_RANGE_ATTACK1_EVASIVE",
+    "SCHED_RANGE_ATTACK1",
+    "SCHED_RANGE_ATTACK2",
+    "SCHED_RANGE_ATTACK_TWITCH",
+    "SCHED_SPECIAL_ATTACK",
+    "SCHED_THROW_GRENADE",
+    "SCHED_RODEO_ATTACK",
+    "SCHED_HIDE_AND_RELOAD",
+    "SCHED_RELOAD",
+    "SCHED_AMBUSH",
+    "SCHED_DIE",
+    "SCHED_DIE_RAGDOLL",
+    "SCHED_AISCRIPT",
+    "SCHED_WAIT_FOR_SCRIPT_ANIM_END",
+    "SCHED_WAIT_FOR_SYNCED_MELEE_ANIM_END",
+    "SCHED_PRESS_TO_INITIATE_SYNCED_MELEE_ATTACK",
+    "SCHED_SWITCH_TO_PENDING_WEAPON",
+    "SCHED_MOVE_AWAY",
+    "SCHED_MOVE_AWAY_FAIL",
+    "SCHED_MOVE_AWAY_END",
+    "SCHED_FORCED_GO",
+    "SCHED_FORCED_GO_RUN",
+    "SCHED_PATROL_PATH",
+    "SCHED_PATROL_RUN",
+    "SCHED_FALL_TO_GROUND",
+    "SCHED_FALL_RECOVERY",
+    "SCHED_FAIL",
+    "SCHED_FAIL_NOSTOP",
+    "SCHED_DODGE_USE_DANGEROUS_AREA",
+    "SCHED_DODGE_FORWARD",
+    "SCHED_DODGE_BACKWARD",
+    "SCHED_DODGE",
+    "SCHED_DODGE_PATH",
+    "SCHED_STRAFE_DODGE",
+    "SCHED_STRAFE_DODGE_PATH",
+    "SCHED_FREE_JUMP",
+    "SCHED_CIRCLE_STRAFE",
+    "SCHED_ATTACK_RUN",
+    "SCHED_SLEEP",
+    "SCHED_TITAN_MOVE_TO_DEFENSIVE_PLACMENT",
+    "SCHED_REACT_JUMPED_OVER",
+    "SCHED_REACT_CLOAK_APPEAR",
+    "SCHED_REACT_CLOAK_DISAPPEAR",
+    "SCHED_REACT_SURPRISED",
+    "SCHED_REACT_BULLET",
+    "SCHED_SIGNAL_ACKNOWLEDGE",
+    "SCHED_SIGNAL_SALUTE",
+    "SCHED_SIGNAL_FORWARD",
+    "SCHED_SIGNAL_TAUNT",
+    "SCHED_SIGNAL_ENRAGE",
+    "SCHED_KNOCK_AWAY_PHYS_ENTS",
+    "SCHED_DANGEROUS_CLUSTER_STANDOFF",
+    "SCHED_MOVE_TO_SHOOTING_COVER",
+    "SCHED_IDLE_INSIDE_SHOOTING_COVER",
+    "SCHED_CHECK_INSIDE_SHOOTING_COVER",
+    "SCHED_ADVANCE_FROM_SHOOTING_COVER",
+    "SCHED_RETREAT_TO_SHOOTING_COVER",
+    "SCHED_GRENADE_FROM_SHOOTING_COVER",
+    "SCHED_GRENADE_ADVANCE_FROM_SHOOTING_COVER",
+    "SCHED_WAIT_WHILE_ADVANCED_FROM_SHOOTING_COVER",
+    "SCHED_MOVE_TO_BATTLE_LOCATION",
+    "SCHED_GRAPPLED",
+    "SCHED_FIND_THROWABLE_OBJECT",
+    "SCHED_BLOCK_DAMAGE",
+    "SCHED_FOLLOWER_MOVE_AWAY_FAIL",
+    "SCHED_FOLLOWER_MOVE_AWAY_END",
+    "SCHED_FOLLOW",
+    "SCHED_FOLLOW_NO_INTERRUPT",
+    "SCHED_FOLLOWER_IDLE_STAND",
+    "SCHED_FACE_FOLLOW_TARGET",
+    "SCHED_FOLLOWER_GO_TO_WAIT_POINT",
+    "SCHED_FOLLOWER_GO_TO_WAIT_POINT_FAIL",
+    "SCHED_FOLLOWER_STAND_AT_WAIT_POINT",
+    "SCHED_FOLLOWER_COMBAT_FACE",
+    "SCHED_FOLLOWER_COVER_IDLE",
+    "SCHED_MOVE_TO_ASSAULT_POINT",
+    "SCHED_WALK_TO_ASSAULT_POINT",
+    "SCHED_AT_ASSAULT_POINT",
+    "SCHED_ASSAULT_MOVE_AWAY"
+   ],
+   "access": {
+    "npc.state": {
+     "type": "int",
+     "set": {
+      "site": "set_npc_state",
+      "call": "this_int"
+     }
+    },
+    "npc.health": {
+     "type": "int",
+     "set": {
+      "site": "set_health",
+      "call": "this_int"
+     }
+    },
+    "npc.max_health": {
+     "type": "int",
+     "set": {
+      "site": "set_max_health",
+      "call": "this_int"
+     }
+    },
+    "npc.shield": {
+     "type": "int",
+     "set": {
+      "site": "set_shield_health",
+      "call": "this_int"
+     }
+    },
+    "npc.max_shield": {
+     "type": "int",
+     "read_only": "the game sets it only inside its script function, which also networks it and cuts the shield down to it; call SetShieldHealthMax in script"
+    },
+    "npc.team": {
+     "type": "int",
+     "set": {
+      "site": "set_team",
+      "call": "this_int"
+     }
+    },
+    "npc.origin": {
+     "type": "vector",
+     "set": {
+      "site": "set_abs_origin",
+      "call": "this_vector"
+     }
+    },
+    "npc.angles": {
+     "type": "vector",
+     "set": {
+      "site": "set_abs_angles",
+      "call": "this_vector"
+     }
+    },
+    "npc.velocity": {
+     "type": "vector",
+     "set": {
+      "site": "set_abs_velocity",
+      "call": "this_vector"
+     }
+    },
+    "npc.enemy": {
+     "type": "handle",
+     "set": {
+      "site": "script_set_enemy",
+      "call": "this_entity"
+     }
+    },
+    "npc.flags": {
+     "type": "int",
+     "set": "direct"
+    },
+    "npc.capabilities": {
+     "type": "int",
+     "set": "direct"
+    },
+    "npc.next_decision": {
+     "type": "float",
+     "set": "direct"
+    },
+    "npc.precision_adjust": {
+     "type": "float",
+     "set": "direct"
+    },
+    "npc.engage_min": {
+     "type": "float",
+     "set": "direct"
+    },
+    "npc.engage_max": {
+     "type": "float",
+     "set": "direct"
+    },
+    "npc.engage_script_min": {
+     "type": "float",
+     "set": "direct"
+    },
+    "npc.engage_script_max": {
+     "type": "float",
+     "set": "direct"
+    },
+    "npc.allow_shoot": {
+     "type": "bool",
+     "set": "direct"
+    },
+    "npc.shots_left": {
+     "type": "int",
+     "set": "direct"
+    },
+    "npc.next_shot": {
+     "type": "float",
+     "set": "direct"
+    },
+    "npc.resting": {
+     "type": "bool",
+     "set": "direct"
+    },
+    "npc.burst_min": {
+     "type": "int",
+     "read_only": "the game works it out again before every burst; set actuation.burst or actuation.rate"
+    },
+    "npc.burst_max": {
+     "type": "int",
+     "read_only": "the game works it out again before every burst; set actuation.burst or actuation.rate"
+    },
+    "npc.rest_min": {
+     "type": "float",
+     "read_only": "the game works it out again before every burst; set actuation.burst or actuation.rate"
+    },
+    "npc.rest_max": {
+     "type": "float",
+     "read_only": "the game works it out again before every burst; set actuation.burst or actuation.rate"
+    },
+    "npc.schedule": {
+     "type": "int",
+     "read_only": "it is the address of a schedule record; choose a schedule with actuation.choose_schedule"
+    },
+    "npc.previous_schedule": {
+     "type": "int",
+     "read_only": "it is the address of the schedule record that ran before"
+    },
+    "npc.task_status": {
+     "type": "int",
+     "read_only": "the running task owns it; end the task with actuation.reselect"
+    },
+    "npc.failed_schedule": {
+     "type": "int",
+     "read_only": "it records the last schedule that failed"
+    },
+    "npc.fail_code": {
+     "type": "int",
+     "read_only": "it records why the last schedule failed"
+    },
+    "npc.think_interval": {
+     "type": "float",
+     "read_only": "the game works it out at every think; set the next think with actuation.think_at"
+    },
+    "npc.last_attack": {
+     "type": "float",
+     "read_only": "it records when he last fired; the next shot is moved with actuation.pause_until"
+    },
+    "npc.active_weapon": {
+     "type": "handle",
+     "read_only": "weapons change only through giving, taking and drawing them; use the script functions GiveWeapon and SetActiveWeaponByName"
+    },
+    "npc.crouching": {
+     "type": "bool",
+     "read_only": "the cover and movement tasks own the pose; it changes with the schedule"
+    },
+    "npc.aim_direction": {
+     "type": "vector",
+     "read_only": "the game turns it at every think; set the error of the aim with actuation.aim"
+    },
+    "npc.aim_valid": {
+     "type": "bool",
+     "read_only": "the game sets it together with the aim direction"
+    },
+    "npc.miss_time": {
+     "type": "float",
+     "read_only": "it records when the game last forced a miss"
+    },
+    "npc.scripted_anim": {
+     "type": "bool",
+     "read_only": "it follows the clip that plays; use actuation.play and actuation.clear_clip"
+    },
+    "npc.settings_index": {
+     "type": "int",
+     "read_only": "it is the row of his AI settings, chosen at spawn; many values were copied from it then"
+    },
+    "npc.squad": {
+     "type": "int",
+     "read_only": "membership goes through the squad functions, which update both squads; use the squad module"
+    },
+    "senses.look_distance": {
+     "type": "float",
+     "set": "direct",
+     "of": "npc.senses"
+    },
+    "weapon.clip": {
+     "type": "int",
+     "set": {
+      "site": "set_weapon_clip",
+      "call": "this_int"
+     },
+     "of": "npc.active_weapon"
+    },
+    "weapon.clip_size": {
+     "type": "int",
+     "read_only": "the game writes it again from the weapon file and its mods whenever the mods change; change it with a weapon mod",
+     "of": "npc.active_weapon"
+    },
+    "weapon.fire_rate": {
+     "type": "float",
+     "read_only": "the game writes it again from the weapon file and its mods whenever the mods change; change it with a weapon mod",
+     "of": "npc.active_weapon"
+    },
+    "weapon.burst_min": {
+     "type": "int",
+     "read_only": "the game writes it again from the weapon file and its mods whenever the mods change; change it with a weapon mod",
+     "of": "npc.active_weapon"
+    },
+    "weapon.burst_max": {
+     "type": "int",
+     "read_only": "the game writes it again from the weapon file and its mods whenever the mods change; change it with a weapon mod",
+     "of": "npc.active_weapon"
+    },
+    "weapon.burst_min_high": {
+     "type": "int",
+     "read_only": "the game writes it again from the weapon file and its mods whenever the mods change; change it with a weapon mod",
+     "of": "npc.active_weapon"
+    },
+    "weapon.burst_max_high": {
+     "type": "int",
+     "read_only": "the game writes it again from the weapon file and its mods whenever the mods change; change it with a weapon mod",
+     "of": "npc.active_weapon"
+    },
+    "weapon.rest_min": {
+     "type": "float",
+     "read_only": "the game writes it again from the weapon file and its mods whenever the mods change; change it with a weapon mod",
+     "of": "npc.active_weapon"
+    },
+    "weapon.rest_max": {
+     "type": "float",
+     "read_only": "the game writes it again from the weapon file and its mods whenever the mods change; change it with a weapon mod",
+     "of": "npc.active_weapon"
+    },
+    "weapon.range_max": {
+     "type": "float",
+     "read_only": "the game writes it again from the weapon file and its mods whenever the mods change; change it with a weapon mod",
+     "of": "npc.active_weapon"
+    },
+    "weapon.damage_near": {
+     "type": "int",
+     "read_only": "the game writes it again from the weapon file and its mods whenever the mods change; change it with a weapon mod",
+     "of": "npc.active_weapon"
+    },
+    "weapon.damage_far": {
+     "type": "int",
+     "read_only": "the game writes it again from the weapon file and its mods whenever the mods change; change it with a weapon mod",
+     "of": "npc.active_weapon"
+    },
+    "weapon.near_distance": {
+     "type": "float",
+     "read_only": "the game writes it again from the weapon file and its mods whenever the mods change; change it with a weapon mod",
+     "of": "npc.active_weapon"
+    },
+    "weapon.far_distance": {
+     "type": "float",
+     "read_only": "the game writes it again from the weapon file and its mods whenever the mods change; change it with a weapon mod",
+     "of": "npc.active_weapon"
+    },
+    "weapon.engage_min": {
+     "type": "float",
+     "read_only": "the game writes it again from the weapon file and its mods whenever the mods change; change it with a weapon mod",
+     "of": "npc.active_weapon"
+    },
+    "weapon.engage_max": {
+     "type": "float",
+     "read_only": "the game writes it again from the weapon file and its mods whenever the mods change; change it with a weapon mod",
+     "of": "npc.active_weapon"
+    },
+    "weapon.spread_low": {
+     "type": "float",
+     "read_only": "the game writes it again from the weapon file and its mods whenever the mods change; change it with a weapon mod",
+     "of": "npc.active_weapon"
+    },
+    "weapon.spread_high": {
+     "type": "float",
+     "read_only": "the game writes it again from the weapon file and its mods whenever the mods change; change it with a weapon mod",
+     "of": "npc.active_weapon"
+    },
+    "weapon.projectile_speed": {
+     "type": "float",
+     "read_only": "the game writes it again from the weapon file and its mods whenever the mods change; change it with a weapon mod",
+     "of": "npc.active_weapon"
+    },
+    "weapon.gravity_scale": {
+     "type": "float",
+     "read_only": "the game writes it again from the weapon file and its mods whenever the mods change; change it with a weapon mod",
+     "of": "npc.active_weapon"
+    },
+    "weapon.plain_damage_near": {
+     "type": "int",
+     "read_only": "the game writes it again from the weapon file and its mods whenever the mods change; change it with a weapon mod",
+     "of": "npc.active_weapon"
+    },
+    "weapon.plain_damage_far": {
+     "type": "int",
+     "read_only": "the game writes it again from the weapon file and its mods whenever the mods change; change it with a weapon mod",
+     "of": "npc.active_weapon"
+    },
+    "weapon.plain_near_distance": {
+     "type": "float",
+     "read_only": "the game writes it again from the weapon file and its mods whenever the mods change; change it with a weapon mod",
+     "of": "npc.active_weapon"
+    },
+    "weapon.plain_far_distance": {
+     "type": "float",
+     "read_only": "the game writes it again from the weapon file and its mods whenever the mods change; change it with a weapon mod",
+     "of": "npc.active_weapon"
+    },
+    "weapon.compensates_gravity": {
+     "type": "bool",
+     "read_only": "the game writes it again from the weapon file and its mods whenever the mods change; change it with a weapon mod",
+     "of": "npc.active_weapon"
+    },
+    "weapon.suppresses": {
+     "type": "bool",
+     "read_only": "the game writes it again from the weapon file and its mods whenever the mods change; change it with a weapon mod",
+     "of": "npc.active_weapon"
+    },
+    "squad.member_count": {
+     "type": "int",
+     "read_only": "it counts the members; it changes when a soldier joins or leaves",
+     "of": "npc.squad"
+    }
+   }
+  }
+ ]
+}

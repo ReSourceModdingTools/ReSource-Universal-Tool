@@ -1,0 +1,96 @@
+// Help for a squad that calls for it. The plugin npc_intellect calls these 2 functions with the numbers of
+// platform/npc_intellect/script-bridge.json, tasks backup.reinforcements and backup.mechanized.
+global function NpcIntellect_BringReinforcements
+global function NpcIntellect_BringMechanized
+
+// The fall every care package of the game uses.
+const string NPC_INTELLECT_POD_FALL = "droppod_loot_drop"
+
+// More of the caller's own kind. Both functions return the seconds until they land, or 0 when nobody comes.
+float function NpcIntellect_BringReinforcements( entity caller, int team, vector place, int count, float nearest, float farthest, int tries, float podSeconds )
+{
+    if ( !IsValid( caller ) || !caller.IsNPC() )
+        return 0.0
+
+    return SendPod( caller.GetAISettingsName(), team, place, count, nearest, farthest, tries, podSeconds )
+}
+
+float function NpcIntellect_BringMechanized( entity caller, int team, vector place, string aiSettings, int count, float nearest, float farthest, int tries, float podSeconds )
+{
+    // A machine whose model this level did not load cannot come.
+    if ( !ModelIsPrecached( Dev_GetAISettingAssetByKeyField_Global( aiSettings, "DefaultModelName" ) ) )
+        return 0.0
+
+    return SendPod( aiSettings, team, place, count, nearest, farthest, tries, podSeconds )
+}
+
+// Must not wait: the plugin wants its answer at once.
+float function SendPod( string aiSettings, int team, vector place, int count, float nearest, float farthest, int tries, float podSeconds )
+{
+    if ( aiSettings == "" || count < 1 )
+        return 0.0
+
+    vector ornull landing = FindLanding( place, nearest, farthest, tries )
+    if ( landing == null )
+        return 0.0
+    expect vector( landing )
+
+    vector angles = <0, RandomFloat( 360.0 ), 0>
+    entity pod = CreateDropPod( landing, angles )
+    float seconds = pod.GetSequenceDuration( NPC_INTELLECT_POD_FALL )
+    if ( seconds <= 0.0 )
+    {
+        pod.Destroy()
+        return 0.0
+    }
+
+    thread PodThread( pod, aiSettings, team, landing, angles, count, podSeconds )
+    return seconds
+}
+
+// A place soldiers can walk from, with nothing but sky above it.
+vector ornull function FindLanding( vector place, float nearest, float farthest, int tries )
+{
+    array<vector> spots = NavMesh_RandomPositions( place, HULL_HUMAN, tries, nearest, farthest )
+    foreach ( vector spot in spots )
+    {
+        TraceResults up = TraceLine( spot + <0, 0, 16>, <spot.x, spot.y, MAX_WORLD_COORD_BUFFER>, [], TRACE_MASK_SOLID, TRACE_COLLISION_GROUP_NONE )
+        if ( !up.startSolid && ( up.hitSky || up.fraction == 1.0 ) )
+            return spot
+    }
+    return null
+}
+
+void function PodThread( entity pod, string aiSettings, int team, vector landing, vector angles, int count, float podSeconds )
+{
+    pod.EndSignal( "OnDestroy" )
+
+    OnThreadEnd(
+        function() : ( pod )
+        {
+            if ( IsValid( pod ) )
+                pod.Destroy()
+        }
+    )
+
+    waitthread LaunchAnimDropPod( pod, NPC_INTELLECT_POD_FALL, landing, angles )
+
+    // They step out all around it, as 1 squad.
+    string squadName = MakeSquadName( team, UniqueString( "npc_intellect" ) )
+    vector size = pod.GetBoundingMaxs()
+    float reach = Length( <size.x, size.y, 0> )
+    for ( int i = 0; i < count; i++ )
+    {
+        vector facing = <0, angles.y + 360.0 * i / count, 0>
+        vector beside = landing + AnglesToForward( facing ) * reach
+        vector ornull ground = NavMesh_ClampPointForHullWithExtents( beside, HULL_HUMAN, <reach, reach, reach> )
+        if ( ground == null )
+            continue
+
+        entity npc = CreateNPCFromAISettings( aiSettings, team, expect vector( ground ), facing )
+        SetSpawnOption_SquadName( npc, squadName )
+        DispatchSpawn( npc )
+    }
+
+    wait podSeconds
+}

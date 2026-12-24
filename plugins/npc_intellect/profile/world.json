@@ -1,0 +1,273 @@
+{
+ "format": "npc-intellect-world-v1",
+ "body": {
+  "radius": 16,
+  "height": 72,
+  "step": 18,
+  "crouched_height": 48,
+  "crouched_eye": 35,
+  "standing_eye": 60,
+  "muzzle": 55,
+  "mesh_voxel": 6
+ },
+ "exposure": {"reuse_seconds": 0.09, "reuse_grid": 8},
+ "cover": {
+  "pitch": 32,
+  "reach": 48,
+  "step_out": 57,
+  "open_beyond": 128,
+  "window_half": 64,
+  "bend": 20,
+  "crest_drop": 48,
+  "corner_slack": 2,
+  "switch_margin": 0.12
+ },
+ "cover_weights": {
+  "hidden": 1.0,
+  "line": 0.6,
+  "height": 0.2,
+  "height_full": 192,
+  "travel": 0.5,
+  "goal": 0.4,
+  "spacing": 0.3,
+  "distance": 0.3,
+  "concealment": 0.4,
+  // What the squad knows of the ground a spot stands on (layers and openness), against the weights above.
+  "ground": 0.5,
+  // Of how open the ground is, against the "spot" weights of the layers.
+  "openness": 0.5
+ },
+ "routes": {
+  "exposure_weight": 2.5,
+  "open_seconds": 3,
+  "stop_seconds": 0.8,
+  "leg_seconds": 5,
+  "detour": 96,
+  "tolerance": 24,
+  "distinct_overlap": 0.4,
+  "distinct_penalty": 1.5,
+  "shared_ends": 256,
+  "advance_lead": 0.3
+ },
+ "clearing": {
+  "widest": 160,
+  "room_radius": 1024,
+  "pie_distance": 80,
+  "corner_step": 48,
+  "sector_overlap": 0
+ },
+ "vantage": {
+  "line": 1.0,
+  "height": 0.6,
+  "height_full": 256,
+  "hidden": 0.5,
+  "parapet": 0.4,
+  "skyline": 0.3,
+  "travel": 0.05,
+  "sky_reach": 4096
+ },
+ "throwing": {
+  "chord_error": 4,
+  "aim_error": 1.5,
+  "friend_margin": 32,
+  "arc_margin": 8,
+  "floor_normal": 0.7,
+  "rest_speed": 20,
+  "squeeze": 0.05,
+  "settle_seconds": 3
+ },
+ "escape": {
+  "damage": 4,
+  "exposure": 0.6,
+  "seconds": 0.15,
+  "spacing": 0.2,
+  "horizon": 4,
+  "reaction": 0.25,
+  "dodge_distance": 96
+ },
+ "opponents": {
+  "hidden_seconds": 0.5,
+  "stay_seconds": 0.8,
+  "steady_speed": 90,
+  "forget_seconds": 20,
+  "job_priority": 3
+ },
+ "work": {
+  "query_seconds": 0.0015,
+  "job_priority": 2,
+  "ground_reach": 64,
+  "ground_height": 96,
+  "travel_seconds": 6,
+  "prepare_radius": 1024,
+  "mirrored_error": 16,
+  "area_seconds": 120,
+  "influence_seconds": 0.5,
+  "danger_detour": 0.1,
+  "retry_growth": 2
+ },
+ // The point in the time of 1 query (work.query_seconds) at which a stage has to end. The last stage of a query has
+ // what is left, so each number is a share of the whole and never less than the stage before it.
+ "shares": {
+  "cover_flood": 0.3,
+  "cover_gather": 0.6,
+  "way_path": 0.2,
+  "way_gather": 0.45,
+  "flank_goals": 0.3,
+  "vantage_flood": 0.3,
+  "vantage_gather": 0.5,
+  "rally_first": 0.25,
+  "rally_second": 0.5,
+  "rally_gather": 0.7,
+  "entries_flood": 0.4,
+  "clearing_thresholds": 0.5,
+  "dead_ground_flood": 0.4,
+  "escape_flood": 0.3,
+  "escape_gather": 0.5
+ },
+ // How the layers below are filled. Distances are units, amounts are measured against "full" of the layer.
+ // threat_reach is only for an opponent whose weapon nobody in the squad has seen. For everybody else the reach and
+ // the fall-off come from the damage curve of the weapon he carries, the one the squad judges its odds by.
+ "feeds": {
+  "seconds": 1,
+  "threat_reach": 2000,
+  "sight_some": 0.5,
+  "sight_unknown": 0.3,
+  "strength_reach": 600,
+  "loss_reach": 400,
+  "loss_amount": 1,
+  "fire_reach": 160,
+  "fire_amount": 0.4,
+  "traffic_amount": 0.1
+ },
+ // Seconds of detour it is worth to stay out of what a teammate holds, and how long he holds it.
+ "claims": {
+  "way_seconds": 0.6,
+  "lane_seconds": 4,
+  "threshold_seconds": 2,
+  "hold": 1,
+  "lane_hold": 1.5,
+  "lane_half_width": 24
+ },
+ "doors": {"seconds": 0.5, "open_seconds": 1.5, "sound_length": 400},
+ "shields": {"seconds": 0.5, "reach": 64, "moved": 64, "step": 8},
+ // The whole map is worked out in spare time and kept in this folder of the game, next to no file of the game itself.
+ "survey": {"enabled": true, "write_seconds": 300, "folder": "platform/npc_intellect/spatial"},
+ "movement": {"run_speed": 200, "traverse_mask": 0, "traverse_seconds": []},
+ // half_life, spread and forget: how an amount fades. full: the amount that counts whole. spot: weight for cover spots.
+ // route: seconds of detour per second on full ground. retreat: score a place to flee to loses.
+ "layers": {
+  "threat": {
+   "half_life": 4, "spread": 0, "forget": 0.01, "full": 1, "spot": 1, "route": 0.8, "retreat": 0.4,
+   "whose": "group", "wanted": false
+  },
+  "danger": {
+   "half_life": 2, "spread": 0, "forget": 0.5, "full": 100, "spot": 1, "route": 0, "retreat": 0,
+   "whose": "others", "wanted": false
+  },
+  "fire": {
+   "half_life": 3, "spread": 0, "forget": 0.01, "full": 1, "spot": 0.5, "route": 1.5, "retreat": 0.3,
+   "whose": "team", "wanted": false
+  },
+  "losses": {
+   "half_life": 60, "spread": 0.02, "forget": 0.01, "full": 1, "spot": 0.6, "route": 1, "retreat": 0.2,
+   "whose": "team", "wanted": false
+  },
+  "traffic": {
+   "half_life": 120, "spread": 0, "forget": 0.01, "full": 1, "spot": 0.2, "route": 0.2, "retreat": 0.1,
+   "whose": "team", "wanted": false
+  },
+  "strength": {
+   "half_life": 3, "spread": 0, "forget": 0.01, "full": 3, "spot": 0.3, "route": 0, "retreat": 0.2,
+   "whose": "team", "wanted": true
+  }
+ },
+ "projectiles": {
+  "frag": {
+   "speed": 1300,
+   "slowest": 300,
+   "gravity": 750,
+   "radius": 4,
+   "fuse": 3.5,
+   "bounce_shallow": 0.5,
+   "bounce_sharp": 0.3,
+   "bounce_normal": 0.5,
+   "bounce_randomness": 0.2,
+   "roll_keep": 0.1,
+   "bounce_speed": 200,
+   "inner_radius": 125,
+   "outer_radius": 350
+  }
+ },
+ // The game's danger list names the weapon. The first row that lists it gives the kind; the row without weapons is
+ // for all others. Damage is at the centre. projectile: only where the flight of that weapon is known.
+ "dangers": [
+  {
+   "kind": "grenade", "projectile": "frag", "damage": 100, "lasting": false, "blocks_sight": false,
+   "weapons": ["mp_weapon_frag_grenade"]
+  },
+  {
+   "kind": "grenade", "projectile": "", "damage": 70, "lasting": false, "blocks_sight": false,
+   "weapons": ["mp_weapon_sticky_grenade", "mp_weapon_grenade_flashbang", "mp_weapon_grenade_emp"]
+  },
+  {
+   "kind": "fire", "projectile": "", "damage": 25, "lasting": true, "blocks_sight": false,
+   "weapons": ["mp_weapon_thermite_grenade"]
+  },
+  {
+   "kind": "gas", "projectile": "", "damage": 5, "lasting": true, "blocks_sight": false,
+   "weapons": ["mp_weapon_grenade_gas", "mp_weapon_dirty_bomb"]
+  },
+  {
+   "kind": "smoke", "projectile": "", "damage": 10, "lasting": false, "blocks_sight": false,
+   "weapons": ["mp_weapon_grenade_bangalore", "mp_weapon_grenade_electric_smoke"]
+  },
+  {
+   "kind": "ability_area", "projectile": "", "damage": 40, "lasting": false, "blocks_sight": false,
+   "weapons": [
+    "mp_weapon_grenade_gravity", "mp_weapon_grenade_sonar", "mp_weapon_cluster_bomb",
+    "mp_weapon_cluster_bomb_launcher", "mp_weapon_grenade_defensive_bombardment",
+    "mp_weapon_defensive_bombardment_weapon", "mp_weapon_grenade_creeping_bombardment",
+    "mp_weapon_creeping_bombardment_weapon"
+   ]
+  },
+  {"kind": "blast", "projectile": "", "damage": 100, "lasting": false, "blocks_sight": false, "weapons": []}
+ ],
+ "entries": [
+  {
+   "id": "drop_pod",
+   "needs_sky": true,
+   "out_of_sight": false,
+   "sky_height": 4096,
+   "footprint": 96,
+   "flatness": 24,
+   "distance_low": 512,
+   "distance_high": 3000,
+   "away_from_threats": 512,
+   "seconds": 6
+  },
+  {
+   "id": "dropship",
+   "needs_sky": true,
+   "out_of_sight": false,
+   "sky_height": 2048,
+   "footprint": 160,
+   "flatness": 48,
+   "distance_low": 768,
+   "distance_high": 4000,
+   "away_from_threats": 768,
+   "seconds": 8
+  },
+  {
+   "id": "walk_in",
+   "needs_sky": false,
+   "out_of_sight": true,
+   "sky_height": 0,
+   "footprint": 24,
+   "flatness": 0,
+   "distance_low": 1024,
+   "distance_high": 6000,
+   "away_from_threats": 1024,
+   "seconds": 0
+  }
+ ]
+}

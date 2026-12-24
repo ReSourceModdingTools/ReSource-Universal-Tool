@@ -1,0 +1,1419 @@
+// Tests of plugins/npc_intellect/actuation: bursts, holds and lanes of fire, the lowered weapon, the aim, the clip
+// table, salutes, legs and everything script can reach. A fake game stands behind the module.
+#include "../plugins/npc_intellect/actuation/actuation_core.hpp"
+#include "../plugins/npc_intellect/data/settings_json.hpp"
+#include "../plugins/npc_intellect/kernel/kernel.hpp"
+#include "../plugins/npc_intellect/kernel/registry.hpp"
+#include "npc_intellect_tests.hpp"
+
+#include <algorithm>
+#include <cmath>
+#include <cstdint>
+#include <map>
+#include <string>
+#include <string_view>
+#include <utility>
+#include <vector>
+
+using namespace npci;
+using npci_tests::check;
+
+namespace
+{
+constexpr Handle kSoldier = 7;
+constexpr Handle kMate = 8;
+constexpr Handle kPlayer = 90;
+constexpr Handle kOpponent = 100;
+constexpr int kIdle = 1;
+constexpr int kCombat = 3;
+constexpr double kStep = 0.05;
+
+std::string shipped_text(const char* file)
+{
+    std::string text_in;
+    read_file(npci_tests::profile_folder() / file, text_in);
+    return text_in;
+}
+
+// Every shipped file, read once for each test that needs it.
+struct Shipped
+{
+    FireSettings fire;
+    AimSettings aim;
+    EnvelopeSettings envelope;
+    ClipSettings clips;
+    ActuationSettings settings;
+    CaptainRecord captain;
+    Problems problems;
+    bool good = false;
+
+    Shipped()
+    {
+        const std::string fire_text = shipped_text("fire.json");
+        const bool fire_good = read_fire_settings(fire_text, fire, problems);
+        const bool aim_good = read_aim_file(fire_text, aim, envelope, problems);
+        const bool clips_good = read_clip_settings(shipped_text("patrol-animation.json"), clips, problems);
+        const bool settings_good = read_actuation_settings(shipped_text("actuation.json"), settings, problems);
+        const bool captain_good = read_captain_record(shipped_text("captain.json"), captain, problems);
+        good = fire_good && aim_good && clips_good && settings_good && captain_good;
+    }
+};
+
+// The game as far as the module sees it.
+struct FakeHands final : EngineHands
+{
+    std::map<Handle, BodyFacts> bodies;
+    std::map<Handle, WeaponFacts> weapons;
+    std::vector<ModelSequence> model_sequences;
+    std::vector<LaneBody> mates;
+    std::vector<Handle> player_list;
+    ShotState shot;
+    CornerTurn::Input corner_input;
+    bool on_route = false;
+    bool calm = true;
+    bool alarmed = false;
+    bool hand_signals = true;
+    bool interruptible = true;
+    bool has_grenade = true;
+    bool clip_plays = false;
+    bool may_shoot = true;
+    bool arrived = false;
+    int legs = 0;
+    int legs_ended = 0;
+    int reselects = 0;
+    int restored = 0;
+    int throws = 0;
+    bool last_urgent = false;
+    double next_think = 0;
+    std::string shown; // clip of the pose
+    std::string played;
+    std::vector<std::string> raised;
+    int health_given = 0;
+    int shield_given = 0;
+    int weapons_given = 0;
+    std::string weapon_given;
+    bool weapon_loaded = true;
+    std::string settings_given;
+    Vec3 looks_at;
+    int looks = 0;
+    int turns = 0;
+    bool part_open = false;
+    Vec3 part; // from the feet of whoever is looked at
+    double level_ahead = -1; // where the level stops a shot, below 0 nowhere
+    bool arc_known = false;
+    spatial::Throw arc;
+    std::map<Handle, std::string> seen; // the weapon the squad saw
+    std::map<std::string, WeaponFacts, std::less<>> known_weapons;
+
+    bool manages(Handle npc) const override
+    {
+        return npc == kSoldier || npc == kMate;
+    }
+    bool body(Handle who, BodyFacts& out) const override
+    {
+        const auto at = bodies.find(who);
+        if (at == bodies.end())
+            return false;
+        out = at->second;
+        return true;
+    }
+    bool weapon(Handle npc, WeaponFacts& out) const override
+    {
+        const auto at = weapons.find(npc);
+        if (at == weapons.end())
+            return false;
+        out = at->second;
+        return true;
+    }
+    bool start_leg(Handle, const LegRequest& leg) override
+    {
+        ++legs;
+        last_urgent = leg.urgent;
+        return true;
+    }
+    bool end_leg(Handle) override
+    {
+        ++legs_ended;
+        return true;
+    }
+    bool leg_facts(Handle, LegFacts& out) const override
+    {
+        out.has_goal = legs > legs_ended;
+        out.arrived = arrived;
+        return true;
+    }
+    bool reselect(Handle) override
+    {
+        reselects += interruptible ? 1 : 0;
+        return interruptible;
+    }
+    bool knows_schedule(std::string_view name) const override
+    {
+        return name != "NO_SUCH_THING";
+    }
+    bool knows_condition(std::string_view name) const override
+    {
+        return name != "NO_SUCH_THING";
+    }
+    bool raise(Handle, std::string_view condition) override
+    {
+        raised.emplace_back(condition);
+        return true;
+    }
+    bool think_at(Handle, double time) override
+    {
+        next_think = time;
+        return true;
+    }
+    bool allow_shoot(Handle, bool on) override
+    {
+        may_shoot = on;
+        return true;
+    }
+    bool shots(Handle, ShotState& out) const override
+    {
+        out = shot;
+        return true;
+    }
+    bool set_next_shot(Handle, double time) override
+    {
+        shot.next_shot = time;
+        return true;
+    }
+    bool continue_burst(Handle, int shots_left) override
+    {
+        restored = shots_left;
+        return true;
+    }
+    std::string model(Handle) const override
+    {
+        return "mdl/humans/test_soldier.rmdl";
+    }
+    void sequences(Handle, const ClipSettings&, std::vector<ModelSequence>& out) const override
+    {
+        out = model_sequences;
+    }
+    bool pose(Handle, const ModelClip* clip, bool) override
+    {
+        shown = clip ? clip->clip->name : std::string();
+        return true;
+    }
+    bool play_clip(Handle, const ModelClip& clip, const double*) override
+    {
+        played = clip.clip->name;
+        clip_plays = true;
+        return true;
+    }
+    bool stop_clip(Handle) override
+    {
+        clip_plays = false;
+        return true;
+    }
+    bool clip_runs(Handle) const override
+    {
+        return clip_plays;
+    }
+    void friends(Handle, std::vector<LaneBody>& out) const override
+    {
+        out = mates;
+    }
+    void players(std::vector<Handle>& out) const override
+    {
+        out = player_list;
+    }
+    bool relaxed(Handle) const override
+    {
+        return calm;
+    }
+    bool threatened(Handle) const override
+    {
+        return alarmed;
+    }
+    bool signals(Handle) const override
+    {
+        return hand_signals;
+    }
+    std::uint64_t squad(Handle) const override
+    {
+        return 5;
+    }
+    bool corner(Handle, CornerTurn::Input& out) const override
+    {
+        out = corner_input;
+        return on_route;
+    }
+    bool aim_throw(Handle, const Vec3*, std::string& error) override
+    {
+        if (!has_grenade)
+        {
+            error = "he has no grenade";
+            return false;
+        }
+        ++throws;
+        return true;
+    }
+    bool set_enemy(Handle npc, Handle target, std::string& error) override
+    {
+        if (bodies.find(target) == bodies.end())
+        {
+            error = "no such person";
+            return false;
+        }
+        bodies[npc].enemy = target;
+        return true;
+    }
+    bool set_health(Handle, int most, std::string&) override
+    {
+        health_given = most;
+        return true;
+    }
+    bool set_shield(Handle, int most, std::string&) override
+    {
+        shield_given = most;
+        return true;
+    }
+    bool give_weapon(Handle, const std::string& name, std::string& error) override
+    {
+        if (!weapon_loaded)
+        {
+            error = "not loaded";
+            return false;
+        }
+        weapon_given = name;
+        ++weapons_given;
+        return true;
+    }
+    bool set_ai_settings(Handle, const std::string& name, std::string&) override
+    {
+        settings_given = name;
+        return health_given == 0; // the health of the record would undo the captain's
+    }
+    bool look(Handle, const Vec3& at, double) override
+    {
+        looks_at = at;
+        ++looks;
+        return true;
+    }
+    bool turn_to(Handle, const Vec3&) override
+    {
+        ++turns;
+        return true;
+    }
+    bool visible_part(const Vec3&, Handle target, Vec3& out, double& share) const override
+    {
+        const auto at = bodies.find(target);
+        if (at == bodies.end())
+            return false;
+        out = at->second.origin + part; // a point of the world, as the game's side gives it
+        share = part_open ? 0.25 : 0;
+        return part_open;
+    }
+    bool free_length(const Vec3& from, const Vec3& to, double& out) const override
+    {
+        out = level_ahead < 0 ? distance(from, to) : level_ahead;
+        return true;
+    }
+    bool throw_plan(Handle, const Vec3&, spatial::Throw& out) const override
+    {
+        out = arc;
+        return arc_known;
+    }
+    bool seen_weapon(Handle, Handle enemy, std::string& name) const override
+    {
+        const auto at = seen.find(enemy);
+        if (at == seen.end())
+            return false;
+        name = at->second;
+        return true;
+    }
+    bool named_weapon(std::string_view name, WeaponFacts& out) const override
+    {
+        const auto at = known_weapons.find(name);
+        if (at == known_weapons.end())
+            return false;
+        out = at->second;
+        return true;
+    }
+};
+
+BodyFacts standing_at(float x, float y, int team)
+{
+    BodyFacts out;
+    out.origin = {x, y, 0};
+    out.eye = {x, y, 60};
+    out.aim = {1, 0, 0};
+    out.team = team;
+    out.health = out.max_health = 100;
+    out.state = kIdle;
+    out.alive = true;
+    return out;
+}
+
+WeaponFacts machine_gun()
+{
+    WeaponFacts out;
+    out.clip = out.clip_size = 80;
+    out.burst_min = 6;
+    out.burst_max = 10;
+    out.rest_min = 0.5;
+    out.rest_max = 1;
+    out.shots_per_second = 10;
+    out.spread_low = 4;
+    out.spread_high = 4;
+    out.damage_near = 20;
+    out.damage_far = 10;
+    out.near_distance = 500;
+    out.far_distance = 2000;
+    out.range = 4000;
+    out.engage_min = 100;
+    out.engage_max = 2000;
+    return out;
+}
+
+std::vector<ModelSequence> whole_model(const ClipSettings& clips)
+{
+    std::vector<ModelSequence> out;
+    for (const Clip& clip : clips.clips)
+        out.push_back({"animseq/humans/test_soldier/" + clip.name + ".rseq", static_cast<int>(out.size()),
+                       clip.seconds});
+    return out;
+}
+
+struct Scene
+{
+    Shipped data;
+    Kernel kernel;
+    FakeHands hands;
+    ActuationCore core{hands, kernel};
+    std::vector<Event> events;
+    double now = 10;
+
+    Scene()
+    {
+        kernel.configure(KernelSettings());
+        kernel.listen([this](const Event& event) { events.push_back(event); });
+        data.settings.salute.chance = 1; // whether he salutes is decided by the rules under test alone
+        core.set_fire(data.fire, data.aim, data.envelope);
+        core.set_clips(data.clips);
+        core.set_captain(data.captain);
+        core.set_settings(data.settings);
+        core.set_combat_state(kCombat);
+        core.set_bullets_watched(true);
+        hands.model_sequences = whole_model(data.clips);
+        hands.bodies[kSoldier] = standing_at(0, 0, 1);
+        hands.bodies[kMate] = standing_at(500, 400, 1);
+        hands.bodies[kOpponent] = standing_at(1000, 0, 2);
+        hands.weapons[kSoldier] = machine_gun();
+        core.decide(kSoldier, now);
+        tick();
+    }
+    void tick()
+    {
+        now += kStep;
+        kernel.begin_tick(now, -1, -1);
+        kernel.deliver(now);
+        core.tick(now);
+        core.decide(kSoldier, now);
+        kernel.deliver(now);
+    }
+    void run(double seconds)
+    {
+        for (const double end = now + seconds; now < end;)
+            tick();
+    }
+    void fight()
+    {
+        hands.calm = false;
+        hands.bodies[kSoldier].state = kCombat;
+        hands.bodies[kSoldier].enemy = kOpponent;
+    }
+    std::size_t raised(std::string_view condition) const
+    {
+        return static_cast<std::size_t>(std::count(hands.raised.begin(), hands.raised.end(), condition));
+    }
+    bool heard(std::string_view kind, std::string_view reason = {}) const
+    {
+        return std::any_of(events.begin(), events.end(), [&](const Event& at) {
+            return at.kind == kind && (reason.empty() || at.text("reason") == reason);
+        });
+    }
+};
+
+void settings_tests()
+{
+    const Shipped data;
+    check(data.good && data.problems.empty(), "every shipped file of the module loads without a word");
+    check(data.fire.rates.count("opening") == 1 && data.fire.rates.count("sustained") == 1 &&
+              data.fire.rates.count("aimed") == 1 && data.fire.rates.count("hold") == 1,
+          "the 4 rates of fire are there");
+    const CaptainValue* const shield = data.captain.find("shield_health");
+    check(shield && shield->value == 620 && !shield->file.empty() && !shield->key.empty(),
+          "the captain's shield is known with the place it was read from");
+    check(std::all_of(data.captain.values.begin(), data.captain.values.end(),
+                      [](const auto& entry) { return !entry.second.file.empty() && !entry.second.key.empty(); }),
+          "so is every other value of his");
+
+    Problems problems;
+    CaptainRecord captain;
+    check(!read_captain_record("{\"format\": \"npc-intellect-captain-v1\", \"values\": {\"health\": {\"value\": 1}}}",
+                               captain, problems) &&
+              !problems.empty(),
+          "a captain's value without a source is refused");
+    std::string instant = shipped_text("fire.json");
+    const std::string key = "\"reaction_min_s\": 0.2";
+    const std::size_t at = instant.find(key);
+    if (at != std::string::npos)
+        instant.replace(at, key.size(), "\"reaction_min_s\": 0");
+    AimSettings aim;
+    EnvelopeSettings envelope;
+    problems.clear();
+    check(at != std::string::npos && !read_aim_file(instant, aim, envelope, problems) && !problems.empty(),
+          "a reaction time of 0 is refused");
+}
+
+void burst_tests()
+{
+    BurstFields fields;
+    fields.plain_min = 8;
+    fields.plain_max = 12;
+    BurstKeys keys;
+    check(!repair_burst(keys, fields) && fields.low_max == 1, "a weapon that names no burst is left alone");
+    keys.plain_min = keys.plain_max = keys.any_precision = true;
+    check(!repair_burst(keys, fields) && fields.high_max == 1, "so is one that names bursts by precision");
+    keys.any_precision = false;
+    check(repair_burst(keys, fields) && fields.low_min == 8 && fields.high_min == 8 && fields.low_max == 12 &&
+              fields.high_max == 12,
+          "a plain burst counts at every precision");
+
+    BurstFields base;
+    base.plain_min = base.low_min = base.high_min = 2;
+    base.plain_max = base.low_max = 4;
+    base.high_max = 6;
+    BurstFields modded = base;
+    modded.plain_min = 8;
+    modded.plain_max = 10;
+    modded.high_max = 7;
+    mirror_burst(base, modded);
+    check(modded.low_min == 8 && modded.high_min == 8 && modded.low_max == 10 && modded.high_max == 7,
+          "a mod changes the burst at every precision, except where it sets its own");
+
+    const Shipped data;
+    const FireRate& sustained = data.fire.rates.at("sustained");
+    const FireRanges own{3, 6, 0.5, 1};
+    const FireRanges longer = shape_fire(&sustained, own, 80, true);
+    check(longer.burst_min == 12 && longer.burst_max == 24, "a burst is a share of the magazine");
+    const FireRanges shorter = shape_fire(&sustained, own, 80, false);
+    check(shorter.burst_min <= own.burst_min && shorter.burst_max <= own.burst_max,
+          "never a longer one than the weapon's own when bullets cannot be stopped");
+    check(shape_fire(&sustained, {1, 1, 0.5, 1}, 80, true).burst_max == 1, "a single shot weapon stays one");
+    check(shape_fire(&sustained, {3, 6, -1, -1}, 80, true).rest_min == -1, "a rest the weapon does not have stays so");
+    check(shape_fire(nullptr, own, 80, true).burst_max == own.burst_max &&
+              shape_fire(&data.fire.rates.at("hold"), own, 80, true).burst_max == own.burst_max,
+          "without a rate, or when he holds fire, nothing is shaped");
+}
+
+void hold_tests()
+{
+    FireHold hold;
+    check(bullet_allowed(hold, 10) && paused_next_shot(hold, 10, 9, 0.5) == 9, "without a hold he fires");
+    hold.pause_until = 12;
+    check(bullet_allowed(hold, 10) && paused_next_shot(hold, 10, 9, 0.5) == 10.5,
+          "a pause moves the next shot, never further than the game takes for a rest, and stops no bullet");
+    check(paused_next_shot(hold, 11.75, 9, 0.5) == 12 && paused_next_shot(hold, 12, 9, 0.5) == 9,
+          "and ends when it should");
+    hold = FireHold();
+    hold.bullets_until = 12;
+    check(!bullet_allowed(hold, 11.9) && bullet_allowed(hold, 12), "a stop of bullets stops each until its time");
+    hold.ceased = true;
+    check(!bullet_allowed(hold, 100), "a cease fire has no end of its own");
+}
+
+void lane_tests()
+{
+    const Shipped data;
+    const LaneSettings& settings = data.fire.lane;
+    const Lane lane{{0, 0, 60}, {1000, 0, 60}, 4};
+    const auto hit = [&](const Vec3& origin, const Vec3& velocity = {}) {
+        return test_lane(lane, {LaneBody{kMate, origin, velocity, 0}}, kSoldier, settings);
+    };
+    check(hit({500, 0, 0}).blocked && hit({500, 0, 0}).who == kMate && hit({500, 0, 0}).in_seconds == 0,
+          "a friend in the line of fire blocks it");
+    check(!hit({500, 200, 0}).blocked, "one beside it does not");
+    const LaneHit runner = hit({500, 200, 0}, {0, -450, 0});
+    check(runner.blocked && runner.in_seconds > 0 && runner.in_seconds <= settings.look_ahead_s,
+          "one who runs into it does, before he is there");
+    check(!hit({500, 200, 0}, {0, 450, 0}).blocked, "one who runs away from it does not");
+    check(!hit({500, 0, 200}).blocked && !hit({500, 0, -200}).blocked, "nor one far above or below");
+    check(hit({1200, 0, 0}).blocked && !hit({1500, 0, 0}).blocked, "one shortly behind the target is in danger too");
+    check(!hit({-200, 0, 0}).blocked, "one behind the shooter is not");
+    check(!hit({60, 40, 0}).blocked && hit({950, 50, 0}).blocked, "the lane gets wider with the spread");
+    check(!test_lane(lane, {LaneBody{kSoldier, {0, 0, 0}, {}, 0}}, kSoldier, settings).blocked,
+          "nobody is in his own way");
+
+    check(way_crosses_lane({500, -300, 0}, {500, 300, 0}, lane, settings), "a way through the lane crosses it");
+    check(!way_crosses_lane({500, 100, 0}, {500, 300, 0}, lane, settings) &&
+              !way_crosses_lane({500, -300, 400}, {500, 300, 400}, lane, settings),
+          "a way beside it or on another floor does not");
+}
+
+void lowering_tests()
+{
+    const LoweringSettings settings{0.25, 0.35};
+    WeaponLowering weapon;
+    using Phase = WeaponLowering::Phase;
+    check(!weapon.step({1.0, false, 5, false}, settings).stop_bullets && weapon.phase() == Phase::up,
+          "with a clear lane the weapon stays up");
+    WeaponLowering::Output out = weapon.step({1.1, true, 5, false}, settings);
+    check(out.stop_bullets && out.lower && weapon.phase() == Phase::low, "a friend in the lane lowers it at once");
+    out = weapon.step({1.2, false, 0, false}, settings);
+    check(out.stop_bullets && !out.raise, "a lane that clears for a moment does not raise it");
+    out = weapon.step({1.4, false, 0, false}, settings);
+    check(out.raise && out.stop_bullets && weapon.phase() == Phase::raising, "no bullet leaves while it comes up");
+    out = weapon.step({1.5, true, 0, false}, settings);
+    check(out.lower && weapon.phase() == Phase::low, "it goes down again when somebody comes back");
+    weapon.step({1.8, false, 0, false}, settings);
+    out = weapon.step({2.2, false, 0, false}, settings);
+    check(!out.stop_bullets && out.restore_shots == 5 && weapon.phase() == Phase::up,
+          "once it is up, the burst that was cut goes on");
+    WeaponLowering rests;
+    rests.step({1.0, true, 5, true}, settings);
+    rests.step({1.3, false, 0, true}, settings);
+    check(rests.step({1.7, false, 0, true}, settings).restore_shots == 0, "between bursts there is none to go on with");
+}
+
+void aim_tests()
+{
+    const Shipped data;
+    const Vec3 ahead{1, 0, 0};
+    const Vec3 aside = turned(ahead, AimError{20, 0});
+    const auto follow = [&](std::uint64_t seed, double seconds, double stress, AimModel& model) {
+        Random random(seed);
+        for (double at = 10; at <= 10 + seconds; at += kStep)
+            model.step(at, kOpponent, ahead, aside, stress, random, data.aim);
+    };
+
+    bool never_instant = true;
+    double least = 100, most = 0;
+    for (std::uint64_t seed = 1; seed <= 200; ++seed)
+    {
+        AimModel model;
+        follow(seed, 0, 0, model);
+        const double wait = model.reacts_at() - 10;
+        never_instant = never_instant && wait >= data.aim.reaction_min_s && wait > 0 && !model.reacted();
+        least = std::min(least, wait);
+        most = std::max(most, wait);
+    }
+    check(never_instant && most > least && most <= data.aim.reaction_max_s,
+          "nobody reacts to a new target in no time, and not all alike");
+
+    AimModel early, late, again, other, tense;
+    follow(3, 0.1, 0, early);
+    follow(3, 1.4, 0, late);
+    follow(3, 1.4, 0, again);
+    follow(4, 1.4, 0, other);
+    follow(3, 0, 1, tense);
+    check(early.error().size() > 15 && !early.reacted(), "before he reacts, the weapon stays where it was");
+    check(late.reacted() && late.error().size() < 3 && late.error().size() > 0, "then it settles, but never fully");
+    check(late.error().yaw == again.error().yaw && late.error().pitch == again.error().pitch &&
+              late.error().yaw != other.error().yaw,
+          "the same seed aims the same, another one does not");
+    AimModel calm;
+    follow(3, 0, 0, calm);
+    check(tense.reacts_at() > calm.reacts_at(), "under fire he reacts later");
+    Random random(3);
+    late.step(11.45, kPlayer, ahead, aside, 0, random, data.aim);
+    check(!late.reacted() && late.reacts_at() > 11.45, "a new target needs a new reaction");
+
+    check(hit_chance(0, 4, 10, 16) == 1 && hit_chance(0, 4, 1000, 16) < hit_chance(0, 4, 500, 16) &&
+              hit_chance(10, 4, 1000, 16) == 0,
+          "the hit chance falls with distance and with the error of the aim");
+    check(!shot_ready(1, 9.8, 9.9, data.aim) && !shot_ready(0.1, 10, 9.9, data.aim) &&
+              shot_ready(0.5, 10, 9.9, data.aim) && shot_ready(0.1, 10.9, 9.9, data.aim),
+          "an aimed shot waits for the hand to settle, but not for ever");
+    bool inside = true;
+    for (int i = 0; i < 200; ++i)
+        inside = inside && dot(in_cone(ahead, 10, random), ahead) >= std::cos(5.01 / 57.2958);
+    check(inside, "every bullet stays inside the spread");
+
+    WeaponCurve short_range, precise;
+    short_range.damage_near = 50;
+    short_range.near_distance = 300;
+    short_range.far_distance = 1000;
+    short_range.range = 1500;
+    short_range.shots_per_second = 1;
+    short_range.spread_degrees = 8;
+    precise.damage_near = precise.damage_far = 40;
+    precise.range = 4000;
+    precise.shots_per_second = 1;
+    precise.spread_degrees = 0.5;
+    Band own, against;
+    check(best_band(short_range, nullptr, 100, 1500, 16, data.envelope, own) && own.low <= own.best &&
+              own.best <= own.high && own.best <= 300,
+          "a weapon for close combat wants to be close");
+    check(best_band(precise, &short_range, 100, 1500, 16, data.envelope, against) && against.best > own.best,
+          "against it, a precise one wants to be far");
+    precise.damage_near = precise.damage_far = 0;
+    check(!best_band(precise, nullptr, 100, 1500, 16, data.envelope, own), "a weapon without damage has no best range");
+}
+
+void clip_tests()
+{
+    const Shipped data;
+    ModelClips clips;
+    clips.build(data.clips, whole_model(data.clips));
+    check(clips.size() == data.clips.clips.size() && clips.refused().empty() && clips.can("lowered") &&
+              clips.can("salute") && clips.can("guard_post"),
+          "a model with the measured clips can do all of it");
+    const ModelClip* const low = clips.choose({"lowered", false, 0}, data.clips);
+    const ModelClip* const crouched = clips.choose({"lowered", true, 0}, data.clips);
+    const ModelClip* const moving = clips.choose({"lowered", false, 200}, data.clips);
+    check(low && low->clip->muzzle_high <= data.clips.lowered_below && !low->clip->crouched &&
+              low->clip->speed < data.clips.still_speed,
+          "the lowered clip points down and stands like he does");
+    check(crouched && crouched->clip->crouched, "crouched he stays crouched");
+    check(moving && moving->clip->speed > 100, "running he goes on running");
+
+    ModelClips stranger;
+    stranger.build(data.clips, {{"cqb_idle_casual", 3, 5.0}, {"something_else", 4, 1.0}});
+    check(stranger.empty() && stranger.refused().size() == 1 && !stranger.can("guard_post") &&
+              !stranger.choose({"lowered", false, 0}, data.clips),
+          "a clip of the same name with another length is refused");
+
+    // Around a corner to the left: stop with the turn, then start straight on.
+    CornerTurn turn;
+    CornerTurn::Input input;
+    input.now = 10;
+    input.relaxed = true;
+    input.at = {-20, 0, 0};
+    input.next = {0, 500, 0};
+    input.corner_id = 1;
+    input.next_id = 2;
+    CornerTurn::Output out = turn.step(input, clips, data.clips);
+    check(out.play && out.play->clip->has_use("turn_stop") && std::abs(out.play->clip->turn - 90) < 1 &&
+              turn.phase() == CornerTurn::Phase::stopping && turn.outgoing() == 2,
+          "at a corner he stops with the clip that turns that way");
+    input.playing = true;
+    input.now = 11;
+    check(!turn.step(input, clips, data.clips).play, "the clip runs to its end");
+    input.playing = false;
+    input.heading = 90;
+    input.now = 12.1;
+    out = turn.step(input, clips, data.clips);
+    check(out.play && out.play->clip->has_use("turn_start") && turn.phase() == CornerTurn::Phase::starting,
+          "then he starts to walk again");
+    input.playing = true;
+    input.relaxed = false;
+    input.now = 12.2;
+    check(turn.step(input, clips, data.clips).stop && turn.phase() == CornerTurn::Phase::walking,
+          "the first suspicion ends it at once");
+}
+
+void salute_rule_tests()
+{
+    const Shipped data;
+    SaluteFacts facts;
+    facts.relaxed = facts.signals = facts.has_clip = facts.same_team = true;
+    facts.distance = 100;
+    const auto refused = [&](auto change) {
+        SaluteFacts other = facts;
+        change(other);
+        return !may_salute(other, data.settings.salute);
+    };
+    check(may_salute(facts, data.settings.salute), "a calm soldier may salute a friendly player he sees");
+    check(refused([](SaluteFacts& at) { at.relaxed = false; }) &&
+              refused([](SaluteFacts& at) { at.threatened = true; }) &&
+              refused([](SaluteFacts& at) { at.signals = false; }) &&
+              refused([](SaluteFacts& at) { at.has_clip = false; }) &&
+              refused([](SaluteFacts& at) { at.same_team = false; }) &&
+              refused([](SaluteFacts& at) { at.distance = 10000; }) &&
+              refused([](SaluteFacts& at) { at.off_facing = 170; }),
+          "every single condition for it can forbid it");
+
+    SaluteSettings settings = data.settings.salute;
+    settings.chance = 1;
+    SaluteMemory memory;
+    Random random(5);
+    int first = 0, second = 0;
+    double when = -1;
+    for (double at = 10; at < 15; at += kStep)
+    {
+        if (memory.step(at, kSoldier, 5, kPlayer, true, random, settings))
+        {
+            ++first;
+            when = at;
+        }
+        second += memory.step(at, kMate, 5, kPlayer, true, random, settings) ? 1 : 0;
+    }
+    check(first + second == 1, "of a squad that meets a player 1 soldier salutes, once");
+    check(first == 0 || when - 10 >= settings.notice_min_s - kStep, "not before he noticed him");
+}
+
+void soldier_tests()
+{
+    {
+        Scene scene;
+        scene.fight();
+        scene.hands.shot.shots_left = 5;
+        scene.tick();
+        check(scene.core.bullet(kSoldier, scene.now), "with a clear lane the bullet leaves");
+        scene.hands.mates = {LaneBody{kMate, {500, 0, 0}, {}, 0}};
+        check(!scene.core.bullet(kSoldier, scene.now),
+              "the bullet that would hit a friend is stopped, in the same frame");
+        scene.tick();
+        check(scene.core.lane(kSoldier).blocked && scene.core.lane(kSoldier).lowered &&
+                  scene.core.lane(kSoldier).friend_in_lane == kMate && scene.hands.shown == "CQB_Idle_Casual",
+              "he holds his weapon low while the friend is there");
+        scene.hands.shot.shots_left = 0;
+        scene.hands.mates.clear();
+        scene.tick();
+        check(!scene.core.bullet(kSoldier, scene.now), "no bullet leaves a weapon that is still low");
+        scene.run(1);
+        check(!scene.core.lane(kSoldier).lowered && scene.hands.shown.empty() && scene.hands.restored == 5 &&
+                  scene.core.bullet(kSoldier, scene.now),
+              "then it comes up and the burst goes on");
+        check(scene.heard("actuation.lane", "blocked") && scene.heard("actuation.lane", "clear") &&
+                  scene.heard("actuation.lowered", "low"),
+              "all of it is told");
+
+        Handle shooter = kNoHandle;
+        check(scene.core.crosses_fire(kMate, {500, -300, 0}, {500, 300, 0}, &shooter) && shooter == kSoldier &&
+                  !scene.core.crosses_fire(kMate, {500, 200, 0}, {500, 400, 0}, nullptr),
+              "a friend can ask whether his way crosses the line of fire");
+    }
+    {
+        Scene scene;
+        ActuationSettings settings = scene.data.settings;
+        settings.aim_model = false;
+        scene.core.set_settings(settings);
+        scene.fight();
+        scene.core.hold_fire_until(kSoldier, scene.now + 2);
+        scene.tick();
+        check(std::abs(scene.hands.shot.next_shot - (scene.now + scene.data.fire.pause_ahead_s)) < 1e-9 &&
+                  scene.core.bullet(kSoldier, scene.now),
+              "a pause delays the next shot and leaves the running burst alone");
+        check(scene.core.cease_fire(kSoldier, true) && !scene.hands.may_shoot &&
+                  !scene.core.bullet(kSoldier, scene.now) &&
+                  scene.core.cease_fire(kSoldier, false) && scene.hands.may_shoot &&
+                  scene.core.bullet(kSoldier, scene.now),
+              "a cease fire stops every bullet until it is lifted");
+        check(scene.core.set_rate_of_fire(kSoldier, "hold") && !scene.core.bullet(kSoldier, scene.now) &&
+                  !scene.core.set_rate_of_fire(kSoldier, "tea") && scene.core.rate_of_fire(kSoldier) == "hold",
+              "the rate hold fires nothing, an unknown rate changes nothing");
+        scene.core.set_rate_of_fire(kSoldier, "opening");
+        const FireRanges own{6, 10, 0.5, 1};
+        check(scene.core.shape(kSoldier, own, 80).burst_max == 40, "a rate shapes the burst");
+        scene.core.set_bullets_watched(false);
+        check(scene.core.shape(kSoldier, own, 80).burst_max <= own.burst_max,
+              "no long burst while single bullets cannot be stopped");
+    }
+    {
+        Scene scene;
+        scene.fight();
+        scene.core.set_rate_of_fire(kSoldier, "aimed");
+        scene.hands.shot.resting = true;
+        scene.tick();
+        check(scene.hands.shot.next_shot > scene.now, "the first aimed shot waits for his reaction");
+        scene.run(2);
+        check(scene.hands.shot.next_shot <= scene.now && scene.heard("actuation.reacted"), "then it comes");
+        Vec3 out;
+        check(scene.core.aim(kSoldier, kOpponent, {}, {1, 0, 0}, {1, 0, 0}, 4, out) && dot(out, {1, 0, 0}) > 0.95f &&
+                  !scene.core.aim(kSoldier, kPlayer, {}, {1, 0, 0}, {1, 0, 0}, 4, out),
+              "a bullet goes where the hand points, and only at the target he aims at");
+    }
+    {
+        Scene scene;
+        scene.hands.bodies[kPlayer] = standing_at(200, 0, 1);
+        scene.hands.player_list = {kPlayer};
+        scene.run(15);
+        check(scene.raised(scene.data.settings.salute_condition) == 1 && scene.heard("actuation.salute"),
+              "a calm soldier salutes a player who comes by, once");
+        Scene alarmed;
+        alarmed.hands.bodies[kPlayer] = standing_at(200, 0, 1);
+        alarmed.hands.player_list = {kPlayer};
+        alarmed.hands.alarmed = true;
+        alarmed.run(15);
+        check(alarmed.raised(alarmed.data.settings.salute_condition) == 0, "one who suspects something does not");
+    }
+    {
+        Scene scene;
+        check(scene.core.guard_post(kSoldier, true), "he takes a guard post");
+        scene.tick();
+        check(scene.hands.shown == "CQB_Idle_Casual", "and stands like a guard");
+        scene.hands.alarmed = true;
+        scene.tick();
+        check(scene.hands.shown.empty() && !scene.core.soldier(kSoldier)->guard &&
+                  !scene.core.guard_post(kSoldier, true),
+              "the first suspicion ends it, and he takes none while it lasts");
+    }
+    {
+        Scene scene;
+        scene.hands.model_sequences = {{"CQB_Idle_Casual", 0, 5.0}};
+        scene.core.set_clips(scene.data.clips); // the model is looked up anew
+        check(!scene.core.has_clip(kSoldier, ClipUse::lowered) && !scene.core.play(kSoldier, ClipUse::lowered, 0) &&
+                  !scene.core.why().empty() && !scene.core.salute(kSoldier, kPlayer) &&
+                  !scene.core.guard_post(kSoldier, true) && scene.hands.played.empty(),
+              "a model without the measured clips is asked for none of them");
+    }
+    {
+        Scene scene;
+        scene.hands.on_route = true;
+        scene.hands.corner_input.at = {-20, 0, 0};
+        scene.hands.corner_input.next = {0, 500, 0};
+        scene.hands.corner_input.corner_id = 1;
+        scene.hands.corner_input.next_id = 2;
+        scene.tick();
+        check(scene.hands.played == "walk_2_stand_90L" && scene.core.outgoing(kSoldier) == 2 &&
+                  scene.heard("actuation.turn", "stopping"),
+              "on patrol he turns at the corner");
+    }
+}
+
+void leg_tests()
+{
+    LegRequest leg;
+    leg.point = {600, 0, 0};
+    leg.arrive_radius = 40;
+    {
+        Scene scene;
+        check(scene.core.move_to(kSoldier, leg) && scene.core.leg(kSoldier) == LegState::waiting, "a leg is ordered");
+        scene.tick();
+        check(scene.raised(scene.data.settings.leg_condition) == 1, "the game is told to look at it");
+        scene.hands.bodies[kSoldier].moving = true;
+        scene.tick();
+        check(scene.core.leg(kSoldier) == LegState::moving, "he moves");
+        scene.hands.bodies[kSoldier].origin = {590, 0, 0};
+        scene.tick();
+        check(scene.core.leg(kSoldier) == LegState::arrived && scene.hands.legs == 1, "he arrives");
+    }
+    {
+        Scene scene;
+        scene.core.move_to(kSoldier, leg);
+        scene.run(scene.data.settings.leg_retry_s + 2 * kStep);
+        check(scene.hands.legs == 2 && scene.hands.last_urgent && scene.hands.reselects == 1 &&
+                  scene.core.take_schedule(kSoldier) == scene.data.settings.leg_fallback &&
+                  scene.core.take_schedule(kSoldier).empty(),
+              "when he does not start, the schedule for it is named once");
+        scene.run(scene.data.settings.leg_give_up_s);
+        check(scene.core.leg(kSoldier) == LegState::failed && scene.hands.legs == 2 && scene.hands.legs_ended == 1,
+              "after that the leg has failed and is ended");
+    }
+    {
+        Scene scene;
+        scene.fight();
+        scene.core.move_to(kSoldier, leg);
+        scene.run(scene.data.settings.leg_retry_s + 2 * kStep);
+        check(scene.core.take_schedule(kSoldier) == scene.data.settings.leg_fallback_combat,
+              "in combat another schedule is named");
+        check(scene.core.stop_leg(kSoldier) && scene.core.leg(kSoldier) == LegState::none, "a leg can be ended");
+        check(!scene.core.move_to(kOpponent, leg) && !scene.core.why().empty(), "a stranger is not sent anywhere");
+    }
+}
+
+// Script on top of a scene.
+struct Desk : Scene
+{
+    Registry registry;
+    Problems problems;
+    std::string error;
+
+    Desk()
+    {
+        register_actuation(registry, core, problems);
+        core.set_change([this](const std::string&, std::string_view pointer, const Value& in, std::string&) {
+            ActuationSettings settings = core.settings();
+            if (pointer == "/long_bursts")
+                settings.long_bursts = in.boolean;
+            else if (pointer == "/aim_model")
+                settings.aim_model = in.boolean;
+            else if (pointer == "/patrol_turns")
+                settings.patrol_turns = in.boolean;
+            core.set_settings(settings);
+            return true;
+        });
+    }
+    Value get(const char* name, Handle who = kSoldier)
+    {
+        Value out;
+        error.clear();
+        return registry.get(name, who, out, error) ? out : Value();
+    }
+    bool set(const char* name, const Value& in, Handle who = kSoldier)
+    {
+        error.clear();
+        return registry.set(name, who, in, error);
+    }
+    // Refused, and with a reason.
+    bool refuses(const char* name, const Value& in, Handle who = kSoldier)
+    {
+        return !set(name, in, who) && !error.empty();
+    }
+    bool ask(const char* name, const Value& args, Value& out)
+    {
+        error.clear();
+        return registry.call(name, args, out, error);
+    }
+    bool command(const char* name, Value args = Value::object())
+    {
+        Value out;
+        args.set("npc", Value::ent(kSoldier));
+        return ask(name, args, out) && out.boolean;
+    }
+    bool command_refused(const char* name, Value args = Value::object())
+    {
+        return !command(name, std::move(args)) && !error.empty();
+    }
+};
+
+Value with(const char* name, Value value)
+{
+    Value out = Value::object();
+    out.set(name, std::move(value));
+    return out;
+}
+
+void property_tests()
+{
+    Desk desk;
+    check(desk.problems.empty(), "every entry of the module is registered");
+
+    check(desk.set("actuation.leg", with("point", Value::vec({600, 0, 0}))) &&
+              desk.get("actuation.leg").text_or("state", "") == "waiting" &&
+              desk.get("actuation.leg").vector_or("point", {}).x == 600 &&
+              desk.refuses("actuation.leg", Value::object()) && desk.set("actuation.leg", Value()) &&
+              desk.get("actuation.leg").text_or("state", "") == "none",
+          "a leg is set, read back, refused without a point and ended");
+    check(desk.set("actuation.rate", Value::str("sustained")) && desk.get("actuation.rate").text == "sustained" &&
+              desk.refuses("actuation.rate", Value::str("tea")),
+          "so is the rate of fire");
+    Value burst = with("burst_min", Value::num(2));
+    burst.set("burst_max", Value::num(4));
+    check(desk.set("actuation.burst", burst) && desk.get("actuation.burst").number_or("burst_max", 0) == 4 &&
+              desk.get("actuation.burst").flag_or("forced", false) &&
+              desk.refuses("actuation.burst", with("burst_min", Value::num(0))) &&
+              desk.core.shape(kSoldier, {6, 10, 0.5, 1}, 80).burst_max == 4 && desk.set("actuation.burst", Value()) &&
+              !desk.get("actuation.burst").flag_or("forced", true),
+          "and the burst, which is then in force");
+    check(desk.set("actuation.pause_until", Value::num(50)) && desk.get("actuation.pause_until").number == 50 &&
+              desk.set("actuation.bullets_until", Value::num(60)) && desk.get("actuation.bullets_until").number == 60 &&
+              desk.refuses("actuation.pause_until", Value::str("soon")),
+          "both holds are times");
+    check(desk.set("actuation.ceased", Value::flag(true)) && desk.get("actuation.ceased").boolean &&
+              desk.set("actuation.ceased", Value::flag(false)) && !desk.get("actuation.ceased").boolean,
+          "a cease fire is set and lifted");
+    check(desk.set("actuation.lowered", Value::flag(true)) && desk.get("actuation.lowered").boolean,
+          "his weapon is told to go down");
+    desk.tick();
+    check(desk.get("actuation.lowering").text == "low" && desk.get("actuation.pose").text.size() > 0 &&
+              desk.refuses("actuation.lowering", Value::str("raising")) &&
+              desk.set("actuation.lowering", Value::str("up")) && !desk.get("actuation.lowered").boolean,
+          "it does, shows it, and is told to come up");
+    check(desk.set("actuation.stress", Value::num(0.5)) && desk.get("actuation.stress").number == 0.5 &&
+              desk.refuses("actuation.stress", Value::num(2)),
+          "stress is between 0 and 1");
+    check(desk.refuses("actuation.aim", with("yaw", Value::num(5))), "without a target there is no aim to push");
+    check(desk.set("actuation.clip", Value::str("lowered")) && desk.get("actuation.clip").text == "lowered" &&
+              desk.refuses("actuation.clip", Value::str("dance")) &&
+              desk.set("actuation.clip_until", Value::num(99)) && desk.get("actuation.clip_until").number == 99 &&
+              desk.set("actuation.clip", Value::str("")) && desk.get("actuation.clip").text.empty() &&
+              desk.refuses("actuation.clip_until", Value::num(99)),
+          "a clip is started, lengthened and ended");
+    check(desk.set("actuation.guard", Value::flag(true)) && desk.get("actuation.guard").boolean &&
+              desk.set("actuation.guard", Value::flag(false)),
+          "a guard post is taken and left");
+    check(desk.set("actuation.salute_next", Value::num(70)) && desk.get("actuation.salute_next").number == 70,
+          "the next salute is a time");
+    check(desk.set("actuation.greeting", Value::ent(kPlayer)) && desk.get("actuation.greeting").entity == kPlayer,
+          "he is told whom to salute");
+    check(desk.set("actuation.next_schedule", Value::str("FORCED_GO")) &&
+              desk.get("actuation.next_schedule").text == "FORCED_GO" &&
+              desk.refuses("actuation.next_schedule", Value::str("NO_SUCH_THING")),
+          "his next schedule is named");
+    check(desk.get("actuation.capability").flag_or("salute", false) &&
+              desk.get("actuation.turn").text == "walking" && desk.get("actuation.shots").get("fired") &&
+              desk.get("actuation.lane").get("blocked"),
+          "what is measured can be read");
+    check(desk.refuses("actuation.capability", Value::object()) &&
+              desk.refuses("actuation.turn", Value::str("walking")) &&
+              desk.refuses("actuation.shots", Value::object()) && desk.refuses("actuation.lane", Value::object()) &&
+              desk.refuses("actuation.pose", Value::str("CQB_Idle")),
+          "and setting it is refused with the reason");
+    for (const char* const name : {"actuation.long_bursts", "actuation.aim_model", "actuation.patrol_turns"})
+        check(desk.set(name, Value::flag(false)) && !desk.get(name).boolean && desk.set(name, Value::flag(true)) &&
+                  desk.get(name).boolean && desk.refuses(name, Value::num(1)),
+              name);
+    check(desk.refuses("actuation.stress", Value::num(0), kOpponent) &&
+              desk.get("actuation.stress", kOpponent).kind == Value::Kind::none && !desk.error.empty(),
+          "a stranger is refused");
+
+    desk.fight();
+    desk.run(1.5);
+    check(desk.set("actuation.aim", with("yaw", Value::num(30))) &&
+              desk.get("actuation.aim").number_or("yaw", 0) > 25 &&
+              desk.get("actuation.aim").flag_or("reacted", false),
+          "with a target his aim is pushed off it");
+    Value band = with("low", Value::num(200));
+    band.set("high", Value::num(400)).set("best", Value::num(300));
+    Value wrong = with("low", Value::num(400));
+    wrong.set("high", Value::num(200));
+    check(desk.get("actuation.envelope").get("best") && desk.set("actuation.envelope", band) &&
+              desk.get("actuation.envelope").number_or("best", 0) == 300 && desk.refuses("actuation.envelope", wrong) &&
+              desk.set("actuation.envelope", Value()) && !desk.get("actuation.envelope").flag_or("forced", true),
+          "his best distances are read, set and worked out again");
+
+    Desk fixed;
+    fixed.core.set_change(nullptr);
+    check(fixed.refuses("actuation.aim_model", Value::flag(false)), "a setting nobody can save is refused");
+}
+
+void command_tests()
+{
+    Desk desk;
+    Value out;
+    check(desk.ask("actuation.body", with("who", Value::ent(kSoldier)), out) && out.number_or("health", 0) == 100 &&
+              !desk.ask("actuation.body", with("who", Value::ent(4000)), out) && !desk.error.empty(),
+          "a body is looked at");
+    check(desk.ask("actuation.weapon", with("npc", Value::ent(kSoldier)), out) &&
+              out.number_or("clip_size", 0) == 80 &&
+              !desk.ask("actuation.weapon", with("npc", Value::ent(kOpponent)), out),
+          "so is a weapon");
+    check(desk.ask("actuation.best_range", with("npc", Value::ent(kSoldier)), out) && out.number_or("best", 0) >= 100,
+          "his best range is worked out");
+    Value way = with("mover", Value::ent(kMate));
+    way.set("from", Value::vec({500, -300, 0})).set("to", Value::vec({500, 300, 0}));
+    check(desk.ask("actuation.crosses_fire", way, out) && out.kind == Value::Kind::none,
+          "nobody fires, no way is barred");
+    check(desk.ask("actuation.rates", Value(), out) && out.list.size() == desk.data.fire.rates.size() &&
+              desk.ask("actuation.soldiers", Value(), out) && out.list.size() == 1 &&
+              desk.ask("actuation.captain", Value(), out) && out.get("shield_health") &&
+              out.get("shield_health")->number_or("value", 0) == 620,
+          "the lists answer");
+
+    check(desk.command("actuation.move_to", with("point", Value::vec({600, 0, 0}))) &&
+              desk.command_refused("actuation.move_to") && desk.command("actuation.stop_leg"),
+          "move_to and stop_leg");
+    check(desk.command("actuation.reselect") && desk.hands.reselects == 1, "reselect");
+    Value schedule = with("schedule", Value::str("FORCED_GO"));
+    schedule.set("now", Value::flag(true));
+    check(desk.command("actuation.choose_schedule", schedule) && desk.hands.reselects == 2 &&
+              desk.core.take_schedule(kSoldier) == "FORCED_GO" &&
+              desk.command_refused("actuation.choose_schedule", with("schedule", Value::str("NO_SUCH_THING"))),
+          "choose_schedule");
+    check(desk.command("actuation.raise_condition", with("condition", Value::str("HEAR_DANGER"))) &&
+              desk.command_refused("actuation.raise_condition", with("condition", Value::str("NO_SUCH_THING"))),
+          "raise_condition");
+    desk.tick();
+    check(desk.raised("HEAR_DANGER") == 1, "he has the condition at his next decision, once");
+    check(desk.command("actuation.think_at", with("time", Value::num(33))) && desk.hands.next_think == 33, "think_at");
+    check(desk.command("actuation.hold_fire", with("until", Value::num(50))) &&
+              desk.get("actuation.pause_until").number == 50 &&
+              desk.command("actuation.stop_bullets", with("until", Value::num(51))) &&
+              desk.get("actuation.bullets_until").number == 51 && !desk.core.bullet(kSoldier, desk.now),
+          "hold_fire and stop_bullets");
+    check(desk.command("actuation.cease_fire", with("on", Value::flag(true))) && desk.get("actuation.ceased").boolean,
+          "cease_fire");
+    check(desk.command("actuation.lower_weapon", with("on", Value::flag(true))) &&
+              desk.get("actuation.lowered").boolean,
+          "lower_weapon");
+    Value play = with("use", Value::str("salute"));
+    play.set("seconds", Value::num(1));
+    check(desk.command("actuation.play", play) && desk.hands.clip_plays &&
+              desk.command_refused("actuation.play", with("use", Value::str("dance"))) &&
+              desk.command("actuation.clear_clip") && !desk.hands.clip_plays,
+          "play and clear_clip");
+    check(desk.command("actuation.salute", with("player", Value::ent(kPlayer))), "salute");
+    check(desk.command("actuation.guard_post", with("on", Value::flag(true))) && desk.get("actuation.guard").boolean,
+          "guard_post");
+    check(desk.command("actuation.throw_grenade", with("at", Value::vec({500, 0, 0}))) && desk.hands.throws == 1 &&
+              desk.core.take_schedule(kSoldier) == desk.data.settings.grenade_schedule,
+          "throw_grenade");
+    check(desk.command("actuation.melee", with("target", Value::ent(kOpponent))) &&
+              desk.core.take_schedule(kSoldier) == desk.data.settings.melee_schedule &&
+              desk.hands.bodies[kSoldier].enemy == kOpponent &&
+              desk.command_refused("actuation.melee", with("target", Value::ent(4000))),
+          "melee");
+
+    desk.hands.has_grenade = false;
+    check(desk.command_refused("actuation.throw_grenade") && desk.error == "he has no grenade",
+          "the game's reason reaches the script");
+    desk.hands.interruptible = false;
+    check(desk.command_refused("actuation.reselect") && desk.command_refused("actuation.melee") &&
+              desk.core.take_schedule(kSoldier).empty(),
+          "what cannot start now leaves nothing behind");
+    desk.hands.hand_signals = false;
+    check(desk.command_refused("actuation.salute"), "no salute from somebody the game gives no hand signals");
+    desk.hands.calm = false;
+    check(desk.command_refused("actuation.guard_post", with("on", Value::flag(true))), "no guard post in combat");
+}
+
+void gesture_tests()
+{
+    Desk desk;
+    desk.fight();
+    check(desk.core.gesture(kSoldier, "ACT_SIGNAL_HALT") && desk.hands.played == "React_CQB_salute_raisefist" &&
+              desk.core.gestures_missed() == 0,
+          "a soldier in combat raises his fist");
+    desk.tick();
+    check(desk.hands.clip_plays && desk.heard("actuation.gesture", "ACT_SIGNAL_HALT"),
+          "the enemy does not cut the signal short, and it is told");
+    desk.run(3);
+    check(!desk.hands.clip_plays && desk.get("actuation.clip").text.empty(), "it ends with its clip");
+    desk.hands.bodies[kSoldier].stance = Stance::crouched;
+    check(desk.command("actuation.gesture", with("activity", Value::str("ACT_SIGNAL_HALT"))) &&
+              desk.hands.played == "React_crouch_salute_fist",
+          "crouched he uses the crouched clip");
+    desk.hands.played.clear();
+    check(desk.command_refused("actuation.gesture", with("activity", Value::str("ACT_SIGNAL_NOTHING"))) &&
+              !desk.core.gesture(kSoldier, "") && !desk.core.gesture(kOpponent, "ACT_SIGNAL_HALT") &&
+              desk.get("actuation.gestures_missed").number == 3,
+          "a signal without a measured clip is counted");
+    desk.hands.bodies[kSoldier].moving = true;
+    check(!desk.core.gesture(kSoldier, "ACT_SIGNAL_HALT"), "he does not stop on his way for it");
+    desk.hands.bodies[kSoldier].moving = false;
+    desk.hands.hand_signals = false;
+    check(!desk.core.gesture(kSoldier, "ACT_SIGNAL_HALT") && desk.hands.played.empty() &&
+              desk.get("actuation.gestures_missed").number == 5,
+          "nor does somebody the game gives no hand signals");
+    check(desk.set("actuation.gestures_missed", Value::num(0)) && desk.core.gestures_missed() == 0 &&
+              desk.refuses("actuation.gestures_missed", Value::num(-1)),
+          "the counter can be set back");
+}
+
+void captain_tests()
+{
+    Desk desk;
+    const CaptainRule& rule = desk.data.settings.captain;
+    const CaptainValue* const health = desk.data.captain.find(rule.health);
+    const CaptainValue* const shield = desk.data.captain.find(rule.shield);
+    const CaptainValue* const lmg = desk.data.captain.find(rule.weapon);
+    check(health && shield && lmg && !lmg->words.empty(), "the values the settings name are in the captain's record");
+    if (!health || !shield || !lmg)
+        return;
+    desk.core.trait_row(kSoldier, "rifleman");
+    desk.tick();
+    check(desk.hands.health_given == 0 && desk.get("actuation.captain_state").text_or("status", "") == "none",
+          "another row of traits changes nothing");
+    desk.core.trait_row(kSoldier, rule.row);
+    check(desk.hands.health_given == 0, "the captain gets his values at the next tick, not inside a decision");
+    desk.tick();
+    check(desk.hands.health_given == static_cast<int>(health->value) &&
+              desk.hands.shield_given == static_cast<int>(shield->value) && desk.hands.weapon_given == lmg->words &&
+              desk.heard("actuation.captain", "complete"),
+          "health, shield and weapon come from his record");
+    desk.hands.health_given = 0;
+    desk.core.trait_row(kSoldier, rule.row);
+    desk.tick();
+    check(desk.hands.health_given == 0, "once in his life");
+    check(desk.command("actuation.make_captain"), "script gives them again");
+    desk.tick();
+    check(desk.hands.health_given == static_cast<int>(health->value) && desk.hands.weapons_given == 1,
+          "but not a second weapon");
+
+    Desk bare;
+    bare.hands.weapon_loaded = false;
+    check(bare.set("actuation.captain_state", Value::flag(true)) &&
+              bare.refuses("actuation.captain_state", Value::flag(false)),
+          "the property does the same");
+    bare.tick();
+    const Value state = bare.get("actuation.captain_state");
+    check(state.flag_or("health", false) && state.flag_or("shield", false) && !state.flag_or("weapon", true) &&
+              state.text_or("left_out", "") == "weapon: not loaded",
+          "a part that cannot be given is left out and named");
+    bare.core.set_captain(CaptainRecord());
+    check(bare.command_refused("actuation.make_captain"), "without a record nobody becomes a captain");
+    check(bare.hands.settings_given == "npc_soldier_shield_captain", "he got the game's record of a captain");
+}
+
+void perception_tests()
+{
+    {
+        Scene scene;
+        const RangeBand alone = [&] {
+            RangeBand band;
+            scene.core.best_range(kSoldier, kOpponent, band);
+            return band;
+        }();
+        WeaponFacts shotgun = machine_gun();
+        shotgun.damage_near = 200;
+        shotgun.damage_far = 5;
+        shotgun.near_distance = 200;
+        shotgun.far_distance = 600;
+        scene.hands.weapons[kOpponent] = shotgun;
+        RangeBand band;
+        scene.core.best_range(kSoldier, kOpponent, band);
+        check(band.best == alone.best && band.low == alone.low, "a weapon nobody saw changes nothing");
+        WeaponEffect effect;
+        check(!scene.core.enemy_effect(kSoldier, kOpponent, 200, effect), "and has no known effect");
+        scene.hands.seen[kOpponent] = "shotgun";
+        scene.hands.known_weapons["shotgun"] = shotgun;
+        scene.core.best_range(kSoldier, kOpponent, band);
+        check(band.low > alone.low, "against a shotgun that was seen he keeps away");
+        WeaponEffect distant;
+        check(scene.core.enemy_effect(kSoldier, kOpponent, 200, effect) &&
+                  scene.core.enemy_effect(kSoldier, kOpponent, 1500, distant) &&
+                  effect.damage_per_second > distant.damage_per_second,
+              "its effect falls with the distance");
+        check(scene.core.weapon_effect(kSoldier, 500, effect) && effect.hit > 0 && effect.damage_per_second > 0 &&
+                  scene.core.weapon_effect(kSoldier, 9000, distant) && distant.hit == 0,
+              "so does his own");
+    }
+    {
+        Scene scene;
+        scene.fight();
+        scene.hands.part_open = true;
+        scene.hands.part = {0, 60, 40};
+        scene.run(2);
+        Vec3 out;
+        const Vec3 from = scene.hands.bodies[kSoldier].eye;
+        scene.core.aim(kSoldier, kOpponent, from, {1, 0, 0}, {1, 0, 0}, 0, out);
+        const Vec3 wanted = normalized(scene.hands.bodies[kOpponent].origin + scene.hands.part - from);
+        check(dot(out, wanted) > dot(wanted, {1, 0, 0}), "he aims at the part of him that is in view");
+        FireSkill skill;
+        skill.unaware = true;
+        skill.unseen_grace_s = 1000;
+        scene.core.set_skill(kSoldier, skill);
+        bool wide = true;
+        for (int i = 0; i < 50; ++i)
+        {
+            scene.core.aim(kSoldier, kOpponent, from, {1, 0, 0}, {1, 0, 0}, 0, out);
+            const double off = std::acos(std::min(1.0, static_cast<double>(dot(normalized(out), wanted))));
+            wide = wide && std::tan(off) * 1000 > scene.data.aim.target_radius;
+        }
+        check(wide && scene.core.soldier(kSoldier)->near_misses == 50,
+              "the first shots at somebody unaware are near misses");
+        scene.core.set_skill(kSoldier, FireSkill());
+        AimPlace region;
+        region.point = {1000, 300, 0};
+        region.radius = 100;
+        region.until = scene.now + 1000;
+        scene.core.aim_at(kSoldier, &region);
+        scene.run(2);
+        double least = 1000, most = 0;
+        for (int i = 0; i < 200; ++i)
+        {
+            scene.core.aim(kSoldier, kOpponent, from, {1, 0, 0}, {1, 0, 0}, 0, out);
+            const double across = static_cast<double>(out.y / out.x) * 1000;
+            least = std::min(least, across);
+            most = std::max(most, across);
+        }
+        check(least < 270 && most > 330 && least > 100 && most < 500, "fire at a region covers the region");
+    }
+    {
+        Scene scene;
+        scene.fight();
+        scene.hands.part_open = true;
+        scene.hands.part = {0, 0, 40};
+        scene.hands.bodies[kMate].state = kCombat;
+        scene.hands.bodies[kMate].enemy = kOpponent;
+        scene.hands.weapons[kMate] = machine_gun();
+        scene.core.decide(kMate, scene.now);
+        scene.run(2);
+        FireSkill skill;
+        skill.accuracy_scale = 1000; // every shot is on him
+        const auto shoot = [&](Handle who, int times) {
+            const std::uint64_t before = scene.core.soldier(who)->near_misses;
+            Vec3 out;
+            for (int i = 0; i < times; ++i)
+                scene.core.aim(who, kOpponent, scene.hands.bodies[who].eye, {1, 0, 0}, {1, 0, 0}, 0, out);
+            return static_cast<int>(scene.core.soldier(who)->near_misses - before);
+        };
+        scene.core.set_skill(kSoldier, skill);
+        check(shoot(kSoldier, 10) == 0 && scene.core.aimed_damage(kOpponent, 100) == 0, "without a limit all may hit");
+        skill.damage_share = 0.4; // of 100, a shot takes between 16 and 20 here
+        skill.damage_window_s = 3;
+        scene.core.set_skill(kSoldier, skill);
+        scene.core.set_skill(kMate, skill);
+        check(shoot(kSoldier, 10) == 8, "what is above the damage budget of a target becomes near misses");
+        check(shoot(kMate, 1) == 1, "all who shoot at him share the budget");
+        const double spent = scene.core.aimed_damage(kOpponent, 3);
+        check(spent > 0 && spent <= 40, "the budget is not exceeded");
+        scene.run(3.5);
+        check(scene.core.aimed_damage(kOpponent, 3) == 0 && shoot(kMate, 1) == 0,
+              "after the window he can be hit again");
+        scene.run(3.5);
+        skill.damage_share = 0.01;
+        scene.core.set_skill(kSoldier, skill);
+        check(shoot(kSoldier, 3) == 2, "a weapon that takes more than the budget hits once");
+    }
+    {
+        Scene scene;
+        scene.fight();
+        scene.run(1);
+        check(!scene.heard("aim.ray"), "the ray is not measured while nobody listens");
+        scene.kernel.watch("aim.ray");
+        scene.hands.level_ahead = 20;
+        scene.run(0.5);
+        const auto ray = std::find_if(scene.events.begin(), scene.events.end(),
+                                      [](const Event& at) { return at.kind == "aim.ray"; });
+        check(ray != scene.events.end() && ray->number("free_length") == 20 && ray->number("target_distance") > 900,
+              "a wall in front of the muzzle is told");
+    }
+    {
+        Scene scene;
+        const Vec3 behind{-1000, 0, 0};
+        scene.core.look_at(kSoldier, &behind, 2, true);
+        scene.tick();
+        check(scene.hands.looks == 1 && scene.hands.turns == 1 && scene.heard("actuation.turned"),
+              "he turns to the place he watches");
+        const Vec3 ahead{1000, 10, 0};
+        scene.core.take_schedule(kSoldier);
+        scene.core.look_at(kSoldier, &ahead, 2, true);
+        scene.run(1);
+        check(scene.hands.looks == 2 && scene.hands.turns == 1, "what lies ahead takes only the eyes");
+    }
+    {
+        Scene scene;
+        const Vec3 at{600, 0, 0};
+        scene.hands.arc_known = true;
+        scene.hands.arc.reason = "friend_burst";
+        check(!scene.core.throw_grenade(kSoldier, &at) && scene.hands.throws == 0 &&
+                  scene.core.why().find("friend_burst") != std::string::npos,
+              "no grenade beside a friend");
+        scene.hands.arc.found = true;
+        check(scene.core.throw_grenade(kSoldier, &at) && scene.hands.throws == 1, "a safe throw is made");
+    }
+    {
+        Scene slow, quick;
+        for (Scene* const scene : {&slow, &quick})
+        {
+            FireSkill skill;
+            skill.reaction_scale = scene == &slow ? 3 : 0.5;
+            skill.reaction_floor_s = 0.25;
+            scene->core.set_skill(kSoldier, skill);
+            scene->fight();
+            scene->run(3);
+        }
+        const auto latency = [](const Scene& scene) {
+            const auto at = std::find_if(scene.events.begin(), scene.events.end(),
+                                         [](const Event& event) { return event.kind == "actuation.reacted"; });
+            return at == scene.events.end() ? -1 : at->number("seconds");
+        };
+        check(latency(quick) >= 0.25 && latency(slow) > latency(quick), "difficulty reaches his reaction time");
+    }
+    {
+        Scene scene;
+        scene.hands.bodies[kPlayer] = standing_at(300, 0, 2);
+        scene.fight();
+        check(scene.core.choose_enemy(kSoldier, kPlayer) && scene.hands.bodies[kSoldier].enemy == kPlayer &&
+                  !scene.core.choose_enemy(kSoldier, 4000),
+              "he takes the enemy he is given");
+    }
+}
+
+const npci_tests::Suite suite("actuation", [] {
+    perception_tests();
+    settings_tests();
+    burst_tests();
+    hold_tests();
+    lane_tests();
+    lowering_tests();
+    aim_tests();
+    clip_tests();
+    salute_rule_tests();
+    soldier_tests();
+    leg_tests();
+    property_tests();
+    command_tests();
+    gesture_tests();
+    captain_tests();
+});
+} // namespace

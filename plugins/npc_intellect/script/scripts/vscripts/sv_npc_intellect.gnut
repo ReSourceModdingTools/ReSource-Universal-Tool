@@ -1,5 +1,6 @@
 // Help for a squad that calls for it. The plugin npc_intellect calls these 2 functions with the numbers of
 // platform/npc_intellect/script-bridge.json, tasks backup.reinforcements and backup.mechanized.
+global function CodeCallback_ResourceNpcIntellect_ModInit
 global function NpcIntellect_BringReinforcements
 global function NpcIntellect_BringMechanized
 
@@ -93,4 +94,9 @@ void function PodThread( entity pod, string aiSettings, int team, vector landing
     }
 
     wait podSeconds
+}
+
+// Every mod with compiled scripts needs this entry point. Nothing here has to run at load.
+void function CodeCallback_ResourceNpcIntellect_ModInit()
+{
 }

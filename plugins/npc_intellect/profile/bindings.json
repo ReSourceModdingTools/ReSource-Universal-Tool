@@ -100,7 +100,8 @@
     },
     "think_pass": {
      "rva": "0xd829a0",
-     "bytes": "88 4c 24 08 55 56 57 41 54 41 55 41 56 41 57 48"
+     "bytes": "88 4c 24 08 55 56 57 41 54 41 55 41 56 41 57 48",
+     "may_be_hooked": true
     },
     "think_budget_read": {
      "rva": "0xe8c684",

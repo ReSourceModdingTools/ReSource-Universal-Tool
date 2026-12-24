@@ -364,7 +364,7 @@ bool PlaceFinder::flank(const PlaceWish& wish, const PlaceRow& row, PlaceFound& 
     if (knowledge_ && !row.habit_side.empty())
     {
         Facts habits;
-        for (const Habit& habit : knowledge_->habits(wish.threat.who))
+        for (const Habit& habit : knowledge_->habits(wish.squad, wish.threat.who))
             habits[habit.what] = habit.share * habit.confidence;
         lean = flank_lean(row, habits);
     }

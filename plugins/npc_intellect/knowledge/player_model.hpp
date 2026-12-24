@@ -46,12 +46,6 @@ struct ChallengeSettings
     double loss_weight = 4; // a soldier lost counts as this many hits
 };
 
-struct PersistenceSettings
-{
-    bool enabled = false; // off: what was learned ends with the level
-    std::string file;     // in the game folder, holds only a hash of the player's account number
-};
-
 // Which soldiers and squads get their work done first when time is short.
 struct RelevanceSettings
 {
@@ -75,16 +69,13 @@ void read_danger_settings(const Json* object, DangerSettings& out, SettingsRepor
 void read_prediction_settings(const Json* object, PredictionSettings& out, SettingsReport& report);
 void read_tactic_settings(const Json* object, TacticSettings& out, SettingsReport& report);
 void read_challenge_settings(const Json* object, ChallengeSettings& out, SettingsReport& report);
-void read_persistence_settings(const Json* object, PersistenceSettings& out, SettingsReport& report);
 
 // The move a seen velocity amounts to: hold, push, retreat or flank. `to_observer` leads from the player to him.
 std::string_view move_of(const PredictionSettings& settings, const Vec3& velocity, const Vec3& to_observer);
 // All moves a prediction chooses from.
 const std::vector<std::string>& player_moves();
 
-// Counts by name, the form in which a model is stored.
-using Learned = std::map<std::string, double>;
-
+// What 1 soldier learned of how 1 player fights.
 class PlayerModel
 {
   public:
@@ -102,9 +93,10 @@ class PlayerModel
     double balance(const ChallengeSettings& settings, double now) const;
     double challenge(const ChallengeSettings& settings, double now) const;
 
-    void store(Learned& out) const;
-    void restore(const Learned& from, double now);
-    bool empty() const;
+    // How much of each he still has, so whoever learned most can be asked.
+    double moves_seen(const PredictionSettings& settings, double now) const;
+    double tries_seen(const TacticSettings& settings, std::string_view plan, double now) const;
+    double hits_seen(const ChallengeSettings& settings, double now) const;
 
   private:
     struct Count
@@ -125,8 +117,4 @@ class PlayerModel
     std::string last_;
 };
 
-// The file of the persistence option. Keys are hashes of account numbers.
-std::string write_learned(const std::map<std::string, Learned>& players);
-bool read_learned(std::string_view text, std::map<std::string, Learned>& out, std::string& error);
-std::string player_key(std::int64_t account);
 } // namespace npci

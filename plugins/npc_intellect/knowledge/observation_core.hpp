@@ -203,12 +203,15 @@ class AwarenessModel
     double pre_aimed_since_ = 0;
 };
 
-// S13. 1 per player.
+// S13. What 1 soldier noticed 1 player do.
 class HabitModel
 {
   public:
     void add(const HabitSettings& settings, const std::string& group, const std::string& what, double now);
     std::vector<Habit> habits(const HabitSettings& settings, double now) const;
+    // How much of it he still has, so whoever noticed most can be asked.
+    double evidence(const HabitSettings& settings, double now) const;
+    bool empty() const;
 
   private:
     struct Count
@@ -219,7 +222,7 @@ class HabitModel
     std::map<std::pair<std::string, std::string>, Count> counts_;
 };
 
-// 1 per squad and opponent.
+// How dangerous 1 soldier has seen 1 opponent be.
 class ThreatModel
 {
   public:
@@ -228,15 +231,23 @@ class ThreatModel
     void killed();
     double value(const ThreatSettings& settings) const;
     std::string threat_class(const ThreatSettings& settings) const;
-    // True when the squad should call it out: it is dangerous enough and was not called out for a while, or it
-    // turned out to be of another class.
-    bool spot(const ThreatSettings& settings, double now);
 
   private:
     double best_ = 0;
     double kills_ = 0;
-    double spotted_ = 0;
-    bool was_spotted_ = false;
-    std::string spotted_class_;
+};
+
+// When a squad called out how dangerous an opponent is.
+class ThreatCall
+{
+  public:
+    // True when it should now: it is dangerous enough and was not called out for a while, or it turned out to be of
+    // another class.
+    bool due(const ThreatSettings& settings, double value, const std::string& threat_class, double now);
+
+  private:
+    double time_ = 0;
+    bool made_ = false;
+    std::string class_;
 };
 } // namespace npci

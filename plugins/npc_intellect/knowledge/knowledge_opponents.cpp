@@ -424,47 +424,122 @@ void KnowledgeBoard::moment(std::string_view kind, const Observation& record, do
 
 // What it does next, and what works against it.
 
-bool KnowledgeBoard::counts(Handle player, const std::string& what)
+std::vector<Handle> KnowledgeBoard::people(SquadId id) const
 {
-    const auto [entry, fresh] = counted_.try_emplace({player, what}, now_);
-    if (!fresh && now_ - entry->second < settings_.observations.interval)
-        return false;
-    entry->second = now_;
-    return true;
+    if (id == kNoSquad)
+        return soldiers();
+    const Squad* const group = squad(id);
+    return group ? group->members : std::vector<Handle>();
+}
+
+std::vector<Handle> KnowledgeBoard::told_by(Handle soldier) const
+{
+    const Mind* const own = mind(soldier);
+    if (!own)
+        return {};
+    std::vector<Handle> result{soldier};
+    if (const Squad* const group = squad(own->squad))
+        for (const Handle mate : group->members)
+            if (mate != soldier && hears(mate, soldier))
+                result.push_back(mate);
+    return result;
+}
+
+template <class Evidence>
+const KnowledgeBoard::Lessons* KnowledgeBoard::most_learned(const std::vector<Handle>& soldiers, Handle who,
+                                                            Evidence evidence) const
+{
+    const Lessons* best = nullptr;
+    double most = 0;
+    for (const Handle soldier : soldiers)
+        if (const Mind* const own = mind(soldier))
+            if (const auto known = own->lessons.find(who); known != own->lessons.end())
+                if (const double his = evidence(known->second); his > most)
+                {
+                    most = his;
+                    best = &known->second;
+                }
+    return best;
+}
+
+// 1 soldier takes in 1 thing. What several of them see and tell each other counts once for him.
+void KnowledgeBoard::learn(Lessons& lessons, const Observation& record, const ObservationRow& row) const
+{
+    // Everybody he hits or kills is another one; whatever else he does is the same thing whoever it was for.
+    const bool each = row.effect == "dealt" || row.effect == "kill";
+    const auto [entry, fresh] =
+        lessons.counted.try_emplace({record.what, each ? record.victim : kNoHandle}, record.time);
+    if (!fresh && record.time - entry->second < settings_.observations.interval)
+        return;
+    entry->second = record.time;
+    if (!row.habit.empty())
+        lessons.habits.add(settings_.habits, row.habit, record.what, record.time);
+    if (!row.move.empty())
+        lessons.player.moved(settings_.prediction, row.move, record.time);
+    if (row.effect == "hit")
+        lessons.player.took(settings_.challenge, 1, record.time);
+    else if (row.effect == "dealt")
+        lessons.player.dealt(settings_.challenge, 1, record.time);
+    else if (row.effect == "kill")
+        lessons.threat.killed();
+    lessons.threat.trait(settings_.threat, row.trait);
 }
 
 void KnowledgeBoard::update_moves()
 {
-    std::map<Handle, std::string_view> moves;
+    struct Seen
+    {
+        Handle soldier;
+        Handle who;
+        std::string_view move;
+    };
+    std::vector<Seen> seen;
+    const auto note = [&](Handle soldier, Handle who, std::string_view move) {
+        Lessons& lessons = mind(soldier)->lessons[who];
+        if (lessons.ever_moved && now_ - lessons.moved < settings_.prediction.interval)
+            return false;
+        lessons.ever_moved = true;
+        lessons.moved = now_;
+        lessons.player.moved(settings_.prediction, move, now_);
+        return true;
+    };
+    // His own eyes first, then what the others say.
     for (const auto& [soldier, own] : minds_)
     {
         Vec3 here;
         if (!world_.place || !world_.place(soldier, here))
             continue;
         for (const Contact& contact : own.memory.contacts(settings_.memory, now_))
-        {
-            const auto last = moved_.find(contact.who);
-            if (contact.visible && !moves.contains(contact.who) &&
-                (last == moved_.end() || now_ - last->second >= settings_.prediction.interval))
-                moves[contact.who] = move_of(settings_.prediction, contact.velocity, here - contact.position);
-        }
+            if (contact.visible)
+                if (const std::string_view move =
+                        move_of(settings_.prediction, contact.velocity, here - contact.position);
+                    note(soldier, contact.who, move))
+                    seen.push_back({soldier, contact.who, move});
     }
-    for (const auto& [who, move] : moves)
-    {
-        moved_[who] = now_;
-        models_[who].moved(settings_.prediction, move, now_);
-    }
+    for (const Seen& one : seen)
+        for (const Handle mate : told_by(one.soldier))
+            note(mate, one.who, one.move);
 }
 
-std::vector<Prediction> KnowledgeBoard::predictions(Handle player) const
+std::vector<Habit> KnowledgeBoard::habits(SquadId id, Handle player) const
 {
-    const auto found = models_.find(player);
-    return found != models_.end() ? found->second.predict(settings_.prediction, now_) : std::vector<Prediction>();
+    const Lessons* const known = most_learned(
+        people(id), player, [&](const Lessons& his) { return his.habits.evidence(settings_.habits, now_); });
+    return known ? known->habits.habits(settings_.habits, now_) : std::vector<Habit>();
 }
 
-void KnowledgeBoard::feed_move(Handle player, std::string_view move)
+std::vector<Prediction> KnowledgeBoard::predictions(SquadId id, Handle player) const
 {
-    models_[player].moved(settings_.prediction, move, now_);
+    const Lessons* const known = most_learned(
+        people(id), player, [&](const Lessons& his) { return his.player.moves_seen(settings_.prediction, now_); });
+    return known ? known->player.predict(settings_.prediction, now_) : std::vector<Prediction>();
+}
+
+void KnowledgeBoard::feed_move(Handle player, std::string_view move, SquadId id)
+{
+    for (const Handle soldier : people(id))
+        if (Mind* const own = mind(soldier))
+            own->lessons[player].player.moved(settings_.prediction, move, now_);
 }
 
 Handle KnowledgeBoard::opponent_of(SquadId id) const
@@ -496,15 +571,17 @@ void KnowledgeBoard::plan_ended(SquadId id, bool reached)
     const double reward = std::clamp(settings.start_reward + (reached ? settings.done_reward : 0.0) +
                                          done.hits * settings.hit_reward - done.losses * settings.loss_cost,
                                      0.0, 1.0);
-    teach_tactic(done.against, done.name, reward);
+    teach_tactic(done.against, done.name, reward, id);
 }
 
-void KnowledgeBoard::teach_tactic(Handle player, const std::string& plan, double reward)
+void KnowledgeBoard::teach_tactic(Handle player, const std::string& plan, double reward, SquadId id)
 {
     if (!ready() || player == kNoHandle)
         return;
-    models_[player].tried(settings_.tactics, plan, reward, now_);
-    Event learned = event("knowledge.plan_learned", kNoHandle, player, kNoSquad);
+    for (const Handle soldier : people(id))
+        if (Mind* const own = mind(soldier))
+            own->lessons[player].player.tried(settings_.tactics, plan, reward, now_);
+    Event learned = event("knowledge.plan_learned", kNoHandle, player, id);
     learned.set("reward", reward);
     learned.set("plan", std::string_view(plan));
     kernel_->publish(std::move(learned));
@@ -517,44 +594,40 @@ void KnowledgeBoard::soldier_lost(SquadId id)
         return;
     group->plan.losses += 1;
     if (const Handle opponent = opponent_of(id); opponent != kNoHandle)
-        models_[opponent].dealt(settings_.challenge, settings_.challenge.loss_weight, now_);
+        for (const Handle member : group->members)
+            if (Mind* const own = mind(member))
+                own->lessons[opponent].player.dealt(settings_.challenge, settings_.challenge.loss_weight, now_);
 }
 
 double KnowledgeBoard::tactic_weight(SquadId id, std::string_view plan)
 {
     if (!ready())
         return 1;
-    const auto found = models_.find(opponent_of(id));
-    if (found == models_.end())
+    const Lessons* const known = most_learned(people(id), opponent_of(id), [&](const Lessons& his) {
+        return his.player.tries_seen(settings_.tactics, plan, now_);
+    });
+    if (!known)
         return 1;
     Random& random = kernel_->stream("knowledge.tactics", id);
     // Box and Muller: 2 even draws make 1 of the normal distribution. 1 - real() is never 0.
     const double even = 1 - random.real();
     const double turn = 2 * std::numbers::pi * random.real();
-    return found->second.weight(settings_.tactics, plan, std::sqrt(-2 * std::log(even)) * std::cos(turn), now_);
+    return known->player.weight(settings_.tactics, plan, std::sqrt(-2 * std::log(even)) * std::cos(turn), now_);
 }
 
 double KnowledgeBoard::challenge(SquadId id) const
 {
-    const auto found = models_.find(opponent_of(id));
-    return found != models_.end() ? found->second.challenge(settings_.challenge, now_) : 0.0;
+    const Lessons* const known = most_learned(people(id), opponent_of(id), [&](const Lessons& his) {
+        return his.player.hits_seen(settings_.challenge, now_);
+    });
+    return known ? known->player.challenge(settings_.challenge, now_) : 0.0;
 }
 
-double KnowledgeBoard::balance(Handle player) const
+double KnowledgeBoard::balance(Handle player, SquadId id) const
 {
-    const auto found = models_.find(player);
-    return found != models_.end() ? found->second.balance(settings_.challenge, now_) : 0.0;
-}
-
-void KnowledgeBoard::store_player(Handle player, Learned& out) const
-{
-    if (const auto found = models_.find(player); found != models_.end())
-        found->second.store(out);
-}
-
-void KnowledgeBoard::restore_player(Handle player, const Learned& from)
-{
-    models_[player].restore(from, now_);
+    const Lessons* const known = most_learned(
+        people(id), player, [&](const Lessons& his) { return his.player.hits_seen(settings_.challenge, now_); });
+    return known ? known->player.balance(settings_.challenge, now_) : 0.0;
 }
 
 double KnowledgeBoard::relevance(std::uint32_t about) const

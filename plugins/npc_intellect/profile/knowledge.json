@@ -189,11 +189,6 @@
   "half_life": 90,
   "loss_weight": 4
  },
- // Keeps what was learned of a player from level to level in this file of the game folder. Only a hash names him.
- "persistence": {
-  "enabled": false,
-  "file": "npc_intellect_players.json"
- },
  // Share of the full priority of a soldier's work, by alert level. Falls off beyond close_distance down to far_share.
  "relevance": {
   "relaxed": 0.1,

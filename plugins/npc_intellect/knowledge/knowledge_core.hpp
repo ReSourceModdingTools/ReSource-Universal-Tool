@@ -26,7 +26,6 @@ struct KnowledgeSettings
     PredictionSettings prediction;
     TacticSettings tactics;
     ChallengeSettings challenge;
-    PersistenceSettings persistence;
     RelevanceSettings relevance;
     DangerSettings dangers;
     VulnerabilitySettings vulnerabilities;

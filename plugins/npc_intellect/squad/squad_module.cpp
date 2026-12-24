@@ -1164,9 +1164,9 @@ class SquadModule final : public Module
                         knowledge_->best_area(squad, contact.who, static_cast<float>(throw_radius), enemy.aim, share) &&
                         share > 0;
                 // Learned only from players; for everybody else the list is empty.
-                for (const Prediction& next : knowledge_->predictions(contact.who))
+                for (const Prediction& next : knowledge_->predictions(squad, contact.who))
                     enemy.will[next.what] = next.chance * next.confidence;
-                for (const Habit& habit : knowledge_->habits(contact.who))
+                for (const Habit& habit : knowledge_->habits(squad, contact.who))
                     enemy.habits[habit.what] = habit.share * habit.confidence;
                 picture.enemies.push_back(enemy);
             }

@@ -97,11 +97,7 @@ void KnowledgeBoard::clear()
     minds_.clear();
     squads_.clear();
     awareness_.clear();
-    habits_.clear();
-    models_.clear();
     shot_.clear();
-    moved_.clear();
-    counted_.clear();
     log_ = ObservationLog();
     reports_.clear();
     worries_.clear();
@@ -227,21 +223,28 @@ void KnowledgeBoard::removed(Handle who)
     reports_.lost(who);
     std::erase_if(worries_, [&](const Worry& worry) { return worry.speaker == who; });
     std::erase_if(awareness_, [&](const auto& entry) { return entry.first.first == who || entry.first.second == who; });
-    if (minds_.erase(who) == 0)
-    {
-        habits_.erase(who);
-        models_.erase(who);
-        shot_.erase(who);
-        moved_.erase(who);
-        std::erase_if(counted_, [&](const auto& entry) { return entry.first.first == who; });
+    shot_.erase(who);
+    for (auto& [soldier, own] : minds_)
+        own.lessons.erase(who);
+    const auto gone = minds_.find(who);
+    if (gone == minds_.end())
         return;
-    }
+    // What he learned goes with him, also out of what the squad makes of an opponent.
+    const Mind dead = std::move(gone->second);
+    minds_.erase(gone);
     for (auto& [id, group] : squads_)
     {
         std::erase(group.members, who);
         group.search.release(who);
         if (group.leader == who)
             group.leader = kNoHandle;
+        if (id == dead.squad)
+            for (const auto& [opponent, lessons] : dead.lessons)
+            {
+                std::string threat_class;
+                const double value = threat_of(group, opponent, threat_class);
+                appraise(group, opponent, value, threat_class);
+            }
     }
 }
 
@@ -373,21 +376,44 @@ void KnowledgeBoard::announce(Handle soldier, SquadId id, Squad& group, const Co
     if (group.called.insert(contact.who).second)
         publish_contact("contact.new", soldier, id, contact);
     if (contact.by == KnownBy::seen)
-        group.threats[contact.who].moved(settings_.threat, contact.velocity, settings_.memory.sprint_speed);
+        for (const Handle knower : told_by(soldier))
+            mind(knower)->lessons[contact.who].threat.moved(settings_.threat, contact.velocity,
+                                                           settings_.memory.sprint_speed);
     rate(id, group, contact.who, contact, soldier);
 }
 
-void KnowledgeBoard::rate(SquadId id, Squad& group, Handle who, const Contact& contact, Handle source)
+// As dangerous as the living of the squad know him.
+double KnowledgeBoard::threat_of(const Squad& group, Handle who, std::string& threat_class) const
 {
-    ThreatModel& model = group.threats[who];
-    const double value = model.value(settings_.threat);
-    const std::string threat_class = model.threat_class(settings_.threat);
+    const ThreatModel nothing;
+    double value = nothing.value(settings_.threat);
+    threat_class = nothing.threat_class(settings_.threat);
+    for (const Handle member : group.members)
+        if (const Mind* const own = mind(member))
+            if (const auto known = own->lessons.find(who); known != own->lessons.end())
+                if (const double his = known->second.threat.value(settings_.threat); his > value)
+                {
+                    value = his;
+                    threat_class = known->second.threat.threat_class(settings_.threat);
+                }
+    return value;
+}
+
+void KnowledgeBoard::appraise(Squad& group, Handle who, double value, const std::string& threat_class)
+{
     group.board.rate(who, value, threat_class);
     for (const Handle member : group.members)
         if (Mind* const own = mind(member))
             own->memory.rate(who, value, threat_class);
+}
+
+void KnowledgeBoard::rate(SquadId id, Squad& group, Handle who, const Contact& contact, Handle source)
+{
+    std::string threat_class;
+    const double value = threat_of(group, who, threat_class);
+    appraise(group, who, value, threat_class);
     // It turned out to be somebody to be careful with.
-    if (model.spot(settings_.threat, now_))
+    if (group.warned[who].due(settings_.threat, value, threat_class, now_))
     {
         Contact spotted = contact;
         spotted.threat = value;
@@ -607,19 +633,11 @@ void KnowledgeBoard::note_observation(const Observation& observation)
     // The same thing again within the interval is no new record, but every shot leaves the magazine.
     const std::string& effect = row->second.effect;
     const bool fresh = log_.add(settings_.observations, record);
+    // Whoever notices it learns from it, also when a mate he cannot hear wrote it down first.
+    for (const Handle knower : told_by(record.observer))
+        learn(mind(knower)->lessons[record.player], record, row->second);
     if (!fresh && effect != "shot")
         return;
-    if (fresh && counts(record.player, record.what))
-    {
-        if (!row->second.habit.empty())
-            habits_[record.player].add(settings_.habits, row->second.habit, record.what, record.time);
-        if (!row->second.move.empty())
-            models_[record.player].moved(settings_.prediction, row->second.move, record.time);
-        if (effect == "hit")
-            models_[record.player].took(settings_.challenge, 1, record.time);
-    }
-    if (fresh && effect == "dealt")
-        models_[record.player].dealt(settings_.challenge, 1, record.time);
     Squad* const group = squad(record.squad);
     if (group)
     {
@@ -672,10 +690,6 @@ void KnowledgeBoard::note_observation(const Observation& observation)
         }
         else if (effect == "ability")
             means.ability(record.time);
-        ThreatModel& threat = group->threats[record.player];
-        if (effect == "kill")
-            threat.killed();
-        threat.trait(settings_.threat, row->second.trait);
         Contact known;
         if (group->board.contact(settings_.memory, record.player, now_, known) ||
             contact_of_member(record.observer, record.player, known))
@@ -781,7 +795,11 @@ void KnowledgeBoard::update_sight(SquadId id, Squad& group)
             forget_means(id, group, *called);
             group.sighted.erase(*called);
             group.resources.erase(*called);
-            group.threats.erase(*called);
+            group.warned.erase(*called);
+            for (const Handle member : group.members)
+                if (Mind* const own = mind(member))
+                    if (const auto lessons = own->lessons.find(*called); lessons != own->lessons.end())
+                        lessons->second.threat = {};
             group.favours.erase(*called);
         }
         called = known ? std::next(called) : group.called.erase(called);
@@ -1046,12 +1064,14 @@ void KnowledgeBoard::assume_awareness(Handle opponent, Handle soldier, double le
         awareness_[{opponent, soldier}].assume(level, now_);
 }
 
-bool KnowledgeBoard::feed_habit(Handle player, const std::string& what)
+bool KnowledgeBoard::feed_habit(Handle player, const std::string& what, SquadId id)
 {
     const auto row = settings_.observations.rows.find(what);
     if (row == settings_.observations.rows.end() || row->second.habit.empty())
         return false;
-    habits_[player].add(settings_.habits, row->second.habit, what, now_);
+    for (const Handle soldier : people(id))
+        if (Mind* const own = mind(soldier))
+            own->lessons[player].habits.add(settings_.habits, row->second.habit, what, now_);
     return true;
 }
 
@@ -1145,10 +1165,12 @@ std::vector<Fact> KnowledgeBoard::facts(SquadId id) const
 
 std::vector<Handle> KnowledgeBoard::players() const
 {
-    std::vector<Handle> result;
-    for (const auto& [player, model] : habits_)
-        result.push_back(player);
-    return result;
+    std::set<Handle> known;
+    for (const auto& [soldier, own] : minds_)
+        for (const auto& [player, lessons] : own.lessons)
+            if (!lessons.habits.empty())
+                known.insert(player);
+    return {known.begin(), known.end()};
 }
 
 std::vector<std::pair<Handle, ResourceEstimate>> KnowledgeBoard::all_resources(SquadId id) const
@@ -1284,12 +1306,6 @@ Awareness KnowledgeBoard::awareness(Handle opponent, Handle soldier) const
 {
     const auto found = awareness_.find({opponent, soldier});
     return found != awareness_.end() ? found->second.state(settings_.awareness, now_) : Awareness{};
-}
-
-std::vector<Habit> KnowledgeBoard::habits(Handle player) const
-{
-    const auto found = habits_.find(player);
-    return found != habits_.end() ? found->second.habits(settings_.habits, now_) : std::vector<Habit>();
 }
 
 std::vector<Observation> KnowledgeBoard::observations(SquadId id, double since) const

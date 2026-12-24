@@ -605,13 +605,13 @@ void model_tests()
           "knowledge: records say who noticed what, oldest first");
 
     scene.board.witness(kLeader, kOpponent, "slide", where, true, 1, kNoHandle);
-    check(scene.board.habits(kOpponent).empty(), "knowledge: once is no habit");
+    check(scene.board.habits(kSquad, kOpponent).empty(), "knowledge: once is no habit");
     for (int i = 0; i < 6; ++i)
     {
         scene.run(scene.settings.observations.interval + 0.2);
         scene.board.witness(kLeader, kOpponent, "slide", where, true, 1, kNoHandle);
     }
-    const std::vector<Habit> habits = scene.board.habits(kOpponent);
+    const std::vector<Habit> habits = scene.board.habits(kSquad, kOpponent);
     check(habits.size() == 1 && habits[0].what == "slide" && habits[0].share > 0.5 && habits[0].confidence > 0,
           "knowledge: a player who does it often has a habit");
     check(!scene.cheated, "knowledge: no model asks where the opponent really is");
@@ -806,7 +806,7 @@ void player_tests()
         scene.board.feed_move(kOpponent, "reload");
     }
     scene.board.feed_move(kOpponent, "push");
-    const std::vector<Prediction> next = scene.board.predictions(kOpponent);
+    const std::vector<Prediction> next = scene.board.predictions(kSquad, kOpponent);
     double total = 0;
     for (const Prediction& one : next)
         total += one.chance;
@@ -858,17 +858,81 @@ void player_tests()
     scene.board.configure(with_band);
     check(scene.board.challenge(kSquad) > 0, "knowledge: a player with the upper hand is pressed harder");
 
-    Learned stored, restored;
-    scene.board.store_player(kOpponent, stored);
-    std::map<std::string, Learned> file{{player_key(12345), stored}}, again;
-    std::string error;
-    check(read_learned(write_learned(file), again, error) && again.contains(player_key(12345)) &&
-              player_key(12345).find("12345") == std::string::npos,
-          "knowledge: what was learned survives the file, which does not show the account");
-    Scene later;
-    later.board.restore_player(kOpponent, again[player_key(12345)]);
-    later.board.store_player(kOpponent, restored);
-    check(!restored.empty() && restored.size() == stored.size(), "knowledge: a player who comes back is known");
+}
+
+// What was learned of an opponent belongs to whoever learned it.
+void mortal_memory_tests()
+{
+    constexpr SquadId kOther = kSquad + 1;
+    const Vec3 where{500, 0, 0};
+    const auto show = [&](Scene& scene, Handle soldier) {
+        for (int i = 0; i < 8; ++i)
+        {
+            scene.board.witness(soldier, kOpponent, "slide", where, true, 1, kNoHandle);
+            scene.run(scene.settings.observations.interval + 0.2);
+        }
+    };
+    const auto habit_of = [](Scene& scene, SquadId id) { return !scene.board.habits(id, kOpponent).empty(); };
+    const auto moves_of = [](Scene& scene, SquadId id) { return !scene.board.predictions(id, kOpponent).empty(); };
+
+    Scene apart;
+    apart.board.set_squad(kSquad, kLeader, {kLeader, kSecond});
+    apart.board.set_squad(kOther, kThird, {kThird});
+    show(apart, kLeader);
+    check(habit_of(apart, kSquad) && !habit_of(apart, kOther), "knowledge: another squad does not learn it by itself");
+    apart.board.removed(kLeader);
+    check(habit_of(apart, kSquad), "knowledge: a squad mate who was told still knows it");
+    apart.board.set_squad(kSquad, kNoHandle, {});
+    apart.board.set_squad(kOther, kThird, {kThird, kSecond});
+    check(habit_of(apart, kOther), "knowledge: he takes it along to another squad");
+    apart.board.removed(kSecond);
+    check(!habit_of(apart, kOther) && apart.board.players().empty(),
+          "knowledge: with the last who learned it, it is gone");
+
+    Scene mute;
+    mute.settings.propagation.voice_distance = 0;
+    mute.board.configure(mute.settings);
+    mute.board.set_comms(kSecond, false);
+    show(mute, kSecond);
+    check(habit_of(mute, kSquad), "knowledge: a squad acts on what 1 of its living knows");
+    mute.board.removed(kSecond);
+    check(!habit_of(mute, kSquad), "knowledge: what nobody was told dies with him");
+
+    Scene plans;
+    plans.perceive(kLeader, Sense::sight, where);
+    plans.run(3);
+    plans.board.teach_tactic(kOpponent, "flank", 0, kSquad);
+    plans.board.feed_move(kOpponent, "push", kSquad);
+    for (const Handle soldier : {kLeader, kSecond, kThird})
+    {
+        check(moves_of(plans, kSquad), "knowledge: while 1 is alive the squad knows his moves");
+        plans.board.removed(soldier);
+    }
+    plans.board.set_squad(kSquad, kNoHandle, {});
+    plans.board.meet(kLeader);
+    plans.board.set_squad(kSquad, kLeader, {kLeader});
+    plans.perceive(kLeader, Sense::sight, where);
+    plans.run(1);
+    check(!habit_of(plans, kSquad) && plans.board.tactic_weight(kSquad, "flank") == 1,
+          "knowledge: new soldiers start with nothing");
+
+    // He killed 1 of them; only who saw it takes him for more dangerous.
+    Scene feared;
+    feared.board.set_squad(kSquad, kLeader, {kLeader, kThird});
+    feared.perceive(kLeader, Sense::sight, where);
+    feared.run(3);
+    const auto danger = [&] {
+        Contact known;
+        return feared.board.contact_of_squad(kSquad, kOpponent, known) ? known.threat : -1.0;
+    };
+    const double calm = danger();
+    feared.board.set_comms(kLeader, false);
+    feared.settings.propagation.voice_distance = 0;
+    feared.board.configure(feared.settings);
+    feared.board.witness(kLeader, kOpponent, "kill", where, true, 1, kSecond);
+    check(calm >= 0 && danger() > calm, "knowledge: a squad fears who killed 1 of its own");
+    feared.board.removed(kLeader);
+    check(danger() == calm, "knowledge: how dangerous he is known to be goes with the only witness");
 }
 
 void relevance_tests()
@@ -1396,6 +1460,7 @@ const npci_tests::Suite suite("knowledge", [] {
     watched_tests();
     means_tests();
     player_tests();
+    mortal_memory_tests();
     relevance_tests();
     queued_report_tests();
     script_tests();

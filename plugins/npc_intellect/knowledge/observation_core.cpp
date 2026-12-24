@@ -455,6 +455,19 @@ void HabitModel::add(const HabitSettings& settings, const std::string& group, co
     count.time = now;
 }
 
+bool HabitModel::empty() const
+{
+    return counts_.empty();
+}
+
+double HabitModel::evidence(const HabitSettings& settings, double now) const
+{
+    double all = 0;
+    for (const auto& [key, count] : counts_)
+        all += faded(count.amount, now - count.time, settings.half_life);
+    return all;
+}
+
 std::vector<Habit> HabitModel::habits(const HabitSettings& settings, double now) const
 {
     std::map<std::string, double> groups;
@@ -511,16 +524,15 @@ std::string ThreatModel::threat_class(const ThreatSettings& settings) const
     return best ? best->name : std::string();
 }
 
-bool ThreatModel::spot(const ThreatSettings& settings, double now)
+bool ThreatCall::due(const ThreatSettings& settings, double value, const std::string& threat_class, double now)
 {
-    if (value(settings) < settings.spot_threshold)
+    if (value < settings.spot_threshold)
         return false;
-    const std::string now_class = threat_class(settings);
-    if (was_spotted_ && now_class == spotted_class_ && now - spotted_ < settings.respot_after)
+    if (made_ && threat_class == class_ && now - time_ < settings.respot_after)
         return false;
-    was_spotted_ = true;
-    spotted_ = now;
-    spotted_class_ = now_class;
+    made_ = true;
+    time_ = now;
+    class_ = threat_class;
     return true;
 }
 } // namespace npci

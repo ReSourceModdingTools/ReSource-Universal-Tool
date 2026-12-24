@@ -233,10 +233,10 @@ brackets, optional ones after `or`. Properties are read with `NpcIntellect_Get`,
 | `knowledge.reveal_point` (squad, who, soldier) | `position` and `share`: where a lost opponent would come into view |
 | `knowledge.best_area` (squad, who, radius) | `position` and `share`: the circle that most likely holds him |
 | `knowledge.weapon_of` (squad, who) | the weapon the squad saw or heard him use last |
-| `knowledge.predictions_of` (player) | what he probably does next: a list of `what`, `chance` and `confidence` |
+| `knowledge.predictions_of` (player, or squad) | what he probably does next: a list of `what`, `chance` and `confidence` |
 | `knowledge.tactic_weight` (squad, plan) | a draw of how well a plan should work, 1 is usual |
 | `knowledge.challenge_of` (squad) | how much harder, above 0, or easier the squad should press |
-| `knowledge.balance_of` (player) | how he does in his fights, -1 only loses, 1 only wins |
+| `knowledge.balance_of` (player, or squad) | how he does in his fights, -1 only loses, 1 only wins |
 | `knowledge.relevance_of` (about) | how much the thinking of a soldier or squad matters now, 0 to 1 |
 
 The first 5 return null when nothing is known, except `knowledge.watched`, which returns a list.
@@ -245,8 +245,12 @@ The first 5 return null when nothing is known, except `knowledge.watched`, which
 |---|---|
 | `knowledge.set_weapon` (squad, who, name, or weapon_class, magazine, reload_time) | the squad believes he holds it |
 | `knowledge.set_shield` (squad, who, share) | the squad believes this share of his shield is left |
-| `knowledge.teach_move` (player, move) | counts a move for the predictions |
-| `knowledge.teach_tactic` (player, plan, reward) | tells how well a plan did, 0 to 1 |
+| `knowledge.teach_move` (player, move, or squad) | counts a move for the predictions |
+| `knowledge.teach_tactic` (player, plan, reward, or squad) | tells how well a plan did, 0 to 1 |
+
+What was learned of a player belongs to the soldiers who noticed it or were told by a squad mate at the time. It goes
+with them when they die and is never kept for the next level. Without a squad the queries answer with what the soldier
+who is alive and noticed most knows, and the commands teach every soldier who is alive.
 
 - What a squad believes of a place also has `lost` and `since`.
 - What it believes of an opponent's resources also has `reload_left`, `healing`, `heal_left`, `shield`, `shield_known`
@@ -546,7 +550,7 @@ game as the source, the values are chosen and not tuned in the game.
 | `npc-tactics.json` | `deploy_scale` of a difficulty | changes all those rates, 0 turns them off |
 | `knowledge.json` | `/search` | `reach_time`, `look_interval`, `look_angle`, `look_chance`, `reveal_step` |
 | `knowledge.json` | `/prediction`, `/tactics`, `/relevance`, `/dangers` | what is learned of players and what matters |
-| `knowledge.json` | `/challenge`, `/persistence` | fair pressure and memory between levels, both off |
+| `knowledge.json` | `/challenge` | fair pressure, off |
 | `alert.json` | `/raise_game_state` | the game's own idle and alert follow the soldier's alert level |
 | `npc-tactics.json` | `/features` | `threat_weight`, `hurt_weight`, `blind_share`, `rally_edge`, `kill_zone`, |
 | | | `challenge_weight` |

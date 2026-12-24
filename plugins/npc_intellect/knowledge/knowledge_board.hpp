@@ -102,14 +102,13 @@ class KnowledgeBoard final : public Knowledge
     void soldier_lost(SquadId squad);
     // 0 to 1 for a soldier or a squad: how much its thinking matters now.
     double relevance(std::uint32_t about) const;
-    void store_player(Handle player, Learned& out) const;
-    void restore_player(Handle player, const Learned& from);
     void assume_shield(SquadId squad, Handle who, double share);
     void assume_weapon(SquadId squad, Handle who, const SeenWeapon& weapon);
     // A result a script reports for a plan against a player, 0 to 1.
-    void teach_tactic(Handle player, const std::string& plan, double reward);
-    void feed_move(Handle player, std::string_view move);
-    double balance(Handle player) const;
+    // Without a squad every soldier who is alive learns it, and the 1 who knows most is asked.
+    void teach_tactic(Handle player, const std::string& plan, double reward, SquadId squad = kNoSquad);
+    void feed_move(Handle player, std::string_view move, SquadId squad = kNoSquad);
+    double balance(Handle player, SquadId squad = kNoSquad) const;
     // The soldier made a noise the opponent could hear.
     void gave_away(Handle opponent, Handle soldier);
     void tick(double now);
@@ -145,7 +144,7 @@ class KnowledgeBoard final : public Knowledge
     void assume_resources(SquadId squad, Handle who, const ResourceEstimate& estimate);
     void assume_awareness(Handle opponent, Handle soldier, double level);
     // False when the settings do not call it a habit.
-    bool feed_habit(Handle player, const std::string& what);
+    bool feed_habit(Handle player, const std::string& what, SquadId squad = kNoSquad);
     bool observable(std::string_view what) const;
     bool is_stimulus(std::string_view name) const;
     bool is_fact(std::string_view kind) const;
@@ -177,7 +176,7 @@ class KnowledgeBoard final : public Knowledge
     bool belief(SquadId squad, Handle who, Belief& out) const override;
     ResourceEstimate resources(SquadId squad, Handle who) const override;
     Awareness awareness(Handle opponent, Handle soldier) const override;
-    std::vector<Habit> habits(Handle player) const override;
+    std::vector<Habit> habits(SquadId squad, Handle player) const override;
     std::vector<WatchedSoldier> watched(Handle opponent, const std::vector<Handle>& soldiers) const override;
     bool blind_arc(Handle opponent, const std::vector<Handle>& soldiers, float& yaw, float& half) const override;
     bool reveal_point(SquadId squad, Handle who, Handle soldier, Vec3& out, double& share) const override;
@@ -185,7 +184,7 @@ class KnowledgeBoard final : public Knowledge
     bool seen_weapon(SquadId squad, Handle who, SeenWeapon& out) const override;
     bool seen_curve(SquadId squad, Handle who, WeaponFacts& out, double& confidence) const override;
     bool weapon_curve(SquadId squad, Handle who, std::vector<std::pair<double, double>>& out) const override;
-    std::vector<Prediction> predictions(Handle player) const override;
+    std::vector<Prediction> predictions(SquadId squad, Handle player) const override;
     double tactic_weight(SquadId squad, std::string_view plan) override;
     double challenge(SquadId squad) const override;
     std::vector<Observation> observations(SquadId squad, double since) const override;
@@ -221,9 +220,21 @@ class KnowledgeBoard final : public Knowledge
         double told_at = 0;
         bool ever_told = false;
     };
+    // What a soldier learned of 1 opponent, by noticing it himself or from a squad mate who called it out. It is his:
+    // it goes with him to another squad and is gone when he dies.
+    struct Lessons
+    {
+        HabitModel habits;
+        PlayerModel player;
+        ThreatModel threat;
+        double moved = 0; // when he noted the movement last
+        bool ever_moved = false;
+        std::map<std::pair<std::string, Handle>, double> counted; // what and to whom, when he noted it last
+    };
     struct Mind
     {
         Memory memory;
+        std::map<Handle, Lessons> lessons; // by opponent
         AlertLadder ladder;
         SquadId squad = kNoSquad;
         bool comms = true;
@@ -264,7 +275,7 @@ class KnowledgeBoard final : public Knowledge
         AlertLadder ladder;
         Search search;
         std::map<Handle, ResourceModel> resources;
-        std::map<Handle, ThreatModel> threats;
+        std::map<Handle, ThreatCall> warned; // when it called out how dangerous each is
         std::set<Handle> called;           // opponents that were called out
         std::set<Handle> sighted;          // and those that were seen since
         std::map<Handle, Handle> in_sight; // opponent to who sees it
@@ -313,8 +324,16 @@ class KnowledgeBoard final : public Knowledge
     void update_moves();
     Handle opponent_of(SquadId id) const;
     bool newest_contact(const std::vector<Handle>& soldiers, Handle who, Contact& out) const;
-    // False when this was counted for the player a moment ago, on the word of another squad.
-    bool counts(Handle player, const std::string& what);
+    // The soldiers of a squad, or every soldier without one.
+    std::vector<Handle> people(SquadId id) const;
+    // The soldier himself and the squad mates he can tell at once.
+    std::vector<Handle> told_by(Handle soldier) const;
+    // What the soldier who has most of this kind of evidence learned of him. Null when nobody has any.
+    template <class Evidence>
+    const Lessons* most_learned(const std::vector<Handle>& soldiers, Handle who, Evidence evidence) const;
+    void learn(Lessons& lessons, const Observation& record, const ObservationRow& row) const;
+    double threat_of(const Squad& group, Handle who, std::string& threat_class) const;
+    void appraise(Squad& group, Handle who, double value, const std::string& threat_class);
     void moment(std::string_view kind, const Observation& record, double seconds);
     bool hears(Handle listener, Handle speaker) const;
     double luck(Handle speaker);
@@ -359,11 +378,7 @@ class KnowledgeBoard final : public Knowledge
     std::map<Handle, Mind> minds_;
     std::map<SquadId, Squad> squads_;
     std::map<std::pair<Handle, Handle>, AwarenessModel> awareness_; // opponent and soldier
-    std::map<Handle, HabitModel> habits_;
-    std::map<Handle, PlayerModel> models_;
     std::map<Handle, double> shot_;  // when each was perceived to shoot last
-    std::map<Handle, double> moved_; // when the movement of each was written down last
-    std::map<std::pair<Handle, std::string>, double> counted_;
     ObservationLog log_;
     Reports reports_;
     std::vector<Worry> worries_;

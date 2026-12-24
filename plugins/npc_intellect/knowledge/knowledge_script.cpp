@@ -709,7 +709,7 @@ void register_knowledge(Registry& registry, KnowledgeBoard& board, Problems* pro
         [b](std::uint64_t, Value& out, std::string&) {
             out = Value::array();
             for (const Handle player : b->players())
-                for (const Value& row : habits_value(player, b->habits(player)).list)
+                for (const Value& row : habits_value(player, b->habits(kNoSquad, player)).list)
                     out.add(row);
             return true;
         },
@@ -792,6 +792,12 @@ void register_knowledge(Registry& registry, KnowledgeBoard& board, Problems* pro
     const Param soldier_or = takes("soldier", Kind::entity, "this or squad");
     const Param squad_or = takes("squad", Kind::number, "this or soldier");
     const Param squad_id = needs("squad", Kind::number);
+    // What was learned of a player belongs to soldiers, so everybody who is alive is meant when no squad is named.
+    const auto squad_or_all = [squad_arg](const Value& args, SquadId& squad, std::string& error) {
+        squad = kNoSquad;
+        return !args.get("squad") || squad_arg(args, squad, error);
+    };
+    const Param any_squad = takes("squad", Kind::number, "every soldier when it is left out");
     const Param who = needs("who", Kind::entity, "the opponent");
 
     entries.query("soldiers", "Every soldier who has a mind", {}, Kind::list,
@@ -900,10 +906,14 @@ void register_knowledge(Registry& registry, KnowledgeBoard& board, Problems* pro
                       out = awareness_value(opponent, b->awareness(opponent, soldier));
                       return true;
                   });
-    entries.query("habits_of", "What 1 player tends to do", {needs("player", Kind::entity)}, Kind::list,
-                  [b](const Value& args, Value& out, std::string&) {
+    entries.query("habits_of", "What 1 player tends to do, as the soldier who is alive and noticed most knows it",
+                  {needs("player", Kind::entity), any_squad}, Kind::list,
+                  [b, squad_or_all](const Value& args, Value& out, std::string& error) {
                       const Handle player = args.entity_or("player", kNoHandle);
-                      out = habits_value(player, b->habits(player));
+                      SquadId squad = kNoSquad;
+                      if (!squad_or_all(args, squad, error))
+                          return false;
+                      out = habits_value(player, b->habits(squad, player));
                       return true;
                   });
     entries.query("observations_of", "What a squad perceived players do since a game time",
@@ -981,9 +991,13 @@ void register_knowledge(Registry& registry, KnowledgeBoard& board, Problems* pro
                       return true;
                   });
     entries.query("predictions_of", "What 1 player probably does next. The chances sum to 1",
-                  {needs("player", Kind::entity)}, Kind::list, [b](const Value& args, Value& out, std::string&) {
+                  {needs("player", Kind::entity), any_squad}, Kind::list,
+                  [b, squad_or_all](const Value& args, Value& out, std::string& error) {
+                      SquadId squad = kNoSquad;
+                      if (!squad_or_all(args, squad, error))
+                          return false;
                       out = Value::array();
-                      for (const Prediction& next : b->predictions(args.entity_or("player", kNoHandle)))
+                      for (const Prediction& next : b->predictions(squad, args.entity_or("player", kNoHandle)))
                           out.add(Value::object()
                                       .set("what", Value::str(next.what))
                                       .set("chance", number_value(next.chance))
@@ -1008,8 +1022,12 @@ void register_knowledge(Registry& registry, KnowledgeBoard& board, Problems* pro
                       return true;
                   });
     entries.query("balance_of", "How a player does in his fights, -1 only loses, 1 only wins",
-                  {needs("player", Kind::entity)}, Kind::number, [b](const Value& args, Value& out, std::string&) {
-                      out = number_value(b->balance(args.entity_or("player", kNoHandle)));
+                  {needs("player", Kind::entity), any_squad}, Kind::number,
+                  [b, squad_or_all](const Value& args, Value& out, std::string& error) {
+                      SquadId squad = kNoSquad;
+                      if (!squad_or_all(args, squad, error))
+                          return false;
+                      out = number_value(b->balance(args.entity_or("player", kNoHandle), squad));
                       return true;
                   });
     entries.query("relevance_of", "How much the thinking of a soldier or a squad matters now, 0 to 1",
@@ -1064,8 +1082,9 @@ void register_knowledge(Registry& registry, KnowledgeBoard& board, Problems* pro
                         return true;
                     });
     entries.command("teach_move", "Counts a move of a player for the predictions",
-                    {needs("player", Kind::entity), needs("move", Kind::text, "a move of predictions_of")}, Kind::none,
-                    [b](const Value& args, Value&, std::string& error) {
+                    {needs("player", Kind::entity), needs("move", Kind::text, "a move of predictions_of"), any_squad},
+                    Kind::none,
+                    [b, squad_or_all](const Value& args, Value&, std::string& error) {
                         const std::string move(args.text_or("move", ""));
                         const std::vector<std::string>& all = player_moves();
                         if (std::find(all.begin(), all.end(), move) == all.end())
@@ -1073,13 +1092,16 @@ void register_knowledge(Registry& registry, KnowledgeBoard& board, Problems* pro
                             error = "there is no such move";
                             return false;
                         }
-                        b->feed_move(args.entity_or("player", kNoHandle), move);
+                        SquadId squad = kNoSquad;
+                        if (!squad_or_all(args, squad, error))
+                            return false;
+                        b->feed_move(args.entity_or("player", kNoHandle), move, squad);
                         return true;
                     });
     entries.command("teach_tactic", "Tells how well a plan did against a player",
                     {needs("player", Kind::entity), needs("plan", Kind::text),
-                     needs("reward", Kind::number, "0 failed, 1 could not go better")},
-                    Kind::none, [b](const Value& args, Value&, std::string& error) {
+                     needs("reward", Kind::number, "0 failed, 1 could not go better"), any_squad},
+                    Kind::none, [b, squad_or_all](const Value& args, Value&, std::string& error) {
                         const double reward = args.number_or("reward", -1);
                         const std::string plan(args.text_or("plan", ""));
                         if (!share(reward) || plan.empty())
@@ -1087,7 +1109,10 @@ void register_knowledge(Registry& registry, KnowledgeBoard& board, Problems* pro
                             error = "a plan needs a name and a reward from 0 to 1";
                             return false;
                         }
-                        b->teach_tactic(args.entity_or("player", kNoHandle), plan, reward);
+                        SquadId squad = kNoSquad;
+                        if (!squad_or_all(args, squad, error))
+                            return false;
+                        b->teach_tactic(args.entity_or("player", kNoHandle), plan, reward, squad);
                         return true;
                     });
     entries.command("tell", "Tells a soldier or a whole squad where an opponent is. It is marked as told by script",

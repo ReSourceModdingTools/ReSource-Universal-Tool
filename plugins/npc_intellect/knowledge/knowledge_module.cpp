@@ -6,14 +6,11 @@
 #include <cstddef>
 #include <cstdint>
 #include <deque>
-#include <filesystem>
-#include <fstream>
 #include <initializer_list>
 #include <iterator>
 #include <limits>
 #include <map>
 #include <set>
-#include <sstream>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -49,7 +46,7 @@ struct Layout
     std::int64_t invalid = 0, alive = 0;
     Spot angles, health, enemy, squad;
     Spot last_fired, weapon, in_reload, sprinting, sliding;
-    Spot velocity, view_offset, shield, max_shield, max_health, state, active_weapons, account;
+    Spot velocity, view_offset, shield, max_shield, max_health, state, active_weapons;
     Spot always_alert, default_schedule;
     Spot gun_data, gun_name, gun_reload, gun_empty_reload, gun_charge, gun_flags, gun_clip, gun_damage;
     Spot class_offset, class_strings;
@@ -179,7 +176,6 @@ class KnowledgeModule final : public Module
         wanted("npc.always_alert", 1, layout_.always_alert);
         wanted("npc.default_schedule", 4, layout_.default_schedule);
         wanted("character.active_weapons", 12, layout_.active_weapons);
-        wanted("player.account", 8, layout_.account);
         wanted("weapon.data", 8, layout_.gun_data);
         wanted("weapon.name", 0, layout_.gun_name);
         wanted("weapon.reload_time", 4, layout_.gun_reload);
@@ -326,8 +322,6 @@ class KnowledgeModule final : public Module
                     plugin::warn("knowledge: %s", line.c_str());
                 settings_ = next;
                 board_.configure(next);
-                if (next.persistence.enabled && !learned_read_)
-                    read_players();
             }
         }
         changed = false;
@@ -685,71 +679,6 @@ class KnowledgeModule final : public Module
         }
     }
 
-    // What is known of the players from earlier levels.
-    std::filesystem::path players_file() const
-    {
-        return host_->game_folder() / settings_.persistence.file;
-    }
-
-    void read_players()
-    {
-        learned_read_ = true;
-        std::ifstream file(players_file(), std::ios::binary);
-        if (!file)
-            return; // nothing was learned yet
-        std::ostringstream all;
-        all << file.rdbuf();
-        std::string error;
-        if (!read_learned(all.str(), learned_, error))
-            plugin::warn("knowledge: %s cannot be read, so nothing is known from before: %s",
-                         settings_.persistence.file.c_str(), error.c_str());
-    }
-
-    void keep(Handle player)
-    {
-        const auto key = keys_.find(player);
-        if (key == keys_.end())
-            return;
-        Learned what;
-        board_.store_player(player, what);
-        if (!what.empty())
-            learned_[key->second] = std::move(what);
-    }
-
-    void write_players()
-    {
-        if (!host_ || !settings_.persistence.enabled || keys_.empty())
-            return;
-        for (const auto& [player, key] : keys_)
-            keep(player);
-        // Written next to it first, so a crash leaves the old one whole.
-        const std::filesystem::path target = players_file();
-        std::filesystem::path fresh = target;
-        fresh += ".new";
-        std::ofstream file(fresh, std::ios::binary | std::ios::trunc);
-        file << write_learned(learned_);
-        file.close();
-        std::error_code failed;
-        if (file)
-            std::filesystem::rename(fresh, target, failed);
-        if (!file || failed)
-            plugin::warn("knowledge: %s cannot be written, so what was learned is lost after this session",
-                         settings_.persistence.file.c_str());
-    }
-
-    void recognise(Handle who, const void* player)
-    {
-        if (!settings_.persistence.enabled || !layout_.account.known || keys_.contains(who))
-            return;
-        const std::int64_t account = read<std::int64_t>(player, layout_.account.at);
-        if (account == 0)
-            return; // a bot
-        const std::string key = player_key(account);
-        keys_[who] = key;
-        if (const auto known = learned_.find(key); known != learned_.end())
-            board_.restore_player(who, known->second);
-    }
-
     static void report(const char* file, const Problems& problems, bool good)
     {
         for (const std::string& problem : problems)
@@ -804,8 +733,6 @@ class KnowledgeModule final : public Module
 
     void forget_all()
     {
-        write_players();
-        keys_.clear();
         harm_.clear();
         sized_.clear();
         board_.clear();
@@ -1113,8 +1040,6 @@ class KnowledgeModule final : public Module
             const Watched before = std::exchange(entry->second, now_like);
             if (began_ability(before, now_like))
                 now_like.ability_at = entry->second.ability_at = board_.now();
-            if (is_player)
-                recognise(who, entity);
             for (const Group& group : all)
             {
                 if (!group.known.contains(who))
@@ -1301,12 +1226,9 @@ class KnowledgeModule final : public Module
     int aiming_ = -1;
     bool warned_ = false;
     bool raise_state_ = false;
-    bool learned_read_ = false;
     bool hits_read_ = false;
     double discovered_ = 0;
     SetStateFn set_state_ = nullptr;
-    std::map<std::string, Learned> learned_; // by player_key
-    std::map<Handle, std::string> keys_;
     std::map<std::pair<Handle, Handle>, std::deque<std::pair<double, double>>> harm_; // time and amount
     std::set<std::pair<Handle, Handle>> sized_;
     std::vector<std::pair<int, std::string>> conditions_; // bit and the row of alert.json it stands for

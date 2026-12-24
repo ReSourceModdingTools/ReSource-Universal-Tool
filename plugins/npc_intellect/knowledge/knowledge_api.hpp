@@ -252,7 +252,8 @@ class Knowledge
     virtual bool belief(SquadId squad, Handle who, Belief& out) const = 0;
     virtual ResourceEstimate resources(SquadId squad, Handle who) const = 0;
     virtual Awareness awareness(Handle opponent, Handle soldier) const = 0;
-    virtual std::vector<Habit> habits(Handle player) const = 0;
+    // What the soldiers of the squad who are alive learned of a player: the word of the 1 who noticed most.
+    virtual std::vector<Habit> habits(SquadId squad, Handle player) const = 0;
 
     // The soldiers by how aware the opponent is of them, the least first.
     virtual std::vector<WatchedSoldier> watched(Handle opponent, const std::vector<Handle>& soldiers) const = 0;
@@ -277,8 +278,8 @@ class Knowledge
     {
         return false;
     }
-    // The likeliest first, empty while nobody saw the player do anything.
-    virtual std::vector<Prediction> predictions(Handle player) const = 0;
+    // The likeliest first, empty while nobody of the squad who is alive saw the player do anything.
+    virtual std::vector<Prediction> predictions(SquadId squad, Handle player) const = 0;
     // Factor for the score of a plan against the player the squad fights, from how that plan did before. Draws anew at
     // every call, so ask once per choice.
     virtual double tactic_weight(SquadId squad, std::string_view plan) = 0;

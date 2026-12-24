@@ -32,7 +32,6 @@ bool read_knowledge_settings(std::string_view text, KnowledgeSettings& out, Prob
         read_prediction_settings(file.nested("prediction"), next.prediction, report);
         read_tactic_settings(file.nested("tactics"), next.tactics, report);
         read_challenge_settings(file.nested("challenge"), next.challenge, report);
-        read_persistence_settings(file.nested("persistence"), next.persistence, report);
         read_relevance_settings(file.nested("relevance"), next.relevance, report);
         read_danger_settings(file.nested("dangers"), next.dangers, report);
         read_vulnerability_settings(file.nested("vulnerabilities"), next.vulnerabilities, report);

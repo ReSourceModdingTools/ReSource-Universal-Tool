@@ -87,7 +87,7 @@ internal static class Geometry
         }
 
         var rigGuids = ReadGuids(input, "$animrigs");
-        var sequenceGuids = ReadGuids(input, "$sequences");
+        var sequenceGuids = ReadSequences(input, studio);
         var header = new byte[120];
         PutU32(header, 64, (uint)rigGuids.Length);
         PutU32(header, 68, componentSize);
@@ -118,7 +118,7 @@ internal static class Geometry
     private static void EncodeRig(AssetInput input, PakBuilder builder)
     {
         var studio = ReadStudio(input, ".rrig");
-        var sequences = ReadGuids(input, "$sequences");
+        var sequences = ReadSequences(input, studio);
         var name = Encoding.UTF8.GetBytes(input.Path);
         var studioOffset = Align((uint)name.Length + 1, 8);
         var sequenceOffset = Align(checked(studioOffset + (uint)studio.Length), 8);
@@ -334,6 +334,9 @@ internal static class Geometry
             throw Invalid(input, $"'{property}' must contain nonzero GUIDs");
         return values;
     }
+
+    private static ulong[] ReadSequences(AssetInput input, byte[] studio) =>
+        SequenceOrder.Read(input, ReadArray(input, input.Entry, "$sequences"), ReadGuids(input, "$sequences"), studio);
 
     private static void WriteGuids(byte[] bytes, uint offset, ulong[] guids)
     {

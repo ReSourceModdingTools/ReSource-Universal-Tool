@@ -13,7 +13,7 @@ from .binary import FormatError
 from .identity import asset_guid
 from .identity import material_guid
 from .model import convert_model, parse_model, embedded_companions
-from .rigs import seed_model54, attach_sequences, parse_skeleton
+from .rigs import seed_model54, attach_sequences, engine_sequence_order, parse_skeleton
 from .input_files import read_input
 
 
@@ -281,7 +281,7 @@ def convert_bundle(
         report['native_physics_binding'] = physics_summary(physics_report)
         report['physics_omitted'] = bool(embedded_physics and embedded_physics != native_physics_data)
         report['physics_detached_preserved'] = embedded_physics == native_physics_data
-    order = sorted(range(len(paths)), key=lambda i: paths[i])
+    order = engine_sequence_order(paths)
     rig_name = name[:-5] + '.rrig'
     rig_source = data
     if collision_mapping is not None:

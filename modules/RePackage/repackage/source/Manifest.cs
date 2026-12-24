@@ -98,6 +98,9 @@ internal sealed class AssetInput(BuildManifest manifest, JsonElement entry)
     internal ulong Reference(JsonElement value) => manifest.Reference(value);
     internal ulong Reference(string path) => manifest.Reference(JsonSerializer.SerializeToElement(path));
     internal AssetInput? FindAsset(ulong guid) => manifest.FindAsset(guid);
+    // The name of a referenced asset, null when only its GUID is known.
+    internal string? ReferenceName(JsonElement value, ulong guid) =>
+        manifest.FindAsset(guid)?.Path ?? BuildManifest.ReferencePath(value)?.Replace('\\', '/');
 }
 
 internal sealed class BuildManifest
@@ -234,7 +237,7 @@ internal sealed class BuildManifest
     private static bool TryIdentity(JsonElement entry, out JsonElement guid) =>
         entry.TryGetProperty("$guid", out guid) || entry.TryGetProperty("guid", out guid) || entry.TryGetProperty("_guid", out guid);
 
-    private static string? ReferencePath(JsonElement reference) => reference.ValueKind switch
+    internal static string? ReferencePath(JsonElement reference) => reference.ValueKind switch
     {
         JsonValueKind.String when !NumericRoute(reference.GetString()!) => reference.GetString(),
         JsonValueKind.Object => reference.OptionalString("_path") ?? reference.OptionalString("path") ?? reference.OptionalString("$path"),

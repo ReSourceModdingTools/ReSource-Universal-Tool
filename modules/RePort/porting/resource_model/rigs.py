@@ -547,6 +547,14 @@ def convert_rig(data, source_version=None, *, name=None, animation_bank=False):
     return bytes(seed_model54(data, source_version, rig=True, name=name, animation_bank=animation_bank))
 
 
+def engine_sequence_order(paths):
+    """Return the indices of paths in the order the engine searches a rig's clips.
+
+    It searches by halves and compares ASCII letters without regard to case.
+    """
+    return sorted(range(len(paths)), key=lambda i: paths[i].encode('utf-8').lower())
+
+
 def attach_sequences(seed, source_data, source_version, original_order, output_order):
     """Attach native S3 nodes, remapping sequence indices by original identity.
 

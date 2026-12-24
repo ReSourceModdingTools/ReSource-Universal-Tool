@@ -238,6 +238,42 @@ def engine_types(exe, root):
     assert package.read_bytes() == first
 
 
+def sequence_order(exe, root):
+    """Clips of a rig come out in the engine's order, with the transitions following them."""
+    folder = root / "assets" / "animseq"
+    folder.mkdir(parents=True)
+    studio = bytearray(548 + 4 + 4 + 8)
+    struct.pack_into("<4sI", studio, 0, b"IDST", 54)
+    struct.pack_into("<I", studio, 80, len(studio))
+    struct.pack_into("<i", studio, 252, 1)
+    struct.pack_into("<i", studio, 268, 548)
+    struct.pack_into("<iiHHHH", studio, 548, 552, 2, 1, 0, 1, 3)
+    (root / "assets" / "test.rrig").write_bytes(studio)
+    clips = ["animseq/walk.rseq", "animseq/Zebra.rseq", "0x1234", "animseq/aim_Satchel.rseq", "animseq/aim_cover.rseq"]
+    rseq = bytearray(212)
+    struct.pack_into("<2i", rseq, 4, 208, 208)
+    for clip in clips:
+        if clip.endswith(".rseq"):
+            (root / "assets" / clip).write_bytes(rseq)
+    document = {
+        "name": "order_test", "version": 8, "assetsDir": "assets", "outputDir": "built", "keepDevOnly": True,
+        "files": [{"_type": "arig", "_path": "test.rrig", "$sequences": clips}],
+    }
+    manifest = root / "build.json"
+    manifest.write_text(json.dumps(document), encoding="utf-8")
+    invoke(exe, manifest)
+    data = (root / "built/order_test.rpak").read_bytes()
+
+    def guid(name):
+        text = invoke(exe, "-pakguid", name).stdout.strip()
+        return int(text, 16)
+
+    order = [clips[4], clips[3], clips[2], clips[0], clips[1]]
+    assert struct.pack("<5Q", *(0x1234 if name == "0x1234" else guid(name) for name in order)) in data
+    # The first clip moved to place 3 and the fourth to place 1.
+    assert struct.pack("<iHHHH", 2, 1, 3, 1, 1) in data
+
+
 def main():
     parser = argparse.ArgumentParser(description="Exercise the packer with authored disposable inputs.")
     parser.add_argument("executable", type=lambda value: Path(value).resolve(strict=True))
@@ -282,6 +318,8 @@ def main():
         assert not (root / "rejected").exists()
     with tempfile.TemporaryDirectory(prefix="repackage-") as directory:
         engine_types(args.executable, Path(directory))
+    with tempfile.TemporaryDirectory(prefix="repackage-") as directory:
+        sequence_order(args.executable, Path(directory))
     print("v7/v8 atlas, engine types, creation time, native structure, repeat build, Zstandard roundtrip, and negative cases passed.")
 
 

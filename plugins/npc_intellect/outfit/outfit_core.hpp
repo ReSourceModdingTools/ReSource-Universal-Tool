@@ -78,7 +78,7 @@ struct RoleRow
     double share = 0;               // of a squad, against the shares of the other roles that are open
     double rank_low = 0, rank_high = 0;
     SoldierTests when;              // facts of who may have it
-    std::vector<std::vector<std::string>> weapons; // tried in order. Of several in 1 entry chance picks
+    std::vector<std::vector<std::string>> weapons; // tried in order. Of several in 1 entry chance picks, empty: his own
     std::vector<std::string> ordnance;
     std::vector<std::string> purposes;
     std::optional<Spread> seniority; // else the common one
@@ -172,7 +172,7 @@ struct Started
 class OutfitBook
 {
   public:
-    // Whether the level has loaded the weapon.
+    // Whether the level has loaded the weapon and its model.
     using Loaded = std::function<bool(const std::string& weapon)>;
 
     // What soldiers already have stays theirs.

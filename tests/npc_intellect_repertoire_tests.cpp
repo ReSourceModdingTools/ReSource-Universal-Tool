@@ -323,6 +323,26 @@ void shipped_tests()
     for (const std::string& problem : problems)
         std::printf("  %s\n", problem.c_str());
     check(good && problems.empty(), "the shipped repertoire.json is read without a remark");
+    for (const FaceRow& row : rows.rows)
+        check(!row.starts.empty() && (row.seconds > 0 || !row.ends.empty()),
+              "every face begins somewhere and ends again");
+    FaceBook book;
+    book.configure(rows);
+    const auto squad = [](SquadId) { return std::vector<Handle>{kMan, kMan + 1}; };
+    const auto wears = [&](Handle who, const char* id) { return book.face_of(who) && book.face_of(who)->id == id; };
+    book.begin(kMan);
+    book.begin(kMan + 1);
+    check(wears(kMan, "relaxed") && wears(kMan + 1, "relaxed"), "every soldier has a face before anything happened");
+    Event said;
+    said.kind = "remains.added";
+    said.squad = 1;
+    said.subject = kMan + 2;
+    book.event(said, squad, 0);
+    check(wears(kMan, "shocked") && wears(kMan + 1, "shocked"), "a death shocks the whole squad");
+    book.expire(2);
+    check(wears(kMan, "grieving"), "grief follows the shock");
+    book.expire(10);
+    check(wears(kMan, "relaxed"), "then his lasting face is back");
     check(settings.approved_scenes.empty(), "no scene is approved until somebody does");
 
     const std::string path = setting_of_system("NPCI_CLIP_TABLE");

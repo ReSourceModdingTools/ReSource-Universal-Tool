@@ -1,0 +1,7 @@
+#base "mp_weapon_g2.txt"
+
+WeaponData
+{
+	"weaponBaseClass"	"mp_weapon_g2"
+	"playermodel"	"mdl/ports/w_g2a4_a6b1228a/w_g2a4.rmdl"
+}

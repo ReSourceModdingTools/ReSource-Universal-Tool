@@ -1,0 +1,7 @@
+#base "mp_weapon_car.txt"
+
+WeaponData
+{
+	"weaponBaseClass"	"mp_weapon_car"
+	"playermodel"	"mdl/ports/w_car101_cf6b56f8/w_car101.rmdl"
+}

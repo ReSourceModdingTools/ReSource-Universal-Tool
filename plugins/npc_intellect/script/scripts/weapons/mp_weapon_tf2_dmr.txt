@@ -1,0 +1,8 @@
+#base "mp_weapon_dmr.txt"
+
+WeaponData
+{
+	"weaponBaseClass"	"mp_weapon_dmr"
+	"playermodel"	"mdl/ports/w_rspn101_dmr_5f4fb392/w_rspn101_dmr.rmdl"
+	"viewmodel"	"mdl/ports/ptpov_rspn101_dmr_7de0b2a3/ptpov_rspn101_dmr.rmdl"
+}

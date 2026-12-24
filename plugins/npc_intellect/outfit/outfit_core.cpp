@@ -200,11 +200,11 @@ RoleRow read_role(const Json& entry, SettingsSection& part, const std::string& p
                     for (const Json& name : one.GetArray())
                         if (name.IsString())
                             names.emplace_back(name.GetString());
-                good = good && !names.empty();
+                good = good && (one.IsString() || (one.IsArray() && names.size() == one.Size()));
                 row.weapons.push_back(std::move(names));
             }
         if (!good)
-            report.errors.push_back(place + ".weapons needs weapon names or lists of them");
+            report.errors.push_back(place + ".weapons needs weapon names or lists of them, an empty list for his own");
     }
     row.ordnance = words_of(entry, part, "ordnance");
     row.purposes = words_of(entry, part, "purposes");
@@ -412,14 +412,16 @@ bool OutfitBook::draw(const Recruit& recruit, const Loaded& loaded, Random& chan
                                 !holds(row.when, recruit.facts))
             continue;
         Open one{&row, {}, 0};
+        bool armed = row.weapons.empty();
         for (const std::vector<std::string>& entry : row.weapons)
         {
             std::copy_if(entry.begin(), entry.end(), std::back_inserter(one.weapons),
                          [&](const std::string& name) { return loaded && loaded(name); });
-            if (!one.weapons.empty())
+            armed = entry.empty() || !one.weapons.empty();
+            if (armed)
                 break;
         }
-        if (!row.weapons.empty() && one.weapons.empty())
+        if (!armed)
             continue;
         shares += row.share;
         open.push_back(std::move(one));

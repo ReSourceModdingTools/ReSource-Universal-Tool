@@ -1,0 +1,7 @@
+#base "mp_weapon_doubletake.txt"
+
+WeaponData
+{
+	"weaponBaseClass"	"mp_weapon_doubletake"
+	"playermodel"	"mdl/ports/w_doubletake_6ce3a103/w_doubletake.rmdl"
+}

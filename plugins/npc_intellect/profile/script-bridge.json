@@ -361,6 +361,13 @@
     ]
    }
   ],
+  "outfit.weapon_real": [
+   {
+    "function": "NpcIntellect_WeaponIsReal",
+    "signature": "bool functionref( string )",
+    "args": [ { "type": "string", "from": "weapon" } ]
+   }
+  ],
   "outfit.model": [
    {
     "function": "NpcIntellect_WearModel",

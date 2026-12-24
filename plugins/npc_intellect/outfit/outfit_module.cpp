@@ -23,6 +23,7 @@ namespace
 {
 constexpr const char* kFile = "outfit.json";
 // Rows of script-bridge.json.
+constexpr const char* kWeaponTask = "outfit.weapon_real";
 constexpr const char* kModelTask = "outfit.model";
 constexpr const char* kBodygroupTask = "outfit.bodygroup";
 constexpr const char* kSkinTask = "outfit.skin";
@@ -76,6 +77,7 @@ class OutfitModule final : public Module, public Outfits
         waiting_.clear();
         health_.clear();
         told_.clear();
+        real_.clear();
         looked_.reset();
     }
 
@@ -193,7 +195,7 @@ class OutfitModule final : public Module, public Outfits
             const bool there = hands_->weapon_named(weapon, facts);
             if (!there)
                 once("this level has not loaded " + weapon + ", it is left out");
-            return there;
+            return there && real(weapon);
         };
         if (!book_.draw(recruit, loaded, host_->kernel().stream("outfit", who), outfit, look, role))
         {
@@ -232,6 +234,27 @@ class OutfitModule final : public Module, public Outfits
         double until = 0, strength = 0;
         facts["disoriented"] = knowledge && knowledge->disoriented(who, until, strength);
         return facts;
+    }
+
+    // Whether the model of a loaded weapon is there. Without a script that can tell, it counts as there.
+    bool real(const std::string& weapon)
+    {
+        if (const auto known = real_.find(weapon); known != real_.end())
+            return known->second;
+        if (!script_ || !script_->can_run(kWeaponTask))
+            return true;
+        Event facts;
+        facts.time = host_->time();
+        facts.set("weapon", std::string_view(weapon));
+        ScriptValue result;
+        std::string used;
+        if (script_->run(kWeaponTask, facts, &result, &used) != ScriptStatus::done)
+            return true;
+        const bool there = result.number != 0;
+        real_.emplace(weapon, there);
+        if (!there)
+            once("the model of " + weapon + " is missing, it is left out");
+        return there;
     }
 
     // True when the script did it. A model without the part is no error.
@@ -358,6 +381,7 @@ class OutfitModule final : public Module, public Outfits
     std::set<Handle> waiting_;
     std::map<Handle, Health> health_;
     std::set<std::string> told_;
+    std::map<std::string, bool> real_; // weapons whose model was looked for in this level
     std::optional<double> looked_;
 };
 } // namespace

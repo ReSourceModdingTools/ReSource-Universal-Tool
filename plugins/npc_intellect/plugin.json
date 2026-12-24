@@ -151,6 +151,74 @@
     {
       "from": "plugins/npc_intellect/script/scripts/vscripts/sv_npc_intellect_stealth.gnut",
       "to": "mods/ResourceNpcIntellect/scripts/vscripts/sv_npc_intellect_stealth.gnut"
+    },
+    {
+      "from": "plugins/npc_intellect/script/scripts/vscripts/sh_npc_intellect_weapons.gnut",
+      "to": "mods/ResourceNpcIntellect/scripts/vscripts/sh_npc_intellect_weapons.gnut"
+    },
+    {
+      "from": "plugins/npc_intellect/script/scripts/weapons/mp_weapon_tf2_rspn101.txt",
+      "to": "mods/ResourceNpcIntellect/scripts/weapons/mp_weapon_tf2_rspn101.txt"
+    },
+    {
+      "from": "plugins/npc_intellect/script/scripts/weapons/mp_weapon_tf2_vinson.txt",
+      "to": "mods/ResourceNpcIntellect/scripts/weapons/mp_weapon_tf2_vinson.txt"
+    },
+    {
+      "from": "plugins/npc_intellect/script/scripts/weapons/mp_weapon_tf2_hemlok.txt",
+      "to": "mods/ResourceNpcIntellect/scripts/weapons/mp_weapon_tf2_hemlok.txt"
+    },
+    {
+      "from": "plugins/npc_intellect/script/scripts/weapons/mp_weapon_tf2_sniper.txt",
+      "to": "mods/ResourceNpcIntellect/scripts/weapons/mp_weapon_tf2_sniper.txt"
+    },
+    {
+      "from": "plugins/npc_intellect/script/scripts/weapons/mp_weapon_tf2_dmr.txt",
+      "to": "mods/ResourceNpcIntellect/scripts/weapons/mp_weapon_tf2_dmr.txt"
+    },
+    {
+      "from": "plugins/npc_intellect/script/scripts/weapons/mp_weapon_tf2_doubletake.txt",
+      "to": "mods/ResourceNpcIntellect/scripts/weapons/mp_weapon_tf2_doubletake.txt"
+    },
+    {
+      "from": "plugins/npc_intellect/script/scripts/weapons/mp_weapon_tf2_g2.txt",
+      "to": "mods/ResourceNpcIntellect/scripts/weapons/mp_weapon_tf2_g2.txt"
+    },
+    {
+      "from": "plugins/npc_intellect/script/scripts/weapons/mp_weapon_tf2_lmg.txt",
+      "to": "mods/ResourceNpcIntellect/scripts/weapons/mp_weapon_tf2_lmg.txt"
+    },
+    {
+      "from": "plugins/npc_intellect/script/scripts/weapons/mp_weapon_tf2_lstar.txt",
+      "to": "mods/ResourceNpcIntellect/scripts/weapons/mp_weapon_tf2_lstar.txt"
+    },
+    {
+      "from": "plugins/npc_intellect/script/scripts/weapons/mp_weapon_tf2_esaw.txt",
+      "to": "mods/ResourceNpcIntellect/scripts/weapons/mp_weapon_tf2_esaw.txt"
+    },
+    {
+      "from": "plugins/npc_intellect/script/scripts/weapons/mp_weapon_tf2_r97.txt",
+      "to": "mods/ResourceNpcIntellect/scripts/weapons/mp_weapon_tf2_r97.txt"
+    },
+    {
+      "from": "plugins/npc_intellect/script/scripts/weapons/mp_weapon_tf2_car.txt",
+      "to": "mods/ResourceNpcIntellect/scripts/weapons/mp_weapon_tf2_car.txt"
+    },
+    {
+      "from": "plugins/npc_intellect/script/scripts/weapons/mp_weapon_tf2_shotgun.txt",
+      "to": "mods/ResourceNpcIntellect/scripts/weapons/mp_weapon_tf2_shotgun.txt"
+    },
+    {
+      "from": "plugins/npc_intellect/script/scripts/weapons/mp_weapon_tf2_mastiff.txt",
+      "to": "mods/ResourceNpcIntellect/scripts/weapons/mp_weapon_tf2_mastiff.txt"
+    },
+    {
+      "from": "plugins/npc_intellect/script/scripts/weapons/mp_weapon_tf2_rocket_launcher.txt",
+      "to": "mods/ResourceNpcIntellect/scripts/weapons/mp_weapon_tf2_rocket_launcher.txt"
+    },
+    {
+      "from": "plugins/npc_intellect/script/scripts/weapons/mp_weapon_tf2_defender.txt",
+      "to": "mods/ResourceNpcIntellect/scripts/weapons/mp_weapon_tf2_defender.txt"
     }
   ]
 }

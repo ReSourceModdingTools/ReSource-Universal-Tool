@@ -1,0 +1,41 @@
+// ReSource Universal Tool: NPC Intellect. The Titanfall 2 weapons with their ported models, each a file in
+// scripts/weapons over the weapon of this game. The server and every client have to load the same ones, and neither
+// can tell the other what it lacks, so both always load all of them. Whether the models are there is asked later, by
+// NpcIntellect_WeaponIsReal.
+global function NpcIntellect_PrecacheWeapons
+
+#if CLIENT
+global function ClientCodeCallback_ResourceNpcIntellect_ModInit
+#endif
+
+const array<string> NPC_INTELLECT_WEAPONS = [
+    "mp_weapon_tf2_rspn101",
+    "mp_weapon_tf2_vinson",
+    "mp_weapon_tf2_hemlok",
+    "mp_weapon_tf2_sniper",
+    "mp_weapon_tf2_dmr",
+    "mp_weapon_tf2_doubletake",
+    "mp_weapon_tf2_g2",
+    "mp_weapon_tf2_lmg",
+    "mp_weapon_tf2_lstar",
+    "mp_weapon_tf2_esaw",
+    "mp_weapon_tf2_r97",
+    "mp_weapon_tf2_car",
+    "mp_weapon_tf2_shotgun",
+    "mp_weapon_tf2_mastiff",
+    "mp_weapon_tf2_rocket_launcher",
+    "mp_weapon_tf2_defender"
+]
+
+void function NpcIntellect_PrecacheWeapons()
+{
+    foreach ( string weapon in NPC_INTELLECT_WEAPONS )
+        PrecacheWeapon( weapon )
+}
+
+#if CLIENT
+void function ClientCodeCallback_ResourceNpcIntellect_ModInit()
+{
+    NpcIntellect_PrecacheWeapons()
+}
+#endif

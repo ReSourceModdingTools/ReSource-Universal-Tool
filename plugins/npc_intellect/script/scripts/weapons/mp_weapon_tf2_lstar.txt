@@ -1,0 +1,7 @@
+#base "mp_weapon_lstar.txt"
+
+WeaponData
+{
+	"weaponBaseClass"	"mp_weapon_lstar"
+	"playermodel"	"mdl/ports/w_lstar_9ae1aadb/w_lstar.rmdl"
+}

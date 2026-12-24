@@ -1,9 +1,27 @@
 // ReSource Universal Tool: NPC Intellect. How a soldier looks and how much health he can have, for the outfits.
 // Every function here answers at once. False: his model lacks it or the level has not loaded it, he stays as he is.
+global function NpcIntellect_WeaponIsReal
 global function NpcIntellect_WearModel
 global function NpcIntellect_WearBodygroup
 global function NpcIntellect_WearSkin
 global function NpcIntellect_SetTopHealth
+
+// Whether the model others see of a weapon is there. For a missing one the game shows its error model under the same
+// name, but that one has no muzzle, which the weapon's own file names.
+bool function NpcIntellect_WeaponIsReal( string weapon )
+{
+    asset model = GetWeaponInfoFileKeyFieldAsset_Global( weapon, "playermodel" )
+    if ( model == $"" || !ModelIsPrecached( model ) )
+        return false
+    var muzzle = GetWeaponInfoFileKeyField_Global( weapon, "fx_muzzle_flash_attach" )
+    if ( type( muzzle ) != "string" || muzzle == "" )
+        return true
+
+    entity probe = CreatePropDynamic( model, <0, 0, 0>, <0, 0, 0> )
+    bool real = probe.LookupAttachment( expect string( muzzle ) ) > 0
+    probe.Destroy()
+    return real
+}
 
 // Another model for somebody who has the model `from` now.
 bool function NpcIntellect_WearModel( entity npc, string from, string to )

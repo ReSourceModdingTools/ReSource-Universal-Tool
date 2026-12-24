@@ -1,0 +1,7 @@
+#base "mp_weapon_shotgun.txt"
+
+WeaponData
+{
+	"weaponBaseClass"	"mp_weapon_shotgun"
+	"playermodel"	"mdl/ports/w_w1128_6e40b615/w_w1128.rmdl"
+}

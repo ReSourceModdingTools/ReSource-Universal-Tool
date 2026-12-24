@@ -1,0 +1,7 @@
+#base "mp_weapon_vinson.txt"
+
+WeaponData
+{
+	"weaponBaseClass"	"mp_weapon_vinson"
+	"playermodel"	"mdl/ports/w_vinson_f3eb2ad9/w_vinson.rmdl"
+}

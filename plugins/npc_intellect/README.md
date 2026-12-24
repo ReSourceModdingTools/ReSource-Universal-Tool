@@ -97,6 +97,8 @@ Every address, offset, enum value, threshold and reaction is in these files. Not
 - `comms.json`, `voice-rules.json`: messages, voices and which line fits which event.
 - `ordnance.json`: the kinds of grenade and the purposes they serve.
 - `outfit.json`: roles, weapons, seniority, traits and abilities.
+  The Titanfall 2 weapons in `script/scripts/weapons` come first in every role. They only name a ported model over the
+  weapon of this game, so they are used where those models are installed; elsewhere the weapon of this game is.
 - `medic.json`: 1 row per act: who it is about, when, who else takes part, the stages with their clips.
 - `repertoire.json`, `idle.json`, `stealth.json`: clips by use, idle life, executions.
 - `remains.json`: how long the dead are remembered and the script functions that keep and pose bodies.

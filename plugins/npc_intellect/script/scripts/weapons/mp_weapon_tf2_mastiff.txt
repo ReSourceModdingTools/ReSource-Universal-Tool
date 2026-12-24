@@ -1,0 +1,7 @@
+#base "mp_weapon_mastiff.txt"
+
+WeaponData
+{
+	"weaponBaseClass"	"mp_weapon_mastiff"
+	"playermodel"	"mdl/ports/w_mastiff_6eadfb90/w_mastiff.rmdl"
+}

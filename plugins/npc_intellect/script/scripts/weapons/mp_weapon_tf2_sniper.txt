@@ -1,0 +1,8 @@
+#base "mp_weapon_sniper.txt"
+
+WeaponData
+{
+	"weaponBaseClass"	"mp_weapon_sniper"
+	"playermodel"	"mdl/ports/w_at_rifle_c1d5b7d5/w_at_rifle.rmdl"
+	"viewmodel"	"mdl/ports/ptpov_at_rifle_22cba852/ptpov_at_rifle.rmdl"
+}

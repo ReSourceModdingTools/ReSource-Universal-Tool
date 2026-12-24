@@ -139,9 +139,20 @@ void draw_tests()
     check(!book.draw(recruit(100, 0, true), everything, kernel.stream("outfit", 100), outfit, look) &&
               book.decided(100) && !book.of(100, outfit),
           "outfit: a machine has no role and is not asked again");
-    check(book.draw(recruit(101, 3), everything, kernel.stream("outfit", 101), outfit, look) &&
+    const auto of_this_game = [](const std::string& weapon) { return !weapon.starts_with("mp_weapon_tf2_"); };
+    check(book.draw(recruit(101, 3), of_this_game, kernel.stream("outfit", 101), outfit, look) &&
               outfit.role == "captain" && outfit.weapon.empty(),
-          "outfit: a captain keeps his weapon");
+          "outfit: a captain without a ported weapon keeps his own");
+    for (const RoleRow& row : settings.roles)
+    {
+        const bool ported = book.draw(recruit(104), everything, kernel.stream("outfit", 104), outfit, look, row.id) &&
+                            !of_this_game(outfit.weapon);
+        check(ported, "outfit: every role takes a ported Titanfall 2 weapon when there is one");
+        const bool own = std::any_of(row.weapons.begin(), row.weapons.end(), [](const auto& entry) { return entry.empty(); });
+        check(book.draw(recruit(105), of_this_game, kernel.stream("outfit", 105), outfit, look, row.id) &&
+                  of_this_game(outfit.weapon) && outfit.weapon.empty() == own,
+              "outfit: every role falls back to a weapon of this game or his own");
+    }
     check(book.draw(recruit(102), everything, kernel.stream("outfit", 102), outfit, look, "sniper") &&
               outfit.role == "sniper" && !outfit.weapon.empty(),
           "outfit: a role can be asked for");

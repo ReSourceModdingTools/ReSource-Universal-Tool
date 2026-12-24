@@ -1,0 +1,7 @@
+#base "mp_weapon_hemlok.txt"
+
+WeaponData
+{
+	"weaponBaseClass"	"mp_weapon_hemlok"
+	"playermodel"	"mdl/ports/w_hemlok_d49a73a4/w_hemlok.rmdl"
+}

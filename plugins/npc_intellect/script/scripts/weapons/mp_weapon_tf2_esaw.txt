@@ -1,0 +1,7 @@
+#base "mp_weapon_esaw.txt"
+
+WeaponData
+{
+	"weaponBaseClass"	"mp_weapon_esaw"
+	"playermodel"	"mdl/ports/w_hemlock_br_1304edd0/w_hemlock_br.rmdl"
+}

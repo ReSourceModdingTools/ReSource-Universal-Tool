@@ -5,9 +5,49 @@ float studio_header_height(float width)
     return 2 * m.control_h + 2 * m.space_xs + studio_px(2) +
            (width < studio_px(1024) ? ImGui::GetStyle().ScrollbarSize : 0.f);
 }
+// A short how-to for the shape edit in progress, from the same guides the tool cards use. Draw list only: it never takes
+// input away from the drag.
+void draw_shape_guide(ModalOp op, ImVec2 at, ImRect r)
+{
+    const std::string_view key = op == ModalOp::Extrude ? "modal.extrude"
+                                 : op == ModalOp::Inset ? "modal.inset"
+                                                        : "modal.bevel";
+    const auto *guide = std::ranges::find_if(tool_guides, [&](const ToolGuide &g) { return key == g.key; });
+    if (guide == std::end(tool_guides))
+        return;
+    const auto &m = ui::met();
+    const auto &t = ui::tok();
+    constexpr float field_w = 220, field_h = 104;
+    const float unit = m.scale, wrap = field_w * unit, pad = m.space_m, gap = m.space_s;
+    const std::string how = guide_text(guide->how);
+    ui::push_font_semibold();
+    const ImVec2 what_size = ImGui::CalcTextSize(guide->what, nullptr, false, wrap);
+    ui::pop_font();
+    ui::push_font_small();
+    const ImVec2 how_size = ImGui::CalcTextSize(how.c_str(), nullptr, false, wrap);
+    ui::pop_font();
+    const ImVec2 end{at.x + wrap + pad * 2, at.y + pad * 2 + field_h * unit + gap * 2 + what_size.y + how_size.y};
+    if (end.x > r.Max.x || end.y > r.Max.y)
+        return;
+    auto *draw = ImGui::GetWindowDrawList();
+    draw->AddRectFilled(at, end, ui::with_alpha(t.bg, .92f), m.radius_s);
+    const ImVec2 origin{at.x + pad, at.y + pad};
+    guide_drawing(draw, origin, unit, guide->before);
+    guide_drawing(draw, origin, unit, "hM100 58h12M107 52l7 6-7 6");
+    guide_drawing(draw, origin, unit, guide->after);
+    float line = origin.y + field_h * unit + gap;
+    ui::push_font_semibold();
+    draw->AddText(ImGui::GetFont(), ImGui::GetFontSize(), {origin.x, line}, t.text, guide->what, nullptr, wrap);
+    ui::pop_font();
+    line += what_size.y + gap;
+    ui::push_font_small();
+    draw->AddText(ImGui::GetFont(), ImGui::GetFontSize(), {origin.x, line}, t.dim, how.c_str(), nullptr, wrap);
+    ui::pop_font();
+}
 // Blender-style header: the running modal edit (delta or angle, axis/plane lock, keys), else element mode and hidden
 // state.
-void draw_edit_ops_hud(State &s, ImRect r, float y, float h, bool floating)
+// `right` is where the camera readout of the first row begins.
+void draw_edit_ops_hud(State &s, ImRect r, float y, float h, bool floating, float right)
 {
     const auto &e = s.edit_ops;
     const auto &m = ui::met();
@@ -28,7 +68,7 @@ void draw_edit_ops_hud(State &s, ImRect r, float y, float h, bool floating)
         if (e.modal == ModalOp::Move)
         {
             const Vec3 d = e.modal_elements ? e.delta : s.drag;
-            std::snprintf(value, sizeof(value), "Move %s   D %.2f | %.2f | %.2f  (%.2f)", what, d.x, d.y, d.z,
+            std::snprintf(value, sizeof(value), "Move %s   X %.2f   Y %.2f   Z %.2f   distance %.2f", what, d.x, d.y, d.z,
                           length(d));
             text = std::string(value) + (e.lock_axis >= 0 ? std::string("   along global ") + axis_name(e.lock_axis)
                                          : e.lock_plane >= 0
@@ -82,6 +122,9 @@ void draw_edit_ops_hud(State &s, ImRect r, float y, float h, bool floating)
         return;
     const float x = r.Min.x + (floating ? studio_px(364) : std::max(studio_px(56), layout_rt.overlay_left + m.space_s)),
                 room = std::max(1.f, r.Max.x - x - studio_px(floating ? 372 : 180));
+    // Beside the camera readout when it fits there, under it otherwise.
+    if (x + ImGui::CalcTextSize(text.c_str()).x + m.space_xl + m.space_l > right - m.space_s)
+        y += h + m.space_xs;
     auto pill = [&](float top, const std::string &line, ImU32 color, bool marker) {
         const float w = std::min(room, ImGui::CalcTextSize(line.c_str()).x + (marker ? m.space_xl : 0.f) + m.space_l);
         draw->AddRectFilled({x, top}, {x + w, top + h}, ui::with_alpha(t.bg, .85f), h / 2);
@@ -93,6 +136,8 @@ void draw_edit_ops_hud(State &s, ImRect r, float y, float h, bool floating)
     pill(y, text, t.text, true);
     if (!hint.empty())
         pill(y + h + m.space_xs, hint, t.dim, false);
+    if (shape_op(e.modal))
+        draw_shape_guide(e.modal, {x, y + 2 * (h + m.space_xs)}, r);
 }
 // Loading status: a card in the middle of the viewport. Draw list only, so it never takes input. Short work (an edit
 // rebuilding geometry) finishes before the delay and does not flash it.
@@ -150,9 +195,15 @@ void draw_viewport_hud(State &s, ImRect r)
     const float edge = r.Max.x - studio_px(floating && !layout_rt.slot_hidden[int(Slot::Right)] ? 372 : 10);
     const auto &io = ImGui::GetIO();
     ui::push_font_mono();
-    char fps[80];
-    std::snprintf(fps, sizeof(fps), floating ? "%.0f FPS" : "%.0f FPS   %.1f ms", io.Framerate,
-                  io.Framerate > 0 ? 1000.f / io.Framerate : 0.f);
+    // Same view the picture is drawn with: a custom basis (roll, camera entities) carries its own angles.
+    const Vec3 facing = s.camera.forward();
+    const double pitch = std::asin(std::clamp(double(facing.z), -1., 1.)) * 57.2957795,
+                 yaw = std::atan2(double(facing.y), double(facing.x)) * 57.2957795;
+    // Fixed field widths keep the readout still while the numbers change.
+    char fps[160];
+    std::snprintf(fps, sizeof(fps), "%4.0f FPS  %5.1f ms   Pos %6.0f %6.0f %6.0f   Ang %4.0f %4.0f", io.Framerate,
+                  io.Framerate > 0 ? 1000.f / io.Framerate : 0.f, double(s.camera.eye.x), double(s.camera.eye.y),
+                  double(s.camera.eye.z), pitch, yaw);
     float h = studio_px(26), w = ImGui::CalcTextSize(fps).x + studio_px(36);
     draw->AddRectFilled({edge - w, y}, {edge, y + h}, ui::with_alpha(t.bg, .85f), h / 2);
     draw->AddCircleFilled({edge - w + m.space_m, y + h / 2}, 3.5f * m.scale, t.ok);
@@ -160,8 +211,9 @@ void draw_viewport_hud(State &s, ImRect r)
     if (ImGui::IsMouseHoveringRect({edge - w, y}, {edge, y + h}))
     {
         ImGui::BeginTooltip();
-        ImGui::Text("Cam Pos  %.0f, %.0f, %.0f", s.camera.eye.x, s.camera.eye.y, s.camera.eye.z);
-        ImGui::Text("Cam Ang  %.0f, %.0f, 0", s.camera.pitch * 57.2957795, s.camera.yaw * 57.2957795);
+        ImGui::Text("Camera position  %.2f, %.2f, %.2f", double(s.camera.eye.x), double(s.camera.eye.y),
+                    double(s.camera.eye.z));
+        ImGui::Text("View angles  pitch %.2f, yaw %.2f", pitch, yaw);
         ImGui::Text("Selected  %zu", s.editor.selection().size());
         ImGui::Text("%zu props, %.2fM prop tris", s.canvas->visible_props(),
                     double(s.canvas->visible_prop_triangles()) / 1e6);
@@ -180,7 +232,7 @@ void draw_viewport_hud(State &s, ImRect r)
         }
         ImGui::EndTooltip();
     }
-    draw_edit_ops_hud(s, r, y, h, floating);
+    draw_edit_ops_hud(s, r, y, h, floating, edge - w);
     ui::pop_font();
     ui::push_font_small();
     float bottom = r.Max.y - studio_px(floating ? 194 : 38);
@@ -266,11 +318,71 @@ void draw_menu_status(State &s, ImVec2 p, float width)
     if (!info.empty() && info_w < width)
         studio_text({p.x + width - info_w, p.y}, info_w, h, info.c_str(), t.dim);
 }
+// The label of a measured line or angle, on a plate so it reads over any surface.
+void mark_label(ImDrawList *d, ImVec2 center, const char *text)
+{
+    const auto &m = ui::met();
+    const auto &t = ui::tok();
+    const ImVec2 size = ImGui::CalcTextSize(text), lo{center.x - size.x / 2, center.y - size.y / 2};
+    d->AddRectFilled({lo.x - m.space_s, lo.y - m.space_xs}, {lo.x + size.x + m.space_s, lo.y + size.y + m.space_xs},
+                     ui::with_alpha(t.bg, .85f), m.radius_s);
+    d->AddText(lo, t.text, text);
+}
+// Beside the middle of the line, always on the left of its direction, so it does not jump sides while it is drawn.
+void line_label(ImDrawList *d, ImVec2 a, ImVec2 b, const char *text)
+{
+    const auto &m = ui::met();
+    const ImVec2 size = ImGui::CalcTextSize(text), along{b.x - a.x, b.y - a.y};
+    const float run = std::hypot(along.x, along.y);
+    const ImVec2 n = run > 0 ? ImVec2{along.y / run, -along.x / run} : ImVec2{0, -1};
+    const float reach = m.space_m + std::abs(n.x) * (size.x / 2 + m.space_s) + std::abs(n.y) * (size.y / 2 + m.space_xs);
+    mark_label(d, {(a.x + b.x) / 2 + n.x * reach, (a.y + b.y) / 2 + n.y * reach}, text);
+}
+// The angle at `corner` between the sides to `a` and `b`: an arc in their plane and its size.
+void draw_angle_mark(State &s, Vec3 a, Vec3 corner, Vec3 b, ImVec2 origin, ImVec2 size)
+{
+    const double la = length(a - corner), lb = length(b - corner);
+    if (!(la > 1e-6) || !(lb > 1e-6))
+        return;
+    const Vec3 u = (a - corner) * (1 / la), v = (b - corner) * (1 / lb);
+    const double c = std::clamp(double(dot(u, v)), -1., 1.), angle = std::acos(c), radius = std::min(la, lb) * .35;
+    Vec3 w = v - u * c;
+    if (length(w) < 1e-6) // the sides are parallel: any plane through them holds the arc
+        w = cross(u, std::abs(u.z) < .9 ? Vec3{0, 0, 1} : Vec3{1, 0, 0});
+    w = normalized(w);
+    const auto at = [&](double turn, double r) { return corner + (u * std::cos(turn) + w * std::sin(turn)) * r; };
+    auto *d = ImGui::GetWindowDrawList();
+    const auto &t = ui::tok();
+    constexpr int steps = 32;
+    ImVec2 last;
+    bool shown = false;
+    for (int i = 0; i <= steps; ++i)
+    {
+        ImVec2 p;
+        const bool ok = project(s.camera, at(angle * i / steps, radius), origin, size, p);
+        if (ok && shown)
+            d->AddLine(last, p, t.accent, studio_px(2));
+        last = p;
+        shown = ok;
+    }
+    ImVec2 middle, center;
+    if (!project(s.camera, at(angle / 2, radius), origin, size, middle) ||
+        !project(s.camera, corner, origin, size, center))
+        return;
+    char label[32];
+    std::snprintf(label, sizeof(label), "%.1f deg", angle * 57.29577951);
+    const ImVec2 text = ImGui::CalcTextSize(label), out{middle.x - center.x, middle.y - center.y};
+    const float run = std::hypot(out.x, out.y);
+    const ImVec2 n = run > 0 ? ImVec2{out.x / run, out.y / run} : ImVec2{0, -1};
+    const float reach = ui::met().space_m + std::abs(n.x) * text.x / 2 + std::abs(n.y) * text.y / 2;
+    mark_label(d, {middle.x + n.x * reach, middle.y + n.y * reach}, label);
+}
 // Temporary viewport marks are kept out of the map and its undo history.
 void studio_marks(State &s, bool &hovered, ImVec2 origin, ImVec2 size)
 {
     auto &rt = layout_rt;
-    if (rt.auxiliary_tool != 1 && rt.auxiliary_tool != 2) // 3 is the Annotate tool (map_editor_annotations.inl)
+    const bool angle = rt.auxiliary_tool == 4;
+    if (rt.auxiliary_tool != 1 && rt.auxiliary_tool != 2 && !angle) // 3 is the Annotate tool (map_editor_annotations.inl)
         return;
     auto &io = ImGui::GetIO();
     if (ImGui::IsKeyPressed(ImGuiKey_Escape, false))
@@ -279,11 +391,12 @@ void studio_marks(State &s, bool &hovered, ImVec2 origin, ImVec2 size)
         rt.marks.clear();
         return;
     }
+    std::optional<Vec3> live; // the angle point under the pointer, not placed yet
     if (hovered && !s.flying)
     {
-        if (ImGui::IsMouseClicked(0))
+        if (ImGui::IsMouseClicked(0) && (!angle || rt.marks.size() >= 3))
             rt.marks.clear();
-        if (ImGui::IsMouseDown(0))
+        if (angle ? ImGui::IsMouseClicked(0) || (!rt.marks.empty() && rt.marks.size() < 3) : ImGui::IsMouseDown(0))
         {
             const double x = (io.MousePos.x - origin.x - size.x * .5) / (size.y * .8660254);
             const double y = -(io.MousePos.y - origin.y - size.y * .5) / (size.y * .8660254);
@@ -291,7 +404,14 @@ void studio_marks(State &s, bool &hovered, ImVec2 origin, ImVec2 size)
             auto hit = pick_surface(s.geometry(), s.camera.eye, ray, s.camera.forward());
             if (hit.id)
             {
-                if (rt.auxiliary_tool == 1 && rt.marks.size() == 2)
+                if (angle)
+                {
+                    if (ImGui::IsMouseClicked(0))
+                        rt.marks.push_back(hit.position);
+                    else
+                        live = hit.position;
+                }
+                else if (rt.auxiliary_tool == 1 && rt.marks.size() == 2)
                     rt.marks.back() = hit.position;
                 else if (rt.marks.size() < 4096)
                     rt.marks.push_back(hit.position);
@@ -300,6 +420,24 @@ void studio_marks(State &s, bool &hovered, ImVec2 origin, ImVec2 size)
         hovered = false;
     }
     auto *d = ImGui::GetWindowDrawList();
+    if (angle)
+    {
+        auto points = rt.marks;
+        if (live && points.size() < 3)
+            points.push_back(*live);
+        for (std::size_t i = 0; i < points.size(); ++i)
+        {
+            ImVec2 a, b;
+            if (!project(s.camera, points[i], origin, size, a))
+                continue;
+            d->AddCircleFilled(a, studio_px(4), ui::tok().warn);
+            if (i && project(s.camera, points[i - 1], origin, size, b))
+                d->AddLine(b, a, ui::tok().warn, studio_px(2));
+        }
+        if (points.size() == 3)
+            draw_angle_mark(s, points[0], points[1], points[2], origin, size);
+        return;
+    }
     for (std::size_t i = 1; i < rt.marks.size(); ++i)
     {
         ImVec2 a, b;
@@ -310,7 +448,7 @@ void studio_marks(State &s, bool &hovered, ImVec2 origin, ImVec2 size)
         {
             char label[64];
             std::snprintf(label, sizeof(label), "%.1f units", length(rt.marks[i] - rt.marks[i - 1]));
-            d->AddText(b, ui::tok().text, label);
+            line_label(d, a, b, label);
         }
     }
 }

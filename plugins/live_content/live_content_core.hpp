@@ -10,22 +10,22 @@
 #include <string>
 #include <string_view>
 #include <vector>
+#include "foundation/plugin_mods.hpp"
 
 namespace live
 {
 namespace fs = std::filesystem;
-using Log = std::function<void(const std::string &)>;
-
-std::string lower(std::string_view text);
-// UTF-8 of a path, with forward slashes.
-std::string text(const fs::path &path);
-// The key of a game file: lower case, forward slashes, no //PATHID/ in front.
-std::string gameName(std::string_view name);
-// '*' stands for any text, folders included.
-bool matches(std::string_view pattern, std::string_view name);
-
-// The direct values of the object `header` of a KeyValues file; nested objects are left out.
-std::map<std::string, std::string> readVdf(const fs::path &path, std::string_view header);
+using modfiles::Code;
+using modfiles::FileState;
+using modfiles::Log;
+using modfiles::Root;
+using modfiles::findRoots;
+using modfiles::gameName;
+using modfiles::lower;
+using modfiles::matches;
+using modfiles::readVdf;
+using modfiles::scan;
+using modfiles::text;
 
 // 1 row of live_content.json: the files in `folder` with 1 of the extensions `sources` are assets of `type`.
 struct TypeRule
@@ -41,24 +41,6 @@ struct Config
     bool isManaged(std::string_view name) const;
 };
 Config readConfig(const fs::path &path);
-
-struct FileState
-{
-    std::uint64_t size = 0;
-    std::int64_t time = 0;
-    std::string path; // relative to the root, as written on disk
-    bool operator==(const FileState &) const = default;
-};
-struct Root
-{
-    std::string id;
-    fs::path path;
-    std::map<std::string, FileState> files; // by gameName
-    bool mod = false; // the SDK also looks for files in it
-};
-// The enabled mods in the SDK's order, then the extra roots of the configuration.
-std::vector<Root> findRoots(const fs::path &game, const Config &config, const Log &log);
-void scan(Root &root, const Log &log);
 
 struct LooseAsset
 {
@@ -166,23 +148,6 @@ class Stager
 };
 std::uint64_t now();
 
-// Instructions of the game, looked up in its file: detours of the SDK have already changed the start of some
-// functions in memory. -1 is any byte.
-class Code
-{
-  public:
-    explicit Code(const fs::path &executable);
-    // The address relative to the image; nothing unless there is exactly 1 match.
-    std::optional<std::uint32_t> find(std::string_view pattern) const;
-
-  private:
-    struct Section
-    {
-        std::uint32_t address = 0;
-        std::vector<std::uint8_t> bytes;
-    };
-    std::vector<Section> sections_;
-};
 struct Pattern
 {
     const char *name, *bytes;

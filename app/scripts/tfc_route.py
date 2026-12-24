@@ -1372,14 +1372,17 @@ def convert(args, host):
             return read(root / 'conversion.json')
         coverage = read(root / 'assemble-entities/coverage.json')
         from tfc_pipeline import REQUIRED
-        from tfc_container import ENTRY, START
+        from tfc_container import ENTRY, HEADER, START
+        from universal_mod_rpak_only import mod_file
 
-        bsp = Path(result['package']) / 'maps' / (profile['map_name'] + '.bsp')
-        with bsp.open('rb') as stream:
-            header = stream.read(START)
+        package, level = Path(result['package']), 'maps/' + profile['map_name']
+        bsp = mod_file(package, level + '.bsp')
+        if bsp is None:
+            raise ValueError('The published mod has no ' + level + '.bsp')
+        header = bsp[:START]
         if len(header) != START or HEADER.unpack_from(header)[:2] != (b'rBSP', 47):
             raise ValueError('Published BSP is not an S3 rBSP version 47 file')
-        size = bsp.stat().st_size
+        size = len(bsp)
         present = {
             i
             for i, (off, n, _, four) in enumerate(ENTRY.iter_unpack(header[16:]))
@@ -1396,20 +1399,24 @@ def convert(args, host):
             navigation=prepared.get('navigation', {}),
         )
         for row in read(root / 'assemble-entities/stage.json')['native']['sidecars']:
-            companion = bsp.with_name(bsp.stem + row['suffix'])
-            if digest(companion) != row['sha256']:
+            companion = level + row['suffix']
+            data = mod_file(package, companion)
+            if data is None:
+                raise ValueError('The published mod has no ' + companion)
+            published = hashlib.sha256(data).hexdigest()
+            if published != row['sha256']:
                 # Accepted only when the packaged copy is the assembly minus AI markers (no AI graph packaged).
-                if result['ai_graph'] or companion.name not in omitted:
-                    raise ValueError('Published partition differs from entity assembly: ' + str(companion))
+                if result['ai_graph'] or companion.removeprefix('maps/') not in omitted:
+                    raise ValueError('Published partition differs from entity assembly: ' + companion)
                 from universal_map_source_package import without_ai_markers
 
                 original = Path(row['path']).read_bytes() if row.get('path') else b''
                 if (
                     not original
                     or hashlib.sha256(original).hexdigest() != row['sha256']
-                    or hashlib.sha256(without_ai_markers(original)).hexdigest() != digest(companion)
+                    or hashlib.sha256(without_ai_markers(original)).hexdigest() != published
                 ):
-                    raise ValueError('Published partition differs from entity assembly: ' + str(companion))
+                    raise ValueError('Published partition differs from entity assembly: ' + companion)
         bindings = read(profile['model_bindings'])
         visual_only = sorted(
             {row['model'] for row in bindings['required_models'] if (row.get('binding') or {}).get('physics_omitted')}

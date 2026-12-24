@@ -249,6 +249,104 @@ int stress_switches(App &a, const fs::path &output, unsigned width, unsigned hei
            << std::endl;
     return slow || !report ? 1 : 0;
 }
+// Scripted input for a capture, 1 step per line of the file RSR_UI_CAPTURE_INPUT names: "move X Y", "click X Y",
+// "double X Y", "right X Y", "drag X Y X2 Y2", "wheel X Y NOTCHES", "type TEXT", "key NAME" (ImGui key name), "wait
+// FRAMES", "shot FILE". Input goes to ImGui only, never to the desktop.
+struct CaptureInput
+{
+    std::vector<std::function<void()>> frames; // what each coming frame does before it is drawn
+    std::vector<std::pair<std::size_t, std::string>> shots; // saved once this many steps were drawn
+    std::size_t at = 0;
+    bool done() const { return at >= frames.size(); }
+    void step()
+    {
+        if (!done())
+            frames[at++]();
+    }
+};
+CaptureInput capture_input_script(const std::filesystem::path &file)
+{
+    CaptureInput out;
+    std::ifstream in(file);
+    if (!in)
+        throw Error("Cannot read the UI capture input " + path_text(file, false));
+    auto &io = ImGui::GetIO();
+    const auto wait = [&](int count) { out.frames.insert(out.frames.end(), std::size_t(std::max(0, count)), [] {}); };
+    const auto button = [&](int which, bool down) {
+        out.frames.push_back([&io, which, down] { io.AddMouseButtonEvent(which, down); });
+        wait(2);
+    };
+    const auto move = [&](float x, float y) {
+        out.frames.push_back([&io, x, y] { io.AddMousePosEvent(x, y); });
+        wait(2);
+    };
+    std::string line;
+    for (unsigned number = 1; std::getline(in, line); ++number)
+    {
+        std::istringstream words(line);
+        std::string verb, text;
+        if (!(words >> verb) || verb.front() == '#')
+            continue;
+        float x = 0, y = 0, x2 = 0, y2 = 0;
+        const auto fail = [&] { throw Error("UI capture input line " + std::to_string(number) + ": " + line); };
+        if (verb == "wait")
+        {
+            if (!(words >> x))
+                fail();
+            wait(int(x));
+        }
+        else if (verb == "type" || verb == "shot" || verb == "key")
+        {
+            std::getline(words >> std::ws, text);
+            while (!text.empty() && text.back() == '\r')
+                text.pop_back();
+            if (verb == "type")
+                out.frames.push_back([&io, text] { io.AddInputCharactersUTF8(text.c_str()); });
+            else if (verb == "shot")
+                out.shots.emplace_back(out.frames.size(), text);
+            else
+            {
+                ImGuiKey key = ImGuiKey_None;
+                for (int k = ImGuiKey_NamedKey_BEGIN; k < ImGuiKey_NamedKey_END; ++k)
+                    if (text == ImGui::GetKeyName(ImGuiKey(k)))
+                        key = ImGuiKey(k);
+                if (key == ImGuiKey_None)
+                    fail();
+                for (const bool down : {true, false})
+                    out.frames.push_back([&io, key, down] { io.AddKeyEvent(key, down); });
+            }
+            wait(2);
+        }
+        else
+        {
+            if (!(words >> x >> y))
+                fail();
+            move(x, y);
+            if (verb == "click" || verb == "right")
+                for (const bool down : {true, false})
+                    button(verb == "right", down);
+            else if (verb == "double")
+                for (int i = 0; i < 2; ++i)
+                    for (const bool down : {true, false})
+                        button(0, down);
+            else if (verb == "drag" && words >> x2 >> y2)
+            {
+                button(0, true);
+                for (int i = 1; i <= 8; ++i)
+                    move(x + (x2 - x) * float(i) / 8, y + (y2 - y) * float(i) / 8);
+                button(0, false);
+            }
+            else if (verb == "wheel" && words >> x2)
+            {
+                out.frames.push_back([&io, x2] { io.AddMouseWheelEvent(0, x2); });
+                wait(4);
+            }
+            else if (verb != "move")
+                fail();
+        }
+    }
+    return out;
+}
 } // igui
 
 int run_ui_capture(const std::vector<std::string> &args)
@@ -332,6 +430,27 @@ int run_ui_capture(const std::vector<std::string> &args)
                 render_gui_frame(a);
                 ++a.frames;
                 researchPending = research_capture_pending(a, research);
+            }
+            if (const char *script = rsr::env_setting("RSR_UI_CAPTURE_INPUT"); script && *script)
+            {
+                auto input = capture_input_script(path_utf8(script));
+                for (auto shot = input.shots.begin(); !input.done() || shot != input.shots.end();)
+                {
+                    tex_stream::frame_tick();
+                    ImGui_ImplDX11_NewFrame();
+                    ImGui_ImplWin32_NewFrame();
+                    io.ClearEventsQueue();
+                    input.step();
+                    io.DisplaySize = ImVec2(float(width), float(height));
+                    io.DeltaTime = 1.f / 60.f;
+                    render_gui_frame(a);
+                    ++a.frames;
+                    for (; shot != input.shots.end() && shot->first <= input.at; ++shot)
+                    {
+                        a.capture_path = path_utf8(shot->second);
+                        capture(a, texture.Get());
+                    }
+                }
             }
             a.capture_path = path_utf8(args[2]);
             capture(a, texture.Get());

@@ -1067,8 +1067,17 @@ void fact(const char *label, const std::string &value)
 {
     ImGui::TextDisabled("%s", label);
     const float width = ImGui::CalcTextSize(value.c_str()).x;
-    ImGui::SameLine(0, 0);
-    ImGui::SetCursorPosX(ImGui::GetCursorPosX() + std::max(0.f, ImGui::GetContentRegionAvail().x - width));
+    ImGui::SameLine(0, kit::met().space_s);
+    const float room = std::max(1.f, ImGui::GetContentRegionAvail().x);
+    if (width > room) // cut with an ellipsis; the tooltip has all of it
+    {
+        const auto at = ImGui::GetCursorScreenPos();
+        kit::text_fit(ImGui::GetWindowDrawList(), at, at.x + room, kit::tok().text, value.c_str());
+        ImGui::Dummy({room, ImGui::GetTextLineHeight()});
+        tk::tip(value.c_str());
+        return;
+    }
+    ImGui::SetCursorPosX(ImGui::GetCursorPosX() + room - width);
     ImGui::TextUnformatted(value.c_str());
 }
 struct DrawerResult
@@ -1453,6 +1462,8 @@ DrawerResult browse(State &s, Open kind, tk::MaterialRole role, const char *titl
                                                                                    double(model->bounds_min[axis])));
                     fact("Size", extent + " u");
                     fact("Skins", std::to_string(std::max<std::size_t>(1, model->skin_families.size())));
+                    if (const auto from = inspector_pickers::package_summary(name); !from.empty())
+                        fact("RPAK", from);
                 }
             }
             else if (const auto type = catalog.type.find(name); type != catalog.type.end())
@@ -2622,8 +2633,8 @@ void brush_settings(State &s)
             r.blend.empty() ? "The most of this material a spot gets. Spots that hold more keep it."
                             : "A picked up blend keeps its own amounts");
     ImGui::EndDisabled();
-    // Folded away: a quiet row with a chevron.
-    bool *open = ImGui::GetStateStorage()->GetBoolRef(ImGui::GetID("##blend-shape-open"), false);
+    // Foldable, open at first: a quiet row with a chevron.
+    bool *open = ImGui::GetStateStorage()->GetBoolRef(ImGui::GetID("##blend-shape-open"), true);
     const auto &t = kit::tok();
     const auto p = ImGui::GetCursorScreenPos();
     const float width = std::max(1.f, ImGui::GetContentRegionAvail().x), height = studio_px(36), glyph = ImGui::GetFontSize() * .85f;
@@ -2706,6 +2717,7 @@ void panel(State &s)
             mode = int(i);
     if (segments("##mode", mode, modes, int(std::size(modes)), icons, tips))
         s.material_brush.mode = terrain_material_paint_modes[mode].mode;
+    tool_guide(s);
     current_material();
     if (r.eyedropper)
     {

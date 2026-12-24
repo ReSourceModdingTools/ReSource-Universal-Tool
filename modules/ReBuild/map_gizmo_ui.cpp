@@ -1,5 +1,6 @@
 // Original vector-drawn editor tool selector and interactive orientation compass.
 #include "modules/ReBuild/map_gizmo_ui.hpp"
+#include "engine/preview_canvas_input.hpp"
 #include "imgui_internal.h"
 #include <algorithm>
 #include <array>
@@ -169,8 +170,6 @@ MapOrientationResult draw_map_orientation_widget(const char *id, ImVec2 position
                          basis.toward_camera[axis] * sign,
                          {center.x + radius * basis.right[axis] * sign, center.y - radius * basis.up[axis] * sign}};
     std::stable_sort(ends.begin(), ends.end(), [](auto &a, auto &b) { return a.depth < b.depth; });
-    constexpr std::array<ImVec4, 3> colors{ImVec4(.95f, .25f, .28f, 1), ImVec4(.3f, .88f, .38f, 1),
-                                           ImVec4(.3f, .6f, 1, 1)};
     int hovered = -1;
     float best = cap * cap * 1.6f;
     if (out.hovered)
@@ -196,7 +195,7 @@ MapOrientationResult draw_map_orientation_widget(const char *id, ImVec2 position
     for (std::size_t i = 0; i < ends.size(); ++i)
     {
         auto &e = ends[i];
-        auto color = colors[e.axis];
+        auto color = ImGui::ColorConvertU32ToFloat4(gizmo_axis_colors[e.axis]);
         float alpha = e.depth < 0 ? .65f : 1.f;
         color.w = alpha;
         auto packed = ImGui::GetColorU32(color);
@@ -229,7 +228,7 @@ MapOrientationResult draw_map_orientation_widget(const char *id, ImVec2 position
     else if (out.hovered)
         ImGui::SetTooltip("Drag to orbit. Click an axis to align the view.");
     if (out.active && dragged)
-        out.orbit_delta = ImGui::GetIO().MouseDelta;
+        out.orbit_delta = ::rsr::free_roam_look_delta(); // the cursor stays where the drag began
     if (out.hovered && ImGui::IsMouseReleased(ImGuiMouseButton_Left) &&
         !ImGui::GetStateStorage()->GetBool(ImGui::GetID("orbit-dragged"), false) && hovered >= 0)
     {
@@ -262,6 +261,20 @@ MapOrientationResult draw_map_orientation_widget(const char *id, ImVec2 position
 // ---------------------------------------------------------------- shared transform gizmos
 // One implementation for every viewport (ReBuild, ReDirect): the caller supplies its projection through
 // GizmoView, so the gizmos look, pick and drag the same everywhere.
+namespace
+{
+constexpr ImU32 gizmo_rim = IM_COL32(12, 13, 15, 190); // dark edge that keeps the handles readable over any scene
+// Alpha scaled, colour lifted toward white (hovered or dragged handle).
+ImU32 shade(ImU32 color, float alpha, float lift)
+{
+    ImVec4 v = ImGui::ColorConvertU32ToFloat4(color);
+    v.x += (1 - v.x) * lift;
+    v.y += (1 - v.y) * lift;
+    v.z += (1 - v.z) * lift;
+    v.w *= alpha;
+    return ImGui::ColorConvertFloat4ToU32(v);
+}
+}
 double gizmo_world_radius(const GizmoView &view, Vec3 center)
 {
     return dot(center - view.eye, view.forward) * view.radius_per_depth;
@@ -303,7 +316,7 @@ GizmoRings draw_rotate_rings(const GizmoView &view, Vec3 center, ImDrawList *dra
         bool front;
     };
     std::array<std::vector<Segment>, 3> rings;
-    float best = 7 * view.px;
+    float best = 9 * view.px;
     Vec3 grabbed{};
     for (int axis = 0; axis < 3; ++axis)
     {
@@ -351,14 +364,6 @@ GizmoRings draw_rotate_rings(const GizmoView &view, Vec3 center, ImDrawList *dra
     }
     if (!draw)
         return g;
-    auto shade = [](ImU32 color, float alpha, float lift) {
-        ImVec4 v = ImGui::ColorConvertU32ToFloat4(color);
-        v.x += (1 - v.x) * lift;
-        v.y += (1 - v.y) * lift;
-        v.z += (1 - v.z) * lift;
-        v.w *= alpha;
-        return ImGui::ColorConvertFloat4ToU32(v);
-    };
     const int lit = active >= 0 ? active : g.hot;
     if (outline.size() >= 3)
         draw->AddConvexPolyFilled(outline.data(), int(outline.size()), IM_COL32(255, 255, 255, 16));
@@ -369,6 +374,10 @@ GizmoRings draw_rotate_rings(const GizmoView &view, Vec3 center, ImDrawList *dra
     if (outline.size() >= 3)
         draw->AddPolyline(outline.data(), int(outline.size()), IM_COL32(255, 255, 255, 110), ImDrawFlags_Closed,
                           1.5f * view.px);
+    for (int axis = 0; axis < 3; ++axis)
+        for (const auto &segment : rings[axis])
+            if (segment.front)
+                draw->AddLine(segment.a, segment.b, gizmo_rim, (axis == lit ? 8.f : 6.f) * view.px);
     for (int pass = 0; pass < 2; ++pass)
         for (int axis = 0; axis < 3; ++axis)
         {
@@ -378,7 +387,7 @@ GizmoRings draw_rotate_rings(const GizmoView &view, Vec3 center, ImDrawList *dra
             for (const auto &segment : rings[axis])
                 if (segment.front)
                     draw->AddLine(segment.a, segment.b, shade(view.colors[axis], 1, on ? .45f : 0),
-                                  (on ? 4.5f : 2.5f) * view.px);
+                                  (on ? 5.5f : 3.5f) * view.px);
         }
     draw->AddCircleFilled(base, 2.5f * view.px, IM_COL32(255, 255, 255, 160));
     return g;
@@ -402,7 +411,7 @@ GizmoMove draw_move_handles(const GizmoView &view, Vec3 center, ImDrawList *draw
         if (style.hide_inactive && active >= 0 && active != a)
             continue;
         g.shown[a] = view.project(center + world_axes[a] * extent, g.ends[a]);
-        if (g.shown[a] && pick && g.hot < 0 && away && segment_distance(mouse, g.base, g.ends[a]) < 8 * view.px)
+        if (g.shown[a] && pick && g.hot < 0 && away && segment_distance(mouse, g.base, g.ends[a]) < 10 * view.px)
             g.hot = a;
     }
     // Centre handle: the 12 px zone round the base that the axis picks leave free.
@@ -439,14 +448,39 @@ GizmoMove draw_move_handles(const GizmoView &view, Vec3 center, ImDrawList *draw
         if (g.shown[a])
         {
             const ImVec2 end = g.ends[a];
-            draw->AddLine(g.base, end, view.colors[a], (active == a ? 5.f : 3.f) * view.px);
+            const bool lit = active == a || (active < 0 && g.hot == a);
+            const ImU32 color = shade(view.colors[a], 1, lit ? .45f : 0);
+            const float span = std::hypot(end.x - g.base.x, end.y - g.base.y), px = view.px, rim = 1.5f * px;
+            const ImVec2 u = span > 1e-3f ? ImVec2{(end.x - g.base.x) / span, (end.y - g.base.y) / span} : ImVec2{0, -1};
+            const float shaft = (lit ? 6.f : 4.f) * px;
+            // An arrow seen nearly end-on shortens; its head shrinks with it.
+            const float head = std::min(20 * px, span * .5f), half = head * .4f, box = 7 * px;
+            const ImVec2 neck = style.square_tips ? end : ImVec2{end.x - u.x * head, end.y - u.y * head};
+            draw->AddLine(g.base, neck, gizmo_rim, shaft + 2 * rim);
             if (style.square_tips)
-                draw->AddRectFilled({end.x - 5 * view.px, end.y - 5 * view.px}, {end.x + 5 * view.px, end.y + 5 * view.px},
-                                    view.colors[a]);
+            {
+                draw->AddRectFilled({end.x - box - rim, end.y - box - rim}, {end.x + box + rim, end.y + box + rim}, gizmo_rim);
+                draw->AddLine(g.base, neck, color, shaft);
+                draw->AddRectFilled({end.x - box, end.y - box}, {end.x + box, end.y + box}, color);
+            }
             else
-                draw->AddCircleFilled(end, 5 * view.px, view.colors[a]);
-            draw->AddText({end.x + 7 * view.px, end.y - 8 * view.px}, view.colors[a], labels[a]);
+            {
+                const ImVec2 left{neck.x - u.y * half, neck.y + u.x * half}, right{neck.x + u.y * half, neck.y - u.x * half};
+                draw->AddTriangle(end, left, right, gizmo_rim, 2 * rim);
+                draw->AddLine(g.base, neck, color, shaft);
+                draw->AddTriangleFilled(end, left, right, color);
+            }
+            const ImVec2 text = ImGui::CalcTextSize(labels[a]);
+            const float reach = (style.square_tips ? box : 0) + text.y * .75f;
+            const ImVec2 at{end.x + u.x * reach - text.x / 2, end.y + u.y * reach - text.y / 2};
+            draw->AddText({at.x + px, at.y + px}, gizmo_rim, labels[a]);
+            draw->AddText(at, color, labels[a]);
         }
+    if (!uniform_shown)
+    {
+        draw->AddCircleFilled(g.base, 6 * view.px, gizmo_rim);
+        draw->AddCircleFilled(g.base, 4 * view.px, IM_COL32(236, 234, 228, 255));
+    }
     if (uniform_shown)
     {
         // Drawn last so it sits on top of the axis roots: the default, all-axis scale handle.

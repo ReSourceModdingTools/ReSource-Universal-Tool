@@ -168,11 +168,14 @@ const AudioCatalog &audio_catalog()
                 auto &fields = out->sets[set->name.GetString()];
                 for (const auto &f : set->value.GetArray())
                 {
-                    need(f.IsArray() && f.Size() == 4, "Audio field rows need key, label, initial value and kind");
+                    need(f.IsArray() && f.Size() >= 4 && f.Size() <= 6,
+                         "Audio field rows need key, label, initial value and kind, then an optional source and note");
                     auto kind = std::find_if(std::begin(kinds), std::end(kinds),
                                              [&](const auto &k) { return k.first == P::text(f[3]); });
                     need(kind != std::end(kinds), "Unknown audio field kind");
-                    fields.push_back({P::text(f[0]), P::text(f[1]), P::text(f[2]), kind->second});
+                    fields.push_back({P::text(f[0]), P::text(f[1]), P::text(f[2]), kind->second,
+                                      f.Size() > 4 ? P::text(f[4]) : std::string_view{},
+                                      f.Size() > 5 ? P::text(f[5]) : std::string_view{}});
                 }
             }
         static constexpr std::pair<std::string_view, AudioRole> roles[] = {{"emitter", AudioRole::Emitter},
@@ -207,6 +210,7 @@ const AudioCatalog &audio_catalog()
             spec.require_message = P::text(c, "requireMessage");
             if (const auto *u = P::member(&c, "unlimitedRadius"); u && u->IsNumber())
                 spec.unlimited_radius = u->GetDouble();
+            spec.note = P::text(c, "note");
             out->classes.push_back(spec);
         }
         if (const auto *presets = P::member(root, "presets"))

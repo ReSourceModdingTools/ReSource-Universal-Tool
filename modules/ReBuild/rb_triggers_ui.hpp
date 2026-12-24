@@ -2,6 +2,7 @@
 #include "formats/rb_triggers_io.hpp"
 #include "modules/ReBuild/rb_triggers_flags.hpp"
 #include "imgui.h"
+#include "modules/ReBuild/map_number_fields.hpp"
 #include "misc/cpp/imgui_stdlib.h"
 
 namespace rsr::map::rb_triggers

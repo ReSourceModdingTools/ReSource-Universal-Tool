@@ -7,7 +7,10 @@
 // Named textures and materials are always archived: the game reads them from the map VPK. The VMT entries of the
 // installed VPKs use load flags 257 and texture flags 0 too. The map and its entities are archived
 // when the mod asks for it (archive_map) and stay loose otherwise.
+// archive_member (map_mod_package.cpp) picks them. They go in the files package of the map instead when the mod relies
+// on the plugin (map_mod_package_rpak.inl).
 bool map_archive_written = false;
+if (!files_in_rpak)
 {
     Bytes tree;
     auto word = [&](std::uint64_t value, unsigned width) {
@@ -35,9 +38,7 @@ bool map_archive_written = false;
             const auto directory = route.substr(0, slash);
             // NPC settings the map changes are always archived, with the flags of the 51 text entries in the
             // installed retail map VPKs (257, 0). The engine reads mounted VPKs before the game's loose files.
-            if (ext == "txt"                     ? !required_ai_settings.contains(route)
-                : ext == "vtf" || ext == "vmt" ? !named_material_file(route)
-                                                : directory != "maps" || !o.archive_map)
+            if (!archive_member(route))
                 continue;
             need(!relocated_outputs.contains(input.route) && input.identity.bytes, "Unexpected map archive member");
             directories[directory].push_back(&input);

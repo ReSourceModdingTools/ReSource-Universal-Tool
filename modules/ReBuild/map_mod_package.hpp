@@ -1,5 +1,6 @@
 #pragma once
 #include "formats/map_bsp.hpp"
+#include "foundation/map_mod_rpak_only.hpp"
 #include <atomic>
 #include <map>
 namespace rsr::map
@@ -20,6 +21,9 @@ struct MapModPackageOptions
     const std::atomic_bool *cancel{};
     std::string match_script;
     bool archive_map{};
+    MapFileStore file_store = MapFileStore::vpk;
+    // The game an rpak mod is for, when destination_parent is not inside it; empty uses the saved game folder.
+    std::filesystem::path game_folder;
 };
 struct MapModPackageResult
 {
@@ -35,9 +39,20 @@ struct MapModPackageResult
 // entities use (light_environment cloudmask), which retail maps ship in their own map VPK: a missing one is copied
 // from an installed game, and packaging fails when no install has it. A map with cubemap samples and no captured
 // cubemap gets one in its sky colour.
+// The file that marks a mod folder as a map mod RUT built, and lists its files.
+struct MapModReceipt
+{
+    static constexpr const char *file = "ReSourceMapMod.json", *schema = "resource-map-mod-v1";
+};
+// Where earlier versions of the mods in a folder are kept, and a new unused folder in it. Neither is created.
+std::filesystem::path map_mod_backup_root(const std::filesystem::path &mods_parent);
+std::filesystem::path next_map_mod_backup(const std::filesystem::path &mods_parent);
+// Whether the game a mod is for loads the RPAK-Only Maps plugin: the game that holds mods_parent, else game_folder, else the
+// saved game folder. MapFileStore::rpak is refused without it.
+PluginState map_mod_file_plugin(const std::filesystem::path &mods_parent, const std::filesystem::path &game_folder);
 bool package_map_mod(const MapModPackageOptions &, MapModPackageResult &, std::string &error);
 // Args: --candidate DIR --parent DIR --folder NAME --map mp_NAME --version V
-//       [--vpk 0|1] [--asset RPAK_OR_STARPAK]... [--particle-contract JSON]. Returns 0 success, 2 rejected/error.
+//       [--vpk 0|1] [--files vpk|rpak] [--game-folder DIR] [--asset RPAK_OR_STARPAK]... [--particle-contract JSON]. Returns 0 success, 2 rejected/error.
 int run_map_mod_package(std::span<const std::string> args);
 // The native streaming loader opens declared stream files with CreateFileA relative to the game root.
 // `supplied` maps the lower-case file name of every STARPAK shipped in a mod to its installed game-root-relative

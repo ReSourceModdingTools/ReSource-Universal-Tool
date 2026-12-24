@@ -67,12 +67,12 @@ bool studio_button(const char *id, const char *label, SI icon /* = SI::None */, 
         fg = active ? t.accent : t.text;
         break;
     case SS::Primary:
-        bg = t.accent;
+        bg = hover ? ImGui::GetColorU32(ImGuiCol_SliderGrabActive) : t.accent;
         fg = t.on_accent;
         break;
     case SS::Action:
-        bg = hover ? ui::with_alpha(t.accent, .32f) : t.accent_soft;
-        fg = t.accent;
+        bg = hover ? ui::with_alpha(ui::brand_tok().orange, .85f) : ui::brand_tok().orange;
+        fg = ui::brand_tok().ink;
         break;
     case SS::Chip:
         bg = active ? t.accent_soft : t.raised;
@@ -85,8 +85,8 @@ bool studio_button(const char *id, const char *label, SI icon /* = SI::None */, 
         round = m.radius_s;
         break;
     case SS::Segment:
-        bg = active ? t.raised : t.bg;
-        fg = active ? t.text : t.dim;
+        bg = active ? ui::brand_tok().bone : t.bg;
+        fg = active ? ui::brand_tok().ink : t.dim;
         break;
     case SS::Tab:
         fg = active ? t.text : t.dim;
@@ -94,8 +94,8 @@ bool studio_button(const char *id, const char *label, SI icon /* = SI::None */, 
     case SS::Rail:
         if (active)
         {
-            bg = t.raised;
-            fg = t.accent;
+            bg = t.accent;
+            fg = t.on_accent;
         }
         break;
     default:
@@ -111,7 +111,18 @@ bool studio_button(const char *id, const char *label, SI icon /* = SI::None */, 
         bg = t.hover;
         fg = t.text;
     }
-    if (bg)
+    if (bg && (style == SS::Primary || style == SS::Action))
+    {
+        // Headline commands carry the brand's cut corner.
+        const float cut = h / 4;
+        const float alpha = ImGui::GetStyle().Alpha;
+        for (const ImVec2 v : {p, ImVec2{end.x, p.y}, ImVec2{end.x, end.y - cut}, ImVec2{end.x - cut, end.y},
+                               ImVec2{p.x, end.y}})
+            d->PathLineTo(v);
+        d->PathFillConvex(ui::with_alpha(bg, alpha));
+        fg = ui::with_alpha(fg, alpha);
+    }
+    else if (bg)
         d->AddRectFilled(p, end, bg, round);
     if (active && glyph)
     {
@@ -121,7 +132,7 @@ bool studio_button(const char *id, const char *label, SI icon /* = SI::None */, 
     }
     if (active && style == SS::Tab)
         d->AddRectFilled({p.x, end.y - 2 * m.scale}, end, t.accent);
-    if (active && (style == SS::Rail || style == SS::Card))
+    if (active && style == SS::Card)
         d->AddRectFilled(p, {p.x + 2 * m.scale, end.y}, t.accent);
     float x = p.x + m.space_s;
     if (icon != SI::None)
@@ -152,22 +163,28 @@ void studio_item_tip(std::string_view text, const char *action /* = nullptr */)
             tip += "\nShortcut: " + key;
     ImGui::SetTooltip("%s", tip.c_str());
 }
-// Headline commands (Compile BSP, Play): 5/4 of the row height and wider padding, centred on the row so the
+// Headline commands (Build map, Build map & play): 5/4 of the row height and wider padding, centred on the row so the
 // neutral controls beside them keep their line. Text keeps the body size.
 float studio_action_height()
 {
-    return ui::met().control_h * 5 / 4;
+    return ui::met().control_h * 4 / 3;
 }
 float studio_action_width(const char *label, SI icon)
 {
-    return studio_width(label, icon) + studio_px(16);
+    ui::push_font_semibold();
+    const float width = studio_width(label, icon) + studio_px(16);
+    ui::pop_font();
+    return width;
 }
 // row_y: window-local top of the neutral row the button sits on.
 bool studio_action_button(const char *id, const char *label, SI icon, SS style, const char *tip, float row_y)
 {
     const float h = studio_action_height();
     ImGui::SetCursorPosY(row_y - (h - ui::met().control_h) / 2);
-    const bool pressed = studio_button(id, label, icon, style, false, studio_action_width(label, icon), nullptr, h);
+    const float w = studio_action_width(label, icon);
+    ui::push_font_semibold();
+    const bool pressed = studio_button(id, label, icon, style, false, w, nullptr, h);
+    ui::pop_font();
     studio_item_tip(tip ? tip : "");
     return pressed;
 }
@@ -193,7 +210,7 @@ void studio_material_preview(ID3D11Device *device, const std::string &path, ImVe
 {
     auto *draw = ImGui::GetWindowDrawList();
     const ImVec2 end{p.x + side, p.y + side};
-    draw->AddRectFilled(p, end, ui::tok().raised, ui::met().radius_m);
+    ui::tile_backdrop(draw, p, end, ui::met().radius_m);
     if (path.empty())
         return;
     // Lit render through the material's own game shader; the shelf texture (or tool image) shows until it is ready.

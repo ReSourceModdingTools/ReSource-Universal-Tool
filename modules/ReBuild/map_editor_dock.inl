@@ -298,8 +298,14 @@ void select_panel_tab(const char *window)
         w->DockNode->TabBar->NextSelectedTabId = w->TabId;
     }
 }
+#include "map_editor_tool_rail.inl"
 void draw_activity_bar(State &s)
 {
+    if (tool_rail_shown())
+    {
+        draw_tool_rail(s);
+        return;
+    }
     auto &rt = layout_rt;
     const auto &preset = map_layout::active_preset();
     const float w = std::max(24.f, ImGui::GetContentRegionAvail().x);
@@ -660,7 +666,7 @@ void draw_layout_bar(State &s)
     const float pill = studio_width(layout_label.c_str(), SI::Layout) + studio_px(18);
     const float end = ImGui::GetWindowPos().x + ImGui::GetWindowContentRegionMax().x;
     const float tail = pill + studio_width("Docked") + studio_width("Floating") +
-                       studio_action_width("Compile BSP", SI::Compile) + studio_action_width("Play", SI::Play) +
+                       studio_action_width("Build map", SI::Compile) + studio_action_width("Build map & play", SI::Play) +
                        studio_px(174);
     const float room = end - ImGui::GetItemRectMax().x - tail;
     const char *query = "Search commands, tools, settings";
@@ -774,18 +780,18 @@ void draw_layout_bar(State &s)
              "view.hide_panels"))
         rt.hide_all = !rt.hide_all;
     RSR_TUT_TARGET("rebuild.editor.bar.full");
-    studio_next(studio_action_width("Compile BSP", SI::Compile), 8);
+    studio_next(studio_action_width("Build map", SI::Compile), 8);
     const float action_row = ImGui::GetCursorPosY();
-    if (studio_action_button("compile", "Compile BSP", SI::Compile, SS::Action,
-                             "Open the BSP build settings to compile this map", action_row))
+    if (studio_action_button("compile", "Build map", SI::Compile, SS::Action,
+                             "Open the build settings to compile this map into a BSP", action_row))
     {
         build_tools::pane_tab = 0;
         focus_prop_tab(s, PropTab::Build);
     }
-    studio_next(studio_action_width("Play", SI::Play), 8);
+    studio_next(studio_action_width("Build map & play", SI::Play), 8);
     const float play_row = ImGui::GetCursorPosY() < action_row ? action_row : ImGui::GetCursorPosY();
     ImGui::BeginDisabled(map_build_status().busy || map_live_test_status().busy);
-    if (studio_action_button("play", "Play", SI::Play, SS::Primary,
+    if (studio_action_button("play", "Build map & play", SI::Play, SS::Primary,
                              "Build the mod, install it, then start the game on this map", play_row))
     {
         start_map_live_test(s.path);
@@ -1094,7 +1100,12 @@ void studio_body(State &s, ID3D11Device *device, MapPanel panel)
         map_layout::active_preset().at(MapPanel::Content).slot == Slot::Bottom)
         studio_shelf(s, device, panel);
     else
+    {
+        if (!layout_rt.card && tool_rail_shown() &&
+            (panel == MapPanel::Place || (panel == MapPanel::Content && s.paint_mode)))
+            draw_tool_pane_header(s);
         draw_panel_body(s, device, panel);
+    }
 }
 void draw_dock_workspace(State &s, ID3D11Device *device, float height)
 {
@@ -1234,10 +1245,15 @@ void draw_dock_workspace(State &s, ID3D11Device *device, float height)
         {
             // Keep the scene usable on laptops. Compact Place labels still use the 16 px role.
             const float wide = std::clamp((size.x - studio_px(1584)) / studio_px(320), 0.f, 1.f);
-            plan.rail = std::min(.26f, studio_px(284 + 48 * wide) / size.x);
-            // Equal side columns put the camera center on the window centerline.
             plan.left = plan.right = std::min(.245f, studio_px(284 + 48 * wide) / size.x);
             plan.right_split = .395f;
+            plan.rail = 0;
+        }
+        if (plan.rail <= 0)
+        {
+            // The rail shows its labels while the scene keeps half the window, else icons only.
+            const float labelled = tool_rail_width(true) / size.x;
+            plan.rail = 1 - plan.left - plan.right - labelled >= .5f ? labelled : tool_rail_width(false) / size.x;
         }
         tutorial_dock_plan(plan);
         map_layout::build_dock(id, size, plan);

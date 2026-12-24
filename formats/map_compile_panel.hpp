@@ -79,6 +79,8 @@ struct MapLiveTestStatus
     std::string message, stage;
 };
 MapLiveTestSettings &map_live_test_settings();
+// The folder a build of this map goes into, and the mod made from it; empty when there is none to use.
+std::filesystem::path map_build_parent(const std::filesystem::path &source_map_path);
 // The game folder (holds the program) and the mods folder Test in game will use; empty when none is known.
 std::filesystem::path map_live_game_folder(const MapLiveTestSettings &settings);
 std::filesystem::path map_live_mods_folder(const MapLiveTestSettings &settings);

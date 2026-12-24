@@ -891,13 +891,21 @@ const ClassMarkerDefaults &class_marker_defaults(MarkerDefaultsCache &cache, con
         d.angles = marker_vec3(*v);
     d.oriented = schema_has_key(schema, "angles");
     d.derived_color = marker_class_color(cls);
+    if (const auto *type = entity_previews::type_style(cls))
+    {
+        d.type_color = type->color;
+        d.fill = type->fill;
+    }
     return d;
 }
 MarkerStyle marker_style(MarkerDefaultsCache &cache, const Entity &e, const std::string &cls, double size)
 {
     const auto &d = class_marker_defaults(cache, cls);
     MarkerStyle m;
-    m.color = marker_color(entity_value(e, "rendercolor")).value_or(d.color.value_or(d.derived_color));
+    m.typed = d.type_color.has_value();
+    m.color = m.typed ? *d.type_color
+                      : marker_color(entity_value(e, "rendercolor")).value_or(d.color.value_or(d.derived_color));
+    m.fill = d.fill;
     auto lo = marker_vec3(entity_value(e, "mins")), hi = marker_vec3(entity_value(e, "maxs"));
     if (lo && hi && lo->x < hi->x && lo->y < hi->y && lo->z < hi->z)
     {
@@ -1798,25 +1806,40 @@ void relational_overlay(const S &s, const Document &doc, Geometry &g, unsigned k
                     nodes.emplace(id, e.origin());
             }
         }
+        const auto *type = entity_previews::type_style_of("navigation");
+        const Vec3 link_color = type ? type->color : Vec3{.25, .95, .85};
         for (const auto *edge : edges)
         {
             auto a = nodes.find(node_id(edge->property("startnode")));
             auto b = nodes.find(node_id(edge->property("endnode")));
             if (a != nodes.end() && b != nodes.end())
-                line(g, a->second + Vec3{0, 0, 6}, b->second + Vec3{0, 0, 6}, Vec3{.25, .95, .85},
+                line(g, a->second + Vec3{0, 0, 6}, b->second + Vec3{0, 0, 6}, link_color,
                      selected(s, edge->id) ? 1.f : 0.f);
         }
     }
     else if (kind == RelationalAudio)
     {
-        // Audio radius guides of the selected emitters (editor-only; emitted entities retain native distances).
+        // Audio radius guides of the selected emitters (editor-only; emitted entities retain native distances). They
+        // keep the audio color while selected, so they are not taken for the selected volume or a trigger.
+        const auto *type = entity_previews::type_style_of("audio");
+        const Vec3 tint = type ? type->color : Vec3{.78, .61, 1};
+        const auto guide = [&](Vec3 a, Vec3 b, float moves) {
+            g.lines.push_back(vertex(a, tint, 1.f, {}, {1, 0}));
+            g.lines.push_back(vertex(b, tint, moves, {}, {1, 0}));
+        };
         for (const auto &e : doc.entities)
         {
             const auto *spec = find_audio_entity(entity_value(e, "classname"));
             if (!spec || !selected(s, e.id))
                 continue;
             r.ids.insert(e.id);
-            const Vec3 tint{.3, .85, 1};
+            // Faces of the volume with their outward normals: what a distance is measured from.
+            struct Side
+            {
+                std::vector<Vec3> corners;
+                Vec3 out;
+            };
+            std::vector<std::vector<Side>> volumes;
             if (spec->volume)
             {
                 for (const auto &brush : e.brushes)
@@ -1825,11 +1848,30 @@ void relational_overlay(const S &s, const Document &doc, Geometry &g, unsigned k
                     std::string error;
                     if (!polygons(brush, faces, error))
                         continue;
+                    Vec3 middle{};
+                    std::size_t corners = 0;
                     for (const auto &face : faces)
+                        for (const auto &v : face.vertices)
+                            middle = middle + v, ++corners;
+                    if (!corners)
+                        continue;
+                    middle = middle * (1. / double(corners));
+                    auto &sides = volumes.emplace_back();
+                    for (auto &face : faces)
                     {
                         const auto &v = face.vertices;
+                        Vec3 out{};
                         for (std::size_t j = 0; j < v.size(); ++j)
-                            line(g, v[j], v[(j + 1) % v.size()], tint, 1.f);
+                        {
+                            guide(v[j], v[(j + 1) % v.size()], 1.f);
+                            out = out + cross(v[j], v[(j + 1) % v.size()]);
+                        }
+                        if (length(out) <= 0)
+                            continue;
+                        out = normalized(out);
+                        if (dot(out, v.front() - middle) < 0)
+                            out = out * -1;
+                        sides.push_back({std::move(face.vertices), out});
                     }
                 }
             }
@@ -1847,8 +1889,7 @@ void relational_overlay(const S &s, const Document &doc, Geometry &g, unsigned k
                     if (target.id == e.id || target.property(guid ? "link_guid" : "targetname") != name)
                         continue;
                     r.ids.insert(target.id);
-                    g.lines.push_back(vertex(e.origin(), tint, 1.f));
-                    g.lines.push_back(vertex(target.origin(), tint, selected(s, target.id) ? 1.f : 0.f));
+                    guide(e.origin(), target.origin(), selected(s, target.id) ? 1.f : 0.f);
                     break;
                 }
             }
@@ -1861,19 +1902,56 @@ void relational_overlay(const S &s, const Document &doc, Geometry &g, unsigned k
             if (parsed.ec != std::errc{} || parsed.ptr != raw.data() + raw.size() || !std::isfinite(radius) ||
                 radius <= 0)
                 continue;
-            const auto center = e.origin();
-            const Vec3 color{.85, .45, 1};
-            for (unsigned plane = 0; plane < 3; ++plane)
-                for (unsigned i = 0; i < 48; ++i)
-                {
-                    const double a = 6.283185307179586 * double(i) / 48, b = 6.283185307179586 * double(i + 1) / 48;
-                    auto p = [&](double angle) {
-                        double x = std::cos(angle) * radius, y = std::sin(angle) * radius;
-                        return center + (plane == 0 ? Vec3{x, y, 0} : plane == 1 ? Vec3{x, 0, y} : Vec3{0, x, y});
-                    };
-                    g.lines.push_back(vertex(p(a), color, 1.f));
-                    g.lines.push_back(vertex(p(b), color, 1.f));
-                }
+            // A volume is heard up to the distance from its faces, so its reach has the shape of the volume.
+            if (!volumes.empty())
+            {
+                for (const auto &sides : volumes)
+                    for (std::size_t i = 0; i < sides.size(); ++i)
+                    {
+                        const auto &v = sides[i].corners;
+                        const Vec3 out = sides[i].out * radius;
+                        for (std::size_t j = 0; j < v.size(); ++j)
+                        {
+                            guide(v[j] + out, v[(j + 1) % v.size()] + out, 1.f);
+                            // Faces that meet in a corner are joined across the gap their offsets leave.
+                            for (std::size_t k = i + 1; k < sides.size(); ++k)
+                                for (const auto &other : sides[k].corners)
+                                    if (length(other - v[j]) < .01)
+                                        guide(v[j] + out, v[j] + sides[k].out * radius, 1.f);
+                        }
+                    }
+                continue;
+            }
+            const auto sphere = [&](Vec3 center) {
+                for (unsigned plane = 0; plane < 3; ++plane)
+                    for (unsigned i = 0; i < 48; ++i)
+                    {
+                        const double a = 6.283185307179586 * double(i) / 48, b = 6.283185307179586 * double(i + 1) / 48;
+                        auto p = [&](double angle) {
+                            double x = std::cos(angle) * radius, y = std::sin(angle) * radius;
+                            return center + (plane == 0 ? Vec3{x, y, 0} : plane == 1 ? Vec3{x, 0, y} : Vec3{0, x, y});
+                        };
+                        guide(p(a), p(b), 1.f);
+                    }
+            };
+            // An emitter with a sound path is heard around the path, not around its origin.
+            const auto path = spec->role == AudioRole::Emitter ? audio_path(e.properties) : std::vector<AudioSegment>{};
+            if (path.empty())
+                sphere(e.origin());
+            for (const auto &segment : path)
+            {
+                const Vec3 from = e.origin() + segment.start, to = e.origin() + segment.end, along = to - from;
+                sphere(from);
+                if (&segment == &path.back())
+                    sphere(to);
+                if (length(along) <= 0)
+                    continue;
+                const Vec3 axis = normalized(along),
+                           u = normalized(cross(axis, std::abs(axis.z) < .9 ? Vec3{0, 0, 1} : Vec3{1, 0, 0})),
+                           v = cross(axis, u);
+                for (const Vec3 &side : {u, u * -1, v, v * -1})
+                    guide(from + side * radius, to + side * radius, 1.f);
+            }
             }
         }
     }
@@ -1935,11 +2013,12 @@ void relational_overlay(const S &s, const Document &doc, Geometry &g, unsigned k
         }
         std::vector<ZiplinePair> pairs;
         std::string why;
+        const auto *type = entity_previews::type_style_of("zipline");
+        const Vec3 color = type ? type->color : Vec3{1, .92, .1};
         if (inspect_zipline_pairs(doc, pairs, why))
             for (const auto &pair : pairs)
             {
                 bool a = selected(s, pair.start), b = selected(s, pair.end);
-                Vec3 color = a || b ? Vec3{1, .72, .3} : Vec3{.25, .78, .9};
                 const auto path = zipline_path(pair.draft);
                 const auto point = [&](std::size_t i) {
                     const bool moves = i == 0 ? a : i + 1 == path.size() ? b : a && b;
@@ -2512,15 +2591,24 @@ template <class S> void build_scene(S &s, Geometry &g, bool defer_models = false
         g.model_triangles = model_triangles;
         return emitted;
     };
+    MarkerDefaultsCache trigger_defaults;
     auto trigger_entity = [&](const Entity &entity) {
+        const auto &defaults = class_marker_defaults(trigger_defaults, class_of(entity));
+        const Vec3 color = defaults.type_color.value_or(defaults.derived_color);
+        Geometry::VolumeFill fill{entity.id, color, float(defaults.fill), {}, false};
+        std::optional<Vec3> low, high;
         for (const auto &box : entity.brushes)
         {
             if (!polygons(box, faces, error))
                 continue;
             bool active = selected(s, entity.id) || selected(s, box.id);
+            fill.selected = fill.selected || active;
             for (const auto &face : faces)
             {
                 for (auto p : face.vertices)
+                {
+                    low = low ? Vec3{std::min(low->x, p.x), std::min(low->y, p.y), std::min(low->z, p.z)} : p;
+                    high = high ? Vec3{std::max(high->x, p.x), std::max(high->y, p.y), std::max(high->z, p.z)} : p;
                     if (active)
                     {
                         if (!g.selected)
@@ -2534,13 +2622,32 @@ template <class S> void build_scene(S &s, Geometry &g, bool defer_models = false
                             g.high = {std::max(g.high.x, p.x), std::max(g.high.y, p.y), std::max(g.high.z, p.z)};
                         }
                     }
+                }
                 for (std::size_t j = 1; j + 1 < face.vertices.size(); ++j)
+                {
                     g.triangles.push_back({face.vertices[0], face.vertices[j], face.vertices[j + 1], entity.id,
                                            std::numeric_limits<std::size_t>::max(), true});
+                    if (fill.opacity > 0)
+                        fill.corners.insert(fill.corners.end(),
+                                            {face.vertices[0], face.vertices[j], face.vertices[j + 1]});
+                }
                 for (std::size_t j = 0; j < face.vertices.size(); ++j)
                     line(g, face.vertices[j], face.vertices[(j + 1) % face.vertices.size()],
-                         active ? Vec3{1, .72, .3} : Vec3{.65, .43, .18}, active ? 1.f : 0.f);
+                         color, active ? 1.f : 0.f);
             }
+        }
+        if (low)
+        {
+            const auto *type = entity_previews::type_style(class_of(entity));
+            g.marker_labels.push_back({{(low->x + high->x) / 2, (low->y + high->y) / 2, high->z},
+                                       (type ? type->label + "  " : std::string()) +
+                                           marker_label_text(entity, class_of(entity)),
+                                       entity.id, defaults.type_color});
+        }
+        if (!fill.corners.empty())
+        {
+            g.volume_fills.push_back(std::move(fill));
+            g.volume_fills_changed();
         }
     };
     for (const auto &e : s.editor.document().entities)
@@ -2762,6 +2869,7 @@ template <class S> void build_scene(S &s, Geometry &g, bool defer_models = false
                         if (!(i & bit))
                             line(g, corner(i), corner(i | bit), style.color, active ? 1.f : 0.f);
                 g.line_objects.push_back({box_first, g.lines.size() - box_first, e.id});
+                Geometry::VolumeFill fill{e.id, style.color, float(style.fill), {}, active};
                 // Same box as the outline, as volume pick triangles (like trigger brushes): viewport selection hits it,
                 // surface tools (placement, paint) ignore it.
                 for (int axis = 0; axis < 3; ++axis)
@@ -2772,7 +2880,14 @@ template <class S> void build_scene(S &s, Geometry &g, bool defer_models = false
                                    q3 = corner(base | v);
                         g.triangles.push_back({q0, q1, q2, e.id, std::numeric_limits<std::size_t>::max(), true});
                         g.triangles.push_back({q0, q2, q3, e.id, std::numeric_limits<std::size_t>::max(), true});
+                        if (fill.opacity > 0)
+                            fill.corners.insert(fill.corners.end(), {q0, q1, q2, q0, q2, q3});
                     }
+                if (!fill.corners.empty())
+                {
+                    g.volume_fills.push_back(std::move(fill));
+                    g.volume_fills_changed();
+                }
                 if (active)
                     for (const Vec3 q : {lo, hi})
                     {
@@ -2796,7 +2911,8 @@ template <class S> void build_scene(S &s, Geometry &g, bool defer_models = false
                 marker_arrow(g, p + (style.mins + style.maxs) * .5, style, style.color, active ? 1.f : 0.f);
                 g.line_objects.push_back({arrow_first, g.lines.size() - arrow_first, e.id});
             }
-            g.marker_labels.push_back({p + Vec3{0, 0, style.maxs.z}, marker_label_text(e, class_of(e)), e.id});
+            g.marker_labels.push_back({p + Vec3{0, 0, style.maxs.z}, marker_label_text(e, class_of(e)), e.id,
+                                       style.typed ? std::optional(style.color) : std::nullopt});
         }
     }
     g.marker_solid.second = g.solid.size() - g.marker_solid.first;
@@ -4614,6 +4730,8 @@ bool apply_incremental_edit(State &s)
             g.lod_terrains.erase(id);
         }
         std::erase_if(g.marker_labels, [&](const Geometry::MarkerLabel &label) { return dead.contains(label.id); });
+        if (std::erase_if(g.volume_fills, [&](const Geometry::VolumeFill &fill) { return dead.contains(fill.id); }))
+            g.volume_fills_changed();
     }
     for (auto &p : plans)
     {
@@ -4936,6 +5054,11 @@ bool apply_incremental_edit(State &s)
             g.face_first_count = g.faces.size();
         for (auto &label : m.marker_labels)
             g.marker_labels.push_back(std::move(label));
+        if (!m.volume_fills.empty())
+        {
+            std::move(m.volume_fills.begin(), m.volume_fills.end(), std::back_inserter(g.volume_fills));
+            g.volume_fills_changed();
+        }
         g.surface_ids.insert(m.surface_ids.begin(), m.surface_ids.end());
         g.filtered.insert(m.filtered.begin(), m.filtered.end());
         g.lod_terrains.insert(m.lod_terrains.begin(), m.lod_terrains.end());
@@ -5310,7 +5433,8 @@ AppendResult append_arrived_props(State &s, double budget_seconds /* = .025 */)
         if (append_prop_instance(s, g, e, "<marker>", marker_model(style), at, model_triangles))
         {
             g.filtered.erase(e.id);
-            g.marker_labels.push_back({at.origin + Vec3{0, 0, style.maxs.z}, marker_label_text(e, cls), e.id});
+            g.marker_labels.push_back({at.origin + Vec3{0, 0, style.maxs.z}, marker_label_text(e, cls), e.id,
+                                       style.typed ? std::optional(style.color) : std::nullopt});
             appended = true;
         }
     };
@@ -6126,6 +6250,14 @@ void selection_changed(State &s)
         for (auto &prop : geometry.props)
             prop.selected = in_sel(prop.id);
         props_changed = true;
+    }
+    {
+        bool changed_fill = false;
+        for (auto &fill : geometry.volume_fills)
+            if (const bool on = in_sel(fill.id); on != fill.selected)
+                fill.selected = on, changed_fill = true;
+        if (changed_fill)
+            geometry.volume_fills_changed();
     }
     geometry.selection_applied = sel;
     geometry.selection_applied_serial = geometry.vertex_serial;

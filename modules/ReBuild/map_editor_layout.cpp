@@ -140,13 +140,16 @@ Preset base(const char *name)
 std::vector<Preset> make_builtins()
 {
     std::vector<Preset> out;
-    { /* Studio (D docked plus E right column): Place left, Outliner over Properties right, Content and Place share one
+    { /* Studio (D docked plus E right column): tool rail at the edge, Place left, Outliner over Properties right, Content and Place share one
          tab group. */
         auto p = base("Studio");
         p.bottom_full_width = false;
-        p.left = p.right = .15f;
+        p.rail = .05f;
+        p.left = .15f;
+        p.right = .1f;
         p.bottom = .18f;
         p.right_split = .38f;
+        p.at(M::ActivityBar) = docked(Slot::Rail, p.at(M::ActivityBar).card);
         p.at(M::Outliner) = docked(Slot::Right, p.at(M::Outliner).card);
         p.at(M::Properties) = docked(Slot::RightBottom, p.at(M::Properties).card);
         p.at(M::AssetShelf).slot = Slot::Bottom;
@@ -303,6 +306,8 @@ void write_preset(Writer &w, const Preset &p)
         w.Key(key);
         w.Double(std::round(double(value) * 10000) / 10000);
     }
+    w.Key("tool_rail"); // the preset was saved knowing the rail: a hidden one stays hidden
+    w.Bool(true);
     w.Key("panels");
     w.StartObject();
     for (int i = 0; i < panel_count; ++i)
@@ -348,7 +353,7 @@ bool read_preset(const rapidjson::Value &v, Preset &out, std::string &error)
     num("bottom", p.bottom, .02f, .6f);
     num("left_split", p.left_split, .05f, .95f);
     num("right_split", p.right_split, .05f, .95f);
-    num("rail", p.rail, .01f, .4f);
+    num("rail", p.rail, 0, .4f); // 0: sized from its rows
     num("under", p.under, 0, .9f);
     if (v.HasMember("floating") && v["floating"].IsBool())
         p.floating = v["floating"].GetBool();
@@ -385,6 +390,15 @@ bool read_preset(const rapidjson::Value &v, Preset &out, std::string &error)
     /* Presets saved before the Build panel existed still get it, beside their properties. */
     if (!v.HasMember("panels") || !v["panels"].IsObject() || !v["panels"].HasMember("build"))
         p.at(M::Build) = docked(p.at(M::Properties).slot, p.at(M::Build).card);
+    /* Presets saved before the labelled tool rail existed get it beside their docked Place pane, whose category list it
+       replaces. Everything else keeps its saved place. */
+    if (!v.HasMember("tool_rail") && p.at(M::Place).arrangement == Arrangement::Docked &&
+        p.at(M::ActivityBar).arrangement == Arrangement::Hidden)
+    {
+        const auto &studio = builtin_presets().front();
+        p.at(M::ActivityBar) = docked(studio.at(M::ActivityBar).slot, p.at(M::ActivityBar).card);
+        p.rail = 0; // sized from its rows
+    }
     p.at(M::Tools).arrangement = Arrangement::Hidden; /* tool settings open inside the Place list */
     p.at(M::Viewport) = docked(Slot::Center);         /* the viewport is always the central node */
     out = std::move(p);
@@ -862,7 +876,7 @@ void build_dock(ImGuiID id, ImVec2 size, const Preset &p)
     if (p.bottom_full_width && u(Slot::Bottom))
         node[std::size_t(Slot::Bottom)] = split(ImGuiDir_Down, p.bottom, height);
     if (u(Slot::Rail))
-        node[std::size_t(Slot::Rail)] = split(ImGuiDir_Left, p.rail, width);
+        node[std::size_t(Slot::Rail)] = split(ImGuiDir_Left, p.rail > 0 ? p.rail : Preset{}.rail, width);
     auto column = [&](ImGuiDir dir, float share, Slot top, Slot bottom, float split_top) {
         if (!u(top) && !u(bottom))
             return;
@@ -1069,7 +1083,7 @@ int self_test()
                 side += p.left;
             if (used[int(Slot::Right)] || used[int(Slot::RightBottom)])
                 side += p.right;
-            expect(1 - side >= .7f, "viewport width budget");
+            expect(1 - side >= .7f - 1e-4f, "viewport width budget");
         }
     }
     { /* Presets saved before the picker existed, or saved with it hidden, open it docked. */
@@ -1081,6 +1095,23 @@ int self_test()
                        p.at(M::Picker).arrangement == Arrangement::Docked && p.at(M::Picker).slot == Slot::Under,
                    "older presets dock the picker under the viewport");
         }
+    }
+    { /* Presets saved before the tool rail get it beside a docked Place pane; a rail hidden since stays hidden. */
+        const std::string head = "{\"format\":\"rut-map-layout\",\"version\":1,\"name\":\"Old\",\"left\":0.3,",
+                          hidden_bar = "\"panels\":{\"" + std::string(panel_info(M::ActivityBar).key) +
+                                       "\":{\"arrangement\":\"hidden\",\"slot\":\"right\"}";
+        const std::string place = ",\"" + std::string(panel_info(M::Place).key) + "\":{\"arrangement\":\"";
+        Preset p;
+        std::string e;
+        expect(import_json(head + hidden_bar + "}}", p, e) && p.at(M::ActivityBar).arrangement == Arrangement::Docked &&
+                   p.at(M::ActivityBar).slot == Slot::Rail && p.rail == 0 && std::abs(p.left - .3f) < 1e-3f,
+               "older presets get the tool rail and keep their widths");
+        expect(import_json(head + hidden_bar + place + "hidden\"}}}", p, e) &&
+                   p.at(M::ActivityBar).arrangement == Arrangement::Hidden,
+               "no rail without a docked Place pane");
+        expect(import_json(head + "\"tool_rail\":true," + hidden_bar + "}}", p, e) &&
+                   p.at(M::ActivityBar).arrangement == Arrangement::Hidden,
+               "a hidden rail stays hidden");
     }
     {
         Preset p;

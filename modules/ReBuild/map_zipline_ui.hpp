@@ -25,6 +25,12 @@ struct MapZiplinePanelState
     // edge it is drawn at) for the gameplay type tiles, and whether
     // the host's placement hologram currently carries this panel's pick (option edits then re-arm it).
     std::function<void *(const std::string &model, float shown)> thumbnail;
+    // Host pickers. model_field: true when model changed. value_field: a picker for a key that names an asset or an
+    // entity; drawn stays false when the key takes plain text. Without them the fields are text boxes.
+    std::function<bool(std::string &model)> model_field;
+    std::function<bool(const std::string &owner, const std::string &classname, const std::string &key,
+                       std::string &value, bool &drawn)>
+        value_field;
     bool armed{};
 };
 // Parent pane provides vertical scrolling. All controls fit available width;

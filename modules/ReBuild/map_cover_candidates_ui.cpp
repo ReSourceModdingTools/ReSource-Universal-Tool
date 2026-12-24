@@ -1,6 +1,7 @@
 // Original asynchronous proposal/review/apply workflow, not a native AI bake.
 #include "modules/ReBuild/map_cover_candidates_ui.hpp"
 #include "imgui.h"
+#include "modules/ReBuild/map_number_fields.hpp"
 #include "engine/ui_kit.hpp"
 #include <thread>
 #include <climits>

@@ -1,0 +1,9 @@
+{
+  "format": "resource-plugin-info-v1",
+  "label": "RPAK-Only Maps",
+  "about": "Lets the game read map files, textures, text files and materials that a mod stores inside RPAKs, so the mod needs no VPK. Such a file is used before a VPK or loose copy of the same name. Writes what it served to platform/ResourceRpakOnlyMaps.log.",
+  "files": [
+    "ResourceRpakOnlyMaps.dll"
+  ],
+  "binaries": "plugins/rpak_only_maps"
+}

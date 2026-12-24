@@ -318,6 +318,16 @@ const std::vector<ToolDef> &tool_registry()
             [](State &) { return std::string("Drag from one point to another to measure."); }, PropTab::Tool,
             ToolDef::Both, true);
         mode(
+            "tool.angle", SI::Angle, Icon::Locate, "Angle", "Measure the angle between 2 directions.",
+            [](const State &) { return layout_rt.auxiliary_tool == 4; },
+            [](State &s) {
+                activate_authoring(s, AuthoringMode::None);
+                reset_element_mode(s);
+                layout_rt.auxiliary_tool = 4;
+            },
+            [](State &) { return std::string("Click a point on one side, then the corner, then the other side."); },
+            PropTab::Tool, ToolDef::Both);
+        mode(
             "tool.sketch", SI::Annotate, Icon::Edit, "Sketch", "Sketch a temporary line over the view.",
             [](const State &) { return layout_rt.auxiliary_tool == 2; },
             [](State &s) {
@@ -392,10 +402,35 @@ StudioGlyph tool_role_glyph(ToolDef::Role role, std::array<ImU32, 3> &axes)
     }
 }
 // Viewport pointer of the active tool. A tool that works at the pointer (any active tool that is not a gizmo
-// tool and has a strip glyph: painting, placing, measuring, sketching, element and terrain editing) replaces the
+// tool and has a strip glyph: placing, measuring, sketching, element and terrain editing) replaces the
 // generic arrow or hand with a crosshair, whose centre is the hotspot, and its own strip glyph in its strip colour
 // beside it. A specific cursor a frame already chose (resize, axis drags) is kept; the caller passes false over
 // UI, handles and during camera navigation.
+// Tools that paint at the pointer: the tip of a brush marks the spot instead of a crosshair.
+bool brush_pointer(const State &s)
+{
+    return s.paint_mode || s.material_paint_mode || s.sculpt_mode || s.authoring == AuthoringMode::TerrainPaint ||
+           s.authoring == AuthoringMode::Vegetation;
+}
+void draw_brush_pointer(ImDrawList *d, ImVec2 tip, ImU32 paint)
+{
+    const auto &t = ui::tok();
+    const float u = studio_px(1);
+    const ImU32 halo = ui::with_alpha(t.bg, .85f);
+    // Along the brush (up right, 45 degrees) and across it, in design pixels from the tip.
+    const auto at = [&](float along, float across) {
+        constexpr float k = .70710678f;
+        return ImVec2{tip.x + (along + across) * k * u, tip.y + (across - along) * k * u};
+    };
+    const std::array<ImVec2, 5> hair{at(0, 0), at(5, -4), at(11, -3), at(11, 3), at(5, 4)};
+    const std::array<ImVec2, 4> ferrule{at(11, -3), at(15, -2.5f), at(15, 2.5f), at(11, 3)};
+    const std::array<ImVec2, 4> handle{at(15, -2), at(30, -1.5f), at(30, 1.5f), at(15, 2)};
+    for (const auto &[points, count] : {std::pair{hair.data(), 5}, std::pair{ferrule.data(), 4}, std::pair{handle.data(), 4}})
+        d->AddPolyline(points, count, halo, ImDrawFlags_Closed, 3 * u);
+    d->AddConvexPolyFilled(hair.data(), 5, paint);
+    d->AddConvexPolyFilled(ferrule.data(), 4, t.dim);
+    d->AddConvexPolyFilled(handle.data(), 4, t.text);
+}
 void tool_pointer(const State &s, bool over_viewport)
 {
     if (!over_viewport)
@@ -403,6 +438,12 @@ void tool_pointer(const State &s, bool over_viewport)
     if (const auto requested = ImGui::GetMouseCursor();
         requested != ImGuiMouseCursor_Arrow && requested != ImGuiMouseCursor_Hand)
         return;
+    if (brush_pointer(s))
+    {
+        ImGui::SetMouseCursor(ImGuiMouseCursor_None);
+        draw_brush_pointer(ImGui::GetForegroundDrawList(), ImGui::GetIO().MousePos, ui::tok().accent);
+        return;
+    }
     const auto *tool = active_tool(s);
     if (!tool || tool->gizmo || tool->icon == StudioIcon::None)
         return;
@@ -690,6 +731,7 @@ std::string face_material(const State &s, const PickResult &hit)
             return m->materials[m->triangles[hit.face_index].material];
     return {};
 }
+void select_face(State &s, const PickResult &target, bool additive);
 // Face select: click picks a face, the select.toggle modifier adds or removes. Brush faces also become
 // edit elements (modal move/rotate) and the primary face drives the Surface pane (selected_face).
 void face_tool_frame(State &s, const PickResult &target, bool hovered, ImDrawList *draw, ImVec2 origin, ImVec2 size)
@@ -709,7 +751,11 @@ void face_tool_frame(State &s, const PickResult &target, bool hovered, ImDrawLis
                        ui::with_alpha(t.accent, .8f));
     if (!ImGui::IsMouseClicked(ImGuiMouseButton_Left))
         return;
-    const bool additive = shortcut_held("select.toggle");
+    select_face(s, target, shortcut_held("select.toggle"));
+}
+void select_face(State &s, const PickResult &target, bool additive)
+{
+    auto &e = s.edit_ops;
     if (!additive)
     {
         e.faces.clear();

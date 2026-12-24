@@ -18,6 +18,19 @@ struct Beam
     double width(const Entity &) const;
     double length(const Entity &) const;
 };
+// How the editor marks an entity type (entity-previews.json type_colors). Null: the class belongs to none of them.
+struct TypeStyle
+{
+    std::string label;
+    Vec3 color;
+    double fill{}; // opacity of a volume's faces
+    std::string source;
+    std::vector<std::string> kinds;
+};
+const TypeStyle *type_style(std::string_view classname);
+// The style of a row's source ("audio"), or of a class kind ("zipline"), for lines that belong to no single class.
+const TypeStyle *type_style_of(std::string_view source_or_kind);
+
 // Null when the class is no beam with its own end.
 const Beam *beam(std::string_view classname);
 

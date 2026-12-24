@@ -502,6 +502,12 @@ void draw_viewport_header(State &s, ID3D11Device *device)
     }
     if (field(92, "##grid", s.grid, 1, 128, "Grid %.0f"))
         refresh_background_grid(s);
+    if (ImGui::IsItemHovered())
+    {
+        // The wheel over the box takes the same steps as the arrows beside it; the header must not scroll with it.
+        ImGui::SetItemKeyOwner(ImGuiKey_MouseWheelY);
+        grid_wheel(s, ImGui::GetTime(), ImGui::GetIO().MouseWheel);
+    }
     if (RSR_TUT_FLOAT("rebuild.editor.header.grid", &s.grid))
         refresh_background_grid(s);
     const ImVec2 grid_field_min = ImGui::GetItemRectMin(), grid_field_max = ImGui::GetItemRectMax();
@@ -510,7 +516,7 @@ void draw_viewport_header(State &s, ID3D11Device *device)
     if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayShort) && !ImGui::IsItemActive())
     {
         std::string text = "Grid size in units, used for snapping and the ground grid.\n"
-                           "Drag left or right to change it, or double click to type a value.";
+                           "Scroll over it or drag left or right to change it, or double click to type a value.";
         const auto up = rsr::keys::label("rebuild.grid.increase");
         const auto down = rsr::keys::label("rebuild.grid.decrease");
         if (!up.empty())
@@ -745,55 +751,76 @@ void draw_viewport_header(State &s, ID3D11Device *device)
         RSR_TUT_CONTROL("rebuild.editor.header.collide");
         ImGui::EndDisabled();
     }
-    // Options drops down under the button with the current tool's settings, drawn by the same functions the
+    // Options opens a window under the button with the current tool's settings, drawn by the same functions the
     // docked panels use (tool_body, surface_panel, view_panel), so both always show identical controls.
     const PropTab options_tab = editing_tool ? PropTab::Authoring
                                 : terrain    ? PropTab::Terrain
                                 : face       ? PropTab::Surface
                                              : PropTab::View;
-    if (pill("Options", SI::Down, ImGui::IsPopupOpen("tool-options"),
-             "Show the options of the current tool in a dropdown"))
+    auto &rt = layout_rt;
+    if (pill("Options", SI::Down, rt.options_open,
+             "Show or hide the options of the current tool. They stay until you select something else."))
     {
         // Same tool routing the docked tool panel applies (show_prop_tab): terrain brushes live on page 0, and
         // a non-tool page left in the shared tool slot falls back to the authoring tool.
         if (options_tab == PropTab::Terrain)
         {
             s.authoring_page = 0;
-            layout_rt.tool_tab = PropTab::Authoring;
+            rt.tool_tab = PropTab::Authoring;
         }
-        else if (options_tab == PropTab::Authoring && !authoring_tab(layout_rt.tool_tab))
-            layout_rt.tool_tab = PropTab::Authoring;
-        ImGui::OpenPopup("tool-options");
+        else if (options_tab == PropTab::Authoring && !authoring_tab(rt.tool_tab))
+            rt.tool_tab = PropTab::Authoring;
+        rt.options_open = !rt.options_open;
+        rt.options_new = rt.options_open;
     }
+    const ImVec2 anchor{ImGui::GetItemRectMin().x, ImGui::GetItemRectMax().y};
+    // The window belongs to the tool and the selection it was opened for.
+    const auto subject = std::tuple(options_tab, s.authoring, s.authoring_page, s.editor.selection_revision());
+    static auto opened_for = subject;
+    if (rt.options_new)
+        opened_for = subject;
+    else if (opened_for != subject)
+        rt.options_open = false;
+    if (rt.options_open)
     {
-        // Anchored to the button's lower left corner; width follows the property layout metrics (label column
-        // plus 2 value columns), height is bounded by the space left below the header and scrolls past it.
-        const ImVec2 anchor{ImGui::GetItemRectMin().x, ImGui::GetItemRectMax().y};
+        // Opens under the button, half the work area high at most; the user sizes and moves it from there.
         const auto *viewport = ImGui::GetWindowViewport();
-        const float width = std::min(m.label_w * 3 + m.pad * 2, viewport->WorkSize.x);
-        const float x = std::clamp(anchor.x, viewport->WorkPos.x, viewport->WorkPos.x + viewport->WorkSize.x - width);
-        const float height = std::max(m.row_h, viewport->WorkPos.y + viewport->WorkSize.y - anchor.y - m.pad);
-        ImGui::SetNextWindowPos({x, anchor.y}, ImGuiCond_Always);
-        ImGui::SetNextWindowSizeConstraints({width, 0}, {width, height});
-    }
-    if (ImGui::BeginPopup("tool-options"))
-    {
-        if (ImGui::IsWindowFocused(ImGuiFocusedFlags_ChildWindows) && !ImGui::IsAnyItemActive() &&
-            ImGui::IsKeyPressed(ImGuiKey_Escape, false))
-            ImGui::CloseCurrentPopup();
-        switch (options_tab)
+        const ImVec2 area = viewport->WorkSize;
+        const float width = std::min(m.label_w * 3 + m.pad * 2, area.x);
+        const float x = std::clamp(anchor.x, viewport->WorkPos.x, viewport->WorkPos.x + area.x - width);
+        const float height = std::clamp(viewport->WorkPos.y + area.y - anchor.y - m.pad, m.row_h, area.y / 2);
+        if (rt.options_new)
         {
-        case PropTab::Surface:
-            surface_panel(s);
-            break;
-        case PropTab::View:
-            view_panel(s, device);
-            break;
-        default:
-            tool_body(s, device);
-            break;
+            ImGui::SetNextWindowPos({x, anchor.y}, ImGuiCond_Always);
+            ImGui::SetNextWindowSize({width, height}, ImGuiCond_Always);
+            ImGui::SetNextWindowFocus();
         }
-        ImGui::EndPopup();
+        rt.options_new = false;
+        ImGui::SetNextWindowSizeConstraints({std::min(m.label_w * 2, area.x), std::min(m.row_h * 4, area.y)}, area);
+        ImGui::PushStyleColor(ImGuiCol_WindowBg, ui::tok().popup);
+        const bool visible = ImGui::Begin("Tool options###rb.tool_options", &rt.options_open,
+                                          ImGuiWindowFlags_NoDocking | ImGuiWindowFlags_NoSavedSettings |
+                                              ImGuiWindowFlags_NoCollapse);
+        ImGui::PopStyleColor();
+        if (visible)
+        {
+            if (ImGui::IsWindowFocused(ImGuiFocusedFlags_ChildWindows) && !ImGui::IsAnyItemActive() &&
+                ImGui::IsKeyPressed(ImGuiKey_Escape, false))
+                rt.options_open = false;
+            switch (options_tab)
+            {
+            case PropTab::Surface:
+                surface_panel(s);
+                break;
+            case PropTab::View:
+                view_panel(s, device);
+                break;
+            default:
+                tool_body(s, device);
+                break;
+            }
+        }
+        ImGui::End();
     }
     ImGui::PopID();
 }

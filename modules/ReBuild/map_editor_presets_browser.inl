@@ -416,6 +416,7 @@ void browser_tiles(State &s, const std::vector<const qp::Preset *> &list, ID3D11
                                        : rsr::ui::Icon::Layers;
         card.caption = names[i].c_str();
         card.caption_lines = tool_kit::tile_caption_lines;
+        card.bone = true;
         if (rsr::ui::thumb_card("pb-tile", card, {edge, tool_kit::tile_height(edge)}))
             browser_pick(s, p);
         if (!thumb && c.framed)

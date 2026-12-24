@@ -10,6 +10,7 @@
 #include "modules/ReBuild/map_panel_ui.hpp"
 #include "foundation/core.hpp"
 #include "imgui.h"
+#include "modules/ReBuild/map_number_fields.hpp"
 #include "misc/cpp/imgui_stdlib.h"
 #ifndef NOMINMAX
 #define NOMINMAX

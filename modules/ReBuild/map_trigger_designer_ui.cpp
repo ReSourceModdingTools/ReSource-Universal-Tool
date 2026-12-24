@@ -3,6 +3,7 @@
 #include "formats/map_trigger_designer.hpp"
 #include "modules/ReBuild/map_trigger_placement.hpp"
 #include "imgui.h"
+#include "modules/ReBuild/map_number_fields.hpp"
 #include "imgui_internal.h"
 #include "misc/cpp/imgui_stdlib.h"
 #include <algorithm>

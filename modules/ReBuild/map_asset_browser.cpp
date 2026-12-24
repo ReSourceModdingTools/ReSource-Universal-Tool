@@ -15,6 +15,7 @@
 #include <wincodec.h>
 #pragma comment(lib, "windowscodecs.lib")
 #include "imgui.h"
+#include "modules/ReBuild/map_number_fields.hpp"
 #include "imgui_internal.h"
 #include "misc/cpp/imgui_stdlib.h"
 #include "engine/ui_kit.hpp"
@@ -991,8 +992,40 @@ bool map_picker_tile_size_control()
     const float scale = std::max(.01f, rsr::ui::met().scale);
     const int low = std::max(1, int(ImGui::GetFrameHeight() * 2 / scale)),
               high = std::max(low, int(ImGui::GetContentRegionAvail().x / scale));
-    ImGui::SetNextItemWidth(-FLT_MIN);
-    const bool changed = ImGui::SliderInt("##picker-tile-size", &state.preview, low, high, "Preview: %d px");
+    const auto &style = ImGui::GetStyle();
+    const float side = ImGui::GetFrameHeight(), gap = style.ItemInnerSpacing.x, room = ImGui::GetContentRegionAvail().x;
+    const int columns = map_picker_tiles(room).columns;
+    bool changed = false;
+    ImGui::PushID("picker-tile-size");
+    // A small and a large picture at the ends of the slider: each makes the pictures 1 column smaller or larger.
+    const auto step = [&](const char *id, float glyph, int to, const char *tip) {
+        const bool possible = to >= 1 && int((room + style.ItemSpacing.x) / float(to) - style.ItemSpacing.x) >= low * scale;
+        ImGui::BeginDisabled(!possible);
+        const bool pressed = ImGui::InvisibleButton(id, {side, side});
+        const ImVec2 lo = ImGui::GetItemRectMin(), hi = ImGui::GetItemRectMax();
+        rsr::ui::draw_icon(ImGui::GetWindowDrawList(), rsr::ui::Icon::Image, {(lo.x + hi.x) / 2, (lo.y + hi.y) / 2},
+                           side * glyph,
+                           !possible                ? rsr::ui::tok().faint
+                           : ImGui::IsItemHovered() ? rsr::ui::tok().text
+                                                    : rsr::ui::tok().dim);
+        ImGui::EndDisabled();
+        if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled | ImGuiHoveredFlags_DelayShort))
+            ImGui::SetTooltip("%s", tip);
+        if (!pressed)
+            return;
+        state.preview = std::clamp(int(((room + style.ItemSpacing.x) / float(to) - style.ItemSpacing.x) / scale), low, high);
+        changed = true;
+    };
+    step("smaller", .45f, columns + 1, "Smaller pictures, more in a row");
+    ImGui::SameLine(0, gap);
+    ImGui::SetNextItemWidth(std::max(1.f, room - 2 * (side + gap)));
+    changed |= ImGui::SliderInt("##size", &state.preview, low, high, "Picture size");
+    if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayShort) || ImGui::IsItemActive())
+        ImGui::SetTooltip("Drag to make the pictures below smaller or larger\n%d px, %d in a row", state.preview,
+                          map_picker_tiles(room).columns);
+    ImGui::SameLine(0, gap);
+    step("larger", .9f, columns - 1, "Larger pictures, fewer in a row");
+    ImGui::PopID();
     if (changed)
         ImGui::MarkIniSettingsDirty();
     return changed;
@@ -1026,6 +1059,7 @@ bool map_picker_image_tile(const char *id, ImTextureRef texture, bool has_textur
     card.caption = caption;
     card.selected = selected;
     card.caption_lines = caption_lines;
+    card.bone = true;
     const bool clicked = rsr::ui::thumb_card(id, card, {edge, map_picker_tile_height(edge, caption_lines)});
     // Large hover preview; the caller's tip or tooltip text appends under it (same frame tooltips merge).
     if (has_texture && ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled | ImGuiHoveredFlags_DelayShort))

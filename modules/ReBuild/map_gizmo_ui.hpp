@@ -33,8 +33,10 @@ struct MapOrientationResult
 MapOrientationResult draw_map_orientation_widget(const char *id, ImVec2 position, float size,
                                                  const MapOrientationBasis &basis);
 // ---- Shared transform gizmos: ReBuild and ReDirect draw, pick and drag with the same code.
-// On-screen gizmo size as a share of viewport height: ReBuild's .13 of view depth at focal size.y * cos 30.
-inline constexpr double gizmo_screen_share = .13 * .8660254;
+// On-screen gizmo size as a share of viewport height (ReDirect's arrows reach the same 1/6), and the same size as world
+// radius per unit of view depth at ReBuild's focal length size.y * cos 30. Every ReBuild gizmo is sized from these.
+inline constexpr double gizmo_screen_share = 1. / 6;
+inline constexpr double gizmo_depth_share = gizmo_screen_share / .8660254;
 inline constexpr std::array<ImU32, 3> gizmo_axis_colors{IM_COL32(255, 87, 87, 255), IM_COL32(93, 220, 128, 255),
                                                         IM_COL32(91, 161, 255, 255)};
 // A viewport's projection, supplied by the caller (no camera type is assumed).
@@ -43,7 +45,7 @@ struct GizmoView
     std::function<bool(Vec3, ImVec2 &)> project; // world point to screen pixels; false behind the camera
     Vec3 eye{}, forward{1, 0, 0};                // world-space camera position and unit view direction
     double focal_px = 1;                         // screen pixels per world unit at view depth 1
-    double radius_per_depth = .13;               // gizmo world radius per unit of view depth
+    double radius_per_depth = gizmo_depth_share; // gizmo world radius per unit of view depth
     double min_radius = 0;                       // move arrows never shorter than this (ReBuild: 32 units)
     float px = 1;                                // UI scale (screen pixels per design pixel)
     std::array<ImU32, 3> colors = gizmo_axis_colors;

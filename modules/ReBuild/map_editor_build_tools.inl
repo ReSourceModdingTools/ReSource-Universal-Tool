@@ -401,7 +401,7 @@ void navmesh_overlay(const State &s, ImDrawList *draw, ImVec2 origin, ImVec2 siz
 }
 
 // What the mod says about itself and carries; shown wherever a build makes a mod.
-void mod_settings(bool busy)
+void mod_settings(const State &s, bool busy)
 {
     if (!tk::advanced("modsettings", "Mod"))
         return;
@@ -419,7 +419,36 @@ void mod_settings(bool busy)
     ImGui::SetNextItemWidth(-FLT_MIN);
     ImGui::InputText("##version", &mod.version);
     tk::tip("Version of the mod");
-    tk::toggle("Pack map files", mod.archive_map, "Put the map and its entities into the mod's VPKs");
+    kit::prop_label("Map files");
+    {
+        // Installing the plugin happens in another module or program, so the files are read again only on return.
+        static std::string problem;
+        static std::array<std::filesystem::path, 4> checked;
+        static int drawn = -2;
+        static bool away = false;
+        const auto &live = map_live_test_settings();
+        const bool same = checked[0] == s.path && checked[1] == map_build_settings().output &&
+                          checked[2] == live.game_root && checked[3] == live.mods_folder;
+        const bool lost = ImGui::GetIO().AppFocusLost;
+        if (drawn + 1 < ImGui::GetFrameCount() || lost != away || !same)
+        {
+            checked = {s.path, map_build_settings().output, live.game_root, live.mods_folder};
+            problem = map_mod_rpak_problem(map_build_parent(s.path));
+        }
+        drawn = ImGui::GetFrameCount(), away = lost;
+        const char *labels[] = {"VPK", map::RpakOnlyMapsPlugin::label};
+        const bool enabled[] = {true, problem.empty()};
+        int store = mod.file_store == map::MapFileStore::rpak ? 1 : 0;
+        if (kit::segmented("mapfiles", &store, labels, 2, nullptr, nullptr, 0, enabled))
+            mod.file_store = store == 1 ? map::MapFileStore::rpak : map::MapFileStore::vpk;
+        tk::tip("How the mod stores the files the game reads by name. VPK works in every game; RPAK-Only "
+                "Maps needs the plugin of that name in the game");
+        if (!problem.empty())
+            tk::hint(problem.c_str());
+    }
+    tk::toggle("Pack map files", mod.archive_map,
+               mod.file_store == map::MapFileStore::rpak ? "Put the map and its entities into the mod's RPAKs"
+                                                         : "Put the map and its entities into the mod's VPKs");
     kit::prop_label("Extra packages");
     const auto count = std::to_string(mod.packages.size()) + "##packages";
     if (kit::secondary_button(count.c_str(), kit::Icon::Plus, {-FLT_MIN, 0}))
@@ -591,7 +620,7 @@ void test_tab(State &s)
         bake_extras(map_build_settings());
         ImGui::EndDisabled();
     }
-    mod_settings(busy);
+    mod_settings(s, busy);
     ImGui::Spacing();
     draw_world_material_problems(s);
     if (test.busy)
@@ -670,7 +699,7 @@ void build_tab(State &s)
     }
     draw_map_build_issues();
     if (set.make_mod)
-        mod_settings(map_build_status().busy);
+        mod_settings(s, map_build_status().busy);
     if (tk::advanced("builddetails", "Details"))
         draw_map_build_log();
     if (tk::advanced("build"))

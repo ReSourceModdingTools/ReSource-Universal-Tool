@@ -9,9 +9,9 @@ struct RotateSphereGizmo
     float radius_px = 1;   // projected sphere radius; dragging one radius along the tangent turns one radian
 };
 // World radius of a gizmo at center whose projected size is a fixed share of the viewport height.
-double gizmo_world_radius(const Camera &c, Vec3 center) { return dot(center - c.eye, c.forward()) * .13; }
+double gizmo_world_radius(const Camera &c, Vec3 center) { return dot(center - c.eye, c.forward()) * gizmo_depth_share; }
 // ReBuild's projection as a shared gizmo view (project() above: focal length size.y * cot(30 deg)). Used by the
-// rotate rings here and by the move arrows of the object gizmo (map_editor.cpp, px 1) and element_gizmo().
+// rotate rings here and by the move arrows of the object gizmo and element_gizmo().
 GizmoView rebuild_gizmo_view(const Camera &c, ImVec2 origin, ImVec2 size)
 {
     GizmoView view;
@@ -19,7 +19,7 @@ GizmoView rebuild_gizmo_view(const Camera &c, ImVec2 origin, ImVec2 size)
     view.eye = c.eye;
     view.forward = c.forward();
     view.focal_px = size.y * .8660254;
-    view.radius_per_depth = .13;
+    view.radius_per_depth = gizmo_depth_share;
     view.min_radius = 32; // move arrows never shrink below 32 units (rings ignore it)
     view.px = studio_px(1.f);
     view.colors = {axis_colors[0], axis_colors[1], axis_colors[2]};

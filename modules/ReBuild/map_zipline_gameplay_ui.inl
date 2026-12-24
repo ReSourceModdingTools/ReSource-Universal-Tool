@@ -189,13 +189,35 @@ ZiplinePanelAction gameplay_panel(Editor &editor, MapZiplinePanelState &state, V
         if ((leaf || d.kind == Kind::VaultPanel) && ImGui::Checkbox("Allow unverified model", &d.custom_vault_model))
             option = true;
         // The type's own model is the default; another model is an optional override.
-        if (d.kind != Kind::VaultKey && d.kind != Kind::Music && ImGui::TreeNode("Custom model"))
+        if (d.kind != Kind::VaultKey && d.kind != Kind::Music)
         {
-            ImGui::SetNextItemWidth(-1);
-            ImGui::InputTextWithHint("##model", *current->model ? current->model : "mdl/...rmdl", d.model.data(),
-                                     d.model.size());
-            option |= ImGui::IsItemDeactivatedAfterEdit();
-            ImGui::TreePop();
+            ImGui::TextUnformatted("Custom model");
+            if (std::string picked(d.model.data()); state.model_field)
+            {
+                if (state.model_field(picked))
+                {
+                    if (picked.size() < d.model.size())
+                    {
+                        d.model.fill(0);
+                        std::copy(picked.begin(), picked.end(), d.model.begin());
+                        option = true;
+                    }
+                    else
+                        d.status = "This model path is too long.";
+                }
+                if (d.model[0] && ImGui::Button("Use the type's own model", {-1, 0}))
+                {
+                    d.model.fill(0);
+                    option = true;
+                }
+            }
+            else
+            {
+                ImGui::SetNextItemWidth(-1);
+                ImGui::InputTextWithHint("##model", *current->model ? current->model : "mdl/...rmdl", d.model.data(),
+                                         d.model.size());
+                option |= ImGui::IsItemDeactivatedAfterEdit();
+            }
         }
     }
     // A typed option re-arms once its field is done, so the hologram never rebuilds per keystroke.
@@ -209,7 +231,7 @@ ZiplinePanelAction gameplay_panel(Editor &editor, MapZiplinePanelState &state, V
         d.status.clear();
         return ZiplinePanelAction::Place;
     }
-    if (gameplay_fields(editor, d))
+    if (gameplay_fields(editor, d, state))
         return ZiplinePanelAction::Changed;
     if (!d.status.empty())
         ImGui::TextWrapped("%s", d.status.c_str());

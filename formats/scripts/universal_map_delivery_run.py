@@ -800,17 +800,18 @@ def install_existing(source, destination, map_name, cancel):
     elif not destination.is_dir():
         raise ValueError('Selected install destination is not a mod folder')
 
-    def manifest(root):
-        return _owned_files(root, map_name)
-
-    files = manifest(source)
+    files = _owned_files(source, map_name)
     if not fresh:
-        manifest(destination)
+        # Everything RUT made is written anew, so what is missing there is no loss.
+        _owned_files(destination, map_name, complete=False)
     return _replace_installed(source, destination, files, fresh, cancel)
 
 
-def _owned_files(root, map_name):
-    """Owned file rows of a ReSource map mod; any unowned or unsafe entry stops automatic changes."""
+def _owned_files(root, map_name, complete=True):
+    """Owned file rows of a ReSource map mod; any unowned or unsafe entry stops automatic changes.
+
+    A mod that is about to be replaced need not be complete, one that is installed must be.
+    """
     value = pipeline.read(root / 'ReSourceMapMod.json')
     if value.get('schema') != 'resource-map-mod-v1' or value.get('map') != map_name:
         raise ValueError('Selected installed folder is not the same owned map mod')
@@ -833,8 +834,14 @@ def _owned_files(root, map_name):
                 actual.add(p.relative_to(root).as_posix())
             else:
                 raise ValueError('Installed mod contains a nonregular entry')
-    if actual != set(files) | {'ReSourceMapMod.json'}:
-        raise ValueError('Selected mod contains unowned files; automatic replacement stopped')
+    owned = {PurePosixPath(name.replace('\\', '/')).as_posix() for name in files} | {'ReSourceMapMod.json'}
+    if foreign := sorted(actual - owned):
+        raise ValueError(
+            f'The mod folder {root} holds files that RUT did not make, so it was not replaced. '
+            'Move them out of it: ' + ', '.join(foreign)
+        )
+    if complete and (missing := sorted(owned - actual)):
+        raise ValueError(f'The map mod {root} is incomplete. Missing files: ' + ', '.join(missing))
     return files
 
 

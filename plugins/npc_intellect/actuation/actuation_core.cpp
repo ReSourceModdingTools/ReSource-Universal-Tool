@@ -320,6 +320,8 @@ void ActuationCore::tick(double now)
             tell_death(npc, row, facts);
             continue;
         }
+        if (now < row.hurries_until)
+            hands_.hurry_fades(npc, settings_.reaction_blend_s);
         if (row.downed || row.dies || !hands_.manages(npc))
         {
             // Out of the fight. Without a weapon there is only his body to steer.
@@ -455,6 +457,17 @@ double ActuationCore::fight_within(Handle npc) const
 {
     const SoldierHands* const row = find(npc);
     return row ? row->leg_fight_within : 0;
+}
+
+// The game picks the clip for the direction his body will have and moves him at once, but it turns the body at 1 speed
+// for his kind of NPC. Until the body is there his feet walk one way and he goes another. The further off he is, the
+// faster he turns here, so both agree after about the time a clip takes to blend in.
+double ActuationCore::move_turn(Handle npc, double yaw, double wanted, double seconds) const
+{
+    if (settings_.move_turn_s <= 0 || seconds <= 0 || !find(npc))
+        return 0;
+    // The same turn over the same time, however many ticks it takes.
+    return std::remainder(wanted - yaw, 360.0) * (1 - std::exp(-seconds / settings_.move_turn_s));
 }
 
 // ---- what the model and the game's scripts can do
@@ -1654,6 +1667,8 @@ bool ActuationCore::react(Handle npc, double seconds)
         return refuse("he plays no clip");
     row->reacts_until = now_ + seconds;
     row->clip_rule = ClipRule::time;
+    hands_.skip_ahead(npc, std::min(settings_.reaction_skip_s, seconds / 2));
+    row->hurries_until = now_ + settings_.clip_blend_s;
     Event event;
     event.kind = "actuation.reaction";
     event.time = now_;

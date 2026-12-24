@@ -2,6 +2,7 @@
 // around a medic, the amped wall, enemy machines, racks and Titans. Tasks deploy.* of script-bridge.json. Every function
 // answers at once with the thing it is about, or null when he cannot do it here and now.
 global function NpcIntellect_HealDrone
+global function NpcIntellect_HealDroneRises
 global function NpcIntellect_AmpedWall
 global function NpcIntellect_HackMachine
 global function NpcIntellect_FindRack
@@ -11,6 +12,17 @@ const asset NPC_INTELLECT_HEAL_DRONE = $"mdl/props/lifeline_drone/lifeline_drone
 const asset NPC_INTELLECT_WALL_MODEL = $"mdl/fx/medic_shield_wall.rmdl"
 const asset NPC_INTELLECT_WALL_FX = $"P_pilot_amped_shield"
 const float NPC_INTELLECT_WALL_DEPTH = 84.0 // from the middle of the wall's circle to the wall, as the game sets it up
+
+struct HealDroneLaunch
+{
+    string soldierAnim
+    bool open
+}
+
+struct
+{
+    table< entity, HealDroneLaunch > launches // the drones that wait for NpcIntellect_HealDroneRises
+} file
 
 void function PlayDeed( entity npc, string animation, vector angles )
 {
@@ -26,11 +38,16 @@ vector function FlatAngles( vector from, vector to )
 }
 
 // -- The drone of a medic. It heals as Lifeline's does and moves with him as the shield of a captain moves with its man.
-entity function NpcIntellect_HealDrone( entity npc, string aiSettings, string animation, float height, float side,
-	float radius, float perSecond, int most, float startDelay, float seconds )
+// As with the drones that fight, the drone has to be there before anybody can say which animations its model has, so it
+// takes 2 steps. The names of the animations are those of its own model, empty when it has none.
+entity function NpcIntellect_HealDrone( entity npc, string aiSettings, float ahead, float openHeight, string soldierOpen, string soldierLow )
 {
-    if ( !IsAlive( npc ) || !npc.IsInterruptable() || perSecond <= 0.0 )
+    if ( !IsAlive( npc ) || !npc.IsInterruptable() )
         return null
+
+    HealDroneLaunch launch
+    launch.open = soldierOpen != "" && GetVerticalClearance( PositionOffsetFromEnt( npc, ahead, 0, 0 ) ) >= openHeight
+    launch.soldierAnim = launch.open ? soldierOpen : soldierLow
 
     // The Titanfall drone when this level has it, else the one of Lifeline.
     asset model = Dev_GetAISettingAssetByKeyField_Global( aiSettings, "DefaultModelName" )
@@ -44,8 +61,8 @@ entity function NpcIntellect_HealDrone( entity npc, string aiSettings, string an
     drone.kv.fadedist = -1
     drone.kv.SpawnAsPhysicsMover = 0 // NonPhysicsMoveTo is a script error on the others
     drone.SetValueForModelKey( model )
-    drone.SetOrigin( npc.EyePosition() )
-    drone.SetAngles( FlatAngles( <0, 0, 0>, npc.GetForwardVector() ) )
+    drone.SetOrigin( npc.GetOrigin() )
+    drone.SetAngles( npc.GetAngles() )
     DispatchSpawn( drone )
     drone.kv.collisionGroup = TRACE_COLLISION_GROUP_BLOCK_WEAPONS
     drone.DisableHibernation()
@@ -63,12 +80,45 @@ entity function NpcIntellect_HealDrone( entity npc, string aiSettings, string an
     drone.RemoveFromAllRealms()
     drone.AddToOtherEntitysRealms( npc )
 
-    NpcIntellect_Tell( "script.drone_out", npc, drone, NpcIntellect_TextFact( "model", string( model ) ) +
-        NpcIntellect_NumberFact( "seconds", seconds ) )
-    PlayDeed( npc, animation, npc.GetAngles() )
-    thread HealDroneThread( npc, drone, height, side, seconds )
-    thread HealAroundThread( npc, drone, radius, perSecond, most, startDelay )
+    file.launches[ drone ] <- launch
+    thread HealDroneLeftOverThread( drone )
     return drone
+}
+
+// He lets it go, with animations made for both. It hovers and heals when its own is over.
+entity function NpcIntellect_HealDroneRises( entity npc, entity drone, string droneOpen, string droneLow, string hover,
+	string otherRises, string otherHover, string hoverSound, float height, float side, float speed, float radius, float perSecond, int most, float seconds )
+{
+    if ( !IsAlive( npc ) || !IsValid( drone ) || !( drone in file.launches ) || perSecond <= 0.0 || speed <= 0.0 )
+        return null
+
+    HealDroneLaunch launch = file.launches[ drone ]
+    delete file.launches[ drone ]
+
+    // Of the other model when this one has none.
+    string droneAnim = launch.open ? droneOpen : droneLow
+    if ( droneAnim == "" )
+        droneAnim = otherRises
+    string rests = hover != "" ? hover : otherHover
+    vector origin = npc.GetOrigin()
+    vector angles = npc.GetAngles()
+    NpcIntellect_Tell( "script.drone_out", npc, drone, NpcIntellect_TextFact( "model", string( drone.GetModelName() ) ) +
+        NpcIntellect_TextFact( "clip", droneAnim ) + NpcIntellect_NumberFact( "seconds", seconds ) )
+    PlayDeed( npc, launch.soldierAnim, angles )
+    thread HealDroneThread( npc, drone, droneAnim, rests, hoverSound, origin, angles, height, side, speed, radius, perSecond, most, seconds )
+    return drone
+}
+
+// A drone that did not rise, for whatever reason, does not stay in the level.
+void function HealDroneLeftOverThread( entity drone )
+{
+    WaitFrame()
+    if ( !( drone in file.launches ) )
+        return
+
+    delete file.launches[ drone ]
+    if ( IsValid( drone ) )
+        drone.Destroy()
 }
 
 entity function DroneEffect( entity drone, asset effect, string attachment )
@@ -79,7 +129,8 @@ entity function DroneEffect( entity drone, asset effect, string attachment )
     return StartParticleEffectOnEntity_ReturnEntity( drone, GetParticleSystemIndex( effect ), FX_PATTACH_ABSORIGIN_FOLLOW, 0 )
 }
 
-void function HealDroneThread( entity npc, entity drone, float height, float side, float seconds )
+void function HealDroneThread( entity npc, entity drone, string rises, string hover, string hoverSound, vector origin,
+	vector angles, float height, float side, float speed, float radius, float perSecond, int most, float seconds )
 {
     drone.EndSignal( "OnDestroy" )
     npc.EndSignal( "OnDeath" )
@@ -87,13 +138,8 @@ void function HealDroneThread( entity npc, entity drone, float height, float sid
 
     float began = Time()
     array<entity> effects
-    effects.append( DroneEffect( drone, $"P_LL_med_drone_jet_ctr_loop", "VENT_BOT" ) )
-    effects.append( DroneEffect( drone, $"P_LL_med_drone_eye", "EYEGLOW" ) )
-    StartParticleEffectOnEntity( drone, GetParticleSystemIndex( $"P_LL_med_drone_open" ), FX_PATTACH_ABSORIGIN_FOLLOW, 0 )
-    EmitSoundOnEntity( drone, "Lifeline_Drone_Mvmt_Hover" )
-
     OnThreadEnd(
-        function() : ( npc, drone, effects, began, seconds )
+        function() : ( npc, drone, effects, began, seconds, hoverSound )
         {
             string why = "his medic is gone"
             if ( !IsValid( drone ) )
@@ -109,35 +155,43 @@ void function HealDroneThread( entity npc, entity drone, float height, float sid
             }
             if ( !IsValid( drone ) )
                 return
-            StopSoundOnEntity( drone, "Lifeline_Drone_Mvmt_Hover" )
-            EmitSoundAtPosition( TEAM_UNASSIGNED, drone.GetOrigin(), "Lifeline_Drone_Dissolve" )
+            if ( hoverSound != "" )
+                StopSoundOnEntity( drone, hoverSound )
             drone.Dissolve( ENTITY_DISSOLVE_CORE, <0, 0, 0>, 500 )
         }
     )
 
-    float endTime = began + seconds
-    while ( Time() < endTime )
+    if ( rises != "" )
+        waitthread PlayAnimTeleport( drone, rises, origin, angles )
+    if ( hover != "" )
+        drone.Anim_PlayOnly( hover ) // the others would hold it in its place
+
+    effects.append( DroneEffect( drone, $"P_LL_med_drone_jet_ctr_loop", "VENT_BOT" ) )
+    effects.append( DroneEffect( drone, $"P_LL_med_drone_eye", "EYEGLOW" ) )
+    if ( hoverSound != "" )
+        EmitSoundOnEntity( drone, hoverSound )
+    thread HealAroundThread( npc, drone, radius, perSecond, most )
+
+    began = Time()
+    while ( Time() < began + seconds )
     {
         float yaw = npc.EyeAngles().y % 360
         vector place = npc.GetOrigin() + <0, 0, height> + AnglesToRight( <0, yaw, 0> ) * side
         // Under a low roof or beside a wall it stays on his side of it.
         TraceResults way = TraceLine( npc.EyePosition(), place, [ npc, drone ], TRACE_MASK_SOLID_BRUSHONLY, TRACE_COLLISION_GROUP_NONE )
-        drone.NonPhysicsMoveTo( way.endPos, 0.1, 0.0, 0.0 )
+        drone.NonPhysicsMoveTo( way.endPos, max( 0.1, Distance( drone.GetOrigin(), way.endPos ) / speed ), 0.0, 0.0 )
         drone.NonPhysicsRotateTo( <0, yaw, 0>, 1.35, 0, 0 )
         WaitFrame()
     }
 }
 
 // Everybody of his side near the drone who is hurt, the worst first, 1 point at a time.
-void function HealAroundThread( entity npc, entity drone, float radius, float perSecond, int most, float startDelay )
+void function HealAroundThread( entity npc, entity drone, float radius, float perSecond, int most )
 {
     drone.EndSignal( "OnDestroy" )
     npc.EndSignal( "OnDeath" )
     npc.EndSignal( "OnDestroy" )
 
-    wait startDelay
-
-    bool sounds = false
     while ( true )
     {
         array<entity> hurt
@@ -155,14 +209,6 @@ void function HealAroundThread( entity npc, entity drone, float radius, float pe
         for ( int i = 0; i < hurt.len() && i < most; i++ )
             hurt[i].SetHealth( minint( hurt[i].GetHealth() + 1, hurt[i].GetMaxHealth() ) )
 
-        if ( ( hurt.len() > 0 ) != sounds )
-        {
-            sounds = !sounds
-            if ( sounds )
-                EmitSoundOnEntity( drone, "Lifeline_Drone_Healing_3P" )
-            else
-                StopSoundOnEntity( drone, "Lifeline_Drone_Healing_3P" )
-        }
         wait 1.0 / perSecond
     }
 }

@@ -209,9 +209,22 @@ class RepertoireModule final : public Module, public Repertoire
         else if (const KnownClip* const now = own->find(engine->current_clip(ask.npc)))
             state.stance = now->middle;
         Random& random = host_->kernel().stream(kLayer, ask.npc);
-        return draw(
-            candidates(*settings_, ask, state, why_not), [&] { return random.real(); },
-            [&](const ClipPick& pick) { return reachable(pick); }, out, why_not);
+        const auto one_of = [&](std::vector<ClipCandidate> from) {
+            return draw(
+                std::move(from), [&] { return random.real(); }, [&](const ClipPick& pick) { return reachable(pick); },
+                out, why_not);
+        };
+        std::vector<ClipCandidate> fit = candidates(*settings_, ask, state, why_not);
+        const ClipUseRow* const use = settings_->use(ask.use);
+        const auto before = varied_.find({ask.npc, ask.use});
+        if (!use || !use->varied || before == varied_.end())
+            return one_of(std::move(fit));
+        for (std::vector<ClipCandidate>& equal : by_novelty(std::move(fit), before->second))
+            if (!equal.empty() && one_of(std::move(equal)))
+                return true;
+        if (why_not.empty())
+            why_not = "no clip of the use fits";
+        return false;
     }
 
     bool play(const ClipPick& pick, std::string& error) override
@@ -232,14 +245,24 @@ class RepertoireModule final : public Module, public Repertoire
                     error = "no layer of his body is free";
                     return false;
                 }
+            note(pick, *use);
             return true;
         }
         std::vector<ClipPart> parts = pick.parts;
         for (ClipPart& part : parts)
             part.holds = pick.holds;
-        if (parts.size() == 1)
-            return engine->play_clip(parts.front(), &pick.yaw, pick.hold_death, error);
-        return engine->play_parts(parts, pick.at, pick.yaw, pick.hold_death, error);
+        const bool plays = parts.size() == 1
+                               ? engine->play_clip(parts.front(), &pick.yaw, pick.hold_death, error)
+                               : engine->play_parts(parts, pick.at, pick.yaw, pick.hold_death, error);
+        if (plays)
+            note(pick, *use);
+        return plays;
+    }
+
+    void note(const ClipPick& pick, const ClipUseRow& use)
+    {
+        if (use.varied)
+            note_shown(varied_[{pick.parts.front().npc, pick.use}], pick.parts.front().sequence);
     }
 
     std::vector<std::string> uses() const override
@@ -293,6 +316,7 @@ class RepertoireModule final : public Module, public Repertoire
         unread_.erase(npc);
         due_.erase(npc);
         shown_.erase(npc);
+        std::erase_if(varied_, [npc](const auto& row) { return row.first.first == npc; });
         book_.forget(npc);
     }
 
@@ -390,17 +414,16 @@ class RepertoireModule final : public Module, public Repertoire
             model && !(body && wears_face(*model, *body, rules))
                 ? face_clip(*model, row->face, body, host_->kernel().stream(kLayer, npc).real())
                 : nullptr;
-        // The layer he shows a face on is his already, and it is still taken while that face fades.
+        // A face that fades still takes its layer, so the next one waits for it and leaves the others to his hits.
         const int free = engine.free_layers(npc);
-        const int own = showing ? 1 : 0;
         const double leaves = showing ? shown->second.fade : 0;
         if (showing && !shown->second.clip.empty())
             engine.stop_layer(npc, shown->second.clip, leaves);
         const double lasts = std::min(book_.ends(npc) - now, rules.longest);
-        if (!face || lasts <= 0 || free + own <= rules.keep_free ||
+        if (!face || lasts <= 0 || free <= rules.keep_free ||
             !engine.play_layer(npc, face->facts.name, row->weight, lasts, row->fade))
         {
-            if (face && showing && free <= 0)
+            if (face && showing)
             {
                 shown->second = {{}, {}, leaves, now, now + leaves + rules.again};
                 show_at(npc, now + leaves);
@@ -573,6 +596,7 @@ class RepertoireModule final : public Module, public Repertoire
     std::map<Handle, double> due_;
     double next_due_ = kNever;
     std::map<Handle, Shown> shown_;
+    std::map<std::pair<Handle, std::string>, ShownClips> varied_; // of the uses that want no clip twice
 };
 } // namespace
 

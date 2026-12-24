@@ -108,7 +108,7 @@ struct MedicStageRow
 {
     std::string id;
     std::vector<GoRow> go;
-    double timeout = 0;
+    double timeout = 0; // on top of the time the way takes
     std::vector<ClipRow> clips;
     double low = 0, high = 0; // seconds, both 0: until the clips are over
     StageRoot root = StageRoot::act;
@@ -154,6 +154,7 @@ struct MedicSettings
     double least = 0;                // a clip that would be shorter than this after the cut is not played
     std::string walk;                // kind of the order that sends somebody to his part
     double walk_priority = 0;
+    bool walk_at_risk = false;       // he goes although he can be shot at on the way
     std::vector<DownRow> downable;
     double disabled_low = 0, disabled_high = 0; // seconds a disabled man has, both 0: no end
     std::vector<MedicActRow> acts;
@@ -230,6 +231,10 @@ class MedicWorld
     // False when his model has no such clip.
     virtual bool clip(Handle who, const std::string& name, ClipLook& out) = 0;
     virtual bool place(const std::string& kind, Handle who, const Vec3& around, double within, PlaceLook& out) = 0;
+    // The corners of the way on foot, both ends included. Empty when there is none.
+    virtual std::vector<Vec3> way(Handle who, const Vec3& from, const Vec3& to) = 0;
+    // What he needs to get there, below 0 when that is not known.
+    virtual double travel_seconds(Handle who, const Vec3& to) = 0;
     // Nothing is in the way of a body that is carried from here to there.
     virtual bool clear(const Vec3& from, const Vec3& to) = 0;
     virtual bool walk(Handle who, const Vec3& to, double seconds) = 0;
@@ -324,7 +329,8 @@ class MedicCore final : public Medic
         bool has_place = false;
         std::map<std::string, Playing> playing;
         double ends = 0;
-        double left_to_go = 0; // to the place when the drag was started
+        double left_to_go = 0; // of the way to the place when the drag was started
+        double pulls = 0;      // how far the clip that runs now brings him
         bool stopping = false;
         bool body_gone = false; // the act itself took it away
     };

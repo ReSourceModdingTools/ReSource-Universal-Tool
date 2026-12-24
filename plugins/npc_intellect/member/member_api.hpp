@@ -46,6 +46,9 @@ struct MemberOrder
     std::string rate_of_fire; // empty: the member chooses
     // Set by the squad when the member holds the token for leaving cover. Without a squad nobody asks for one.
     bool may_move = true;
+    // He goes although he is seen or shot at on the way, and waits for nobody's turn. A danger such as a grenade and
+    // somebody right at him still come first.
+    bool at_risk = false;
 };
 
 struct MemberIntention

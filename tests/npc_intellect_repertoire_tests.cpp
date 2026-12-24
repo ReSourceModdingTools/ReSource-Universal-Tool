@@ -181,6 +181,30 @@ void rule_tests()
     check(!draw(found, [] { return 0.0; }, [](const ClipPick&) { return false; }, pick, why) && !why.empty(),
           "a clip that ends nowhere he can stand is not played");
 
+    ShownClips shown;
+    std::vector<ClipCandidate> three;
+    for (const char* const clip : {"a", "b", "c"})
+    {
+        ClipCandidate one;
+        one.worth = 1;
+        one.pick.parts.emplace_back().sequence = clip;
+        three.push_back(one);
+    }
+    std::vector<std::string> order;
+    for (int i = 0; i < 9; ++i)
+        for (const std::vector<ClipCandidate>& equal : by_novelty(three, shown))
+            if (!equal.empty())
+            {
+                order.push_back(equal.back().pick.parts.front().sequence);
+                note_shown(shown, order.back());
+                break;
+            }
+    bool every = order.size() == 9;
+    for (std::size_t i = 0; every && i < 9; i += 3)
+        every = order[i] != order[i + 1] && order[i + 1] != order[i + 2] && order[i] != order[i + 2] &&
+                (i == 0 || order[i] != order[i - 1]);
+    check(every, "a varied use shows every clip once before any comes again");
+
     settings.approved_scenes.push_back({"level_dodge_scene", "dodge", 1});
     ask = {};
     ask.use = "dodge";

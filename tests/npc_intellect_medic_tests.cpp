@@ -50,6 +50,9 @@ struct FakeWorld final : MedicWorld
     std::set<Handle> given_up; // no longer in a squad
     std::vector<Played> played;
     std::map<Handle, Vec3> walks;
+    std::vector<Vec3> corners; // of every way
+    std::optional<Vec3> blocked; // no straight line leads there
+    double travel_s = 0, walk_s = 0;
     std::map<Handle, double> owned;
     std::map<Handle, double> up, healed;
     std::map<Handle, bool> downable;
@@ -107,12 +110,24 @@ struct FakeWorld final : MedicWorld
         out = spot;
         return has_spot;
     }
-    bool clear(const Vec3&, const Vec3&) override
+    bool clear(const Vec3&, const Vec3& to) override
     {
-        return way_clear;
+        return way_clear && !(blocked && distance_2d(to, *blocked) < 1);
     }
-    bool walk(Handle who, const Vec3& to, double) override
+    std::vector<Vec3> way(Handle, const Vec3& from, const Vec3& to) override
     {
+        std::vector<Vec3> out{from};
+        out.insert(out.end(), corners.begin(), corners.end());
+        out.push_back(to);
+        return out;
+    }
+    double travel_seconds(Handle, const Vec3&) override
+    {
+        return travel_s;
+    }
+    bool walk(Handle who, const Vec3& to, double seconds) override
+    {
+        walk_s = seconds;
         walks[who] = to;
         return true;
     }
@@ -368,7 +383,7 @@ void stands_tests()
   "stages": [{"id": "work", "root": "subject", "seconds": [3, 3],
     "clips": [{"part": "subject", "clips": ["pain"]}]}]}])");
     stage.world.add_clip("pain", 1);
-    stage.world.starts["pain"] = {{0, 100, 0}, 90};
+    stage.world.starts["pain"] = {{0, 100, 40}, 90};
     stage.world.add(kPatient, 200, 2);
     stage.world.men[kPatient].facts["health"] = 0.3;
     stage.run(0.3);
@@ -380,6 +395,7 @@ void stands_tests()
     check(std::fabs(one->at.x - 100 * std::sin(angle) - 200) < 0.1 &&
               std::fabs(one->at.y + 100 * std::cos(angle)) < 0.1 && std::fabs(one->yaw + 90) < 0.1,
           "it begins where he stands and the way he faces");
+    check(std::fabs(one->at.z + 40) < 0.1, "and at the height he is at");
 }
 
 std::string fall(const std::string& extra)
@@ -458,6 +474,44 @@ void drag_tests()
     stage.world.men[kPatient].look.place = {0, 230, 0};
     stage.run(1.2);
     check(stage.world.played.size() == 2 && !stage.core.busy(kPatient), "and ends before it would go past the place");
+}
+
+void drag_corner_tests()
+{
+    Stage stage(R"("acts": [
+     {"id": "drag", "of": "downed", "when": {}, "rank": 1, "again_s": 100, "place": {"kind": "cover", "within": 900},
+      "stages": [{"id": "drag", "root": "subject", "drag": "repeat", "clips": [
+       {"part": "subject", "clips": ["drag"]}]}]}])");
+    stage.world.add_clip("drag", 2, false, -1, {-100, 0, 0});
+    stage.world.add(kPatient, 0, 2, true);
+    stage.world.has_spot = true;
+    stage.world.spot.position = {50, 200, 0};
+    stage.world.corners = {{50, 0, 0}};
+    stage.world.blocked = stage.world.spot.position;
+    stage.run(0.4);
+    const Played* const one = stage.world.last(kPatient);
+    check(one && std::fabs(std::remainder(one->yaw - 180, 360.0)) < 0.01, "around a corner he is pulled to it first");
+    check(one && one->until < 1.5, "and not past it");
+    stage.world.men[kPatient].look.place = {50, 0, 0};
+    stage.world.corners.clear();
+    stage.world.blocked.reset();
+    stage.run(1.2);
+    check(stage.world.played.size() == 2 &&
+              std::fabs(std::remainder(stage.world.played.back().yaw - 270, 360.0)) < 0.01,
+          "then on from there");
+}
+
+void long_way_tests()
+{
+    Stage stage(kTend);
+    stage.world.add_clip("lie", 2, true);
+    stage.world.add_clip("kneel", 1);
+    stage.world.add(kPatient, 0, 2, true);
+    stage.world.add(kMedic, 400, 2);
+    stage.world.men[kMedic].abilities.insert("treat");
+    stage.world.travel_s = 30;
+    stage.run(2);
+    check(stage.world.walks.count(kMedic) && stage.world.walk_s > 30, "a long way gets the time it takes");
 }
 
 void body_tests()
@@ -540,6 +594,8 @@ const npci_tests::Suite suite("medic", [] {
     stands_tests();
     deadly_tests();
     drag_tests();
+    drag_corner_tests();
+    long_way_tests();
     body_tests();
     downable_tests();
     script_tests();

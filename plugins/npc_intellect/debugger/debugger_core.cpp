@@ -206,6 +206,16 @@ bool read_debugger_settings(std::string_view text_in, DebuggerSettings& out, Pro
     return true;
 }
 
+std::vector<ClipSpan> clip_spans(double from, double to, double rate)
+{
+    if (to >= from || rate < 0)
+        return {{from, to}};
+    // The nearer way round tells a clip that began again from one that was set back.
+    if (rate == 0 || to + 1 - from > from - to)
+        return {};
+    return {{from, 1}, {0, to}};
+}
+
 std::vector<std::string> model_rows(std::string_view model, const std::vector<ModelClipRow>& clips,
                                     const std::vector<ModelWay>& ways)
 {

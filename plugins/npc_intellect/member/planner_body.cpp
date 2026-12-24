@@ -542,9 +542,11 @@ void MemberPlanner::flinch(const MemberFacts& facts, PlannerWorld& world, const 
 double MemberPlanner::react(const std::vector<MoveClip>& clips, const MemberFacts& facts, PlannerWorld& world)
 {
     world.react(npc_, 0);
-    const double seconds = play_first(clips, world);
+    const MoveClip* played = nullptr;
+    const double seconds = play_first(clips, world, nullptr, &played);
     if (seconds <= 0)
         return 0;
+    shown(clips, *played);
     world.react(npc_, seconds);
     move_.winced_until = move_.reacts_until = facts.now + seconds;
     if (under_way_)
@@ -553,14 +555,15 @@ double MemberPlanner::react(const std::vector<MoveClip>& clips, const MemberFact
 }
 
 // Every hit shows. His whole body reacts unless something no hit may cut short has it, or it reacts already: then
-// the hit shows on top of that. The rows are asked in turn until 1 of them plays.
+// the hit only shows on top of that. A clip on top is there at once, one of the whole body has to swing out first, so
+// both play where they can. Of each kind the rows are asked in turn until 1 of them plays.
 void MemberPlanner::show_hit(const MemberFacts& facts, PlannerWorld& world, const PlannerSettings& settings,
                              MemberAction& out)
 {
     // The clip of a burning man shows it.
     if (facts.wounds.empty() || facts.burning)
         return;
-    const bool body = !facts.held && !facts.stood_down && !facts.taken && !facts.flinches && !facts.in_synced_melee &&
+    bool body = !facts.held && !facts.stood_down && !facts.taken && !facts.flinches && !facts.in_synced_melee &&
                       !out.disable && !move_.yields && !move_.dazed && move_.down_until < 0 &&
                       facts.now >= move_.reacts_until;
     const std::vector<FlinchRow>& rows = settings.moves.flinches;
@@ -575,8 +578,10 @@ void MemberPlanner::show_hit(const MemberFacts& facts, PlannerWorld& world, cons
             !std::any_of(facts.wounds.begin(), facts.wounds.end(), hurts) || !agrees(row.moving, facts.moving) ||
             !agrees(row.crouched, facts.crouched) || !agrees(row.relaxed, facts.relaxed) || !drawn(i, row, facts))
             continue;
-        const std::vector<MoveClip> clips = shuffled(row.clips);
-        if ((row.layer ? play_first(clips, world) : react(clips, facts, world)) > 0)
+        const std::vector<MoveClip> clips = dealt(row.clips);
+        if (!row.layer)
+            body = react(clips, facts, world) <= 0;
+        else if (play_first(clips, world) > 0)
             return;
     }
 }
@@ -591,10 +596,30 @@ bool MemberPlanner::drawn(std::size_t index, const FlinchRow& row, const MemberF
     return random_.chance(curve_at(row.chance, facts.footing));
 }
 
-std::vector<MoveClip> MemberPlanner::shuffled(std::vector<MoveClip> clips)
+std::vector<MoveClip> MemberPlanner::dealt(const std::vector<MoveClip>& clips)
 {
-    std::rotate(clips.begin(), clips.begin() + static_cast<std::ptrdiff_t>(random_.index(clips.size())), clips.end());
-    return clips;
+    std::vector<MoveClip> out = clips;
+    for (std::size_t i = out.size(); i > 1; --i)
+        std::swap(out[i - 1], out[random_.index(i)]);
+    const std::vector<std::string>& seen = move_.flinched;
+    const auto rank = [&seen](const MoveClip& clip) {
+        const auto at = std::find(seen.begin(), seen.end(), clip.name);
+        return at == seen.end() ? 0 : at + 1 == seen.end() ? 2 : 1;
+    };
+    std::stable_sort(out.begin(), out.end(),
+                     [&rank](const MoveClip& a, const MoveClip& b) { return rank(a) < rank(b); });
+    return out;
+}
+
+void MemberPlanner::shown(const std::vector<MoveClip>& clips, const MoveClip& now)
+{
+    std::vector<std::string>& seen = move_.flinched;
+    // He has shown all his model has of them: from the beginning.
+    if (std::find(seen.begin(), seen.end(), now.name) != seen.end())
+        std::erase_if(seen, [&clips](const std::string& name) {
+            return std::any_of(clips.begin(), clips.end(), [&name](const MoveClip& clip) { return clip.name == name; });
+        });
+    seen.push_back(now.name);
 }
 
 // Shot at or in a fire, wherever he is and whatever he does.
@@ -618,9 +643,12 @@ void MemberPlanner::wince(const MemberFacts& facts, PlannerWorld& world, const P
         // A leg that begins now would end his clip at once.
         if ((!row.layer && out.go) || !drawn(i, row, facts))
             continue;
-        const double seconds = play_first(shuffled(row.clips), world);
+        const std::vector<MoveClip> clips = dealt(row.clips);
+        const MoveClip* played = nullptr;
+        const double seconds = play_first(clips, world, nullptr, &played);
         if (seconds <= 0)
             continue; // his model has none of them, another row may have
+        shown(clips, *played);
         // A clip on top leaves his body free for the next hit.
         if (!row.layer)
         {
@@ -678,7 +706,7 @@ void MemberPlanner::set_to_work(const ActRow& row, const MemberFacts& facts, Pla
     }
     if (!order_.has_goal)
         return; // somebody shoots at him: later
-    if (facts.in_cover && !(facts.can_go && order_.may_move))
+    if (facts.in_cover && !order_.at_risk && !(facts.can_go && order_.may_move))
     {
         out.want_token = true;
         intention_.status = "waiting for his turn";
@@ -691,7 +719,7 @@ void MemberPlanner::set_to_work(const ActRow& row, const MemberFacts& facts, Pla
     if (found == Mend::done)
     {
         way.open = true;
-        start(way, order_.kind, Precedence::order, false, facts, settings, out);
+        start(way, order_.kind, Precedence::order, order_.at_risk, facts, settings, out);
         return;
     }
     tell("cannot_comply.no safe route", facts, settings, out, &order_.goal, "no_route");

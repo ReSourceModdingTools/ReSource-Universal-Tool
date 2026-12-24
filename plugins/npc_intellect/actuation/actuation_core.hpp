@@ -125,6 +125,10 @@ class EngineHands
         return false;
     }
     virtual bool stop_clip(Handle npc) = 0;
+    // The clip that has just begun goes on from so many seconds in.
+    virtual void skip_ahead(Handle npc, double seconds) = 0;
+    // Nothing that fades out under his clip takes longer than this.
+    virtual void hurry_fades(Handle npc, double seconds) = 0;
     virtual bool clip_runs(Handle npc) const = 0;
     // The clip his own model has for a hand signal, picked by the game: for his stance, his weapon and by the weights
     // in the model. False when the model has none.
@@ -333,6 +337,7 @@ struct SoldierHands
     bool clip_steady = false; // no hand signal takes its place
     ClipRule clip_rule = ClipRule::suspicion;
     double reacts_until = 0; // to a hit: the clip is his until then
+    double hurries_until = 0; // the game begins to fade the clip before it only when it next moves him
     bool clip_cut = false; // it goes on after clip_until, so it is ended in the tick before
     bool clip_deadly = false; // what comes at clip_until would kill him
     bool kill_held = false; // the scripts let an event of the clip pass that would kill him
@@ -391,6 +396,8 @@ class ActuationCore final : public Actuation, public ClipHands
     // The burst and rest times the game worked out, shaped by his rate of fire.
     FireRanges shape(Handle npc, const FireRanges& own, int clip_size);
     double precision_bias(Handle npc) const;
+    // How far his body turns on top of the game's own turn while he moves, `wanted` is where the clip needs it.
+    double move_turn(Handle npc, double yaw, double wanted, double seconds) const;
     // False: this bullet stays in the barrel.
     bool bullet(Handle npc, double now);
     // Where the bullet leaves the weapon. False: the game's own way.

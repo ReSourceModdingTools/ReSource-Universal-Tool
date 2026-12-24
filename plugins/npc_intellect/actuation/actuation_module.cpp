@@ -88,6 +88,8 @@ using IdealYawFn = void (*)(void*, const Vec3*);
 using NamedSettingsFn = void (*)(void*, const char*);
 using FindSettingsFn = int (*)(const char*);
 using MoveAndShootFn = bool (*)(void*, bool);
+using MoveFacingFn = void (*)(void*, const void*);
+using SetAnglesFn = void (*)(void*, const Vec3*);
 using SetActivityFn = void (*)(void*, int);
 
 class ActuationModule final : public Module, public EngineHands
@@ -137,6 +139,8 @@ class ActuationModule final : public Module, public EngineHands
     bool pose_body(Handle body, const std::string& sequence, const Vec3& at, double yaw, double until) override;
     bool script_event(const std::string& job, const Event& facts) override;
     bool set_present_health(Handle npc, int health) override;
+    void skip_ahead(Handle npc, double seconds) override;
+    void hurry_fades(Handle npc, double seconds) override;
     bool clip_runs(Handle npc) const override;
     bool signal_clip(Handle npc, std::string_view activity, ModelSequence& out) const override;
     bool listed_signal(Handle npc, std::string_view use, ModelSequence& out) const override;
@@ -296,6 +300,7 @@ class ActuationModule final : public Module, public EngineHands
     static void* on_corner(void* npc, float range);
     static const float* on_grenade_target(void* npc);
     static bool on_move_and_shoot(void* overlay, bool strict);
+    static void on_move_facing(void* motor, const void* goal);
     void read_fighting(const FightingLegSettings& rule);
     void watch_hits();
     void tell_hit_rules();
@@ -393,6 +398,14 @@ class ActuationModule final : public Module, public EngineHands
     bool fighting_due_ = false; // the names have to be looked up
     bool told_fighting_ = false;
 
+    // The body turns with the clip it moves in.
+    MoveFacingFn move_facing_ = nullptr;
+    SetAnglesFn set_angles_ = nullptr;
+    const Field* motor_outer_ = nullptr;
+    const Field* motor_yaw_ = nullptr;
+    const Field* local_angles_ = nullptr;
+    const Field* think_interval_ = nullptr;
+
     // What the models say of their clips, and the clips on top of others.
     ClipLayout layout_;
     bool layout_known_ = false;
@@ -408,6 +421,14 @@ class ActuationModule final : public Module, public EngineHands
     WeighLayerFn weigh_layer_ = nullptr;
     RemoveLayerFn remove_layer_ = nullptr;
     const Field* sequence_now_ = nullptr;
+    const Field* body_cycle_ = nullptr;
+    // What still fades out under the clip of a body.
+    const Field* fades_ = nullptr;
+    const Field* fade_count_ = nullptr;
+    const Field* fade_active_ = nullptr;
+    const Field* fade_seconds_ = nullptr;
+    std::uint32_t fade_stride_ = 0;
+    std::int64_t fades_most_ = 0;
     const Field* layer_count_ = nullptr;
     const Field* layer_active_ = nullptr;
     const Field* layer_sequence_ = nullptr;
@@ -688,6 +709,19 @@ bool ActuationModule::load(Host& host)
         overlay_outer_ = nullptr;
     if (enemy_distance_ && overlay_outer_)
         hook(host, "can_move_and_shoot", &on_move_and_shoot, move_and_shoot_);
+    take(host, "set_local_angles", set_angles_);
+    const auto sized = [&host](const char* name, std::uint32_t size) {
+        const Field* const field = host.build().field(name);
+        return field && field->size == size ? field : nullptr;
+    };
+    motor_outer_ = sized("motor.outer", sizeof(void*));
+    motor_yaw_ = sized("motor.ideal_yaw", sizeof(float));
+    local_angles_ = sized("npc.local_angles", sizeof(Vec3));
+    think_interval_ = sized("npc.think_interval", sizeof(float));
+    if (set_angles_ && motor_outer_ && motor_yaw_ && local_angles_ && think_interval_)
+        hook(host, "move_facing", &on_move_facing, move_facing_);
+    if (!move_facing_)
+        plugin::warn("actuation: soldiers slide while they turn on the move, this game build lacks the calls");
 
     read_layout(host);
 
@@ -783,6 +817,19 @@ void ActuationModule::read_layout(Host& host)
     };
     sequence_now_ = field("entity.sequence", 4);
     clip_fade_out_ = field("clip_record.fade_out", 4);
+    body_cycle_ = field("body.cycle", 4);
+    fades_ = field("body.blends", 4);
+    fade_count_ = field("body.blend_count", 4);
+    fade_active_ = field("blend.active", 1);
+    fade_seconds_ = field("blend.fade_out", 4);
+    if (!body_cycle_ || !clip_length_ || !model_header_)
+        plugin::warn("actuation: a clip that shows a hit begins at its start in this game build");
+    if (!build.size("blend", fade_stride_) || !build.value("body.blends", fades_most_) || !fades_ || !fade_count_ ||
+        !fade_active_ || !fade_seconds_)
+    {
+        fades_most_ = 0;
+        plugin::warn("actuation: clips fade under a hit at the game's own speed in this game build");
+    }
     layer_count_ = field("layer.count", 4);
     layer_active_ = field("layer.active", 1);
     layer_sequence_ = field("layer.sequence", 4);
@@ -1562,7 +1609,7 @@ bool ActuationModule::place_clip(Handle who, const ModelClip& clip, const Vec3& 
 
 bool ActuationModule::clip_begins(Handle who, const std::string& name, Vec3& offset, double& turn) const
 {
-    void* const npc = npc_of(who);
+    void* const npc = animated(who);
     const int number = npc && clip_start_ ? number_of(npc, name) : -1;
     if (number < 0)
         return false;
@@ -1732,6 +1779,31 @@ bool ActuationModule::stop_clip(Handle who)
     if (clip_runs(who))
         anim_stop_(npc);
     return true;
+}
+
+void ActuationModule::skip_ahead(Handle who, double seconds)
+{
+    void* const npc = npc_of(who);
+    const void* const header = npc && body_cycle_ && sequence_now_ && clip_length_ && model_header_ ? model_header_(npc)
+                                                                                                    : nullptr;
+    const double whole = header ? clip_length_(npc, header, read<int>(npc, sequence_now_->at)) : 0;
+    if (seconds > 0 && whole > seconds)
+        write(npc, body_cycle_->at, static_cast<float>(seconds / whole));
+}
+
+void ActuationModule::hurry_fades(Handle who, double seconds)
+{
+    void* const npc = npc_of(who);
+    if (!npc || fades_most_ <= 0)
+        return;
+    const std::int64_t count = std::min<std::int64_t>(fades_most_, read<int>(npc, fade_count_->at));
+    for (std::int64_t i = 0; i < count; ++i)
+    {
+        const std::uint32_t at = fades_->at + static_cast<std::uint32_t>(i) * fade_stride_;
+        const auto most = static_cast<float>(seconds);
+        if (read<unsigned char>(npc, at + fade_active_->at) != 0 && read<float>(npc, at + fade_seconds_->at) > most)
+            write(npc, at + fade_seconds_->at, most);
+    }
 }
 
 bool ActuationModule::clip_runs(Handle who) const
@@ -2317,6 +2389,28 @@ bool ActuationModule::on_move_and_shoot(void* overlay, bool strict)
     const bool can = me.move_and_shoot_(overlay, strict);
     *distance = own;
     return can;
+}
+
+// The game works out here where his body has to point for the clip he moves in, and turns it there afterwards.
+void ActuationModule::on_move_facing(void* motor, const void* goal)
+{
+    ActuationModule& me = *self;
+    me.move_facing_(motor, goal);
+    void* const npc = read<void*>(motor, me.motor_outer_->at);
+    if (!npc)
+        return;
+    {
+        const auto lock = me.host_->guard();
+        Vec3 angles = read<Vec3>(npc, me.local_angles_->at);
+        const double turn = me.core_->move_turn(me.handle_of(npc), angles.y, read<float>(motor, me.motor_yaw_->at),
+                                                read<float>(npc, me.think_interval_->at));
+        if (turn == 0)
+            return;
+        angles.y = static_cast<float>(std::remainder(angles.y + turn, 360.0));
+        me.set_angles_(npc, &angles);
+    }
+    // A clip with a pose for the direction of the feet had it set for the body as it was before.
+    me.move_facing_(motor, goal);
 }
 
 // ---- the game's scripts

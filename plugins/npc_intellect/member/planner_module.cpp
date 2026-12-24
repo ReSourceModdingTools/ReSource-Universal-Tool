@@ -932,9 +932,9 @@ void Planner::add_body(Handle who, Row& row, const Snapshot& snapshot, const std
     out.fires_on_call = row.fires_on_call;
     const Pastime* const pastime = service_of<Pastime>(*host_, "idle");
     const bool strolls = out.relaxed && pastime && pastime->walks(who);
-    const bool rolls = dodging_.count(snapshot.schedule) != 0;
-    out.busy = out.busy || strolls || out.riding || rolls;
-    out.taken = rolls || !hands_->may_react(who);
+    // The game also keeps such a schedule while he only stands and fires, so it does not keep a hit from showing.
+    out.busy = out.busy || strolls || out.riding || dodging_.count(snapshot.schedule) != 0;
+    out.taken = !hands_->may_react(who);
 }
 
 MemberFacts Planner::gather(Handle who, Row& row, const BodyFacts& body, const Snapshot& snapshot, double now)

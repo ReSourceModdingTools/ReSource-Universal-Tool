@@ -19,6 +19,14 @@ double yaw_of(const Vec3& way)
     return std::atan2(static_cast<double>(way.y), static_cast<double>(way.x)) * kDegrees;
 }
 
+double length_of(const std::vector<Vec3>& way)
+{
+    double out = 0;
+    for (std::size_t i = 1; i < way.size(); ++i)
+        out += static_cast<double>(distance_2d(way[i - 1], way[i]));
+    return out;
+}
+
 bool named(const std::vector<std::string>& names, const ClipMoment& moment)
 {
     return std::any_of(names.begin(), names.end(),
@@ -514,6 +522,27 @@ bool MedicCore::enter(Running& run, std::size_t index, double now)
     const MedicStageRow& stage = run.act->stages[index];
     run.stage = index;
     run.ends = now + stage.timeout;
+    std::vector<std::pair<Handle, Vec3>> walks;
+    double way = 0;
+    for (const GoRow& go : stage.go)
+    {
+        const Handle who = run.cast.at(go.part);
+        Vec3 from, to = run.place.position;
+        double yaw = 0;
+        if (!where(run, go.part, from, yaw) || (!go.to_place && !where(run, kSubject, to, yaw)))
+        {
+            failed_[run.act->id] = "somebody is gone";
+            return false;
+        }
+        if (static_cast<double>(distance_2d(from, to)) <= near_enough(go))
+            continue;
+        // On his own side of whoever he goes to, and so that he is near enough even where a walk ends early.
+        const double short_of = std::max(0.0, near_enough(go) - settings_.arrived);
+        to = to + normalized(from - to) * static_cast<float>(short_of);
+        way = std::max(way, world_.travel_seconds(who, to));
+        walks.emplace_back(who, to);
+    }
+    run.ends += way;
     for (const auto& [part, who] : run.cast)
         if (part != kSubject || run.kind != SubjectKind::body)
             // A walking man needs his planner.
@@ -523,24 +552,12 @@ bool MedicCore::enter(Running& run, std::size_t index, double now)
                                 : kNever);
     if (!stage.clips.empty() && !play(run, stage, now))
         return false;
-    for (const GoRow& go : stage.go)
-    {
-        const Handle who = run.cast.at(go.part);
-        Vec3 from, to = run.place.position;
-        double yaw = 0;
-        if (!where(run, go.part, from, yaw) || (!go.to_place && !where(run, kSubject, to, yaw)))
-            return false;
-        if (static_cast<double>(distance_2d(from, to)) <= near_enough(go))
-            continue;
-        // On his own side of whoever he goes to, and so that he is near enough even where a walk ends early.
-        const double short_of = std::max(0.0, near_enough(go) - settings_.arrived);
-        to = to + normalized(from - to) * static_cast<float>(short_of);
-        if (!world_.walk(who, to, stage.timeout))
+    for (const auto& [who, to] : walks)
+        if (!world_.walk(who, to, run.ends - now))
         {
-            failed_[run.act->id] = "the " + go.part + " cannot get there";
+            failed_[run.act->id] = "somebody cannot be sent there";
             return false;
         }
-    }
     return true;
 }
 
@@ -598,16 +615,26 @@ bool MedicCore::play(Running& run, const MedicStageRow& stage, double now)
     {
         const auto dragged = run.playing.find(kSubject);
         const Vec3 travel = (dragged != run.playing.end() ? dragged : run.playing.begin())->second.look.travel;
-        const Vec3 way = run.place.position - subject;
-        run.left_to_go = static_cast<double>(distance_2d(run.place.position, subject));
-        if (run.left_to_go > 0)
-            run.yaw = yaw_of(way) - (distance_2d(travel, Vec3{}) > 0 ? yaw_of(travel) : 0);
-        const float reach = distance_2d(travel, Vec3{});
-        if (!world_.clear(subject, subject + normalized(Vec3{way.x, way.y, 0}) * reach))
+        const double reach = static_cast<double>(distance_2d(travel, Vec3{}));
+        const std::vector<Vec3> way = world_.way(run.cast.at(kSubject), subject, run.place.position);
+        // The farthest corner he can be pulled to in a straight line.
+        const auto corner = std::find_if(way.rbegin(), way.rend(), [&](const Vec3& at) {
+            return distance_2d(at, subject) > 0 && world_.clear(subject, at);
+        });
+        if (corner == way.rend())
         {
-            failed_[run.act->id] = "something is in the way";
+            failed_[run.act->id] = way.empty() ? "no way to the place" : "something is in the way";
             return false;
         }
+        run.left_to_go = length_of(way);
+        run.yaw = yaw_of(*corner - subject) - (reach > 0 ? yaw_of(travel) : 0);
+        const double straight = static_cast<double>(distance_2d(*corner, subject));
+        run.pulls = std::min(reach, straight);
+        // Not past the corner: everybody stops when he is there.
+        if (straight < reach)
+            for (auto& [part, playing] : run.playing)
+                playing.until =
+                    std::min(playing.until, std::max(settings_.least, playing.look.seconds * straight / reach));
     }
     run.root = root;
     stand_on(run, stands, stage.drag == StageDrag::none);
@@ -623,7 +650,7 @@ bool MedicCore::play(Running& run, const MedicStageRow& stage, double now)
             cut = std::min(cut, playing.until);
     }
     if (!stage.go.empty())
-        length = stage.timeout;
+        length = run.ends - now;
     else if (stage.high > 0)
         length = kernel_.stream("medic").range(stage.low, stage.high);
     else if (length <= 0)
@@ -665,6 +692,7 @@ void MedicCore::stand_on(Running& run, const std::string& part, bool turns)
     const double angle = run.yaw / kDegrees, c = std::cos(angle), s = std::sin(angle);
     run.root.x -= static_cast<float>(offset.x * c - offset.y * s);
     run.root.y -= static_cast<float>(offset.x * s + offset.y * c);
+    run.root.z -= offset.z;
 }
 
 // A body does not begin a short clip again by itself.
@@ -734,9 +762,13 @@ bool MedicCore::step(Running& run, double now)
         return false;
     };
     if (!present(run))
+    {
+        failed_[run.act->id] = "somebody died, went down or got up";
         return broken();
+    }
     if (!run.stopping && stopped(*run.act, run.kind, run.cast, run.root))
     {
+        failed_[run.act->id] = "somebody met what stops it";
         // Whoever is still on his way just stops.
         if (run.act->on_stop.empty() || !run.act->stages[run.stage].go.empty())
             return broken();
@@ -775,11 +807,12 @@ bool MedicCore::step(Running& run, double now)
         const auto dragged = run.playing.find(kSubject);
         const double reach =
             dragged != run.playing.end() ? static_cast<double>(distance_2d(dragged->second.look.travel, Vec3{})) : 0;
-        if (where(run, kSubject, at, yaw))
+        if (reach > 0 && where(run, kSubject, at, yaw))
         {
-            const double left = static_cast<double>(distance_2d(run.place.position, at));
-            // Once more only when the last time brought him nearer and the next one does not take him past it.
-            if (left > settings_.arrived && left < run.left_to_go && left > reach / 2)
+            const double left = length_of(world_.way(run.cast.at(kSubject), at, run.place.position));
+            // Once more only when the last time brought him nearer and what is left is worth a clip.
+            if (left > settings_.arrived && run.left_to_go - left > run.pulls / 2 &&
+                dragged->second.look.seconds * left / reach >= settings_.least)
                 return enter(run, run.stage, now) || broken();
         }
     }
@@ -861,6 +894,8 @@ void MedicCore::tell(const Running& run, std::string_view kind, std::string_view
     event.at(at);
     event.set("act", std::string_view(run.act->id)).set("phase", phase);
     event.set("stage", std::string_view(run.act->stages[run.stage].id));
+    if (const auto why = failed_.find(run.act->id); phase == "broken" && why != failed_.end())
+        event.set("reason", std::string_view(why->second));
     kernel_.publish(std::move(event));
 }
 

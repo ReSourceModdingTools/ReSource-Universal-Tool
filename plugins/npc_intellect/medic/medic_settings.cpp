@@ -317,6 +317,7 @@ bool read_medic_settings(std::string_view source, MedicSettings& out, Problems& 
             glue.positive("arrived", next.arrived);
             glue.words("walk_order", next.walk);
             glue.number("walk_priority", next.walk_priority);
+            reader.maybe(glue, "walk_at_risk", next.walk_at_risk);
             if (next.walk.empty())
                 reader.wrong("glue needs walk_order");
         }

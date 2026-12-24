@@ -326,6 +326,33 @@ class MedicModule final : public Module, public MedicWorld
         return true;
     }
 
+    std::vector<Vec3> way(Handle who, const Vec3& from, const Vec3& to) override
+    {
+        if (!world_)
+            return {from, to};
+        Walker walker;
+        walker.who = who;
+        walker.position = from;
+        RouteWish wish;
+        wish.caution = 0;
+        wish.cover_stops = wish.ride = false;
+        std::vector<Vec3> out;
+        for (const spatial::Leg& leg : world_->route(walker, to, wish).legs)
+            out.insert(out.end(), leg.points.begin(), leg.points.end());
+        return out;
+    }
+
+    double travel_seconds(Handle who, const Vec3& to) override
+    {
+        BodyFacts body;
+        if (!world_ || !hands_->body(who, body))
+            return -1;
+        Walker walker;
+        walker.who = who;
+        walker.position = body.origin;
+        return static_cast<double>(world_->travel_seconds(walker, to));
+    }
+
     bool clear(const Vec3& from, const Vec3& to) override
     {
         return !world_ || world_->walk_clear(from, to);
@@ -344,6 +371,7 @@ class MedicModule final : public Module, public MedicWorld
         order.priority = static_cast<int>(settings.walk_priority);
         order.issued = host_->time();
         order.expires = order.issued + seconds;
+        order.at_risk = settings.walk_at_risk;
         return members_->order(who, order);
     }
 
@@ -386,7 +414,7 @@ class MedicModule final : public Module, public MedicWorld
 
     bool begins(Handle who, const std::string& clip, Vec3& offset, double& turn) override
     {
-        return playing_ && !(remains_ && remains_->is_body(who)) && playing_->clip_begins(who, clip, offset, turn);
+        return playing_ && playing_->clip_begins(who, clip, offset, turn);
     }
 
     // A body stays as it lies.

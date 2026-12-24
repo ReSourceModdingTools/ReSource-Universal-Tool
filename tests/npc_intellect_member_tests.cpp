@@ -1629,8 +1629,9 @@ void hit_reaction_tests()
         Scene scene;
         shot(scene);
         check(times(scene, "flinches") == 1 && scene.world.reacts == 1, "he reacts in the step he is hit in");
+        check(times(scene, "jerks") == 1, "at once on top as well, while his body swings out");
         shot(scene);
-        check(times(scene, "flinches") == 1 && times(scene, "jerks") == 1, "the next hit shows on top of it");
+        check(times(scene, "flinches") == 1 && times(scene, "jerks") == 2, "the next hit shows on top of it");
         scene.run(1.5);
         shot(scene);
         check(times(scene, "flinches") == 2, "and with his whole body when that is over");
@@ -1667,6 +1668,30 @@ void hit_reaction_tests()
         const bool waits = scene.legs == before;
         scene.run(2);
         check(times(scene, "flinches") == 1 && waits && scene.legs > before, "hit on his way he reacts, then goes on");
+    }
+    {
+        Scene scene;
+        FlinchRow many = body;
+        many.clips = {clip_named("a"), clip_named("b"), clip_named("c"), clip_named("none")};
+        scene.settings.moves.flinches = {many};
+        scene.world.has = {{"a", 1}, {"b", 1}, {"c", 1}};
+        for (int i = 0; i < 12; ++i)
+        {
+            scene.facts.wounds = {{"arm", 0.1}};
+            scene.step();
+            scene.facts.wounds.clear();
+            scene.run(1.5);
+        }
+        std::vector<std::string> shown;
+        for (const auto& clip : scene.world.played)
+            if (clip != "none")
+                shown.push_back(clip);
+        bool whole = shown.size() == 12;
+        for (std::size_t i = 0; whole && i < 12; i += 3)
+            whole = std::set<std::string>(shown.begin() + static_cast<std::ptrdiff_t>(i),
+                                          shown.begin() + static_cast<std::ptrdiff_t>(i + 3)).size() == 3 &&
+                    (i == 0 || shown[i] != shown[i - 1]);
+        check(whole, "he shows every clip once before any comes again, and none twice in a row");
     }
 }
 
@@ -1762,6 +1787,25 @@ MemberOrder order_of(const char* kind, double now)
     out.kind = kind;
     out.issued = now;
     return out;
+}
+
+void at_risk_tests()
+{
+    const auto goes = [](bool at_risk) {
+        Scene scene;
+        scene.world.places = {cover_at(1, 400)};
+        scene.facts.has_threat = scene.facts.seen = true;
+        scene.until_leg(3); // to the cover
+        MemberOrder order = order_of("go_to", scene.now);
+        order.goal = {-900, 0, 0};
+        order.has_goal = order.at_risk = true;
+        order.at_risk = at_risk;
+        scene.planner.give(order, scene.now, scene.settings);
+        scene.run(1.5);
+        return scene.planner.intention().by == Precedence::order;
+    };
+    check(goes(true), "an order at risk takes him off the way to cover");
+    check(!goes(false), "any other waits until he is there");
 }
 
 void surrender_tests()
@@ -2087,6 +2131,7 @@ const npci_tests::Suite suite("member", [] {
     disarm_tests();
     daze_tests();
     cower_tests();
+    at_risk_tests();
     surrender_tests();
     ride_tests();
     call_tests();

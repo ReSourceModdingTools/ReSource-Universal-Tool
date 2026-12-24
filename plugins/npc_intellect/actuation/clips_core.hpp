@@ -299,6 +299,9 @@ struct ActuationSettings
     double lane_step_s = 0;  // the lanes of all soldiers are tested this often, never less than each frame
     double lane_active_s = 0; // a soldier who fired within this time has a line of fire
     double clip_blend_s = 0; // into a clip that is played once
+    double reaction_blend_s = 0; // what he did before is gone so soon from under a clip that shows a hit
+    double reaction_skip_s = 0;  // such a clip begins so far in, past the moment before anything moves
+    double move_turn_s = 0;  // about a third of a wrong direction is left after it while he moves, 0: the game's own way
     std::string leg_fallback; // a schedule
     std::string leg_fallback_combat;
     std::string salute_condition;

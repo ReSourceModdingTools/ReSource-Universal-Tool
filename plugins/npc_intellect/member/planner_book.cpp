@@ -452,7 +452,8 @@ Value order_value(const MemberOrder& order)
         .set("issued", Value::num(order.issued))
         .set("expires", Value::num(order.expires))
         .set("rate", Value::str(order.rate_of_fire))
-        .set("may_move", Value::flag(order.may_move));
+        .set("may_move", Value::flag(order.may_move))
+        .set("at_risk", Value::flag(order.at_risk));
     return out;
 }
 
@@ -476,6 +477,7 @@ bool give(MemberBook& book, Handle npc, const Value& in, std::string& error)
     order.expires = in.number_or("expires", 0);
     order.rate_of_fire = std::string(in.text_or("rate", ""));
     order.may_move = in.flag_or("may_move", true);
+    order.at_risk = in.flag_or("at_risk", false);
     if (book.order(npc, order))
         return true;
     error = "he follows an order of higher priority";
@@ -648,7 +650,7 @@ void intention_values(Entries& on, MemberBook* book)
                    return give(*book, npc, order, error);
                });
     on.soldier("member.order", "the order he follows, null without one. Set a table with kind, goal, target, priority, "
-                               "expires, rate and may_move, or null to take it back. from is read only: where he "
+                               "expires, rate, may_move and at_risk, or null to take it back. from is read only: where he "
                                "was when he began to act on it",
                Kind::none,
                [](const MemberPlanner& of) {
@@ -972,7 +974,8 @@ void actions(Entries& on, MemberBook* book)
                 Param{"priority", Kind::number, true, "a lower one does not replace a higher one"},
                 Param{"expires", Kind::number, true, "game time, 0 for never"},
                 Param{"rate", Kind::text, true, "a row of fire.json"},
-                Param{"may_move", Kind::boolean, true, "false: he stays in cover until it is his turn"}},
+                Param{"may_move", Kind::boolean, true, "false: he stays in cover until it is his turn"},
+                Param{"at_risk", Kind::boolean, true, "true: he goes although he is seen or shot at on the way"}},
                [book](Handle npc, MemberPlanner&, const Value& args, std::string& error) {
                    return give(*book, npc, args, error);
                });

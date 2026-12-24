@@ -8,6 +8,11 @@
  "lane_step_s": 0.05,
  "lane_active_s": 3.0,
  "clip_blend_s": 0.2,
+ // A clip that shows a hit: what he did before fades out in this time instead of the clip's own (0.2 for most), and the clip begins this far in, past its slow start. Lower and higher make a hit show sooner, but harder.
+ "reaction_blend_s": 0.1,
+ "reaction_skip_s": 0.1,
+ // How soon the body of a soldier who moves points where his clip needs it: after this time about a third of the turn is left, after 3 times as long nothing to speak of. Higher: he slides longer in each turn. 0: the game's own speed for his kind of NPC.
+ "move_turn_s": 0.15,
  "leg_fallback": "FORCED_GO",
  "leg_fallback_combat": "FORCED_GO_RUN",
  "leg_condition": "IDLE_INTERRUPT",

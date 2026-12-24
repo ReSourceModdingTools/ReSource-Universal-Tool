@@ -68,6 +68,7 @@ struct ClipUseRow
     bool any_stance = false; // his stance before the clip does not matter
     bool leaves_ground = false; // the way of the clip is not walked, only its end has to be ground
     bool shoots = false;        // shots of the clip are wanted
+    bool varied = false;        // a soldier shows each of its clips once before any comes again
     bool holds_death = false;   // events that kill do nothing while it plays
     std::vector<int> dying;     // actors who die of it, 0 is the asker
     double weight = 1, fade = 0; // of a layer
@@ -185,6 +186,13 @@ struct ClipCandidate
 std::vector<ClipCandidate> candidates(const RepertoireSettings& settings, const ClipAsk& ask, const AskState& state,
                                   std::string& why_not);
 // Draws by worth. `roll` gives numbers from 0 to 1. `reachable` is asked for clips that move him, and may be costly.
+// What a soldier has shown of a use, the last one at the end.
+using ShownClips = std::vector<std::string>;
+// The clips he has not shown come first, then the others, then his last one.
+std::vector<std::vector<ClipCandidate>> by_novelty(std::vector<ClipCandidate> from, const ShownClips& shown);
+// When he shows one again he had none left, so he begins anew.
+void note_shown(ShownClips& shown, const std::string& clip);
+
 bool draw(std::vector<ClipCandidate> from, const std::function<double()>& roll,
           const std::function<bool(const ClipPick& pick)>& reachable, ClipPick& out, std::string& why_not);
 

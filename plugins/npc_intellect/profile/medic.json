@@ -11,7 +11,9 @@
   "retry_s": 4,
   "arrived": 48,
   "walk_order": "go_to",
-  "walk_priority": 70
+  "walk_priority": 70,
+  // He goes although he can be shot at on the way. Grenades and somebody right at him still come first.
+  "walk_at_risk": true
  },
  // A clip that would end the life of whoever plays it is cut before that. "hold_death" shows it whole and he lives,
  // "dies" shows it whole and he does not.

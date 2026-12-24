@@ -700,16 +700,21 @@ class DebuggerModule final : public Module
         look.layers = layers(npc, header, at_.layers);
         if (movement_ && header && last.known && last.header == header && last.sequence == sequence)
         {
-            // Over its end and on from its start again.
-            const double to = look.cycle < last.cycle && look.rate > 0 ? look.cycle + 1 : look.cycle;
             const float* const own = reinterpret_cast<const float*>(static_cast<const char*>(npc) + at_.poses);
-            Vec3 moved, turned;
-            look.walked_known = movement_(header, sequence, static_cast<float>(last.cycle), static_cast<float>(to), own,
-                                          &moved, &turned);
-            const double angle = last.yaw * 3.14159265358979323846 / 180;
-            look.walked = {static_cast<float>(moved.x * std::cos(angle) - moved.y * std::sin(angle)),
-                           static_cast<float>(moved.x * std::sin(angle) + moved.y * std::cos(angle)), moved.z};
-            look.walked_yaw = turned.y;
+            const std::vector<ClipSpan> spans = clip_spans(last.cycle, look.cycle, look.rate);
+            look.walked_known = !spans.empty();
+            for (const ClipSpan& span : spans)
+            {
+                Vec3 moved, turned;
+                look.walked_known = movement_(header, sequence, static_cast<float>(span.from),
+                                              static_cast<float>(span.to), own, &moved, &turned) &&
+                                    look.walked_known;
+                const double angle = (last.yaw + look.walked_yaw) * 3.14159265358979323846 / 180;
+                look.walked.x += static_cast<float>(moved.x * std::cos(angle) - moved.y * std::sin(angle));
+                look.walked.y += static_cast<float>(moved.x * std::sin(angle) + moved.y * std::cos(angle));
+                look.walked.z += moved.z;
+                look.walked_yaw += turned.y;
+            }
         }
         if (const void* const body = client_of(handle))
         {

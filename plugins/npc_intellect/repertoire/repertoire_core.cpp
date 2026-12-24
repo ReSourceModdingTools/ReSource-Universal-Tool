@@ -488,6 +488,7 @@ bool read_repertoire_settings(const Json& document, RepertoireSettings& out, Pro
                  read_flag(row, "any_stance", place, use.any_stance, report);
                  read_flag(row, "leaves_ground", place, use.leaves_ground, report);
                  read_flag(row, "shoots", place, use.shoots, report);
+                 read_flag(row, "varied", place, use.varied, report);
                  read_flag(row, "holds_death", place, use.holds_death, report);
                  read_number(row, "weight", place, use.weight, report);
                  read_number(row, "fade", place, use.fade, report);
@@ -504,7 +505,8 @@ bool read_repertoire_settings(const Json& document, RepertoireSettings& out, Pro
                  }
                  report_unknown_keys(row,
                                      {"id", "classes", "asked_by", "actors", "only", "layer", "turns", "any_stance",
-                                      "leaves_ground", "shoots", "holds_death", "weight", "fade", "dying", "about"},
+                                      "leaves_ground", "shoots", "varied", "holds_death", "weight", "fade", "dying",
+                                      "about"},
                                      place, report.notes);
                  add_named(out.uses, std::move(use), place, report);
              });
@@ -789,6 +791,25 @@ std::vector<ClipCandidate> candidates(const RepertoireSettings& settings, const 
         why_not = most == kept_out.end() ? kNoneFits : most->first;
     }
     return out;
+}
+
+std::vector<std::vector<ClipCandidate>> by_novelty(std::vector<ClipCandidate> from, const ShownClips& shown)
+{
+    std::vector<std::vector<ClipCandidate>> out(3);
+    for (ClipCandidate& candidate : from)
+    {
+        const std::string clip = candidate.pick.parts.empty() ? std::string() : candidate.pick.parts.front().sequence;
+        const auto at = std::find(shown.begin(), shown.end(), clip);
+        out[at == shown.end() ? 0 : std::next(at) == shown.end() ? 2 : 1].push_back(std::move(candidate));
+    }
+    return out;
+}
+
+void note_shown(ShownClips& shown, const std::string& clip)
+{
+    if (std::find(shown.begin(), shown.end(), clip) != shown.end())
+        shown.clear();
+    shown.push_back(clip);
 }
 
 bool draw(std::vector<ClipCandidate> from, const std::function<double()>& roll,

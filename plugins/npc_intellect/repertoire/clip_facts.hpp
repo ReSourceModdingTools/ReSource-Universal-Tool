@@ -70,7 +70,7 @@ class ClipHands
     // `yaw` may be null: he keeps his own. `hold_death`: an event of the clip that would kill him does nothing.
     virtual bool play_clip(const ClipPart& part, const double* yaw, bool hold_death, std::string& error) = 0;
     // Where his body begins in the clip, seen from the place the clip is played around, and how far it is turned
-    // there. False when nobody can say, as for a body.
+    // there. False when nobody can say.
     virtual bool clip_begins(Handle npc, const std::string& sequence, Vec3& offset, double& turn) const = 0;
     // All parts start in the same tick around `at`.
     virtual bool play_parts(const std::vector<ClipPart>& parts, const Vec3& at, double yaw, bool hold_death,

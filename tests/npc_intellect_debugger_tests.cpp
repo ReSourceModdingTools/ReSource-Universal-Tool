@@ -168,6 +168,18 @@ void run()
         check(walk(300) == 1, "a slide is told once for as long as it lasts");
     }
     {
+        const std::vector<ClipSpan> on = clip_spans(0.25, 0.5, 1);
+        check(on.size() == 1 && on[0].from == 0.25 && on[0].to == 0.5, "a clip that goes on ran 1 part");
+        const std::vector<ClipSpan> over = clip_spans(0.875, 0.125, 1);
+        check(over.size() == 2 && over[0].from == 0.875 && over[0].to == 1 && over[1].from == 0 &&
+                  over[1].to == 0.125,
+              "a clip that repeats ran to its end and on from its start, not a whole pass back");
+        check(clip_spans(0.5, 0.375, 1).empty() && clip_spans(0.875, 0.125, 0).empty(),
+              "how far a clip walked that was set back is not known");
+        const std::vector<ClipSpan> back = clip_spans(0.5, 0.375, -1);
+        check(back.size() == 1 && back[0].from == 0.5 && back[0].to == 0.375, "a clip that runs backwards walks back");
+    }
+    {
         DebuggerCore core = recorder();
         core.clip(1, kSoldier, clip("reload", 1, 3), "", "");
         core.sample(1, kSoldier, look("reload", 0.1));

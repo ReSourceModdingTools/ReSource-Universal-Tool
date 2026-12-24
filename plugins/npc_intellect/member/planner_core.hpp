@@ -656,7 +656,9 @@ class MemberPlanner
     void show_hit(const MemberFacts& facts, PlannerWorld& world, const PlannerSettings& settings, MemberAction& out);
     double react(const std::vector<MoveClip>& clips, const MemberFacts& facts, PlannerWorld& world);
     bool drawn(std::size_t index, const FlinchRow& row, const MemberFacts& facts);
-    std::vector<MoveClip> shuffled(std::vector<MoveClip> clips);
+    // By chance, those he has not shown since he had shown them all first, the last one he showed at the very end.
+    std::vector<MoveClip> dealt(const std::vector<MoveClip>& clips);
+    void shown(const std::vector<MoveClip>& clips, const MoveClip& now);
     void wince(const MemberFacts& facts, PlannerWorld& world, const PlannerSettings& settings, MemberAction& out);
     void flinch(const MemberFacts& facts, PlannerWorld& world, const PlannerSettings& settings, MemberAction& out);
     bool stride(const MemberFacts& facts, PlannerWorld& world, const PlannerSettings& settings, MemberAction& out);
@@ -772,6 +774,7 @@ class MemberPlanner
 
         double flinches_at = 0; // not before
         std::map<std::size_t, double> winces_at; // the same, by row
+        std::vector<std::string> flinched; // the clips of hits and near misses he has shown, the last one at the end
         double winced_until = 0;
         double reacts_until = 0; // his body shows a hit, he does nothing else
 

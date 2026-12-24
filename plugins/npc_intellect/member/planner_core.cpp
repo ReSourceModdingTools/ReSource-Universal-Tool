@@ -712,12 +712,13 @@ bool MemberPlanner::reflexes(const MemberFacts& facts, PlannerWorld& world, cons
     const bool close = facts.melee_threat != kNoHandle && facts.melee_distance <= settings.melee_distance;
     if (!close)
         melee_decided_ = false;
-    const bool lost = facts.in_cover && !under_way_ && spot_pressure_ >= settings.compromised_pressure;
+    const bool at_risk = has_order_ && order_.at_risk;
+    const bool lost = !at_risk && facts.in_cover && !under_way_ && spot_pressure_ >= settings.compromised_pressure;
     const bool under_fire = shot_at(facts, settings);
     // Where he waits for cover fire nobody can hit him. When that is not true any more, it is open ground.
     const bool found_out = halted_ && (under_fire || facts.threat_watching);
     const bool exposed =
-        !facts.in_cover && !facts.moving && (!under_way_ || found_out) && !at_work_place(facts, settings);
+        !at_risk && !facts.in_cover && !facts.moving && (!under_way_ || found_out) && !at_work_place(facts, settings);
     if (exposed && found_out && current_.id != 0)
         failed_[current_.id] = facts.now + settings.failed_memory_s;
 
@@ -1055,14 +1056,14 @@ void MemberPlanner::obey(const MemberFacts& facts, PlannerWorld& world, const Pl
             finish(true, std::string(), out); // nothing nearer can be had
             return;
         }
-        if (facts.in_cover && !(facts.can_go && order_.may_move))
+        if (facts.in_cover && !order_.at_risk && !(facts.can_go && order_.may_move))
         {
             out.want_token = true;
             at_.waiting = -1; // a way is free
             intention_.status = "waiting for his turn";
             return;
         }
-        start(spot, order_.kind, Precedence::order, false, facts, settings, out);
+        start(spot, order_.kind, Precedence::order, order_.at_risk, facts, settings, out);
         return;
     }
     // Better places are there and he can have none of them now. He keeps his own while he waits.
@@ -1280,6 +1281,10 @@ void MemberPlanner::think(const MemberFacts& facts, PlannerWorld& world, const P
     }
     check(facts, settings, out);
     const bool reacting = reflexes(facts, world, settings, out);
+    // Cover he was only on his way to does not hold up such an order. A run from a danger is ended first.
+    if (has_order_ && order_.at_risk && under_way_ && !reacting && !facts.busy && !facts.riding &&
+        facts.now >= at_.order && (intention_.by == Precedence::invariant || intention_.by == Precedence::initiative))
+        halt("called away", out);
     const bool calls = !reacting && !facts.busy && stays_for_call(facts, out);
     if (under_way_)
     {

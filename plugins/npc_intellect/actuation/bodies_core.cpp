@@ -232,7 +232,7 @@ bool ActuationCore::play_scene(const std::vector<ClipPart>& parts, const Vec3& a
 
 bool ActuationCore::clip_begins(Handle npc, const std::string& sequence, Vec3& offset, double& turn) const
 {
-    return !hands_.is_body(npc) && hands_.clip_begins(npc, sequence, offset, turn);
+    return hands_.clip_begins(npc, sequence, offset, turn);
 }
 
 // Without a gap: where a clip only ends and is asked for again, the game stands him up in between.

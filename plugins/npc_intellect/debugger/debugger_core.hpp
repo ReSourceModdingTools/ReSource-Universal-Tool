@@ -136,6 +136,15 @@ struct ModelWay
 std::vector<std::string> model_rows(std::string_view model, const std::vector<ModelClipRow>& clips,
                                     const std::vector<ModelWay>& ways);
 
+// The parts of a clip that ran between 2 looks at it, in their order.
+struct ClipSpan
+{
+    double from = 0, to = 0;
+};
+// The game measures how far a clip walks only within 1 pass of it, so a look on each side of its end gives 2 parts.
+// None: it was set back, nobody knows how far it walked.
+std::vector<ClipSpan> clip_spans(double from, double to, double rate);
+
 class DebuggerCore
 {
   public:

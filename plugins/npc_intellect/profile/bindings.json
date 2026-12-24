@@ -524,6 +524,14 @@
      "rva": "0xf04f60",
      "bytes": "40 53 48 83 ec 20 48 8b d9 48 8b 49 08 48 8b 01"
     },
+    "move_facing": {
+     "rva": "0xf04d50",
+     "bytes": "48 89 5c 24 10 56 48 83 ec 50 0f 29 74 24 40 48"
+    },
+    "set_local_angles": {
+     "rva": "0xd02300",
+     "bytes": "48 89 5c 24 08 57 48 83 ec 30 f2 0f 10 02 48 8b"
+    },
     "can_move_and_shoot": {
      "rva": "0xf0b620",
      "bytes": "48 89 5c 24 08 57 48 83 ec 20 48 8b 59 08 0f b6"
@@ -1039,6 +1047,10 @@
       "0x5bfc",
       4
      ],
+     "local_angles": [
+      "0x560",
+      12
+     ],
      "think_interval": [
       "0x5a80",
       4
@@ -1253,6 +1265,16 @@
      ],
      "next_throw": [
       "0x5ef4",
+      4
+     ]
+    },
+    "motor": {
+     "outer": [
+      "0x8",
+      8
+     ],
+     "ideal_yaw": [
+      "0x9c",
       4
      ]
     },

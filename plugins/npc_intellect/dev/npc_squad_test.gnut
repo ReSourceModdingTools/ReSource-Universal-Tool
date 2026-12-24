@@ -2621,9 +2621,9 @@ void function TestIdle_Thread( string row, bool armed )
 	{
 		foreach ( int i, entity soldier in soldiers )
 		{
-			if ( !IsAlive( soldier ) || string( soldier.GetCurrentSequenceName() ) == last[i] )
+			if ( !IsAlive( soldier ) || soldier.GetCurrentSequenceName() == last[i] )
 				continue
-			last[i] = string( soldier.GetCurrentSequenceName() )
+			last[i] = soldier.GetCurrentSequenceName()
 			printt( "NPC test: soldier", i + 1, "clip", last[i], "at", soldier.GetOrigin() )
 		}
 		wait 0.5

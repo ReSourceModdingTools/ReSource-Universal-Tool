@@ -23,6 +23,8 @@ struct DeployRow
     double closest = 0;       // to the enemy
     double farthest = 0;
     double again = 0;         // seconds before the same man is asked again
+    std::string needs;        // the ability it takes, empty when every man can
+    std::vector<FactTest> when; // what it is for, on the squad's features: a lost enemy, a pinned one
 };
 
 struct DeployMan
@@ -32,6 +34,7 @@ struct DeployMan
     bool seen = false;   // an enemy can shoot at him
     double cover = 0;    // 0 to 1
     double distance = 0; // to the enemy
+    std::function<bool(std::string_view)> can; // whether he has an ability. Empty: he has all of them
 };
 
 class DeployCore
@@ -46,7 +49,7 @@ class DeployCore
     void fight(SquadId squad, bool on, double now);
     // Null when nobody sends out anything now. `delay`: seconds of a fight before the first one.
     const DeployRow* next(SquadId squad, const std::vector<DeployMan>& men, const Tuning& tuning, double delay,
-                          double scale, double now, Handle& who) const;
+                          double scale, double now, Handle& who, const Facts* facts = nullptr) const;
     // `made`: the machine, when the game told it.
     void done(SquadId squad, const DeployRow& row, Handle who, bool worked, Handle made, double now);
     // Forgets machines that are gone and squads that are.

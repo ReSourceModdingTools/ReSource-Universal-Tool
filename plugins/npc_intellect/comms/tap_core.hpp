@@ -3,6 +3,8 @@
 #pragma once
 
 #include <algorithm>
+#include <map>
+#include <set>
 #include <string>
 #include <string_view>
 #include <unordered_map>
@@ -60,6 +62,11 @@ struct TapKind
     RadioCut cuts = RadioCut::never;
     bool cuts_squad = false;             // the whole squad, else only the carrier
     double cut_seconds = 0;              // how long they keep off the radio after they found out
+    bool denies = false;                 // the player can deny a call for backup he listens to, with the use button
+    // The trait of its carrier that works against it, 0 not at all to 1 it cannot be done. Empty: none does.
+    std::string resist;
+    // With the use button: how long the button is held longer against a resistance of a half. It grows to no end at 1.
+    double resist_seconds = 0;
 };
 
 struct TapSettings
@@ -79,6 +86,7 @@ struct TapSight
     double distance = 0;
     double facing = 1;
     bool enemies = false; // the player and the squad are on different sides
+    double resistance = 0; // of the trait the kind names, 0 to 1
 };
 
 struct FallenRadio
@@ -87,6 +95,13 @@ struct FallenRadio
     SquadId squad = kNoSquad;
     Vec3 position;
     double time = 0;
+};
+
+// A carrier whose radio is jammed, and for how long.
+struct Jammed
+{
+    Handle carrier = kNoHandle;
+    double seconds = 0;
 };
 
 class Taps
@@ -102,13 +117,37 @@ class Taps
     bool has_radio(SquadId squad) const;
     // A soldier died. When he carried a radio it stays where he fell.
     void died(Handle soldier, const Vec3& where, double now);
+    // He laid down his arms: his radio stays where he stands, like that of a fallen man, and he is off the net.
+    void leave_net(Handle soldier, const Vec3& where, double now);
+    // He is armed again and picks his radio up when it still works.
+    void join_net(Handle soldier);
+    bool off_net(Handle soldier) const;
     void forget(Handle soldier);
     const std::vector<FallenRadio>& fallen() const;
+
+    // Jams these carriers for some seconds, longer when they are jammed already. A squad without a carrier outside
+    // of it loses its radio as a whole, the others only the radios inside. False when none of them carries 1.
+    bool jam(const std::vector<Handle>& inside, Handle by, double seconds, double now);
+    // The same with a time of its own for each: the squad is back as soon as the first of them is.
+    bool jam(const std::vector<Jammed>& inside, Handle by, double now);
+    bool jammed(SquadId squad, double now) const;
+    // Follows a squad's call for backup by the events "backup.*". Who listens in when it is granted learns where and
+    // when they land: "tap.landing", source the caller, subject the player.
+    void follow_call(const Event& event, double now);
+    // Denies the call that a tap of his lets him deny: "comms.call_denied", source he, subject the caller. False when
+    // there is none.
+    bool deny(Handle player, double now);
+    // Whether anybody of the squad can still send.
+    bool radio_works(SquadId squad, double now) const;
     void allow(Handle player, std::string_view kind, bool allowed);
 
     // Empty when it may start, else why not.
     std::string refusal(const TapRequest& request, const TapSight& sight) const;
     std::string start(const TapRequest& request, const TapSight& sight, double now, Random& random);
+    // How much longer than a press the use button is held to start it against this resistance.
+    static double hold_seconds(const TapKind& kind, double resistance);
+    // A jam that ends by itself is made shorter by a resistance. Every other tap takes longer to start, or fails.
+    static bool shortened(const TapKind& kind);
     bool stop(Handle player, SquadId squad, std::string_view reason, double now);
     // `sight` is asked for each running tap.
     template <class Sight> void update(double now, Sight&& sight)
@@ -130,7 +169,11 @@ class Taps
     template <class Members> std::vector<std::pair<Handle, bool>> update_radios(double now, Members&& members)
     {
         by_tap_.clear();
-        for (const Cut& row : cuts(now))
+        cuts_.erase(std::remove_if(cuts_.begin(), cuts_.end(), [now](const Cut& row) { return now >= row.ends; }),
+                    cuts_.end());
+        const std::vector<Cut> all = cuts(now);
+        tell_jams(all, now);
+        for (const Cut& row : all)
             if (row.carrier != kNoHandle)
                 by_tap_.insert(row.carrier);
             else
@@ -138,6 +181,7 @@ class Taps
                     by_tap_.insert(who);
         std::unordered_set<Handle> cut = by_tap_;
         cut.insert(forced_.begin(), forced_.end());
+        cut.insert(off_net_.begin(), off_net_.end());
         std::vector<std::pair<Handle, bool>> changed;
         for (const Handle who : cut)
             if (told_.count(who) == 0)
@@ -168,6 +212,7 @@ class Taps
     bool tapped_by(SquadId squad, Handle player) const;
     std::vector<TapView> views() const;
     // "tap.started", "tap.stopped" (text reason) and "tap.noticed", with source the player, subject the carrier.
+    // "comms.jammed" (source who jams it, number seconds, 0: until he stops) and "comms.restored" of a squad.
     std::vector<Event> take_events();
 
   private:
@@ -181,9 +226,18 @@ class Taps
         Handle carrier = kNoHandle; // none: the whole squad
         SquadId squad = kNoSquad;
         double ends = 0;
+        Handle by = kNoHandle;
+        bool jams = false; // the squad did not choose it
     };
-    // The cuts of running taps and those that outlast one.
-    std::vector<Cut> cuts(double now);
+    struct Call
+    {
+        Handle caller = kNoHandle;
+        double id = 0;
+        double ends = 0; // 0: unknown
+    };
+    // The cuts of running taps and those that last by themselves.
+    std::vector<Cut> cuts(double now) const;
+    void tell_jams(const std::vector<Cut>& all, double now);
     static Cut cut_of(const TapKind& kind, const TapView& tap, double ends);
     void step(const Running& tap, const TapSight& sight, double now);
     void report(const char* kind, const TapView& tap, std::string_view reason, double now);
@@ -194,7 +248,10 @@ class Taps
     std::vector<FallenRadio> fallen_;
     std::unordered_map<Handle, std::unordered_set<std::string>> allowed_;
     std::vector<Event> events_;
-    std::vector<Cut> cuts_;              // of taps that were found out
+    std::vector<Cut> cuts_;              // of taps that were found out, and of jam()
+    std::set<SquadId> jams_told_;
+    std::map<SquadId, Call> calls_; // for backup, that run now
+    std::unordered_set<Handle> off_net_;
     std::unordered_set<Handle> forced_;  // by silence()
     std::unordered_set<Handle> by_tap_;  // by a tap, as of the last update
     std::unordered_set<Handle> told_;    // whom update_radios() reported as cut

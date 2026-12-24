@@ -48,6 +48,9 @@ struct Mover
     float speed = 0; // units per second
     std::uint32_t traverses = 0; // bit per traverse type the person can use
     std::map<std::uint8_t, float> traverse_seconds;
+    // What a second on a zipline costs him, 1 is as much as a second on foot. 0: he takes none.
+    float rides = 0;
+    float ride_speed = 0; // the most ground any ride makes good in a second
 };
 // False when the mover cannot take the link.
 bool link_seconds(const Mover& mover, std::uint8_t traverse, float length, float& out);
@@ -60,8 +63,11 @@ struct Reached
     std::uint8_t traverse = kWalk;
 };
 using Flood = std::unordered_map<PolyKey, Reached>;
+// Whether somebody would set foot on a polygon. Empty: on all of them.
+using Usable = std::function<bool(PolyKey, const NavPolygon&)>;
 // Everything within `limit` seconds. `open` is set when time ran out first.
-Flood flood(const NavSource& nav, const Place& from, const Mover& mover, float limit, const More& more, bool& open);
+Flood flood(const NavSource& nav, const Place& from, const Mover& mover, float limit, const More& more, bool& open,
+            const Usable& usable = {});
 
 struct PathGoal
 {
@@ -78,6 +84,8 @@ struct PathQuery
     float exposure_weight = 0;
     // 0 hidden to 1 in full view. Asked once per polygon, only for polygons the search reaches.
     std::function<float(const NavPolygon&)> exposure;
+    // The same for somebody on a zipline. Asked once per ride. Empty: nobody sees him.
+    std::function<float(const Ride&)> ride_exposure;
     // Seconds added for entering a polygon at a time from the start; infinity closes it. Below 0 counts as 0.
     std::function<float(const NavPolygon&, float)> extra;
     // Seconds added for walking straight between 2 points, such as through a closed door; infinity forbids it.
@@ -91,6 +99,8 @@ struct PathStep
     std::uint8_t traverse = kWalk; // of the link into this polygon
     float arrival = 0;             // seconds from the start
     float exposure = 0;
+    std::shared_ptr<const Ride> ride; // the link into this polygon, when it is one
+    float ride_exposure = 0;
 };
 
 struct Path
@@ -106,4 +116,6 @@ struct Path
     float longest_exposed_seconds = 0; // the longest stretch without a hidden polygon
 };
 Path find_path(const NavSource& nav, const PathQuery& query);
+// Fills in the exposed seconds from the corridor and the seconds of a path.
+void sum_exposure(Path& path);
 } // namespace npci::spatial

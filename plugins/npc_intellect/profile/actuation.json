@@ -33,6 +33,30 @@
   "notice_min_s": 0.4,
   "notice_max_s": 1.0
  },
+ "fighting_leg": {
+  "about": "Facing the enemy and firing while he moves. The game allows it within 1 distance per kind of NPC and never at a sprint, so a soldier who moves away turns his back. Shares are of the furthest distance his weapon engages at: range_share for every leg, asked_share for a leg that asks for it (a withdrawal). backward: only a model with a clip for this activity does it. A sprint on such a leg becomes run.",
+  "range_share": 0.75,
+  "asked_share": 1.0,
+  "backward": "ACT_RUN_AIM_BACKWARD",
+  "run": "ACT_RUN",
+  "sprints": ["ACT_SPRINT", "ACT_SPRINT_FORWARD", "ACT_SPRINT_BACKWARD", "ACT_SPRINT_LEFT", "ACT_SPRINT_RIGHT", "ACT_SPRINT_RUNAWAY"]
+ },
+ "script_jobs": {
+  "about": "Rows of script-bridge.json. hit_event, ride_event and death_event are what the scripts publish.",
+  "watch_hits": "soldier.watch_hits",
+  "hit_event": "script.soldier_hit",
+  "stand_down": "soldier.stand_down",
+  "synced_melee": "soldier.synced_melee",
+  "ride": "soldier.ride",
+  "ride_event": "script.soldier_ride_ended",
+  "hold_death": "soldier.hold_death",
+  "death_event": "script.soldier_dying",
+  "let_die": "soldier.let_die",
+  "hold_kill": "soldier.hold_kill",
+  "hackable": "soldier.hackable"
+ },
+ "deadly_events": ["kill", "gib"],
+ "body_bones": ["hip", "spine", "thigh"],
  "captain": {
   "about": "A soldier with this trait row gets these values of captain.json. health_multiplayer is the other health.",
   "row": "captain",

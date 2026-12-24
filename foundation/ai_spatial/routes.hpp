@@ -4,6 +4,7 @@
 
 #include <functional>
 #include <map>
+#include <memory>
 #include <string>
 #include <vector>
 
@@ -30,7 +31,8 @@ enum class LegEnd : std::uint8_t
     goal,
     cover,
     traverse, // the far side of a jump, climb or drop
-    threshold // before a doorway
+    threshold, // before a doorway
+    ride       // the far side of a zipline: the leg is the ride itself, nobody walks it
 };
 
 struct Leg
@@ -53,6 +55,9 @@ struct Leg
     bool crossing = false;         // longer in the open than wanted: smoke or covering fire first
     bool has_cover = false;
     CoverSpot cover;               // the stop at the end, when it is one
+    std::shared_ptr<const Ride> ride; // the whole ride, when the leg is one
+    Handle line = kNoHandle;          // its line, where he takes it and where he leaves it
+    Vec3 on, off;
 };
 
 struct Route

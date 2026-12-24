@@ -66,9 +66,11 @@ bool read_planner_game(std::string_view text_in, PlannerGame& out, Problems& pro
                               {"search_keep_s", &read.search_keep_s},
                               {"push_speed", &read.push_speed, NumberRule::above_zero},
                               {"push_angle", &read.push_angle, NumberRule::above_zero},
-                              {"push_again_s", &read.push_again_s, NumberRule::above_zero}},
+                              {"push_again_s", &read.push_again_s, NumberRule::above_zero},
+                              {"friend_near", &read.friend_near}},
                              {"about", "comments", "cover_wanted", "near_miss_conditions", "hit_conditions",
-                              "reload_schedule", "condition_says", "schedule_says"},
+                              "reload_schedule", "condition_says", "schedule_says", "dodge_conditions",
+                              "no_ammo_conditions", "synced_melee_schedules", "flinch_schedules", "trait_fallback"},
                              "member.game", problems);
     if (const auto name = object.FindMember("reload_schedule"); name != object.MemberEnd() && name->value.IsString())
         read.reload_schedule = name->value.GetString();
@@ -85,8 +87,30 @@ bool read_planner_game(std::string_view text_in, PlannerGame& out, Problems& pro
     }
     good = read_names(object, "near_miss_conditions", read.near_miss_conditions, problems) && good;
     good = read_names(object, "hit_conditions", read.hit_conditions, problems) && good;
+    good = read_names(object, "no_ammo_conditions", read.no_ammo_conditions, problems) && good;
+    good = read_names(object, "synced_melee_schedules", read.synced_melee_schedules, problems) && good;
+    good = read_names(object, "flinch_schedules", read.flinch_schedules, problems) && good;
+    if (const auto traits = object.FindMember("trait_fallback");
+        traits != object.MemberEnd() && traits->value.IsObject())
+    {
+        for (auto row = traits->value.MemberBegin(); row != traits->value.MemberEnd(); ++row)
+            if (row->value.IsNumber())
+                read.trait_fallback[row->name.GetString()] = row->value.GetDouble();
+            else
+            {
+                problems.push_back(std::string("member.game.trait_fallback: \"") + row->name.GetString() +
+                                   "\" is no number");
+                good = false;
+            }
+    }
+    else
+    {
+        problems.push_back("member.game: \"trait_fallback\" is not a table");
+        good = false;
+    }
     for (const auto& [name, says] : {std::pair("condition_says", &read.condition_says),
-                                     std::pair("schedule_says", &read.schedule_says)})
+                                     std::pair("schedule_says", &read.schedule_says),
+                                     std::pair("dodge_conditions", &read.dodge_conditions)})
     {
         const auto table = object.FindMember(name);
         if (table == object.MemberEnd() || !table->value.IsObject())
@@ -119,6 +143,10 @@ void MemberBook::tell(Handle npc, const MemberNews& news)
         event.set("reason", std::string_view(news.reason));
     if (!news.grenade.empty())
         event.set("grenade_kind", std::string_view(news.grenade));
+    for (const auto& [name, value] : news.texts)
+        event.set(name, std::string_view(value));
+    if (news.seconds > 0)
+        event.set("seconds", news.seconds);
     kernel_.publish(std::move(event));
 }
 
@@ -320,6 +348,21 @@ void MemberBook::cancel_order(Handle npc)
         found->cancel_order();
 }
 
+bool MemberBook::take_body(Handle npc, double until)
+{
+    const auto row = rows_.find(npc);
+    if (row == rows_.end())
+        return false;
+    row->second.body_until = until;
+    return true;
+}
+
+bool MemberBook::body_taken(Handle npc) const
+{
+    const auto row = rows_.find(npc);
+    return row != rows_.end() && kernel_.now() < row->second.body_until;
+}
+
 MemberFaults MemberBook::faults() const
 {
     MemberFaults out = gone_;
@@ -403,6 +446,7 @@ Value order_value(const MemberOrder& order)
     Value out = Value::object();
     out.set("kind", Value::str(order.kind))
         .set("goal", order.has_goal ? Value::vec(order.goal) : Value())
+        .set("target", order.target == kNoHandle ? Value() : Value::ent(order.target))
         .set("priority", Value::num(order.priority))
         .set("issued", Value::num(order.issued))
         .set("expires", Value::num(order.expires))
@@ -425,6 +469,7 @@ bool give(MemberBook& book, Handle npc, const Value& in, std::string& error)
         order.goal = goal->vector;
         order.has_goal = true;
     }
+    order.target = in.entity_or("target", kNoHandle);
     order.priority = static_cast<int>(in.number_or("priority", 0));
     order.issued = book.now();
     order.expires = in.number_or("expires", 0);
@@ -506,6 +551,10 @@ class Entries
     void event(const char* kind, const char* about, const char* reason)
     {
         registry_.describe_event(kModule, EventDoc{kind, about, {Param{"reason", Kind::text, false, reason}}});
+    }
+    void event(const char* kind, const char* about, std::vector<Param> fields)
+    {
+        registry_.describe_event(kModule, EventDoc{kind, about, std::move(fields)});
     }
 
     template <class Item> void add(Item item)
@@ -597,7 +646,7 @@ void intention_values(Entries& on, MemberBook* book)
                    order.set("kind", Value::str("relocate")).set("goal", *where);
                    return give(*book, npc, order, error);
                });
-    on.soldier("member.order", "the order he follows, null without one. Set a table with kind, goal, priority, "
+    on.soldier("member.order", "the order he follows, null without one. Set a table with kind, goal, target, priority, "
                                "expires, rate and may_move, or null to take it back. from is read only: where he "
                                "was when he began to act on it",
                Kind::none,
@@ -792,6 +841,15 @@ void inner_values(Entries& on, MemberBook* book)
                    const MemberFacts* const held = book->facts(of.npc());
                    if (!held)
                        return Value();
+                   Value openings = Value::array();
+                   for (const Opening& at : held->openings)
+                   {
+                       Value item = Value::object();
+                       item.set("kind", Value::str(at.kind))
+                           .set("worth", Value::num(at.worth))
+                           .set("until", Value::num(at.until));
+                       openings.add(std::move(item));
+                   }
                    Value out = Value::object();
                    out.set("time", Value::num(held->now))
                        .set("position", Value::vec(held->position))
@@ -809,7 +867,19 @@ void inner_values(Entries& on, MemberBook* book)
                        .set("shows_himself", Value::flag(held->shows_himself))
                        .set("melee_threat",
                             held->melee_threat == kNoHandle ? Value() : Value::ent(held->melee_threat))
-                       .set("melee_distance", Value::num(held->melee_distance));
+                       .set("melee_distance", Value::num(held->melee_distance))
+                       .set("facing", Value::num(held->facing))
+                       .set("speed", Value::num(held->speed))
+                       .set("out_of_ammo", Value::flag(held->out_of_ammo))
+                       .set("can_dodge", Value::flag(may_dodge(held->dodge, held->now)))
+                       .set("can_cower", Value::flag(held->can_cower))
+                       .set("disoriented", Value::num(held->daze))
+                       .set("flees", Value::flag(held->flees))
+                       .set("stood_down", Value::flag(held->stood_down))
+                       .set("riding", Value::flag(held->riding))
+                       .set("calls", Value::flag(held->now < held->calls_until))
+                       .set("held", Value::flag(held->held))
+                       .set("openings", std::move(openings));
                    return out;
                },
                nullptr, "it is measured anew in every step; the values of the modules it comes from can be set");
@@ -892,14 +962,23 @@ void global_values(Entries& on, MemberBook* book)
 void actions(Entries& on, MemberBook* book)
 {
     on.command("member.give_order", "gives him an order. He acts on it after a human delay",
-               {Param{"kind", Kind::text, false, "advance, hold, suppress, withdraw, flank, search, guard or relocate"},
+               {Param{"kind", Kind::text, false,
+                      "advance, hold, suppress, withdraw, flank, search, guard, relocate, or an order of a row of acts "
+                      "in member.json"},
                 Param{"goal", Kind::vector, true, "where"},
+                Param{"target", Kind::entity, true, "who it is about"},
                 Param{"priority", Kind::number, true, "a lower one does not replace a higher one"},
                 Param{"expires", Kind::number, true, "game time, 0 for never"},
                 Param{"rate", Kind::text, true, "a row of fire.json"},
                 Param{"may_move", Kind::boolean, true, "false: he stays in cover until it is his turn"}},
                [book](Handle npc, MemberPlanner&, const Value& args, std::string& error) {
                    return give(*book, npc, args, error);
+               });
+    on.command("member.take_body",
+               "his body is yours: the planner starts nothing and holds his fire. His order ends as failed",
+               {Param{"until", Kind::number, false, "game time, 0 gives it back"}},
+               [book](Handle npc, MemberPlanner&, const Value& args, std::string&) {
+                   return book->take_body(npc, args.number_or("until", 0));
                });
     on.command("member.cancel_order", "takes his order back", {},
                [](Handle, MemberPlanner& of, const Value&, std::string&) {
@@ -953,5 +1032,21 @@ void register_member(Registry& registry, MemberBook& book, Problems& problems)
              "he sees an opponent come at him; subject is the opponent, position where. Once per push and squad",
              "not set");
     on.event("member.fault", "a rule was broken", "which counter went up");
+    const auto text = [](const char* name, const char* about) { return Param{name, Kind::text, false, about}; };
+    const Param seconds{"seconds", Kind::number, true, "how long it takes"};
+    on.event("member.dodged", "he throws himself aside; subject is who he fights",
+             {text("way", "schedule of the game")});
+    on.event("member.rolled", "a clip carries him over a part of his way; subject is who he fights",
+             {text("way", "the clip, or a schedule of the game"), seconds});
+    on.event("member.cowers", "broken and without a way out he makes himself small", std::vector<Param>());
+    on.event("member.synced_melee", "a paired melee of the game began; subject is the other one",
+             std::vector<Param>());
+    on.event("member.out_of_ammo", "his main weapon has no rounds left", std::vector<Param>());
+    on.event("member.exploits", "he makes use of an opponent who is easy to hurt; subject is the opponent",
+             {text("kind", "a row of vulnerabilities in knowledge.json"), text("answer", "what he answers with")});
+    on.event("member.acts", "he does an order of a row of acts at its place; subject is who it is about",
+             {text("reason", "begins, done or interrupted"), text("act", "the order")});
+    on.event("soldier.tripped", "a hit made him stumble or fall",
+             {text("part", "a row of body_parts in knowledge.json"), seconds});
 }
 } // namespace npci

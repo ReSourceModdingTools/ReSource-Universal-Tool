@@ -276,6 +276,9 @@ void shipped_tests()
     bool leads_somewhere = true;
     for (const ListenRow& row : bus.listens)
     {
+        // The event names the kind.
+        if (row.say.empty() && !row.say_from.empty())
+            continue;
         const std::string kind = row.say.empty() ? row.event : row.say;
         const std::string head = kind.substr(0, kind.find('.'));
         leads_somewhere = leads_somewhere && (bus.types.count(kind) > 0 || bus.types.count(head) > 0);
@@ -722,14 +725,18 @@ void wiring_tests()
           "backup.arriving", "backup.arrived", "backup.no_answer", "backup.commitment_failed",
           "regroup.link_up_call", "regroup.link_up_answer", "regroup.merged", "warning.machine_turned",
           "warning.melee", "warning.grenade", "squad.fire_gap", "taking_fire.pinned", "status.moving",
-          "status.pinned"})
+          "status.pinned", "squad.gap_covered", "member.out_of_ammo", "member.exploits", "squad.exploits",
+          "squad.assist", "member.cowers", "ordnance.scan", "ordnance.smoke", "soldier.disoriented",
+          "soldier.tripped", "soldier.ride_started", "soldier.killed_unarmed", "remains.found", "comms.jammed",
+          "comms.restored", "backup.call_started", "backup.granted", "backup.refused", "soldier.downed",
+          "soldier.bled_out", "soldier.revived", "soldier.stimmed"})
     {
         Stage stage;
         const std::string title = std::string("comms: soldiers say or show ") + kind;
         const CommId id = stage.bus.hear(stage.world, event_of(kind), stage.now);
         const std::vector<CommView> messages = stage.bus.messages();
         const CommType* const row = messages.empty() ? nullptr : stage.bus.type(messages.front().kind);
-        bool carried = row && (!row->gesture.empty() || voiced.count(messages.front().kind) > 0 ||
+        bool carried = row && (!row->gestures.empty() || voiced.count(messages.front().kind) > 0 ||
                                voiced.count(row->kind) > 0);
         if (row)
             for (const std::string& other : row->instead)
@@ -737,7 +744,10 @@ void wiring_tests()
         check(id != 0 && carried, title.c_str());
     }
     for (const char* const kind : {"morale.breaking", "morale.steady", "regroup.failed", "squad.created",
-                                   "squad.collapse", "squad.plan", "team.phase"})
+                                   "squad.collapse", "squad.plan", "team.phase", "outfit.assigned",
+                                   "member.synced_melee", "soldier.recovered", "soldier.hurt_by",
+                                   "soldier.ride_ended", "opponent.vulnerable", "opponent.recovered",
+                                   "comms.banter"})
     {
         Stage stage;
         const std::string title = std::string("comms: soldiers keep silent about ") + kind;
@@ -1183,7 +1193,330 @@ struct FakeApi final : CommsApi
     {
         return stage.bus.taps.stop(player, squad, "test", stage.now);
     }
+    bool radio_works(SquadId squad) const override
+    {
+        return stage.bus.taps.radio_works(squad, stage.now);
+    }
+    bool jam(const Vec3&, float, double seconds, Handle by) override
+    {
+        std::vector<Handle> inside;
+        for (const auto& [who, squad] : stage.bus.taps.carriers())
+            inside.push_back(who);
+        return stage.bus.taps.jam(inside, by, seconds, stage.now);
+    }
 };
+
+Event event_with(const char* kind, Handle source, Handle subject = kNoHandle)
+{
+    Event event;
+    event.kind = kind;
+    event.source = source;
+    event.subject = subject;
+    event.squad = kSquad;
+    return event;
+}
+
+// Who was heard with a message of this kind.
+std::set<Handle> speakers(const Stage& stage, std::string_view kind)
+{
+    std::set<Handle> out;
+    for (const Heard& row : stage.all("comm.heard"))
+        if (row.event.text("of") == kind)
+            out.insert(row.event.source);
+    return out;
+}
+
+void update_radios(Stage& stage)
+{
+    stage.bus.taps.update_radios(stage.now, [&](SquadId squad) { return stage.world.members(squad); });
+}
+
+void jam_tests()
+{
+    Stage stage;
+    Taps& taps = stage.bus.taps;
+    stage.world.players = {{50000, 0, 0}};
+    check(!taps.radio_works(kSquad, stage.now), "jam: a squad without a carrier has no radio that works");
+    taps.set_carrier(kLeader, kSquad, true);
+    check(taps.radio_works(kSquad, stage.now) && stage.tap("hack_radio", kLeader).empty(), "jam: a carrier's does");
+    check(!taps.jam({kThird}, kOther, 5, stage.now), "jam: who carries no radio has nothing to jam");
+    check(taps.jam({kLeader}, kOther, 5, stage.now) && taps.jammed(kSquad, stage.now) &&
+              !taps.radio_works(kSquad, stage.now),
+          "jam: without another carrier the squad is off the air");
+    update_radios(stage);
+    stage.say("order.hold", kLeader);
+    stage.run(4);
+    const std::vector<Heard> told = stage.all("comms.jammed");
+    check(stage.world.played.empty(), "jam: no radio copy goes out");
+    check(told.size() == 1 && told.front().event.source == kOther && told.front().event.number("seconds", 0) > 0 &&
+              stage.all("comms.restored").empty(),
+          "jam: the squad learns of it once");
+    stage.run(2);
+    update_radios(stage);
+    stage.run(0.2);
+    check(stage.all("comms.restored").size() == 1 && taps.radio_works(kSquad, stage.now),
+          "jam: it is over in its time");
+    stage.say("order.fall_back", kLeader);
+    stage.run(5);
+    check(stage.world.played.size() == 1 && stage.world.played.front().radio == std::vector<Handle>{kPlayer},
+          "jam: then the radio copies go out again");
+
+    Stage pair;
+    pair.bus.taps.set_carrier(kLeader, kSquad, true);
+    pair.bus.taps.set_carrier(kSecond, kSquad, true);
+    pair.bus.taps.jam({kLeader}, kNoHandle, 5, pair.now);
+    check(pair.bus.taps.radio_works(kSquad, pair.now) && !pair.bus.taps.jammed(kSquad, pair.now),
+          "jam: a second carrier outside keeps the squad on the air");
+}
+
+void resistance_tests()
+{
+    Stage stage;
+    Taps& taps = stage.bus.taps;
+    taps.set_carrier(kLeader, kSquad, true);
+    taps.set_carrier(kSecond, kSquad, true);
+    check(taps.jam(std::vector<Jammed>{{kLeader, 10}, {kSecond, 4}}, kOther, stage.now) &&
+              !taps.radio_works(kSquad, stage.now + 3.5),
+          "resist: with every carrier jammed the squad is off the air");
+    check(taps.radio_works(kSquad, stage.now + 4.5), "resist: it is back with the first of them");
+
+    Stage firm;
+    firm.bus.taps.set_carrier(kLeader, kSquad, true);
+    check(!firm.bus.taps.jam(std::vector<Jammed>{{kLeader, 0}}, kOther, firm.now) &&
+              firm.bus.taps.radio_works(kSquad, firm.now),
+          "resist: a jam that lasts no time is none");
+    TapSight sight = Stage::near_sight();
+    sight.resistance = 1;
+    check(!firm.tap("hack_radio", kLeader, sight).empty() && !firm.bus.taps.tapped(kSquad),
+          "resist: who withstands it completely is not hacked");
+    sight.resistance = 0.5;
+    check(firm.tap("hack_radio", kLeader, sight).empty(), "resist: half of it only makes it harder");
+
+    const TapKind* const hack = firm.bus.taps.kind("hack_radio");
+    const TapKind* const jammer = firm.bus.taps.kind("jam_radio");
+    check(hack && jammer && !hack->resist.empty() && !jammer->resist.empty(),
+          "resist: the shipped kinds name the trait that works against them");
+    if (!hack || !jammer)
+        return;
+    check(Taps::hold_seconds(*hack, 0) == 0 && Taps::hold_seconds(*hack, 0.5) == hack->resist_seconds &&
+              Taps::hold_seconds(*hack, 0.75) > hack->resist_seconds,
+          "resist: the button is held longer the better he withstands it");
+    check(Taps::shortened(*jammer) && !Taps::shortened(*hack) && Taps::hold_seconds(*jammer, 0.5) == 0,
+          "resist: a jam gets shorter instead");
+}
+
+void medic_tests()
+{
+    Stage stage;
+    stage.bus.hear(stage.world, event_with("soldier.downed", kSecond, kOther), stage.now);
+    std::map<std::string, CommView> told;
+    for (const CommView& row : stage.bus.messages())
+        told[row.kind] = row;
+    check(told.count("status.medic") == 1 && told["status.medic"].source == kSecond,
+          "medic: a downed man calls for help himself");
+    check(told.count("casualty.wounded") == 1 && told["casualty.wounded"].source == kLeader &&
+              told["casualty.wounded"].subject == kSecond,
+          "medic: a mate tells who is down, not who did it");
+
+    Stage stim;
+    stim.bus.hear(stim.world, event_with("soldier.stimmed", kSecond, kThird), stim.now);
+    const std::vector<CommView> thanks = stim.bus.messages();
+    check(thanks.size() == 1 && thanks.front().source == kThird, "medic: who got the stim answers");
+}
+
+void cheer_tests()
+{
+    Stage stage;
+    BusSettings settings = stage.bus.settings();
+    for (ListenRow& row : settings.listens)
+        if (row.say == "status.cheer")
+            row.chance = 1;
+    stage.bus.configure(std::move(settings));
+    const CommType* const cheer = stage.bus.type("status.cheer");
+    check(cheer && cheer->gestures.size() > 1, "cheer: there is more than 1 sign for it");
+    stage.bus.hear(stage.world, event_with("status.target_down", kSecond, kOther), stage.now);
+    stage.run(14);
+    bool shown = false;
+    for (const Heard& sign : stage.all("comm.gesture"))
+        shown = shown || (cheer && sign.event.source == kSecond &&
+                          std::find(cheer->gestures.begin(), cheer->gestures.end(),
+                                    std::string(sign.event.text("gesture"))) != cheer->gestures.end());
+    check(shown, "cheer: who brought them down shows 1 of the signs");
+    const CommType* const plain = stage.bus.type("order.hold");
+    check(plain && plain->gestures.size() <= 1, "cheer: a single name is a list of 1");
+}
+
+void spoken_event_tests()
+{
+    Stage stage;
+    stage.bus.hear(stage.world, event_with("member.out_of_ammo", kSecond), stage.now);
+    stage.run(10);
+    const std::set<Handle> covering = speakers(stage, "status.covering");
+    check(speakers(stage, "status.out_of_ammo") == std::set<Handle>{kSecond} && !covering.empty() &&
+              covering.count(kSecond) == 0,
+          "comms: a mate answers the call that the ammunition is gone");
+
+    Stage cover;
+    cover.bus.hear(cover.world, event_with("squad.gap_covered", kThird, kSecond), cover.now);
+    cover.run(6);
+    check(speakers(cover, "status.covering") == std::set<Handle>{kThird}, "comms: who covers a reload says so");
+
+    // A row of knowledge.json that comms has never heard of.
+    Stage made_up;
+    Event weak = event_with("opponent.vulnerable", kNoHandle, kOther);
+    weak.set("kind", std::string_view("stuck in a door")).set("says", std::string_view("contact.exposed"));
+    check(made_up.bus.hear(made_up.world, weak, made_up.now) != 0 &&
+              made_up.bus.messages().front().kind == "contact.exposed",
+          "comms: a new kind of weakness is told with the kind its row names");
+    Event press = event_with("member.exploits", kSecond, kOther);
+    press.set("answer", std::string_view("press"));
+    made_up.bus.hear(made_up.world, press, made_up.now);
+    Event unknown = event_with("member.exploits", kThird, kOther);
+    unknown.set("answer", std::string_view("lure"));
+    const CommId id = made_up.bus.hear(made_up.world, unknown, made_up.now);
+    std::set<std::string> kinds;
+    for (const CommView& row : made_up.bus.messages())
+        kinds.insert(row.kind);
+    check(kinds.count("status.exploit.press") == 1 && id != 0,
+          "comms: what they do about it has a kind of its own, and an unknown answer the common one");
+}
+
+void surrender_tests()
+{
+    Stage stage;
+    Taps& taps = stage.bus.taps;
+    taps.set_carrier(kSecond, kSquad, true);
+    stage.say("order.hold", kSecond);
+    stage.bus.leave_net(kSecond, {1, 2, 3}, stage.now);
+    check(taps.off_net(kSecond) && !taps.radio_works(kSquad, stage.now) && taps.fallen().size() == 1,
+          "surrender: his radio counts as lost");
+    check(stage.say("order.hold", kSecond) == 0, "surrender: he sends nothing");
+    stage.run(4);
+    check(stage.all("comm.obey").empty(), "surrender: what he still wanted to say is not said");
+    stage.say("order.fall_back", kLeader);
+    stage.run(4);
+    const std::vector<Heard> reached = stage.all("comm.obey");
+    check(reached.size() == 1 && reached.front().event.subject == kThird, "surrender: he gets nothing");
+    check(stage.tap("dead_radio", kSecond).empty(), "surrender: the radio he put down can be tapped");
+    stage.bus.join_net(kSecond);
+    check(!taps.off_net(kSecond) && taps.radio_works(kSquad, stage.now) && taps.fallen().empty(),
+          "surrender: armed again he picks it up");
+
+    Stage told;
+    told.bus.leave_net(kSecond, {}, told.now);
+    told.bus.hear(told.world, event_with("soldier.surrendered", kSecond), told.now);
+    std::map<std::string, Handle> said;
+    for (const CommView& row : told.bus.messages())
+        said[row.kind] = row.source;
+    check(said.count("status.surrendered") == 1 && said["status.surrendered"] == kSecond &&
+              said.count("status.mate_surrendered") == 1 && said["status.mate_surrendered"] != kSecond,
+          "surrender: he has a message of his own, and a mate tells of it");
+    told.run(4);
+    check(std::none_of(told.world.played.begin(), told.world.played.end(),
+                       [](const auto& row) { return row.speaker == kSecond; }),
+          "surrender: without a recorded line for it he is silent");
+}
+
+void backup_call_tests()
+{
+    Stage stage;
+    Taps& taps = stage.bus.taps;
+    const auto publish = [&stage](Event event) {
+        stage.bus.taps.follow_call(event, stage.now);
+        return stage.bus.hear(stage.world, event, stage.now);
+    };
+    const auto call = [](double id) {
+        Event event = event_with("backup.call_started", kLeader);
+        event.set("id", id).set("seconds", 6.0);
+        return event;
+    };
+    taps.set_carrier(kLeader, kSquad, true);
+    check(publish(call(1)) != 0 && !taps.deny(kPlayer, stage.now), "backup call: only who listens in can deny it");
+    stage.run(4);
+    check(speakers(stage, "backup.call") == std::set<Handle>{kLeader},
+          "backup call: the caller is heard while he calls");
+    check(stage.tap("hack_radio", kLeader).empty() && taps.deny(kPlayer, stage.now), "backup call: a hacker denies it");
+    check(!taps.deny(kPlayer, stage.now), "backup call: a call is denied once");
+    stage.run(0.2);
+    const std::vector<Heard> denied = stage.all("comms.call_denied");
+    check(denied.size() == 1 && denied.front().event.source == kPlayer && denied.front().event.subject == kLeader &&
+              denied.front().event.number("id", 0) == 1,
+          "backup call: the event names the call");
+
+    Event cut = event_with("backup.call_cut", kLeader);
+    cut.set("id", 1.0).set("radio_works", 1.0).set("why", std::string_view("he is down"));
+    check(publish(cut) == 0, "backup call: a caller who is stopped says nothing");
+    cut.set("why", std::string_view("denied"));
+    check(publish(cut) != 0, "backup call: a denied one is told");
+    stage.run(8);
+
+    publish(call(2));
+    stage.run(6);
+    Event granted = event_with("backup.granted", kNoHandle);
+    granted.at({10, 20, 30}).set("seconds", 9.0).set("count", 4.0).set("entry", std::string_view("pod"));
+    check(publish(granted) != 0, "backup call: the leader passes the answer on");
+    stage.run(0.2);
+    const std::vector<Heard> landing = stage.all("tap.landing");
+    check(landing.size() == 1 && landing.front().event.subject == kPlayer && landing.front().event.position.y == 20 &&
+              landing.front().event.source == kLeader && landing.front().event.number("seconds", 0) == 9,
+          "backup call: who listens in learns where and when they land");
+    check(!taps.deny(kPlayer, stage.now), "backup call: what is granted cannot be denied any more");
+
+    Stage broken;
+    broken.say("backup.call", kLeader);
+    broken.bus.break_off(broken.world, kLeader, "backup.call", broken.now);
+    check(broken.bus.messages().empty(), "backup call: a cut ends the words of the call");
+}
+
+void banter_tests()
+{
+    Kernel kernel;
+    BanterCore core;
+    core.settings = {1, 400, 6000, 0, {10, 10}, {2, 2}, {1, 1}, {}};
+    std::vector<SceneMan> men(2);
+    for (std::size_t i = 0; i < men.size(); ++i)
+    {
+        men[i].who = static_cast<Handle>(i + 1);
+        men[i].squad = kSquad;
+        men[i].team = 2;
+        men[i].position = {static_cast<float>(i) * 100, 0, 0};
+        men[i].relaxed = men[i].starts = true;
+    }
+    double now = 0;
+    const auto run = [&](int seconds) {
+        std::vector<Event> out;
+        for (int i = 0; i < seconds; ++i, now += 1)
+            for (Event& line : core.look(men, now, [&](SquadId) -> Random& { return kernel.stream("test"); }))
+                out.push_back(std::move(line));
+        return out;
+    };
+    check(run(10).empty(), "banter: nobody talks the moment they meet");
+    const std::vector<Event> talk = run(5);
+    check(talk.size() == 2 && talk[0].text("part") == "open" && talk[1].text("part") == "reply" &&
+              talk[0].source == talk[1].subject && talk[1].source == talk[0].subject,
+          "banter: 1 begins and the other answers");
+    check(core.take_ended().empty() && !core.talks(kSquad), "banter: it ends by itself");
+    while (!core.talks(kSquad) && now < 100)
+        run(1);
+    check(core.talks(kSquad), "banter: after a pause they talk again");
+    men[1].relaxed = false;
+    check(run(20).empty() && !core.talks(kSquad) && !core.take_ended().empty(), "banter: the first suspicion ends it");
+    men[1].relaxed = true;
+    men[1].position = {5000, 0, 0};
+    check(run(40).empty(), "banter: not with somebody far away");
+
+    core.settings.radio_chance = 1;
+    men[1].squad = kSquad + 1;
+    men[0].radio = true;
+    check(run(40).empty(), "banter: nor by radio with a squad that has none");
+    men[1].radio = true;
+    const std::vector<Event> far_talk = run(40);
+    check(!far_talk.empty() && far_talk.front().number("radio", 0) == 1, "banter: 2 squads talk over the radio");
+
+    Stage stage;
+    for (const Event& line : talk)
+        check(stage.bus.hear(stage.world, line, stage.now) != 0, "banter: the shipped rows have words for each part");
+}
 
 void script_tests()
 {
@@ -1282,6 +1615,14 @@ void script_tests()
     works("comms.tapped_by", of_player);
     check(out == Value::flag(true), "comms: script sees who taps");
     check(registry.get("comms.taps", 0, out, error) && out.list.size() == 1, "comms: script sees the taps");
+    Value squad = Value::object();
+    squad.set("squad", Value::num(kSquad));
+    works("comms.radio_works", squad);
+    check(out == Value::flag(stage.bus.taps.radio_works(kSquad, stage.now)), "comms: script asks for the radio");
+    Value jam = Value::object();
+    jam.set("position", Value::vec({0, 0, 0})).set("radius", Value::num(500)).set("seconds", Value::num(5));
+    works("comms.jam", jam);
+    check(out == Value::flag(true) && stage.bus.taps.jammed(kSquad, stage.now), "comms: script jams a place");
     works("comms.stop_tap", of_player);
     check(out == Value::flag(true) && !stage.bus.taps.tapped(kSquad), "comms: script ends a tap");
     tap.set("kind", Value::str("no_such_tap"));
@@ -1407,7 +1748,8 @@ void scene_tests()
     clear_view = false;
     check(look().empty(), "scene: nobody tells of what nobody sees");
     clear_view = true;
-    check(look() == Kinds{"scene.friend_appears"} && look().empty(), "scene: a friendly drone that turns up is told once");
+    check(look() == Kinds{"scene.friend_appears"} && look().empty(),
+          "scene: a friendly drone that turns up is told once");
     things.back().position = {400, 0, 0};
     check(look() == Kinds{"scene.friend_near"} && look().empty(), "scene: and once more when it comes near");
     things.back().team = 3;
@@ -1453,6 +1795,14 @@ const npci_tests::Suite suite("comms", [] {
     legibility_tests();
     repeat_tests();
     radio_cut_tests();
+    jam_tests();
+    resistance_tests();
+    medic_tests();
+    cheer_tests();
+    spoken_event_tests();
+    surrender_tests();
+    backup_call_tests();
+    banter_tests();
     script_tests();
     voice_bank_tests();
     scene_tests();

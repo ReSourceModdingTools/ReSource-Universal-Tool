@@ -11,6 +11,7 @@
 #include <vector>
 
 #include "../core/module.hpp"
+#include "../knowledge/knowledge_api.hpp"
 #include "../plugin.hpp"
 #include "../squad/squad_api.hpp"
 #include "../world/world_api.hpp"
@@ -302,6 +303,12 @@ class SensesModule final : public Module, public Senses
                 MemberView view;
                 if (squads->member(observer, view))
                     g_board.set_pressure(observer, view.suppression);
+            }
+        if (const Knowledge* const knowledge = service_of<Knowledge>(host, "knowledge"))
+            for (const Handle observer : g_board.observers())
+            {
+                double until = 0, strength = 0;
+                g_board.set_disoriented(observer, knowledge->disoriented(observer, until, strength) ? strength : 0);
             }
         if (g_have_cloak)
         {

@@ -89,6 +89,34 @@
       "to": "platform/npc_intellect/team.json"
     },
     {
+      "from": "plugins/npc_intellect/profile/remains.json",
+      "to": "platform/npc_intellect/remains.json"
+    },
+    {
+      "from": "plugins/npc_intellect/profile/ordnance.json",
+      "to": "platform/npc_intellect/ordnance.json"
+    },
+    {
+      "from": "plugins/npc_intellect/profile/outfit.json",
+      "to": "platform/npc_intellect/outfit.json"
+    },
+    {
+      "from": "plugins/npc_intellect/profile/medic.json",
+      "to": "platform/npc_intellect/medic.json"
+    },
+    {
+      "from": "plugins/npc_intellect/profile/repertoire.json",
+      "to": "platform/npc_intellect/repertoire.json"
+    },
+    {
+      "from": "plugins/npc_intellect/profile/idle.json",
+      "to": "platform/npc_intellect/idle.json"
+    },
+    {
+      "from": "plugins/npc_intellect/profile/stealth.json",
+      "to": "platform/npc_intellect/stealth.json"
+    },
+    {
       "from": "plugins/npc_intellect/script/mod.vdf",
       "to": "mods/ResourceNpcIntellect/mod.vdf"
     },
@@ -99,6 +127,26 @@
     {
       "from": "plugins/npc_intellect/script/scripts/vscripts/sv_npc_intellect.gnut",
       "to": "mods/ResourceNpcIntellect/scripts/vscripts/sv_npc_intellect.gnut"
+    },
+    {
+      "from": "plugins/npc_intellect/script/scripts/vscripts/sv_npc_intellect_soldier.gnut",
+      "to": "mods/ResourceNpcIntellect/scripts/vscripts/sv_npc_intellect_soldier.gnut"
+    },
+    {
+      "from": "plugins/npc_intellect/script/scripts/vscripts/sv_npc_intellect_remains.gnut",
+      "to": "mods/ResourceNpcIntellect/scripts/vscripts/sv_npc_intellect_remains.gnut"
+    },
+    {
+      "from": "plugins/npc_intellect/script/scripts/vscripts/sv_npc_intellect_ordnance.gnut",
+      "to": "mods/ResourceNpcIntellect/scripts/vscripts/sv_npc_intellect_ordnance.gnut"
+    },
+    {
+      "from": "plugins/npc_intellect/script/scripts/vscripts/sv_npc_intellect_outfit.gnut",
+      "to": "mods/ResourceNpcIntellect/scripts/vscripts/sv_npc_intellect_outfit.gnut"
+    },
+    {
+      "from": "plugins/npc_intellect/script/scripts/vscripts/sv_npc_intellect_stealth.gnut",
+      "to": "mods/ResourceNpcIntellect/scripts/vscripts/sv_npc_intellect_stealth.gnut"
     }
   ]
 }

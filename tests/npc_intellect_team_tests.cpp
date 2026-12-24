@@ -13,6 +13,7 @@
 #include <cstdint>
 #include <cstdio>
 #include <map>
+#include <set>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -44,6 +45,31 @@ const TeamSettings& shipped()
     return settings;
 }
 
+// Calls that take no time and are always granted, for what comes after the call.
+const TeamSettings& plain()
+{
+    static const TeamSettings settings = [] {
+        TeamSettings out = shipped();
+        out.backup.call.parts.clear();
+        AuthorityRow row;
+        row.id = "anybody";
+        row.by_squads = row.by_command = true;
+        row.odds = 1;
+        out.backup.authority = {row};
+        return out;
+    }();
+    return settings;
+}
+
+// The shipped call with its length and its cuts, always granted and always tried again.
+TeamSettings sure()
+{
+    TeamSettings out = shipped();
+    out.backup.authority = plain().backup.authority;
+    out.backup.call.retry_chance = 1;
+    return out;
+}
+
 const SquadSettings& tactics()
 {
     static const SquadSettings settings = [] {
@@ -70,7 +96,7 @@ struct BareWorld final : SquadWorld
 
 struct StubWorld final : TeamWorld
 {
-    Vec3 landing, called; // the way in, and where the script was asked to send somebody
+    Vec3 landing_at, called; // the way in, and where the script was asked to send somebody
     bool has_landing = false;
     bool nameless = false; // the script says when they come but not who
     std::map<Handle, Vec3> places;
@@ -114,18 +140,49 @@ struct StubWorld final : TeamWorld
     {
         return players;
     }
-    bool entry(SquadId, const Vec3&, const std::vector<std::string>& ways, Vec3& out) override
+    Landing landing(SquadId, const Vec3&, const BackupEntry& way, Vec3& out) override
     {
-        out = landing;
-        return has_landing && !ways.empty();
+        if (closed.count(way.id) != 0)
+            return Landing::none;
+        out = landing_at;
+        return has_landing ? Landing::found : Landing::unknown;
     }
-    bool call_task(std::string_view, SquadId, Handle, const Vec3& where, Handle& provider, double& eta) override
+    bool call_task(std::string_view name, SquadId, Handle, const Vec3& where, const Facts& numbers, Handle& provider,
+                   double& eta) override
     {
         called = where;
+        asked.emplace_back(name);
+        told = numbers;
         provider = nameless ? kNoHandle : 900;
         eta = seconds;
-        return task;
+        return task && refuses.count(std::string(name)) == 0;
     }
+    void caller_facts(Handle who, Facts& out) override
+    {
+        if (const auto known = states.find(who); known != states.end())
+            for (const auto& [name, value] : known->second)
+                out[name] = value;
+    }
+    bool radio_works(SquadId squad) override
+    {
+        return jammed.count(squad) == 0;
+    }
+    double ability(Handle who, std::string_view name, double fallback) override
+    {
+        const auto known = abilities.find(who);
+        return known != abilities.end() ? fact(known->second, name, fallback) : fallback;
+    }
+    void hold_fire(Handle who, double until) override
+    {
+        held[who] = until;
+    }
+
+    std::set<std::string> closed, refuses; // ways in with no place, tasks that say no
+    std::vector<std::string> asked;
+    Facts told;
+    std::map<Handle, Facts> states, abilities;
+    std::set<SquadId> jammed;
+    std::map<Handle, double> held;
 };
 
 struct Scene
@@ -145,9 +202,12 @@ struct Scene
     Scene()
     {
         kernel.watch("");
-        kernel.listen([this](const Event& event) { events.push_back(event); });
+        kernel.listen([this](const Event& event) {
+            events.push_back(event);
+            team.heard(event);
+        });
         squads.configure(tactics());
-        team.configure(shipped());
+        team.configure(plain());
         team.squads(&service);
         team.world(&world);
     }
@@ -205,6 +265,20 @@ struct Scene
         const auto at =
             std::find_if(events.begin(), events.end(), [&](const Event& event) { return event.kind == kind; });
         return static_cast<std::size_t>(at - events.begin());
+    }
+    std::size_t count(std::string_view kind) const
+    {
+        return static_cast<std::size_t>(
+            std::count_if(events.begin(), events.end(), [&](const Event& event) { return event.kind == kind; }));
+    }
+    // Something happens to a man, told by whatever module knows it.
+    void happens(std::string kind, Handle who)
+    {
+        Event event;
+        event.kind = std::move(kind);
+        event.time = now;
+        event.source = who;
+        kernel.publish(std::move(event));
     }
     bool seen(std::string_view kind) const
     {
@@ -309,7 +383,7 @@ void backup_tests()
     {
         Scene scene;
         scene.world.task = scene.world.has_landing = scene.world.nameless = true;
-        scene.world.landing = kFar;
+        scene.world.landing_at = kFar;
         const SquadId squad = scene.add(kTeam, 3, {});
         scene.step();
         const std::uint32_t id = scene.team.ask(squad, kNoHandle, "mechanized", {}, error);
@@ -326,6 +400,207 @@ void backup_tests()
         scene.run(1);
         check(scene.seen("backup.arrived") && !scene.seen("backup.commitment_failed"),
               "it arrives when it has walked over");
+    }
+}
+
+double longest_call(const TeamSettings& settings)
+{
+    double sum = 0;
+    for (const CallPart& part : settings.backup.call.parts)
+        sum += part.high;
+    return sum;
+}
+
+void call_tests()
+{
+    std::string error;
+    check(longest_call(shipped()) > 0 && !shipped().backup.call.cut_by.empty() && !shipped().backup.authority.empty(),
+          "a shipped call takes time, can be cut and needs somebody who may make it");
+    {
+        Scene scene;
+        scene.team.configure(sure());
+        scene.world.task = scene.world.has_landing = true;
+        scene.world.landing_at = kFar;
+        const SquadId squad = scene.add(kTeam, 3, {});
+        scene.step();
+        const std::uint32_t id = scene.team.ask(squad, kNoHandle, "mechanized", {}, error);
+        scene.step();
+        const Handle caller = scene.team.request(id)->caller;
+        check(scene.seen("backup.call_started") && !scene.seen("backup.request") && scene.world.asked.empty(),
+              "while he is on the radio nobody is sent");
+        check(scene.world.held[caller] > scene.now &&
+                  scene.events[scene.first("backup.call_started")].number("fires", 1) == 0,
+              "he does not fire meanwhile and everybody is told so");
+        scene.run(longest_call(shipped()) + 0.5);
+        check(scene.seen("backup.granted") && scene.seen("backup.committed") && !scene.seen("backup.call_cut"),
+              "a call that runs its time brings help");
+        if (scene.seen("backup.granted"))
+        {
+            const Event& granted = scene.events[scene.first("backup.granted")];
+            const BackupEntry& way = shipped().backup.type("mechanized")->entries.front();
+            check(granted.position.x == kFar.x && granted.text("entry") == way.id &&
+                      granted.number("count") == way.count && granted.number("seconds") == scene.world.seconds,
+                  "who listens in learns where, when, how many and how");
+            check(fact(scene.world.told, "count") == way.count, "the numbers of the row go to the task");
+        }
+        check(scene.team.cooldown_until(kTeam, "mechanized") > scene.now, "help that comes starts the pause");
+    }
+    // Each reason to cut a call ends it with nothing.
+    const auto cut_with = [&](const TeamSettings& settings, const char* why, auto&& what, const char* name) {
+        Scene scene;
+        scene.team.configure(settings);
+        scene.world.task = true;
+        const SquadId squad = scene.add(kTeam, 3, {});
+        scene.step();
+        const std::uint32_t id = scene.team.ask(squad, kNoHandle, "mechanized", {}, error);
+        scene.step();
+        const Handle caller = scene.team.request(id)->caller;
+        what(scene, squad, caller);
+        scene.step();
+        scene.step();
+        const std::size_t at = scene.first("backup.call_cut");
+        check(at < scene.events.size() && scene.events[at].text("why") == why && scene.events[at].source == caller &&
+                  scene.world.asked.empty() && !scene.seen("backup.granted") &&
+                  scene.team.cooldown_until(kTeam, "mechanized") < scene.now,
+              name);
+    };
+    cut_with(sure(), "no_signal", [](Scene& scene, SquadId squad, Handle) { scene.world.jammed.insert(squad); },
+             "a jammed radio cuts the call and does not use up the pause of the side");
+    cut_with(sure(), "downed", [](Scene& scene, SquadId, Handle who) { scene.happens("soldier.downed", who); },
+             "a caller who goes down cuts it");
+    cut_with(sure(), "disoriented",
+             [](Scene& scene, SquadId, Handle who) { scene.world.states[who]["disoriented"] = 1; },
+             "so does a caller who does not know where he is");
+    cut_with(sure(), "dead", [](Scene& scene, SquadId, Handle who) { scene.world.states[who]["alive"] = 0; },
+             "and a dead one");
+    TeamSettings made_up = sure();
+    CallCut hiccups;
+    hiccups.why = "hiccups";
+    hiccups.when.resize(1);
+    hiccups.when[0].name = "event.made.up";
+    hiccups.when[0].at_least = 1;
+    made_up.backup.call.cut_by.push_back(hiccups);
+    cut_with(made_up, "hiccups", [](Scene& scene, SquadId, Handle who) { scene.happens("made.up", who); },
+             "a new row of cut_by needs no code");
+    cut_with(sure(), "denied",
+             [](Scene& scene, SquadId squad, Handle) {
+                 Event event;
+                 event.kind = "comms.call_denied";
+                 event.time = scene.now;
+                 event.source = kPlayer;
+                 event.set("id", static_cast<double>(scene.team.open_request(squad)));
+                 scene.kernel.publish(std::move(event));
+             },
+             "an opponent who listens in can deny it");
+    {
+        Scene scene;
+        const TeamSettings settings = sure();
+        scene.team.configure(settings);
+        scene.world.task = true;
+        const SquadId squad = scene.add(kTeam, 3, {});
+        scene.step();
+        const std::uint32_t id = scene.team.ask(squad, kNoHandle, "mechanized", {}, error);
+        scene.step();
+        const Handle caller = scene.team.request(id)->caller;
+        scene.world.jammed.insert(squad);
+        scene.run(settings.backup.call.retry_high + 2);
+        check(scene.count("backup.call_started") == 1 && scene.team.open_request(squad) == 0,
+              "a jammed squad cannot try again");
+        check(scene.team.ask(squad, kNoHandle, "mechanized", {}, error) == 0 && !error.empty(),
+              "nor begin a new call");
+        scene.world.jammed.clear();
+        scene.step();
+        scene.step();
+        const BackupRequest* const next = scene.team.request(scene.team.open_request(squad));
+        check(next && next->caller != caller, "with the net back another man takes it up");
+        scene.run(longest_call(settings) + 0.5);
+        check(scene.count("backup.call_cut") == 1 && scene.count("backup.granted") == 1, "and gets through");
+    }
+    {
+        Scene scene;
+        TeamSettings never = sure();
+        never.backup.authority.front().odds = 0;
+        never.backup.authority.front().pause_low = never.backup.authority.front().pause_high = 60;
+        scene.team.configure(never);
+        scene.world.task = true;
+        const SquadId squad = scene.add(kTeam, 3, {});
+        scene.step();
+        scene.team.ask(squad, kNoHandle, "mechanized", {}, error);
+        scene.run(longest_call(never) + 0.5);
+        check(scene.seen("backup.refused") && !scene.seen("backup.granted") && scene.world.asked.empty(),
+              "a call can be refused, then nobody comes");
+        check(scene.team.next_call(squad) > scene.now, "and the squad waits before it calls again");
+    }
+    {
+        Scene scene;
+        scene.team.configure(shipped());
+        const SquadId squad = scene.add(kTeam, 3, {});
+        scene.step();
+        SquadView view;
+        scene.squads.view(squad, scene.now, view);
+        const std::uint32_t id = scene.team.ask(squad, kNoHandle, "reinforcements", {}, error);
+        check(id != 0 && scene.team.request(id)->caller == view.leader, "the leader makes the call");
+        TeamSettings nobody = shipped();
+        nobody.backup.authority.resize(1);
+        nobody.backup.authority.front().caller = hiccups.when;
+        Scene other;
+        other.team.configure(nobody);
+        const SquadId mute = other.add(kTeam, 3, {});
+        other.step();
+        check(other.team.ask(mute, kNoHandle, "reinforcements", {}, error) == 0, "without the right nobody does");
+    }
+    {
+        // The first way in that fits is used.
+        const std::vector<BackupEntry>& ways = shipped().backup.type("reinforcements")->entries;
+        const auto way_in = [&](std::set<std::string> closed, std::set<std::string> refuses) {
+            Scene scene;
+            scene.world.task = scene.world.has_landing = true;
+            scene.world.closed = std::move(closed);
+            scene.world.refuses = std::move(refuses);
+            const SquadId squad = scene.add(kTeam, 3, {});
+            scene.step();
+            const std::uint32_t id = scene.team.ask(squad, kNoHandle, "reinforcements", {}, error);
+            scene.run(shipped().backup.provider_answer + 0.5);
+            const BackupRequest* const item = scene.team.request(id);
+            return item ? item->entry_by : std::string();
+        };
+        check(ways.size() >= 2 && way_in({}, {}) == ways[0].id, "the preferred way in is used where it fits");
+        check(way_in({ways[0].id}, {}) == ways[1].id, "the next one where there is no place for it");
+        check(way_in({}, {ways[0].task}) == ways[1].id, "and where its task says no");
+    }
+    {
+        // A specialist near the caller makes the call count for more and the help come sooner.
+        Scene scene;
+        TeamSettings even = sure();
+        BackupType& type = even.backup.types.front();
+        even.backup.authority.front().odds = 0.5;
+        type.entries.front().seconds = 10;
+        scene.team.configure(even);
+        scene.world.task = true;
+        const SquadId squad = scene.add(kTeam, 3, {});
+        scene.step();
+        const std::vector<Handle> men = scene.service.members(squad);
+        scene.world.abilities[men.back()] = {{even.backup.call.boost, 2}, {even.backup.call.haste, 0.5}};
+        scene.team.ask(squad, men.front(), type.id, {}, error);
+        scene.run(longest_call(even) + 0.5);
+        check(scene.seen("backup.granted") && fact(scene.world.told, "seconds") == 5,
+              "a specialist near the caller helps");
+    }
+    for (const bool joins : {false, true})
+    {
+        Scene scene;
+        TeamSettings settings = plain();
+        for (BackupType& type : settings.backup.types)
+            type.join_below = joins ? 2 : 0; // above every share, or never
+        scene.team.configure(settings);
+        const SquadId squad = scene.add(kTeam, 3, {}), help = scene.add(kTeam, 3, kFar);
+        scene.step();
+        scene.team.ask(squad, kNoHandle, "reinforcements", {}, error);
+        scene.run(shipped().backup.provider_answer + 0.5);
+        scene.place(help, {100, 0, 0});
+        scene.run(1);
+        check(scene.seen("backup.arrived") && scene.service.members(squad).size() == (joins ? 6u : 3u),
+              joins ? "those who came join a squad that is down to a few" : "else they stay a squad of their own");
     }
 }
 
@@ -359,6 +634,17 @@ void link_tests()
     lost.run(shipped().link.answer_window + 1);
     check(lost.seen("regroup.failed") && !lost.seen("regroup.merged") && !lost.team.link_of(one),
           "without a way to each other nothing comes of it");
+
+    Scene deaf;
+    const float voice = static_cast<float>(shipped().link.voice_range);
+    const SquadId mute = deaf.add(kTeam, 2, {});
+    deaf.add(kTeam, 4, {voice * 1.5f, 0, 0});
+    const SquadId hearing = deaf.add(kFoes, 2, {});
+    deaf.add(kFoes, 4, {voice * 0.5f, 0, 0});
+    deaf.world.jammed = {mute, hearing};
+    deaf.step();
+    check(!deaf.team.link_up(mute, kNoSquad, error), "without a radio nobody links up over a distance");
+    check(deaf.team.link_up(hearing, kNoSquad, error), "in earshot they need none");
 
     // The new squad may be larger than 1 engine squad holds: the group itself has no such limit.
     Scene big;
@@ -557,7 +843,8 @@ void script_tests()
 
     const std::string doc = registry.markdown();
     bool described = true;
-    for (const char* const event : {"backup.request", "backup.committed", "backup.arriving", "backup.arrived",
+    for (const char* const event : {"backup.call_started", "backup.call_cut", "backup.granted", "backup.refused",
+                                    "backup.request", "backup.committed", "backup.arriving", "backup.arrived",
                                     "backup.no_answer", "backup.commitment_failed", "regroup.merged",
                                     "warning.machine_turned", "team.phase"})
         described = described && doc.find(event) != std::string::npos;
@@ -567,6 +854,7 @@ void script_tests()
 const npci_tests::Suite suite("team", [] {
     settings_tests();
     backup_tests();
+    call_tests();
     link_tests();
     turned_tests();
     director_tests();

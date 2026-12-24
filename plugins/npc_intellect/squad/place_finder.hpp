@@ -27,6 +27,8 @@ struct BodyQuestions
     // Share of the other one's full health that goes down per second at that distance in the open.
     std::function<bool(Handle who, Handle enemy, double distance, double& out)> dealt;
     std::function<bool(Handle who, Handle enemy, double distance, double& out)> taken;
+    // Whether he has something for a purpose of the service "ordnance" that can be used there now.
+    std::function<bool(Handle who, std::string_view purpose, const Vec3& at, Handle target)> can_use;
 };
 
 class PlaceFinder final : public SquadWorld
@@ -42,6 +44,9 @@ class PlaceFinder final : public SquadWorld
     void clear();
     void gone(Handle who);
 
+    // Kinds of places the rows of find "clip" name and the world does not know. Nobody goes to them.
+    std::vector<std::string> missing_clips() const;
+
     // Where he stood when he was first seen at rest: his post.
     void post(Handle who, const Vec3& where, const Vec3& facing);
     bool has_post(Handle who) const;
@@ -56,6 +61,7 @@ class PlaceFinder final : public SquadWorld
     bool place(const PlaceWish& wish, PlaceFound& out) override;
     std::vector<Sector> sectors(SquadId squad) override;
     double learned(SquadId squad, std::string_view plan) override;
+    bool can_use(Handle who, std::string_view purpose, const Vec3& at, Handle target) override;
     bool ground(SquadId squad, PlayedGround& out) override;
     // 0 to 1, how much of somebody at one place is seen from the other.
     double sight(const Vec3& from, const Vec3& to) const;
@@ -127,6 +133,7 @@ class PlaceFinder final : public SquadWorld
     bool throw_at(const PlaceWish& wish, const PlaceRow& row, PlaceFound& out);
     bool rally(const PlaceWish& wish, const PlaceRow& row, PlaceFound& out);
     bool height(const PlaceWish& wish, const PlaceRow& row, PlaceFound& out);
+    bool clip_place(const PlaceWish& wish, const PlaceRow& row, PlaceFound& out);
     bool chokepoint(const PlaceWish& wish, const PlaceRow& row, PlaceFound& out);
     bool behind_shield(const PlaceWish& wish, const PlaceRow& row, PlaceFound& out);
     bool search(const PlaceWish& wish, const PlaceRow& row, bool from_cover, PlaceFound& out);

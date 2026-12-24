@@ -15,6 +15,8 @@
   "side_factor": 2,
   "pressure_narrowing": 0.7,
   "dark_factor": 2.5,
+  // Slower to notice by up to this when a blast or a stun disoriented him.
+  "disoriented_factor": 3,
   "least_exposed": 0.15,
   "exposed_factor": 2.5,
   "fast_speed": 300,

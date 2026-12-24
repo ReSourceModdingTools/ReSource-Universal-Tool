@@ -61,7 +61,7 @@ void read_role(const Json& entry, PlanRole& role, const std::string& where, Prob
 {
     report_unknown_keys(entry,
                         {"name", "weight", "wanted", "least", "optional", "merges_into", "fires", "attacks",
-                         "advances", "suits"},
+                         "advances", "suits", "keeps_distance"},
                         where, problems);
     if (!text(entry, "name", role.name))
         problems.push_back(where + ": a role has no name");
@@ -79,20 +79,46 @@ void read_role(const Json& entry, PlanRole& role, const std::string& where, Prob
     flag(entry, "fires", role.fires);
     flag(entry, "attacks", role.attacks);
     flag(entry, "advances", role.advances);
+    flag(entry, "keeps_distance", role.keeps_distance);
     if (const Json* const suits = member(entry, "suits"))
         read_number_map(*suits, role.suits, where + " " + role.name + " suits", problems);
+}
+
+constexpr std::string_view kUsePlaces[] = {"threat", "between", "squad"};
+
+void read_uses(const Json& list, PlanStep& step, const std::string& where, Problems& problems)
+{
+    if (!list.IsArray())
+    {
+        problems.push_back(where + ": uses is not a list");
+        return;
+    }
+    for (const Json& entry : list.GetArray())
+    {
+        StepUse use;
+        report_unknown_keys(entry, {"purpose", "at", "when"}, where + " uses", problems);
+        if (!text(entry, "purpose", use.purpose) || use.purpose.empty())
+            problems.push_back(where + " uses: purpose is missing");
+        if (!text(entry, "at", use.at) || !listed(kUsePlaces, use.at))
+            problems.push_back(where + " uses: at is missing or not known");
+        if (const Json* const when = member(entry, "when"))
+            read_tests(*when, use.when, where + " uses", problems);
+        step.uses.push_back(std::move(use));
+    }
 }
 
 void read_step(const Json& entry, const PlanTemplate& plan, PlanStep& step, const std::string& where,
                Problems& problems)
 {
-    report_unknown_keys(entry, {"id", "orders", "until", "expected_s", "needs_cover_fire", "go", "patience_s"},
+    report_unknown_keys(entry, {"id", "orders", "until", "expected_s", "needs_cover_fire", "go", "patience_s", "uses"},
                         where, problems);
     if (!text(entry, "id", step.id))
         problems.push_back(where + ": a step has no id");
     if (!real(entry, "expected_s", step.expected) || step.expected <= 0)
         problems.push_back(where + " " + step.id + ": expected_s has to be above 0");
     flag(entry, "needs_cover_fire", step.needs_cover_fire);
+    if (const Json* const uses = member(entry, "uses"))
+        read_uses(*uses, step, where + " " + step.id, problems);
     if (const Json* const go = member(entry, "go"))
     {
         read_tests(*go, step.go, where + " " + step.id + " go", problems);
@@ -108,7 +134,8 @@ void read_step(const Json& entry, const PlanTemplate& plan, PlanStep& step, cons
     {
         StepOrder order;
         report_unknown_keys(line,
-                            {"role", "verb", "place", "fallback", "fire", "lead_s", "token", "together", "intent"},
+                            {"role", "verb", "place", "fallback", "fire", "lead_s", "token", "together", "intent",
+                             "purpose", "scene"},
                             where + " " + step.id, problems);
         if (!text(line, "role", order.role) || !plan.role(order.role))
             problems.push_back(where + " " + step.id + ": an order names no role of the plan");
@@ -123,6 +150,8 @@ void read_step(const Json& entry, const PlanTemplate& plan, PlanStep& step, cons
         flag(line, "token", order.token);
         flag(line, "together", order.together);
         text(line, "intent", order.intent);
+        text(line, "purpose", order.purpose);
+        text(line, "scene", order.scene);
         if (!order.intent.empty() && order.intent != kStealthIntent && order.intent != kDecoyIntent)
             problems.push_back(where + " " + step.id + ": " + order.intent + " is no intent");
         step.orders.push_back(std::move(order));
@@ -140,14 +169,27 @@ void read_plan(const Json& entry, PlanTemplate& plan, Problems& problems)
     report_unknown_keys(entry,
                         {"id", "solo", "states", "trigger", "needs", "weights", "base", "push", "risk",
                          "complexity", "repeats", "withdraws", "roles", "steps", "styles", "pick",
-                         "keeps", "awaits"},
+                         "keeps", "awaits", "also_on", "pick_curves", "or_another"},
                         where, problems);
     text(entry, "solo", plan.solo);
     text(entry, "trigger", plan.trigger);
     text(entry, "pick", plan.pick);
     text(entry, "awaits", plan.awaits);
-    if (!plan.pick.empty() && plan.trigger.empty())
-        problems.push_back(where + ": pick needs a trigger");
+    plan.also_on = texts(entry, "also_on");
+    flag(entry, "or_another", plan.or_another);
+    if (plan.trigger.empty() && plan.also_on.empty() && (!plan.pick.empty() || plan.or_another))
+        problems.push_back(where + ": pick and or_another need a trigger");
+    if (const Json* const curves = member(entry, "pick_curves"))
+    {
+        if (!curves->IsObject() || plan.pick.empty())
+            problems.push_back(where + ": pick_curves is no object or stands without pick");
+        else
+            for (const auto& line : json_members(*curves))
+            {
+                const std::string name(line.name.GetString(), line.name.GetStringLength());
+                read_curve(*curves, name.c_str(), false, plan.pick_curves[name], where + " pick_curves", problems);
+            }
+    }
     if (const Json* const styles = member(entry, "styles"))
         read_number_map(*styles, plan.styles, where + " styles", problems);
     for (const auto& [name, share] : plan.styles)
@@ -234,7 +276,8 @@ std::vector<const PlanTemplate*> PlanSettings::triggered(std::string_view trigge
     std::vector<const PlanTemplate*> out;
     if (!trigger.empty())
         for (const PlanTemplate& known : plans)
-            if (known.trigger == trigger)
+            if (known.trigger == trigger ||
+                std::find(known.also_on.begin(), known.also_on.end(), trigger) != known.also_on.end())
                 out.push_back(&known);
     return out;
 }
@@ -306,14 +349,31 @@ void read_ready_answers(const Json& root, std::vector<ReadyAnswer>& out, Problem
                     problems.push_back(where + ": the duty of " + name + " is no object or belongs to no role");
                     continue;
                 }
-                report_unknown_keys(item.value, {"answers", "fire"}, where + " " + name, problems);
+                report_unknown_keys(item.value,
+                                    {"answers", "fire", "answer", "verb", "place", "fallback", "purposes", "needs",
+                                     "otherwise", "arrives"},
+                                    where + " " + name, problems);
                 if (!flag(item.value, "answers", duty.answers))
                     problems.push_back(where + " " + name + ": answers is missing");
                 text(item.value, "fire", duty.fire);
                 if (!way_to_fire(duty.fire))
                     problems.push_back(where + " " + name + ": " + duty.fire + " is no way to fire");
-                if (!duty.fire.empty() && row.when.empty())
+                if (!duty.fire.empty() && duty.answer.empty() && row.when.empty())
                     problems.push_back(where + " " + name + ": fire needs when, else it would never end");
+                text(item.value, "answer", duty.answer);
+                text(item.value, "verb", duty.verb);
+                text(item.value, "place", duty.place);
+                text(item.value, "fallback", duty.fallback);
+                text(item.value, "otherwise", duty.otherwise);
+                duty.purposes = texts(item.value, "purposes");
+                if (const Json* const needs = member(item.value, "needs"))
+                    read_tests(*needs, duty.needs, where + " " + name + " needs", problems);
+                if (real(item.value, "arrives", duty.arrives) && (duty.arrives < 0 || duty.arrives > 1))
+                    problems.push_back(where + " " + name + ": arrives is not from 0 to 1");
+                if (!duty.otherwise.empty() && !row.cast.role(duty.otherwise))
+                    problems.push_back(where + " " + name + ": otherwise names no role of the row");
+                if (duty.answer.empty() && !(duty.verb.empty() && duty.needs.empty() && duty.otherwise.empty()))
+                    problems.push_back(where + " " + name + ": it does something but names no answer");
                 row.duties.insert_or_assign(name, std::move(duty));
             }
         for (const PlanRole& role : row.cast.roles)

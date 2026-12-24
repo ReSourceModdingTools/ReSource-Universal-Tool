@@ -4,6 +4,7 @@
 
 #include <cstdint>
 #include <map>
+#include <optional>
 #include <set>
 #include <string>
 
@@ -12,6 +13,27 @@
 
 namespace npci
 {
+// An event that jams radios around a place, such as the burst of an electric grenade.
+struct JamRow
+{
+    enum class Who
+    {
+        nobody,
+        source,
+        subject
+    };
+    std::string event;           // a kind, or a prefix that ends in '.'
+    std::vector<LineClaim> when;
+    bool at_position = false;    // of the event, else where `at` stands
+    Who at = Who::source;
+    Who by = Who::source;        // who caused it
+    double radius = 0;           // units. 0: only the radio of `at` himself
+    double seconds = 0;
+    std::string seconds_from;    // a number of the event that is taken instead when it has it
+    // The carrier's trait that shortens its reach and its time, empty: none does. Left out: the one of `radio`.
+    std::optional<std::string> resist;
+};
+
 struct CommsWorldSettings
 {
     std::string catalog;            // file name of the voice catalog
@@ -31,6 +53,9 @@ struct CommsWorldSettings
     std::set<std::string> decoys;   // C++ classes of what only looks like an opponent
     bool leaders_carry = true;      // a radio
     std::string radio_suffix;
+    std::vector<JamRow> jams;
+    std::string jam_resist;         // the trait of a carrier that works against a jam, 0 to 1. Empty: none
+    BanterSettings banter;
     std::string object_key;         // key of a comms object that names its squad
     std::map<std::int64_t, std::string> engine_dialogue; // the game's own dialogue number to a kind
 };

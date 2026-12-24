@@ -81,6 +81,17 @@ void PlaceFinder::services(WorldApi* world, Knowledge* knowledge)
         at = core_.groups().find(at->first) ? std::next(at) : memos_.erase(at);
 }
 
+std::vector<std::string> PlaceFinder::missing_clips() const
+{
+    std::vector<std::string> out;
+    if (world_)
+        for (const auto& [name, row] : set_.places)
+            for (const auto& [kind, verb] : row.clips)
+                if (!world_->clip_place_kind(kind))
+                    out.push_back(kind);
+    return out;
+}
+
 void PlaceFinder::questions(BodyQuestions body)
 {
     body_ = std::move(body);
@@ -261,9 +272,29 @@ bool PlaceFinder::reach(const PlaceWish& wish, const PlaceRow& row, const Vec3& 
     RouteWish ask;
     ask.threats = threats(wish.squad);
     ask.caution = single(row.caution);
-    const spatial::Route way = world_->route(walker(wish), to, ask);
+    Walker man = walker(wish);
+    man.rides = single(row.rides);
+    const auto lines_of = [](const spatial::Route& way) {
+        std::vector<std::string> lines;
+        for (const spatial::Leg& leg : way.legs)
+            if (leg.line != kNoHandle)
+                lines.push_back("line:" + std::to_string(leg.line));
+        return lines;
+    };
+    spatial::Route way = world_->route(man, to, ask);
+    std::vector<std::string> lines = lines_of(way);
+    // 1 man on a line at a time. The next one walks.
+    if (std::any_of(lines.begin(), lines.end(), [&](const std::string& line) {
+            return std::find(wish.taken.begin(), wish.taken.end(), line) != wish.taken.end();
+        }))
+    {
+        man.rides = 0;
+        way = world_->route(man, to, ask);
+        lines = lines_of(way);
+    }
     if (!way.found || (row.seconds > 0 && static_cast<double>(way.seconds) > row.seconds))
         return false;
+    out.lines = std::move(lines);
     out.position = to;
     out.travel = static_cast<double>(way.seconds);
     out.exposed = static_cast<double>(way.exposed_seconds);
@@ -547,18 +578,54 @@ bool PlaceFinder::height(const PlaceWish& wish, const PlaceRow& row, PlaceFound&
     ask.threats = threats(wish.squad);
     if (ask.threats.empty())
         return false;
-    ask.distance_low = single(row.closest);
+    // Whoever fights from far off does not come nearer for a better view.
+    const bool far_off = row.find == "vantage";
+    ask.distance_low = single(far_off ? std::max(row.closest, wish.least) : row.closest);
     ask.distance_high = single(row.farthest);
+    if (row.farthest > 0 && ask.distance_low > ask.distance_high)
+        return false;
     ask.taken = taken(wish);
     ask.spacing = single(row.spacing);
     std::vector<spatial::Vantage> found =
         world_->vantage(walker(wish), ask, single(row.seconds), wanted(wish.variant));
     found.erase(std::remove_if(found.begin(), found.end(),
                                [&](const spatial::Vantage& spot) {
-                                   return spot.gain <= 0 || (row.must_fire && spot.line <= 0);
+                                   return (!far_off && spot.gain <= 0) || (row.must_fire && spot.line <= 0);
                                }),
                 found.end());
     return !found.empty() && stand(wish, row, found[pick(found.size(), wish.variant)].position, out);
+}
+
+bool PlaceFinder::clip_place(const PlaceWish& wish, const PlaceRow& row, PlaceFound& out)
+{
+    Vec3 where;
+    const bool known = !wish.has_around && trouble(wish, where);
+    const Vec3 centre = wish.has_around ? wish.around : search_centre(row, wish.from, known ? &where : nullptr);
+    struct Spot
+    {
+        spatial::ClipPlace at;
+        const std::string* verb;
+    };
+    std::vector<Spot> spots;
+    for (const auto& [kind, verb] : row.clips)
+        for (const spatial::ClipPlace& at :
+             world_->clip_places(walker(wish), kind, centre, single(row.radius), taken(wish), wanted(wish.variant)))
+            spots.push_back({at, &verb});
+    std::stable_sort(spots.begin(), spots.end(),
+                     [](const Spot& left, const Spot& right) { return left.at.seconds < right.at.seconds; });
+    const std::size_t first = spots.empty() ? 0 : pick(spots.size(), wish.variant);
+    for (std::size_t i = 0; i < spots.size(); ++i)
+    {
+        const Spot& spot = spots[(first + i) % spots.size()];
+        if (!stand(wish, row, spot.at.position, out))
+            continue;
+        out.verb = *spot.verb;
+        // He faces what the clip is about.
+        out.watch = out.position + spatial::from_yaw(spot.at.yaw) * single(row.radius);
+        out.has_watch = true;
+        return true;
+    }
+    return false;
 }
 
 bool PlaceFinder::chokepoint(const PlaceWish& wish, const PlaceRow& row, PlaceFound& out)
@@ -801,6 +868,8 @@ bool PlaceFinder::place(const PlaceWish& wish, PlaceFound& out)
             knowledge_->reveal_point(wish.squad, wish.threat.who, wish.who, corner, share) && share > 0)
             out.watch = corner;
     }
+    if (row.find == "clip")
+        return clip_place(wish, row, out);
     if (wish.has_around)
         return near_point(wish, row, out);
     const std::string& find = row.find;
@@ -815,7 +884,7 @@ bool PlaceFinder::place(const PlaceWish& wish, PlaceFound& out)
         return throw_at(wish, row, out);
     if (find == "rally")
         return rally(wish, row, out);
-    if (find == "height")
+    if (find == "height" || find == "vantage")
         return height(wish, row, out);
     if (find == "chokepoint")
         return chokepoint(wish, row, out);
@@ -1067,6 +1136,9 @@ Facts PlaceFinder::ground(SquadId squad, double now)
         own.front.push_back(spot);
     }
     front_facts(own.front, own.ground);
+    // Whether the man in the middle, or the last one, still has a way out nobody watches.
+    const spatial::WayOut out_of_here = world_->way_out(man, group->team, known);
+    own.ground["cornered"] = !out_of_here.found && !out_of_here.open ? 1.0 : 0.0;
 
     const double above = static_cast<double>(enemy.z - centre.z) / set_.high_ground;
     own.ground["ehg"] = clamp01(above);
@@ -1143,6 +1215,11 @@ double PlaceFinder::sight(const Vec3& from, const Vec3& to) const
         break;
     }
     return 1;
+}
+
+bool PlaceFinder::can_use(Handle who, std::string_view purpose, const Vec3& at, Handle target)
+{
+    return body_.can_use && body_.can_use(who, purpose, at, target);
 }
 
 bool PlaceFinder::ground(SquadId squad, PlayedGround& out)

@@ -11,6 +11,10 @@
     "names": "conditions and schedules are the game's own registration order (S3 compendium data/ai/tables)."
    },
    "sizes": {
+    "clip_event": "0x110",
+    "clip_modifier": "0x8",
+    "model_bone": "0xb4",
+    "shared_group": "0x18",
     "npc": "0x6650",
     "waypoint": "0x38",
     "selector_entry": "0x20",
@@ -163,6 +167,38 @@
     "translate_activity": {
      "rva": "0xe96610",
      "bytes": "48 89 5c 24 18 55 56 57 41 54 41 55 41 56 41 57 48 83 ec 30"
+    },
+    "model_header": {
+     "rva": "0xb38a40",
+     "bytes": "40 53 48 83 ec 20 48 83 b9 d8 0f 00 00 00 48 8b d9 75 21 0f bf 91"
+    },
+    "clip_record": {
+     "rva": "0x1d1f80",
+     "bytes": "4c 8b 41 10 4d 85 c0 75 27 4c 8b 41 08 33 c0 41 3b 90 c0 00"
+    },
+    "clip_length": {
+     "rva": "0xcc5940",
+     "bytes": "48 89 5c 24 08 48 89 74 24 10 57 48 83 ec 20 41 8b f8 48 8b da 48 8b f1"
+    },
+    "clip_movement": {
+     "rva": "0x1d6c80",
+     "bytes": "48 8b c4 48 89 58 08 48 89 70 10 48 89 78 18 55 41 54 41 55 41 56 41 57 48 8d 68 b8 48 81 ec 20 01 00 00 0f 29"
+    },
+    "add_layer": {
+     "rva": "0xcce1b0",
+     "bytes": "48 89 5c 24 08 57 48 83 ec 20 41 0f b6 f8 48 8b d9 45 8b c1"
+    },
+    "latch_layer": {
+     "rva": "0xb439c0",
+     "bytes": "48 89 5c 24 08 48 89 6c 24 10 48 89 74 24 18 57 48 83 ec 20 0f b7 41 58 4c 8d 89 f8"
+    },
+    "weigh_layer": {
+     "rva": "0xb43ad0",
+     "bytes": "33 c0 4c 8b c1 83 fa ff 0f 45 c2 48 98 4c 8d 0c 40 49 c1 e1 04 49 63 94 09 00 12 00 00 49 8b 84 09 20 12 00 00 f3 0f 10 84 90 98 14"
+    },
+    "remove_layer": {
+     "rva": "0xcced40",
+     "bytes": "4c 8b c1 85 d2 0f 88 1d 01 00 00 3b 91 f0 11 00 00 0f 8d 11"
     },
     "anim_stop": {
      "rva": "0xb468c0",
@@ -413,6 +449,14 @@
      "rva": "0xf04f60",
      "bytes": "40 53 48 83 ec 20 48 8b d9 48 8b 49 08 48 8b 01"
     },
+    "can_move_and_shoot": {
+     "rva": "0xf0b620",
+     "bytes": "48 89 5c 24 08 57 48 83 ec 20 48 8b 59 08 0f b6"
+    },
+    "set_movement_activity": {
+     "rva": "0xf0f660",
+     "bytes": "48 89 5c 24 08 57 48 83 ec 20 8b da 48 8b f9 83"
+    },
     "set_ai_settings": {
      "rva": "0xe97ca0",
      "bytes": "48 89 5c 24 08 57 48 83 ec 20 48 8b d9 48 8b fa"
@@ -445,7 +489,145 @@
     "weapon_info_table": "0x2391238"
    },
    "fields": {
+    "clip_record": {
+     "name": [
+      "0x4",
+      4
+     ],
+     "activity": [
+      "0x8",
+      4
+     ],
+     "flags": [
+      "0xc",
+      4
+     ],
+     "activity_weight": [
+      "0x14",
+      4
+     ],
+     "event_count": [
+      "0x18",
+      4
+     ],
+     "events": [
+      "0x1c",
+      4
+     ],
+     "blends": [
+      "0x44",
+      4
+     ],
+     "parameters": [
+      "0x4c",
+      4
+     ],
+     "layer_count": [
+      "0x94",
+      4
+     ],
+     "bone_weights": [
+      "0x9c",
+      4
+     ],
+     "modifiers": [
+      "0xb8",
+      4
+     ],
+     "modifier_count": [
+      "0xbc",
+      4
+     ]
+    },
+    "clip_event": {
+     "at": [
+      "0x0",
+      4
+     ],
+     "options": [
+      "0xc",
+      256
+     ],
+     "name": [
+      "0x10c",
+      4
+     ]
+    },
+    "clip_modifier": {
+     "negated": [
+      "0x4",
+      1
+     ]
+    },
+    "model_header": {
+     "bones": [
+      "0x8",
+      8
+     ],
+     "shared": [
+      "0x10",
+      8
+     ]
+    },
+    "model_bones": {
+     "count": [
+      "0xa0",
+      4
+     ],
+     "first": [
+      "0xa4",
+      4
+     ]
+    },
+    "model_bone": {
+     "name": [
+      "0x0",
+      4
+     ]
+    },
+    "shared_model": {
+     "groups": [
+      "0x8",
+      8
+     ],
+     "layers": [
+      "0x28",
+      8
+     ]
+    },
+    "shared_group": {
+     "first_layer": [
+      "0x10",
+      4
+     ]
+    },
+    "layer": {
+     "count": [
+      "0x11f0",
+      4
+     ],
+     "active": [
+      "0x13b5",
+      1
+     ],
+     "sequence": [
+      "0x13e4",
+      4
+     ],
+     "fade_in": [
+      "0x1504",
+      4
+     ],
+     "fade_out": [
+      "0x1528",
+      4
+     ]
+    },
     "entity": {
+     "sequence": [
+      "0xfe0",
+      4
+     ],
      "handle": [
       "0x8",
       4
@@ -495,7 +677,65 @@
       4
      ]
     },
+    "zipline": {
+     "previous": [
+      "0xe64",
+      4
+     ],
+     "next": [
+      "0xe68",
+      4
+     ],
+     "detach_end_on_use": [
+      "0xe6c",
+      1
+     ],
+     "enabled": [
+      "0xe7c",
+      1
+     ],
+     "speed_scale": [
+      "0xf48",
+      4
+     ],
+     "point_count": [
+      "0xf50",
+      4
+     ],
+     "points": [
+      "0xf54",
+      192
+     ]
+    },
     "npc": {
+     "dodge_count": [
+      "0x65dc",
+      4
+     ],
+     "last_dodge": [
+      "0x65d8",
+      4
+     ],
+     "dodge_period_start": [
+      "0x65d4",
+      4
+     ],
+     "dodge_blocked": [
+      "0x6580",
+      1
+     ],
+     "last_damage_flags": [
+      "0x5ce8",
+      4
+     ],
+     "last_damage_type": [
+      "0x5cec",
+      4
+     ],
+     "last_damage_time": [
+      "0x5d00",
+      4
+     ],
      "state": [
       "0x5a6c",
       4
@@ -694,6 +934,16 @@
      ],
      "motor": [
       "0x5c48",
+      8
+     ],
+     "enemy_distance": [
+      "0x5ba0",
+      4
+     ]
+    },
+    "move_shoot_overlay": {
+     "outer": [
+      "0x8",
       8
      ]
     },
@@ -1088,6 +1338,22 @@
      ]
     },
     "ai_settings": {
+     "dodge_period": [
+      "0x1994",
+      4
+     ],
+     "dodge_most": [
+      "0x19a4",
+      4
+     ],
+     "dodge_gap": [
+      "0x19a0",
+      4
+     ],
+     "allow_cower": [
+      "0x1918",
+      1
+     ],
      "allow_signals": [
       "0x1919",
       1
@@ -1515,6 +1781,25 @@
     }
    },
    "values": {
+    "damage_type": {
+     "DMG_CRUSH": 1,
+     "DMG_BULLET": 2,
+     "DMG_BURN": 8,
+     "DMG_FALL": 16,
+     "DMG_BLAST": 32,
+     "DMG_MELEE_ATTACK": 536870912,
+     "DMG_MELEE_EXECUTION": 1073741824
+    },
+    "damage_flag": {
+     "DF_ELECTRICAL": 512,
+     "DF_BULLET": 1024,
+     "DF_EXPLOSION": 2048,
+     "DF_MELEE": 4096
+    },
+    "clip_flag": {
+     "loops": 1,
+     "additive": 4
+    },
     "state": {
      "idle": 1,
      "alert": 2,
@@ -1601,8 +1886,8 @@
      "alive": 0
     },
     "activity": {
-     "walk": 10,
-     "run": 11,
+     "walk_casual": 10,
+     "walk": 11,
      "start_move": 299,
      "start_walk": 308
     },

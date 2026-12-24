@@ -1,0 +1,452 @@
+// Tests of plugins/npc_intellect/medic: who takes part in an act, that no clip kills somebody it should not, that
+// everybody is given back, and that the shipped rows load.
+#include "../plugins/npc_intellect/data/settings_json.hpp"
+#include "../plugins/npc_intellect/kernel/kernel.hpp"
+#include "../plugins/npc_intellect/kernel/registry.hpp"
+#include "../plugins/npc_intellect/medic/medic_core.hpp"
+#include "npc_intellect_tests.hpp"
+
+#include <algorithm>
+#include <cmath>
+#include <map>
+#include <set>
+#include <string>
+#include <utility>
+#include <vector>
+
+using namespace npci;
+using npci_tests::check;
+
+namespace
+{
+constexpr Handle kPatient = 1, kMedic = 2, kMate = 3, kFoe = 4, kBody = 50;
+
+struct Man
+{
+    PersonLook look;
+    std::map<std::string, double, std::less<>> facts;
+    std::set<std::string, std::less<>> abilities;
+};
+
+struct Played
+{
+    Handle who;
+    std::string clip;
+    double until;
+    double yaw;
+    bool hold_death;
+};
+
+struct FakeWorld final : MedicWorld
+{
+    std::map<Handle, Man> men;
+    std::vector<BodyLook> dead;
+    std::map<std::string, ClipLook> clips;
+    PlaceLook spot;
+    bool has_spot = false, way_clear = true;
+    std::vector<Played> played;
+    std::map<Handle, Vec3> walks;
+    std::map<Handle, double> owned;
+    std::map<Handle, bool> downable;
+    std::vector<std::uint64_t> found_bodies, removed_bodies;
+
+    std::vector<Handle> soldiers() override
+    {
+        std::vector<Handle> out;
+        for (const auto& [who, man] : men)
+            out.push_back(who);
+        return out;
+    }
+    std::vector<Handle> others() override
+    {
+        return {};
+    }
+    std::vector<BodyLook> bodies() override
+    {
+        return dead;
+    }
+    bool person(Handle who, PersonLook& out) override
+    {
+        const auto man = men.find(who);
+        if (man == men.end())
+            return false;
+        out = man->second.look;
+        return true;
+    }
+    bool fact(Handle who, std::string_view name, double& out) override
+    {
+        const auto man = men.find(who);
+        if (man == men.end())
+            return false;
+        const auto known = man->second.facts.find(name);
+        if (known == man->second.facts.end())
+            return false;
+        out = known->second;
+        return true;
+    }
+    bool can(Handle who, std::string_view ability) override
+    {
+        return men[who].abilities.count(ability) != 0;
+    }
+    bool clip(Handle, const std::string& name, ClipLook& out) override
+    {
+        const auto known = clips.find(name);
+        if (known == clips.end())
+            return false;
+        out = known->second;
+        return true;
+    }
+    bool place(const std::string&, Handle, const Vec3&, double, PlaceLook& out) override
+    {
+        out = spot;
+        return has_spot;
+    }
+    bool clear(const Vec3&, const Vec3&) override
+    {
+        return way_clear;
+    }
+    bool walk(Handle who, const Vec3& to, double) override
+    {
+        walks[who] = to;
+        return true;
+    }
+    void stop_walk(Handle who) override
+    {
+        walks.erase(who);
+    }
+    bool play(const std::vector<PartPlay>& parts, const Vec3&, double yaw, std::string&) override
+    {
+        for (const PartPlay& part : parts)
+            played.push_back({part.who, part.clip, part.until, yaw, part.hold_death});
+        return true;
+    }
+    void stop(Handle) override
+    {
+    }
+    void own(Handle who, double until) override
+    {
+        owned[who] = until;
+    }
+    bool set_downable(Handle who, bool on) override
+    {
+        downable[who] = on;
+        return true;
+    }
+    void found(std::uint64_t body, Handle) override
+    {
+        found_bodies.push_back(body);
+    }
+    void remove_body(std::uint64_t body) override
+    {
+        removed_bodies.push_back(body);
+        dead.clear();
+    }
+
+    void add(Handle who, float x, int team, bool downed = false)
+    {
+        Man man;
+        man.look.place = {x, 0, 0};
+        man.look.team = team;
+        man.look.alive = true;
+        man.look.free = true;
+        man.look.downed = downed;
+        men[who] = man;
+    }
+    void add_clip(const char* name, double seconds, bool loops = false, double kill = -1, Vec3 travel = {})
+    {
+        ClipLook look;
+        look.seconds = seconds;
+        look.loops = loops;
+        look.events_known = true;
+        look.travel = travel;
+        if (kill >= 0)
+            look.events.push_back({"AE_SV_VSCRIPT_CALLBACK", "kill", kill});
+        clips[name] = look;
+    }
+    const Played* last(Handle who) const
+    {
+        for (auto it = played.rbegin(); it != played.rend(); ++it)
+            if (it->who == who)
+                return &*it;
+        return nullptr;
+    }
+};
+
+const std::string kHead = R"({"format": "npc-intellect-medic-v1",
+ "glue": {"look_s": 0.1, "retry_s": 1, "arrived": 10, "walk_order": "advance", "walk_priority": 5},
+ "safety": {"deadly_events": ["kill"], "margin_s": 0.2, "least_s": 0.5}, )";
+
+struct Stage
+{
+    Kernel kernel;
+    FakeWorld world;
+    MedicCore core{kernel, world};
+    double now = 1;
+
+    explicit Stage(const std::string& rows)
+    {
+        MedicSettings settings;
+        Problems problems;
+        const bool good = read_medic_settings(kHead + rows + "}", settings, problems);
+        check(good && problems.empty(), "the rows of the test load");
+        core.configure(std::move(settings));
+    }
+    void run(double seconds)
+    {
+        for (const double end = now + seconds; now < end; now += 0.05)
+        {
+            kernel.begin_tick(now, -1, 0);
+            core.tick(now);
+        }
+    }
+};
+
+const std::string kTend = R"("acts": [
+ {"id": "tend", "of": "downed", "when": {"mark.tended": [0, 0]}, "rank": 10, "again_s": 6,
+  "parts": [{"id": "medic", "from": "mate", "ability": "treat", "within": 500}],
+  "stages": [
+   {"id": "come", "timeout_s": 5, "go": [{"part": "medic", "to": "subject", "apart": 40}],
+    "clips": [{"part": "subject", "clips": ["lie"]}]},
+   {"id": "work", "seconds": [2, 2], "clips": [
+     {"part": "subject", "clips": ["lie"]}, {"part": "medic", "clips": ["kneel"]}],
+    "effects": [{"do": "mark", "what": "tended"}]}]},
+ {"id": "pose", "of": "downed", "when": {}, "rank": 1, "again_s": 0, "yields": true,
+  "stages": [{"id": "lie", "seconds": [100, 100], "clips": [{"part": "subject", "clips": ["lie"]}]}]}])";
+
+void shipped_tests()
+{
+    std::string text;
+    read_file(npci_tests::profile_folder() / "medic.json", text);
+    MedicSettings settings;
+    Problems problems;
+    check(read_medic_settings(text, settings, problems) && problems.empty(), "medic.json loads without a remark");
+    check(!settings.acts.empty() && !settings.downable.empty() && !settings.deadly.empty(), "medic.json has its rows");
+
+    problems.clear();
+    check(!read_medic_settings(R"({"format": "npc-intellect-medic-v0"})", settings, problems) && !problems.empty() &&
+              !settings.acts.empty(),
+          "a file of another format is refused and changes nothing");
+    problems.clear();
+    const std::string wrong = kHead + R"("acts": [{"id": "a", "of": "body", "rank": 1, "again_s": 0,
+        "stages": [{"id": "s", "clips": [{"part": "nobody", "clips": ["x"]}]}]}]})";
+    check(!read_medic_settings(wrong, settings, problems), "a clip for a part nobody has is refused");
+}
+
+void tend_tests()
+{
+    Stage stage(kTend);
+    stage.world.add_clip("lie", 2, true);
+    stage.world.add_clip("kneel", 1);
+    stage.world.add(kPatient, 0, 2, true);
+    stage.run(0.3);
+    check(stage.core.act_of(kPatient) == "pose", "a downed man alone lies in his pose");
+
+    stage.world.add(kMate, 100, 2);
+    stage.world.add(kMedic, 300, 2);
+    stage.world.men[kMedic].abilities.insert("treat");
+    stage.run(2);
+    check(stage.core.act_of(kMedic) == "tend" && !stage.core.busy(kMate),
+          "only who can treat comes, though he is farther");
+    check(stage.core.act_of(kPatient) == "tend", "the act takes over from the pose");
+    const auto walk = stage.world.walks.find(kMedic);
+    check(walk != stage.world.walks.end() && std::fabs(walk->second.x - 40) < 1, "he goes to the near side of him");
+    check(stage.world.owned[kMedic] == 0, "his planner still has him while he walks");
+
+    stage.world.men[kMedic].look.place = {45, 0, 0};
+    stage.run(0.5);
+    check(stage.world.owned[kMedic] > stage.now && stage.world.last(kMedic)->clip == "kneel", "then he kneels");
+    const auto kneels = [&] {
+        return std::count_if(stage.world.played.begin(), stage.world.played.end(),
+                             [](const Played& one) { return one.clip == "kneel"; });
+    };
+    stage.run(2.5);
+    check(kneels() == 2, "a short clip goes on for as long as the stage lasts");
+    check(!stage.core.busy(kMedic) && stage.world.owned[kMedic] == 0, "he is given back");
+    stage.run(8);
+    check(kneels() == 2 && stage.core.act_of(kPatient) == "pose", "a man who was tended is not tended again");
+}
+
+void broken_tests()
+{
+    Stage stage(kTend);
+    stage.world.add_clip("lie", 2, true);
+    stage.world.add_clip("kneel", 1);
+    stage.world.add(kPatient, 0, 2, true);
+    stage.world.add(kMedic, 45, 2);
+    stage.world.men[kMedic].abilities.insert("treat");
+    stage.run(0.5);
+    check(stage.core.busy(kMedic), "the act runs");
+    stage.world.men.erase(kPatient);
+    stage.core.gone(kPatient);
+    check(!stage.core.busy(kMedic) && stage.world.owned[kMedic] == 0, "the medic is free when the man is gone");
+
+    Stage far(kTend);
+    far.world.add_clip("lie", 2, true);
+    far.world.add_clip("kneel", 1);
+    far.world.add(kPatient, 0, 2, true);
+    far.world.add(kMedic, 300, 2);
+    far.world.men[kMedic].abilities.insert("treat");
+    far.run(5.6);
+    check(!far.core.busy(kMedic) && !far.world.walks.count(kMedic), "who does not get there in time is sent no more");
+}
+
+std::string fall(const std::string& extra)
+{
+    return R"("acts": [{"id": "fall", "of": "downed", "when": {}, "rank": 1, "again_s": 100,
+     "stages": [{"id": "fall", "clips": [{"part": "subject", "clips": ["fall"], "else": ["lie"])" +
+           extra + "}]}]}]";
+}
+
+void deadly_tests()
+{
+    const auto shown = [](Stage& stage, double kill) {
+        stage.world.add_clip("fall", 4, false, kill);
+        stage.world.add_clip("lie", 1);
+        stage.world.add(kPatient, 0, 2, true);
+        stage.run(0.2);
+        const Played* const one = stage.world.last(kPatient);
+        return one ? *one : Played{};
+    };
+    {
+        Stage stage(fall(""));
+        const Played one = shown(stage, 2);
+        check(one.clip == "fall" && std::fabs(one.until - 1.8) < 0.001 && !one.hold_death,
+              "a clip that kills is cut before that");
+    }
+    {
+        Stage stage(fall(R"(, "hold_death": true)"));
+        const Played one = shown(stage, 2);
+        check(one.clip == "fall" && std::fabs(one.until - 4) < 0.001 && one.hold_death,
+              "with the death held off it is shown to its end");
+    }
+    {
+        Stage stage(fall(R"(, "dies": true)"));
+        const Played one = shown(stage, 2);
+        check(one.clip == "fall" && std::fabs(one.until - 4) < 0.001 && !one.hold_death,
+              "a death that is meant comes");
+    }
+    {
+        Stage stage(fall(""));
+        check(shown(stage, 0.1).clip == "lie", "a clip that kills at once gives way to the other one");
+    }
+    {
+        Stage stage(fall(""));
+        stage.world.add_clip("fall", 4);
+        stage.world.clips["fall"].events_known = false;
+        stage.world.add(kPatient, 0, 2, true);
+        stage.run(1);
+        check(stage.world.played.empty(), "a clip nobody knows the events of is not played");
+        bool told = false;
+        for (const ClipReport& item : stage.core.coverage())
+            told = told || (item.clip == "fall" && item.shown == 0 && !item.reason.empty());
+        check(told, "and the coverage says why");
+    }
+}
+
+void drag_tests()
+{
+    Stage stage(R"("acts": [
+     {"id": "drag", "of": "downed", "when": {}, "rank": 1, "again_s": 100, "place": {"kind": "cover", "within": 900},
+      "stages": [{"id": "drag", "root": "subject", "drag": "repeat", "clips": [
+       {"part": "subject", "clips": ["drag"]}]}]}])");
+    stage.world.add_clip("drag", 1, false, -1, {-100, 0, 0});
+    stage.world.add(kPatient, 0, 2, true);
+    stage.world.has_spot = true;
+    stage.world.spot.position = {0, 250, 0};
+    stage.world.way_clear = false;
+    stage.run(0.5);
+    check(stage.world.played.empty(), "nobody is dragged through something");
+    stage.world.way_clear = true;
+    stage.run(1.2);
+    check(stage.world.played.size() == 1 && std::fabs(std::remainder(stage.world.played[0].yaw - 270, 360.0)) < 0.01,
+          "a clip that goes backwards is turned so that it goes to the place");
+    stage.world.men[kPatient].look.place = {0, 100, 0};
+    stage.run(1);
+    check(stage.world.played.size() == 2, "it goes on while he is not there");
+    stage.world.men[kPatient].look.place = {0, 230, 0};
+    stage.run(1.2);
+    check(stage.world.played.size() == 2 && !stage.core.busy(kPatient), "and ends before it would go past the place");
+}
+
+void body_tests()
+{
+    Stage stage(R"("acts": [
+     {"id": "search", "of": "body", "when": {"mark.searched": [0, 0]}, "rank": 5, "again_s": 1,
+      "parts": [{"id": "searcher", "from": "foe", "within": 100, "when": {"alert": [0, 0]}}],
+      "stages": [
+       {"id": "search", "seconds": [3, 3], "clips": [{"part": "searcher", "clips": ["kneel"]}],
+        "effects": [{"do": "found"}, {"do": "mark", "what": "searched"}, {"do": "remove_body"}], "last": true},
+       {"id": "startled", "clips": [{"part": "searcher", "clips": ["jump"]}], "last": true}],
+      "stop_when": {"alert": [1]}, "on_stop": "startled"}])");
+    stage.world.add_clip("kneel", 1);
+    stage.world.add_clip("jump", 1);
+    BodyLook body;
+    body.id = 7;
+    body.actor = kBody;
+    body.team = 2;
+    stage.world.dead.push_back(body);
+    stage.world.add(kMate, 20, 2);
+    stage.world.men[kMate].facts["alert"] = 0;
+    stage.run(0.5);
+    check(!stage.core.busy(kMate), "his own side does not search him");
+    stage.world.add(kFoe, 30, 3);
+    stage.world.men[kFoe].facts["alert"] = 0;
+    stage.run(1.5);
+    check(stage.core.busy(kFoe), "the other side does");
+    stage.world.men[kFoe].facts["alert"] = 1;
+    stage.run(0.2);
+    check(stage.world.last(kFoe)->clip == "jump", "a noise startles him");
+    stage.run(1.2);
+    check(!stage.core.busy(kFoe) && stage.world.found_bodies.empty(), "what he did not finish has no effect");
+    stage.world.men[kFoe].facts["alert"] = 0;
+    stage.run(5);
+    check(stage.world.found_bodies.size() == 1 && stage.world.removed_bodies.size() == 1,
+          "undisturbed he does his work");
+}
+
+void downable_tests()
+{
+    Stage stage(R"("downable": [{"id": "all", "when": {"mates": [1]}, "chance": 1, "lasts_s": [2, 2]}],)" + kTend);
+    stage.world.add_clip("lie", 2, true);
+    stage.world.add_clip("kneel", 1);
+    stage.world.add(kPatient, 0, 2);
+    stage.world.men[kPatient].facts["mates"] = 1;
+    stage.run(0.3);
+    check(stage.world.downable[kPatient], "who has a mate can go down");
+    stage.world.men[kPatient].facts["mates"] = 0;
+    stage.run(0.3);
+    check(!stage.world.downable[kPatient], "who has none any more cannot");
+    stage.world.men[kPatient].facts["mates"] = 1;
+    stage.run(0.3);
+    stage.world.men[kPatient].look.downed = true;
+    stage.run(1.5);
+    check(stage.world.downable[kPatient], "he lies there for his time");
+    stage.run(1);
+    check(!stage.world.downable[kPatient], "then nothing keeps him alive");
+}
+
+void script_tests()
+{
+    Stage stage(kTend);
+    Registry registry;
+    Problems problems;
+    register_medic(registry, stage.core, &problems);
+    check(problems.empty(), "every entry is taken");
+    Value out;
+    std::string error;
+    check(registry.call("medic.coverage", Value::object(), out, error) && out.list.size() == 4,
+          "script gets a line for every clip of every row");
+    check(registry.markdown().find("medic.act") != std::string::npos, "the event is described");
+}
+
+const npci_tests::Suite suite("medic", [] {
+    shipped_tests();
+    tend_tests();
+    broken_tests();
+    deadly_tests();
+    drag_tests();
+    body_tests();
+    downable_tests();
+    script_tests();
+});
+} // namespace

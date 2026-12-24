@@ -96,6 +96,10 @@ class CommsApi
     virtual bool start_tap(const TapRequest& request, std::string* why) = 0;
     // kNoSquad: every tap of the player.
     virtual bool stop_tap(Handle player, SquadId squad) = 0;
+    // False while the squad is jammed, or when none of them has a radio that works.
+    virtual bool radio_works(SquadId squad) const = 0;
+    // Cuts off every radio inside for so long. `by`: who caused it, kNoHandle: nobody. False when there is none.
+    virtual bool jam(const Vec3& place, float radius, double seconds, Handle by) = 0;
 
   protected:
     ~CommsApi() = default;

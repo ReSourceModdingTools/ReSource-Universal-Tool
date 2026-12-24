@@ -1,0 +1,258 @@
+// ReSource Universal Tool: NPC Intellect. The execution of a soldier who does not know that the player is behind him.
+// The plugin decides who may do it to whom and when (stealth.json). Here the prompt is shown, the game's own tests for
+// an execution are asked and the 2 clips are played.
+global function NpcIntellect_OfferExecution
+global function NpcIntellect_WithdrawExecution
+
+const float EXECUTION_BLEND_TIME = 0.5 // as in the game's own executions
+
+struct ExecutionClips
+{
+    string attacker
+    string victim
+}
+
+struct
+{
+    table<entity, array<entity> > offers // soldier, players who may
+    table<entity, bool> listening // soldiers
+    table<entity, bool> watched   // players
+    string pairs
+} file
+
+// "" when the offer stands, or why it cannot be done.
+string function NpcIntellect_OfferExecution( entity npc, entity player, string prompt, string pairs )
+{
+    if ( !IsAlive( npc ) || !npc.IsNPC() || !IsAlive( player ) || !player.IsPlayer() )
+        return "one of them is gone"
+    if ( !npc.CanBeMeleeExecuted() )
+        return "the AI settings of the soldier do not allow executions"
+
+    file.pairs = pairs
+    ExecutionClips clips = FindClips( player, npc )
+    if ( clips.attacker == "" )
+        return "no pair of clips fits the models " + string( player.GetModelName() ) + " and " + string( npc.GetModelName() )
+
+    if ( !( npc in file.listening ) )
+    {
+        file.listening[ npc ] <- true
+        AddCallback_OnUseEntity( npc, OnSoldierUsed )
+        thread ForgetSoldierThread( npc )
+    }
+    if ( !( player in file.watched ) )
+    {
+        file.watched[ player ] <- true
+        thread ForgetPlayerThread( player )
+    }
+    if ( !( npc in file.offers ) )
+    {
+        file.offers[ npc ] <- []
+        npc.SetUsableByGroup( "enemies pilot" )
+        npc.AddUsableValue( USABLE_NO_FOV_REQUIREMENTS | USABLE_SHRINK_USEABLE_BOX | USABLE_BLOCK_CONTINUOUS_USE )
+        npc.SetUsePrompts( prompt, prompt )
+    }
+    if ( !file.offers[ npc ].contains( player ) )
+        file.offers[ npc ].append( player )
+    return ""
+}
+
+bool function NpcIntellect_WithdrawExecution( entity npc, entity player )
+{
+    if ( !IsValid( npc ) || !( npc in file.offers ) )
+        return false
+
+    if ( file.offers[ npc ].contains( player ) )
+        file.offers[ npc ].fastremovebyvalue( player )
+    if ( file.offers[ npc ].len() == 0 )
+        CloseOffers( npc )
+    return true
+}
+
+void function CloseOffers( entity npc )
+{
+    if ( !( npc in file.offers ) )
+        return
+    delete file.offers[ npc ]
+    npc.UnsetUsable()
+}
+
+void function ForgetSoldierThread( entity npc )
+{
+    npc.WaitSignal( "OnDestroy" )
+    if ( npc in file.offers )
+        delete file.offers[ npc ]
+    if ( npc in file.listening )
+        delete file.listening[ npc ]
+}
+
+// Somebody who left the game cannot be named by the plugin any more, so his offers end here.
+void function ForgetPlayerThread( entity player )
+{
+    player.WaitSignal( "OnDestroy" )
+    if ( player in file.watched )
+        delete file.watched[ player ]
+    array<entity> soldiers
+    foreach ( entity npc, array<entity> players in file.offers )
+    {
+        if ( players.contains( player ) )
+            soldiers.append( npc )
+    }
+    foreach ( entity npc in soldiers )
+        NpcIntellect_WithdrawExecution( npc, player )
+}
+
+void function OnSoldierUsed( entity npc, entity player, int useInputFlags )
+{
+    if ( !IsBitFlagSet( useInputFlags, USE_INPUT_LONG ) )
+        return
+    if ( !( npc in file.offers ) || !file.offers[ npc ].contains( player ) )
+        return
+    if ( !AttackerCanStartSyncedMelee( player, null, null ) || !IsValidSyncedMeleeTarget( player, null, null, npc ) )
+        return
+
+    ExecutionClips clips = FindClips( player, npc )
+    if ( clips.attacker == "" )
+        return
+
+    CloseOffers( npc )
+    thread ExecutionThread( player, npc, clips )
+}
+
+// A clip that was not made for a model must never be played on it, so both are asked.
+ExecutionClips function FindClips( entity player, entity npc )
+{
+    ExecutionClips clips
+    array<string> names = split( file.pairs, " " )
+    for ( int i = 0; i + 1 < names.len(); i += 2 )
+    {
+        if ( player.Anim_HasSequence( names[ i ] ) && npc.Anim_HasSequence( names[ i + 1 ] ) )
+        {
+            clips.attacker = names[ i ]
+            clips.victim = names[ i + 1 ]
+            return clips
+        }
+    }
+
+    ItemFlavor character = LoadoutSlot_GetItemFlavor( player, Loadout_CharacterClass() )
+    ItemFlavor execution = LoadoutSlot_GetItemFlavor( player, Loadout_CharacterExecution( character ) )
+    string attack = string( CharacterExecution_GetAttackerAnimSeq( execution ) )
+    if ( attack == "" || !player.Anim_HasSequence( attack ) )
+        return clips
+    // The game has the victim's clip once for each build of a body.
+    array<string> builds = [ "medium", "light", "heavy" ]
+    foreach ( string build in builds )
+    {
+        string suffer = string( CharacterExecution_GetVictimAnimSeq( execution, build ) )
+        if ( suffer != "" && npc.Anim_HasSequence( suffer ) )
+        {
+            clips.attacker = attack
+            clips.victim = suffer
+            return clips
+        }
+    }
+    return clips
+}
+
+void function ExecutionThread( entity player, entity npc, ExecutionClips clips )
+{
+    table<string, bool> done = { finished = false }
+    float seconds = player.GetSequenceDuration( clips.attacker )
+
+    EndSignal( player, "OnDeath" )
+    EndSignal( player, "OnDestroy" )
+    EndSignal( player, "OnAnimationInterrupted" )
+    EndSignal( player, "ScriptAnimStop" )
+    EndSignal( player, "BleedOut_OnStartDying" )
+    EndSignal( player, "InterruptSyncedMelee" )
+    EndSignal( npc, "OnDeath" )
+    EndSignal( npc, "OnDestroy" )
+
+    OnThreadEnd(
+        function() : ( player, npc, done )
+        {
+            if ( IsValid( npc ) )
+            {
+                npc.ClearParent()
+                SetForceDrawWhileParented( npc, false )
+                if ( IsAlive( npc ) && IsValid( player ) && done[ "finished" ] )
+                {
+                    npc.Die( player, player, { damageType = DMG_MELEE_EXECUTION, damageSourceId = eDamageSourceId.human_execution } )
+                }
+                else if ( IsAlive( npc ) )
+                {
+                    npc.Anim_Stop()
+                    if ( IsValid( player ) )
+                        PutEntityInSafeSpot( npc, player, null, player.GetOrigin(), npc.GetOrigin() )
+                }
+                npc.e.lastSyncedMeleeAttacker = npc.e.syncedMeleeAttacker
+                npc.e.syncedMeleeAttacker = null
+                Signal( npc, "SyncedMeleeOver" )
+            }
+
+            if ( IsValid( player ) )
+            {
+                RemoveCinematicFlag( player, CE_FLAG_TITAN_3P_CAM | CE_FLAG_EXECUTION )
+                ClearPlayerAnimViewEntity( player, 0.0 )
+                player.PlayerMelee_ExecutionEndAttacker()
+                player.PlayerMelee_SetState( PLAYER_MELEE_STATE_NONE )
+                player.UnforceStand()
+                DeployAndEnableWeapons( player )
+                player.Anim_Stop()
+                PutEntityInSafeSpot( player, npc, null, player.GetOrigin(), player.GetOrigin() )
+                player.e.syncedMeleeTarget = null
+                Signal( player, "SyncedMeleeOver" )
+                Remote_CallFunction_NonReplay( player, "ServerCallback_SyncedMeleeDone" )
+            }
+
+            if ( !IsValid( npc ) )
+                return
+            string how = IsAlive( npc ) ? "broken" : "killed"
+            if ( IsValid( player ) )
+                NpcIntellect_Publish( { kind = "stealth.execution_over", source = npc, subject = player, position = player.GetOrigin(), texts = { how = how } } )
+            else
+                NpcIntellect_Publish( { kind = "stealth.execution_over", source = npc, position = npc.GetOrigin(), texts = { how = how } } )
+        }
+    )
+
+    NpcIntellect_Publish( { kind = "stealth.execution_began", source = npc, subject = player, numbers = { seconds = seconds } } )
+
+    // As the game sets up its own executions: the player stays where he is and the soldier is led by him.
+    FirstPersonSequenceStruct attack
+    attack.noParent = true
+    attack.playerPushable = true
+    attack.enablePlanting = true
+    attack.thirdPersonAnim = clips.attacker
+    attack.firstPersonAnim = ""
+    attack.blendTime = EXECUTION_BLEND_TIME
+    attack.thirdPersonBlendInTime = 0.0
+    attack.thirdPersonBlendOutTime = 0.0
+    attack.thirdPersonCameraAttachments = [ "VDU" ]
+    attack.thirdPersonCameraVisibilityChecks = true
+    attack.snapForLocalPlayer = true
+
+    FirstPersonSequenceStruct suffer
+    suffer.useAnimatedRefAttachment = true
+    suffer.attachment = "ref"
+    suffer.thirdPersonAnim = clips.victim
+    suffer.firstPersonAnim = ""
+    suffer.blendTime = EXECUTION_BLEND_TIME
+
+    AddCinematicFlag( player, CE_FLAG_TITAN_3P_CAM | CE_FLAG_EXECUTION )
+    player.e.syncedMeleeTarget = npc
+    player.PlayerMelee_SetState( PLAYER_MELEE_STATE_HUMAN_EXECUTION )
+    player.PlayerMelee_ExecutionStartAttacker( Time() + seconds )
+    player.Lunge_ClearTarget()
+    player.ForceStand()
+    HolsterAndDisableWeapons( player )
+    Remote_CallFunction_NonReplay( player, "ServerCallback_WatchForSyncedMeleeCancelPeriod", 2 )
+
+    npc.Anim_Stop()
+    SetForceDrawWhileParented( npc, true )
+    npc.e.syncedMeleeAttacker = player
+
+    thread FirstPersonSequence( attack, player )
+    thread FirstPersonSequence( suffer, npc, player )
+
+    wait seconds
+    done[ "finished" ] = true
+}

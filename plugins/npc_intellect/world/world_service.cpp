@@ -36,7 +36,8 @@ std::uint64_t shape_of(const NavPolygon& polygon)
 {
     std::uint64_t hash = 14695981039346656037ull;
     for (const NavEdge& edge : polygon.edges)
-        hash = mix(mix(mix(mix(hash, edge.to), edge.traverse), edge.a), edge.b);
+        if (!edge.ride) // a line is no part of the ground
+            hash = mix(mix(mix(mix(hash, edge.to), edge.traverse), edge.a), edge.b);
     return mix(hash, polygon.centre);
 }
 
@@ -186,9 +187,9 @@ void WorldService::begin(double now)
 {
     now_ = now;
     tracer_.begin(now);
-    if (nav_.revision() != mesh_revision_)
+    if (nav_.ground_revision() != mesh_revision_)
     {
-        mesh_revision_ = nav_.revision();
+        mesh_revision_ = nav_.ground_revision();
         restart_areas();
         // New ground is worked out too. What is still known costs nothing.
         surveyed_ = surveying_ = false;
@@ -196,6 +197,7 @@ void WorldService::begin(double now)
         changed("mesh");
         check_corridors();
     }
+    look_at_lines();
     std::vector<std::string> over;
     for (const Zone& zone : danger_.zones())
         if (zone.ends > 0 && zone.ends < now)
@@ -267,6 +269,13 @@ void WorldService::reset()
     patience_.clear();
     forget_level();
     forget_opponents();
+    lines_.clear();
+    lines_left_.clear();
+    line_links_.clear();
+    ++line_round_;
+    lines_looked_ = -1;
+    lines_mesh_ = 0;
+    nav_.set_links({});
     sidecar_.clear();
     forget_spots();
     forget_sights();
@@ -328,6 +337,84 @@ bool WorldService::set_body(const Body& body, std::string& error)
     forget_sights();
     changed("body");
     return true;
+}
+
+// Ziplines.
+
+namespace
+{
+bool same_line(const spatial::Line& a, const spatial::Line& b, float move)
+{
+    if (a.id != b.id || a.forward != b.forward || a.backward != b.backward || a.speed_scale != b.speed_scale ||
+        a.points.size() != b.points.size())
+        return false;
+    for (std::size_t i = 0; i < a.points.size(); ++i)
+        if (distance(a.points[i], b.points[i]) > move)
+            return false;
+    return true;
+}
+} // namespace
+
+void WorldService::look_at_lines()
+{
+    if (!ports_.lines || !ready())
+        return;
+    const bool moved = nav_.ground_revision() != lines_mesh_;
+    if (!moved && lines_looked_ >= 0 && now_ >= lines_looked_ && now_ - lines_looked_ < settings_.line_look_seconds)
+        return;
+    lines_looked_ = now_;
+    std::vector<spatial::Line> found = ports_.lines();
+    std::sort(found.begin(), found.end(),
+              [](const spatial::Line& a, const spatial::Line& b) { return a.id < b.id; });
+    const bool same = std::equal(found.begin(), found.end(), lines_.begin(), lines_.end(),
+                                 [&](const spatial::Line& a, const spatial::Line& b) {
+                                     return same_line(a, b, settings_.line_move);
+                                 });
+    if (same && !moved)
+        return;
+    lines_mesh_ = nav_.ground_revision();
+    lines_ = std::move(found);
+    lines_left_ = lines_;
+    line_links_.clear();
+    const std::uint64_t round = ++line_round_;
+    if (!ports_.add_job)
+    {
+        while (!line_step(round))
+        {
+        }
+        return;
+    }
+    ports_.add_job(settings_.job_priority, [this, round] { return line_step(round); }, Item{});
+}
+
+// 1 line a step. The links of before stay until all are laid out.
+bool WorldService::line_step(std::uint64_t round)
+{
+    if (stopped_ || round != line_round_)
+        return true;
+    if (!lines_left_.empty())
+    {
+        const spatial::Line line = std::move(lines_left_.back());
+        lines_left_.pop_back();
+        for (spatial::LineLink& link : spatial::links_of(line, nav_, traces_, body_, settings_.lines))
+            line_links_.push_back(std::move(link));
+        if (!lines_left_.empty())
+            return false;
+    }
+    if (line_links_.empty() && nav_.links().empty())
+        return true;
+    nav_.set_links(std::exchange(line_links_, {}));
+    changed("ziplines");
+    return true;
+}
+
+std::vector<spatial::Ride> WorldService::ziplines() const
+{
+    std::vector<spatial::Ride> result;
+    for (const auto& [from, links] : nav_.links())
+        for (const NavEdge& edge : links)
+            result.push_back(*edge.ride);
+    return result;
 }
 
 // What is known about polygons.
@@ -1195,6 +1282,8 @@ Mover WorldService::mover_of(const Walker& walker) const
     mover.traverse_seconds = settings_.traverse_seconds;
     const std::uint32_t own = ports_.traverses && walker.who != kNoHandle ? ports_.traverses(walker.who) : 0;
     mover.traverses = own != 0 ? own : settings_.traverse_mask;
+    mover.rides = std::max(walker.rides, 0.0f);
+    mover.ride_speed = nav_.fastest();
     return mover;
 }
 
@@ -1799,6 +1888,92 @@ std::vector<Vec3> WorldService::dead_ground(const Walker& walker, const std::vec
     return result;
 }
 
+spatial::WayOut WorldService::way_out(const Walker& walker, int team, const std::vector<Threat>& threats)
+{
+    Work work(*this, "way_out", walker.who);
+    spatial::WayOut result;
+    result.open = true;
+    Place start;
+    if (threats.empty() || !ground(walker.position, start))
+        return result;
+    const float limit = settings_.cornered_seconds;
+    result = spatial::way_out(
+        nav_, tracer_, start, mover_of(walker), threats, settings_.cornered_distance, limit,
+        [&](PolyKey, const NavPolygon& polygon) { return danger_at(polygon.centre, team, 0, limit) <= 0; },
+        work.until(1));
+    work.ran_out(result.open);
+    return result;
+}
+
+std::vector<spatial::DropPlace> WorldService::drop_places(const Vec3& around, float nearest, float farthest,
+                                                          const std::vector<Threat>& unseen_by, float sky,
+                                                          float room, std::size_t wanted_count)
+{
+    Work work(*this, "drop_places", kNoHandle);
+    Place middle;
+    if (!ground(around, middle))
+        return {};
+    spatial::DropQuery query;
+    query.nearest = nearest;
+    query.farthest = farthest;
+    query.sky = sky;
+    query.room = room;
+    query.exposure_seconds = settings_.drop_exposure_seconds;
+    query.threats = unseen_by;
+    bool open = false;
+    std::vector<spatial::DropPlace> result = spatial::drop_places(
+        nav_, traces_, tracer_, middle, mover_of({}), body_, query, settings_.drop_seconds, wanted_count,
+        work.until(settings_.shares.dead_ground_flood), work.until(1), open);
+    work.ran_out(open);
+    return result;
+}
+
+bool WorldService::reports_throw(const std::string& weapon) const
+{
+    return std::any_of(settings_.dangers.begin(), settings_.dangers.end(), [&](const DangerRow& row) {
+        return !row.grenade.empty() &&
+               std::find(row.weapons.begin(), row.weapons.end(), weapon) != row.weapons.end();
+    });
+}
+
+bool WorldService::clip_place_kind(const std::string& kind) const
+{
+    return settings_.clip_places.count(kind) != 0;
+}
+
+bool WorldService::clip_fits(const std::string& kind, const Vec3& feet, float yaw)
+{
+    const auto known = settings_.clip_places.find(kind);
+    return known != settings_.clip_places.end() && ready() && spatial::fits(traces_, known->second, feet, yaw);
+}
+
+std::vector<spatial::ClipPlace> WorldService::clip_places(const Walker& walker, const std::string& kind,
+                                                          const Vec3& around, float within,
+                                                          const std::vector<Vec3>& taken, std::size_t wanted_count)
+{
+    Work work(*this, "clip_places", walker.who);
+    const auto known = settings_.clip_places.find(kind);
+    Place start;
+    if (known == settings_.clip_places.end() || !ground(walker.position, start))
+        return {};
+    spatial::ClipQuery query;
+    query.around = around;
+    query.within = within;
+    query.taken = taken;
+    bool open = false;
+    if (known->second.source == spatial::PlaceSource::opening)
+        open = !find_thresholds_near(around, within, work.until(settings_.shares.clearing_thresholds),
+                                     query.openings);
+    const Mover mover = mover_of(walker);
+    const float far = (distance_2d(walker.position, around) + within) / mover.speed;
+    const Flood travel = flood(nav_, start, mover, std::max(far, settings_.travel_seconds),
+                               work.until(settings_.shares.dead_ground_flood), open);
+    std::vector<spatial::ClipPlace> result = spatial::find_clip_places(
+        nav_, traces_, travel, body_, known->second, query, wanted_count, work.until(1), open);
+    work.ran_out(open);
+    return result;
+}
+
 // Grenades and dangers.
 
 const Projectile* WorldService::projectile(const std::string& id) const
@@ -1820,12 +1995,12 @@ Throw WorldService::throw_arc(const ThrowWish& wish)
     const float tolerance = wish.tolerance > 0 ? wish.tolerance : kind->outer_radius;
     bool open = false;
     const More more = work.until(1);
-    result = solve_throw(traces_, wish.hand, wish.target, tolerance, *kind, body_, wish.friends, settings_.throwing,
-                         wish.thrower, [&] {
-                             const bool going = go_on(more);
-                             open = open || !going;
-                             return going;
-                         });
+    result = (wish.toss ? spatial::solve_toss : spatial::solve_throw)(
+        traces_, wish.hand, wish.target, tolerance, *kind, body_, wish.friends, settings_.throwing, wish.thrower, [&] {
+            const bool going = go_on(more);
+            open = open || !going;
+            return going;
+        });
     work.ran_out(open);
     if (wanted("world.throw_solved"))
     {
@@ -1836,6 +2011,7 @@ Throw WorldService::throw_arc(const ThrowWish& wish)
             .set("found", result.found ? 1.0 : 0.0)
             .set("error", result.error_radius)
             .set("seconds", result.burst_seconds)
+            .set("banked", result.banked ? 1.0 : 0.0)
             .set("projectile", wish.projectile)
             .set("reason", result.reason);
         publish(std::move(event));
@@ -2160,6 +2336,11 @@ void WorldService::release_cover(Handle npc)
 
 bool WorldService::follow_corridor(Handle npc, const Leg& leg)
 {
+    if (leg.ride)
+    {
+        refusal_ = "the leg is a ride along a zipline, nobody walks it";
+        return false;
+    }
     refusal_ = "the engine's path search cannot be fed in this game build";
     if (!ports_.follow || !ports_.follow(npc, leg, refusal_))
         return false;

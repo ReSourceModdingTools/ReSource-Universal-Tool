@@ -203,6 +203,16 @@ struct Habit
     double confidence = 0; // 0 to 1, more evidence is more
 };
 
+// What makes an opponent easy to hurt for a while, as a squad believes it.
+struct Vulnerability
+{
+    std::string kind;      // a row of vulnerabilities in knowledge.json
+    double strength = 0;   // 0 to 1
+    double since = 0;      // game time the squad learned of it
+    double until = 0;      // game time it probably ends
+    double confidence = 0; // 0 to 1
+};
+
 // 1 thing a player was perceived to do. Feeds the remarks of the comms module and the habits.
 struct Observation
 {
@@ -274,6 +284,22 @@ class Knowledge
     virtual double challenge(SquadId squad) const = 0;
     // Records at or after `since`, oldest first.
     virtual std::vector<Observation> observations(SquadId squad, double since) const = 0;
+
+    // Whether a blast or a stun still troubles the soldier, until when (game time) and how much now, 0 to 1.
+    virtual bool disoriented(Handle, double& /*until*/, double& /*strength*/) const
+    {
+        return false;
+    }
+    // What the squad perceived that makes the opponent easy to hurt now, the strongest first.
+    virtual std::vector<Vulnerability> vulnerabilities(Handle /*opponent*/, SquadId) const
+    {
+        return {};
+    }
+    // The strongest of them times how sure the squad is of it, 0 for none.
+    virtual double vulnerable(Handle /*opponent*/, SquadId) const
+    {
+        return 0;
+    }
 
     // Who belongs together and who leads. Replaces what was known of the squad's membership. A soldier that joins
     // brings what it knows by word, which takes time. An empty list ends the squad.

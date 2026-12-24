@@ -6,7 +6,10 @@
 #include "../core/module.hpp"
 #include "../debug/debug_api.hpp"
 #include "../knowledge/knowledge_api.hpp"
+#include "../ordnance/ordnance_api.hpp"
+#include "../outfit/outfit_api.hpp"
 #include "../plugin.hpp"
+#include "../repertoire/repertoire_api.hpp"
 #include "../squad/squad_api.hpp"
 #include "../world/world_api.hpp"
 #include "planner_book.hpp"
@@ -15,7 +18,9 @@
 #include <cmath>
 #include <functional>
 #include <iterator>
+#include <limits>
 #include <map>
+#include <set>
 #include <memory>
 #include <string>
 #include <string_view>
@@ -42,6 +47,79 @@ std::uint64_t id_of_place(const Vec3& at)
     return id | (1ull << 63);
 }
 
+bool has_ride(const spatial::Route& route)
+{
+    return std::any_of(route.legs.begin(), route.legs.end(),
+                       [](const spatial::Leg& leg) { return leg.end == spatial::LegEnd::ride; });
+}
+
+// What the game itself knows of an NPC's dodging and cowering: its counters, and the row of its type.
+class TypeLimits
+{
+  public:
+    // False: this build's bindings lack 1 of them, `missing` names it.
+    bool load(const Build& build, std::string& missing)
+    {
+        const auto field = [&](const char* name, std::uint32_t size, std::uint32_t& out) {
+            const Field* const known = build.field(name);
+            const bool good = known && known->size == size;
+            if (good)
+                out = known->at;
+            else if (missing.empty())
+                missing = name;
+            return good;
+        };
+        rows_ready_ = field("npc.settings_index", 4, index_);
+        if (!build.global("ai_settings", rows_) || !build.size("ai_settings", stride_))
+        {
+            rows_ready_ = false;
+            missing = "ai_settings";
+        }
+        cowers_ready_ = field("ai_settings.allow_cower", 1, allow_cower_);
+        dodges_ready_ = field("ai_settings.dodge_period", 4, period_);
+        dodges_ready_ = field("ai_settings.dodge_most", 4, most_) && dodges_ready_;
+        dodges_ready_ = field("ai_settings.dodge_gap", 4, gap_) && dodges_ready_;
+        dodges_ready_ = field("npc.dodge_count", 4, count_) && dodges_ready_;
+        dodges_ready_ = field("npc.last_dodge", 4, last_) && dodges_ready_;
+        dodges_ready_ = field("npc.dodge_period_start", 4, began_) && dodges_ready_;
+        dodges_ready_ = field("npc.dodge_blocked", 1, blocked_) && dodges_ready_;
+        return missing.empty();
+    }
+
+    void read_into(const Image& image, const void* npc, MemberFacts& out) const
+    {
+        const unsigned char* const row = row_of(image, npc);
+        if (!row)
+            return;
+        out.can_cower = cowers_ready_ && read<unsigned char>(row, allow_cower_) != 0;
+        if (!dodges_ready_)
+            return;
+        DodgeLimits& dodge = out.dodge;
+        dodge.known = true;
+        dodge.blocked = read<unsigned char>(npc, blocked_) != 0;
+        dodge.most = read<float>(row, most_);
+        dodge.period = read<float>(row, period_);
+        dodge.gap = read<float>(row, gap_);
+        dodge.count = read<int>(npc, count_);
+        dodge.began = read<float>(npc, began_);
+        dodge.last = read<float>(npc, last_);
+    }
+
+  private:
+    const unsigned char* row_of(const Image& image, const void* npc) const
+    {
+        if (!rows_ready_ || !npc)
+            return nullptr;
+        const auto* const rows = read<const unsigned char*>(reinterpret_cast<const void*>(image.base + rows_), 0);
+        const int index = read<int>(npc, index_);
+        return rows && index >= 0 ? rows + static_cast<std::size_t>(index) * stride_ : nullptr;
+    }
+
+    bool rows_ready_ = false, cowers_ready_ = false, dodges_ready_ = false;
+    std::uint32_t rows_ = 0, stride_ = 0, index_ = 0, allow_cower_ = 0, period_ = 0, most_ = 0, gap_ = 0;
+    std::uint32_t count_ = 0, last_ = 0, began_ = 0, blocked_ = 0;
+};
+
 class Planner final : public Module, public PlannerWorld
 {
   public:
@@ -56,6 +134,9 @@ class Planner final : public Module, public PlannerWorld
         host_ = &host;
         debug_ = nullptr; // asked again, so the counters are declared again
         handle_at_ = handle->at;
+        types_ = TypeLimits();
+        if (std::string missing; !types_.load(host.build(), missing))
+            plugin::warn("planner: the bindings lack %s, so soldiers do not dodge or cower", missing.c_str());
         if (!book_)
             book_ = std::make_unique<MemberBook>(host.kernel());
         Problems problems;
@@ -71,11 +152,13 @@ class Planner final : public Module, public PlannerWorld
         if (book_)
             book_->clear();
         rows_.clear();
+        riders_.clear();
         configured_ = false;
     }
 
     void configure(Host& host) override
     {
+        read_answers(host); // of another file, so it may have changed alone
         std::string text_in;
         bool changed = false;
         if (!host.data(kFile, text_in, changed) || (!changed && configured_))
@@ -98,6 +181,18 @@ class Planner final : public Module, public PlannerWorld
         for (const auto& [name, says] : game.condition_says)
             if (const std::vector<int> bit = bits(host, {name}); !bit.empty())
                 condition_says_.emplace_back(bit.front(), says);
+        dodge_calls_.clear();
+        for (const auto& [name, threat] : game.dodge_conditions)
+            if (const std::vector<int> bit = bits(host, {name}); !bit.empty())
+                dodge_calls_.emplace_back(bit.front(), threat);
+        no_ammo_ = bits(host, game.no_ammo_conditions);
+        synced_ = schedules(host, game.synced_melee_schedules);
+        flinches_ = schedules(host, game.flinch_schedules);
+        std::vector<std::string> dodges;
+        for (const DodgeRow& row : settings.moves.dodges)
+            if (std::find(dodges.begin(), dodges.end(), row.schedule) == dodges.end())
+                dodges.push_back(row.schedule);
+        dodging_ = schedules(host, dodges);
         schedule_says_.clear();
         for (const auto& [name, says] : game.schedule_says)
             if (const int id = host.build().schedule(name); id >= 0)
@@ -112,12 +207,20 @@ class Planner final : public Module, public PlannerWorld
     {
         book_->clear();
         rows_.clear();
+        riders_.clear();
         told_blind_ = false;
     }
 
     void event(Host&, const Event& event) override
     {
         book_->ears().hear(event);
+        if (event.kind == "soldier.hurt_by")
+        {
+            if (const auto row = rows_.find(event.source); row != rows_.end())
+                row->second.wounds.push_back({std::string(event.text("part")), event.number("share")});
+        }
+        else if (event.kind.starts_with("backup."))
+            follow_call(event);
         if (event.kind == "comm.gesture")
             shows(event);
         else if (event.kind == "world.corridor_lost")
@@ -173,16 +276,31 @@ class Planner final : public Module, public PlannerWorld
             else if (host.time() >= planner->timers().pause)
                 send_leg(who, row);
         }
+        row.played = false;
         const MemberFacts facts = gather(who, row, body, snapshot, host.time());
-        choose_target(who, row);
+        // Somebody else moves his body, or he gave himself up: he fights nobody.
+        const bool passive = facts.held || facts.stood_down;
+        if (passive && !row.passive && squads_)
+            for (const Token token : {Token::shoot, Token::reload})
+                squads_->drop_token(who, token);
+        row.passive = passive;
+        if (!passive)
+            choose_target(who, row);
         const MemberFaults before = book_->planner(who) ? book_->planner(who)->faults() : MemberFaults();
         const MemberAction action = book_->step(who, facts, *this);
         report(who, facts, before, action);
         carry_out(who, row, action, host.time());
-        const bool may_fire = shape_fire(who, row, body, host.time());
+        use_body(who, row, action, host.time());
+        const bool may_fire = !passive && shape_fire(who, row, body, action, host.time());
         hold(who, row, action.hold_fire || !may_fire, host.time());
-        reload(who, row, facts, host.time());
-        watch(who, row, facts, host.time());
+        if (!passive)
+        {
+            // What he does with his hands now is no moment to reload.
+            if (!row.played && action.schedule.empty())
+                reload(who, row, facts, host.time());
+            watch(who, row, facts, host.time());
+        }
+        mind_rides(who, row);
         measure(row, facts);
         if (action.prepare || row.prepare_waits)
             prepare_later(who);
@@ -216,6 +334,12 @@ class Planner final : public Module, public PlannerWorld
     bool escape(Handle npc, const DangerFact& danger, SpotChoice& out) override;
     bool check(Handle npc, SpotChoice& spot) override;
     Mend repair(Handle npc, SpotChoice& spot) override;
+    bool has_activity(Handle npc, std::string_view activity) const override;
+    bool can_use(Handle npc, std::string_view purpose, const Vec3& at, Handle target) const override;
+    double play(Handle npc, const MoveClip& clip, const double* yaw, double travel) override;
+    bool clear_way(Handle npc, const Vec3& to) const override;
+    Mend way_to(Handle npc, const Vec3& place, SpotChoice& out) override;
+    double ridden_ago(Handle npc, Handle line) const override;
 
   private:
     struct Row
@@ -272,6 +396,16 @@ class Planner final : public Module, public PlannerWorld
         double prepare_looked = 0;   // the job asked for its ways last
         double decided = 0;          // time of the step before
         double open_since = -1;
+
+        // His body.
+        std::vector<Wound> wounds; // since the last step
+        double calls_until = 0;
+        bool fires_on_call = false;
+        bool ride_failed = false;
+        bool played = false;  // a clip began in this step, his legs are stopped already
+        bool passive = false;
+        bool synced_melee = false; // the game was told that he may
+        bool on_foot = false;      // his ways were searched without ziplines
     };
 
     static std::vector<int> bits(Host& host, const std::vector<std::string>& names)
@@ -286,6 +420,28 @@ class Planner final : public Module, public PlannerWorld
                 plugin::warn("%s: the game has no condition %s", kFile, name.c_str());
         }
         return out;
+    }
+    static std::set<int> schedules(Host& host, const std::vector<std::string>& names)
+    {
+        std::set<int> out;
+        for (const std::string& name : names)
+            if (const int id = host.build().schedule(name); id >= 0)
+                out.insert(id);
+            else
+                plugin::warn("%s: the game has no schedule %s", kFile, name.c_str());
+        return out;
+    }
+    // What each weakness of an opponent is answered with stands in the rows of the knowledge.
+    void read_answers(Host& host)
+    {
+        answers_.clear();
+        Value rows;
+        if (!host.setting("knowledge.json", "/vulnerabilities/rows", rows))
+            return;
+        for (const Value& row : rows.list)
+            if (const Value* const answers = row.get("answers"))
+                for (const Value& answer : answers->list)
+                    answers_[std::string(row.text_or("id", ""))].push_back(answer.text);
     }
     static bool any(const Snapshot& snapshot, const std::vector<int>& wanted)
     {
@@ -310,6 +466,9 @@ class Planner final : public Module, public PlannerWorld
                 debug->declare(name);
         debug_ = debug;
         comms_ = service_of<CommsApi>(host, "comms");
+        ordnance_ = service_of<Ordnance>(host, "ordnance");
+        outfits_ = service_of<Outfits>(host, "outfit");
+        repertoire_ = service_of<Repertoire>(host, "repertoire");
     }
     // Whether comms says this kind of message at all. A kind without a row of its own uses the row above it.
     bool voiced(std::string_view kind) const
@@ -353,7 +512,16 @@ class Planner final : public Module, public PlannerWorld
     void take_order(Handle who, Row& row, double now);
     MemberFacts gather(Handle who, Row& row, const BodyFacts& body, const Snapshot& snapshot, double now);
     bool covered(Handle who, const Row& row, const BodyFacts& body);
-    bool watched(Handle who, const std::vector<Contact>& contacts, double now) const;
+    bool watched(Handle who, const std::vector<Contact>& contacts, double now, Handle except = kNoHandle) const;
+    void add_body(Handle who, Row& row, const Snapshot& snapshot, const std::vector<Contact>& contacts,
+                  const MemberView& view, MemberFacts& out) const;
+    void add_openings(const Row& row, const std::vector<Contact>& contacts, SquadId squad, MemberFacts& out) const;
+    bool friend_near(Handle who, const Row& row) const;
+    void follow_call(const Event& event);
+    void use_body(Handle who, Row& row, const MemberAction& action, double now);
+    void mind_rides(Handle who, Row& row);
+    bool on_foot(Handle who) const;
+    Walker walker(Handle who, const Row& row) const;
     bool cover_fire(Handle who, double now) const;
     static void set_limit(const spatial::Route& route, SpotChoice& spot);
     void add_dangers(const Row& row, double now, std::vector<DangerFact>& out) const;
@@ -363,7 +531,7 @@ class Planner final : public Module, public PlannerWorld
     void carry_out(Handle who, Row& row, const MemberAction& action, double now);
     void hold(Handle who, Row& row, bool on, double now);
     void leave_spot(Handle who, Row& row);
-    bool shape_fire(Handle who, Row& row, const BodyFacts& body, double now);
+    bool shape_fire(Handle who, Row& row, const BodyFacts& body, const MemberAction& action, double now);
     void choose_target(Handle who, Row& row);
     void set_skill(Handle who, const Row& row, const MemberView& view);
     void reload(Handle who, Row& row, const MemberFacts& facts, double now);
@@ -391,6 +559,13 @@ class Planner final : public Module, public PlannerWorld
     std::vector<int> near_miss_, hit_;
     std::vector<std::pair<int, std::string>> condition_says_; // number of the condition, event
     std::map<int, std::string> schedule_says_;                // id of the schedule, event
+    std::vector<std::pair<int, std::string>> dodge_calls_;    // number of the condition, kind of threat
+    std::vector<int> no_ammo_;
+    std::set<int> synced_, flinches_, dodging_;
+    std::map<std::string, std::vector<std::string>, std::less<>> answers_; // by kind of vulnerability
+    std::map<Handle, std::map<Handle, double>> riders_; // by line: who took it and when
+    TypeLimits types_;
+    std::set<std::string> told_; // what was logged once
     bool configured_ = false;
     bool told_blind_ = false;
     bool told_no_reload_ = false;
@@ -400,6 +575,9 @@ class Planner final : public Module, public PlannerWorld
     Knowledge* knowledge_ = nullptr;
     Debug* debug_ = nullptr;
     CommsApi* comms_ = nullptr;
+    Ordnance* ordnance_ = nullptr;
+    Outfits* outfits_ = nullptr;
+    Repertoire* repertoire_ = nullptr;
 };
 
 void Planner::take_order(Handle who, Row& row, double now)
@@ -439,6 +617,7 @@ void Planner::take_order(Handle who, Row& row, double now)
     order.kind = given.verb;
     order.goal = given.position;
     order.has_goal = given.has_position;
+    order.target = given.target;
     order.priority = given.priority;
     order.issued = given.issued;
     order.expires = given.expires;
@@ -469,13 +648,13 @@ bool Planner::covered(Handle who, const Row& row, const BodyFacts& body)
     return world_->exposure(body.origin, stance, row.threats).hittable <= 1 - book_->settings().least_protection;
 }
 
-bool Planner::watched(Handle who, const std::vector<Contact>& contacts, double now) const
+bool Planner::watched(Handle who, const std::vector<Contact>& contacts, double now, Handle except) const
 {
     const SquadId squad = squad_of(who);
     const std::vector<Handle> mates = squad == kNoSquad ? std::vector<Handle>() : squads_->members(squad);
     for (const Contact& contact : contacts)
     {
-        if (!contact.visible)
+        if (!contact.visible || (except != kNoHandle && contact.who == except))
             continue;
         const bool kept_down = std::any_of(mates.begin(), mates.end(), [&](Handle mate) {
             if (mate == who)
@@ -565,6 +744,113 @@ PreAim Planner::aimed_place(const Threat& threat, const Row& row, const MemberPl
     return out;
 }
 
+// A squad's call for help begins and ends with events. Its end may name the squad alone.
+void Planner::follow_call(const Event& event)
+{
+    if (event.kind == "backup.call_started")
+    {
+        if (const auto row = rows_.find(event.source); row != rows_.end())
+        {
+            const double seconds = event.number("seconds");
+            row->second.calls_until = seconds > 0 ? event.time + seconds : std::numeric_limits<double>::infinity();
+            row->second.fires_on_call = event.number("fires") > 0;
+        }
+        return;
+    }
+    if (event.kind != "backup.call_cut" && event.kind != "backup.granted" && event.kind != "backup.refused")
+        return;
+    for (auto& [who, row] : rows_)
+        if (row.calls_until > 0 && (who == event.source || (event.squad != kNoSquad && squad_of(who) == event.squad)))
+            row.calls_until = 0;
+}
+
+bool Planner::friend_near(Handle who, const Row& row) const
+{
+    const SquadId own = squad_of(who);
+    return std::any_of(rows_.begin(), rows_.end(), [&](const auto& other) {
+        BodyFacts body;
+        return other.first != who && other.second.team == row.team &&
+               (own == kNoSquad || squad_of(other.first) != own) &&
+               distance(other.second.origin, row.origin) <= book_->game().friend_near &&
+               !hands_->stood_down(other.first) && hands_->body(other.first, body) && body.alive;
+    });
+}
+
+void Planner::add_openings(const Row& row, const std::vector<Contact>& contacts, SquadId squad,
+                           MemberFacts& out) const
+{
+    if (!knowledge_ || row.target == kNoHandle || squad == kNoSquad)
+        return;
+    const auto seen = std::find_if(contacts.begin(), contacts.end(),
+                                   [&](const Contact& at) { return at.who == row.target; });
+    const auto known = std::find_if(row.threats.begin(), row.threats.end(),
+                                    [&](const Threat& at) { return at.who == row.target; });
+    if (seen == contacts.end() && known == row.threats.end())
+        return; // easy to hurt, but nobody knows where
+    for (const Vulnerability& weak : knowledge_->vulnerabilities(row.target, squad))
+    {
+        const auto answers = answers_.find(weak.kind);
+        if (answers == answers_.end())
+            continue;
+        Opening opening;
+        opening.who = row.target;
+        opening.kind = weak.kind;
+        opening.answers = answers->second;
+        opening.worth = weak.strength * weak.confidence;
+        opening.until = weak.until;
+        opening.at = seen != contacts.end() ? seen->position : known->position;
+        out.openings.push_back(std::move(opening));
+    }
+}
+
+// What his body can do now and what was done to it.
+void Planner::add_body(Handle who, Row& row, const Snapshot& snapshot, const std::vector<Contact>& contacts,
+                       const MemberView& view, MemberFacts& out) const
+{
+    out.facing = heading(row.aim);
+    out.out_of_ammo = any(snapshot, no_ammo_);
+    for (const auto& [bit, threat] : dodge_calls_)
+        if (holds(snapshot.conditions, bit))
+            out.dodge_calls.push_back(threat);
+    types_.read_into(host_->image(), host_->npc(who), out);
+    if (knowledge_ && !knowledge_->disoriented(who, out.daze_until, out.daze))
+        out.daze = out.daze_until = 0;
+    out.flees = !view.effect.may_attack;
+    out.desperate = view.morale == MoraleState::last_survivor && view.effect.may_attack;
+    out.morale = morale_name(view.morale);
+    out.melee_npc = out.melee_threat != kNoHandle && host_->npc(out.melee_threat);
+    out.in_synced_melee = synced_.count(snapshot.schedule) != 0;
+    out.flinches = flinches_.count(snapshot.schedule) != 0;
+    out.sees_target = row.target_visible;
+    out.others_watch = watched(who, contacts, out.now, row.target);
+    add_openings(row, contacts, view.squad, out);
+    const auto trait = [&](std::string_view name, double fallback) {
+        return outfits_ ? outfits_->trait(who, name, fallback) : fallback;
+    };
+    const auto& others = book_->game().trait_fallback;
+    const auto common = [&](std::string_view name, double fallback) {
+        const auto row_of = others.find(name);
+        return row_of == others.end() ? fallback : row_of->second;
+    };
+    const bool in_squad = view.squad != kNoSquad;
+    out.mobility = trait("mobility", common("mobility", out.mobility));
+    out.footing = trait("footing", common("footing", out.footing));
+    out.panic_resistance =
+        trait("panic_resistance",
+              in_squad ? view.traits.panic_resistance : common("panic_resistance", out.panic_resistance));
+    out.yields = trait("surrender", in_squad ? view.traits.surrender : common("surrender", out.yields));
+    out.wounds = std::exchange(row.wounds, {});
+    out.stood_down = hands_->stood_down(who);
+    out.held = book_->body_taken(who);
+    out.seen = std::any_of(contacts.begin(), contacts.end(), [](const Contact& at) { return at.visible; });
+    out.friend_near = out.stood_down && friend_near(who, row);
+    out.riding = hands_->riding(who);
+    out.ride_failed = std::exchange(row.ride_failed, false);
+    out.calls_until = row.calls_until;
+    out.fires_on_call = row.fires_on_call;
+    out.busy = out.busy || out.riding || dodging_.count(snapshot.schedule) != 0;
+}
+
 MemberFacts Planner::gather(Handle who, Row& row, const BodyFacts& body, const Snapshot& snapshot, double now)
 {
     row.origin = body.origin;
@@ -600,7 +886,8 @@ MemberFacts Planner::gather(Handle who, Row& row, const BodyFacts& body, const S
     out.position = body.origin;
     out.relaxed = alert == AlertLevel::relaxed && row.threats.empty() && body.enemy == kNoHandle;
     out.in_cover = out.relaxed || covered(who, row, body);
-    out.moving = length(Vec3{body.velocity.x, body.velocity.y, 0}) > book_->game().settled_speed;
+    out.speed = length(Vec3{body.velocity.x, body.velocity.y, 0});
+    out.moving = out.speed > book_->game().settled_speed;
     out.busy = body.traversing || body.scripted;
     out.can_go = squad_of(who) == kNoSquad || !row.needs_turn || squads_->has_token(who, Token::move);
     out.threat_watching = watched(who, contacts, now);
@@ -677,6 +964,7 @@ MemberFacts Planner::gather(Handle who, Row& row, const BodyFacts& body, const S
     add_dangers(row, now, out.dangers);
     add_melee(row, body, contacts, out);
     row.in_arms_reach = out.melee_threat != kNoHandle && out.melee_distance <= book_->settings().melee_distance;
+    add_body(who, row, snapshot, contacts, view, out);
     return out;
 }
 
@@ -762,7 +1050,8 @@ void Planner::carry_out(Handle who, Row& row, const MemberAction& action, double
     {
         row.leg_waits = false;
         end_way(who, row);
-        hands_->stop_leg(who);
+        if (!row.played) // else his legs stopped for the clip
+            hands_->stop_leg(who);
     }
     if (action.go)
     {
@@ -773,6 +1062,9 @@ void Planner::carry_out(Handle who, Row& row, const MemberAction& action, double
         // He fights again when he is there, not on the way in the open.
         leg.fight_radius = leg.arrive_radius;
         leg.urgent = action.urgent;
+        leg.face = action.face == "enemy"  ? LegFace::enemy
+                   : action.face == "path" ? LegFace::path
+                                           : LegFace::automatic;
         if (planner->intention().current == 0)
         {
             const auto way = row.routes.find(spot.id);
@@ -787,6 +1079,153 @@ void Planner::carry_out(Handle who, Row& row, const MemberAction& action, double
     }
     else if (!planner->under_way())
         end_way(who, row);
+}
+
+// What he does with his body besides walking.
+void Planner::use_body(Handle who, Row& row, const MemberAction& action, double now)
+{
+    std::string error;
+    const auto once = [&](const std::string& what) {
+        if (told_.insert(what).second)
+            plugin::warn("planner: %s", what.c_str());
+    };
+    if (action.synced_melee != row.synced_melee)
+    {
+        row.synced_melee = action.synced_melee;
+        hands_->allow_synced_melee(who, action.synced_melee);
+    }
+    if (action.stand_down && !hands_->stand_down(who, true, error))
+        once("a soldier cannot give himself up: " + error);
+    if (action.rearm && !hands_->stand_down(who, false, error))
+        once("a soldier cannot take up arms again: " + error);
+    if (action.no_clip)
+        once("a soldier does not give himself up, his model has none of the clips of member.json for it");
+    if (action.ride)
+    {
+        row.leg_waits = false;
+        end_way(who, row);
+        const RideRequest ride{action.ride_step.line, action.ride_step.on, action.ride_step.off, action.ride_fires};
+        row.ride_failed = !hands_->ride(who, ride, error);
+        if (row.ride_failed)
+            once("a soldier cannot take a zipline: " + error);
+        else
+            riders_[ride.line][who] = now;
+    }
+    if (!action.schedule.empty())
+    {
+        if (const MemberPlanner* const planner = book_->planner(who); planner && planner->under_way())
+        {
+            row.leg_waits = false;
+            hands_->stop_leg(who);
+        }
+        if (hands_->choose_schedule(who, action.schedule))
+            hands_->reselect(who);
+        else
+            once("the game has no schedule " + action.schedule);
+    }
+    if (action.melee != kNoHandle)
+        hands_->melee(who, action.melee);
+    if (!action.purpose.empty() && ordnance_ &&
+        !ordnance_->use({who, action.purpose, action.ordnance_at, action.ordnance_target}, error))
+        once("nothing was used for " + action.purpose + ": " + error);
+}
+
+bool Planner::has_activity(Handle npc, std::string_view activity) const
+{
+    return hands_ && hands_->has_activity(npc, activity);
+}
+
+bool Planner::can_use(Handle npc, std::string_view purpose, const Vec3& at, Handle target) const
+{
+    std::string kind;
+    return ordnance_ && ordnance_->can({npc, std::string(purpose), at, target}, kind);
+}
+
+double Planner::play(Handle npc, const MoveClip& clip, const double* yaw, double travel)
+{
+    const auto row = rows_.find(npc);
+    if (row == rows_.end() || !hands_)
+        return 0;
+    ClipPick pick;
+    std::string error;
+    double seconds = 0;
+    if (clip.kind == ClipKind::use)
+    {
+        ClipAsk ask;
+        ask.use = clip.name;
+        ask.npc = npc;
+        ask.travel = travel;
+        if (yaw)
+        {
+            const double turn = *yaw * 3.14159265358979323846 / 180;
+            ask.toward = {static_cast<float>(std::cos(turn)), static_cast<float>(std::sin(turn)), 0};
+            ask.has_toward = true;
+        }
+        if (!repertoire_ || !repertoire_->pick(ask, pick, error))
+            return 0;
+        seconds = pick.seconds;
+    }
+    else if (clip.kind == ClipKind::sequence)
+        seconds = hands_->sequence_seconds(npc, clip.name);
+    else if (hands_->has_activity(npc, clip.name))
+        seconds = 1; // the game tells its length when it begins
+    if (seconds <= 0)
+        return 0;
+    // A leg would take his body back in the middle of it.
+    const MemberPlanner* const planner = book_->planner(npc);
+    const bool walks = planner && planner->under_way() && !row->second.leg_waits;
+    if (walks)
+        hands_->stop_leg(npc);
+    const bool begun = clip.kind == ClipKind::use        ? repertoire_->play(pick, error)
+                       : clip.kind == ClipKind::activity ? hands_->play_activity(npc, clip.name, seconds)
+                                                         : hands_->play_sequence(npc, clip.name, yaw);
+    if (!begun)
+    {
+        if (walks)
+            send_leg(npc, row->second);
+        return 0;
+    }
+    row->second.played = true;
+    row->second.leg_waits = false;
+    return clip.until_s > 0 ? std::min(clip.until_s, seconds) : seconds;
+}
+
+bool Planner::clear_way(Handle npc, const Vec3& to) const
+{
+    const auto row = rows_.find(npc);
+    return row != rows_.end() && world_->walk_clear(row->second.origin, to);
+}
+
+double Planner::ridden_ago(Handle npc, Handle line) const
+{
+    double out = std::numeric_limits<double>::infinity();
+    if (const auto riders = riders_.find(line); riders != riders_.end())
+        for (const auto& [who, at] : riders->second)
+            if (who != npc)
+                out = std::min(out, book_->now() - at);
+    return out;
+}
+
+bool Planner::on_foot(Handle who) const
+{
+    const MemberPlanner* const planner = book_->planner(who);
+    return planner && planner->walks_only(book_->now());
+}
+
+Walker Planner::walker(Handle who, const Row& row) const
+{
+    Walker out{who, row.origin, 0};
+    out.rides = on_foot(who) ? 0 : static_cast<float>(book_->settings().moves.rides.cost);
+    return out;
+}
+
+// He may no longer ride: what was searched with ziplines is asked for again without them.
+void Planner::mind_rides(Handle who, Row& row)
+{
+    const bool foot = on_foot(who);
+    if (SpotSearches* const searches = book_->searches(who); foot && !row.on_foot && searches)
+        searches->clear([this](std::uint64_t ticket) { world_->drop_search(ticket); });
+    row.on_foot = foot;
 }
 
 // Starts the leg that was decided, along the corridor the world found for it. The world keeps it in repair and
@@ -863,11 +1302,16 @@ void Planner::set_skill(Handle who, const Row& row, const MemberView& view)
         skill.unaware = knowledge_->awareness(row.target, who).unaware;
     if (row.watches && !row.target_visible)
         skill.reaction_scale *= book_->settings().ready_share; // he waits for exactly this
+    if (outfits_)
+    {
+        skill.accuracy_scale *= outfits_->trait(who, "accuracy", 1);
+        skill.reaction_scale *= outfits_->trait(who, "reaction", 1);
+    }
     hands_->set_skill(who, skill);
 }
 
 // False: he has no leave to shoot now.
-bool Planner::shape_fire(Handle who, Row& row, const BodyFacts& body, double now)
+bool Planner::shape_fire(Handle who, Row& row, const BodyFacts& body, const MemberAction& action, double now)
 {
     const MemberPlanner* const planner = book_->planner(who);
     if (!planner)
@@ -879,9 +1323,11 @@ bool Planner::shape_fire(Handle who, Row& row, const BodyFacts& body, double now
     fire.close = row.in_arms_reach;
     fire.area = book_->game().suppress_radius;
     fire.burst_over = row.burst_over;
-    double stress = planner->pressure();
+    double stress = std::max(planner->pressure(), action.stress);
     MemberView view;
-    std::string rate = planner->has_order() ? planner->order().rate_of_fire : std::string();
+    std::string rate = !action.rate.empty()   ? action.rate
+                       : planner->has_order() ? planner->order().rate_of_fire
+                                              : std::string();
     if (squad_of(who) != kNoSquad)
     {
         if (squads_->member(who, view))
@@ -898,7 +1344,8 @@ bool Planner::shape_fire(Handle who, Row& row, const BodyFacts& body, double now
         fire.believed = fire.suppressing && !fire.has_aim && knowledge_ && fire.target &&
                         knowledge_->best_area(view.squad, row.target, static_cast<float>(fire.area), fire.centre,
                                               share);
-        if (slot.end > now)
+        // A cease fire of his squad counts more than a chance he sees.
+        if (slot.end > now && (action.rate.empty() || slot.mode == FireMode::hold))
             rate = slot.mode == FireMode::hold      ? "hold"
                    : slot.mode == FireMode::aimed   ? "aimed"
                    : slot.mode == FireMode::sustain ? "sustained"
@@ -1127,7 +1574,7 @@ SearchPorts Planner::ports(Handle npc)
         const Row& row = rows_.at(npc);
         SearchAsk ask;
         ask.kind = SearchKind::route;
-        ask.walker = Walker{npc, row.origin, 0};
+        ask.walker = walker(npc, row);
         ask.to = goal;
         ask.wish.threats = row.threats;
         ask.wanted = 1;
@@ -1173,13 +1620,18 @@ bool Planner::look_way(Handle npc, const SpotChoice& spot)
 void Planner::apply_way(Handle npc, Row& row, SpotChoice& spot, const spatial::Route* route) const
 {
     spot.steps.clear();
+    spot.rides.clear();
     spot.has_limit = false;
     spot.way_known = route != nullptr;
     spot.way_from = row.origin;
     if (route)
     {
         for (const spatial::Leg& leg : route->legs)
+        {
+            if (leg.end == spatial::LegEnd::ride)
+                spot.rides.push_back({spot.steps.size(), leg.line, leg.on, leg.off, leg.exposed_seconds > 0});
             spot.steps.push_back(leg.goal);
+        }
         spot.travel_s = route->seconds;
         spot.exposed_s = route->exposed_seconds;
         set_limit(*route, spot);
@@ -1224,6 +1676,7 @@ void Planner::add_open_ground(const Row& row, const Walker& walker, std::vector<
         spot.position = low;
         spot.protection = 1 - world_->exposure(low, spatial::Stance::standing, row.threats).hittable;
         spot.travel_s = spot.exposed_s = distance(row.origin, low) / speed;
+        spot.dead_ground = true;
         out.push_back(std::move(spot));
     }
     // Then across the line of fire, so he is at least hard to hit.
@@ -1263,7 +1716,7 @@ void Planner::find_spots(Handle npc, Row& row, SpotSearch& search, std::vector<s
     }
     std::vector<SpotChoice>& out = search.spots;
     const PlannerGame& game = book_->game();
-    const Walker walker{npc, row.origin, 0};
+    const Walker who = walker(npc, row);
     RangeBand band;
     const bool has_band = hands_->best_range(npc, row.enemy, band);
 
@@ -1287,7 +1740,7 @@ void Planner::find_spots(Handle npc, Row& row, SpotSearch& search, std::vector<s
 
     bool usable = false;
     for (const spatial::CoverChoice& choice :
-         world_->cover(walker, query, static_cast<std::size_t>(game.cover_wanted)).best)
+         world_->cover(who, query, static_cast<std::size_t>(game.cover_wanted)).best)
     {
         SpotChoice spot;
         spot.id = choice.spot.id;
@@ -1306,7 +1759,7 @@ void Planner::find_spots(Handle npc, Row& row, SpotSearch& search, std::vector<s
         out.push_back(std::move(spot));
     }
     if (!usable)
-        add_open_ground(row, walker, out);
+        add_open_ground(row, who, out);
     if (row.threats.empty())
         return; // nobody to hide from, any way will do
     for (const SpotChoice& spot : out)
@@ -1384,7 +1837,7 @@ bool Planner::check(Handle npc, SpotChoice& spot)
         searches ? searches->find(spot.position, spot.id, row.origin, limits()) : nullptr;
     if (search && !search->routes.empty())
         apply_way(npc, row, spot, &search->routes.begin()->second);
-    else if (spot.way_known && !spot.steps.empty() &&
+    else if (spot.way_known && !spot.steps.empty() && !(on_foot(npc) && !spot.rides.empty()) &&
              distance(spot.way_from, row.origin) <= book_->settings().arrive_radius)
         find_lanes(npc, row, spot);
     else
@@ -1400,20 +1853,46 @@ Mend Planner::repair(Handle npc, SpotChoice& spot)
 {
     const auto found = rows_.find(npc);
     SpotSearches* const searches = book_->searches(npc);
-    if (found == rows_.end() || !searches || !found->second.route.found ||
-        world_->route_intact(found->second.route))
+    if (found == rows_.end() || !searches || !found->second.route.found)
         return Mend::none;
     Row& row = found->second;
+    mind_rides(npc, row);
+    // A line he may not take is as good as ground that is gone.
+    const bool no_line = row.on_foot && has_ride(row.route);
+    if (!no_line && world_->route_intact(row.route))
+        return Mend::none;
     const SpotSearch* const search =
         searches->look(spot.position, spot.id, row.origin, book_->now(), limits(), ports(npc));
     if (!search)
         return Mend::waiting;
-    if (search->routes.empty() || search->routes.begin()->second.legs.empty())
+    if (search->routes.empty() || search->routes.begin()->second.legs.empty() ||
+        (row.on_foot && has_ride(search->routes.begin()->second)))
         return Mend::none;
     const spatial::Route& route = search->routes.begin()->second;
     if (!world_->route_intact(route))
         return Mend::waiting; // found before the ground changed. It gets too old soon, then he looks again
     apply_way(npc, row, spot, &route);
+    return Mend::done;
+}
+
+Mend Planner::way_to(Handle npc, const Vec3& place, SpotChoice& out)
+{
+    const auto found = rows_.find(npc);
+    SpotSearches* const searches = book_->searches(npc);
+    if (found == rows_.end() || !searches)
+        return Mend::none;
+    Row& row = found->second;
+    const std::uint64_t id = id_of_place(place);
+    const SpotSearch* const search =
+        searches->look(place, id, row.origin, book_->now(), limits(), ports(npc));
+    if (!search)
+        return Mend::waiting;
+    if (search->routes.empty() || search->routes.begin()->second.legs.empty())
+        return Mend::none;
+    out = SpotChoice();
+    out.id = id;
+    out.position = place;
+    apply_way(npc, row, out, &search->routes.begin()->second);
     return Mend::done;
 }
 } // namespace

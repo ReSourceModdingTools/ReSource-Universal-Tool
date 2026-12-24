@@ -175,4 +175,11 @@ Module* knowledge_module();
 Module* senses_module();
 Module* member_module();
 Module* patrol_module();
+Module* remains_module();
+Module* ordnance_module();
+Module* outfit_module();
+Module* medic_module();
+Module* repertoire_module();
+Module* idle_module();
+Module* stealth_module();
 } // namespace npci

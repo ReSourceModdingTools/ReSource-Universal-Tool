@@ -23,6 +23,9 @@ struct Projectile
     float roll_keep = 0;        // share of the speed left after 1 second of rolling
     float bounce_speed = 0;     // on a floor, slower than this it rolls
     float inner_radius = 0, outer_radius = 0;   // full damage, no damage
+    // The surface that ends the flight, by how much it faces up (1: a level floor). 0: every surface, it sticks or
+    // goes off there. Above 1: none does, only the fuse.
+    float stops_on = 0;
 };
 
 struct Friend
@@ -41,6 +44,7 @@ struct ThrowSettings
     float rest_speed = 0;      // slower than this on a floor it lies still
     float squeeze = 0;         // the share of the time range at which bisection stops
     float settle_seconds = 0;  // how long a thing without a fuse is followed after the first hit
+    float bank_step = 0;       // degrees between 2 looks for a surface to bounce it off, 0: no banked throws
 };
 
 struct Throw
@@ -54,6 +58,8 @@ struct Throw
     Vec3 landing;
     Vec3 burst;               // where it goes off, bounces included
     float error_radius = 0;   // how far the burst may be off, honestly
+    bool banked = false;      // it reaches the target off a wall, a ceiling or a floor
+    Vec3 aim;                 // the point the hand throws at: the landing, or the surface of a banked throw
     std::vector<Vec3> points; // the flown line, bounces included
 };
 
@@ -71,6 +77,15 @@ float burst_share(TraceSource& traces, const Vec3& burst, const Vec3& feet, cons
 Throw solve_throw(TraceSource& traces, const Vec3& from, const Vec3& to, float tolerance, const Projectile& projectile,
                   const Body& body, const std::vector<Friend>& friends, const ThrowSettings& settings, Handle thrower,
                   const More& more);
+
+// The same for a hand that has 1 launch per point, the slowest one that gets there. That is how the game's NPCs throw.
+// When that arc is blocked, surfaces around the hand are tried as a bank: the thing is thrown at the surface and comes
+// to the target after 1 or more bounces.
+Throw solve_toss(TraceSource& traces, const Vec3& from, const Vec3& to, float tolerance, const Projectile& projectile,
+                 const Body& body, const std::vector<Friend>& friends, const ThrowSettings& settings, Handle thrower,
+                 const More& more);
+// The flight time of that launch.
+float toss_seconds(const Vec3& from, const Vec3& to, float gravity);
 
 // Follows a flying thing to where it will burst or come to rest.
 struct Prediction

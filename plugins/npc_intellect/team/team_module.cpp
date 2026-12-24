@@ -11,9 +11,12 @@
 #include <utility>
 #include <vector>
 
+#include "../actuation/actuation_api.hpp"
+#include "../comms/comms_api.hpp"
 #include "../core/engine_class.hpp"
 #include "../core/module.hpp"
 #include "../knowledge/knowledge_api.hpp"
+#include "../outfit/outfit_api.hpp"
 #include "../plugin.hpp"
 #include "../script_bridge/script_bridge_api.hpp"
 #include "../senses/senses_api.hpp"
@@ -150,6 +153,9 @@ class TeamModule final : public Module, public TeamWorld
         knowledge_ = service_of<Knowledge>(host, "knowledge");
         senses_ = service_of<Senses>(host, "senses");
         script_ = service_of<ScriptBridge>(host, "script_bridge");
+        body_ = service_of<Actuation>(host, "actuation");
+        comms_ = service_of<CommsApi>(host, "comms");
+        outfits_ = service_of<Outfits>(host, "outfit");
         const auto miss = [&](const void* service, const char* name, const char* what) {
             if (service)
                 told_.erase(name);
@@ -161,6 +167,9 @@ class TeamModule final : public Module, public TeamWorld
         miss(knowledge_, "knowledge", "nobody is known to fight a player");
         miss(senses_, "senses", "a turned machine is noticed only from close by");
         miss(script_, "script_bridge", "no help comes from outside the level");
+        miss(body_, "actuation", "a caller goes on firing");
+        miss(comms_, "comms", "every radio counts as working");
+        miss(outfits_, "outfit", "roles and seniority do not count for a call");
         if (world_ && !world_->ready())
             world_ = nullptr;
 
@@ -168,6 +177,12 @@ class TeamModule final : public Module, public TeamWorld
         if (squads_)
             watch_sides(host);
         core_->tick(look_at_players(host, now), now);
+    }
+
+    void event(Host&, const Event& said) override
+    {
+        if (configured_)
+            core_->heard(said);
     }
 
     bool position(Handle who, Vec3& out) override
@@ -232,29 +247,91 @@ class TeamModule final : public Module, public TeamWorld
         return out;
     }
 
-    bool entry(SquadId squad, const Vec3& where, const std::vector<std::string>& ways, Vec3& out) override
+    Landing landing(SquadId squad, const Vec3& where, const BackupEntry& way, Vec3& out) override
     {
         if (!world_)
-            return false;
+            return Landing::unknown;
         const std::vector<Threat> threats = knowledge_ ? knowledge_->threats_of_squad(squad) : std::vector<Threat>{};
-        const std::vector<spatial::EntrySpot> found = world_->entries(where, ways, threats, {}, 1);
-        if (found.empty())
-            return false;
-        out = found.front().position;
-        return true;
+        const std::size_t looks = static_cast<std::size_t>(way.looks);
+        if (way.sky > 0)
+        {
+            for (const spatial::DropPlace& place :
+                 world_->drop_places(where, static_cast<float>(way.nearest), static_cast<float>(way.farthest), threats,
+                                     static_cast<float>(way.sky), static_cast<float>(way.room), looks))
+                if (static_cast<double>(place.seen) <= way.seen_most)
+                {
+                    out = place.position;
+                    return Landing::found;
+                }
+            return Landing::none;
+        }
+        for (const spatial::EntrySpot& spot : world_->entries(where, {way.id}, threats, {}, looks))
+        {
+            const double away = static_cast<double>(distance(spot.position, where));
+            if (static_cast<double>(spot.exposure) > way.seen_most || away < way.nearest || away > way.farthest)
+                continue;
+            out = spot.position;
+            return Landing::found;
+        }
+        return Landing::none;
     }
 
-    bool call_task(std::string_view task, SquadId squad, Handle caller, const Vec3& where, Handle& provider,
-                   double& eta) override
+    void caller_facts(Handle who, Facts& out) override
     {
-        if (!script_ || !script_->can_run(task))
+        const void* const entity = who != kNoHandle ? g_host->entity(who) : nullptr;
+        if (!entity || read<std::int32_t>(entity, g_layout.health) <= 0)
+            out["alive"] = 0;
+        if (body_)
+            out["stood_down"] = body_->stood_down(who) ? 1 : 0;
+        double until = 0, strength = 0;
+        if (knowledge_)
+            out["disoriented"] = knowledge_->disoriented(who, until, strength) ? strength : 0;
+        Outfit outfit;
+        if (!outfits_ || !outfits_->of(who, outfit))
+            return;
+        out["seniority"] = outfit.seniority;
+        if (!outfit.role.empty())
+            out["role." + outfit.role] = 1;
+        for (const auto& [name, value] : outfit.traits)
+            out["trait." + name] = outfits_->trait(who, name, value);
+    }
+
+    bool radio_works(SquadId squad) override
+    {
+        return !comms_ || comms_->radio_works(squad);
+    }
+
+    double ability(Handle who, std::string_view name, double fallback) override
+    {
+        return outfits_ && outfits_->can(who, name) ? outfits_->ability(who, name, fallback) : fallback;
+    }
+
+    void hold_fire(Handle who, double until) override
+    {
+        if (body_)
+            body_->hold_fire_until(who, until);
+    }
+
+    bool call_task(std::string_view task, SquadId squad, Handle caller, const Vec3& where, const Facts& numbers,
+                   Handle& provider, double& eta) override
+    {
+        if (!script_)
             return false;
+        if (!script_->can_run(task))
+        {
+            if (script_->ready() && told_.insert("task " + std::string(task)).second)
+                plugin::log("team: the loaded scripts cannot run %s, so no help comes that way",
+                            std::string(task).c_str());
+            return false;
+        }
         Event facts;
         facts.kind = std::string(task);
         facts.time = g_host->time();
         facts.source = caller;
         facts.squad = squad;
         facts.at(where);
+        for (const auto& [name, value] : numbers)
+            facts.set(name, value);
         facts.set("team", squads_ ? static_cast<double>(squads_->team_of(squad)) : 0.0);
         ScriptValue result;
         std::string used;
@@ -377,6 +454,9 @@ class TeamModule final : public Module, public TeamWorld
     Knowledge* knowledge_ = nullptr;
     Senses* senses_ = nullptr;
     ScriptBridge* script_ = nullptr;
+    Actuation* body_ = nullptr;
+    CommsApi* comms_ = nullptr;
+    Outfits* outfits_ = nullptr;
     std::set<std::string> told_;
     std::map<Handle, Player> seen_; // every connected player
 };

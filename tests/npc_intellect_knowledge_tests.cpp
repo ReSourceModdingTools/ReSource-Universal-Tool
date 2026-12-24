@@ -5,6 +5,7 @@
 #include "../plugins/npc_intellect/kernel/kernel.hpp"
 #include "../plugins/npc_intellect/kernel/registry.hpp"
 #include "../plugins/npc_intellect/knowledge/knowledge_board.hpp"
+#include "../plugins/npc_intellect/remains/remains_api.hpp"
 #include "npc_intellect_tests.hpp"
 
 #include <algorithm>
@@ -52,6 +53,7 @@ struct Scene
     int looks = 0;                             // how often somebody looked at a place
     bool working = true;                       // whether the jobs get their turn
     double way = -1;                           // of every sound, below 0: nobody can say
+    std::vector<std::pair<Handle, Vec3>> hidden; // opponents a scan finds
 
     explicit Scene(bool grouped = true)
     {
@@ -81,6 +83,17 @@ struct Scene
                 return false;
             out.damage_near = 40;
             out.range = 900;
+            return true;
+        };
+        world.inside = [this](const Vec3& centre, float radius, Handle) {
+            std::vector<std::pair<Handle, Vec3>> found;
+            for (const auto& [who, where] : hidden)
+                if (distance(centre, where) <= radius)
+                    found.emplace_back(who, where);
+            return found;
+        };
+        world.team = [](Handle, int& out) {
+            out = 2;
             return true;
         };
         world.sound = [this](const Vec3&, const Vec3&) { return way; };
@@ -961,13 +974,261 @@ void script_tests()
     works("end_search", squad());
     works("observe", seen().set("what", Value::str("slide")));
 
+    works("vulnerabilities", about(squad()));
+    fails("vulnerabilities", about(Value::object()));
+    works("vulnerable", about(squad()));
+    check(out.kind == Value::Kind::number, "knowledge: script reads how vulnerable somebody is");
+    const auto daze = [&](double seconds, double strength) {
+        return soldier().set("seconds", Value::num(seconds)).set("strength", Value::num(strength));
+    };
+    works("disorient", daze(3, 0.5));
+    fails("disorient", daze(3, 2));
+    works("disoriented", soldier());
+    check(out.kind == Value::Kind::number && out.number > 0, "knowledge: script reads how disoriented he is");
+
     // What a soldier sees himself no script talks him out of.
     scene.perceive(kLeader, Sense::sight, {500, 0, 0});
     refused("contacts", kLeader, list(told()));
     fails("tell", about(soldier()).set("position", Value::vec({300, 0, 0})));
 }
 
+const Event* last(const Scene& scene, std::string_view kind)
+{
+    const auto found = std::find_if(scene.events.rbegin(), scene.events.rend(),
+                                    [&](const Event& event) { return event.kind == kind; });
+    return found != scene.events.rend() ? &*found : nullptr;
+}
+
+int count_weak(const Scene& scene, std::string_view row, std::string_view kind = "opponent.vulnerable")
+{
+    return static_cast<int>(std::count_if(scene.events.begin(), scene.events.end(), [&](const Event& event) {
+        return event.kind == kind && event.text("kind") == row;
+    }));
+}
+
+void vulnerability_tests()
+{
+    Scene scene;
+    const Vec3 where{500, 0, 0};
+    scene.perceive(kLeader, Sense::sight, where);
+    scene.run(0.1);
+    check(count_weak(scene, "reloading") == 0, "knowledge: a reload nobody saw makes nobody vulnerable");
+    scene.perceive(kLeader, Sense::sight, where);
+    scene.board.witness(kLeader, kOpponent, "reload", where, true, 1, kNoHandle);
+    scene.run(0.1);
+    const Event* const told = last(scene, "opponent.vulnerable");
+    check(count_weak(scene, "reloading") == 1 && told && told->subject == kOpponent && told->squad == kSquad,
+          "knowledge: a reload somebody saw is a chance in the same tick");
+    check(scene.board.vulnerable(kOpponent, kSquad) > 0 && scene.board.vulnerable(kStranger, kSquad) == 0 &&
+              scene.board.vulnerable(kOpponent, kSquad + 1) == 0,
+          "knowledge: only the squad that saw it knows of the chance");
+    scene.run(8);
+    check(count_weak(scene, "reloading", "opponent.recovered") == 1, "knowledge: the chance ends with the reload");
+
+    // A row nobody wrote code for.
+    Scene made;
+    VulnerabilityRow row;
+    row.id = "just_slid";
+    row.from.fact = "since.slide";
+    row.from.at_most = 3;
+    row.base = 0.6;
+    row.lasts_seconds = 3;
+    row.again_after = 1;
+    row.answers = {"press"};
+    made.settings.vulnerabilities.rows = {row};
+    made.board.configure(made.settings);
+    made.perceive(kLeader, Sense::sight, where);
+    made.board.witness(kLeader, kOpponent, "slide", where, true, 1, kNoHandle);
+    made.run(0.1);
+    const std::vector<Vulnerability> all = made.board.vulnerabilities(kOpponent, kSquad);
+    check(all.size() == 1 && all[0].kind == "just_slid" && std::abs(all[0].strength - 0.6) < 0.001 &&
+              all[0].confidence > 0 && all[0].until > made.now && all[0].until <= made.now + 3,
+          "knowledge: a new row gives strength, confidence and an end");
+    made.run(4);
+    check(made.board.vulnerabilities(kOpponent, kSquad).empty(), "knowledge: and ends when its row says so");
+    check(!scene.cheated && !made.cheated, "knowledge: a chance never comes from where an opponent really is");
+}
+
+void daze_tests()
+{
+    Scene scene;
+    double until = 0, strength = 0;
+    check(!scene.board.disoriented(kLeader, until, strength), "knowledge: nobody starts disoriented");
+    scene.board.disorient(kLeader, 4, 0.8, "test");
+    scene.run(0.1);
+    check(scene.board.disoriented(kLeader, until, strength) && strength > 0.7 && strength <= 0.8 &&
+              scene.count("soldier.disoriented") == 1,
+          "knowledge: a blast disorients a soldier");
+    const double first = strength;
+    scene.board.disorient(kLeader, 1, 0.1, "test");
+    scene.run(1);
+    check(scene.board.disoriented(kLeader, until, strength) && strength < first &&
+              scene.count("soldier.disoriented") == 1,
+          "knowledge: it wears off, and a weaker one does not cut it short");
+    const Vec3 where{500, 0, 0};
+    scene.perceive(kLeader, Sense::sight, where);
+    Contact seen;
+    check(scene.board.contact_of_member(kLeader, kOpponent, seen) && seen.error_radius > 0 &&
+              distance(seen.position, where) <= static_cast<float>(scene.settings.disorientation.memory_blur),
+          "knowledge: a disoriented soldier is less sure where he saw somebody");
+    scene.run(4);
+    check(!scene.board.disoriented(kLeader, until, strength) && scene.count("soldier.recovered") == 1,
+          "knowledge: he recovers once");
+}
+
+void hurt_by_tests()
+{
+    Scene scene;
+    const std::vector<DamageKindRow>& kinds = scene.settings.damage_kinds.rows;
+    const auto kind = [&](std::string_view id) {
+        const auto found = std::find_if(kinds.begin(), kinds.end(), [&](const auto& row) { return row.id == id; });
+        return found != kinds.end() ? &*found : nullptr;
+    };
+    const std::string_view head = body_part(scene.settings.body_parts, 1);
+    check(head == "head" && body_part(scene.settings.body_parts, 6) == "leg" &&
+              body_part(scene.settings.body_parts, 99).empty(),
+          "knowledge: a hit group has the part of its row");
+    scene.board.hurt_by(kLeader, kOpponent, kind("electric"), head, 0.25, {});
+    scene.run(0.1);
+    const Event* const told = last(scene, "soldier.hurt_by");
+    check(told && told->source == kLeader && told->subject == kOpponent && told->text("part") == "head" &&
+              told->text("kind") == "electric" && told->number("share", 0) == 0.25,
+          "knowledge: a hit tells its kind, the part and the share of health");
+    double until = 0, strength = 0;
+    check(scene.board.disoriented(kLeader, until, strength), "knowledge: a shock disorients as its row says");
+    scene.board.hurt_by(kSecond, kOpponent, kind("bullet"), "leg", 0.1, {});
+    check(!scene.board.disoriented(kSecond, until, strength), "knowledge: a bullet does not");
+
+    DamageKindSettings bits;
+    DamageKindRow one;
+    one.id = "both";
+    one.types = {"A"};
+    one.flags = {"B", "none"};
+    bits.rows = {one, DamageKindRow{}};
+    bits.rows[1].id = "rest";
+    const std::vector<std::string> missing =
+        bind_damage_kinds(bits, [](const std::string&, const std::string& name, std::int64_t& out) {
+            out = name == "A" ? 4 : 8;
+            return name != "none";
+        });
+    const auto id = [&](std::int64_t type, std::int64_t flags) {
+        const DamageKindRow* const row = damage_kind(bits, type, flags);
+        return row ? row->id : std::string();
+    };
+    check(missing.size() == 1 && id(4, 0) == "both" && id(0, 8) == "both" && id(1, 1) == "rest",
+          "knowledge: a damage kind goes by the bits its names stand for");
+}
+
+void surrender_tests()
+{
+    Scene scene;
+    const Vec3 where{500, 0, 0};
+    scene.perceive(kLeader, Sense::sight, where);
+    scene.run(1);
+    scene.board.surrendered(kOpponent, true);
+    const auto known = [&] {
+        for (const Fact& fact : scene.board.facts(kSquad))
+            if (fact.kind == "surrendered" && fact.subject == kOpponent)
+                return true;
+        return false;
+    };
+    check(scene.board.contacts_of_squad(kSquad).empty() && scene.board.threats_of_member(kLeader).empty() && known(),
+          "knowledge: whoever gave up is no contact any more, and the squad knows why");
+    scene.perceive(kLeader, Sense::sight, where);
+    scene.run(1);
+    check(scene.board.contacts_of_squad(kSquad).empty() && scene.board.vulnerabilities(kOpponent, kSquad).empty(),
+          "knowledge: seeing him again makes him no threat");
+    scene.board.surrendered(kOpponent, false);
+    scene.perceive(kLeader, Sense::sight, where);
+    scene.run(1);
+    check(!known() && scene.board.contacts_of_squad(kSquad).size() == 1, "knowledge: who fights again counts again");
+
+    Scene ours;
+    ours.board.surrendered(kLeader, true);
+    ours.perceive(kLeader, Sense::sight, where);
+    ours.run(3);
+    check(ours.board.contacts_of_member(kLeader).empty() && ours.board.contacts_of_squad(kSquad).empty() &&
+              !ours.board.witness(kLeader, kOpponent, "reload", where, true, 1, kNoHandle),
+          "knowledge: a soldier who gave up tells his squad nothing");
+}
+
+void scan_tests()
+{
+    Scene scene;
+    const Vec3 behind{600, 0, 0};
+    scene.hidden = {{kOpponent, behind}};
+    scene.board.scan(kSquad, kSecond, {500, 0, 0}, 300, 2);
+    scene.run(0.2);
+    Contact contact;
+    bool all = true;
+    for (const Handle soldier : {kLeader, kSecond, kThird})
+        all = all && scene.board.contact_of_member(soldier, kOpponent, contact) && !contact.visible &&
+              distance(contact.position, behind) == 0;
+    check(all && !scene.cheated, "knowledge: a scan shows the whole squad who is behind the wall, as not seen");
+    scene.run(2);
+    const Vec3 later{700, 0, 0};
+    scene.hidden = {{kOpponent, later}};
+    scene.run(1);
+    check(scene.board.contact_of_member(kLeader, kOpponent, contact) && distance(contact.position, behind) == 0,
+          "knowledge: when the scan is over nobody follows him any more");
+}
+
+class FakeRemains final : public Remains
+{
+  public:
+    std::vector<Remain> all;
+
+    std::vector<Remain> near(const Vec3& place, float range) const override
+    {
+        std::vector<Remain> out;
+        for (const Remain& one : all)
+            if (distance(one.place, place) <= range)
+                out.push_back(one);
+        return out;
+    }
+    bool mark_found(std::uint64_t id, Handle) override
+    {
+        for (Remain& one : all)
+            if (one.id == id && !one.found)
+                return one.found = true;
+        return false;
+    }
+};
+
+void discovery_tests()
+{
+    Scene scene;
+    FakeRemains remains;
+    Remain body;
+    body.id = 1;
+    body.was = 50;
+    body.team = 2;
+    body.place = {300, 0, 0};
+    remains.all = {body};
+    scene.board.discover(remains);
+    check(!remains.all[0].found && scene.board.alert_of_member(kLeader).level == AlertLevel::relaxed,
+          "knowledge: a body nobody sees is not found");
+    scene.in_view = [](const Vec3&) { return true; };
+    scene.board.discover(remains);
+    scene.run(0.1);
+    check(remains.all[0].found, "knowledge: a body in sight is found");
+    int alarmed = 0;
+    for (const Handle soldier : {kLeader, kSecond, kThird})
+        alarmed += scene.board.alert_of_member(soldier).suspicion > 0;
+    check(alarmed > 0, "knowledge: finding a body worries");
+    remains.all = {body};
+    remains.all[0].team = 3;
+    scene.board.discover(remains);
+    check(!remains.all[0].found, "knowledge: a dead opponent is nothing to find");
+}
+
 const npci_tests::Suite suite("knowledge", [] {
+    vulnerability_tests();
+    daze_tests();
+    hurt_by_tests();
+    surrender_tests();
+    scan_tests();
+    discovery_tests();
     settings_tests();
     nothing_known_tests();
     decay_tests();

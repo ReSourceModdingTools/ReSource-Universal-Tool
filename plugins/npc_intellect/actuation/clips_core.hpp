@@ -44,6 +44,8 @@ struct ClipSettings
     double lowered_below = 0;   // the muzzle has to stay below this for a clip to count as lowered
     double still_speed = 0;     // slower is standing
     double speed_weight = 0;    // units of pose difference that 1 unit per second of speed difference counts as
+    // How far, as a share, the speed of a hand signal shown on the way may be off his own.
+    double signal_speed_share = 0;
     double relaxed_low = 0;     // where the muzzle may point during a relaxed walk
     double relaxed_high = 0;
     double turn_least = 0;      // smaller corners are walked through
@@ -222,9 +224,42 @@ struct CaptainRule
     std::string ai_settings; // the game's own record of turn speed, facing and more
 };
 
+// Facing the enemy and firing while he moves. The game allows it within 1 distance per kind of NPC and never at a
+// sprint; a fighting leg asks for it by the soldier's own weapon and keeps him at a run.
+struct FightingLegSettings
+{
+    double range_share = 0; // of the furthest distance his weapon engages at: within it every leg is a fighting leg
+    double asked_share = 0; // the same for a leg that asks for it
+    std::string backward;   // an activity: only a model that has a clip for it can back away with the weapon up
+    std::string run;        // an activity: what he moves with instead of a sprint
+    std::vector<std::string> sprints; // activities the game ends facing and firing for
+};
+
+// Jobs of script-bridge.json the hands give to the game's scripts. A job no loaded script can do is left out.
+struct ScriptJobs
+{
+    std::string watch_hits;   // tells the plugin each hit a soldier takes, as the event `hit_event`
+    std::string hit_event;
+    std::string stand_down;   // number "on"
+    std::string synced_melee; // number "on"
+    std::string ride;         // subject: the line, position: where he leaves it
+    std::string ride_event;   // the script tells the end of a ride with it
+    std::string hold_death;   // number "on": the hit that would kill him leaves him his last health point
+    std::string death_event;  // the script tells that such a hit came, the subject is who did it
+    std::string let_die;      // he dies of the hit that was kept from him
+    std::string hold_kill;    // number "on": an event of a clip that would kill him passes
+    std::string hackable;     // number "on"
+};
+
 struct ActuationSettings
 {
     SaluteSettings salute;
+    FightingLegSettings fighting;
+    ScriptJobs jobs;
+    // Events of a clip that kill who plays it, by their name or their options.
+    std::vector<std::string> deadly_events;
+    // Parts of bone names. A clip that gives all these bones no weight leaves the body alone.
+    std::vector<std::string> body_bones;
     CaptainRule captain;
     double leg_retry_s = 0;  // no movement for this long after the order: the fallback schedule is tried
     double leg_give_up_s = 0;

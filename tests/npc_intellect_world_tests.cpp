@@ -773,6 +773,199 @@ void throw_tests()
           "world: a grenade that lies still bursts where it is");
 }
 
+// The hand of a game NPC: 1 arc per point, and off a wall when that one is blocked.
+void toss_tests()
+{
+    Problems problems;
+    const WorldSettings settings = shipped(problems);
+    const auto frag = settings.projectiles.find("frag"), sticky = settings.projectiles.find("sticky");
+    check(frag != settings.projectiles.end() && sticky != settings.projectiles.end(),
+          "world: the shipped settings know how a frag and a sticky grenade fly");
+    if (frag == settings.projectiles.end() || sticky == settings.projectiles.end())
+        return;
+    const auto toss = [&](TraceSource& rays, const Vec3& from, const Vec3& to, const Projectile& what,
+                          const std::vector<Friend>& friends) {
+        return solve_toss(rays, from, to, what.outer_radius, what, settings.body, friends, settings.throwing, kSoldier,
+                          {});
+    };
+    BoxRays open_ground(std::vector<Box>{});
+    const Vec3 hand{200, 1800, 60}, target{700, 1800, 0};
+    const Throw plain = toss(open_ground, hand, target, frag->second, {});
+    check(plain.found && !plain.banked && distance(plain.landing, target) < 16 && distance(plain.aim, target) < 16,
+          "world: over open ground the game's own arc is taken");
+    const float gravity = frag->second.gravity;
+    check(near_to(length(plain.velocity) * length(plain.velocity), gravity * (distance(hand, plain.aim) + plain.aim.z -
+                                                                             hand.z), gravity * 2),
+          "world: that arc is the slowest one that gets there");
+
+    // A roofed corridor with a corner: the opponent stands around it, only the outer wall leads there.
+    const std::vector<Box> corner{{{0, 200, 0}, {600, 216, 400}},     // the inner corner's near wall
+                                  {{584, 200, 0}, {600, 1000, 400}},  // and its side wall
+                                  {{800, -200, 0}, {816, 1000, 400}}, // the outer wall
+                                  {{0, -216, 0}, {816, -200, 400}},
+                                  {{0, -216, 384}, {816, 1000, 400}}}; // the ceiling
+    BoxRays around(corner);
+    const Vec3 thrower{300, 0, 60}, hidden{700, 420, 0};
+    const Throw banked = toss(around, thrower, hidden, frag->second, {});
+    check(banked.found && banked.banked, "world: a grenade goes off a wall where the straight arc is blocked");
+    if (banked.found)
+    {
+        check(distance(banked.burst, hidden) <= frag->second.outer_radius,
+              "world: a banked throw goes off within reach of the target");
+        check(distance(banked.aim, hidden) > 1 && distance(banked.aim, banked.landing) < 1,
+              "world: a banked throw is aimed at the surface it comes off");
+        const Throw spared = toss(around, thrower, hidden, frag->second, {{kSoldier + 1, banked.burst}});
+        check(!spared.found || distance(spared.burst, banked.burst) > 1, "world: no banked throw onto a teammate");
+    }
+    const Throw stuck = toss(around, thrower, hidden, sticky->second, {});
+    check(!stuck.banked, "world: what sticks is never thrown off a wall");
+
+    // Where a flight ends.
+    BoxRays wall(std::vector<Box>{{{400, 1000, 0}, {416, 2600, 400}}});
+    const auto end_of = [&](const char* name) {
+        return predict(wall, {200, 1800, 60}, {900, 0, 100}, settings.projectiles.at(name),
+                       settings.projectiles.at(name).fuse, settings.throwing, kNoHandle);
+    };
+    check(end_of("arc").burst.x > 390 && end_of("arc").burst.z > 20, "world: an arc grenade stays on the wall it hits");
+    check(end_of("thermite").burst.z < 10 && end_of("thermite").burst.x < 390,
+          "world: thermite comes off a wall and burns on the floor");
+    check(end_of("sticky").burst.x > 390 && near_to(end_of("sticky").seconds, sticky->second.fuse, 0.1f),
+          "world: a sticky grenade waits for its fuse where it sticks");
+}
+
+void cornered_tests()
+{
+    Site site;
+    WorldService& s = site.service;
+    const Walker man = soldier({1300, 1400, 0});
+    const WayOut none = s.way_out(man, 2, {threat_at(kDoor)});
+    check(!none.found && !none.open, "world: whoever has an opponent in the only doorway is cornered");
+    const WayOut out = s.way_out(man, 2, {threat_at({1800, 1208, 0})});
+    check(out.found && distance(out.position, man.position) >= s.settings().cornered_distance &&
+              s.exposure(out.position, Stance::standing, {threat_at({1800, 1208, 0})}).seen <= 0,
+          "world: an opponent behind the house leaves a way out nobody sees");
+    const WayOut nobody = s.way_out(man, 2, {});
+    check(!nobody.found && nobody.open, "world: without an opponent nobody is called cornered");
+}
+
+void zipline_tests()
+{
+    Site site;
+    WorldService& s = site.service;
+    spatial::Line line;
+    line.id = 77;
+    line.points = {{200, 200, 110}, {1900, 200, 110}};
+    WorldPorts ports = site.ports();
+    bool gone = false;
+    ports.lines = [&line, &gone] {
+        return gone ? std::vector<spatial::Line>{} : std::vector<spatial::Line>{line};
+    };
+    WorldService lined(site.mesh, site.rays, ports);
+    lined.configure(s.settings());
+    lined.begin(10);
+    const auto work = [&site] {
+        for (std::size_t i = 0; i < site.jobs.size(); ++i)
+            for (int step = 0; step < 100 && !site.jobs[i](); ++step)
+            {
+            }
+        site.jobs.clear();
+    };
+    work();
+    check(lined.ziplines().size() == 2, "world: a zipline can be ridden both ways");
+    Walker man = soldier({200, 200, 0});
+    man.speed = 100;
+    const Vec3 goal{1900, 200, 0};
+    const Route walked = lined.route(man, goal, {});
+    check(walked.found && std::none_of(walked.legs.begin(), walked.legs.end(),
+                                       [](const Leg& leg) { return leg.ride != nullptr; }),
+          "world: nobody rides who did not ask for it");
+    man.rides = 1;
+    const Route ridden = lined.route(man, goal, {});
+    const auto ride = std::find_if(ridden.legs.begin(), ridden.legs.end(),
+                                   [](const Leg& leg) { return leg.end == LegEnd::ride; });
+    check(ridden.found && ridden.seconds < walked.seconds && ride != ridden.legs.end() && ride->ride->line == 77 &&
+              lined.route_intact(ridden),
+          "world: a faster line is taken, with its own leg");
+    man.rides = 1000;
+    const Route avoided = lined.route(man, goal, {});
+    check(avoided.found && std::none_of(avoided.legs.begin(), avoided.legs.end(),
+                                        [](const Leg& leg) { return leg.ride != nullptr; }),
+          "world: a line that costs too much is left out");
+    line.backward = false;
+    lined.begin(12);
+    work();
+    check(lined.ziplines().size() == 1, "world: a line that changed is laid out again");
+    gone = true;
+    lined.begin(14);
+    work();
+    check(lined.ziplines().empty() && !lined.route_intact(ridden), "world: a line that went away is no way any more");
+}
+
+void drop_tests()
+{
+    Site site;
+    WorldService& s = site.service;
+    const Vec3 around{700, 1800, 0};
+    const std::vector<spatial::DropPlace> places = s.drop_places(around, 256, 1024, {}, 2000, 32, 4);
+    check(!places.empty() && std::all_of(places.begin(), places.end(), [&](const spatial::DropPlace& place) {
+              const float away = distance_2d(place.position, around);
+              return away >= 256 && away <= 1024 && place.seconds > 0 && s.sees(place.position + Vec3{0, 0, 60},
+                                                                                place.position + Vec3{0, 0, 2000});
+          }),
+          "world: a place to come down has open air and lies in the band");
+    check(s.drop_places(around, 256, 200, {}, 2000, 32, 4).empty(), "world: an empty band has no place");
+    const std::vector<Threat> threats{threat_at({1800, 1208, 0})};
+    const std::vector<spatial::DropPlace> hidden = s.drop_places(around, 256, 1024, threats, 2000, 32, 1);
+    // The best without an opponent has the shortest walk. With one, only a place that is seen less can beat it.
+    check(!places.empty() && hidden.size() == 1 &&
+              hidden.front().seen <= s.exposure(places.front().position, Stance::standing, threats).seen,
+          "world: a place out of sight counts for more");
+}
+
+void clip_place_tests()
+{
+    {
+        // A desk in the open.
+        Site site({{{600, 600, 0}, {728, 728, 40}}});
+        WorldService& s = site.service;
+        const Vec3 desk{664, 664, 0};
+        const Walker man = soldier({300, 664, 0});
+        const std::vector<spatial::ClipPlace> desks = s.clip_places(man, "console", desk, 400, {}, 2);
+        check(!desks.empty() && std::all_of(desks.begin(), desks.end(), [&](const spatial::ClipPlace& place) {
+                  return dot_2d(from_yaw(place.yaw), desk - place.position) > 0 &&
+                         s.clip_fits("console", place.position, place.yaw);
+              }),
+              "world: somebody can work at a desk, facing it");
+        check(desks.size() < 2 || distance(desks[0].position, desks[1].position) >= 64,
+              "world: 2 places of a clip keep apart");
+        check(!desks.empty() && s.clip_places(man, "console", desk, 400, {desks[0].position}, 1).size() <= 1 &&
+                  s.clip_places(man, "container", desk, 400, {}, 1).empty(),
+              "world: a full box is nothing to look into");
+        check(s.clip_fits("roll_ahead", {1400, 1400, 0}, 0) && !s.clip_fits("roll_ahead", {500, 664, 0}, 0) &&
+                  s.clip_fits("roll_back", {500, 664, 0}, 0),
+              "world: a roll needs room on the side it goes to");
+        check(!s.clip_place_kind("no such kind") && s.clip_places(man, "no such kind", desk, 400, {}, 1).empty(),
+              "world: an unknown kind of place is refused");
+    }
+    {
+        // 4 thin sides and nothing inside.
+        Site site({{{600, 600, 0}, {728, 608, 40}},
+                   {{600, 720, 0}, {728, 728, 40}},
+                   {{600, 608, 0}, {608, 720, 40}},
+                   {{720, 608, 0}, {728, 720, 40}}});
+        check(!site.service.clip_places(soldier({300, 664, 0}), "container", {664, 664, 0}, 400, {}, 1).empty(),
+              "world: an open container can be looked into");
+    }
+    {
+        Site site({{{600, 600, 0}, {616, 900, 128}}});
+        const auto corner = site.service.clip_places(soldier({400, 750, 0}), "corner_right", {608, 900, 0}, 128, {}, 1);
+        check(!corner.empty() && std::abs(corner.front().position.y - 900) < 64,
+              "world: the end of a wall is a corner to check");
+        check(site.service.clip_places(soldier({400, 750, 0}), "corner_right", {608, 750, 0}, 80, {}, 1).empty(),
+              "world: the middle of a wall is none");
+    }
+}
+
 void danger_tests()
 {
     Site site;
@@ -1104,7 +1297,10 @@ void mirror_tests()
     Site site;
     WorldService& s = site.service;
     check(s.danger_row("mp_weapon_frag_grenade").kind == "grenade" &&
-              s.danger_row("mp_weapon_thermite_grenade").kind == "fire" && s.danger_row("a new weapon").kind == "blast",
+              s.danger_row("mp_weapon_thermite_grenade").kind == "fire" &&
+              s.danger_row("a new weapon").kind == "blast" &&
+              s.danger_row("mp_weapon_grenade_gas").kind == "gas" &&
+              s.danger_row("mp_weapon_grenade_bangalore").kind == "smoke",
           "world: the weapon tells the kind of a danger");
     check(s.thrown_by(kSoldier) == "frag" && s.thrown_by(kStranger).empty(),
           "world: an NPC's own grenade weapon tells what he throws");
@@ -1796,6 +1992,8 @@ void query_tests(Script& script, const Value& spot)
     check(regions && regions->list.size() >= 2, "world.terrain tells the room from the ground outside");
     script.call("world.blocking_set", table_of({{"from", from}, {"to", room}, {"radius", Value::num(1000)}}));
     script.call("world.dead_ground", table_of({{"from", from}, {"threats", threats}}));
+    check(script.call("world.way_out", table_of({{"from", from}, {"threats", threats}})).get("cornered") != nullptr,
+          "world.way_out answers");
     const Value thrown = script.call("world.throw_arc", table_of({{"hand", Value::vec({200, 1800, 60})},
                                                                   {"target", Value::vec({1200, 1800, 0})},
                                                                   {"projectile", Value::str("frag")}}));
@@ -2041,6 +2239,11 @@ const npci_tests::Suite suite("world", [] {
     clearing_tests();
     opponent_tests();
     throw_tests();
+    toss_tests();
+    cornered_tests();
+    zipline_tests();
+    drop_tests();
+    clip_place_tests();
     danger_tests();
     claim_tests();
     feed_tests();

@@ -59,4 +59,25 @@ void SceneCore::clear()
     looked_.clear();
     shields_.clear();
 }
+
+bool BanterCore::talks(SquadId squad) const
+{
+    return std::any_of(running_.begin(), running_.end(), [squad](const Exchange& talk) {
+        return talk.first.squad == squad || talk.second.squad == squad;
+    });
+}
+
+std::vector<SquadId> BanterCore::take_ended()
+{
+    std::vector<SquadId> out;
+    out.swap(ended_);
+    return out;
+}
+
+void BanterCore::clear()
+{
+    running_.clear();
+    next_.clear();
+    ended_.clear();
+}
 } // namespace npci

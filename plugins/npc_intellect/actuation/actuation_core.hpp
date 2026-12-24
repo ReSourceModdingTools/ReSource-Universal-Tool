@@ -4,6 +4,7 @@
 
 #include <cstdint>
 #include <functional>
+#include <limits>
 #include <map>
 #include <string>
 #include <string_view>
@@ -43,6 +44,44 @@ class EngineHands
     virtual bool end_leg(Handle npc) = 0;
     virtual bool leg_facts(Handle npc, LegFacts& out) const = 0;
 
+    // His model and this game build can back him away with the weapon up.
+    virtual bool can_fight_moving(Handle) const
+    {
+        return false;
+    }
+    // To where he believes his enemy is, as the game keeps it for him.
+    virtual bool enemy_distance(Handle, double&) const
+    {
+        return false;
+    }
+    // A sprint on his present path becomes a run. True when he runs after it.
+    virtual bool keep_running(Handle)
+    {
+        return false;
+    }
+
+    // Seconds of a clip of his model by its name, 0 when the model has none.
+    virtual double clip_seconds(Handle, std::string_view) const
+    {
+        return 0;
+    }
+    // A job of script-bridge.json for him. False when no loaded script does it or it answered no.
+    virtual bool script_job(const std::string&, Handle, Handle, const Vec3*, double)
+    {
+        return false;
+    }
+
+    // The same for a job that needs more than that.
+    virtual bool script_event(const std::string&, const Event&)
+    {
+        return false;
+    }
+    // His present health.
+    virtual bool set_present_health(Handle, int)
+    {
+        return false;
+    }
+
     virtual bool reselect(Handle npc) = 0;
     virtual bool knows_schedule(std::string_view name) const = 0;
     virtual bool knows_condition(std::string_view name) const = 0;
@@ -62,11 +101,51 @@ class EngineHands
     virtual bool pose(Handle npc, const ModelClip* clip, bool moving) = 0;
     // Once, over everything else. `yaw` may be null.
     virtual bool play_clip(Handle npc, const ModelClip& clip, const double* yaw) = 0;
+    // The same from a place that is not his own.
+    virtual bool place_clip(Handle, const ModelClip&, const Vec3&, double)
+    {
+        return false;
+    }
     virtual bool stop_clip(Handle npc) = 0;
     virtual bool clip_runs(Handle npc) const = 0;
     // The clip his own model has for a hand signal, picked by the game: for his stance, his weapon and by the weights
     // in the model. False when the model has none.
     virtual bool signal_clip(Handle, std::string_view, ModelSequence&) const
+    {
+        return false;
+    }
+    // Every clip of the model of a soldier or a body, read from the model.
+    virtual bool clip_facts(Handle, std::vector<ClipFacts>&) const
+    {
+        return false;
+    }
+    virtual std::string current_clip(Handle) const
+    {
+        return {};
+    }
+    virtual std::vector<std::string> modifiers(Handle) const
+    {
+        return {};
+    }
+    // Clips on top of the one his body plays.
+    virtual int free_layers(Handle) const
+    {
+        return 0;
+    }
+    virtual bool play_layer(Handle, const std::string&, double, double)
+    {
+        return false;
+    }
+    virtual bool stop_layer(Handle, const std::string&, double)
+    {
+        return false;
+    }
+    // One that lies there, of the service "remains".
+    virtual bool is_body(Handle) const
+    {
+        return false;
+    }
+    virtual bool pose_body(Handle, const std::string&, const Vec3&, double, double)
     {
         return false;
     }
@@ -121,6 +200,21 @@ enum class CaptainStep : std::uint8_t
     done
 };
 
+// What ends a clip before its time.
+enum class ClipRule : std::uint8_t
+{
+    suspicion, // it is for a relaxed man
+    danger,    // a hand signal
+    time       // nothing
+};
+
+struct LayerHold
+{
+    std::string clip;
+    double until = 0; // it fades out from then on
+    double fade = 0;
+};
+
 // Everything held for 1 soldier.
 struct SoldierHands
 {
@@ -168,12 +262,29 @@ struct SoldierHands
     double leg_moved = 0; // ordered or seen moving last
     double leg_ordered = 0;
     bool leg_again = false; // the fallback schedule was tried
+    HitFacts hit;
+    bool was_hit = false;
+    bool stood_down = false; // surrendered
+    bool melee_pairs = false; // the game's two-man melee is on for him
+    bool downable = false;
+    bool downed = false;
+    std::string dying;       // the clip he dies with, empty: none
+    bool dies = false;       // it plays
+    bool death_held = false; // the scripts keep the hit that would kill him from doing so
+    bool death_told = false;
+    bool riding = false;
+    Handle ride_line = kNoHandle;
+    bool leg_fights = false; // he faces his enemy and may fire on this leg
+    double leg_fight_within = 0; // while the enemy is not further off than this
 
     const ModelClip* pose = nullptr;
     bool pose_moves = false;
-    std::string clip; // the use it was started for
+    std::string clip; // the use it was started for, or its own name
     double clip_until = 0;
-    bool gesture = false; // the clip is a hand signal: suspicion does not cut it, danger does
+    ClipRule clip_rule = ClipRule::suspicion;
+    bool clip_cut = false; // it goes on after clip_until, so it is ended in the tick before
+    bool kill_held = false; // the scripts let an event of the clip pass that would kill him
+    std::vector<LayerHold> layers;
     std::string wish;      // the hand signal he shows as soon as he can
     double wish_until = 0; // what it says is old then
     CornerTurn turn;
@@ -190,7 +301,7 @@ struct SoldierHands
     std::string captain_left_out; // what he did not get, and why
 };
 
-class ActuationCore final : public Actuation
+class ActuationCore final : public Actuation, public ClipHands
 {
   public:
     // Changes a value of a data file: file, JSON pointer, value, error.
@@ -301,6 +412,44 @@ class ActuationCore final : public Actuation
     bool move_to(Handle npc, const LegRequest& leg) override;
     bool stop_leg(Handle npc) override;
     LegState leg(Handle npc) const override;
+    bool fighting_leg(Handle npc) const override;
+    bool give_weapon(Handle npc, std::string_view weapon, std::string& error) override;
+    bool has_activity(Handle npc, std::string_view activity) const override;
+    bool has_sequence(Handle npc, std::string_view sequence) const override;
+    double sequence_seconds(Handle npc, std::string_view sequence) const override;
+    bool play_sequence(Handle npc, std::string_view sequence, const double* yaw) override;
+    bool play_activity(Handle npc, std::string_view activity, double& seconds) override;
+    bool allow_synced_melee(Handle npc, bool on) override;
+    bool last_hit(Handle npc, HitFacts& out) const override;
+    bool stand_down(Handle npc, bool on, std::string& error) override;
+    bool stood_down(Handle npc) const override;
+    bool ride(Handle npc, const RideRequest& ride, std::string& error) override;
+    bool riding(Handle npc) const override;
+    bool heal(Handle npc, double health) override;
+    bool set_downable(Handle npc, bool on) override;
+    bool downed(Handle npc) const override;
+    bool set_dying(Handle npc, std::string_view sequence) override;
+    bool set_hackable(Handle npc, bool on) override;
+    bool clip_facts(Handle who, std::string_view sequence, ClipFacts& out) const override;
+    bool play_scene(const std::vector<ClipPart>& parts, const Vec3& at, double yaw, std::string& error) override;
+    // The service "clips".
+    std::string model_of(Handle who) const override;
+    bool clip_facts(Handle who, std::vector<ClipFacts>& out) const override;
+    std::string current_clip(Handle who) const override;
+    std::vector<std::string> modifiers(Handle npc) const override;
+    int free_layers(Handle npc) const override;
+    bool play_layer(Handle npc, const std::string& sequence, double weight, double seconds, double fade) override;
+    bool stop_layer(Handle npc, const std::string& sequence, double fade) override;
+    bool play_clip(const ClipPart& part, const double* yaw, bool hold_death, std::string& error) override;
+    bool play_parts(const std::vector<ClipPart>& parts, const Vec3& at, double yaw, bool hold_death,
+                    std::string& error) override;
+    // The scripts kept a hit from killing him.
+    void note_death_held(Handle npc, Handle attacker);
+    // What the game's scripts told: a hit he took, and the end of his ride with how it ended.
+    void note_hit(Handle npc, const HitFacts& hit);
+    void ride_ended(Handle npc, std::string_view how);
+    // The distance to his enemy up to which the game is to let him face and fire while he moves. 0: its own rule.
+    double fight_within(Handle npc) const;
     bool reselect(Handle npc) override;
     bool choose_schedule(Handle npc, std::string_view schedule) override;
     bool raise_condition(Handle npc, std::string_view condition) override;
@@ -353,10 +502,32 @@ class ActuationCore final : public Actuation
     const ModelClips* table(Handle npc) const;
     void set_leg(Handle npc, SoldierHands& row, LegState state);
     void step_leg(Handle npc, SoldierHands& row, const BodyFacts& facts, double now);
+    void step_fight(Handle npc, SoldierHands& row, const BodyFacts& facts);
     void step_lane(Handle npc, SoldierHands& row, const BodyFacts& facts, double now, bool always);
     void step_fire(Handle npc, SoldierHands& row, const BodyFacts& facts, double now);
     void step_pose(Handle npc, SoldierHands& row, const BodyFacts& facts);
     void step_clip(Handle npc, SoldierHands& row, double now);
+    void step_layers(Handle npc, SoldierHands& row, double now);
+    struct ClipEnd
+    {
+        double seconds = 0;
+        bool cut = false;                                          // before its own end
+        double deadly = std::numeric_limits<double>::infinity(); // when something in it would kill him
+        bool kill_held = false;                                    // the scripts let that pass
+    };
+    // In the game and alive, with a weapon to steer or without one because he is out of the fight.
+    bool present(Handle npc, const SoldierHands& row) const;
+    const std::vector<ClipFacts>* model_facts(Handle who) const;
+    const ClipFacts* known_clip(Handle who, std::string_view sequence) const;
+    SoldierHands* clip_row(Handle npc);
+    bool clip_end(Handle who, const ClipPart& part, ClipEnd& out, std::string& error) const;
+    bool survive(Handle npc, ClipEnd& end, std::string& error);
+    bool start_clip(const ClipPart& part, const Vec3* at, const double* yaw, bool hold_death, std::string& error);
+    void hold_clip(Handle npc, SoldierHands& row, std::string name, const ClipEnd& end, ClipRule rule);
+    void release_kill(Handle npc, SoldierHands& row);
+    bool hold_death(Handle npc, SoldierHands& row);
+    bool let_die(Handle npc, SoldierHands& row);
+    void tell_death(Handle npc, SoldierHands& row, const BodyFacts& facts);
     void step_salute(Handle npc, SoldierHands& row, const BodyFacts& facts, double now);
     void step_turn(Handle npc, SoldierHands& row, double now);
     enum class Shown : std::uint8_t
@@ -366,7 +537,8 @@ class ActuationCore final : public Actuation
         never
     };
     Shown show_gesture(Handle npc, std::string_view activity);
-    bool find_signal(Handle npc, std::string_view activity, bool crouched, ModelClip& out, double& seconds) const;
+    bool find_signal(Handle npc, std::string_view activity, bool crouched, double speed, ModelClip& out,
+                     double& seconds) const;
     void step_gesture(Handle npc, SoldierHands& row, double now);
     void step_captain(Handle npc, SoldierHands& row);
     void step_part(SoldierHands& row, const BodyFacts& facts, double now);
@@ -387,8 +559,12 @@ class ActuationCore final : public Actuation
     std::map<Handle, SoldierHands> soldiers_;
     std::map<Handle, std::vector<AimedShot>> aimed_; // by target
     mutable std::map<std::string, ModelClips, std::less<>> models_;
+    mutable std::map<std::string, std::vector<ClipFacts>, std::less<>> facts_; // by model
+    std::map<Handle, SoldierHands> guests_; // NPCs that are not managed, while a clip plays
     mutable std::string why_;
     double now_ = 0;
+    double ticked_ = -1; // the last tick
+    double tick_ = 0;    // seconds from the one before to it
     std::uint64_t gestures_missed_ = 0;
     int combat_ = 0;
     bool watched_ = false;

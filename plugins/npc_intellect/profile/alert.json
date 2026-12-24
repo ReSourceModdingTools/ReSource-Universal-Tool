@@ -31,6 +31,10 @@
   "body": { "weight": 0.6, "range": 1024, "at_least": 0.6, "contact": false, "says": "alert.found_a_body" },
   "missing_squadmate": { "weight": 0.45, "range": 0, "at_least": 0, "contact": false, "says": "alert.missing_squadmate" },
   "near_miss": { "weight": 1, "range": 0, "at_least": 1, "contact": true },
-  "hurt": { "weight": 1, "range": 0, "at_least": 1, "contact": true }
+  "hurt": { "weight": 1, "range": 0, "at_least": 1, "contact": true },
+  // By what hurt him, see damage_kinds in knowledge.json. A blast or a fire does not say where the enemy is.
+  "hurt_blast": { "weight": 0.9, "range": 0, "at_least": 0.7, "contact": false },
+  "hurt_hazard": { "weight": 0.7, "range": 0, "at_least": 0.5, "contact": false },
+  "hurt_fall": { "weight": 0.1, "range": 0, "at_least": 0, "contact": false }
  }
 }

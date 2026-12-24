@@ -1,0 +1,518 @@
+{
+ "format": "npc-intellect-medic-v1",
+ // Acts with the wounded and the dead. An act is of a soldier, a downed man, a captive or a body. The others in it are
+ // cast from those near him. Every clip is looked up on the model of whoever plays it, what is missing skips the act.
+ // Facts of a person: health (0 to 1), enemy, alert (0 relaxed, 1 suspicious, 2 combat), hit_s (seconds since a hit),
+ // calm_s (since his squad fought), exposed (0 to 1), mates, leader, mechanical. Of the one it is about also: since_s,
+ // left_s (a downed man), died_s and found (a body), mark.<name>. Of a part also: above (how much higher the one it is
+ // about lies).
+ "glue": {
+  "look_s": 0.25,
+  "retry_s": 4,
+  "arrived": 24,
+  "walk_order": "advance",
+  "walk_priority": 40
+ },
+ // A clip that would end the life of whoever plays it is cut before that. "hold_death" shows it whole and he lives,
+ // "dies" shows it whole and he does not.
+ "safety": {"deadly_events": ["kill"], "margin_s": 0.15, "least_s": 0.5},
+ // Who goes down instead of dying at once, and how long he lies there.
+ "downable": [
+  {"id": "soldier", "when": {"mechanical": [0, 0], "mates": [1]}, "chance": 0.35, "lasts_s": [25, 45]}
+ ],
+ "acts": [
+  // Hit beside a mate, who catches him and lets him down.
+  {"id": "caught", "of": "downed", "when": {"since_s": [0, 1]}, "rank": 90, "weight": 2, "again_s": 60,
+   "parts": [{"id": "carrier", "from": "mate", "within": 72, "when": {"mechanical": [0, 0]}}],
+   "stages": [
+    {"id": "hold", "seconds": [0.3, 0.6], "clips": [
+     {"part": "subject", "clips": ["pt_wounded_carry_zinger_A_idle"]},
+     {"part": "carrier", "clips": ["pt_wounded_carry_zinger_B_idle"]}]},
+    {"id": "let_down", "clips": [
+     {"part": "subject", "clips": ["pt_wounded_carry_zinger_A"], "cut_before": ["kill"]},
+     {"part": "carrier", "clips": ["pt_wounded_carry_zinger_B"]}]}]},
+  // Hit with a wall behind him: leans on it and slides down.
+  {"id": "slides_down_wall", "of": "downed", "when": {"since_s": [0, 1]}, "rank": 90, "weight": 2, "again_s": 60,
+   "place": {"kind": "wall_behind", "within": 48},
+   "stages": [
+    {"id": "lean", "root": "place", "seconds": [0.5, 1.5], "clips": [
+     {"part": "subject", "clips": ["pt_dying_wallslide_zinger_idle"]}]},
+    {"id": "slide", "clips": [
+     {"part": "subject", "clips": ["pt_dying_wallslide_zinger"], "hold_death": true}]}]},
+  // 2 men carry him the long way out of fire.
+  {"id": "dragged_by_two", "of": "downed", "when": {"since_s": [1], "left_s": [16], "exposed": [0.2]}, "rank": 75,
+   "again_s": 20,
+   "parts": [
+    {"id": "medic", "from": "mate", "ability": "treat", "within": 700, "when": {"exposed": [0, 0.8]}},
+    {"id": "helper", "from": "mate", "within": 500, "when": {"mechanical": [0, 0]}}],
+   "place": {"kind": "cover", "within": 900},
+   "stages": [
+    {"id": "come", "timeout_s": 8, "go": [
+     {"part": "medic", "to": "subject", "apart": 40}, {"part": "helper", "to": "subject", "apart": 40}], "clips": [
+     {"part": "subject", "clips": ["pt_wounded_drag_zinger_A_idle"]}]},
+    {"id": "drag", "root": "subject", "drag": "repeat", "clips": [
+     {"part": "subject", "clips": ["a_mmt_drag_prisoner"]},
+     {"part": "medic", "clips": ["a_mmt_drag_soldierA"]},
+     {"part": "helper", "clips": ["a_mmt_drag_soldierB"]}]}]},
+  // The medic alone drags him to cover and works on him there.
+  {"id": "dragged_to_cover", "of": "downed", "when": {"since_s": [1], "left_s": [14], "exposed": [0.2]}, "rank": 70,
+   "again_s": 20,
+   "parts": [{"id": "medic", "from": "mate", "ability": "treat", "within": 900, "when": {"exposed": [0, 0.8]}}],
+   "place": {"kind": "cover", "within": 700},
+   "stages": [
+    {"id": "come", "timeout_s": 8, "go": [{"part": "medic", "to": "subject", "apart": 40}], "clips": [
+     {"part": "subject", "clips": ["pt_wounded_drag_zinger_A_idle"]}]},
+    {"id": "drag", "root": "subject", "drag": "repeat", "clips": [
+     {"part": "subject", "clips": ["pt_wounded_drag_zinger_A"], "cut_before": ["kill"]},
+     {"part": "medic", "clips": ["pt_wounded_drag_zinger_B"]}]},
+    {"id": "work", "root": "subject", "seconds": [6, 12], "clips": [
+     {"part": "subject", "clips": ["pt_wounded_drag_zinger_A_idle"]},
+     {"part": "medic", "clips": ["pt_wounded_drag_zinger_B_idle"]}],
+     "effects": [{"do": "mark", "what": "tended"}, {"do": "publish", "what": "medic.tended"}]}]},
+  // A Marvin pumps his chest; when he has hardly any time left it is what finishes him.
+  {"id": "marvin_cpr", "of": "downed", "when": {"left_s": [12], "exposed": [0, 0.2]}, "rank": 65, "again_s": 30,
+   "parts": [{"id": "marvin", "from": "anybody", "classes": ["marvin"], "within": 80}],
+   "stages": [
+    {"id": "ready", "seconds": [0.3, 0.6], "clips": [
+     {"part": "subject", "clips": ["pt_marvin_CPR_skit_idle"]}]},
+    {"id": "pump", "clips": [
+     {"part": "subject", "clips": ["pt_marvin_CPR_skit"]},
+     {"part": "marvin", "clips": ["mv_marvin_CPR_skit"]}]}]},
+  {"id": "marvin_cpr_fails", "of": "downed", "when": {"left_s": [0, 12], "exposed": [0, 0.2]}, "rank": 65,
+   "again_s": 30,
+   "parts": [{"id": "marvin", "from": "anybody", "classes": ["marvin"], "within": 80}],
+   "stages": [
+    {"id": "ready", "seconds": [0.3, 0.6], "clips": [
+     {"part": "subject", "clips": ["pt_marvin_CPRkill_skit_idle"]}]},
+    {"id": "pump", "clips": [
+     {"part": "subject", "clips": ["pt_marvin_CPRkill_skit"]},
+     {"part": "marvin", "clips": ["mv_marvin_CPRkill_skit"]}],
+     "effects": [{"do": "let_die"}]}]},
+  // The medic kneels at him, a mate guards the 2.
+  {"id": "tended_guarded", "of": "downed", "when": {"since_s": [1], "left_s": [14], "mark.tended": [0, 0]},
+   "rank": 62, "again_s": 15,
+   "parts": [
+    {"id": "medic", "from": "mate", "ability": "treat", "within": 900},
+    {"id": "guard", "from": "mate", "within": 500, "when": {"mechanical": [0, 0]}}],
+   "stages": [
+    {"id": "come", "timeout_s": 8, "go": [
+     {"part": "medic", "to": "subject", "apart": 40}, {"part": "guard", "to": "subject", "apart": 64}], "clips": [
+     {"part": "subject", "clips": ["pt_loot_corpse_skit_idle"]}]},
+    {"id": "work", "root": "subject", "seconds": [6, 11], "clips": [
+     {"part": "subject", "clips": ["pt_loot_corpse_skit_idle"]},
+     {"part": "medic", "clips": ["pt_loot_corpse_skit_A_idle"]},
+     {"part": "guard", "clips": ["pt_loot_corpse_skit_B_idle"]}],
+     "effects": [{"do": "mark", "what": "tended"}, {"do": "publish", "what": "medic.tended"}]},
+    {"id": "up", "clips": [
+     {"part": "subject", "clips": ["pt_loot_corpse_skit"], "else": ["pt_loot_corpse_skit_idle"], "hold_death": true},
+     {"part": "medic", "clips": ["pt_loot_corpse_skit_A"]},
+     {"part": "guard", "clips": ["pt_loot_corpse_skit_B"]}]}]},
+  // Nobody is free to guard.
+  {"id": "tended", "of": "downed", "when": {"since_s": [1], "left_s": [14], "mark.tended": [0, 0]},
+   "rank": 60, "again_s": 15,
+   "parts": [{"id": "medic", "from": "mate", "ability": "treat", "within": 900}],
+   "stages": [
+    {"id": "come", "timeout_s": 8, "go": [{"part": "medic", "to": "subject", "apart": 40}], "clips": [
+     {"part": "subject", "clips": ["pt_loot_corpse_skit_idle"]}]},
+    {"id": "work", "root": "subject", "seconds": [6, 11], "clips": [
+     {"part": "subject", "clips": ["pt_loot_corpse_skit_idle"]},
+     {"part": "medic", "clips": ["pt_loot_corpse_skit_A_idle"]}],
+     "effects": [{"do": "mark", "what": "tended"}, {"do": "publish", "what": "medic.tended"}]},
+    {"id": "up", "clips": [
+     {"part": "subject", "clips": ["pt_loot_corpse_skit"], "else": ["pt_loot_corpse_skit_idle"], "hold_death": true},
+     {"part": "medic", "clips": ["pt_loot_corpse_skit_A"]}]}]},
+  // What he does while nobody is with him.
+  {"id": "lies_wounded", "of": "downed", "when": {}, "rank": 1, "again_s": 0, "yields": true,
+   "stages": [
+    {"id": "lie", "seconds": [3600, 3600], "clips": [
+     {"part": "subject", "clips": ["pt_wounded_drag_zinger_A_idle"]}]}]},
+
+  // An opposing squad takes him away.
+  {"id": "prisoner_taken", "of": "captive", "when": {"mark.taken": [0, 0]}, "rank": 60, "weight": 1, "again_s": 30,
+   "parts": [
+    {"id": "captor", "from": "foe", "within": 600, "when": {"mechanical": [0, 0], "hit_s": [3]}},
+    {"id": "second", "from": "foe", "within": 600, "when": {"mechanical": [0, 0], "hit_s": [3]}}],
+   "stages": [
+    {"id": "come", "timeout_s": 10, "go": [
+     {"part": "captor", "to": "subject", "apart": 48}, {"part": "second", "to": "subject", "apart": 48}]},
+    {"id": "ready", "root": "subject", "seconds": [0.4, 1], "clips": [
+     {"part": "subject", "clips": ["pt_prisoner_drag_zinger_A_idle"]},
+     {"part": "captor", "clips": ["pt_prisoner_drag_zinger_B_idle"]},
+     {"part": "second", "clips": ["pt_prisoner_drag_zinger_C_idle"]}]},
+    {"id": "drag", "clips": [
+     {"part": "subject", "clips": ["pt_prisoner_drag_zinger_A"]},
+     {"part": "captor", "clips": ["pt_prisoner_drag_zinger_B"], "cut_before": ["AE_NPC_WEAPON_FIRE"]},
+     {"part": "second", "clips": ["pt_prisoner_drag_zinger_C"]}],
+     "effects": [{"do": "mark", "what": "taken"}, {"do": "publish", "what": "captive.taken"}]}],
+   "stop_when": {"hit_s": [0, 1]}},
+  // The same without the cut: the captor shoots.
+  {"id": "prisoner_executed", "of": "captive", "when": {"mark.taken": [0, 0]}, "rank": 60, "weight": 0.15,
+   "again_s": 30,
+   "parts": [
+    {"id": "captor", "from": "foe", "within": 600, "when": {"mechanical": [0, 0], "hit_s": [3]}},
+    {"id": "second", "from": "foe", "within": 600, "when": {"mechanical": [0, 0], "hit_s": [3]}}],
+   "stages": [
+    {"id": "come", "timeout_s": 10, "go": [
+     {"part": "captor", "to": "subject", "apart": 48}, {"part": "second", "to": "subject", "apart": 48}]},
+    {"id": "ready", "root": "subject", "seconds": [0.4, 1], "clips": [
+     {"part": "subject", "clips": ["pt_prisoner_drag_zinger_A_idle"]},
+     {"part": "captor", "clips": ["pt_prisoner_drag_zinger_B_idle"]},
+     {"part": "second", "clips": ["pt_prisoner_drag_zinger_C_idle"]}]},
+    {"id": "shoot", "clips": [
+     {"part": "subject", "clips": ["pt_prisoner_drag_zinger_A"], "dies": true},
+     {"part": "captor", "clips": ["pt_prisoner_drag_zinger_B"]},
+     {"part": "second", "clips": ["pt_prisoner_drag_zinger_C"]}],
+     "effects": [{"do": "mark", "what": "taken"}]}],
+   "stop_when": {"hit_s": [0, 1]}},
+  // Then the long way to where his captors have cover.
+  {"id": "prisoner_led_off", "of": "captive", "when": {"mark.taken": [1], "mark.away": [0, 0]}, "rank": 55,
+   "again_s": 30,
+   "parts": [
+    {"id": "captor", "from": "foe", "within": 600, "when": {"mechanical": [0, 0], "hit_s": [3]}},
+    {"id": "second", "from": "foe", "within": 600, "when": {"mechanical": [0, 0], "hit_s": [3]}}],
+   "place": {"kind": "cover", "within": 900},
+   "stages": [
+    {"id": "come", "timeout_s": 10, "go": [
+     {"part": "captor", "to": "subject", "apart": 40}, {"part": "second", "to": "subject", "apart": 40}]},
+    {"id": "drag", "root": "subject", "drag": "repeat", "clips": [
+     {"part": "subject", "clips": ["a_mmt_drag_prisoner"]},
+     {"part": "captor", "clips": ["a_mmt_drag_soldierA"]},
+     {"part": "second", "clips": ["a_mmt_drag_soldierB"]}],
+     "effects": [{"do": "mark", "what": "away"}]}],
+   "stop_when": {"hit_s": [0, 1]}},
+
+  // A crippled enemy Spectre pulls a badly hurt man down; he gets free.
+  {"id": "spectre_grabs", "of": "soldier", "when": {"mechanical": [0, 0], "health": [0, 0.5]}, "rank": 70,
+   "again_s": 60,
+   "parts": [{"id": "spectre", "from": "foe", "classes": ["spectre"], "within": 90, "when": {"health": [0, 0.35]}}],
+   "stages": [
+    {"id": "grab", "root": "subject", "seconds": [0.2, 0.5], "clips": [
+     {"part": "subject", "clips": ["pt_spectre_zombiedrag_idle"]},
+     {"part": "spectre", "clips": ["sp_spectre_zombiedrag_idle"]}]},
+    {"id": "fight", "clips": [
+     {"part": "subject", "clips": ["pt_spectre_zombiedrag"]},
+     {"part": "spectre", "clips": ["sp_spectre_zombiedrag"], "dies": true}]}]},
+  // Badly hurt but on his feet: breaks off, staggers away and waits behind cover.
+  {"id": "hurt_breaks_off", "of": "soldier",
+   "when": {"mechanical": [0, 0], "health": [0, 0.35], "hit_s": [0, 1.5], "enemy": [1]}, "rank": 50, "chance": 0.6,
+   "again_s": 40,
+   "place": {"kind": "cover", "within": 1200},
+   "stages": [
+    {"id": "stagger", "root": "subject", "drag": "once", "clips": [
+     {"part": "subject", "clips": ["CQB_pain_2_retreat", "CQB_pain_retreat_wounded"]}]},
+    {"id": "reach_cover", "timeout_s": 10, "go": [{"part": "subject", "to": "place", "apart": 0}]},
+    {"id": "wait", "root": "subject", "seconds": [3, 8], "clips": [
+     {"part": "subject", "clips": ["CQB_pained_idle"]}]}]},
+  // The medic sees to a man who can still stand.
+  {"id": "hurt_treated", "of": "soldier", "when": {"mechanical": [0, 0], "health": [0, 0.5], "enemy": [0, 0]},
+   "rank": 45, "again_s": 60,
+   "parts": [{"id": "medic", "from": "mate", "ability": "treat", "within": 800, "when": {"enemy": [0, 0]}}],
+   "stages": [
+    {"id": "come", "root": "subject", "timeout_s": 10, "go": [{"part": "medic", "to": "subject", "apart": 40}],
+     "clips": [{"part": "subject", "clips": ["CQB_pained_idle"]}]},
+    {"id": "work", "root": "lead", "seconds": [5, 9], "clips": [
+     {"part": "medic", "clips": ["pt_loot_corpse_skit_A_idle"]}],
+     "effects": [{"do": "publish", "what": "medic.tended"}]}],
+   "stop_when": {"alert": [2]}},
+
+  // Somebody finds a body, by where it lies for him.
+  {"id": "found_level", "of": "body", "when": {"mark.seen": [0, 0]}, "rank": 50, "again_s": 5,
+   "parts": [{"id": "finder", "from": "mate", "within": 220,
+    "when": {"mechanical": [0, 0], "alert": [0, 1], "above": [-24, 24]}}],
+   "stages": [
+    {"id": "come", "timeout_s": 6, "go": [{"part": "finder", "to": "subject", "apart": 40}]},
+    {"id": "look", "root": "lead", "clips": [
+     {"part": "finder", "clips": ["search_findbody_A", "search_findbody_B", "search_findbody_C"]}],
+     "effects": [{"do": "found"}, {"do": "mark", "what": "seen"}, {"do": "publish", "what": "body.checked"}]}],
+   "stop_when": {"alert": [2]}},
+  {"id": "found_above", "of": "body", "when": {"mark.seen": [0, 0]}, "rank": 50, "again_s": 5,
+   "parts": [{"id": "finder", "from": "mate", "within": 220,
+    "when": {"mechanical": [0, 0], "alert": [0, 1], "above": [24]}}],
+   "stages": [
+    {"id": "look", "root": "lead", "clips": [
+     {"part": "finder", "clips": ["search_corpse_high"]}],
+     "effects": [{"do": "found"}, {"do": "mark", "what": "seen"}, {"do": "publish", "what": "body.checked"}]}],
+   "stop_when": {"alert": [2]}},
+  {"id": "found_below", "of": "body", "when": {"mark.seen": [0, 0]}, "rank": 50, "again_s": 5,
+   "parts": [{"id": "finder", "from": "mate", "within": 220,
+    "when": {"mechanical": [0, 0], "alert": [0, 1], "above": [-160, -24]}}],
+   "stages": [
+    {"id": "look", "root": "lead", "clips": [
+     {"part": "finder", "clips": ["search_findbody_C"]}],
+     "effects": [{"do": "found"}, {"do": "mark", "what": "seen"}, {"do": "publish", "what": "body.checked"}]}],
+   "stop_when": {"alert": [2]}},
+
+  // Enemy Spectres on patrol make sure that he is dead. Each pair of clips is 1 way he lies.
+  {"id": "spectre_makes_sure_a", "of": "body", "when": {"mark.shot": [0, 0]}, "rank": 48, "again_s": 20,
+   "parts": [{"id": "spectre", "from": "foe", "classes": ["spectre"], "within": 400, "when": {"alert": [0, 1]}}],
+   "stages": [
+    {"id": "come", "timeout_s": 10, "go": [{"part": "spectre", "to": "subject", "apart": 40}], "clips": [
+     {"part": "subject", "clips": ["pt_corpse_patrol_A_idle"]}]},
+    {"id": "ready", "seconds": [0.4, 1], "clips": [
+     {"part": "subject", "clips": ["pt_corpse_patrol_A_idle"]},
+     {"part": "spectre", "clips": ["sp_corpse_patrol_A_idle"]}]},
+    {"id": "check", "clips": [
+     {"part": "subject", "clips": ["pt_corpse_patrol_A"]},
+     {"part": "spectre", "clips": ["sp_corpse_patrol_A"]}],
+     "effects": [{"do": "mark", "what": "shot"}]}],
+   "stop_when": {"alert": [2]}},
+  {"id": "spectre_makes_sure_a2", "of": "body", "when": {"mark.shot": [0, 0]}, "rank": 48, "again_s": 20,
+   "parts": [{"id": "spectre", "from": "foe", "classes": ["spectre"], "within": 400, "when": {"alert": [0, 1]}}],
+   "stages": [
+    {"id": "come", "timeout_s": 10, "go": [{"part": "spectre", "to": "subject", "apart": 40}], "clips": [
+     {"part": "subject", "clips": ["pt_corpse_patrol_A_2_idle"]}]},
+    {"id": "ready", "seconds": [0.4, 1], "clips": [
+     {"part": "subject", "clips": ["pt_corpse_patrol_A_2_idle"]},
+     {"part": "spectre", "clips": ["sp_corpse_patrol_A_idle"]}]},
+    {"id": "check", "clips": [
+     {"part": "subject", "clips": ["pt_corpse_patrol_A_2"]},
+     {"part": "spectre", "clips": ["sp_corpse_patrol_A"]}],
+     "effects": [{"do": "mark", "what": "shot"}]}],
+   "stop_when": {"alert": [2]}},
+  {"id": "spectre_makes_sure_b", "of": "body", "when": {"mark.shot": [0, 0]}, "rank": 48, "again_s": 20,
+   "parts": [{"id": "spectre", "from": "foe", "classes": ["spectre"], "within": 400, "when": {"alert": [0, 1]}}],
+   "stages": [
+    {"id": "come", "timeout_s": 10, "go": [{"part": "spectre", "to": "subject", "apart": 40}], "clips": [
+     {"part": "subject", "clips": ["pt_corpse_patrol_B_idle"]}]},
+    {"id": "ready", "seconds": [0.4, 1], "clips": [
+     {"part": "subject", "clips": ["pt_corpse_patrol_B_idle"]},
+     {"part": "spectre", "clips": ["sp_corpse_patrol_B_1_idle"]}]},
+    {"id": "check", "clips": [
+     {"part": "subject", "clips": ["pt_corpse_patrol_B"]},
+     {"part": "spectre", "clips": ["sp_corpse_patrol_B_1"]}],
+     "effects": [{"do": "mark", "what": "shot"}]}],
+   "stop_when": {"alert": [2]}},
+  {"id": "spectre_makes_sure_b2", "of": "body", "when": {"mark.shot": [0, 0]}, "rank": 48, "again_s": 20,
+   "parts": [{"id": "spectre", "from": "foe", "classes": ["spectre"], "within": 400, "when": {"alert": [0, 1]}}],
+   "stages": [
+    {"id": "come", "timeout_s": 10, "go": [{"part": "spectre", "to": "subject", "apart": 40}], "clips": [
+     {"part": "subject", "clips": ["pt_corpse_patrol_B_2_idle"]}]},
+    {"id": "ready", "seconds": [0.4, 1], "clips": [
+     {"part": "subject", "clips": ["pt_corpse_patrol_B_2_idle"]},
+     {"part": "spectre", "clips": ["sp_corpse_patrol_B_2_idle"]}]},
+    {"id": "check", "clips": [
+     {"part": "subject", "clips": ["pt_corpse_patrol_B_2"]},
+     {"part": "spectre", "clips": ["sp_corpse_patrol_B_2"]}],
+     "effects": [{"do": "mark", "what": "shot"}]}],
+   "stop_when": {"alert": [2]}},
+  // 1 man checks a dead mate, 1 covers him.
+  {"id": "mate_checked", "of": "body", "when": {"mark.seen": [1], "mark.checked": [0, 0]}, "rank": 46, "again_s": 20,
+   "parts": [
+    {"id": "checker", "from": "mate", "within": 300, "when": {"mechanical": [0, 0], "alert": [0, 1]}},
+    {"id": "guard", "from": "mate", "within": 400, "when": {"mechanical": [0, 0], "alert": [0, 1]}}],
+   "stages": [
+    {"id": "come", "timeout_s": 8, "go": [
+     {"part": "checker", "to": "subject", "apart": 40}, {"part": "guard", "to": "subject", "apart": 64}], "clips": [
+     {"part": "subject", "clips": ["pt_loot_corpse_skit_idle"]}]},
+    {"id": "work", "seconds": [5, 10], "clips": [
+     {"part": "subject", "clips": ["pt_loot_corpse_skit_idle"]},
+     {"part": "checker", "clips": ["pt_loot_corpse_skit_A_idle"]},
+     {"part": "guard", "clips": ["pt_loot_corpse_skit_B_idle"]}],
+     "effects": [{"do": "mark", "what": "checked"}]},
+    {"id": "up", "clips": [
+     {"part": "subject", "clips": ["pt_loot_corpse_skit"], "else": ["pt_loot_corpse_skit_idle"], "hold_death": true},
+     {"part": "checker", "clips": ["pt_loot_corpse_skit_A"]},
+     {"part": "guard", "clips": ["pt_loot_corpse_skit_B"]}]}],
+   "stop_when": {"alert": [2]}},
+  // A Spectre of his side carries him a few steps and throws him down.
+  {"id": "spectre_dumps", "of": "body", "when": {"died_s": [20], "mark.dumped": [0, 0]}, "rank": 44, "again_s": 30,
+   "parts": [{"id": "spectre", "from": "mate", "classes": ["spectre"], "within": 500,
+    "when": {"alert": [0, 0], "calm_s": [15]}}],
+   "stages": [
+    {"id": "come", "timeout_s": 12, "go": [{"part": "spectre", "to": "subject", "apart": 40}]},
+    {"id": "carry", "seconds": [2, 6], "clips": [
+     {"part": "subject", "clips": ["pt_spectre_dumpbody_skit_idle"]},
+     {"part": "spectre", "clips": ["sp_spectre_dumpbody_skit_idle"]}]},
+    {"id": "throw", "clips": [
+     {"part": "subject", "clips": ["pt_spectre_dumpbody_skit"], "hold_death": true},
+     {"part": "spectre", "clips": ["sp_spectre_dumpbody_skit"]}],
+     "effects": [{"do": "mark", "what": "dumped"}]}],
+   "stop_when": {"alert": [2]}},
+
+  // Relaxed after a fight: the other side searches the dead. The way he lies and how he falls back when the searcher is
+  // startled belong together.
+  {"id": "searched_1", "of": "body", "when": {"mark.searched": [0, 0]}, "rank": 40, "again_s": 30,
+   "parts": [{"id": "searcher", "from": "foe", "within": 500,
+    "when": {"mechanical": [0, 0], "alert": [0, 0], "calm_s": [8]}}],
+   "stages": [
+    {"id": "come", "timeout_s": 12, "go": [{"part": "searcher", "to": "subject", "apart": 40}]},
+    {"id": "search", "seconds": [12, 35], "clips": [
+     {"part": "subject", "clips": ["pt_timeshift_corpse_search_01_loop"]},
+     {"part": "searcher", "clips": ["pt_loot_corpse_skit_A_idle"]}],
+     "effects": [{"do": "mark", "what": "searched"}], "last": true},
+    {"id": "startled", "clips": [
+     {"part": "subject", "clips": ["pt_timeshift_corpse_search_01_breakout"]},
+     {"part": "searcher", "clips": ["pt_loot_corpse_skit_A"]}], "last": true}],
+   "stop_when": {"alert": [1]}, "on_stop": "startled"},
+  {"id": "searched_2", "of": "body", "when": {"mark.searched": [0, 0]}, "rank": 40, "again_s": 30,
+   "parts": [{"id": "searcher", "from": "foe", "within": 500,
+    "when": {"mechanical": [0, 0], "alert": [0, 0], "calm_s": [8]}}],
+   "stages": [
+    {"id": "come", "timeout_s": 12, "go": [{"part": "searcher", "to": "subject", "apart": 40}]},
+    {"id": "search", "seconds": [12, 35], "clips": [
+     {"part": "subject", "clips": ["pt_timeshift_corpse_search_02_loop"]},
+     {"part": "searcher", "clips": ["pt_loot_corpse_skit_A_idle"]}],
+     "effects": [{"do": "mark", "what": "searched"}], "last": true},
+    {"id": "startled", "clips": [
+     {"part": "subject", "clips": ["pt_timeshift_corpse_search_02_breakout"]},
+     {"part": "searcher", "clips": ["pt_loot_corpse_skit_A"]}], "last": true}],
+   "stop_when": {"alert": [1]}, "on_stop": "startled"},
+  {"id": "searched_3", "of": "body", "when": {"mark.searched": [0, 0]}, "rank": 40, "again_s": 30,
+   "parts": [{"id": "searcher", "from": "foe", "within": 500,
+    "when": {"mechanical": [0, 0], "alert": [0, 0], "calm_s": [8]}}],
+   "stages": [
+    {"id": "come", "timeout_s": 12, "go": [{"part": "searcher", "to": "subject", "apart": 40}]},
+    {"id": "search", "seconds": [12, 35], "clips": [
+     {"part": "subject", "clips": ["pt_timeshift_corpse_search_03_loop"]},
+     {"part": "searcher", "clips": ["pt_loot_corpse_skit_A_idle"]}],
+     "effects": [{"do": "mark", "what": "searched"}], "last": true},
+    {"id": "startled", "clips": [
+     {"part": "subject", "clips": ["pt_timeshift_corpse_search_03_breakout"]},
+     {"part": "searcher", "clips": ["pt_loot_corpse_skit_A"]}], "last": true}],
+   "stop_when": {"alert": [1]}, "on_stop": "startled"},
+  {"id": "searched_4", "of": "body", "when": {"mark.searched": [0, 0]}, "rank": 40, "again_s": 30,
+   "parts": [{"id": "searcher", "from": "foe", "within": 500,
+    "when": {"mechanical": [0, 0], "alert": [0, 0], "calm_s": [8]}}],
+   "stages": [
+    {"id": "come", "timeout_s": 12, "go": [{"part": "searcher", "to": "subject", "apart": 40}]},
+    {"id": "search", "seconds": [12, 35], "clips": [
+     {"part": "subject", "clips": ["pt_timeshift_corpse_search_04_loop"]},
+     {"part": "searcher", "clips": ["pt_loot_corpse_skit_A_idle"]}],
+     "effects": [{"do": "mark", "what": "searched"}], "last": true},
+    {"id": "startled", "clips": [
+     {"part": "subject", "clips": ["pt_timeshift_corpse_search_04_breakout"]},
+     {"part": "searcher", "clips": ["pt_loot_corpse_skit_A"]}], "last": true}],
+   "stop_when": {"alert": [1]}, "on_stop": "startled"},
+  {"id": "searched_5", "of": "body", "when": {"mark.searched": [0, 0]}, "rank": 40, "again_s": 30,
+   "parts": [{"id": "searcher", "from": "foe", "within": 500,
+    "when": {"mechanical": [0, 0], "alert": [0, 0], "calm_s": [8]}}],
+   "stages": [
+    {"id": "come", "timeout_s": 12, "go": [{"part": "searcher", "to": "subject", "apart": 40}]},
+    {"id": "search", "seconds": [12, 35], "clips": [
+     {"part": "subject", "clips": ["pt_timeshift_corpse_search_05_loop"]},
+     {"part": "searcher", "clips": ["pt_loot_corpse_skit_A_idle"]}],
+     "effects": [{"do": "mark", "what": "searched"}], "last": true},
+    {"id": "startled", "clips": [
+     {"part": "subject", "clips": ["pt_timeshift_corpse_search_05_breakout"]},
+     {"part": "searcher", "clips": ["pt_loot_corpse_skit_A"]}], "last": true}],
+   "stop_when": {"alert": [1]}, "on_stop": "startled"},
+  // He takes something off him.
+  {"id": "helmet_taken", "of": "body", "when": {"mark.searched": [0, 0]}, "rank": 40, "again_s": 30,
+   "parts": [{"id": "searcher", "from": "foe", "within": 500,
+    "when": {"mechanical": [0, 0], "alert": [0, 0], "calm_s": [8]}}],
+   "stages": [
+    {"id": "come", "timeout_s": 12, "go": [{"part": "searcher", "to": "subject", "apart": 40}], "clips": [
+     {"part": "subject", "clips": ["pt_timeshift_helmet_grab_corpse_sequence_idle"]}]},
+    {"id": "take", "clips": [
+     {"part": "subject", "clips": ["pt_timeshift_helmet_grab_corpse_sequence"]},
+     {"part": "searcher", "clips": ["pt_timeshift_helmet_grab_sequence"]}],
+     "effects": [{"do": "mark", "what": "searched"}]}],
+   "stop_when": {"alert": [1]}},
+  {"id": "device_taken", "of": "body", "when": {"mark.searched": [0, 0]}, "rank": 40, "again_s": 30,
+   "parts": [{"id": "searcher", "from": "foe", "within": 500,
+    "when": {"mechanical": [0, 0], "alert": [0, 0], "calm_s": [8]}}],
+   "stages": [
+    {"id": "come", "timeout_s": 12, "go": [{"part": "searcher", "to": "subject", "apart": 40}], "clips": [
+     {"part": "subject", "clips": ["pt_timeshift_device_equip_corpse_sequence_idle"]}]},
+    {"id": "take", "clips": [
+     {"part": "subject", "clips": ["pt_timeshift_device_equip_corpse_sequence"]},
+     {"part": "searcher", "clips": ["pt_timeshift_device_equip_sequence"]}]},
+    {"id": "take_more", "clips": [
+     {"part": "subject", "clips": ["pt_timeshift_device_equip_corpse_sequence_02"]},
+     {"part": "searcher", "clips": ["pt_timeshift_device_equip_sequence_02"]}],
+     "effects": [{"do": "mark", "what": "searched"}]}],
+   "stop_when": {"alert": [1]}},
+
+  // Clearing up at a rail or an edge.
+  {"id": "dumped_over_railing", "of": "body", "when": {"died_s": [20]}, "rank": 43, "again_s": 30,
+   "parts": [{"id": "clearer", "from": "anybody", "within": 600,
+    "when": {"mechanical": [0, 0], "alert": [0, 0], "calm_s": [15]}}],
+   "place": {"kind": "railing", "within": 96},
+   "stages": [
+    {"id": "come", "timeout_s": 12, "go": [{"part": "clearer", "to": "place", "apart": 0}]},
+    {"id": "ready", "root": "place", "seconds": [1, 3], "clips": [
+     {"part": "clearer", "clips": ["pt_dumpbody_over_railing_idle"]}]},
+    {"id": "dump", "clips": [
+     {"part": "clearer", "clips": ["pt_dumpbody_over_railing"]}],
+     "effects": [{"do": "remove_body"}]}],
+   "stop_when": {"alert": [1]}},
+  {"id": "kicked_over_edge", "of": "body", "when": {"died_s": [20]}, "rank": 43, "again_s": 30,
+   "parts": [{"id": "clearer", "from": "anybody", "within": 600,
+    "when": {"mechanical": [0, 0], "alert": [0, 0], "calm_s": [15]}}],
+   "place": {"kind": "edge", "within": 96},
+   "stages": [
+    {"id": "come", "timeout_s": 12, "go": [{"part": "clearer", "to": "place", "apart": 0}]},
+    {"id": "ready", "root": "place", "seconds": [1, 2.5], "clips": [
+     {"part": "clearer", "clips": ["pt_kickbody_over_edge_startidle"]}]},
+    {"id": "kick", "clips": [
+     {"part": "clearer", "clips": ["pt_kickbody_over_edge"]}],
+     "effects": [{"do": "remove_body"}]},
+    {"id": "look_after", "root": "lead", "seconds": [2, 6], "clips": [
+     {"part": "clearer", "clips": ["pt_kickbody_over_edge_endidle"]}]}],
+   "stop_when": {"alert": [1]}},
+
+  // A Marvin drags him aside. The name of the Marvin's own clip is not known, so only he is moved.
+  {"id": "marvin_drags_a", "of": "body", "when": {"died_s": [10], "mark.dragged": [0, 0]}, "rank": 42, "again_s": 30,
+   "parts": [{"id": "marvin", "from": "anybody", "classes": ["marvin"], "within": 80}],
+   "stages": [
+    {"id": "ready", "seconds": [0.4, 1], "clips": [
+     {"part": "subject", "clips": ["pt_marvin_dragbody_skit_A_idle"]}]},
+    {"id": "drag", "clips": [
+     {"part": "subject", "clips": ["pt_marvin_dragbody_skit_A"]}],
+     "effects": [{"do": "mark", "what": "dragged"}]}]},
+  {"id": "marvin_drags_b", "of": "body", "when": {"died_s": [10], "mark.dragged": [0, 0]}, "rank": 42, "again_s": 30,
+   "parts": [{"id": "marvin", "from": "anybody", "classes": ["marvin"], "within": 80}],
+   "stages": [
+    {"id": "ready", "seconds": [0.4, 1], "clips": [
+     {"part": "subject", "clips": ["pt_marvin_dragbody_skit_B_idle"]}]},
+    {"id": "drag", "clips": [
+     {"part": "subject", "clips": ["pt_marvin_dragbody_skit_B"]}],
+     "effects": [{"do": "mark", "what": "dragged"}]}]},
+
+  // A prowler at the body. When it is hit it lets go.
+  {"id": "prowler_eats_1", "of": "body", "when": {"mark.dragged": [0, 0]}, "rank": 41, "again_s": 20,
+   "parts": [{"id": "prowler", "from": "anybody", "classes": ["prowler"], "within": 100, "when": {"hit_s": [3]}}],
+   "stages": [
+    {"id": "eat", "seconds": [15, 40], "clips": [
+     {"part": "subject", "clips": ["pt_prowler_eating_corpse_01"]}], "last": true},
+    {"id": "let_go", "clips": [
+     {"part": "subject", "clips": ["pt_prowler_eating_corpse_01_interrupt"]}], "last": true}],
+   "stop_when": {"hit_s": [0, 1]}, "on_stop": "let_go"},
+  {"id": "prowler_eats_2", "of": "body", "when": {"mark.dragged": [0, 0]}, "rank": 41, "again_s": 20,
+   "parts": [{"id": "prowler", "from": "anybody", "classes": ["prowler"], "within": 100, "when": {"hit_s": [3]}}],
+   "stages": [
+    {"id": "eat", "seconds": [15, 40], "clips": [
+     {"part": "subject", "clips": ["pt_prowler_eating_corpse_02"]}], "last": true},
+    {"id": "let_go", "clips": [
+     {"part": "subject", "clips": ["pt_prowler_eating_corpse_02_interrupt"]}], "last": true}],
+   "stop_when": {"hit_s": [0, 1]}, "on_stop": "let_go"},
+  {"id": "prowler_drags_off", "of": "body", "when": {"died_s": [15], "mark.dragged": [0, 0]}, "rank": 41,
+   "weight": 0.3, "again_s": 60,
+   "parts": [{"id": "prowler", "from": "anybody", "classes": ["prowler"], "within": 100, "when": {"hit_s": [3]}}],
+   "stages": [
+    {"id": "drag", "clips": [
+     {"part": "subject", "clips": ["pt_corpse_wilds_prowler_encounter"]}],
+     "effects": [{"do": "mark", "what": "dragged"}]}]},
+  // Something that flies takes him. The clip goes on for miles, so it is only shown until he is off the ground.
+  {"id": "flyer_takes", "of": "body", "when": {"died_s": [15]}, "rank": 41, "again_s": 60,
+   "parts": [{"id": "flyer", "from": "anybody", "classes": ["flyer"], "within": 200}],
+   "stages": [
+    {"id": "ready", "seconds": [0.5, 2], "clips": [
+     {"part": "subject", "clips": ["pt_timeshift_flyer_corpse_idle"]}]},
+    {"id": "off", "seconds": [6, 8], "clips": [
+     {"part": "subject", "clips": ["pt_timeshift_flyer_corpse"]}],
+     "effects": [{"do": "remove_body"}]}]},
+
+  // How he lies while nobody is with him. He keeps the pose that was drawn for him.
+  {"id": "lies_dead", "of": "body", "when": {}, "rank": 1, "again_s": 0, "yields": true,
+   "stages": [
+    {"id": "lie", "seconds": [3600, 3600], "clips": [
+     {"part": "subject", "clips": [
+      "pt_family_photo_corpse",
+      "pt_timeshift_flyer_corpse_idle",
+      "pt_timeshift_helmet_grab_corpse_sequence_idle",
+      "pt_timeshift_device_equip_corpse_sequence_idle",
+      "pt_loot_corpse_skit_idle"
+     ]}]}]}
+ ]
+}

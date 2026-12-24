@@ -13,6 +13,7 @@
 #include <unordered_map>
 #include <vector>
 
+#include "../../../foundation/ai_spatial/lines.hpp"
 #include "../../../foundation/ai_spatial/sidecar.hpp"
 #include "../kernel/kernel.hpp"
 #include "../kernel/registry.hpp"
@@ -49,6 +50,7 @@ struct WorldPorts
     // name, bytes, error. Called on the other thread.
     std::function<bool(const std::string&, const std::string&, std::string&)> write_file;
     std::function<spatial::PolyKey(spatial::PolyKey)> unsalted; // the reverse of `salted`
+    std::function<std::vector<spatial::Line>()> lines; // the ziplines that can be ridden now
     std::function<std::string(Handle)> thrown_weapon; // the name of the grenade weapon this NPC carries
 };
 
@@ -257,10 +259,21 @@ class WorldService final : public WorldApi
     const spatial::TerrainGraph& terrain(const Vec3& centre, float radius) override;
     std::vector<Vec3> dead_ground(const Walker& walker, const std::vector<Threat>& threats,
                                   float max_seconds) override;
+    spatial::WayOut way_out(const Walker& walker, int team, const std::vector<Threat>& threats) override;
+    std::vector<spatial::ClipPlace> clip_places(const Walker& walker, const std::string& kind, const Vec3& around,
+                                                float within, const std::vector<Vec3>& taken,
+                                                std::size_t wanted) override;
+    bool clip_fits(const std::string& kind, const Vec3& feet, float yaw) override;
+    bool clip_place_kind(const std::string& kind) const override;
+    std::vector<spatial::DropPlace> drop_places(const Vec3& around, float nearest, float farthest,
+                                                const std::vector<Threat>& unseen_by, float sky, float room,
+                                                std::size_t wanted) override;
+    std::vector<spatial::Ride> ziplines() const override;
     spatial::Throw throw_arc(const ThrowWish& wish) override;
     const spatial::Projectile* projectile(const std::string& id) const override;
     std::string thrown_by(Handle npc) const override;
     std::string grenade_of(Handle npc) const override;
+    bool reports_throw(const std::string& weapon) const override;
     std::string grenade_at(const std::string& danger) const override;
     spatial::Prediction predict(const Vec3& position, const Vec3& velocity, const std::string& projectile,
                                 float fuse_left, Handle ignore) override;
@@ -560,11 +573,13 @@ class WorldService final : public WorldApi
     void prune_opponents();
     void forget_opponents();
     void restart_areas();
+    void look_at_lines();
+    bool line_step(std::uint64_t round);
     void forget(const Vec3& centre, float radius);
     void changed(const char* cause);
     spatial::Route tell(spatial::Route route, const Walker& walker) const;
 
-    spatial::NavSource& nav_;
+    spatial::LinkedNav nav_; // the mesh of the game with the ziplines as links
     spatial::TraceSource& traces_;
     WorldPorts ports_;
     WorldSettings settings_;
@@ -596,6 +611,10 @@ class WorldService final : public WorldApi
     std::uint64_t rays_from_ = 0, rays_base_ = 0;
     double influenced_ = -1;
     bool last_open_ = false, stopped_ = false;
+    std::vector<spatial::Line> lines_, lines_left_; // the ziplines as last seen, and those not laid out yet
+    std::vector<spatial::LineLink> line_links_;     // of those laid out so far
+    std::uint64_t line_round_ = 0, lines_mesh_ = 0;
+    double lines_looked_ = -1;
     std::set<Handle> watching_; // viewers whose reports a job looks at
 
     std::uint64_t run_ = 1; // of the level: work begun in an earlier one is dropped

@@ -4,13 +4,24 @@
 // game build lacks what the call needs; the missing part is logged once at load.
 #pragma once
 
+#include <string>
 #include <string_view>
+#include <vector>
 
 #include "../../../foundation/ai_spatial/trajectory.hpp"
 #include "../kernel/types.hpp"
+#include "../repertoire/clip_facts.hpp"
 
 namespace npci
 {
+// How he carries himself on a leg.
+enum class LegFace : std::uint8_t
+{
+    automatic, // he faces his enemy and fires on the way while the enemy is within his weapon's reach
+    enemy,     // asked for: the same out to the wider reach of actuation.json "fighting_leg"
+    path       // never: he runs
+};
+
 struct LegRequest
 {
     Vec3 point;
@@ -19,6 +30,26 @@ struct LegRequest
     float fight_radius = 0;
     // True: the running schedule is dropped so the leg starts in this decision. False: it starts at the next choice.
     bool urgent = false;
+    LegFace face = LegFace::automatic;
+};
+
+// His last damage as the game's scripts reported it.
+struct HitFacts
+{
+    Handle attacker = kNoHandle;
+    int group = 0; // the game's hit group number
+    int kind = 0;  // the game's damage type bits
+    double damage = 0;
+    double at = 0; // game time
+};
+
+// A ride down a zipline of the level.
+struct RideRequest
+{
+    Handle line = kNoHandle;
+    Vec3 on;  // where he takes the line
+    Vec3 off; // where he leaves it
+    bool fire = false; // he may fire on the way when his model can
 };
 
 enum class LegState
@@ -177,8 +208,8 @@ class Actuation
     virtual bool salute(Handle npc, Handle player) = 0;
     // Stands guard with the clip measured for it until told otherwise or until the first suspicion.
     virtual bool guard_post(Handle npc, bool on) = 0;
-    // The game's own throw. Null `at`: at the enemy. Needs an enemy and a grenade weapon. `weapon`: this 1 throw is made
-    // with that weapon entity and to a place, after it he has his own again.
+    // The game's own throw. Null `at`: at the enemy. Needs an enemy and a grenade weapon. `weapon`: this 1 throw is
+    // made with that weapon entity and to a place, after it he has his own again.
     virtual bool throw_grenade(Handle npc, const Vec3* at, Handle weapon = kNoHandle) = 0;
     // The game's own melee schedule against `target`, or against the enemy he has when it is kNoHandle.
     virtual bool melee(Handle npc, Handle target) = 0;
@@ -206,6 +237,111 @@ class Actuation
     // The throw as throw_grenade makes it, with his own grenade and room for everybody on his side. out.found false
     // with out.reason when it is not safe. False when it cannot be worked out here.
     virtual bool plan_throw(Handle npc, const Vec3& at, spatial::Throw& out) const = 0;
+
+    // The calls below answer false where this game build, the loaded scripts or his model lack what they need.
+
+    // He backs away or strafes with his weapon up now.
+    virtual bool fighting_leg(Handle) const
+    {
+        return false;
+    }
+    // A weapon by the game's name into his hands. False: this level has not loaded it, he keeps his own.
+    virtual bool give_weapon(Handle, std::string_view, std::string&)
+    {
+        return false;
+    }
+    // His model has a clip for the activity, with his stance and weapon as the game would pick it.
+    virtual bool has_activity(Handle, std::string_view) const
+    {
+        return false;
+    }
+    virtual bool has_sequence(Handle, std::string_view) const
+    {
+        return false;
+    }
+    // Seconds of a clip of his model, 0 when the model has none of that name.
+    virtual double sequence_seconds(Handle, std::string_view) const
+    {
+        return 0;
+    }
+    // Full body, over everything else, to its end; one that loops goes on until clear_clip. `yaw` may be null. A clip
+    // that began while he was relaxed ends with the first suspicion. False while he cannot be interrupted.
+    virtual bool play_sequence(Handle, std::string_view, const double*)
+    {
+        return false;
+    }
+    // The clip the game picks for the activity, played the same way. `seconds` receives its length.
+    virtual bool play_activity(Handle, std::string_view, double&)
+    {
+        return false;
+    }
+    // The game's own two-man melee against NPCs, for his kind of NPC when the game has clips for the pair.
+    virtual bool allow_synced_melee(Handle, bool)
+    {
+        return false;
+    }
+    virtual bool last_hit(Handle, HitFacts&) const
+    {
+        return false;
+    }
+    // Surrendered: the weapon leaves his hands, he does not shoot, throw or strike, the game's AI of every side
+    // stops choosing him as an enemy and he chooses none. Off gives it back, the weapon when the game still has
+    // it.
+    virtual bool stand_down(Handle, bool, std::string&)
+    {
+        return false;
+    }
+    virtual bool stood_down(Handle) const
+    {
+        return false;
+    }
+    // False: he stays where he is.
+    virtual bool ride(Handle, const RideRequest&, std::string&)
+    {
+        return false;
+    }
+    virtual bool riding(Handle) const
+    {
+        return false;
+    }
+
+    // Gives him health back, never above his top health. False when he has it all.
+    virtual bool heal(Handle, double)
+    {
+        return false;
+    }
+    // A hit that would kill him leaves him lying instead, out of the fight and with his last health point: he is
+    // downed, "soldier.downed". Switched off for a downed man it lets him die, "soldier.bled_out".
+    virtual bool set_downable(Handle, bool)
+    {
+        return false;
+    }
+    virtual bool downed(Handle) const
+    {
+        return false;
+    }
+    // The next hit that would kill him lets him play this clip to its end, or to the event in it that kills, and he
+    // dies then. Empty: he dies at once, as the game has it.
+    virtual bool set_dying(Handle, std::string_view)
+    {
+        return false;
+    }
+    // An enemy player can hack it the way the game does it. Only for the kinds of NPC the game has a hack for.
+    virtual bool set_hackable(Handle, bool)
+    {
+        return false;
+    }
+    // What his model says about 1 of its clips.
+    virtual bool clip_facts(Handle, std::string_view, ClipFacts&) const
+    {
+        return false;
+    }
+    // Several soldiers and bodies in 1 act, all from the same origin and in the same tick, or nobody. No part goes on
+    // to an event that would kill who plays it.
+    virtual bool play_scene(const std::vector<ClipPart>&, const Vec3&, double, std::string&)
+    {
+        return false;
+    }
 
   protected:
     ~Actuation() = default;

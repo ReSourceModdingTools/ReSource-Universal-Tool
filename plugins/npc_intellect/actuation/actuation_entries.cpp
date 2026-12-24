@@ -200,9 +200,27 @@ Value effect_value(const WeaponEffect& effect)
     return out;
 }
 
+const char* face_name(LegFace face)
+{
+    switch (face)
+    {
+    case LegFace::enemy:
+        return "enemy";
+    case LegFace::path:
+        return "path";
+    case LegFace::automatic:
+        break;
+    }
+    return "automatic";
+}
+
 LegRequest leg_of(const Value& args)
 {
     LegRequest out;
+    const Value* const face = args.get("face");
+    for (const LegFace known : {LegFace::enemy, LegFace::path})
+        if (face && face->kind == Value::Kind::text && face->text == face_name(known))
+            out.face = known;
     out.point = args.vector_or("point", Vec3{});
     out.arrive_radius = static_cast<float>(args.number_or("arrive_radius", 0));
     out.fight_radius = static_cast<float>(args.number_or("fight_radius", 0));
@@ -214,7 +232,9 @@ void soldier_values(Entries& on, ActuationCore& core)
 {
     using Kind = Value::Kind;
     ActuationCore* const it = &core;
-    on.soldier("leg", "the leg he is on: state, point, radii. Set a table with point to send him, null to end it",
+    on.soldier("leg",
+               "the leg he is on: state, point, radii, face. Set a table with point to send him (face: automatic, "
+               "enemy or path), null to end it",
                Kind::none,
                [](Handle, const SoldierHands& row) {
                    Value out = Value::object();
@@ -225,7 +245,10 @@ void soldier_values(Entries& on, ActuationCore& core)
                        .set("urgent", Value::flag(row.leg.urgent))
                        .set("ordered", Value::num(row.leg_ordered))
                        .set("moved", Value::num(row.leg_moved))
-                       .set("fallback_used", Value::flag(row.leg_again));
+                       .set("fallback_used", Value::flag(row.leg_again))
+                       .set("face", Value::str(face_name(row.leg.face)))
+                       .set("fights", Value::flag(row.leg_fights))
+                       .set("fight_within", Value::num(row.leg_fight_within));
                    return out;
                },
                [it](Handle npc, const Value& in) {
@@ -380,6 +403,15 @@ void soldier_values(Entries& on, ActuationCore& core)
                    return Value::ent(row.salute_to != kNoHandle ? row.salute_to : it->salutes().greeting(npc));
                },
                [it](Handle npc, const Value& in) { return it->salute(npc, in.entity); });
+    on.soldier("downable", "a hit that would kill him leaves him lying instead. Set false for a downed man, he dies",
+               Kind::boolean, [](Handle, const SoldierHands& row) { return Value::flag(row.downable); },
+               [it](Handle npc, const Value& in) { return it->set_downable(npc, in.boolean); });
+    on.soldier("downed", "he lies there, out of the fight", Kind::boolean,
+               [](Handle, const SoldierHands& row) { return Value::flag(row.downed); }, nullptr,
+               "a hit does it when actuation.downable is on");
+    on.soldier("dying", "the clip of his model he dies with. Empty: he dies at once", Kind::text,
+               [](Handle, const SoldierHands& row) { return Value::str(row.dying); },
+               [it](Handle npc, const Value& in) { return it->set_dying(npc, in.text); });
     on.soldier("next_schedule", "the schedule he takes at his next choice. Empty: his own choice", Kind::text,
                [](Handle, const SoldierHands& row) { return Value::str(row.schedule); },
                [it](Handle npc, const Value& in) { return it->choose_schedule(npc, in.text); });
@@ -550,6 +582,36 @@ void questions(Entries& on, ActuationCore& core)
                      .set("moving", Value::flag(facts.moving))
                      .set("traversing", Value::flag(facts.traversing))
                      .set("scripted", Value::flag(facts.scripted));
+                 return true;
+             });
+    on.query("clip_facts", "what his model says about 1 of its clips",
+             {who, Param{"clip", Kind::text, false, "its name"}}, Kind::table,
+             [it](const Value& args, Value& out, std::string& error) {
+                 ClipFacts facts;
+                 if (!it->clip_facts(args.entity_or("npc", kNoHandle), args.text_or("clip", ""), facts))
+                 {
+                     error = it->why();
+                     return false;
+                 }
+                 Value events = Value::array();
+                 for (const ClipEvent& event : facts.events)
+                 {
+                     Value row = Value::object();
+                     row.set("name", Value::str(event.name))
+                         .set("options", Value::str(event.options))
+                         .set("at", Value::num(event.at));
+                     events.add(std::move(row));
+                 }
+                 out = Value::object();
+                 out.set("name", Value::str(facts.name))
+                     .set("activity", Value::str(facts.activity))
+                     .set("seconds", Value::num(facts.seconds))
+                     .set("loop", Value::flag(facts.loop))
+                     .set("additive", Value::flag(facts.additive))
+                     .set("moves_body", Value::flag(facts.moves_body))
+                     .set("movement", facts.has_movement ? Value::vec(facts.movement) : Value())
+                     .set("turn", Value::num(facts.turn))
+                     .set("events", std::move(events));
                  return true;
              });
     on.query("weapon", "the NPC fire data of the weapon he holds, mods included", {who}, Kind::table,
@@ -733,6 +795,44 @@ void actions(Entries& on, ActuationCore& core)
     on.command("melee", "the game's own melee attack",
                {Param{"target", Kind::entity, true, "left out: the enemy he has"}},
                [it](Handle npc, const Value& args) { return it->melee(npc, args.entity_or("target", kNoHandle)); });
+    on.command("play_sequence", "plays a clip of his model by its name with the whole body",
+               {Param{"clip", Kind::text, false, ""}, Param{"yaw", Kind::number, true, "left out: as he stands"}},
+               [it](Handle npc, const Value& args) {
+                   const double yaw = args.number_or("yaw", 0);
+                   return it->play_sequence(npc, args.text_or("clip", ""), args.get("yaw") ? &yaw : nullptr);
+               });
+    on.command("play_pair", "he and a partner play 1 act from the same place in the same tick, or nobody does",
+               {Param{"clip", Kind::text, false, "his part"},
+                Param{"partner", Kind::entity, false, "another NPC or a body"},
+                Param{"partner_clip", Kind::text, false, ""}, Param{"at", Kind::vector, false, "origin of the act"},
+                Param{"yaw", Kind::number, false, ""}},
+               [it](Handle npc, const Value& args) {
+                   std::string error;
+                   return it->play_scene({{npc, std::string(args.text_or("clip", "")), 0},
+                                          {args.entity_or("partner", kNoHandle),
+                                           std::string(args.text_or("partner_clip", "")), 0}},
+                                         args.vector_or("at", Vec3{}), args.number_or("yaw", 0), error) ||
+                          it->refuse_with(std::move(error));
+               });
+    on.command("play_layer", "plays a clip of his model on top of what his body does",
+               {Param{"clip", Kind::text, false, ""}, Param{"weight", Kind::number, true, "0 to 1, left out: 1"},
+                Param{"seconds", Kind::number, true, "left out: to its end"},
+                Param{"fade", Kind::number, true, "seconds it comes and goes in"}},
+               [it](Handle npc, const Value& args) {
+                   return it->play_layer(npc, std::string(args.text_or("clip", "")), args.number_or("weight", 1),
+                                         args.number_or("seconds", 0), args.number_or("fade", 0));
+               });
+    on.command("stop_layer", "ends such a clip",
+               {Param{"clip", Kind::text, false, ""}, Param{"fade", Kind::number, true, "seconds it goes in"}},
+               [it](Handle npc, const Value& args) {
+                   return it->stop_layer(npc, std::string(args.text_or("clip", "")), args.number_or("fade", 0));
+               });
+    on.command("heal", "gives him health back, never above his top health",
+               {Param{"health", Kind::number, false, "points"}},
+               [it](Handle npc, const Value& args) { return it->heal(npc, args.number_or("health", 0)); });
+    on.command("hackable", "an enemy player can hack him, when the game has a hack for his kind of NPC",
+               {Param{"on", Kind::boolean, false, ""}},
+               [it](Handle npc, const Value& args) { return it->set_hackable(npc, args.flag_or("on", true)); });
 }
 } // namespace
 
@@ -784,6 +884,20 @@ void register_actuation(Registry& registry, ActuationCore& core, Problems& probl
              {Param{"model", Value::Kind::text, false, ""}, Param{"clips", Value::Kind::number, false, "that fit"},
               Param{"refused", Value::Kind::number, false, "same name, another rig's length"}});
     on.event("leg", "a leg changed its state, the reason is the new one", {reason});
+    on.event("fighting_leg", "he starts or stops facing his enemy with the weapon up while he moves: on or off",
+             {reason});
+    on.outside_event("soldier.surrendered", "his weapon is out of his hands and nobody's AI fights him", {});
+    on.outside_event("soldier.rearmed", "he stopped being surrendered", {});
+    on.outside_event("soldier.ride_started", "he takes a zipline, the subject; the position is where he leaves it",
+                     {});
+    on.outside_event("soldier.ride_ended", "his ride is over, the reason is how: arrived, fell or cut", {reason});
+    on.outside_event("soldier.downed", "a deadly hit left him lying, the subject did it", {});
+    on.outside_event("soldier.bled_out", "a downed soldier dies", {});
+    on.outside_event("soldier.healed", "he got health back", {});
+    on.outside_event("soldier.killed_unarmed", "he was killed after he had surrendered, the subject did it", {});
+    on.outside_event("soldier.died", "he is dead; the subject hit him last, if it is known",
+                     {Param{"team", Value::Kind::number, false, ""},
+                      Param{"yaw", Value::Kind::number, false, "where he aimed"}});
     on.event("reselect", "he was made to choose again");
     on.event("schedule", "his next schedule was named, the reason is its name", {reason});
     on.event("condition", "a condition was raised, the reason is its name", {reason});

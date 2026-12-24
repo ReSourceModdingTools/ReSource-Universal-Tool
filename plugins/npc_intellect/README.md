@@ -30,7 +30,20 @@ Each module is 1 folder. They run in the order of `profile/hooks.json`.
   `maps/ai/<map>.spatial` when the map has one and works the same data out at run time otherwise.
 - `squad`: the squad as a whole. Rank and succession, plan choice and repair, roles, targets, covering fire,
   morale.
+  Squads use an opponent's weak moments (a reload, a stun), cover each other's reloads and rides, and call for
+  backup by radio. The call takes time, and stopping the caller stops it.
 - `team`: more than 1 squad. Backup, link-up, merge and split, turned machines, the director.
+- `remains`: the dead of a level: who died where, who found them, and the bodies the plugin can still pose. A soldier
+  can also be left lying wounded instead of dying (`actuation.downable`).
+- `ordnance`: soldiers pick a grenade for a purpose (kill, flush, deny, screen, stun, anti_armor, scan) from what the
+  level has loaded. Throws are worked out ahead, friends are kept clear, and smoke hides what is behind it from the
+  soldiers' route planning.
+- `outfit`: each soldier gets a role, a weapon, a seniority and traits of his own by chance. Roles can have abilities
+  and give things to those near them: a medic heals, a comms man keeps radios and machines safe.
+- `medic`: acts with the wounded and the dead, in stages, each with the clips of everybody who takes part.
+- `repertoire`: which clip a soldier plays for a use, which face he makes, and which clips are never asked for.
+- `idle`: what soldiers do while nothing happens. It lives in the folder `patrol`.
+- `stealth`: executions of a soldier from behind.
 
 A module names what it needs in `hooks.json`. When a module cannot load, it and those that need it stand down and
 the log says why. Modules reach each other through services (`Host::provide`, `service_of`) and through events
@@ -46,8 +59,8 @@ on the kernel's bus, never through each other's files.
 - `data`: JSON reading shared by the modules, and the store of settings changed by script.
 - 1 folder per module, named as the module. The planner lives in `member`.
 - `profile`: the data files the plugin ships. They are installed to `platform/npc_intellect` in the game folder.
-- `script`: a small script mod, installed to `mods/ResourceNpcIntellect`. It holds the 2 functions the team module
-  calls to bring reinforcements and machines with the game's own delivery functions.
+- `script`: a small script mod, installed to `mods/ResourceNpcIntellect`. It holds the functions the modules call for
+  what the game only does in script: help that arrives, bodies, wounds, grenade weapons, outfits and executions.
 - `../../foundation/ai_spatial`: the game-free spatial cores `world` is built on. Shared source, no run-time
   dependency.
 
@@ -82,6 +95,11 @@ Every address, offset, enum value, threshold and reaction is in these files. Not
 - `world.json`: the spatial service.
 - `npc-tactics.json`, `team.json`: squads, plans, morale, backup and the director.
 - `comms.json`, `voice-rules.json`: messages, voices and which line fits which event.
+- `ordnance.json`: the kinds of grenade and the purposes they serve.
+- `outfit.json`: roles, weapons, seniority, traits and abilities.
+- `medic.json`: 1 row per act: who it is about, when, who else takes part, the stages with their clips.
+- `repertoire.json`, `idle.json`, `stealth.json`: clips by use, idle life, executions.
+- `remains.json`: how long the dead are remembered and the script functions that keep and pose bodies.
 - `script-bridge.json`: which VM may do what, tasks handed to script, map keys.
 
 Unknown keys are reported in the log with file and key. A file with a mistake is not used and the log names the

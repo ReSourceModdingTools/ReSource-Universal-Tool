@@ -31,9 +31,11 @@ enum class Precedence
 
 struct MemberOrder
 {
+    // Every row of "acts" in member.json is a kind too: he goes to the goal itself and does there what the row says.
     std::string kind; // "advance", "hold", "suppress", "withdraw", "flank", "search", "guard", "relocate"
     Vec3 goal;
     bool has_goal = false;
+    Handle target = kNoHandle; // who it is about
     int priority = 0;
     double issued = 0;
     double expires = 0; // 0: until replaced
@@ -78,6 +80,12 @@ class Members
     // False when the member already holds an order of higher priority, or is not known.
     virtual bool order(Handle npc, const MemberOrder& order) = 0;
     virtual void cancel_order(Handle npc) = 0;
+    // His body is somebody else's until this game time, 0 ends it: the planner starts nothing, holds his fire and
+    // gives his order back as failed. For a module that plays its own clips on him. False: not known.
+    virtual bool take_body(Handle, double /*until*/)
+    {
+        return false;
+    }
     virtual MemberFaults faults() const = 0;
     virtual std::vector<Handle> all() const = 0;
 

@@ -4,9 +4,12 @@
 #include "../core/module.hpp"
 #include "../knowledge/knowledge_api.hpp"
 #include "../plugin.hpp"
+#include "../remains/remains_api.hpp"
+#include "../script_bridge/script_bridge_api.hpp"
 #include "../squad/squad_api.hpp"
 #include "../world/world_api.hpp"
 #include "actuation_core.hpp"
+#include "clip_reader.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -46,6 +49,14 @@ using InterruptibleFn = bool (*)(void*);
 using FireEventFn = void (*)(void*, void*, void*);
 using ShotDirectionFn = void (*)(void*, void*, const Vec3*, const Vec3*, void*, unsigned, Vec3*);
 using TrajectoryFn = void (*)(void*, void*, const Vec3*, void*, Vec3*);
+using ModelHeaderFn = const void* (*)(void*);
+using ClipRecordFn = const void* (*)(const void*, int);
+using ClipLengthFn = float (*)(void*, const void*, int);
+using ClipMovementFn = bool (*)(const void*, int, float, float, const float*, Vec3*, Vec3*);
+using AddLayerFn = int (*)(void*, int, bool, int);
+using OnLayerFn = void (*)(void*, int);
+using WeighLayerFn = void (*)(void*, int, float);
+using RemoveLayerFn = void (*)(void*, int, float, float);
 using PrecisionFn = float (*)(void*, void*);
 using ParseWeaponFn = void (*)(void*, void*, void*, void*);
 using ModdedSettingsFn = bool (*)(unsigned, void*, void*, bool, bool, unsigned);
@@ -64,6 +75,8 @@ using LookTargetFn = void (*)(void*, const Vec3*, float, float, float);
 using IdealYawFn = void (*)(void*, const Vec3*);
 using NamedSettingsFn = void (*)(void*, const char*);
 using FindSettingsFn = int (*)(const char*);
+using MoveAndShootFn = bool (*)(void*, bool);
+using SetActivityFn = void (*)(void*, int);
 
 class ActuationModule final : public Module, public EngineHands
 {
@@ -97,10 +110,25 @@ class ActuationModule final : public Module, public EngineHands
     void sequences(Handle npc, const ClipSettings& settings, std::vector<ModelSequence>& out) const override;
     bool pose(Handle npc, const ModelClip* clip, bool moving) override;
     bool play_clip(Handle npc, const ModelClip& clip, const double* yaw) override;
+    bool place_clip(Handle npc, const ModelClip& clip, const Vec3& at, double yaw) override;
     bool stop_clip(Handle npc) override;
+    bool clip_facts(Handle who, std::vector<ClipFacts>& out) const override;
+    std::string current_clip(Handle who) const override;
+    int free_layers(Handle npc) const override;
+    bool play_layer(Handle npc, const std::string& sequence, double weight, double fade) override;
+    bool stop_layer(Handle npc, const std::string& sequence, double fade) override;
+    bool is_body(Handle who) const override;
+    bool pose_body(Handle body, const std::string& sequence, const Vec3& at, double yaw, double until) override;
+    bool script_event(const std::string& job, const Event& facts) override;
+    bool set_present_health(Handle npc, int health) override;
     bool clip_runs(Handle npc) const override;
     bool signal_clip(Handle npc, std::string_view activity, ModelSequence& out) const override;
     bool endangered(Handle npc) const override;
+    bool can_fight_moving(Handle npc) const override;
+    bool enemy_distance(Handle npc, double& out) const override;
+    bool keep_running(Handle npc) override;
+    double clip_seconds(Handle npc, std::string_view name) const override;
+    bool script_job(const std::string& job, Handle npc, Handle subject, const Vec3* at, double on) override;
     void friends(Handle npc, std::vector<LaneBody>& out) const override;
     void players(std::vector<Handle>& out) const override;
     bool relaxed(Handle npc) const override;
@@ -175,6 +203,22 @@ class ActuationModule final : public Module, public EngineHands
     {
         return npc == kNoHandle ? nullptr : host_->npc(npc);
     }
+    // A soldier, another NPC, or a body of the service "remains".
+    void* animated(Handle who) const
+    {
+        void* const npc = npc_of(who);
+        return npc || !is_body(who) ? npc : host_->entity(who);
+    }
+    // The clips of a model by the plain name in small letters, and as the game knows them by their number.
+    struct ModelNames
+    {
+        std::vector<std::string> names;
+        std::map<std::string, int, std::less<>> by_name;
+    };
+    const ModelNames* names_of(void* entity) const;
+    // -1 when the model has none of that name.
+    int number_of(void* entity, std::string_view name) const;
+    void read_layout(Host& host);
     void* behavior(void* npc) const;
     bool has_condition(const void* npc, int bit) const
     {
@@ -219,6 +263,9 @@ class ActuationModule final : public Module, public EngineHands
     static int on_start_activity(void* npc);
     static void* on_corner(void* npc, float range);
     static const float* on_grenade_target(void* npc);
+    static bool on_move_and_shoot(void* overlay, bool strict);
+    void read_fighting(const FightingLegSettings& rule);
+    void watch_hits();
     static ActuationModule* self;
 
     Host* host_ = nullptr;
@@ -237,7 +284,7 @@ class ActuationModule final : public Module, public EngineHands
     std::uint32_t globals_pointer_ = 0, entity_list_ = 0, entity_stride_ = 0, ai_list_ = 0, ai_settings_ = 0,
                   ai_settings_stride_ = 0;
     std::int64_t idle_ = 0, scripted_ = 0, dead_ = 0, disconnected_ = 0, signals_flag_ = 0, corner_flag_ = 0,
-                 corner_goal_ = 0, shoot_position_ = 0, walk_ = 0, run_ = 0, start_move_ = 0, start_walk_ = 0,
+                 corner_goal_ = 0, shoot_position_ = 0, walk_casual_ = 0, walk_ = 0, start_move_ = 0, start_walk_ = 0,
                  shot_standard_ = 0, shot_gravity_ = 0;
     std::vector<std::int64_t> traverse_;
     int hurt_light_ = -1, hurt_heavy_ = -1, in_danger_ = -1, danger_area_ = -1;
@@ -282,6 +329,40 @@ class ActuationModule final : public Module, public EngineHands
     ActivityFn start_activity_ = nullptr;
     PatrolCornerFn corner_ = nullptr;
     GrenadeTargetFn grenade_target_ = nullptr;
+
+    // Facing and firing while he moves.
+    MoveAndShootFn move_and_shoot_ = nullptr;
+    SetActivityFn set_movement_activity_ = nullptr;
+    const Field* enemy_distance_ = nullptr;
+    const Field* overlay_outer_ = nullptr;
+    int backward_ = -1, fight_run_ = -1; // activities by the names of actuation.json
+    std::string backward_name_;
+    std::vector<int> sprints_;
+    bool told_fighting_ = false;
+
+    // What the models say of their clips, and the clips on top of others.
+    ClipLayout layout_;
+    bool layout_known_ = false;
+    std::uint32_t model_bones_ = 0, model_shared_ = 0, shared_groups_ = 0, shared_layers_ = 0, group_first_layer_ = 0,
+                  group_size_ = 0;
+    mutable std::map<std::string, ModelNames, std::less<>> names_; // by model
+    ModelHeaderFn model_header_ = nullptr;
+    ClipRecordFn clip_record_ = nullptr;
+    ClipLengthFn clip_length_ = nullptr;
+    ClipMovementFn clip_movement_ = nullptr;
+    AddLayerFn add_layer_ = nullptr;
+    OnLayerFn latch_layer_ = nullptr;
+    WeighLayerFn weigh_layer_ = nullptr;
+    RemoveLayerFn remove_layer_ = nullptr;
+    const Field* sequence_now_ = nullptr;
+    const Field* layer_count_ = nullptr;
+    const Field* layer_active_ = nullptr;
+    const Field* layer_sequence_ = nullptr;
+    const Field* layer_fade_in_ = nullptr;
+    const Field* layer_fade_out_ = nullptr;
+
+    ScriptBridge* script_ = nullptr;
+    std::set<Handle> hits_watched_;
 };
 
 ActuationModule* ActuationModule::self = nullptr;
@@ -409,8 +490,8 @@ bool ActuationModule::read_offsets(const Build& build)
              {"waypoint_flag.path_corner", &corner_flag_},
              {"goal_type.path_corner", &corner_goal_},
              {"vtable.shoot_position", &shoot_position_},
+             {"activity.walk_casual", &walk_casual_},
              {"activity.walk", &walk_},
-             {"activity.run", &run_},
              {"activity.start_move", &start_move_},
              {"activity.start_walk", &start_walk_},
              {"shot_flag.standard", &shot_standard_},
@@ -512,6 +593,17 @@ bool ActuationModule::load(Host& host)
         hook(host, "move_start_activity", &on_start_activity, start_activity_);
     hook(host, "resolve_patrol_corner", &on_corner, corner_);
     hook(host, "grenade_target", &on_grenade_target, grenade_target_);
+    take(host, "set_movement_activity", set_movement_activity_);
+    enemy_distance_ = host.build().field("npc.enemy_distance");
+    if (enemy_distance_ && enemy_distance_->size != sizeof(float))
+        enemy_distance_ = nullptr;
+    overlay_outer_ = host.build().field("move_shoot_overlay.outer");
+    if (overlay_outer_ && overlay_outer_->size != sizeof(void*))
+        overlay_outer_ = nullptr;
+    if (enemy_distance_ && overlay_outer_)
+        hook(host, "can_move_and_shoot", &on_move_and_shoot, move_and_shoot_);
+
+    read_layout(host);
 
     if (!core_)
         core_ = std::make_unique<ActuationCore>(*this, host.kernel());
@@ -539,7 +631,82 @@ bool ActuationModule::load(Host& host)
     for (const std::string& problem : problems)
         plugin::warn("actuation: %s", problem.c_str());
     host.provide("actuation", static_cast<Actuation*>(core_.get()));
+    host.provide("clips", static_cast<ClipHands*>(core_.get()));
     return true;
+}
+
+void ActuationModule::read_layout(Host& host)
+{
+    const Build& build = host.build();
+    take(host, "model_header", model_header_);
+    take(host, "clip_record", clip_record_);
+    take(host, "clip_length", clip_length_);
+    take(host, "clip_movement", clip_movement_);
+    layout_known_ = model_header_ && clip_record_ && clip_length_ && sequence_name_;
+    ClipLayout& o = layout_;
+    for (const auto& [name, out] : std::initializer_list<std::pair<const char*, std::uint32_t*>>{
+             {"clip_record.name", &o.name},
+             {"clip_record.activity", &o.activity},
+             {"clip_record.flags", &o.flags},
+             {"clip_record.activity_weight", &o.activity_weight},
+             {"clip_record.event_count", &o.event_count},
+             {"clip_record.events", &o.events},
+             {"clip_record.blends", &o.blends},
+             {"clip_record.parameters", &o.parameters},
+             {"clip_record.layer_count", &o.layer_count},
+             {"clip_record.bone_weights", &o.bone_weights},
+             {"clip_record.modifiers", &o.modifiers},
+             {"clip_record.modifier_count", &o.modifier_count},
+             {"clip_event.at", &o.event_at},
+             {"clip_event.options", &o.event_options},
+             {"clip_event.name", &o.event_name},
+             {"clip_modifier.negated", &o.modifier_negated},
+             {"model_bones.count", &o.bone_count},
+             {"model_bones.first", &o.bones},
+             {"model_bone.name", &o.bone_name},
+             {"model_header.bones", &model_bones_},
+             {"model_header.shared", &model_shared_},
+             {"shared_model.groups", &shared_groups_},
+             {"shared_model.layers", &shared_layers_},
+             {"shared_group.first_layer", &group_first_layer_}})
+    {
+        const Field* const field = build.field(name);
+        layout_known_ = layout_known_ && field;
+        if (field)
+            *out = field->at;
+    }
+    for (const auto& [name, out] : std::initializer_list<std::pair<const char*, std::uint32_t*>>{
+             {"clip_event", &o.event_size},
+             {"clip_modifier", &o.modifier_size},
+             {"model_bone", &o.bone_size},
+             {"shared_group", &group_size_}})
+        layout_known_ = build.size(name, *out) && layout_known_;
+    layout_known_ = build.value("clip_flag.loops", o.loops) && layout_known_;
+    layout_known_ = build.value("clip_flag.additive", o.additive) && layout_known_;
+    if (!layout_known_)
+        plugin::warn("actuation: the models cannot be asked about their clips in this game build, so no clip is chosen "
+                     "by what it does");
+
+    take(host, "add_layer", add_layer_);
+    take(host, "latch_layer", latch_layer_);
+    take(host, "weigh_layer", weigh_layer_);
+    take(host, "remove_layer", remove_layer_);
+    const auto field = [&build](const char* name, std::uint32_t size) {
+        const Field* const known = build.field(name);
+        return known && known->size == size ? known : nullptr;
+    };
+    sequence_now_ = field("entity.sequence", 4);
+    layer_count_ = field("layer.count", 4);
+    layer_active_ = field("layer.active", 1);
+    layer_sequence_ = field("layer.sequence", 4);
+    layer_fade_in_ = field("layer.fade_in", 4);
+    layer_fade_out_ = field("layer.fade_out", 4);
+    if (!add_layer_ || !latch_layer_ || !weigh_layer_ || !remove_layer_ || !layer_count_ || !layer_active_ ||
+        !layer_sequence_ || !layer_fade_in_ || !layer_fade_out_ || !clip_length_ || !model_header_)
+    {
+        add_layer_ = nullptr;
+        plugin::warn("actuation: no clip can be put on top of another in this game build");
+    }
 }
 
 void ActuationModule::unload()
@@ -594,6 +761,7 @@ void ActuationModule::configure(Host& host)
     {
         core_->set_settings(settings);
         settings_known_ = true;
+        read_fighting(settings.fighting);
         for (const std::string& name : {settings.leg_fallback, settings.leg_fallback_combat,
                                         settings.grenade_schedule, settings.melee_schedule, settings.turn_schedule})
             if (!knows_schedule(name))
@@ -619,6 +787,8 @@ void ActuationModule::configure(Host& host)
 
 void ActuationModule::level_start(Host&)
 {
+    hits_watched_.clear();
+    names_.clear();
     core_->clear();
     behaviors_.clear();
     throws_.clear();
@@ -637,7 +807,22 @@ void ActuationModule::decision(Host& host, void* npc, const Snapshot&)
 
 void ActuationModule::event(Host&, const Event& event)
 {
-    if (event.kind == "comm.gesture")
+    const ScriptJobs& jobs = core_->settings().jobs;
+    if (!jobs.hit_event.empty() && event.kind == jobs.hit_event)
+    {
+        HitFacts hit;
+        hit.attacker = event.subject;
+        hit.group = static_cast<int>(event.number("group"));
+        hit.kind = static_cast<int>(event.number("kind"));
+        hit.damage = event.number("damage");
+        hit.at = event.time;
+        core_->note_hit(event.source, hit);
+    }
+    else if (!jobs.death_event.empty() && event.kind == jobs.death_event)
+        core_->note_death_held(event.source, event.subject);
+    else if (!jobs.ride_event.empty() && event.kind == jobs.ride_event)
+        core_->ride_ended(event.source, event.text("how"));
+    else if (event.kind == "comm.gesture")
     {
         if (!core_->gesture(event.source, event.text("gesture"), event.number("until")) &&
             told_signals_.insert(core_->why()).second)
@@ -656,6 +841,7 @@ void ActuationModule::event(Host&, const Event& event)
 void ActuationModule::removed(void* npc)
 {
     const Handle who = handle_of(npc);
+    hits_watched_.erase(who);
     core_->forget(who);
     behaviors_.erase(who);
     end_throw(who);
@@ -663,6 +849,7 @@ void ActuationModule::removed(void* npc)
 
 void ActuationModule::tick(Host& host, double now)
 {
+    watch_hits();
     core_->tick(now);
     // The game holds the grenade weapon by address, so a weapon that is gone must not stay in his hand.
     for (auto at = throws_.begin(); at != throws_.end();)
@@ -1127,8 +1314,8 @@ bool ActuationModule::continue_burst(Handle who, int shots_left)
 
 std::string ActuationModule::model(Handle who) const
 {
-    const void* const npc = npc_of(who);
-    const char* const name = npc ? read<const char*>(npc, at_.model_name) : nullptr;
+    const void* const entity = animated(who);
+    const char* const name = entity ? read<const char*>(entity, at_.model_name) : nullptr;
     return name ? name : "";
 }
 
@@ -1166,24 +1353,208 @@ bool ActuationModule::pose(Handle who, const ModelClip* clip, bool moving)
     return true;
 }
 
+const ActuationModule::ModelNames* ActuationModule::names_of(void* entity) const
+{
+    const char* const model = entity ? read<const char*>(entity, at_.model_name) : nullptr;
+    if (!model || !sequence_name_)
+        return nullptr;
+    const auto known = names_.find(std::string_view(model));
+    if (known != names_.end())
+        return &known->second;
+    ModelNames read_names;
+    // Past its last sequence the game answers every number with the same words, so 1 answer tells what they are.
+    const std::string past_the_end = sequence_name_(entity, -2);
+    for (int index = 0;; ++index)
+    {
+        const char* const name = sequence_name_(entity, index);
+        if (!name || past_the_end == name)
+            break;
+        read_names.names.emplace_back(name);
+        read_names.by_name.emplace(small_letters(plain_clip_name(name)), index);
+    }
+    // The game may still be loading it.
+    if (read_names.names.empty())
+        return nullptr;
+    return &names_.emplace(model, std::move(read_names)).first->second;
+}
+
+int ActuationModule::number_of(void* entity, std::string_view name) const
+{
+    const ModelNames* const known = names_of(entity);
+    if (!known)
+        return -1;
+    const auto at = known->by_name.find(small_letters(plain_clip_name(name)));
+    return at == known->by_name.end() ? -1 : at->second;
+}
+
 bool ActuationModule::play_clip(Handle who, const ModelClip& clip, const double* yaw)
 {
     void* const npc = npc_of(who);
+    if (!npc)
+        return false;
+    if (yaw)
+        return place_clip(who, clip, read<Vec3>(npc, at_.origin), *yaw);
+    const int number = number_of(npc, clip.name);
     // The game reports a script error when it is asked while he cannot be interrupted, so that is asked first.
-    if (!npc || !interruptible_ || !interruptible_(npc))
+    if (number < 0 || !anim_play_ || !interruptible_ || !interruptible_(npc))
         return false;
-    if (!yaw)
+    anim_play_(npc, names_of(npc)->names[static_cast<std::size_t>(number)].c_str());
+    return true;
+}
+
+bool ActuationModule::place_clip(Handle who, const ModelClip& clip, const Vec3& at, double yaw)
+{
+    void* const npc = npc_of(who);
+    const int number = npc ? number_of(npc, clip.name) : -1;
+    if (number < 0 || !placed_play_ || !interruptible_ || !interruptible_(npc))
+        return false;
+    const Vec3 angles{0, static_cast<float>(yaw), 0};
+    placed_play_(npc, names_of(npc)->names[static_cast<std::size_t>(number)].c_str(), &at, &angles,
+                 static_cast<float>(core_->settings().clip_blend_s));
+    return true;
+}
+
+// ---- what the models say, and clips on top of others
+
+bool ActuationModule::clip_facts(Handle who, std::vector<ClipFacts>& out) const
+{
+    void* const entity = animated(who);
+    const ModelNames* const known = names_of(entity);
+    const void* const header = known && layout_known_ ? model_header_(entity) : nullptr;
+    const void* const bones = header ? read<const void*>(header, model_bones_) : nullptr;
+    if (!bones)
+        return false;
+    const std::vector<int> body = bones_named(layout_, bones, core_->settings().body_bones);
+    const int bone_total = bone_count(layout_, bones);
+    // Null for a model that shares no clips with others.
+    const void* const shared = read<const void*>(header, model_shared_);
+    // The poses the parameters stand at. Only clips without parameters are asked, so none of them is read.
+    const std::vector<float> no_poses(static_cast<std::size_t>(bone_total), 0.0f);
+    out.clear();
+    out.reserve(known->names.size());
+    for (std::size_t i = 0; i < known->names.size(); ++i)
     {
-        if (!anim_play_)
-            return false;
-        anim_play_(npc, clip.name.c_str());
-        return true;
+        const int number = static_cast<int>(i);
+        ClipFacts facts;
+        facts.name = std::string(plain_clip_name(known->names[i]));
+        const void* const record = clip_record_(header, number);
+        facts.readable =
+            record && small_letters(plain_clip_name(clip_record_name(layout_, record))) == small_letters(facts.name);
+        if (!facts.readable)
+        {
+            out.push_back(std::move(facts));
+            continue;
+        }
+        facts.seconds = clip_length_(entity, header, number);
+        read_clip_record(layout_, record, body, bone_total, facts);
+        if (Vec3 moved, turned; clip_movement_ && clip_record_is_plain(layout_, record) &&
+                                clip_movement_(header, number, 0, 1, no_poses.data(), &moved, &turned))
+        {
+            facts.movement = moved;
+            facts.turn = turned.y;
+            facts.has_movement = length(moved) > 0 || turned.y != 0;
+        }
+        const int layers = shared ? clip_record_layers(layout_, record) : 0;
+        if (layers > 0)
+        {
+            const auto* const groups = read<const unsigned char*>(shared, shared_groups_);
+            const auto* const numbers = read<const int*>(shared, shared_layers_);
+            const int first = groups && numbers ? read<int>(groups, i * group_size_ + group_first_layer_) : -1;
+            for (int layer = 0; first >= 0 && layer < layers; ++layer)
+            {
+                const int other = numbers[first + layer];
+                if (other >= 0 && static_cast<std::size_t>(other) < known->names.size())
+                    facts.layers.emplace_back(plain_clip_name(known->names[static_cast<std::size_t>(other)]));
+            }
+        }
+        out.push_back(std::move(facts));
     }
-    if (!placed_play_)
+    return true;
+}
+
+std::string ActuationModule::current_clip(Handle who) const
+{
+    void* const entity = animated(who);
+    const ModelNames* const known = entity && sequence_now_ ? names_of(entity) : nullptr;
+    const int number = known ? read<int>(entity, sequence_now_->at) : -1;
+    return number < 0 || static_cast<std::size_t>(number) >= known->names.size()
+               ? std::string()
+               : std::string(plain_clip_name(known->names[static_cast<std::size_t>(number)]));
+}
+
+// The engine has room for more, but how many of them this NPC may use stands in his own count.
+int ActuationModule::free_layers(Handle who) const
+{
+    const void* const npc = npc_of(who);
+    if (!npc || !add_layer_)
+        return 0;
+    int out = 0;
+    for (int i = 0; i < read<int>(npc, layer_count_->at); ++i)
+        out += read<unsigned char>(npc, layer_active_->at + static_cast<std::uint32_t>(i)) == 0 ? 1 : 0;
+    return out;
+}
+
+bool ActuationModule::play_layer(Handle who, const std::string& sequence, double weight, double fade)
+{
+    void* const npc = npc_of(who);
+    const int number = npc && add_layer_ ? number_of(npc, sequence) : -1;
+    const void* const header = number < 0 ? nullptr : model_header_(npc);
+    const double seconds = header ? clip_length_(npc, header, number) : 0;
+    if (seconds <= 0)
         return false;
-    const Vec3 origin = read<Vec3>(npc, at_.origin);
-    const Vec3 angles{0, static_cast<float>(*yaw), 0};
-    placed_play_(npc, clip.name.c_str(), &origin, &angles, static_cast<float>(core_->settings().clip_blend_s));
+    const void* const record = layout_known_ ? clip_record_(header, number) : nullptr;
+    // One that repeats would be taken away after its first round. The core ends it.
+    const bool ends_itself = record && !clip_record_loops(layout_, record);
+    const int slot = add_layer_(npc, number, ends_itself, 0);
+    if (slot < 0)
+        return false;
+    latch_layer_(npc, slot);
+    weigh_layer_(npc, slot, static_cast<float>(weight));
+    // The fades are shares of the clip.
+    const auto share = static_cast<float>(std::clamp(fade / seconds, 0.0, 0.5));
+    const std::uint32_t at = static_cast<std::uint32_t>(slot) * sizeof(float);
+    write(npc, layer_fade_in_->at + at, share);
+    write(npc, layer_fade_out_->at + at, ends_itself ? share : 0.0f);
+    return true;
+}
+
+bool ActuationModule::stop_layer(Handle who, const std::string& sequence, double fade)
+{
+    void* const npc = npc_of(who);
+    const int number = npc && add_layer_ ? number_of(npc, sequence) : -1;
+    if (number < 0)
+        return false;
+    for (int i = 0; i < read<int>(npc, layer_count_->at); ++i)
+    {
+        const auto slot = static_cast<std::uint32_t>(i);
+        if (read<unsigned char>(npc, layer_active_->at + slot) != 0 &&
+            read<int>(npc, layer_sequence_->at + slot * sizeof(int)) == number)
+        {
+            remove_layer_(npc, i, static_cast<float>(fade), 0);
+            return true;
+        }
+    }
+    return false;
+}
+
+bool ActuationModule::is_body(Handle who) const
+{
+    const Remains* const remains = service_of<Remains>(*host_, "remains");
+    return remains && remains->is_body(who);
+}
+
+bool ActuationModule::pose_body(Handle body, const std::string& sequence, const Vec3& at, double yaw, double until)
+{
+    Remains* const remains = service_of<Remains>(*host_, "remains");
+    return remains && remains->pose_body(body, sequence, at, yaw, until);
+}
+
+bool ActuationModule::set_present_health(Handle who, int health)
+{
+    void* const npc = npc_of(who);
+    if (!npc || !set_health_)
+        return false;
+    set_health_(npc, health);
     return true;
 }
 
@@ -1540,7 +1911,7 @@ bool ActuationModule::on_mods(unsigned bits, void* asset, void* out, bool single
 
 int ActuationModule::on_sequence(void* npc, int activity, const void* modifiers, int count)
 {
-    if (npc && (activity == self->walk_ || activity == self->run_))
+    if (npc && (activity == self->walk_casual_ || activity == self->walk_))
     {
         const auto lock = self->host_->guard();
         // Other things that have clips ask here too; only an NPC the core knows passes.
@@ -1569,6 +1940,142 @@ void* ActuationModule::on_corner(void* npc, float range)
             return entity;
     }
     return self->corner_(npc, range);
+}
+
+// ---- facing the enemy and firing while he moves
+
+void ActuationModule::read_fighting(const FightingLegSettings& rule)
+{
+    backward_ = fight_run_ = -1;
+    sprints_.clear();
+    backward_name_ = rule.backward;
+    const char* lacks = nullptr;
+    if (!move_and_shoot_ || !set_movement_activity_ || !activity_id_)
+        lacks = "this game build lacks the calls";
+    else if (rule.backward.empty())
+        lacks = "actuation.json has no \"fighting_leg\"";
+    else
+    {
+        backward_ = activity_id_(rule.backward.c_str());
+        fight_run_ = activity_id_(rule.run.c_str());
+        for (const std::string& name : rule.sprints)
+        {
+            const int id = activity_id_(name.c_str());
+            if (id >= 0)
+                sprints_.push_back(id);
+            else
+                plugin::warn("%s: the game has no activity %s", kSettingsFile, name.c_str());
+        }
+        if (backward_ < 0 || fight_run_ < 0)
+            lacks = "the game has no activity of the names in \"fighting_leg\"";
+    }
+    if (lacks && !told_fighting_)
+        plugin::warn("actuation: soldiers turn their backs when they move away from an enemy, %s", lacks);
+    told_fighting_ = told_fighting_ || lacks != nullptr;
+    if (lacks)
+        backward_ = -1;
+}
+
+bool ActuationModule::can_fight_moving(Handle who) const
+{
+    // His own model decides: without a clip for backing away with the weapon up the game would slide him.
+    ModelSequence clip;
+    return backward_ >= 0 && npc_of(who) && signal_clip(who, backward_name_, clip);
+}
+
+bool ActuationModule::enemy_distance(Handle who, double& out) const
+{
+    const void* const npc = npc_of(who);
+    if (!npc || !enemy_distance_)
+        return false;
+    out = read<float>(npc, enemy_distance_->at);
+    return true;
+}
+
+bool ActuationModule::keep_running(Handle who)
+{
+    void* const npc = npc_of(who);
+    void* const navigator = npc ? read<void*>(npc, at_.navigator) : nullptr;
+    const void* const path = navigator ? read<const void*>(navigator, at_.path) : nullptr;
+    if (!path || !set_movement_activity_ || fight_run_ < 0)
+        return false;
+    const int now = read<int>(path, at_.path_activity);
+    if (std::find(sprints_.begin(), sprints_.end(), now) != sprints_.end())
+        set_movement_activity_(navigator, fight_run_);
+    return true;
+}
+
+// The game asks here whether he may face his enemy and fire on the move. Its rule of distance is 1 number for his
+// kind of NPC. For a soldier on a fighting leg the question is put with that rule already met, and every other
+// test of the game stays: his weapon, his line of sight, what he is allowed.
+bool ActuationModule::on_move_and_shoot(void* overlay, bool strict)
+{
+    ActuationModule& me = *self;
+    const auto lock = me.host_->guard();
+    void* const npc = overlay ? read<void*>(overlay, me.overlay_outer_->at) : nullptr;
+    const double within = npc ? me.core_->fight_within(me.handle_of(npc)) : 0;
+    if (within <= 0)
+        return me.move_and_shoot_(overlay, strict);
+    float* const distance =
+        reinterpret_cast<float*>(static_cast<unsigned char*>(npc) + me.enemy_distance_->at);
+    const float own = *distance;
+    if (own > within)
+        return me.move_and_shoot_(overlay, strict);
+    *distance = 0;
+    const bool can = me.move_and_shoot_(overlay, strict);
+    *distance = own;
+    return can;
+}
+
+// ---- the game's scripts
+
+double ActuationModule::clip_seconds(Handle who, std::string_view name) const
+{
+    void* const entity = animated(who);
+    const int number = entity && sequence_seconds_ ? number_of(entity, name) : -1;
+    if (number < 0)
+        return 0;
+    return sequence_seconds_(entity, names_of(entity)->names[static_cast<std::size_t>(number)].c_str());
+}
+
+bool ActuationModule::script_job(const std::string& job, Handle who, Handle subject, const Vec3* at, double on)
+{
+    Event facts;
+    facts.kind = job;
+    facts.time = core_->now();
+    facts.source = who;
+    facts.subject = subject;
+    if (at)
+        facts.at(*at);
+    facts.set("on", on);
+    return script_event(job, facts);
+}
+
+bool ActuationModule::script_event(const std::string& job, const Event& facts)
+{
+    if (job.empty())
+        return false;
+    if (!script_)
+        script_ = service_of<ScriptBridge>(*host_, "script_bridge");
+    if (!script_ || !script_->can_run(job))
+        return false;
+    ScriptValue result;
+    std::string used;
+    if (script_->run(job, facts, &result, &used) != ScriptStatus::done)
+        return false;
+    // A job that answers with a flag says by it whether it did the thing.
+    return result.type != ScriptType::boolean || result.number != 0;
+}
+
+// Every managed soldier gets the script's watch on his hits once.
+void ActuationModule::watch_hits()
+{
+    const std::string& job = core_->settings().jobs.watch_hits;
+    if (job.empty())
+        return;
+    for (const Handle who : core_->all())
+        if (hits_watched_.find(who) == hits_watched_.end() && script_job(job, who, kNoHandle, nullptr, 1))
+            hits_watched_.insert(who);
 }
 
 const float* ActuationModule::on_grenade_target(void* npc)

@@ -52,6 +52,27 @@ Sweep sweep_arc(TraceSource& traces, const Vec3& from, const Vec3& velocity, flo
     result.at = seconds;
     return result;
 }
+
+bool stops(const Projectile& projectile, const Vec3& normal)
+{
+    return projectile.stops_on <= 0 || normal.z >= projectile.stops_on;
+}
+
+// What a surface leaves of the speed. True: it rolls on.
+bool bounce(Vec3& speed, const Vec3& normal, const Projectile& projectile, const ThrowSettings& settings)
+{
+    const float fast = length(speed);
+    const float into = -dot(speed, normal);
+    const Vec3 along = speed + normal * into;
+    const float square = fast > 0 ? std::clamp(into / fast, 0.0f, 1.0f) : 0.0f;
+    const float keep = projectile.bounce_shallow + (projectile.bounce_sharp - projectile.bounce_shallow) * square;
+    const bool floor = normal.z > settings.floor_normal;
+    // The game lets a slow or glancing thing roll on a floor instead of bouncing.
+    constexpr float game_glancing = 0.1f;
+    const bool rolling = floor && (fast < projectile.bounce_speed || square < game_glancing);
+    speed = rolling ? along : along * keep + normal * (into * projectile.bounce_normal);
+    return rolling;
+}
 } // namespace
 
 Vec3 arc_point(const Vec3& from, const Vec3& velocity, float gravity, float seconds)
@@ -143,8 +164,8 @@ Prediction predict(TraceSource& traces, const Vec3& position, const Vec3& veloci
     bool rolling = false;
     if (piece <= 0)
         left = 0;
-    // A thing without a fuse bursts at its first hit; one that hits nothing leaves the world, and is followed for as
-    // long as a thrown thing of this speed could stay up.
+    // A thing without a fuse bursts on the surface it waits for; one that never meets it leaves the world, and is
+    // followed for as long as a thrown thing of this speed could stay up.
     if (!fused)
         left = projectile.gravity > 0 ? 2 * length(velocity) / projectile.gravity + settings.settle_seconds : 0.0f;
     while (left > 0)
@@ -193,18 +214,15 @@ Prediction predict(TraceSource& traces, const Vec3& position, const Vec3& veloci
         left -= used;
         result.seconds += used;
         result.points.push_back(at);
-        if (!fused)
+        // Without a fuse and without a surface it waits for, the first hit is the end.
+        if (stops(projectile, hit.normal) || (!fused && projectile.stops_on > 1))
+        {
+            // One that sticks still waits for its fuse there.
+            if (fused)
+                result.seconds += std::max(left, 0.0f);
             break;
-        const float fast = length(speed);
-        const float into = -dot(speed, hit.normal);
-        const Vec3 along = speed + hit.normal * into;
-        const float square = fast > 0 ? std::clamp(into / fast, 0.0f, 1.0f) : 0.0f;
-        const float keep = projectile.bounce_shallow + (projectile.bounce_sharp - projectile.bounce_shallow) * square;
-        const bool floor = hit.normal.z > settings.floor_normal;
-        // The game lets a slow or glancing thing roll on a floor instead of bouncing.
-        constexpr float game_glancing = 0.1f;
-        rolling = floor && (fast < projectile.bounce_speed || square < game_glancing);
-        speed = rolling ? along : along * keep + hit.normal * (into * projectile.bounce_normal);
+        }
+        rolling = bounce(speed, hit.normal, projectile, settings);
         result.error_radius += length(speed) * projectile.bounce_randomness * std::min(left, 1.0f);
         if (rolling && length(speed) < settings.rest_speed)
         {
@@ -216,22 +234,267 @@ Prediction predict(TraceSource& traces, const Vec3& position, const Vec3& veloci
     return result;
 }
 
+namespace
+{
+// 1 question for a throw. Holds references only for as long as it is answered.
+struct Question
+{
+    TraceSource& traces;
+    const Vec3& from;
+    const Vec3& to;
+    Vec3 rest; // where the middle of the thing comes to lie on the target
+    float tolerance;
+    const Projectile& projectile;
+    const Body& body;
+    const std::vector<Friend>& friends;
+    const ThrowSettings& settings;
+    Handle thrower;
+};
+
+// On a floor the middle of the thing comes to rest its own radius above it. Aimed at the floor itself, a flat throw
+// would touch down well before the target and look blocked.
+Vec3 rest_on(TraceSource& traces, const Vec3& to, float radius, Handle thrower)
+{
+    if (radius <= 0)
+        return to;
+    const Vec3 half{radius, radius, radius};
+    const Hit floor = traces.hull(raised(to, radius * 2), to, half * -1.0f, half, Ray::thrown, thrower);
+    return floor.hit && !floor.inside ? floor.position : to;
+}
+
+float hand_error(const Question& ask)
+{
+    return distance(ask.from, ask.to) * std::tan(radians(ask.settings.aim_error));
+}
+
+// Whether a flight that is worked out spares everybody and goes off near enough to the target.
+void judge(const Question& ask, Throw& out)
+{
+    const Projectile& projectile = ask.projectile;
+    const ThrowSettings& settings = ask.settings;
+    for (const Friend& person : ask.friends)
+    {
+        // The arc must pass every teammate, up to where it bursts. The thrower's own hand is where it starts.
+        if (person.who != ask.thrower)
+            for (std::size_t i = 1; i < out.points.size(); ++i)
+            {
+                const Vec3 a = out.points[i - 1], b = out.points[i];
+                const Vec3 at = lerp(a, b, along_segment(person.position, a, b));
+                const bool level = at.z >= person.position.z - settings.arc_margin &&
+                                   at.z <= person.position.z + ask.body.height + settings.arc_margin;
+                if (level && distance_2d(at, person.position) < ask.body.radius + projectile.radius +
+                                                                    settings.arc_margin)
+                {
+                    out.reason = "friend_arc";
+                    return;
+                }
+            }
+        const float room = projectile.outer_radius + out.error_radius + settings.friend_margin;
+        if (distance(person.position, out.burst) >= room)
+            continue;
+        // Inside the reach only a solid wall helps, and it has to help for the whole error, not for the best guess.
+        Projectile wide = projectile;
+        wide.outer_radius = room;
+        const Vec3 side = left_of(normalized(flat(person.position - out.burst))) * out.error_radius;
+        for (const Vec3& at : {out.burst, out.burst + side, out.burst - side})
+            if (burst_share(ask.traces, raised(at, projectile.radius), person.position, ask.body, wide) > 0)
+            {
+                out.reason = "friend_burst";
+                return;
+            }
+    }
+    if (ask.tolerance > 0 && distance(out.burst, ask.to) + out.error_radius > ask.tolerance)
+    {
+        out.reason = "off_target";
+        return;
+    }
+    out.found = true;
+    out.reason.clear();
+}
+
+// The throw that is at the target after that many seconds. `ask_higher`: what is in the way asks for a higher arc.
+void fly(const Question& ask, float seconds, Throw& out, bool& ask_higher)
+{
+    const Projectile& projectile = ask.projectile;
+    out = {};
+    out.from = ask.from;
+    out.aim = ask.rest;
+    out.velocity = launch_velocity(ask.from, ask.rest, projectile.gravity, seconds);
+    ask_higher = true;
+    out.points.push_back(ask.from);
+    const Sweep sweep = sweep_arc(ask.traces, ask.from, out.velocity, seconds, projectile, ask.settings, ask.thrower,
+                                  &out.points);
+    // Touching down next to the target is landing, not being stopped.
+    if (sweep.blocked && distance(out.points.back(), ask.rest) > projectile.radius + ask.settings.chord_error * 2)
+    {
+        out.reason = "blocked";
+        ask_higher = sweep.hit.inside || sweep.hit.normal.z >= 0;
+        return;
+    }
+    out.seconds = sweep.at;
+    out.landing = out.points.back();
+    out.burst = out.landing;
+    out.burst_seconds = out.seconds;
+    out.error_radius = hand_error(ask);
+    if (projectile.fuse > 0)
+    {
+        const Vec3 arriving{out.velocity.x, out.velocity.y, out.velocity.z - projectile.gravity * out.seconds};
+        const Vec3 lifted = out.landing + normalized(ask.from - ask.to) * 0.1f;
+        const Prediction after = predict(ask.traces, lifted, arriving, projectile, projectile.fuse - out.seconds,
+                                         ask.settings, ask.thrower);
+        out.points.insert(out.points.end(), after.points.begin(), after.points.end());
+        out.burst = after.burst;
+        out.burst_seconds = std::max(projectile.fuse, out.seconds);
+        out.error_radius += after.error_radius;
+    }
+    judge(ask, out);
+}
+
+// A place on a surface the thing can be thrown at, and how far from the target it comes down after that bounce if
+// nothing else is in the way. That guess only orders the places, each one is flown before it is believed.
+struct Bank
+{
+    Vec3 contact; // of the middle of the thing
+    float miss = 0;
+};
+
+std::vector<Bank> find_banks(const Question& ask, const More& more)
+{
+    std::vector<Bank> banks;
+    const Projectile& projectile = ask.projectile;
+    const float g = projectile.gravity, step = ask.settings.bank_step;
+    const float direct = distance(ask.from, ask.to);
+    // Rings of rays around the hand, all of them about `step` apart.
+    const int rings = std::max(static_cast<int>(std::ceil(180.0f / step)), 1);
+    for (int ring = 0; ring < rings; ++ring)
+    {
+        const float pitch = radians(-90.0f + 180.0f * (static_cast<float>(ring) + 0.5f) / static_cast<float>(rings));
+        const float across = std::cos(pitch), up = std::sin(pitch);
+        // How far the fastest throw gets in that direction.
+        const float reach = projectile.speed * projectile.speed / (g * (1 + up));
+        const int rays = std::max(static_cast<int>(std::ceil(360.0f * across / step)), 1);
+        for (int i = 0; i < rays; ++i)
+        {
+            if (!go_on(more))
+                return banks;
+            const float yaw = radians(360.0f * static_cast<float>(i) / static_cast<float>(rays));
+            const Vec3 way{across * std::cos(yaw), across * std::sin(yaw), up};
+            const Hit hit = ask.traces.line(ask.from, ask.from + way * reach, Ray::thrown, ask.thrower);
+            if (!hit.hit || hit.inside || stops(projectile, hit.normal))
+                continue;
+            // The thing is a box to the game, its corner touches first.
+            const float room = projectile.radius * (std::fabs(hit.normal.x) + std::fabs(hit.normal.y) +
+                                                    std::fabs(hit.normal.z)) +
+                               0.1f;
+            Bank bank;
+            bank.contact = hit.position + hit.normal * room;
+            if (dot(ask.from - bank.contact, hit.normal) <= 0)
+                continue;
+            const float seconds = toss_seconds(ask.from, bank.contact, g);
+            if (seconds <= 0 || (projectile.fuse > 0 && seconds >= projectile.fuse))
+                continue;
+            Vec3 speed = launch_velocity(ask.from, bank.contact, g, seconds);
+            if (length(speed) > projectile.speed)
+                continue;
+            speed.z -= g * seconds;
+            if (dot(speed, hit.normal) >= 0)
+                continue;
+            bounce(speed, hit.normal, projectile, ask.settings);
+            const float root = speed.z * speed.z + 2 * g * (bank.contact.z - ask.rest.z);
+            if (root < 0)
+                continue;
+            const float fall = (speed.z + std::sqrt(root)) / g;
+            bank.miss = distance_2d(bank.contact + speed * fall, ask.rest);
+            if (bank.miss < direct)
+                banks.push_back(bank);
+        }
+    }
+    std::stable_sort(banks.begin(), banks.end(), [](const Bank& a, const Bank& b) { return a.miss < b.miss; });
+    return banks;
+}
+
+void fly_bank(const Question& ask, const Bank& bank, Throw& out)
+{
+    const Projectile& projectile = ask.projectile;
+    const float seconds = toss_seconds(ask.from, bank.contact, projectile.gravity);
+    out = {};
+    out.from = ask.from;
+    out.banked = true;
+    out.aim = bank.contact;
+    out.velocity = launch_velocity(ask.from, bank.contact, projectile.gravity, seconds);
+    out.points.push_back(ask.from);
+    const Sweep sweep = sweep_arc(ask.traces, ask.from, out.velocity, seconds, projectile, ask.settings, ask.thrower,
+                                  &out.points);
+    if (sweep.blocked && distance(out.points.back(), bank.contact) > projectile.radius + ask.settings.chord_error * 2)
+    {
+        out.reason = "blocked";
+        return;
+    }
+    out.seconds = seconds;
+    out.landing = bank.contact;
+    out.points.back() = bank.contact;
+    const Vec3 arriving{out.velocity.x, out.velocity.y, out.velocity.z - projectile.gravity * seconds};
+    const Prediction after = predict(ask.traces, bank.contact, arriving, projectile, projectile.fuse - seconds,
+                                     ask.settings, ask.thrower);
+    out.points.insert(out.points.end(), after.points.begin(), after.points.end());
+    out.burst = after.burst;
+    out.burst_seconds = seconds + after.seconds;
+    out.error_radius = hand_error(ask) + after.error_radius;
+    judge(ask, out);
+}
+} // namespace
+
+float toss_seconds(const Vec3& from, const Vec3& to, float gravity)
+{
+    return gravity > 0 ? std::sqrt(2 * distance(from, to) / gravity) : 0.0f;
+}
+
+Throw solve_toss(TraceSource& traces, const Vec3& from, const Vec3& to, float tolerance, const Projectile& projectile,
+                 const Body& body, const std::vector<Friend>& friends, const ThrowSettings& settings, Handle thrower,
+                 const More& more)
+{
+    const Vec3 rest = rest_on(traces, to, projectile.radius, thrower);
+    const Question ask{traces, from, to, rest, tolerance, projectile, body, friends, settings, thrower};
+    Throw direct;
+    direct.from = from;
+    direct.aim = rest;
+    const float seconds = toss_seconds(from, rest, projectile.gravity);
+    if (seconds <= 0 || length(launch_velocity(from, rest, projectile.gravity, seconds)) > projectile.speed)
+    {
+        direct.reason = "reach";
+        return direct;
+    }
+    if (projectile.fuse > 0 && seconds > projectile.fuse)
+    {
+        direct.reason = "short_fuse";
+        return direct;
+    }
+    bool ask_higher = true;
+    fly(ask, seconds, direct, ask_higher);
+    const bool bounces = projectile.stops_on > 0 && (projectile.fuse > 0 || projectile.stops_on <= 1);
+    if (direct.found || direct.reason != "blocked" || !bounces || settings.bank_step <= 0)
+        return direct;
+    for (const Bank& bank : find_banks(ask, more))
+    {
+        if (!go_on(more))
+            break;
+        Throw one;
+        fly_bank(ask, bank, one);
+        if (one.found)
+            return one;
+    }
+    return direct;
+}
+
 Throw solve_throw(TraceSource& traces, const Vec3& from, const Vec3& to, float tolerance, const Projectile& projectile,
                   const Body& body, const std::vector<Friend>& friends, const ThrowSettings& settings, Handle thrower,
                   const More& more)
 {
     Throw best;
     best.from = from;
-    // On a floor the middle of the thing comes to rest its own radius above it. Aimed at the floor itself, a flat throw
-    // would touch down well before the target and look blocked.
-    Vec3 rest = to;
-    if (projectile.radius > 0)
-    {
-        const Vec3 half{projectile.radius, projectile.radius, projectile.radius};
-        const Hit floor = traces.hull(raised(to, projectile.radius * 2), to, half * -1.0f, half, Ray::thrown, thrower);
-        if (floor.hit && !floor.inside)
-            rest = floor.position;
-    }
+    const Vec3 rest = rest_on(traces, to, projectile.radius, thrower);
+    const Question ask{traces, from, to, rest, tolerance, projectile, body, friends, settings, thrower};
+    best.aim = rest;
     float shortest = 0, longest = 0;
     if (!flight_times(from, rest, projectile, shortest, longest))
     {
@@ -257,85 +520,14 @@ Throw solve_throw(TraceSource& traces, const Vec3& from, const Vec3& to, float t
     const float whole = longest - shortest;
     best.reason = "blocked";
     const auto check = [&](float seconds, Throw& out, bool& ask_higher) {
-        out = {};
-        out.from = from;
-        out.velocity = launch_velocity(from, rest, projectile.gravity, seconds);
-        ask_higher = true;
-        if (length(out.velocity) + 0.5f < projectile.slowest)
+        if (length(launch_velocity(from, rest, projectile.gravity, seconds)) + 0.5f < projectile.slowest)
         {
             // Too soft a throw. Both ends of the range are faster than its middle; the higher arc is the safer one.
             out.reason = "reach";
+            ask_higher = true;
             return;
         }
-        out.points.push_back(from);
-        const Sweep sweep = sweep_arc(traces, from, out.velocity, seconds, projectile, settings, thrower, &out.points);
-        if (sweep.blocked)
-        {
-            const Vec3 reached = out.points.back();
-            // Touching down next to the target is landing, not being stopped.
-            if (distance(reached, rest) > projectile.radius + settings.chord_error * 2)
-            {
-                out.reason = "blocked";
-                ask_higher = sweep.hit.inside || sweep.hit.normal.z >= 0;
-                return;
-            }
-        }
-        out.seconds = sweep.at;
-        out.landing = out.points.back();
-        const Vec3 arriving{out.velocity.x, out.velocity.y, out.velocity.z - projectile.gravity * out.seconds};
-        const float aim = distance(from, to) * std::tan(radians(settings.aim_error));
-        out.burst = out.landing;
-        out.burst_seconds = out.seconds;
-        out.error_radius = aim;
-        if (projectile.fuse > 0)
-        {
-            const Vec3 lifted = out.landing + normalized(from - to) * 0.1f;
-            const Prediction after = predict(traces, lifted, arriving, projectile, projectile.fuse - out.seconds,
-                                             settings, thrower);
-            out.points.insert(out.points.end(), after.points.begin(), after.points.end());
-            out.burst = after.burst;
-            out.burst_seconds = std::max(projectile.fuse, out.seconds);
-            out.error_radius += after.error_radius;
-        }
-        for (const Friend& person : friends)
-        {
-            // The arc must pass every teammate, up to where it bursts. The thrower's own hand is where it starts.
-            if (person.who != thrower)
-                for (std::size_t i = 1; i < out.points.size(); ++i)
-                {
-                    const Vec3 a = out.points[i - 1], b = out.points[i];
-                    const float t = along_segment(person.position, a, b);
-                    const Vec3 at = lerp(a, b, t);
-                    const bool level = at.z >= person.position.z - settings.arc_margin &&
-                                       at.z <= person.position.z + body.height + settings.arc_margin;
-                    if (level && distance_2d(at, person.position) < body.radius + projectile.radius +
-                                                                        settings.arc_margin)
-                    {
-                        out.reason = "friend_arc";
-                        return;
-                    }
-                }
-            const float room = projectile.outer_radius + out.error_radius + settings.friend_margin;
-            if (distance(person.position, out.burst) >= room)
-                continue;
-            // Inside the reach only a solid wall helps, and it has to help for the whole error, not for the best guess.
-            Projectile wide = projectile;
-            wide.outer_radius = room;
-            const Vec3 side = left_of(normalized(flat(person.position - out.burst))) * out.error_radius;
-            for (const Vec3& at : {out.burst, out.burst + side, out.burst - side})
-                if (burst_share(traces, raised(at, projectile.radius), person.position, body, wide) > 0)
-                {
-                    out.reason = "friend_burst";
-                    return;
-                }
-        }
-        if (tolerance > 0 && distance(out.burst, to) + out.error_radius > tolerance)
-        {
-            out.reason = "off_target";
-            return;
-        }
-        out.found = true;
-        out.reason.clear();
+        fly(ask, seconds, out, ask_higher);
     };
     for (const float seconds : {shortest, longest})
     {

@@ -1,6 +1,9 @@
 #include "tactics_core.hpp"
 
 #include <algorithm>
+#include <cmath>
+#include <iterator>
+#include <limits>
 #include <utility>
 
 namespace npci
@@ -20,6 +23,7 @@ constexpr NumberKey<T> kTraits[] = {
     {"rally_strength", &T::rally_strength, 0, 1},
     {"rally_radius", &T::rally_radius, 0, kAnyNumber},
     {"compliance", &T::compliance, 0, 1},
+    {"surrender", &T::surrender, 0, 1},
 };
 
 using C = CommandSettings;
@@ -48,6 +52,8 @@ constexpr NumberKey<C> kCommand[] = {
     {"empty_below", &C::empty_below, 0, 1},
     {"comms_range", &C::comms_range, 0, kAnyNumber},
     {"effective_fire_window_s", &C::effective_fire_window, 0, kAnyNumber},
+    {"prepared_low_s", &C::prepared_low, 0, kAnyNumber},
+    {"prepared_high_s", &C::prepared_high, 0, kAnyNumber},
 };
 
 void read_scale(const Json& root, const char* name, double low, double high, ProfileScale& out, Problems& problems)
@@ -183,6 +189,31 @@ const TraitRow* resolve_traits(const TacticsSettings& set, std::string_view name
     return set.row(set.default_row);
 }
 
+TraitRow personal_traits(const TacticsSettings& set, const TraitRow& row, const double* seniority,
+                         const OwnNumber& own)
+{
+    constexpr double none = std::numeric_limits<double>::quiet_NaN();
+    TraitRow out = row;
+    for (const NumberKey<TraitRow>& known : kTraits)
+    {
+        double value = row.*(known.at);
+        const double his = own ? own(known.name, none) : none;
+        const auto curve = set.seniority.find(std::string_view(known.name));
+        if (std::isfinite(his))
+            value = his;
+        else if (seniority && curve != set.seniority.end())
+            value *= curve->second.at(*seniority);
+        out.*(known.at) = std::clamp(value, known.low, known.high);
+    }
+    return out;
+}
+
+bool same_numbers(const TraitRow& one, const TraitRow& other)
+{
+    return std::all_of(std::begin(kTraits), std::end(kTraits),
+                       [&](const NumberKey<TraitRow>& known) { return one.*(known.at) == other.*(known.at); });
+}
+
 void read_tactics_section(const Json& root, TacticsSettings& out, Problems& problems)
 {
     if (const Json* const list = array_of(root, "traits", "npc-tactics", problems))
@@ -224,13 +255,23 @@ void read_tactics_section(const Json& root, TacticsSettings& out, Problems& prob
         problems.push_back("npc-tactics: default_row names no known row");
     if (const Json* const list = array_of(root, "managed", "npc-tactics", problems))
         read_tests(*list, out.managed, "managed", problems);
+    if (const Json* const object = object_of(root, "seniority", "npc-tactics", problems))
+        for (const auto& entry : json_members(*object))
+        {
+            const std::string name(entry.name.GetString(), entry.name.GetStringLength());
+            if (std::none_of(std::begin(kTraits), std::end(kTraits),
+                             [&](const NumberKey<TraitRow>& known) { return name == known.name; }))
+                problems.push_back("seniority: the trait table has no number " + name);
+            read_curve(*object, name.c_str(), false, out.seniority[name], "seniority", problems);
+        }
     read_scale(root, "aggression", -1, 1, out.aggression, problems);
     read_scale(root, "difficulty", 0, 1, out.difficulty, problems);
     if (const Json* const object = object_of(root, "command", "npc-tactics", problems))
     {
         read_numbers(*object, out.command, kCommand, "command", problems, {"comply_curve"});
         read_curve(*object, "comply_curve", false, out.command.comply_curve, "command", problems);
-        if (out.command.reaction_high < out.command.reaction_low || out.command.delay_high < out.command.delay_low)
+        if (out.command.reaction_high < out.command.reaction_low || out.command.delay_high < out.command.delay_low ||
+            out.command.prepared_high < out.command.prepared_low)
             problems.push_back("command: a high value is below its low value");
     }
 }

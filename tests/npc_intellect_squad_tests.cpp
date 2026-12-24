@@ -1536,6 +1536,136 @@ void script_tests()
 }
 
 // Who sends out a drone or a tick, and when, with the shipped rows.
+// The numbers of 1 man, and how his seniority moves them.
+void seniority_tests()
+{
+    const TacticsSettings& set = shipped().tactics;
+    const TraitRow row = trait("private");
+    check(same_numbers(personal_traits(set, row, nullptr, {}), row), "nobody knows his seniority: his row counts");
+    const double green = 0, veteran = 1;
+    check(personal_traits(set, row, &green, {}).command_skill < personal_traits(set, row, &veteran, {}).command_skill,
+          "seniority shifts the numbers of the row");
+
+    const auto with = [&](double composure, double surrender) {
+        return personal_traits(set, row, nullptr, [=](std::string_view name, double fallback) {
+            return name == "composure" ? composure : name == "surrender" ? surrender : fallback;
+        });
+    };
+    const TraitRow junior = with(0, 0.5), senior = with(0.7, 0);
+    check(junior.composure == 0 && senior.composure == 0.7, "a number of his own counts instead of the row's");
+    // The same load, once for a man who just came and once for one who has seen it all.
+    const MoraleContext around;
+    const auto broken = [&](const TraitRow& one) {
+        Random dice(11);
+        int count = 0;
+        for (int i = 0; i < 4000; ++i)
+        {
+            MoraleMind mind;
+            mind.begin(one, 0, 0);
+            count += mind.loss(shipped().morale, around, 0.4, 1, dice) == MoraleChange::breaking ? 1 : 0;
+        }
+        return count;
+    };
+    check(broken(junior) > broken(senior), "under the same load the junior breaks sooner");
+
+    const PlanTemplate* const gives_up = shipped().planning.plan("last_survivor_surrender");
+    check(gives_up && gives_up->pick_curves.count("surrender") != 0 &&
+              gives_up->pick_curves.at("surrender").at(senior.surrender) == 0 &&
+              gives_up->pick_curves.at("surrender").at(junior.surrender) > 0,
+          "the junior may give up where the senior never does");
+}
+
+// An opponent who cannot fight as he could. The kind is made up: nothing in the squad knows the names.
+void vulnerable_tests()
+{
+    const auto answered = [](std::vector<std::string> answers, bool known_enemy) {
+        Scene scene(6);
+        scene.fight();
+        scene.run(3);
+        Weakness weak;
+        weak.opponent = known_enemy ? kEnemy : kEnemy + 1;
+        weak.kind = "hiccups";
+        weak.strength = 1;
+        weak.until = scene.now + 6;
+        weak.answers = std::move(answers);
+        scene.core.vulnerable(scene.squad, weak, scene.world, scene.now);
+        scene.step(0.1);
+        std::set<std::string> out;
+        for (const Event& event : scene.events)
+            if (event.kind == "squad.exploits" && event.text("kind") == "hiccups")
+                out.insert(std::string(event.text("answer")));
+        return out;
+    };
+    check(answered({}, true).count("press") != 0, "a weakness of a kind nobody wrote down is used at once");
+    check(answered({"press"}, true) == std::set<std::string>{"press"}, "only the answers its row allows are given");
+    check(answered({"nothing we do"}, true).empty() && answered({}, false).empty(),
+          "without a fitting answer or a known opponent nothing is done");
+
+    Scene scene(4);
+    scene.fight();
+    scene.step(0.1);
+    const double before = fact(*scene.core.features(scene.squad), "opn");
+    Weakness weak;
+    weak.opponent = kEnemy;
+    weak.kind = "hiccups";
+    weak.strength = 1;
+    weak.until = scene.now + 6;
+    scene.picture.enemies[0].weak = {weak};
+    scene.picture.enemies[0].weak_known = true;
+    scene.step(0.1);
+    check(fact(*scene.core.features(scene.squad), "opn") > before, "it is an opening for the plans too");
+}
+
+// What there is to do can be a matter of the place.
+void act_tests()
+{
+    struct Hiding final : SquadWorld
+    {
+        bool place(const PlaceWish& wish, PlaceFound& out) override
+        {
+            out = PlaceFound{};
+            out.position = wish.from;
+            out.resource = "spot:" + std::to_string(wish.who);
+            out.travel = 1;
+            if (wish.place == "hiding_place")
+                out.verb = "search_gap";
+            return true;
+        }
+        std::vector<Sector> sectors(SquadId) override
+        {
+            return {};
+        }
+    };
+    Scene scene(4);
+    Hiding hiding;
+    scene.fight();
+    scene.picture.state = "search";
+    scene.step(0.1);
+    std::string error;
+    check(scene.core.force_plan(scene.squad, "clear_area", scene.now, error), "a squad can be told to clear an area");
+    bool acts = false;
+    for (int i = 0; i < 200 && !acts; ++i)
+    {
+        scene.now += 0.1;
+        scene.kernel.begin_tick(scene.now, -1, -1);
+        scene.core.look(scene.squad, scene.picture, hiding, scene.now);
+        scene.kernel.deliver(scene.now);
+        for (Handle who = 1; who <= 4; ++who)
+        {
+            Order order;
+            acts = acts || (scene.core.answer_of(who, scene.now, &order) != Answer::none &&
+                            order.verb == "search_gap" && order.has_position);
+        }
+    }
+    check(acts, "the order says what the place is for");
+
+    SquadGlueSettings glue;
+    Problems problems;
+    read_squad_glue(shipped_text(), shipped(), glue, problems);
+    check(glue.verbs["surrender"].kind == "surrender" && glue.verbs["surrender"].does.empty(),
+          "whoever carries out the order to surrender plays it, the squad does not disarm him first");
+}
+
 void deploy_tests()
 {
     SquadSettings settings;
@@ -1547,7 +1677,8 @@ void deploy_tests()
     std::set<std::string> rows;
     for (const DeployRow& row : glue.deploys)
         rows.insert(row.name);
-    check(rows.count("drone") && rows.count("tick"), "deploy: the shipped data lists drones and ticks");
+    check(rows.count("drone_recon") && rows.count("drone_attack") && rows.count("tick"),
+          "deploy: the shipped data lists drones and ticks");
 
     constexpr SquadId squad = 5;
     const DeployCore::Tuning tuning = [&](std::string_view key) { return settings.tactics.aggression.at(0, key, 0); };
@@ -1564,20 +1695,22 @@ void deploy_tests()
         men.push_back(man);
     }
     Handle who = kNoHandle;
+    // The enemy is lost out of sight and most of the squad can fight, so every row has its reason.
+    const Facts facts{{"inf", 0.0}, {"sta", 1.0}};
     DeployCore core;
     core.configure(glue.deploys);
-    check(!core.next(squad, men, tuning, 0, 1, 10, who), "deploy: nobody does it without a fight");
+    check(!core.next(squad, men, tuning, 0, 1, 10, who, &facts), "deploy: nobody does it without a fight");
     core.fight(squad, true, 10);
-    check(delay > 0 && !core.next(squad, men, tuning, delay, 1, 10 + delay / 2, who),
+    check(delay > 0 && !core.next(squad, men, tuning, delay, 1, 10 + delay / 2, who, &facts),
           "deploy: nor in its first seconds");
     double now = 10 + delay;
-    const DeployRow* row = core.next(squad, men, tuning, delay, 1, now, who);
+    const DeployRow* row = core.next(squad, men, tuning, delay, 1, now, who, &facts);
     check(row && who == 3, "deploy: the man nobody shoots at does it, never 1 whose hands are busy");
-    check(!core.next(squad, men, tuning, delay, 0, now, who), "deploy: a difficulty can turn it off");
+    check(!core.next(squad, men, tuning, delay, 0, now, who, &facts), "deploy: a difficulty can turn it off");
 
     // A refusal is no deployment: another man tries at once, the same man later.
     core.done(squad, *row, who, false, kNoHandle, now);
-    row = core.next(squad, men, tuning, delay, 1, now, who);
+    row = core.next(squad, men, tuning, delay, 1, now, who, &facts);
     check(row && who != kNoHandle && (row->name != glue.deploys.front().name || who == 2),
           "deploy: after a refusal it is not the same man again");
 
@@ -1594,7 +1727,7 @@ void deploy_tests()
         if (static_cast<int>(now * 4) % 480 == 479)
             flying.clear();
         longer.settle([&](Handle one) { return flying.count(one) != 0; }, [](SquadId) { return true; });
-        row = longer.next(squad, men, tuning, delay, 1, now, who);
+        row = longer.next(squad, men, tuning, delay, 1, now, who, &facts);
         if (!row)
             continue;
         ++sent[row->name];
@@ -1604,18 +1737,47 @@ void deploy_tests()
         longer.done(squad, *row, who, true, made, now);
         within = within && (row->live <= 0 || longer.live(squad, row->name) <= row->live);
     }
-    check(sent["drone"] >= 3 && sent["tick"] >= 3 && within, "deploy: both kinds are sent out, within their limits");
+    check(sent["drone_recon"] >= 3 && sent["drone_attack"] >= 3 && sent["tick"] >= 3 && within,
+          "deploy: all kinds are sent out, within their limits");
     check(sent["tick"] <= 1 + 600 * tuning("tick_rate") / 60, "deploy: no more often than the profile says");
+
+    // Only who has the ability sends it out, and only for what it is for.
+    const auto sent_by = [&](const Facts& now_known, std::string_view ability) {
+        std::set<std::string> kinds;
+        std::vector<DeployMan> able = men;
+        for (DeployMan& man : able)
+            man.can = [&, own = man.who](std::string_view one) { return own == 3 && one == ability; };
+        DeployCore some;
+        some.configure(glue.deploys);
+        some.fight(squad, true, 0);
+        for (double at = delay; at < delay + 300; at += 0.25)
+            if (const DeployRow* const next = some.next(squad, able, tuning, delay, 1, at, who, &now_known))
+            {
+                kinds.insert(who == 3 ? next->name : "somebody else");
+                some.done(squad, *next, who, true, kNoHandle, at);
+            }
+        return kinds;
+    };
+    const DeployRow& recon = *std::find_if(glue.deploys.begin(), glue.deploys.end(),
+                                           [](const DeployRow& one) { return one.name == "drone_recon"; });
+    check(sent_by(facts, recon.needs) == std::set<std::string>{recon.name},
+          "deploy: a man sends out what he has the ability for and nobody else does");
+    check(sent_by({{"inf", 1.0}, {"sta", 1.0}}, recon.needs).empty(),
+          "deploy: nobody looks for an enemy everybody knows");
+    check(sent_by(facts, "nothing").empty(), "deploy: without the ability nothing is sent out");
 
     for (DeployMan& man : men)
         man.distance = 10;
     core.fight(squad, false, now);
     core.fight(squad, true, now);
-    check(!core.next(squad, men, tuning, 0, 1, now + 100, who), "deploy: not with the enemy in arm's reach");
+    check(!core.next(squad, men, tuning, 0, 1, now + 100, who, &facts), "deploy: not with the enemy in arm's reach");
 }
 
 const npci_tests::Suite suite("squad", [] {
     deploy_tests();
+    seniority_tests();
+    vulnerable_tests();
+    act_tests();
     settings_tests();
     morale_tests();
     group_tests();

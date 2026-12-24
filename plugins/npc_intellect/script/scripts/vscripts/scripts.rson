@@ -2,4 +2,9 @@ When: "SERVER"
 Scripts:
 [
     sv_npc_intellect.gnut
+    sv_npc_intellect_soldier.gnut
+    sv_npc_intellect_remains.gnut
+    sv_npc_intellect_ordnance.gnut
+    sv_npc_intellect_outfit.gnut
+    sv_npc_intellect_stealth.gnut
 ]

@@ -50,6 +50,10 @@ struct Candidate
     bool may_attack = true;
     bool may_advance = true;
     std::string role; // what he does now
+    Facts person;     // what is known about him besides, such as the traits of his outfit. Ranked like the rest
+
+    // A number of his own, for the distances he fights at else that of his weapon.
+    double of_his_own(std::string_view name) const;
 };
 std::vector<Facts> rank_abilities(const std::vector<Candidate>& men);
 

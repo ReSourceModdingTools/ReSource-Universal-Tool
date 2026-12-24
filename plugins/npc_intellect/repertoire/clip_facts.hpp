@@ -1,0 +1,75 @@
+// What a loaded model says about its own clips, and the calls that put a clip on a soldier's body. The module that
+// holds the engine offers the calls as the service "clips"; the repertoire decides which clip and when. Engine-free.
+#pragma once
+
+#include <string>
+#include <vector>
+
+#include "../kernel/types.hpp"
+
+namespace npci
+{
+struct ClipEvent
+{
+    std::string name;
+    std::string options;
+    double at = 0; // seconds from the start
+};
+
+// 1 clip of a model. Everything is read from the model that is loaded, nothing from a list of the plugin.
+struct ClipFacts
+{
+    std::string name; // the way play_sequence takes it
+    bool readable = true;
+    std::string activity; // empty when the model binds none
+    double activity_weight = 0;
+    std::vector<std::string> modifiers; // of the activity, "!" in front of one that must not be there
+    double seconds = 0;
+    bool loop = false;
+    bool additive = false;   // added on top of a pose
+    bool moves_body = true;  // false: the bone weights of legs and spine are 0
+    bool has_movement = false;
+    Vec3 movement;   // of the root over the whole clip: x forward, y left, z up
+    double turn = 0; // degrees over the whole clip, left is positive
+    bool has_hip = false;
+    double hip_start = 0, hip_middle = 0, hip_end = 0; // height over the root
+    std::vector<ClipEvent> events;
+    std::vector<std::string> layers; // names of the clips it plays on top of itself
+};
+
+struct ClipPart
+{
+    Handle npc = kNoHandle;
+    std::string sequence;
+    double until_s = 0; // 0: to its end
+};
+
+// Service "clips".
+class ClipHands
+{
+  public:
+    // A name that is the same for every soldier with the same model. Empty when it cannot be read.
+    virtual std::string model_of(Handle npc) const = 0;
+    // Every clip of his model. False when the model cannot be read now.
+    virtual bool clip_facts(Handle npc, std::vector<ClipFacts>& out) const = 0;
+    // The clip his body plays under every layer. Empty when unknown.
+    virtual std::string current_clip(Handle npc) const = 0;
+    // The activity modifiers in force for him, such as those of his weapon.
+    virtual std::vector<std::string> modifiers(Handle npc) const = 0;
+    // How many more layers the engine can put on him now.
+    virtual int free_layers(Handle npc) const = 0;
+
+    // `seconds` includes both fades of `fade` seconds. The layer ends by itself.
+    virtual bool play_layer(Handle npc, const std::string& sequence, double weight, double seconds, double fade) = 0;
+    // Ends only the layer that still plays this clip.
+    virtual bool stop_layer(Handle npc, const std::string& sequence, double fade) = 0;
+    // `yaw` may be null: he keeps his own. `hold_death`: an event of the clip that would kill him does nothing.
+    virtual bool play_clip(const ClipPart& part, const double* yaw, bool hold_death, std::string& error) = 0;
+    // All parts start in the same tick around `at`.
+    virtual bool play_parts(const std::vector<ClipPart>& parts, const Vec3& at, double yaw, bool hold_death,
+                            std::string& error) = 0;
+
+  protected:
+    ~ClipHands() = default;
+};
+} // namespace npci

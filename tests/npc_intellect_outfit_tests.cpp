@@ -1,0 +1,359 @@
+// Tests of plugins/npc_intellect/outfit: chance gives a squad its roles, weapons and traits from outfit.json alone,
+// and what soldiers do for each other ends when they are gone or cannot act.
+#include "../plugins/npc_intellect/data/settings_json.hpp"
+#include "../plugins/npc_intellect/kernel/kernel.hpp"
+#include "../plugins/npc_intellect/kernel/registry.hpp"
+#include "../plugins/npc_intellect/outfit/outfit_script.hpp"
+#include "npc_intellect_tests.hpp"
+
+#include <algorithm>
+#include <cmath>
+#include <string>
+#include <string_view>
+#include <vector>
+
+using namespace npci;
+using npci_tests::check;
+
+namespace
+{
+constexpr SquadId kSquad = 5;
+constexpr Handle kGiver = 1;
+constexpr Handle kMate = 2;
+constexpr Handle kMachine = 3;
+constexpr Handle kEnemy = 4;
+
+OutfitSettings shipped(Problems& problems)
+{
+    std::string text;
+    read_file(npci_tests::profile_folder() / "outfit.json", text);
+    OutfitSettings settings;
+    read_outfit_settings(text, settings, problems);
+    return settings;
+}
+
+OutfitSettings shipped()
+{
+    Problems problems;
+    return shipped(problems);
+}
+
+bool everything(const std::string&)
+{
+    return true;
+}
+
+Recruit recruit(Handle who, double rank = 0, bool mechanical = false)
+{
+    Recruit one;
+    one.who = who;
+    one.squad = kSquad;
+    one.rank = rank;
+    one.facts = {{"mechanical", mechanical}, {"leader", false}};
+    return one;
+}
+
+Standing standing(Handle who, const Vec3& place, bool mechanical = false)
+{
+    Standing one;
+    one.who = who;
+    one.squad = kSquad;
+    one.team = 2;
+    one.place = place;
+    one.facts = {{"mechanical", mechanical}, {"disoriented", false}, {"stood_down", false}, {"downed", false}};
+    return one;
+}
+
+bool give(OutfitBook& book, Random& chance, Handle who, std::string_view role = {}, double rank = 0)
+{
+    Outfit outfit;
+    Appearance look;
+    return book.draw(recruit(who, rank), everything, chance, outfit, look, role);
+}
+
+double own(const Outfit& outfit, std::string_view name)
+{
+    for (const auto& [known, value] : outfit.traits)
+        if (known == name)
+            return value;
+    return -1;
+}
+
+void settings_tests()
+{
+    Problems problems;
+    const OutfitSettings settings = shipped(problems);
+    check(problems.empty() && !settings.roles.empty() && settings.interval > 0,
+          "outfit: the shipped outfit.json loads with 0 problems");
+    OutfitSettings kept = settings;
+    check(!read_outfit_settings("[", kept, problems) && !problems.empty() &&
+              kept.roles.size() == settings.roles.size(),
+          "outfit: a broken file is refused and changes nothing");
+}
+
+void draw_tests()
+{
+    const OutfitSettings settings = shipped();
+    const auto squad = [&](std::uint64_t key) {
+        Kernel kernel;
+        OutfitBook book;
+        book.configure(settings);
+        std::string all;
+        for (Handle who = 1; who <= 12; ++who)
+        {
+            Outfit outfit;
+            Appearance look;
+            if (!book.draw(recruit(who), everything, kernel.stream("outfit", key + who), outfit, look))
+                all += "none";
+            all += outfit.role + "/" + outfit.weapon + "/" + std::to_string(outfit.seniority) + ";";
+        }
+        return all;
+    };
+    const std::string first = squad(0);
+    check(first == squad(0), "outfit: the same seed gives the same outfits");
+    check(first != squad(1000), "outfit: another soldier gets another outfit");
+
+    Kernel kernel;
+    OutfitBook book;
+    book.configure(settings);
+    const auto missing = [&](const std::string& weapon) {
+        for (const RoleRow& row : settings.roles)
+            if (row.id == "lmg")
+                for (const auto& entry : row.weapons)
+                    if (std::find(entry.begin(), entry.end(), weapon) != entry.end())
+                        return false;
+        return true;
+    };
+    bool found = false;
+    for (Handle who = 1; who <= 60; ++who)
+    {
+        Outfit outfit;
+        Appearance look;
+        book.draw(recruit(who), missing, kernel.stream("outfit", who), outfit, look);
+        found = found || outfit.role == "lmg";
+    }
+    check(!found, "outfit: nobody gets a role whose weapons the level has not loaded");
+
+    Outfit outfit;
+    Appearance look;
+    check(!book.draw(recruit(100, 0, true), everything, kernel.stream("outfit", 100), outfit, look) &&
+              book.decided(100) && !book.of(100, outfit),
+          "outfit: a machine has no role and is not asked again");
+    check(book.draw(recruit(101, 3), everything, kernel.stream("outfit", 101), outfit, look) &&
+              outfit.role == "captain" && outfit.weapon.empty(),
+          "outfit: a captain keeps his weapon");
+    check(book.draw(recruit(102), everything, kernel.stream("outfit", 102), outfit, look, "sniper") &&
+              outfit.role == "sniper" && !outfit.weapon.empty(),
+          "outfit: a role can be asked for");
+    check(!book.draw(recruit(103), everything, kernel.stream("outfit", 103), outfit, look, "no_such_role"),
+          "outfit: a role nobody wrote is refused");
+    book.keeps_weapon(102);
+    check(book.of(102, outfit) && outfit.weapon.empty(), "outfit: whoever could not get the weapon has his own");
+    book.forget(102);
+    check(!book.decided(102), "outfit: who is gone is forgotten");
+}
+
+void trait_tests()
+{
+    const TraitCurve line{{{0, 0}, {0.5, 1}, {1, 3}}, 0, 0, 3};
+    check(curve_at(line, 0.25) == 0.5 && curve_at(line, 0.75) == 2 && curve_at(line, -1) == 0 &&
+              curve_at(line, 2) == 3,
+          "outfit: a trait follows its points and stays level beyond them");
+
+    // The same soldiers as recruits and as veterans.
+    OutfitSettings settings = shipped();
+    const auto average = [&](double seniority, std::string_view trait, bool& inside) {
+        settings.seniority = {seniority, 0};
+        for (RoleRow& row : settings.roles)
+            row.seniority.reset();
+        Kernel kernel;
+        OutfitBook book;
+        book.configure(settings);
+        const TraitCurve& curve = settings.traits.find(trait)->second;
+        double sum = 0;
+        constexpr int kMen = 200;
+        for (Handle who = 1; who <= kMen; ++who)
+        {
+            Outfit outfit;
+            Appearance look;
+            book.draw(recruit(who), everything, kernel.stream("outfit", who), outfit, look, "rifleman");
+            const double value = own(outfit, trait);
+            sum += value;
+            inside = inside && value >= curve.least && value <= curve.most &&
+                     std::abs(value - std::clamp(curve_at(curve, seniority), curve.least, curve.most)) <=
+                         curve.margin + 1e-9;
+        }
+        return sum / kMen;
+    };
+    bool inside = true;
+    check(average(0.1, "panic_resistance", inside) < average(0.8, "panic_resistance", inside),
+          "outfit: a recruit panics sooner than a veteran");
+    check(average(0.1, "surrender", inside) > average(0.8, "surrender", inside),
+          "outfit: a recruit gives up sooner than a veteran");
+    check(inside, "outfit: the difference between men stays inside its margin and limits");
+}
+
+void aura_tests()
+{
+    // Names no code knows.
+    OutfitSettings settings = shipped();
+    RoleRow role;
+    role.id = "piper";
+    role.share = 1;
+    role.rank_low = -10;
+    role.rank_high = 10;
+    role.abilities["whistle"] = 2.5;
+    Aura aura;
+    aura.gift = {"cheer", 0.5, GiftHow::add};
+    aura.radius = 500;
+    aura.while_ = {{"stood_down", false}};
+    role.auras.push_back(aura);
+    aura.gift = {"cheer", 0.4, GiftHow::add};
+    role.auras.push_back(aura);
+    settings.roles.push_back(role);
+    settings.traits["cheer"] = {{{0, 0.25}}, 0, 0, 1};
+
+    Kernel kernel;
+    Random& chance = kernel.stream("test");
+    OutfitBook book;
+    book.configure(settings);
+    give(book, chance, kGiver, "piper");
+    give(book, chance, kMate, "rifleman");
+    const double* const whistle = book.ability(kGiver, "whistle");
+    check(whistle && *whistle == 2.5 && !book.ability(kMate, "whistle"),
+          "outfit: an ability is what a row says, for that role only");
+
+    Standing giver = standing(kGiver, {});
+    Standing mate = standing(kMate, {300, 0, 0});
+    const auto cheer = [&](const std::vector<Standing>& all, double now) {
+        book.pass(all, now);
+        return book.trait(kMate, "cheer", 0);
+    };
+    check(cheer({giver, mate}, 1) == 0.75, "outfit: the strongest aura of a kind counts, once");
+    check(book.trait(kGiver, "cheer", 0) == 0.25, "outfit: a giver has nothing of it unless the row says so");
+    check(cheer({mate}, 2) == 0.25, "outfit: a dead giver gives nothing");
+    mate.place = {600, 0, 0};
+    check(cheer({giver, mate}, 3) == 0.25, "outfit: out of the radius there is nothing");
+    mate.place = {300, 0, 0};
+    mate.team = 3;
+    check(cheer({giver, mate}, 4) == 0.25, "outfit: the other side gets nothing");
+    mate.team = 2;
+    giver.facts["stood_down"] = true;
+    check(cheer({giver, mate}, 5) == 0.25, "outfit: a giver who gave up gives nothing");
+}
+
+void shipped_role_tests()
+{
+    Kernel kernel;
+    Random& chance = kernel.stream("test");
+    OutfitBook book;
+    const OutfitSettings settings = shipped();
+    book.configure(settings);
+    give(book, chance, kGiver, "comms");
+    give(book, chance, kMate, "rifleman");
+    Standing giver = standing(kGiver, {});
+    book.pass({giver, standing(kMate, {100, 0, 0}), standing(kMachine, {100, 0, 0}, true)}, 1);
+    check(book.trait(kMachine, "hack_resistance", 0) == 1 && book.trait(kMate, "hack_resistance", 0) < 1 &&
+              book.trait(kMate, "hack_resistance", 0) > 0,
+          "outfit: next to a comms man a machine cannot be hacked, a man only less easily");
+    giver.facts["disoriented"] = true;
+    book.pass({giver, standing(kMachine, {100, 0, 0}, true)}, 2);
+    check(book.trait(kMachine, "hack_resistance", 0) == 0, "outfit: a disoriented comms man protects nobody");
+    check(book.ability(kGiver, "drone_recon") && !book.ability(kMate, "drone_recon"),
+          "outfit: only the comms man sends out drones");
+
+    book.clear();
+    give(book, chance, kGiver, "medic");
+    give(book, chance, kMate, "rifleman");
+    book.pass({standing(kGiver, {}), standing(kMate, {100, 0, 0})}, 3);
+    check(book.trait(kMate, settings.heal_trait, 0) > 0 && book.trait(kMate, settings.health_trait, 0) > 0,
+          "outfit: a medic heals those around him and lets them take more");
+}
+
+void effect_tests()
+{
+    OutfitSettings settings = shipped();
+    const auto stim = std::find_if(settings.effects.begin(), settings.effects.end(),
+                                   [](const EffectRow& row) { return row.id == "stim"; });
+    check(stim != settings.effects.end(), "outfit: the shipped file has a stim");
+    if (stim == settings.effects.end())
+        return;
+    const EffectRow row = *stim;
+    Kernel kernel;
+    Random& chance = kernel.stream("test");
+    OutfitBook book;
+    book.configure(settings);
+    give(book, chance, kGiver, "medic");
+    give(book, chance, kMate, "rifleman");
+    give(book, chance, kEnemy, "rifleman");
+    Standing medic = standing(kGiver, {});
+    Standing hurt = standing(kMate, {100, 0, 0});
+    Standing enemy = standing(kEnemy, {50, 0, 0});
+    enemy.team = 3;
+    enemy.health_share = 0.1;
+    check(book.pass({medic, hurt, enemy}, 10).empty(), "outfit: nobody healthy and no enemy gets a stim");
+    hurt.health_share = row.health_below / 2;
+    const std::vector<Started> started = book.pass({medic, hurt, enemy}, 11);
+    check(started.size() == 1 && started[0].by == kGiver && started[0].who == kMate &&
+              started[0].event == row.event && started[0].seconds == row.seconds,
+          "outfit: the one who is hurt gets a stim");
+    check(book.trait(kMate, "footing", 0) == 1, "outfit: a stim keeps him on his feet");
+    book.pass({medic, hurt}, 11 + row.seconds - 0.1);
+    check(book.trait(kMate, "footing", 0) == 1, "outfit: a stim lasts as long as its row says");
+    const double wait = std::max(row.pause, row.patient_pause);
+    double again = 0;
+    for (double now = 11 + row.seconds; now < 11 + wait + 1 && again == 0; now += 0.5)
+        if (!book.pass({medic, hurt}, now).empty())
+            again = now;
+        else if (now < 11 + row.seconds + 0.1)
+            check(book.trait(kMate, "footing", 0) < 1, "outfit: then he is as he was");
+    check(again >= 11 + wait, "outfit: the same man waits for his next stim");
+}
+
+void script_tests()
+{
+    Kernel kernel;
+    Random& chance = kernel.stream("test");
+    OutfitBook book;
+    book.configure(shipped());
+    Registry registry;
+    Problems problems;
+    register_outfit(
+        registry, book,
+        [&](Handle soldier, const std::string& role, std::string& error) {
+            if (give(book, chance, soldier, role))
+                return true;
+            error = "no such role";
+            return false;
+        },
+        &problems);
+    check(problems.empty(), "outfit: the registry takes every entry");
+    const auto soldier = [] { return Value::object().set("soldier", Value::ent(kGiver)); };
+    std::string error;
+    Value out;
+    check(registry.call("outfit.assign", soldier().set("role", Value::str("medic")), out, error),
+          "outfit: script gives a role");
+    check(!registry.call("outfit.assign", soldier().set("role", Value::str("no_such_role")), out, error) &&
+              !error.empty(),
+          "outfit: script gets a reason for a role nobody wrote");
+    registry.call("outfit.assign", soldier().set("role", Value::str("medic")), out, error);
+    check(registry.call("outfit.of", soldier(), out, error) && out.text_or("role", "") == "medic",
+          "outfit: script reads the role");
+    check(registry.call("outfit.can", soldier().set("ability", Value::str("stim")), out, error) &&
+              out == Value::flag(true),
+          "outfit: script reads an ability");
+    check(registry.call("outfit.trait", soldier().set("name", Value::str("mobility")), out, error) &&
+              out.kind == Value::Kind::number,
+          "outfit: script reads a trait");
+}
+
+const npci_tests::Suite suite("outfit", [] {
+    settings_tests();
+    draw_tests();
+    trait_tests();
+    aura_tests();
+    shipped_role_tests();
+    effect_tests();
+    script_tests();
+});
+} // namespace

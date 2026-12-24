@@ -11,6 +11,7 @@
 #include <string>
 #include <vector>
 
+#include "../../../foundation/ai_spatial/clip_places.hpp"
 #include "../../../foundation/ai_spatial/danger.hpp"
 #include "../../../foundation/ai_spatial/routes.hpp"
 #include "../../../foundation/ai_spatial/terrain.hpp"
@@ -24,6 +25,9 @@ struct Walker
     Handle who = kNoHandle;
     Vec3 position;
     float speed = 0;
+    // What a second on a zipline costs him: 1 as much as a second on foot, more to avoid lines, less to like them. 0:
+    // he takes none. Whoever sets it gets routes with legs that end in LegEnd::ride.
+    float rides = 0;
 };
 
 enum class ClaimKind : std::uint8_t
@@ -60,6 +64,7 @@ struct RouteWish
     std::vector<spatial::TimeCost> costs; // doors, lanes and claims of others
     float caution = 1;                    // 0 straight, 1 normal, 2 never in the open when it can be helped
     bool cover_stops = true;
+    bool ride = true; // false: no way that needs a zipline, whatever Walker::rides says
 };
 
 struct ThrowWish
@@ -70,6 +75,9 @@ struct ThrowWish
     float tolerance = 0;         // how far from the target it may burst, 0: the projectile's own reach
     std::string projectile;      // a row of world.json
     std::vector<spatial::Friend> friends; // the thrower too, everybody at their place when it bursts
+    // The hand of a game NPC: 1 launch per point, and off a wall when that arc is blocked. Then Throw::aim is the point
+    // to give to the game.
+    bool toss = false;
 };
 
 // A place where 2 sides meet: the last ground of ours and the ground beyond it, which is theirs.
@@ -195,6 +203,26 @@ class WorldApi
     virtual const spatial::TerrainGraph& terrain(const Vec3& centre, float radius) = 0;
     virtual std::vector<Vec3> dead_ground(const Walker& walker, const std::vector<Threat>& threats,
                                           float max_seconds) = 0;
+    // Whether he can still get away: a way no threat sees and no danger lies on, as far as world.json "cornered" asks.
+    // He is cornered when nothing is found and the answer is not `open`. Without threats, or off the mesh, `open` is
+    // set: nobody can tell.
+    virtual spatial::WayOut way_out(const Walker& walker, int team, const std::vector<Threat>& threats) = 0;
+
+    // Reachable ground under open air, between 2 distances of a place, for whatever comes down from above. The best
+    // first: a short walk to that place, out of sight of `unseen_by`. `room` is half the width of what comes down.
+    virtual std::vector<spatial::DropPlace> drop_places(const Vec3& around, float nearest, float farthest,
+                                                        const std::vector<Threat>& unseen_by, float sky, float room,
+                                                        std::size_t wanted) = 0;
+    // Where a clip fits that needs something around him: `kind` is a row of world.json "clip_places". Within a distance
+    // of `around`, the soonest first. Empty with an unknown kind too, clip_place_kind tells.
+    virtual std::vector<spatial::ClipPlace> clip_places(const Walker& walker, const std::string& kind,
+                                                        const Vec3& around, float within,
+                                                        const std::vector<Vec3>& taken, std::size_t wanted) = 0;
+    // The same for 1 place and the way he faces there: is there room for the roll, is this a corner.
+    virtual bool clip_fits(const std::string& kind, const Vec3& feet, float yaw) = 0;
+    virtual bool clip_place_kind(const std::string& kind) const = 0;
+    // Every zipline a person on foot can take now, 1 for each way it can be ridden.
+    virtual std::vector<spatial::Ride> ziplines() const = 0;
 
     virtual spatial::Throw throw_arc(const ThrowWish& wish) = 0;
     // Null when world.json has no such row.
@@ -206,6 +234,11 @@ class WorldApi
     virtual std::string grenade_of(Handle) const
     {
         return {};
+    }
+    // Whether world.grenade_thrown comes when somebody throws this weapon.
+    virtual bool reports_throw(const std::string& /*weapon*/) const
+    {
+        return false;
     }
     virtual std::string grenade_at(const std::string& /*danger*/) const
     {

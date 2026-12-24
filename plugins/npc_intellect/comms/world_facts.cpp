@@ -4,12 +4,57 @@
 
 namespace npci
 {
+namespace
+{
+bool read_who(const Json& row, const char* name, JamRow::Who& out)
+{
+    std::string word;
+    if (!text(row, name, word) || word == "source")
+        return true;
+    if (word == "subject")
+        out = JamRow::Who::subject;
+    else if (word == "nobody")
+        out = JamRow::Who::nobody;
+    else
+        return false;
+    return true;
+}
+
+void read_jams(const Json& list, std::vector<JamRow>& out, Problems& problems)
+{
+    std::size_t number = 0;
+    for (const Json& row : list.GetArray())
+    {
+        const std::string where = "radio jams " + std::to_string(number++);
+        report_unknown_keys(row, {"event", "when", "at", "by", "radius", "seconds", "seconds_from", "resist"}, where,
+                            problems);
+        JamRow entry;
+        if (!text(row, "event", entry.event) || entry.event.empty())
+            problems.push_back(where + ": event is missing");
+        read_claims(row, "when", entry.when, where, problems);
+        std::string at;
+        text(row, "at", at);
+        entry.at_position = at == "position";
+        if (!entry.at_position && (!read_who(row, "at", entry.at) || entry.at == JamRow::Who::nobody))
+            problems.push_back(where + ": at is not position, source or subject");
+        if (!read_who(row, "by", entry.by))
+            problems.push_back(where + ": by is not source, subject or nobody");
+        text(row, "seconds_from", entry.seconds_from);
+        if (std::string trait; text(row, "resist", trait))
+            entry.resist = trait;
+        read_number(row, "radius", 0, entry.at_position, entry.radius, where, problems);
+        read_number(row, "seconds", 0, entry.seconds_from.empty(), entry.seconds, where, problems);
+        out.push_back(std::move(entry));
+    }
+}
+} // namespace
+
 bool read_comms_world(const Json& document, CommsWorldSettings& out, Problems& problems)
 {
     const std::size_t before = problems.size();
     report_unknown_keys(document,
                         {"enabled", "catalog", "mechanical_speaks", "timing", "world", "facts", "opponent_facts",
-                         "scene", "radio",
+                         "scene", "radio", "banter",
                          "engine_dialogue", "types", "listens", "legibility", "taps", "voice_bank"},
                         "comms.json", problems);
     CommsWorldSettings settings;
@@ -52,13 +97,37 @@ bool read_comms_world(const Json& document, CommsWorldSettings& out, Problems& p
         problems.push_back("scene is missing or not an object");
     if (const Json* const part = member(document, "radio"); part && part->IsObject())
     {
-        report_unknown_keys(*part, {"leaders_carry", "suffix", "object_key"}, "radio", problems);
+        report_unknown_keys(*part, {"leaders_carry", "suffix", "object_key", "jams", "jam_resist"}, "radio", problems);
         flag(*part, "leaders_carry", settings.leaders_carry);
         text(*part, "suffix", settings.radio_suffix);
         text(*part, "object_key", settings.object_key);
+        text(*part, "jam_resist", settings.jam_resist);
+        if (const Json* const jams = member(*part, "jams"); jams && jams->IsArray())
+            read_jams(*jams, settings.jams, problems);
+        else if (jams)
+            problems.push_back("radio: jams is not a list");
     }
     else
         problems.push_back("radio is missing or not an object");
+    // Without the section nobody talks to pass the time.
+    if (const Json* const part = member(document, "banter"); part && part->IsObject())
+    {
+        const std::string where = "banter";
+        BanterSettings& banter = settings.banter;
+        report_unknown_keys(*part,
+                            {"look", "distance", "radio_distance", "radio_chance", "pause", "lines", "turn", "starts"},
+                            where, problems);
+        read_number(*part, "look", 0, true, banter.look, where, problems);
+        read_number(*part, "distance", 0, true, banter.distance, where, problems);
+        read_number(*part, "radio_distance", 0, false, banter.radio_distance, where, problems);
+        read_number(*part, "radio_chance", 0, false, banter.radio_chance, where, problems);
+        read_span(*part, "pause", true, banter.pause, where, problems);
+        read_span(*part, "lines", true, banter.lines, where, problems);
+        read_span(*part, "turn", true, banter.turn, where, problems);
+        read_claims(*part, "starts", banter.starts, where, problems);
+    }
+    else if (part)
+        problems.push_back("banter is not an object");
     if (const Json* const part = member(document, "engine_dialogue"); part && part->IsObject())
         for (auto at = part->MemberBegin(); at != part->MemberEnd(); ++at)
         {

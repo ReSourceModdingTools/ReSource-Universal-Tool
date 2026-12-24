@@ -1,0 +1,370 @@
+// The outfits in the game: looks at every soldier once he has a squad, gives him what outfit.json draws for him and
+// keeps what soldiers do for each other going.
+#include <algorithm>
+#include <cmath>
+#include <map>
+#include <optional>
+#include <set>
+#include <string>
+#include <utility>
+#include <vector>
+
+#include "../actuation/actuation_api.hpp"
+#include "../core/module.hpp"
+#include "../knowledge/knowledge_api.hpp"
+#include "../plugin.hpp"
+#include "../script_bridge/script_bridge_api.hpp"
+#include "../squad/squad_api.hpp"
+#include "outfit_script.hpp"
+
+namespace npci
+{
+namespace
+{
+constexpr const char* kFile = "outfit.json";
+// Rows of script-bridge.json.
+constexpr const char* kModelTask = "outfit.model";
+constexpr const char* kBodygroupTask = "outfit.bodygroup";
+constexpr const char* kSkinTask = "outfit.skin";
+constexpr const char* kTopHealthTask = "outfit.top_health";
+
+class OutfitModule final : public Module, public Outfits
+{
+  public:
+    bool load(Host& host) override
+    {
+        host_ = &host;
+        if (!host.entities() || !host.ticks() || !host.decisions())
+        {
+            plugin::warn("outfit: this game build gives no entity handles, no server tick or no decisions");
+            return false;
+        }
+        Problems problems;
+        register_outfit(
+            host.registry(), book_,
+            [this](Handle soldier, const std::string& role, std::string& error) {
+                return assign(soldier, role, error);
+            },
+            &problems);
+        for (const std::string& problem : problems)
+            plugin::warn("outfit: script cannot use %s", problem.c_str());
+        host.provide("outfit", static_cast<Outfits*>(this));
+        return true;
+    }
+
+    void configure(Host& host) override
+    {
+        std::string text;
+        bool changed = false;
+        if (!host.data(kFile, text, changed) || !changed)
+            return;
+        OutfitSettings next;
+        Problems problems;
+        const bool good = read_outfit_settings(text, next, problems);
+        for (const std::string& problem : problems)
+            plugin::warn("%s: %s", kFile, problem.c_str());
+        if (good)
+            book_.configure(next);
+        else
+            plugin::warn("%s cannot be used%s", kFile, book_.ready() ? ". The previous settings stay" : "");
+    }
+
+    void level_start(Host&) override
+    {
+        book_.clear();
+        handles_.clear();
+        waiting_.clear();
+        health_.clear();
+        told_.clear();
+        looked_.reset();
+    }
+
+    void removed(void* npc) override
+    {
+        const auto known = handles_.find(npc);
+        if (known == handles_.end())
+            return;
+        book_.forget(known->second);
+        waiting_.erase(known->second);
+        health_.erase(known->second);
+        handles_.erase(known);
+    }
+
+    void decision(Host&, void* npc, const Snapshot& snapshot) override
+    {
+        if (!npc || snapshot.handle == kNoHandle || !book_.ready())
+            return;
+        Handle& handle = handles_[npc];
+        if (handle != snapshot.handle)
+        {
+            book_.forget(handle);
+            health_.erase(handle);
+            handle = snapshot.handle;
+        }
+        if (!book_.decided(handle))
+            waiting_.insert(handle);
+    }
+
+    void tick(Host& host, double now) override
+    {
+        if (!book_.ready())
+            return;
+        hands_ = service_of<Actuation>(host, "actuation");
+        squads_ = service_of<SquadService>(host, "squad");
+        script_ = service_of<ScriptBridge>(host, "script_bridge");
+        if (!hands_ || !squads_)
+            return;
+        // Weapons and models change here and not in the middle of a decision.
+        for (const Handle who : std::exchange(waiting_, {}))
+            dress(who, {}, nullptr);
+        if (looked_ && now < *looked_ + book_.settings().interval)
+            return;
+        const double passed = looked_ ? now - *looked_ : 0;
+        looked_ = now;
+        care(host, now, passed);
+    }
+
+    bool of(Handle npc, Outfit& out) const override
+    {
+        return book_.of(npc, out);
+    }
+    double trait(Handle npc, std::string_view name, double fallback) const override
+    {
+        return book_.trait(npc, name, fallback);
+    }
+    bool can(Handle npc, std::string_view name) const override
+    {
+        return book_.ability(npc, name) != nullptr;
+    }
+    double ability(Handle npc, std::string_view name, double fallback) const override
+    {
+        const double* const value = book_.ability(npc, name);
+        return value ? *value : fallback;
+    }
+
+  private:
+    struct Health
+    {
+        int own = 0;   // his top health without what others give
+        int given = 0; // the one set here
+        double due = 0; // healed, but not a whole point yet
+    };
+
+    void once(const std::string& line)
+    {
+        if (told_.insert(line).second)
+            plugin::warn("outfit: %s", line.c_str());
+    }
+
+    bool assign(Handle who, const std::string& role, std::string& error)
+    {
+        const auto& roles = book_.settings().roles;
+        if (std::none_of(roles.begin(), roles.end(), [&](const RoleRow& row) { return row.id == role; }))
+            error = "outfit.json has no role " + role;
+        else if (!hands_ || !squads_)
+            error = "the soldiers cannot be reached yet";
+        else
+            return dress(who, role, &error);
+        return false;
+    }
+
+    // Without a role: his first look, by chance. False: not now, or never.
+    bool dress(Handle who, const std::string& role, std::string* error)
+    {
+        MemberView view;
+        BodyFacts body;
+        // Whoever a script moves is somebody already. He is looked at again at his next decision.
+        if (!host_->npc(who) || !hands_->manages(who) || !squads_->member(who, view) || !hands_->body(who, body) ||
+            !body.alive || body.scripted || hands_->stood_down(who))
+        {
+            if (error)
+                *error = "he is no soldier with a squad and a weapon who is free now";
+            return false;
+        }
+        Recruit recruit;
+        recruit.who = who;
+        recruit.squad = view.squad;
+        recruit.rank = view.traits.rank;
+        recruit.facts = facts_of(who, view);
+        Outfit outfit;
+        Appearance look;
+        const auto loaded = [this](const std::string& weapon) {
+            WeaponFacts facts;
+            const bool there = hands_->weapon_named(weapon, facts);
+            if (!there)
+                once("this level has not loaded " + weapon + ", it is left out");
+            return there;
+        };
+        if (!book_.draw(recruit, loaded, host_->kernel().stream("outfit", who), outfit, look, role))
+        {
+            if (error)
+                *error = "this level has not loaded a weapon of that role";
+            return false;
+        }
+        std::string reason;
+        if (!outfit.weapon.empty() && !hands_->give_weapon(who, outfit.weapon, reason))
+        {
+            once("nobody gets " + outfit.weapon + ": " + reason);
+            book_.keeps_weapon(who);
+            outfit.weapon.clear();
+        }
+        wear(who, look);
+        Event said;
+        said.kind = "outfit.assigned";
+        said.time = host_->time();
+        said.source = who;
+        said.squad = view.squad;
+        said.at(body.origin);
+        said.set("role", std::string_view(outfit.role)).set("weapon", std::string_view(outfit.weapon));
+        said.set("label", std::string_view(outfit.label)).set("seniority", outfit.seniority);
+        host_->kernel().publish(std::move(said));
+        return true;
+    }
+
+    SoldierFacts facts_of(Handle who, const MemberView& view) const
+    {
+        SoldierFacts facts;
+        facts["mechanical"] = view.traits.mechanical;
+        facts["leader"] = view.leader;
+        facts["stood_down"] = hands_->stood_down(who);
+        facts["downed"] = hands_->downed(who);
+        const Knowledge* const knowledge = service_of<Knowledge>(*host_, "knowledge");
+        double until = 0, strength = 0;
+        facts["disoriented"] = knowledge && knowledge->disoriented(who, until, strength);
+        return facts;
+    }
+
+    // True when the script did it. A model without the part is no error.
+    bool run(const char* task, const Event& facts)
+    {
+        if (!script_)
+            return false;
+        if (!script_->can_run(task))
+        {
+            if (script_->ready())
+                once(std::string("no loaded script can do the task ") + task);
+            return false;
+        }
+        ScriptValue result;
+        std::string used;
+        return script_->run(task, facts, &result, &used) == ScriptStatus::done && result.number != 0;
+    }
+
+    void wear(Handle who, const Appearance& look)
+    {
+        Event facts;
+        facts.source = who;
+        facts.time = host_->time();
+        for (const auto& [from, to] : look.swap)
+        {
+            facts.set("from", std::string_view(from)).set("to", std::string_view(to));
+            if (run(kModelTask, facts))
+                break;
+        }
+        for (const auto& [group, choice] : look.bodygroups)
+        {
+            facts.set("group", std::string_view(group)).set("choice", choice);
+            run(kBodygroupTask, facts);
+        }
+        if (look.skin)
+        {
+            facts.set("skin", static_cast<double>(*look.skin));
+            run(kSkinTask, facts);
+        }
+    }
+
+    void care(Host& host, double now, double passed)
+    {
+        std::vector<Standing> all;
+        std::map<Handle, BodyFacts> bodies;
+        for (const auto& [npc, who] : handles_)
+        {
+            BodyFacts body;
+            if (!host.npc(who) || !hands_->body(who, body) || !body.alive)
+                continue;
+            Standing one;
+            one.who = who;
+            one.team = body.team;
+            one.place = body.origin;
+            one.health_share = body.max_health > 0 ? static_cast<double>(body.health) / body.max_health : 1;
+            if (MemberView view; squads_->member(who, view))
+            {
+                one.squad = view.squad;
+                one.facts = facts_of(who, view);
+            }
+            bodies.emplace(who, body);
+            all.push_back(std::move(one));
+        }
+        for (const Started& effect : book_.pass(all, now))
+        {
+            if (effect.event.empty())
+                continue;
+            Event said;
+            said.kind = effect.event;
+            said.time = now;
+            said.source = effect.by;
+            said.subject = effect.who;
+            said.squad = effect.squad;
+            said.at(effect.place).set("effect", std::string_view(effect.effect)).set("seconds", effect.seconds);
+            host.kernel().publish(std::move(said));
+        }
+        for (const auto& [who, body] : bodies)
+            mend(who, body, passed);
+    }
+
+    void mend(Handle who, const BodyFacts& body, double passed)
+    {
+        const OutfitSettings& settings = book_.settings();
+        const double boost = settings.health_trait.empty() ? 0 : book_.trait(who, settings.health_trait, 0);
+        const double rate = settings.heal_trait.empty() ? 0 : book_.trait(who, settings.heal_trait, 0);
+        auto known = health_.find(who);
+        if (known == health_.end() && boost == 0 && rate == 0)
+            return;
+        if (known == health_.end())
+            known = health_.emplace(who, Health{body.max_health, body.max_health, 0}).first;
+        Health& health = known->second;
+        // Somebody else set another one: that is his own now.
+        if (body.max_health != health.given)
+            health.own = health.given = body.max_health;
+        const int top = static_cast<int>(std::lround(health.own * (1 + boost)));
+        if (top != health.given && top > 0)
+        {
+            Event facts;
+            facts.source = who;
+            facts.time = host_->time();
+            facts.set("health", static_cast<double>(top));
+            if (run(kTopHealthTask, facts))
+                health.given = top;
+        }
+        if (rate > 0 && body.health < health.given && !hands_->downed(who))
+        {
+            health.due += rate * passed;
+            // The game keeps health in whole points.
+            if (const double whole = std::floor(health.due); whole >= 1 && hands_->heal(who, whole))
+                health.due -= whole;
+        }
+        else
+            health.due = 0;
+        if (boost == 0 && rate == 0 && health.given == health.own)
+            health_.erase(known);
+    }
+
+    Host* host_ = nullptr;
+    Actuation* hands_ = nullptr;
+    SquadService* squads_ = nullptr;
+    ScriptBridge* script_ = nullptr;
+    OutfitBook book_;
+    std::map<void*, Handle> handles_;
+    std::set<Handle> waiting_;
+    std::map<Handle, Health> health_;
+    std::set<std::string> told_;
+    std::optional<double> looked_;
+};
+} // namespace
+
+Module* outfit_module()
+{
+    static OutfitModule module;
+    return &module;
+}
+} // namespace npci

@@ -26,7 +26,7 @@ void DeployCore::fight(SquadId squad, bool on, double now)
 }
 
 const DeployRow* DeployCore::next(SquadId squad, const std::vector<DeployMan>& men, const Tuning& tuning, double delay,
-                                  double scale, double now, Handle& who) const
+                                  double scale, double now, Handle& who, const Facts* facts) const
 {
     const auto found = units_.find(squad);
     if (found == units_.end() || found->second.since < 0 || now - found->second.since < delay)
@@ -50,6 +50,8 @@ const DeployRow* DeployCore::next(SquadId squad, const std::vector<DeployMan>& m
 
     for (const auto& [last, row] : order)
     {
+        if (!row->when.empty() && (!facts || !passes(row->when, *facts)))
+            continue;
         const auto asked = unit.asked.find(row->name);
         const DeployMan* best = nullptr;
         std::tuple<bool, double, double> best_cost;
@@ -57,13 +59,16 @@ const DeployRow* DeployCore::next(SquadId squad, const std::vector<DeployMan>& m
         {
             if (!man.free || man.distance < row->closest || (row->farthest > 0 && man.distance > row->farthest))
                 continue;
+            if (!row->needs.empty() && man.can && !man.can(row->needs))
+                continue;
             double before = -1;
             if (asked != unit.asked.end())
                 if (const auto at = asked->second.find(man.who); at != asked->second.end())
                     before = at->second;
             if (before >= 0 && now - before < row->again)
                 continue;
-            // Both hands are busy meanwhile: the man nobody shoots at, then the best covered, then the 1 whose turn it is.
+            // Both hands are busy meanwhile: the man nobody shoots at, then the best covered, then the 1 whose turn it
+            // is.
             const std::tuple<bool, double, double> cost{man.seen, -man.cover, before};
             if (!best || cost < best_cost)
             {

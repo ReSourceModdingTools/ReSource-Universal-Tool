@@ -74,7 +74,9 @@
   "floor_normal": 0.7,
   "rest_speed": 20,
   "squeeze": 0.05,
-  "settle_seconds": 3
+  "settle_seconds": 3,
+  // Degrees between 2 looks for a wall, a ceiling or a floor to bounce a grenade off.
+  "bank_step": 20
  },
  "escape": {
   "damage": 4,
@@ -84,6 +86,31 @@
   "horizon": 4,
   "reaction": 0.25,
   "dodge_distance": 96
+ },
+ // Somebody is cornered when no way that no opponent sees takes him this far away within these seconds.
+ "cornered": {
+  "distance": 768,
+  "seconds": 8
+ },
+ // Every line of the level becomes a way for whoever takes lines. The class is the game's own name for one. They are
+ // looked at again every look_seconds, and laid out again when one came, went or moved this far. Speed and reach are
+ // what the game gives a player. reach: from the head of somebody standing to the rope. drop: how far above the ground
+ // he lets go. step: how far apart the places along the rope are that are tried.
+ "ziplines": {
+  "class": "CZipline",
+  "look_seconds": 1,
+  "move": 32,
+  "speed": 600,
+  "link_seconds": 1,
+  "reach": 120,
+  "drop": 160,
+  "step": 48
+ },
+ // Where a pod, a ship or somebody who walks in may come down: at most this long a walk away. Being seen there is worth
+ // this many seconds more of walk.
+ "drops": {
+  "seconds": 20,
+  "exposure_seconds": 10
  },
  "opponents": {
   "hidden_seconds": 0.5,
@@ -181,6 +208,8 @@
    "whose": "team", "wanted": true
   }
  },
+ // How each grenade flies, from the weapon's own file. fuse 0: it goes off on the surface that stops it. stops_on: how
+ // much that surface faces up, 0: every surface, 0.7: only a floor, 2: none, it bounces until the fuse ends.
  "projectiles": {
   "frag": {
    "speed": 1300,
@@ -188,14 +217,50 @@
    "gravity": 750,
    "radius": 4,
    "fuse": 3.5,
-   "bounce_shallow": 0.5,
-   "bounce_sharp": 0.3,
-   "bounce_normal": 0.5,
-   "bounce_randomness": 0.2,
+   "bounce_shallow": 0.6,
+   "bounce_sharp": 0.4,
+   "bounce_normal": 0.3,
+   "bounce_randomness": 0.05,
    "roll_keep": 0.1,
    "bounce_speed": 200,
    "inner_radius": 125,
-   "outer_radius": 350
+   "outer_radius": 350,
+   "stops_on": 2
+  },
+  "sticky": {
+   "speed": 1300, "slowest": 300, "gravity": 750, "radius": 4, "fuse": 3.5,
+   "bounce_shallow": 0.6, "bounce_sharp": 0.4, "bounce_normal": 0.3, "bounce_randomness": 0.05,
+   "roll_keep": 0.05, "bounce_speed": 200, "inner_radius": 125, "outer_radius": 350, "stops_on": 0
+  },
+  "arc": {
+   "speed": 2200, "slowest": 300, "gravity": 1200, "radius": 4, "fuse": 0,
+   "bounce_shallow": 0.53, "bounce_sharp": 0.32, "bounce_normal": 0.5, "bounce_randomness": 0.2,
+   "roll_keep": 0.1, "bounce_speed": 200, "inner_radius": 72, "outer_radius": 350, "stops_on": 0
+  },
+  "thermite": {
+   "speed": 1300, "slowest": 300, "gravity": 750, "radius": 4, "fuse": 0,
+   "bounce_shallow": 0.6, "bounce_sharp": 0.4, "bounce_normal": 0.2, "bounce_randomness": 0.1,
+   "roll_keep": 0.05, "bounce_speed": 200, "inner_radius": 5, "outer_radius": 120, "stops_on": 0.75
+  },
+  "electric_smoke": {
+   "speed": 1100, "slowest": 300, "gravity": 750, "radius": 4, "fuse": 0,
+   "bounce_shallow": 0.53, "bounce_sharp": 0.32, "bounce_normal": 0.5, "bounce_randomness": 0.2,
+   "roll_keep": 0.1, "bounce_speed": 200, "inner_radius": 50, "outer_radius": 210, "stops_on": 0
+  },
+  "smoke": {
+   "speed": 2500, "slowest": 300, "gravity": 750, "radius": 4, "fuse": 0,
+   "bounce_shallow": 0.53, "bounce_sharp": 0.32, "bounce_normal": 0.5, "bounce_randomness": 0.2,
+   "roll_keep": 0.1, "bounce_speed": 200, "inner_radius": 256, "outer_radius": 256, "stops_on": 0
+  },
+  "gas": {
+   "speed": 1300, "slowest": 300, "gravity": 750, "radius": 4, "fuse": 0,
+   "bounce_shallow": 0.53, "bounce_sharp": 0.32, "bounce_normal": 0.5, "bounce_randomness": 0.2,
+   "roll_keep": 0.1, "bounce_speed": 200, "inner_radius": 350, "outer_radius": 350, "stops_on": 0.7
+  },
+  "gravity": {
+   "speed": 2800, "slowest": 300, "gravity": 1500, "radius": 4, "fuse": 0,
+   "bounce_shallow": 0.5, "bounce_sharp": 0.3, "bounce_normal": 0.5, "bounce_randomness": 0.2,
+   "roll_keep": 0.1, "bounce_speed": 200, "inner_radius": 160, "outer_radius": 160, "stops_on": 0
   }
  },
  // The game's danger list names the weapon. The first row that lists it gives the kind; the row without weapons is
@@ -207,20 +272,29 @@
    "weapons": ["mp_weapon_frag_grenade"]
   },
   {
-   "kind": "grenade", "projectile": "", "damage": 70, "lasting": false, "blocks_sight": false,
-   "weapons": ["mp_weapon_sticky_grenade", "mp_weapon_grenade_flashbang"]
+   "kind": "grenade", "projectile": "sticky", "damage": 70, "lasting": false, "blocks_sight": false,
+   "weapons": ["mp_weapon_sticky_grenade"]
   },
   {
-   "kind": "grenade", "grenade": "arc", "projectile": "", "damage": 70, "lasting": false, "blocks_sight": false,
+   "kind": "grenade", "projectile": "", "damage": 70, "lasting": false, "blocks_sight": false,
+   "weapons": ["mp_weapon_grenade_flashbang"]
+  },
+  {
+   "kind": "grenade", "grenade": "arc", "projectile": "arc", "damage": 70, "lasting": false, "blocks_sight": false,
    "weapons": ["mp_weapon_grenade_emp"]
   },
   {
-   "kind": "fire", "grenade": "thermite", "projectile": "", "damage": 25, "lasting": true, "blocks_sight": false,
+   "kind": "fire", "grenade": "thermite", "projectile": "thermite", "damage": 25, "lasting": true,
+   "blocks_sight": false,
    "weapons": ["mp_weapon_thermite_grenade"]
   },
   {
+   "kind": "gas", "projectile": "gas", "damage": 5, "lasting": true, "blocks_sight": false,
+   "weapons": ["mp_weapon_grenade_gas"]
+  },
+  {
    "kind": "gas", "projectile": "", "damage": 5, "lasting": true, "blocks_sight": false,
-   "weapons": ["mp_weapon_grenade_gas", "mp_weapon_dirty_bomb"]
+   "weapons": ["mp_weapon_dirty_bomb"]
   },
   // It only brings the tick, which is an NPC of its own.
   {
@@ -228,27 +302,92 @@
    "weapons": ["mp_weapon_frag_drone"]
   },
   {
-   "kind": "smoke", "projectile": "", "damage": 10, "lasting": false, "blocks_sight": false,
+   "kind": "smoke", "projectile": "smoke", "damage": 0, "lasting": false, "blocks_sight": true,
    "weapons": ["mp_weapon_grenade_bangalore"]
   },
   {
-   "kind": "smoke", "grenade": "electric_smoke", "projectile": "", "damage": 10, "lasting": false,
-   "blocks_sight": false, "weapons": ["mp_weapon_grenade_electric_smoke"]
+   "kind": "smoke", "grenade": "electric_smoke", "projectile": "electric_smoke", "damage": 10,
+   "lasting": true, "blocks_sight": true, "weapons": ["mp_weapon_grenade_electric_smoke"]
   },
   {
-   "kind": "ability_area", "grenade": "gravity", "projectile": "", "damage": 40, "lasting": false,
+   "kind": "ability_area", "grenade": "gravity", "projectile": "gravity", "damage": 40, "lasting": false,
    "blocks_sight": false, "weapons": ["mp_weapon_grenade_gravity"]
+  },
+  // It only shows where people are.
+  {
+   "kind": "ability_area", "projectile": "", "damage": 0, "lasting": false, "blocks_sight": false,
+   "weapons": ["mp_weapon_grenade_sonar"]
   },
   {
    "kind": "ability_area", "projectile": "", "damage": 40, "lasting": false, "blocks_sight": false,
    "weapons": [
-    "mp_weapon_grenade_sonar", "mp_weapon_cluster_bomb", "mp_weapon_cluster_bomb_launcher",
+    "mp_weapon_cluster_bomb", "mp_weapon_cluster_bomb_launcher",
     "mp_weapon_grenade_defensive_bombardment",
     "mp_weapon_defensive_bombardment_weapon", "mp_weapon_grenade_creeping_bombardment",
     "mp_weapon_creeping_bombardment_weapon"
    ]
   },
   {"kind": "blast", "projectile": "", "damage": 100, "lasting": false, "blocks_sight": false, "weapons": []}
+ ],
+ // Where a clip fits that needs something around the soldier. from: where to look. "wall": before the edge of the
+ // ground, facing it. "wall_end": where such an edge ends, facing along it. "opening": before a narrow place, facing
+ // through it. "ground": on open ground, facing any way, `step` degrees apart. off: how far back he stands. yaw: turned
+ // left from that. A probe is a ray from his feet's point of view: ahead, left, up. hits: whether something has to be
+ // there; least and most: how far along the ray. size: half the width of a box in place of the ray.
+ "clip_places": [
+  // A rail or a low wall to look over, with a drop behind it.
+  {"id": "railing", "from": "wall", "off": 0, "yaw": 0, "step": 64, "spacing": 128, "probes": [
+   {"from": [0, 0, 30], "to": [56, 0, 30], "hits": true},
+   {"from": [0, 0, 58], "to": [96, 0, 58], "hits": false},
+   {"from": [80, 0, 58], "to": [80, 0, -72], "hits": false}]},
+  // The ground ends with nothing in front.
+  {"id": "edge", "from": "wall", "off": 0, "yaw": 0, "step": 64, "spacing": 128, "probes": [
+   {"from": [0, 0, 24], "to": [72, 0, 24], "size": 8, "hits": false},
+   {"from": [64, 0, 24], "to": [64, 0, -72], "hits": false}]},
+  // An opening low in a wall.
+  {"id": "gap", "from": "wall", "off": 0, "yaw": 0, "step": 32, "spacing": 128, "probes": [
+   {"from": [0, 0, 60], "to": [56, 0, 60], "hits": true},
+   {"from": [0, 0, 20], "to": [104, 0, 20], "size": 6, "hits": false}]},
+  // A rim at the height of the hip, and behind it something hollow and open above.
+  {"id": "container", "from": "wall", "off": 0, "yaw": 0, "step": 32, "spacing": 128, "probes": [
+   {"from": [0, 0, 30], "to": [56, 0, 30], "hits": true},
+   {"from": [0, 0, 62], "to": [80, 0, 62], "hits": false},
+   {"from": [64, 0, 62], "to": [64, 0, -8], "hits": true, "least": 38}]},
+  // Something to sit on right behind him.
+  {"id": "seat", "from": "wall", "off": 0, "yaw": 180, "step": 32, "spacing": 64, "probes": [
+   {"from": [-32, 0, 40], "to": [-32, 0, 2], "hits": true, "least": 18, "most": 28},
+   {"from": [0, 0, 40], "to": [40, 0, 40], "size": 8, "hits": false}]},
+  // A desk to work at.
+  {"id": "console", "from": "wall", "off": 0, "yaw": 0, "step": 32, "spacing": 64, "probes": [
+   {"from": [32, 0, 64], "to": [32, 0, 20], "hits": true, "least": 16, "most": 32}]},
+  // Steps that go up steeply.
+  {"id": "steep_stairs", "from": "ground", "off": 0, "yaw": 0, "step": 45, "spacing": 256, "probes": [
+   {"from": [48, 0, 96], "to": [48, 0, 0], "hits": true, "least": 36, "most": 68},
+   {"from": [96, 0, 144], "to": [96, 0, 0], "hits": true, "least": 56, "most": 88}]},
+  // The wall beside him ends, and it is open round the corner.
+  {"id": "corner_left", "from": "wall_end", "off": 0, "yaw": 0, "step": 1, "spacing": 64, "probes": [
+   {"from": [-40, 0, 50], "to": [-40, 56, 50], "hits": true},
+   {"from": [0, 0, 50], "to": [56, 0, 50], "size": 8, "hits": false},
+   {"from": [56, 0, 50], "to": [56, 96, 50], "size": 8, "hits": false}]},
+  {"id": "corner_right", "from": "wall_end", "off": 0, "yaw": 0, "step": 1, "spacing": 64, "probes": [
+   {"from": [-40, 0, 50], "to": [-40, -56, 50], "hits": true},
+   {"from": [0, 0, 50], "to": [56, 0, 50], "size": 8, "hits": false},
+   {"from": [56, 0, 50], "to": [56, -96, 50], "size": 8, "hits": false}]},
+  {"id": "doorway", "from": "opening", "off": 48, "yaw": 0, "step": 1, "spacing": 64, "probes": [
+   {"from": [0, 0, 50], "to": [96, 0, 50], "size": 8, "hits": false}]},
+  {"id": "closed_door", "from": "opening", "off": 48, "yaw": 0, "step": 1, "spacing": 64, "probes": [
+   {"from": [0, 0, 50], "to": [96, 0, 50], "hits": true}]},
+  // Flat and free ground as long as the rolls of the soldier are: 272 units ahead, 329 back.
+  {"id": "roll_ahead", "from": "ground", "off": 0, "yaw": 0, "step": 45, "spacing": 64, "probes": [
+   {"from": [0, 0, 36], "to": [288, 0, 36], "size": 14, "hits": false},
+   {"from": [96, 0, 18], "to": [96, 0, -18], "hits": true},
+   {"from": [184, 0, 18], "to": [184, 0, -18], "hits": true},
+   {"from": [272, 0, 18], "to": [272, 0, -18], "hits": true}]},
+  {"id": "roll_back", "from": "ground", "off": 0, "yaw": 0, "step": 45, "spacing": 64, "probes": [
+   {"from": [0, 0, 36], "to": [-345, 0, 36], "size": 14, "hits": false},
+   {"from": [-110, 0, 18], "to": [-110, 0, -18], "hits": true},
+   {"from": [-220, 0, 18], "to": [-220, 0, -18], "hits": true},
+   {"from": [-329, 0, 18], "to": [-329, 0, -18], "hits": true}]}
  ],
  "entries": [
   {

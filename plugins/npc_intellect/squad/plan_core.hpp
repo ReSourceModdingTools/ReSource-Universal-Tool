@@ -33,6 +33,9 @@ struct PlanRole
     bool fires = false;   // part of the base of fire
     bool attacks = false; // needs a man who may attack
     bool advances = false; // needs a man who may advance
+    // He works from his weapon's own distance: no place closer to the threat than that, and he moves off when the
+    // threat comes closer.
+    bool keeps_distance = false;
     std::map<std::string, double, std::less<>> suits; // which abilities make somebody good at it
 };
 
@@ -47,6 +50,18 @@ struct StepOrder
     bool token = false;   // moves only while he holds the move token
     bool together = false; // everybody with this order arrives at the same time
     std::string intent;    // kStealthIntent: nothing may tell the enemy that he comes. kDecoyIntent: he is to be seen
+    std::string purpose;   // what a throw is for, a purpose of the service "ordnance"
+    // What they do together at the start of the step, a use of the service "repertoire", such as a door kicked in by
+    // the men who stand at it. Without the service or a fitting clip everybody just does what the order says.
+    std::string scene;
+};
+
+// Something thrown or sent out besides the orders of a step, by whoever has the means for the purpose.
+struct StepUse
+{
+    std::string purpose;          // of the service "ordnance"
+    std::string at;               // "threat", "between" the squad and the threat, or "squad"
+    std::vector<FactTest> when;   // all true, else it is left out
 };
 
 struct PlanStep
@@ -58,6 +73,7 @@ struct PlanStep
     double patience = 0;         // seconds to wait for that moment; then it begins without it
     double expected = 0;         // seconds
     bool needs_cover_fire = false; // moving waits until the enemy is held down
+    std::vector<StepUse> uses;
 };
 
 struct PlanTemplate
@@ -66,6 +82,7 @@ struct PlanTemplate
     std::string solo;                 // the plan to use instead when the men are too few
     std::vector<std::string> states;  // "relaxed", "suspicious", "search", "combat"
     std::string trigger;              // not empty: only started by this trigger, never by score
+    std::vector<std::string> also_on; // triggers that can start it besides being chosen by score
     std::string awaits;               // the trigger this plan lies in wait for, which does not break it off
     std::vector<FactTest> needs;
     std::vector<FactTest> keeps; // no longer true: the plan has lost its point and ends
@@ -75,6 +92,8 @@ struct PlanTemplate
     // Keys of the aggression profiles whose value scales this plan's worth, to how much of it counts, 0 to 1.
     std::map<std::string, double, std::less<>> styles;
     std::string pick;      // of the plans with the same trigger: the profile key that says how often it is this one
+    std::map<std::string, Curve, std::less<>> pick_curves; // and how much each of these facts scales that
+    bool or_another = false; // an order of it that cannot be carried out makes room for another plan of the trigger
     double risk = 0;       // 0 to 1
     double complexity = 0; // 0 to 1, against command skill and difficulty
     bool repeats = false;  // begins again after the last step
@@ -93,6 +112,14 @@ struct ReadyDuty
 {
     bool answers = false;
     std::string fire; // how he shoots while `when` holds, empty: as his order says
+    // What he does about an enemy who is in no state to fight. `answer` is 1 of the answers the row of the weakness
+    // in knowledge.json names, empty: he takes no part in it.
+    std::string answer;
+    std::string verb, place, fallback;
+    std::vector<std::string> purposes; // of the service "ordnance", for a verb that throws. The first he can counts
+    std::vector<FactTest> needs;       // what has to hold for it, on the squad's features
+    std::string otherwise;             // the role whose duty he takes when this one is not open to him
+    double arrives = 0; // share of the way that has to fit into the time the weakness lasts, 0: any
 };
 struct ReadyAnswer
 {

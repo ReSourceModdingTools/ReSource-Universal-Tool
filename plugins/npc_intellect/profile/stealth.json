@@ -1,0 +1,30 @@
+{
+ "format": "npc-intellect-stealth-v1",
+ // A player behind a soldier who does not know of him can execute him.
+ "enabled": true,
+ "look": 0.1,
+ // Alert levels of alert.json at which he counts as unaware: relaxed, suspicious.
+ "unaware": ["relaxed"],
+ // Notice progress of senses.json from which he has seen too much of the player, 0 to 1.
+ "noticed": 0.5,
+ // Units, and degrees to each side of straight behind him. This is where the prompt comes up; whether the player
+ // reaches him is the game's own execution test. The slack keeps a standing offer from flickering at the edge.
+ "near": 90,
+ "near_slack": 16,
+ "behind": 60,
+ "behind_slack": 10,
+ // Seconds until an offer the script refused is tried again.
+ "retry": 5,
+ "prompt": "#MELEE_EXECUTE_PROMPT_DYNAMIC",
+ // Row of stimuli in alert.json for a soldier who got away, because the player died or let go.
+ "broken": "hurt",
+ // Clips made for each other, tried in this order. A pair is taken when the player's model has the first and the
+ // soldier's model the second. Without 1 the execution the player equipped for his Legend is tried.
+ "pairs": [
+  { "attacker": "pt_assassin_melee_necksnap_rear", "victim": "pt_assassin_melee_necksnap_rear_attacked" },
+  { "attacker": "pt_synced_melee_back_neckstab_A", "victim": "pt_synced_melee_back_neckstab_D" },
+  { "attacker": "pt_synced_melee_back_backstab_A", "victim": "pt_synced_melee_back_backstab_D" },
+  { "attacker": "pt_synced_melee_back_cheststab_A", "victim": "pt_synced_melee_back_cheststab_D" },
+  { "attacker": "pt_synced_melee_back_throw_A", "victim": "pt_synced_melee_back_throw_D" }
+ ]
+}

@@ -120,6 +120,24 @@ const NavEdge* link_between(const NavPolygon& from, PolyKey to, std::uint8_t tra
     }
     return best;
 }
+
+// Over a link from a point on it. False when the mover cannot take it.
+bool cross_link(const Mover& mover, const NavEdge& edge, const NavPolygon& other, const Vec3& door, Vec3& landing,
+                float& seconds)
+{
+    landing = door;
+    seconds = 0;
+    if (edge.traverse == kWalk)
+        return true;
+    if (edge.ride)
+    {
+        landing = edge.ride->off;
+        seconds = edge.ride->seconds;
+        return mover.rides > 0;
+    }
+    landing = closest_on_polygon(door, other);
+    return link_seconds(mover, edge.traverse, distance(door, landing), seconds);
+}
 } // namespace
 
 Vec3 closest_on_polygon(const Vec3& point, const NavPolygon& polygon)
@@ -286,7 +304,8 @@ bool link_seconds(const Mover& mover, std::uint8_t traverse, float length, float
     return true;
 }
 
-Flood flood(const NavSource& nav, const Place& from, const Mover& mover, float limit, const More& more, bool& open)
+Flood flood(const NavSource& nav, const Place& from, const Mover& mover, float limit, const More& more, bool& open,
+            const Usable& usable)
 {
     struct Entry
     {
@@ -325,16 +344,18 @@ Flood flood(const NavSource& nav, const Place& from, const Mover& mover, float l
             if (!other)
                 continue;
             const Vec3 door = crossing(edge, here.at, other->centre);
-            const Vec3 landing = edge.traverse == kWalk ? door : closest_on_polygon(door, *other);
+            Vec3 landing;
             float step = 0, jump = 0;
             if (!link_seconds(mover, kWalk, distance(here.at, door), step) ||
-                (edge.traverse != kWalk && !link_seconds(mover, edge.traverse, distance(door, landing), jump)))
+                !cross_link(mover, edge, *other, door, landing, jump))
                 continue;
             const float seconds = here.seconds + step + jump;
             if (seconds > limit)
                 continue;
             const auto known = result.find(edge.to);
             if (known != result.end() && known->second.seconds <= seconds)
+                continue;
+            if (usable && known == result.end() && !usable(edge.to, *other))
                 continue;
             result[edge.to] = {seconds, landing, entry.key, edge.traverse};
             queue.push({seconds, edge.to});
@@ -353,6 +374,7 @@ Path find_path(const NavSource& nav, const PathQuery& query)
         PolyKey from = kNoPolygon;
         std::uint8_t traverse = kWalk;
         float travel = 0; // seconds of the link into this node
+        const NavEdge* ride = nullptr; // that link, when it is a zipline
         float exposure = -1; // below 0: not looked at yet, counted as hidden, which is a lower bound
         bool closed = false;
     };
@@ -370,10 +392,23 @@ Path find_path(const NavSource& nav, const PathQuery& query)
     if (!nav.polygon(query.from.polygon) || query.goals.empty() || query.mover.speed <= 0)
         return path;
     const float weight = query.exposure ? std::max(query.exposure_weight, 0.0f) : 0.0f;
+    // Never more than the truth, so a line that is faster or liked better than walking counts at its best.
+    const float fastest = query.mover.rides > 0 ? std::max(query.mover.speed, query.mover.ride_speed /
+                                                                                  std::min(query.mover.rides, 1.0f))
+                                                : query.mover.speed;
+    std::unordered_map<const Ride*, float> seen_rides;
+    const auto ride_exposure = [&](const Ride& ride) {
+        if (weight <= 0 || !query.ride_exposure)
+            return 0.0f;
+        const auto [known, fresh] = seen_rides.try_emplace(&ride, 0.0f);
+        if (fresh)
+            known->second = std::clamp(query.ride_exposure(ride), 0.0f, 1.0f);
+        return known->second;
+    };
     const auto estimate = [&](const Vec3& at) {
         float least = kForever;
         for (const PathGoal& goal : query.goals)
-            least = std::min(least, distance(at, goal.place.position) / query.mover.speed +
+            least = std::min(least, distance(at, goal.place.position) / fastest +
                                         std::max(goal.terminal, 0.0f));
         return least;
     };
@@ -459,10 +494,10 @@ Path find_path(const NavSource& nav, const PathQuery& query)
             if (!other)
                 continue;
             const Vec3 door = crossing(edge, here.at, target);
-            const Vec3 landing = edge.traverse == kWalk ? door : closest_on_polygon(door, *other);
+            Vec3 landing;
             float step = 0, jump = 0;
             if (!link_seconds(query.mover, kWalk, distance(here.at, door), step) ||
-                (edge.traverse != kWalk && !link_seconds(query.mover, edge.traverse, distance(door, landing), jump)))
+                !cross_link(query.mover, edge, *other, door, landing, jump))
                 continue;
             Node& next = nodes[edge.to];
             if (next.closed)
@@ -475,7 +510,9 @@ Path find_path(const NavSource& nav, const PathQuery& query)
             // The walk up to the link is inside this polygon and seen as this polygon is. The jump belongs to the
             // next one.
             const float known = std::max(next.exposure, 0.0f);
-            const float cost = here.cost + step * (1 + weight * seen) + jump * (1 + weight * known) + extra;
+            const float link = edge.ride ? jump * (query.mover.rides + weight * ride_exposure(*edge.ride))
+                                         : jump * (1 + weight * known);
+            const float cost = here.cost + step * (1 + weight * seen) + link + extra;
             if (cost >= next.cost)
                 continue;
             next.cost = cost;
@@ -483,7 +520,8 @@ Path find_path(const NavSource& nav, const PathQuery& query)
             next.at = landing;
             next.from = entry.key;
             next.traverse = edge.traverse;
-            next.travel = jump;
+            next.travel = edge.ride ? 0 : jump; // a ride has paid for being seen
+            next.ride = edge.ride ? &edge : nullptr;
             queue.push({cost + estimate(landing), cost, edge.to});
         }
     }
@@ -496,7 +534,13 @@ Path find_path(const NavSource& nav, const PathQuery& query)
     for (PolyKey key = best_polygon; key != kNoPolygon; key = nodes[key].from)
     {
         const Node& node = nodes[key];
-        path.corridor.push_back({key, node.traverse, node.seconds, std::max(node.exposure, 0.0f)});
+        PathStep step{key, node.traverse, node.seconds, std::max(node.exposure, 0.0f)};
+        if (node.ride)
+        {
+            step.ride = node.ride->ride;
+            step.ride_exposure = ride_exposure(*step.ride);
+        }
+        path.corridor.push_back(std::move(step));
     }
     std::reverse(path.corridor.begin(), path.corridor.end());
 
@@ -509,8 +553,9 @@ Path find_path(const NavSource& nav, const PathQuery& query)
     {
         const NavPolygon& from = *nav.polygon(path.corridor[i - 1].polygon);
         const NavPolygon& to = *nav.polygon(path.corridor[i].polygon);
+        const Node& entered = nodes[path.corridor[i].polygon];
         const NavEdge* const edge =
-            link_between(from, to.key, path.corridor[i].traverse, nodes[path.corridor[i].polygon].at);
+            entered.ride ? entered.ride : link_between(from, to.key, path.corridor[i].traverse, entered.at);
         if (!edge)
             continue;
         if (edge->traverse == kWalk)
@@ -529,19 +574,30 @@ Path find_path(const NavSource& nav, const PathQuery& query)
     }
     pull_tight(start, end, std::move(portals), path.points);
 
-    // Seconds per polygon, from arrival to arrival.
-    float stretch = 0;
     const Node& last = nodes[best_polygon];
     path.seconds = last.seconds + distance(last.at, end) / query.mover.speed;
+    sum_exposure(path);
+    return path;
+}
+
+void sum_exposure(Path& path)
+{
+    path.exposed_seconds = path.longest_exposed_seconds = 0;
+    float stretch = 0;
+    const auto spend = [&](float seconds, float seen) {
+        path.exposed_seconds += seconds * seen;
+        stretch = seen > 0 ? stretch + seconds : 0;
+        path.longest_exposed_seconds = std::max(path.longest_exposed_seconds, stretch);
+    };
+    // Seconds per polygon, from arrival to arrival. A ride lies between 2 of them.
     for (std::size_t i = 0; i < path.corridor.size(); ++i)
     {
-        const float leave = i + 1 < path.corridor.size() ? path.corridor[i + 1].arrival : path.seconds;
-        const float stay = std::max(leave - path.corridor[i].arrival, 0.0f);
-        const float seen = path.corridor[i].exposure;
-        path.exposed_seconds += stay * seen;
-        stretch = seen > 0 ? stretch + stay : 0;
-        path.longest_exposed_seconds = std::max(path.longest_exposed_seconds, stretch);
+        const PathStep* const next = i + 1 < path.corridor.size() ? &path.corridor[i + 1] : nullptr;
+        const float ride = next && next->ride ? next->ride->seconds : 0.0f;
+        const float leave = next ? next->arrival : path.seconds;
+        spend(std::max(leave - path.corridor[i].arrival - ride, 0.0f), path.corridor[i].exposure);
+        if (ride > 0)
+            spend(ride, next->ride_exposure);
     }
-    return path;
 }
 } // namespace npci::spatial

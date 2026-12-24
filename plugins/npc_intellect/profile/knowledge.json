@@ -20,7 +20,8 @@
    "route_dangerous": { "half_life": 40 },
    "member_status": { "half_life": 8 },
    "casualty": { "half_life": 0 },
-   "high_ground": { "half_life": 15 }
+   "high_ground": { "half_life": 15 },
+   "surrendered": { "half_life": 0 }
   }
  },
  "propagation": {
@@ -68,6 +69,7 @@
    "kill": { "seen_within": 3000, "heard_within": 1000, "remark_chance": 0.8, "remark_cooldown": 8, "effect": "kill" },
    "damage_dealt": { "seen_within": 5000, "heard_within": 5000, "remark_chance": 0.5, "remark_cooldown": 15, "effect": "dealt" },
    "weapon_switch": { "seen_within": 800, "heard_within": 0, "remark_chance": 0.3, "remark_cooldown": 30 },
+   "dazed": { "seen_within": 2000, "heard_within": 0, "remark_chance": 0, "remark_cooldown": 0 },
    "cloak": { "seen_within": 1500, "heard_within": 0, "remark_chance": 0.9, "remark_cooldown": 15, "trait": "concealment", "effect": "ability", "move": "ability" },
    "phase": { "seen_within": 1500, "heard_within": 0, "remark_chance": 0.9, "remark_cooldown": 15, "trait": "concealment", "effect": "ability", "move": "ability" },
    "ability_area": { "seen_within": 3000, "heard_within": 1500, "remark_chance": 0.9, "remark_cooldown": 10, "habit": "ability", "trait": "area_effect", "effect": "ability", "move": "ability" },
@@ -211,5 +213,105 @@
    "gas": "ability_area",
    "grenade": "grenade"
   }
+ },
+ // What makes an opponent easy to hurt, from what the squad perceived. from and also: a fact and the values that
+ // count. strength = base + scale * value of from. lasts: a fact in seconds, seconds from the moment itself, or
+ // half_life when the value fades. answers are what the squad may do about it, says is what a soldier calls out.
+ "vulnerabilities": {
+  "look_interval": 0.5,
+  "rows": [
+   { "id": "reloading", "from": { "fact": "resources.reloading", "at_least": 0.5 },
+     "strength": { "base": 0, "scale": 0.9 },
+     "lasts": { "fact": "resources.reload_left" }, "again_after": 6, "answers": ["press", "converge"],
+     "says": "opponent.reloading" },
+   { "id": "low_magazine", "from": { "fact": "resources.magazine", "at_most": 0.2 },
+     "strength": { "base": 0.4, "scale": 0 },
+     "lasts": { "seconds": 3 }, "again_after": 15, "answers": ["press"], "says": "" },
+   { "id": "hurt", "from": { "fact": "resources.hurt", "at_least": 0.4 }, "strength": { "base": 0, "scale": 1 },
+     "lasts": { "half_life": 10 }, "again_after": 10, "answers": ["press", "ordnance"], "says": "opponent.hurt" },
+   { "id": "shield_broken", "from": { "fact": "resources.shield_broken", "at_least": 0.3 },
+     "strength": { "base": 0.4, "scale": 0.5 },
+     "lasts": { "fact": "resources.shield_left" }, "again_after": 10, "answers": ["press", "converge"],
+     "says": "opponent.shield_broken" },
+   { "id": "healing", "from": { "fact": "resources.healing", "at_least": 0.5 }, "strength": { "base": 0, "scale": 0.9 },
+     "lasts": { "fact": "resources.heal_left" }, "again_after": 6, "answers": ["press", "ordnance", "flank"],
+     "says": "opponent.healing" },
+   { "id": "weapon_switch", "from": { "fact": "since.weapon_switch", "at_most": 1 },
+     "strength": { "base": 0.5, "scale": 0 },
+     "lasts": { "seconds": 1 }, "again_after": 8, "answers": ["press"], "says": "" },
+   { "id": "ability_spent", "from": { "fact": "resources.ability_ready", "at_most": 0.6 },
+     "strength": { "base": 0.45, "scale": -0.3 },
+     "lasts": { "fact": "resources.ability_left" }, "again_after": 20, "answers": ["press", "flank"],
+     "says": "opponent.ability_spent" },
+   { "id": "alone", "from": { "fact": "contact.nearest_other", "at_least": 1500 },
+     "also": [{ "fact": "contact.age", "at_most": 3 }],
+     "strength": { "base": 0.5, "scale": 0 }, "lasts": { "seconds": 5 }, "again_after": 30,
+     "answers": ["converge", "flank"], "says": "opponent.alone" },
+   { "id": "in_the_open", "from": { "fact": "contact.open", "at_least": 0.8 },
+     "also": [{ "fact": "contact.age", "at_most": 1 }, { "fact": "contact.speed", "at_most": 150 }],
+     "strength": { "base": 0, "scale": 0.6 }, "lasts": { "seconds": 1.5 }, "again_after": 12,
+     "answers": ["press", "ordnance"],
+     "says": "opponent.in_the_open" },
+   { "id": "unaware", "from": { "fact": "awareness.level", "at_most": 0.15 }, "strength": { "base": 0.8, "scale": -2 },
+     "lasts": { "seconds": 2 }, "again_after": 20, "answers": ["flank", "converge"], "says": "" },
+   { "id": "busy_with_a_mate", "from": { "fact": "awareness.busy", "at_least": 0.3 },
+     "strength": { "base": 0.2, "scale": 0.6 },
+     "lasts": { "seconds": 2 }, "again_after": 12, "answers": ["flank"], "says": "opponent.distracted" },
+   { "id": "dazed", "from": { "fact": "since.dazed", "at_most": 4 }, "strength": { "base": 0.9, "scale": -0.15 },
+     "lasts": { "seconds": 4 }, "again_after": 4, "answers": ["press", "converge"], "says": "opponent.dazed" },
+   { "id": "displaced", "from": { "fact": "since.ability_displacement", "at_most": 2 },
+     "strength": { "base": 0.4, "scale": 0 },
+     "lasts": { "seconds": 2 }, "again_after": 10, "answers": ["converge"], "says": "" },
+   { "id": "airborne", "from": { "fact": "contact.vertical_speed", "at_least": 150 },
+     "also": [{ "fact": "contact.age", "at_most": 0.5 }],
+     "strength": { "base": 0.4, "scale": 0 }, "lasts": { "seconds": 0.5 }, "again_after": 10, "answers": ["press"],
+     "says": "" }
+  ]
+ },
+ // Blasts and stuns. from: ordnance (purpose or kind of what was thrown), danger (kind of the world module's danger) or
+ // hurt (row of damage_kinds). radius 0 is that of the danger. reach: all, line (nothing in between) or eyes (he looks
+ // that way too). observed: what a squad notes about an opponent it sees in there.
+ "disorientation": {
+  "memory_blur": 250,
+  "rows": [
+   { "id": "stun", "from": "ordnance", "kind": "stun", "radius": 350, "after": 1.5, "seconds": 5, "strength": 1,
+     "reach": "line", "observed": "dazed" },
+   { "id": "blast", "from": "danger", "kind": "blast", "radius": 0, "after": 0, "seconds": 2.5, "strength": 0.7,
+     "reach": "line", "observed": "dazed" },
+   { "id": "blast_hit", "from": "hurt", "kind": "explosive", "radius": 0, "after": 0, "seconds": 2.5,
+     "strength": 0.6, "reach": "all" },
+   { "id": "shock_hit", "from": "hurt", "kind": "electric", "radius": 0, "after": 0, "seconds": 3, "strength": 0.8,
+     "reach": "all" }
+  ]
+ },
+ // What a hit was, by the damage type and flags of the game (damage_type and damage_flag in bindings.json). The first
+ // row that fits counts. While hits can be read, they stand in for the stimulus "replaces" of alert.json's conditions.
+ "damage_kinds": {
+  "replaces": "hurt",
+  "rows": [
+   { "id": "melee", "types": ["DMG_MELEE_ATTACK", "DMG_MELEE_EXECUTION"], "flags": ["DF_MELEE"], "stimulus": "hurt",
+     "strength": 1 },
+   { "id": "electric", "types": [], "flags": ["DF_ELECTRICAL"], "stimulus": "hurt_blast", "strength": 1 },
+   { "id": "fire", "types": ["DMG_BURN"], "flags": [], "stimulus": "hurt_hazard", "strength": 1 },
+   { "id": "explosive", "types": ["DMG_BLAST"], "flags": ["DF_EXPLOSION"], "stimulus": "hurt_blast", "strength": 1 },
+   { "id": "fall", "types": ["DMG_FALL", "DMG_CRUSH"], "flags": [], "stimulus": "hurt_fall", "strength": 1 },
+   { "id": "bullet", "types": ["DMG_BULLET"], "flags": ["DF_BULLET"], "stimulus": "hurt", "strength": 1 },
+   { "id": "other", "types": [], "flags": [], "stimulus": "hurt", "strength": 1 }
+  ]
+ },
+ // Hit groups of the game.
+ "body_parts": [
+  { "id": "head", "groups": [1] },
+  { "id": "chest", "groups": [2] },
+  { "id": "stomach", "groups": [3] },
+  { "id": "arm", "groups": [4, 5] },
+  { "id": "leg", "groups": [6, 7] },
+  { "id": "gear", "groups": [8] },
+  { "id": "body", "groups": [0] }
+ ],
+ // Soldiers who are not fighting look for the dead of their own side this often and this far.
+ "discovery": {
+  "interval": 1,
+  "range": 1200
  }
 }

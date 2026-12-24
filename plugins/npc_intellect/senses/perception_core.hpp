@@ -38,6 +38,7 @@ struct NoticeSettings
     double side_factor = 2;
     double pressure_narrowing = 0.7; // the cone under full pressure
     double dark_factor = 2.5;   // in the dark
+    double disoriented_factor = 1; // when a blast or a stun hit him with full strength
     double least_exposed = 0.15; // less of a body than this cannot be made out
     double exposed_factor = 2.5; // when just that much shows
     double fast_speed = 300;    // movement at this speed catches the eye
@@ -101,6 +102,7 @@ struct Look
     double light = 1;
     double speed = 100;
     double pressure = 0;
+    double disoriented = 0; // 0 to 1
     bool known = false; // was noticed not long ago
     bool concealed = false;
     double person = 0;  // -1 to 1, how much slower than others this soldier is

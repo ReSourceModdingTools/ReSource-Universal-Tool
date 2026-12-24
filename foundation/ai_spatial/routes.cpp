@@ -59,6 +59,12 @@ PathQuery path_query(ExposureTracer& exposure, const RouteQuery& query, const Ro
         path.exposure = [&exposure, &query](const NavPolygon& polygon) {
             return exposure.at(polygon.centre, Stance::standing, query.threats).hittable;
         };
+        path.ride_exposure = [&exposure, &query](const Ride& ride) {
+            float worst = 0;
+            for (const Vec3& feet : ride.way)
+                worst = std::max(worst, exposure.at(feet, Stance::standing, query.threats).hittable);
+            return worst;
+        };
     }
     if (!query.costs.empty() || query.ground)
         path.extra = [&query](const NavPolygon& polygon, float seconds) {
@@ -94,6 +100,16 @@ void add_leg(Route& route, const Path& path, const CoverSpot* stop, float second
     leg.may_shoot = !leg.sprint;
     if (path.corridor.size() > 1 && path.corridor.back().traverse != kWalk)
         leg.end = LegEnd::traverse;
+    if (leg.end == LegEnd::traverse && path.corridor.back().ride)
+    {
+        leg.end = LegEnd::ride;
+        leg.ride = path.corridor.back().ride;
+        leg.line = leg.ride->line;
+        leg.on = leg.ride->on;
+        leg.off = leg.ride->off;
+        leg.sprint = false;
+        leg.no_stop = leg.may_shoot = true;
+    }
     if (stop)
     {
         leg.end = LegEnd::cover;
@@ -115,6 +131,64 @@ void add_leg(Route& route, const Path& path, const CoverSpot* stop, float second
     route.exposed_seconds += path.exposed_seconds;
     route.longest_exposed_seconds = std::max(route.longest_exposed_seconds, path.longest_exposed_seconds);
     route.legs.push_back(std::move(leg));
+}
+
+// A path with rides is walked up to each line, ridden, and walked on from where he lands.
+constexpr float kSamePoint = 0.01f; // the line of a path joins points this close
+
+void add_legs(Route& route, const Path& path, const CoverSpot* stop, const RouteSettings& settings, bool threatened)
+{
+    std::size_t first = 0, point = 0;
+    float start = 0;
+    const auto part = [&](std::size_t last, float until) {
+        Path piece;
+        piece.found = true;
+        piece.corridor.assign(path.corridor.begin() + static_cast<std::ptrdiff_t>(first),
+                              path.corridor.begin() + static_cast<std::ptrdiff_t>(last) + 1);
+        for (PathStep& step : piece.corridor)
+            step.arrival = std::max(step.arrival - start, 0.0f);
+        PathStep& entered = piece.corridor.front();
+        entered.traverse = kWalk;
+        entered.ride.reset();
+        piece.seconds = std::max(until - start, 0.0f);
+        return piece;
+    };
+    for (std::size_t i = 1; i < path.corridor.size(); ++i)
+    {
+        const std::shared_ptr<const Ride> ride = path.corridor[i].ride;
+        if (!ride)
+            continue;
+        std::size_t on = point;
+        while (on + 1 < path.points.size() &&
+               (distance(path.points[on], ride->on) > kSamePoint ||
+                distance(path.points[on + 1], ride->off) > kSamePoint))
+            ++on;
+        if (on + 1 >= path.points.size())
+            break; // not in the line: the rest stays 1 piece
+        const float leaves = path.corridor[i].arrival - ride->seconds;
+        Path walked = part(i - 1, leaves);
+        walked.points.assign(path.points.begin() + static_cast<std::ptrdiff_t>(point),
+                             path.points.begin() + static_cast<std::ptrdiff_t>(on) + 1);
+        if (walked.points.size() > 1)
+        {
+            sum_exposure(walked);
+            add_leg(route, walked, nullptr, route.seconds, settings, threatened);
+        }
+        first = i - 1;
+        start = leaves;
+        Path ridden = part(i, path.corridor[i].arrival);
+        ridden.points = {ride->on, ride->off};
+        sum_exposure(ridden);
+        add_leg(route, ridden, nullptr, route.seconds, settings, threatened);
+        first = i;
+        start = path.corridor[i].arrival;
+        point = on + 1;
+    }
+    Path rest = part(path.corridor.size() - 1, path.seconds);
+    rest.points.assign(path.points.begin() + static_cast<std::ptrdiff_t>(point), path.points.end());
+    sum_exposure(rest);
+    if (rest.points.size() > 1 || route.legs.empty() || stop)
+        add_leg(route, rest, stop, route.seconds, settings, threatened);
 }
 } // namespace
 
@@ -246,12 +320,12 @@ Route find_route(const NavSource& nav, ExposureTracer& exposure, const std::vect
         // A stop that turns out to be hard to reach is left out, the way goes on without it.
         if (!path.found || path.seconds > stops[i].at + stops[i].off + settings.leg_seconds)
             continue;
-        add_leg(route, path, &spot, route.seconds, settings, threatened);
+        add_legs(route, path, &spot, settings, threatened);
         at = {spot.polygon, spot.position};
     }
     if (route.legs.empty())
     {
-        add_leg(route, whole, nullptr, 0, settings, threatened);
+        add_legs(route, whole, nullptr, settings, threatened);
         return route;
     }
     PathQuery last = whole_query;
@@ -259,7 +333,7 @@ Route find_route(const NavSource& nav, ExposureTracer& exposure, const std::vect
     last.goals = {query.goals[whole.goal]};
     const Path path = find_path(nav, last);
     if (path.found)
-        add_leg(route, path, nullptr, route.seconds, settings, threatened);
+        add_legs(route, path, nullptr, settings, threatened);
     else
     {
         // Only when time ran out. The unbroken way is known to be good.
@@ -268,7 +342,7 @@ Route find_route(const NavSource& nav, ExposureTracer& exposure, const std::vect
         plain.open = true;
         plain.goal = whole.goal;
         plain.cost = whole.cost;
-        add_leg(plain, whole, nullptr, 0, settings, threatened);
+        add_legs(plain, whole, nullptr, settings, threatened);
         return plain;
     }
     return route;
@@ -411,7 +485,8 @@ bool route_intact(const NavSource& nav, const Route& route, std::size_t& from)
             break;
         const PathStep& next = route.corridor[i + 1];
         const bool linked = std::any_of(polygon->edges.begin(), polygon->edges.end(), [&](const NavEdge& edge) {
-            return edge.to == next.polygon && edge.traverse == next.traverse;
+            return edge.to == next.polygon && edge.traverse == next.traverse &&
+                   (!next.ride || (edge.ride && edge.ride->line == next.ride->line));
         });
         if (!linked)
         {

@@ -85,6 +85,38 @@ std::vector<std::size_t> blocking_set(const TerrainGraph& graph, std::size_t fro
 // Reachable polygons no threat can hit, the soonest first: dead ground.
 std::vector<PolyKey> dead_ground(const NavSource& nav, ExposureTracer& exposure, const Flood& travel,
                                  const std::vector<Threat>& threats, const More& more);
+// A way to get away without being seen. Whoever has none is cornered.
+struct WayOut
+{
+    bool found = false;
+    bool open = false; // time ran out before every way was looked at: not found then says nothing
+    Vec3 position;     // the place it leads to
+    float seconds = 0;
+};
+// A place at least `away` from `from`, within `limit` seconds, along ground no threat sees and `safe` allows. Where he
+// stands now may be seen.
+WayOut way_out(const NavSource& nav, ExposureTracer& exposure, const Place& from, const Mover& mover,
+               const std::vector<Threat>& threats, float away, float limit, const Usable& safe, const More& more);
+// Ground something or somebody can be set down on from above.
+struct DropPlace
+{
+    Vec3 position;
+    float seconds = 0; // the walk from there to whoever asked
+    float seen = 0;    // 0 hidden to 1 in full view of the threats
+};
+struct DropQuery
+{
+    float nearest = 0, farthest = 0; // from the middle, seen from above
+    float sky = 0;                   // how much open air has to be above it
+    float room = 0;                  // half the width of what comes down, a person's own at least
+    float exposure_seconds = 0;      // seconds of walk being seen is worth
+    std::vector<Threat> threats;
+};
+// The best first, `wanted` at most. `open` is set when time ran out before all were looked at.
+std::vector<DropPlace> drop_places(const NavSource& nav, TraceSource& rays, ExposureTracer& exposure,
+                                   const Place& middle, const Mover& mover, const Body& body, const DropQuery& query,
+                                   float limit, std::size_t wanted, const More& flood_more, const More& more,
+                                   bool& open);
 // Where to walk behind somebody who carries a shield toward a threat. `rank` 0 is directly behind.
 Vec3 shield_shadow(const Vec3& carrier, const Vec3& threat, float shield_half_width, std::size_t rank,
                    const Body& body, bool& fits);

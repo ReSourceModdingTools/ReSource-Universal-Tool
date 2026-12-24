@@ -7,8 +7,10 @@
 #include <vector>
 
 #include "../data/settings_json.hpp"
+#include "../../../foundation/ai_spatial/clip_places.hpp"
 #include "../../../foundation/ai_spatial/danger.hpp"
 #include "../../../foundation/ai_spatial/influence.hpp"
+#include "../../../foundation/ai_spatial/lines.hpp"
 #include "../../../foundation/ai_spatial/routes.hpp"
 #include "../../../foundation/ai_spatial/terrain.hpp"
 #include "opponent_watch.hpp"
@@ -112,6 +114,11 @@ struct WorldSettings
     spatial::ThrowSettings throwing;
     spatial::EscapeWeights escape;
     float escape_horizon = 0, escape_reaction = 0, escape_dodge = 0;
+    float cornered_distance = 0, cornered_seconds = 0;
+    spatial::LineSettings lines;
+    float line_look_seconds = 0, line_move = 0;
+    std::string line_class; // the C++ class of a zipline in the game
+    float drop_seconds = 0, drop_exposure_seconds = 0;
 
     float run_speed = 0;
     std::uint32_t traverse_mask = 0; // used for somebody whose own mask cannot be read
@@ -144,6 +151,7 @@ struct WorldSettings
     std::map<std::string, LayerUse> layer_uses; // the same names
     std::map<std::string, spatial::Projectile> projectiles;
     std::vector<spatial::EntryKind> entries;
+    std::map<std::string, spatial::PlaceKind> clip_places;
 };
 
 // False when nothing usable was read. `out` is only changed on success.

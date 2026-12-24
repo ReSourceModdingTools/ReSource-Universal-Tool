@@ -34,7 +34,8 @@ struct CommType
     bool obeyed = false;          // somebody acts on it. It then arrives even when nothing can be said
     bool cuts_in = false;         // does not wait for the net: a warning
     bool talks_over = false;      // may begin while a mate speaks, and holds nobody back but its speaker
-    std::string gesture;          // empty: none
+    bool off_net = false;         // also said by somebody who laid down his arms and left the squad's net
+    std::vector<std::string> gestures; // signs, 1 of them is shown. Empty: none
     std::vector<std::string> instead; // kinds of lines that say less, the closest first
     std::vector<LineClaim> needs; // facts without which it is not said
     GivenFacts facts;             // what is true whenever somebody says it
@@ -51,17 +52,19 @@ enum class SpeakerRule
     source_only, // nobody else can say it for him
     subject,
     leader, // of the event's squad
-    witness // a living squadmate of the subject, the nearest
+    witness // a living squadmate of the subject, or of the source of an event without one, the nearest
 };
 
-// Which event of the other modules leads to which message. The first row that fits is taken.
+// Which event of the other modules leads to which message. The first row that fits is taken, unless it says `also`.
 struct ListenRow
 {
     std::string event; // a kind, or a prefix that ends in '.'
     std::string say;   // empty: the event's own kind
+    std::string say_from; // a text of the event that names the kind, or the part of it that comes after `say`
     SpeakerRule speaker = SpeakerRule::source;
     bool to_subject = false; // else to the whole squad
     bool about_source = false; // the message is about the event's source, for somebody else who speaks of him
+    bool also = false; // the rows after this one get the event too: more than 1 man has something to say
     double chance = 1;
     std::vector<LineClaim> when;
     GivenFacts facts; // what the event stands for
@@ -79,6 +82,7 @@ struct BusSettings
     NumberPair gap;            // silence on a net between 2 messages
     NumberPair begin_gap; // seconds between the beginnings of 2 voices of a squad, also when they overlap
     NumberPair answer_gap;
+    NumberPair speaker_gap; // silence of 1 soldier after his own line, before he speaks again
     std::map<std::string, CommType, std::less<>> types;
     std::vector<ListenRow> listens;
     LegibilitySettings legibility;
@@ -151,6 +155,13 @@ class Bus
     CommId hear(BusWorld& world, const Event& event, double now);
     LineQuery query(const BusWorld& world, const Event& what) const;
     bool cancel(CommId id);
+    // He laid down his arms: what he still wanted to say is dropped, he sends nothing, gets nothing, and his radio
+    // lies where he stands.
+    void leave_net(Handle who, const Vec3& where, double now);
+    // Armed again: he picks up his radio and is on the net of his squad.
+    void join_net(Handle who);
+    // Something stopped him in the middle of it: messages of this kind of his end now, also the one he is saying.
+    void break_off(BusWorld& world, Handle who, std::string_view kind, double now);
     void update(BusWorld& world, double now);
 
     bool speaking(Handle who, double now) const;
@@ -210,12 +221,14 @@ class Bus
     void heard(const Message& message, double now);
     Event report(const char* kind, const Message& message) const;
     CommId add(BusWorld& world, CommRequest request, double now, double delay, bool nod);
+    CommId tell(BusWorld& world, const ListenRow& row, const Event& event, double now);
 
     Kernel& kernel_;
     BusSettings settings_;
     std::vector<Message> waiting_;
     std::vector<Message> spoken_; // on their way to the addressees
     std::unordered_map<Handle, double> busy_;
+    std::unordered_map<Handle, double> rests_; // until when a soldier who spoke says nothing new
     std::map<Handle, double> sounds_; // who can be heard now, and until when
     std::unordered_map<std::uint64_t, double> nets_; // when a net is free again
     std::unordered_map<std::uint64_t, double> begins_; // when the next voice of a squad may begin

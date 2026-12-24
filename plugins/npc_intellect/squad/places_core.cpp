@@ -17,6 +17,7 @@ constexpr double kQuarterTurn = 90;
 
 using G = SquadGlueSettings;
 constexpr NumberKey<G> kNumbers[] = {
+    {"armored_s", &G::armored, 0.1, kAnyNumber},
     {"look_s", &G::look, 0, kAnyNumber},
     {"relaxed_look_s", &G::relaxed_look, 0, kAnyNumber},
     {"world_s", &G::world, 0, kAnyNumber},
@@ -59,9 +60,9 @@ constexpr NumberKey<D> kDeploy[] = {
 constexpr std::string_view kFinders[] = {"cover",  "flank", "contact", "rally",        "height", "chokepoint",
                                          "cut_off", "shield", "leader",  "search",       "search_cover", "cause",
                                          "stack",  "pie",   "interior", "entry",        "patrol", "post",
-                                         "throw",  "front"};
+                                         "throw",  "front", "vantage",  "clip"};
 constexpr std::string_view kFronts[] = {"strong", "thin", "gap"};
-constexpr std::string_view kDeeds[] = {"", "guard_post", "grenade", "cease_fire"};
+constexpr std::string_view kDeeds[] = {"", "guard_post", "grenade", "cease_fire", "surrender"};
 
 template <std::size_t Count> bool one_of(const std::string_view (&list)[Count], std::string_view name)
 {
@@ -75,7 +76,10 @@ void read_places(const Json& object, G& out, Problems& problems)
         const std::string name(entry.name.GetString(), entry.name.GetStringLength());
         const std::string where = "place " + name;
         PlaceRow row;
-        read_numbers(entry.value, row, kPlace, where, problems, {"find", "must_fire", "front", "habit_side"});
+        read_numbers(entry.value, row, kPlace, where, problems, 
+                     {"find", "must_fire", "front", "habit_side", "rides", "clips"});
+        if (member(entry.value, "rides") && (!real(entry.value, "rides", row.rides) || row.rides < 0))
+            problems.push_back(where + ": rides is no number from 0 up");
         if (!text(entry.value, "find", row.find) || !one_of(kFinders, row.find))
             problems.push_back(where + ": find is missing or not known");
         if (!flag(entry.value, "must_fire", row.must_fire))
@@ -83,6 +87,17 @@ void read_places(const Json& object, G& out, Problems& problems)
         text(entry.value, "front", row.front);
         if (row.front.empty() ? row.find == "front" : !one_of(kFronts, row.front))
             problems.push_back(where + ": front is missing or not known");
+        if (const Json* const clips = member(entry.value, "clips"); clips && clips->IsObject())
+            for (const auto& clip : json_members(*clips))
+            {
+                if (!clip.value.IsString() || clip.value.GetStringLength() == 0)
+                    problems.push_back(where + ": a kind of clips has no verb");
+                else
+                    row.clips.emplace(std::string(clip.name.GetString(), clip.name.GetStringLength()),
+                                      std::string(clip.value.GetString(), clip.value.GetStringLength()));
+            }
+        if (row.clips.empty() == (row.find == "clip"))
+            problems.push_back(where + ": clips belongs to find clip, which needs it");
         if (const Json* const sides = member(entry.value, "habit_side"))
             read_number_map(*sides, row.habit_side, where + " habit_side", problems);
         if (row.farthest > 0 && row.farthest < row.closest)
@@ -114,7 +129,10 @@ void read_deploys(const Json& object, const SquadSettings& squad, G& out, Proble
         DeployRow row;
         row.name.assign(entry.name.GetString(), entry.name.GetStringLength());
         const std::string where = "deploy " + row.name;
-        read_numbers(entry.value, row, kDeploy, where, problems, {"task", "rate", "thrown"});
+        read_numbers(entry.value, row, kDeploy, where, problems, {"task", "rate", "thrown", "needs", "when"});
+        if (const Json* const when = member(entry.value, "when"))
+            read_tests(*when, row.when, where + " when", problems);
+        text(entry.value, "needs", row.needs);
         if (!text(entry.value, "task", row.task) || row.task.empty())
             problems.push_back(where + ": task is missing");
         if (!text(entry.value, "rate", row.rate) || !squad.tactics.aggression.has(row.rate))
@@ -159,20 +177,45 @@ void read_keys(const Json& object, const char* name, std::vector<std::string>& o
         out = texts(object, name);
 }
 
+// Every verb and place somebody can be sent with has its row.
 void check_plans(const SquadSettings& squad, const G& glue, Problems& problems)
 {
+    const auto verb = [&](const std::string& name, const std::string& where) {
+        if (!name.empty() && glue.verbs.find(name) == glue.verbs.end())
+            problems.push_back(where + ": the verb " + name + " has no row");
+    };
+    const auto place = [&](const std::string& name, const std::string& where) {
+        if (!name.empty() && glue.places.find(name) == glue.places.end())
+            problems.push_back(where + ": the place " + name + " has no row");
+    };
+    for (const auto& [name, row] : glue.places)
+        for (const auto& [kind, act] : row.clips)
+            verb(act, "place " + name + ", " + kind);
     for (const PlanTemplate& plan : squad.planning.plans)
         for (const PlanStep& step : plan.steps)
             for (const StepOrder& order : step.orders)
             {
                 const std::string where = "plan " + plan.id + ", step " + step.id;
-                if (glue.verbs.find(order.verb) == glue.verbs.end())
-                    problems.push_back(where + ": the verb " + order.verb + " has no row");
-                if (!order.fallback.empty() && glue.verbs.find(order.fallback) == glue.verbs.end())
-                    problems.push_back(where + ": the verb " + order.fallback + " has no row");
-                if (!order.place.empty() && glue.places.find(order.place) == glue.places.end())
-                    problems.push_back(where + ": the place " + order.place + " has no row");
+                if (order.verb.empty())
+                    problems.push_back(where + ": an order has no verb");
+                verb(order.verb, where);
+                verb(order.fallback, where);
+                place(order.place, where);
             }
+    for (const ReadyAnswer& row : squad.ready)
+        for (const auto& [role, duty] : row.duties)
+        {
+            const std::string where = "ready " + row.event + ", " + role;
+            verb(duty.verb, where);
+            verb(duty.fallback, where);
+            place(duty.place, where);
+        }
+    for (const AssistRow& row : squad.assist)
+    {
+        verb(row.verb, "assist " + row.id);
+        verb(row.move_verb, "assist " + row.id);
+        place(row.place, "assist " + row.id);
+    }
 }
 
 // How much of the strength at a place is the squad's own side's.

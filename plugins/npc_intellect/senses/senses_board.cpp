@@ -73,6 +73,7 @@ void SensesBoard::clear()
     looks_.clear();
     cloaked_.clear();
     pressure_.clear();
+    disoriented_.clear();
     ordered_pressure_.clear();
     person_.clear();
     ear_.clear();
@@ -95,6 +96,7 @@ void SensesBoard::forget(Handle who)
     std::erase_if(held_back_, his);
     std::erase_if(waiting_, his);
     pressure_.erase(who);
+    disoriented_.erase(who);
     ordered_pressure_.erase(who);
     person_.erase(who);
     ear_.erase(who);
@@ -222,6 +224,8 @@ bool SensesBoard::look(Handle observer, Handle target, Look conditions, const Ve
     }
     conditions.concealed = conditions.concealed || cloaked_.contains(target);
     conditions.pressure = pressure_on(observer);
+    if (const auto dazed = disoriented_.find(observer); dazed != disoriented_.end())
+        conditions.disoriented = dazed->second;
     if (const auto known = person_.find(observer); known != person_.end())
         conditions.person = known->second;
     const bool noticed = watch.notice.look(settings_, conditions, now) && watch.engine;
@@ -473,6 +477,15 @@ void SensesBoard::set_pressure(Handle observer, double pressure)
     pressure_[observer] = std::clamp(pressure, 0.0, 1.0);
 }
 
+void SensesBoard::set_disoriented(Handle observer, double strength)
+{
+    const std::lock_guard<std::mutex> guard(lock_);
+    if (strength > 0)
+        disoriented_[observer] = std::min(strength, 1.0);
+    else
+        disoriented_.erase(observer);
+}
+
 void SensesBoard::order_pressure(Handle observer, std::optional<double> pressure)
 {
     const std::lock_guard<std::mutex> guard(lock_);
@@ -717,7 +730,8 @@ void register_senses(Registry& registry, SensesBoard& board, Kernel& kernel, Pro
     entries.query("notice_time", "Seconds a soldier would need to notice somebody",
                   {needs("distance", Kind::number), takes("angle", Kind::number, "degrees off his view direction"),
                    takes("exposed", Kind::number), takes("light", Kind::number), takes("speed", Kind::number),
-                   takes("pressure", Kind::number), takes("vigilance", Kind::text, "idle, alert or combat")},
+                   takes("pressure", Kind::number), takes("disoriented", Kind::number, "0 to 1"),
+                   takes("vigilance", Kind::text, "idle, alert or combat")},
                   Kind::number, [b](const Value& args, Value& out, std::string& error) {
                       Look look;
                       look.distance = static_cast<float>(args.number_or("distance", 0));
@@ -726,6 +740,7 @@ void register_senses(Registry& registry, SensesBoard& board, Kernel& kernel, Pro
                       look.light = args.number_or("light", look.light);
                       look.speed = args.number_or("speed", look.speed);
                       look.pressure = args.number_or("pressure", look.pressure);
+                      look.disoriented = args.number_or("disoriented", look.disoriented);
                       const std::string_view vigilance = args.text_or("vigilance", "idle");
                       if (vigilance == "combat")
                           look.vigilance = Vigilance::combat;

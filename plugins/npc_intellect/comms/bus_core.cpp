@@ -36,7 +36,7 @@ bool read_type(const Json& types, const std::string& kind, std::vector<std::stri
                         {"like", "priority", "expires", "own_seconds", "squad_seconds", "all_seconds", "reaction",
                          "salience", "net", "obeyed", "cuts_in", "talks_over", "gesture", "instead", "needs", "answer",
                          "answer_chance", "answer_voices", "no_answer", "answers", "facts", "topic",
-                         "line_seconds"},
+                         "line_seconds", "off_net"},
                         where, problems);
     std::string like;
     if (text(*row, "like", like) && !read_type(types, like, chain, out, problems))
@@ -57,7 +57,16 @@ bool read_type(const Json& types, const std::string& kind, std::vector<std::stri
     flag(*row, "obeyed", out.obeyed);
     flag(*row, "cuts_in", out.cuts_in);
     flag(*row, "talks_over", out.talks_over);
-    text(*row, "gesture", out.gesture);
+    flag(*row, "off_net", out.off_net);
+    if (const Json* const signs = member(*row, "gesture"))
+    {
+        std::string only;
+        if (!signs->IsArray() && !text(*row, "gesture", only))
+            problems.push_back(where + ": gesture is not a name or a list of names");
+        out.gestures = signs->IsArray() ? texts(*row, "gesture") : std::vector<std::string>{only};
+        // An empty name takes back what `like` brought along.
+        std::erase(out.gestures, std::string());
+    }
     text(*row, "topic", out.topic);
     text(*row, "answer", out.answer);
     text(*row, "no_answer", out.no_answer);
@@ -79,12 +88,15 @@ void read_listens(const Json& list, std::vector<ListenRow>& out, Problems& probl
     for (const Json& row : list.GetArray())
     {
         const std::string where = "listens " + std::to_string(at++);
-        report_unknown_keys(row, {"event", "say", "speaker", "about", "to", "chance", "when", "facts"},
+        report_unknown_keys(row,
+                            {"event", "say", "say_from", "speaker", "about", "to", "also", "chance", "when", "facts"},
                             where, problems);
         ListenRow entry;
         if (!text(row, "event", entry.event) || entry.event.empty())
             problems.push_back(where + ": event is missing");
         text(row, "say", entry.say);
+        text(row, "say_from", entry.say_from);
+        flag(row, "also", entry.also);
         std::string word = "source";
         text(row, "speaker", word);
         if (word == "subject")
@@ -125,7 +137,7 @@ bool read_bus(const Json& document, BusSettings& out, Problems& problems)
     {
         report_unknown_keys(
             *timing,
-            {"heard_share", "silent_seconds", "gesture_seconds", "gap", "begin_gap", "answer_gap", "death_cuts",
+            {"heard_share", "silent_seconds", "gesture_seconds", "gap", "begin_gap", "answer_gap", "speaker_gap", "death_cuts",
              "line_seconds"},
             "timing", problems);
         read_number(*timing, "line_seconds", 0, false, settings.line_seconds, "timing", problems);
@@ -136,6 +148,7 @@ bool read_bus(const Json& document, BusSettings& out, Problems& problems)
         read_span(*timing, "gap", true, settings.gap, "timing", problems);
         read_span(*timing, "begin_gap", true, settings.begin_gap, "timing", problems);
         read_span(*timing, "answer_gap", true, settings.answer_gap, "timing", problems);
+        read_span(*timing, "speaker_gap", true, settings.speaker_gap, "timing", problems);
     }
     else
         problems.push_back("timing is missing or not an object");
@@ -264,7 +277,8 @@ void Bus::mark(const Event& what, std::string_view kind, double now)
 CommId Bus::add(BusWorld& world, CommRequest request, double now, double delay, bool nod)
 {
     const CommType* const row = settings_.enabled ? type(request.what.kind) : nullptr;
-    if (!row || request.what.source == kNoHandle || !world.alive(request.what.source))
+    if (!row || request.what.source == kNoHandle || !world.alive(request.what.source) ||
+        (taps.off_net(request.what.source) && !row->off_net))
         return 0;
     if (request.what.squad == kNoSquad)
         request.what.squad = world.squad_of(request.what.source);
@@ -329,29 +343,47 @@ CommId Bus::hear(BusWorld& world, const Event& event, double now)
         }
         return holds(row.when, *full);
     };
+    CommId told = 0;
     for (const ListenRow& row : settings_.listens)
     {
         if (!kind_matches(event.kind, row.event) || !fits(row))
             continue;
-        const Handle speaker = world.speaker(row.speaker, event);
-        if (speaker == kNoHandle)
-            return 0;
-        if (row.chance < 1 && !kernel_.stream("comms.listen", speaker).chance(row.chance))
-            return 0;
-        CommRequest request;
-        request.what = event;
-        if (!row.say.empty())
-            request.what.kind = row.say;
-        request.what.source = speaker;
-        if (row.about_source)
-            request.what.subject = event.source;
-        request.what.priority = 0;
-        row.facts.fill(request.what);
-        if (row.to_subject && event.subject != kNoHandle)
-            request.addressees.push_back(event.subject);
-        return say(world, request, now);
+        if (const CommId id = tell(world, row, event, now); id != 0)
+            told = id;
+        if (!row.also)
+            break;
     }
-    return 0;
+    return told;
+}
+
+CommId Bus::tell(BusWorld& world, const ListenRow& row, const Event& event, double now)
+{
+    const Handle speaker = world.speaker(row.speaker, event);
+    if (speaker == kNoHandle)
+        return 0;
+    if (row.chance < 1 && !kernel_.stream("comms.listen", speaker).chance(row.chance))
+        return 0;
+    CommRequest request;
+    request.what = event;
+    if (!row.say.empty())
+        request.what.kind = row.say;
+    if (!row.say_from.empty())
+    {
+        // The event names it, so what another module adds to its data is said without a row of its own here.
+        const std::string named(event.text(row.say_from));
+        if (named.empty() && row.say.empty())
+            return 0;
+        if (!named.empty())
+            request.what.kind = row.say.empty() ? named : row.say + "." + named;
+    }
+    request.what.source = speaker;
+    if (row.about_source)
+        request.what.subject = event.source;
+    request.what.priority = 0;
+    row.facts.fill(request.what);
+    if (row.to_subject && event.subject != kNoHandle)
+        request.addressees.push_back(event.subject);
+    return say(world, request, now);
 }
 
 LineQuery Bus::query(const BusWorld& world, const Event& what) const
@@ -376,7 +408,7 @@ LineQuery Bus::query(const BusWorld& world, const Event& what) const
             return out;
         }
     }
-    if (!row->gesture.empty())
+    if (!row->gestures.empty())
     {
         out.result = CommResult::gesture;
         out.duration = settings_.gesture_seconds;
@@ -391,6 +423,51 @@ bool Bus::cancel(CommId id)
         return false;
     waiting_.erase(at);
     return true;
+}
+
+void Bus::leave_net(Handle who, const Vec3& where, double now)
+{
+    taps.leave_net(who, where, now);
+    for (std::size_t i = 0; i < waiting_.size();)
+    {
+        const CommType* const row = type(waiting_[i].type);
+        if (waiting_[i].request.what.source != who || (row && row->off_net))
+        {
+            ++i;
+            continue;
+        }
+        lose(waiting_[i], "the speaker left the net");
+        waiting_.erase(waiting_.begin() + static_cast<std::ptrdiff_t>(i));
+    }
+}
+
+void Bus::join_net(Handle who)
+{
+    taps.join_net(who);
+}
+
+void Bus::break_off(BusWorld& world, Handle who, std::string_view kind, double now)
+{
+    for (std::vector<Message>* const list : {&spoken_, &waiting_})
+        for (std::size_t i = 0; i < list->size();)
+        {
+            const Message& message = (*list)[i];
+            if (message.request.what.source != who || !kind_matches(message.request.what.kind, kind))
+            {
+                ++i;
+                continue;
+            }
+            if (list == &spoken_)
+            {
+                if (const auto sound = sounds_.find(who); sound != sounds_.end() && now < sound->second)
+                    world.stop(who);
+                sounds_.erase(who);
+                busy_.erase(who);
+                nets_.erase(net_of(message));
+            }
+            lose(message, "it was broken off");
+            list->erase(list->begin() + static_cast<std::ptrdiff_t>(i));
+        }
 }
 
 Event Bus::report(const char* kind, const Message& message) const
@@ -473,6 +550,8 @@ bool Bus::has_turn(const Message& message, double now) const
         return false;
     if (row->cuts_in)
         return true;
+    if (const auto rest = rests_.find(message.request.what.source); rest != rests_.end() && now < rest->second)
+        return false;
     const auto taken = [&](const auto& times) {
         const auto known = times.find(net_of(message));
         return known != times.end() && now < known->second;
@@ -563,7 +642,8 @@ void Bus::begin(BusWorld& world, Message message, double now)
         // The plan of a squad says it in words, a script may say it with a number.
         intent.stealth = what.number("stealth") > 0 || what.text("intent") == "stealth";
         intent.has_line = choice.take != nullptr;
-        intent.gesture = row.gesture;
+        if (!row.gestures.empty())
+            intent.gesture = row.gestures[row.gestures.size() > 1 ? random.index(row.gestures.size()) : 0];
         signal = legibility.choose(intent, now);
         speaks = choice.take && signal.voice;
         if (choice.take && !signal.voice)
@@ -635,6 +715,7 @@ void Bus::begin(BusWorld& world, Message message, double now)
             busy_[what.source] = now + duration;
         if (speaks)
         {
+            rests_[what.source] = now + duration + random.range(settings_.speaker_gap.low, settings_.speaker_gap.high);
             begins_[net_of(message)] = now + random.range(settings_.begin_gap.low, settings_.begin_gap.high);
             if (!row.talks_over)
                 nets_[net_of(message)] = now + duration + random.range(settings_.gap.low, settings_.gap.high);
@@ -655,7 +736,7 @@ void Bus::arrive(BusWorld& world, const Message& message, double now)
     for (const Handle who : message.request.addressees.empty() ? world.members(what.squad)
                                                                : message.request.addressees)
         // Without a working radio on both ends only the voice carries.
-        if (who != what.source && world.alive(who) &&
+        if (who != what.source && world.alive(who) && !taps.off_net(who) &&
             ((!taps.silent(who) && !taps.silent(what.source)) || world.in_voice_reach(what.source, who)))
             reached.push_back(who);
     for (const Handle who : reached)
@@ -875,6 +956,7 @@ void Bus::clear()
     waiting_.clear();
     spoken_.clear();
     busy_.clear();
+    rests_.clear();
     sounds_.clear();
     nets_.clear();
     begins_.clear();
@@ -888,6 +970,7 @@ void Bus::clear()
 void Bus::forget(Handle who)
 {
     busy_.erase(who);
+    rests_.erase(who);
     sounds_.erase(who);
     nets_.erase(soldier_key(who));
     begins_.erase(soldier_key(who));

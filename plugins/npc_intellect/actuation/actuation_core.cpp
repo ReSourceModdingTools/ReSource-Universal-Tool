@@ -144,6 +144,8 @@ void ActuationCore::set_captain(CaptainRecord captain)
 void ActuationCore::set_settings(const ActuationSettings& settings)
 {
     settings_ = settings;
+    // Which bones make a clip one of the body stands in them.
+    facts_.clear();
 }
 
 bool ActuationCore::change(const std::string& file, std::string_view pointer, const Value& value,
@@ -179,7 +181,7 @@ void ActuationCore::tell(std::string_view kind, Handle npc, std::string_view rea
 SoldierHands* ActuationCore::find(Handle npc) const
 {
     const auto at = soldiers_.find(npc);
-    if (at != soldiers_.end() && hands_.manages(npc))
+    if (at != soldiers_.end() && present(npc, at->second))
         return const_cast<SoldierHands*>(&at->second);
     refuse("the NPC is gone, has not decided yet, or has no weapon and behavior that can be steered");
     return nullptr;
@@ -217,6 +219,7 @@ bool ActuationCore::see(Handle npc)
 void ActuationCore::forget(Handle npc)
 {
     soldiers_.erase(npc);
+    guests_.erase(npc);
     aimed_.erase(npc);
     salutes_.forget(npc);
 }
@@ -226,6 +229,10 @@ void ActuationCore::clear()
     soldiers_.clear();
     aimed_.clear();
     models_.clear();
+    facts_.clear();
+    guests_.clear();
+    ticked_ = -1;
+    tick_ = 0;
     salutes_.clear();
     gestures_missed_ = 0;
 }
@@ -270,6 +277,8 @@ const FireRate* ActuationCore::rate(const SoldierHands& row) const
 void ActuationCore::tick(double now)
 {
     now_ = now;
+    tick_ = ticked_ >= 0 ? std::max(0.0, now - ticked_) : 0;
+    ticked_ = now;
     for (auto at = aimed_.begin(); at != aimed_.end();)
     {
         std::vector<AimedShot>& shots = at->second;
@@ -281,19 +290,45 @@ void ActuationCore::tick(double now)
     for (auto& [npc, row] : soldiers_)
     {
         BodyFacts facts;
-        if (!hands_.manages(npc) || !hands_.body(npc, facts) || !facts.alive)
+        if (!hands_.body(npc, facts))
             continue;
+        if (!facts.alive)
+        {
+            tell_death(npc, row, facts);
+            continue;
+        }
+        if (row.downed || row.dies || !hands_.manages(npc))
+        {
+            // Out of the fight. Without a weapon there is nothing else to steer.
+            if (present(npc, row))
+            {
+                step_clip(npc, row, now);
+                step_layers(npc, row, now);
+            }
+            continue;
+        }
         step_captain(npc, row);
         step_leg(npc, row, facts, now);
+        step_fight(npc, row, facts);
         step_part(row, facts, now);
         step_lane(npc, row, facts, now, false);
         step_fire(npc, row, facts, now);
         step_clip(npc, row, now);
+        step_layers(npc, row, now);
         step_gesture(npc, row, now);
         step_salute(npc, row, facts, now);
         step_turn(npc, row, now);
         step_look(npc, row, facts, now);
         step_pose(npc, row, facts);
+    }
+    for (auto at = guests_.begin(); at != guests_.end();)
+    {
+        BodyFacts facts;
+        if (hands_.body(at->first, facts) && facts.alive)
+            step_clip(at->first, at->second, now);
+        else
+            at->second.clip.clear();
+        at = at->second.clip.empty() ? guests_.erase(at) : std::next(at);
     }
 }
 
@@ -345,6 +380,183 @@ void ActuationCore::step_leg(Handle npc, SoldierHands& row, const BodyFacts& fac
             hands_.reselect(npc);
         }
     }
+}
+
+// The game lets a soldier face his enemy and fire while he moves only within 1 distance for his kind of NPC, and
+// never at a sprint. A leg away from the enemy is a sprint, so he turns his back. Here the leg is judged by the
+// man's own weapon instead; the hands lift the game's rule for him while it holds.
+void ActuationCore::step_fight(Handle npc, SoldierHands& row, const BodyFacts& facts)
+{
+    const FightingLegSettings& rule = settings_.fighting;
+    const bool on_leg = row.leg_state == LegState::waiting || row.leg_state == LegState::moving;
+    double within = 0;
+    WeaponFacts held;
+    if (on_leg && row.leg.face != LegFace::path && facts.enemy != kNoHandle && hands_.can_fight_moving(npc) &&
+        hands_.weapon(npc, held))
+    {
+        const double reach = held.engage_max > 0 ? held.engage_max : held.range;
+        within = reach * (row.leg.face == LegFace::enemy ? rule.asked_share : rule.range_share);
+    }
+    double distance = 0;
+    const bool fights = within > 0 && hands_.enemy_distance(npc, distance) && distance <= within;
+    row.leg_fight_within = fights ? within : 0;
+    if (fights)
+        hands_.keep_running(npc);
+    if (fights == row.leg_fights)
+        return;
+    row.leg_fights = fights;
+    tell("actuation.fighting_leg", npc, fights ? "on" : "off", facts.enemy, &row.leg.point);
+}
+
+bool ActuationCore::fighting_leg(Handle npc) const
+{
+    const SoldierHands* const row = find(npc);
+    return row && row->leg_fights;
+}
+
+double ActuationCore::fight_within(Handle npc) const
+{
+    const SoldierHands* const row = find(npc);
+    return row ? row->leg_fight_within : 0;
+}
+
+// ---- what the model and the game's scripts can do
+
+bool ActuationCore::give_weapon(Handle npc, std::string_view weapon, std::string& error)
+{
+    if (find(npc))
+        return hands_.give_weapon(npc, std::string(weapon), error);
+    error = "he is not managed";
+    return false;
+}
+
+bool ActuationCore::has_activity(Handle npc, std::string_view activity) const
+{
+    ModelSequence found;
+    return hands_.signal_clip(npc, activity, found);
+}
+
+double ActuationCore::sequence_seconds(Handle npc, std::string_view sequence) const
+{
+    return hands_.clip_seconds(npc, sequence);
+}
+
+bool ActuationCore::has_sequence(Handle npc, std::string_view sequence) const
+{
+    return hands_.clip_seconds(npc, sequence) > 0;
+}
+
+bool ActuationCore::play_activity(Handle npc, std::string_view activity, double& seconds)
+{
+    if (!find(npc))
+        return refuse("he is not managed");
+    ModelSequence found;
+    if (!hands_.signal_clip(npc, activity, found))
+        return refuse("his model has no clip for the activity");
+    std::string error;
+    if (!start_clip({npc, found.name, 0}, nullptr, nullptr, true, error))
+        return refuse(std::move(error));
+    seconds = found.seconds;
+    return true;
+}
+
+bool ActuationCore::allow_synced_melee(Handle npc, bool on)
+{
+    SoldierHands* const row = find(npc);
+    if (!row)
+        return false;
+    if (row->melee_pairs == on)
+        return true;
+    if (!hands_.script_job(settings_.jobs.synced_melee, npc, kNoHandle, nullptr, on ? 1 : 0))
+        return refuse("the loaded scripts cannot switch the two-man melee");
+    row->melee_pairs = on;
+    return true;
+}
+
+void ActuationCore::note_hit(Handle npc, const HitFacts& hit)
+{
+    if (SoldierHands* const row = find(npc))
+    {
+        row->hit = hit;
+        row->was_hit = true;
+    }
+}
+
+bool ActuationCore::last_hit(Handle npc, HitFacts& out) const
+{
+    const SoldierHands* const row = find(npc);
+    if (!row || !row->was_hit)
+        return false;
+    out = row->hit;
+    return true;
+}
+
+bool ActuationCore::stand_down(Handle npc, bool on, std::string& error)
+{
+    SoldierHands* const row = find(npc);
+    if (!row)
+    {
+        error = "he is not managed";
+        return false;
+    }
+    if (row->stood_down == on)
+        return true;
+    if (!hands_.script_job(settings_.jobs.stand_down, npc, kNoHandle, nullptr, on ? 1 : 0))
+    {
+        error = "the loaded scripts cannot take or give back his weapon";
+        return false;
+    }
+    row->stood_down = on;
+    if (on && row->leg_state != LegState::none && hands_.end_leg(npc))
+        set_leg(npc, *row, LegState::none);
+    hands_.allow_shoot(npc, !on);
+    tell(on ? "soldier.surrendered" : "soldier.rearmed", npc, {}, kNoHandle, nullptr);
+    return true;
+}
+
+bool ActuationCore::stood_down(Handle npc) const
+{
+    const SoldierHands* const row = find(npc);
+    return row && row->stood_down;
+}
+
+bool ActuationCore::ride(Handle npc, const RideRequest& ride, std::string& error)
+{
+    SoldierHands* const row = find(npc);
+    const char* const why = !row              ? "he is not managed"
+                            : row->riding     ? "he is on a line already"
+                            : row->stood_down ? "he has surrendered"
+                                              : nullptr;
+    if (why)
+    {
+        error = why;
+        return false;
+    }
+    if (!hands_.script_job(settings_.jobs.ride, npc, ride.line, &ride.off, ride.fire ? 1 : 0))
+    {
+        error = "the loaded scripts or his model cannot ride this line";
+        return false;
+    }
+    row->riding = true;
+    row->ride_line = ride.line;
+    tell("soldier.ride_started", npc, {}, ride.line, &ride.off);
+    return true;
+}
+
+bool ActuationCore::riding(Handle npc) const
+{
+    const SoldierHands* const row = find(npc);
+    return row && row->riding;
+}
+
+void ActuationCore::ride_ended(Handle npc, std::string_view how)
+{
+    SoldierHands* const row = find(npc);
+    if (!row || !row->riding)
+        return;
+    row->riding = false;
+    tell("soldier.ride_ended", npc, how, row->ride_line, nullptr);
+    row->ride_line = kNoHandle;
 }
 
 void ActuationCore::step_lane(Handle npc, SoldierHands& row, const BodyFacts& facts, double now, bool always)
@@ -553,14 +765,24 @@ void ActuationCore::step_clip(Handle npc, SoldierHands& row, double now)
 {
     if (row.clip.empty())
         return;
-    const bool ends = now >= row.clip_until;
-    // Relaxed clips end with the first suspicion, a lowered weapon does not.
-    const bool startled = row.gesture ? hands_.endangered(npc)
-                                      : row.clip != "lowered" && (!hands_.relaxed(npc) || hands_.threatened(npc));
+    const bool ends = (row.clip_cut ? now + tick_ : now) >= row.clip_until;
+    bool startled = false;
+    if (row.clip_rule == ClipRule::danger)
+        startled = hands_.endangered(npc);
+    else if (row.clip_rule == ClipRule::suspicion)
+        startled = !hands_.relaxed(npc) || hands_.threatened(npc);
     if (!ends && !startled)
         return;
+    if (row.dies)
+    {
+        // The clip runs on until he is dead, so that he does not get up in between.
+        row.clip.clear();
+        let_die(npc, row);
+        return;
+    }
     hands_.stop_clip(npc);
     row.clip.clear();
+    release_kill(npc, row);
     tell("actuation.clip", npc, startled ? "startled" : "ended");
 }
 
@@ -833,6 +1055,8 @@ bool ActuationCore::move_to(Handle npc, const LegRequest& leg)
     SoldierHands* const row = find(npc);
     if (!row)
         return false;
+    if (row->downed || row->dies)
+        return refuse("he lies on the ground");
     if (!hands_.start_leg(npc, leg))
         return refuse("the game did not take the point");
     row->leg = leg;
@@ -1009,6 +1233,8 @@ bool ActuationCore::play(Handle npc, ClipUse use, double seconds)
     SoldierHands* const row = find(npc);
     if (!row)
         return false;
+    if (row->downed || row->dies)
+        return refuse("he lies on the ground");
     if (use != ClipUse::lowered && (!hands_.relaxed(npc) || hands_.threatened(npc)))
         return refuse("only a relaxed soldier plays this clip");
     if (use == ClipUse::salute && !hands_.signals(npc))
@@ -1025,22 +1251,36 @@ bool ActuationCore::play(Handle npc, ClipUse use, double seconds)
         return refuse("his model has no clip measured for " + std::string(wish.use));
     if (facts.traversing || !hands_.play_clip(npc, *clip, nullptr))
         return refuse("the game does not let him play a clip now");
-    row->clip = clip_use_name(use);
-    row->gesture = false;
-    row->clip_until = now_ + (seconds > 0 ? seconds : clip->clip->seconds);
+    ClipEnd end;
+    end.seconds = seconds > 0 ? seconds : clip->clip->seconds;
+    // Relaxed clips end with the first suspicion, a lowered weapon does not.
+    hold_clip(npc, *row, clip_use_name(use), end, use == ClipUse::lowered ? ClipRule::time : ClipRule::suspicion);
     tell("actuation.clip", npc, row->clip);
     return true;
 }
 
-bool ActuationCore::find_signal(Handle npc, std::string_view activity, bool crouched, ModelClip& out,
+// For a man on his way, `speed` above 0, only a clip that goes on with him counts: ahead, at about his speed.
+bool ActuationCore::find_signal(Handle npc, std::string_view activity, bool crouched, double speed, ModelClip& out,
                                 double& seconds) const
 {
+    const bool moves = speed > 0;
+    const auto keeps_up = [&](double forward, double left, double lasts) {
+        const double own = lasts > 0 ? std::hypot(forward, left) / lasts : 0;
+        return forward > std::abs(left) && std::abs(own - speed) <= clips_.signal_speed_share * speed;
+    };
     const ModelClips* const known = table(npc);
     std::set<std::string_view> tried;
     while (!activity.empty() && tried.insert(activity).second)
     {
         // The model itself says which clips are this signal. The measured ones are for signals it has no clip bound to.
-        if (ModelSequence own; hands_.signal_clip(npc, activity, own))
+        ModelSequence own;
+        bool bound = hands_.signal_clip(npc, activity, own);
+        if (bound && moves)
+        {
+            const ClipFacts* const facts = known_clip(npc, own.name);
+            bound = facts && facts->has_movement && keeps_up(facts->movement.x, facts->movement.y, facts->seconds);
+        }
+        if (bound)
         {
             out.clip = nullptr;
             out.name = own.name;
@@ -1051,7 +1291,9 @@ bool ActuationCore::find_signal(Handle npc, std::string_view activity, bool crou
         ClipWish wish;
         wish.use = activity;
         wish.crouched = crouched;
-        if (const ModelClip* const clip = known ? known->choose(wish, clips_) : nullptr)
+        wish.speed = speed;
+        const ModelClip* const clip = known ? known->choose(wish, clips_) : nullptr;
+        if (clip && (!moves || keeps_up(clip->clip->forward, clip->clip->left, clip->clip->seconds)))
         {
             out = *clip;
             seconds = clip->clip->seconds;
@@ -1077,20 +1319,25 @@ ActuationCore::Shown ActuationCore::show_gesture(Handle npc, std::string_view ac
     BodyFacts facts;
     if (!hands_.body(npc, facts) || !facts.alive)
         return no(Shown::never, "he is gone or dead");
+    if (row->downed || row->dies)
+        return no(Shown::never, "he lies on the ground");
     ModelClip clip;
-    double seconds = 0;
-    if (!find_signal(npc, activity, facts.stance == Stance::crouched, clip, seconds))
+    ClipEnd end;
+    const bool crouched = facts.stance == Stance::crouched;
+    // The clips move the whole body. One that stands would stop him on his way, so it waits until he stands.
+    // Without a speed yet he is setting off, and only a clip that stands would fit.
+    const double speed = length(facts.velocity);
+    const bool on_the_way = facts.moving && !facts.traversing && speed > 0 &&
+                            find_signal(npc, activity, crouched, speed, clip, end.seconds);
+    if (!on_the_way && !find_signal(npc, activity, crouched, 0, clip, end.seconds))
         return no(Shown::never, "his model has no clip for " + std::string(activity));
-    // The clips move the whole body, so they would stop him on his way.
-    if (facts.moving || facts.traversing)
+    if (!on_the_way && (facts.moving || facts.traversing))
         return no(Shown::not_now, "he is moving");
     if (hands_.endangered(npc))
         return no(Shown::not_now, "he is in danger");
     if (!hands_.play_clip(npc, clip, nullptr))
         return no(Shown::not_now, "the game does not let him play a clip now");
-    row->clip = std::string(activity);
-    row->clip_until = now_ + seconds;
-    row->gesture = true;
+    hold_clip(npc, *row, std::string(activity), end, ClipRule::danger);
     tell("actuation.gesture", npc, activity);
     return Shown::yes;
 }
@@ -1187,13 +1434,16 @@ void ActuationCore::step_captain(Handle npc, SoldierHands& row)
 
 bool ActuationCore::clear_clip(Handle npc)
 {
-    SoldierHands* const row = find(npc);
+    SoldierHands* const row = clip_row(npc);
     if (!row)
         return false;
     if (row->clip.empty())
         return true;
-    hands_.stop_clip(npc);
     row->clip.clear();
+    if (row->dies)
+        return let_die(npc, *row);
+    hands_.stop_clip(npc);
+    release_kill(npc, *row);
     tell("actuation.clip", npc, "ended");
     return true;
 }

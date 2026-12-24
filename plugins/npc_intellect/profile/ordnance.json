@@ -1,0 +1,48 @@
+{
+ "format": "npc-intellect-ordnance-v1",
+ // What soldiers throw or set off. A kind this level has not loaded is left out, with 1 line in the log.
+ // weapon: the game's name; projectile: how it flies, a row of world.json. Or task: a row of script-bridge.json that
+ // sets it off where he stands, for places within radius. ability: only for roles that have it in outfit.json.
+ // does: its effects, free names that purposes use, the main one first. safe_distance: how far every friend and the
+ // thrower stay from the burst, 0: it does them no harm. radius, seconds: of the effect. event: told when the effect
+ // begins, besides ordnance.burst. zone: the effect hides what is behind it, under this kind in the list of dangers.
+ "kinds": [
+  {"id": "frag", "weapon": "mp_weapon_frag_grenade", "projectile": "frag",
+   "does": ["damage"], "safe_distance": 350, "radius": 350, "seconds": 0},
+  {"id": "sticky", "weapon": "mp_weapon_sticky_grenade", "projectile": "sticky",
+   "does": ["damage"], "safe_distance": 350, "radius": 350, "seconds": 0},
+  {"id": "arc", "weapon": "mp_weapon_grenade_emp", "projectile": "arc",
+   "does": ["electric", "stun"], "safe_distance": 350, "radius": 350, "seconds": 0},
+  {"id": "thermite", "weapon": "mp_weapon_thermite_grenade", "projectile": "thermite",
+   "does": ["fire"], "safe_distance": 160, "radius": 120, "seconds": 6},
+  {"id": "gas", "weapon": "mp_weapon_grenade_gas", "projectile": "gas",
+   "does": ["gas"], "safe_distance": 350, "radius": 350, "seconds": 20},
+  {"id": "electric_smoke", "weapon": "mp_weapon_grenade_electric_smoke", "projectile": "electric_smoke",
+   "does": ["electric_smoke", "smoke"], "safe_distance": 230, "radius": 210, "seconds": 10,
+   "event": "ordnance.smoke", "zone": "smoke"},
+  {"id": "smoke", "weapon": "mp_weapon_grenade_bangalore", "projectile": "smoke",
+   "does": ["smoke"], "safe_distance": 0, "radius": 350, "seconds": 8.6,
+   "event": "ordnance.smoke", "zone": "smoke"},
+  {"id": "gravity", "weapon": "mp_weapon_grenade_gravity", "projectile": "gravity",
+   "does": ["gravity"], "safe_distance": 200, "radius": 160, "seconds": 0},
+  {"id": "scan", "task": "ordnance.scan", "ability": "scan",
+   "does": ["scan"], "safe_distance": 0, "radius": 1250, "seconds": 4.5, "event": "ordnance.scan"}
+ ],
+ // What it is for. effects: the best first; what a role prefers goes before that. pause_s: of a squad between 2 uses,
+ // divided by grenade_rate of npc-tactics.json and of the man in outfit.json.
+ "purposes": [
+  {"id": "kill", "effects": ["damage", "fire", "gravity"], "pause_s": 20},
+  {"id": "flush", "effects": ["fire", "damage", "gas"], "pause_s": 20},
+  {"id": "deny", "effects": ["fire", "gas", "electric_smoke"], "pause_s": 25},
+  {"id": "screen", "effects": ["smoke"], "pause_s": 30},
+  {"id": "stun", "effects": ["stun", "gravity"], "pause_s": 25},
+  {"id": "anti_armor", "effects": ["electric", "electric_smoke", "damage"], "pause_s": 15},
+  {"id": "scan", "effects": ["scan"], "pause_s": 30}
+ ],
+ // From the order until it leaves the hand.
+ "hand_s": 1.0,
+ // Throws are worked out before somebody asks: for the purposes named here at every threat a squad knows, looked at
+ // every look_s, and for whatever was asked in the last forget_s. An answer counts for answer_s, while neither the
+ // thrower nor the place has moved more than answer_moved.
+ "ahead": {"purposes": ["kill", "flush"], "look_s": 0.5, "answer_s": 2, "answer_moved": 96, "forget_s": 3}
+}

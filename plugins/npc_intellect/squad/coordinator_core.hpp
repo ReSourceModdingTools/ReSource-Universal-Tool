@@ -5,6 +5,7 @@
 
 #include <cstdint>
 #include <map>
+#include <set>
 #include <string>
 #include <string_view>
 #include <unordered_map>
@@ -40,6 +41,28 @@ struct FeatureSettings
     double unseen_ability = 0;    // how much an ability counts that nobody saw him use, against one that was seen
 };
 
+// Help for a mate, by the nearest man who has his hands free.
+struct AssistRow
+{
+    std::string id;
+    std::vector<FactTest> when;   // on the mate: pinned, broken, health, ammo, out_of_ammo, reloading, riding
+    std::vector<FactTest> helper; // on the helper: the traits, role and abilities of his outfit, sees, health
+    std::string verb, fire;       // of a helper who has the threat in sight: he stays where he is and shoots
+    std::string move_verb, place; // of 1 who has not: he goes to the mate. Empty: such a man does not help
+    double range = 0;             // how far away a helper may be, 0: any distance
+    double seconds = 0;           // how long he helps
+    double again = 0;             // seconds until the same mate gets this help again
+};
+
+// What seeing something happen to somebody of the own side does to the others, as shares of 1 man lost or taken down.
+struct WitnessRow
+{
+    std::string event;
+    double radius = 0;
+    double loss = 0;    // weighs on them
+    double success = 0; // or hardens them
+};
+
 // All of npc-tactics.json.
 struct SquadSettings
 {
@@ -51,6 +74,8 @@ struct SquadSettings
     TargetSettings targets;
     FeatureSettings features;
     std::vector<ReadyAnswer> ready;
+    std::vector<AssistRow> assist;
+    std::vector<WitnessRow> witness;
     // What the squad can be told to do by one word, such as "search", to the plan that does it.
     std::map<std::string, std::string, std::less<>> ordered_plans;
 };
@@ -85,6 +110,20 @@ struct MemberPicture
     double noticed = 0;      // 0 to 1, how much the enemy who knows most of him knows
     bool unnoticed = false;  // no enemy is aware of him
     std::vector<ShotOdds> odds; // empty while his weapon's figures are not known
+    Facts person;             // what his outfit says about him, by name; "role.<name>" is 1 for his role
+    bool out_of_ammo = false; // nothing left to load
+    bool riding = false;      // hangs on a zipline, in everybody's view
+};
+
+// Something that keeps an opponent from fighting as he could, by a row of knowledge.json. Nothing here knows the kinds.
+struct Weakness
+{
+    Handle opponent = kNoHandle;
+    std::string kind;
+    double strength = 0; // 0 to 1
+    double confidence = 1;
+    double until = 0;
+    std::vector<std::string> answers; // what the row says may be done about it, empty: whatever the squad can
 };
 
 // An opponent as the squad knows him.
@@ -107,6 +146,9 @@ struct EnemyPicture
     double ability_ready = 0; // 0 to 1
     bool ability_seen = false; // false: that he has one is only assumed
     double evidence = 0;      // 0 to 1, how much the magazine and the ability rest on
+    std::vector<Weakness> weak; // everything that keeps him from fighting now
+    bool weak_known = false;    // false: nobody keeps such a list, the single values above count
+    double armored = 0;         // 1: only what is made for it harms him much
 };
 
 struct SquadPicture
@@ -135,18 +177,21 @@ struct PlaceWish
     Vec3 around; // somebody named this point: a place near it is wanted
     bool has_around = false;
     std::vector<std::string> taken;
+    double least = 0; // no place closer to the threat than this
 };
 
 struct PlaceFound
 {
     std::string resource;
     std::vector<std::string> blocks;
+    std::string verb; // what there is to do at this very place, empty: what the order says
     Vec3 position;
     Vec3 watch;
     bool has_watch = false;
     double travel = 0;  // seconds
     double exposed = 0; // seconds of it in the open
     bool safe = true;   // the way there has cover for every dash
+    std::vector<std::string> lines; // the ziplines of the way there, 1 man at a time
     bool stays = false; // the place is what he aims at, he does not go there. `travel` is then how long it takes
                         // from his act until it has its effect, such as a grenade's flight and fuse
 };
@@ -170,6 +215,15 @@ class SquadWorld
     {
         (void)squad;
         (void)out;
+        return false;
+    }
+    // Whether he has something for this purpose, a purpose of the service "ordnance", that can be used there now.
+    virtual bool can_use(Handle who, std::string_view purpose, const Vec3& at, Handle target)
+    {
+        (void)who;
+        (void)purpose;
+        (void)at;
+        (void)target;
         return false;
     }
 
@@ -255,6 +309,17 @@ class Coordinator
     void died(Handle who, bool witnessed, double now);
     void machine_turned(SquadId id, double gain, const Vec3& where, double radius, double now);
     void flanked(Handle who, double now);
+    // The squad noticed that an opponent cannot fight as he could. Who does what about it was shared out before, so
+    // they act at once and until it is over. The same again only makes it last longer.
+    void vulnerable(SquadId id, const Weakness& weak, SquadWorld& world, double now);
+    // An empty kind: all of it is over.
+    void recovered(SquadId id, Handle opponent, std::string_view kind, double now);
+    // He gave himself up: for his squad he is gone like a dead man, but he can come back.
+    void stood_down(Handle who, double now);
+    void rearmed(Handle who, double now);
+    // The others of his side within the radius of the row for `event` saw it.
+    void witnessed(std::string_view event, int team, const Vec3& where, Handle except, double now);
+    void riding(Handle who, bool on);
     // Starts the drill of that name at the next look.
     void trigger(SquadId id, std::string_view what);
     void backup(SquadId id, int state, double now);
@@ -329,6 +394,28 @@ class Coordinator
         bool stays = false;  // he acts from where he is
         bool news = true;    // somebody else tells him, and it is not what he does already
     };
+    struct Errand // something short he does besides the plan
+    {
+        std::string why;    // the kind of a weakness or the id of an assist row
+        std::string answer; // of a prepared answer
+        std::string fire;
+        Handle about = kNoHandle;
+        std::uint64_t order = 0; // 0: he only shoots differently
+        double until = -1;
+    };
+    struct Sending
+    {
+        Errand errand;
+        std::string verb, place, fallback, purpose;
+        const EnemyPicture* threat = nullptr;
+        const Vec3* around = nullptr;
+        bool prepared = false;
+        double arrives = 0;  // share of the way that has to be done by the end of the errand
+        double seconds = 0;  // how long he does it once he is there, 0: until the end of the errand
+        double least = 0;    // no place closer to the threat than this
+        int variant = 0;
+        bool about_target = false; // the order is about `errand.about`, not about the threat
+    };
     struct Man
     {
         MoraleMind mind;
@@ -339,6 +426,13 @@ class Coordinator
         std::string fire; // how the running step wants him to shoot, empty: his own choice
         std::map<std::string, std::string, std::less<>> duties; // his role in each prepared answer, by event
         std::vector<Heard> orders; // the last is the newest
+        Errand errand;
+        std::map<std::string, double> rests; // assist row to when he gives that help again
+        bool was_reloading = false;
+        bool rides = false;
+        bool gave_up = false; // counts as lost but lives
+        double moved_off = -kAnyNumber;
+        int moves_off = 0;
         MemberPicture seen;
         double died_at = -1;
         double dead_known_at = -1; // when the squad will have understood it
@@ -377,6 +471,7 @@ class Coordinator
         bool waits = false;
         bool issued = false;
         bool forced = false;
+        std::string trigger; // what started it, empty when it was chosen
     };
     struct Unit // what the squad has in mind
     {
@@ -387,6 +482,8 @@ class Coordinator
         Facts features, chosen_features, plan_bias, forced_features;
         std::string trigger;
         std::string state;
+        std::set<std::string> passed_over; // plans that could not be carried out for the trigger they answer
+        std::map<std::pair<Handle, std::string>, double> helped; // mate and assist row to when he gets it again
         std::string forced_fire;
         std::string last_failure, last_repair;
         std::vector<EnemyPicture> enemies;
@@ -451,6 +548,18 @@ class Coordinator
     void share_targets(Group& group, Unit& unit);
     void share_sectors(Group& group, Unit& unit, SquadWorld& world);
     void run_fire(Group& group, Unit& unit, double now);
+    // The distance he wants between himself and a threat.
+    static double own_distance(const Man& him);
+    // Those who fight from afar move off when somebody comes too close.
+    void keep_distances(Group& group, Unit& unit, SquadWorld& world, double now);
+    void run_assists(Group& group, Unit& unit, SquadWorld& world, double now);
+    void watch_reloads(const Group& group, const Unit& unit, double now);
+    void end_errands(Group& group, double now);
+    void end_errand(Handle who, Man& him);
+    // False when he cannot or will not do it; then he goes on as ordered.
+    bool send(Group& group, Unit& unit, Handle who, Man& him, Sending what, SquadWorld& world, double now);
+    bool reserve_way(Handle who, const PlaceFound& found, std::string_view purpose, int priority, double now,
+                     double until);
     Candidate candidate(const GroupMember& member, const Man& him, double now) const;
     // Shares out who answers what may happen next.
     void share_answers(Group& group, double now);

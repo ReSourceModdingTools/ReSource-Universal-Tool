@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <set>
 #include <utility>
 
 namespace npci
@@ -86,6 +87,11 @@ double WeaponFigures::burst_seconds() const
     return shots_per_second > 0 ? std::max(1.0, burst_shots) / shots_per_second : 0.0;
 }
 
+double Candidate::of_his_own(std::string_view name) const
+{
+    return fact(person, name, name == "engage_near" ? weapon.standoff : name == "engage_far" ? weapon.reach : 0.0);
+}
+
 std::vector<Facts> rank_abilities(const std::vector<Candidate>& men)
 {
     std::vector<Facts> out(men.size());
@@ -110,6 +116,16 @@ std::vector<Facts> rank_abilities(const std::vector<Candidate>& men)
         return rate > 0 ? man.weapon.magazine / rate : 0.0;
     });
     rank("reach", [](const Candidate& man) { return man.weapon.reach; });
+    // What is known about the men themselves. A name nobody has a value for is no ability at all.
+    std::set<std::string, std::less<>> names;
+    for (const Candidate& man : men)
+        for (const auto& [name, value] : man.person)
+            names.insert(name);
+    for (const std::string& name : names)
+        rank(name.c_str(), [&](const Candidate& man) { return man.of_his_own(name); });
+    // Without such knowledge the weapon in his hands says from where he fights.
+    rank("engage_near", [](const Candidate& man) { return man.of_his_own("engage_near"); });
+    rank("engage_far", [](const Candidate& man) { return man.of_his_own("engage_far"); });
     rank("standoff", [](const Candidate& man) { return man.weapon.standoff; });
     rank("close", [&](const Candidate& man) { return man.weapon.close_damage * volume(man); });
     rank("suppress", [](const Candidate& man) { return man.weapon.suppresses; });
@@ -148,6 +164,8 @@ std::vector<std::size_t> assign_roles(const PlanTemplate& plan, const std::vecto
             double sum = 0, weights = 0;
             for (const auto& [ability, weight] : role.suits)
             {
+                if (abilities[i].find(ability) == abilities[i].end())
+                    continue;
                 sum += weight * fact(abilities[i], ability);
                 weights += std::abs(weight);
             }

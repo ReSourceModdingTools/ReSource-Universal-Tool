@@ -1,6 +1,8 @@
 #include "world_settings.hpp"
 
 #include <cmath>
+#include <functional>
+#include <map>
 #include <utility>
 
 namespace npci
@@ -43,6 +45,88 @@ bool above_zero(float value, const char* name, Problems& problems)
         return true;
     problems.push_back(std::string("world.json: ") + name + " has to be above 0");
     return false;
+}
+
+bool vector_in(const Json& object, const char* name, Vec3& out)
+{
+    const Json* const list = member(object, name);
+    if (!list || !list->IsArray() || list->Size() != 3)
+        return false;
+    float* const to[] = {&out.x, &out.y, &out.z};
+    for (rapidjson::SizeType i = 0; i < 3; ++i)
+    {
+        if (!(*list)[i].IsNumber() || !std::isfinite((*list)[i].GetDouble()))
+            return false;
+        *to[i] = static_cast<float>((*list)[i].GetDouble());
+    }
+    return true;
+}
+
+bool read_clip_places(const Json& root, WorldSettings& s, Problems& problems)
+{
+    const Json* const rows = member(root, "clip_places");
+    if (!rows || !rows->IsArray())
+    {
+        problems.push_back("world.json: list clip_places is missing");
+        return false;
+    }
+    static const std::map<std::string, spatial::PlaceSource, std::less<>> kSources = {
+        {"ground", spatial::PlaceSource::ground},
+        {"wall", spatial::PlaceSource::wall},
+        {"wall_end", spatial::PlaceSource::wall_end},
+        {"opening", spatial::PlaceSource::opening}};
+    bool good = true;
+    const auto wrong = [&](const std::string& what) {
+        problems.push_back("world.json: " + what);
+        good = false;
+    };
+    for (const Json& row : rows->GetArray())
+    {
+        spatial::PlaceKind kind;
+        std::string source;
+        if (!text(row, "id", kind.id) || kind.id.empty())
+        {
+            wrong("a row of clip_places has no id");
+            continue;
+        }
+        const std::string where = "clip_places." + kind.id;
+        text(row, "from", source);
+        if (const auto known = kSources.find(source); known != kSources.end())
+            kind.source = known->second;
+        else
+            wrong(where + ".from is ground, wall, wall_end or opening");
+        good = numbers(row,
+                       {{"off", &kind.off}, {"yaw", &kind.yaw}, {"step", &kind.step}, {"spacing", &kind.spacing}},
+                       where, problems, {"id", "from", "probes"}) &&
+               good;
+        if (kind.step <= 0)
+            wrong(where + ".step has to be above 0");
+        const Json* const probes = member(row, "probes");
+        if (!probes || !probes->IsArray() || probes->Empty())
+        {
+            wrong(where + ".probes is missing");
+            continue;
+        }
+        for (const Json& entry : probes->GetArray())
+        {
+            spatial::Probe probe;
+            if (!vector_in(entry, "from", probe.from) || !vector_in(entry, "to", probe.to) ||
+                !flag(entry, "hits", probe.hits))
+                wrong(where + ": a probe needs from and to with 3 numbers, and hits");
+            double value = 0;
+            if (real(entry, "size", value))
+                probe.size = static_cast<float>(value);
+            if (real(entry, "least", value))
+                probe.least = static_cast<float>(value);
+            if (real(entry, "most", value))
+                probe.most = static_cast<float>(value);
+            report_unknown_keys(entry, {"from", "to", "hits", "size", "least", "most"}, "world.json: " + where,
+                                problems);
+            kind.probes.push_back(probe);
+        }
+        s.clip_places[kind.id] = std::move(kind);
+    }
+    return good;
 }
 
 bool read_dangers(const Json& root, WorldSettings& s, Problems& problems)
@@ -205,7 +289,8 @@ bool read_world_settings(std::string_view json, WorldSettings& out, Problems& pr
                          {"floor_normal", &s.throwing.floor_normal},
                          {"rest_speed", &s.throwing.rest_speed},
                          {"squeeze", &s.throwing.squeeze},
-                         {"settle_seconds", &s.throwing.settle_seconds}});
+                         {"settle_seconds", &s.throwing.settle_seconds},
+                         {"bank_step", &s.throwing.bank_step}});
     section("escape", {{"damage", &s.escape.damage},
                        {"exposure", &s.escape.exposure},
                        {"seconds", &s.escape.seconds},
@@ -213,6 +298,21 @@ bool read_world_settings(std::string_view json, WorldSettings& out, Problems& pr
                        {"horizon", &s.escape_horizon},
                        {"reaction", &s.escape_reaction},
                        {"dodge_distance", &s.escape_dodge}});
+    section("cornered", {{"distance", &s.cornered_distance}, {"seconds", &s.cornered_seconds}});
+    section("ziplines", {{"look_seconds", &s.line_look_seconds},
+                         {"move", &s.line_move},
+                         {"speed", &s.lines.speed},
+                         {"link_seconds", &s.lines.link_seconds},
+                         {"reach", &s.lines.reach},
+                         {"drop", &s.lines.drop},
+                         {"step", &s.lines.step}});
+    if (const Json* const lines = member(root, "ziplines");
+        lines && lines->IsObject() && (!text(*lines, "class", s.line_class) || s.line_class.empty()))
+    {
+        problems.push_back("world.json: ziplines.class is missing");
+        good = false;
+    }
+    section("drops", {{"seconds", &s.drop_seconds}, {"exposure_seconds", &s.drop_exposure_seconds}});
     section("work", {{"query_seconds", &s.query_seconds},
                      {"job_priority", &priority},
                      {"ground_reach", &s.ground_reach},
@@ -378,12 +478,14 @@ bool read_world_settings(std::string_view json, WorldSettings& out, Problems& pr
                             {"roll_keep", &p.roll_keep},
                             {"bounce_speed", &p.bounce_speed},
                             {"inner_radius", &p.inner_radius},
-                            {"outer_radius", &p.outer_radius}},
+                            {"outer_radius", &p.outer_radius},
+                            {"stops_on", &p.stops_on}},
                            "projectiles." + name, problems) &&
                    good;
             s.projectiles[name] = p;
         }
     good = read_dangers(root, s, problems) && good;
+    good = read_clip_places(root, s, problems) && good;
     if (const Json* const entries = member(root, "entries"); entries && entries->IsArray())
         for (const Json& row : entries->GetArray())
         {
@@ -410,8 +512,9 @@ bool read_world_settings(std::string_view json, WorldSettings& out, Problems& pr
         }
     report_unknown_keys(root,
                         {"format", "body", "exposure", "cover", "cover_weights", "routes", "clearing", "vantage",
-                         "throwing", "escape", "work", "opponents", "movement", "layers", "projectiles", "entries",
-                         "shares", "feeds", "claims", "doors", "shields", "survey", "dangers"},
+                         "throwing", "escape", "cornered", "ziplines", "drops", "work", "opponents", "movement",
+                         "layers", "projectiles", "entries", "shares", "feeds", "claims", "doors", "shields", "survey",
+                         "dangers", "clip_places"},
                         "world.json", problems);
 
     // What the geometry divides or steps by.
@@ -420,6 +523,8 @@ bool read_world_settings(std::string_view json, WorldSettings& out, Problems& pr
                                                    {s.cover.pitch, "cover.pitch"},
                                                    {s.cover.reach, "cover.reach"},
                                                    {s.throwing.chord_error, "throwing.chord_error"},
+                                                   {s.lines.step, "ziplines.step"},
+                                                   {s.lines.speed, "ziplines.speed"},
                                                    {s.throwing.squeeze, "throwing.squeeze"},
                                                    {s.clearing.corner_step, "clearing.corner_step"},
                                                    {s.feeds.threat_reach, "feeds.threat_reach"},

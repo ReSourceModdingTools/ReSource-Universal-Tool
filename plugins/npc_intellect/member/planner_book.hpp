@@ -4,6 +4,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <functional>
 #include <map>
 #include <string>
 #include <string_view>
@@ -45,6 +46,12 @@ struct PlannerGame
     double push_speed = 0;    // an opponent who comes at least this fast pushes
     double push_angle = 0;    // degrees off the line to the soldier that still count as coming at him
     double push_again_s = 0;  // after this long without 1 the next push is news again
+    std::map<std::string, std::string> dodge_conditions; // of the game, and the kind of threat each one reports
+    std::vector<std::string> no_ammo_conditions;
+    std::vector<std::string> synced_melee_schedules;
+    std::vector<std::string> flinch_schedules;
+    std::map<std::string, double, std::less<>> trait_fallback; // for somebody without an outfit
+    double friend_near = 0; // units to a man of another squad
 };
 
 bool read_planner_game(std::string_view text, PlannerGame& out, Problems& problems);
@@ -108,6 +115,8 @@ class MemberBook final : public Members
     bool intention(Handle npc, MemberIntention& out) const override;
     bool order(Handle npc, const MemberOrder& order) override;
     void cancel_order(Handle npc) override;
+    bool take_body(Handle npc, double until) override;
+    bool body_taken(Handle npc) const;
     MemberFaults faults() const override;
     std::vector<Handle> all() const override;
 
@@ -120,6 +129,7 @@ class MemberBook final : public Members
         MemberPlanner planner;
         MemberFacts facts;
         SpotSearches searches;
+        double body_until = 0; // another module moves his body until then
     };
     void tell(Handle npc, const MemberNews& news);
     void tell(Handle npc, std::string_view kind, std::string_view reason, const Vec3& where,

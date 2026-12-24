@@ -407,6 +407,20 @@ bool register_comms(Registry& registry, const CommsEntries& parts, std::string& 
                                                 static_cast<SquadId>(args.number_or("squad", 0))));
               return true;
           });
+    entry("comms.radio_works", "Whether anybody of the squad has a radio that works now", false,
+          {Param{"squad", Kind::number, false, ""}}, Kind::boolean, [p](const Value& args, Value& out, std::string&) {
+              out = Value::flag(p.api->radio_works(static_cast<SquadId>(args.number_or("squad", 0))));
+              return true;
+          });
+    entry("comms.jam", "Cuts off every radio inside a circle for a time. False when there is none", true,
+          {Param{"position", Kind::vector, false, "the middle"}, Param{"radius", Kind::number, false, "units"},
+           Param{"seconds", Kind::number, false, ""}, Param{"by", Kind::entity, true, "who causes it"}},
+          Kind::boolean, [p](const Value& args, Value& out, std::string&) {
+              out = Value::flag(p.api->jam(args.vector_or("position", {}),
+                                           static_cast<float>(args.number_or("radius", 0)),
+                                           args.number_or("seconds", 0), args.entity_or("by", kNoHandle)));
+              return true;
+          });
     entry("comms.allow_tap", "Lets a player use a tap kind whose row says allowed, or takes that back", true,
           {Param{"player", Kind::entity, false, ""}, Param{"kind", Kind::text, false, ""},
            Param{"allowed", Kind::boolean, false, ""}},
@@ -450,7 +464,19 @@ bool register_comms(Registry& registry, const CommsEntries& parts, std::string& 
         {"tap.heard", "a tapped message is played to a player: source speaker, subject the player",
          {id, of, Param{"line", Kind::text, false, "the line"}, Param{"event", Kind::text, false, "the sound"},
           Param{"duration", Kind::number, false, "seconds"}}},
-        {"scene.friend_appears", "a friendly machine, titan or turret came to the squad: source who sees it, subject it",
+        {"tap.landing", "backup was granted to a squad a player listens to: source the caller, subject the player, "
+                        "position where they land",
+         {Param{"seconds", Kind::number, true, "until then"}, Param{"count", Kind::number, true, "how many"},
+          Param{"entry", Kind::text, true, "how they come"}}},
+        {"comms.call_denied", "a player who listens in denied a call for backup: source he, subject the caller",
+         {Param{"id", Kind::number, false, "the number of the call"}}},
+        {"comms.jammed", "a squad lost its radio: source who caused it",
+         {Param{"seconds", Kind::number, false, "for so long, 0: until he stops"}}},
+        {"comms.restored", "the radio of a squad works again", {}},
+        {"comms.banter", "a relaxed soldier talks to another: source he, subject the other",
+         {Param{"part", Kind::text, false, "open or reply"}, Param{"radio", Kind::number, false, "1 over the radio"}}},
+        {"scene.friend_appears",
+         "a friendly machine, titan or turret came to the squad: source who sees it, subject it",
          {}},
         {"scene.friend_near", "it came near: source who sees it, subject it", {}},
         {"scene.machine_turned", "a machine changed sides: source who sees it, subject it", {}},

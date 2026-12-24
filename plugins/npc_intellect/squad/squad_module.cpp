@@ -11,6 +11,8 @@
 #include <memory>
 #include <set>
 #include <string>
+#include <string_view>
+#include <tuple>
 #include <unordered_map>
 #include <utility>
 #include <vector>
@@ -19,6 +21,7 @@
 #include "../core/module.hpp"
 #include "../debug/debug_api.hpp"
 #include "../knowledge/knowledge_api.hpp"
+#include "../outfit/outfit_api.hpp"
 #include "../plugin.hpp"
 #include "../script_bridge/script_bridge_api.hpp"
 #include "../senses/senses_api.hpp"
@@ -30,12 +33,29 @@
 #include "squad_service.hpp"
 #include "squad_sync.hpp"
 
+// Two services other modules may bring. Without them a squad throws what its men carry and plays no scenes.
+#if __has_include("../ordnance/ordnance_api.hpp")
+#include "../ordnance/ordnance_api.hpp"
+#define NPCI_SQUAD_ORDNANCE 1
+#else
+#define NPCI_SQUAD_ORDNANCE 0
+#endif
+#if __has_include("../repertoire/repertoire_api.hpp")
+#include "../repertoire/repertoire_api.hpp"
+#define NPCI_SQUAD_REPERTOIRE 1
+#else
+#define NPCI_SQUAD_REPERTOIRE 0
+#endif
+
 namespace npci
 {
 namespace
 {
 constexpr const char* kFile = "npc-tactics.json";
 constexpr const char* kFlankSuccess = "flank_success"; // measure of debug.json, 1 or 0 for each man sent
+constexpr const char* kBody = "body";                       // the same, for somebody of the own side found dead
+constexpr std::string_view kBodyFound = "body_found";       // what a plan can answer
+constexpr std::string_view kAbility = "can.";               // facts about a man: what his outfit lets him do
 constexpr const char* kMissingMate = "missing_squadmate"; // the stimulus of the service "knowledge"
 
 struct Layout
@@ -183,6 +203,9 @@ class SquadModule final : public Module
             out = share_of(effect, who);
             return true;
         };
+        ask.can_use = [this](Handle who, std::string_view purpose, const Vec3& at, Handle target) {
+            return can_use(who, purpose, at, target);
+        };
         places_->questions(std::move(ask));
         has_sync_ = sync_.load(host);
         if (!has_sync_)
@@ -218,6 +241,7 @@ class SquadModule final : public Module
             plugin::warn("%s cannot be used%s", kFile, configured_ ? ". The previous settings stay" : "");
             return;
         }
+        abilities_ = abilities_of(next, glue);
         core_->configure(std::move(next));
         service_->loss_carry(glue.loss_carry);
         service_->verbs(glue.kinds());
@@ -291,6 +315,9 @@ class SquadModule final : public Module
             debug_->declare(kFlankSuccess);
         }
         places_->services(world_, knowledge_);
+        for (const std::string& kind : places_->missing_clips())
+            if (told_.insert("clip " + kind).second)
+                plugin::log("squad: the world has no clip place %s, so nobody goes to one", kind.c_str());
         const SquadGlueSettings& set = places_->settings();
 
         for (auto& [who, him] : men_)
@@ -331,8 +358,42 @@ class SquadModule final : public Module
         if (!configured_)
             return;
         const double now = host.time();
+        for (const WitnessRow& row : core_->settings().witness)
+            if (row.event == said.kind)
+            {
+                see_it_happen(host, said, now);
+                break;
+            }
         if (said.kind == "squad.order_active")
             begin_deed(said, now);
+        else if (said.kind == "squad.ordnance")
+            use_ordnance(said, now);
+        else if (said.kind == "squad.scene")
+            play_scene(said);
+        else if (said.kind == "opponent.vulnerable")
+            weakness(said, now);
+        else if (said.kind == "opponent.recovered")
+            core_->recovered(said.squad, said.subject, said.text("kind"), now);
+        else if (said.kind == "remains.found")
+            find_body(said, now);
+        else if (said.kind == "soldier.surrendered" || said.kind == "soldier.downed")
+            out_of_fight(said.source, true, now);
+        else if (said.kind == "soldier.rearmed" || said.kind == "soldier.revived")
+            out_of_fight(said.source, false, now);
+        else if (said.kind == "soldier.ride_started" || said.kind == "soldier.ride_ended")
+        {
+            if (const auto at = men_.find(said.source); at != men_.end())
+                at->second.riding = said.kind == "soldier.ride_started";
+            core_->riding(said.source, said.kind == "soldier.ride_started");
+        }
+        else if (said.kind == "member.out_of_ammo")
+        {
+            if (const auto at = men_.find(said.source); at != men_.end())
+                at->second.out_of_ammo = true;
+            look_now(core_->groups().of(said.source), now);
+        }
+        else if (said.kind == "outfit.assigned")
+            next_check_ = now;
         else if (said.kind == "squad.flank")
         {
             if (debug_)
@@ -342,9 +403,7 @@ class SquadModule final : public Module
                  said.kind == "knowledge.shield_broken" || said.kind == "knowledge.pre_aimed")
         {
             // Such a moment is short: the squad looks now and not at its next turn.
-            const auto look = looks_.find(core_->groups().of(said.source));
-            if (look != looks_.end())
-                look->second.next = now;
+            look_now(core_->groups().of(said.source), now);
         }
         else if (said.kind == "perception.noise")
             hear(said, now);
@@ -376,6 +435,9 @@ class SquadModule final : public Module
         std::string named_row; // trait row of a level key
         std::string given_row; // trait row this module gave him
         double open_since = -1;
+        bool out = false;         // he surrendered or lies wounded: he takes no part
+        bool out_of_ammo = false; // he said so, until there are rounds in his weapon again
+        bool riding = false;
     };
     struct Look
     {
@@ -398,6 +460,13 @@ class SquadModule final : public Module
         body_ = service_of<Actuation>(host, "actuation");
         script_ = service_of<ScriptBridge>(host, "script_bridge");
         debug_ = service_of<Debug>(host, "debug");
+        outfits_ = service_of<Outfits>(host, "outfit");
+#if NPCI_SQUAD_ORDNANCE
+        ordnance_ = service_of<Ordnance>(host, "ordnance");
+#endif
+#if NPCI_SQUAD_REPERTOIRE
+        repertoire_ = service_of<Repertoire>(host, "repertoire");
+#endif
         const auto miss = [&](const void* service, const char* name, const char* what) {
             if (service)
                 told_.erase(name);
@@ -409,6 +478,257 @@ class SquadModule final : public Module
         miss(senses_, "senses", "nobody is known to see an enemy");
         miss(body_, "actuation", "weapons are not told apart and no guard, grenade or cease fire order is carried out");
         miss(script_, "script_bridge", "level keys on soldiers do not count");
+        miss(outfits_, "outfit", "every soldier of a trait row is alike and everybody can send out machines");
+#if NPCI_SQUAD_ORDNANCE
+        miss(ordnance_, "ordnance", "a squad throws only the grenades its soldiers carry");
+#endif
+#if NPCI_SQUAD_REPERTOIRE
+        miss(repertoire_, "repertoire", "a squad plays no scenes together");
+#endif
+    }
+
+    // Every ability a rule of the settings asks about.
+    static std::set<std::string> abilities_of(const SquadSettings& set, const SquadGlueSettings& glue)
+    {
+        std::set<std::string> out;
+        const auto note = [&out](std::string_view fact) {
+            if (fact.size() > kAbility.size() && fact.substr(0, kAbility.size()) == kAbility)
+                out.emplace(fact.substr(kAbility.size()));
+        };
+        const auto roles = [&note](const PlanTemplate& plan) {
+            for (const PlanRole& role : plan.roles)
+                for (const auto& [fact, weight] : role.suits)
+                    note(fact);
+        };
+        for (const PlanTemplate& plan : set.planning.plans)
+            roles(plan);
+        for (const ReadyAnswer& row : set.ready)
+            roles(row.cast);
+        for (const AssistRow& row : set.assist)
+            for (const FactTest& test : row.helper)
+                note(test.fact);
+        for (const DeployRow& row : glue.deploys)
+            if (!row.needs.empty())
+                out.insert(row.needs);
+        return out;
+    }
+
+    Facts person_of(Handle who) const
+    {
+        Facts out;
+        Outfit outfit;
+        if (!outfits_ || !outfits_->of(who, outfit))
+            return out;
+        for (const auto& [name, value] : outfit.traits)
+            out[name] = outfits_->trait(who, name, value);
+        for (const std::string& purpose : outfit.purposes)
+            out["purpose." + purpose] = 1;
+        for (const std::string& ability : abilities_)
+            out[std::string(kAbility) + ability] = outfits_->can(who, ability) ? 1.0 : 0.0;
+        if (!outfit.role.empty())
+            out["role." + outfit.role] = 1;
+        out["seniority"] = outfit.seniority;
+        return out;
+    }
+
+    // His trait row with his own numbers in it.
+    TraitRow personal(Handle who, const TraitRow& row) const
+    {
+        Outfit outfit;
+        if (!outfits_ || !outfits_->of(who, outfit))
+            return row;
+        return personal_traits(core_->settings().tactics, row, &outfit.seniority,
+                               [&](std::string_view name, double fallback) {
+                                   return outfits_->trait(who, name, fallback);
+                               });
+    }
+
+    void look_now(SquadId squad, double now)
+    {
+        if (const auto look = looks_.find(squad); look != looks_.end())
+            look->second.next = now;
+    }
+
+    bool can_use(Handle who, std::string_view purpose, const Vec3& at, Handle target) const
+    {
+#if NPCI_SQUAD_ORDNANCE
+        if (!ordnance_)
+            return false;
+        OrdnanceUse use;
+        use.npc = who;
+        use.purpose = std::string(purpose);
+        use.at = at;
+        use.target = target;
+        std::string kind;
+        return ordnance_->can(use, kind);
+#else
+        (void)who, (void)purpose, (void)at, (void)target;
+        return false;
+#endif
+    }
+
+    bool throw_for(Handle who, std::string_view purpose, const Vec3& at, Handle target, std::string& error)
+    {
+#if NPCI_SQUAD_ORDNANCE
+        if (ordnance_)
+        {
+            OrdnanceUse use;
+            use.npc = who;
+            use.purpose = std::string(purpose);
+            use.at = at;
+            use.target = target;
+            return ordnance_->use(use, error);
+        }
+#else
+        (void)who, (void)purpose, (void)at, (void)target;
+#endif
+        error = "no_ordnance";
+        return false;
+    }
+
+    bool has_ordnance() const
+    {
+#if NPCI_SQUAD_ORDNANCE
+        return ordnance_ != nullptr;
+#else
+        return false;
+#endif
+    }
+
+    // A step of a plan wants smoke, a scan or the like: by the man who throws most, then by the nearest.
+    void use_ordnance(const Event& said, double now)
+    {
+        const Group* const group = core_->groups().find(said.squad);
+        if (!group || !has_ordnance())
+            return;
+        const std::string purpose(said.text("purpose"));
+        std::vector<std::tuple<double, double, Handle>> order;
+        for (const GroupMember& member : group->members)
+        {
+            const auto him = men_.find(member.who);
+            if (him == men_.end() || him->second.dead || him->second.out || him->second.riding ||
+                !can_use(member.who, purpose, said.position, said.subject))
+                continue;
+            const double rate = outfits_ ? outfits_->trait(member.who, "grenade_rate", 1) : 1.0;
+            order.emplace_back(-rate, static_cast<double>(distance(member.position, said.position)), member.who);
+        }
+        std::sort(order.begin(), order.end());
+        std::string why;
+        for (const auto& [rate, away, who] : order)
+            if (throw_for(who, purpose, said.position, said.subject, why))
+            {
+                core_->thrown(who, 0, now);
+                return;
+            }
+    }
+
+    void play_scene(const Event& said)
+    {
+#if NPCI_SQUAD_REPERTOIRE
+        if (!repertoire_)
+            return;
+        ClipAsk ask;
+        ask.use = std::string(said.text("use"));
+        for (const std::string& name : words(said.text("men")))
+        {
+            const Handle who = static_cast<Handle>(std::strtoull(name.c_str(), nullptr, 10));
+            const auto him = men_.find(who);
+            BodyFacts body;
+            // Whoever still walks is not at his place.
+            if (him == men_.end() || him->second.dead || him->second.out ||
+                (body_ && body_->body(who, body) && (body.moving || body.scripted)))
+                continue;
+            if (ask.npc == kNoHandle)
+                ask.npc = who;
+            else
+                ask.partners.push_back(who);
+        }
+        if (ask.npc == kNoHandle)
+            return;
+        ask.has_toward = said.number("placed") > 0;
+        if (ask.has_toward)
+        {
+            ask.toward = said.position;
+            ask.travel = static_cast<double>(
+                distance(read<Vec3>(men_.find(ask.npc)->second.npc, g_layout.origin), said.position));
+        }
+        ClipPick pick;
+        std::string why;
+        if ((!repertoire_->pick(ask, pick, why) || !repertoire_->play(pick, why)) &&
+            told_.insert("scene " + ask.use).second)
+            plugin::log("squad: no scene %s, the soldiers go on without it: %s", ask.use.c_str(), why.c_str());
+#else
+        (void)said;
+#endif
+    }
+
+    static std::vector<std::string> words(std::string_view line)
+    {
+        std::vector<std::string> out;
+        while (!line.empty())
+        {
+            const std::size_t end = std::min(line.find(' '), line.size());
+            if (end > 0)
+                out.emplace_back(line.substr(0, end));
+            line.remove_prefix(std::min(end + 1, line.size()));
+        }
+        return out;
+    }
+
+    void weakness(const Event& said, double now)
+    {
+        if (!core_->groups().find(said.squad))
+            return;
+        Weakness weak;
+        weak.opponent = said.subject;
+        weak.kind = std::string(said.text("kind"));
+        weak.strength = said.number("strength");
+        weak.confidence = said.number("confidence", 1);
+        weak.until = now + said.number("seconds");
+        weak.answers = words(said.text("answers"));
+        core_->vulnerable(said.squad, weak, *places_, now);
+        look_now(said.squad, now);
+    }
+
+    void find_body(const Event& said, double now)
+    {
+        const SquadId squad = core_->groups().of(said.source);
+        const Group* const group = core_->groups().find(squad);
+        if (!group || static_cast<int>(said.number("team")) != group->team)
+            return;
+        if (knowledge_)
+            knowledge_->note_stimulus(said.source, kBody, said.position, 1);
+        core_->trigger(squad, kBodyFound);
+        look_now(squad, now);
+    }
+
+    void out_of_fight(Handle who, bool out, double now)
+    {
+        const auto at = men_.find(who);
+        if (at == men_.end() || at->second.dead || at->second.out == out)
+            return;
+        at->second.out = out;
+        const SquadId squad = core_->groups().of(who);
+        if (out)
+        {
+            at->second.riding = false;
+            core_->stood_down(who, now);
+        }
+        else
+            core_->rearmed(who, now);
+        look_now(squad, now);
+    }
+
+    // The one it happened to: the subject when it is 1 of ours, else the source.
+    void see_it_happen(Host& host, const Event& said, double now)
+    {
+        const Handle whom = men_.find(said.subject) != men_.end() ? said.subject : said.source;
+        const auto known = men_.find(whom);
+        const void* const entity = host.entity(whom);
+        if (known == men_.end() || !entity)
+            return;
+        core_->witnessed(said.kind, read<std::int32_t>(entity, g_layout.team), read<Vec3>(entity, g_layout.origin),
+                         whom, now);
     }
 
     // What a weapon takes per second from his full health. 1 when nobody can say how much that is.
@@ -471,10 +791,13 @@ class SquadModule final : public Module
                 continue;
             const TraitRow* const row =
                 resolve_traits(core_->settings().tactics, him.named_row, traits_of(who, him));
-            if (!row || row->id == him.given_row)
+            if (!row)
+                continue;
+            const TraitRow own = personal(who, *row);
+            if (row->id == him.given_row && same_numbers(own, member->traits))
                 continue;
             std::string error;
-            if (core_->set_traits(who, *row, error))
+            if (core_->set_traits(who, own, error))
                 him.given_row = row->id;
         }
     }
@@ -572,6 +895,8 @@ class SquadModule final : public Module
             }
         }
         const TacticsSettings& tactics = core_->settings().tactics;
+        if (own == kNoSquad && him.out)
+            return;
         if (own == kNoSquad && !passes(tactics.managed, traits_of(who, him)))
             return;
         SquadId to = has_sync_         ? sync_.wanted(*core_, him.npc, who, team, own != kNoSquad, now)
@@ -581,7 +906,7 @@ class SquadModule final : public Module
         {
             him.named_row = key_of(who, places_->settings().traits_keys);
             const TraitRow* const row = resolve_traits(tactics, him.named_row, traits_of(who, him));
-            if (row && core_->join(to, who, *row, now))
+            if (row && core_->join(to, who, personal(who, *row), now))
             {
                 him.given_row = row->id;
                 him.joined = true;
@@ -716,7 +1041,7 @@ class SquadModule final : public Module
         const Group* const group = core_->groups().find(squad);
         std::vector<Handle> living;
         for (const GroupMember& member : group->members)
-            if (const auto at = men_.find(member.who); at != men_.end() && !at->second.dead)
+            if (const auto at = men_.find(member.who); at != men_.end() && !at->second.dead && !at->second.out)
                 living.push_back(member.who);
         std::map<Handle, double> noticed; // by the enemy who knows most of him
         std::set<Handle> known_of;
@@ -727,6 +1052,9 @@ class SquadModule final : public Module
             const std::vector<Threat> threats = knowledge_->threats_of_squad(squad);
             for (const Contact& contact : knowledge_->contacts_of_squad(squad))
             {
+                // Whoever gave up is nobody to fight.
+                if (body_ && body_->stood_down(contact.who))
+                    continue;
                 const auto known = std::find_if(threats.begin(), threats.end(),
                                                 [&](const Threat& one) { return one.who == contact.who; });
                 if (known == threats.end())
@@ -746,6 +1074,17 @@ class SquadModule final : public Module
                 enemy.ability_ready = means.ability_ready;
                 enemy.ability_seen = means.ability_seen;
                 enemy.evidence = means.confidence;
+                enemy.weak_known = true;
+                for (const Vulnerability& one : knowledge_->vulnerabilities(contact.who, squad))
+                {
+                    Weakness weak;
+                    weak.opponent = contact.who;
+                    weak.kind = one.kind;
+                    weak.strength = one.strength;
+                    weak.confidence = one.confidence;
+                    weak.until = one.until;
+                    enemy.weak.push_back(std::move(weak));
+                }
                 const std::vector<WatchedSoldier> watched = knowledge_->watched(contact.who, living);
                 enemy.unaware = !watched.empty();
                 for (const WatchedSoldier& man : watched)
@@ -770,7 +1109,8 @@ class SquadModule final : public Module
             }
         }
 
-        double busy = 0;
+        firepower_.clear();
+        double busy = 0, looked_at = 0;
         std::vector<Handle> buried;
         std::vector<std::pair<Handle, Vec3>> eyes;
         bool anybody = false;
@@ -784,6 +1124,9 @@ class SquadModule final : public Module
                     buried.push_back(member.who);
                 continue;
             }
+            // He surrendered or lies wounded: his squad counts him out.
+            if (at->second.out)
+                continue;
             anybody = true;
             Man& him = at->second;
             MemberPicture seen = picture_of(host, squad, member, him, picture.enemies, now, eyes);
@@ -791,6 +1134,7 @@ class SquadModule final : public Module
             {
                 seen.noticed = level->second;
                 seen.unnoticed = known_of.find(member.who) == known_of.end();
+                looked_at = std::max(looked_at, seen.noticed);
             }
             if (relaxed)
             {
@@ -820,6 +1164,11 @@ class SquadModule final : public Module
         if (relaxed)
             picture.world["rts"] = static_cast<double>(places_->patrol_of(squad).size());
         picture.world["busy"] = busy;
+        picture.world["looked_at"] = looked_at;
+        // Whom all their weapons together would take that long to bring down is armored for this squad.
+        for (EnemyPicture& enemy : picture.enemies)
+            if (const auto known = firepower_.find(enemy.threat.who); known != firepower_.end())
+                enemy.armored = known->second > 0 ? clamp01(1 / (known->second * set.armored)) : 1.0;
         picture.friend_present = friend_near(squad, group->team, group->centre());
 
         // This can end the squad: nothing of `group` may be used after it.
@@ -862,12 +1211,15 @@ class SquadModule final : public Module
             man.free = member.can_act && !member.reloading && !member.moving && !deed;
             man.seen = member.sees_enemy;
             man.cover = std::max(0.0, member.cover);
+            if (outfits_)
+                man.can = [this, who = member.who](std::string_view ability) { return outfits_->can(who, ability); };
             men.push_back(man);
         }
         Handle who = kNoHandle;
         const DeployRow* const row = deploys_.next(
             squad, men, [&](std::string_view key) { return core_->tuning(squad, key, 0); },
-            core_->tuning(squad, "first_deploy_delay_s", 0), core_->tuning(squad, "deploy_scale", 1), now, who);
+            core_->tuning(squad, "first_deploy_delay_s", 0), core_->tuning(squad, "deploy_scale", 1), now, who,
+            core_->features(squad));
         if (!row)
             return;
         const EnemyPicture& enemy = *against[who];
@@ -884,7 +1236,8 @@ class SquadModule final : public Module
         std::string used;
         const ScriptStatus status =
             script_->can_run(row->task) ? script_->run(row->task, facts, &result, &used) : ScriptStatus::no_function;
-        const Handle made = status == ScriptStatus::done && result.type == ScriptType::entity ? result.entity : kNoHandle;
+        const bool answered = status == ScriptStatus::done && result.type == ScriptType::entity;
+        const Handle made = answered ? result.entity : kNoHandle;
         const bool worked = made != kNoHandle && (!row->thrown || body_->throw_grenade(who, &at, made));
         // `row` stays valid: only configure() replaces the rows.
         deploys_.done(squad, *row, who, worked, row->thrown ? kNoHandle : made, now);
@@ -924,6 +1277,10 @@ class SquadModule final : public Module
         out.can_act = !l.has_script_state || read<std::int32_t>(him.npc, l.state) != l.script_state;
         out.weapon.mechanical = member.traits.mechanical ? 1 : 0;
         out.weapon.grenades = l.has_grenade && read<const void*>(him.npc, l.grenade) ? 1 : 0;
+#if NPCI_SQUAD_ORDNANCE
+        if (ordnance_ && !ordnance_->kinds(member.who).empty())
+            out.weapon.grenades = 1;
+#endif
         if (l.has_reload)
             if (const Handle gun = handle_at(him.npc, l.weapon); gun != kNoHandle)
                 if (const void* const weapon = host.entity(gun))
@@ -950,6 +1307,8 @@ class SquadModule final : public Module
         {
             out.ammo = gun.clip_size > 0 ? clamp01(static_cast<double>(gun.clip) / gun.clip_size) : 1;
             out.weapon.magazine = gun.clip_size;
+            if (gun.clip > 0)
+                him.out_of_ammo = false;
             out.weapon.shots_per_second = gun.shots_per_second;
             out.weapon.burst_shots = (gun.burst_min + gun.burst_max) / 2.0;
             out.weapon.burst_rest = (std::max(0.0, gun.rest_min) + std::max(0.0, gun.rest_max)) / 2;
@@ -958,6 +1317,9 @@ class SquadModule final : public Module
             out.weapon.close_damage = gun.damage_near;
             out.weapon.suppresses = gun.suppresses ? 1 : 0;
         }
+        out.person = person_of(member.who);
+        out.out_of_ammo = him.out_of_ammo;
+        out.riding = him.riding;
         if (body_)
             out.lane_blocked = body_->lane(member.who).blocked;
         for (const EnemyPicture& enemy : enemies)
@@ -968,6 +1330,7 @@ class SquadModule final : public Module
             const double away = static_cast<double>(distance(out.position, enemy.threat.position));
             if (!body_ || !body_->weapon_effect(member.who, away, effect))
                 continue;
+            firepower_[enemy.threat.who] += share_of(effect, enemy.threat.who);
             // What he sees he can hit. For the rest the ground between them decides how much of it he could.
             const double open = sees ? 1.0
                                      : core_->settings().features.blind_share *
@@ -1021,12 +1384,33 @@ class SquadModule final : public Module
             // A place somebody named, else the one the throw was planned for. His sector is no such place.
             const Vec3* const at = order.has_position ? &order.position : order.at_watch ? &order.watch : nullptr;
             spatial::Throw arc;
+            // What it is for decides what he throws. The service looks at the throw itself.
+            if (at && !order.purpose.empty() && has_ordnance())
+            {
+                std::string why;
+                const bool used = throw_for(said.source, order.purpose, *at, order.target, why);
+                if (used)
+                {
+                    const bool known = body_->plan_throw(said.source, *at, arc) && arc.found;
+                    core_->thrown(said.source, known ? static_cast<double>(arc.burst_seconds) : 0.0, now);
+                }
+                core_->order_done(said.source, order.id, used, used ? "" : why, now);
+                return;
+            }
             // Mates have moved since it was planned, so it is looked at once more.
             const bool safe = !at || (body_->plan_throw(said.source, *at, arc) && arc.found);
             const bool thrown = safe && body_->throw_grenade(said.source, at);
             if (thrown)
                 core_->thrown(said.source, static_cast<double>(arc.burst_seconds), now);
             core_->order_done(said.source, order.id, thrown, thrown ? "" : "no_throw", now);
+            return;
+        }
+        if (does == "surrender")
+        {
+            // It outlives the order: he stays unarmed until somebody gives him his weapon back.
+            std::string why;
+            const bool gave_up = body_->stand_down(said.source, true, why);
+            core_->order_done(said.source, order.id, gave_up, gave_up ? "" : why, now);
             return;
         }
         // Standing guard is only for a squad that suspects nothing.
@@ -1081,6 +1465,15 @@ class SquadModule final : public Module
     Actuation* body_ = nullptr;
     ScriptBridge* script_ = nullptr;
     Debug* debug_ = nullptr;
+    Outfits* outfits_ = nullptr;
+#if NPCI_SQUAD_ORDNANCE
+    Ordnance* ordnance_ = nullptr;
+#endif
+#if NPCI_SQUAD_REPERTOIRE
+    Repertoire* repertoire_ = nullptr;
+#endif
+    std::set<std::string> abilities_;     // the abilities the settings ask about
+    std::map<Handle, double> firepower_;  // of the squad looked at: what goes down of an enemy's health per second
     bool declared_ = false;
     std::set<std::string> told_;
     std::map<Handle, Man> men_;

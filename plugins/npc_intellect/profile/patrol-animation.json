@@ -14,7 +14,9 @@
  "corner_far_share": 1.0,
  "corner_height": 8,
  "turn_timeout": 2,
- "signals": {"ACT_SIGNAL_ADVANCE": "ACT_SIGNAL_FORWARD", "ACT_SIGNAL_TAKECOVER": "ACT_SIGNAL_GROUP"},
+ "signals": {"ACT_SIGNAL_ADVANCE": "ACT_SIGNAL_FORWARD", "ACT_SIGNAL_TAKECOVER": "ACT_SIGNAL_GROUP",
+  "wave_on": "ACT_SIGNAL_ADVANCE"},
+ "signal_speed_share": 0.35,
  "clips": [
   {"rig": "pete_core", "name": "CQB_CrouchIdle", "uses": ["aimed"], "seconds": 3.3, "muzzle_low": -1.0, "muzzle_high": 8.0, "hip": 17.0, "head": 41.0, "speed": 0.0, "turn": 0.0, "forward": 0.0, "left": 0.0, "crouched": true, "loop": true},
   {"rig": "pete_core", "name": "CQB_Crouch_Aim", "uses": ["aimed"], "seconds": 2.733, "muzzle_low": -1.0, "muzzle_high": 0.0, "hip": 17.0, "head": 41.0, "speed": 0.0, "turn": 0.0, "forward": 0.0, "left": 0.0, "crouched": true, "loop": true, "aims": true},
@@ -77,6 +79,11 @@
   {"rig": "pete_reactions", "name": "React_crouch_salute", "uses": ["salute"], "seconds": 2.667, "muzzle_low": -26.0, "muzzle_high": 0.0, "hip": 17.0, "head": 41.0, "speed": 0.0, "turn": 0.0, "forward": 0.0, "left": 0.0, "crouched": true},
   {"rig": "pete_reactions", "name": "React_crouch_salute_fist", "uses": ["salute", "ACT_SIGNAL_HALT"], "seconds": 2.333, "muzzle_low": -28.0, "muzzle_high": 0.0, "hip": 17.0, "head": 41.0, "speed": 0.0, "turn": 0.0, "forward": 0.0, "left": 0.0, "crouched": true},
   {"rig": "pete_reactions", "name": "React_crouch_salute_short", "uses": ["salute"], "seconds": 2.033, "muzzle_low": -25.0, "muzzle_high": 0.0, "hip": 17.0, "head": 41.0, "speed": 0.0, "turn": 0.0, "forward": 0.0, "left": 0.0, "crouched": true},
+  {"rig": "pete_reactions", "name": "React_salute_high_thumbsup", "uses": ["cheer_thumb"], "seconds": 2.5, "muzzle_low": -45.0, "muzzle_high": -11.0, "hip": 39.0, "head": 66.0, "speed": 0.0, "turn": 0.0, "forward": 0.0, "left": 0.0},
+  {"rig": "pete_reactions", "name": "React_salute_raisefist", "uses": ["cheer_fist"], "seconds": 2.333, "muzzle_low": -53.0, "muzzle_high": -4.0, "hip": 39.0, "head": 66.0, "speed": 0.0, "turn": 0.0, "forward": 0.0, "left": 0.0},
+  {"rig": "pete_reactions", "name": "React_salute_tapheart", "uses": ["cheer_heart"], "seconds": 2.667, "muzzle_low": -54.0, "muzzle_high": -10.0, "hip": 39.0, "head": 66.0, "speed": 0.0, "turn": 0.0, "forward": 0.0, "left": 0.0},
+  {"rig": "pete_scripted_r1", "name": "pt_generic_commander_wave_short_C", "uses": ["wave_on"], "seconds": 3.0, "muzzle_low": -52.0, "muzzle_high": -37.0, "hip": 38.0, "head": 66.0, "speed": 0.0, "turn": -171.75, "forward": -6.21, "left": 4.63},
+  {"rig": "pete_scripted_r1", "name": "pt_generic_run_N_wave", "uses": ["wave_on"], "seconds": 1.5, "muzzle_low": -42.0, "muzzle_high": 1.0, "hip": 36.0, "head": 63.0, "speed": 107.2, "turn": 0.0, "forward": 160.73, "left": 0.0},
   {"rig": "pete_scripted_r1", "name": "pt_guard_seated_bored", "uses": ["aimed"], "seconds": 24.933, "muzzle_low": -5.0, "muzzle_high": 1.0, "hip": 26.0, "head": 49.0, "speed": 0.0, "turn": 0.0, "forward": 0.0, "left": 0.0, "loop": true},
   {"rig": "pete_scripted_r1", "name": "pt_guard_seated_drink", "uses": ["aimed"], "seconds": 19.767, "muzzle_low": -13.0, "muzzle_high": 1.0, "hip": 26.0, "head": 49.0, "speed": 0.0, "turn": 0.0, "forward": 0.0, "left": 0.0, "loop": true}
  ]

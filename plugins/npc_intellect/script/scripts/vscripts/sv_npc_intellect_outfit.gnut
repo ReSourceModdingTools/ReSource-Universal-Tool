@@ -1,0 +1,56 @@
+// ReSource Universal Tool: NPC Intellect. How a soldier looks and how much health he can have, for the outfits.
+// Every function here answers at once. False: his model lacks it or the level has not loaded it, he stays as he is.
+global function NpcIntellect_WearModel
+global function NpcIntellect_WearBodygroup
+global function NpcIntellect_WearSkin
+global function NpcIntellect_SetTopHealth
+
+// Another model for somebody who has the model `from` now.
+bool function NpcIntellect_WearModel( entity npc, string from, string to )
+{
+    if ( !IsAlive( npc ) || !npc.IsNPC() )
+        return false
+    if ( npc.GetModelName() != CastStringToAsset( from ) )
+        return false
+
+    asset model = CastStringToAsset( to )
+    if ( !ModelIsPrecached( model ) )
+        return false
+    npc.SetModel( model )
+    return true
+}
+
+// `choice` from 0 up to 1 picks one of the models the bodygroup has.
+bool function NpcIntellect_WearBodygroup( entity npc, string group, float choice )
+{
+    if ( !IsAlive( npc ) || !npc.IsNPC() )
+        return false
+
+    int index = npc.FindBodygroup( group )
+    if ( index < 0 )
+        return false
+    int count = npc.GetBodygroupModelCount( index )
+    if ( count < 2 )
+        return false
+    npc.SetBodygroupModelByIndex( index, minint( int( choice * count ), count - 1 ) )
+    return true
+}
+
+bool function NpcIntellect_WearSkin( entity npc, int skin )
+{
+    if ( !IsAlive( npc ) || !npc.IsNPC() || skin < 0 )
+        return false
+    npc.SetSkin( skin )
+    return true
+}
+
+// More or less top health. What he has now stays, unless it is above the new top.
+bool function NpcIntellect_SetTopHealth( entity npc, int health )
+{
+    if ( !IsAlive( npc ) || !npc.IsNPC() || health < 1 )
+        return false
+    int now = npc.GetHealth()
+    npc.SetMaxHealth( health )
+    npc.SetHealth( minint( now, health ) )
+    return true
+}

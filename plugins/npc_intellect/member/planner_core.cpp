@@ -175,11 +175,16 @@ bool read_planner_settings(std::string_view text_in, PlannerSettings& out, Probl
                               {"think_spread", &read.think_spread, NumberRule::share},
                               {"open_react_share", &read.open_react_share, NumberRule::share},
                               {"relocate_spread", &read.relocate_spread, NumberRule::share},
-                              {"repeat_event_s", &read.repeat_event_s}},
+                              {"repeat_event_s", &read.repeat_event_s},
+                              {"dodge_lands_s", &read.moves.dodge_lands_s},
+                              {"exploit_least", &read.moves.exploit_least, NumberRule::share},
+                              {"flank_angle", &read.moves.flank_angle}},
                              {"format", "about", "game", "ready", "danger_says", "burst_says", "move_says",
-                              "comments"},
+                              "comments", "dodges", "strides", "dazed", "wounds", "leg_face", "cower", "surrender",
+                              "rides", "exploits", "acts", "cover_flinches"},
                              "member", problems);
     good = read_ready(document, read.ready, problems) && good;
+    good = read_moves(document, read.moves, problems) && good;
     good = read_says(document, "danger_says", read.danger_says, problems) && good;
     good = read_says(document, "burst_says", read.burst_says, problems) && good;
     good = read_says(document, "move_says", read.move_says, problems) && good;
@@ -414,6 +419,8 @@ bool MemberPlanner::choose(const MemberFacts& facts, const Wish& wish, PlannerWo
     // A stop has to be worth it: neither where he is nor where he goes.
     for (SpotChoice& spot : spots)
         spot.has_limit = worth_a_stop(spot, settings);
+    if (walks_only(facts.now))
+        std::erase_if(spots, [](const SpotChoice& spot) { return !spot.rides.empty(); });
     const SpotChoice* best = nullptr;
     double most = 0;
     std::string_view why_not; // of the best spot he cannot have now
@@ -424,6 +431,12 @@ bool MemberPlanner::choose(const MemberFacts& facts, const Wish& wish, PlannerWo
             continue;
         const bool here = spot.id == current_.id || stands_at(spot, facts, settings);
         if (wish.avoid_current && here)
+            continue;
+        if (wish.nearer && distance(spot.position, *wish.nearer) + settings.arrive_radius >
+                               distance(facts.position, *wish.nearer))
+            continue;
+        if (wish.side_of && turn_between(heading(facts.position - *wish.side_of),
+                                         heading(spot.position - *wish.side_of)) < settings.moves.flank_angle)
             continue;
         // Open ground is only for somebody who has to run and finds no cover, and only while it moves him.
         if (spot.open ? !wish.nearest || distance(spot.position, facts.position) <= settings.arrive_radius
@@ -493,6 +506,9 @@ void MemberPlanner::start(const SpotChoice& spot, std::string kind, Precedence b
     intention_.steps = current_.steps;
     intention_.current = 0;
     split_time(facts);
+    move_.trapped = move_.cowers = false;
+    move_.strode.clear();
+    move_.cut_until = -1;
     bursts_ = 0;
     patience_ = 0;
     out.reserve = spot.id;
@@ -501,7 +517,7 @@ void MemberPlanner::start(const SpotChoice& spot, std::string kind, Precedence b
     out.stop = false;
     if (spot.taken || (by > Precedence::reflex && facts.in_cover && !facts.can_go))
         ++faults_.reserved_use;
-    next_leg(facts, urgent, out);
+    next_leg(facts, settings, urgent, out);
     MemberNews news;
     news.kind = "member.intention";
     news.reason = intention_.goal_kind;
@@ -517,6 +533,14 @@ void MemberPlanner::lay_limit()
     if (!intention_.has_limit)
         return;
     intention_.limit_step = std::min(current_.limit_leg, current_.steps.size() - 1);
+    // Nobody stops on a line: he waits where it begins.
+    for (RideStep& ride : current_.rides)
+    {
+        if (ride.step == intention_.limit_step)
+            current_.limit = ride.on;
+        if (ride.step >= intention_.limit_step)
+            ++ride.step;
+    }
     current_.steps.insert(current_.steps.begin() + static_cast<std::ptrdiff_t>(intention_.limit_step),
                           current_.limit);
 }
@@ -527,7 +551,7 @@ bool MemberPlanner::wait_at_limit(const MemberFacts& facts, const PlannerSetting
     {
         ++intention_.current;
         at_.waiting = -1;
-        next_leg(facts, false, out);
+        next_leg(facts, settings, false, out);
         return true;
     }
     if (!halted_)
@@ -562,12 +586,16 @@ void MemberPlanner::split_time(const MemberFacts& facts)
         seconds = total > 0 ? current_.travel_s * seconds / total : current_.travel_s;
 }
 
-void MemberPlanner::next_leg(const MemberFacts& facts, bool urgent, MemberAction& out)
+void MemberPlanner::next_leg(const MemberFacts& facts, const PlannerSettings& settings, bool urgent,
+                             MemberAction& out)
 {
     again_ = halted_ = way_lost_ = false;
-    out.go = true;
+    move_.ride_asked = -1;
+    move_.rode = false;
+    out.go = ride_here() == nullptr;
     out.point = current_.steps[intention_.current];
     out.urgent = urgent;
+    out.face = face_of(facts, settings);
     at_.leg = facts.now;
     intention_.started = facts.now;
     intention_.expected = leg_seconds_[intention_.current];
@@ -595,6 +623,7 @@ void MemberPlanner::feel(const MemberFacts& facts, const PlannerSettings& settin
         at_ = MemberTimers();
         clear_ready();
         near_dangers_.clear();
+        move_ = Moves();
         last_incoming_ = -1;
         last_step_ = facts.now;
     }
@@ -607,6 +636,9 @@ void MemberPlanner::feel(const MemberFacts& facts, const PlannerSettings& settin
     if (!under_way_)
         bursts_ += facts.bursts;
     feel_bursts(facts, settings, out);
+    if (facts.out_of_ammo && !move_.no_ammo)
+        out.news.push_back({"member.out_of_ammo", {}, facts.position, facts.target, {}, {}, 0});
+    move_.no_ammo = facts.out_of_ammo;
     // What the game's own part of him began to do or noticed.
     for (const std::string& kind : facts.began)
         tell(kind, facts, settings, out, nullptr, std::string(), facts.target);
@@ -671,10 +703,11 @@ bool MemberPlanner::reflexes(const MemberFacts& facts, PlannerWorld& world, cons
     if (!close)
         melee_decided_ = false;
     const bool lost = facts.in_cover && !under_way_ && spot_pressure_ >= settings.compromised_pressure;
-    const bool shot_at = last_incoming_ >= 0 && facts.now - last_incoming_ <= settings.burst_window_s;
+    const bool under_fire = shot_at(facts, settings);
     // Where he waits for cover fire nobody can hit him. When that is not true any more, it is open ground.
-    const bool found_out = halted_ && (shot_at || facts.threat_watching);
-    const bool exposed = !facts.in_cover && !facts.moving && (!under_way_ || found_out);
+    const bool found_out = halted_ && (under_fire || facts.threat_watching);
+    const bool exposed =
+        !facts.in_cover && !facts.moving && (!under_way_ || found_out) && !at_work_place(facts, settings);
     if (exposed && found_out && current_.id != 0)
         failed_[current_.id] = facts.now + settings.failed_memory_s;
 
@@ -690,7 +723,7 @@ bool MemberPlanner::reflexes(const MemberFacts& facts, PlannerWorld& world, cons
         wanted = Reflex::melee;
         about = facts.melee_threat;
     }
-    else if (lost || forced_ || (exposed && shot_at))
+    else if (lost || forced_ || (exposed && under_fire))
         wanted = Reflex::fire;
     else if (exposed)
         wanted = Reflex::open;
@@ -769,14 +802,18 @@ void MemberPlanner::react(Reflex wanted, const DangerFact* danger, const MemberF
             melee_flees_ = random_.chance(settings.break_away_chance);
             tell("warning.melee", facts, settings, out, nullptr, std::string(), facts.melee_threat);
         }
-        if (!melee_flees_ && facts.now - melee_since_ < settings.melee_fight_s)
+        if (!melee_flees_ && (facts.in_synced_melee || facts.now - melee_since_ < settings.melee_fight_s))
             return; // the game's own melee does the fighting
         melee_flees_ = true;
         wish.avoid_current = true;
         if (use_ready(reflex_name(wanted), "break away", Precedence::reflex, facts, world, settings, out))
             return;
-        if (world.look(npc_, wish.around) && choose(facts, wish, world, settings, spot))
+        if (!world.look(npc_, wish.around))
+            return;
+        if (choose(facts, wish, world, settings, spot))
             start(spot, "break away", Precedence::reflex, true, facts, settings, out);
+        else
+            move_.trapped = true;
         return;
     }
 
@@ -803,20 +840,38 @@ void MemberPlanner::react(Reflex wanted, const DangerFact* danger, const MemberF
         spot.position = intention_.fallback;
         start(spot, "back to cover", by, true, facts, settings, out);
     }
+    else
+        move_.trapped = true;
     forced_ = false;
 }
 
 void MemberPlanner::follow(const MemberFacts& facts, PlannerWorld& world, const PlannerSettings& settings,
                            MemberAction& out)
 {
+    if (move_.cut_until >= 0)
+    {
+        if (facts.now < move_.cut_until)
+            return;
+        move_.cut_until = -1;
+        again_ = true;
+    }
     if (again_)
     {
-        next_leg(facts, true, out);
+        next_leg(facts, settings, true, out);
         return;
     }
-    const bool arrived =
-        facts.leg_arrived ||
-        distance_2d(facts.position, current_.steps[intention_.current]) <= settings.arrive_radius;
+    bool arrived = false;
+    if (const RideStep* const ride = ride_here())
+    {
+        const Done over = way_lost_ ? Done::no : take_ride(*ride, facts, world, settings, out);
+        if (over == Done::waits)
+            return;
+        arrived = over == Done::yes;
+        way_lost_ = !arrived;
+    }
+    else
+        arrived = facts.leg_arrived ||
+                  distance_2d(facts.position, current_.steps[intention_.current]) <= settings.arrive_radius;
     if (halted_ || (arrived && intention_.has_limit && intention_.current == intention_.limit_step))
     {
         if (wait_at_limit(facts, settings, out))
@@ -842,7 +897,7 @@ void MemberPlanner::follow(const MemberFacts& facts, PlannerWorld& world, const 
         if (intention_.current + 1 < current_.steps.size())
         {
             ++intention_.current;
-            next_leg(facts, false, out);
+            next_leg(facts, settings, false, out);
             return;
         }
         under_way_ = false;
@@ -868,7 +923,7 @@ void MemberPlanner::follow(const MemberFacts& facts, PlannerWorld& world, const 
         split_time(facts);
         intention_.steps = current_.steps;
         intention_.current = 0;
-        next_leg(facts, true, out);
+        next_leg(facts, settings, true, out);
         return;
     }
     const Vec3 goal = has_order_ && order_.has_goal ? order_.goal : intention_.goal;
@@ -930,6 +985,11 @@ void MemberPlanner::obey(const MemberFacts& facts, PlannerWorld& world, const Pl
     {
         order_from_ = facts.position;
         has_order_from_ = true;
+    }
+    if (const ActRow* const row = pick_act(settings.moves, order_.kind))
+    {
+        set_to_work(*row, facts, world, settings, out);
+        return;
     }
     // Cover he reached on this order. One that replaced a failed way may lie behind him, that is no advance.
     const bool reached = facts.in_cover && intention_.by == Precedence::order && advanced(facts, settings);
@@ -1021,7 +1081,7 @@ void MemberPlanner::obey(const MemberFacts& facts, PlannerWorld& world, const Pl
 
 void MemberPlanner::mind_aim(const MemberFacts& facts, const PlannerSettings& settings, MemberAction& out)
 {
-    if (facts.pre_aims.empty() || facts.shows_himself || !facts.in_cover)
+    if (facts.pre_aims.empty() || facts.shows_himself || !facts.in_cover || !move_.presses.empty())
     {
         at_.quiet = -1; // they look away: now is as good a moment as any
         return;
@@ -1158,7 +1218,7 @@ bool MemberPlanner::prepare(std::size_t& index, const MemberFacts& facts, Planne
 void MemberPlanner::check(const MemberFacts& facts, const PlannerSettings& settings, MemberAction& out)
 {
     const bool hand_to_hand = reflex_ == Reflex::melee && melee_decided_ && !melee_flees_;
-    if (facts.in_cover || facts.moving || facts.busy || hand_to_hand)
+    if (facts.in_cover || facts.moving || facts.busy || hand_to_hand || move_.cowers)
         at_.open = -1;
     else if (halted_ && !facts.threat_watching)
     {
@@ -1210,12 +1270,13 @@ void MemberPlanner::think(const MemberFacts& facts, PlannerWorld& world, const P
     }
     check(facts, settings, out);
     const bool reacting = reflexes(facts, world, settings, out);
+    const bool calls = !reacting && !facts.busy && stays_for_call(facts, out);
     if (under_way_)
     {
         if (!out.go && !facts.busy)
             follow(facts, world, settings, out);
     }
-    else if (!reacting && !facts.busy)
+    else if (!reacting && !facts.busy && !calls)
     {
         mind_aim(facts, settings, out);
         // What his squad chose him for goes before the order it gave him earlier.
@@ -1244,11 +1305,23 @@ MemberAction MemberPlanner::step(const MemberFacts& facts, PlannerWorld& world, 
     MemberAction out;
     const MemberState before = state_;
     feel(facts, settings, out);
-    const PlanAsk asked = asked_;
-    asked_ = PlanAsk::none;
-    if (asked != PlanAsk::none)
-        ask(asked, facts, world, settings, out);
-    think(facts, world, settings, out);
+    move_.held = out_of_action(facts, out) || yield(facts, world, settings, out) ||
+                 trip(facts, world, settings, out) || stagger(facts, world, settings, out) ||
+                 work(facts, world, settings, out);
+    if (!move_.held)
+    {
+        const PlanAsk asked = asked_;
+        asked_ = PlanAsk::none;
+        if (asked != PlanAsk::none)
+            ask(asked, facts, world, settings, out);
+        const bool holds = out.hold_fire;
+        think(facts, world, settings, out);
+        out.hold_fire = out.hold_fire || holds || (facts.riding && !settings.moves.rides.fire) ||
+                        (facts.now < facts.calls_until && !facts.fires_on_call);
+        move(facts, world, settings, out);
+    }
+    if (facts.now < move_.limps_until)
+        out.stress = std::max(out.stress, move_.limp_stress);
     if (state_ != before)
     {
         MemberNews news;
@@ -1269,7 +1342,7 @@ bool MemberPlanner::ask(PlanAsk what, const MemberFacts& facts, PlannerWorld& wo
 bool MemberPlanner::leave(PlanAsk what, Precedence by, const MemberFacts& facts, PlannerWorld& world,
                           const PlannerSettings& settings, MemberAction& out)
 {
-    if (facts.busy || what == PlanAsk::none)
+    if (facts.busy || move_.held || what == PlanAsk::none || (facts.now < facts.calls_until && facts.in_cover))
         return false;
     if (what == PlanAsk::change_position && current_.id != 0)
         failed_[current_.id] = facts.now + settings.failed_memory_s;
@@ -1300,10 +1373,12 @@ bool MemberPlanner::leave(PlanAsk what, Precedence by, const MemberFacts& facts,
 
 bool MemberPlanner::give(const MemberOrder& order, double now, const PlannerSettings& settings)
 {
-    if (has_order_ && order_.priority > order.priority && (order_.expires <= 0 || now < order_.expires))
+    if (move_.yields || move_.lies ||
+        (has_order_ && order_.priority > order.priority && (order_.expires <= 0 || now < order_.expires)))
         return false;
     order_ = order;
     has_order_ = true;
+    move_.act_over = true;
     has_order_from_ = false;
     at_.waiting = -1;
     // What he does for the old order no longer counts for this one.

@@ -1,0 +1,80 @@
+// ReSource Universal Tool: NPC Intellect. What the ordnance module asks of the game's scripts, with the values of
+// platform/npc_intellect/script-bridge.json, tasks ordnance.weapon and ordnance.scan. Both functions answer at once.
+global function NpcIntellect_OrdnanceWeapon
+global function NpcIntellect_Scan
+
+struct
+{
+    table<entity, string> given // the weapon this file put into a soldier's slot
+} file
+
+// The weapon for his next throw. It takes the place of the last one from here, never of one he got elsewhere.
+entity function NpcIntellect_OrdnanceWeapon( entity npc, string weaponName, int slot )
+{
+    if ( !IsAlive( npc ) || !npc.IsInterruptable() || !WeaponIsPrecached( weaponName ) )
+        return null
+
+    entity weapon = npc.GetOffhandWeapon( slot )
+    if ( IsValid( weapon ) && weapon.GetWeaponClassName() != weaponName )
+    {
+        if ( !( npc in file.given ) || file.given[ npc ] != weapon.GetWeaponClassName() )
+            return null
+        npc.TakeOffhandWeapon( slot )
+        weapon = null
+    }
+
+    if ( !IsValid( weapon ) )
+    {
+        npc.GiveOffhandWeapon( weaponName, slot )
+        weapon = npc.GetOffhandWeapon( slot )
+        if ( !IsValid( weapon ) || weapon.GetWeaponClassName() != weaponName )
+            return null
+        if ( !( npc in file.given ) )
+            thread ForgetWhenGone( npc )
+        file.given[ npc ] <- weaponName
+    }
+    return weapon
+}
+
+void function ForgetWhenGone( entity npc )
+{
+    npc.EndSignal( "OnDestroy" )
+    OnThreadEnd(
+        function() : ( npc )
+        {
+            if ( npc in file.given )
+                delete file.given[ npc ]
+        }
+    )
+    WaitForever()
+}
+
+// A scan players can see and hear. What the squad learns from it is up to the plugin.
+bool function NpcIntellect_Scan( entity npc, float radius, float seconds, float pulseSeconds, string startSound, string pulseSound )
+{
+    if ( !IsAlive( npc ) || radius <= 0.0 || seconds <= 0.0 || pulseSeconds <= 0.0 )
+        return false
+
+    thread ScanThread( npc, radius, seconds, pulseSeconds, startSound, pulseSound )
+    return true
+}
+
+void function ScanThread( entity npc, float radius, float seconds, float pulseSeconds, string startSound, string pulseSound )
+{
+    npc.EndSignal( "OnDeath" )
+    npc.EndSignal( "OnDestroy" )
+
+    if ( startSound != "" )
+        EmitSoundOnEntity( npc, startSound )
+
+    float endTime = Time() + seconds
+    while ( Time() < endTime )
+    {
+        vector origin = npc.GetOrigin()
+        foreach ( player in GetPlayerArrayOfTeam( npc.GetTeam() ) )
+            Remote_CallFunction_Replay( player, "ServerCallback_SonarPulseFromPosition", origin, radius, 1.0, false )
+        if ( pulseSound != "" )
+            EmitSoundOnEntity( npc, pulseSound )
+        wait pulseSeconds
+    }
+}

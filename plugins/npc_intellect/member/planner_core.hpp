@@ -7,7 +7,9 @@
 #include <cstdint>
 #include <functional>
 #include <initializer_list>
+#include <limits>
 #include <map>
+#include <set>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -17,6 +19,7 @@
 #include "../kernel/kernel.hpp"
 #include "../kernel/types.hpp"
 #include "member_api.hpp"
+#include "planner_moves.hpp"
 
 namespace npci
 {
@@ -100,9 +103,19 @@ struct PlannerSettings
     double arrive_radius = 0;
     double goal_radius = 0; // an order counts as carried out within this distance
     double repeat_event_s = 0;
+    MoveSettings moves;
 };
 
 bool read_planner_settings(std::string_view text, PlannerSettings& out, Problems& problems);
+
+// 1 of the steps of a way is a ride down a zipline.
+struct RideStep
+{
+    std::size_t step = 0;
+    Handle line = kNoHandle;
+    Vec3 on, off;
+    bool exposed = false; // a threat can see him on it
+};
 
 // 1 spot the soldier could go to, judged against the threats he knows of.
 struct SpotChoice
@@ -114,6 +127,7 @@ struct SpotChoice
     std::vector<Vec3> steps; // ends of the legs, the last one is the position. Empty: straight there
     double protection = 0;   // 0 to 1
     double range_fit = 0;    // 0 to 1, how well his weapon does from there
+    std::vector<RideStep> rides;
     double travel_s = 0;
     double exposed_s = 0; // of the way, to threats that could shoot
     bool way_known = false; // the way was searched, from here:
@@ -129,6 +143,7 @@ struct SpotChoice
     bool in_danger = false; // a grenade or a harmful area reaches it
     // No cover, only a place to run to: where nothing hides him, he keeps moving.
     bool open = false;
+    bool dead_ground = false; // no threat sees into it, but it is no cover: he runs there
 };
 
 struct DangerFact
@@ -179,6 +194,37 @@ struct MemberFacts
     double melee_distance = 0;
     Handle target = kNoHandle;      // who he fights
     std::vector<std::string> began; // events for what the game's part of him began since the last step
+    double facing = 0;              // degrees
+    double speed = 0;               // over the ground
+    bool out_of_ammo = false;       // for his main weapon
+    std::vector<std::string> dodge_calls; // kinds of threat the game's own senses report
+    DodgeLimits dodge;
+    bool can_cower = false; // his type may
+    double daze = 0;        // how disoriented he is, 0 to 1
+    double daze_until = 0;
+    bool flees = false;     // broken: he does not fight back
+    bool desperate = false; // the last one left, and he fights
+    bool melee_npc = false; // the opponent in arm's reach is no player
+    bool in_synced_melee = false;
+    bool sees_target = false;
+    std::vector<Opening> openings; // of his target
+    bool others_watch = false;     // threat_watching without the target
+    std::string morale;
+    // Traits of his outfit, 0 to 1.
+    double mobility = -1; // below 0: nobody told
+    double panic_resistance = 0;
+    double footing = 0;
+    double yields = 0; // how readily he surrenders
+    std::vector<Wound> wounds; // since the last step
+    bool flinches = false;     // the game plays its own flinch
+    bool stood_down = false;   // unarmed, and nobody's enemy
+    bool seen = false;         // an opponent he knows of is in view
+    bool friend_near = false;  // of another squad
+    bool riding = false;       // down a zipline
+    bool ride_failed = false;  // the ride asked for in the last step did not begin
+    double calls_until = 0;    // he asks for help on the radio until then
+    bool fires_on_call = false;
+    bool held = false; // down, or another module moves his body: he plans nothing
 };
 
 enum class Mend
@@ -208,6 +254,37 @@ class PlannerWorld
     }
     // Spots around `around`, already judged for this soldier.
     virtual void spots(Handle npc, const Vec3& around, std::vector<SpotChoice>& out) = 0;
+    // Whether his model has it, and whether he carries something that serves the purpose there without harm.
+    virtual bool has_activity(Handle, std::string_view) const
+    {
+        return false;
+    }
+    virtual bool can_use(Handle, std::string_view /*purpose*/, const Vec3& /*at*/, Handle /*target*/) const
+    {
+        return false;
+    }
+    // Plays it with his whole body, toward the heading `yaw` when 1 is given. Seconds, 0: his model lacks it. What
+    // he did with his legs ends.
+    // `travel` is how far it may carry him, 0: he stays where he is.
+    virtual double play(Handle, const MoveClip&, const double* /*yaw*/, double /*travel*/)
+    {
+        return 0;
+    }
+    // Nothing in the way on the straight line there, so a clip may carry him.
+    virtual bool clear_way(Handle, const Vec3& /*to*/) const
+    {
+        return true;
+    }
+    // The way to this very place, cover or not. Waiting: it is still searched.
+    virtual Mend way_to(Handle, const Vec3& /*place*/, SpotChoice&)
+    {
+        return Mend::none;
+    }
+    // Since somebody else took this zipline.
+    virtual double ridden_ago(Handle, Handle /*line*/) const
+    {
+        return std::numeric_limits<double>::infinity();
+    }
     // Where to run from a danger in time. False when no place is better than here.
     virtual bool escape(Handle npc, const DangerFact& danger, SpotChoice& out) = 0;
     // Judges 1 spot that was found earlier again, without a search. False when it is no cover any more.
@@ -227,6 +304,8 @@ struct MemberNews
     Vec3 position;
     Handle subject = kNoHandle;
     std::string grenade; // the kind of grenade it is about
+    std::vector<std::pair<std::string, std::string>> texts = {}; // others, by name
+    double seconds = 0; // 0: it has no length
 };
 
 // What the glue has to do now. Everything is off by default: the running leg goes on.
@@ -235,6 +314,7 @@ struct MemberAction
     bool go = false; // start a leg to `point`
     Vec3 point;
     bool urgent = false;
+    std::string face;        // on the leg, see "leg_face" in member.json
     bool stop = false;       // give up the running leg
     bool hold_fire = false;  // this step
     bool want_token = false; // for leaving cover
@@ -247,6 +327,20 @@ struct MemberAction
     std::string order_reason;
     bool prepare = false; // time to work out his ready plans, see MemberPlanner::prepare
     std::vector<MemberNews> news;
+    std::string schedule; // of the game, chosen now. Empty: none
+    double stress = 0;    // at least this much
+    std::string rate;     // of fire, empty: as before
+    bool synced_melee = false; // the game may start a paired melee
+    Handle melee = kNoHandle;  // attack him in close combat now
+    std::string purpose;       // of the ordnance he uses, empty: none
+    Vec3 ordnance_at;
+    Handle ordnance_target = kNoHandle;
+    bool stand_down = false; // he gives himself up
+    bool rearm = false;      // and takes that back
+    bool no_clip = false;    // his model has none of the clips to surrender with
+    bool ride = false;       // take the zipline
+    RideStep ride_step;
+    bool ride_fires = false;
 };
 
 enum class PlanAsk
@@ -443,6 +537,11 @@ class MemberPlanner
     {
         return failed_;
     }
+    // He leaves every zipline alone for now: 1 was refused.
+    bool walks_only(double now) const
+    {
+        return now < move_.walks_until;
+    }
     bool has_ready_plan(double now, const PlannerSettings& settings, std::string_view event = kCoverLost) const;
 
   private:
@@ -454,6 +553,8 @@ class MemberPlanner
         bool avoid_current = false;
         bool nearest = false; // speed before quality
         bool to_limit = false; // a watched way will do when he can stop before it is in view
+        const Vec3* nearer = nullptr;  // only spots that bring him closer to it
+        const Vec3* side_of = nullptr; // only spots on another side of it
     };
 
     double reaction(const PlannerSettings& settings, bool ready);
@@ -473,7 +574,7 @@ class MemberPlanner
     bool advanced(const MemberFacts& facts, const PlannerSettings& settings) const;
     void start(const SpotChoice& spot, std::string kind, Precedence by, bool urgent, const MemberFacts& facts,
                const PlannerSettings& settings, MemberAction& out);
-    void next_leg(const MemberFacts& facts, bool urgent, MemberAction& out);
+    void next_leg(const MemberFacts& facts, const PlannerSettings& settings, bool urgent, MemberAction& out);
     void finish(bool success, std::string reason, MemberAction& out);
     void tell(std::string kind, const MemberFacts& facts, const PlannerSettings& settings, MemberAction& out,
               const Vec3* where = nullptr, std::string reason = std::string(), Handle subject = kNoHandle,
@@ -506,6 +607,56 @@ class MemberPlanner
     }
     void check(const MemberFacts& facts, const PlannerSettings& settings, MemberAction& out);
     void think(const MemberFacts& facts, PlannerWorld& world, const PlannerSettings& settings, MemberAction& out);
+
+    std::string face_of(const MemberFacts& facts, const PlannerSettings& settings) const;
+    // Seconds of the first clip his model has, 0 for none.
+    double play_first(const std::vector<MoveClip>& clips, PlannerWorld& world, const double* yaw = nullptr,
+                      const MoveClip** played = nullptr, double travel = 0) const;
+    // Nothing moves him any more. The order he has stays.
+    void halt(std::string status, MemberAction& out);
+    // These 5 come before every plan. True when one of them holds him.
+    bool out_of_action(const MemberFacts& facts, MemberAction& out);
+    bool yield(const MemberFacts& facts, PlannerWorld& world, const PlannerSettings& settings, MemberAction& out);
+    bool trip(const MemberFacts& facts, PlannerWorld& world, const PlannerSettings& settings, MemberAction& out);
+    bool stagger(const MemberFacts& facts, PlannerWorld& world, const PlannerSettings& settings, MemberAction& out);
+    bool work(const MemberFacts& facts, PlannerWorld& world, const PlannerSettings& settings, MemberAction& out);
+    // He goes to the place of the order and begins what the row says there.
+    void set_to_work(const ActRow& row, const MemberFacts& facts, PlannerWorld& world,
+                     const PlannerSettings& settings, MemberAction& out);
+    // He stands where his order wants something done, and nothing keeps him from it.
+    bool at_work_place(const MemberFacts& facts, const PlannerSettings& settings) const;
+    // The first end of a surrender that holds, null for none.
+    const EndRow* ending(const MemberFacts& facts, const PlannerSettings& settings);
+    // He calls for help: in cover he stays there. True while he does.
+    bool stays_for_call(const MemberFacts& facts, MemberAction& out);
+    // What he does with his body after he decided where to go.
+    void move(const MemberFacts& facts, PlannerWorld& world, const PlannerSettings& settings, MemberAction& out);
+    bool cower(const MemberFacts& facts, PlannerWorld& world, const PlannerSettings& settings, MemberAction& out);
+    void flinch(const MemberFacts& facts, PlannerWorld& world, const PlannerSettings& settings, MemberAction& out);
+    bool stride(const MemberFacts& facts, PlannerWorld& world, const PlannerSettings& settings, MemberAction& out);
+    bool dodge(const MemberFacts& facts, PlannerWorld& world, const PlannerSettings& settings, MemberAction& out);
+    void take_dodge(const DodgeRow& row, std::string kind, const MemberFacts& facts, const PlannerSettings& settings,
+                    MemberAction& out);
+    // Both the game's count and his own have to allow it.
+    bool dodge_allowed(const MemberFacts& facts) const;
+    void exploit(const MemberFacts& facts, PlannerWorld& world, const PlannerSettings& settings, MemberAction& out);
+    enum class Done
+    {
+        no,
+        waits,
+        yes
+    };
+    Done carry(const ExploitRow& row, const Opening& opening, const MemberFacts& facts, PlannerWorld& world,
+               const PlannerSettings& settings, MemberAction& out);
+    // Null when the leg he is on is no ride.
+    const RideStep* ride_here() const;
+    // yes: he is at the end of the line. no: he does not get there on it.
+    Done take_ride(const RideStep& ride, const MemberFacts& facts, PlannerWorld& world,
+                   const PlannerSettings& settings, MemberAction& out);
+    bool shot_at(const MemberFacts& facts, const PlannerSettings& settings) const
+    {
+        return last_incoming_ >= 0 && facts.now - last_incoming_ <= settings.burst_window_s;
+    }
 
     Handle npc_ = kNoHandle;
     Random random_;
@@ -554,5 +705,75 @@ class MemberPlanner
         bool burst = false;
     };
     std::map<std::uint64_t, NearDanger> near_dangers_; // of the last step
+
+    // Everything of planner_moves. A clock that went back sets it anew.
+    struct Moves
+    {
+        bool held = false; // he surrendered, is down or dazed: he plans nothing
+        bool no_ammo = false;
+        bool synced = false;
+        bool dazed = false;
+        bool calls = false;
+
+        bool trapped = false; // he looked for a place to go and there is none
+        bool cower_judged = false;
+        bool cowers = false;
+        double cower_at = 0; // told again then
+
+        std::set<std::pair<std::size_t, std::size_t>> strode; // on this way: leg and row that were judged
+        double cut_until = -1; // a move cut his leg short, it goes on then. Below 0: none did
+        double dodge_at = -1;  // he has seen it by then, below 0: nothing to dodge
+        bool dodge_judged = false;
+        std::uint64_t dodge_about = 0; // the danger, 1 for fire
+        int dodges = 0;                // in the period that began then
+        double dodges_began = 0;
+        double dodged = -1; // below 0: never
+
+        double down_until = -1; // below 0: he is on his feet
+        double limps_until = -1;
+        double limp_stress = 0;
+
+        bool lies = false; // out of action
+
+        bool works = false;
+        ActRow act; // while he works
+        Handle act_on = kNoHandle;
+        bool act_ends = false; // the last clip of it plays
+        double act_at = 0;     // the clip is over
+        double act_until = 0;  // the loop is
+        bool act_over = false; // another order came
+
+        double flinches_at = 0; // not before
+
+        bool yields = false;
+        bool stood = false; // the weapon is out of his hands
+        bool runs = false;  // he looks for a place to run to
+        double drops_at = 0;
+        double pose_at = 0;
+        struct End
+        {
+            double since = -1;
+            bool judged = false;
+        };
+        std::map<std::size_t, End> ends; // by row
+
+        double ride_asked = -1; // below 0: not yet
+        bool rode = false;      // since then
+        double walks_until = 0;
+
+        struct Chance
+        {
+            double until = 0;
+            double at = 0;            // he has understood it by then
+            std::vector<double> luck; // 1 draw for each row
+            bool used = false;
+        };
+        std::map<std::string, Chance, std::less<>> chances; // by kind, about `chance_of`
+        Handle chance_of = kNoHandle;
+        std::string presses; // the kind of opening he fires into, empty: none
+        double press_until = 0;
+        std::string press_rate;
+    };
+    Moves move_;
 };
 } // namespace npci

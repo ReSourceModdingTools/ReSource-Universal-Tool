@@ -9,6 +9,8 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
+#include <limits>
+#include <map>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -59,6 +61,46 @@ struct FakeWorld final : PlannerWorld
     int repairs = 0; // ways that can still be repaired
     int delay = 0;   // so many times the answer is that the ways are still searched
     Vec3 at;
+    std::map<std::string, double> has; // clips and activities of his model, and their seconds
+    std::vector<std::string> played;
+    std::vector<std::string> purposes; // what he carries serves these
+    double ridden = std::numeric_limits<double>::infinity();
+    bool reaches = true; // a way to any place
+
+    bool has_activity(Handle, std::string_view activity) const override
+    {
+        return has.count(std::string(activity)) != 0;
+    }
+    bool can_use(Handle, std::string_view purpose, const Vec3&, Handle) const override
+    {
+        return std::find(purposes.begin(), purposes.end(), purpose) != purposes.end();
+    }
+    double play(Handle, const MoveClip& clip, const double*, double) override
+    {
+        const auto known = has.find(clip.name);
+        if (known == has.end())
+            return 0;
+        played.push_back(clip.name);
+        return clip.until_s > 0 ? std::min(clip.until_s, known->second) : known->second;
+    }
+    Mend way_to(Handle, const Vec3& place, SpotChoice& out) override
+    {
+        if (!reaches)
+            return Mend::none;
+        out = SpotChoice();
+        out.id = 900;
+        out.position = place;
+        out.travel_s = distance(place, at) / kSpeed;
+        return Mend::done;
+    }
+    double ridden_ago(Handle, Handle) const override
+    {
+        return ridden;
+    }
+    bool did(std::string_view clip) const
+    {
+        return std::find(played.begin(), played.end(), clip) != played.end();
+    }
 
     bool look(Handle, const Vec3&) override
     {
@@ -1315,6 +1357,480 @@ void hearing_tests()
           "by command as well, for this order alone");
 }
 
+// Rows of the test's own, so the numbers of member.json can be tuned. Every chance is 1.
+MoveClip clip_named(const char* name)
+{
+    MoveClip out;
+    out.name = name;
+    return out;
+}
+
+DodgeLimits dodges_allowed()
+{
+    DodgeLimits out;
+    out.known = true;
+    out.most = 2;
+    out.period = 10;
+    out.gap = 1;
+    out.began = out.last = -100;
+    return out;
+}
+
+DangerFact grenade_at(float x)
+{
+    DangerFact out;
+    out.id = 5;
+    out.kind = "grenade";
+    out.grenade = "frag";
+    out.position = {x, 0, 0};
+    out.radius = 300;
+    out.seconds_left = 0.9;
+    return out;
+}
+
+void dodge_tests()
+{
+    DodgeRow row;
+    row.schedule = "DODGE_BACKWARD";
+    row.activity = "ACT_DODGE_BACKWARD";
+    row.moves = {180};
+    row.against = {"grenade"};
+    row.angle_low = 120;
+    row.angle_high = 180;
+    row.chance = 1;
+    const auto dodges = [&](bool has, DodgeLimits limits, float danger) {
+        Scene scene;
+        scene.settings.moves.dodges = {row};
+        scene.world.places = {cover_at(1, 0)};
+        if (has)
+            scene.world.has[row.activity] = 1;
+        scene.facts.dodge = limits;
+        scene.run(1);
+        scene.facts.dangers = {grenade_at(danger)};
+        int count = 0;
+        for (int i = 0; i < 20; ++i)
+            count += scene.step().schedule == row.schedule;
+        return count;
+    };
+    check(dodges(true, dodges_allowed(), 100) == 1, "he dodges a grenade once");
+    check(dodges(false, dodges_allowed(), 100) == 0, "without the activity in his model the row is skipped");
+    check(dodges(true, dodges_allowed(), -100) == 0, "he does not dodge into it");
+    check(dodges(true, DodgeLimits(), 100) == 0, "a type the game tells nothing about does not dodge");
+    DodgeLimits spent = dodges_allowed();
+    spent.count = 2;
+    spent.began = kStart;
+    check(dodges(true, spent, 100) == 0, "the game's own count of his dodges is kept");
+}
+
+void stride_tests()
+{
+    StrideRow row;
+    row.clips = {clip_named("lacks"), clip_named("roll")};
+    row.least = 100;
+    row.turn = 45;
+    row.first = Wanted::yes;
+    row.chance = 1;
+    Scene scene;
+    scene.settings.moves.strides = {row};
+    scene.world.places = {cover_at(1, 700)};
+    scene.world.has["roll"] = 2;
+    scene.run(3);
+    check(scene.world.played.size() == 1 && scene.world.did("roll") && scene.heard("member.rolled"),
+          "the first clip his model has carries him, once for the leg");
+    scene.run(6);
+    check(scene.planner.state() == MemberState::in_cover, "afterwards he goes on to where he was going");
+
+    Scene plain;
+    plain.settings.moves.strides = {row};
+    plain.world.places = {cover_at(1, 700)};
+    plain.run(6);
+    check(plain.world.played.empty() && plain.planner.state() == MemberState::in_cover,
+          "without any of the clips he runs");
+    Scene turned;
+    turned.settings.moves.strides = {row};
+    turned.world.places = {cover_at(1, 700)};
+    turned.world.has["roll"] = 2;
+    turned.facts.facing = 180;
+    turned.run(3);
+    check(turned.world.played.empty(), "he does not spin round for it");
+}
+
+void trip_tests()
+{
+    WoundRow row;
+    row.parts = {"leg"};
+    row.share = 0.1;
+    row.chance = {{0, 1}, {1, 0}};
+    row.clips = {clip_named("knee")};
+    row.down = true;
+    const auto trips = [&](double footing, const char* part, bool has) {
+        Scene scene;
+        scene.settings.moves.wounds = {row};
+        scene.world.places = {cover_at(1, 900)};
+        if (has)
+            scene.world.has["knee"] = 2;
+        scene.until_leg(3);
+        scene.facts.footing = footing;
+        scene.facts.wounds = {{part, 0.3}};
+        scene.step();
+        scene.facts.wounds.clear();
+        const bool down = scene.heard("soldier.tripped") && scene.last.stop && scene.last.hold_fire;
+        const int before = scene.legs;
+        scene.run(1);
+        const bool stays = scene.legs == before;
+        scene.run(4);
+        return down && stays && scene.legs > before;
+    };
+    check(trips(0, "leg", true), "hit in the leg he goes down, gets up and goes on");
+    check(!trips(1, "leg", true), "a man with a sure footing does not");
+    check(!trips(0, "arm", true), "nor does a hit in the arm do it");
+    check(!trips(0, "leg", false), "nor without the clip");
+}
+
+void daze_tests()
+{
+    DazeRow row;
+    row.from = 0.5;
+    row.stress = 0.8;
+    row.hold_fire = row.stops = true;
+    row.clips = {clip_named("stunned")};
+    Scene scene;
+    scene.settings.moves.dazed = {row};
+    scene.world.places = {cover_at(1, 900)};
+    scene.world.has["stunned"] = 1;
+    scene.until_leg(3);
+    scene.facts.daze = 1;
+    scene.facts.daze_until = scene.now + 2;
+    check(scene.step().stop && scene.last.hold_fire && scene.last.stress == 0.8 && scene.world.did("stunned"),
+          "a stunned soldier stops, holds fire and staggers");
+    const int before = scene.legs;
+    scene.run(1.5);
+    check(scene.legs == before && scene.world.played.size() == 1, "he goes nowhere while it lasts");
+    check(scene.until_leg(3) > 0, "then he looks for cover again");
+}
+
+void cower_tests()
+{
+    const auto cowers = [](bool type_may) {
+        Scene scene;
+        scene.settings.moves.cower.chance = {{0, 1}};
+        scene.settings.break_away_chance = 1;
+        scene.world.has[scene.settings.moves.cower.activity] = 1;
+        scene.world.places = {cover_at(1, 0)};
+        scene.run(1);
+        scene.facts.can_cower = type_may;
+        scene.facts.flees = scene.facts.has_threat = true;
+        scene.facts.threat_at = {60, 0, 0};
+        scene.facts.melee_threat = scene.facts.target = kOpponent;
+        scene.facts.melee_distance = 60;
+        scene.run(3);
+        return scene.heard("member.cowers");
+    };
+    check(cowers(true), "broken and trapped he cowers");
+    check(!cowers(false), "a type the game does not let cower never does");
+}
+
+MemberOrder order_of(const char* kind, double now)
+{
+    MemberOrder out;
+    out.kind = kind;
+    out.issued = now;
+    return out;
+}
+
+void surrender_tests()
+{
+    const auto prepare = [](Scene& scene, const char* clip) {
+        SurrenderRule& rule = scene.settings.moves.surrender;
+        rule.clips = {clip_named("drop")};
+        rule.clips.front().at_s = 1;
+        rule.pose.clear();
+        EndRow end;
+        end.when = Ending::friends;
+        end.after_s = 1;
+        end.chance = {{0, 1}};
+        end.rearms = true;
+        rule.ends = {end};
+        scene.world.places = {cover_at(1, 0)};
+        scene.world.has[clip] = 3;
+        scene.facts.seen = true;
+        scene.run(1);
+        scene.planner.give(order_of(rule.order.c_str(), scene.now), scene.now, scene.settings);
+    };
+    Scene scene;
+    prepare(scene, "drop");
+    double played = -1, dropped = -1;
+    for (int i = 0; i < 40 && dropped < 0; ++i)
+    {
+        const double at = scene.now;
+        scene.step();
+        if (played < 0 && scene.world.did("drop"))
+            played = at;
+        if (scene.last.stand_down)
+            dropped = at;
+    }
+    check(played > 0 && dropped - played > 0.9 && scene.last.hold_fire, "his weapon leaves his hands within the clip");
+    scene.facts.stood_down = true;
+    check(!scene.planner.give(advance_to(600, scene.now), scene.now, scene.settings), "a prisoner takes no orders");
+    scene.run(3);
+    check(scene.legs == 0, "he stays where he is");
+    scene.facts.friend_near = true;
+    bool rearmed = false;
+    for (int i = 0; i < 30; ++i)
+        rearmed = scene.step().rearm || rearmed;
+    check(rearmed, "with friends near he takes up arms again");
+
+    Scene lacks;
+    prepare(lacks, "another");
+    bool told = false;
+    bool gave_up = false;
+    for (int i = 0; i < 30; ++i)
+    {
+        told = lacks.step().no_clip || told;
+        gave_up = lacks.last.stand_down || gave_up;
+    }
+    check(told && !gave_up, "a model without the clips does not give up, and it is told");
+}
+
+SpotChoice across_line(Handle line, float x)
+{
+    SpotChoice out = cover_at(1, x);
+    out.steps = {{300, 0, 0}, {900, 0, 0}, {x, 0, 0}};
+    RideStep ride;
+    ride.step = 1;
+    ride.line = line;
+    ride.on = {300, 0, 0};
+    ride.off = {900, 0, 0};
+    out.rides = {ride};
+    return out;
+}
+
+void ride_tests()
+{
+    constexpr Handle kLine = 60;
+    RiderRow anybody;
+    anybody.exposed = Wanted::no;
+    const auto until_ride = [](Scene& scene) {
+        for (int i = 0; i < 60; ++i)
+            if (scene.step().ride)
+                return true;
+        return false;
+    };
+    Scene scene;
+    scene.settings.moves.rides.who = {anybody};
+    scene.settings.moves.strides.clear();
+    scene.world.places = {across_line(kLine, 1200)};
+    check(until_ride(scene) && scene.last.ride_step.line == kLine && !scene.last.go,
+          "at the line of his way he takes it");
+    scene.facts.riding = true;
+    scene.run(1);
+    scene.facts.riding = false;
+    scene.facts.position = {900, 0, 0};
+    scene.run(4);
+    check(distance(scene.facts.position, {1200, 0, 0}) < 60, "and goes on from its end");
+
+    Scene refused;
+    refused.settings.moves.rides.who = {anybody};
+    refused.settings.moves.strides.clear();
+    refused.world.places = {across_line(kLine, 1200)};
+    until_ride(refused);
+    refused.facts.ride_failed = true;
+    refused.step();
+    check(refused.planner.walks_only(refused.now), "after a ride that failed he goes on foot for a time");
+
+    Scene seen;
+    seen.settings.moves.rides.who = {anybody};
+    seen.settings.moves.strides.clear();
+    seen.world.places = {across_line(kLine, 1200)};
+    seen.world.places.front().rides.front().exposed = true;
+    check(!until_ride(seen), "a line in view of a threat is not taken where no row allows it");
+
+    Scene behind;
+    behind.settings.moves.rides.who = {anybody};
+    behind.settings.moves.rides.gap_s = 3;
+    behind.settings.moves.strides.clear();
+    behind.world.places = {across_line(kLine, 1200)};
+    behind.world.ridden = 1;
+    behind.run(2.5);
+    const bool waited = !behind.last.ride && behind.facts.position.x < 320;
+    behind.world.ridden = 4;
+    check(waited && until_ride(behind), "he leaves a gap to the man before him");
+}
+
+void call_tests()
+{
+    Scene scene;
+    scene.world.places = {cover_at(1, 0), cover_at(2, 600)};
+    scene.run(1);
+    scene.facts.calls_until = scene.now + 4;
+    scene.planner.give(advance_to(600, scene.now), scene.now, scene.settings);
+    scene.run(3.5);
+    check(scene.legs == 0 && scene.last.hold_fire, "while he calls for help he stays in cover and holds fire");
+    check(scene.until_leg(6) >= 0, "then he carries out his order");
+    Scene held;
+    held.world.places = {cover_at(1, 700)};
+    held.until_leg(3);
+    held.facts.held = true;
+    check(held.step().stop, "a man whose body is taken stops");
+    const int before = held.legs;
+    held.run(3);
+    check(held.legs == before && held.last.hold_fire, "and plans nothing");
+    held.facts.held = false;
+    check(held.until_leg(3) >= 0, "until it is his again");
+}
+
+void act_tests()
+{
+    ActRow row;
+    row.order = "check the box";
+    row.within = 60;
+    row.seconds = 2;
+    row.begin = {clip_named("begin")};
+    row.loop = {clip_named("loop")};
+    row.end = {clip_named("end")};
+    row.cut = {clip_named("cut")};
+    const auto prepare = [&](Scene& scene) {
+        scene.settings.moves.acts = {row};
+        scene.settings.moves.strides.clear();
+        scene.world.places = {cover_at(1, 0)};
+        for (const char* name : {"begin", "loop", "end", "cut"})
+            scene.world.has[name] = 1;
+        scene.run(1);
+        MemberOrder order = advance_to(400, scene.now);
+        order.kind = row.order;
+        scene.planner.give(order, scene.now, scene.settings);
+    };
+    Scene scene;
+    prepare(scene);
+    check(scene.until_done(15) > 0 && scene.last.order_success, "an order of a row is carried out at its place");
+    check(scene.world.played == std::vector<std::string>({"begin", "loop", "loop", "end"}),
+          "its clips follow one another");
+    Scene cut;
+    prepare(cut);
+    for (int i = 0; i < 100 && !cut.world.did("loop"); ++i)
+        cut.step();
+    cut.facts.melee_threat = kOpponent;
+    cut.facts.melee_distance = 40;
+    cut.step();
+    check(cut.world.did("cut") && cut.last.order_done && !cut.last.order_success, "somebody close interrupts him");
+    Scene far_off;
+    far_off.world.reaches = false;
+    prepare(far_off);
+    check(far_off.until_done(10) > 0 && !far_off.last.order_success && far_off.world.played.empty(),
+          "a place without a way is refused");
+}
+
+void flinch_tests()
+{
+    const auto flinches = [](float corner) {
+        Scene scene;
+        CoverFlinchRow row;
+        row.side = Side::left;
+        row.clips = {clip_named("duck")};
+        row.chance = 1;
+        row.again_s = 5;
+        scene.settings.moves.cover_flinches = {row};
+        SpotChoice cover = cover_at(1, 300);
+        cover.has_fire_from = true;
+        cover.fire_from = {300, corner, 0};
+        scene.world.places = {cover};
+        scene.world.has["duck"] = 1;
+        scene.run(5);
+        scene.facts.has_threat = true;
+        scene.facts.threat_at = {1200, 0, 0};
+        scene.facts.near_misses = 1;
+        scene.step();
+        return scene.world.did("duck");
+    };
+    check(flinches(40), "a near miss at the corner makes him duck back");
+    check(!flinches(-40), "the clip of the left corner is not played at the right one");
+}
+
+void exploit_tests()
+{
+    const auto scene_with = [](Deed deed) {
+        Scene scene;
+        ExploitRow row;
+        row.answers = {"rush him"};
+        row.deed = deed;
+        row.purpose = "flush";
+        row.rate = "opening";
+        row.chance = 1;
+        scene.settings.moves.exploits = {row};
+        scene.settings.moves.strides.clear();
+        scene.world.places = {cover_at(1, 0), cover_at(2, 500)};
+        scene.run(1);
+        scene.facts.has_threat = true;
+        scene.facts.threat_at = {1000, 0, 0};
+        scene.facts.target = kOpponent;
+        Opening opening;
+        opening.who = kOpponent;
+        opening.kind = "untied shoelaces"; // no code knows it
+        opening.answers = {"rush him"};
+        opening.worth = 0.9;
+        opening.until = scene.now + 6;
+        opening.at = scene.facts.threat_at;
+        scene.facts.openings = {opening};
+        return scene;
+    };
+    Scene closes = scene_with(Deed::close);
+    check(!closes.step().go, "nobody sees a chance in no time");
+    check(closes.until_leg(3) >= 0 && closes.target.x > 0 && closes.heard("member.exploits"),
+          "a kind of weakness that only the data knows brings him nearer");
+    Scene fires = scene_with(Deed::fire);
+    fires.world.places = {cover_at(1, 0)};
+    fires.run(1.5);
+    check(fires.last.rate == "opening" && fires.legs == 0, "or makes him fire at the rate of the row");
+    fires.facts.openings.clear();
+    check(fires.step().rate.empty(), "until the chance is gone");
+    Scene throws = scene_with(Deed::ordnance);
+    throws.world.places = {cover_at(1, 0)};
+    throws.run(1);
+    check(!throws.heard("member.exploits"), "what he does not carry he does not use");
+    throws.world.purposes = {"flush"};
+    int used = 0;
+    for (int i = 0; i < 20; ++i)
+        used += throws.step().purpose == "flush";
+    check(used == 1, "he asks again until the throw is worked out, and throws once");
+    Scene ordered = scene_with(Deed::close);
+    ordered.planner.give(order_of("hold", ordered.now), ordered.now, ordered.settings);
+    ordered.run(3);
+    check(ordered.legs == 0, "against an order he does not leave");
+    Scene broken = scene_with(Deed::close);
+    broken.facts.flees = true;
+    broken.run(3);
+    check(!broken.heard("member.exploits"), "a broken man uses no chance");
+}
+
+void face_tests()
+{
+    Scene scene;
+    scene.settings.moves.leg_face = {{"nearest cover", "enemy"}, {"in panic", "path"}, {"", "automatic"}};
+    scene.world.places = {cover_at(1, 700)};
+    scene.until_leg(3);
+    check(scene.last.face == "enemy", "why he goes decides where he looks");
+    Scene flees;
+    flees.settings.moves.leg_face = scene.settings.moves.leg_face;
+    flees.world.places = {cover_at(1, 700)};
+    flees.facts.flees = true;
+    flees.until_leg(3);
+    check(flees.last.face == "path", "in panic he only runs");
+}
+
+void body_book_tests()
+{
+    Desk desk;
+    Value out;
+    Value args = Value::object();
+    args.set("npc", Value::ent(kSoldier)).set("until", Value::num(desk.now + 1));
+    check(desk.call("member.take_body", args, out) && desk.book.body_taken(kSoldier) &&
+              !desk.book.body_taken(kMate),
+          "another module can take his body for a time");
+    for (int i = 0; i < 15; ++i)
+        desk.step(kSoldier);
+    check(!desk.book.body_taken(kSoldier), "and it ends by itself");
+}
+
 const npci_tests::Suite suite("member", [] {
     settings_tests();
     rule_tests();
@@ -1330,5 +1846,18 @@ const npci_tests::Suite suite("member", [] {
     push_tests();
     script_tests();
     hearing_tests();
+    dodge_tests();
+    stride_tests();
+    trip_tests();
+    daze_tests();
+    cower_tests();
+    surrender_tests();
+    ride_tests();
+    call_tests();
+    act_tests();
+    flinch_tests();
+    exploit_tests();
+    face_tests();
+    body_book_tests();
 });
 } // namespace

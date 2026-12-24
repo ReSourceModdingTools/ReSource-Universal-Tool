@@ -76,6 +76,9 @@ void KnowledgeBoard::configure(const KnowledgeSettings& settings)
 {
     settings_ = settings;
     have_settings_ = true;
+    // The rows may have other names now.
+    for (auto& [id, group] : squads_)
+        group.weak.clear();
 }
 
 void KnowledgeBoard::configure(const AlertSettings& settings)
@@ -102,6 +105,9 @@ void KnowledgeBoard::clear()
     log_ = ObservationLog();
     reports_.clear();
     worries_.clear();
+    shakes_.clear();
+    scans_.clear();
+    yielded_.clear();
     now_ = 0;
 }
 
@@ -194,7 +200,7 @@ bool KnowledgeBoard::hears(Handle listener, Handle speaker) const
     const Mind* const one = mind(speaker);
     const Mind* const other = mind(listener);
     // The way of the sound only has to be found when there is no radio.
-    return one && other &&
+    return one && other && !yielded_.contains(speaker) && !yielded_.contains(listener) &&
            ((one->comms && other->comms) ||
             can_tell(settings_.propagation, one->comms, other->comms, gap(listener, speaker)));
 }
@@ -217,6 +223,7 @@ bool KnowledgeBoard::knows_soldier(Handle soldier) const
 
 void KnowledgeBoard::removed(Handle who)
 {
+    yielded_.erase(who);
     reports_.lost(who);
     std::erase_if(worries_, [&](const Worry& worry) { return worry.speaker == who; });
     std::erase_if(awareness_, [&](const auto& entry) { return entry.first.first == who || entry.first.second == who; });
@@ -241,8 +248,30 @@ void KnowledgeBoard::removed(Handle who)
 void KnowledgeBoard::perceive(const Percept& percept)
 {
     Mind* const own = mind(percept.observer);
-    if (!own || !ready() || percept.target == kNoHandle || percept.target == percept.observer)
+    if (!own || !ready() || percept.target == kNoHandle || percept.target == percept.observer ||
+        yielded_.contains(percept.observer))
         return;
+    if (yielded_.contains(percept.target))
+    {
+        // Whoever sees him sees that he is no danger any more.
+        const Squad* const group = percept.sense == Sense::sight ? squad(own->squad) : nullptr;
+        if (!group)
+            return;
+        const std::vector<Fact> known = group->board.facts(settings_.memory, "surrendered", now_);
+        if (std::any_of(known.begin(), known.end(), [&](const Fact& one) { return one.subject == percept.target; }))
+            return;
+        Fact fact;
+        fact.kind = "surrendered";
+        fact.subject = percept.target;
+        fact.position = percept.position;
+        fact.value = 1;
+        fact.confidence = settings_.memory.seen_confidence;
+        fact.time = percept.time;
+        fact.told_by = percept.observer;
+        fact.by = KnownBy::seen;
+        note_fact(own->squad, fact);
+        return;
+    }
     const MemorySettings& memory = settings_.memory;
     Perception taken;
     taken.who = percept.target;
@@ -287,6 +316,12 @@ void KnowledgeBoard::perceive(const Percept& percept)
             own->memory.contact(settings_.memory, percept.target, now_, seen) && seen.visible;
         witness(percept.observer, percept.target, "damage_dealt", percept.position, in_sight, 1, percept.observer);
     }
+    if (const double daze = daze_left(own->daze, now_); daze > 0 && percept.sense != Sense::word)
+    {
+        const auto blur = static_cast<float>(settings_.disorientation.memory_blur * daze);
+        taken.position = taken.position + own->daze.blur * blur;
+        taken.error_radius += blur;
+    }
     take(percept.observer, *own, taken, percept.sense != Sense::word);
     Contact known;
     if (percept.has_heard_from && own->memory.contact(memory, percept.target, now_, known) && !known.visible)
@@ -295,6 +330,8 @@ void KnowledgeBoard::perceive(const Percept& percept)
 
 void KnowledgeBoard::take(Handle soldier, Mind& own, const Perception& perception, bool own_perception)
 {
+    if (yielded_.contains(perception.who))
+        return;
     const ContactChange change = own.memory.perceive(settings_.memory, perception);
     if (!change.taken)
         return;
@@ -377,6 +414,8 @@ void KnowledgeBoard::begin_report(Handle soldier, SquadId id, const Contact& con
 
 void KnowledgeBoard::onto_board(SquadId id, Squad& group, const Perception& perception, Handle source)
 {
+    if (yielded_.contains(perception.who))
+        return;
     Contact before;
     const bool known = group.board.contact(settings_.memory, perception.who, now_, before);
     const ContactChange change = group.board.perceive(settings_.memory, perception);
@@ -400,7 +439,7 @@ void KnowledgeBoard::onto_board(SquadId id, Squad& group, const Perception& perc
 void KnowledgeBoard::deliver(const Report& report)
 {
     Squad* const group = squad(report.squad);
-    if (!group || !mind(report.speaker))
+    if (!group || !mind(report.speaker) || yielded_.contains(report.contact.who))
         return;
     const Perception heard = heard_from(settings_.propagation, report.contact, report.speaker, report.emitted);
     int listeners = 0;
@@ -449,7 +488,8 @@ void KnowledgeBoard::noise(Handle soldier, std::string_view stimulus, const Vec3
                            const Vec3* heard_from)
 {
     Mind* const own = mind(soldier);
-    if (!own || !ready() || !own->ladder.stimulus(alert_, stimulus, static_cast<float>(gap_to), 1, where, now_))
+    if (!own || !ready() || yielded_.contains(soldier) ||
+        !own->ladder.stimulus(alert_, stimulus, static_cast<float>(gap_to), 1, where, now_))
         return;
     if (heard_from)
         own->ladder.look_at(*heard_from, now_);
@@ -459,7 +499,7 @@ void KnowledgeBoard::noise(Handle soldier, std::string_view stimulus, const Vec3
 void KnowledgeBoard::note_stimulus(Handle member, std::string_view stimulus, const Vec3& where, double strength)
 {
     Mind* const own = mind(member);
-    if (!own || !ready())
+    if (!own || !ready() || yielded_.contains(member))
         return;
     Vec3 here;
     const float far_off = world_.place && world_.place(member, here) ? distance(here, where) : 0.0f;
@@ -499,7 +539,7 @@ bool KnowledgeBoard::witness(Handle soldier, Handle player, std::string_view wha
                              double amount, Handle victim)
 {
     const Mind* const own = mind(soldier);
-    if (!own || !ready())
+    if (!own || !ready() || yielded_.contains(soldier) || yielded_.contains(player))
         return false;
     Vec3 here = where;
     if (world_.place)
@@ -576,6 +616,7 @@ void KnowledgeBoard::note_observation(const Observation& observation)
         }
         if (!fresh)
             return;
+        group->noted[record.player][record.what] = {record.time, record.confidence, record.amount};
         if (effect == "reload")
         {
             means.reload(record.time);
@@ -632,6 +673,13 @@ void KnowledgeBoard::note_observation(const Observation& observation)
         publish("knowledge.observation");
     if (log_.remark(settings_.observations, record, luck(record.observer)))
         publish("player_action." + record.what);
+    if (!group)
+        return;
+    // What this means for the squad is told in the same tick.
+    std::vector<Event> said;
+    judge(record.squad, *group, record.player, contacts_of_squad(record.squad), said);
+    for (Event& one : said)
+        kernel_->publish(std::move(one));
 }
 
 void KnowledgeBoard::aimed_at(Handle opponent, Handle soldier, bool on_him)
@@ -702,6 +750,7 @@ void KnowledgeBoard::update_sight(SquadId id, Squad& group)
                            });
         if (!known)
         {
+            forget_means(id, group, *called);
             group.sighted.erase(*called);
             group.resources.erase(*called);
             group.threats.erase(*called);
@@ -780,6 +829,8 @@ void KnowledgeBoard::tick(double now_time)
     });
     for (const Worry& worry : due)
         deliver(worry);
+    run_shakes();
+    run_scans();
 
     for (auto& [soldier, own] : minds_)
     {
@@ -803,6 +854,7 @@ void KnowledgeBoard::tick(double now_time)
     for (auto& [soldier, own] : minds_)
         update_alert(soldier, own);
     update_moves();
+    update_weak();
     log_.prune(settings_.observations, now_);
 }
 
@@ -810,7 +862,7 @@ bool KnowledgeBoard::tell_member(Handle soldier, Handle who, const Vec3& positio
                                  double confidence)
 {
     Mind* const own = mind(soldier);
-    if (!own || !ready() || who == kNoHandle)
+    if (!own || !ready() || who == kNoHandle || yielded_.contains(who))
         return false;
     Perception told;
     told.who = who;
@@ -833,7 +885,7 @@ bool KnowledgeBoard::tell_member(Handle soldier, Handle who, const Vec3& positio
 bool KnowledgeBoard::tell_squad(SquadId id, Handle who, const Vec3& position, float error_radius, double confidence)
 {
     Squad* const group = squad(id);
-    if (!group || !ready() || who == kNoHandle)
+    if (!group || !ready() || who == kNoHandle || yielded_.contains(who))
         return false;
     Contact held;
     if (contact_of_squad(id, who, held) && held.visible)
@@ -883,15 +935,7 @@ void KnowledgeBoard::forget_squad(SquadId id, Handle who)
         return;
     for (const Handle member : group->members)
         forget_member(member, who);
-    group->board.forget(who);
-    group->called.erase(who);
-    group->sighted.erase(who);
-    group->in_sight.erase(who);
-    group->lost.erase(who);
-    group->favours.erase(who);
-    group->resources.erase(who);
-    if (group->search.state(settings_.search).target == who)
-        end_search(id);
+    drop_contact(id, *group, who);
     kernel_->publish(event("knowledge.squad_forgot", kNoHandle, who, id));
 }
 
@@ -1021,7 +1065,8 @@ bool KnowledgeBoard::say(Handle speaker, Handle who)
 {
     const Mind* const own = mind(speaker);
     Contact contact;
-    if (!own || !ready() || own->squad == kNoSquad || !contact_of_member(speaker, who, contact))
+    if (!own || !ready() || own->squad == kNoSquad || yielded_.contains(speaker) ||
+        !contact_of_member(speaker, who, contact))
         return false;
     begin_report(speaker, own->squad, contact);
     return true;

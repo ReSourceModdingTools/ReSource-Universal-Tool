@@ -1,0 +1,91 @@
+// ReSource Universal Tool: NPC Intellect. The bodies that stay where a soldier died, with the values of
+// platform/npc_intellect/script-bridge.json, tasks remains.*. Every function here answers at once.
+global function NpcIntellect_KeepBodies
+global function NpcIntellect_LeaveBody
+global function NpcIntellect_PoseBody
+global function NpcIntellect_RemoveBody
+global function NpcIntellect_SetConVar
+
+struct
+{
+    string eventKind  // empty: no bodies are kept
+    string killEvents // events of clips that must not touch a body
+    table<entity, int> poses // counts the clips of a body, so an older one does not stop a newer one
+} file
+
+bool function NpcIntellect_KeepBodies( int on, string eventKind, string killEvents )
+{
+    file.eventKind = on != 0 ? eventKind : ""
+    file.killEvents = killEvents
+    return true
+}
+
+// Called right before somebody dies who lies on the ground already. What stays has his model and lies as he lies now.
+void function NpcIntellect_LeaveBody( entity npc )
+{
+    if ( file.eventKind == "" || !IsValid( npc ) )
+        return
+
+    string clip = npc.GetCurrentSequenceName()
+    entity body = CreatePropDynamic( npc.GetModelName(), npc.GetOrigin(), npc.GetAngles() )
+    if ( !body.Anim_HasSequence( clip ) )
+    {
+        body.Destroy()
+        return
+    }
+
+    body.SetFullBodygroup( npc.GetFullBodygroup() )
+    body.SetSkin( npc.GetSkin() )
+    body.Anim_Play( clip )
+    body.SetCycle( npc.GetCycle() )
+    body.Anim_ChangePlaybackRate( 0.0 )
+    file.poses[ body ] <- 0
+    NpcIntellect_HoldKill( body, 1, file.killEvents )
+    thread ForgetBodyThread( body )
+
+    // The game would show him a second time.
+    npc.Hide()
+    NpcIntellect_Publish( { kind = file.eventKind, source = npc, subject = body } )
+}
+
+void function ForgetBodyThread( entity body )
+{
+    body.WaitSignal( "OnDestroy" )
+    delete file.poses[ body ]
+}
+
+// After `until` seconds, 0 for the clip's own end, the body stays as it lies then.
+bool function NpcIntellect_PoseBody( entity body, string clip, vector origin, float yaw, float until )
+{
+    if ( !IsValid( body ) || !( body in file.poses ) || !body.Anim_HasSequence( clip ) )
+        return false
+
+    file.poses[ body ]++
+    body.Anim_PlayWithRefPoint( clip, origin, <0, yaw, 0>, 0.0 )
+    body.Anim_ChangePlaybackRate( 1.0 )
+    float seconds = until > 0.0 ? until : body.GetSequenceDuration( clip )
+    thread StopPoseThread( body, file.poses[ body ], seconds )
+    return true
+}
+
+void function StopPoseThread( entity body, int pose, float seconds )
+{
+    body.EndSignal( "OnDestroy" )
+    wait seconds
+    if ( file.poses[ body ] == pose )
+        body.Anim_ChangePlaybackRate( 0.0 )
+}
+
+bool function NpcIntellect_RemoveBody( entity body )
+{
+    if ( !IsValid( body ) || !( body in file.poses ) )
+        return false
+    body.Destroy()
+    return true
+}
+
+bool function NpcIntellect_SetConVar( string name, string value )
+{
+    SetConVarString( name, value )
+    return true
+}

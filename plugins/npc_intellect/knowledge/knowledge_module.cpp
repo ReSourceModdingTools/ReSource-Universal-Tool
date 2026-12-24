@@ -8,6 +8,7 @@
 #include <deque>
 #include <filesystem>
 #include <fstream>
+#include <initializer_list>
 #include <iterator>
 #include <limits>
 #include <map>
@@ -50,6 +51,11 @@ struct Layout
     Spot velocity, view_offset, shield, max_shield, max_health, state, active_weapons, account;
     Spot gun_data, gun_name, gun_reload, gun_empty_reload, gun_charge, gun_flags, gun_clip, gun_damage;
     Spot class_offset, class_strings;
+    Spot team, damage_flags;
+    Spot list_items, list_count, max_clients, connected, slot_entity;
+    std::uint32_t globals = 0, entity_list = 0, entity_stride = 0, ai_list = 0;
+    std::int64_t disconnected = 0;
+    bool have_walk = false; // everybody of the level can be gone through
     std::int64_t tactical = 0, ultimate = 0, consumable = 0, grenade = 0; // bits of the weapon's type
     std::int64_t idle = 0, alert = 0;                                     // states of an NPC
     bool have_types = false, have_states = false;
@@ -180,6 +186,23 @@ class KnowledgeModule final : public Module
         wanted("weapon.plain_damage_near", 4, layout_.gun_damage);
         wanted("weapon_data.class_offset", 2, layout_.class_offset);
         wanted("weapon_data.strings", 0, layout_.class_strings);
+        wanted("entity.team", 4, layout_.team);
+        wanted("npc.last_damage_flags", 4, layout_.damage_flags);
+        wanted("ai_list.items", 8, layout_.list_items);
+        wanted("ai_list.count", 4, layout_.list_count);
+        wanted("globals.max_clients", 4, layout_.max_clients);
+        wanted("player.connected", 4, layout_.connected);
+        wanted("entity_entry.entity", 8, layout_.slot_entity);
+        layout_.have_walk = build.global("globals_pointer", layout_.globals) &&
+                            build.global("entity_list", layout_.entity_list) &&
+                            build.global("ai_list", layout_.ai_list) &&
+                            build.size("entity_entry", layout_.entity_stride) &&
+                            build.value("player.disconnected", layout_.disconnected) && layout_.team.known &&
+                            layout_.list_items.known && layout_.list_count.known && layout_.max_clients.known &&
+                            layout_.connected.known && layout_.slot_entity.known;
+        if (!layout_.have_walk)
+            plugin::warn("knowledge: not everybody of the level can be found in this game build, so a scan shows "
+                         "nobody");
         layout_.have_types = build.value("weapon_type.tactical", layout_.tactical) &&
                              build.value("weapon_type.ultimate", layout_.ultimate) &&
                              build.value("weapon_type.consumable", layout_.consumable) &&
@@ -231,6 +254,34 @@ class KnowledgeModule final : public Module
             out = effect.damage_per_second;
             return true;
         };
+        world.open = [this](const Vec3& place, const std::vector<Handle>& soldiers, double& out) {
+            WorldApi* const ground = service_of<WorldApi>(*host_, "world");
+            if (!ground || !ground->ready())
+                return false;
+            std::vector<Threat> guns;
+            for (const Handle soldier : soldiers)
+                if (const void* const npc = host_->npc(soldier))
+                {
+                    Threat gun;
+                    gun.who = soldier;
+                    gun.position = read<Vec3>(npc, layout_.origin);
+                    guns.push_back(gun);
+                }
+            if (guns.empty())
+                return false;
+            out = static_cast<double>(ground->exposure(place, spatial::Stance::standing, guns).hittable);
+            return true;
+        };
+        world.inside = [this](const Vec3& centre, float radius, Handle scanner) {
+            return others_inside(centre, radius, scanner);
+        };
+        world.team = [this](Handle soldier, int& out) {
+            const void* const npc = host_->npc(soldier);
+            if (!npc || !layout_.team.known)
+                return false;
+            out = read<std::int32_t>(npc, layout_.team.at);
+            return true;
+        };
         host.kernel().relevance([this](std::uint32_t about) { return board_.relevance(about); });
         // The game's own memory is only added to: no function that takes 1 enemy out of it is confirmed.
         board_.attach(host.kernel(), std::move(world));
@@ -261,6 +312,14 @@ class KnowledgeModule final : public Module
             report(kFile, problems, good);
             if (good)
             {
+                const Build& build = host.build();
+                for (const std::string& line : drop_unfed(next.vulnerabilities, unfed()))
+                    plugin::warn("knowledge: %s", line.c_str());
+                const auto bit = [&](const std::string& group, const std::string& name, std::int64_t& out) {
+                    return build.value(group + "." + name, out);
+                };
+                for (const std::string& line : bind_damage_kinds(next.damage_kinds, bit))
+                    plugin::warn("knowledge: %s", line.c_str());
                 settings_ = next;
                 board_.configure(next);
                 if (next.persistence.enabled && !learned_read_)
@@ -315,7 +374,8 @@ class KnowledgeModule final : public Module
             if (sign.on.size() < conditions_.size())
                 sign.on.resize(conditions_.size(), false);
             sign.on[row] = now_on;
-            if (!now_on || was_on)
+            // The hits themselves say more than the game's condition for them.
+            if (!now_on || was_on || (hits_read_ && conditions_[row].second == settings_.damage_kinds.replaces))
                 continue;
             // The reason is where he believes his enemy to be, else where he stands.
             Contact known;
@@ -350,7 +410,25 @@ class KnowledgeModule final : public Module
         else if (said.kind == "squad.plan_end")
             board_.plan_ended(said.squad, said.text("reason") == "done");
         else if (said.kind == "world.danger_added")
+        {
             danger(said);
+            board_.shaken(ShakeCause::danger, said.text("danger"), said.position,
+                          static_cast<float>(said.number("radius")), said.number("starts") - board_.now());
+        }
+        else if (said.kind == "ordnance.thrown")
+        {
+            const std::string_view purpose = said.text("purpose"), kind = said.text("kind");
+            board_.shaken(ShakeCause::ordnance, purpose, said.position, 0, 0);
+            if (kind != purpose)
+                board_.shaken(ShakeCause::ordnance, kind, said.position, 0, 0);
+        }
+        else if (said.kind == "ordnance.scan")
+            board_.scan(said.squad != kNoSquad ? said.squad : board_.squad_of(said.source), said.source,
+                        said.position, static_cast<float>(said.number("radius")), said.number("seconds"));
+        else if (said.kind == "soldier.surrendered")
+            board_.surrendered(said.source, true);
+        else if (said.kind == "soldier.rearmed")
+            board_.surrendered(said.source, false);
         else if (said.kind == "perception.glimpse")
             board_.noise(said.source, "glimpse", said.position, said.number("distance"));
     }
@@ -370,6 +448,7 @@ class KnowledgeModule final : public Module
             for (const Percept& percept : senses->percepts())
                 if (percept.sense == Sense::pain)
                     attacks_[percept.observer] = {percept.target, percept.time};
+        read_hits(host);
         bury(host, now, senses);
         follow_squads(host);
         if (senses)
@@ -377,6 +456,12 @@ class KnowledgeModule final : public Module
                 board_.perceive(percept);
         watch_opponents(host, senses);
         board_.tick(now);
+        if (now - discovered_ >= settings_.discovery.interval)
+        {
+            discovered_ = now;
+            if (Remains* const remains = service_of<Remains>(host, "remains"))
+                board_.discover(*remains);
+        }
     }
 
   private:
@@ -389,6 +474,102 @@ class KnowledgeModule final : public Module
         bool raised = false;                    // the game's state is alert because of the ladder
     };
     using SetStateFn = void(__fastcall*)(void* npc, int state);
+
+    // What the rows of vulnerabilities read but this game build does not give.
+    std::set<std::string> unfed() const
+    {
+        const Layout& l = layout_;
+        std::set<std::string> all;
+        const auto lacks = [&](bool given, std::initializer_list<const char*> facts) {
+            if (!given)
+                all.insert(facts.begin(), facts.end());
+        };
+        const bool uses = l.active_weapons.known && l.gun_flags.known && l.have_types;
+        lacks(l.weapon.known && l.in_reload.known,
+              {"resources.reloading", "resources.reload_left", "since.reload"});
+        lacks(l.last_fired.known, {"resources.magazine", "since.shot"});
+        lacks(l.health.known, {"resources.hurt", "since.hurt"});
+        lacks(uses, {"resources.healing", "resources.heal_left", "resources.ability_ready",
+                     "resources.ability_left", "since.heal", "since.grenade", "since.ability_tactical",
+                     "since.ultimate", "since.ability_displacement"});
+        lacks(l.shield.known && l.max_shield.known,
+              {"resources.shield", "resources.shield_broken", "resources.shield_left", "since.shield",
+               "since.shield_break"});
+        lacks(l.angles.known, {"awareness.level"});
+        lacks(aiming_ >= 0 && l.enemy.known, {"awareness.busy"});
+        lacks(l.weapon.known, {"since.weapon_switch"});
+        return all;
+    }
+
+    // Everybody alive who is on another side than the scanner.
+    std::vector<std::pair<Handle, Vec3>> others_inside(const Vec3& centre, float radius, Handle scanner) const
+    {
+        const Layout& l = layout_;
+        std::vector<std::pair<Handle, Vec3>> result;
+        const void* const own = host_->npc(scanner);
+        if (!own || !l.have_walk)
+            return result;
+        const std::int32_t side = read<std::int32_t>(own, l.team.at);
+        const auto consider = [&](const void* entity) {
+            if (!entity || !alive(entity) || read<std::int32_t>(entity, l.team.at) == side)
+                return;
+            const Vec3 where = read<Vec3>(entity, l.origin);
+            if (const Handle who = clean(read<Handle>(entity, l.handle));
+                who != kNoHandle && distance(where, centre) <= radius)
+                result.emplace_back(who, where);
+        };
+        const auto* const base = reinterpret_cast<const unsigned char*>(host_->image().base);
+        const auto* const list = base + l.ai_list;
+        const auto* const items = read<const unsigned char*>(list, l.list_items.at);
+        const int count = items ? read<std::int32_t>(list, l.list_count.at) : 0;
+        for (int i = 0; i < count; ++i)
+            consider(read<const void*>(items, static_cast<std::size_t>(i) * sizeof(void*)));
+        const void* const globals = read<const void*>(base, l.globals);
+        const int most = globals ? read<std::int32_t>(globals, l.max_clients.at) : 0;
+        // Players hold the slots after the world, 1 for each client the game allows.
+        for (int slot = 1; slot <= most; ++slot)
+        {
+            const std::size_t place = l.entity_list + static_cast<std::size_t>(slot) * l.entity_stride;
+            const void* const player = read<const void*>(base + place, l.slot_entity.at);
+            if (player && read<std::int32_t>(player, l.connected.at) != static_cast<std::int32_t>(l.disconnected))
+                consider(player);
+        }
+        return result;
+    }
+
+    // Each new hit a soldier took, with what kind it was and where it landed.
+    void read_hits(Host& host)
+    {
+        const Actuation* const hands = service_of<Actuation>(host, "actuation");
+        if (!hands)
+            return;
+        for (const Handle soldier : board_.soldiers())
+        {
+            HitFacts hit;
+            const void* const npc = host.npc(soldier);
+            if (!npc || !hands->last_hit(soldier, hit))
+                continue;
+            hits_read_ = true;
+            double& last = hit_at_.try_emplace(soldier, -1.0).first->second;
+            if (hit.at <= last)
+                continue;
+            last = hit.at;
+            const Handle attacker = clean(hit.attacker);
+            // The game leaves the flags of the hit before when nobody did it.
+            const std::int64_t flags = attacker != kNoHandle && layout_.damage_flags.known
+                                           ? read<std::int32_t>(npc, layout_.damage_flags.at)
+                                           : 0;
+            const double full = layout_.max_health.known
+                                    ? static_cast<double>(read<std::int32_t>(npc, layout_.max_health.at))
+                                    : 0.0;
+            Contact known;
+            const Vec3 where = attacker != kNoHandle && board_.contact_of_member(soldier, attacker, known)
+                                   ? known.position
+                                   : read<Vec3>(npc, layout_.origin);
+            board_.hurt_by(soldier, attacker, damage_kind(settings_.damage_kinds, hit.kind, flags),
+                           body_part(settings_.body_parts, hit.group), full > 0 ? hit.damage / full : 0.0, where);
+        }
+    }
 
     static bool has_number(const Event& said, std::string_view name)
     {
@@ -606,6 +787,7 @@ class KnowledgeModule final : public Module
         board_.removed(soldier);
         signs_.erase(soldier);
         attacks_.erase(soldier);
+        hit_at_.erase(soldier);
     }
 
     void forget_all()
@@ -617,6 +799,9 @@ class KnowledgeModule final : public Module
         board_.clear();
         signs_.clear();
         attacks_.clear();
+        hit_at_.clear();
+        hits_read_ = false;
+        discovered_ = 0;
         watched_.clear();
         rosters_.clear();
         engine_squads_.clear();
@@ -1096,6 +1281,8 @@ class KnowledgeModule final : public Module
     bool warned_ = false;
     bool raise_state_ = false;
     bool learned_read_ = false;
+    bool hits_read_ = false;
+    double discovered_ = 0;
     SetStateFn set_state_ = nullptr;
     std::map<std::string, Learned> learned_; // by player_key
     std::map<Handle, std::string> keys_;
@@ -1104,6 +1291,7 @@ class KnowledgeModule final : public Module
     std::vector<std::pair<int, std::string>> conditions_; // bit and the row of alert.json it stands for
     std::map<Handle, Sign> signs_;
     std::map<Handle, Attack> attacks_; // soldier to who hurt him last
+    std::map<Handle, double> hit_at_;  // when the last hit that was read landed
     std::map<Handle, Watched> watched_;
     std::map<SquadId, Roster> rosters_;
     std::map<std::uintptr_t, SquadId> engine_squads_;

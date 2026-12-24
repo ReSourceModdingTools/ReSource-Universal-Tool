@@ -92,7 +92,15 @@ bool read_clip_settings(std::string_view text_in, ClipSettings& out, Problems& p
                               {"corner_far_share", &read.corner_far_share, NumberRule::above_zero},
                               {"corner_height", &read.corner_height, NumberRule::above_zero},
                               {"turn_timeout", &read.turn_timeout, NumberRule::above_zero}},
-                             {"format", "about", "measured", "clips", "signals"}, "patrol-animation", problems);
+                             {"format", "about", "measured", "clips", "signals", "signal_speed_share"},
+                             "patrol-animation", problems);
+    // Newer than the first data files: without it a man on his way shows no signals.
+    if (member(document, "signal_speed_share") &&
+        (!real(document, "signal_speed_share", read.signal_speed_share) || read.signal_speed_share < 0))
+    {
+        problems.push_back("patrol-animation: \"signal_speed_share\" is no share");
+        good = false;
+    }
     if (const Json* const signals = member(document, "signals"))
     {
         if (!signals->IsObject())
@@ -224,6 +232,16 @@ const ModelClip* ModelClips::choose(const ClipWish& wish, const ClipSettings& se
         }
         else if (clip.crouched != wish.crouched)
             continue;
+        else if (clip.speed >= settings.still_speed)
+        {
+            // It would carry a standing man away.
+            if (still)
+                continue;
+            cost = settings.speed_weight * std::abs(clip.speed - wish.speed);
+        }
+        else if (!still)
+            // Standing is as far off as his speed.
+            cost = settings.speed_weight * wish.speed;
         if (!best || cost < best_cost)
         {
             best = &at;
@@ -407,7 +425,8 @@ bool read_actuation_settings(std::string_view text_in, ActuationSettings& out, P
                               {"ray_step", &read.ray_step, NumberRule::above_zero}},
                              {"format", "about", "leg_fallback", "leg_fallback_combat", "leg_condition",
                               "salute_condition", "grenade_schedule", "melee_schedule", "long_bursts", "aim_model",
-                              "patrol_turns", "salute", "captain", "turn_schedule"},
+                              "patrol_turns", "salute", "captain", "turn_schedule", "fighting_leg", "script_jobs",
+                              "deadly_events", "body_bones"},
                              "actuation", problems);
     good = wanted_text(document, "leg_fallback", read.leg_fallback, problems) && good;
     good = wanted_text(document, "leg_fallback_combat", read.leg_fallback_combat, problems) && good;
@@ -435,6 +454,39 @@ bool read_actuation_settings(std::string_view text_in, ActuationSettings& out, P
                          {"notice_max_s", &read.salute.notice_max_s, NumberRule::above_zero}},
                         {"about"}, "salute", problems) &&
            good;
+    // Both are newer than the first data files: without them the soldiers move and take hits as before.
+    if (const Json* const fighting = member(document, "fighting_leg"))
+    {
+        good = read_numbers(*fighting,
+                            {{"range_share", &read.fighting.range_share},
+                             {"asked_share", &read.fighting.asked_share}},
+                            {"about", "backward", "run", "sprints"}, "fighting_leg", problems) &&
+               good;
+        good = wanted_text(*fighting, "backward", read.fighting.backward, problems) && good;
+        good = wanted_text(*fighting, "run", read.fighting.run, problems) && good;
+        read.fighting.sprints = texts(*fighting, "sprints");
+    }
+    if (const Json* const jobs = member(document, "script_jobs"))
+    {
+        report_unknown_keys(*jobs,
+                            {"about", "watch_hits", "hit_event", "stand_down", "synced_melee", "ride", "ride_event",
+                             "hold_death", "death_event", "let_die", "hold_kill", "hackable"},
+                            "script_jobs", problems);
+        good = wanted_text(*jobs, "watch_hits", read.jobs.watch_hits, problems) && good;
+        good = wanted_text(*jobs, "hit_event", read.jobs.hit_event, problems) && good;
+        good = wanted_text(*jobs, "stand_down", read.jobs.stand_down, problems) && good;
+        good = wanted_text(*jobs, "synced_melee", read.jobs.synced_melee, problems) && good;
+        good = wanted_text(*jobs, "ride", read.jobs.ride, problems) && good;
+        good = wanted_text(*jobs, "ride_event", read.jobs.ride_event, problems) && good;
+        // Newer than the first data files. Without a job only what it does is refused.
+        text(*jobs, "hold_death", read.jobs.hold_death);
+        text(*jobs, "death_event", read.jobs.death_event);
+        text(*jobs, "let_die", read.jobs.let_die);
+        text(*jobs, "hold_kill", read.jobs.hold_kill);
+        text(*jobs, "hackable", read.jobs.hackable);
+    }
+    read.deadly_events = texts(document, "deadly_events");
+    read.body_bones = texts(document, "body_bones");
     const Json* const captain = member(document, "captain");
     if (!captain)
     {

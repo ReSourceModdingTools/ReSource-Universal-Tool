@@ -67,6 +67,7 @@
     "move_start_activity",
     "resolve_patrol_corner",
     "grenade_target",
+    "can_move_and_shoot",
     "gather_conditions",
     "npc_destructor",
     "selector_registrar",
@@ -134,6 +135,72 @@
    "hooks": [
     "npc_destructor",
     "think_pass"
+   ]
+  },
+  {
+   "name": "remains",
+   "enabled": true,
+   "hooks": [
+    "gather_conditions",
+    "npc_destructor",
+    "think_pass"
+   ]
+  },
+  {
+   "name": "ordnance",
+   "enabled": true,
+   "hooks": [
+    "npc_destructor",
+    "think_pass"
+   ]
+  },
+  {
+   "name": "outfit",
+   "enabled": true,
+   "hooks": [
+    "gather_conditions",
+    "npc_destructor",
+    "think_pass"
+   ]
+  },
+  {
+   "name": "medic",
+   "enabled": true,
+   "hooks": [
+    "gather_conditions",
+    "npc_destructor",
+    "think_pass"
+   ],
+   "needs": [
+    "actuation"
+   ]
+  },
+  {
+   "name": "repertoire",
+   "enabled": true,
+   "hooks": []
+  },
+  {
+   "name": "idle",
+   "enabled": true,
+   "hooks": [
+    "npc_destructor",
+    "think_pass"
+   ]
+  },
+  {
+   "name": "stealth",
+   "enabled": true,
+   "hooks": [
+    "npc_destructor",
+    "think_pass"
+   ],
+   "needs": [
+    "knowledge",
+    "senses",
+    "actuation",
+    "member",
+    "script_bridge"
    ]
   }
  ]

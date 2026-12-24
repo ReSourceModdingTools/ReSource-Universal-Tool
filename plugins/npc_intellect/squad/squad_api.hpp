@@ -59,6 +59,7 @@ struct TraitRow
     double rally_strength = 0;
     double rally_radius = 0;
     double compliance = 0; // 0 to 1, how willingly he follows a risky order
+    double surrender = 0;  // 0 to 1, how much of his wish to fight on goes when he is cornered
     bool can_lead = false;
     bool can_rally = false;
     bool has_morale = false;
@@ -121,6 +122,7 @@ struct Order
     std::string step;
     std::string role;
     std::string intent;   // kStealthIntent: neither calls nor signs that tell the enemy, kDecoyIntent, else empty
+    std::string purpose;  // what a throw is for, a purpose of the service "ordnance". Empty: his own grenade
     std::string fallback; // verb to use when the order cannot be carried out
     bool at_watch = false; // `watch` is the spot he acts on from where he is, such as the aim of a grenade
     std::string place;    // what kind of place it means, when has_position is false the member finds 1 himself
@@ -135,6 +137,7 @@ struct Order
     double exposure_budget = 0; // seconds in the open per dash
     int priority = 0;
     bool wait_for_token = false; // move only while holding the move token
+    bool prepared = false; // the answer to something the squad was ready for: nobody has to say it first
 };
 
 // 1 thing only 1 soldier may use at a time: a cover spot, a lane, a doorway, a target slot. The world service

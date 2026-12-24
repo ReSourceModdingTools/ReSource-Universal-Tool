@@ -1,0 +1,560 @@
+#include "ordnance_core.hpp"
+
+#include <algorithm>
+#include <cmath>
+#include <iterator>
+
+namespace npci
+{
+namespace
+{
+bool holds(const std::vector<std::string>& list, std::string_view name)
+{
+    return std::find(list.begin(), list.end(), name) != list.end();
+}
+
+void number(const Json& object, const char* name, double& out, const std::string& where, Problems& problems)
+{
+    if (!real(object, name, out) || !std::isfinite(out) || out < 0)
+        problems.push_back(where + ": " + name + " has to be a number of 0 or more");
+}
+
+const Json* rows_of(const Json& root, const char* name, Problems& problems)
+{
+    const Json* const rows = member(root, name);
+    if (rows && rows->IsArray() && !rows->Empty())
+        return rows;
+    problems.push_back(std::string(name) + " has to be a list with at least 1 row");
+    return nullptr;
+}
+
+void read_kind(const Json& row, OrdnanceSettings& out, Problems& problems)
+{
+    OrdnanceKind kind;
+    if (!text(row, "id", kind.id) || kind.id.empty())
+    {
+        problems.push_back("a row of kinds has no id");
+        return;
+    }
+    const std::string where = "kinds " + kind.id;
+    text(row, "weapon", kind.weapon);
+    text(row, "projectile", kind.projectile);
+    text(row, "task", kind.task);
+    text(row, "ability", kind.ability);
+    text(row, "event", kind.event);
+    text(row, "zone", kind.zone);
+    kind.does = texts(row, "does");
+    number(row, "safe_distance", kind.safe_distance, where, problems);
+    number(row, "radius", kind.radius, where, problems);
+    number(row, "seconds", kind.seconds, where, problems);
+    if (kind.weapon.empty() == kind.task.empty())
+        problems.push_back(where + ": needs either a weapon or a task");
+    if (kind.weapon.empty() != kind.projectile.empty())
+        problems.push_back(where + ": weapon and projectile belong together");
+    if (kind.does.empty())
+        problems.push_back(where + ": does names no effect");
+    if (std::any_of(out.kinds.begin(), out.kinds.end(), [&](const OrdnanceKind& other) { return other.id == kind.id; }))
+        problems.push_back(where + " is there twice");
+    report_unknown_keys(row,
+                        {"id", "weapon", "projectile", "task", "ability", "does", "safe_distance", "radius", "seconds",
+                         "event", "zone"},
+                        where, problems);
+    out.kinds.push_back(std::move(kind));
+}
+
+void read_purpose(const Json& row, OrdnanceSettings& out, Problems& problems)
+{
+    OrdnancePurpose purpose;
+    if (!text(row, "id", purpose.id) || purpose.id.empty())
+    {
+        problems.push_back("a row of purposes has no id");
+        return;
+    }
+    const std::string where = "purposes " + purpose.id;
+    purpose.effects = texts(row, "effects");
+    number(row, "pause_s", purpose.pause, where, problems);
+    for (const std::string& effect : purpose.effects)
+        if (std::none_of(out.kinds.begin(), out.kinds.end(),
+                         [&](const OrdnanceKind& kind) { return holds(kind.does, effect); }))
+            problems.push_back(where + ": no kind does " + effect);
+    if (purpose.effects.empty())
+        problems.push_back(where + ": effects is empty");
+    if (std::any_of(out.purposes.begin(), out.purposes.end(),
+                    [&](const OrdnancePurpose& other) { return other.id == purpose.id; }))
+        problems.push_back(where + " is there twice");
+    report_unknown_keys(row, {"id", "effects", "pause_s"}, where, problems);
+    out.purposes.push_back(std::move(purpose));
+}
+} // namespace
+
+bool read_ordnance_settings(const std::string& text_in, OrdnanceSettings& out, Problems& problems)
+{
+    const std::size_t before = problems.size();
+    rapidjson::Document root;
+    std::string error;
+    if (!parse_json(text_in, root, error))
+    {
+        problems.push_back(error);
+        return false;
+    }
+    if (!root.IsObject())
+    {
+        problems.push_back("the file has to hold an object");
+        return false;
+    }
+    std::string format;
+    if (!text(root, "format", format) || format != "npc-intellect-ordnance-v1")
+        problems.push_back("format has to be npc-intellect-ordnance-v1");
+    OrdnanceSettings made;
+    if (const Json* const rows = rows_of(root, "kinds", problems))
+        for (const Json& row : rows->GetArray())
+            read_kind(row, made, problems);
+    if (const Json* const rows = rows_of(root, "purposes", problems))
+        for (const Json& row : rows->GetArray())
+            read_purpose(row, made, problems);
+    number(root, "hand_s", made.hand_seconds, "ordnance", problems);
+    if (const Json* const ahead = member(root, "ahead"); ahead && ahead->IsObject())
+    {
+        number(*ahead, "answer_s", made.answer_seconds, "ahead", problems);
+        number(*ahead, "answer_moved", made.answer_moved, "ahead", problems);
+        number(*ahead, "forget_s", made.forget_seconds, "ahead", problems);
+        number(*ahead, "look_s", made.look_seconds, "ahead", problems);
+        made.prepared = texts(*ahead, "purposes");
+        for (const std::string& name : made.prepared)
+            if (std::none_of(made.purposes.begin(), made.purposes.end(),
+                             [&](const OrdnancePurpose& purpose) { return purpose.id == name; }))
+                problems.push_back("ahead: there is no purpose " + name);
+        report_unknown_keys(*ahead, {"answer_s", "answer_moved", "forget_s", "look_s", "purposes"}, "ahead",
+                            problems);
+    }
+    else
+        problems.push_back("ahead is missing");
+    report_unknown_keys(root, {"format", "kinds", "purposes", "hand_s", "ahead"}, "ordnance", problems);
+    if (problems.size() != before)
+        return false;
+    out = std::move(made);
+    return true;
+}
+
+OrdnanceCore::OrdnanceCore(Kernel& kernel, OrdnancePorts ports)
+    : kernel_(&kernel), ports_(std::move(ports)), alive_(std::make_shared<int>(0))
+{
+}
+
+OrdnanceCore::~OrdnanceCore() = default;
+
+void OrdnanceCore::configure(OrdnanceSettings settings)
+{
+    settings_ = std::move(settings);
+    answers_.clear();
+    // What flies was made by the old rows. A kind that is gone says nothing when it lands.
+}
+
+void OrdnanceCore::clear()
+{
+    answers_.clear();
+    used_.clear();
+    flying_.clear();
+}
+
+const OrdnanceKind* OrdnanceCore::kind_of(std::string_view id) const
+{
+    const auto at = std::find_if(settings_.kinds.begin(), settings_.kinds.end(),
+                                 [&](const OrdnanceKind& kind) { return kind.id == id; });
+    return at == settings_.kinds.end() ? nullptr : &*at;
+}
+
+const OrdnancePurpose* OrdnanceCore::purpose_of(std::string_view id) const
+{
+    const auto at = std::find_if(settings_.purposes.begin(), settings_.purposes.end(),
+                                 [&](const OrdnancePurpose& purpose) { return purpose.id == id; });
+    return at == settings_.purposes.end() ? nullptr : &*at;
+}
+
+bool OrdnanceCore::usable(Handle npc, const OrdnanceKind& kind) const
+{
+    if (!kind.ability.empty() && !ports_.able(npc, kind.ability))
+        return false;
+    return kind.weapon.empty() ? ports_.can_run(kind.task)
+                               : ports_.loaded(kind.weapon) && ports_.projectile(kind.projectile);
+}
+
+std::vector<std::string> OrdnanceCore::kinds(Handle npc) const
+{
+    std::vector<std::string> out;
+    for (const OrdnanceKind& kind : settings_.kinds)
+        if (usable(npc, kind))
+            out.push_back(kind.id);
+    return out;
+}
+
+// By effect, and before that whatever his role prefers.
+std::vector<std::string> OrdnanceCore::fitting(Handle npc, const OrdnancePurpose& purpose) const
+{
+    std::vector<const OrdnanceKind*> found;
+    for (const std::string& effect : purpose.effects)
+        for (const OrdnanceKind& kind : settings_.kinds)
+            if (holds(kind.does, effect) && std::find(found.begin(), found.end(), &kind) == found.end() &&
+                usable(npc, kind))
+                found.push_back(&kind);
+    const std::vector<std::string> likes = ports_.preferred(npc);
+    const auto place = [&](const OrdnanceKind* kind) {
+        return std::find(likes.begin(), likes.end(), kind->weapon) - likes.begin();
+    };
+    std::stable_sort(found.begin(), found.end(),
+                     [&](const OrdnanceKind* a, const OrdnanceKind* b) { return place(a) < place(b); });
+    std::vector<std::string> out;
+    for (const OrdnanceKind* const kind : found)
+        out.push_back(kind->id);
+    return out;
+}
+
+bool OrdnanceCore::fits(const OrdnanceUse& use, const OrdnanceKind& kind, const Vec3& feet, const Vec3& hand,
+                        spatial::Throw& out) const
+{
+    if (kind.weapon.empty())
+        return distance(feet, use.at) <= kind.radius;
+    ThrowWish wish;
+    wish.thrower = use.npc;
+    wish.hand = hand;
+    wish.target = use.at;
+    wish.projectile = kind.projectile;
+    wish.toss = true;
+    const bool harms = kind.safe_distance > 0;
+    if (harms)
+        wish.friends = ports_.friends(use.npc, 0);
+    out = ports_.solve(wish);
+    if (!out.found || !harms)
+        return out.found;
+    // The time to the burst says where everybody will be then.
+    wish.friends = ports_.friends(use.npc, static_cast<float>(settings_.hand_seconds) + out.burst_seconds);
+    out = ports_.solve(wish);
+    return out.found && std::none_of(wish.friends.begin(), wish.friends.end(), [&](const spatial::Friend& one) {
+               return distance(one.position, out.burst) < kind.safe_distance;
+           });
+}
+
+std::pair<bool, std::uint64_t> OrdnanceCore::who_waits(Handle npc) const
+{
+    const SquadId squad = ports_.squad_of(npc);
+    return squad != kNoSquad ? std::pair<bool, std::uint64_t>{true, squad}
+                             : std::pair<bool, std::uint64_t>{false, npc};
+}
+
+std::string OrdnanceCore::refusal(const OrdnanceUse& use) const
+{
+    const OrdnancePurpose* const purpose = purpose_of(use.purpose);
+    if (!purpose)
+        return "ordnance.json has no purpose " + use.purpose;
+    if (std::any_of(flying_.begin(), flying_.end(), [&](const Flying& one) { return one.npc == use.npc; }))
+        return "his last one has not gone off yet";
+    const double rate = ports_.rate(use.npc);
+    if (rate <= 0)
+        return "he throws nothing";
+    const auto last = used_.find({who_waits(use.npc), use.purpose});
+    if (last != used_.end() && kernel_->now() - last->second < purpose->pause / rate)
+        return "the pause for " + use.purpose + " is not over";
+    return {};
+}
+
+bool OrdnanceCore::fresh(const Answer& answer, const Vec3& feet, const Vec3& at, double age) const
+{
+    return answer.known && kernel_->now() - answer.made <= age &&
+           distance(answer.from, feet) <= settings_.answer_moved && distance(answer.at, at) <= settings_.answer_moved;
+}
+
+OrdnanceCore::Answer& OrdnanceCore::note(const OrdnanceUse& use) const
+{
+    const auto [at, added] = answers_.try_emplace({use.npc, use.purpose, use.target});
+    if (added)
+        at->second.asked = at->second.foreseen = -settings_.forget_seconds;
+    at->second.use = use;
+    return at->second;
+}
+
+void OrdnanceCore::prepare(const OrdnanceUse& use) const
+{
+    // While he may not throw there is nothing to work out.
+    if (!refusal(use).empty())
+        return;
+    note(use).foreseen = kernel_->now();
+    start_work(true);
+}
+
+bool OrdnanceCore::can(const OrdnanceUse& use, std::string& kind) const
+{
+    Vec3 feet, hand;
+    if (!refusal(use).empty() || !ports_.place(use.npc, feet, hand))
+        return false;
+    Answer& answer = note(use);
+    answer.asked = kernel_->now();
+    start_work(false);
+    if (!fresh(answer, feet, use.at, settings_.answer_seconds) || answer.kind.empty())
+        return false;
+    kind = answer.kind;
+    return true;
+}
+
+void OrdnanceCore::start_work(bool ahead) const
+{
+    bool& running = ahead ? ahead_job_ : asked_job_;
+    if (running)
+        return;
+    running = true;
+    Item item;
+    item.idle = ahead;
+    kernel_->add_job(
+        "ordnance", 0,
+        [this, ahead, alive = std::weak_ptr<int>(alive_)] {
+            if (alive.expired())
+                return true;
+            if (!work_step(ahead))
+                return false;
+            (ahead ? ahead_job_ : asked_job_) = false;
+            return true;
+        },
+        item);
+}
+
+// 1 kind for 1 answer. True when every answer is good for a while.
+bool OrdnanceCore::work_step(bool ahead) const
+{
+    const double now = kernel_->now();
+    Answer* next = nullptr;
+    Vec3 feet, hand;
+    for (auto at = answers_.begin(); at != answers_.end();)
+    {
+        Answer& answer = at->second;
+        Vec3 his_feet, his_hand;
+        const bool asked = now - answer.asked < settings_.forget_seconds;
+        if ((!asked && now - answer.foreseen >= settings_.forget_seconds) ||
+            !ports_.place(answer.use.npc, his_feet, his_hand))
+        {
+            at = answers_.erase(at);
+            continue;
+        }
+        ++at;
+        if (!asked && !ahead)
+            continue;
+        // Renewed at half its life, so a question in between never finds an old one.
+        if (!answer.working && fresh(answer, his_feet, answer.use.at, settings_.answer_seconds / 2))
+            continue;
+        // What was begun is finished first, then the oldest.
+        if (!next || (answer.working && !next->working) ||
+            (answer.working == next->working && answer.made < next->made))
+        {
+            next = &answer;
+            feet = his_feet;
+            hand = his_hand;
+        }
+    }
+    if (!next)
+        return true;
+    if (!next->working)
+    {
+        next->working = true;
+        next->left = fitting(next->use.npc, *purpose_of(next->use.purpose));
+        next->work_from = feet;
+        next->work_at = next->use.at;
+    }
+    std::string found;
+    if (!next->left.empty())
+    {
+        const std::string id = next->left.front();
+        next->left.erase(next->left.begin());
+        OrdnanceUse use = next->use;
+        use.at = next->work_at;
+        spatial::Throw thrown;
+        if (const OrdnanceKind* const kind = kind_of(id); kind && fits(use, *kind, feet, hand, thrown))
+            found = id;
+        else if (!next->left.empty())
+            return false;
+    }
+    next->working = false;
+    next->known = true;
+    next->made = now;
+    next->from = next->work_from;
+    next->at = next->work_at;
+    next->kind = std::move(found);
+    return false;
+}
+
+Event OrdnanceCore::told(std::string_view kind, Handle npc, const Vec3& at) const
+{
+    Event out;
+    out.kind = std::string(kind);
+    out.time = kernel_->now();
+    out.source = npc;
+    out.squad = ports_.squad_of(npc);
+    out.at(at);
+    return out;
+}
+
+bool OrdnanceCore::use(const OrdnanceUse& use, std::string& error)
+{
+    error = refusal(use);
+    if (!error.empty())
+        return false;
+    Vec3 feet, hand;
+    if (!ports_.place(use.npc, feet, hand))
+    {
+        error = "he is dead or gone";
+        return false;
+    }
+    std::vector<std::string> order = fitting(use.npc, *purpose_of(use.purpose));
+    // What was found before goes first. It is worked out again: people moved since.
+    if (const auto known = answers_.find({use.npc, use.purpose, use.target});
+        known != answers_.end() && fresh(known->second, feet, use.at, settings_.answer_seconds))
+        if (const auto at = std::find(order.begin(), order.end(), known->second.kind); at != order.end())
+            std::rotate(order.begin(), at, at + 1);
+    const OrdnanceKind* kind = nullptr;
+    spatial::Throw thrown;
+    for (const std::string& id : order)
+        if (const OrdnanceKind* const one = kind_of(id); fits(use, *one, feet, hand, thrown))
+        {
+            kind = one;
+            break;
+        }
+    if (!kind)
+    {
+        error = order.empty() ? "he has nothing for " + use.purpose : "no safe way to use it there";
+        if (!order.empty() && !thrown.reason.empty())
+            error += ", the last one: " + thrown.reason;
+        return false;
+    }
+
+    Flying flying;
+    flying.npc = use.npc;
+    flying.kind = kind->id;
+    flying.purpose = use.purpose;
+    if (kind->weapon.empty())
+    {
+        if (!ports_.trigger(use.npc, *kind, use.at))
+        {
+            error = "the task " + kind->task + " did not run";
+            return false;
+        }
+        flying.lands = feet;
+        begins(flying);
+    }
+    else
+    {
+        const Handle weapon = ports_.give(use.npc, kind->weapon);
+        if (weapon == kNoHandle)
+        {
+            error = "he was not given a " + kind->weapon;
+            return false;
+        }
+        if (!ports_.toss(use.npc, thrown.aim, weapon))
+        {
+            error = "the game does not let him throw there";
+            return false;
+        }
+        flying.lands = thrown.burst;
+        flying.flight = thrown.burst_seconds;
+        flying.bursts = kernel_->now() + settings_.hand_seconds + thrown.burst_seconds;
+        flying.reported = ports_.reports_throw(kind->weapon);
+        Event event = told("ordnance.thrown", use.npc, flying.lands);
+        event.subject = use.target;
+        event.set("kind", std::string_view(kind->id));
+        event.set("purpose", std::string_view(use.purpose));
+        event.set("seconds", flying.bursts - kernel_->now());
+        kernel_->publish(std::move(event));
+        flying_.push_back(std::move(flying));
+    }
+    used_[{who_waits(use.npc), use.purpose}] = kernel_->now();
+    return true;
+}
+
+void OrdnanceCore::left_hand(Handle npc, const Vec3& lands)
+{
+    for (Flying& one : flying_)
+        if (one.npc == npc && !one.out)
+        {
+            one.out = true;
+            one.lands = lands;
+            one.bursts = kernel_->now() + one.flight;
+        }
+}
+
+void OrdnanceCore::gone(Handle npc)
+{
+    for (auto at = answers_.begin(); at != answers_.end();)
+        at = std::get<0>(at->first) == npc ? answers_.erase(at) : std::next(at);
+    const auto first_of = [&](std::uint64_t who) {
+        return used_.lower_bound(std::make_pair(std::make_pair(false, who), std::string()));
+    };
+    used_.erase(first_of(npc), first_of(std::uint64_t{npc} + 1));
+    // Out of the hand of a dead man it still goes off.
+    const double now = kernel_->now();
+    flying_.erase(std::remove_if(flying_.begin(), flying_.end(),
+                                 [&](const Flying& one) {
+                                     const bool out = one.reported ? one.out : now >= one.bursts - one.flight;
+                                     return one.npc == npc && !out;
+                                 }),
+                  flying_.end());
+}
+
+// The effect starts.
+void OrdnanceCore::begins(const Flying& flying)
+{
+    const OrdnanceKind* const kind = kind_of(flying.kind);
+    if (!kind)
+        return;
+    const double now = kernel_->now();
+    if (!kind->zone.empty())
+    {
+        spatial::Zone zone;
+        zone.id = "ordnance." + std::to_string(flying.npc) + "." + kind->id;
+        zone.kind = kind->zone;
+        zone.source = flying.npc;
+        zone.centre = flying.lands;
+        zone.outer_radius = static_cast<float>(kind->radius);
+        zone.lasting = true;
+        zone.blocks_sight = true;
+        zone.starts = now;
+        zone.ends = now + kind->seconds;
+        ports_.zone(zone);
+    }
+    const auto publish = [&](std::string_view name) {
+        Event event = told(name, flying.npc, flying.lands);
+        event.set("kind", std::string_view(kind->id));
+        event.set("purpose", std::string_view(flying.purpose));
+        event.set("effect", std::string_view(kind->does.front()));
+        event.set("radius", kind->radius);
+        event.set("seconds", kind->seconds);
+        kernel_->publish(std::move(event));
+    };
+    if (!kind->weapon.empty())
+        publish("ordnance.burst");
+    if (!kind->event.empty())
+        publish(kind->event);
+}
+
+void OrdnanceCore::tick(double now)
+{
+    std::vector<Flying> due;
+    for (auto at = flying_.begin(); at != flying_.end();)
+    {
+        // A throw the world module will tell of may start late, but not by more than it takes to throw.
+        if (now < at->bursts + (at->reported && !at->out ? settings_.hand_seconds : 0))
+        {
+            ++at;
+            continue;
+        }
+        due.push_back(std::move(*at));
+        at = flying_.erase(at);
+    }
+    for (const Flying& one : due)
+        // Something stopped him before he threw it.
+        if (one.reported && !one.out)
+        {
+            Event event = told("ordnance.held_back", one.npc, one.lands);
+            event.set("kind", std::string_view(one.kind));
+            event.set("purpose", std::string_view(one.purpose));
+            kernel_->publish(std::move(event));
+        }
+        else
+            begins(one);
+}
+} // namespace npci

@@ -1,6 +1,7 @@
 // Tests of plugins/npc_intellect/actuation: bursts, holds and lanes of fire, the lowered weapon, the aim, the clip
 // table, salutes, legs and everything script can reach. A fake game stands behind the module.
 #include "../plugins/npc_intellect/actuation/actuation_core.hpp"
+#include "../plugins/npc_intellect/actuation/clip_reader.hpp"
 #include "../plugins/npc_intellect/data/settings_json.hpp"
 #include "../plugins/npc_intellect/kernel/kernel.hpp"
 #include "../plugins/npc_intellect/kernel/registry.hpp"
@@ -9,7 +10,9 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
+#include <cstring>
 #include <map>
+#include <set>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -126,6 +129,89 @@ struct FakeHands final : EngineHands
         out = at->second;
         return true;
     }
+    // Facing and firing on the move, and what the game's scripts do.
+    bool backs_away = false;   // his model has the clip
+    double enemy_far = 0;      // as the game keeps it for him
+    int runs_kept = 0;
+    std::vector<std::string> jobs_done;
+    bool jobs_work = true;
+    bool can_fight_moving(Handle) const override
+    {
+        return backs_away;
+    }
+    bool enemy_distance(Handle, double& out) const override
+    {
+        out = enemy_far;
+        return true;
+    }
+    bool keep_running(Handle) override
+    {
+        ++runs_kept;
+        return true;
+    }
+    bool script_job(const std::string& job, Handle, Handle, const Vec3*, double on) override
+    {
+        if (job.empty() || !jobs_work)
+            return false;
+        jobs_done.push_back(job + (on != 0 ? " on" : " off"));
+        return true;
+    }
+
+    // Whole bodies: clips by name, layers, and those who lie there.
+    std::vector<ClipFacts> model_clips;
+    std::set<Handle> lying;
+    std::set<Handle> stubborn; // cannot be interrupted
+    std::map<Handle, std::string> placed;
+    std::map<Handle, int> stops;
+    std::vector<std::string> on_top;
+    double clip_seconds(Handle, std::string_view name) const override
+    {
+        for (const ClipFacts& clip : model_clips)
+            if (clip.name == name)
+                return clip.seconds;
+        return 0;
+    }
+    bool clip_facts(Handle, std::vector<ClipFacts>& out) const override
+    {
+        out = model_clips;
+        return true;
+    }
+    bool place_clip(Handle npc, const ModelClip& clip, const Vec3&, double) override
+    {
+        if (stubborn.count(npc))
+            return false;
+        placed[npc] = clip.name;
+        return clip_plays = true;
+    }
+    bool is_body(Handle who) const override
+    {
+        return lying.count(who) != 0;
+    }
+    bool pose_body(Handle body, const std::string& name, const Vec3&, double, double) override
+    {
+        placed[body] = name;
+        return true;
+    }
+    bool set_present_health(Handle npc, int health) override
+    {
+        bodies[npc].health = health;
+        return true;
+    }
+    int free_layers(Handle) const override
+    {
+        return 2 - static_cast<int>(on_top.size());
+    }
+    bool play_layer(Handle, const std::string& name, double, double) override
+    {
+        on_top.push_back(name);
+        return true;
+    }
+    bool stop_layer(Handle, const std::string& name, double) override
+    {
+        on_top.erase(std::remove(on_top.begin(), on_top.end(), name), on_top.end());
+        return true;
+    }
+
     bool start_leg(Handle, const LegRequest& leg) override
     {
         ++legs;
@@ -201,12 +287,13 @@ struct FakeHands final : EngineHands
     }
     bool play_clip(Handle, const ModelClip& clip, const double*) override
     {
-        played = clip.clip->name;
+        played = clip.clip ? clip.clip->name : clip.name;
         clip_plays = true;
         return true;
     }
-    bool stop_clip(Handle) override
+    bool stop_clip(Handle npc) override
     {
+        ++stops[npc];
         clip_plays = false;
         return true;
     }
@@ -973,6 +1060,146 @@ Value with(const char* name, Value value)
     return out;
 }
 
+// A soldier who moves away from his enemy keeps his weapon on him, by his own weapon's reach.
+void fighting_leg_tests()
+{
+    LegRequest leg;
+    leg.point = {-600, 0, 0};
+    leg.arrive_radius = 40;
+    const auto reach = [](const Scene& scene) {
+        const WeaponFacts& held = scene.hands.weapons.at(kSoldier);
+        return held.engage_max > 0 ? held.engage_max : held.range;
+    };
+    {
+        Scene scene;
+        scene.fight();
+        scene.hands.backs_away = true;
+        scene.hands.weapons[kSoldier].engage_max = 1500;
+        const FightingLegSettings& rule = scene.data.settings.fighting;
+        check(rule.range_share > 0 && rule.asked_share >= rule.range_share && !rule.backward.empty() &&
+                  !rule.run.empty() && !rule.sprints.empty(),
+              "the shipped settings say when a leg is a fighting leg");
+        scene.hands.enemy_far = reach(scene) * rule.range_share * 0.9;
+        scene.core.move_to(kSoldier, leg);
+        scene.tick();
+        check(scene.core.fighting_leg(kSoldier) && scene.heard("actuation.fighting_leg", "on") &&
+                  scene.hands.runs_kept > 0,
+              "with his enemy within reach he faces him on the way and does not sprint");
+        check(scene.core.fight_within(kSoldier) >= scene.hands.enemy_far,
+              "the game's rule of distance is lifted as far as his weapon reaches");
+        scene.hands.enemy_far = reach(scene) * rule.asked_share * 1.1;
+        scene.tick();
+        check(!scene.core.fighting_leg(kSoldier) && scene.core.fight_within(kSoldier) == 0 &&
+                  scene.heard("actuation.fighting_leg", "off"),
+              "beyond it he runs");
+    }
+    {
+        Scene scene;
+        scene.fight();
+        scene.hands.backs_away = true;
+        scene.hands.weapons[kSoldier].engage_max = 1500;
+        const FightingLegSettings& rule = scene.data.settings.fighting;
+        // Between the two shares only a leg that asks for it is a fighting leg.
+        scene.hands.enemy_far = reach(scene) * (rule.range_share + rule.asked_share) / 2;
+        scene.core.move_to(kSoldier, leg);
+        scene.tick();
+        const bool plain = scene.core.fighting_leg(kSoldier);
+        leg.face = LegFace::enemy;
+        scene.core.move_to(kSoldier, leg);
+        scene.tick();
+        check((plain == (rule.asked_share == rule.range_share)) && scene.core.fighting_leg(kSoldier),
+              "a withdrawal that asks for it faces the enemy from further off");
+        leg.face = LegFace::path;
+        scene.core.move_to(kSoldier, leg);
+        scene.tick();
+        check(!scene.core.fighting_leg(kSoldier), "a leg that asks for the path is a plain run");
+        leg.face = LegFace::enemy;
+        scene.core.move_to(kSoldier, leg);
+        scene.tick();
+        scene.core.stop_leg(kSoldier);
+        scene.tick();
+        check(!scene.core.fighting_leg(kSoldier), "it ends with the leg");
+    }
+    {
+        Scene scene;
+        scene.fight();
+        scene.hands.weapons[kSoldier].engage_max = 1500;
+        scene.hands.enemy_far = 1;
+        leg.face = LegFace::enemy;
+        scene.core.move_to(kSoldier, leg);
+        scene.tick();
+        check(!scene.core.fighting_leg(kSoldier) && scene.hands.runs_kept == 0,
+              "a model without the clip for backing away is left to the game");
+    }
+    {
+        Scene scene;
+        scene.hands.backs_away = true;
+        scene.hands.weapons[kSoldier].engage_max = 1500;
+        scene.hands.enemy_far = 1;
+        scene.core.move_to(kSoldier, leg);
+        scene.tick();
+        check(!scene.core.fighting_leg(kSoldier), "without an enemy there is nobody to face");
+    }
+}
+
+// What the game's scripts do for a soldier: surrender, the two-man melee, a ride, and the hits they report.
+void script_job_tests()
+{
+    {
+        Scene scene;
+        std::string error;
+        const ScriptJobs& jobs = scene.data.settings.jobs;
+        check(!jobs.stand_down.empty() && !jobs.synced_melee.empty() && !jobs.ride.empty() &&
+                  !jobs.watch_hits.empty() && !jobs.hit_event.empty() && !jobs.ride_event.empty(),
+              "the shipped settings name the script jobs");
+        LegRequest leg;
+        leg.point = {600, 0, 0};
+        scene.core.move_to(kSoldier, leg);
+        const bool laid_down = scene.core.stand_down(kSoldier, true, error);
+        scene.tick();
+        check(laid_down && scene.core.stood_down(kSoldier) && scene.heard("soldier.surrendered") &&
+                  scene.core.leg(kSoldier) == LegState::none,
+              "a soldier who surrenders stops where he is");
+        check(scene.core.stand_down(kSoldier, true, error) && scene.hands.jobs_done.size() == 1,
+              "asked twice it is done once");
+        RideRequest line;
+        line.off = {900, 0, 0};
+        check(!scene.core.ride(kSoldier, line, error) && !error.empty(), "a surrendered soldier takes no line");
+        const bool taken_back = scene.core.stand_down(kSoldier, false, error);
+        scene.tick();
+        check(taken_back && !scene.core.stood_down(kSoldier) && scene.heard("soldier.rearmed"),
+              "he can be taken back");
+        check(scene.core.ride(kSoldier, line, error) && scene.core.riding(kSoldier) &&
+                  !scene.core.ride(kSoldier, line, error),
+              "he rides 1 line at a time");
+        scene.core.ride_ended(kSoldier, "arrived");
+        scene.tick();
+        check(!scene.core.riding(kSoldier) && scene.heard("soldier.ride_ended", "arrived"),
+              "the script tells the end of the ride");
+        check(scene.core.allow_synced_melee(kSoldier, true) && scene.core.allow_synced_melee(kSoldier, true) &&
+                  std::count(scene.hands.jobs_done.begin(), scene.hands.jobs_done.end(),
+                             jobs.synced_melee + " on") == 1,
+              "the two-man melee is switched once");
+        HitFacts hit;
+        check(!scene.core.last_hit(kSoldier, hit), "nobody was hit yet");
+        hit.group = 6;
+        hit.damage = 30;
+        hit.attacker = kOpponent;
+        scene.core.note_hit(kSoldier, hit);
+        HitFacts read;
+        check(scene.core.last_hit(kSoldier, read) && read.group == 6 && read.attacker == kOpponent,
+              "the last hit is kept as the script told it");
+    }
+    {
+        Scene scene;
+        scene.hands.jobs_work = false;
+        std::string error;
+        check(!scene.core.stand_down(kSoldier, true, error) && !error.empty() && !scene.core.stood_down(kSoldier) &&
+                  !scene.core.allow_synced_melee(kSoldier, true),
+              "without the scripts nothing is claimed");
+    }
+}
+
 void property_tests()
 {
     Desk desk;
@@ -1405,6 +1632,317 @@ void perception_tests()
     }
 }
 
+ClipFacts clip_of(const char* name, double seconds, double kills_at = -1)
+{
+    ClipFacts out;
+    out.name = name;
+    out.seconds = seconds;
+    if (kills_at >= 0)
+        out.events.push_back({"AE_SCRIPT", "kill", kills_at});
+    return out;
+}
+
+// A soldier whose model holds an act, one that would kill him, a loop and a death.
+struct BodyScene : Scene
+{
+    std::string error;
+    std::string hold = data.settings.jobs.hold_kill;
+    std::string held_death = data.settings.jobs.hold_death;
+
+    BodyScene()
+    {
+        hands.model_clips = {clip_of("act", 1), clip_of("deadly_act", 2, 1.5), clip_of("loop", 1),
+                             clip_of("dies", 1, 0.9), clip_of("dies_at_once", 1, 0)};
+        hands.model_clips[2].loop = true;
+        hands.weapons[kMate] = machine_gun();
+        core.set_settings(data.settings); // reads the models again
+        core.decide(kMate, now);
+        tick();
+        events.clear();
+    }
+    bool did(const std::string& job, bool on) const
+    {
+        return std::count(hands.jobs_done.begin(), hands.jobs_done.end(), job + (on ? " on" : " off")) != 0;
+    }
+};
+
+void whole_clip_tests()
+{
+    {
+        BodyScene scene;
+        check(!scene.hold.empty() && !scene.data.settings.deadly_events.empty() &&
+                  !scene.data.settings.body_bones.empty(),
+              "the shipped settings name the events that kill and the bones of the body");
+        check(scene.core.play_sequence(kSoldier, "act", nullptr) && scene.hands.played == "act",
+              "a clip is played by its name");
+        scene.run(1.2);
+        check(!scene.hands.clip_plays && scene.heard("actuation.clip", "ended"), "it ends with its length");
+        check(!scene.core.play_sequence(kSoldier, "no_such_clip", nullptr), "a clip his model lacks is refused");
+        check(scene.core.play_sequence(kSoldier, "loop", nullptr), "a loop starts");
+        scene.run(5);
+        check(scene.hands.clip_plays, "it goes on until it is ended");
+        scene.hands.calm = false;
+        scene.hands.alarmed = true;
+        scene.tick();
+        check(!scene.hands.clip_plays, "the first suspicion ends a clip of a relaxed man");
+    }
+    {
+        BodyScene scene;
+        check(scene.core.play_sequence(kSoldier, "deadly_act", nullptr) && scene.did(scene.hold, true),
+              "the scripts let the event that would kill him pass");
+        scene.run(1.7);
+        check(scene.hands.clip_plays && !scene.did(scene.hold, false), "then he plays past it");
+        scene.run(0.6);
+        check(scene.did(scene.hold, false), "with the clip that ends too");
+    }
+    {
+        BodyScene scene;
+        scene.hands.jobs_work = false;
+        check(scene.core.play_sequence(kSoldier, "deadly_act", nullptr), "without the scripts he plays it as well");
+        scene.run(1.48);
+        check(!scene.hands.clip_plays, "but it ends before the event");
+        check(!scene.core.play_sequence(kSoldier, "dies_at_once", nullptr), "one that kills as it starts is refused");
+    }
+}
+
+void act_tests()
+{
+    const Vec3 place{50, 0, 0};
+    {
+        BodyScene scene;
+        constexpr Handle kBody = 300;
+        scene.hands.lying.insert(kBody);
+        check(scene.core.play_scene({{kSoldier, "act", 0}, {kMate, "loop", 0.5}, {kBody, "act", 0}}, place, 90,
+                                    scene.error) &&
+                  scene.hands.placed.size() == 3,
+              "2 soldiers and a body play 1 act");
+        scene.hands.placed.clear();
+        scene.hands.stubborn.insert(kMate);
+        const int before = scene.hands.stops[kSoldier];
+        check(!scene.core.play_scene({{kSoldier, "act", 0}, {kMate, "act", 0}, {kBody, "act", 0}}, place, 90,
+                                     scene.error) &&
+                  !scene.error.empty() && scene.hands.stops[kSoldier] > before && !scene.hands.placed.count(kBody),
+              "when 1 cannot, nobody does");
+        scene.hands.placed.clear();
+        check(!scene.core.play_scene({{kSoldier, "act", 0}, {kMate, "no_such_clip", 0}}, place, 0, scene.error) &&
+                  scene.hands.placed.empty(),
+              "a missing clip is seen before anybody starts");
+        check(!scene.core.play_scene({}, place, 0, scene.error), "an act needs parts");
+    }
+    {
+        BodyScene scene;
+        scene.hands.weapons.erase(kOpponent);
+        ClipHands& clips = scene.core;
+        check(clips.play_clip({kOpponent, "act", 0}, nullptr, true, scene.error) && scene.hands.clip_plays,
+              "an NPC that is not managed can play a clip");
+        scene.run(1.2);
+        check(!scene.hands.clip_plays && scene.hands.stops[kOpponent] == 1, "and it is ended for him too");
+        check(!clips.play_clip({4000, "act", 0}, nullptr, true, scene.error), "nobody plays nothing");
+    }
+    {
+        BodyScene scene;
+        check(scene.core.play_layer(kSoldier, "act", 1, 0, 0.1) && scene.hands.on_top.size() == 1,
+              "a clip is played on top");
+        scene.run(1.2);
+        check(scene.hands.on_top.empty(), "it goes with its end");
+        check(scene.core.play_layer(kSoldier, "loop", 1, 0, 0) && scene.core.play_layer(kSoldier, "act", 1, 0, 0) &&
+                  !scene.core.play_layer(kSoldier, "deadly_act", 1, 0, 0),
+              "no more than his body has room for");
+        check(scene.core.stop_layer(kSoldier, "loop", 0) && !scene.core.stop_layer(kSoldier, "loop", 0),
+              "it is stopped once");
+    }
+}
+
+void wound_tests()
+{
+    {
+        BodyScene scene;
+        scene.hands.bodies[kSoldier].health = 40;
+        check(scene.core.heal(kSoldier, 30) && scene.hands.bodies[kSoldier].health == 70, "he is healed");
+        check(scene.core.heal(kSoldier, 500) && scene.hands.bodies[kSoldier].health == 100 &&
+                  !scene.core.heal(kSoldier, 1),
+              "never above his top health");
+        scene.tick();
+        check(scene.heard("soldier.healed"), "it is told");
+    }
+    {
+        BodyScene scene;
+        check(scene.core.set_downable(kSoldier, true) && scene.did(scene.held_death, true) &&
+                  !scene.core.downed(kSoldier),
+              "the scripts keep the deadly hit from him");
+        scene.core.note_death_held(kSoldier, kOpponent);
+        scene.tick();
+        check(scene.core.downed(kSoldier) && !scene.hands.may_shoot && scene.heard("soldier.downed"),
+              "it leaves him lying and out of the fight");
+        check(scene.core.play_sequence(kSoldier, "loop", nullptr), "a downed man can play a clip");
+        check(scene.core.set_downable(kSoldier, false) && scene.did(scene.data.settings.jobs.let_die, true),
+              "then he is let die");
+        scene.hands.bodies[kSoldier].alive = false;
+        scene.run(0.3);
+        const auto deaths = std::count_if(scene.events.begin(), scene.events.end(),
+                                          [](const Event& at) { return at.kind == "soldier.died"; });
+        check(scene.heard("soldier.bled_out") && deaths == 1, "his death is told once");
+    }
+    {
+        BodyScene scene;
+        check(!scene.core.set_dying(kSoldier, "no_such_clip") && scene.core.set_dying(kSoldier, "dies"),
+              "he can only die with a clip of his model");
+        scene.core.note_death_held(kSoldier, kOpponent);
+        check(scene.hands.played == "dies" && !scene.did(scene.data.settings.jobs.let_die, true),
+              "the hit starts the clip");
+        check(!scene.core.play_sequence(kSoldier, "act", nullptr), "nothing else is played then");
+        scene.run(1.2);
+        check(scene.did(scene.data.settings.jobs.let_die, true), "and he dies at its end");
+    }
+    {
+        BodyScene scene;
+        scene.hands.jobs_work = false;
+        check(!scene.core.set_downable(kSoldier, true) && !scene.core.set_dying(kSoldier, "dies") &&
+                  !scene.core.set_hackable(kSoldier, true),
+              "without the scripts he dies as the game has it");
+    }
+}
+
+void moving_signal_tests()
+{
+    Scene scene;
+    scene.fight();
+    BodyFacts& body = scene.hands.bodies[kSoldier];
+    body.moving = true;
+    check(!scene.core.gesture(kSoldier, "wave_on"), "setting off he is not stopped by a clip that stands");
+    body.velocity = {107, 0, 0};
+    check(scene.core.gesture(kSoldier, "wave_on") && scene.hands.played == "pt_generic_run_N_wave",
+          "on his way he waves with the clip that moves like he does");
+    scene.run(2);
+    body.velocity = {260, 0, 0};
+    check(!scene.core.gesture(kSoldier, "wave_on"), "not when he is much faster than it");
+    body.moving = false;
+    body.velocity = {};
+    check(scene.core.gesture(kSoldier, "wave_on") && scene.hands.played != "pt_generic_run_N_wave",
+          "standing he stays where he is");
+}
+
+template <class T> void put(std::vector<unsigned char>& memory, std::size_t at, const T& value)
+{
+    std::memcpy(memory.data() + at, &value, sizeof(value));
+}
+
+// A record built by hand: the layout is the shipped one in kind, not in numbers.
+void clip_reader_tests()
+{
+    ClipLayout layout;
+    layout.name = 0;
+    layout.activity = 4;
+    layout.flags = 8;
+    layout.activity_weight = 12;
+    layout.event_count = 16;
+    layout.events = 20;
+    layout.blends = 24;
+    layout.parameters = 32;
+    layout.layer_count = 40;
+    layout.bone_weights = 44;
+    layout.modifiers = 48;
+    layout.modifier_count = 52;
+    layout.event_at = 0;
+    layout.event_options = 4;
+    layout.event_name = 12;
+    layout.event_size = 16;
+    layout.modifier_negated = 4;
+    layout.modifier_size = 8;
+    layout.bone_count = 0;
+    layout.bones = 4;
+    layout.bone_name = 0;
+    layout.bone_size = 8;
+    layout.loops = 1;
+    layout.additive = 4;
+
+    std::vector<unsigned char> record(256);
+    const auto text = [&](std::size_t at, const char* words) {
+        std::memcpy(record.data() + at, words, std::strlen(words) + 1);
+    };
+    text(160, "wave");
+    text(170, "ACT_TEST");
+    text(180, "crouch");
+    text(190, "AE_KILL");
+    put(record, layout.name, 160);
+    put(record, layout.activity, 170);
+    put(record, layout.flags, 1u);
+    put(record, layout.activity_weight, 3);
+    put(record, layout.event_count, 1);
+    put(record, layout.events, 64);
+    put(record, layout.blends, 1);
+    put(record, layout.blends + 4, 1);
+    put(record, layout.parameters, -1);
+    put(record, layout.parameters + 4, -1);
+    put(record, 64 + layout.event_at, 0.25f);
+    text(64 + layout.event_options, "gib");
+    put(record, 64 + layout.event_name, 190 - 64);
+    // 2 bones, then the modifiers.
+    put(record, layout.bone_weights, 100);
+    put(record, 100, 0.0f);
+    put(record, 104, 1.0f);
+    put(record, layout.modifiers, 108);
+    put(record, layout.modifier_count, 1);
+    put(record, 108, 180 - 108);
+    put(record, 108 + layout.modifier_negated, static_cast<unsigned char>(1));
+
+    ClipFacts facts;
+    facts.seconds = 2;
+    read_clip_record(layout, record.data(), {0}, 2, facts);
+    check(clip_record_name(layout, record.data()) == "wave" && facts.activity == "ACT_TEST" &&
+              facts.activity_weight == 3 && facts.loop && !facts.additive,
+          "a record tells its name, activity and kind");
+    check(facts.events.size() == 1 && facts.events[0].name == "AE_KILL" && facts.events[0].options == "gib" &&
+              std::abs(facts.events[0].at - 0.5) < 0.001,
+          "an event is placed by the length of the clip");
+    check(facts.modifiers == std::vector<std::string>{"!crouch"}, "a modifier that must not be there is marked");
+    check(!facts.moves_body, "a clip without weight on the body leaves it alone");
+    ClipFacts whole;
+    read_clip_record(layout, record.data(), {1}, 2, whole);
+    ClipFacts unsure;
+    read_clip_record(layout, record.data(), {0}, 3, unsure);
+    check(whole.moves_body && unsure.moves_body, "one with weight, or with weights for other bones, does not");
+    check(clip_record_is_plain(layout, record.data()), "1 pose without parameters is plain");
+    put(record, layout.parameters, 0);
+    check(!clip_record_is_plain(layout, record.data()), "one that follows a parameter is not");
+
+    std::vector<unsigned char> model(64);
+    put(model, layout.bone_count, 2);
+    put(model, layout.bones, 8);
+    put(model, 8, 24);
+    put(model, 16, 24);
+    std::memcpy(model.data() + 32, "Def_HipB", 9);
+    std::memcpy(model.data() + 40, "head", 5);
+    check(bone_count(layout, model.data()) == 2 &&
+              bones_named(layout, model.data(), {"hip"}) == std::vector<int>{0},
+          "a bone is found by a part of its name");
+}
+
+void body_entry_tests()
+{
+    Desk desk;
+    desk.hands.model_clips = {clip_of("act", 1), clip_of("dies", 1)};
+    desk.core.set_settings(desk.data.settings);
+    check(desk.command("actuation.play_sequence", with("clip", Value::str("act"))) &&
+              desk.command_refused("actuation.play_sequence", with("clip", Value::str("no_such_clip"))),
+          "script plays a clip by its name");
+    desk.hands.bodies[kSoldier].health = 10;
+    check(desk.command("actuation.heal", with("health", Value::num(20))) &&
+              desk.hands.bodies[kSoldier].health == 30,
+          "script heals him");
+    check(desk.set("actuation.downable", Value::flag(true)) && desk.get("actuation.downable").boolean &&
+              !desk.get("actuation.downed").boolean && desk.refuses("actuation.downed", Value::flag(true)),
+          "script lets him be downed, a hit does it");
+    check(desk.set("actuation.dying", Value::str("dies")) && desk.get("actuation.dying").text == "dies" &&
+              desk.refuses("actuation.dying", Value::str("no_such_clip")),
+          "script names the clip he dies with");
+    Value ask = with("npc", Value::ent(kSoldier));
+    ask.set("clip", Value::str("act"));
+    Value facts;
+    check(desk.ask("actuation.clip_facts", ask, facts) && facts.number_or("seconds", 0) == 1,
+          "script reads what a clip is");
+}
+
 const npci_tests::Suite suite("actuation", [] {
     perception_tests();
     settings_tests();
@@ -1417,9 +1955,17 @@ const npci_tests::Suite suite("actuation", [] {
     salute_rule_tests();
     soldier_tests();
     leg_tests();
+    fighting_leg_tests();
+    script_job_tests();
     property_tests();
     command_tests();
     gesture_tests();
     captain_tests();
+    whole_clip_tests();
+    act_tests();
+    wound_tests();
+    moving_signal_tests();
+    clip_reader_tests();
+    body_entry_tests();
 });
 } // namespace

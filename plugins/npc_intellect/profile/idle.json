@@ -1,0 +1,37 @@
+{
+  "format": "npc-intellect-idle-v1",
+  "enabled": true,
+  "look": 0.25,        // seconds between 2 looks at everybody
+  "alarm_retry": 1,    // how long he tries to jump up when something alarms him
+  "arrive": 16,        // units from a place that count as there
+
+  // What a soldier does while nobody in his squad suspects anything. `weight` is against the other rows he could take,
+  // `chance` whether he does anything at his turn, `pause` the seconds until his next turn. `still`: he stood around
+  // that long before. `alone`: no mate within this distance. `with`: a free mate within this distance takes part.
+  // `place` is a row of world.json "clip_places", `within` how far he goes for it. A squad order keeps him from it.
+  // enter, stay, leave: the clips his model has are played, else a `use` of the repertoire. `seconds`: how long clips
+  // follow each other in stay, without it he plays 1. `until` ends a clip early. `alarm` is played at the first
+  // suspicion, in place of what he did. No clip in which somebody dies belongs here.
+  "rows": [
+    {"id": "sit", "weight": 3, "chance": 0.5, "still": 20, "pause": [60, 180], "place": "seat", "within": 500,
+     "stay": {"clips": ["pt_guard_seated_bored", "pt_guard_seated_drink"], "use": "idle_seated", "seconds": [40, 120]},
+     "leave": {"clips": ["pt_guard_seated_stand"]},
+     "alarm": {"clips": ["pt_guard_seated_stand"]}},
+    {"id": "console", "weight": 3, "chance": 0.5, "still": 20, "pause": [60, 180], "place": "console", "within": 500,
+     "enter": {"clips": ["pt_console_runin_L", "pt_console_runin_R"]},
+     "stay": {"clips": ["pt_console_idle"], "use": "idle_console", "seconds": [30, 90]},
+     "leave": {"clips": ["pt_console_runout_L", "pt_console_runout_R"]},
+     "alarm": {"clips": ["pt_console_react_L", "pt_console_react_L_alt", "pt_console_react_R",
+                         "pt_console_react_R_alt"]}},
+    {"id": "gunslinger", "weight": 1, "chance": 0.3, "still": 30, "pause": [90, 240],
+     "stay": {"clips": ["pt_casual_skit_gunslinger"]}},
+    {"id": "knife", "weight": 1, "chance": 0.3, "still": 30, "pause": [90, 240],
+     "stay": {"clips": ["pt_casual_skit_knife"]}},
+    {"id": "relief", "weight": 0.5, "chance": 0.2, "still": 60, "alone": 700, "pause": [240, 600],
+     "stay": {"clips": ["pt_casual_skit_pee"]}},
+    {"id": "talk", "weight": 2, "chance": 0.4, "still": 15, "with": 120, "pause": [60, 180],
+     "stay": {"use": "idle_talk"}},
+    {"id": "stand_around", "weight": 3, "chance": 0.5, "still": 10, "pause": [30, 90],
+     "stay": {"use": "idle_casual"}}
+  ]
+}

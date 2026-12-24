@@ -12,6 +12,8 @@ namespace npci
 namespace
 {
 constexpr const char* kPlanPurpose = "order";
+constexpr const char* kErrandPurpose = "errand";
+constexpr const char* kErrandStep = "errand";
 
 FireMode mode_named(std::string_view name)
 {
@@ -40,6 +42,84 @@ void start_or_stop(bool on, double now, double& since)
 double lasted(double since, double now)
 {
     return since < 0 ? 0.0 : now - since;
+}
+} // namespace
+
+namespace
+{
+void read_assists(const Json& root, std::vector<AssistRow>& out, Problems& problems)
+{
+    using A = AssistRow;
+    static constexpr NumberKey<A> kKeys[] = {
+        {"range", &A::range, 0, kAnyNumber},
+        {"seconds", &A::seconds, 0.001, kAnyNumber},
+        {"again_s", &A::again, 0, kAnyNumber},
+    };
+    const Json* const list = array_of(root, "assist", "npc-tactics", problems);
+    if (!list)
+        return;
+    for (const Json& entry : list->GetArray())
+    {
+        AssistRow row;
+        if (!text(entry, "id", row.id) || row.id.empty())
+        {
+            problems.push_back("assist: a row has no id");
+            continue;
+        }
+        const std::string where = "assist " + row.id;
+        read_numbers(entry, row, kKeys, where, problems,
+                     {"id", "when", "helper", "verb", "fire", "move_verb", "place"});
+        if (const Json* const when = array_of(entry, "when", where, problems))
+            read_tests(*when, row.when, where, problems);
+        if (row.when.empty())
+            problems.push_back(where + ": when names no test");
+        if (member(entry, "helper"))
+            if (const Json* const helper = array_of(entry, "helper", where, problems))
+                read_tests(*helper, row.helper, where, problems);
+        text(entry, "verb", row.verb);
+        text(entry, "fire", row.fire);
+        text(entry, "move_verb", row.move_verb);
+        text(entry, "place", row.place);
+        if (row.verb.empty() && row.move_verb.empty())
+            problems.push_back(where + ": needs a verb or a move_verb");
+        if (row.move_verb.empty() != row.place.empty())
+            problems.push_back(where + ": move_verb and place go together");
+        out.push_back(std::move(row));
+    }
+}
+
+void read_witnesses(const Json& root, std::vector<WitnessRow>& out, Problems& problems)
+{
+    using W = WitnessRow;
+    static constexpr NumberKey<W> kKeys[] = {
+        {"radius", &W::radius, 0, kAnyNumber},
+        {"loss", &W::loss, 0, 1},
+        {"success", &W::success, 0, 1},
+    };
+    const Json* const list = array_of(root, "witness", "npc-tactics", problems);
+    if (!list)
+        return;
+    for (const Json& entry : list->GetArray())
+    {
+        WitnessRow row;
+        if (!text(entry, "event", row.event) || row.event.empty())
+            problems.push_back("witness: a row names no event");
+        read_numbers(entry, row, kKeys, "witness " + row.event, problems, {"event"});
+        out.push_back(std::move(row));
+    }
+}
+
+// He stays where he throws from, so only a place he goes to can be too close.
+bool far_enough(const PlaceWish& wish, const PlaceFound& found)
+{
+    return found.stays || !wish.has_threat ||
+           static_cast<double>(distance(found.position, wish.threat.position)) >= wish.least;
+}
+
+// Orders beside the plan, which he gave himself.
+bool his_own(const Order& order)
+{
+    return order.issuer == order.addressee && order.step == kErrandStep;
 }
 } // namespace
 
@@ -103,6 +183,8 @@ bool read_squad_settings(std::string_view text, SquadSettings& out, Problems& pr
     if (const Json* const object = object_of(root, "features", "npc-tactics", problems))
         read_numbers(*object, made.features, kKeys, "features", problems);
     read_ready_answers(root, made.ready, problems);
+    read_assists(root, made.assist, problems);
+    read_witnesses(root, made.witness, problems);
     if (const Json* const object = object_of(root, "ordered_plans", "npc-tactics", problems))
         for (const auto& item : json_members(*object))
         {
@@ -115,7 +197,7 @@ bool read_squad_settings(std::string_view text, SquadSettings& out, Problems& pr
     report_unknown_keys(root,
                         {"format", "traits", "rank_table", "default_row", "managed", "aggression", "difficulty",
                          "command", "morale", "fire", "planning", "plans", "lookahead", "targets", "features",
-                         "ordered_plans", "ready", "glue"},
+                         "ordered_plans", "ready", "assist", "witness", "seniority", "glue"},
                         "npc-tactics", problems);
     if (problems.size() != before)
         return false;
@@ -322,6 +404,7 @@ void Coordinator::look(SquadId id, const SquadPicture& picture, SquadWorld& worl
         if (!him || !member)
             continue;
         him->seen = seen;
+        him->seen.riding = seen.riding || him->rides;
         member->position = seen.position;
         member->health = seen.health;
     }
@@ -339,8 +422,12 @@ void Coordinator::look(SquadId id, const SquadPicture& picture, SquadWorld& worl
     check_alone(*group, *unit, now);
     share_targets(*group, *unit);
     share_sectors(*group, *unit, world);
+    end_errands(*group, now);
     run_plan(*group, *unit, world, now);
+    keep_distances(*group, *unit, world, now);
     share_answers(*group, now);
+    run_assists(*group, *unit, world, now);
+    watch_reloads(*group, *unit, now);
     run_fire(*group, *unit, now);
     unit->last_look = now;
 }
@@ -409,6 +496,9 @@ void Coordinator::did_damage(Handle who, double share, bool shield_broken, bool 
 void Coordinator::died(Handle who, bool witnessed, double now)
 {
     Man* const him = man_of(who);
+    // Whoever gave himself up or lay on the ground was lost to the squad then.
+    if (him)
+        him->gave_up = false;
     if (!him || him->died_at >= 0)
         return;
     him->died_at = now;
@@ -517,9 +607,21 @@ void Coordinator::order_done(Handle who, std::uint64_t order, bool success, std:
             heard.arrived = now;
         if (!success)
         {
-            reserved_.release_purpose(who, kPlanPurpose);
-            // A man who cannot carry out his part breaks the step wherever the reason lies.
-            (reason == "cover_spoiled" ? unit->cover_spoiled : unit->route_blocked) = true;
+            const bool own = his_own(heard.order);
+            reserved_.release_purpose(who, own ? kErrandPurpose : kPlanPurpose);
+            const PlanTemplate* const plan =
+                unit->run.active && heard.order.plan == unit->run.plan ? set_.planning.plan(unit->run.plan) : nullptr;
+            if (own)
+                him->errand.until = std::min(him->errand.until, now);
+            else if (plan && plan->or_another && !unit->run.trigger.empty())
+            {
+                // This way out is none for him: the squad answers the same thing once more without it.
+                unit->passed_over.insert(plan->id);
+                unit->trigger = unit->run.trigger;
+            }
+            else
+                // A man who cannot carry out his part breaks the step wherever the reason lies.
+                (reason == "cover_spoiled" ? unit->cover_spoiled : unit->route_blocked) = true;
         }
         Event event = report("squad.order_done", *group, who, now);
         event.set("id", static_cast<double>(order)).set("success", success ? 1.0 : 0.0);
@@ -705,6 +807,7 @@ void Coordinator::drop_work(Handle who, Man& him)
     him.element = 0;
     him.seat = 0;
     him.orders.clear();
+    him.errand = Errand{};
     him.duties.clear();
     reserved_.release_all(who);
     if (Unit* const unit = unit_of(him.squad))
@@ -776,11 +879,11 @@ void Coordinator::learn_losses(Group& group, Unit& unit, double now)
         groups_.believe_dead(lost.who, now);
         if (leader)
             unit.leader_down = unit.run.active;
-        Event event = report(leader ? "casualty.leader_down" : "casualty.down", group,
+        Event event = report(dead->gave_up ? "casualty.out" : leader ? "casualty.leader_down" : "casualty.down", group,
                              nearest_mate(group, dead->seen.position, lost.who), now);
         event.subject = lost.who;
         event.at(dead->seen.position);
-        event.set("living", static_cast<double>(group.living()));
+        event.set("living", static_cast<double>(group.living())).set("leader", leader ? 1.0 : 0.0);
         kernel_->publish(std::move(event));
         const double share = 1 / std::max(1.0, group.full_strength);
         for (const GroupMember& member : group.members)
@@ -810,6 +913,7 @@ void Coordinator::measure(Group& group, Unit& unit, const SquadPicture& picture,
         if (combat && unit.trigger.empty())
             unit.trigger = "contact";
         unit.chase_since = -1;
+        unit.passed_over.clear();
         unit.state = picture.state;
         Event event = report("squad.state", group, group.leader, now);
         event.set("state", std::string_view(unit.state));
@@ -823,6 +927,7 @@ void Coordinator::measure(Group& group, Unit& unit, const SquadPicture& picture,
 
     double living = 0, health = 0, ammo = 0, will = 0, able = 0, cover = 0, covers = 0, machines = 0, grenades = 0;
     double reach = 0, standoff = 0, scattered = 0, noticed = 1;
+    double gives_in = 0, throw_rate = 0, senior = 0, seniors = 0;
     const Vec3 middle = group.centre();
     for (const GroupMember& member : group.members)
     {
@@ -847,21 +952,38 @@ void Coordinator::measure(Group& group, Unit& unit, const SquadPicture& picture,
             able += 1;
         if (member.traits.mechanical)
             machines += 1;
+        gives_in += member.traits.surrender;
+        if (const auto his = him->seen.person.find("seniority"); his != him->seen.person.end())
+        {
+            senior += his->second;
+            seniors += 1;
+        }
         if (him->seen.weapon.grenades > 0)
+        {
             grenades = 1;
+            throw_rate = std::max(throw_rate, fact(him->seen.person, "grenade_rate", 1));
+        }
         if (static_cast<double>(distance(him->seen.position, middle)) > set_.features.mates_radius)
             scattered += 1;
     }
     const double men = std::max(1.0, living);
 
     double strength = 0, worst = 0, hurt_sum = 0, danger = 0, known = 0;
-    double nearest = -1, opening = 0, unaware = 0, sprung = 0, ability = 0, ability_known = 0;
+    double nearest = -1, opening = 0, unaware = 0, sprung = 0, ability = 0, ability_known = 0, armored = 0;
     Facts learned; // of the enemies: what they do next and what they tend to do
     for (const EnemyPicture& enemy : unit.enemies)
     {
         strength += enemy.danger * enemy.threat.certainty * (1 - enemy.hurt * set_.features.hurt_weight);
         danger += enemy.danger;
-        hurt_sum += enemy.danger * std::max(enemy.hurt, enemy.reloading);
+        double weak = 0;
+        for (const Weakness& one : enemy.weak)
+            if (one.until > now)
+                weak += one.strength * one.confidence;
+        if (!enemy.weak_known)
+            weak = std::max({enemy.reloading, enemy.healing, enemy.shield_broken});
+        weak = clamp01(weak);
+        hurt_sum += enemy.danger * std::max(enemy.hurt, enemy.weak_known ? weak : enemy.reloading);
+        armored = std::max(armored, enemy.armored);
         worst = std::max(worst, enemy.threat.certainty);
         known += 1;
         const double away = static_cast<double>(distance(enemy.threat.position, middle));
@@ -870,7 +992,7 @@ void Coordinator::measure(Group& group, Unit& unit, const SquadPicture& picture,
         // Whoever reloads, heals or has just lost his shield does not shoot back well now. Whoever has nearly emptied
         // his magazine will have to reload, and it takes a while to get to him.
         const double expected = enemy.evidence * clamp01(1 - enemy.magazine / set_.features.reload_expected_below);
-        opening += enemy.danger * std::max({enemy.reloading, enemy.healing, enemy.shield_broken, expected});
+        opening += enemy.danger * std::max(weak, expected);
         const double sure = enemy.evidence * (enemy.ability_seen ? 1.0 : set_.features.unseen_ability);
         ability += enemy.danger * enemy.ability_ready * sure;
         ability_known += enemy.danger * sure;
@@ -916,7 +1038,8 @@ void Coordinator::measure(Group& group, Unit& unit, const SquadPicture& picture,
     out["mor"] = will / men;
     out["amo"] = clamp01(ammo / men);
     // Throws a minute, and none in the first seconds of a fight.
-    const double throws = tuning(group.id, "grenade_rate", 0) * tuning(group.id, "grenade_scale", 1);
+    const double throws =
+        tuning(group.id, "grenade_rate", 0) * tuning(group.id, "grenade_scale", 1) * throw_rate;
     const bool may_throw = throws > 0 && unit.combat_since >= 0 &&
                            now - unit.combat_since >= tuning(group.id, "first_grenade_delay_s", 0) &&
                            now - unit.last_throw >= 60 / throws;
@@ -946,6 +1069,11 @@ void Coordinator::measure(Group& group, Unit& unit, const SquadPicture& picture,
     out["friend"] = picture.friend_present ? 1.0 : 0.0;
     out["men"] = living;
     out["enemies"] = known;
+    out["health"] = living > 0 ? health / men : 0.0;
+    out["surrender"] = gives_in / men;
+    out["armored"] = armored;
+    if (seniors > 0)
+        out["seniority"] = senior / seniors;
     if (nearest >= 0)
         out["distance"] = nearest;
     if (reach > 0 && nearest >= 0)
@@ -1239,6 +1367,8 @@ const std::string& Coordinator::fire_of(const Unit& unit, const Man& him) const
 {
     if (!unit.forced_fire.empty())
         return unit.forced_fire;
+    if (him.errand.until > now() && !him.errand.fire.empty())
+        return him.errand.fire;
     for (const ReadyAnswer& row : set_.ready)
     {
         const auto role = him.duties.find(row.event);
@@ -1403,9 +1533,15 @@ void Coordinator::run_plan(Group& group, Unit& unit, SquadWorld& world, double n
         const PlanTemplate* plan = nullptr;
         double all = 0;
         Random& dice = kernel_->stream("squad.plan", group.id);
-        for (const PlanTemplate* way : set_.planning.triggered(unit.trigger))
+        const std::string trigger = std::exchange(unit.trigger, {});
+        for (const PlanTemplate* way : set_.planning.triggered(trigger))
         {
-            const double weight = way->pick.empty() ? 1.0 : std::max(0.0, tuning(group.id, way->pick, 0));
+            double weight = way->pick.empty() ? 1.0 : std::max(0.0, tuning(group.id, way->pick, 0));
+            for (const auto& [name, curve] : way->pick_curves)
+                if (const auto known = unit.features.find(name); known != unit.features.end())
+                    weight *= std::max(0.0, curve.at(known->second));
+            if (unit.passed_over.count(way->id) > 0)
+                weight = 0;
             if (way && size_roles(*way, hands(group, way->withdraws, now)).empty())
                 way = way->solo.empty() ? nullptr : set_.planning.plan(way->solo);
             if (!way || weight <= 0)
@@ -1414,11 +1550,15 @@ void Coordinator::run_plan(Group& group, Unit& unit, SquadWorld& world, double n
             if (!plan || dice.range(0, all) < weight)
                 plan = way;
         }
-        unit.trigger.clear();
         // The moment may have passed before anybody could give the word.
         if (plan && plan->in_state(unit.state) && !unit.run.forced &&
             !size_roles(*plan, hands(group, plan->withdraws, now)).empty())
+        {
             start_plan(group, unit, *plan, false, now);
+            unit.run.trigger = trigger;
+        }
+        else if (unit.run.active && unit.passed_over.count(unit.run.plan) > 0)
+            stop_plan(group, unit, "failed", now);
     }
 
     const PlanTemplate* running = unit.run.active ? set_.planning.plan(unit.run.plan) : nullptr;
@@ -1700,6 +1840,7 @@ Candidate Coordinator::candidate(const GroupMember& member, const Man& him, doub
     man.health = him.seen.health;
     man.rank = member.traits.rank;
     man.noticed = him.seen.noticed;
+    man.person = him.seen.person;
     man.may_attack = effect.may_attack;
     man.may_advance = effect.may_advance && him.seen.health >= set_.tactics.command.wounded_below;
     return man;
@@ -1808,20 +1949,13 @@ void Coordinator::issue_step(Group& group, Unit& unit, const PlanTemplate& plan,
                     wish.threat = worst->threat;
                     wish.has_threat = true;
                 }
+                if (const PlanRole* const own = plan.role(order.role); own && own->keeps_distance)
+                    wish.least = own_distance(*him);
                 wish.taken = reserved_.taken(member.who, now);
-                going.has = world.place(wish, going.found);
-                if (going.has && !going.found.resource.empty())
-                {
-                    Reservation wanted;
-                    wanted.resource = going.found.resource;
-                    wanted.blocks = going.found.blocks;
-                    wanted.holder = member.who;
-                    wanted.purpose = kPlanPurpose;
-                    wanted.from = now;
-                    wanted.until = now + going.found.travel + step.expected + set_.tactics.command.order_life;
-                    wanted.priority = static_cast<int>(member.traits.rank);
-                    going.has = reserve(wanted, now, nullptr);
-                }
+                going.has = world.place(wish, going.found) && far_enough(wish, going.found) &&
+                            reserve_way(member.who, going.found, kPlanPurpose, static_cast<int>(member.traits.rank),
+                                        now, now + going.found.travel + step.expected +
+                                                 set_.tactics.command.order_life);
                 if (going.has)
                     unit.run.travel = std::max(unit.run.travel, going.found.travel);
             }
@@ -1855,13 +1989,14 @@ void Coordinator::issue_step(Group& group, Unit& unit, const PlanTemplate& plan,
         {
             Order order;
             order.issuer = group.leader;
-            order.verb = line.verb;
+            order.verb = going.has && !going.found.verb.empty() ? going.found.verb : line.verb;
             order.plan = plan.id;
             order.step = step.id;
             order.role = going.him->role;
             order.fallback = line.fallback;
             order.place = line.place;
             order.intent = line.intent;
+            order.purpose = line.purpose;
             order.wait_for_token = line.token || (step.needs_cover_fire && !line.place.empty() && line.fire.empty());
             order.target = going.him->shot_at;
             if (!line.place.empty())
@@ -1909,6 +2044,20 @@ void Coordinator::issue_step(Group& group, Unit& unit, const PlanTemplate& plan,
                      going.has && going.found.stays});
         }
         const Going& lead = parts[i].front();
+        if (!line.scene.empty())
+        {
+            // The leading man first.
+            std::string men;
+            for (const Going& going : parts[i])
+                men += (men.empty() ? "" : " ") + std::to_string(going.who);
+            Event scene = report("squad.scene", group, group.leader, now);
+            scene.subject = worst ? worst->threat.who : kNoHandle;
+            if (lead.has)
+                scene.at(lead.found.position);
+            scene.set("use", std::string_view(line.scene)).set("men", std::string_view(men));
+            scene.set("placed", lead.has ? 1.0 : 0.0).set("plan", std::string_view(plan.id));
+            kernel_->publish(std::move(scene));
+        }
         Event event = report("order." + line.verb, group, group.leader, now);
         event.subject = lead.who;
         if (lead.has)
@@ -1922,6 +2071,19 @@ void Coordinator::issue_step(Group& group, Unit& unit, const PlanTemplate& plan,
     }
     if (asked > 0 && placed == 0)
         unit.route_blocked = true;
+    // Smoke, a scan and the like come from whoever has it; the parts of the plan stay as they are.
+    for (const StepUse& use : step.uses)
+    {
+        if (!passes(use.when, unit.features) || (!worst && use.at != "squad"))
+            continue;
+        const Vec3 middle = group.centre();
+        const Vec3 threat = !worst ? middle : worst->has_aim ? worst->aim : worst->threat.position;
+        Event event = report("squad.ordnance", group, group.leader, now);
+        event.subject = worst ? worst->threat.who : kNoHandle;
+        event.at(use.at == "squad" ? middle : use.at == "between" ? lerp(middle, threat, 0.5f) : threat);
+        event.set("purpose", std::string_view(use.purpose)).set("plan", std::string_view(plan.id));
+        kernel_->publish(std::move(event));
+    }
 }
 
 bool Coordinator::goes_on(const Heard& last, const Order& next, double now) const
@@ -1933,6 +2095,37 @@ bool Coordinator::goes_on(const Heard& last, const Order& next, double now) cons
            old.has_position == next.has_position &&
            (!old.has_position ||
             static_cast<double>(distance_2d(old.position, next.position)) <= set_.planning.arrive_radius);
+}
+
+bool Coordinator::reserve_way(Handle who, const PlaceFound& found, std::string_view purpose, int priority, double now,
+                              double until)
+{
+    Reservation wanted;
+    wanted.holder = who;
+    wanted.purpose = std::string(purpose);
+    wanted.from = now;
+    wanted.until = until;
+    wanted.priority = priority;
+    if (!found.resource.empty())
+    {
+        wanted.resource = found.resource;
+        wanted.blocks = found.blocks;
+        if (!reserve(wanted, now, nullptr))
+            return false;
+    }
+    // Nobody else takes the same line until he is off it.
+    wanted.blocks.clear();
+    wanted.until = now + found.travel;
+    for (const std::string& line : found.lines)
+    {
+        wanted.resource = line;
+        if (!reserve(wanted, now, nullptr))
+        {
+            reserved_.release_purpose(who, purpose);
+            return false;
+        }
+    }
+    return true;
 }
 
 std::uint64_t Coordinator::hand_order(Group& group, Unit& unit, Handle who, Man& him, Order order,
@@ -1956,6 +2149,11 @@ std::uint64_t Coordinator::hand_order(Group& group, Unit& unit, Handle who, Man&
     order.issued = now;
     // He decided it himself, so nobody has to tell him.
     order.act_at = now + std::max(0.0, wait) + how.speak_latency + (order.issuer == who ? 0.0 : reaction());
+    // What he was ready for needs no word, only his own readiness.
+    if (order.prepared)
+        order.act_at = now + dice.range(how.prepared_low, how.prepared_high) * traits.ack_speed *
+                                 tuning(group.id, "order_time_scale", 1) * effect.reaction_time;
+    const bool own = his_own(order);
     order.exposure_budget = tuning(group.id, "exposure_budget_s", how.exposure_budget) * effect.exposure;
 
     Heard heard;
@@ -2010,9 +2208,10 @@ std::uint64_t Coordinator::hand_order(Group& group, Unit& unit, Handle who, Man&
     if (refused)
     {
         heard.answer = Answer::refused;
-        reserved_.release_purpose(who, kPlanPurpose);
-        him.fire.clear();
-        if (unit.run.active)
+        reserved_.release_purpose(who, own ? kErrandPurpose : kPlanPurpose);
+        if (!own)
+            him.fire.clear();
+        if (unit.run.active && !own)
             (reason == "no_safe_route" ? unit.route_blocked : unit.morale_broke) = true;
     }
     if (order.expires > 0)
@@ -2041,9 +2240,16 @@ std::uint64_t Coordinator::hand_order(Group& group, Unit& unit, Handle who, Man&
         kernel_->publish_at(act_at, std::move(active));
     }
 
-    // Until he has heard the new one he goes on with the last he follows; anything between is void.
+    // Until he has heard the new one he goes on with the last he follows; anything between is void. An errand comes on
+    // top of what he was told, also of what he has not heard yet.
     std::vector<Heard> kept;
-    for (auto old = him.orders.rbegin(); old != him.orders.rend(); ++old)
+    if (own)
+        std::copy_if(him.orders.begin(), him.orders.end(), std::back_inserter(kept), [](const Heard& old) {
+            return !his_own(old.order) && old.answer != Answer::refused && old.answer != Answer::failed;
+        });
+    else if (!refused)
+        him.errand = Errand{};
+    for (auto old = him.orders.rbegin(); !own && old != him.orders.rend(); ++old)
         if (old->order.act_at <= now && old->answer != Answer::refused && old->answer != Answer::failed)
         {
             kept.push_back(*old);
@@ -2930,5 +3136,472 @@ Handle Coordinator::target_of(Handle who) const
 {
     const Man* const him = man_of(who);
     return him ? him->shot_at : kNoHandle;
+}
+// ---- what men do beside the plan
+
+double Coordinator::own_distance(const Man& him)
+{
+    return fact(him.seen.person, "engage_near", him.seen.weapon.standoff);
+}
+
+void Coordinator::end_errand(Handle who, Man& him)
+{
+    him.errand = Errand{};
+    him.orders.erase(std::remove_if(him.orders.begin(), him.orders.end(),
+                                    [](const Heard& heard) { return his_own(heard.order); }),
+                     him.orders.end());
+    reserved_.release_purpose(who, kErrandPurpose);
+}
+
+void Coordinator::end_errands(Group& group, double now)
+{
+    for (const GroupMember& member : group.members)
+    {
+        Man* const him = man_of(member.who);
+        if (!him || him->errand.until < 0 || him->errand.until > now)
+            continue;
+        const auto heard = std::find_if(him->orders.begin(), him->orders.end(), [&](const Heard& one) {
+            return one.order.id == him->errand.order && his_own(one.order);
+        });
+        const bool went = heard != him->orders.end() && heard->order.has_position && !heard->order.at_watch &&
+                          heard->answer != Answer::refused && heard->answer != Answer::failed &&
+                          heard->order.expires > now;
+        if (went && heard->arrived < 0 && heard->answer != Answer::done)
+        {
+            // Nobody turns back halfway, in the open.
+            him->errand.fire.clear();
+            continue;
+        }
+        if (went)
+        {
+            // He is there now. Going back to where he was before would only cost him.
+            Heard last = std::move(*heard);
+            him->orders.clear();
+            him->orders.push_back(std::move(last));
+            him->errand = Errand{};
+            continue;
+        }
+        end_errand(member.who, *him);
+    }
+}
+
+bool Coordinator::send(Group& group, Unit& unit, Handle who, Man& him, Sending what, SquadWorld& world, double now)
+{
+    const GroupMember* const member = group.find(who);
+    if (!member)
+        return false;
+    PlaceFound found;
+    const bool goes = !what.place.empty();
+    if (goes)
+    {
+        PlaceWish wish;
+        wish.squad = group.id;
+        wish.who = who;
+        wish.place = what.place;
+        wish.role = him.role;
+        wish.verb = what.verb;
+        wish.element = him.element;
+        wish.seat = him.seat;
+        wish.variant = what.variant;
+        wish.from = him.seen.position;
+        wish.least = what.least;
+        if (what.threat)
+        {
+            wish.threat = what.threat->threat;
+            wish.has_threat = true;
+        }
+        if (what.around)
+        {
+            wish.around = *what.around;
+            wish.has_around = true;
+        }
+        wish.taken = reserved_.taken(who, now);
+        if (!world.place(wish, found) || !far_enough(wish, found) ||
+            found.travel * what.arrives > what.errand.until - now)
+            return false;
+    }
+    if (what.seconds > 0)
+        what.errand.until = now + found.travel + what.seconds;
+    const double expires =
+        std::max(what.errand.until, now + found.travel + set_.tactics.command.order_life);
+    end_errand(who, him);
+    if (goes && !reserve_way(who, found, kErrandPurpose, static_cast<int>(member->traits.rank), now, expires))
+        return false;
+    if (!what.verb.empty())
+    {
+        Order order;
+        order.issuer = who;
+        order.step = kErrandStep;
+        order.verb = goes && !found.verb.empty() ? found.verb : what.verb;
+        order.role = him.role;
+        order.place = what.place;
+        order.fallback = what.fallback;
+        order.purpose = what.purpose;
+        order.prepared = what.prepared;
+        order.target = what.about_target ? what.errand.about : what.threat ? what.threat->threat.who : kNoHandle;
+        if (goes && !found.stays)
+        {
+            order.position = found.position;
+            order.has_position = true;
+        }
+        if (goes && found.has_watch)
+        {
+            order.watch = found.watch;
+            order.has_watch = true;
+            order.at_watch = found.stays;
+        }
+        else if (what.threat)
+        {
+            order.watch = what.threat->has_aim ? what.threat->aim : what.threat->threat.position;
+            order.has_watch = true;
+        }
+        order.expires = expires;
+        const std::uint64_t id =
+            hand_order(group, unit, who, him, std::move(order), goes ? &found : nullptr, false, 0, now);
+        const auto heard = std::find_if(him.orders.begin(), him.orders.end(),
+                                        [&](const Heard& one) { return one.order.id == id; });
+        if (heard == him.orders.end() || heard->answer == Answer::refused)
+        {
+            end_errand(who, him);
+            return false;
+        }
+        what.errand.order = id;
+    }
+    him.errand = std::move(what.errand);
+    return true;
+}
+
+void Coordinator::vulnerable(SquadId id, const Weakness& weak, SquadWorld& world, double now)
+{
+    Group* const group = groups_.find(id);
+    Unit* const unit = unit_of(id);
+    if (!group || !unit || weak.until <= now)
+        return;
+    const auto enemy = std::find_if(unit->enemies.begin(), unit->enemies.end(), [&](const EnemyPicture& one) {
+        return one.threat.who == weak.opponent;
+    });
+    if (enemy == unit->enemies.end())
+        return;
+    bool known = false;
+    for (const GroupMember& member : group->members)
+        if (Man* const him = man_of(member.who);
+            him && him->errand.until > now && him->errand.about == weak.opponent && him->errand.why == weak.kind)
+        {
+            known = true;
+            him->errand.until = std::max(him->errand.until, weak.until);
+            for (Heard& heard : him->orders)
+                if (heard.order.id == him->errand.order)
+                    heard.order.expires = std::max(heard.order.expires, weak.until);
+        }
+    if (known)
+        return;
+
+    Facts facts = unit->features;
+    facts["aggression"] = group->aggression;
+    facts["strength"] = weak.strength;
+    facts["confidence"] = weak.confidence;
+    facts["seconds"] = weak.until - now;
+    std::map<std::string, std::vector<Handle>> gave;
+    for (const ReadyAnswer& row : set_.ready)
+        for (const GroupMember& member : group->members)
+        {
+            Man* const him = man_of(member.who);
+            if (!him || !member.believed_alive || him->died_at >= 0 || him->errand.until > now ||
+                him->mind.state(now) == MoraleState::broken || him->seen.riding)
+                continue;
+            const Heard* const heard = current(*him);
+            if (heard && heard->order.intent == kStealthIntent)
+                continue;
+            const auto role = him->duties.find(row.event);
+            std::string next = role != him->duties.end() ? role->second : std::string();
+            // Every duty is tried once at most, so rows that name each other end too.
+            std::set<std::string> tried;
+            while (!next.empty() && tried.insert(next).second)
+            {
+                const auto found = row.duties.find(next);
+                if (found == row.duties.end())
+                    break;
+                const ReadyDuty& duty = found->second;
+                next = duty.otherwise;
+                const bool open =
+                    !duty.answer.empty() && passes(duty.needs, facts) &&
+                    (weak.answers.empty() ||
+                     std::find(weak.answers.begin(), weak.answers.end(), duty.answer) != weak.answers.end());
+                if (!open)
+                    continue;
+                Sending what;
+                if (!duty.purposes.empty())
+                {
+                    const auto use = std::find_if(duty.purposes.begin(), duty.purposes.end(), [&](const auto& one) {
+                        return world.can_use(member.who, one, enemy->threat.position, weak.opponent);
+                    });
+                    if (use == duty.purposes.end())
+                        continue;
+                    what.purpose = *use;
+                }
+                what.errand.why = weak.kind;
+                what.errand.answer = duty.answer;
+                what.errand.fire = duty.fire;
+                what.errand.about = weak.opponent;
+                what.errand.until = weak.until;
+                what.verb = duty.verb;
+                what.place = duty.place;
+                what.fallback = duty.fallback;
+                what.threat = &*enemy;
+                what.prepared = true;
+                what.arrives = duty.arrives;
+                what.variant = unit->run.variant;
+                if (send(*group, *unit, member.who, *him, std::move(what), world, now))
+                {
+                    gave[duty.answer].push_back(member.who);
+                    break;
+                }
+            }
+        }
+    for (const auto& [answer, men] : gave)
+    {
+        Event event = report("squad.exploits", *group, men.front(), now);
+        event.subject = weak.opponent;
+        event.at(enemy->threat.position);
+        event.set("kind", std::string_view(weak.kind)).set("answer", std::string_view(answer));
+        event.set("count", static_cast<double>(men.size())).set("strength", weak.strength);
+        event.set("seconds", weak.until - now);
+        kernel_->publish(std::move(event));
+    }
+}
+
+void Coordinator::recovered(SquadId id, Handle opponent, std::string_view kind, double now)
+{
+    Group* const group = groups_.find(id);
+    if (!group)
+        return;
+    for (const GroupMember& member : group->members)
+        if (Man* const him = man_of(member.who);
+            him && !him->errand.answer.empty() && him->errand.about == opponent &&
+            (kind.empty() || him->errand.why == kind))
+            him->errand.until = std::min(him->errand.until, now);
+    end_errands(*group, now);
+}
+
+void Coordinator::stood_down(Handle who, double now)
+{
+    Man* const him = man_of(who);
+    if (!him || him->died_at >= 0)
+        return;
+    died(who, true, now);
+    him->gave_up = true;
+}
+
+void Coordinator::rearmed(Handle who, double now)
+{
+    Man* const him = man_of(who);
+    Group* const group = him ? groups_.find(him->squad) : nullptr;
+    GroupMember* const member = group ? group->find(who) : nullptr;
+    if (!member || !him->gave_up)
+        return;
+    him->gave_up = false;
+    him->died_at = -1;
+    him->dead_known_at = -1;
+    member->believed_alive = true;
+    kernel_->publish(report("squad.returned", *group, who, now).set("living", static_cast<double>(group->living())));
+}
+
+void Coordinator::witnessed(std::string_view event, int team, const Vec3& where, Handle except, double now)
+{
+    for (const WitnessRow& row : set_.witness)
+    {
+        if (row.event != event)
+            continue;
+        for (auto& [id, unit] : units_)
+        {
+            Group* const group = groups_.find(id);
+            if (!group || group->team != team)
+                continue;
+            for (const GroupMember& member : group->members)
+            {
+                Man* const him = man_of(member.who);
+                if (!him || member.who == except || !member.believed_alive || him->died_at >= 0 ||
+                    static_cast<double>(distance(him->seen.position, where)) > row.radius)
+                    continue;
+                Random& dice = kernel_->stream("squad.morale", member.who);
+                const MoraleContext here = around(*group, unit, *him, now);
+                const double share = 1 / std::max(1.0, group->full_strength);
+                if (row.loss > 0)
+                    mood_changed(*group, unit, member.who, *him,
+                                 him->mind.loss(set_.morale, here, row.loss * share, now, dice), now);
+                if (row.success > 0)
+                    mood_changed(*group, unit, member.who, *him,
+                                 him->mind.success(set_.morale, here, row.success, false, false,
+                                                   MoraleMind::Source::seen, now, dice),
+                                 now);
+            }
+        }
+    }
+}
+
+void Coordinator::riding(Handle who, bool on)
+{
+    if (Man* const him = man_of(who))
+        him->rides = him->seen.riding = on;
+}
+
+void Coordinator::keep_distances(Group& group, Unit& unit, SquadWorld& world, double now)
+{
+    const PlanTemplate* const plan = unit.run.active ? set_.planning.plan(unit.run.plan) : nullptr;
+    if (!plan || unit.state != "combat")
+        return;
+    for (const GroupMember& member : group.members)
+    {
+        Man* const him = man_of(member.who);
+        if (!him || !member.believed_alive || him->died_at >= 0 || him->errand.until > now || him->seen.moving ||
+            now - him->moved_off < set_.tactics.command.order_life)
+            continue;
+        const PlanRole* const role = plan->role(him->role);
+        const Heard* const heard = current(*him);
+        if (!role || !role->keeps_distance || !heard || heard->order.place.empty() || heard->order.act_at > now)
+            continue;
+        const double wanted = own_distance(*him);
+        const EnemyPicture* close = nullptr;
+        double nearest = wanted;
+        for (const EnemyPicture& enemy : unit.enemies)
+            if (const double far = static_cast<double>(distance(enemy.threat.position, him->seen.position));
+                far < nearest)
+            {
+                nearest = far;
+                close = &enemy;
+            }
+        if (!close)
+            continue;
+        him->moved_off = now;
+        Sending what;
+        what.errand.why = "distance";
+        what.errand.fire = him->fire;
+        what.errand.about = close->threat.who;
+        what.errand.until = now + set_.tactics.command.order_life;
+        what.verb = heard->order.verb;
+        what.place = heard->order.place;
+        what.fallback = heard->order.fallback;
+        what.threat = close;
+        what.least = wanted;
+        what.variant = ++him->moves_off;
+        send(group, unit, member.who, *him, std::move(what), world, now);
+    }
+}
+
+void Coordinator::run_assists(Group& group, Unit& unit, SquadWorld& world, double now)
+{
+    const auto person = [&](const Man& him) {
+        Facts facts = him.seen.person;
+        const MoraleState state = him.mind.state(now);
+        facts["health"] = him.seen.health;
+        facts["ammo"] = him.seen.ammo;
+        facts["pinned"] = state == MoraleState::pinned ? 1 : 0;
+        facts["broken"] = state == MoraleState::broken ? 1 : 0;
+        facts["out_of_ammo"] = him.seen.out_of_ammo ? 1 : 0;
+        facts["reloading"] = him.seen.reloading ? 1 : 0;
+        facts["riding"] = him.seen.riding ? 1 : 0;
+        facts["sees"] = him.seen.sees_enemy ? 1 : 0;
+        facts["combat"] = unit.state == "combat" ? 1 : 0;
+        return facts;
+    };
+    for (const AssistRow& row : set_.assist)
+        for (const GroupMember& needy : group.members)
+        {
+            const Man* const mate = man_of(needy.who);
+            if (!mate || mate->died_at >= 0 || !needy.believed_alive || !passes(row.when, person(*mate)))
+                continue;
+            const auto key = std::make_pair(needy.who, row.id);
+            if (const auto had = unit.helped.find(key); had != unit.helped.end() && had->second > now)
+                continue;
+            const EnemyPicture* threat = nullptr;
+            for (const EnemyPicture& enemy : unit.enemies)
+                if (!threat || distance(enemy.threat.position, mate->seen.position) <
+                                   distance(threat->threat.position, mate->seen.position))
+                    threat = &enemy;
+            // Nearest first; whoever cannot get there leaves it to the next.
+            std::vector<std::pair<double, Handle>> helpers;
+            for (const GroupMember& member : group.members)
+            {
+                const Man* const him = man_of(member.who);
+                if (!him || member.who == needy.who || !member.believed_alive || him->died_at >= 0 ||
+                    him->errand.until > now || him->seen.out_of_ammo || him->seen.riding || !him->seen.can_act ||
+                    him->seen.moving)
+                    continue;
+                const MoraleState state = him->mind.state(now);
+                const Heard* const heard = current(*him);
+                const double far = static_cast<double>(distance(him->seen.position, mate->seen.position));
+                if (state == MoraleState::broken || state == MoraleState::pinned ||
+                    (heard && heard->order.intent == kStealthIntent) || (row.range > 0 && far > row.range) ||
+                    !passes(row.helper, person(*him)))
+                    continue;
+                helpers.emplace_back(far, member.who);
+            }
+            std::sort(helpers.begin(), helpers.end());
+            for (const auto& [far, who] : helpers)
+            {
+                Man& him = *man_of(who);
+                const bool shoots = !row.verb.empty() && threat && him.seen.sees_enemy;
+                if (!shoots && row.move_verb.empty())
+                    continue;
+                Sending what;
+                what.errand.why = row.id;
+                what.errand.fire = row.fire;
+                what.errand.about = needy.who;
+                what.errand.until = now + row.seconds;
+                what.seconds = row.seconds;
+                what.threat = threat;
+                what.verb = shoots ? row.verb : row.move_verb;
+                if (!shoots)
+                {
+                    what.place = row.place;
+                    what.around = &mate->seen.position;
+                    what.about_target = true;
+                    what.variant = unit.run.variant;
+                }
+                if (!send(group, unit, who, him, std::move(what), world, now))
+                    continue;
+                unit.helped[key] = him.errand.until + row.again;
+                Event event = report("squad.assist", group, who, now);
+                event.subject = needy.who;
+                event.set("help", std::string_view(row.id)).set("moves", shoots ? 0.0 : 1.0);
+                event.set("seconds", him.errand.until - now);
+                kernel_->publish(std::move(event));
+                break;
+            }
+        }
+}
+
+void Coordinator::watch_reloads(const Group& group, const Unit& unit, double now)
+{
+    for (const GroupMember& member : group.members)
+    {
+        Man* const him = man_of(member.who);
+        if (!him || !member.believed_alive || him->died_at >= 0)
+            continue;
+        const bool began = him->seen.reloading && !him->was_reloading;
+        him->was_reloading = him->seen.reloading;
+        if (!began || unit.state != "combat")
+            continue;
+        const Man* cover = nullptr;
+        Handle who = kNoHandle;
+        for (const GroupMember& mate : group.members)
+        {
+            const Man* const man = man_of(mate.who);
+            if (!man || mate.who == member.who || !mate.believed_alive || man->died_at >= 0 ||
+                !man->seen.sees_enemy || man->seen.reloading || man->seen.out_of_ammo || !man->seen.can_act)
+                continue;
+            if (!cover || distance(man->seen.position, him->seen.position) <
+                              distance(cover->seen.position, him->seen.position))
+            {
+                cover = man;
+                who = mate.who;
+            }
+        }
+        if (!cover)
+            continue;
+        Event event = report("squad.gap_covered", group, who, now);
+        event.subject = member.who;
+        kernel_->publish(std::move(event));
+    }
 }
 } // namespace npci

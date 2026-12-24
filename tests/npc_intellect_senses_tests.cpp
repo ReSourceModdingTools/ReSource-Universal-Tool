@@ -85,6 +85,10 @@ void notice_tests()
     worse.vigilance = Vigilance::idle;
     check(notice_time(settings.notice, worse) > notice_time(settings.notice, best),
           "senses: far, dark and idle take longer");
+    worse = best;
+    worse.disoriented = 1;
+    check(notice_time(settings.notice, worse) > notice_time(settings.notice, best),
+          "senses: a disoriented soldier takes longer");
     Look hidden = best;
     hidden.exposed = 0;
     check(!can_notice(settings, hidden), "senses: somebody nobody can see a part of is never noticed");

@@ -6,6 +6,8 @@
   "vms.changes": "now, or next_tick for a VM that does not run on the server's thread.",
   "tasks": "Jobs the plugin gives to functions the game's scripts already have, the best first. The first function the loaded scripts have is used. List only functions that do not wait. from is source, subject, squad, position or the name of a number or text of the event; a vector X reads the numbers X_x, X_y, X_z.",
   "tasks.backup": "The script mod ResourceNpcIntellect, which comes with the plugin, has these 2 functions. They answer at once with the seconds until help lands, 0 when nobody comes. After who, team and place come the numbers of the drop: for machines first their AI settings, then how many come, the nearest and farthest landing from the place in units (keep the farthest below backup.arrive_radius of team.json, or they count as late), how many landing spots are tried, and the seconds the pod stays. Without the mod only a free squad can help.",
+  "tasks.soldier": "The same script mod, file sv_npc_intellect_soldier.gnut. soldier.watch_hits makes every hit of a soldier an event of the kind named here (actuation.json script_jobs.hit_event must name the same). soldier.stand_down and soldier.synced_melee take the number on. soldier.ride: after who, the line and where he leaves it come the event that tells the end, the speed in units per second, how far his feet hang below the line, and the clips of his model for getting on, sliding and landing; a model without the slide clip does not ride. backup.dropship: after who, team and place come the numbers count and seconds of the event. backup.walk_in: the last value is how fast they come, in units per second. soldier.hold_death: the event that tells of the deadly hit (actuation.json script_jobs.death_event must name the same) and the seconds after which another one kills. soldier.hold_kill: the clip events that kill. soldier.hackable: the classes the game has a hack for.",
+  "tasks.remains": "The same script mod, file sv_npc_intellect_remains.gnut. remains.keep_bodies: on, the event that tells of a body (remains.json body_event must name the same) and the clip events a body does not follow.",
   "tasks.deploy": "The same script mod. deploy.drone answers with the drone a soldier sent out, or null. After who come its AI settings, how far ahead of him the height above is measured, the height from which the open animations are used and the one below which he cannot do it, the animations of soldier and drone for open and for low places, the seconds until the drone is solid, and the least and most seconds it outlives him. deploy.tick answers with the weapon entity he throws; after who come the weapon and the offhand slot it is kept in. How often: deploys in npc-tactics.json."
  },
  "enabled": true,
@@ -57,11 +59,11 @@
      { "type": "entity", "from": "source", "optional": true },
      { "type": "int", "from": "team" },
      { "type": "vector", "from": "position" },
-     { "type": "int", "value": 4 },
-     { "type": "float", "value": 150 },
-     { "type": "float", "value": 550 },
-     { "type": "int", "value": 24 },
-     { "type": "float", "value": 20 }
+     { "type": "int", "from": "count" },
+     { "type": "float", "from": "nearest" },
+     { "type": "float", "from": "farthest" },
+     { "type": "int", "from": "tries" },
+     { "type": "float", "from": "stay_s" }
     ]
    }
   ],
@@ -74,11 +76,11 @@
      { "type": "int", "from": "team" },
      { "type": "vector", "from": "position" },
      { "type": "string", "value": "npc_spectre" },
-     { "type": "int", "value": 2 },
-     { "type": "float", "value": 150 },
-     { "type": "float", "value": 550 },
-     { "type": "int", "value": 24 },
-     { "type": "float", "value": 20 }
+     { "type": "int", "from": "count" },
+     { "type": "float", "from": "nearest" },
+     { "type": "float", "from": "farthest" },
+     { "type": "int", "from": "tries" },
+     { "type": "float", "from": "stay_s" }
     ]
    }
   ],
@@ -99,6 +101,165 @@
      { "type": "float", "value": 3 },
      { "type": "float", "value": 2 },
      { "type": "float", "value": 10 }
+    ]
+   }
+  ],
+  "soldier.watch_hits": [
+   {
+    "function": "NpcIntellect_WatchHits",
+    "signature": "bool functionref( entity, string )",
+    "args": [
+     { "type": "entity", "from": "source" },
+     { "type": "string", "value": "script.soldier_hit" }
+    ]
+   }
+  ],
+  "soldier.stand_down": [
+   {
+    "function": "NpcIntellect_StandDown",
+    "signature": "bool functionref( entity, int )",
+    "args": [
+     { "type": "entity", "from": "source" },
+     { "type": "int", "from": "on" }
+    ]
+   }
+  ],
+  "soldier.synced_melee": [
+   {
+    "function": "NpcIntellect_SyncedMelee",
+    "signature": "bool functionref( entity, int )",
+    "args": [
+     { "type": "entity", "from": "source" },
+     { "type": "int", "from": "on" }
+    ]
+   }
+  ],
+  "soldier.ride": [
+   {
+    "function": "NpcIntellect_RideLine",
+    "signature": "bool functionref( entity, entity, vector, string, float, float, string, string, string )",
+    "args": [
+     { "type": "entity", "from": "source" },
+     { "type": "entity", "from": "subject" },
+     { "type": "vector", "from": "position" },
+     { "type": "string", "value": "script.soldier_ride_ended" },
+     { "type": "float", "value": 600 },
+     { "type": "float", "value": 80 },
+     { "type": "string", "value": "pt_zipline_ready2slide" },
+     { "type": "string", "value": "pt_zipline_slide_idle" },
+     { "type": "string", "value": "pt_zipline_land" }
+    ]
+   }
+  ],
+  "soldier.hold_death": [
+   {
+    "function": "NpcIntellect_HoldDeath",
+    "signature": "bool functionref( entity, int, string, float )",
+    "args": [
+     { "type": "entity", "from": "source" },
+     { "type": "int", "from": "on" },
+     { "type": "string", "value": "script.soldier_dying" },
+     { "type": "float", "value": 1.0 }
+    ]
+   }
+  ],
+  "soldier.let_die": [
+   {
+    "function": "NpcIntellect_LetDie",
+    "signature": "bool functionref( entity )",
+    "args": [
+     { "type": "entity", "from": "source" }
+    ]
+   }
+  ],
+  "soldier.hold_kill": [
+   {
+    "function": "NpcIntellect_HoldKill",
+    "signature": "bool functionref( entity, int, string )",
+    "args": [
+     { "type": "entity", "from": "source" },
+     { "type": "int", "from": "on" },
+     { "type": "string", "value": "kill gib" }
+    ]
+   }
+  ],
+  "soldier.hackable": [
+   {
+    "function": "NpcIntellect_SetHackable",
+    "signature": "bool functionref( entity, int, string )",
+    "args": [
+     { "type": "entity", "from": "source" },
+     { "type": "int", "from": "on" },
+     { "type": "string", "value": "npc_spectre npc_super_spectre npc_drone npc_gunship" }
+    ]
+   }
+  ],
+  "remains.keep_bodies": [
+   {
+    "function": "NpcIntellect_KeepBodies",
+    "signature": "bool functionref( int, string, string )",
+    "args": [
+     { "type": "int", "from": "on" },
+     { "type": "string", "value": "script.body_left" },
+     { "type": "string", "value": "kill gib" }
+    ]
+   }
+  ],
+  "remains.pose_body": [
+   {
+    "function": "NpcIntellect_PoseBody",
+    "signature": "bool functionref( entity, string, vector, float, float )",
+    "args": [
+     { "type": "entity", "from": "source" },
+     { "type": "string", "from": "clip" },
+     { "type": "vector", "from": "position" },
+     { "type": "float", "from": "yaw" },
+     { "type": "float", "from": "until" }
+    ]
+   }
+  ],
+  "remains.remove_body": [
+   {
+    "function": "NpcIntellect_RemoveBody",
+    "signature": "bool functionref( entity )",
+    "args": [
+     { "type": "entity", "from": "source" }
+    ]
+   }
+  ],
+  "remains.convar": [
+   {
+    "function": "NpcIntellect_SetConVar",
+    "signature": "bool functionref( string, string )",
+    "args": [
+     { "type": "string", "from": "name" },
+     { "type": "string", "from": "value" }
+    ]
+   }
+  ],
+  "backup.dropship": [
+   {
+    "function": "NpcIntellect_BringByDropship",
+    "signature": "float functionref( entity, int, vector, int, float )",
+    "args": [
+     { "type": "entity", "from": "source", "optional": true },
+     { "type": "int", "from": "team" },
+     { "type": "vector", "from": "position" },
+     { "type": "int", "from": "count" },
+     { "type": "float", "from": "seconds" }
+    ]
+   }
+  ],
+  "backup.walk_in": [
+   {
+    "function": "NpcIntellect_WalkIn",
+    "signature": "float functionref( entity, int, vector, int, float )",
+    "args": [
+     { "type": "entity", "from": "source", "optional": true },
+     { "type": "int", "from": "team" },
+     { "type": "vector", "from": "position" },
+     { "type": "int", "from": "count" },
+     { "type": "float", "value": 200 }
     ]
    }
   ],
@@ -142,6 +303,95 @@
      { "type": "int", "from": "team" },
      { "type": "vector", "from": "position" },
      { "type": "vector", "from": "angles" }
+    ]
+   }
+  ],
+  "ordnance.weapon": [
+   {
+    "function": "NpcIntellect_OrdnanceWeapon",
+    "signature": "entity functionref( entity, string, int )",
+    "args": [
+     { "type": "entity", "from": "source" },
+     { "type": "string", "from": "weapon" },
+     { "type": "int", "value": 1 }
+    ]
+   }
+  ],
+  "ordnance.scan": [
+   {
+    "function": "NpcIntellect_Scan",
+    "signature": "bool functionref( entity, float, float, float, string, string )",
+    "args": [
+     { "type": "entity", "from": "source" },
+     { "type": "float", "from": "radius" },
+     { "type": "float", "from": "seconds" },
+     { "type": "float", "value": 1.0 },
+     { "type": "string", "value": "Pilot_PulseBlade_Activated_3P" },
+     { "type": "string", "value": "Pilot_PulseBlade_Sonar_Pulse_3P" }
+    ]
+   }
+  ],
+  "outfit.model": [
+   {
+    "function": "NpcIntellect_WearModel",
+    "signature": "bool functionref( entity, string, string )",
+    "args": [
+     { "type": "entity", "from": "source" },
+     { "type": "string", "from": "from" },
+     { "type": "string", "from": "to" }
+    ]
+   }
+  ],
+  "outfit.bodygroup": [
+   {
+    "function": "NpcIntellect_WearBodygroup",
+    "signature": "bool functionref( entity, string, float )",
+    "args": [
+     { "type": "entity", "from": "source" },
+     { "type": "string", "from": "group" },
+     { "type": "float", "from": "choice" }
+    ]
+   }
+  ],
+  "outfit.skin": [
+   {
+    "function": "NpcIntellect_WearSkin",
+    "signature": "bool functionref( entity, int )",
+    "args": [
+     { "type": "entity", "from": "source" },
+     { "type": "int", "from": "skin" }
+    ]
+   }
+  ],
+  "outfit.top_health": [
+   {
+    "function": "NpcIntellect_SetTopHealth",
+    "signature": "bool functionref( entity, int )",
+    "args": [
+     { "type": "entity", "from": "source" },
+     { "type": "int", "from": "health" }
+    ]
+   }
+  ],
+  "stealth.offer": [
+   {
+    "function": "NpcIntellect_OfferExecution",
+    "signature": "string functionref( entity, entity, string, string )",
+    "args": [
+     { "type": "entity", "from": "source" },
+     { "type": "entity", "from": "subject" },
+     { "type": "string", "from": "prompt" },
+     { "type": "string", "from": "pairs" }
+    ]
+   }
+  ],
+  "stealth.withdraw": [
+   {
+    "function": "NpcIntellect_WithdrawExecution",
+    "signature": "bool functionref( entity, entity )",
+    "args": [
+     { "type": "entity", "from": "source" },
+     { "type": "entity", "from": "subject" }
     ]
    }
   ]

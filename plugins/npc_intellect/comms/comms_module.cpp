@@ -6,6 +6,7 @@
 #include "../core/engine_class.hpp"
 #include "../core/module.hpp"
 #include "../knowledge/knowledge_api.hpp"
+#include "../outfit/outfit_api.hpp"
 #include "../plugin.hpp"
 #include "../script_bridge/script_bridge_api.hpp"
 #include "../squad/squad_api.hpp"
@@ -22,6 +23,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <cstdlib>
+#include <iterator>
 #include <limits>
 #include <map>
 #include <memory>
@@ -37,6 +39,9 @@ namespace
 {
 constexpr char kSettingsFile[] = "comms.json";
 constexpr double kRadians = 0.017453292519943295;
+// What another module tells of a man who gives up, and of one who fights again.
+constexpr char kSurrendered[] = "soldier.surrendered";
+constexpr char kRearmed[] = "soldier.rearmed";
 
 using EmitOnEntityFn = float (*)(void*, const char*);
 using EmitToPlayerFn = float (*)(void*, void*, const char*);
@@ -147,6 +152,14 @@ class CommsModule final : public Module, public CommsApi, public BusWorld
     {
         return bus_->taps.stop(player, squad, "it was stopped", now());
     }
+    bool radio_works(SquadId squad) const override
+    {
+        return bus_->taps.radio_works(squad, now());
+    }
+    bool jam(const Vec3& place, float radius, double seconds, Handle by) override
+    {
+        return jam_around(place, radius, seconds, by, world_.jam_resist);
+    }
 
     // BusWorld
     bool alive(Handle who) const override;
@@ -212,11 +225,19 @@ class CommsModule final : public Module, public CommsApi, public BusWorld
     std::vector<Player> find_players() const;
     SquadId squad_of_carrier(Handle carrier) const;
     TapSight sight_of(const TapView& tap) const;
-    bool start_wanted_tap(const TapRequest& request, std::string& why);
+    bool start_wanted_tap(const TapRequest& request, std::string& why, bool may_fail = false);
     void refresh(SquadId squad);
     void use_buttons(double now);
     void watch_soldiers(double now);
     void watch_scene(double now);
+    void watch_banter(double now);
+    std::vector<SceneMan> squad_men() const;
+    void arms_event(const Event& event);
+    void jam_by(const Event& event);
+    // How well somebody withstands it, 0 not at all to 1 completely. Without outfits nobody does.
+    double resistance(Handle who, const std::string& trait) const;
+    bool jam_around(const Vec3& place, float radius, double seconds, Handle by, const std::string& resist);
+    void hold_buttons(double now);
     static Handle talked_of(const Event& what);
     void subject_facts(Event& what, Handle about) const;
     void cut_radios(double now);
@@ -256,7 +277,16 @@ class CommsModule final : public Module, public CommsApi, public BusWorld
     std::uint32_t slots_ = 0;         // of the game's entity list
     std::uint32_t scene_slot_ = 0;    // the next one to look at
     double scene_at_ = -1;
+    BanterCore banter_;
+    double banter_at_ = -1; // the next look
     std::map<Handle, std::int64_t> held_buttons_;
+    // A tap somebody withstands: it starts when the player held the button long enough.
+    struct Holding
+    {
+        TapRequest request;
+        double until = 0;
+    };
+    std::map<Handle, Holding> holding_;
     std::map<Handle, Soldier> soldiers_;
     std::map<Handle, Playing> playing_;
     std::set<Handle> given_; // radios this module gave to leaders. A script may take 1 away again
@@ -484,6 +514,10 @@ void CommsModule::watch_kinds(bool on)
         watched_.push_back(row.event);
     for (const TapKind& kind : bus_->taps.settings().kinds)
         watched_.insert(watched_.end(), kind.by_events.begin(), kind.by_events.end());
+    for (const JamRow& row : world_.jams)
+        watched_.push_back(row.event);
+    watched_.insert(watched_.end(), {kSurrendered, kRearmed, "backup.call_started", "backup.call_cut",
+                                     "backup.granted", "backup.refused"});
     for (const std::string& kind : watched_)
         kernel.watch(kind);
 }
@@ -505,7 +539,10 @@ void CommsModule::level_start(Host&)
     things_.clear();
     scene_slot_ = 0;
     scene_at_ = -1;
+    banter_.clear();
+    banter_at_ = -1;
     held_buttons_.clear();
+    holding_.clear();
     soldiers_.clear();
     playing_.clear();
     given_.clear();
@@ -568,7 +605,10 @@ std::vector<Handle> CommsModule::members(SquadId squad) const
     std::vector<Handle> out;
     if (const SquadService* const squads = service_of<SquadService>(*host_, "squad"); squads && squad != kNoSquad)
         out = squads->members(squad);
-    out.erase(std::remove_if(out.begin(), out.end(), [this](Handle who) { return !alive(who); }), out.end());
+    // Whoever laid down his arms is no longer one of them.
+    out.erase(std::remove_if(out.begin(), out.end(),
+                             [this](Handle who) { return !alive(who) || bus_->taps.off_net(who); }),
+              out.end());
     return out;
 }
 
@@ -581,7 +621,7 @@ SquadId CommsModule::squad_of(Handle who) const
 Handle CommsModule::speaker(SpeakerRule rule, const Event& event) const
 {
     const SquadService* const squads = service_of<SquadService>(*host_, "squad");
-    const SquadId squad = event.squad != kNoSquad ? event.squad : squad_of(event.source);
+    SquadId squad = event.squad != kNoSquad ? event.squad : squad_of(event.source);
     if (rule == SpeakerRule::subject)
         return event.subject;
     if (rule == SpeakerRule::source_only)
@@ -591,13 +631,17 @@ Handle CommsModule::speaker(SpeakerRule rule, const Event& event) const
     // An event of a whole squad has no source: its leader speaks for it.
     if (rule != SpeakerRule::witness)
         return squads && squad != kNoSquad ? squads->leader(squad) : kNoHandle;
+    const Handle about = event.subject != kNoHandle ? event.subject : event.source;
+    // Who was one of them a moment ago may have left the squad with what he did.
+    if (const auto his = soldiers_.find(about); event.squad == kNoSquad && his != soldiers_.end())
+        squad = his->second.squad;
     Vec3 where = event.position;
-    if (!event.has_position && !place_of(event.subject, where))
+    if (!event.has_position && !place_of(about, where))
         return kNoHandle;
     Handle nearest = kNoHandle;
     float best = std::numeric_limits<float>::max();
     for (const Handle who : members(squad))
-        if (Vec3 here; who != event.subject && place_of(who, here) && distance(here, where) < best)
+        if (Vec3 here; who != about && place_of(who, here) && distance(here, where) < best)
         {
             best = distance(here, where);
             nearest = who;
@@ -880,6 +924,15 @@ TapSight CommsModule::sight_of(const TapView& tap) const
     else if (carrier)
         out.enemies = read<int>(carrier, at_.team) != team;
     const TapKind* const kind = bus_->taps.kind(tap.kind);
+    if (kind)
+    {
+        out.resistance = resistance(tap.carrier, kind->resist);
+        // Who takes the radio from a whole squad has to beat the best of its carriers.
+        if (kind->cuts == RadioCut::running && kind->cuts_squad && !kind->resist.empty())
+            for (const auto& [who, squad] : bus_->taps.carriers())
+                if (squad == tap.squad)
+                    out.resistance = std::max(out.resistance, resistance(who, kind->resist));
+    }
     Vec3 where;
     if (kind && kind->carrier == TapCarrier::dead)
     {
@@ -906,14 +959,23 @@ TapSight CommsModule::sight_of(const TapView& tap) const
     return out;
 }
 
-bool CommsModule::start_wanted_tap(const TapRequest& request, std::string& why)
+bool CommsModule::start_wanted_tap(const TapRequest& request, std::string& why, bool may_fail)
 {
     TapView view;
     view.kind = request.kind;
     view.player = request.player;
     view.squad = request.squad;
     view.carrier = request.carrier;
-    why = bus_->taps.start(request, sight_of(view), now(), host_->kernel().stream("comms.tap", request.player));
+    const TapSight sight = sight_of(view);
+    const TapKind* const kind = bus_->taps.kind(request.kind);
+    // Nobody can hold on longer at an event, so it fails as often as its carrier withstands it.
+    if (may_fail && kind && !Taps::shortened(*kind) && sight.resistance > 0 &&
+        host_->kernel().stream("comms.resist", request.player).chance(sight.resistance))
+    {
+        why = "he withstood it";
+        return false;
+    }
+    why = bus_->taps.start(request, sight, now(), host_->kernel().stream("comms.tap", request.player));
     return why.empty();
 }
 
@@ -934,6 +996,8 @@ void CommsModule::refresh(SquadId squad)
     const Handle leader = squads->leader(squad);
     for (const Handle who : squads->members(squad))
     {
+        if (bus_->taps.off_net(who))
+            continue;
         enlist(who, squad, who == leader);
         if (who != leader && given_.erase(who) > 0)
             set_radio_carrier(who, squad, false);
@@ -964,10 +1028,70 @@ void CommsModule::squad_event(const Event& event)
         refresh(from);
 }
 
+// Who surrenders is off the net before anybody speaks of it. His radio counts as lost, like that of a fallen man.
+void CommsModule::arms_event(const Event& event)
+{
+    if (event.kind == kSurrendered)
+    {
+        Vec3 where = event.position;
+        if (!event.has_position)
+            place_of(event.source, where);
+        given_.erase(event.source);
+        bus_->leave_net(event.source, where, now());
+        return;
+    }
+    bus_->join_net(event.source);
+    // The radio he picked up is the one a leader is given, so nobody hands him another.
+    if (bus_->taps.carrier(event.source))
+        given_.insert(event.source);
+    refresh(event.squad != kNoSquad ? event.squad : squad_of(event.source));
+}
+
+double CommsModule::resistance(Handle who, const std::string& trait) const
+{
+    const Outfits* const outfits = trait.empty() ? nullptr : service_of<Outfits>(*host_, "outfit");
+    return outfits && who != kNoHandle ? std::clamp(outfits->trait(who, trait, 0), 0.0, 1.0) : 0;
+}
+
+bool CommsModule::jam_around(const Vec3& place, float radius, double seconds, Handle by, const std::string& resist)
+{
+    std::vector<Jammed> inside;
+    for (const auto& [who, squad] : bus_->taps.carriers())
+        if (Vec3 here; place_of(who, here))
+            if (const double left = 1 - resistance(who, resist); left > 0 && distance(here, place) <= radius * left)
+                inside.push_back({who, seconds * left});
+    return bus_->taps.jam(inside, by, now());
+}
+
+void CommsModule::jam_by(const Event& event)
+{
+    const auto who = [&event](JamRow::Who word) {
+        return word == JamRow::Who::source ? event.source : word == JamRow::Who::subject ? event.subject : kNoHandle;
+    };
+    for (const JamRow& row : world_.jams)
+    {
+        if (!kind_matches(event.kind, row.event) || !holds(row.when, event))
+            continue;
+        const double seconds = row.seconds_from.empty() ? row.seconds : event.number(row.seconds_from, row.seconds);
+        const std::string& resist = row.resist ? *row.resist : world_.jam_resist;
+        const Handle at = who(row.at), by = who(row.by);
+        Vec3 place = event.position;
+        if (row.at_position ? !event.has_position : !place_of(at, place))
+            continue;
+        if (!row.at_position && row.radius <= 0)
+            bus_->taps.jam(std::vector<Jammed>{{at, seconds * (1 - resistance(at, resist))}}, by, now());
+        else
+            jam_around(place, static_cast<float>(row.radius), seconds, by, resist);
+    }
+}
+
 void CommsModule::event(Host& host, const Event& event)
 {
     if (!configured_)
         return;
+    if (event.kind == kSurrendered || event.kind == kRearmed)
+        arms_event(event);
+    jam_by(event);
     if (kind_matches(event.kind, "squad."))
         squad_event(event);
     Event heard = event;
@@ -978,6 +1102,14 @@ void CommsModule::event(Host& host, const Event& event)
         if (event.subject != kNoHandle)
             ++lost;
         GivenFacts::fill_number(heard, "losses", static_cast<double>(lost));
+    }
+    if (kind_matches(event.kind, "backup.") && event.squad != kNoSquad)
+    {
+        // Whether the net still carries it is what a cut call is spoken of by, whatever cut it.
+        GivenFacts::fill_number(heard, "radio_works", radio_works(event.squad) ? 1.0 : 0.0);
+        if (event.kind == "backup.call_cut")
+            bus_->break_off(*this, event.source, "backup.call", now());
+        bus_->taps.follow_call(event, now());
     }
     bus_->hear(*this, heard, now());
 
@@ -991,7 +1123,7 @@ void CommsModule::event(Host& host, const Event& event)
         request.carrier = event.subject;
         request.squad = event.squad != kNoSquad ? event.squad : squad_of_carrier(event.subject);
         std::string why;
-        if (start_wanted_tap(request, why))
+        if (start_wanted_tap(request, why, true))
             continue;
         Event refused;
         refused.kind = "tap.refused";
@@ -1007,6 +1139,7 @@ void CommsModule::use_buttons(double now_time)
 {
     if (!buttons_ || !bus_->taps.settings().enabled)
         return;
+    hold_buttons(now_time);
     for (const Player& player : players_)
     {
         const std::int64_t held = read<int>(player.entity, buttons_->at);
@@ -1014,6 +1147,9 @@ void CommsModule::use_buttons(double now_time)
         const bool pressed = (held & use_button_) != 0 && (before & use_button_) == 0;
         before = held;
         if (!pressed || !player.alive)
+            continue;
+        // Who listens in on a call for backup may answer it instead of the one it is meant for.
+        if (bus_->taps.deny(player.who, now_time))
             continue;
         // Of everything he could mean he means the nearest.
         TapRequest best;
@@ -1050,8 +1186,37 @@ void CommsModule::use_buttons(double now_time)
                 for (const FallenRadio& radio : bus_->taps.fallen())
                     consider(kind, radio.body, radio.squad);
         }
-        if (!best.kind.empty())
+        if (best.kind.empty())
+            continue;
+        if (const double longer = Taps::hold_seconds(*bus_->taps.kind(best.kind), best_sight.resistance); longer > 0)
+            holding_[player.who] = {best, now_time + longer};
+        else
             bus_->taps.start(best, best_sight, now_time, host_->kernel().stream("comms.tap", player.who));
+    }
+}
+
+void CommsModule::hold_buttons(double now_time)
+{
+    for (auto at = holding_.begin(); at != holding_.end();)
+    {
+        const auto& [who, holding] = *at;
+        const auto player = std::find_if(players_.begin(), players_.end(),
+                                         [who = who](const Player& row) { return row.who == who; });
+        TapView view;
+        view.kind = holding.request.kind;
+        view.player = who;
+        view.squad = holding.request.squad;
+        view.carrier = holding.request.carrier;
+        // He let go, went away or looks elsewhere.
+        bool over = player == players_.end() || !player->alive ||
+                    (read<int>(player->entity, buttons_->at) & use_button_) == 0 ||
+                    !bus_->taps.refusal(holding.request, sight_of(view)).empty();
+        if (std::string why; !over && now_time >= holding.until)
+        {
+            start_wanted_tap(holding.request, why);
+            over = true;
+        }
+        at = over ? holding_.erase(at) : std::next(at);
     }
 }
 
@@ -1144,20 +1309,7 @@ void CommsModule::watch_scene(double now_time)
     if (scene_slot_ < slots_)
         return;
     scene_slot_ = 0;
-    std::vector<SceneMan> men;
-    for (const auto& [who, soldier] : soldiers_)
-    {
-        const void* const entity = living(who);
-        if (!entity)
-            continue;
-        SceneMan man;
-        man.who = who;
-        man.squad = squad_of(who);
-        man.team = read<int>(entity, at_.team);
-        man.position = read<Vec3>(entity, at_.origin);
-        man.shield = shield_ ? read<int>(entity, shield_->at) : 0;
-        men.push_back(man);
-    }
+    const std::vector<SceneMan> men = squad_men();
     scene_.settings = world_.scene;
     WorldApi* const ground = service_of<WorldApi>(*host_, "world");
     const Actuation* const bodies = service_of<Actuation>(*host_, "actuation");
@@ -1172,6 +1324,69 @@ void CommsModule::watch_scene(double now_time)
         host_->kernel().publish(std::move(event));
 }
 
+std::vector<SceneMan> CommsModule::squad_men() const
+{
+    std::vector<SceneMan> men;
+    for (const auto& [who, soldier] : soldiers_)
+    {
+        const void* const entity = living(who);
+        if (!entity || bus_->taps.off_net(who))
+            continue;
+        SceneMan man;
+        man.who = who;
+        man.squad = squad_of(who);
+        man.team = read<int>(entity, at_.team);
+        man.position = read<Vec3>(entity, at_.origin);
+        man.shield = shield_ ? read<int>(entity, shield_->at) : 0;
+        men.push_back(man);
+    }
+    return men;
+}
+
+// Soldiers who suspect nothing talk to each other. The first suspicion ends it.
+void CommsModule::watch_banter(double now_time)
+{
+    const Knowledge* const knowledge = service_of<Knowledge>(*host_, "knowledge");
+    const SquadService* const squads = service_of<SquadService>(*host_, "squad");
+    if (!(world_.banter.look > 0) || !knowledge || !squads || (banter_at_ >= 0 && now_time < banter_at_))
+        return;
+    banter_at_ = now_time + world_.banter.look;
+    std::vector<SceneMan> men = squad_men();
+    std::map<SquadId, bool> calm;
+    for (SceneMan& man : men)
+    {
+        const auto [row, fresh] = calm.emplace(man.squad, false);
+        if (fresh && man.squad != kNoSquad)
+        {
+            SquadService::Condition state;
+            row->second = knowledge->alert_of_squad(man.squad).level == AlertLevel::relaxed &&
+                          squads->condition(man.squad, state) && !state.in_combat;
+        }
+        man.relaxed = row->second && knowledge->alert_of_member(man.who).level == AlertLevel::relaxed;
+        man.radio = bus_->taps.carrier(man.who) && !bus_->taps.silent(man.who);
+        // Somebody without a voice neither begins nor answers.
+        if (mute(man.who))
+            man.squad = kNoSquad;
+        else if (MemberView view; squads->member(man.who, view))
+        {
+            Event about;
+            about.set("leader", view.leader ? 1.0 : 0.0).set("role", std::string_view(view.role));
+            about.set("has_radio", man.radio ? 1.0 : 0.0);
+            man.starts = holds(world_.banter.starts, about);
+        }
+    }
+    banter_.settings = world_.banter;
+    std::vector<Event> lines = banter_.look(men, now_time, [this](SquadId squad) -> Random& {
+        return host_->kernel().stream("comms.banter", squad);
+    });
+    for (const SquadId squad : banter_.take_ended())
+        for (const CommView& row : bus_->messages())
+            if (!row.said && row.squad == squad && kind_matches(row.kind, "banter."))
+                bus_->cancel(row.id);
+    for (Event& line : lines)
+        host_->kernel().publish(std::move(line));
+}
+
 void CommsModule::tick(Host& host, double now_time)
 {
     if (!configured_)
@@ -1179,6 +1394,7 @@ void CommsModule::tick(Host& host, double now_time)
     players_ = find_players();
     watch_soldiers(now_time);
     watch_scene(now_time);
+    watch_banter(now_time);
     // Once per catalog and level, when somebody plays: by then the game knows its sounds. A line without a sound
     // in this game is never chosen, so this number says how much of the catalog can be heard.
     if (!sounds_counted_ && !players_.empty() && !catalog_events_.empty())

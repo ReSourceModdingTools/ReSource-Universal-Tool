@@ -56,6 +56,13 @@ constexpr Factory kFactories[] = {
     {"debug", debug_module},
     {"member", member_module},
     {"patrol", patrol_module},
+    {"remains", remains_module},
+    {"ordnance", ordnance_module},
+    {"outfit", outfit_module},
+    {"medic", medic_module},
+    {"repertoire", repertoire_module},
+    {"idle", idle_module},
+    {"stealth", stealth_module},
 };
 
 struct Entry

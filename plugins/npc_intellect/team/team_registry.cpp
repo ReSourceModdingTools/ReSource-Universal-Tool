@@ -41,6 +41,11 @@ Value request_value(const BackupRequest& item)
     out.set("provider", Value::ent(item.provider)).set("provider_squad", Value::num(item.provider_squad));
     if (item.has_entry)
         out.set("entry", Value::vec(item.entry));
+    if (!item.entry_by.empty())
+        out.set("entry_by", Value::str(item.entry_by));
+    if (item.count > 0)
+        out.set("count", Value::num(item.count));
+    out.set("ends", Value::num(item.ends)).set("authority", Value::str(item.authority));
     out.set("due", Value::num(item.due));
     return out;
 }
@@ -213,7 +218,9 @@ void register_team(Registry& registry, TeamCore& core, Problems* problems)
                                           args.number_or("until", 0));
                         return true;
                     });
-    entries.command("request_backup", "A squad asks for help on the radio. Returns the number of the request.",
+    entries.command("request_backup",
+                    "Somebody of a squad begins to ask for help on the radio. Returns the number of the request. The "
+                    "call takes its time and can be cut or refused, see the events backup.call_started and later.",
                     {S::needs("squad", Kind::number), S::needs("type", Kind::text), S::takes("caller", Kind::entity),
                      S::takes("position", Kind::vector)},
                     Kind::number, [&core](const Value& args, Value& out, std::string& error) {
@@ -225,6 +232,15 @@ void register_team(Registry& registry, TeamCore& core, Problems* problems)
                                                             args.text_or("type", {}), where, error);
                         out = Value::num(made);
                         return made != 0;
+                    });
+    entries.command("cut_call",
+                    "Ends a call for help before it is over. Nothing comes of it, but another man may retry.",
+                    {S::needs("request", Kind::number), S::takes("reason", Kind::text)}, Kind::none,
+                    [&core](const Value& args, Value&, std::string& error) {
+                        if (core.cut_call(request_number(args), args.text_or("reason", "script")))
+                            return true;
+                        error = "nobody is calling under that number";
+                        return false;
                     });
     entries.command("commit_backup",
                     "Promises help. Call it only when the help really is on its way: the squad is told so.",
@@ -252,7 +268,8 @@ void register_team(Registry& registry, TeamCore& core, Problems* problems)
                     {S::needs("request", Kind::number), S::takes("reason", Kind::text)}, Kind::none,
                     [&core](const Value& args, Value&, std::string& error) {
                         const BackupRequest* const item = core.request(request_number(args));
-                        if (!item || (item->state != BackupState::asked && item->state != BackupState::committed))
+                        if (!item || (item->state != BackupState::calling && item->state != BackupState::asked &&
+                                      item->state != BackupState::committed))
                         {
                             error = "no open request has that number";
                             return false;
@@ -271,7 +288,15 @@ void register_team(Registry& registry, TeamCore& core, Problems* problems)
                     });
 
     const std::vector<Param> backup = {S::needs("request", Kind::number), S::needs("type", Kind::text)};
-    entries.event("backup.request", "A squad asks for help.", backup);
+    entries.event("backup.call_started", "The source begins to ask for help on the radio.",
+                  {S::needs("id", Kind::number), S::needs("seconds", Kind::number), S::needs("type", Kind::text)});
+    entries.event("backup.call_cut", "The call of the source was ended before it was over, so nothing comes.",
+                  {S::needs("id", Kind::number), S::needs("why", Kind::text), S::needs("type", Kind::text)});
+    entries.event("backup.refused", "The call was made to its end, and the answer is no.", backup);
+    entries.event("backup.granted", "Help is on its way. The position is where it comes in.",
+                  {S::needs("id", Kind::number), S::needs("seconds", Kind::number), S::needs("type", Kind::text),
+                   S::takes("count", Kind::number), S::takes("entry", Kind::text)});
+    entries.event("backup.request", "The call was made. Whoever can come may promise it now.", backup);
     entries.event("backup.committed", "Somebody who really comes says so.",
                   {S::needs("request", Kind::number), S::needs("type", Kind::text), S::takes("eta", Kind::number)});
     entries.event("backup.arriving", "The help is about to be there.", backup);

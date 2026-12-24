@@ -25,10 +25,15 @@ struct PlaceRow
     double spacing = 0;   // room between 2 men
     double seconds = 0;   // the longest way there
     double caution = 0;   // 0 straight there, 2 never in the open when it can be helped
+    // What a second on a zipline costs on the way there: 1 as much as on foot, more to avoid lines, less to like them,
+    // 0: he takes none.
+    double rides = 0;
     bool must_fire = false;
     // Which part of the front between the 2 sides it is about, empty for none. "strong": where the squad's own side is
     // strongest, "thin": where it is weakest, "gap": where the enemy behind it is weakest.
     std::string front;
+    // For find "clip": kinds of "clip_places" of world.json, and the verb for what he does at such a place.
+    std::map<std::string, std::string, std::less<>> clips;
     // Habit of the enemy to the side it speaks for, 1 the left flank, -1 the right one. Only when `side` is free.
     std::map<std::string, double, std::less<>> habit_side;
 };
@@ -57,6 +62,7 @@ struct StageRow
 
 struct SquadGlueSettings
 {
+    double armored = 0; // seconds a squad's fire needs for an enemy who counts as armored
     double look = 0, relaxed_look = 0;  // seconds between 2 looks at a squad
     double world = 0;                   // seconds between 2 looks at the ground around it
     double loss_carry = 0;              // of a squad that joins

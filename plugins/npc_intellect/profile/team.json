@@ -9,6 +9,8 @@
   "wait_s": 15,
   "meet_radius": 500,
   "order_priority": 1,
+  // With a dead or jammed radio only squads this near to each other can agree to link up.
+  "voice_range": 800,
   "too_few": 1,
   "broken_limit": 0.5,
   "touch_range": 3000,
@@ -33,12 +35,124 @@
   "arrive_radius": 600,
   "order_priority": 1,
   "verb": "move",
+  // A call for help is an act with a length, the sum of its parts. Each row of cut_by ends it when its tests pass, and
+  // then nothing comes of it. Its tests can use every fact about the caller: alive, leader, rank, can_lead, may_attack,
+  // suppression, radio, stood_down, disoriented (how much), seniority, role.<role>, trait.<trait>, and event.<kind> for
+  // each event about him since the call began. boost and haste are abilities of outfit.json: they scale the odds and
+  // the seconds of an entry, also when the man who has them is only within helper_radius of the caller.
+  "call": {
+   "parts": [
+    {"id": "request", "low_s": 1.6, "high_s": 2.6},
+    {"id": "wait", "low_s": 1, "high_s": 2.2},
+    {"id": "grant", "low_s": 0.8, "high_s": 1.2}
+   ],
+   "fires": false,
+   "boost": "backup_boost",
+   "haste": "backup_haste",
+   "helper_radius": 400,
+   "cut_by": [
+    {"why": "dead", "when": [{"fact": "alive", "below": 1}]},
+    {"why": "downed", "when": [{"fact": "event.soldier.downed", "at_least": 1}]},
+    {"why": "stood_down", "when": [{"fact": "stood_down", "at_least": 1}]},
+    {"why": "no_signal", "when": [{"fact": "radio", "below": 1}]},
+    {"why": "disoriented", "when": [{"fact": "disoriented", "at_least": 0.3}]},
+    {"why": "disoriented", "when": [{"fact": "event.soldier.disoriented", "at_least": 1}]},
+    {"why": "tripped", "when": [{"fact": "event.soldier.tripped", "at_least": 1}]},
+    {"why": "melee", "when": [{"fact": "event.member.synced_melee", "at_least": 1}]},
+    {"why": "melee", "when": [{"fact": "event.actuation.melee", "at_least": 1}]}
+   ],
+   "cut_pause_s": 12,
+   "retry_low_s": 2,
+   "retry_high_s": 5,
+   "retry_chance": 0.75,
+   "retry_window_s": 30,
+   "sent_memory_s": 180
+  },
+  // Who may ask, the first row that fits somebody. `when` and the weights can also use need, sent (how often that side
+  // got help within sent_memory_s), enemy_known, enemy_distance, threat, living_share, strength, in_combat, pinned_s
+  // and command_gap. The odds are odds plus every weight times its fact. granted_by: another squad near by, or command,
+  // which stands for whoever sends help from outside the level. A refused call is followed by the pause of its row.
+  "authority": [
+   {
+    "id": "leader",
+    "caller": [{"fact": "leader", "at_least": 1}, {"fact": "may_attack", "at_least": 1}],
+    "when": [{"fact": "command_gap", "below": 1}],
+    "granted_by": ["squad", "command"],
+    "odds": 0.55,
+    "weights": {"need": 0.3, "seniority": 0.2, "enemy_known": 0.15, "sent": -0.15},
+    "pause_low_s": 15,
+    "pause_high_s": 25
+   },
+   {
+    "id": "radio_carrier",
+    "caller": [{"fact": "role.comms", "at_least": 1}, {"fact": "may_attack", "at_least": 1}],
+    "when": [],
+    "asks_as": "reinforcements",
+    "granted_by": ["squad", "command"],
+    "odds": 0.45,
+    "weights": {"need": 0.3, "seniority": 0.2, "enemy_known": 0.15, "sent": -0.15},
+    "pause_low_s": 15,
+    "pause_high_s": 25
+   },
+   {
+    "id": "squadmate",
+    "caller": [{"fact": "may_attack", "at_least": 1}],
+    "when": [{"fact": "command_gap", "below": 1}],
+    "granted_by": ["squad", "command"],
+    "odds": 0.3,
+    "weights": {"need": 0.3, "seniority": 0.3, "enemy_known": 0.15, "sent": -0.15},
+    "pause_low_s": 20,
+    "pause_high_s": 30
+   }
+  ],
+  // entries: the ways in, tried in this order until 1 fits. sky and room are the open air above the landing and half
+  // the width of what comes down, without sky they walk in by the row of that id in world.json. seen_most: how much
+  // of the landing the opponent may see. numbers go to the task by name. join_below: when less than this share of the
+  // squad lives, those who came join it.
   "types": [
    {
     "id": "reinforcements",
     "asked_by": ["reinforcements", "both"],
-    "task": "backup.reinforcements",
-    "entries": ["drop_pod", "dropship", "walk_in"],
+    "entries": [
+     {
+      "id": "drop_pod",
+      "task": "backup.reinforcements",
+      "count": 4,
+      "seconds": 0,
+      "nearest": 150,
+      "farthest": 1200,
+      "sky": 4096,
+      "room": 96,
+      "seen_most": 0.35,
+      "looks": 6,
+      "numbers": {"nearest": 0, "farthest": 150, "tries": 24, "stay_s": 20}
+     },
+     {
+      "id": "dropship",
+      "task": "backup.dropship",
+      "count": 4,
+      "seconds": 8,
+      "nearest": 300,
+      "farthest": 2000,
+      "sky": 2048,
+      "room": 160,
+      "seen_most": 0.35,
+      "looks": 6
+     },
+     {
+      "id": "walk_in",
+      "task": "backup.walk_in",
+      "count": 4,
+      "seconds": 0,
+      "nearest": 1024,
+      "farthest": 6000,
+      "sky": 0,
+      "room": 24,
+      "seen_most": 0.1,
+      "looks": 6
+     }
+    ],
+    "join_below": 0.5,
     "squads": true,
     "cooldown_s": 45,
     "bias": 0.05,
@@ -55,8 +169,22 @@
    {
     "id": "mechanized",
     "asked_by": ["both"],
-    "task": "backup.mechanized",
-    "entries": ["drop_pod"],
+    "entries": [
+     {
+      "id": "drop_pod",
+      "task": "backup.mechanized",
+      "count": 2,
+      "seconds": 0,
+      "nearest": 150,
+      "farthest": 1200,
+      "sky": 4096,
+      "room": 96,
+      "seen_most": 0.35,
+      "looks": 6,
+      "numbers": {"nearest": 0, "farthest": 150, "tries": 24, "stay_s": 20}
+     }
+    ],
+    "join_below": 0,
     "squads": false,
     "cooldown_s": 60,
     "bias": 0,

@@ -858,6 +858,8 @@ RouteQuery WorldService::route_query(const Walker& walker, const RouteWish& wish
 {
     RouteQuery query;
     query.mover = mover_of(walker);
+    if (!wish.ride)
+        query.mover.rides = 0;
     query.threats = wish.threats;
     query.costs = danger_costs(walker.who);
     for (const std::vector<TimeCost>& more : {claim_costs(walker.who), door_costs(), wish.costs})

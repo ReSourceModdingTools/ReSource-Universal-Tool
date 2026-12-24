@@ -1,8 +1,10 @@
 #include "terrain.hpp"
 
+#include <algorithm>
 #include <functional>
 #include <limits>
 #include <queue>
+#include <unordered_map>
 
 namespace npci::spatial
 {
@@ -324,6 +326,97 @@ std::vector<PolyKey> dead_ground(const NavSource& nav, ExposureTracer& exposure,
         const NavPolygon* const polygon = nav.polygon(key);
         if (polygon && exposure.at(polygon->centre, Stance::standing, threats).hittable <= 0)
             result.push_back(key);
+    }
+    return result;
+}
+
+WayOut way_out(const NavSource& nav, ExposureTracer& exposure, const Place& from, const Mover& mover,
+               const std::vector<Threat>& threats, float away, float limit, const Usable& safe, const More& more)
+{
+    WayOut result;
+    std::unordered_map<PolyKey, bool> looked;
+    const auto usable = [&](PolyKey key, const NavPolygon& polygon) {
+        const auto known = looked.find(key);
+        if (known != looked.end())
+            return known->second;
+        const bool good = (!safe || safe(key, polygon)) &&
+                          exposure.at(polygon.centre, Stance::standing, threats).seen <= 0;
+        looked.emplace(key, good);
+        if (good && !result.found && distance(polygon.centre, from.position) >= away)
+        {
+            result.found = true;
+            result.position = polygon.centre;
+        }
+        return good;
+    };
+    // 1 way is enough, so the search ends with the first.
+    bool stopped = false;
+    const Flood travel = flood(nav, from, mover, limit, [&] { return !result.found && go_on(more); }, stopped, usable);
+    result.open = stopped && !result.found;
+    if (result.found)
+        for (const auto& [key, reached] : travel)
+            if (const NavPolygon* const polygon = nav.polygon(key);
+                polygon && distance(polygon->centre, result.position) <= 0)
+                result.seconds = reached.seconds;
+    return result;
+}
+
+std::vector<DropPlace> drop_places(const NavSource& nav, TraceSource& rays, ExposureTracer& exposure,
+                                   const Place& middle, const Mover& mover, const Body& body, const DropQuery& query,
+                                   float limit, std::size_t wanted, const More& flood_more, const More& more,
+                                   bool& open)
+{
+    struct Candidate
+    {
+        const NavPolygon* polygon;
+        float seen, cost;
+    };
+    std::vector<Candidate> candidates;
+    for (const auto& [key, reached] : flood(nav, middle, mover, limit, flood_more, open))
+    {
+        const NavPolygon* const polygon = nav.polygon(key);
+        const float away = polygon ? distance_2d(polygon->centre, middle.position) : -1.0f;
+        if (away < query.nearest || away > query.farthest)
+            continue;
+        if (!go_on(more))
+        {
+            open = true;
+            break;
+        }
+        const float seen =
+            query.threats.empty() ? 0.0f : exposure.at(polygon->centre, Stance::standing, query.threats).seen;
+        candidates.push_back({polygon, seen, reached.seconds + seen * query.exposure_seconds});
+    }
+    std::sort(candidates.begin(), candidates.end(), [](const Candidate& a, const Candidate& b) {
+        return a.cost != b.cost ? a.cost < b.cost : a.polygon->key < b.polygon->key;
+    });
+    std::vector<DropPlace> result;
+    const float half = std::max(query.room, body.radius);
+    for (const Candidate& candidate : candidates)
+    {
+        if (result.size() >= wanted)
+            break;
+        if (!go_on(more))
+        {
+            open = true;
+            break;
+        }
+        const Vec3 at = candidate.polygon->centre;
+        // Above what a person steps over, so a kerb or a slope is no roof.
+        const Vec3 low = at + Vec3{0, 0, body.step}, high = at + Vec3{0, 0, std::max(query.sky, body.height)};
+        const Hit roof = rays.hull(low, high, {-half, -half, 0}, {half, half, 0}, Ray::body);
+        if (roof.hit || roof.inside)
+            continue;
+        // The search went outward. A ledge he drops down from is no way back up.
+        PathQuery back;
+        back.from = {candidate.polygon->key, at};
+        back.goals = {{middle, 0}};
+        back.mover = mover;
+        back.more = more;
+        const Path path = find_path(nav, back);
+        open = open || path.open;
+        if (path.found)
+            result.push_back({at, path.seconds, candidate.seen});
     }
     return result;
 }

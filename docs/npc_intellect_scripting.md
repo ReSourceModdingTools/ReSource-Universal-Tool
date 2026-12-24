@@ -251,6 +251,17 @@ The first 5 return null when nothing is known, except `knowledge.watched`, which
 | `knowledge.pre_aimed` | the subject aims at the source before it could see him |
 | `knowledge.plan_learned` | it was learned how well a `plan` does against the subject, with `reward` |
 
+| Query or command | What it does |
+|---|---|
+| `knowledge.vulnerabilities` (squad, who) | what makes an opponent easy to hurt now, a list |
+| `knowledge.vulnerable` (squad, who) | the strongest of them, 0 for none |
+| `knowledge.disoriented` (soldier) | how much a blast or a stun troubles him, 0 to 1 |
+| `knowledge.disorient` (soldier, seconds, strength) | does that to him |
+
+`opponent.vulnerable` and `opponent.recovered` tell when a weak moment begins and ends, `soldier.disoriented` and
+`soldier.recovered` the same for a soldier, and `soldier.hurt_by` who hurt him. Publish `opponent.vulnerable` with a
+`kind` of your own and the squads act on it.
+
 `perception.noise` also has `distance`, the way the sound took. When the sound came around a corner it has `from_x`,
 `from_y` and `from_z` too.
 
@@ -265,6 +276,10 @@ The first 5 return null when nothing is known, except `knowledge.watched`, which
 - `team.requests` gives `entry`, the place help comes in, when 1 was found.
 - `squad.flank` tells that the source finished his way around the enemy (`success` 1) or failed (0).
 - `squad.waits` tells that the squad holds its next step back, with `seconds` and `plan`.
+
+- `squad.exploits`, `squad.assist` and `squad.gap_covered` tell that the squad uses a weak moment, helps a mate or
+  covers his reload or ride. `squad.scene` tells of what it does together, `casualty.out` of a lost man.
+- `backup.call_started` and `backup.call_cut` tell that a soldier calls for help and that he was stopped.
 
 ### What a soldier does
 
@@ -288,6 +303,35 @@ The first 5 return null when nothing is known, except `knowledge.watched`, which
 | `actuation.enemy_effect` (npc, enemy, distance) | the same for the enemy's weapon against him in the open |
 | `actuation.plan_throw` (npc, at) | the arc of his grenade: `found`, `reason`, `seconds`, `burst_seconds`, `burst` |
 | `actuation.captain` | the Shield Captain's values and where each was read |
+
+Wounds and clips. A clip is named as in his model, and nothing is played that his model lacks.
+
+| Property of a soldier | Value | Set |
+|---|---|---|
+| `actuation.downable` | a deadly hit leaves him lying instead | yes. False for a downed man: he dies |
+| `actuation.downed` | he lies there, out of the fight | no |
+| `actuation.dying` | the clip he dies with, empty for none | yes |
+
+| Query or command | What it does |
+|---|---|
+| `actuation.clip_facts` (npc, clip) | what his model says about 1 of its clips |
+| `actuation.play_sequence` (npc, clip, or yaw) | plays a clip with the whole body |
+| `actuation.play_pair` (npc, clip, partner, partner_clip, at, yaw) | 2 play 1 act from the same place, or nobody does |
+| `actuation.play_layer` (npc, clip, or weight, seconds, fade) | plays a clip on top of what his body does |
+| `actuation.stop_layer` (npc, clip, or fade) | ends that |
+| `actuation.heal` (npc, health) | health back, never above his top health |
+| `actuation.hackable` (npc, on) | an enemy player can hack him, if the game has a hack for his kind |
+| `member.give_order` (npc, kind, or goal, target, priority, expires) | an order, acted on after a human delay |
+| `member.take_body` (npc, until) | the planner leaves his body to you until then, 0 gives it back |
+
+| Event | When |
+|---|---|
+| `soldier.downed`, `soldier.bled_out`, `soldier.healed` | a wound, how it ended, and help |
+| `soldier.died` | he is dead, with `team` and `yaw`. The subject hit him last, if it is known |
+| `soldier.killed_unarmed` | he was killed after he had surrendered |
+| `soldier.tripped` | he fell on his way |
+| `member.acts`, `member.exploits`, `member.synced_melee` | he does a row of acts, uses a weak moment, or melees |
+| `member.rolled`, `member.dodged`, `member.cowers` | how he got out of danger, or that he did not dare to |
 
 The event `aim.ray` tells how far a line of fire is free: `npc`, `free_length` and `target_distance`. It is only built
 while somebody listens.
@@ -318,6 +362,15 @@ while somebody listens.
 | `world.note_claim` (who, claim, or seconds) | teammates go around what he holds |
 | `world.drop_claims` (who) | ends that |
 
+| Query | Answer |
+|---|---|
+| `world.clip_places` (kind, around, within, or who, from, taken, wanted) | where a clip that needs a wall fits |
+| `world.clip_fits` (kind, feet, yaw) | whether it fits at 1 place |
+| `world.ziplines` | the lines a person on foot can take now |
+| `world.drop_places` (around, farthest, or nearest, sky, room, wanted) | ground under open air for what comes down |
+
+`rides` in a question about ways is what a second on a zipline costs. Without it no way takes a zipline.
+
 | Event | When |
 |---|---|
 | `world.corridor_repaired` | the ground under a soldier's way changed and he got another, `polygons`, `seconds` |
@@ -336,6 +389,39 @@ A map script lets a player jam a squad's radio in the same way as `script.tap`:
 ```squirrel
 NpcIntellect_Publish( { kind = "script.jam", source = player, subject = jammer } )
 ```
+
+`comms.radio_works` (squad) tells whether anybody of a squad has a radio that works. `comms.jam` (position, radius,
+seconds, or by) cuts off every radio inside a circle. `comms.jammed`, `comms.restored`, `comms.call_denied`,
+`comms.banter` and `tap.landing` tell of radios cut and back, of a call for help that did not get through, of idle talk
+and of a landing a tap heard about.
+
+### Grenades, outfits, the wounded and the dead
+
+| Query or command | What it does |
+|---|---|
+| `ordnance.kinds` (soldier) | what he can throw or set off in this level |
+| `ordnance.can` (soldier, purpose, at, or target) | the kind he would use, empty when he cannot. Ask again next tick |
+| `ordnance.use` (soldier, purpose, at, or target) | lets him do it |
+| `outfit.of` (soldier) | his role, weapon, seniority and own traits |
+| `outfit.trait` (soldier, name, or fallback) | a trait as it is now |
+| `outfit.can`, `outfit.ability` (soldier, ability) | whether his role has an ability, and its number |
+| `outfit.assign` (soldier, role) | gives him a role of `outfit.json` |
+| `medic.coverage` | which rows of `medic.json` the models of this level can play |
+| `repertoire.uses`, `repertoire.pick`, `repertoire.face` | the uses, the clip a use gives him now, his face |
+| `repertoire.play`, `repertoire.coverage` | plays a clip of a use, and tells which clips no use asks for |
+| `remains.all` | everybody who died in this level and is still remembered |
+| `remains.remove` (id) | forgets a dead soldier and takes his body away |
+
+| Event | When |
+|---|---|
+| `ordnance.thrown`, `ordnance.held_back`, `ordnance.burst` | he throws, was stopped before, or it goes off |
+| `ordnance.smoke`, `ordnance.scan` | smoke hides what is behind it, or a scan runs |
+| `outfit.assigned`, `soldier.stimmed` | he got his outfit, or a role's stim |
+| `medic.act` | with `act`, `stage` and `phase`: begin, stage, end or broken |
+| `remains.added`, `remains.found` | a soldier died, or one of his side found him |
+
+The read-only property `medic.act` of a soldier names the row of `medic.json` he takes part in now, empty for none.
+A row of `medic.json` may publish events of its own, such as `medic.tended`, `captive.taken` and `body.checked`.
 
 ### Kernel, debug and watchdog
 
@@ -426,6 +512,7 @@ game as the source, the values are chosen and not tuned in the game.
 | `kernel.json` | `/worker_share` | share of the processor's threads for background work |
 | `debug.json` | `/checks` | a check names a `counter`, or a `measure` with `statistic`, `at_most` and `at_least` |
 | `watchdog.json` | `aim_free_below`, `aim_reading_seconds` of a detector | when a soldier aims into the level |
+| `comms.json` | `/timing/gap`, `/timing/begin_gap`, `/timing/speaker_gap` | chatter pacing of a squad and of 1 soldier, higher is quieter |
 | `comms.json` | `/timing/death_cuts` | whoever dies stops talking at once |
 | `comms.json` | `/legibility/aware_shortens` | how much a player's awareness shortens the pause after a signal |
 | `comms.json` | `answers` of a type | the kinds it is a reply to: it waits until they are heard, then its `expires` begins |

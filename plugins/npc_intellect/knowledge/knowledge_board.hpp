@@ -21,6 +21,8 @@
 
 namespace npci
 {
+class Remains; // remains/remains_api.hpp
+
 const char* known_by_name(KnownBy by);
 const char* alert_name(AlertLevel level);
 bool alert_from(std::string_view name, AlertLevel& out);
@@ -45,6 +47,12 @@ struct KnowledgeWorld
     std::function<bool(const std::string& weapon, WeaponFacts& out)> curve;
     // Expected damage per second the weapon of `who`, as the soldier's squad saw it, does to him at a distance.
     std::function<bool(Handle soldier, Handle who, double away, double& out)> harm;
+    // The share of somebody at `place` that the soldiers can hit from where they stand. False when nobody can say.
+    std::function<bool(const Vec3& place, const std::vector<Handle>& soldiers, double& out)> open;
+    // The living who are no friends of the scanner within the radius, walls or not. Only asked for a scan.
+    std::function<std::vector<std::pair<Handle, Vec3>>(const Vec3& centre, float radius, Handle scanner)> inside;
+    // The side of a soldier of ours.
+    std::function<bool(Handle soldier, int& out)> team;
 };
 
 class KnowledgeBoard final : public Knowledge
@@ -98,6 +106,21 @@ class KnowledgeBoard final : public Knowledge
     // The soldier made a noise the opponent could hear.
     void gave_away(Handle opponent, Handle soldier);
     void tick(double now);
+
+    // Something that can disorient went off, or will after so many seconds. `radius` is that of the danger.
+    void shaken(ShakeCause from, std::string_view kind, const Vec3& where, float radius, double after);
+    // Disorients 1 soldier. A stronger one that still lasts stays.
+    void disorient(Handle soldier, double seconds, double strength, std::string_view cause);
+    // The soldier was hit. `share` is the damage against his full health.
+    void hurt_by(Handle soldier, Handle attacker, const DamageKindRow* kind, std::string_view part, double share,
+                 const Vec3& where);
+    // Whoever is in the radius is known to the squad for so long.
+    void scan(SquadId squad, Handle scanner, const Vec3& centre, float radius, double seconds);
+    // Soldiers who are not fighting look for the dead of their side.
+    void discover(Remains& remains);
+    // He laid down his weapon, or took it up again. While he has none he tells nobody anything and nobody counts him.
+    void surrendered(Handle who, bool on);
+    bool has_surrendered(Handle who) const;
 
     // What a script or an order says. It is marked as told by script and goes through the same doors as a report.
     bool tell_member(Handle soldier, Handle who, const Vec3& position, float error_radius, double confidence);
@@ -157,6 +180,9 @@ class KnowledgeBoard final : public Knowledge
     double tactic_weight(SquadId squad, std::string_view plan) override;
     double challenge(SquadId squad) const override;
     std::vector<Observation> observations(SquadId squad, double since) const override;
+    bool disoriented(Handle npc, double& until, double& strength) const override;
+    std::vector<Vulnerability> vulnerabilities(Handle opponent, SquadId squad) const override;
+    double vulnerable(Handle opponent, SquadId squad) const override;
     void set_squad(SquadId squad, Handle leader, const std::vector<Handle>& members) override;
     void set_comms(Handle member, bool works) override;
     void note_fact(SquadId squad, const Fact& fact) override;
@@ -170,6 +196,22 @@ class KnowledgeBoard final : public Knowledge
     void end_search(SquadId squad) override;
 
   private:
+    struct Daze
+    {
+        double until = 0;
+        double seconds = 0;
+        double strength = 0;
+        std::string cause;
+        Vec3 blur; // where the places he perceives slip to, at most 1 long
+    };
+    struct Weak
+    {
+        Vulnerability state;
+        bool on = false;
+        bool told = false; // while on: it was announced
+        double told_at = 0;
+        bool ever_told = false;
+    };
     struct Mind
     {
         Memory memory;
@@ -178,6 +220,7 @@ class KnowledgeBoard final : public Knowledge
         bool comms = true;
         double voiced = 0; // when it last voiced a suspicion
         bool ever_voiced = false;
+        Daze daze;
     };
     // Where somebody nobody perceives may be.
     struct Lost
@@ -221,6 +264,27 @@ class KnowledgeBoard final : public Knowledge
         double looked = 0;      // when the running round of looks at the places of the lost ones began
         std::uint64_t turn = 0; // of the job that does the looking, 0 while none waits
         Plan plan;
+        std::map<Handle, NotedRows> noted;
+        std::map<Handle, std::map<std::string, Weak>> weak; // opponent and row
+        std::map<Handle, double> open;                      // see KnowledgeWorld::open
+        double open_looked = 0;
+    };
+    // A blast on its way.
+    struct Shake
+    {
+        ShakeRow row;
+        Vec3 where;
+        float radius = 0;
+        double due = 0;
+    };
+    struct Scan
+    {
+        SquadId squad = kNoSquad;
+        Handle scanner = kNoHandle;
+        Vec3 centre;
+        float radius = 0;
+        double until = 0;
+        std::map<Handle, Vec3> told; // where the game was told that each is
     };
     // A worry on its way to the others.
     struct Worry
@@ -268,6 +332,18 @@ class KnowledgeBoard final : public Knowledge
     void stand_down(Squad& group);
     void searching(Squad& group, bool on);
     void sector_said(SquadId id, Squad& group, std::uint32_t sector, Handle by);
+    static double daze_left(const Daze& daze, double now);
+    void shake(const Shake& what);
+    void run_shakes();
+    void run_scans();
+    OpponentView view_of(SquadId id, const Squad& group, Handle who, const std::vector<Contact>& others) const;
+    // Adds what has to be announced to `said`.
+    void judge(SquadId id, Squad& group, Handle who, const std::vector<Contact>& others, std::vector<Event>& said);
+    void look_how_open(SquadId id, Squad& group);
+    std::set<Handle> judged(SquadId id, const Squad& group) const;
+    void update_weak();
+    void forget_means(SquadId id, Squad& group, Handle who);
+    void drop_contact(SquadId id, Squad& group, Handle who);
     Event event(std::string_view kind, Handle source, Handle subject, SquadId id) const;
     void publish_contact(std::string_view kind, Handle source, SquadId id, const Contact& contact);
     void alert_event(std::string_view kind, Handle source, SquadId id, AlertLevel before, const AlertState& after);
@@ -291,6 +367,9 @@ class KnowledgeBoard final : public Knowledge
     ObservationLog log_;
     Reports reports_;
     std::vector<Worry> worries_;
+    std::vector<Shake> shakes_;
+    std::vector<Scan> scans_;
+    std::set<Handle> yielded_;
 };
 
 // Everything of the module that script can read, set and call. `problems` gets what the registry refused.

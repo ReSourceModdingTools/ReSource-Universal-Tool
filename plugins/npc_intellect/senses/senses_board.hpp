@@ -75,6 +75,7 @@ class SensesBoard
     void set_look(Handle observer, Handle target, const LookConditions& look);
     LookConditions look_of(Handle observer, Handle target) const;
     void set_pressure(Handle observer, double pressure);
+    void set_disoriented(Handle observer, double strength); // 0 to 1
     // Holds against set_pressure until it is taken back with an empty value.
     void order_pressure(Handle observer, std::optional<double> pressure);
     double pressure(Handle observer) const;
@@ -142,6 +143,7 @@ class SensesBoard
     std::map<Pair, Said> looks_;
     std::set<Handle> cloaked_;
     std::map<Handle, double> pressure_;
+    std::map<Handle, double> disoriented_;
     std::map<Handle, double> ordered_pressure_;
     std::map<Handle, double> person_;
     std::map<Handle, std::pair<double, double>> ear_; // the error of the next noise, drawn on the frame thread

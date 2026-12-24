@@ -4,6 +4,7 @@
 
 #include <cstdint>
 #include <functional>
+#include <memory>
 #include <vector>
 
 #include "geometry.hpp"
@@ -15,12 +16,24 @@ using PolyKey = std::uint32_t;
 constexpr PolyKey kNoPolygon = 0;
 // The traverse type of a plain walking link.
 constexpr std::uint8_t kWalk = 0xff;
+// The type of a link along a zipline. No type of the engine is that high.
+constexpr std::uint8_t kRide = 0xfe;
+
+// A ride along a zipline.
+struct Ride
+{
+    Handle line = kNoHandle;
+    Vec3 on, off;          // the ground where he gets on, and where he lands
+    float seconds = 0;     // getting on and off included
+    std::vector<Vec3> way; // where his feet are, from the first hold to the last
+};
 
 struct NavEdge
 {
     PolyKey to = kNoPolygon; // kNoPolygon: a wall, nobody walks across
     Vec3 a, b;               // in the direction of the polygon's outline
     std::uint8_t traverse = kWalk;
+    std::shared_ptr<const Ride> ride; // of a link with kRide, none otherwise
 };
 
 struct NavPolygon

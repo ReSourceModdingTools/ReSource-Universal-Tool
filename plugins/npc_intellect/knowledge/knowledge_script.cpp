@@ -820,6 +820,39 @@ void register_knowledge(Registry& registry, KnowledgeBoard& board, Problems* pro
                       out = found ? contact_value(known, b->now()) : Value();
                       return true;
                   });
+    entries.query("vulnerabilities", "What makes an opponent easy to hurt now, as the squad perceived it",
+                  {squad_id, who}, Kind::list, [b, squad_arg](const Value& args, Value& out, std::string& error) {
+                      SquadId squad = kNoSquad;
+                      if (!squad_arg(args, squad, error))
+                          return false;
+                      out = Value::array();
+                      for (const Vulnerability& one : b->vulnerabilities(args.entity_or("who", kNoHandle), squad))
+                      {
+                          Value row = Value::object();
+                          row.set("kind", Value::str(one.kind))
+                              .set("strength", Value::num(one.strength))
+                              .set("since", Value::num(one.since))
+                              .set("until", Value::num(one.until))
+                              .set("confidence", Value::num(one.confidence));
+                          out.add(std::move(row));
+                      }
+                      return true;
+                  });
+    entries.query("vulnerable", "The strongest of them times how sure the squad is of it, 0 for none",
+                  {squad_id, who}, Kind::number, [b, squad_arg](const Value& args, Value& out, std::string& error) {
+                      SquadId squad = kNoSquad;
+                      if (!squad_arg(args, squad, error))
+                          return false;
+                      out = Value::num(b->vulnerable(args.entity_or("who", kNoHandle), squad));
+                      return true;
+                  });
+    entries.query("disoriented", "How much a blast or a stun troubles a soldier now, 0 to 1",
+                  {needs("soldier", Kind::entity)}, Kind::number, [b](const Value& args, Value& out, std::string&) {
+                      double until = 0, strength = 0;
+                      b->disoriented(args.entity_or("soldier", kNoHandle), until, strength);
+                      out = Value::num(strength);
+                      return true;
+                  });
     entries.query("alert_state", "Alert level, suspicion, since and cause of a soldier or a squad",
                   {soldier_or, squad_or}, Kind::table, [b, holder](const Value& args, Value& out, std::string& error) {
                       Handle soldier = kNoHandle;
@@ -1264,6 +1297,21 @@ void register_knowledge(Registry& registry, KnowledgeBoard& board, Problems* pro
                     Kind::none,
                     [observe](const Value& args, Value&, std::string& error) { return observe(args, error); });
 
+    entries.command("disorient", "Disorients a soldier as a blast does. A stronger one that still lasts stays",
+                    {needs("soldier", Kind::entity), needs("seconds", Kind::number),
+                     needs("strength", Kind::number, "0 to 1")},
+                    Kind::none, [b](const Value& args, Value&, std::string& error) {
+                        const Handle soldier = args.entity_or("soldier", kNoHandle);
+                        const double seconds = args.number_or("seconds", 0), strength = args.number_or("strength", 0);
+                        if (!b->knows_soldier(soldier) || !(seconds > 0) || !(strength > 0 && strength <= 1))
+                        {
+                            error = "needs a soldier with a mind, seconds above 0 and a strength up to 1";
+                            return false;
+                        }
+                        b->disorient(soldier, seconds, strength, "script");
+                        return true;
+                    });
+
     // Events.
     const std::vector<Param> contact_fields{
         needs("confidence", Kind::number), needs("error", Kind::number, "radius the place may be off by"),
@@ -1289,6 +1337,21 @@ void register_knowledge(Registry& registry, KnowledgeBoard& board, Problems* pro
     entries.event("knowledge.squad_forgot", "A squad was made to forget an opponent", {});
     entries.event("knowledge.comms_changed", "A radio broke or works again", {needs("works", Kind::number)});
     const std::vector<Param> moment_fields{needs("seconds", Kind::number, "how long it probably lasts")};
+    entries.event("opponent.vulnerable", "A squad noticed that the subject is easy to hurt now",
+                  {needs("kind", Kind::text, "row of vulnerabilities in knowledge.json"),
+                   needs("strength", Kind::number, "0 to 1"),
+                   needs("seconds", Kind::number, "how long it probably lasts"), needs("confidence", Kind::number),
+                   needs("answers", Kind::text, "what to do about it, space between"),
+                   takes("says", Kind::text, "message somebody of the squad says")});
+    entries.event("opponent.recovered", "That is over", {needs("kind", Kind::text)});
+    entries.event("soldier.disoriented", "A blast, a stun or an execution troubles a soldier",
+                  {needs("seconds", Kind::number), needs("strength", Kind::number, "0 to 1"),
+                   needs("cause", Kind::text, "row of disorientation in knowledge.json")});
+    entries.event("soldier.recovered", "That is over", {needs("cause", Kind::text)});
+    entries.event("soldier.hurt_by", "A soldier was hit",
+                  {needs("share", Kind::number, "damage against his full health"),
+                   takes("kind", Kind::text, "row of damage_kinds in knowledge.json"),
+                   takes("part", Kind::text, "row of body_parts in knowledge.json")});
     entries.event("knowledge.reloading", "A soldier noticed that the subject reloads", moment_fields);
     entries.event("knowledge.healing", "A soldier noticed that the subject heals itself", moment_fields);
     entries.event("knowledge.shield_broken", "A soldier saw the shield of the subject break", moment_fields);

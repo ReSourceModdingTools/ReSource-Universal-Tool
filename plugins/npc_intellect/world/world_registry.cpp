@@ -87,6 +87,8 @@ const char* end_name(LegEnd end)
         return "traverse";
     case LegEnd::threshold:
         return "threshold";
+    case LegEnd::ride:
+        return "ride";
     case LegEnd::goal:
         break;
     }
@@ -134,6 +136,15 @@ Value value_of(const CoverAnswer& answer)
     return table;
 }
 
+Value value_of(const Ride& ride)
+{
+    return Value::object()
+        .set("line", entity_or_none(ride.line))
+        .set("on", Value::vec(ride.on))
+        .set("off", Value::vec(ride.off))
+        .set("seconds", Value::num(ride.seconds));
+}
+
 Value value_of(const Leg& leg)
 {
     Value table = Value::object();
@@ -149,7 +160,8 @@ Value value_of(const Leg& leg)
         .set("seconds", Value::num(leg.seconds))
         .set("exposed_seconds", Value::num(leg.exposed_seconds))
         .set("crossing", Value::flag(leg.crossing))
-        .set("cover", leg.has_cover ? value_of(leg.cover) : Value{});
+        .set("cover", leg.has_cover ? value_of(leg.cover) : Value{})
+        .set("ride", leg.ride ? value_of(*leg.ride) : Value{});
     return table;
 }
 
@@ -268,6 +280,8 @@ Value value_of(const Throw& result)
         .set("landing", Value::vec(result.landing))
         .set("burst", Value::vec(result.burst))
         .set("error", Value::num(result.error_radius))
+        .set("banked", Value::flag(result.banked))
+        .set("aim", Value::vec(result.aim))
         .set("points", points_of(result.points));
     return table;
 }
@@ -427,7 +441,7 @@ bool walker_in(const WorldService& service, const Value& args, Walker& out, std:
                const char* who = "who", const char* from = "from")
 {
     out.who = args.entity_or(who, kNoHandle);
-    if (!number_in(args, "speed", out.speed, error))
+    if (!number_in(args, "speed", out.speed, error) || !number_in(args, "rides", out.rides, error))
         return false;
     if (const Value* const at = args.get(from); at && at->kind == Kind::vector)
     {
@@ -584,6 +598,7 @@ RouteWish wish_in(const WorldService& service, const Value& args, std::string& e
     RouteWish wish;
     good = threats_in(service, args, wish.threats, error) && number_in(args, "caution", wish.caution, error);
     wish.cover_stops = args.flag_or("cover_stops", true);
+    wish.ride = args.flag_or("ride", true);
     if (good && wish.caution < 0)
     {
         error = "caution is 0 or more";
@@ -673,7 +688,9 @@ std::vector<Param> walker_params(std::vector<Param> more)
 {
     std::vector<Param> all = {may("who", Kind::entity, "the person; its position is used when from is left out"),
                               may("from", Kind::vector, "where the person stands"),
-                              may("speed", Kind::number, "units per second, left out: running")};
+                              may("speed", Kind::number, "units per second, left out: running"),
+                              may("rides", Kind::number,
+                                  "what a second on a zipline costs, 1 as much as on foot; left out: no ziplines")};
     all.insert(all.end(), std::make_move_iterator(more.begin()), std::make_move_iterator(more.end()));
     return all;
 }
@@ -689,6 +706,7 @@ std::vector<Param> route_params(std::vector<Param> more)
     all.push_back(threats_param());
     all.push_back(may("caution", Kind::number, "0 straight, 1 normal, 2 avoids open ground at a high price"));
     all.push_back(may("cover_stops", Kind::boolean, "whether the way stops at cover, left out: yes"));
+    all.push_back(may("ride", Kind::boolean, "no: no way that needs a zipline, left out: as rides says"));
     all.push_back(may("wanted", Kind::number, "how many ways, left out: 1"));
     return all;
 }
@@ -1060,7 +1078,8 @@ void add_settings_properties(Entries& entries, WorldService& s)
     entries.property(
         "danger_kinds",
         "what the weapons on the game's danger list are: a list of tables with danger, weapons, projectile, grenade, "
-        "damage, lasting and blocks_sight; the first row that lists a weapon counts, the one without weapons is for all others",
+        "damage, lasting and blocks_sight; the first row that lists a weapon counts, the one without weapons is for "
+        "all others",
         Kind::list,
         [&s](std::uint64_t, Value& out, std::string&) {
             out = list_of(s.settings().dangers, [](const DangerRow& row) {
@@ -2002,14 +2021,103 @@ void add_queries(Entries& entries, WorldService& s)
                       out = points_of(s.dead_ground(walker, threats, seconds));
                       return true;
                   });
+    entries.query("way_out",
+                  "a way to get away that no threat sees. cornered: there is none. open: nobody can tell",
+                  walker_params({threats_param(), may("team", Kind::number, "left out: the person's own")}),
+                  Kind::table, [&s](const Value& args, Value& out, std::string& error) {
+                      Walker walker;
+                      std::vector<Threat> threats;
+                      if (!walker_in(s, args, walker, error) || !threats_in(s, args, threats, error))
+                          return false;
+                      const int own = walker.who != kNoHandle && s.ports().team_of ? s.ports().team_of(walker.who) : 0;
+                      const WayOut way = s.way_out(walker, static_cast<int>(args.number_or("team", own)), threats);
+                      out = Value::object();
+                      out.set("cornered", Value::flag(!way.found && !way.open)).set("open", Value::flag(way.open));
+                      if (way.found)
+                          out.set("position", Value::vec(way.position)).set("seconds", Value::num(way.seconds));
+                      return true;
+                  });
+    entries.query("drop_places",
+                  "reachable ground under open air for whatever comes down from above, the best first",
+                  {need("around", Kind::vector, "where they are wanted"), may("nearest", Kind::number, ""),
+                   need("farthest", Kind::number, ""), threats_param(),
+                   may("sky", Kind::number, "how much open air above it, left out: a person's height"),
+                   may("room", Kind::number, "half the width of what comes down, left out: a person's"),
+                   may("wanted", Kind::number, "how many, left out: 1")},
+                  Kind::list, [&s](const Value& args, Value& out, std::string& error) {
+                      std::vector<Threat> threats;
+                      float nearest = 0, farthest = 0, sky = 0, room = 0, wanted = 1;
+                      if (!threats_in(s, args, threats, error) || !number_in(args, "nearest", nearest, error) ||
+                          !number_in(args, "farthest", farthest, error) || !number_in(args, "sky", sky, error) ||
+                          !number_in(args, "room", room, error) || !number_in(args, "wanted", wanted, error))
+                          return false;
+                      out = list_of(s.drop_places(args.get("around")->vector, nearest, farthest, threats, sky, room,
+                                                  static_cast<std::size_t>(std::max(wanted, 1.0f))),
+                                    [](const DropPlace& place) {
+                                        return Value::object()
+                                            .set("position", Value::vec(place.position))
+                                            .set("seconds", Value::num(place.seconds))
+                                            .set("seen", Value::num(place.seen));
+                                    });
+                      return true;
+                  });
+    entries.query("clip_places", "where a clip fits that needs something around him, the soonest first",
+                  walker_params({need("kind", Kind::text, "a row of clip_places in world.json"),
+                                 need("around", Kind::vector, ""), need("within", Kind::number, ""),
+                                 may("taken", Kind::list, "places of others"),
+                                 may("wanted", Kind::number, "how many, left out: 1")}),
+                  Kind::list, [&s](const Value& args, Value& out, std::string& error) {
+                      Walker walker;
+                      std::vector<Vec3> taken;
+                      float within = 0, wanted = 1;
+                      const std::string& kind = args.get("kind")->text;
+                      if (!walker_in(s, args, walker, error) || !vectors_in(args, "taken", taken, error) ||
+                          !number_in(args, "within", within, error) || !number_in(args, "wanted", wanted, error))
+                          return false;
+                      if (!s.clip_place_kind(kind))
+                      {
+                          error = "world.json has no clip place " + kind;
+                          return false;
+                      }
+                      out = list_of(s.clip_places(walker, kind, args.get("around")->vector, within, taken,
+                                                  static_cast<std::size_t>(std::max(wanted, 1.0f))),
+                                    [](const ClipPlace& place) {
+                                        return Value::object()
+                                            .set("position", Value::vec(place.position))
+                                            .set("yaw", Value::num(place.yaw))
+                                            .set("seconds", Value::num(place.seconds));
+                                    });
+                      return true;
+                  });
+    entries.query("clip_fits", "whether such a clip fits at 1 place",
+                  {need("kind", Kind::text, "a row of clip_places in world.json"), need("feet", Kind::vector, ""),
+                   need("yaw", Kind::number, "the way he faces")},
+                  Kind::boolean, [&s](const Value& args, Value& out, std::string& error) {
+                      const std::string& kind = args.get("kind")->text;
+                      if (!s.clip_place_kind(kind))
+                      {
+                          error = "world.json has no clip place " + kind;
+                          return false;
+                      }
+                      out = Value::flag(s.clip_fits(kind, args.get("feet")->vector,
+                                                    static_cast<float>(args.get("yaw")->number)));
+                      return true;
+                  });
+    entries.query("ziplines", "the lines a person on foot can take now, 1 for each way", {}, Kind::list,
+                  [&s](const Value&, Value& out, std::string&) {
+                      out = list_of(s.ziplines(), [](const Ride& ride) { return value_of(ride); });
+                      return true;
+                  });
     entries.query(
         "throw_arc", "the arc of a grenade that hurts nobody on the thrower's side, with where it goes off",
         {may("thrower", Kind::entity, ""), need("hand", Kind::vector, "where it leaves the hand"),
          need("target", Kind::vector, ""), need("projectile", Kind::text, "a row of projectiles in world.json"),
          may("tolerance", Kind::number, "how far from the target it may go off, left out: its damage radius"),
-         may("friends", Kind::list, "entities, or vectors where they will stand")},
+         may("friends", Kind::list, "entities, or vectors where they will stand"),
+         may("toss", Kind::boolean, "as an NPC of the game throws: 1 launch per point, off a wall when it is blocked")},
         Kind::table, [&s](const Value& args, Value& out, std::string& error) {
             ThrowWish wish;
+            wish.toss = args.flag_or("toss", false);
             wish.thrower = args.entity_or("thrower", kNoHandle);
             wish.hand = args.get("hand")->vector;
             wish.target = args.get("target")->vector;
@@ -2594,7 +2702,7 @@ void describe_events(Entries& entries)
                    number("damage", "still expected")});
     entries.event("throw_solved", "an arc was asked for; once per query, only while listened to",
                   {number("found", ""), number("error", "how far the burst may be off"), number("seconds", ""),
-                   words("projectile", ""), words("reason", "why not")});
+                   number("banked", "1: off a wall"), words("projectile", ""), words("reason", "why not")});
     entries.event("object_added", "source can be hidden behind", {number("radius", "")});
     entries.event("object_removed", "source is no cover any longer", {});
     entries.event("cover_held", "the engine's cover task of source uses this spot",

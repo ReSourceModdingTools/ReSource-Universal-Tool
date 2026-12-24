@@ -1,0 +1,424 @@
+// ReSource Universal Tool: NPC Intellect. What the plugin asks of a single soldier through the game's scripts.
+// Every function here answers at once; what takes time runs in its own thread and tells the plugin when it is over.
+global function NpcIntellect_WatchHits
+global function NpcIntellect_StandDown
+global function NpcIntellect_SyncedMelee
+global function NpcIntellect_RideLine
+global function NpcIntellect_BringByDropship
+global function NpcIntellect_WalkIn
+global function NpcIntellect_HoldDeath
+global function NpcIntellect_LetDie
+global function NpcIntellect_HoldKill
+global function NpcIntellect_SetHackable
+
+struct DeathHold
+{
+    string eventKind
+    float grace
+    bool told
+    float until // from then on a deadly hit kills him
+    entity attacker
+    entity inflictor
+    int source
+}
+
+struct
+{
+    table<entity, bool> remembered // those the thread below cleans up after
+    table<entity, bool> watched
+    table<entity, string> laidDown // the weapon a surrendered soldier held
+    table<entity, DeathHold> deaths
+    table<entity, bool> deathWatched
+    table<entity, bool> killHeld
+    table<string, void functionref( entity )> stockEvents
+} file
+
+// Whoever is in 1 of the tables above leaves all of them when his entity goes.
+void function Remember( entity who )
+{
+    if ( who in file.remembered )
+        return
+    file.remembered[ who ] <- true
+    thread ForgetThread( who )
+}
+
+void function ForgetThread( entity who )
+{
+    who.WaitSignal( "OnDestroy" )
+    delete file.remembered[ who ]
+    if ( who in file.watched )
+        delete file.watched[ who ]
+    if ( who in file.laidDown )
+        delete file.laidDown[ who ]
+    if ( who in file.deaths )
+        delete file.deaths[ who ]
+    if ( who in file.deathWatched )
+        delete file.deathWatched[ who ]
+    if ( who in file.killHeld )
+        delete file.killHeld[ who ]
+}
+
+// Each hit he takes from now on reaches the plugin as an event of the given kind: who did it, where it hit, how
+// much, and the game's damage type bits.
+bool function NpcIntellect_WatchHits( entity npc, string eventKind )
+{
+    if ( !IsAlive( npc ) || eventKind == "" )
+        return false
+    if ( npc in file.watched )
+        return true
+
+    file.watched[ npc ] <- true
+    AddEntityCallback_OnDamaged( npc,
+        void function( entity victim, var damageInfo ) : ( eventKind )
+        {
+            NpcIntellect_Publish( {
+                kind = eventKind,
+                source = victim,
+                subject = DamageInfo_GetAttacker( damageInfo ),
+                numbers = {
+                    group = DamageInfo_GetHitGroup( damageInfo ),
+                    damage = DamageInfo_GetDamage( damageInfo ),
+                    kind = DamageInfo_GetCustomDamageType( damageInfo )
+                }
+            } )
+        }
+    )
+    Remember( npc )
+    return true
+}
+
+// Surrendered, or back in the fight. The weapon is taken from his hands; the clip the plugin plays shows it going
+// down. Nobody's AI picks him as an enemy and he picks none.
+bool function NpcIntellect_StandDown( entity npc, int on )
+{
+    if ( !IsAlive( npc ) || !npc.IsNPC() )
+        return false
+
+    if ( on != 0 )
+    {
+        entity weapon = npc.GetActiveWeapon( eActiveInventorySlot.mainHand )
+        if ( IsValid( weapon ) )
+        {
+            file.laidDown[ npc ] <- weapon.GetWeaponClassName()
+            Remember( npc )
+            npc.TakeActiveWeapon( WEAPON_INVENTORY_SLOT_ANY )
+        }
+        npc.SetNoTarget( true )
+        npc.EnableNPCFlag( NPC_IGNORE_ALL )
+        npc.ClearEnemy()
+        return true
+    }
+
+    npc.SetNoTarget( false )
+    npc.DisableNPCFlag( NPC_IGNORE_ALL )
+    if ( npc in file.laidDown )
+    {
+        string weaponName = file.laidDown[ npc ]
+        delete file.laidDown[ npc ]
+        if ( WeaponIsPrecached( weaponName ) )
+        {
+            npc.GiveWeapon( weaponName, WEAPON_INVENTORY_SLOT_ANY )
+            npc.SetActiveWeaponByName( eActiveInventorySlot.mainHand, weaponName )
+        }
+    }
+    return true
+}
+
+// The game's two-man melee against other NPCs, for a kind of NPC the game has such clips for.
+bool function NpcIntellect_SyncedMelee( entity npc, int on )
+{
+    if ( !IsAlive( npc ) || !npc.IsNPC() )
+        return false
+
+    npc.SetCapabilityFlag( bits_CAP_SYNCED_MELEE_ATTACK, on != 0 )
+    return true
+}
+
+// He rides a line from where he stands to `off`. The clips are his model's own; without the slide clip he does not
+// ride. `speed` is units per second, `hang` how far below the line his feet are. The end is told as an event with
+// the text "how": arrived, fell (he died or was torn off) or cut (the line is gone).
+bool function NpcIntellect_RideLine( entity npc, entity line, vector off, string eventKind, float speed,
+	float hang, string mount, string slide, string land )
+{
+    if ( !IsAlive( npc ) || !npc.IsNPC() || !npc.IsInterruptable() || speed <= 0.0 )
+        return false
+    if ( !npc.Anim_HasSequence( slide ) )
+        return false
+
+    thread RideThread( npc, line, off, eventKind, speed, hang, mount, slide, land )
+    return true
+}
+
+void function RideThread( entity npc, entity line, vector off, string eventKind, float speed,
+	float hang, string mount, string slide, string land )
+{
+    vector from = npc.GetOrigin()
+    vector to = off - <0, 0, hang>
+    vector along = to - from
+    float seconds = Length( along ) / speed
+    vector facing = VectorToAngles( along )
+    entity mover = CreateScriptMover( from, <0, facing.y, 0> )
+    table<string, string> result = { how = "fell" }
+
+    OnThreadEnd(
+        function() : ( npc, mover, eventKind, result )
+        {
+            if ( IsValid( npc ) )
+            {
+                npc.ClearParent()
+                if ( IsAlive( npc ) )
+                    npc.Anim_Stop()
+                NpcIntellect_Publish( { kind = eventKind, source = npc, texts = { how = result[ "how" ] } } )
+            }
+            if ( IsValid( mover ) )
+                mover.Destroy()
+        }
+    )
+
+    npc.EndSignal( "OnDeath" )
+    npc.EndSignal( "OnDestroy" )
+    mover.EndSignal( "OnDestroy" )
+
+    if ( npc.Anim_HasSequence( mount ) )
+        waitthread PlayAnim( npc, mount, mover )
+
+    npc.SetParent( mover )
+    thread PlayAnim( npc, slide, mover )
+    mover.NonPhysicsMoveTo( to, seconds, 0.0, 0.0 )
+
+    float endTime = Time() + seconds
+    while ( Time() < endTime )
+    {
+        if ( !IsValid( line ) )
+        {
+            result[ "how" ] = "cut"
+            return
+        }
+        WaitFrame()
+    }
+
+    npc.ClearParent()
+    if ( npc.Anim_HasSequence( land ) )
+        waitthread PlayAnim( npc, land )
+    result[ "how" ] = "arrived"
+}
+
+// A dropship flies in and soldiers of the caller's kind come down its ropes, with the game's own flight and drop.
+// Answers with the seconds until they are on the ground as far as it can be told, 0 when no ship comes. The game can
+// only fly where it has flight data for the ship and a level with nodes for it, and it stops the level when it is
+// asked without.
+float function NpcIntellect_BringByDropship( entity caller, int team, vector place, int count, float seconds )
+{
+    if ( !IsValid( caller ) || !caller.IsNPC() || count < 1 || Flag( "DisableDropships" ) )
+        return 0.0
+
+    string aiSettings = caller.GetAISettingsName()
+    if ( aiSettings == "" || !ModelIsPrecached( DROPSHIP_MODEL ) )
+        return 0.0
+    foreach ( string flight in GetRandomDropshipDropoffAnims() )
+    {
+        if ( !HasAnalysisForModel( DROPSHIP_MODEL, flight ) )
+            return 0.0
+    }
+
+    vector angles = <0, VectorToAngles( caller.GetOrigin() - place ).y, 0>
+    CallinData drop = CreateZipLineSquadDropTable( team, count, place, angles )
+    SetDropTableSpawnFuncs( drop,
+        entity function( int side, vector origin, vector facing ) : ( aiSettings )
+        {
+            return CreateNPCFromAISettings( aiSettings, side, origin, facing )
+        },
+        count
+    )
+
+    // The thread knows whether there is room for the ship before it waits for the first time.
+    thread RunDropshipDropoff( drop )
+    return drop.success ? seconds : 0.0
+}
+
+// Soldiers of the caller's kind start on foot, as 1 squad, at a place out of sight that the plugin has chosen. It tells
+// them where to go. `pace` is how fast they come, in units per second. Answers with the seconds until they are with
+// the caller on the straight way, 0 when nobody comes.
+float function NpcIntellect_WalkIn( entity caller, int team, vector place, int count, float pace )
+{
+    if ( !IsValid( caller ) || !caller.IsNPC() || count < 1 || pace <= 0.0 )
+        return 0.0
+
+    string aiSettings = caller.GetAISettingsName()
+    if ( aiSettings == "" )
+        return 0.0
+
+    // In a circle, with room for 1 more between 2 of them.
+    vector size = caller.GetBoundingMaxs()
+    float reach = 2.0 * Length( <size.x, size.y, 0> )
+    vector way = caller.GetOrigin() - place
+    string squadName = MakeSquadName( team, UniqueString( "npc_intellect" ) )
+    int spawned = 0
+    for ( int i = 0; i < count; i++ )
+    {
+        vector side = <0, 360.0 * i / count, 0>
+        vector spot = place + AnglesToForward( side ) * reach
+        vector ornull ground = NavMesh_ClampPointForHullWithExtents( spot, HULL_HUMAN, <reach, reach, reach> )
+        if ( ground == null )
+            continue
+
+        vector facing = <0, VectorToAngles( way ).y, 0>
+        entity npc = CreateNPCFromAISettings( aiSettings, team, expect vector( ground ), facing )
+        SetSpawnOption_SquadName( npc, squadName )
+        DispatchSpawn( npc )
+        if ( IsAlive( npc ) )
+            spawned++
+    }
+    return spawned > 0 ? Length( way ) / pace : 0.0
+}
+
+// The next deadly hit leaves him 1 health and becomes an event of the given kind: who did it. Nobody fights him from
+// then on. The plugin plays how he falls and ends it with NpcIntellect_LetDie. Another deadly hit after
+// `graceSeconds` kills him at once.
+bool function NpcIntellect_HoldDeath( entity npc, int on, string eventKind, float graceSeconds )
+{
+    if ( !IsAlive( npc ) || !npc.IsNPC() || eventKind == "" )
+        return false
+
+    if ( on == 0 )
+    {
+        if ( npc in file.deaths )
+            delete file.deaths[ npc ]
+        return true
+    }
+    if ( npc in file.deaths )
+        return true
+
+    DeathHold hold
+    hold.eventKind = eventKind
+    hold.grace = graceSeconds
+    hold.source = damagedef_suicide
+    file.deaths[ npc ] <- hold
+    if ( !( npc in file.deathWatched ) )
+    {
+        file.deathWatched[ npc ] <- true
+        AddEntityCallback_OnPostDamaged( npc, KeepFromDeath )
+    }
+    Remember( npc )
+    return true
+}
+
+void function KeepFromDeath( entity npc, var damageInfo )
+{
+    if ( !( npc in file.deaths ) || DamageInfo_GetForceKill( damageInfo ) )
+        return
+    if ( DamageInfo_GetDamage( damageInfo ) < float( npc.GetHealth() ) )
+        return
+
+    DeathHold hold = file.deaths[ npc ]
+    if ( hold.told && Time() >= hold.until )
+    {
+        delete file.deaths[ npc ]
+        NpcIntellect_LeaveBody( npc )
+        return
+    }
+
+    DamageInfo_SetDamage( damageInfo, float( npc.GetHealth() - 1 ) )
+    if ( hold.told )
+        return
+
+    hold.told = true
+    hold.until = Time() + hold.grace
+    hold.attacker = DamageInfo_GetAttacker( damageInfo )
+    hold.inflictor = DamageInfo_GetInflictor( damageInfo )
+    hold.source = DamageInfo_GetDamageSourceIdentifier( damageInfo )
+    npc.SetNoTarget( true )
+    npc.EnableNPCFlag( NPC_IGNORE_ALL )
+    npc.ClearEnemy()
+    NpcIntellect_Publish( { kind = hold.eventKind, source = npc, subject = hold.attacker } )
+}
+
+// He dies now, by the hand of whoever gave him the hit that was held back.
+bool function NpcIntellect_LetDie( entity npc )
+{
+    if ( !IsAlive( npc ) )
+        return false
+
+    entity attacker = npc
+    entity inflictor = npc
+    int source = damagedef_suicide
+    if ( npc in file.deaths )
+    {
+        DeathHold hold = file.deaths[ npc ]
+        if ( IsValid( hold.attacker ) )
+            attacker = hold.attacker
+        if ( IsValid( hold.inflictor ) )
+            inflictor = hold.inflictor
+        source = hold.source
+        delete file.deaths[ npc ]
+    }
+    if ( npc in file.killHeld )
+        delete file.killHeld[ npc ]
+
+    NpcIntellect_LeaveBody( npc )
+    npc.Die( attacker, inflictor, { damageSourceId = source } )
+    return true
+}
+
+// Clips of deaths and executions end with an event that kills whoever plays them, and the game's own handler makes a
+// ragdoll of him even when he survives the damage. While it is held for him those events do nothing. `events` are
+// their names, with spaces between them.
+bool function NpcIntellect_HoldKill( entity who, int on, string events )
+{
+    if ( !IsValid( who ) )
+        return false
+
+    foreach ( string name in split( events, " " ) )
+        TakeOverEvent( name )
+    if ( file.stockEvents.len() == 0 )
+        return false
+
+    if ( on != 0 )
+    {
+        file.killHeld[ who ] <- true
+        Remember( who )
+    }
+    else if ( who in file.killHeld )
+    {
+        delete file.killHeld[ who ]
+    }
+    return true
+}
+
+// Once for each name. Everybody else still gets the game's own handler.
+void function TakeOverEvent( string name )
+{
+    if ( name in file.stockEvents || !( name in svGlobal.globalAnimEventCallbacks ) )
+        return
+
+    file.stockEvents[ name ] <- svGlobal.globalAnimEventCallbacks[ name ]
+    svGlobal.globalAnimEventCallbacks[ name ] = void function( entity who ) : ( name )
+    {
+        if ( who in file.killHeld )
+            return
+        if ( who in file.deaths )
+            NpcIntellect_LetDie( who )
+        else
+            file.stockEvents[ name ]( who )
+    }
+}
+
+// Players of another side can hack him, or no longer. `classes` are the kinds of NPC the game has a hack for, with
+// spaces between them.
+bool function NpcIntellect_SetHackable( entity npc, int on, string classes )
+{
+    if ( !IsAlive( npc ) || !split( classes, " " ).contains( npc.GetClassName() ) )
+        return false
+
+    if ( on != 0 )
+    {
+        EnableLeeching( npc )
+        npc.SetUsableByGroup( "enemies pilot" )
+    }
+    else
+    {
+        DisableLeeching( npc )
+        npc.UnsetUsable()
+    }
+    return true
+}

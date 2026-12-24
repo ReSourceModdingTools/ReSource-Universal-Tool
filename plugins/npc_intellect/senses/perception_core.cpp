@@ -30,6 +30,7 @@ void read_notice(const Json* object, NoticeSettings& out, SettingsReport& report
     section.positive("side_factor", out.side_factor);
     section.number("pressure_narrowing", out.pressure_narrowing, 0.1, 1);
     section.positive("dark_factor", out.dark_factor);
+    section.positive("disoriented_factor", out.disoriented_factor);
     section.share("least_exposed", out.least_exposed);
     section.positive("exposed_factor", out.exposed_factor);
     section.positive("fast_speed", out.fast_speed);
@@ -135,6 +136,7 @@ double notice_time(const NoticeSettings& settings, const Look& look)
     time *= between(1, settings.side_factor,
                     (angle - settings.centre_angle) / (settings.edge_angle - settings.centre_angle));
     time *= between(settings.dark_factor, 1, look.light);
+    time *= between(1, settings.disoriented_factor, look.disoriented);
     time *= settings.least_exposed < 1
                 ? between(settings.exposed_factor, 1,
                           (look.exposed - settings.least_exposed) / (1 - settings.least_exposed))

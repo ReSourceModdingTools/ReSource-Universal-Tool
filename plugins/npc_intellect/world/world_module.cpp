@@ -69,6 +69,9 @@ struct Layout
     std::uint32_t angles = 0, velocity = 0, weapon_table = 0, weapon_row = 0, weapon_info = 0, weapon_name = 0,
                   grenade_weapon = 0, weapon_index = 0;
     std::int64_t no_weapon = 0;
+    // The entity list, and what a zipline says about itself.
+    std::uint32_t entries = 0, entry_size = 0, entry_entity = 0, line_next = 0, line_previous = 0, line_enabled = 0,
+                  line_detaches = 0, line_scale = 0, line_count = 0, line_points = 0, line_room = 0;
 };
 // Only needed to hand a spot to the engine's cover task.
 struct HintLayout
@@ -1107,6 +1110,8 @@ class World final : public Module
                                                          std::string& error) {
             return write_level_file(folder, name, bytes, error);
         };
+        if (reads_lines_)
+            ports.lines = [this, &host] { return find_lines(host); };
         if (names_grenades_)
             ports.thrown_weapon = [&host](Handle who) -> std::string {
                 const void* const npc = host.npc(who);
@@ -1464,6 +1469,25 @@ class World final : public Module
         grenades.field("npc.grenade_weapon", 8, l.grenade_weapon);
         grenades.field("weapon.info_index", 2, l.weapon_index);
         names_grenades_ = grenades.good() && names_weapons_;
+        Lookup lines(build, "nobody knows the ziplines of the level");
+        lines.global("entity_list", l.entries);
+        lines.size("entity_entry", l.entry_size);
+        lines.field("entity_entry.entity", 8, l.entry_entity);
+        lines.field("zipline.next", 4, l.line_next);
+        lines.field("zipline.previous", 4, l.line_previous);
+        lines.field("zipline.enabled", 1, l.line_enabled);
+        lines.field("zipline.detach_end_on_use", 1, l.line_detaches);
+        lines.field("zipline.speed_scale", 4, l.line_scale);
+        lines.field("zipline.point_count", 4, l.line_count);
+        const Field* const rope = build.field("zipline.points");
+        if (rope)
+        {
+            l.line_points = rope->at;
+            l.line_room = rope->size / static_cast<std::uint32_t>(sizeof(Vec3));
+        }
+        else
+            plugin::warn("world: the bindings lack the field zipline.points, nobody knows the ziplines of the level");
+        reads_lines_ = lines.good() && rope;
         Lookup level(build, "no file of the level is looked for");
         level.global("server_map_name", map_name_);
         level.size("server_map_name", map_name_size_);
@@ -1627,6 +1651,60 @@ class World final : public Module
             host.kernel().unwatch(kAim);
     }
 
+    // The points of 1 stretch of rope: as it hangs now, or straight between its ends when the game holds none.
+    std::vector<Vec3> rope_of(const Host& host, const void* line) const
+    {
+        const Layout& l = g_layout;
+        std::vector<Vec3> points;
+        const std::int32_t count = read<std::int32_t>(line, l.line_count);
+        if (count >= 2 && static_cast<std::uint32_t>(count) <= l.line_room)
+            for (std::int32_t i = 0; i < count; ++i)
+                points.push_back(read<Vec3>(line, l.line_points + static_cast<std::size_t>(i) * sizeof(Vec3)));
+        else if (const void* const end = host.entity(read<Handle>(line, l.line_next)))
+            points = {read<Vec3>(line, l.origin), read<Vec3>(end, l.origin)};
+        if (std::any_of(points.begin(), points.end(), [](const Vec3& at) { return !std::isfinite(dot(at, at)); }))
+            points.clear();
+        return points;
+    }
+
+    // Every zipline of the level. A line over several nodes is 1 line.
+    std::vector<Line> find_lines(const Host& host)
+    {
+        const Layout& l = g_layout;
+        const std::string& wanted = g_service->settings().line_class;
+        std::vector<Line> result;
+        const auto is_line = [&](const void* entity) {
+            return entity && classes_.native(host.image(), entity) == wanted;
+        };
+        const std::uint64_t slots = std::uint64_t{1} << l.index_bits;
+        for (std::uint64_t i = 0; i < slots; ++i)
+        {
+            const std::uint64_t at = l.entries + i * l.entry_size;
+            if (at + l.entry_size > host.image().size)
+                break;
+            const void* const first = read<const void*>(at_rva(at), l.entry_entity);
+            if (!is_line(first) || is_line(host.entity(read<Handle>(first, l.line_previous))))
+                continue;
+            Line line;
+            line.id = read<Handle>(first, l.handle);
+            line.speed_scale = read<float>(first, l.line_scale);
+            bool whole = std::isfinite(line.speed_scale);
+            std::set<const void*> seen;
+            for (const void* part = first; is_line(part) && seen.insert(part).second;
+                 part = host.entity(read<Handle>(part, l.line_next)))
+            {
+                const std::vector<Vec3> rope = rope_of(host, part);
+                whole = whole && rope.size() > 1 && read<std::uint8_t>(part, l.line_enabled) != 0;
+                line.points.insert(line.points.end(), rope.begin(), rope.end());
+                // Its far end falls once somebody takes it, so nobody starts from there.
+                line.backward = line.backward && read<std::uint8_t>(part, l.line_detaches) == 0;
+            }
+            if (whole)
+                result.push_back(std::move(line));
+        }
+        return result;
+    }
+
     // The engine's own list of places its NPCs run from: grenades and whatever scripts added.
     void mirror_dangers(const Host& host) const
     {
@@ -1673,6 +1751,8 @@ class World final : public Module
     static constexpr std::string_view kAim = "aim.ray";
 
     int compromised_ = -1; // the number of the engine's condition
+    EngineClasses classes_;
+    bool reads_lines_ = false;
     bool reads_dangers_ = false, names_level_ = false, names_weapons_ = false, names_grenades_ = false;
     bool watches_events_ = false, watches_aims_ = false;
     std::uint32_t map_name_ = 0, map_name_size_ = 0;

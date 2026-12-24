@@ -1,0 +1,861 @@
+#include "medic_core.hpp"
+
+#include <algorithm>
+#include <cmath>
+#include <tuple>
+
+namespace npci
+{
+namespace
+{
+constexpr const char* kSubject = "subject";
+constexpr const char* kCover = "cover"; // the 1 kind of place that is no row of world.json
+constexpr std::string_view kMark = "mark.";
+constexpr double kNever = std::numeric_limits<double>::infinity();
+constexpr double kDegrees = 57.295779513082320876;
+
+double yaw_of(const Vec3& way)
+{
+    return std::atan2(static_cast<double>(way.y), static_cast<double>(way.x)) * kDegrees;
+}
+
+bool named(const std::vector<std::string>& names, const ClipMoment& moment)
+{
+    return std::any_of(names.begin(), names.end(),
+                       [&](const std::string& name) { return name == moment.name || name == moment.options; });
+}
+
+bool within(const FactRange& range, double value)
+{
+    return value >= range.low && value <= range.high;
+}
+
+std::string clip_key(const std::string& act, const std::string& stage, const std::string& part, const std::string& clip)
+{
+    return act + '/' + stage + '/' + part + '/' + clip;
+}
+} // namespace
+
+MedicCore::MedicCore(Kernel& kernel, MedicWorld& world) : kernel_(kernel), world_(world)
+{
+}
+
+void MedicCore::configure(MedicSettings settings)
+{
+    // Whoever is in an act is in a row that goes away now.
+    release_all();
+    settings_ = std::move(settings);
+    failed_.clear();
+}
+
+void MedicCore::clear()
+{
+    running_.clear();
+    memory_.clear();
+    bodies_.clear();
+    shown_.clear();
+    failed_.clear();
+    next_look_ = 0;
+}
+
+void MedicCore::release_all()
+{
+    for (Running& run : running_)
+        release(run);
+    running_.clear();
+}
+
+void MedicCore::gone(Handle who)
+{
+    memory_.erase(SubjectId(false, who));
+    for (std::size_t i = running_.size(); i-- > 0;)
+    {
+        Running& run = running_[i];
+        bool part = false, meant = false;
+        for (const auto& [name, held] : run.cast)
+            if (held == who)
+            {
+                part = true;
+                const auto playing = run.playing.find(name);
+                meant = playing != run.playing.end() && playing->second.row->dies;
+            }
+        if (!part || meant)
+            continue;
+        tell(run, "medic.act", "broken");
+        release(run);
+        running_.erase(running_.begin() + static_cast<std::ptrdiff_t>(i));
+    }
+}
+
+void MedicCore::tick(double now)
+{
+    for (std::size_t i = 0; i < running_.size();)
+    {
+        if (step(running_[i], now))
+        {
+            ++i;
+            continue;
+        }
+        release(running_[i]);
+        running_.erase(running_.begin() + static_cast<std::ptrdiff_t>(i));
+        next_look_ = now; // who lies there needs his pose back at once
+    }
+    if (now < next_look_)
+        return;
+    next_look_ = now + settings_.look;
+    bodies_ = world_.bodies();
+    keep_downable(now);
+    for (const Subject& subject : look_for_subjects(now))
+        seek(subject, now);
+}
+
+bool MedicCore::busy(Handle who) const
+{
+    return running(who) != nullptr;
+}
+
+std::string_view MedicCore::act_of(Handle who) const
+{
+    const Running* const run = running(who);
+    return run ? std::string_view(run->act->id) : std::string_view();
+}
+
+const MedicCore::Running* MedicCore::running(Handle who) const
+{
+    if (who == kNoHandle)
+        return nullptr;
+    for (const Running& run : running_)
+        for (const auto& [part, held] : run.cast)
+            if (held == who)
+                return &run;
+    return nullptr;
+}
+
+std::vector<MedicCore::Subject> MedicCore::look_for_subjects(double now)
+{
+    std::vector<Subject> out;
+    const auto remember = [&](const Subject& subject) {
+        const auto [entry, fresh] = memory_.try_emplace({subject.kind == SubjectKind::body, subject.key});
+        Memory& memory = entry->second;
+        if (!fresh && memory.kind == subject.kind)
+            return;
+        memory.kind = subject.kind;
+        memory.since = now;
+        memory.next.clear();
+        memory.until = subject.kind == SubjectKind::downed && memory.high > 0
+                           ? now + kernel_.stream("medic").range(memory.low, memory.high)
+                           : kNever;
+    };
+    for (const Handle who : world_.soldiers())
+    {
+        PersonLook look;
+        if (!world_.person(who, look) || !look.alive)
+            continue;
+        Subject subject;
+        subject.kind = look.downed       ? SubjectKind::downed
+                       : look.stood_down ? SubjectKind::captive
+                                         : SubjectKind::soldier;
+        subject.key = who;
+        subject.actor = who;
+        subject.place = look.place;
+        subject.yaw = look.yaw;
+        subject.team = look.team;
+        remember(subject);
+        Memory& memory = memory_[{false, who}];
+        if (subject.kind == SubjectKind::downed && now >= memory.until)
+        {
+            if (world_.set_downable(who, false))
+            {
+                memory.until = kNever;
+                memory.downable = false;
+            }
+            continue;
+        }
+        if (look.free || subject.kind != SubjectKind::soldier || running(who))
+            out.push_back(subject);
+    }
+    std::set<std::uint64_t> there;
+    for (const BodyLook& body : bodies_)
+    {
+        Subject subject;
+        subject.kind = SubjectKind::body;
+        subject.key = body.id;
+        subject.actor = body.actor;
+        subject.place = body.place;
+        subject.yaw = body.yaw;
+        subject.team = body.team;
+        subject.died = body.died;
+        subject.found = body.found;
+        there.insert(body.id);
+        remember(subject);
+        out.push_back(subject);
+    }
+    for (auto it = memory_.begin(); it != memory_.end();)
+        it = it->first.first && !there.count(it->first.second) ? memory_.erase(it) : std::next(it);
+    return out;
+}
+
+void MedicCore::keep_downable(double)
+{
+    for (const Handle who : world_.soldiers())
+    {
+        PersonLook look;
+        if (!world_.person(who, look) || !look.alive || look.downed || look.stood_down)
+            continue;
+        Memory& memory = memory_.try_emplace({false, who}).first->second;
+        if (!memory.luck)
+            memory.luck = kernel_.stream("medic").real();
+        const DownRow* fit = nullptr;
+        for (const DownRow& row : settings_.downable)
+            if (*memory.luck < row.chance && person_fits(row.when, who, look.place))
+            {
+                fit = &row;
+                break;
+            }
+        if (fit)
+        {
+            memory.low = fit->low;
+            memory.high = fit->high;
+        }
+        if ((fit != nullptr) != memory.downable && world_.set_downable(who, fit != nullptr))
+            memory.downable = fit != nullptr;
+    }
+}
+
+bool MedicCore::subject_fact(const Subject& subject, std::string_view name, double now, double& out)
+{
+    const bool body = subject.kind == SubjectKind::body;
+    const auto known = memory_.find({body, subject.key});
+    if (known == memory_.end())
+        return false;
+    const Memory& memory = known->second;
+    if (name.substr(0, kMark.size()) == kMark)
+    {
+        out = memory.marks.count(std::string(name.substr(kMark.size()))) ? 1 : 0;
+        return true;
+    }
+    if (name == "since_s")
+    {
+        out = now - memory.since;
+        return true;
+    }
+    if (name == "left_s")
+    {
+        out = memory.until - now;
+        return subject.kind == SubjectKind::downed;
+    }
+    if (body && name == "died_s")
+    {
+        out = now - subject.died;
+        return true;
+    }
+    if (body && name == "found")
+    {
+        out = subject.found ? 1 : 0;
+        return true;
+    }
+    return subject.actor != kNoHandle && !body && world_.fact(subject.actor, name, out);
+}
+
+bool MedicCore::fits(const std::vector<FactRange>& when, const Subject& subject, double now)
+{
+    return std::all_of(when.begin(), when.end(), [&](const FactRange& range) {
+        double value = 0;
+        return subject_fact(subject, range.fact, now, value) && within(range, value);
+    });
+}
+
+bool MedicCore::person_fits(const std::vector<FactRange>& when, Handle who, const Vec3& subject)
+{
+    return std::all_of(when.begin(), when.end(), [&](const FactRange& range) {
+        double value = 0;
+        PersonLook look;
+        // How much higher than he the one it is about lies.
+        if (range.fact == "above")
+            return world_.person(who, look) && within(range, static_cast<double>(subject.z - look.place.z));
+        return world_.fact(who, range.fact, value) && within(range, value);
+    });
+}
+
+void MedicCore::seek(const Subject& subject, double now)
+{
+    const SubjectId self{subject.kind == SubjectKind::body, subject.key};
+    // A body may have no entity, so an act with it is found by whom it is about.
+    const auto about = std::find_if(running_.begin(), running_.end(),
+                                    [&](const Running& each) { return each.subject == self; });
+    const Running* const run = about != running_.end() ? &*about : running(subject.actor);
+    if (run && (!run->act->yields || run->subject != self))
+        return;
+    const double rank = run ? run->act->rank : -kNever;
+    Memory& memory = memory_[self];
+    Random& random = kernel_.stream("medic");
+
+    std::vector<std::tuple<double, double, const ActRow*>> wanted;
+    for (const ActRow& act : settings_.acts)
+    {
+        if (act.of != subject.kind || act.rank <= rank || act.weight <= 0)
+            continue;
+        const auto next = memory.next.find(act.id);
+        if ((next != memory.next.end() && now < next->second) || !fits(act.when, subject, now))
+            continue;
+        // The smallest of these is each act's turn as often as its weight says.
+        wanted.emplace_back(-act.rank, -std::log(1 - random.real()) / act.weight, &act);
+    }
+    std::sort(wanted.begin(), wanted.end());
+    for (const auto& [order, turn, act] : wanted)
+    {
+        if (!random.chance(act->chance))
+        {
+            memory.next[act->id] = now + act->again;
+            continue;
+        }
+        std::map<std::string, Handle> parts;
+        if (cast(*act, subject, parts) && begin(*act, subject, std::move(parts), now))
+        {
+            failed_.erase(act->id);
+            memory.next[act->id] = now + act->again;
+            return;
+        }
+        memory.next[act->id] = now + settings_.retry;
+    }
+}
+
+bool MedicCore::cast(const ActRow& act, const Subject& subject, std::map<std::string, Handle>& out)
+{
+    out[kSubject] = subject.actor;
+    if (!can_play(act, kSubject, subject.actor))
+    {
+        failed_[act.id] = "the one it is about cannot play his clips";
+        return false;
+    }
+    std::vector<Handle> soldiers = world_.soldiers();
+    std::vector<Handle> everybody = soldiers;
+    for (const Handle who : world_.others())
+        if (std::find(soldiers.begin(), soldiers.end(), who) == soldiers.end())
+            everybody.push_back(who);
+    for (const PartRow& part : act.parts)
+    {
+        Handle best = kNoHandle;
+        double nearest = part.within;
+        for (const Handle who : part.from == CastFrom::anybody ? everybody : soldiers)
+        {
+            PersonLook look;
+            const bool taken =
+                std::any_of(out.begin(), out.end(), [&](const auto& entry) { return entry.second == who; });
+            if (taken || running(who) || !world_.person(who, look) || !look.alive || look.downed || look.stood_down ||
+                !look.free)
+                continue;
+            const double away = static_cast<double>(distance(look.place, subject.place));
+            if (away > nearest || (part.from == CastFrom::mate && look.team != subject.team) ||
+                (part.from == CastFrom::foe && look.team == subject.team))
+                continue;
+            if (!part.classes.empty() &&
+                std::find(part.classes.begin(), part.classes.end(), look.kind) == part.classes.end())
+                continue;
+            if ((!part.ability.empty() && !world_.can(who, part.ability)) ||
+                !person_fits(part.when, who, subject.place) || !can_play(act, part.id, who))
+                continue;
+            best = who;
+            nearest = away;
+        }
+        if (best == kNoHandle)
+        {
+            failed_[act.id] = "nobody near can be the " + part.id;
+            return false;
+        }
+        out[part.id] = best;
+    }
+    return true;
+}
+
+bool MedicCore::can_play(const ActRow& act, const std::string& part, Handle who)
+{
+    for (const StageRow& stage : act.stages)
+        for (const ClipRow& row : stage.clips)
+        {
+            if (row.part == part && (who == kNoHandle || !can_show(row, who)))
+                return false;
+        }
+    return true;
+}
+
+bool MedicCore::usable(const ClipRow& row, Handle who, const std::string& clip, Playing& out)
+{
+    out = Playing();
+    ClipLook look;
+    if (!world_.clip(who, clip, look) || (look.seconds <= 0 && !look.loops))
+        return false;
+    // Without the events nobody knows whether the clip kills him.
+    if (!look.events_known && (!row.cut_before.empty() || (!row.dies && !settings_.deadly.empty())))
+        return false;
+    double cut = kNever;
+    for (const ClipMoment& moment : look.events)
+        if (named(row.cut_before, moment) ||
+            (!row.dies && !row.hold_death && named(settings_.deadly, moment)))
+            cut = std::min(cut, moment.at - settings_.margin);
+    if (cut < settings_.least)
+        return false;
+    out.row = &row;
+    out.clip = clip;
+    out.until = cut < kNever ? cut : (look.loops ? kNever : look.seconds);
+    out.look = std::move(look);
+    return true;
+}
+
+bool MedicCore::can_show(const ClipRow& row, Handle who)
+{
+    Playing ignored;
+    const auto good = [&](const std::string& clip) { return usable(row, who, clip, ignored); };
+    return std::any_of(row.clips.begin(), row.clips.end(), good) ||
+           std::any_of(row.fallback.begin(), row.fallback.end(), good);
+}
+
+bool MedicCore::draw_clip(const ClipRow& row, Handle who, const std::string& before, Playing& out)
+{
+    std::vector<std::string> order = row.clips;
+    for (std::size_t i = order.size(); i > 1; --i)
+        std::swap(order[i - 1], order[kernel_.stream("medic").index(i)]);
+    if (const auto known = std::find(order.begin(), order.end(), before); known != order.end())
+        std::iter_swap(order.begin(), known);
+    order.insert(order.end(), row.fallback.begin(), row.fallback.end());
+    return std::any_of(order.begin(), order.end(),
+                       [&](const std::string& clip) { return usable(row, who, clip, out); });
+}
+
+bool MedicCore::begin(const ActRow& act, const Subject& subject, std::map<std::string, Handle> cast, double now)
+{
+    Running run;
+    run.act = &act;
+    run.subject = {subject.kind == SubjectKind::body, subject.key};
+    run.kind = subject.kind;
+    run.cast = std::move(cast);
+    run.root = subject.place;
+    run.yaw = subject.yaw;
+    if (!act.place.empty())
+    {
+        run.has_place = world_.place(act.place, lead(run), subject.place, act.place_within, run.place);
+        if (!run.has_place)
+        {
+            failed_[act.id] = act.place == kCover ? "no cover in reach" : "no place of the kind " + act.place;
+            return false;
+        }
+    }
+    // The pose he was in ends only when the act can begin.
+    for (std::size_t i = 0; i < running_.size(); ++i)
+        if (running_[i].subject == run.subject)
+        {
+            release(running_[i]);
+            running_.erase(running_.begin() + static_cast<std::ptrdiff_t>(i));
+            break;
+        }
+    if (!enter(run, 0, now))
+    {
+        release(run);
+        return false;
+    }
+    tell(run, "medic.act", "begin");
+    running_.push_back(std::move(run));
+    return true;
+}
+
+Handle MedicCore::lead(const Running& run) const
+{
+    for (const PartRow& part : run.act->parts)
+        if (const auto held = run.cast.find(part.id); held != run.cast.end())
+            return held->second;
+    return run.cast.at(kSubject);
+}
+
+bool MedicCore::where(const Running& run, const std::string& part, Vec3& out, double& yaw)
+{
+    if (part == kSubject && run.kind == SubjectKind::body)
+    {
+        for (const BodyLook& body : bodies_)
+            if (body.id == run.subject.second)
+            {
+                out = body.place;
+                yaw = body.yaw;
+                return true;
+            }
+        return false;
+    }
+    PersonLook look;
+    if (!world_.person(run.cast.at(part), look))
+        return false;
+    out = look.place;
+    yaw = look.yaw;
+    return true;
+}
+
+bool MedicCore::enter(Running& run, std::size_t index, double now)
+{
+    const StageRow& stage = run.act->stages[index];
+    run.stage = index;
+    run.ends = now + stage.timeout;
+    for (const auto& [part, who] : run.cast)
+        if (part != kSubject || run.kind != SubjectKind::body)
+            // A walking man needs his planner.
+            world_.own(who, std::any_of(stage.go.begin(), stage.go.end(),
+                                        [&, name = part](const GoRow& go) { return go.part == name; })
+                                ? 0
+                                : kNever);
+    if (!stage.clips.empty() && !play(run, stage, now))
+        return false;
+    for (const GoRow& go : stage.go)
+    {
+        const Handle who = run.cast.at(go.part);
+        Vec3 from, to = run.place.position;
+        double yaw = 0;
+        if (!where(run, go.part, from, yaw) || (!go.to_place && !where(run, kSubject, to, yaw)))
+            return false;
+        // On his own side of whoever he goes to.
+        to = to + normalized(from - to) * static_cast<float>(std::min<double>(go.apart, distance(from, to)));
+        if (static_cast<double>(distance_2d(from, to)) > settings_.arrived && !world_.walk(who, to, stage.timeout))
+        {
+            failed_[run.act->id] = "the " + go.part + " cannot get there";
+            return false;
+        }
+    }
+    return true;
+}
+
+bool MedicCore::play(Running& run, const StageRow& stage, double now)
+{
+    run.playing.clear();
+    for (const ClipRow& row : stage.clips)
+    {
+        const Handle who = run.cast.at(row.part);
+        const std::string pose = run.act->id + '/' + stage.id + '/' + row.part;
+        std::map<std::string, std::string>& poses = memory_[run.subject].pose;
+        Playing playing;
+        if (!draw_clip(row, who, run.act->yields ? poses[pose] : std::string(), playing))
+        {
+            failed_[run.act->id] = "the " + row.part + " cannot play his clip of " + stage.id;
+            return false;
+        }
+        if (run.act->yields)
+            poses[pose] = playing.clip;
+        run.playing[row.part] = std::move(playing);
+    }
+
+    double yaw = 0;
+    Vec3 subject = run.root;
+    where(run, kSubject, subject, yaw);
+    Vec3 root = run.root;
+    switch (stage.root)
+    {
+    case StageRoot::act:
+        break;
+    case StageRoot::subject:
+        root = subject;
+        run.yaw = yaw;
+        break;
+    case StageRoot::lead:
+        for (const PartRow& part : run.act->parts)
+            if (where(run, part.id, root, yaw))
+            {
+                run.yaw = distance_2d(root, subject) > 0 ? yaw_of(subject - root) : yaw;
+                break;
+            }
+        break;
+    case StageRoot::place:
+        root = run.place.position;
+        if (run.place.has_yaw)
+            run.yaw = run.place.yaw;
+        break;
+    }
+    if (stage.drag != StageDrag::none)
+    {
+        const auto dragged = run.playing.find(kSubject);
+        const Vec3 travel = (dragged != run.playing.end() ? dragged : run.playing.begin())->second.look.travel;
+        const Vec3 way = run.place.position - subject;
+        run.left_to_go = static_cast<double>(distance_2d(run.place.position, subject));
+        if (run.left_to_go > 0)
+            run.yaw = yaw_of(way) - (distance_2d(travel, Vec3{}) > 0 ? yaw_of(travel) : 0);
+        const float reach = distance_2d(travel, Vec3{});
+        if (!world_.clear(subject, subject + normalized(Vec3{way.x, way.y, 0}) * reach))
+        {
+            failed_[run.act->id] = "something is in the way";
+            return false;
+        }
+    }
+    run.root = root;
+
+    // Everybody stops together: at the first cut, else when the longest clip or the wanted time is over.
+    double length = 0, cut = kNever, turn = 0;
+    for (const auto& [part, playing] : run.playing)
+    {
+        turn = std::max(turn, playing.look.seconds);
+        if (!playing.look.loops)
+            length = std::max(length, playing.until);
+        if (playing.until < playing.look.seconds || (playing.look.loops && playing.until < kNever))
+            cut = std::min(cut, playing.until);
+    }
+    if (!stage.go.empty())
+        length = stage.timeout;
+    else if (stage.high > 0)
+        length = kernel_.stream("medic").range(stage.low, stage.high);
+    else if (length <= 0)
+        length = turn;
+    length = std::min(length, cut);
+    run.ends = now + length;
+
+    std::vector<PartPlay> parts;
+    for (auto& [part, playing] : run.playing)
+    {
+        const double until = std::min(playing.until, length);
+        parts.push_back({run.cast.at(part), playing.clip, until, playing.row->hold_death});
+        const bool lasts = stage.high > 0 || !stage.go.empty();
+        playing.again = lasts && !playing.look.loops && until < length ? now + until : 0;
+        ++shown_[clip_key(run.act->id, stage.id, part, playing.clip)];
+    }
+    std::string error;
+    if (world_.play(parts, run.root, run.yaw, error))
+        return true;
+    failed_[run.act->id] = error.empty() ? "the clips could not be started" : error;
+    for (const auto& [part, playing] : run.playing)
+        --shown_[clip_key(run.act->id, stage.id, part, playing.clip)];
+    return false;
+}
+
+// A short clip in a stage that lasts longer starts again.
+void MedicCore::replay(Running& run, double now)
+{
+    for (auto& [part, playing] : run.playing)
+    {
+        if (playing.again <= 0 || now < playing.again || now >= run.ends)
+            continue;
+        const double until = std::min(playing.until, run.ends - now);
+        std::string error;
+        const PartPlay again{run.cast.at(part), playing.clip, until, playing.row->hold_death};
+        const bool good = world_.play({again}, run.root, run.yaw, error);
+        playing.again = good ? now + until : 0;
+    }
+}
+
+bool MedicCore::present(const Running& run)
+{
+    for (const auto& [part, who] : run.cast)
+    {
+        if (part == kSubject && run.kind == SubjectKind::body)
+        {
+            if (!run.body_gone && std::none_of(bodies_.begin(), bodies_.end(), [&](const BodyLook& body) {
+                    return body.id == run.subject.second;
+                }))
+                return false;
+            continue;
+        }
+        const auto playing = run.playing.find(part);
+        if (playing != run.playing.end() && playing->second.row->dies)
+            continue;
+        PersonLook look;
+        if (!world_.person(who, look) || !look.alive)
+            return false;
+        const SubjectKind wanted = part == kSubject ? run.kind : SubjectKind::soldier;
+        if (look.downed != (wanted == SubjectKind::downed) ||
+            (!look.downed && look.stood_down != (wanted == SubjectKind::captive)))
+            return false;
+    }
+    return true;
+}
+
+bool MedicCore::arrived(const Running& run, const StageRow& stage)
+{
+    return std::all_of(stage.go.begin(), stage.go.end(), [&](const GoRow& go) {
+        Vec3 at, to = run.place.position;
+        double yaw = 0;
+        return where(run, go.part, at, yaw) && (go.to_place || where(run, kSubject, to, yaw)) &&
+               static_cast<double>(distance_2d(at, to)) <= go.apart + settings_.arrived;
+    });
+}
+
+bool MedicCore::step(Running& run, double now)
+{
+    const auto broken = [&] {
+        tell(run, "medic.act", "broken");
+        return false;
+    };
+    if (!present(run))
+        return broken();
+    if (!run.stopping && !run.act->stop.empty())
+        for (const auto& [part, who] : run.cast)
+        {
+            if ((part == kSubject && run.kind == SubjectKind::body) || !person_fits(run.act->stop, who, run.root))
+                continue;
+            // Whoever is still on his way just stops.
+            if (run.act->on_stop.empty() || !run.act->stages[run.stage].go.empty())
+                return broken();
+            run.stopping = true;
+            for (std::size_t i = 0; i < run.act->stages.size(); ++i)
+                if (run.act->stages[i].id == run.act->on_stop)
+                    return enter(run, i, now) || broken();
+        }
+
+    const StageRow& stage = run.act->stages[run.stage];
+    if (!stage.go.empty())
+    {
+        if (!arrived(run, stage))
+        {
+            if (now >= run.ends)
+            {
+                failed_[run.act->id] = "somebody did not get there in time";
+                return broken();
+            }
+            replay(run, now);
+            return true;
+        }
+        for (const GoRow& go : stage.go)
+            world_.stop_walk(run.cast.at(go.part));
+    }
+    else if (now < run.ends)
+    {
+        replay(run, now);
+        return true;
+    }
+
+    if (stage.drag == StageDrag::repeat)
+    {
+        Vec3 at;
+        double yaw = 0;
+        const auto dragged = run.playing.find(kSubject);
+        const double reach =
+            dragged != run.playing.end() ? static_cast<double>(distance_2d(dragged->second.look.travel, Vec3{})) : 0;
+        if (where(run, kSubject, at, yaw))
+        {
+            const double left = static_cast<double>(distance_2d(run.place.position, at));
+            // Once more only when the last time brought him nearer and the next one does not take him past it.
+            if (left > settings_.arrived && left < run.left_to_go && left > reach / 2)
+                return enter(run, run.stage, now) || broken();
+        }
+    }
+    finish_stage(run, stage);
+    if (stage.last || run.stage + 1 >= run.act->stages.size())
+    {
+        tell(run, "medic.act", "end");
+        return false;
+    }
+    if (!enter(run, run.stage + 1, now))
+        return broken();
+    tell(run, "medic.act", "stage");
+    return true;
+}
+
+void MedicCore::finish_stage(Running& run, const StageRow& stage)
+{
+    for (const EffectRow& effect : stage.effects)
+        switch (effect.kind)
+        {
+        case EffectKind::mark:
+            memory_[run.subject].marks.insert(effect.what);
+            break;
+        case EffectKind::publish:
+            tell(run, effect.what, "stage");
+            break;
+        case EffectKind::found:
+            if (run.kind == SubjectKind::body)
+                world_.found(run.subject.second, lead(run));
+            break;
+        case EffectKind::remove_body:
+            if (run.kind == SubjectKind::body)
+            {
+                world_.remove_body(run.subject.second);
+                run.body_gone = true;
+            }
+            break;
+        case EffectKind::let_die:
+            if (run.kind == SubjectKind::downed)
+                memory_[run.subject].until = 0;
+            break;
+        }
+}
+
+void MedicCore::release(Running& run)
+{
+    for (const auto& [part, playing] : run.playing)
+        world_.stop(run.cast.at(part));
+    if (run.act && run.stage < run.act->stages.size())
+        for (const GoRow& go : run.act->stages[run.stage].go)
+            world_.stop_walk(run.cast.at(go.part));
+    for (const auto& [part, who] : run.cast)
+        if (part != kSubject || run.kind != SubjectKind::body)
+            world_.own(who, 0);
+    run.playing.clear();
+}
+
+void MedicCore::tell(const Running& run, std::string_view kind, std::string_view phase)
+{
+    Event event;
+    event.kind = std::string(kind);
+    event.time = kernel_.now();
+    event.source = lead(run);
+    event.subject = run.cast.at(kSubject);
+    Vec3 at = run.root;
+    double yaw = 0;
+    where(run, kSubject, at, yaw);
+    event.at(at);
+    event.set("act", std::string_view(run.act->id)).set("phase", phase);
+    event.set("stage", std::string_view(run.act->stages[run.stage].id));
+    kernel_.publish(std::move(event));
+}
+
+std::vector<ClipReport> MedicCore::coverage()
+{
+    const std::vector<Handle> soldiers = world_.soldiers();
+    std::vector<Handle> everybody = world_.others();
+    everybody.insert(everybody.end(), soldiers.begin(), soldiers.end());
+    std::vector<Handle> bodies;
+    for (const BodyLook& body : bodies_)
+        if (body.actor != kNoHandle)
+            bodies.push_back(body.actor);
+
+    std::vector<ClipReport> out;
+    for (const ActRow& act : settings_.acts)
+        for (const StageRow& stage : act.stages)
+            for (const ClipRow& row : stage.clips)
+            {
+                const auto part = std::find_if(act.parts.begin(), act.parts.end(),
+                                               [&](const PartRow& each) { return each.id == row.part; });
+                std::vector<Handle> who = part == act.parts.end() ? (act.of == SubjectKind::body ? bodies : soldiers)
+                                          : part->from == CastFrom::anybody ? everybody
+                                                                            : soldiers;
+                if (part != act.parts.end() && !part->classes.empty())
+                    who.erase(std::remove_if(who.begin(), who.end(),
+                                             [&](Handle one) {
+                                                 PersonLook look;
+                                                 return !world_.person(one, look) ||
+                                                        std::find(part->classes.begin(), part->classes.end(),
+                                                                  look.kind) == part->classes.end();
+                                             }),
+                              who.end());
+                std::vector<std::string> clips = row.clips;
+                clips.insert(clips.end(), row.fallback.begin(), row.fallback.end());
+                for (const std::string& clip : clips)
+                {
+                    ClipReport report;
+                    report.clip = clip;
+                    report.act = act.id;
+                    report.stage = stage.id;
+                    report.part = row.part;
+                    const auto shown = shown_.find(clip_key(act.id, stage.id, row.part, clip));
+                    report.shown = shown != shown_.end() ? shown->second : 0;
+                    const auto failed = failed_.find(act.id);
+                    ClipLook look;
+                    Playing playing;
+                    if (report.shown > 0)
+                        report.reason.clear();
+                    else if (who.empty())
+                        report.reason = "nobody of the kind is here";
+                    else if (std::none_of(who.begin(), who.end(),
+                                          [&](Handle one) { return world_.clip(one, clip, look); }))
+                        report.reason = "no model here has the clip";
+                    else if (std::none_of(who.begin(), who.end(),
+                                          [&](Handle one) { return usable(row, one, clip, playing); }))
+                        report.reason = "its events are not known or come too early";
+                    else
+                        report.reason = failed != failed_.end() ? failed->second : "has not come up yet";
+                    out.push_back(std::move(report));
+                }
+            }
+    return out;
+}
+} // namespace npci

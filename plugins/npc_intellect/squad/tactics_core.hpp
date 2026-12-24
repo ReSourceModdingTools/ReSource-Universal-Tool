@@ -77,6 +77,7 @@ struct CommandSettings
     double comms_range = 0;          // 0: the radio reaches everybody
     double effective_fire_window = 0; // the enemy counts as held down this long after the last sustained fire
     double fire_gap_settle = 0;      // a gap in the fire is told again only after so long without 1
+    double prepared_low = 0, prepared_high = 0; // seconds until a man starts on an answer he had ready
     Curve comply_curve;              // risk against the share of his will that is left
 };
 
@@ -86,6 +87,8 @@ struct TacticsSettings
     std::vector<RankRule> rules;
     std::string default_row;
     std::vector<FactTest> managed; // who takes part in squads at all
+    // By the name of a number of the trait table: how a soldier's seniority (0 to 1) scales it.
+    std::map<std::string, Curve, std::less<>> seniority;
     ProfileScale aggression;
     ProfileScale difficulty;
     CommandSettings command;
@@ -96,6 +99,13 @@ struct TacticsSettings
 // `named` is the row a level key or an AI settings key asks for, empty when there is none. An unknown name falls
 // through to the rules. Never null once settings were read without a problem.
 const TraitRow* resolve_traits(const TacticsSettings& set, std::string_view named, const Facts& facts);
+
+// The row as it is for 1 man. `own` gives a number of his own by its name in the trait table, or the fallback it is
+// handed. A number he has none of follows his seniority, null when nobody knows it: then the row stays as it is.
+using OwnNumber = std::function<double(std::string_view name, double fallback)>;
+TraitRow personal_traits(const TacticsSettings& set, const TraitRow& row, const double* seniority,
+                         const OwnNumber& own);
+bool same_numbers(const TraitRow& one, const TraitRow& other);
 
 void read_tactics_section(const Json& root, TacticsSettings& out, Problems& problems);
 } // namespace npci

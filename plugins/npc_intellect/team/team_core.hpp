@@ -5,6 +5,7 @@
 
 #include <cstdint>
 #include <map>
+#include <set>
 #include <string>
 #include <string_view>
 #include <unordered_map>
@@ -14,6 +15,7 @@
 #include "../kernel/registry.hpp"
 #include "../squad/settings_reader.hpp"
 #include "../squad/squad_api.hpp"
+#include "../squad/tactics_core.hpp"
 #include "team_api.hpp"
 
 namespace npci
@@ -27,6 +29,7 @@ struct LinkUpSettings
     double wait = 0;           // seconds the way to the meeting point may take
     double meet_radius = 0;    // this close to each other they have met
     double order_priority = 0; // above 0: the order to go there also holds in a fight
+    double voice_range = 0;    // this near they need no radio
     double too_few = 0;        // this many men or fewer always look for others
     double broken_limit = 0;   // a squad with a larger broken share does not answer
     double touch_range = 0;    // farther than this from everybody else a man is out of touch, 0: never
@@ -34,16 +37,69 @@ struct LinkUpSettings
     std::string verb;          // the order that brings a squad to the meeting point
 };
 
+// 1 way for help from outside to come in.
+struct BackupEntry
+{
+    std::string id;   // told to everybody as the text `entry` of "backup.granted"
+    std::string task; // the row of script-bridge.json that brings it
+    double count = 0; // how many come
+    double seconds = 0; // until they are there, for a task that is told so. 0: the task knows
+    double nearest = 0, farthest = 0; // from the place that needs help
+    double sky = 0;  // open air above the landing. 0: they walk in, by the row of that id in `entries` of world.json
+    double room = 0; // half the width of what comes down
+    double seen_most = 0; // 0 to 1, a place the opponent sees more of is none
+    double looks = 0;     // how many places are looked at, the best first
+    Facts numbers;        // more for the task, by the names it asks for
+};
+
 struct BackupType
 {
     std::string id;
     std::vector<std::string> asked_by; // values of backup_requests in the trait table that may ask for it
-    std::vector<std::string> entries; // ways to come in, rows of `entries` in world.json; empty: right to the place
-    std::string task;     // the row of script-bridge.json that brings it, may be empty
+    std::vector<BackupEntry> entries; // the first that fits is used
     bool squads = false;  // a free squad near by may come
-    double cooldown = 0;  // seconds for the whole side
+    double cooldown = 0;  // seconds for the whole side, once help was granted
+    double join_below = 0; // living share of the squad below which those who came join it, else they stay their own
     double bias = 0;      // added to its weight in the choice between types
     std::map<std::string, double, std::less<>> weights; // see need_of
+};
+
+// The call is an act with a length, and what happens to the caller meanwhile can end it.
+struct CallPart
+{
+    std::string id; // the request, the wait for the answer, the grant
+    double low = 0, high = 0; // seconds
+};
+struct CallCut
+{
+    std::string why;
+    std::vector<FactTest> when; // see TeamCore::call_facts
+};
+struct CallSettings
+{
+    double helper_radius = 0; // a man of the squad this near to the caller helps him with his abilities
+    double retry_low = 0, retry_high = 0; // seconds after a cut until the next man takes it up
+    double retry_chance = 0;
+    double retry_window = 0; // seconds after which nobody takes it up any more
+    double cut_pause = 0;    // seconds after a cut in which the squad makes no new call
+    double sent_memory = 0;  // seconds what a side got is remembered
+    bool fires = false;      // the caller goes on firing
+    std::string boost, haste; // abilities that scale the odds and the time until help is there
+    std::vector<CallPart> parts;
+    std::vector<CallCut> cut_by;
+};
+
+// Who may ask, and what he gets for it. The first row that lets somebody ask is used.
+struct AuthorityRow
+{
+    std::string id;
+    std::vector<FactTest> caller; // facts of the man
+    std::vector<FactTest> when;   // facts of the squad and its side
+    std::string asks_as;          // stands for the backup_requests of his traits, empty: his own
+    bool by_squads = false, by_command = false; // who grants it: another squad, somebody outside the level
+    double odds = 0;
+    Facts weights; // added to the odds, times the fact
+    double pause_low = 0, pause_high = 0; // seconds until the next call when it was refused
 };
 
 struct BackupSettings
@@ -63,6 +119,8 @@ struct BackupSettings
     double arrive_radius = 0;
     double order_priority = 0;
     std::string verb;
+    CallSettings call;
+    std::vector<AuthorityRow> authority;
     std::vector<BackupType> types;
 
     const BackupType* type(std::string_view id) const;
@@ -131,6 +189,13 @@ struct MeetingPoint
     double seconds = 0;   // for the slower squad
 };
 
+enum class Landing : std::uint8_t
+{
+    found,
+    none,
+    unknown // nobody can say
+};
+
 class TeamWorld
 {
   public:
@@ -143,15 +208,36 @@ class TeamWorld
     virtual std::string threat_class(Handle who) = 0;
     // Players the squad fights as far as it knows.
     virtual std::vector<Handle> engaged(SquadId squad) = 0;
-    // The best place for help to come in by 1 of these ways, out of the enemy's reach. False when nobody can say.
-    virtual bool entry(SquadId squad, const Vec3& where, const std::vector<std::string>& ways, Vec3& out)
+    // The best place for help to come in that way, out of the opponent's sight.
+    virtual Landing landing(SquadId squad, const Vec3& where, const BackupEntry& way, Vec3& out)
     {
-        (void)squad, (void)where, (void)ways, (void)out;
-        return false;
+        (void)squad, (void)where, (void)way, (void)out;
+        return Landing::unknown;
     }
     // Somebody outside the squads, such as a script that sends a dropship. True when it really is on its way.
-    virtual bool call_task(std::string_view task, SquadId squad, Handle caller, const Vec3& where, Handle& provider,
-                           double& eta) = 0;
+    virtual bool call_task(std::string_view task, SquadId squad, Handle caller, const Vec3& where, const Facts& numbers,
+                           Handle& provider, double& eta) = 0;
+    // What is known about a man who calls or may call. Only adds to `out`.
+    virtual void caller_facts(Handle who, Facts& out)
+    {
+        (void)who, (void)out;
+    }
+    virtual bool radio_works(SquadId squad)
+    {
+        (void)squad;
+        return true;
+    }
+    // A number his outfit gives him for an ability, `fallback` when he lacks it.
+    virtual double ability(Handle who, std::string_view name, double fallback)
+    {
+        (void)who, (void)name;
+        return fallback;
+    }
+    // Up to this game time. A time that is over lets him fire again.
+    virtual void hold_fire(Handle who, double until)
+    {
+        (void)who, (void)until;
+    }
 
   protected:
     ~TeamWorld() = default;
@@ -159,11 +245,14 @@ class TeamWorld
 
 enum class BackupState : std::uint8_t
 {
+    calling, // the caller is still on the radio
     asked,
     committed,
     arrived,
     no_answer,
-    failed
+    failed,
+    cut,
+    refused
 };
 const char* backup_state_name(BackupState state);
 
@@ -177,8 +266,15 @@ struct BackupRequest
     Vec3 where;
     Vec3 entry; // where help from outside comes in
     bool has_entry = false;
+    std::string entry_by; // the way it comes in, empty for a squad that walks over
+    int count = 0;        // how many come, 0 when nobody said
     BackupState state = BackupState::asked;
     double asked = 0;
+    double ends = 0;      // when the call is over
+    double answer_at = 0; // nobody answers sooner
+    std::string authority; // the row that let him ask
+    bool wanted = false;   // the squad asked by itself, not a script
+    std::set<std::string> happened; // kinds of the events about the caller during the call
     Handle provider = kNoHandle;
     SquadId provider_squad = kNoSquad;
     std::vector<SquadId> before; // squads there were when somebody without a name promised to come
@@ -248,7 +344,17 @@ class TeamCore final : public TeamService
     void backup_failed(std::uint32_t request, std::string_view reason) override;
     std::uint32_t open_request(SquadId squad) const override;
     void changed_side(Handle soldier, int old_team, int new_team) override;
+    bool cut_call(std::uint32_t request, std::string_view why) override;
     double pressure_on(Handle player) const override;
+
+    // Every event of the bus. What happens to a caller can end his call, and a listener can deny it.
+    void heard(const Event& event);
+    // What the rows of `authority` and `cut_by` can test about a man: alive, leader, rank, may_attack, radio, what
+    // TeamWorld::caller_facts adds, and event.<kind> for each event about him during the call.
+    Facts call_facts(SquadId squad, Handle who, const BackupRequest* call = nullptr) const;
+    // About the squad and its side: need, sent, enemy_known, enemy_distance, threat, living_share, strength, in_combat,
+    // command_gap, pinned_s.
+    Facts squad_facts(SquadId squad, std::string_view type) const;
 
     // Tells why a request was not sent.
     std::uint32_t ask(SquadId squad, Handle caller, std::string_view type, const Vec3& where, std::string& error);
@@ -281,6 +387,12 @@ class TeamCore final : public TeamService
         double next_call = -1;
         double next_link = -kAnyNumber;
         double arrived = -1;
+        // A call that was cut and that somebody takes up again.
+        double retry_at = -1, retry_until = -1;
+        std::string retry_type;
+        Vec3 retry_where;
+        bool retry_wanted = false;
+        std::set<Handle> tried;
         std::map<Handle, double> apart; // since when a man is out of touch
     };
     struct Turned
@@ -293,6 +405,22 @@ class TeamCore final : public TeamService
 
     BackupRequest* find(std::uint32_t id);
     void send(std::string kind, const BackupRequest& request, Handle source, std::string_view reason = {});
+    struct Caller
+    {
+        Handle who = kNoHandle;
+        const AuthorityRow* row = nullptr;
+    };
+    // Who may ask for it and can. `only`: this man or nobody. `own_wish`: the type has to be 1 he asks for by himself.
+    Caller choose(SquadId squad, const BackupType& type, Handle only, bool own_wish,
+                  const std::set<Handle>& last) const;
+    const CallCut* cut_of(const Facts& facts) const;
+    const AuthorityRow* authority(std::string_view id) const;
+    std::uint32_t start(SquadId squad, const Caller& caller, const BackupType& type, const Vec3& where, bool wanted);
+    void end_call(BackupRequest& request);
+    void run_calls();
+    void retry(SquadId squad, SquadMemo& memo);
+    // The best of what the caller and those near him give, `haste`: the least is the best.
+    double helped(const BackupRequest& request, std::string_view name, bool least) const;
     void run_backup();
     void call_for_help(SquadId squad, SquadMemo& memo, const SquadService::Condition& facts);
     void find_provider(BackupRequest& request);
@@ -318,6 +446,7 @@ class TeamCore final : public TeamService
     std::vector<LinkUp> links_;
     std::vector<Turned> turned_;
     std::map<std::pair<int, std::string>, double> cooldowns_;
+    std::vector<std::pair<int, double>> sent_; // the side and when it was granted help
     std::map<Handle, PlayerPace> pace_;
     std::uint32_t last_request_ = 0;
 };

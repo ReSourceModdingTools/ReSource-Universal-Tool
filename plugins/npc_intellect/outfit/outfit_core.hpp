@@ -1,0 +1,239 @@
+// Who a soldier is: the settings of outfit.json, the draw of a role and of every trait, and what soldiers give to
+// each other. Engine-free: the glue hands in facts and carries out what comes back.
+#pragma once
+
+#include <functional>
+#include <map>
+#include <optional>
+#include <string>
+#include <string_view>
+#include <utility>
+#include <vector>
+
+#include "../data/settings_json.hpp"
+#include "../kernel/kernel.hpp"
+#include "outfit_api.hpp"
+
+namespace npci
+{
+// Named yes or no facts of a soldier. One nobody could tell is not in it, and a test of it fails.
+using SoldierFacts = std::map<std::string, bool, std::less<>>;
+// Every name a test in outfit.json may use.
+const std::vector<std::string>& soldier_fact_names();
+
+using SoldierTests = std::vector<std::pair<std::string, bool>>;
+bool holds(const SoldierTests& tests, const SoldierFacts& facts);
+
+// A value over seniority, points in rising order with straight lines between them, and each man's own difference.
+struct TraitCurve
+{
+    std::vector<std::pair<double, double>> points;
+    double margin = 0;
+    double least = 0; // the margin does not carry the value past these
+    double most = 0;
+};
+double curve_at(const TraitCurve& curve, double seniority);
+using TraitCurves = std::map<std::string, TraitCurve, std::less<>>;
+
+struct Spread
+{
+    double middle = 0;
+    double margin = 0;
+};
+
+enum class GiftHow : std::uint8_t
+{
+    add,
+    scale,
+    at_least
+};
+
+struct Gift
+{
+    std::string trait;
+    double value = 0;
+    GiftHow how = GiftHow::add;
+};
+
+enum class GiftSide : std::uint8_t
+{
+    own,
+    other,
+    all
+};
+
+struct Aura
+{
+    Gift gift;
+    double radius = 0;
+    GiftSide side = GiftSide::own;
+    SoldierTests to;    // of who gets it
+    SoldierTests while_; // of who gives it
+    bool self = false;  // the giver has it too
+};
+
+struct RoleRow
+{
+    std::string id;
+    double share = 0;               // of a squad, against the shares of the other roles that are open
+    double rank_low = 0, rank_high = 0;
+    SoldierTests when;              // facts of who may have it
+    std::vector<std::vector<std::string>> weapons; // tried in order. Of several in 1 entry chance picks
+    std::vector<std::string> ordnance;
+    std::vector<std::string> purposes;
+    std::optional<Spread> seniority; // else the common one
+    TraitCurves traits;              // over the common ones
+    std::map<std::string, double, std::less<>> abilities;
+    std::vector<Aura> auras;
+};
+
+struct ExperienceRow
+{
+    std::string id;
+    double from = 0; // seniority
+};
+
+struct LookRow
+{
+    std::string id;
+    std::vector<std::string> roles;                        // empty: every role
+    std::vector<std::pair<std::string, std::string>> swap; // model he has, model he gets
+    std::vector<std::string> bodygroups;                   // chance picks 1 of their models
+    std::vector<int> skins;                                // chance picks 1
+};
+
+// Something a man does to another one near him, with an end and a pause.
+struct EffectRow
+{
+    std::string id;
+    std::string ability; // of who gives it
+    double radius = 0;
+    double seconds = 0;
+    double pause = 0;         // before the same man gives it again
+    double patient_pause = 0; // before the same man gets it again
+    double health_below = 0;  // share of full health of who gets it
+    GiftSide side = GiftSide::own;
+    SoldierTests to, while_;
+    std::vector<Gift> gives;
+    std::string event; // published when it starts
+};
+
+struct OutfitSettings
+{
+    double interval = 0; // seconds between 2 looks at who is near whom
+    Spread seniority;
+    double per_rank = 0; // seniority a rank adds
+    std::string heal_trait;   // health per second somebody gets from others
+    std::string health_trait; // more top health, as a share of his own
+    TraitCurves traits;
+    std::vector<RoleRow> roles;
+    std::vector<ExperienceRow> experience;
+    std::vector<LookRow> looks;
+    std::vector<EffectRow> effects;
+};
+
+bool read_outfit_settings(std::string_view text, OutfitSettings& out, Problems& problems);
+
+struct Recruit
+{
+    Handle who = kNoHandle;
+    SquadId squad = kNoSquad;
+    double rank = 0;
+    SoldierFacts facts;
+};
+
+struct Appearance
+{
+    std::vector<std::pair<std::string, std::string>> swap;
+    std::vector<std::pair<std::string, double>> bodygroups; // and 0 to 1, which of its models
+    std::optional<int> skin;
+};
+
+// A soldier as he is now, for auras and effects.
+struct Standing
+{
+    Handle who = kNoHandle;
+    SquadId squad = kNoSquad;
+    int team = 0;
+    Vec3 place;
+    double health_share = 1;
+    SoldierFacts facts;
+};
+
+struct Started
+{
+    std::string effect, event;
+    Handle by = kNoHandle, who = kNoHandle;
+    SquadId squad = kNoSquad;
+    Vec3 place;
+    double seconds = 0;
+};
+
+class OutfitBook
+{
+  public:
+    // Whether the level has loaded the weapon.
+    using Loaded = std::function<bool(const std::string& weapon)>;
+
+    // What soldiers already have stays theirs.
+    void configure(const OutfitSettings& settings);
+    const OutfitSettings& settings() const
+    {
+        return settings_;
+    }
+    bool ready() const
+    {
+        return ready_;
+    }
+
+    // Draws everything about him. False: no role is open to him, which is final until forget(). `role` asks for that
+    // one.
+    bool draw(const Recruit& recruit, const Loaded& loaded, Random& chance, Outfit& out, Appearance& look,
+              std::string_view role = {});
+    // Whether draw() has decided about him, either way.
+    bool decided(Handle who) const;
+    // The weapon could not be given to him: he has his own.
+    void keeps_weapon(Handle who);
+    void forget(Handle who);
+    void clear();
+
+    // Who gives what to whom now. `all` holds the living only. Effects that begin are returned.
+    std::vector<Started> pass(const std::vector<Standing>& all, double now);
+
+    bool of(Handle who, Outfit& out) const;
+    double trait(Handle who, std::string_view name, double fallback) const;
+    const double* ability(Handle who, std::string_view name) const;
+
+  private:
+    struct Man
+    {
+        SquadId squad = kNoSquad;
+        bool dressed = false;
+        Outfit outfit;
+    };
+    // The strongest of each kind.
+    struct Given
+    {
+        std::optional<double> add, scale, at_least;
+        void take(const Gift& gift);
+    };
+    using Gifts = std::map<std::string, Given, std::less<>>;
+    struct Running
+    {
+        std::vector<Gift> gives;
+        double until = 0;
+    };
+
+    const RoleRow* role_of(Handle who) const;
+    static bool reaches(GiftSide side, int from, int to);
+
+    OutfitSettings settings_;
+    bool ready_ = false;
+    double now_ = 0;
+    std::map<Handle, Man> men_;
+    std::map<Handle, Gifts> gifts_;
+    std::map<Handle, std::map<std::string, Running>> running_; // who has it, by effect
+    // When an effect was last given by and to somebody.
+    std::map<std::pair<Handle, std::string>, double> given_, got_;
+};
+} // namespace npci

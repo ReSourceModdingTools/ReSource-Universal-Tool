@@ -1,0 +1,419 @@
+// The part of ActuationCore about whole bodies: clips by name and in pairs, clips on top of others, wounds, and how a
+// soldier dies.
+#include <algorithm>
+#include <cmath>
+#include <limits>
+#include <utility>
+
+#include "actuation_core.hpp"
+
+namespace npci
+{
+namespace
+{
+constexpr double kEndless = std::numeric_limits<double>::infinity();
+constexpr double kDegrees = 57.29577951308232;
+} // namespace
+
+bool ActuationCore::present(Handle npc, const SoldierHands& row) const
+{
+    if (hands_.manages(npc))
+        return true;
+    BodyFacts facts;
+    return (row.stood_down || row.downed || row.dies) && hands_.body(npc, facts) && facts.alive;
+}
+
+// ---- what the models hold
+
+const std::vector<ClipFacts>* ActuationCore::model_facts(Handle who) const
+{
+    const std::string model = hands_.model(who);
+    if (model.empty())
+        return nullptr;
+    const auto known = facts_.find(model);
+    if (known != facts_.end())
+        return &known->second;
+    std::vector<ClipFacts> read;
+    if (!hands_.clip_facts(who, read))
+        return nullptr;
+    return &facts_.emplace(model, std::move(read)).first->second;
+}
+
+const ClipFacts* ActuationCore::known_clip(Handle who, std::string_view sequence) const
+{
+    const std::vector<ClipFacts>* const all = model_facts(who);
+    if (!all)
+        return nullptr;
+    const std::string_view plain = plain_clip_name(sequence);
+    const auto at = std::find_if(all->begin(), all->end(), [&](const ClipFacts& one) { return one.name == plain; });
+    return at == all->end() || !at->readable ? nullptr : &*at;
+}
+
+std::string ActuationCore::model_of(Handle who) const
+{
+    return hands_.model(who);
+}
+
+bool ActuationCore::clip_facts(Handle who, std::vector<ClipFacts>& out) const
+{
+    const std::vector<ClipFacts>* const all = model_facts(who);
+    if (!all)
+        return refuse("the clips of his model cannot be read");
+    out = *all;
+    return true;
+}
+
+bool ActuationCore::clip_facts(Handle who, std::string_view sequence, ClipFacts& out) const
+{
+    const ClipFacts* const known = known_clip(who, sequence);
+    if (!known)
+        return refuse("his model has no such clip, or it cannot be read");
+    out = *known;
+    return true;
+}
+
+std::string ActuationCore::current_clip(Handle who) const
+{
+    return hands_.current_clip(who);
+}
+
+std::vector<std::string> ActuationCore::modifiers(Handle npc) const
+{
+    return hands_.modifiers(npc);
+}
+
+// ---- clips of the whole body
+
+SoldierHands* ActuationCore::clip_row(Handle npc)
+{
+    if (SoldierHands* const row = find(npc))
+        return row;
+    const auto guest = guests_.find(npc);
+    return guest == guests_.end() ? nullptr : &guest->second;
+}
+
+bool ActuationCore::clip_end(Handle who, const ClipPart& part, ClipEnd& out, std::string& error) const
+{
+    const ClipFacts* const facts = known_clip(who, part.sequence);
+    const double length = facts ? facts->seconds : hands_.clip_seconds(who, part.sequence);
+    if (length <= 0)
+    {
+        error = "his model has no clip " + part.sequence;
+        return false;
+    }
+    const double own = facts && facts->loop ? kEndless : length;
+    out.seconds = part.until_s > 0 ? std::min(part.until_s, own) : own;
+    out.cut = out.seconds < own;
+    if (facts)
+        for (const ClipEvent& event : facts->events)
+            for (const std::string& deadly : settings_.deadly_events)
+                if ((event.name == deadly || event.options == deadly) && event.at <= out.seconds)
+                    out.deadly = std::min(out.deadly, event.at);
+    return true;
+}
+
+// The scripts let the event of the clip that would kill him pass. Where they cannot, the clip ends before it.
+bool ActuationCore::survive(Handle npc, ClipEnd& end, std::string& error)
+{
+    if (std::isinf(end.deadly))
+        return true;
+    end.kill_held = hands_.script_job(settings_.jobs.hold_kill, npc, kNoHandle, nullptr, 1);
+    if (end.kill_held)
+        return true;
+    end.seconds = end.deadly;
+    end.cut = true;
+    // The first tick that sees the clip is already too late for an event before it.
+    if (end.seconds > tick_)
+        return true;
+    error = "the clip kills him as it starts";
+    return false;
+}
+
+void ActuationCore::hold_clip(Handle npc, SoldierHands& row, std::string name, const ClipEnd& end, ClipRule rule)
+{
+    row.clip = std::move(name);
+    row.clip_until = now_ + end.seconds;
+    row.clip_rule = rule;
+    row.clip_cut = end.cut;
+    if (row.kill_held && !end.kill_held)
+        release_kill(npc, row);
+    row.kill_held = end.kill_held;
+}
+
+void ActuationCore::release_kill(Handle npc, SoldierHands& row)
+{
+    if (row.kill_held)
+        hands_.script_job(settings_.jobs.hold_kill, npc, kNoHandle, nullptr, 0);
+    row.kill_held = false;
+}
+
+// Every clip is kept in his row, so it can be ended and is ended by the first suspicion when he was relaxed. An NPC
+// that is not managed gets a row for the time of the clip only.
+bool ActuationCore::start_clip(const ClipPart& part, const Vec3* at, const double* yaw, bool hold_death,
+                               std::string& error)
+{
+    const Handle npc = part.npc;
+    SoldierHands* const row = find(npc);
+    BodyFacts facts;
+    if (!row && (hands_.is_body(npc) || !hands_.body(npc, facts) || !facts.alive))
+    {
+        error = "he is no living NPC";
+        return false;
+    }
+    if (row && (row->riding || row->dies))
+    {
+        error = row->riding ? "he is on a line" : "he is dying";
+        return false;
+    }
+    ClipEnd end;
+    if (!clip_end(npc, part, end, error) || (hold_death && !survive(npc, end, error)))
+        return false;
+    ModelClip clip;
+    clip.name = part.sequence;
+    const bool calm = row && !row->downed && !row->stood_down && hands_.relaxed(npc) && !hands_.threatened(npc);
+    if (at && yaw ? !hands_.place_clip(npc, clip, *at, *yaw) : !hands_.play_clip(npc, clip, yaw))
+    {
+        const SoldierHands* const before = clip_row(npc);
+        if (end.kill_held && !(before && before->kill_held))
+            hands_.script_job(settings_.jobs.hold_kill, npc, kNoHandle, nullptr, 0);
+        error = "he cannot be interrupted now";
+        return false;
+    }
+    hold_clip(npc, row ? *row : guests_[npc], part.sequence, end, calm ? ClipRule::suspicion : ClipRule::time);
+    tell("actuation.clip", npc, part.sequence);
+    return true;
+}
+
+bool ActuationCore::play_clip(const ClipPart& part, const double* yaw, bool hold_death, std::string& error)
+{
+    return start_clip(part, nullptr, yaw, hold_death, error);
+}
+
+bool ActuationCore::play_sequence(Handle npc, std::string_view sequence, const double* yaw)
+{
+    std::string error;
+    return start_clip({npc, std::string(sequence), 0}, nullptr, yaw, true, error) || refuse(std::move(error));
+}
+
+bool ActuationCore::play_scene(const std::vector<ClipPart>& parts, const Vec3& at, double yaw, std::string& error)
+{
+    return play_parts(parts, at, yaw, true, error);
+}
+
+bool ActuationCore::play_parts(const std::vector<ClipPart>& parts, const Vec3& at, double yaw, bool hold_death,
+                               std::string& error)
+{
+    if (parts.empty())
+    {
+        error = "the scene has no parts";
+        return false;
+    }
+    // What can be known before is asked of everybody first, so that a scene seldom has to be taken back.
+    for (const ClipPart& part : parts)
+        if (ClipEnd end; !clip_end(part.npc, part, end, error))
+            return false;
+    std::vector<Handle> started;
+    const auto take_back = [&] {
+        for (const Handle npc : started)
+            clear_clip(npc);
+        return false;
+    };
+    // The bodies come last: a soldier may refuse, a body does not. Their own events never kill them.
+    for (const ClipPart& part : parts)
+        if (!hands_.is_body(part.npc))
+        {
+            if (!start_clip(part, &at, &yaw, hold_death, error))
+                return take_back();
+            started.push_back(part.npc);
+        }
+    for (const ClipPart& part : parts)
+        if (hands_.is_body(part.npc) && !hands_.pose_body(part.npc, part.sequence, at, yaw, part.until_s))
+        {
+            error = "the body cannot play " + part.sequence;
+            return take_back();
+        }
+    return true;
+}
+
+// ---- clips on top of it
+
+int ActuationCore::free_layers(Handle npc) const
+{
+    return find(npc) ? hands_.free_layers(npc) : 0;
+}
+
+bool ActuationCore::play_layer(Handle npc, const std::string& sequence, double weight, double seconds, double fade)
+{
+    SoldierHands* const row = find(npc);
+    if (!row)
+        return false;
+    const ClipFacts* const facts = known_clip(npc, sequence);
+    const double length = facts ? facts->seconds : hands_.clip_seconds(npc, sequence);
+    if (length <= 0)
+        return refuse("his model has no clip " + sequence);
+    const double lasts = seconds > 0 ? seconds : facts && facts->loop ? kEndless : length;
+    if (hands_.free_layers(npc) <= 0 || !hands_.play_layer(npc, sequence, std::clamp(weight, 0.0, 1.0), fade))
+        return refuse("no layer of his body is free");
+    row->layers.push_back({sequence, now_ + std::max(0.0, lasts - fade), fade});
+    return true;
+}
+
+bool ActuationCore::stop_layer(Handle npc, const std::string& sequence, double fade)
+{
+    SoldierHands* const row = find(npc);
+    if (!row)
+        return false;
+    const auto at = std::find_if(row->layers.begin(), row->layers.end(),
+                                 [&](const LayerHold& layer) { return layer.clip == sequence; });
+    if (at == row->layers.end())
+        return refuse("no layer of his plays " + sequence);
+    row->layers.erase(at);
+    return hands_.stop_layer(npc, sequence, fade);
+}
+
+void ActuationCore::step_layers(Handle npc, SoldierHands& row, double now)
+{
+    for (auto at = row.layers.begin(); at != row.layers.end();)
+        if (now >= at->until)
+        {
+            hands_.stop_layer(npc, at->clip, at->fade);
+            at = row.layers.erase(at);
+        }
+        else
+            ++at;
+}
+
+// ---- wounds and death
+
+bool ActuationCore::heal(Handle npc, double health)
+{
+    BodyFacts facts;
+    if (!find(npc) || !hands_.body(npc, facts))
+        return false;
+    const int whole =
+        std::min(facts.max_health, facts.health + static_cast<int>(std::lround(std::max(0.0, health))));
+    if (whole <= facts.health)
+        return refuse("he has all his health");
+    if (!hands_.set_present_health(npc, whole))
+        return refuse("this game build has no known way to set his health");
+    tell("soldier.healed", npc, {});
+    return true;
+}
+
+// The scripts keep the deadly hit from him while he may be downed or has a clip to die with.
+bool ActuationCore::hold_death(Handle npc, SoldierHands& row)
+{
+    const bool wanted = row.downable || !row.dying.empty();
+    if (wanted == row.death_held)
+        return true;
+    if (!hands_.script_job(settings_.jobs.hold_death, npc, kNoHandle, nullptr, wanted ? 1 : 0))
+        return refuse("the loaded scripts cannot keep a deadly hit from him");
+    row.death_held = wanted;
+    return true;
+}
+
+bool ActuationCore::set_downable(Handle npc, bool on)
+{
+    SoldierHands* const row = find(npc);
+    if (!row)
+        return false;
+    if (row->downed && !on)
+    {
+        if (!let_die(npc, *row))
+            return false;
+        tell("soldier.bled_out", npc, {}, row->hit.attacker);
+        return true;
+    }
+    const bool before = row->downable;
+    row->downable = on;
+    if (hold_death(npc, *row))
+        return true;
+    row->downable = before;
+    return false;
+}
+
+bool ActuationCore::downed(Handle npc) const
+{
+    const SoldierHands* const row = find(npc);
+    return row && row->downed;
+}
+
+bool ActuationCore::set_dying(Handle npc, std::string_view sequence)
+{
+    SoldierHands* const row = find(npc);
+    if (!row)
+        return false;
+    if (!sequence.empty() && hands_.clip_seconds(npc, sequence) <= 0)
+        return refuse("his model has no clip " + std::string(sequence));
+    std::string before = std::exchange(row->dying, std::string(sequence));
+    if (hold_death(npc, *row))
+        return true;
+    row->dying = std::move(before);
+    return false;
+}
+
+void ActuationCore::note_death_held(Handle npc, Handle attacker)
+{
+    SoldierHands* const row = find(npc);
+    if (!row || row->downed || row->dies)
+        return;
+    if (row->leg_state != LegState::none && hands_.end_leg(npc))
+        set_leg(npc, *row, LegState::none);
+    hands_.allow_shoot(npc, false);
+    row->hit.attacker = attacker;
+    clear_clip(npc);
+    if (row->downable)
+    {
+        row->downed = true;
+        tell("soldier.downed", npc, {}, attacker);
+        return;
+    }
+    std::string error;
+    ClipEnd end;
+    ModelClip clip;
+    clip.name = row->dying;
+    // A loop would never let him die, 1 round of it does.
+    const ClipPart part{npc, row->dying, hands_.clip_seconds(npc, row->dying)};
+    if (!clip_end(npc, part, end, error) || !survive(npc, end, error) || !hands_.play_clip(npc, clip, nullptr))
+    {
+        let_die(npc, *row);
+        return;
+    }
+    row->dies = true;
+    // Ended before its last picture, else he would stand up again to die.
+    end.cut = true;
+    hold_clip(npc, *row, row->dying, end, ClipRule::time);
+}
+
+bool ActuationCore::let_die(Handle npc, SoldierHands& row)
+{
+    row.dies = false;
+    return hands_.script_job(settings_.jobs.let_die, npc, kNoHandle, nullptr, 1) ||
+           refuse("the loaded scripts cannot let him die");
+}
+
+// Once, by the first tick that finds him dead. The game keeps the entity for a moment after that.
+void ActuationCore::tell_death(Handle npc, SoldierHands& row, const BodyFacts& facts)
+{
+    if (row.death_told)
+        return;
+    row.death_told = true;
+    if (row.stood_down)
+        tell("soldier.killed_unarmed", npc, {}, row.hit.attacker, &facts.origin);
+    Event event;
+    event.kind = "soldier.died";
+    event.time = now_;
+    event.source = npc;
+    event.subject = row.hit.attacker;
+    event.at(facts.origin);
+    event.set("team", static_cast<double>(facts.team));
+    event.set("yaw", std::atan2(facts.aim.y, facts.aim.x) * kDegrees);
+    kernel_.publish(std::move(event));
+}
+
+bool ActuationCore::set_hackable(Handle npc, bool on)
+{
+    return hands_.script_job(settings_.jobs.hackable, npc, kNoHandle, nullptr, on ? 1 : 0) ||
+           refuse("the loaded scripts have no hack for this kind of NPC");
+}
+} // namespace npci

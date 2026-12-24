@@ -20,6 +20,7 @@ constexpr NumberKey<L> kLink[] = {
     {"wait_s", &L::wait, 0, kAnyNumber},
     {"meet_radius", &L::meet_radius, 0, kAnyNumber},
     {"order_priority", &L::order_priority, 0, kAnyNumber},
+    {"voice_range", &L::voice_range, 0, kAnyNumber},
     {"too_few", &L::too_few, 0, kAnyNumber},
     {"broken_limit", &L::broken_limit, 0, 1},
     {"touch_range", &L::touch_range, 0, kAnyNumber},
@@ -50,6 +51,35 @@ using T = BackupType;
 constexpr NumberKey<T> kType[] = {
     {"cooldown_s", &T::cooldown, 0, kAnyNumber},
     {"bias", &T::bias, -kAnyNumber, kAnyNumber},
+    {"join_below", &T::join_below, 0, kAnyNumber},
+};
+
+using E = BackupEntry;
+constexpr NumberKey<E> kEntry[] = {
+    {"count", &E::count, 0, kAnyNumber},     {"seconds", &E::seconds, 0, kAnyNumber},
+    {"nearest", &E::nearest, 0, kAnyNumber}, {"farthest", &E::farthest, 0, kAnyNumber},
+    {"sky", &E::sky, 0, kAnyNumber},         {"room", &E::room, 0, kAnyNumber},
+    {"seen_most", &E::seen_most, 0, 1},      {"looks", &E::looks, 1, kAnyNumber},
+};
+
+using C = CallSettings;
+constexpr NumberKey<C> kCall[] = {
+    {"helper_radius", &C::helper_radius, 0, kAnyNumber}, {"retry_low_s", &C::retry_low, 0, kAnyNumber},
+    {"retry_high_s", &C::retry_high, 0, kAnyNumber},     {"retry_chance", &C::retry_chance, 0, 1},
+    {"retry_window_s", &C::retry_window, 0, kAnyNumber}, {"cut_pause_s", &C::cut_pause, 0, kAnyNumber},
+    {"sent_memory_s", &C::sent_memory, 0, kAnyNumber},
+};
+
+constexpr NumberKey<CallPart> kPart[] = {
+    {"low_s", &CallPart::low, 0, kAnyNumber},
+    {"high_s", &CallPart::high, 0, kAnyNumber},
+};
+
+using A = AuthorityRow;
+constexpr NumberKey<A> kAuthority[] = {
+    {"odds", &A::odds, 0, 1},
+    {"pause_low_s", &A::pause_low, 0, kAnyNumber},
+    {"pause_high_s", &A::pause_high, 0, kAnyNumber},
 };
 
 using H = TurnedSettings;
@@ -84,9 +114,116 @@ constexpr NumberKey<TeamGlueSettings> kGlue[] = {
 };
 
 constexpr const char* kLinkPurpose = "link_up";
+// Before the kind of an event about the caller, as a fact.
+constexpr const char* kEventFact = "event.";
+// Who can grant a call.
+constexpr std::string_view kBySquad = "squad", kByCommand = "command";
 // What a squad's need is made of. need_of gives each a value from 0 to 1.
 constexpr std::string_view kNeeds[] = {"losses",    "broken",    "pinned",    "outnumbered",
                                        "no_route", "no_leader", "few"};
+
+void read_entries(const Json& object, std::vector<BackupEntry>& out, const std::string& owner, Problems& problems)
+{
+    const Json* const list = array_of(object, "entries", owner, problems);
+    if (!list)
+        return;
+    for (const Json& row : list->GetArray())
+    {
+        BackupEntry entry;
+        if (!text(row, "id", entry.id) || !text(row, "task", entry.task) || entry.id.empty() || entry.task.empty())
+        {
+            problems.push_back(owner + ": an entry has no id or no task");
+            continue;
+        }
+        const std::string where = owner + " " + entry.id;
+        read_numbers(row, entry, kEntry, where, problems, {"id", "task", "numbers"});
+        if (entry.farthest < entry.nearest)
+            problems.push_back(where + ": farthest is below nearest");
+        if (const Json* const numbers = member(row, "numbers"))
+            read_number_map(*numbers, entry.numbers, where + " numbers", problems);
+        out.push_back(std::move(entry));
+    }
+}
+
+void read_call(const Json& object, CallSettings& out, Problems& problems)
+{
+    const std::string where = "backup call";
+    read_numbers(object, out, kCall, where, problems, {"fires", "boost", "haste", "parts", "cut_by"});
+    if (!flag(object, "fires", out.fires))
+        problems.push_back(where + ": fires is missing");
+    text(object, "boost", out.boost);
+    text(object, "haste", out.haste);
+    if (out.retry_high < out.retry_low)
+        problems.push_back(where + ": retry_high_s is below retry_low_s");
+    if (const Json* const parts = array_of(object, "parts", where, problems))
+        for (const Json& row : parts->GetArray())
+        {
+            CallPart part;
+            if (!text(row, "id", part.id) || part.id.empty())
+            {
+                problems.push_back(where + ": a part has no id");
+                continue;
+            }
+            read_numbers(row, part, kPart, where + " " + part.id, problems, {"id"});
+            if (part.high < part.low)
+                problems.push_back(where + " " + part.id + ": high_s is below low_s");
+            out.parts.push_back(std::move(part));
+        }
+    if (const Json* const cuts = array_of(object, "cut_by", where, problems))
+        for (const Json& row : cuts->GetArray())
+        {
+            CallCut cut;
+            const Json* const when = member(row, "when");
+            if (!text(row, "why", cut.why) || cut.why.empty() || !when)
+            {
+                problems.push_back(where + ": a row of cut_by has no why or no when");
+                continue;
+            }
+            read_tests(*when, cut.when, where + " " + cut.why, problems);
+            if (cut.when.empty())
+                problems.push_back(where + " " + cut.why + ": it tests nothing, so every call would be cut");
+            report_unknown_keys(row, {"why", "when"}, where + " " + cut.why, problems);
+            out.cut_by.push_back(std::move(cut));
+        }
+}
+
+void read_authority(const Json& object, BackupSettings& out, Problems& problems)
+{
+    const Json* const list = array_of(object, "authority", "backup", problems);
+    if (!list)
+        return;
+    for (const Json& row : list->GetArray())
+    {
+        AuthorityRow made;
+        if (!text(row, "id", made.id) || made.id.empty())
+        {
+            problems.push_back("backup: a row of authority has no id");
+            continue;
+        }
+        const std::string where = "backup authority " + made.id;
+        read_numbers(row, made, kAuthority, where, problems,
+                     {"id", "caller", "when", "asks_as", "granted_by", "weights"});
+        if (const Json* const tests = array_of(row, "caller", where, problems))
+            read_tests(*tests, made.caller, where, problems);
+        if (const Json* const tests = array_of(row, "when", where, problems))
+            read_tests(*tests, made.when, where, problems);
+        text(row, "asks_as", made.asks_as);
+        for (const std::string& name : texts(row, "granted_by"))
+            if (name == kBySquad)
+                made.by_squads = true;
+            else if (name == kByCommand)
+                made.by_command = true;
+            else
+                problems.push_back(where + ": granted_by is squad or command, not " + name);
+        if (!made.by_squads && !made.by_command)
+            problems.push_back(where + ": nobody is there to grant it");
+        if (const Json* const weights = object_of(row, "weights", where, problems))
+            read_number_map(*weights, made.weights, where + " weights", problems);
+        if (made.pause_high < made.pause_low)
+            problems.push_back(where + ": pause_high_s is below pause_low_s");
+        out.authority.push_back(std::move(made));
+    }
+}
 
 void read_backup_types(const Json& object, BackupSettings& out, Problems& problems)
 {
@@ -102,9 +239,8 @@ void read_backup_types(const Json& object, BackupSettings& out, Problems& proble
             continue;
         }
         const std::string where = "backup " + type.id;
-        read_numbers(entry, type, kType, where, problems, {"id", "asked_by", "task", "squads", "weights", "entries"});
-        text(entry, "task", type.task);
-        type.entries = texts(entry, "entries");
+        read_numbers(entry, type, kType, where, problems, {"id", "asked_by", "squads", "weights", "entries"});
+        read_entries(entry, type.entries, where, problems);
         if (!flag(entry, "squads", type.squads))
             problems.push_back(where + ": squads is missing");
         if (const Json* const asked = array_of(entry, "asked_by", where, problems))
@@ -126,6 +262,11 @@ void read_backup_types(const Json& object, BackupSettings& out, Problems& proble
     }
 }
 
+bool is_open(BackupState state)
+{
+    return state == BackupState::calling || state == BackupState::asked || state == BackupState::committed;
+}
+
 double span_of(double half_life, double seconds)
 {
     return std::exp2(-seconds / half_life);
@@ -144,6 +285,12 @@ const char* backup_state_name(BackupState state)
         return "no_answer";
     case BackupState::failed:
         return "failed";
+    case BackupState::calling:
+        return "calling";
+    case BackupState::cut:
+        return "cut";
+    case BackupState::refused:
+        return "refused";
     default:
         return "asked";
     }
@@ -194,11 +341,15 @@ bool read_team_settings(std::string_view input, TeamSettings& out, Problems& pro
     }
     if (const Json* const object = object_of(root, "backup", "team", problems))
     {
-        read_numbers(*object, made.backup, kBackup, "backup", problems, {"verb", "types"});
+        read_numbers(*object, made.backup, kBackup, "backup", problems,
+                     {"verb", "types", "call", "authority"});
         if (!text(*object, "verb", made.backup.verb) || made.backup.verb.empty())
             problems.push_back("backup: verb is missing");
         if (made.backup.first_high < made.backup.first_low || made.backup.repeat_high < made.backup.repeat_low)
             problems.push_back("backup: a high value is below its low value");
+        if (const Json* const call = object_of(*object, "call", "backup", problems))
+            read_call(*call, made.backup.call, problems);
+        read_authority(*object, made.backup, problems);
         read_backup_types(*object, made.backup, problems);
     }
     if (const Json* const object = object_of(root, "turned", "team", problems))
@@ -239,6 +390,7 @@ void TeamCore::clear()
     links_.clear();
     turned_.clear();
     cooldowns_.clear();
+    sent_.clear();
     pace_.clear();
     now_ = 0;
 }
@@ -263,6 +415,10 @@ void TeamCore::tick(const std::vector<PlayerPicture>& players, double now)
     for (auto entry = memos_.begin(); entry != memos_.end();)
         entry = std::find(ids.begin(), ids.end(), entry->first) == ids.end() ? memos_.erase(entry) : std::next(entry);
     notice_turned();
+    sent_.erase(std::remove_if(sent_.begin(), sent_.end(),
+                               [&](const auto& one) { return now_ - one.second > set_.backup.call.sent_memory; }),
+                sent_.end());
+    run_calls();
     run_backup();
     run_links();
     for (const SquadId id : ids)
@@ -271,6 +427,7 @@ void TeamCore::tick(const std::vector<PlayerPicture>& players, double now)
         if (!squads_->condition(id, facts) || facts.strength <= 0)
             continue;
         SquadMemo& memo = memos_[id];
+        retry(id, memo);
         call_for_help(id, memo, facts);
         look_for_link(id, memo, facts);
         part(id, memo);
@@ -350,6 +507,8 @@ void TeamCore::send(std::string kind, const BackupRequest& request, Handle sourc
     event.squad = request.squad;
     event.at(request.where);
     event.set("request", static_cast<double>(request.id)).set("type", std::string_view(request.type));
+    // The same number under the name the call goes by.
+    event.set("id", static_cast<double>(request.id));
     if (request.due > 0)
         event.set("eta", std::max(0.0, request.due - now_));
     if (!reason.empty())
@@ -426,9 +585,7 @@ std::uint32_t TeamCore::ask(SquadId squad, Handle caller, std::string_view type,
         error = "unknown squad";
         return 0;
     }
-    if (caller == kNoHandle)
-        caller = speaker(squad);
-    if (std::find(men.begin(), men.end(), caller) == men.end())
+    if (caller != kNoHandle && std::find(men.begin(), men.end(), caller) == men.end())
     {
         error = "the caller is not in that squad";
         return 0;
@@ -438,26 +595,297 @@ std::uint32_t TeamCore::ask(SquadId squad, Handle caller, std::string_view type,
         error = "the squad already waits for help";
         return 0;
     }
-    const int team = squads_->team_of(squad);
-    if (cooldown_until(team, type) > now_)
+    if (cooldown_until(squads_->team_of(squad), type) > now_)
     {
-        error = "that side asked for this type of help a short time ago";
+        error = "that side got this type of help a short time ago";
         return 0;
     }
+    const Caller chosen = choose(squad, *row, caller, false, {});
+    if (!chosen.row)
+    {
+        error = "no row of authority in team.json lets him ask now, or his call would be cut at once";
+        return 0;
+    }
+    return start(squad, chosen, *row, where, false);
+}
+
+Facts TeamCore::call_facts(SquadId squad, Handle who, const BackupRequest* call) const
+{
+    Facts out;
+    MemberView view;
+    const bool ours = squads_ && squads_->squad_of(who) == squad && squads_->member(who, view);
+    out["alive"] = ours ? 1 : 0;
+    if (ours)
+    {
+        out["leader"] = view.leader ? 1 : 0;
+        out["rank"] = view.traits.rank;
+        out["can_lead"] = view.traits.can_lead ? 1 : 0;
+        out["may_attack"] = view.effect.may_attack ? 1 : 0;
+        out["suppression"] = view.suppression;
+    }
+    if (call)
+        for (const std::string& kind : call->happened)
+            out[kEventFact + kind] = 1;
+    if (world_)
+    {
+        out["radio"] = world_->radio_works(squad) ? 1 : 0;
+        world_->caller_facts(who, out);
+    }
+    return out;
+}
+
+Facts TeamCore::squad_facts(SquadId squad, std::string_view type) const
+{
+    Facts out;
+    SquadService::Condition facts;
+    if (!squads_ || !squads_->condition(squad, facts))
+        return out;
+    out["need"] = need_of(squad, type);
+    const int team = squads_->team_of(squad);
+    out["sent"] = static_cast<double>(
+        std::count_if(sent_.begin(), sent_.end(), [team](const auto& one) { return one.first == team; }));
+    out["enemy_known"] = facts.enemy_distance >= 0 ? 1 : 0;
+    if (facts.enemy_distance >= 0)
+        out["enemy_distance"] = facts.enemy_distance;
+    out["threat"] = facts.threat;
+    out["living_share"] = facts.living_share;
+    out["strength"] = facts.strength;
+    out["in_combat"] = facts.in_combat ? 1 : 0;
+    out["pinned_s"] = facts.pinned_seconds;
+    out["command_gap"] = squads_->command_gap(squad) ? 1 : 0;
+    return out;
+}
+
+const CallCut* TeamCore::cut_of(const Facts& facts) const
+{
+    for (const CallCut& row : set_.backup.call.cut_by)
+        if (passes(row.when, facts))
+            return &row;
+    return nullptr;
+}
+
+const AuthorityRow* TeamCore::authority(std::string_view id) const
+{
+    for (const AuthorityRow& row : set_.backup.authority)
+        if (row.id == id)
+            return &row;
+    return nullptr;
+}
+
+TeamCore::Caller TeamCore::choose(SquadId squad, const BackupType& type, Handle only, bool own_wish,
+                                  const std::set<Handle>& last) const
+{
+    const Facts about = squad_facts(squad, type.id);
+    // First whoever has not tried yet, by any row, then the others.
+    for (const bool again : {false, true})
+        for (const AuthorityRow& row : set_.backup.authority)
+        {
+            if (!passes(row.when, about))
+                continue;
+            Caller best;
+            double best_seniority = 0, best_rank = 0;
+            for (const Handle who : squads_->members(squad))
+            {
+                MemberView view;
+                if ((only != kNoHandle && who != only) || (last.count(who) != 0) != again ||
+                    !squads_->member(who, view))
+                    continue;
+                const std::string& wish = row.asks_as.empty() ? view.traits.backup_requests : row.asks_as;
+                if (own_wish && std::find(type.asked_by.begin(), type.asked_by.end(), wish) == type.asked_by.end())
+                    continue;
+                const Facts facts = call_facts(squad, who);
+                // Whoever could not finish a call does not begin 1.
+                if (!passes(row.caller, facts) || cut_of(facts))
+                    continue;
+                const double seniority = fact(facts, "seniority"), rank = view.traits.rank;
+                if (best.row &&
+                    (seniority != best_seniority ? seniority < best_seniority : rank <= best_rank))
+                    continue;
+                best = {who, &row};
+                best_seniority = seniority;
+                best_rank = rank;
+            }
+            if (best.row)
+                return best;
+        }
+    return {};
+}
+
+std::uint32_t TeamCore::start(SquadId squad, const Caller& caller, const BackupType& type, const Vec3& where,
+                              bool wanted)
+{
     BackupRequest made;
     made.id = ++last_request_;
     made.squad = squad;
-    made.team = team;
-    made.caller = caller;
-    made.type = std::string(type);
+    made.team = squads_->team_of(squad);
+    made.caller = caller.who;
+    made.type = type.id;
     made.where = where;
     made.asked = now_;
-    set_cooldown(team, type, now_ + row->cooldown);
-    memos_[squad].next_call =
-        now_ + kernel_->stream("team.backup", squad).range(set_.backup.repeat_low, set_.backup.repeat_high);
+    made.ends = now_;
+    made.authority = caller.row->id;
+    made.wanted = wanted;
+    made.state = BackupState::calling;
+    Random& chance = kernel_->stream("team.call", squad);
+    for (const CallPart& part : set_.backup.call.parts)
+        made.ends += chance.range(part.low, part.high);
+    memos_[squad].retry_at = -1;
     requests_.push_back(made);
-    send("backup.request", made, caller);
+    if (made.ends <= now_)
+    {
+        end_call(requests_.back());
+        return made.id;
+    }
+    if (world_ && !set_.backup.call.fires)
+        world_->hold_fire(made.caller, made.ends);
+    Event event;
+    event.kind = "backup.call_started";
+    event.time = now_;
+    event.source = made.caller;
+    event.squad = squad;
+    event.at(where);
+    event.set("id", static_cast<double>(made.id)).set("seconds", made.ends - now_);
+    event.set("type", std::string_view(made.type)).set("fires", set_.backup.call.fires ? 1.0 : 0.0);
+    kernel_->publish(std::move(event));
     return made.id;
+}
+
+// The caller said what there is to say. Now it is up to those who grant it.
+void TeamCore::end_call(BackupRequest& request)
+{
+    const bool spoken = request.ends > request.asked;
+    const AuthorityRow* const row = authority(request.authority);
+    double odds = row ? row->odds : 0;
+    if (row)
+    {
+        Facts facts = squad_facts(request.squad, request.type);
+        for (const auto& [name, value] : call_facts(request.squad, request.caller, &request))
+            facts.emplace(name, value);
+        for (const auto& [name, weight] : row->weights)
+            odds += weight * fact(facts, name);
+        odds *= helped(request, set_.backup.call.boost, false);
+    }
+    Random& chance = kernel_->stream("team.call", request.squad);
+    if (!chance.chance(clamp01(odds)))
+    {
+        request.state = BackupState::refused;
+        request.closed = now_;
+        memos_[request.squad].next_call = now_ + (row ? chance.range(row->pause_low, row->pause_high) : 0);
+        squads_->backup_state(request.squad, -1, 0);
+        send("backup.refused", request, request.caller);
+        return;
+    }
+    request.state = BackupState::asked;
+    request.asked = now_;
+    // The wait for an answer was a part of the call.
+    request.answer_at = now_ + (spoken ? 0 : set_.backup.provider_answer);
+    send("backup.request", request, request.caller);
+}
+
+double TeamCore::helped(const BackupRequest& request, std::string_view name, bool least) const
+{
+    Vec3 from;
+    if (name.empty() || !world_)
+        return 1;
+    double best = world_->ability(request.caller, name, 1);
+    if (!world_->position(request.caller, from))
+        return best;
+    for (const Handle who : squads_->members(request.squad))
+    {
+        Vec3 at;
+        if (who == request.caller || !world_->position(who, at) ||
+            distance(from, at) > set_.backup.call.helper_radius)
+            continue;
+        const double given = world_->ability(who, name, 1);
+        best = least ? std::min(best, given) : std::max(best, given);
+    }
+    return best;
+}
+
+bool TeamCore::cut_call(std::uint32_t request, std::string_view why)
+{
+    BackupRequest* const item = find(request);
+    if (!item || item->state != BackupState::calling || !squads_)
+        return false;
+    const CallSettings& call = set_.backup.call;
+    item->state = BackupState::cut;
+    item->closed = now_;
+    if (world_ && !call.fires)
+        world_->hold_fire(item->caller, now_);
+    SquadMemo& memo = memos_[item->squad];
+    memo.next_call = std::max(memo.next_call, now_ + call.cut_pause);
+    memo.tried.insert(item->caller);
+    Random& chance = kernel_->stream("team.call", item->squad);
+    memo.retry_at = chance.chance(call.retry_chance) ? now_ + chance.range(call.retry_low, call.retry_high) : -1;
+    memo.retry_until = now_ + call.retry_window;
+    memo.retry_type = item->type;
+    memo.retry_where = item->where;
+    memo.retry_wanted = item->wanted;
+    Event event;
+    event.kind = "backup.call_cut";
+    event.time = now_;
+    event.source = item->caller;
+    event.squad = item->squad;
+    event.at(item->where);
+    event.set("id", static_cast<double>(item->id)).set("why", why).set("type", std::string_view(item->type));
+    kernel_->publish(std::move(event));
+    return true;
+}
+
+void TeamCore::heard(const Event& event)
+{
+    // Who listens in on a call may deny it.
+    if (event.kind == "comms.call_denied")
+    {
+        const double id = event.number("id");
+        if (id >= 1 && id <= static_cast<double>(last_request_))
+            cut_call(static_cast<std::uint32_t>(id), "denied");
+        return;
+    }
+    for (BackupRequest& item : requests_)
+        if (item.state == BackupState::calling && item.caller != kNoHandle &&
+            (event.source == item.caller || event.subject == item.caller))
+            item.happened.insert(event.kind);
+}
+
+void TeamCore::run_calls()
+{
+    std::vector<std::uint32_t> open;
+    for (const BackupRequest& item : requests_)
+        if (item.state == BackupState::calling)
+            open.push_back(item.id);
+    for (const std::uint32_t id : open)
+    {
+        BackupRequest* const item = find(id);
+        const Facts facts = call_facts(item->squad, item->caller, item);
+        if (const CallCut* const cut = cut_of(facts))
+            cut_call(id, cut->why);
+        else if (now_ < item->ends)
+            continue;
+        else if (fact(facts, "alive") <= 0) // no row says so, but nobody is left to hear the answer
+            cut_call(id, "caller_gone");
+        else
+            end_call(*item);
+    }
+}
+
+void TeamCore::retry(SquadId squad, SquadMemo& memo)
+{
+    if (memo.retry_at < 0 || now_ < memo.retry_at)
+        return;
+    const BackupType* const type = set_.backup.type(memo.retry_type);
+    if (!type || now_ > memo.retry_until || open_request(squad) != 0 ||
+        cooldown_until(squads_->team_of(squad), memo.retry_type) > now_ ||
+        (memo.retry_wanted && need_of(squad, type->id) * squads_->tuning(squad, "backup_scale", 1) <
+                                  squads_->tuning(squad, "backup_threshold", 1)))
+    {
+        memo.retry_at = -1;
+        return;
+    }
+    // Nobody can now, such as with a dead radio: it is looked at again until the window is over.
+    const Caller chosen = choose(squad, *type, kNoHandle, false, memo.tried);
+    if (chosen.row)
+        start(squad, chosen, *type, memo.retry_where, memo.retry_wanted);
 }
 
 std::uint32_t TeamCore::request_backup(SquadId squad, Handle caller, std::string_view type, const Vec3& where)
@@ -476,6 +904,27 @@ bool TeamCore::commit_backup(std::uint32_t request, Handle provider, double eta)
     found->due = now_ + eta;
     if (provider == kNoHandle)
         found->before = squads_->squads();
+    // Only help that comes counts for the pauses.
+    if (const BackupType* const type = set_.backup.type(found->type))
+        set_cooldown(found->team, type->id, now_ + type->cooldown);
+    SquadMemo& memo = memos_[found->squad];
+    memo.next_call = now_ + kernel_->stream("team.backup", found->squad)
+                                .range(set_.backup.repeat_low, set_.backup.repeat_high);
+    memo.tried.clear();
+    sent_.emplace_back(found->team, now_);
+    Event granted;
+    granted.kind = "backup.granted";
+    granted.time = now_;
+    granted.subject = found->caller;
+    granted.squad = found->squad;
+    granted.at(found->has_entry ? found->entry : found->where);
+    granted.set("id", static_cast<double>(found->id)).set("seconds", eta);
+    granted.set("type", std::string_view(found->type));
+    if (found->count > 0)
+        granted.set("count", static_cast<double>(found->count));
+    if (!found->entry_by.empty())
+        granted.set("entry", std::string_view(found->entry_by));
+    kernel_->publish(std::move(granted));
     squads_->backup_state(found->squad, 1, eta);
     send("backup.committed", *found, provider);
     return true;
@@ -490,7 +939,15 @@ void TeamCore::backup_arrived(std::uint32_t request)
     found->closed = now_;
     memos_[found->squad].arrived = now_;
     if (found->provider_squad != kNoSquad)
+    {
         squads_->end_orders(found->provider_squad);
+        // A squad that is down to a few takes them in, so they are a part of its plan at once.
+        const BackupType* const type = set_.backup.type(found->type);
+        SquadService::Condition own;
+        if (type && squads_->condition(found->squad, own) && own.strength > 0 &&
+            own.living_share < type->join_below)
+            squads_->merge(found->squad, found->provider_squad);
+    }
     squads_->backup_state(found->squad, 2, 0);
     send("backup.arrived", *found, found->provider);
 }
@@ -498,6 +955,11 @@ void TeamCore::backup_arrived(std::uint32_t request)
 void TeamCore::backup_failed(std::uint32_t request, std::string_view reason)
 {
     BackupRequest* const found = find(request);
+    if (cut_call(request, reason))
+    {
+        memos_[found->squad].retry_at = -1;
+        return;
+    }
     if (!found || !squads_ || (found->state != BackupState::asked && found->state != BackupState::committed))
         return;
     found->state = BackupState::failed;
@@ -509,7 +971,7 @@ void TeamCore::backup_failed(std::uint32_t request, std::string_view reason)
 std::uint32_t TeamCore::open_request(SquadId squad) const
 {
     for (const BackupRequest& known : requests_)
-        if (known.squad == squad && (known.state == BackupState::asked || known.state == BackupState::committed))
+        if (known.squad == squad && is_open(known.state))
             return known.id;
     return 0;
 }
@@ -529,12 +991,15 @@ void TeamCore::run_backup()
         const bool lives = std::find(ids.begin(), ids.end(), item->squad) != ids.end();
         if (item->state == BackupState::asked)
         {
-            if (lives && now_ - item->asked >= set_.backup.provider_answer)
+            if (lives && now_ >= item->answer_at)
                 find_provider(*item);
             if (item->state == BackupState::asked && now_ - item->asked >= set_.backup.answer_window)
             {
                 item->state = BackupState::no_answer;
                 item->closed = now_;
+                if (const AuthorityRow* const row = authority(item->authority))
+                    memos_[item->squad].next_call =
+                        now_ + kernel_->stream("team.call", item->squad).range(row->pause_low, row->pause_high);
                 squads_->backup_state(item->squad, -1, 0);
                 send("backup.no_answer", *item, item->caller);
             }
@@ -581,8 +1046,7 @@ void TeamCore::run_backup()
     // Closed requests are kept for a while, so the squad remembers what came of them.
     for (auto item = requests_.begin(); item != requests_.end();)
     {
-        const bool open = item->state == BackupState::asked || item->state == BackupState::committed;
-        if (open || now_ - item->closed < set_.backup.arrived_keep)
+        if (is_open(item->state) || now_ - item->closed < set_.backup.arrived_keep)
         {
             ++item;
             continue;
@@ -647,17 +1111,19 @@ void TeamCore::meet_newcomers(BackupRequest& request, const std::vector<SquadId>
 void TeamCore::find_provider(BackupRequest& request)
 {
     const BackupType* const type = set_.backup.type(request.type);
-    if (!type || !world_)
+    const AuthorityRow* const row = authority(request.authority);
+    if (!type || !row || !world_)
         return;
     SquadId best = kNoSquad;
     double best_seconds = 0;
-    if (type->squads)
+    if (type->squads && row->by_squads)
         for (const SquadId id : squads_->squads())
         {
             SquadService::Condition facts;
             if (id == request.squad || squads_->team_of(id) != request.team || !squads_->condition(id, facts) ||
                 facts.strength <= 0 || facts.in_combat || facts.broken_share > 0 ||
-                facts.living_share < set_.backup.provider_strength || link_of(id) || open_request(id) != 0)
+                facts.living_share < set_.backup.provider_strength || link_of(id) || open_request(id) != 0 ||
+                !world_->radio_works(id))
                 continue;
             const bool busy = std::any_of(requests_.begin(), requests_.end(), [&](const BackupRequest& other) {
                 return other.state == BackupState::committed && other.provider_squad == id;
@@ -682,20 +1148,37 @@ void TeamCore::find_provider(BackupRequest& request)
         // Only a squad that took the order has something to promise.
         if (send_squad(request, best, best_seconds))
         {
+            request.count = static_cast<int>(squads_->members(best).size());
             commit_backup(request.id, speaker(best), best_seconds);
             return;
         }
     }
-    if (type->task.empty() || request.tried)
+    if (request.tried || !row->by_command)
         return;
     request.tried = true;
-    Handle provider = kNoHandle;
-    double eta = 0;
-    request.has_entry =
-        !type->entries.empty() && world_->entry(request.squad, request.where, type->entries, request.entry);
-    if (world_->call_task(type->task, request.squad, request.caller, request.has_entry ? request.entry : request.where,
-                          provider, eta))
+    const double haste = helped(request, set_.backup.call.haste, true);
+    for (const BackupEntry& way : type->entries)
+    {
+        const Landing answer = world_->landing(request.squad, request.where, way, request.entry);
+        if (answer == Landing::none)
+            continue;
+        request.has_entry = answer == Landing::found;
+        Facts numbers = way.numbers;
+        numbers["count"] = way.count;
+        if (way.seconds > 0)
+            numbers["seconds"] = way.seconds * haste;
+        Handle provider = kNoHandle;
+        double eta = 0;
+        // The task says no when it does not fit there, then the next way is tried.
+        const Vec3& place = request.has_entry ? request.entry : request.where;
+        if (!world_->call_task(way.task, request.squad, request.caller, place, numbers, provider, eta))
+            continue;
+        request.entry_by = way.id;
+        request.count = static_cast<int>(way.count);
         commit_backup(request.id, provider, eta);
+        return;
+    }
+    request.has_entry = false;
 }
 
 void TeamCore::call_for_help(SquadId squad, SquadMemo& memo, const SquadService::Condition& facts)
@@ -712,38 +1195,33 @@ void TeamCore::call_for_help(SquadId squad, SquadMemo& memo, const SquadService:
                              kernel_->stream("team.backup", squad).range(set_.backup.first_low, set_.backup.first_high);
         memo.next_call = std::max(memo.next_call, first);
     }
-    if (now_ < memo.next_call || open_request(squad) != 0 ||
+    if (now_ < memo.next_call || open_request(squad) != 0 || memo.retry_at >= 0 ||
         (memo.arrived >= 0 && now_ - memo.arrived < set_.backup.arrived_keep) ||
         (facts.enemy_distance >= 0 && facts.enemy_distance < set_.backup.too_near))
-        return;
-    const Handle caller = squads_->leader(squad);
-    MemberView view;
-    if (caller == kNoHandle || squads_->command_gap(squad) || !squads_->member(caller, view) ||
-        !view.effect.may_attack)
         return;
     const double least = squads_->tuning(squad, "backup_threshold", 1);
     const double scale = squads_->tuning(squad, "backup_scale", 1);
     const BackupType* best = nullptr;
+    Caller caller;
     double best_need = 0;
     for (const BackupType& type : set_.backup.types)
     {
-        const std::vector<std::string>& by = type.asked_by;
-        if (std::find(by.begin(), by.end(), view.traits.backup_requests) == by.end() ||
-            cooldown_until(squads_->team_of(squad), type.id) > now_)
+        if (cooldown_until(squads_->team_of(squad), type.id) > now_)
             continue;
         const double need = need_of(squad, type.id);
         if (need <= 0 || need * scale < least)
             continue;
-        if (!best || need + type.bias > best_need)
+        if (best && need + type.bias <= best_need)
+            continue;
+        if (const Caller chosen = choose(squad, type, kNoHandle, true, {}); chosen.row)
         {
             best = &type;
+            caller = chosen;
             best_need = need + type.bias;
         }
     }
-    if (!best)
-        return;
-    std::string error;
-    ask(squad, caller, best->id, facts.centre, error);
+    if (best)
+        start(squad, caller, *best, facts.centre, true);
 }
 
 // Link-ups.
@@ -759,8 +1237,14 @@ const LinkUp* TeamCore::link_of(SquadId squad) const
 bool TeamCore::fits(SquadId squad, SquadId with) const
 {
     SquadService::Condition own, other;
-    return with != squad && squads_->team_of(with) == squads_->team_of(squad) && squads_->condition(squad, own) &&
-           squads_->condition(with, other) && other.strength > 0 && other.broken_share <= set_.link.broken_limit &&
+    if (!squads_->condition(squad, own) || !squads_->condition(with, other))
+        return false;
+    // Without a radio only those in earshot can agree on anything.
+    if (world_ && distance(own.centre, other.centre) > set_.link.voice_range &&
+        (!world_->radio_works(squad) || !world_->radio_works(with)))
+        return false;
+    return with != squad && squads_->team_of(with) == squads_->team_of(squad) && other.strength > 0 &&
+           other.broken_share <= set_.link.broken_limit &&
            (set_.link.radius <= 0 || distance(own.centre, other.centre) <= set_.link.radius);
 }
 

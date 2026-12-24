@@ -79,6 +79,7 @@ struct FakeHands final : EngineHands
     bool interruptible = true;
     bool has_grenade = true;
     bool clip_plays = false;
+    std::set<Handle> clip_players; // who plays 1, empty: a test said so for everybody
     bool may_shoot = true;
     bool arrived = false;
     int legs = 0;
@@ -182,6 +183,7 @@ struct FakeHands final : EngineHands
         if (stubborn.count(npc))
             return false;
         placed[npc] = clip.name;
+        clip_players.insert(npc);
         return clip_plays = true;
     }
     bool is_body(Handle who) const override
@@ -295,21 +297,23 @@ struct FakeHands final : EngineHands
         shown = clip ? clip->clip->name : std::string();
         return true;
     }
-    bool play_clip(Handle, const ModelClip& clip, const double*) override
+    bool play_clip(Handle npc, const ModelClip& clip, const double*) override
     {
         played = clip.clip ? clip.clip->name : clip.name;
+        clip_players.insert(npc);
         clip_plays = true;
         return true;
     }
     bool stop_clip(Handle npc) override
     {
         ++stops[npc];
-        clip_plays = false;
+        clip_players.erase(npc);
+        clip_plays = !clip_players.empty();
         return true;
     }
-    bool clip_runs(Handle) const override
+    bool clip_runs(Handle npc) const override
     {
-        return clip_plays;
+        return clip_plays && (clip_players.empty() || clip_players.count(npc) != 0);
     }
     void friends(Handle, std::vector<LaneBody>& out) const override
     {
@@ -1782,6 +1786,7 @@ struct BodyScene : Scene
                              clip_of("dies", 1, 0.9), clip_of("dies_at_once", 1, 0)};
         hands.model_clips[2].loop = true;
         hands.weapons[kMate] = machine_gun();
+        hands.bodies[kMate] = hands.bodies[kSoldier];
         core.set_settings(data.settings); // reads the models again
         core.decide(kMate, now);
         tick();

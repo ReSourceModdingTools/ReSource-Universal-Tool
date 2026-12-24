@@ -1297,6 +1297,7 @@ bool ActuationCore::play(Handle npc, ClipUse use, double seconds)
 bool ActuationCore::find_signal(Handle npc, std::string_view activity, bool crouched, double speed, ModelClip& out,
                                 double& seconds) const
 {
+    const std::string_view wanted = activity;
     const bool moves = speed > 0;
     const auto keeps_up = [&](double forward, double left, double lasts) {
         const double own = lasts > 0 ? std::hypot(forward, left) / lasts : 0;
@@ -1335,6 +1336,15 @@ bool ActuationCore::find_signal(Handle npc, std::string_view activity, bool crou
         }
         const auto other = clips_.signals.find(activity);
         activity = other == clips_.signals.end() ? std::string_view() : std::string_view(other->second);
+    }
+    // Last the repertoire, whose clips stand where they begin.
+    if (ModelSequence listed; !moves && hands_.listed_signal(npc, wanted, listed))
+    {
+        out.clip = nullptr;
+        out.name = listed.name;
+        out.sequence = listed.index;
+        seconds = listed.seconds;
+        return true;
     }
     return false;
 }
@@ -1593,10 +1603,12 @@ bool ActuationCore::throw_grenade(Handle npc, const Vec3* at, Handle weapon)
         return refuse("somebody carries that weapon, a throw needs a loose one");
     spatial::Throw arc;
     // The plan knows the flight of his own grenade only. For another weapon the game itself looks for the arc.
-    if (at && weapon == kNoHandle && hands_.throw_plan(npc, *at, arc) && !arc.found)
+    const bool planned = at && weapon == kNoHandle && hands_.throw_plan(npc, *at, arc);
+    if (planned && !arc.found)
         return refuse("no safe arc for the throw: " + arc.reason);
     std::string error;
-    if (!hands_.aim_throw(npc, at, weapon, error))
+    // Off a wall he throws at the wall.
+    if (!hands_.aim_throw(npc, planned ? &arc.aim : at, weapon, error))
         return refuse(std::move(error));
     clear_clip(npc);
     row->throw_stamp = hands_.throw_stamp(npc);

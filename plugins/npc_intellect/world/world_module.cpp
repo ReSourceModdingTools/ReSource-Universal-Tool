@@ -1,6 +1,7 @@
 // Module "world": gives the engine-free world service the running game. The navigation mesh the engine loaded, its
 // rays, its danger list and its entities go in; a chosen cover spot and a chosen way go back through the 2 calls
 // the engine's own cover task and path builder make. Everything here runs on the server frame.
+#include "../core/engine_class.hpp"
 #include "../core/module.hpp"
 #include "../knowledge/knowledge_api.hpp"
 #include "../plugin.hpp"

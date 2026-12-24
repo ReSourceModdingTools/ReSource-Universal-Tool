@@ -320,6 +320,14 @@ void propagation_tests()
 
 void alert_tests()
 {
+    {
+        Scene steps(false);
+        steps.board.noise(kLeader, "movement", {200, 0, 0}, 200, nullptr, 100);
+        const double beyond = steps.board.alert_of_member(kLeader).suspicion;
+        steps.board.noise(kLeader, "movement", {200, 0, 0}, 200, nullptr, 300);
+        check(beyond == 0 && steps.board.alert_of_member(kLeader).suspicion > 0,
+              "knowledge: a sound counts as far as it says it carries");
+    }
     Scene scene(false);
     scene.board.noise(kLeader, "glimpse", {100, 0, 0}, 0);
     scene.run(0.1);

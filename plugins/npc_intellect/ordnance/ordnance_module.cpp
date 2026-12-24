@@ -25,7 +25,9 @@ namespace
 {
 constexpr const char* kFile = "ordnance.json";
 constexpr const char* kWeaponTask = "ordnance.weapon"; // of script-bridge.json
-constexpr const char* kThrown = "world.grenade_thrown";
+constexpr const char* kLanding = "world.grenade_thrown"; // where the game's own grenade will land
+constexpr const char* kThrown = "actuation.thrown";
+constexpr const char* kNotThrown = "actuation.throw_failed";
 constexpr const char* kRate = "grenade_rate"; // of a squad in npc-tactics.json and of a man in outfit.json
 
 class OrdnanceModule final : public Module
@@ -94,8 +96,12 @@ class OrdnanceModule final : public Module
 
     void event(Host&, const Event& said) override
     {
-        if (said.kind == kThrown && said.has_position)
-            core_->left_hand(said.source, said.position);
+        if (said.kind == kLanding && said.has_position)
+            core_->left_hand(said.source, &said.position);
+        else if (said.kind == kThrown)
+            core_->left_hand(said.source, nullptr);
+        else if (said.kind == kNotThrown)
+            core_->held_back(said.source);
     }
 
     void tick(Host&, double now) override
@@ -230,10 +236,6 @@ class OrdnanceModule final : public Module
         out.projectile = [this](const std::string& id) {
             const auto* const world = get<WorldApi>("world");
             return world && world->ready() && world->projectile(id);
-        };
-        out.reports_throw = [this](const std::string& weapon) {
-            const auto* const world = get<WorldApi>("world");
-            return world && world->reports_throw(weapon);
         };
         out.able = [this](Handle npc, const std::string& ability) {
             const auto* const outfits = get<Outfits>("outfit");

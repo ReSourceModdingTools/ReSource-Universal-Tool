@@ -40,7 +40,7 @@ struct Range
     std::set<std::string> blocked;              // projectiles that find no way
     std::vector<std::string> likes;
     std::map<Handle, Vec3> places{{kMan, {}}, {kMate, {-300, 0, 0}}};
-    bool able = true, reports = false, lets_him = true;
+    bool able = true, lets_him = true;
     double rate = 1;
     int solved = 0;
     std::vector<std::string> given;
@@ -62,7 +62,6 @@ struct Range
         OrdnancePorts out;
         out.loaded = out.can_run = [this](const std::string& name) { return missing.count(name) == 0; };
         out.projectile = [](const std::string&) { return true; };
-        out.reports_throw = [this](const std::string&) { return reports; };
         out.able = [this](Handle, const std::string&) { return able; };
         out.preferred = [this](Handle) { return likes; };
         out.rate = [this](Handle) { return rate; };
@@ -221,6 +220,7 @@ void throw_tests()
           "ordnance: the others hear what was thrown and where it goes off");
     check(!range.core.can({kMan, "flush", kThere, kFoe}, kind) && range.count("ordnance.burst") == 0,
           "ordnance: 1 at a time, and nothing went off yet");
+    range.core.left_hand(kMan, nullptr);
     range.pass(3.25);
     check(range.count("ordnance.burst") == 1, "ordnance: it goes off once");
     check(range.asked("kill").empty(), "ordnance: the pause of the squad holds");
@@ -242,6 +242,8 @@ void effect_tests()
         std::string error;
         check(range.core.use({kMan, "screen", kThere, kNoHandle}, error) && range.zones.empty(),
               "ordnance: no smoke before it lands");
+        range.pass(1);
+        range.core.left_hand(kMan, nullptr);
         range.pass(3.25);
         const Event* const smoke = range.last("ordnance.smoke");
         check(range.zones.size() == 1 && range.zones[0].blocks_sight && range.zones[0].ends > range.zones[0].starts &&
@@ -260,20 +262,25 @@ void effect_tests()
     }
     {
         Range range;
-        range.reports = true;
         std::string error;
+        double burst = 0;
         range.core.use({kMan, "kill", kThere, kFoe}, error);
+        check(range.core.throwing(kMan, burst) && burst > 0 && !range.core.throwing(kMate, burst),
+              "ordnance: he throws until it has left his hand");
+        range.core.held_back(kMan);
         range.pass(6);
-        check(range.count("ordnance.burst") == 0 && range.count("ordnance.held_back") == 1,
+        check(range.count("ordnance.burst") == 0 && range.count("ordnance.held_back") == 1 &&
+                  !range.core.throwing(kMan, burst),
               "ordnance: a throw that never left his hand does not go off");
     }
     {
         Range range;
-        range.reports = true;
         std::string error;
+        const Vec3 lands{1040, 0, 0};
         range.core.use({kMan, "kill", kThere, kFoe}, error);
         range.pass(1.5);
-        range.core.left_hand(kMan, {1040, 0, 0});
+        range.core.left_hand(kMan, nullptr);
+        range.core.left_hand(kMan, &lands);
         range.places.erase(kMan);
         range.core.gone(kMan);
         range.pass(2.5);

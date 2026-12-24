@@ -217,8 +217,8 @@ class Actuation
     virtual bool free_body(Handle npc) = 0;
     // True: he is told to. The event actuation.thrown comes when it leaves his hand, actuation.throw_failed when it
     // never does, 1 of the 2 for certain.
-    // The game's own throw. Null `at`: at the enemy. Needs an enemy and a grenade weapon. `weapon`: this 1 throw is made
-    // with that weapon entity and to a place, after it he has his own again.
+    // The game's own throw. Null `at`: at the enemy. Needs an enemy and a grenade weapon. `weapon`: this 1 throw is
+    // made with that weapon entity and to a place, after it he has his own again.
     virtual bool throw_grenade(Handle npc, const Vec3* at, Handle weapon = kNoHandle) = 0;
     // The game's own melee schedule against `target`, or against the enemy he has when it is kNoHandle.
     virtual bool melee(Handle npc, Handle target) = 0;

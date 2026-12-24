@@ -485,11 +485,11 @@ void KnowledgeBoard::deliver(const Worry& worry)
 }
 
 void KnowledgeBoard::noise(Handle soldier, std::string_view stimulus, const Vec3& where, double gap_to,
-                           const Vec3* heard_from)
+                           const Vec3* heard_from, double range)
 {
     Mind* const own = mind(soldier);
     if (!own || !ready() || yielded_.contains(soldier) ||
-        !own->ladder.stimulus(alert_, stimulus, static_cast<float>(gap_to), 1, where, now_))
+        !own->ladder.stimulus(alert_, stimulus, static_cast<float>(gap_to), 1, where, now_, range))
         return;
     if (heard_from)
         own->ladder.look_at(*heard_from, now_);

@@ -669,10 +669,10 @@ Vec3 way_of(const RepertoireSettings& settings, const KnownClip& clip, double un
     return facts.movement * static_cast<float>(share);
 }
 
-std::vector<Candidate> candidates(const RepertoireSettings& settings, const ClipAsk& ask, const AskState& state,
+std::vector<ClipCandidate> candidates(const RepertoireSettings& settings, const ClipAsk& ask, const AskState& state,
                                   std::string& why_not)
 {
-    std::vector<Candidate> out;
+    std::vector<ClipCandidate> out;
     const ClipUseRow* const use = settings.use(ask.use);
     if (!use || !state.own)
     {
@@ -720,7 +720,7 @@ std::vector<Candidate> candidates(const RepertoireSettings& settings, const Clip
             continue;
         }
 
-        Candidate found;
+        ClipCandidate found;
         found.worth = clip.facts.activity_weight > 0 ? clip.facts.activity_weight : 1;
         const bool moving = moves(settings, clip.facts);
         double yaw = state.yaw;
@@ -769,13 +769,13 @@ std::vector<Candidate> candidates(const RepertoireSettings& settings, const Clip
     return out;
 }
 
-bool draw(std::vector<Candidate> from, const std::function<double()>& roll,
+bool draw(std::vector<ClipCandidate> from, const std::function<double()>& roll,
           const std::function<bool(const ClipPick& pick)>& reachable, ClipPick& out, std::string& why_not)
 {
     while (!from.empty())
     {
         double all = 0;
-        for (const Candidate& candidate : from)
+        for (const ClipCandidate& candidate : from)
             all += candidate.worth;
         double left = roll() * all;
         auto chosen = from.begin();

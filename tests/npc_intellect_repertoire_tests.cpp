@@ -24,7 +24,7 @@ namespace
 {
 constexpr Handle kMan = 1, kMate = 2;
 
-constexpr const char* kRows = R"({
+constexpr const char* kRows = R"rows({
  "format": "npc-intellect-repertoire-v1",
  "scene_class": "scene",
  "reading": {"reference_activity": "ACT_IDLE", "actors": ["a", "b"], "same_length_s": 0.5, "moves_from": 8,
@@ -50,7 +50,7 @@ constexpr const char* kRows = R"({
    "starts": [{"event": "alert", "texts": {"level": ["calm"]}}], "ends": [{"event": "alert"}]},
   {"id": "hurt", "face": "face_pain", "priority": 2, "seconds": 1, "fade": 0.2, "weight": 1,
    "starts": [{"event": "hurt", "numbers": {"share": [0.1, null]}}], "ends": []}]}
-})";
+})rows";
 
 bool load(const std::string& content, RepertoireSettings& settings, FaceSettings& faces, Problems& problems)
 {
@@ -91,10 +91,10 @@ ClipFacts layer(const std::string& name)
     return out;
 }
 
-std::set<std::string> names_of(const std::vector<Candidate>& from)
+std::set<std::string> names_of(const std::vector<ClipCandidate>& from)
 {
     std::set<std::string> out;
-    for (const Candidate& candidate : from)
+    for (const ClipCandidate& candidate : from)
         out.insert(candidate.pick.parts.front().sequence);
     return out;
 }
@@ -134,7 +134,7 @@ void rule_tests()
     auto found = candidates(settings, ask, state, why);
     check(names_of(found) == std::set<std::string>{"level_dodge", "dodge_right", "dodge_late", "dodge_other"},
           "scenes, early deaths and unwanted shots are kept out");
-    const auto late = std::find_if(found.begin(), found.end(), [](const Candidate& candidate) {
+    const auto late = std::find_if(found.begin(), found.end(), [](const ClipCandidate& candidate) {
         return candidate.pick.parts.front().sequence == "dodge_late";
     });
     check(late != found.end() && std::abs(late->pick.seconds - 2.0) < 1e-6 &&

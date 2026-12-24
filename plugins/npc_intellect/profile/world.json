@@ -357,6 +357,10 @@
   {"id": "seat", "from": "wall", "off": 0, "yaw": 180, "step": 32, "spacing": 64, "probes": [
    {"from": [-32, 0, 40], "to": [-32, 0, 2], "hits": true, "least": 18, "most": 28},
    {"from": [0, 0, 40], "to": [40, 0, 40], "size": 8, "hits": false}]},
+  // A wall right behind him to lean on.
+  {"id": "wall_behind", "from": "wall", "off": 0, "yaw": 180, "step": 32, "spacing": 64, "probes": [
+   {"from": [0, 0, 50], "to": [-40, 0, 50], "hits": true},
+   {"from": [0, 0, 20], "to": [-40, 0, 20], "hits": true}]},
   // A desk to work at.
   {"id": "console", "from": "wall", "off": 0, "yaw": 0, "step": 32, "spacing": 64, "probes": [
    {"from": [32, 0, 64], "to": [32, 0, 20], "hits": true, "least": 16, "most": 32}]},

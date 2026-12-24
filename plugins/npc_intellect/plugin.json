@@ -129,6 +129,10 @@
       "to": "mods/ResourceNpcIntellect/scripts/vscripts/sv_npc_intellect.gnut"
     },
     {
+      "from": "plugins/npc_intellect/script/scripts/vscripts/sv_npc_intellect_events.gnut",
+      "to": "mods/ResourceNpcIntellect/scripts/vscripts/sv_npc_intellect_events.gnut"
+    },
+    {
       "from": "plugins/npc_intellect/script/scripts/vscripts/sv_npc_intellect_soldier.gnut",
       "to": "mods/ResourceNpcIntellect/scripts/vscripts/sv_npc_intellect_soldier.gnut"
     },

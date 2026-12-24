@@ -453,7 +453,6 @@ bool OrdnanceCore::use(const OrdnanceUse& use, std::string& error)
         flying.lands = thrown.burst;
         flying.flight = thrown.burst_seconds;
         flying.bursts = kernel_->now() + settings_.hand_seconds + thrown.burst_seconds;
-        flying.reported = ports_.reports_throw(kind->weapon);
         Event event = told("ordnance.thrown", use.npc, flying.lands);
         event.subject = use.target;
         event.set("kind", std::string_view(kind->id));
@@ -466,15 +465,44 @@ bool OrdnanceCore::use(const OrdnanceUse& use, std::string& error)
     return true;
 }
 
-void OrdnanceCore::left_hand(Handle npc, const Vec3& lands)
+bool OrdnanceCore::throwing(Handle npc, double& burst_seconds) const
 {
-    for (Flying& one : flying_)
+    for (const Flying& one : flying_)
         if (one.npc == npc && !one.out)
         {
-            one.out = true;
-            one.lands = lands;
-            one.bursts = kernel_->now() + one.flight;
+            burst_seconds = one.flight;
+            return true;
         }
+    return false;
+}
+
+void OrdnanceCore::left_hand(Handle npc, const Vec3* lands)
+{
+    // He throws 1 at a time, and is told of twice: by his own throw and by the grenade that appears.
+    for (Flying& one : flying_)
+        if (one.npc == npc)
+        {
+            if (!one.out)
+                one.bursts = kernel_->now() + one.flight;
+            one.out = true;
+            // A later grenade of his own is not this one.
+            if (lands && !one.placed)
+                one.lands = *lands;
+            one.placed = one.placed || lands;
+        }
+}
+
+void OrdnanceCore::held_back(Handle npc)
+{
+    const auto at = std::find_if(flying_.begin(), flying_.end(),
+                                 [&](const Flying& one) { return one.npc == npc && !one.out; });
+    if (at == flying_.end())
+        return;
+    Event event = told("ordnance.held_back", npc, at->lands);
+    event.set("kind", std::string_view(at->kind));
+    event.set("purpose", std::string_view(at->purpose));
+    flying_.erase(at);
+    kernel_->publish(std::move(event));
 }
 
 void OrdnanceCore::gone(Handle npc)
@@ -486,13 +514,7 @@ void OrdnanceCore::gone(Handle npc)
     };
     used_.erase(first_of(npc), first_of(std::uint64_t{npc} + 1));
     // Out of the hand of a dead man it still goes off.
-    const double now = kernel_->now();
-    flying_.erase(std::remove_if(flying_.begin(), flying_.end(),
-                                 [&](const Flying& one) {
-                                     const bool out = one.reported ? one.out : now >= one.bursts - one.flight;
-                                     return one.npc == npc && !out;
-                                 }),
-                  flying_.end());
+    held_back(npc);
 }
 
 // The effect starts.
@@ -536,8 +558,8 @@ void OrdnanceCore::tick(double now)
     std::vector<Flying> due;
     for (auto at = flying_.begin(); at != flying_.end();)
     {
-        // A throw the world module will tell of may start late, but not by more than it takes to throw.
-        if (now < at->bursts + (at->reported && !at->out ? settings_.hand_seconds : 0))
+        // Until it leaves his hand nothing goes off: actuation tells for certain when it does, or that it never will.
+        if (!at->out || now < at->bursts)
         {
             ++at;
             continue;
@@ -546,15 +568,6 @@ void OrdnanceCore::tick(double now)
         at = flying_.erase(at);
     }
     for (const Flying& one : due)
-        // Something stopped him before he threw it.
-        if (one.reported && !one.out)
-        {
-            Event event = told("ordnance.held_back", one.npc, one.lands);
-            event.set("kind", std::string_view(one.kind));
-            event.set("purpose", std::string_view(one.purpose));
-            kernel_->publish(std::move(event));
-        }
-        else
-            begins(one);
+        begins(one);
 }
 } // namespace npci

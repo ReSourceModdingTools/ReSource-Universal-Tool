@@ -259,6 +259,16 @@ class ScriptBridgeModule final : public Module, public ScriptBridge
         dispatcher_->run_waiting(problems);
         for (const std::string& problem : problems)
             plugin::warn("script_bridge: a change a script asked for failed: %s", problem.c_str());
+        problems.clear();
+        fetch_events(
+            *this,
+            [this](const Value& event, std::string& error) {
+                Value ignored;
+                return dispatcher_->run(Operation::publish, rights(VmKind::server), {event}, ignored, error);
+            },
+            problems);
+        for (const std::string& problem : problems)
+            plugin::warn("script_bridge: %s", problem.c_str());
     }
 
     void event(Host&, const Event& event) override

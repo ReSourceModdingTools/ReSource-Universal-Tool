@@ -94,13 +94,13 @@ enum class EffectKind : std::uint8_t
     let_die      // the downed man is not kept alive any longer
 };
 
-struct EffectRow
+struct MedicEffectRow
 {
     EffectKind kind = EffectKind::mark;
     std::string what;
 };
 
-struct StageRow
+struct MedicStageRow
 {
     std::string id;
     std::vector<GoRow> go;
@@ -109,11 +109,11 @@ struct StageRow
     double low = 0, high = 0; // seconds, both 0: until the clips are over
     StageRoot root = StageRoot::act;
     StageDrag drag = StageDrag::none;
-    std::vector<EffectRow> effects; // when the stage is over
+    std::vector<MedicEffectRow> effects; // when the stage is over
     bool last = false;              // the act ends here though rows follow
 };
 
-struct ActRow
+struct MedicActRow
 {
     std::string id;
     SubjectKind of = SubjectKind::body;
@@ -126,7 +126,7 @@ struct ActRow
     std::vector<PartRow> parts;
     std::string place; // "cover", or a row of world.json "clip_places". Empty: right there
     double place_within = 0;
-    std::vector<StageRow> stages;
+    std::vector<MedicStageRow> stages;
     std::vector<FactRange> stop; // any living part this fits breaks it off
     std::string on_stop;         // the stage that is played then
 };
@@ -151,7 +151,7 @@ struct MedicSettings
     std::string walk;                // kind of the order that sends somebody to his part
     double walk_priority = 0;
     std::vector<DownRow> downable;
-    std::vector<ActRow> acts;
+    std::vector<MedicActRow> acts;
 };
 
 bool read_medic_settings(std::string_view text, MedicSettings& out, Problems& problems);
@@ -296,7 +296,7 @@ class MedicCore final : public Medic
     };
     struct Running
     {
-        const ActRow* act = nullptr;
+        const MedicActRow* act = nullptr;
         SubjectId subject;
         SubjectKind kind = SubjectKind::soldier;
         std::map<std::string, Handle> cast; // "subject" too
@@ -318,18 +318,18 @@ class MedicCore final : public Medic
     bool fits(const std::vector<FactRange>& when, const Subject& subject, double now);
     bool subject_fact(const Subject& subject, std::string_view name, double now, double& out);
     bool person_fits(const std::vector<FactRange>& when, Handle who, const Vec3& subject);
-    bool cast(const ActRow& act, const Subject& subject, std::map<std::string, Handle>& out);
-    bool can_play(const ActRow& act, const std::string& part, Handle who);
+    bool cast(const MedicActRow& act, const Subject& subject, std::map<std::string, Handle>& out);
+    bool can_play(const MedicActRow& act, const std::string& part, Handle who);
     bool can_show(const ClipRow& row, Handle who);
     bool draw_clip(const ClipRow& row, Handle who, const std::string& before, Playing& out);
     bool usable(const ClipRow& row, Handle who, const std::string& clip, Playing& out);
-    bool begin(const ActRow& act, const Subject& subject, std::map<std::string, Handle> cast, double now);
+    bool begin(const MedicActRow& act, const Subject& subject, std::map<std::string, Handle> cast, double now);
     bool enter(Running& run, std::size_t stage, double now);
-    bool play(Running& run, const StageRow& stage, double now);
+    bool play(Running& run, const MedicStageRow& stage, double now);
     void replay(Running& run, double now);
     bool step(Running& run, double now); // false: it is over
-    bool arrived(const Running& run, const StageRow& stage);
-    void finish_stage(Running& run, const StageRow& stage);
+    bool arrived(const Running& run, const MedicStageRow& stage);
+    void finish_stage(Running& run, const MedicStageRow& stage);
     void release(Running& run);
     bool present(const Running& run);
     bool where(const Running& run, const std::string& part, Vec3& out, double& yaw);

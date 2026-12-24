@@ -71,16 +71,10 @@ bool function NpcIntellect_WatchHits( entity npc, string eventKind )
     AddEntityCallback_OnDamaged( npc,
         void function( entity victim, var damageInfo ) : ( eventKind )
         {
-            NpcIntellect_Publish( {
-                kind = eventKind,
-                source = victim,
-                subject = DamageInfo_GetAttacker( damageInfo ),
-                numbers = {
-                    group = DamageInfo_GetHitGroup( damageInfo ),
-                    damage = DamageInfo_GetDamage( damageInfo ),
-                    kind = DamageInfo_GetCustomDamageType( damageInfo )
-                }
-            } )
+            string facts = NpcIntellect_NumberFact( "group", float( DamageInfo_GetHitGroup( damageInfo ) ) )
+            facts += NpcIntellect_NumberFact( "damage", DamageInfo_GetDamage( damageInfo ) )
+            facts += NpcIntellect_NumberFact( "kind", float( DamageInfo_GetCustomDamageType( damageInfo ) ) )
+            NpcIntellect_Tell( eventKind, victim, DamageInfo_GetAttacker( damageInfo ), facts )
         }
     )
     Remember( npc )
@@ -168,7 +162,7 @@ void function RideThread( entity npc, entity line, vector off, string eventKind,
                 npc.ClearParent()
                 if ( IsAlive( npc ) )
                     npc.Anim_Stop()
-                NpcIntellect_Publish( { kind = eventKind, source = npc, texts = { how = result[ "how" ] } } )
+                NpcIntellect_Tell( eventKind, npc, null, NpcIntellect_TextFact( "how", result[ "how" ] ) )
             }
             if ( IsValid( mover ) )
                 mover.Destroy()
@@ -330,7 +324,7 @@ void function KeepFromDeath( entity npc, var damageInfo )
     npc.SetNoTarget( true )
     npc.EnableNPCFlag( NPC_IGNORE_ALL )
     npc.ClearEnemy()
-    NpcIntellect_Publish( { kind = hold.eventKind, source = npc, subject = hold.attacker } )
+    NpcIntellect_Tell( hold.eventKind, npc, hold.attacker, "" )
 }
 
 // He dies now, by the hand of whoever gave him the hit that was held back.

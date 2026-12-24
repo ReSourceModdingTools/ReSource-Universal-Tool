@@ -117,6 +117,11 @@ class EngineHands
     {
         return false;
     }
+    // The clip repertoire.json has for a hand signal, for him as he stands now.
+    virtual bool listed_signal(Handle, std::string_view, ModelSequence&) const
+    {
+        return false;
+    }
     // Every clip of the model of a soldier or a body, read from the model.
     virtual bool clip_facts(Handle, std::vector<ClipFacts>&) const
     {

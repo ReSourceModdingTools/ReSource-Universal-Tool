@@ -47,8 +47,9 @@ class AlertLadder
 {
   public:
     // False when alert.json has no such row, or when it was too far away to matter.
+    // `range` above 0 takes the place of the row's range.
     bool stimulus(const AlertSettings& settings, std::string_view name, float gap, double strength, const Vec3& where,
-                  double now);
+                  double now, double range = 0);
     // Suspicion taken over from somebody who said so.
     void told(const AlertSettings& settings, double suspicion_of_speaker, const Vec3& where, double now);
     void contact(const Vec3& where, double now);

@@ -729,7 +729,7 @@ void wiring_tests()
           "squad.assist", "member.cowers", "ordnance.scan", "ordnance.smoke", "soldier.disoriented",
           "soldier.tripped", "soldier.ride_started", "soldier.killed_unarmed", "remains.found", "comms.jammed",
           "comms.restored", "backup.call_started", "backup.granted", "backup.refused", "soldier.downed",
-          "soldier.bled_out", "soldier.revived", "soldier.stimmed"})
+          "soldier.bled_out", "soldier.stimmed"})
     {
         Stage stage;
         const std::string title = std::string("comms: soldiers say or show ") + kind;
@@ -1115,8 +1115,10 @@ void radio_cut_tests()
     stage.world.near_each_other = true;
     stage.heard.clear();
     stage.say("order.fall_back", kLeader);
-    stage.run(4);
+    // He may rest after his last words for as long as the order waits, and then it has to be heard.
+    stage.run(stage.bus.type("order.fall_back")->expires + 4);
     check(!stage.all("comm.obey").empty(), "comms: a shout still reaches those who are near");
+    check(stage.all("comm.lost").empty(), "comms: a second order is not lost because he has just spoken");
     taps.stop(kPlayer, kNoSquad, "test", stage.now);
     check(changes().size() == 3 && !taps.silent(kThird), "comms: when the jammer ends the radios work");
 
@@ -1256,6 +1258,7 @@ void jam_tests()
     stage.run(0.2);
     check(stage.all("comms.restored").size() == 1 && taps.radio_works(kSquad, stage.now),
           "jam: it is over in its time");
+    stage.run(stage.bus.settings().speaker_gap.high); // he has just spoken
     stage.say("order.fall_back", kLeader);
     stage.run(5);
     check(stage.world.played.size() == 1 && stage.world.played.front().radio == std::vector<Handle>{kPlayer},

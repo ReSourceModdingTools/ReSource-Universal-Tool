@@ -26,8 +26,9 @@ void read_jams(const Json& list, std::vector<JamRow>& out, Problems& problems)
     for (const Json& row : list.GetArray())
     {
         const std::string where = "radio jams " + std::to_string(number++);
-        report_unknown_keys(row, {"event", "when", "at", "by", "radius", "seconds", "seconds_from", "resist"}, where,
-                            problems);
+        report_unknown_keys(
+            row, {"event", "when", "at", "by", "radius", "radius_from", "seconds", "seconds_from", "resist"}, where,
+            problems);
         JamRow entry;
         if (!text(row, "event", entry.event) || entry.event.empty())
             problems.push_back(where + ": event is missing");
@@ -42,7 +43,8 @@ void read_jams(const Json& list, std::vector<JamRow>& out, Problems& problems)
         text(row, "seconds_from", entry.seconds_from);
         if (std::string trait; text(row, "resist", trait))
             entry.resist = trait;
-        read_number(row, "radius", 0, entry.at_position, entry.radius, where, problems);
+        text(row, "radius_from", entry.radius_from);
+        read_number(row, "radius", 0, entry.at_position && entry.radius_from.empty(), entry.radius, where, problems);
         read_number(row, "seconds", 0, entry.seconds_from.empty(), entry.seconds, where, problems);
         out.push_back(std::move(entry));
     }

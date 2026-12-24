@@ -235,11 +235,6 @@ class WorldApi
     {
         return {};
     }
-    // Whether world.grenade_thrown comes when somebody throws this weapon.
-    virtual bool reports_throw(const std::string& /*weapon*/) const
-    {
-        return false;
-    }
     virtual std::string grenade_at(const std::string& /*danger*/) const
     {
         return {};

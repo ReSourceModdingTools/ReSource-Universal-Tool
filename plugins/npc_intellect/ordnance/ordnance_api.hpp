@@ -26,6 +26,8 @@ class Ordnance
     // Hands him the weapon and lets him throw it, or sets the thing off. Works everything out again with everybody
     // where he is now. False with the reason.
     virtual bool use(const OrdnanceUse& use, std::string& error) = 0;
+    // Whether he was told to throw something that is still in his hand, and how long it flies until it goes off.
+    virtual bool throwing(Handle npc, double& burst_seconds) const = 0;
     // What he can use: loaded here, and not kept from him by his role.
     virtual std::vector<std::string> kinds(Handle npc) const = 0;
 

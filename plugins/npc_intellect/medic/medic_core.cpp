@@ -290,8 +290,8 @@ void MedicCore::seek(const Subject& subject, double now)
     Memory& memory = memory_[self];
     Random& random = kernel_.stream("medic");
 
-    std::vector<std::tuple<double, double, const ActRow*>> wanted;
-    for (const ActRow& act : settings_.acts)
+    std::vector<std::tuple<double, double, const MedicActRow*>> wanted;
+    for (const MedicActRow& act : settings_.acts)
     {
         if (act.of != subject.kind || act.rank <= rank || act.weight <= 0)
             continue;
@@ -320,7 +320,7 @@ void MedicCore::seek(const Subject& subject, double now)
     }
 }
 
-bool MedicCore::cast(const ActRow& act, const Subject& subject, std::map<std::string, Handle>& out)
+bool MedicCore::cast(const MedicActRow& act, const Subject& subject, std::map<std::string, Handle>& out)
 {
     out[kSubject] = subject.actor;
     if (!can_play(act, kSubject, subject.actor))
@@ -368,9 +368,9 @@ bool MedicCore::cast(const ActRow& act, const Subject& subject, std::map<std::st
     return true;
 }
 
-bool MedicCore::can_play(const ActRow& act, const std::string& part, Handle who)
+bool MedicCore::can_play(const MedicActRow& act, const std::string& part, Handle who)
 {
-    for (const StageRow& stage : act.stages)
+    for (const MedicStageRow& stage : act.stages)
         for (const ClipRow& row : stage.clips)
         {
             if (row.part == part && (who == kNoHandle || !can_show(row, who)))
@@ -422,7 +422,7 @@ bool MedicCore::draw_clip(const ClipRow& row, Handle who, const std::string& bef
                        [&](const std::string& clip) { return usable(row, who, clip, out); });
 }
 
-bool MedicCore::begin(const ActRow& act, const Subject& subject, std::map<std::string, Handle> cast, double now)
+bool MedicCore::begin(const MedicActRow& act, const Subject& subject, std::map<std::string, Handle> cast, double now)
 {
     Running run;
     run.act = &act;
@@ -489,7 +489,7 @@ bool MedicCore::where(const Running& run, const std::string& part, Vec3& out, do
 
 bool MedicCore::enter(Running& run, std::size_t index, double now)
 {
-    const StageRow& stage = run.act->stages[index];
+    const MedicStageRow& stage = run.act->stages[index];
     run.stage = index;
     run.ends = now + stage.timeout;
     for (const auto& [part, who] : run.cast)
@@ -519,7 +519,7 @@ bool MedicCore::enter(Running& run, std::size_t index, double now)
     return true;
 }
 
-bool MedicCore::play(Running& run, const StageRow& stage, double now)
+bool MedicCore::play(Running& run, const MedicStageRow& stage, double now)
 {
     run.playing.clear();
     for (const ClipRow& row : stage.clips)
@@ -659,7 +659,7 @@ bool MedicCore::present(const Running& run)
     return true;
 }
 
-bool MedicCore::arrived(const Running& run, const StageRow& stage)
+bool MedicCore::arrived(const Running& run, const MedicStageRow& stage)
 {
     return std::all_of(stage.go.begin(), stage.go.end(), [&](const GoRow& go) {
         Vec3 at, to = run.place.position;
@@ -691,7 +691,7 @@ bool MedicCore::step(Running& run, double now)
                     return enter(run, i, now) || broken();
         }
 
-    const StageRow& stage = run.act->stages[run.stage];
+    const MedicStageRow& stage = run.act->stages[run.stage];
     if (!stage.go.empty())
     {
         if (!arrived(run, stage))
@@ -740,9 +740,9 @@ bool MedicCore::step(Running& run, double now)
     return true;
 }
 
-void MedicCore::finish_stage(Running& run, const StageRow& stage)
+void MedicCore::finish_stage(Running& run, const MedicStageRow& stage)
 {
-    for (const EffectRow& effect : stage.effects)
+    for (const MedicEffectRow& effect : stage.effects)
         switch (effect.kind)
         {
         case EffectKind::mark:
@@ -809,8 +809,8 @@ std::vector<ClipReport> MedicCore::coverage()
             bodies.push_back(body.actor);
 
     std::vector<ClipReport> out;
-    for (const ActRow& act : settings_.acts)
-        for (const StageRow& stage : act.stages)
+    for (const MedicActRow& act : settings_.acts)
+        for (const MedicStageRow& stage : act.stages)
             for (const ClipRow& row : stage.clips)
             {
                 const auto part = std::find_if(act.parts.begin(), act.parts.end(),

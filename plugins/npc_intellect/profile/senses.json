@@ -49,7 +49,10 @@
   { "bits": ["sound.gunfire", "sound.combat"], "stimulus": "gunfire", "places": true },
   { "bits": ["sound.pain_death"], "stimulus": "death_cry", "places": false },
   { "bits": ["sound.bullet_impact"], "stimulus": "impact", "places": false },
-  { "bits": ["sound.subtle"], "stimulus": "quiet_movement", "places": true },
-  { "bits": ["sound.player"], "stimulus": "movement", "places": true }
+  // A step has the bits player and subtle, so player comes first. own_range: the game says how far this sound
+  // carries (a player's steps by his settings: farther when he runs than when he walks, not at all when he crouches),
+  // and that takes the place of the range in alert.json.
+  { "bits": ["sound.player"], "stimulus": "movement", "places": true, "own_range": true },
+  { "bits": ["sound.subtle"], "stimulus": "quiet_movement", "places": true }
  ]
 }

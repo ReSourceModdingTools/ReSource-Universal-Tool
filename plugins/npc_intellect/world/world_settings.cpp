@@ -219,7 +219,8 @@ bool read_world_settings(std::string_view json, WorldSettings& out, Problems& pr
     }
     WorldSettings s;
     bool good = true;
-    const auto section = [&](const char* name, const std::vector<Number>& wanted) {
+    const auto section = [&](const char* name, const std::vector<Number>& wanted,
+                             const std::vector<std::string_view>& also = {}) {
         const Json* const object = member(root, name);
         if (!object || !object->IsObject())
         {
@@ -227,7 +228,7 @@ bool read_world_settings(std::string_view json, WorldSettings& out, Problems& pr
             good = false;
             return;
         }
-        good = numbers(*object, wanted, name, problems) && good;
+        good = numbers(*object, wanted, name, problems, also) && good;
     };
     float priority = 0, watch_priority = 0;
     section("body", {{"radius", &s.body.radius},
@@ -305,7 +306,8 @@ bool read_world_settings(std::string_view json, WorldSettings& out, Problems& pr
                          {"link_seconds", &s.lines.link_seconds},
                          {"reach", &s.lines.reach},
                          {"drop", &s.lines.drop},
-                         {"step", &s.lines.step}});
+                         {"step", &s.lines.step}},
+            {"class"});
     if (const Json* const lines = member(root, "ziplines");
         lines && lines->IsObject() && (!text(*lines, "class", s.line_class) || s.line_class.empty()))
     {

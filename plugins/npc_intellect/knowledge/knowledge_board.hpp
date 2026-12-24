@@ -75,8 +75,9 @@ class KnowledgeBoard final : public Knowledge
 
     void perceive(const Percept& percept);
     // `heard_from`: the opening the sound came in by, when it did not come straight. He looks there.
+    // `range` above 0: how far this sound carries, in place of the range in alert.json.
     void noise(Handle soldier, std::string_view stimulus, const Vec3& where, double gap,
-               const Vec3* heard_from = nullptr);
+               const Vec3* heard_from = nullptr, double range = 0);
     // `what` happened at `where`, in the sight of the soldier or not. Recorded only when he could perceive it.
     bool witness(Handle soldier, Handle player, std::string_view what, const Vec3& where, bool in_sight,
                  double amount, Handle victim);

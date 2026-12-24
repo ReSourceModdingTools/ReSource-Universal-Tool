@@ -12,6 +12,7 @@
 
 #include "../core/module.hpp"
 #include "../knowledge/knowledge_api.hpp"
+#include "../outfit/outfit_api.hpp"
 #include "../plugin.hpp"
 #include "../squad/squad_api.hpp"
 #include "../world/world_api.hpp"
@@ -35,7 +36,7 @@ struct Layout
     std::uint32_t heard_head = 0, heard_links = 0;
     std::uint32_t sounds = 0; // global
     std::uint32_t sound_records = 0, sound_size = 0;
-    std::uint32_t sound_owner = 0, sound_types = 0, sound_origin = 0;
+    std::uint32_t sound_owner = 0, sound_radius = 0, sound_types = 0, sound_origin = 0;
     std::int64_t sound_capacity = 0;
     std::int64_t invalid = 0;
     std::int64_t alert = 0, combat = 0;
@@ -304,6 +305,9 @@ class SensesModule final : public Module, public Senses
                 if (squads->member(observer, view))
                     g_board.set_pressure(observer, view.suppression);
             }
+        if (const Outfits* const outfits = service_of<Outfits>(host, "outfit"))
+            for (const Handle observer : g_board.observers())
+                g_board.set_reaction(observer, outfits->trait(observer, "reaction", 1));
         if (const Knowledge* const knowledge = service_of<Knowledge>(host, "knowledge"))
             for (const Handle observer : g_board.observers())
             {
@@ -386,7 +390,8 @@ class SensesModule final : public Module, public Senses
         return field("npc.senses", 8, l.senses) && field("senses.heard_head", 4, l.heard_head) &&
                field("senses.heard_links", 0, l.heard_links) && build.global("sounds_pointer", l.sounds) &&
                field("sounds.records", 0, l.sound_records) && build.size("sound", l.sound_size) &&
-               field("sound.owner", 4, l.sound_owner) && field("sound.types", 4, l.sound_types) &&
+               field("sound.owner", 4, l.sound_owner) && field("sound.radius", 4, l.sound_radius) &&
+               field("sound.types", 4, l.sound_types) &&
                field("sound.origin", sizeof(Vec3), l.sound_origin) &&
                build.value("sound.capacity", l.sound_capacity);
     }
@@ -408,6 +413,7 @@ class SensesModule final : public Module, public Senses
             const std::uint32_t types = read<std::uint32_t>(sounds, at + l.sound_types);
             const Handle maker = read<Handle>(sounds, at + l.sound_owner);
             const Vec3 source = read<Vec3>(sounds, at + l.sound_origin);
+            const double range = static_cast<double>(read<float>(sounds, at + l.sound_radius));
             index = read<std::int32_t>(senses, l.heard_links + static_cast<std::size_t>(index) * sizeof(index));
             for (std::size_t row = 0; row < noise_bits_.size(); ++row)
             {
@@ -418,7 +424,7 @@ class SensesModule final : public Module, public Senses
                 // A friend who walks or shoots is nothing to worry about.
                 if (!noises_[row].places || !entity ||
                     read<std::int32_t>(entity, l.team) != read<std::int32_t>(npc, l.team))
-                    g_board.noise(listener, here, owner, source, noises_[row], now);
+                    g_board.noise(listener, here, owner, source, noises_[row], now, range);
                 break;
             }
         }

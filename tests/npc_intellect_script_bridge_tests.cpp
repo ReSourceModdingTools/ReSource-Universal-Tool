@@ -482,7 +482,7 @@ void callback_tests()
     callbacks.drop("ui");
 }
 
-struct FakeBridge final : ScriptBridge
+struct FakeBridge : ScriptBridge
 {
     bool running = true;
     std::set<std::string> functions;
@@ -529,6 +529,60 @@ struct FakeBridge final : ScriptBridge
         return keys && keys->get(entity, name, out);
     }
 };
+
+// The scripts of the mod with what they have to tell.
+struct TellingBridge final : FakeBridge
+{
+    std::vector<std::string> told;
+
+    ScriptStatus run(std::string_view task, const Event&, ScriptValue* result, std::string*) override
+    {
+        if (task == "events.next")
+        {
+            *result = ScriptValue::of(std::string_view(told.empty() ? "" : told.front()));
+            if (!told.empty())
+                told.erase(told.begin());
+        }
+        else
+            *result = task == "events.source" ? ScriptValue::of_entity(5) : ScriptValue();
+        return ScriptStatus::done;
+    }
+};
+
+void fetch_tests()
+{
+    Bench bench;
+    TellingBridge bridge;
+    bridge.settings = &bench.settings;
+    std::vector<Event> heard;
+    std::vector<std::string> problems;
+    const auto publish = [&](const Value& given, std::string& error) {
+        Event event;
+        const bool good = to_event(given, event, error);
+        heard.push_back(event);
+        return good;
+    };
+    bridge.told = {"first.kind\nnumber damage 35.5\ntext how fell down\nplace 1 -2.5 3\n", "second.kind\n"};
+    fetch_events(bridge, publish, problems);
+    check(heard.empty() && bridge.told.size() == 2, "script_bridge: without the script mod nothing is fetched");
+    for (const char* const task : {"events.next", "events.source", "events.subject"})
+    {
+        const auto row = bench.settings.tasks.find(task);
+        check(row != bench.settings.tasks.end() && !row->second.empty(), "script_bridge: the events have their tasks");
+        if (row != bench.settings.tasks.end() && !row->second.empty())
+            bridge.functions.insert(row->second.front().function);
+    }
+    fetch_events(bridge, publish, problems);
+    check(problems.empty() && heard.size() == 2 && heard[0].kind == "first.kind" && heard[1].kind == "second.kind",
+          "script_bridge: what scripts tell comes in order");
+    check(heard.size() == 2 && heard[0].source == 5 && heard[0].subject == kNoHandle &&
+              heard[0].number("damage") == 35.5 && heard[0].text("how") == "fell down" && heard[0].has_position &&
+              heard[0].position.y == -2.5f && !heard[1].has_position,
+          "script_bridge: with whom it is about, its place, numbers and texts");
+    bridge.told = {"third.kind\nnonsense\n"};
+    fetch_events(bridge, publish, problems);
+    check(problems.size() == 1 && heard.size() == 3, "script_bridge: a fact nobody can read is named");
+}
 
 void task_tests()
 {
@@ -583,6 +637,7 @@ void task_tests()
         call.squad = 7;
         call.at({1, 2, 3}).set("team", 2.0);
         bridge.functions = {bring.function};
+        call.set("count", 3.0).set("nearest", 200.0).set("farthest", 900.0).set("tries", 8.0).set("stay_s", 30.0);
         error.clear();
         check(bridge.can_run(task) &&
                   run_task(bridge, bench.settings, bench.kernel, bench.registry, task, call, &result, &used, error) ==
@@ -765,6 +820,7 @@ const npci_tests::Suite suite("script_bridge", [] {
     settings_tests();
     dispatch_tests();
     callback_tests();
+    fetch_tests();
     task_tests();
     chain_tests();
     entry_tests();

@@ -80,9 +80,6 @@ class StealthModule final : public Module, public StealthWorld
             plugin::warn("%s cannot be used%s", kFile, configured_ ? ". The previous settings stay" : "");
             return;
         }
-        pairs_.clear();
-        for (const ExecutionPair& pair : next.pairs)
-            pairs_ += (pairs_.empty() ? "" : " ") + pair.attacker + " " + pair.victim;
         core_.configure(std::move(next));
         configured_ = true;
         told_.clear();
@@ -160,7 +157,8 @@ class StealthModule final : public Module, public StealthWorld
     {
         Event facts = about(soldier, player);
         facts.set("prompt", std::string_view(core_.settings().prompt));
-        facts.set("pairs", std::string_view(pairs_));
+        const std::string pairs = pairs_for(soldier, player);
+        facts.set("pairs", std::string_view(pairs));
         ScriptValue refusal;
         if (script_->run(kOfferTask, facts, &refusal, nullptr) != ScriptStatus::done)
         {
@@ -170,6 +168,26 @@ class StealthModule final : public Module, public StealthWorld
         if (!refusal.text.empty())
             once("stealth: no execution from behind: " + refusal.text);
         return refusal.text.empty();
+    }
+
+    // The pairs both models have, attacker and victim by turns, by the names these models give them.
+    std::string pairs_for(Handle soldier, Handle player) const
+    {
+        const auto on_model = [&](Handle who, const std::string& clip) {
+            Value args = Value::object(), found;
+            args.set("who", Value::ent(who)).set("name", Value::str(clip));
+            std::string error;
+            return host_->registry().call("actuation.sequence", args, found, error) ? found.text : std::string();
+        };
+        std::string out;
+        for (const ExecutionPair& pair : core_.settings().pairs)
+        {
+            const std::string attacker = on_model(player, pair.attacker);
+            const std::string victim = attacker.empty() ? std::string() : on_model(soldier, pair.victim);
+            if (!victim.empty())
+                out += (out.empty() ? "" : " ") + attacker + " " + victim;
+        }
+        return out;
     }
 
     void withdraw(Handle soldier, Handle player) override
@@ -248,7 +266,8 @@ class StealthModule final : public Module, public StealthWorld
         add.event(kBegan, "A player executes a soldier from behind",
                   {soldier, player, S::needs("seconds", Kind::number, "how long it takes")});
         add.event(kOver, "The execution ended. The position is where the player was, or the soldier without him",
-                  {soldier, S::takes("subject", Kind::entity, "the player, when he is still there"), S::needs("position", Kind::vector),
+                  {soldier, S::takes("subject", Kind::entity, "the player, when he is still there"),
+                   S::needs("position", Kind::vector),
                    S::needs("how", Kind::text, "killed, or broken when the soldier got away")});
         for (const std::string& problem : problems)
             plugin::warn("stealth: %s", problem.c_str());
@@ -265,7 +284,6 @@ class StealthModule final : public Module, public StealthWorld
     std::uint32_t globals_ = 0, max_clients_ = 0, entity_list_ = 0, stride_ = 0, slot_ = 0, connected_ = 0;
     std::int64_t disconnected_ = 0;
     StealthCore core_;
-    std::string pairs_; // attacker and victim clip by turns
     bool configured_ = false;
     double next_look_ = 0;
     Knowledge* knowledge_ = nullptr;

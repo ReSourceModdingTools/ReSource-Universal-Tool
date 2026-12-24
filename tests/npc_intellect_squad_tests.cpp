@@ -875,9 +875,9 @@ void choice_tests()
     facts["pur"] = 1;
     check(score_plan(set, chase, ask, fresh, worth) && !chase.keeps.empty(), "else it is, and it has an end");
     const std::vector<const PlanTemplate*> alone = set.triggered("last_survivor");
-    check(alone.size() == 3 && std::all_of(alone.begin(), alone.end(),
+    check(alone.size() == 4 && std::all_of(alone.begin(), alone.end(),
                                            [](const PlanTemplate* way) { return !way->pick.empty(); }),
-          "the last man falls back, hides or fights");
+          "the last man falls back, hides, fights or gives up");
 
     std::vector<Candidate> men(4);
     for (std::size_t i = 0; i < men.size(); ++i)
@@ -1679,6 +1679,8 @@ void deploy_tests()
         rows.insert(row.name);
     check(rows.count("drone_recon") && rows.count("drone_attack") && rows.count("tick"),
           "deploy: the shipped data lists drones and ticks");
+    for (const std::string& problem : problems)
+        std::printf("  %s\n", problem.c_str());
 
     constexpr SquadId squad = 5;
     const DeployCore::Tuning tuning = [&](std::string_view key) { return settings.tactics.aggression.at(0, key, 0); };
@@ -1692,6 +1694,7 @@ void deploy_tests()
         man.seen = who == 2;
         man.cover = who == 2 ? 1 : 0.5;
         man.distance = 900;
+        man.can = [](std::string_view) { return true; };
         men.push_back(man);
     }
     Handle who = kNoHandle;
@@ -1699,7 +1702,7 @@ void deploy_tests()
     const Facts facts{{"inf", 0.0}, {"sta", 1.0}};
     DeployCore core;
     core.configure(glue.deploys);
-    check(core.row("tick") && core.row("tick")->thrown && core.row("drone") && !core.row("nothing"),
+    check(core.row("tick") && core.row("tick")->thrown && core.row("drone_recon") && !core.row("nothing"),
           "deploy: a machine is found by its name");
     Registry registry;
     problems.clear();
@@ -1738,10 +1741,10 @@ void deploy_tests()
         Handle other = kNoHandle;
         const DeployRow first = *row;
         waiting.begin(squad, first, who, now);
-        const DeployRow* const next = waiting.next(squad, men, tuning, delay, 1, now, other);
+        const DeployRow* const next = waiting.next(squad, men, tuning, delay, 1, now, other, &facts);
         check(!next || next->name != first.name, "deploy: 1 machine of a kind is under way at a time");
         waiting.done(squad, first, who, false, kNoHandle, now);
-        const DeployRow* const again = waiting.next(squad, men, tuning, delay, 1, now, other);
+        const DeployRow* const again = waiting.next(squad, men, tuning, delay, 1, now, other, &facts);
         check(again && again->name == first.name && other != who, "deploy: a throw that failed is no deployment");
     }
 
@@ -1777,6 +1780,18 @@ void deploy_tests()
     check(sent["drone_recon"] >= 3 && sent["drone_attack"] >= 3 && sent["tick"] >= 3 && within,
           "deploy: all kinds are sent out, within their limits");
     check(sent["tick"] <= 1 + 600 * tuning("tick_rate") / 60, "deploy: no more often than the profile says");
+
+    // Without a word on what he is trained for he is no specialist.
+    {
+        std::vector<DeployMan> plain = men;
+        for (DeployMan& man : plain)
+            man.can = nullptr;
+        DeployCore none;
+        none.configure(glue.deploys);
+        none.fight(squad, true, 0);
+        check(!none.next(squad, plain, tuning, delay, 1, delay + 60, who, &facts),
+              "deploy: nobody but the specialists sends machines out");
+    }
 
     // Only who has the ability sends it out, and only for what it is for.
     const auto sent_by = [&](const Facts& now_known, std::string_view ability) {

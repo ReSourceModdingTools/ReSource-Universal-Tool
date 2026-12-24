@@ -534,6 +534,7 @@ void profile_tests(const std::filesystem::path& folder)
 
 int main(int argc, char** argv)
 {
+    std::setvbuf(stdout, nullptr, _IONBF, 0); // a crash keeps every line before it
     bindings_tests();
     selector_tests();
     BuildTable table;

@@ -46,6 +46,8 @@ script call a function it takes from `getroottable()` (a `var`), so call the fun
 mod that is only enabled together with the plugin.
 
 The mod `ResourceNpcIntellect` that ships with the plugin calls none of these functions, so it can stay on without it.
+What its scripts have to tell they leave with `NpcIntellect_Tell` (`sv_npc_intellect_events.gnut`), and the plugin
+fetches it in every server tick.
 
 ## Server
 
@@ -341,8 +343,9 @@ Wounds and clips. A clip is named as in his model, and nothing is played that hi
 | `member.rolled`, `member.dodged`, `member.cowers` | how he got out of danger, or that he did not dare to |
 
 The command `squad.deploy` (npc, what, at) has a soldier send out a machine now, as his squad does in a fight. `what` is a
-row of `/glue/deploys`, such as `drone` or `tick`. Without `at` it goes to his enemy, and 1 he throws needs an enemy. A
-refusal says why, and so does `reason` of the event `squad.deploy_refused`.
+row of `/glue/deploys`, such as `drone_recon`, `drone_attack` or `tick`. Only a man whose role has the ability the row
+`needs` does it. Without `at` it goes to his enemy, and 1 he throws needs an enemy. A refusal says why, and so does
+`reason` of the event `squad.deploy_refused`.
 A hand signal he gives ends for it; the clip of another script does not, then the command is refused. What he throws is on
 its way only when it has left his hand: `squad.deployed` comes then, or `squad.deploy_refused` when it never does. Any
 other throw tells the same with `actuation.thrown` and `actuation.throw_failed`.
@@ -407,7 +410,8 @@ NpcIntellect_Publish( { kind = "script.jam", source = player, subject = jammer }
 `comms.radio_works` (squad) tells whether anybody of a squad has a radio that works. `comms.jam` (position, radius,
 seconds, or by) cuts off every radio inside a circle. `comms.jammed`, `comms.restored`, `comms.call_denied`,
 `comms.banter` and `tap.landing` tell of radios cut and back, of a call for help that did not get through, of idle talk
-and of a landing a tap heard about.
+and of a landing a tap heard about. The list `jams` in `comms.json` names the events that cut radios off by themselves,
+such as an electric grenade; `radius_from` and `seconds_from` name the numbers of the event that say how far and how long.
 
 ### Grenades, outfits, the wounded and the dead
 

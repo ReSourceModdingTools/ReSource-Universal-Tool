@@ -65,6 +65,7 @@ struct NoiseRow
     std::vector<std::string> bits; // names of values in bindings.json, group sound
     std::string stimulus;          // row of alert.json
     bool places = false;           // tells where its owner is
+    bool own_range = false;        // carries as far as the engine says, not as far as alert.json does
 };
 
 struct ShareSettings
@@ -106,6 +107,7 @@ struct Look
     bool known = false; // was noticed not long ago
     bool concealed = false;
     double person = 0;  // -1 to 1, how much slower than others this soldier is
+    double reaction = 1; // his trait of that name, 1 is average and more is slower
 };
 
 // Whether the look can end in noticing at all.

@@ -273,7 +273,6 @@ class WorldService final : public WorldApi
     const spatial::Projectile* projectile(const std::string& id) const override;
     std::string thrown_by(Handle npc) const override;
     std::string grenade_of(Handle npc) const override;
-    bool reports_throw(const std::string& weapon) const override;
     std::string grenade_at(const std::string& danger) const override;
     spatial::Prediction predict(const Vec3& position, const Vec3& velocity, const std::string& projectile,
                                 float fuse_left, Handle ignore) override;

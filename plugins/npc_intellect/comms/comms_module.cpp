@@ -1073,15 +1073,16 @@ void CommsModule::jam_by(const Event& event)
         if (!kind_matches(event.kind, row.event) || !holds(row.when, event))
             continue;
         const double seconds = row.seconds_from.empty() ? row.seconds : event.number(row.seconds_from, row.seconds);
+        const double radius = row.radius_from.empty() ? row.radius : event.number(row.radius_from, row.radius);
         const std::string& resist = row.resist ? *row.resist : world_.jam_resist;
         const Handle at = who(row.at), by = who(row.by);
         Vec3 place = event.position;
         if (row.at_position ? !event.has_position : !place_of(at, place))
             continue;
-        if (!row.at_position && row.radius <= 0)
+        if (!row.at_position && radius <= 0)
             bus_->taps.jam(std::vector<Jammed>{{at, seconds * (1 - resistance(at, resist))}}, by, now());
         else
-            jam_around(place, static_cast<float>(row.radius), seconds, by, resist);
+            jam_around(place, static_cast<float>(radius), seconds, by, resist);
     }
 }
 

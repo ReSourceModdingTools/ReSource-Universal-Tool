@@ -165,6 +165,16 @@ bool ActuationCore::start_clip(const ClipPart& part, const Vec3* at, const doubl
         error = row->riding ? "he is on a line" : "he is dying";
         return false;
     }
+    // Whoever went down does nothing else any more.
+    if (row && !row->downed)
+    {
+        if (!hands_.body(npc, facts) || !facts.alive)
+            error = "he is gone or dead";
+        else
+            error = taken_by(npc, *row, facts);
+        if (!error.empty())
+            return false;
+    }
     ClipEnd end;
     if (!clip_end(npc, part, end, error) || (hold_death && !survive(npc, end, error)))
         return false;

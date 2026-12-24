@@ -356,11 +356,11 @@ void read_ready_answers(const Json& root, std::vector<ReadyAnswer>& out, Problem
                 if (!flag(item.value, "answers", duty.answers))
                     problems.push_back(where + " " + name + ": answers is missing");
                 text(item.value, "fire", duty.fire);
+                text(item.value, "answer", duty.answer);
                 if (!way_to_fire(duty.fire))
                     problems.push_back(where + " " + name + ": " + duty.fire + " is no way to fire");
                 if (!duty.fire.empty() && duty.answer.empty() && row.when.empty())
                     problems.push_back(where + " " + name + ": fire needs when, else it would never end");
-                text(item.value, "answer", duty.answer);
                 text(item.value, "verb", duty.verb);
                 text(item.value, "place", duty.place);
                 text(item.value, "fallback", duty.fallback);

@@ -102,13 +102,14 @@ void AlertLadder::raise(const AlertSettings& settings, double amount, double at_
 }
 
 bool AlertLadder::stimulus(const AlertSettings& settings, std::string_view name, float gap, double strength,
-                           const Vec3& where, double now)
+                           const Vec3& where, double now, double range)
 {
     const auto found = settings.stimuli.find(name);
     if (found == settings.stimuli.end())
         return false;
     const StimulusRow& row = found->second;
-    const double falloff = row.range > 0 ? std::clamp(1 - static_cast<double>(gap) / row.range, 0.0, 1.0) : 1.0;
+    const double reach = range > 0 ? range : row.range;
+    const double falloff = reach > 0 ? std::clamp(1 - static_cast<double>(gap) / reach, 0.0, 1.0) : 1.0;
     const double amount = std::clamp(row.weight * falloff * strength, 0.0, 1.0);
     if (falloff <= 0 || strength <= 0)
         return false;

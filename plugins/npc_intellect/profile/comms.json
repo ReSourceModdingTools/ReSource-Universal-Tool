@@ -65,12 +65,15 @@
     // Events that cut radios off, besides the taps that jam. `at` is position (of the event), source or subject.
     // Without a `radius` only the radio of `at` himself is cut. `by` is who caused it: source, subject or nobody.
     // `resist` is the trait that shortens its reach and time, without it `jam_resist`, "" none.
-    // `seconds_from` is the number of the event that says for how long, else `seconds`. When every carrier of a squad
-    // is cut off the events comms.jammed and, once it is over, comms.restored are sent.
+    // `radius_from` and `seconds_from` are the numbers of the event that say how far and for how long, else `radius`
+    // and `seconds`. When every carrier of a squad is cut off, comms.jammed is sent, and comms.restored once it is over.
     "jams": [
       // Whoever cannot see or hear straight cannot work his radio either.
       {"event": "soldier.disoriented", "at": "source", "by": "nobody", "seconds_from": "seconds",
-       "resist": ""}
+       "resist": ""},
+      // An electric grenade cuts every radio in its reach, also of the squad that threw it.
+      {"event": "ordnance.burst", "when": [{"fact": "effect", "is": ["electric"]}], "at": "position", "by": "source",
+       "radius_from": "radius", "seconds": 8}
     ]
   },
 
@@ -273,8 +276,6 @@
     // Hurt men and the medic. No line names him, so a call for help is a call to the squad.
     "status.medic": {"like": "status", "talks_over": false, "topic": "medic", "priority": 76, "expires": 6,
                      "own_seconds": 12, "squad_seconds": 6, "instead": ["status.call", "backup.request"]},
-    "status.revived": {"like": "status", "topic": "medic", "priority": 60, "own_seconds": 10, "squad_seconds": 4,
-                       "gesture": "ACT_SIGNAL_ACKNOWLEDGE", "instead": ["acknowledge.plain"]},
     "status.stimmed": {"like": "status", "own_seconds": 20, "squad_seconds": 6,
                        "gesture": "ACT_SIGNAL_ACKNOWLEDGE", "instead": ["acknowledge.plain", "acknowledge.moving"]},
     "status.fire_gap": {"like": "status", "topic": "keep_firing", "priority": 58, "own_seconds": 60,
@@ -513,7 +514,6 @@
      "facts": {"losses": 1}},
     {"event": "soldier.bled_out", "say": "casualty.down", "speaker": "witness", "about": "source",
      "facts": {"losses": 1}},
-    {"event": "soldier.revived", "say": "status.revived", "speaker": "source_only", "to": "subject"},
     {"event": "soldier.stimmed", "say": "status.stimmed", "speaker": "subject", "about": "source"},
     {"event": "remains.found", "say": "alert.suspicious", "speaker": "source_only", "facts": {"sense": "seen"}},
     {"event": "comms.jammed", "say": "status.jammed", "speaker": "leader"},

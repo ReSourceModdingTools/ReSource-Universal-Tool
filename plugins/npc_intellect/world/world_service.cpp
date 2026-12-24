@@ -1928,14 +1928,6 @@ std::vector<spatial::DropPlace> WorldService::drop_places(const Vec3& around, fl
     return result;
 }
 
-bool WorldService::reports_throw(const std::string& weapon) const
-{
-    return std::any_of(settings_.dangers.begin(), settings_.dangers.end(), [&](const DangerRow& row) {
-        return !row.grenade.empty() &&
-               std::find(row.weapons.begin(), row.weapons.end(), weapon) != row.weapons.end();
-    });
-}
-
 bool WorldService::clip_place_kind(const std::string& kind) const
 {
     return settings_.clip_places.count(kind) != 0;

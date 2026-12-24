@@ -28,6 +28,7 @@ struct JamRow
     Who at = Who::source;
     Who by = Who::source;        // who caused it
     double radius = 0;           // units. 0: only the radio of `at` himself
+    std::string radius_from;     // a number of the event that is taken instead when it has it
     double seconds = 0;
     std::string seconds_from;    // a number of the event that is taken instead when it has it
     // The carrier's trait that shortens its reach and its time, empty: none does. Left out: the one of `radio`.

@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <cmath>
 
+#include "../actuation/number_fields.hpp"
 #include "../knowledge/script_entries.hpp"
 
 namespace npci
@@ -13,10 +14,9 @@ bool read_remains_settings(std::string_view source, RemainsSettings& out, Proble
     if (!open_settings(source, "npc-intellect-remains-v1", document, problems))
         return false;
     RemainsSettings read;
-    if (!read_numbers(document, {{"keep_seconds", &read.keep_seconds}}, problems))
+    if (!read_numbers(document, {{"keep_seconds", &read.keep_seconds}},
+                      {"format", "about", "script_jobs", "body_event", "convars"}, "remains.json", problems))
         return false;
-    report_unknown_keys(document, {"format", "about", "keep_seconds", "script_jobs", "body_event", "convars"},
-                        "remains.json", problems);
     if (const Json* const jobs = member(document, "script_jobs"); jobs && jobs->IsObject())
     {
         report_unknown_keys(*jobs, {"about", "keep_bodies", "pose_body", "remove_body", "convar"},

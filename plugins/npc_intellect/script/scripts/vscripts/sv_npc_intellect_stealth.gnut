@@ -17,7 +17,7 @@ struct
     table<entity, array<entity> > offers // soldier, players who may
     table<entity, bool> listening // soldiers
     table<entity, bool> watched   // players
-    string pairs
+    table<entity, string> pairs   // soldier, his pairs of clips: attacker and victim by turns
 } file
 
 // "" when the offer stands, or why it cannot be done.
@@ -28,10 +28,10 @@ string function NpcIntellect_OfferExecution( entity npc, entity player, string p
     if ( !npc.CanBeMeleeExecuted() )
         return "the AI settings of the soldier do not allow executions"
 
-    file.pairs = pairs
-    ExecutionClips clips = FindClips( player, npc )
+    ExecutionClips clips = FindClips( player, npc, pairs )
     if ( clips.attacker == "" )
-        return "no pair of clips fits the models " + string( player.GetModelName() ) + " and " + string( npc.GetModelName() )
+        return "no pair of clips fits the models " + string( player.GetModelName() ) +
+            " and " + string( npc.GetModelName() )
 
     if ( !( npc in file.listening ) )
     {
@@ -44,6 +44,11 @@ string function NpcIntellect_OfferExecution( entity npc, entity player, string p
         file.watched[ player ] <- true
         thread ForgetPlayerThread( player )
     }
+    // More than 1 player may stand behind him, each with a model of his own.
+    if ( npc in file.offers )
+        file.pairs[ npc ] <- file.pairs[ npc ] + " " + pairs
+    else
+        file.pairs[ npc ] <- pairs
     if ( !( npc in file.offers ) )
     {
         file.offers[ npc ] <- []
@@ -83,6 +88,8 @@ void function ForgetSoldierThread( entity npc )
         delete file.offers[ npc ]
     if ( npc in file.listening )
         delete file.listening[ npc ]
+    if ( npc in file.pairs )
+        delete file.pairs[ npc ]
 }
 
 // Somebody who left the game cannot be named by the plugin any more, so his offers end here.
@@ -110,7 +117,7 @@ void function OnSoldierUsed( entity npc, entity player, int useInputFlags )
     if ( !AttackerCanStartSyncedMelee( player, null, null ) || !IsValidSyncedMeleeTarget( player, null, null, npc ) )
         return
 
-    ExecutionClips clips = FindClips( player, npc )
+    ExecutionClips clips = FindClips( player, npc, file.pairs[ npc ] )
     if ( clips.attacker == "" )
         return
 
@@ -119,10 +126,10 @@ void function OnSoldierUsed( entity npc, entity player, int useInputFlags )
 }
 
 // A clip that was not made for a model must never be played on it, so both are asked.
-ExecutionClips function FindClips( entity player, entity npc )
+ExecutionClips function FindClips( entity player, entity npc, string pairs )
 {
     ExecutionClips clips
-    array<string> names = split( file.pairs, " " )
+    array<string> names = split( pairs, " " )
     for ( int i = 0; i + 1 < names.len(); i += 2 )
     {
         if ( player.Anim_HasSequence( names[ i ] ) && npc.Anim_HasSequence( names[ i + 1 ] ) )
@@ -176,7 +183,8 @@ void function ExecutionThread( entity player, entity npc, ExecutionClips clips )
                 SetForceDrawWhileParented( npc, false )
                 if ( IsAlive( npc ) && IsValid( player ) && done[ "finished" ] )
                 {
-                    npc.Die( player, player, { damageType = DMG_MELEE_EXECUTION, damageSourceId = eDamageSourceId.human_execution } )
+                    npc.Die( player, player,
+                        { damageType = DMG_MELEE_EXECUTION, damageSourceId = eDamageSourceId.human_execution } )
                 }
                 else if ( IsAlive( npc ) )
                 {
@@ -207,14 +215,13 @@ void function ExecutionThread( entity player, entity npc, ExecutionClips clips )
             if ( !IsValid( npc ) )
                 return
             string how = IsAlive( npc ) ? "broken" : "killed"
-            if ( IsValid( player ) )
-                NpcIntellect_Publish( { kind = "stealth.execution_over", source = npc, subject = player, position = player.GetOrigin(), texts = { how = how } } )
-            else
-                NpcIntellect_Publish( { kind = "stealth.execution_over", source = npc, position = npc.GetOrigin(), texts = { how = how } } )
+            entity by = IsValid( player ) ? player : npc
+            NpcIntellect_Tell( "stealth.execution_over", npc, IsValid( player ) ? player : null,
+                NpcIntellect_PlaceFact( by.GetOrigin() ) + NpcIntellect_TextFact( "how", how ) )
         }
     )
 
-    NpcIntellect_Publish( { kind = "stealth.execution_began", source = npc, subject = player, numbers = { seconds = seconds } } )
+    NpcIntellect_Tell( "stealth.execution_began", npc, player, NpcIntellect_NumberFact( "seconds", seconds ) )
 
     // As the game sets up its own executions: the player stays where he is and the soldier is led by him.
     FirstPersonSequenceStruct attack

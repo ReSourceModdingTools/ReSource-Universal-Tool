@@ -169,9 +169,9 @@ class Reader
         return out;
     }
 
-    StageRow stage(const Json& json, const std::string& where)
+    MedicStageRow stage(const Json& json, const std::string& where)
     {
-        StageRow out;
+        MedicStageRow out;
         SettingsSection section(&json, where, report_);
         section.words("id", out.id);
         each(section.nested("go"), where + " go", [&](const Json& item, const std::string& place) {
@@ -194,7 +194,7 @@ class Reader
         word(section, "root", kRoots, out.root, where);
         word(section, "drag", kDrags, out.drag, where);
         each(section.nested("effects"), where + " effects", [&](const Json& item, const std::string& place) {
-            EffectRow effect;
+            MedicEffectRow effect;
             SettingsSection row(&item, place, report_);
             std::string kind;
             text(item, "do", kind);
@@ -212,9 +212,9 @@ class Reader
         return out;
     }
 
-    ActRow act(const Json& json, const std::string& at)
+    MedicActRow act(const Json& json, const std::string& at)
     {
-        ActRow out;
+        MedicActRow out;
         text(json, "id", out.id);
         const std::string where = out.id.empty() ? at : "act " + out.id;
         SettingsSection section(&json, where, report_);
@@ -249,7 +249,7 @@ class Reader
     }
 
   private:
-    void check(const ActRow& act, const std::string& where)
+    void check(const MedicActRow& act, const std::string& where)
     {
         if (act.stages.empty())
             wrong(where + " has no stages");
@@ -262,7 +262,7 @@ class Reader
             if (!parts.count(part))
                 wrong(where + " has no part " + part);
         };
-        for (const StageRow& stage : act.stages)
+        for (const MedicStageRow& stage : act.stages)
         {
             if (stage.id.empty() || !stages.insert(stage.id).second)
                 wrong(where + " needs a different id for each stage");

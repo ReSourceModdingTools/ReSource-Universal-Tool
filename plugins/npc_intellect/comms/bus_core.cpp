@@ -137,8 +137,8 @@ bool read_bus(const Json& document, BusSettings& out, Problems& problems)
     {
         report_unknown_keys(
             *timing,
-            {"heard_share", "silent_seconds", "gesture_seconds", "gap", "begin_gap", "answer_gap", "speaker_gap", "death_cuts",
-             "line_seconds"},
+            {"heard_share", "silent_seconds", "gesture_seconds", "gap", "begin_gap", "answer_gap", "speaker_gap",
+             "death_cuts", "line_seconds"},
             "timing", problems);
         read_number(*timing, "line_seconds", 0, false, settings.line_seconds, "timing", problems);
         flag(*timing, "death_cuts", settings.death_cuts);
@@ -541,6 +541,12 @@ const char* Bus::silent_because(const CommType& row, const Event& what, double n
     return said_recently(row, what, what.kind, now) ? "said too recently" : nullptr;
 }
 
+bool Bus::too_late_to_speak(const CommType& row, const Message& message) const
+{
+    const auto rest = rests_.find(message.request.what.source);
+    return row.obeyed && !row.cuts_in && message.expires > 0 && rest != rests_.end() && message.expires < rest->second;
+}
+
 bool Bus::has_turn(const Message& message, double now) const
 {
     const CommType* const row = type(message.type);
@@ -548,7 +554,7 @@ bool Bus::has_turn(const Message& message, double now) const
         return true;
     if (speaking(message.request.what.source, now))
         return false;
-    if (row->cuts_in)
+    if (row->cuts_in || too_late_to_speak(*row, message))
         return true;
     if (const auto rest = rests_.find(message.request.what.source); rest != rests_.end() && now < rest->second)
         return false;
@@ -582,6 +588,11 @@ void Bus::begin(BusWorld& world, Message message, double now)
     else if (const char* const silent = silent_because(row, what, now))
     {
         reason = silent;
+        may_show = false;
+    }
+    else if (too_late_to_speak(row, message))
+    {
+        reason = "he has just spoken";
         may_show = false;
     }
     if (!may_show && !row.obeyed && !message.nod)

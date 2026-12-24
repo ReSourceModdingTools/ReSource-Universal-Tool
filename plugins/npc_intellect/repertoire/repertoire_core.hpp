@@ -174,16 +174,16 @@ struct AskState
     std::vector<std::string> modifiers;
 };
 
-struct Candidate
+struct ClipCandidate
 {
     ClipPick pick;
     double worth = 0;
 };
 // Every clip the use may take for this ask with how well it fits. `why_not` tells what kept most clips out.
-std::vector<Candidate> candidates(const RepertoireSettings& settings, const ClipAsk& ask, const AskState& state,
+std::vector<ClipCandidate> candidates(const RepertoireSettings& settings, const ClipAsk& ask, const AskState& state,
                                   std::string& why_not);
 // Draws by worth. `roll` gives numbers from 0 to 1. `reachable` is asked for clips that move him, and may be costly.
-bool draw(std::vector<Candidate> from, const std::function<double()>& roll,
+bool draw(std::vector<ClipCandidate> from, const std::function<double()>& roll,
           const std::function<bool(const ClipPick& pick)>& reachable, ClipPick& out, std::string& why_not);
 
 struct CoverageRow

@@ -7,7 +7,7 @@ global function CodeCallback_ResourceNpcIntellect_ModInit
 global function NpcIntellect_BringReinforcements
 global function NpcIntellect_BringMechanized
 global function NpcIntellect_DeployDrone
-global function NpcIntellect_TickWeapon
+global function NpcIntellect_LooseWeapon
 global function NpcIntellect_DroneRises
 
 // The fall every care package of the game uses.
@@ -223,10 +223,10 @@ void function DroneOutlivesThread( entity npc, entity drone, float least, float 
     drone.Die()
 }
 
-// The weapon that brings a tick where it lands. The plugin lets him throw it as he throws a grenade. Null when this
+// A weapon for 1 throw, such as the one that brings a tick where it lands or a grenade for a purpose. Null when this
 // level did not load it. The game takes the owner off a grenade weapon after every throw, so it must not be in anybody's
 // slot: as the game does for its own grenades, 1 hidden weapon that nobody carries serves all soldiers.
-entity function NpcIntellect_TickWeapon( entity npc, string weaponName )
+entity function NpcIntellect_LooseWeapon( entity npc, string weaponName )
 {
     if ( !IsAlive( npc ) || !npc.IsInterruptable() || !WeaponIsPrecached( weaponName ) )
         return null

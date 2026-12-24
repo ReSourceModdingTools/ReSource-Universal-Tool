@@ -45,7 +45,7 @@ void function NpcIntellect_LeaveBody( entity npc )
 
     // The game would show him a second time.
     npc.Hide()
-    NpcIntellect_Publish( { kind = file.eventKind, source = npc, subject = body } )
+    NpcIntellect_Tell( file.eventKind, npc, body, "" )
 }
 
 void function ForgetBodyThread( entity body )

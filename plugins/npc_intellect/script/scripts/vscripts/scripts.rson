@@ -1,6 +1,7 @@
 When: "SERVER"
 Scripts:
 [
+    sv_npc_intellect_events.gnut
     sv_npc_intellect.gnut
     sv_npc_intellect_soldier.gnut
     sv_npc_intellect_remains.gnut

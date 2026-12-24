@@ -1,6 +1,7 @@
 #include "script_entries.hpp"
 
 #include <cstdint>
+#include <sstream>
 #include <utility>
 
 namespace npci
@@ -127,6 +128,58 @@ ScriptStatus run_task(ScriptBridge& bridge, const BridgeSettings& settings, Kern
     if (result)
         *result = std::move(given);
     return ScriptStatus::done;
+}
+
+void fetch_events(ScriptBridge& bridge, const std::function<bool(const Value&, std::string&)>& publish,
+                  std::vector<std::string>& problems)
+{
+    Event ask;
+    ask.kind = "script.fetch";
+    ScriptValue told;
+    while (bridge.can_run("events.next") && bridge.run("events.next", ask, &told, nullptr) == ScriptStatus::done &&
+           told.type == ScriptType::text && !told.text.empty())
+    {
+        std::istringstream lines(told.text);
+        std::string line;
+        std::getline(lines, line);
+        Value event = Value::object(), numbers = Value::object(), texts = Value::object();
+        event.set("kind", Value::str(line));
+        const std::string kind = line;
+        for (const char* const who : {"source", "subject"})
+            if (ScriptValue found; bridge.run(std::string("events.") + who, ask, &found, nullptr) == ScriptStatus::done &&
+                                   found.type == ScriptType::entity && found.entity != kNoHandle)
+                event.set(who, Value::ent(found.entity));
+        while (std::getline(lines, line))
+        {
+            std::istringstream words(line);
+            std::string what, name;
+            words >> what;
+            bool good = false;
+            if (Vec3 place; what == "place")
+            {
+                good = static_cast<bool>(words >> place.x >> place.y >> place.z);
+                event.set("position", Value::vec(place));
+            }
+            else if (double number = 0; what == "number")
+            {
+                good = static_cast<bool>(words >> name >> number);
+                numbers.set(name, Value::num(number));
+            }
+            else if (what == "text")
+            {
+                good = static_cast<bool>(words >> name);
+                std::string rest;
+                std::getline(words, rest);
+                texts.set(name, Value::str(rest.empty() ? rest : rest.substr(1)));
+            }
+            if (!good)
+                problems.push_back(kind + ": a script told \"" + line + "\", which is no fact");
+        }
+        event.set("numbers", std::move(numbers)).set("texts", std::move(texts));
+        if (std::string error; !publish(event, error))
+            problems.push_back(kind + ": " + error);
+        told = ScriptValue();
+    }
 }
 
 bool register_script_bridge(Registry& registry, const ScriptBridgeEntries& parts, std::string& error)

@@ -387,7 +387,7 @@ class SquadModule final : public Module
             find_body(said, now);
         else if (said.kind == "soldier.surrendered" || said.kind == "soldier.downed")
             out_of_fight(said.source, true, now);
-        else if (said.kind == "soldier.rearmed" || said.kind == "soldier.revived")
+        else if (said.kind == "soldier.rearmed")
             out_of_fight(said.source, false, now);
         else if (said.kind == "soldier.ride_started" || said.kind == "soldier.ride_ended")
         {
@@ -499,7 +499,7 @@ class SquadModule final : public Module
         miss(senses_, "senses", "nobody is known to see an enemy");
         miss(body_, "actuation", "weapons are not told apart and no guard, grenade or cease fire order is carried out");
         miss(script_, "script_bridge", "level keys on soldiers do not count");
-        miss(outfits_, "outfit", "every soldier of a trait row is alike and everybody can send out machines");
+        miss(outfits_, "outfit", "every soldier of a trait row is alike and nobody is trained to send out machines");
 #if NPCI_SQUAD_ORDNANCE
         miss(ordnance_, "ordnance", "a squad throws only the grenades its soldiers carry");
 #endif
@@ -527,7 +527,7 @@ class SquadModule final : public Module
             roles(row.cast);
         for (const AssistRow& row : set.assist)
             for (const FactTest& test : row.helper)
-                note(test.fact);
+                note(test.name);
         for (const DeployRow& row : glue.deploys)
             if (!row.needs.empty())
                 out.insert(row.needs);
@@ -607,6 +607,24 @@ class SquadModule final : public Module
         return false;
     }
 
+    // He was let to use his ordnance. What he throws counts once it has left his hand, what he set off counts now.
+    void begin_use(Handle who, std::uint64_t order, double now)
+    {
+#if NPCI_SQUAD_ORDNANCE
+        double burst = 0;
+        if (ordnance_ && ordnance_->throwing(who, burst))
+        {
+            UnderWay& next = throws_[who];
+            next = UnderWay();
+            next.order = order;
+            next.burst = burst;
+            return;
+        }
+#endif
+        core_->thrown(who, 0, now);
+        core_->order_done(who, order, true, "", now);
+    }
+
     bool has_ordnance() const
     {
 #if NPCI_SQUAD_ORDNANCE
@@ -638,7 +656,7 @@ class SquadModule final : public Module
         for (const auto& [rate, away, who] : order)
             if (throw_for(who, purpose, said.position, said.subject, why))
             {
-                core_->thrown(who, 0, now);
+                begin_use(who, 0, now);
                 return;
             }
     }
@@ -1259,6 +1277,8 @@ class SquadModule final : public Module
             why = "the parts of the plugin that do it are off";
         else if (!body_->manages(who))
             why = "the plugin does not steer him: he has to be alive, armed and past his first decision";
+        else if (!row->needs.empty() && !(outfits_ && outfits_->can(who, row->needs)))
+            why = "his role in outfit.json does not have the ability " + row->needs;
         if (!why.empty())
             return false;
         BodyFacts him, enemy;
@@ -1505,13 +1525,10 @@ class SquadModule final : public Module
             if (at && !order.purpose.empty() && has_ordnance())
             {
                 std::string why;
-                const bool used = throw_for(said.source, order.purpose, *at, order.target, why);
-                if (used)
-                {
-                    const bool known = body_->plan_throw(said.source, *at, arc) && arc.found;
-                    core_->thrown(said.source, known ? static_cast<double>(arc.burst_seconds) : 0.0, now);
-                }
-                core_->order_done(said.source, order.id, used, used ? "" : why, now);
+                if (throw_for(said.source, order.purpose, *at, order.target, why))
+                    begin_use(said.source, order.id, now);
+                else
+                    core_->order_done(said.source, order.id, false, why, now);
                 return;
             }
             // Mates have moved since it was planned, so it is looked at once more.

@@ -205,6 +205,8 @@ class Bus
     static std::uint64_t net_of(const Message& message);
     // Why it is passed on without a word, nullptr when it is to be said. Silence needs no turn on the net.
     const char* silent_because(const CommType& row, const Event& what, double now) const;
+    // An order must arrive: when its speaker rests for longer than it lasts he passes it on without a word.
+    bool too_late_to_speak(const CommType& row, const Message& message) const;
     // Whether its speaker and the voices around him leave room for it.
     bool has_turn(const Message& message, double now) const;
     std::vector<std::string> line_kinds(const Event& what, const CommType& row) const;

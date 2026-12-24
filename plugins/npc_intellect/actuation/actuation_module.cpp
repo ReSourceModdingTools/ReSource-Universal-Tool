@@ -5,6 +5,7 @@
 #include "../knowledge/knowledge_api.hpp"
 #include "../plugin.hpp"
 #include "../remains/remains_api.hpp"
+#include "../repertoire/repertoire_api.hpp"
 #include "../script_bridge/script_bridge_api.hpp"
 #include "../squad/squad_api.hpp"
 #include "../world/world_api.hpp"
@@ -124,6 +125,7 @@ class ActuationModule final : public Module, public EngineHands
     bool set_present_health(Handle npc, int health) override;
     bool clip_runs(Handle npc) const override;
     bool signal_clip(Handle npc, std::string_view activity, ModelSequence& out) const override;
+    bool listed_signal(Handle npc, std::string_view use, ModelSequence& out) const override;
     bool endangered(Handle npc) const override;
     bool can_fight_moving(Handle npc) const override;
     bool enemy_distance(Handle npc, double& out) const override;
@@ -866,7 +868,8 @@ void ActuationModule::tick(Host& host, double now)
 {
     watch_hits();
     core_->tick(now);
-    // The game holds the grenade weapon by address, so a weapon that is gone or was picked up must not stay in his hand.
+    // The game holds the grenade weapon by address, so a weapon that is gone or was picked up must not stay in his
+    // hand.
     for (auto at = throws_.begin(); at != throws_.end();)
     {
         const auto here = at++;
@@ -1090,6 +1093,7 @@ bool ActuationModule::throw_plan(Handle who, const Vec3& at, spatial::Throw& out
     wish.thrower = who;
     wish.hand = eye_of(npc);
     wish.target = at;
+    wish.toss = true;
     std::vector<LaneBody> mates;
     friends(who, mates);
     LaneBody self_body;
@@ -1631,6 +1635,29 @@ bool ActuationModule::signal_clip(Handle who, std::string_view activity, ModelSe
     out.index = index;
     out.seconds = sequence_seconds_(npc, name);
     return out.seconds > 0;
+}
+
+bool ActuationModule::listed_signal(Handle who, std::string_view use, ModelSequence& out) const
+{
+    void* const npc = npc_of(who);
+    const Repertoire* const all = npc ? service_of<Repertoire>(*host_, "repertoire") : nullptr;
+    if (!all)
+        return false;
+    const std::vector<std::string> uses = all->uses();
+    if (std::find(uses.begin(), uses.end(), use) == uses.end())
+        return false;
+    ClipAsk ask;
+    ask.use = std::string(use);
+    ask.npc = who;
+    ClipPick pick;
+    std::string why_not;
+    // Only 1 clip of his whole body is a signal here.
+    if (!all->pick(ask, pick, why_not) || pick.layer || pick.parts.size() != 1)
+        return false;
+    out.name = pick.parts.front().sequence;
+    out.index = number_of(npc, out.name);
+    out.seconds = pick.seconds;
+    return out.index >= 0 && out.seconds > 0;
 }
 
 bool ActuationModule::endangered(Handle who) const

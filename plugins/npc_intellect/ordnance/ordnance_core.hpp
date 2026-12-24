@@ -60,7 +60,6 @@ struct OrdnancePorts
     std::function<bool(const std::string& weapon)> loaded;
     std::function<bool(const std::string& task)> can_run;
     std::function<bool(const std::string& projectile)> projectile;
-    std::function<bool(const std::string& weapon)> reports_throw;
     std::function<bool(Handle npc, const std::string& ability)> able;
     std::function<std::vector<std::string>(Handle npc)> preferred; // weapon names, the best first
     std::function<double(Handle npc)> rate;                        // 1: as the pauses say, 0: never
@@ -92,12 +91,15 @@ class OrdnanceCore final : public Ordnance
 
     bool can(const OrdnanceUse& use, std::string& kind) const override;
     bool use(const OrdnanceUse& use, std::string& error) override;
+    bool throwing(Handle npc, double& burst_seconds) const override;
     std::vector<std::string> kinds(Handle npc) const override;
 
     // Works a throw out before anybody asks for it, in time nothing else needs.
     void prepare(const OrdnanceUse& use) const;
-    // It left his hand and will land there.
-    void left_hand(Handle npc, const Vec3& lands);
+    // It left his hand. `lands`: where the game says it will, null when it only says that he threw it.
+    void left_hand(Handle npc, const Vec3* lands);
+    // It never will.
+    void held_back(Handle npc);
     void gone(Handle npc);
     void tick(double now);
 
@@ -124,7 +126,7 @@ class OrdnanceCore final : public Ordnance
         Vec3 lands;
         double bursts = 0, flight = 0;
         bool out = false;    // it left his hand
-        bool reported = false; // the world module tells when it does
+        bool placed = false; // the game told where it lands
     };
 
     const OrdnanceKind* kind_of(std::string_view id) const;

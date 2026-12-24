@@ -403,7 +403,7 @@ class KnowledgeModule final : public Module
             const Vec3 from{static_cast<float>(said.number("from_x")), static_cast<float>(said.number("from_y")),
                             static_cast<float>(said.number("from_z"))};
             board_.noise(said.source, said.text("stimulus"), said.position, said.number("distance"),
-                         has_number(said, "from_x") ? &from : nullptr);
+                         has_number(said, "from_x") ? &from : nullptr, said.number("range"));
         }
         else if (said.kind == "squad.plan")
             board_.plan_began(said.squad, std::string(said.text("plan")));

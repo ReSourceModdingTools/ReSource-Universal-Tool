@@ -12,11 +12,12 @@ std::string MemberPlanner::face_of(const MemberFacts& facts, const PlannerSettin
     const bool to_cover = !current_.open && !current_.dead_ground;
     for (const std::string_view why :
          {std::string_view(facts.flees ? "in panic" : ""), std::string_view(current_.dead_ground ? "dead ground" : ""),
-          std::string_view(facts.desperate && to_cover ? "desperate" : ""), std::string_view(intention_.goal_kind),
-          std::string_view()})
-        if (const auto row = faces.find(why); row != faces.end())
+          std::string_view(facts.desperate && to_cover ? "desperate" : ""), std::string_view(intention_.goal_kind)})
+        // A reason that does not hold is empty, and so is the name of the row for all others.
+        if (const auto row = why.empty() ? faces.end() : faces.find(why); row != faces.end())
             return row->second;
-    return {};
+    const auto others = faces.find(std::string_view());
+    return others != faces.end() ? others->second : std::string();
 }
 
 double MemberPlanner::play_first(const std::vector<MoveClip>& clips, PlannerWorld& world, const double* yaw,

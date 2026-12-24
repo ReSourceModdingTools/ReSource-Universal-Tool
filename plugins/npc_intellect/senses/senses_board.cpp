@@ -76,6 +76,7 @@ void SensesBoard::clear()
     disoriented_.clear();
     ordered_pressure_.clear();
     person_.clear();
+    reaction_.clear();
     ear_.clear();
     gates_.clear();
     noises_.clear();
@@ -99,6 +100,7 @@ void SensesBoard::forget(Handle who)
     disoriented_.erase(who);
     ordered_pressure_.erase(who);
     person_.erase(who);
+    reaction_.erase(who);
     ear_.erase(who);
     gates_.erase(who);
 }
@@ -228,6 +230,8 @@ bool SensesBoard::look(Handle observer, Handle target, Look conditions, const Ve
         conditions.disoriented = dazed->second;
     if (const auto known = person_.find(observer); known != person_.end())
         conditions.person = known->second;
+    if (const auto known = reaction_.find(observer); known != reaction_.end())
+        conditions.reaction = known->second;
     const bool noticed = watch.notice.look(settings_, conditions, now) && watch.engine;
     if (noticed)
         seen_[key] = now;
@@ -235,7 +239,7 @@ bool SensesBoard::look(Handle observer, Handle target, Look conditions, const Ve
 }
 
 bool SensesBoard::noise(Handle listener, const Vec3& here, Handle owner, const Vec3& source, const NoiseRow& row,
-                        double now)
+                        double now, double range)
 {
     const std::lock_guard<std::mutex> guard(lock_);
     if (!ready_)
@@ -265,6 +269,8 @@ bool SensesBoard::noise(Handle listener, const Vec3& here, Handle owner, const V
         next.event.set("from_y", static_cast<double>(way.from.y));
         next.event.set("from_z", static_cast<double>(way.from.z));
     }
+    if (row.own_range && range > 0)
+        next.event.set("range", range);
     next.event.set("stimulus", std::string_view(row.stimulus));
     noises_.push_back(std::move(next));
     return true;
@@ -505,6 +511,12 @@ void SensesBoard::set_person(Handle observer, double person)
 {
     const std::lock_guard<std::mutex> guard(lock_);
     person_[observer] = std::clamp(person, -1.0, 1.0);
+}
+
+void SensesBoard::set_reaction(Handle observer, double reaction)
+{
+    const std::lock_guard<std::mutex> guard(lock_);
+    reaction_[observer] = reaction;
 }
 
 double SensesBoard::person(Handle observer) const

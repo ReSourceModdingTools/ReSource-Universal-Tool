@@ -1,0 +1,71 @@
+// ReSource Universal Tool: NPC Intellect. What the other scripts of this mod tell the plugin. They leave it here and
+// the plugin fetches it in every server tick, with the tasks events.* of platform/npc_intellect/script-bridge.json. A
+// script that named a function of the plugin would not compile without the plugin, and then no server script runs.
+global function NpcIntellect_Tell
+global function NpcIntellect_NumberFact
+global function NpcIntellect_TextFact
+global function NpcIntellect_PlaceFact
+global function NpcIntellect_NextEvent
+global function NpcIntellect_EventEntity
+
+struct ToldEvent
+{
+    string text
+    entity source
+    entity subject
+}
+
+struct
+{
+    array<ToldEvent> told // the oldest first
+    entity source         // of the event that was fetched last
+    entity subject
+} file
+
+// `facts` are the texts of the 3 functions below, 1 after the other, or "".
+void function NpcIntellect_Tell( string kind, entity source, entity subject, string facts )
+{
+    ToldEvent event
+    event.text = kind + "\n" + facts
+    event.source = source
+    event.subject = subject
+    file.told.append( event )
+}
+
+string function NpcIntellect_NumberFact( string name, float value )
+{
+    return "number " + name + " " + string( value ) + "\n"
+}
+
+string function NpcIntellect_TextFact( string name, string value )
+{
+    return "text " + name + " " + value + "\n"
+}
+
+string function NpcIntellect_PlaceFact( vector place )
+{
+    return "place " + string( place.x ) + " " + string( place.y ) + " " + string( place.z ) + "\n"
+}
+
+// The next event, its kind in the first line and a fact in each other line. "" when there is none.
+string function NpcIntellect_NextEvent()
+{
+    file.source = null
+    file.subject = null
+    if ( file.told.len() == 0 )
+        return ""
+
+    ToldEvent event = file.told.remove( 0 )
+    file.source = event.source
+    file.subject = event.subject
+    return event.text
+}
+
+// Whom the event that was fetched last is about, null when he is gone.
+entity function NpcIntellect_EventEntity( bool isSubject )
+{
+    entity about = isSubject ? file.subject : file.source
+    if ( IsValid( about ) )
+        return about
+    return null
+}

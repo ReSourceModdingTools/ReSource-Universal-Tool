@@ -62,6 +62,8 @@ void read_noises(const Json* list, std::vector<NoiseRow>& out, SettingsReport& r
         SettingsSection section(&entry, "senses.noises", report);
         section.words("stimulus", row.stimulus);
         section.toggle("places", row.places);
+        if (section.nested("own_range"))
+            section.toggle("own_range", row.own_range);
         section.nested("bits");
         row.bits = texts(entry, "bits");
         if (row.bits.empty() || row.stimulus.empty())
@@ -148,6 +150,7 @@ double notice_time(const NoticeSettings& settings, const Look& look)
     if (look.known)
         time *= settings.reacquire_factor;
     time *= 1 + settings.spread * std::clamp(look.person, -1.0, 1.0);
+    time *= std::max(0.0, look.reaction);
     return std::max(settings.least, time);
 }
 

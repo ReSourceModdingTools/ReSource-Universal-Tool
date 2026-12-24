@@ -59,7 +59,9 @@ class SensesBoard
     bool look(Handle observer, Handle target, Look conditions, const Vec3& from, const Vec3& to, bool engine,
               double now);
     // A noise reached the ear of `listener`. False when it is the same one again. `owner` may be nobody.
-    bool noise(Handle listener, const Vec3& here, Handle owner, const Vec3& source, const NoiseRow& row, double now);
+    // `range`: how far the engine lets this sound carry, 0 when it is not known.
+    bool noise(Handle listener, const Vec3& here, Handle owner, const Vec3& source, const NoiseRow& row, double now,
+               double range = 0);
     // Takes over what the jobs wrote down and publishes. A noise reaches the mind a moment later than the ear.
     void tick(Kernel& kernel, double now);
 
@@ -81,6 +83,7 @@ class SensesBoard
     double pressure(Handle observer) const;
     void set_person(Handle observer, double person);
     double person(Handle observer) const;
+    void set_reaction(Handle observer, double reaction); // 1 is average, more is slower
 
     // A closed gate holds back what the engine shares. Empty: as senses.json says. kNoHandle: every soldier who
     // has no gate of his own.
@@ -146,6 +149,7 @@ class SensesBoard
     std::map<Handle, double> disoriented_;
     std::map<Handle, double> ordered_pressure_;
     std::map<Handle, double> person_;
+    std::map<Handle, double> reaction_;
     std::map<Handle, std::pair<double, double>> ear_; // the error of the next noise, drawn on the frame thread
     std::map<Handle, bool> gates_;
     std::optional<bool> gate_;

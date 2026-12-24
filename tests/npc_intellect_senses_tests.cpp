@@ -7,7 +7,9 @@
 #include "../plugins/npc_intellect/senses/senses_board.hpp"
 #include "npc_intellect_tests.hpp"
 
+#include <algorithm>
 #include <cmath>
+#include <cstdio>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -60,6 +62,8 @@ void settings_tests()
     Problems problems;
     check(read_senses_settings(shipped_text(), settings, problems) && problems.empty(),
           "senses: the shipped senses.json loads with 0 problems");
+    for (const std::string& problem : problems)
+        std::printf("  %s\n", problem.c_str());
     check(!settings.noises.empty() && settings.notice.least > 0, "senses: the shipped file names noises");
     problems.clear();
     settings.notice.identify = 9;
@@ -233,6 +237,21 @@ void hearing_tests()
     check(before == 0 && events.size() == 1 && events[0].kind == "perception.noise" &&
               events[0].text("stimulus") == "gunfire" && events[0].subject == kNoHandle,
           "senses: a noise is told a moment later and does not say whose it was");
+
+    // The engine marks a player's step player and subtle, and says how far it carries.
+    const auto step = std::find_if(settings.noises.begin(), settings.noises.end(), [](const NoiseRow& known) {
+        return std::find_if(known.bits.begin(), known.bits.end(), [](const std::string& bit) {
+                   return bit == "sound.player" || bit == "sound.subtle";
+               }) != known.bits.end();
+    });
+    events.clear();
+    if (step != settings.noises.end())
+        board.noise(kSoldier, {}, kOpponent, {100, 0, 0}, *step, 30, 300);
+    board.noise(kSoldier, {}, kOpponent, {100, 0, 0}, row, 30, 300);
+    advance(kernel, board, 30.01 + settings.hearing.react);
+    check(events.size() == 2 && events[0].text("stimulus") == "movement" && events[0].number("range") == 300 &&
+              events[1].number("range") == 0,
+          "senses: a step carries as far as the engine says");
 }
 
 void sound_way_tests()

@@ -9,6 +9,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstdio>
 #include <functional>
 #include <limits>
 #include <map>
@@ -422,6 +423,8 @@ void settings_tests()
 {
     Problems problems;
     const WorldSettings settings = shipped(problems);
+    for (const std::string& problem : problems)
+        std::printf("  %s\n", problem.c_str());
     check(problems.empty(), "world: the shipped world.json loads without a problem");
     check(settings.projectiles.count("frag") == 1 && settings.layers.size() == 6 && settings.entries.size() == 3,
           "world: projectiles, layers and entries of world.json are read");
@@ -1987,6 +1990,18 @@ void query_tests(Script& script, const Value& spot)
                                                                {"people", Value::num(2)}}));
     check(plan.flag_or("found", false), "world.clearing plans the room");
     script.refuse_call("world.clearing", table_of({{"from", from}, {"through", door}, {"people", Value::num(0)}}));
+    const Value corner = Value::str("corner_right");
+    script.call("world.clip_places",
+                table_of({{"from", from}, {"kind", corner}, {"around", door}, {"within", Value::num(400)}}));
+    script.refuse_call("world.clip_places", table_of({{"from", from},
+                                                       {"kind", Value::str("no such kind")},
+                                                       {"around", door},
+                                                       {"within", Value::num(400)}}));
+    script.call("world.clip_fits", table_of({{"kind", corner}, {"feet", from}, {"yaw", Value::num(0)}}));
+    script.refuse_call("world.clip_fits",
+                       table_of({{"kind", Value::str("no such kind")}, {"feet", from}, {"yaw", Value::num(0)}}));
+    script.call("world.drop_places", table_of({{"around", from}, {"farthest", Value::num(400)}}));
+    check(script.call("world.ziplines", Value::object()).list.empty(), "world.ziplines knows of none here");
     const Value terrain = script.call("world.terrain", table_of({{"position", door}}));
     const Value* const regions = terrain.get("regions");
     check(regions && regions->list.size() >= 2, "world.terrain tells the room from the ground outside");

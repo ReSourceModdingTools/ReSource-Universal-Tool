@@ -68,7 +68,7 @@ const DeployRow* DeployCore::next(SquadId squad, const std::vector<DeployMan>& m
         {
             if (!man.free || man.distance < row->closest || (row->farthest > 0 && man.distance > row->farthest))
                 continue;
-            if (!row->needs.empty() && man.can && !man.can(row->needs))
+            if (!row->needs.empty() && (!man.can || !man.can(row->needs)))
                 continue;
             double before = -1;
             if (asked != unit.asked.end())

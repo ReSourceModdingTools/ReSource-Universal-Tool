@@ -45,6 +45,12 @@ ScriptStatus run_task(ScriptBridge& bridge, const BridgeSettings& settings, Kern
                       std::string_view task, const Event& facts, ScriptValue* result, std::string* used,
                       std::string& error);
 
+// What the plugin's own script mod has to tell, in order: scripts leave events there because they cannot name a function
+// of the plugin. Runs the tasks events.next, events.source and events.subject. `publish` takes each as a table with the
+// members a callback gets.
+void fetch_events(ScriptBridge& bridge, const std::function<bool(const Value&, std::string&)>& publish,
+                  std::vector<std::string>& problems);
+
 struct ScriptBridgeEntries
 {
     ScriptBridge* bridge = nullptr;

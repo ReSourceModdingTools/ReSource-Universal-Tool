@@ -1256,7 +1256,8 @@ void event_entries(ScriptEntries& entries)
                   {text("plan"), text("step")});
     entries.event("squad.repair", "Something went wrong and the plan was repaired.",
                   {text("plan"), text("step"), text("failure"), text("repair")});
-    entries.event("squad.deployed", "Source sent out a machine: it exists and is the subject, or it has left his hand.", {text("what")});
+    entries.event("squad.deployed", "Source sent out a machine: it exists and is the subject, or it has left his hand.",
+                  {text("what")});
     entries.event("squad.deploy_refused", "Source was chosen to send one out and could not.",
                   {text("what"), text("reason")});
     entries.event("squad.order_active", "Subject has heard his order and acts on it.",

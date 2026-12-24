@@ -34,7 +34,7 @@ struct DeployMan
     bool seen = false;   // an enemy can shoot at him
     double cover = 0;    // 0 to 1
     double distance = 0; // to the enemy
-    std::function<bool(std::string_view)> can; // whether he has an ability. Empty: he has all of them
+    std::function<bool(std::string_view)> can; // whether he has an ability. Empty: he has none
 };
 
 class DeployCore

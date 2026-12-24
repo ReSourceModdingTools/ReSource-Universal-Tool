@@ -2,6 +2,13 @@
  "format": "npc-intellect-hooks-v1",
  "modules": [
   {
+   "name": "clip_names",
+   "enabled": true,
+   "hooks": [
+    "find_clip_name"
+   ]
+  },
+  {
    "name": "debug",
    "enabled": true,
    "hooks": [

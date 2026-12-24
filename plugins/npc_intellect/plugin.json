@@ -189,6 +189,10 @@
       "to": "mods/ResourceNpcIntellect/scripts/weapons/mp_weapon_npc_intellect_distraction.txt"
     },
     {
+      "from": "plugins/npc_intellect/script/scripts/vscripts/sh_npc_intellect_signals.gnut",
+      "to": "mods/ResourceNpcIntellect/scripts/vscripts/sh_npc_intellect_signals.gnut"
+    },
+    {
       "from": "plugins/npc_intellect/script/scripts/vscripts/sh_npc_intellect_weapons.gnut",
       "to": "mods/ResourceNpcIntellect/scripts/vscripts/sh_npc_intellect_weapons.gnut"
     },

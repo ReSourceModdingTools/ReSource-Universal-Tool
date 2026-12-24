@@ -13,6 +13,9 @@
    "AE_SV_VSCRIPT_CALLBACK(*death*)", "AE_SV_VSCRIPT_CALLBACK(*doomed*)", "AE_SV_VSCRIPT_CALLBACK(*forcekill*)",
    "AE_MELEE_KILLED", "AE_NPC_SYNCED_MELEE_DEATH", "AE_NPC_DIE_ANY_DAMAGE_ON", "AE_RAGDOLL"],
    "shots": ["AE_NPC_WEAPON_FIRE"]},
+ "shared":
+  {"events": ["AE_*_VSCRIPT_CALLBACK(signal:aiskit_*)", "AE_*_VSCRIPT_CALLBACK(signal:npcdealsexecutiondamage*)",
+   "AE_NPC_SYNCED_MELEE*"], "names": ["*synced*", "*_v", "sp_*"]},
  "classes": [
   {"id": "scene", "any": [{"names": ["pt_s2s_*", "pt_beacon_*", "pt_torture_*", "pt_coliseum_*", "og_*", "pt_og_*",
    "*_scene", "*_scene_*", "*_credits", "pt_injectore*", "pt_airbase_*", "pt_family_photo_*", "pt_hangar_*",

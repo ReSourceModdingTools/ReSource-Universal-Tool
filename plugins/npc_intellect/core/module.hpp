@@ -187,4 +187,5 @@ Module* stealth_module();
 Module* security_module();
 Module* ropes_module();
 Module* debugger_module();
+Module* clip_names_module();
 } // namespace npci

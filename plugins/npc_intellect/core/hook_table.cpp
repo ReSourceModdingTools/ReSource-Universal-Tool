@@ -68,6 +68,7 @@ constexpr Factory kFactories[] = {
     {"security", security_module},
     {"ropes", ropes_module},
     {"debugger", debugger_module},
+    {"clip_names", clip_names_module},
 };
 
 struct Entry

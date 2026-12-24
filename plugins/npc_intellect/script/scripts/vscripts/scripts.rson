@@ -1,6 +1,7 @@
 When: "SERVER || CLIENT"
 Scripts:
 [
+    sh_npc_intellect_signals.gnut
     sh_npc_intellect_weapons.gnut
 ]
 

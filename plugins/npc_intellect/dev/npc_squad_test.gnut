@@ -473,7 +473,7 @@ void function DEV_NpcHelp()
 	printt( "DEV_TestRappel()                 stand on a height, aim at the ground" )
 	printt( "DEV_TestZiplineGun()             aim at a roof" )
 	printt( "--- wounds" )
-	printt( "DEV_TestLegs()                   shoot legs: crawling, the medic drags and revives" )
+	printt( "DEV_TestLegs()                   shoot legs: he falls, the medic drags and revives" )
 	printt( "DEV_TestArms()                   shoot arms: they drop the weapon and pick it up" )
 	printt( "DEV_TestFlinch()                 flinches from hits and near misses" )
 	printt( "DEV_TestDeaths( kind )           head, gib or burn, you get the weapon" )
@@ -3168,7 +3168,7 @@ void function TestWounds_Thread( bool legs )
 {
 	string watchFor = "shoot the riflemen in the arms: they react and drop the weapon every time, then pick it up again"
 	if ( legs )
-		watchFor = "shoot a rifleman in the legs: he goes down and crawls every time. Then leave them alone: the medic drags him behind cover and gets him up"
+		watchFor = "shoot a rifleman in the legs: he goes down every time and lies there wounded. Then leave them alone: the medic drags him behind cover and gets him up"
 	int run = NpcTest_Begin( legs ? "leg wounds" : "arm wounds", watchFor, "soldier.,medic.,actuation.reacted,comm.voiced" )
 	string list = legs ? "/wounds" : "/disarms/hits"
 	int rows = NpcTest_RowCount( "member.json", list )

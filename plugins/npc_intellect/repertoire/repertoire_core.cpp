@@ -20,6 +20,7 @@ constexpr const char* kOther = "the use asks for another kind of this clip";
 constexpr const char* kScene = "a scene nobody approved";
 constexpr const char* kUnknown = "no rule knows the clip, so it counts as a scene";
 constexpr const char* kPartner = "a part of the act is missing";
+constexpr const char* kShared = "the clip is 1 part of an act of several, and nobody plays the others";
 constexpr const char* kStance = "the clip starts in another stance";
 constexpr const char* kModifier = "the clip is made for another weapon or movement";
 constexpr const char* kDirection = "the clip moves the wrong way";
@@ -145,6 +146,15 @@ bool belongs(const RepertoireSettings& settings, const ClipUseRow& use, const Kn
 }
 
 // Why the use cannot take the clip whoever asks. Null when it can.
+// 1 part of an act for several. Its name is asked too: the part of a victim often has no event that tells.
+bool is_shared(const RepertoireSettings& settings, const ClipFacts& facts)
+{
+    return (!settings.shared_names.empty() && fits_any(facts.name, settings.shared_names)) ||
+           (!settings.shared_events.empty() &&
+            std::any_of(facts.events.begin(), facts.events.end(),
+                        [&](const ClipEvent& event) { return event_fits(event, settings.shared_events); }));
+}
+
 const char* refused(const RepertoireSettings& settings, const ClipUseRow& use, const KnownClip& clip)
 {
     if (!clip.facts.readable)
@@ -156,6 +166,8 @@ const char* refused(const RepertoireSettings& settings, const ClipUseRow& use, c
     if (use.only && (!meets_facts(settings, *use.only, clip) ||
                      (!use.only->names.empty() && !fits_any(clip.facts.name, use.only->names))))
         return kOther;
+    if (use.actors <= 1 && is_shared(settings, clip.facts))
+        return kShared;
     return nullptr;
 }
 
@@ -426,6 +438,16 @@ bool read_repertoire_settings(const Json& document, RepertoireSettings& out, Pro
             {
                 read_texts(*part.object(), "kills", "safety", out.kills, report);
                 read_texts(*part.object(), "shots", "safety", out.shots, report);
+            }
+        }
+        {
+            SettingsSection part(file.nested("shared"), "shared", report);
+            part.nested("events");
+            part.nested("names");
+            if (part.object())
+            {
+                read_texts(*part.object(), "events", "shared", out.shared_events, report);
+                read_texts(*part.object(), "names", "shared", out.shared_names, report);
             }
         }
         each(file.nested("classes"), "classes", report,

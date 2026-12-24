@@ -95,6 +95,8 @@ struct RepertoireSettings
     double same_length = 0;          // seconds the parts of 1 act may differ
     std::vector<std::string> kills;  // events
     std::vector<std::string> shots;
+    // Clips made for 2 or more, by what they do and by their names. Alone nobody gets one.
+    std::vector<std::string> shared_events, shared_names;
     double moves_from = 0;           // units of movement from which a clip counts as moving
     double margin = 0;        // seconds a clip is cut before such an event
     double shortest = 0;      // seconds a cut clip must still have

@@ -87,7 +87,7 @@
    "weapons": ["mastiff", "weapon_shotgun", "tf2_shotgun"], "share": 0.25}
  ],
  "deadly_events": ["kill", "gib"],
- "disabled_clips": ["sp_spectre_crawl", "sp_spectre_crawl_idle", "pt_wounded_drag_zinger_A_idle"],
+ "disabled_clips": ["pt_wounded_drag_zinger_A_idle"],
  "body_bones": ["hip", "spine", "thigh"],
  "captain": {
   "about": "A soldier with this trait row gets these values of captain.json. health_multiplayer is the other health.",

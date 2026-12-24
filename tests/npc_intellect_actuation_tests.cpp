@@ -1,6 +1,7 @@
 // Tests of plugins/npc_intellect/actuation: bursts, holds and lanes of fire, the lowered weapon, the aim, the clip
 // table, salutes, legs and everything script can reach. A fake game stands behind the module.
 #include "../plugins/npc_intellect/actuation/actuation_core.hpp"
+#include "../plugins/npc_intellect/actuation/clip_lookup.hpp"
 #include "../plugins/npc_intellect/actuation/clip_reader.hpp"
 #include "../plugins/npc_intellect/data/settings_json.hpp"
 #include "../plugins/npc_intellect/kernel/kernel.hpp"
@@ -2043,6 +2044,27 @@ template <class T> void put(std::vector<unsigned char>& memory, std::size_t at, 
 }
 
 // A record built by hand: the layout is the shipped one in kind, not in numbers.
+void clip_lookup_tests()
+{
+    // Out of order, as many models have it.
+    const char* const names[] = {"rig/zebra", "rig/aim_Satchel", "rig/aim_cover"};
+    struct Record
+    {
+        const void* other;
+        const char* name;
+    };
+    const Record own[] = {{nullptr, "rig/walk"}, {nullptr, "rig/Idle"}};
+    const void* const records[] = {&own[0], &own[1]};
+    const ClipList list{3, 2, records, names};
+    check(find_clip_number(list, "rig/zebra") == 2 && find_clip_number(list, "rig/aim_cover") == 4,
+          "a named clip is found out of order, numbered after the model's own");
+    check(find_clip_number(list, "RIG/AIM_SATCHEL") == 3 && find_clip_number(list, "rig/idle") == 1,
+          "the case of the letters does not matter");
+    check(find_clip_number(list, "rig/aim") == -1 && find_clip_number(list, "rig/walking") == -1 &&
+              find_clip_number({}, "rig/walk") == -1,
+          "part of a name is not the clip, and an empty list has none");
+}
+
 void clip_reader_tests()
 {
     ClipLayout layout;
@@ -2180,6 +2202,7 @@ const npci_tests::Suite suite("actuation", [] {
     act_tests();
     wound_tests();
     moving_signal_tests();
+    clip_lookup_tests();
     clip_reader_tests();
     body_entry_tests();
 });

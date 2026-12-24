@@ -31,6 +31,7 @@ constexpr const char* kRows = R"rows({
   "stances": [{"id": "stand", "from": 0.75}, {"id": "low", "from": -10}]},
  "choice": {"patience_s": 2, "direction_least": 0.5},
  "safety": {"margin_s": 0.1, "shortest_s": 0.5, "kills": ["KILL(now)"], "shots": ["FIRE"]},
+ "shared": {"events": ["CALL(signal:skit_*)"], "names": ["*_v"]},
  "classes": [
   {"id": "scene", "any": [{"names": ["level_*"]}]},
   {"id": "dodge", "any": [{"activities": ["ACT_DODGE*"]}, {"names": ["*dodge*"]}]},
@@ -118,7 +119,8 @@ void rule_tests()
          with(made("dodge_early", "ACT_DODGE"), "KILL", "now", 0.2),
          with(made("dodge_other", "ACT_DODGE"), "KILL", "later", 0.2),
          with(made("dodge_fire", "ACT_DODGE"), "FIRE", "", 0),
-         made("breach_a", "", 7.2, {90, 0, 0}), made("breach_b", "", 7.5), made("breach_long_a", "", 3),
+         with(made("dodge_skit", "ACT_DODGE"), "CALL", "signal:skit_end", 1.9), made("dodge_hit_V", "ACT_DODGE"),
+         with(made("breach_a", "", 7.2, {90, 0, 0}), "CALL", "signal:skit_end", 7), made("breach_b", "", 7.5), made("breach_long_a", "", 3),
          made("breach_long_b", "", 9), layer("aim_up"), layer("face_pain_1"), layer("face_calm_1")});
 
     check(model.find("LEVEL_DODGE")->is("dodge") && !model.find("level_dodge")->is("scene"),
@@ -126,6 +128,16 @@ void rule_tests()
     check(model.find("idle")->unknown && model.find("idle")->is("scene"), "a clip no row knows counts as a scene");
     check(model.find("dodge_right")->by_name, "a clip that says nothing about itself is known by its name");
 
+    {
+        ClipAsk alone;
+        alone.use = "dodge";
+        AskState state;
+        state.own = &model;
+        std::string why;
+        const std::set<std::string> found = names_of(candidates(settings, alone, state, why));
+        check(found.count("dodge_other") && !found.count("dodge_skit") && !found.count("dodge_hit_V"),
+              "nobody plays his part of an act of 2 alone");
+    }
     ClipAsk ask;
     ask.use = "dodge";
     ask.npc = kMan;

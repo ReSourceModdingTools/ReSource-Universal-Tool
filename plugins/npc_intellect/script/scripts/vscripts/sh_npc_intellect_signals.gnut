@@ -1,0 +1,46 @@
+// ReSource Universal Tool: NPC Intellect. The events of clips that send a signal, as in "signal:aiskit_doomed". The game
+// stops the match when nobody registered the name, and a clip of another game brings names no script here knows. So the
+// name is registered the first time a clip sends it, on the server and on every client.
+global function NpcIntellect_WatchClipSignals
+
+void function NpcIntellect_WatchClipSignals()
+{
+#if SERVER
+    if ( !( "signal" in svGlobal.globalAnimEventTokenizeCallbacks ) )
+        AddGlobalAnimEventTokenize( "signal", NpcIntellect_ClipSignal )
+#endif
+#if CLIENT
+    if ( !( "signal" in clGlobal.clGlobalAnimEventTokenizeCallbacks ) )
+        AddGlobalAnimEventTokenize( "signal", NpcIntellect_ClipSignal )
+    if ( !( "level_signal" in clGlobal.clGlobalAnimEventTokenizeCallbacks ) )
+        AddGlobalAnimEventTokenize( "level_signal", NpcIntellect_ClipLevelSignal )
+#endif
+}
+
+void function NpcIntellect_KnowSignal( string name )
+{
+    if ( !IsValidSignal( name ) )
+        RegisterSignal( name )
+}
+
+// What the game does with it, for a name that is known by then.
+void function NpcIntellect_ClipSignal( entity body, array<string> tokens )
+{
+    if ( tokens.len() < 2 || !IsValid( body ) )
+        return
+    NpcIntellect_KnowSignal( tokens[1] )
+    if ( tokens.len() == 2 )
+        body.Signal( tokens[1], { signal = tokens[1] } )
+    else
+        body.Signal( tokens[1], { signal = tokens[1], parm = tokens[2] } )
+}
+
+#if CLIENT
+void function NpcIntellect_ClipLevelSignal( entity body, array<string> tokens )
+{
+    if ( tokens.len() < 2 )
+        return
+    NpcIntellect_KnowSignal( tokens[1] )
+    clGlobal.levelEnt.Signal( tokens[1] )
+}
+#endif

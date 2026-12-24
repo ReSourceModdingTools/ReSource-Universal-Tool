@@ -140,26 +140,16 @@
     {"id": "up", "root": "subject", "clips": [
      {"part": "subject", "clips": ["pt_timeshift_wake"], "else": ["pt_loot_corpse_skit_idle"]}],
      "effects": [{"do": "get_up", "health": 0.6}]}]},
-  // Shot in the legs, see "disables" of the wounds in member.json: he goes down and crawls off to cover.
+  // Shot in the legs, see "disables" of the wounds in member.json: he goes down and stays down until a medic
+  // comes. The only crawls his model has are parts of fights with a Spectre or another soldier.
   {"id": "legs_give_way", "of": "downed", "when": {"since_s": [0, 1], "disabled": [1]}, "rank": 90, "again_s": 60,
    "stages": [
     {"id": "fall", "root": "subject", "clips": [
      {"part": "subject", "clips": ["React_drop_crawl"], "cut_before": ["AE_NPC_RAGDOLL_IMMEDIATE_ON"]}]}]},
-  {"id": "crawls_to_cover", "of": "downed", "when": {"disabled": [1]}, "rank": 5, "again_s": 3600, "yields": true,
-   "place": {"kind": "cover", "within": 500},
-   "stages": [
-    {"id": "crawl", "root": "subject", "drag": "repeat", "clips": [
-     {"part": "subject", "clips": ["sp_spectre_crawl"], "cut_before": ["kill"]}]}]},
-  // No cover to crawl to, or something is in the way.
-  {"id": "crawls", "of": "downed", "when": {"disabled": [1], "since_s": [0, 20]}, "rank": 4, "again_s": 6,
-   "yields": true,
-   "stages": [
-    {"id": "crawl", "root": "subject", "clips": [
-     {"part": "subject", "clips": ["sp_spectre_crawl"], "cut_before": ["kill"]}]}]},
   {"id": "lies_disabled", "of": "downed", "when": {"disabled": [1]}, "rank": 2, "again_s": 0, "yields": true,
    "stages": [
     {"id": "lie", "root": "subject", "seconds": [3600, 3600], "clips": [
-     {"part": "subject", "clips": ["sp_spectre_crawl_idle"]}]}]},
+     {"part": "subject", "clips": ["pt_wounded_drag_zinger_A_idle"]}]}]},
   // What he does while nobody is with him.
   {"id": "lies_wounded", "of": "downed", "when": {}, "rank": 1, "again_s": 0, "yields": true,
    "stages": [

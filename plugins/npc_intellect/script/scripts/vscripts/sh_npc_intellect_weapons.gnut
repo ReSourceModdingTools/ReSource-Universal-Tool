@@ -67,6 +67,7 @@ void function NpcIntellect_PrecacheWeapons()
 void function ClientCodeCallback_ResourceNpcIntellect_ModInit()
 {
     NpcIntellect_PrecacheWeapons()
+    NpcIntellect_WatchClipSignals()
 }
 #endif
 

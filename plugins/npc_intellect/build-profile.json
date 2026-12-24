@@ -42,6 +42,7 @@
   "actuation/actuation_core.cpp",
   "actuation/actuation_entries.cpp",
   "actuation/actuation_module.cpp",
+  "actuation/clip_names_module.cpp",
   "member/planner_core.cpp",
   "member/planner_book.cpp",
   "member/planner_module.cpp",

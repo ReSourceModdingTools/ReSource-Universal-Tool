@@ -22,6 +22,12 @@ struct MapNamingProfile
     std::string prefix;                                     // required leading text ("" = none)
     std::string charset;                                    // allowed bytes; "" = portable file-stem bytes
     std::size_t max_bytes = 0;                              // 0 = no profile bound
+    struct Reserved
+    {
+        std::string text;   // the game reads this anywhere in a map name, ignoring ASCII case
+        std::string reason; // what the game then does, shown to the user
+    };
+    std::vector<Reserved> reserved;
     std::map<std::string, std::string, std::less<>> layout; // output path templates, {map} and {part} placeholders
     std::string ai_graph_hull;                              // navmesh hull the AI graph is baked against
     bool loaded = false;                                    // false when no profile file was found
@@ -47,6 +53,19 @@ inline bool lowercase_only(const MapNamingProfile &p)
         if (c >= 'A' && c <= 'Z')
             return false;
     return true;
+}
+inline std::size_t find_ignoring_case(std::string_view in, std::string_view what)
+{
+    auto low = [](char c) { return c >= 'A' && c <= 'Z' ? char(c - 'A' + 'a') : c; };
+    for (std::size_t i = 0; !what.empty() && i + what.size() <= in.size(); ++i)
+    {
+        std::size_t n = 0;
+        while (n < what.size() && low(in[i + n]) == low(what[n]))
+            ++n;
+        if (n == what.size())
+            return i;
+    }
+    return std::string_view::npos;
 }
 // The profile named wanted, else the "default" entry, else the first; loaded=false when none.
 MapNamingProfile load(const std::string &wanted);
@@ -85,6 +104,9 @@ inline std::string map_name_problem(std::string_view name, const MapNamingProfil
     for (unsigned char c : name.substr(p.prefix.size()))
         if (!naming_detail::allowed(p, c))
             return rule();
+    for (const auto &r : p.reserved)
+        if (naming_detail::find_ignoring_case(name, r.text) != std::string_view::npos)
+            return "Map name cannot contain " + r.text + ": " + r.reason;
     return {};
 }
 inline bool map_name_valid(std::string_view name, const MapNamingProfile &p = map_naming_profile())
@@ -106,7 +128,25 @@ inline std::string map_name_from_stem(std::string_view stem, const MapNamingProf
     }
     if (s.empty())
         s = "map";
-    return s.starts_with(p.prefix) ? s : p.prefix + s;
+    if (!s.starts_with(p.prefix))
+        s = p.prefix + s;
+    // Reserved text is cut from the body; a match may start inside the prefix.
+    for (bool cut = true; cut;)
+    {
+        cut = false;
+        for (const auto &r : p.reserved)
+        {
+            const auto at = naming_detail::find_ignoring_case(s, r.text);
+            if (at == std::string::npos || at + r.text.size() <= p.prefix.size())
+                continue;
+            const auto from = at > p.prefix.size() ? at : p.prefix.size();
+            s.erase(from, at + r.text.size() - from);
+            cut = true;
+        }
+    }
+    if (s.size() <= p.prefix.size())
+        s += "map";
+    return s;
 }
 
 // Game-relative output path for a layout key of the profile ("bsp", "entityPartition",

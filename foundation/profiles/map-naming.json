@@ -8,6 +8,12 @@
       "charset": "abcdefghijklmnopqrstuvwxyz0123456789_",
       "maxBytes": 54,
       "note": "prefix: multiplayer level naming the target game resolves maps by. charset: the name is a file stem (maps/<name>.bsp/.ent/.ain, rpak names) on case-insensitive storage and is hashed lowercase. maxBytes: S3 level load (client and server) formats \"maps/%s%s.bsp\" (second %s is the empty string) into a 64-byte buffer through a helper that fails the load on truncation; 64 - 1 terminator - 5 (maps/) - 4 (.bsp) = 54. The name itself is then strncpy-ed into a 64-byte field.",
+      "reservedText": [
+        {
+          "text": "_pve",
+          "reason": "the game treats a map name containing it as PvE and loads common_pve.rpak instead of common_mp.rpak"
+        }
+      ],
       "layout": {
         "bsp": "maps/{map}.bsp",
         "entityPartition": "maps/{map}_{part}.ent",

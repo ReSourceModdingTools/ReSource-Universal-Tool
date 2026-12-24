@@ -902,20 +902,32 @@ std::vector<std::string> readiness(const Container &image)
                                                              {0x12, "collision BVH nodes"},
                                                              {0x13, "collision leaf data"},
                                                              {0x18, "entity partitions"},
-                                                             {0x1E, "vertex normals"},
                                                              {0x23, "explicit static-prop dictionary"},
-                                                             {0x4F, "mesh indices"},
-                                                             {0x50, "meshes"},
-                                                             {0x51, "mesh bounds"},
-                                                             {0x52, "material sorts"},
                                                              {0x6B, "cells"},
                                                              {0x77, "cell AABB nodes"},
-                                                             {0x78, "object references"},
-                                                             {0x79, "object reference bounds"},
                                                              {0x7B, "level info"}};
     for (auto [index, name] : required)
         if (image.lumps[index].bytes.empty())
             result.push_back(std::string("Missing authored-world lump: ") + name);
+    // Tool surfaces have collision and no render mesh, so a world can have none.
+    // The render lumps are one set: any of them present requires all of them.
+    const std::pair<std::size_t, const char *> render[] = {
+        {0x1E, "vertex normals"}, {0x4F, "mesh indices"},  {0x50, "meshes"},
+        {0x51, "mesh bounds"},    {0x52, "material sorts"}};
+    // Object references cover meshes and props, so either kind of object needs them.
+    const std::pair<std::size_t, const char *> objects[] = {{0x78, "object references"},
+                                                            {0x79, "object reference bounds"}};
+    const auto require_together = [&](const auto &set, bool needed)
+    {
+        for (auto [index, name] : set)
+            needed = needed || !image.lumps[index].bytes.empty();
+        if (needed)
+            for (auto [index, name] : set)
+                if (image.lumps[index].bytes.empty())
+                    result.push_back(std::string("Missing authored-world lump: ") + name);
+    };
+    require_together(render, false);
+    require_together(objects, !image.lumps[0x50].bytes.empty());
     // The flags word at mesh +0x18 selects the vertex lump a mesh draws from.
     const char *const vertex_names[] = {"unlit vertices", "lit flat vertices", "lit bump vertices",
                                         "unlit tangent vertices"};

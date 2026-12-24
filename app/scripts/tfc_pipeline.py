@@ -118,7 +118,10 @@ ROLES = {
 for slot in (1, 0x42, 0x44, 0x45, *range(0x55, 0x62)):
     ROLES[slot] = ('TF|2 collision input', None)
 # Conservative presence check based on readiness(), not structural validation.
-REQUIRED = {0, 2, 3, 14, 15, 16, 17, 18, 19, 24, 30, 35, 79, 80, 81, 82, 107, 119, 120, 121, 123}
+REQUIRED = {0, 2, 3, 14, 15, 16, 17, 18, 19, 24, 35, 107, 119, 123}
+# Each set is required as a whole once the world has any of it.
+RENDER_SET = {30, 79, 80, 81, 82}
+OBJECT_SET = {120, 121}
 
 
 def sky_pages(source):
@@ -185,7 +188,12 @@ def plan(source, stages=()):
                 external=str(source.external[i]) if source.external[i] else None,
             )
         )
-    missing = sorted(REQUIRED.difference(target))
+    required = set(REQUIRED)
+    if RENDER_SET.intersection(target):
+        required |= RENDER_SET
+    if OBJECT_SET.intersection(target) or 80 in target:
+        required |= OBJECT_SET
+    missing = sorted(required.difference(target))
     if not {71, 73}.intersection(target):
         missing.append('71 or 73')
     image = encode(target)

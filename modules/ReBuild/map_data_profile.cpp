@@ -107,6 +107,11 @@ MapNamingProfile load(const std::string &wanted)
     if (p.HasMember("maxBytes") && p["maxBytes"].IsUint64())
         out.max_bytes = std::size_t(p["maxBytes"].GetUint64());
     out.ai_graph_hull = str("aiGraphHull");
+    if (p.HasMember("reservedText") && p["reservedText"].IsArray())
+        for (const auto &r : p["reservedText"].GetArray())
+            if (r.IsObject() && r.HasMember("text") && r["text"].IsString() && r.HasMember("reason") &&
+                r["reason"].IsString())
+                out.reserved.push_back({r["text"].GetString(), r["reason"].GetString()});
     if (p.HasMember("layout") && p["layout"].IsObject())
         for (auto m = p["layout"].MemberBegin(); m != p["layout"].MemberEnd(); ++m)
             if (m->value.IsString())

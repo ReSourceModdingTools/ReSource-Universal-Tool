@@ -1298,12 +1298,16 @@ void Coordinator::run_fire(Group& group, Unit& unit, double now)
         unit.fire.stop();
         return;
     }
-    const bool could = unit.fire.keeps_bound();
     unit.fire.begin(wanted, now);
     unit.fire.update(set_.fire, unit.shooters, now, kernel_->stream("squad.fire", group.id));
     if (unit.fire.mode() != FireMode::aimed && unit.fire.silent(now) <= 0)
         unit.last_down = now;
-    if (could && !unit.fire.keeps_bound())
+    if (unit.fire.keeps_bound())
+        return;
+    // Men who reload or lose sight for a moment open and close the same gap many times. It is told once.
+    const bool told = now - unit.last_gap < set_.tactics.command.fire_gap_settle;
+    unit.last_gap = now;
+    if (!told)
         kernel_->publish(report("squad.fire_gap", group, group.leader, now)
                              .set("shooters", static_cast<double>(unit.shooters.size()))
                              .set("bound", unit.fire.bound()));
@@ -1846,6 +1850,7 @@ void Coordinator::issue_step(Group& group, Unit& unit, const PlanTemplate& plan,
         if (parts[i].empty())
             continue;
         std::uint64_t first = 0;
+        std::size_t news = 0;
         for (Going& going : parts[i])
         {
             Order order;
@@ -1891,6 +1896,7 @@ void Coordinator::issue_step(Group& group, Unit& unit, const PlanTemplate& plan,
                                                 going.has ? &going.found : nullptr, plan.withdraws, going.wait, now);
             if (first == 0)
                 first = id;
+            news += id != 0 && going.him->orders.back().news ? 1 : 0;
             const Heard* const heard = current(*going.him);
             if (!heard || heard->answer == Answer::refused)
                 continue;
@@ -1908,6 +1914,7 @@ void Coordinator::issue_step(Group& group, Unit& unit, const PlanTemplate& plan,
         if (lead.has)
             event.at(lead.found.position);
         event.set("id", static_cast<double>(first)).set("count", static_cast<double>(parts[i].size()));
+        event.set("news", static_cast<double>(news));
         event.set("role", std::string_view(line.role)).set("place", std::string_view(line.place));
         event.set("intent", std::string_view(line.intent));
         event.set("plan", std::string_view(plan.id)).set("step", std::string_view(step.id));
@@ -1915,6 +1922,17 @@ void Coordinator::issue_step(Group& group, Unit& unit, const PlanTemplate& plan,
     }
     if (asked > 0 && placed == 0)
         unit.route_blocked = true;
+}
+
+bool Coordinator::goes_on(const Heard& last, const Order& next, double now) const
+{
+    const Order& old = last.order;
+    if (last.answer == Answer::refused || last.answer == Answer::failed || (old.expires > 0 && old.expires <= now))
+        return false;
+    return old.verb == next.verb && old.place == next.place && old.intent == next.intent &&
+           old.has_position == next.has_position &&
+           (!old.has_position ||
+            static_cast<double>(distance_2d(old.position, next.position)) <= set_.planning.arrive_radius);
 }
 
 std::uint64_t Coordinator::hand_order(Group& group, Unit& unit, Handle who, Man& him, Order order,
@@ -1943,6 +1961,8 @@ std::uint64_t Coordinator::hand_order(Group& group, Unit& unit, Handle who, Man&
     Heard heard;
     heard.answer = Answer::accepted;
     heard.stays = place && place->stays;
+    // A plan that goes on hands out the same orders again. He has to hold a fresh one, but nobody needs to say it.
+    heard.news = order.issuer != who && (him.orders.empty() || !goes_on(him.orders.back(), order, now));
     std::string reason;
     if (!must && traits.has_morale)
     {
@@ -2005,7 +2025,7 @@ std::uint64_t Coordinator::hand_order(Group& group, Unit& unit, Handle who, Man&
                           group, who, act_at);
     answer.subject = order.issuer;
     answer.set("id", static_cast<double>(id)).set("verb", std::string_view(order.verb));
-    answer.set("delayed", heard.answer == Answer::delayed ? 1.0 : 0.0);
+    answer.set("delayed", heard.answer == Answer::delayed ? 1.0 : 0.0).set("news", heard.news ? 1.0 : 0.0);
     if (order.issuer != who)
         kernel_->publish_at(act_at, std::move(answer));
     if (!refused)
@@ -2240,6 +2260,7 @@ std::uint64_t Coordinator::give_order(const Order& order, double now, SquadWorld
     PlaceFound there;
     there.position = order.position;
     std::uint64_t first = 0;
+    std::size_t news = 0;
     int seat = 0;
     for (const GroupMember& member : group->members)
     {
@@ -2294,6 +2315,7 @@ std::uint64_t Coordinator::give_order(const Order& order, double now, SquadWorld
                                                own.has_position ? &found : nullptr, order.priority > 0, 0, now);
         if (first == 0)
             first = given;
+        news += given != 0 && him->orders.back().news ? 1 : 0;
     }
     if (first == 0)
         return 0;
@@ -2301,7 +2323,7 @@ std::uint64_t Coordinator::give_order(const Order& order, double now, SquadWorld
     event.subject = order.addressee;
     if (order.has_position)
         event.at(order.position);
-    event.set("id", static_cast<double>(first)).set("standing", 1.0);
+    event.set("id", static_cast<double>(first)).set("standing", 1.0).set("news", static_cast<double>(news));
     event.set("plan", std::string_view(order.plan)).set("step", std::string_view(order.step));
     kernel_->publish(std::move(event));
     return first;

@@ -347,6 +347,8 @@ void truth_tests()
     check(!stage.bus.query(stage.world, request.what).available, "comms: the question about it says so before");
     request.what.set("flanking", 1.0);
     check(stage.bus.query(stage.world, request.what).available, "comms: a true claim makes the line available");
+    // The sign he gave instead counts as said, so he waits until he may say it again.
+    stage.run(30);
     stage.bus.say(stage.world, request, stage.now);
     stage.run(5);
     check(stage.world.played.size() == 1, "comms: the line is played when its claim is true");
@@ -853,6 +855,124 @@ void death_cut_tests()
     check(off.world.stopped.empty(), "comms: the data can let the dead finish");
 }
 
+// What a fight does to the bus: the same order again and again, and other modules that mean the same.
+void repeat_tests()
+{
+    const auto hear = [](Stage& stage, const char* kind, double news) {
+        Event event;
+        event.kind = kind;
+        event.source = kLeader;
+        event.squad = kSquad;
+        if (news >= 0)
+            event.set("news", news);
+        stage.bus.hear(stage.world, event, stage.now);
+    };
+    {
+        Stage stage;
+        hear(stage, "order.hold", 2);
+        stage.run(8);
+        const std::size_t shown = stage.world.played.size() + stage.all("comm.gesture").size();
+        const std::size_t obeyed = stage.all("comm.obey").size();
+        for (int i = 0; i < 14; ++i)
+        {
+            hear(stage, "order.hold", 0);
+            stage.run(8);
+        }
+        check(shown > 0 && stage.world.played.size() + stage.all("comm.gesture").size() == shown,
+              "comms: an order that goes on is said and shown once in 2 minutes");
+        check(stage.all("comm.obey").size() == obeyed * 15, "comms: and still reaches everybody each time");
+    }
+    {
+        Stage stage;
+        for (int i = 0; i < 60; ++i)
+        {
+            hear(stage, "order.hold", 2);
+            stage.run(2);
+        }
+        const double pause = stage.bus.type("order.hold")->squad_seconds;
+        check(static_cast<double>(stage.world.played.size()) <= 120 / pause + 1,
+              "comms: a new order of the same kind waits for the pause of its kind");
+    }
+    // 2 kinds that mean the same.
+    Catalog lines;
+    lines.voices = {"only"};
+    for (int i = 0; i < 6; ++i)
+        lines.takes.push_back(take_of(("fire " + std::to_string(i)).c_str(), ("fire " + std::to_string(i)).c_str(), 0,
+                                      i < 3 ? "order.suppress" : "status.fire_gap"));
+    {
+        Stage stage;
+        stage.bus.director.clear();
+        stage.bus.director.configure(lines);
+        hear(stage, "order.suppress", 1);
+        stage.run(10);
+        const std::size_t signs = stage.all("comm.gesture").size();
+        hear(stage, "squad.fire_gap", -1);
+        stage.run(10);
+        check(stage.world.played.size() == 1 && stage.all("comm.gesture").size() == signs,
+              "comms: 2 kinds of 1 topic hold each other back, also as signs");
+    }
+    // The same words.
+    {
+        Stage stage;
+        BusSettings rows = stage.bus.settings();
+        for (auto& [kind, row] : rows.types)
+            row.own_seconds = row.squad_seconds = row.all_seconds = 0;
+        stage.bus.configure(rows);
+        Catalog one = lines;
+        one.takes.resize(1);
+        stage.bus.director.clear();
+        stage.bus.director.configure(one);
+        for (int i = 0; i < 5; ++i)
+        {
+            hear(stage, "order.suppress", 1);
+            stage.run(5);
+        }
+        check(stage.world.played.size() == 1, "comms: a squad does not say the same words twice within line_seconds");
+        stage.run(rows.line_seconds);
+        hear(stage, "order.suppress", 1);
+        stage.run(5);
+        check(stage.world.played.size() == 2, "comms: after that they may be said again");
+    }
+    // Signs without any line.
+    {
+        LegibilitySettings settings;
+        settings.repeat_seconds = 20;
+        settings.squad_repeat_seconds = 10;
+        Legibility legibility;
+        legibility.configure(settings);
+        Intent intent;
+        intent.who = kLeader;
+        intent.squad = kSquad;
+        intent.gesture = "sign";
+        const bool first = !legibility.choose(intent, 1).gesture.empty();
+        const bool again = !legibility.choose(intent, 15).gesture.empty();
+        intent.who = kSecond;
+        const bool mate = !legibility.choose(intent, 15).gesture.empty();
+        intent.who = kLeader;
+        check(first && !again && mate, "comms: the same sign waits longer for the same man than for his squad");
+        intent.stealth = true;
+        check(legibility.choose(intent, 16).gesture.empty(), "comms: also when the squad is hiding");
+        intent.urgent = true;
+        check(!legibility.choose(intent, 16).gesture.empty(), "comms: a warning is always shown");
+    }
+    // All the kinds that say it add their lines.
+    Director director;
+    director.configure(lines);
+    Kernel kernel;
+    Random& random = kernel.stream("test");
+    director.cast(kLeader, kSquad, true, random);
+    std::set<std::string> said;
+    for (int i = 0; i < 6; ++i)
+        said.insert(director.pick(kLeader, kSquad, {"order.suppress", "status.fire_gap"}, Event{}, nullptr, random)
+                        .take->line);
+    check(said.size() == 6, "comms: the lines of every kind that fits are used before 1 comes back");
+    director.set_used(kSquad, {});
+    const Choice fresh = director.pick(kLeader, kSquad, {"order.suppress", "status.fire_gap"}, Event{}, nullptr, random,
+                                       [](const Take& take) { return take.line != "fire 4"; });
+    check(fresh.take && fresh.take->line == "fire 4" && fresh.result == CommResult::generic,
+          "comms: words another squad has just said come last");
+}
+
 void legibility_tests()
 {
     LegibilitySettings settings;
@@ -1231,6 +1351,7 @@ const npci_tests::Suite suite("comms", [] {
     reload_tests();
     death_cut_tests();
     legibility_tests();
+    repeat_tests();
     radio_cut_tests();
     script_tests();
     voice_bank_tests();

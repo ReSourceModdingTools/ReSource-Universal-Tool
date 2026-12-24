@@ -23,9 +23,11 @@ struct CommType
     std::string kind;
     double priority = 0;          // the higher goes first on a net
     double expires = 0;           // seconds it may wait for its turn, 0: for ever
+    std::string topic;            // kinds that mean the same share 1, so 1 of them holds the others back
     double own_seconds = 0;       // the same soldier does not say it again for so long
     double squad_seconds = 0;     // nor anybody of his squad
     double all_seconds = 0;       // nor anybody at all
+    double line_seconds = -1;     // the squad does not repeat the same words for so long, below 0: as in timing
     NumberPair reaction;          // seconds from hearing it to acting on it
     double salience = 0;          // how much a player gains from knowing it, 0 to 1
     bool net = true;              // goes over the squad's net, so a tap can pass it on
@@ -69,6 +71,7 @@ struct BusSettings
     bool mechanical_speaks = false; // whether machines have a human voice
     double heard_share = 1;    // the share of a line after which it is understood
     bool death_cuts = true;    // whoever dies stops speaking at once
+    double line_seconds = 0;   // the squad does not repeat the same words for so long
     double silent_seconds = 0; // how long a message takes that makes no sound
     double gesture_seconds = 0;
     NumberPair gap;            // silence on a net between 2 messages
@@ -186,7 +189,9 @@ class Bus
 
     static std::uint64_t net_of(const Message& message);
     std::vector<std::string> line_kinds(const Event& what, const CommType& row) const;
-    bool said_recently(const CommType& row, const Event& what, double now) const;
+    bool said_recently(const CommType& row, const Event& what, std::string_view kind, double now) const;
+    bool line_recent(const Take& take, std::uint64_t key, double seconds, double now) const;
+    void mark(const Event& what, std::string_view kind, double now);
     void begin(BusWorld& world, Message message, double now);
     void arrive(BusWorld& world, const Message& message, double now);
     void lose(const Message& message, const char* reason);
@@ -200,8 +205,9 @@ class Bus
     std::unordered_map<Handle, double> busy_;
     std::map<Handle, double> sounds_; // who can be heard now, and until when
     std::unordered_map<std::uint64_t, double> nets_; // when a net is free again
-    // Last time by kind: of a soldier, of a squad, of anybody (key 0).
+    // Last time by topic: of a soldier, of a squad, of anybody (key 0).
     std::map<std::pair<std::string, std::uint64_t>, double> said_;
+    std::map<std::pair<std::string, std::uint64_t>, double> lines_; // the same by the words of a line
     CommId next_ = 1;
 };
 } // namespace npci

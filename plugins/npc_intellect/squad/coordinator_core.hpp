@@ -327,6 +327,7 @@ class Coordinator
         Answer answer = Answer::on_the_way;
         double arrived = -1; // when he was at the spot
         bool stays = false;  // he acts from where he is
+        bool news = true;    // somebody else tells him, and it is not what he does already
     };
     struct Man
     {
@@ -400,6 +401,7 @@ class Coordinator
         int backup = 0;
         double base_lost_since = -1, pinned_since = -1, contact_lost_since = -1, quiet_since = -1;
         double last_hurt = -kAnyNumber;
+        double last_gap = -kAnyNumber;  // last moment the squad could not keep its fire up
         double last_down = -kAnyNumber; // last moment of fire that keeps heads down
         double closing = 0;             // units a second, above 0 the enemy comes nearer
         double nearest = -1;
@@ -474,6 +476,8 @@ class Coordinator
     // `wait` is how much later than the others he starts. Returns the id of the order.
     std::uint64_t hand_order(Group& group, Unit& unit, Handle who, Man& him, Order order, const PlaceFound* place,
                              bool must, double wait, double now);
+    // Whether an order asks for what the last one already does.
+    bool goes_on(const Heard& last, const Order& next, double now) const;
     static const Heard* current(const Man& him);
     static Heard* current(Man& him);
     void look_ahead(const Group& group, Unit& unit, SquadWorld& world, double now);

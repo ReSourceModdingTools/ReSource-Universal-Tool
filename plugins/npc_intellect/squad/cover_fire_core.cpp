@@ -370,7 +370,6 @@ void FireSchedule::update(const CoverFireSettings& set, const std::vector<Shoote
     // When the men cannot fire without a break, the breaks are spread evenly and not left to 1 long one.
     const double pause = std::max(0.0, (cycle / count - burst_sum) / count);
 
-    keeps_ = how.silence <= 0 || pause <= how.silence;
     while (covered_ < now + set.plan_ahead)
     {
         // The man who has rested longest is next, with a little chance so nobody can count the rhythm.
@@ -400,12 +399,20 @@ void FireSchedule::update(const CoverFireSettings& set, const std::vector<Shoote
         made.target = next->target;
         made.aim = next->aim;
         made.has_aim = next->has_aim;
-        // A gap that is still to come counts; 1 that is over is what silent() tells.
-        if (how.silence > 0 && made.begin - std::max(covered_, now) > how.silence)
-            keeps_ = false;
         covered_ = std::max(covered_, made.end);
         ready_[next->who] = made.end + next->rest * how.rest_share;
         bursts_.push_back(made);
+    }
+
+    // A gap counts from when it is planned until it is over, not only in the look that planned it. 1 that is over is
+    // what silent() tells.
+    keeps_ = how.silence <= 0 || pause <= how.silence;
+    double fired_until = last_end_;
+    for (const Burst& burst : bursts_)
+    {
+        if (how.silence > 0 && burst.begin > now && burst.begin - fired_until > how.silence)
+            keeps_ = false;
+        fired_until = std::max(fired_until, burst.end);
     }
 }
 

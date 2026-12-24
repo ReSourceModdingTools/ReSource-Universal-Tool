@@ -658,6 +658,49 @@ void fire_tests()
           "bursts overlap by the share the settings allow");
 }
 
+void repeat_tests()
+{
+    // Men who hold and shoot get the same orders every few seconds.
+    bool once = true, repeats = false;
+    for (int men = 1; men <= 6; ++men)
+    {
+        Scene scene(men);
+        scene.fight();
+        scene.run(120);
+        std::map<std::string, int> all, news;
+        for (const Event& event : scene.events)
+            if (kind_matches(event.kind, "order.") && event.number("insists", 0) <= 0)
+            {
+                ++all[event.kind];
+                news[event.kind] += event.number("news", 1) > 0 ? 1 : 0;
+            }
+        for (const auto& [kind, count] : all)
+        {
+            repeats = repeats || count > 10;
+            once = once && news[kind] <= (men == 1 ? 0 : 3);
+        }
+    }
+    check(repeats && once, "an order that repeats what the men do already is marked as no news");
+
+    // 1 man of a pair keeps dropping out, so the same gap opens again and again.
+    Scene scene(2);
+    scene.fight();
+    for (EnemyPicture& enemy : scene.picture.enemies)
+        enemy.visible = true;
+    std::string error;
+    scene.core.force_fire(scene.squad, "sustain", scene.now, error);
+    for (int i = 0; i < 60; ++i)
+    {
+        for (MemberPicture& man : scene.picture.members)
+            man.reloading = i % 2 == 1;
+        scene.run(1);
+    }
+    int gaps = 0;
+    for (const Event& event : scene.events)
+        gaps += event.kind == "squad.fire_gap" ? 1 : 0;
+    check(gaps == 1, "a gap that opens and closes is told once");
+}
+
 void places_tests()
 {
     check(is_near(yaw_between({0, 0, 0}, {0, 10, 0}), 90, 1e-6), "a direction is measured in degrees");
@@ -1500,6 +1543,7 @@ const npci_tests::Suite suite("squad", [] {
     reservation_tests();
     token_tests();
     fire_tests();
+    repeat_tests();
     places_tests();
     coordinator_tests();
     share_tests();

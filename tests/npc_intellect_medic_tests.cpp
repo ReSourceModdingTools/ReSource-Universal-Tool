@@ -35,6 +35,8 @@ struct Played
     double until;
     double yaw;
     bool hold_death;
+    double repeats;
+    Vec3 at;
 };
 
 struct FakeWorld final : MedicWorld
@@ -42,6 +44,7 @@ struct FakeWorld final : MedicWorld
     std::map<Handle, Man> men;
     std::vector<BodyLook> dead;
     std::map<std::string, ClipLook> clips;
+    std::map<std::string, std::pair<Vec3, double>> starts; // where the body begins in a clip, and its turn
     PlaceLook spot;
     bool has_spot = false, way_clear = true;
     std::set<Handle> given_up; // no longer in a squad
@@ -117,10 +120,19 @@ struct FakeWorld final : MedicWorld
     {
         walks.erase(who);
     }
-    bool play(const std::vector<PartPlay>& parts, const Vec3&, double yaw, std::string&) override
+    bool play(const std::vector<PartPlay>& parts, const Vec3& at, double yaw, std::string&) override
     {
         for (const PartPlay& part : parts)
-            played.push_back({part.who, part.clip, part.until, yaw, part.hold_death});
+            played.push_back({part.who, part.clip, part.until, yaw, part.hold_death, part.repeats, at});
+        return true;
+    }
+    bool begins(Handle, const std::string& clip, Vec3& offset, double& turn) override
+    {
+        const auto known = starts.find(clip);
+        if (known == starts.end())
+            return false;
+        offset = known->second.first;
+        turn = known->second.second;
         return true;
     }
     void stop(Handle) override
@@ -262,10 +274,10 @@ void tend_tests()
           "only who can treat comes, though he is farther");
     check(stage.core.act_of(kPatient) == "tend", "the act takes over from the pose");
     const auto walk = stage.world.walks.find(kMedic);
-    check(walk != stage.world.walks.end() && std::fabs(walk->second.x - 40) < 1, "he goes to the near side of him");
+    check(walk != stage.world.walks.end() && std::fabs(walk->second.x - 30) < 1, "he goes to the near side of him");
     check(stage.world.owned[kMedic] == 0, "his planner still has him while he walks");
 
-    stage.world.men[kMedic].look.place = {45, 0, 0};
+    stage.world.men[kMedic].look.place = {38, 0, 0};
     stage.run(0.5);
     check(stage.world.owned[kMedic] > stage.now && stage.world.last(kMedic)->clip == "kneel", "then he kneels");
     const auto kneels = [&] {
@@ -273,10 +285,10 @@ void tend_tests()
                              [](const Played& one) { return one.clip == "kneel"; });
     };
     stage.run(2.5);
-    check(kneels() == 2, "a short clip goes on for as long as the stage lasts");
+    check(kneels() == 1 && stage.world.last(kMedic)->repeats > 1, "a short clip repeats for as long as the stage lasts");
     check(!stage.core.busy(kMedic) && stage.world.owned[kMedic] == 0, "he is given back");
     stage.run(8);
-    check(kneels() == 2 && stage.core.act_of(kPatient) == "pose", "a man who was tended is not tended again");
+    check(kneels() == 1 && stage.core.act_of(kPatient) == "pose", "a man who was tended is not tended again");
 }
 
 void given_up_tests()
@@ -346,6 +358,28 @@ void waits_tests()
     stage.run(8);
     check(stage.world.healed.count(kPatient) == 1 && stage.world.healed[kPatient] == 1,
           "it begins soon after that and gives the man his health back");
+}
+
+// The start of a clip may lie far from the place it is played around.
+void stands_tests()
+{
+    Stage stage(R"("acts": [
+ {"id": "treat", "of": "soldier", "when": {"health": [0, 0.5]}, "rank": 5, "again_s": 60, "parts": [],
+  "stages": [{"id": "work", "root": "subject", "seconds": [3, 3],
+    "clips": [{"part": "subject", "clips": ["pain"]}]}]}])");
+    stage.world.add_clip("pain", 1);
+    stage.world.starts["pain"] = {{0, 100, 0}, 90};
+    stage.world.add(kPatient, 200, 2);
+    stage.world.men[kPatient].facts["health"] = 0.3;
+    stage.run(0.3);
+    const Played* const one = stage.world.last(kPatient);
+    check(one != nullptr, "the clip plays");
+    if (!one)
+        return;
+    const double angle = one->yaw / 57.295779513;
+    check(std::fabs(one->at.x - 100 * std::sin(angle) - 200) < 0.1 &&
+              std::fabs(one->at.y + 100 * std::cos(angle)) < 0.1 && std::fabs(one->yaw + 90) < 0.1,
+          "it begins where he stands and the way he faces");
 }
 
 std::string fall(const std::string& extra)
@@ -503,6 +537,7 @@ const npci_tests::Suite suite("medic", [] {
     given_up_tests();
     broken_tests();
     waits_tests();
+    stands_tests();
     deadly_tests();
     drag_tests();
     body_tests();

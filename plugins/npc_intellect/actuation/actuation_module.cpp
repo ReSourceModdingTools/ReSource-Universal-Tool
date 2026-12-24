@@ -125,6 +125,7 @@ class ActuationModule final : public Module, public EngineHands
     bool pose(Handle npc, const ModelClip* clip, bool moving) override;
     bool play_clip(Handle npc, const ModelClip& clip, const double* yaw) override;
     bool place_clip(Handle npc, const ModelClip& clip, const Vec3& at, double yaw) override;
+    bool clip_begins(Handle npc, const std::string& name, Vec3& offset, double& turn) const override;
     bool play_at(void* npc, int number, const Vec3& at, const Vec3& angles);
     bool stop_clip(Handle npc) override;
     bool clip_facts(Handle who, std::vector<ClipFacts>& out) const override;
@@ -1557,6 +1558,21 @@ bool ActuationModule::place_clip(Handle who, const ModelClip& clip, const Vec3& 
 {
     void* const npc = npc_of(who);
     return npc && play_at(npc, number_of(npc, clip.name), at, {0, static_cast<float>(yaw), 0});
+}
+
+bool ActuationModule::clip_begins(Handle who, const std::string& name, Vec3& offset, double& turn) const
+{
+    void* const npc = npc_of(who);
+    const int number = npc && clip_start_ ? number_of(npc, name) : -1;
+    if (number < 0)
+        return false;
+    const Vec3 middle;
+    Vec3 ahead;
+    Placement begins;
+    clip_start_(npc, number, &middle, &ahead, &begins);
+    offset = {begins.row[0][3], begins.row[1][3], begins.row[2][3]};
+    turn = std::atan2(begins.row[1][0], begins.row[0][0]) * 57.29577951308232;
+    return true;
 }
 
 bool ActuationModule::play_at(void* npc, int number, const Vec3& at, const Vec3& angles)

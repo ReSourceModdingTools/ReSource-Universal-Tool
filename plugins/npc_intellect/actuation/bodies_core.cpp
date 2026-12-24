@@ -146,6 +146,8 @@ void ActuationCore::hold_clip(Handle npc, SoldierHands& row, std::string name, c
 {
     row.clip = std::move(name);
     row.clip_until = now_ + end.seconds;
+    row.clip_repeats = 0;
+    row.clip_steady = false;
     row.clip_rule = rule;
     row.reacts_until = 0;
     row.clip_cut = end.cut;
@@ -204,7 +206,10 @@ bool ActuationCore::start_clip(const ClipPart& part, const Vec3* at, const doubl
         error = "he cannot be interrupted now";
         return false;
     }
-    hold_clip(npc, row ? *row : guests_[npc], part.sequence, end, calm ? ClipRule::suspicion : ClipRule::time);
+    SoldierHands& held = row ? *row : guests_[npc];
+    hold_clip(npc, held, part.sequence, end, calm && !part.steady ? ClipRule::suspicion : ClipRule::time);
+    held.clip_repeats = part.repeats_s > end.seconds ? now_ + part.repeats_s : 0;
+    held.clip_steady = part.steady;
     tell("actuation.clip", npc, part.sequence);
     return true;
 }
@@ -223,6 +228,32 @@ bool ActuationCore::play_sequence(Handle npc, std::string_view sequence, const d
 bool ActuationCore::play_scene(const std::vector<ClipPart>& parts, const Vec3& at, double yaw, std::string& error)
 {
     return play_parts(parts, at, yaw, true, error);
+}
+
+bool ActuationCore::clip_begins(Handle npc, const std::string& sequence, Vec3& offset, double& turn) const
+{
+    return !hands_.is_body(npc) && hands_.clip_begins(npc, sequence, offset, turn);
+}
+
+// Without a gap: where a clip only ends and is asked for again, the game stands him up in between.
+bool ActuationCore::repeat_clip(Handle npc, SoldierHands& row, double now)
+{
+    if (row.dies || now + tick_ >= row.clip_repeats)
+        return false;
+    BodyFacts facts;
+    ClipEnd end;
+    std::string error;
+    ModelClip clip;
+    clip.name = row.clip;
+    if (!hands_.body(npc, facts) || !facts.alive || !clip_end(npc, {npc, row.clip}, end, error))
+        return false;
+    const double yaw = std::atan2(facts.aim.y, facts.aim.x) * kDegrees;
+    if (!hands_.play_clip(npc, clip, &yaw))
+        return false;
+    const double left = row.clip_repeats - now;
+    row.clip_cut = row.clip_cut || left < end.seconds;
+    row.clip_until = now + std::min(end.seconds, left);
+    return true;
 }
 
 bool ActuationCore::play_parts(const std::vector<ClipPart>& parts, const Vec3& at, double yaw, bool hold_death,

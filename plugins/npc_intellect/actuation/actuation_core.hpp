@@ -119,6 +119,11 @@ class EngineHands
     {
         return false;
     }
+    // Where he begins in it, seen from the place it is played around, and how far he is turned there.
+    virtual bool clip_begins(Handle, const std::string&, Vec3&, double&) const
+    {
+        return false;
+    }
     virtual bool stop_clip(Handle npc) = 0;
     virtual bool clip_runs(Handle npc) const = 0;
     // The clip his own model has for a hand signal, picked by the game: for his stance, his weapon and by the weights
@@ -324,6 +329,8 @@ struct SoldierHands
     bool pose_moves = false;
     std::string clip; // the use it was started for, or its own name
     double clip_until = 0;
+    double clip_repeats = 0; // until then it begins again whenever it is over
+    bool clip_steady = false; // no hand signal takes its place
     ClipRule clip_rule = ClipRule::suspicion;
     double reacts_until = 0; // to a hit: the clip is his until then
     bool clip_cut = false; // it goes on after clip_until, so it is ended in the tick before
@@ -497,6 +504,7 @@ class ActuationCore final : public Actuation, public ClipHands
     bool play_layer(Handle npc, const std::string& sequence, double weight, double seconds, double fade) override;
     bool stop_layer(Handle npc, const std::string& sequence, double fade) override;
     bool play_clip(const ClipPart& part, const double* yaw, bool hold_death, std::string& error) override;
+    bool clip_begins(Handle npc, const std::string& sequence, Vec3& offset, double& turn) const override;
     bool play_parts(const std::vector<ClipPart>& parts, const Vec3& at, double yaw, bool hold_death,
                     std::string& error) override;
     // The scripts kept a hit from killing him.
@@ -583,6 +591,7 @@ class ActuationCore final : public Actuation, public ClipHands
     double until_next(Handle who, std::string_view sequence, double seconds) const;
     bool clip_end(Handle who, const ClipPart& part, ClipEnd& out, std::string& error) const;
     bool survive(Handle npc, ClipEnd& end, std::string& error);
+    bool repeat_clip(Handle npc, SoldierHands& row, double now);
     bool start_clip(const ClipPart& part, const Vec3* at, const double* yaw, bool hold_death, std::string& error);
     void hold_clip(Handle npc, SoldierHands& row, std::string name, const ClipEnd& end, ClipRule rule);
     void release_kill(Handle npc, SoldierHands& row);

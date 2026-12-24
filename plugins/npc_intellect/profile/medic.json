@@ -9,9 +9,9 @@
  "glue": {
   "look_s": 0.25,
   "retry_s": 4,
-  "arrived": 24,
-  "walk_order": "advance",
-  "walk_priority": 40
+  "arrived": 48,
+  "walk_order": "go_to",
+  "walk_priority": 70
  },
  // A clip that would end the life of whoever plays it is cut before that. "hold_death" shows it whole and he lives,
  // "dies" shows it whole and he does not.
@@ -232,17 +232,17 @@
     {"id": "reach_cover", "timeout_s": 10, "go": [{"part": "subject", "to": "place", "apart": 0}]},
     {"id": "wait", "root": "subject", "seconds": [3, 8], "clips": [
      {"part": "subject", "clips": ["CQB_pained_idle"]}]}]},
-  // The medic sees to a man who can still stand.
-  {"id": "hurt_treated", "of": "soldier", "when": {"mechanical": [0, 0], "health": [0, 0.5], "enemy": [0, 0]},
+  // The medic sees to a man who can still stand, also in a fight, as long as nobody hits one of the 2.
+  {"id": "hurt_treated", "of": "soldier", "when": {"mechanical": [0, 0], "health": [0, 0.5], "hit_s": [3]},
    "rank": 45, "again_s": 60,
-   "parts": [{"id": "medic", "from": "mate", "ability": "treat", "within": 800, "when": {"enemy": [0, 0]}}],
+   "parts": [{"id": "medic", "from": "mate", "ability": "treat", "within": 800, "when": {"hit_s": [3]}}],
    "stages": [
-    {"id": "come", "root": "subject", "timeout_s": 10, "go": [{"part": "medic", "to": "subject", "apart": 40}],
+    {"id": "come", "root": "subject", "timeout_s": 15, "go": [{"part": "medic", "to": "subject", "apart": 40}],
      "clips": [{"part": "subject", "clips": ["CQB_pained_idle"]}]},
     {"id": "work", "root": "lead", "seconds": [5, 9], "clips": [
      {"part": "medic", "clips": ["pt_loot_corpse_skit_A_idle"]}],
      "effects": [{"do": "heal", "health": 1}, {"do": "publish", "what": "medic.tended"}]}],
-   "stop_when": {"enemy": [1]}},
+   "stop_when": {"hit_s": [0, 1]}},
 
   // Somebody finds a body, by where it lies for him.
   {"id": "found_level", "of": "body", "when": {"mark.seen": [0, 0]}, "rank": 50, "again_s": 5,

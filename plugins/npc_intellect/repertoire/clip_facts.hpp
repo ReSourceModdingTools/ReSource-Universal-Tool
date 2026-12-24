@@ -43,6 +43,8 @@ struct ClipPart
     std::string sequence;
     double until_s = 0; // 0: to its end, which is 1 pass of a loop
     bool holds = false; // a loop goes on until clear_clip or the next clip instead
+    double repeats_s = 0; // a clip that ends earlier begins again where he is, for so many seconds in all
+    bool steady = false; // part of an act with others: no hand signal and no suspicion ends it
 };
 
 // Service "clips".
@@ -67,6 +69,9 @@ class ClipHands
     virtual bool stop_layer(Handle npc, const std::string& sequence, double fade) = 0;
     // `yaw` may be null: he keeps his own. `hold_death`: an event of the clip that would kill him does nothing.
     virtual bool play_clip(const ClipPart& part, const double* yaw, bool hold_death, std::string& error) = 0;
+    // Where his body begins in the clip, seen from the place the clip is played around, and how far it is turned
+    // there. False when nobody can say, as for a body.
+    virtual bool clip_begins(Handle npc, const std::string& sequence, Vec3& offset, double& turn) const = 0;
     // All parts start in the same tick around `at`.
     virtual bool play_parts(const std::vector<ClipPart>& parts, const Vec3& at, double yaw, bool hold_death,
                             std::string& error) = 0;

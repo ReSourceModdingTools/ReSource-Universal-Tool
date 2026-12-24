@@ -530,9 +530,12 @@ bool MedicCore::enter(Running& run, std::size_t index, double now)
         double yaw = 0;
         if (!where(run, go.part, from, yaw) || (!go.to_place && !where(run, kSubject, to, yaw)))
             return false;
-        // On his own side of whoever he goes to.
-        to = to + normalized(from - to) * static_cast<float>(std::min<double>(go.apart, distance(from, to)));
-        if (static_cast<double>(distance_2d(from, to)) > settings_.arrived && !world_.walk(who, to, stage.timeout))
+        if (static_cast<double>(distance_2d(from, to)) <= near_enough(go))
+            continue;
+        // On his own side of whoever he goes to, and so that he is near enough even where a walk ends early.
+        const double short_of = std::max(0.0, near_enough(go) - settings_.arrived);
+        to = to + normalized(from - to) * static_cast<float>(short_of);
+        if (!world_.walk(who, to, stage.timeout))
         {
             failed_[run.act->id] = "the " + go.part + " cannot get there";
             return false;
@@ -564,6 +567,8 @@ bool MedicCore::play(Running& run, const MedicStageRow& stage, double now)
     Vec3 subject = run.root;
     where(run, kSubject, subject, yaw);
     Vec3 root = run.root;
+    // Whose place it is. The clip may begin far from what it is played around, he does not jump there.
+    std::string stands = run.rooted ? std::string() : std::string(kSubject);
     switch (stage.root)
     {
     case StageRoot::act:
@@ -571,17 +576,20 @@ bool MedicCore::play(Running& run, const MedicStageRow& stage, double now)
     case StageRoot::subject:
         root = subject;
         run.yaw = yaw;
+        stands = kSubject;
         break;
     case StageRoot::lead:
         for (const PartRow& part : run.act->parts)
             if (where(run, part.id, root, yaw))
             {
                 run.yaw = distance_2d(root, subject) > 0 ? yaw_of(subject - root) : yaw;
+                stands = part.id;
                 break;
             }
         break;
     case StageRoot::place:
         root = run.place.position;
+        stands.clear();
         if (run.place.has_yaw)
             run.yaw = run.place.yaw;
         break;
@@ -602,6 +610,7 @@ bool MedicCore::play(Running& run, const MedicStageRow& stage, double now)
         }
     }
     run.root = root;
+    stand_on(run, stands, stage.drag == StageDrag::none);
 
     // Everybody stops together: at the first cut, else when the longest clip or the wanted time is over.
     double length = 0, cut = kNever, turn = 0;
@@ -626,9 +635,11 @@ bool MedicCore::play(Running& run, const MedicStageRow& stage, double now)
     for (auto& [part, playing] : run.playing)
     {
         const double until = std::min(playing.until, length);
-        parts.push_back({run.cast.at(part), playing.clip, until, playing.row->hold_death});
-        const bool lasts = stage.high > 0 || !stage.go.empty();
-        playing.again = lasts && !playing.look.loops && until < length ? now + until : 0;
+        const bool repeats = (stage.high > 0 || !stage.go.empty()) && !playing.look.loops && until < length;
+        const bool body = part == kSubject && run.kind == SubjectKind::body;
+        parts.push_back(
+            {run.cast.at(part), playing.clip, until, playing.row->hold_death, repeats && !body ? length : 0});
+        playing.again = repeats && body ? now + until : 0;
         ++shown_[clip_key(run.act->id, stage.id, part, playing.clip)];
     }
     std::string error;
@@ -640,7 +651,23 @@ bool MedicCore::play(Running& run, const MedicStageRow& stage, double now)
     return false;
 }
 
-// A short clip in a stage that lasts longer starts again.
+// Moves what the clips are played around so that this one begins where he is. `turns`: and the way he faces.
+void MedicCore::stand_on(Running& run, const std::string& part, bool turns)
+{
+    const auto playing = run.playing.find(part);
+    run.rooted = run.rooted || !run.playing.empty();
+    Vec3 offset;
+    double turn = 0;
+    if (playing == run.playing.end() || !world_.begins(run.cast.at(part), playing->second.clip, offset, turn))
+        return;
+    if (turns)
+        run.yaw -= turn;
+    const double angle = run.yaw / kDegrees, c = std::cos(angle), s = std::sin(angle);
+    run.root.x -= static_cast<float>(offset.x * c - offset.y * s);
+    run.root.y -= static_cast<float>(offset.x * s + offset.y * c);
+}
+
+// A body does not begin a short clip again by itself.
 void MedicCore::replay(Running& run, double now)
 {
     for (auto& [part, playing] : run.playing)
@@ -687,7 +714,7 @@ bool MedicCore::arrived(const Running& run, const MedicStageRow& stage)
         Vec3 at, to = run.place.position;
         double yaw = 0;
         return where(run, go.part, at, yaw) && (go.to_place || where(run, kSubject, to, yaw)) &&
-               static_cast<double>(distance_2d(at, to)) <= go.apart + settings_.arrived;
+               static_cast<double>(distance_2d(at, to)) <= near_enough(go);
     });
 }
 

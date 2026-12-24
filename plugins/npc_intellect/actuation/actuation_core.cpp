@@ -848,7 +848,7 @@ void ActuationCore::step_clip(Handle npc, SoldierHands& row, double now)
         startled = hands_.endangered(npc);
     else if (row.clip_rule == ClipRule::suspicion)
         startled = !hands_.relaxed(npc) || hands_.threatened(npc);
-    if (!ends && !startled)
+    if ((!ends && !startled) || (!startled && repeat_clip(npc, row, now)))
         return;
     if (row.dies)
     {
@@ -1449,6 +1449,8 @@ ActuationCore::Shown ActuationCore::show_gesture(Handle npc, std::string_view ac
         return no(Shown::not_now, "he is moving");
     if (std::string reason = taken_by(npc, *row, facts); !reason.empty())
         return no(Shown::not_now, std::move(reason));
+    if (!row->clip.empty() && row->clip_steady)
+        return no(Shown::not_now, "he has a part in an act");
     if (hands_.endangered(npc))
         return no(Shown::not_now, "he is in danger");
     if (!hands_.play_clip(npc, clip, nullptr))

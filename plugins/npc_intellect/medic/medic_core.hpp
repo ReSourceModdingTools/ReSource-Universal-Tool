@@ -214,6 +214,7 @@ struct PartPlay
     std::string clip;
     double until = 0; // seconds into the clip
     bool hold_death = false;
+    double repeats = 0; // seconds in all, when the clip begins again until then
 };
 
 class MedicWorld
@@ -235,6 +236,8 @@ class MedicWorld
     virtual void stop_walk(Handle who) = 0;
     // Everybody at once, from 1 origin.
     virtual bool play(const std::vector<PartPlay>& parts, const Vec3& at, double yaw, std::string& error) = 0;
+    // Where he begins in the clip, seen from the place it is played around, and how far he is turned there.
+    virtual bool begins(Handle who, const std::string& clip, Vec3& offset, double& turn) = 0;
     virtual void stop(Handle who) = 0;
     // The planner leaves him alone until then, 0 gives him back.
     virtual void own(Handle who, double until) = 0;
@@ -305,7 +308,7 @@ class MedicCore final : public Medic
         std::string clip;
         ClipLook look;
         double until = 0; // seconds into the clip
-        double again = 0; // game time the clip is over and has to be started again, 0: never
+        double again = 0; // game time the clip of a body has to be started again, 0: never
     };
     struct Running
     {
@@ -316,6 +319,7 @@ class MedicCore final : public Medic
         std::size_t stage = 0;
         Vec3 root;
         double yaw = 0;
+        bool rooted = false; // a clip was played around it
         PlaceLook place;
         bool has_place = false;
         std::map<std::string, Playing> playing;
@@ -339,9 +343,14 @@ class MedicCore final : public Medic
     bool begin(const MedicActRow& act, const Subject& subject, std::map<std::string, Handle> cast, double now);
     bool enter(Running& run, std::size_t stage, double now);
     bool play(Running& run, const MedicStageRow& stage, double now);
+    void stand_on(Running& run, const std::string& part, bool turns);
     void replay(Running& run, double now);
     bool step(Running& run, double now); // false: it is over
     bool arrived(const Running& run, const MedicStageRow& stage);
+    double near_enough(const GoRow& go) const
+    {
+        return std::max(go.apart, settings_.arrived);
+    }
     void finish_stage(Running& run, const MedicStageRow& stage);
     void release(Running& run);
     bool present(const Running& run);

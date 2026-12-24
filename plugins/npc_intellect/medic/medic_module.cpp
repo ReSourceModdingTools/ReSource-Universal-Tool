@@ -361,7 +361,8 @@ class MedicModule final : public Module, public MedicWorld
             if (remains_ && remains_->is_body(part.who))
                 dead.push_back(&part);
             else
-                (part.hold_death ? held : living).push_back({part.who, part.clip, part.until});
+                (part.hold_death ? held : living)
+                    .push_back({part.who, part.clip, part.until, false, part.repeats, true});
         bool good = (living.empty() && held.empty()) || playing_;
         if (!good)
             error = "the service clips is missing";
@@ -380,6 +381,11 @@ class MedicModule final : public Module, public MedicWorld
             for (const PartPlay& part : parts)
                 stop(part.who);
         return good;
+    }
+
+    bool begins(Handle who, const std::string& clip, Vec3& offset, double& turn) override
+    {
+        return playing_ && !(remains_ && remains_->is_body(who)) && playing_->clip_begins(who, clip, offset, turn);
     }
 
     // A body stays as it lies.

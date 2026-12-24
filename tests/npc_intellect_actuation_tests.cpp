@@ -1945,6 +1945,25 @@ void clip_fade_tests()
           "a clip shorter than its fade plays to its end");
 }
 
+void repeat_clip_tests()
+{
+    BodyScene scene;
+    ClipPart part{kSoldier, "act"};
+    part.repeats_s = 3.5;
+    part.steady = true;
+    std::string error;
+    check(scene.core.play_parts({part}, {}, 0, false, error), "a part that repeats starts");
+    bool gap = false;
+    for (int i = 0; i < 6; ++i)
+    {
+        scene.run(0.5);
+        gap = gap || !scene.hands.clip_plays;
+    }
+    check(!gap && !scene.heard("actuation.clip", "ended"), "it begins again without a gap");
+    scene.run(1);
+    check(!scene.hands.clip_plays, "it ends when its time is over");
+}
+
 void whole_clip_tests()
 {
     {
@@ -2335,6 +2354,7 @@ const npci_tests::Suite suite("actuation", [] {
     captain_tests();
     clip_start_tests();
     clip_fade_tests();
+    repeat_clip_tests();
     whole_clip_tests();
     act_tests();
     wound_tests();

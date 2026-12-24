@@ -1,0 +1,192 @@
+// Tests of the recorder core of the debugger: settings, who gets the blame for a clip, and every kind of finding.
+#include "../plugins/npc_intellect/debugger/debugger_core.hpp"
+#include "../plugins/npc_intellect/kernel/kernel.hpp"
+#include "../plugins/npc_intellect/kernel/trace.hpp"
+#include "npc_intellect_tests.hpp"
+
+#include <algorithm>
+#include <string>
+#include <vector>
+
+using namespace npci;
+using npci_tests::check;
+
+namespace
+{
+constexpr Handle kSoldier = 0x50007;
+
+DebuggerSettings settings()
+{
+    DebuggerSettings out;
+    Problems problems;
+    std::string text;
+    check(read_file(npci_tests::profile_folder() / "debugger.json", text), "debugger.json is there");
+    check(read_debugger_settings(text, out, problems) && problems.empty(), "debugger.json reads without a problem");
+    return out;
+}
+
+DebuggerCore recorder()
+{
+    DebuggerCore core;
+    core.configure(settings());
+    core.index_bits(16);
+    return core;
+}
+
+SeenClip clip(const char* name, int number, double seconds, bool loop = false)
+{
+    SeenClip out;
+    out.name = name;
+    out.number = number;
+    out.seconds = seconds;
+    out.loop = loop;
+    return out;
+}
+
+NpcLook look(const char* shown, double cycle = 0)
+{
+    NpcLook out;
+    out.schedule = "COMBAT_FACE";
+    out.state = "combat";
+    out.health = 100;
+    out.cycle = cycle;
+    out.rate = 1;
+    out.shown = true;
+    out.shown_clip = shown;
+    return out;
+}
+
+bool has(const std::vector<std::string>& lines, const std::string& words)
+{
+    return std::any_of(lines.begin(), lines.end(),
+                       [&](const std::string& line) { return line.find(words) != std::string::npos; });
+}
+
+void run()
+{
+    {
+        DebuggerSettings out;
+        Problems problems;
+        read_debugger_settings("{\"findings\": {\"cut_share\": -1}, \"colour\": 1}", out, problems);
+        check(problems.size() == 2, "a negative share and an unknown key are both named");
+    }
+    {
+        DebuggerCore core = recorder();
+        core.clip(1, kSoldier, clip("run", 1, 1, true), "", "");
+        core.sample(1, kSoldier, look("run"));
+        core.clip(1.1, kSoldier, clip("knockback", 2, 5), "", "e86350");
+        core.sample(1.1, kSoldier, look("run"));
+        core.clip(1.3, kSoldier, clip("idle", 3, 1, true), "member", "");
+        check(has(core.findings(), "clip.cut: knockback by game, ended by idle by member"),
+              "a clip cut short names who started it and who ended it");
+        check(has(core.rows(), "\"callers\":\"e86350\""), "the callers are kept");
+        check(has(core.rows(), "\"npc\":7,"), "an NPC is written as his entity number");
+        check(has(core.transitions(), "knockback;idle;1;1;0.2;0.2;"), "the transition matrix counts the change");
+    }
+    {
+        DebuggerCore core = recorder();
+        core.clip(1, kSoldier, clip("run", 1, 1, true), "", "");
+        core.clip(2, kSoldier, clip("a", 2, 3), "member", "");
+        core.clip(2, kSoldier, clip("b", 3, 3), "", "");
+        check(has(core.findings(), "clip.overruled: a by member"), "2 clips in 1 tick from 2 sides");
+    }
+    {
+        DebuggerCore core = recorder();
+        core.clip(1, kSoldier, clip("run", 1, 1, true), "", "");
+        core.sample(1, kSoldier, look("run"));
+        core.clip(1.05, kSoldier, clip("idle", 2, 1, true), "", "");
+        core.sample(1.05, kSoldier, look("idle"));
+        core.sample(1.1, kSoldier, look("idle"));
+        check(has(core.findings(), "clip.snap: run to idle"), "a change without a clip that fades out is a snap");
+    }
+    {
+        DebuggerCore core = recorder();
+        core.clip(1, kSoldier, clip("run", 1, 1, true), "", "");
+        core.sample(1, kSoldier, look("run"));
+        core.clip(1.05, kSoldier, clip("idle", 2, 1, true), "", "");
+        NpcLook fading = look("idle");
+        fading.shown_blends = {{0, "run", 1, 0.5, 1, 1.05, 0.2}};
+        core.sample(1.05, kSoldier, fading);
+        core.sample(1.15, kSoldier, fading);
+        core.sample(1.25, kSoldier, look("idle"));
+        check(!has(core.findings(), "clip.snap"), "a change that fades is no snap");
+        check(has(core.rows(), "\"k\":\"blend\"") && has(core.rows(), "\"took_s\":0.2"), "how long it faded is written");
+    }
+    {
+        // His clip walks 100 units a second. He goes along with it first, then 3 times as fast.
+        const auto walk = [](double speed) {
+            DebuggerCore core = recorder();
+            core.clip(1, kSoldier, clip("walk", 1, 1, true), "", "");
+            for (int tick = 0; tick < 20; ++tick)
+            {
+                NpcLook now = look("walk");
+                now.at = {static_cast<float>(speed * 0.05 * tick), 0, 0};
+                now.walked_known = true;
+                now.walked = {5, 0, 0};
+                core.sample(1 + 0.05 * tick, kSoldier, now);
+            }
+            return std::count_if(core.rows().begin(), core.rows().end(), [](const std::string& row) {
+                return row.find("place.slides") != std::string::npos;
+            });
+        };
+        check(walk(100) == 0, "a walk at the speed of its clip does not slide");
+        check(walk(300) == 1, "a slide is told once for as long as it lasts");
+    }
+    {
+        DebuggerCore core = recorder();
+        core.clip(1, kSoldier, clip("reload", 1, 3), "", "");
+        core.sample(1, kSoldier, look("reload", 0.1));
+        core.sample(1.5, kSoldier, look("reload", 0.4));
+        core.sample(1.55, kSoldier, look("reload", 0.0));
+        check(has(core.findings(), "clip.restarts: reload"), "a clip that begins again is found");
+    }
+    {
+        DebuggerCore core = recorder();
+        core.clip(1, kSoldier, clip("run", 1, 1, true), "", "");
+        core.sample(1, kSoldier, look("run"));
+        Event hurt;
+        hurt.kind = "soldier.hurt_by";
+        hurt.time = 1.1;
+        hurt.source = kSoldier;
+        hurt.set("part", "left_arm");
+        core.event(hurt, "knowledge");
+        core.sample(1.2, kSoldier, look("run"));
+        core.sample(1.6, kSoldier, look("run"));
+        check(has(core.findings(), "hit.no_reaction: left_arm"), "a hit nobody reacts to is found");
+        check(has(core.report(), "hit.no_reaction: 1"), "the report sums it up");
+    }
+    {
+        // Who is at work is put down for jobs, events and refusals.
+        Kernel kernel;
+        std::vector<std::string> seen;
+        check(!kernel.tracing(), "nobody traces by default");
+        kernel.tracer([&](const Event& event) { seen.push_back(event.kind + " " + std::string(acting())); });
+        {
+            const Acting who("member");
+            Event event;
+            event.kind = "test.event";
+            kernel.publish(event);
+        }
+        check(seen == std::vector<std::string>{"test.event member"}, "an event is traced once, with who published it");
+        check(acting().empty(), "nobody is at work afterwards");
+    }
+    {
+        DebuggerCore core = recorder();
+        Event refused;
+        refused.kind = "trace.refused";
+        refused.time = 1;
+        refused.source = kSoldier;
+        refused.set("topic", "order").set("reason", "he is gone or dead");
+        core.event(refused, "member");
+        core.event(refused, "member");
+        check(core.rows().size() == 1, "the same answer again is not written again");
+        check(has(core.report(), "2x"), "and is counted");
+    }
+    {
+        const std::vector<std::string> rows = model_rows("grunt", {ModelClipRow{clip("run", 1, 1, true)}}, {{1, 2, "turn"}});
+        check(rows.size() == 3 && has(rows, "\"from_node\":1,\"to_node\":2,\"clip\":\"turn\""), "the ways of a model");
+    }
+}
+
+const npci_tests::Suite suite("debugger", run);
+} // namespace

@@ -18,6 +18,8 @@
   "patrol/patrol_module.cpp",
   "debug/debug_core.cpp",
   "debug/debug_module.cpp",
+  "debugger/debugger_core.cpp",
+  "debugger/debugger_module.cpp",
   "kernel/registry.cpp",
   "data/settings_store.cpp",
   "core/engine_properties.cpp",
@@ -147,6 +149,8 @@
    "kernel/process_state.cpp",
    "../../tests/npc_intellect_debug_tests.cpp",
    "debug/debug_core.cpp",
+   "../../tests/npc_intellect_debugger_tests.cpp",
+   "debugger/debugger_core.cpp",
    "../../tests/npc_intellect_registry_tests.cpp",
    "kernel/registry.cpp",
    "data/settings_store.cpp",
@@ -278,7 +282,8 @@
  ],
  "libraries": [
   "kernel32.lib",
-  "advapi32.lib"
+  "advapi32.lib",
+  "shell32.lib"
  ],
  "libraryLists": [],
  "sdkIncludes": [

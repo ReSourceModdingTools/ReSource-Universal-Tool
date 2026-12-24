@@ -69,6 +69,8 @@ bool active();
 // Console and log file of the game. Each line starts with the plugin's name; do not end it with a newline.
 void log(const char* format, ...);
 void warn(const char* format, ...);
+// Also gets the text of every warning. Null for nobody.
+void warnings_to(void (*reader)(const char* text));
 
 // An interface of the SDK or the engine by its version name. Says which one is missing when it is not there.
 void* interface_of(const char* version);

@@ -1,6 +1,7 @@
 // NPC Intellect: loading and unloading. The features are listed in the table below; each has its own file.
 #include "plugin.hpp"
 
+#include <atomic>
 #include <cstdio>
 #include <cstring>
 #include <string>
@@ -109,10 +110,35 @@ void log(const char* format, ...)
     va_end(args);
 }
 
+namespace
+{
+std::atomic<void (*)(const char*)> g_warning_reader{nullptr};
+} // namespace
+
+void warnings_to(void (*reader)(const char* text))
+{
+    g_warning_reader = reader;
+}
+
 void warn(const char* format, ...)
 {
     va_list args;
     va_start(args, format);
+    if (const auto reader = g_warning_reader.load())
+    {
+        va_list again;
+        va_copy(again, args);
+        const int size = std::vsnprintf(nullptr, 0, format, again);
+        va_end(again);
+        if (size > 0)
+        {
+            std::string text(static_cast<std::size_t>(size), ' ');
+            va_copy(again, args);
+            std::vsnprintf(text.data(), text.size() + 1, format, again);
+            va_end(again);
+            reader(text.c_str());
+        }
+    }
     message(2, "sdk(warning)", format, args);
     va_end(args);
 }

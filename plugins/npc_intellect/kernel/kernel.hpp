@@ -110,6 +110,12 @@ class Kernel
     void unwatch(std::string_view pattern);
     bool wanted(std::string_view kind) const;
 
+    // For the debugger: sees every event the moment it is published, before anybody hears it, and the rows modules
+    // trace. Nobody else asks for it. Build a row only when tracing() says that somebody reads it.
+    void tracer(Listener tracer);
+    bool tracing() const;
+    void trace(const Event& row) const;
+
     void clock(Clock clock);
     // `limit` is the think time the engine allows per tick and `used` what its NPCs took in the last tick,
     // both in seconds. Below 0 means the game build does not tell; then every layer still gets 1 step per tick.
@@ -156,6 +162,7 @@ class Kernel
     struct Waiting
     {
         std::string layer;
+        std::string who; // of the plugin put it in the queue, see kernel/trace.hpp
         int priority = 0;
         std::uint64_t order = 0;
         Job job;
@@ -186,6 +193,7 @@ class Kernel
     KernelSettings settings_;
     std::map<std::pair<std::uint64_t, std::string>, Random, std::less<>> streams_;
     std::vector<Listener> listeners_;
+    Listener tracer_;
     std::map<std::string, std::size_t, std::less<>> watched_; // pattern to number of watchers
     std::deque<Event> queue_;
     std::vector<Timed> timed_;

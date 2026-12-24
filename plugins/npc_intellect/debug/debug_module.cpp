@@ -351,11 +351,11 @@ class DebugModule final : public Module, public Debug
     // Debug
     bool on() const override
     {
-        return core_.on();
+        return core_.on() || host_->kernel().tracing();
     }
     bool shows(SquadId squad, Handle soldier) const override
     {
-        return core_.shows(squad, soldier);
+        return core_.shows(squad, soldier) || host_->kernel().tracing();
     }
     void line(const Vec3& from, const Vec3& to, std::uint32_t colour, double seconds) override
     {
@@ -367,6 +367,7 @@ class DebugModule final : public Module, public Debug
     }
     void text(Handle soldier, SquadId squad, std::string_view topic, std::string_view text_in) override
     {
+        trace("trace.note", soldier, squad, topic, text_in);
         core_.text(soldier, squad, topic, text_in);
     }
     void count(std::string_view counter, std::int64_t by) override
@@ -375,6 +376,7 @@ class DebugModule final : public Module, public Debug
     }
     void fault(std::string_view counter, Handle soldier, std::string_view detail) override
     {
+        trace("trace.fault", soldier, kNoSquad, {}, std::string(counter) + ": " + std::string(detail));
         core_.fault(counter, soldier, detail);
     }
     void declare(std::string_view name) override
@@ -387,6 +389,22 @@ class DebugModule final : public Module, public Debug
     }
 
   private:
+    // What the modules show goes to the debugger too, also while the view itself is off.
+    void trace(const char* kind, Handle soldier, SquadId squad, std::string_view topic, std::string_view text_in) const
+    {
+        if (!host_->kernel().tracing())
+            return;
+        Event row;
+        row.kind = kind;
+        row.source = soldier;
+        row.set("text", text_in);
+        if (squad != kNoSquad)
+            row.set("squad", static_cast<double>(squad));
+        if (!topic.empty())
+            row.set("topic", squad == kNoSquad ? std::string(topic) : std::string(topic) + " " + std::to_string(squad));
+        host_->kernel().trace(row);
+    }
+
     // The name the bindings give a state number, or the number when they give none.
     static std::string state_name(const Build& build, int state)
     {

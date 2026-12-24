@@ -1,0 +1,37 @@
+{
+ "format": "npc-intellect-debugger-v1",
+ // The debugger runs only when the game is started with -npcdebug (hooks.json, "launch_argument"). Each start of the
+ // game writes its own files here, relative to the game folder: <time>.jsonl holds every row, <time>-report.txt the sums,
+ // <time>-transitions.csv every pair of clips that followed each other, <time>-models.jsonl what the models say.
+ "folder": "platform/npc_intellect/debugger",
+ // Findings also go to the game's console, each kind of trouble once.
+ "console": true,
+ // How many callers in the game's code are kept with every clip.
+ "callers": 8,
+ // Kinds of rows not to write, for example "anim" or "trace." for everything that starts with it.
+ "leave_out": [],
+ // Entity numbers of the NPCs to record. Empty records all.
+ "npcs": [],
+ "report_seconds": 10,
+ // Rows per part of the report. 0 writes all.
+ "report_rows": 0,
+ // Everything a body plays on both sides, every tick: clips, cycles, rates, pose parameters, layers, blends, places.
+ "every_tick": true,
+ // Every clip of every model and the ways between its transition nodes.
+ "models": true,
+ // The player's side of the game shows this many layers of an NPC. 0 for all.
+ "shown_layers": 2,
+ // When something counts as a finding. Seconds, units and shares. 0 switches a finding off.
+ "findings": {
+  "cut_share": 0.5, "cut_least_s": 0.5,
+  "flip_s": 2, "flip_count": 3,
+  "unseen_s": 0.3,
+  "frozen_s": 0.3,
+  "reaction_s": 0.3, "reactions": ["flinch", "pain", "wound", "stumble", "trip", "death", "knockback"],
+  "jump_speed": 1200, "jump_least": 24,
+  "slide_speed": 40, "slide_s": 0.15,
+  "apart": 48,
+  "passive_s": 4,
+  "thrash_s": 1, "thrash_count": 4
+ }
+}

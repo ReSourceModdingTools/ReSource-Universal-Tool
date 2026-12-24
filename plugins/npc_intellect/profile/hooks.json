@@ -228,6 +228,22 @@
     "member",
     "world"
    ]
+  },
+  {
+   "name": "debugger",
+   "enabled": true,
+   "launch_argument": "-npcdebug",
+   "hooks": [
+    "gather_conditions",
+    "npc_destructor",
+    "get_new_schedule",
+    "selector_registrar",
+    "think_pass",
+    "set_sequence",
+    "set_layer_sequence",
+    "set_ideal_activity",
+    "client_set_sequence"
+   ]
   }
  ]
 }

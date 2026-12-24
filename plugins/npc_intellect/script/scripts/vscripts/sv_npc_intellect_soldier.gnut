@@ -124,7 +124,7 @@ bool function NpcIntellect_StandDown( entity npc, int on )
         {
             file.laidDown[ npc ] <- weapon.GetWeaponClassName()
             Remember( npc )
-            npc.TakeActiveWeapon( WEAPON_INVENTORY_SLOT_ANY )
+            npc.TakeActiveWeapon( eActiveInventorySlot.mainHand )
         }
         npc.SetNoTarget( true )
         npc.EnableNPCFlag( NPC_IGNORE_ALL )
@@ -172,7 +172,7 @@ bool function NpcIntellect_DropWeapon( entity npc, string eventKind, float every
         return false
 
     lost.weapon.SetMods( lost.mods )
-    npc.TakeActiveWeapon( WEAPON_INVENTORY_SLOT_ANY )
+    npc.TakeActiveWeapon( eActiveInventorySlot.mainHand )
     file.dropped[ npc ] <- lost
     Remember( npc )
     thread WatchDroppedThread( npc, lost.weapon, eventKind, every, stays )

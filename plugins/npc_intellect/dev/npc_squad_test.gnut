@@ -68,6 +68,8 @@ global function DEV_NpcClips
 global function DEV_TestClip
 global function DEV_TestAllClips
 global function DEV_TestFaces
+global function DEV_DebugMark
+global function DEV_DebugReport
 global function DEV_TestIdle
 global function DEV_TestUnarmed
 global function DEV_TestSight
@@ -2393,7 +2395,7 @@ void function TestWeapons_Thread( array<string> weapons )
 		if ( soldiers.len() == 0 || !IsAlive( soldiers[0] ) )
 			return
 		entity soldier = soldiers[0]
-		soldier.TakeActiveWeapon( WEAPON_INVENTORY_SLOT_ANY )
+		soldier.TakeActiveWeapon( eActiveInventorySlot.mainHand )
 		soldier.GiveWeapon( weapon, WEAPON_INVENTORY_SLOT_ANY )
 		soldier.SetActiveWeaponByName( eActiveInventorySlot.mainHand, weapon )
 		entity held = soldier.GetActiveWeapon( eActiveInventorySlot.mainHand )
@@ -2565,6 +2567,31 @@ void function NpcTest_Minds( int run, array<entity> soldiers )
 void function DEV_TestIdle( string row = "" )
 {
 	thread TestIdle_Thread( row, true )
+}
+
+// Console: script DEV_DebugMark( "he slides" ). For the game started with -npcdebug: writes a mark into the record, about
+// the soldier the player looks at. Bind it to a key: bind n "script DEV_DebugMark()"
+void function DEV_DebugMark( string what = "mark" )
+{
+	entity player = NpcTest_Player()
+	if ( !IsValid( player ) )
+		return
+	vector eye = player.EyePosition()
+	TraceResults seen = TraceLine( eye, eye + player.GetViewVector() * 10000.0, [ player ], TRACE_MASK_SHOT, TRACE_COLLISION_GROUP_NONE )
+	table args = { text = what }
+	if ( IsValid( seen.hitEnt ) && seen.hitEnt.IsNPC() )
+		args.soldier <- seen.hitEnt
+	NpcTest_Call( "debugger.mark", args )
+}
+
+// Console: script DEV_DebugReport(). For the game started with -npcdebug: writes the report of the debugger now.
+void function DEV_DebugReport()
+{
+	var lines = NpcTest_Call( "debugger.report", {} )
+	if ( lines == null )
+		return
+	foreach ( var line in expect array( lines ) )
+		printt( line )
 }
 
 // Console: script DEV_TestUnarmed()

@@ -1,4 +1,5 @@
 #include "registry.hpp"
+#include "trace.hpp"
 
 #include <algorithm>
 
@@ -404,6 +405,7 @@ bool Registry::call(std::string_view name, const Value& args, Value& out, std::s
         }
     out = Value{};
     const Value empty = Value::object();
+    const Acting at_work(found->name);
     return found->call(args.kind == Value::Kind::table ? args : empty, out, error);
 }
 

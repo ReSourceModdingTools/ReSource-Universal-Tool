@@ -1,4 +1,5 @@
 #include "kernel.hpp"
+#include "trace.hpp"
 
 #include <algorithm>
 #include <condition_variable>
@@ -206,10 +207,32 @@ void Kernel::hand_out(const Event& event)
         listeners_[i](event);
 }
 
+void Kernel::tracer(Listener tracer)
+{
+    tracer_ = std::move(tracer);
+}
+
+bool Kernel::tracing() const
+{
+    return static_cast<bool>(tracer_);
+}
+
+void Kernel::trace(const Event& row) const
+{
+    if (!tracer_)
+        return;
+    if (row.time != 0)
+        return tracer_(row);
+    Event now = row;
+    now.time = now_;
+    tracer_(now);
+}
+
 void Kernel::publish(Event event)
 {
     if (event.time == 0)
         event.time = now_;
+    trace(event);
     if (event.priority > 0 && !delivering_)
     {
         delivering_ = true;
@@ -222,6 +245,12 @@ void Kernel::publish(Event event)
 
 void Kernel::publish_at(double due, Event event)
 {
+    if (tracer_)
+    {
+        Event planned = event;
+        planned.time = now_;
+        tracer_(planned.set("due", due));
+    }
     if (event.time == 0)
         event.time = due;
     timed_.push_back(Timed{due, order_++, std::move(event)});
@@ -337,7 +366,7 @@ void Kernel::add_job(std::string_view layer, int priority, Job job)
 
 void Kernel::add_job(std::string_view layer, int priority, Job job, Item item)
 {
-    jobs_.push_back(Waiting{std::string(layer), priority, order_++, std::move(job), item, now_});
+    jobs_.push_back(Waiting{std::string(layer), std::string(acting()), priority, order_++, std::move(job), item, now_});
 }
 
 void Kernel::relevance(Relevance source)
@@ -422,7 +451,11 @@ std::size_t Kernel::work()
         // Taken out while it runs: a job that adds a job may move the list. Put back with its own state.
         Job job = std::move(jobs_[at].job);
         const double before = clock_ ? clock_() : 0;
-        finished[at] = job();
+        {
+            const std::string who = jobs_[at].who; // the list may move while it runs
+            const Acting at_work(who);
+            finished[at] = job();
+        }
         jobs_[at].job = std::move(job);
         jobs_[at].served = now_;
         if (clock_)

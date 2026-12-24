@@ -23,6 +23,8 @@
     "sound": "0x28",
     "ai_settings": "0x1e10",
     "client_entity_entry": "0x20",
+    "blend": "0x30",
+    "client_blend": "0x38",
     "nav_tile": "0x80",
     "nav_polygon": "0x34",
     "nav_link": "0x10",
@@ -175,6 +177,34 @@
     "clip_record": {
      "rva": "0x1d1f80",
      "bytes": "4c 8b 41 10 4d 85 c0 75 27 4c 8b 41 08 33 c0 41 3b 90 c0 00"
+    },
+    "set_sequence": {
+     "rva": "0xb4e7c0",
+     "bytes": "48 89 5c 24 20 55 56 57 41 54 41 55 41 56 41 57 48 83 ec 20 48 63 fa 48 8b d9"
+    },
+    "set_layer_sequence": {
+     "rva": "0xb425a0",
+     "bytes": "48 89 5c 24 08 57 48 83 ec 20 48 8b 41 28 44 8b ca 4c 63 51 08 4c 8b c1"
+    },
+    "set_ideal_activity": {
+     "rva": "0xe96f40",
+     "bytes": "48 89 5c 24 08 57 48 83 ec 30 48 83 b9 d8 0f 00 00 00 8b fa 48 8b d9"
+    },
+    "client_set_sequence": {
+     "rva": "0x7c9a70",
+     "bytes": "40 53 55 56 57 41 54 41 55 41 56 48 83 ec 30 4c 89 bc 24 80 00 00 00 48 8b f9 48 63 da"
+    },
+    "clip_entry_node": {
+     "rva": "0x33de70",
+     "bytes": "4c 8b 41 10 4d 85 c0 75 2a 4c 8b 41 08 33 c0 41 3b 90 c0 00 00 00 0f 42 c2 49 63 90 c4 00 00 00 48 98 48 69 c0 d0 00 00 00 49 03 c0 48 03 d0 8b 42 70 c3 48"
+    },
+    "clip_exit_node": {
+     "rva": "0x33dee0",
+     "bytes": "4c 8b 41 10 4d 85 c0 75 2a 4c 8b 41 08 33 c0 41 3b 90 c0 00 00 00 0f 42 c2 49 63 90 c4 00 00 00 48 98 48 69 c0 d0 00 00 00 49 03 c0 48 03 d0 8b 42 74 c3 48"
+    },
+    "transition_clip": {
+     "rva": "0xb41910",
+     "bytes": "48 89 5c 24 18 48 89 6c 24 20 56 57 41 57 48 83 ec 20 8b ea 33 db 48 8b 51 08"
     },
     "clip_length": {
      "rva": "0xcc5940",
@@ -548,6 +578,14 @@
       "0x94",
       4
      ],
+     "fade_in": [
+      "0x68",
+      4
+     ],
+     "fade_out": [
+      "0x6c",
+      4
+     ],
      "bone_weights": [
       "0x9c",
       4
@@ -643,6 +681,176 @@
      "fade_out": [
       "0x1528",
       4
+     ]
+    },
+    "body": {
+     "sequence": [
+      "0xfe0",
+      4
+     ],
+     "cycle": [
+      "0xfe4",
+      4
+     ],
+     "rate": [
+      "0xff4",
+      4
+     ],
+     "finished": [
+      "0xcf4",
+      1
+     ],
+     "poses": [
+      "0xd08",
+      4
+     ],
+     "blends": [
+      "0xba0",
+      4
+     ],
+     "blend_count": [
+      "0xcc0",
+      4
+     ],
+     "layer_cycle": [
+      "0x1408",
+      4
+     ],
+     "layer_rate": [
+      "0x1474",
+      4
+     ],
+     "layer_weight": [
+      "0x1498",
+      4
+     ]
+    },
+    "blend": {
+     "active": [
+      "0x10",
+      1
+     ],
+     "sequence": [
+      "0x1c",
+      4
+     ],
+     "start_cycle": [
+      "0x18",
+      4
+     ],
+     "weight": [
+      "0x20",
+      4
+     ],
+     "rate": [
+      "0x24",
+      4
+     ],
+     "started": [
+      "0x28",
+      4
+     ],
+     "fade_out": [
+      "0x2c",
+      4
+     ]
+    },
+    "client_body": {
+     "origin": [
+      "0x14c",
+      12
+     ],
+     "angles": [
+      "0x164",
+      12
+     ],
+     "cycle": [
+      "0xc4",
+      4
+     ],
+     "header": [
+      "0x10e0",
+      8
+     ],
+     "rate": [
+      "0xf20",
+      4
+     ],
+     "sequence": [
+      "0xf2c",
+      4
+     ],
+     "poses": [
+      "0xf34",
+      4
+     ],
+     "blends": [
+      "0xc10",
+      4
+     ],
+     "blend_count": [
+      "0xd60",
+      4
+     ],
+     "layer_active": [
+      "0x1424",
+      1
+     ],
+     "layer_sequence": [
+      "0x14c0",
+      4
+     ],
+     "layer_cycle": [
+      "0x1598",
+      4
+     ],
+     "layer_rate": [
+      "0x1478",
+      4
+     ],
+     "layer_weight": [
+      "0x14e4",
+      4
+     ]
+    },
+    "client_blend": {
+     "active": [
+      "0x18",
+      1
+     ],
+     "sequence": [
+      "0x20",
+      4
+     ],
+     "start_cycle": [
+      "0x1c",
+      4
+     ],
+     "weight": [
+      "0x24",
+      4
+     ],
+     "rate": [
+      "0x28",
+      4
+     ],
+     "started": [
+      "0x2c",
+      4
+     ],
+     "fade_out": [
+      "0x30",
+      4
+     ]
+    },
+    "layer_object": {
+     "index": [
+      "0x8",
+      4
+     ],
+     "owner": [
+      "0x28",
+      8
      ]
     },
     "entity": {
@@ -1905,6 +2113,11 @@
      "DF_BULLET": 1024,
      "DF_EXPLOSION": 2048,
      "DF_MELEE": 4096
+    },
+    "body": {
+     "poses": 12,
+     "blends": 6,
+     "layers": 9
     },
     "clip_flag": {
      "loops": 1,

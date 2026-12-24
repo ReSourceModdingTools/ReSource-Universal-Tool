@@ -2,6 +2,7 @@
 // in 1 transaction and hands the game's events to the modules in the order of that file.
 #include "../plugin.hpp"
 #include "../data/settings_store.hpp"
+#include "../kernel/trace.hpp"
 #include "module.hpp"
 
 #ifndef WIN32_LEAN_AND_MEAN
@@ -11,6 +12,7 @@
 #define NOMINMAX
 #endif
 #include <windows.h>
+#include <shellapi.h>
 
 #include <atomic>
 #include <initializer_list>
@@ -65,6 +67,7 @@ constexpr Factory kFactories[] = {
     {"stealth", stealth_module},
     {"security", security_module},
     {"ropes", ropes_module},
+    {"debugger", debugger_module},
 };
 
 struct Entry
@@ -124,6 +127,13 @@ std::vector<Entry> g_entries; // loaded modules, in the order of hooks.json
 const Entry* g_loading = nullptr;
 std::vector<Subscription> g_subscriptions;
 std::vector<Detour> g_installed;
+
+// Calls a module and names it as the one at work, so what it does can be put down to it.
+template <class Call> auto at_work(const Entry& entry, Call&& call)
+{
+    const Acting who(entry.name);
+    return call(*entry.module);
+}
 
 bool g_fields_ok = false;
 bool g_decisions = false;
@@ -500,7 +510,7 @@ std::uintptr_t hook_think_pass(std::uintptr_t a, std::uintptr_t b, std::uintptr_
         g_kernel.begin_tick(now, g_think_limit ? *g_think_limit : -1, g_think_used);
         g_kernel.deliver(now);
         for (const Entry& entry : g_entries)
-            entry.module->tick(g_core, now);
+            at_work(entry, [&](Module& module) { module.tick(g_core, now); });
         g_kernel.work();
         if (const std::string fault = g_kernel.take_fault(); !fault.empty())
             plugin::warn("Background work failed: %s", fault.c_str());
@@ -511,7 +521,7 @@ std::uintptr_t hook_think_pass(std::uintptr_t a, std::uintptr_t b, std::uintptr_
         // What the NPCs took in this tick decides what is left over in the next.
         g_think_used = g_think_seconds ? *g_think_seconds : -1;
         for (const Entry& entry : g_entries)
-            entry.module->after_tick(g_core, now);
+            at_work(entry, [&](Module& module) { module.after_tick(g_core, now); });
     }
     return result;
 }
@@ -542,7 +552,7 @@ void read_settings_again()
 {
     load_kernel_settings();
     for (const Entry& entry : g_entries)
-        entry.module->configure(g_core);
+        at_work(entry, [&](Module& module) { module.configure(g_core); });
 }
 
 void begin_level()
@@ -551,8 +561,8 @@ void begin_level()
     load_kernel_settings();
     for (const Entry& entry : g_entries)
     {
-        entry.module->configure(g_core);
-        entry.module->level_start(g_core);
+        at_work(entry, [&](Module& module) { module.configure(g_core); });
+        at_work(entry, [&](Module& module) { module.level_start(g_core); });
     }
 }
 
@@ -566,7 +576,7 @@ void hook_gather(void* npc)
     fill(npc, now);
     g_npcs.insert(npc);
     for (const Entry& entry : g_entries)
-        entry.module->decision(g_core, npc, now);
+        at_work(entry, [&](Module& module) { module.decision(g_core, npc, now); });
     // 1 per decision of every NPC: built only while somebody listens.
     if (g_kernel.wanted("npc.decision"))
     {
@@ -587,7 +597,7 @@ std::uintptr_t hook_destructor(void* npc, std::uintptr_t b, std::uintptr_t c, st
     {
         const Dispatch lock;
         for (const Entry& entry : g_entries)
-            entry.module->removed(npc);
+            at_work(entry, [&](Module& module) { module.removed(npc); });
         if (g_npcs.erase(npc) && g_fields_ok)
         {
             Event event;
@@ -621,7 +631,7 @@ void* hook_get_new_schedule(void* npc)
     {
         const Dispatch lock;
         for (const Entry& entry : g_entries)
-            ask = entry.module->selecting(npc) || ask;
+            ask = at_work(entry, [&](Module& module) { return module.selecting(npc); }) || ask;
     }
     void* const outer = t_selecting;
     t_selecting = ask ? npc : nullptr;
@@ -632,8 +642,32 @@ void* hook_get_new_schedule(void* npc)
     // The game clears this name as soon as it starts the schedule, so it is read here and nowhere else.
     const char* const selector = read<const char*>(npc, g_fields.selector_name.at);
     const int id = record ? read<std::int32_t>(record, g_fields.schedule_id.at) : -1;
+    std::string changed_by;
     for (const Entry& entry : g_entries)
-        record = entry.module->selected(g_core, npc, record, id, selector ? selector : "");
+    {
+        void* const before = record;
+        record = at_work(entry, [&](Module& module) {
+            return module.selected(g_core, npc, record, id, selector ? selector : "");
+        });
+        if (record != before)
+            changed_by += (changed_by.empty() ? "" : " ") + entry.name;
+    }
+    if (g_kernel.tracing())
+    {
+        const auto name = [](int number) {
+            return number >= 0 && static_cast<std::size_t>(number) < g_build->schedules.size()
+                       ? g_build->schedules[static_cast<std::size_t>(number)]
+                       : std::to_string(number);
+        };
+        Event row;
+        row.kind = "trace.schedule";
+        row.source = read<std::uint32_t>(npc, g_fields.handle.at);
+        row.set("schedule", name(record ? read<std::int32_t>(record, g_fields.schedule_id.at) : -1));
+        row.set("selector", std::string_view(selector ? selector : ""));
+        if (!changed_by.empty())
+            row.set("game_wanted", name(id)).set("changed_by", changed_by);
+        g_kernel.trace(row);
+    }
     if (g_kernel.wanted("npc.schedule"))
     {
         // What the NPC starts now, after every module had its say.
@@ -657,8 +691,18 @@ int hook_run_selector(void* npc, void* entry_of_list)
         {
             const Dispatch lock;
             for (const Entry& entry : g_entries)
-                if (entry.module->veto_selector(npc, name))
+                if (at_work(entry, [&](Module& module) { return module.veto_selector(npc, name); }))
+                {
+                    if (g_kernel.tracing())
+                    {
+                        Event row;
+                        row.kind = "trace.veto";
+                        row.source = read<std::uint32_t>(npc, g_fields.handle.at);
+                        g_kernel.trace(
+                            row.set("topic", std::string_view(name)).set("module", std::string_view(entry.name)));
+                    }
                     return 0; // what an entry with nothing to offer returns
+                }
         }
     }
     return g_run_selector(npc, entry_of_list);
@@ -747,6 +791,21 @@ bool resolve_fields()
     return good;
 }
 
+// Whether the game was started with this argument, in any case of the letters.
+bool started_with(const std::string& argument)
+{
+    int count = 0;
+    LPWSTR* const given = CommandLineToArgvW(GetCommandLineW(), &count);
+    if (!given)
+        return false;
+    bool found = false;
+    const std::wstring wanted(argument.begin(), argument.end());
+    for (int i = 1; i < count && !found; ++i)
+        found = CompareStringOrdinal(given[i], -1, wanted.c_str(), -1, TRUE) == CSTR_EQUAL;
+    LocalFree(given);
+    return found;
+}
+
 bool read_hooks(std::vector<Entry>& wanted)
 {
     std::string text_in, error;
@@ -771,13 +830,22 @@ bool read_hooks(std::vector<Entry>& wanted)
     {
         Entry entry;
         bool enabled = true;
-        report_unknown_keys(module, {"name", "enabled", "hooks", "needs"}, kHooksFile, notes);
+        report_unknown_keys(module, {"name", "enabled", "launch_argument", "hooks", "needs"}, kHooksFile, notes);
         if (!text(module, "name", entry.name))
         {
             plugin::warn("%s: a module has no \"name\"", kHooksFile);
             continue;
         }
         flag(module, "enabled", enabled);
+        // A module with an argument is not loaded at all without it: no detours, no cost.
+        std::string argument;
+        if (text(module, "launch_argument", argument) && !argument.empty() && enabled)
+        {
+            enabled = started_with(argument);
+            if (!enabled)
+                continue;
+            plugin::log("Module %s runs because the game was started with %s", entry.name.c_str(), argument.c_str());
+        }
         entry.hooks = texts(module, "hooks");
         entry.needs = texts(module, "needs");
         for (const Factory& factory : kFactories)
@@ -904,7 +972,7 @@ void start()
     register_core_entries(g_core);
     g_kernel.listen([](const Event& event) {
         for (const Entry& entry : g_entries)
-            entry.module->event(g_core, event);
+            at_work(entry, [&](Module& module) { module.event(g_core, event); });
     });
     for (Entry& entry : wanted)
     {
@@ -926,7 +994,7 @@ void start()
         }
         const std::size_t before = g_subscriptions.size();
         g_loading = &entry;
-        const bool loaded = entry.module->load(g_core);
+        const bool loaded = at_work(entry, [](Module& module) { return module.load(g_core); });
         g_loading = nullptr;
         if (!loaded)
         {
@@ -979,7 +1047,7 @@ void start()
     {
         const Dispatch lock;
         for (const Entry& entry : g_entries)
-            entry.module->configure(g_core);
+            at_work(entry, [&](Module& module) { module.configure(g_core); });
     }
     g_running.store(true, std::memory_order_release);
     plugin::log("Running %zu modules with %zu detours", g_entries.size(), g_installed.size());

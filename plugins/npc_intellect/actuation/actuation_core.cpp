@@ -160,6 +160,13 @@ bool ActuationCore::change(const std::string& file, std::string_view pointer, co
 bool ActuationCore::refuse(std::string reason) const
 {
     why_ = std::move(reason);
+    if (kernel_.tracing())
+    {
+        Event row;
+        row.kind = "trace.refused";
+        row.source = asked_;
+        kernel_.trace(row.set("topic", "order").set("reason", std::string_view(why_)));
+    }
     return false;
 }
 
@@ -180,6 +187,7 @@ void ActuationCore::tell(std::string_view kind, Handle npc, std::string_view rea
 
 SoldierHands* ActuationCore::find(Handle npc) const
 {
+    asked_ = npc;
     const auto at = soldiers_.find(npc);
     if (at != soldiers_.end() && present(npc, at->second))
         return const_cast<SoldierHands*>(&at->second);

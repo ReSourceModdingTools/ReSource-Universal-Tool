@@ -616,6 +616,7 @@ class ActuationCore final : public Actuation, public ClipHands
     mutable std::map<std::string, std::vector<ClipFacts>, std::less<>> facts_; // by model
     std::map<Handle, SoldierHands> guests_; // NPCs that are not managed, while a clip plays
     mutable std::string why_;
+    mutable Handle asked_ = kNoHandle; // whom the order at work is about, for the debugger
     double now_ = 0;
     double ticked_ = -1; // the last tick
     double tick_ = 0;    // seconds from the one before to it

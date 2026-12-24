@@ -1,7 +1,7 @@
 {
   "format": "resource-plugin-info-v1",
   "label": "NPC Intellect",
-  "about": "Smarter Soldiers in 1 plugin. Squads with ranks under a Shield Captain take cover, advance, flank, throw grenades, lose morale and panic, and call out what they see. Scripts can read and set their state. It also gets NPCs out of stuck states and keeps them on patrol routes. Their voice lines are copied from your own Titanfall 2 install; without Titanfall 2 everything works but Soldiers stay silent. Use it on a listen server. Its settings are the JSON files in platform/npc_intellect.",
+  "about": "Smarter Soldiers in 1 plugin. Squads with ranks under a Shield Captain take cover, advance, flank, throw grenades, lose morale and panic, and call out what they see. Scripts can read and set their state. It also gets NPCs out of stuck states and keeps them on patrol routes. Their voice lines are copied from your own Titanfall 2 install; without Titanfall 2 everything works but Soldiers stay silent. Use it on a listen server. Its settings are the JSON files in platform/npc_intellect. Start the game with -npcdebug to record everything Soldiers decide and play to platform/npc_intellect/debugger.",
   "binaries": "plugins/npc_intellect/bin",
   "voices": "plugins/npc_intellect/profile/voice-rules.json",
   "files": [
@@ -31,6 +31,10 @@
     {
       "from": "plugins/npc_intellect/profile/debug.json",
       "to": "platform/npc_intellect/debug.json"
+    },
+    {
+      "from": "plugins/npc_intellect/profile/debugger.json",
+      "to": "platform/npc_intellect/debugger.json"
     },
     {
       "from": "plugins/npc_intellect/profile/senses.json",

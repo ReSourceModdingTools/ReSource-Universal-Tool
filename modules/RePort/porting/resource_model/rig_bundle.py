@@ -14,7 +14,7 @@ from .bundle import asset_path, sequence_paths
 from .binary import FormatError
 from .identity import asset_guid
 from .input_files import read_input
-from .rigs import parse_skeleton, seed_model54, attach_sequences
+from .rigs import parse_skeleton, seed_model54, attach_sequences, engine_sequence_order
 
 
 def convert_rig_bundle(

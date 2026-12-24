@@ -1,8 +1,10 @@
 // Glue of the security module: it reads the squads for the reports and the calls for the alarm, listens for the sound
 // sensors, and hands the rows of security.json and every alarm to the scripts, which own the props.
 #include <algorithm>
+#include <cmath>
 #include <map>
 #include <memory>
+#include <numbers>
 #include <set>
 #include <string>
 #include <utility>
@@ -13,12 +15,14 @@
 #include "../core/module.hpp"
 #include "../knowledge/knowledge_api.hpp"
 #include "../knowledge/script_entries.hpp"
+#include "../member/member_api.hpp"
 #include "../outfit/outfit_api.hpp"
 #include "../plugin.hpp"
 #include "../script_bridge/script_bridge_api.hpp"
 #include "../senses/senses_api.hpp"
 #include "../squad/squad_api.hpp"
 #include "../world/world_api.hpp"
+#include "repair_core.hpp"
 #include "security_core.hpp"
 
 namespace npci
@@ -30,12 +34,17 @@ constexpr const char* kFile = "security.json";
 constexpr const char* kRuleTask = "security.rule";
 constexpr const char* kSirenTask = "security.siren";
 constexpr const char* kHeardTask = "security.heard";
+constexpr const char* kRepairedTask = "security.repaired";
+// A kind of order of member.json.
+constexpr const char* kGoTo = "go_to";
 // What the scripts publish.
 constexpr const char* kTrip = "security.trip";
 constexpr const char* kHacked = "security.hacked";
+constexpr const char* kRestored = "security.restored";
+constexpr const char* kBroken = "security.broken";
 constexpr const char* kMicrophone = "security.microphone";
 
-class SecurityModule final : public Module, public SecurityWorld
+class SecurityModule final : public Module, public SecurityWorld, public RepairWorld
 {
   public:
     bool load(Host& host) override
@@ -47,6 +56,7 @@ class SecurityModule final : public Module, public SecurityWorld
         }
         host_ = &host;
         core_ = std::make_unique<SecurityCore>(host.kernel());
+        repairs_ = std::make_unique<RepairCore>(host.kernel());
         register_entries(host.registry());
         return true;
     }
@@ -67,6 +77,7 @@ class SecurityModule final : public Module, public SecurityWorld
             plugin::warn("%s cannot be used%s", kFile, configured_ ? ". The previous settings stay" : "");
             return;
         }
+        repairs_->configure(next.repair);
         core_->configure(std::move(next));
         configured_ = true;
         rules_told_ = false; // the scripts get the new rows, and name their sound sensors again
@@ -77,6 +88,7 @@ class SecurityModule final : public Module, public SecurityWorld
     void level_start(Host&) override
     {
         core_->clear();
+        repairs_->clear();
         microphones_.clear();
         next_look_ = 0;
         rules_told_ = false; // the scripts forget them with each level
@@ -103,7 +115,14 @@ class SecurityModule final : public Module, public SecurityWorld
             once("security: needs the modules squad, knowledge and actuation, so there are no reports and no alarms");
             return;
         }
-        core_->tick(*this, look_at_squads(now), now);
+        const std::vector<SecuritySquad> squads = look_at_squads(now);
+        core_->tick(*this, squads, now);
+        members_ = service_of<Members>(host, "member");
+        world_ = service_of<WorldApi>(host, "world");
+        if (members_)
+            repairs_->tick(*this, squads, now);
+        else
+            once("security: the module member is missing, so nobody mends hacked equipment");
     }
 
     void event(Host& host, const Event& said) override
@@ -127,6 +146,20 @@ class SecurityModule final : public Module, public SecurityWorld
         }
         else if (said.kind == kHacked)
             core_->hacked(said.position, said.number("reach", -1), said.number("blocked", -1), said.source, now);
+        else if (said.kind == kRestored)
+            core_->restored(said.position);
+        else if (said.kind == kBroken)
+        {
+            if (said.number("on", 1) == 0)
+                repairs_->forget(*this, said.source);
+            else
+            {
+                // Below 0: as long as alarms stay away from a hacked console.
+                const double seconds = said.number("for") < 0 ? core_->settings().alarm.blocked : said.number("for");
+                repairs_->broken({said.source, said.position, static_cast<int>(said.number("against")),
+                                  seconds > 0 ? now + seconds : 0});
+            }
+        }
         else if (said.kind == kMicrophone)
         {
             if (said.number("on", 1) == 0)
@@ -155,6 +188,75 @@ class SecurityModule final : public Module, public SecurityWorld
     void tell(Handle who, const SecurityNews& news, const Vec3& where) override
     {
         knowledge_->note_stimulus(who, news.stimulus, where, news.strength);
+    }
+
+    bool sees(Handle who, const Vec3& at) override
+    {
+        BodyFacts body;
+        if (!hands_->body(who, body))
+            return false;
+        // The thing itself, or what it hangs on, ends the line: its near side is looked for.
+        const Vec3 way = body.eye - at;
+        const Vec3 this_side = at + normalized(way) * std::min(static_cast<float>(core_->settings().repair.reach),
+                                                          distance(body.eye, at));
+        return !world_ || world_->sees(body.eye, this_side);
+    }
+
+    bool go(Handle who, const Vec3& at, double seconds) override
+    {
+        MemberOrder order;
+        order.kind = kGoTo;
+        order.goal = settle(at);
+        order.has_goal = true;
+        order.priority = static_cast<int>(core_->settings().repair.priority);
+        order.issued = host_->time();
+        order.expires = order.issued + seconds;
+        return members_ && members_->order(who, order);
+    }
+
+    void stop_going(Handle who) override
+    {
+        if (members_)
+            members_->cancel_order(who);
+    }
+
+    void own(Handle who, double until) override
+    {
+        if (members_)
+            members_->take_body(who, until);
+    }
+
+    double clip_seconds(Handle who, const std::string& clip) const override
+    {
+        return hands_ ? hands_->sequence_seconds(who, clip) : 0;
+    }
+
+    bool play(Handle who, const std::string& clip, const Vec3& facing) override
+    {
+        BodyFacts body;
+        if (!hands_ || !hands_->body(who, body))
+            return false;
+        const double yaw = std::atan2(static_cast<double>(facing.y - body.origin.y),
+                                      static_cast<double>(facing.x - body.origin.x)) *
+                           180 / std::numbers::pi;
+        return hands_->play_sequence(who, clip, &yaw);
+    }
+
+    void clear_clip(Handle who) override
+    {
+        if (hands_)
+            hands_->clear_clip(who);
+    }
+
+    void mended(Handle prop, Handle by) override
+    {
+        Event facts;
+        facts.kind = kRepairedTask;
+        facts.time = host_->time();
+        facts.source = prop;
+        facts.subject = by;
+        if (!script(kRepairedTask, facts))
+            once("security: the loaded scripts have no function for security.repaired, so what is mended stays off");
     }
 
   private:
@@ -235,6 +337,7 @@ class SecurityModule final : public Module, public SecurityWorld
     std::vector<SecuritySquad> look_at_squads(double now) const
     {
         const std::string& prefers = core_->settings().prefers;
+        const std::string& mends = core_->settings().repair.prefers;
         std::vector<SecuritySquad> out;
         for (const SquadId id : squads_->squads())
         {
@@ -255,6 +358,7 @@ class SecurityModule final : public Module, public SecurityWorld
                 man.fit = !hands_->downed(who) && !hands_->stood_down(who) &&
                           !knowledge_->disoriented(who, until, strength);
                 man.prefers = outfits_ && !prefers.empty() && outfits_->can(who, prefers);
+                man.mends = outfits_ && !mends.empty() && outfits_->can(who, mends);
                 squad.men.push_back(man);
             }
             if (squad.men.empty())
@@ -322,6 +426,21 @@ class SecurityModule final : public Module, public SecurityWorld
                       out = Value::num(static_cast<double>(core_->alarms().size()));
                       return true;
                   });
+        add.query("broken", "How many hacked things soldiers can still mend", {}, Kind::number,
+                  [this](const Value&, Value& out, std::string&) {
+                      out = Value::num(static_cast<double>(repairs_->count()));
+                      return true;
+                  });
+        add.command("repair", "Sends a soldier to mend a hacked thing now",
+                    {S::needs("soldier", Kind::entity), S::needs("thing", Kind::entity)}, Kind::none,
+                    [this](const Value& args, Value&, std::string& error) {
+                        if (hands_ && members_ &&
+                            repairs_->order(*this, args.entity_or("thing", kNoHandle),
+                                            args.entity_or("soldier", kNoHandle), host_->time()))
+                            return true;
+                        error = "the thing is not hacked, or he is busy or cannot get there";
+                        return false;
+                    });
         const Param place = S::needs("position", Kind::vector);
         const Param soldier = S::needs("source", Kind::entity, "the soldier");
         add.event("alarm.report", "A soldier tells other squads over the radio roughly where an enemy is", {soldier, place});
@@ -338,6 +457,16 @@ class SecurityModule final : public Module, public SecurityWorld
                   {S::needs("source", Kind::entity, "the sensor"), S::takes("subject", Kind::entity, "whom"), place,
                    S::needs("radius", Kind::number, "units the alarm carries, 0: no alarm"),
                    S::takes("siren", Kind::number, "0: soldiers are told, nothing blares")});
+        const Param thing = S::needs("subject", Kind::entity, "the hacked thing");
+        add.event("repair.noticed", "A soldier found something hacked", {soldier, thing, place});
+        add.event("repair.started", "He goes to mend it. Stopping him stops the repair", {soldier, thing, place});
+        add.event("repair.stopped", "He did not get to the end of it", {soldier, thing, place});
+        add.event("repair.done", "It works again", {soldier, thing, place});
+        add.event(kBroken, "Something was hacked and soldiers can mend it, or with on 0 it works again by itself",
+                  {S::needs("source", Kind::entity, "the thing"), place,
+                   S::takes("against", Kind::number, "the side that does not mend it"),
+                   S::takes("for", Kind::number, "seconds until it works by itself, 0: never")});
+        add.event(kRestored, "The console at the position no longer keeps alarms away", {place});
         add.event(kHacked, "Somebody hacked the alarms near the position", {place});
         add.event(kMicrophone, "A sound sensor listens at the position, or stops with on 0",
                   {S::needs("source", Kind::entity, "the sensor"), place});
@@ -362,6 +491,9 @@ class SecurityModule final : public Module, public SecurityWorld
 
     Host* host_ = nullptr;
     std::unique_ptr<SecurityCore> core_;
+    std::unique_ptr<RepairCore> repairs_;
+    Members* members_ = nullptr;
+    WorldApi* world_ = nullptr;
     bool configured_ = false;
     bool rules_told_ = false;
     double next_look_ = 0;

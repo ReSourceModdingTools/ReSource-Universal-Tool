@@ -50,6 +50,38 @@
   "strength": 1
  },
 
+ // What the enemy hacked is put right again by soldiers who come across it outside a fight. A device takes part unless
+ // it says "repairs": false. Alarms can be raised again, sensors work, doors are shut and locked, noise ends.
+ "repair": {
+  "enabled": true,
+  // He notices it from so near, and with "sight" only when he sees it.
+  "notice": 600,
+  "sight": true,
+  // Whoever has this ability in outfit.json goes first, with only_prefers nobody else.
+  "prefers": "hack",
+  "only_prefers": false,
+  // How likely the squad sends somebody, and seconds until it thinks of it again.
+  "chance": 0.9,
+  "retry": 10,
+  // Seconds he may need to get there, and how firm the order is.
+  "walk": 30,
+  "priority": 30,
+  // He works from so near, reach_up: when it hangs higher or lower.
+  "reach": 90,
+  "reach_up": 120,
+  "seconds": 5,
+  // The one who finds it gets suspicious: a row of "stimuli" in alert.json.
+  "stimulus": "tampering",
+  "strength": 1,
+  // 1 of these at random. Without them on his model he just stands there for the time.
+  "clips": [
+   {"begin": "pt_console_runin_L", "loop": "pt_console_idle", "end": "pt_console_runout_L"},
+   {"begin": "pt_console_runin_R", "loop": "pt_console_idle", "end": "pt_console_runout_R"},
+   {"begin": "pt_mobile_hardpoint_laptop_start", "loop": "pt_mobile_hardpoint_laptop_idle", "end": "pt_mobile_hardpoint_laptop_end"},
+   {"loop": "pt_turret_repair_idle"}
+  ]
+ },
+
  // Which classes are looked through for the "models" below, and how often.
  "scripts": { "scan": ["prop_dynamic", "prop_script"], "look": 2 },
 
@@ -161,9 +193,11 @@
  ],
 
  // What can be hacked by holding the use key for "seconds". again: seconds until it can be hacked once more.
- // does: "distraction" makes noise, "stop_alarms", "door" unlocks, "sensors" switches cameras and the like off (or on).
+ // does: "distraction" makes noise, "stop_alarms", "door" unlocks, "lock" shuts doors and locks them (hacked again they
+ // are free), "sensors" switches cameras and the like off (or on). Soldiers have to breach a locked door.
  // Doors and sensors are those the map links to the prop, itself, and those within "near" units.
- // A map's own scripts can wait for the signal "NpcIntellect_Hacked" on the prop and on what it is linked to.
+ // A map's own scripts can wait for the signal "NpcIntellect_Hacked" on the prop and on what it is linked to,
+ // and for "NpcIntellect_Repaired" when a soldier has mended it.
  "devices": [
   {
    "id": "distraction",
@@ -203,6 +237,16 @@
    "opens": true
   },
   {
+   "id": "lock_panel",
+   "names": ["npc_intellect_lock_panel"],
+   "does": ["lock"],
+   "prompt": "Hold %use% to hack the lock",
+   "seconds": 3,
+   "holster": true,
+   "again": 2,
+   "near": 150
+  },
+  {
    "id": "sensor_panel",
    "names": ["npc_intellect_sensor_panel"],
    "does": ["sensors"],
@@ -211,7 +255,44 @@
    "holster": true,
    "again": 5,
    "near": 600,
+   // "kinds" here names the sensors it is for, such as ["camera"] or ["motion", "sound"]. Left out: all of them.
    // 0: until somebody switches them on again.
+   "off_for": 60
+  },
+  {
+   "id": "camera_console",
+   "names": ["npc_intellect_camera_console"],
+   "does": ["sensors"],
+   "kinds": ["camera"],
+   "prompt": "Hold %use% to switch the cameras off",
+   "seconds": 3,
+   "holster": true,
+   "again": 5,
+   "near": 4000,
+   "off_for": 60
+  },
+  {
+   "id": "detector_console",
+   "names": ["npc_intellect_detector_console"],
+   "does": ["sensors"],
+   "kinds": ["motion", "sound"],
+   "prompt": "Hold %use% to switch the motion and sound sensors off",
+   "seconds": 3,
+   "holster": true,
+   "again": 5,
+   "near": 4000,
+   "off_for": 60
+  },
+  {
+   "id": "gate_console",
+   "names": ["npc_intellect_gate_console"],
+   "does": ["sensors"],
+   "kinds": ["laser", "metal"],
+   "prompt": "Hold %use% to switch the gates off",
+   "seconds": 3,
+   "holster": true,
+   "again": 5,
+   "near": 4000,
    "off_for": 60
   }
  ],

@@ -57,6 +57,30 @@ struct AlarmSettings
     SecurityNews news;
 };
 
+struct RepairClips
+{
+    std::string begin, loop, end;
+};
+
+// What soldiers do about things the enemy hacked.
+struct RepairSettings
+{
+    bool enabled = false;
+    double notice = 0;    // units he comes across it within
+    bool sight = true;    // and he has to see it
+    std::string prefers;  // ability of outfit.json, whoever has it goes first
+    bool only_prefers = false;
+    double chance = 0;    // that a squad sends somebody, drawn every `retry` seconds
+    double retry = 0;
+    double walk = 0;      // seconds he may take to get there
+    double priority = 0;  // of the order
+    double reach = 0;     // units he works from, and up or down
+    double reach_up = 0;
+    double seconds = 0;   // the work takes
+    SecurityNews news;
+    std::vector<RepairClips> clips;
+};
+
 struct SecuritySettings
 {
     bool enabled = true;
@@ -64,6 +88,7 @@ struct SecuritySettings
     std::string prefers; // ability of outfit.json, whoever has it speaks for his squad
     ReportSettings report;
     AlarmSettings alarm;
+    RepairSettings repair;
     std::vector<std::string> script_rules; // for the scripts, a row of "devices", "noises" or "throwables" each
 };
 
@@ -76,6 +101,7 @@ struct SecurityMan
     Vec3 at;
     bool fit = false;   // alive, on his feet and in his right mind
     bool prefers = false;
+    bool mends = false; // has the ability of RepairSettings::prefers
 };
 
 struct SecuritySquad
@@ -133,6 +159,8 @@ class SecurityCore
         return settings_;
     }
     void clear();
+    // The hacked console there works again: alarms can be raised once more.
+    void restored(const Vec3& at);
     void tick(SecurityWorld& world, const std::vector<SecuritySquad>& squads, double now);
     // 0 when alarms there were hacked a while ago. The same sensor again keeps its alarm going.
     std::uint64_t raise(const AlarmCall& call, double now);

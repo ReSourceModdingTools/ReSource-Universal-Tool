@@ -1,5 +1,6 @@
 // Radio reports, the alarm and who stops it, and the rows for the scripts.
 #include "../plugins/npc_intellect/data/settings_json.hpp"
+#include "../plugins/npc_intellect/security/repair_core.hpp"
 #include "../plugins/npc_intellect/security/security_core.hpp"
 #include "npc_intellect_tests.hpp"
 
@@ -175,6 +176,96 @@ void alarm_tests(SecuritySettings settings)
     }
 }
 
+struct Workshop final : RepairWorld
+{
+    Vec3 walker{};
+    bool seen = true;
+    std::vector<std::string> clips;
+    Handle sent = kNoHandle, mended_by = kNoHandle, held = kNoHandle;
+    bool sees(Handle, const Vec3&) override
+    {
+        return seen;
+    }
+    void tell(Handle, const SecurityNews&, const Vec3&) override
+    {
+    }
+    bool go(Handle who, const Vec3&, double) override
+    {
+        sent = who;
+        return true;
+    }
+    void stop_going(Handle) override
+    {
+        sent = kNoHandle;
+    }
+    void own(Handle who, double until) override
+    {
+        held = until > 0 ? who : kNoHandle;
+    }
+    double clip_seconds(Handle, const std::string& clip) const override
+    {
+        return clip.empty() ? 0 : 1;
+    }
+    bool play(Handle, const std::string& clip, const Vec3&) override
+    {
+        clips.push_back(clip);
+        return true;
+    }
+    void clear_clip(Handle) override
+    {
+    }
+    void mended(Handle, Handle by) override
+    {
+        mended_by = by;
+    }
+};
+
+void repair_tests(SecuritySettings settings)
+{
+    constexpr Handle kConsole = 50;
+    settings.repair.chance = 1;
+    const auto stage = [&](auto&& change) {
+        Kernel kernel;
+        RepairCore core(kernel);
+        core.configure(settings.repair);
+        Workshop shop;
+        SecuritySquad calm = squad(1, kGuard, {100, 0, 0}, AlertLevel::relaxed);
+        SecurityMan handy = calm.men.front();
+        handy.who = kOther;
+        handy.at = {300, 0, 0};
+        handy.mends = true;
+        calm.men.push_back(handy);
+        std::vector<SecuritySquad> squads{calm};
+        core.broken({kConsole, {0, 0, 40}, 2, 0});
+        for (double now = 10; now < 40; now += 0.25)
+        {
+            change(core, shop, squads, now);
+            for (SecurityMan& man : squads[0].men)
+                if (man.who == shop.sent)
+                    man.at = {20, 0, 0};
+            core.tick(shop, squads, now);
+        }
+        return std::pair(shop, core.count());
+    };
+    const auto [done, left] = stage([](auto&, auto&, auto&, double) {});
+    check(done.mended_by == kOther && left == 0 && done.held == kNoHandle,
+          "repair: whoever is good at it mends the console and is free again");
+    check(done.clips.size() > 3, "repair: with the clips of the file");
+    const auto [fights, open] = stage([](auto&, auto&, auto& squads, double) { squads[0].level = AlertLevel::combat; });
+    check(fights.sent == kNoHandle && open == 1, "repair: nobody does it in a fight");
+    const auto [enemies, theirs] = stage([](auto&, auto&, auto& squads, double) { squads[0].team = 2; });
+    check(enemies.mended_by == kNoHandle && theirs == 1, "repair: not those who broke it");
+    const auto [blind, unseen] = stage([](auto&, auto& shop, auto&, double) { shop.seen = false; });
+    check(blind.mended_by == kNoHandle && unseen == 1, "repair: nobody mends what he has not seen");
+    const auto [cut, again] = stage([](auto& core, auto& shop, auto& squads, double now) {
+        if (core.worker(kConsole) != kNoHandle && shop.held != kNoHandle && now < 39)
+            squads[0].men[1].fit = squads[0].men[0].fit = false;
+    });
+    check(cut.mended_by == kNoHandle && again == 1 && cut.held == kNoHandle, "repair: whoever stops him stops it");
+    const auto [healed, none] = stage([](auto& core, auto& shop, auto&, double) { core.forget(shop, kConsole); });
+    check(healed.sent == kNoHandle && none == 0, "repair: what works again needs nobody");
+}
+
 void rule_tests(const SecuritySettings& settings)
 {
     const auto has = [&](std::string_view part) {
@@ -196,6 +287,7 @@ void run()
     const SecuritySettings settings = shipped();
     report_tests(settings);
     alarm_tests(settings);
+    repair_tests(settings);
     rule_tests(settings);
 }
 

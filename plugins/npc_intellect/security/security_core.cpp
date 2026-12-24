@@ -98,7 +98,7 @@ const std::vector<ScriptTable> kScriptTables = {
       "follows", "ignores", "sound", "again", "alarm_radius", "alarm_seconds", "alarm_error", "siren"}},
     {"devices",
      {"id", "names", "models", "does", "prompt", "seconds", "sound", "done", "again", "noise", "lasts", "every",
-      "plays", "reach", "blocked", "near", "locked", "opens", "off_for", "holster"}},
+      "plays", "reach", "blocked", "near", "locked", "opens", "off_for", "holster", "kinds", "repairs"}},
     {"speakers", {"id", "names", "models", "siren", "repeat", "noise"}},
     {"intercom", {"id", "on", "lines", "after", "every", "again", "reach"}},
     {"noises", {"id", "names", "models", "classes", "range"}},
@@ -134,7 +134,7 @@ bool read_security_settings(std::string_view text_in, SecuritySettings& out, Pro
         return false;
     }
     report_unknown_keys(document,
-                        {"format", "enabled", "look", "prefers", "report", "alarm", "scripts", "sensors", "devices",
+                        {"format", "enabled", "look", "prefers", "report", "alarm", "repair", "scripts", "sensors", "devices",
                          "speakers", "intercom", "noises", "areas", "throwables", "gas_barrel"},
                         "file", problems);
     flag(document, "enabled", out.enabled);
@@ -180,6 +180,44 @@ bool read_security_settings(std::string_view text_in, SecuritySettings& out, Pro
         read_number(*row, "reach", 0, false, to.reach, "alarm", problems);
         read_news(*row, to.news, "alarm", problems);
     }
+    if (const Json* const row = member(document, "repair"); row && row->IsObject())
+    {
+        report_unknown_keys(*row,
+                            {"enabled", "notice", "sight", "prefers", "only_prefers", "chance", "retry", "walk",
+                             "priority", "reach", "reach_up", "seconds", "stimulus", "strength", "clips"},
+                            "repair", problems);
+        RepairSettings& to = out.repair;
+        to.enabled = true;
+        flag(*row, "enabled", to.enabled);
+        flag(*row, "sight", to.sight);
+        flag(*row, "only_prefers", to.only_prefers);
+        text(*row, "prefers", to.prefers);
+        read_number(*row, "notice", 0, true, to.notice, "repair", problems);
+        read_number(*row, "chance", 0, false, to.chance, "repair", problems);
+        read_number(*row, "retry", 0, true, to.retry, "repair", problems);
+        read_number(*row, "walk", 0, true, to.walk, "repair", problems);
+        read_number(*row, "priority", 0, false, to.priority, "repair", problems);
+        read_number(*row, "reach", 0, true, to.reach, "repair", problems);
+        read_number(*row, "reach_up", 0, true, to.reach_up, "repair", problems);
+        read_number(*row, "seconds", 0, true, to.seconds, "repair", problems);
+        read_news(*row, to.news, "repair", problems);
+        if (const Json* const clips = member(*row, "clips"); clips && clips->IsArray())
+            for (const Json& one : clips->GetArray())
+            {
+                RepairClips set;
+                if (one.IsObject())
+                {
+                    report_unknown_keys(one, {"begin", "loop", "end"}, "repair.clips", problems);
+                    text(one, "begin", set.begin);
+                    text(one, "loop", set.loop);
+                    text(one, "end", set.end);
+                }
+                if (set.loop.empty())
+                    problems.push_back("repair.clips has a row without loop");
+                else
+                    to.clips.push_back(std::move(set));
+            }
+    }
     read_rules(document, "scripts", {"scan", "look"}, out.script_rules, problems);
     for (const ScriptTable& table : kScriptTables)
         read_rules(document, table.name, table.keys, out.script_rules, problems);
@@ -196,6 +234,11 @@ void SecurityCore::clear()
     nets_.clear();
     alarms_.clear();
     quiet_.clear();
+}
+
+void SecurityCore::restored(const Vec3& at)
+{
+    std::erase_if(quiet_, [&](const Quiet& row) { return !row.calls_only && away_from(row.at, at) < 1; });
 }
 
 Handle SecurityCore::caller(SquadId squad) const

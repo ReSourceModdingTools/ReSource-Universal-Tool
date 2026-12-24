@@ -54,6 +54,8 @@
   "strange_noise": { "weight": 60, "range": 1200, "at_least": 45, "contact": false, "says": "alert.suspicious", "sense": "heard" },
   // Told over the radio or by an alarm, see security.json: he goes to the place he was told.
   "radio_report": { "weight": 60, "range": 0, "at_least": 50, "contact": false },
+  // He found something that was hacked.
+  "tampering": { "weight": 40, "range": 0, "at_least": 40, "contact": false, "says": "alert.suspicious" },
   "alarm": { "weight": 70, "range": 0, "at_least": 60, "contact": false },
   "gunfire": { "weight": 50, "range": 5000, "at_least": 0, "contact": false, "says": "alert.heard_shots" },
   "impact": { "weight": 60, "range": 1500, "at_least": 40, "contact": false, "says": "alert.heard_shots" },

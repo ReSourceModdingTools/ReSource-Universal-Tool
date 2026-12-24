@@ -7,6 +7,7 @@ global function NpcIntellect_SensorHeard
 global function NpcIntellect_AddSecurityProp
 global function NpcIntellect_SecuritySwitch
 global function NpcIntellect_SecurityHack
+global function NpcIntellect_SecurityRepaired
 global function NpcIntellect_Intercom
 global function NpcIntellect_StartNoise
 global function NpcIntellect_StopNoise
@@ -46,6 +47,9 @@ struct Prop
     float nextIdle
     bool busy
     bool locked          // devices: its doors were locked
+    array<entity> openedDoors  // devices: what the last hack did, for whoever mends it
+    array<entity> lockedDoors
+    array<Prop> silenced
     string area          // areas: the name it was marked under
 }
 
@@ -863,6 +867,7 @@ bool function NpcIntellect_SecurityHack( entity ent, entity player )
         prop.nextTrip = Time() + Number( prop.row, "again" )
         foreach ( string what in Words( prop.row, "does" ) )
             DoHack( prop, player, what )
+        TellBroken( prop, player )
         // For the scripts of a map.
         ent.Signal( "NpcIntellect_Hacked", { player = player } )
         foreach ( entity one in ent.GetLinkEntArray() )
@@ -890,16 +895,130 @@ void function DoHack( Prop prop, entity player, string what )
         case "door":
             foreach ( entity door in DoorsOf( prop ) )
             {
+                prop.lockedDoors.fastremovebyvalue( door )
+                if ( !prop.openedDoors.contains( door ) )
+                    prop.openedDoors.append( door )
                 UnlockDoor( door )
                 if ( Number( prop.row, "opens" ) > 0 )
                     OpenDoor( door, player )
             }
             break
+        case "lock":
+            // Hacked once more they are free again.
+            foreach ( entity door in DoorsOf( prop ) )
+            {
+                if ( prop.lockedDoors.contains( door ) )
+                {
+                    prop.lockedDoors.fastremovebyvalue( door )
+                    UnlockDoor( door )
+                    continue
+                }
+                prop.lockedDoors.append( door )
+                thread ShutAndLock( door )
+            }
+            break
         case "sensors":
             foreach ( Prop other in SensorsOf( prop ) )
+            {
                 Switch( other, other.switchedOff, Number( prop.row, "off_for" ) )
+                if ( other.switchedOff && !prop.silenced.contains( other ) )
+                    prop.silenced.append( other )
+            }
             break
     }
+}
+
+// A door of the scripts has to be told to shut before it is locked, locked it does nothing.
+void function ShutAndLock( entity door )
+{
+    door.EndSignal( "OnDestroy" )
+    if ( IsDoorOpen( door ) )
+    {
+        CloseDoor( door, null )
+        WaitFrame()
+    }
+    LockDoor( door )
+}
+
+// Soldiers who come across it can put it right, for as long as something of the hack lasts.
+void function TellBroken( Prop prop, entity player )
+{
+    if ( Number( prop.row, "repairs", 1.0 ) <= 0 )
+        return
+    ArrayRemoveInvalid( prop.openedDoors )
+    ArrayRemoveInvalid( prop.lockedDoors )
+    bool lasting = prop.openedDoors.len() > 0 || prop.lockedDoors.len() > 0
+    float seconds = 0.0
+    bool alarms = false
+    foreach ( string what in Words( prop.row, "does" ) )
+    {
+        if ( what == "distraction" )
+            seconds = max( seconds, Number( prop.row, "lasts" ) )
+        else if ( what == "stop_alarms" )
+        {
+            if ( "blocked" in prop.row.words )
+                seconds = max( seconds, Number( prop.row, "blocked" ) )
+            else
+                alarms = true
+        }
+    }
+    foreach ( Prop other in prop.silenced )
+    {
+        if ( other.switchedOff && other.offUntil == 0 )
+            lasting = true
+        else if ( other.switchedOff )
+            seconds = max( seconds, other.offUntil - Time() )
+    }
+    bool broken = lasting || seconds > 0 || alarms
+    float shown = lasting ? 0.0 : seconds > 0 ? seconds : -1.0 // -1: as long as the plugin keeps alarms away
+    string facts = NpcIntellect_PlaceFact( prop.ent.GetWorldSpaceCenter() )
+    facts += NpcIntellect_NumberFact( "on", broken ? 1.0 : 0.0 )
+    facts += NpcIntellect_NumberFact( "for", shown )
+    facts += NpcIntellect_NumberFact( "against", IsValid( player ) ? float( player.GetTeam() ) : 0.0 )
+    NpcIntellect_Tell( "security.broken", prop.ent, player, facts )
+}
+
+// A soldier has mended it, or a script says so: everything the hack did is undone. True when it is one of the devices.
+bool function NpcIntellect_SecurityRepaired( entity ent, entity soldier )
+{
+    if ( !IsValid( ent ) )
+        return false
+    foreach ( Prop prop in file.props )
+    {
+        if ( prop.ent != ent || prop.row.kind != "devices" )
+            continue
+        foreach ( Prop other in prop.silenced )
+        {
+            if ( IsValid( other.ent ) && other.switchedOff )
+                Switch( other, true, 0.0 )
+        }
+        foreach ( entity door in prop.openedDoors )
+        {
+            if ( !IsValid( door ) )
+                continue
+            if ( prop.locked )
+                thread ShutAndLock( door )
+            else if ( IsDoorOpen( door ) )
+                CloseDoor( door, null )
+        }
+        foreach ( entity door in prop.lockedDoors )
+        {
+            if ( IsValid( door ) )
+                UnlockDoor( door )
+        }
+        prop.silenced.clear()
+        prop.openedDoors.clear()
+        prop.lockedDoors.clear()
+        if ( Words( prop.row, "does" ).contains( "stop_alarms" ) )
+            NpcIntellect_Tell( "security.restored", soldier, ent, NpcIntellect_PlaceFact( ent.GetOrigin() ) )
+        NpcIntellect_Tell( "security.broken", ent, soldier, NpcIntellect_PlaceFact( ent.GetWorldSpaceCenter() ) + NpcIntellect_NumberFact( "on", 0.0 ) )
+        // For the noise of a distraction, and for the scripts of a map.
+        ent.Signal( "NpcIntellect_Repaired", { soldier = soldier } )
+        foreach ( entity one in ent.GetLinkEntArray() )
+            one.Signal( "NpcIntellect_Repaired", { soldier = soldier } )
+        return true
+    }
+    return false
 }
 
 // The prop itself, what the map links to it, and what stands within "near".
@@ -930,9 +1049,12 @@ array<Prop> function SensorsOf( Prop prop )
     array<Prop> found
     array<entity> links = prop.ent.GetLinkEntArray()
     float near = Number( prop.row, "near" )
+    array<string> kinds = Words( prop.row, "kinds" )
     foreach ( Prop other in file.props )
     {
         if ( other.row.kind != "sensors" || !IsValid( other.ent ) )
+            continue
+        if ( kinds.len() > 0 && !kinds.contains( Word( other.row, "kind", "" ) ) )
             continue
         if ( other.ent == prop.ent || links.contains( other.ent ) ||
             ( near > 0 && Distance( other.ent.GetOrigin(), prop.ent.GetOrigin() ) <= near ) )
@@ -945,6 +1067,7 @@ void function DistractionThread( Prop prop )
 {
     entity ent = prop.ent
     ent.EndSignal( "OnDestroy" )
+    ent.EndSignal( "NpcIntellect_Repaired" )
     if ( prop.busy )
         return
     prop.busy = true
@@ -1232,6 +1355,7 @@ void function NpcIntellect_WatchPlayers()
         return
     file.watching = true
     RegisterSignal( "NpcIntellect_Hacked" )
+    RegisterSignal( "NpcIntellect_Repaired" )
     RegisterSignal( "NpcIntellect_SirenOver" )
     thread HeldThread()
 }

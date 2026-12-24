@@ -120,7 +120,9 @@ ScriptStatus run_task(ScriptBridge& bridge, const BridgeSettings& settings, Kern
             error = step->function + ": " + status_text(status);
             return status;
         }
-        given = std::move(answer);
+        // A function without an answer ends a task with what the step before it gave.
+        if (!step->signature.starts_with("void"))
+            given = std::move(answer);
         // Nothing to go on with.
         if (given.type == ScriptType::none || (given.type == ScriptType::entity && given.entity == kNoHandle))
             break;

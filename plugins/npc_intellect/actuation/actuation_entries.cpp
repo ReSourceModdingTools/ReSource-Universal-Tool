@@ -719,7 +719,7 @@ void questions(Entries& on, ActuationCore& core)
                  return true;
              });
     on.query("aimed_damage", "what well aimed shots of all soldiers should have taken from a target lately",
-             {Param{"target", Kind::entity, false, ""}, Param{"seconds", Kind::number, false, "how far back"}},
+             {Param{"target", Kind::entity, false, ""}, Param{"seconds", Value::Kind::number, false, "how far back"}},
              Kind::number, [it](const Value& args, Value& out, std::string&) {
                  out = Value::num(it->aimed_damage(args.entity_or("target", kNoHandle), args.number_or("seconds", 0)));
                  return true;
@@ -788,7 +788,7 @@ void actions(Entries& on, ActuationCore& core)
                [it](Handle npc, const Value& args) { return it->lower_weapon(npc, args.flag_or("on", true)); });
     on.command("play", "plays a full-body clip his model has for a use",
                {Param{"use", Kind::text, false, "lowered, salute, guard_post or relaxed_walk"},
-                Param{"seconds", Kind::number, true, "left out: the clip's own length"}},
+                Param{"seconds", Value::Kind::number, true, "left out: the clip's own length"}},
                [it](Handle npc, const Value& args) {
                    ClipUse use = ClipUse::lowered;
                    if (!clip_use(args.text_or("use", ""), use))
@@ -831,7 +831,7 @@ void actions(Entries& on, ActuationCore& core)
                });
     on.command("play_layer", "plays a clip of his model on top of what his body does",
                {Param{"clip", Kind::text, false, ""}, Param{"weight", Kind::number, true, "0 to 1, left out: 1"},
-                Param{"seconds", Kind::number, true, "left out: to its end"},
+                Param{"seconds", Value::Kind::number, true, "left out: to its end"},
                 Param{"fade", Kind::number, true, "seconds it comes and goes in"}},
                [it](Handle npc, const Value& args) {
                    return it->play_layer(npc, std::string(args.text_or("clip", "")), args.number_or("weight", 1),
@@ -906,6 +906,8 @@ void register_actuation(Registry& registry, ActuationCore& core, Problems& probl
     on.outside_event("soldier.ride_started", "he takes a zipline, the subject; the position is where he leaves it",
                      {});
     on.outside_event("soldier.ride_ended", "his ride is over, the reason is how: arrived, fell or cut", {reason});
+    on.outside_event("soldier.shoots_trap", "a trap of his, the subject, is worth a shot; the position is where to aim",
+                     {Param{"seconds", Value::Kind::number, false, "how long that counts"}});
     on.outside_event("soldier.downed", "a deadly hit left him lying, the subject did it", {});
     on.outside_event("soldier.bled_out", "a downed soldier dies", {});
     on.outside_event("soldier.healed", "he got health back", {});

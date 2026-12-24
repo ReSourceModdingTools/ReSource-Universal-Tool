@@ -424,7 +424,10 @@ class KnowledgeModule final : public Module
         }
         else if (said.kind == "ordnance.scan")
             board_.scan(said.squad != kNoSquad ? said.squad : board_.squad_of(said.source), said.source,
-                        said.position, static_cast<float>(said.number("radius")), said.number("seconds"));
+                        said.position, static_cast<float>(said.number("radius")),
+                        {static_cast<float>(said.number("dir_x")), static_cast<float>(said.number("dir_y")),
+                         static_cast<float>(said.number("dir_z"))},
+                        said.number("cone"));
         else if (said.kind == "soldier.surrendered")
             board_.surrendered(said.source, true);
         else if (said.kind == "soldier.rearmed")

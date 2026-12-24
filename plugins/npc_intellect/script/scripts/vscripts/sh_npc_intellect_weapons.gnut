@@ -3,6 +3,10 @@
 // can tell the other what it lacks, so both always load all of them. Whether the models are there is asked later, by
 // NpcIntellect_WeaponIsReal.
 global function NpcIntellect_PrecacheWeapons
+global function OnProjectileCollision_npc_intellect_gas_barrel
+#if SERVER
+global function OnWeaponNpcPrimaryAttack_npc_intellect_defender
+#endif
 
 #if CLIENT
 global function ClientCodeCallback_ResourceNpcIntellect_ModInit
@@ -24,7 +28,18 @@ const array<string> NPC_INTELLECT_WEAPONS = [
     "mp_weapon_tf2_shotgun",
     "mp_weapon_tf2_mastiff",
     "mp_weapon_tf2_rocket_launcher",
-    "mp_weapon_tf2_defender"
+    "mp_weapon_tf2_defender",
+    "mp_weapon_tf2_rspn101_og",
+    "mp_weapon_tf2_alternator_smg",
+    "mp_weapon_tf2_arc_launcher",
+    "mp_weapon_tf2_mgl",
+    "mp_weapon_tf2_softball",
+    "mp_weapon_tf2_pulse_lmg",
+    "mp_weapon_tf2_epg",
+    "mp_weapon_tf2_smr",
+    "mp_weapon_tf2_shotgun_pistol",
+    "mp_weapon_tf2_wingman_n",
+    "mp_weapon_npc_intellect_gas_barrel"
 ]
 
 void function NpcIntellect_PrecacheWeapons()
@@ -37,5 +52,27 @@ void function NpcIntellect_PrecacheWeapons()
 void function ClientCodeCallback_ResourceNpcIntellect_ModInit()
 {
     NpcIntellect_PrecacheWeapons()
+}
+#endif
+
+// The gas barrel soldiers throw. It bounces off walls and becomes a barrel on the first floor it meets.
+void function OnProjectileCollision_npc_intellect_gas_barrel( entity projectile, vector pos, vector normal, entity hitEnt, int hitbox, bool isCritical )
+{
+#if SERVER
+    if ( projectile.proj.isPlanted || normal.z < 0.7 )
+        return
+    projectile.proj.isPlanted = true
+    NpcIntellect_BarrelLands( projectile.GetThrower(), pos, projectile.GetAngles() )
+    projectile.Destroy()
+#endif
+}
+
+#if SERVER
+// The game's Charge Rifle has no attack for soldiers: 1 shot, as loud as it is for a player.
+var function OnWeaponNpcPrimaryAttack_npc_intellect_defender( entity weapon, WeaponPrimaryAttackParams attackParams )
+{
+    weapon.EmitWeaponNpcSound( LOUD_WEAPON_AI_SOUND_RADIUS_MP, 0.2 )
+    weapon.FireWeapon_Default( attackParams.pos, attackParams.dir, 1.0, 1.0, false )
+    return weapon.GetWeaponSettingInt( eWeaponVar.ammo_per_shot )
 }
 #endif

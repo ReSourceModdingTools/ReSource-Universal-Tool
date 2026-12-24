@@ -237,6 +237,31 @@
    "bounce_shallow": 0.53, "bounce_sharp": 0.32, "bounce_normal": 0.5, "bounce_randomness": 0.2,
    "roll_keep": 0.1, "bounce_speed": 200, "inner_radius": 72, "outer_radius": 350, "stops_on": 0
   },
+  "frag_tf2": {
+   "speed": 1100, "slowest": 300, "gravity": 750, "radius": 4, "fuse": 3.25,
+   "bounce_shallow": 0.5, "bounce_sharp": 0.3, "bounce_normal": 0.5, "bounce_randomness": 0.2,
+   "roll_keep": 0.1, "bounce_speed": 200, "inner_radius": 5, "outer_radius": 320, "stops_on": 2
+  },
+  "arc_tf2": {
+   "speed": 1100, "slowest": 300, "gravity": 750, "radius": 4, "fuse": 0,
+   "bounce_shallow": 0.53, "bounce_sharp": 0.32, "bounce_normal": 0.5, "bounce_randomness": 0.2,
+   "roll_keep": 0.1, "bounce_speed": 200, "inner_radius": 75, "outer_radius": 350, "stops_on": 0
+  },
+  "fire_star": {
+   "speed": 2800, "slowest": 300, "gravity": 1500, "radius": 4, "fuse": 0,
+   "bounce_shallow": 0.5, "bounce_sharp": 0.3, "bounce_normal": 0.5, "bounce_randomness": 0.2,
+   "roll_keep": 0.1, "bounce_speed": 200, "inner_radius": 5, "outer_radius": 120, "stops_on": 0
+  },
+  "gravity_star": {
+   "speed": 2800, "slowest": 300, "gravity": 1500, "radius": 4, "fuse": 0,
+   "bounce_shallow": 0.5, "bounce_sharp": 0.3, "bounce_normal": 0.5, "bounce_randomness": 0.2,
+   "roll_keep": 0.1, "bounce_speed": 200, "inner_radius": 160, "outer_radius": 160, "stops_on": 0
+  },
+  "satchel": {
+   "speed": 750, "slowest": 300, "gravity": 750, "radius": 4, "fuse": 0,
+   "bounce_shallow": 0.5, "bounce_sharp": 0.3, "bounce_normal": 0.5, "bounce_randomness": 0.2,
+   "roll_keep": 0.1, "bounce_speed": 200, "inner_radius": 120, "outer_radius": 250, "stops_on": 0
+  },
   "thermite": {
    "speed": 1300, "slowest": 300, "gravity": 750, "radius": 4, "fuse": 0,
    "bounce_shallow": 0.6, "bounce_sharp": 0.4, "bounce_normal": 0.2, "bounce_randomness": 0.1,
@@ -284,6 +309,31 @@
    "weapons": ["mp_weapon_grenade_emp"]
   },
   {
+   "kind": "grenade", "grenade": "frag", "projectile": "frag_tf2", "damage": 125, "lasting": false,
+   "blocks_sight": false,
+   "weapons": ["mp_weapon_resource_tf2_frag_grenade"]
+  },
+  {
+   "kind": "grenade", "grenade": "arc", "projectile": "arc_tf2", "damage": 50, "lasting": false,
+   "blocks_sight": false,
+   "weapons": ["mp_weapon_resource_tf2_grenade_emp"]
+  },
+  {
+   "kind": "fire", "grenade": "thermite", "projectile": "fire_star", "damage": 25, "lasting": true,
+   "blocks_sight": false,
+   "weapons": ["mp_weapon_resource_tf2_thermite_grenade"]
+  },
+  {
+   "kind": "ability_area", "grenade": "gravity", "projectile": "gravity_star", "damage": 10, "lasting": false,
+   "blocks_sight": false,
+   "weapons": ["mp_weapon_resource_tf2_grenade_gravity"]
+  },
+  {
+   "kind": "grenade", "projectile": "satchel", "damage": 125, "lasting": false,
+   "blocks_sight": false,
+   "weapons": ["mp_weapon_resource_tf2_satchel"]
+  },
+  {
    "kind": "fire", "grenade": "thermite", "projectile": "thermite", "damage": 25, "lasting": true,
    "blocks_sight": false,
    "weapons": ["mp_weapon_thermite_grenade"]
@@ -294,7 +344,7 @@
   },
   {
    "kind": "gas", "projectile": "", "damage": 5, "lasting": true, "blocks_sight": false,
-   "weapons": ["mp_weapon_dirty_bomb"]
+   "weapons": ["mp_weapon_dirty_bomb", "mp_weapon_npc_intellect_gas_barrel"]
   },
   // It only brings the tick, which is an NPC of its own.
   {

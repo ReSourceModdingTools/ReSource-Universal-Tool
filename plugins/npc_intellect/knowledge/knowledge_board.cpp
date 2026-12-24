@@ -106,7 +106,6 @@ void KnowledgeBoard::clear()
     reports_.clear();
     worries_.clear();
     shakes_.clear();
-    scans_.clear();
     yielded_.clear();
     now_ = 0;
 }
@@ -830,7 +829,6 @@ void KnowledgeBoard::tick(double now_time)
     for (const Worry& worry : due)
         deliver(worry);
     run_shakes();
-    run_scans();
 
     for (auto& [soldier, own] : minds_)
     {

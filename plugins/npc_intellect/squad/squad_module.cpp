@@ -1262,9 +1262,32 @@ class SquadModule final : public Module
         if (!row)
             return;
         const EnemyPicture& enemy = *against[who];
+        const int team = group->team;
         std::string why;
-        send_out(host, *row, who, enemy.threat.who, squad, group->team,
-                 enemy.has_aim ? enemy.aim : enemy.threat.position, now, why);
+        if (row->places.empty())
+        {
+            send_out(host, *row, who, enemy.threat.who, squad, team,
+                     enemy.has_aim ? enemy.aim : enemy.threat.position, now, why);
+            return;
+        }
+        PlaceWish wish;
+        wish.squad = squad;
+        wish.who = who;
+        wish.threat = enemy.threat;
+        wish.has_threat = true;
+        for (const MemberPicture& member : picture.members)
+            if (member.who == who)
+                wish.from = member.position;
+        for (const std::string& name : row->places)
+        {
+            wish.place = name;
+            PlaceFound found;
+            // What the place looks at is where the enemy has to pass.
+            if (places_->place(wish, found) && send_out(host, *row, who, enemy.threat.who, squad, team,
+                                                        found.has_watch ? found.watch : found.position, now, why))
+                return;
+        }
+        deploys_.done(squad, *row, who, false, kNoHandle, now);
     }
 
     // The same because a script asks for it, whatever the squad would choose.

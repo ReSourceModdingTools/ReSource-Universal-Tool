@@ -58,7 +58,10 @@ void register_ordnance(Registry& registry, OrdnanceCore& core, Problems* problem
     entries.event("ordnance.burst", "What the source threw goes off", {kind, purpose, effect, radius, seconds});
     entries.event("ordnance.smoke", "Smoke hides what is behind the position",
                   {kind, purpose, effect, radius, seconds});
-    entries.event("ordnance.scan", "The source scans around him for his squad",
-                  {kind, purpose, effect, radius, seconds});
+    entries.event("ordnance.scan", "The source looks once for his squad, through walls: whoever is there now is known",
+                  {kind, purpose, effect, radius, seconds,
+                   takes("cone", Kind::number, "degrees the look is wide, missing: all around"),
+                   takes("dir_x", Kind::number, "where the cone opens to"), takes("dir_y", Kind::number, ""),
+                   takes("dir_z", Kind::number, "")});
 }
 } // namespace npci

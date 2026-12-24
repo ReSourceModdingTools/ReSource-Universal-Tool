@@ -221,6 +221,14 @@ class Planner final : public Module, public PlannerWorld
         }
         else if (event.kind.starts_with("backup."))
             follow_call(event);
+        else if (event.kind == "soldier.shoots_trap" && event.has_position)
+        {
+            if (const auto row = rows_.find(event.source); row != rows_.end())
+            {
+                row->second.trap = event.position;
+                row->second.trap_until = event.time + event.number("seconds");
+            }
+        }
         if (event.kind == "comm.gesture")
             shows(event);
         else if (event.kind == "world.corridor_lost")
@@ -372,6 +380,8 @@ class Planner final : public Module, public PlannerWorld
         bool target_visible = false;
         bool in_arms_reach = false;
         bool aims_at_place = false;
+        Vec3 trap; // of his own, to be shot until then
+        double trap_until = 0;
         bool watches = false; // his eyes are on the place where somebody may appear
 
         // His weapon.
@@ -1357,6 +1367,9 @@ bool Planner::shape_fire(Handle who, Row& row, const BodyFacts& body, const Memb
         hands_->set_rate_of_fire(who, rate);
     row.rate = rate;
 
+    fire.has_trap = now < row.trap_until && rate != "hold";
+    fire.trap = row.trap;
+    fire.trap_until = row.trap_until;
     const FirePlan plan = plan_fire(fire);
     if (plan.at_place)
     {

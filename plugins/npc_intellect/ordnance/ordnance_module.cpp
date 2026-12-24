@@ -283,9 +283,15 @@ class OrdnanceModule final : public Module
         };
         out.trigger = [this](Handle npc, const OrdnanceKind& kind, const Vec3& at) {
             Event with = facts(kind.task.c_str(), npc, at);
-            with.set("radius", kind.radius).set("seconds", kind.seconds);
+            with.set("radius", kind.radius).set("seconds", kind.seconds).set("cone", kind.cone);
             ScriptValue result;
             return run(kind.task, with, result) && (result.type != ScriptType::boolean || result.number != 0);
+        };
+        out.left = [this](Handle npc, const OrdnanceKind& kind, const Vec3& lands) {
+            Event with = facts(kind.out_task.c_str(), npc, lands);
+            with.set("weapon", std::string_view(kind.weapon));
+            ScriptValue result;
+            run(kind.out_task, with, result);
         };
         out.zone = [this](const spatial::Zone& zone) {
             if (auto* const world = get<WorldApi>("world"))

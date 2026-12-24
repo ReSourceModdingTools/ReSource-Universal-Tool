@@ -1165,7 +1165,7 @@ void scan_tests()
     Scene scene;
     const Vec3 behind{600, 0, 0};
     scene.hidden = {{kOpponent, behind}};
-    scene.board.scan(kSquad, kSecond, {500, 0, 0}, 300, 2);
+    scene.board.scan(kSquad, kSecond, {500, 0, 0}, 300);
     scene.run(0.2);
     Contact contact;
     bool all = true;
@@ -1173,12 +1173,21 @@ void scan_tests()
         all = all && scene.board.contact_of_member(soldier, kOpponent, contact) && !contact.visible &&
               distance(contact.position, behind) == 0;
     check(all && !scene.cheated, "knowledge: a scan shows the whole squad who is behind the wall, as not seen");
-    scene.run(2);
     const Vec3 later{700, 0, 0};
     scene.hidden = {{kOpponent, later}};
     scene.run(1);
     check(scene.board.contact_of_member(kLeader, kOpponent, contact) && distance(contact.position, behind) == 0,
-          "knowledge: when the scan is over nobody follows him any more");
+          "knowledge: a scan is 1 look, nobody follows him afterwards");
+
+    for (const bool ahead : {true, false})
+    {
+        Scene cone;
+        cone.hidden = {{kOpponent, behind}};
+        cone.board.scan(kSquad, kSecond, {0, 0, 0}, 3000, ahead ? Vec3{1, 0, 0} : Vec3{-1, 0, 0}, 125);
+        cone.run(0.2);
+        check(cone.board.contact_of_member(kLeader, kOpponent, contact) == ahead,
+              ahead ? "knowledge: a scan finds who is in its cone" : "knowledge: a scan finds nobody behind its cone");
+    }
 }
 
 class FakeRemains final : public Remains

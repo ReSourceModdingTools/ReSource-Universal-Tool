@@ -129,10 +129,24 @@ void read_deploys(const Json& object, const SquadSettings& squad, G& out, Proble
         DeployRow row;
         row.name.assign(entry.name.GetString(), entry.name.GetStringLength());
         const std::string where = "deploy " + row.name;
-        read_numbers(entry.value, row, kDeploy, where, problems, {"task", "rate", "thrown", "needs", "when"});
+        read_numbers(entry.value, row, kDeploy, where, problems, {"task", "rate", "thrown", "needs", "when", "places"});
         if (const Json* const when = member(entry.value, "when"))
             read_tests(*when, row.when, where + " when", problems);
         text(entry.value, "needs", row.needs);
+        if (const Json* const places = member(entry.value, "places"))
+        {
+            if (!places->IsArray())
+                problems.push_back(where + ": places is not a list");
+            else
+                for (const Json& one : places->GetArray())
+                {
+                    const std::string place = one.IsString() ? one.GetString() : "";
+                    if (out.places.contains(place))
+                        row.places.push_back(place);
+                    else
+                        problems.push_back(where + ": places names an unknown place " + place);
+                }
+        }
         if (!text(entry.value, "task", row.task) || row.task.empty())
             problems.push_back(where + ": task is missing");
         if (!text(entry.value, "rate", row.rate) || !squad.tactics.aggression.has(row.rate))

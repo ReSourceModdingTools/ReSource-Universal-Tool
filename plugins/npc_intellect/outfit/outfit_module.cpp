@@ -28,6 +28,7 @@ constexpr const char* kModelTask = "outfit.model";
 constexpr const char* kBodygroupTask = "outfit.bodygroup";
 constexpr const char* kSkinTask = "outfit.skin";
 constexpr const char* kTopHealthTask = "outfit.top_health";
+constexpr const char* kImmuneTask = "outfit.immune";
 
 class OutfitModule final : public Module, public Outfits
 {
@@ -76,6 +77,7 @@ class OutfitModule final : public Module, public Outfits
         handles_.clear();
         waiting_.clear();
         health_.clear();
+        immune_.clear();
         told_.clear();
         real_.clear();
         looked_.reset();
@@ -89,6 +91,7 @@ class OutfitModule final : public Module, public Outfits
         book_.forget(known->second);
         waiting_.erase(known->second);
         health_.erase(known->second);
+        immune_.erase(known->second);
         handles_.erase(known);
     }
 
@@ -294,6 +297,19 @@ class OutfitModule final : public Module, public Outfits
             facts.set("skin", static_cast<double>(*look.skin));
             run(kSkinTask, facts);
         }
+        // Also when the list is empty, for whoever had another role before.
+        if (!look.immune.empty() || immune_.contains(who))
+        {
+            std::string names;
+            for (const std::string& name : look.immune)
+                names += (names.empty() ? "" : " ") + name;
+            facts.set("damage", std::string_view(names));
+            run(kImmuneTask, facts);
+            if (look.immune.empty())
+                immune_.erase(who);
+            else
+                immune_.insert(who);
+        }
     }
 
     void care(Host& host, double now, double passed)
@@ -380,6 +396,7 @@ class OutfitModule final : public Module, public Outfits
     std::map<void*, Handle> handles_;
     std::set<Handle> waiting_;
     std::map<Handle, Health> health_;
+    std::set<Handle> immune_; // whose role takes nothing from some damage
     std::set<std::string> told_;
     std::map<std::string, bool> real_; // weapons whose model was looked for in this level
     std::optional<double> looked_;

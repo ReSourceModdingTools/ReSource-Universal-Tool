@@ -1,0 +1,316 @@
+// ReSource Universal Tool: NPC Intellect. What soldiers set up or take over with their hands: the drone that heals
+// around a medic, the amped wall, enemy machines, racks and Titans. Tasks deploy.* of script-bridge.json. Every function
+// answers at once with the thing it is about, or null when he cannot do it here and now.
+global function NpcIntellect_HealDrone
+global function NpcIntellect_AmpedWall
+global function NpcIntellect_HackMachine
+global function NpcIntellect_FindRack
+global function NpcIntellect_StunTitan
+
+const asset NPC_INTELLECT_HEAL_DRONE = $"mdl/props/lifeline_drone/lifeline_drone.rmdl"
+const asset NPC_INTELLECT_WALL_MODEL = $"mdl/fx/medic_shield_wall.rmdl"
+const asset NPC_INTELLECT_WALL_FX = $"P_pilot_amped_shield"
+const float NPC_INTELLECT_WALL_DEPTH = 84.0 // from the middle of the wall's circle to the wall, as the game sets it up
+
+void function PlayDeed( entity npc, string animation, vector angles )
+{
+    if ( animation == "" )
+        return
+    npc.EnableNPCFlag( NPC_PAIN_IN_SCRIPTED_ANIM )
+    thread PlayAnim( npc, animation, npc.GetOrigin(), angles )
+}
+
+vector function FlatAngles( vector from, vector to )
+{
+    return <0, VectorToAngles( to - from ).y, 0>
+}
+
+// -- The drone of a medic. It heals as Lifeline's does and moves with him as the shield of a captain moves with its man.
+entity function NpcIntellect_HealDrone( entity npc, string aiSettings, string animation, float height, float side,
+	float radius, float perSecond, int most, float startDelay, float seconds )
+{
+    if ( !IsAlive( npc ) || !npc.IsInterruptable() || perSecond <= 0.0 )
+        return null
+
+    // The Titanfall drone when this level has it, else the one of Lifeline.
+    asset model = Dev_GetAISettingAssetByKeyField_Global( aiSettings, "DefaultModelName" )
+    if ( model == $"" || !ModelIsPrecached( model ) )
+        model = NPC_INTELLECT_HEAL_DRONE
+    if ( !ModelIsPrecached( model ) )
+        return null
+
+    entity drone = CreateEntity( "script_mover" )
+    drone.kv.solid = SOLID_VPHYSICS
+    drone.kv.fadedist = -1
+    drone.SetValueForModelKey( model )
+    drone.SetOrigin( npc.EyePosition() )
+    drone.SetAngles( FlatAngles( <0, 0, 0>, npc.GetForwardVector() ) )
+    DispatchSpawn( drone )
+    drone.kv.collisionGroup = TRACE_COLLISION_GROUP_BLOCK_WEAPONS
+    drone.DisableHibernation()
+    drone.NotSolid()
+    drone.SetMaxHealth( 100 )
+    drone.SetHealth( 100 )
+    drone.SetTakeDamageType( DAMAGE_NO )
+    drone.SetDamageNotifications( false )
+    drone.SetDeathNotifications( false )
+    drone.SetBlocksRadiusDamage( false )
+    drone.SetOwner( npc )
+    SetTeam( drone, npc.GetTeam() )
+    SetObjectCanBeMeleed( drone, false )
+    SetVisibleEntitiesInConeQueriableEnabled( drone, false )
+    drone.RemoveFromAllRealms()
+    drone.AddToOtherEntitysRealms( npc )
+
+    PlayDeed( npc, animation, npc.GetAngles() )
+    thread HealDroneThread( npc, drone, height, side, seconds )
+    thread HealAroundThread( npc, drone, radius, perSecond, most, startDelay )
+    return drone
+}
+
+entity function DroneEffect( entity drone, asset effect, string attachment )
+{
+    int id = drone.LookupAttachment( attachment )
+    if ( id > 0 )
+        return StartParticleEffectOnEntity_ReturnEntity( drone, GetParticleSystemIndex( effect ), FX_PATTACH_POINT_FOLLOW, id )
+    return StartParticleEffectOnEntity_ReturnEntity( drone, GetParticleSystemIndex( effect ), FX_PATTACH_ABSORIGIN_FOLLOW, 0 )
+}
+
+void function HealDroneThread( entity npc, entity drone, float height, float side, float seconds )
+{
+    drone.EndSignal( "OnDestroy" )
+    npc.EndSignal( "OnDeath" )
+    npc.EndSignal( "OnDestroy" )
+
+    array<entity> effects
+    effects.append( DroneEffect( drone, $"P_LL_med_drone_jet_ctr_loop", "VENT_BOT" ) )
+    effects.append( DroneEffect( drone, $"P_LL_med_drone_eye", "EYEGLOW" ) )
+    StartParticleEffectOnEntity( drone, GetParticleSystemIndex( $"P_LL_med_drone_open" ), FX_PATTACH_ABSORIGIN_FOLLOW, 0 )
+    EmitSoundOnEntity( drone, "Lifeline_Drone_Mvmt_Hover" )
+
+    OnThreadEnd(
+        function() : ( drone, effects )
+        {
+            foreach ( effect in effects )
+            {
+                if ( IsValid( effect ) )
+                    effect.Destroy()
+            }
+            if ( !IsValid( drone ) )
+                return
+            StopSoundOnEntity( drone, "Lifeline_Drone_Mvmt_Hover" )
+            EmitSoundAtPosition( TEAM_UNASSIGNED, drone.GetOrigin(), "Lifeline_Drone_Dissolve" )
+            drone.Dissolve( ENTITY_DISSOLVE_CORE, <0, 0, 0>, 500 )
+        }
+    )
+
+    float endTime = Time() + seconds
+    while ( Time() < endTime )
+    {
+        float yaw = npc.EyeAngles().y % 360
+        vector place = npc.GetOrigin() + <0, 0, height> + AnglesToRight( <0, yaw, 0> ) * side
+        // Under a low roof or beside a wall it stays on his side of it.
+        TraceResults way = TraceLine( npc.EyePosition(), place, [ npc, drone ], TRACE_MASK_SOLID_BRUSHONLY, TRACE_COLLISION_GROUP_NONE )
+        drone.NonPhysicsMoveTo( way.endPos, 0.1, 0.0, 0.0 )
+        drone.NonPhysicsRotateTo( <0, yaw, 0>, 1.35, 0, 0 )
+        WaitFrame()
+    }
+}
+
+// Everybody of his side near the drone who is hurt, the worst first, 1 point at a time.
+void function HealAroundThread( entity npc, entity drone, float radius, float perSecond, int most, float startDelay )
+{
+    drone.EndSignal( "OnDestroy" )
+    npc.EndSignal( "OnDeath" )
+    npc.EndSignal( "OnDestroy" )
+
+    wait startDelay
+
+    bool sounds = false
+    while ( true )
+    {
+        array<entity> hurt
+        array<entity> own = GetNPCArrayEx( "any", npc.GetTeam(), TEAM_ANY, drone.GetOrigin(), radius )
+        own.extend( GetPlayerArrayOfTeam_Alive( npc.GetTeam() ) )
+        foreach ( ent in own )
+        {
+            if ( !IsAlive( ent ) || ent.IsTitan() || ent.IsMechanical() || ent.GetHealth() >= ent.GetMaxHealth() )
+                continue
+            if ( ent.DoesShareRealms( drone ) && Distance( ent.GetOrigin(), drone.GetOrigin() ) <= radius )
+                hurt.append( ent )
+        }
+        hurt.sort( SortByHealthShare )
+
+        for ( int i = 0; i < hurt.len() && i < most; i++ )
+            hurt[i].SetHealth( minint( hurt[i].GetHealth() + 1, hurt[i].GetMaxHealth() ) )
+
+        if ( ( hurt.len() > 0 ) != sounds )
+        {
+            sounds = !sounds
+            if ( sounds )
+                EmitSoundOnEntity( drone, "Lifeline_Drone_Healing_3P" )
+            else
+                StopSoundOnEntity( drone, "Lifeline_Drone_Healing_3P" )
+        }
+        wait 1.0 / perSecond
+    }
+}
+
+int function SortByHealthShare( entity a, entity b )
+{
+    float left = float( a.GetHealth() ) / a.GetMaxHealth()
+    float right = float( b.GetHealth() ) / b.GetMaxHealth()
+    if ( left < right )
+        return -1
+    if ( left > right )
+        return 1
+    return 0
+}
+
+// -- The game's Amped Wall, in front of him and toward the enemy. It stays where it is.
+entity function NpcIntellect_AmpedWall( entity npc, vector place, string animation, float ahead, int health, float seconds )
+{
+    if ( !IsAlive( npc ) || !npc.IsInterruptable() || !ModelIsPrecached( NPC_INTELLECT_WALL_MODEL ) )
+        return null
+
+    vector angles = FlatAngles( npc.GetOrigin(), place )
+    vector forward = AnglesToForward( angles )
+    vector middle = npc.GetOrigin() + <0, 0, 16>
+    TraceResults front = TraceLine( middle, middle + forward * ahead, [ npc ], TRACE_MASK_SOLID, TRACE_COLLISION_GROUP_NONE )
+    if ( front.fraction < 1.0 )
+        return null
+    TraceResults ground = TraceLine( front.endPos, front.endPos - <0, 0, 48>, [ npc ], TRACE_MASK_SOLID, TRACE_COLLISION_GROUP_NONE )
+    if ( ground.fraction >= 1.0 )
+        return null
+
+    vector origin = ground.endPos - forward * ( NPC_INTELLECT_WALL_DEPTH - 1.0 ) - <0, 0, 1>
+    entity wall = CreatePropDynamic( NPC_INTELLECT_WALL_MODEL, origin, AnglesCompose( angles, <0, 180, 0> ), SOLID_VPHYSICS )
+    wall.kv.contents = (CONTENTS_WINDOW)
+    wall.kv.CollisionGroup = TRACE_COLLISION_GROUP_BLOCK_WEAPONS_AND_PHYSICS
+    // What goes out through it is stronger, what comes in stays outside.
+    wall.SetPassThroughFlags( PTF_ADDS_MODS | PTF_NO_DMG_ON_PASS_THROUGH )
+    wall.SetPassThroughThickness( 0 )
+    wall.SetPassThroughDirection( -0.30 )
+    StatusEffect_AddTimed( wall, eStatusEffect.pass_through_amps_weapon, 1.0, seconds, 0.0 )
+    wall.SetBlocksRadiusDamage( true )
+    wall.Hide()
+    wall.SetTakeDamageType( DAMAGE_YES )
+    wall.SetDamageNotifications( true )
+    wall.SetMaxHealth( health )
+    wall.SetHealth( health )
+    wall.RemoveFromAllRealms()
+    wall.AddToOtherEntitysRealms( npc )
+    SetVisibleEntitiesInConeQueriableEnabled( wall, true )
+    SetTeam( wall, TEAM_BOTH )
+
+    PlayDeed( npc, animation, angles )
+    thread AmpedWallThread( wall, origin, angles, seconds )
+    return wall
+}
+
+void function AmpedWallThread( entity wall, vector origin, vector angles, float seconds )
+{
+    entity effect = StartParticleEffectInWorld_ReturnEntity( GetParticleSystemIndex( NPC_INTELLECT_WALL_FX ), origin, angles )
+    EmitSoundAtPosition( TEAM_UNASSIGNED, origin, "Hardcover_Shield_Start_3P" )
+    CreateAirShakeRumbleOnly( origin, 16, 150, 0.6, 150 )
+
+    OnThreadEnd(
+        function() : ( wall, effect, origin )
+        {
+            EmitSoundAtPosition( TEAM_UNASSIGNED, origin, "Hardcover_Shield_End_3P" )
+            if ( IsValid( effect ) )
+                effect.Destroy()
+            if ( IsValid( wall ) )
+                wall.Destroy()
+        }
+    )
+
+    wall.EndSignal( "OnDestroy" )
+    wait seconds
+}
+
+// -- Machines of the other side. The nearest one of the class within reach fights for him afterwards.
+entity function NpcIntellect_HackMachine( entity npc, string className, string animation, float radius, float seconds, string sound )
+{
+    if ( !IsAlive( npc ) || !npc.IsInterruptable() )
+        return null
+
+    entity nearest = null
+    foreach ( machine in GetNPCArrayEx( className, TEAM_ANY, npc.GetTeam(), npc.GetOrigin(), radius ) )
+    {
+        if ( !IsAlive( machine ) || !IsEnemyTeam( npc.GetTeam(), machine.GetTeam() ) || !machine.DoesShareRealms( npc ) )
+            continue
+        if ( machine.ContextAction_IsLeeching() )
+            continue
+        if ( nearest == null || Distance( machine.GetOrigin(), npc.GetOrigin() ) < Distance( nearest.GetOrigin(), npc.GetOrigin() ) )
+            nearest = machine
+    }
+    if ( nearest == null )
+        return null
+
+    PlayDeed( npc, animation, FlatAngles( npc.GetOrigin(), nearest.GetOrigin() ) )
+    thread HackThread( npc, nearest, seconds, sound )
+    return nearest
+}
+
+// Whoever kills him in time keeps the machine.
+void function HackThread( entity npc, entity machine, float seconds, string sound )
+{
+    npc.EndSignal( "OnDeath" )
+    npc.EndSignal( "OnDestroy" )
+    machine.EndSignal( "OnDeath" )
+    machine.EndSignal( "OnDestroy" )
+
+    wait seconds
+
+    // As the game does it after a player's hack.
+    SetTeam( machine, npc.GetTeam() )
+    SetSquad( machine, "" )
+    machine.SetAutoSquad()
+    machine.ClearEnemy()
+    machine.DisableBehavior( "Assault" )
+    array<entity> scans = clone machine.e.sonarTriggers
+    foreach ( trigger in scans )
+        OnSonarTriggerLeaveInternal( trigger, machine )
+    if ( sound != "" )
+        EmitSoundOnEntity( machine, sound )
+}
+
+// A rack nobody has opened yet, near him. The mod that owns the racks opens it, as the next step of the task.
+entity function NpcIntellect_FindRack( entity npc, string modelPart, string animation, float radius )
+{
+    if ( !IsAlive( npc ) || !npc.IsInterruptable() )
+        return null
+
+    entity nearest = null
+    foreach ( prop in GetEntArrayByClass_Expensive( "prop_dynamic" ) )
+    {
+        float apart = Distance( prop.GetOrigin(), npc.GetOrigin() )
+        if ( apart > radius || ( nearest != null && apart >= Distance( nearest.GetOrigin(), npc.GetOrigin() ) ) )
+            continue
+        if ( string( prop.GetModelName() ).find( modelPart ) != -1 && prop.GetUsableValue() != 0 )
+            nearest = prop
+    }
+    if ( nearest != null )
+        PlayDeed( npc, animation, FlatAngles( npc.GetOrigin(), nearest.GetOrigin() ) )
+    return nearest
+}
+
+// An enemy Titan he can see is slowed, as by an arc grenade.
+entity function NpcIntellect_StunTitan( entity npc, entity titan, string animation, float radius, float seconds, float fadeSeconds,
+	float slowTurn, float slowMove )
+{
+    if ( !IsAlive( npc ) || !npc.IsInterruptable() || !IsAlive( titan ) || !titan.IsTitan() )
+        return null
+    if ( !IsEnemyTeam( npc.GetTeam(), titan.GetTeam() ) || Distance( npc.GetOrigin(), titan.GetOrigin() ) > radius )
+        return null
+    TraceResults sight = TraceLine( npc.EyePosition(), titan.GetWorldSpaceCenter(), [ npc, titan ], TRACE_MASK_SOLID_BRUSHONLY, TRACE_COLLISION_GROUP_NONE )
+    if ( sight.fraction < 1.0 )
+        return null
+
+    PlayDeed( npc, animation, FlatAngles( npc.GetOrigin(), titan.GetOrigin() ) )
+    GiveEMPStunStatusEffects( titan, seconds + fadeSeconds, fadeSeconds, slowTurn, slowMove )
+    thread EMP_FX( $"P_emp_body_titan", titan, "exp_torso_front", seconds )
+    titan.Signal( "ArcStunned" )
+    return titan
+}

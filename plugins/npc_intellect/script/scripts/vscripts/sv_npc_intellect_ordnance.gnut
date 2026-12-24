@@ -1,35 +1,139 @@
 // ReSource Universal Tool: NPC Intellect. What the ordnance module asks of the game's scripts, with the values of
-// platform/npc_intellect/script-bridge.json, task ordnance.scan. It answers at once.
+// platform/npc_intellect/script-bridge.json, tasks ordnance.scan and ordnance.satchel. It answers at once.
 global function NpcIntellect_Scan
+global function NpcIntellect_WatchSatchel
 
-// A scan players can see and hear. What the squad learns from it is up to the plugin.
-bool function NpcIntellect_Scan( entity npc, float radius, float seconds, float pulseSeconds,
-	string startSound, string pulseSound )
+const asset NPC_INTELLECT_SCAN_FLASH = $"P_sonar_bloodhound"
+const asset NPC_INTELLECT_SCAN_EYES = $"P_sonar_bloodhound_eyes"
+
+// Bloodhound's scan as 1 pulse toward `place`: who is in the cone at this moment is shown, nobody who comes later.
+// `highlightSeconds`: how long they are outlined and warned, `seconds`: how long their marker stays. What the squad
+// learns from it is up to the plugin.
+bool function NpcIntellect_Scan( entity npc, vector place, float radius, float cone, float seconds,
+	float highlightSeconds, string startSound )
 {
-    if ( !IsAlive( npc ) || radius <= 0.0 || seconds <= 0.0 || pulseSeconds <= 0.0 )
+    if ( !IsAlive( npc ) || radius <= 0.0 || seconds <= 0.0 || cone <= 0.0 )
+        return false
+    vector ahead = place - npc.GetOrigin()
+    if ( Length( ahead ) <= 0.0 )
         return false
 
-    thread ScanThread( npc, radius, seconds, pulseSeconds, startSound, pulseSound )
+    thread ScanThread( npc, Normalize( ahead ), radius, cone, seconds, min( seconds, highlightSeconds ), startSound )
     return true
 }
 
-void function ScanThread( entity npc, float radius, float seconds, float pulseSeconds,
-	string startSound, string pulseSound )
+void function ScanThread( entity npc, vector ahead, float radius, float cone, float seconds, float highlightSeconds,
+	string startSound )
 {
-    npc.EndSignal( "OnDeath" )
-    npc.EndSignal( "OnDestroy" )
+    int team = npc.GetTeam()
+    int eyes = npc.LookupAttachment( "HEADSHOT" )
+    vector origin = eyes > 0 ? npc.GetAttachmentOrigin( eyes ) : npc.EyePosition()
+    origin = ClampToWorldspace( origin )
 
     if ( startSound != "" )
         EmitSoundOnEntity( npc, startSound )
-
-    float endTime = Time() + seconds
-    while ( Time() < endTime )
+    foreach ( player in GetPlayerArray() )
     {
-        vector origin = npc.GetOrigin()
-        foreach ( player in GetPlayerArrayOfTeam( npc.GetTeam() ) )
-            Remote_CallFunction_Replay( player, "ServerCallback_SonarPulseFromPosition", origin, radius, 1.0, false )
-        if ( pulseSound != "" )
-            EmitSoundOnEntity( npc, pulseSound )
-        wait pulseSeconds
+        if ( npc.DoesShareRealms( player ) )
+            Remote_CallFunction_Replay( player, "ServerCallback_SonarPulseConeFromPosition", origin, radius, ahead, cone, team, 3.0, true, false )
     }
+    if ( eyes > 0 )
+    {
+        StartParticleEffectOnEntity( npc, GetParticleSystemIndex( NPC_INTELLECT_SCAN_FLASH ), FX_PATTACH_POINT_FOLLOW, eyes )
+        entity glow = StartParticleEffectOnEntity_ReturnEntity( npc, GetParticleSystemIndex( NPC_INTELLECT_SCAN_EYES ), FX_PATTACH_POINT_FOLLOW, eyes )
+        thread ScanGlowThread( glow, seconds )
+    }
+
+    array<entity> near = GetPlayerArrayOfEnemies( team )
+    near.extend( GetNPCArray() )
+    foreach ( prop in GetSonarRegisteredPropScripts( origin, radius ) )
+    {
+        entity real = GetSonarRegisteredPropScriptFromProxy( prop )
+        near.append( IsValid( real ) ? real : prop )
+    }
+
+    // A thing can be listed twice, and every start needs exactly 1 end.
+    array<entity> caught
+    foreach ( ent in near )
+    {
+        if ( !caught.contains( ent ) && ScanCatches( npc, ent, ahead, radius, cone ) )
+            caught.append( ent )
+    }
+    foreach ( ent in caught )
+        SonarStart( ent, ent.GetOrigin(), team, null )
+
+    // It ends for everybody it caught whether he lives or not: nothing here ends the thread early.
+    wait highlightSeconds
+    foreach ( ent in caught )
+    {
+        if ( IsValid( ent ) )
+            SonarEnd_EndHighlight( ent, team, null )
+    }
+    if ( seconds > highlightSeconds )
+        wait seconds - highlightSeconds
+    foreach ( ent in caught )
+    {
+        if ( IsValid( ent ) )
+            SonarEnd( ent, team, null, false )
+    }
+}
+
+void function ScanGlowThread( entity glow, float seconds )
+{
+    glow.EndSignal( "OnDestroy" )
+    wait seconds
+    glow.Destroy()
+}
+
+bool function ScanCatches( entity npc, entity ent, vector ahead, float radius, float cone )
+{
+    if ( !IsAlive( ent ) || !IsEnemyTeam( npc.GetTeam(), ent.GetTeam() ) || !ent.DoesShareRealms( npc ) )
+        return false
+
+    float apart = Distance2DSqr( ent.GetCenter(), npc.GetOrigin() )
+    if ( apart > radius * radius )
+        return false
+    float dot = DotProduct( Normalize( ent.GetCenter() - npc.GetOrigin() ), ahead )
+    if ( dot <= 0.0 )
+        return false
+    // Right beside him the angle says little, as in the game's own scan.
+    return DotToAngle( dot ) <= GraphCapped( apart, 32 * 32, 128 * 128, cone, cone / 2 )
+}
+
+// A satchel he has just thrown goes off as soon as it lies or sticks somewhere.
+bool function NpcIntellect_WatchSatchel( entity npc, string weaponName, float reach, float seconds )
+{
+    if ( !IsAlive( npc ) || weaponName == "" )
+        return false
+    thread SatchelThread( npc, weaponName, reach, seconds )
+    return true
+}
+
+void function SatchelThread( entity npc, string weaponName, float reach, float seconds )
+{
+    npc.EndSignal( "OnDestroy" )
+
+    // It leaves his hand in this frame or the next ones.
+    float giveUp = Time() + seconds
+    entity satchel = null
+    while ( satchel == null )
+    {
+        foreach ( thrown in GetProjectileArrayEx( "any", TEAM_ANY, TEAM_ANY, npc.GetOrigin(), reach ) )
+        {
+            if ( thrown.GetThrower() == npc && thrown.ProjectileGetWeaponClassName() == weaponName && !thrown.proj.isPlanted )
+                satchel = thrown
+        }
+        if ( satchel == null )
+        {
+            if ( Time() > giveUp )
+                return
+            WaitFrame()
+        }
+    }
+
+    satchel.EndSignal( "OnDestroy" )
+    while ( !satchel.proj.isPlanted )
+        WaitFrame()
+    if ( !satchel.e.isDisabled )
+        satchel.GrenadeExplode( satchel.GetForwardVector() )
 }

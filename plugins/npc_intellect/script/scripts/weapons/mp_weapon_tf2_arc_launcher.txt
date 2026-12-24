@@ -1,0 +1,8 @@
+#base "mp_weapon_arc_launcher.txt"
+
+WeaponData
+{
+	"weaponBaseClass"	"mp_weapon_arc_launcher"
+	"playermodel"	"mdl/ports/w_arc_launcher_1a478008/w_arc_launcher.rmdl"
+	"OnWeaponNpcPrimaryAttack"	"OnWeaponPrimaryAttack_weapon_arc_launcher"
+}

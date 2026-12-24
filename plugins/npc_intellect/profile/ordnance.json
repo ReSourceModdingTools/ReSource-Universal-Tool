@@ -6,7 +6,19 @@
  // does: its effects, free names that purposes use, the main one first. safe_distance: how far every friend and the
  // thrower stay from the burst, 0: it does them no harm. radius, seconds: of the effect. event: told when the effect
  // begins, besides ordnance.burst. zone: the effect hides what is behind it, under this kind in the list of dangers.
+ // cone: degrees the effect is wide toward the place, missing: all around. out_task: a row of script-bridge.json that
+ // runs when it has left the hand.
  "kinds": [
+  {"id": "frag_tf2", "weapon": "mp_weapon_resource_tf2_frag_grenade", "projectile": "frag_tf2",
+   "does": ["damage"], "safe_distance": 350, "radius": 320, "seconds": 0},
+  {"id": "satchel", "weapon": "mp_weapon_resource_tf2_satchel", "projectile": "satchel", "ability": "explosives",
+   "does": ["damage"], "safe_distance": 300, "radius": 250, "seconds": 0, "out_task": "ordnance.satchel"},
+  {"id": "fire_star", "weapon": "mp_weapon_resource_tf2_thermite_grenade", "projectile": "fire_star",
+   "ability": "explosives", "does": ["fire"], "safe_distance": 160, "radius": 120, "seconds": 6},
+  {"id": "gravity_star", "weapon": "mp_weapon_resource_tf2_grenade_gravity", "projectile": "gravity_star",
+   "ability": "explosives", "does": ["gravity"], "safe_distance": 200, "radius": 160, "seconds": 0},
+  {"id": "arc_tf2", "weapon": "mp_weapon_resource_tf2_grenade_emp", "projectile": "arc_tf2",
+   "does": ["electric", "stun"], "safe_distance": 350, "radius": 350, "seconds": 0},
   {"id": "frag", "weapon": "mp_weapon_frag_grenade", "projectile": "frag",
    "does": ["damage"], "safe_distance": 350, "radius": 350, "seconds": 0},
   {"id": "sticky", "weapon": "mp_weapon_sticky_grenade", "projectile": "sticky",
@@ -15,7 +27,7 @@
    "does": ["electric", "stun"], "safe_distance": 350, "radius": 350, "seconds": 0},
   {"id": "thermite", "weapon": "mp_weapon_thermite_grenade", "projectile": "thermite",
    "does": ["fire"], "safe_distance": 160, "radius": 120, "seconds": 6},
-  {"id": "gas", "weapon": "mp_weapon_grenade_gas", "projectile": "gas",
+  {"id": "gas", "weapon": "mp_weapon_grenade_gas", "projectile": "gas", "ability": "gas",
    "does": ["gas"], "safe_distance": 350, "radius": 350, "seconds": 20},
   {"id": "electric_smoke_tf2", "weapon": "mp_weapon_resource_tf2_grenade_electric_smoke", "projectile": "electric_smoke",
    "does": ["electric_smoke", "smoke"], "safe_distance": 230, "radius": 210, "seconds": 5,
@@ -29,7 +41,7 @@
   {"id": "gravity", "weapon": "mp_weapon_grenade_gravity", "projectile": "gravity",
    "does": ["gravity"], "safe_distance": 200, "radius": 160, "seconds": 0},
   {"id": "scan", "task": "ordnance.scan", "ability": "scan",
-   "does": ["scan"], "safe_distance": 0, "radius": 1250, "seconds": 4.5, "event": "ordnance.scan"}
+   "does": ["scan"], "safe_distance": 0, "radius": 3000, "seconds": 3, "cone": 125, "event": "ordnance.scan"}
  ],
  // What it is for. effects: the best first; what a role prefers goes before that. pause_s: of a squad between 2 uses,
  // divided by grenade_rate of npc-tactics.json and of the man in outfit.json.

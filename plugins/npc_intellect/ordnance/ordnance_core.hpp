@@ -31,6 +31,8 @@ struct OrdnanceKind
     double safe_distance = 0;      // friends keep this far from the burst, 0: it does them no harm
     double radius = 0, seconds = 0; // of the effect
     std::string event;             // told when the effect begins, empty: only ordnance.burst
+    double cone = 0;               // degrees of the effect toward the place, 0: all around
+    std::string out_task;          // of script-bridge.json, once it left the hand, empty: none
     std::string zone;              // kind of the danger zone that hides what is behind it, empty: none
 };
 
@@ -71,6 +73,7 @@ struct OrdnancePorts
     std::function<Handle(Handle npc, const std::string& weapon)> give;
     std::function<bool(Handle npc, const Vec3& aim, Handle weapon)> toss;
     std::function<bool(Handle npc, const OrdnanceKind& kind, const Vec3& at)> trigger;
+    std::function<void(Handle npc, const OrdnanceKind& kind, const Vec3& lands)> left; // it left his hand
     std::function<void(const spatial::Zone& zone)> zone;
 };
 
@@ -124,6 +127,7 @@ class OrdnanceCore final : public Ordnance
         Handle npc = kNoHandle;
         std::string kind, purpose;
         Vec3 lands;
+        Vec3 toward; // where a cone opens to
         double bursts = 0, flight = 0;
         bool out = false;    // it left his hand
         bool placed = false; // the game told where it lands

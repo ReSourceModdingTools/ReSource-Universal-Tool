@@ -117,6 +117,12 @@
      "first_grenade_delay_s": 20,
      "drone_rate": 0.3,
      "tick_rate": 0.3,
+     "heal_drone_rate": 0.4,
+     "wall_rate": 0.6,
+     "hack_rate": 0.8,
+     "rack_rate": 0.4,
+     "stun_rate": 1.2,
+     "barrel_rate": 1.2,
      "first_deploy_delay_s": 25,
      "retreat_threshold": 0.7,
      "merge_below_share": 0.75,
@@ -147,6 +153,12 @@
      "first_grenade_delay_s": 15,
      "drone_rate": 0.5,
      "tick_rate": 0.5,
+     "heal_drone_rate": 0.7,
+     "wall_rate": 1.05,
+     "hack_rate": 1.4,
+     "rack_rate": 0.7,
+     "stun_rate": 2.1,
+     "barrel_rate": 2.1,
      "first_deploy_delay_s": 18,
      "retreat_threshold": 0.6,
      "merge_below_share": 0.6,
@@ -177,6 +189,12 @@
      "first_grenade_delay_s": 10,
      "drone_rate": 1,
      "tick_rate": 1,
+     "heal_drone_rate": 1,
+     "wall_rate": 1.5,
+     "hack_rate": 2,
+     "rack_rate": 1,
+     "stun_rate": 3,
+     "barrel_rate": 3,
      "first_deploy_delay_s": 12,
      "retreat_threshold": 0.4,
      "merge_below_share": 0.5,
@@ -207,6 +225,12 @@
      "first_grenade_delay_s": 7,
      "drone_rate": 1.5,
      "tick_rate": 1.5,
+     "heal_drone_rate": 1.3,
+     "wall_rate": 1.95,
+     "hack_rate": 2.6,
+     "rack_rate": 1.3,
+     "stun_rate": 3.9,
+     "barrel_rate": 3.9,
      "first_deploy_delay_s": 8,
      "retreat_threshold": 0.25,
      "merge_below_share": 0.4,
@@ -237,6 +261,12 @@
      "first_grenade_delay_s": 5,
      "drone_rate": 2,
      "tick_rate": 2,
+     "heal_drone_rate": 1.6,
+     "wall_rate": 2.4,
+     "hack_rate": 3.2,
+     "rack_rate": 1.6,
+     "stun_rate": 4.8,
+     "barrel_rate": 4.8,
      "first_deploy_delay_s": 5,
      "retreat_threshold": 0.15,
      "merge_below_share": 0.3,
@@ -3175,6 +3205,20 @@
     "caution": 1,
     "rides": 1
    },
+   // As far as somebody throws a barrel.
+   "trap_choke": {
+    "find": "chokepoint",
+    "toward": 0.3,
+    "side": 0,
+    "angle": 60,
+    "radius": 800,
+    "near": 0,
+    "far": 0,
+    "must_fire": false,
+    "spacing": 90,
+    "seconds": 20,
+    "caution": 1
+   },
    "chokepoint": {
     "find": "chokepoint",
     "toward": 0.5,
@@ -3477,6 +3521,8 @@
   // sends out in a minute; deploy_scale of the difficulty changes all of them. The task of script-bridge.json does it.
   // thrown: the task answers with a weapon and he throws it as he throws a grenade. live: how many of a squad there may
   // be at once, 0 when the game ends them by itself. near and far: how far the enemy is, far 0 for any distance.
+  // places: rows of places it goes to, tried in order; without them it goes to the enemy. What a place looks at counts:
+  // the passage of a chokepoint, the corner the enemy will come around.
   "deploys": {
    // needs: the ability of the outfit it takes. when: what it is for, on what the squad knows.
    "drone_recon": {
@@ -3490,6 +3536,31 @@
    "tick": {
     "task": "deploy.tick", "rate": "tick_rate", "thrown": true, "needs": "tick",
     "live": 0, "near": 300, "far": 1500, "again_s": 5
+   },
+   // und is low while somebody of the squad was hit just now.
+   "heal_drone": {
+    "task": "deploy.heal_drone", "rate": "heal_drone_rate", "thrown": false, "needs": "heal_drone",
+    "when": [{"fact": "und", "below": 0.6}], "live": 1, "near": 0, "far": 0, "again_s": 10
+   },
+   "amped_wall": {
+    "task": "deploy.amped_wall", "rate": "wall_rate", "thrown": false, "needs": "amped_wall",
+    "live": 1, "near": 350, "far": 3000, "again_s": 5
+   },
+   "hack": {
+    "task": "deploy.hack", "rate": "hack_rate", "thrown": false, "needs": "hack",
+    "live": 0, "near": 0, "far": 0, "again_s": 10
+   },
+   "rack": {
+    "task": "deploy.rack", "rate": "rack_rate", "thrown": false, "needs": "rack",
+    "live": 0, "near": 0, "far": 0, "again_s": 10
+   },
+   "titan_stun": {
+    "task": "deploy.titan_stun", "rate": "stun_rate", "thrown": false, "needs": "titan_stun",
+    "live": 0, "near": 0, "far": 1500, "again_s": 10
+   },
+   "barrel": {
+    "task": "deploy.barrel", "rate": "barrel_rate", "thrown": true, "needs": "barrel",
+    "places": ["trap_choke", "cover"], "live": 0, "near": 250, "far": 2500, "again_s": 6
    }
   },
   "traits_keys": ["npc_intellect_rank", "rb_npc_rank"],

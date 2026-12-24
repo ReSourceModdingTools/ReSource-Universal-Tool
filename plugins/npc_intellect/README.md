@@ -40,6 +40,9 @@ Each module is 1 folder. They run in the order of `profile/hooks.json`.
   soldiers' route planning.
 - `outfit`: each soldier gets a role, a weapon, a seniority and traits of his own by chance. Roles can have abilities
   and give things to those near them: a medic heals, a comms man keeps radios and machines safe.
+  The weapons are the ported Titanfall 2 ones when the level has them, and those of this game otherwise.
+  Specialists set things up through the `deploys` of `npc-tactics.json`: a drone that heals around its medic, amped
+  walls, gas barrels at passages and corners which their owner shoots himself, and hacks of machines and Titans.
 - `medic`: acts with the wounded and the dead, in stages, each with the clips of everybody who takes part.
 - `repertoire`: which clip a soldier plays for a use, which face he makes, and which clips are never asked for.
 - `idle`: what soldiers do while nothing happens. It lives in the folder `patrol`.

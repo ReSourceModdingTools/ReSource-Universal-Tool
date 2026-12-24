@@ -1,0 +1,7 @@
+#base "mp_weapon_smr.txt"
+
+WeaponData
+{
+	"weaponBaseClass"	"mp_weapon_smr"
+	"playermodel"	"mdl/ports/w_arl_425989f8/w_arl.rmdl"
+}

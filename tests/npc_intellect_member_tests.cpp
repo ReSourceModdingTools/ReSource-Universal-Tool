@@ -328,6 +328,18 @@ void fire_tests()
     check(plan_fire(facts).place.x == 700, "the place his squad names goes before it");
     facts.visible = true;
     check(!plan_fire(facts).at_place, "somebody he sees he shoots at");
+
+    facts.has_trap = true;
+    facts.trap = {300, 10, 0};
+    facts.trap_until = kStart + 1;
+    plan = plan_fire(facts);
+    check(plan.at_place && plan.place.x == 300 && plan.radius == 0 && plan.until == kStart + 1,
+          "a trap of his next to an enemy is shot first");
+    facts.close = true;
+    check(!plan_fire(facts).at_place, "up close he defends himself instead");
+    facts.close = false;
+    facts.now = facts.trap_until;
+    check(!plan_fire(facts).at_place, "an old word about a trap counts no more");
 }
 
 void ready_tests()

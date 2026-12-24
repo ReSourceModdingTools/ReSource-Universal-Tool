@@ -405,6 +405,9 @@ struct FireFacts
     double area = 0; // radius 1 man covers
     bool burst_over = false;
     bool has_token = false; // for shooting
+    bool has_trap = false;  // a trap of his own is worth a shot now
+    Vec3 trap;
+    double trap_until = 0;
 };
 struct FirePlan
 {

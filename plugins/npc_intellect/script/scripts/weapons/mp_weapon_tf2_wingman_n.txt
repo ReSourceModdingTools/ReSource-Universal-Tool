@@ -1,0 +1,7 @@
+#base "mp_weapon_wingman_n.txt"
+
+WeaponData
+{
+	"weaponBaseClass"	"mp_weapon_wingman_n"
+	"playermodel"	"mdl/ports/w_wingman_elite_e72f2a62/w_wingman_elite.rmdl"
+}

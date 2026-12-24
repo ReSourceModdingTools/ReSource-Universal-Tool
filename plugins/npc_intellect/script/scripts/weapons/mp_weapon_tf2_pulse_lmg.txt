@@ -1,0 +1,7 @@
+#base "mp_weapon_pulse_lmg.txt"
+
+WeaponData
+{
+	"weaponBaseClass"	"mp_weapon_pulse_lmg"
+	"playermodel"	"mdl/ports/w_pulse_lmg_5a666362/w_pulse_lmg.rmdl"
+}

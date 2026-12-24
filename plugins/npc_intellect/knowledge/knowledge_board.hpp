@@ -115,8 +115,10 @@ class KnowledgeBoard final : public Knowledge
     // The soldier was hit. `share` is the damage against his full health.
     void hurt_by(Handle soldier, Handle attacker, const DamageKindRow* kind, std::string_view part, double share,
                  const Vec3& where);
-    // Whoever is in the radius is known to the squad for so long.
-    void scan(SquadId squad, Handle scanner, const Vec3& centre, float radius, double seconds);
+    // Whoever is there at this moment is known to the squad: 1 look, nobody is followed. `cone`: degrees around `toward`
+    // from the centre, 0 for all around.
+    void scan(SquadId squad, Handle scanner, const Vec3& centre, float radius, const Vec3& toward = {},
+              double cone = 0);
     // Soldiers who are not fighting look for the dead of their side.
     void discover(Remains& remains);
     // He laid down his weapon, or took it up again. While he has none he tells nobody anything and nobody counts him.
@@ -278,15 +280,6 @@ class KnowledgeBoard final : public Knowledge
         float radius = 0;
         double due = 0;
     };
-    struct Scan
-    {
-        SquadId squad = kNoSquad;
-        Handle scanner = kNoHandle;
-        Vec3 centre;
-        float radius = 0;
-        double until = 0;
-        std::map<Handle, Vec3> told; // where the game was told that each is
-    };
     // A worry on its way to the others.
     struct Worry
     {
@@ -336,7 +329,6 @@ class KnowledgeBoard final : public Knowledge
     static double daze_left(const Daze& daze, double now);
     void shake(const Shake& what);
     void run_shakes();
-    void run_scans();
     OpponentView view_of(SquadId id, const Squad& group, Handle who, const std::vector<Contact>& others) const;
     // Adds what has to be announced to `said`.
     void judge(SquadId id, Squad& group, Handle who, const std::vector<Contact>& others, std::vector<Event>& said);
@@ -369,7 +361,6 @@ class KnowledgeBoard final : public Knowledge
     Reports reports_;
     std::vector<Worry> worries_;
     std::vector<Shake> shakes_;
-    std::vector<Scan> scans_;
     std::set<Handle> yielded_;
 };
 

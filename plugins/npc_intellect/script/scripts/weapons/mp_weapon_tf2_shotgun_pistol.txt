@@ -1,0 +1,7 @@
+#base "mp_weapon_shotgun_pistol.txt"
+
+WeaponData
+{
+	"weaponBaseClass"	"mp_weapon_shotgun_pistol"
+	"playermodel"	"mdl/ports/w_pstl_sa3_8b91e9a0/w_pstl_sa3.rmdl"
+}

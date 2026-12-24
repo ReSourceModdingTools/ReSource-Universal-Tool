@@ -219,6 +219,58 @@
     {
       "from": "plugins/npc_intellect/script/scripts/weapons/mp_weapon_tf2_defender.txt",
       "to": "mods/ResourceNpcIntellect/scripts/weapons/mp_weapon_tf2_defender.txt"
+    },
+    {
+      "from": "plugins/npc_intellect/script/scripts/weapons/mp_weapon_tf2_rspn101_og.txt",
+      "to": "mods/ResourceNpcIntellect/scripts/weapons/mp_weapon_tf2_rspn101_og.txt"
+    },
+    {
+      "from": "plugins/npc_intellect/script/scripts/weapons/mp_weapon_tf2_alternator_smg.txt",
+      "to": "mods/ResourceNpcIntellect/scripts/weapons/mp_weapon_tf2_alternator_smg.txt"
+    },
+    {
+      "from": "plugins/npc_intellect/script/scripts/weapons/mp_weapon_tf2_arc_launcher.txt",
+      "to": "mods/ResourceNpcIntellect/scripts/weapons/mp_weapon_tf2_arc_launcher.txt"
+    },
+    {
+      "from": "plugins/npc_intellect/script/scripts/weapons/mp_weapon_tf2_mgl.txt",
+      "to": "mods/ResourceNpcIntellect/scripts/weapons/mp_weapon_tf2_mgl.txt"
+    },
+    {
+      "from": "plugins/npc_intellect/script/scripts/weapons/mp_weapon_tf2_softball.txt",
+      "to": "mods/ResourceNpcIntellect/scripts/weapons/mp_weapon_tf2_softball.txt"
+    },
+    {
+      "from": "plugins/npc_intellect/script/scripts/weapons/mp_weapon_tf2_pulse_lmg.txt",
+      "to": "mods/ResourceNpcIntellect/scripts/weapons/mp_weapon_tf2_pulse_lmg.txt"
+    },
+    {
+      "from": "plugins/npc_intellect/script/scripts/weapons/mp_weapon_tf2_epg.txt",
+      "to": "mods/ResourceNpcIntellect/scripts/weapons/mp_weapon_tf2_epg.txt"
+    },
+    {
+      "from": "plugins/npc_intellect/script/scripts/weapons/mp_weapon_tf2_smr.txt",
+      "to": "mods/ResourceNpcIntellect/scripts/weapons/mp_weapon_tf2_smr.txt"
+    },
+    {
+      "from": "plugins/npc_intellect/script/scripts/weapons/mp_weapon_tf2_shotgun_pistol.txt",
+      "to": "mods/ResourceNpcIntellect/scripts/weapons/mp_weapon_tf2_shotgun_pistol.txt"
+    },
+    {
+      "from": "plugins/npc_intellect/script/scripts/weapons/mp_weapon_tf2_wingman_n.txt",
+      "to": "mods/ResourceNpcIntellect/scripts/weapons/mp_weapon_tf2_wingman_n.txt"
+    },
+    {
+      "from": "plugins/npc_intellect/script/scripts/weapons/mp_weapon_npc_intellect_gas_barrel.txt",
+      "to": "mods/ResourceNpcIntellect/scripts/weapons/mp_weapon_npc_intellect_gas_barrel.txt"
+    },
+    {
+      "from": "plugins/npc_intellect/script/scripts/vscripts/sv_npc_intellect_deploy.gnut",
+      "to": "mods/ResourceNpcIntellect/scripts/vscripts/sv_npc_intellect_deploy.gnut"
+    },
+    {
+      "from": "plugins/npc_intellect/script/scripts/vscripts/sv_npc_intellect_barrel.gnut",
+      "to": "mods/ResourceNpcIntellect/scripts/vscripts/sv_npc_intellect_barrel.gnut"
     }
   ]
 }

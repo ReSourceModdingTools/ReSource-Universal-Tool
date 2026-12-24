@@ -1,0 +1,7 @@
+#base "mp_weapon_softball.txt"
+
+WeaponData
+{
+	"weaponBaseClass"	"mp_weapon_softball"
+	"playermodel"	"mdl/ports/w_softball_at_8916edcc/w_softball_at.rmdl"
+}

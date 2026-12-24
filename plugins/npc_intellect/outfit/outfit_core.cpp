@@ -208,6 +208,7 @@ RoleRow read_role(const Json& entry, SettingsSection& part, const std::string& p
     }
     row.ordnance = words_of(entry, part, "ordnance");
     row.purposes = words_of(entry, part, "purposes");
+    row.immune = words_of(entry, part, "immune");
     if (const Json* const spread = part.nested("seniority"))
         row.seniority = read_spread(spread, place + ".seniority", report);
     if (const Json* const traits = part.nested("traits"))
@@ -329,12 +330,19 @@ bool read_outfit_settings(std::string_view text_in, OutfitSettings& out, Problem
                      if (good)
                          for (const auto& pair : swap->GetObject())
                          {
-                             good = good && pair.value.IsString();
-                             if (pair.value.IsString())
-                                 row.swap.emplace_back(pair.name.GetString(), pair.value.GetString());
+                             const auto wears = [&](const Json& model) {
+                                 good = good && model.IsString();
+                                 if (model.IsString())
+                                     row.swap.emplace_back(pair.name.GetString(), model.GetString());
+                             };
+                             if (pair.value.IsArray())
+                                 for (const Json& model : pair.value.GetArray())
+                                     wears(model);
+                             else
+                                 wears(pair.value);
                          }
                      if (!good)
-                         report.errors.push_back(place + ".swap needs a model for a model");
+                         report.errors.push_back(place + ".swap needs a model, or several to try in order, for a model");
                  }
                  if (const Json* const skins = part.nested("skins"))
                  {
@@ -480,6 +488,7 @@ bool OutfitBook::draw(const Recruit& recruit, const Loaded& loaded, Random& chan
                                                     curve.least, curve.most));
 
     look = {};
+    look.immune = row.immune;
     for (const LookRow& one : settings_.looks)
     {
         if (!one.roles.empty() && std::find(one.roles.begin(), one.roles.end(), row.id) == one.roles.end())

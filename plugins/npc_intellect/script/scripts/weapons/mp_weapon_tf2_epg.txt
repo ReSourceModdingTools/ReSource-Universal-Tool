@@ -1,0 +1,7 @@
+#base "mp_weapon_epg.txt"
+
+WeaponData
+{
+	"weaponBaseClass"	"mp_weapon_epg"
+	"playermodel"	"mdl/ports/w_epg_7a3cbd27/w_epg.rmdl"
+}

@@ -343,50 +343,43 @@ void KnowledgeBoard::hurt_by(Handle soldier, Handle attacker, const DamageKindRo
 
 // Scans
 
-void KnowledgeBoard::scan(SquadId id, Handle scanner, const Vec3& centre, float radius, double seconds)
+void KnowledgeBoard::scan(SquadId id, Handle scanner, const Vec3& centre, float radius, const Vec3& toward,
+                          double cone)
 {
-    if (ready() && squad(id) && radius > 0 && seconds > 0)
-        scans_.push_back({id, scanner, centre, radius, now_ + seconds, {}});
-}
-
-void KnowledgeBoard::run_scans()
-{
-    std::erase_if(scans_, [&](const Scan& one) { return one.until <= now_ || !squad(one.squad); });
-    if (!world_.inside)
+    if (!ready() || !squad(id) || radius <= 0 || !world_.inside)
         return;
-    for (Scan& one : scans_)
+    Squad& group = *squad(id);
+    const double ahead = static_cast<double>(length(toward));
+    // The cosine of half the cone.
+    const double edge = std::cos(std::min(cone, 360.0) * 3.14159265358979323846 / 360);
+    for (const auto& [who, where] : world_.inside(centre, radius, scanner))
     {
-        Squad& group = *squad(one.squad);
-        for (const auto& [who, where] : world_.inside(one.centre, one.radius, one.scanner))
+        if (yielded_.contains(who))
+            continue;
+        const Vec3 to = where - centre;
+        const double away = static_cast<double>(length(to));
+        if (cone > 0 && ahead > 0 && away > 0 && static_cast<double>(dot(to, toward)) < edge * away * ahead)
+            continue;
+        Perception shown;
+        shown.who = who;
+        shown.position = where;
+        shown.time = now_;
+        shown.confidence = settings_.memory.seen_confidence;
+        shown.by = KnownBy::inferred;
+        // Everybody of the squad sees the marker, so nobody has to say it.
+        for (const Handle member : group.members)
         {
-            if (yielded_.contains(who))
+            Mind* const own = mind(member);
+            Contact his;
+            if (!own || (own->memory.contact(settings_.memory, who, now_, his) && his.visible))
                 continue;
-            Perception shown;
-            shown.who = who;
-            shown.position = where;
-            shown.time = now_;
-            shown.confidence = settings_.memory.seen_confidence;
-            shown.by = KnownBy::inferred;
-            const auto told = one.told.find(who);
-            const bool moved = told == one.told.end() ||
-                               static_cast<double>(distance(told->second, where)) > settings_.memory.moved_distance;
-            if (moved)
-                one.told[who] = where;
-            // Everybody of the squad sees the marker, so nobody has to say it.
-            for (const Handle member : group.members)
-            {
-                Mind* const own = mind(member);
-                Contact his;
-                if (!own || (own->memory.contact(settings_.memory, who, now_, his) && his.visible))
-                    continue;
-                take(member, *own, shown, false);
-                if (moved && world_.deliver)
-                    world_.deliver(member, one.scanner, who, where);
-            }
-            onto_board(one.squad, group, shown, one.scanner);
-            if (Contact held; contact_of_squad(one.squad, who, held))
-                announce(one.scanner, one.squad, group, held);
+            take(member, *own, shown, false);
+            if (world_.deliver)
+                world_.deliver(member, scanner, who, where);
         }
+        onto_board(id, group, shown, scanner);
+        if (Contact held; contact_of_squad(id, who, held))
+            announce(scanner, id, group, held);
     }
 }
 

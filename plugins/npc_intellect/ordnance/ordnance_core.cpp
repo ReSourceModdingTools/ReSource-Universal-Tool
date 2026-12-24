@@ -43,10 +43,15 @@ void read_kind(const Json& row, OrdnanceSettings& out, Problems& problems)
     text(row, "ability", kind.ability);
     text(row, "event", kind.event);
     text(row, "zone", kind.zone);
+    text(row, "out_task", kind.out_task);
     kind.does = texts(row, "does");
     number(row, "safe_distance", kind.safe_distance, where, problems);
     number(row, "radius", kind.radius, where, problems);
     number(row, "seconds", kind.seconds, where, problems);
+    if (member(row, "cone"))
+        number(row, "cone", kind.cone, where, problems);
+    if (kind.weapon.empty() && !kind.out_task.empty())
+        problems.push_back(where + ": out_task is for what is thrown");
     if (kind.weapon.empty() == kind.task.empty())
         problems.push_back(where + ": needs either a weapon or a task");
     if (kind.weapon.empty() != kind.projectile.empty())
@@ -57,7 +62,7 @@ void read_kind(const Json& row, OrdnanceSettings& out, Problems& problems)
         problems.push_back(where + " is there twice");
     report_unknown_keys(row,
                         {"id", "weapon", "projectile", "task", "ability", "does", "safe_distance", "radius", "seconds",
-                         "event", "zone"},
+                         "event", "zone", "cone", "out_task"},
                         where, problems);
     out.kinds.push_back(std::move(kind));
 }
@@ -174,6 +179,8 @@ const OrdnancePurpose* OrdnanceCore::purpose_of(std::string_view id) const
 bool OrdnanceCore::usable(Handle npc, const OrdnanceKind& kind) const
 {
     if (!kind.ability.empty() && !ports_.able(npc, kind.ability))
+        return false;
+    if (!kind.out_task.empty() && !ports_.can_run(kind.out_task))
         return false;
     return kind.weapon.empty() ? ports_.can_run(kind.task)
                                : ports_.loaded(kind.weapon) && ports_.projectile(kind.projectile);
@@ -435,6 +442,7 @@ bool OrdnanceCore::use(const OrdnanceUse& use, std::string& error)
             return false;
         }
         flying.lands = feet;
+        flying.toward = use.at;
         begins(flying);
     }
     else
@@ -483,7 +491,11 @@ void OrdnanceCore::left_hand(Handle npc, const Vec3* lands)
         if (one.npc == npc)
         {
             if (!one.out)
+            {
                 one.bursts = kernel_->now() + one.flight;
+                if (const OrdnanceKind* const kind = kind_of(one.kind); kind && !kind->out_task.empty() && ports_.left)
+                    ports_.left(npc, *kind, lands ? *lands : one.lands);
+            }
             one.out = true;
             // A later grenade of his own is not this one.
             if (lands && !one.placed)
@@ -545,6 +557,13 @@ void OrdnanceCore::begins(const Flying& flying)
         event.set("effect", std::string_view(kind->does.front()));
         event.set("radius", kind->radius);
         event.set("seconds", kind->seconds);
+        if (const Vec3 toward = flying.toward - flying.lands; kind->cone > 0 && length(toward) > 0)
+        {
+            const Vec3 way = toward * (1 / length(toward));
+            event.set("cone", kind->cone);
+            event.set("dir_x", static_cast<double>(way.x)).set("dir_y", static_cast<double>(way.y));
+            event.set("dir_z", static_cast<double>(way.z));
+        }
         kernel_->publish(std::move(event));
     };
     if (!kind->weapon.empty())

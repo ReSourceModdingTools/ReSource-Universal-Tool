@@ -1,0 +1,178 @@
+// ReSource Universal Tool: NPC Intellect. The gas barrel soldiers throw: Caustic's own model, gas and rules, for an owner
+// who is no player. It goes off when an enemy comes close, and its owner shoots it as soon as one stands in its reach.
+global function NpcIntellect_BarrelLands
+
+const asset NPC_INTELLECT_BARREL_MODEL = $"mdl/props/caustic_gas_tank/caustic_gas_tank.rmdl"
+const asset NPC_INTELLECT_BARREL_FX = $"P_gastrap_start"
+
+// The values of the game's own barrel, which keeps them to itself.
+const int NPC_INTELLECT_BARREL_HEALTH = 150
+const int NPC_INTELLECT_BARREL_MOST = 6            // of 1 soldier, the oldest goes first
+const float NPC_INTELLECT_BARREL_NEAR = 140.0      // an enemy this close sets it off
+const float NPC_INTELLECT_BARREL_GAS_RADIUS = 256.0
+const float NPC_INTELLECT_BARREL_GAS_SECONDS = 11.0
+const float NPC_INTELLECT_BARREL_GAS_HEIGHT = 48.0
+const float NPC_INTELLECT_BARREL_DELAY = 0.2
+const float NPC_INTELLECT_BARREL_LOOK = 0.2        // seconds between 2 looks at who is near
+
+struct
+{
+    table< entity, array<entity> > barrels // by owner, the oldest first
+} file
+
+void function NpcIntellect_BarrelLands( entity owner, vector origin, vector angles )
+{
+    if ( !IsValid( owner ) || !ModelIsPrecached( NPC_INTELLECT_BARREL_MODEL ) )
+        return
+    thread BarrelThread( owner, origin, <0, angles.y, 0> )
+}
+
+void function BarrelThread( entity owner, vector origin, vector angles )
+{
+    int team = owner.GetTeam()
+    entity barrel = CreatePropScript( NPC_INTELLECT_BARREL_MODEL, origin, angles, SOLID_CYLINDER )
+    barrel.DisableHibernation()
+    barrel.SetMaxHealth( NPC_INTELLECT_BARREL_HEALTH )
+    barrel.SetHealth( NPC_INTELLECT_BARREL_HEALTH )
+    barrel.SetDamageNotifications( false )
+    barrel.SetDeathNotifications( false )
+    barrel.SetArmorType( ARMOR_TYPE_HEAVY )
+    barrel.SetBlocksRadiusDamage( false )
+    barrel.SetOwner( owner )
+    SetTeam( barrel, team )
+    barrel.e.isGasSource = true
+    barrel.e.noOwnerFriendlyFire = false
+    barrel.e.isBusy = false
+    barrel.RemoveFromAllRealms()
+    barrel.AddToOtherEntitysRealms( owner )
+    barrel.SetPhysics( MOVETYPE_FLY )
+    MakeEntityAsGasEmitter( barrel )
+    SetObjectCanBeMeleed( barrel, true )
+    SetVisibleEntitiesInConeQueriableEnabled( barrel, false )
+    barrel.Highlight_Enable()
+    AddSonarDetectionForPropScript( barrel )
+    string noSpawn = CreateNoSpawnArea( TEAM_INVALID, team, origin, -1.0, NPC_INTELLECT_BARREL_GAS_RADIUS )
+    // Only for its owner: nobody else picks it as a target.
+    barrel.EnableAttackableByAI( AI_PRIORITY_NO_THREAT, 0, AI_AP_FLAG_NONE )
+    KeepCount( owner, barrel )
+
+    OnThreadEnd(
+        function() : ( barrel, noSpawn )
+        {
+            DeleteNoSpawnArea( noSpawn )
+            if ( IsValid( barrel ) )
+            {
+                StopSoundOnEntity( barrel, "GasTrap_TrapLoop" )
+                barrel.Destroy()
+            }
+        }
+    )
+    barrel.EndSignal( "OnDestroy" )
+
+    barrel.SetTakeDamageType( DAMAGE_EVENTS_ONLY )
+    AddEntityCallback_OnDamaged( barrel, OnBarrelDamaged )
+    waitthread PlayAnim( barrel, "prop_caustic_gastank_predeploy", barrel )
+    waitthread PlayAnim( barrel, "prop_caustic_gastank_deploy", barrel )
+
+    while ( !barrel.e.isBusy )
+    {
+        float nearest = NearestEnemy( barrel, team )
+        if ( nearest <= NPC_INTELLECT_BARREL_NEAR )
+            barrel.e.isBusy = true
+        else if ( nearest <= NPC_INTELLECT_BARREL_GAS_RADIUS )
+            OwnerShoots( owner, barrel )
+        if ( !barrel.e.isBusy )
+            wait NPC_INTELLECT_BARREL_LOOK
+    }
+
+    entity attacker = IsValid( owner ) ? owner : svGlobal.worldspawn
+    EmitSoundOnEntity( barrel, "GasTrap_Activate" )
+    EmitSoundOnEntity( barrel, "GasTrap_TrapLoop" )
+    entity effect = PlayLoopFXOnEntity( NPC_INTELLECT_BARREL_FX, barrel, "fx_top" )
+    wait NPC_INTELLECT_BARREL_DELAY
+    if ( !IsValid( attacker ) )
+        attacker = svGlobal.worldspawn
+    CreateGasCloudMediumAtOrigin( barrel, attacker, barrel.GetOrigin() + <0, 0, NPC_INTELLECT_BARREL_GAS_HEIGHT>, NPC_INTELLECT_BARREL_GAS_SECONDS )
+    wait NPC_INTELLECT_BARREL_GAS_SECONDS
+    if ( IsValid( effect ) )
+        effect.Destroy()
+}
+
+void function KeepCount( entity owner, entity barrel )
+{
+    // Owners who are gone need no list any more.
+    array<entity> gone
+    foreach ( entity one, array<entity> list in file.barrels )
+    {
+        if ( !IsValid( one ) )
+            gone.append( one )
+    }
+    foreach ( one in gone )
+        delete file.barrels[ one ]
+
+    if ( !( owner in file.barrels ) )
+        file.barrels[ owner ] <- []
+    ArrayRemoveInvalid( file.barrels[ owner ] )
+    file.barrels[ owner ].append( barrel )
+    while ( file.barrels[ owner ].len() > NPC_INTELLECT_BARREL_MOST )
+    {
+        entity oldest = file.barrels[ owner ].remove( 0 )
+        if ( IsValid( oldest ) )
+            oldest.Destroy()
+    }
+}
+
+float function NearestEnemy( entity barrel, int team )
+{
+    array<entity> others = GetPlayerArrayOfEnemies( team )
+    others.extend( GetNPCArrayEx( "any", TEAM_ANY, team, barrel.GetOrigin(), NPC_INTELLECT_BARREL_GAS_RADIUS ) )
+    float nearest = NPC_INTELLECT_BARREL_GAS_RADIUS + 1.0
+    foreach ( ent in others )
+    {
+        if ( IsAlive( ent ) && IsEnemyTeam( team, ent.GetTeam() ) && ent.DoesShareRealms( barrel ) )
+            nearest = min( nearest, Distance( ent.GetOrigin(), barrel.GetOrigin() ) )
+    }
+    return nearest
+}
+
+// He turns his gun on it while he has a line to it. The plugin aims for him; the game gets it as his second enemy, as it
+// does for its own barrels.
+void function OwnerShoots( entity owner, entity barrel )
+{
+    if ( !IsAlive( owner ) || !owner.IsNPC() )
+        return
+    vector middle = barrel.GetWorldSpaceCenter()
+    TraceResults sight = TraceLine( owner.EyePosition(), middle, [ owner, barrel ], TRACE_MASK_SHOT, TRACE_COLLISION_GROUP_NONE )
+    if ( sight.fraction < 1.0 )
+        return
+    owner.SetSecondaryEnemy( barrel )
+    NpcIntellect_Tell( "soldier.shoots_trap", owner, barrel,
+        NpcIntellect_PlaceFact( middle ) + NpcIntellect_NumberFact( "seconds", NPC_INTELLECT_BARREL_LOOK * 3 ) )
+}
+
+void function OnBarrelDamaged( entity barrel, var damageInfo )
+{
+    if ( barrel.e.isBusy )
+        return
+    int source = DamageInfo_GetDamageSourceIdentifier( damageInfo )
+    if ( source == eDamageSourceId.damagedef_grenade_gas || source == eDamageSourceId.damagedef_gas_exposure )
+        return
+
+    entity attacker = DamageInfo_GetAttacker( damageInfo )
+    if ( !IsValid( attacker ) )
+        return
+    bool burst = ( DamageInfo_GetCustomDamageType( damageInfo ) & ( DF_EXPLOSION | DF_MELEE ) ) != 0
+    // The tank sets it off; whoever shoots the body of somebody else's barrel breaks it.
+    if ( burst || attacker == barrel.GetOwner() || DamageInfo_GetHitBox( damageInfo ) > 0 )
+        barrel.e.isBusy = true
+    else
+        thread BarrelBreaksThread( barrel )
+}
+
+// Not in the middle of the damage it just took.
+void function BarrelBreaksThread( entity barrel )
+{
+    barrel.EndSignal( "OnDestroy" )
+    WaitFrame()
+    barrel.Destroy()
+}

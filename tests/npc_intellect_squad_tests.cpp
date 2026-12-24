@@ -1819,7 +1819,10 @@ void deploy_tests()
     check(sent_by(facts, "nothing").empty(), "deploy: without the ability nothing is sent out");
 
     for (DeployMan& man : men)
+    {
         man.distance = 10;
+        man.can = [&](std::string_view one) { return one == recon.needs; };
+    }
     core.fight(squad, false, now);
     core.fight(squad, true, now);
     check(!core.next(squad, men, tuning, 0, 1, now + 100, who, &facts), "deploy: not with the enemy in arm's reach");

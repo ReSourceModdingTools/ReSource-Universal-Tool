@@ -24,6 +24,7 @@ struct DeployRow
     double farthest = 0;
     double again = 0;         // seconds before the same man is asked again
     std::string needs;        // the ability it takes, empty when every man can
+    std::vector<std::string> places; // rows of places it goes to, tried in order. Empty: to the enemy
     std::vector<FactTest> when; // what it is for, on the squad's features: a lost enemy, a pinned one
 };
 

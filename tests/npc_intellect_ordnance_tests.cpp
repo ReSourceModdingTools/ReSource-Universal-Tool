@@ -37,6 +37,7 @@ struct Range
 {
     Kernel kernel;
     std::set<std::string> missing;              // weapons and tasks this level lacks
+    bool ported = false;                        // it has the Titanfall 2 grenades too
     std::set<std::string> blocked;              // projectiles that find no way
     std::vector<std::string> likes;
     std::map<Handle, Vec3> places{{kMan, {}}, {kMate, {-300, 0, 0}}};
@@ -44,6 +45,7 @@ struct Range
     double rate = 1;
     int solved = 0;
     std::vector<std::string> given;
+    std::vector<std::string> left; // kinds that had something to do once out of the hand
     std::vector<Vec3> aims;
     std::vector<spatial::Zone> zones;
     std::vector<Event> events;
@@ -60,7 +62,14 @@ struct Range
     OrdnancePorts ports()
     {
         OrdnancePorts out;
-        out.loaded = out.can_run = [this](const std::string& name) { return missing.count(name) == 0; };
+        out.loaded = out.can_run = [this](const std::string& name) {
+            static const std::set<std::string> ports{
+                "mp_weapon_resource_tf2_frag_grenade", "mp_weapon_resource_tf2_satchel",
+                "mp_weapon_resource_tf2_thermite_grenade", "mp_weapon_resource_tf2_grenade_gravity",
+                "mp_weapon_resource_tf2_grenade_emp"};
+            return missing.count(name) == 0 && (ported || ports.count(name) == 0);
+        };
+        out.left = [this](Handle, const OrdnanceKind& kind, const Vec3&) { left.push_back(kind.id); };
         out.projectile = [](const std::string&) { return true; };
         out.able = [this](Handle, const std::string&) { return able; };
         out.preferred = [this](Handle) { return likes; };
@@ -171,6 +180,33 @@ void choice_tests()
     }
 }
 
+void ported_tests()
+{
+    Range range;
+    range.ported = true;
+    check(range.asked("kill") == "frag_tf2", "ordnance: a ported grenade goes before the one of this game");
+    range.missing = {"ordnance.satchel"};
+    range.core.clear();
+    const std::vector<std::string> without = range.core.kinds(kMan);
+    check(std::find(without.begin(), without.end(), "satchel") == without.end(),
+          "ordnance: a satchel nobody can set off is not carried");
+    range.missing.clear();
+    range.core.clear();
+    range.likes = {"mp_weapon_resource_tf2_satchel"};
+    std::string error;
+    check(range.asked("kill") == "satchel" && range.core.use({kMan, "kill", kThere, kFoe}, error) && range.left.empty(),
+          "ordnance: a satchel in the hand is left alone");
+    range.core.left_hand(kMan, nullptr);
+    range.pass(0.25);
+    check(range.left == std::vector<std::string>{"satchel"}, "ordnance: its task runs once it is out of the hand");
+    range.able = false;
+    range.core.clear();
+    const std::vector<std::string> plain = range.core.kinds(kMan);
+    check(std::find(plain.begin(), plain.end(), "satchel") == plain.end() &&
+              std::find(plain.begin(), plain.end(), "gas") == plain.end(),
+          "ordnance: charges and gas are for those trained for them");
+}
+
 void ahead_tests()
 {
     Range range;
@@ -268,6 +304,8 @@ void effect_tests()
         const Event* const scan = range.last("ordnance.scan");
         check(scan && scan->squad == kSquad && scan->number("radius", 0) > 0 && range.count("ordnance.thrown") == 0,
               "ordnance: the squad hears of the scan");
+        check(scan && scan->number("cone", 0) > 0 && scan->number("dir_x", 0) > 0.9,
+              "ordnance: the scan has a direction and a width");
     }
     {
         Range range;
@@ -320,6 +358,7 @@ void settings_tests()
 const npci_tests::Suite suite("ordnance", [] {
     settings_tests();
     choice_tests();
+    ported_tests();
     ahead_tests();
     safety_tests();
     throw_tests();

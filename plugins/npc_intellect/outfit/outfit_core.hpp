@@ -85,6 +85,7 @@ struct RoleRow
     TraitCurves traits;              // over the common ones
     std::map<std::string, double, std::less<>> abilities;
     std::vector<Aura> auras;
+    std::vector<std::string> immune; // names of the game's damage sources that do him nothing
 };
 
 struct ExperienceRow
@@ -97,7 +98,7 @@ struct LookRow
 {
     std::string id;
     std::vector<std::string> roles;                        // empty: every role
-    std::vector<std::pair<std::string, std::string>> swap; // model he has, model he gets
+    std::vector<std::pair<std::string, std::string>> swap; // part of the name of the model he has, model he gets
     std::vector<std::string> bodygroups;                   // chance picks 1 of their models
     std::vector<int> skins;                                // chance picks 1
 };
@@ -147,6 +148,7 @@ struct Appearance
     std::vector<std::pair<std::string, std::string>> swap;
     std::vector<std::pair<std::string, double>> bodygroups; // and 0 to 1, which of its models
     std::optional<int> skin;
+    std::vector<std::string> immune;
 };
 
 // A soldier as he is now, for auras and effects.

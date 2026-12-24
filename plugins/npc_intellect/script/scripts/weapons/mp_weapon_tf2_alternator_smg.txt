@@ -1,0 +1,7 @@
+#base "mp_weapon_alternator_smg.txt"
+
+WeaponData
+{
+	"weaponBaseClass"	"mp_weapon_alternator_smg"
+	"playermodel"	"mdl/ports/w_alternator_smg_18a6e137/w_alternator_smg.rmdl"
+}

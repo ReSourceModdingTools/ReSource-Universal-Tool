@@ -8,6 +8,9 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstdio>
+#include <map>
+#include <set>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -148,7 +151,10 @@ void draw_tests()
         const bool ported = book.draw(recruit(104), everything, kernel.stream("outfit", 104), outfit, look, row.id) &&
                             !of_this_game(outfit.weapon);
         check(ported, "outfit: every role takes a ported Titanfall 2 weapon when there is one");
-        const bool own = std::any_of(row.weapons.begin(), row.weapons.end(), [](const auto& entry) { return entry.empty(); });
+        const auto fallback = std::find_if(row.weapons.begin(), row.weapons.end(), [&](const auto& entry) {
+            return entry.empty() || std::any_of(entry.begin(), entry.end(), of_this_game);
+        });
+        const bool own = fallback != row.weapons.end() && fallback->empty();
         check(book.draw(recruit(105), of_this_game, kernel.stream("outfit", 105), outfit, look, row.id) &&
                   of_this_game(outfit.weapon) && outfit.weapon.empty() == own,
               "outfit: every role falls back to a weapon of this game or his own");
@@ -162,6 +168,48 @@ void draw_tests()
     check(book.of(102, outfit) && outfit.weapon.empty(), "outfit: whoever could not get the weapon has his own");
     book.forget(102);
     check(!book.decided(102), "outfit: who is gone is forgotten");
+}
+
+void loadout_tests()
+{
+    const OutfitSettings settings = shipped();
+    const std::map<std::string, std::set<std::string>> wanted{
+        {"rifleman", {"rspn101", "rspn101_og", "vinson", "hemlok"}},
+        {"lmg", {"lmg"}},
+        {"smg", {"car", "r97", "alternator_smg"}},
+        {"shotgunner", {"shotgun", "mastiff"}},
+        {"marksman", {"dmr", "g2", "doubletake"}},
+        {"sniper", {"sniper"}},
+        {"anti_titan", {"rocket_launcher", "arc_launcher", "defender", "mgl"}},
+        {"demolitionist", {"softball", "pulse_lmg", "epg", "smr"}},
+        {"comms", {"shotgun_pistol"}},
+        {"medic", {"wingman_n"}},
+        {"crowd_control", {"esaw"}},
+        {"amped_wall", {"rspn101", "rspn101_og", "vinson", "hemlok"}}};
+    for (const auto& [id, names] : wanted)
+    {
+        const auto row = std::find_if(settings.roles.begin(), settings.roles.end(),
+                                      [&](const RoleRow& one) { return one.id == id; });
+        std::set<std::string> carried;
+        if (row != settings.roles.end() && !row->weapons.empty())
+            for (const std::string& weapon : row->weapons.front())
+                carried.insert(weapon.substr(std::string("mp_weapon_tf2_").size()));
+        check(carried == names, "outfit: every role carries what it was given");
+        if (carried != names)
+            std::printf("  %s\n", id.c_str());
+        if (row != settings.roles.end())
+            check(row->immune.empty() == (id != "crowd_control"), "outfit: gas does nothing to the gas man only");
+    }
+
+    OutfitBook book;
+    book.configure(settings);
+    const auto everything = [](const std::string&) { return true; };
+    Kernel kernel;
+    Outfit outfit;
+    Appearance look;
+    check(book.draw(recruit(200), everything, kernel.stream("outfit", 200), outfit, look, "crowd_control") &&
+              !look.immune.empty(),
+          "outfit: what he is immune to is part of how he is fitted out");
 }
 
 void trait_tests()
@@ -361,6 +409,7 @@ void script_tests()
 const npci_tests::Suite suite("outfit", [] {
     settings_tests();
     draw_tests();
+    loadout_tests();
     trait_tests();
     aura_tests();
     shipped_role_tests();

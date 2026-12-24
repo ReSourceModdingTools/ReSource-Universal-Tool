@@ -100,6 +100,117 @@
     ]
    }
   ],
+  "deploy.heal_drone": [
+   {
+    "function": "NpcIntellect_HealDrone",
+    "signature": "entity functionref( entity, string, string, float, float, float, float, int, float, float )",
+    "args": [
+     { "type": "entity", "from": "source" },
+     { "type": "string", "value": "npc_drone_plasma" },
+     { "type": "string", "query": "actuation.sequence", "args": {
+      "who": { "type": "entity", "from": "source" }, "name": { "type": "string", "value": "pt_activate_drone_indoor" } } },
+     { "type": "float", "value": 84 },
+     { "type": "float", "value": 28 },
+     { "type": "float", "value": 256 },
+     { "type": "float", "value": 7 },
+     { "type": "int", "value": 3 },
+     { "type": "float", "value": 1 },
+     { "type": "float", "value": 20 }
+    ]
+   }
+  ],
+  "deploy.amped_wall": [
+   {
+    "function": "NpcIntellect_AmpedWall",
+    "signature": "entity functionref( entity, vector, string, float, int, float )",
+    "args": [
+     { "type": "entity", "from": "source" },
+     { "type": "vector", "from": "position" },
+     { "type": "string", "query": "actuation.sequence", "args": {
+      "who": { "type": "entity", "from": "source" }, "name": { "type": "string", "value": "pt_satchel_charge_start" } } },
+     { "type": "float", "value": 56 },
+     { "type": "int", "value": 225 },
+     { "type": "float", "value": 15 }
+    ]
+   }
+  ],
+  "deploy.hack": [
+   {
+    "function": "NpcIntellect_HackMachine",
+    "signature": "entity functionref( entity, string, string, float, float, string )",
+    "args": [
+     { "type": "entity", "from": "source" },
+     { "type": "string", "value": "npc_spectre" },
+     { "type": "string", "query": "actuation.sequence", "args": {
+      "who": { "type": "entity", "from": "source" }, "name": { "type": "string", "value": "pt_console_idle" } } },
+     { "type": "float", "value": 500 },
+     { "type": "float", "value": 2.5 },
+     { "type": "string", "value": "diag_spectre_gs_LeechEnd_01_1" }
+    ]
+   }
+  ],
+  // The mod ReSourceSpectreRacks opens its racks itself. Without it nobody looks for one.
+  "deploy.rack": [
+   {
+    "function": "NpcIntellect_FindRack",
+    "signature": "entity functionref( entity, string, string, float )",
+    "args": [
+     { "type": "entity", "from": "source" },
+     { "type": "string", "value": "rack_spectre_wall" },
+     { "type": "string", "query": "actuation.sequence", "args": {
+      "who": { "type": "entity", "from": "source" }, "name": { "type": "string", "value": "pt_console_idle" } } },
+     { "type": "float", "value": 500 }
+    ],
+    "then": {
+     "function": "ResourceSpectreRack_Deploy",
+     "signature": "void functionref( entity, entity )",
+     "args": [ { "type": "entity", "from": "result" }, { "type": "entity", "from": "source" } ]
+    }
+   },
+   {
+    "function": "NpcIntellect_FindRack",
+    "signature": "entity functionref( entity, string, string, float )",
+    "args": [
+     { "type": "entity", "from": "source" },
+     { "type": "string", "value": "rack_spectre_wall" },
+     { "type": "string", "query": "actuation.sequence", "args": {
+      "who": { "type": "entity", "from": "source" }, "name": { "type": "string", "value": "pt_console_idle" } } },
+     { "type": "float", "value": 500 }
+    ],
+    "then": {
+     "function": "ResourceSpectreRack_Deploy",
+     "signature": "void functionref( entity, entity = null )",
+     "args": [ { "type": "entity", "from": "result" }, { "type": "entity", "from": "source" } ]
+    }
+   }
+  ],
+  "deploy.titan_stun": [
+   {
+    "function": "NpcIntellect_StunTitan",
+    "signature": "entity functionref( entity, entity, string, float, float, float, float, float )",
+    "args": [
+     { "type": "entity", "from": "source" },
+     { "type": "entity", "from": "subject" },
+     { "type": "string", "query": "actuation.sequence", "args": {
+      "who": { "type": "entity", "from": "source" }, "name": { "type": "string", "value": "pt_console_idle" } } },
+     { "type": "float", "value": 1500 },
+     { "type": "float", "value": 1.5 },
+     { "type": "float", "value": 1 },
+     { "type": "float", "value": 0.35 },
+     { "type": "float", "value": 0.5 }
+    ]
+   }
+  ],
+  "deploy.barrel": [
+   {
+    "function": "NpcIntellect_LooseWeapon",
+    "signature": "entity functionref( entity, string )",
+    "args": [
+     { "type": "entity", "from": "source" },
+     { "type": "string", "value": "mp_weapon_npc_intellect_gas_barrel" }
+    ]
+   }
+  ],
   "deploy.drone": [
    {
     "function": "NpcIntellect_DeployDrone",
@@ -350,14 +461,27 @@
   "ordnance.scan": [
    {
     "function": "NpcIntellect_Scan",
-    "signature": "bool functionref( entity, float, float, float, string, string )",
+    "signature": "bool functionref( entity, vector, float, float, float, float, string )",
     "args": [
      { "type": "entity", "from": "source" },
+     { "type": "vector", "from": "position" },
      { "type": "float", "from": "radius" },
+     { "type": "float", "from": "cone" },
      { "type": "float", "from": "seconds" },
-     { "type": "float", "value": 1.0 },
-     { "type": "string", "value": "Pilot_PulseBlade_Activated_3P" },
-     { "type": "string", "value": "Pilot_PulseBlade_Sonar_Pulse_3P" }
+     { "type": "float", "value": 1.5 },
+     { "type": "string", "value": "SonarScan_Activate_3p" }
+    ]
+   }
+  ],
+  "ordnance.satchel": [
+   {
+    "function": "NpcIntellect_WatchSatchel",
+    "signature": "bool functionref( entity, string, float, float )",
+    "args": [
+     { "type": "entity", "from": "source" },
+     { "type": "string", "from": "weapon" },
+     { "type": "float", "value": 300 },
+     { "type": "float", "value": 2 }
     ]
    }
   ],
@@ -387,6 +511,16 @@
      { "type": "entity", "from": "source" },
      { "type": "string", "from": "group" },
      { "type": "float", "from": "choice" }
+    ]
+   }
+  ],
+  "outfit.immune": [
+   {
+    "function": "NpcIntellect_SetImmunities",
+    "signature": "bool functionref( entity, string )",
+    "args": [
+     { "type": "entity", "from": "source" },
+     { "type": "string", "from": "damage" }
     ]
    }
   ],

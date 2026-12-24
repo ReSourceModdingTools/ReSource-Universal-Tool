@@ -1,0 +1,10 @@
+#base "mp_weapon_dirty_bomb.txt"
+
+WeaponData
+{
+	// The release of the barrel is made for players; this one works for soldiers too.
+	"OnWeaponTossPrep"	"Grenade_OnWeaponTossPrep"
+	"OnWeaponTossReleaseAnimEvent"	"OnWeaponTossReleaseAnimEvent_weapon_frag_drone"
+	"OnProjectileCollision"	"OnProjectileCollision_npc_intellect_gas_barrel"
+	"grenade_fuse_time"	"0"
+}

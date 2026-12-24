@@ -5,6 +5,12 @@ global function NpcIntellect_WearModel
 global function NpcIntellect_WearBodygroup
 global function NpcIntellect_WearSkin
 global function NpcIntellect_SetTopHealth
+global function NpcIntellect_SetImmunities
+
+struct
+{
+    table< entity, array<int> > immune // damage sources that do somebody nothing
+} file
 
 // Whether the model others see of a weapon is there. For a missing one the game shows its error model under the same
 // name, but that one has no muzzle, which the weapon's own file names.
@@ -23,15 +29,16 @@ bool function NpcIntellect_WeaponIsReal( string weapon )
     return real
 }
 
-// Another model for somebody who has the model `from` now.
+// Another model for somebody whose own has `from` in its name.
 bool function NpcIntellect_WearModel( entity npc, string from, string to )
 {
     if ( !IsAlive( npc ) || !npc.IsNPC() )
         return false
-    if ( npc.GetModelName() != CastStringToAsset( from ) )
-        return false
-
     asset model = CastStringToAsset( to )
+    if ( npc.GetModelName() == model )
+        return true
+    if ( string( npc.GetModelName() ).find( from ) == -1 )
+        return false
     if ( !ModelIsPrecached( model ) )
         return false
     npc.SetModel( model )
@@ -71,4 +78,46 @@ bool function NpcIntellect_SetTopHealth( entity npc, int health )
     npc.SetMaxHealth( health )
     npc.SetHealth( minint( now, health ) )
     return true
+}
+
+// `damage`: names of the game's damage sources with a space between, "" for none. They replace the ones he had.
+bool function NpcIntellect_SetImmunities( entity npc, string damage )
+{
+    if ( !IsAlive( npc ) || !npc.IsNPC() )
+        return false
+
+    table sources = expect table( getconsttable().eDamageSourceId )
+    array<int> ids
+    foreach ( string name in split( damage, " " ) )
+    {
+        if ( name in sources )
+            ids.append( expect int( sources[ name ] ) )
+    }
+    if ( damage != "" && ids.len() == 0 )
+        return false
+
+    if ( !( npc in file.immune ) )
+    {
+        AddEntityCallback_OnDamaged( npc, KeepFromImmuneDamage )
+        thread ForgetImmuneThread( npc )
+    }
+    file.immune[ npc ] <- ids
+    return true
+}
+
+void function ForgetImmuneThread( entity npc )
+{
+    OnThreadEnd(
+        function() : ( npc )
+        {
+            delete file.immune[ npc ]
+        }
+    )
+    npc.WaitSignal( "OnDestroy" )
+}
+
+void function KeepFromImmuneDamage( entity npc, var damageInfo )
+{
+    if ( npc in file.immune && file.immune[ npc ].contains( DamageInfo_GetDamageSourceIdentifier( damageInfo ) ) )
+        DamageInfo_SetDamage( damageInfo, 0 )
 }

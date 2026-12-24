@@ -247,6 +247,15 @@ bool comes_at(const Vec3& from, const Vec3& velocity, const Vec3& to, double spe
 FirePlan plan_fire(const FireFacts& facts)
 {
     FirePlan out;
+    // Goes before an enemy he sees: the trap does more to him than the bullets. Only up close he defends himself.
+    if (facts.has_trap && facts.now < facts.trap_until && !facts.close)
+    {
+        out.at_place = true;
+        out.place = facts.trap;
+        out.until = facts.trap_until;
+        out.drop_token = facts.has_token;
+        return out;
+    }
     if (facts.suppressing)
     {
         // Into the place he cannot see into, spread over what 1 man can keep busy. Somebody he sees he shoots at.

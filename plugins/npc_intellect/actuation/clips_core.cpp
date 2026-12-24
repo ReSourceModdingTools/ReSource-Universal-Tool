@@ -150,6 +150,41 @@ std::string_view plain_clip_name(std::string_view name)
     return name;
 }
 
+namespace
+{
+// Lower case, and 1 kind of slash: ported files are named with either.
+std::string folded_path(std::string_view in)
+{
+    std::string made(in);
+    for (char& letter : made)
+        letter = letter == '\\' ? '/' : static_cast<char>(std::tolower(static_cast<unsigned char>(letter)));
+    return made;
+}
+} // namespace
+
+SequenceSearch::SequenceSearch(std::string_view wanted)
+    : wanted_(folded_path(wanted)), has_folder_(wanted_.find('/') != wanted_.npos)
+{
+    // Without a folder the file ending says nothing more than the name.
+    if (!has_folder_)
+        wanted_ = std::string(plain_clip_name(wanted_));
+}
+
+bool SequenceSearch::offer(std::string_view name)
+{
+    if (wanted_.empty())
+        return true;
+    const std::string folded = folded_path(name);
+    if (folded == wanted_)
+    {
+        found_ = name;
+        return true;
+    }
+    if (found_.empty() && !has_folder_ && plain_clip_name(folded) == wanted_)
+        found_ = name;
+    return false;
+}
+
 void ModelClips::build(const ClipSettings& settings, const std::vector<ModelSequence>& model)
 {
     clips_.clear();

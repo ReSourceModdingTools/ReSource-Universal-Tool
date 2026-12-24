@@ -92,6 +92,8 @@ struct BodyFacts
     bool moving = false;
     bool traversing = false; // jumping or climbing: nothing interrupts it
     bool scripted = false;   // a script animation owns the body
+    bool throwing = false;   // the game's grenade schedule runs, whoever ordered it
+    float cycle = 0;         // how far his clip is, 0 to 1
 };
 
 // The weapon's own data as the game parsed it, mods included.
@@ -169,6 +171,8 @@ class Actuation
   public:
     // Whether the NPC can be steered and shaped: it has the game's assault behavior and a weapon with NPC fire data.
     virtual bool manages(Handle npc) const = 0;
+    // Why the last call answered false.
+    virtual const std::string& why() const = 0;
 
     // Movement. A new leg replaces the old one.
     virtual bool move_to(Handle npc, const LegRequest& leg) = 0;
@@ -208,8 +212,13 @@ class Actuation
     virtual bool salute(Handle npc, Handle player) = 0;
     // Stands guard with the clip measured for it until told otherwise or until the first suspicion.
     virtual bool guard_post(Handle npc, bool on) = 0;
-    // The game's own throw. Null `at`: at the enemy. Needs an enemy and a grenade weapon. `weapon`: this 1 throw is
-    // made with that weapon entity and to a place, after it he has his own again.
+    // Takes his own hand signal or other clip of this module off him, for something that needs the whole body. False
+    // while he throws, climbs or plays a clip of somebody else's.
+    virtual bool free_body(Handle npc) = 0;
+    // True: he is told to. The event actuation.thrown comes when it leaves his hand, actuation.throw_failed when it
+    // never does, 1 of the 2 for certain.
+    // The game's own throw. Null `at`: at the enemy. Needs an enemy and a grenade weapon. `weapon`: this 1 throw is made
+    // with that weapon entity and to a place, after it he has his own again.
     virtual bool throw_grenade(Handle npc, const Vec3* at, Handle weapon = kNoHandle) = 0;
     // The game's own melee schedule against `target`, or against the enemy he has when it is kNoHandle.
     virtual bool melee(Handle npc, Handle target) = 0;

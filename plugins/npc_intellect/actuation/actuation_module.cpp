@@ -107,6 +107,7 @@ class ActuationModule final : public Module, public EngineHands
     bool set_next_shot(Handle npc, double time) override;
     bool continue_burst(Handle npc, int shots_left) override;
     std::string model(Handle npc) const override;
+    bool each_sequence(Handle entity, const std::function<bool(int index, const char* name)>& take) const override;
     void sequences(Handle npc, const ClipSettings& settings, std::vector<ModelSequence>& out) const override;
     bool pose(Handle npc, const ModelClip* clip, bool moving) override;
     bool play_clip(Handle npc, const ModelClip& clip, const double* yaw) override;
@@ -136,7 +137,9 @@ class ActuationModule final : public Module, public EngineHands
     bool signals(Handle npc) const override;
     std::uint64_t squad(Handle npc) const override;
     bool corner(Handle npc, CornerTurn::Input& out) const override;
+    Handle carrier(Handle weapon) const override;
     bool aim_throw(Handle npc, const Vec3* at, Handle weapon, std::string& error) override;
+    float throw_stamp(Handle npc) const override;
     void end_throw(Handle who);
     bool set_enemy(Handle npc, Handle target, std::string& error) override;
     bool set_health(Handle npc, int most, std::string& error) override;
@@ -169,7 +172,8 @@ class ActuationModule final : public Module, public EngineHands
         std::uint32_t state = 0, conditions = 0, flags = 0, enemy = 0, navigator = 0, squad = 0, settings_index = 0;
         std::uint32_t active_weapon = 0, shots_left = 0, burst_min = 0, burst_max = 0, next_shot = 0, rest_min = 0,
                       rest_max = 0, resting = 0, allow_shoot = 0, crouching = 0, aim_direction = 0, aim_valid = 0,
-                      miss_time = 0, scripted_anim = 0, grenade_weapon = 0, engage_min = 0, engage_max = 0;
+                      miss_time = 0, scripted_anim = 0, grenade_weapon = 0, schedule = 0, schedule_id = 0, cycle = 0,
+                      next_throw = 0, engage_min = 0, engage_max = 0;
         std::uint32_t nav_type = 0, path = 0, first_waypoint = 0, goal_type = 0, path_activity = 0;
         std::uint32_t way_position = 0, way_corner = 0, way_flags = 0, way_next = 0;
         std::uint32_t leg_arrived = 0, leg_goal = 0;
@@ -178,7 +182,7 @@ class ActuationModule final : public Module, public EngineHands
                       far_distance = 0, w_engage_min = 0, w_engage_max = 0,
                       plain_damage_near = 0, plain_damage_far = 0, plain_near_distance = 0,
                       plain_far_distance = 0, spread_low = 0, spread_high = 0, projectile_speed = 0,
-                      gravity_scale = 0, compensates_gravity = 0, suppresses = 0;
+                      gravity_scale = 0, compensates_gravity = 0, suppresses = 0, weapon_owner = 0;
         std::uint32_t asset_base = 0, plain_min = 0, plain_max = 0, low_min = 0, low_max = 0, high_min = 0,
                       high_max = 0;
         std::uint32_t list_items = 0, list_count = 0, max_clients = 0, allow_signals = 0, slot_entity = 0;
@@ -274,6 +278,7 @@ class ActuationModule final : public Module, public EngineHands
     std::string missing_;
     mutable std::map<Handle, void*> behaviors_;
     std::map<Handle, Throw> throws_;
+    int throw_schedule_ = -1; // the game's number of the grenade schedule
     std::set<std::string> told_captain_; // what a captain did not get, each reason is logged once
     const Field* max_shield_ = nullptr;
     const Field* shield_ = nullptr;
@@ -300,6 +305,7 @@ class ActuationModule final : public Module, public EngineHands
     NextThinkFn next_think_ = nullptr;
     SequenceSecondsFn sequence_seconds_ = nullptr;
     SequenceNameFn sequence_name_ = nullptr;
+    std::int64_t animating_slot_ = 0; // of the game's own question whether an entity is animated, 0 not known
     OnNpcFn anim_stop_ = nullptr, clear_idle_ = nullptr, clear_move_ = nullptr;
     NamedClipFn anim_play_ = nullptr, set_idle_ = nullptr, set_move_ = nullptr;
     PlacedClipFn placed_play_ = nullptr;
@@ -414,6 +420,10 @@ bool ActuationModule::read_offsets(const Build& build)
              {"npc.miss_time", 4, &o.miss_time},
              {"npc.scripted_anim", 1, &o.scripted_anim},
              {"npc.grenade_weapon", 8, &o.grenade_weapon},
+             {"npc.schedule", 8, &o.schedule},
+             {"schedule.id", 4, &o.schedule_id},
+             {"npc.cycle", 4, &o.cycle},
+             {"npc.next_throw", 4, &o.next_throw},
              {"npc.engage_min", 4, &o.engage_min},
              {"npc.engage_max", 4, &o.engage_max},
              {"navigator.nav_type", 4, &o.nav_type},
@@ -451,6 +461,7 @@ bool ActuationModule::read_offsets(const Build& build)
              {"weapon.gravity_scale", 4, &o.gravity_scale},
              {"weapon.compensates_gravity", 1, &o.compensates_gravity},
              {"weapon.suppresses", 1, &o.suppresses},
+             {"weapon.owner", 4, &o.weapon_owner},
              {"weapon_asset.base", 0, &o.asset_base},
              {"weapon_settings.plain_min", 4, &o.plain_min},
              {"weapon_settings.plain_max", 4, &o.plain_max},
@@ -498,6 +509,9 @@ bool ActuationModule::read_offsets(const Build& build)
              {"shot_flag.gravity", &shot_gravity_}})
         if (!build.value(name, *out))
             lack(name);
+    // Without it only the animations of scripts cannot be looked up.
+    if (!build.value("entity_slot.animating", animating_slot_))
+        plugin::warn("actuation: the bindings lack entity_slot.animating, scripts cannot look up animations");
     if (const std::vector<std::int64_t>* const kinds = build.list("nav_type.traverse"))
         traverse_ = *kinds;
     else
@@ -762,6 +776,7 @@ void ActuationModule::configure(Host& host)
         core_->set_settings(settings);
         settings_known_ = true;
         read_fighting(settings.fighting);
+        throw_schedule_ = host.build().schedule(settings.grenade_schedule);
         for (const std::string& name : {settings.leg_fallback, settings.leg_fallback_combat,
                                         settings.grenade_schedule, settings.melee_schedule, settings.turn_schedule})
             if (!knows_schedule(name))
@@ -851,11 +866,12 @@ void ActuationModule::tick(Host& host, double now)
 {
     watch_hits();
     core_->tick(now);
-    // The game holds the grenade weapon by address, so a weapon that is gone must not stay in his hand.
+    // The game holds the grenade weapon by address, so a weapon that is gone or was picked up must not stay in his hand.
     for (auto at = throws_.begin(); at != throws_.end();)
     {
         const auto here = at++;
-        if (here->second.weapon != kNoHandle && !host.entity(here->second.weapon))
+        const Handle weapon = here->second.weapon;
+        if (weapon != kNoHandle && (!host.entity(weapon) || carrier(weapon) != kNoHandle))
             end_throw(here->first);
     }
 }
@@ -877,8 +893,10 @@ void* ActuationModule::selected(Host& host, void* npc, void* record, int id, con
         else
             plugin::warn("actuation: schedule %s is not loaded, the game's own choice stays", wanted.c_str());
     }
+    const SoldierHands* const row = core_->soldier(who);
+    const bool waits = row && row->schedule == core_->settings().grenade_schedule;
     const auto thrown = throws_.find(who);
-    if (thrown != throws_.end())
+    if (thrown != throws_.end() && !waits)
     {
         // The point stays in force for the 1 throw it was given for.
         if (thrown->second.started || chosen_id != host.build().schedule(core_->settings().grenade_schedule))
@@ -941,6 +959,9 @@ bool ActuationModule::body(Handle who, BodyFacts& out) const
     out.state = read<int>(entity, at_.state);
     out.enemy = read<Handle>(entity, at_.enemy);
     out.alive = out.alive && out.state != dead_;
+    out.cycle = read<float>(entity, at_.cycle);
+    const void* const schedule = read<const void*>(entity, at_.schedule);
+    out.throwing = schedule && throw_schedule_ >= 0 && read<int>(schedule, at_.schedule_id) == throw_schedule_;
     out.scripted = read<unsigned char>(entity, at_.scripted_anim) != 0 || out.state == scripted_;
     if (const void* const navigator = read<const void*>(entity, at_.navigator))
         out.traversing = std::find(traverse_.begin(), traverse_.end(), read<int>(navigator, at_.nav_type)) !=
@@ -1319,6 +1340,27 @@ std::string ActuationModule::model(Handle who) const
     return name ? name : "";
 }
 
+bool ActuationModule::each_sequence(Handle who, const std::function<bool(int, const char*)>& take) const
+{
+    // Any entity, also 1 that has not made a decision yet, so the game is asked whether it is animated.
+    void* const entity = who == kNoHandle ? nullptr : host_->entity(who);
+    if (!entity || !sequence_name_ || animating_slot_ <= 0)
+        return false;
+    using AnimatingFn = void* (*)(void*);
+    const auto ask = read<AnimatingFn>(read<const void*>(entity, 0), static_cast<std::uint32_t>(animating_slot_));
+    void* const animated = ask(entity);
+    if (!animated)
+        return false;
+    // Past its last sequence the game answers every number with the same words, so 1 answer tells what they are.
+    const std::string past_the_end = sequence_name_(animated, -2);
+    for (int index = 0;; ++index)
+    {
+        const char* const name = sequence_name_(animated, index);
+        if (!name || past_the_end == name || take(index, name))
+            return true;
+    }
+}
+
 void ActuationModule::sequences(Handle who, const ClipSettings& settings, std::vector<ModelSequence>& out) const
 {
     void* const npc = npc_of(who);
@@ -1327,16 +1369,11 @@ void ActuationModule::sequences(Handle who, const ClipSettings& settings, std::v
     std::set<std::string_view> wanted;
     for (const Clip& clip : settings.clips)
         wanted.insert(clip.name);
-    // Past its last sequence the game answers every number with the same words, so 1 answer tells what they are.
-    const std::string past_the_end = sequence_name_(npc, -2);
-    for (int index = 0;; ++index)
-    {
-        const char* const name = sequence_name_(npc, index);
-        if (!name || past_the_end == name)
-            break;
+    each_sequence(who, [&](int index, const char* name) {
         if (wanted.find(plain_clip_name(name)) != wanted.end())
             out.push_back({name, index, sequence_seconds_(npc, name)});
-    }
+        return false;
+    });
 }
 
 bool ActuationModule::pose(Handle who, const ModelClip* clip, bool moving)
@@ -1619,6 +1656,13 @@ void ActuationModule::end_throw(Handle who)
         write(npc, at_.grenade_weapon, done.own == kNoHandle ? nullptr : host_->entity(done.own));
 }
 
+Handle ActuationModule::carrier(Handle weapon) const
+{
+    const void* const it = host_->entity(weapon);
+    const Handle who = it ? read<Handle>(it, at_.weapon_owner) : kNoHandle;
+    return who != kNoHandle && host_->entity(who) ? who : kNoHandle;
+}
+
 bool ActuationModule::aim_throw(Handle who, const Vec3* at, Handle weapon, std::string& error)
 {
     void* const npc = npc_of(who);
@@ -1664,6 +1708,12 @@ bool ActuationModule::aim_throw(Handle who, const Vec3* at, Handle weapon, std::
     end_throw(who);
     error = "the game finds no arc for the throw";
     return false;
+}
+
+float ActuationModule::throw_stamp(Handle who) const
+{
+    const void* const npc = npc_of(who);
+    return npc ? read<float>(npc, at_.next_throw) : 0;
 }
 
 bool ActuationModule::set_enemy(Handle who, Handle target, std::string& error)

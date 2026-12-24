@@ -73,13 +73,19 @@ const TaskFunction* usable_function(ScriptBridge& bridge, const BridgeSettings& 
     if (row == settings.tasks.end())
         return nullptr;
     for (const TaskFunction& function : row->second)
-        if (bridge.has_function(function.function, function.signature))
+    {
+        const TaskFunction* step = &function;
+        while (step && bridge.has_function(step->function, step->signature))
+            step = step->then.empty() ? nullptr : &step->then.front();
+        if (!step)
             return &function;
+    }
     return nullptr;
 }
 
-ScriptStatus run_task(ScriptBridge& bridge, const BridgeSettings& settings, Kernel& kernel, std::string_view task,
-                      const Event& facts, ScriptValue* result, std::string* used, std::string& error)
+ScriptStatus run_task(ScriptBridge& bridge, const BridgeSettings& settings, Kernel& kernel, const Registry& registry,
+                      std::string_view task, const Event& facts, ScriptValue* result, std::string* used,
+                      std::string& error)
 {
     if (!bridge.ready())
     {
@@ -98,15 +104,29 @@ ScriptStatus run_task(ScriptBridge& bridge, const BridgeSettings& settings, Kern
         error = "no loaded script function does " + std::string(task) + ", script.wanted was published";
         return ScriptStatus::no_function;
     }
-    std::vector<ScriptValue> args;
-    if (!fill_arguments(*function, facts, args, error))
-        return ScriptStatus::bad_argument;
     if (used)
         *used = function->function;
-    const ScriptStatus status = bridge.call(function->function, function->signature, args, result);
-    if (status != ScriptStatus::done)
-        error = function->function + ": " + status_text(status);
-    return status;
+    ScriptValue given;
+    for (const TaskFunction* step = function; step; step = step->then.empty() ? nullptr : &step->then.front())
+    {
+        std::vector<ScriptValue> args;
+        if (!fill_arguments(*step, facts, step == function ? nullptr : &given, registry, args, error))
+            return ScriptStatus::bad_argument;
+        ScriptValue answer;
+        const ScriptStatus status = bridge.call(step->function, step->signature, args, &answer);
+        if (status != ScriptStatus::done)
+        {
+            error = step->function + ": " + status_text(status);
+            return status;
+        }
+        given = std::move(answer);
+        // Nothing to go on with.
+        if (given.type == ScriptType::none || (given.type == ScriptType::entity && given.entity == kNoHandle))
+            break;
+    }
+    if (result)
+        *result = std::move(given);
+    return ScriptStatus::done;
 }
 
 bool register_script_bridge(Registry& registry, const ScriptBridgeEntries& parts, std::string& error)
@@ -327,7 +347,7 @@ bool register_script_bridge(Registry& registry, const ScriptBridgeEntries& parts
     run.command = true;
     run.params = {Param{"task", Value::Kind::text, false, ""},
                   Param{"facts", Value::Kind::table, true, "members as in an event, kind may be left out"}};
-    run.call = [p](const Value& args, Value& out, std::string& problem) {
+    run.call = [p, &registry](const Value& args, Value& out, std::string& problem) {
         Event facts;
         if (const Value* const given = args.get("facts"))
         {
@@ -338,8 +358,8 @@ bool register_script_bridge(Registry& registry, const ScriptBridgeEntries& parts
                 return false;
         }
         ScriptValue result;
-        if (run_task(*p.bridge, *p.settings, *p.kernel, args.text_or("task", ""), facts, &result, nullptr, problem) !=
-            ScriptStatus::done)
+        if (run_task(*p.bridge, *p.settings, *p.kernel, registry, args.text_or("task", ""), facts, &result, nullptr,
+                     problem) != ScriptStatus::done)
             return false;
         out = to_value(result);
         return true;

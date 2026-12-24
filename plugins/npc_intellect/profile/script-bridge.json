@@ -4,11 +4,11 @@
   "vms": "What each script VM may do. * is everything, a text that ends in a dot is a prefix, anything else is 1 name. A list that is left out allows nothing.",
   "vms.entities": "entity: an NPC is passed as an entity. number: as its entity number, for a VM without entities.",
   "vms.changes": "now, or next_tick for a VM that does not run on the server's thread.",
-  "tasks": "Jobs the plugin gives to functions the game's scripts already have, the best first. The first function the loaded scripts have is used. List only functions that do not wait. from is source, subject, squad, position or the name of a number or text of the event; a vector X reads the numbers X_x, X_y, X_z.",
+  "tasks": "Jobs the plugin gives to functions the game's scripts already have, the best first. The first function the loaded scripts have is used. List only functions that do not wait. from is source, subject, squad, position or the name of a number or text of the event; a vector X reads the numbers X_x, X_y, X_z. query instead of from takes the answer of a query of the plugin, with its own args by name. then is the function to call right after, when the first one gave something; there from can also be result, what the first one gave. A script the plugin calls never has to call the plugin back, so it also compiles without the plugin.",
   "tasks.backup": "The script mod ResourceNpcIntellect, which comes with the plugin, has these 2 functions. They answer at once with the seconds until help lands, 0 when nobody comes. After who, team and place come the numbers of the drop: for machines first their AI settings, then how many come, the nearest and farthest landing from the place in units (keep the farthest below backup.arrive_radius of team.json, or they count as late), how many landing spots are tried, and the seconds the pod stays. Without the mod only a free squad can help.",
   "tasks.soldier": "The same script mod, file sv_npc_intellect_soldier.gnut. soldier.watch_hits makes every hit of a soldier an event of the kind named here (actuation.json script_jobs.hit_event must name the same). soldier.stand_down and soldier.synced_melee take the number on. soldier.ride: after who, the line and where he leaves it come the event that tells the end, the speed in units per second, how far his feet hang below the line, and the clips of his model for getting on, sliding and landing; a model without the slide clip does not ride. backup.dropship: after who, team and place come the numbers count and seconds of the event. backup.walk_in: the last value is how fast they come, in units per second. soldier.hold_death: the event that tells of the deadly hit (actuation.json script_jobs.death_event must name the same) and the seconds after which another one kills. soldier.hold_kill: the clip events that kill. soldier.hackable: the classes the game has a hack for.",
   "tasks.remains": "The same script mod, file sv_npc_intellect_remains.gnut. remains.keep_bodies: on, the event that tells of a body (remains.json body_event must name the same) and the clip events a body does not follow.",
-  "tasks.deploy": "The same script mod. deploy.drone answers with the drone a soldier sent out, or null. After who come its AI settings, how far ahead of him the height above is measured, the height from which the open animations are used and the one below which he cannot do it, the animations of soldier and drone for open and for low places, the seconds until the drone is solid, and the least and most seconds it outlives him. deploy.tick answers with the weapon entity he throws; after who come the weapon and the offhand slot it is kept in. How often: deploys in npc-tactics.json."
+  "tasks.deploy": "The same script mod. deploy.drone answers with the drone a soldier sent out, or null. After who come its AI settings, how far ahead of him the height above is measured, the height from which the open animations are used and the one below which he cannot do it, and his animations for open and for low places. Then the drone rises, with its own animations for open and for low places, the seconds until it is solid, and the least and most seconds it outlives him. deploy.tick answers with the loose weapon entity he throws, which nobody may carry; after who comes the weapon. How often: deploys in npc-tactics.json."
  },
  "enabled": true,
  "keep_failing_callbacks": false,
@@ -87,21 +87,33 @@
   "deploy.drone": [
    {
     "function": "NpcIntellect_DeployDrone",
-    "signature": "entity functionref( entity, string, float, float, float, string, string, string, string, float, float, float )",
+    "signature": "entity functionref( entity, string, float, float, float, string, string )",
     "args": [
      { "type": "entity", "from": "source" },
      { "type": "string", "value": "npc_drone_plasma" },
      { "type": "float", "value": 64 },
      { "type": "float", "value": 256 },
      { "type": "float", "value": 120 },
-     { "type": "string", "value": "pt_activate_drone_spin" },
-     { "type": "string", "value": "dr_activate_drone_spin" },
-     { "type": "string", "value": "pt_activate_drone_indoor" },
-     { "type": "string", "value": "dr_activate_drone_indoor" },
-     { "type": "float", "value": 3 },
-     { "type": "float", "value": 2 },
-     { "type": "float", "value": 10 }
-    ]
+     { "type": "string", "query": "actuation.sequence", "args": {
+      "who": { "type": "entity", "from": "source" }, "name": { "type": "string", "value": "pt_activate_drone_spin" } } },
+     { "type": "string", "query": "actuation.sequence", "args": {
+      "who": { "type": "entity", "from": "source" }, "name": { "type": "string", "value": "pt_activate_drone_indoor" } } }
+    ],
+    "then": {
+     "function": "NpcIntellect_DroneRises",
+     "signature": "entity functionref( entity, entity, string, string, float, float, float )",
+     "args": [
+      { "type": "entity", "from": "source" },
+      { "type": "entity", "from": "result" },
+      { "type": "string", "query": "actuation.sequence", "args": {
+       "who": { "type": "entity", "from": "result" }, "name": { "type": "string", "value": "dr_activate_drone_spin" } } },
+      { "type": "string", "query": "actuation.sequence", "args": {
+       "who": { "type": "entity", "from": "result" }, "name": { "type": "string", "value": "dr_activate_drone_indoor" } } },
+      { "type": "float", "value": 3 },
+      { "type": "float", "value": 2 },
+      { "type": "float", "value": 10 }
+     ]
+    }
    }
   ],
   "soldier.watch_hits": [
@@ -266,11 +278,10 @@
   "deploy.tick": [
    {
     "function": "NpcIntellect_TickWeapon",
-    "signature": "entity functionref( entity, string, int )",
+    "signature": "entity functionref( entity, string )",
     "args": [
      { "type": "entity", "from": "source" },
-     { "type": "string", "value": "mp_weapon_frag_drone" },
-     { "type": "int", "value": 0 }
+     { "type": "string", "value": "mp_weapon_frag_drone" }
     ]
    }
   ],

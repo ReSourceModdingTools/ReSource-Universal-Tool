@@ -86,6 +86,7 @@ struct FakeHands final : EngineHands
     int reselects = 0;
     int restored = 0;
     int throws = 0;
+    float stamp = 0;
     Handle thrown_weapon = kNoHandle;
     bool last_urgent = false;
     double next_think = 0;
@@ -276,6 +277,15 @@ struct FakeHands final : EngineHands
     {
         return "mdl/humans/test_soldier.rmdl";
     }
+    bool each_sequence(Handle entity, const std::function<bool(int, const char*)>& take) const override
+    {
+        if (!bodies.count(entity))
+            return false;
+        for (const ModelSequence& one : model_sequences)
+            if (take(one.index, one.name.c_str()))
+                break;
+        return true;
+    }
     void sequences(Handle, const ClipSettings&, std::vector<ModelSequence>& out) const override
     {
         out = model_sequences;
@@ -330,6 +340,12 @@ struct FakeHands final : EngineHands
         out = corner_input;
         return on_route;
     }
+    Handle carrier(Handle weapon) const override
+    {
+        const auto held = carried.find(weapon);
+        return held == carried.end() ? kNoHandle : held->second;
+    }
+    std::map<Handle, Handle> carried; // weapon, who has it
     bool aim_throw(Handle, const Vec3*, Handle weapon, std::string& error) override
     {
         thrown_weapon = weapon;
@@ -340,6 +356,10 @@ struct FakeHands final : EngineHands
         }
         ++throws;
         return true;
+    }
+    float throw_stamp(Handle) const override
+    {
+        return stamp;
     }
     bool set_enemy(Handle npc, Handle target, std::string& error) override
     {
@@ -996,6 +1016,26 @@ void leg_tests()
         check(scene.core.stop_leg(kSoldier) && scene.core.leg(kSoldier) == LegState::none, "a leg can be ended");
         check(!scene.core.move_to(kOpponent, leg) && !scene.core.why().empty(), "a stranger is not sent anywhere");
     }
+    {
+        Scene scene;
+        leg.urgent = true;
+        BodyFacts& body = scene.hands.bodies[kSoldier];
+        body.throwing = true;
+        check(scene.core.move_to(kSoldier, leg) && scene.hands.legs == 1 && !scene.hands.last_urgent,
+              "an urgent leg does not cut a throw");
+        for (double t = 0; t < 2 * scene.data.settings.leg_give_up_s; t += kStep)
+        {
+            body.cycle += 0.001f;
+            scene.tick();
+        }
+        check(scene.core.leg(kSoldier) == LegState::waiting && scene.hands.reselects == 0 &&
+                  scene.core.take_schedule(kSoldier).empty(),
+              "the leg waits for as long as the throw goes on");
+        scene.run(scene.data.settings.leg_retry_s + 2 * kStep);
+        check(scene.hands.reselects == 1 && scene.core.take_schedule(kSoldier) == scene.data.settings.leg_fallback,
+              "a throw whose clip stands still does not hold him");
+        leg.urgent = false;
+    }
 }
 
 // Script on top of a scene.
@@ -1355,11 +1395,39 @@ void command_tests()
     check(desk.command("actuation.throw_grenade", with("at", Value::vec({500, 0, 0}))) && desk.hands.throws == 1 &&
               desk.core.take_schedule(kSoldier) == desk.data.settings.grenade_schedule,
           "throw_grenade");
+    check(desk.command_refused("actuation.melee"), "no melee while he throws");
+    desk.hands.stamp = 1;
+    desk.tick();
     check(desk.command("actuation.melee", with("target", Value::ent(kOpponent))) &&
               desk.core.take_schedule(kSoldier) == desk.data.settings.melee_schedule &&
               desk.hands.bodies[kSoldier].enemy == kOpponent &&
               desk.command_refused("actuation.melee", with("target", Value::ent(4000))),
           "melee");
+
+    const auto sequence = [&](Handle who, const char* name) {
+        Value args = Value::object();
+        args.set("who", Value::ent(who)).set("name", Value::str(name));
+        Value out;
+        return desk.registry.call("actuation.sequence", args, out, desk.error) ? out.text : std::string("refused");
+    };
+    const std::vector<ModelSequence> before = desk.hands.model_sequences;
+    desk.hands.model_sequences = {{"rigs\\first\\Wave_Hand.rseq", 0, 1},
+                                  {"rigs/second/wave_hand.rseq", 1, 1},
+                                  {"rigs/second/bow.rseq", 2, 1},
+                                  {"bow", 3, 1},
+                                  {"rigs/second/wave_hand_low.rseq", 4, 1}};
+    check(sequence(kSoldier, "wave_hand") == "rigs\\first\\Wave_Hand.rseq",
+          "sequence: a short name finds the file, first rig first");
+    check(sequence(kSoldier, "wave_hand.rseq") == "rigs\\first\\Wave_Hand.rseq",
+          "sequence: the ending changes nothing");
+    check(sequence(kSoldier, "BOW") == "bow", "sequence: the name itself comes before a file of that name");
+    check(sequence(kSoldier, "rigs\\second\\wave_hand.rseq") == "rigs/second/wave_hand.rseq",
+          "sequence: a whole path means that file, with either slash");
+    check(sequence(kSoldier, "rigs/third/wave_hand.rseq").empty() && sequence(kSoldier, "wave").empty() &&
+              sequence(kSoldier, "").empty(),
+          "sequence: another folder, a part of a name or none finds nothing");
+    check(sequence(4000, "bow") == "refused", "sequence: nothing animated is refused");
+    desk.hands.model_sequences = before;
 
     desk.hands.has_grenade = false;
     check(desk.command_refused("actuation.throw_grenade") && desk.error == "he has no grenade",
@@ -1599,10 +1667,69 @@ void perception_tests()
               "no grenade beside a friend");
         scene.hands.arc.found = true;
         check(scene.core.throw_grenade(kSoldier, &at) && scene.hands.throws == 1, "a safe throw is made");
+        scene.core.take_schedule(kSoldier);
+        scene.hands.stamp = 1;
+        scene.tick();
+        check(scene.heard("actuation.thrown"), "it is told when the grenade leaves his hand");
         scene.hands.arc.found = false;
         check(scene.hands.thrown_weapon == kNoHandle && scene.core.throw_grenade(kSoldier, &at, 77) &&
                   scene.hands.throws == 2 && scene.hands.thrown_weapon == 77,
               "a throw with another weapon does not ask about the flight of his own grenade");
+    }
+    {
+        // A hand signal gives way to an order, and what is ordered in the scripted state waits for the end of it.
+        Scene scene;
+        const Vec3 at{600, 0, 0};
+        const std::string& throws = scene.data.settings.grenade_schedule;
+        BodyFacts& body = scene.hands.bodies[kSoldier];
+        check(scene.core.gesture(kSoldier, "ACT_SIGNAL_HALT") && scene.hands.clip_plays,
+              "he gives a hand signal");
+        body.scripted = true;
+        check(scene.core.throw_grenade(kSoldier, &at, 77) && !scene.hands.clip_plays &&
+                  scene.core.soldier(kSoldier)->clip.empty(),
+              "a throw ends his own signal");
+        check(scene.core.take_schedule(kSoldier).empty(), "no order is spent on a choice in the scripted state");
+        scene.run(1);
+        check(!scene.heard("actuation.throw_failed") && !scene.heard("actuation.thrown"), "the throw waits");
+        check(!scene.core.gesture(kSoldier, "ACT_SIGNAL_HALT") && !scene.hands.clip_plays && !scene.core.free_body(kSoldier),
+              "nothing else begins meanwhile");
+        body.scripted = false;
+        check(scene.core.take_schedule(kSoldier) == throws, "the first choice after it is the throw");
+        body.throwing = true;
+        scene.tick();
+        check(!scene.core.throw_grenade(kSoldier, &at, 77), "1 throw at a time");
+        body.throwing = false;
+        scene.tick();
+        check(scene.heard("actuation.throw_failed") && !scene.heard("actuation.thrown"),
+              "a throw that ends without a release has failed");
+        check(scene.core.throw_grenade(kSoldier, &at, 77), "he can be told again");
+        scene.events.clear();
+        body.alive = false;
+        scene.tick();
+        check(scene.heard("actuation.throw_failed"), "a dead man throws nothing");
+    }
+    {
+        // The game takes the owner off a thrown weapon, so a carried one is never lent, whoever carries it.
+        Scene scene;
+        const Vec3 at{600, 0, 0};
+        for (const Handle who : {Handle(kSoldier), Handle(kSoldier + 1)})
+        {
+            scene.hands.carried[77] = who;
+            check(!scene.core.throw_grenade(kSoldier, &at, 77) && scene.hands.throws == 0 &&
+                      scene.core.why().find("carries") != std::string::npos &&
+                      scene.core.soldier(kSoldier)->schedule.empty(),
+                  "a carried weapon is not thrown");
+        }
+        scene.hands.carried.clear();
+        check(scene.core.throw_grenade(kSoldier, &at, 77) && scene.hands.thrown_weapon == 77, "a loose one is");
+    }
+    {
+        Scene scene;
+        const Vec3 at{600, 0, 0};
+        scene.hands.clip_plays = true;
+        check(!scene.core.throw_grenade(kSoldier, &at, 77) && scene.hands.throws == 0 && scene.hands.clip_plays &&
+                  !scene.core.free_body(kSoldier) && !scene.core.gesture(kSoldier, "ACT_SIGNAL_HALT"),
+              "the clip of somebody else is not cut");
     }
     {
         Scene slow, quick;

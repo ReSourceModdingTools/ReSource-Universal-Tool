@@ -19,6 +19,11 @@ void register_squad_names(Registry& registry, Coordinator& core,
                           std::function<SquadId(std::string_view name, int team)> named,
                           std::function<std::string(SquadId squad)> name_of, Problems* problems = nullptr);
 
+// `send`: a soldier sends out a machine the settings list, now. Null `at`: at his enemy. False with the reason.
+void register_deploys(Registry& registry,
+                      std::function<bool(Handle npc, std::string_view what, const Vec3* at, std::string& error)> send,
+                      Problems* problems = nullptr);
+
 // An order as script sees it, and back. The members are named like those of Order, in lower case.
 Value order_value(const Order& order);
 bool order_from(const Value& table, Order& out, std::string& error);

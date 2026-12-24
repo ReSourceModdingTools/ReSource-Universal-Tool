@@ -1,14 +1,29 @@
 // What the plugin npc_intellect needs the game's scripts for: help for a squad that calls for it, and the machines a
 // soldier sends out himself. It calls these functions with the values of platform/npc_intellect/script-bridge.json,
-// tasks backup.reinforcements, backup.mechanized, deploy.drone and deploy.tick.
+// tasks backup.reinforcements, backup.mechanized, deploy.drone and deploy.tick. The plugin calls this script, never the
+// other way round: a script that names a function of the plugin does not compile without the plugin, and then no server
+// script runs at all.
 global function CodeCallback_ResourceNpcIntellect_ModInit
 global function NpcIntellect_BringReinforcements
 global function NpcIntellect_BringMechanized
 global function NpcIntellect_DeployDrone
 global function NpcIntellect_TickWeapon
+global function NpcIntellect_DroneRises
 
 // The fall every care package of the game uses.
 const string NPC_INTELLECT_POD_FALL = "droppod_loot_drop"
+
+struct DroneLaunch
+{
+    string soldierAnim
+    bool open
+}
+
+struct
+{
+    table< string, entity > looseWeapons
+    table< entity, DroneLaunch > launches // the drones that wait for NpcIntellect_DroneRises
+} file
 
 // More of the caller's own kind. Both functions return the seconds until they land, or 0 when nobody comes.
 float function NpcIntellect_BringReinforcements( entity caller, int team, vector place, int count, float nearest, float farthest, int tries, float podSeconds )
@@ -99,9 +114,10 @@ void function PodThread( entity pod, string aiSettings, int team, vector landing
     wait podSeconds
 }
 
-// A soldier throws a drone into the air, with the game's own animations for both. Returns the drone, or null when he
-// cannot do it now. Must not wait.
-entity function NpcIntellect_DeployDrone( entity npc, string aiSettings, float ahead, float openHeight, float lowHeight, string soldierOpen, string droneOpen, string soldierLow, string droneLow, float solidAfter, float outliveLeast, float outliveMost )
+// A soldier sends out a drone, in 2 steps of the same frame: the plugin can look up the names of the drone's animations
+// only when there is a drone. Both steps return the drone, or null when he cannot do it now. They must not wait.
+// The names of the animations are those of his own model, empty when it has none.
+entity function NpcIntellect_DeployDrone( entity npc, string aiSettings, float ahead, float openHeight, float lowHeight, string soldierOpen, string soldierLow )
 {
     if ( !IsAlive( npc ) || !npc.IsInterruptable() )
         return null
@@ -114,32 +130,56 @@ entity function NpcIntellect_DeployDrone( entity npc, string aiSettings, float a
     if ( clearance <= lowHeight )
         return null
 
-    string soldierAnim = clearance >= openHeight ? soldierOpen : soldierLow
-    string droneAnim = clearance >= openHeight ? droneOpen : droneLow
-    if ( !npc.Anim_HasSequence( soldierAnim ) )
+    DroneLaunch launch
+    launch.open = clearance >= openHeight
+    launch.soldierAnim = launch.open ? soldierOpen : soldierLow
+    if ( launch.soldierAnim == "" )
         return null
 
-    vector origin = npc.GetOrigin()
-    vector angles = npc.GetAngles()
-    entity drone = CreateNPC( "npc_drone", npc.GetTeam(), origin, angles )
+    entity drone = CreateNPC( "npc_drone", npc.GetTeam(), npc.GetOrigin(), npc.GetAngles() )
     SetSpawnOption_AISettings( drone, aiSettings )
     DispatchSpawn( drone )
     if ( !IsAlive( drone ) )
         return null
 
-    if ( !drone.Anim_HasSequence( droneAnim ) )
-    {
-        drone.Destroy()
-        return null
-    }
+    file.launches[ drone ] <- launch
+    thread DroneLeftOverThread( drone )
+    return drone
+}
 
+// He throws it into the air, with the game's own animations for both.
+entity function NpcIntellect_DroneRises( entity npc, entity drone, string droneOpen, string droneLow, float solidAfter, float outliveLeast, float outliveMost )
+{
+    if ( !IsAlive( npc ) || !IsAlive( drone ) || !( drone in file.launches ) )
+        return null
+
+    DroneLaunch launch = file.launches[ drone ]
+    string droneAnim = launch.open ? droneOpen : droneLow
+    if ( droneAnim == "" )
+        return null
+
+    delete file.launches[ drone ]
+    vector origin = npc.GetOrigin()
+    vector angles = npc.GetAngles()
     drone.NotSolid()
     npc.EnableNPCFlag( NPC_PAIN_IN_SCRIPTED_ANIM )
-    thread PlayAnim( npc, soldierAnim, origin, angles )
+    thread PlayAnim( npc, launch.soldierAnim, origin, angles )
     thread DroneRisesThread( npc, drone, droneAnim, origin, angles )
     thread DroneSolidThread( drone, solidAfter )
     thread DroneOutlivesThread( npc, drone, outliveLeast, outliveMost )
     return drone
+}
+
+// A drone that did not rise, for whatever reason, does not stay in the level.
+void function DroneLeftOverThread( entity drone )
+{
+    WaitFrame()
+    if ( !( drone in file.launches ) )
+        return
+
+    delete file.launches[ drone ]
+    if ( IsValid( drone ) )
+        drone.Destroy()
 }
 
 void function DroneRisesThread( entity npc, entity drone, string animation, vector origin, vector angles )
@@ -184,26 +224,31 @@ void function DroneOutlivesThread( entity npc, entity drone, float least, float 
 }
 
 // The weapon that brings a tick where it lands. The plugin lets him throw it as he throws a grenade. Null when this
-// level did not load it or he carries something else there.
-entity function NpcIntellect_TickWeapon( entity npc, string weaponName, int slot )
+// level did not load it. The game takes the owner off a grenade weapon after every throw, so it must not be in anybody's
+// slot: as the game does for its own grenades, 1 hidden weapon that nobody carries serves all soldiers.
+entity function NpcIntellect_TickWeapon( entity npc, string weaponName )
 {
     if ( !IsAlive( npc ) || !npc.IsInterruptable() || !WeaponIsPrecached( weaponName ) )
         return null
 
-    entity weapon = npc.GetOffhandWeapon( slot )
-    if ( !IsValid( weapon ) )
-    {
-        npc.GiveOffhandWeapon( weaponName, slot )
-        weapon = npc.GetOffhandWeapon( slot )
-    }
+    if ( weaponName in file.looseWeapons && IsValid( file.looseWeapons[ weaponName ] ) )
+        return file.looseWeapons[ weaponName ]
 
-    if ( !IsValid( weapon ) || weapon.GetWeaponClassName() != weaponName )
+    entity weapon = CreateWeaponEntityByNameConstrained( weaponName, <0, 0, 0>, <0, 0, 0> )
+    if ( !IsValid( weapon ) )
         return null
+
+    weapon.Hide()
+    weapon.NotSolid()
+    weapon.UnsetUsable()
+    file.looseWeapons[ weaponName ] <- weapon
     return weapon
 }
 
-// Every mod with compiled scripts needs this entry point. No script of the game loads the tick's weapon.
+// Every mod with compiled scripts needs this entry point. No script of the game loads the tick's weapon or runs that
+// weapon's own setup, without which the game stops with a script error when the thrown weapon hatches.
 void function CodeCallback_ResourceNpcIntellect_ModInit()
 {
     PrecacheWeapon( $"mp_weapon_frag_drone" )
+    MpWeaponFragDrone_Init()
 }

@@ -72,6 +72,27 @@ struct ModelSequence
 // "animseq\\ports\\x\\pete_core\\walk.rseq" gives "walk".
 std::string_view plain_clip_name(std::string_view name);
 
+// Finds the 1 sequence of a model somebody means by a name. A rig may name its sequences by a short label or by the
+// path of their file, and the game itself only takes the whole of it. Offer every sequence in the model's order.
+class SequenceSearch
+{
+  public:
+    explicit SequenceSearch(std::string_view wanted);
+    // True when no later sequence can fit better.
+    bool offer(std::string_view name);
+    // As the game knows it, empty when the model has none. The name itself comes before a file of that name in some
+    // folder, and the first of equals before the others, as in the game's own search.
+    const std::string& found() const
+    {
+        return found_;
+    }
+
+  private:
+    std::string wanted_;
+    bool has_folder_ = false;
+    std::string found_;
+};
+
 struct ModelClip
 {
     const Clip* clip = nullptr;

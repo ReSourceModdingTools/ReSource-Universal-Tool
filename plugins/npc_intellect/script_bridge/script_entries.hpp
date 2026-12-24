@@ -35,13 +35,15 @@ class ScriptKeys
 
 const char* status_text(ScriptStatus status);
 
-// The first function of a task that the loaded scripts have. Null when there is none.
+// The first function of a task that the loaded scripts have, with all that follow it. Null when there is none.
 const TaskFunction* usable_function(ScriptBridge& bridge, const BridgeSettings& settings, std::string_view task);
 
 // Calls it. When the scripts have none, "script.wanted" is published (the facts, and the text task), so a script
-// callback can do the job in its own thread; the status is then no_function.
-ScriptStatus run_task(ScriptBridge& bridge, const BridgeSettings& settings, Kernel& kernel, std::string_view task,
-                      const Event& facts, ScriptValue* result, std::string* used, std::string& error);
+// callback can do the job in its own thread; the status is then no_function. The functions that follow it are called
+// while each gives something; `result` is what the last one gave.
+ScriptStatus run_task(ScriptBridge& bridge, const BridgeSettings& settings, Kernel& kernel, const Registry& registry,
+                      std::string_view task, const Event& facts, ScriptValue* result, std::string* used,
+                      std::string& error);
 
 struct ScriptBridgeEntries
 {

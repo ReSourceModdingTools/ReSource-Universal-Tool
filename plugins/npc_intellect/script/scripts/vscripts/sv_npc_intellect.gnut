@@ -222,8 +222,10 @@ entity function NpcIntellect_TickWeapon( entity npc, string weaponName )
     return weapon
 }
 
-// Every mod with compiled scripts needs this entry point. No script of the game loads the tick's weapon.
+// Every mod with compiled scripts needs this entry point. No script of the game loads the tick's weapon or runs that
+// weapon's own setup, without which the game stops with a script error when the thrown weapon hatches.
 void function CodeCallback_ResourceNpcIntellect_ModInit()
 {
     PrecacheWeapon( $"mp_weapon_frag_drone" )
+    MpWeaponFragDrone_Init()
 }

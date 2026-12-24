@@ -79,6 +79,18 @@ struct Word
     bool defined = false;                      // follows the word function
 };
 std::vector<Word> words(std::string_view text); // outside comments, strings and directives
+struct Piece
+{
+    enum Kind : unsigned char
+    {
+        Name,
+        String, // with its quotes
+        Number,
+        Mark // one character
+    } kind = Mark;
+    std::size_t first = 0, last = 0, line = 0; // line is zero based
+};
+std::vector<Piece> pieces(std::string_view text); // everything but comments and directives
 std::optional<Word> word_at(std::string_view text, std::size_t offset);
 struct Call
 {

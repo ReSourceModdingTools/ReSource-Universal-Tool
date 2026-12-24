@@ -1,4 +1,5 @@
 #include "map_editor_internal.hpp"
+#include "map_script_outliner.hpp"
 
 namespace rsr
 {

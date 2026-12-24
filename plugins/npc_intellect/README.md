@@ -46,6 +46,7 @@ Each module is 1 folder. They run in the order of `profile/hooks.json`.
 - `medic`: acts with the wounded and the dead, in stages, each with the clips of everybody who takes part.
 - `repertoire`: which clip a soldier plays for a use, which face he makes, and which clips are never asked for.
 - `idle`: what soldiers do while nothing happens. It lives in the folder `patrol`.
+- `duty`: guard posts and patrol paths placed in the map, and who has them. Also in the folder `patrol`.
 - `stealth`: executions of a soldier from behind.
 - `security`: reports over the radio, alarms, and the props of a map that watch, make noise or can be hacked: cameras,
   laser gates, metal detectors, motion and sound sensors, consoles, panels, doors and loudspeakers. Soldiers mend what
@@ -119,6 +120,8 @@ Every address, offset, enum value, threshold and reaction is in these files. Not
   weapon of this game, so they are used where those models are installed; elsewhere the weapon of this game is.
 - `medic.json`: 1 row per act: who it is about, when, who else takes part, the stages with their clips.
 - `repertoire.json`, `idle.json`, `stealth.json`: clips by use, idle life, executions.
+- `duty.json`: guard posts and patrol paths: which classes and keys of the map are read, and how soldiers stand and
+  walk there.
 - `security.json`: reports, alarms, repairs, sensors, devices, loudspeakers, what the intercom and the soldiers say,
   noises, areas with their own suspicion, and things to throw that only make noise.
 - `breach.json`: how a squad gets through a door, the methods, the grenades before it, and the corner checks.

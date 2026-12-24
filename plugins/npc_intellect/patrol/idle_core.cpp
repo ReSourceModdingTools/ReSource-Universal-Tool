@@ -178,9 +178,9 @@ void IdleLife::tick(IdleWorld& world, const std::vector<IdleMan>& men, double no
         }
         if (life.phase == Phase::none)
         {
-            const bool idle = man.calm && man.free && !man.moving && !man.scripted;
+            const bool idle = man.calm && man.free && !man.moving && !man.scripted && !man.wanted;
             // The map or a script takes him somewhere else while all is calm: that is his place from now on.
-            if (man.calm && man.moving && !man.ordered)
+            if (man.calm && ((man.moving && !man.ordered) || man.wanted))
                 life.has_home = false;
             // Something drew him away and it is over.
             if (idle && now >= life.next && !settings_.rows.empty() && goes_home(world, man, life))
@@ -206,6 +206,17 @@ void IdleLife::tick(IdleWorld& world, const std::vector<IdleMan>& men, double no
             life.alarm_until = now + settings_.alarm_retry;
             alarmed(world, man, life, now);
             continue;
+        }
+        if (man.wanted)
+        {
+            // Out of a clip he gets with its own end. The way to his post replaces the one he is on.
+            life.stay_until = now;
+            life.points = 0;
+            if (life.phase == Phase::going || life.phase == Phase::back)
+            {
+                finish(man.who, life, now);
+                continue;
+            }
         }
         if (life.phase == Phase::going)
         {
@@ -376,7 +387,7 @@ Handle IdleLife::free_mate(const std::vector<IdleMan>& men, const IdleMan& man, 
         const double away = static_cast<double>(distance(other.at, man.at));
         const auto his = lives_.find(other.who);
         const bool busy = his != lives_.end() && his->second.phase != Phase::none;
-        if (other.who == man.who || busy || !other.calm || !other.free || other.moving || other.scripted ||
+        if (other.who == man.who || busy || other.wanted || !other.calm || !other.free || other.moving || other.scripted ||
             away > (other.who == rather ? within : best))
             continue;
         out = other.who;
@@ -483,7 +494,7 @@ void IdleLife::follow_on(IdleWorld& world, const IdleMan& man, Life& life, doubl
 void IdleLife::wind_up(IdleWorld& world, const IdleMan& man, Life& life, double now)
 {
     const bool walked = !row_of(life).place.empty() || row_of(life).visit > 0 || row_of(life).round.points.high > 0;
-    if (!walked || !goes_home(world, man, life))
+    if (!walked || man.wanted || !goes_home(world, man, life))
         finish(man.who, life, now);
 }
 

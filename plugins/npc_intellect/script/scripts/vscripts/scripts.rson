@@ -21,4 +21,5 @@ Scripts:
     sv_npc_intellect_security.gnut
     sv_npc_intellect_breach.gnut
     sv_npc_intellect_ropes.gnut
+    sv_npc_intellect_duty.gnut
 ]

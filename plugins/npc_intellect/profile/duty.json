@@ -1,0 +1,29 @@
+{
+  "format": "npc-intellect-duty-v1",
+  "enabled": true,
+  "look": 0.25,        // seconds between 2 looks at everybody
+  "read_again": 0,     // seconds between 2 readings of the map. 0: once in a level, and when a script calls duty.read
+  "still": 3,          // seconds a soldier stood around before he takes a post or path that is open to anyone
+  "arrive": 24,        // units from a place that count as there
+  "home": 64,          // farther than this from his post he walks back
+  "turn": 20,          // degrees off the direction of the post that count as facing it
+  "turn_wait": 3,      // seconds after which he takes his stance even so
+  "gap": 72,           // units between 2 men who walk a path together
+  "wait": 8,           // seconds the first one waits at a point of the path for the others
+  "retry": 15,         // seconds after which a place nobody could get to is tried again
+
+  // What is read from the map. `classes`: the class or the editor class it was placed as. `found_as`: the engine
+  // classes it is looked for among.
+  "posts": { "classes": ["info_guard_post"], "found_as": ["info_target"] },
+  "points": { "classes": ["path_patrol_point"], "found_as": ["path_patrol_point"] },
+  // Keys of posts and points. `next` names the point after it. `owner` names the soldier or the squad it is for;
+  // without it, it is open to anyone. On a path the first point that has an owner counts.
+  "keys": { "name": "targetname", "next": "target", "owner": "rb_duty_for" },
+  // Keys of a soldier. An owner is compared with `names` first and then with `squads`. `engine_ways` make the game
+  // itself walk him along the path of that name, so nobody else gets it.
+  "soldier": {
+    "names": ["targetname", "script_name"],
+    "squads": ["squadname"],
+    "engine_ways": ["target"]
+  }
+}

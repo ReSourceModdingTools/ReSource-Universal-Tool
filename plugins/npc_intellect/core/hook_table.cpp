@@ -66,6 +66,7 @@ constexpr Factory kFactories[] = {
     {"medic", medic_module},
     {"repertoire", repertoire_module},
     {"idle", idle_module},
+    {"duty", duty_module},
     {"stealth", stealth_module},
     {"security", security_module},
     {"ropes", ropes_module},

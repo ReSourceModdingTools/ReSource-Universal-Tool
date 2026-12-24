@@ -1,0 +1,36 @@
+// ReSource Universal Tool: NPC Intellect. The guard posts and patrol paths somebody placed in the map. The plugin asks
+// for them with the task duty.read of platform/npc_intellect/script-bridge.json; which classes and keys count is in
+// platform/npc_intellect/duty.json.
+global function NpcIntellect_ReadDuty
+
+// Tells of every entity that was placed as one of `classes`. Editor classes are entities of an engine class, one of
+// `foundAs`, with the key editorclass. Between 2 names is a space.
+bool function NpcIntellect_ReadDuty( string kind, string classes, string foundAs, string keys )
+{
+    array<string> wanted = split( classes, " " )
+    array<string> names = split( keys, " " )
+    int count = 0
+    foreach ( string engineClass in split( foundAs, " " ) )
+    {
+        foreach ( entity ent in GetEntArrayByClass_Expensive( engineClass ) )
+        {
+            string placedAs = engineClass
+            if ( ent.HasKey( "editorclass" ) )
+                placedAs = ent.GetValueForKey( "editorclass" )
+            if ( !wanted.contains( placedAs ) )
+                continue
+            string facts = NpcIntellect_PlaceFact( ent.GetOrigin() )
+            facts += NpcIntellect_TextFact( "class", placedAs )
+            facts += NpcIntellect_NumberFact( "yaw", ent.GetAngles().y )
+            foreach ( string key in names )
+            {
+                if ( ent.HasKey( key ) )
+                    facts += NpcIntellect_TextFact( key, ent.GetValueForKey( key ) )
+            }
+            NpcIntellect_Tell( kind, null, null, facts )
+            count++
+        }
+    }
+    NpcIntellect_Tell( kind, null, null, NpcIntellect_NumberFact( "count", float( count ) ) )
+    return true
+}

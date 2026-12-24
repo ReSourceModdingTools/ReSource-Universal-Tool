@@ -186,6 +186,16 @@ void seat_tests()
     ordered.run(10);
     check(ordered.hands.ways == 0, "idle: a man with an order does not leave his place");
 
+    Post wanted(kSeat);
+    wanted.hands.clips = {{"sit", 10}, {"rise", 4}};
+    wanted.run(3);
+    wanted.hands.way = LegState::arrived;
+    wanted.run(1);
+    wanted.men.front().wanted = true;
+    wanted.run(120);
+    check(wanted.hands.played == std::vector<std::string>{"sit", "rise"} && wanted.hands.ways == 1,
+          "idle: a man with a post on the map gets up and does not wander off again");
+
     Post bare(kSeat);
     bare.run(10);
     check(bare.hands.ways == 0, "idle: without the clip in his model he does not go there");

@@ -22,6 +22,7 @@
 #include "../debug/debug_api.hpp"
 #include "../knowledge/knowledge_api.hpp"
 #include "../outfit/outfit_api.hpp"
+#include "../patrol/duty_api.hpp"
 #include "../plugin.hpp"
 #include "../script_bridge/script_bridge_api.hpp"
 #include "../script_bridge/script_entries.hpp"
@@ -486,6 +487,7 @@ class SquadModule final : public Module
         script_ = service_of<ScriptBridge>(host, "script_bridge");
         debug_ = service_of<Debug>(host, "debug");
         outfits_ = service_of<Outfits>(host, "outfit");
+        duties_ = service_of<Duties>(host, "duty");
 #if NPCI_SQUAD_ORDNANCE
         ordnance_ = service_of<Ordnance>(host, "ordnance");
 #endif
@@ -1202,7 +1204,10 @@ class SquadModule final : public Module
                 seen.unnoticed = known_of.find(member.who) == known_of.end();
                 looked_at = std::max(looked_at, seen.noticed);
             }
-            if (relaxed)
+            // The map gave him a post or a path. While all is calm nobody plans with him and no other place is his.
+            if (relaxed && duties_ && duties_->holds(member.who))
+                seen.can_act = false;
+            else if (relaxed)
             {
                 Order order;
                 if (seen.moving && !core_->order_for(member.who, now, order))
@@ -1612,7 +1617,8 @@ class SquadModule final : public Module
             return;
         }
         // Standing guard is only for a squad that suspects nothing.
-        if (does == "guard_post" && state_of(order.squad) != "relaxed")
+        if (does == "guard_post" &&
+            (state_of(order.squad) != "relaxed" || (duties_ && duties_->holds(said.source))))
             return;
         const bool begun = does == "guard_post" ? body_->guard_post(said.source, true)
                                                 : does == "cease_fire" && body_->cease_fire(said.source, true);
@@ -1664,6 +1670,7 @@ class SquadModule final : public Module
     ScriptBridge* script_ = nullptr;
     Debug* debug_ = nullptr;
     Outfits* outfits_ = nullptr;
+    Duties* duties_ = nullptr;
 #if NPCI_SQUAD_ORDNANCE
     Ordnance* ordnance_ = nullptr;
 #endif

@@ -117,6 +117,10 @@
       "to": "platform/npc_intellect/idle.json"
     },
     {
+      "from": "plugins/npc_intellect/profile/duty.json",
+      "to": "platform/npc_intellect/duty.json"
+    },
+    {
       "from": "plugins/npc_intellect/profile/stealth.json",
       "to": "platform/npc_intellect/stealth.json"
     },
@@ -183,6 +187,10 @@
     {
       "from": "plugins/npc_intellect/script/scripts/vscripts/sv_npc_intellect_ropes.gnut",
       "to": "mods/ResourceNpcIntellect/scripts/vscripts/sv_npc_intellect_ropes.gnut"
+    },
+    {
+      "from": "plugins/npc_intellect/script/scripts/vscripts/sv_npc_intellect_duty.gnut",
+      "to": "mods/ResourceNpcIntellect/scripts/vscripts/sv_npc_intellect_duty.gnut"
     },
     {
       "from": "plugins/npc_intellect/script/scripts/weapons/mp_weapon_npc_intellect_distraction.txt",

@@ -6111,6 +6111,8 @@ std::string filename(const std::filesystem::path &p)
 #include "map_editor_save_job.inl" // save(), poll_save(): serialization and file write off the UI thread
 
 void restore_selected_recovery(State &s);
+#include "map_editor_start.inl" // the map to start on: dropdown, remembered choice, first-start offer
+// 1 new map, 2 open, 3 recovery, 4 the map chosen to start on
 void perform(State &s, int action)
 {
     if (action == 3)
@@ -6120,17 +6122,13 @@ void perform(State &s, int action)
     }
     if (action == 1)
     {
-        if (!s.editor.start_map())
-        {
-            s.status = "Cannot create map: object identity space exhausted";
-            return;
-        }
-        s.unsaved_import = false;
-        s.path.clear();
-        s.import_source.clear();
-        s.apex_s3_import = false;
-        s.status = "New map";
-        s.rebuild = true;
+        std::string error;
+        s.status = open_new_map(s, StartMap::Empty, error) ? "New map" : error;
+        return;
+    }
+    if (action == 4)
+    {
+        open_chosen_start(s);
         return;
     }
     auto path = s.pending_open_path.empty() ? choose_path(false, {})
@@ -6661,13 +6659,23 @@ void poll_vpk_open(State &s)
         auto [bsp, error] = s.vpk_job.get();
         if (s.open_requests != s.vpk_job_request)
             rsr::load_trace("editor: VPK extraction finished after a newer open request; result not opened");
+        else if (error.empty() && s.editor.dirty() && s.editor.revision() != s.vpk_job_revision)
+        {
+            s.pending_open_path = bsp; // edited while the package was unpacked: ask before replacing those edits
+            request(s, 2);
+        }
         else if (!error.empty() || !map_editor_load_path(bsp, error))
+        {
             s.status = error;
+            if (s.start_request == s.vpk_job_request)
+                starting_map_failed(s, error);
+        }
     }
     if (s.pending_vpk.empty())
         return;
     auto path = std::exchange(s.pending_vpk, std::filesystem::path{});
     s.vpk_job_request = s.open_requests;
+    s.vpk_job_revision = s.editor.revision();
     s.vpk_job = std::async(std::launch::async, [path] {
         map::RetailMapVpk vpk;
         std::filesystem::path bsp;

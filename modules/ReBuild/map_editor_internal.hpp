@@ -59,6 +59,7 @@
 
 #include "modules/ReBuild/map_npc_authoring_ui.hpp"
 #include "formats/asset_locator.hpp"
+#include "map_empty_map.hpp"
 #include "map_reference_map.hpp"
 #include "formats/map_npc_authoring.hpp"
 #include "formats/map_path_eval.hpp"
@@ -123,6 +124,7 @@
 #include "modules/ReBuild/map_gizmo_ui.hpp"
 
 #include "modules/ReBuild/map_recent_projects.hpp"
+#include "modules/ReBuild/map_starting_map.hpp"
 
 #include "modules/ReBuild/map_scene_history.hpp"
 
@@ -2746,7 +2748,7 @@ struct State
     // Retail map VPK extraction off the UI thread: (extracted BSP, error). Jobs run one at a time; a result is
     // discarded when another map open was requested after it started (open_requests changed).
     std::future<std::pair<std::filesystem::path, std::string>> vpk_job;
-    std::uint64_t open_requests{}, vpk_job_request{};
+    std::uint64_t open_requests{}, vpk_job_request{}, vpk_job_revision{};
     bool show_retail_maps{};
     std::vector<map::RetailMapVpk> retail_maps;
     std::string retail_maps_error;
@@ -2755,6 +2757,10 @@ struct State
     bool unsaved_import = false, apex_s3_import = false;
     std::filesystem::path path, pending_open_path, import_source;
     bool started = false;
+    std::optional<StartingMap> pending_start; // chosen to start on, waiting for the question about unsaved changes
+    std::string start_problem;                // why the remembered starting map is not open; empty when it is
+    std::uint64_t start_request{};            // open_requests of a starting map still being unpacked
+    bool offer_reference_map = false, show_start_menu = false, start_file_missing = false;
     std::string status = "New map", material = "common/caulk", filter, scene_filter;
     std::unique_ptr<MapRecoveryService> recovery;
     std::vector<RecoveryEntry> recovery_entries;
@@ -3280,6 +3286,10 @@ void perform(State &s, int action);
 void poll_save(State &s);
 void perform(State &s, int action);
 void request(State &s, int action);
+void choose_start(State &s, StartingMap choice); // opens it, after the question about unsaved changes, and remembers it
+void open_starting_map(State &s);     // first frame of an untouched editor (map_editor_start.inl)
+void start_map_dropdown(State &s);    // "Start on" in the bar above the view
+void reference_map_offer(State &s);   // one-time offer at the first start
 void selection_changed(State &s);
 void changed(State &s);
 bool step_grid(State &s, float direction);

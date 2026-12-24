@@ -49,6 +49,8 @@ BackgroundLoading background_loading(const State &s)
     if (std::size_t done = 0, total = 0; reference_map_progress(s.editor, done, total))
         add("Map items", "Placing map items " + std::to_string(done) + " / " + std::to_string(total), mix(done, total),
             ratio(done, total));
+    if (empty_map_pending(s.editor))
+        add("Map items", "Reading the skybox", s.editor.load_generation(), -1.f);
     if (s.build_job || s.rebuild || s.asset_marker_rebuild)
     {
         out.edit = out.stages.empty();

@@ -212,6 +212,7 @@ void toolbar(State &s)
         }
         if (ImGui::IsItemHovered())
             ImGui::SetTooltip("Recent projects");
+        start_map_dropdown(s);
         if (!docked)
             tool_group("History");
         ImGui::BeginDisabled(!s.editor.can_undo());
@@ -312,6 +313,7 @@ void toolbar(State &s)
             });
         terrain_button("Add tile", [&] { add_terrain(s); });
     }
+    reference_map_offer(s);
     if (s.show_unsaved_popup)
     {
         ImGui::OpenPopup("Unsaved map");
@@ -339,6 +341,7 @@ void toolbar(State &s)
         {
             s.pending_open_path.clear();
             s.pending_recovery.reset();
+            s.pending_start.reset();
             ImGui::CloseCurrentPopup();
         }
         ImGui::EndPopup();

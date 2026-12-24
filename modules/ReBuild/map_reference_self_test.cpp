@@ -1,4 +1,4 @@
-// map-reference-self-test: authors the reference (default) map headlessly, round-trips the project file,
+// map-reference-self-test: authors the reference map headlessly, round-trips the project file,
 // compiles it through the same candidate path as map-compile-candidate (Baked lighting, particle precache,
 // asset isolation) and verifies each item in the compiled output. Any FAIL returns nonzero.
 // Not covered headlessly: cubemap images (need the viewport D3D capture; only lump-42 samples are checked),

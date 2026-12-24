@@ -739,6 +739,22 @@ bool extract_map_sky_preset(const std::filesystem::path &dir_vpk, const std::str
         return false;
     }
 }
+bool installed_map_sky(const std::string &map, SkyPreset &preset, std::string &why)
+{
+    std::string error;
+    const auto maps = list_retail_apex_maps(error);
+    const auto it = std::find_if(maps.begin(), maps.end(), [&](const RetailMapVpk &v) { return v.map == map; });
+    if (it == maps.end())
+    {
+        why = "no installed map VPK carries " + map + (error.empty() ? "" : " (" + error + ")");
+        return false;
+    }
+    MapSkyEntry entry;
+    const bool ok = extract_map_sky_preset(it->dir_vpk, it->map, entry) && entry.ok;
+    preset = std::move(entry.preset);
+    why = ok ? "" : entry.reason;
+    return ok;
+}
 void map_sky_presets_request()
 {
     auto &s = service();

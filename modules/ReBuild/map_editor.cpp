@@ -15,6 +15,7 @@ void map_editor_set_font(ImFont *font)
         text_preferences();
         initialize_map_keybindings();
         initialize_map_recent_projects();
+        initialize_starting_map();
         initialize_viewport_preferences();
         brush_presets::initialize_preferences();
         model_picker::initialize_preferences();
@@ -137,10 +138,10 @@ void draw_map_editor(ID3D11Device *device)
     // First frame of an untouched editor; a path opened before it keeps its own contents.
     if (!std::exchange(s.started, true) && s.path.empty() && s.import_source.empty() && !s.editor.dirty() &&
         s.editor.document().entities.size() == 1 && s.editor.document().entities.front().brushes.empty() &&
-        s.editor.document().terrains.empty() && s.editor.start_map())
-        s.rebuild = true;
-    // Catalog-dependent default-map items land once their background data is ready.
-    if (reference_map_poll(s.editor))
+        s.editor.document().terrains.empty())
+        open_starting_map(s);
+    // Items of a new map that come from the installed game land once their background data is ready.
+    if (empty_map_poll(s.editor) || reference_map_poll(s.editor))
         s.rebuild = true;
     try
     {
@@ -3338,6 +3339,95 @@ void test_map_editor_handoffs()
                     [&](const auto &kv) { return prop.property(kv.first) != kv.second; }) ||
         prop.property("model") != model.authoring_path)
         throw std::runtime_error("Static model placement did not preserve the explicit solid native entity route");
+}
+// The remembered starting map as the first frame opens it, and a switch that asks before replacing unsaved work.
+void test_map_editor_start()
+{
+    struct Restore
+    {
+        std::unique_ptr<State> previous = std::move(state);
+        ImGuiContext *context = ImGui::GetCurrentContext();
+        ImGuiContext *fixture = ImGui::CreateContext();
+        std::filesystem::path file = std::filesystem::temp_directory_path() /
+                                     (L"starting-map-self-test-" + std::to_wstring(GetCurrentProcessId()) + L".rmap");
+        ~Restore()
+        {
+            state = std::move(previous);
+            ImGui::DestroyContext(fixture);
+            ImGui::SetCurrentContext(context);
+            std::error_code ec;
+            std::filesystem::remove(file, ec);
+        }
+    } restore;
+    ImGui::SetCurrentContext(restore.fixture);
+    ImGui::GetIO().IniFilename = nullptr;
+    initialize_starting_map();
+    const auto require = [](bool pass, const char *why) {
+        if (!pass)
+            throw std::runtime_error(std::string("Starting map: ") + why);
+    };
+    const auto start = [&]() -> State & {
+        state = std::make_unique<State>();
+        open_starting_map(*state);
+        return *state;
+    };
+    const auto brushes = [](const State &s) { return s.editor.document().entities.front().brushes.size(); };
+    {
+        auto &s = start();
+        require(brushes(s) == 1 && s.editor.document().entities.size() == 2 && !s.editor.dirty(),
+                "the default is not the empty map");
+        require(!s.offer_reference_map, "a run without settings offers the reference map");
+    }
+    ImGui::GetIO().IniFilename = "starting-map-self-test.ini"; // no frame runs, so nothing is written
+    require(start().offer_reference_map, "the first start does not offer the reference map");
+    reference_map_offered();
+    require(!start().offer_reference_map, "a later start offers the reference map again");
+    ImGui::GetIO().IniFilename = nullptr;
+    {
+        Editor saved;
+        for (double x : {0., 64., 128.})
+            saved.add_box({x, 0, 0}, {x + 32, 32, 32});
+        std::string text, error;
+        require(serialize_project(saved.document(), text, error), "the fixture map was not written");
+        std::ofstream(restore.file, std::ios::binary) << text;
+    }
+    {
+        auto &s = start();
+        choose_start(s, {StartMap::File, restore.file});
+        require(s.path == restore.file && brushes(s) == 3 && starting_map().kind == StartMap::File,
+                "a chosen file was not opened and remembered");
+    }
+    {
+        auto &s = start();
+        require(s.path == restore.file && brushes(s) == 3 && s.start_problem.empty(),
+                "the remembered file did not open at the start");
+        // Unsaved work: the switch waits for the answer, and until then neither the map nor the choice changes.
+        s.editor.add_box({0, 64, 0}, {32, 96, 32});
+        choose_start(s, {StartMap::Empty, {}});
+        require(s.show_unsaved_popup && s.pending == 4 && brushes(s) == 4 && starting_map().kind == StartMap::File,
+                "switching did not ask about unsaved changes");
+        perform(s, s.pending);
+        require(s.path.empty() && brushes(s) == 1 && !s.editor.dirty() && starting_map().kind == StartMap::Empty,
+                "the confirmed switch did not open the empty map");
+        choose_start(s, {StartMap::File, restore.file});
+    }
+    std::filesystem::remove(restore.file);
+    {
+        auto &s = start();
+        require(s.path.empty() && brushes(s) == 1 && !s.editor.dirty(), "a missing file did not fall back to the empty map");
+        require(!s.start_problem.empty() && s.status.find(filename(restore.file)) != std::string::npos,
+                "a missing file is not named");
+        require(starting_map().kind == StartMap::File && starting_map().file == restore.file.lexically_normal(),
+                "a missing file lost the setting");
+    }
+    {
+        auto &s = start();
+        choose_start(s, {StartMap::Reference, {}});
+        require(starting_map().kind == StartMap::Reference && s.start_problem.empty() &&
+                    s.editor.document().entities.size() > 2,
+                "the reference map was not opened and remembered");
+        require(start().editor.document().entities.size() > 2, "the reference map did not open at the start");
+    }
 }
 void test_map_editor_recovery()
 {

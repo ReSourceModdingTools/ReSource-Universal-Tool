@@ -1,6 +1,6 @@
 #pragma once
-// Reference (default) map authoring: 1 of every authorable item plus a labelled surface playground.
-// Surface kinds, layout spacing and the default sky name come from foundation/profiles/rebuild/reference-map.json;
+// Reference map authoring: 1 of every authorable item plus a labelled surface playground.
+// Surface kinds, layout spacing and the sky name come from foundation/profiles/rebuild/reference-map.json;
 // materials, models and audio are resolved from installed game data by property/capability.
 // Every item is reported by name; nothing unresolved is skipped silently.
 #include <formats/map_document.hpp>
@@ -119,7 +119,7 @@ bool reference_map_poll(Editor &editor);
 bool reference_map_pending();
 // Items of the last run on `editor` that are settled, of all it has. False when none is waiting any more.
 bool reference_map_progress(const Editor &editor, std::size_t &done, std::size_t &total);
-// "item: reason" for every settled item of the open default map that could not be placed.
+// "item: reason" for every settled item of the open reference map that could not be placed.
 std::vector<std::string> reference_map_problems(const Editor &editor);
 
 // Profile location (foundation/profiles/rebuild/reference-map.json next to the executable's data root).

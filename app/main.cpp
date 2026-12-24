@@ -125,6 +125,8 @@
 #include "modules/ReBuild/map_flat_collision.hpp"
 #include "formats/map_editor.hpp"
 #include "modules/ReBuild/map_recovery.hpp"
+#include "modules/ReBuild/map_empty_map.hpp"
+#include "modules/ReBuild/map_starting_map.hpp"
 #include "modules/ReBuild/map_editor_preview.hpp"
 #include "modules/ReBuild/map_compute_backend.hpp"
 #include "modules/ReBuild/map_gpu_compute.hpp"
@@ -828,6 +830,16 @@ static int run_command(int argc, wchar_t **argv)
         if (!args.empty() && args[0] == "map-reference-self-test" &&
             (args.size() == 1 || (args.size() == 3 && args[1] == "--save")))
             return rsr::map::run_map_reference_self_test(args.size() == 3 ? args[2] : std::string{});
+        // starting-map-self-test [--save RMAP]: --save also writes the empty map project.
+        if (!args.empty() && args[0] == "starting-map-self-test" &&
+            (args.size() == 1 || (args.size() == 3 && args[1] == "--save")))
+        {
+            rsr::map::test_starting_map();
+            rsr::test_map_editor_start();
+            rsr::map::test_empty_map(args.size() == 3 ? rsr::path_utf8(args[2]) : rsr::fs::path{});
+            std::cout << "{\"passed\":true,\"suite\":\"starting-map\"}\n";
+            return 0;
+        }
         if (args == std::vector<std::string>{"map-authoring-self-test"})
         {
             rsr::map::test_map_numeric_parsing();

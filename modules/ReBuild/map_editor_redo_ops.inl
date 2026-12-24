@@ -497,6 +497,11 @@ bool capture_action(State &s, const std::string &action, std::string &report)
         line(std::string("ok ") + what + ": one undo returns to the start, redo restores it");
         return true;
     };
+    if (action == "start-menu" || action == "start-offer")
+    {
+        (action == "start-menu" ? s.show_start_menu : s.offer_reference_map) = true;
+        return true;
+    }
     if (action == "sculpt" || action == "material")
     {
         const TerrainMesh *mesh = nullptr;

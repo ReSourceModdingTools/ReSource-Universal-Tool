@@ -6,6 +6,7 @@
 #include "formats/map_annotations.hpp"
 #include "formats/map_scripts.hpp"
 #include "modules/ReBuild/map_skybox.hpp"
+#include "map_empty_map.hpp"
 #include "map_reference_map.hpp"
 #include <algorithm>
 #include <iterator>
@@ -1168,15 +1169,22 @@ bool Editor::reset()
     load_generation_ = revision_ = saved_revision_ = ++clock_;
     return true;
 }
-bool Editor::start_map()
+bool Editor::start_map(StartMap which, std::string &error)
 {
-    if (!reset())
+    if (which == StartMap::File)
+    {
+        error = "A map file is opened, not started";
         return false;
-    // The reference map (foundation/profiles/rebuild/reference-map.json): data-free items now; catalog-dependent items are
-    // applied by reference_map_poll as their background data arrives, so the UI never waits here.
+    }
+    if (!reset())
+    {
+        error = "Cannot create map: object identity space exhausted";
+        return false;
+    }
+    // Contents come from foundation/profiles/rebuild (empty-map.json, reference-map.json): data-free items now; items
+    // read from the installed game are added by empty_map_poll and reference_map_poll, so the UI never waits here.
     ReferenceMapReport report;
-    std::string error;
-    if (!author_reference_map(*this, report, error))
+    if (!(which == StartMap::Reference ? author_reference_map(*this, report, error) : author_empty_map(*this, error)))
         return false;
     clear_selection();
     clear_history();

@@ -168,6 +168,13 @@ struct MapClipboard
     std::vector<TerrainMesh> terrains;
     bool empty() const { return world_brushes.empty() && entities.empty() && terrains.empty(); }
 };
+// What a new map holds, and what ReBuild opens when it starts: File is a map of the user's own.
+enum class StartMap
+{
+    Empty,
+    Reference,
+    File
+};
 // Entity IDs select complete entities; brush IDs select individual brushes.
 class Editor
 {
@@ -211,8 +218,9 @@ class Editor
     // Adds the clipboard moved by `offset` as one undo step and selects the new objects.
     bool paste(MapClipboard clipboard, Vec3 offset, std::vector<ObjectId> &ids, std::string &error);
     bool reset();
-    // A new map for the user: reset() plus a floor and a player start, neither an edit to undo or save.
-    bool start_map();
+    // A new map for the user: reset() plus what the map starts with, none of it an edit to undo or save.
+    // False for StartMap::File, which is opened instead, and with error set when its contents cannot be authored.
+    bool start_map(StartMap which, std::string &error);
     ObjectId add_box(Vec3 minimum, Vec3 maximum, std::string material = "common/caulk");
     ObjectId add_point_entity(std::string classname, Vec3 origin);
     ObjectId add_terrain(TerrainMesh mesh, std::string &error);

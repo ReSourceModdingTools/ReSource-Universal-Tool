@@ -661,6 +661,7 @@ void draw_layout_bar(State &s)
     }
     RSR_TUT_TARGET("rebuild.editor.bar.redo");
     ImGui::EndDisabled();
+    start_map_dropdown(s);
     // Workspace tabs live in the viewport header above the tool strip (draw_viewport_header).
     const std::string layout_label = "Layout: " + preset.name;
     const float pill = studio_width(layout_label.c_str(), SI::Layout) + studio_px(18);

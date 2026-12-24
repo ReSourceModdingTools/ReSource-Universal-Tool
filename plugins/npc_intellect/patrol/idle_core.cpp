@@ -29,6 +29,8 @@ void read_phase(const Json& row, const char* name, IdlePhase& out, const std::st
         problems.push_back(here + " has neither clips nor a use");
 }
 
+constexpr double kCircle = 360;
+
 double between(const NumberPair& span, Random& random)
 {
     return span.high > span.low ? random.range(span.low, span.high) : span.low;
@@ -49,11 +51,15 @@ bool read_idle_settings(std::string_view text_in, IdleSettings& out, Problems& p
         problems.push_back("not an object");
         return false;
     }
-    report_unknown_keys(document, {"format", "enabled", "look", "alarm_retry", "arrive", "rows"}, "file", problems);
+    report_unknown_keys(document,
+                        {"format", "enabled", "look", "alarm_retry", "arrive", "home", "routines", "rows"}, "file",
+                        problems);
     flag(document, "enabled", out.enabled);
     read_number(document, "look", 0, false, out.look, "file", problems);
     read_number(document, "alarm_retry", 0, false, out.alarm_retry, "file", problems);
     read_number(document, "arrive", 0, false, out.arrive, "file", problems);
+    read_number(document, "home", 0, false, out.home, "file", problems);
+    out.routines = texts(document, "routines");
     const Json* const rows = member(document, "rows");
     if (!rows || !rows->IsArray())
     {
@@ -70,8 +76,8 @@ bool read_idle_settings(std::string_view text_in, IdleSettings& out, Problems& p
             continue;
         }
         report_unknown_keys(row,
-                            {"id", "weight", "chance", "still", "alone", "with", "pause", "place", "within", "enter",
-                             "stay", "leave", "alarm"},
+                            {"id", "weight", "chance", "still", "alone", "with", "pause", "place", "within", "visit",
+                             "round", "arms", "enter", "stay", "leave", "alarm"},
                             entry.id, problems);
         read_number(row, "weight", 0, false, entry.weight, entry.id, problems);
         read_number(row, "chance", 0, false, entry.chance, entry.id, problems);
@@ -81,11 +87,38 @@ bool read_idle_settings(std::string_view text_in, IdleSettings& out, Problems& p
         read_span(row, "pause", true, entry.pause, entry.id, problems);
         text(row, "place", entry.place);
         read_number(row, "within", 0, !entry.place.empty(), entry.within, entry.id, problems);
+        read_number(row, "visit", 0, false, entry.visit, entry.id, problems);
+        if (const Json* const round = member(row, "round"))
+        {
+            if (round->IsObject())
+            {
+                report_unknown_keys(*round, {"points", "radius"}, entry.id + ".round", problems);
+                read_span(*round, "points", true, entry.round.points, entry.id + ".round", problems);
+                read_span(*round, "radius", true, entry.round.radius, entry.id + ".round", problems);
+            }
+            else
+                problems.push_back(entry.id + ".round is not an object");
+        }
+        if (std::string arms; text(row, "arms", arms) && arms != "any")
+        {
+            if (arms != "yes" && arms != "no")
+                problems.push_back(entry.id + ".arms is not yes, no or any");
+            else
+                entry.arms = arms == "yes" ? IdleArms::yes : IdleArms::no;
+        }
+        const int ways = (entry.place.empty() ? 0 : 1) + (entry.visit > 0 ? 1 : 0) + (entry.round.points.high > 0 ? 1 : 0);
+        if (ways > 1 || (entry.visit > 0 && !(entry.with > 0)))
+        {
+            problems.push_back(entry.id + (ways > 1 ? " has more than 1 of place, visit and round"
+                                                    : " has a visit without with") +
+                               " and is left out");
+            continue;
+        }
         read_phase(row, "enter", entry.enter, entry.id, problems);
         read_phase(row, "stay", entry.stay, entry.id, problems);
         read_phase(row, "leave", entry.leave, entry.id, problems);
         read_phase(row, "alarm", entry.alarm, entry.id, problems);
-        if (!entry.stay.given())
+        if (!entry.stay.given() && !(entry.round.points.high > 0))
         {
             problems.push_back(entry.id + " has nothing to do in stay and is left out");
             continue;
@@ -114,6 +147,12 @@ std::string IdleLife::doing(Handle who) const
     return known == lives_.end() || known->second.phase == Phase::none ? std::string() : row_of(known->second).id;
 }
 
+bool IdleLife::walks(Handle who) const
+{
+    const Phase now = phase(who);
+    return now == Phase::going || now == Phase::back;
+}
+
 void IdleLife::tick(IdleWorld& world, const std::vector<IdleMan>& men, double now)
 {
     for (auto at = lives_.begin(); at != lives_.end();)
@@ -127,6 +166,11 @@ void IdleLife::tick(IdleWorld& world, const std::vector<IdleMan>& men, double no
     for (const IdleMan& man : men)
     {
         Life& life = lives_[man.who];
+        if (!life.has_home && man.calm && man.free && !man.moving && !man.scripted)
+        {
+            life.home = man.at;
+            life.has_home = true;
+        }
         if (life.phase == Phase::alarm)
         {
             alarmed(world, man, life, now);
@@ -135,6 +179,12 @@ void IdleLife::tick(IdleWorld& world, const std::vector<IdleMan>& men, double no
         if (life.phase == Phase::none)
         {
             const bool idle = man.calm && man.free && !man.moving && !man.scripted;
+            // The map or a script takes him somewhere else while all is calm: that is his place from now on.
+            if (man.calm && man.moving && !man.ordered)
+                life.has_home = false;
+            // Something drew him away and it is over.
+            if (idle && now >= life.next && !settings_.rows.empty() && goes_home(world, man, life))
+                continue;
             if (!idle)
                 life.still_since = -1;
             else if (life.still_since < 0)
@@ -146,7 +196,7 @@ void IdleLife::tick(IdleWorld& world, const std::vector<IdleMan>& men, double no
         if (!man.calm)
         {
             // On his way there is nothing to jump up from. Whoever sends him elsewhere replaces the way.
-            if (life.phase == Phase::going)
+            if (life.phase == Phase::going || life.phase == Phase::back)
             {
                 finish(man.who, life, now);
                 continue;
@@ -160,10 +210,35 @@ void IdleLife::tick(IdleWorld& world, const std::vector<IdleMan>& men, double no
         if (life.phase == Phase::going)
         {
             const LegState leg = world.leg(man.who);
+            // No way to this point of the round: the next one.
+            if (leg == LegState::failed && !man.ordered && man.free && life.points > 0 && next_point(world, man, life))
+                continue;
             if (man.ordered || !man.free || leg == LegState::failed || leg == LegState::none)
                 finish(man.who, life, now);
             else if (leg == LegState::arrived)
+            {
+                if (row_of(life).visit > 0)
+                {
+                    // The one he wanted to see may be busy or gone by now.
+                    life.mate = free_mate(men, man, row_of(life).with, life.mate);
+                    if (life.mate == kNoHandle)
+                    {
+                        wind_up(world, man, life, now);
+                        continue;
+                    }
+                }
                 follow_on(world, man, life, now);
+                if (life.phase == Phase::stay && row_of(life).visit > 0)
+                    bind(life.mate, life, man.who);
+            }
+            continue;
+        }
+        if (life.phase == Phase::back)
+        {
+            const LegState leg = world.leg(man.who);
+            if (man.ordered || !man.free || leg == LegState::failed || leg == LegState::none ||
+                leg == LegState::arrived)
+                finish(man.who, life, now);
             continue;
         }
         // Something else took his body before the clip was over.
@@ -195,7 +270,10 @@ void IdleLife::consider(IdleWorld& world, const std::vector<IdleMan>& men, const
         const bool lonely = std::none_of(men.begin(), men.end(), [&](const IdleMan& other) {
             return other.who != man.who && distance(other.at, man.at) < row.alone;
         });
-        if (!(row.weight > 0) || !lonely || (!row.place.empty() && man.ordered) || !able(world, man.who, row.stay))
+        const bool walks = !row.place.empty() || row.visit > 0 || row.round.points.high > 0;
+        const bool suits = row.arms == IdleArms::any || (row.arms == IdleArms::yes) == man.armed;
+        if (!(row.weight > 0) || !lonely || !suits || (walks && man.ordered) ||
+            (row.stay.given() && !able(world, man.who, row.stay)))
             continue;
         const double ready = life.still_since + row.still;
         if (now >= ready)
@@ -239,22 +317,33 @@ bool IdleLife::begin(IdleWorld& world, const std::vector<IdleMan>& men, const Id
     life.follows = false;
     life.has_place = false;
     life.stay_until = 0;
+    life.points = 0;
+    Random& random = kernel_.stream("idle.choice", man.who);
     if (row.with > 0)
     {
-        double best = row.with;
-        for (const IdleMan& other : men)
-        {
-            const double away = static_cast<double>(distance(other.at, man.at));
-            const auto his = lives_.find(other.who);
-            const bool busy = his != lives_.end() && his->second.phase != Phase::none;
-            if (other.who == man.who || busy || !other.calm || !other.free || other.moving || other.scripted ||
-                away > best)
-                continue;
-            best = away;
-            life.mate = other.who;
-        }
+        life.mate = free_mate(men, man, row.visit > 0 ? row.visit : row.with, kNoHandle);
         if (life.mate == kNoHandle)
             return false;
+    }
+    if (row.visit > 0)
+    {
+        const auto mate = std::find_if(men.begin(), men.end(), [&](const IdleMan& at) { return at.who == life.mate; });
+        const Vec3 away = man.at - mate->at;
+        const double far = static_cast<double>(length(away));
+        // Half of what counts as with him, so both may shift a little.
+        const Vec3 beside = far > row.with / 2 ? mate->at + away * static_cast<float>(row.with / 2 / far) : man.at;
+        if (!world.go(man.who, beside, settings_.arrive))
+            return false;
+        life.phase = Phase::going;
+        return true;
+    }
+    if (row.round.points.high > 0)
+    {
+        life.points = static_cast<int>(between(row.round.points, random) + 0.5);
+        life.radius = between(row.round.radius, random);
+        life.bearing = random.range(0, kCircle);
+        life.turn = life.points > 0 ? (random.chance(0.5) ? 1 : -1) * kCircle / life.points : 0;
+        return next_point(world, man, life);
     }
     if (!row.place.empty())
     {
@@ -274,18 +363,58 @@ bool IdleLife::begin(IdleWorld& world, const std::vector<IdleMan>& men, const Id
     if (life.phase == Phase::none)
         return false;
     if (life.mate != kNoHandle)
-    {
-        Life& his = lives_[life.mate];
-        his.phase = Phase::stay;
-        his.row = life.row;
-        his.mate = man.who;
-        his.follows = true;
-        his.has_place = false;
-        his.seen_scripted = false;
-        his.next = life.next;
-        his.stay_until = 0;
-    }
+        bind(life.mate, life, man.who);
     return true;
+}
+
+Handle IdleLife::free_mate(const std::vector<IdleMan>& men, const IdleMan& man, double within, Handle rather) const
+{
+    Handle out = kNoHandle;
+    double best = within;
+    for (const IdleMan& other : men)
+    {
+        const double away = static_cast<double>(distance(other.at, man.at));
+        const auto his = lives_.find(other.who);
+        const bool busy = his != lives_.end() && his->second.phase != Phase::none;
+        if (other.who == man.who || busy || !other.calm || !other.free || other.moving || other.scripted ||
+            away > (other.who == rather ? within : best))
+            continue;
+        out = other.who;
+        if (out == rather)
+            break;
+        best = away;
+    }
+    return out;
+}
+
+void IdleLife::bind(Handle mate, const Life& life, Handle who)
+{
+    Life& his = lives_[mate];
+    his.phase = Phase::stay;
+    his.row = life.row;
+    his.mate = who;
+    his.follows = true;
+    his.has_place = false;
+    his.seen_scripted = false;
+    his.next = life.next;
+    his.stay_until = 0;
+}
+
+bool IdleLife::next_point(IdleWorld& world, const IdleMan& man, Life& life)
+{
+    while (life.points > 0)
+    {
+        --life.points;
+        const double bearing = life.bearing;
+        life.bearing += life.turn;
+        Vec3 to;
+        if (world.find_round(man, life.home, life.radius, bearing, to) && world.go(man.who, to, settings_.arrive))
+        {
+            life.phase = Phase::going;
+            return true;
+        }
+    }
+    return false;
 }
 
 bool IdleLife::perform(IdleWorld& world, const IdleMan& man, Life& life, const IdlePhase& phase, double now)
@@ -329,7 +458,8 @@ void IdleLife::follow_on(IdleWorld& world, const IdleMan& man, Life& life, doubl
         if (perform(world, man, life, row.enter, now))
             return;
     }
-    if (life.phase == Phase::going || life.phase == Phase::enter)
+    // A round without anything to do at its points just goes on.
+    if ((life.phase == Phase::going || life.phase == Phase::enter) && row.stay.given())
     {
         life.phase = Phase::stay;
         life.stay_until = now + between(row.stay.seconds, kernel_.stream("idle.choice", man.who));
@@ -344,7 +474,29 @@ void IdleLife::follow_on(IdleWorld& world, const IdleMan& man, Life& life, doubl
         if (perform(world, man, life, row.leave, now))
             return;
     }
-    finish(man.who, life, now);
+    if (next_point(world, man, life))
+        return;
+    wind_up(world, man, life, now);
+}
+
+// Done with it: back to where he belongs, when that is somewhere else.
+void IdleLife::wind_up(IdleWorld& world, const IdleMan& man, Life& life, double now)
+{
+    const bool walked = !row_of(life).place.empty() || row_of(life).visit > 0 || row_of(life).round.points.high > 0;
+    if (!walked || !goes_home(world, man, life))
+        finish(man.who, life, now);
+}
+
+bool IdleLife::goes_home(IdleWorld& world, const IdleMan& man, Life& life)
+{
+    if (!(settings_.home > 0) || man.ordered || !man.free || !life.has_home ||
+        static_cast<double>(distance(man.at, life.home)) <= settings_.home ||
+        !world.go(man.who, life.home, settings_.arrive))
+        return false;
+    life.phase = Phase::back;
+    life.mate = kNoHandle;
+    life.has_place = false;
+    return true;
 }
 
 void IdleLife::alarmed(IdleWorld& world, const IdleMan& man, Life& life, double now)
@@ -363,6 +515,7 @@ void IdleLife::finish(Handle who, Life& life, double now)
     life.mate = kNoHandle;
     life.follows = false;
     life.has_place = false;
+    life.points = 0;
     life.still_since = -1;
     life.seen_scripted = false;
     life.next = now + between(pause, kernel_.stream("idle.choice", who));

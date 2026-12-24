@@ -37,6 +37,11 @@ class EngineHands
 {
   public:
     virtual bool manages(Handle npc) const = 0;
+    // His type carries weapons, whether or not he has one now.
+    virtual bool bears_arms(Handle) const
+    {
+        return false;
+    }
     virtual bool body(Handle who, BodyFacts& out) const = 0;
     virtual bool weapon(Handle npc, WeaponFacts& out) const = 0;
 
@@ -442,6 +447,7 @@ class ActuationCore final : public Actuation, public ClipHands
     bool set_band(Handle npc, const Band* band);
 
     bool manages(Handle npc) const override;
+    bool unarmed(Handle npc) const override;
     bool move_to(Handle npc, const LegRequest& leg) override;
     bool stop_leg(Handle npc) override;
     LegState leg(Handle npc) const override;

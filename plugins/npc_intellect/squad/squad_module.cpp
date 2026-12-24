@@ -65,6 +65,7 @@ struct Layout
     std::uint32_t state = 0, enemy = 0, max_health = 0, shield = 0, max_shield = 0, settings_index = 0;
     std::uint32_t weapon = 0, last_fired = 0, in_reload = 0, grenade = 0;
     std::uint32_t row_table = 0, row_size = 0, row_mechanical = 0, row_non_combat = 0;
+    std::uint32_t row_weapon = 0; // the weapon his type spawns with, 0: this build does not tell
     std::int64_t invalid = 0, alive = 0, script_state = 0;
     bool has_life = false, has_health = false, has_shield = false, has_settings = false, has_fired = false;
     bool has_reload = false, has_grenade = false, has_angles = false, has_enemy = false, has_weapon = false;
@@ -180,6 +181,8 @@ class SquadModule final : public Module
                      field("ai_settings.mechanical", 1, l.row_mechanical) &&
                      field("ai_settings.non_combat", 1, l.row_non_combat),
                  "machines get their trait row only from a level key");
+        if (const Field* const own = build.field("ai_settings.default_weapon"); own && l.has_settings)
+            l.row_weapon = own->at;
         wish(players_.load(build), "players of the own side are not noticed");
 
         g_host = &host;
@@ -449,6 +452,7 @@ class SquadModule final : public Module
         bool out = false;         // he surrendered or lies wounded: he takes no part
         bool out_of_ammo = false; // he said so, until there are rounds in his weapon again
         bool riding = false;
+        bool unarmed = false; // he never had a weapon: he belongs to them and does not fight
     };
     struct Look
     {
@@ -747,6 +751,7 @@ class SquadModule final : public Module
         if (at == men_.end() || at->second.dead || at->second.out == out)
             return;
         at->second.out = out;
+        at->second.unarmed = false; // looked at again
         const SquadId squad = core_->groups().of(who);
         if (out)
         {
@@ -786,6 +791,7 @@ class SquadModule final : public Module
         Facts out;
         out["armed"] = !l.has_weapon || handle_at(him.npc, l.weapon) != kNoHandle ? 1.0 : 0.0;
         out["combat_ai"] = 1;
+        out["bears_arms"] = out["armed"];
         if (l.has_settings)
         {
             const auto* const rows =
@@ -796,6 +802,8 @@ class SquadModule final : public Module
                 const unsigned char* const own = rows + static_cast<std::size_t>(row) * l.row_size;
                 out["mechanical"] = read<std::uint8_t>(own, l.row_mechanical) != 0 ? 1.0 : 0.0;
                 out["combat_ai"] = read<std::uint8_t>(own, l.row_non_combat) != 0 ? 0.0 : 1.0;
+                if (l.row_weapon != 0 && read<char>(own, l.row_weapon) != 0)
+                    out["bears_arms"] = 1;
             }
         }
         if (l.has_shield)
@@ -951,6 +959,14 @@ class SquadModule final : public Module
                 him.joined = true;
                 read_keys(who);
             }
+        }
+        if (const bool bare = body_ && body_->unarmed(who); him.joined && !him.out && bare != him.unarmed)
+        {
+            him.unarmed = bare;
+            if (bare)
+                core_->bystander(who, now);
+            else
+                core_->rearmed(who, now);
         }
         const Vitality is = vitality_of(him.npc);
         const double lost = him.last.health + him.last.shield - is.health - is.shield;
@@ -1167,6 +1183,9 @@ class SquadModule final : public Module
             if (at->second.out)
                 continue;
             anybody = true;
+            // He has no weapon: he belongs to them but gets no part in what they do.
+            if (at->second.unarmed)
+                continue;
             Man& him = at->second;
             MemberPicture seen = picture_of(host, squad, member, him, picture.enemies, now, eyes);
             if (const auto level = noticed.find(member.who); level != noticed.end())
@@ -1298,7 +1317,7 @@ class SquadModule final : public Module
             why = "npc-tactics.json lists no machine " + std::string(what) + " under deploys";
         else if (!script_ || !body_)
             why = "the parts of the plugin that do it are off";
-        else if (!body_->manages(who))
+        else if (!body_->manages(who) || body_->unarmed(who))
             why = "the plugin does not steer him: he has to be alive, armed and past his first decision";
         else if (!row->needs.empty() && !(outfits_ && outfits_->can(who, row->needs)))
             why = "his role in outfit.json does not have the ability " + row->needs;

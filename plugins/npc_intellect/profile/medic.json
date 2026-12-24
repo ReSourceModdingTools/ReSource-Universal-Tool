@@ -76,7 +76,7 @@
      "effects": [{"do": "mark", "what": "tended"}, {"do": "publish", "what": "medic.tended"}]},
     {"id": "up", "clips": [
      {"part": "subject", "clips": ["pt_timeshift_wake"], "else": ["pt_loot_corpse_skit_idle"]},
-     {"part": "medic", "clips": ["pt_loot_corpse_skit_A"]}],
+     {"part": "medic", "clips": ["pt_loot_corpse_skit_A", "pt_welcome_pilot_help_end"]}],
      "effects": [{"do": "get_up", "health": 0.6}, {"do": "publish", "what": "medic.revived"}]}]},
   // A Marvin pumps his chest; when he has hardly any time left it is what finishes him.
   {"id": "marvin_cpr", "of": "downed", "when": {"left_s": [12], "exposed": [0, 0.2]}, "rank": 65, "again_s": 30,
@@ -115,7 +115,7 @@
      "effects": [{"do": "mark", "what": "tended"}, {"do": "publish", "what": "medic.tended"}]},
     {"id": "up", "clips": [
      {"part": "subject", "clips": ["pt_timeshift_wake"], "else": ["pt_loot_corpse_skit_idle"]},
-     {"part": "medic", "clips": ["pt_loot_corpse_skit_A"]},
+     {"part": "medic", "clips": ["pt_loot_corpse_skit_A", "pt_welcome_pilot_help_end"]},
      {"part": "guard", "clips": ["pt_loot_corpse_skit_B"]}],
      "effects": [{"do": "get_up", "health": 0.6}, {"do": "publish", "what": "medic.revived"}]}]},
   // Nobody is free to guard.
@@ -132,7 +132,7 @@
      "effects": [{"do": "mark", "what": "tended"}, {"do": "publish", "what": "medic.tended"}]},
     {"id": "up", "clips": [
      {"part": "subject", "clips": ["pt_timeshift_wake"], "else": ["pt_loot_corpse_skit_idle"]},
-     {"part": "medic", "clips": ["pt_loot_corpse_skit_A"]}],
+     {"part": "medic", "clips": ["pt_loot_corpse_skit_A", "pt_welcome_pilot_help_end"]}],
      "effects": [{"do": "get_up", "health": 0.6}, {"do": "publish", "what": "medic.revived"}]}]},
   // Treated, but whoever did it was called away: he gets up by himself.
   {"id": "gets_up", "of": "downed", "when": {"mark.tended": [1]}, "rank": 58, "again_s": 5,

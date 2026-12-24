@@ -257,7 +257,12 @@ bool read_flinch(const Json& item, const std::string& where, FlinchRow& row, Pro
     bool good = read_numbers(item, {{"share", &row.share, NumberRule::share}, {"again_s", &row.again_s}},
                              {"on", "parts", "moving", "crouched", "relaxed", "clips", "layer", "chance"}, where,
                              problems);
-    good = read_word<bool>(item, "on", {{"hit", true}, {"near_miss", false}}, row.hit, where, problems) && good;
+    good = read_word<FlinchCause>(item, "on",
+                                  {{"hit", FlinchCause::hit},
+                                   {"near_miss", FlinchCause::near_miss},
+                                   {"burning", FlinchCause::burning}},
+                                  row.cause, where, problems) &&
+           good;
     good = read_texts(item, "parts", row.parts, where, problems) && good;
     good = read_word<Wanted>(item, "moving", kWanted, row.moving, where, problems) && good;
     good = read_word<Wanted>(item, "crouched", kWanted, row.crouched, where, problems) && good;

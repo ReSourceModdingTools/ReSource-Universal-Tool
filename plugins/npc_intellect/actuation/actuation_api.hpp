@@ -178,6 +178,11 @@ class Actuation
   public:
     // Whether the NPC can be steered and shaped: it has the game's assault behavior and a weapon with NPC fire data.
     virtual bool manages(Handle npc) const = 0;
+    // A soldier like the others, but nobody gave him a weapon. Not one who dropped his or gave himself up.
+    virtual bool unarmed(Handle) const
+    {
+        return false;
+    }
     // Why the last call answered false.
     virtual const std::string& why() const = 0;
 

@@ -43,6 +43,7 @@ struct
     table<entity, DeathHold> deaths
     table<entity, bool> deathWatched
     table<entity, bool> killHeld
+    table<entity, bool> letDie // he dies of a hit that was judged already
     table<string, void functionref( entity )> stockEvents
 } file
 
@@ -71,6 +72,8 @@ void function ForgetThread( entity who )
         delete file.deathWatched[ who ]
     if ( who in file.killHeld )
         delete file.killHeld[ who ]
+    if ( who in file.letDie )
+        delete file.letDie[ who ]
 }
 
 // Each hit he takes from now on reaches the plugin as an event of the given kind: who did it, where it hit, how
@@ -92,8 +95,19 @@ bool function NpcIntellect_WatchHits( entity npc, string eventKind )
             NpcIntellect_Tell( eventKind, victim, DamageInfo_GetAttacker( damageInfo ), facts )
         }
     )
-    Remember( npc )
+    WatchDeadlyHits( npc )
     return true
+}
+
+// The rules of sv_npc_intellect_wounds.gnut come first: a hit that tears him apart is never held back.
+void function WatchDeadlyHits( entity npc )
+{
+    if ( !( npc in file.deathWatched ) )
+    {
+        file.deathWatched[ npc ] <- true
+        AddEntityCallback_OnPostDamaged( npc, KeepFromDeath )
+    }
+    Remember( npc )
 }
 
 // Surrendered, or back in the fight. The weapon is taken from his hands; the clip the plugin plays shows it going
@@ -390,18 +404,21 @@ bool function NpcIntellect_HoldDeath( entity npc, int on, string eventKind, floa
     hold.grace = graceSeconds
     hold.source = damagedef_suicide
     file.deaths[ npc ] <- hold
-    if ( !( npc in file.deathWatched ) )
-    {
-        file.deathWatched[ npc ] <- true
-        AddEntityCallback_OnPostDamaged( npc, KeepFromDeath )
-    }
-    Remember( npc )
+    WatchDeadlyHits( npc )
     return true
 }
 
 void function KeepFromDeath( entity npc, var damageInfo )
 {
-    if ( !( npc in file.deaths ) || DamageInfo_GetForceKill( damageInfo ) )
+    if ( DamageInfo_GetForceKill( damageInfo ) || npc in file.letDie )
+        return
+    if ( NpcIntellect_ApplyHitRules( npc, damageInfo ) )
+    {
+        if ( npc in file.deaths )
+            delete file.deaths[ npc ]
+        return
+    }
+    if ( !( npc in file.deaths ) )
         return
     if ( DamageInfo_GetDamage( damageInfo ) < float( npc.GetHealth() ) )
         return
@@ -481,6 +498,8 @@ bool function NpcIntellect_LetDie( entity npc )
     if ( npc in file.killHeld )
         delete file.killHeld[ npc ]
 
+    file.letDie[ npc ] <- true
+    Remember( npc )
     NpcIntellect_LeaveBody( npc )
     npc.Die( attacker, inflictor, { damageSourceId = source } )
     return true

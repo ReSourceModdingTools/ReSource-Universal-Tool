@@ -27,6 +27,20 @@ struct IdlePhase
     }
 };
 
+// A walk round the place where he belongs. From each point to the next, and `stay` of the row at each of them.
+struct IdleRound
+{
+    NumberPair points; // how many places he walks to. 0: the row has no walk
+    NumberPair radius; // units from the place where he belongs
+};
+
+enum class IdleArms
+{
+    any,
+    yes, // only with a weapon
+    no   // only without one
+};
+
 struct IdleRow
 {
     std::string id;
@@ -38,6 +52,9 @@ struct IdleRow
     NumberPair pause;  // seconds after it before he thinks of anything again
     std::string place; // row of world.json "clip_places". Empty: where he stands
     double within = 0; // how far he goes for it
+    double visit = 0;  // above 0: he walks to a free mate this far away, and `with` is where he stops
+    IdleRound round;
+    IdleArms arms = IdleArms::any;
     IdlePhase enter, stay, leave, alarm;
 };
 
@@ -47,6 +64,8 @@ struct IdleSettings
     double look = 0.25;     // seconds between 2 looks at everybody
     double alarm_retry = 1; // how long he tries to jump up when he is alarmed
     double arrive = 16;     // units from the place that count as there
+    double home = 0;        // farther than this from where he belongs he walks back when he is done. 0: he stays
+    std::vector<std::string> routines; // plans of npc-tactics.json that leave him free to pass the time
     std::vector<IdleRow> rows;
 };
 
@@ -63,6 +82,7 @@ struct IdleMan
     bool moving = false;
     bool scripted = false; // a clip has his body
     bool ordered = false;  // his squad wants him somewhere
+    bool armed = true;
 };
 
 struct IdlePlace
@@ -83,6 +103,8 @@ class IdleWorld
     virtual void clear(Handle who) = 0;
     virtual bool find_place(const IdleMan& man, const std::string& kind, double within,
                             const std::vector<Vec3>& taken, IdlePlace& out) = 0;
+    // A point he can walk to, that far from `home` in this direction or nearer.
+    virtual bool find_round(const IdleMan& man, const Vec3& home, double radius, double degrees, Vec3& out) = 0;
     virtual bool go(Handle who, const Vec3& to, double arrive) = 0;
     virtual LegState leg(Handle who) const = 0;
 
@@ -100,7 +122,8 @@ class IdleLife
         enter,
         stay,
         leave,
-        alarm
+        alarm,
+        back // to where he belongs
     };
 
     explicit IdleLife(Kernel& kernel) : kernel_(kernel)
@@ -124,6 +147,8 @@ class IdleLife
     Phase phase(Handle who) const;
     // The id of the row he follows, empty: none.
     std::string doing(Handle who) const;
+    // He walks for something of his own, so no order of a routine moves him.
+    bool walks(Handle who) const;
 
   private:
     struct Life
@@ -139,6 +164,12 @@ class IdleLife
         double stay_until = 0;
         double alarm_until = 0;
         bool seen_scripted = false;
+        Vec3 home; // where he stood the first time he was calm
+        bool has_home = false;
+        int points = 0;     // of the round that are left
+        double bearing = 0; // of the next one, degrees
+        double turn = 0;    // to the one after it
+        double radius = 0;
     };
 
     const IdleRow& row_of(const Life& life) const
@@ -149,6 +180,11 @@ class IdleLife
     bool begin(IdleWorld& world, const std::vector<IdleMan>& men, const IdleMan& man, Life& life, double now);
     bool able(const IdleWorld& world, Handle who, const IdlePhase& phase) const;
     bool perform(IdleWorld& world, const IdleMan& man, Life& life, const IdlePhase& phase, double now);
+    Handle free_mate(const std::vector<IdleMan>& men, const IdleMan& man, double within, Handle rather) const;
+    void bind(Handle mate, const Life& life, Handle who);
+    bool next_point(IdleWorld& world, const IdleMan& man, Life& life);
+    bool goes_home(IdleWorld& world, const IdleMan& man, Life& life);
+    void wind_up(IdleWorld& world, const IdleMan& man, Life& life, double now);
     void follow_on(IdleWorld& world, const IdleMan& man, Life& life, double now);
     void alarmed(IdleWorld& world, const IdleMan& man, Life& life, double now);
     void finish(Handle who, Life& life, double now);

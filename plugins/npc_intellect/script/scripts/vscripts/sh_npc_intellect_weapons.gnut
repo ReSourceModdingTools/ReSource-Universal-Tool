@@ -43,8 +43,16 @@ const array<string> NPC_INTELLECT_WEAPONS = [
     "mp_weapon_npc_intellect_gas_barrel"
 ]
 
+// Effects the settings of the plugin name, "hit_rules" in actuation.json. The game only plays what it has loaded.
+const array<asset> NPC_INTELLECT_EFFECTS = [
+    $"P_burn_player",
+    $"P_headshot_human",
+]
+
 void function NpcIntellect_PrecacheWeapons()
 {
+    foreach ( asset effect in NPC_INTELLECT_EFFECTS )
+        PrecacheParticleSystem( effect )
     foreach ( string weapon in NPC_INTELLECT_WEAPONS )
         PrecacheWeapon( weapon )
 }

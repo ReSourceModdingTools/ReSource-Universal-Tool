@@ -808,7 +808,7 @@ void MemberPlanner::react(Reflex wanted, const DangerFact* danger, const MemberF
         {
             melee_decided_ = true;
             melee_since_ = facts.now;
-            melee_flees_ = random_.chance(settings.break_away_chance);
+            melee_flees_ = random_.chance(settings.break_away_chance) || facts.unarmed;
             tell("warning.melee", facts, settings, out, nullptr, std::string(), facts.melee_threat);
         }
         if (!melee_flees_ && (facts.in_synced_melee || facts.now - melee_since_ < settings.melee_fight_s))

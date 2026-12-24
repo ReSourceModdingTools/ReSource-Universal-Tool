@@ -11,6 +11,7 @@ Scripts:
     sv_npc_intellect.gnut
     sv_npc_intellect_soldier.gnut
     sv_npc_intellect_remains.gnut
+    sv_npc_intellect_wounds.gnut
     sv_npc_intellect_ordnance.gnut
     sv_npc_intellect_deploy.gnut
     sv_npc_intellect_barrel.gnut

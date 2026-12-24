@@ -149,6 +149,10 @@
       "to": "mods/ResourceNpcIntellect/scripts/vscripts/sv_npc_intellect_outfit.gnut"
     },
     {
+      "from": "plugins/npc_intellect/script/scripts/vscripts/sv_npc_intellect_wounds.gnut",
+      "to": "mods/ResourceNpcIntellect/scripts/vscripts/sv_npc_intellect_wounds.gnut"
+    },
+    {
       "from": "plugins/npc_intellect/script/scripts/vscripts/sv_npc_intellect_stealth.gnut",
       "to": "mods/ResourceNpcIntellect/scripts/vscripts/sv_npc_intellect_stealth.gnut"
     },

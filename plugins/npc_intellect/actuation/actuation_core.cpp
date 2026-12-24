@@ -209,7 +209,7 @@ bool ActuationCore::see(Handle npc)
 {
     if (soldiers_.find(npc) != soldiers_.end())
         return true;
-    if (!hands_.manages(npc))
+    if (!hands_.manages(npc) && !hands_.bears_arms(npc))
         return false;
     soldiers_.emplace(npc, SoldierHands());
     tell("actuation.managed", npc, {});
@@ -314,10 +314,15 @@ void ActuationCore::tick(double now)
         }
         if (row.downed || row.dies || !hands_.manages(npc))
         {
-            // Out of the fight. Without a weapon there is nothing else to steer.
+            // Out of the fight. Without a weapon there is only his body to steer.
             throw_fails(npc, row, "he is out of the fight");
             if (present(npc, row))
             {
+                if (!row.downed && !row.dies)
+                {
+                    step_leg(npc, row, facts, now);
+                    step_look(npc, row, facts, now);
+                }
                 step_clip(npc, row, now);
                 step_layers(npc, row, now);
             }
@@ -1076,6 +1081,12 @@ Handle ActuationCore::outgoing(Handle npc) const
 bool ActuationCore::manages(Handle npc) const
 {
     return find(npc) != nullptr;
+}
+
+bool ActuationCore::unarmed(Handle npc) const
+{
+    const SoldierHands* const row = find(npc);
+    return row && !row->stood_down && !row->weapon_down && !hands_.manages(npc);
 }
 
 bool ActuationCore::move_to(Handle npc, const LegRequest& leg)

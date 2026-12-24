@@ -24,6 +24,9 @@ struct Hands final : IdleWorld
     std::vector<std::string> played;
     std::vector<Vec3> taken;
     int cleared = 0, ways = 0;
+    std::vector<double> bearings;
+    Vec3 to;
+    bool round_open = true;
     bool refuses = false, has_place = true, turned = false;
     LegState way = LegState::none;
 
@@ -63,9 +66,16 @@ struct Hands final : IdleWorld
         out = {{100, 0, 0}, 90};
         return has_place;
     }
-    bool go(Handle, const Vec3&, double) override
+    bool find_round(const IdleMan&, const Vec3& home, double radius, double degrees, Vec3& out) override
+    {
+        bearings.push_back(degrees);
+        out = home + Vec3{static_cast<float>(radius), 0, 0};
+        return round_open;
+    }
+    bool go(Handle, const Vec3& where, double) override
     {
         ++ways;
+        to = where;
         way = LegState::moving;
         return true;
     }
@@ -83,11 +93,11 @@ struct Post
     std::vector<IdleMan> men;
     double now = 0;
 
-    explicit Post(const char* rows)
+    explicit Post(const char* rows, const char* more = "")
     {
         IdleSettings settings;
         Problems problems;
-        const std::string all = std::string("{\"rows\": [") + rows + "]}";
+        const std::string all = std::string("{") + more + "\"rows\": [" + rows + "]}";
         check(read_idle_settings(all, settings, problems) && problems.empty(), "idle: the rows of the test are read");
         life.configure(std::move(settings));
         add(kMan, 0);
@@ -99,6 +109,13 @@ struct Post
         man.at = {x, 0, 0};
         man.calm = man.free = true;
         men.push_back(man);
+    }
+    // He gets where he was sent.
+    void arrive(double seconds)
+    {
+        men.front().at = hands.to;
+        hands.way = LegState::arrived;
+        run(seconds);
     }
     void run(double seconds)
     {
@@ -233,7 +250,91 @@ void company_tests()
     check(!shy.hands.played.empty(), "idle: once the mate is far enough he does it");
 }
 
+void round_tests()
+{
+    constexpr const char* const kRound =
+        R"({"id": "round", "pause": [100, 100], "round": {"points": [3, 3], "radius": [400, 400]},
+            "stay": {"clips": ["look"], "seconds": [2, 2]}})";
+    Post post(kRound, R"("home": 96, )");
+    post.hands.clips = {{"look", 2}};
+    post.run(1);
+    check(post.hands.ways == 1 && post.life.walks(kMan) && post.hands.played.empty(), "idle: he sets out on his round");
+    post.arrive(0.5);
+    check(post.hands.played.size() == 1 && !post.life.walks(kMan), "idle: at a point of it he looks around");
+    post.run(3);
+    check(post.hands.ways == 2 && post.life.walks(kMan), "idle: then he goes on to the next");
+    post.arrive(4);
+    post.arrive(4);
+    check(post.hands.played.size() == 3 && post.hands.bearings.size() == 3 &&
+              post.life.phase(kMan) == IdleLife::Phase::back && post.hands.to.x == 0,
+          "idle: after the last one he walks back to where he belongs");
+    post.arrive(1);
+    check(post.life.phase(kMan) == IdleLife::Phase::none, "idle: and is free there");
+
+    Post walled(kRound, R"("home": 96, )");
+    walled.hands.clips = {{"look", 2}};
+    walled.hands.round_open = false;
+    walled.run(1);
+    check(walled.hands.ways == 0 && walled.life.phase(kMan) == IdleLife::Phase::none,
+          "idle: with no way to any point there is no round");
+
+    Post drawn(kRound, R"("home": 96, )");
+    drawn.run(0.5);
+    drawn.men.front().calm = false;
+    drawn.men.front().at = {900, 0, 0};
+    drawn.run(2);
+    const int before = drawn.hands.ways;
+    drawn.men.front().calm = true;
+    drawn.run(0.5);
+    check(before == 0 && drawn.hands.ways == 1 && drawn.life.phase(kMan) == IdleLife::Phase::back &&
+              drawn.hands.to.x == 0,
+          "idle: once a scare is over he walks back to where he was");
+}
+
+void visit_tests()
+{
+    constexpr const char* const kVisit =
+        R"({"id": "visit", "pause": [100, 100], "visit": 900, "with": 100, "stay": {"use": "talk"}})";
+    Post post(kVisit);
+    post.hands.uses = {"talk"};
+    post.add(kMate, 600);
+    post.run(1);
+    check(post.hands.ways >= 1 && post.hands.played.empty() && post.life.walks(kMan), "idle: he walks over to a mate");
+    post.arrive(0.5);
+    check(post.hands.played == std::vector<std::string>{"talk with a mate"} && post.life.doing(kMate) == "visit",
+          "idle: and there they talk");
+
+    Post late(kVisit);
+    late.hands.uses = {"talk"};
+    late.add(kMate, 600);
+    late.men.back().scripted = false;
+    late.run(0.25);
+    late.men.back().free = false;
+    late.arrive(1);
+    check(late.hands.played.empty() && late.life.phase(kMan) == IdleLife::Phase::none,
+          "idle: a mate who has something to do by then is left alone");
+}
+
+void arms_tests()
+{
+    constexpr const char* const kArms =
+        R"({"id": "knife", "arms": "yes", "pause": [100, 100], "stay": {"clips": ["knife"]}},
+           {"id": "doze", "arms": "no", "pause": [100, 100], "stay": {"clips": ["doze"]}})";
+    for (const bool armed : {true, false})
+    {
+        Post post(kArms);
+        post.hands.clips = {{"knife", 3}, {"doze", 3}};
+        post.men.front().armed = armed;
+        post.run(1);
+        check(post.hands.played == std::vector<std::string>{armed ? "knife" : "doze"},
+              "idle: a row can be for men with or without a weapon");
+    }
+}
+
 const npci_tests::Suite suite("idle", [] {
+    round_tests();
+    visit_tests();
+    arms_tests();
     shipped_tests();
     seat_tests();
     alarm_tests();

@@ -20,7 +20,8 @@ bool ActuationCore::present(Handle npc, const SoldierHands& row) const
     if (hands_.manages(npc))
         return true;
     BodyFacts facts;
-    return (row.stood_down || row.downed || row.dies || row.weapon_down) && hands_.body(npc, facts) && facts.alive;
+    return (row.stood_down || row.downed || row.dies || row.weapon_down || hands_.bears_arms(npc)) &&
+           hands_.body(npc, facts) && facts.alive;
 }
 
 // ---- what the models hold

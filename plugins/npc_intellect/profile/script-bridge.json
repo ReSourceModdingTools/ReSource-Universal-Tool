@@ -253,6 +253,16 @@
     ]
    }
   ],
+  "soldier.hit_rule": [
+   {
+    "function": "NpcIntellect_HitRule",
+    "signature": "bool functionref( string, int )",
+    "args": [
+     { "type": "string", "from": "rule" },
+     { "type": "int", "from": "index" }
+    ]
+   }
+  ],
   "soldier.stand_down": [
    {
     "function": "NpcIntellect_StandDown",

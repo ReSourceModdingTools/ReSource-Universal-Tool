@@ -1,0 +1,225 @@
+// ReSource Universal Tool: NPC Intellect. Hits that do more than take health: a head that bursts, a body that is torn
+// apart, clothes that burn. Which hits do it is said by "hit_rules" in platform/npc_intellect/actuation.json.
+global function NpcIntellect_HitRule
+global function NpcIntellect_ApplyHitRules
+
+struct HitRule
+{
+    string does            // "head", "gib" or "burn"
+    array<string> weapons  // parts of the names of the weapon or the damage source, empty: any
+    array<string> except   // the same: never these
+    int flags              // he needs 1 of these damage flags, 0: any
+    bool head              // only a hit on the head
+    bool titan             // only from a Titan
+    float share            // least damage against his full health. A deadly hit is always enough
+    float within           // greatest distance to the attacker, 0: any
+    float chance = 1.0
+    int adds               // damage flags the hit gets, for the game's own way to show the death
+    asset effect           // played on him as well
+    string attach          // at this attachment
+    string sound
+    float seconds          // he burns this long after the last such hit
+}
+
+struct
+{
+    array<HitRule> rules
+    table<entity, float> burnsUntil
+} file
+
+// 1 row, as lines "name value value ...". Row 0 comes first and begins a new list.
+bool function NpcIntellect_HitRule( string row, int index )
+{
+    if ( index == 0 )
+        file.rules.clear()
+
+    HitRule rule
+    foreach ( string line in split( row, "\n" ) )
+    {
+        array<string> words = split( line, " " )
+        if ( words.len() < 2 )
+            continue
+        string name = words.remove( 0 )
+        switch ( name )
+        {
+            case "does":
+                rule.does = words[ 0 ]
+                break
+            case "weapons":
+                rule.weapons = words
+                break
+            case "except":
+                rule.except = words
+                break
+            case "flags":
+                rule.flags = DamageFlags( words )
+                break
+            case "adds":
+                rule.adds = DamageFlags( words )
+                break
+            case "head":
+                rule.head = words[ 0 ].tofloat() > 0
+                break
+            case "titan":
+                rule.titan = words[ 0 ].tofloat() > 0
+                break
+            case "share":
+                rule.share = words[ 0 ].tofloat()
+                break
+            case "within":
+                rule.within = words[ 0 ].tofloat()
+                break
+            case "chance":
+                rule.chance = words[ 0 ].tofloat()
+                break
+            case "effect":
+                rule.effect = CastStringToAsset( words[ 0 ] )
+                break
+            case "attach":
+                rule.attach = words[ 0 ]
+                break
+            case "sound":
+                rule.sound = words[ 0 ]
+                break
+            case "seconds":
+                rule.seconds = words[ 0 ].tofloat()
+                break
+        }
+    }
+    file.rules.append( rule )
+    return true
+}
+
+int function DamageFlags( array<string> names )
+{
+    int flags = 0
+    foreach ( string name in names )
+    {
+        if ( name in getconsttable() )
+            flags = flags | expect int( getconsttable()[ name ] )
+        else
+            printt( "NPC Intellect: the game has no damage flag", name )
+    }
+    return flags
+}
+
+// Before the damage is taken. True: this hit kills him, whatever he had left.
+bool function NpcIntellect_ApplyHitRules( entity npc, var damageInfo )
+{
+    if ( !IsAlive( npc ) || file.rules.len() == 0 || DamageInfo_GetDamage( damageInfo ) <= 0 )
+        return false
+
+    string name = HitName( damageInfo )
+    foreach ( HitRule rule in file.rules )
+    {
+        if ( !RuleTakes( rule, npc, damageInfo, name ) )
+            continue
+        if ( rule.does == "burn" )
+        {
+            Burn( npc, rule )
+            continue
+        }
+
+        ShowHit( npc, rule )
+        DamageInfo_AddCustomDamageType( damageInfo, rule.adds )
+        DamageInfo_SetDamage( damageInfo, max( DamageInfo_GetDamage( damageInfo ),
+            float( npc.GetHealth() + npc.GetShieldHealth() ) ) )
+        DamageInfo_SetForceKill( damageInfo, true )
+        return true
+    }
+    return false
+}
+
+// The weapon and the damage source, for some hits only 1 of them is known.
+string function HitName( var damageInfo )
+{
+    string name = ""
+    string ornull weapon = GetWeaponClassNameFromDamageInfo( damageInfo )
+    if ( weapon != null )
+        name = expect string( weapon )
+    int source = DamageInfo_GetDamageSourceIdentifier( damageInfo )
+    if ( DamageSourceIDHasString( source ) )
+        name += " " + DamageSourceIDToString( source )
+    return name
+}
+
+bool function RuleTakes( HitRule rule, entity npc, var damageInfo, string name )
+{
+    if ( rule.weapons.len() > 0 && !HasPart( name, rule.weapons ) )
+        return false
+    if ( HasPart( name, rule.except ) )
+        return false
+    if ( rule.flags != 0 && ( DamageInfo_GetCustomDamageType( damageInfo ) & rule.flags ) == 0 )
+        return false
+    if ( rule.head && DamageInfo_GetHitGroup( damageInfo ) != HITGROUP_HEAD )
+        return false
+
+    entity attacker = DamageInfo_GetAttacker( damageInfo )
+    if ( rule.titan && ( !IsValid( attacker ) || !attacker.IsTitan() ) )
+        return false
+    if ( rule.within > 0 && ( !IsValid( attacker ) ||
+        Distance( attacker.GetOrigin(), npc.GetOrigin() ) > rule.within ) )
+        return false
+
+    float damage = DamageInfo_GetDamage( damageInfo )
+    if ( damage < float( npc.GetHealth() ) && damage < rule.share * float( npc.GetMaxHealth() ) )
+        return false
+    return rule.chance >= 1.0 || RandomFloat( 1.0 ) < rule.chance
+}
+
+bool function HasPart( string name, array<string> parts )
+{
+    foreach ( string part in parts )
+    {
+        if ( name.find( part ) != -1 )
+            return true
+    }
+    return false
+}
+
+void function ShowHit( entity npc, HitRule rule )
+{
+    int attachment = rule.attach == "" ? 0 : npc.LookupAttachment( rule.attach )
+    vector place = attachment > 0 ? npc.GetAttachmentOrigin( attachment ) : npc.GetWorldSpaceCenter()
+    if ( rule.effect != $"" )
+        PlayFX( rule.effect, place, npc.GetAngles() )
+    if ( rule.sound != "" )
+        EmitSoundAtPosition( TEAM_UNASSIGNED, place, rule.sound )
+}
+
+void function Burn( entity npc, HitRule rule )
+{
+    bool burns = npc in file.burnsUntil
+    file.burnsUntil[ npc ] <- Time() + rule.seconds
+    NpcIntellect_Tell( "soldier.burns", npc, npc, NpcIntellect_NumberFact( "seconds", rule.seconds ) )
+    if ( !burns )
+        thread BurnThread( npc, rule )
+}
+
+void function BurnThread( entity npc, HitRule rule )
+{
+    npc.EndSignal( "OnDestroy" )
+
+    entity flames = null
+    if ( rule.effect != $"" )
+        flames = StartParticleEffectOnEntity_ReturnEntity( npc, GetParticleSystemIndex( rule.effect ),
+            rule.attach == "" ? FX_PATTACH_ABSORIGIN_FOLLOW : FX_PATTACH_POINT_FOLLOW,
+            rule.attach == "" ? 0 : npc.LookupAttachment( rule.attach ) )
+    if ( rule.sound != "" )
+        EmitSoundOnEntity( npc, rule.sound )
+
+    OnThreadEnd(
+        function() : ( npc, flames, rule )
+        {
+            if ( npc in file.burnsUntil )
+                delete file.burnsUntil[ npc ]
+            if ( IsValid( flames ) )
+                flames.Destroy()
+            if ( rule.sound != "" && IsValid( npc ) )
+                StopSoundOnEntity( npc, rule.sound )
+        }
+    )
+
+    while ( Time() < file.burnsUntil[ npc ] )
+        wait max( 0.05, file.burnsUntil[ npc ] - Time() )
+}

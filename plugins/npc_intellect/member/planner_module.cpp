@@ -7,6 +7,7 @@
 #include "../debug/debug_api.hpp"
 #include "../knowledge/knowledge_api.hpp"
 #include "../ordnance/ordnance_api.hpp"
+#include "../patrol/idle_api.hpp"
 #include "../outfit/outfit_api.hpp"
 #include "../plugin.hpp"
 #include "../repertoire/repertoire_api.hpp"
@@ -219,6 +220,11 @@ class Planner final : public Module, public PlannerWorld
             if (const auto row = rows_.find(event.source); row != rows_.end())
                 row->second.wounds.push_back({std::string(event.text("part")), event.number("share")});
         }
+        else if (event.kind == "soldier.burns")
+        {
+            if (const auto row = rows_.find(event.source); row != rows_.end())
+                row->second.burns_until = event.time + event.number("seconds");
+        }
         else if (event.kind.starts_with("backup."))
             follow_call(event);
         else if (event.kind == "soldier.shoots_trap" && event.has_position)
@@ -287,7 +293,7 @@ class Planner final : public Module, public PlannerWorld
         row.played = false;
         const MemberFacts facts = gather(who, row, body, snapshot, host.time());
         // Somebody else moves his body, or he gave himself up: he fights nobody.
-        const bool passive = facts.held || facts.stood_down || facts.weapon_down;
+        const bool passive = facts.held || facts.stood_down || facts.weapon_down || facts.unarmed;
         if (passive && !row.passive && squads_)
             for (const Token token : {Token::shoot, Token::reload})
                 squads_->drop_token(who, token);
@@ -409,6 +415,7 @@ class Planner final : public Module, public PlannerWorld
 
         // His body.
         std::vector<Wound> wounds; // since the last step
+        double burns_until = 0;
         double calls_until = 0;
         bool fires_on_call = false;
         bool ride_failed = false;
@@ -850,7 +857,11 @@ void Planner::add_body(Handle who, Row& row, const Snapshot& snapshot, const std
               in_squad ? view.traits.panic_resistance : common("panic_resistance", out.panic_resistance));
     out.yields = trait("surrender", in_squad ? view.traits.surrender : common("surrender", out.yields));
     out.wounds = std::exchange(row.wounds, {});
+    out.burning = out.now < row.burns_until;
     out.stood_down = hands_->stood_down(who);
+    out.unarmed = hands_->unarmed(who);
+    // Without a weapon all he can do is keep out of it.
+    out.flees = out.flees || out.unarmed;
     DroppedWeapon weapon;
     out.weapon_down = hands_->weapon_dropped(who, weapon);
     out.weapon_known = weapon.known;
@@ -865,7 +876,9 @@ void Planner::add_body(Handle who, Row& row, const Snapshot& snapshot, const std
     out.ride_failed = std::exchange(row.ride_failed, false);
     out.calls_until = row.calls_until;
     out.fires_on_call = row.fires_on_call;
-    out.busy = out.busy || out.riding || dodging_.count(snapshot.schedule) != 0;
+    const Pastime* const pastime = service_of<Pastime>(*host_, "idle");
+    const bool strolls = out.relaxed && pastime && pastime->walks(who);
+    out.busy = out.busy || strolls || out.riding || dodging_.count(snapshot.schedule) != 0;
 }
 
 MemberFacts Planner::gather(Handle who, Row& row, const BodyFacts& body, const Snapshot& snapshot, double now)

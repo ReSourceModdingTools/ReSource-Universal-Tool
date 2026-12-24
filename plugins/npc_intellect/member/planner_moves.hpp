@@ -100,10 +100,17 @@ struct CoverFlinchRow
 
 bool agrees(Wanted wanted, bool is);
 
-// 1 row of "flinches": he was hit or shot at, wherever he is.
+enum class FlinchCause
+{
+    near_miss,
+    hit,
+    burning
+};
+
+// 1 row of "flinches": he was hit or shot at or burns, wherever he is.
 struct FlinchRow
 {
-    bool hit = false;               // else a near miss
+    FlinchCause cause = FlinchCause::near_miss;
     std::vector<std::string> parts; // of a hit, empty: any
     double share = 0;               // least damage, against his full health
     Wanted moving = Wanted::any;

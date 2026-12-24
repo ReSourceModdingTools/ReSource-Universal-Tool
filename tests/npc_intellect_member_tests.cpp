@@ -1497,6 +1497,114 @@ void trip_tests()
     check(!trips(1, "leg", true), "a man with a sure footing does not");
     check(!trips(0, "arm", true), "nor does a hit in the arm do it");
     check(!trips(0, "leg", false), "nor without the clip");
+
+    row.disables = {{0, 1}, {1, 0}};
+    const auto disables = [&](double footing) {
+        Scene scene;
+        scene.settings.moves.wounds = {row};
+        scene.facts.footing = footing;
+        scene.facts.wounds = {{"leg", 0.3}};
+        return scene.step().disable;
+    };
+    check(disables(0) && !disables(1), "his legs may not carry him any more");
+}
+
+void wince_tests()
+{
+    FlinchRow hit;
+    hit.cause = FlinchCause::hit;
+    hit.parts = {"arm"};
+    hit.share = 0.1;
+    hit.clips = {clip_named("holds arm")};
+    hit.chance = {{0, 1}};
+    hit.again_s = 3;
+    FlinchRow near = hit;
+    near.cause = FlinchCause::near_miss;
+    near.parts.clear();
+    near.clips = {clip_named("ducks")};
+    near.layer = true;
+    FlinchRow burns = near;
+    burns.cause = FlinchCause::burning;
+    burns.clips = {clip_named("screams")};
+    burns.layer = false;
+    burns.again_s = 0;
+
+    Scene scene;
+    scene.settings.moves.flinches = {burns, hit, near};
+    for (const char* const clip : {"holds arm", "ducks", "screams"})
+        scene.world.has[clip] = 1;
+    scene.run(1);
+    check(scene.world.played.empty(), "nothing happens to him, he does not flinch");
+    scene.facts.wounds = {{"leg", 0.3}};
+    scene.step();
+    check(scene.world.played.empty(), "a hit no row knows does nothing");
+    scene.facts.wounds = {{"arm", 0.3}};
+    scene.step();
+    check(scene.world.did("holds arm"), "a hit in the arm shows");
+    scene.facts.wounds.clear();
+    scene.facts.near_misses = 1;
+    scene.step();
+    check(!scene.world.did("ducks"), "1 flinch at a time");
+    scene.facts.near_misses = 0;
+    scene.run(1.5);
+    scene.facts.near_misses = 1;
+    scene.step();
+    check(scene.world.did("ducks"), "a near miss makes him duck");
+    scene.facts.near_misses = 0;
+    scene.run(1.5);
+    scene.facts.burning = true;
+    scene.run(3);
+    check(std::count_if(scene.world.played.begin(), scene.world.played.end(),
+                        [](const auto& one) { return one == "screams"; }) >= 2,
+          "he screams as long as he burns");
+    scene.facts.burning = false;
+    scene.run(1.5);
+    const std::size_t before = scene.world.played.size();
+    scene.run(3);
+    check(scene.world.played.size() == before, "and no longer");
+}
+
+void disarm_tests()
+{
+    const auto shot = [](Scene& scene) {
+        DropRow row;
+        row.parts = {"arm"};
+        row.share = 0.1;
+        row.chance = {{0, 1}};
+        scene.settings.moves.disarms.hits = {row};
+        scene.settings.moves.disarms.reach = 60;
+        scene.settings.moves.disarms.retry_s = 1;
+        scene.settings.moves.disarms.gives_up_s = 5;
+        scene.settings.moves.disarms.clips = {clip_named("bends")};
+        scene.world.has["bends"] = 1;
+        scene.facts.wounds = {{"arm", 0.3}};
+        const bool drops = scene.step().drop_weapon;
+        scene.facts.wounds.clear();
+        scene.facts.weapon_down = scene.facts.weapon_known = true;
+        scene.facts.weapon_at = scene.facts.position;
+        return drops;
+    };
+    {
+        Scene scene;
+        check(shot(scene), "a hit in the arm makes him drop his weapon");
+        bool taken = false;
+        for (int i = 0; i < 40 && !taken; ++i)
+        {
+            const MemberAction& action = scene.step();
+            check(action.hold_fire && !action.stand_down, "without it he does not fire");
+            taken = action.take_up_weapon;
+        }
+        check(taken && scene.world.did("bends"), "he bends down and has it again");
+    }
+    {
+        Scene scene;
+        shot(scene);
+        scene.facts.weapon_gone = true;
+        bool gives_up = false;
+        for (int i = 0; i < 10; ++i)
+            gives_up = scene.step().stand_down || gives_up;
+        check(gives_up, "somebody took it: he is a man without a weapon");
+    }
 }
 
 void daze_tests()
@@ -1861,6 +1969,8 @@ const npci_tests::Suite suite("member", [] {
     dodge_tests();
     stride_tests();
     trip_tests();
+    wince_tests();
+    disarm_tests();
     daze_tests();
     cower_tests();
     surrender_tests();

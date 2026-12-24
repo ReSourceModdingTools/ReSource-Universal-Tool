@@ -3392,6 +3392,19 @@ void Coordinator::stood_down(Handle who, double now)
     him->gave_up = true;
 }
 
+void Coordinator::bystander(Handle who, double now)
+{
+    Man* const him = man_of(who);
+    Group* const group = him ? groups_.find(him->squad) : nullptr;
+    if (!group || him->died_at >= 0)
+        return;
+    died(who, true, now);
+    him->dead_known_at = -1; // nobody mourns him
+    him->gave_up = him->bystander = true;
+    groups_.believe_dead(who, now);
+    group->full_strength = std::max(0.0, group->full_strength - 1);
+}
+
 void Coordinator::rearmed(Handle who, double now)
 {
     Man* const him = man_of(who);
@@ -3399,6 +3412,9 @@ void Coordinator::rearmed(Handle who, double now)
     GroupMember* const member = group ? group->find(who) : nullptr;
     if (!member || !him->gave_up)
         return;
+    if (him->bystander)
+        group->full_strength += 1;
+    him->bystander = false;
     him->gave_up = false;
     him->died_at = -1;
     him->dead_known_at = -1;

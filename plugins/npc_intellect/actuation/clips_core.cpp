@@ -66,6 +66,72 @@ bool wanted_text(const Json& object, const char* name, std::string& out, Problem
     problems.push_back(std::string("actuation: \"") + name + "\" is missing");
     return false;
 }
+
+// The scripts know what a row means, here only its form is checked.
+bool read_hit_rules(const Json& rows, std::vector<std::string>& out, Problems& problems)
+{
+    if (!rows.IsArray())
+    {
+        problems.push_back("actuation: \"hit_rules\" is not a list");
+        return false;
+    }
+    bool good = true;
+    for (rapidjson::SizeType i = 0; i < rows.Size(); ++i)
+    {
+        const std::string where = "hit_rules " + std::to_string(i);
+        const Json& row = rows[i];
+        std::string does;
+        if (!row.IsObject() || !text(row, "does", does) || (does != "head" && does != "gib" && does != "burn"))
+        {
+            problems.push_back(where + ": \"does\" is not head, gib or burn");
+            good = false;
+            continue;
+        }
+        report_unknown_keys(row,
+                            {"about", "does", "weapons", "except", "flags", "head", "titan", "share", "within",
+                             "chance", "adds", "effect", "attach", "sound", "seconds"},
+                            where, problems);
+        std::string lines;
+        const auto add = [&lines](const char* name, const std::string& values) {
+            if (!values.empty())
+                lines += std::string(name) + ' ' + values + '\n';
+        };
+        add("does", does);
+        for (const char* const name : {"weapons", "except", "flags", "adds"})
+        {
+            std::string words;
+            for (const std::string& word : texts(row, name))
+                words += (words.empty() ? "" : " ") + word;
+            add(name, words);
+        }
+        for (const char* const name : {"effect", "attach", "sound"})
+        {
+            std::string word;
+            text(row, name, word);
+            add(name, word);
+        }
+        for (const char* const name : {"head", "titan"})
+        {
+            bool on = false;
+            flag(row, name, on);
+            if (on)
+                add(name, "1");
+        }
+        for (const char* const name : {"share", "within", "chance", "seconds"})
+            if (const Json* const value = member(row, name))
+            {
+                if (value->IsNumber() && value->GetDouble() >= 0)
+                    add(name, std::to_string(value->GetDouble()));
+                else
+                {
+                    problems.push_back(where + ": \"" + name + "\" is not a number from 0 on");
+                    good = false;
+                }
+            }
+        out.push_back(std::move(lines));
+    }
+    return good;
+}
 } // namespace
 
 bool Clip::has_use(std::string_view use) const
@@ -461,7 +527,7 @@ bool read_actuation_settings(std::string_view text_in, ActuationSettings& out, P
                              {"format", "about", "leg_fallback", "leg_fallback_combat", "leg_condition",
                               "salute_condition", "grenade_schedule", "melee_schedule", "long_bursts", "aim_model",
                               "patrol_turns", "salute", "captain", "turn_schedule", "fighting_leg", "script_jobs",
-                              "disabled_clips", "deadly_events", "body_bones"},
+                              "disabled_clips", "hit_rules", "deadly_events", "body_bones"},
                              "actuation", problems);
     good = wanted_text(document, "leg_fallback", read.leg_fallback, problems) && good;
     good = wanted_text(document, "leg_fallback_combat", read.leg_fallback_combat, problems) && good;
@@ -506,7 +572,8 @@ bool read_actuation_settings(std::string_view text_in, ActuationSettings& out, P
         report_unknown_keys(*jobs,
                             {"about", "watch_hits", "hit_event", "stand_down", "synced_melee", "ride", "ride_event",
                              "hold_death", "death_event", "let_die", "disable", "get_up",
-                             "drop_weapon", "take_up_weapon", "weapon_event", "hold_kill", "hackable"},
+                             "drop_weapon", "take_up_weapon", "weapon_event", "hold_kill", "hackable",
+                             "hit_rule"},
                             "script_jobs", problems);
         good = wanted_text(*jobs, "watch_hits", read.jobs.watch_hits, problems) && good;
         good = wanted_text(*jobs, "hit_event", read.jobs.hit_event, problems) && good;
@@ -525,8 +592,11 @@ bool read_actuation_settings(std::string_view text_in, ActuationSettings& out, P
         text(*jobs, "weapon_event", read.jobs.weapon_event);
         text(*jobs, "hold_kill", read.jobs.hold_kill);
         text(*jobs, "hackable", read.jobs.hackable);
+        text(*jobs, "hit_rule", read.jobs.hit_rule);
     }
     read.disabled_clips = texts(document, "disabled_clips");
+    if (const Json* const rules = member(document, "hit_rules"))
+        good = read_hit_rules(*rules, read.hit_rules, problems) && good;
     read.deadly_events = texts(document, "deadly_events");
     read.body_bones = texts(document, "body_bones");
     const Json* const captain = member(document, "captain");

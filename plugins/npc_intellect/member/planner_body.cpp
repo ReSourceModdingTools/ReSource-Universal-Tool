@@ -234,7 +234,7 @@ bool MemberPlanner::fetch(const MemberFacts& facts, PlannerWorld& world, const P
                        random_.chance(curve_at(row.chance, facts.footing));
             });
         };
-        if (!facts.held && !facts.riding && !facts.in_synced_melee && !out.disable &&
+        if (!facts.held && !facts.unarmed && !facts.riding && !facts.in_synced_melee && !out.disable &&
             std::any_of(facts.wounds.begin(), facts.wounds.end(), drops))
             out.drop_weapon = out.hold_fire = true;
         return false; // he flinches first
@@ -532,7 +532,7 @@ void MemberPlanner::flinch(const MemberFacts& facts, PlannerWorld& world, const 
 void MemberPlanner::wince(const MemberFacts& facts, PlannerWorld& world, const PlannerSettings& settings,
                           MemberAction& out)
 {
-    if ((facts.near_misses <= 0 && facts.wounds.empty()) || facts.held || facts.stood_down || facts.busy ||
+    if ((facts.near_misses <= 0 && facts.wounds.empty() && !facts.burning) || facts.held || facts.stood_down || facts.busy ||
         facts.flinches || facts.riding || facts.in_synced_melee || out.ride || out.disable || !out.schedule.empty() ||
         move_.yields || move_.dazed || move_.down_until >= 0 || move_.cut_until >= 0 ||
         facts.now < move_.winced_until)
@@ -544,10 +544,22 @@ void MemberPlanner::wince(const MemberFacts& facts, PlannerWorld& world, const P
                    (row.parts.empty() || std::find(row.parts.begin(), row.parts.end(), wound.part) != row.parts.end());
         });
     };
+    const auto happens = [&](const FlinchRow& row) {
+        switch (row.cause)
+        {
+        case FlinchCause::hit:
+            return hurts(row);
+        case FlinchCause::burning:
+            return facts.burning;
+        case FlinchCause::near_miss:
+            break;
+        }
+        return facts.near_misses > 0;
+    };
     for (std::size_t i = 0; i < rows.size(); ++i)
     {
         const FlinchRow& row = rows[i];
-        if (!(row.hit ? hurts(row) : facts.near_misses > 0) || !agrees(row.moving, under_way_ || facts.moving) ||
+        if (!happens(row) || !agrees(row.moving, under_way_ || facts.moving) ||
             !agrees(row.crouched, facts.crouched) || !agrees(row.relaxed, facts.relaxed))
             continue;
         double& again = move_.winces_at[i];

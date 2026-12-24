@@ -182,6 +182,7 @@ struct MemberFacts
     int shots = 0; // fired since the last step
     int hits = 0;  // taken since the last step
     int near_misses = 0;
+    bool burning = false;
     int bursts = 0;            // of his weapon that ended since the last step
     double relocate_after = 0; // bursts from 1 spot before he moves on, 0: he stays
     Vec3 threat_at;            // where he believes the nearest opponent
@@ -202,7 +203,8 @@ struct MemberFacts
     bool can_cower = false; // his type may
     double daze = 0;        // how disoriented he is, 0 to 1
     double daze_until = 0;
-    bool flees = false;     // broken: he does not fight back
+    bool flees = false;     // broken or without a weapon: he does not fight back
+    bool unarmed = false;   // nobody gave him a weapon
     bool desperate = false; // the last one left, and he fights
     bool melee_npc = false; // the opponent in arm's reach is no player
     bool in_synced_melee = false;

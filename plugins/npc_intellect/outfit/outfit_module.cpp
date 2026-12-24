@@ -180,7 +180,7 @@ class OutfitModule final : public Module, public Outfits
         BodyFacts body;
         DroppedWeapon dropped;
         // Whoever a script moves is somebody already. He is looked at again at his next decision.
-        if (!host_->npc(who) || !hands_->manages(who) || !squads_->member(who, view) || !hands_->body(who, body) ||
+        if (!host_->npc(who) || !hands_->manages(who) || hands_->unarmed(who) || !squads_->member(who, view) || !hands_->body(who, body) ||
             !body.alive || body.scripted || hands_->stood_down(who) || hands_->weapon_dropped(who, dropped))
         {
             if (error)

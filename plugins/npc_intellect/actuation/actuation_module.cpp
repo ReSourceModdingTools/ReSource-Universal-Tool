@@ -96,6 +96,7 @@ class ActuationModule final : public Module, public EngineHands
     void event(Host& host, const Event& event) override;
 
     bool manages(Handle npc) const override;
+    bool bears_arms(Handle npc) const override;
     bool body(Handle who, BodyFacts& out) const override;
     bool weapon(Handle npc, WeaponFacts& out) const override;
     bool start_leg(Handle npc, const LegRequest& leg) override;
@@ -190,7 +191,8 @@ class ActuationModule final : public Module, public EngineHands
                       gravity_scale = 0, compensates_gravity = 0, suppresses = 0, weapon_owner = 0;
         std::uint32_t asset_base = 0, plain_min = 0, plain_max = 0, low_min = 0, low_max = 0, high_min = 0,
                       high_max = 0;
-        std::uint32_t list_items = 0, list_count = 0, max_clients = 0, allow_signals = 0, slot_entity = 0;
+        std::uint32_t list_items = 0, list_count = 0, max_clients = 0, allow_signals = 0, slot_entity = 0,
+                      default_weapon = 0; // 0: this build does not tell
     };
 
     bool read_offsets(const Build& build);
@@ -275,6 +277,7 @@ class ActuationModule final : public Module, public EngineHands
     static bool on_move_and_shoot(void* overlay, bool strict);
     void read_fighting(const FightingLegSettings& rule);
     void watch_hits();
+    void tell_hit_rules();
     static ActuationModule* self;
 
     Host* host_ = nullptr;
@@ -378,6 +381,7 @@ class ActuationModule final : public Module, public EngineHands
 
     ScriptBridge* script_ = nullptr;
     std::set<Handle> hits_watched_;
+    bool hit_rules_told_ = false;
 };
 
 ActuationModule* ActuationModule::self = nullptr;
@@ -490,6 +494,8 @@ bool ActuationModule::read_offsets(const Build& build)
         else
             lack(row.name);
     }
+    if (const Field* const own = build.field("ai_settings.default_weapon"))
+        o.default_weapon = own->at;
     for (const auto& [name, out] : std::initializer_list<std::pair<const char*, std::uint32_t*>>{
              {"globals_pointer", &globals_pointer_},
              {"entity_list", &entity_list_},
@@ -787,6 +793,7 @@ void ActuationModule::configure(Host& host)
     if (file(host, kSettingsFile, settings_known_, settings, read_actuation_settings))
     {
         core_->set_settings(settings);
+        hit_rules_told_ = false;
         settings_known_ = true;
         read_fighting(settings.fighting);
         throw_schedule_ = host.build().schedule(settings.grenade_schedule);
@@ -816,6 +823,7 @@ void ActuationModule::configure(Host& host)
 void ActuationModule::level_start(Host&)
 {
     hits_watched_.clear();
+    hit_rules_told_ = false;
     names_.clear();
     core_->clear();
     behaviors_.clear();
@@ -948,6 +956,19 @@ bool ActuationModule::manages(Handle who) const
 {
     void* const npc = npc_of(who);
     return npc && behavior(npc) && weapon_of(npc);
+}
+
+bool ActuationModule::bears_arms(Handle who) const
+{
+    const void* const npc = npc_of(who);
+    if (!npc || at_.default_weapon == 0 || !behavior(const_cast<void*>(npc)))
+        return false;
+    const auto* const rows =
+        read<const unsigned char*>(reinterpret_cast<const void*>(host_->image().base + ai_settings_), 0);
+    const int row = read<int>(npc, at_.settings_index);
+    // The weapon his type spawns with. The machines and animals have none there.
+    return rows && row >= 0 &&
+           read<char>(rows, static_cast<std::size_t>(row) * ai_settings_stride_ + at_.default_weapon) != 0;
 }
 
 bool ActuationModule::body(Handle who, BodyFacts& out) const
@@ -2176,12 +2197,32 @@ bool ActuationModule::script_event(const std::string& job, const Event& facts)
     return result.type != ScriptType::boolean || result.number != 0;
 }
 
+// The scripts forget the rules with each level.
+void ActuationModule::tell_hit_rules()
+{
+    const ActuationSettings& settings = core_->settings();
+    if (hit_rules_told_ || settings.jobs.hit_rule.empty())
+        return;
+    for (std::size_t i = 0; i < settings.hit_rules.size(); ++i)
+    {
+        Event row;
+        row.kind = settings.jobs.hit_rule;
+        row.time = core_->now();
+        row.set("rule", settings.hit_rules[i]);
+        row.set("index", static_cast<double>(i));
+        if (!script_event(settings.jobs.hit_rule, row))
+            return; // the scripts are not ready, the whole list is told again
+    }
+    hit_rules_told_ = true;
+}
+
 // Every managed soldier gets the script's watch on his hits once.
 void ActuationModule::watch_hits()
 {
     const std::string& job = core_->settings().jobs.watch_hits;
-    if (job.empty())
+    if (job.empty() || core_->all().empty())
         return;
+    tell_hit_rules();
     for (const Handle who : core_->all())
         if (hits_watched_.find(who) == hits_watched_.end() && script_job(job, who, kNoHandle, nullptr, 1))
             hits_watched_.insert(who);

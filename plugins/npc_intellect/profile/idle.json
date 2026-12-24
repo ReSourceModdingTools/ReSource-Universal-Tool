@@ -4,11 +4,18 @@
   "look": 0.25,        // seconds between 2 looks at everybody
   "alarm_retry": 1,    // how long he tries to jump up when something alarms him
   "arrive": 16,        // units from a place that count as there
+  "home": 96,          // farther than this from where he belongs he walks back when nothing is up. 0: never
+  // Plans of npc-tactics.json that leave him free for the rows below. Any other order keeps him at it.
+  "routines": ["guard_post"],
 
   // What a soldier does while nobody in his squad suspects anything. `weight` is against the other rows he could take,
   // `chance` whether he does anything at his turn, `pause` the seconds until his next turn. `still`: he stood around
   // that long before. `alone`: no mate within this distance. `with`: a free mate within this distance takes part.
-  // `place` is a row of world.json "clip_places", `within` how far he goes for it. A squad order keeps him from it.
+  // A row that makes him walk has 1 of these, and afterwards he goes back to where he belongs:
+  //   `place`: a row of world.json "clip_places", `within` how far he goes for it.
+  //   `visit`: he walks to a free mate this far away, who then takes part. `with` is where he stops.
+  //   `round`: `points` places round where he belongs, `radius` units from it, with `stay` at each of them.
+  // `arms`: yes only for men with a weapon, no only for unarmed ones, any for both.
   // enter, stay, leave: the clips his model has are played, else a `use` of the repertoire. `seconds`: how long clips
   // follow each other in stay, without it he plays 1. `until` ends a clip early. `alarm` is played at the first
   // suspicion, in place of what he did. No clip in which somebody dies belongs here.
@@ -23,9 +30,32 @@
      "leave": {"clips": ["pt_console_runout_L", "pt_console_runout_R"]},
      "alarm": {"clips": ["pt_console_react_L", "pt_console_react_L_alt", "pt_console_react_R",
                          "pt_console_react_R_alt"]}},
-    {"id": "gunslinger", "weight": 1, "chance": 0.3, "still": 30, "pause": [90, 240],
+    // Unarmed men have nothing to guard: they sit and lean about much more.
+    {"id": "sit_long", "arms": "no", "weight": 6, "chance": 0.8, "still": 5, "pause": [20, 60], "place": "seat",
+     "within": 900,
+     "stay": {"clips": ["pt_guard_seated_bored", "pt_guard_seated_drink"], "use": "idle_seated", "seconds": [90, 300]},
+     "leave": {"clips": ["pt_guard_seated_stand"]},
+     "alarm": {"clips": ["pt_guard_seated_stand"]}},
+    {"id": "lean", "weight": 2, "chance": 0.5, "still": 15, "pause": [60, 180], "place": "wall_behind", "within": 400,
+     "stay": {"clips": ["OG_stand_lean_idle", "OG_stand_lean_talk"], "seconds": [30, 90]}},
+    // On watch at a spot worth watching, then back.
+    {"id": "guard_corner_left", "arms": "yes", "weight": 1, "chance": 0.5, "still": 20, "pause": [45, 120],
+     "place": "corner_left", "within": 700, "stay": {"use": "idle_casual", "seconds": [40, 120]}},
+    {"id": "guard_corner_right", "arms": "yes", "weight": 1, "chance": 0.5, "still": 20, "pause": [45, 120],
+     "place": "corner_right", "within": 700, "stay": {"use": "idle_casual", "seconds": [40, 120]}},
+    {"id": "guard_railing", "arms": "yes", "weight": 1.5, "chance": 0.5, "still": 20, "pause": [45, 120],
+     "place": "railing", "within": 700, "stay": {"use": "idle_casual", "seconds": [40, 120]}},
+    // Walks the perimeter alone. Squads of 2 and more have the plan "patrol" of npc-tactics.json as well.
+    {"id": "perimeter", "arms": "yes", "weight": 3, "chance": 0.6, "still": 15, "pause": [30, 120],
+     "round": {"points": [4, 7], "radius": [300, 700]}, "stay": {"use": "idle_casual"}},
+    {"id": "stroll", "arms": "no", "weight": 1, "chance": 0.4, "still": 20, "pause": [60, 180],
+     "round": {"points": [1, 3], "radius": [150, 400]}, "stay": {"use": "idle_casual"}},
+    // Walks over to somebody for a chat.
+    {"id": "visit", "weight": 2, "chance": 0.5, "still": 20, "pause": [60, 180], "visit": 900, "with": 96,
+     "stay": {"use": "idle_talk"}},
+    {"id": "gunslinger", "arms": "yes", "weight": 1, "chance": 0.3, "still": 30, "pause": [90, 240],
      "stay": {"clips": ["pt_casual_skit_gunslinger"]}},
-    {"id": "knife", "weight": 1, "chance": 0.3, "still": 30, "pause": [90, 240],
+    {"id": "knife", "arms": "yes", "weight": 1, "chance": 0.3, "still": 30, "pause": [90, 240],
      "stay": {"clips": ["pt_casual_skit_knife"]}},
     {"id": "relief", "weight": 0.5, "chance": 0.2, "still": 60, "alone": 700, "pause": [240, 600],
      "stay": {"clips": ["pt_casual_skit_pee"]}},

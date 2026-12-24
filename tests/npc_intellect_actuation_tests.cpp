@@ -73,6 +73,7 @@ struct FakeHands final : EngineHands
     ShotState shot;
     CornerTurn::Input corner_input;
     bool on_route = false;
+    bool bare = false; // nobody has a weapon
     bool calm = true;
     bool alarmed = false;
     bool hand_signals = true;
@@ -112,6 +113,10 @@ struct FakeHands final : EngineHands
     std::map<std::string, WeaponFacts, std::less<>> known_weapons;
 
     bool manages(Handle npc) const override
+    {
+        return !bare && (npc == kSoldier || npc == kMate);
+    }
+    bool bears_arms(Handle npc) const override
     {
         return npc == kSoldier || npc == kMate;
     }
@@ -1193,6 +1198,21 @@ void script_job_tests()
 {
     {
         Scene scene;
+        scene.hands.bare = true;
+        LegRequest way;
+        way.point = {600, 0, 0};
+        way.arrive_radius = 32;
+        check(scene.core.unarmed(kSoldier) && scene.core.move_to(kSoldier, way), "a man without a weapon can walk");
+        scene.hands.bodies[kSoldier].moving = true;
+        scene.tick();
+        scene.hands.bodies[kSoldier].origin = {590, 0, 0};
+        scene.tick();
+        check(scene.core.leg(kSoldier) == LegState::arrived, "and he arrives");
+        scene.hands.bare = false;
+        check(!scene.core.unarmed(kSoldier), "with a weapon he is one of the others");
+    }
+    {
+        Scene scene;
         std::string error;
         const ScriptJobs& jobs = scene.data.settings.jobs;
         check(!jobs.stand_down.empty() && !jobs.synced_melee.empty() && !jobs.ride.empty() &&
@@ -1828,6 +1848,29 @@ void whole_clip_tests()
         check(scene.hands.clip_plays && !scene.did(scene.hold, false), "then he plays past it");
         scene.run(0.6);
         check(scene.did(scene.hold, false), "with the clip that ends too");
+    }
+    {
+        BodyScene scene;
+        std::string error;
+        const ScriptJobs& jobs = scene.data.settings.jobs;
+        check(scene.core.drop_weapon(kSoldier, error) && scene.did(jobs.drop_weapon, true), "his weapon falls");
+        DroppedWeapon lies;
+        lies.known = true;
+        lies.at = {50, 0, 0};
+        scene.core.note_weapon(kSoldier, lies);
+        DroppedWeapon found;
+        check(scene.core.weapon_dropped(kSoldier, found) && found.known && found.at.x == 50, "the scripts say where");
+        check(scene.core.take_up_weapon(kSoldier, error) && !scene.core.weapon_dropped(kSoldier, found),
+              "and he has it again");
+        scene.tick();
+        check(scene.heard("soldier.weapon_dropped") && scene.heard("soldier.weapon_taken_up"), "both are told");
+    }
+    {
+        BodyScene scene;
+        const ActuationSettings& settings = scene.data.settings;
+        check(!settings.hit_rules.empty(), "the shipped hit rules are read");
+        for (const std::string& rule : settings.hit_rules)
+            check(rule.starts_with("does ") && rule.back() == '\n', "each is a list of lines");
     }
     {
         BodyScene scene;

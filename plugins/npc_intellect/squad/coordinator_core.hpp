@@ -317,6 +317,8 @@ class Coordinator
     // He gave himself up: for his squad he is gone like a dead man, but he can come back.
     void stood_down(Handle who, double now);
     void rearmed(Handle who, double now);
+    // He has no weapon and never had one: no part in any plan, and no loss either. Somebody gives him one: rearmed().
+    void bystander(Handle who, double now);
     // The others of his side within the radius of the row for `event` saw it.
     void witnessed(std::string_view event, int team, const Vec3& where, Handle except, double now);
     void riding(Handle who, bool on);
@@ -431,6 +433,7 @@ class Coordinator
         bool was_reloading = false;
         bool rides = false;
         bool gave_up = false; // counts as lost but lives
+        bool bystander = false; // the strength of the squad is measured without him
         double moved_off = -kAnyNumber;
         int moves_off = 0;
         MemberPicture seen;

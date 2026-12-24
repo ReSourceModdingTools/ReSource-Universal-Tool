@@ -275,6 +275,7 @@ struct ScriptJobs
     std::string get_up;       // and is back in it
     std::string hold_kill;    // number "on": an event of a clip that would kill him passes
     std::string hackable;     // number "on"
+    std::string hit_rule;     // text "rule", number "index": 1 row of `hit_rules`
 };
 
 struct ActuationSettings
@@ -284,6 +285,8 @@ struct ActuationSettings
     ScriptJobs jobs;
     // A soldier can only be disabled while his model has 1 of these to lie there with.
     std::vector<std::string> disabled_clips;
+    // Hits that tear apart or burn. The scripts judge them, each row is written as lines "name value value ...".
+    std::vector<std::string> hit_rules;
     // Events of a clip that kill who plays it, by their name or their options.
     std::vector<std::string> deadly_events;
     // Parts of bone names. A clip that gives all these bones no weight leaves the body alone.

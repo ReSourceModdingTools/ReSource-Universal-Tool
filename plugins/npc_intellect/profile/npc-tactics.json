@@ -99,7 +99,7 @@
   "compliance": [[0, 0.95], [0.5, 1], [1, 1.05]],
   "command_skill": [[0, 0.8], [0.5, 1], [1, 1.25]]
  },
- "managed": [{"fact": "armed", "at_least": 1.0}, {"fact": "combat_ai", "at_least": 1.0}],
+ "managed": [{"fact": "bears_arms", "at_least": 1.0}, {"fact": "combat_ai", "at_least": 1.0}],
  "aggression": {
   "start": 0,
   "profiles": [

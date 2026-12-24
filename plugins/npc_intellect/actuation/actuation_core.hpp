@@ -171,6 +171,7 @@ struct SoldierHands
     double leg_moved = 0; // ordered or seen moving last
     double leg_ordered = 0;
     bool leg_again = false; // the fallback schedule was tried
+    float throw_cycle = 0;  // where the clip of his throw was seen last
 
     const ModelClip* pose = nullptr;
     bool pose_moves = false;

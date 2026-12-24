@@ -327,7 +327,11 @@ void ActuationCore::step_leg(Handle npc, SoldierHands& row, const BodyFacts& fac
         set_leg(npc, row, LegState::arrived);
         return;
     }
-    if (facts.moving || facts.traversing || facts.scripted)
+    // A throw keeps him where he is and is not a leg that fails. A clip that stands still is no throw any more, so
+    // the clock runs then and the leg gets him out of it.
+    const bool throws = facts.throwing && facts.cycle != row.throw_cycle;
+    row.throw_cycle = facts.cycle;
+    if (facts.moving || facts.traversing || facts.scripted || throws)
     {
         row.leg_moved = now;
         if (facts.moving)
@@ -340,7 +344,7 @@ void ActuationCore::step_leg(Handle npc, SoldierHands& row, const BodyFacts& fac
         hands_.end_leg(npc);
         set_leg(npc, row, LegState::failed);
     }
-    else if (still >= settings_.leg_retry_s && !row.leg_again)
+    else if (still >= settings_.leg_retry_s && !row.leg_again && row.schedule.empty())
     {
         // The game's own choice went another way. The leg is set again and the schedule for it named outright.
         row.leg_again = true;
@@ -444,7 +448,7 @@ void ActuationCore::step_look(Handle npc, SoldierHands& row, const BodyFacts& fa
         hands_.look(npc, row.look, row.look_until - now);
     }
     if (!row.look_turns || facts.enemy != kNoHandle || facts.moving || facts.traversing || facts.scripted ||
-        !row.clip.empty() || !row.schedule.empty())
+        facts.throwing || !row.clip.empty() || !row.schedule.empty())
         return;
     if (row.turned_at >= 0 && now - row.turned_at < settings_.turn_retry_s)
         return;
@@ -842,7 +846,12 @@ bool ActuationCore::move_to(Handle npc, const LegRequest& leg)
     SoldierHands* const row = find(npc);
     if (!row)
         return false;
-    if (!hands_.start_leg(npc, leg))
+    // The game lets only a heavy hit end a throw. An urgent leg waits for the end of it as well.
+    LegRequest sent = leg;
+    BodyFacts facts;
+    if (hands_.body(npc, facts) && facts.throwing)
+        sent.urgent = false;
+    if (!hands_.start_leg(npc, sent))
         return refuse("the game did not take the point");
     row->leg = leg;
     row->leg_state = LegState::none;

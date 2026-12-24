@@ -61,6 +61,8 @@ struct BodyFacts
     bool moving = false;
     bool traversing = false; // jumping or climbing: nothing interrupts it
     bool scripted = false;   // a script animation owns the body
+    bool throwing = false;   // the game's grenade schedule runs, whoever ordered it
+    float cycle = 0;         // how far his clip is, 0 to 1
 };
 
 // The weapon's own data as the game parsed it, mods included.

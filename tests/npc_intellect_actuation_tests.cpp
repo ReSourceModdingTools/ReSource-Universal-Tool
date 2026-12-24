@@ -918,6 +918,26 @@ void leg_tests()
         check(scene.core.stop_leg(kSoldier) && scene.core.leg(kSoldier) == LegState::none, "a leg can be ended");
         check(!scene.core.move_to(kOpponent, leg) && !scene.core.why().empty(), "a stranger is not sent anywhere");
     }
+    {
+        Scene scene;
+        leg.urgent = true;
+        BodyFacts& body = scene.hands.bodies[kSoldier];
+        body.throwing = true;
+        check(scene.core.move_to(kSoldier, leg) && scene.hands.legs == 1 && !scene.hands.last_urgent,
+              "an urgent leg does not cut a throw");
+        for (double t = 0; t < 2 * scene.data.settings.leg_give_up_s; t += kStep)
+        {
+            body.cycle += 0.001f;
+            scene.tick();
+        }
+        check(scene.core.leg(kSoldier) == LegState::waiting && scene.hands.reselects == 0 &&
+                  scene.core.take_schedule(kSoldier).empty(),
+              "the leg waits for as long as the throw goes on");
+        scene.run(scene.data.settings.leg_retry_s + 2 * kStep);
+        check(scene.hands.reselects == 1 && scene.core.take_schedule(kSoldier) == scene.data.settings.leg_fallback,
+              "a throw whose clip stands still does not hold him");
+        leg.urgent = false;
+    }
 }
 
 // Script on top of a scene.

@@ -695,6 +695,46 @@
      "motor": [
       "0x5c48",
       8
+     ],
+     "task": [
+      "0x5990",
+      4
+     ],
+     "task_started": [
+      "0x599c",
+      4
+     ],
+     "sequence": [
+      "0xfe0",
+      4
+     ],
+     "ideal_sequence": [
+      "0x5ab4",
+      4
+     ],
+     "activity": [
+      "0xd04",
+      4
+     ],
+     "ideal_activity": [
+      "0x5ab0",
+      4
+     ],
+     "sequence_finished": [
+      "0xcf4",
+      1
+     ],
+     "cycle": [
+      "0xfe4",
+      4
+     ],
+     "playback_rate": [
+      "0xff4",
+      4
+     ],
+     "next_throw": [
+      "0x5ef4",
+      4
      ]
     },
     "navigator": {
@@ -2146,6 +2186,50 @@
     "npc.settings_index": {
      "type": "int",
      "read_only": "it is the row of his AI settings, chosen at spawn; many values were copied from it then"
+    },
+    "npc.task": {
+     "type": "int",
+     "read_only": "it is the place of the running task in the schedule and moves on when the task ends"
+    },
+    "npc.task_started": {
+     "type": "float",
+     "read_only": "it records when the running task began"
+    },
+    "npc.sequence": {
+     "type": "int",
+     "read_only": "it is the number of the clip that plays; use actuation.play"
+    },
+    "npc.ideal_sequence": {
+     "type": "int",
+     "read_only": "the running task picks the clip he should play; use actuation.play"
+    },
+    "npc.activity": {
+     "type": "int",
+     "read_only": "it follows the clip that plays"
+    },
+    "npc.ideal_activity": {
+     "type": "int",
+     "read_only": "the running task picks what he should be doing"
+    },
+    "npc.sequence_finished": {
+     "type": "bool",
+     "read_only": "the game sets it when his clip has come to its end"
+    },
+    "npc.cycle": {
+     "type": "float",
+     "read_only": "it moves on with the clip that plays, 0 at the start and 1 at the end"
+    },
+    "npc.playback_rate": {
+     "type": "float",
+     "read_only": "the game works out the speed of his clip at every think"
+    },
+    "npc.grenade_weapon": {
+     "type": "int",
+     "read_only": "it is the address of his grenade weapon, 0 without one; throw with actuation.throw_grenade"
+    },
+    "npc.next_throw": {
+     "type": "float",
+     "read_only": "the game sets it when a grenade has left his hand"
     },
     "npc.squad": {
      "type": "int",

@@ -142,7 +142,7 @@ class ActuationModule final : public Module, public EngineHands
         std::uint32_t state = 0, conditions = 0, flags = 0, enemy = 0, navigator = 0, squad = 0, settings_index = 0;
         std::uint32_t active_weapon = 0, shots_left = 0, burst_min = 0, burst_max = 0, next_shot = 0, rest_min = 0,
                       rest_max = 0, resting = 0, allow_shoot = 0, crouching = 0, aim_direction = 0, aim_valid = 0,
-                      miss_time = 0, scripted_anim = 0, grenade_weapon = 0, engage_min = 0, engage_max = 0;
+                      miss_time = 0, scripted_anim = 0, grenade_weapon = 0, schedule = 0, schedule_id = 0, cycle = 0, engage_min = 0, engage_max = 0;
         std::uint32_t nav_type = 0, path = 0, first_waypoint = 0, goal_type = 0, path_activity = 0;
         std::uint32_t way_position = 0, way_corner = 0, way_flags = 0, way_next = 0;
         std::uint32_t leg_arrived = 0, leg_goal = 0;
@@ -228,6 +228,7 @@ class ActuationModule final : public Module, public EngineHands
     std::string missing_;
     mutable std::map<Handle, void*> behaviors_;
     std::map<Handle, Throw> throws_;
+    int throw_schedule_ = -1; // the game's number of the grenade schedule
     std::set<std::string> told_captain_; // what a captain did not get, each reason is logged once
     const Field* max_shield_ = nullptr;
     const Field* shield_ = nullptr;
@@ -335,6 +336,9 @@ bool ActuationModule::read_offsets(const Build& build)
              {"npc.miss_time", 4, &o.miss_time},
              {"npc.scripted_anim", 1, &o.scripted_anim},
              {"npc.grenade_weapon", 8, &o.grenade_weapon},
+             {"npc.schedule", 8, &o.schedule},
+             {"schedule.id", 4, &o.schedule_id},
+             {"npc.cycle", 4, &o.cycle},
              {"npc.engage_min", 4, &o.engage_min},
              {"npc.engage_max", 4, &o.engage_max},
              {"navigator.nav_type", 4, &o.nav_type},
@@ -599,6 +603,7 @@ void ActuationModule::configure(Host& host)
     {
         core_->set_settings(settings);
         settings_known_ = true;
+        throw_schedule_ = host.build().schedule(settings.grenade_schedule);
         for (const std::string& name : {settings.leg_fallback, settings.leg_fallback_combat,
                                         settings.grenade_schedule, settings.melee_schedule, settings.turn_schedule})
             if (!knows_schedule(name))
@@ -759,6 +764,9 @@ bool ActuationModule::body(Handle who, BodyFacts& out) const
     out.state = read<int>(entity, at_.state);
     out.enemy = read<Handle>(entity, at_.enemy);
     out.alive = out.alive && out.state != dead_;
+    out.cycle = read<float>(entity, at_.cycle);
+    const void* const schedule = read<const void*>(entity, at_.schedule);
+    out.throwing = schedule && throw_schedule_ >= 0 && read<int>(schedule, at_.schedule_id) == throw_schedule_;
     out.scripted = read<unsigned char>(entity, at_.scripted_anim) != 0 || out.state == scripted_;
     if (const void* const navigator = read<const void*>(entity, at_.navigator))
         out.traversing = std::find(traverse_.begin(), traverse_.end(), read<int>(navigator, at_.nav_type)) !=

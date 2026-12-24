@@ -466,7 +466,7 @@ class ActuationCore final : public Actuation, public ClipHands
     bool has_activity(Handle npc, std::string_view activity) const override;
     bool has_sequence(Handle npc, std::string_view sequence) const override;
     double sequence_seconds(Handle npc, std::string_view sequence) const override;
-    bool play_sequence(Handle npc, std::string_view sequence, const double* yaw) override;
+    bool play_sequence(Handle npc, std::string_view sequence, const double* yaw, bool holds = false) override;
     bool play_activity(Handle npc, std::string_view activity, double& seconds) override;
     bool allow_synced_melee(Handle npc, bool on) override;
     bool last_hit(Handle npc, HitFacts& out) const override;

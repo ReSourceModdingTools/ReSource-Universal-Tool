@@ -1959,6 +1959,9 @@ void whole_clip_tests()
         check(!scene.core.play_sequence(kSoldier, "no_such_clip", nullptr), "a clip his model lacks is refused");
         check(scene.core.play_sequence(kSoldier, "loop", nullptr), "a loop starts");
         scene.run(5);
+        check(!scene.hands.clip_plays, "it ends after 1 pass when nobody said that it holds");
+        check(scene.core.play_sequence(kSoldier, "loop", nullptr, true), "a loop that holds starts");
+        scene.run(5);
         check(scene.hands.clip_plays, "it goes on until it is ended");
         scene.hands.calm = false;
         scene.hands.alarmed = true;

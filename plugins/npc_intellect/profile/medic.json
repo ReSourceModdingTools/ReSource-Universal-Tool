@@ -241,8 +241,8 @@
      "clips": [{"part": "subject", "clips": ["CQB_pained_idle"]}]},
     {"id": "work", "root": "lead", "seconds": [5, 9], "clips": [
      {"part": "medic", "clips": ["pt_loot_corpse_skit_A_idle"]}],
-     "effects": [{"do": "publish", "what": "medic.tended"}]}],
-   "stop_when": {"alert": [2]}},
+     "effects": [{"do": "heal", "health": 1}, {"do": "publish", "what": "medic.tended"}]}],
+   "stop_when": {"enemy": [1]}},
 
   // Somebody finds a body, by where it lies for him.
   {"id": "found_level", "of": "body", "when": {"mark.seen": [0, 0]}, "rank": 50, "again_s": 5,

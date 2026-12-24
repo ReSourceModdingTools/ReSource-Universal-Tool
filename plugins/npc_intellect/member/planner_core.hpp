@@ -280,6 +280,8 @@ class PlannerWorld
     {
         return 0;
     }
+    // Ends the clip that holds him.
+    virtual void end_clip(Handle) {}
     // Nothing in the way on the straight line there, so a clip may carry him.
     virtual bool clear_way(Handle, const Vec3& /*to*/) const
     {
@@ -626,6 +628,7 @@ class MemberPlanner
 
     std::string face_of(const MemberFacts& facts, const PlannerSettings& settings) const;
     // Seconds of the first clip his model has, 0 for none.
+    void let_go(PlannerWorld& world);
     double play_first(const std::vector<MoveClip>& clips, PlannerWorld& world, const double* yaw = nullptr,
                       const MoveClip** played = nullptr, double travel = 0) const;
     // Nothing moves him any more. The order he has stays.
@@ -763,6 +766,7 @@ class MemberPlanner
         bool act_ends = false; // the last clip of it plays
         double act_at = 0;     // the clip is over
         double act_until = 0;  // the loop is
+        bool clip_holds = false; // the last clip of an act or of his surrender goes on until it is ended
         bool act_over = false; // another order came
 
         double flinches_at = 0; // not before

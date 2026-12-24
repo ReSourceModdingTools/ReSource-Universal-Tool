@@ -33,6 +33,7 @@ struct MoveClip
     std::string name;
     double at_s = 0;    // of the clip: when the weapon leaves his hands. Only "surrender" uses it
     double until_s = 0; // it has to end there, 0: it plays to its end
+    bool holds = false; // a loop goes on until his next clip, the planner ends it when none follows
 };
 
 enum class Wanted

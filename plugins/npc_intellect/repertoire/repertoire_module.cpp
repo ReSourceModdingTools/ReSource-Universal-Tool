@@ -234,9 +234,12 @@ class RepertoireModule final : public Module, public Repertoire
                 }
             return true;
         }
-        if (pick.parts.size() == 1)
-            return engine->play_clip(pick.parts.front(), &pick.yaw, pick.hold_death, error);
-        return engine->play_parts(pick.parts, pick.at, pick.yaw, pick.hold_death, error);
+        std::vector<ClipPart> parts = pick.parts;
+        for (ClipPart& part : parts)
+            part.holds = pick.holds;
+        if (parts.size() == 1)
+            return engine->play_clip(parts.front(), &pick.yaw, pick.hold_death, error);
+        return engine->play_parts(parts, pick.at, pick.yaw, pick.hold_death, error);
     }
 
     std::vector<std::string> uses() const override

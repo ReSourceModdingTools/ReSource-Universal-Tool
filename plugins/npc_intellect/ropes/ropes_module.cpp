@@ -162,7 +162,7 @@ class RopesModule final : public Module, public RopeWorld
         const double yaw = std::atan2(static_cast<double>(facing.y - body.origin.y),
                                       static_cast<double>(facing.x - body.origin.x)) *
                            180 / std::numbers::pi;
-        return hands_->play_sequence(who, clip, &yaw);
+        return hands_->play_sequence(who, clip, &yaw, true);
     }
 
     void clear_clip(Handle who) override

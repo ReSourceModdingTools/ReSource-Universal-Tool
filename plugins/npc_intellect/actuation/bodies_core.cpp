@@ -110,9 +110,11 @@ bool ActuationCore::clip_end(Handle who, const ClipPart& part, ClipEnd& out, std
         error = "his model has no clip " + part.sequence;
         return false;
     }
-    const double own = facts && facts->loop ? kEndless : until_next(who, part.sequence, length);
+    // The game never leaves a loop by itself, so only who says how long or that he ends it gets more than 1 pass.
+    const bool loops = facts && facts->loop;
+    const double own = loops && (part.holds || part.until_s > 0) ? kEndless : until_next(who, part.sequence, length);
     out.seconds = part.until_s > 0 ? std::min(part.until_s, own) : own;
-    out.cut = out.seconds < own;
+    out.cut = out.seconds < own || (loops && std::isfinite(own));
     // Whoever is down lies in it to its very end when no other clip follows.
     const double reach = out.cut ? out.seconds : std::max(out.seconds, length);
     if (facts)
@@ -212,10 +214,10 @@ bool ActuationCore::play_clip(const ClipPart& part, const double* yaw, bool hold
     return start_clip(part, nullptr, yaw, hold_death, error);
 }
 
-bool ActuationCore::play_sequence(Handle npc, std::string_view sequence, const double* yaw)
+bool ActuationCore::play_sequence(Handle npc, std::string_view sequence, const double* yaw, bool holds)
 {
     std::string error;
-    return start_clip({npc, std::string(sequence), 0}, nullptr, yaw, true, error) || refuse(std::move(error));
+    return start_clip({npc, std::string(sequence), 0, holds}, nullptr, yaw, true, error) || refuse(std::move(error));
 }
 
 bool ActuationCore::play_scene(const std::vector<ClipPart>& parts, const Vec3& at, double yaw, std::string& error)
@@ -428,7 +430,7 @@ std::string ActuationCore::lying_clip(Handle npc) const
 void ActuationCore::lie(Handle npc)
 {
     std::string error;
-    start_clip({npc, lying_clip(npc), 0}, nullptr, nullptr, true, error);
+    start_clip({npc, lying_clip(npc), 0, true}, nullptr, nullptr, true, error);
 }
 
 bool ActuationCore::disable(Handle npc, std::string& error)

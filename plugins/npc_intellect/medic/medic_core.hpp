@@ -93,6 +93,7 @@ enum class EffectKind : std::uint8_t
     remove_body, // it is gone from the level
     let_die,     // the downed man is not kept alive any longer
     stabilise,   // his time does not run out any more
+    heal,        // a standing man has at least the share `amount` of his health
     get_up       // he is back in the fight, with at least the share `amount` of his health
 };
 
@@ -238,6 +239,7 @@ class MedicWorld
     // The planner leaves him alone until then, 0 gives him back.
     virtual void own(Handle who, double until) = 0;
     virtual bool set_downable(Handle who, bool on) = 0;
+    virtual bool heal(Handle who, double health) = 0;
     virtual bool get_up(Handle who, double health) = 0;
     virtual void found(std::uint64_t body, Handle by) = 0;
     virtual void remove_body(std::uint64_t body) = 0;
@@ -343,6 +345,8 @@ class MedicCore final : public Medic
     void finish_stage(Running& run, const MedicStageRow& stage);
     void release(Running& run);
     bool present(const Running& run);
+    bool stopped(const MedicActRow& act, SubjectKind kind, const std::map<std::string, Handle>& cast,
+                 const Vec3& root);
     bool where(const Running& run, const std::string& part, Vec3& out, double& yaw);
     Handle lead(const Running& run) const;
     void tell(const Running& run, std::string_view kind, std::string_view phase);

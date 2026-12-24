@@ -41,7 +41,8 @@ struct ClipPart
 {
     Handle npc = kNoHandle;
     std::string sequence;
-    double until_s = 0; // 0: to its end
+    double until_s = 0; // 0: to its end, which is 1 pass of a loop
+    bool holds = false; // a loop goes on until clear_clip or the next clip instead
 };
 
 // Service "clips".

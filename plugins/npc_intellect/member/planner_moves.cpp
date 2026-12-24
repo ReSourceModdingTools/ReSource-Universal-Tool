@@ -93,7 +93,7 @@ bool read_curve(const Json& row, const char* name, Curve& out, const std::string
 // Each is {"use": name}, {"activity": name} or {"sequence": name}, with "at_s" where a moment of it matters and
 // "until_s" where it has to end early.
 bool read_clips(const Json& row, const char* name, std::vector<MoveClip>& out, const std::string& where,
-                Problems& problems, bool timed = false)
+                Problems& problems, bool timed = false, bool holds = false)
 {
     const Json* const list = list_of(row, name, where, problems);
     if (!list)
@@ -101,6 +101,7 @@ bool read_clips(const Json& row, const char* name, std::vector<MoveClip>& out, c
     for (const Json& item : list->GetArray())
     {
         MoveClip clip;
+        clip.holds = holds;
         for (const auto& [key, kind] :
              {std::pair("use", ClipKind::use), std::pair("activity", ClipKind::activity),
               std::pair("sequence", ClipKind::sequence)})
@@ -230,7 +231,7 @@ bool read_act(const Json& item, const std::string& where, ActRow& row, Problems&
                              {"order", "begin", "loop", "end", "cut"}, where, problems);
     good = read_text(item, "order", row.order, where, problems) && good;
     good = read_clips(item, "begin", row.begin, where, problems) && good;
-    good = read_clips(item, "loop", row.loop, where, problems) && good;
+    good = read_clips(item, "loop", row.loop, where, problems, false, true) && good;
     good = read_clips(item, "end", row.end, where, problems) && good;
     return read_clips(item, "cut", row.cut, where, problems) && good;
 }
@@ -417,8 +418,8 @@ bool read_moves(const Json& document, MoveSettings& out, Problems& problems)
     {
         const std::string where = "member.surrender";
         good = read_text(*yields, "order", out.surrender.order, where, problems) && good;
-        good = read_clips(*yields, "clips", out.surrender.clips, where, problems, true) && good;
-        good = read_clips(*yields, "pose", out.surrender.pose, where, problems) && good;
+        good = read_clips(*yields, "clips", out.surrender.clips, where, problems, true, true) && good;
+        good = read_clips(*yields, "pose", out.surrender.pose, where, problems, false, true) && good;
         good = read_rows(*yields, "ends", where, out.surrender.ends, problems, with(read_end)) && good;
     }
     else

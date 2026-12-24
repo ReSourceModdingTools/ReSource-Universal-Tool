@@ -823,10 +823,12 @@ void actions(Entries& on, ActuationCore& core)
                {Param{"target", Kind::entity, true, "left out: the enemy he has"}},
                [it](Handle npc, const Value& args) { return it->melee(npc, args.entity_or("target", kNoHandle)); });
     on.command("play_sequence", "plays a clip of his model by its name with the whole body",
-               {Param{"clip", Kind::text, false, ""}, Param{"yaw", Kind::number, true, "left out: as he stands"}},
+               {Param{"clip", Kind::text, false, ""}, Param{"yaw", Kind::number, true, "left out: as he stands"},
+                Param{"holds", Kind::boolean, true, "a loop goes on until clear_clip, left out: it plays once"}},
                [it](Handle npc, const Value& args) {
                    const double yaw = args.number_or("yaw", 0);
-                   return it->play_sequence(npc, args.text_or("clip", ""), args.get("yaw") ? &yaw : nullptr);
+                   return it->play_sequence(npc, args.text_or("clip", ""), args.get("yaw") ? &yaw : nullptr,
+                                            args.flag_or("holds", false));
                });
     on.command("play_pair", "he and a partner play 1 act from the same place in the same tick, or nobody does",
                {Param{"clip", Kind::text, false, "his part"},

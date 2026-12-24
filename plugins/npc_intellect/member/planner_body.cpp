@@ -33,6 +33,13 @@ double MemberPlanner::play_first(const std::vector<MoveClip>& clips, PlannerWorl
     return 0;
 }
 
+void MemberPlanner::let_go(PlannerWorld& world)
+{
+    if (move_.clip_holds)
+        world.end_clip(npc_);
+    move_.clip_holds = false;
+}
+
 void MemberPlanner::halt(std::string status, MemberAction& out)
 {
     if (under_way_)
@@ -114,6 +121,7 @@ bool MemberPlanner::yield(const MemberFacts& facts, PlannerWorld& world, const P
         move_.stood = facts.stood_down;
         move_.runs = false;
         move_.ends.clear();
+        move_.clip_holds = clip != nullptr;
         move_.drops_at = facts.now + (clip ? std::min(clip->at_s, seconds) : 0);
         move_.pose_at = facts.now + seconds;
         if (told)
@@ -142,9 +150,12 @@ bool MemberPlanner::yield(const MemberFacts& facts, PlannerWorld& world, const P
         {
             halt("takes up arms again", out);
             move_.yields = move_.stood = false;
+            let_go(world);
             out.rearm = true;
             return true;
         }
+        if (!move_.runs)
+            let_go(world);
         move_.runs = true;
     }
     if (move_.runs && !under_way_ && !facts.busy && world.look(npc_, facts.position))
@@ -172,6 +183,7 @@ bool MemberPlanner::yield(const MemberFacts& facts, PlannerWorld& world, const P
     if (!facts.busy && facts.now >= move_.pose_at)
     {
         const double seconds = play_first(rule.pose, world);
+        move_.clip_holds = move_.clip_holds || seconds > 0;
         move_.pose_at = seconds > 0 ? facts.now + seconds : std::numeric_limits<double>::infinity();
     }
     return true;
@@ -693,6 +705,7 @@ bool MemberPlanner::work(const MemberFacts& facts, PlannerWorld& world, const Pl
         return false;
     const auto over = [&](const char* how) {
         move_.works = false;
+        let_go(world);
         out.news.push_back({"member.acts", how, facts.position, move_.act_on, {}, {{"act", move_.act.order}}, 0});
     };
     const bool close = facts.melee_threat != kNoHandle && facts.melee_distance <= settings.melee_distance;
@@ -706,7 +719,7 @@ bool MemberPlanner::work(const MemberFacts& facts, PlannerWorld& world, const Pl
             finish(false, late ? "expired" : "interrupted", out);
         // Where a grenade lies he does not take the time to get up properly.
         if (!danger)
-            play_first(move_.act.cut, world);
+            move_.clip_holds = play_first(move_.act.cut, world) <= 0 && move_.clip_holds;
         over("interrupted");
         return false;
     }
@@ -717,12 +730,14 @@ bool MemberPlanner::work(const MemberFacts& facts, PlannerWorld& world, const Pl
     if (!move_.act_ends && facts.now < move_.act_until)
     {
         const double seconds = play_first(move_.act.loop, world);
+        move_.clip_holds = move_.clip_holds || seconds > 0;
         move_.act_at = seconds > 0 ? std::min(facts.now + seconds, move_.act_until) : move_.act_until;
         return true;
     }
     if (const double seconds = move_.act_ends ? 0 : play_first(move_.act.end, world); seconds > 0)
     {
         move_.act_ends = true;
+        move_.clip_holds = false;
         move_.act_at = facts.now + seconds;
         return true;
     }

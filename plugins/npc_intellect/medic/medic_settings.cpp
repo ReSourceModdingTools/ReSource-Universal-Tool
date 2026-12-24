@@ -32,6 +32,7 @@ constexpr std::pair<const char*, EffectKind> kEffects[] = {{"mark", EffectKind::
                                                            {"remove_body", EffectKind::remove_body},
                                                            {"let_die", EffectKind::let_die},
                                                            {"stabilise", EffectKind::stabilise},
+                                                           {"heal", EffectKind::heal},
                                                            {"get_up", EffectKind::get_up}};
 
 class Reader

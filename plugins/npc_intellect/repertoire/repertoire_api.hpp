@@ -33,6 +33,7 @@ struct ClipPick
     double yaw = 0;
     bool layer = false;
     bool hold_death = false;
+    bool holds = false; // set by the asker who ends it himself: loops go on until then
 };
 
 class Repertoire

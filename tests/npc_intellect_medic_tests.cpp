@@ -48,7 +48,7 @@ struct FakeWorld final : MedicWorld
     std::vector<Played> played;
     std::map<Handle, Vec3> walks;
     std::map<Handle, double> owned;
-    std::map<Handle, double> up;
+    std::map<Handle, double> up, healed;
     std::map<Handle, bool> downable;
     std::vector<std::uint64_t> found_bodies, removed_bodies;
 
@@ -133,6 +133,11 @@ struct FakeWorld final : MedicWorld
     bool set_downable(Handle who, bool on) override
     {
         downable[who] = on;
+        return true;
+    }
+    bool heal(Handle who, double health) override
+    {
+        healed[who] = health;
         return true;
     }
     bool get_up(Handle who, double health) override
@@ -319,6 +324,30 @@ void broken_tests()
     check(!far.core.busy(kMedic) && !far.world.walks.count(kMedic), "who does not get there in time is sent no more");
 }
 
+// Begun while it has to stop, it would be over in the next step and used up for a long time.
+void waits_tests()
+{
+    Stage stage(R"("acts": [
+ {"id": "treat", "of": "soldier", "when": {"health": [0, 0.5]}, "rank": 5, "again_s": 60,
+  "parts": [{"id": "medic", "from": "mate", "ability": "treat", "within": 800}],
+  "stages": [{"id": "work", "root": "subject", "seconds": [1, 1], "clips": [{"part": "medic", "clips": ["kneel"]}],
+    "effects": [{"do": "heal", "health": 1}]}],
+  "stop_when": {"enemy": [1]}}])");
+    stage.world.add_clip("kneel", 1);
+    stage.world.add(kPatient, 0, 2);
+    stage.world.add(kMedic, 45, 2);
+    stage.world.men[kMedic].abilities.insert("treat");
+    stage.world.men[kPatient].facts["health"] = 0.3;
+    stage.world.men[kMedic].facts["health"] = 1;
+    stage.world.men[kMedic].facts["enemy"] = 1;
+    stage.run(6);
+    check(!stage.core.busy(kMedic) && stage.world.played.empty(), "an act does not begin while its stop_when holds");
+    stage.world.men[kMedic].facts["enemy"] = 0;
+    stage.run(8);
+    check(stage.world.healed.count(kPatient) == 1 && stage.world.healed[kPatient] == 1,
+          "it begins soon after that and gives the man his health back");
+}
+
 std::string fall(const std::string& extra)
 {
     return R"("acts": [{"id": "fall", "of": "downed", "when": {}, "rank": 1, "again_s": 100,
@@ -473,6 +502,7 @@ const npci_tests::Suite suite("medic", [] {
     tend_tests();
     given_up_tests();
     broken_tests();
+    waits_tests();
     deadly_tests();
     drag_tests();
     body_tests();

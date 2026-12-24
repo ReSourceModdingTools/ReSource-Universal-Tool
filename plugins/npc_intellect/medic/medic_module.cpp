@@ -400,6 +400,13 @@ class MedicModule final : public Module, public MedicWorld
         return hands_->set_downable(who, on);
     }
 
+    bool heal(Handle who, double health) override
+    {
+        BodyFacts body;
+        const double missing = hands_->body(who, body) ? health * body.max_health - body.health : 0;
+        return missing <= 0 || hands_->heal(who, missing);
+    }
+
     bool get_up(Handle who, double health) override
     {
         return hands_->get_up(who, health);

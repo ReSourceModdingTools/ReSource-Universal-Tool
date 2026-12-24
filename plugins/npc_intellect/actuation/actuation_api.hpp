@@ -297,9 +297,10 @@ class Actuation
     {
         return 0;
     }
-    // Full body, over everything else, to its end; one that loops goes on until clear_clip. `yaw` may be null. A clip
+    // Full body, over everything else, to its end; one that loops plays 1 pass, or goes on until
+    // clear_clip or his next clip when it `holds`: whoever asks for that ends it. `yaw` may be null. A clip
     // that began while he was relaxed ends with the first suspicion. False while he cannot be interrupted.
-    virtual bool play_sequence(Handle, std::string_view, const double*)
+    virtual bool play_sequence(Handle, std::string_view, const double*, bool /*holds*/ = false)
     {
         return false;
     }

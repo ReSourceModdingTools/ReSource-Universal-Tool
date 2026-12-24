@@ -63,6 +63,8 @@ struct FakeWorld final : PlannerWorld
     Vec3 at;
     std::map<std::string, double> has; // clips and activities of his model, and their seconds
     std::vector<std::string> played;
+    int ended = 0;
+    std::vector<std::string> held;
     double reacts = 0;
     std::vector<std::string> purposes; // what he carries serves these
     double ridden = std::numeric_limits<double>::infinity();
@@ -86,7 +88,13 @@ struct FakeWorld final : PlannerWorld
         if (known == has.end())
             return 0;
         played.push_back(clip.name);
+        if (clip.holds)
+            held.push_back(clip.name);
         return clip.until_s > 0 ? std::min(clip.until_s, known->second) : known->second;
+    }
+    void end_clip(Handle) override
+    {
+        ++ended;
     }
     Mend way_to(Handle, const Vec3& place, SpotChoice& out) override
     {
@@ -277,6 +285,14 @@ void settings_tests()
     PlannerGame game;
     Problems problems;
     check(read_planner_settings(shipped_text(), settings, problems) && problems.empty(), "member.json loads");
+    for (const ActRow& act : settings.moves.acts)
+        for (const MoveClip& clip : act.loop)
+            check(clip.holds, "the loop of an act holds him");
+    for (const FlinchRow& row : settings.moves.flinches)
+        for (const MoveClip& clip : row.clips)
+            check(!clip.holds, "no reaction to a hit holds him");
+    for (const MoveClip& clip : settings.moves.surrender.pose)
+        check(clip.holds, "the pose of a prisoner holds him");
     check(read_planner_game(shipped_text(), game, problems) && problems.empty(), "the game part of member.json loads");
     check(settings.reaction_min_s > 0 && settings.order_min_s > 0 && settings.ready_share > 0,
           "the shipped reaction times are above 0");
@@ -1879,6 +1895,7 @@ void act_tests()
     row.seconds = 2;
     row.begin = {clip_named("begin")};
     row.loop = {clip_named("loop")};
+    row.loop.front().holds = true;
     row.end = {clip_named("end")};
     row.cut = {clip_named("cut")};
     const auto prepare = [&](Scene& scene) {
@@ -1897,6 +1914,12 @@ void act_tests()
     check(scene.until_done(15) > 0 && scene.last.order_success, "an order of a row is carried out at its place");
     check(scene.world.played == std::vector<std::string>({"begin", "loop", "loop", "end"}),
           "its clips follow one another");
+    check(scene.world.held.size() == 2 && scene.world.ended == 0, "the clip after a loop ends it");
+    Scene bare;
+    row.end.clear();
+    prepare(bare);
+    check(bare.until_done(15) > 0 && bare.world.ended == 1, "without one the planner ends the loop");
+    row.end = {clip_named("end")};
     Scene cut;
     prepare(cut);
     for (int i = 0; i < 100 && !cut.world.did("loop"); ++i)

@@ -330,7 +330,9 @@ void MedicCore::seek(const Subject& subject, double now)
             continue;
         }
         std::map<std::string, Handle> parts;
-        if (cast(*act, subject, parts) && begin(*act, subject, std::move(parts), now))
+        // What would stop it at once keeps it from beginning, so that it is not used up.
+        if (cast(*act, subject, parts) && !stopped(*act, subject.kind, parts, subject.place) &&
+            begin(*act, subject, std::move(parts), now))
         {
             failed_.erase(act->id);
             memory.next[act->id] = now + act->again;
@@ -689,6 +691,15 @@ bool MedicCore::arrived(const Running& run, const MedicStageRow& stage)
     });
 }
 
+// Whether somebody in it, a body aside, meets what stops the act.
+bool MedicCore::stopped(const MedicActRow& act, SubjectKind kind, const std::map<std::string, Handle>& cast,
+                        const Vec3& root)
+{
+    return !act.stop.empty() && std::any_of(cast.begin(), cast.end(), [&](const auto& part) {
+        return (part.first != kSubject || kind != SubjectKind::body) && person_fits(act.stop, part.second, root);
+    });
+}
+
 bool MedicCore::step(Running& run, double now)
 {
     const auto broken = [&] {
@@ -697,19 +708,16 @@ bool MedicCore::step(Running& run, double now)
     };
     if (!present(run))
         return broken();
-    if (!run.stopping && !run.act->stop.empty())
-        for (const auto& [part, who] : run.cast)
-        {
-            if ((part == kSubject && run.kind == SubjectKind::body) || !person_fits(run.act->stop, who, run.root))
-                continue;
-            // Whoever is still on his way just stops.
-            if (run.act->on_stop.empty() || !run.act->stages[run.stage].go.empty())
-                return broken();
-            run.stopping = true;
-            for (std::size_t i = 0; i < run.act->stages.size(); ++i)
-                if (run.act->stages[i].id == run.act->on_stop)
-                    return enter(run, i, now) || broken();
-        }
+    if (!run.stopping && stopped(*run.act, run.kind, run.cast, run.root))
+    {
+        // Whoever is still on his way just stops.
+        if (run.act->on_stop.empty() || !run.act->stages[run.stage].go.empty())
+            return broken();
+        run.stopping = true;
+        for (std::size_t i = 0; i < run.act->stages.size(); ++i)
+            if (run.act->stages[i].id == run.act->on_stop)
+                return enter(run, i, now) || broken();
+    }
 
     const MedicStageRow& stage = run.act->stages[run.stage];
     if (!stage.go.empty())
@@ -788,6 +796,10 @@ void MedicCore::finish_stage(Running& run, const MedicStageRow& stage)
             break;
         case EffectKind::stabilise:
             memory_[run.subject].until = kNever;
+            break;
+        case EffectKind::heal:
+            if (run.kind == SubjectKind::soldier && !world_.heal(static_cast<Handle>(run.subject.second), effect.amount))
+                failed_[run.act->id] = "his health could not be given back";
             break;
         case EffectKind::get_up:
             if (run.kind == SubjectKind::downed && !world_.get_up(static_cast<Handle>(run.subject.second), effect.amount))

@@ -115,7 +115,7 @@ class IdleModule final : public Module, public IdleWorld, public Pastime
 
     bool play(Handle who, const std::string& clip, const double* yaw) override
     {
-        return hands_->play_sequence(who, clip, yaw);
+        return hands_->play_sequence(who, clip, yaw, true);
     }
 
     bool knows_use(const std::string& use) const override
@@ -141,7 +141,10 @@ class IdleModule final : public Module, public IdleWorld, public Pastime
             ask.partners.push_back(mate);
         ClipPick pick;
         std::string error;
-        if (!all || !all->pick(ask, pick, error) || !all->play(pick, error))
+        if (!all || !all->pick(ask, pick, error))
+            return false;
+        pick.holds = true; // the next clip of his life or clear() ends it
+        if (!all->play(pick, error))
             return false;
         seconds = pick.seconds;
         return true;

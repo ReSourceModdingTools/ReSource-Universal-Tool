@@ -1,0 +1,53 @@
+{
+ "format": "npc-intellect-senses-v1",
+ "notice": {
+  "least": 0.25,
+  "identify": 0.4,
+  "near_distance": 300,
+  "far_distance": 2000,
+  "far_factor": 2.5,
+  "idle_factor": 3,
+  "alert_factor": 1.75,
+  "combat_factor": 1,
+  "spread": 0.25,
+  "centre_angle": 30,
+  "edge_angle": 65,
+  "side_factor": 2,
+  "pressure_narrowing": 0.7,
+  "dark_factor": 2.5,
+  "least_exposed": 0.15,
+  "exposed_factor": 2.5,
+  "fast_speed": 300,
+  "moving_factor": 0.7,
+  "still_speed": 20,
+  "still_factor": 1.4,
+  "reacquire_factor": 0.7,
+  "forget_after": 1.5,
+  "glimpse_at": 0.5,
+  "remember": 20
+ },
+ "hearing": {
+  "error_share": 0.15,
+  "least_error": 40,
+  "react": 0.3,
+  "repeat_after": 2
+ },
+ "sharing": {
+  "gate_squad": true,
+  "gate_spotting": true,
+  "needs_weapon": true,
+  "blur_heard": true
+ },
+ "zones": {
+  "margin": 120,
+  "conceal_notice": 200
+ },
+ "noises": [
+  { "bits": ["sound.explosion"], "stimulus": "explosion", "places": false },
+  { "bits": ["sound.gunfire", "sound.combat"], "stimulus": "gunfire", "places": true },
+  { "bits": ["sound.pain_death"], "stimulus": "death_cry", "places": false },
+  { "bits": ["sound.bullet_impact"], "stimulus": "impact", "places": false },
+  { "bits": ["sound.subtle"], "stimulus": "quiet_movement", "places": true },
+  { "bits": ["sound.player"], "stimulus": "movement", "places": true }
+ ]
+}

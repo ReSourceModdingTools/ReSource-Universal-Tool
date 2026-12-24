@@ -1,0 +1,94 @@
+{
+ "format": "npc-intellect-team-v1",
+ "link_up": {
+  "radius": 1575,
+  "answer_low_s": 1,
+  "answer_high_s": 2.5,
+  "answer_window_s": 4,
+  "call_interval_s": 12,
+  "wait_s": 15,
+  "meet_radius": 500,
+  "order_priority": 1,
+  "too_few": 1,
+  "broken_limit": 0.5,
+  "touch_range": 3000,
+  "out_of_touch_s": 20,
+  "verb": "move"
+ },
+ "backup": {
+  "first_low_s": 2,
+  "first_high_s": 10,
+  "repeat_low_s": 45,
+  "repeat_high_s": 60,
+  "answer_window_s": 5,
+  "arrive_warning_s": 3,
+  "late_s": 10,
+  "arrived_keep_s": 45,
+  "too_near": 300,
+  "pinned_full_s": 8,
+  "outnumbered_full": 2.5,
+  "provider_radius": 5000,
+  "provider_strength": 0.6,
+  "provider_answer_s": 1.5,
+  "arrive_radius": 600,
+  "order_priority": 1,
+  "verb": "move",
+  "types": [
+   {
+    "id": "reinforcements",
+    "asked_by": ["reinforcements", "both"],
+    "task": "backup.reinforcements",
+    "entries": ["drop_pod", "dropship", "walk_in"],
+    "squads": true,
+    "cooldown_s": 45,
+    "bias": 0.05,
+    "weights": {
+     "losses": 0.45,
+     "broken": 0.2,
+     "pinned": 0.15,
+     "outnumbered": 0.25,
+     "no_route": 0.05,
+     "no_leader": 0.1,
+     "few": 0.15
+    }
+   },
+   {
+    "id": "mechanized",
+    "asked_by": ["both"],
+    "task": "backup.mechanized",
+    "entries": ["drop_pod"],
+    "squads": false,
+    "cooldown_s": 60,
+    "bias": 0,
+    "weights": {
+     "losses": 0.3,
+     "broken": 0.1,
+     "pinned": 0.4,
+     "outnumbered": 0.35,
+     "no_route": 0.2,
+     "no_leader": 0,
+     "few": 0.05
+    }
+   }
+  ]
+ },
+ "turned": {"notice_radius": 2000, "shock_radius": 650, "shock_gain": 0.4, "remember_s": 15},
+ "director": {
+  "on": 1,
+  "damage_gain": 0.5,
+  "shield_down_gain": 0.15,
+  "low_health_gain": 0.03,
+  "fight_gain": 0.01,
+  "down_gain": 1,
+  "calm_half_life_s": 8,
+  "fight_half_life_s": 40,
+  "peak_at": 0.8,
+  "peak_s": 4,
+  "lull_s": 12,
+  "lull_below": 0.35,
+  "lull_share": 0.5,
+  "help_from": 0.7,
+  "pressure": [[0, 1], [0.5, 1], [0.8, 0.85], [1.2, 0.6]]
+ },
+ "glue": {"fighting_s": 5, "look_s": 0.25}
+}

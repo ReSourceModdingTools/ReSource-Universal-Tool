@@ -1,0 +1,36 @@
+{
+ "format": "npc-intellect-debug-v1",
+ // The view and its log are off until this is true. Counters named in "checks" that must stay 0 are watched
+ // either way and their first fault is always logged.
+ "enabled": false,
+ "draw": true,
+ "record_events": true,
+ // Event kinds to record, for example "order." for every order. Empty records all.
+ "kinds": [],
+ // Squad ids and soldier handles to show. Empty shows all.
+ "squads": [],
+ "soldiers": [],
+ // Relative to the game folder. Empty writes to the game's console and log only.
+ "log_file": "platform/npc_intellect/npc_intellect_debug.log",
+ "summary_interval": 5,
+ // How exact a quantile of a measure is, as a share of its value.
+ "measure_accuracy": 0.01,
+ // A run is 1 level. A check names 1 counter or 1 measure. per_minute 0 means the counter must stay 0.
+ // A measure is judged by 1 statistic (mean, min, max, or p and a percentage such as p99) against at_most and
+ // at_least; without a bound the line of the report is INFO. A check nobody feeds is reported as SKIP, not PASS.
+ "checks": [
+  { "name": "nobody stands in the open", "counter": "open_dwell", "per_minute": 0 },
+  { "name": "nobody fires from the open", "counter": "open_fire", "per_minute": 0 },
+  { "name": "no fire through a squadmate", "counter": "lane_fire", "per_minute": 0 },
+  { "name": "1 holder per reservation", "counter": "reserved_use", "per_minute": 0 },
+  // Without a bound a measure only informs: 1 line in the report of the run.
+  { "name": "flanks that worked", "measure": "flank_success", "statistic": "mean" },
+  { "name": "share of shots from cover", "measure": "shot_from_cover", "statistic": "mean" },
+  { "name": "reaction time", "measure": "reaction_s", "statistic": "p50" },
+  { "name": "slowest reactions", "measure": "reaction_s", "statistic": "p99" },
+  { "name": "seconds in the open without cover", "measure": "exposed_s", "statistic": "p99" },
+  // 1 is the whole think time the engine allows its NPCs per tick.
+  { "name": "the plugin's work fits the engine's think time", "measure": "plugin.tick_share", "statistic": "p99", "at_most": 1 },
+  { "name": "plugin work per tick", "measure": "plugin.tick_seconds", "statistic": "p99" }
+ ]
+}

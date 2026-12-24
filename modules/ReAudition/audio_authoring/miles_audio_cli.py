@@ -155,6 +155,24 @@ def main(argv=None):
     legacy.add_argument("--out", type=Path, required=True)
     legacy.add_argument("--find", default="")
     legacy.add_argument("--names", type=Path, help="JSON list of exact source names")
+    voice = commands.add_parser(
+        "voice-lines",
+        help="Bring recorded voice lines into Season 3 with a line catalog, beside the untouched stock files",
+        description="Reads the source game's bank, picks the lines a rules file can use by what is said in them, "
+        "and installs 1 voice bank and its line catalog. What each line says comes from the line index the "
+        "rules name, or from --transcripts: this tool has no speech recognition.",
+    )
+    voice.add_argument("--rules", type=Path, help="Voice rules (default: the shipped voice-rules.json)")
+    voice.add_argument("--transcripts", type=Path, help="Tab-separated file name, tags, words (default: the line index)")
+    voice.add_argument("--write-index", type=Path, help="Only write a line index, without words, from --transcripts")
+    voice.add_argument("--bank", type=Path, help="Source v13 .mbnk (default: the installed game's)")
+    voice.add_argument("--language", help="Voice language (default: the first one installed)")
+    voice.add_argument("--game", type=Path, help="Season 3 folder (default: the detected install)")
+    voice.add_argument("--name", help="Name of the new bank (default: from the rules)")
+    voice.add_argument("--catalog", help="Catalog path inside the game folder (default: from the rules)")
+    voice.add_argument("--out", type=Path, help="Folder for the reports and a package that waits for its install")
+    voice.add_argument("--no-install", action="store_true", help="Build and check only")
+    voice.add_argument("--uninstall", action="store_true", help="Remove everything this command installed")
     init = commands.add_parser("init", help="Create an editable JSON project from a WAV")
     init.add_argument("project", type=Path)
     init.add_argument("--wave", type=Path, required=True)
@@ -225,6 +243,30 @@ def main(argv=None):
             names = doc.get('events', doc) if isinstance(doc, dict) else doc
             args.out.parent.mkdir(parents=True, exist_ok=True)
             result = export_map_events(args.bank, names, args.ship, args.name, args.out)
+        elif args.command == "voice-lines":
+            import miles_voice_lines
+
+            if args.uninstall:
+                result = miles_voice_lines.uninstall(args.rules, args.game)
+            elif args.write_index:
+                if not args.transcripts:
+                    raise ValueError("Name the transcripts file with --transcripts.")
+                spoken, unfinished = miles_voice_lines.read_transcripts(args.transcripts)
+                labels = miles_voice_lines.label_lines(miles_voice_lines.load_rules(args.rules), spoken)
+                events = miles_voice_lines.write_index(args.write_index, labels)
+                result = {"events": events, "unfinishedLines": unfinished, "index": str(args.write_index)}
+            else:
+                result = miles_voice_lines.deliver(
+                    args.transcripts,
+                    args.rules,
+                    bank=args.bank,
+                    language=args.language,
+                    game=args.game,
+                    name=args.name,
+                    catalog_path=args.catalog,
+                    out=args.out,
+                    install=not args.no_install,
+                )
         elif args.command == "source-export":
             from reaudition_legacy_export import export_sources
 

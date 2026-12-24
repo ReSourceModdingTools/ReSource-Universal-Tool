@@ -5,6 +5,7 @@ plugins install  --game DIR PLUGIN.dll [PLUGIN.dll ...]   (prerequisites first)
 plugins remove   --game DIR NAME.dll [NAME.dll ...]
 plugins history  --game DIR
 plugins rollback --game DIR --transaction ID
+plugins voices   --game DIR NAME.dll [--source DIR]
 
 Where plugins live, how they are listed and what they must export comes from the game profile
 (foundation/runtime_diagnostics/game-profiles.json). Its components say which plugins go in a subfolder and are loaded
@@ -12,6 +13,10 @@ by another plugin. A plugins/<name>/plugin.json with "binaries" (a folder of RUT
 game, each {"from": file of RUT, "to": path in the game}; they go in and out with the first DLL of the plugin. Changes
 need the game closed and are journaled (universal_transactions.py). <game>/.resource-universal-plugins holds the journals, the record of what RUT installed
 and the file each plugin replaced, so a plugin can be removed at any later time.
+
+A plugin.json with "voices" (a voice line rules file of RUT) speaks with lines ported from the user's own Titanfall 2
+(miles_voice_lines.py). They go in after its DLLs and come out with them. Without Titanfall 2 the plugin still installs
+and stays silent; "voices" adds the lines later, --source naming a Titanfall 2 folder RUT did not find by itself.
 """
 
 from __future__ import annotations
@@ -24,6 +29,7 @@ import rut_paths  # noqa: E402  (finds every scripts folder and the workspace)
 
 
 import argparse
+import contextlib
 import json
 import os
 from pathlib import Path, PureWindowsPath
@@ -140,7 +146,19 @@ def read_info(path):
     binaries = value.get('binaries')
     if binaries is not None and not (isinstance(binaries, str) and (ROOT / binaries).resolve().is_relative_to(ROOT)):
         raise ValueError(f'{path} has a binaries folder that is not inside RUT')
-    return dict(label=value['label'], about=value['about'], files=files, binaries=binaries, data=_read_data(path, value))
+    voices = value.get('voices')
+    if voices is not None and not (
+        isinstance(voices, str) and files and (ROOT / voices).resolve().is_relative_to(ROOT)
+    ):
+        raise ValueError(f'{path} needs a DLL and a voice rules file that is inside RUT')
+    return dict(
+        label=value['label'],
+        about=value['about'],
+        files=files,
+        binaries=binaries,
+        voices=voices,
+        data=_read_data(path, value),
+    )
 
 
 def _read_data(path, value):
@@ -231,11 +249,17 @@ def _installer_files(layout):
     return {f['Target'].replace('\\', '/').lower(): f.get('InstalledHash') for f in files}
 
 
+def _use(*folders):
+    """Tools of other modules import their own siblings by name, so their folders go on the path."""
+    for folder in folders:
+        path = str(ROOT / folder)
+        if path not in sys.path:
+            sys.path.append(path)
+
+
 def _check_plugin(layout, source):
-    # The PE export reader ReAudition checks Miles with; its module imports its own siblings by name.
-    folder = str(Path(__file__).resolve().parents[3] / 'modules/ReAudition/audio_authoring')
-    if folder not in sys.path:
-        sys.path.append(folder)
+    # The PE export reader ReAudition checks Miles with.
+    _use('modules/ReAudition/audio_authoring')
     from miles_s3_mod import _pe_image
 
     if source.suffix.lower() != '.dll' or not source.is_file():
@@ -301,12 +325,101 @@ def _game_closed(game):
         raise ValueError('The game is running. Close it to install, remove or roll back plugins.')
 
 
-def _data_files(name):
-    """The data files RUT has for the plugin this DLL belongs to; they go with the first DLL it lists."""
+def _bundled(name):
+    """What RUT says about the plugin whose first DLL this is, or None."""
     for info in bundled_plugins()[0]:
         if info['files'] and _dll_name(info['files'][0]) == name.lower():
-            return info['data']
-    return []
+            return info
+    return None
+
+
+def _data_files(name):
+    """The data files RUT has for the plugin this DLL belongs to; they go with the first DLL it lists."""
+    info = _bundled(name)
+    return info['data'] if info else []
+
+
+def _voice_tool():
+    _use('modules/ReAudition/audio_authoring', 'modules/RePort/porting')
+    import miles_voice_lines
+    import port_sounds
+
+    return miles_voice_lines, port_sounds
+
+
+def _voice_source(source=None):
+    """The Titanfall 2 voice bank in the folder given, or else of an installed game; None when there is none."""
+    root, bank = _voice_tool()[1].source_install([source] if source else [])
+    if source and bank is not None:
+        given = Path(source).resolve()
+        if root not in (given, *given.parents):
+            return None  # the search went on to another install
+    return bank
+
+
+def _voices_present(root, rules):
+    tool = _voice_tool()[0]
+    return (root / tool.load_rules(ROOT / rules)['install']['manifest']).is_file()
+
+
+def _add_voices(root, rules, source=None):
+    """Port the lines into the game. Says what happened and never raises: a plugin without voices still works."""
+    try:
+        tool = _voice_tool()[0]
+        bank = _voice_source(source)
+        if bank is None:
+            where = 'No Titanfall 2 voice lines are in that folder.' if source else 'Titanfall 2 was not found.'
+            kept = _voices_present(root, rules)
+            detail = 'The voices added earlier stay.' if kept else 'The plugin works, its characters stay silent.'
+            return dict(status='kept' if kept else 'no-source', detail=f'{where} {detail}')
+        with contextlib.redirect_stdout(sys.stderr):  # the result of this program is what it prints
+            result = tool.deliver(rules_path=ROOT / rules, bank=bank, game=root)
+        if result['status'] != 'installed':
+            return dict(status='failed', detail=result['status'])
+        return dict(status='installed', detail=f"{result['eventsPacked']} voice lines from Titanfall 2 were added.")
+    except Exception as error:  # whatever goes wrong here, the plugin change before it stands
+        return dict(status='failed', detail=f'The voice lines were not added: {error}')
+
+
+def _remove_voices(root, rules):
+    try:
+        if not _voices_present(root, rules):
+            return None
+        with contextlib.redirect_stdout(sys.stderr):
+            _voice_tool()[0].uninstall(ROOT / rules, root)
+        return dict(status='removed', detail='The voice lines were removed.')
+    except Exception as error:
+        return dict(status='failed', detail=f'The voice lines were not removed: {error}')
+
+
+def _sync_voices(root, before, after):
+    """Voices follow their plugin: add them for one that came in, take them out for one that left."""
+    results = []
+    for key in sorted(before ^ after):
+        info = _bundled(key)
+        if not info or not info['voices']:
+            continue
+        done = _add_voices(root, info['voices']) if key in after else _remove_voices(root, info['voices'])
+        if done:
+            results.append(dict(plugin=info['label'], **done))
+    return results
+
+
+def voices(game, names, source=None):
+    """Add the voices of installed plugins, or add them again."""
+    layout = Layout(game)
+    owned = _receipt(layout)
+    chosen = []
+    for name in names:
+        info = _bundled(name)
+        if not info or not info['voices']:
+            raise ValueError(f'{name} has no voices.')
+        if name.lower() not in owned:
+            raise ValueError(f'Install {name} first.')
+        chosen.append(info)
+    _game_closed(layout.root)
+    results = [dict(plugin=i['label'], **_add_voices(layout.root, i['voices'], source)) for i in chosen]
+    return dict(ok=True, voices=results, restart_required=True)
 
 
 def _check_data(layout, name, data, owned, installer):
@@ -430,6 +543,7 @@ def install(game, sources):
         _write_receipt(txn, owned)
     return dict(
         ok=True,
+        voices=_sync_voices(layout.root, set(), {s.name.lower() for s in sources}),
         installed=result,
         listing=str(layout.listing) if layout.listed else None,
         transaction=txn.id,
@@ -488,6 +602,7 @@ def remove(game, names):
         _write_receipt(txn, owned)
     return dict(
         ok=True,
+        voices=_sync_voices(layout.root, set(rows), set()),
         removed=[row['name'] for row in rows.values()],
         restored=[row['name'] for row in rows.values() if row['original']],
         transaction=txn.id,
@@ -544,6 +659,13 @@ def listing(game):
     present = {p.name.lower() for folder in {layout.folder, layout.direct} for p in folder.rglob('*.dll')}
     for info in bundled:
         info['installed'] = bool(info['files']) and all(_dll_name(f) in present for f in info['files'])
+        if rules := info.pop('voices'):
+            try:
+                info['voices'] = dict(
+                    installed=_voices_present(layout.root, rules), source=_voice_source() is not None
+                )
+            except Exception as error:  # the list must show without the voice tool
+                warnings.append(f"The voices of {info['label']} could not be checked: {error}")
     _offer(layout, bundled)
     if layout.loads_one and len(direct) > 1:
         warnings.append(
@@ -586,7 +708,11 @@ def history(game):
 
 
 def rollback(game, transaction):
-    return dict(ok=True, **HISTORY.rollback(Layout(game).root, transaction, _game_closed), restart_required=True)
+    layout = Layout(game)
+    before = set(_receipt(layout))
+    value = HISTORY.rollback(layout.root, transaction, _game_closed)
+    voices = _sync_voices(layout.root, before, set(_receipt(layout)))
+    return dict(ok=True, **value, voices=voices, restart_required=True)
 
 
 def parser():
@@ -598,6 +724,7 @@ def parser():
         ('remove', 'Remove plugins RUT installed and put back the files they replaced', 'Plugin DLL name'),
         ('history', 'Plugin changes that can be rolled back', None),
         ('rollback', 'Undo a plugin change', None),
+        ('voices', 'Add the voice lines of installed plugins from Titanfall 2', 'Plugin DLL name'),
     ):
         action = actions.add_parser(name, help=text)
         action.add_argument('--game', required=True, help='Installed game folder')
@@ -605,6 +732,8 @@ def parser():
             action.add_argument('plugins', nargs='+', help=extra)
         if name == 'rollback':
             action.add_argument('--transaction', required=True)
+        if name == 'voices':
+            action.add_argument('--source', help='Titanfall 2 folder, when RUT does not find it')
     return result
 
 
@@ -613,6 +742,8 @@ def main(args):
     try:
         if opts.action in ('install', 'remove'):
             value = (install if opts.action == 'install' else remove)(opts.game, opts.plugins)
+        elif opts.action == 'voices':
+            value = voices(opts.game, opts.plugins, opts.source)
         elif opts.action == 'rollback':
             value = rollback(opts.game, opts.transaction)
         else:

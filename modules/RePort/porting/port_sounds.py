@@ -240,13 +240,9 @@ def footstep_events(prefixes, known):
 
 def _importable(bank, names):
     """Split names by whether the shared importer can carry the event and everything it calls."""
-    from reaudition_legacy_export import localized_sources
-
     ready, blocked = [], {}
-    localized = localized_sources(bank.data)
     for name in sorted(names):
         pending, seen = [name], set()
-        bank.sources = set()
         try:
             while pending:
                 key = pending.pop()
@@ -260,8 +256,6 @@ def _importable(bank, names):
                         pending.append(action['target'].rsplit('/', 1)[-1])
                     elif action.get('action') not in (None, 'stop_bus', 'marker'):
                         raise ValueError(f"action {action['action']} has no target equivalent")
-            if any(source.casefold() in localized for source in bank.sources):
-                raise ValueError('its voice recording is stored per language, which the v13 importer cannot read')
             ready.append(name)
         except (KeyError, ValueError) as error:
             blocked[name] = str(error)

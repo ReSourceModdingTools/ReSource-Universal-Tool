@@ -287,7 +287,13 @@ if ($BuildModules) {
         if ($LASTEXITCODE -ne 0) { throw 'rewire compile host build failed.' }
         # console filter plugin (SDK libraries)
         & (Join-Path $projectDirectory 'plugins/console_filter/build.ps1') -SdkRoot $env:RUT_SDK_ROOT | Out-Host
-    } else { Write-Warning 'RUT_SDK_ROOT is not set; rewire compile host and console filter plugins not built.' }
+        # NPC Intellect plugin (Detours from the SDK), then its game-free tests; a FAIL line stops the build
+        & (Join-Path $projectDirectory 'plugins/npc_intellect/build.ps1') -SdkRoot $env:RUT_SDK_ROOT | Out-Host
+        $npcIntellectTests = & (Join-Path $projectDirectory 'plugins/npc_intellect/build.ps1') -Tests | Select-Object -Last 1
+        Push-Location $projectDirectory
+        try { & $npcIntellectTests | Where-Object { $_ -match '^FAIL|failed$' } | Out-Host; if ($LASTEXITCODE -ne 0) { throw 'npc_intellect tests failed.' } }
+        finally { Pop-Location }
+    } else { Write-Warning 'RUT_SDK_ROOT is not set; rewire compile host, console filter and NPC Intellect plugins not built.' }
     $env:DOTNET_CLI_HOME = Join-Path $projectDirectory "build/dotnet-home"
     $env:DOTNET_SKIP_FIRST_TIME_EXPERIENCE = "1"
     $env:DOTNET_CLI_TELEMETRY_OPTOUT = "1"

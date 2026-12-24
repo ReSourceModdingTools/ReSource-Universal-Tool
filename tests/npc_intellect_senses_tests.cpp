@@ -1,0 +1,410 @@
+// Tests of plugins/npc_intellect/senses: how long noticing takes, what a noise tells, which of the game's silent
+// reports are held back, and what script reads and sets of it.
+#include "../plugins/npc_intellect/data/settings_json.hpp"
+#include "../plugins/npc_intellect/kernel/kernel.hpp"
+#include "../plugins/npc_intellect/kernel/registry.hpp"
+#include "../plugins/npc_intellect/senses/perception_core.hpp"
+#include "../plugins/npc_intellect/senses/senses_board.hpp"
+#include "npc_intellect_tests.hpp"
+
+#include <cmath>
+#include <string>
+#include <string_view>
+#include <vector>
+
+using namespace npci;
+using npci_tests::check;
+
+namespace
+{
+constexpr Handle kSoldier = 1;
+constexpr Handle kMate = 2;
+constexpr Handle kOpponent = 100;
+
+std::string shipped_text()
+{
+    std::string text;
+    read_file(npci_tests::profile_folder() / "senses.json", text);
+    return text;
+}
+
+SensesSettings shipped()
+{
+    SensesSettings settings;
+    Problems problems;
+    read_senses_settings(shipped_text(), settings, problems);
+    return settings;
+}
+
+WriteReasons reasons()
+{
+    WriteReasons result;
+    result.seen = 0;
+    result.heard = 1;
+    result.hurt = {2, 3};
+    result.told = 4;
+    result.given = 7;
+    return result;
+}
+
+void advance(Kernel& kernel, SensesBoard& board, double now)
+{
+    kernel.begin_tick(now, -1, -1);
+    board.tick(kernel, now);
+    kernel.deliver(now);
+}
+
+void settings_tests()
+{
+    SensesSettings settings;
+    Problems problems;
+    check(read_senses_settings(shipped_text(), settings, problems) && problems.empty(),
+          "senses: the shipped senses.json loads with 0 problems");
+    check(!settings.noises.empty() && settings.notice.least > 0, "senses: the shipped file names noises");
+    problems.clear();
+    settings.notice.identify = 9;
+    check(!read_senses_settings("[", settings, problems) && !problems.empty() && settings.notice.identify == 9,
+          "senses: a broken file is refused and changes nothing");
+}
+
+void notice_tests()
+{
+    const SensesSettings settings = shipped();
+    Look best;
+    best.distance = 0;
+    best.angle = 0;
+    best.vigilance = Vigilance::combat;
+    best.speed = settings.notice.fast_speed;
+    best.known = true;
+    best.person = -1;
+    check(notice_time(settings.notice, best) >= settings.notice.least && settings.notice.least > 0,
+          "senses: the notice time is never 0");
+    Look worse = best;
+    worse.distance = static_cast<float>(settings.notice.far_distance);
+    worse.light = 0;
+    worse.vigilance = Vigilance::idle;
+    check(notice_time(settings.notice, worse) > notice_time(settings.notice, best),
+          "senses: far, dark and idle take longer");
+    Look hidden = best;
+    hidden.exposed = 0;
+    check(!can_notice(settings, hidden), "senses: somebody nobody can see a part of is never noticed");
+    hidden = best;
+    hidden.concealed = true;
+    hidden.distance = static_cast<float>(settings.zones.conceal_notice) + 1;
+    check(!can_notice(settings, hidden), "senses: a concealed person is not noticed from afar");
+
+    SensesBoard board;
+    const Vec3 from;
+    const Vec3 to{300, 0, 0};
+    check(board.look(kSoldier, kOpponent, best, from, to, true, 10) &&
+              !board.look(kSoldier, kOpponent, best, from, to, false, 10),
+          "senses: without settings the game's own delay decides");
+    board.configure(settings);
+    double noticed = -1;
+    for (int step = 0; step < 100 && noticed < 0; ++step)
+        if (board.look(kSoldier, kOpponent, best, from, to, true, 10 + step * 0.05))
+            noticed = step * 0.05;
+    check(noticed + 0.001 >= settings.notice.least, "senses: noticing takes at least the least time");
+    check(board.sees(kSoldier, kOpponent, 10 + noticed) && !board.sees(kMate, kOpponent, 10 + noticed),
+          "senses: only the one who looked sees");
+    check(!board.sees(kSoldier, kOpponent, 11 + noticed + settings.notice.forget_after),
+          "senses: a look that ended is no sight");
+    check(!board.look(kSoldier, kOpponent, best, from, to, true, 20 + noticed),
+          "senses: after a pause noticing starts over");
+
+    bool early = false;
+    for (int step = 0; step < 100; ++step)
+        early = early || board.look(kMate, kOpponent, best, from, to, false, 10 + step * 0.05);
+    check(!early, "senses: nobody notices before the game's own delay is over");
+}
+
+void gate_tests()
+{
+    const SensesSettings settings = shipped();
+    Kernel kernel;
+    SensesBoard board;
+    board.configure(settings);
+    advance(kernel, board, 10);
+    check(board.percepts().empty() && board.seen_now(kSoldier, 10).empty(),
+          "senses: nothing is perceived without a perception");
+
+    MemoryWrite write;
+    write.reason = 4;
+    write.has_reporter = true;
+    write.talks = true;
+    Percept word;
+    word.observer = kSoldier;
+    word.target = kOpponent;
+    word.speaker = kMate;
+    word.position = {500, 0, 0};
+    word.time = 10;
+    check(board.written(reasons(), write, word, {}).answer == WriteAnswer::pass && !board.gated(),
+          "senses: nothing is held back while nobody delivers it by voice");
+    board.set_delivery(true);
+    advance(kernel, board, 10.1);
+    check(board.gated() && board.written(reasons(), write, word, {}).answer == WriteAnswer::hold && board.held() == 1,
+          "senses: a silent report of a teammate is held back");
+    advance(kernel, board, 10.2);
+    check(board.percepts().empty(), "senses: what was held back is not perceived");
+    MemoryWrite own = write;
+    own.own_report = true;
+    check(board.written(reasons(), own, word, {}).answer == WriteAnswer::pass,
+          "senses: what a voice said reaches the game's memory");
+    advance(kernel, board, 10.3);
+    check(board.percepts().empty(), "senses: the plugin's own report is no new perception");
+    MemoryWrite silent = write;
+    silent.talks = false;
+    check(board.written(reasons(), silent, word, {}).answer ==
+              (settings.sharing.needs_weapon ? WriteAnswer::pass : WriteAnswer::hold),
+          "senses: those who do not talk keep the game's sharing");
+
+    board.set_gate(kSoldier, false);
+    check(!board.gate(kSoldier) && board.gate(kMate) &&
+              board.written(reasons(), write, word, {}).answer == WriteAnswer::pass,
+          "senses: 1 soldier's gate can be opened");
+    board.set_gate(kSoldier, {});
+    check(board.gate(kSoldier), "senses: a gate that is given back follows the settings");
+
+    MemoryWrite seen = write;
+    seen.reason = 0;
+    seen.has_reporter = false;
+    Percept sight = word;
+    sight.speaker = kNoHandle;
+    sight.time = 11;
+    advance(kernel, board, 10.9);
+    board.written(reasons(), seen, sight, {});
+    advance(kernel, board, 11);
+    check(board.percepts().size() == 1 && board.percepts()[0].sense == Sense::sight &&
+              board.sees(kSoldier, kOpponent, 11),
+          "senses: a sighting is perceived in the next tick");
+    advance(kernel, board, 11.1);
+    check(board.percepts().empty(), "senses: percepts last 1 tick");
+}
+
+void hearing_tests()
+{
+    const SensesSettings settings = shipped();
+    Kernel kernel;
+    std::vector<Event> events;
+    kernel.listen([&](const Event& event) { events.push_back(event); });
+    SensesBoard board;
+    board.configure(settings);
+    board.set_delivery(true);
+    advance(kernel, board, 10);
+
+    MemoryWrite heard;
+    heard.reason = 1;
+    heard.talks = true;
+    Percept steps;
+    steps.observer = kSoldier;
+    steps.target = kOpponent;
+    steps.position = {1000, 0, 0};
+    steps.time = 10;
+    const SensesBoard::Answer answer = board.written(reasons(), heard, steps, {});
+    check(answer.answer == (settings.sharing.blur_heard ? WriteAnswer::blur : WriteAnswer::pass),
+          "senses: the game gets the place as it is heard");
+    advance(kernel, board, 10 + settings.hearing.react * 0.5);
+    check(board.percepts().empty(), "senses: a noise is not understood at once");
+    advance(kernel, board, 10.01 + settings.hearing.react);
+    check(board.percepts().size() == 1 && board.percepts()[0].sense == Sense::hearing &&
+              static_cast<double>(board.percepts()[0].error_radius) >= settings.hearing.least_error,
+          "senses: a heard place carries an error");
+
+    const HeardPlace exact = heard_place(settings.hearing, {}, {1000, 0, 0}, 0, 0);
+    const HeardPlace off = heard_place(settings.hearing, {}, {1000, 0, 0}, 1, 1);
+    const HeardPlace farther = heard_place(settings.hearing, {}, {3000, 0, 0}, 0, 0);
+    check(distance(exact.position, off.position) > 0 && farther.error_radius > exact.error_radius,
+          "senses: the error of a heard place grows with the distance");
+
+    NoiseRow row;
+    row.stimulus = "gunfire";
+    row.places = false;
+    events.clear();
+    check(board.noise(kSoldier, {}, kOpponent, {800, 0, 0}, row, 20) &&
+              !board.noise(kSoldier, {}, kOpponent, {800, 0, 0}, row, 20.1),
+          "senses: the same noise again is no new sign");
+    advance(kernel, board, 20.01);
+    const std::size_t before = events.size();
+    advance(kernel, board, 20.01 + settings.hearing.react);
+    check(before == 0 && events.size() == 1 && events[0].kind == "perception.noise" &&
+              events[0].text("stimulus") == "gunfire" && events[0].subject == kNoHandle,
+          "senses: a noise is told a moment later and does not say whose it was");
+}
+
+void sound_way_tests()
+{
+    const SensesSettings settings = shipped();
+    Kernel kernel;
+    std::vector<Event> events;
+    kernel.listen([&](const Event& event) { events.push_back(event); });
+    SensesBoard board;
+    board.configure(settings);
+    const Vec3 door{0, 700, 0};
+    bool direct = false;
+    board.set_sound([&](const Vec3&, const Vec3&, SensesBoard::SoundWay& out) {
+        out.length = 4000;
+        out.from = door;
+        out.direct = direct;
+        return true;
+    });
+    MemoryWrite write;
+    write.reason = 1;
+    Percept heard;
+    heard.observer = kSoldier;
+    heard.target = kOpponent;
+    heard.position = {800, 0, 0};
+    heard.time = 10;
+    board.written(reasons(), write, heard, {});
+    advance(kernel, board, 10.05);
+    advance(kernel, board, 10.05 + settings.hearing.react);
+    check(board.percepts().size() == 1 && board.percepts()[0].has_heard_from &&
+              distance(board.percepts()[0].heard_from, door) == 0 &&
+              std::abs(static_cast<double>(board.percepts()[0].error_radius) - 4000 * settings.hearing.error_share) < 1,
+          "senses: a sound around a corner comes from the opening and is as vague as its way is long");
+
+    NoiseRow row;
+    row.stimulus = "gunfire";
+    events.clear();
+    board.noise(kSoldier, {}, kOpponent, {800, 0, 0}, row, 20);
+    advance(kernel, board, 20.01 + settings.hearing.react);
+    check(events.size() == 1 && events[0].number("distance") == 4000 && events[0].number("from_y") == 700,
+          "senses: a noise tells how far its way was and where it came in");
+    direct = true;
+    events.clear();
+    board.noise(kSoldier, {}, kOpponent, {800, 0, 0}, row, 30);
+    advance(kernel, board, 30.01 + settings.hearing.react);
+    check(events.size() == 1 && events[0].number("from_y", -1) == -1,
+          "senses: a noise that comes straight names no opening");
+}
+
+void cloak_tests()
+{
+    const SensesSettings settings = shipped();
+    Look look;
+    look.angle = 0;
+    look.vigilance = Vigilance::combat;
+    const Vec3 to{static_cast<float>(settings.zones.conceal_notice) * 3, 0, 0};
+    const auto noticed = [&](bool hidden) {
+        SensesBoard board;
+        board.configure(settings);
+        if (hidden)
+            board.set_cloaked({kOpponent});
+        bool result = false;
+        for (int step = 0; step < 200; ++step)
+            result = board.look(kSoldier, kOpponent, look, {}, to, true, 10 + step * 0.05) || result;
+        return result && board.looked_for().contains(kOpponent);
+    };
+    check(noticed(false) && !noticed(true), "senses: a cloaked opponent is not noticed from further off");
+}
+
+void zone_tests()
+{
+    const SensesSettings settings = shipped();
+    ZoneTraits fire;
+    fire.radius = 200;
+    fire.harms = true;
+    const ZoneAnswer leave = answer_zone(settings.zones, fire, nullptr);
+    check(leave.leave && leave.keep_out > fire.radius && leave.watch.empty(), "senses: a harmful zone is left");
+    ZoneTraits smoke;
+    smoke.blocks_sight = true;
+    const Vec3 last{50, 0, 0};
+    const ZoneAnswer hold = answer_zone(settings.zones, smoke, &last);
+    check(hold.hold_sector && !hold.leave && hold.watch.size() == 1 && distance(hold.watch[0], last) == 0,
+          "senses: behind smoke the last perceived place is watched");
+    ZoneTraits jump;
+    jump.displaces = true;
+    check(!answer_zone(settings.zones, jump, nullptr).search_near &&
+              answer_zone(settings.zones, jump, &last).search_near,
+          "senses: somebody never perceived is not searched for");
+}
+
+void script_tests()
+{
+    Kernel kernel;
+    Registry registry;
+    SensesBoard board;
+    board.configure(shipped());
+    kernel.begin_tick(10, -1, -1);
+    Problems problems;
+    register_senses(registry, board, kernel, &problems);
+    check(problems.empty(), "senses: the registry takes every entry");
+
+    std::string error;
+    Value out;
+    const auto same = [&](const char* name, std::uint64_t who, const Value& value) {
+        error.clear();
+        const std::string title = std::string("senses: script sets and reads back ") + name;
+        check(registry.set(name, who, value, error) && registry.get(name, who, out, error) && out == value,
+              title.c_str());
+    };
+    const auto refused = [&](const char* name, std::uint64_t who, const Value& value) {
+        error.clear();
+        const std::string title = std::string("senses: script gets a reason for a refused ") + name;
+        check(!registry.set(name, who, value, error) && !error.empty(), title.c_str());
+    };
+    const auto works = [&](const char* name, const Value& args) {
+        error.clear();
+        const std::string title = std::string("senses: script calls ") + name;
+        check(registry.call(name, args, out, error), title.c_str());
+    };
+
+    same("senses.pressure", kSoldier, Value::num(0.5));
+    refused("senses.pressure", kSoldier, Value::num(2));
+    check(registry.set("senses.pressure", kSoldier, Value(), error) && board.pressure(kSoldier) == 0,
+          "senses: null gives the pressure back");
+    same("senses.slowness", kSoldier, Value::num(-0.5));
+    refused("senses.slowness", kSoldier, Value::num(-2));
+    same("senses.share_gate", kSoldier, Value::flag(false));
+    refused("senses.share_gate", kSoldier, Value::num(1));
+    same("senses.share_gate_all", 0, Value::flag(false));
+    refused("senses.share_gate_all", 0, Value::str("open"));
+    same("senses.held_reports", 0, Value::num(3));
+    refused("senses.held_reports", 0, Value::num(-1));
+    Value rows = Value::array();
+    rows.add(Value::object().set("who", Value::ent(kOpponent)).set("progress", Value::num(0.5)));
+    check(registry.set("senses.notice", kSoldier, rows, error) && registry.get("senses.notice", kSoldier, out, error) &&
+              out.list.size() == 1 && out.list[0].entity_or("who", kNoHandle) == kOpponent,
+          "senses: script sets and reads back senses.notice");
+    Value bad = Value::array();
+    bad.add(Value::object().set("who", Value::ent(kOpponent)).set("progress", Value::num(3)));
+    refused("senses.notice", kSoldier, bad);
+    refused("senses.visible", kSoldier, Value::array());
+    refused("senses.percepts", 0, Value::array());
+    check(registry.get("senses.visible", kSoldier, out, error) && registry.get("senses.percepts", 0, out, error),
+          "senses: script reads what is read-only");
+
+    const auto pair = [] {
+        return Value::object().set("soldier", Value::ent(kSoldier)).set("who", Value::ent(kOpponent));
+    };
+    works("senses.sees", pair());
+    check(!out.boolean, "senses: script does not see what the soldier does not");
+    works("senses.set_look", pair().set("exposed", Value::num(0.25)));
+    works("senses.look", pair());
+    check(out.number_or("exposed", 0) == 0.25, "senses: script reads the look it set");
+    check(!registry.call("senses.set_look", pair().set("light", Value::num(4)), out, error) && !error.empty(),
+          "senses: a look outside 0 to 1 is refused");
+    works("senses.notice_time", Value::object().set("distance", Value::num(500)));
+    check(out.number > 0, "senses: script is told a notice time above 0");
+    works("senses.answer_zone", Value::object()
+                                    .set("position", Value::vec({}))
+                                    .set("radius", Value::num(100))
+                                    .set("harms", Value::flag(true)));
+    works("senses.make_noise", Value::object()
+                                   .set("soldier", Value::ent(kSoldier))
+                                   .set("ear", Value::vec({}))
+                                   .set("position", Value::vec({400, 0, 0}))
+                                   .set("stimulus", Value::str("movement")));
+    check(out.boolean, "senses: a noise by script is heard");
+}
+
+const npci_tests::Suite suite("senses", [] {
+    settings_tests();
+    notice_tests();
+    gate_tests();
+    hearing_tests();
+    sound_way_tests();
+    cloak_tests();
+    zone_tests();
+    script_tests();
+});
+} // namespace

@@ -1,0 +1,691 @@
+// Tests of plugins/npc_intellect/script_bridge: values to a script VM and back, what each VM may do, callbacks, and
+// the jobs given to functions of the game's own scripts. The VM itself is a stand-in.
+#include "../plugins/npc_intellect/data/settings_json.hpp"
+#include "../plugins/npc_intellect/kernel/kernel.hpp"
+#include "../plugins/npc_intellect/kernel/registry.hpp"
+#include "../plugins/npc_intellect/script_bridge/bridge_settings.hpp"
+#include "../plugins/npc_intellect/script_bridge/dispatch_core.hpp"
+#include "../plugins/npc_intellect/script_bridge/script_bridge_api.hpp"
+#include "../plugins/npc_intellect/script_bridge/script_entries.hpp"
+#include "../plugins/npc_intellect/script_bridge/value_stack.hpp"
+#include "npc_intellect_tests.hpp"
+
+#include <cstddef>
+#include <cstdint>
+#include <functional>
+#include <memory>
+#include <set>
+#include <string>
+#include <string_view>
+#include <utility>
+#include <vector>
+
+using namespace npci;
+using npci_tests::check;
+
+namespace
+{
+constexpr Handle kSoldier = 0x10005; // entity number 5
+constexpr Handle kGone = 0x20006;
+constexpr std::uint32_t kNumberMask = 0xffff;
+
+BridgeSettings shipped(Problems& problems)
+{
+    std::string text_in;
+    read_file(npci_tests::profile_folder() / "script-bridge.json", text_in);
+    BridgeSettings settings;
+    read_bridge_settings(text_in, settings, problems);
+    return settings;
+}
+
+// What value_stack.hpp needs of a Squirrel VM.
+class FakeStack
+{
+  public:
+    struct Cell;
+    using Rows = std::vector<std::pair<Cell, Cell>>;
+    struct Cell
+    {
+        StackType type = StackType::none;
+        bool boolean = false;
+        std::int32_t integer = 0;
+        float number = 0;
+        std::string text;
+        Vec3 vector;
+        Handle entity = kNoHandle;
+        std::shared_ptr<Rows> rows;
+    };
+
+    int top() const
+    {
+        return static_cast<int>(cells_.size());
+    }
+    void set_top(int size)
+    {
+        cells_.resize(static_cast<std::size_t>(size));
+    }
+    StackType type(int at) const
+    {
+        return cell(at).type;
+    }
+    bool boolean(int at) const
+    {
+        return cell(at).boolean;
+    }
+    std::int32_t integer(int at) const
+    {
+        return cell(at).integer;
+    }
+    float number(int at) const
+    {
+        return cell(at).number;
+    }
+    std::string text(int at) const
+    {
+        return cell(at).text;
+    }
+    Vec3 vector(int at) const
+    {
+        return cell(at).vector;
+    }
+    bool entity(int at, Handle& out) const
+    {
+        out = cell(at).entity;
+        return out != kGone;
+    }
+    const void* identity(int at) const
+    {
+        return cell(at).rows.get();
+    }
+    void push_null()
+    {
+        push(StackType::none);
+    }
+    void push_bool(bool value)
+    {
+        push(StackType::boolean).boolean = value;
+    }
+    void push_integer(std::int32_t value)
+    {
+        push(StackType::integer).integer = value;
+    }
+    void push_number(float value)
+    {
+        push(StackType::number).number = value;
+    }
+    void push_text(const std::string& value)
+    {
+        push(StackType::text).text = value;
+    }
+    void push_vector(const Vec3& value)
+    {
+        push(StackType::vector).vector = value;
+    }
+    void push_entity(Handle value)
+    {
+        push(StackType::entity).entity = value;
+    }
+    void push_table()
+    {
+        push(StackType::table).rows = std::make_shared<Rows>();
+    }
+    void push_list()
+    {
+        push(StackType::list).rows = std::make_shared<Rows>();
+    }
+    void push_other()
+    {
+        push(StackType::other);
+    }
+    void push_copy(int at)
+    {
+        const Cell copy = cell(at);
+        cells_.push_back(copy);
+    }
+    bool next()
+    {
+        Cell& place = cells_.back();
+        const std::shared_ptr<Rows> rows = cells_[cells_.size() - 2].rows;
+        const std::size_t at = place.type == StackType::none ? 0 : static_cast<std::size_t>(place.integer);
+        if (at >= rows->size())
+            return false;
+        place.type = StackType::integer;
+        place.integer = static_cast<std::int32_t>(at + 1);
+        const std::pair<Cell, Cell> row = (*rows)[at];
+        cells_.push_back(row.first);
+        cells_.push_back(row.second);
+        return true;
+    }
+    void slot()
+    {
+        const Cell value = cells_.back(), key = cells_[cells_.size() - 2];
+        cells_.resize(cells_.size() - 2);
+        cells_.back().rows->emplace_back(key, value);
+    }
+    void append()
+    {
+        const Cell value = cells_.back();
+        cells_.pop_back();
+        Cell key;
+        key.type = StackType::integer;
+        key.integer = static_cast<std::int32_t>(cells_.back().rows->size());
+        cells_.back().rows->emplace_back(key, value);
+    }
+    Rows& rows(int at)
+    {
+        return *cell(at).rows;
+    }
+
+  private:
+    const Cell& cell(int at) const
+    {
+        return cells_[static_cast<std::size_t>(at - 1)];
+    }
+    Cell& push(StackType type_in)
+    {
+        cells_.emplace_back();
+        cells_.back().type = type_in;
+        return cells_.back();
+    }
+
+    std::vector<Cell> cells_;
+};
+
+void value_tests()
+{
+    Value inner = Value::array();
+    inner.add(Value::num(1)).add(Value::str("two")).add(Value());
+    Value value = Value::object();
+    value.set("flag", Value::flag(true)).set("whole", Value::num(16777217)).set("part", Value::num(0.5));
+    value.set("text", Value::str("words")).set("place", Value::vec({1, 2, 3})).set("who", Value::ent(kSoldier));
+    value.set("list", inner).set("empty", Value::object()).set("nothing", Value());
+
+    FakeStack stack;
+    push_value(stack, value, false, kNumberMask);
+    Value out;
+    std::string error;
+    check(stack.top() == 1 && read_value(stack, 1, out, error) && out == value,
+          "script_bridge: every kind of value comes back from script as it went");
+    check(stack.top() == 1, "script_bridge: reading leaves the stack as it was");
+
+    FakeStack numbers;
+    push_value(numbers, Value::ent(kSoldier), true, kNumberMask);
+    push_value(numbers, Value::ent(kNoHandle), true, kNumberMask);
+    check(numbers.integer(1) == 5 && numbers.integer(2) == -1,
+          "script_bridge: a VM without entities gets entity numbers");
+
+    FakeStack bad;
+    bad.push_other();
+    error.clear();
+    check(!read_value(bad, 1, out, error) && !error.empty(), "script_bridge: a function is no value");
+    bad.push_entity(kGone);
+    error.clear();
+    check(!read_value(bad, 2, out, error) && !error.empty(), "script_bridge: an entity that is gone is refused");
+    bad.push_table();
+    bad.push_text("self");
+    bad.push_copy(3);
+    bad.slot();
+    error.clear();
+    check(!read_value(bad, 3, out, error) && !error.empty() && bad.top() == 3,
+          "script_bridge: a table that holds itself is refused");
+    bad.rows(3).clear();
+}
+
+void pattern_tests()
+{
+    check(pattern_takes("*", "npc.state") && pattern_takes("", "npc.state") && pattern_takes("npc.", "npc.state") &&
+              pattern_takes("npc.state", "npc.state"),
+          "script_bridge: a pattern takes everything, a prefix or 1 name");
+    check(!pattern_takes("npc", "npc.state") && !pattern_takes("npc.state", "npc.states") &&
+              !any_takes({}, "npc.state"),
+          "script_bridge: a name is not a prefix, and no list allows nothing");
+}
+
+struct Bench
+{
+    Kernel kernel;
+    Registry registry;
+    Value setting = Value::num(3);
+    double level = 1;
+    double debug = 0;
+    Handle asked = kNoHandle;
+    std::vector<Event> heard;
+    Problems problems;
+    BridgeSettings settings = shipped(problems);
+    Dispatcher dispatcher{registry, kernel,
+                          SettingsAccess{[this](const std::string& file, std::string_view pointer, Value& out) {
+                                             out = setting;
+                                             return file == "a.json" && pointer == "/b";
+                                         },
+                                         [this](const std::string&, std::string_view, const Value& value,
+                                                std::string&) {
+                                             setting = value;
+                                             return true;
+                                         },
+                                         [this] {
+                                             Value values = Value::object();
+                                             values.set("/b", setting);
+                                             Value out = Value::object();
+                                             out.set("a.json", std::move(values));
+                                             return out;
+                                         }},
+                          [](double number) { return number == 5 ? kSoldier : kNoHandle; }};
+
+    Bench()
+    {
+        kernel.listen([this](const Event& event) { heard.push_back(event); });
+        std::string error;
+        add_number("test.level", Scope::global, level);
+        add_number("test.squad", Scope::squad, level);
+        add_number("test.soldier", Scope::soldier, level);
+        add_number("debug.level", Scope::global, debug);
+        RegistryEntry twice;
+        twice.name = "test.twice";
+        twice.about = "sets the level to double a number";
+        twice.command = true;
+        twice.params = {Param{"number", Value::Kind::number, false, ""}};
+        twice.result = Value::Kind::number;
+        twice.call = [this](const Value& args, Value& out, std::string&) {
+            level = 2 * args.number_or("number", 0);
+            out = Value::num(level);
+            return true;
+        };
+        registry.add("test", std::move(twice), error);
+        RegistryEntry who;
+        who.name = "debug.who";
+        who.about = "remembers whom it was asked about";
+        who.params = {Param{"who", Value::Kind::entity, false, ""}};
+        who.call = [this](const Value& args, Value&, std::string&) {
+            asked = args.entity_or("who", kNoHandle);
+            return true;
+        };
+        registry.add("test", std::move(who), error);
+        registry.describe_event("test", {"test.happened", "a test", {}});
+    }
+    Bench(const Bench&) = delete;
+    Bench& operator=(const Bench&) = delete;
+
+    void add_number(const char* name, Scope scope, double& held)
+    {
+        Property property;
+        property.name = name;
+        property.about = "a number";
+        property.scope = scope;
+        property.kind = Value::Kind::number;
+        property.get = [&held](std::uint64_t, Value& out, std::string&) {
+            out = Value::num(held);
+            return true;
+        };
+        property.set = [&held](std::uint64_t, const Value& in, std::string&) {
+            held = in.number;
+            return true;
+        };
+        std::string error;
+        registry.add("test", std::move(property), error);
+    }
+    bool run(const char* vm, Operation operation, const std::vector<Value>& args, Value& out, std::string& error)
+    {
+        error.clear();
+        return dispatcher.run(operation, settings.vms.find(vm)->second, args, out, error);
+    }
+};
+
+void settings_tests()
+{
+    Problems problems;
+    const BridgeSettings settings = shipped(problems);
+    check(problems.empty() && settings.enabled && settings.vms.size() == 3 && !settings.tasks.empty(),
+          "script_bridge: the shipped script-bridge.json loads without a problem");
+    BridgeSettings bad;
+    check(!read_bridge_settings("[]", bad, problems) && !problems.empty(),
+          "script_bridge: a file of another shape is refused");
+    std::set<std::string> names;
+    for (const OperationDoc& row : operations())
+        names.insert(row.name);
+    check(names.size() == operations().size() && names.size() == 11,
+          "script_bridge: every native has a name of its own");
+}
+
+void dispatch_tests()
+{
+    Bench bench;
+    Value out;
+    std::string error;
+    check(bench.run("server", Operation::set, {Value::str("test.level"), Value(), Value::num(4)}, out, error) &&
+              bench.run("server", Operation::get, {Value::str("test.level"), Value()}, out, error) &&
+              out == Value::num(4),
+          "script_bridge: a property any module registers is set and read by script");
+    Value args = Value::object();
+    args.set("number", Value::num(6));
+    check(bench.run("server", Operation::call, {Value::str("test.twice"), args}, out, error) && out == Value::num(12) &&
+              bench.level == 12,
+          "script_bridge: a command any module registers is called by script");
+
+    const auto refused = [&](const char* what, const char* vm, Operation operation, const std::vector<Value>& given) {
+        const std::string title = std::string("script_bridge: script gets a reason for ") + what;
+        check(!bench.run(vm, operation, given, out, error) && !error.empty(), title.c_str());
+    };
+    refused("an unknown property", "server", Operation::get, {Value::str("test.none"), Value()});
+    refused("a name that is no string", "server", Operation::get, {Value::num(1), Value()});
+    refused("a command read as a property", "server", Operation::get, {Value::str("test.twice"), Value()});
+    refused("a global property with an owner", "server", Operation::get, {Value::str("test.level"), Value::num(1)});
+    refused("a soldier's property without him", "server", Operation::get, {Value::str("test.soldier"), Value()});
+    refused("a squad's property without its id", "server", Operation::get, {Value::str("test.squad"), Value()});
+    refused("a value of the wrong kind", "server", Operation::set,
+            {Value::str("test.level"), Value(), Value::str("much")});
+    refused("a missing parameter", "server", Operation::call, {Value::str("test.twice"), Value()});
+    refused("an unknown setting", "server", Operation::get_setting, {Value::str("a.json"), Value::str("/none")});
+    refused("an unknown scope", "server", Operation::snapshot, {Value::str("team"), Value()});
+    refused("an event without a kind", "server", Operation::publish, {Value::object()});
+    refused("a write the client may not do", "client", Operation::set,
+            {Value::str("test.level"), Value(), Value::num(1)});
+    refused("a command the client may not call", "client", Operation::call, {Value::str("test.twice"), args});
+    Value event = Value::object();
+    event.set("kind", Value::str("test.happened"));
+    refused("an event the client may not publish", "client", Operation::publish, {event});
+
+    check(bench.run("server", Operation::get, {Value::str("test.soldier"), Value::ent(kSoldier)}, out, error) &&
+              bench.run("server", Operation::get, {Value::str("test.squad"), Value::num(2)}, out, error),
+          "script_bridge: properties of a soldier and of a squad are read");
+    check(bench.run("client", Operation::get, {Value::str("test.level"), Value()}, out, error),
+          "script_bridge: the client reads what the server has");
+    check(bench.run("server", Operation::snapshot, {Value::str("global"), Value()}, out, error) &&
+              out.table.size() == 2 && out.get("test.level"),
+          "script_bridge: a snapshot holds every property of its scope");
+    check(bench.run("server", Operation::describe, {}, out, error) && out.get("properties")->list.size() == 4 &&
+              out.get("commands")->list.size() == 1 && out.get("events")->list.size() == 1,
+          "script_bridge: script finds everything there is");
+    check(bench.run("client", Operation::describe, {}, out, error) && out.get("commands")->list.empty(),
+          "script_bridge: a VM is shown only what it may use");
+
+    check(bench.run("server", Operation::set_setting, {Value::str("a.json"), Value::str("/b"), Value::num(9)}, out,
+                    error) &&
+              bench.run("server", Operation::get_setting, {Value::str("a.json"), Value::str("/b")}, out, error) &&
+              out == Value::num(9) && bench.run("ui", Operation::settings, {}, out, error) && out.get("a.json"),
+          "script_bridge: script reads and changes settings");
+    check(bench.run("server", Operation::publish, {event}, out, error), "script_bridge: script publishes an event");
+    bench.kernel.begin_tick(1, -1, -1);
+    bench.kernel.deliver(1);
+    check(bench.heard.size() == 1 && bench.heard.front().kind == "test.happened",
+          "script_bridge: the event reaches the modules");
+
+    check(bench.run("ui", Operation::set, {Value::str("debug.level"), Value(), Value::num(2)}, out, error) &&
+              bench.debug == 0 && bench.dispatcher.waiting() == 1,
+          "script_bridge: what another VM changes waits for the server");
+    std::vector<std::string> problems;
+    bench.dispatcher.run_waiting(problems);
+    check(problems.empty() && bench.debug == 2 && bench.dispatcher.waiting() == 0,
+          "script_bridge: the server tick makes the change");
+    Value asked = Value::object();
+    asked.set("who", Value::num(5));
+    check(bench.run("ui", Operation::call, {Value::str("debug.who"), asked}, out, error) && bench.asked == kSoldier &&
+              bench.run("ui", Operation::get, {Value::str("test.soldier"), Value::num(5)}, out, error),
+          "script_bridge: the UI names a soldier by his entity number");
+    refused("an entity number nobody has", "ui", Operation::get, {Value::str("test.soldier"), Value::num(6)});
+}
+
+void callback_tests()
+{
+    Bench bench;
+    Callbacks callbacks(bench.kernel);
+    const VmRights& server = bench.settings.vms.find("server")->second;
+    const VmRights& ui = bench.settings.vms.find("ui")->second;
+    int first = 0, second = 0;
+    std::string error;
+    check(!bench.kernel.wanted("npc.decision"), "script_bridge: nobody wants an event before a callback does");
+    const int one = callbacks.add("server", server, "npc.decision", &first, error);
+    const int two = callbacks.add("server", server, "npc.", &second, error);
+    check(one != 0 && two != 0 && one != two && bench.kernel.wanted("npc.decision"),
+          "script_bridge: a callback makes its event wanted");
+    check(callbacks.matching("server", server, "npc.decision").size() == 2 &&
+              callbacks.matching("server", server, "npc.removed").size() == 1 &&
+              callbacks.matching("client", server, "npc.decision").empty(),
+          "script_bridge: an event reaches the callbacks of its kind and its VM");
+    check(!callbacks.remove("client", one) && callbacks.remove("server", one) == &first && !callbacks.has(one) &&
+              !callbacks.remove("server", one),
+          "script_bridge: a callback ends once, by its own VM");
+    callbacks.drop("server");
+    check(callbacks.rows().empty() && !bench.kernel.wanted("npc.decision"),
+          "script_bridge: nothing stays wanted when a VM is gone");
+
+    check(callbacks.add("ui", ui, "npc.decision", &first, error) == 0 && !error.empty(),
+          "script_bridge: a VM gets a reason for an event it may not hear");
+    callbacks.add("ui", ui, "*", &first, error);
+    Event event;
+    event.kind = "npc.decision";
+    callbacks.queue("ui", ui, event);
+    event.kind = "comm.voiced";
+    callbacks.queue("ui", ui, event);
+    check(callbacks.queued() == 1 && callbacks.take("ui").size() == 1 && callbacks.queued() == 0,
+          "script_bridge: another VM gets the allowed events at its own frame");
+    callbacks.drop("ui");
+}
+
+struct FakeBridge final : ScriptBridge
+{
+    bool running = true;
+    std::set<std::string> functions;
+    std::vector<ScriptValue> last;
+    std::string called;
+    ScriptStatus status = ScriptStatus::done;
+    const BridgeSettings* settings = nullptr;
+    ScriptKeys* keys = nullptr;
+
+    bool ready() const override
+    {
+        return running;
+    }
+    bool has_function(std::string_view name, std::string_view) override
+    {
+        return functions.count(std::string(name)) > 0;
+    }
+    ScriptStatus call(std::string_view name, std::string_view signature, const std::vector<ScriptValue>& args,
+                      ScriptValue* result) override
+    {
+        if (!has_function(name, signature))
+            return ScriptStatus::no_function;
+        called = std::string(name);
+        last = args;
+        if (result)
+            *result = ScriptValue::of(1);
+        return status;
+    }
+    bool can_run(std::string_view task) override
+    {
+        return usable_function(*this, *settings, task) != nullptr;
+    }
+    ScriptStatus run(std::string_view, const Event&, ScriptValue*, std::string*) override
+    {
+        return ScriptStatus::not_ready;
+    }
+    bool add_native(const NativeSpec&, std::function<void(ScriptCall&)>) override
+    {
+        return false;
+    }
+    bool key(Handle entity, std::string_view name, std::string& out) override
+    {
+        return keys && keys->get(entity, name, out);
+    }
+};
+
+void task_tests()
+{
+    Bench bench;
+    FakeBridge bridge;
+    bridge.settings = &bench.settings;
+    Event facts;
+    facts.kind = "test";
+    facts.at({1, 2, 3});
+    std::string used, error;
+    ScriptValue result;
+    check(run_task(bridge, bench.settings, bench.kernel, "deliver.pod", facts, &result, &used, error) ==
+                  ScriptStatus::no_function &&
+              !error.empty(),
+          "script_bridge: a task without a loaded function says so");
+    bench.kernel.begin_tick(1, -1, -1);
+    bench.kernel.deliver(1);
+    check(bench.heard.size() == 1 && bench.heard.front().kind == "script.wanted" &&
+              bench.heard.front().text("task") == "deliver.pod" && bench.heard.front().has_position,
+          "script_bridge: a script callback is asked to do it instead");
+
+    // Only the last choice of the row is there.
+    const std::vector<TaskFunction>& row = bench.settings.tasks.find("deliver.soldier")->second;
+    bridge.functions = {row.back().function};
+    error.clear();
+    check(run_task(bridge, bench.settings, bench.kernel, "deliver.soldier", facts, &result, &used, error) ==
+                  ScriptStatus::bad_argument &&
+              !error.empty() && bridge.called.empty(),
+          "script_bridge: a missing fact is named and nothing is called");
+    facts.set("team", 2.0).set("angles_x", 0.0).set("angles_y", 90.0).set("angles_z", 0.0);
+    error.clear();
+    check(run_task(bridge, bench.settings, bench.kernel, "deliver.soldier", facts, &result, &used, error) ==
+                  ScriptStatus::done &&
+              used == row.back().function && bridge.last.size() == row.back().arguments.size() &&
+              bridge.last.back().vector.y == 90,
+          "script_bridge: the first function the scripts have gets the facts");
+
+    // What the team module gives when a squad calls for help: who, for which side and where.
+    for (const char* const task : {"backup.reinforcements", "backup.mechanized"})
+    {
+        const std::string title = std::string("script_bridge: help can be brought by script: ") + task;
+        const auto known = bench.settings.tasks.find(task);
+        if (known == bench.settings.tasks.end() || known->second.empty())
+        {
+            check(false, title.c_str());
+            continue;
+        }
+        const TaskFunction& bring = known->second.front();
+        Event call;
+        call.kind = task;
+        call.source = 5;
+        call.squad = 7;
+        call.at({1, 2, 3}).set("team", 2.0);
+        bridge.functions = {bring.function};
+        error.clear();
+        check(bridge.can_run(task) &&
+                  run_task(bridge, bench.settings, bench.kernel, task, call, &result, &used, error) ==
+                      ScriptStatus::done &&
+                  used == bring.function && bridge.last.size() == bring.arguments.size() &&
+                  bridge.last.size() > 3 && bridge.last[0].entity == 5 &&
+                  bridge.last[1].number == 2 && bridge.last[2].vector.y == 2,
+              title.c_str());
+        call.source = kNoHandle;
+        check(run_task(bridge, bench.settings, bench.kernel, task, call, &result, &used, error) ==
+                      ScriptStatus::done &&
+                  bridge.last.size() == bring.arguments.size() && bridge.last[0].entity == kNoHandle,
+              (title + ", also when the caller is gone").c_str());
+    }
+    bridge.functions = {row.back().function};
+    bridge.running = false;
+    check(run_task(bridge, bench.settings, bench.kernel, "deliver.soldier", facts, &result, &used, error) ==
+              ScriptStatus::not_ready,
+          "script_bridge: without running scripts nothing is called");
+}
+
+void entry_tests()
+{
+    Bench bench;
+    Registry registry;
+    ScriptKeys keys;
+    Callbacks callbacks(bench.kernel);
+    FakeBridge bridge;
+    bridge.settings = &bench.settings;
+    bridge.keys = &keys;
+    bridge.functions = {"CreateDropPod"};
+    ScriptBridgeEntries parts;
+    parts.bridge = &bridge;
+    parts.settings = &bench.settings;
+    parts.kernel = &bench.kernel;
+    parts.keys = &keys;
+    parts.callbacks = &callbacks;
+    parts.dispatcher = &bench.dispatcher;
+    parts.vms = [] { return Value::object(); };
+    parts.natives = [] { return Value::array(); };
+    std::string error;
+    check(register_script_bridge(registry, parts, error) && error.empty(),
+          "script_bridge: the registry takes every entry");
+
+    std::set<std::string> used;
+    Value out;
+    const auto works = [&](const char* name, const Value& args) {
+        error.clear();
+        used.insert(name);
+        const std::string title = std::string("script_bridge: script calls ") + name;
+        check(registry.call(name, args, out, error), title.c_str());
+    };
+    const auto fails = [&](const char* name, const Value& args) {
+        error.clear();
+        const std::string title = std::string("script_bridge: script gets a reason when it cannot call ") + name;
+        check(!registry.call(name, args, out, error) && !error.empty(), title.c_str());
+    };
+
+    Value table = Value::object();
+    table.set("role", Value::str("guard"));
+    used.insert("script.keys");
+    check(registry.set("script.keys", kSoldier, table, error) && registry.get("script.keys", kSoldier, out, error) &&
+              out == table,
+          "script_bridge: script sets and reads back script.keys");
+    Value wrong = Value::object();
+    wrong.set("role", Value::num(1));
+    error.clear();
+    check(!registry.set("script.keys", kSoldier, wrong, error) && !error.empty(),
+          "script_bridge: script gets a reason for a refused script.keys");
+
+    Value key = Value::object();
+    key.set("entity", Value::ent(kSoldier)).set("name", Value::str("post"));
+    Value set_key = key;
+    set_key.set("value", Value::str("gate"));
+    works("script.set_key", set_key);
+    works("script.key", key);
+    check(out == Value::str("gate"), "script_bridge: a key a script gave is read back");
+    set_key.set("name", Value::str(""));
+    fails("script.set_key", set_key);
+
+    Value function = Value::object();
+    function.set("function", Value::str("CreateDropPod")).set("signature", Value::str("void functionref()"));
+    works("script.has_function", function);
+    check(out == Value::flag(true), "script_bridge: script asks whether a function is loaded");
+    works("script.call", function);
+    check(out == Value::num(1), "script_bridge: the result of a script function comes back");
+    function.set("function", Value::str("NoSuchFunction"));
+    fails("script.call", function);
+    Value task = Value::object();
+    task.set("task", Value::str("deliver.pod"));
+    works("script.can_run", task);
+    works("script.tasks", Value());
+    fails("script.run_task", task);
+    Value facts = Value::object();
+    facts.set("position", Value::vec({1, 2, 3}));
+    task.set("facts", facts);
+    works("script.run_task", task);
+
+    const Value all = registry.describe();
+    bool readable = true, reasons = true, covered = true;
+    for (const Value& row : all.get("properties")->list)
+    {
+        const std::string name(row.text_or("name", ""));
+        const Property& property = *registry.property(name);
+        const std::uint64_t who = property.scope == Scope::global ? 0 : kSoldier;
+        readable = readable && registry.get(name, who, out, error);
+        if (property.set)
+            covered = covered && used.count(name) > 0;
+        else
+            reasons = reasons && !property.read_only.empty();
+    }
+    for (const char* const part : {"queries", "commands"})
+        for (const Value& row : all.get(part)->list)
+            covered = covered && used.count(std::string(row.text_or("name", ""))) > 0;
+    check(readable && reasons, "script_bridge: script reads every property, and 1 that cannot be set says why");
+    check(covered, "script_bridge: these tests set or call everything there is");
+}
+
+const npci_tests::Suite suite("script_bridge", [] {
+    value_tests();
+    pattern_tests();
+    settings_tests();
+    dispatch_tests();
+    callback_tests();
+    task_tests();
+    entry_tests();
+});
+} // namespace

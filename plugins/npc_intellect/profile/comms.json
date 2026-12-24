@@ -1,0 +1,320 @@
+{
+  // How soldiers talk: what they say, who may say it, how fast it is acted on, and who can listen in.
+  "enabled": true,
+
+  // The list of recorded lines, made by RUT's voice-lines step from the user's own files. Without the file
+  // soldiers use hand signals and stay silent.
+  "catalog": "voice-catalog.json",
+
+  // The sound bank with those lines, made by RUT from the user's own files too. "manifest" is the list RUT wrote of
+  // it. The game's own sound project is never changed: where the game asks its sound library ("import") for that
+  // project it is given the one RUT made, which has the row of the bank. false: the game starts without the bank.
+  "voice_bank": {
+    "enabled": true,
+    "manifest": "voice-bank.json",
+    "import": {"module": "mileswin64.dll", "function": "MilesProjectLoad"}
+  },
+
+  // Machines pass everything on without a human voice.
+  "mechanical_speaks": false,
+
+  "timing": {
+    "heard_share": 1.0,      // the part of a line after which it is understood
+    "silent_seconds": 0.8,   // what a message takes that nobody can hear
+    "gesture_seconds": 1.0,
+    "gap": [0.3, 0.6],       // silence on a squad's net between 2 messages
+    "answer_gap": [0.15, 0.5],
+    "death_cuts": true       // whoever dies stops in the middle of the word, also in the radio of a player who taps
+  },
+
+  "world": {
+    "earshot": 1575,         // units, 40 m: closer players hear a soldier, the sound event does the fading
+    "sight": 3150,           // units, from here on nobody reads a hand signal
+    "sight_dot": 0.6,        // how far to the side of his view a player still notices it
+    "metres_per_unit": 0.0254,
+    "ahead_dot": 0.7,        // straighter than this is ahead, the same to the back is behind
+    "height": 100,           // units above or below the speaker before he says so
+    "moving_speed": 60,      // units per second
+    "fast_speed": 320,
+    "witness_distance": 3150, // who saw a player fall, units
+    "witness_seconds": 1     // how fresh his last look at the player must be
+  },
+
+  // True of every speaker. A fact the event or the game gives comes first. The lines' own claims are checked
+  // against it: 0 keeps lines away that speak of the militia.
+  "facts": {"militia": 0, "banter": 1},
+
+  "radio": {
+    "leaders_carry": true,   // each squad leader carries a radio
+    "suffix": "_radio",      // a sound event of this name is used for the radio copy when the game has it
+    "object_key": "comms_squad" // key of a comms object: the id of the squad it belongs to. Without it the nearest
+  },
+
+  // The game's own dialogue task (its number to a kind). It goes through the same bus, so nothing is said twice.
+  "engine_dialogue": {
+    "0": "casualty.down",
+    "2": "contact.new",
+    "3": "order.fall_back",
+    "4": "status.reloading",
+    "5": "acknowledge.moving",
+    "6": "acknowledge.moving",
+    "7": "order.spread_out",
+    "8": "acknowledge.cover",
+    "9": "contact.moved",
+    "10": "status.grenade_out",
+    "11": "order.keep_distance",
+    "12": "alert.combat"
+  },
+
+  // Kinds of messages. `like` takes everything from another one. A kind without a row uses the row of its first
+  // part: order.flank.left, then order.flank, then order. `facts` is what is true whenever somebody says it.
+  "types": {
+    "order": {"priority": 60, "expires": 4, "own_seconds": 2, "reaction": [0.25, 0.7], "salience": 0.8,
+              "obeyed": true, "gesture": "ACT_SIGNAL_ADVANCE"},
+    "order.take_cover": {"like": "order", "gesture": "ACT_SIGNAL_TAKECOVER"},
+    "order.spread_out": {"like": "order", "gesture": "ACT_SIGNAL_GROUP"},
+    "order.suppress": {"like": "order", "gesture": "ACT_SIGNAL_FORWARD", "instead": ["order.focus_fire"]},
+    "order.focus_fire": {"like": "order", "gesture": "ACT_SIGNAL_FORWARD"},
+    "order.hold": {"like": "order", "gesture": "ACT_SIGNAL_HALT", "instead": ["order.watch"]},
+    "order.watch": {"like": "order", "gesture": "ACT_SIGNAL_HALT"},
+    "order.guard": {"like": "order.hold"},
+    "order.overwatch": {"like": "order.watch"},
+    "order.cover": {"like": "order.suppress"},
+    "order.search": {"like": "order", "instead": ["order.watch"]},
+    "order.clear": {"like": "order.search", "instead": ["order.search", "order.watch"]},
+    "order.fall_back": {"like": "order", "priority": 75, "gesture": "ACT_SIGNAL_TAKECOVER"},
+    "order.withdraw": {"like": "order.fall_back", "instead": ["order.fall_back"]},
+    "order.retreat": {"like": "order.fall_back", "instead": ["order.fall_back"]},
+    "order.advance": {"like": "order", "instead": ["order.move"]},
+    "order.assault": {"like": "order", "instead": ["order.move", "order.focus_fire"]},
+    "order.flank": {"like": "order", "instead": ["order.move"]},
+    "order.regroup": {"like": "order", "gesture": "ACT_SIGNAL_GROUP", "instead": ["order.tighten_up", "order.move"]},
+    "order.cease_fire": {"like": "order", "gesture": "ACT_SIGNAL_HALT"},
+
+    "acknowledge": {"priority": 50, "expires": 2, "own_seconds": 3, "squad_seconds": 1.2, "reaction": [0, 0],
+                    "salience": 0.3, "gesture": "ACT_SIGNAL_ACKNOWLEDGE"},
+    "acknowledge.moving": {"like": "acknowledge", "instead": ["acknowledge.plain"], "facts": {"will_move": 1}},
+    "acknowledge.cover": {"like": "acknowledge", "instead": ["acknowledge.plain"],
+                          "facts": {"will_move": 1, "will_take_cover": 1}},
+    // No recorded line refuses an order. He shows it, and somebody who is broken shows nothing.
+    "cannot_comply": {"like": "acknowledge", "priority": 55, "gesture": "ACT_SIGNAL_HALT"},
+    "cannot_comply.broken": {"like": "cannot_comply", "gesture": ""},
+    "cannot_comply.pinned": {"like": "cannot_comply", "gesture": "ACT_SIGNAL_TAKECOVER"},
+
+    "contact": {"priority": 40, "expires": 3, "own_seconds": 6, "squad_seconds": 4, "all_seconds": 1.5,
+                "reaction": [0.2, 0.6], "salience": 0.5},
+    "contact.new": {"like": "contact", "priority": 70, "squad_seconds": 20, "gesture": "ACT_SIGNAL_FORWARD"},
+    "contact.reacquired": {"like": "contact", "priority": 55, "squad_seconds": 15, "instead": ["contact.new"]},
+    "contact.moved": {"like": "contact", "squad_seconds": 15, "instead": ["contact.fast", "contact.behind",
+                      "contact.above", "contact.below", "contact.distance"]},
+    "contact.lost": {"like": "contact", "squad_seconds": 25, "facts": {"lost": 1}, "instead": ["contact.question"]},
+    "contact.fast": {"like": "contact", "squad_seconds": 30, "facts": {"target_fast": 1, "target_moving": 1}},
+    "contact.flanking": {"like": "contact", "priority": 72, "own_seconds": 35, "squad_seconds": 25,
+                         "facts": {"flanking": 1}},
+    "contact.behind": {"like": "contact", "priority": 74, "squad_seconds": 25, "facts": {"bearing": "behind"}},
+    "contact.above": {"like": "contact", "own_seconds": 30, "squad_seconds": 15, "facts": {"bearing_height": "above"}},
+    "contact.below": {"like": "contact", "own_seconds": 30, "squad_seconds": 15, "facts": {"bearing_height": "below"}},
+    "contact.distance": {"like": "contact", "squad_seconds": 25},
+    "contact.cloaked": {"like": "contact", "squad_seconds": 15, "facts": {"cloaked": 1}},
+    "contact.decoy": {"like": "contact", "squad_seconds": 20, "facts": {"decoy": 1}},
+    "contact.hurt": {"like": "contact", "squad_seconds": 12, "facts": {"target_hurt": 1}},
+    "contact.reloading": {"like": "contact", "squad_seconds": 12, "facts": {"target_reloading": 1}},
+    "contact.exposed": {"like": "contact", "squad_seconds": 20, "facts": {"target_exposed": 1}},
+    // What a player does that no recorded line names. The squad shows it, or says what follows from it.
+    "contact.deadly": {"like": "contact", "priority": 71, "squad_seconds": 20, "gesture": "ACT_SIGNAL_FORWARD",
+                       "instead": ["casualty.heavy", "order.focus_fire"]},
+    "contact.dealing_damage": {"like": "contact", "priority": 61, "squad_seconds": 15,
+                               "gesture": "ACT_SIGNAL_TAKECOVER",
+                               "instead": ["taking_fire.pinned", "order.take_cover"]},
+    "contact.weapon_switch": {"like": "contact", "squad_seconds": 15, "gesture": "ACT_SIGNAL_FORWARD",
+                              "instead": ["order.focus_fire"]},
+    "contact.phased": {"like": "contact", "priority": 56, "squad_seconds": 15, "facts": {"lost": 1},
+                       "gesture": "ACT_SIGNAL_HALT", "instead": ["contact.lost"]},
+    "contact.displaced": {"like": "contact", "priority": 56, "squad_seconds": 12, "facts": {"target_moving": 1},
+                          "gesture": "ACT_SIGNAL_FORWARD", "instead": ["contact.moved", "contact.fast"]},
+    "contact.in_cover": {"like": "contact", "squad_seconds": 25, "gesture": "ACT_SIGNAL_FORWARD",
+                         "instead": ["status.no_shot", "order.suppress"]},
+    "contact.peeking": {"like": "contact", "squad_seconds": 25, "gesture": "ACT_SIGNAL_FORWARD",
+                        "instead": ["order.focus_fire"]},
+    "contact.tough": {"like": "contact", "squad_seconds": 25, "gesture": "ACT_SIGNAL_FORWARD",
+                      "instead": ["order.focus_fire"]},
+    "contact.heavy_weapon": {"like": "contact", "priority": 67, "squad_seconds": 25,
+                             "gesture": "ACT_SIGNAL_TAKECOVER", "instead": ["order.take_cover"]},
+    "contact.weakened": {"like": "contact", "priority": 67, "squad_seconds": 12, "gesture": "ACT_SIGNAL_FORWARD",
+                         "instead": ["order.focus_fire"]},
+    "contact.titan": {"like": "contact", "priority": 71, "squad_seconds": 40, "gesture": "ACT_SIGNAL_TAKECOVER",
+                      "instead": ["contact.new", "order.take_cover"]},
+    "contact.question": {"like": "contact", "squad_seconds": 40, "answer": "contact.negative", "answer_chance": 0.6,
+                         "answer_voices": [1, 1]},
+    "contact.negative": {"like": "contact", "squad_seconds": 0, "all_seconds": 0, "own_seconds": 20},
+
+    "warning": {"priority": 95, "expires": 1.5, "own_seconds": 3, "squad_seconds": 2, "reaction": [0.15, 0.4],
+                "salience": 1, "cuts_in": true, "gesture": "ACT_SIGNAL_TAKECOVER"},
+    "warning.grenade": {"like": "warning", "facts": {"grenade": 1}, "answer": "warning.grenade_answer",
+                        "answer_chance": 0.7, "answer_voices": [1, 1]},
+    "warning.grenade_answer": {"like": "warning", "priority": 80, "cuts_in": false, "gesture": "",
+                               "facts": {"grenade": 1, "will_move": 1, "will_take_cover": 1}},
+    "warning.ability": {"like": "warning", "facts": {"grenade": 1}},
+    "warning.behind": {"like": "warning", "facts": {"bearing": "behind"}},
+    "warning.crossing your lane": {"like": "warning", "priority": 60, "cuts_in": false,
+                                   "gesture": "ACT_SIGNAL_HALT"},
+
+    "status": {"priority": 35, "expires": 3, "own_seconds": 10, "squad_seconds": 5, "reaction": [0.2, 0.6],
+               "salience": 0.4},
+    "status.reloading": {"like": "status", "salience": 0.2},
+    "status.grenade_out": {"like": "status", "priority": 85, "squad_seconds": 3, "cuts_in": true, "salience": 1,
+                           "facts": {"grenade": 1}},
+    "status.target_down": {"like": "status", "priority": 65, "squad_seconds": 2, "facts": {"killed": 1}},
+    "status.shield": {"like": "status", "own_seconds": 60, "squad_seconds": 30, "facts": {"own_shield": 1}},
+    "status.exposed": {"like": "status", "own_seconds": 25, "facts": {"in_open": 1}},
+    "status.sector_clear": {"like": "status", "instead": ["contact.negative"]},
+    "status.call": {"like": "status", "priority": 80, "expires": 6},
+    "status.moving": {"like": "status", "facts": {"will_move": 1}},
+    "status.fire_gap": {"like": "status", "priority": 58, "squad_seconds": 12, "gesture": "ACT_SIGNAL_FORWARD"},
+
+    "regroup": {"like": "status", "priority": 64, "expires": 5, "gesture": "ACT_SIGNAL_GROUP"},
+    "regroup.link_up_answer": {"like": "regroup", "gesture": "ACT_SIGNAL_ACKNOWLEDGE",
+                               "instead": ["acknowledge.plain"], "facts": {"will_move": 1, "will_follow": 1}},
+    "taking_fire": {"priority": 62, "expires": 2, "own_seconds": 12, "squad_seconds": 8, "reaction": [0.2, 0.6],
+                    "salience": 0.6, "gesture": "ACT_SIGNAL_TAKECOVER"},
+    "status.pinned": {"like": "taking_fire", "instead": ["taking_fire.pinned"]},
+
+    "casualty": {"priority": 78, "expires": 4, "own_seconds": 45, "squad_seconds": 5, "reaction": [0.3, 0.9],
+                 "salience": 0.7},
+    "casualty.leader_down": {"like": "casualty", "squad_seconds": 0, "instead": ["casualty.down"]},
+    "casualty.heavy": {"like": "casualty", "instead": ["casualty.down"]},
+    "casualty.last_survivor": {"like": "casualty", "own_seconds": 45, "squad_seconds": 15},
+
+    "backup": {"priority": 66, "expires": 5, "own_seconds": 15, "squad_seconds": 8, "reaction": [0.3, 0.9],
+               "salience": 0.7},
+    "backup.committed": {"like": "backup", "instead": ["acknowledge.plain"],
+                         "facts": {"will_move": 1, "will_follow": 1}},
+    // What the lines say of those who come has to be true of them. Else a sign to the squad.
+    "backup.arriving": {"like": "backup", "gesture": "ACT_SIGNAL_GROUP"},
+    "backup.arrived": {"like": "backup", "gesture": "ACT_SIGNAL_ADVANCE"},
+
+    "alert": {"priority": 30, "expires": 3, "own_seconds": 20, "squad_seconds": 12, "all_seconds": 2,
+              "reaction": [0.3, 0.9], "salience": 0.5},
+    "alert.suspicious": {"like": "alert", "facts": {"suspicious": 1}},
+    "alert.combat": {"like": "alert", "priority": 68, "facts": {"in_combat": 1}},
+    "alert.still_near": {"like": "alert", "squad_seconds": 40, "facts": {"lost": 1}},
+
+    "succession": {"priority": 82, "expires": 6, "reaction": [0.3, 0.9], "salience": 0.8,
+                   "gesture": "ACT_SIGNAL_GROUP"},
+    "morale": {"priority": 45, "expires": 3, "own_seconds": 20, "squad_seconds": 10, "reaction": [0.3, 0.9],
+               "salience": 0.4},
+    "morale.panic": {"like": "morale", "priority": 64, "instead": ["casualty.heavy"]},
+    "morale.withdrawing": {"like": "morale", "priority": 63, "facts": {"will_move": 1}},
+    "morale.rallied": {"like": "morale", "gesture": "ACT_SIGNAL_ACKNOWLEDGE", "instead": ["acknowledge.plain"]},
+    "morale.emboldened": {"like": "morale", "gesture": "ACT_SIGNAL_ADVANCE",
+                          "instead": ["order.move", "order.focus_fire"]},
+    "morale.rally_call": {"like": "morale", "priority": 62, "gesture": "ACT_SIGNAL_GROUP",
+                          "instead": ["order.tighten_up", "order.focus_fire"]}
+  },
+
+  // What happens in the other modules, and the message it leads to. The first row that fits is taken. A kind that
+  // ends in a dot takes everything that begins with it. Without `say` the message has the kind of the event.
+  // `speaker` is source (the leader when the event has none), source_only, subject, leader or witness.
+  // `about` source: the message is about the event's source, told by somebody else.
+  "listens": [
+    {"event": "alert.changed", "say": "alert.suspicious", "when": [{"fact": "level", "is": ["suspicious"]}]},
+    {"event": "alert.heard_shots", "say": "alert.suspicious", "facts": {"sense": "heard"}},
+    {"event": "alert.heard_explosion", "say": "alert.suspicious", "facts": {"sense": "heard"}},
+    {"event": "alert.found_a_body", "say": "alert.suspicious", "facts": {"sense": "seen"}},
+    {"event": "alert.missing_squadmate", "say": "alert.suspicious"},
+    {"event": "alert.combat"},
+    {"event": "alert.still_near"},
+    {"event": "contact."},
+    {"event": "player_action.reload", "say": "contact.reloading"},
+    {"event": "player_action.hurt", "say": "contact.hurt"},
+    {"event": "player_action.fast_movement", "say": "contact.fast"},
+    {"event": "player_action.slide", "say": "contact.fast"},
+    {"event": "player_action.kill", "say": "contact.deadly"},
+    {"event": "player_action.damage_dealt", "say": "contact.dealing_damage"},
+    {"event": "player_action.weapon_switch", "say": "contact.weapon_switch"},
+    {"event": "player_action.phase", "say": "contact.phased"},
+    {"event": "player_action.ability_displacement", "say": "contact.displaced"},
+    {"event": "player_action.cover_high", "say": "contact.in_cover"},
+    {"event": "player_action.cover_low", "say": "contact.in_cover"},
+    {"event": "player_action.peek_left", "say": "contact.peeking"},
+    {"event": "player_action.peek_right", "say": "contact.peeking"},
+    {"event": "player_action.absorbed_damage", "say": "contact.tough"},
+    {"event": "player_action.heavy_weapon", "say": "contact.heavy_weapon"},
+    {"event": "player_action.titan_size", "say": "contact.titan"},
+    {"event": "knowledge.shield_broken", "say": "contact.weakened"},
+    {"event": "knowledge.healing", "say": "contact.weakened"},
+    {"event": "player_action.cloak", "say": "contact.cloaked"},
+    {"event": "player_action.ability_area", "say": "warning.ability"},
+    {"event": "player_action.ability_smoke", "say": "warning.ability"},
+    {"event": "order."},
+    {"event": "acknowledge."},
+    {"event": "cannot_comply."},
+    {"event": "warning.ability area", "say": "warning.ability"},
+    {"event": "warning."},
+    {"event": "status."},
+    {"event": "casualty.last_survivor"},
+    {"event": "casualty.", "when": [{"fact": "losses", "min": 3}], "say": "casualty.heavy"},
+    {"event": "casualty."},
+    {"event": "taking_fire."},
+    {"event": "regroup.link_up_call"},
+    {"event": "regroup.link_up_answer"},
+    {"event": "regroup.merged"},
+    {"event": "backup.request"},
+    {"event": "backup.committed", "speaker": "source_only"},
+    {"event": "backup.arriving", "speaker": "leader", "about": "source"},
+    {"event": "backup.arrived", "speaker": "leader", "about": "source"},
+    {"event": "backup.no_answer"},
+    {"event": "backup.commitment_failed", "say": "backup.no_answer", "speaker": "leader"},
+    {"event": "succession."},
+    {"event": "squad.fire_gap", "say": "status.fire_gap"},
+    {"event": "morale.shaken"},
+    {"event": "morale.panic"},
+    {"event": "morale.withdrawing"},
+    {"event": "morale.rallied"},
+    {"event": "morale.emboldened"},
+    {"event": "morale.rally_call"}
+  ],
+
+  "legibility": {
+    "enabled": true,
+    "salience": 0.5,       // from here on a player should be able to read it
+    "soldier_seconds": 4,
+    "squad_seconds": 1.5,
+    "pause_seconds": 0.35, // he shows it before he acts, only when a player watches
+    "aware_shortens": 0.6, // the part of the pause left out for a player who is sure of him. Unaware: no signal
+    "stealth_silent": true
+  },
+
+  // Listening in. Without a tap a player hears only soldiers near him.
+  // `cuts` is when the radio stops working for the squad: never, running (as long as the tap runs, a jammer) or
+  // noticed (they find out and keep off it for cut_seconds). `cuts_who` is the carrier or the whole squad. Whoever
+  // is cut off shares what he knows, and hears an order, only within earshot.
+  "taps": {
+    "enabled": true,
+    "body_seconds": 120,   // how long the radio of a fallen carrier works
+    "kinds": {
+      "hack_radio": {"carrier": "alive", "who": "enemies", "by_use": true, "range": 96, "facing": 0.85,
+                     "seconds": 60, "needs_radio": true, "hears": ["order.", "contact.", "acknowledge.", "status.",
+                     "casualty.", "backup.", "succession.", "alert."], "copy_in_earshot": false,
+                     "notice_chance": 0.35, "notice_after": [8, 25], "notice_ends": true,
+                     "cuts": "noticed", "cuts_who": "carrier", "cut_seconds": 40},
+      "leech_spectre": {"carrier": "alive", "who": "anyone", "by_events": ["comms.machine_taken"], "range": 100000,
+                        "seconds": 0, "hears": ["order.", "contact.", "acknowledge.", "status.", "casualty.",
+                        "backup.", "succession.", "alert."], "copy_in_earshot": false,
+                        "notice_chance": 0.5, "notice_after": [15, 40], "notice_ends": true,
+                        "cuts": "running", "cuts_who": "carrier"},
+      "dead_radio": {"carrier": "dead", "who": "enemies", "by_use": true, "range": 96, "facing": 0.85,
+                     "seconds": 90, "hears": ["order.", "contact.", "acknowledge.", "status.", "casualty.",
+                     "backup.", "succession.", "alert."], "copy_in_earshot": false,
+                     "notice_chance": 0.25, "notice_after": [10, 30], "notice_ends": true,
+                     "cuts": "noticed", "cuts_who": "squad", "cut_seconds": 20},
+      "comms_object": {"carrier": "object", "who": "enemies", "by_events": ["script.tap"], "range": 160,
+                       "keep_range": 0, "seconds": 120, "hears": ["order.", "contact.", "acknowledge.", "status.",
+                       "casualty.", "backup.", "succession.", "alert."], "copy_in_earshot": false,
+                       "notice_chance": 0.2, "notice_after": [20, 60], "notice_ends": true,
+                       "cuts": "noticed", "cuts_who": "squad", "cut_seconds": 20},
+      "jam_radio": {"carrier": "object", "who": "enemies", "by_events": ["script.jam"], "range": 160,
+                    "seconds": 30, "hears": [], "cuts": "running", "cuts_who": "squad"}
+    }
+  }
+}

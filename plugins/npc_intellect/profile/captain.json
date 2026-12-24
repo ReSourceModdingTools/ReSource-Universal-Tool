@@ -1,0 +1,168 @@
+{
+ "format": "npc-intellect-captain-v1",
+ "about": "The TF|2 Shield Captain, every value read from the TF|2 scripts by a generator. File paths are under the TF|2 script folder.",
+ "values": {
+  "health": {
+   "value": 150,
+   "file": "sp/scripts/aisettings/npc_soldier_shield_captain.txt",
+   "key": "Health",
+   "block": "$sp"
+  },
+  "ai_settings": {
+   "value": "npc_soldier_shield_captain",
+   "file": "sp/scripts/aisettings/npc_soldier_shield_captain.txt",
+   "key": "the name of the file"
+  },
+  "health_multiplayer": {
+   "value": 350,
+   "file": "sp/scripts/aisettings/npc_soldier_shield_captain.txt",
+   "key": "Health",
+   "block": "$mp"
+  },
+  "aim_angular_speed": {
+   "value": 3,
+   "file": "sp/scripts/aisettings/npc_soldier_shield_captain.txt",
+   "key": "AimAngularSpeed"
+  },
+  "face_enemy_tolerance_angle": {
+   "value": 35,
+   "file": "sp/scripts/aisettings/npc_soldier_shield_captain.txt",
+   "key": "faceEnemyToleranceAngle"
+  },
+  "personal_shield": {
+   "value": 1,
+   "file": "sp/scripts/aisettings/npc_soldier_shield_captain.txt",
+   "key": "PersonalShield"
+  },
+  "is_generic_grunt": {
+   "value": 0,
+   "file": "sp/scripts/aisettings/npc_soldier_shield_captain.txt",
+   "key": "IsGenericGrunt"
+  },
+  "weapon": {
+   "value": "mp_weapon_lmg",
+   "file": "sp/scripts/aisettings/npc_soldier_shield_captain.txt",
+   "key": "DefaultWeapon"
+  },
+  "shield_health": {
+   "value": 620,
+   "file": "sp/scripts/vscripts/ai/_ai_personal_shield.gnut",
+   "key": "SHIELD_HEALTH"
+  },
+  "shield_damaged_share": {
+   "value": 0.5,
+   "file": "sp/scripts/vscripts/ai/_ai_personal_shield.gnut",
+   "key": "PERSONAL_SHIELD_HEALTH_FRAC_DAMAGED"
+  },
+  "weapon_ammo_clip_size": {
+   "value": 80,
+   "file": "sp/scripts/weapons/mp_weapon_lmg.txt",
+   "key": "ammo_clip_size"
+  },
+  "weapon_fire_rate": {
+   "value": 9,
+   "file": "sp/scripts/weapons/mp_weapon_lmg.txt",
+   "key": "fire_rate"
+  },
+  "weapon_reload_time": {
+   "value": 2.8,
+   "file": "sp/scripts/weapons/mp_weapon_lmg.txt",
+   "key": "reload_time"
+  },
+  "weapon_reloadempty_time": {
+   "value": 3.33,
+   "file": "sp/scripts/weapons/mp_weapon_lmg.txt",
+   "key": "reloadempty_time"
+  },
+  "weapon_npc_damage_near_value": {
+   "value": 12,
+   "file": "sp/scripts/weapons/mp_weapon_lmg.txt",
+   "key": "npc_damage_near_value",
+   "block": "SP_BASE"
+  },
+  "weapon_npc_damage_far_value": {
+   "value": 8,
+   "file": "sp/scripts/weapons/mp_weapon_lmg.txt",
+   "key": "npc_damage_far_value",
+   "block": "SP_BASE"
+  },
+  "weapon_npc_damage_near_value_titanarmor": {
+   "value": 20,
+   "file": "sp/scripts/weapons/mp_weapon_lmg.txt",
+   "key": "npc_damage_near_value_titanarmor",
+   "block": "SP_BASE"
+  },
+  "weapon_npc_damage_far_value_titanarmor": {
+   "value": 12,
+   "file": "sp/scripts/weapons/mp_weapon_lmg.txt",
+   "key": "npc_damage_far_value_titanarmor",
+   "block": "SP_BASE"
+  },
+  "weapon_npc_damage_near_distance": {
+   "value": 1000,
+   "file": "sp/scripts/weapons/mp_weapon_lmg.txt",
+   "key": "npc_damage_near_distance",
+   "block": "SP_BASE"
+  },
+  "weapon_npc_damage_far_distance": {
+   "value": 2000,
+   "file": "sp/scripts/weapons/mp_weapon_lmg.txt",
+   "key": "npc_damage_far_distance",
+   "block": "SP_BASE"
+  },
+  "weapon_npc_max_range": {
+   "value": 4000,
+   "file": "sp/scripts/weapons/mp_weapon_lmg.txt",
+   "key": "npc_max_range",
+   "block": "SP_BASE"
+  },
+  "weapon_npc_min_engage_range": {
+   "value": 0,
+   "file": "sp/scripts/weapons/mp_weapon_lmg.txt",
+   "key": "npc_min_engage_range",
+   "block": "SP_BASE"
+  },
+  "weapon_npc_max_engage_range": {
+   "value": 2500,
+   "file": "sp/scripts/weapons/mp_weapon_lmg.txt",
+   "key": "npc_max_engage_range",
+   "block": "SP_BASE"
+  },
+  "weapon_npc_min_engage_range_heavy_armor": {
+   "value": 500,
+   "file": "sp/scripts/weapons/mp_weapon_lmg.txt",
+   "key": "npc_min_engage_range_heavy_armor",
+   "block": "SP_BASE"
+  },
+  "weapon_npc_max_engage_range_heavy_armor": {
+   "value": 3000,
+   "file": "sp/scripts/weapons/mp_weapon_lmg.txt",
+   "key": "npc_max_engage_range_heavy_armor",
+   "block": "SP_BASE"
+  },
+  "weapon_npc_min_burst": {
+   "value": 5,
+   "file": "sp/scripts/weapons/mp_weapon_lmg.txt",
+   "key": "npc_min_burst",
+   "block": "SP_BASE"
+  },
+  "weapon_npc_max_burst": {
+   "value": 10,
+   "file": "sp/scripts/weapons/mp_weapon_lmg.txt",
+   "key": "npc_max_burst",
+   "block": "SP_BASE"
+  },
+  "weapon_npc_rest_time_between_bursts_min": {
+   "value": 1,
+   "file": "sp/scripts/weapons/mp_weapon_lmg.txt",
+   "key": "npc_rest_time_between_bursts_min",
+   "block": "SP_BASE"
+  },
+  "weapon_npc_rest_time_between_bursts_max": {
+   "value": 1.5,
+   "file": "sp/scripts/weapons/mp_weapon_lmg.txt",
+   "key": "npc_rest_time_between_bursts_max",
+   "block": "SP_BASE"
+  }
+ }
+}

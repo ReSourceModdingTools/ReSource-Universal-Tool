@@ -1,0 +1,104 @@
+{
+  "format": "resource-plugin-info-v1",
+  "label": "NPC Intellect",
+  "about": "Smarter Soldiers in 1 plugin. Squads with ranks under a Shield Captain take cover, advance, flank, throw grenades, lose morale and panic, and call out what they see. Scripts can read and set their state. It also gets NPCs out of stuck states and keeps them on patrol routes. Their voice lines are copied from your own Titanfall 2 install; without Titanfall 2 everything works but Soldiers stay silent. Use it on a listen server. Its settings are the JSON files in platform/npc_intellect.",
+  "binaries": "plugins/npc_intellect/bin",
+  "voices": "plugins/npc_intellect/profile/voice-rules.json",
+  "files": [
+    "ResourceNpcIntellect.dll"
+  ],
+  "data": [
+    {
+      "from": "plugins/npc_intellect/profile/bindings.json",
+      "to": "platform/npc_intellect/bindings.json"
+    },
+    {
+      "from": "plugins/npc_intellect/profile/hooks.json",
+      "to": "platform/npc_intellect/hooks.json"
+    },
+    {
+      "from": "plugins/npc_intellect/profile/watchdog.json",
+      "to": "platform/npc_intellect/watchdog.json"
+    },
+    {
+      "from": "plugins/npc_intellect/profile/patrol.json",
+      "to": "platform/npc_intellect/patrol.json"
+    },
+    {
+      "from": "plugins/npc_intellect/profile/kernel.json",
+      "to": "platform/npc_intellect/kernel.json"
+    },
+    {
+      "from": "plugins/npc_intellect/profile/debug.json",
+      "to": "platform/npc_intellect/debug.json"
+    },
+    {
+      "from": "plugins/npc_intellect/profile/senses.json",
+      "to": "platform/npc_intellect/senses.json"
+    },
+    {
+      "from": "plugins/npc_intellect/profile/knowledge.json",
+      "to": "platform/npc_intellect/knowledge.json"
+    },
+    {
+      "from": "plugins/npc_intellect/profile/alert.json",
+      "to": "platform/npc_intellect/alert.json"
+    },
+    {
+      "from": "plugins/npc_intellect/profile/member.json",
+      "to": "platform/npc_intellect/member.json"
+    },
+    {
+      "from": "plugins/npc_intellect/profile/actuation.json",
+      "to": "platform/npc_intellect/actuation.json"
+    },
+    {
+      "from": "plugins/npc_intellect/profile/fire.json",
+      "to": "platform/npc_intellect/fire.json"
+    },
+    {
+      "from": "plugins/npc_intellect/profile/captain.json",
+      "to": "platform/npc_intellect/captain.json"
+    },
+    {
+      "from": "plugins/npc_intellect/profile/patrol-animation.json",
+      "to": "platform/npc_intellect/patrol-animation.json"
+    },
+    {
+      "from": "plugins/npc_intellect/profile/comms.json",
+      "to": "platform/npc_intellect/comms.json"
+    },
+    {
+      "from": "plugins/npc_intellect/profile/voice-rules.json",
+      "to": "platform/npc_intellect/voice-rules.json"
+    },
+    {
+      "from": "plugins/npc_intellect/profile/script-bridge.json",
+      "to": "platform/npc_intellect/script-bridge.json"
+    },
+    {
+      "from": "plugins/npc_intellect/profile/world.json",
+      "to": "platform/npc_intellect/world.json"
+    },
+    {
+      "from": "plugins/npc_intellect/profile/npc-tactics.json",
+      "to": "platform/npc_intellect/npc-tactics.json"
+    },
+    {
+      "from": "plugins/npc_intellect/profile/team.json",
+      "to": "platform/npc_intellect/team.json"
+    },
+    {
+      "from": "plugins/npc_intellect/script/mod.vdf",
+      "to": "mods/ResourceNpcIntellect/mod.vdf"
+    },
+    {
+      "from": "plugins/npc_intellect/script/scripts/vscripts/scripts.rson",
+      "to": "mods/ResourceNpcIntellect/scripts/vscripts/scripts.rson"
+    },
+    {
+      "from": "plugins/npc_intellect/script/scripts/vscripts/sv_npc_intellect.gnut",
+      "to": "mods/ResourceNpcIntellect/scripts/vscripts/sv_npc_intellect.gnut"
+    }
+  ]
+}

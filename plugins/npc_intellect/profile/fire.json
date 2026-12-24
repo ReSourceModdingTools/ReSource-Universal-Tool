@@ -1,0 +1,71 @@
+{
+ "format": "npc-intellect-fire-v1",
+ "about": "Bursts are shares of the weapon's own magazine and rest times. All numbers are start values.",
+ "pause_ahead_s": 0.5,
+ "rates": {
+  "opening": {
+   "burst_share_min": 0.3,
+   "burst_share_max": 0.5,
+   "rest_scale_min": 0.5,
+   "rest_scale_max": 0.8,
+   "precision_bias": -0.1
+  },
+  "sustained": {
+   "burst_share_min": 0.15,
+   "burst_share_max": 0.3,
+   "rest_scale_min": 0.8,
+   "rest_scale_max": 1.2,
+   "precision_bias": -0.05
+  },
+  "aimed": {
+   "own_burst": true,
+   "rest_scale_min": 1.0,
+   "rest_scale_max": 1.4,
+   "precision_bias": 0.1
+  },
+  "hold": {
+   "holds": true
+  }
+ },
+ "lane": {
+  "look_ahead_s": 0.4,
+  "margin": 10,
+  "body_radius": 16,
+  "body_height": 72,
+  "beyond_target": 300
+ },
+ "lowering": {
+  "clear_s": 0.25,
+  "raise_s": 0.35
+ },
+ "aim": {
+  "about": "Times in seconds, angles in degrees. sway_ratio is the up and down wave against the sideways one. settle_left is the share of the turn left after settle_s. miss_near and miss_far count in target_radius beside the body. opening_miss lasts first_shots_s and unaware_miss lasts unseen_grace_s of npc-tactics.json.",
+  "reaction_min_s": 0.2,
+  "reaction_max_s": 0.4,
+  "reaction_stress": 0.5,
+  "settle_s": 0.35,
+  "settle_per_degree_s": 0.005,
+  "settle_stress": 0.6,
+  "damping": 0.7,
+  "lead_share": 0.75,
+  "sway_degrees": 0.25,
+  "sway_stress": 0.8,
+  "sway_period_s": 1.7,
+  "forget_s": 1.5,
+  "target_radius": 16,
+  "wait_chance": 0.35,
+  "wait_s": 0.8,
+  "sway_ratio": 0.618,
+  "settle_left": 0.02,
+  "spring_steps": 10,
+  "opening_miss": 0.5,
+  "unaware_miss": 1,
+  "miss_near": 2,
+  "miss_far": 4
+ },
+ "envelope": {
+  "sample_step": 50,
+  "keep_share": 0.85,
+  "settled_error": 0.3
+ }
+}

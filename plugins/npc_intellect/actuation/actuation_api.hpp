@@ -1,0 +1,212 @@
+// Service "actuation": the hands of the plugin. It moves an NPC on a leg, shapes and holds its fire, keeps friends
+// out of its line of fire, plays full-body clips and reads its body and weapon. It decides nothing about tactics.
+// Every call takes an entity handle and answers false, or a default, when the NPC is gone, is not managed or the
+// game build lacks what the call needs; the missing part is logged once at load.
+#pragma once
+
+#include <string_view>
+
+#include "../../../foundation/ai_spatial/trajectory.hpp"
+#include "../kernel/types.hpp"
+
+namespace npci
+{
+struct LegRequest
+{
+    Vec3 point;
+    float arrive_radius = 0; // 0: the NPC's own goal radius
+    // Within this distance of the point the NPC may stop for an enemy. 0: the NPC's own value.
+    float fight_radius = 0;
+    // True: the running schedule is dropped so the leg starts in this decision. False: it starts at the next choice.
+    bool urgent = false;
+};
+
+enum class LegState
+{
+    none,
+    waiting, // ordered, the NPC has not started to move
+    moving,
+    arrived,
+    failed
+};
+
+enum class Stance
+{
+    standing,
+    crouched
+};
+
+// What a full-body clip is wanted for. Which clip that is comes from the capability table of the NPC's own model.
+enum class ClipUse
+{
+    lowered, // weapon down, same stance and movement as now
+    salute,
+    guard_post,
+    relaxed_walk
+};
+
+struct BodyFacts
+{
+    Vec3 origin;
+    Vec3 eye;
+    Vec3 aim;            // direction the weapon points, zero when unknown
+    Vec3 velocity;
+    Stance stance = Stance::standing;
+    int team = 0;
+    int health = 0;
+    int max_health = 0;
+    int state = 0; // the game's NPC state, values are in the bindings under "state."
+    Handle enemy = kNoHandle;
+    bool alive = false;
+    bool moving = false;
+    bool traversing = false; // jumping or climbing: nothing interrupts it
+    bool scripted = false;   // a script animation owns the body
+};
+
+// The weapon's own data as the game parsed it, mods included.
+struct WeaponFacts
+{
+    int clip = 0;
+    int clip_size = 0;
+    int burst_min = 0;
+    int burst_max = 0;
+    double rest_min = 0; // seconds, below 0: the weapon sets none
+    double rest_max = 0;
+    double shots_per_second = 0;
+    double spread_low = 0;  // degrees at the lowest aiming precision
+    double spread_high = 0; // degrees at the highest
+    double damage_near = 0;
+    double damage_far = 0;
+    double near_distance = 0;
+    double far_distance = 0;
+    double range = 0;
+    double engage_min = 0;
+    double engage_max = 0;
+    double projectile_speed = 0; // above 1 for a projectile, 0 or 1 for an instant hit
+    bool suppresses = false;     // may fire at a place where it cannot see the enemy
+};
+
+struct LaneState
+{
+    bool blocked = false;    // a friend is in the line of fire now or will be within the look-ahead time
+    bool lowered = false;    // the weapon is held low for him
+    Handle friend_in_lane = kNoHandle;
+    double since = 0;
+};
+
+// The distances at which this weapon does relatively best against another one.
+struct RangeBand
+{
+    double low = 0;
+    double high = 0;
+    double best = 0;
+};
+
+// Where he shoots instead of at the middle of his enemy.
+struct AimPlace
+{
+    Vec3 point;
+    float radius = 0; // above 0: every shot goes to another place of this circle, for fire at a region
+    double until = 0; // game time, then his enemy counts again
+};
+
+// What the squad's difficulty, his morale and his enemy's awareness make of his fire.
+struct FireSkill
+{
+    double reaction_scale = 1;
+    double reaction_floor_s = 0;
+    double accuracy_scale = 1; // 2: half the aim error
+    double miss_add = 0;       // chance that a shot is turned into a near miss
+    double first_shots_s = 0;  // after his reaction, more near misses
+    double unseen_grace_s = 0; // the same for an enemy who does not know of him, from the first shot on
+    bool unaware = false;      // his enemy does not know of him
+    // The most aimed fire may take from 1 target, as a share of its full health, within the window. All soldiers
+    // count together. What is more becomes near misses. 0 in one of them: no limit.
+    double damage_share = 0;
+    double damage_window_s = 0;
+};
+
+// Expected effect of a weapon on somebody upright in the open.
+struct WeaponEffect
+{
+    double hit = 0;               // chance of 1 shot
+    double damage_per_second = 0; // misses, bursts and rests included
+};
+
+class Actuation
+{
+  public:
+    // Whether the NPC can be steered and shaped: it has the game's assault behavior and a weapon with NPC fire data.
+    virtual bool manages(Handle npc) const = 0;
+
+    // Movement. A new leg replaces the old one.
+    virtual bool move_to(Handle npc, const LegRequest& leg) = 0;
+    virtual bool stop_leg(Handle npc) = 0;
+    virtual LegState leg(Handle npc) const = 0;
+
+    // Decisions.
+    virtual bool reselect(Handle npc) = 0;
+    // The NPC's next choice becomes this schedule ("TAKE_COVER_FROM_ENEMY"). It is used 1 time.
+    virtual bool choose_schedule(Handle npc, std::string_view schedule) = 0;
+    // Seen by the NPC at its next schedule check ("REACT_FRIENDLY_PLAYER").
+    virtual bool raise_condition(Handle npc, std::string_view condition) = 0;
+    virtual bool think_at(Handle npc, double time) = 0;
+
+    // Fire, 3 layers: a pause that keeps the schedule, a stop for each single bullet, and an ordered cease fire.
+    virtual bool hold_fire_until(Handle npc, double time) = 0;
+    virtual bool stop_bullets_until(Handle npc, double time) = 0;
+    virtual bool cease_fire(Handle npc, bool on) = 0;
+    // A rate of fire from fire.json ("opening", "sustained", "aimed", "hold"). Empty: the weapon's own values.
+    // Bursts longer than the weapon's own are only used while the lane test and the lowering run for this NPC.
+    virtual bool set_rate_of_fire(Handle npc, std::string_view rate) = 0;
+    virtual std::string_view rate_of_fire(Handle npc) const = 0;
+    virtual LaneState lane(Handle npc) const = 0;
+    // 0 calm to 1 fully suppressed. Makes the aim worse.
+    virtual void set_stress(Handle npc, double stress) = 0;
+    // Whether a friend's line of fire crosses the way from `from` to `to`. `shooter` may be null.
+    virtual bool crosses_fire(Handle mover, const Vec3& from, const Vec3& to, Handle* shooter) const = 0;
+
+    // Clips. False when the model has no clip measured for that use, then only native behavior is left.
+    virtual bool has_clip(Handle npc, ClipUse use) const = 0;
+    virtual bool play(Handle npc, ClipUse use, double seconds) = 0;
+    virtual bool clear_clip(Handle npc) = 0;
+    // Full-body actions. Each one names in the log why it was refused.
+    // Weapon down until it is told to come up again. Bullets stop at once, a friend in the lane keeps it down longer.
+    virtual bool lower_weapon(Handle npc, bool on) = 0;
+    // Only a relaxed soldier whose kind of NPC gives hand signals in the game's own data.
+    virtual bool salute(Handle npc, Handle player) = 0;
+    // Stands guard with the clip measured for it until told otherwise or until the first suspicion.
+    virtual bool guard_post(Handle npc, bool on) = 0;
+    // The game's own throw. Null `at`: at the enemy. Needs an enemy and a grenade weapon.
+    virtual bool throw_grenade(Handle npc, const Vec3* at) = 0;
+    // The game's own melee schedule against `target`, or against the enemy he has when it is kNoHandle.
+    virtual bool melee(Handle npc, Handle target) = 0;
+
+    // Head and eyes to a place for that long, null ends it. `turn`: the body too, when he stands and has no enemy.
+    virtual bool look_at(Handle npc, const Vec3* at, double seconds, bool turn) = 0;
+    // Makes this 1 his enemy in the game. True also when he already is.
+    virtual bool choose_enemy(Handle npc, Handle target) = 0;
+    // Null: at his enemy again, at the part of him that can be hit.
+    virtual bool aim_at(Handle npc, const AimPlace* place) = 0;
+    virtual void set_skill(Handle npc, const FireSkill& skill) = 0;
+
+    virtual bool body(Handle who, BodyFacts& out) const = 0;
+    virtual bool weapon(Handle npc, WeaponFacts& out) const = 0;
+    // Against the weapon his squad saw `enemy` hold last, or by his own weapon's range alone when nobody saw 1.
+    virtual bool best_range(Handle npc, Handle enemy, RangeBand& out) const = 0;
+    // A weapon by the game's name for it. False when this level has not loaded its data.
+    virtual bool weapon_named(std::string_view name, WeaponFacts& out) const = 0;
+    // Expected damage per second against somebody in the open, with that much aim error in degrees.
+    virtual double damage_rate(const WeaponFacts& weapon, double distance, double error_degrees) const = 0;
+    // His own weapon with his present aim. False without fire data.
+    virtual bool weapon_effect(Handle npc, double distance, WeaponEffect& out) const = 0;
+    // What the enemy's weapon does to him, as his squad saw it last. False while nobody saw it.
+    virtual bool enemy_effect(Handle npc, Handle enemy, double distance, WeaponEffect& out) const = 0;
+    // The throw as throw_grenade makes it, with his own grenade and room for everybody on his side. out.found false
+    // with out.reason when it is not safe. False when it cannot be worked out here.
+    virtual bool plan_throw(Handle npc, const Vec3& at, spatial::Throw& out) const = 0;
+
+  protected:
+    ~Actuation() = default;
+};
+} // namespace npci

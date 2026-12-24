@@ -1,0 +1,8 @@
+"Mod"
+{
+    "id" "ResourceNpcIntellect"
+    "name" "ReSource NPC Intellect Script"
+    "author" "ReSource"
+    "description" "Server script of the npc_intellect plugin. Brings the help a squad calls for."
+    "version" "1.0.0"
+}

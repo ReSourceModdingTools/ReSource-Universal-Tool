@@ -46,6 +46,8 @@ internal static class Program
                 PrintIdentity(args);
             else if (args[0] == "-created")
                 CreatedTime(args);
+            else if (args[0] == "-sort-clips")
+                return SortClips(args) ? 0 : 1;
             else if (args[0] is "-compress" or "-decompress")
                 Compress(args);
             else
@@ -68,6 +70,7 @@ internal static class Program
         Console.WriteLine("RePackage.exe -compress PACKAGE [LEVEL [WORKERS]]");
         Console.WriteLine("RePackage.exe -decompress PACKAGE");
         Console.WriteLine("RePackage.exe -created PACKAGE [now | TIME]");
+        Console.WriteLine("RePackage.exe -sort-clips PACKAGE [--output FILE] [--names PACKAGE]...");
         Console.WriteLine("RePackage.exe --version");
     }
 
@@ -90,6 +93,27 @@ internal static class Program
             PackageTime.Write(args[1], PackageTime.Parse(args[2]));
         DateTime time = PackageTime.Read(args[1]);
         Console.WriteLine($"{time.ToString("O", CultureInfo.InvariantCulture)} {time.ToFileTimeUtc()}");
+    }
+
+    // Without --output it only checks. False: a list is out of order and nothing was written.
+    private static bool SortClips(string[] args)
+    {
+        string? package = null, output = null;
+        var names = new List<string>();
+        for (int index = 1; index < args.Length; index++)
+        {
+            if (args[index] == "--output" && output is null && index + 1 < args.Length)
+                output = args[++index];
+            else if (args[index] == "--names" && index + 1 < args.Length)
+                names.Add(args[++index]);
+            else if (!args[index].StartsWith('-') && package is null)
+                package = args[index];
+            else
+                throw new ArgumentException($"Unexpected argument '{args[index]}'. Use --help for usage.");
+        }
+        if (package is null)
+            throw new ArgumentException("-sort-clips requires a package pathname.");
+        return PackageClips.Sort(package, output, names, Console.Out) || output is not null;
     }
 
     private static void Compress(string[] args)

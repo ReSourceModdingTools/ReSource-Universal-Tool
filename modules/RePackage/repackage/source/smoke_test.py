@@ -272,6 +272,55 @@ def sequence_order(exe, root):
     assert struct.pack("<5Q", *(0x1234 if name == "0x1234" else guid(name) for name in order)) in data
     # The first clip moved to place 3 and the fourth to place 1.
     assert struct.pack("<iHHHH", 2, 1, 3, 1, 1) in data
+    sort_clips(exe, root, manifest, document, clips, guid)
+
+
+def sort_clips(exe, root, manifest, document, clips, guid):
+    """A finished package with clips out of order comes out as if it had been packed in order."""
+    def run(*args, success=True):
+        return invoke(exe, "-sort-clips", *args, success=success)
+
+    files = document["files"]
+    files[0]["$sequences"] = [clip for clip in clips if clip != "0x1234"]
+    files.extend({"_type": "aseq", "_path": clip} for clip in files[0]["$sequences"])
+    manifest.write_text(json.dumps(document), encoding="utf-8")
+    invoke(exe, manifest)
+    good = root / "built/order_test.rpak"
+    data = good.read_bytes()
+    run(good)
+
+    order = [clips[4], clips[3], clips[0], clips[1]]
+    listed = struct.pack("<4Q", *map(guid, order))
+    mixed = struct.pack("<4Q", *(guid(order[i]) for i in (2, 3, 1, 0)))
+    # Transitions through the first and the fourth clip of the manifest.
+    links = struct.pack("<iHHHH", 2, 1, 2, 1, 0)
+    assert data.count(listed) == 1 and data.count(links) == 1
+    broken = root / "broken.rpak"
+    broken.write_bytes(data.replace(listed, mixed).replace(links, struct.pack("<iHHHH", 2, 1, 0, 1, 3)))
+    raw = broken.read_bytes()
+    assert "1 out of order" in run(broken, success=False).stdout
+    run(broken, "--output", root / "fixed.rpak")
+    assert (root / "fixed.rpak").read_bytes() == data and broken.read_bytes() == raw
+    run(broken, "--output", root / "fixed.rpak", success=False)
+
+    # A compressed package stays compressed.
+    invoke(exe, "-compress", broken)
+    run(broken, "--output", root / "packed.rpak")
+    assert (root / "packed.rpak").read_bytes()[7] & 0x80
+    invoke(exe, "-decompress", root / "packed.rpak")
+    assert (root / "packed.rpak").read_bytes() == data
+
+    # The clips of another package are named by it.
+    rig_file = files.pop(0)
+    manifest.write_text(json.dumps(document), encoding="utf-8")
+    invoke(exe, manifest, "--output", root / "clips")
+    rig_file["$sequences"] = [hex(guid(clip)) for clip in order]
+    files[:] = [rig_file]
+    manifest.write_text(json.dumps(document), encoding="utf-8")
+    assert "GUID alone" in invoke(exe, manifest, "--output", root / "rig").stderr
+    rig = root / "rig/order_test.rpak"
+    assert "--names" in run(rig, success=False).stderr
+    run(rig, "--names", root / "clips/order_test.rpak")
 
 
 def main():

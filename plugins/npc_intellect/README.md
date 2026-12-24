@@ -149,6 +149,10 @@ Set `"mode": "observe"` to log and count firings without changing anything.
 file per subject, `tests/npc_intellect_<subject>_tests.cpp`. `-Jobs` sets how many compiler processes run and
 `-CompileOnly` stops before linking.
 
+`dev/npc_squad_test.gnut` holds console commands that try the features in game. It is not installed with the
+plugin: put it in a mod of your own, list it in its `scripts.rson` for the SERVER, and type
+`script DEV_NpcHelp()` in the console.
+
 ## Adding a module
 
 1. Add a folder with a class derived from `npci::Module` (`core/module.hpp`) and a factory function.

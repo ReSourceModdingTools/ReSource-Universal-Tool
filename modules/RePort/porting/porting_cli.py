@@ -113,7 +113,7 @@ def common(parser, target=True, dependencies=True):
         parser.add_argument(
             '--physics',
             choices=('omit', 'preserve', 'map'),
-            help='TF|2 model collision: omit creates a visual-only port (default), preserve requires verified data, '
+            help='TF|2 model collision: omit leaves collision out and keeps ragdolls (default), preserve requires verified data, '
                 'map reports unsupported hulls and keeps their visual models',
         )
         parser.add_argument(
@@ -542,7 +542,7 @@ def capabilities():
         'automatic_downloads': False,
         'dialogs_required': False,
         'physics_modes': {
-            'omit': 'Default visual-only port; omit unsupported legacy TF|2 collision.',
+            'omit': 'Default: leave TF|2 collision out. Ragdolls are kept, because dead characters need them.',
             'preserve': 'Preserve only verified compatible collision; unsupported payloads are refused.',
             'map': 'Preserve supported collision and report visual-only models with unsupported hulls.',
         },

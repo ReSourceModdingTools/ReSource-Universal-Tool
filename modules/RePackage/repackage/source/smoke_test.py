@@ -323,6 +323,87 @@ def sort_clips(exe, root, manifest, document, clips, guid):
     run(rig, "--names", root / "clips/order_test.rpak")
 
 
+def bind_physics(exe, root):
+    """A finished package gets the physics its models were packed without, and nothing else in it changes."""
+    assets = root / "assets"
+    assets.mkdir()
+    checksums = {"a": 0x11111111, "b": 0x22222222, "c": 0x33333333}
+    for name, checksum in checksums.items():
+        studio = bytearray(548)
+        struct.pack_into("<4s2I", studio, 0, b"IDST", 54, checksum)
+        struct.pack_into("<I", studio, 80, len(studio))
+        # Some converters write the marker of external physics on every model.
+        struct.pack_into("<i", studio, 460, -123456 if name == "b" else 0)
+        (assets / f"{name}.rmdl").write_bytes(studio)
+    document = {
+        "name": "bind", "version": 8, "assetsDir": "assets", "outputDir": "built", "keepClientOnly": False,
+        "files": [{"_type": "mdl_", "_path": f"{name}.rmdl"} for name in checksums],
+    }
+    manifest = root / "build.json"
+    manifest.write_text(json.dumps(document), encoding="utf-8")
+    invoke(exe, manifest)
+    package = root / "built/bind.rpak"
+    raw = package.read_bytes()
+    files = {}
+    for name, size, kind in (("a", 16, 0), ("b", 20, 1)):
+        files[name] = root / f"{name}.phy"
+        files[name].write_bytes(struct.pack("<4i", size, kind, 1, checksums[name]) + name.encode() * 333)
+
+    def models(path):
+        data = path.read_bytes()
+        assert struct.unpack_from("<Q", data, 24)[0] == len(data) == struct.unpack_from("<Q", data, 48)[0]
+        image, out = Image(path), []
+        mandatory, optional, segments, pages = struct.unpack_from("<4H", data, 72)
+        cursor = 128 + mandatory + optional + segments * 16 + pages * 12
+        count = struct.unpack_from("<I", data, 84)[0]
+        fields = [struct.unpack_from("<2I", data, cursor + i * 8) for i in range(count)]
+        assert fields == sorted(set(fields))
+        for i in range(len(checksums)):
+            at = cursor + count * 8 + i * 80
+            page, offset = struct.unpack_from("<2I", data, at + 16)
+            head = image.target(at + 16)
+            studio = bytearray(data[image.target(head) :][:548])
+            gate, size = struct.unpack_from("<i", studio, 460)[0], struct.unpack_from("<i", studio, 476)[0]
+            phy = None
+            if size:
+                assert gate == -123456 and (page, offset + 32) in fields
+                assert image.u32(head + 32) < struct.unpack_from("<H", data, at + 48)[0]
+                phy = data[image.target(head + 32) :][:size]
+            struct.pack_into("<i", studio, 460, 0)
+            struct.pack_into("<i", studio, 476, 0)
+            limit = struct.unpack_from("<H", data, at + 48)[0]
+            out.append((data[at : at + 8], image.text(image.target(head + 16)), bytes(studio), phy, limit))
+        assert [row[4] for row in out] == sorted(row[4] for row in out)
+        return [row[:4] for row in out]
+
+    bound = root / "bound.rpak"
+    invoke(exe, "-bind-physics", package, *files.values(), "--output", bound)
+    before, after = models(package), models(bound)
+    assert [row[:3] for row in before] == [row[:3] for row in after]
+    assert [row[3] for row in before] == [None] * 3
+    assert [row[3] for row in after] == [files["a"].read_bytes(), files["b"].read_bytes(), None]
+    assert package.read_bytes() == raw
+    inspect(bound)
+
+    # Physics a model has is left alone, and a file that fits no model is an error.
+    assert "has it already" in invoke(exe, "-bind-physics", bound, files["a"], "--output", root / "again.rpak").stdout
+    assert not (root / "again.rpak").exists()
+    other = root / "other.phy"
+    other.write_bytes(files["a"].read_bytes() + b"x")
+    assert "other physics" in invoke(
+        exe, "-bind-physics", bound, other, "--output", root / "again.rpak", success=False).stderr
+    other.write_bytes(struct.pack("<4i", 16, 0, 1, 0x44444444) + b"x" * 40)
+    assert "no model" in invoke(
+        exe, "-bind-physics", package, other, "--output", root / "again.rpak", success=False).stderr
+
+    # A compressed package stays compressed.
+    invoke(exe, "-compress", package)
+    invoke(exe, "-bind-physics", package, *files.values(), "--output", root / "packed.rpak")
+    assert (root / "packed.rpak").read_bytes()[7] & 0x80
+    invoke(exe, "-decompress", root / "packed.rpak")
+    assert (root / "packed.rpak").read_bytes() == bound.read_bytes()
+
+
 def main():
     parser = argparse.ArgumentParser(description="Exercise the packer with authored disposable inputs.")
     parser.add_argument("executable", type=lambda value: Path(value).resolve(strict=True))
@@ -369,6 +450,8 @@ def main():
         engine_types(args.executable, Path(directory))
     with tempfile.TemporaryDirectory(prefix="repackage-") as directory:
         sequence_order(args.executable, Path(directory))
+    with tempfile.TemporaryDirectory(prefix="repackage-") as directory:
+        bind_physics(args.executable, Path(directory))
     print("v7/v8 atlas, engine types, creation time, native structure, repeat build, Zstandard roundtrip, and negative cases passed.")
 
 

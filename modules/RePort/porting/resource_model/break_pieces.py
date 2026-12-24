@@ -3,15 +3,16 @@
 from pathlib import Path
 
 from . import shared_scripts  # noqa: F401
-from model_break_pieces import piece_models, with_piece_models
+from model_break_pieces import piece_models, ragdoll_joints, with_piece_models
 
 from .model import embedded_companions
 
 
-def source_pieces(source, data=None):
+def source_pieces(source, data=None, *, ragdoll_only=False):
     """({piece path as the physics text names it: source file, or None when it is not there}, problem or None).
 
     Physics comes from the model file or the .phy beside it. Pieces resolve below the folder that holds models/.
+    With ragdoll_only, rigid physics counts as absent, because a visual-only port leaves it out.
     """
     source = Path(source).resolve(strict=True)
     physics = embedded_companions(source.read_bytes() if data is None else data).get('physics', b'')
@@ -21,6 +22,8 @@ def source_pieces(source, data=None):
     if not physics:
         return {}, None
     try:
+        if ragdoll_only and not ragdoll_joints(physics):
+            return {}, None
         names = piece_models(physics)
     except ValueError as exc:
         return {}, f'Break pieces could not be read from the physics text: {exc}'

@@ -93,7 +93,7 @@ void initialize_map_view_memory(void (*capture)())
     };
     // [ReSourceMapView][<project path>], the path written the way the recent projects write it.
     h.ReadOpenFn = [](ImGuiContext *, ImGuiSettingsHandler *, const char *name) -> void * {
-        const auto path = decode_map_project_path(name);
+        const auto path = decode_path_setting(name);
         if (path.empty())
             return nullptr;
         auto &entry = views[path];
@@ -109,7 +109,7 @@ void initialize_map_view_memory(void (*capture)())
             capture_view();
         for (const auto &[path, entry] : views)
             if (entry.view)
-                out->appendf("[ReSourceMapView][%s]\nView=%s\n\n", encode_map_project_path(path).c_str(),
+                out->appendf("[ReSourceMapView][%s]\nView=%s\n\n", encode_path_setting(path).c_str(),
                              encode_map_view(*entry.view).c_str());
     };
     ImGui::AddSettingsHandler(&h);

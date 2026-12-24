@@ -56,6 +56,9 @@ class EngineHands
     virtual bool continue_burst(Handle npc, int shots_left) = 0;
 
     virtual std::string model(Handle npc) const = 0;
+    // Every sequence of the model of any animated entity, in the model's order, until `take` answers true. False when
+    // it has no animations.
+    virtual bool each_sequence(Handle entity, const std::function<bool(int index, const char* name)>& take) const = 0;
     // The sequences of his model whose plain names the settings list.
     virtual void sequences(Handle npc, const ClipSettings& settings, std::vector<ModelSequence>& out) const = 0;
     // What he shows instead of the game's own standing or moving clip. Null: the game's own again.
@@ -86,8 +89,12 @@ class EngineHands
     // Where he walks on his patrol. Fills everything but now, relaxed and playing.
     virtual bool corner(Handle npc, CornerTurn::Input& out) const = 0;
 
+    // Who has the weapon in his hands or on his body, kNoHandle when nobody has.
+    virtual Handle carrier(Handle weapon) const = 0;
     // `weapon`: thrown this once instead of his own grenade, kNoHandle for his own.
     virtual bool aim_throw(Handle npc, const Vec3* at, Handle weapon, std::string& error) = 0;
+    // A value the game changes only when a grenade has left his hand.
+    virtual float throw_stamp(Handle npc) const = 0;
     virtual bool set_enemy(Handle npc, Handle target, std::string& error) = 0;
 
     // The highest value, and the present one is filled up to it.
@@ -119,6 +126,14 @@ enum class CaptainStep : std::uint8_t
     none,
     due, // at the next tick
     done
+};
+
+// A throw from the order to the moment the grenade leaves his hand.
+enum class ThrowStep
+{
+    none,
+    ordered,
+    running
 };
 
 // Everything held for 1 soldier.
@@ -168,6 +183,10 @@ struct SoldierHands
     double leg_moved = 0; // ordered or seen moving last
     double leg_ordered = 0;
     bool leg_again = false; // the fallback schedule was tried
+    float throw_cycle = 0;  // where the clip of his throw was seen last
+
+    ThrowStep throwing = ThrowStep::none;
+    float throw_stamp = 0; // when it was ordered
 
     const ModelClip* pose = nullptr;
     bool pose_moves = false;
@@ -268,9 +287,11 @@ class ActuationCore final : public Actuation
         return salutes_;
     }
     const ModelClips* clips(Handle npc) const;
+    // The game's name of the sequence `wanted` means on this entity's model, see SequenceSearch. Empty: it has none.
+    // False when the entity is gone or is not animated.
+    bool sequence_name(Handle entity, std::string_view wanted, std::string& out) const;
     bool change(const std::string& file, std::string_view pointer, const Value& value, std::string& error) const;
-    // Why the last call answered false.
-    const std::string& why() const
+    const std::string& why() const override
     {
         return why_;
     }
@@ -319,6 +340,7 @@ class ActuationCore final : public Actuation
     bool lower_weapon(Handle npc, bool on) override;
     bool salute(Handle npc, Handle player) override;
     bool guard_post(Handle npc, bool on) override;
+    bool free_body(Handle npc) override;
     bool throw_grenade(Handle npc, const Vec3* at, Handle weapon = kNoHandle) override;
     bool melee(Handle npc, Handle target) override;
     bool look_at(Handle npc, const Vec3* at, double seconds, bool turn) override;
@@ -368,6 +390,10 @@ class ActuationCore final : public Actuation
     Shown show_gesture(Handle npc, std::string_view activity);
     bool find_signal(Handle npc, std::string_view activity, bool crouched, ModelClip& out, double& seconds) const;
     void step_gesture(Handle npc, SoldierHands& row, double now);
+    void step_throw(Handle npc, SoldierHands& row, const BodyFacts& facts);
+    void throw_fails(Handle npc, SoldierHands& row, std::string_view reason);
+    // Why something that needs his whole body cannot begin now, empty when it can.
+    std::string taken_by(Handle npc, const SoldierHands& row, const BodyFacts& facts) const;
     void step_captain(Handle npc, SoldierHands& row);
     void step_part(SoldierHands& row, const BodyFacts& facts, double now);
     void step_look(Handle npc, SoldierHands& row, const BodyFacts& facts, double now);

@@ -308,7 +308,8 @@ class ScriptBridgeModule final : public Module, public ScriptBridge
     ScriptStatus run(std::string_view task, const Event& facts, ScriptValue* result, std::string* used) override
     {
         std::string error;
-        const ScriptStatus status = run_task(*this, settings_, host_->kernel(), task, facts, result, used, error);
+        const ScriptStatus status =
+            run_task(*this, settings_, host_->kernel(), host_->registry(), task, facts, result, used, error);
         if (status == ScriptStatus::bad_argument || status == ScriptStatus::failed)
             plugin::warn("script_bridge: task %s: %s", std::string(task).c_str(), error.c_str());
         return status;

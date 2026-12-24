@@ -563,6 +563,21 @@ void questions(Entries& on, ActuationCore& core)
                  out = weapon_value(facts);
                  return true;
              });
+    on.query("sequence",
+             "the game's name of an animation on this entity's model: the name itself, or the file of that name of "
+             "whatever rig the model has. Empty when it has none",
+             {Param{"who", Kind::entity, false, "anything animated"},
+              Param{"name", Kind::text, false, "short, or with folders"}},
+             Kind::text, [it](const Value& args, Value& out, std::string& error) {
+                 std::string found;
+                 if (!it->sequence_name(args.entity_or("who", kNoHandle), args.text_or("name", ""), found))
+                 {
+                     error = it->why();
+                     return false;
+                 }
+                 out = Value::str(found);
+                 return true;
+             });
     on.query("best_range", "the distances where his weapon does best",
              {who, Param{"enemy", Kind::entity, true, "whose weapon, as his squad saw it last, to compare with"}},
              Kind::table,
@@ -808,6 +823,8 @@ void register_actuation(Registry& registry, ActuationCore& core, Problems& probl
     on.event("guard_post", "he took or ended a guard post", {reason});
     on.event("turn", "his turn at a patrol corner: walking, stopping or starting", {reason});
     on.event("grenade", "he was told to throw a grenade");
+    on.event("thrown", "the grenade he was told to throw has left his hand");
+    on.event("throw_failed", "the grenade he was told to throw never left his hand", {reason});
     on.event("melee", "he was told to attack the subject in close combat");
     on.event("shot", "he fired a bullet; built only while somebody listens");
     on.event("bullet_stopped", "a bullet was stopped: friend, lowered, cease fire, rate or stopped; built only while "

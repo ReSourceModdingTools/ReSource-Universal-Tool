@@ -601,7 +601,7 @@ MemberFacts Planner::gather(Handle who, Row& row, const BodyFacts& body, const S
     out.relaxed = alert == AlertLevel::relaxed && row.threats.empty() && body.enemy == kNoHandle;
     out.in_cover = out.relaxed || covered(who, row, body);
     out.moving = length(Vec3{body.velocity.x, body.velocity.y, 0}) > book_->game().settled_speed;
-    out.busy = body.traversing || body.scripted;
+    out.busy = body.traversing || body.scripted || body.throwing;
     out.can_go = squad_of(who) == kNoSquad || !row.needs_turn || squads_->has_token(who, Token::move);
     out.threat_watching = watched(who, contacts, now);
     out.cover_fire = row.threats.empty() || cover_fire(who, now);

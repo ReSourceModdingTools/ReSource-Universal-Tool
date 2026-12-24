@@ -45,6 +45,8 @@ A script that calls a function of the plugin does not compile without the plugin
 script call a function it takes from `getroottable()` (a `var`), so call the functions by name. Put such scripts in a
 mod that is only enabled together with the plugin.
 
+The mod `ResourceNpcIntellect` that ships with the plugin calls none of these functions, so it can stay on without it.
+
 ## Server
 
 1 of each, in a server script:
@@ -161,6 +163,10 @@ NpcIntellect_Call( "script.run_task", { task = "deliver.pod", facts = { position
 
 `script.run_task` stops with a script error when no loaded function does the task, after `script.wanted` was sent.
 Ask `script.can_run` first when that can happen.
+
+An argument in `script-bridge.json` is a fixed `value`, comes `from` the facts, or is the answer of a `query` of the
+plugin. `then` names a function to call right after, with `result` for what the first one gave. So a script that only
+does jobs for the plugin never calls it, and compiles without it.
 
 `deliver.soldier` only creates the soldier. Call `DispatchSpawn` on the entity it returns.
 
@@ -287,7 +293,15 @@ The first 5 return null when nothing is known, except `knowledge.watched`, which
 | `actuation.weapon_effect` (npc, distance) | chance to hit and damage per second with his present aim |
 | `actuation.enemy_effect` (npc, enemy, distance) | the same for the enemy's weapon against him in the open |
 | `actuation.plan_throw` (npc, at) | the arc of his grenade: `found`, `reason`, `seconds`, `burst_seconds`, `burst` |
+| `actuation.sequence` (who, name) | the game's name of an animation on the model of anything animated, from its short name; empty when it has none |
 | `actuation.captain` | the Shield Captain's values and where each was read |
+
+The command `squad.deploy` (npc, what, at) has a soldier send out a machine now, as his squad does in a fight. `what` is a
+row of `/glue/deploys`, such as `drone` or `tick`. Without `at` it goes to his enemy, and 1 he throws needs an enemy. A
+refusal says why, and so does `reason` of the event `squad.deploy_refused`.
+A hand signal he gives ends for it; the clip of another script does not, then the command is refused. What he throws is on
+its way only when it has left his hand: `squad.deployed` comes then, or `squad.deploy_refused` when it never does. Any
+other throw tells the same with `actuation.thrown` and `actuation.throw_failed`.
 
 The event `aim.ray` tells how far a line of fire is free: `npc`, `free_length` and `target_distance`. It is only built
 while somebody listens.
@@ -434,7 +448,7 @@ game as the source, the values are chosen and not tuned in the game.
 | `comms.json` | `/scene`, `/facts`, `/opponent_facts` | which newcomers a squad notices, and what is true of everybody |
 | `comms.json` | `/world/roof`, `/world/people` | what counts as a building and as a person |
 | `script-bridge.json` | `/tasks/backup.reinforcements`, `/tasks/backup.mechanized` | how help is dropped |
-| `script-bridge.json` | `/tasks/deploy.drone`, `/tasks/deploy.tick` | animations of a drone, weapon and slot of a tick |
+| `script-bridge.json` | `/tasks/deploy.drone`, `/tasks/deploy.tick` | animations of a drone, weapon of a tick |
 | `npc-tactics.json` | `/glue/deploys` | the machines soldiers send out: `task`, `rate`, `thrown`, `live`, `near`, `far`, |
 | | | `again_s` |
 | `npc-tactics.json` | `drone_rate`, `tick_rate`, `first_deploy_delay_s` of an aggression | how many in a minute and how soon |

@@ -14,6 +14,8 @@
 #include <cstdint>
 #include <functional>
 #include <memory>
+#include <filesystem>
+#include <regex>
 #include <set>
 #include <string>
 #include <string_view>
@@ -346,6 +348,23 @@ void settings_tests()
         names.insert(row.name);
     check(names.size() == operations().size() && names.size() == 11,
           "script_bridge: every native has a name of its own");
+
+    // The scripts that ship with the plugin compile without it: a missing name would stop all scripts of the server.
+    const auto scripts = npci_tests::profile_folder().parent_path() / "script";
+    std::size_t files = 0;
+    std::string named;
+    for (const auto& each : std::filesystem::recursive_directory_iterator(scripts))
+    {
+        if (each.path().extension() != ".gnut" && each.path().extension() != ".nut")
+            continue;
+        ++files;
+        std::string source;
+        read_file(each.path(), source);
+        for (const std::string& name : names)
+            if (std::regex_search(source, std::regex("\\b" + name + "\\b")))
+                named += name + " ";
+    }
+    check(files > 0 && named.empty(), ("script_bridge: a shipped script needs no native of the plugin " + named).c_str());
 }
 
 void dispatch_tests()
@@ -470,6 +489,7 @@ struct FakeBridge final : ScriptBridge
     std::vector<ScriptValue> last;
     std::string called;
     ScriptStatus status = ScriptStatus::done;
+    ScriptValue answer = ScriptValue::of(1);
     const BridgeSettings* settings = nullptr;
     ScriptKeys* keys = nullptr;
 
@@ -489,7 +509,7 @@ struct FakeBridge final : ScriptBridge
         called = std::string(name);
         last = args;
         if (result)
-            *result = ScriptValue::of(1);
+            *result = answer;
         return status;
     }
     bool can_run(std::string_view task) override
@@ -520,7 +540,7 @@ void task_tests()
     facts.at({1, 2, 3});
     std::string used, error;
     ScriptValue result;
-    check(run_task(bridge, bench.settings, bench.kernel, "deliver.pod", facts, &result, &used, error) ==
+    check(run_task(bridge, bench.settings, bench.kernel, bench.registry, "deliver.pod", facts, &result, &used, error) ==
                   ScriptStatus::no_function &&
               !error.empty(),
           "script_bridge: a task without a loaded function says so");
@@ -534,13 +554,13 @@ void task_tests()
     const std::vector<TaskFunction>& row = bench.settings.tasks.find("deliver.soldier")->second;
     bridge.functions = {row.back().function};
     error.clear();
-    check(run_task(bridge, bench.settings, bench.kernel, "deliver.soldier", facts, &result, &used, error) ==
+    check(run_task(bridge, bench.settings, bench.kernel, bench.registry, "deliver.soldier", facts, &result, &used, error) ==
                   ScriptStatus::bad_argument &&
               !error.empty() && bridge.called.empty(),
           "script_bridge: a missing fact is named and nothing is called");
     facts.set("team", 2.0).set("angles_x", 0.0).set("angles_y", 90.0).set("angles_z", 0.0);
     error.clear();
-    check(run_task(bridge, bench.settings, bench.kernel, "deliver.soldier", facts, &result, &used, error) ==
+    check(run_task(bridge, bench.settings, bench.kernel, bench.registry, "deliver.soldier", facts, &result, &used, error) ==
                   ScriptStatus::done &&
               used == row.back().function && bridge.last.size() == row.back().arguments.size() &&
               bridge.last.back().vector.y == 90,
@@ -565,23 +585,81 @@ void task_tests()
         bridge.functions = {bring.function};
         error.clear();
         check(bridge.can_run(task) &&
-                  run_task(bridge, bench.settings, bench.kernel, task, call, &result, &used, error) ==
+                  run_task(bridge, bench.settings, bench.kernel, bench.registry, task, call, &result, &used, error) ==
                       ScriptStatus::done &&
                   used == bring.function && bridge.last.size() == bring.arguments.size() &&
                   bridge.last.size() > 3 && bridge.last[0].entity == 5 &&
                   bridge.last[1].number == 2 && bridge.last[2].vector.y == 2,
               title.c_str());
         call.source = kNoHandle;
-        check(run_task(bridge, bench.settings, bench.kernel, task, call, &result, &used, error) ==
+        check(run_task(bridge, bench.settings, bench.kernel, bench.registry, task, call, &result, &used, error) ==
                       ScriptStatus::done &&
                   bridge.last.size() == bring.arguments.size() && bridge.last[0].entity == kNoHandle,
               (title + ", also when the caller is gone").c_str());
     }
     bridge.functions = {row.back().function};
     bridge.running = false;
-    check(run_task(bridge, bench.settings, bench.kernel, "deliver.soldier", facts, &result, &used, error) ==
+    check(run_task(bridge, bench.settings, bench.kernel, bench.registry, "deliver.soldier", facts, &result, &used, error) ==
               ScriptStatus::not_ready,
           "script_bridge: without running scripts nothing is called");
+}
+
+// A function that follows another one, and arguments the registry answers.
+void chain_tests()
+{
+    Bench bench;
+    FakeBridge bridge;
+    bridge.settings = &bench.settings;
+    std::string error;
+    std::vector<Handle> asked;
+    bool answers = true;
+    RegistryEntry sequence;
+    sequence.name = "actuation.sequence";
+    sequence.about = "test";
+    sequence.params = {Param{"who", Value::Kind::entity, false, ""}, Param{"name", Value::Kind::text, false, ""}};
+    sequence.result = Value::Kind::text;
+    sequence.call = [&](const Value& args, Value& out, std::string& problem) {
+        asked.push_back(args.entity_or("who", kNoHandle));
+        out = Value::str("rig/" + std::string(args.text_or("name", "")));
+        problem = answers ? "" : "gone";
+        return answers;
+    };
+    check(bench.registry.add("test", std::move(sequence), error), "script_bridge: the test query registers");
+    const TaskFunction& first = bench.settings.tasks.find("deploy.drone")->second.front();
+    check(first.then.size() == 1, "script_bridge: the drone rises in a second step");
+    if (first.then.empty())
+        return;
+    const TaskFunction& second = first.then.front();
+    Event facts;
+    facts.kind = "test";
+    facts.source = 5;
+    ScriptValue result;
+    std::string used;
+    const auto run = [&] {
+        asked.clear();
+        error.clear();
+        bridge.called.clear();
+        result = ScriptValue{};
+        return run_task(bridge, bench.settings, bench.kernel, bench.registry, "deploy.drone", facts, &result, &used,
+                        error);
+    };
+    bridge.functions = {first.function};
+    check(!bridge.can_run("deploy.drone") && run() == ScriptStatus::no_function && bridge.called.empty(),
+          "script_bridge: nothing starts when a later step is missing");
+    bridge.functions = {first.function, second.function};
+    bridge.answer.type = ScriptType::entity;
+    bridge.answer.entity = 9;
+    check(run() == ScriptStatus::done && bridge.called == second.function && used == first.function &&
+              result.entity == 9 && bridge.last.size() == second.arguments.size() && bridge.last[0].entity == 5 &&
+              bridge.last[1].entity == 9 && bridge.last[2].text.rfind("rig/", 0) == 0 &&
+              asked == std::vector<Handle>{5, 5, 9, 9},
+          "script_bridge: the second step gets what the first gave, and names looked up on it");
+    bridge.answer.entity = kNoHandle;
+    check(run() == ScriptStatus::done && bridge.called == first.function && result.entity == kNoHandle,
+          "script_bridge: a step that gives nothing is the last");
+    answers = false;
+    check(run() == ScriptStatus::bad_argument && !error.empty() && bridge.called.empty(),
+          "script_bridge: a query that fails calls nothing and says so");
 }
 
 void entry_tests()
@@ -688,6 +766,7 @@ const npci_tests::Suite suite("script_bridge", [] {
     dispatch_tests();
     callback_tests();
     task_tests();
+    chain_tests();
     entry_tests();
 });
 } // namespace

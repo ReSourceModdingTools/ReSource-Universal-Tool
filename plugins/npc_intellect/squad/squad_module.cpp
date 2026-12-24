@@ -21,6 +21,7 @@
 #include "../knowledge/knowledge_api.hpp"
 #include "../plugin.hpp"
 #include "../script_bridge/script_bridge_api.hpp"
+#include "../script_bridge/script_entries.hpp"
 #include "../senses/senses_api.hpp"
 #include "../world/world_api.hpp"
 #include "deploy_core.hpp"
@@ -194,6 +195,12 @@ class SquadModule final : public Module
         register_squad_names(
             host.registry(), *core_, [this](std::string_view name, int team) { return sync_.named(name, team); },
             [this](SquadId squad) { return sync_.name_of(squad); }, &problems);
+        register_deploys(
+            host.registry(),
+            [this, &host](Handle npc, std::string_view what, const Vec3* at, std::string& error) {
+                return deploy_now(host, npc, what, at, error);
+            },
+            &problems);
         for (const std::string& problem : problems)
             plugin::warn("squad: script cannot use %s", problem.c_str());
         host.provide("squad", static_cast<SquadService*>(service_.get()));
@@ -236,6 +243,7 @@ class SquadModule final : public Module
         looks_.clear();
         targets_.clear();
         doing_.clear();
+        throws_.clear();
         unseen_.clear();
         next_check_ = 0;
     }
@@ -243,6 +251,7 @@ class SquadModule final : public Module
     void unload() override
     {
         doing_.clear();
+        throws_.clear();
     }
 
     void removed(void* npc) override
@@ -333,6 +342,8 @@ class SquadModule final : public Module
         const double now = host.time();
         if (said.kind == "squad.order_active")
             begin_deed(said, now);
+        else if (said.kind == "actuation.thrown" || said.kind == "actuation.throw_failed")
+            end_throw(host, said, now);
         else if (said.kind == "squad.flank")
         {
             if (debug_)
@@ -383,6 +394,16 @@ class SquadModule final : public Module
         std::string state = "relaxed";
         bool patrols = false; // a key says so
     };
+    // What a man throws, until it has left his hand or never will.
+    struct UnderWay
+    {
+        std::string machine; // a row of the deploys, else it is the grenade of an order
+        SquadId squad = kNoSquad;
+        Vec3 at;
+        std::uint64_t order = 0;
+        double burst = 0; // seconds from his hand to the burst
+    };
+
     struct Deed
     {
         std::uint64_t order = 0;
@@ -871,34 +892,131 @@ class SquadModule final : public Module
         if (!row)
             return;
         const EnemyPicture& enemy = *against[who];
-        const Vec3 at = enemy.has_aim ? enemy.aim : enemy.threat.position;
+        std::string why;
+        send_out(host, *row, who, enemy.threat.who, squad, group->team,
+                 enemy.has_aim ? enemy.aim : enemy.threat.position, now, why);
+    }
+
+    // The same because a script asks for it, whatever the squad would choose.
+    bool deploy_now(Host& host, Handle who, std::string_view what, const Vec3* at, std::string& why)
+    {
+        const DeployRow* const row = deploys_.row(what);
+        if (!row)
+            why = "npc-tactics.json lists no machine " + std::string(what) + " under deploys";
+        else if (!script_ || !body_)
+            why = "the parts of the plugin that do it are off";
+        else if (!body_->manages(who))
+            why = "the plugin does not steer him: he has to be alive, armed and past his first decision";
+        if (!why.empty())
+            return false;
+        BodyFacts him, enemy;
+        if (!body_->body(who, him))
+        {
+            why = "he is gone";
+            return false;
+        }
+        const bool has_enemy = him.enemy != kNoHandle && body_->body(him.enemy, enemy);
+        if (row->thrown && !has_enemy)
+        {
+            why = "he has no enemy";
+            return false;
+        }
+        const Vec3 place = at ? *at : has_enemy ? enemy.origin : him.origin;
+        return send_out(host, *row, who, has_enemy ? him.enemy : kNoHandle, core_->groups().of(who), him.team,
+                        place, core_->now(), why);
+    }
+
+    // The 1 way a machine is sent out. `why` tells what went wrong when it was not.
+    bool send_out(Host& host, const DeployRow& chosen, Handle who, Handle enemy, SquadId squad, int team,
+                  const Vec3& at, double now, std::string& why)
+    {
+        const DeployRow* const row = &chosen;
         Event facts;
         facts.kind = row->task;
         facts.time = now;
         facts.source = who;
-        facts.subject = enemy.threat.who;
+        facts.subject = enemy;
         facts.squad = squad;
         facts.at(at);
-        facts.set("team", static_cast<double>(group->team));
+        facts.set("team", static_cast<double>(team));
         ScriptValue result;
         std::string used;
-        const ScriptStatus status =
-            script_->can_run(row->task) ? script_->run(row->task, facts, &result, &used) : ScriptStatus::no_function;
-        const Handle made = status == ScriptStatus::done && result.type == ScriptType::entity ? result.entity : kNoHandle;
+        // The task needs his whole body, so a hand signal ends first. Nothing is made for a man who cannot use it.
+        const bool ready = body_->free_body(who);
+        if (!ready)
+            why = body_->why();
+        const ScriptStatus status = !ready                          ? ScriptStatus::done
+                                    : script_->can_run(row->task) ? script_->run(row->task, facts, &result, &used)
+                                                                  : ScriptStatus::no_function;
+        const Handle made =
+            status == ScriptStatus::done && result.type == ScriptType::entity ? result.entity : kNoHandle;
         const bool worked = made != kNoHandle && (!row->thrown || body_->throw_grenade(who, &at, made));
+        if (!ready)
+            ;
+        else if (status != ScriptStatus::done)
+            why = "the task " + row->task + " did not run: " + status_text(status);
+        else if (made == kNoHandle)
+            why = "the task " + row->task +
+                  " gave nothing: he is busy, or this place, level or model lacks what it needs";
+        else if (!worked)
+            why = body_->why();
         // `row` stays valid: only configure() replaces the rows.
-        deploys_.done(squad, *row, who, worked, row->thrown ? kNoHandle : made, now);
+        const bool flies_later = worked && row->thrown;
+        if (flies_later)
+        {
+            UnderWay& next = throws_[who];
+            next = UnderWay();
+            next.machine = row->name;
+            next.squad = squad;
+            next.at = at;
+        }
+        if (squad != kNoSquad && flies_later)
+            deploys_.begin(squad, *row, who, now);
+        else if (squad != kNoSquad)
+            deploys_.done(squad, *row, who, worked, row->thrown ? kNoHandle : made, now);
         if (status != ScriptStatus::done && status != ScriptStatus::not_ready && told_.insert(row->task).second)
             plugin::warn("squad: nobody can send out a %s, the task %s did not run", row->name.c_str(),
                          row->task.c_str());
+        if (!flies_later)
+            tell_deploy(host, worked, who, worked ? made : kNoHandle, squad, at, row->name, why, now);
+        return worked;
+    }
+
+    static void tell_deploy(Host& host, bool worked, Handle who, Handle made, SquadId squad, const Vec3& at,
+                            std::string_view what, std::string_view why, double now)
+    {
         Event said;
         said.kind = worked ? "squad.deployed" : "squad.deploy_refused";
         said.time = now;
         said.source = who;
-        said.subject = worked && !row->thrown ? made : kNoHandle;
+        said.subject = made;
         said.squad = squad;
-        said.at(at).set("what", std::string_view(row->name));
+        said.at(at).set("what", what);
+        if (!worked)
+            said.set("reason", why);
         host.kernel().publish(std::move(said));
+    }
+
+    // Only here a throw counts as made: for the pace of the squad, its plan and whoever listens.
+    void end_throw(Host& host, const Event& said, double now)
+    {
+        const auto found = throws_.find(said.source);
+        if (found == throws_.end())
+            return;
+        const UnderWay done = found->second;
+        throws_.erase(found);
+        const bool worked = said.kind == "actuation.thrown";
+        if (done.machine.empty())
+        {
+            if (worked)
+                core_->thrown(said.source, done.burst, now);
+            core_->order_done(said.source, done.order, worked, worked ? "" : "no_throw", now);
+            return;
+        }
+        const DeployRow* const row = deploys_.row(done.machine);
+        if (row && done.squad != kNoSquad)
+            deploys_.done(done.squad, *row, said.source, worked, kNoHandle, now);
+        tell_deploy(host, worked, said.source, kNoHandle, done.squad, done.at, done.machine, said.text("reason"), now);
     }
 
     // The circle a grenade or suppressive fire is meant for.
@@ -1024,9 +1142,15 @@ class SquadModule final : public Module
             // Mates have moved since it was planned, so it is looked at once more.
             const bool safe = !at || (body_->plan_throw(said.source, *at, arc) && arc.found);
             const bool thrown = safe && body_->throw_grenade(said.source, at);
-            if (thrown)
-                core_->thrown(said.source, static_cast<double>(arc.burst_seconds), now);
-            core_->order_done(said.source, order.id, thrown, thrown ? "" : "no_throw", now);
+            if (!thrown)
+            {
+                core_->order_done(said.source, order.id, false, "no_throw", now);
+                return;
+            }
+            UnderWay& next = throws_[said.source];
+            next = UnderWay();
+            next.order = order.id;
+            next.burst = static_cast<double>(arc.burst_seconds);
             return;
         }
         // Standing guard is only for a squad that suspects nothing.
@@ -1087,6 +1211,7 @@ class SquadModule final : public Module
     std::map<SquadId, Look> looks_;
     std::map<Handle, Target> targets_;
     std::map<Handle, Deed> doing_;
+    std::map<Handle, UnderWay> throws_;
     std::set<Handle> unseen_; // fell where no mate was near
     double next_check_ = 0;
 };

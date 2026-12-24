@@ -1566,6 +1566,30 @@ void deploy_tests()
     Handle who = kNoHandle;
     DeployCore core;
     core.configure(glue.deploys);
+    check(core.row("tick") && core.row("tick")->thrown && core.row("drone") && !core.row("nothing"),
+          "deploy: a machine is found by its name");
+    Registry registry;
+    problems.clear();
+    Handle asked = kNoHandle;
+    bool aimed = false;
+    register_deploys(
+        registry,
+        [&](Handle npc, std::string_view what, const Vec3* at, std::string& error) {
+            asked = npc;
+            aimed = at != nullptr;
+            error = core.row(what) ? "" : "no such machine";
+            return error.empty();
+        },
+        &problems);
+    Value args = Value::object();
+    args.set("npc", Value::ent(3)).set("what", Value::str("tick"));
+    Value answer;
+    std::string error;
+    check(problems.empty() && registry.call("squad.deploy", args, answer, error) && asked == 3 && !aimed,
+          "deploy: a script can ask 1 man for it");
+    args.set("what", Value::str("nothing")).set("at", Value::vec({1, 2, 3}));
+    check(!registry.call("squad.deploy", args, answer, error) && aimed && error.find("no such machine") != error.npos,
+          "deploy: and hears why it did not work");
     check(!core.next(squad, men, tuning, 0, 1, 10, who), "deploy: nobody does it without a fight");
     core.fight(squad, true, 10);
     check(delay > 0 && !core.next(squad, men, tuning, delay, 1, 10 + delay / 2, who),
@@ -1574,6 +1598,19 @@ void deploy_tests()
     const DeployRow* row = core.next(squad, men, tuning, delay, 1, now, who);
     check(row && who == 3, "deploy: the man nobody shoots at does it, never 1 whose hands are busy");
     check(!core.next(squad, men, tuning, delay, 0, now, who), "deploy: a difficulty can turn it off");
+
+    // Not before the throw is over 1 way or the other is anybody else asked for the same machine.
+    {
+        DeployCore waiting = core;
+        Handle other = kNoHandle;
+        const DeployRow first = *row;
+        waiting.begin(squad, first, who, now);
+        const DeployRow* const next = waiting.next(squad, men, tuning, delay, 1, now, other);
+        check(!next || next->name != first.name, "deploy: 1 machine of a kind is under way at a time");
+        waiting.done(squad, first, who, false, kNoHandle, now);
+        const DeployRow* const again = waiting.next(squad, men, tuning, delay, 1, now, other);
+        check(again && again->name == first.name && other != who, "deploy: a throw that failed is no deployment");
+    }
 
     // A refusal is no deployment: another man tries at once, the same man later.
     core.done(squad, *row, who, false, kNoHandle, now);

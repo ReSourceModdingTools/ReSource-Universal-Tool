@@ -279,32 +279,6 @@ try {
     foreach ($name in @([Environment]::GetEnvironmentVariables('Process').Keys)) { if (-not $savedEnvironment.ContainsKey($name)) { [Environment]::SetEnvironmentVariable($name, $null, 'Process') } }
     foreach ($name in $savedEnvironment.Keys) { [Environment]::SetEnvironmentVariable($name, $savedEnvironment[$name], 'Process') }
 }
-if ($SelfTest) {
-    # The 3 suites are separate processes with their own temporary folders, so they run side by side. The longest one prints
-    # live; the output of the others follows it. Each must exit with 0.
-    $suites = @(@('map-reference-self-test','Reference map self-test failed.'),@('self-test','Self-tests failed.'),@('tutorial-self-test','Tutorial self-test failed.'))
-    $running = @(foreach ($suite in $suites) {
-        $start = [Diagnostics.ProcessStartInfo]::new((Join-Path $buildDirectory $OutputName), $suite[0])
-        $start.WorkingDirectory = $buildDirectory; $start.UseShellExecute = $false; $start.CreateNoWindow = $true
-        $start.RedirectStandardOutput = $true; $start.RedirectStandardError = $true
-        $start.StandardOutputEncoding = $start.StandardErrorEncoding = [Text.UTF8Encoding]::new($false)
-        $process = [Diagnostics.Process]::Start($start)
-        @{ Name = $suite[0]; Failure = $suite[1]; Process = $process; Errors = $process.StandardError.ReadToEndAsync(); Output = if ($suite[0] -ne $suites[0][0]) { $process.StandardOutput.ReadToEndAsync() } }
-    })
-    try {
-        while ($null -ne ($line = $running[0].Process.StandardOutput.ReadLine())) { Write-Host $line }
-        foreach ($run in $running) {
-            if ($run.Output) { Write-Host $run.Output.Result.TrimEnd() }
-            if ($run.Errors.Result) { Write-Host $run.Errors.Result.TrimEnd() }
-            $run.Process.WaitForExit()
-            Write-Host ('{0}: {1:N1} s' -f $run.Name, ($run.Process.ExitTime - $run.Process.StartTime).TotalSeconds)
-        }
-        $failed = @($running | Where-Object { $_.Process.ExitCode -ne 0 } | ForEach-Object { $_.Failure })
-        if ($failed.Count) { throw ($failed -join ' ') }
-    } finally {
-        foreach ($run in $running) { if (-not $run.Process.HasExited) { $run.Process.Kill() }; $run.Process.Dispose() }
-    }
-}
 
 if ($BuildModules) {
     # rewire compile host plugin (Detours from the SDK named by RUT_SDK_ROOT)
@@ -350,3 +324,29 @@ if ($BuildModules) {
 }
 & python -B -c "import pathlib,sys,json;sys.path.insert(0,str(next(pathlib.Path(sys.argv[1]).glob('*/scripts/rut_paths.py')).parent));import rut_paths,universal_worker;(rut_paths.ROOT/'build/catalog.json').write_text(json.dumps(universal_worker.catalog()),encoding='utf-8')" $projectDirectory
 if ($LASTEXITCODE -ne 0) { throw 'Command catalog generation failed.' }
+if ($SelfTest) {
+    # The 3 suites are separate processes with their own temporary folders, so they run side by side. The longest one prints
+    # live; the output of the others follows it. Each must exit with 0.
+    $suites = @(@('map-reference-self-test','Reference map self-test failed.'),@('self-test','Self-tests failed.'),@('tutorial-self-test','Tutorial self-test failed.'))
+    $running = @(foreach ($suite in $suites) {
+        $start = [Diagnostics.ProcessStartInfo]::new((Join-Path $buildDirectory $OutputName), $suite[0])
+        $start.WorkingDirectory = $buildDirectory; $start.UseShellExecute = $false; $start.CreateNoWindow = $true
+        $start.RedirectStandardOutput = $true; $start.RedirectStandardError = $true
+        $start.StandardOutputEncoding = $start.StandardErrorEncoding = [Text.UTF8Encoding]::new($false)
+        $process = [Diagnostics.Process]::Start($start)
+        @{ Name = $suite[0]; Failure = $suite[1]; Process = $process; Errors = $process.StandardError.ReadToEndAsync(); Output = if ($suite[0] -ne $suites[0][0]) { $process.StandardOutput.ReadToEndAsync() } }
+    })
+    try {
+        while ($null -ne ($line = $running[0].Process.StandardOutput.ReadLine())) { Write-Host $line }
+        foreach ($run in $running) {
+            if ($run.Output) { Write-Host $run.Output.Result.TrimEnd() }
+            if ($run.Errors.Result) { Write-Host $run.Errors.Result.TrimEnd() }
+            $run.Process.WaitForExit()
+            Write-Host ('{0}: {1:N1} s' -f $run.Name, ($run.Process.ExitTime - $run.Process.StartTime).TotalSeconds)
+        }
+        $failed = @($running | Where-Object { $_.Process.ExitCode -ne 0 } | ForEach-Object { $_.Failure })
+        if ($failed.Count) { throw ($failed -join ' ') }
+    } finally {
+        foreach ($run in $running) { if (-not $run.Process.HasExited) { $run.Process.Kill() }; $run.Process.Dispose() }
+    }
+}

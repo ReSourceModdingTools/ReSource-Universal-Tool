@@ -152,6 +152,8 @@ struct MapAudioPanelState
     bool catalog_started{};
     std::string browse_key, browse_filter;
     int browse_source{}, browse_repeat{}; // sound events or soundscapes; every event, loops or one shot
+    std::filesystem::path game_folder; // the game the lists below were read from
+    std::uint64_t reads{};             // counts finished reads of those lists
     // Soundscapes and environments of the installed game (zones.folder overrides where they are read).
     std::future<audio_zones::Library> library_job;
     audio_zones::Library library;

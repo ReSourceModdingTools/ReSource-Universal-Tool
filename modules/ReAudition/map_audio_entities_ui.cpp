@@ -94,6 +94,18 @@ void preview(MapAudioPanelState &s, std::size_t index)
     });
 }
 
+// Another game folder in the settings makes every list of the installed game be read again.
+void follow_game_folder(MapAudioPanelState &s)
+{
+    auto folder = watched_game_folder();
+    // Replacing a running std::async future would block on it, so a running read finishes first.
+    if (s.game_folder == folder || s.catalog_job.valid() || s.playback_job.valid() || s.library_job.valid())
+        return;
+    s.game_folder = std::move(folder);
+    s.catalog_started = s.playback_started = false;
+    if (s.zones.folder.empty())
+        s.library_started = false;
+}
 void poll_catalog(MapAudioPanelState &s)
 {
     if (!s.catalog_started)
@@ -103,6 +115,7 @@ void poll_catalog(MapAudioPanelState &s)
     }
     if (s.catalog_job.valid() && s.catalog_job.wait_for(0s) == std::future_status::ready)
     {
+        ++s.reads;
         try
         {
             s.catalog = s.catalog_job.get();
@@ -360,6 +373,7 @@ MapAudioAction draw_map_audio_panel(Editor &editor, MapAudioPanelState &s, Vec3 
     ImGui::PushID("map-audio-authoring");
     MapAudioAction action = MapAudioAction::None;
     poll_audio_sources(s);
+    follow_game_folder(s);
     poll_catalog(s);
     poll_library(s);
     if (s.preview_job.valid() && s.preview_job.wait_for(0s) == std::future_status::ready)

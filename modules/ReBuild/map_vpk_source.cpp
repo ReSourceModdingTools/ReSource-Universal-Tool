@@ -15,6 +15,8 @@
 #include <fstream>
 #include <iterator>
 #include <map>
+#include <mutex>
+#include <optional>
 #include <set>
 namespace rsr::map
 {
@@ -44,10 +46,14 @@ fs::path rut_root()
         return {};
     return fs::path(p).parent_path().parent_path();
 }
+fs::path settings_file()
+{
+    return rsr::workspace_root() / "universal-settings.json";
+}
 std::map<std::string, std::string> dependencies()
 {
     std::map<std::string, std::string> deps;
-    std::ifstream f(rsr::workspace_root() / "universal-settings.json", std::ios::binary);
+    std::ifstream f(settings_file(), std::ios::binary);
     if (!f)
         return deps;
     std::string text{std::istreambuf_iterator<char>(f), {}};
@@ -357,6 +363,21 @@ std::filesystem::path normalize_game_install(std::filesystem::path root)
 std::filesystem::path environment_game_folder()
 {
     return game_folder();
+}
+std::filesystem::path watched_game_folder()
+{
+    static std::mutex lock;
+    static std::optional<fs::file_time_type> read;
+    static fs::path folder;
+    std::error_code error;
+    const auto written = fs::last_write_time(settings_file(), error);
+    const std::lock_guard guard(lock);
+    if (!read || *read != written)
+    {
+        folder = game_folder();
+        read = written;
+    }
+    return folder;
 }
 std::string game_folder_missing_text()
 {

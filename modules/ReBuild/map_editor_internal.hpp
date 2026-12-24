@@ -6624,6 +6624,8 @@ const char *tool_title(const State &s);
 void tool_body(State &s, ID3D11Device *device);
 void tools_panel(State &s, ID3D11Device *device);
 void annotation_panel(State &s);
+bool delete_selection_available(const State &s);
+void delete_selection(State &s);
 void properties_panel(State &s, ID3D11Device *device);
 #include "map_editor_brush_resize.inl" // resize the selection: face handles, Width/Depth/Height, adjust box
 
@@ -6761,6 +6763,8 @@ void terrain_tool_hint(State &s);
 void terrain_tool_tiles(State &s);
 void draw_menu_status(State &s, ImVec2 p, float width);
 void annotation_panel(State &s);
+bool delete_selection_available(const State &s);
+void delete_selection(State &s);
 void viewport(State &s, ID3D11Device *device);
 void command_palette_frame(State &s);
 void draw_layout_menu(State &s);

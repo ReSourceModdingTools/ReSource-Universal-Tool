@@ -79,10 +79,7 @@ struct Profile
     std::vector<Rule<Beam>> beams;
     std::vector<Rule<LightKeys>> lights;
     std::vector<Rule<WindKeys>> winds;
-<<<<<<< origin/main
-=======
     std::vector<TypeStyle> types;
->>>>>>> 1dfba1289247efffe35883b7a90aaed2a9743044
     std::vector<Rule<SpriteKeys>> sprites;
     std::vector<unsigned> rope_nodes;
     std::array<double, 2> subdivision{};
@@ -136,13 +133,10 @@ const Profile &profile()
                             color(row, "color"),
                             color(row, "gust_color")};
         });
-<<<<<<< origin/main
-=======
         if (const auto *rows = rb_profile::member(root, "type_colors"); rows && rows->IsArray())
             for (const auto &row : rows->GetArray())
                 p.types.push_back({text(row, "label"), color(row, "color"), rb_profile::real(row, "fill", 0),
                                    text(row, "source"), rb_profile::strings(rb_profile::member(&row, "kinds"))});
->>>>>>> 1dfba1289247efffe35883b7a90aaed2a9743044
         rules(root, "sprites", p.sprites, [&](const rapidjson::Value &row) {
             return SpriteKeys{rb_profile::strings(rb_profile::member(&row, "keys")),
                               rb_profile::strings(rb_profile::member(&row, "materials"))};

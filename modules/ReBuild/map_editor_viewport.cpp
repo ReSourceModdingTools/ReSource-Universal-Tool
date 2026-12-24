@@ -923,12 +923,20 @@ void viewport(State &s, ID3D11Device *device)
     }
     if (ImGui::IsMouseClicked(ImGuiMouseButton_Left))
         s.viewport_click_route |= (hovered ? 64u : 0u) | (handle_hit ? 128u : 0u);
-    if (hovered && !s.face_mode && !s.sculpt_mode && !s.paint_mode && !s.material_paint_mode &&
-        s.authoring == AuthoringMode::None && !s.flying && s.drag_axis < 0 && !handle_hit && s.trigger_drag_axis < 0 &&
+    if (hovered && annotation_ui.hovered && !handle_hit && s.drag_axis < 0 &&
         ImGui::IsMouseClicked(ImGuiMouseButton_Left))
+    {
+        annotation_select(s, annotation_ui.hovered, false);
+        focus_prop_tab(s, PropTab::Notes);
+    }
+    else if (hovered && !s.face_mode && !s.sculpt_mode && !s.paint_mode && !s.material_paint_mode &&
+             s.authoring == AuthoringMode::None && !s.flying && s.drag_axis < 0 && !handle_hit &&
+             s.trigger_drag_axis < 0 && ImGui::IsMouseClicked(ImGuiMouseButton_Left))
     {
         s.viewport_click_route |= 256u;
         auto picked = pick();
+        if (!picked.id)
+            annotation_ui.selected = 0;
         const auto to_group = [&](PickResult &p) { pick_group(s, p); };
         to_group(picked);
         const bool toggle = shortcut_held("select.toggle");
@@ -1037,9 +1045,7 @@ void viewport(State &s, ID3D11Device *device)
         }
         if (s.drag_axis < 0 && shortcut_pressed("edit.delete"))
         {
-            s.editor.erase_selection();
-            changed(s);
-            RSR_TUT_EVENT("rebuild.editor.deleted");
+            delete_selection(s);
         }
         if (s.drag_axis < 0 && shortcut_pressed("edit.undo"))
         {
@@ -1054,7 +1060,8 @@ void viewport(State &s, ID3D11Device *device)
             changed(s);
         }
     }
-    context_menu(s, context_tap ? std::optional<PickResult>(pick()) : std::nullopt);
+    context_menu(s, context_tap && !annotation_context_open(s) ? std::optional<PickResult>(pick()) : std::nullopt);
+    annotation_context_menu(s);
     // Last, after every tool frame chose its cursor: the active tool's pointer over the bare viewport.
     tool_pointer(s, hovered && !fly_held && !s.flying && !handle_hit && s.drag_axis < 0);
     draw_viewport_hints(s, ImRect{origin, {origin.x + size.x, origin.y + size.y}});

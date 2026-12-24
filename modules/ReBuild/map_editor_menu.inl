@@ -225,12 +225,8 @@ void draw_map_editor_menu()
             clipboard_action(s, ClipboardAction::Duplicate);
         ImGui::Separator();
         if (ImGui::MenuItem("Delete selection", shortcut_label("edit.delete").c_str(), false,
-                            !s.editor.selection().empty()))
-        {
-            s.editor.erase_selection();
-            changed(s);
-            RSR_TUT_EVENT("rebuild.editor.deleted");
-        }
+                            delete_selection_available(s)))
+            delete_selection(s);
         if (ImGui::MenuItem("Snap selection", nullptr, false, !s.editor.selection().empty()))
         {
             redo_box::snap(s, s.grid);

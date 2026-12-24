@@ -63,7 +63,7 @@ $arguments += @($buildProfile.sdkIncludes) | ForEach-Object { "/I$(Join-Path $Sd
 # The plugin's own headers come first, so they can declare what the SDK headers leave out.
 $arguments += @($buildProfile.forceIncludes) | Where-Object { $_ } | ForEach-Object { "/FI$(Join-Path $PSScriptRoot $_)" }
 $arguments += @($buildProfile.sdkForceIncludes) | ForEach-Object { "/FI$(Join-Path $SdkRoot $_)" }
-$arguments += @("/Fo$objects\", "/Fe$output\$($buildProfile.name).dll")
+$arguments += @("/Fo$objects/", "/Fe$output\$($buildProfile.name).dll")
 $arguments += @($buildProfile.sources) | ForEach-Object { Join-Path $PSScriptRoot $_ }
 $arguments += @('/link', "/IMPLIB:$objects\$($buildProfile.name).lib")
 $arguments += @($buildProfile.linkOptions) + $libraries

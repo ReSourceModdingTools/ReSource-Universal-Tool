@@ -32,7 +32,7 @@ struct Panel
     std::uint64_t report_revision{};
     Definition draft;
     std::vector<Definition> installed;
-    std::string original, folder, filter;
+    std::string original, folder;
     std::vector<std::string> environments, stock;
     std::uint64_t revision{};
 };

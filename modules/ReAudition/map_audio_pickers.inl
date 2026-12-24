@@ -7,6 +7,7 @@ void poll_library(MapAudioPanelState &s)
     if (s.library_job.valid() && s.library_job.wait_for(0s) == std::future_status::ready)
         try
         {
+            ++s.reads;
             s.library = s.library_job.get();
             auto &p = s.zones;
             p.installed = s.library.soundscapes;
@@ -47,6 +48,7 @@ void poll_library(MapAudioPanelState &s)
     if (s.playback_job.valid() && s.playback_job.wait_for(0s) == std::future_status::ready)
         try
         {
+            ++s.reads;
             std::tie(s.playback, s.playback_errors) = s.playback_job.get();
         }
         catch (const std::exception &e)
@@ -278,15 +280,13 @@ bool event_browser(MapAudioPanelState &s, std::string &chosen)
         const MapAudioPanelState *owner{};
         std::string filter;
         int source{}, repeat{};
-        std::size_t events{}, soundscapes{}, playback{};
+        std::uint64_t reads{};
         bool operator==(const Shown &) const = default;
     };
     static Shown state;
     static std::vector<std::size_t> shown;
     const auto &loops = s.library.soundscapes;
-    if (Shown now{&s,           lower(s.browse_filter), s.browse_source,  s.browse_repeat, s.catalog.names.size(),
-                  loops.size(), s.playback.size()};
-        !(now == state))
+    if (Shown now{&s, lower(s.browse_filter), s.browse_source, s.browse_repeat, s.reads}; !(now == state))
     {
         state = std::move(now);
         shown.clear();

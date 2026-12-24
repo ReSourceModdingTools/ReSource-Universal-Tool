@@ -13,16 +13,7 @@ void point_properties(MapAudioPanelState &s, const Editor *editor)
             s.dirty = true;
         }
     }
-<<<<<<< origin/main
-    if (!ImGui::TreeNode("Sound path along a brush"))
-        return;
-    // Keep segment keys and ordering as authored. No
-    // assumption about numbering, coordinate space or a mandatory suffix.
-    edit_field(s, {"parentBrushModel", "Parent brush model (*number)", "", K::Text});
-    for (auto &[key, v] : props)
-        if (key.starts_with("polyline_segment_"))
-=======
-    // FUN_1405e19e0: the sound sits at the point of the path nearest to the listener. Coordinates count from the entity.
+    // The sound sits at the point of the path nearest to the listener. Coordinates count from the entity.
     std::vector<std::string> unreadable;
     const auto segments = audio_path(props, &unreadable);
     auto points = audio_path_points(segments);
@@ -32,7 +23,6 @@ void point_properties(MapAudioPanelState &s, const Editor *editor)
         bool changed = false;
         std::size_t remove = SIZE_MAX, insert = SIZE_MAX;
         for (std::size_t i = 0; i < points.size(); ++i)
->>>>>>> 1dfba1289247efffe35883b7a90aaed2a9743044
         {
             ImGui::PushID(int(i));
             double at[] = {points[i].x, points[i].y, points[i].z};

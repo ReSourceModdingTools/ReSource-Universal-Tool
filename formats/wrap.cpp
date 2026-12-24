@@ -272,13 +272,12 @@ ExportResult export_wrap(const Package &p, const Asset &a, WrapExportOptions opt
 namespace
 {
 constexpr std::uint32_t wrap_head_size = 16, wrap_alignment = 16;
-// Page sizes and PagePtr offsets are 32-bit and unsigned in the engine: r5apex.exe 0x14043e082 and 0x14043e08b load the
-// offset zero-extended and add it to a 64-bit page address. Segment sizes and file offsets are 64-bit (0x140439d1f), so
-// neither a segment nor the package has a bound of its own.
+// Page sizes and PagePtr offsets are 32-bit and unsigned in the engine. Segment sizes and file offsets are 64-bit, so neither a
+// segment nor the package has a bound of its own.
 constexpr U page_limit = (std::numeric_limits<std::uint32_t>::max)();
 constexpr std::size_t page_count_limit = (std::numeric_limits<std::uint16_t>::max)(); // u16 at 0x4E and in each asset
-constexpr std::size_t segment_limit = 20;  // the loader keeps segment offsets in an array of 20 (0x14043fb90)
-constexpr U tracked_asset_limit = 0x20000; // asset records of the engine for all packages (0x14043d3c0)
+constexpr std::size_t segment_limit = 20;  // the loader keeps segment offsets in an array of 20
+constexpr U tracked_asset_limit = 0x20000; // asset records of the engine for all packages
 constexpr U stream_alignment = 4096;       // streamed offsets keep a file index in their low 12 bits
 
 U aligned(U value, U alignment)

@@ -1,10 +1,6 @@
 {
  "schema": "resource-audio-entities-v1",
-<<<<<<< origin/main
- "meaning": "Map audio entity classes, their editable fields, roles and authoring presets. Roles: emitter (point Miles emitter; soundName is copied into 64 bytes), soundscape (point soundscape; radius -1 means unlimited), volume (brush soundscape zone), floor (floor reference linked to a volume by keys.floorLink). eventKeys lists the keys holding Miles event names, first key canonical; later keys are RUT import aliases. Field kinds: text, event, target, real, integer, boolean.",
-=======
- "meaning": "Map audio entity classes, their editable fields, roles and authoring presets. Roles: emitter (point Miles emitter; S3 FUN_1405e19e0, constructor FUN_1405e17e0, soundName copied into 64 bytes by FUN_1401f9c10), soundscape (point soundscape; radius -1 means unlimited), volume (brush soundscape zone), floor (floor reference linked to a volume by keys.floorLink). eventKeys lists the keys holding Miles event names, first key canonical; later keys are RUT import aliases. Field kinds: text, event, target, real, integer, boolean. A field row may add the game list its value is picked from (environment or soundscape, empty for none) and a note on what the game does with it. A class note says the same for the class.",
->>>>>>> 1dfba1289247efffe35883b7a90aaed2a9743044
+ "meaning": "Map audio entity classes, their editable fields, roles and authoring presets. Roles: emitter (point Miles emitter; soundName is copied into 64 bytes), soundscape (point soundscape; radius -1 means unlimited), volume (brush soundscape zone), floor (floor reference linked to a volume by keys.floorLink). eventKeys lists the keys holding Miles event names, first key canonical; later keys are RUT import aliases. Field kinds: text, event, target, real, integer, boolean. A field row may add the game list its value is picked from (environment or soundscape, empty for none) and a note on what the game does with it. A class note says the same for the class.",
  "keys": {
   "identity": "link_guid",
   "floorLink": "link_to_guid_0",

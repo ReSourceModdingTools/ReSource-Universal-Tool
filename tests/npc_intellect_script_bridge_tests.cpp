@@ -584,6 +584,21 @@ void fetch_tests()
     check(problems.size() == 1 && heard.size() == 3, "script_bridge: a fact nobody can read is named");
 }
 
+void signature_tests()
+{
+    check(same_signature("void functionref( entity, entity = 0 )", "void functionref( entity, entity )"),
+          "a parameter that may be left out is the same type");
+    check(same_signature("void functionref( vector = <0, 0, 0>, int = 3, string )", "void functionref(vector,int,string)"),
+          "a left out vector ends where the next parameter begins");
+    check(same_signature("entity functionref( void functionref( int = 1 ), int )",
+                         "entity functionref( void functionref( int ), int )"),
+          "a function among the parameters is read as well");
+    check(!same_signature("void functionref( entity, entity = 0 )", "void functionref( entity )"),
+          "another number of parameters is another type");
+    check(!same_signature("void functionref( entity, int )", "void functionref( entity, float )"), "so is another type");
+    check(!same_signature("bool functionref( entity )", "void functionref( entity )"), "so is another answer");
+}
+
 void task_tests()
 {
     Bench bench;
@@ -839,6 +854,7 @@ const npci_tests::Suite suite("script_bridge", [] {
     dispatch_tests();
     callback_tests();
     fetch_tests();
+    signature_tests();
     task_tests();
     chain_tests();
     entry_tests();

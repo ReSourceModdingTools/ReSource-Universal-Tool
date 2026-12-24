@@ -515,12 +515,18 @@ class ScriptBridgeModule final : public Module, public ScriptBridge
             return known->second;
         if (missing_functions_.count(id))
             return nullptr;
-        void* const found = vms_.find_function(name, signature);
+        std::string other;
+        void* const found = vms_.find_function(name, signature, other);
         if (found)
             functions_.emplace(std::move(id), found);
         else if (server_runs_)
+        {
             // Once the server ticks its scripts are complete, so a function that is not there stays missing.
+            if (!other.empty())
+                plugin::warn("script_bridge: %s is \"%s\" in the loaded scripts and is not called, wanted \"%s\"",
+                             std::string(name).c_str(), other.c_str(), std::string(signature).c_str());
             missing_functions_.insert(std::move(id));
+        }
         return found;
     }
 

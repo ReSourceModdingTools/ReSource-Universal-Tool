@@ -374,6 +374,10 @@
      "rva": "0x7d9330",
      "bytes": "48 89 5c 24 10 56 48 83 ec 20 80 b9 90 00 00 00"
     },
+    "script_type_text": {
+     "rva": "0xb2d120",
+     "bytes": "48 83 ec 28 83 39 00 4c 8b c9 75 0c 8b 49 08 48 83 c4 28 e9 18 ec ff ff"
+    },
     "script_find_function": {
      "rva": "0x1055900",
      "bytes": "48 89 5c 24 08 48 89 74 24 10 57 48 83 ec 50 48"
@@ -1730,6 +1734,12 @@
     "script_vm": {
      "squirrel": [
       "0x8",
+      8
+     ]
+    },
+    "script_closure": {
+     "type": [
+      "0x68",
       8
      ]
     },

@@ -68,6 +68,32 @@ const char* status_text(ScriptStatus status)
     return "the script stopped with an error, see the game's log";
 }
 
+bool same_signature(std::string_view one, std::string_view other)
+{
+    const auto plain = [](std::string_view text) {
+        std::string out;
+        int depth = 0, left_out = 0; // the depth of brackets a left out value began at
+        for (const char letter : text)
+        {
+            if (letter == ' ' || letter == '\t')
+                continue;
+            const bool closes = letter == ')' || letter == '>' || letter == ']' || letter == '}';
+            if (left_out > 0 && depth == left_out && (letter == ',' || closes))
+                left_out = 0;
+            if (letter == '=' && left_out == 0)
+                left_out = depth;
+            if (left_out == 0)
+                out += letter;
+            if (letter == '(' || letter == '<' || letter == '[' || letter == '{')
+                ++depth;
+            else if (closes)
+                --depth;
+        }
+        return out;
+    };
+    return plain(one) == plain(other);
+}
+
 const TaskFunction* usable_function(ScriptBridge& bridge, const BridgeSettings& settings, std::string_view task)
 {
     const auto row = settings.tasks.find(task);

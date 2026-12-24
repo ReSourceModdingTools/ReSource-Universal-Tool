@@ -1,5 +1,7 @@
 #include "game_vm.hpp"
 
+#include "script_entries.hpp"
+
 #include "../plugin.hpp"
 
 #include <cmath>
@@ -154,8 +156,12 @@ bool GameVms::load(Host& host, std::string& problem)
         return false;
 
     // What follows switches off 1 ability each when it is missing.
-    if (!function("script_find_function", find_))
+    if (!function("script_find_function", find_) || !function("script_type_text", type_text_) ||
+        !field("script_closure.type", 8, closure_type_at_))
+    {
+        find_ = nullptr;
         plugin::warn("script_bridge: functions of the game's scripts cannot be called in this game build");
+    }
     can_publish_ = field("squirrel_vm.root_table", sizeof(SqObject), root_table_at_) &&
                    field("shared_state.native_functions", sizeof(void*), natives_at_) &&
                    function("script_raw_get", raw_get_);
@@ -327,10 +333,23 @@ bool GameVms::can_call_server() const
     return find_ && running(VmKind::server);
 }
 
-void* GameVms::find_function(std::string_view name, std::string_view signature) const
+void* GameVms::find_function(std::string_view name, std::string_view signature,
+                             std::string& other) const
 {
+    other.clear();
     void* const vm = running(VmKind::server);
-    return find_ && vm ? find_(vm, std::string(name).c_str(), std::string(signature).c_str(), nullptr) : nullptr;
+    // Without a type: the game ends itself when the type it is given is not the function's own.
+    void* const found = find_ && vm ? find_(vm, std::string(name).c_str(), nullptr, nullptr) : nullptr;
+    if (!found)
+        return nullptr;
+    const SqObject function = read<SqObject>(found, 0);
+    const void* const type =
+        function.type == closure_tag_ && function.value ? read<void*>(function.value, closure_type_at_) : nullptr;
+    const char* const text = type ? type_text_(type) : nullptr;
+    if (text && same_signature(text, signature))
+        return found;
+    other = text ? text : "something that is no script function";
+    return nullptr;
 }
 
 ScriptStatus GameVms::call(void* function, const std::vector<ScriptValue>& args, ScriptValue* result) const

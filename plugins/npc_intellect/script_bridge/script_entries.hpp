@@ -35,6 +35,10 @@ class ScriptKeys
 
 const char* status_text(ScriptStatus status);
 
+// Whether 2 function types, written the script way, take and give the same. Spaces do not count, and neither does what a
+// parameter is when it is left out ("entity = null"): the bridge passes every one.
+bool same_signature(std::string_view one, std::string_view other);
+
 // The first function of a task that the loaded scripts have, with all that follow it. Null when there is none.
 const TaskFunction* usable_function(ScriptBridge& bridge, const BridgeSettings& settings, std::string_view task);
 

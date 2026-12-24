@@ -130,7 +130,8 @@ class GameVms
 
     bool can_call_server() const;
     // A handle to a function of the server's scripts, null when they have none. Stays valid as long as the VM.
-    void* find_function(std::string_view name, std::string_view signature) const;
+    // Null when there is none, or when it is of another type: `other` is then that type, the script way.
+    void* find_function(std::string_view name, std::string_view signature, std::string& other) const;
     ScriptStatus call(void* function, const std::vector<ScriptValue>& args, ScriptValue* result) const;
     // Calls a script function with 1 value. False when the script stopped with an error.
     bool call_back(VmKind kind, void* function, const Value& value, bool entity_numbers) const;
@@ -153,6 +154,7 @@ class GameVms
 
   private:
     using InstanceFn = SqObject* (*)(void* entity);
+    using TypeTextFn = const char* (*)(const void* type);
     using FindFn = void* (*)(void* vm, const char* name, const char* signature, void* scope);
     using KeepFn = void* (*)(void* vm, const SqObject* object);
     using FreeFn = void (*)(void* vm, ScriptVariant* variant);
@@ -175,6 +177,8 @@ class GameVms
     std::uint32_t mask_ = 0;
     InstanceFn server_instance_ = nullptr, client_instance_ = nullptr;
     FindFn find_ = nullptr;
+    TypeTextFn type_text_ = nullptr;
+    std::uint32_t closure_type_at_ = 0;
     KeepFn keep_ = nullptr;
     FreeFn free_ = nullptr;
     RawGetFn raw_get_ = nullptr;

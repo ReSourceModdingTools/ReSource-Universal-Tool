@@ -169,22 +169,6 @@
      "signature": "void functionref( entity, entity )",
      "args": [ { "type": "entity", "from": "result" }, { "type": "entity", "from": "source" } ]
     }
-   },
-   {
-    "function": "NpcIntellect_FindRack",
-    "signature": "entity functionref( entity, string, string, float )",
-    "args": [
-     { "type": "entity", "from": "source" },
-     { "type": "string", "value": "rack_spectre_wall" },
-     { "type": "string", "query": "actuation.sequence", "args": {
-      "who": { "type": "entity", "from": "source" }, "name": { "type": "string", "value": "pt_console_idle" } } },
-     { "type": "float", "value": 500 }
-    ],
-    "then": {
-     "function": "ResourceSpectreRack_Deploy",
-     "signature": "void functionref( entity, entity = null )",
-     "args": [ { "type": "entity", "from": "result" }, { "type": "entity", "from": "source" } ]
-    }
    }
   ],
   "deploy.titan_stun": [

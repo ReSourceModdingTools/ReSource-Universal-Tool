@@ -42,6 +42,7 @@ entity function NpcIntellect_HealDrone( entity npc, string aiSettings, string an
     entity drone = CreateEntity( "script_mover" )
     drone.kv.solid = SOLID_VPHYSICS
     drone.kv.fadedist = -1
+    drone.kv.SpawnAsPhysicsMover = 0 // NonPhysicsMoveTo is a script error on the others
     drone.SetValueForModelKey( model )
     drone.SetOrigin( npc.EyePosition() )
     drone.SetAngles( FlatAngles( <0, 0, 0>, npc.GetForwardVector() ) )

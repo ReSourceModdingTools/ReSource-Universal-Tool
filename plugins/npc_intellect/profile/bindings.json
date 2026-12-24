@@ -390,8 +390,8 @@
      "bytes": "48 89 5c 24 08 48 89 6c 24 10 48 89 74 24 18 57 48 83 ec 30 48 85 c9 74 7e 0f b7 1d"
     },
     "npc_give_weapon": {
-     "rva": "0xe93910",
-     "bytes": "48 89 5c 24 08 57 48 83 ec 20 48 83 b9 d8 0f 00 00 00 48 8b fa 48 8b d9 75 21"
+     "rva": "0xe937e0",
+     "bytes": "40 53 48 83 ec 40 48 85 d2 c7 44 24 38 00 00 00 00 4c 8b ca c6 44 24 30 01"
     },
     "set_active_weapon_by_name": {
      "rva": "0xcdeec0",

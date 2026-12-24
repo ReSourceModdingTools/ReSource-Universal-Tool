@@ -39,29 +39,11 @@ a table. Run the call again after an update of the plugin: the names in the file
 - Whole numbers come back as `int` and others as `float`. Use `.tofloat()` where a float is needed.
 - Vectors, strings, bools, arrays, tables and entities pass both ways. Functions, structs and classes do not.
 
-## Scripts that also run without the plugin
+## Scripts need the plugin
 
-A script that names `NpcIntellect_Call` directly does not compile when the plugin is not installed. Such a script asks
-for the function by name while it runs. The plugin puts each of its functions into the root table of the VM under its
-own name, before any script runs:
-
-```squirrel
-if ( "NpcIntellect_Call" in getroottable() )
-{
-    var entry = getroottable()[ "NpcIntellect_Call" ]
-    expect var functionref( string, var )( entry )
-    var id = entry( "squad.by_name", { name = "alpha", team = TEAM_IMC } )
-}
-```
-
-- The test works for every function in the table above, in all 3 VMs, and for the functions other modules of the plugin
-  add to the server VM.
-- The `functionref` has the return type and the parameter types of the function it stands for.
-- Without the plugin the test is false. It is also false in a game build where the plugin cannot reach the root table.
-  The log then says so once.
-- `getroottable()` finds only what somebody put there. The game's own functions are not in it.
-- Not tried in the game yet: that the cast accepts a function of the plugin.
-- A script made only for the plugin does not need this and calls the functions by name.
+A script that calls a function of the plugin does not compile without the plugin. The game's compiler does not let a
+script call a function it takes from `getroottable()` (a `var`), so call the functions by name. Put such scripts in a
+mod that is only enabled together with the plugin.
 
 ## Server
 

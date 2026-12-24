@@ -72,6 +72,9 @@ using SetNumberFn = void (*)(void*, int);
 using FindWeaponFn = void* (*)(const char*);
 using GiveWeaponFn = void (*)(void*, const char*);
 using HoldWeaponFn = void (*)(void*, unsigned, const char*);
+using FreeSlotFn = unsigned char (*)(void*, const void*);
+using CarriedWeaponFn = void* (*)(void*, const char*);
+using TakeWeaponFn = void (*)(void*, void*);
 using LookTargetFn = void (*)(void*, const Vec3*, float, float, float);
 using IdealYawFn = void (*)(void*, const Vec3*);
 using NamedSettingsFn = void (*)(void*, const char*);
@@ -322,6 +325,10 @@ class ActuationModule final : public Module, public EngineHands
     FindWeaponFn find_weapon_ = nullptr;
     GiveWeaponFn give_weapon_ = nullptr;
     HoldWeaponFn hold_weapon_ = nullptr;
+    FreeSlotFn free_slot_ = nullptr;
+    CarriedWeaponFn carried_weapon_ = nullptr;
+    TakeWeaponFn take_weapon_ = nullptr;
+    const Field* inventory_ = nullptr;
     LookTargetFn add_look_ = nullptr;
     IdealYawFn ideal_yaw_ = nullptr;
     NamedSettingsFn set_ai_settings_ = nullptr;
@@ -573,6 +580,10 @@ bool ActuationModule::load(Host& host)
     take(host, "find_weapon_info", find_weapon_);
     take(host, "npc_give_weapon", give_weapon_);
     take(host, "set_active_weapon_by_name", hold_weapon_);
+    take(host, "free_weapon_slot", free_slot_);
+    take(host, "carried_weapon_by_name", carried_weapon_);
+    take(host, "take_weapon", take_weapon_);
+    inventory_ = host.build().field("character.inventory");
     take(host, "add_look_target", add_look_);
     take(host, "set_ideal_yaw", ideal_yaw_);
     take(host, "set_ai_settings", set_ai_settings_);
@@ -1794,22 +1805,39 @@ bool ActuationModule::set_shield(Handle who, int most, std::string& error)
 bool ActuationModule::give_weapon(Handle who, const std::string& name, std::string& error)
 {
     void* const npc = npc_of(who);
-    if (!npc || !find_weapon_ || !give_weapon_ || !hold_weapon_)
+    if (!npc || !find_weapon_ || !give_weapon_ || !hold_weapon_ || !free_slot_ || !carried_weapon_ || !take_weapon_ ||
+        !inventory_)
     {
         error = npc ? "this game build has no known way to give it" : "he is gone";
         return false;
     }
-    if (!find_weapon_(name.c_str()))
+    const void* const info = find_weapon_(name.c_str());
+    if (!info)
     {
         error = "this level has not loaded " + name;
         return false;
     }
-    const Handle before = read<Handle>(npc, at_.active_weapon);
-    give_weapon_(npc, name.c_str());
+    void* const inventory = static_cast<unsigned char*>(npc) + inventory_->at;
+    if (!carried_weapon_(inventory, name.c_str()))
+    {
+        // How many weapons fit is up to the game mode. Without room the game raises a script error, which ends the
+        // level. It makes room by itself for players only, by taking the weapon in hand, so the same is done here.
+        constexpr unsigned char no_slot = 0xff; // the game's own answer
+        if (free_slot_(npc, info) == no_slot)
+            if (void* const held = weapon_of(npc))
+                take_weapon_(npc, held);
+        if (free_slot_(npc, info) == no_slot)
+        {
+            error = "he has no room for " + name;
+            return false;
+        }
+        give_weapon_(npc, name.c_str());
+    }
     hold_weapon_(npc, 0, name.c_str()); // slot 0 is the one he fires with
-    if (read<Handle>(npc, at_.active_weapon) != before)
+    const void* const carried = carried_weapon_(inventory, name.c_str());
+    if (carried && carried == weapon_of(npc))
         return true;
-    error = "the game did not put " + name + " into his hands, or he holds one already";
+    error = "the game did not put " + name + " into his hands";
     return false;
 }
 

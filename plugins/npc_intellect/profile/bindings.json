@@ -433,6 +433,18 @@
      "rva": "0xcdeec0",
      "bytes": "48 89 5c 24 08 57 48 83 ec 20 8b da 48 8b f9 83 fa 03 72 16 48 8d 0d"
     },
+    "free_weapon_slot": {
+     "rva": "0xcd7a90",
+     "bytes": "40 53 48 83 ec 20 83 ba 64 02 00 00 02 48 8b d9 75 3b 8b 89 a0 16 00 00"
+    },
+    "carried_weapon_by_name": {
+     "rva": "0xb544e0",
+     "bytes": "48 89 5c 24 08 48 89 6c 24 10 48 89 74 24 18 48 89 7c 24 20 41 54 41 56 41 57 48 83 ec 20 33 f6"
+    },
+    "take_weapon": {
+     "rva": "0xcdacf0",
+     "bytes": "48 89 5c 24 08 57 48 83 ec 20 48 8b d9 48 85 d2 74 3e 48 8b 02 48 8b ca ff 90 50 02 00 00"
+    },
     "script_raw_get": {
      "rva": "0x1064ca0",
      "bytes": "40 53 48 83 ec 30 48 8b d9 8b 49 78 4c 8b 83 88"
@@ -1156,6 +1168,10 @@
      ]
     },
     "character": {
+     "inventory": [
+      "0x1688",
+      8
+     ],
      "active_weapon": [
       "0x16cc",
       4

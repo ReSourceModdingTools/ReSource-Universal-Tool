@@ -15,10 +15,14 @@ struct AnnotationUi
     ObjectId start_target{};
 };
 AnnotationUi annotation_ui;
+// map_editor_multi_select.inl
+std::vector<std::uint64_t> selected_notes(const State &s);
+bool note_chosen(const State &s, std::uint64_t id);
+void click_note(State &s, std::uint64_t id);
 
 std::string annotation_tool_usage(State &)
 {
-    return "Click a surface to pin a note. Drag across surfaces to mark an area. Click a marker to select it; Delete removes it.";
+    return "Click a surface to pin a note. Drag across surfaces to mark an area. Click a marker to select it. Delete removes it.";
 }
 const Annotation *annotation_find(const State &s, std::uint64_t id)
 {
@@ -82,18 +86,30 @@ template <class Match> bool annotation_delete(State &s, const char *done, Match 
 }
 bool delete_selection_available(const State &s)
 {
-    return !s.editor.selection().empty() || annotation_find(s, annotation_ui.selected);
+    return !s.editor.selection().empty() || !selected_notes(s).empty();
 }
-// Delete acts on the selected objects, or on the selected note when no object is selected.
+// Delete acts on the selected objects and the notes selected with them, or on the selected notes alone, as 1 undo step.
 void delete_selection(State &s)
 {
-    const auto id = annotation_ui.selected;
-    if (s.editor.selection().empty() && id)
+    auto notes = selected_notes(s);
+    std::sort(notes.begin(), notes.end());
+    const auto chosen = [&](const Annotation &n) { return std::binary_search(notes.begin(), notes.end(), n.id); };
+    if (s.editor.selection().empty() && !notes.empty())
     {
-        annotation_delete(s, "Note deleted. Undo brings it back.", [&](const Annotation &n) { return n.id == id; });
+        annotation_delete(s, notes.size() == 1 ? "Note deleted. Undo brings it back." : "Notes deleted. Undo brings them back.",
+                          chosen);
         return;
     }
+    s.editor.begin_transaction();
     s.editor.erase_selection();
+    if (!notes.empty())
+    {
+        auto left = s.editor.document().annotations;
+        std::erase_if(left, chosen);
+        if (std::string error; !s.editor.set_annotations(std::move(left), error) && !error.empty())
+            s.status = error;
+    }
+    s.editor.end_transaction();
     changed(s);
     RSR_TUT_EVENT("rebuild.editor.deleted");
 }
@@ -145,6 +161,8 @@ void annotation_select(State &s, std::uint64_t id, bool edit_text)
         s.editor.clear_selection();
         selection_changed(s);
     }
+    s.note_selection = {};
+    s.note_anchor = id;
     ui.selected = id;
     if (edit_text)
         ui.focus_text = id;
@@ -179,10 +197,11 @@ bool annotation_marker_at(const State &s, ImVec2 mouse, ImVec2 origin, ImVec2 si
     id = 0;
     for (const auto &n : s.editor.document().annotations)
     {
-        if (!annotation_shown(n) && n.id != ui.selected)
+        const bool chosen = note_chosen(s, n.id);
+        if (!annotation_shown(n) && !chosen)
             continue;
         const auto p = ui.locator.position(n);
-        if (n.id != ui.selected && limit > 0 && length(p - s.camera.eye) > limit)
+        if (!chosen && limit > 0 && length(p - s.camera.eye) > limit)
             continue;
         ImVec2 at;
         if (!project(s.camera, p, origin, size, at))
@@ -236,7 +255,7 @@ void annotation_input(State &s, bool &hovered, ImVec2 origin, ImVec2 size)
     {
         if (ui.hovered)
         {
-            annotation_select(s, ui.hovered, false);
+            click_note(s, ui.hovered);
             focus_prop_tab(s, PropTab::Notes);
         }
         else if (ObjectId id{}; surface(ui.start, id))
@@ -343,7 +362,7 @@ void draw_annotations(State &s, ImDrawList *draw, ImVec2 origin, ImVec2 size)
     ImVec2 card_at{};
     for (const auto &n : doc.annotations)
     {
-        const bool chosen = n.id == ui.selected, hot = n.id == ui.hovered;
+        const bool chosen = note_chosen(s, n.id), hot = n.id == ui.hovered;
         if (!chosen && !annotation_shown(n))
             continue;
         bool found = true;
@@ -569,10 +588,11 @@ void annotation_panel(State &s)
         ImGui::PushStyleColor(ImGuiCol_Text, ImGui::ColorConvertU32ToFloat4(n.resolved || empty ? t.dim : t.text));
         const float dot = ImGui::GetTextLineHeight();
         ImGui::SetCursorScreenPos({x + dot, ImGui::GetCursorScreenPos().y});
-        if (ImGui::Selectable(title.c_str(), n.id == ui.selected))
+        if (ImGui::Selectable(title.c_str(), note_chosen(s, n.id)))
         {
-            annotation_select(s, n.id, false);
-            annotation_frame(s, n);
+            click_note(s, n.id);
+            if (!select_additive())
+                annotation_frame(s, n);
         }
         ImGui::PopStyleColor();
         if (ImGui::IsItemHovered(ImGuiHoveredFlags_ForTooltip))
@@ -583,7 +603,8 @@ void annotation_panel(State &s)
             ImGui::TextUnformatted(n.text.empty() ? "Empty note" : n.text.c_str());
             ImGui::TextDisabled("%s", n.target ? (label.empty() ? "Object missing" : ("On " + label).c_str())
                                                : (n.detached ? "Its object was removed" : "Free note"));
-            ImGui::TextDisabled("Click to select it and move the camera to it.");
+            ImGui::TextDisabled("Click to select it and move the camera to it.\n%s adds it, %s selects the notes in between.",
+                                shortcut_label("select.toggle").c_str(), shortcut_label("select.range").c_str());
             ImGui::PopTextWrapPos();
             ImGui::EndTooltip();
         }

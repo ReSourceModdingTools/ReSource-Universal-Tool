@@ -1,14 +1,20 @@
 // Scene outliner (WP6 owns). Moved verbatim from map_editor.cpp (WP0); included at the original spot inside its
 // namespace.
-void scene_select(State &s, ObjectId id)
+void scene_select(State &s, ObjectId id, std::span<const ObjectId> shown)
 {
     int page = s.authoring_page;
     activate_authoring(s, AuthoringMode::None);
     s.authoring_page = page;
     s.move_tool = true;
     s.trigger_preview = false;
-    s.editor.select(id, ImGui::GetIO().KeyCtrl);
-    selection_changed(s);
+    const bool add = shortcut_held("select.toggle");
+    if (!shown.empty() && shortcut_held("select.range"))
+        select_list_range(s, shown, id, add);
+    else
+    {
+        s.editor.select(id, add);
+        selection_changed(s);
+    }
     if (s.auto_focus)
         focus(s);
 }
@@ -427,7 +433,16 @@ void scene_tree(State &s)
                         s.outline_touched.push_back(item.id);
                     }
                     else
-                        scene_select(s, item.id);
+                    {
+                        // The rows of every open group, also those scrolled out of view.
+                        std::vector<ObjectId> shown;
+                        for (const auto &start : starts)
+                            if (const auto &g = s.outline_groups[start.second];
+                                filtering || s.outline_groups_open.contains(g.name))
+                                for (const auto &r : g.rows)
+                                    shown.push_back(r.id);
+                        scene_select(s, item.id, shown);
+                    }
                 }
                 RSR_TUT_TARGET_N("rebuild.editor.outliner.row.", label);
                 if (ImGui::IsItemHovered() || selected(s, item.id))

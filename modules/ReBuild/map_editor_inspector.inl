@@ -52,9 +52,10 @@ void goto_entity_panel(State &s)
         ImGui::TextDisabled("First 50 matches shown.");
     if (chosen)
     {
-        scene_select(s, chosen);
+        scene_select(s, chosen, s.goto_matches);
         rebuild_and_focus(s, true, chosen);
-        s.status = "Selected entity #" + std::to_string(chosen);
+        if (s.editor.selection().size() == 1)
+            s.status = "Selected entity #" + std::to_string(chosen);
     }
 }
 // Shared values of a face set; a component is mixed when any two faces differ. UV order: scale U/V, shift U/V,
@@ -550,9 +551,11 @@ void orthographic(State &s)
                 }
             }
         }
-        if (hit)
+        if (hit && shortcut_held("select.range"))
+            select_line(s, hit, shortcut_held("select.toggle"));
+        else if (hit)
             s.editor.select(hit, shortcut_held("select.toggle"));
-        else if (!shortcut_held("select.toggle"))
+        else if (!select_additive())
             s.editor.clear_selection();
         selection_changed(s);
     }

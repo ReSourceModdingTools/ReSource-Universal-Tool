@@ -6,7 +6,33 @@
 
 namespace rsr
 {
- // namespace
+void map_editor_detail::remember_open_view()
+{
+    if (!state)
+        return;
+    const auto &project = state->path.empty() ? state->import_source : state->path;
+    // The saved view of this project is still to be applied: the current one is not the user's.
+    if (project.empty() || state->view_pending)
+        return;
+    const auto &c = state->camera;
+    map::remember_map_view(project, {c.eye, c.yaw, c.pitch, c.custom, c.custom_forward, c.custom_right, c.custom_up});
+}
+static void restore_saved_view(State &s, const std::filesystem::path &project)
+{
+    s.view_pending = !map::map_views_loaded();
+    if (s.view_pending)
+        return;
+    const auto view = map::saved_map_view(project);
+    if (!view)
+        return;
+    s.camera.eye = s.marker_eye = view->eye;
+    s.camera.yaw = view->yaw;
+    s.camera.pitch = std::clamp(view->pitch, -1.55, 1.55);
+    s.camera.custom = view->custom;
+    s.camera.custom_forward = view->forward;
+    s.camera.custom_right = view->right;
+    s.camera.custom_up = view->up;
+}
 void map_editor_set_font(ImFont *font)
 {
     editor_font = font;
@@ -17,6 +43,7 @@ void map_editor_set_font(ImFont *font)
         initialize_map_keybindings();
         initialize_map_recent_projects();
         initialize_starting_map();
+        map::initialize_map_view_memory(remember_open_view);
         initialize_viewport_preferences();
         brush_presets::initialize_preferences();
         model_picker::initialize_preferences();
@@ -136,6 +163,8 @@ void draw_map_editor(ID3D11Device *device)
     if (!state)
         state = std::make_unique<State>();
     auto &s = *state;
+    if (s.view_pending && map::map_views_loaded())
+        restore_saved_view(s, s.path.empty() ? s.import_source : s.path);
     // First frame of an untouched editor; a path opened before it keeps its own contents.
     if (!std::exchange(s.started, true) && s.path.empty() && s.import_source.empty() && !s.editor.dirty() &&
         s.editor.document().entities.size() == 1 && s.editor.document().entities.front().brushes.empty() &&
@@ -311,8 +340,10 @@ bool map_editor_replace_document(map::Document document, std::string &error)
     if (!state)
         state = std::make_unique<State>();
     cancel_build_job(*state); // abort, never wait for, the previous map's build; its result is stale by generation
+    remember_open_view();
     if (!state->editor.load_document(std::move(document), error))
         return false;
+    state->view_pending = false;
     const auto &doc = state->editor.document();
     state->world_cache_pending = WorldCache::available() && import_vertex_tint(doc);
     state->editor.mark_unsaved();
@@ -447,6 +478,7 @@ bool map_editor_load_path(const std::filesystem::path &path, std::string &error)
                        ". Static props, collision, lighting and sidecars omitted; save as .rmap. Not a playable "
                        "conversion."));
     }
+    restore_saved_view(s, path);
     return true;
 }
 bool map_editor_select_objects(const std::vector<map::ObjectId> &ids, std::string &error)
@@ -3207,6 +3239,7 @@ void test_map_editor_canvas()
         if (state->gizmo_mode != mode)
             throw std::runtime_error(std::string("Tool key ignored with a selection") + why);
     }
+#include "map_editor_editing_tests.inl"
     std::cerr << "[map-editor-self-test] canvas: scale mixed selection" << std::endl;
     // Scale really resizes a mixed selection (brush + model entity) on all axes about the pivot, refuses a
     // non-uniform model scale with the reason, reports size-less entities, and undoes in one step.
@@ -3843,6 +3876,7 @@ void cancel_map_editor_build()
 } // deleter cancels and joins; asset mutex not held
 void shutdown_map_editor()
 {
+    remember_open_view();
     loading_worker.stop();
     state.reset();
     loading_screen = LoadingScreen{};

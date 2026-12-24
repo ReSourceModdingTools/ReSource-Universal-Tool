@@ -172,17 +172,9 @@ void update_shape(State &s, ImVec2 origin, ImVec2 size)
     }
     if (const auto snap = drag_snap_options(s); snap.grid && snap.grid_size > 0)
         amount = std::round(amount / snap.grid_size) * snap.grid_size;
-    for (ImWchar c : io.InputQueueCharacters)
-        if ((c >= '0' && c <= '9') || (c == '.' && shape.typed.find('.') == std::string::npos) ||
-            (c == '-' && shape.typed.empty()))
-            shape.typed.push_back(char(c));
-    if (!shape.typed.empty() && ImGui::IsKeyPressed(ImGuiKey_Backspace))
-        shape.typed.pop_back();
-    double typed = 0;
-    const char *end = shape.typed.data() + shape.typed.size();
-    if (const auto r = std::from_chars(shape.typed.data(), end, typed);
-        r.ec == std::errc{} && r.ptr == end && std::isfinite(typed))
-        amount = typed;
+    type_number_keys(shape.typed);
+    if (const auto typed = typed_number(shape.typed))
+        amount = *typed;
     shape.amount = amount;
     if (shape.previewed != amount)
     {

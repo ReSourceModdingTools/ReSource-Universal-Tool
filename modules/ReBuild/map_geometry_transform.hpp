@@ -3,6 +3,8 @@
 #include <array>
 namespace rsr::map
 {
+// What transform_selected_geometry accepts: scale factors and absolute angles in degrees.
+constexpr double geometry_min_scale = 1e-4, geometry_max_scale = 1e4, geometry_max_degrees = 1e6;
 struct GeometryTransformOptions
 {
     Vec3 pivot{}, rotation_degrees{}, scale{1, 1, 1};
@@ -41,6 +43,8 @@ bool turn_entity_angles(Entity &, const std::array<Vec3, 3> &columns);
 std::array<Vec3, 3> entity_axes(const Entity &);
 // True when the entity's size is a "modelscale" key (see transform_selected_geometry).
 bool entity_has_model_scale(const Entity &);
+// The same transform on a single world position.
+Vec3 transform_point(const GeometryTransformOptions &, Vec3);
 // One status line for an applied transform: what changed and what the format could not resize.
 std::string transform_summary(const GeometryTransformStats &);
 void test_map_geometry_transform();

@@ -4,6 +4,7 @@ bool open_new_map(State &s, StartMap which, std::string &error)
 {
     ++s.open_requests; // a map package still being unpacked for an earlier request must not replace the new map
     s.pending_vpk.clear();
+    remember_open_view(); // of the project this map replaces
     const bool ok = s.editor.start_map(which, error);
     s.unsaved_import = false;
     s.path.clear();

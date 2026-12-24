@@ -222,4 +222,16 @@ std::optional<fs::path> draw_map_recent_projects()
     }
     return chosen;
 }
+fs::path map_project_key(const fs::path &path)
+{
+    return normalized(path);
+}
+std::string encode_map_project_path(const fs::path &path)
+{
+    return encode(path);
+}
+fs::path decode_map_project_path(std::string_view text)
+{
+    return decode(text);
+}
 }

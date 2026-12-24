@@ -92,7 +92,8 @@ const std::vector<ToolDef> &tool_registry()
         gizmo("tool.select", SI::Select, Icon::Target, "Select", "Pick objects and drag them to move.",
               MapGizmoMode::Select, ToolDef::Both, [](State &) {
                   return "Click to select, " + shortcut_label("select.toggle") +
-                         " adds. Drag a selected object to move it.";
+                         " adds, " + shortcut_label("select.range") +
+                         " selects the objects in between. Drag a selected object to move it.";
               });
         role = ToolDef::Axes;
         gizmo("tool.move", SI::Move, Icon::Maximize, "Move", "Move the selection with the axis gizmo.",
@@ -751,7 +752,7 @@ void face_tool_frame(State &s, const PickResult &target, bool hovered, ImDrawLis
                        ui::with_alpha(t.accent, .8f));
     if (!ImGui::IsMouseClicked(ImGuiMouseButton_Left))
         return;
-    select_face(s, target, shortcut_held("select.toggle"));
+    select_face(s, target, select_additive());
 }
 void select_face(State &s, const PickResult &target, bool additive)
 {

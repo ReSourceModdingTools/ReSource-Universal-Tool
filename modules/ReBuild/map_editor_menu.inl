@@ -223,6 +223,8 @@ void draw_map_editor_menu()
             clipboard_action(s, ClipboardAction::Paste);
         if (ImGui::MenuItem("Duplicate", shortcut_label("edit.duplicate").c_str(), false, selected))
             clipboard_action(s, ClipboardAction::Duplicate);
+        if (ImGui::MenuItem("Select all", shortcut_label("edit.select_all").c_str()))
+            select_everything(s);
         ImGui::Separator();
         if (ImGui::MenuItem("Delete selection", shortcut_label("edit.delete").c_str(), false,
                             delete_selection_available(s)))
@@ -560,5 +562,7 @@ void draw_map_editor_menu()
             clipboard_action(s, ClipboardAction::Paste);
         if (shortcut_pressed("edit.duplicate"))
             clipboard_action(s, ClipboardAction::Duplicate);
+        if (shortcut_pressed("edit.select_all"))
+            select_everything(s);
     }
 }

@@ -118,6 +118,12 @@
 
 #include "modules/ReBuild/map_marquee.hpp"
 
+#include "modules/ReBuild/map_multi_select.hpp"
+
+#include "modules/ReBuild/map_typed_value.hpp"
+
+#include "modules/ReBuild/map_view_memory.hpp"
+
 #include "foundation/keybindings.hpp"
 
 #include "modules/ReBuild/map_keybindings.hpp"
@@ -3003,6 +3009,10 @@ struct State
     std::uint64_t goto_revision{~std::uint64_t{0}};
     std::vector<ObjectId> goto_matches;
     EditOps edit_ops;
+    NoteSelection note_selection; // map_editor_multi_select.inl
+    std::uint64_t note_anchor{};
+    RangeAnchor range_anchor;
+    bool view_pending{}; // the project was opened before the saved views were read
     std::unordered_set<ObjectId> hidden_objects; // Blender-style editing; objects hidden with H (view only, not saved)
     // Background viewport build (see launch_build). Keep last: destroyed (cancelled and joined) before the editor.
     bool focus_pending{};
@@ -3545,7 +3555,8 @@ void view_panel(State &s, ID3D11Device *device);
 void draw_viewport_header(State &s, ID3D11Device *device);
 bool contains_text(const std::string &text, const std::string &filter);
 void pane_header(const char *label);
-void scene_select(State &s, ObjectId id);
+// shown: the ids of the list in display order, so the range modifier can select from the last pick to this one.
+void scene_select(State &s, ObjectId id, std::span<const ObjectId> shown = {});
 void scene_tree(State &s);
 void inspector_note(const char *line, const char *detail = nullptr);
 bool inspector_label(const char *key, bool own_tooltip = false);
@@ -3750,6 +3761,24 @@ struct Browser
 
 // surface: the point under the cursor before grid snapping (optional).
 bool cursor_point(const State &s, ImVec2 origin, ImVec2 size, Vec3 &at, Vec3 *surface = nullptr);
+// Developer notes selected with the objects (map_editor_multi_select.inl): the free ones follow a move, turn or scale
+// as part of the same undo step. place maps a note's position; edit changes the objects.
+std::vector<std::uint64_t> moving_notes(const State &s);
+bool edit_with_notes(State &s, const std::vector<std::uint64_t> &notes, const std::function<bool()> &edit,
+                     const std::function<Vec3(Vec3)> &place, std::string &error);
+// Feeds this frame's keys into a typed value (map_typed_value.hpp), Backspace included. True when it changed.
+inline bool type_number_keys(std::string &text)
+{
+    const auto &io = ImGui::GetIO();
+    if (io.WantTextInput)
+        return false;
+    const auto before = text;
+    for (const ImWchar c : io.InputQueueCharacters)
+        type_number(text, c);
+    if (!text.empty() && ImGui::IsKeyPressed(ImGuiKey_Backspace))
+        text.pop_back();
+    return text != before;
+}
 namespace redo_box
 {
 
@@ -4082,17 +4111,22 @@ inline void draw(State &s, ImVec2 origin, ImVec2 size)
 inline bool move(State &s, Vec3 delta, const char *name = "Move")
 {
     const auto token = begin(s);
-    if (!s.editor.translate_selection(delta))
+    const auto notes = moving_notes(s);
+    const auto run = [notes](State &st, Vec3 d, std::string &why) {
+        return edit_with_notes(
+            st, notes, [&] { return st.editor.translate_selection(d); }, [&](Vec3 p) { return p + d; }, why);
+    };
+    if (std::string why; !run(s, delta, why))
         return false;
     const double step = s.grid > 0 ? s.grid : 1;
     offer(s, token, name,
           {number("Move X", delta.x, "u", step / 8), number("Y", delta.y, "u", step / 8),
            number("Z", delta.z, "u", step / 8)},
-          [](State &st, const std::vector<Field> &f, std::string &error) {
+          [run](State &st, const std::vector<Field> &f, std::string &error) {
               const Vec3 d{f[0].value, f[1].value, f[2].value};
               if (length(d) <= 1e-10)
                   return false;
-              if (st.editor.translate_selection(d))
+              if (run(st, d, error))
                   return true;
               error = "Move refused: the result would be invalid at engine precision.";
               return false;
@@ -4105,7 +4139,14 @@ inline bool transform(State &s, const GeometryTransformOptions &options, Geometr
                       std::string &error)
 {
     const auto token = begin(s);
-    if (!transform_selected_geometry(s.editor, options, stats, error))
+    const auto notes = moving_notes(s);
+    const auto run = [notes](State &st, const GeometryTransformOptions &o, GeometryTransformStats &done,
+                             std::string &why) {
+        return edit_with_notes(
+            st, notes, [&] { return transform_selected_geometry(st.editor, o, done, why); },
+            [&](Vec3 p) { return transform_point(o, p); }, why);
+    };
+    if (!run(s, options, stats, error))
         return false;
     const Vec3 r = options.rotation_degrees, k = options.scale;
     const bool turned = length(r) > 1e-9, scaled = length(k - Vec3{1, 1, 1}) > 1e-12;
@@ -4134,10 +4175,9 @@ inline bool transform(State &s, const GeometryTransformOptions &options, Geometr
     }
     if (scaled || !turned)
     {
-        // transform_selected_geometry's own scale bounds.
-        fields.push_back(number("Scale X", k.x, {}, .01, 1e-4, 1e4));
-        fields.push_back(number("Y", k.y, {}, .01, 1e-4, 1e4));
-        fields.push_back(number("Z", k.z, {}, .01, 1e-4, 1e4));
+        fields.push_back(number("Scale X", k.x, {}, .01, geometry_min_scale, geometry_max_scale));
+        fields.push_back(number("Y", k.y, {}, .01, geometry_min_scale, geometry_max_scale));
+        fields.push_back(number("Z", k.z, {}, .01, geometry_min_scale, geometry_max_scale));
     }
     fields.push_back(number("Pivot X", options.pivot.x, "u", step / 8));
     fields.push_back(number("Y", options.pivot.y, "u", step / 8));
@@ -4145,7 +4185,7 @@ inline bool transform(State &s, const GeometryTransformOptions &options, Geometr
     const bool has_scale = scaled || !turned;
     const char *name = turned && has_scale ? "Transform" : turned ? "Rotate" : "Scale";
     offer(s, token, name, std::move(fields),
-          [layout, has_scale](State &st, const std::vector<Field> &f, std::string &err) {
+          [layout, has_scale, run](State &st, const std::vector<Field> &f, std::string &err) {
               GeometryTransformOptions o;
               std::size_t i = 0;
               if (layout == AngleAxis)
@@ -4167,7 +4207,7 @@ inline bool transform(State &s, const GeometryTransformOptions &options, Geometr
               }
               o.pivot = {f[i].value, f[i + 1].value, f[i + 2].value};
               GeometryTransformStats stats;
-              return transform_selected_geometry(st.editor, o, stats, err);
+              return run(st, o, stats, err);
           });
     return true;
 }
@@ -6646,7 +6686,17 @@ void tool_body(State &s, ID3D11Device *device);
 void tools_panel(State &s, ID3D11Device *device);
 void annotation_panel(State &s);
 bool delete_selection_available(const State &s);
+// Stores where the camera of the open project is, before another map replaces it or RUT closes (map_view_memory.hpp).
+void remember_open_view();
 void delete_selection(State &s);
+// Several objects and notes at once (map_editor_multi_select.inl).
+bool select_additive();
+void select_everything(State &s);
+std::vector<std::uint64_t> selected_notes(const State &s);
+// A gizmo handle was clicked: it waits for a typed value (map_editor_typed_transform.inl). axis -1: all axes.
+void arm_handle(State &s, ModalOp op, int axis);
+void select_line(State &s, ObjectId clicked, bool add);
+bool select_list_range(State &s, std::span<const ObjectId> shown, ObjectId clicked, bool add);
 void properties_panel(State &s, ID3D11Device *device);
 #include "map_editor_brush_resize.inl" // resize the selection: face handles, Width/Depth/Height, adjust box
 

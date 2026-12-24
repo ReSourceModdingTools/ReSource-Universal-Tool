@@ -311,8 +311,8 @@ RSR_TUTORIAL("rebuild.editor.select", "rebuild", "Selecting objects", "Pick 1 ob
         .request("rebuild.editor.select", "Crate");
 
     room_step(t, "Pick more objects",
-              "Hold Ctrl or Shift while you click to add an object to the selection. Clicking a selected object this "
-              "way removes it. The crate is already selected for you.")
+              "Hold Ctrl while you click to add an object to the selection. Clicking a selected object this way removes "
+              "it. Hold Shift instead to select the objects in between too. The crate is already selected for you.")
         .open("rebuild.editor.select", "Crate")
         .target("rebuild.editor.viewport")
         .action("Hold Ctrl and click the pillar.")
@@ -579,7 +579,8 @@ RSR_TUTORIAL("rebuild.editor.transform", "rebuild", "Move, rotate and scale", "C
 
     room_step(t, "Rotate",
               "Rotate shows rings around the selection. Drag a ring to turn the object around that axis. Hold Ctrl to "
-              "turn in steps. Rotate snap step on the 3D view and lighting page sets their size.")
+              "turn in steps. Rotate snap step on the 3D view and lighting page sets their size. For an exact angle, "
+              "click a ring, type the degrees and press Enter.")
         .open("rebuild.editor.prepare", "Rotate:Crate")
         .target("rebuild.editor.viewport")
         .focus("rebuild.editor.tool.tool.rotate")

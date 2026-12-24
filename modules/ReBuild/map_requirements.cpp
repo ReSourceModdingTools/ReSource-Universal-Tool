@@ -5,6 +5,7 @@
 #include "foundation/core.hpp"
 #include "foundation/game_session.hpp"
 #include "formats/map_entity_output.hpp"
+#include "formats/map_guard_duty.hpp"
 #include "formats/map_scripts.hpp"
 #include "modules/ReBuild/map_reference_exhibits.hpp"
 #include "modules/ReBuild/map_spawn_profile.hpp"
@@ -244,6 +245,14 @@ MapRequirements collect_map_requirements(const Document &document, const std::ve
         {
             if (const auto a = npcs_that_target(document, strings_of(rule, "classes")); a.count)
                 out.needs.push_back(fill(rule, a));
+        }
+        else if (when == "guard_duty")
+        {
+            Affected open;
+            for (const auto id : duty::needs_plugin(document))
+                open.add(id, {});
+            if (open.count)
+                out.needs.push_back(fill(rule, open));
         }
         else if (when == "npc_model_mod")
         {

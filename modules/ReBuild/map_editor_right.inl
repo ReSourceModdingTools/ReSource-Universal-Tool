@@ -1817,6 +1817,7 @@ const ToolCategory &current_tool_category(const State &s, PropTab tab)
 }
 #include "map_editor_gameplay_tools.inl"
 #include "map_mover_editor.inl"
+#include "map_guard_tools.inl"
 #include "live_reload.inl"
 #include "ai_data_editor.inl"
 // Procedural fill with the Vegetation tool's models, weights and scale. Creates static props in 1 undo step.
@@ -2180,6 +2181,7 @@ void authoring_panel(State &s, ID3D11Device *device, bool embedded = false)
     }
     if (s.authoring_page == 3)
     {
+        guard_tools::panel(s, can_edit);
         gameplay_tools::npc_panel(s, device, can_edit);
         if (const auto id = gameplay_tools::selected_entity(s))
             draw_ai_senses_panel(s, id);

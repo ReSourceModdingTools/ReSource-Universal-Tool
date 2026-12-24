@@ -107,6 +107,7 @@
     ["info_spawnpoint_titan", "Titan sized marker. Its replacement titan hookup is commented out\nin the installed scripts, so it does nothing by itself"],
     ["info_spawnpoint_titan_start", "Titan sized marker named for match start. Its titan hookup is\ncommented out in the installed scripts, so it does nothing by itself"],
     ["info_spawnpoint_turret", "Turret spawn point"],
+    ["info_guard_post", "Place where a soldier stands guard"],
     ["info_target", "Named point used by scripts and other entities"],
     ["info_teleport_destination", "Destination for teleport triggers"],
     ["info_vehicle_groundspawn", "Marker named for ground vehicles\nNo installed script reads it, so expect no effect"],

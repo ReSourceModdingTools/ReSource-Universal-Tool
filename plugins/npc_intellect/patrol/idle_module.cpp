@@ -17,6 +17,7 @@
 #include "../repertoire/repertoire_api.hpp"
 #define NPCI_HAS_REPERTOIRE 1
 #endif
+#include "duty_api.hpp"
 #include "idle_api.hpp"
 #include "idle_core.hpp"
 
@@ -92,6 +93,7 @@ class IdleModule final : public Module, public IdleWorld, public Pastime
         knowledge_ = service_of<Knowledge>(host, "knowledge");
         hands_ = service_of<Actuation>(host, "actuation");
         ground_ = service_of<WorldApi>(host, "world");
+        duties_ = service_of<Duties>(host, "duty");
         if (!squads_ || !knowledge_ || !hands_)
         {
             once("services", "idle: no squad, knowledge or actuation, so nobody passes the time");
@@ -102,7 +104,8 @@ class IdleModule final : public Module, public IdleWorld, public Pastime
 
     bool walks(Handle who) const override
     {
-        return life_->walks(who);
+        const Duties* const duties = service_of<Duties>(*host_, "duty");
+        return life_->walks(who) || (duties && duties->holds(who));
     }
 
     double clip_seconds(Handle who, const std::string& clip) const override
@@ -239,6 +242,7 @@ class IdleModule final : public Module, public IdleWorld, public Pastime
                 man.ordered = squads_->order_for(who, order) &&
                               std::find(routines.begin(), routines.end(), order.plan) == routines.end();
                 man.armed = !hands_->unarmed(who);
+                man.wanted = duties_ && duties_->holds(who);
                 men.push_back(man);
             }
         }
@@ -260,6 +264,7 @@ class IdleModule final : public Module, public IdleWorld, public Pastime
     Knowledge* knowledge_ = nullptr;
     Actuation* hands_ = nullptr;
     WorldApi* ground_ = nullptr;
+    Duties* duties_ = nullptr;
     std::set<std::string> told_;
 };
 } // namespace

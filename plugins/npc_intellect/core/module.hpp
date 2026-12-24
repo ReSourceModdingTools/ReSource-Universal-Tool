@@ -189,6 +189,7 @@ Module* outfit_module();
 Module* medic_module();
 Module* repertoire_module();
 Module* idle_module();
+Module* duty_module();
 Module* stealth_module();
 Module* security_module();
 Module* ropes_module();

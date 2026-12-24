@@ -176,7 +176,7 @@ void viewport(State &s, ID3D11Device *device)
 {
     StallTimer stall_timer{"viewport"};
     // Escape clears the selection only when no gesture/pick that Escape itself cancels was live at frame start.
-    const bool escape_idle = !gameplay_tools::escape_busy() && !path_tools::escape_busy() && !modal_active(s) && !s.gizmo_transform_drag &&
+    const bool escape_idle = !gameplay_tools::escape_busy() && !path_tools::escape_busy() && !guard_tools::escape_busy() && !modal_active(s) && !s.gizmo_transform_drag &&
                              s.drag_axis < 0 && s.trigger_drag_axis < 0 && !placing(s) && !s.terrain_pick_height &&
                              !s.terrain_stroke && !s.authoring_drag;
     const bool escape_mode_active =

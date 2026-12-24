@@ -11,6 +11,7 @@
   "tasks.events": "The same script mod, file sv_npc_intellect_events.gnut: what its scripts tell the plugin. Its scripts name no function of the plugin, so the mod can stay on without it. events.next gives the next event as text, events.source and events.subject whom it is about. They are run in every server tick.",
   "tasks.security": "The same script mod, file sv_npc_intellect_security.gnut. security.rule gives it the rows of security.json that are about props, security.siren begins and ends the noise of an alarm, security.heard tells of a noise a sound sensor picked up, security.repaired that a soldier has mended a hacked prop, security.say what soldiers or the loudspeakers say about it.",
   "tasks.breach": "The same script mod, file sv_npc_intellect_breach.gnut. breach.closed asks whether a door still closes the doorway and breach.locked whether it is locked, breach.try rattles at it, breach.prepare puts a charge on it, breach.open opens or destroys it, breach.over takes back a charge nobody needs any more.",
+  "tasks.duty": "The same script mod, file sv_npc_intellect_duty.gnut. duty.read tells of every guard post and patrol point of the map: an event of the kind named here for each, with its place, its yaw and those of the listed keys it has, and at the end one with the number count. classes are the classes or editor classes looked for, found_as the engine classes looked through; both and the keys come from duty.json, with a space between 2 names.",
   "tasks.ropes": "The same script mod, file sv_npc_intellect_ropes.gnut. ropes.make hangs a line and answers with it: after who come the place he stands on, both ends of the line, the place it leads to, and from ropes.json the model at each end and the sound there. ropes.over takes the line away with that effect.",
   "tasks.deploy": "The same script mod. deploy.drone answers with the drone a soldier sent out, or null. After who come its AI settings, how far ahead of him the height above is measured, the height from which the open animations are used and the one below which he cannot do it, and his animations for open and for low places. Then the drone rises, with its own animations for open and for low places, the seconds until it is solid, and the least and most seconds it outlives him. deploy.tick answers with the loose weapon entity he throws, which nobody may carry; after who comes the weapon. How often: deploys in npc-tactics.json."
  },
@@ -247,6 +248,18 @@
     "args": [
      { "type": "string", "from": "rule" },
      { "type": "int", "from": "index" }
+    ]
+   }
+  ],
+  "duty.read": [
+   {
+    "function": "NpcIntellect_ReadDuty",
+    "signature": "bool functionref( string, string, string, string )",
+    "args": [
+     { "type": "string", "value": "duty.placed" },
+     { "type": "string", "from": "classes" },
+     { "type": "string", "from": "found_as" },
+     { "type": "string", "from": "keys" }
     ]
    }
   ],

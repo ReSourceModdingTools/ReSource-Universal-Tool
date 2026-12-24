@@ -82,6 +82,7 @@ struct IdleMan
     bool moving = false;
     bool scripted = false; // a clip has his body
     bool ordered = false;  // his squad wants him somewhere
+    bool wanted = false;   // a guard post or patrol path of the map waits for him: he ends what he does
     bool armed = true;
 };
 

@@ -201,6 +201,17 @@
    ]
   },
   {
+   "name": "duty",
+   "enabled": true,
+   "hooks": [
+    "think_pass"
+   ],
+   "needs": [
+    "actuation",
+    "script_bridge"
+   ]
+  },
+  {
    "name": "stealth",
    "enabled": true,
    "hooks": [

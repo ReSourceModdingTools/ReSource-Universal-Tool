@@ -94,6 +94,7 @@
 #include "modules/ReBuild/map_ai_graph_entities.hpp"
 #include "modules/ReBuild/map_ai_graph.hpp"
 #include "modules/ReBuild/map_ai_graph_cli.hpp"
+#include "formats/map_guard_duty.hpp"
 #include "formats/map_npc_authoring.hpp"
 #include "formats/map_path_eval.hpp"
 #include "modules/ReBuild/map_face_edit.hpp"
@@ -657,6 +658,7 @@ static int run_command(int argc, wchar_t **argv)
         if (args == std::vector<std::string>{"map-face-edit-self-test"})
         {
             rsr::map::test_map_npc_authoring();
+            rsr::map::duty::test_map_guard_duty();
             if (const auto why = rsr::map::path::test_map_path_eval(); !why.empty())
                 throw std::runtime_error("path evaluator: " + why);
             rsr::map::test_map_face_edit();

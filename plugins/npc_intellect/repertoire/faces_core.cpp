@@ -86,6 +86,8 @@ bool read_face_settings(const Json* object, const std::vector<ClipClass>& classe
         section.nested("about");
         section.words("any_class", out.any_class);
         section.words("asked_by", out.asked_by);
+        if (const Json* const resting = section.nested("resting"); resting && object)
+            out.resting = texts(*object, "resting");
         double keep_free = 0;
         section.number("keep_free", keep_free);
         out.keep_free = static_cast<int>(keep_free);
@@ -96,6 +98,9 @@ bool read_face_settings(const Json* object, const std::vector<ClipClass>& classe
         };
         if (!has_class(out.any_class))
             report.errors.push_back("faces needs any_class, a class of this file");
+        for (const std::string& name : out.resting)
+            if (!has_class(name))
+                report.errors.push_back("faces.resting: " + name + " is no class of this file");
         const Json* const rows = section.nested("rows");
         if (!rows || !rows->IsArray())
             report.errors.push_back("faces.rows needs a list of rows");
@@ -113,11 +118,13 @@ bool read_face_settings(const Json* object, const std::vector<ClipClass>& classe
                 part.number("seconds", row.seconds);
                 part.number("fade", row.fade);
                 part.share("weight", row.weight);
+                if (part.nested("from_start"))
+                    part.toggle("from_start", row.from_start);
                 read_events(part.nested("starts"), where + ".starts", row.starts, report);
                 read_events(part.nested("ends"), where + ".ends", row.ends, report);
                 if (!has_class(row.face))
                     report.errors.push_back(where + " needs a face, a class of this file");
-                if (row.starts.empty())
+                if (row.starts.empty() && !row.from_start)
                     report.errors.push_back(where + " never begins");
                 if (row.ends.empty() && row.seconds <= 0)
                     report.errors.push_back(where + " never ends: it needs seconds or ends");
@@ -151,6 +158,17 @@ std::size_t FaceBook::top(const Held& held) const
         if (best == kNone || settings_.rows[row].priority > settings_.rows[best].priority)
             best = row;
     return best;
+}
+
+bool FaceBook::begin(Handle npc)
+{
+    if (npc == kNoHandle || held_.contains(npc))
+        return false;
+    Held held;
+    for (std::size_t row = 0; row < settings_.rows.size(); ++row)
+        if (settings_.rows[row].from_start)
+            held.emplace(row, kNever);
+    return !held.empty() && held_.emplace(npc, std::move(held)).second;
 }
 
 std::vector<Handle> FaceBook::event(const Event& event, const Members& members, double now)
@@ -272,11 +290,13 @@ const KnownClip* face_clip(const ModelRepertoire& model, std::string_view face, 
     return best[std::min(at, best.size() - 1)];
 }
 
-bool wears_face(const ModelRepertoire& model, const KnownClip& body, std::string_view any_class)
+bool wears_face(const ModelRepertoire& model, const KnownClip& body, const FaceSettings& rules)
 {
     return std::any_of(body.facts.layers.begin(), body.facts.layers.end(), [&](const std::string& layer) {
         const KnownClip* const clip = model.find(layer);
-        return clip && clip->is(any_class);
+        return clip && clip->is(rules.any_class) &&
+               std::none_of(rules.resting.begin(), rules.resting.end(),
+                            [&](const std::string& rest) { return clip->is(rest); });
     });
 }
 } // namespace npci

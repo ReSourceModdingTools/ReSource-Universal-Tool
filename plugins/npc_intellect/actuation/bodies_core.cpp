@@ -262,9 +262,12 @@ bool ActuationCore::play_layer(Handle npc, const std::string& sequence, double w
     if (length <= 0)
         return refuse("his model has no clip " + sequence);
     const double lasts = seconds > 0 ? seconds : facts && facts->loop ? kEndless : length;
-    if (hands_.free_layers(npc) <= 0 || !hands_.play_layer(npc, sequence, std::clamp(weight, 0.0, 1.0), fade))
+    const int layer = hands_.free_layers(npc) <= 0
+                          ? -1
+                          : hands_.play_layer(npc, sequence, std::clamp(weight, 0.0, 1.0), fade, lasts > length);
+    if (layer < 0)
         return refuse("no layer of his body is free");
-    row->layers.push_back({sequence, now_ + std::max(0.0, lasts - fade), fade});
+    row->layers.push_back({sequence, now_ + std::max(0.0, lasts - fade), fade, layer});
     return true;
 }
 
@@ -277,8 +280,9 @@ bool ActuationCore::stop_layer(Handle npc, const std::string& sequence, double f
                                  [&](const LayerHold& layer) { return layer.clip == sequence; });
     if (at == row->layers.end())
         return refuse("no layer of his plays " + sequence);
+    const int layer = at->layer;
     row->layers.erase(at);
-    return hands_.stop_layer(npc, sequence, fade);
+    return hands_.stop_layer(npc, layer, sequence, fade);
 }
 
 void ActuationCore::step_layers(Handle npc, SoldierHands& row, double now)
@@ -286,7 +290,7 @@ void ActuationCore::step_layers(Handle npc, SoldierHands& row, double now)
     for (auto at = row.layers.begin(); at != row.layers.end();)
         if (now >= at->until)
         {
-            hands_.stop_layer(npc, at->clip, at->fade);
+            hands_.stop_layer(npc, at->layer, at->clip, at->fade);
             at = row.layers.erase(at);
         }
         else

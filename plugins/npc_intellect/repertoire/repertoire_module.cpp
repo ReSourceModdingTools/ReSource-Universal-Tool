@@ -92,6 +92,9 @@ class RepertoireModule final : public Module, public Repertoire
         settings_ = std::move(next);
         book_.configure(std::move(faces));
         watch(book_.kinds());
+        for (const auto& [npc, handle] : handles_)
+            if (book_.begin(handle))
+                show_at(handle, host_->time());
     }
 
     void level_start(Host&) override
@@ -121,6 +124,8 @@ class RepertoireModule final : public Module, public Repertoire
             forget(known->second);
         known->second = snapshot.handle;
         unread_.insert(snapshot.handle);
+        if (book_.begin(snapshot.handle))
+            show_at(snapshot.handle, host_->time());
     }
 
     void event(Host& host, const Event& event) override
@@ -246,8 +251,10 @@ class RepertoireModule final : public Module, public Repertoire
   private:
     struct Shown
     {
-        std::string clip;
+        std::string clip; // empty: only the layer is his, while the last face fades out of it
+        std::string row;
         double fade = 0;
+        double began = 0;
         double until = 0;
     };
 
@@ -359,7 +366,7 @@ class RepertoireModule final : public Module, public Repertoire
         const FaceRow* const row = book_.face_of(npc);
         if (!row)
         {
-            if (showing)
+            if (showing && !shown->second.clip.empty())
                 engine.stop_layer(npc, shown->second.clip, shown->second.fade);
             shown_.erase(npc);
             return;
@@ -369,25 +376,39 @@ class RepertoireModule final : public Module, public Repertoire
         if (!model)
             unread_.insert(npc);
         const KnownClip* const body = model ? model->find(engine.current_clip(npc)) : nullptr;
-        // A clip with a face of its own keeps it: a second one on top would only take the layer his fire needs.
+        // A second hit while his face still shows the first changes nothing: starting over would only be a flicker.
+        if (showing && shown->second.row == row->id && now < shown->second.began + rules.again)
+        {
+            show_at(npc, shown->second.until - shown->second.fade);
+            return;
+        }
+        // A clip with an expression of its own keeps it. A face at rest, which most idles bring, is covered.
         const KnownClip* const face =
-            model && !(body && wears_face(*model, *body, rules.any_class))
+            model && !(body && wears_face(*model, *body, rules))
                 ? face_clip(*model, row->face, body, host_->kernel().stream(kLayer, npc).real())
                 : nullptr;
-        if (showing)
-        {
-            engine.stop_layer(npc, shown->second.clip, shown->second.fade);
-            shown_.erase(npc);
-        }
+        // The layer he shows a face on is his already, and it is still taken while that face fades.
+        const int free = engine.free_layers(npc);
+        const int own = showing ? 1 : 0;
+        const double leaves = showing ? shown->second.fade : 0;
+        if (showing && !shown->second.clip.empty())
+            engine.stop_layer(npc, shown->second.clip, leaves);
         const double lasts = std::min(book_.ends(npc) - now, rules.longest);
-        if (!face || lasts <= 0 || engine.free_layers(npc) <= rules.keep_free ||
+        if (!face || lasts <= 0 || free + own <= rules.keep_free ||
             !engine.play_layer(npc, face->facts.name, row->weight, lasts, row->fade))
         {
+            if (face && showing && free <= 0)
+            {
+                shown->second = {{}, {}, leaves, now, now + leaves + rules.again};
+                show_at(npc, now + leaves);
+                return;
+            }
+            shown_.erase(npc);
             show_at(npc, now + rules.again);
             return;
         }
-        shown_[npc] = {face->facts.name, row->fade, now + lasts};
-        show_at(npc, now + std::max(lasts, rules.again));
+        shown_[npc] = {face->facts.name, row->id, row->fade, now, now + lasts};
+        show_at(npc, now + std::max(lasts - row->fade, 0.0));
     }
 
     // ---- script

@@ -307,7 +307,8 @@
   },
   {
    "kind": "smoke", "grenade": "electric_smoke", "projectile": "electric_smoke", "damage": 10,
-   "lasting": true, "blocks_sight": true, "weapons": ["mp_weapon_grenade_electric_smoke"]
+   "lasting": true, "blocks_sight": true,
+   "weapons": ["mp_weapon_grenade_electric_smoke", "mp_weapon_resource_tf2_grenade_electric_smoke"]
   },
   {
    "kind": "ability_area", "grenade": "gravity", "projectile": "gravity", "damage": 40, "lasting": false,

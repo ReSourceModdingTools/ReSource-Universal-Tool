@@ -38,12 +38,14 @@ struct FaceRow
     double seconds = 0; // 0: until an event of `ends`
     double fade = 0;
     double weight = 1;
+    bool from_start = false; // he has it from the moment he is known, until an event ends it
     std::vector<FaceEvent> starts, ends;
 };
 
 struct FaceSettings
 {
-    std::string any_class; // class of every face, whatever it shows
+    std::string any_class;            // class of every face, whatever it shows
+    std::vector<std::string> resting; // classes of faces that show nothing: another one covers them
     std::string asked_by;
     int keep_free = 0;     // layers of the engine left to its own gestures
     double again = 1;      // seconds after which a face that could not be shown, or ran out, is tried again
@@ -67,6 +69,8 @@ class FaceBook
     }
     // Every event kind a row waits for.
     std::vector<std::string> kinds() const;
+    // Gives a man nothing is known of the rows he starts with. False when he has some already, or there are none.
+    bool begin(Handle npc);
     // The soldiers whose face is another now. An event ends rows before it begins some.
     std::vector<Handle> event(const Event& event, const Members& members, double now);
     // The same for rows whose time is over.
@@ -90,6 +94,6 @@ class FaceBook
 // The clip that shows a face on top of `body`, the clip his body plays (null when unknown): first the ones clips of the
 // same classes play themselves. `among` is a number from 0 to 1 that decides between equal ones. Null when he has none.
 const KnownClip* face_clip(const ModelRepertoire& model, std::string_view face, const KnownClip* body, double among);
-// Whether a clip brings a face of its own.
-bool wears_face(const ModelRepertoire& model, const KnownClip& body, std::string_view any_class);
+// Whether a clip brings an expression of its own, more than a face at rest.
+bool wears_face(const ModelRepertoire& model, const KnownClip& body, const FaceSettings& rules);
 } // namespace npci

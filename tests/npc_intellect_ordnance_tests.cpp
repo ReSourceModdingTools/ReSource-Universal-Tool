@@ -198,6 +198,15 @@ void safety_tests()
     range.places[kMate] = {-300, 0, 0};
     range.core.clear();
     check(range.asked("kill") == "frag", "ordnance: with him gone the blast is allowed");
+    check(range.asked("screen") == "electric_smoke_tf2", "ordnance: and the screen is electric smoke");
+    range.missing.insert("mp_weapon_resource_tf2_grenade_electric_smoke");
+    range.core.clear();
+    check(range.asked("screen") == "electric_smoke", "ordnance: without the port it is the game's own");
+    range.missing.insert("mp_weapon_grenade_electric_smoke");
+    range.core.clear();
+    check(range.asked("screen") == "smoke", "ordnance: with neither it is plain smoke");
+    range.missing.clear();
+    range.core.clear();
     range.places[kMate] = {900, 0, 0};
     std::string error;
     check(range.core.use({kMan, "kill", kThere, kFoe}, error) ? range.given.back() != "mp_weapon_frag_grenade"

@@ -120,8 +120,8 @@ class ActuationModule final : public Module, public EngineHands
     bool clip_facts(Handle who, std::vector<ClipFacts>& out) const override;
     std::string current_clip(Handle who) const override;
     int free_layers(Handle npc) const override;
-    bool play_layer(Handle npc, const std::string& sequence, double weight, double fade) override;
-    bool stop_layer(Handle npc, const std::string& sequence, double fade) override;
+    int play_layer(Handle npc, const std::string& sequence, double weight, double fade, bool holds) override;
+    bool stop_layer(Handle npc, int layer, const std::string& sequence, double fade) override;
     bool is_body(Handle who) const override;
     bool pose_body(Handle body, const std::string& sequence, const Vec3& at, double yaw, double until) override;
     bool script_event(const std::string& job, const Event& facts) override;
@@ -1546,47 +1546,43 @@ int ActuationModule::free_layers(Handle who) const
     return out;
 }
 
-bool ActuationModule::play_layer(Handle who, const std::string& sequence, double weight, double fade)
+int ActuationModule::play_layer(Handle who, const std::string& sequence, double weight, double fade, bool holds)
 {
     void* const npc = npc_of(who);
     const int number = npc && add_layer_ ? number_of(npc, sequence) : -1;
     const void* const header = number < 0 ? nullptr : model_header_(npc);
     const double seconds = header ? clip_length_(npc, header, number) : 0;
     if (seconds <= 0)
-        return false;
+        return -1;
     const void* const record = layout_known_ ? clip_record_(header, number) : nullptr;
-    // One that repeats would be taken away after its first round. The core ends it.
-    const bool ends_itself = record && !clip_record_loops(layout_, record);
+    // One that repeats would be taken away after its first round, one that holds at its end. The core ends those.
+    const bool ends_itself = !holds && record && !clip_record_loops(layout_, record);
     const int slot = add_layer_(npc, number, ends_itself, 0);
     if (slot < 0)
-        return false;
+        return -1;
     latch_layer_(npc, slot);
     weigh_layer_(npc, slot, static_cast<float>(weight));
-    // The fades are shares of the clip.
-    const auto share = static_cast<float>(std::clamp(fade / seconds, 0.0, 0.5));
+    // The engine divides the time played, and the time left of the clip, by these: they are seconds. One that ends
+    // itself has to fit both into its length.
+    const auto fades = static_cast<float>(ends_itself ? std::clamp(fade, 0.0, seconds / 2) : std::max(0.0, fade));
     const std::uint32_t at = static_cast<std::uint32_t>(slot) * sizeof(float);
-    write(npc, layer_fade_in_->at + at, share);
-    write(npc, layer_fade_out_->at + at, ends_itself ? share : 0.0f);
-    return true;
+    write(npc, layer_fade_in_->at + at, fades);
+    write(npc, layer_fade_out_->at + at, ends_itself ? fades : 0.0f);
+    return slot;
 }
 
-bool ActuationModule::stop_layer(Handle who, const std::string& sequence, double fade)
+bool ActuationModule::stop_layer(Handle who, int layer, const std::string& sequence, double fade)
 {
     void* const npc = npc_of(who);
     const int number = npc && add_layer_ ? number_of(npc, sequence) : -1;
-    if (number < 0)
+    if (number < 0 || layer < 0 || layer >= read<int>(npc, layer_count_->at))
         return false;
-    for (int i = 0; i < read<int>(npc, layer_count_->at); ++i)
-    {
-        const auto slot = static_cast<std::uint32_t>(i);
-        if (read<unsigned char>(npc, layer_active_->at + slot) != 0 &&
-            read<int>(npc, layer_sequence_->at + slot * sizeof(int)) == number)
-        {
-            remove_layer_(npc, i, static_cast<float>(fade), 0);
-            return true;
-        }
-    }
-    return false;
+    const auto slot = static_cast<std::uint32_t>(layer);
+    if (read<unsigned char>(npc, layer_active_->at + slot) == 0 ||
+        read<int>(npc, layer_sequence_->at + slot * sizeof(int)) != number)
+        return false;
+    remove_layer_(npc, layer, static_cast<float>(fade), 0);
+    return true;
 }
 
 bool ActuationModule::is_body(Handle who) const

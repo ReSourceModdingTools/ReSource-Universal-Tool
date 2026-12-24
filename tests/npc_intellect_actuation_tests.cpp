@@ -204,12 +204,14 @@ struct FakeHands final : EngineHands
     {
         return 2 - static_cast<int>(on_top.size());
     }
-    bool play_layer(Handle, const std::string& name, double, double) override
+    int play_layer(Handle, const std::string& name, double, double, bool holds) override
     {
         on_top.push_back(name);
-        return true;
+        layer_holds = holds;
+        return static_cast<int>(on_top.size()) - 1;
     }
-    bool stop_layer(Handle, const std::string& name, double) override
+    bool layer_holds = false;
+    bool stop_layer(Handle, int, const std::string& name, double) override
     {
         on_top.erase(std::remove(on_top.begin(), on_top.end(), name), on_top.end());
         return true;
@@ -1875,8 +1877,15 @@ void act_tests()
         BodyScene scene;
         check(scene.core.play_layer(kSoldier, "act", 1, 0, 0.1) && scene.hands.on_top.size() == 1,
               "a clip is played on top");
+        check(!scene.hands.layer_holds, "played to its end it goes by itself");
         scene.run(1.2);
         check(scene.hands.on_top.empty(), "it goes with its end");
+        check(scene.core.play_layer(kSoldier, "act", 1, 3, 0.1) && scene.hands.layer_holds,
+              "asked for longer than it is, it stays on its last frame");
+        scene.run(1.5);
+        const bool stays = scene.hands.on_top.size() == 1;
+        scene.run(2);
+        check(stays && scene.hands.on_top.empty(), "until the time asked for is over");
         check(scene.core.play_layer(kSoldier, "loop", 1, 0, 0) && scene.core.play_layer(kSoldier, "act", 1, 0, 0) &&
                   !scene.core.play_layer(kSoldier, "deadly_act", 1, 0, 0),
               "no more than his body has room for");

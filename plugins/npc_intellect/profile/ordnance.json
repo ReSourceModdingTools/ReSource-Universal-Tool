@@ -17,6 +17,9 @@
    "does": ["fire"], "safe_distance": 160, "radius": 120, "seconds": 6},
   {"id": "gas", "weapon": "mp_weapon_grenade_gas", "projectile": "gas",
    "does": ["gas"], "safe_distance": 350, "radius": 350, "seconds": 20},
+  {"id": "electric_smoke_tf2", "weapon": "mp_weapon_resource_tf2_grenade_electric_smoke", "projectile": "electric_smoke",
+   "does": ["electric_smoke", "smoke"], "safe_distance": 230, "radius": 210, "seconds": 5,
+   "event": "ordnance.smoke", "zone": "smoke"},
   {"id": "electric_smoke", "weapon": "mp_weapon_grenade_electric_smoke", "projectile": "electric_smoke",
    "does": ["electric_smoke", "smoke"], "safe_distance": 230, "radius": 210, "seconds": 10,
    "event": "ordnance.smoke", "zone": "smoke"},
@@ -34,7 +37,7 @@
   {"id": "kill", "effects": ["damage", "fire", "gravity"], "pause_s": 20},
   {"id": "flush", "effects": ["fire", "damage", "gas"], "pause_s": 20},
   {"id": "deny", "effects": ["fire", "gas", "electric_smoke"], "pause_s": 25},
-  {"id": "screen", "effects": ["smoke"], "pause_s": 30},
+  {"id": "screen", "effects": ["electric_smoke", "smoke"], "pause_s": 30},
   {"id": "stun", "effects": ["stun", "gravity"], "pause_s": 25},
   {"id": "anti_armor", "effects": ["electric", "electric_smoke", "damage"], "pause_s": 15},
   {"id": "scan", "effects": ["scan"], "pause_s": 30}

@@ -37,6 +37,7 @@ constexpr const char* kRows = R"rows({
   {"id": "breach", "any": [{"names": ["breach_*"]}]},
   {"id": "face", "any": [{"names": ["*face*"]}]},
   {"id": "face_pain", "any": [{"names": ["*face_pain*"]}]},
+  {"id": "face_rest", "any": [{"names": ["*face_rest*"]}]},
   {"id": "face_calm", "any": [{"names": ["*face_calm*"]}]},
   {"id": "aim", "any": [{"names": ["aim_*"]}]}],
  "uses": [
@@ -45,8 +46,8 @@ constexpr const char* kRows = R"rows({
   {"id": "die", "classes": ["dodge"], "dying": [0]}],
  "approved_scenes": [],
  "reasons": [{"classes": ["aim"], "reason": "the game does it"}],
- "faces": {"any_class": "face", "asked_by": "faces", "keep_free": 1, "again_s": 1, "longest_s": 6, "rows": [
-  {"id": "calm", "face": "face_calm", "priority": 1, "seconds": 0, "fade": 0.2, "weight": 1,
+ "faces": {"any_class": "face", "resting": ["face_rest"], "asked_by": "faces", "keep_free": 1, "again_s": 1, "longest_s": 6, "rows": [
+  {"id": "calm", "from_start": true, "face": "face_calm", "priority": 1, "seconds": 0, "fade": 0.2, "weight": 1,
    "starts": [{"event": "alert", "texts": {"level": ["calm"]}}], "ends": [{"event": "alert"}]},
   {"id": "hurt", "face": "face_pain", "priority": 2, "seconds": 1, "fade": 0.2, "weight": 1,
    "starts": [{"event": "hurt", "numbers": {"share": [0.1, null]}}], "ends": []}]}
@@ -220,8 +221,16 @@ void face_tests()
     const auto model = ModelRepertoire::build(
         settings, {body, made("dodge_1"), layer("face_calm_1"), layer("face_calm_2"), layer("face_pain_1")});
     const KnownClip* const idle = model.find("idle");
-    check(wears_face(model, *idle, "face") && !wears_face(model, *model.find("dodge_1"), "face"),
+    check(wears_face(model, *idle, rows) && !wears_face(model, *model.find("dodge_1"), rows),
           "a clip that brings its own face is known");
+    ClipFacts rest = made("rest", "ACT_IDLE");
+    rest.layers = {"face_rest_1"};
+    const auto resting = ModelRepertoire::build(settings, {rest, layer("face_rest_1")});
+    check(!wears_face(resting, *resting.find("rest"), rows), "a face at rest is no expression, so another covers it");
+    FaceBook fresh;
+    fresh.configure(rows);
+    check(fresh.begin(kMan) && fresh.face_of(kMan) && fresh.face_of(kMan)->id == "calm" && !fresh.begin(kMan),
+          "a man nothing happened to has the face he starts with");
     const KnownClip* const worn = face_clip(model, "face_calm", idle, 0);
     check(worn && worn->facts.name == "face_calm_2", "a face made for such clips is taken first");
     check(!face_clip(model, "aim", idle, 0), "a model without the face shows none");

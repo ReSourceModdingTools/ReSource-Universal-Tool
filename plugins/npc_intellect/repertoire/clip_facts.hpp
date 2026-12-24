@@ -59,7 +59,8 @@ class ClipHands
     // How many more layers the engine can put on him now.
     virtual int free_layers(Handle npc) const = 0;
 
-    // `seconds` includes both fades of `fade` seconds. The layer ends by itself.
+    // `seconds` includes both fades of `fade` seconds. The layer ends by itself; a clip shorter than that
+    // stays on its last frame.
     virtual bool play_layer(Handle npc, const std::string& sequence, double weight, double seconds, double fade) = 0;
     // Ends only the layer that still plays this clip.
     virtual bool stop_layer(Handle npc, const std::string& sequence, double fade) = 0;

@@ -140,11 +140,14 @@ class EngineHands
     {
         return 0;
     }
-    virtual bool play_layer(Handle, const std::string&, double, double)
+    // Returns the layer it took, below 0 when none. `holds`: a clip that ends stays on its last frame until it is
+    // stopped; without it, it fades out and goes at its end.
+    virtual int play_layer(Handle, const std::string&, double, double, bool)
     {
-        return false;
+        return -1;
     }
-    virtual bool stop_layer(Handle, const std::string&, double)
+    // Only when that layer still plays the clip.
+    virtual bool stop_layer(Handle, int, const std::string&, double)
     {
         return false;
     }
@@ -225,6 +228,7 @@ struct LayerHold
     std::string clip;
     double until = 0; // it fades out from then on
     double fade = 0;
+    int layer = -1; // of the engine: the same clip may be on another one that still fades out
 };
 
 // A throw from the order to the moment the grenade leaves his hand.

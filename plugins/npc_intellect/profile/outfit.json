@@ -121,7 +121,7 @@
   },
   {
    "id": "medic", "share": 1, "ranks": [0, 1], "when": { "mechanical": false },
-   "ordnance": ["mp_weapon_grenade_electric_smoke"],
+   "ordnance": ["mp_weapon_resource_tf2_grenade_electric_smoke", "mp_weapon_grenade_electric_smoke"],
    "purposes": ["screen"],
    "abilities": { "treat": 1, "stim": 1 },
    "auras": [

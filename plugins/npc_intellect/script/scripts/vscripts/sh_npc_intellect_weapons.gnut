@@ -6,6 +6,7 @@ global function NpcIntellect_PrecacheWeapons
 global function OnProjectileCollision_npc_intellect_gas_barrel
 #if SERVER
 global function OnWeaponNpcPrimaryAttack_npc_intellect_defender
+global function OnWeaponNpcPrimaryAttack_npc_intellect_arc_launcher
 #endif
 
 #if CLIENT
@@ -74,5 +75,12 @@ var function OnWeaponNpcPrimaryAttack_npc_intellect_defender( entity weapon, Wea
     weapon.EmitWeaponNpcSound( LOUD_WEAPON_AI_SOUND_RADIUS_MP, 0.2 )
     weapon.FireWeapon_Default( attackParams.pos, attackParams.dir, 1.0, 1.0, false )
     return weapon.GetWeaponSettingInt( eWeaponVar.ammo_per_shot )
+}
+
+// The game's Arc Launcher has no attack for soldiers either. The engine takes only a function the client lacks here, so
+// the shared one of the weapon cannot be named in its file.
+var function OnWeaponNpcPrimaryAttack_npc_intellect_arc_launcher( entity weapon, WeaponPrimaryAttackParams attackParams )
+{
+    return OnWeaponPrimaryAttack_weapon_arc_launcher( weapon, attackParams )
 }
 #endif

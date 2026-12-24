@@ -100,6 +100,17 @@ bool tiles(const Group &g, const std::string &filter, std::string &armed, bool t
     return picked;
 }
 // Engine keys of the selected entity, edited as text (Advanced only).
+inline bool boolean_key(std::string_view classname, std::string_view key)
+{
+    for (const auto *row : rb_class_key_rows_s3(classname, key))
+        if (row->toggle || row->type == S3FieldType::Boolean)
+            return true;
+    if (const auto *schema = rb_find_entity_s3(classname))
+        for (const auto &field : schema->fields)
+            if (field.is_key() && field.name == key)
+                return rb_field_type_s3(field) == S3FieldType::Boolean;
+    return false;
+}
 inline void engine_keys(State &s, ObjectId id, bool can_edit)
 {
     auto &t = tools();
@@ -118,10 +129,40 @@ inline void engine_keys(State &s, ObjectId id, bool can_edit)
     {
         const std::string name(key);
         auto &text = t.keys.try_emplace(name, e->property(name)).first->second;
+        const auto classname = e->property("classname");
         kit::prop_label(name.c_str());
         ImGui::SetNextItemWidth(-FLT_MIN);
-        ImGui::InputText(("##key-" + name).c_str(), &text);
-        if (ImGui::IsItemDeactivatedAfterEdit())
+        bool picker = false, done = false;
+        if (boolean_key(classname, name))
+        {
+            const char *names[] = {"Default", "On", "Off"};
+            const int at = text.empty() ? 0 : text == "0" ? 2 : 1;
+            if (ImGui::BeginCombo(("##key-" + name).c_str(), names[at]))
+            {
+                for (int i = 0; i < 3; ++i)
+                    if (ImGui::Selectable(names[i], i == at) && i != at)
+                    {
+                        text = i == 0 ? "" : i == 1 ? "1" : "0";
+                        done = true;
+                    }
+                ImGui::EndCombo();
+            }
+        }
+        else
+        {
+            // The kind follows the stored value, so a field does not turn into a picker while it is typed in.
+            auto value = e->property(name);
+            done = inspector_pickers::value_field(s, std::to_string(id), classname, name, value, tk::panel_device(),
+                                                  picker);
+            if (picker)
+                text = value;
+            else
+            {
+                ImGui::InputText(("##key-" + name).c_str(), &text);
+                done = ImGui::IsItemDeactivatedAfterEdit();
+            }
+        }
+        if (done)
         {
             const auto value = text;
             edit(s, [&](Document &d) {
@@ -307,7 +348,7 @@ inline void outputs_list(State &s, ObjectId id, bool can_edit)
         }
         ImGui::EndDisabled();
         tk::tip("What the target does");
-        if (tk::advanced("output"))
+        if (tk::advanced("output", "Timing and count"))
         {
             auto &buffer = t.outputs[i];
             tk::value("Delay (s)", "##delay", buffer.delay, .05, 0, 86400, "%.2f", "Wait before the action");
@@ -405,7 +446,7 @@ inline void npc_panel(State &s, ID3D11Device *device, bool can_edit)
         }
         ImGui::EndDisabled();
         links_list(s, id, can_edit);
-        if (tk::advanced("npc-keys"))
+        if (tk::advanced("npc-keys", "NPC properties"))
             engine_keys(s, id, can_edit);
     }
     if (panel_ui::group("Cover"))
@@ -474,7 +515,7 @@ inline void trigger_panel(State &s, bool can_edit)
         if (const auto *e = find_entry(trigger_tiles(), selected->classname))
             tk::tip(e->about.c_str());
         outputs_list(s, id, can_edit);
-        if (tk::advanced("trigger-keys"))
+        if (tk::advanced("trigger-keys", "Trigger properties"))
             engine_keys(s, id, can_edit);
     }
 }

@@ -792,7 +792,7 @@ bool trigger_draft_handles(State &s, ImDrawList *draw, ImVec2 origin, ImVec2 siz
     ImVec2 base;
     if (!project(s.camera, center, origin, size, base))
         return false;
-    const double extent = std::max(32., dot(center - s.camera.eye, s.camera.forward()) * .13);
+    const double extent = std::max(32., dot(center - s.camera.eye, s.camera.forward()) * gizmo_depth_share);
     const Vec3 axes[] = {{1, 0, 0}, {0, 1, 0}, {0, 0, 1}};
     const auto &colors = axis_colors;
     const char *labels[] = {"X", "Y", "Z"};

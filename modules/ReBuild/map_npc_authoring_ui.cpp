@@ -6,6 +6,7 @@
 #include <set>
 #include <unordered_map>
 #include "imgui.h"
+#include "modules/ReBuild/map_number_fields.hpp"
 #include "misc/cpp/imgui_stdlib.h"
 #include <algorithm>
 #include <utility>

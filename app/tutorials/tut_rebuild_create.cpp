@@ -93,7 +93,7 @@ RSR_TUTORIAL("rebuild.create.brushes", "rebuild", "Your first brush", "Place, si
         .open("rebuild.create.show", "place").target("rebuild.editor.panel.place").missing(in_place);
     category(t, "Open Geometry",
              "Geometry holds brushes. A brush is a solid block, and floors, walls and ramps are all built from brushes.",
-             "Geometry", "rebuild.create.category.Geometry", "rebuild.create.category_geometry", "Click Geometry.");
+             "Geometry", "rebuild.create.category.Geometry", "rebuild.create.category_geometry", "Click Add shape (Geometry).");
     map_step(t, "Pick Box brush", "After you click it, an outline of the block follows the cursor in the view.")
         .open("rebuild.create.show_category", "Geometry").target("rebuild.create.card.Box brush").focus("rebuild.editor.viewport")
         .action("Click Box brush.").missing(in_place).on_state("rebuild.create.placing").press("rebuild.create.card.Box brush");
@@ -223,7 +223,7 @@ RSR_TUTORIAL("rebuild.create.props", "rebuild", "Props and the asset browser", "
 {
     begin(t);
     category(t, "Open Props", "A prop is a model placed in the map, such as a crate or a tree.", "Props",
-             "rebuild.create.category.Props", "rebuild.create.category_props", "Click Props.");
+             "rebuild.create.category.Props", "rebuild.create.category_props", "Click Model (Props).");
     map_step(t, "Where models come from",
              "The tiles are models from an installed game or from loaded packages. ReBuild includes no game models, so "
              "without either the list is empty. In that case, read this tutorial now and return to it later.")
@@ -238,8 +238,9 @@ RSR_TUTORIAL("rebuild.create.props", "rebuild", "Props and the asset browser", "
              "costs the game the least. Other classes can move, play animations or be opened.")
         .open("rebuild.create.show_content", "Models").target("rebuild.editor.panel.content").missing(in_content);
     map_step(t, "Size and model settings",
-             "Size and rotation sets the scale and angle before you place the model. Model settings has the skin, an "
-             "alternative set of materials, and the bodygroups, which are parts that can be switched.")
+             "Open Placement to set the scale, angle, size and skin before you place the model. A skin is an "
+             "alternative set of materials. Bodygroups are parts that can be switched. The same box edits the model "
+             "once it is placed.")
         .open("rebuild.create.show_content", "Models").target("rebuild.editor.panel.content").missing(in_content);
     map_step(t, "Place a prop",
              "Click a tile, then click in the view. Hold Shift to place several. You can also drag a tile into the view.")
@@ -357,7 +358,7 @@ RSR_TUTORIAL("rebuild.create.terrain", "rebuild", "Terrain", "Shape and paint th
              "Tolerance (u) is how far apart the edges may be.")
         .open("rebuild.create.show_category", "Terrain").target("rebuild.editor.panel.place").missing(in_place);
     category(t, "Open Paint", "Paint applies materials to the selected terrain in layers.", "Paint", "rebuild.create.category.Paint",
-             "rebuild.create.category_paint", "Click Paint.");
+             "rebuild.create.category_paint", "Click Blend paint (Paint).");
     map_step(t, "Layers",
              "Base covers everything, and Add layer adds a material on top of it. Paint applies the layer, Erase "
              "removes it and Smooth softens the border. The materials come from loaded packages.")
@@ -395,7 +396,7 @@ RSR_TUTORIAL("rebuild.create.effects", "rebuild", "Water, decals, vegetation and
              "size. Start active plays it from the start of the map. The effect must be loaded before you build.")
         .open("rebuild.create.show_tool", "particles").target("rebuild.editor.panel.place").focus("rebuild.editor.viewport").missing(in_place);
     map_step(t, "Change an effect",
-             "With a placed effect selected, Choose effect in Object replaces it and EFCT preview plays it. EFCT is "
+             "With a placed effect selected, the effect row in Object replaces it and EFCT preview plays it. EFCT is "
              "the file type of game effects. You can make your own in ReIgnite.")
         .open("rebuild.create.show_properties", "Object").target("rebuild.editor.panel.properties").missing(in_props);
     map_step(t, "Back to Select", "Leave the brush so that your next click only selects.")
@@ -445,7 +446,7 @@ RSR_TUTORIAL("rebuild.create.gameplay", "rebuild", "Triggers, NPCs and ziplines"
     category(t, "Open NPCs",
              "An NPC is a character the game controls. NPCs walk on the NavMesh, a map of the walkable floor that has "
              "its own tutorial.",
-             "NPCs", "rebuild.create.category.NPCs", "rebuild.create.category_npcs", "Click NPCs.");
+             "NPCs", "rebuild.create.category.NPCs", "rebuild.create.category_npcs", "Click NPC nodes (NPCs).");
     map_step(t, "Place an NPC or a point", "Points tell NPCs where to appear, walk or take cover. Press Esc to stop "
                                            "placing.")
         .open("rebuild.create.show_category", "NPCs").target("rebuild.editor.panel.place").focus("rebuild.editor.viewport")

@@ -100,6 +100,8 @@
 #include "formats/map_model_thumbnails.hpp"
 #include "foundation/map_vpk_source.hpp"
 #include "formats/asset_locator.hpp"
+#include "formats/material_references.hpp"
+#include "formats/material_texture_slots.hpp"
 #include <d3d11.h>
 #include "formats/efct_edit.hpp"
 #include "modules/ReIgnite/efct_rpak_patch.hpp"

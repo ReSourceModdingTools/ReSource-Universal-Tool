@@ -5,6 +5,7 @@
 #include "engine/map_asset_preview.hpp"
 #include "modules/ReBuild/map_panel_ui.hpp"
 #include "imgui.h"
+#include "modules/ReBuild/map_number_fields.hpp"
 #include "engine/preview_canvas_input.hpp"
 #include "misc/cpp/imgui_stdlib.h"
 #include "foundation/keybindings.hpp"

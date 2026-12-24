@@ -382,7 +382,7 @@ class Worker
     // Reads the folders again and tells the hooks which files are loose.
     void rescan()
     {
-        roots_ = live::findRoots(gameRoot, config_, log);
+        roots_ = live::findRoots(gameRoot, config_.roots, log);
         auto names = std::make_shared<Names>();
         std::map<std::string, std::string> suppliers;
         supply_.assign(roots_.size(), {});

@@ -1,6 +1,7 @@
 // Original width-fitting native zipline endpoint panel.
 #include "modules/ReBuild/map_zipline_ui.hpp"
 #include "imgui.h"
+#include "modules/ReBuild/map_number_fields.hpp"
 #include "map_zipline_gameplay_keys.hpp"
 #include "formats/map_entity_output.hpp"
 #include "engine/ui_kit.hpp"

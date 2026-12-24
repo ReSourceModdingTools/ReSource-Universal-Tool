@@ -21,6 +21,26 @@ void map_editor_set_font(ImFont *font)
         blend_paint::initialize_preferences();
     }
 }
+// ReBuild's colours: lighter controls on dark wells, readable grey text, lit tiles. Light themes keep the kit's.
+static void editor_tokens_tune(ui::Tokens &t, bool light)
+{
+    if (light)
+        return;
+    t.bg = IM_COL32(0x15, 0x17, 0x1a, 255);
+    t.raised = IM_COL32(0x33, 0x37, 0x3e, 255);
+    t.hover = IM_COL32(0x3f, 0x44, 0x4d, 255);
+    t.line = IM_COL32(0x36, 0x3a, 0x42, 255);
+    t.text = IM_COL32(0xe2, 0xe4, 0xe8, 255);
+    t.dim = IM_COL32(0xa1, 0xa8, 0xb4, 255);
+    t.faint = IM_COL32(0x7b, 0x82, 0x8d, 255);
+    t.popup = IM_COL32(0x21, 0x24, 0x29, 255);
+    t.on_accent = IM_COL32(0x0c, 0x27, 0x18, 255);
+    t.warn = IM_COL32(0xf0, 0xbd, 0x4a, 255);
+    t.tile_top = IM_COL32(0x7d, 0x85, 0x8d, 255);
+    t.tile_bottom = IM_COL32(0x4a, 0x50, 0x58, 255);
+    t.tile_edge = IM_COL32(0x59, 0x60, 0x6c, 255);
+}
+static std::optional<ui::TokensScope> editor_tokens;
 void push_map_editor_style()
 {
     // The host and editor nest style scopes. Apply the saved zoom exactly once.
@@ -31,6 +51,7 @@ void push_map_editor_style()
         const float base = std::max(19.f, ImGui::GetStyle().FontSizeBase);
         ImGui::GetStyle().FontSizeBase = base * text_preferences().percent / 100.f;
         ui::kit_begin_frame();
+        editor_tokens.emplace(editor_tokens_tune);
     }
     const auto &m = ui::met();
     const auto &t = ui::tok();
@@ -82,7 +103,10 @@ void pop_map_editor_style()
     ImGui::GetStyle() = editor_styles.back();
     editor_styles.pop_back();
     if (editor_styles.empty())
+    {
+        editor_tokens.reset();
         editor_metrics.reset();
+    }
 }
 std::string map_editor_window_title()
 {
@@ -1729,6 +1753,13 @@ void test_map_rebuild_splice()
         for (const auto &l : g.marker_labels)
             out[l.id].push_back({6, float(l.position.x), float(l.position.y), float(l.position.z),
                                  float(std::hash<std::string>{}(l.text) & 0xffffff)});
+        for (const auto &f : g.volume_fills)
+        {
+            Record r{10, f.opacity};
+            for (const auto &p : f.corners)
+                r.insert(r.end(), {float(p.x), float(p.y), float(p.z)});
+            out[f.id].push_back(std::move(r));
+        }
         for (const auto &l : g.lights)
             out[l.id].push_back({7});
         for (const auto id : g.surface_ids)
@@ -3047,6 +3078,14 @@ void test_map_editor_canvas()
     };
     for (int i = 0; i < 4; ++i)
         frame(false, {-1000, -1000});
+    // The viewport takes no clicks while the loading screen is up; it can come back until its fade has ended.
+    for (const auto until = std::chrono::steady_clock::now() + std::chrono::minutes(2); loading_screen.armed;)
+    {
+        if (std::chrono::steady_clock::now() > until)
+            throw std::runtime_error("The loading screen never let go of the production viewport");
+        frame(false, {-1000, -1000});
+        std::this_thread::sleep_for(std::chrono::milliseconds(5));
+    }
     state->move_tool = false;
     frame(false, {-1000, -1000}, true);
     if (!state->move_tool)
@@ -3661,7 +3700,7 @@ void test_map_editor_recovery()
         const auto initial = sample.trigger_designer.draft;
         ImVec2 base, end;
         Vec3 center = (initial.minimum + initial.maximum) * .5;
-        double extent = std::max(32., dot(center - sample.camera.eye, sample.camera.forward()) * .13);
+        double extent = std::max(32., dot(center - sample.camera.eye, sample.camera.forward()) * gizmo_depth_share);
         const Vec3 axes[] = {{1, 0, 0}, {0, 1, 0}, {0, 0, 1}};
         if (!project(sample.camera, center, {0, 0}, {800, 640}, base) ||
             !project(sample.camera, center + axes[axis] * extent, {0, 0}, {800, 640}, end))
@@ -3786,6 +3825,8 @@ LayerSample terrainLayer(Texture2D albedo,Texture2D normalMap,Texture2D emission
 // Selection overlay for game-shaded geometry (the game PS cannot apply the editor selection tint).
 float4 selecthighlight(Out v):SV_Target{float s=saturate(v.selected);if(s<=0)discard;
 return float4(pow(float3(.95,.58,.21),2.2),s*.35);}
+// See-through faces of a volume (Canvas::draw_volume_fills): weights.x is their opacity, stronger while selected.
+float4 volumefill(Out v):SV_Target{return float4(pow(saturate(v.color),2.2),saturate(v.weights.x*(1+saturate(v.selected))));}
 float4 ps(Out v):SV_Target{
  // Material c_uv1 transform. Sub-1/64 scales address world units (world-projected rock/terrain materials): project from
  // world position on the dominant axis; larger scales tile the mesh UV.
@@ -3800,7 +3841,7 @@ float4 ps(Out v):SV_Target{
  // Wire lines have zero normals and stay unlit. Surface lighting is
  // evaluated per pixel, including normalization of interpolated terrain data.
  if(dot(v.normal,v.normal)<1e-12)return float4(lerp(pow(saturate(v.color),2.2),pow(float3(1,.72,.3),2.2),saturate(
-   v.selected)),1);
+   v.selected)*(1-saturate(rawUv.x))),1); // uv.x 1: a guide that keeps its color while selected
  float3 vertexColor=v.color,vertexTint=1;if(v.color.r>1.5){vertexColor=v.color-2;
  if(sunColor.w>.5)vertexTint=pow(saturate(vertexColor),2.2);}
  float3 normal=normalize(v.normal);uint flags=(uint)materialOptions.x;

@@ -109,20 +109,19 @@ struct ShaderResult
     int percent = -1;
     bool verified = false;
 };
-/* rpak/guid: the game material behind a reference; packs are found once per ReSearch package set (packsFor). */
+/* A game material of the reference library. name tells the rows apart; packs are the packages that draw it. */
 struct ShaderLibraryItem
 {
-    std::string label, file, name, rpak, family, packsGame;
+    std::string label, name, family;
     std::uint64_t guid = 0;
     std::vector<fs::path> packs;
-    const void *packsFor = nullptr;
-    bool packsProbed = false;
 };
-/* Render state read from a game package on a worker (reference materials without a local JSON). */
+/* Render state read from a game package on a worker. adopt: the reference also becomes the edited material. */
 struct ShaderRefJob
 {
     std::atomic<bool> done = false;
     std::string text, error, family, name;
+    bool adopt = true;
 };
 /* Game textures a loaded material references by GUID ($textures), read from the reference's packages on thumbnail
    workers.
@@ -241,7 +240,17 @@ struct ShaderWorkspace
     std::vector<int> logLines;
     char logLabel[32]{}, attention[32]{};
     std::vector<ShaderLibraryItem> library_items;
-    std::string libraryFamily;
+    std::uint64_t libraryVersion = 0; // the read of the game materials library_items comes from
+    /* The rows the filter leaves and where each starts, measured again only when one of these changes. */
+    struct LibraryRows
+    {
+        std::uint64_t version = 0;
+        float width = 0, font = 0;
+        std::string filter;
+        std::vector<int> items;
+        std::vector<float> top; // one more than items: the end of the list
+    } libraryRows;
+    bool defaultReference = false;    // the starting type still waits for its reference
     char filter[64]{};
     std::map<std::string, ui::ThumbKey, std::less<>> thumbKeys;
     ui::TextureView view;

@@ -27,7 +27,6 @@ struct PropInspectorState
     std::vector<std::size_t> matches;
     std::set<std::string> choices, classes;
     std::uint64_t catalog{~std::uint64_t{}}, revision{~std::uint64_t{}};
-    PropPreview preview;
 };
 
 bool prop_commit(State &s, const Entity &e, std::string key, std::string value)
@@ -69,16 +68,21 @@ bool prop_commit(State &s, const Entity &e, std::string key, std::string value)
     return true;
 }
 
-bool prop_model_controls(State &s, const Entity &e, PropInspectorState &panel, ID3D11Device *device)
+namespace object_overview
 {
-    const auto path = e.property("model");
-    if (std::string picked;
-        blend_paint::model_field(s, "prop-model-" + std::to_string(e.id), path, picked, device) && !picked.empty())
-        return prop_commit(s, e, "model", picked);
-    auto typed = path;
-    ImGui::SetNextItemWidth(-1);
-    if (ImGui::InputTextWithHint("##model", "Model path", &typed, ImGuiInputTextFlags_EnterReturnsTrue))
-        return prop_commit(s, e, "model", typed);
+bool model_entity(const Entity &e);
+bool scale_kept(std::string_view classname);
+bool set_class(State &s, const std::vector<const Entity *> &picked, const std::string &classname);
+} // namespace object_overview
+// The model of an entity: picker, its path (typed on demand) which also takes a dropped model, and its packages.
+bool model_choice(State &s, const std::string &owner, const std::string &path, std::string &picked,
+                  ID3D11Device *device)
+{
+    if (blend_paint::model_field(s, owner, path, picked, device) && !picked.empty())
+        return true;
+    picked = path;
+    if (inspector_pickers::path_line(owner, picked, "No model"))
+        return true;
     if (ImGui::BeginDragDropTarget())
     {
         std::string error;
@@ -94,46 +98,12 @@ bool prop_model_controls(State &s, const Entity &e, PropInspectorState &panel, I
         }
         ImGui::EndDragDropTarget();
         if (accepted)
-            return prop_commit(s, e, "model", asset.authoring_path);
-    }
-    if (path.empty() || path.front() == '*')
-        return false;
-    map_assets_request_model(path);
-    const auto model = map_assets_get_model(path);
-    if (!model)
-    {
-        const auto status = map_assets_status(path, MapAssetKind::Model);
-        ImGui::TextWrapped("%s", status.pending           ? "Loading model..."
-                                 : status.blocker.empty() ? "Model unavailable"
-                                                          : status.blocker.c_str());
-        return false;
-    }
-    const auto skin = e.property("skin");
-    const auto label = skin.empty() ? std::string("Choose skin") : "Skin " + skin;
-    ImGui::SetNextItemWidth(-1);
-    if (ImGui::BeginCombo("##skin", label.c_str()))
-    {
-        std::string picked;
-        for (std::size_t i = 0; i < std::max<std::size_t>(1, model->skin_families.size()); ++i)
         {
-            const auto index = std::to_string(i);
-            auto name = index;
-            if (i < model->skin_names.size() && !model->skin_names[i].empty())
-                name += "  " + model->skin_names[i];
-            else if (!i)
-                name += "  Default";
-            if (ImGui::Selectable(name.c_str(), skin == index))
-                picked = index;
+            picked = asset.authoring_path;
+            return true;
         }
-        ImGui::EndCombo();
-        if (!picked.empty())
-            return prop_commit(s, e, "skin", picked);
     }
-    if (ImGui::CollapsingHeader("Bodygroups and animation"))
-    {
-        if (auto edit = prop_preview_panel(panel.preview, device, e, model))
-            return prop_commit(s, e, edit->first, edit->second);
-    }
+    inspector_pickers::package_rows(path);
     return false;
 }
 
@@ -202,13 +172,13 @@ bool model_place_put(State &s, const std::string &key, const std::string &value)
         s.place_settings.set_property(key, value);
     return true;
 }
-void model_placement_control(State &s)
+// Class list of placed models; returns the class picked this frame, or nothing.
+std::string model_class_combo(const std::string &current)
 {
-    const auto current = model_place_class(s);
     ImGui::TextUnformatted("Type");
     ImGui::SetNextItemWidth(-1);
     if (!ImGui::BeginCombo("##model-placement-kind", model_class_label(current).c_str(), ImGuiComboFlags_HeightLarge))
-        return;
+        return {};
     std::string picked;
     for (const auto &name : model_place_classes())
     {
@@ -218,8 +188,10 @@ void model_placement_control(State &s)
             ImGui::SetItemTooltip("%.*s", int(about.size()), about.data());
     }
     ImGui::EndCombo();
-    if (picked.empty() || picked == current)
-        return;
+    return picked == current ? std::string{} : picked;
+}
+void model_place_set_class(State &s, const std::string &picked)
+{
     s.place_class = picked;
     s.place_static_props = rb_class_is_s3("static_prop", picked);
     // Keys the new class does not take are dropped; the model frame keys (rotation, scale) stay.
@@ -230,8 +202,15 @@ void model_placement_control(State &s)
     });
     model_place_refresh(s);
 }
-// One class key: on/off keys as Default/On/Off, everything else as text. Empty means unset and is never written.
-bool model_place_key(State &s, const std::string &cls, const std::string &key)
+void model_placement_control(State &s)
+{
+    if (const auto picked = model_class_combo(model_place_class(s)); !picked.empty())
+        model_place_set_class(s, picked);
+}
+// One class key: on/off keys as Default/On/Off, keys that name an asset or entity as its picker, everything else as
+// text. Empty means unset. live: text applies while typing, else when the field is left.
+void model_place_key(State &s, const Entity &entity, const std::string &cls, const std::string &key, bool live,
+                     ID3D11Device *device, std::optional<PropEdit> &edit)
 {
     const auto rows = rb_class_key_rows_s3(cls, key);
     std::string hint;
@@ -247,144 +226,206 @@ bool model_place_key(State &s, const std::string &cls, const std::string &key)
     for (const auto &[k, v] : rb_class_placement_keys_s3(cls))
         if (k == key)
             hint = "Placed as " + std::string(v);
-    const auto value = s.place_settings.property(key);
+    const auto value = entity.property(key);
     ImGui::PushID(key.c_str());
     ImGui::TextUnformatted(key.c_str());
     if (!hint.empty())
         ImGui::SetItemTooltip("%s", hint.c_str());
-    ImGui::SetNextItemWidth(-1);
-    bool edited = false;
+    auto typed = value;
+    bool picker = false;
     if (toggle)
     {
         const char *names[] = {"Default", "On", "Off"};
         const int at = value.empty() ? 0 : value == "0" ? 2 : 1;
+        ImGui::SetNextItemWidth(-1);
         if (ImGui::BeginCombo("##value", names[at]))
         {
             for (int i = 0; i < 3; ++i)
                 if (ImGui::Selectable(names[i], i == at))
-                    edited = model_place_put(s, key, i == 0 ? "" : i == 1 ? "1" : "0");
+                    edit = {key, i == 0 ? "" : i == 1 ? "1" : "0"};
             ImGui::EndCombo();
         }
     }
-    else
+    else if (inspector_pickers::value_field(s, std::to_string(entity.id), cls, key, typed, device, picker))
+        edit = {key, typed};
+    else if (!picker)
     {
-        auto typed = value;
-        if (ImGui::InputTextWithHint("##value", hint.empty() ? "Default" : hint.c_str(), &typed))
-            edited = model_place_put(s, key, typed);
+        ImGui::SetNextItemWidth(-1);
+        const bool typing = ImGui::InputTextWithHint("##value", hint.empty() ? "Default" : hint.c_str(), &typed);
+        if ((live ? typing : ImGui::IsItemDeactivatedAfterEdit()) && typed != value)
+            edit = {key, typed};
     }
     ImGui::PopID();
-    return edited;
 }
-void model_place_settings(State &s, ID3D11Device *device)
+// Sets a key of the placed entity, or of the model placed next (placed null). An empty value removes the key.
+bool model_row_put(State &s, const Entity *placed, const PropEdit &edit)
 {
-    // Process lifetime: the preview holds GPU resources that must not be released after the device at exit.
-    static auto &preview = *new PropPreview;
+    const auto &[key, value] = edit;
+    if (!placed)
+    {
+        if (!model_place_put(s, key, value))
+            return false;
+        model_place_refresh(s);
+        return true;
+    }
+    if (!value.empty())
+        return prop_commit(s, *placed, key, value);
+    Entity copy = *placed;
+    if (!std::erase_if(copy.properties, [&](const auto &kv) { return kv.first == key; }))
+        return false;
+    std::string error;
+    if (!s.editor.replace_objects({std::move(copy)}, {}, error))
+    {
+        s.status = error;
+        return false;
+    }
+    changed(s);
+    s.status = "Removed " + key;
+    return true;
+}
+// Placement of 1 model: the same rows for the model placed next (placed null, in the Models pane) and for a placed one.
+// pane: with the type and the class keys, which the inspector shows in its own rows. True when an edit was applied;
+// placed is then stale.
+bool model_rows(State &s, const Entity *placed, const Entity &entity, bool pane, ID3D11Device *device)
+{
+    // Process lifetime: the previews hold GPU resources that must not be released after the device at exit.
+    static auto &previews = *new std::array<PropPreview, 2>;
     static std::string key_filter;
-    model_placement_control(s);
-    const auto cls = model_place_class(s);
-    const auto &path = map_model_browser_selection();
+    namespace pick = inspector_pickers;
+    const auto cls = entity.property("classname"), path = entity.property("model");
+    const auto owner = "model-" + std::to_string(entity.id);
+    const bool live = !placed;
+    std::optional<PropEdit> edit;
+    std::string type;
+    ImGui::PushID(owner.c_str());
+    if (pane)
+        type = model_class_combo(cls);
+    else if (std::string picked; model_choice(s, owner, path, picked, device))
+        edit = {"model", picked};
     std::shared_ptr<const ModelPreview> model;
     if (!path.empty())
     {
         map_assets_request_model(path);
         model = map_assets_get_model(path);
     }
-    bool edited = false;
-    if (ui::section_header("Size and rotation", -1, false))
+    static constexpr const char *axes[] = {"X", "Y", "Z"}, *sides[] = {"W", "D", "H"}, *turns[] = {"P", "Y", "R"},
+                                *none[] = {""};
+    if (placed)
     {
-        const double scale = placement::model_scale(s.place_settings);
-        float value = float(scale);
-        ImGui::TextUnformatted("Scale");
-        ImGui::SetNextItemWidth(-1);
-        if (ImGui::DragFloat("##place-scale", &value, .01f, 0, 0, "%.3f") && std::isfinite(value) && value > 0)
-            edited |= model_place_put(s, "modelscale", value == 1 ? "" : place_number(value));
-        if (model)
-        {
-            // Size from the model's bounds at this scale; editing one side scales the model evenly to match it.
-            float size[3], extent[3];
-            for (int i = 0; i < 3; ++i)
-            {
-                extent[i] = model->bounds_max[i] - model->bounds_min[i];
-                size[i] = float(extent[i] * scale);
-            }
-            ImGui::TextUnformatted("Size in units (X, Y, Z)");
-            ImGui::SetNextItemWidth(-1);
-            float typed[3] = {size[0], size[1], size[2]};
-            if (ImGui::DragFloat3("##place-size", typed, 1, 0, 0, "%.1f"))
-                for (int i = 0; i < 3; ++i)
-                    if (typed[i] != size[i] && extent[i] > 0 && std::isfinite(typed[i]) && typed[i] > 0)
-                    {
-                        const double next = typed[i] / extent[i];
-                        edited |= model_place_put(s, "modelscale", next == 1 ? "" : place_number(next));
-                        break;
-                    }
-        }
+        Vec3 at{};
+        placement::read3(entity.property("origin"), at);
+        double v[] = {at.x, at.y, at.z};
+        if (pick::number_row("position", "Position", axes, v, 1, -std::numeric_limits<double>::max(), "%.2f", live) >= 0)
+            edit = {"origin", placement::text3({v[0], v[1], v[2]})};
+    }
+    {
         Vec3 a{};
-        placement::read3(s.place_settings.property("angles"), a);
-        float angles[3] = {float(a.x), float(a.y), float(a.z)};
-        ImGui::TextUnformatted("Rotation (pitch, yaw, roll)");
-        ImGui::SetNextItemWidth(-1);
-        if (ImGui::DragFloat3("##place-angles", angles, 1, -360, 360, "%.1f"))
-            edited |= model_place_put(s, "angles",
-                                      angles[0] || angles[1] || angles[2]
-                                          ? placement::text3({angles[0], angles[1], angles[2]})
-                                          : std::string());
+        placement::read3(entity.property("angles"), a);
+        double v[] = {a.x, a.y, a.z};
+        if (pick::number_row("rotation", "Rotation", turns, v, 1, -std::numeric_limits<double>::max(), "%.2f", live,
+                             "Pitch, yaw and roll in degrees", false) >= 0)
+            edit = {"angles", placed || v[0] || v[1] || v[2] ? placement::text3({v[0], v[1], v[2]}) : std::string{}};
+    }
+    // The format stores 1 scale, so a changed side scales the model evenly.
+    const bool scales = object_overview::scale_kept(cls);
+    double scale = scales ? placement::model_scale(entity) : 1.;
+    const char *why = scales ? "Scales the model evenly: the map stores 1 scale"
+                             : "This class has no model scale in the game, so the model is drawn at scale 1";
+    double next = 0;
+    ImGui::BeginDisabled(!scales);
+    if (double v[] = {scale}; pick::number_row("scale", "Scale", none, v, .01f, 0, "%.4g", live, why) >= 0)
+        next = v[0];
+    if (model)
+    {
+        double extent[3], v[3];
+        for (int i = 0; i < 3; ++i)
+        {
+            extent[i] = double(model->bounds_max[i]) - double(model->bounds_min[i]);
+            v[i] = extent[i] * scale;
+        }
+        if (const int i = pick::number_row("size", "Size in units", sides, v, 1, 0, "%.1f", live, why);
+            i >= 0 && extent[i] > 0)
+            next = v[i] / extent[i];
+    }
+    ImGui::EndDisabled();
+    if (next > 0 && std::isfinite(next))
+    {
+        char text[48];
+        std::snprintf(text, sizeof text, "%.10g", next);
+        edit = {"modelscale", !placed && next == 1 ? "" : text};
     }
     std::set<std::string> keys;
     prop_schema_choices(keys, cls);
-    for (auto frame : {"classname", "model", "origin", "angles", "modelscale"})
-        keys.erase(frame);
-    if (ui::section_header("Model settings", -1, false))
+    if (keys.count("skin") || !entity.property("skin").empty())
     {
-        if (!model)
-            ImGui::TextDisabled(path.empty() ? "Select a model below" : "Loading model...");
-        if (model && keys.count("skin"))
-        {
-            // Skin: the model's material families.
-            const auto skin = s.place_settings.property("skin");
-            ImGui::TextUnformatted("Skin");
-            ImGui::SetNextItemWidth(-1);
-            auto label = [&](std::size_t i) {
-                auto name = std::to_string(i);
-                if (i < model->skin_names.size() && !model->skin_names[i].empty())
-                    name += "  " + model->skin_names[i];
-                else if (!i)
-                    name += "  Default";
-                return name;
-            };
-            std::size_t current = 0;
-            std::from_chars(skin.data(), skin.data() + skin.size(), current);
-            if (ImGui::BeginCombo("##place-skin", label(current).c_str()))
-            {
-                for (std::size_t i = 0; i < std::max<std::size_t>(1, model->skin_families.size()); ++i)
-                    if (ImGui::Selectable(label(i).c_str(), i == current))
-                        edited |= model_place_put(s, "skin", i ? std::to_string(i) : std::string());
-                ImGui::EndCombo();
-            }
-        }
-        if (model && ImGui::CollapsingHeader("Bodygroups and animation"))
-            if (auto edit = prop_preview_panel(preview, device, model_entity(s, path, {}, false), model))
-                edited |= model_place_put(s, edit->first, edit->second);
+        ImGui::TextUnformatted("Skin");
+        if (std::string picked; pick::skin_field(owner, path, entity.property("skin"), picked, device))
+            edit = {"skin", !placed && picked == "0" ? std::string{} : picked};
+    }
+    else if (!model)
+        ImGui::TextDisabled(path.empty() ? "Pick a model" : "Loading model...");
+    if (model && prop_class_supported(cls) && ImGui::CollapsingHeader("Bodygroups and animation"))
+        if (auto change = prop_preview_panel(previews[placed ? 1 : 0], device, entity, model))
+            edit = std::move(change);
+    if (pane)
+    {
+        for (auto frame : {"classname", "model", "origin", "angles", "modelscale", "skin"})
+            keys.erase(frame);
         // The class's own editor keys (schema class_keys shortcuts), then every other key it takes.
         std::vector<std::string> shortcuts;
         for (const auto *row : rb_class_keys_s3(cls))
             if (row->shortcut && keys.count(std::string(row->name)) &&
-                std::find(shortcuts.begin(), shortcuts.end(), row->name) == shortcuts.end() && row->name != "skin")
+                std::find(shortcuts.begin(), shortcuts.end(), row->name) == shortcuts.end())
                 shortcuts.emplace_back(row->name);
         for (const auto &key : shortcuts)
-            edited |= model_place_key(s, cls, key);
+            model_place_key(s, entity, cls, key, live, device, edit);
         if (ImGui::CollapsingHeader("More keys"))
         {
             ImGui::SetNextItemWidth(-1);
             ImGui::InputTextWithHint("##place-key-filter", "Filter keys", &key_filter);
             for (const auto &key : keys)
-                if (key != "skin" && std::find(shortcuts.begin(), shortcuts.end(), key) == shortcuts.end() &&
+                if (std::find(shortcuts.begin(), shortcuts.end(), key) == shortcuts.end() &&
                     (key_filter.empty() || ImStristr(key.c_str(), nullptr, key_filter.c_str(), nullptr)))
-                    edited |= model_place_key(s, cls, key);
+                    model_place_key(s, entity, cls, key, live, device, edit);
         }
     }
-    if (edited)
-        model_place_refresh(s);
+    ImGui::PopID();
+    if (!type.empty())
+    {
+        if (placed)
+            return object_overview::set_class(s, {placed}, type);
+        model_place_set_class(s, type);
+        return true;
+    }
+    return edit && model_row_put(s, placed, *edit);
+}
+// The Models pane's box: the model with its packages, then its placement, folded until asked for. It edits the model
+// being placed, and the same model once it is placed and selected.
+void model_place_settings(State &s, ID3D11Device *device)
+{
+    const Entity *placed = nullptr;
+    if (!placing(s) && s.editor.selection().size() == 1)
+        if (const auto *e = find_entity(s, s.editor.selection().front()); e && object_overview::model_entity(*e))
+            placed = e;
+    const Entity entity = placed ? *placed : model_entity(s, map_model_browser_selection(), {}, false);
+    const auto &t = ui::tok();
+    ImGui::PushStyleColor(ImGuiCol_ChildBg, t.raised);
+    ImGui::PushStyleColor(ImGuiCol_Border, t.accent);
+    const bool shown = ImGui::BeginChild("model-placement", {0, 0},
+                                         ImGuiChildFlags_Borders | ImGuiChildFlags_AutoResizeY |
+                                             ImGuiChildFlags_AlwaysUseWindowPadding);
+    ImGui::PopStyleColor(2);
+    if (shown)
+    {
+        if (const auto path = entity.property("model"); !path.empty())
+        {
+            inspector_pickers::model_card(path, placed ? "Selected object" : "Next model", device);
+            inspector_pickers::package_rows(path);
+        }
+        if (ui::section_header("Placement", -1, false))
+            model_rows(s, placed, entity, true, device);
+    }
+    ImGui::EndChild();
 }
 
 bool prop_inspect_fields(State &s, const Entity &e, PropInspectorState &panel, ID3D11Device *device)
@@ -396,8 +437,9 @@ bool prop_inspect_fields(State &s, const Entity &e, PropInspectorState &panel, I
     {
         ImGui::TextWrapped("%zu brushes  %s", e.brushes.size(), path.c_str());
     }
-    else if (prop_model_controls(s, e, panel, device))
-        return true;
+    else if (std::string picked; !object_overview::model_entity(e) && // a model's rows are drawn above, with its class
+                                 model_choice(s, "prop-model-" + std::to_string(e.id), path, picked, device))
+        return prop_commit(s, e, "model", picked);
 
     if (rb_class_is_s3("linear_mover", classname))
         prop_linear_travel(e, panel.linear_position);
@@ -474,8 +516,16 @@ bool prop_inspect_fields(State &s, const Entity &e, PropInspectorState &panel, I
             }
             ImGui::SameLine();
         }
-        ImGui::SetNextItemWidth(-1);
-        const bool edit = ImGui::InputText("##field", &value, ImGuiInputTextFlags_EnterReturnsTrue);
+        // The model has its picker above; other keys that name an asset or entity get theirs here.
+        bool picker = false;
+        bool edit = key != "model" &&
+                    inspector_pickers::value_field(s, std::to_string(e.id) + "-" + std::to_string(i), classname, key,
+                                                   value, device, picker);
+        if (!picker)
+        {
+            ImGui::SetNextItemWidth(-1);
+            edit = ImGui::InputText("##field", &value, ImGuiInputTextFlags_EnterReturnsTrue);
+        }
         ImGui::PopID();
         if (edit || toggled)
         {

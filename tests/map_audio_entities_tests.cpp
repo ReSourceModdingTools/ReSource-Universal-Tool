@@ -122,12 +122,14 @@ void test_audio_partition(Editor &editor)
 }
 #include "map_entity_io_tests.inl"
 void test_rb_audio_zones(Editor &);
+void test_map_audio_library();
 void test_map_audio_compile()
 {
     test_entity_io_partitions();
     Editor editor;
     test_audio_partition(editor);
     test_rb_audio_zones(editor);
+    test_map_audio_library();
     auto need = [](bool x, const std::string &why) {
         if (!x)
             throw std::runtime_error(why);

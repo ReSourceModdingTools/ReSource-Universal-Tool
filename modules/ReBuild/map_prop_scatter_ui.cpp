@@ -1,5 +1,6 @@
 #include "modules/ReBuild/map_prop_scatter_ui.hpp"
 #include "imgui.h"
+#include "modules/ReBuild/map_number_fields.hpp"
 #include "misc/cpp/imgui_stdlib.h"
 #include <chrono>
 namespace rsr::map

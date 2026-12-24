@@ -18,6 +18,7 @@ from pathlib import Path
 import re
 import shutil
 
+import universal_mod_rpak_only as rpak_only
 import universal_pipeline as workflow
 from universal_map_delivery import EXTENSIONS, PROFILE, STAGE
 
@@ -411,7 +412,8 @@ def relocate_scene_streams(package, profile):
 
 
 def verify_package(package, profile):
-    # modules/ReBuild/map_mod_package.cpp archives the map, ENT files and named VTFs in the VPK,
+    # modules/ReBuild/map_mod_package.cpp archives the map, ENT files and named VTFs in the VPK, or in an RPAK
+    # when that was chosen and the mod relies on the plugin that serves files from RPAKs (requires_plugins),
     # an ordered preload list and optional generated particle scripts.
     manifest = workflow.read(package / 'ReSourceMapMod.json')
     name = profile['map_name']
@@ -422,10 +424,16 @@ def verify_package(package, profile):
     ):
         raise ValueError('Published map identity differs from delivery profile')
     files = {r['path']: r for r in manifest['files']}
-    required = {'maps/' + name + '.bsp', 'mod.vdf', 'vpk/enable.txt'}
-    for context in ('client', 'server'):
-        stem = context + '_' + name + '.bsp.pak000_'
-        required.update(('vpk/english' + stem + 'dir.vpk', 'vpk/' + stem + '000.vpk'))
+    required = {'maps/' + name + '.bsp', 'mod.vdf'}
+    if manifest.get('requires_plugins'):
+        required.update(('resource_requirements.json', 'paks/Win64/' + name + '.rpak'))
+        if any(p.startswith('vpk/') for p in files):
+            raise ValueError('Published map has VPK files besides its RPAK files')
+    else:
+        required.add('vpk/enable.txt')
+        for context in ('client', 'server'):
+            stem = context + '_' + name + '.bsp.pak000_'
+            required.update(('vpk/english' + stem + 'dir.vpk', 'vpk/' + stem + '000.vpk'))
     if profile.get('audio_stage'):
         required.add('maps/' + name + '_snd.ent')
     scripts = sorted(p for p in files if p.startswith('scripts/vscripts/'))
@@ -433,9 +441,16 @@ def verify_package(package, profile):
         required.add('scripts/vscripts/scripts.rson')
         if not any(p.endswith('.gnut') for p in scripts):
             raise ValueError('Published particle precache script missing')
-    # The map-named level package is opened by the engine itself, never preloaded.
+    # Files in RPAKs have no loose copy; packed_files checks that the packages hold what the requirements list.
+    carried, tied = set(), set()
+    if manifest.get('requires_plugins'):
+        carried = {member for _, member, _, _ in rpak_only.packed_files(package)}
+        tied = {'paks/Win64/' + row['pak'] for row in rpak_only.requirements(package)['files'] if row.get('with')}
+        required = (required - carried) | tied
+    # The map-named level package is opened by the engine itself, and the plugin reads packages tied to it: neither
+    # is preloaded.
     level = 'paks/Win64/' + name + '.rpak'
-    rpaks = [p for p in files if p.startswith('paks/Win64/') and p.lower().endswith('.rpak') and p != level]
+    rpaks = [p for p in files if p.startswith('paks/Win64/') and p.lower().endswith('.rpak') and p not in {level, *tied}]
     preload = 'paks/Win64/preload.rson'
     if rpaks:
         required.add(preload)

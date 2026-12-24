@@ -545,6 +545,12 @@ float4 compositeps(FOut v):SV_Target{const int s=int(viewSize.z);
  return float4(studioComposite(int2(v.position.xy),v.uv,s,viewSize.w,postOptions.x),1);}
 )HLSL";
 
+// Everything a studio pass or surface shader is appended to: the shadow receiver, the look and the stage passes.
+std::string studio_source()
+{
+    return std::string(MapViewportShadow::receiver_hlsl()) + preview_studio::hlsl + kStudioSource;
+}
+
 struct CameraConstants
 {
     float eye[4], right[4], up[4], forward[4], projection[4], preview[4];
@@ -631,7 +637,7 @@ void create_gpu(Service &s, ID3D11Device *device, ID3D11DeviceContext *context)
         device->GetImmediateContext(&g->context);
     g->native = std::make_unique<native_draw::Renderer>(device);
     g->shadow = std::make_unique<MapViewportShadow>(device);
-    const std::string studio = std::string(MapViewportShadow::receiver_hlsl()) + preview_studio::hlsl + kStudioSource;
+    const std::string studio = studio_source();
     auto b = compile(studio, "groundvs", "vs_4_0");
     hr_check(device->CreateVertexShader(b->GetBufferPointer(), b->GetBufferSize(), nullptr, &g->ground_vs),
              "Create preview floor VS");

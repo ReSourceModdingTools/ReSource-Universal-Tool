@@ -134,6 +134,7 @@
 #include "modules/ReBuild/map_decal_compile.hpp"
 #include "formats/map_particle_precache.hpp"
 #include "modules/ReBuild/map_mod_package.hpp"
+#include "modules/ReBuild/map_mod_vpk_convert.hpp"
 #include "modules/ReBuild/map_build_pipeline.hpp"
 #include "formats/map_baked_lighting.hpp"
 #include "modules/ReBuild/map_baked_cache.hpp"
@@ -813,6 +814,7 @@ static int run_command(int argc, wchar_t **argv)
         if (args == std::vector<std::string>{"map-mod-self-test"})
         {
             rsr::map::test_map_mod_package();
+            rsr::map::test_map_mod_vpk_convert();
             std::cout << "{\"passed\":true,\"suite\":\"map-mod-package\"}\n";
             return 0;
         }
@@ -1102,6 +1104,8 @@ static int run_command(int argc, wchar_t **argv)
             return rsr::map::run_map_particle_precache(args);
         if (!args.empty() && args[0] == "map-package-mod")
             return rsr::map::run_map_mod_package(std::span<const std::string>(args).subspan(1));
+        if (!args.empty() && args[0] == "map-mod-to-rpak")
+            return rsr::map::run_map_mod_vpk_convert(std::span<const std::string>(args).subspan(1));
         if (!args.empty() && args[0] == "water-material-report")
             return rsr::run_water_material_report(args);
         if (!args.empty() && args[0] == "--map-capture")

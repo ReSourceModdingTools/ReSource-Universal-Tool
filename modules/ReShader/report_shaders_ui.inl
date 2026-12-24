@@ -19,7 +19,7 @@ void reshader_header(State &s, ShaderWorkspace &w)
     if (next != ui::Module::ReShader)
         w.pendingModule = int(next);
 }
-bool shader_native_request(State &s, ShaderLibraryItem &it, MaterialPreviewShape shape, MaterialPreviewRequest &r); // same
+bool shader_native_request(const ShaderLibraryItem &it, MaterialPreviewShape shape, MaterialPreviewRequest &r); // same
 /* The material the shared workspace edits (ReDesign slots) binds to the Uber preview by slot role, the same mapping
    the designer's own preview uses; returns true when any authored slot file was bound. */
 bool shader_bind_slot_textures(const ShaderWorkspace &w, ShaderMaterialPreview &mp)
@@ -43,7 +43,7 @@ bool shader_bind_slot_textures(const ShaderWorkspace &w, ShaderMaterialPreview &
     }
     return bound;
 }
-void reshader_preview(State &s, ShaderWorkspace &w, ImVec2 size)
+void reshader_preview(ShaderWorkspace &w, ImVec2 size)
 {
     const auto &m = ui::met();
     ImGui::BeginChild("preview", size, ImGuiChildFlags_None,
@@ -68,7 +68,7 @@ void reshader_preview(State &s, ShaderWorkspace &w, ImVec2 size)
     /* As in ReDesign: a game material without authored slot files renders through its native game shader. */
     MaterialPreviewRequest native;
     auto *ref = !authored && w.materialTab == 0 ? shader_current_reference(w) : nullptr;
-    if (ref && shader_native_request(s, *ref,
+    if (ref && shader_native_request(*ref,
                                      w.mesh == 1 ? MaterialPreviewShape::Cube : MaterialPreviewShape::Sphere, native))
         shader_live_view("uber-native", native, w.orbit, w.light, {size.x - 2 * m.ribbon_w, side}, false);
     else
@@ -498,6 +498,7 @@ void buffers_capture_open(State &s)
             }
             if (!doc.HasParseError() && doc.IsObject() && shader_is_reference(doc))
             {
+                (void)wait_material_references();
                 redesign_library_index(w);
                 const auto name = str(doc, "name"), family = str(doc, "shaderType");
                 int row = -1;
@@ -1060,7 +1061,7 @@ void reshader_layout(State &s, bool uber)
         ui::pane_form_least(), split);
     const float propsW = panes.second, centreW = panes.rest;
     const ImVec2 start = ImGui::GetCursorPos();
-    reshader_preview(s, w, {centreW, bodyH});
+    reshader_preview(w, {centreW, bodyH});
     if (propsW > 0)
     {
         ImGui::SameLine(0, split);

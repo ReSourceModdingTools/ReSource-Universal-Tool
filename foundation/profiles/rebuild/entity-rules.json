@@ -122,6 +122,11 @@
  ],
  "class_kinds": {
   "meaning": "Game roles of entity classes that the editor needs (volumes, cameras, lights, spawns, props, effects). A class has a kind when its name is listed in exact, starts with one of prefixes, contains one of contains, has a kind listed in kinds, declares one of native_keys in this schema, or uses one of datamaps; registered true/false additionally requires the class to be (un)registered in this schema, and except_kinds removes classes. The first exact name is the class the editor creates for that role. Names compare ASCII case-insensitively.",
+  "trigger": {
+   "prefixes": [
+    "trigger_"
+   ]
+  },
   "trigger_volume": {
    "prefixes": [
     "trigger_"
@@ -414,6 +419,34 @@
   }
  },
  "class_keys": [
+  {
+   "kind": "any",
+   "keys": [
+    "model"
+   ],
+   "suggest": false,
+   "role": "model",
+   "evidence": "Every Season 3 map writes a studio model path or a brush model index here."
+  },
+  {
+   "kind": "any",
+   "keys": [
+    "RopeMaterial"
+   ],
+   "suggest": false,
+   "role": "material",
+   "evidence": "Season 3 zipline and rope entities store the cable material path here."
+  },
+  {
+   "kind": "any",
+   "keys": [
+    "target",
+    "parentname"
+   ],
+   "suggest": false,
+   "role": "target",
+   "evidence": "Both hold the targetname of another entity."
+  },
   {
    "classes": [
     "envmap_volume"

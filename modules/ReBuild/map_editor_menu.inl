@@ -4,16 +4,20 @@ namespace map_editor_detail::placement
 {
 void localize_links(const Document &doc, std::vector<Entity> &entities); // map_editor_placement.inl
 }
-enum class ClipboardAction
+namespace map_editor_detail
 {
-    Copy,
-    Cut,
-    Paste,
-    Duplicate
-};
-void clipboard_action(State &s, ClipboardAction action)
+MapClipboard &map_clipboard()
 {
     static MapClipboard clipboard;
+    return clipboard;
+}
+bool clipboard_filled()
+{
+    return !map_clipboard().empty();
+}
+void clipboard_action(State &s, ClipboardAction action)
+{
+    auto &clipboard = map_clipboard();
     static int step = 0; // grid steps of the next paste: 0 puts cut objects back in place
     if (s.drag_axis >= 0 || s.flying || s.edit_ops.modal != ModalOp::None)
         return;
@@ -58,14 +62,76 @@ void clipboard_action(State &s, ClipboardAction action)
     else
         s.status = error;
 }
+// Coplanar terrain stacked on older terrain becomes blend-layer paint on it (one undo).
+void merge_overlapping_terrain(State &s)
+{
+    auto document = s.editor.document();
+    TerrainOverlapReport report;
+    std::string error, problems;
+    const bool merged = merge_terrain_overlaps(document.terrains, report, error);
+    for (const auto &problem : report.problems)
+        problems += " " + problem + ".";
+    if (!merged)
+        s.status = "Merge overlapping terrain: " + error;
+    else if (!report.merged_triangles)
+        s.status = report.overlapping_triangles ? "Overlapping terrain kept:" + problems
+                                                : std::string("No overlapping terrain found.");
+    else if (s.editor.apply_document(std::move(document), error))
+    {
+        s.paint_layer = 0;
+        changed(s);
+        s.status = "Merged " + std::to_string(report.merged_triangles) +
+                   " overlapping terrain triangles into material blends on the terrain below (" +
+                   std::to_string(report.removed_meshes) + " emptied layers removed). Undo restores them." + problems;
+    }
+    else
+        s.status = "Merge overlapping terrain: " + error;
+}
+// Point entities place with the cursor hologram, never at a fixed or camera position.
+void place_player_start(State &s)
+{
+    Entity e;
+    e.set_property("classname", std::string(rb_class_of_kind_s3("player_start")));
+    arm_entity_placement(s, std::move(e));
+}
+void place_point_light(State &s)
+{
+    Entity e;
+    e.set_property("classname", std::string(rb_class_of_kind_s3("point_light")));
+    e.set_property("_light", "255 255 255 300");
+    arm_entity_placement(s, std::move(e));
+    s.status += " Edit _light as red green blue intensity in the inspector.";
+}
+void displacement_from_face(State &s)
+{
+    focus_prop_tab(s, PropTab::Tool);
+    s.show_displacements = true;
+    activate_authoring(s, AuthoringMode::None);
+    s.face_mode = true;
+}
+} // namespace map_editor_detail
+// A menu of the bar: its list opens under an accent line.
+static bool editor_menu(const char *label)
+{
+    if (!ImGui::BeginMenu(label))
+        return false;
+    const ImVec2 p = ImGui::GetWindowPos();
+    const float width = ImGui::GetWindowWidth();
+    auto *d = ImGui::GetWindowDrawList();
+    d->PushClipRect(p, {p.x + width, p.y + ImGui::GetWindowHeight()});
+    d->AddRectFilled(p, {p.x + width, p.y + studio_px(3)}, ui::tok().accent);
+    d->PopClipRect();
+    return true;
+}
 void draw_map_editor_menu()
 {
     if (!state)
         state = std::make_unique<State>();
     auto &s = *state;
-    ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, {studio_px(12), ImGui::GetStyle().ItemSpacing.y});
+    ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, {studio_px(12), ui::met().space_m});
+    ImGui::PushStyleColor(ImGuiCol_HeaderHovered, ui::with_alpha(ui::tok().accent, .45f));
     ImGui::TextColored(ImGui::ColorConvertU32ToFloat4(ui::tok().text), "ReBuild");
-    if (ImGui::BeginMenu("File"))
+    if (editor_menu("File"))
     {
         RSR_TUT_TARGET_WINDOW("rebuild.editor.menu.file.list");
         if (ImGui::MenuItem("New map", shortcut_label("file.new").c_str()))
@@ -75,7 +141,7 @@ void draw_map_editor_menu()
             s.pending_open_path.clear();
             request(s, 2);
         }
-        if (ImGui::BeginMenu("Recent projects"))
+        if (editor_menu("Recent projects"))
         {
             if (auto recent = draw_map_recent_projects())
             {
@@ -109,7 +175,7 @@ void draw_map_editor_menu()
         ImGui::EndMenu();
     }
     RSR_TUT_CONTROL("rebuild.editor.menu.file");
-    if (ImGui::BeginMenu("Edit"))
+    if (editor_menu("Edit"))
     {
         RSR_TUT_TARGET_WINDOW("rebuild.editor.menu.edit.list");
         if (ImGui::MenuItem("Group brushes", shortcut_label("edit.group").c_str()))
@@ -159,12 +225,8 @@ void draw_map_editor_menu()
             clipboard_action(s, ClipboardAction::Duplicate);
         ImGui::Separator();
         if (ImGui::MenuItem("Delete selection", shortcut_label("edit.delete").c_str(), false,
-                            !s.editor.selection().empty()))
-        {
-            s.editor.erase_selection();
-            changed(s);
-            RSR_TUT_EVENT("rebuild.editor.deleted");
-        }
+                            delete_selection_available(s)))
+            delete_selection(s);
         if (ImGui::MenuItem("Snap selection", nullptr, false, !s.editor.selection().empty()))
         {
             redo_box::snap(s, s.grid);
@@ -173,7 +235,7 @@ void draw_map_editor_menu()
         ImGui::EndMenu();
     }
     RSR_TUT_CONTROL("rebuild.editor.menu.edit");
-    if (ImGui::BeginMenu("View"))
+    if (editor_menu("View"))
     {
         RSR_TUT_TARGET_WINDOW("rebuild.editor.menu.view.list");
         draw_layout_menu(s);
@@ -201,7 +263,7 @@ void draw_map_editor_menu()
             focus_prop_tab(s, PropTab::Surface);
         if (ImGui::MenuItem("3D View Settings"))
             focus_prop_tab(s, PropTab::View);
-        if (ImGui::BeginMenu("Text size"))
+        if (editor_menu("Text size"))
         {
             auto &preferences = text_preferences();
             for (int percent : {75, 90, 100, 110, 125, 150, 175})
@@ -230,7 +292,7 @@ void draw_map_editor_menu()
         ImGui::EndMenu();
     }
     RSR_TUT_CONTROL("rebuild.editor.menu.view");
-    if (ImGui::BeginMenu("Add"))
+    if (editor_menu("Add"))
     {
         RSR_TUT_TARGET_WINDOW("rebuild.editor.menu.add.list");
         if (ImGui::MenuItem("Curved brushes & primitives..."))
@@ -244,38 +306,22 @@ void draw_map_editor_menu()
             s.primitives.dirty = true;
         }
         if (ImGui::MenuItem("Displacement surface from face..."))
-        {
-            focus_prop_tab(s, PropTab::Tool);
-            s.show_displacements = true;
-            activate_authoring(s, AuthoringMode::None);
-            s.face_mode = true;
-        }
+            displacement_from_face(s);
         if (ImGui::MenuItem("Scatter static props / clutter..."))
             activate_authoring(s, AuthoringMode::Vegetation);
         ImGui::Separator();
         if (ImGui::MenuItem("Box brush"))
             add_brush(s);
-        // Point entities place with the cursor hologram, never at a fixed or camera position.
         if (ImGui::MenuItem("Player start"))
-        {
-            Entity e;
-            e.set_property("classname", std::string(rb_class_of_kind_s3("player_start")));
-            arm_entity_placement(s, std::move(e));
-        }
+            place_player_start(s);
         if (ImGui::MenuItem("Point light"))
-        {
-            Entity e;
-            e.set_property("classname", std::string(rb_class_of_kind_s3("point_light")));
-            e.set_property("_light", "255 255 255 300");
-            arm_entity_placement(s, std::move(e));
-            s.status += " Edit _light as red green blue intensity in the inspector.";
-        }
+            place_point_light(s);
         if (ImGui::MenuItem("Terrain tile"))
             add_terrain(s);
         ImGui::EndMenu();
     }
     RSR_TUT_CONTROL("rebuild.editor.menu.add");
-    if (ImGui::BeginMenu("Brush"))
+    if (editor_menu("Brush"))
     {
         RSR_TUT_TARGET_WINDOW("rebuild.editor.menu.brush.list");
         if (ImGui::MenuItem("Box brush"))
@@ -296,7 +342,7 @@ void draw_map_editor_menu()
         ImGui::EndMenu();
     }
     RSR_TUT_CONTROL("rebuild.editor.menu.brush");
-    if (ImGui::BeginMenu("Terrain"))
+    if (editor_menu("Terrain"))
     {
         RSR_TUT_TARGET_WINDOW("rebuild.editor.menu.terrain.list");
         if (ImGui::MenuItem("Paint material blends..."))
@@ -308,12 +354,7 @@ void draw_map_editor_menu()
             changed(s);
         }
         if (ImGui::MenuItem("Create displacement from brush face..."))
-        {
-            focus_prop_tab(s, PropTab::Tool);
-            s.show_displacements = true;
-            activate_authoring(s, AuthoringMode::None);
-            s.face_mode = true;
-        }
+            displacement_from_face(s);
         ImGui::Separator();
         if (ImGui::MenuItem("Paint new terrain"))
             activate_authoring(s, AuthoringMode::TerrainPaint);
@@ -337,38 +378,14 @@ void draw_map_editor_menu()
             add_terrain(s);
         if (ImGui::MenuItem("Merge overlapping terrain", nullptr, false,
                             !s.terrain_stroke && !s.live_paint_transaction && !s.editor.document().terrains.empty()))
-        {
-            // Coplanar terrain stacked on older terrain becomes blend-layer paint on it (one undo).
-            auto document = s.editor.document();
-            TerrainOverlapReport report;
-            std::string error, problems;
-            const bool merged = merge_terrain_overlaps(document.terrains, report, error);
-            for (const auto &problem : report.problems)
-                problems += " " + problem + ".";
-            if (!merged)
-                s.status = "Merge overlapping terrain: " + error;
-            else if (!report.merged_triangles)
-                s.status = report.overlapping_triangles ? "Overlapping terrain kept:" + problems
-                                                        : std::string("No overlapping terrain found.");
-            else if (s.editor.apply_document(std::move(document), error))
-            {
-                s.paint_layer = 0;
-                changed(s);
-                s.status = "Merged " + std::to_string(report.merged_triangles) +
-                           " overlapping terrain triangles into material blends on the terrain below (" +
-                           std::to_string(report.removed_meshes) + " emptied layers removed). Undo restores them." +
-                           problems;
-            }
-            else
-                s.status = "Merge overlapping terrain: " + error;
-        }
+            merge_overlapping_terrain(s);
         if (ImGui::MenuItem("Refine selected terrain", nullptr, false,
                             selected_terrain(s) != nullptr && !s.terrain_stroke && !s.live_paint_transaction))
             refine_selected_terrain(s);
         ImGui::EndMenu();
     }
     RSR_TUT_CONTROL("rebuild.editor.menu.terrain");
-    if (ImGui::BeginMenu("Build"))
+    if (editor_menu("Build"))
     {
         RSR_TUT_TARGET_WINDOW("rebuild.editor.menu.build.list");
         {
@@ -410,11 +427,11 @@ void draw_map_editor_menu()
         ImGui::EndMenu();
     }
     RSR_TUT_CONTROL("rebuild.editor.menu.build");
-    if (ImGui::BeginMenu("Window"))
+    if (editor_menu("Window"))
     {
         RSR_TUT_TARGET_WINDOW("rebuild.editor.menu.window.list");
         draw_layout_menu(s);
-        if (ImGui::BeginMenu("NavMesh"))
+        if (editor_menu("NavMesh"))
         {
             if (ImGui::MenuItem("Generation settings..."))
                 focus_prop_tab(s, PropTab::NavMesh);
@@ -476,7 +493,7 @@ void draw_map_editor_menu()
         ImGui::EndMenu();
     }
     RSR_TUT_CONTROL("rebuild.editor.menu.window");
-    if (ImGui::BeginMenu("Help"))
+    if (editor_menu("Help"))
     {
         RSR_TUT_TARGET_WINDOW("rebuild.editor.menu.help.list");
         if (ImGui::MenuItem("Editor controls"))
@@ -486,28 +503,41 @@ void draw_map_editor_menu()
         ImGui::EndMenu();
     }
     RSR_TUT_CONTROL("rebuild.editor.menu.help");
-    if (ImGui::BeginMenu("Tutorials"))
+    if (editor_menu("Tutorials"))
     {
         ui::tutorial::menu_items(int(ui::Module::ReBuild));
         ImGui::EndMenu();
     }
     RSR_TUT_TARGET("shell.menu.tutorials");
+    ImGui::PopStyleColor();
     ImGui::PopStyleVar();
     const auto &source = s.path.empty() ? s.import_source : s.path;
     const std::string map_name = source.empty() ? "Untitled" : filename(source.stem());
+    // The map name sits in the middle of the bar with a dot while it has unsaved changes, and the status right of it.
+    // A bar too narrow for that keeps the name at its right end and the status before it.
+    const bool unsaved = s.editor.dirty() || s.unsaved_import;
+    const float gap = studio_px(18), line = ImGui::GetTextLineHeight(), mark = line / 5;
     const float end = ImGui::GetWindowContentRegionMax().x - studio_px(12);
-    const float start =
-        std::max(ImGui::GetCursorPosX() + studio_px(135), end - ImGui::CalcTextSize(map_name.c_str()).x);
-    const float status_x = ImGui::GetCursorPosX() + studio_px(135);
-    draw_menu_status(s, {ImGui::GetWindowPos().x + status_x, ImGui::GetCursorScreenPos().y},
-                     start - status_x - studio_px(18));
-    RSR_TUT_TARGET_RECT("rebuild.editor.status",
-                        ImVec2(ImGui::GetWindowPos().x + status_x, ImGui::GetCursorScreenPos().y),
-                        ImVec2(ImGui::GetWindowPos().x + start - studio_px(18),
-                               ImGui::GetCursorScreenPos().y + ImGui::GetTextLineHeight()));
+    const float free_x = ImGui::GetCursorPosX() + studio_px(135); // after the host's own menu
+    ImGui::PushFont(ui::role_font(ui::FontRole::Brand), 0);
+    const float name_w = ImGui::CalcTextSize(map_name.c_str()).x + mark * 4;
+    ImGui::PopFont();
+    const float middle = (ImGui::GetWindowWidth() - name_w) / 2;
+    const bool centred = middle >= free_x && middle + name_w + gap < end;
+    const float start = centred ? middle : std::max(free_x, end - name_w);
+    const float status_x = centred ? start + name_w + gap : free_x, status_end = centred ? end : start - gap;
+    const float left = ImGui::GetWindowPos().x, top = ImGui::GetCursorScreenPos().y;
+    draw_menu_status(s, {left + status_x, top}, status_end - status_x);
+    RSR_TUT_TARGET_RECT("rebuild.editor.status", ImVec2(left + status_x, top), ImVec2(left + status_end, top + line));
     if (end > start)
-        studio_text({ImGui::GetWindowPos().x + start, ImGui::GetCursorScreenPos().y}, end - start,
-                    ImGui::GetTextLineHeight(), map_name.c_str(), ui::tok().dim);
+    {
+        if (unsaved)
+            ImGui::GetWindowDrawList()->AddCircleFilled({left + start + mark, top + line / 2}, mark, ui::tok().warn);
+        ImGui::PushFont(ui::role_font(ui::FontRole::Brand), 0);
+        studio_text({left + start + mark * 4, top}, std::min(end - start, name_w) - mark * 4 + 1, line, map_name.c_str(),
+                    ui::tok().text);
+        ImGui::PopFont();
+    }
     if (shortcut_pressed("file.new"))
         request(s, 1);
     if (shortcut_pressed("file.open"))

@@ -6,7 +6,7 @@ ComPtr<ID3D11ShaderResourceView> prepare_layer(Gpu &g, const ui::RgbaImage &imag
         throw Error("Invalid palette texture");
     if (!g.layer_ps)
     {
-        const std::string source = std::string(MapViewportShadow::receiver_hlsl()) + kStudioSource + R"(
+        const std::string source = studio_source() + R"(
 struct LayerVertex {float4 p:SV_Position;float3 w:TEXCOORD0;float3 n:NORMAL;float2 uv:TEXCOORD2;};
 LayerVertex layerVS(float3 p:POSITION,float3 n:NORMAL,float2 uv:TEXCOORD2){
  LayerVertex o;o.p=editorProject(p);o.w=p;o.n=n;o.uv=uv;return o;

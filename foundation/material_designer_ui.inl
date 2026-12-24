@@ -2,97 +2,50 @@
 // Merge 2026-12-19 split (research/merge-20261219/SPEC.md). Owner: P8 material designer UI. Included by universal_shader_ui.inl in a fixed order.
 
 /* ---------------------------------------------------------------- ReDesign (ui3 M7, design 4.6) */
-/* Game packages for a reference material: its source rpak (plus common.rpak for shared textures) next to a
-   package opened in ReSearch. Probed once per ReSearch package set, so rows do no file system work per frame. */
-std::vector<fs::path> shader_pack_dirs(State &s)
+bool shader_native_request(const ShaderLibraryItem &it, MaterialPreviewShape shape, MaterialPreviewRequest &r)
 {
-    std::vector<fs::path> dirs;
-    std::error_code ec;
-    const auto add = [&](const fs::path &d) {
-        if (!d.empty() && fs::is_directory(d, ec) && std::find(dirs.begin(), dirs.end(), d) == dirs.end())
-            dirs.push_back(d);
-    };
-    if (s.ruiPackages)
-        for (const auto &p : *s.ruiPackages)
-            add(p.path.parent_path());
-    const auto g = s.deps.find("gamePaks");
-    if (g != s.deps.end() && !g->second.empty())
-    {
-        const fs::path r = path_utf8(g->second);
-        add(r);
-        add(r / "Win64");
-        add(r / "paks" / "Win64");
-    }
-    return dirs;
-}
-bool shader_resolve_packs(State &s, ShaderLibraryItem &it)
-{
-    if (it.rpak.empty() || !it.guid)
-        return false;
-    const auto g = s.deps.find("gamePaks");
-    const std::string game = g == s.deps.end() ? std::string{} : g->second;
-    if (!it.packsProbed || it.packsFor != s.ruiPackages.get() || it.packsGame != game)
-    {
-        it.packsProbed = true;
-        it.packsFor = s.ruiPackages.get();
-        it.packsGame = game;
-        it.packs.clear();
-        std::error_code ec;
-        for (const auto &dir : shader_pack_dirs(s))
-        {
-            const auto f = dir / path_utf8(it.rpak);
-            if (fs::exists(f, ec))
-            {
-                it.packs.push_back(f);
-                const auto c = dir / "common.rpak";
-                if (c != f && fs::exists(c, ec))
-                    it.packs.push_back(c);
-                break;
-            }
-        }
-    }
-    return !it.packs.empty();
-}
-bool shader_native_request(State &s, ShaderLibraryItem &it, MaterialPreviewShape shape, MaterialPreviewRequest &r)
-{
-    if (!shader_resolve_packs(s, it))
+    if (it.packs.empty() || !it.guid)
         return false;
     r.packages = it.packs;
     r.guid = it.guid;
     r.shape = shape;
     return true;
 }
-void shader_load_library(State &s, ShaderWorkspace &w, int index)
+/* Adds the texture names the material's own shader declares ($textureTypes), so its slots show what they hold. */
+std::string shader_name_slots(const std::string &text, const std::vector<MaterialTextureSlot> &slots)
+{
+    J doc;
+    doc.Parse(text.c_str());
+    if (doc.HasParseError() || !doc.IsObject() || doc.HasMember("$textureTypes"))
+        return text;
+    auto &a = doc.GetAllocator();
+    V types(rapidjson::kObjectType);
+    for (const auto &slot : slots)
+        if (slot.guid && !slot.name.empty())
+            types.AddMember(V(std::to_string(slot.slot).c_str(), a), V(slot.name.c_str(), a), a);
+    doc.AddMember("$textureTypes", types, a);
+    return json(doc);
+}
+void shader_load_library(State &s, ShaderWorkspace &w, int index, bool adopt)
 {
     if (index < 0 || index >= int(w.library_items.size()))
         return;
     auto &it = w.library_items[index];
     if (!it.family.empty() && shader_field(s, "type")) // Buffers loads the shared material through its own tool
         shader_value(s, "type") = it.family;
-    std::error_code ec;
-    const auto file = shader_home() / "s3-material-references" / path_utf8(it.file);
-    if (!it.file.empty() && fs::is_regular_file(file, ec))
-    {
-        w.refJob.reset();
-        const auto text = read(file);
-        shader_apply_reference(w, text, it.family, it.name);
-        shader_adopt_reference(s, w, text);
-        return;
-    }
-    if (!shader_resolve_packs(s, it))
-        throw Error(it.label + " lives in " + (it.rpak.empty() ? std::string("an unknown package") : it.rpak) +
-                    ", which was not found. Set the game folder in Settings or open the package in ReSearch.");
     auto job = std::make_shared<ShaderRefJob>();
     job->family = it.family;
     job->name = it.name;
+    job->adopt = adopt;
     w.refJob = job;
     w.referenceName = it.name;
     std::thread([job, packs = it.packs, guid = it.guid] {
         try
         {
+            std::vector<Package> loaded;
             for (const auto &p : packs)
-            {
-                const auto pkg = open_rpak_mapped(p);
+                loaded.push_back(open_rpak_mapped(p));
+            for (const auto &pkg : loaded)
                 for (const auto &a : pkg.assets)
                 {
                     if (a.guid != guid)
@@ -101,13 +54,13 @@ void shader_load_library(State &s, ShaderWorkspace &w, int index)
                     for (auto &f : out.files)
                         if (lower(path_text(path_utf8(f.path).extension())) == ".json")
                         {
-                            job->text.assign(f.bytes.begin(), f.bytes.end());
+                            job->text = shader_name_slots({f.bytes.begin(), f.bytes.end()},
+                                                          material_texture_slots(loaded, pkg, a));
                             job->done = true;
                             return;
                         }
                     throw Error("The material export produced no JSON");
                 }
-            }
             throw Error("Material not found in its package");
         }
         catch (const std::exception &e)
@@ -131,8 +84,19 @@ bool redesign_texture_file(const std::string &path)
     return ext == ".dds" || ext == ".png" || ext == ".tga";
 }
 
+float redesign_row_wrap(float width)
+{
+    const auto &m = ui::met();
+    return std::max(1.f, width - (m.space_s + m.thumb + m.space_m) - m.space_m);
+}
+float redesign_row_height(const char *title, float width)
+{
+    const auto &m = ui::met();
+    const float textH = ImGui::CalcTextSize(title, nullptr, false, redesign_row_wrap(width)).y;
+    return std::max(m.thumb, textH + m.type_small + m.space_xs) + 2 * m.space_s;
+}
 // Wrap long asset names at their actual available width. Only request visible thumbnails.
-bool redesign_row(ui::ThumbRow row, const char *path, State &s, ShaderLibraryItem *item = nullptr)
+bool redesign_row(ui::ThumbRow row, const char *path, const ShaderLibraryItem *item = nullptr)
 {
     const auto &m = ui::met();
     const auto &t = ui::tok();
@@ -141,16 +105,13 @@ bool redesign_row(ui::ThumbRow row, const char *path, State &s, ShaderLibraryIte
     if (item && ImGui::IsRectVisible({ImGui::GetContentRegionAvail().x, m.thumb}))
     {
         MaterialPreviewRequest req;
-        if (shader_native_request(s, *item, MaterialPreviewShape::Sphere, req))
+        if (shader_native_request(*item, MaterialPreviewShape::Sphere, req))
         {
             const auto res = material_preview_thumb(req, ui::ThumbSize::Small);
             ui::apply_thumb(row, res);
             if (res.failed)
                 failure = material_preview_failure(req, ui::ThumbSize::Small);
         }
-        else if (item->guid)
-            failure = "No preview: " +
-                      (item->rpak.empty() ? std::string("source package unknown") : item->rpak + " not found");
         if (!failure.empty())
         {
             row.status = failure.c_str();
@@ -159,11 +120,11 @@ bool redesign_row(ui::ThumbRow row, const char *path, State &s, ShaderLibraryIte
     }
     const float width = ImGui::GetContentRegionAvail().x;
     const float inset = m.space_s + m.thumb + m.space_m;
-    const float wrap = std::max(1.f, width - inset - m.space_m);
+    const float wrap = redesign_row_wrap(width);
     const char *title = row.title;
     const char *subtitle = row.status ? row.status : row.subtitle;
     const float textH = ImGui::CalcTextSize(title, nullptr, false, wrap).y;
-    const float h = std::max(m.thumb, textH + m.type_small + m.space_xs) + 2 * m.space_s;
+    const float h = redesign_row_height(title, width);
     const auto pos = ImGui::GetCursorScreenPos();
     const auto &clip = ImGui::GetCurrentWindow()->ClipRect;
     const bool partial = h * 2 < clip.GetHeight() && (pos.y < clip.Min.y || pos.y + h > clip.Max.y);
@@ -200,41 +161,48 @@ bool redesign_row(ui::ThumbRow row, const char *path, State &s, ShaderLibraryIte
         ui::draw_icon(draw, row.icon, {pos.x + m.thumb * .5f, pos.y + h * .5f}, m.thumb * .6f, t.dim);
     return pressed;
 }
-// The game material library (reference index), read once per workspace; shared by the list and --ui-capture.
+/* Brings the rows up to date with the library RUT makes from the installed game (formats/material_references.hpp); the
+   first use starts making it. Shared by the list, the starting type and --ui-capture. */
 void redesign_library_index(ShaderWorkspace &w)
 {
-    if (w.libraryFamily.empty())
+    const auto version = material_references_status().version; // first: a read that ends meanwhile is taken next time
+    const auto references = material_references();
+    if (w.libraryVersion == version)
+        return;
+    w.libraryVersion = version;
+    w.library_items.clear();
+    if (!references)
+        return;
+    std::set<std::string> names;
+    for (const auto &r : *references)
     {
-        auto index = shader_home() / "s3-material-references/index.json";
-        w.libraryFamily = path_text(index);
-        w.library_items.clear();
-        std::error_code ec;
-        if (fs::exists(index, ec))
+        ShaderLibraryItem item;
+        item.family = r.group.family;
+        item.label = item.name = r.group.material;
+        if (!names.insert(item.name).second) // the same material in a package with another shader
+            names.insert(item.name += " " + hex64(r.group.shader_set));
+        item.guid = r.group.guid;
+        item.packs = r.packages;
+        w.library_items.push_back(std::move(item));
+    }
+}
+/* How far the library is, why there is none, or which game materials it lacks. */
+void redesign_library_status()
+{
+    const auto now = material_references_status();
+    if (now.reading)
+    {
+        rsr::ui::hint("Reading game materials");
+        if (now.total)
         {
-            J lib;
-            lib.Parse(read(index).c_str());
-            if (lib.IsObject() && lib.HasMember("layouts") && lib["layouts"].IsObject())
-                for (auto layout = lib["layouts"].MemberBegin(); layout != lib["layouts"].MemberEnd(); ++layout)
-                {
-                    if (!layout->value.IsArray())
-                        continue;
-                    const std::string family = layout->name.GetString();
-                    for (auto &e : layout->value.GetArray())
-                    {
-                        ShaderLibraryItem item;
-                        item.family = family;
-                        item.label = str(e, "label");
-                        if (item.label.empty())
-                            item.label = str(e, "material");
-                        item.file = str(e, "file");
-                        item.name = path_text(path_utf8(item.file).filename(), false);
-                        item.rpak = str(e, "sourceRpak");
-                        item.guid = std::strtoull(str(e, "materialGuid").c_str(), nullptr, 16);
-                        w.library_items.push_back(std::move(item));
-                    }
-                }
+            rsr::ui::hint((std::to_string(now.done) + " of " + std::to_string(now.total) + " packages").c_str());
+            ui::progress_bar(float(now.done) / float(now.total));
         }
     }
+    else if (!now.failure.empty())
+        rsr::ui::hint(("No game materials: " + now.failure).c_str());
+    else if (!now.notice.empty())
+        ui::chip("Some materials could not be read", ui::Tone::Warn, true, now.notice.c_str());
 }
 // Screen rectangle of the rows drawn since the mark was made, for tutorial highlights.
 struct MdTutMark
@@ -245,7 +213,7 @@ struct MdTutMark
         return {min.x + ImGui::GetContentRegionAvail().x, ImGui::GetCursorScreenPos().y};
     }
 };
-void redesign_library(State &s, ShaderWorkspace &w, ImVec2 size)
+void redesign_library(ShaderWorkspace &w, ImVec2 size)
 {
     const auto &m = ui::met();
     const auto &t = ui::tok();
@@ -258,30 +226,46 @@ void redesign_library(State &s, ShaderWorkspace &w, ImVec2 size)
     ImGui::Dummy({0, m.space_xs});
     ImGui::BeginChild("assets");
     redesign_library_index(w);
-    if (w.library_items.empty())
+    redesign_library_status();
+    auto &rows = w.libraryRows;
+    const float width = ImGui::GetContentRegionAvail().x, font = ImGui::GetFontSize();
+    if (rows.version != w.libraryVersion || rows.width != width || rows.font != font || rows.filter != w.filter)
     {
-        ImGui::PushStyleColor(ImGuiCol_Text, t.dim);
-        ImGui::TextUnformatted("No references: load a material JSON");
-        ImGui::PopStyleColor();
+        rows = {w.libraryVersion, width, font, w.filter, {}, {0.f}};
+        for (int i = 0; i < int(w.library_items.size()); ++i)
+        {
+            const auto &it = w.library_items[i];
+            if (!contains_nocase(it.label.c_str(), w.filter) && !contains_nocase(it.family.c_str(), w.filter))
+                continue;
+            rows.items.push_back(i);
+            rows.top.push_back(rows.top.back() + redesign_row_height(it.label.c_str(), width) +
+                               ImGui::GetStyle().ItemSpacing.y);
+        }
     }
-    for (int i = 0; i < int(w.library_items.size()); ++i)
+    const ImVec2 origin = ImGui::GetCursorScreenPos();
+    const auto &clip = ImGui::GetCurrentWindow()->ClipRect;
+    const auto after = std::upper_bound(rows.top.begin(), rows.top.end(), clip.Min.y - origin.y);
+    for (auto at = std::size_t(std::max<std::ptrdiff_t>(0, after - rows.top.begin() - 1));
+         at < rows.items.size() && origin.y + rows.top[at] < clip.Max.y; ++at)
     {
-        auto &it = w.library_items[i];
-        if (!contains_nocase(it.label.c_str(), w.filter) && !contains_nocase(it.family.c_str(), w.filter))
-            continue;
+        const int i = rows.items[at];
+        const auto &it = w.library_items[i];
+        ImGui::SetCursorScreenPos({origin.x, origin.y + rows.top[at]});
         ui::ThumbRow row;
         row.title = it.label.c_str();
         row.subtitle = it.family.c_str();
         row.icon = ui::Icon::Sphere;
         row.selected = it.name == w.referenceName;
         ImGui::PushID(i);
-        if (redesign_row(row, it.file.c_str(), s, &it))
+        if (redesign_row(row, it.packs.empty() ? "" : path_text(it.packs.front()).c_str(), &it))
         {
             w.cmd = ShaderCmd::LoadLibrary;
             w.cmdArg = i;
         }
         ImGui::PopID();
     }
+    ImGui::SetCursorScreenPos(origin);
+    ImGui::Dummy({width, rows.top.back()});
     ImGui::EndChild();
     ImGui::EndChild();
     ImGui::PopStyleColor();
@@ -304,7 +288,7 @@ std::vector<DesignSlot> redesign_slots(State &s, ShaderWorkspace &w)
     for (auto &tex : w.textures)
         slots.push_back({tex.role.c_str(), &tex.dds, int(slots.size()), tex.status == "Required", tex.guid, tex.slot});
     /* Game textures load from the packages of the reference the material came from (cached per reference). */
-    if (auto *ref = shader_current_reference(w); ref && shader_resolve_packs(s, *ref))
+    if (auto *ref = shader_current_reference(w); ref && !ref->packs.empty())
     {
         auto &c = *w.gameTextures;
         if (c.uiPaths != ref->packs)
@@ -569,7 +553,7 @@ void redesign_centre(State &s, ShaderWorkspace &w, ImVec2 size)
         MaterialPreviewRequest native;
         auto *ref = w.materialTab == 0 ? shader_current_reference(w) : nullptr;
         if (!authored && ref &&
-            shader_native_request(s, *ref, w.mesh == 1 ? MaterialPreviewShape::Cube : MaterialPreviewShape::Sphere,
+            shader_native_request(*ref, w.mesh == 1 ? MaterialPreviewShape::Cube : MaterialPreviewShape::Sphere,
                                   native))
         {
             ImGui::SetCursorScreenPos({bb.Min.x, bb.Min.y + m.header_h});
@@ -851,10 +835,10 @@ void redesign_state_tab(State &s, ShaderWorkspace &w)
     ui::section_title("Render state");
     if (tab == 0)
     {
-        auto refs = shader_home() / "s3-material-references";
         const auto family = shader_value(s, "type");
+        redesign_library_index(w);
         if (w.library_items.empty())
-            rsr::ui::hint("No local library: load a game material");
+            redesign_library_status();
         if (!w.library_items.empty())
         {
             const MdTutMark mark;
@@ -862,12 +846,22 @@ void redesign_state_tab(State &s, ShaderWorkspace &w)
             if (ImGui::BeginCombo("##library",
                                   w.referenceName.empty() ? "Choose a reference" : w.referenceName.c_str()))
             {
-                for (int i = 0; i < int(w.library_items.size()); ++i)
-                    if (w.library_items[i].family == family &&
-                        ImGui::Selectable(w.library_items[i].label.c_str(), w.library_items[i].name == w.referenceName))
+                // The library is ordered by family.
+                const auto of = std::ranges::equal_range(w.library_items, family, {}, &ShaderLibraryItem::family);
+                const int first = int(of.begin() - w.library_items.begin());
+                ImGuiListClipper clipper;
+                clipper.Begin(int(of.size()));
+                while (clipper.Step())
+                    for (int i = first + clipper.DisplayStart; i < first + clipper.DisplayEnd; ++i)
                     {
-                        w.cmd = ShaderCmd::LoadLibrary;
-                        w.cmdArg = i;
+                        ImGui::PushID(i);
+                        if (ImGui::Selectable(w.library_items[i].label.c_str(),
+                                              w.library_items[i].name == w.referenceName))
+                        {
+                            w.cmd = ShaderCmd::LoadLibrary;
+                            w.cmdArg = i;
+                        }
+                        ImGui::PopID();
                     }
                 ImGui::EndCombo();
             }
@@ -899,7 +893,6 @@ void redesign_state_tab(State &s, ShaderWorkspace &w)
                 w.renderState = json(state);
             RSR_TUT_TARGET_RECT("redesign.state.list", mark.min, mark.max());
         }
-        (void)refs;
         (void)family;
     }
     else if (tab == 1)
@@ -1185,7 +1178,7 @@ int redesign_header(ShaderWorkspace &w)
     return flow;
 }
 /* Catalog default of the materials `type` field, else its first choice with a reference in the reference library. */
-std::string md_default_material_type(State &s)
+std::string md_default_material_type(State &s, const ShaderWorkspace &w)
 {
     const V *field = shader_field(s, "type");
     if (!field || !field->IsObject())
@@ -1194,10 +1187,9 @@ std::string md_default_material_type(State &s)
         return (*field)["default"].GetString();
     if (!field->HasMember("choices") || !(*field)["choices"].IsArray())
         return {};
-    const auto refs = shader_home() / "s3-material-references";
-    std::error_code ec;
     for (const auto &choice : (*field)["choices"].GetArray())
-        if (choice.IsString() && fs::is_regular_file(refs / path_utf8(std::string(choice.GetString()) + ".json"), ec))
+        if (choice.IsString() && std::any_of(w.library_items.begin(), w.library_items.end(),
+                                             [&](const auto &it) { return it.family == choice.GetString(); }))
             return choice.GetString();
     return {};
 }
@@ -1665,7 +1657,8 @@ void material_creator_ui(State &s)
             try
             {
                 shader_apply_reference(w, job->text, job->family, job->name);
-                shader_adopt_reference(s, w, job->text);
+                if (job->adopt)
+                    shader_adopt_reference(s, w, job->text);
             }
             catch (const std::exception &e)
             {
@@ -1691,23 +1684,28 @@ void material_creator_ui(State &s)
     if (w.fields["native-material-initialized"].empty())
     {
         w.fields["native-material-initialized"] = "true";
-        /* Starting type: the saved/current catalog value, else the catalog default, else the first catalog choice the
-           reference library has a reference for. The reference and its state come from that library entry. */
-        auto &type = shader_value(s, "type");
-        if (type.empty())
-            type = md_default_material_type(s);
-        const auto reference = shader_home() / "s3-material-references" / path_utf8(type + ".json");
-        std::error_code ec;
-        if (!type.empty() && fs::is_regular_file(reference, ec))
+        w.defaultReference = true;
+    }
+    /* Starting type: the saved/current catalog value, else the catalog default, else the first catalog choice the
+       reference library has a reference for. The reference and its state come from that library entry, as soon as the
+       library is there and unless a reference was chosen meanwhile. */
+    if (w.defaultReference)
+    {
+        redesign_library_index(w);
+        if (w.refJob || !w.referenceName.empty() || w.renderState != "{}" || w.cmd == ShaderCmd::LoadLibrary)
+            w.defaultReference = false;
+        else if (!w.library_items.empty() || !material_references_status().reading)
         {
-            try
-            {
-                shader_render_reference(w, reference, type);
-            }
-            catch (const std::exception &e)
-            {
-                s.error = e.what();
-            }
+            w.defaultReference = false;
+            auto &type = shader_value(s, "type");
+            if (type.empty())
+                type = md_default_material_type(s, w);
+            for (int i = 0; i < int(w.library_items.size()); ++i)
+                if (w.library_items[i].family == type)
+                {
+                    shader_load_library(s, w, i, false);
+                    break;
+                }
         }
     }
     /* Opaque slots are reflected from the chosen shaderset (shader-native slots), once per shaderset. */
@@ -1764,7 +1762,7 @@ void material_creator_ui(State &s)
     const ImVec2 start = ImGui::GetCursorPos();
     if (w.library)
     {
-        redesign_library(s, w, {libW, bodyH});
+        redesign_library(w, {libW, bodyH});
         ImGui::SameLine(0, split);
     }
     redesign_centre(s, w, {centreW, bodyH});
@@ -2037,6 +2035,7 @@ bool material_designer_capture_real()
         material_designer_drop(s, files);
     if (!select.empty())
     {
+        (void)wait_material_references();
         redesign_library_index(w);
         for (int i = 0; i < int(w.library_items.size()); ++i)
             if (contains_nocase(w.library_items[i].label.c_str(), select.c_str()) ||
@@ -2049,12 +2048,12 @@ bool material_designer_capture_real()
     }
     return true;
 }
-/* --ui-capture: the designer is loading while a library material exports from its package or a preview or slot
-   texture is still rendering. */
+/* --ui-capture: the designer is loading while the library is made, a library material exports from its package or a
+   preview or slot texture is still rendering. */
 bool material_designer_loading()
 {
     const auto &w = shader_workspace();
-    return w.refJob != nullptr || w.cmd != ShaderCmd::None || w.previewPending;
+    return material_references_status().reading || w.defaultReference || w.refJob != nullptr || w.cmd != ShaderCmd::None || w.previewPending;
 }
 /* --ui-capture fixtures (never outside capture, and only without RUT_CAPTURE_OPEN/RUT_CAPTURE_SELECT): 0 material
    with textures, 1 material with empty slots, 2 particle, 3 opaque. */

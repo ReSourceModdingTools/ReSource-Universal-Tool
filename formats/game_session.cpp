@@ -1,5 +1,6 @@
 #include "foundation/game_session.hpp"
 #include "foundation/core.hpp"
+#include "foundation/map_mod_rpak_only.hpp"
 #include "foundation/map_vpk_source.hpp"
 #include "foundation/runtime_settings.hpp"
 #include <sstream>
@@ -156,6 +157,22 @@ std::vector<InstalledMap> installed_maps(const fs::path &game, const fs::path &m
         if (fs::is_directory(entry.path() / "vpk", skip))
             for (const auto &vpk : map::list_retail_apex_maps_at(entry.path(), none))
                 found.try_emplace(lowered(vpk.map), InstalledMap{vpk.map, mod});
+        try
+        {
+            for (const auto &package : map::read_mod_requirements(entry.path()).files)
+                for (const auto &path : package.paths)
+                {
+                    const auto file = fs::path(std::u8string(path.begin(), path.end()));
+                    if (lowered(text_of(file.parent_path())) != "maps" || lowered(text_of(file.extension())) != ".bsp")
+                        continue;
+                    const auto name = text_of(file.stem());
+                    found.try_emplace(lowered(name), InstalledMap{name, mod});
+                }
+        }
+        catch (const std::exception &problem)
+        {
+            error = problem.what();
+        }
         for (const auto &level : fs::directory_iterator(entry.path() / "maps", skip))
             if (lowered(text_of(level.path().extension())) == ".bsp")
             {

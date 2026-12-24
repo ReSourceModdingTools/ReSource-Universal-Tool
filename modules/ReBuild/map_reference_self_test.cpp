@@ -10,6 +10,7 @@
 #include "map_reference_npc.hpp"
 #include "map_reference_props.hpp"
 #include "formats/rb_ai_navigation.hpp"
+#include "formats/scratch.hpp"
 #include "foundation/core.hpp"
 #include "modules/ReBuild/map_face_smoothing.hpp"
 #include "formats/map_animated_props.hpp"
@@ -33,6 +34,7 @@
 #include "formats/map_navmesh.hpp"
 #include "formats/map_model_parts.hpp"
 #include "modules/ReBuild/map_mod_package.hpp"
+#include "formats/wrap.hpp"
 #include "formats/map_particle_precache.hpp"
 #include "modules/ReBuild/map_particle_viewport.hpp"
 #include "formats/map_project_io.hpp"
@@ -40,6 +42,7 @@
 #include "formats/map_scripts.hpp"
 #include "modules/ReBuild/map_static_prop_rui.hpp"
 #include "modules/ReBuild/map_surface_types.hpp"
+#include "foundation/map_naming.hpp"
 #include "foundation/map_vpk_source.hpp"
 #include "formats/map_requirements.hpp"
 #include "modules/ReBuild/map_world_collision_packet.hpp"
@@ -819,11 +822,10 @@ int run_map_reference_self_test(const std::string &save_path)
         t.check("saved authored map " + save_path, bool(f), f ? "" : "cannot write the file");
     }
 
-    // One work folder, replaced by every run, so kept failure output never piles up.
-    auto work = fs::temp_directory_path() / "rut-reference-self-test";
+    // A work folder of this run alone: the bake reads files back from it while other runs may be going. What a failed
+    // run keeps is removed by a later run.
+    const auto work = new_scratch_folder("rut-reference-self-test");
     std::error_code ec;
-    fs::remove_all(work, ec);
-    fs::create_directories(work, ec);
 
     bsp::CandidateJobOptions options;
     auto providers = std::make_shared<const std::vector<Package>>(
@@ -910,7 +912,7 @@ int run_map_reference_self_test(const std::string &save_path)
     std::cout << std::flush;
     if (!compiled)
     {
-        std::cout << "work dir kept: " << path_text(work) << '\n';
+        std::cout << "work dir kept until a later run: " << path_text(work) << '\n';
         return 1;
     }
 
@@ -1281,6 +1283,120 @@ int run_map_reference_self_test(const std::string &save_path)
                 authored_masks += e.property("classname") == "light_environment" && !e.property("cloudmask").empty();
             t.check("cloud mask keys compiled", !authored_masks || !masks.empty(),
                     std::to_string(masks.size()) + " cloud masks");
+            // The same mod with its files in RPAKs, for games with the RPAK-Only Maps plugin: every file the VPK holds must
+            // come back out of the files package byte for byte, and no VPK may be written.
+            {
+                auto carried = package;
+                carried.mod_folder += "_rpak";
+                carried.file_store = MapFileStore::rpak;
+                // Stand-ins for a game without and then with the plugin; the check reads only the names.
+                carried.game_folder = work / "game";
+                const auto stand_in = [](const fs::path &file) {
+                    std::error_code failed;
+                    fs::create_directories(file.parent_path(), failed);
+                    std::ofstream(file, std::ios::binary) << 'x';
+                };
+                stand_in(carried.game_folder / "r5apex.exe");
+                fs::remove(carried.game_folder / "bin/x64_retail/plugins" / RpakOnlyMapsPlugin::file, ec);
+                MapModPackageResult refused;
+                const bool built = package_map_mod(carried, refused, why);
+                t.check("RPAK files are refused without the plugin",
+                        !built && why.find(RpakOnlyMapsPlugin::file) != why.npos &&
+                            !fs::exists(carried.destination_parent / carried.mod_folder),
+                        built ? "a mod was built" : why);
+                stand_in(carried.game_folder / "bin/x64_retail/plugins" / RpakOnlyMapsPlugin::file);
+                MapModPackageResult packed;
+                const bool good = package_map_mod(carried, packed, why);
+                t.check("package map mod with RPAK files", good, good ? "" : why);
+                if (good)
+                    try
+                    {
+                        const auto vpk = open_vpk(packaged.output_directory / "vpk" /
+                                                  RespawnMapVpkNaming::dir_name(RespawnMapVpkNaming::contexts[0],
+                                                                                "mp_rut_reference"));
+                        const auto level = open_rpak(packed.output_directory / map_layout_folder("pakFolder") /
+                                                     map_files_pak_name("mp_rut_reference"));
+                        std::map<std::uint64_t, const Asset *> files;
+                        for (const auto &a : level.assets)
+                            if (a.type == "wrap")
+                                files[a.guid] = &a;
+                        std::string wrong;
+                        for (const auto &a : vpk.assets)
+                        {
+                            const auto found = files.find(string_to_guid(a.name));
+                            if (found == files.end() ||
+                                read_wrap(level, *found->second) != export_vpk(vpk, a, false).files.at(0).bytes)
+                                wrong = a.name;
+                        }
+                        t.check("RPAK files match the VPK",
+                                wrong.empty() && files.size() == vpk.assets.size() &&
+                                    !fs::exists(packed.output_directory / "vpk") &&
+                                    !read_mod_requirements(packed.output_directory).plugins.empty(),
+                                wrong.empty() ? std::to_string(files.size()) + " files" : wrong);
+                        // The lighting the game reads by name or by lump: lightmaps in the BSP, cubemaps beside it.
+                        const auto bytes_of = [&](const std::string &name) {
+                            const auto found = files.find(string_to_guid(name));
+                            return found == files.end() ? Bytes{} : read_wrap(level, *found->second);
+                        };
+                        const auto bsp = bytes_of("maps/mp_rut_reference.bsp");
+                        const auto lump = [&](std::size_t id) {
+                            const auto row = 16 + id * 16;
+                            if (bsp.size() < row + 16)
+                                throw Error("The packed BSP has no complete header");
+                            const std::uint64_t at = View{bsp}.u32(row), size = View{bsp}.u32(row + 4);
+                            if (at + size > bsp.size())
+                                throw Error("A lump of the packed BSP ends outside it");
+                            return std::span<const std::uint8_t>(bsp).subspan(std::size_t(at), std::size_t(size));
+                        };
+                        const auto pages = lump(0x53), baked = lump(0x62), realtime = lump(0x69), lights = lump(0x7a);
+                        const auto word = [](std::span<const std::uint8_t> bytes, std::size_t at) {
+                            return std::size_t(bytes[at] | bytes[at + 1] << 8);
+                        };
+                        // The engine's rules: 8 bytes per texel of every type 1 page in 0x62; an id per texel, then 2 and
+                        // 1/2 bytes per texel of whole 4x4 blocks in 0x69; each row an id selects exists in 0x7a (63
+                        // lights of 2 bytes). 0x00ffffff selects no light, so a map without such texels has no rows.
+                        constexpr std::size_t page_bytes = 8, light_row = 63 * 2;
+                        std::size_t baked_size = 0, at = 0, selecting = 0, rows = 0;
+                        bool whole = !pages.empty() && pages.size() % page_bytes == 0 && lights.size() % light_row == 0;
+                        for (std::size_t page = 0; whole && page < pages.size(); page += page_bytes)
+                        {
+                            const auto width = word(pages, page + 4), height = word(pages, page + 6);
+                            const auto texels = width * height, blocks = ((width + 3) & ~std::size_t(3)) *
+                                                                         ((height + 3) & ~std::size_t(3));
+                            if (pages[page] == 1)
+                                baked_size += texels * 8;
+                            const auto size = texels * 4 + blocks * 2 + blocks / 2;
+                            if (realtime.empty())
+                                continue;
+                            whole = at + size <= realtime.size();
+                            for (std::size_t i = 0; whole && i < texels; ++i)
+                            {
+                                const auto id = realtime.data() + at + i * 4;
+                                if ((id[0] & id[1] & id[2]) == 0xff)
+                                    continue;
+                                ++selecting;
+                                rows = (std::max)(rows, std::size_t(id[3]) + 1);
+                            }
+                            at += size;
+                        }
+                        const bool lit = whole && at == realtime.size() && baked.size() == baked_size &&
+                                         std::ranges::any_of(baked, [](std::uint8_t value) { return value != 0; }) &&
+                                         rows <= lights.size() / light_row;
+                        t.check("lightmaps are in the RPAK files", lit,
+                                std::to_string(pages.size() / page_bytes) + " pages, " + std::to_string(baked.size()) +
+                                    " bytes of baked light, " + std::to_string(selecting) +
+                                    " texels with realtime lights using " + std::to_string(rows) + " of " +
+                                    std::to_string(lights.size() / light_row) + " light rows");
+                        const auto cubemaps = bytes_of(map_cubemap_vtf_route("mp_rut_reference"));
+                        t.check("cubemaps are in the RPAK files",
+                                cubemaps.size() > 80 && std::memcmp(cubemaps.data(), "VTF", 4) == 0,
+                                std::to_string(cubemaps.size()) + " bytes");
+                    }
+                    catch (const std::exception &e)
+                    {
+                        t.check("RPAK files match the VPK", false, e.what());
+                    }
+            }
             for (const auto context : RespawnMapVpkNaming::contexts)
             {
                 const std::string side(context);
@@ -1372,7 +1488,7 @@ int run_map_reference_self_test(const std::string &save_path)
     if (t.failed == 0)
         fs::remove_all(work, ec);
     else
-        std::cout << "work dir kept: " << path_text(work) << '\n';
+        std::cout << "work dir kept until a later run: " << path_text(work) << '\n';
     std::cout << (t.failed ? "FAILED " : "PASSED ") << t.failed << " failures\n";
     return t.failed ? 1 : 0;
 }

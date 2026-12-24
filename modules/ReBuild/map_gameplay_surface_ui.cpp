@@ -3,6 +3,7 @@
 #include "modules/ReBuild/map_face_smoothing.hpp"
 #include <bit>
 #include "imgui.h"
+#include "modules/ReBuild/map_number_fields.hpp"
 #include "imgui_internal.h"
 #include <unordered_set>
 namespace rsr::map

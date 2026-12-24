@@ -28,6 +28,38 @@ struct WrapSource
 };
 // Uncompressed RPak v8 with 1 inline WRAP v1 per source. created is the FILETIME of the header.
 Bytes write_wrap_pak(std::span<const WrapSource>, std::uint64_t created);
+// A payload that is produced in parts. read calls its argument with the parts in order; together they are size bytes.
+struct WrapStream
+{
+    std::string path;
+    std::uint64_t size = 0;
+    std::function<void(const std::function<void(std::span<const std::uint8_t>)> &)> read;
+};
+struct WrapPakLayout
+{
+    std::uint64_t bytes = 0;          // whole package
+    std::size_t added = 0, pages = 0; // new assets, pages of the whole package
+};
+// Appends 1 inline WRAP v1 per stream to base, an uncompressed, unpatched RPak v8, or makes a new package when base is
+// empty. Existing pages, pointers and assets keep their indexes. The whole package goes to sink in order; after an
+// Error the bytes already given to sink are not a package.
+WrapPakLayout write_wrap_pak(std::span<const std::uint8_t> base, std::span<const WrapStream>, std::uint64_t created,
+                             const std::function<void(std::span<const std::uint8_t>)> &sink);
+// A package without assets: the 128-byte header of an RPak v8. created is its FILETIME.
+Bytes empty_pak(std::uint64_t created);
+// Uncompressed, unpatched image of a package on disk (decompresses, flattens a patch chain); ready to be a base.
+Bytes wrap_pak_base(const fs::path &pak);
+// Where payloads of these sizes go in new data pages, in order. Page indexes count from 0.
+struct WrapPages
+{
+    struct Place
+    {
+        std::uint32_t page = 0, offset = 0;
+    };
+    std::vector<Place> payloads;
+    std::vector<std::uint32_t> sizes; // 1 per page
+};
+WrapPages layout_wrap_pages(std::span<const std::uint64_t> sizes);
 // Explicit user-selected codec dependency; absolute path and OodleLZ_Decompress
 // export are required. No PATH/current-directory DLL search or auto-download.
 void set_wrap_oodle_library(const fs::path &dll);

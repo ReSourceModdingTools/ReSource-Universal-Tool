@@ -1,5 +1,9 @@
 // Authored filesystem/format fixtures. No proprietary assets or game launch.
 #include "modules/ReBuild/map_mod_package.hpp"
+#include "formats/wrap.hpp"
+#include "foundation/guid.hpp"
+#include "foundation/map_vpk_source.hpp"
+#include "foundation/map_naming.hpp"
 #include "modules/ReBuild/map_ai_settings.hpp"
 #include "modules/ReBuild/map_cubemap_vtf.hpp"
 #include "formats/map_bsp_job.hpp"
@@ -78,6 +82,86 @@ Bytes starpak()
     put(b, 4116, 1, 8);
     return b;
 }
+}
+// The same mod with its files in RPAKs: nothing under vpk, every file back out of the level package byte for byte.
+static void test_rpak_route(MapModPackageOptions options, const Path &bsp_file)
+{
+    MapModPackageResult made;
+    std::string error;
+    options.file_store = MapFileStore::rpak;
+    options.archive_map = true;
+    need(!options.game_folder.empty(), "The RPAK route needs a stand-in game");
+    const auto plugin = options.game_folder / "bin/x64_retail/plugins" / RpakOnlyMapsPlugin::file;
+    std::filesystem::create_directories(plugin.parent_path());
+    text(options.game_folder / "r5apex.exe", "x");
+    need(!package_map_mod(options, made, error) && error.find(RpakOnlyMapsPlugin::file) != std::string::npos &&
+             !std::filesystem::exists(options.destination_parent / path_utf8(options.mod_folder)),
+         "An RPAK map mod was built for a game without the plugin: " + error);
+    text(plugin, "x");
+    // The plugin alone changes nothing: RPAK is a choice.
+    auto standard = options;
+    standard.file_store = MapModPackageOptions{}.file_store;
+    standard.mod_folder += "_default";
+    need(package_map_mod(standard, made, error), "Default map mod failed: " + error);
+    need(std::filesystem::exists(made.output_directory / "vpk") && read_mod_requirements(made.output_directory).files.empty(),
+         "The default map mod does not use VPKs");
+    need(package_map_mod(options, made, error), "RPAK map mod failed: " + error);
+    const auto &mod = made.output_directory;
+    const auto paks = mod / map_layout_folder("pakFolder");
+    need(!std::filesystem::exists(mod / "vpk"), "The RPAK route wrote a VPK folder");
+    const auto wanted = read_mod_requirements(mod);
+    need(wanted.plugins.size() == 1 && wanted.plugins[0].file == RpakOnlyMapsPlugin::file &&
+             wanted.plugins[0].contract == RpakOnlyMapsPlugin::contract && wanted.files.size() == 2 &&
+             wanted.files[0].with == options.map_name + ".rpak",
+         "The mod does not declare the plugin and its files");
+    const auto file = [&](const std::string &pak, const std::string &path) {
+        const auto package = open_rpak(paks / path_utf8(pak));
+        for (const auto &asset : package.assets)
+            if (asset.guid == string_to_guid(path))
+                return read_wrap(package, asset);
+        throw std::runtime_error(pak + " does not hold " + path);
+    };
+    for (const auto &package : wanted.files)
+        for (const auto &path : package.paths)
+            need(!file(package.pak, path).empty(), "Empty file in an RPAK: " + path);
+    need(file(map_files_pak_name(options.map_name), "maps/" + options.map_name + ".bsp") == read(bsp_file),
+         "The map in the files package differs from the build");
+    // A loose map would start without the plugin and fail later on the files it lacks.
+    if (std::filesystem::exists(mod / "maps"))
+        for (const auto &left : std::filesystem::directory_iterator(mod / "maps"))
+            need(left.path().extension() != ".bsp" && left.path().extension() != ".ent",
+                 "A packed map file also stayed loose");
+    const auto directory = empty_vpk_directory();
+    for (const auto context : RespawnMapVpkNaming::contexts)
+        need(file(map_presence_pak_name(options.map_name),
+                  "vpk/" + RespawnMapVpkNaming::dir_name(context, options.map_name)) ==
+                 Bytes(directory.begin(), directory.end()),
+             "The presence package lacks the empty VPK directory");
+    const auto preload = read(mod / map_layout_folder("pakFolder") / "preload.rson");
+    const std::string preloaded(preload.begin(), preload.end());
+    need(preloaded.find(map_presence_pak_name(options.map_name)) != std::string::npos &&
+             preloaded.find(map_files_pak_name(options.map_name)) == std::string::npos,
+         "The game preloads the wrong packages");
+}
+static void test_plugin_state(const Path &root)
+{
+    // A game of the shipped profiles, with nothing in it but what the check reads.
+    const auto game = root / "game", loader = game / "bin/x64_retail/plugins",
+               managed = game / "bin/x64_retail/plugin-packages", mods = game / "mods";
+    for (const auto &folder : {loader, managed, mods})
+        std::filesystem::create_directories(folder);
+    text(game / "r5apex.exe", "x");
+    const auto loads = [&] { return plugin_state(mods, RpakOnlyMapsPlugin::file).loads; };
+    need(!loads(), "An absent plugin counts as loaded");
+    text(loader / RpakOnlyMapsPlugin::file, "x");
+    need(loads(), "A plugin in the plugin folder does not count as loaded");
+    std::filesystem::remove(loader / RpakOnlyMapsPlugin::file);
+    text(loader / "PluginLoader.dll", "x");
+    text(managed / RpakOnlyMapsPlugin::file, "x");
+    text(managed / "plugins.txt", std::string("# ") + RpakOnlyMapsPlugin::file + "\n");
+    need(!loads(), "A plugin that is turned off counts as loaded");
+    text(managed / "plugins.txt", std::string("Other.dll\r\n") + RpakOnlyMapsPlugin::file + "\r\n");
+    need(loads(), "A listed plugin does not count as loaded");
 }
 void test_map_mod_package()
 {
@@ -211,6 +295,11 @@ void test_map_mod_package()
         need(std::string(vdf.begin(), vdf.end()).find("bad'value") != std::string::npos,
              "Escaped mod version was not written as reported");
     }
+    test_plugin_state(fixture_base);
+    bad = options;
+    bad.mod_folder = "rpak_mod";
+    bad.game_folder = fixture_base / "rpak_game";
+    test_rpak_route(bad, candidate.output_dir / L"mp_package_fixture.bsp");
     std::atomic_bool cancel{true};
     bad = options;
     bad.cancel = &cancel;

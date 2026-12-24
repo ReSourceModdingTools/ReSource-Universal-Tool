@@ -22,14 +22,24 @@ void place_script_entity(State &s)
                                  ImGuiInputTextFlags_EnterReturnsTrue) &&
         valid(s.io_class))
         arm(s.io_class);
-    if (ImGui::BeginCombo("##io-factory", "Pick a class"))
+    ImGui::SetNextItemWidth(-1);
+    if (ImGui::BeginCombo("##io-factory", "Pick a class", ImGuiComboFlags_HeightLarge))
     {
+        static std::string filter;
+        if (ImGui::IsWindowAppearing())
+            filter.clear();
+        ImGui::SetNextItemWidth(-1);
+        ImGui::InputTextWithHint("##filter", "Search classes", &filter);
         std::vector<std::string_view> names;
         for (const auto &cls : rb_entity_schema_s3())
             if (entity_io::script_class(cls.classname))
                 names.push_back(cls.classname);
         draw_entity_class_groups(
-            group_entity_classes(names), false, s.io_class, [](const EntityClassRow &) { return true; },
+            group_entity_classes(names), !filter.empty(), s.io_class,
+            [&](const EntityClassRow &row) {
+                return filter.empty() || contains_text(row.label, filter) ||
+                       contains_text(std::string(row.classname), filter);
+            },
             [&](const EntityClassRow &row) {
                 const std::string name(row.classname);
                 if (ImGui::Selectable(row.label.c_str(), s.io_class == row.classname))
@@ -59,7 +69,7 @@ void place_script_entity(State &s)
 
 bool draw_entity_io(State &s, const Entity &e)
 {
-    const bool io_open = ImGui::CollapsingHeader("Connections");
+    const bool io_open = ImGui::CollapsingHeader("Connections", ImGuiTreeNodeFlags_DefaultOpen);
     const auto *factory = rb_find_entity_s3(e.property("classname"));
     if (factory)
         inspector_tip(("S3 factory " + std::string(factory->native_class)).c_str());
@@ -80,6 +90,12 @@ bool draw_entity_io(State &s, const Entity &e)
         ImGui::SetNextItemWidth(-1);
         ImGui::PushID(label);
         ImGui::InputText("##field", &value);
+        ImGui::PopID();
+    };
+    const auto typed = [](const char *hint, std::string &value) {
+        ImGui::PushID(hint);
+        ImGui::SetNextItemWidth(-1);
+        ImGui::InputTextWithHint("##typed", hint, &value);
         ImGui::PopID();
     };
     if (ImGui::TreeNode("S3 reference"))
@@ -197,11 +213,15 @@ bool draw_entity_io(State &s, const Entity &e)
     if (!edited)
     {
         auto &c = p.draft;
-        field("Output", c.output);
+        // Lists first; the text fields under them take names the lists cannot know.
+        ImGui::TextUnformatted("Output");
+        ImGui::SetNextItemWidth(-1);
         if (factory)
             io_ports(*factory, true, c.output);
-        field("Target", c.target);
-        if (ImGui::BeginCombo("##target-list", "Choose named entity"))
+        typed("Output name", c.output);
+        ImGui::TextUnformatted("Target");
+        ImGui::SetNextItemWidth(-1);
+        if (ImGui::BeginCombo("##target-list", c.target.empty() ? "Choose named entity" : c.target.c_str()))
         {
             int row = 0;
             for (const auto &candidate : s.editor.document().entities)
@@ -216,8 +236,10 @@ bool draw_entity_io(State &s, const Entity &e)
             }
             ImGui::EndCombo();
         }
-        field("Input", c.input);
+        typed("Target name, or !self", c.target);
+        ImGui::TextUnformatted("Input");
         io_inputs(s, e, c);
+        typed("Input name", c.input);
         field("Parameter", c.parameter);
         field("Delay", c.delay);
         field("Fire count (-1 unlimited)", c.times);

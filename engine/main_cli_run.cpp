@@ -11,6 +11,7 @@
 #include <charconv>
 #include "formats/file_stat_cache.hpp"
 #include "formats/game_material_packages.hpp"
+#include "formats/material_references.hpp"
 #include "engine/model_material.hpp"
 #include "rapidjson/document.h"
 #include "foundation/resource_pool.hpp"
@@ -81,6 +82,7 @@
 namespace rsr
 {
 void test_game_material_packages();
+void test_material_references();
 void test_asset_locator_order();
 }
 namespace
@@ -460,7 +462,7 @@ Options parse(const std::vector<std::string> &args)
         "list",        "inspect",         "plan",        "export",      "validate",   "capabilities", "self-test",
         "texture",     "material-report", "efct-report", "efct-export", "efct-probe", "efct-new",     "efct-pack",
         "efct-unpack", "efct-templates",  "patch",       "flatten",     "index",      "locate",       "help",       "water-materials",
-        "water-library", "wrap-pak",      "dedupe-streams", "animation-roots"};
+        "water-library", "wrap-pak",      "dedupe-streams", "animation-roots", "material-references"};
     if (commands.contains(args[0]))
         o.command = args[at++];
     else if (args[0] == "--version")
@@ -1150,6 +1152,7 @@ void self_test()
     check_family("atlas", test_atlas);
     check_family("settings", test_settings);
     check_family("game-material-packages", test_game_material_packages);
+    check_family("material-references", test_material_references);
     if (!failures.empty())
     {
         std::string report = "Self-test failures";
@@ -1200,7 +1203,10 @@ int run(Options o)
                    "FILE.nm SX SY SZ EX EY EZ\n  map-isolate-assets MAP --map-name mp_NAME --provider RPAK... --out "
                    "NEW_DIR\n  map-validate-candidate FILE.bsp\n  map-particle-precache MAP --map-name mp_NAME "
                    "[--provider RPAK]... [--out NEW_DIRECTORY]\n  map-package-mod --candidate DIR --parent DIR "
-                   "--folder NAME --map mp_NAME --version V [--asset RPAK_OR_STARPAK]... [--particle-contract JSON]\n"
+                   "--folder NAME --map mp_NAME --version V [--asset RPAK_OR_STARPAK]... [--particle-contract JSON] "
+                   "[--files vpk|rpak] [--game-folder DIR]\n"
+                   "  map-mod-to-rpak --mod DIR | --mods DIR [--dry-run] (moves the files in the VPKs of installed map "
+                   "mods into RPAKs; needs the RPAK-Only Maps plugin)\n"
                "  patch PACKAGE [--guid HEX] [--set INDEX=VALUE | --set-file INDEX=FILE] [--out DIRECTORY | "
                "--overwrite]\n"
                "  flatten PACKAGE --out NEW_DIRECTORY\n"
@@ -1209,6 +1215,7 @@ int run(Options o)
                "  animation-roots PACKAGE... --guid RIG (animations that lost the rotation of the root bone)\n"
                "  setup [--game FOLDER] [--python FILE] (only when RUT did not find them itself)\n"
                "  index [FOLDER_OR_PACKAGE...] [--cache FILE] [--threads N] (the game folder is indexed by itself)\n"
+               "  material-references [--report FILE] (1 game material for each shader type and shader set)\n"
                "  locate [--cache FILE] --guid "
                    "HEX|--name-exact NAME\n  efct-probe COMMON EFFECTS --out NEW_JSONL [--effect-package N] "
                    "[--resolution N]\n  efct-templates\n  efct-new --template ID --name NAME --out "
@@ -1305,6 +1312,47 @@ int run(Options o)
         std::cout << "{\"packages\":" << view.total << ",\"water_materials\":" << view.materials.size()
                   << ",\"seconds\":"
                   << std::chrono::duration<double>(std::chrono::steady_clock::now() - start).count() << "}\n";
+        return 0;
+    }
+    if (o.command == "material-references")
+    {
+        std::jthread progress([](std::stop_token stop) {
+            std::size_t shown = 0;
+            while (!stop.stop_requested())
+            {
+                if (const auto now = material_references_status(); now.reading && now.done != shown)
+                    std::cerr << "Reading game materials: " << (shown = now.done) << " of " << now.total << std::endl;
+                std::this_thread::sleep_for(std::chrono::seconds(1));
+            }
+        });
+        std::string why;
+        const auto references = wait_material_references(&why);
+        progress.request_stop();
+        if (!references)
+            throw Error(why);
+        if (const auto notice = material_references_status().notice; !notice.empty())
+            std::cerr << "Game materials with problems:\n" << notice << std::endl;
+        std::ostringstream result;
+        result << "{\"schema\":\"resource-material-references-v1\",\"references\":[";
+        for (std::size_t i = 0; i < references->size(); ++i)
+        {
+            const auto &r = (*references)[i];
+            result << (i ? "," : "") << "{\"family\":" << json_string(r.group.family)
+                   << ",\"shaderSet\":" << json_string(hex64(r.group.shader_set))
+                   << ",\"material\":" << json_string(r.group.material)
+                   << ",\"guid\":" << json_string(hex64(r.group.guid)) << ",\"materials\":" << r.group.materials
+                   << ",\"textures\":" << r.group.textures.size()
+                   << ",\"package\":" << json_string(path_text(r.package))
+                   << ",\"shaderPackage\":" << json_string(path_text(r.shader_package)) << ",\"packages\":[";
+            for (std::size_t k = 0; k < r.packages.size(); ++k)
+                result << (k ? "," : "") << json_string(path_text(r.packages[k]));
+            result << "]}";
+        }
+        result << "]}";
+        if (!o.report.empty())
+            text_file(path_utf8(o.report), result.str());
+        else
+            std::cout << result.str() << '\n';
         return 0;
     }
     if (o.command == "index" || o.command == "locate")

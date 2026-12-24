@@ -4,7 +4,7 @@
 // the colour with the designed surface. The family.json defines select the template variant (same flags as
 // import_unlit_skn.py); the composer injects the design parameters into the template's reflected b0 buffer.
 #define main rut_template_main
-#include "../../../../modules/porting/shader_tool/converter-prototype/skinned-unlit-ps.hlsl"
+#include "../../../../../modules/RePort/porting/shader_tool/converter-prototype/skinned-unlit-ps.hlsl"
 #undef main
 
 RUT_SURFACE

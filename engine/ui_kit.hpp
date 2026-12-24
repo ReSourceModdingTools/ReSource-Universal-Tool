@@ -21,6 +21,7 @@ namespace rsr::ui
 struct Tokens
 {
     ImU32 bg, panel, raised, hover, line, text, dim, faint, accent, accent_soft, on_accent, ok, warn, err, popup;
+    ImU32 tile_top, tile_bottom, tile_edge; // lit backdrop of thumbnails; 0 keeps the plain raised tile
 };
 // Spacing, radii and type sizes. Values are pixels at the 19 px body font and scale with it.
 struct Metrics
@@ -59,6 +60,19 @@ struct MetricsScope
     MetricsScope &operator=(const MetricsScope &) = delete;
     Metrics &values();
 };
+// Colours of 1 module page. tune runs after every token refresh inside the scope; light: the theme is a light one.
+// Nested scopes restore their caller.
+struct TokensScope
+{
+    using Tune = void (*)(Tokens &tokens, bool light);
+    Tune saved;
+    explicit TokensScope(Tune tune);
+    ~TokensScope();
+    TokensScope(const TokensScope &) = delete;
+    TokensScope &operator=(const TokensScope &) = delete;
+};
+// The backdrop pictures and icons stand on: lit where the page's tokens say so, else the raised colour.
+void tile_backdrop(ImDrawList *draw, ImVec2 min, ImVec2 max, float rounding, bool hovered = false);
 // Called once per frame by appearance_begin_frame (cheap: copies a few colours).
 void kit_begin_frame();
 // Exception-safe UI scopes: ImGui::ErrorRecoveryStoreState(&state) at the start of a try block that
@@ -334,8 +348,9 @@ void header_gap();
 // ---------------------------------------------------------------- controls
 // Segmented buttons. labels[i] may be nullptr when icons[i] is set. Returns true on change. width > 0 fills that
 // width: equal segments, or every segment's own width plus an equal share when the text does not fit equal ones.
+// enabled[i] false shows a choice that cannot be picked now.
 bool segmented(const char *id, int *value, const char *const *labels, int count, const Icon *icons = nullptr,
-               const char *const *tips = nullptr, float width = 0);
+               const char *const *tips = nullptr, float width = 0, const bool *enabled = nullptr);
 // Square icon toggle; with chevron_popup a small chevron opens that popup (BeginPopup it after).
 bool icon_toggle(const char *id, Icon icon, bool *on, const char *tooltip = nullptr,
                  const char *chevron_popup = nullptr);
@@ -421,6 +436,7 @@ struct ThumbCard
     Tone tone = Tone::Neutral; // Err draws a red frame
     bool slash = false;        // crosses the icon out ("no grapple")
     int caption_lines = 1;     // caption band the caller reserved in size.y (thumb_caption_height)
+    bool bone = false;         // light plate with an ink caption around a dark picture well (asset pickers)
 };
 // The caption wraps (at spaces, then _ / - . and finally any character) instead of clipping; lines beyond the
 // caller's one-line allowance come out of the tile, the image keeps its aspect. Size a grid with

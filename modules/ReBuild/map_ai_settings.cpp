@@ -1,5 +1,6 @@
 #include "modules/ReBuild/map_ai_settings.hpp"
 #include "foundation/rb_profile.hpp"
+#include "formats/scratch.hpp"
 #include <algorithm>
 #include <fstream>
 #include <iterator>
@@ -503,7 +504,16 @@ void test_map_ai_settings()
     need(refused([&] { requests.collect(npc("npc_a", "0")); }), "a conflicting value was accepted");
 
     // A game with 3 profiles: npc_b inherits through BaseClass, npc_c sets the key itself.
-    const auto game = fs::temp_directory_path() / ("resource-ai-settings-" + sha256_hex(Bytes(stock.begin(), stock.end())));
+    const auto game = new_scratch_folder("resource-ai-settings");
+    struct Remove
+    {
+        const fs::path &path;
+        ~Remove()
+        {
+            std::error_code ec;
+            fs::remove_all(path, ec);
+        }
+    } remove{game};
     const auto folder = game / fs::path(r.search.back()) / fs::path(r.folder);
     fs::create_directories(folder);
     const auto write = [&](const std::string &name, const std::string &text) {
@@ -527,7 +537,5 @@ void test_map_ai_settings()
     AiSettingsRequests unknown;
     unknown.collect(npc("npc_missing", "1"));
     need(refused([&] { build_ai_settings(unknown, {game}); }), "an unknown profile was accepted");
-    for (const auto &name : {std::string("npc_a.txt"), std::string("npc_b.txt"), std::string("npc_c.txt"), r.index})
-        fs::remove(folder / name);
 }
 }

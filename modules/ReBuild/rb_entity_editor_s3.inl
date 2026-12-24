@@ -399,7 +399,17 @@ void scalar(State &s, ObjectId owner, const std::string &key, Type t, std::strin
             mode = ImGuiInputTextFlags_CharsDecimal;
         if (t == Type::Float || t == Type::Float16Id)
             mode = ImGuiInputTextFlags_CharsScientific;
-        ImGui::InputTextWithHint("##scalar", label(t), &value, mode);
+        // A key that names an asset or an entity takes its picker.
+        const auto *entity = find_entity(s, owner);
+        bool picker = false;
+        if (entity && !mode)
+            inspector_pickers::value_field(s, "s3-" + std::to_string(owner), entity->property("classname"), key, value,
+                                           tool_kit::panel_device(), picker);
+        if (!picker)
+        {
+            ImGui::SetNextItemWidth(-1);
+            ImGui::InputTextWithHint("##scalar", label(t), &value, mode);
+        }
     }
     if (flags && (value.empty() || valid(Type::Integer, value)))
     {
@@ -437,7 +447,22 @@ bool connection(State &s, Draft &draft)
         }
         draft.raw = false;
     }
+    // Names come from the map; special targets such as !self are typed.
     text_box("Target", p[0]);
+    ImGui::SetNextItemWidth(-1);
+    if (ImGui::BeginCombo("##target-list", "Entities in this map"))
+    {
+        std::set<std::string> names;
+        for (const auto &entity : s.editor.document().entities)
+            if (auto name = entity.property("targetname"); !name.empty())
+                names.insert(std::move(name));
+        for (const auto &name : names)
+            if (ImGui::Selectable(name.c_str(), name == p[0]))
+                p[0] = name;
+        if (names.empty())
+            ImGui::TextDisabled("No entity has a name yet");
+        ImGui::EndCombo();
+    }
     text_box("Input", p[1]);
     ImGui::SetNextItemWidth(-1);
     if (ImGui::BeginCombo("##input-list", "Target inputs"))
@@ -621,7 +646,13 @@ bool details(State &s, const Entity &e)
             if (!output)
             {
                 ImGui::SameLine(value_x);
-                ImGui::TextUnformatted(shown.c_str());
+                const ImVec2 at = ImGui::GetCursorScreenPos();
+                const float room = std::max(1.f, ImGui::GetContentRegionAvail().x);
+                ui::text_fit(ImGui::GetWindowDrawList(), at, at.x + room, ImGui::GetColorU32(ImGuiCol_Text),
+                             shown.c_str());
+                ImGui::Dummy({room, ImGui::GetTextLineHeight()});
+                if (ImGui::CalcTextSize(shown.c_str()).x > room)
+                    inspector_tip(shown.c_str());
             }
             ImGui::PopID();
         }

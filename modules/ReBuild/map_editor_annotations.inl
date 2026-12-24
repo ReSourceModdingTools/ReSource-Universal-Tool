@@ -18,7 +18,7 @@ AnnotationUi annotation_ui;
 
 std::string annotation_tool_usage(State &)
 {
-    return "Click a surface to pin a note. Drag across surfaces to mark an area. Click a marker to select it.";
+    return "Click a surface to pin a note. Drag across surfaces to mark an area. Click a marker to select it; Delete removes it.";
 }
 const Annotation *annotation_find(const State &s, std::uint64_t id)
 {
@@ -70,6 +70,59 @@ template <class Change> bool annotation_change(State &s, std::uint64_t id, const
         }
     return false;
 }
+template <class Match> bool annotation_delete(State &s, const char *done, Match &&match)
+{
+    auto notes = s.editor.document().annotations;
+    if (!std::erase_if(notes, match))
+        return false;
+    if (!annotation_commit(s, std::move(notes), done))
+        return false;
+    RSR_TUT_EVENT("rebuild.editor.deleted");
+    return true;
+}
+bool delete_selection_available(const State &s)
+{
+    return !s.editor.selection().empty() || annotation_find(s, annotation_ui.selected);
+}
+// Delete acts on the selected objects, or on the selected note when no object is selected.
+void delete_selection(State &s)
+{
+    const auto id = annotation_ui.selected;
+    if (s.editor.selection().empty() && id)
+    {
+        annotation_delete(s, "Note deleted. Undo brings it back.", [&](const Annotation &n) { return n.id == id; });
+        return;
+    }
+    s.editor.erase_selection();
+    changed(s);
+    RSR_TUT_EVENT("rebuild.editor.deleted");
+}
+void annotation_select(State &s, std::uint64_t id, bool edit_text);
+// A right-click on a marker opens the note's own menu instead of the scene menu.
+bool annotation_context_open(State &s)
+{
+    if (!annotation_ui.hovered)
+        return false;
+    annotation_select(s, annotation_ui.hovered, false);
+    ImGui::OpenPopup("##note-context");
+    return true;
+}
+void annotation_context_menu(State &s)
+{
+    if (!ImGui::BeginPopup("##note-context"))
+        return;
+    if (const auto *note = annotation_find(s, annotation_ui.selected))
+    {
+        if (ImGui::MenuItem("Edit note"))
+        {
+            annotation_ui.focus_text = note->id;
+            focus_prop_tab(s, PropTab::Notes);
+        }
+        if (ImGui::MenuItem("Delete note", shortcut_label("edit.delete").c_str()))
+            delete_selection(s);
+    }
+    ImGui::EndPopup();
+}
 void annotation_frame(State &s, const Annotation &note)
 {
     const auto p = annotation_ui.locator.position(note);
@@ -83,9 +136,15 @@ void annotation_attach(Annotation &note, const Vec3 &at, ObjectId target, const 
     note.position = at;
     note.detached = false;
 }
-void annotation_select(std::uint64_t id, bool edit_text)
+// Picking a note replaces the object selection, so Delete always has one unambiguous target.
+void annotation_select(State &s, std::uint64_t id, bool edit_text)
 {
     auto &ui = annotation_ui;
+    if (!s.editor.selection().empty())
+    {
+        s.editor.clear_selection();
+        selection_changed(s);
+    }
     ui.selected = id;
     if (edit_text)
         ui.focus_text = id;
@@ -107,7 +166,7 @@ void annotation_pin(State &s, Vec3 low, Vec3 high, ObjectId target)
                           note.target ? "Note pinned to the object. Type the comment in the Notes panel."
                                       : "Note pinned. Type the comment in the Notes panel."))
     {
-        annotation_select(note.id, true);
+        annotation_select(s, note.id, true);
         focus_prop_tab(s, PropTab::Notes);
     }
 }
@@ -177,7 +236,7 @@ void annotation_input(State &s, bool &hovered, ImVec2 origin, ImVec2 size)
     {
         if (ui.hovered)
         {
-            annotation_select(ui.hovered, false);
+            annotation_select(s, ui.hovered, false);
             focus_prop_tab(s, PropTab::Notes);
         }
         else if (ObjectId id{}; surface(ui.start, id))
@@ -454,10 +513,7 @@ void annotation_editor(State &s, const Annotation &note)
     ImGui::SameLine();
     if (ui::secondary_button("Delete note", ui::Icon::Trash))
     {
-        auto notes = doc.annotations;
-        std::erase_if(notes, [&](const Annotation &n) { return n.id == id; });
-        if (annotation_commit(s, std::move(notes), "Note deleted. Undo brings it back."))
-            ui.selected = 0;
+        annotation_delete(s, "Note deleted. Undo brings it back.", [&](const Annotation &n) { return n.id == id; });
         ImGui::PopID();
         return;
     }
@@ -487,6 +543,16 @@ void annotation_panel(State &s)
     ui::segmented("##note-filter", &ui.filter, filters, 3, nullptr, filter_tips);
     ImGui::Checkbox("Pin onto objects", &ui.attach);
     inspector_tip("On: a note clicked onto an object follows it when it moves. Off: notes stay at the clicked point.");
+    if (ui::secondary_button("Delete shown notes", ui::Icon::Trash, {0, 0},
+                             std::any_of(doc.annotations.begin(), doc.annotations.end(), annotation_shown)) &&
+        annotation_delete(s, "Shown notes deleted. Undo brings them back.", annotation_shown))
+        return;
+    inspector_tip("Delete every note listed below (search and filter apply). Undo restores them.");
+    if (const auto *note = annotation_find(s, ui.selected))
+    {
+        annotation_editor(s, *note);
+        ImGui::Separator();
+    }
     const auto &t = ui::tok();
     int listed = 0;
     for (const auto &n : doc.annotations)
@@ -505,7 +571,7 @@ void annotation_panel(State &s)
         ImGui::SetCursorScreenPos({x + dot, ImGui::GetCursorScreenPos().y});
         if (ImGui::Selectable(title.c_str(), n.id == ui.selected))
         {
-            annotation_select(n.id, false);
+            annotation_select(s, n.id, false);
             annotation_frame(s, n);
         }
         ImGui::PopStyleColor();
@@ -533,10 +599,5 @@ void annotation_panel(State &s)
         ImGui::TextDisabled("%s", doc.annotations.empty()
                                       ? "No notes yet. Use the Annotate tool and click anywhere in the map."
                                       : "No notes match the search or filter.");
-    if (const auto *note = annotation_find(s, ui.selected))
-    {
-        ImGui::Spacing();
-        annotation_editor(s, *note);
-    }
 }
 #include "map_editor_tutorial_create.inl"

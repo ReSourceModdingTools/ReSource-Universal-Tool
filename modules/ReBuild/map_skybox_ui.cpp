@@ -1,6 +1,7 @@
 // Original width-fitting sky-camera authoring and explicit editor-preview panel.
 #include "modules/ReBuild/map_skybox_ui.hpp"
 #include "imgui.h"
+#include "modules/ReBuild/map_number_fields.hpp"
 #include "misc/cpp/imgui_stdlib.h"
 #include <string>
 namespace rsr::map

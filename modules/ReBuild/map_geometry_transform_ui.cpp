@@ -2,6 +2,7 @@
 #include "modules/ReBuild/map_geometry_transform_ui.hpp"
 #include "modules/ReBuild/map_move_targets.hpp"
 #include "imgui.h"
+#include "modules/ReBuild/map_number_fields.hpp"
 #include <algorithm>
 #include <exception>
 #include <numeric>

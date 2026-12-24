@@ -134,6 +134,24 @@ void own_scratch(const fs::path &created) noexcept
     {
     }
 }
+fs::path new_scratch_folder(std::string_view name)
+{
+    const auto base = fs::temp_directory_path() / path_utf8(std::string(name) + "-" + std::to_string(GetCurrentProcessId()));
+    // Creating the folder is what claims it: one that is already there belongs to another run.
+    for (U serial = 0;; ++serial)
+    {
+        auto folder = base;
+        folder += "-" + std::to_string(serial);
+        std::error_code ec;
+        if (fs::create_directory(folder, ec))
+        {
+            own_scratch(folder);
+            return folder;
+        }
+        if (ec)
+            throw Error("Cannot create the scratch folder " + path_text(folder) + ": " + ec.message());
+    }
+}
 void sweep_scratch() noexcept
 {
     try
@@ -185,5 +203,13 @@ void test_scratch()
     need(fs::exists(replaced / "inner" / "file"), "a folder RUT did not create was removed");
     need(fs::exists(other / "inner" / "file"), "a folder that was not recorded was removed");
     need(std::distance(fs::directory_iterator(journal), fs::directory_iterator{}) == 1, "finished records were kept");
+
+    const auto first = new_scratch_folder("rut-scratch-test-folder");
+    const Remove remove_first{first};
+    std::ofstream(first / "file") << "first";
+    const auto second = new_scratch_folder("rut-scratch-test-folder");
+    const Remove remove_second{second};
+    need(first != second && fs::is_empty(second), "2 scratch folders of 1 name are shared");
+    need(fs::exists(first / "file"), "a new scratch folder replaced the files of another");
 }
 }

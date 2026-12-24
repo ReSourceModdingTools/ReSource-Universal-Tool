@@ -47,7 +47,8 @@ void io_ports(const S3EntityClass &cls, bool output, std::string &value)
 {
     ImGui::PushID(output ? "output" : "input");
     const auto title = std::string(output ? "Outputs of " : "Inputs of ") + cls.classname.data();
-    if (ImGui::BeginCombo("##ports", title.c_str()))
+    ImGui::SetNextItemWidth(-1);
+    if (ImGui::BeginCombo("##ports", value.empty() ? title.c_str() : value.c_str()))
     {
         int count = 0;
         for (const auto &field : cls.fields)

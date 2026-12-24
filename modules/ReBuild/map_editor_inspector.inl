@@ -1,5 +1,6 @@
 // Inspector, go to entity, orthographic view and the legacy left column (WP7 owns). Moved verbatim from map_editor.cpp
 // (WP0); included at the original spot inside its namespace.
+#include "map_editor_inspector_pickers.inl"
 void goto_entity_panel(State &s)
 {
     ImGui::SetNextItemWidth(-1);
@@ -142,8 +143,7 @@ void selection_material_section(State &s)
                             f.face.face_index);
                 std::string value = f.material;
                 bool edited = tool_kit::material_picker("picked-face", "Face material", value, tool_kit::MaterialRole::World);
-                ImGui::SetNextItemWidth(-1);
-                edited |= ImGui::InputText("##picked-face-material", &value, ImGuiInputTextFlags_EnterReturnsTrue);
+                edited |= inspector_pickers::path_line("picked-face", value, "No material");
                 if (edited)
                 {
                     std::string error;
@@ -163,9 +163,7 @@ void selection_material_section(State &s)
     std::string common = mixed ? std::string{} : sel.unique.front().first;
     bool assign = tool_kit::material_picker("selection", mixed ? "Mixed materials" : "Selection material", common,
                                             tool_kit::MaterialRole::World);
-    ImGui::SetNextItemWidth(-1);
-    assign |= ImGui::InputTextWithHint("##selection-material", mixed ? "(mixed) type a material, Enter applies to all" : "",
-                                       &common, ImGuiInputTextFlags_EnterReturnsTrue);
+    assign |= inspector_pickers::path_line("selection", common, mixed ? "Mixed materials" : "No material");
     if (assign && s.editor.assign_material(common))
     {
         material_edit_committed(s, revision);
@@ -200,6 +198,34 @@ void selection_material_section(State &s)
     }
     if (ImGui::TreeNode("faces", "Faces (%zu)", sel.faces.size()))
     {
+        // The face whose material is being picked; its picker sits above the table so rows keep 1 height.
+        static FaceRef choosing;
+        const SelectionFaceMaterial *chosen = nullptr;
+        auto assign_face = [&](const FaceRef &face, const std::string &value) {
+            std::string error;
+            if (s.editor.assign_face_material(face, value, revision, error))
+            {
+                material_edit_committed(s, revision);
+                s.status = "Material applied to one face.";
+            }
+            else if (!error.empty())
+                s.status = error;
+        };
+        for (const auto &f : sel.faces)
+            if (f.face.brush_id == choosing.brush_id && f.face.face_index == choosing.face_index)
+                chosen = &f;
+        if (chosen)
+        {
+            const auto face = chosen->face;
+            std::string value = chosen->material;
+            ImGui::Text("Brush #%llu, face %zu", static_cast<unsigned long long>(face.brush_id), face.face_index);
+            const auto owner = "face-" + std::to_string(face.brush_id) + "-" + std::to_string(face.face_index);
+            if (tool_kit::material_picker(owner.c_str(), "Face material", value, tool_kit::MaterialRole::World) ||
+                inspector_pickers::path_line(owner, value, "No material"))
+                assign_face(face, value);
+        }
+        else
+            ImGui::TextDisabled("Click a face to change its material");
         if (ImGui::BeginTable("selection-face-materials", 3,
                               ImGuiTableFlags_Resizable | ImGuiTableFlags_BordersInnerV | ImGuiTableFlags_RowBg))
         {
@@ -220,19 +246,11 @@ void selection_material_section(State &s)
                     ImGui::Text("%zu", f.face.face_index);
                     ImGui::TableSetColumnIndex(2);
                     ImGui::PushID(row);
-                    std::string value = f.material;
-                    ImGui::SetNextItemWidth(-1);
-                    if (ImGui::InputText("##face-material", &value, ImGuiInputTextFlags_EnterReturnsTrue))
-                    {
-                        std::string error;
-                        if (s.editor.assign_face_material(f.face, value, revision, error))
-                        {
-                            material_edit_committed(s, revision);
-                            s.status = "Material applied to one face.";
-                        }
-                        else if (!error.empty())
-                            s.status = error;
-                    }
+                    const bool on = f.face.brush_id == choosing.brush_id && f.face.face_index == choosing.face_index;
+                    if (ImGui::Selectable((f.material + "##face-material").c_str(), on,
+                                          ImGuiSelectableFlags_SpanAllColumns))
+                        choosing = on ? FaceRef{} : f.face;
+                    tool_kit::tip(f.material.c_str());
                     ImGui::PopID();
                 }
             ImGui::EndTable();
@@ -297,10 +315,10 @@ void inspector(State &s, bool materials /* = true */)
         ImGui::SetNextItemWidth(-1);
         ImGui::InputDouble("##clip-distance", &s.brush_clip.distance);
         inspector_tip("Plane distance: dot(normal, position)");
-        inspector_label("Cap material");
-        ImGui::SetNextItemWidth(-1);
-        ImGui::InputText("##clip-cap-material", &s.brush_clip.cap_material);
+        ImGui::TextUnformatted("Cap material");
         inspector_tip("Material of the new faces the cut creates");
+        tool_kit::material_picker("clip-cap", "Cap material", s.brush_clip.cap_material, tool_kit::MaterialRole::World);
+        inspector_pickers::path_line("clip-cap", s.brush_clip.cap_material, "Type a material");
         ImGui::Checkbox("Keep negative side", &s.brush_clip.keep_negative);
         ImGui::BeginDisabled(s.terrain_stroke || s.live_paint_transaction || s.authoring_drag || s.drag_axis >= 0);
         if (ImGui::Button("Clip selected brushes", {-1, 0}))
@@ -455,8 +473,10 @@ void orthographic(State &s)
     }
     if (hovered && ImGui::IsMouseDragging(ImGuiMouseButton_Middle, 0))
     {
-        s.ortho_center.x -= io.MouseDelta.x / s.ortho_scale;
-        s.ortho_center.y += io.MouseDelta.y / s.ortho_scale;
+        // The cursor stays where the drag began, as in free roam.
+        const ImVec2 pan = ::rsr::free_roam_look_delta();
+        s.ortho_center.x -= pan.x / s.ortho_scale;
+        s.ortho_center.y += pan.y / s.ortho_scale;
     }
     auto *draw = ImGui::GetWindowDrawList();
     draw->PushClipRect(origin, {origin.x + size.x, origin.y + size.y}, true);

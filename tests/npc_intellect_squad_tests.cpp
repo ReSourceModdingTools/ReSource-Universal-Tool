@@ -7,6 +7,7 @@
 #include "../plugins/npc_intellect/squad/assign_core.hpp"
 #include "../plugins/npc_intellect/squad/coordinator_core.hpp"
 #include "../plugins/npc_intellect/squad/cover_fire_core.hpp"
+#include "../plugins/npc_intellect/squad/deploy_core.hpp"
 #include "../plugins/npc_intellect/squad/engine_squads_core.hpp"
 #include "../plugins/npc_intellect/squad/group_core.hpp"
 #include "../plugins/npc_intellect/squad/morale_core.hpp"
@@ -21,6 +22,7 @@
 #include <cstdint>
 #include <cstdio>
 #include <map>
+#include <set>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -1533,7 +1535,87 @@ void script_tests()
     check(described, "the events are described");
 }
 
+// Who sends out a drone or a tick, and when, with the shipped rows.
+void deploy_tests()
+{
+    SquadSettings settings;
+    SquadGlueSettings glue;
+    Problems problems;
+    const std::string text = shipped_text();
+    read_squad_settings(text, settings, problems);
+    read_squad_glue(text, settings, glue, problems);
+    std::set<std::string> rows;
+    for (const DeployRow& row : glue.deploys)
+        rows.insert(row.name);
+    check(rows.count("drone") && rows.count("tick"), "deploy: the shipped data lists drones and ticks");
+
+    constexpr SquadId squad = 5;
+    const DeployCore::Tuning tuning = [&](std::string_view key) { return settings.tactics.aggression.at(0, key, 0); };
+    const double delay = settings.tactics.aggression.at(0, "first_deploy_delay_s", 0);
+    std::vector<DeployMan> men;
+    for (Handle who = 1; who <= 3; ++who)
+    {
+        DeployMan man;
+        man.who = who;
+        man.free = who != 1;
+        man.seen = who == 2;
+        man.cover = who == 2 ? 1 : 0.5;
+        man.distance = 900;
+        men.push_back(man);
+    }
+    Handle who = kNoHandle;
+    DeployCore core;
+    core.configure(glue.deploys);
+    check(!core.next(squad, men, tuning, 0, 1, 10, who), "deploy: nobody does it without a fight");
+    core.fight(squad, true, 10);
+    check(delay > 0 && !core.next(squad, men, tuning, delay, 1, 10 + delay / 2, who),
+          "deploy: nor in its first seconds");
+    double now = 10 + delay;
+    const DeployRow* row = core.next(squad, men, tuning, delay, 1, now, who);
+    check(row && who == 3, "deploy: the man nobody shoots at does it, never 1 whose hands are busy");
+    check(!core.next(squad, men, tuning, delay, 0, now, who), "deploy: a difficulty can turn it off");
+
+    // A refusal is no deployment: another man tries at once, the same man later.
+    core.done(squad, *row, who, false, kNoHandle, now);
+    row = core.next(squad, men, tuning, delay, 1, now, who);
+    check(row && who != kNoHandle && (row->name != glue.deploys.front().name || who == 2),
+          "deploy: after a refusal it is not the same man again");
+
+    // Over a long fight both kinds come, and never more drones at once than the row allows.
+    DeployCore longer;
+    longer.configure(glue.deploys);
+    longer.fight(squad, true, 0);
+    std::map<std::string, int> sent;
+    std::set<Handle> flying;
+    Handle next_machine = 100;
+    bool within = true;
+    for (now = 0; now < 600; now += 0.25)
+    {
+        if (static_cast<int>(now * 4) % 480 == 479)
+            flying.clear();
+        longer.settle([&](Handle one) { return flying.count(one) != 0; }, [](SquadId) { return true; });
+        row = longer.next(squad, men, tuning, delay, 1, now, who);
+        if (!row)
+            continue;
+        ++sent[row->name];
+        const Handle made = row->thrown ? kNoHandle : next_machine++;
+        if (made != kNoHandle)
+            flying.insert(made);
+        longer.done(squad, *row, who, true, made, now);
+        within = within && (row->live <= 0 || longer.live(squad, row->name) <= row->live);
+    }
+    check(sent["drone"] >= 3 && sent["tick"] >= 3 && within, "deploy: both kinds are sent out, within their limits");
+    check(sent["tick"] <= 1 + 600 * tuning("tick_rate") / 60, "deploy: no more often than the profile says");
+
+    for (DeployMan& man : men)
+        man.distance = 10;
+    core.fight(squad, false, now);
+    core.fight(squad, true, now);
+    check(!core.next(squad, men, tuning, 0, 1, now + 100, who), "deploy: not with the enemy in arm's reach");
+}
+
 const npci_tests::Suite suite("squad", [] {
+    deploy_tests();
     settings_tests();
     morale_tests();
     group_tests();

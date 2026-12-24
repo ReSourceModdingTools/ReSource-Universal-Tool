@@ -260,6 +260,8 @@ class WorldService final : public WorldApi
     spatial::Throw throw_arc(const ThrowWish& wish) override;
     const spatial::Projectile* projectile(const std::string& id) const override;
     std::string thrown_by(Handle npc) const override;
+    std::string grenade_of(Handle npc) const override;
+    std::string grenade_at(const std::string& danger) const override;
     spatial::Prediction predict(const Vec3& position, const Vec3& velocity, const std::string& projectile,
                                 float fuse_left, Handle ignore) override;
     void set_danger(const spatial::Zone& zone) override;
@@ -454,6 +456,7 @@ class WorldService final : public WorldApi
         Vec3 from, velocity;
         double time = 0;
         bool flies = false;
+        std::string grenade;
     };
     struct Heard
     {

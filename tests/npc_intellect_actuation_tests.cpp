@@ -83,6 +83,7 @@ struct FakeHands final : EngineHands
     int reselects = 0;
     int restored = 0;
     int throws = 0;
+    Handle thrown_weapon = kNoHandle;
     bool last_urgent = false;
     double next_think = 0;
     std::string shown; // clip of the pose
@@ -242,8 +243,9 @@ struct FakeHands final : EngineHands
         out = corner_input;
         return on_route;
     }
-    bool aim_throw(Handle, const Vec3*, std::string& error) override
+    bool aim_throw(Handle, const Vec3*, Handle weapon, std::string& error) override
     {
+        thrown_weapon = weapon;
         if (!has_grenade)
         {
             error = "he has no grenade";
@@ -1370,6 +1372,10 @@ void perception_tests()
               "no grenade beside a friend");
         scene.hands.arc.found = true;
         check(scene.core.throw_grenade(kSoldier, &at) && scene.hands.throws == 1, "a safe throw is made");
+        scene.hands.arc.found = false;
+        check(scene.hands.thrown_weapon == kNoHandle && scene.core.throw_grenade(kSoldier, &at, 77) &&
+                  scene.hands.throws == 2 && scene.hands.thrown_weapon == 77,
+              "a throw with another weapon does not ask about the flight of his own grenade");
     }
     {
         Scene slow, quick;

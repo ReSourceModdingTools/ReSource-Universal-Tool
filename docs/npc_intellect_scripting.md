@@ -430,7 +430,15 @@ game as the source, the values are chosen and not tuned in the game.
 | `comms.json` | `/legibility/aware_shortens` | how much a player's awareness shortens the pause after a signal |
 | `comms.json` | `answers` of a type | the kinds it is a reply to: it waits until they are heard, then its `expires` begins |
 | `comms.json` | `cuts`, `cuts_who`, `cut_seconds` of a tap | when, whose and how long a radio is cut |
+| `comms.json` | `talks_over` of a type, `/timing/begin_gap` | who may speak while a mate speaks, and how soon after him |
+| `comms.json` | `/scene`, `/facts`, `/opponent_facts` | which newcomers a squad notices, and what is true of everybody |
+| `comms.json` | `/world/roof`, `/world/people` | what counts as a building and as a person |
 | `script-bridge.json` | `/tasks/backup.reinforcements`, `/tasks/backup.mechanized` | how help is dropped |
+| `script-bridge.json` | `/tasks/deploy.drone`, `/tasks/deploy.tick` | animations of a drone, weapon and slot of a tick |
+| `npc-tactics.json` | `/glue/deploys` | the machines soldiers send out: `task`, `rate`, `thrown`, `live`, `near`, `far`, |
+| | | `again_s` |
+| `npc-tactics.json` | `drone_rate`, `tick_rate`, `first_deploy_delay_s` of an aggression | how many in a minute and how soon |
+| `npc-tactics.json` | `deploy_scale` of a difficulty | changes all those rates, 0 turns them off |
 | `knowledge.json` | `/search` | `reach_time`, `look_interval`, `look_angle`, `look_chance`, `reveal_step` |
 | `knowledge.json` | `/prediction`, `/tactics`, `/relevance`, `/dangers` | what is learned of players and what matters |
 | `knowledge.json` | `/challenge`, `/persistence` | fair pressure and memory between levels, both off |
@@ -443,6 +451,8 @@ game as the source, the values are chosen and not tuned in the game.
 | `team.json` | `entries` of a backup type | which ways in of `world.json` it uses |
 | `member.json` | `/think_spread`, `/open_react_share`, `/relocate_spread` | timing of decisions and moves |
 | `member.json` | `/danger_says`, `/ready` | what is called out for a danger, and the answers kept ready |
+| `member.json` | `/move_says`, `/burst_says` | what he calls out when he moves or shoots |
+| `member.json` | `/game/condition_says`, `/game/schedule_says` | what he calls out when the game's part of him does it |
 | `member.json` | `/game` | `hold_steps`, `watch_s`, `suppress_radius`, `lane_half_width`, `reload_wait_s`, |
 | | | `reload_schedule` |
 | `actuation.json` | `/turn_schedule`, `/turn_degrees`, `/turn_retry_s` | turning to the place he watches |

@@ -33,6 +33,7 @@ struct CommType
     bool net = true;              // goes over the squad's net, so a tap can pass it on
     bool obeyed = false;          // somebody acts on it. It then arrives even when nothing can be said
     bool cuts_in = false;         // does not wait for the net: a warning
+    bool talks_over = false;      // may begin while a mate speaks, and holds nobody back but its speaker
     std::string gesture;          // empty: none
     std::vector<std::string> instead; // kinds of lines that say less, the closest first
     std::vector<LineClaim> needs; // facts without which it is not said
@@ -76,6 +77,7 @@ struct BusSettings
     double silent_seconds = 0; // how long a message takes that makes no sound
     double gesture_seconds = 0;
     NumberPair gap;            // silence on a net between 2 messages
+    NumberPair begin_gap; // seconds between the beginnings of 2 voices of a squad, also when they overlap
     NumberPair answer_gap;
     std::map<std::string, CommType, std::less<>> types;
     std::vector<ListenRow> listens;
@@ -190,6 +192,10 @@ class Bus
     };
 
     static std::uint64_t net_of(const Message& message);
+    // Why it is passed on without a word, nullptr when it is to be said. Silence needs no turn on the net.
+    const char* silent_because(const CommType& row, const Event& what, double now) const;
+    // Whether its speaker and the voices around him leave room for it.
+    bool has_turn(const Message& message, double now) const;
     std::vector<std::string> line_kinds(const Event& what, const CommType& row) const;
     bool said_recently(const CommType& row, const Event& what, std::string_view kind, double now) const;
     bool line_recent(const Take& take, std::uint64_t key, double seconds, double now) const;
@@ -212,6 +218,7 @@ class Bus
     std::unordered_map<Handle, double> busy_;
     std::map<Handle, double> sounds_; // who can be heard now, and until when
     std::unordered_map<std::uint64_t, double> nets_; // when a net is free again
+    std::unordered_map<std::uint64_t, double> begins_; // when the next voice of a squad may begin
     // Last time by topic: of a soldier, of a squad, of anybody (key 0).
     std::map<std::pair<std::string, std::uint64_t>, double> said_;
     std::map<std::pair<std::string, std::uint64_t>, double> lines_; // the same by the words of a line

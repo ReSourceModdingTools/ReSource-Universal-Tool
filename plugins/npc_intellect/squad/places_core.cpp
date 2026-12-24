@@ -47,6 +47,14 @@ constexpr NumberKey<P> kPlace[] = {
     {"caution", &P::caution, 0, 2},
 };
 
+using D = DeployRow;
+constexpr NumberKey<D> kDeploy[] = {
+    {"live", &D::live, 0, kAnyNumber},
+    {"near", &D::closest, 0, kAnyNumber},
+    {"far", &D::farthest, 0, kAnyNumber},
+    {"again_s", &D::again, 0, kAnyNumber},
+};
+
 // The questions the glue can put to the world, and what a body can do besides its plan.
 constexpr std::string_view kFinders[] = {"cover",  "flank", "contact", "rally",        "height", "chokepoint",
                                          "cut_off", "shield", "leader",  "search",       "search_cover", "cause",
@@ -96,6 +104,26 @@ void read_verbs(const Json& object, G& out, Problems& problems)
             problems.push_back(where + ": does is missing or not known");
         report_unknown_keys(entry.value, {"kind", "does"}, where, problems);
         out.verbs.insert_or_assign(name, std::move(row));
+    }
+}
+
+void read_deploys(const Json& object, const SquadSettings& squad, G& out, Problems& problems)
+{
+    for (const auto& entry : json_members(object))
+    {
+        DeployRow row;
+        row.name.assign(entry.name.GetString(), entry.name.GetStringLength());
+        const std::string where = "deploy " + row.name;
+        read_numbers(entry.value, row, kDeploy, where, problems, {"task", "rate", "thrown"});
+        if (!text(entry.value, "task", row.task) || row.task.empty())
+            problems.push_back(where + ": task is missing");
+        if (!text(entry.value, "rate", row.rate) || !squad.tactics.aggression.has(row.rate))
+            problems.push_back(where + ": rate is missing or no value of the aggression profiles");
+        if (!flag(entry.value, "thrown", row.thrown))
+            problems.push_back(where + ": thrown is missing");
+        if (row.farthest > 0 && row.farthest < row.closest)
+            problems.push_back(where + ": far is below near");
+        out.deploys.push_back(std::move(row));
     }
 }
 
@@ -180,7 +208,7 @@ bool read_squad_glue(std::string_view input, const SquadSettings& squad, SquadGl
     if (const Json* const object = object_of(root, "glue", "tactics", problems))
     {
         read_numbers(*object, made, kNumbers, "glue", problems,
-                     {"near_miss_stimulus", "places", "verbs", "stages", "traits_keys", "aggression_keys",
+                     {"near_miss_stimulus", "places", "verbs", "stages", "deploys", "traits_keys", "aggression_keys",
                       "difficulty_keys", "patrol_keys"});
         if (!text(*object, "near_miss_stimulus", made.near_miss_stimulus))
             problems.push_back("glue: near_miss_stimulus is missing");
@@ -190,6 +218,8 @@ bool read_squad_glue(std::string_view input, const SquadSettings& squad, SquadGl
             read_verbs(*rows, made, problems);
         if (const Json* const rows = object_of(*object, "stages", "glue", problems))
             read_stages(*rows, squad, made, problems);
+        if (const Json* const rows = object_of(*object, "deploys", "glue", problems))
+            read_deploys(*rows, squad, made, problems);
         read_keys(*object, "traits_keys", made.traits_keys, problems);
         read_keys(*object, "aggression_keys", made.aggression_keys, problems);
         read_keys(*object, "difficulty_keys", made.difficulty_keys, problems);

@@ -9,6 +9,7 @@
 #include <vector>
 
 #include "coordinator_core.hpp"
+#include "deploy_core.hpp"
 
 namespace npci
 {
@@ -73,6 +74,7 @@ struct SquadGlueSettings
     std::map<std::string, PlaceRow, std::less<>> places;
     std::map<std::string, VerbRow, std::less<>> verbs;
     std::map<std::string, StageRow, std::less<>> stages;
+    std::vector<DeployRow> deploys;
     std::vector<std::string> traits_keys, aggression_keys, difficulty_keys, patrol_keys; // on the NPC, the first counts
 
     std::map<std::string, std::string, std::less<>> kinds() const;

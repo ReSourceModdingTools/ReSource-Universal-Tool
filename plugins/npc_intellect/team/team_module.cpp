@@ -11,6 +11,7 @@
 #include <utility>
 #include <vector>
 
+#include "../core/engine_class.hpp"
 #include "../core/module.hpp"
 #include "../knowledge/knowledge_api.hpp"
 #include "../plugin.hpp"
@@ -30,9 +31,8 @@ constexpr const char* kFile = "team.json";
 struct Layout
 {
     std::uint32_t handle = 0, origin = 0, team = 0, health = 0, max_health = 0, shield = 0, max_shield = 0;
-    std::uint32_t settings_index = 0, row_table = 0, row_size = 0, row_class = 0, class_names = 0;
-    std::int64_t invalid = 0, class_count = 0;
-    bool has_most = false, has_shield = false, has_class = false;
+    std::int64_t invalid = 0;
+    bool has_most = false, has_shield = false;
 };
 
 Host* g_host = nullptr;
@@ -93,11 +93,7 @@ class TeamModule final : public Module, public TeamWorld
             plugin::warn("team: bindings lack a part of the players, so the pace does not follow how they do");
         if (!l.has_shield)
             plugin::warn("team: bindings lack the shield of a player, so only health counts for the pace");
-        l.has_class = field("npc.settings_index", 4, l.settings_index) && build.global("ai_settings", l.row_table) &&
-                      build.size("ai_settings", l.row_size) && field("ai_settings.class", 4, l.row_class) &&
-                      build.global("ai_class_names", l.class_names) &&
-                      build.value("ai_class.count", l.class_count);
-        if (!l.has_class)
+        if (!classes_.load(build))
             plugin::warn("team: bindings lack the AI class, so nobody says what kind of machine was turned");
 
         g_host = &host;
@@ -223,21 +219,7 @@ class TeamModule final : public Module, public TeamWorld
 
     std::string threat_class(Handle who) override
     {
-        const Layout& l = g_layout;
-        const void* const npc = l.has_class && who != kNoHandle ? g_host->npc(who) : nullptr;
-        if (!npc)
-            return {};
-        const std::uintptr_t base = g_host->image().base;
-        const auto* const rows = read<const unsigned char*>(reinterpret_cast<const void*>(base + l.row_table), 0);
-        const std::int32_t row = read<std::int32_t>(npc, l.settings_index);
-        if (!rows || row < 0)
-            return {};
-        const std::int32_t kind = read<std::int32_t>(rows + static_cast<std::size_t>(row) * l.row_size, l.row_class);
-        if (kind < 0 || kind >= l.class_count)
-            return {};
-        const char* const name = read<const char*>(reinterpret_cast<const void*>(base + l.class_names),
-                                                   static_cast<std::size_t>(kind) * sizeof(const char*));
-        return name ? std::string(name) : std::string();
+        return classes_.of(*g_host, who);
     }
 
     std::vector<Handle> engaged(SquadId squad) override
@@ -386,6 +368,7 @@ class TeamModule final : public Module, public TeamWorld
     }
 
     std::unique_ptr<TeamCore> core_;
+    EngineClasses classes_;
     PlayerList players_;
     bool configured_ = false;
     double next_look_ = 0;

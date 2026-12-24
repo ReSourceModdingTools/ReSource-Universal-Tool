@@ -109,17 +109,18 @@ bool read_ready(const rapidjson::Document& document, std::vector<ReadyClass>& ou
     return good;
 }
 
-bool read_danger_says(const rapidjson::Document& document, PlannerSettings& out, Problems& problems)
+// What is called out, by the name of what it is about.
+bool read_says(const rapidjson::Document& document, const char* name, Callouts& out, Problems& problems)
 {
-    const auto table = document.FindMember("danger_says");
+    const auto table = document.FindMember(name);
     if (table == document.MemberEnd() || !table->value.IsObject())
     {
-        problems.push_back("member: \"danger_says\" is not a table");
+        problems.push_back(std::string("member: \"") + name + "\" is not a table");
         return false;
     }
     for (auto row = table->value.MemberBegin(); row != table->value.MemberEnd(); ++row)
         if (row->value.IsString())
-            out.danger_says[row->name.GetString()] = row->value.GetString();
+            out[row->name.GetString()] = row->value.GetString();
     return true;
 }
 } // namespace
@@ -175,9 +176,13 @@ bool read_planner_settings(std::string_view text_in, PlannerSettings& out, Probl
                               {"open_react_share", &read.open_react_share, NumberRule::share},
                               {"relocate_spread", &read.relocate_spread, NumberRule::share},
                               {"repeat_event_s", &read.repeat_event_s}},
-                             {"format", "about", "game", "ready", "danger_says", "comments"}, "member", problems);
+                             {"format", "about", "game", "ready", "danger_says", "burst_says", "move_says",
+                              "comments"},
+                             "member", problems);
     good = read_ready(document, read.ready, problems) && good;
-    good = read_danger_says(document, read, problems) && good;
+    good = read_says(document, "danger_says", read.danger_says, problems) && good;
+    good = read_says(document, "burst_says", read.burst_says, problems) && good;
+    good = read_says(document, "move_says", read.move_says, problems) && good;
     if (good && (read.reaction_min_s > read.reaction_max_s || read.order_min_s > read.order_max_s))
     {
         problems.push_back("member: a shortest reaction is above its longest");
@@ -304,7 +309,7 @@ bool MemberPlanner::use_ready(std::string_view event, std::string kind, Preceden
     if (by == Precedence::initiative && !way_refused(spot, false, facts, settings).empty())
         return false;
     forced_ = false;
-    start(spot, std::move(kind), by, true, facts, out);
+    start(spot, std::move(kind), by, true, facts, settings, out);
     return true;
 }
 
@@ -343,7 +348,8 @@ void MemberPlanner::drop_plan()
 }
 
 void MemberPlanner::tell(std::string kind, const MemberFacts& facts, const PlannerSettings& settings,
-                         MemberAction& out, const Vec3* where, std::string reason, Handle subject)
+                         MemberAction& out, const Vec3* where, std::string reason, Handle subject,
+                         std::string grenade)
 {
     const auto before = told_.find(kind);
     if (before != told_.end() && facts.now - before->second < settings.repeat_event_s)
@@ -354,7 +360,17 @@ void MemberPlanner::tell(std::string kind, const MemberFacts& facts, const Plann
     news.reason = std::move(reason);
     news.position = where ? *where : facts.position;
     news.subject = subject;
+    news.grenade = std::move(grenade);
     out.news.push_back(std::move(news));
+}
+
+const std::string* MemberPlanner::callout(const Callouts& says, std::initializer_list<std::string_view> names)
+{
+    for (const std::string_view name : names)
+        if (const auto row = says.find(name); !name.empty() && row != says.end())
+            return row->second.empty() ? nullptr : &row->second;
+    const auto rest = says.find("");
+    return rest == says.end() || rest->second.empty() ? nullptr : &rest->second;
 }
 
 bool MemberPlanner::stands_at(const SpotChoice& spot, const MemberFacts& facts, const PlannerSettings& settings) const
@@ -456,7 +472,7 @@ bool MemberPlanner::choose(const MemberFacts& facts, const Wish& wish, PlannerWo
 }
 
 void MemberPlanner::start(const SpotChoice& spot, std::string kind, Precedence by, bool urgent,
-                          const MemberFacts& facts, MemberAction& out)
+                          const MemberFacts& facts, const PlannerSettings& settings, MemberAction& out)
 {
     if (facts.in_cover && !under_way_)
     {
@@ -491,6 +507,8 @@ void MemberPlanner::start(const SpotChoice& spot, std::string kind, Precedence b
     news.reason = intention_.goal_kind;
     news.position = intention_.goal;
     out.news.push_back(std::move(news));
+    if (const std::string* const says = callout(settings.move_says, {intention_.goal_kind}))
+        tell(*says, facts, settings, out, &intention_.goal, std::string(), facts.target);
 }
 
 void MemberPlanner::lay_limit()
@@ -576,6 +594,7 @@ void MemberPlanner::feel(const MemberFacts& facts, const PlannerSettings& settin
         told_.clear();
         at_ = MemberTimers();
         clear_ready();
+        near_dangers_.clear();
         last_incoming_ = -1;
         last_step_ = facts.now;
     }
@@ -587,6 +606,15 @@ void MemberPlanner::feel(const MemberFacts& facts, const PlannerSettings& settin
     spot_pressure_ = spot_pressure_ * fades + more;
     if (!under_way_)
         bursts_ += facts.bursts;
+    feel_bursts(facts, settings, out);
+    // What the game's own part of him began to do or noticed.
+    for (const std::string& kind : facts.began)
+        tell(kind, facts, settings, out, nullptr, std::string(), facts.target);
+    if (facts.bursts > 0 && facts.target != kNoHandle)
+        tell(facts.shows_himself ? "status.suppressing" : "status.engaging", facts, settings, out, nullptr,
+             std::string(), facts.target);
+    if (facts.lane_blocked && facts.target != kNoHandle)
+        tell("status.no_shot", facts, settings, out, nullptr, std::string(), facts.target);
     if (facts.hits <= 0 && facts.near_misses <= 0)
         return;
     if (last_incoming_ < 0 || facts.now - last_incoming_ > settings.burst_window_s)
@@ -594,6 +622,31 @@ void MemberPlanner::feel(const MemberFacts& facts, const PlannerSettings& settin
     last_incoming_ = facts.now;
     if (pressure_ >= settings.pinned_pressure && facts.in_cover)
         tell("status.pinned", facts, settings, out);
+}
+
+// A grenade that went off where he is: he was in its reach when it was due, or when it was gone before that.
+void MemberPlanner::feel_bursts(const MemberFacts& facts, const PlannerSettings& settings, MemberAction& out)
+{
+    std::map<std::uint64_t, NearDanger> now;
+    for (const DangerFact& at : facts.dangers)
+    {
+        const auto before = near_dangers_.find(at.id);
+        const bool burst = before != near_dangers_.end() && before->second.burst;
+        now[at.id] = NearDanger{at, burst};
+    }
+    for (auto& [id, was] : near_dangers_)
+    {
+        const auto still = now.find(id);
+        if (was.burst || was.danger.seconds_left <= 0 || (still != now.end() && still->second.danger.seconds_left > 0))
+            continue;
+        if (still != now.end())
+            still->second.burst = true;
+        if (was.danger.grenade.empty() || distance(was.danger.position, facts.position) > was.danger.radius)
+            continue;
+        if (const std::string* const says = callout(settings.burst_says, {was.danger.grenade}))
+            tell(*says, facts, settings, out, &was.danger.position, std::string(), kNoHandle, was.danger.grenade);
+    }
+    near_dangers_ = std::move(now);
 }
 
 bool MemberPlanner::reflexes(const MemberFacts& facts, PlannerWorld& world, const PlannerSettings& settings,
@@ -659,12 +712,11 @@ bool MemberPlanner::reflexes(const MemberFacts& facts, PlannerWorld& world, cons
         }
         if (danger)
         {
-            auto says = settings.danger_says.find(danger->kind);
-            if (says == settings.danger_says.end())
-                says = settings.danger_says.find("");
-            if (says != settings.danger_says.end() && !says->second.empty())
-                tell(says->second, facts, settings, out, &danger->position);
+            if (const std::string* const says = callout(settings.danger_says, {danger->grenade, danger->kind}))
+                tell(*says, facts, settings, out, &danger->position, std::string(), kNoHandle, danger->grenade);
         }
+        if (wanted == Reflex::open && facts.has_threat)
+            tell("status.exposed", facts, settings, out, nullptr, std::string(), facts.target);
     }
     if (reflex_ != before)
     {
@@ -697,12 +749,12 @@ void MemberPlanner::react(Reflex wanted, const DangerFact* danger, const MemberF
         wish.avoid_current = true;
         // The world weighs every danger at once. Where it knows no way out the ready plan is the fastest answer.
         if (world.escape(npc_, *danger, spot))
-            start(spot, "escape", Precedence::reflex, true, facts, out);
+            start(spot, "escape", Precedence::reflex, true, facts, settings, out);
         else if (!use_ready(reflex_name(wanted), "escape", Precedence::reflex, facts, world, settings, out))
         {
             if (!world.look(npc_, wish.around) || !choose(facts, wish, world, settings, spot))
                 return;
-            start(spot, "escape", Precedence::reflex, true, facts, out);
+            start(spot, "escape", Precedence::reflex, true, facts, settings, out);
         }
         answered_ = danger->id;
         intention_.status = "evading";
@@ -724,7 +776,7 @@ void MemberPlanner::react(Reflex wanted, const DangerFact* danger, const MemberF
         if (use_ready(reflex_name(wanted), "break away", Precedence::reflex, facts, world, settings, out))
             return;
         if (world.look(npc_, wish.around) && choose(facts, wish, world, settings, spot))
-            start(spot, "break away", Precedence::reflex, true, facts, out);
+            start(spot, "break away", Precedence::reflex, true, facts, settings, out);
         return;
     }
 
@@ -742,14 +794,14 @@ void MemberPlanner::react(Reflex wanted, const DangerFact* danger, const MemberF
     if (!world.look(npc_, wish.around))
         return; // still searched, the reflex stays in force
     if (choose(facts, wish, world, settings, spot))
-        start(spot, kind, by, true, facts, out);
+        start(spot, kind, by, true, facts, settings, out);
     else if (!facts.in_cover && intention_.has_fallback &&
              distance_2d(facts.position, intention_.fallback) > settings.arrive_radius)
     {
         // No cover is known here. The place he came from was one.
         spot = SpotChoice();
         spot.position = intention_.fallback;
-        start(spot, "back to cover", by, true, facts, out);
+        start(spot, "back to cover", by, true, facts, settings, out);
     }
     forced_ = false;
 }
@@ -838,14 +890,14 @@ void MemberPlanner::follow(const MemberFacts& facts, PlannerWorld& world, const 
     if ((!facts.in_cover || facts.can_go) && choose(facts, wish, world, settings, spot) &&
         !(facts.in_cover && stands_at(spot, facts, settings)))
     {
-        start(spot, kind, by, true, facts, out);
+        start(spot, kind, by, true, facts, settings, out);
         return;
     }
     wish.around = facts.position;
     wish.goal = nullptr;
     wish.nearest = true;
     if (!facts.in_cover && choose(facts, wish, world, settings, spot))
-        start(spot, "nearest cover", Precedence::invariant, true, facts, out);
+        start(spot, "nearest cover", Precedence::invariant, true, facts, settings, out);
     else
     {
         out.stop = out.drop_token = true;
@@ -940,8 +992,7 @@ void MemberPlanner::obey(const MemberFacts& facts, PlannerWorld& world, const Pl
             intention_.status = "waiting for his turn";
             return;
         }
-        start(spot, order_.kind, Precedence::order, false, facts, out);
-        tell("status.moving", facts, settings, out, &spot.position);
+        start(spot, order_.kind, Precedence::order, false, facts, settings, out);
         return;
     }
     // Better places are there and he can have none of them now. He keeps his own while he waits.
@@ -1036,8 +1087,7 @@ bool MemberPlanner::move_on(const MemberFacts& facts, PlannerWorld& world, const
         bursts_ = 0; // nowhere to go, he fires as many again before he looks again
         return false;
     }
-    start(spot, "next cover", Precedence::initiative, false, facts, out);
-    tell("status.moving", facts, settings, out, &spot.position);
+    start(spot, "next cover", Precedence::initiative, false, facts, settings, out);
     return true;
 }
 
@@ -1075,8 +1125,7 @@ void MemberPlanner::improve(const MemberFacts& facts, PlannerWorld& world, const
         at_.rescore = facts.now + settings.reaction_min_s; // looked at again soon
         return;
     }
-    start(better, "better position", Precedence::initiative, false, facts, out);
-    tell("status.moving", facts, settings, out, &better.position);
+    start(better, "better position", Precedence::initiative, false, facts, settings, out);
 }
 
 bool MemberPlanner::prepare(std::size_t& index, const MemberFacts& facts, PlannerWorld& world,
@@ -1245,7 +1294,7 @@ bool MemberPlanner::leave(PlanAsk what, Precedence by, const MemberFacts& facts,
         out.want_token = true;
         return false;
     }
-    start(spot, by == Precedence::order ? order_.kind : "new position", by, true, facts, out);
+    start(spot, by == Precedence::order ? order_.kind : "new position", by, true, facts, settings, out);
     return true;
 }
 

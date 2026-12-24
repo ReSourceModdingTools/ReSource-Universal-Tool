@@ -30,11 +30,15 @@ std::string shipped_text(const char* file)
     return text_in;
 }
 
-// A place for everybody, 1 second away.
+// A place for everybody, 1 second away, or none at all: then the squad looks for another way in every decision.
 struct OpenGround final : SquadWorld
 {
+    bool closed = false;
+
     bool place(const PlaceWish& wish, PlaceFound& out) override
     {
+        if (closed)
+            return false;
         out = PlaceFound{};
         out.position = wish.from + Vec3{200, 0, 0};
         out.resource = "spot:" + std::to_string(wish.who);
@@ -55,6 +59,7 @@ struct Ears final : BusWorld
     std::vector<Handle> men;
     SquadId squad = kNoSquad;
     std::map<Handle, int> lines;
+    std::map<std::string, int> words; // how often each line was said
 
     explicit Ears(const Coordinator& squads_in) : squads(squads_in)
     {
@@ -91,16 +96,19 @@ struct Ears final : BusWorld
     {
         return 1;
     }
-    void add_facts(Event&) const override
+    void add_facts(Event& what) const override
     {
+        what.set("subject_class", std::string_view("pilot")).set("subject_human", 1.0).set("distance_m", 30.0);
+        what.set("visible", 1.0).set("in_combat", 1.0).set("squad_alive", static_cast<double>(men.size()));
     }
     bool has_sound(const Take&) const override
     {
         return true;
     }
-    bool play(Handle who, const Take&, bool, const std::vector<Taps::Receiver>&) override
+    bool play(Handle who, const Take& take, bool, const std::vector<Taps::Receiver>&) override
     {
         ++lines[who];
+        ++words[take.line];
         return true;
     }
     void stop(Handle) override
@@ -152,10 +160,10 @@ struct Fight
     Ears ears{core};
     OpenGround ground;
     SquadPicture picture;
-    double order_ends = 0;
-    bool interrupted = false; // a private spoke into an order
+    std::map<double, double> order_ends; // by the id of the message
+    bool interrupted = false; // a private answered an order before it was said
 
-    Fight(std::uint64_t seed, double seconds)
+    Fight(std::uint64_t seed, double seconds, bool closed)
     {
         KernelSettings how;
         how.seed = seed;
@@ -171,7 +179,12 @@ struct Fight
         read_bus(document, rows, problems);
         read_comms_world(document, ignored, problems);
         bus.configure(rows);
-        bus.set_catalog(catalog(rows));
+        Catalog recorded;
+        // The user's own lines when the profile folder has them, else a list of the same shape.
+        Problems none;
+        const std::string list = shipped_text("voice-catalog.json");
+        bus.set_catalog(!list.empty() && read_catalog(list, recorded, none) ? recorded : catalog(rows));
+        ground.closed = closed;
         double now = 1;
         kernel.watch("");
         kernel.listen([&](const Event& event) {
@@ -179,9 +192,9 @@ struct Fight
             if (event.kind != "comm.voiced" || event.number("duration") <= 0)
                 return;
             if (kind_matches(event.text("of"), "order."))
-                order_ends = std::max(order_ends, now + event.number("duration"));
+                order_ends[event.number("id")] = now + event.number("duration");
             else if (kind_matches(event.text("of"), "acknowledge."))
-                interrupted = interrupted || now < order_ends;
+                interrupted = interrupted || now < order_ends[event.number("answers")];
         });
         kernel.begin_tick(now, -1, -1);
         core.configure(squad_settings);
@@ -231,18 +244,30 @@ struct Fight
 
 void talk_tests()
 {
-    bool everybody = true, in_turn = true;
-    for (std::uint64_t seed = 1; seed <= 10; ++seed)
+    for (const bool closed : {false, true})
     {
-        const Fight fight(seed, 60);
-        int captain = 0, privates = 0;
-        for (const auto& [who, count] : fight.ears.lines)
-            (who == kCaptain ? captain : privates) += count;
-        everybody = everybody && captain > 0 && privates > 0;
-        in_turn = in_turn && !fight.interrupted;
+        const std::string where = closed ? "talk without a way: " : "talk on the move: ";
+        std::map<Handle, int> lines;
+        bool both = true, in_turn = true, varied = true;
+        for (std::uint64_t seed = 1; seed <= 5; ++seed)
+        {
+            const Fight fight(seed, 35, closed);
+            int captain = 0, privates = 0;
+            for (const auto& [who, count] : fight.ears.lines)
+            {
+                lines[who] += count;
+                (who == kCaptain ? captain : privates) += count;
+            }
+            both = both && captain > 0 && privates > 0;
+            in_turn = in_turn && !fight.interrupted;
+            for (const auto& [line, count] : fight.ears.words)
+                varied = varied && count <= 2;
+        }
+        check(both, (where + "in every fight the captain and his privates are heard").c_str());
+        check(lines.size() == 4, (where + "every man of the squad is heard").c_str());
+        check(varied, (where + "nobody says the same words over and over").c_str());
+        check(in_turn, (where + "nobody answers an order that is still being said").c_str());
     }
-    check(everybody, "talk: in every fight the captain and his privates are heard");
-    check(in_turn, "talk: nobody answers an order that is still being said");
 }
 
 const npci_tests::Suite suite("squad talk", talk_tests);

@@ -8,7 +8,8 @@ bool read_comms_world(const Json& document, CommsWorldSettings& out, Problems& p
 {
     const std::size_t before = problems.size();
     report_unknown_keys(document,
-                        {"enabled", "catalog", "mechanical_speaks", "timing", "world", "facts", "radio",
+                        {"enabled", "catalog", "mechanical_speaks", "timing", "world", "facts", "opponent_facts",
+                         "scene", "radio",
                          "engine_dialogue", "types", "listens", "legibility", "taps", "voice_bank"},
                         "comms.json", problems);
     CommsWorldSettings settings;
@@ -18,8 +19,7 @@ bool read_comms_world(const Json& document, CommsWorldSettings& out, Problems& p
         const std::string where = "world";
         report_unknown_keys(*part,
                             {"earshot", "sight", "sight_dot", "metres_per_unit", "ahead_dot", "height",
-                             "moving_speed", "fast_speed", "witness_distance",
-                             "witness_seconds"},
+                             "moving_speed", "fast_speed", "roof", "people"},
                             where, problems);
         read_number(*part, "earshot", 0, true, settings.earshot, where, problems);
         read_number(*part, "sight", 0, true, settings.sight, where, problems);
@@ -29,12 +29,27 @@ bool read_comms_world(const Json& document, CommsWorldSettings& out, Problems& p
         read_number(*part, "height", 0, true, settings.height, where, problems);
         read_number(*part, "moving_speed", 0, true, settings.moving_speed, where, problems);
         read_number(*part, "fast_speed", 0, true, settings.fast_speed, where, problems);
-        read_number(*part, "witness_distance", 0, true, settings.witness_distance, where, problems);
-        read_number(*part, "witness_seconds", 0, true, settings.witness_seconds, where, problems);
+        read_number(*part, "roof", 0, true, settings.roof, where, problems);
+        for (std::string& name : texts(*part, "people"))
+            settings.people.insert(std::move(name));
     }
     else
         problems.push_back("world is missing or not an object");
     read_given(document, "facts", settings.facts, "comms.json", problems);
+    read_given(document, "opponent_facts", settings.opponent_facts, "comms.json", problems);
+    if (const Json* const part = member(document, "scene"); part && part->IsObject())
+    {
+        const std::string where = "scene";
+        report_unknown_keys(*part, {"look", "near_by", "far_away", "leaves", "decoys"}, where, problems);
+        read_number(*part, "look", 0, true, settings.scene.look, where, problems);
+        read_number(*part, "near_by", 0, true, settings.scene.near_by, where, problems);
+        read_number(*part, "far_away", 0, true, settings.scene.far_away, where, problems);
+        read_number(*part, "leaves", 1, true, settings.scene.leaves, where, problems);
+        for (std::string& name : texts(*part, "decoys"))
+            settings.decoys.insert(std::move(name));
+    }
+    else
+        problems.push_back("scene is missing or not an object");
     if (const Json* const part = member(document, "radio"); part && part->IsObject())
     {
         report_unknown_keys(*part, {"leaders_carry", "suffix", "object_key"}, "radio", problems);
@@ -90,6 +105,14 @@ void place_facts(const SpeakerView& view, const CommsWorldSettings& settings, Ev
         const double speed = static_cast<double>(length(view.velocity));
         GivenFacts::fill_number(event, "target_moving", speed >= settings.moving_speed ? 1.0 : 0.0);
         GivenFacts::fill_number(event, "target_fast", speed >= settings.fast_speed ? 1.0 : 0.0);
+        if (view.has_place)
+        {
+            // The other comes after him while he gets away.
+            const Vec3 way = normalized(view.there - view.here);
+            const bool comes = static_cast<double>(-dot(view.velocity, way)) >= settings.moving_speed;
+            const bool flees = static_cast<double>(-dot(view.own_velocity, way)) >= settings.moving_speed;
+            GivenFacts::fill_number(event, "chased", comes && flees ? 1.0 : 0.0);
+        }
     }
 }
 } // namespace npci

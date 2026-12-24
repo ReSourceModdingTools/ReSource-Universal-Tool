@@ -6,6 +6,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <functional>
+#include <initializer_list>
 #include <map>
 #include <string>
 #include <string_view>
@@ -39,11 +40,15 @@ enum class Answerer
     others   // his squad chose somebody else
 };
 
+// Events by the name of what they are about. The empty name is for everything without a row, no event is silence.
+using Callouts = std::map<std::string, std::string, std::less<>>;
+
 struct PlannerSettings
 {
     std::vector<ReadyClass> ready;
-    // What he calls out about a danger, by its kind. The empty name is for every kind without a row.
-    std::map<std::string, std::string, std::less<>> danger_says;
+    Callouts danger_says; // about a danger, by the kind of grenade, else by the kind of danger
+    Callouts burst_says;  // when a grenade of this kind went off where he is
+    Callouts move_says;   // when he sets out, by why he goes
     double think_spread = 0;     // share the pauses between searches differ by, so a squad does not think at once
     double open_react_share = 0; // of open_dwell_s: in the open he has decided by then
     double relocate_spread = 0;  // share the number of bursts before he moves on differs by
@@ -133,6 +138,7 @@ struct DangerFact
     Vec3 position;
     double radius = 0;
     double seconds_left = 0; // below 0: it stays
+    std::string grenade; // which grenade it is, empty for none
 };
 
 // An opponent who aims at him before he could see him.
@@ -171,6 +177,8 @@ struct MemberFacts
     bool shows_himself = false; // his squad needs him in view: he keeps somebody down or draws the attention
     Handle melee_threat = kNoHandle;
     double melee_distance = 0;
+    Handle target = kNoHandle;      // who he fights
+    std::vector<std::string> began; // events for what the game's part of him began since the last step
 };
 
 enum class Mend
@@ -218,6 +226,7 @@ struct MemberNews
     std::string reason;
     Vec3 position;
     Handle subject = kNoHandle;
+    std::string grenade; // the kind of grenade it is about
 };
 
 // What the glue has to do now. Everything is off by default: the running leg goes on.
@@ -463,11 +472,14 @@ class MemberPlanner
     // Whether the order has moved him: nearer to its goal, or away from where he was when it names none.
     bool advanced(const MemberFacts& facts, const PlannerSettings& settings) const;
     void start(const SpotChoice& spot, std::string kind, Precedence by, bool urgent, const MemberFacts& facts,
-               MemberAction& out);
+               const PlannerSettings& settings, MemberAction& out);
     void next_leg(const MemberFacts& facts, bool urgent, MemberAction& out);
     void finish(bool success, std::string reason, MemberAction& out);
     void tell(std::string kind, const MemberFacts& facts, const PlannerSettings& settings, MemberAction& out,
-              const Vec3* where = nullptr, std::string reason = std::string(), Handle subject = kNoHandle);
+              const Vec3* where = nullptr, std::string reason = std::string(), Handle subject = kNoHandle,
+              std::string grenade = std::string());
+    static const std::string* callout(const Callouts& says, std::initializer_list<std::string_view> names);
+    void feel_bursts(const MemberFacts& facts, const PlannerSettings& settings, MemberAction& out);
     void feel(const MemberFacts& facts, const PlannerSettings& settings, MemberAction& out);
     bool reflexes(const MemberFacts& facts, PlannerWorld& world, const PlannerSettings& settings, MemberAction& out);
     void react(Reflex wanted, const DangerFact* danger, const MemberFacts& facts, PlannerWorld& world,
@@ -536,5 +548,11 @@ class MemberPlanner
     int bursts_ = 0;       // from this spot
     double patience_ = 0;  // his share of relocate_after at this spot, 0: not drawn yet
     std::map<std::string, double, std::less<>> told_;
+    struct NearDanger
+    {
+        DangerFact danger;
+        bool burst = false;
+    };
+    std::map<std::uint64_t, NearDanger> near_dangers_; // of the last step
 };
 } // namespace npci

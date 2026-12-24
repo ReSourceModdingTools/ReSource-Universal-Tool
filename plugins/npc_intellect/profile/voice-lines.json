@@ -25,7 +25,7 @@
 {"fact": "subject_class", "is": ["spectre"]},
 {"fact": "subject_class", "is": ["spectre", "stalker", "stalker_crawling", "mechanical"]},
 {"fact": "subject_class", "is": ["stalker", "stalker_crawling"]},
-{"fact": "place", "is": ["building"]},
+{"fact": "surroundings", "is": ["building"]},
 {"fact": "will_follow", "min": 1},
 {"fact": "chased", "min": 1},
 {"fact": "bearing", "is": ["behind"]},

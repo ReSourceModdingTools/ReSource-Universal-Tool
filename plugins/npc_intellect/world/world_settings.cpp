@@ -65,10 +65,11 @@ bool read_dangers(const Json& root, WorldSettings& s, Problems& problems)
         }
         const std::string where = "dangers." + danger.kind;
         text(row, "projectile", danger.projectile);
+        text(row, "grenade", danger.grenade);
         flag(row, "lasting", danger.lasting);
         flag(row, "blocks_sight", danger.blocks_sight);
         good = numbers(row, {{"damage", &danger.damage}}, where, problems,
-                       {"kind", "weapons", "projectile", "lasting", "blocks_sight"}) &&
+                       {"kind", "weapons", "projectile", "grenade", "lasting", "blocks_sight"}) &&
                good;
         const Json* const weapons = member(row, "weapons");
         if (weapons && weapons->IsArray())

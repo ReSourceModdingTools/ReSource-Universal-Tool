@@ -177,8 +177,9 @@ class Actuation
     virtual bool salute(Handle npc, Handle player) = 0;
     // Stands guard with the clip measured for it until told otherwise or until the first suspicion.
     virtual bool guard_post(Handle npc, bool on) = 0;
-    // The game's own throw. Null `at`: at the enemy. Needs an enemy and a grenade weapon.
-    virtual bool throw_grenade(Handle npc, const Vec3* at) = 0;
+    // The game's own throw. Null `at`: at the enemy. Needs an enemy and a grenade weapon. `weapon`: this 1 throw is made
+    // with that weapon entity and to a place, after it he has his own again.
+    virtual bool throw_grenade(Handle npc, const Vec3* at, Handle weapon = kNoHandle) = 0;
     // The game's own melee schedule against `target`, or against the enemy he has when it is kNoHandle.
     virtual bool melee(Handle npc, Handle target) = 0;
 

@@ -935,6 +935,7 @@ bool danger_row_in(const WorldService& s, const Value& row, DangerRow& out, std:
 {
     out.kind = std::string(row.text_or("danger", ""));
     out.projectile = std::string(row.text_or("projectile", ""));
+    out.grenade = std::string(row.text_or("grenade", ""));
     out.lasting = row.flag_or("lasting", false);
     out.blocks_sight = row.flag_or("blocks_sight", false);
     if (const Value* const weapons = row.get("weapons"))
@@ -1058,8 +1059,8 @@ void add_settings_properties(Entries& entries, WorldService& s)
         });
     entries.property(
         "danger_kinds",
-        "what the weapons on the game's danger list are: a list of tables with danger, weapons, projectile, damage, "
-        "lasting and blocks_sight; the first row that lists a weapon counts, the one without weapons is for all others",
+        "what the weapons on the game's danger list are: a list of tables with danger, weapons, projectile, grenade, "
+        "damage, lasting and blocks_sight; the first row that lists a weapon counts, the one without weapons is for all others",
         Kind::list,
         [&s](std::uint64_t, Value& out, std::string&) {
             out = list_of(s.settings().dangers, [](const DangerRow& row) {
@@ -1067,6 +1068,7 @@ void add_settings_properties(Entries& entries, WorldService& s)
                     .set("danger", Value::str(row.kind))
                     .set("weapons", list_of(row.weapons, [](const std::string& weapon) { return Value::str(weapon); }))
                     .set("projectile", Value::str(row.projectile))
+                    .set("grenade", Value::str(row.grenade))
                     .set("damage", Value::num(row.damage))
                     .set("lasting", Value::flag(row.lasting))
                     .set("blocks_sight", Value::flag(row.blocks_sight));
@@ -2543,6 +2545,8 @@ void describe_events(Entries& entries)
     entries.event("changed", "what is known about the ground changed, plans made on it should be looked at again",
                   {words("cause", "mesh, settings, level, body, sidecar, regenerated or script"),
                    number("version", "the new world.revision")});
+    entries.event("grenade_thrown", "source, an NPC, threw a grenade; position is where it is now",
+                  {words("grenade_kind", "what soldiers call it")});
     entries.event("corridor_repaired", "the ground under the way of source changed, he was given another",
                   {number("polygons", ""), number("seconds", "")});
     entries.event("corridor_lost", "the ground under the way of source changed and nothing near leads around it", {});

@@ -1238,7 +1238,7 @@ bool ActuationCore::guard_post(Handle npc, bool on)
     return true;
 }
 
-bool ActuationCore::throw_grenade(Handle npc, const Vec3* at)
+bool ActuationCore::throw_grenade(Handle npc, const Vec3* at, Handle weapon)
 {
     SoldierHands* const row = find(npc);
     if (!row)
@@ -1246,10 +1246,11 @@ bool ActuationCore::throw_grenade(Handle npc, const Vec3* at)
     if (!hands_.knows_schedule(settings_.grenade_schedule))
         return refuse("the game has no schedule " + settings_.grenade_schedule);
     spatial::Throw arc;
-    if (at && hands_.throw_plan(npc, *at, arc) && !arc.found)
+    // The plan knows the flight of his own grenade only. For another weapon the game itself looks for the arc.
+    if (at && weapon == kNoHandle && hands_.throw_plan(npc, *at, arc) && !arc.found)
         return refuse("no safe arc for the throw: " + arc.reason);
     std::string error;
-    if (!hands_.aim_throw(npc, at, error))
+    if (!hands_.aim_throw(npc, at, weapon, error))
         return refuse(std::move(error));
     row->schedule = settings_.grenade_schedule;
     if (!hands_.reselect(npc))

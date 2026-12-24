@@ -1,0 +1,72 @@
+// Which man of a squad sends out a machine of his own, and when: a drone, a tick, whatever the part "deploys" of
+// npc-tactics.json lists. How it is done in the game is up to the task of script-bridge.json each row names.
+// Engine-free.
+#pragma once
+
+#include <functional>
+#include <map>
+#include <string>
+#include <string_view>
+#include <vector>
+
+#include "coordinator_core.hpp"
+
+namespace npci
+{
+struct DeployRow
+{
+    std::string name;
+    std::string task;         // of script-bridge.json
+    std::string rate;         // the value of the profiles that says how many a squad sends out in a minute
+    bool thrown = false;      // the task's answer is the weapon he throws, not the machine itself
+    double live = 0;          // of 1 squad at the same time, 0: the game ends them by itself
+    double closest = 0;       // to the enemy
+    double farthest = 0;
+    double again = 0;         // seconds before the same man is asked again
+};
+
+struct DeployMan
+{
+    Handle who = kNoHandle;
+    bool free = false;   // nothing he does now would be cut off
+    bool seen = false;   // an enemy can shoot at him
+    double cover = 0;    // 0 to 1
+    double distance = 0; // to the enemy
+};
+
+class DeployCore
+{
+  public:
+    // A value of the squad's profiles.
+    using Tuning = std::function<double(std::string_view)>;
+
+    void configure(std::vector<DeployRow> rows);
+    void clear();
+    // A fight begins or is over. The first delay counts from there.
+    void fight(SquadId squad, bool on, double now);
+    // Null when nobody sends out anything now. `delay`: seconds of a fight before the first one.
+    const DeployRow* next(SquadId squad, const std::vector<DeployMan>& men, const Tuning& tuning, double delay,
+                          double scale, double now, Handle& who) const;
+    // `made`: the machine, when the game told it.
+    void done(SquadId squad, const DeployRow& row, Handle who, bool worked, Handle made, double now);
+    // Forgets machines that are gone and squads that are.
+    void settle(const std::function<bool(Handle)>& there, const std::function<bool(SquadId)>& exists);
+    int live(SquadId squad, std::string_view row) const;
+
+  private:
+    struct Sent
+    {
+        double last = -1;
+        std::vector<Handle> machines;
+    };
+    struct Unit
+    {
+        double since = -1;
+        std::map<std::string, Sent, std::less<>> sent;
+        std::map<std::string, std::map<Handle, double>, std::less<>> asked; // by row, when each man was asked last
+    };
+
+    std::vector<DeployRow> rows_;
+    std::map<SquadId, Unit> units_;
+};
+} // namespace npci

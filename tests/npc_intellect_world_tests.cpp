@@ -1141,6 +1141,13 @@ void mirror_tests()
     check(s.dangers()[0].centre.x == turned_back.centre.x, "world: nothing is told again while it flies as foretold");
     s.mirror_dangers({});
     check(s.dangers().empty() && site.told("world.danger_removed"), "world: what the game forgets is no danger");
+    check(!site.told("world.grenade_thrown"), "world: a grenade no NPC threw is not told as thrown by one");
+    grenade.id = "game:2";
+    grenade.source = kSoldier;
+    s.mirror_dangers({grenade});
+    check(site.told("world.grenade_thrown") && s.grenade_at("game:2") == "frag" && s.grenade_of(kSoldier) == "frag" &&
+              s.grenade_of(kStranger).empty(),
+          "world: a soldier's own grenade is told, with what soldiers call it");
 }
 
 void noted_claim_tests()
@@ -1853,6 +1860,13 @@ void command_tests(Script& script, Site& site, const Value& spot)
     script.call("world.clear_danger", table_of({{"id", Value::str("grenade")}}));
     script.refuse_call("world.clear_danger", table_of({{"id", Value::str("grenade")}}));
     check(s.dangers().empty(), "world.clear_danger removes it");
+    GameDanger lies;
+    lies.id = "game:thrown";
+    lies.source = kSoldier;
+    lies.position = kSoldierAt;
+    lies.weapon = "mp_weapon_frag_grenade";
+    s.mirror_dangers({lies});
+    s.mirror_dangers({});
 
     script.call("world.mark_compromised", table_of({{"spot", spot}, {"seconds", Value::num(5)}}));
     check(!s.compromised().empty(), "world.mark_compromised marks");

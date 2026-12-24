@@ -336,6 +336,8 @@ void settings_tests()
     const BridgeSettings settings = shipped(problems);
     check(problems.empty() && settings.enabled && settings.vms.size() == 3 && !settings.tasks.empty(),
           "script_bridge: the shipped script-bridge.json loads without a problem");
+    check(settings.tasks.count("deploy.drone") && settings.tasks.count("deploy.tick"),
+          "script_bridge: the tasks the shipped tactics send machines out with exist");
     BridgeSettings bad;
     check(!read_bridge_settings("[]", bad, problems) && !problems.empty(),
           "script_bridge: a file of another shape is refused");

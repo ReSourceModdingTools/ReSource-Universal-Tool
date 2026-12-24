@@ -108,7 +108,8 @@ class ActuationModule final : public Module, public EngineHands
     bool signals(Handle npc) const override;
     std::uint64_t squad(Handle npc) const override;
     bool corner(Handle npc, CornerTurn::Input& out) const override;
-    bool aim_throw(Handle npc, const Vec3* at, std::string& error) override;
+    bool aim_throw(Handle npc, const Vec3* at, Handle weapon, std::string& error) override;
+    void end_throw(Handle who);
     bool set_enemy(Handle npc, Handle target, std::string& error) override;
     bool set_health(Handle npc, int most, std::string& error) override;
     bool set_shield(Handle npc, int most, std::string& error) override;
@@ -127,6 +128,8 @@ class ActuationModule final : public Module, public EngineHands
     {
         Vec3 at;
         bool started = false;
+        Handle weapon = kNoHandle; // not his own, only for this throw
+        Handle own = kNoHandle;    // what he gets back
     };
 
     // Offsets of the fields, all of the sizes the code reads.
@@ -544,7 +547,8 @@ void ActuationModule::unload()
     if (core_)
         core_->clear();
     behaviors_.clear();
-    throws_.clear();
+    while (!throws_.empty())
+        end_throw(throws_.begin()->first);
     repaired_.clear();
     told_captain_.clear();
     fire_known_ = clips_known_ = settings_known_ = captain_known_ = false;
@@ -654,12 +658,19 @@ void ActuationModule::removed(void* npc)
     const Handle who = handle_of(npc);
     core_->forget(who);
     behaviors_.erase(who);
-    throws_.erase(who);
+    end_throw(who);
 }
 
-void ActuationModule::tick(Host&, double now)
+void ActuationModule::tick(Host& host, double now)
 {
     core_->tick(now);
+    // The game holds the grenade weapon by address, so a weapon that is gone must not stay in his hand.
+    for (auto at = throws_.begin(); at != throws_.end();)
+    {
+        const auto here = at++;
+        if (here->second.weapon != kNoHandle && !host.entity(here->second.weapon))
+            end_throw(here->first);
+    }
 }
 
 void* ActuationModule::selected(Host& host, void* npc, void* record, int id, const char*)
@@ -684,7 +695,7 @@ void* ActuationModule::selected(Host& host, void* npc, void* record, int id, con
     {
         // The point stays in force for the 1 throw it was given for.
         if (thrown->second.started || chosen_id != host.build().schedule(core_->settings().grenade_schedule))
-            throws_.erase(thrown);
+            end_throw(who);
         else
             thrown->second.started = true;
     }
@@ -1225,7 +1236,19 @@ bool ActuationModule::endangered(Handle who) const
     return false;
 }
 
-bool ActuationModule::aim_throw(Handle who, const Vec3* at, std::string& error)
+void ActuationModule::end_throw(Handle who)
+{
+    const auto thrown = throws_.find(who);
+    if (thrown == throws_.end())
+        return;
+    const Throw done = thrown->second;
+    throws_.erase(thrown);
+    void* const npc = done.weapon == kNoHandle ? nullptr : npc_of(who);
+    if (npc)
+        write(npc, at_.grenade_weapon, done.own == kNoHandle ? nullptr : host_->entity(done.own));
+}
+
+bool ActuationModule::aim_throw(Handle who, const Vec3* at, Handle weapon, std::string& error)
 {
     void* const npc = npc_of(who);
     void* const enemy = npc ? host_->entity(read<Handle>(npc, at_.enemy)) : nullptr;
@@ -1234,7 +1257,14 @@ bool ActuationModule::aim_throw(Handle who, const Vec3* at, std::string& error)
         error = "he has no enemy";
         return false;
     }
-    if (!read<const void*>(npc, at_.grenade_weapon))
+    end_throw(who);
+    void* const other = weapon == kNoHandle ? nullptr : host_->entity(weapon);
+    if (weapon != kNoHandle && (!other || !at))
+    {
+        error = other ? "a throw with another weapon needs a place" : "the weapon is gone";
+        return false;
+    }
+    if (!other && !read<const void*>(npc, at_.grenade_weapon))
     {
         error = "he has no grenade weapon";
         return false;
@@ -1244,14 +1274,23 @@ bool ActuationModule::aim_throw(Handle who, const Vec3* at, std::string& error)
         error = "this game build has no known way to throw there";
         return false;
     }
-    throws_.erase(who);
     if (at)
-        throws_[who] = Throw{*at, false};
+    {
+        Throw next;
+        next.at = *at;
+        if (other)
+        {
+            next.weapon = weapon;
+            next.own = handle_of(read<const void*>(npc, at_.grenade_weapon));
+            write(npc, at_.grenade_weapon, other);
+        }
+        throws_[who] = next;
+    }
     // Asked with the point in place, so the arc that is tested is the arc of this throw.
     const Vec3 hand = eye_of(npc);
     if (can_throw_(npc, enemy, &hand, 0, 1))
         return true;
-    throws_.erase(who);
+    end_throw(who);
     error = "the game finds no arc for the throw";
     return false;
 }

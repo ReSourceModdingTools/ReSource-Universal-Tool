@@ -1914,7 +1914,7 @@ void Coordinator::issue_step(Group& group, Unit& unit, const PlanTemplate& plan,
         if (lead.has)
             event.at(lead.found.position);
         event.set("id", static_cast<double>(first)).set("count", static_cast<double>(parts[i].size()));
-        event.set("news", static_cast<double>(news));
+        event.set("news", static_cast<double>(news)).set("target", static_cast<double>(lead.him->shot_at));
         event.set("role", std::string_view(line.role)).set("place", std::string_view(line.place));
         event.set("intent", std::string_view(line.intent));
         event.set("plan", std::string_view(plan.id)).set("step", std::string_view(step.id));
@@ -1997,6 +1997,7 @@ std::uint64_t Coordinator::hand_order(Group& group, Unit& unit, Handle who, Man&
                     Event again = report("order." + order.verb, group, order.issuer, order.act_at);
                     again.subject = who;
                     again.set("id", static_cast<double>(order.id)).set("insists", 1.0);
+                    again.set("target", static_cast<double>(order.target));
                     kernel_->publish_at(order.act_at, std::move(again));
                     order.act_at += how.speak_latency + reaction();
                 }
@@ -2025,6 +2026,9 @@ std::uint64_t Coordinator::hand_order(Group& group, Unit& unit, Handle who, Man&
                           group, who, act_at);
     answer.subject = order.issuer;
     answer.set("id", static_cast<double>(id)).set("verb", std::string_view(order.verb));
+    answer.set("target", static_cast<double>(order.target));
+    if (order.has_position)
+        answer.at(order.position);
     answer.set("delayed", heard.answer == Answer::delayed ? 1.0 : 0.0).set("news", heard.news ? 1.0 : 0.0);
     if (order.issuer != who)
         kernel_->publish_at(act_at, std::move(answer));
@@ -2326,6 +2330,7 @@ std::uint64_t Coordinator::give_order(const Order& order, double now, SquadWorld
         event.at(order.position);
     event.set("id", static_cast<double>(first)).set("count", static_cast<double>(count));
     event.set("standing", 1.0).set("news", static_cast<double>(news));
+    event.set("target", static_cast<double>(order.target));
     event.set("plan", std::string_view(order.plan)).set("step", std::string_view(order.step));
     kernel_->publish(std::move(event));
     return first;

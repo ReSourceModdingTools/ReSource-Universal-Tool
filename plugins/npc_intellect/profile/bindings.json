@@ -266,6 +266,18 @@
      "rva": "0xe9eb70",
      "bytes": "48 8b c4 48 89 58 10 48 89 70 18 55 57 41 56 48"
     },
+    "fire_weapon_bolt": {
+     "rva": "0x1014a00",
+     "bytes": "40 55 57 41 55 41 57 48 8d 6c 24 f9 48 81 ec d8"
+    },
+    "fire_weapon_missile": {
+     "rva": "0x1016140",
+     "bytes": "88 54 24 10 55 53 56 41 54 48 8d ac 24 28 fc ff"
+    },
+    "fire_weapon_grenade": {
+     "rva": "0x10168c0",
+     "bytes": "48 8b c4 53 56 57 41 56 48 81 ec a8 00 00 00 0f"
+    },
     "compute_shot_direction": {
      "rva": "0xea2210",
      "bytes": "48 89 5c 24 10 48 89 74 24 18 4c 89 4c 24 20 55"
@@ -1738,6 +1750,12 @@
      ]
     },
     "script_closure": {
+     "function": [
+      "0x50",
+      16
+     ]
+    },
+    "script_function": {
      "type": [
       "0x68",
       8
@@ -2244,6 +2262,7 @@
      "table": 167772192,
      "array": 134217792,
      "closure": 134217984,
+     "function": 134225920,
      "native_closure": 134218240,
      "vector": 262144,
      "entity": 171966464

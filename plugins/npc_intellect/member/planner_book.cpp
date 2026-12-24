@@ -70,7 +70,7 @@ bool read_planner_game(std::string_view text_in, PlannerGame& out, Problems& pro
                               {"friend_near", &read.friend_near}},
                              {"about", "comments", "cover_wanted", "near_miss_conditions", "hit_conditions",
                               "reload_schedule", "condition_says", "schedule_says", "dodge_conditions",
-                              "no_ammo_conditions", "synced_melee_schedules", "flinch_schedules", "trait_fallback"},
+                              "no_ammo_conditions", "synced_melee_schedules", "flinch_schedules", "flinch_selectors", "trait_fallback"},
                              "member.game", problems);
     if (const auto name = object.FindMember("reload_schedule"); name != object.MemberEnd() && name->value.IsString())
         read.reload_schedule = name->value.GetString();
@@ -90,6 +90,7 @@ bool read_planner_game(std::string_view text_in, PlannerGame& out, Problems& pro
     good = read_names(object, "no_ammo_conditions", read.no_ammo_conditions, problems) && good;
     good = read_names(object, "synced_melee_schedules", read.synced_melee_schedules, problems) && good;
     good = read_names(object, "flinch_schedules", read.flinch_schedules, problems) && good;
+    good = read_names(object, "flinch_selectors", read.flinch_selectors, problems) && good;
     if (const auto traits = object.FindMember("trait_fallback");
         traits != object.MemberEnd() && traits->value.IsObject())
     {

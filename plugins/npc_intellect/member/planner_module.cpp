@@ -321,6 +321,17 @@ class Planner final : public Module, public PlannerWorld
         sweep(who, row, host.time());
     }
 
+    bool selecting(void* npc) override
+    {
+        return answers_hits(npc);
+    }
+
+    bool veto_selector(void* npc, const char* selector) override
+    {
+        const std::vector<std::string>& names = book_->game().flinch_selectors;
+        return selector && std::find(names.begin(), names.end(), selector) != names.end() && answers_hits(npc);
+    }
+
     bool answer(Host& host, const PlanRequest& wish) override
     {
         const Handle who = wish.npc ? read<Handle>(wish.npc, handle_at_) : kNoHandle;
@@ -568,6 +579,23 @@ class Planner final : public Module, public PlannerWorld
     void apply_way(Handle npc, Row& row, SpotChoice& spot, const spatial::Route* route) const;
     void find_lanes(Handle npc, const Row& row, SpotChoice& spot) const;
     void add_open_ground(const Row& row, const Walker& walker, std::vector<SpotChoice>& out) const;
+
+    // Whether the "hit" rows have a clip his model can play, so that no hit goes without a reaction.
+    bool answers_hits(const void* npc) const
+    {
+        if (!configured_ || !hands_ || !world_ || !world_->ready() || book_->game().flinch_selectors.empty())
+            return false;
+        const Handle who = read<Handle>(npc, handle_at_);
+        if (!rows_.count(who) || !hands_->manages(who))
+            return false;
+        const std::vector<FlinchRow>& rows = book_->settings().moves.flinches;
+        return std::any_of(rows.begin(), rows.end(), [&](const FlinchRow& row) {
+            return row.cause == FlinchCause::hit &&
+                   std::any_of(row.clips.begin(), row.clips.end(), [&](const MoveClip& clip) {
+                       return clip.kind == ClipKind::sequence && hands_->sequence_seconds(who, clip.name) > 0;
+                   });
+        });
+    }
 
     Host* host_ = nullptr;
     std::unique_ptr<MemberBook> book_;

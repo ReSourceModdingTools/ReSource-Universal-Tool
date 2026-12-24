@@ -48,6 +48,11 @@ using NamedClipFn = void (*)(void*, const char*);
 using PlacedClipFn = void (*)(void*, const char*, const Vec3*, const Vec3*, float);
 using InterruptibleFn = bool (*)(void*);
 using FireEventFn = void (*)(void*, void*, void*);
+// The three calls that make a projectile. A value on the stack takes a whole place of 8 bytes, whatever its type is.
+using Slot = std::uint64_t;
+using BoltFn = void* (*)(void*, void*, void*, float, Slot, Slot, Slot, Slot predicted, Slot, Slot, Slot);
+using MissileFn = void* (*)(void*, Slot, void*, void*, Slot, Slot, Slot, Slot, Slot predicted, Slot, Slot, Slot, Slot);
+using GrenadeFn = void* (*)(void*, void*, void*, float, Slot, Slot, Slot, Slot predicted, Slot);
 using ShotDirectionFn = void (*)(void*, void*, const Vec3*, const Vec3*, void*, unsigned, Vec3*);
 using TrajectoryFn = void (*)(void*, void*, const Vec3*, void*, Vec3*);
 using ModelHeaderFn = const void* (*)(void*);
@@ -269,6 +274,15 @@ class ActuationModule final : public Module, public EngineHands
     // The detours. Each of them runs outside the core's callbacks and so holds the plugin's lock itself.
     static void on_regulator(void* npc);
     static void on_fire(void* npc, void* target, void* weapon);
+    // A client foresees only the shots of its own player. A weapon file without an attack function for NPCs makes the
+    // game call the one for players, which claims a foreseen shot, and the game ends the match over that.
+    static Slot foreseen(void* weapon, Slot claimed);
+    static void* on_bolt(void* weapon, void* from, void* way, float speed, Slot a, Slot b, Slot c, Slot predicted,
+                         Slot d, Slot e, Slot f);
+    static void* on_missile(void* weapon, Slot a, void* from, void* way, Slot b, Slot c, Slot d, Slot e,
+                            Slot predicted, Slot f, Slot g, Slot h, Slot i);
+    static void* on_grenade(void* weapon, void* from, void* way, float fuse, Slot a, Slot b, Slot c, Slot predicted,
+                            Slot d);
     static void on_trajectory(void* npc, void* target, const Vec3* source, void* weapon, Vec3* out);
     static float on_precision(void* npc, void* target);
     static void on_parse(void* asset, void* keys, void* out, void* context);
@@ -349,6 +363,9 @@ class ActuationModule final : public Module, public EngineHands
 
     OnNpcFn regulator_ = nullptr;
     FireEventFn fire_ = nullptr;
+    BoltFn bolt_ = nullptr;
+    MissileFn missile_ = nullptr;
+    GrenadeFn grenade_ = nullptr;
     TrajectoryFn trajectory_ = nullptr;
     PrecisionFn precision_ = nullptr;
     ParseWeaponFn parse_ = nullptr;
@@ -635,6 +652,9 @@ bool ActuationModule::load(Host& host)
 
     hook(host, "update_shot_regulator", &on_regulator, regulator_);
     hook(host, "fire_weapon_from_event", &on_fire, fire_);
+    hook(host, "fire_weapon_bolt", &on_bolt, bolt_);
+    hook(host, "fire_weapon_missile", &on_missile, missile_);
+    hook(host, "fire_weapon_grenade", &on_grenade, grenade_);
     hook(host, "shot_precision", &on_precision, precision_);
     if (shot_direction_ && precision_)
         hook(host, "shoot_trajectory", &on_trajectory, trajectory_);
@@ -2022,6 +2042,32 @@ void ActuationModule::on_fire(void* npc, void* target, void* weapon)
             return;
     }
     self->fire_(npc, target, weapon);
+}
+
+Slot ActuationModule::foreseen(void* weapon, Slot claimed)
+{
+    if (!weapon || !static_cast<std::uint8_t>(claimed) || self->at_.weapon_owner == 0)
+        return claimed;
+    const auto lock = self->host_->guard();
+    return self->npc_of(read<Handle>(weapon, self->at_.weapon_owner)) ? 0 : claimed;
+}
+
+void* ActuationModule::on_bolt(void* weapon, void* from, void* way, float speed, Slot a, Slot b, Slot c,
+                               Slot predicted, Slot d, Slot e, Slot f)
+{
+    return self->bolt_(weapon, from, way, speed, a, b, c, foreseen(weapon, predicted), d, e, f);
+}
+
+void* ActuationModule::on_missile(void* weapon, Slot a, void* from, void* way, Slot b, Slot c, Slot d, Slot e,
+                                  Slot predicted, Slot f, Slot g, Slot h, Slot i)
+{
+    return self->missile_(weapon, a, from, way, b, c, d, e, foreseen(weapon, predicted), f, g, h, i);
+}
+
+void* ActuationModule::on_grenade(void* weapon, void* from, void* way, float fuse, Slot a, Slot b, Slot c,
+                                  Slot predicted, Slot d)
+{
+    return self->grenade_(weapon, from, way, fuse, a, b, c, foreseen(weapon, predicted), d);
 }
 
 float ActuationModule::on_precision(void* npc, void* target)

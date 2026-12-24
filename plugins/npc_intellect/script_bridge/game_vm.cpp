@@ -101,14 +101,16 @@ bool GameVms::load(Host& host, std::string& problem)
         else
             missing(std::string("value ") + name);
     }
-    std::int64_t closure = 0, native_closure = 0, index_bits = 0;
-    if (build.value("script_type.closure", closure) && build.value("script_type.native_closure", native_closure))
+    std::int64_t closure = 0, native_closure = 0, of_function = 0, index_bits = 0;
+    if (build.value("script_type.closure", closure) && build.value("script_type.native_closure", native_closure) &&
+        build.value("script_type.function", of_function))
     {
         closure_tag_ = static_cast<std::uint32_t>(closure);
         native_closure_tag_ = static_cast<std::uint32_t>(native_closure);
+        function_tag_ = static_cast<std::uint32_t>(of_function);
     }
     else
-        missing("value script_type.closure or script_type.native_closure");
+        missing("value script_type.closure, script_type.native_closure or script_type.function");
     if (build.value("handle.index_bits", index_bits) && index_bits > 0 && index_bits < 32)
         mask_ = (std::uint32_t{1} << index_bits) - 1;
     else
@@ -157,7 +159,8 @@ bool GameVms::load(Host& host, std::string& problem)
 
     // What follows switches off 1 ability each when it is missing.
     if (!function("script_find_function", find_) || !function("script_type_text", type_text_) ||
-        !field("script_closure.type", 8, closure_type_at_))
+        !field("script_closure.function", sizeof(SqObject), closure_function_at_) ||
+        !field("script_function.type", sizeof(void*), function_type_at_))
     {
         find_ = nullptr;
         plugin::warn("script_bridge: functions of the game's scripts cannot be called in this game build");
@@ -342,9 +345,12 @@ void* GameVms::find_function(std::string_view name, std::string_view signature,
     void* const found = find_ && vm ? find_(vm, std::string(name).c_str(), nullptr, nullptr) : nullptr;
     if (!found)
         return nullptr;
-    const SqObject function = read<SqObject>(found, 0);
+    const SqObject closure = read<SqObject>(found, 0);
+    const SqObject function = closure.type == closure_tag_ && closure.value
+                                  ? read<SqObject>(closure.value, closure_function_at_)
+                                  : SqObject{};
     const void* const type =
-        function.type == closure_tag_ && function.value ? read<void*>(function.value, closure_type_at_) : nullptr;
+        function.type == function_tag_ && function.value ? read<void*>(function.value, function_type_at_) : nullptr;
     const char* const text = type ? type_text_(type) : nullptr;
     if (text && same_signature(text, signature))
         return found;

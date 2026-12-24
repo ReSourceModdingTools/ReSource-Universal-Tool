@@ -50,6 +50,7 @@ struct PlannerGame
     std::vector<std::string> no_ammo_conditions;
     std::vector<std::string> synced_melee_schedules;
     std::vector<std::string> flinch_schedules;
+    std::vector<std::string> flinch_selectors; // of the game, passed over for whoever has clips for the "hit" rows
     std::map<std::string, double, std::less<>> trait_fallback; // for somebody without an outfit
     double friend_near = 0; // units to a man of another squad
 };

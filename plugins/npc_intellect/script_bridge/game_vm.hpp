@@ -168,7 +168,7 @@ class GameVms
     std::array<void*, 3> started_{};
     std::array<void* const*, 3> globals_{};
     std::map<std::uint32_t, StackType> tags_;
-    std::uint32_t closure_tag_ = 0, native_closure_tag_ = 0, table_tag_ = 0;
+    std::uint32_t closure_tag_ = 0, function_tag_ = 0, native_closure_tag_ = 0, table_tag_ = 0;
     std::uint32_t root_at_ = 0, shared_at_ = 0, vm_at_ = 0, native_at_ = 0, handle_at_ = 0;
     std::uint32_t client_handle_at_ = 0, client_scriptable_at_ = 0;
     const unsigned char* entities_ = nullptr;
@@ -178,7 +178,8 @@ class GameVms
     InstanceFn server_instance_ = nullptr, client_instance_ = nullptr;
     FindFn find_ = nullptr;
     TypeTextFn type_text_ = nullptr;
-    std::uint32_t closure_type_at_ = 0;
+    std::uint32_t closure_function_at_ = 0; // a closure holds the function it was made of
+    std::uint32_t function_type_at_ = 0;    // and only that one has the type
     KeepFn keep_ = nullptr;
     FreeFn free_ = nullptr;
     RawGetFn raw_get_ = nullptr;

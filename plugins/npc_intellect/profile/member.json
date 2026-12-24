@@ -437,6 +437,11 @@
   "flinch_schedules": [
    "BIG_FLINCH"
   ],
+  // The game's own reaction to a hit knows no body part and plays knockback clips of 5 seconds. It is passed over for
+  // every soldier whose model has clips for the "hit" rows of "flinches". Empty: the game's reaction comes first.
+  "flinch_selectors": [
+   "SelectSchedule_Flinch"
+  ],
   "trait_fallback": {"mobility": 0.5, "footing": 0.5, "panic_resistance": 0.5, "surrender": 0.2},
   "comments": {
    "dodge_conditions": "Conditions of the game that report a threat to dodge, and its name in dodges.",

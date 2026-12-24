@@ -59,6 +59,9 @@
    "hooks": [
     "update_shot_regulator",
     "fire_weapon_from_event",
+    "fire_weapon_bolt",
+    "fire_weapon_missile",
+    "fire_weapon_grenade",
     "shoot_trajectory",
     "shot_precision",
     "parse_weapon_settings",
@@ -82,6 +85,8 @@
     "gather_conditions",
     "npc_destructor",
     "selector_registrar",
+    "get_new_schedule",
+    "run_schedule_selector",
     "think_pass"
    ],
    "needs": [

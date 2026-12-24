@@ -429,8 +429,9 @@ void sound_way_tests()
     board.configure(settings);
     const Vec3 door{0, 700, 0};
     bool direct = false;
+    // Like the plugin's own function, which reads the wall settings from the board that asks it.
     board.set_sound([&](const Vec3&, const Vec3&, SensesBoard::SoundWay& out) {
-        out.length = 4000;
+        out.length = board.settings().hearing.react >= 0 ? 4000 : 0;
         out.from = door;
         out.direct = direct;
         return true;
@@ -449,6 +450,23 @@ void sound_way_tests()
               distance(board.percepts()[0].heard_from, door) == 0 &&
               std::abs(static_cast<double>(board.percepts()[0].error_radius) - 4000 * settings.hearing.error_share) < 1,
           "senses: a sound around a corner comes from the opening and is as vague as its way is long");
+
+    SensesBoard::Emitter engine;
+    engine.range = 2000;
+    engine.on = kOpponent;
+    board.set_emitter("engine", engine);
+    board.move_emitters(
+        [&](Handle, Vec3& at) {
+            at = {500, 0, 0};
+            return board.emitters().size() == 1;
+        },
+        11);
+    check(board.emitters().at("engine").at.x == 500 && board.ambience({}, 11, [&](const SensesBoard::Emitter& one) {
+              return board.settings().hearing.react >= 0 ? static_cast<double>(one.at.x) : 0.0;
+          }) > 1,
+          "senses: functions from outside may ask the board that calls them");
+    board.move_emitters([](Handle, Vec3&) { return false; }, 11);
+    check(board.emitters().empty(), "senses: what made the noise is gone, so is the noise");
 
     NoiseRow row;
     row.stimulus = "gunfire";

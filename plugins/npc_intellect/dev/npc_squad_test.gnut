@@ -2575,9 +2575,10 @@ void function DEV_TestUnarmed( string row = "" )
 
 void function TestIdle_Thread( string row, bool armed )
 {
-	int run = NpcTest_Begin( armed ? "routines" : "unarmed soldiers", "stay unseen: they walk rounds, stand guard, visit each other, talk, lean, sit. Sitting needs a chair near them, consoles a console", "alert.,comms.banter,comm.voiced" )
+	int run = NpcTest_Begin( armed ? "routines" : "unarmed soldiers", "they are on your team, so you can stand next to them: they walk rounds, stand guard, visit each other, talk, lean, sit. Sitting needs a chair near them, consoles a console", "alert.,comms.banter,comm.voiced" )
 	entity player = NpcTest_Player()
-	vector middle = NpcTest_Place( player, 1000.0, 0.0 )
+	int team = player.GetTeam() // an enemy they can see or hear ends every routine
+	vector middle = NpcTest_Place( player, 400.0, 0.0 )
 	array<string> rows = NpcTest_Ids( "idle.json", "/rows" )
 	bool known = row == "" || rows.contains( row )
 	if ( !known )
@@ -2600,12 +2601,12 @@ void function TestIdle_Thread( string row, bool armed )
 	}
 	array<entity> soldiers = []
 	if ( armed )
-		soldiers = NpcTest_Squad( "rifleman,rifleman,smg", file.testTeam, middle, player.EyeAngles().y )
+		soldiers = NpcTest_Squad( "rifleman,rifleman,smg", team, middle, player.EyeAngles().y )
 	else
 	{
 		for ( int i = 0; i < 3; i++ )
 		{
-			entity soldier = CreateSoldier( file.testTeam, NpcTest_OnMesh( middle + < 80.0 * float( i ), 0, 0 > ), < 0, player.EyeAngles().y, 0 > )
+			entity soldier = CreateSoldier( team, NpcTest_OnMesh( middle + < 80.0 * float( i ), 0, 0 > ), < 0, player.EyeAngles().y, 0 > )
 			DispatchSpawn( soldier )
 			SetSquad( soldier, "npctest_unarmed" )
 			TakeAllWeapons( soldier )

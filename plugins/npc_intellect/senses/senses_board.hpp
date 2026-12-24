@@ -135,6 +135,7 @@ class SensesBoard
         Percept percept;
         Vec3 source;
         Vec3 listener;
+        std::optional<SoundWay> way; // empty: nobody could say
     };
     struct Noise
     {
@@ -145,11 +146,12 @@ class SensesBoard
     bool closed(Handle soldier) const;
     double pressure_on(Handle observer) const;
     void trace(Written& heard) const;
-    void collect(double now);
+    void collect(std::vector<Written>& written, double now);
     void draw_errors(Kernel& kernel);
     void watch_events(Kernel& kernel, double now, std::vector<Event>& events);
     void prune(double now);
 
+    // Never held while a function from outside runs: what it asks may come back to this board.
     mutable std::mutex lock_;
     SensesSettings settings_;
     bool ready_ = false;

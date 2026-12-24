@@ -262,26 +262,48 @@ std::map<std::string, SensesBoard::Emitter> SensesBoard::emitters() const
 
 void SensesBoard::move_emitters(const std::function<bool(Handle, Vec3&)>& at, double now)
 {
+    std::map<Handle, std::optional<Vec3>> places; // empty: he is gone
+    for (const auto& [id, emitter] : emitters())
+        if (emitter.on != kNoHandle && !places.contains(emitter.on))
+        {
+            Vec3 place = emitter.at;
+            const bool there = at(emitter.on, place);
+            places[emitter.on] = there ? std::optional<Vec3>(place) : std::nullopt;
+        }
     const std::lock_guard<std::mutex> guard(lock_);
     std::erase_if(emitters_, [&](auto& entry) {
         Emitter& emitter = entry.second;
-        return (emitter.until >= 0 && now >= emitter.until) ||
-               (emitter.on != kNoHandle && !at(emitter.on, emitter.at));
+        if (emitter.until >= 0 && now >= emitter.until)
+            return true;
+        const auto place = places.find(emitter.on);
+        if (place == places.end())
+            return false;
+        if (place->second)
+            emitter.at = *place->second;
+        return !place->second;
     });
 }
 
 double SensesBoard::ambience(const Vec3& ear, double now, const AwayFn& away) const
 {
-    const std::lock_guard<std::mutex> guard(lock_);
+    std::map<std::string, Emitter> all;
+    HearingSettings hearing;
+    {
+        const std::lock_guard<std::mutex> guard(lock_);
+        if (emitters_.empty())
+            return 0;
+        all = emitters_;
+        hearing = settings_.hearing;
+    }
     double loudest = 0;
-    for (const auto& [id, emitter] : emitters_)
+    for (const auto& [id, emitter] : all)
         if (emitter.until < 0 || now < emitter.until)
         {
-            const double straight = loudness(settings_.hearing, emitter.range,
+            const double straight = loudness(hearing, emitter.range,
                                              static_cast<double>(distance(ear, emitter.at)));
             // Walls only make it quieter, so nobody has to look when it does not matter.
             if (straight > loudest)
-                loudest = std::max(loudest, away ? loudness(settings_.hearing, emitter.range, away(emitter)) : straight);
+                loudest = std::max(loudest, away ? loudness(hearing, emitter.range, away(emitter)) : straight);
         }
     return loudest;
 }
@@ -289,16 +311,19 @@ double SensesBoard::ambience(const Vec3& ear, double now, const AwayFn& away) co
 bool SensesBoard::noise(Handle listener, const Vec3& here, Handle owner, const Vec3& source, const NoiseRow& row,
                         double now, double range)
 {
-    const std::lock_guard<std::mutex> guard(lock_);
+    std::unique_lock<std::mutex> guard(lock_);
     if (!ready_)
         return false;
     const auto [last, fresh] = heard_.try_emplace({{listener, owner}, row.stimulus}, now);
     if (!fresh && now - last->second < settings_.hearing.repeat_after)
         return false;
     last->second = now;
-    const auto ear = ear_.find(listener);
+    const SoundFn sound = sound_;
+    guard.unlock();
     SoundWay way;
-    const bool traced = sound_ && sound_(source, here, way);
+    const bool traced = sound && sound(source, here, way);
+    guard.lock();
+    const auto ear = ear_.find(listener);
     const HeardPlace heard =
         heard_place(settings_.hearing, here, source, ear != ear_.end() ? ear->second.first : 0.0,
                     ear != ear_.end() ? ear->second.second : 0.0, traced ? way.length : -1.0);
@@ -327,9 +352,9 @@ bool SensesBoard::noise(Handle listener, const Vec3& here, Handle owner, const V
 // What the engine wrote at once was blurred by the straight line. The mind gets it by the way the sound took.
 void SensesBoard::trace(Written& heard) const
 {
-    SoundWay way;
-    if (!sound_ || !sound_(heard.source, heard.listener, way))
+    if (!heard.way)
         return;
+    const SoundWay& way = *heard.way;
     const auto ear = ear_.find(heard.percept.observer);
     const HeardPlace place = heard_place(settings_.hearing, heard.listener, heard.source,
                                          ear != ear_.end() ? ear->second.first : 0.0,
@@ -340,17 +365,16 @@ void SensesBoard::trace(Written& heard) const
     heard.percept.has_heard_from = !way.direct;
 }
 
-void SensesBoard::collect(double now)
+void SensesBoard::collect(std::vector<Written>& written, double now)
 {
     percepts_.clear();
-    for (Written& entry : written_)
+    for (Written& entry : written)
     {
         const bool heard = entry.percept.sense == Sense::hearing;
         if (heard)
             trace(entry);
         (heard ? waiting_ : percepts_).push_back(entry.percept);
     }
-    written_.clear();
     std::erase_if(waiting_, [&](const Percept& percept) {
         if (now - percept.time < settings_.hearing.react)
             return false;
@@ -428,11 +452,23 @@ void SensesBoard::prune(double now)
 void SensesBoard::tick(Kernel& kernel, double now)
 {
     std::vector<Event> events;
+    std::vector<Written> written;
+    SoundFn sound;
     {
         const std::lock_guard<std::mutex> guard(lock_);
         if (!ready_)
             return;
-        collect(now);
+        written.swap(written_);
+        sound = sound_;
+    }
+    for (Written& entry : written)
+        if (SoundWay way; entry.percept.sense == Sense::hearing && sound && sound(entry.source, entry.listener, way))
+            entry.way = way;
+    {
+        const std::lock_guard<std::mutex> guard(lock_);
+        if (!ready_)
+            return;
+        collect(written, now);
         draw_errors(kernel);
         watch_events(kernel, now, events);
         std::erase_if(noises_, [&](Noise& noise) {

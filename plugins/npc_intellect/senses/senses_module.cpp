@@ -85,10 +85,142 @@ bool carries_weapon(const void* npc)
     return static_cast<std::int64_t>(weapon) != g_layout.invalid && weapon != kNoHandle;
 }
 
+bool is_player(const void* entity)
+{
+    using AskFn = bool(__fastcall*)(const void* self);
+    const auto table = read<std::uintptr_t>(entity, 0);
+    return (*reinterpret_cast<const AskFn*>(table + static_cast<std::uintptr_t>(g_layout.is_player)))(entity);
+}
+
+Gait gait_of(const void* player)
+{
+    // The duck state is 1 or 2 while he crouches or goes down.
+    if (read<std::uint8_t>(player, g_layout.sprinting) != 0 || read<std::uint8_t>(player, g_layout.sliding) != 0)
+        return Gait::Loud;
+    const std::int32_t duck = read<std::int32_t>(player, g_layout.duck_state);
+    return duck == 1 || duck == 2 ? Gait::Crouched : Gait::Walking;
+}
+
+// What the ears need to know of the settings and of the weapons people hold. The engine may ask from a sensing job.
+std::mutex g_ear_lock;
+std::vector<NoiseRow> g_noises;
+std::vector<std::uint32_t> g_noise_bits; // 1 per row of g_noises
+HearingSettings g_hearing;
+std::vector<QuietWeapon> g_quiet_weapons;
+std::map<Handle, std::string> g_held;
+
+double share_of_shot(Handle who)
+{
+    const std::lock_guard<std::mutex> guard(g_ear_lock);
+    const auto held = g_held.find(who);
+    return held != g_held.end() ? shot_share(g_quiet_weapons, held->second) : 1;
+}
+
+// 1 record of the game's list of sounds, with the range it really has.
+struct Sound
+{
+    Handle owner = kNoHandle;
+    Vec3 at;
+    double range = 0;     // below 0: nobody hears it
+    bool friendly = false; // a friend who walks or shoots is nothing to worry about
+    std::optional<NoiseRow> row;
+};
+
+std::vector<Sound> sounds_at(Host& host, const void* npc)
+{
+    std::vector<Sound> out;
+    const Layout& l = g_layout;
+    const void* const senses = read<const void*>(npc, l.senses);
+    const void* const sounds =
+        *reinterpret_cast<const void* const*>(static_cast<std::uintptr_t>(host.image().base + l.sounds));
+    if (!senses || !sounds)
+        return out;
+    const std::lock_guard<std::mutex> guard(g_ear_lock);
+    std::int32_t index = read<std::int32_t>(senses, l.heard_head);
+    // The list links every record at most once, so it is no longer than the engine's table of records.
+    for (std::int64_t step = 0; step < l.sound_capacity && index >= 0 && index < l.sound_capacity; ++step)
+    {
+        const std::size_t at = l.sound_records + static_cast<std::size_t>(index) * l.sound_size;
+        const std::uint32_t types = read<std::uint32_t>(sounds, at + l.sound_types);
+        const Handle maker = read<Handle>(sounds, at + l.sound_owner);
+        Sound sound;
+        sound.owner = static_cast<std::int64_t>(maker) == l.invalid ? kNoHandle : maker;
+        sound.at = read<Vec3>(sounds, at + l.sound_origin);
+        sound.range = static_cast<double>(read<float>(sounds, at + l.sound_radius));
+        index = read<std::int32_t>(senses, l.heard_links + static_cast<std::size_t>(index) * sizeof(index));
+        const void* const entity = sound.owner != kNoHandle ? host.entity(sound.owner) : nullptr;
+        for (std::size_t row = 0; row < g_noise_bits.size() && !sound.row; ++row)
+            if ((types & g_noise_bits[row]) != 0 && !(g_noises[row].ownerless && sound.owner != kNoHandle))
+                sound.row = g_noises[row];
+        if (sound.row)
+        {
+            sound.friendly = sound.row->places && entity &&
+                             read<std::int32_t>(entity, l.team) == read<std::int32_t>(npc, l.team);
+            if (sound.row->footstep && g_have_gait && entity && is_player(entity))
+            {
+                const Gait gait = gait_of(entity);
+                sound.range = step_range(gait, sound.range, g_hearing.walk_range);
+                sound.row->own_range = sound.row->own_range || gait != Gait::Loud;
+            }
+            if (sound.row->shot)
+                if (const auto held = g_held.find(sound.owner); held != g_held.end())
+                    if (const double share = shot_share(g_quiet_weapons, held->second); share != 1)
+                    {
+                        sound.range *= share;
+                        sound.row->own_range = true;
+                    }
+        }
+        out.push_back(std::move(sound));
+    }
+    return out;
+}
+
+// Whether a sound reaches the ear and is not lost in louder ones: what makes noise all the time, a friend's gun, or
+// another kind of noise.
+bool audible(const std::vector<Sound>& all, const Sound& sound, const Vec3& ear, double now)
+{
+    const HearingSettings hearing = g_board.settings().hearing;
+    const auto level = [&](const Sound& one) {
+        return loudness(hearing, one.range, static_cast<double>(distance(ear, one.at)));
+    };
+    const double own = level(sound);
+    if (!(own > 0))
+        return false;
+    double background = g_board.ambience(ear, now);
+    for (const Sound& other : all)
+    {
+        const bool same = other.owner == sound.owner && sound.owner != kNoHandle;
+        const bool alike = !other.friendly && other.row && sound.row && other.row->stimulus == sound.row->stimulus;
+        if (&other != &sound && !same && !alike)
+            background = std::max(background, level(other));
+    }
+    return !drowned(hearing, own, background);
+}
+
+// The game is about to tell him where somebody is whom he heard. False: his ears could not have picked him out.
+bool heard_him(const void* npc, Handle target)
+{
+    if (!g_have_noises || !g_board.ready())
+        return true;
+    const std::vector<Sound> sounds = sounds_at(*g_host, npc);
+    const Vec3 here = read<Vec3>(npc, g_layout.origin);
+    bool listed = false;
+    for (const Sound& sound : sounds)
+        if (sound.owner == target)
+        {
+            listed = true;
+            if (audible(sounds, sound, here, g_host->time()))
+                return true;
+        }
+    return !listed;
+}
+
 unsigned char __fastcall hook_update(void* npc, void* target, const Vec3* position, int reason, void* reporter)
 {
     if (!npc || !position || !is_entity(target))
         return g_update(npc, target, position, reason, reporter);
+    if (reason == g_reasons.heard && !heard_him(npc, handle_of(target)))
+        return 0;
     MemoryWrite written;
     written.reason = reason;
     written.has_reporter = is_entity(reporter);
@@ -246,7 +378,7 @@ class SensesModule final : public Module, public Senses
             plugin::warn("%s cannot be used%s", kFile, g_board.ready() ? ". The previous settings stay" : "");
             return;
         }
-        noise_bits_.clear();
+        std::vector<std::uint32_t> all_bits;
         for (const NoiseRow& row : next.noises)
         {
             std::uint32_t bits = 0;
@@ -258,16 +390,44 @@ class SensesModule final : public Module, public Senses
                 else
                     plugin::warn("%s: bindings lack the value %s", kFile, name.c_str());
             }
-            noise_bits_.push_back(bits);
+            all_bits.push_back(bits);
         }
-        noises_ = next.noises;
-        walk_range_ = next.hearing.walk_range;
+        {
+            const std::lock_guard<std::mutex> guard(g_ear_lock);
+            g_noises = next.noises;
+            g_noise_bits = std::move(all_bits);
+            g_hearing = next.hearing;
+            g_quiet_weapons = next.quiet_weapons;
+        }
         g_board.configure(next);
     }
 
     void level_start(Host&) override
     {
         g_board.clear();
+        const std::lock_guard<std::mutex> guard(g_ear_lock);
+        g_held.clear();
+    }
+
+    void event(Host& host, const Event& said) override
+    {
+        if (said.kind == "weapon.held")
+        {
+            const std::lock_guard<std::mutex> guard(g_ear_lock);
+            g_held[said.source] = std::string(said.text("held"));
+        }
+        else if (said.kind == "ambient.started")
+        {
+            SensesBoard::Emitter emitter;
+            emitter.at = said.position;
+            emitter.on = said.source;
+            emitter.range = said.number("range");
+            const double seconds = said.number("seconds");
+            emitter.until = seconds > 0 ? host.time() + seconds : -1;
+            g_board.set_emitter(std::string(said.text("id")), emitter);
+        }
+        else if (said.kind == "ambient.stopped")
+            g_board.remove_emitter(std::string(said.text("id")));
     }
 
     void removed(void* npc) override
@@ -329,6 +489,18 @@ class SensesModule final : public Module, public Senses
                     hidden.insert(target);
             g_board.set_cloaked(std::move(hidden));
         }
+        g_board.move_emitters(
+            [&](Handle who, Vec3& at) {
+                const void* const entity = host.entity(who);
+                if (entity)
+                    at = read<Vec3>(entity, g_layout.origin);
+                return entity != nullptr;
+            },
+            now);
+        {
+            const std::lock_guard<std::mutex> guard(g_ear_lock);
+            std::erase_if(g_held, [&](const auto& entry) { return !host.entity(entry.first); });
+        }
         g_board.tick(host.kernel(), now);
     }
 
@@ -383,6 +555,18 @@ class SensesModule final : public Module, public Senses
         return true;
     }
 
+    double shot_share(Handle who) const override
+    {
+        return share_of_shot(who);
+    }
+
+    bool drowned(const Vec3& ear, const Vec3& source, double range) const override
+    {
+        const HearingSettings hearing = g_board.settings().hearing;
+        return npci::drowned(hearing, loudness(hearing, range, static_cast<double>(distance(ear, source))),
+                             g_board.ambience(ear, g_host->time()));
+    }
+
   private:
     static bool find_gait_layout(const Build& build)
     {
@@ -396,22 +580,6 @@ class SensesModule final : public Module, public Senses
         };
         return field("player.sprinting", 1, l.sprinting) && field("player.sliding", 1, l.sliding) &&
                field("player.duck_state", 4, l.duck_state) && build.value("vtable.is_player", l.is_player);
-    }
-
-    static bool is_player(const void* entity)
-    {
-        using AskFn = bool(__fastcall*)(const void* self);
-        const auto table = read<std::uintptr_t>(entity, 0);
-        return (*reinterpret_cast<const AskFn*>(table + static_cast<std::uintptr_t>(g_layout.is_player)))(entity);
-    }
-
-    static Gait gait_of(const void* player)
-    {
-        // The duck state is 1 or 2 while he crouches or goes down.
-        if (read<std::uint8_t>(player, g_layout.sprinting) != 0 || read<std::uint8_t>(player, g_layout.sliding) != 0)
-            return Gait::Loud;
-        const std::int32_t duck = read<std::int32_t>(player, g_layout.duck_state);
-        return duck == 1 || duck == 2 ? Gait::Crouched : Gait::Walking;
     }
 
     static bool find_noise_layout(const Build& build)
@@ -435,55 +603,13 @@ class SensesModule final : public Module, public Senses
 
     void hear(Host& host, const void* npc, Handle listener, double now)
     {
-        const Layout& l = g_layout;
-        const void* const senses = read<const void*>(npc, l.senses);
-        const void* const sounds =
-            *reinterpret_cast<const void* const*>(static_cast<std::uintptr_t>(host.image().base + l.sounds));
-        if (!senses || !sounds)
-            return;
-        const Vec3 here = read<Vec3>(npc, l.origin);
-        std::int32_t index = read<std::int32_t>(senses, l.heard_head);
-        // The list links every record at most once, so it is no longer than the engine's table of records.
-        for (std::int64_t step = 0; step < l.sound_capacity && index >= 0 && index < l.sound_capacity; ++step)
-        {
-            const std::size_t at = l.sound_records + static_cast<std::size_t>(index) * l.sound_size;
-            const std::uint32_t types = read<std::uint32_t>(sounds, at + l.sound_types);
-            const Handle maker = read<Handle>(sounds, at + l.sound_owner);
-            const Vec3 source = read<Vec3>(sounds, at + l.sound_origin);
-            const double range = static_cast<double>(read<float>(sounds, at + l.sound_radius));
-            index = read<std::int32_t>(senses, l.heard_links + static_cast<std::size_t>(index) * sizeof(index));
-            for (std::size_t row = 0; row < noise_bits_.size(); ++row)
-            {
-                if ((types & noise_bits_[row]) == 0)
-                    continue;
-                const Handle owner = static_cast<std::int64_t>(maker) == l.invalid ? kNoHandle : maker;
-                const void* const entity = owner != kNoHandle ? host.entity(owner) : nullptr;
-                // A friend who walks or shoots is nothing to worry about.
-                if (noises_[row].places && entity &&
-                    read<std::int32_t>(entity, l.team) == read<std::int32_t>(npc, l.team))
-                    break;
-                NoiseRow heard = noises_[row];
-                double carries = range;
-                if (heard.footstep && g_have_gait && entity && is_player(entity))
-                {
-                    const Gait gait = gait_of(entity);
-                    carries = step_range(gait, range, walk_range_);
-                    if (gait != Gait::Loud)
-                    {
-                        if (carries < 0 || static_cast<double>(distance(here, source)) > carries)
-                            break;
-                        heard.own_range = true;
-                    }
-                }
-                g_board.noise(listener, here, owner, source, heard, now, carries);
-                break;
-            }
-        }
+        const Vec3 here = read<Vec3>(npc, g_layout.origin);
+        const std::vector<Sound> sounds = sounds_at(host, npc);
+        for (const Sound& sound : sounds)
+            if (sound.row && !sound.friendly && audible(sounds, sound, here, now))
+                g_board.noise(listener, here, sound.owner, sound.at, *sound.row, now, sound.range);
     }
 
-    std::vector<NoiseRow> noises_;
-    double walk_range_ = 0;
-    std::vector<std::uint32_t> noise_bits_; // 1 per row of noises_
     bool delivery_ = false;
 };
 } // namespace

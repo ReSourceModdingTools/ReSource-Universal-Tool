@@ -534,6 +534,12 @@ void KnowledgeBoard::voice(Handle soldier, Mind& own, std::string_view stimulus,
     worries_.push_back(worry);
 }
 
+double KnowledgeBoard::heard_within(std::string_view what) const
+{
+    const auto row = settings_.observations.rows.find(what);
+    return row != settings_.observations.rows.end() ? row->second.heard_within : 0;
+}
+
 bool KnowledgeBoard::witness(Handle soldier, Handle player, std::string_view what, const Vec3& where, bool in_sight,
                              double amount, Handle victim)
 {

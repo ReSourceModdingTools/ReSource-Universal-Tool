@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <limits>
 #include <utility>
 
 namespace npci
@@ -13,14 +14,55 @@ double between(double from, double to, double share)
     return from + (to - from) * std::clamp(share, 0.0, 1.0);
 }
 
+void read_ranges(const Json* list, std::vector<NoticeRange>& out, SettingsReport& report)
+{
+    out.clear();
+    if (!list || !list->IsArray() || list->Empty())
+    {
+        report.errors.push_back("senses.notice needs the list ranges");
+        return;
+    }
+    for (const Json& entry : list->GetArray())
+    {
+        NoticeRange row;
+        SettingsSection section(&entry, "senses.notice.ranges", report);
+        section.words("name", row.name);
+        if (section.nested("to"))
+            section.positive("to", row.to);
+        if (section.nested("seconds"))
+            section.number("seconds", row.seconds);
+        if (!out.empty() && (out.back().to <= 0 || (row.to > 0 && row.to <= out.back().to)))
+            report.errors.push_back("senses.notice.ranges: " + row.name + " has to end behind the one before it");
+        out.push_back(row);
+    }
+}
+
+void read_quiet_weapons(const Json* list, std::vector<QuietWeapon>& out, SettingsReport& report)
+{
+    if (!list || !list->IsArray())
+    {
+        report.errors.push_back("senses needs the list quiet_weapons");
+        return;
+    }
+    for (const Json& entry : list->GetArray())
+    {
+        QuietWeapon row;
+        SettingsSection section(&entry, "senses.quiet_weapons", report);
+        section.words("weapon", row.weapon);
+        section.words("mod", row.mod);
+        section.number("sound", row.sound);
+        out.push_back(row);
+    }
+}
+
 void read_notice(const Json* object, NoticeSettings& out, SettingsReport& report)
 {
     SettingsSection section(object, "senses.notice", report);
     section.positive("least", out.least);
-    section.positive("identify", out.identify);
-    section.number("near_distance", out.near_distance);
-    section.positive("far_distance", out.far_distance);
-    section.positive("far_factor", out.far_factor);
+    read_ranges(section.nested("ranges"), out.ranges, report);
+    section.positive("cone_length", out.cone_length);
+    section.positive("alert_reach", out.alert_reach);
+    section.positive("combat_reach", out.combat_reach);
     section.positive("idle_factor", out.idle_factor);
     section.positive("alert_factor", out.alert_factor);
     section.positive("combat_factor", out.combat_factor);
@@ -41,8 +83,6 @@ void read_notice(const Json* object, NoticeSettings& out, SettingsReport& report
     section.positive("forget_after", out.forget_after);
     section.share("glimpse_at", out.glimpse_at);
     section.number("remember", out.remember);
-    if (out.far_distance <= out.near_distance)
-        report.errors.push_back("senses.notice: far_distance has to be above near_distance");
     if (out.edge_angle <= out.centre_angle)
         report.errors.push_back("senses.notice: edge_angle has to be above centre_angle");
     if (out.fast_speed <= out.still_speed)
@@ -66,6 +106,10 @@ void read_noises(const Json* list, std::vector<NoiseRow>& out, SettingsReport& r
             section.toggle("own_range", row.own_range);
         if (section.nested("footstep"))
             section.toggle("footstep", row.footstep);
+        if (section.nested("shot"))
+            section.toggle("shot", row.shot);
+        if (section.nested("ownerless"))
+            section.toggle("ownerless", row.ownerless);
         section.nested("bits");
         row.bits = texts(entry, "bits");
         if (row.bits.empty() || row.stimulus.empty())
@@ -107,6 +151,8 @@ bool read_senses_settings(std::string_view text, SensesSettings& out, Problems& 
             hearing.positive("react", next.hearing.react);
             hearing.number("repeat_after", next.hearing.repeat_after);
             hearing.number("walk_range", next.hearing.walk_range);
+            hearing.number("mask_ratio", next.hearing.mask_ratio);
+            hearing.positive("closest", next.hearing.closest);
         }
         {
             SettingsSection sharing(file.nested("sharing"), "senses.sharing", report);
@@ -121,6 +167,7 @@ bool read_senses_settings(std::string_view text, SensesSettings& out, Problems& 
             zones.number("conceal_notice", next.zones.conceal_notice);
         }
         read_noises(file.nested("noises"), next.noises, report);
+        read_quiet_weapons(file.nested("quiet_weapons"), next.quiet_weapons, report);
     }
     if (!report.finish(problems))
         return false;
@@ -132,21 +179,70 @@ bool can_notice(const SensesSettings& settings, const Look& look)
 {
     if (look.concealed && static_cast<double>(look.distance) > settings.zones.conceal_notice)
         return false;
+    // Whoever was made out a moment ago is not lost by a step back.
+    if (const NoticeRange* const range = range_at(settings.notice, look.distance, look.vigilance);
+        !look.known && (!range || range->seconds < 0))
+        return false;
     return look.exposed >= settings.notice.least_exposed;
+}
+
+double shot_share(const std::vector<QuietWeapon>& rows, std::string_view held)
+{
+    const std::size_t space = held.find(' ');
+    const std::string_view name = held.substr(0, space);
+    const std::string_view mods = space == std::string_view::npos ? std::string_view() : held.substr(space);
+    for (const QuietWeapon& row : rows)
+        if (!name.empty() && name.find(row.weapon) != std::string_view::npos &&
+            mods.find(row.mod) != std::string_view::npos)
+            return row.sound;
+    return 1;
+}
+
+double loudness(const HearingSettings& settings, double range, double away)
+{
+    return range > 0 && away <= range ? range / std::max(settings.closest, away) : 0;
+}
+
+bool drowned(const HearingSettings& settings, double noise, double background)
+{
+    return settings.mask_ratio > 0 && background > 0 && background >= noise * settings.mask_ratio;
+}
+
+const NoticeRange* range_at(const NoticeSettings& settings, double distance, Vigilance vigilance)
+{
+    const double reach = vigilance == Vigilance::combat  ? settings.combat_reach
+                         : vigilance == Vigilance::alert ? settings.alert_reach
+                                                         : 1;
+    if (distance > settings.cone_length * reach)
+        return nullptr;
+    for (const NoticeRange& range : settings.ranges)
+        if (range.to <= 0 || distance <= range.to * reach)
+            return &range;
+    return nullptr;
 }
 
 double notice_time(const NoticeSettings& settings, const Look& look)
 {
-    double time = settings.identify;
-    time *= between(1, settings.far_factor,
-                    (static_cast<double>(look.distance) - settings.near_distance) /
-                        (settings.far_distance - settings.near_distance));
+    const NoticeRange* range = range_at(settings, look.distance, look.vigilance);
+    if (!range || range->seconds < 0)
+    {
+        // Too far for a stranger. Somebody he knows takes as long as in the farthest range where he sees at all.
+        range = nullptr;
+        for (const NoticeRange& row : settings.ranges)
+            if (row.seconds >= 0)
+                range = &row;
+        if (!range)
+            return std::numeric_limits<double>::infinity();
+    }
+    double time = range->seconds;
     time *= look.vigilance == Vigilance::combat  ? settings.combat_factor
             : look.vigilance == Vigilance::alert ? settings.alert_factor
                                                  : settings.idle_factor;
     // Pressure narrows what a person takes in: the same angle is then farther out.
     const double narrowing = between(1, settings.pressure_narrowing, look.pressure);
     const double angle = std::max(0.0, look.angle) / narrowing;
+    if (time <= 0 && angle <= settings.edge_angle)
+        return 0;
     time *= between(1, settings.side_factor,
                     (angle - settings.centre_angle) / (settings.edge_angle - settings.centre_angle));
     time *= between(settings.dark_factor, 1, look.light);
@@ -206,10 +302,19 @@ bool Notice::look(const SensesSettings& settings, Look look, double now)
         noticed_ = now;
         return true;
     }
+    look.known = ever_ && now - noticed_ <= settings.notice.remember;
     if (!can_notice(settings, look))
         return false;
-    look.known = ever_ && now - noticed_ <= settings.notice.remember;
-    progress_ += step / notice_time(settings.notice, look);
+    const double needed = notice_time(settings.notice, look);
+    at_once_ = needed <= 0;
+    if (at_once_)
+    {
+        progress_ = 1;
+        ever_ = true;
+        noticed_ = now;
+        return true;
+    }
+    progress_ += step / needed;
     // Conditions that got better late do not make up for the time a person needs at the very least.
     if (progress_ < 1 || now - began_ < settings.notice.least)
         return false;

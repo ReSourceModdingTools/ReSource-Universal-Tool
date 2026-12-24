@@ -78,6 +78,8 @@ class KnowledgeBoard final : public Knowledge
     // `range` above 0: how far this sound carries, in place of the range in alert.json.
     void noise(Handle soldier, std::string_view stimulus, const Vec3& where, double gap,
                const Vec3* heard_from = nullptr, double range = 0);
+    // Units at which something somebody does can be heard, 0: not at all.
+    double heard_within(std::string_view what) const;
     // `what` happened at `where`, in the sight of the soldier or not. Recorded only when he could perceive it.
     bool witness(Handle soldier, Handle player, std::string_view what, const Vec3& where, bool in_sight,
                  double amount, Handle victim);

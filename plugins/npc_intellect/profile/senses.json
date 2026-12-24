@@ -2,13 +2,25 @@
  "format": "npc-intellect-senses-v1",
  "notice": {
   "least": 0.25,
-  "identify": 0.4,
-  "near_distance": 300,
-  "far_distance": 2000,
-  "far_factor": 2.5,
-  "idle_factor": 3,
-  "alert_factor": 1.75,
-  "combat_factor": 1,
+  // How fast a relaxed soldier who looks straight at a standing or walking player makes him out, up to `to` units (100
+  // units are about 2.5 metres). seconds 0: at once, when the player is in the view cone. Without seconds: never.
+  // Without `to`: all the rest. Darkness, cover, a crouch and the edge of his view make it take longer.
+  "ranges": [
+   { "name": "close", "to": 200, "seconds": 0 },
+   { "name": "medium_near", "to": 600, "seconds": 1 },
+   { "name": "medium_far", "to": 1300, "seconds": 2.2 },
+   { "name": "far", "to": 2500, "seconds": 4.5 },
+   { "name": "very_far" }
+  ],
+  // Length of the view cone in units. Nobody is made out beyond it, whatever the ranges say.
+  "cone_length": 3500,
+  // A soldier who suspects something, or fights, looks farther: ranges and cone times this.
+  "alert_reach": 1.3,
+  "combat_reach": 2.5,
+  // And he makes people out faster: the seconds times this.
+  "idle_factor": 1,
+  "alert_factor": 0.6,
+  "combat_factor": 0.35,
   "spread": 0.25,
   "centre_angle": 30,
   "edge_angle": 65,
@@ -33,7 +45,11 @@
   "least_error": 40,
   "react": 0.3,
   "repeat_after": 2,
-    "walk_range": 200
+  "walk_range": 200,
+  // A noise is lost when others at his ear are this many times as loud: a ship that lands, a siren, a friend's gun. How
+  // loud a noise is: the units it carries, divided by the distance. 0: nothing is ever lost.
+  "mask_ratio": 1,
+  "closest": 40
  },
  "sharing": {
   "gate_squad": true,
@@ -47,7 +63,9 @@
  },
  "noises": [
   { "bits": ["sound.explosion"], "stimulus": "explosion", "places": false },
-  { "bits": ["sound.gunfire", "sound.combat"], "stimulus": "gunfire", "places": true },
+  { "bits": ["sound.gunfire", "sound.combat"], "stimulus": "gunfire", "places": true, "shot": true },
+  // ownerless: nobody made it. A distraction that hits the ground, a machine that was hacked.
+  { "bits": ["sound.player"], "stimulus": "strange_noise", "places": false, "own_range": true, "ownerless": true },
   { "bits": ["sound.pain_death"], "stimulus": "death_cry", "places": false },
   { "bits": ["sound.bullet_impact"], "stimulus": "impact", "places": false },
   // footstep: for a player, sprinting and sliding carry as below, walking at most hearing.walk_range units, and
@@ -57,5 +75,15 @@
   // and that takes the place of the range in alert.json.
   { "bits": ["sound.player"], "stimulus": "movement", "places": true, "own_range": true, "footstep": true },
   { "bits": ["sound.subtle"], "stimulus": "quiet_movement", "places": true, "footstep": true }
+ ],
+ // How far shots carry with a suppressor (barrel stabilizer), as a share of the usual range. weapon and mod are a part
+ // of the name, left out: any. The first row that fits counts, so a weapon of its own goes before the others:
+ // { "weapon": "mp_weapon_rspn101", "mod": "barrel_stabilizer_l1", "sound": 0.4 },
+ "quiet_weapons": [
+  { "mod": "barrel_stabilizer_l1", "sound": 0.35 },
+  { "mod": "barrel_stabilizer_l2", "sound": 0.3 },
+  { "mod": "barrel_stabilizer_l3", "sound": 0.25 },
+  { "mod": "barrel_stabilizer_l4", "sound": 0.2 },
+  { "mod": "silencer", "sound": 0.2 }
  ]
 }

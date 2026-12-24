@@ -81,6 +81,7 @@ void SensesBoard::clear()
     gates_.clear();
     noises_.clear();
     heard_.clear();
+    emitters_.clear();
 }
 
 void SensesBoard::forget(Handle who)
@@ -232,10 +233,52 @@ bool SensesBoard::look(Handle observer, Handle target, Look conditions, const Ve
         conditions.person = known->second;
     if (const auto known = reaction_.find(observer); known != reaction_.end())
         conditions.reaction = known->second;
-    const bool noticed = watch.notice.look(settings_, conditions, now) && watch.engine;
+    const bool made_out = watch.notice.look(settings_, conditions, now);
+    // Up close the game's own delay does not count either.
+    watch.engine = watch.engine || (made_out && watch.notice.at_once());
+    const bool noticed = made_out && watch.engine;
     if (noticed)
         seen_[key] = now;
     return noticed;
+}
+
+void SensesBoard::set_emitter(const std::string& id, const Emitter& emitter)
+{
+    const std::lock_guard<std::mutex> guard(lock_);
+    emitters_[id] = emitter;
+}
+
+bool SensesBoard::remove_emitter(const std::string& id)
+{
+    const std::lock_guard<std::mutex> guard(lock_);
+    return emitters_.erase(id) > 0;
+}
+
+std::map<std::string, SensesBoard::Emitter> SensesBoard::emitters() const
+{
+    const std::lock_guard<std::mutex> guard(lock_);
+    return emitters_;
+}
+
+void SensesBoard::move_emitters(const std::function<bool(Handle, Vec3&)>& at, double now)
+{
+    const std::lock_guard<std::mutex> guard(lock_);
+    std::erase_if(emitters_, [&](auto& entry) {
+        Emitter& emitter = entry.second;
+        return (emitter.until >= 0 && now >= emitter.until) ||
+               (emitter.on != kNoHandle && !at(emitter.on, emitter.at));
+    });
+}
+
+double SensesBoard::ambience(const Vec3& ear, double now) const
+{
+    const std::lock_guard<std::mutex> guard(lock_);
+    double loudest = 0;
+    for (const auto& [id, emitter] : emitters_)
+        if (emitter.until < 0 || now < emitter.until)
+            loudest = std::max(loudest, loudness(settings_.hearing, emitter.range,
+                                                 static_cast<double>(distance(ear, emitter.at))));
+    return loudest;
 }
 
 bool SensesBoard::noise(Handle listener, const Vec3& here, Handle owner, const Vec3& source, const NoiseRow& row,
@@ -834,6 +877,46 @@ void register_senses(Registry& registry, SensesBoard& board, Kernel& kernel, Pro
                             b->noise(args.entity_or("soldier", kNoHandle), ear, owner, source, row, k->now()));
                         return true;
                     });
+
+    entries.command("add_ambient",
+                    "Something that makes noise all the time. Quieter noises are lost in it, and it alarms nobody",
+                    {needs("id", Kind::text, "the same id again replaces it"),
+                     takes("position", Kind::vector), takes("on", Kind::entity, "it moves with this entity"),
+                     needs("range", Kind::number, "units it carries, more is louder"),
+                     takes("seconds", Kind::number, "0 or left out: until it is taken away")},
+                    Kind::boolean, [b, k](const Value& args, Value& out, std::string& error) {
+                        SensesBoard::Emitter emitter;
+                        emitter.on = args.entity_or("on", kNoHandle);
+                        if (!vector_of(args, "position", emitter.at) && emitter.on == kNoHandle)
+                        {
+                            error = "needs a position or an entity";
+                            return false;
+                        }
+                        emitter.range = args.number_or("range", 0);
+                        const double seconds = args.number_or("seconds", 0);
+                        emitter.until = seconds > 0 ? k->now() + seconds : -1;
+                        b->set_emitter(std::string(args.text_or("id", "")), emitter);
+                        out = Value::flag(true);
+                        return true;
+                    });
+    entries.command("remove_ambient", "Ends a lasting noise", {needs("id", Kind::text)}, Kind::boolean,
+                    [b](const Value& args, Value& out, std::string&) {
+                        out = Value::flag(b->remove_emitter(std::string(args.text_or("id", ""))));
+                        return true;
+                    });
+    entries.query("ambience", "How loud the lasting noises are at a place, 0: none carries that far. 1 is the edge",
+                  {needs("position", Kind::vector)}, Kind::number, [b, k](const Value& args, Value& out, std::string&) {
+                      Vec3 ear;
+                      vector_of(args, "position", ear);
+                      out = Value::num(b->ambience(ear, k->now()));
+                      return true;
+                  });
+    entries.event("ambient.started", "A lasting noise began. It moves with the source, else it stays at the position",
+                  {needs("id", Kind::text), needs("range", Kind::number, "units it carries"),
+                   takes("seconds", Kind::number, "0: until ambient.stopped")});
+    entries.event("ambient.stopped", "A lasting noise ended", {needs("id", Kind::text)});
+    entries.event("weapon.held", "The source holds another weapon or changed what is on it",
+                  {needs("held", Kind::text, "the name of the weapon and of each mod, with spaces between")});
 
     const std::vector<Param> percept_fields{needs("error", Kind::number, "radius the place may be off by"),
                                             needs("perceived", Kind::number, "game time"),

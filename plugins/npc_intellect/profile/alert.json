@@ -24,6 +24,8 @@
   "glimpse": { "weight": 0.35, "range": 2000, "at_least": 0, "contact": false, "says": "alert.suspicious", "sense": "seen" },
   "movement": { "weight": 0.35, "range": 700, "at_least": 0, "contact": false, "says": "alert.suspicious", "sense": "heard" },
   "quiet_movement": { "weight": 0.05, "range": 120, "at_least": 0, "contact": false, "says": "alert.suspicious", "sense": "heard" },
+  // Something fell or a machine makes noise. He goes and looks, and thinks nothing more of it when nobody is there.
+  "strange_noise": { "weight": 0.6, "range": 1200, "at_least": 0.45, "contact": false, "says": "alert.suspicious", "sense": "heard" },
   "gunfire": { "weight": 0.5, "range": 5000, "at_least": 0, "contact": false, "says": "alert.heard_shots" },
   "impact": { "weight": 0.6, "range": 1500, "at_least": 0.4, "contact": false, "says": "alert.heard_shots" },
   "explosion": { "weight": 0.6, "range": 5000, "at_least": 0, "contact": false, "says": "alert.heard_explosion" },

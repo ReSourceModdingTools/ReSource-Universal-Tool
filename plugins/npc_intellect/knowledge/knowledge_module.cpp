@@ -946,6 +946,16 @@ class KnowledgeModule final : public Module
                 Contact known;
                 if (!board_.contact_of_member(member, who, known) || in_sight(senses, member, who) != seen)
                     continue;
+                // A suppressed shot carries less far, and any noise can be lost in louder ones.
+                const double loud = !seen && senses && what == "shot" ? senses->shot_share(who) : 1;
+                if (!seen && senses)
+                {
+                    const void* const npc = host_->npc(member);
+                    const double carries = board_.heard_within(what) * loud;
+                    if (npc && (static_cast<double>(away) > carries ||
+                                senses->drowned(read<Vec3>(npc, layout_.origin), where, carries)))
+                        continue;
+                }
                 if (board_.witness(member, who, what, where, seen, amount, victim))
                     return member;
             }

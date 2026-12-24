@@ -66,14 +66,74 @@ void settings_tests()
         std::printf("  %s\n", problem.c_str());
     check(!settings.noises.empty() && settings.notice.least > 0, "senses: the shipped file names noises");
     problems.clear();
-    settings.notice.identify = 9;
-    check(!read_senses_settings("[", settings, problems) && !problems.empty() && settings.notice.identify == 9,
+    settings.notice.least = 9;
+    check(!read_senses_settings("[", settings, problems) && !problems.empty() && settings.notice.least == 9,
           "senses: a broken file is refused and changes nothing");
 
     check(step_range(Gait::Loud, 900, 200) == 900 && step_range(Gait::Walking, 900, 200) == 200 &&
               step_range(Gait::Walking, 90, 200) == 90 && step_range(Gait::Walking, 0, 200) == 200 &&
               step_range(Gait::Crouched, 900, 200) < 0,
           "senses: a walking step is heard only close by, a crouched one not at all");
+}
+
+void range_tests()
+{
+    const SensesSettings settings = shipped();
+    Look look;
+    look.angle = 0;
+    look.speed = 100;
+    look.person = -1;
+    look.vigilance = Vigilance::idle;
+    double before = -1;
+    bool slower = true;
+    for (const NoticeRange& range : settings.notice.ranges)
+    {
+        if (!(range.to > 0) || range.seconds < 0)
+            continue;
+        look.distance = static_cast<float>(range.to) - 1;
+        const double takes = notice_time(settings.notice, look);
+        slower = slower && takes > before && can_notice(settings, look);
+        before = takes;
+    }
+    check(slower, "senses: each range farther out takes longer");
+    look.distance = static_cast<float>(settings.notice.cone_length) - 1;
+    check(!can_notice(settings, look), "senses: very far away nobody is made out");
+
+    const HearingSettings& hearing = settings.hearing;
+    check(loudness(hearing, 1000, 500) > loudness(hearing, 1000, 900) && !(loudness(hearing, 1000, 1100) > 1),
+          "senses: a noise is louder up close");
+    check(drowned(hearing, loudness(hearing, 500, 400), loudness(hearing, 5000, 400)) &&
+              !drowned(hearing, loudness(hearing, 5000, 400), loudness(hearing, 500, 400)) &&
+              !drowned(hearing, loudness(hearing, 500, 400), 0),
+          "senses: a quiet noise is lost in a loud one, never the other way round");
+
+    check(shot_share(settings.quiet_weapons, "mp_weapon_rspn101 optic_cq_hcog barrel_stabilizer_l1") < 1 &&
+              shot_share(settings.quiet_weapons, "mp_weapon_rspn101 optic_cq_hcog") == 1 &&
+              shot_share(settings.quiet_weapons, "") == 1,
+          "senses: only a suppressed weapon is quieter");
+    QuietWeapon own;
+    own.weapon = "mp_weapon_rspn101";
+    own.mod = "barrel_stabilizer_l1";
+    own.sound = 0.9;
+    std::vector<QuietWeapon> rows = settings.quiet_weapons;
+    rows.insert(rows.begin(), own);
+    check(shot_share(rows, "mp_weapon_rspn101 barrel_stabilizer_l1") == 0.9 &&
+              shot_share(rows, "mp_weapon_car barrel_stabilizer_l1") < 0.9,
+          "senses: a weapon can have a sound of its own");
+
+    SensesBoard board;
+    board.configure(settings);
+    SensesBoard::Emitter ship;
+    ship.range = 4000;
+    ship.until = 10;
+    board.set_emitter("ship", ship);
+    check(board.ambience({500, 0, 0}, 5) > 1 && board.ambience({500, 0, 0}, 11) == 0,
+          "senses: a lasting noise covers others until it ends");
+    ship.until = -1;
+    board.set_emitter("ship", ship);
+    check(board.ambience({500, 0, 0}, 1000) > 1 && board.remove_emitter("ship") &&
+              board.ambience({500, 0, 0}, 1000) == 0 && !board.remove_emitter("ship"),
+          "senses: a noise without an end lasts until it is taken away");
 }
 
 void notice_tests()
@@ -86,10 +146,15 @@ void notice_tests()
     best.speed = settings.notice.fast_speed;
     best.known = true;
     best.person = -1;
+    check(notice_time(settings.notice, best) <= 0, "senses: up close and in view somebody is made out at once");
+    best.angle = settings.notice.edge_angle + 1;
+    check(notice_time(settings.notice, best) >= settings.notice.least, "senses: but not from the corner of the eye");
+    best.angle = 0;
+    best.distance = 1200;
     check(notice_time(settings.notice, best) >= settings.notice.least && settings.notice.least > 0,
-          "senses: the notice time is never 0");
+          "senses: beyond that nobody is faster than the least time");
     Look worse = best;
-    worse.distance = static_cast<float>(settings.notice.far_distance);
+    worse.distance = 2000;
     worse.light = 0;
     worse.vigilance = Vigilance::idle;
     check(notice_time(settings.notice, worse) > notice_time(settings.notice, best),
@@ -108,7 +173,7 @@ void notice_tests()
 
     SensesBoard board;
     const Vec3 from;
-    const Vec3 to{300, 0, 0};
+    const Vec3 to{1200, 0, 0};
     check(board.look(kSoldier, kOpponent, best, from, to, true, 10) &&
               !board.look(kSoldier, kOpponent, best, from, to, false, 10),
           "senses: without settings the game's own delay decides");
@@ -245,7 +310,7 @@ void hearing_tests()
 
     // The engine marks a player's step player and subtle, and says how far it carries.
     const auto step = std::find_if(settings.noises.begin(), settings.noises.end(), [](const NoiseRow& known) {
-        return std::find_if(known.bits.begin(), known.bits.end(), [](const std::string& bit) {
+        return !known.ownerless && std::find_if(known.bits.begin(), known.bits.end(), [](const std::string& bit) {
                    return bit == "sound.player" || bit == "sound.subtle";
                }) != known.bits.end();
     });
@@ -428,6 +493,7 @@ void script_tests()
 const npci_tests::Suite suite("senses", [] {
     settings_tests();
     notice_tests();
+    range_tests();
     gate_tests();
     hearing_tests();
     sound_way_tests();

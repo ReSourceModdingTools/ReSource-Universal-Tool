@@ -89,6 +89,17 @@ class Senses
     // Gives a soldier's engine memory a report that reached it by voice. False when the engine cannot take it.
     virtual bool tell_engine(Handle receiver, Handle speaker, Handle target, const Vec3& position) = 0;
 
+    // The share of the usual range his shots carry now, below 1 with a suppressor.
+    virtual double shot_share(Handle) const
+    {
+        return 1;
+    }
+    // Whether a noise that carries `range` is lost in the lasting noises around an ear.
+    virtual bool drowned(const Vec3& /*ear*/, const Vec3& /*source*/, double /*range*/) const
+    {
+        return false;
+    }
+
   protected:
     ~Senses() = default;
 };

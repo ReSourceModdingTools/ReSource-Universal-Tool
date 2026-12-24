@@ -62,6 +62,22 @@ class SensesBoard
     // `range`: how far the engine lets this sound carry, 0 when it is not known.
     bool noise(Handle listener, const Vec3& here, Handle owner, const Vec3& source, const NoiseRow& row, double now,
                double range = 0);
+    // Something that makes noise all the time: a ship that lands, a building site, a siren. It gives nobody away and
+    // raises no suspicion, but quieter noises are lost in it. `on`: it moves with this entity.
+    struct Emitter
+    {
+        Vec3 at;
+        Handle on = kNoHandle;
+        double range = 0;  // units it carries
+        double until = -1; // game time, below 0: until it is taken away
+    };
+    void set_emitter(const std::string& id, const Emitter& emitter);
+    bool remove_emitter(const std::string& id);
+    std::map<std::string, Emitter> emitters() const;
+    // `at` answers where an entity is, false: it is gone, and its noise with it.
+    void move_emitters(const std::function<bool(Handle, Vec3&)>& at, double now);
+    // The loudest emitter at a place, 0: none carries that far.
+    double ambience(const Vec3& ear, double now) const;
     // Takes over what the jobs wrote down and publishes. A noise reaches the mind a moment later than the ear.
     void tick(Kernel& kernel, double now);
 
@@ -154,6 +170,7 @@ class SensesBoard
     std::map<Handle, bool> gates_;
     std::optional<bool> gate_;
     std::vector<Noise> noises_;
+    std::map<std::string, Emitter> emitters_;
     std::map<std::pair<Pair, std::string>, double> heard_;
     std::uint64_t held_ = 0;
 };

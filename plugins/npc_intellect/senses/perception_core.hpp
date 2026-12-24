@@ -22,16 +22,25 @@ enum class Vigilance
     combat
 };
 
+// How fast somebody is made out up to a distance.
+struct NoticeRange
+{
+    std::string name;
+    double to = 0;       // 0: all the rest of the way
+    double seconds = -1; // 0: at once. Below 0: never
+};
+
 struct NoticeSettings
 {
-    double least = 0.25; // no human notices faster, whatever the rest says. Above 0.
-    double identify = 0.4; // time to make out what it is, up close in good conditions
-    double near_distance = 300;
-    double far_distance = 2000;
-    double far_factor = 2.5; // at far_distance and beyond
-    double idle_factor = 3;
-    double alert_factor = 1.75;
-    double combat_factor = 1;
+    double least = 0.25; // no human notices faster, except where the range says at once. Above 0.
+    std::vector<NoticeRange> ranges; // from close to far
+    double cone_length = 3500; // nobody is made out beyond this, whatever the ranges say
+    // Suspecting something, or in a fight, he looks farther: the ranges and the cone grow by this.
+    double alert_reach = 1;
+    double combat_reach = 1;
+    double idle_factor = 1;
+    double alert_factor = 0.6;
+    double combat_factor = 0.35;
     double spread = 0.25;       // people differ by up to this share
     double centre_angle = 30;   // degrees off the view direction up to which nothing is lost
     double edge_angle = 65;     // half the view cone, where side_factor holds
@@ -58,6 +67,16 @@ struct HearingSettings
     double react = 0.3; // seconds between a noise and the reaction to it. Above 0.
     double repeat_after = 2; // the same source is a new sign after this
     double walk_range = 200;  // units. A player's walking step is heard no farther than this
+    double mask_ratio = 1;    // a noise is lost in others that are this many times as loud at his ear. 0: never
+    double closest = 40;      // units. Nearer than this nothing gets louder. Above 0.
+};
+
+// How far the shots of a weapon carry. Both patterns are a part of a name, empty: any.
+struct QuietWeapon
+{
+    std::string weapon;
+    std::string mod;
+    double sound = 1; // share of the range
 };
 
 // A kind of noise by the engine's own sound bits.
@@ -68,6 +87,8 @@ struct NoiseRow
     bool places = false;           // tells where its owner is
     bool own_range = false;        // carries as far as the engine says, not as far as alert.json does
     bool footstep = false;         // of a player, it carries by how he moves
+    bool shot = false;             // of a weapon, quiet_weapons count
+    bool ownerless = false;        // only when nobody made it: a thing that fell, a machine
 };
 
 // How a player moves when his step sounds. Sliding and sprinting are both Loud.
@@ -103,7 +124,19 @@ struct SensesSettings
     ShareSettings sharing;
     ZoneSettings zones;
     std::vector<NoiseRow> noises; // the first row whose bit is set names the noise
+    std::vector<QuietWeapon> quiet_weapons; // the first row that fits counts
 };
+
+// `held`: the name of the weapon and then of every mod on it, with spaces between. 1 without a row that fits.
+double shot_share(const std::vector<QuietWeapon>& rows, std::string_view held);
+
+// How loud a noise that carries `range` is at an ear `away` from it. 1 at the end of its range, 0 beyond.
+double loudness(const HearingSettings& settings, double range, double away);
+// Whether a noise is lost among louder ones.
+bool drowned(const HearingSettings& settings, double noise, double background);
+
+// The range that holds at this distance, null: beyond all of them or beyond the cone.
+const NoticeRange* range_at(const NoticeSettings& settings, double distance, Vigilance vigilance);
 
 bool read_senses_settings(std::string_view text, SensesSettings& out, Problems& problems);
 
@@ -126,7 +159,8 @@ struct Look
 
 // Whether the look can end in noticing at all.
 bool can_notice(const SensesSettings& settings, const Look& look);
-// Seconds until it is noticed under these conditions. Never below NoticeSettings::least.
+// Seconds until it is noticed under these conditions. 0 in a range that says at once, when he looks that way. Else
+// never below NoticeSettings::least.
 double notice_time(const NoticeSettings& settings, const Look& look);
 
 // 1 observer looking at 1 target. The conditions may change while the look goes on.
@@ -140,6 +174,11 @@ class Notice
     void assume(double share, double now);
     double progress(const NoticeSettings& settings, double now) const;
     bool noticed(const NoticeSettings& settings, double now) const;
+    // So close that there was nothing to make out, the last time he looked.
+    bool at_once() const
+    {
+        return at_once_;
+    }
     // When nothing can depend on it any more.
     bool over(const NoticeSettings& settings, double now) const;
 
@@ -150,6 +189,7 @@ class Notice
     double noticed_ = 0;
     bool looking_ = false;
     bool ever_ = false;
+    bool at_once_ = false;
 };
 
 // Where a noise is heard to come from. `error_x` and `error_y` are random, -1 to 1.

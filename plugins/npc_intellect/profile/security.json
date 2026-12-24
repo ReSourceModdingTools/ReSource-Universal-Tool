@@ -1,0 +1,285 @@
+{
+ "format": "npc-intellect-security-v1",
+ // Radio reports, alarms, and the props of a map that watch, make noise or can be hacked.
+ // A prop belongs to a row by its script name ("names") or a part of its model ("models"), or because a script says
+ // so: NpcIntellect_AddSecurityProp( entity, "sensors", "camera" ). Distances are units, times seconds, angles degrees.
+ // Every value here can be changed while the game runs: NpcIntellect_SetSetting( "security.json", "/alarm/radius", 9000 )
+ "enabled": true,
+ // Seconds between 2 looks at the squads.
+ "look": 0.25,
+ // Whoever has this ability in outfit.json speaks for his squad, here the comms specialist.
+ "prefers": "hack",
+
+ // A squad in a fight passes on where the enemy is, and is wrong by "error" units.
+ "report": {
+  "enabled": true,
+  // From the beginning of the fight to the first one, and between 2 of them.
+  "after": [4, 8],
+  "every": [15, 25],
+  "error": [300, 900],
+  "radius": 6000,
+  // The nearest so many squads come and look, 0: all of them.
+  "squads": 2,
+  // An enemy out of sight for longer is not reported.
+  "fresh": 5,
+  // A row of "stimuli" in alert.json, and how strongly it counts.
+  "stimulus": "radio_report",
+  "strength": 1
+ },
+
+ // A soldier calls it in over the radio. Whoever stops him while he does, or jams his radio, stops the alarm.
+ "alarm": {
+  "enabled": true,
+  // How likely he tries each time it is due.
+  "chance": 0.6,
+  "after": [6, 12],
+  // How long the call takes.
+  "call": [2.5, 4],
+  "retry": [15, 30],
+  "radius": 5000,
+  "seconds": 45,
+  // After an alarm ran out nobody calls for one there for so long.
+  "again": 60,
+  // Seconds between 2 times the soldiers are told while it blares.
+  "every": 5,
+  // A hacked console keeps alarms away for so long. reach: how far from it alarms end, 0: every one heard there.
+  "blocked": 120,
+  "reach": 0,
+  "error": [100, 400],
+  "stimulus": "alarm",
+  "strength": 1
+ },
+
+ // Which classes are looked through for the "models" below, and how often.
+ "scripts": { "scan": ["prop_dynamic", "prop_script"], "look": 2 },
+
+ // What notices somebody. For all of them:
+ //  trips: "players", "npcs" or both. team: whose it is, that side is let through. Left out: the prop's own.
+ //  sound: at the sensor. again: seconds until it trips again.
+ //  alarm_radius: 0 for no alarm. alarm_seconds 0: as long as an alarm of the soldiers. alarm_error: how far off the
+ //  place is that the soldiers are told. siren: false tells them without a sound.
+ "sensors": [
+  {
+   "id": "camera",
+   "names": ["npc_intellect_camera"],
+   "models": ["camera_imc_01"],
+   "kind": "camera",
+   "trips": ["players"],
+   // How it is mounted against the prop: yaw, then pitch (down is above 0).
+   "angles": [0, 15],
+   // Where the lens is on the model: ahead, right, up. lens: yaw and pitch of the look against the model's front.
+   "eye": [12, 0, 0],
+   "lens": [0, 0],
+   // The view: how wide and how high, how far, and how far for somebody cloaked.
+   "cone": [60, 40],
+   "range": 1500,
+   "cloak_range": 150,
+   // How long it has to see somebody. 0: at once.
+   "seconds": 1.5,
+   // Stops of [yaw, pitch, seconds it rests there], against "angles". order: back_and_forth, loop or random.
+   "pattern": [[-45, 0, 2], [45, 0, 2]],
+   "order": "back_and_forth",
+   // Degrees a second. 0: it stands still.
+   "turn": 20,
+   // It keeps looking at whom it noticed.
+   "follows": true,
+   "sound": "Canyonlands_Mu3_CausticTT_GasAlarm",
+   "again": 10,
+   "alarm_radius": 4000,
+   "alarm_seconds": 30,
+   "alarm_error": [0, 150],
+   "siren": true
+  },
+  // The next 3 watch a volume: a trigger with that name, triggers the prop is linked to in the map, or else the box
+  // "size" (length, width, height) that stands on the prop and turns with it.
+  {
+   "id": "laser_gate",
+   "names": ["npc_intellect_laser"],
+   "kind": "laser",
+   "trips": ["players"],
+   "size": [8, 128, 128],
+   // For everybody inside, again after "every" seconds. every 0: once for each time he goes in.
+   "damage": 25,
+   "every": 0.5,
+   // The beams, and the units between 2 of them.
+   "effect": "P_security_laser",
+   "spacing": 24,
+   "again": 5,
+   "alarm_radius": 4000,
+   "alarm_seconds": 30,
+   "alarm_error": [0, 100],
+   "siren": true
+  },
+  {
+   "id": "metal_detector",
+   "names": ["npc_intellect_metal_detector"],
+   "kind": "metal",
+   "trips": ["players"],
+   "size": [32, 96, 128],
+   "damage": 0,
+   "every": 0,
+   // Parts of weapon names that it does not notice. Whoever carries nothing else gets through.
+   "ignores": ["melee"],
+   "sound": "Loot_ExplosiveHold_PanelAlarm_3p",
+   "again": 5,
+   "alarm_radius": 2500,
+   "alarm_seconds": 15,
+   "alarm_error": [0, 100],
+   "siren": true
+  },
+  {
+   "id": "motion_sensor",
+   "names": ["npc_intellect_motion"],
+   "kind": "motion",
+   "trips": ["players"],
+   "size": [512, 512, 128],
+   // Whoever is slower is not noticed. Units a second.
+   "speed": 90,
+   "damage": 0,
+   "every": 0,
+   "again": 10,
+   "alarm_radius": 3000,
+   "alarm_seconds": 20,
+   "alarm_error": [100, 300],
+   "siren": true
+  },
+  {
+   "id": "sound_sensor",
+   "names": ["npc_intellect_microphone"],
+   "kind": "sound",
+   "trips": ["players"],
+   "range": 1200,
+   // 1 hears a noise as far as the noise carries, 2 twice as far. Louder noise around hides it here as well.
+   "sensitivity": 1,
+   "again": 10,
+   "alarm_radius": 3000,
+   "alarm_seconds": 20,
+   "alarm_error": [100, 300],
+   // Soldiers go and look, nothing blares.
+   "siren": false
+  }
+ ],
+
+ // What can be hacked by holding the use key for "seconds". again: seconds until it can be hacked once more.
+ // does: "distraction" makes noise, "stop_alarms", "door" unlocks, "sensors" switches cameras and the like off (or on).
+ // Doors and sensors are those the map links to the prop, itself, and those within "near" units.
+ // A map's own scripts can wait for the signal "NpcIntellect_Hacked" on the prop and on what it is linked to.
+ "devices": [
+  {
+   "id": "distraction",
+   "names": ["npc_intellect_distraction_device"],
+   "does": ["distraction"],
+   "prompt": "Hold %use% to hack",
+   "seconds": 2,
+   "holster": true,
+   "again": 20,
+   // How far soldiers hear it, how often it makes noise, and for how long.
+   "noise": 1200,
+   "every": 2,
+   "lasts": 8,
+   "plays": "Loot_ExplosiveHold_PanelAlarm_3p"
+  },
+  {
+   "id": "alarm_console",
+   "names": ["npc_intellect_alarm_console"],
+   "does": ["stop_alarms"],
+   "prompt": "Hold %use% to stop the alarm",
+   "seconds": 4,
+   "holster": true,
+   "again": 5
+   // "reach" and "blocked" here take the place of those of "alarm".
+  },
+  {
+   "id": "door_panel",
+   "names": ["npc_intellect_door_panel"],
+   "does": ["door"],
+   "prompt": "Hold %use% to hack the door",
+   "seconds": 3,
+   "holster": true,
+   "again": 5,
+   "near": 150,
+   // locked: its doors are locked until then. opens: they open as well.
+   "locked": true,
+   "opens": true
+  },
+  {
+   "id": "sensor_panel",
+   "names": ["npc_intellect_sensor_panel"],
+   "does": ["sensors"],
+   "prompt": "Hold %use% to hack security",
+   "seconds": 3,
+   "holster": true,
+   "again": 5,
+   "near": 600,
+   // 0: until somebody switches them on again.
+   "off_for": 60
+  }
+ ],
+
+ // Alarms and the intercom come from these. An alarm with no loudspeaker in reach sounds where it was raised, with the
+ // first row. repeat: seconds until the sound is played again, 0 for one that goes on by itself.
+ // noise: units around it in which quieter noise is lost.
+ "speakers": [
+  {
+   "id": "loudspeaker",
+   "names": ["npc_intellect_speaker"],
+   "siren": "HoverTank_CrashAlarm",
+   "repeat": 4,
+   "noise": 600
+  }
+ ],
+
+ // What the loudspeakers say. on: "spotted" by a sensor, alarm "raised", "over" or "hacked", or "idle" now and then
+ // ("every"). reach: from there, 0 for every loudspeaker. A script says a line with NpcIntellect_Intercom.
+ "intercom": [
+  {
+   "id": "alarm_raised",
+   "on": ["raised"],
+   "lines": ["diag_imc_grunt1_bc_engagepilotenemy_01", "diag_imc_grunt1_bc_engagepilotenemy_02",
+             "diag_imc_grunt1_bc_engagepilotenemy_03"],
+   "after": [2, 3],
+   "again": 20,
+   "reach": 5000
+  }
+ ],
+
+ // Lasting noise that comes with something: soldiers near it do not hear what is quieter. By name, model or class.
+ // Scripts do it with NpcIntellect_StartNoise( entity, range, seconds ).
+ "noises": [
+  { "id": "machinery", "names": ["npc_intellect_noise"], "range": 1000 },
+  { "id": "dropship", "classes": ["npc_dropship"], "range": 3000 }
+ ],
+
+ // Areas where soldiers are more careful, or less. What they notice in there counts "suspicion" times as much and they
+ // look around "search" times as long. 1 changes nothing, below 1 is for a place that is always noisy.
+ // The place is a trigger with that name, or a prop with a "radius" or a box "size" (length, width, height) on it.
+ // Where 2 overlap the smaller one counts. In script: NpcIntellect_MarkArea( "vault", origin, 800.0, 2.5, 2.0 ).
+ "areas": [
+  { "id": "sensitive", "names": ["npc_intellect_sensitive"], "suspicion": 2, "search": 2 },
+  { "id": "restricted", "names": ["npc_intellect_restricted"], "suspicion": 3, "search": 3 },
+  { "id": "unimportant", "names": ["npc_intellect_unimportant"], "suspicion": 0.5, "search": 0.5 }
+ ],
+
+ // Things to throw that only make noise. weapon: a file like mp_weapon_npc_intellect_distraction.txt.
+ // Each of the first "bounces" is heard "noise" units far, then again every so many seconds while it "lasts".
+ // every 0: only the bounces.
+ "throwables": [
+  { "id": "distraction", "weapon": "mp_weapon_npc_intellect_distraction", "noise": 1000, "bounces": 2, "every": 0, "lasts": 10 }
+ ],
+
+ // The gas barrels of the crowd control specialist: how much they take, the most he has standing, how near an enemy
+ // has to be to one, the gas, and how the soldier shoots his own barrel.
+ "gas_barrel": {
+  "health": 150,
+  "most": 6,
+  "near": 140,
+  "gas_radius": 256,
+  "gas_seconds": 11,
+  "gas_height": 48,
+  // Seconds between the shot and the gas, and between 2 looks at who is near.
+  "delay": 0.2,
+  "look": 0.2,
+  // How long its owner keeps his gun on it after each look.
+  "aim_seconds": 0.6
+ }
+}

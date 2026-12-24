@@ -1,0 +1,1261 @@
+// ReSource Universal Tool: NPC Intellect. Sensors, cameras, loudspeakers, things to hack and things that make noise.
+// Every row of platform/npc_intellect/security.json arrives here. A prop belongs to a row by its script name or its
+// model, or because a script says so with NpcIntellect_AddSecurityProp. The plugin runs the alarms themselves.
+global function NpcIntellect_SecurityRule
+global function NpcIntellect_Siren
+global function NpcIntellect_SensorHeard
+global function NpcIntellect_AddSecurityProp
+global function NpcIntellect_SecuritySwitch
+global function NpcIntellect_SecurityHack
+global function NpcIntellect_Intercom
+global function NpcIntellect_StartNoise
+global function NpcIntellect_StopNoise
+global function NpcIntellect_MarkArea
+global function NpcIntellect_UnmarkArea
+global function NpcIntellect_DistractionLands
+global function NpcIntellect_WatchPlayers
+
+const float SECURITY_BODY_HEIGHT = 72.0 // of a player's hull, and half its width
+const float SECURITY_BODY_SIDE = 16.0
+
+struct Row
+{
+    string kind // the table of security.json
+    string id
+    table<string, array<string> > words
+}
+
+struct Prop
+{
+    entity ent
+    Row& row
+    bool byScript        // a script said so, no name or model
+    vector base          // angles it was placed with
+    float yaw            // cameras: where it looks now, against its mounting
+    float pitch
+    int stop
+    int step = 1
+    float holdUntil
+    bool switchedOff
+    float offUntil       // 0: until somebody switches it on
+    float nextTrip
+    table<entity, float> seen     // cameras: how far it has recognised him, 1 is all of it
+    table<entity, vector> last    // volumes: where he was in the last look
+    table<entity, float> inside   // when the next damage is due
+    array<entity> beams
+    float nextIdle
+    bool busy
+    bool locked          // devices: its doors were locked
+    string area          // areas: the name it was marked under
+}
+
+struct Siren
+{
+    int id
+    vector at
+    float radius
+    array<entity> speakers
+    entity mover // for an alarm without a loudspeaker
+}
+
+struct
+{
+    array<Row> rows
+    array<Row> next // while a new list arrives
+    array<Prop> props
+    table<int, Siren> sirens
+    table<entity, string> held
+    bool watching
+    bool running
+} file
+
+// ---- rows ----
+
+bool function NpcIntellect_SecurityRule( string text, int index, int last )
+{
+    if ( index == 0 )
+        file.next.clear()
+
+    Row row
+    foreach ( string line in split( text, "\n" ) )
+    {
+        array<string> words = split( line, " " )
+        if ( words.len() == 0 )
+            continue
+        string name = words.remove( 0 )
+        if ( name == "table" )
+            row.kind = words[ 0 ]
+        else
+            row.words[ name ] <- words
+    }
+    row.id = Word( row, "id", "" )
+    file.next.append( row )
+
+    if ( last != 0 )
+    {
+        TakeRows()
+        foreach ( Row one in file.rows )
+        {
+            if ( one.kind == "gas_barrel" )
+                NpcIntellect_BarrelSettings( one.words )
+        }
+        if ( !file.running )
+        {
+            file.running = true
+            thread FindPropsThread()
+            thread PropsThread()
+        }
+    }
+    return true
+}
+
+string function Word( Row row, string name, string other )
+{
+    if ( name in row.words && row.words[ name ].len() > 0 )
+        return row.words[ name ][ 0 ]
+    return other
+}
+
+array<string> function Words( Row row, string name )
+{
+    if ( name in row.words )
+        return row.words[ name ]
+    return []
+}
+
+float function Number( Row row, string name, float other = 0.0 )
+{
+    if ( name in row.words && row.words[ name ].len() > 0 )
+        return row.words[ name ][ 0 ].tofloat()
+    return other
+}
+
+// Number `at` of a list. A list with 1 number has it everywhere.
+float function NumberAt( Row row, string name, int at, float other = 0.0 )
+{
+    array<string> words = Words( row, name )
+    if ( words.len() == 0 )
+        return other
+    if ( words.len() == 1 )
+        return words[ 0 ].tofloat()
+    return at < words.len() ? words[ at ].tofloat() : other
+}
+
+vector function Triple( Row row, string name )
+{
+    array<string> words = Words( row, name )
+    if ( words.len() < 3 )
+        return <0, 0, 0>
+    return < words[ 0 ].tofloat(), words[ 1 ].tofloat(), words[ 2 ].tofloat() >
+}
+
+float function Between( Row row, string name )
+{
+    float low = NumberAt( row, name, 0 )
+    float high = NumberAt( row, name, 1, low )
+    return RandomFloatRange( low, max( high, low + 0.01 ) )
+}
+
+// ---- props ----
+
+// Makes a prop work by a row of security.json: "sensors", "devices", "speakers", "noises" or "areas" and its id.
+bool function NpcIntellect_AddSecurityProp( entity ent, string kind, string id )
+{
+    if ( !IsValid( ent ) )
+        return false
+    foreach ( Row row in file.rows )
+    {
+        if ( row.kind == kind && row.id == id )
+        {
+            Attach( ent, row, true )
+            return true
+        }
+    }
+    return false
+}
+
+// New rows, at the start or because a script changed a setting. A prop keeps what it was doing: a camera goes on from
+// where it looks, and what is switched off stays off.
+void function TakeRows()
+{
+    file.rows = clone file.next
+    for ( int i = file.props.len() - 1; i >= 0; i-- )
+    {
+        Prop prop = file.props[ i ]
+        Release( prop )
+        bool stays = false
+        foreach ( Row row in file.rows )
+        {
+            if ( stays || row.kind != prop.row.kind || row.id != prop.row.id )
+                continue
+            if ( IsValid( prop.ent ) && ( prop.byScript || BelongsTo( prop.ent, row ) ) )
+            {
+                prop.row = row
+                stays = true
+            }
+        }
+        if ( stays )
+            Engage( prop )
+        else
+            Forget( i )
+    }
+}
+
+void function Forget( int at )
+{
+    Prop prop = file.props[ at ]
+    if ( IsValid( prop.ent ) && Word( prop.row, "kind", "" ) == "camera" )
+        prop.ent.SetAngles( prop.base )
+    file.props.remove( at )
+}
+
+bool function BelongsTo( entity ent, Row row )
+{
+    return Words( row, "names" ).contains( ent.GetScriptName() ) || Words( row, "classes" ).contains( ent.GetClassName() ) ||
+        HasModelOf( ent, row )
+}
+
+bool function HasModelOf( entity ent, Row row )
+{
+    string model = string( ent.GetModelName() ).tolower()
+    foreach ( string part in Words( row, "models" ) )
+    {
+        if ( model.find( part.tolower() ) != -1 )
+            return true
+    }
+    return false
+}
+
+void function FindPropsThread()
+{
+    while ( true )
+    {
+        array<string> classes
+        float look = 1.0
+        foreach ( Row row in file.rows )
+        {
+            if ( row.kind == "scripts" )
+            {
+                look = max( Number( row, "look", 1.0 ), 0.1 )
+                classes = Words( row, "scan" )
+            }
+        }
+
+        bool models = false
+        foreach ( Row row in clone file.rows )
+        {
+            if ( row.kind != "sensors" && row.kind != "devices" && row.kind != "speakers" && row.kind != "noises" && row.kind != "areas" )
+                continue
+            models = models || Words( row, "models" ).len() > 0
+            foreach ( string name in Words( row, "names" ) )
+            {
+                foreach ( entity ent in GetEntArrayByScriptName( name ) )
+                    Attach( ent, row )
+            }
+            foreach ( string name in Words( row, "classes" ) )
+            {
+                foreach ( entity ent in GetEntArrayByClass_Expensive( name ) )
+                    Attach( ent, row )
+            }
+        }
+        if ( models )
+        {
+            foreach ( string name in classes )
+            {
+                foreach ( entity ent in GetEntArrayByClass_Expensive( name ) )
+                    AttachByModel( ent )
+            }
+        }
+        wait look
+    }
+}
+
+void function AttachByModel( entity ent )
+{
+    foreach ( Row row in clone file.rows )
+    {
+        if ( HasModelOf( ent, row ) )
+            Attach( ent, row )
+    }
+}
+
+void function Attach( entity ent, Row row, bool byScript = false )
+{
+    foreach ( Prop known in file.props )
+    {
+        if ( known.ent == ent && known.row.kind == row.kind && known.row.id == row.id )
+            return
+    }
+    Prop prop
+    prop.ent = ent
+    prop.row = row
+    prop.byScript = byScript
+    prop.base = ent.GetAngles()
+    prop.yaw = NumberAt( row, "angles", 0 )
+    prop.pitch = Words( row, "angles" ).len() > 1 ? NumberAt( row, "angles", 1 ) : 0.0
+    file.props.append( prop )
+    if ( row.kind == "devices" )
+        AddCallback_OnUseEntity( ent, OnDeviceUsed )
+    Engage( prop )
+}
+
+void function Engage( Prop prop )
+{
+    switch ( prop.row.kind )
+    {
+        case "sensors":
+            if ( Word( prop.row, "kind", "" ) == "sound" )
+                Listen( prop, true )
+            else if ( Word( prop.row, "kind", "" ) == "laser" && !prop.switchedOff )
+                ShowBeams( prop )
+            break
+        case "devices":
+            MakeHackable( prop )
+            break
+        case "noises":
+            NpcIntellect_StartNoise( prop.ent, Number( prop.row, "range" ), 0.0 )
+            break
+        case "areas":
+            MarkAreaOf( prop )
+            break
+    }
+}
+
+void function Release( Prop prop )
+{
+    HideBeams( prop )
+    if ( prop.row.kind == "areas" )
+        NpcIntellect_UnmarkArea( prop.area )
+    if ( !IsValid( prop.ent ) )
+        return
+    if ( prop.row.kind == "devices" )
+        prop.ent.UnsetUsable()
+    else if ( prop.row.kind == "noises" )
+        NpcIntellect_StopNoise( prop.ent )
+    else if ( Word( prop.row, "kind", "" ) == "sound" )
+        Listen( prop, false )
+}
+
+void function PropsThread()
+{
+    float before = Time()
+    while ( true )
+    {
+        WaitFrame()
+        float now = Time()
+        float passed = now - before
+        before = now
+        for ( int i = file.props.len() - 1; i >= 0; i-- )
+        {
+            Prop prop = file.props[ i ]
+            if ( !IsValid( prop.ent ) )
+            {
+                Release( prop )
+                file.props.remove( i )
+                continue
+            }
+            if ( prop.row.kind == "sensors" )
+                WorkSensor( prop, passed, now )
+        }
+        IdleIntercom( now )
+    }
+}
+
+// ---- sensors ----
+
+void function WorkSensor( Prop prop, float passed, float now )
+{
+    if ( prop.switchedOff )
+    {
+        if ( prop.offUntil == 0 || now < prop.offUntil )
+            return
+        Switch( prop, true, 0.0 )
+    }
+
+    switch ( Word( prop.row, "kind", "" ) )
+    {
+        case "camera":
+            WorkCamera( prop, passed, now )
+            break
+        case "laser":
+        case "metal":
+        case "motion":
+            WorkVolume( prop, now )
+            break
+    }
+}
+
+array<entity> function WhoMayTrip( Prop prop )
+{
+    array<entity> found
+    array<string> kinds = Words( prop.row, "trips" )
+    int team = TeamOf( prop )
+    if ( kinds.contains( "players" ) )
+        found.extend( GetPlayerArray_AliveConnected() )
+    if ( kinds.contains( "npcs" ) )
+        found.extend( GetNPCArray() )
+    for ( int i = found.len() - 1; i >= 0; i-- )
+    {
+        if ( !IsAlive( found[ i ] ) || ( team > 0 && found[ i ].GetTeam() == team ) )
+            found.remove( i )
+    }
+    return found
+}
+
+// The row says whose it is, else the prop. 0: nobody's, then it is against everybody.
+int function TeamOf( Prop prop )
+{
+    if ( "team" in prop.row.words )
+        return int( Number( prop.row, "team" ) )
+    return prop.ent.GetTeam() > 0 ? prop.ent.GetTeam() : 0
+}
+
+void function WorkVolume( Prop prop, float now )
+{
+    string kind = Word( prop.row, "kind", "" )
+    array<entity> triggers = TriggersOf( prop.ent )
+    table<entity, vector> last
+    foreach ( entity who in WhoMayTrip( prop ) )
+    {
+        vector at = who.GetOrigin()
+        vector from = who in prop.last ? prop.last[ who ] : at
+        last[ who ] <- at
+
+        bool inside = false
+        if ( triggers.len() > 0 )
+        {
+            foreach ( entity trigger in triggers )
+                inside = inside || trigger.IsTouching( who )
+        }
+        else
+            inside = CrossesBox( prop, from, at )
+
+        if ( inside && kind == "metal" && !CarriesMetal( who, Words( prop.row, "ignores" ) ) )
+            inside = false
+        if ( inside && kind == "motion" && Length( who.GetVelocity() ) < Number( prop.row, "speed" ) )
+            inside = false
+
+        if ( !inside )
+        {
+            // Somebody who jitters on the edge is not hurt more often than somebody who stands in it.
+            if ( who in prop.inside && now >= prop.inside[ who ] )
+                delete prop.inside[ who ]
+            continue
+        }
+        if ( Number( prop.row, "damage" ) > 0 )
+            HurtInside( prop, who, now )
+        if ( IsValid( who ) )
+            Trip( prop, who, at, now )
+        if ( !IsValid( prop.ent ) )
+            return
+    }
+    prop.last = last
+}
+
+array<entity> function TriggersOf( entity ent )
+{
+    array<entity> found
+    if ( IsTrigger( ent ) )
+        found.append( ent )
+    foreach ( entity one in ent.GetLinkEntArray() )
+    {
+        if ( IsTrigger( one ) )
+            found.append( one )
+    }
+    return found
+}
+
+bool function IsTrigger( entity ent )
+{
+    return IsValid( ent ) && ent.GetClassName().find( "trigger_" ) == 0
+}
+
+// "size" is length, width and height of a box that stands on the prop and turns with it. The way since the last look
+// is tested, so nobody is too fast for it.
+bool function CrossesBox( Prop prop, vector from, vector to )
+{
+    vector size = Triple( prop.row, "size" )
+    vector low = < size.x * -0.5 - SECURITY_BODY_SIDE, size.y * -0.5 - SECURITY_BODY_SIDE, -SECURITY_BODY_HEIGHT >
+    vector high = < size.x * 0.5 + SECURITY_BODY_SIDE, size.y * 0.5 + SECURITY_BODY_SIDE, size.z >
+    vector a = Inside( prop.ent, from )
+    vector b = Inside( prop.ent, to )
+    float enter = 0.0
+    float leave = 1.0
+    array<float> starts = [ a.x, a.y, a.z ]
+    array<float> ends = [ b.x, b.y, b.z ]
+    array<float> lows = [ low.x, low.y, low.z ]
+    array<float> highs = [ high.x, high.y, high.z ]
+    for ( int i = 0; i < 3; i++ )
+    {
+        float way = ends[ i ] - starts[ i ]
+        if ( fabs( way ) < 0.001 )
+        {
+            if ( starts[ i ] < lows[ i ] || starts[ i ] > highs[ i ] )
+                return false
+            continue
+        }
+        float first = ( lows[ i ] - starts[ i ] ) / way
+        float second = ( highs[ i ] - starts[ i ] ) / way
+        enter = max( enter, min( first, second ) )
+        leave = min( leave, max( first, second ) )
+    }
+    return enter <= leave
+}
+
+vector function Inside( entity ent, vector place )
+{
+    vector way = place - ent.GetOrigin()
+    return < DotProduct( way, ent.GetForwardVector() ), DotProduct( way, ent.GetRightVector() ), DotProduct( way, ent.GetUpVector() ) >
+}
+
+// "ignores": parts of weapon names that are not metal.
+bool function CarriesMetal( entity who, array<string> ignores )
+{
+    foreach ( entity weapon in who.GetMainWeapons() )
+    {
+        if ( !IsValid( weapon ) )
+            continue
+        bool metal = true
+        foreach ( string part in ignores )
+            metal = metal && weapon.GetWeaponClassName().find( part ) == -1
+        if ( metal )
+            return true
+    }
+    return false
+}
+
+void function HurtInside( Prop prop, entity who, float now )
+{
+    if ( who in prop.inside && now < prop.inside[ who ] )
+        return
+    float every = Number( prop.row, "every" )
+    prop.inside[ who ] <- every > 0 ? now + every : now + 1000000.0
+    who.TakeDamage( Number( prop.row, "damage" ), svGlobal.worldspawn, prop.ent, { origin = who.GetWorldSpaceCenter(), damageSourceId = eDamageSourceId.lasergrid } )
+}
+
+// Somebody was caught. Alarm, silent report and beep are what the row says.
+void function Trip( Prop prop, entity who, vector place, float now )
+{
+    if ( now < prop.nextTrip )
+        return
+    prop.nextTrip = now + Number( prop.row, "again" )
+
+    string sound = Word( prop.row, "sound", "" )
+    if ( sound != "" )
+        EmitSoundOnEntity( prop.ent, sound )
+
+    int team = TeamOf( prop )
+    vector at = prop.ent.GetOrigin()
+    string facts = NpcIntellect_PlaceFact( place )
+    facts += NpcIntellect_NumberFact( "x", at.x ) + NpcIntellect_NumberFact( "y", at.y ) + NpcIntellect_NumberFact( "z", at.z )
+    facts += NpcIntellect_NumberFact( "team", float( team ) )
+    facts += NpcIntellect_NumberFact( "against", IsValid( who ) ? float( who.GetTeam() ) : 0.0 )
+    facts += NpcIntellect_NumberFact( "radius", Number( prop.row, "alarm_radius" ) )
+    facts += NpcIntellect_NumberFact( "seconds", Number( prop.row, "alarm_seconds" ) )
+    facts += NpcIntellect_NumberFact( "error_low", NumberAt( prop.row, "alarm_error", 0 ) )
+    facts += NpcIntellect_NumberFact( "error_high", NumberAt( prop.row, "alarm_error", 1 ) )
+    facts += NpcIntellect_NumberFact( "siren", Number( prop.row, "siren", 1.0 ) )
+    facts += NpcIntellect_TextFact( "sensor", prop.row.id )
+    NpcIntellect_Tell( "security.trip", prop.ent, who, facts )
+    Say( "spotted", at )
+}
+
+// ---- cameras ----
+
+void function WorkCamera( Prop prop, float passed, float now )
+{
+    entity watched = null
+    float best = 0.0
+    float seconds = Number( prop.row, "seconds" )
+    vector eye = CameraEye( prop )
+    vector look = CameraLook( prop )
+
+    foreach ( entity who in WhoMayTrip( prop ) )
+    {
+        float known = who in prop.seen ? prop.seen[ who ] : 0.0
+        if ( CameraSees( prop, eye, look, who ) )
+            known = seconds > 0 ? known + passed / seconds : 1.0
+        else
+            known -= seconds > 0 ? passed / seconds : 1.0
+
+        if ( known <= 0 )
+        {
+            if ( who in prop.seen )
+                delete prop.seen[ who ]
+            continue
+        }
+        prop.seen[ who ] <- min( known, 1.0 )
+        if ( known > best )
+        {
+            best = known
+            watched = who
+        }
+        if ( known >= 1.0 )
+            Trip( prop, who, who.GetOrigin(), now )
+    }
+    array<entity> gone
+    foreach ( entity who, float known in prop.seen )
+    {
+        if ( !IsAlive( who ) )
+            gone.append( who )
+    }
+    foreach ( entity who in gone )
+        delete prop.seen[ who ]
+
+    if ( watched != null && Number( prop.row, "follows" ) > 0 )
+        FollowWith( prop, eye, watched, passed )
+    else
+        TurnCamera( prop, passed, now )
+}
+
+vector function CameraEye( Prop prop )
+{
+    vector eye = Triple( prop.row, "eye" )
+    return prop.ent.GetOrigin() + prop.ent.GetForwardVector() * eye.x + prop.ent.GetRightVector() * eye.y + prop.ent.GetUpVector() * eye.z
+}
+
+// "lens" turns the look against the front of the model.
+vector function CameraLook( Prop prop )
+{
+    if ( Words( prop.row, "lens" ).len() < 2 )
+        return prop.ent.GetAngles()
+    return AnglesCompose( prop.ent.GetAngles(), < NumberAt( prop.row, "lens", 1 ), NumberAt( prop.row, "lens", 0 ), 0 > )
+}
+
+bool function CameraSees( Prop prop, vector eye, vector look, entity who )
+{
+    vector place = who.GetWorldSpaceCenter()
+    float far = Distance( eye, place )
+    float range = Number( prop.row, "range" )
+    if ( who.IsPlayer() && IsCloaked( who ) )
+        range = min( range, Number( prop.row, "cloak_range" ) )
+    if ( far > range )
+        return false
+
+    vector way = Normalize( place - eye )
+    float ahead = DotProduct( way, AnglesToForward( look ) )
+    if ( ahead <= 0 )
+        return false
+    // "cone": the whole angle across, and the one up and down.
+    float across = fabs( atan2( DotProduct( way, AnglesToRight( look ) ), ahead ) ) * RAD_TO_DEG
+    float upright = fabs( atan2( DotProduct( way, AnglesToUp( look ) ), ahead ) ) * RAD_TO_DEG
+    if ( across > NumberAt( prop.row, "cone", 0 ) * 0.5 || upright > NumberAt( prop.row, "cone", 1 ) * 0.5 )
+        return false
+
+    array<entity> skip = [ prop.ent, who ]
+    TraceResults body = TraceLine( eye, place, skip, TRACE_MASK_BLOCKLOS, TRACE_COLLISION_GROUP_NONE )
+    if ( body.fraction >= 0.99 )
+        return true
+    TraceResults head = TraceLine( eye, who.EyePosition(), skip, TRACE_MASK_BLOCKLOS, TRACE_COLLISION_GROUP_NONE )
+    return head.fraction >= 0.99
+}
+
+// "pattern" is a list of stops: yaw, pitch and the seconds it rests there, against the mounting in "angles".
+void function TurnCamera( Prop prop, float passed, float now )
+{
+    int stops = Words( prop.row, "pattern" ).len() / 3
+    float yaw = NumberAt( prop.row, "angles", 0 )
+    float pitch = Words( prop.row, "angles" ).len() > 1 ? NumberAt( prop.row, "angles", 1 ) : 0.0
+    if ( stops > 0 )
+    {
+        prop.stop = prop.stop % stops
+        yaw += NumberAt( prop.row, "pattern", prop.stop * 3 )
+        pitch += NumberAt( prop.row, "pattern", prop.stop * 3 + 1 )
+    }
+    if ( !TurnTo( prop, yaw, pitch, passed ) || stops < 2 )
+        return
+
+    if ( prop.holdUntil == 0 )
+        prop.holdUntil = now + NumberAt( prop.row, "pattern", prop.stop * 3 + 2 )
+    if ( now < prop.holdUntil )
+        return
+    prop.holdUntil = 0
+    switch ( Word( prop.row, "order", "back_and_forth" ) )
+    {
+        case "loop":
+            prop.stop = ( prop.stop + 1 ) % stops
+            break
+        case "random":
+            prop.stop = ( prop.stop + 1 + RandomInt( stops - 1 ) ) % stops
+            break
+        default:
+            if ( prop.stop + prop.step < 0 || prop.stop + prop.step >= stops )
+                prop.step = -prop.step
+            prop.stop += prop.step
+    }
+}
+
+void function FollowWith( Prop prop, vector eye, entity who, float passed )
+{
+    vector way = who.GetWorldSpaceCenter() - eye
+    vector wanted = VectorToAngles( way )
+    float yaw = AngleNormalize( wanted.y - prop.base.y ) - ( Words( prop.row, "lens" ).len() > 1 ? NumberAt( prop.row, "lens", 0 ) : 0.0 )
+    float pitch = AngleNormalize( wanted.x - prop.base.x ) - ( Words( prop.row, "lens" ).len() > 1 ? NumberAt( prop.row, "lens", 1 ) : 0.0 )
+    prop.holdUntil = 0
+    TurnTo( prop, yaw, pitch, passed )
+}
+
+// True when it looks there.
+bool function TurnTo( Prop prop, float yaw, float pitch, float passed )
+{
+    float most = Number( prop.row, "turn" ) * passed
+    float left = AngleNormalize( yaw - prop.yaw )
+    float up = AngleNormalize( pitch - prop.pitch )
+    bool there = fabs( left ) <= most && fabs( up ) <= most
+    float x = prop.pitch + clamp( up, -most, most )
+    float y = prop.yaw + clamp( left, -most, most )
+    if ( most > 0 && ( x != prop.pitch || y != prop.yaw || prop.ent.GetAngles() == prop.base ) )
+    {
+        prop.pitch = x
+        prop.yaw = y
+        prop.ent.SetAngles( AnglesCompose( prop.base, <x, y, 0> ) )
+    }
+    return there || most <= 0
+}
+
+// ---- sound sensors ----
+
+void function Listen( Prop prop, bool on )
+{
+    NpcIntellect_Tell( "security.microphone", prop.ent, null,
+        NpcIntellect_PlaceFact( prop.ent.GetOrigin() ) + NpcIntellect_NumberFact( "on", on ? 1.0 : 0.0 ) +
+        NpcIntellect_NumberFact( "range", Number( prop.row, "range" ) ) +
+        NpcIntellect_NumberFact( "keenness", Number( prop.row, "sensitivity", 1.0 ) ) )
+}
+
+// The plugin heard something at a sound sensor. `owner` is null for a noise nobody is known to have made.
+bool function NpcIntellect_SensorHeard( entity sensor, entity owner, vector place )
+{
+    foreach ( Prop prop in file.props )
+    {
+        if ( prop.ent != sensor || prop.row.kind != "sensors" || Word( prop.row, "kind", "" ) != "sound" || prop.switchedOff )
+            continue
+        if ( IsValid( owner ) && !WhoMayTrip( prop ).contains( owner ) )
+            continue
+        Trip( prop, owner, place, Time() )
+        break
+    }
+    return true
+}
+
+// ---- laser beams ----
+
+// The game shows its own laser mesh only on 2 maps, from client script. Here the beams are effects of the server.
+void function ShowBeams( Prop prop )
+{
+    string effect = Word( prop.row, "effect", "" )
+    if ( effect == "" || prop.beams.len() > 0 )
+        return
+    asset beam = CastStringToAsset( effect )
+    vector size = Triple( prop.row, "size" )
+    float spacing = max( Number( prop.row, "spacing" ), 1.0 )
+    vector side = prop.ent.GetRightVector() * size.y * 0.5
+    for ( float height = spacing * 0.5; height < size.z; height += spacing )
+    {
+        vector at = prop.ent.GetOrigin() + prop.ent.GetUpVector() * height
+        entity fx = StartParticleEffectInWorld_ReturnEntity( GetParticleSystemIndex( beam ), at - side, prop.ent.GetAngles() )
+        if ( !IsValid( fx ) )
+            return
+        EffectSetControlPointVector( fx, 1, at + side )
+        EffectSetControlPointVector( fx, 2, at + side )
+        prop.beams.append( fx )
+    }
+}
+
+void function HideBeams( Prop prop )
+{
+    foreach ( entity fx in prop.beams )
+    {
+        if ( IsValid( fx ) )
+            EffectStop( fx )
+    }
+    prop.beams.clear()
+}
+
+// ---- switching ----
+
+// Turns the sensors of a prop off or on. `seconds` 0: until somebody turns them on again. True when it has any.
+bool function NpcIntellect_SecuritySwitch( entity ent, bool on, float seconds )
+{
+    bool found = false
+    foreach ( Prop prop in file.props )
+    {
+        if ( prop.ent != ent || prop.row.kind != "sensors" )
+            continue
+        Switch( prop, on, seconds )
+        found = true
+    }
+    return found
+}
+
+void function Switch( Prop prop, bool on, float seconds )
+{
+    prop.switchedOff = !on
+    prop.offUntil = !on && seconds > 0 ? Time() + seconds : 0.0
+    prop.seen.clear()
+    prop.last.clear()
+    if ( Word( prop.row, "kind", "" ) != "laser" )
+        return
+    if ( on )
+        ShowBeams( prop )
+    else
+        HideBeams( prop )
+}
+
+// ---- things to hack ----
+
+void function MakeHackable( Prop prop )
+{
+    entity ent = prop.ent
+    if ( Number( prop.row, "locked" ) > 0 && !prop.locked )
+    {
+        prop.locked = true // once: a door that was hacked open stays open
+        foreach ( entity door in DoorsOf( prop ) )
+            LockDoor( door )
+    }
+    ent.SetUsable()
+    ent.SetUsableByGroup( "pilot" )
+    ent.AddUsableValue( USABLE_BY_ALL | USABLE_CUSTOM_HINTS )
+    string prompt = JoinWords( Words( prop.row, "prompt" ) )
+    ent.SetUsePrompts( prompt, prompt )
+}
+
+string function JoinWords( array<string> words )
+{
+    string line = ""
+    foreach ( string word in words )
+        line += ( line == "" ? "" : " " ) + word
+    return line
+}
+
+void function OnDeviceUsed( entity ent, entity player, int useInputFlags )
+{
+    if ( !IsBitFlagSet( useInputFlags, USE_INPUT_LONG ) )
+        return
+    foreach ( Prop prop in file.props )
+    {
+        if ( prop.ent != ent || prop.row.kind != "devices" || prop.busy || Time() < prop.nextTrip )
+            continue
+        ExtendedUseSettings settings
+        settings.duration = max( Number( prop.row, "seconds" ), 0.01 )
+        settings.loopSound = Word( prop.row, "sound", "" )
+        settings.successSound = Word( prop.row, "done", "" )
+        settings.holsterWeapon = Number( prop.row, "holster" ) > 0
+        settings.exclusiveUse = true
+        settings.successFunc = OnDeviceHacked
+        thread ExtendedUse( ent, player, settings )
+        return
+    }
+}
+
+void function OnDeviceHacked( entity ent, entity player, ExtendedUseSettings settings )
+{
+    NpcIntellect_SecurityHack( ent, player )
+}
+
+// What hacking the prop does, also for a script that has its own way to hack. True when it is one of the devices.
+bool function NpcIntellect_SecurityHack( entity ent, entity player )
+{
+    foreach ( Prop prop in file.props )
+    {
+        if ( prop.ent != ent || prop.row.kind != "devices" )
+            continue
+        prop.nextTrip = Time() + Number( prop.row, "again" )
+        foreach ( string what in Words( prop.row, "does" ) )
+            DoHack( prop, player, what )
+        // For the scripts of a map.
+        ent.Signal( "NpcIntellect_Hacked", { player = player } )
+        foreach ( entity one in ent.GetLinkEntArray() )
+            one.Signal( "NpcIntellect_Hacked", { player = player } )
+        return true
+    }
+    return false
+}
+
+void function DoHack( Prop prop, entity player, string what )
+{
+    switch ( what )
+    {
+        case "distraction":
+            thread DistractionThread( prop )
+            break
+        case "stop_alarms":
+            string facts = NpcIntellect_PlaceFact( prop.ent.GetOrigin() )
+            if ( "reach" in prop.row.words )
+                facts += NpcIntellect_NumberFact( "reach", Number( prop.row, "reach" ) )
+            if ( "blocked" in prop.row.words )
+                facts += NpcIntellect_NumberFact( "blocked", Number( prop.row, "blocked" ) )
+            NpcIntellect_Tell( "security.hacked", player, prop.ent, facts )
+            break
+        case "door":
+            foreach ( entity door in DoorsOf( prop ) )
+            {
+                UnlockDoor( door )
+                if ( Number( prop.row, "opens" ) > 0 )
+                    OpenDoor( door, player )
+            }
+            break
+        case "sensors":
+            foreach ( Prop other in SensorsOf( prop ) )
+                Switch( other, other.switchedOff, Number( prop.row, "off_for" ) )
+            break
+    }
+}
+
+// The prop itself, what the map links to it, and what stands within "near".
+array<entity> function DoorsOf( Prop prop )
+{
+    array<entity> doors
+    array<entity> some = prop.ent.GetLinkEntArray()
+    some.append( prop.ent )
+    float near = Number( prop.row, "near" )
+    if ( near > 0 )
+    {
+        foreach ( entity door in GetAllPropDoors() )
+        {
+            if ( IsValid( door ) && Distance( door.GetOrigin(), prop.ent.GetOrigin() ) <= near )
+                some.append( door )
+        }
+    }
+    foreach ( entity one in some )
+    {
+        if ( IsValid( one ) && IsDoor( one ) && !doors.contains( one ) )
+            doors.append( one )
+    }
+    return doors
+}
+
+array<Prop> function SensorsOf( Prop prop )
+{
+    array<Prop> found
+    array<entity> links = prop.ent.GetLinkEntArray()
+    float near = Number( prop.row, "near" )
+    foreach ( Prop other in file.props )
+    {
+        if ( other.row.kind != "sensors" || !IsValid( other.ent ) )
+            continue
+        if ( other.ent == prop.ent || links.contains( other.ent ) ||
+            ( near > 0 && Distance( other.ent.GetOrigin(), prop.ent.GetOrigin() ) <= near ) )
+            found.append( other )
+    }
+    return found
+}
+
+void function DistractionThread( Prop prop )
+{
+    entity ent = prop.ent
+    ent.EndSignal( "OnDestroy" )
+    if ( prop.busy )
+        return
+    prop.busy = true
+    Row row = prop.row
+    string sound = Word( row, "plays", "" )
+    if ( sound != "" )
+        EmitSoundOnEntity( ent, sound )
+
+    OnThreadEnd( function() : ( prop, ent, sound )
+    {
+        prop.busy = false
+        if ( IsValid( ent ) && sound != "" )
+            StopSoundOnEntity( ent, sound )
+    } )
+
+    MakeNoise( ent, Number( row, "noise" ), Number( row, "every" ), Number( row, "lasts" ) )
+}
+
+// Soldiers hear it, nobody knows who made it.
+void function MakeNoise( entity ent, float range, float every, float lasts )
+{
+    float end = Time() + lasts
+    while ( true )
+    {
+        EmitAISound( SOUND_PLAYER, 0, ent.GetOrigin(), range, 0.2 )
+        if ( every <= 0 || Time() + every > end )
+            break
+        wait every
+    }
+}
+
+// ---- the throwable ----
+
+// It has touched something. The first bounces make their noise, then it goes on for as long as its row says.
+void function NpcIntellect_DistractionLands( entity projectile )
+{
+    foreach ( Row row in file.rows )
+    {
+        if ( row.kind != "throwables" || Word( row, "weapon", "" ) != projectile.ProjectileGetWeaponClassName() )
+            continue
+        int bounces = int( Number( row, "bounces", 1.0 ) )
+        if ( projectile.proj.projectileBounceCount >= bounces )
+            return
+        projectile.proj.projectileBounceCount++
+        string sound = Word( row, "sound", "" )
+        if ( sound != "" )
+            EmitSoundOnEntity( projectile, sound )
+        EmitAISound( SOUND_PLAYER, 0, projectile.GetOrigin(), Number( row, "noise" ), 0.2 )
+        if ( projectile.proj.projectileBounceCount == 1 )
+            thread DistractionLies( projectile, row )
+        return
+    }
+    projectile.Destroy()
+}
+
+void function DistractionLies( entity projectile, Row row )
+{
+    projectile.EndSignal( "OnDestroy" )
+    float lasts = Number( row, "lasts" )
+    float every = Number( row, "every" )
+    if ( every > 0 )
+    {
+        wait every
+        MakeNoise( projectile, Number( row, "noise" ), every, lasts - every )
+        wait every
+    }
+    else
+        wait lasts
+    projectile.Destroy()
+}
+
+// ---- alarms ----
+
+// The plugin says an alarm begins or is over.
+bool function NpcIntellect_Siren( int id, int on, vector at, float radius, string why )
+{
+    if ( on == 0 )
+    {
+        if ( id in file.sirens )
+        {
+            Siren over = file.sirens[ id ]
+            delete file.sirens[ id ]
+            foreach ( entity ent in over.speakers )
+            {
+                if ( IsValid( ent ) )
+                    ent.Signal( "NpcIntellect_SirenOver" )
+            }
+            if ( IsValid( over.mover ) )
+                over.mover.Destroy()
+        }
+        Say( why == "hacked" ? "hacked" : "over", at )
+        return true
+    }
+
+    Siren siren
+    siren.id = id
+    siren.at = at
+    siren.radius = radius
+    file.sirens[ id ] <- siren
+    foreach ( Prop prop in file.props )
+    {
+        if ( prop.row.kind == "speakers" && IsValid( prop.ent ) && Distance( prop.ent.GetOrigin(), at ) <= radius )
+        {
+            siren.speakers.append( prop.ent )
+            thread SirenThread( prop.ent, prop.row )
+        }
+    }
+    if ( siren.speakers.len() == 0 )
+    {
+        foreach ( Row row in file.rows )
+        {
+            if ( row.kind != "speakers" )
+                continue
+            siren.mover = CreateScriptMover( at )
+            thread SirenThread( siren.mover, row )
+            break
+        }
+    }
+    Say( "raised", at )
+    return true
+}
+
+// "repeat": seconds between 2 times, for a sound that does not go on by itself. "noise": how far it drowns others.
+void function SirenThread( entity ent, Row row )
+{
+    ent.Signal( "NpcIntellect_SirenOver" ) // 1 at a time from a loudspeaker
+    ent.EndSignal( "NpcIntellect_SirenOver" )
+    ent.EndSignal( "OnDestroy" )
+    string sound = Word( row, "siren", "" )
+    if ( Number( row, "noise" ) > 0 )
+        NpcIntellect_StartNoise( ent, Number( row, "noise" ), 0.0 )
+
+    OnThreadEnd( function() : ( ent, sound )
+    {
+        if ( !IsValid( ent ) )
+            return
+        NpcIntellect_StopNoise( ent )
+        if ( sound != "" )
+            StopSoundOnEntity( ent, sound )
+    } )
+
+    float again = Number( row, "repeat" )
+    while ( true )
+    {
+        if ( sound != "" )
+            EmitSoundOnEntity( ent, sound )
+        if ( again <= 0 )
+            WaitForever()
+        wait again
+    }
+}
+
+// ---- intercom ----
+
+// Says a line over the loudspeakers within `reach` of the place, 0: all of them. How many it came from.
+int function NpcIntellect_Intercom( string line, vector place, float reach )
+{
+    int count = 0
+    foreach ( Prop prop in file.props )
+    {
+        if ( prop.row.kind != "speakers" || !IsValid( prop.ent ) )
+            continue
+        if ( reach > 0 && Distance( prop.ent.GetOrigin(), place ) > reach )
+            continue
+        EmitSoundOnEntity( prop.ent, line )
+        count++
+    }
+    return count
+}
+
+void function Say( string occasion, vector place )
+{
+    foreach ( Row row in file.rows )
+    {
+        if ( row.kind == "intercom" && Words( row, "on" ).contains( occasion ) )
+            thread SayThread( row, place )
+    }
+}
+
+void function SayThread( Row row, vector place )
+{
+    array<string> lines = Words( row, "lines" )
+    if ( lines.len() == 0 )
+        return
+    if ( "again" in row.words )
+    {
+        float next = Number( row, "next" )
+        if ( Time() < next )
+            return
+        row.words[ "next" ] <- [ string( Time() + Number( row, "again" ) ) ]
+    }
+    wait Between( row, "after" )
+    NpcIntellect_Intercom( lines[ RandomInt( lines.len() ) ], place, Number( row, "reach" ) )
+}
+
+// Rows with "idle" speak now and then for no reason, not while an alarm blares.
+void function IdleIntercom( float now )
+{
+    foreach ( Row row in file.rows )
+    {
+        if ( row.kind != "intercom" || !Words( row, "on" ).contains( "idle" ) )
+            continue
+        float due = Number( row, "due" )
+        if ( now < due )
+            continue
+        row.words[ "due" ] <- [ string( now + Between( row, "every" ) ) ]
+        if ( due > 0 && file.sirens.len() == 0 )
+            thread SayThread( row, <0, 0, 0> )
+    }
+}
+
+// ---- areas that matter more ----
+
+// Soldiers take what they notice in there `suspicion` times as seriously and look around `search` times as long.
+// Below 1 is for places where noise is nothing special. Again with the same id: the area as it is now.
+void function NpcIntellect_MarkArea( string id, vector center, float radius, float suspicion, float search = 1.0 )
+{
+    NpcIntellect_Tell( "area.marked", null, null, NpcIntellect_PlaceFact( center ) + NpcIntellect_TextFact( "id", id ) +
+        NpcIntellect_NumberFact( "radius", radius ) + AreaFacts( suspicion, search ) )
+}
+
+void function NpcIntellect_UnmarkArea( string id )
+{
+    NpcIntellect_Tell( "area.unmarked", null, null, NpcIntellect_TextFact( "id", id ) )
+}
+
+string function AreaFacts( float suspicion, float search )
+{
+    return NpcIntellect_NumberFact( "suspicion", suspicion ) + NpcIntellect_NumberFact( "search", search )
+}
+
+// "radius" is a ball around the prop and "size" a box that stands on it and turns with it. With neither it is the box
+// around the prop itself, such as a trigger volume.
+void function MarkAreaOf( Prop prop )
+{
+    entity ent = prop.ent
+    prop.area = prop.row.id + " " + string( ent.GetEntIndex() )
+    float suspicion = Number( prop.row, "suspicion", 1.0 )
+    float search = Number( prop.row, "search", 1.0 )
+    if ( Number( prop.row, "radius" ) > 0 )
+    {
+        NpcIntellect_MarkArea( prop.area, ent.GetOrigin(), Number( prop.row, "radius" ), suspicion, search )
+        return
+    }
+    vector size = Triple( prop.row, "size" )
+    vector center = ent.GetOrigin() + < 0, 0, size.z * 0.5 >
+    if ( size.x <= 0 )
+    {
+        size = ent.GetBoundingMaxs() - ent.GetBoundingMins()
+        center = ent.GetOrigin() + ( ent.GetBoundingMaxs() + ent.GetBoundingMins() ) * 0.5
+    }
+    NpcIntellect_Tell( "area.marked", null, null, NpcIntellect_PlaceFact( center ) + NpcIntellect_TextFact( "id", prop.area ) +
+        NpcIntellect_NumberFact( "half_x", size.x * 0.5 ) + NpcIntellect_NumberFact( "half_y", size.y * 0.5 ) +
+        NpcIntellect_NumberFact( "half_z", size.z * 0.5 ) + NpcIntellect_NumberFact( "yaw", ent.GetAngles().y ) +
+        AreaFacts( suspicion, search ) )
+}
+
+// ---- noise that hides other noise ----
+
+// From now on the entity is as loud as this: whatever is quieter where a soldier stands gets lost in it. `seconds` 0:
+// until NpcIntellect_StopNoise or its end.
+void function NpcIntellect_StartNoise( entity ent, float range, float seconds )
+{
+    NpcIntellect_Tell( "ambient.started", ent, null,
+        NpcIntellect_PlaceFact( ent.GetOrigin() ) + NpcIntellect_TextFact( "id", NoiseName( ent ) ) +
+        NpcIntellect_NumberFact( "range", range ) + NpcIntellect_NumberFact( "seconds", seconds ) )
+}
+
+void function NpcIntellect_StopNoise( entity ent )
+{
+    NpcIntellect_Tell( "ambient.stopped", ent, null, NpcIntellect_TextFact( "id", NoiseName( ent ) ) )
+}
+
+string function NoiseName( entity ent )
+{
+    return "prop" + string( ent.GetEntIndex() )
+}
+
+// ---- what players hold ----
+
+// The plugin asks "quiet_weapons" of senses.json how loud a weapon with its attachments is.
+void function NpcIntellect_WatchPlayers()
+{
+    if ( file.watching )
+        return
+    file.watching = true
+    RegisterSignal( "NpcIntellect_Hacked" )
+    RegisterSignal( "NpcIntellect_SirenOver" )
+    thread HeldThread()
+}
+
+void function HeldThread()
+{
+    while ( true )
+    {
+        table<entity, string> held
+        foreach ( entity player in GetPlayerArray_AliveConnected() )
+        {
+            entity weapon = player.GetActiveWeapon( eActiveInventorySlot.mainHand )
+            string words = ""
+            if ( IsValid( weapon ) )
+            {
+                words = weapon.GetWeaponClassName()
+                foreach ( string mod in weapon.GetMods() )
+                    words += " " + mod
+            }
+            held[ player ] <- words
+            if ( !( player in file.held ) || file.held[ player ] != words )
+                NpcIntellect_Tell( "weapon.held", player, null, NpcIntellect_TextFact( "held", words ) )
+        }
+        file.held = held
+        wait 0.1
+    }
+}

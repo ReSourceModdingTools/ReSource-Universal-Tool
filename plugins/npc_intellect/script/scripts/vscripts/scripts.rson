@@ -17,4 +17,5 @@ Scripts:
     sv_npc_intellect_barrel.gnut
     sv_npc_intellect_outfit.gnut
     sv_npc_intellect_stealth.gnut
+    sv_npc_intellect_security.gnut
 ]

@@ -55,6 +55,35 @@ void read_quiet_weapons(const Json* list, std::vector<QuietWeapon>& out, Setting
     }
 }
 
+void read_walls(const Json* object, WallSettings& out, SettingsReport& report)
+{
+    SettingsSection section(object, "senses.hearing.walls", report);
+    section.toggle("enabled", out.enabled);
+    section.positive("least", out.least);
+    section.positive("again", out.again);
+    section.number("moved", out.moved);
+    const Json* const rows = section.nested("materials");
+    if (!rows || !rows->IsArray())
+    {
+        report.errors.push_back("senses.hearing.walls needs the list materials");
+        return;
+    }
+    for (const Json& entry : rows->GetArray())
+    {
+        WallMaterial row;
+        SettingsSection material(&entry, "senses.hearing.walls.materials", report);
+        if (const Json* const names = material.nested("surfaces"); names && names->IsArray())
+            for (const Json& name : names->GetArray())
+                if (name.IsString() && name.GetStringLength())
+                    row.surfaces.emplace_back(name.GetString(), name.GetStringLength());
+        material.positive("passes", row.passes);
+        material.number("half", row.half);
+        if (row.passes > 1)
+            report.errors.push_back("senses.hearing.walls.materials: passes is a share, 1 at most");
+        out.materials.push_back(std::move(row));
+    }
+}
+
 void read_notice(const Json* object, NoticeSettings& out, SettingsReport& report)
 {
     SettingsSection section(object, "senses.notice", report);
@@ -153,6 +182,7 @@ bool read_senses_settings(std::string_view text, SensesSettings& out, Problems& 
             hearing.number("walk_range", next.hearing.walk_range);
             hearing.number("mask_ratio", next.hearing.mask_ratio);
             hearing.positive("closest", next.hearing.closest);
+            read_walls(hearing.nested("walls"), next.hearing.walls, report);
         }
         {
             SettingsSection sharing(file.nested("sharing"), "senses.sharing", report);
@@ -201,6 +231,16 @@ double shot_share(const std::vector<QuietWeapon>& rows, std::string_view held)
 double loudness(const HearingSettings& settings, double range, double away)
 {
     return range > 0 && away <= range ? range / std::max(settings.closest, away) : 0;
+}
+
+double wall_share(const WallSettings& settings, std::string_view surface, double thickness)
+{
+    for (const WallMaterial& row : settings.materials)
+        if (row.surfaces.empty() || std::any_of(row.surfaces.begin(), row.surfaces.end(), [&](const std::string& part) {
+                return surface.find(part) != std::string_view::npos;
+            }))
+            return row.passes * (row.half > 0 ? std::exp2(-std::max(0.0, thickness) / row.half) : 1);
+    return 1;
 }
 
 bool drowned(const HearingSettings& settings, double noise, double background)

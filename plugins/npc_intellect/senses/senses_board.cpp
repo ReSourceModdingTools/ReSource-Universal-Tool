@@ -270,14 +270,19 @@ void SensesBoard::move_emitters(const std::function<bool(Handle, Vec3&)>& at, do
     });
 }
 
-double SensesBoard::ambience(const Vec3& ear, double now) const
+double SensesBoard::ambience(const Vec3& ear, double now, const AwayFn& away) const
 {
     const std::lock_guard<std::mutex> guard(lock_);
     double loudest = 0;
     for (const auto& [id, emitter] : emitters_)
         if (emitter.until < 0 || now < emitter.until)
-            loudest = std::max(loudest, loudness(settings_.hearing, emitter.range,
-                                                 static_cast<double>(distance(ear, emitter.at))));
+        {
+            const double straight = loudness(settings_.hearing, emitter.range,
+                                             static_cast<double>(distance(ear, emitter.at)));
+            // Walls only make it quieter, so nobody has to look when it does not matter.
+            if (straight > loudest)
+                loudest = std::max(loudest, away ? loudness(settings_.hearing, emitter.range, away(emitter)) : straight);
+        }
     return loudest;
 }
 

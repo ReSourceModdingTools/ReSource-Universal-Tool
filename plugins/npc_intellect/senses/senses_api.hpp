@@ -64,6 +64,15 @@ struct ZoneAnswer
     std::vector<Vec3> watch;      // places to watch, empty when none was perceived
 };
 
+// A noise the game has now.
+struct LiveNoise
+{
+    Handle owner = kNoHandle; // kNoHandle: a thing, or nobody knows
+    Vec3 at;
+    double range = 0; // units it carries
+    double until = 0; // game time it is over
+};
+
 class Senses
 {
   public:
@@ -98,6 +107,13 @@ class Senses
     virtual bool drowned(const Vec3& /*ear*/, const Vec3& /*source*/, double /*range*/) const
     {
         return false;
+    }
+
+    // What can be told apart by an ear at this place, of the noises the game has now. `keenness` scales how far they
+    // carry for it. For a thing that listens; a soldier hears with his own ears.
+    virtual std::vector<LiveNoise> noises_at(const Vec3& /*ear*/, double /*keenness*/) const
+    {
+        return {};
     }
 
   protected:

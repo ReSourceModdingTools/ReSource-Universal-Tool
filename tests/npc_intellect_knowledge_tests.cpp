@@ -318,6 +318,93 @@ void propagation_tests()
     }
 }
 
+// What he makes of something that happens again near a place that disturbed him before.
+void memory_tests()
+{
+    const Vec3 first{300, 0, 0}, next_to_it{700, 0, 0}, elsewhere{9000, 0, 0};
+    const auto after = [&](const Vec3& second, double pause) {
+        Scene scene(false);
+        scene.board.noise(kLeader, "strange_noise", first, 100);
+        scene.run(0.2);
+        scene.run(pause);
+        const AlertState calm = scene.board.alert_of_member(kLeader);
+        scene.board.noise(kLeader, "strange_noise", second, 100);
+        scene.run(0.2);
+        return std::pair(calm, scene.board.alert_of_member(kLeader));
+    };
+    Scene fresh(false);
+    fresh.board.noise(kLeader, "strange_noise", first, 100);
+    fresh.run(0.2);
+    const AlertState once = fresh.board.alert_of_member(kLeader);
+    check(once.level == AlertLevel::suspicious && once.search == 1 && once.disturbances == 1,
+          "memory: the first disturbance is nothing special");
+    check(fresh.board.alert_of_member(kSecond).suspicion == 0, "memory: every soldier has a suspicion of his own");
+
+    const auto [calm, again] = after(next_to_it, 120);
+    check(calm.level == AlertLevel::relaxed && calm.suspicion > 0, "memory: he relaxes and stays a little wary");
+    check(again.suspicion > once.suspicion && again.search > 1 && again.disturbances == 2,
+          "memory: the next one near there worries him more, for a longer search");
+    check(again.suspicion < 1, "memory: signs alone never make him certain");
+    const auto [quiet, far_off] = after(elsewhere, 120);
+    check(far_off.search == 1 && far_off.suspicion < again.suspicion, "memory: somewhere else it is a first one");
+    const auto [forgot, new_one] = after(next_to_it, fresh.alert.memory.seconds + 1);
+    check(forgot.suspicion < 0.01 && new_one.search == 1 && std::abs(new_one.suspicion - once.suspicion) < 0.01,
+          "memory: after long enough he has forgotten");
+    const auto [ongoing, same] = after(next_to_it, fresh.alert.memory.apart * 0.5);
+    check(ongoing.disturbances == 1 && same.disturbances == 1 && same.search == 1,
+          "memory: what goes on without a pause is 1 disturbance");
+
+    Scene squad;
+    squad.board.noise(kLeader, "strange_noise", first, 100);
+    squad.run(120);
+    squad.board.noise(kLeader, "strange_noise", next_to_it, 100);
+    squad.run(5);
+    check(squad.board.alert_of_squad(kSquad).search > 1, "memory: the squad searches as long as the one who remembers");
+
+    squad.perceive(kLeader, Sense::sight, {500, 0, 0});
+    squad.run(0.5);
+    check(squad.board.alert_of_member(kLeader).suspicion == 1, "memory: a seen enemy is all of the suspicion");
+    squad.board.set_suspicion(kLeader, 0);
+    check(squad.board.alert_of_member(kLeader).disturbances == 0, "memory: a script can make him forget");
+
+    // Areas.
+    const auto in_area = [&](double suspicion, double search, bool box) {
+        Scene scene(false);
+        MarkedArea area;
+        area.centre = {300, 0, 0};
+        if (box)
+        {
+            area.half = {50, 200, 100};
+            area.yaw = 90;
+        }
+        else
+            area.radius = 200;
+        area.weight = {suspicion, search};
+        scene.board.mark_area("vault", area);
+        scene.board.noise(kLeader, "movement", {450, 0, 0}, 300);
+        scene.run(0.1);
+        return scene.board.alert_of_member(kLeader);
+    };
+    const double usual = in_area(1, 1, false).suspicion;
+    check(in_area(2, 1, false).suspicion > usual * 1.9 && in_area(0.5, 1, false).suspicion < usual * 0.6,
+          "areas: noise from a sensitive place counts more, from an unimportant one less");
+    check(in_area(2, 3, true).search == 3 && in_area(2, 3, true).suspicion > usual * 1.9,
+          "areas: a turned box works, and the search takes longer");
+    Scene nested(false);
+    MarkedArea base, vault;
+    base.centre = vault.centre = {300, 0, 0};
+    base.radius = 2000;
+    base.weight.suspicion = 1.5;
+    vault.radius = 100;
+    vault.weight.suspicion = 3;
+    nested.board.mark_area("base", base);
+    nested.board.mark_area("vault", vault);
+    check(nested.board.area_at({300, 0, 0}).suspicion == 3 && nested.board.area_at({900, 0, 0}).suspicion == 1.5,
+          "areas: the smaller one counts");
+    check(nested.board.unmark_area("vault") && nested.board.area_at({300, 0, 0}).suspicion == 1.5,
+          "areas: one can be taken away");
+}
+
 void alert_tests()
 {
     {
@@ -830,8 +917,8 @@ void script_tests()
     refused("alert", kLeader, Value::str("angry"));
     refused("alert", kOpponent, Value::str("combat"));
     same("alert", kLeader, Value::str("relaxed"));
-    same("suspicion", kLeader, Value::num(0.25));
-    refused("suspicion", kLeader, Value::num(2));
+    same("suspicion", kLeader, Value::num(25));
+    refused("suspicion", kLeader, Value::num(101));
     same("alert_cause", kLeader, Value::vec({1, 2, 3}));
     refused("alert_cause", kLeader, Value::num(1));
     for (const char* const name : {"contacts", "threats"})
@@ -1250,6 +1337,7 @@ const npci_tests::Suite suite("knowledge", [] {
     nothing_known_tests();
     decay_tests();
     propagation_tests();
+    memory_tests();
     alert_tests();
     search_tests();
     model_tests();

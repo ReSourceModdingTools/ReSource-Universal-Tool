@@ -77,7 +77,9 @@ class SensesBoard
     // `at` answers where an entity is, false: it is gone, and its noise with it.
     void move_emitters(const std::function<bool(Handle, Vec3&)>& at, double now);
     // The loudest emitter at a place, 0: none carries that far.
-    double ambience(const Vec3& ear, double now) const;
+    // `away`: how far off one sounds, walls and all. Without it the straight line counts.
+    using AwayFn = std::function<double(const Emitter&)>;
+    double ambience(const Vec3& ear, double now, const AwayFn& away = {}) const;
     // Takes over what the jobs wrote down and publishes. A noise reaches the mind a moment later than the ear.
     void tick(Kernel& kernel, double now);
 

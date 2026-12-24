@@ -252,4 +252,5 @@ void function CodeCallback_ResourceNpcIntellect_ModInit()
     PrecacheWeapon( $"mp_weapon_frag_drone" )
     MpWeaponFragDrone_Init()
     NpcIntellect_PrecacheWeapons()
+    NpcIntellect_WatchPlayers()
 }

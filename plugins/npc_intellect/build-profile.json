@@ -22,6 +22,7 @@
   "data/settings_store.cpp",
   "core/engine_properties.cpp",
   "senses/perception_core.cpp",
+  "senses/sound_ways.cpp",
   "senses/senses_board.cpp",
   "senses/senses_module.cpp",
   "knowledge/alert_core.cpp",
@@ -96,6 +97,7 @@
   "knowledge/player_model.cpp",
   "knowledge/knowledge_opponents.cpp",
   "world/world_feeds.cpp",
+  "world/sound_walls.cpp",
   "member/way_search.cpp",
   "world/world_search.cpp",
   "actuation/bodies_core.cpp",
@@ -118,13 +120,15 @@
   "repertoire/faces_core.cpp",
   "patrol/idle_core.cpp",
   "stealth/stealth_core.cpp",
+  "security/security_core.cpp",
   "remains/remains_module.cpp",
   "ordnance/ordnance_module.cpp",
   "outfit/outfit_module.cpp",
   "medic/medic_module.cpp",
   "repertoire/repertoire_module.cpp",
   "patrol/idle_module.cpp",
-  "stealth/stealth_module.cpp"
+  "stealth/stealth_module.cpp",
+  "security/security_module.cpp"
  ],
  "tests": {
   "name": "npc_intellect_tests",
@@ -142,6 +146,7 @@
    "kernel/registry.cpp",
    "data/settings_store.cpp",
    "senses/perception_core.cpp",
+   "senses/sound_ways.cpp",
    "senses/senses_board.cpp",
    "knowledge/alert_core.cpp",
    "knowledge/knowledge_core.cpp",
@@ -215,6 +220,7 @@
    "knowledge/player_model.cpp",
    "knowledge/knowledge_opponents.cpp",
    "world/world_feeds.cpp",
+   "world/sound_walls.cpp",
    "member/way_search.cpp",
    "world/world_search.cpp",
    "actuation/bodies_core.cpp",
@@ -237,13 +243,15 @@
    "repertoire/faces_core.cpp",
    "patrol/idle_core.cpp",
    "stealth/stealth_core.cpp",
+   "security/security_core.cpp",
    "../../tests/npc_intellect_remains_tests.cpp",
    "../../tests/npc_intellect_ordnance_tests.cpp",
    "../../tests/npc_intellect_outfit_tests.cpp",
    "../../tests/npc_intellect_medic_tests.cpp",
    "../../tests/npc_intellect_repertoire_tests.cpp",
    "../../tests/npc_intellect_idle_tests.cpp",
-   "../../tests/npc_intellect_stealth_tests.cpp"
+   "../../tests/npc_intellect_stealth_tests.cpp",
+   "../../tests/npc_intellect_security_tests.cpp"
   ]
  },
  "includes": [

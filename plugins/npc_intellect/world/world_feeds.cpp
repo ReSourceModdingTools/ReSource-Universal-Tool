@@ -1348,6 +1348,19 @@ bool WorldService::sound_path(const Vec3& from, const Vec3& to, SoundPath& out)
     return true;
 }
 
+std::vector<Wall> WorldService::sound_walls(const Vec3& from, const Vec3& to)
+{
+    ++queries_;
+    // Steps are made at the feet, where every doorstep would count as a wall.
+    const auto lifted = [this](Vec3 point) {
+        Place under;
+        if (ground(point, under))
+            point.z = std::max(point.z, under.position.z + body_.standing_eye);
+        return point;
+    };
+    return walls_between(traces_, lifted(from), lifted(to));
+}
+
 bool WorldService::visible_part(const Vec3& eye, const Vec3& feet, Stance stance, Vec3& out, double& share)
 {
     ++queries_;

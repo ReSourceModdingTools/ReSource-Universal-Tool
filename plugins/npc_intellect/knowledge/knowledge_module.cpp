@@ -432,6 +432,19 @@ class KnowledgeModule final : public Module
             board_.surrendered(said.source, true);
         else if (said.kind == "soldier.rearmed")
             board_.surrendered(said.source, false);
+        else if (said.kind == "area.marked")
+        {
+            MarkedArea area;
+            area.centre = said.position;
+            area.radius = said.number("radius");
+            area.half = {static_cast<float>(said.number("half_x")), static_cast<float>(said.number("half_y")),
+                         static_cast<float>(said.number("half_z"))};
+            area.yaw = said.number("yaw");
+            area.weight = {std::max(0.0, said.number("suspicion", 1)), std::max(0.0, said.number("search", 1))};
+            board_.mark_area(std::string(said.text("id")), area);
+        }
+        else if (said.kind == "area.unmarked")
+            board_.unmark_area(std::string(said.text("id")));
         else if (said.kind == "perception.glimpse")
             board_.noise(said.source, "glimpse", said.position, said.number("distance"));
     }

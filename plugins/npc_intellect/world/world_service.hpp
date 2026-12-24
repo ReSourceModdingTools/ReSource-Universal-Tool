@@ -232,6 +232,7 @@ class WorldService final : public WorldApi
     bool visible_part(const Vec3& eye, const Vec3& feet, spatial::Stance stance, Vec3& out, double& share) override;
     spatial::Sight visibility(const Vec3& a, const Vec3& b) override;
     bool sound_path(const Vec3& from, const Vec3& to, SoundPath& out) override;
+    std::vector<Wall> sound_walls(const Vec3& from, const Vec3& to) override;
     std::vector<spatial::Reveal> reveals(const std::vector<Vec3>& way, const std::vector<Vec3>& points) override;
     spatial::Route route(const Walker& walker, const Vec3& to, const RouteWish& wish) override;
     std::vector<spatial::Route> routes(const Walker& walker, const Vec3& to, const RouteWish& wish,

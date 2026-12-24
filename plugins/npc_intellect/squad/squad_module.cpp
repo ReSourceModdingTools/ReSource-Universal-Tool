@@ -1221,6 +1221,7 @@ class SquadModule final : public Module
             places_->watch_search(squad, eyes);
         if (relaxed)
             picture.world["rts"] = static_cast<double>(places_->patrol_of(squad).size());
+        picture.world["wary"] = knowledge_ ? knowledge_->alert_of_squad(squad).search : 1.0;
         picture.world["busy"] = busy;
         picture.world["looked_at"] = looked_at;
         // Whom all their weapons together would take that long to bring down is armored for this squad.

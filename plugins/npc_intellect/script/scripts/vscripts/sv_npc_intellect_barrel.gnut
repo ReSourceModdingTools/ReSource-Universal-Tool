@@ -1,24 +1,36 @@
 // ReSource Universal Tool: NPC Intellect. The gas barrel soldiers throw: Caustic's own model, gas and rules, for an owner
 // who is no player. It goes off when an enemy comes close, and its owner shoots it as soon as one stands in its reach.
 global function NpcIntellect_BarrelLands
+global function NpcIntellect_BarrelSettings
 
 const asset NPC_INTELLECT_BARREL_MODEL = $"mdl/props/caustic_gas_tank/caustic_gas_tank.rmdl"
 const asset NPC_INTELLECT_BARREL_FX = $"P_gastrap_start"
 
-// The values of the game's own barrel, which keeps them to itself.
-const int NPC_INTELLECT_BARREL_HEALTH = 150
-const int NPC_INTELLECT_BARREL_MOST = 6            // of 1 soldier, the oldest goes first
-const float NPC_INTELLECT_BARREL_NEAR = 140.0      // an enemy this close sets it off
-const float NPC_INTELLECT_BARREL_GAS_RADIUS = 256.0
-const float NPC_INTELLECT_BARREL_GAS_SECONDS = 11.0
-const float NPC_INTELLECT_BARREL_GAS_HEIGHT = 48.0
-const float NPC_INTELLECT_BARREL_DELAY = 0.2
-const float NPC_INTELLECT_BARREL_LOOK = 0.2        // seconds between 2 looks at who is near
-
 struct
 {
     table< entity, array<entity> > barrels // by owner, the oldest first
+    // "gas_barrel" in security.json. Until it arrives, the values of the game's own barrel, which keeps them to itself.
+    table<string, float> values = {
+        health = 150.0,
+        most = 6.0,        // of 1 soldier, the oldest goes first
+        near = 140.0,      // an enemy this close sets it off
+        gas_radius = 256.0,
+        gas_seconds = 11.0,
+        gas_height = 48.0,
+        delay = 0.2,
+        look = 0.2,        // seconds between 2 looks at who is near
+        aim_seconds = 0.6  // how long its owner keeps his gun on it after each look
+    }
 } file
+
+void function NpcIntellect_BarrelSettings( table<string, array<string> > words )
+{
+    foreach ( string name, array<string> value in words )
+    {
+        if ( name in file.values && value.len() > 0 )
+            file.values[ name ] = value[ 0 ].tofloat()
+    }
+}
 
 void function NpcIntellect_BarrelLands( entity owner, vector origin, vector angles )
 {
@@ -32,8 +44,8 @@ void function BarrelThread( entity owner, vector origin, vector angles )
     int team = owner.GetTeam()
     entity barrel = CreatePropScript( NPC_INTELLECT_BARREL_MODEL, origin, angles, SOLID_CYLINDER )
     barrel.DisableHibernation()
-    barrel.SetMaxHealth( NPC_INTELLECT_BARREL_HEALTH )
-    barrel.SetHealth( NPC_INTELLECT_BARREL_HEALTH )
+    barrel.SetMaxHealth( int( file.values[ "health" ] ) )
+    barrel.SetHealth( int( file.values[ "health" ] ) )
     barrel.SetDamageNotifications( false )
     barrel.SetDeathNotifications( false )
     barrel.SetArmorType( ARMOR_TYPE_HEAVY )
@@ -51,7 +63,7 @@ void function BarrelThread( entity owner, vector origin, vector angles )
     SetVisibleEntitiesInConeQueriableEnabled( barrel, false )
     barrel.Highlight_Enable()
     AddSonarDetectionForPropScript( barrel )
-    string noSpawn = CreateNoSpawnArea( TEAM_INVALID, team, origin, -1.0, NPC_INTELLECT_BARREL_GAS_RADIUS )
+    string noSpawn = CreateNoSpawnArea( TEAM_INVALID, team, origin, -1.0, file.values[ "gas_radius" ] )
     // Only for its owner: nobody else picks it as a target.
     barrel.EnableAttackableByAI( AI_PRIORITY_NO_THREAT, 0, AI_AP_FLAG_NONE )
     KeepCount( owner, barrel )
@@ -77,23 +89,23 @@ void function BarrelThread( entity owner, vector origin, vector angles )
     while ( !barrel.e.isBusy )
     {
         float nearest = NearestEnemy( barrel, team )
-        if ( nearest <= NPC_INTELLECT_BARREL_NEAR )
+        if ( nearest <= file.values[ "near" ] )
             barrel.e.isBusy = true
-        else if ( nearest <= NPC_INTELLECT_BARREL_GAS_RADIUS )
+        else if ( nearest <= file.values[ "gas_radius" ] )
             OwnerShoots( owner, barrel )
         if ( !barrel.e.isBusy )
-            wait NPC_INTELLECT_BARREL_LOOK
+            wait max( file.values[ "look" ], 0.05 )
     }
 
     entity attacker = IsValid( owner ) ? owner : svGlobal.worldspawn
     EmitSoundOnEntity( barrel, "GasTrap_Activate" )
     EmitSoundOnEntity( barrel, "GasTrap_TrapLoop" )
     entity effect = PlayLoopFXOnEntity( NPC_INTELLECT_BARREL_FX, barrel, "fx_top" )
-    wait NPC_INTELLECT_BARREL_DELAY
+    wait file.values[ "delay" ]
     if ( !IsValid( attacker ) )
         attacker = svGlobal.worldspawn
-    CreateGasCloudMediumAtOrigin( barrel, attacker, barrel.GetOrigin() + <0, 0, NPC_INTELLECT_BARREL_GAS_HEIGHT>, NPC_INTELLECT_BARREL_GAS_SECONDS )
-    wait NPC_INTELLECT_BARREL_GAS_SECONDS
+    CreateGasCloudMediumAtOrigin( barrel, attacker, barrel.GetOrigin() + <0, 0, file.values[ "gas_height" ]>, file.values[ "gas_seconds" ] )
+    wait file.values[ "gas_seconds" ]
     if ( IsValid( effect ) )
         effect.Destroy()
 }
@@ -114,7 +126,7 @@ void function KeepCount( entity owner, entity barrel )
         file.barrels[ owner ] <- []
     ArrayRemoveInvalid( file.barrels[ owner ] )
     file.barrels[ owner ].append( barrel )
-    while ( file.barrels[ owner ].len() > NPC_INTELLECT_BARREL_MOST )
+    while ( file.barrels[ owner ].len() > int( file.values[ "most" ] ) )
     {
         entity oldest = file.barrels[ owner ].remove( 0 )
         if ( IsValid( oldest ) )
@@ -125,8 +137,8 @@ void function KeepCount( entity owner, entity barrel )
 float function NearestEnemy( entity barrel, int team )
 {
     array<entity> others = GetPlayerArrayOfEnemies( team )
-    others.extend( GetNPCArrayEx( "any", TEAM_ANY, team, barrel.GetOrigin(), NPC_INTELLECT_BARREL_GAS_RADIUS ) )
-    float nearest = NPC_INTELLECT_BARREL_GAS_RADIUS + 1.0
+    others.extend( GetNPCArrayEx( "any", TEAM_ANY, team, barrel.GetOrigin(), file.values[ "gas_radius" ] ) )
+    float nearest = file.values[ "gas_radius" ] + 1.0
     foreach ( ent in others )
     {
         if ( IsAlive( ent ) && IsEnemyTeam( team, ent.GetTeam() ) && ent.DoesShareRealms( barrel ) )
@@ -147,7 +159,7 @@ void function OwnerShoots( entity owner, entity barrel )
         return
     owner.SetSecondaryEnemy( barrel )
     NpcIntellect_Tell( "soldier.shoots_trap", owner, barrel,
-        NpcIntellect_PlaceFact( middle ) + NpcIntellect_NumberFact( "seconds", NPC_INTELLECT_BARREL_LOOK * 3 ) )
+        NpcIntellect_PlaceFact( middle ) + NpcIntellect_NumberFact( "seconds", file.values[ "aim_seconds" ] ) )
 }
 
 void function OnBarrelDamaged( entity barrel, var damageInfo )

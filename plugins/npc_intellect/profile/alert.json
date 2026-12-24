@@ -1,18 +1,44 @@
 {
- "format": "npc-intellect-alert-v1",
- "suspicious_above": 0.4,
- "relaxed_below": 0.15,
+ "format": "npc-intellect-alert-v2",
+ // Every soldier has his own suspicion, 0 to 100. Signs raise it (weight, below), it fades with half_life, and at 100 he
+ // knows of an enemy. Levels, weights and at_least are such points; times are seconds, ranges units.
+ // Scripts read and set it: NpcIntellect_Get / NpcIntellect_Set with "knowledge.suspicion".
+ "suspicious_above": 40,
+ "relaxed_below": 15,
  "hold": 4,
  "half_life": 20,
  "combat_hold": 12,
- "stand_down_level": 0.8,
+ "stand_down_level": 80,
  "after_combat": 90,
- "after_combat_level": 0.4,
+ "after_combat_level": 40,
+ // Signs alone bring him no further than this.
+ "unconfirmed_most": 95,
  "report_contact": 0.5,
  "report_share": 0.8,
  // The game's own state of an idle soldier goes to alert when he gets suspicious, and back when he calms down.
  "raise_game_state": true,
  "publish_interval": 4,
+ // He remembers where something disturbed him, also after he found nothing and relaxed.
+ "memory": {
+  // How long, and how near the next one has to be to remind him.
+  "seconds": 600,
+  "radius": 1500,
+  // Seconds of quiet after which the next sign there is a new disturbance and not the same one going on.
+  "apart": 15,
+  // A sign has to be worth this many points to be remembered.
+  "least": 10,
+  // Each earlier one there makes the next sign stronger, the suspicion fade slower and the search take longer: 0.5 is
+  // half as much again for each. _most: never more than so many times as usual.
+  "stronger": 0.5,
+  "stronger_most": 3,
+  "slower": 0.5,
+  "slower_most": 4,
+  "longer": 0.75,
+  "longer_most": 4,
+  // Points of suspicion that stay for each one until it is forgotten, wherever it was. _most is below relaxed_below.
+  "lasting": 3,
+  "lasting_most": 12
+ },
  "conditions": {
   "REACT_BULLET": "near_miss",
   "REACT_CORPSE": "body",
@@ -21,22 +47,25 @@
   "REPEATED_DAMAGE": "hurt"
  },
  "stimuli": {
-  "glimpse": { "weight": 0.35, "range": 2000, "at_least": 0, "contact": false, "says": "alert.suspicious", "sense": "seen" },
-  "movement": { "weight": 0.35, "range": 700, "at_least": 0, "contact": false, "says": "alert.suspicious", "sense": "heard" },
-  "quiet_movement": { "weight": 0.05, "range": 120, "at_least": 0, "contact": false, "says": "alert.suspicious", "sense": "heard" },
+  "glimpse": { "weight": 35, "range": 2000, "at_least": 0, "contact": false, "says": "alert.suspicious", "sense": "seen" },
+  "movement": { "weight": 35, "range": 700, "at_least": 0, "contact": false, "says": "alert.suspicious", "sense": "heard" },
+  "quiet_movement": { "weight": 5, "range": 120, "at_least": 0, "contact": false, "says": "alert.suspicious", "sense": "heard" },
   // Something fell or a machine makes noise. He goes and looks, and thinks nothing more of it when nobody is there.
-  "strange_noise": { "weight": 0.6, "range": 1200, "at_least": 0.45, "contact": false, "says": "alert.suspicious", "sense": "heard" },
-  "gunfire": { "weight": 0.5, "range": 5000, "at_least": 0, "contact": false, "says": "alert.heard_shots" },
-  "impact": { "weight": 0.6, "range": 1500, "at_least": 0.4, "contact": false, "says": "alert.heard_shots" },
-  "explosion": { "weight": 0.6, "range": 5000, "at_least": 0, "contact": false, "says": "alert.heard_explosion" },
-  "death_cry": { "weight": 0.7, "range": 1000, "at_least": 0, "contact": false, "says": "alert.suspicious", "sense": "heard" },
-  "body": { "weight": 0.6, "range": 1024, "at_least": 0.6, "contact": false, "says": "alert.found_a_body" },
-  "missing_squadmate": { "weight": 0.45, "range": 0, "at_least": 0, "contact": false, "says": "alert.missing_squadmate" },
-  "near_miss": { "weight": 1, "range": 0, "at_least": 1, "contact": true },
-  "hurt": { "weight": 1, "range": 0, "at_least": 1, "contact": true },
+  "strange_noise": { "weight": 60, "range": 1200, "at_least": 45, "contact": false, "says": "alert.suspicious", "sense": "heard" },
+  // Told over the radio or by an alarm, see security.json: he goes to the place he was told.
+  "radio_report": { "weight": 60, "range": 0, "at_least": 50, "contact": false },
+  "alarm": { "weight": 70, "range": 0, "at_least": 60, "contact": false },
+  "gunfire": { "weight": 50, "range": 5000, "at_least": 0, "contact": false, "says": "alert.heard_shots" },
+  "impact": { "weight": 60, "range": 1500, "at_least": 40, "contact": false, "says": "alert.heard_shots" },
+  "explosion": { "weight": 60, "range": 5000, "at_least": 0, "contact": false, "says": "alert.heard_explosion" },
+  "death_cry": { "weight": 70, "range": 1000, "at_least": 0, "contact": false, "says": "alert.suspicious", "sense": "heard" },
+  "body": { "weight": 60, "range": 1024, "at_least": 60, "contact": false, "says": "alert.found_a_body" },
+  "missing_squadmate": { "weight": 45, "range": 0, "at_least": 0, "contact": false, "says": "alert.missing_squadmate" },
+  "near_miss": { "weight": 100, "range": 0, "at_least": 100, "contact": true },
+  "hurt": { "weight": 100, "range": 0, "at_least": 100, "contact": true },
   // By what hurt him, see damage_kinds in knowledge.json. A blast or a fire does not say where the enemy is.
-  "hurt_blast": { "weight": 0.9, "range": 0, "at_least": 0.7, "contact": false },
-  "hurt_hazard": { "weight": 0.7, "range": 0, "at_least": 0.5, "contact": false },
-  "hurt_fall": { "weight": 0.1, "range": 0, "at_least": 0, "contact": false }
+  "hurt_blast": { "weight": 90, "range": 0, "at_least": 70, "contact": false },
+  "hurt_hazard": { "weight": 70, "range": 0, "at_least": 50, "contact": false },
+  "hurt_fall": { "weight": 10, "range": 0, "at_least": 0, "contact": false }
  }
 }

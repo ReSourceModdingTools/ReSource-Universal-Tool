@@ -49,7 +49,38 @@
   // A noise is lost when others at his ear are this many times as loud: a ship that lands, a siren, a friend's gun. How
   // loud a noise is: the units it carries, divided by the distance. 0: nothing is ever lost.
   "mask_ratio": 1,
-  "closest": 40
+  "closest": 40,
+  // What is between a noise and the ear muffles it: a line from the one to the other finds every wall, how thick it is
+  // and what it is made of. A noise also comes around through the open, and the louder of both is what he hears.
+  "walls": {
+   "enabled": true,
+   // The share of the range that is left behind any number of walls.
+   "least": 0.02,
+   // Walls between 2 places are looked at again after so many seconds, or when one of them moved so many units.
+   "again": 0.5,
+   "moved": 48,
+   // passes: the share of its range a noise keeps behind the thinnest wall, 1: all of it.
+   // half: every so many units of thickness halve that again, 0: thickness does not matter.
+   // surfaces: parts of the names in scripts/surfaceproperties.rson. The first row that fits counts, so a surface of
+   // its own goes before the others. The last one is for everything else.
+   // In script: NpcIntellect_SetSetting( "senses.json", "/hearing/walls/materials/4/passes", 0.2 ), the first row is 0.
+   "materials": [
+    { "surfaces": ["metalgrate", "chain", "foliage"], "passes": 1, "half": 0 },
+    { "surfaces": ["paper", "cardboard", "carpet", "upholstery"], "passes": 0.85, "half": 24 },
+    { "surfaces": ["glass"], "passes": 0.7, "half": 8 },
+    { "surfaces": ["metalvent"], "passes": 0.8, "half": 48 },
+    { "surfaces": ["metal"], "passes": 0.45, "half": 24 },
+    { "surfaces": ["wood_lowdensity"], "passes": 0.75, "half": 24 },
+    { "surfaces": ["wood"], "passes": 0.6, "half": 16 },
+    { "surfaces": ["plaster", "ceiling_tile", "tile"], "passes": 0.6, "half": 12 },
+    { "surfaces": ["plastic", "rubber"], "passes": 0.65, "half": 16 },
+    { "surfaces": ["concrete", "brick", "asphalt", "rock", "boulder", "porcelain"], "passes": 0.35, "half": 12 },
+    { "surfaces": ["dirt", "sand", "mud", "grass", "gravel"], "passes": 0.3, "half": 10 },
+    { "surfaces": ["snow", "ice"], "passes": 0.4, "half": 16 },
+    { "surfaces": ["water", "slime"], "passes": 0.4, "half": 64 },
+    { "passes": 0.5, "half": 16 }
+   ]
+  }
  },
  "sharing": {
   "gate_squad": true,

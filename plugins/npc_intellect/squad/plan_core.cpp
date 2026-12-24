@@ -110,13 +110,14 @@ void read_uses(const Json& list, PlanStep& step, const std::string& where, Probl
 void read_step(const Json& entry, const PlanTemplate& plan, PlanStep& step, const std::string& where,
                Problems& problems)
 {
-    report_unknown_keys(entry, {"id", "orders", "until", "expected_s", "needs_cover_fire", "go", "patience_s", "uses"},
+    report_unknown_keys(entry, {"id", "orders", "until", "expected_s", "needs_cover_fire", "go", "patience_s", "uses", "lingers"},
                         where, problems);
     if (!text(entry, "id", step.id))
         problems.push_back(where + ": a step has no id");
     if (!real(entry, "expected_s", step.expected) || step.expected <= 0)
         problems.push_back(where + " " + step.id + ": expected_s has to be above 0");
     flag(entry, "needs_cover_fire", step.needs_cover_fire);
+    flag(entry, "lingers", step.lingers);
     if (const Json* const uses = member(entry, "uses"))
         read_uses(*uses, step, where + " " + step.id, problems);
     if (const Json* const go = member(entry, "go"))

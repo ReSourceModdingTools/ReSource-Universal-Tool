@@ -18,6 +18,7 @@
 #include "../world/world_api.hpp"
 #include "senses_api.hpp"
 #include "senses_board.hpp"
+#include "sound_ways.hpp"
 
 namespace npci
 {
@@ -36,7 +37,7 @@ struct Layout
     std::uint32_t heard_head = 0, heard_links = 0;
     std::uint32_t sounds = 0; // global
     std::uint32_t sound_records = 0, sound_size = 0;
-    std::uint32_t sound_owner = 0, sound_radius = 0, sound_types = 0, sound_origin = 0;
+    std::uint32_t sound_owner = 0, sound_radius = 0, sound_types = 0, sound_origin = 0, sound_expires = 0;
     std::int64_t sound_capacity = 0;
     std::int64_t invalid = 0;
     std::int64_t alert = 0, combat = 0;
@@ -55,6 +56,7 @@ bool g_have_noises = false;
 bool g_have_gait = false;
 bool g_have_cloak = false;
 SensesBoard g_board;
+SoundWays g_ways;
 
 Handle handle_of(const void* entity)
 {
@@ -122,17 +124,57 @@ struct Sound
     Handle owner = kNoHandle;
     Vec3 at;
     double range = 0;     // below 0: nobody hears it
+    double until = 0;
     bool friendly = false; // a friend who walks or shoots is nothing to worry about
     std::optional<NoiseRow> row;
 };
+
+// The caller holds g_ear_lock. `team`: whose steps are nothing to worry about.
+Sound read_sound(Host& host, const void* sounds, std::int64_t index, std::optional<std::int32_t> team)
+{
+    const Layout& l = g_layout;
+    const std::size_t at = l.sound_records + static_cast<std::size_t>(index) * l.sound_size;
+    const std::uint32_t types = read<std::uint32_t>(sounds, at + l.sound_types);
+    const Handle maker = read<Handle>(sounds, at + l.sound_owner);
+    Sound sound;
+    sound.owner = static_cast<std::int64_t>(maker) == l.invalid ? kNoHandle : maker;
+    sound.at = read<Vec3>(sounds, at + l.sound_origin);
+    sound.range = static_cast<double>(read<float>(sounds, at + l.sound_radius));
+    sound.until = static_cast<double>(read<float>(sounds, at + l.sound_expires));
+    const void* const entity = sound.owner != kNoHandle ? host.entity(sound.owner) : nullptr;
+    for (std::size_t row = 0; row < g_noise_bits.size() && !sound.row; ++row)
+        if ((types & g_noise_bits[row]) != 0 && !(g_noises[row].ownerless && sound.owner != kNoHandle))
+            sound.row = g_noises[row];
+    if (!sound.row)
+        return sound;
+    sound.friendly = team && sound.row->places && entity && read<std::int32_t>(entity, l.team) == *team;
+    if (sound.row->footstep && g_have_gait && entity && is_player(entity))
+    {
+        const Gait gait = gait_of(entity);
+        sound.range = step_range(gait, sound.range, g_hearing.walk_range);
+        sound.row->own_range = sound.row->own_range || gait != Gait::Loud;
+    }
+    if (sound.row->shot)
+        if (const auto held = g_held.find(sound.owner); held != g_held.end())
+            if (const double share = shot_share(g_quiet_weapons, held->second); share != 1)
+            {
+                sound.range *= share;
+                sound.row->own_range = true;
+            }
+    return sound;
+}
+
+const void* sound_list(Host& host)
+{
+    return *reinterpret_cast<const void* const*>(static_cast<std::uintptr_t>(host.image().base + g_layout.sounds));
+}
 
 std::vector<Sound> sounds_at(Host& host, const void* npc)
 {
     std::vector<Sound> out;
     const Layout& l = g_layout;
     const void* const senses = read<const void*>(npc, l.senses);
-    const void* const sounds =
-        *reinterpret_cast<const void* const*>(static_cast<std::uintptr_t>(host.image().base + l.sounds));
+    const void* const sounds = sound_list(host);
     if (!senses || !sounds)
         return out;
     const std::lock_guard<std::mutex> guard(g_ear_lock);
@@ -140,61 +182,64 @@ std::vector<Sound> sounds_at(Host& host, const void* npc)
     // The list links every record at most once, so it is no longer than the engine's table of records.
     for (std::int64_t step = 0; step < l.sound_capacity && index >= 0 && index < l.sound_capacity; ++step)
     {
-        const std::size_t at = l.sound_records + static_cast<std::size_t>(index) * l.sound_size;
-        const std::uint32_t types = read<std::uint32_t>(sounds, at + l.sound_types);
-        const Handle maker = read<Handle>(sounds, at + l.sound_owner);
-        Sound sound;
-        sound.owner = static_cast<std::int64_t>(maker) == l.invalid ? kNoHandle : maker;
-        sound.at = read<Vec3>(sounds, at + l.sound_origin);
-        sound.range = static_cast<double>(read<float>(sounds, at + l.sound_radius));
+        out.push_back(read_sound(host, sounds, index, read<std::int32_t>(npc, l.team)));
         index = read<std::int32_t>(senses, l.heard_links + static_cast<std::size_t>(index) * sizeof(index));
-        const void* const entity = sound.owner != kNoHandle ? host.entity(sound.owner) : nullptr;
-        for (std::size_t row = 0; row < g_noise_bits.size() && !sound.row; ++row)
-            if ((types & g_noise_bits[row]) != 0 && !(g_noises[row].ownerless && sound.owner != kNoHandle))
-                sound.row = g_noises[row];
-        if (sound.row)
-        {
-            sound.friendly = sound.row->places && entity &&
-                             read<std::int32_t>(entity, l.team) == read<std::int32_t>(npc, l.team);
-            if (sound.row->footstep && g_have_gait && entity && is_player(entity))
-            {
-                const Gait gait = gait_of(entity);
-                sound.range = step_range(gait, sound.range, g_hearing.walk_range);
-                sound.row->own_range = sound.row->own_range || gait != Gait::Loud;
-            }
-            if (sound.row->shot)
-                if (const auto held = g_held.find(sound.owner); held != g_held.end())
-                    if (const double share = shot_share(g_quiet_weapons, held->second); share != 1)
-                    {
-                        sound.range *= share;
-                        sound.row->own_range = true;
-                    }
-        }
-        out.push_back(std::move(sound));
     }
     return out;
 }
 
-// Whether a sound reaches the ear and is not lost in louder ones: what makes noise all the time, a friend's gun, or
-// another kind of noise.
-bool audible(const std::vector<Sound>& all, const Sound& sound, const Vec3& ear, double now)
+// Every record of the game's table that has not run out. A free one ran out before the game took it back.
+std::vector<Sound> sounds_now(Host& host)
+{
+    std::vector<Sound> out;
+    const void* const sounds = sound_list(host);
+    if (!sounds)
+        return out;
+    const double now = host.time();
+    const std::lock_guard<std::mutex> guard(g_ear_lock);
+    for (std::int64_t index = 0; index < g_layout.sound_capacity; ++index)
+        if (const Sound sound = read_sound(host, sounds, index, std::nullopt); sound.until > now)
+            out.push_back(sound);
+    return out;
+}
+
+// Whether a sound reaches the ear through the walls and is not lost in louder ones: what makes noise all the time, a
+// friend's gun, or another kind of noise. `look`: on the frame thread, where walls can be looked at.
+bool audible(const std::vector<Sound>& all, const Sound& sound, Handle listener, const Vec3& ear, double now, bool look)
 {
     const HearingSettings hearing = g_board.settings().hearing;
-    const auto level = [&](const Sound& one) {
+    // A player has 1 record of his own that the game never clears, it only runs out. A list made while it was fresh
+    // still names it.
+    if (sound.until <= now)
+        return false;
+    const auto straight = [&](const Sound& one) {
         return loudness(hearing, one.range, static_cast<double>(distance(ear, one.at)));
     };
-    const double own = level(sound);
+    // What nobody looked at yet does not count, in either direction. It does in the next tick.
+    const auto level = [&](Handle owner, const Vec3& at, double range) {
+        const std::optional<double> away = g_ways.length(listener, owner, at, ear, now, look);
+        return away ? loudness(hearing, range, *away) : 0.0;
+    };
+    if (!(straight(sound) > 0))
+        return false;
+    const double own = level(sound.owner, sound.at, sound.range);
     if (!(own > 0))
         return false;
-    double background = g_board.ambience(ear, now);
+    const double background = g_board.ambience(ear, now, [&](const SensesBoard::Emitter& emitter) {
+        return g_ways.length(listener, emitter.on, emitter.at, ear, now, look)
+            .value_or(std::numeric_limits<double>::infinity());
+    });
+    if (drowned(hearing, own, background))
+        return false;
     for (const Sound& other : all)
     {
         const bool same = other.owner == sound.owner && sound.owner != kNoHandle;
         const bool alike = !other.friendly && other.row && sound.row && other.row->stimulus == sound.row->stimulus;
-        if (&other != &sound && !same && !alike)
-            background = std::max(background, level(other));
+        if (&other != &sound && !same && !alike && other.until > now && drowned(hearing, own, straight(other)) &&
+            drowned(hearing, own, level(other.owner, other.at, other.range)))
+            return false;
     }
-    return !drowned(hearing, own, background);
+    return true;
 }
 
 // The game is about to tell him where somebody is whom he heard. False: his ears could not have picked him out.
@@ -209,7 +254,7 @@ bool heard_him(const void* npc, Handle target)
         if (sound.owner == target)
         {
             listed = true;
-            if (audible(sounds, sound, here, g_host->time()))
+            if (audible(sounds, sound, handle_of(npc), here, g_host->time(), false))
                 return true;
         }
     return !listed;
@@ -358,6 +403,7 @@ class SensesModule final : public Module, public Senses
         for (const std::string& problem : problems)
             plugin::warn("senses: script cannot use %s", problem.c_str());
         g_board.set_sound(sound_way);
+        g_ways.set_look(sound_way);
         host.provide("senses", static_cast<Senses*>(this));
         return true;
     }
@@ -400,10 +446,12 @@ class SensesModule final : public Module, public Senses
             g_quiet_weapons = next.quiet_weapons;
         }
         g_board.configure(next);
+        g_ways.configure(next.hearing.walls);
     }
 
     void level_start(Host&) override
     {
+        g_ways.clear();
         g_board.clear();
         const std::lock_guard<std::mutex> guard(g_ear_lock);
         g_held.clear();
@@ -440,7 +488,20 @@ class SensesModule final : public Module, public Senses
     {
         WorldApi* const world = g_host ? service_of<WorldApi>(*g_host, "world") : nullptr;
         SoundPath path;
-        if (!world || !world->ready() || !world->sound_path(source, ear, path))
+        if (!world || !world->ready())
+            return false;
+        if (const WallSettings walls = g_board.settings().hearing.walls; walls.enabled)
+        {
+            double share = 1;
+            for (const Wall& wall : world->sound_walls(source, ear))
+                share *= wall_share(walls, wall.surface, static_cast<double>(wall.thickness));
+            // Muffled to a half it sounds as if it came from twice as far.
+            out = {static_cast<double>(distance(source, ear)) / std::max(share, walls.least), source, true};
+            if (share >= 1 || !world->sound_path(source, ear, path) || path.direct ||
+                static_cast<double>(path.length) >= out.length)
+                return true;
+        }
+        else if (!world->sound_path(source, ear, path))
             return false;
         out.length = static_cast<double>(path.length);
         out.from = path.heard_from;
@@ -457,6 +518,7 @@ class SensesModule final : public Module, public Senses
 
     void tick(Host& host, double now) override
     {
+        g_ways.tick(now);
         const bool delivery = host.service("knowledge") != nullptr;
         if (delivery != delivery_)
         {
@@ -563,8 +625,27 @@ class SensesModule final : public Module, public Senses
     bool drowned(const Vec3& ear, const Vec3& source, double range) const override
     {
         const HearingSettings hearing = g_board.settings().hearing;
-        return npci::drowned(hearing, loudness(hearing, range, static_cast<double>(distance(ear, source))),
-                             g_board.ambience(ear, g_host->time()));
+        const double now = g_host->time();
+        const auto away = [&](Handle owner, const Vec3& at) {
+            return g_ways.length(kNoHandle, owner, at, ear, now, true).value_or(0);
+        };
+        return npci::drowned(
+            hearing, loudness(hearing, range, away(kNoHandle, source)),
+            g_board.ambience(ear, now, [&](const SensesBoard::Emitter& one) { return away(one.on, one.at); }));
+    }
+
+    std::vector<LiveNoise> noises_at(const Vec3& ear, double keenness) const override
+    {
+        std::vector<LiveNoise> out;
+        if (!g_have_noises || !g_board.ready())
+            return out;
+        std::vector<Sound> all = sounds_now(*g_host);
+        for (Sound& sound : all)
+            sound.range *= keenness;
+        for (const Sound& sound : all)
+            if (sound.row && audible(all, sound, kNoHandle, ear, g_host->time(), true))
+                out.push_back({sound.owner, sound.at, sound.range, sound.until});
+        return out;
     }
 
   private:
@@ -596,7 +677,7 @@ class SensesModule final : public Module, public Senses
                field("senses.heard_links", 0, l.heard_links) && build.global("sounds_pointer", l.sounds) &&
                field("sounds.records", 0, l.sound_records) && build.size("sound", l.sound_size) &&
                field("sound.owner", 4, l.sound_owner) && field("sound.radius", 4, l.sound_radius) &&
-               field("sound.types", 4, l.sound_types) &&
+               field("sound.types", 4, l.sound_types) && field("sound.expires", 4, l.sound_expires) &&
                field("sound.origin", sizeof(Vec3), l.sound_origin) &&
                build.value("sound.capacity", l.sound_capacity);
     }
@@ -606,7 +687,7 @@ class SensesModule final : public Module, public Senses
         const Vec3 here = read<Vec3>(npc, g_layout.origin);
         const std::vector<Sound> sounds = sounds_at(host, npc);
         for (const Sound& sound : sounds)
-            if (sound.row && !sound.friendly && audible(sounds, sound, here, now))
+            if (sound.row && !sound.friendly && audible(sounds, sound, listener, here, now, true))
                 g_board.noise(listener, here, sound.owner, sound.at, *sound.row, now, sound.range);
     }
 

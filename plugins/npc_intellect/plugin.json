@@ -117,6 +117,10 @@
       "to": "platform/npc_intellect/stealth.json"
     },
     {
+      "from": "plugins/npc_intellect/profile/security.json",
+      "to": "platform/npc_intellect/security.json"
+    },
+    {
       "from": "plugins/npc_intellect/script/mod.vdf",
       "to": "mods/ResourceNpcIntellect/mod.vdf"
     },
@@ -155,6 +159,14 @@
     {
       "from": "plugins/npc_intellect/script/scripts/vscripts/sv_npc_intellect_stealth.gnut",
       "to": "mods/ResourceNpcIntellect/scripts/vscripts/sv_npc_intellect_stealth.gnut"
+    },
+    {
+      "from": "plugins/npc_intellect/script/scripts/vscripts/sv_npc_intellect_security.gnut",
+      "to": "mods/ResourceNpcIntellect/scripts/vscripts/sv_npc_intellect_security.gnut"
+    },
+    {
+      "from": "plugins/npc_intellect/script/scripts/weapons/mp_weapon_npc_intellect_distraction.txt",
+      "to": "mods/ResourceNpcIntellect/scripts/weapons/mp_weapon_npc_intellect_distraction.txt"
     },
     {
       "from": "plugins/npc_intellect/script/scripts/vscripts/sh_npc_intellect_weapons.gnut",

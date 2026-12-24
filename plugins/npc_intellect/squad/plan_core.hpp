@@ -73,6 +73,7 @@ struct PlanStep
     double patience = 0;         // seconds to wait for that moment; then it begins without it
     double expected = 0;         // seconds
     bool needs_cover_fire = false; // moving waits until the enemy is held down
+    bool lingers = false; // takes longer the more there is to be wary of, by the fact "wary"
     std::vector<StepUse> uses;
 };
 

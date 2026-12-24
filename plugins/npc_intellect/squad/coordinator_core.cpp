@@ -1458,7 +1458,7 @@ double Coordinator::progress(const Unit& unit, double now) const
     const PlanTemplate* const plan = set_.planning.plan(unit.run.plan);
     if (!unit.run.active || !plan || plan->steps.empty() || unit.run.step >= plan->steps.size())
         return 0;
-    const double expected = std::max(0.001, plan->steps[unit.run.step].expected);
+    const double expected = std::max(0.001, plan->steps[unit.run.step].expected * span(unit, plan->steps[unit.run.step]));
     const double part = clamp01((now - unit.run.step_begun - unit.run.excused) / expected);
     return (static_cast<double>(unit.run.step) + part) / static_cast<double>(plan->steps.size());
 }
@@ -1954,7 +1954,7 @@ void Coordinator::issue_step(Group& group, Unit& unit, const PlanTemplate& plan,
                 wish.taken = reserved_.taken(member.who, now);
                 going.has = world.place(wish, going.found) && far_enough(wish, going.found) &&
                             reserve_way(member.who, going.found, kPlanPurpose, static_cast<int>(member.traits.rank),
-                                        now, now + going.found.travel + step.expected +
+                                        now, now + going.found.travel + step.expected * span(unit, step) +
                                                  set_.tactics.command.order_life);
                 if (going.has)
                     unit.run.travel = std::max(unit.run.travel, going.found.travel);
@@ -2024,8 +2024,8 @@ void Coordinator::issue_step(Group& group, Unit& unit, const PlanTemplate& plan,
                 order.watch = worst->threat.position;
                 order.has_watch = true;
             }
-            order.expires = now + going.found.travel + step.expected * (1 + unit.run.stretch) +
-                            set_.tactics.command.order_life;
+            order.expires = now + going.found.travel +
+                            step.expected * span(unit, step) * (1 + unit.run.stretch) + set_.tactics.command.order_life;
             going.him->fire = line.fire;
             const std::uint64_t id = hand_order(group, unit, going.who, *going.him, std::move(order),
                                                 going.has ? &going.found : nullptr, plan.withdraws, going.wait, now);
@@ -2261,10 +2261,16 @@ std::uint64_t Coordinator::hand_order(Group& group, Unit& unit, Handle who, Man&
     return id;
 }
 
+double Coordinator::span(const Unit& unit, const PlanStep& step)
+{
+    const auto wary = step.lingers ? unit.features.find("wary") : unit.features.end();
+    return wary != unit.features.end() ? std::max(0.001, wary->second) : 1.0;
+}
+
 bool Coordinator::step_done(const Group& group, const Unit& unit, const PlanStep& step, double now) const
 {
     if (step.until.empty())
-        return now - unit.run.step_begun - unit.run.excused >= step.expected + unit.run.travel;
+        return now - unit.run.step_begun - unit.run.excused >= step.expected * span(unit, step) + unit.run.travel;
     return passes(step.until, step_facts(group, unit, step, now));
 }
 
@@ -2315,7 +2321,7 @@ Facts Coordinator::step_facts(const Group& group, const Unit& unit, const PlanSt
             const auto seen = facts.find("watched." + own->merges_into);
             facts["watched." + order.role] = seen != facts.end() ? seen->second : 1.0;
         }
-    facts["elapsed"] = elapsed;
+    facts["elapsed"] = elapsed / span(unit, step);
     facts["held_down"] = held_down(unit, now) ? 1.0 : 0.0;
     double visible = 0;
     for (const EnemyPicture& enemy : unit.enemies)
@@ -2336,7 +2342,7 @@ StepWatch Coordinator::watch_step(const Group& group, Unit& unit, const PlanTemp
     const PlanStep& step = plan.steps[unit.run.step];
     StepWatch out;
     out.elapsed = now - unit.run.step_begun - unit.run.excused;
-    out.expected = step.expected * (1 + unit.run.stretch) + unit.run.travel;
+    out.expected = step.expected * span(unit, step) * (1 + unit.run.stretch) + unit.run.travel;
     out.losses = unit.run.strength > 0
                      ? clamp01(1 - static_cast<double>(group.living()) / unit.run.strength)
                      : 0.0;

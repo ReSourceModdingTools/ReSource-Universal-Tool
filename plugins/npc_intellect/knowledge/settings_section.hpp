@@ -69,6 +69,13 @@ class SettingsSection
     {
         number(name, out, 0, 1);
     }
+    // 0 to 100 in the file, 0 to 1 in the code.
+    void points(const char* name, double& out)
+    {
+        double value = out * 100;
+        number(name, value, 0, 100);
+        out = value / 100;
+    }
     // For times and distances that make no sense at 0, and for everything something is divided by.
     void positive(const char* name, double& out)
     {

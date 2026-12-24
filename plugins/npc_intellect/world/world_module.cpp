@@ -61,6 +61,7 @@ struct Layout
     // Rays.
     std::uint32_t tracer = 0, hit_position = 0, hit_normal = 0, hit_fraction = 0, hit_contents = 0, hit_all_solid = 0,
                   hit_start_solid = 0, hit_entity = 0, trace_size = 0, ray_size = 0;
+    std::uint32_t hit_surface = 0, surfaces = 0; // 0: this build does not tell what a wall is made of
     std::int64_t mask_shot = 0, mask_sight = 0, mask_body = 0, mask_ground = 0, mask_thrown = 0, slot_npc = 0,
                  slot_player = 0, index_bits = 0, invalid_handle = 0;
     // The game's own danger list.
@@ -591,6 +592,8 @@ using RayInitFn = void (*)(void* ray, const Vec3* start, const Vec3* end, const 
 using TraceFn = void (*)(void* tracer, const void* ray, std::uint32_t mask, void* filter, void* trace);
 RayInitFn g_ray_init = nullptr;
 TraceFn g_trace = nullptr;
+using SurfaceNameFn = const char* (*)(const void* surfaces, int index);
+SurfaceNameFn g_surface_name = nullptr;
 
 // What the engine asks during a trace, in the engine's own order of virtual functions.
 class SkipPeople
@@ -645,6 +648,12 @@ class GameRays final : public TraceSource
     Hit hull(const Vec3& from, const Vec3& to, const Vec3& mins, const Vec3& maxs, Ray kind, Handle ignore) override
     {
         return cast(from, to, mins, maxs, kind, ignore);
+    }
+    std::string surface_name(int surface) const override
+    {
+        const void* const list = g_surface_name && surface >= 0 ? read<const void*>(at_rva(g_layout.surfaces), 0) : nullptr;
+        const char* const name = list ? g_surface_name(list, surface) : nullptr;
+        return name ? name : "";
     }
 
   private:
@@ -711,6 +720,8 @@ class GameRays final : public TraceSource
             out.inside = solid;
             out.position = end;
             out.normal = read<Vec3>(trace, l.hit_normal);
+            if (l.hit_surface)
+                out.surface = read<std::uint8_t>(trace, l.hit_surface);
             out.fraction = whole > 0 ? (std::clamp)(distance(from, end) / whole, 0.0f, 1.0f) : 0.0f;
             if (const void* const entity = read<const void*>(trace, l.hit_entity))
             {
@@ -1076,6 +1087,8 @@ class World final : public Module
         g_trace = reinterpret_cast<TraceFn>(host.callable("trace_ray_filtered"));
         if (!g_ray_init || !g_trace)
             return false;
+        if (g_layout.surfaces)
+            g_surface_name = reinterpret_cast<SurfaceNameFn>(host.callable("surface_name"));
 
         WorldPorts ports;
         ports.loaded = [] { return g_nav.loaded(); };
@@ -1229,7 +1242,7 @@ class World final : public Module
 
     void level_start(Host& host) override
     {
-        // Also called when only a setting changed, so the level itself is looked at.
+        // Also called when only the AI settings were read again, so the level itself is looked at.
         g_nav.refresh();
         look_at_level(host.time());
     }
@@ -1466,6 +1479,11 @@ class World final : public Module
         names.field("weapon_info.name", 0, l.weapon_name);
         names.value("weapon_index.none", l.no_weapon);
         names_weapons_ = names.good();
+        Lookup walls(build, "every wall muffles noises like one of an unknown material");
+        walls.field("trace.surface", 1, l.hit_surface);
+        walls.global("surface_list", l.surfaces);
+        if (!walls.good())
+            l.hit_surface = l.surfaces = 0;
         Lookup grenades(build, "nobody knows which grenade an NPC carries");
         grenades.field("npc.grenade_weapon", 8, l.grenade_weapon);
         grenades.field("weapon.info_index", 2, l.weapon_index);

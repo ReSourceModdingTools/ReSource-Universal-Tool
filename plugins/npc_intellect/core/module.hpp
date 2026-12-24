@@ -104,10 +104,12 @@ class Module
     virtual void unload()
     {
     }
-    // At plugin start and whenever the game reloads its AI settings (level start, aisettings_reparse).
+    // At plugin start, whenever the game reloads its AI settings (level start, aisettings_reparse) and, in the middle of
+    // a level, after a script changed a setting. What the module knows about the soldiers has to stand it.
     virtual void configure(Host&)
     {
     }
+    // The game reloaded its AI settings: everything known about the old level goes.
     virtual void level_start(Host&)
     {
     }
@@ -182,4 +184,5 @@ Module* medic_module();
 Module* repertoire_module();
 Module* idle_module();
 Module* stealth_module();
+Module* security_module();
 } // namespace npci

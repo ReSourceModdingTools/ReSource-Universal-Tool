@@ -4,6 +4,7 @@
 // NpcIntellect_WeaponIsReal.
 global function NpcIntellect_PrecacheWeapons
 global function OnProjectileCollision_npc_intellect_gas_barrel
+global function OnProjectileCollision_npc_intellect_distraction
 #if SERVER
 global function OnWeaponNpcPrimaryAttack_npc_intellect_defender
 global function OnWeaponNpcPrimaryAttack_npc_intellect_arc_launcher
@@ -40,13 +41,15 @@ const array<string> NPC_INTELLECT_WEAPONS = [
     "mp_weapon_tf2_smr",
     "mp_weapon_tf2_shotgun_pistol",
     "mp_weapon_tf2_wingman_n",
-    "mp_weapon_npc_intellect_gas_barrel"
+    "mp_weapon_npc_intellect_gas_barrel",
+    "mp_weapon_npc_intellect_distraction"
 ]
 
-// Effects the settings of the plugin name, "hit_rules" in actuation.json. The game only plays what it has loaded.
+// Effects the settings of the plugin name, "hit_rules" in actuation.json and "sensors" in security.json. The game only plays what it has loaded.
 const array<asset> NPC_INTELLECT_EFFECTS = [
     $"P_burn_player",
     $"P_headshot_human",
+    $"P_security_laser",
 ]
 
 void function NpcIntellect_PrecacheWeapons()
@@ -73,6 +76,15 @@ void function OnProjectileCollision_npc_intellect_gas_barrel( entity projectile,
     projectile.proj.isPlanted = true
     NpcIntellect_BarrelLands( projectile.GetThrower(), pos, projectile.GetAngles() )
     projectile.Destroy()
+#endif
+}
+
+// The template of a throwable that only makes noise: "throwables" in security.json says how much, for any weapon file
+// that names this function.
+void function OnProjectileCollision_npc_intellect_distraction( entity projectile, vector pos, vector normal, entity hitEnt, int hitbox, bool isCritical )
+{
+#if SERVER
+    NpcIntellect_DistractionLands( projectile )
 #endif
 }
 

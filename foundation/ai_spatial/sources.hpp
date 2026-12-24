@@ -76,6 +76,7 @@ struct Hit
     Vec3 position;
     Vec3 normal;
     Handle entity = kNoHandle; // kNoHandle: the world itself, or nothing
+    int surface = -1;          // for surface_name, below 0: not known
 };
 
 class TraceSource
@@ -87,6 +88,11 @@ class TraceSource
     // A body of the given bounds around the moving point.
     virtual Hit hull(const Vec3& from, const Vec3& to, const Vec3& mins, const Vec3& maxs, Ray kind,
                      Handle ignore = kNoHandle) = 0;
+    // What a surface is made of, in the words of the game's list of surfaces. Empty when nobody knows.
+    virtual std::string surface_name(int) const
+    {
+        return {};
+    }
     bool clear(const Vec3& from, const Vec3& to, Ray kind)
     {
         const Hit hit = line(from, to, kind);

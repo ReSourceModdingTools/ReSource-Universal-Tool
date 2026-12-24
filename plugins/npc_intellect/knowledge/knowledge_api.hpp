@@ -73,6 +73,8 @@ struct AlertState
     double since = 0;     // game time the level was entered
     Vec3 cause;           // where the strongest stimulus came from
     bool has_cause = false;
+    double search = 1;    // how much longer than usual he looks around for it
+    int disturbances = 0; // earlier ones he remembers, wherever they were
 };
 
 // A place an opponent could be in. The world module or the squad module supplies them.

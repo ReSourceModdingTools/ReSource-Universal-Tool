@@ -60,6 +60,23 @@ struct NoticeSettings
     double remember = 20;          // noticed within this many seconds counts as known to be around
 };
 
+// How a wall of some material muffles what goes through it.
+struct WallMaterial
+{
+    std::vector<std::string> surfaces; // parts of the game's names of surfaces, empty: any
+    double passes = 1;                 // the share of its range a noise keeps behind the thinnest wall. Above 0, up to 1.
+    double half = 0;                   // so many units of thickness halve it again, 0: thickness does not matter
+};
+
+struct WallSettings
+{
+    bool enabled = false;
+    double least = 0.02; // the share that is left behind any number of walls. Above 0.
+    double again = 0.5;  // seconds until the walls between 2 places are looked at again. Above 0.
+    double moved = 48;   // units. Or as soon as one of them moved further than this.
+    std::vector<WallMaterial> materials; // the first row that fits counts
+};
+
 struct HearingSettings
 {
     double error_share = 0.15; // error of the place per unit of distance
@@ -69,6 +86,7 @@ struct HearingSettings
     double walk_range = 200;  // units. A player's walking step is heard no farther than this
     double mask_ratio = 1;    // a noise is lost in others that are this many times as loud at his ear. 0: never
     double closest = 40;      // units. Nearer than this nothing gets louder. Above 0.
+    WallSettings walls;
 };
 
 // How far the shots of a weapon carry. Both patterns are a part of a name, empty: any.
@@ -132,6 +150,8 @@ double shot_share(const std::vector<QuietWeapon>& rows, std::string_view held);
 
 // How loud a noise that carries `range` is at an ear `away` from it. 1 at the end of its range, 0 beyond.
 double loudness(const HearingSettings& settings, double range, double away);
+// The share of its range a noise keeps behind 1 wall.
+double wall_share(const WallSettings& settings, std::string_view surface, double thickness);
 // Whether a noise is lost among louder ones.
 bool drowned(const HearingSettings& settings, double noise, double background);
 

@@ -392,6 +392,10 @@
      "rva": "0x2214f0",
      "bytes": "40 53 48 81 ec 40 01 00 00 48 8b d9 c7 44 24 28"
     },
+    "surface_name": {
+     "rva": "0x58fdb0",
+     "bytes": "48 83 ec 28 83 fa 7f 7e 12 81 fa 00 f0 00 00 74 04 33 d2 eb 0a 8b 91"
+    },
     "ray_init": {
      "rva": "0x229510",
      "bytes": "f3 41 0f 10 00 45 33 db f3 0f 5c 02 0f 57 ed f3"
@@ -493,6 +497,7 @@
     "ui_script_vm": "0xd4151f0",
     "client_entity_list": "0x1f33f58",
     "engine_trace_server": "0xd4ec380",
+    "surface_list": "0x171f278",
     "navmesh_array": "0xd4ecf00",
     "hull_table": "0x27c2860",
     "danger_areas_normal": "0x25c54d70",
@@ -1386,6 +1391,10 @@
       "0x8",
       4
      ],
+     "expires": [
+      "0xc",
+      4
+     ],
      "types": [
       "0x14",
       4
@@ -1708,6 +1717,10 @@
      ],
      "start_solid": [
       "0x39",
+      1
+     ],
+     "surface": [
+      "0x48",
       1
      ],
      "entity": [

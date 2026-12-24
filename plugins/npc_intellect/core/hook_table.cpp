@@ -63,6 +63,7 @@ constexpr Factory kFactories[] = {
     {"repertoire", repertoire_module},
     {"idle", idle_module},
     {"stealth", stealth_module},
+    {"security", security_module},
 };
 
 struct Entry
@@ -136,11 +137,11 @@ RunSelectorFn g_run_selector = nullptr;
 ThinkPassFn g_think_pass = nullptr;
 Kernel g_kernel;
 Registry g_registry;
+bool g_ticks = false; // the server tick is hooked
 SettingsStore g_settings;
 std::set<void*> g_npcs; // every NPC that made a decision and was not destroyed since
 std::map<std::string, void*, std::less<>> g_services;
 std::vector<std::pair<std::string, std::string>> g_offered; // module, service
-bool g_ticks = false;
 const double* g_think_limit = nullptr;
 const double* g_think_seconds = nullptr;
 double g_think_used = -1;
@@ -415,33 +416,37 @@ void fill(void* npc, Snapshot& now)
         now.path_fail = read<std::uint32_t>(pathfinder, f.fail_reason.at);
 }
 
-void reload();
+void read_settings_again();
 
 int g_depth = 0;              // how many of the plugin's entry points are on the stack; guarded by g_lock
 bool g_reload_wanted = false; // a setting changed while modules were running
 
 // Held by every entry point of the plugin for as long as it runs modules. A setting that script changes from
 // inside a module callback is applied when the outermost entry point is done, so no module is configured again
-// while 1 of its own callbacks is still on the stack.
+// while 1 of its own callbacks is still on the stack. With a server tick that is the end of the next tick, so a script
+// that changes many settings at once has the files read only once.
 struct Dispatch
 {
-    Dispatch()
+    explicit Dispatch(bool applies = !g_ticks) : applies_(applies)
     {
         g_lock.lock();
         ++g_depth;
     }
     ~Dispatch()
     {
-        if (g_depth == 1 && g_reload_wanted)
+        if (g_depth == 1 && applies_ && g_reload_wanted)
         {
             g_reload_wanted = false;
-            reload();
+            read_settings_again();
         }
         --g_depth;
         g_lock.unlock();
     }
     Dispatch(const Dispatch&) = delete;
     Dispatch& operator=(const Dispatch&) = delete;
+
+  private:
+    bool applies_;
 };
 
 bool Core::snapshot(void* npc, Snapshot& out) const
@@ -501,7 +506,7 @@ std::uintptr_t hook_think_pass(std::uintptr_t a, std::uintptr_t b, std::uintptr_
     }
     const std::uintptr_t result = g_think_pass(a, b, c, d);
     {
-        const Dispatch lock;
+        const Dispatch lock(true);
         // What the NPCs took in this tick decides what is left over in the next.
         g_think_used = g_think_seconds ? *g_think_seconds : -1;
         for (const Entry& entry : g_entries)
@@ -531,8 +536,17 @@ bool Core::set_setting(const std::string& file, std::string_view pointer, const 
     return true;
 }
 
-void reload()
+// What the soldiers know and do goes on: a changed setting is no new level.
+void read_settings_again()
 {
+    load_kernel_settings();
+    for (const Entry& entry : g_entries)
+        entry.module->configure(g_core);
+}
+
+void begin_level()
+{
+    g_reload_wanted = false; // read below
     load_kernel_settings();
     for (const Entry& entry : g_entries)
     {
@@ -593,7 +607,7 @@ std::uintptr_t hook_registrar(std::uintptr_t a, std::uintptr_t b, std::uintptr_t
     if (g_running.load(std::memory_order_acquire))
     {
         const Dispatch lock;
-        reload();
+        begin_level();
     }
     return result;
 }

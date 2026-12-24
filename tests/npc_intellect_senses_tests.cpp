@@ -5,6 +5,8 @@
 #include "../plugins/npc_intellect/kernel/registry.hpp"
 #include "../plugins/npc_intellect/senses/perception_core.hpp"
 #include "../plugins/npc_intellect/senses/senses_board.hpp"
+#include "../plugins/npc_intellect/senses/sound_ways.hpp"
+#include "../plugins/npc_intellect/world/sound_walls.hpp"
 #include "npc_intellect_tests.hpp"
 
 #include <algorithm>
@@ -47,6 +49,99 @@ WriteReasons reasons()
     result.told = 4;
     result.given = 7;
     return result;
+}
+
+// Walls across the x axis. A line that begins inside one only meets the next, as in the game.
+struct WallRays final : spatial::TraceSource
+{
+    struct One
+    {
+        float from, to;
+        const char* surface;
+    };
+    std::vector<One> walls;
+    int lines = 0;
+
+    spatial::Hit line(const Vec3& from, const Vec3& to, spatial::Ray, Handle) override
+    {
+        ++lines;
+        const float way = to.x > from.x ? 1.0f : -1.0f;
+        spatial::Hit best;
+        best.position = to;
+        for (std::size_t i = 0; i < walls.size(); ++i)
+        {
+            const float face = way > 0 ? walls[i].from : walls[i].to;
+            if ((face - from.x) * way < 0 || (to.x - face) * way < 0 || (best.position.x - face) * way < 0)
+                continue;
+            best.hit = true;
+            best.position.x = face;
+            best.normal = {-way, 0, 0};
+            best.surface = static_cast<int>(i);
+        }
+        return best;
+    }
+    spatial::Hit hull(const Vec3& from, const Vec3& to, const Vec3&, const Vec3&, spatial::Ray kind, Handle who) override
+    {
+        return line(from, to, kind, who);
+    }
+    std::string surface_name(int surface) const override
+    {
+        return walls[static_cast<std::size_t>(surface)].surface;
+    }
+};
+
+void wall_tests(const SensesSettings& settings)
+{
+    WallRays rays;
+    const Vec3 ear{0, 0, 60}, source{1000, 0, 60};
+    check(walls_between(rays, source, ear).empty(), "walls: nothing is in the open");
+    rays.walls = {{100, 116, "concrete"}, {300, 300, "glass"}, {500, 520, "metal"}, {510, 540, "wood"}};
+    const std::vector<Wall> walls = walls_between(rays, source, ear);
+    check(walls.size() == 3 && walls[0].surface == "wood" && std::abs(walls[0].thickness - 40) < 0.1f &&
+              walls[1].surface == "glass" && walls[1].thickness < 0.1f && walls[2].surface == "concrete" &&
+              std::abs(walls[2].thickness - 16) < 0.1f,
+          "walls: each has its thickness and surface, a sheet has none, and what overlaps is 1");
+
+    const WallSettings& rows = settings.hearing.walls;
+    check(rows.enabled && !rows.materials.empty() && rows.materials.back().surfaces.empty(),
+          "walls: the shipped file has a row for everything else");
+    check(wall_share(rows, "concrete_block", 16) < wall_share(rows, "wood", 16) &&
+              wall_share(rows, "wood", 16) < wall_share(rows, "glass_breakable", 1) &&
+              wall_share(rows, "metalgrate", 100) == 1,
+          "walls: some materials muffle more than others");
+    check(wall_share(rows, "wood", 32) < wall_share(rows, "wood", 4) && wall_share(rows, "", 16) < 1,
+          "walls: thicker ones muffle more, unknown ones as well");
+
+    SoundWays ways;
+    int looks = 0;
+    ways.configure(rows);
+    ways.set_look([&](const Vec3& from, const Vec3& to, SoundWays::Way& out) {
+        ++looks;
+        out.length = static_cast<double>(distance(from, to)) * 4;
+        return true;
+    });
+    check(!ways.length(1, 2, source, ear, 5, false) && looks == 0, "walls: a job of the engine never looks itself");
+    ways.tick(5);
+    check(looks == 1 && ways.length(1, 2, source, ear, 5.1, false).value_or(0) == 4000,
+          "walls: what it asked for is known after the next tick");
+    check(ways.length(1, 2, source, ear, 5.2, true).value_or(0) == 4000 && looks == 1, "walls: known for a while");
+    ways.length(1, 2, source + Vec3{static_cast<float>(rows.moved) + 10, 0, 0}, ear, 5.3, true);
+    check(looks == 2, "walls: looked at again when one of them moved");
+    ways.length(1, 2, source, ear, 5.3 + rows.again + 0.1, true);
+    check(looks == 3, "walls: and after a while");
+    WallSettings off = rows;
+    off.enabled = false;
+    ways.configure(off);
+    check(ways.length(1, 2, source, ear, 9, true).value_or(0) == 1000 && looks == 3, "walls: can be switched off");
+
+    SensesBoard board;
+    board.configure(settings);
+    SensesBoard::Emitter ship;
+    ship.at = {500, 0, 0};
+    ship.range = 1500;
+    board.set_emitter("ship", ship);
+    check(board.ambience({}, 5) > 1 && board.ambience({}, 5, [](const SensesBoard::Emitter&) { return 9000.0; }) == 0,
+          "walls: they keep lasting noises out as well");
 }
 
 void advance(Kernel& kernel, SensesBoard& board, double now)
@@ -497,6 +592,7 @@ const npci_tests::Suite suite("senses", [] {
     gate_tests();
     hearing_tests();
     sound_way_tests();
+    wall_tests(shipped());
     cloak_tests();
     zone_tests();
     script_tests();

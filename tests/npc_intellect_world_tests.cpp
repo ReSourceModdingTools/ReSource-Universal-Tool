@@ -2033,6 +2033,8 @@ void query_tests(Script& script, const Value& spot)
 
     const Value sound = script.call("world.sound_path", table_of({{"from", room}, {"to", from}}));
     check(member(sound, "length") > 0 && !sound.flag_or("direct", true), "world.sound_path goes around the walls");
+    const Value walls = script.call("world.sound_walls", table_of({{"from", room}, {"to", from}}));
+    check(walls.kind == Value::Kind::list && !walls.list.empty(), "world.sound_walls tells what is in between");
     script.refuse_call("world.sound_path", table_of({{"from", Value::vec(kNowhere)}, {"to", from}}));
     const Value body = script.call("world.visible_part", table_of({{"eye", eye}, {"feet", Value::vec({700, 100, 0})}}));
     check(body.flag_or("found", false) && member(body, "share") > 0, "world.visible_part finds a body in the open");

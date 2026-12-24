@@ -581,6 +581,8 @@ class Coordinator
     void keep_together(Group& group, Unit& unit, double now);
     // Whether a man who was to come unseen did.
     void count_flank(const Group& group, Handle who, bool success, double now) const;
+    // How much longer than usual the step takes.
+    static double span(const Unit& unit, const PlanStep& step);
     bool step_done(const Group& group, const Unit& unit, const PlanStep& step, double now) const;
     StepWatch watch_step(const Group& group, Unit& unit, const PlanTemplate& plan, double now);
     // False when no repair of the failure is left.

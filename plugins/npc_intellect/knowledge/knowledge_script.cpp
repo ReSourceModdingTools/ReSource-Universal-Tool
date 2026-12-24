@@ -93,7 +93,9 @@ Value alert_value(const AlertState& state)
 {
     return Value::object()
         .set("level", Value::str(alert_name(state.level)))
-        .set("suspicion", number_value(state.suspicion))
+        .set("suspicion", number_value(state.suspicion * 100))
+        .set("disturbances", number_value(state.disturbances))
+        .set("search", number_value(state.search))
         .set("since", number_value(state.since))
         .set("cause", state.has_cause ? Value::vec(state.cause) : Value());
 }
@@ -432,15 +434,15 @@ void register_knowledge(Registry& registry, KnowledgeBoard& board, Problems* pro
             return true;
         }));
     entries.property(
-        "suspicion", "His suspicion, 0 to 1. The alert level follows it at the next tick", Scope::soldier, Kind::number,
-        get_soldier([b](Handle who) { return Value::num(b->alert_of_member(who).suspicion); }),
+        "suspicion", "His suspicion, 0 to 100. 100: he knows of an opponent. The alert level follows it at the next tick", Scope::soldier, Kind::number,
+        get_soldier([b](Handle who) { return Value::num(b->alert_of_member(who).suspicion * 100); }),
         set_soldier([b](Handle who, const Value& in, std::string& error) {
-            if (!share(in.number))
+            if (!share(in.number / 100))
             {
-                error = "suspicion goes from 0 to 1";
+                error = "suspicion goes from 0 to 100";
                 return false;
             }
-            b->set_suspicion(who, in.number);
+            b->set_suspicion(who, in.number / 100);
             return true;
         }));
     entries.property(
@@ -537,15 +539,15 @@ void register_knowledge(Registry& registry, KnowledgeBoard& board, Problems* pro
             return true;
         }));
     entries.property(
-        "squad_suspicion", "The suspicion the squad shares, 0 to 1", Scope::squad, Kind::number,
-        get_squad([b](SquadId who) { return Value::num(b->alert_of_squad(who).suspicion); }),
+        "squad_suspicion", "The suspicion the squad shares, 0 to 100", Scope::squad, Kind::number,
+        get_squad([b](SquadId who) { return Value::num(b->alert_of_squad(who).suspicion * 100); }),
         set_squad([b](SquadId who, const Value& in, std::string& error) {
-            if (!share(in.number))
+            if (!share(in.number / 100))
             {
-                error = "suspicion goes from 0 to 1";
+                error = "suspicion goes from 0 to 100";
                 return false;
             }
-            b->set_squad_suspicion(who, in.number);
+            b->set_squad_suspicion(who, in.number / 100);
             return true;
         }));
     const auto set_squad_contacts = [b](SquadId who, const Value& in, std::string& error) {
@@ -1368,6 +1370,13 @@ void register_knowledge(Registry& registry, KnowledgeBoard& board, Problems* pro
                   observation_fields);
     const std::vector<Param> alert_fields{needs("suspicion", Kind::number), needs("level", Kind::text),
                                           needs("previous", Kind::text)};
+    entries.event("area.marked", "Signs from inside this area count more or less from now on",
+                  {needs("position", Kind::vector), needs("id", Kind::text),
+                   takes("radius", Kind::number, "of a ball, else half_x, half_y, half_z and yaw of a box"),
+                   takes("half_x", Kind::number), takes("half_y", Kind::number), takes("half_z", Kind::number),
+                   takes("yaw", Kind::number), takes("suspicion", Kind::number, "times as much, 1 changes nothing"),
+                   takes("search", Kind::number, "times as long")});
+    entries.event("area.unmarked", "The area is like any other again", {needs("id", Kind::text)});
     entries.event("alert.changed", "A soldier went up or down the alert ladder", alert_fields);
     entries.event("alert.squad_changed", "A squad went up or down the alert ladder", alert_fields);
     entries.event("alert.combat", "A squad goes into combat", alert_fields);

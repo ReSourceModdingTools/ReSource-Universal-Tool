@@ -1968,6 +1968,16 @@ void add_queries(Entries& entries, WorldService& s)
                                 .set("direct", Value::flag(path.direct));
                       return true;
                   });
+    entries.query("sound_walls", "the walls a sound goes through on the straight way, each with thickness and surface",
+                  {need("from", Kind::vector, "of the sound"), need("to", Kind::vector, "who listens")}, Kind::list,
+                  [&s](const Value& args, Value& out, std::string&) {
+                      out = Value::array();
+                      for (const Wall& wall : s.sound_walls(args.get("from")->vector, args.get("to")->vector))
+                          out.add(Value::object()
+                                      .set("thickness", Value::num(wall.thickness))
+                                      .set("surface", Value::str(wall.surface)));
+                      return true;
+                  });
     entries.query("visible_part", "the point of a body that can be hit from an eye and the share of it that shows",
                   {need("eye", Kind::vector, ""), need("feet", Kind::vector, "of the body"),
                    may("crouched", Kind::boolean, "")},

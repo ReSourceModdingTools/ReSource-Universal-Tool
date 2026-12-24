@@ -107,6 +107,7 @@ void KnowledgeBoard::clear()
     worries_.clear();
     shakes_.clear();
     yielded_.clear();
+    areas_.clear();
     now_ = 0;
 }
 
@@ -173,7 +174,7 @@ void KnowledgeBoard::alert_event(std::string_view kind, Handle source, SquadId i
     Event changed = event(kind, source, kNoHandle, id);
     if (after.has_cause)
         changed.at(after.cause);
-    changed.set("suspicion", after.suspicion);
+    changed.set("suspicion", after.suspicion * 100);
     changed.set("level", std::string_view(alert_name(after.level)));
     changed.set("previous", std::string_view(alert_name(before)));
     kernel_->publish(std::move(changed));
@@ -476,11 +477,11 @@ void KnowledgeBoard::deliver(const Worry& worry)
     for (const Handle member : group->members)
         if (member != worry.speaker && hears(member, worry.speaker))
         {
-            mind(member)->ladder.told(alert_, worry.suspicion, worry.where, now_);
+            mind(member)->ladder.told(alert_, worry.suspicion, worry.where, now_, worry.search);
             heard = true;
         }
     if (heard)
-        group->ladder.told(alert_, worry.suspicion, worry.where, now_);
+        group->ladder.told(alert_, worry.suspicion, worry.where, now_, worry.search);
 }
 
 void KnowledgeBoard::noise(Handle soldier, std::string_view stimulus, const Vec3& where, double gap_to,
@@ -488,11 +489,32 @@ void KnowledgeBoard::noise(Handle soldier, std::string_view stimulus, const Vec3
 {
     Mind* const own = mind(soldier);
     if (!own || !ready() || yielded_.contains(soldier) ||
-        !own->ladder.stimulus(alert_, stimulus, static_cast<float>(gap_to), 1, where, now_, range))
+        !own->ladder.stimulus(alert_, stimulus, static_cast<float>(gap_to), 1, where, now_, range,
+                              area_at(where)))
         return;
     if (heard_from)
         own->ladder.look_at(*heard_from, now_);
     voice(soldier, *own, stimulus, where);
+}
+
+void KnowledgeBoard::mark_area(const std::string& id, const MarkedArea& area)
+{
+    areas_[id] = area;
+}
+
+bool KnowledgeBoard::unmark_area(const std::string& id)
+{
+    return areas_.erase(id) > 0;
+}
+
+AreaWeight KnowledgeBoard::area_at(const Vec3& where) const
+{
+    // The smallest one says it best: a vault inside a base.
+    const MarkedArea* best = nullptr;
+    for (const auto& [id, area] : areas_)
+        if (area.holds(where) && (!best || area.room() < best->room()))
+            best = &area;
+    return best ? best->weight : AreaWeight{};
 }
 
 void KnowledgeBoard::note_stimulus(Handle member, std::string_view stimulus, const Vec3& where, double strength)
@@ -502,7 +524,7 @@ void KnowledgeBoard::note_stimulus(Handle member, std::string_view stimulus, con
         return;
     Vec3 here;
     const float far_off = world_.place && world_.place(member, here) ? distance(here, where) : 0.0f;
-    if (own->ladder.stimulus(alert_, stimulus, far_off, strength, where, now_))
+    if (own->ladder.stimulus(alert_, stimulus, far_off, strength, where, now_, 0, area_at(where)))
         voice(member, *own, stimulus, where);
 }
 
@@ -518,7 +540,7 @@ void KnowledgeBoard::voice(Handle soldier, Mind& own, std::string_view stimulus,
     own.ever_voiced = true;
     Event said = event(row->second.says, soldier, kNoHandle, own.squad);
     said.at(where);
-    said.set("suspicion", state.suspicion);
+    said.set("suspicion", state.suspicion * 100);
     said.set("stimulus", stimulus);
     if (!row->second.sense.empty())
         said.set("sense", std::string_view(row->second.sense));
@@ -529,6 +551,7 @@ void KnowledgeBoard::voice(Handle soldier, Mind& own, std::string_view stimulus,
     worry.speaker = soldier;
     worry.squad = own.squad;
     worry.suspicion = state.suspicion;
+    worry.search = state.search;
     worry.where = where;
     worry.due = now_ + speak_delay(settings_.propagation, luck(soldier));
     worries_.push_back(worry);
@@ -799,7 +822,12 @@ void KnowledgeBoard::stand_down(Squad& group)
 
 void KnowledgeBoard::update_search(SquadId id, Squad& group)
 {
-    if (!group.search.update(settings_.search, now_))
+    // Whom something disturbed there before does not give up as soon.
+    SearchSettings patient = settings_.search;
+    const double longer = group.ladder.state(alert_, now_).search;
+    patient.give_up_after *= longer;
+    patient.least_duration *= longer;
+    if (!group.search.update(patient, now_))
         return;
     const SearchState state = group.search.state(settings_.search);
     if (state.phase == SearchPhase::none)

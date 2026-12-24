@@ -11,6 +11,7 @@
 #include <string>
 #include <vector>
 
+#include "sound_walls.hpp"
 #include "../../../foundation/ai_spatial/clip_places.hpp"
 #include "../../../foundation/ai_spatial/danger.hpp"
 #include "../../../foundation/ai_spatial/routes.hpp"
@@ -163,6 +164,8 @@ class WorldApi
     virtual spatial::Sight visibility(const Vec3& a, const Vec3& b) = 0;
     // From ground to ground. False: no open way is known, use the straight distance.
     virtual bool sound_path(const Vec3& from, const Vec3& to, SoundPath& out) = 0;
+    // What a sound goes through on the straight way, both ends lifted to an ear above the ground.
+    virtual std::vector<Wall> sound_walls(const Vec3& from, const Vec3& to) = 0;
     virtual std::vector<spatial::Reveal> reveals(const std::vector<Vec3>& way, const std::vector<Vec3>& points) = 0;
 
     virtual spatial::Route route(const Walker& walker, const Vec3& to, const RouteWish& wish) = 0;

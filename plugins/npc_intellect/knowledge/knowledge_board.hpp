@@ -78,6 +78,10 @@ class KnowledgeBoard final : public Knowledge
     // `range` above 0: how far this sound carries, in place of the range in alert.json.
     void noise(Handle soldier, std::string_view stimulus, const Vec3& where, double gap,
                const Vec3* heard_from = nullptr, double range = 0);
+    // Signs from inside a marked area count as much more or less as it says.
+    void mark_area(const std::string& id, const MarkedArea& area);
+    bool unmark_area(const std::string& id);
+    AreaWeight area_at(const Vec3& where) const;
     // Units at which something somebody does can be heard, 0: not at all.
     double heard_within(std::string_view what) const;
     // `what` happened at `where`, in the sight of the soldier or not. Recorded only when he could perceive it.
@@ -288,6 +292,7 @@ class KnowledgeBoard final : public Knowledge
         Handle speaker = kNoHandle;
         SquadId squad = kNoSquad;
         double suspicion = 0;
+        double search = 1;
         Vec3 where;
         double due = 0;
     };
@@ -362,6 +367,7 @@ class KnowledgeBoard final : public Knowledge
     ObservationLog log_;
     Reports reports_;
     std::vector<Worry> worries_;
+    std::map<std::string, MarkedArea> areas_;
     std::vector<Shake> shakes_;
     std::set<Handle> yielded_;
 };

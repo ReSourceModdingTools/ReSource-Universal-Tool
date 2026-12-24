@@ -194,6 +194,8 @@ class EngineHands
     virtual bool set_shield(Handle npc, int most, std::string& error) = 0;
     // Gives him the weapon and puts it into his hands. When it fails he keeps the one he has.
     virtual bool give_weapon(Handle npc, const std::string& name, std::string& error) = 0;
+    // When it fails he keeps the one he has.
+    virtual bool set_model(Handle npc, const std::string& name, std::string& error) = 0;
     // The game's record of what this kind of NPC can do. It is taken before health, shield and weapon.
     virtual bool set_ai_settings(Handle npc, const std::string& name, std::string& error) = 0;
 
@@ -453,6 +455,7 @@ class ActuationCore final : public Actuation, public ClipHands
     LegState leg(Handle npc) const override;
     bool fighting_leg(Handle npc) const override;
     bool give_weapon(Handle npc, std::string_view weapon, std::string& error) override;
+    bool wear_model(Handle npc, std::string_view from, const std::string& to, std::string& error) override;
     bool has_activity(Handle npc, std::string_view activity) const override;
     bool has_sequence(Handle npc, std::string_view sequence) const override;
     double sequence_seconds(Handle npc, std::string_view sequence) const override;

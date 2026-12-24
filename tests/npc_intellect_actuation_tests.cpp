@@ -99,6 +99,9 @@ struct FakeHands final : EngineHands
     int shield_given = 0;
     int weapons_given = 0;
     std::string weapon_given;
+    std::string model_worn = "mdl/humans/test_soldier.rmdl";
+    bool model_loaded = true;
+    int models_given = 0;
     bool weapon_loaded = true;
     std::string settings_given;
     Vec3 looks_at;
@@ -284,7 +287,18 @@ struct FakeHands final : EngineHands
     }
     std::string model(Handle) const override
     {
-        return "mdl/humans/test_soldier.rmdl";
+        return model_worn;
+    }
+    bool set_model(Handle, const std::string& name, std::string& error) override
+    {
+        if (!model_loaded)
+        {
+            error = "not loaded";
+            return false;
+        }
+        model_worn = name;
+        ++models_given;
+        return true;
     }
     bool each_sequence(Handle entity, const std::function<bool(int, const char*)>& take) const override
     {
@@ -1544,6 +1558,23 @@ void captain_tests()
     bare.core.set_captain(CaptainRecord());
     check(bare.command_refused("actuation.make_captain"), "without a record nobody becomes a captain");
     check(bare.hands.settings_given == "npc_soldier_shield_captain", "he got the game's record of a captain");
+
+    std::string error;
+    Desk dressed;
+    dressed.tick();
+    const std::string other = "mdl/humans/other_soldier.rmdl";
+    dressed.hands.model_loaded = false;
+    check(!dressed.core.wear_model(kSoldier, "test_", other, error) && error == "not loaded",
+          "a model the level has not loaded is refused and named");
+    dressed.hands.model_loaded = true;
+    check(!dressed.core.wear_model(kSoldier, "elsewhere_", other, error) && dressed.hands.models_given == 0,
+          "a model is only for whoever has the one it replaces");
+    check(!dressed.core.wear_model(Handle(987654), "test_", other, error) && dressed.hands.models_given == 0,
+          "nobody gets a model who is not managed");
+    check(dressed.core.wear_model(kSoldier, "test_", other, error) && dressed.hands.model_worn == other,
+          "he gets the other model");
+    check(dressed.core.wear_model(kSoldier, "test_", other, error) && dressed.hands.models_given == 1,
+          "and not a second time");
 }
 
 void perception_tests()

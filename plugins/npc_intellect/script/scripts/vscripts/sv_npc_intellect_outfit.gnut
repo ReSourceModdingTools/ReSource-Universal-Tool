@@ -1,7 +1,6 @@
 // ReSource Universal Tool: NPC Intellect. How a soldier looks and how much health he can have, for the outfits.
 // Every function here answers at once. False: his model lacks it or the level has not loaded it, he stays as he is.
 global function NpcIntellect_WeaponIsReal
-global function NpcIntellect_WearModel
 global function NpcIntellect_WearBodygroup
 global function NpcIntellect_WearSkin
 global function NpcIntellect_SetTopHealth
@@ -27,22 +26,6 @@ bool function NpcIntellect_WeaponIsReal( string weapon )
     bool real = probe.LookupAttachment( expect string( muzzle ) ) > 0
     probe.Destroy()
     return real
-}
-
-// Another model for somebody whose own has `from` in its name.
-bool function NpcIntellect_WearModel( entity npc, string from, string to )
-{
-    if ( !IsAlive( npc ) || !npc.IsNPC() )
-        return false
-    asset model = CastStringToAsset( to )
-    if ( npc.GetModelName() == model )
-        return true
-    if ( string( npc.GetModelName() ).find( from ) == -1 )
-        return false
-    if ( !ModelIsPrecached( model ) )
-        return false
-    npc.SetModel( model )
-    return true
 }
 
 // `choice` from 0 up to 1 picks one of the models the bodygroup has.

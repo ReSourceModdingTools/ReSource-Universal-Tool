@@ -71,6 +71,8 @@ using ShootPositionFn = void (*)(void*, Vec3*);
 using SetNumberFn = void (*)(void*, int);
 using FindWeaponFn = void* (*)(const char*);
 using GiveWeaponFn = void (*)(void*, const char*);
+using SetModelFn = void (*)(void*, const char*);
+using ModelIndexFn = int (*)(void*, const char*);
 using HoldWeaponFn = void (*)(void*, unsigned, const char*);
 using FreeSlotFn = unsigned char (*)(void*, const void*);
 using CarriedWeaponFn = void* (*)(void*, const char*);
@@ -151,6 +153,7 @@ class ActuationModule final : public Module, public EngineHands
     bool set_health(Handle npc, int most, std::string& error) override;
     bool set_shield(Handle npc, int most, std::string& error) override;
     bool give_weapon(Handle npc, const std::string& name, std::string& error) override;
+    bool set_model(Handle npc, const std::string& name, std::string& error) override;
     bool set_ai_settings(Handle npc, const std::string& name, std::string& error) override;
     bool look(Handle npc, const Vec3& at, double seconds) override;
     bool turn_to(Handle npc, const Vec3& at) override;
@@ -327,6 +330,13 @@ class ActuationModule final : public Module, public EngineHands
     SetNumberFn set_max_health_ = nullptr, set_health_ = nullptr, set_shield_health_ = nullptr;
     FindWeaponFn find_weapon_ = nullptr;
     GiveWeaponFn give_weapon_ = nullptr;
+    SetModelFn set_model_ = nullptr;
+    std::uint32_t model_info_ = 0;
+    std::int64_t model_index_slot_ = 0;
+    const Field* model_index_ = nullptr;
+    const Field* idle_sequence_ = nullptr;
+    const Field* move_sequence_ = nullptr;
+    const Field* path_ = nullptr;
     HoldWeaponFn hold_weapon_ = nullptr;
     FreeSlotFn free_slot_ = nullptr;
     CarriedWeaponFn carried_weapon_ = nullptr;
@@ -590,6 +600,17 @@ bool ActuationModule::load(Host& host)
     take(host, "carried_weapon_by_name", carried_weapon_);
     take(host, "take_weapon", take_weapon_);
     inventory_ = host.build().field("character.inventory");
+    take(host, "set_model", set_model_);
+    model_index_ = host.build().field("entity.model_index");
+    idle_sequence_ = host.build().field("npc.idle_sequence");
+    move_sequence_ = host.build().field("path.move_sequence");
+    path_ = host.build().field("navigator.path");
+    if (!host.build().global("model_info", model_info_) ||
+        !host.build().value("vtable.model_index", model_index_slot_) || !model_index_ ||
+        model_index_->size != sizeof(short) || !idle_sequence_ || idle_sequence_->size != sizeof(int) ||
+        !move_sequence_ || move_sequence_->size != sizeof(int) || !path_ || !sequence_name_ || !set_idle_ ||
+        !clear_idle_ || !set_move_ || !clear_move_)
+        set_model_ = nullptr;
     take(host, "add_look_target", add_look_);
     take(host, "set_ideal_yaw", ideal_yaw_);
     take(host, "set_ai_settings", set_ai_settings_);
@@ -1863,6 +1884,53 @@ bool ActuationModule::give_weapon(Handle who, const std::string& name, std::stri
     if (carried && carried == weapon_of(npc))
         return true;
     error = "the game did not put " + name + " into his hands";
+    return false;
+}
+
+// The game's script call for this refuses NPCs outside its PvE mode with an error that ends the match. That mode uses
+// the call below for them, which starts their animation, attachments and hull again on the new model.
+bool ActuationModule::set_model(Handle who, const std::string& name, std::string& error)
+{
+    void* const npc = npc_of(who);
+    void* const models =
+        set_model_ ? read<void*>(reinterpret_cast<const void*>(host_->image().base + model_info_), 0) : nullptr;
+    if (!npc || !models)
+    {
+        error = npc ? "this game build has no known way to give it" : "he is gone";
+        return false;
+    }
+    // Asked first, since the game puts its error model on him for one that is not loaded.
+    const int index = virtual_at<ModelIndexFn>(models, model_index_slot_)(models, name.c_str());
+    if (index <= 0)
+    {
+        error = "this level has not loaded " + name;
+        return false;
+    }
+    if (read<short>(npc, model_index_->at) == index)
+        return true;
+    // Somebody may have set his idle or walk animation. The game keeps the number, which is another animation in another
+    // model, so they go over by name. What the new model lacks ends.
+    const auto name_of = [&](int number) {
+        const char* const words = number >= 0 ? sequence_name_(npc, number) : nullptr;
+        return std::string(words ? words : "");
+    };
+    const void* const navigator = read<const void*>(npc, at_.navigator);
+    const void* const path = navigator ? read<const void*>(navigator, path_->at) : nullptr;
+    const std::string idle = name_of(read<int>(npc, idle_sequence_->at));
+    const std::string walk = name_of(path ? read<int>(path, move_sequence_->at) : -1);
+    set_model_(npc, name.c_str());
+    const auto take_over = [&](const std::string& clip, OnNpcFn clear, NamedClipFn set) {
+        if (clip.empty())
+            return;
+        clear(npc);
+        if (const int number = number_of(npc, clip); number >= 0)
+            set(npc, names_of(npc)->names[static_cast<std::size_t>(number)].c_str());
+    };
+    take_over(idle, clear_idle_, set_idle_);
+    take_over(walk, clear_move_, set_move_);
+    if (read<short>(npc, model_index_->at) == index)
+        return true;
+    error = "the game did not give him " + name;
     return false;
 }
 

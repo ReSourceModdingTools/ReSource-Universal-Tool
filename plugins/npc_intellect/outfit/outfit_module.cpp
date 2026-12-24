@@ -24,7 +24,6 @@ namespace
 constexpr const char* kFile = "outfit.json";
 // Rows of script-bridge.json.
 constexpr const char* kWeaponTask = "outfit.weapon_real";
-constexpr const char* kModelTask = "outfit.model";
 constexpr const char* kBodygroupTask = "outfit.bodygroup";
 constexpr const char* kSkinTask = "outfit.skin";
 constexpr const char* kTopHealthTask = "outfit.top_health";
@@ -208,6 +207,10 @@ class OutfitModule final : public Module, public Outfits
             return false;
         }
         std::string reason;
+        // Before the weapon, which hangs on an attachment of the model.
+        for (const auto& [from, to] : look.swap)
+            if (hands_->wear_model(who, from, to, reason))
+                break;
         if (!outfit.weapon.empty() && !hands_->give_weapon(who, outfit.weapon, reason))
         {
             once("nobody gets " + outfit.weapon + ": " + reason);
@@ -282,12 +285,6 @@ class OutfitModule final : public Module, public Outfits
         Event facts;
         facts.source = who;
         facts.time = host_->time();
-        for (const auto& [from, to] : look.swap)
-        {
-            facts.set("from", std::string_view(from)).set("to", std::string_view(to));
-            if (run(kModelTask, facts))
-                break;
-        }
         for (const auto& [group, choice] : look.bodygroups)
         {
             facts.set("group", std::string_view(group)).set("choice", choice);

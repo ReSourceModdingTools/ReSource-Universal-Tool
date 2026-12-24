@@ -456,6 +456,32 @@ bool ActuationCore::give_weapon(Handle npc, std::string_view weapon, std::string
     return false;
 }
 
+bool ActuationCore::wear_model(Handle npc, std::string_view from, const std::string& to, std::string& error)
+{
+    SoldierHands* const row = find(npc);
+    if (!row)
+    {
+        error = "he is not managed";
+        return false;
+    }
+    const std::string has = hands_.model(npc);
+    if (has == to)
+        return true;
+    if (has.find(from) == std::string::npos)
+    {
+        error = "his model is " + has;
+        return false;
+    }
+    if (!hands_.set_model(npc, to, error))
+        return false;
+    // They are clips of the model he had. The next step chooses among those of the new one.
+    if (row->pose)
+        hands_.pose(npc, nullptr, row->pose_moves);
+    row->pose = nullptr;
+    row->turn = CornerTurn();
+    return true;
+}
+
 bool ActuationCore::has_activity(Handle npc, std::string_view activity) const
 {
     ModelSequence found;

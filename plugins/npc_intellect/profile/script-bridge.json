@@ -695,17 +695,6 @@
     "args": [ { "type": "string", "from": "weapon" } ]
    }
   ],
-  "outfit.model": [
-   {
-    "function": "NpcIntellect_WearModel",
-    "signature": "bool functionref( entity, string, string )",
-    "args": [
-     { "type": "entity", "from": "source" },
-     { "type": "string", "from": "from" },
-     { "type": "string", "from": "to" }
-    ]
-   }
-  ],
   "outfit.bodygroup": [
    {
     "function": "NpcIntellect_WearBodygroup",

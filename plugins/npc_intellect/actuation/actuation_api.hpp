@@ -271,6 +271,12 @@ class Actuation
     {
         return false;
     }
+    // The model `to` for somebody whose own has `from` in its name. False: it has not, or this level has not loaded `to`,
+    // and he stays as he is. Not in the middle of a decision, and not while a scripted animation plays: it would end.
+    virtual bool wear_model(Handle, std::string_view /*from*/, const std::string& /*to*/, std::string&)
+    {
+        return false;
+    }
     // His model has a clip for the activity, with his stance and weapon as the game would pick it.
     virtual bool has_activity(Handle, std::string_view) const
     {

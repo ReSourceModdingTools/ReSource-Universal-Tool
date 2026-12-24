@@ -417,6 +417,7 @@ game as the source, the values are chosen and not tuned in the game.
 | `watchdog.json` | `aim_free_below`, `aim_reading_seconds` of a detector | when a soldier aims into the level |
 | `comms.json` | `/timing/death_cuts` | whoever dies stops talking at once |
 | `comms.json` | `/legibility/aware_shortens` | how much a player's awareness shortens the pause after a signal |
+| `comms.json` | `answers` of a type | the kinds it is a reply to: it waits until they are heard, then its `expires` begins |
 | `comms.json` | `cuts`, `cuts_who`, `cut_seconds` of a tap | when, whose and how long a radio is cut |
 | `script-bridge.json` | `/tasks/backup.reinforcements`, `/tasks/backup.mechanized` | how help is dropped |
 | `knowledge.json` | `/search` | `reach_time`, `look_interval`, `look_angle`, `look_chance`, `reveal_step` |

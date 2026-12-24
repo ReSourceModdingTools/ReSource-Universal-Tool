@@ -9,6 +9,7 @@
 #include <filesystem>
 #include <fstream>
 #include <iterator>
+#include <limits>
 #include <map>
 #include <set>
 #include <sstream>
@@ -737,13 +738,22 @@ class KnowledgeModule final : public Module
         return board_.contact_of_member(soldier, who, known) && known.visible;
     }
 
-    // Written down once per group, by somebody who saw it if there is 1, else by somebody who heard it. Returns who,
-    // kNoHandle when nobody could perceive it.
+    // Written down once per group, by the nearest who saw it if there is 1, else by the nearest who heard it. Returns
+    // who, kNoHandle when nobody could perceive it.
     Handle witness(const Senses* senses, const Group& group, Handle who, std::string_view what, const Vec3& where,
                    double amount, Handle victim)
     {
+        std::vector<std::pair<float, Handle>> members;
+        for (const Handle member : group.members)
+        {
+            const void* const npc = host_->npc(member);
+            members.emplace_back(npc ? distance(read<Vec3>(npc, layout_.origin), where)
+                                     : std::numeric_limits<float>::max(),
+                                 member);
+        }
+        std::sort(members.begin(), members.end());
         for (const bool seen : {true, false})
-            for (const Handle member : group.members)
+            for (const auto& [away, member] : members)
             {
                 Contact known;
                 if (!board_.contact_of_member(member, who, known) || in_sight(senses, member, who) != seen)

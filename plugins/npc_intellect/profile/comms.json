@@ -71,7 +71,8 @@
   // part: order.flank.left, then order.flank, then order. `facts` is what is true whenever somebody says it.
   // `own_seconds`, `squad_seconds` and `all_seconds` are how long the same soldier, his squad and everybody wait
   // before it is said or shown again. Types with the same `topic` mean the same and wait together. The lines of the
-  // kinds in `instead` are mixed with its own.
+  // kinds in `instead` are mixed with its own. `answers` are the kinds it is a reply to when another module sends it:
+  // it waits until those words are heard, and only then its `expires` begins.
   "types": {
     "order": {"priority": 60, "expires": 4, "own_seconds": 20, "squad_seconds": 20, "reaction": [0.25, 0.7],
               "salience": 0.8, "obeyed": true, "gesture": "ACT_SIGNAL_ADVANCE"},
@@ -99,7 +100,8 @@
     "order.cease_fire": {"like": "order", "gesture": "ACT_SIGNAL_HALT"},
 
     "acknowledge": {"priority": 50, "expires": 2, "topic": "acknowledge", "own_seconds": 15, "squad_seconds": 6,
-                    "reaction": [0, 0], "salience": 0.3, "gesture": "ACT_SIGNAL_ACKNOWLEDGE"},
+                    "reaction": [0, 0], "salience": 0.3, "gesture": "ACT_SIGNAL_ACKNOWLEDGE",
+                    "answers": "order."},
     "acknowledge.moving": {"like": "acknowledge", "instead": ["acknowledge.plain"], "facts": {"will_move": 1}},
     "acknowledge.cover": {"like": "acknowledge", "instead": ["acknowledge.plain"],
                           "facts": {"will_move": 1, "will_take_cover": 1}},

@@ -2260,7 +2260,7 @@ std::uint64_t Coordinator::give_order(const Order& order, double now, SquadWorld
     PlaceFound there;
     there.position = order.position;
     std::uint64_t first = 0;
-    std::size_t news = 0;
+    std::size_t count = 0, news = 0;
     int seat = 0;
     for (const GroupMember& member : group->members)
     {
@@ -2315,6 +2315,7 @@ std::uint64_t Coordinator::give_order(const Order& order, double now, SquadWorld
                                                own.has_position ? &found : nullptr, order.priority > 0, 0, now);
         if (first == 0)
             first = given;
+        count += given != 0 ? 1 : 0;
         news += given != 0 && him->orders.back().news ? 1 : 0;
     }
     if (first == 0)
@@ -2323,7 +2324,8 @@ std::uint64_t Coordinator::give_order(const Order& order, double now, SquadWorld
     event.subject = order.addressee;
     if (order.has_position)
         event.at(order.position);
-    event.set("id", static_cast<double>(first)).set("standing", 1.0).set("news", static_cast<double>(news));
+    event.set("id", static_cast<double>(first)).set("count", static_cast<double>(count));
+    event.set("standing", 1.0).set("news", static_cast<double>(news));
     event.set("plan", std::string_view(order.plan)).set("step", std::string_view(order.step));
     kernel_->publish(std::move(event));
     return first;

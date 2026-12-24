@@ -217,6 +217,15 @@ void decay_tests()
     check(scene.count("contact.new") == 1 && scene.count("contact.lost") == 1,
           "knowledge: a contact is announced once and lost once");
 
+    Scene together;
+    for (const Handle soldier : {kLeader, kSecond, kThird})
+        together.perceive(soldier, Sense::sight, where);
+    together.run(together.settings.memory.position_half_life);
+    const auto lost = std::find_if(together.events.begin(), together.events.end(),
+                                   [](const Event& event) { return event.kind == "contact.lost"; });
+    check(lost != together.events.end() && lost->source == kThird,
+          "knowledge: of several who saw him the nearest speaks of him, not the first of the squad");
+
     MemorySettings settings = scene.settings.memory;
     Memory memory;
     Perception first;

@@ -666,11 +666,23 @@ void KnowledgeBoard::gave_away(Handle opponent, Handle soldier)
 void KnowledgeBoard::update_sight(SquadId id, Squad& group)
 {
     std::map<Handle, Handle> now_seen;
+    std::map<Handle, float> nearest;
+    // Of several who see him the nearest speaks of him, else the first of the list would speak for all of them.
     for (const Handle member : group.members)
         if (const Mind* const own = mind(member))
             for (const Contact& contact : own->memory.contacts(settings_.memory, now_))
-                if (contact.visible)
-                    now_seen.try_emplace(contact.who, member);
+            {
+                if (!contact.visible)
+                    continue;
+                Vec3 here = contact.position;
+                const float away = world_.place && world_.place(member, here) ? distance(here, contact.position)
+                                                                             : std::numeric_limits<float>::max();
+                const auto [known, fresh] = nearest.try_emplace(contact.who, away);
+                if (!fresh && away >= known->second)
+                    continue;
+                known->second = away;
+                now_seen[contact.who] = member;
+            }
     Contact contact;
     for (const auto& [who, seer] : now_seen)
     {

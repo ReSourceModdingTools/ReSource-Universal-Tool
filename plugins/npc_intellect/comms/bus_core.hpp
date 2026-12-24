@@ -41,6 +41,7 @@ struct CommType
     double answer_chance = 1;
     NumberPair answer_voices;     // how many of them say it aloud, the others only nod to it
     std::string no_answer;        // what the speaker says when nobody is left to answer
+    std::string answers;          // the kinds another module answers with it, it waits until they are heard
 };
 
 enum class SpeakerRule
@@ -181,6 +182,7 @@ class Bus
         CommRequest request;
         std::string type; // its row
         double priority = 0;
+        double wait = 0;    // seconds it may wait for its turn, 0: for ever
         double not_before = 0;
         double expires = 0; // 0: never
         double heard_at = 0;
@@ -195,6 +197,11 @@ class Bus
     void begin(BusWorld& world, Message message, double now);
     void arrive(BusWorld& world, const Message& message, double now);
     void lose(const Message& message, const char* reason);
+    // The message a reply of another module is about, 0 when that is not on its way.
+    CommId answered(const CommType& row, const Event& reply) const;
+    bool on_its_way(CommId id) const;
+    // Somebody heard it: whoever answers may speak now, and his time to do so begins.
+    void heard(const Message& message, double now);
     Event report(const char* kind, const Message& message) const;
     CommId add(BusWorld& world, CommRequest request, double now, double delay, bool nod);
 

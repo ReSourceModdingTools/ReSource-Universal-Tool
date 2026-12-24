@@ -177,6 +177,7 @@
    "team/team_registry.cpp",
    "../../tests/npc_intellect_squad_tests.cpp",
    "../../tests/npc_intellect_team_tests.cpp",
+   "../../tests/npc_intellect_squad_talk_tests.cpp",
    "world/opponent_watch.cpp",
    "member/planner_orders.cpp",
    "knowledge/player_model.cpp",

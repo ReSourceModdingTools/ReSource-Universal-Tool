@@ -34,7 +34,8 @@ bool read_type(const Json& types, const std::string& kind, std::vector<std::stri
     report_unknown_keys(*row,
                         {"like", "priority", "expires", "own_seconds", "squad_seconds", "all_seconds", "reaction",
                          "salience", "net", "obeyed", "cuts_in", "gesture", "instead", "needs", "answer",
-                         "answer_chance", "answer_voices", "no_answer", "facts", "topic", "line_seconds"},
+                         "answer_chance", "answer_voices", "no_answer", "answers", "facts", "topic",
+                         "line_seconds"},
                         where, problems);
     std::string like;
     if (text(*row, "like", like) && !read_type(types, like, chain, out, problems))
@@ -58,6 +59,7 @@ bool read_type(const Json& types, const std::string& kind, std::vector<std::stri
     text(*row, "topic", out.topic);
     text(*row, "answer", out.answer);
     text(*row, "no_answer", out.no_answer);
+    text(*row, "answers", out.answers);
     if (member(*row, "instead"))
         out.instead = texts(*row, "instead");
     if (member(*row, "needs"))
@@ -147,6 +149,11 @@ bool read_bus(const Json& document, BusSettings& out, Problems& problems)
                 settings.types.emplace(kind, std::move(row));
         }
         for (const auto& [kind, row] : settings.types)
+        {
+            if (!row.answers.empty() &&
+                std::none_of(settings.types.begin(), settings.types.end(),
+                             [&](const auto& other) { return kind_matches(other.first, row.answers); }))
+                problems.push_back("type " + kind + ": there is no type " + row.answers);
             for (const std::string* const named : {&row.answer, &row.no_answer})
             {
                 if (named->empty())
@@ -157,6 +164,7 @@ bool read_bus(const Json& document, BusSettings& out, Problems& problems)
                 else if (!found->second.answer.empty())
                     problems.push_back("type " + kind + ": " + *named + " is answered itself, that would never end");
             }
+        }
     }
     else
         problems.push_back("types is missing or not an object");
@@ -265,9 +273,11 @@ CommId Bus::add(BusWorld& world, CommRequest request, double now, double delay, 
     message.id = next_++;
     message.type = row->kind;
     message.priority = request.priority < 0 ? row->priority : request.priority;
-    const double wait = request.expires_in < 0 ? row->expires : request.expires_in;
+    if (request.answers == 0)
+        request.answers = answered(*row, request.what);
+    message.wait = request.expires_in < 0 ? row->expires : request.expires_in;
     message.not_before = now + delay;
-    message.expires = wait > 0 ? message.not_before + wait : 0;
+    message.expires = message.wait > 0 ? message.not_before + message.wait : 0;
     message.nod = nod;
     message.request = std::move(request);
     waiting_.push_back(std::move(message));
@@ -368,6 +378,46 @@ void Bus::lose(const Message& message, const char* reason)
     Event event = report("comm.lost", message);
     event.set("reason", std::string_view(reason));
     kernel_.publish(std::move(event));
+}
+
+CommId Bus::answered(const CommType& row, const Event& reply) const
+{
+    if (row.answers.empty() || reply.subject == kNoHandle)
+        return 0;
+    CommId found = 0;
+    for (const std::vector<Message>* const list : {&spoken_, &waiting_})
+        for (const Message& message : *list)
+        {
+            const Event& what = message.request.what;
+            if (what.source != reply.subject || !kind_matches(what.kind, row.answers))
+                continue;
+            // 1 message can stand for several orders: `id` is the first of them, `count` how many follow each other.
+            if (const double first = what.number("id"), his = reply.number("id");
+                first > 0 && his > 0 && (his < first || his >= first + what.number("count", 1)))
+                continue;
+            found = std::max(found, message.id);
+        }
+    return found;
+}
+
+bool Bus::on_its_way(CommId id) const
+{
+    const auto is = [id](const Message& message) { return message.id == id; };
+    return id != 0 && (std::any_of(spoken_.begin(), spoken_.end(), is) ||
+                       std::any_of(waiting_.begin(), waiting_.end(), is));
+}
+
+void Bus::heard(const Message& message, double now)
+{
+    for (Message& reply : waiting_)
+    {
+        if (reply.request.answers != message.id)
+            continue;
+        const NumberPair& gap = settings_.answer_gap;
+        reply.not_before = std::max(
+            reply.not_before, now + kernel_.stream("comms.answer", net_of(message)).range(gap.low, gap.high));
+        reply.expires = reply.wait > 0 ? reply.not_before + reply.wait : 0;
+    }
 }
 
 void Bus::begin(BusWorld& world, Message message, double now)
@@ -631,13 +681,18 @@ void Bus::update(BusWorld& world, double now)
         spoken_.erase(spoken_.begin() + static_cast<std::ptrdiff_t>(i));
     }
     for (const Message& message : arrived)
+    {
+        heard(message, now);
         arrive(world, message, now);
+    }
 
     for (std::size_t i = 0; i < waiting_.size();)
     {
         const Message& message = waiting_[i];
         const char* const reason = !world.alive(message.request.what.source)          ? "the speaker died"
-                                   : message.expires > 0 && now > message.expires ? "it waited too long"
+                                   : message.expires > 0 && now > message.expires &&
+                                           !on_its_way(message.request.answers)
+                                       ? "it waited too long"
                                                                                       : nullptr;
         if (!reason)
         {
@@ -655,7 +710,8 @@ void Bus::update(BusWorld& world, double now)
         for (std::size_t i = 0; i < waiting_.size(); ++i)
         {
             const Message& message = waiting_[i];
-            if (now < message.not_before)
+            // Nobody answers what is still being said.
+            if (now < message.not_before || on_its_way(message.request.answers))
                 continue;
             if (!message.nod)
             {

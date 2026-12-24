@@ -494,6 +494,21 @@ std::vector<Word> words(std::string_view s)
     });
     return out;
 }
+std::vector<Piece> pieces(std::string_view s)
+{
+    std::vector<Piece> out;
+    lex(s, [&](Token kind, std::size_t first, std::size_t last, std::size_t line) {
+        const bool quoted = s[first] == '"' || s[first] == '\'';
+        if (kind != Token::Text || quoted)
+            out.push_back({kind == Token::Word    ? Piece::Name
+                           : kind == Token::Text  ? Piece::String
+                           : digit(s[first])      ? Piece::Number
+                                                  : Piece::Mark,
+                           first, last, line});
+        return true;
+    });
+    return out;
+}
 std::optional<Word> word_at(std::string_view s, std::size_t offset)
 {
     for (const auto &w : words(s))

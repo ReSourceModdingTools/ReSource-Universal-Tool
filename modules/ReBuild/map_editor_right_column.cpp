@@ -3,7 +3,9 @@
 #include "engine/code_editor.hpp"
 #include "map_ai_senses.hpp"
 #include "map_mod_package_panel.hpp"
+#include "map_script_outliner.hpp"
 #include "formats/map_scripts.hpp"
+#include <fstream>
 #include <map>
 
 namespace rsr

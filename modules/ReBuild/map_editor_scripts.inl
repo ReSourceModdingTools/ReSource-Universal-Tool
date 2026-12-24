@@ -10,6 +10,8 @@ struct ScriptUi
     rsr::CodeEditor code;
     std::string new_name = "entity_script.gnut", filter;
     int kind = 0;
+    std::string game_name, game_text; // a game script shown to read, when open is -1
+    bool scroll = false;              // bring the text into view once
 };
 inline ScriptUi &ui_of(const State &s)
 {
@@ -42,6 +44,8 @@ inline void open_script(State &s, ScriptUi &u, int index)
     const auto &scripts = s.editor.document().scripts;
     u.open = index >= 0 && index < int(scripts.size()) ? index : -1;
     u.buffer = u.open >= 0 ? scripts[std::size_t(u.open)].text : std::string();
+    u.game_name.clear();
+    u.game_text.clear();
     u.code = {};
     u.code.reload = true;
     u.dirty = false;
@@ -58,26 +62,59 @@ inline int find_script(const State &s, const std::string &name)
 inline void editor_body(State &s, ScriptUi &u)
 {
     const auto &scripts = s.editor.document().scripts;
-    if (u.open < 0 || u.open >= int(scripts.size()))
+    const bool project = u.open >= 0 && u.open < int(scripts.size());
+    if (!project && u.game_name.empty())
         return;
-    ImGui::TextUnformatted(rsr::map::map_scripts::display_name(scripts[std::size_t(u.open)]).c_str());
+    if (std::exchange(u.scroll, false))
+        ImGui::SetScrollHereY(0);
+    ImGui::TextUnformatted(
+        (project ? rsr::map::map_scripts::display_name(scripts[std::size_t(u.open)]) : u.game_name).c_str());
     ImGui::SameLine();
-    ImGui::TextDisabled("%s", scripts[std::size_t(u.open)].realm.c_str());
+    ImGui::TextDisabled("%s", project ? scripts[std::size_t(u.open)].realm.c_str() : "Game script, read only");
     if (ImGui::BeginChild("script-text", ImVec2(-1, ImGui::GetFontSize() * 24), ImGuiChildFlags_Borders))
     {
         rsr::ui::push_font_mono();
-        u.dirty |= rsr::code_editor(u.code, ImGui::GetFont(), u.buffer, true);
+        u.dirty |= rsr::code_editor(u.code, ImGui::GetFont(), project ? u.buffer : u.game_text, project);
         u.code.reload = false;
         ImGui::PopFont();
     }
     ImGui::EndChild();
-    ImGui::BeginDisabled(!u.dirty);
-    if (ImGui::Button("Save script"))
-        save_open(s, u);
-    ImGui::EndDisabled();
-    ImGui::SameLine();
+    if (project)
+    {
+        ImGui::BeginDisabled(!u.dirty);
+        if (ImGui::Button("Save script"))
+            save_open(s, u);
+        ImGui::EndDisabled();
+        ImGui::SameLine();
+    }
     if (ImGui::Button("Close"))
         open_script(s, u, -1);
+}
+void open_script_at(State &s, int document, const std::filesystem::path &file, const std::string &name,
+                    std::size_t offset, std::size_t length)
+{
+    auto &u = ui_of(s);
+    if (document < 0 || u.open != document)
+        open_script(s, u, document);
+    if (document < 0)
+    {
+        std::ifstream in(file, std::ios::binary);
+        u.game_text.assign(std::istreambuf_iterator<char>(in), {});
+        if (!in && u.game_text.empty())
+        {
+            s.status = "Could not read " + name;
+            return;
+        }
+        u.game_name = name;
+    }
+    // The text shows under the map's own scripts, where nothing is selected.
+    s.editor.clear_selection();
+    selection_changed(s);
+    const auto size = (document < 0 ? u.game_text : u.buffer).size();
+    u.code.goto_offset = std::min(offset, size);
+    u.code.goto_length = std::min(length, size - u.code.goto_offset);
+    u.code.focus = true;
+    u.scroll = true;
 }
 
 // Entity binding: attach a project script, or take a shipped binding the game scripts register.

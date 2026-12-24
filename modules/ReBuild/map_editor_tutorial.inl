@@ -269,6 +269,7 @@ void start_view(State &s)
 }
 void show_outliner(State &s)
 {
+    script_outliner::close();
     layout_rt.layers = false;
     focus_panel(s, MapPanel::Outliner);
 }

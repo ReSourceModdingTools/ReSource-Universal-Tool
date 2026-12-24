@@ -1,4 +1,5 @@
 #include "map_editor_internal.hpp"
+#include "map_script_outliner.hpp"
 #include "map_reference_map.hpp"
 #include "modules/ReBuild/map_bsp_lump_read.hpp"
 #include "foundation/ui_tutorial.hpp"

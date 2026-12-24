@@ -18,8 +18,9 @@ void scene_tree(State &s)
     const auto &m = ui::met();
     if (!rt.together)
     {
-        if (studio_button("outline", "Outliner", SI::None, SS::Tab, !rt.layers))
+        if (studio_button("outline", "Outliner", SI::None, SS::Tab, !rt.layers && !script_outliner::shown()))
         {
+            script_outliner::close();
             rt.layers = false;
             if (rt.filter == 4)
             {
@@ -28,10 +29,14 @@ void scene_tree(State &s)
             }
         }
         studio_next(studio_width("Layers"));
-        if (studio_button("layers", "Layers", SI::None, SS::Tab, rt.layers))
+        if (studio_button("layers", "Layers", SI::None, SS::Tab, rt.layers && !script_outliner::shown()))
+        {
+            script_outliner::close();
             rt.layers = true;
+        }
         RSR_TUT_CONTROL("rebuild.editor.outliner.page.layers");
     }
+    script_outliner::tabs(s, rt.together);
     const float tools = m.icon_button * 2 + m.space_xs;
     if (ImGui::GetItemRectMax().x + tools < ImGui::GetWindowPos().x + ImGui::GetWindowContentRegionMax().x)
         ImGui::SameLine(ImGui::GetWindowContentRegionMax().x - tools);
@@ -52,6 +57,8 @@ void scene_tree(State &s)
     }
     ImGui::SameLine(0, 0);
     studio_pin(MapPanel::Outliner, rt.card);
+    if (script_outliner::draw(s))
+        return;
     const auto &doc = s.editor.document();
     std::string hint =
         "Filter " + std::to_string(doc.entities.size()) + (doc.entities.size() == 1 ? " entity" : " entities");

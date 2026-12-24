@@ -185,6 +185,7 @@ namespace rsr
 void test_game_material_packages();
 void test_text_file_kinds();
 void test_script_api();
+void test_map_script_links();
 void test_convar_catalog();
 int run_material_census(const std::vector<std::string> &args);
 }
@@ -797,6 +798,7 @@ static int run_command(int argc, wchar_t **argv)
         {
             rsr::test_text_file_kinds();
             rsr::test_script_api();
+            rsr::test_map_script_links();
             rsr::test_convar_catalog();
             std::cout << "{\"passed\":true,\"suite\":\"text-tools\"}\n";
             return 0;

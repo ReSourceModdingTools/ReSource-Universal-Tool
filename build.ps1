@@ -28,6 +28,7 @@ $sourceFiles += @('engine/resource_pool.cpp','engine/alloc_trace.cpp')
 # ReBuild map editor, merged from the former resource_map_editor.exe build.
 $sourceFiles += @('modules/ReBuild/map_tf2_s3_lighting.cpp','tests/map_tf2_s3_lighting_tests.cpp')
 $sourceFiles += @('formats/rb_entity_schema_s3.cpp','formats/rb_entity_exe_s3.cpp')
+$sourceFiles += @('formats/map_script_links.cpp','modules/ReBuild/map_script_outliner.cpp','tests/map_script_links_tests.cpp')
 $sourceFiles += @('formats/color_lut.cpp')
 $sourceFiles += @('modules/ReBuild/map_editor_quick_presets.cpp')
 $sourceFiles += @('modules/ReAudition/rb_audio_zones_scripts.cpp','modules/ReAudition/rb_audio_zones_ui.cpp','modules/ReAudition/rb_audio_zones_mix.cpp','tests/rb_audio_zones_tests.cpp')

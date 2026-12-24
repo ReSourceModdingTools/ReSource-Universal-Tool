@@ -156,9 +156,8 @@ class ActuationModule final : public Module, public EngineHands
     }
     template <class Function> void hook(Host& host, const char* site, Function replacement, Function& original)
     {
-        void* before = nullptr;
-        if (host.subscribe(site, reinterpret_cast<void*>(replacement), &before))
-            original = reinterpret_cast<Function>(before);
+        // The host keeps the address of `original` until unload, so it is passed itself, never a copy.
+        host.subscribe(site, reinterpret_cast<void*>(replacement), reinterpret_cast<void**>(&original));
     }
 
     Handle handle_of(const void* entity) const

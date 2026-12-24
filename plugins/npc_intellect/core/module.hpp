@@ -49,7 +49,8 @@ class Host
     virtual std::unique_lock<std::recursive_mutex> guard() const = 0;
 
     // During Module::load only. The module's own detour on a site no other module detours and hooks.json lists
-    // for it. `original` receives the function to call past the detour. False, with the reason logged, when the
+    // for it. `original` receives the function to call past the detour; the detours are written to and removed
+    // through it after this call, so it must live until the module is unloaded. False, with the reason logged, when the
     // site is unknown, already taken or does not hold the expected bytes.
     virtual bool subscribe(const char* site, void* replacement, void** original) = 0;
     // The address of a site that is only called or compared. Null, with the reason logged, when it cannot be trusted.

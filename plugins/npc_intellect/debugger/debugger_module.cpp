@@ -667,6 +667,8 @@ class DebuggerModule final : public Module
         look.task = read<int>(npc, at_.task);
         look.health = read<int>(npc, at_.health);
         look.alive = read<unsigned char>(npc, at_.life_state) == at_.alive;
+        if (const char* const model = read<const char*>(npc, at_.model_name))
+            look.model = model;
         look.at = read<Vec3>(npc, at_.origin);
         const Vec3 angles = read<Vec3>(npc, at_.angles);
         look.pitch = angles.x;

@@ -85,6 +85,20 @@ void run()
     }
     {
         DebuggerCore core = recorder();
+        NpcLook seen = look("run");
+        seen.model = "mdl/a.rmdl";
+        core.sample(1, kSoldier, seen);
+        core.sample(1.05, kSoldier, seen);
+        seen.model = "mdl/b.rmdl";
+        core.sample(1.1, kSoldier, seen);
+        const std::vector<std::string>& rows = core.rows();
+        check(std::count_if(rows.begin(), rows.end(),
+                            [](const std::string& row) { return row.find("\"k\":\"npc\"") != std::string::npos; }) == 2 &&
+                  has(rows, "\"model\":\"mdl/b.rmdl\""),
+              "the model of an NPC is kept, and told again when it changes");
+    }
+    {
+        DebuggerCore core = recorder();
         core.clip(1, kSoldier, clip("run", 1, 1, true), "", "");
         core.clip(2, kSoldier, clip("a", 2, 3), "member", "");
         core.clip(2, kSoldier, clip("b", 3, 3), "", "");

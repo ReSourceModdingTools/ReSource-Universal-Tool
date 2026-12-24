@@ -78,6 +78,7 @@ struct LayerLook
 // What is read of an NPC every tick.
 struct NpcLook
 {
+    std::string model;
     std::string schedule, state;
     std::vector<std::string> conditions;
     int task = -1;

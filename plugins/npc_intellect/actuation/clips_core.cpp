@@ -656,4 +656,27 @@ bool read_captain_record(std::string_view text_in, CaptainRecord& out, Problems&
         out = std::move(read);
     return good;
 }
+
+void reference_for(const Placement& begins, const Vec3& body, double yaw, Vec3& at, Vec3& angles)
+{
+    constexpr double kDegrees = 57.29577951308232;
+    const double c = std::cos(yaw / kDegrees), s = std::sin(yaw / kDegrees);
+    const double turned[3][3] = {{c, -s, 0}, {s, c, 0}, {0, 0, 1}};
+    // The way back from where the body begins to the reference, then on from where it is to begin.
+    double turn[3][3] = {}, moved[3] = {body.x, body.y, body.z};
+    for (int i = 0; i < 3; ++i)
+        for (int j = 0; j < 3; ++j)
+        {
+            for (int k = 0; k < 3; ++k)
+                turn[i][j] += turned[i][k] * begins.row[j][k];
+            moved[i] -= turn[i][j] * begins.row[j][3];
+        }
+    at = {static_cast<float>(moved[0]), static_cast<float>(moved[1]), static_cast<float>(moved[2])};
+    const double level = std::hypot(turn[0][0], turn[1][0]);
+    const bool upright = level > 0.001; // else it points straight up or down and only 1 of 2 turns can be told
+    angles = {static_cast<float>(std::atan2(-turn[2][0], level) * kDegrees),
+              static_cast<float>((upright ? std::atan2(turn[1][0], turn[0][0]) : std::atan2(-turn[0][1], turn[1][1])) *
+                                 kDegrees),
+              static_cast<float>(upright ? std::atan2(turn[2][1], turn[2][2]) * kDegrees : 0)};
+}
 } // namespace npci

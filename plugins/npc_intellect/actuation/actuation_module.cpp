@@ -58,6 +58,7 @@ using TrajectoryFn = void (*)(void*, void*, const Vec3*, void*, Vec3*);
 using ModelHeaderFn = const void* (*)(void*);
 using ClipRecordFn = const void* (*)(const void*, int);
 using ClipLengthFn = float (*)(void*, const void*, int);
+using ClipStartFn = void (*)(void*, int, const Vec3*, Vec3*, Placement*);
 using ClipMovementFn = bool (*)(const void*, int, float, float, const float*, Vec3*, Vec3*);
 using AddLayerFn = int (*)(void*, int, bool, int);
 using OnLayerFn = void (*)(void*, int);
@@ -124,6 +125,7 @@ class ActuationModule final : public Module, public EngineHands
     bool pose(Handle npc, const ModelClip* clip, bool moving) override;
     bool play_clip(Handle npc, const ModelClip& clip, const double* yaw) override;
     bool place_clip(Handle npc, const ModelClip& clip, const Vec3& at, double yaw) override;
+    bool play_at(void* npc, int number, const Vec3& at, const Vec3& angles);
     bool stop_clip(Handle npc) override;
     bool clip_facts(Handle who, std::vector<ClipFacts>& out) const override;
     std::string current_clip(Handle who) const override;
@@ -142,6 +144,7 @@ class ActuationModule final : public Module, public EngineHands
     bool enemy_distance(Handle npc, double& out) const override;
     bool keep_running(Handle npc) override;
     double clip_seconds(Handle npc, std::string_view name) const override;
+    double clip_gives_way(Handle npc, std::string_view name) const override;
     bool script_job(const std::string& job, Handle npc, Handle subject, const Vec3* at, double on) override;
     void friends(Handle npc, std::vector<LaneBody>& out) const override;
     void players(std::vector<Handle>& out) const override;
@@ -334,6 +337,8 @@ class ActuationModule final : public Module, public EngineHands
     OnNpcFn anim_stop_ = nullptr, clear_idle_ = nullptr, clear_move_ = nullptr;
     NamedClipFn anim_play_ = nullptr, set_idle_ = nullptr, set_move_ = nullptr;
     PlacedClipFn placed_play_ = nullptr;
+    ClipStartFn clip_start_ = nullptr;
+    const Field* clip_fade_out_ = nullptr;
     InterruptibleFn interruptible_ = nullptr;
     ActivityIdFn activity_id_ = nullptr;
     TranslateFn translate_ = nullptr;
@@ -596,6 +601,9 @@ bool ActuationModule::load(Host& host)
     take(host, "anim_stop", anim_stop_);
     take(host, "anim_play", anim_play_);
     take(host, "scripted_play", placed_play_);
+    take(host, "clip_start", clip_start_);
+    if (!clip_start_)
+        plugin::warn("actuation: where a clip begins cannot be asked in this game build, so nobody is turned by one");
     take(host, "set_idle_anim", set_idle_);
     take(host, "clear_idle_anim", clear_idle_);
     take(host, "set_move_anim", set_move_);
@@ -771,6 +779,7 @@ void ActuationModule::read_layout(Host& host)
         return known && known->size == size ? known : nullptr;
     };
     sequence_now_ = field("entity.sequence", 4);
+    clip_fade_out_ = field("clip_record.fade_out", 4);
     layer_count_ = field("layer.count", 4);
     layer_active_ = field("layer.active", 1);
     layer_sequence_ = field("layer.sequence", 4);
@@ -1518,9 +1527,17 @@ bool ActuationModule::play_clip(Handle who, const ModelClip& clip, const double*
     void* const npc = npc_of(who);
     if (!npc)
         return false;
-    if (yaw)
-        return place_clip(who, clip, read<Vec3>(npc, at_.origin), *yaw);
     const int number = number_of(npc, clip.name);
+    if (yaw && clip_start_ && number >= 0)
+    {
+        // He begins where he stands, wherever the clip has its reference.
+        const Vec3 middle;
+        Vec3 ahead, at, angles;
+        Placement begins;
+        clip_start_(npc, number, &middle, &ahead, &begins);
+        reference_for(begins, read<Vec3>(npc, at_.origin), *yaw, at, angles);
+        return play_at(npc, number, at, angles);
+    }
     // The game reports a script error when it is asked while he cannot be interrupted, so that is asked first.
     if (number < 0 || !anim_play_ || !interruptible_ || !interruptible_(npc))
         return false;
@@ -1531,10 +1548,13 @@ bool ActuationModule::play_clip(Handle who, const ModelClip& clip, const double*
 bool ActuationModule::place_clip(Handle who, const ModelClip& clip, const Vec3& at, double yaw)
 {
     void* const npc = npc_of(who);
-    const int number = npc ? number_of(npc, clip.name) : -1;
+    return npc && play_at(npc, number_of(npc, clip.name), at, {0, static_cast<float>(yaw), 0});
+}
+
+bool ActuationModule::play_at(void* npc, int number, const Vec3& at, const Vec3& angles)
+{
     if (number < 0 || !placed_play_ || !interruptible_ || !interruptible_(npc))
         return false;
-    const Vec3 angles{0, static_cast<float>(yaw), 0};
     placed_play_(npc, names_of(npc)->names[static_cast<std::size_t>(number)].c_str(), &at, &angles,
                  static_cast<float>(core_->settings().clip_blend_s));
     return true;
@@ -2284,6 +2304,15 @@ double ActuationModule::clip_seconds(Handle who, std::string_view name) const
     if (number < 0)
         return 0;
     return sequence_seconds_(entity, names_of(entity)->names[static_cast<std::size_t>(number)].c_str());
+}
+
+double ActuationModule::clip_gives_way(Handle who, std::string_view name) const
+{
+    void* const entity = animated(who);
+    const int number = entity && layout_known_ && clip_fade_out_ ? number_of(entity, name) : -1;
+    const void* const header = number < 0 ? nullptr : model_header_(entity);
+    const void* const record = header ? clip_record_(header, number) : nullptr;
+    return record && !clip_record_loops(layout_, record) ? read<float>(record, clip_fade_out_->at) : 0;
 }
 
 bool ActuationModule::script_job(const std::string& job, Handle who, Handle subject, const Vec3* at, double on)

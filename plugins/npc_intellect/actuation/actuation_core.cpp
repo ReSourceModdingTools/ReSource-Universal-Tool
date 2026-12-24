@@ -501,7 +501,7 @@ bool ActuationCore::has_activity(Handle npc, std::string_view activity) const
 
 double ActuationCore::sequence_seconds(Handle npc, std::string_view sequence) const
 {
-    return hands_.clip_seconds(npc, sequence);
+    return until_next(npc, sequence, hands_.clip_seconds(npc, sequence));
 }
 
 bool ActuationCore::has_sequence(Handle npc, std::string_view sequence) const
@@ -1355,7 +1355,7 @@ bool ActuationCore::play(Handle npc, ClipUse use, double seconds)
     if (!hands_.play_clip(npc, *clip, nullptr))
         return refuse("the game does not let him play a clip now");
     ClipEnd end;
-    end.seconds = seconds > 0 ? seconds : clip->clip->seconds;
+    end.seconds = seconds > 0 ? seconds : until_next(npc, clip->name, clip->clip->seconds);
     // Relaxed clips end with the first suspicion, a lowered weapon does not.
     hold_clip(npc, *row, clip_use_name(use), end, use == ClipUse::lowered ? ClipRule::time : ClipRule::suspicion);
     tell("actuation.clip", npc, row->clip);
@@ -1453,6 +1453,7 @@ ActuationCore::Shown ActuationCore::show_gesture(Handle npc, std::string_view ac
         return no(Shown::not_now, "he is in danger");
     if (!hands_.play_clip(npc, clip, nullptr))
         return no(Shown::not_now, "the game does not let him play a clip now");
+    end.seconds = until_next(npc, clip.name, end.seconds);
     hold_clip(npc, *row, std::string(activity), end, ClipRule::danger);
     tell("actuation.gesture", npc, activity);
     return Shown::yes;

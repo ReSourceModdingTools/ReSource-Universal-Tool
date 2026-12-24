@@ -93,6 +93,14 @@ SoldierHands* ActuationCore::clip_row(Handle npc)
     return guest == guests_.end() ? nullptr : &guest->second;
 }
 
+// The game itself goes on to its next clip where the present one begins to fade. Past its end nothing is left of it to
+// fade from, and the next clip would jump in.
+double ActuationCore::until_next(Handle who, std::string_view sequence, double seconds) const
+{
+    const double fades = hands_.clip_gives_way(who, sequence);
+    return fades > 0 && fades < seconds ? seconds - fades : seconds;
+}
+
 bool ActuationCore::clip_end(Handle who, const ClipPart& part, ClipEnd& out, std::string& error) const
 {
     const ClipFacts* const facts = known_clip(who, part.sequence);
@@ -102,13 +110,15 @@ bool ActuationCore::clip_end(Handle who, const ClipPart& part, ClipEnd& out, std
         error = "his model has no clip " + part.sequence;
         return false;
     }
-    const double own = facts && facts->loop ? kEndless : length;
+    const double own = facts && facts->loop ? kEndless : until_next(who, part.sequence, length);
     out.seconds = part.until_s > 0 ? std::min(part.until_s, own) : own;
     out.cut = out.seconds < own;
+    // Whoever is down lies in it to its very end when no other clip follows.
+    const double reach = out.cut ? out.seconds : std::max(out.seconds, length);
     if (facts)
         for (const ClipEvent& event : facts->events)
             for (const std::string& deadly : settings_.deadly_events)
-                if ((event.name == deadly || event.options == deadly) && event.at <= out.seconds)
+                if ((event.name == deadly || event.options == deadly) && event.at <= reach)
                     out.deadly = std::min(out.deadly, event.at);
     return true;
 }
@@ -121,7 +131,7 @@ bool ActuationCore::survive(Handle npc, ClipEnd& end, std::string& error)
     end.kill_held = hands_.script_job(settings_.jobs.hold_kill, npc, kNoHandle, nullptr, 1);
     if (end.kill_held)
         return true;
-    end.seconds = end.deadly;
+    end.seconds = std::min(end.seconds, end.deadly);
     end.cut = end.at_deadly = true;
     // The first tick that sees the clip is already too late for an event before it.
     if (end.seconds > tick_)

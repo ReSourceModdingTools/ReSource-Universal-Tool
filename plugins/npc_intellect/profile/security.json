@@ -297,8 +297,8 @@
   }
  ],
 
- // Alarms and the intercom come from these. An alarm with no loudspeaker in reach sounds where it was raised, with the
- // first row. repeat: seconds until the sound is played again, 0 for one that goes on by itself.
+ // Alarms and the intercom come from these. An alarm with no loudspeaker in reach is told to the soldiers and
+ // makes no sound. repeat: seconds until the sound is played again, 0 for one that goes on by itself.
  // noise: units around it in which quieter noise is lost.
  "speakers": [
   {

@@ -335,6 +335,17 @@ struct CaptainRecord
     const CaptainValue* find(std::string_view name) const;
 };
 
+// Turned by the 3x3 part, then moved by the last column, as the game keeps a place.
+struct Placement
+{
+    float row[3][4] = {{1, 0, 0, 0}, {0, 1, 0, 0}, {0, 0, 1, 0}};
+};
+
+// The game puts a clip that is played at a place so that the reference attachment of the clip comes there, not the
+// body. `begins` is where the body begins when that place is the middle of the world. Gives the place to name so that
+// the body itself begins at `body`, turned to `yaw`.
+void reference_for(const Placement& begins, const Vec3& body, double yaw, Vec3& at, Vec3& angles);
+
 // Refuses a value without its source.
 bool read_captain_record(std::string_view text, CaptainRecord& out, Problems& problems);
 } // namespace npci

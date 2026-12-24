@@ -70,6 +70,11 @@ class EngineHands
     {
         return 0;
     }
+    // Seconds before its end from which a clip that does not repeat gives way to the next one, as its model says.
+    virtual double clip_gives_way(Handle, std::string_view) const
+    {
+        return 0;
+    }
     // A job of script-bridge.json for him. False when no loaded script does it or it answered no.
     virtual bool script_job(const std::string&, Handle, Handle, const Vec3*, double)
     {
@@ -575,6 +580,7 @@ class ActuationCore final : public Actuation, public ClipHands
     const std::vector<ClipFacts>* model_facts(Handle who) const;
     const ClipFacts* known_clip(Handle who, std::string_view sequence) const;
     SoldierHands* clip_row(Handle npc);
+    double until_next(Handle who, std::string_view sequence, double seconds) const;
     bool clip_end(Handle who, const ClipPart& part, ClipEnd& out, std::string& error) const;
     bool survive(Handle npc, ClipEnd& end, std::string& error);
     bool start_clip(const ClipPart& part, const Vec3* at, const double* yaw, bool hold_death, std::string& error);

@@ -63,6 +63,8 @@ entity function NpcIntellect_HealDrone( entity npc, string aiSettings, string an
     drone.RemoveFromAllRealms()
     drone.AddToOtherEntitysRealms( npc )
 
+    NpcIntellect_Tell( "script.drone_out", npc, drone, NpcIntellect_TextFact( "model", string( model ) ) +
+        NpcIntellect_NumberFact( "seconds", seconds ) )
     PlayDeed( npc, animation, npc.GetAngles() )
     thread HealDroneThread( npc, drone, height, side, seconds )
     thread HealAroundThread( npc, drone, radius, perSecond, most, startDelay )
@@ -83,6 +85,7 @@ void function HealDroneThread( entity npc, entity drone, float height, float sid
     npc.EndSignal( "OnDeath" )
     npc.EndSignal( "OnDestroy" )
 
+    float began = Time()
     array<entity> effects
     effects.append( DroneEffect( drone, $"P_LL_med_drone_jet_ctr_loop", "VENT_BOT" ) )
     effects.append( DroneEffect( drone, $"P_LL_med_drone_eye", "EYEGLOW" ) )
@@ -90,8 +93,15 @@ void function HealDroneThread( entity npc, entity drone, float height, float sid
     EmitSoundOnEntity( drone, "Lifeline_Drone_Mvmt_Hover" )
 
     OnThreadEnd(
-        function() : ( drone, effects )
+        function() : ( npc, drone, effects, began, seconds )
         {
+            string why = "his medic is gone"
+            if ( !IsValid( drone ) )
+                why = "something else removed it"
+            else if ( Time() - began >= seconds )
+                why = "its time is over"
+            NpcIntellect_Tell( "script.drone_over", IsValid( npc ) ? npc : null, IsValid( drone ) ? drone : null,
+                NpcIntellect_TextFact( "why", why ) + NpcIntellect_NumberFact( "lasted", Time() - began ) )
             foreach ( effect in effects )
             {
                 if ( IsValid( effect ) )
@@ -105,7 +115,7 @@ void function HealDroneThread( entity npc, entity drone, float height, float sid
         }
     )
 
-    float endTime = Time() + seconds
+    float endTime = began + seconds
     while ( Time() < endTime )
     {
         float yaw = npc.EyeAngles().y % 360

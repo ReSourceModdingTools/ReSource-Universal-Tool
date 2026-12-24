@@ -61,7 +61,6 @@ struct Siren
     vector at
     float radius
     array<entity> speakers
-    entity mover // for an alarm without a loudspeaker
 }
 
 struct
@@ -1170,8 +1169,6 @@ bool function NpcIntellect_Siren( int id, int on, vector at, float radius, strin
                 if ( IsValid( ent ) )
                     ent.Signal( "NpcIntellect_SirenOver" )
             }
-            if ( IsValid( over.mover ) )
-                over.mover.Destroy()
         }
         Say( why == "hacked" ? "hacked" : "over", at )
         return true
@@ -1188,17 +1185,6 @@ bool function NpcIntellect_Siren( int id, int on, vector at, float radius, strin
         {
             siren.speakers.append( prop.ent )
             thread SirenThread( prop.ent, prop.row )
-        }
-    }
-    if ( siren.speakers.len() == 0 )
-    {
-        foreach ( Row row in file.rows )
-        {
-            if ( row.kind != "speakers" )
-                continue
-            siren.mover = CreateScriptMover( at )
-            thread SirenThread( siren.mover, row )
-            break
         }
     }
     Say( "raised", at )

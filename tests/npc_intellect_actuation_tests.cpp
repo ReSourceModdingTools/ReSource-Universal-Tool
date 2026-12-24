@@ -175,6 +175,14 @@ struct FakeHands final : EngineHands
     std::map<Handle, std::string> placed;
     std::map<Handle, int> stops;
     std::vector<std::string> on_top;
+    double fades = 0; // of every clip that does not repeat
+    double clip_gives_way(Handle, std::string_view name) const override
+    {
+        for (const ClipFacts& clip : model_clips)
+            if (clip.name == name)
+                return clip.loop ? 0 : fades;
+        return 0;
+    }
     double clip_seconds(Handle, std::string_view name) const override
     {
         for (const ClipFacts& clip : model_clips)
@@ -1875,6 +1883,64 @@ struct BodyScene : Scene
     }
 };
 
+// What the game makes of a place that is named for a clip.
+Placement begun(const Placement& begins, const Vec3& at, const Vec3& angles)
+{
+    const double r = 57.29577951308232;
+    const double cp = std::cos(angles.x / r), sp = std::sin(angles.x / r), cy = std::cos(angles.y / r),
+                 sy = std::sin(angles.y / r), cr = std::cos(angles.z / r), sr = std::sin(angles.z / r);
+    const double turn[3][4] = {{cp * cy, sp * sr * cy - cr * sy, sp * cr * cy + sr * sy, at.x},
+                               {cp * sy, sp * sr * sy + cr * cy, sp * cr * sy - sr * cy, at.y},
+                               {-sp, sr * cp, cr * cp, at.z}};
+    Placement out;
+    for (int i = 0; i < 3; ++i)
+        for (int j = 0; j < 4; ++j)
+        {
+            double sum = j == 3 ? turn[i][3] : 0;
+            for (int k = 0; k < 3; ++k)
+                sum += turn[i][k] * begins.row[k][j];
+            out.row[i][j] = static_cast<float>(sum);
+        }
+    return out;
+}
+
+void clip_start_tests()
+{
+    // The body begins 29 units ahead and 59 to the right of the reference, tilted and turned against it.
+    const Placement tilted = begun({}, {29.17f, -58.7f, 3}, {12, 35, -8});
+    for (const Placement& begins : {Placement{}, begun({}, {29.17f, -58.7f, 0}, {0, 0, 0}), tilted})
+        for (const double yaw : {0.0, -65.07, 94.8, 180.0})
+        {
+            const Vec3 body{-9753.9f, -1593, 53200};
+            Vec3 at, angles;
+            reference_for(begins, body, yaw, at, angles);
+            const Placement got = begun(begins, at, angles);
+            const double c = std::cos(yaw / 57.29577951308232), s = std::sin(yaw / 57.29577951308232);
+            check(std::abs(got.row[0][3] - body.x) < 0.05 && std::abs(got.row[1][3] - body.y) < 0.05 &&
+                      std::abs(got.row[2][3] - body.z) < 0.05,
+                  "a clip begins where he stands, wherever its reference is");
+            check(std::abs(got.row[0][0] - c) < 0.001 && std::abs(got.row[1][0] - s) < 0.001 &&
+                      std::abs(got.row[2][2] - 1) < 0.001,
+                  "upright and turned as asked");
+        }
+}
+
+void clip_fade_tests()
+{
+    BodyScene scene;
+    scene.hands.fades = 0.2;
+    check(std::abs(scene.core.sequence_seconds(kSoldier, "act") - 0.8) < 0.001,
+          "a clip lasts until it gives way to the next");
+    check(scene.core.play_sequence(kSoldier, "act", nullptr), "the clip starts");
+    scene.run(0.6);
+    check(scene.hands.clip_plays, "it plays");
+    scene.run(0.3);
+    check(!scene.hands.clip_plays, "it ends while the next one can still fade in from it");
+    scene.hands.fades = 5;
+    check(std::abs(scene.core.sequence_seconds(kSoldier, "act") - 1) < 0.001,
+          "a clip shorter than its fade plays to its end");
+}
+
 void whole_clip_tests()
 {
     {
@@ -2260,6 +2326,8 @@ const npci_tests::Suite suite("actuation", [] {
     command_tests();
     gesture_tests();
     captain_tests();
+    clip_start_tests();
+    clip_fade_tests();
     whole_clip_tests();
     act_tests();
     wound_tests();

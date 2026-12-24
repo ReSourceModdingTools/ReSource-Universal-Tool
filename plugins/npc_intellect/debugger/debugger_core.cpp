@@ -523,10 +523,11 @@ void DebuggerCore::sample(double now, Handle npc, const NpcLook& look)
     if (!look.shown)
         row.shown_clip.clear();
 
-    if (row.looked < 0)
+    // Ports of the same soldier differ, and a number is given to the next NPC when its owner is gone.
+    if (row.looked < 0 || row.look.model != look.model)
     {
         Row line(now, "npc");
-        write(line.who(who(npc)).set("handle", static_cast<double>(npc)).set("at", look.at));
+        write(line.who(who(npc)).set("handle", static_cast<double>(npc)).set("model", look.model).set("at", look.at));
     }
     const NpcLook& old = row.look;
     if (row.looked < 0 || old.state != look.state || old.schedule != look.schedule || old.task != look.task ||

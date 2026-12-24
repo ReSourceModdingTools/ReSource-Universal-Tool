@@ -109,6 +109,7 @@ class ActuationModule final : public Module, public EngineHands
     bool signals(Handle npc) const override;
     std::uint64_t squad(Handle npc) const override;
     bool corner(Handle npc, CornerTurn::Input& out) const override;
+    Handle carrier(Handle weapon) const override;
     bool aim_throw(Handle npc, const Vec3* at, Handle weapon, std::string& error) override;
     float throw_stamp(Handle npc) const override;
     void end_throw(Handle who);
@@ -153,7 +154,7 @@ class ActuationModule final : public Module, public EngineHands
                       far_distance = 0, w_engage_min = 0, w_engage_max = 0,
                       plain_damage_near = 0, plain_damage_far = 0, plain_near_distance = 0,
                       plain_far_distance = 0, spread_low = 0, spread_high = 0, projectile_speed = 0,
-                      gravity_scale = 0, compensates_gravity = 0, suppresses = 0;
+                      gravity_scale = 0, compensates_gravity = 0, suppresses = 0, weapon_owner = 0;
         std::uint32_t asset_base = 0, plain_min = 0, plain_max = 0, low_min = 0, low_max = 0, high_min = 0,
                       high_max = 0;
         std::uint32_t list_items = 0, list_count = 0, max_clients = 0, allow_signals = 0, slot_entity = 0;
@@ -379,6 +380,7 @@ bool ActuationModule::read_offsets(const Build& build)
              {"weapon.gravity_scale", 4, &o.gravity_scale},
              {"weapon.compensates_gravity", 1, &o.compensates_gravity},
              {"weapon.suppresses", 1, &o.suppresses},
+             {"weapon.owner", 4, &o.weapon_owner},
              {"weapon_asset.base", 0, &o.asset_base},
              {"weapon_settings.plain_min", 4, &o.plain_min},
              {"weapon_settings.plain_max", 4, &o.plain_max},
@@ -677,11 +679,12 @@ void ActuationModule::removed(void* npc)
 void ActuationModule::tick(Host& host, double now)
 {
     core_->tick(now);
-    // The game holds the grenade weapon by address, so a weapon that is gone must not stay in his hand.
+    // The game holds the grenade weapon by address, so a weapon that is gone or was picked up must not stay in his hand.
     for (auto at = throws_.begin(); at != throws_.end();)
     {
         const auto here = at++;
-        if (here->second.weapon != kNoHandle && !host.entity(here->second.weapon))
+        const Handle weapon = here->second.weapon;
+        if (weapon != kNoHandle && (!host.entity(weapon) || carrier(weapon) != kNoHandle))
             end_throw(here->first);
     }
 }
@@ -1280,6 +1283,13 @@ void ActuationModule::end_throw(Handle who)
     void* const npc = done.weapon == kNoHandle ? nullptr : npc_of(who);
     if (npc)
         write(npc, at_.grenade_weapon, done.own == kNoHandle ? nullptr : host_->entity(done.own));
+}
+
+Handle ActuationModule::carrier(Handle weapon) const
+{
+    const void* const it = host_->entity(weapon);
+    const Handle who = it ? read<Handle>(it, at_.weapon_owner) : kNoHandle;
+    return who != kNoHandle && host_->entity(who) ? who : kNoHandle;
 }
 
 bool ActuationModule::aim_throw(Handle who, const Vec3* at, Handle weapon, std::string& error)

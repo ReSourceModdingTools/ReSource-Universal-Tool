@@ -6,7 +6,7 @@
   "vms.changes": "now, or next_tick for a VM that does not run on the server's thread.",
   "tasks": "Jobs the plugin gives to functions the game's scripts already have, the best first. The first function the loaded scripts have is used. List only functions that do not wait. from is source, subject, squad, position or the name of a number or text of the event; a vector X reads the numbers X_x, X_y, X_z.",
   "tasks.backup": "The script mod ResourceNpcIntellect, which comes with the plugin, has these 2 functions. They answer at once with the seconds until help lands, 0 when nobody comes. After who, team and place come the numbers of the drop: for machines first their AI settings, then how many come, the nearest and farthest landing from the place in units (keep the farthest below backup.arrive_radius of team.json, or they count as late), how many landing spots are tried, and the seconds the pod stays. Without the mod only a free squad can help.",
-  "tasks.deploy": "The same script mod. deploy.drone answers with the drone a soldier sent out, or null. After who come its AI settings, how far ahead of him the height above is measured, the height from which the open animations are used and the one below which he cannot do it, the animations of soldier and drone for open and for low places, the seconds until the drone is solid, and the least and most seconds it outlives him. deploy.tick answers with the weapon entity he throws; after who come the weapon and the offhand slot it is kept in. How often: deploys in npc-tactics.json."
+  "tasks.deploy": "The same script mod. deploy.drone answers with the drone a soldier sent out, or null. After who come its AI settings, how far ahead of him the height above is measured, the height from which the open animations are used and the one below which he cannot do it, the animations of soldier and drone for open and for low places, the seconds until the drone is solid, and the least and most seconds it outlives him. deploy.tick answers with the loose weapon entity he throws, which nobody may carry; after who comes the weapon. How often: deploys in npc-tactics.json."
  },
  "enabled": true,
  "keep_failing_callbacks": false,
@@ -105,11 +105,10 @@
   "deploy.tick": [
    {
     "function": "NpcIntellect_TickWeapon",
-    "signature": "entity functionref( entity, string, int )",
+    "signature": "entity functionref( entity, string )",
     "args": [
      { "type": "entity", "from": "source" },
-     { "type": "string", "value": "mp_weapon_frag_drone" },
-     { "type": "int", "value": 0 }
+     { "type": "string", "value": "mp_weapon_frag_drone" }
     ]
    }
   ],

@@ -1335,6 +1335,9 @@ bool ActuationCore::throw_grenade(Handle npc, const Vec3* at, Handle weapon)
         return refuse("he is gone or dead");
     if (std::string reason = taken_by(npc, *row, facts); !reason.empty())
         return refuse(std::move(reason));
+    // The game takes the owner off a grenade weapon after the throw, and crashes on a carried weapon without one.
+    if (weapon != kNoHandle && hands_.carrier(weapon) != kNoHandle)
+        return refuse("somebody carries that weapon, a throw needs a loose one");
     spatial::Throw arc;
     // The plan knows the flight of his own grenade only. For another weapon the game itself looks for the arc.
     if (at && weapon == kNoHandle && hands_.throw_plan(npc, *at, arc) && !arc.found)

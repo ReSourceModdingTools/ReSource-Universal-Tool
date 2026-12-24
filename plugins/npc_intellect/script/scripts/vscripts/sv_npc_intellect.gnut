@@ -11,6 +11,11 @@ global function NpcIntellect_FindSequence
 // The fall every care package of the game uses.
 const string NPC_INTELLECT_POD_FALL = "droppod_loot_drop"
 
+struct
+{
+    table< string, entity > looseWeapons
+} file
+
 // More of the caller's own kind. Both functions return the seconds until they land, or 0 when nobody comes.
 float function NpcIntellect_BringReinforcements( entity caller, int team, vector place, int count, float nearest, float farthest, int tries, float podSeconds )
 {
@@ -196,21 +201,24 @@ void function DroneOutlivesThread( entity npc, entity drone, float least, float 
 }
 
 // The weapon that brings a tick where it lands. The plugin lets him throw it as he throws a grenade. Null when this
-// level did not load it or he carries something else there.
-entity function NpcIntellect_TickWeapon( entity npc, string weaponName, int slot )
+// level did not load it. The game takes the owner off a grenade weapon after every throw, so it must not be in anybody's
+// slot: as the game does for its own grenades, 1 hidden weapon that nobody carries serves all soldiers.
+entity function NpcIntellect_TickWeapon( entity npc, string weaponName )
 {
     if ( !IsAlive( npc ) || !npc.IsInterruptable() || !WeaponIsPrecached( weaponName ) )
         return null
 
-    entity weapon = npc.GetOffhandWeapon( slot )
-    if ( !IsValid( weapon ) )
-    {
-        npc.GiveOffhandWeapon( weaponName, slot )
-        weapon = npc.GetOffhandWeapon( slot )
-    }
+    if ( weaponName in file.looseWeapons && IsValid( file.looseWeapons[ weaponName ] ) )
+        return file.looseWeapons[ weaponName ]
 
-    if ( !IsValid( weapon ) || weapon.GetWeaponClassName() != weaponName )
+    entity weapon = CreateWeaponEntityByNameConstrained( weaponName, <0, 0, 0>, <0, 0, 0> )
+    if ( !IsValid( weapon ) )
         return null
+
+    weapon.Hide()
+    weapon.NotSolid()
+    weapon.UnsetUsable()
+    file.looseWeapons[ weaponName ] <- weapon
     return weapon
 }
 

@@ -253,6 +253,12 @@ struct FakeHands final : EngineHands
         out = corner_input;
         return on_route;
     }
+    Handle carrier(Handle weapon) const override
+    {
+        const auto held = carried.find(weapon);
+        return held == carried.end() ? kNoHandle : held->second;
+    }
+    std::map<Handle, Handle> carried; // weapon, who has it
     bool aim_throw(Handle, const Vec3*, Handle weapon, std::string& error) override
     {
         thrown_weapon = weapon;
@@ -1474,6 +1480,21 @@ void perception_tests()
         body.alive = false;
         scene.tick();
         check(scene.heard("actuation.throw_failed"), "a dead man throws nothing");
+    }
+    {
+        // The game takes the owner off a thrown weapon, so a carried one is never lent, whoever carries it.
+        Scene scene;
+        const Vec3 at{600, 0, 0};
+        for (const Handle who : {Handle(kSoldier), Handle(kSoldier + 1)})
+        {
+            scene.hands.carried[77] = who;
+            check(!scene.core.throw_grenade(kSoldier, &at, 77) && scene.hands.throws == 0 &&
+                      scene.core.why().find("carries") != std::string::npos &&
+                      scene.core.soldier(kSoldier)->schedule.empty(),
+                  "a carried weapon is not thrown");
+        }
+        scene.hands.carried.clear();
+        check(scene.core.throw_grenade(kSoldier, &at, 77) && scene.hands.thrown_weapon == 77, "a loose one is");
     }
     {
         Scene scene;

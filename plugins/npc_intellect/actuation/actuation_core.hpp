@@ -89,6 +89,8 @@ class EngineHands
     // Where he walks on his patrol. Fills everything but now, relaxed and playing.
     virtual bool corner(Handle npc, CornerTurn::Input& out) const = 0;
 
+    // Who has the weapon in his hands or on his body, kNoHandle when nobody has.
+    virtual Handle carrier(Handle weapon) const = 0;
     // `weapon`: thrown this once instead of his own grenade, kNoHandle for his own.
     virtual bool aim_throw(Handle npc, const Vec3* at, Handle weapon, std::string& error) = 0;
     // A value the game changes only when a grenade has left his hand.

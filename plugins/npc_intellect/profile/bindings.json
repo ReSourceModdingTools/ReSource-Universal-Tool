@@ -1028,6 +1028,10 @@
       "0x221d",
       1
      ],
+     "owner": [
+      "0x11f0",
+      4
+     ],
      "data": [
       "0x15a8",
       8
@@ -2371,6 +2375,11 @@
     "weapon.suppresses": {
      "type": "bool",
      "read_only": "the game writes it again from the weapon file and its mods whenever the mods change; change it with a weapon mod",
+     "of": "npc.active_weapon"
+    },
+    "weapon.owner": {
+     "type": "int",
+     "read_only": "the game sets it when somebody takes or drops the weapon; give weapons by script",
      "of": "npc.active_weapon"
     },
     "squad.member_count": {

@@ -442,7 +442,7 @@ game as the source, the values are chosen and not tuned in the game.
 | `comms.json` | `/scene`, `/facts`, `/opponent_facts` | which newcomers a squad notices, and what is true of everybody |
 | `comms.json` | `/world/roof`, `/world/people` | what counts as a building and as a person |
 | `script-bridge.json` | `/tasks/backup.reinforcements`, `/tasks/backup.mechanized` | how help is dropped |
-| `script-bridge.json` | `/tasks/deploy.drone`, `/tasks/deploy.tick` | animations of a drone, weapon and slot of a tick |
+| `script-bridge.json` | `/tasks/deploy.drone`, `/tasks/deploy.tick` | animations of a drone, weapon of a tick |
 | `npc-tactics.json` | `/glue/deploys` | the machines soldiers send out: `task`, `rate`, `thrown`, `live`, `near`, `far`, |
 | | | `again_s` |
 | `npc-tactics.json` | `drone_rate`, `tick_rate`, `first_deploy_delay_s` of an aggression | how many in a minute and how soon |

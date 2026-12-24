@@ -48,8 +48,8 @@ own name, before any script runs:
 ```squirrel
 if ( "NpcIntellect_Call" in getroottable() )
 {
-    local entry = getroottable()[ "NpcIntellect_Call" ]
-    local id = entry.acall( [ getroottable(), "squad.by_name", { name = "alpha", team = TEAM_IMC } ] )
+    var entry = getroottable()[ "NpcIntellect_Call" ]
+    var id = entry.acall( [ getroottable(), "squad.by_name", { name = "alpha", team = TEAM_IMC } ] )
 }
 ```
 

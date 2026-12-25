@@ -7,6 +7,7 @@ global function ResourceTF2Battery_Init
 global function ResourceTF2Boost_CanGiveBattery
 global function ResourceTF2Boost_GiveBattery
 global function ResourceTF2Boost_DropBattery
+global function ResourceTF2Boost_ThrowBattery
 #endif
 
 struct
@@ -126,6 +127,7 @@ void function ResourceTF2Battery_PickUp( entity player, entity battery )
         ResourceTF2Ability_Battery_StopFX( battery )
 }
 
+// TF2 Rodeo_TakeBatteryAwayFromPilot: the battery comes off the back and falls where it was, also on death.
 entity function ResourceTF2Boost_DropBattery( entity player )
 {
     if ( !ResourceTF2Boost_HasBattery( player ) )
@@ -138,16 +140,49 @@ entity function ResourceTF2Boost_DropBattery( entity player )
         StatusEffect_Stop( battery, expect int( battery.s.resourceTF2CarriedStatus ) )
         battery.s.resourceTF2CarriedStatus = 0
     }
-    battery.ClearParent()
-    battery.AddToSpatialPartition()
-    battery.SetOrigin( player.GetOrigin() + <0, 0, 40> )
-    battery.SetAngles( <0, 0, 0> )
-    battery.SetVelocity( player.GetVelocity() + <0, 0, 100> )
     battery.s.resourceTF2TouchAfter = Time() + 0.3
     battery.Minimap_AlwaysShow( TEAM_IMC, null )
     battery.Minimap_AlwaysShow( TEAM_MILITIA, null )
     ResourceTF2Ability_Battery_StartFX( battery )
+    battery.ClearParent()
+    battery.AddToSpatialPartition()
+    battery.SetAngles( <0, 0, 0> )
+    battery.SetVelocity( <0, 0, 1> )
+    PutEntityInSafeSpot( battery, player, null, player.GetOrigin(), battery.GetOrigin() )
     return battery
+}
+
+// TF2 Rodeo_PilotThrowsBattery: thrown where the pilot looks, far enough that he does not touch it again.
+entity function ResourceTF2Boost_ThrowBattery( entity player )
+{
+    if ( !ResourceTF2Boost_HasBattery( player ) || player.ContextAction_IsActive() )
+        return null
+    vector view = player.GetViewVector()
+    vector ornull spot = ResourceTF2Battery_GetThrowSpot( player, player.GetPlayerNetEnt( "batteryOnBack" ), view )
+    if ( spot == null )
+    {
+        EmitSoundOnEntityOnlyToPlayer( player, player, "rtfo_coop_sentrygun_deploymentdeniedbeep" )
+        return null
+    }
+    entity battery = ResourceTF2Boost_DropBattery( player )
+    if ( !IsValid( battery ) )
+        return null
+    battery.SetAngles( <0, 0, 0> )
+    battery.SetOrigin( expect vector( spot ) )
+    vector velocity = player.GetVelocity()
+    if ( velocity.z == 0 )
+        velocity += <0, 0, 200>
+    battery.SetVelocity( velocity + view * 300 )
+    return battery
+}
+
+vector ornull function ResourceTF2Battery_GetThrowSpot( entity player, entity battery, vector view )
+{
+    vector eye = player.EyePosition()
+    TraceResults hull = TraceHull( eye, eye + view * 100, battery.GetBoundingMins(), battery.GetBoundingMaxs(), player, TRACE_MASK_SOLID | TRACE_MASK_SHOT, TRACE_COLLISION_GROUP_NONE )
+    if ( hull.startSolid || hull.hitEnt == player )
+        return null
+    return hull.endPos
 }
 
 void function ResourceTF2Battery_OnPlayerDeath( entity player, var damageInfo )

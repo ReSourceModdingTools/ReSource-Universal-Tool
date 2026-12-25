@@ -220,18 +220,20 @@ def localizations(tools, source, game, folder, aliases, work):
     for path in sorted((game / 'platform/resource/localization').rglob('*english*.txt')):
         known |= config_edits.translations(path.read_bytes()).keys()
     scripts = [decode(p.read_bytes()) for p in sorted(folder.rglob('*')) if p.suffix in ('.gnut', '.nut')]
-    written = []
+    route_of = 'resource/localization/resource_titanfall_hud_{}.txt'.format
+    written = False
     for route, path in sorted(rui_hud.source_folder(tools, source, 'resource/r1_', work).items()):
         language = PurePosixPath(route).stem.removeprefix('r1_')
         found = hud_scripts.used_texts(scripts, known, config_edits.translations(path.read_bytes()))
         if not found:
             continue
         tokens = {key: re.sub(r'%\$([^%]+)%', lambda m: f'%${aliases.get(m[1], m[1])}%', text) for key, text in sorted(found.items())}
-        name = f'resource/localization/resource_titanfall_hud_{language}.txt'
+        name = route_of(language)
         (folder / name).parent.mkdir(parents=True, exist_ok=True)
         (folder / name).write_bytes(universal_mod_files.localization_bytes(universal_mod_files.localization_text(tokens, language)))
-        written.append(name)
-    return written
+        written = True
+    # The game replaces %language% itself. With a line for each file it loads them all, and the last language wins.
+    return [route_of('%language%')] if written else []
 
 
 def write_overrides(job, routes, config_routes, weapons, widths, used):

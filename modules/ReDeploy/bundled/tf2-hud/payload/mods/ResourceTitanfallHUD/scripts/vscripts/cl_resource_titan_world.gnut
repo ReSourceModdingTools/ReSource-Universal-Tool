@@ -46,7 +46,8 @@ void function RunIcon( entity clientPlayer )
         else
         {
             RuiSetBool( rui, "isVisible", true )
-            RuiSetFloat3( rui, "pos", GetDemoPlace( clientPlayer, 150.0 ) )
+            // The widget hides the icon while the Titan is in view, so the test Titan is far to the right.
+            RuiSetFloat3( rui, "pos", GetDemoPlace( clientPlayer, DEMO_DISTANCE * 4.0 ) )
             tracked = null
         }
         WaitFrame()

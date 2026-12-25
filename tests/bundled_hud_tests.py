@@ -301,6 +301,7 @@ class HudTests(unittest.TestCase):
             for name in ('scripts/weapons/', 'scripts/vscripts/', 'scripts/players/')
         }
         folders['resource/r1_'] = folders['resource/r1_english.txt'] = {'resource/r1_english.txt': self.write('retail/resource/r1_english.txt', '"BOOST_EARNED_DELTA_COMPACT" "%$rui/hud/gun%+%s1"\n"BOOST_READY" "BOOST A"\n')}
+        folders['resource/r1_'] = {**folders['resource/r1_'], 'resource/r1_tchinese.txt': self.write('retail/resource/r1_tchinese.txt', '"BOOST_READY" "A"\n')}
         tables = {
             'earn_meter_mp': [
                 dict(itemRef='titan', buildingImage='rui/hud/gun', readyImage='rui/hud/gun', nameText='#TITAN'),
@@ -346,6 +347,10 @@ class HudTests(unittest.TestCase):
         before = {p: p.read_bytes() for p in self.game().rglob('*') if p.is_file()}
         mod = self.build()
         self.assertEqual({p: p.read_bytes() for p in (self.folder / 'game').rglob('*') if p.is_file()}, before)
+        # 1 line for all languages: with a line for each file the last language would win.
+        self.assertEqual((mod / 'mod.vdf').read_text().count('resource/localization/'), 1)
+        self.assertIn('"resource/localization/resource_titanfall_hud_%language%.txt" "1"', (mod / 'mod.vdf').read_text())
+        self.assertEqual(len(list((mod / 'resource/localization').iterdir())), 2)
         overrides = mod / 'overrides'
         names = {p.relative_to(overrides).as_posix() for p in overrides.rglob('*') if p.is_file()}
         self.assertEqual(names, {

@@ -25,7 +25,6 @@
   "sha256": "ad28ae50da538e1b482d457771e23e6733eea4060211da3a67de8b9a291850ef",
   "words": {
    "\"mp_weapon_yh803_bullet\"": "\"mp_weapon_resource_tf2_yh803_bullet\"",
-   "\"npc_turret_sentry\"": "\"npc_resource_tf2_turret_sentry\"",
    "npc_turret_sentry": "npc_resource_tf2_turret_sentry"
   },
   "edits": []
@@ -720,8 +719,10 @@
    "DeployableTurret_GetAISettingsForPlayer_AT": "ResourceTF2Ability_DeployableTurret_GetAISettingsForPlayer_AT",
    "DeployableTurret_SetAISettingsForPlayer_AP": "ResourceTF2Ability_DeployableTurret_SetAISettingsForPlayer_AP",
    "DeployableTurret_SetAISettingsForPlayer_AT": "ResourceTF2Ability_DeployableTurret_SetAISettingsForPlayer_AT",
+   "DispatchSpawn": "ResourceTF2Ability_DispatchSpawn",
    "DestroyOnDeathDelayed": "ResourceTF2Ability_DestroyOnDeathDelayed",
    "GetDeployableTurretPlacementInfo": "ResourceTF2Ability_GetDeployableTurretPlacementInfo",
+   "GetSignifierName": "GetNetworkedClassName",
    "InitTurretPoseDataForModel": "ResourceTF2Ability_InitTurretPoseDataForModel",
    "KillTurretAfterDelay": "ResourceTF2Ability_KillTurretAfterDelay",
    "OnBeginPlacingTurret": "ResourceTF2Ability_OnBeginPlacingTurret",
@@ -819,18 +820,8 @@
    ],
    [
     911,
-    4,
-    "ref )\n\t\tif ( !"
-   ],
-   [
-    917,
-    1,
-    "HasMod( \"burnmeter_ap_turret_weapon_inf\" ) && !weapon"
-   ],
-   [
-    919,
-    1,
-    "HasMod( \"burnmeter_at_turret_weapon_inf\" ) )"
+    9,
+    "ref )"
    ],
    [
     932,
@@ -919,6 +910,7 @@
   "sha256": "565319679492a958ff690d168739e33a707c1192222f9982ca098ca72b005fc3",
   "words": {
    "\"ActivateArcTrap\"": "\"ResourceTF2Boost_ActivateArcTrap\"",
+   "\"BoostRefunded\"": "\"ResourceTF2Boost_BoostRefunded\"",
    "\"DeployArcTrap\"": "\"ResourceTF2Boost_DeployArcTrap\"",
    "$\"P_arcTrap_light\"": "$\"resource/tf2/abilities/P_arcTrap_light\"",
    "$\"P_wpn_arcTrap\"": "$\"resource/tf2/abilities/P_wpn_arcTrap\"",
@@ -940,7 +932,8 @@
    "RODEO_BATTERY_MODEL": "$\"models/titans/medium/titan_medium_battery_static.mdl\"",
    "ThrowDeployable": "ResourceTF2Ability_ThrowDeployable",
    "TriggerSignal": "ResourceTF2Ability_TriggerSignal",
-   "TryUsingBurnCardWeapon": "ResourceTF2Boost_TryUseWeapon"
+   "TryUsingBurnCardWeapon": "ResourceTF2Boost_TryUseWeapon",
+   "Minimap_PingForPlayer": "ResourceTF2Boost_PingMinimapForPlayer"
   },
   "edits": [
    [
@@ -1011,11 +1004,6 @@
    [
     1430,
     13,
-    ""
-   ],
-   [
-    1753,
-    37,
     ""
    ]
   ]

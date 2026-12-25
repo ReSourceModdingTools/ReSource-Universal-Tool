@@ -5,6 +5,7 @@ untyped
 global function ResourceTF2Boost_Init
 global function ResourceTF2Boost_RegisterNetworkVars
 global function ResourceTF2Boost_GetReward
+global function ResourceTF2Boost_GetRefs
 global function ResourceTF2Boost_GetSkin
 global function ResourceTF2Boost_GetSelected
 global function ResourceTF2Boost_GetCount
@@ -19,9 +20,15 @@ global function ResourceTF2Boost_SetSelected
 global function ResourceTF2Boost_GrantReward
 global function ResourceTF2Boost_AddMeter
 global function ResourceTF2Boost_TrackTurret
+global function ResourceTF2Ability_DispatchSpawn
 global function ResourceTF2Boost_GetTurretCount
 global function ResourceTF2Boost_GetEntityReward
 global function ResourceTF2Boost_SetEntityReward
+global function ResourceTF2Boost_PingMinimapForPlayer
+#endif
+#if CLIENT
+global function ServerCallback_ResourceTF2Boost_RadarJammerUsed
+global function ServerCallback_ResourceTF2Boost_PingMinimap
 #endif
 
 global struct ResourceTF2BoostReward
@@ -50,7 +57,8 @@ struct ResourceTF2BoostSnapshot
 struct ResourceTF2BoostState
 {
     string selected = "burnmeter_amped_weapons"
-    array<string> inventory
+    array<string> inventory // the last one is the card in the slot
+    array<string> granted // cards that came while a card was in the hand; they go on the inventory after it
     array<ResourceTF2BoostSnapshot> history
     float progress = 0.0
     bool enabled = false
@@ -82,6 +90,8 @@ void function ResourceTF2Boost_RegisterNetworkVars()
     RegisterNetworkedVariable( "resourceTf2BoostTop", SNDC_PLAYER_EXCLUSIVE, SNVT_INT, -1 )
     RegisterNetworkedVariable( "resourceTf2BoostCount", SNDC_PLAYER_EXCLUSIVE, SNVT_INT, 0 )
     RegisterNetworkedVariable( "resourceTf2BoostProgress", SNDC_PLAYER_EXCLUSIVE, SNVT_FLOAT_RANGE, 0.0, 0.0, 1.0 )
+    ScriptRemote_RegisterClientFunction( "ServerCallback_ResourceTF2Boost_RadarJammerUsed", "entity" )
+    ScriptRemote_RegisterClientFunction( "ServerCallback_ResourceTF2Boost_PingMinimap", "vector", -MAX_WORLD_COORD, MAX_WORLD_COORD, 32, "float", 0.0, MAX_WORLD_COORD, 32, "float", 0.0, MAX_WORLD_COORD, 32, "vector", 0.0, 1.0, 16 )
 }
 
 void function ResourceTF2Boost_Init()
@@ -92,6 +102,7 @@ void function ResourceTF2Boost_Init()
     ResourceTF2Boost_LoadRewardData()
 #if SERVER
     RegisterSignal( "ResourceTF2Boost_History" )
+    RegisterSignal( "ResourceTF2Boost_BoostRefunded" ) // the boost store of Titanfall 2 registers it
     AddCallback_OnClientConnected( ResourceTF2Boost_Connected )
     AddCallback_OnClientDisconnected( ResourceTF2Boost_Disconnected )
     AddCallback_OnPlayerRespawned( ResourceTF2Boost_Respawned )
@@ -108,6 +119,14 @@ ResourceTF2BoostReward function ResourceTF2Boost_GetReward( string ref )
     return file.rewards[file.rewardIds[ref]]
 }
 
+array<string> function ResourceTF2Boost_GetRefs()
+{
+    array<string> refs
+    foreach ( ResourceTF2BoostReward reward in file.rewards )
+        refs.append( reward.ref )
+    return refs
+}
+
 string function ResourceTF2Boost_GetSelected( entity player )
 {
 #if SERVER
@@ -121,7 +140,7 @@ string function ResourceTF2Boost_GetSelected( entity player )
 int function ResourceTF2Boost_GetCount( entity player )
 {
 #if SERVER
-    return ResourceTF2Boost_State( player ).inventory.len()
+    return ResourceTF2Boost_State( player ).inventory.len() + ResourceTF2Boost_State( player ).granted.len()
 #else
     return player.GetPlayerNetInt( "resourceTf2BoostCount" )
 #endif
@@ -158,6 +177,15 @@ int function ResourceTF2Boost_GetSkin( entity weapon )
 
 bool function ResourceTF2Boost_CanUseWeapon( entity weapon, entity player )
 {
+    if ( ResourceTF2Boost_CanUse( weapon, player ) )
+        return true
+    if ( IsValid( weapon ) )
+        weapon.EmitWeaponSound( "CoOp_SentryGun_DeploymentDeniedBeep" )
+    return false
+}
+
+bool function ResourceTF2Boost_CanUse( entity weapon, entity player )
+{
     if ( !IsValid( player ) || !player.IsPlayer() || !IsAlive( player ) || !IsValid( weapon ) )
         return false
     if ( player.IsPhaseShifted() || player.ContextAction_IsInVehicle() )
@@ -179,15 +207,6 @@ bool function ResourceTF2Boost_CanUseWeapon( entity weapon, entity player )
     ResourceTF2BoostState state = ResourceTF2Boost_State( player )
     if ( state.popPending || state.lastConsume == Time() )
         return false
-    if ( ref == "burnmeter_radar_jammer" )
-    {
-        bool enemyRadarExists = false
-        foreach ( entity enemy in GetPlayerArray() )
-            if ( IsAlive( enemy ) && IsEnemyTeam( player.GetTeam(), enemy.GetTeam() ) )
-                enemyRadarExists = true
-        if ( !enemyRadarExists )
-            return false
-    }
     if ( ref == "burnmeter_phase_rewind" && state.history.len() < 2 )
         return false
     if ( (ref == "burnmeter_emergency_battery" || ref == "burnmeter_instant_battery") && !ResourceTF2Boost_CanGiveBattery( player ) )
@@ -232,6 +251,8 @@ void function ResourceTF2Boost_EndCriticalForWeapon( entity weapon )
     WaitEndFrame()
     ResourceTF2BoostState state = ResourceTF2Boost_State( player )
     state.criticalDepth = maxint( 0, state.criticalDepth - 1 )
+    if ( state.granted.len() > 0 && state.criticalDepth == 0 && !state.popPending && IsAlive( player ) )
+        ResourceTF2Boost_EquipTop( player )
 #endif
 }
 
@@ -290,7 +311,7 @@ void function ResourceTF2Boost_Sync( entity player )
     ResourceTF2BoostState state = ResourceTF2Boost_State( player )
     player.SetPlayerNetInt( "resourceTf2BoostSelected", ResourceTF2Boost_GetReward( state.selected ).id )
     player.SetPlayerNetInt( "resourceTf2BoostTop", state.inventory.len() > 0 ? ResourceTF2Boost_GetReward( state.inventory.top() ).id : -1 )
-    player.SetPlayerNetInt( "resourceTf2BoostCount", state.inventory.len() )
+    player.SetPlayerNetInt( "resourceTf2BoostCount", state.inventory.len() + state.granted.len() )
     player.SetPlayerNetFloat( "resourceTf2BoostProgress", state.progress )
 }
 
@@ -320,14 +341,16 @@ bool function ResourceTF2Boost_GrantReward( entity player, string ref )
     }
     int limit = ref == "burnmeter_ticks" ? 6 : (ref == "burnmeter_ap_turret_weapon" || ref == "burnmeter_at_turret_weapon" || ref == "burnmeter_holopilot_nova") ? 3 : 2147483647
     int count = 0
-    foreach ( string item in state.inventory )
+    array<string> cards = clone state.inventory
+    cards.extend( state.granted )
+    foreach ( string item in cards )
         if ( item == ref )
             count++
     int number = minint( ref == "burnmeter_ticks" ? 2 : 1, limit - count )
     if ( number <= 0 )
         return false
     for ( int i = 0; i < number; i++ )
-        state.inventory.append( ref )
+        state.granted.append( ref )
     if ( state.criticalDepth == 0 && !state.popPending && IsAlive( player ) )
         ResourceTF2Boost_EquipTop( player )
     ResourceTF2Boost_Sync( player )
@@ -339,6 +362,9 @@ void function ResourceTF2Boost_EquipTop( entity player )
     ResourceTF2BoostState state = ResourceTF2Boost_State( player )
     if ( !state.enabled )
         return
+    state.inventory.extend( state.granted )
+    state.granted.clear()
+    ResourceTF2Boost_Sync( player )
     player.TakeOffhandWeapon( 4 )
     state.generation++
     if ( state.inventory.len() == 0 )
@@ -455,6 +481,8 @@ bool function ResourceTF2Boost_ActivateCard( entity player, string ref )
             foreach ( entity enemy in GetPlayerArray() )
                 if ( IsAlive( enemy ) && IsEnemyTeam( player.GetTeam(), enemy.GetTeam() ) )
                     StatusEffect_AddTimed( enemy, eStatusEffect.minimap_jammed, 1.0, 6.0, 1.0 )
+            foreach ( entity other in GetPlayerArray() )
+                Remote_CallFunction_NonReplay( other, "ServerCallback_ResourceTF2Boost_RadarJammerUsed", player )
             return true
         case "burnmeter_phase_rewind":
             thread ResourceTF2Boost_Rewind( player )
@@ -470,6 +498,12 @@ bool function ResourceTF2Boost_ActivateCard( entity player, string ref )
             return ResourceTF2Boost_GiveBattery( player, true )
     }
     return false
+}
+
+void function ResourceTF2Boost_PingMinimapForPlayer( entity player, vector origin, float radius, float duration, vector color )
+{
+    if ( player.IsPlayer() )
+        Remote_CallFunction_NonReplay( player, "ServerCallback_ResourceTF2Boost_PingMinimap", origin, radius, duration, color )
 }
 
 void function ResourceTF2Boost_Maphack( entity player )
@@ -537,6 +571,19 @@ void function ResourceTF2Boost_Rewind( entity player )
         wait 0.1
     }
     player.SetVelocity( positions[0].velocity )
+}
+
+// The spawn script of Titanfall 2 gives an NPC the weapon of its spawn options, which hold the default weapon of its AI settings.
+// The one of Season 3 only fills the spawn options in, so an NPC without another source of weapons stays unarmed.
+void function ResourceTF2Ability_DispatchSpawn( entity npc )
+{
+    DispatchSpawn( npc )
+    if ( !IsValid( npc ) || npc.ai.mySpawnOptions_weapon == null )
+        return
+    TakeWeaponsForArray( npc, npc.GetMainWeapons() )
+    NPCDefaultWeapon weapon = expect NPCDefaultWeapon( npc.ai.mySpawnOptions_weapon )
+    npc.GiveWeapon( weapon.wep, WEAPON_INVENTORY_SLOT_ANY, weapon.mods )
+    npc.SetActiveWeaponByName( eActiveInventorySlot.mainHand, weapon.wep )
 }
 
 void function ResourceTF2Boost_TrackTurret( entity player, entity turret )
@@ -927,6 +974,8 @@ bool function ResourceTF2Boost_ApplyAmped( entity player, bool permanent )
         }
         int generation = weapon in file.ampedGeneration ? file.ampedGeneration[weapon] + 1 : 1
         file.ampedGeneration[weapon] <- generation
+        if ( weapon.GetWeaponPrimaryClipCountMax() > 0 )
+            weapon.SetWeaponPrimaryClipCount( weapon.GetWeaponPrimaryClipCountMax() )
         weapon.SetScriptFlags0( weapon.GetScriptFlags0() | WEAPONFLAG_AMPED )
         weapon.SetScriptTime0( permanent ? -1.0 : Time() + 30.0 )
         thread ResourceTF2Boost_EndAmped( player, weapon, generation, permanent )
@@ -955,5 +1004,25 @@ void function ResourceTF2Boost_EndAmped( entity player, entity weapon, int gener
         WaitForever()
     else
         wait 30.0
+}
+#endif
+
+#if CLIENT
+void function ServerCallback_ResourceTF2Boost_RadarJammerUsed( entity user )
+{
+    entity viewer = GetLocalViewPlayer()
+    if ( !IsValid( user ) || !IsValid( viewer ) )
+        return
+    if ( user == viewer )
+        SetTimedEventNotification( 3.0, "#BURNMETER_RADAR_JAMMER_USED_EVENT_NOTIFICATION" )
+    else if ( user.GetTeam() == viewer.GetTeam() )
+        SetTimedEventNotification( 3.0, StringReplace( Localize( "#BURNMETER_FRIENDLY_RADAR_JAMMER_USED_EVENT_NOTIFICATION" ), "%s1", user.GetPlayerName() ) )
+    else
+        SetTimedEventNotification( 3.0, "#BURNMETER_ENEMY_RADAR_JAMMER_USED_EVENT_NOTIFICATION" )
+}
+
+void function ServerCallback_ResourceTF2Boost_PingMinimap( vector origin, float radius, float duration, vector color )
+{
+    Minimap_RingPulseAtLocation( origin, radius, color, duration, duration )
 }
 #endif

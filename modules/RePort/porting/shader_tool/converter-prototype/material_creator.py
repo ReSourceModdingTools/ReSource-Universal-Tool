@@ -7,9 +7,12 @@ import re
 import shutil
 import struct
 import subprocess
+import sys
 import time
 from tempfile import TemporaryDirectory
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[5] / "foundation/scripts"))
+import rut_scratch  # noqa: E402
 import dds_header
 from convert_reflection import inspect
 from shader_contract import binding_chunks
@@ -173,20 +176,12 @@ def validate_project_inputs(name, material_name, material, buffer, shaderset, te
 
 
 def publish_project(staged, destination):
-    """Publish once; briefly retry transient Windows directory sharing failures."""
-    delays = (0.05, 0.1, 0.2, 0.4, 0.8)
-    for attempt in range(len(delays) + 1):
-        if destination.exists() or destination.is_symlink():
-            raise FileExistsError(f"Choose a new project folder: {destination}")
-        if not staged.is_dir() or staged.is_symlink():
-            raise FileNotFoundError(f"The staged material project is unavailable: {staged}")
-        try:
-            staged.rename(destination)
-            return
-        except OSError as error:
-            if os.name != 'nt' or getattr(error, 'winerror', None) not in {5, 32, 33} or attempt == len(delays):
-                raise
-            time.sleep(delays[attempt])
+    """Publish once, never over something that is there already."""
+    if destination.exists() or destination.is_symlink():
+        raise FileExistsError(f"Choose a new project folder: {destination}")
+    if not staged.is_dir() or staged.is_symlink():
+        raise FileNotFoundError(f"The staged material project is unavailable: {staged}")
+    rut_scratch.publish(staged, destination)
 
 
 def add_material(assets, material_name, material, buffer, shaderset, textures, *, dimensions=None):

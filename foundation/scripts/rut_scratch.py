@@ -11,6 +11,7 @@ import os
 import shutil
 import stat
 import tempfile
+import time
 from concurrent.futures import ThreadPoolExecutor
 from contextvars import copy_context
 from ctypes import wintypes
@@ -102,6 +103,20 @@ def remove(folder):
     A link to another folder is removed, never what is in that folder."""
     by_folder(_delete, _files(folder), str)
     shutil.rmtree(folder)
+
+
+def publish(staged, destination, patience=30):
+    """Give a finished file or folder its name. Windows refuses while a scanner or indexer still reads what was just written: wait for it."""
+    staged, destination, end, delay = Path(staged), Path(destination), time.monotonic() + patience, 0.05
+    while True:
+        try:
+            staged.rename(destination)
+            return
+        except OSError as error:
+            if getattr(error, 'winerror', None) not in {5, 32, 33} or destination.exists() or not staged.exists() or time.monotonic() >= end:
+                raise
+        time.sleep(delay)
+        delay = min(delay * 2, 0.5)
 
 
 def folder(prefix, parent=None):

@@ -16,6 +16,7 @@ import time
 from uuid import uuid4
 
 import audio_profiles
+import rut_scratch
 from miles_v40_pack import build_project, checked_name
 
 BINK_PROFILE = (Path(__file__).resolve().parents[3] / 'formats/profiles/formats/bink-audio.json')
@@ -266,7 +267,7 @@ def export_mod(ship, spec, base, out, *, stock_project=None, side_project=False)
             shutil.copytree(staging, publication, dirs_exist_ok=True)
             if out.exists():
                 out.rmdir()
-            publication.rename(out)
+            rut_scratch.publish(publication, out)
         finally:
             if publication.exists():
                 shutil.rmtree(publication)

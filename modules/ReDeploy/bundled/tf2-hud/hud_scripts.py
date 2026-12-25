@@ -21,6 +21,11 @@ COCKPIT_HELPERS = ['CreateCockpitRui', 'CreateCockpitPostFXRui', 'CreatePermanen
 CREATE_HELPERS = COCKPIT_HELPERS[:2] + [
     'CreateFullscreenRui', 'CreateFullscreenPostFXRui', 'CreateTransientFullscreenRui', 'CreateTransientCockpitRui',
 ] + COCKPIT_HELPERS[2:]
+# The cockpit of a Titan has screens of its own. {helper: the sort key it has without one}.
+TITAN_HELPERS = {
+    'CreateTitanCockpitRui': 0, 'CreateTitanCockpitLowerRui': -1, 'CreateTitanCockpitInstrument1Rui': -1, 'CreateFixedTitanCockpitRui': 0,
+}
+TITAN_SCREENS = ('topoTitanCockpitHud', 'topoTitanCockpitLowerHud', 'topoTitanCockpitInstrument1')
 SET_TYPES = {
     'Bool': 'bool', 'Int': 'int', 'Float': 'float', 'Float2': 'vector', 'Float3': 'vector', 'GameTime': 'float',
     'Image': 'asset', 'Asset': 'asset', 'String': 'string',
@@ -28,7 +33,7 @@ SET_TYPES = {
 TRACK_TYPES = ['Bool', 'Int', 'Float', 'Float2', 'Float3', 'String', 'GameTime', 'Image']
 # Every RUI call of a script that has a wrapper in the contracts script.
 CALLS = [
-    'RuiCreate', 'RuiDestroy', 'RuiSetVisible', 'RuiSetColorAlpha', *CREATE_HELPERS,
+    'RuiCreate', 'RuiDestroy', 'RuiDestroyIfAlive', 'RuiSetVisible', 'RuiSetColorAlpha', *CREATE_HELPERS, *TITAN_HELPERS,
     *('RuiSet' + x for x in SET_TYPES), *('RuiTrack' + x for x in TRACK_TYPES),
 ]
 quote = json.dumps
@@ -43,9 +48,9 @@ def replacements(widgets):
     return {**{pak(own): new for own, new in ALIASES.items() if new in widgets}, **{pak(name): name for name in widgets}}
 
 
-def contracts(widgets, arguments, sizes, restarted):
+def contracts(widgets, arguments, sizes, restarted, own):
     """widgets {Titanfall 2 name: [converted name, other names]}, arguments {name: {argument: type}}, sizes {name: (width, height)},
-    restarted: the routes of rui_lifetime.restarted_sources."""
+    restarted: the routes of rui_lifetime.restarted_sources, own: the routes of the widgets that this Season 3 has."""
     routes = {name: pak(names[0]) for name, names in widgets.items()}
     names = [PREFIX + x for x in ('MapWidget', 'RegisterWidget', 'AllowArgument', *CALLS, 'GetDisplayRui', 'ApplyRetailResolution')]
     lines = ['global function ' + name for name in names]
@@ -82,6 +87,7 @@ def contracts(widgets, arguments, sizes, restarted):
         lines += [f'        case ${quote(pak(name))}:', '            return ' + (' || '.join(conditions) or 'false')]
     lines += ['    }', '    return true', '}', '']
     lines += _resolutions(routes, sizes)
+    lines += _originals(sorted(replacements(widgets).keys() - own))
     lines += _wrappers(restarted)
     return '\n'.join(lines)
 
@@ -95,6 +101,14 @@ def _resolutions(routes, sizes):
         lines += [f'        case ${quote(route)}:' for route in sorted(assets)]
         lines += [f'            RuiSetResolution( rui, {width!r}, {height!r} )', '            return']
     return lines + ['    }', '}', '']
+
+
+def _originals(missing):
+    # Season 3 scripts still name widgets that the game no longer has. Those only have a display.
+    lines = ['bool function HasOriginal( asset source )', '{']
+    if missing:
+        lines += ['    switch ( source )', '    {', *(f'        case ${quote(source)}:' for source in missing), '            return false', '    }']
+    return [*lines, '    return true', '}', '']
 
 
 def _wrappers(restarted):
@@ -123,6 +137,22 @@ def _wrappers(restarted):
         '    if ( rui in file.mirrors )', '        return LiveDisplay( rui )',
         '    return rui', '}', '',
     ]
+    lines += [
+        'bool function IsTitanScreen( var topology )', '{',
+        '    return ' + ' || '.join(f'topology == clGlobal.{name}' for name in TITAN_SCREENS), '}', '',
+        # Season 3 draws nothing of its own for these, so there is no hidden widget to keep.
+        'var function ShowInTitan( var display, asset source )', '{',
+        '    asset route = ResourceTitanfallHUD_MapWidget( source )',
+        '    if ( route != source )',
+        '        ResourceTitanfallHUD_ApplyRetailResolution( display, route )',
+        '    ResourceTitanfallHUD_RegisterWidget( display, source )',
+        '    return display', '}', '',
+    ]
+    for helper, sort_key in TITAN_HELPERS.items():
+        lines += [
+            f'var function {PREFIX}{helper}( asset source, int sortKey = {sort_key} )', '{',
+            f'    return ShowInTitan( {helper}( ResourceTitanfallHUD_MapWidget( source ), sortKey ), source )', '}', '',
+        ]
     factories = [('RuiCreate', 'asset source, var topology, int group, int sortKey', 'source, topology, group, sortKey', 'route, topology, group, sortKey')]
     factories += [(helper, 'asset source, int sortKey = 0', 'source, sortKey', 'route, sortKey') for helper in CREATE_HELPERS]
     for helper, parameters, original_args, display_args in factories:
@@ -131,6 +161,8 @@ def _wrappers(restarted):
             '    asset route = ResourceTitanfallHUD_MapWidget( source )',
             '    var display',
         ]
+        if helper == 'RuiCreate':
+            lines += ['    if ( IsTitanScreen( topology ) )', '        return ShowInTitan( RuiCreate( ' + display_args + ' ), source )']
         if helper in COCKPIT_HELPERS:
             lines += [
                 '    if ( route != source )',
@@ -151,7 +183,7 @@ def _wrappers(restarted):
             '    if ( route != source )',
             '        ResourceTitanfallHUD_ApplyRetailResolution( display, route )',
             '    ResourceTitanfallHUD_RegisterWidget( display, source )',
-            '    if ( !legacyCompatible || route == source )', '        return display',
+            '    if ( !legacyCompatible || route == source || !HasOriginal( source ) )', '        return display',
             '    var nativeRui = ' + helper + '( ' + original_args + ' )',
             '    RuiSetVisible( nativeRui, false )',
             '    file.mirrors[nativeRui] <- display',
@@ -173,15 +205,18 @@ def _wrappers(restarted):
             '        file.restarts[nativeRui] <- restart', '    }',
             '    return nativeRui', '}', '',
         ]
+    for destroy in ('RuiDestroy', 'RuiDestroyIfAlive'):
+        lines += [
+            f'void function {PREFIX}{destroy}( var rui )', '{',
+            '    if ( rui in file.mirrors )', '    {',
+            '        var display = file.mirrors[rui]', '        delete file.mirrors[rui]',
+            '        if ( display in file.widgets )', '            delete file.widgets[display]',
+            '        if ( rui in file.restarts )', '            delete file.restarts[rui]',
+            '        RuiDestroyIfAlive( display )', '    }',
+            '    if ( rui in file.widgets )', '        delete file.widgets[rui]',
+            f'    {destroy}( rui )', '}', '',
+        ]
     lines += [
-        'void function ResourceTitanfallHUD_RuiDestroy( var rui )', '{',
-        '    if ( rui in file.mirrors )', '    {',
-        '        var display = file.mirrors[rui]', '        delete file.mirrors[rui]',
-        '        if ( display in file.widgets )', '            delete file.widgets[display]',
-        '        if ( rui in file.restarts )', '            delete file.restarts[rui]',
-        '        RuiDestroyIfAlive( display )', '    }',
-        '    if ( rui in file.widgets )', '        delete file.widgets[rui]',
-        '    RuiDestroy( rui )', '}', '',
         'void function ResourceTitanfallHUD_RuiSetVisible( var rui, bool visible )', '{',
         '    if ( rui in file.mirrors )', '    {',
         '        RuiSetVisible( rui, false )', '        rui = LiveDisplay( rui )', '    }',
@@ -267,6 +302,115 @@ def images(aliases, icons):
     return '\n'.join(lines)
 
 
+def earn_data(objects, rewards, texts, aliases, popup, size):
+    """The earn meter: rows of the 2 data tables, texts {name: text}, popup (route or None) with its size."""
+    named = {row['itemRef']: row for row in objects}
+
+    def fields(ref, name, building, ready, cost):
+        icons = [f'${quote(aliases.get(image, ""))}' for image in (building, ready)]
+        return f'{quote(ref)}, {quote(name)}, {", ".join(icons)}, {float(cost)!r}'
+
+    # A text can have an image in it: %$rui/image%.
+    texts = {name: re.sub(r'%\$([^%]+)%', lambda m: f'%${aliases.get(m[1], m[1])}%', text) for name, text in texts.items()}
+    titan = named['titan']
+    lines = [
+        *(f'global function ResourceTF2EarnData_{name}' for name in (
+            'GetTitan', 'GetReward', 'FindReward', 'GetText', 'GetPopup', 'GetPopupSize')),
+        '', 'global struct ResourceTF2EarnObject', '{', '    string ref', '    string name', '    asset buildingIcon', '    asset readyIcon',
+        '    float cost', '}', '',
+        'struct', '{', '    array<ResourceTF2EarnObject> rewards', '} file', '',
+        'ResourceTF2EarnObject function Object( string ref, string name, asset building, asset ready, float cost )', '{',
+        '    ResourceTF2EarnObject object', '    object.ref = ref', '    object.name = name', '    object.buildingIcon = building',
+        '    object.readyIcon = ready', '    object.cost = cost', '    return object', '}', '',
+        'ResourceTF2EarnObject function ResourceTF2EarnData_GetTitan()', '{',
+        f'    return Object( {fields("titan", titan["nameText"], titan["buildingImage"], titan["readyImage"], 1)} )', '}', '',
+        'array<ResourceTF2EarnObject> function Rewards()', '{', '    if ( file.rewards.len() > 0 )', '        return file.rewards',
+    ]
+    for row in rewards:
+        # A few boosts have no row in the earn table. Their own card has the picture.
+        shown = named.get(row['itemRef'], dict(buildingImage=row['image'], readyImage=row['image'], nameText=row['name']))
+        values = fields(row['itemRef'], shown['nameText'], shown['buildingImage'], shown['readyImage'], row['activationCost'])
+        lines.append(f'    file.rewards.append( Object( {values} ) )')
+    lines += [
+        '    return file.rewards', '}', '',
+        'ResourceTF2EarnObject function ResourceTF2EarnData_GetReward( int index )', '{', '    return Rewards()[index]', '}', '',
+        'int function ResourceTF2EarnData_FindReward( string ref )', '{',
+        '    foreach ( int index, ResourceTF2EarnObject reward in Rewards() )', '        if ( reward.ref == ref )', '            return index',
+        '    return -1', '}', '',
+        'string function ResourceTF2EarnData_GetText( string name )', '{', '    switch ( name )', '    {',
+        *(f'        case {quote(name)}: return {quote(text)}' for name, text in sorted(texts.items())),
+        '    }', '    return ""', '}', '',
+        'asset function ResourceTF2EarnData_GetPopup()', '{', f'    return ${quote(popup or "")}', '}', '',
+        'vector function ResourceTF2EarnData_GetPopupSize()', '{', f'    return <{float(size[0])!r}, {float(size[1])!r}, 0.0>', '}', '',
+    ]
+    return '\n'.join(lines)
+
+
+def titan_data(titans, weapons, upgrades, aliases):
+    """titans {titanCharacterName: fields of the Titan}, weapons {class: fields of the weapon}, upgrades [(name, image)] of the
+    Titan that upgrades itself."""
+    def icon(image):
+        return f'${quote(aliases.get(image, image))}'
+
+    lines = [
+        *(f'global function ResourceTitanData_{name}' for name in ('Has', 'Get', 'GetNames', 'GetWeapon', 'GetUpgradeName', 'GetUpgradeIcon')),
+        '', 'global struct ResourceTitan', '{', '    string name', '    asset coreBuildingIcon', '    asset coreReadyIcon', '    asset followIcon',
+        '    asset guardIcon', '    int health', '    int healthPerSegment', '    int dashes', '    string primary', '    string ordnance',
+        '    string special', '    string antirodeo', '    string core', '    string inventory', '}', '',
+        'global struct ResourceTitanWeapon', '{', '    asset icon', '    int cooldown = -1', '    int segments = 1',
+        '    float minFireFrac = 1.0', '    int clip', '}', '',
+        'struct', '{', '    table<string, ResourceTitan> titans', '    table<string, ResourceTitanWeapon> weapons', '} file', '',
+        'void function Load()', '{', '    if ( file.titans.len() > 0 )', '        return',
+    ]
+    lines += [f'    Load_{name}()' for name in (*sorted(titans), 'Weapons')]
+    lines += ['}', '']
+    for name, row in sorted(titans.items()):
+        lines += [f'void function Load_{name}()', '{', '    ResourceTitan titan', f'    titan.name = {quote(name)}']
+        lines += [f'    titan.{field} = {icon(row[field])}' for field in ('coreBuildingIcon', 'coreReadyIcon', 'followIcon', 'guardIcon')]
+        lines += [f'    titan.{field} = {row[field]}' for field in ('health', 'healthPerSegment', 'dashes')]
+        lines += [f'    titan.{field} = {quote(row[field])}' for field in ('primary', 'ordnance', 'special', 'antirodeo', 'core', 'inventory')]
+        lines += [f'    file.titans[{quote(name)}] <- titan', '}', '']
+    lines += [
+        'bool function ResourceTitanData_Has( string name )', '{', '    Load()', '    return name in file.titans', '}', '',
+        'ResourceTitan function ResourceTitanData_Get( string name )', '{', '    Load()', '    return file.titans[name]', '}', '',
+        'void function LoadWeapon( string name, asset icon, int cooldown, int segments, float minFireFrac, int clip )', '{',
+        '    ResourceTitanWeapon weapon', '    weapon.icon = icon', '    weapon.cooldown = cooldown', '    weapon.segments = segments',
+        '    weapon.minFireFrac = minFireFrac', '    weapon.clip = clip', '    file.weapons[name] <- weapon', '}', '',
+        'void function Load_Weapons()', '{',
+        *(
+            f'    LoadWeapon( {quote(name)}, {icon(row["icon"])}, {"eWeaponCooldownType." + row["cooldown"] if row["cooldown"] else -1}, '
+            f'{row["segments"]}, {float(row["minFireFrac"])}, {row["clip"]} )' for name, row in sorted(weapons.items())
+        ), '}', '',
+        'ResourceTitanWeapon function ResourceTitanData_GetWeapon( string name )', '{', '    Load()', '    return file.weapons[name]', '}', '',
+        'array<string> function ResourceTitanData_GetNames()', '{',
+        '    return [ ' + ', '.join(quote(name) for name in sorted(titans)) + ' ]', '}', '',
+    ]
+    for function, kind, values, none in (
+        ('GetUpgradeName', 'string', [quote(name) for name, _ in upgrades], '""'),
+        ('GetUpgradeIcon', 'asset', [icon(image) for _, image in upgrades], '$""'),
+    ):
+        lines += [f'{kind} function ResourceTitanData_{function}( int upgrade )', '{', '    switch ( upgrade )', '    {']
+        lines += [f'        case {index}: return {value}' for index, value in enumerate(values, 1)]
+        lines += ['    }', f'    return {none}', '}', '']
+    return '\n'.join(lines)
+
+
+# A text key in a script. One that ends in _ and a joined value stands for every key that starts so.
+TEXT_KEY = re.compile(r'"#([A-Za-z0-9_]+)"(\s*\+)?')
+
+
+def used_texts(scripts, known, words):
+    """{key: text} the scripts name, the source game has and this Season 3 has not. known: keys, words: {key: text}, all in lower case."""
+    found = {}
+    for script in scripts:
+        for key, joined in TEXT_KEY.findall(script):
+            key = key.casefold()
+            for name in ([k for k in words if k.startswith(key)] if joined else [key]):
+                if name in words and name not in known:
+                    found[name] = words[name]
+    return found
+
+
 def keycaps(source, routes):
     """(UI script, client script). source is the key list of Season 3 (ui/_embedded_text.nut), routes {key cap widget: route}."""
     rows = re.findall(r'^\s*InitEmbeddedKeyRui\( \$"ui/([^"\n]+)\.rpak", "([^"\n]+)", ("(?:\\.|[^"\\])*") \)', source, re.M)
@@ -287,7 +431,7 @@ def keycaps(source, routes):
            'void function UICodeCallback_ResourceTitanfallHUD_ModInit()', '{', '}', '',
            'void function ResourceTitanfallHUD_RegisterKeycaps()', '{',
            '    if ( !file.initialized )', '    {',
-           '        array<string> actions = [ "TACTICAL", "ORDNANCE" ]',
+           '        array<string> actions = [ "TACTICAL", "ORDNANCE", "TITAN", "BOOST", "SPECIAL" ]',
            '        foreach ( string action in actions )', '        {',
            '            foreach ( string layout, asset route in file.variants )', '            {',
            '                string macro = "RESOURCE_TF2_" + action + "_" + layout',

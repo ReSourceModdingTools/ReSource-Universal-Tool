@@ -1,11 +1,22 @@
+When: "SERVER || CLIENT"
+Scripts:
+[
+    sh_resource_tf2_earn_data.gnut
+    sh_resource_tf2_earn_meter.gnut
+]
+
 When: "CLIENT"
 Scripts:
 [
     sh_resource_tf2_inventory.gnut
     cl_resource_titanfall_hud_assets.gnut
     cl_resource_titanfall_hud_contracts.gnut
+    cl_resource_titan_data.gnut
     cl_resource_titanfall_hud_aux.gnut
     cl_resource_titanfall_keycaps.gnut
+    cl_resource_tf2_earn_meter.gnut
+    cl_resource_titan_hud.gnut
+    cl_resource_titan_world.gnut
     cl_resource_titanfall_hud.gnut
 ]
 

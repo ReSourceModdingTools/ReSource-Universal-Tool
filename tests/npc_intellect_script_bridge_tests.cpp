@@ -829,6 +829,46 @@ void chain_tests()
     answers = false;
     check(run() == ScriptStatus::bad_argument && !error.empty() && bridge.called.empty(),
           "script_bridge: a query that fails calls nothing and says so");
+
+    // The heal drone has the model of its animations before anybody looks them up on it.
+    answers = true;
+    std::vector<std::string> order;
+    bool dressed = true;
+    RegistryEntry model;
+    model.name = "actuation.give_model";
+    model.about = "test";
+    model.command = true;
+    model.params = {Param{"npc", Value::Kind::entity, false, ""}, Param{"model", Value::Kind::text, false, ""}};
+    model.result = Value::Kind::boolean;
+    model.call = [&](const Value& args, Value& out, std::string& problem) {
+        order.push_back(std::to_string(args.entity_or("npc", kNoHandle)) + " " + std::string(args.text_or("model", "")) +
+                        " after " + std::to_string(asked.size()));
+        out = Value::flag(dressed);
+        problem = dressed ? "" : "not loaded";
+        return dressed;
+    };
+    check(bench.registry.add("test", std::move(model), error), "script_bridge: the test command registers");
+    const TaskFunction& sends = bench.settings.tasks.find("deploy.heal_drone")->second.front();
+    check(sends.then.size() == 1, "script_bridge: the heal drone rises in a second step");
+    if (sends.then.empty())
+        return;
+    bridge.functions = {sends.function, sends.then.front().function};
+    bridge.answer.entity = 9;
+    const auto heal = [&] {
+        asked.clear();
+        error.clear();
+        bridge.called.clear();
+        return run_task(bridge, bench.settings, bench.kernel, bench.registry, "deploy.heal_drone", facts, &result, &used,
+                        error);
+    };
+    check(heal() == ScriptStatus::done && bridge.called == sends.then.front().function && order.size() == 1 &&
+              order.front() == "9 mdl/robots/drone_air_attack/drone_air_attack_plasma.rmdl after 2" &&
+              asked == std::vector<Handle>{5, 5, 9, 9},
+          "script_bridge: it gets its model before its animations are looked up");
+    dressed = false;
+    check(heal() == ScriptStatus::bad_argument && bridge.called == sends.function &&
+              error.find("not loaded") != std::string::npos,
+          "script_bridge: without the model it does not rise, and the reason is told");
 }
 
 void entry_tests()

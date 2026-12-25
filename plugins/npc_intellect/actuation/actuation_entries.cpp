@@ -915,6 +915,13 @@ void register_actuation(Registry& registry, ActuationCore& core, Problems& probl
     on.command("gesture", "shows a hand signal. Refused and counted when his model has no clip for it",
                {Param{"activity", Value::Kind::text, false, "such as ACT_SIGNAL_HALT"}},
                [it](Handle npc, const Value& args) { return it->gesture(npc, args.text_or("activity", "")); });
+    on.command("give_model",
+               "gives any NPC another model that the level has loaded, also one that is no soldier. Not while a scripted "
+               "animation plays: it would end",
+               {Param{"model", Value::Kind::text, false, "such as mdl/robots/drone_air_attack/drone_air_attack_plasma.rmdl"}},
+               [it](Handle npc, const Value& args) {
+                   return it->give_model(npc, std::string(args.text_or("model", "")));
+               });
     on.command("make_captain", "gives him the values of captain.json at the next tick", {},
                [it](Handle npc, const Value&) { return it->make_captain(npc); });
 

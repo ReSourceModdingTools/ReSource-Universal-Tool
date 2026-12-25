@@ -1676,6 +1676,19 @@ void captain_tests()
           "he gets the other model");
     check(dressed.core.wear_model(kSoldier, "test_", other, error) && dressed.hands.models_given == 1,
           "and not a second time");
+
+    // A drone is nobody this module steers, and still gets a model.
+    const Handle drone = 987654;
+    const auto dress = [&](const char* model) {
+        Value args = with("model", Value::str(model)), out;
+        args.set("npc", Value::ent(drone));
+        return dressed.ask("actuation.give_model", args, out) && out.boolean;
+    };
+    check(dress("mdl/robots/drone.rmdl") && dressed.hands.model_worn == "mdl/robots/drone.rmdl",
+          "an NPC that is not steered gets the model too");
+    dressed.hands.model_loaded = false;
+    check(!dress("mdl/robots/other.rmdl") && dressed.error.find("not loaded") != std::string::npos,
+          "and is refused one the level has not loaded, with the reason");
 }
 
 void perception_tests()

@@ -51,6 +51,9 @@ struct TaskArgument
 
 struct TaskFunction
 {
+    // Commands of the plugin that are carried out before its arguments are looked up, by "query" and "args" as above. One
+    // that fails ends the task before the function is called.
+    std::vector<TaskArgument> before;
     std::string function;
     std::string signature;
     std::vector<TaskArgument> arguments;
@@ -70,6 +73,9 @@ bool read_bridge_settings(std::string_view text, BridgeSettings& out, Problems& 
 
 // The arguments of a call, in the order of the function. `before` is what the function before it gave, null for the
 // first. False when a needed one is not known or a query fails.
+// Carries out what has to be done before the function is called.
+bool run_before(const TaskFunction& function, const Event& facts, const ScriptValue* before, const Registry& registry,
+                std::string& error);
 bool fill_arguments(const TaskFunction& function, const Event& facts, const ScriptValue* before,
                     const Registry& registry, std::vector<ScriptValue>& out, std::string& error);
 

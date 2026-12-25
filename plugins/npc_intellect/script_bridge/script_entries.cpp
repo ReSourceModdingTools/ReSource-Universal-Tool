@@ -137,7 +137,9 @@ ScriptStatus run_task(ScriptBridge& bridge, const BridgeSettings& settings, Kern
     for (const TaskFunction* step = function; step; step = step->then.empty() ? nullptr : &step->then.front())
     {
         std::vector<ScriptValue> args;
-        if (!fill_arguments(*step, facts, step == function ? nullptr : &given, registry, args, error))
+        const ScriptValue* const before = step == function ? nullptr : &given;
+        if (!run_before(*step, facts, before, registry, error) ||
+            !fill_arguments(*step, facts, before, registry, args, error))
             return ScriptStatus::bad_argument;
         ScriptValue answer;
         const ScriptStatus status = bridge.call(step->function, step->signature, args, &answer);

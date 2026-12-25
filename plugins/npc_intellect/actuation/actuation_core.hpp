@@ -514,6 +514,8 @@ class ActuationCore final : public Actuation, public ClipHands
     bool fighting_leg(Handle npc) const override;
     bool give_weapon(Handle npc, std::string_view weapon, std::string& error) override;
     bool wear_model(Handle npc, std::string_view from, const std::string& to, std::string& error) override;
+    // Any NPC, steered or not. Refused when this level has not loaded the model.
+    bool give_model(Handle npc, const std::string& model);
     bool has_activity(Handle npc, std::string_view activity) const override;
     bool has_sequence(Handle npc, std::string_view sequence) const override;
     double sequence_seconds(Handle npc, std::string_view sequence) const override;

@@ -57,6 +57,23 @@ VmRights read_rights(const Json& row, const std::string& where, Problems& proble
     return rights;
 }
 
+bool read_argument(const Json& row, TaskArgument& out, const std::string& where, Problems& problems);
+
+// The arguments of a query or a command, by name.
+bool read_named_arguments(const Json& row, TaskArgument& out, const std::string& where, Problems& problems)
+{
+    bool good = true;
+    if (const Json* const args = member(row, "args"); args && args->IsObject())
+        for (auto at = args->MemberBegin(); at != args->MemberEnd(); ++at)
+        {
+            TaskArgument argument;
+            argument.name = at->name.GetString();
+            good = read_argument(at->value, argument, where + " " + out.query + " " + argument.name, problems) && good;
+            out.args.push_back(std::move(argument));
+        }
+    return good;
+}
+
 bool read_argument(const Json& row, TaskArgument& out, const std::string& where, Problems& problems)
 {
     report_unknown_keys(row, {"type", "from", "value", "optional", "query", "args"}, where, problems);
@@ -71,17 +88,7 @@ bool read_argument(const Json& row, TaskArgument& out, const std::string& where,
     text(row, "query", out.query);
     if (!out.query.empty())
     {
-        bool good = true;
-        if (const Json* const args = member(row, "args"); args && args->IsObject())
-            for (auto at = args->MemberBegin(); at != args->MemberEnd(); ++at)
-            {
-                TaskArgument argument;
-                argument.name = at->name.GetString();
-                good = read_argument(at->value, argument, where + " " + out.query + " " + argument.name, problems) &&
-                       good;
-                out.args.push_back(std::move(argument));
-            }
-        return good;
+        return read_named_arguments(row, out, where, problems);
     }
     if (!out.from.empty() || out.type == ScriptType::none)
         return true;
@@ -119,8 +126,21 @@ bool read_argument(const Json& row, TaskArgument& out, const std::string& where,
 
 TaskFunction read_function(const Json& entry, const std::string& where, Problems& problems)
 {
-    report_unknown_keys(entry, {"function", "signature", "args", "then"}, where, problems);
+    report_unknown_keys(entry, {"before", "function", "signature", "args", "then"}, where, problems);
     TaskFunction function;
+    if (const Json* const before = member(entry, "before"); before && before->IsArray())
+        for (const Json& row : before->GetArray())
+        {
+            const std::string place = where + " before";
+            report_unknown_keys(row, {"command", "args"}, place, problems);
+            TaskArgument command;
+            if (!text(row, "command", command.query) || command.query.empty())
+                problems.push_back(place + ": command is missing");
+            else
+                read_named_arguments(row, command, place, problems);
+            // One that cannot be read stays: the task then says what is wrong, and does not go on without it.
+            function.before.push_back(std::move(command));
+        }
     if (!text(entry, "function", function.function) || !text(entry, "signature", function.signature))
         problems.push_back(where + ": function or signature is missing");
     if (const Json* const args = member(entry, "args"); args && args->IsArray())
@@ -136,18 +156,31 @@ TaskFunction read_function(const Json& entry, const std::string& where, Problems
 }
 
 bool fill_argument(const TaskArgument& argument, const Event& facts, const ScriptValue* before,
+                   const Registry& registry, ScriptValue& value, std::string& error);
+
+// The arguments of a query or a command as the registry takes them.
+bool fill_named(const TaskArgument& row, const Event& facts, const ScriptValue* before, const Registry& registry,
+                Value& args, std::string& error)
+{
+    args = Value::object();
+    for (const TaskArgument& each : row.args)
+    {
+        ScriptValue given;
+        if (!fill_argument(each, facts, before, registry, given, error))
+            return false;
+        args.set(each.name, to_value(given));
+    }
+    return true;
+}
+
+bool fill_argument(const TaskArgument& argument, const Event& facts, const ScriptValue* before,
                    const Registry& registry, ScriptValue& value, std::string& error)
 {
     if (!argument.query.empty())
     {
-        Value args = Value::object();
-        for (const TaskArgument& each : argument.args)
-        {
-            ScriptValue given;
-            if (!fill_argument(each, facts, before, registry, given, error))
-                return false;
-            args.set(each.name, to_value(given));
-        }
+        Value args;
+        if (!fill_named(argument, facts, before, registry, args, error))
+            return false;
         // Only a question: a task changes nothing through its arguments.
         const RegistryEntry* const entry = registry.entry(argument.query);
         if (!entry || entry->command)
@@ -295,6 +328,24 @@ bool read_bridge_settings(std::string_view text_in, BridgeSettings& out, Problem
     if (problems.size() != before)
         return false;
     out = std::move(settings);
+    return true;
+}
+
+bool run_before(const TaskFunction& function, const Event& facts, const ScriptValue* before, const Registry& registry,
+                std::string& error)
+{
+    for (const TaskArgument& row : function.before)
+    {
+        std::string why;
+        Value args, answer;
+        const RegistryEntry* const entry = registry.entry(row.query);
+        if (!entry || !entry->command)
+            why = "there is no such command";
+        else if (fill_named(row, facts, before, registry, args, why) && registry.call(row.query, args, answer, why))
+            continue;
+        error = function.function + ": before it, " + row.query + ": " + why;
+        return false;
+    }
     return true;
 }
 

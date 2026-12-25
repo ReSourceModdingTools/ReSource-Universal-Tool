@@ -39,15 +39,12 @@ vector function FlatAngles( vector from, vector to )
 
 // -- The drone of a medic. A drone of the game as those that fight, so that it flies, follows, looks and falls as they do,
 // but without a weapon, and it heals as Lifeline's does. As with the others, the drone has to be there before anybody can
-// say which animations its model has, so it takes 2 steps. The names of the animations are those of its own model, empty
+// say which animations its model has, so it takes 2 steps. Between them the plugin gives it the model those animations are
+// made for: the game's scripts spawn every drone with the model of its settings, whatever model it was given. The names of the animations are those of its own model, empty
 // when it has none.
-entity function NpcIntellect_HealDrone( entity npc, string aiSettings, string looks, float ahead, float openHeight, string soldierOpen, string soldierLow )
+entity function NpcIntellect_HealDrone( entity npc, string aiSettings, float ahead, float openHeight, string soldierOpen, string soldierLow )
 {
     if ( !IsAlive( npc ) || !npc.IsInterruptable() )
-        return null
-
-    asset model = Dev_GetAISettingAssetByKeyField_Global( looks, "DefaultModelName" )
-    if ( model == $"" || !ModelIsPrecached( model ) )
         return null
 
     HealDroneLaunch launch
@@ -56,7 +53,6 @@ entity function NpcIntellect_HealDrone( entity npc, string aiSettings, string lo
 
     entity drone = CreateNPC( "npc_drone", npc.GetTeam(), npc.GetOrigin(), npc.GetAngles() )
     SetSpawnOption_AISettings( drone, aiSettings )
-    drone.SetValueForModelKey( model ) // the game takes the one of the settings only when there is none
     DispatchSpawn( drone )
     if ( !IsAlive( drone ) )
         return null
@@ -68,7 +64,7 @@ entity function NpcIntellect_HealDrone( entity npc, string aiSettings, string lo
     // It attacks nobody, whatever its settings give it.
     drone.SetAttackMode( false )
     if ( IsValid( drone.GetActiveWeapon( eActiveInventorySlot.mainHand ) ) )
-        drone.TakeActiveWeapon( WEAPON_INVENTORY_SLOT_ANY )
+        drone.TakeActiveWeapon( eActiveInventorySlot.mainHand )
 
     file.launches[ drone ] <- launch
     thread HealDroneLeftOverThread( drone )

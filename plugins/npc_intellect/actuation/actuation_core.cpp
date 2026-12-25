@@ -508,6 +508,15 @@ bool ActuationCore::wear_model(Handle npc, std::string_view from, const std::str
     return true;
 }
 
+bool ActuationCore::give_model(Handle npc, const std::string& model)
+{
+    std::string error;
+    // An NPC nobody steers, a drone for one, has no clips here that would have to go with its old model.
+    if (find(npc) ? wear_model(npc, "", model, error) : hands_.set_model(npc, model, error))
+        return true;
+    return refuse(std::move(error));
+}
+
 bool ActuationCore::has_activity(Handle npc, std::string_view activity) const
 {
     ModelSequence found;

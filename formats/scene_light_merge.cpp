@@ -675,6 +675,22 @@ void mergeCubemap(const Scene &scene, const Map &map, Merged &out)
     }
     out.files[name] = std::move(made);
 }
+// The engine loads some lumps as a group, asks only 1 of them whether it is a file, and then keeps or frees the memory
+// of all. A map that is 1 file therefore has to give every lump as a file as soon as it gives 1.
+void takeOut(const Map &map, Merged &out)
+{
+    const auto last = (std::min)(get<std::uint32_t>(map.header, 12), std::uint32_t(lumpCount - 1));
+    for (unsigned id = 0; id <= last; ++id)
+    {
+        const auto place = get<std::uint32_t>(map.header, 16 + id * 16);
+        const auto name = lumpName(map.name, id);
+        if (!map.length(id) || place < headerSize || out.files.contains(name) || map.bsp(place, 1).empty() ||
+            map.read(name))
+            continue;
+        out.files[name] = map.bsp(place, map.length(id));
+        put(out.header, 16 + id * 16, std::uint32_t(0));
+    }
+}
 }
 
 Merged merge(const Scene &scene, const std::string &name, const ReadBsp &bsp, const ReadFile &read)
@@ -903,6 +919,7 @@ Merged merge(const Scene &scene, const std::string &name, const ReadBsp &bsp, co
         out.files[lumpName(name, id)] = std::move(data);
     }
     mergeCubemap(scene, map, out);
+    takeOut(map, out);
     return out;
 }
 

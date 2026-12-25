@@ -151,6 +151,17 @@ void validate(const scene_light::Scene &scene, const std::string &name, const sc
         else if (at >= (walked ? refs.size() : ref))
             need(now.first >= (walked ? refs.size() / ref : 1), "the scene gets probes of the map");
     }
+    // Loaders ask 1 lump of a group whether it is a file, and treat the memory of all the same way.
+    for (unsigned id = 0; id <= (std::min)(get<std::uint32_t>(old, 12), 127u); ++id)
+    {
+        char text[24];
+        std::snprintf(text, sizeof(text), ".%04x.bsp_lump", id);
+        const auto size = get<std::uint32_t>(merged.header, 20 + id * 16), place = get<std::uint32_t>(old, 16 + id * 16);
+        need(!size || merged.files.contains(name + text) || place < scene_light::headerSize || bsp(place, 1).empty() ||
+                 read(name + text),
+             "a lump is still inside the BSP while others are files");
+        need(merged.files.contains(name + text) || before(id) == after(id), "a lump changed on its way out of the BSP");
+    }
     const auto grows = [&](unsigned id, std::size_t stride, const char *what) {
         const auto a = before(id), b = after(id);
         need(b.size() % stride == 0 && b.size() >= a.size() && std::equal(a.begin(), a.end(), b.begin()), what);
@@ -211,7 +222,9 @@ int main(int argc, char **argv)
             const auto holds = [&](const auto *from, const auto *to) {
                 return std::search(from, to, std::boyer_moore_horspool_searcher(cubemap.begin(), cubemap.end())) != to;
             };
-            if (packed != merged.files.end())
+            const auto place = get<std::uint32_t>(bsp(archive, 4), 0);
+            // An archive that never held the cubemap only moves out of the BSP.
+            if (packed != merged.files.end() && (read(packed->first) || bsp(place, packed->second.size()) != packed->second))
             {
                 need(holds(packed->second.data(), packed->second.data() + packed->second.size()),
                      "the zip archive lacks the cubemap");
@@ -233,11 +246,6 @@ int main(int argc, char **argv)
                     if (want && file == name && want->size == mine.size())
                     {
                         std::copy_n(want->data + archive, 16, mine.begin() + archive);
-                        // It takes the lumps out of a map that is 1 file, so their place there becomes 0. The plugin
-                        // leaves them inside.
-                        for (std::size_t at = 16; at + 4 <= mine.size(); at += 16)
-                            if (std::all_of(want->data + at, want->data + at + 4, [](auto b) { return b == 0; }))
-                                std::fill_n(mine.begin() + std::ptrdiff_t(at), 4, std::uint8_t(0));
                     }
                     if (want ? want->size == mine.size() && !std::memcmp(want->data, mine.data(), mine.size())
                              : own ? *own == data : data.empty())

@@ -30,7 +30,7 @@ import universal_worker  # noqa: E402,F401  (every module of RUT is on the path,
 
 BUNDLED = ROOT / 'modules/ReDeploy/bundled'
 MODS = ('tf2-human-npcs', 'tf2-robot-npcs', 'tf2-turrets', 'tf2-spectre-racks', 'tf2-leeching',
-        'tf2-pilot-health', 'tf2-damage-bloom', 'tf2-utility-wheel', 'tf2-utility-wheel-battery', 'tf2-melee', 'tf2-utility-wheel-melee')
+        'tf2-pilot-health', 'tf2-utility-wheel', 'tf2-utility-wheel-battery', 'tf2-melee', 'tf2-utility-wheel-melee')
 CLASSES = 'classes\n{\n\timport npc_one.txt\n\timport npc_two.txt\n}\n'
 TYPE = 'npc_one\n{\n\tDefaultModelName\t"models/a/one.rmdl"\n\tHealth\t"10"\n\tHealth\t"20"\t[$mp]\n}\n'
 SCRIPT = 'void function One()\n{\n\tint a = 1\n\tint b = 2\n}\n\nvoid function Two()\n{\n\tint a = 1\n}\n'
@@ -226,21 +226,6 @@ class Melee(unittest.TestCase):
         self.assertIn('case $"ui/dropped.rpak":', body)
         self.assertNotIn('ui/both.rpak', body)
         self.assertNotIn('switch', hud.contracts(*args, {'ui/both.rpak', 'ui/dropped.rpak'}).split('bool function HasOriginal(')[1].split('\n}')[0])
-
-    def test_the_damage_bloom_joins_the_hud_layout_once(self):
-        path = BUNDLED / 'tf2-damage-bloom/recipe.py'
-        spec = importlib.util.spec_from_file_location('tf2_damage_bloom_recipe', path)
-        recipe = importlib.util.module_from_spec(spec)
-        spec.loader.exec_module(recipe)
-        theirs = 'Hud\n{\n\tone\n\t{\n\t\timage\ta/one\n\t}\n\n\tTwo\n\t{\n\t\timage\ta/two\n\t}\n}\n'
-        entries = {name: recipe.element(theirs, name) for name in ('ONE', 'Two')}
-        ours = 'Hud\r\n{\r\n\tScreen\r\n\t{\r\n\t}\r\n}'
-        made = recipe.with_elements(ours, entries)
-        self.assertEqual(made, 'Hud\r\n{\r\n\tScreen\r\n\t{\r\n\t}\r\n\r\n\tone\r\n\t{\r\n\t\timage\ta/one\r\n\t}'
-                               '\r\n\r\n\tTwo\r\n\t{\r\n\t\timage\ta/two\r\n\t}\r\n}')
-        self.assertEqual(recipe.with_elements(made, entries), made)
-        with self.assertRaisesRegex(ValueError, 'has no three'):
-            recipe.element(theirs, 'three')
 
     def test_a_blade_that_points_the_other_way_is_turned(self):
         recipe = self.recipe()

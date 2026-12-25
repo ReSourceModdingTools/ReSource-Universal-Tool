@@ -99,10 +99,14 @@ class Tools:
     def __init__(self, cache=None):
         self.cache = (rut_paths.WORKSPACE / 'cache/source-content')
 
+    @property
+    def host(self):
+        """The native program of every step, the porter included."""
+        return os.environ.get('RESOURCE_RESEARCH_HOST') or rut_paths.HOST
+
     def _json(self, args):
-        host = os.environ.get('RESOURCE_RESEARCH_HOST') or rut_paths.HOST  # the porter reads the same variable
         with tempfile.TemporaryDirectory() as folder:
-            command = _argv_file()([host, *args], Path(folder) / 'research.json')
+            command = _argv_file()([self.host, *args], Path(folder) / 'research.json')
             done = subprocess.run(command, capture_output=True, text=True, encoding='utf-8', errors='replace')
         try:
             return json.loads(done.stdout[done.stdout.index('{'):])
@@ -117,8 +121,7 @@ class Tools:
 
     def listed(self, packages):
         """list() for packages of a game: type, GUID, name, package and dependencies, kept until the package changes."""
-        host = os.environ.get('RESOURCE_RESEARCH_HOST') or rut_paths.HOST
-        return package_listings.listed(host, packages, self.list, self.cache)
+        return package_listings.listed(self.host, packages, self.list, self.cache)
 
     def index(self, name, folders):
         """Index folders (unchanged packages are reused). Returns the cache file and the packages that could not be read."""
@@ -163,7 +166,7 @@ class Tools:
         return paths
     def porter(self, args):
         """Run one porting command. Returns its JSON result; the porter's own messages go to stderr."""
-        command = [sys.executable, str(rut_paths.ROOT / 'app/scripts/universal_worker.py'), 'porting', *map(str, args), '--json']
+        command = [sys.executable, str(rut_paths.ROOT / 'app/scripts/universal_worker.py'), '--host', str(self.host), 'porting', *map(str, args), '--json']
         # What the porter makes here is work in progress: the finished mod is delivered from it and the rest is deleted.
         env = {**os.environ, 'RESOURCE_PROJECT_RECORD': 'off'}
         with tempfile.TemporaryDirectory() as folder, tempfile.TemporaryFile() as out:
@@ -774,34 +777,19 @@ def check_effects(paks):
     check_registration([p for p in paks if any(row['type'] == 'efct' for row in Tools().list([p]))])
 
 
-def bind_streams(pak, target, places):
-    """Write a copy of an uncompressed pak that opens its own stream files at these places. places: {file name in lower case: path}.
+def bind_streams(pak, target, directory, streams):
+    """Write a copy of a pak that opens these stream files in this directory of the game.
 
     The game looks for a stream path in its own folder first and then in every mod in load order. A path without the mod folder
     therefore opens any older file of the same name, and the offsets of this pak do not fit that file.
     """
-    if not places:
+    if not streams:
         shutil.copyfile(pak, target)
         return
-    from format_profiles import rpak_header
+    _porter_modules()
+    from mod_stream_paths import relocate
 
-    with Path(pak).open('rb') as source:
-        version = struct.unpack_from('<H', source.read(16), rpak_header('version', '*'))[0]
-        size, sizes = rpak_header('size', version), rpak_header('stream_table_sizes', version)
-        source.seek(0)
-        head = bytearray(source.read(size))
-        tables = []
-        for length in struct.unpack_from('<HH', head, sizes):
-            refs = [r.decode('utf-8') for r in source.read(length).split(b'\0') if r]
-            refs = [places.get(PurePosixPath(r.replace('\\', '/')).name.casefold(), r) for r in refs]
-            tables.append(b''.join(r.encode('utf-8') + b'\0' for r in refs))
-        rest = Path(pak).stat().st_size - source.tell()
-        struct.pack_into('<HH', head, sizes, *map(len, tables))
-        for field in ('compressed_size', 'decompressed_size'):
-            struct.pack_into('<Q', head, rpak_header(field, version), size + sum(map(len, tables)) + rest)
-        with Path(target).open('wb') as out:
-            out.write(head + b''.join(tables))
-            shutil.copyfileobj(source, out)
+    Path(target).write_bytes(relocate(Path(pak).read_bytes(), directory, streams)[0])
 
 
 def stage_paks(paks, folder, platform, preload=True, installed=None):
@@ -819,7 +807,7 @@ def stage_paks(paks, folder, platform, preload=True, installed=None):
         for stream in streams:
             shutil.copyfile(pak.parent / stream, target / stream)
         place = f'{redeploy.MODS_DIR}/{installed or Path(folder).name}/{redeploy.PAKS_DIR}/{platform}'
-        bind_streams(pak, target / pak.name, {name.casefold(): f'{place}/{name}' for name in streams})
+        bind_streams(pak, target / pak.name, place, streams)
     if preload:
         rows = ''.join(f'    {Path(p).name}\n' for p in paks)
         (target / redeploy.PAKS['preload_list']).write_text(f'{redeploy.PAKS["preload_key"]}:\n[\n{rows}]\n', encoding='utf-8', newline='\n')

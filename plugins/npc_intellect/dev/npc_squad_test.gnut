@@ -3906,10 +3906,16 @@ void function TestHealthRegen_Thread( entity player, int damage )
 	float started = Time()
 	int first = player.GetHealth()
 	printt( "Regen test: healing started after", started - hurtTime, "s. Titanfall 2: 5.0" )
+	// Health divided by time reads too low: the last tick is cut off at full health. So every sample is compared with the
+	// health that Titanfall 2 has by then, 6 for each 0.1 s.
+	int behind = 0
 	while ( player.GetHealth() < player.GetMaxHealth() && Time() - started < 30.0 )
+	{
 		WaitFrame()
-	float took = max( Time() - started, 0.001 )
-	printt( "Regen test: health", player.GetHealth(), "after", took, "s,", ( player.GetHealth() - first ) / took, "per second. Titanfall 2: 60" )
+		int expected = minint( player.GetMaxHealth(), first + 6 * int( ( Time() - started ) / 0.1 + 0.01 ) )
+		behind = maxint( behind, expected - player.GetHealth() )
+	}
+	printt( "Regen test: health", player.GetHealth(), "from", first, "after", Time() - started, "s, at most", behind, "behind Titanfall 2. One tick is 6" )
 }
 
 // Console: script DEV_TestDataKnife()

@@ -49,7 +49,8 @@
   },
   "evidence": {
     "_doc": "How an asset of a mod is recognised as made from source content. content_hash: the route holds the start of the SHA-256 of the source model (modules/RePort/porting/port_native_converter.py). name_prefix: the porter adds a shader part to the source material name.",
-    "mdl_": {"kind": "content_hash", "route": "^mdl/ports/(?P<stem>[a-z0-9_]+)_(?P<hash>[0-9a-f]{8})/[^/]+\\.rmdl$"},
+    "mdl_": {"kind": "content_hash", "route": "^mdl/ports/(?P<stem>[a-z0-9_]+)_(?P<hash>[0-9a-f]{8})/[^/]+\\.rmdl$",
+             "library_route": "^animrig/ports/(?P<stem>[a-z0-9_]+)_[0-9a-f]{12}/[^/]+\\.rrig$"},
     "matl": {"kind": "name_prefix", "separator": "_", "extension": ".rpak"}
   },
   "requirement_types": {"model": "mdl_", "material": "matl"},

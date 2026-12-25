@@ -873,6 +873,20 @@ def ported_routes(profile, routes, source, sha256):
     return [r for r in routes if (m := re.match(profile['evidence']['mdl_']['route'], r)) and PurePosixPath(r).stem == stem and sha256.startswith(m['hash'])]
 
 
+def finished_routes(tools, profile, pak, units):
+    """{source path: its route in the finished pak}. A model that only holds animations has no geometry there: its rig stands for it."""
+    names = [a['name'] for a in made(tools, pak).values() if a['type'] in ('mdl_', 'arig')]
+    routes = {}
+    for unit in units:
+        stem = porter_stem(PurePosixPath(unit['source']).stem)
+        hits = ported_routes(profile, names, unit['source'], unit['sha256']) or [
+            n for n in names if re.match(profile['evidence']['mdl_']['library_route'], n) and PurePosixPath(n).stem == stem]
+        if len(hits) != 1:
+            raise ValueError(f'{unit["name"]} is {"more than once" if hits else "not"} in the finished pak')
+        routes[unit['name']] = hits[0]
+    return routes
+
+
 def port_models(names, folder, pack, *, game, source_root, work, source_id=None, change=None, tools=None, source=None, report=lambda text: None):
     """Port models known by their source path into 1 pak of the mod folder, for clients and servers.
 
@@ -893,13 +907,7 @@ def port_models(names, folder, pack, *, game, source_root, work, source_id=None,
     pak, ported, blocked = Port(tools, source, profile, templates(profile, game, ()), work, surface_manifest(profile, game), change, whole=True).port(units, pack)
     if blocked or not pak:
         raise ValueError('; '.join(f'{u["name"]}: {u["reason"]}' for u in blocked) or f'No {label} model could be ported')
-    routes = {}
-    content = [a['name'] for a in made(tools, pak).values() if a['type'] == 'mdl_']
-    for unit in ported:
-        hits = ported_routes(profile, content, unit['source'], unit['sha256'])
-        if len(hits) != 1:
-            raise ValueError(f'{unit["name"]} is not in the finished pak')
-        routes[unit['name']] = hits[0]
+    routes = finished_routes(tools, profile, pak, ported)
     for platform in profile['port']['platforms']:
         stage_paks([pak], folder, platform)
     rut_scratch.remove(work)  # the converted files are many times the size of the pak, and a mod can port models more than once

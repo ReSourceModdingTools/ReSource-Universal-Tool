@@ -5,6 +5,7 @@ import struct
 import sys
 import tempfile
 import unittest
+from unittest import mock
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path[:0] = [str(ROOT / 'modules/RePort/porting'), str(ROOT / 'app/scripts'), str(ROOT / 'foundation/scripts')]
@@ -14,6 +15,7 @@ from resource_model.animations import encode_bone_section  # noqa: E402
 from resource_model.companions import companion_files  # noqa: E402
 from resource_model.model import append_model_sections, parse_model  # noqa: E402
 from resource_model.source_skins import add_skins, split_names  # noqa: E402
+import universal_tf2port  # noqa: E402
 
 LIT = '''"VertexLitGeneric" {
  "$basetexture" "a\\\\body_col"
@@ -113,6 +115,27 @@ class Titanfall1Source(unittest.TestCase):
         self.assertIn(b'red\0', out)
         self.assertIn(b'prop_data { "base" "x" }', out)
         self.assertNotIn(b'skin_names', out)
+
+
+class FinishedRoutes(unittest.TestCase):
+    """What a porter gave each source file, read from the finished pak."""
+
+    def find(self, names, *units):
+        rows = {str(i): {'type': 'mdl_' if n.endswith('.rmdl') else 'arig', 'name': n} for i, n in enumerate(names)}
+        with mock.patch.object(universal_tf2port, 'made', return_value=rows):
+            return universal_tf2port.finished_routes(None, universal_tf2port.load_profile(), 'x.rpak',
+                                                     [{'name': n, 'source': n, 'sha256': h * 64} for n, h in units])
+
+    def test_animation_only_model_is_its_rig(self):
+        body, rig, library = 'mdl/ports/grunt_aaaaaaaa/grunt.rmdl', 'mdl/ports/grunt_aaaaaaaa/grunt.rrig', 'animrig/ports/core_0123456789ab/core.rrig'
+        self.assertEqual(self.find([body, rig, library], ('models/a/grunt.mdl', 'a'), ('models/a/core.mdl', 'b')),
+                         {'models/a/grunt.mdl': body, 'models/a/core.mdl': library})
+
+    def test_missing_or_double_is_an_error(self):
+        library = 'animrig/ports/core_%s/core.rrig'
+        for names in ([], [library % ('0' * 12), library % ('1' * 12)]):
+            with self.assertRaises(ValueError):
+                self.find(names, ('models/a/core.mdl', 'b'))
 
 
 if __name__ == '__main__':

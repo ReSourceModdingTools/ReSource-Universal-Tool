@@ -1,0 +1,20 @@
+{
+  "format": "resource-bundled-mod-v1",
+  "label": "Titanfall 1 Titans",
+  "about": "The 3 Titans of Titanfall 1 for Season 3: Atlas, Ogre and Stryder with all their skins and ragdolls, their first person arms and cockpits, the hatch panels, the rocket pods and the parts they lose. They move like the Titanfall 2 Titans and keep the Titanfall 1 clips those lack. The models come from your own unpacked Titanfall 1 files, the animations and material types from your own Titanfall 2. The server and every player need it.",
+  "category": "titanfall2",
+  "order": 96,
+  "needs": [
+    "asset-limits",
+    "vmt-materials"
+  ],
+  "sources": [
+    "tf1",
+    "tf2"
+  ],
+  "mods": [
+    "TitanfallOneTitans"
+  ],
+  "payload": "payload",
+  "recipe": "recipe.py"
+}

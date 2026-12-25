@@ -69,11 +69,39 @@ def port(job, folder, pack, models=(), change=None, source=None):
     return routes
 
 
+def drawn_models(root):
+    """Every model of an unpacked game that has a mesh and is not only the animations of other models."""
+    from port_models import included_routes
+
+    files = {p.relative_to(root).as_posix().casefold(): p for p in sorted((Path(root) / 'models').rglob('*.mdl'))}
+    libraries = {re.sub(r'[\\/]+', '/', name).casefold() for p in files.values() for name in included_routes(p.read_bytes())}
+    return [name for name, p in files.items() if name not in libraries and any(p.with_suffix(s).is_file() for s in ('.vvd', '.dx11.vtx'))]
+
+
+def planned_models(root, plan, mods, drawn=None):
+    """The models a plan of port_with_counterparts names: extra, and those of the game below its folders that no mod of
+    not_in brings and leave_out does not name. mods: the folder of the bundled mods."""
+    names = list(plan.get('extra', []))
+    if starts := plan.get('below'):
+        drawn = drawn or drawn_models(root)
+        gone = {name.casefold() for name in plan.get('leave_out', {})}
+        for mod in plan.get('not_in', []):
+            other = json.loads((Path(mods) / mod / 'edits/models.json').read_text(encoding='utf-8'))
+            gone.update(name.casefold() for name in [*marked_models(Path(mods) / mod), *planned_models(root, other, mods, drawn)])
+        names += [name for name in drawn if name.startswith(tuple(starts)) and name not in gone]
+    return list(dict.fromkeys(names))
+
+
+def write_routes(folder, routes):
+    """models.json in the mod folder: where the game finds each model, for scripts and mods that use them."""
+    (Path(folder) / 'models.json').write_bytes((json.dumps(dict(sorted(routes.items())), indent=2) + '\n').encode('utf-8'))
+
+
 def port_with_counterparts(job, folder, pack, plan_file, game, other):
     """port, for the bodies of one game that take the animations of their counterparts in another.
 
     plan_file: {"counterparts": {start of a model name: body of the other game}, "clips_below": folder for the clips only
-    this game has, "extra": models no text names, "looks": rules of texture_recolor that add skins}. The longest start
+    this game has, "extra": models no text names, "below", "not_in", "leave_out" {model: why}: see planned_models, "looks": rules of texture_recolor that add skins}. The longest start
     counts. A model that has no animation models, or no counterpart, keeps what it has.
     """
     import rut_paths
@@ -86,7 +114,9 @@ def port_with_counterparts(job, folder, pack, plan_file, game, other):
     import universal_tf2port as tf2port
 
     plan, root, work = json.loads(Path(plan_file).read_text(encoding='utf-8')), Path(job.sources[game]), Path(job.work)
-    extra, starts = plan.get('extra', []), plan.get('counterparts', {})
+    extra, starts = planned_models(root, plan, Path(plan_file).parents[2]), plan.get('counterparts', {})
+    for name, why in plan.get('leave_out', {}).items():
+        job.report(f'{name} is left out: {why}')
     names = list(dict.fromkeys([*marked_models(folder), *extra]))
     made = SourceSet(root, work / 'set')
     made.add_models(names)

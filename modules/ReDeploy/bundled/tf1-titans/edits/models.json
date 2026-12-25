@@ -1,0 +1,14 @@
+{
+  "_doc": "below: starts of the model names of the game that this mod brings. counterparts: start of a model name and the Titanfall 2 body whose animation models those bodies get.",
+  "below": [
+    "models/titans/",
+    "models/gibs/titan_gibs/",
+    "models/weapons/arms/atlaspov",
+    "models/weapons/arms/ogrepov",
+    "models/weapons/arms/stryderpov"
+  ],
+  "counterparts": {
+    "models/titans/": "models/titans/medium/titan_medium_ajax.mdl"
+  },
+  "clips_below": "tf1"
+}

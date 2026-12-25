@@ -1,0 +1,14 @@
+{
+  "_doc": "below: starts of the model names of the game that this mod brings, without those of the mods in not_in. leave_out: models that cannot be ported and why.",
+  "below": [
+    "models/"
+  ],
+  "not_in": [
+    "tf1-human-npcs",
+    "tf1-robot-npcs",
+    "tf1-titans"
+  ],
+  "leave_out": {
+    "models/dev/envballs.mdl": "2 of its 6 test balls use the Refract shader, which has no Season 3 model material yet"
+  }
+}

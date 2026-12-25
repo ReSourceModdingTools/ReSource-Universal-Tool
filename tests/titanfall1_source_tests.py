@@ -259,6 +259,30 @@ class Counterparts(unittest.TestCase):
             self.assertEqual(port.call_args.kwargs['source'][0], 'one')
 
 
+class PlannedModels(unittest.TestCase):
+    def test_a_mod_takes_the_drawn_models_no_other_mod_brings(self):
+        import json
+
+        sys.path.insert(0, str(ROOT / 'modules/ReBuild/ai_authoring'))
+        import npc_mods
+
+        with tempfile.TemporaryDirectory() as folder:
+            root, mods = Path(folder, 'game'), Path(folder, 'mods')
+            files = [root / 'models' / n for n in ('a/one.mdl', 'a/one.vvd', 'a/clips.mdl', 'a/clips.vvd', 'b/two.mdl', 'b/two.vvd',
+                                                   'b/bad.mdl', 'b/bad.vvd', 'b/named.mdl', 'b/named.vvd', 'b/no_mesh.mdl')]
+            plans = {'first': {'below': ['models/a/']},
+                     'rest': {'below': ['models/'], 'not_in': ['first'], 'leave_out': {'models/b/bad.mdl': 'why'}, 'extra': ['models/x.mdl']}}
+            for path in [*files, *(mods / m / 'edits/models.json' for m in plans)]:
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.write_bytes(path.name.encode())
+            for mod, plan in plans.items():
+                (mods / mod / 'edits/models.json').write_text(json.dumps(plan))
+            (mods / 'first/type.txt').write_text('"model" "@models/b/named.mdl@"')
+            with mock.patch('port_models.included_routes', lambda data: ['models\\A\\clips.mdl'] if data == b'one.mdl' else []):
+                found = {m: npc_mods.planned_models(root, plan, mods) for m, plan in plans.items()}
+        self.assertEqual(found, {'first': ['models/a/one.mdl'], 'rest': ['models/x.mdl', 'models/b/two.mdl']})
+
+
 class LoadedTypes(unittest.TestCase):
     def test_every_type_loads_what_no_script_of_the_mod_loads(self):
         import npc_mods

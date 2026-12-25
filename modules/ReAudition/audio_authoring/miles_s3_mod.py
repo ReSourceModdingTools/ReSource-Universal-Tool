@@ -2,6 +2,7 @@
 
 import ctypes as c
 from hashlib import sha256
+import itertools
 import json
 import math
 import os
@@ -438,13 +439,20 @@ def read_native_event_metadata(sdk, ship, bank, project='audio.mprj', stock=None
     project_status = api('ProjectGetStatus', i32, ptr)
     wait(lambda: project_status(driver))
     load = api('BankLoad', ptr, ptr, text, text, text, text)
+    patch = api('BankPatch', i32, ptr, text, text)
     status = api('BankGetStatus', i32, ptr, c.POINTER(i32))
     patches = i32()
     for name, folder in (*((name, stock) for name in source_banks), (bank, ship)):
-        files = (path(name + end, folder) for end in ('.mbnk', '_stream.mstr', '_english.mstr'))
-        handle = load(driver, *files, name.encode('ascii'))
+        streams = [name + '_stream', name + '_english']
+        handle = load(driver, path(name + '.mbnk', folder), *(path(s + '.mstr', folder) for s in streams), name.encode('ascii'))
         if not handle:
             raise ValueError(f'Miles rejected the bank {name}.')
+        for number in itertools.count(1):   # the bank is ready when its patches are there too
+            files = [f'{s}_patch_{number}.mstr' for s in streams]
+            if not all((folder / file).is_file() for file in files):
+                break
+            if patch(handle, *(path(file, folder) for file in files)) != 1:
+                raise ValueError(f'Miles rejected patch {number} of the bank {name}.')
         wait(lambda: status(handle, c.byref(patches)))
 
     count = api('BankGetEventCount', u32, ptr)(handle)

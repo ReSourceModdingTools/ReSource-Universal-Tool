@@ -26,21 +26,21 @@
    },
    {
     "part": "piston",
-    "key": {
+    "all": true,
+    "shine_key": {
      "hue": [
       270,
       330
      ],
      "chroma": [
-      12,
+      14,
       120
      ],
      "light": [
       5,
       100
      ]
-    },
-    "all": true
+    }
    },
    {
     "part": "paint",
@@ -120,7 +120,7 @@
      ]
     },
     "piston": {
-     "color": [
+     "shine": [
       88,
       90,
       94
@@ -159,13 +159,7 @@
       40
      ]
     },
-    "piston": {
-     "color": [
-      72,
-      72,
-      66
-     ]
-    },
+    "piston": null,
     "band": null
    }
   },
@@ -194,7 +188,7 @@
      ]
     },
     "piston": {
-     "color": [
+     "shine": [
       66,
       67,
       71
@@ -234,10 +228,10 @@
      ]
     },
     "piston": {
-     "color": [
-      58,
-      59,
-      63
+     "shine": [
+      72,
+      73,
+      77
      ]
     },
     "band": {

@@ -12,7 +12,9 @@ Everything specific to a model or a faction is in a rules file (schema texture-r
   kits       named lists of parts that materials share ("kit": a name or a list of names)
 
 A palette entry names a swatch, or gives a plain paint "color". A part may also ask for a range of "gloss": artists
-give fabric, paint and bare metal their own gloss, so it tells them apart where the color does not. "size" is the
+give fabric, paint and bare metal their own gloss, so it tells them apart where the color does not. Bare metal has its
+color in the reflection and a dark paint: "shine_key" is a key for the color of the reflection, and "shine" in a palette
+entry paints that reflection. An entry with only a "shine" leaves the paint as it is. "size" is the
 texture size the coordinates of a material were written for; other mips and sizes are scaled to it.
 
 The source is a folder with materials and textures (VMT and VTF), a folder exported from RPAKs (material and
@@ -929,6 +931,18 @@ def recolor_material(root, rules, variant, name, triangles, output, suffix):
             for y in range(height)
             for x in range(width)
         ]
+    spec = load(maps[SPECULAR]) if SPECULAR in maps else None
+    same = spec is not None and (spec.width, spec.height) == (width, height)
+    spec_before = spec.pixels() if spec else None
+    mirror = None
+    if any('shine_key' in p for p in parts):
+        _check(spec, name + ' has no reflection texture for a shine_key.')
+        soft = blurred(spec_before, spec.width, spec.height, rule.get('smooth', 1))
+        mirror = [
+            soft[y * spec.height // height * spec.width + x * spec.width // width] & 0xFFFFFF
+            for y in range(height)
+            for x in range(width)
+        ]
     areas = [area_mask(p, label, width, height) for p in parts]
     combined = [0] * (width * height)
     for bit, mask in enumerate(areas):
@@ -943,9 +957,9 @@ def recolor_material(root, rules, variant, name, triangles, output, suffix):
             found = labs[v] = to_lab(_split(v))
         return found
 
-    def weight_of(bits, v, shine):
+    def weight_of(bits, v, shine, reflection):
         """Final share of every part: a later rule covers the earlier ones."""
-        found = weights.get((bits, v, shine))
+        found = weights.get((bits, v, shine, reflection))
         if found is None:
             left, found = 1.0, []
             for bit in reversed(range(len(parts))):
@@ -953,19 +967,18 @@ def recolor_material(root, rules, variant, name, triangles, output, suffix):
                     w = left * key_weight(parts[bit].get('key'), lab_of(v))
                     if w and 'gloss' in parts[bit]:
                         w *= _band(shine / 63, parts[bit]['gloss'], parts[bit].get('gloss_soft', 0.06))
+                    if w and 'shine_key' in parts[bit]:
+                        w *= key_weight(parts[bit]['shine_key'], lab_of(reflection))
                     if w > 0.004:
                         found.append((bit, w))
                         left -= w
-            weights[bits, v, shine] = found
+            weights[bits, v, shine, reflection] = found
         return found
 
     shares = [
-        weight_of(bits, v & 0xFFFFFF, g) if bits else ()
-        for bits, v, g in zip(combined, smooth, gloss or bytes(len(combined)))
+        weight_of(bits, v & 0xFFFFFF, g, m) if bits else ()
+        for bits, v, g, m in zip(combined, smooth, gloss or bytes(len(combined)), mirror or bytes(len(combined)))
     ]
-    spec = load(maps[SPECULAR]) if SPECULAR in maps else None
-    same = spec is not None and (spec.width, spec.height) == (width, height)
-    spec_before = spec.pixels() if spec else None
     spec_ground = array('I', spec_before) if spec else None
     if same:
         for item in rule.get('clean', ()):
@@ -985,13 +998,16 @@ def recolor_material(root, rules, variant, name, triangles, output, suffix):
         own_spread = Spread(counts)
         if 'color' in choice:
             color, shine = Paint(choice['color'], own_spread, choice), None
+        elif 'swatch' not in choice:
+            color = shine = None
         else:
             color, shine = swatch_spreads(root, rules['swatches'][choice['swatch']])
-        transfer = Transfer(own_spread, color, choice)
+        transfer = color and Transfer(own_spread, color, choice)
         gloss = None
         if same and shine:
             gloss = Transfer(Spread(_count(spec_ground, own)), shine, {'dirt': 0.0, 'tone_only': True})
-        elif same and 'shine' in choice:
+        elif 'shine' in choice:
+            _check(same, name + ' has a reflection of another size than its paint.')
             # Bare metal colors the reflection, not the albedo: a paint over it needs a reflection of its own.
             own_shine = Spread(_count(spec_ground, own))
             gloss = Transfer(own_shine, Paint(choice['shine'], own_shine, choice), {'dirt': 0.0})

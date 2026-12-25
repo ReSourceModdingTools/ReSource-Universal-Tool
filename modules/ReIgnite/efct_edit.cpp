@@ -827,6 +827,60 @@ void check_child_graph(const EfctDefinition &d)
 }
 std::vector<std::string> first_use_dictionary(const EfctDefinition &d, std::map<std::string, std::uint16_t> &symbols);
 }
+bool order_for_registration(EfctDefinition &d, std::set<std::string> &registered)
+{
+    check_child_graph(d);
+    bool loads = true;
+    std::set<std::string> own;
+    for (const auto &e : d.elements)
+    {
+        // The first definition of a name wins: a registered element is skipped with its links.
+        if (registered.contains(e.name) || own.contains(e.name))
+            continue;
+        for (const auto &link : e.children)
+        {
+            const auto &child = d.elements[link.index].name;
+            loads = loads && (registered.contains(child) || own.contains(child));
+        }
+        own.insert(e.name);
+    }
+    if (!loads)
+    {
+        const auto n = d.elements.size();
+        std::vector<std::uint32_t> order, index(n, UINT32_MAX);
+        for (std::size_t root = 0; root < n; ++root)
+        {
+            std::vector<std::pair<std::size_t, std::size_t>> stack; // element, next link
+            if (index[root] == UINT32_MAX)
+                stack.emplace_back(root, 0);
+            while (!stack.empty())
+            {
+                const auto at = stack.back().first;
+                const auto &children = d.elements[at].children;
+                if (stack.back().second < children.size())
+                {
+                    const std::size_t child = children[stack.back().second++].index;
+                    if (index[child] == UINT32_MAX)
+                        stack.emplace_back(child, 0);
+                    continue;
+                }
+                index[at] = static_cast<std::uint32_t>(order.size());
+                order.push_back(static_cast<std::uint32_t>(at));
+                stack.pop_back();
+            }
+        }
+        std::vector<EfctElement> elements;
+        elements.reserve(n);
+        for (const auto at : order)
+            elements.push_back(std::move(d.elements[at]));
+        for (auto &e : elements)
+            for (auto &link : e.children)
+                link.index = index[link.index];
+        d.elements = std::move(elements);
+    }
+    registered.merge(own);
+    return !loads;
+}
 void normalize_for_pack(EfctDefinition &d)
 {
     check_child_graph(d);
@@ -1431,6 +1485,7 @@ Bytes write_rpak(std::span<const EfctDefinition> effects)
     std::vector<std::pair<std::uint32_t, std::uint32_t>> pointers;
     std::vector<Bytes> assets;
     std::set<U> seen;
+    std::set<std::string> registered;
     for (std::size_t first = 0; first < effects.size(); first += kEfctHeadsPerPage)
     {
         const auto count = std::min(kEfctHeadsPerPage, effects.size() - first);
@@ -1442,7 +1497,9 @@ Bytes write_rpak(std::span<const EfctDefinition> effects)
             const auto &effect = effects[first + k];
             if (!effect.guid || !seen.insert(effect.guid).second)
                 throw Error("Invalid/duplicate EFCT identity");
-            const auto encoded = encode_efct_asset(effect);
+            auto ordered = effect;
+            order_for_registration(ordered, registered);
+            const auto encoded = encode_efct_asset(ordered);
             if (data_page == UINT32_MAX || !efct_page_fits(pages[data_page].bytes.size(), encoded))
             {
                 data_page = static_cast<std::uint32_t>(pages.size());

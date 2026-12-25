@@ -220,7 +220,7 @@ Bytes patch_rpak_image(Bytes image, std::span<const EfctDefinition> definitions,
         for (const auto &e : p.definition->elements)
             if (auto id = element_id(e.header); !id.empty() && id != std::string(16, '\0'))
                 wanted.insert(id);
-    auto scan = [&](const Asset &a) {
+    auto each_element = [&](const Asset &a, const auto &visit) {
         if (a.type != "efct" || a.version != 2 || a.header.size != 16 || get<U>(b, a.header.offset + 8) != 1)
             return;
         const auto data = resolve(l, b, a.header.offset);
@@ -231,12 +231,17 @@ Bytes patch_rpak_image(Bytes image, std::span<const EfctDefinition> definitions,
         if (base > b.size() || count > (b.size() - base) / 416) // every element must lie inside the image
             return;
         for (U i = 0; i < count; ++i)
-        {
-            const auto e = base + i * 416;
+            visit(base + i * 416);
+    };
+    auto element_names = [&](const Asset &a, std::set<std::string> &names) {
+        each_element(a, [&](U e) { names.insert(cstring(l, b, e)); });
+    };
+    auto scan = [&](const Asset &a) {
+        each_element(a, [&](U e) {
             std::string id(reinterpret_cast<const char *>(b.data() + e + 8), 16);
             if (wanted.contains(id) && !fallback_by_id.contains(id))
                 fallback_by_id[id] = cstring(l, b, e + 128);
-        }
+        });
     };
     for (const auto &p : plans)
         if (!p.added)
@@ -262,9 +267,27 @@ Bytes patch_rpak_image(Bytes image, std::span<const EfctDefinition> definitions,
     const auto data_align = static_cast<std::uint32_t>(std::max<U>(16, segment_align(data_segment)));
     EfctEncodeOptions encode;
     encode.fallback = fallback;
-    for (const auto &p : plans)
+    // Elements register in table order: replaced effects keep their place, added ones follow the table.
+    std::vector<EfctDefinition> ordered(plans.size());
+    std::set<std::string> registered;
+    std::unordered_map<std::size_t, std::size_t> plan_of;
+    for (std::size_t i = 0; i < plans.size(); ++i)
     {
-        const auto encoded = encode_efct_asset(*p.definition, encode);
+        ordered[i] = *plans[i].definition;
+        if (!plans[i].added)
+            plan_of[plans[i].asset] = i;
+    }
+    for (const auto &a : src.assets)
+        if (const auto found = plan_of.find(a.index); found != plan_of.end())
+            order_for_registration(ordered[found->second], registered);
+        else
+            element_names(a, registered);
+    for (std::size_t i = 0; i < plans.size(); ++i)
+        if (plans[i].added)
+            order_for_registration(ordered[i], registered);
+    for (std::size_t i = 0; i < plans.size(); ++i)
+    {
+        const auto encoded = encode_efct_asset(ordered[i], encode);
         if (pages.empty() || !efct_page_fits(pages.back().bytes.size(), encoded))
             pages.push_back({static_cast<std::uint32_t>(data_segment), data_align, {}});
         const auto page = static_cast<std::uint32_t>(l.page_count + pages.size() - 1);
@@ -863,7 +886,8 @@ void test_efct_rpak_patch()
     const auto before = parse_normalized_rpak_metadata("test.rpak", source);
     const auto parsed = inspect_efct(before, before.assets.at(0));
     check(parsed.elements.size() == 2 && parsed.elements[0].children.size() == 1, "synthetic source parses");
-    // Edit: change a field, add an operator; add a second effect.
+    // Edit: change a field, add an operator; add a second effect. Neither effect has its child earlier
+    // in the table, so both are written with the child first.
     auto edited = parsed;
     edited.elements[0].maximum_particles = 77;
     edited.elements[1].groups[1].push_back(test_operator("Movement Basic", 0x33));
@@ -875,19 +899,19 @@ void test_efct_rpak_patch()
     const auto after = parse_normalized_rpak_metadata("patched.rpak", patched);
     check(after.assets.size() == 2 && after.segments.size() == 5, "patched tables");
     const auto back = inspect_efct(after, after.assets.at(0));
-    check(back.name == edited.name && back.elements.size() == 2 && back.elements[0].maximum_particles == 77,
+    check(back.name == edited.name && back.elements.size() == 2 && back.elements[1].maximum_particles == 77,
           "edited scalar round trip");
-    check(back.elements[1].groups[1].size() == 1 && back.elements[1].groups[1][0].name == "Movement Basic" &&
-              back.elements[1].groups[1][0].payload == edited.elements[1].groups[1][0].payload,
+    check(back.elements[0].groups[1].size() == 1 && back.elements[0].groups[1][0].name == "Movement Basic" &&
+              back.elements[0].groups[1][0].payload == edited.elements[1].groups[1][0].payload,
           "added operator round trip");
-    check(back.elements[0].groups[0][0].payload == parsed.elements[0].groups[0][0].payload &&
-              back.elements[0].children.size() == 1 && back.elements[0].children[0].index == 1,
+    check(back.elements[1].groups[0][0].payload == parsed.elements[0].groups[0][0].payload &&
+              back.elements[1].children.size() == 1 && back.elements[1].children[0].index == 0,
           "untouched content preserved");
-    check(std::equal(back.elements[0].header.begin() + 160, back.elements[0].header.end(),
+    check(std::equal(back.elements[1].header.begin() + 160, back.elements[1].header.end(),
                      parsed.elements[0].header.begin() + 160),
           "header scalars preserved");
     const auto added = inspect_efct(after, after.assets.at(1));
-    check(added.guid == extra.guid && added.elements.size() == 2 && added.elements[1].material == "effects/test_1",
+    check(added.guid == extra.guid && added.elements.size() == 2 && added.elements[0].material == "effects/test_1",
           "added effect round trip");
     const auto &opaque_page = after.segments.at(2);
     check(std::equal(opaque.begin(), opaque.end(),

@@ -65,6 +65,22 @@ void same(const EfctDefinition &a, const EfctDefinition &b, bool exact_header, c
         }
     }
 }
+// The game needs each child registered before its parent; an order that already loads is kept.
+void registration_order(const EfctDefinition &parent_first)
+{
+    const auto &child = parent_first.elements[1];
+    std::set<std::string> none, resident{child.name};
+    auto alone = parent_first, after_child = parent_first;
+    check(order_for_registration(alone, none) && alone.elements[0].name == child.name &&
+              alone.elements[1].name == parent_first.elements[0].name && alone.elements[1].children[0].index == 0 &&
+              alone.elements[1].children[0].time == parent_first.elements[0].children[0].time,
+          "a child that is not registered yet moves before its parent");
+    check(none.size() == 2, "registered names are collected");
+    check(!order_for_registration(alone, resident) && alone.elements[0].name == child.name, "an order that loads stays");
+    resident = {child.name};
+    check(!order_for_registration(after_child, resident) && after_child.elements[1].name == child.name,
+          "the shipped order stays when the child is an earlier effect");
+}
 void round_trip(const EfctDefinition &source)
 {
     const auto back = from_pack_json(to_pack_json(std::span(&source, 1)));
@@ -94,6 +110,8 @@ void round_trip(const EfctDefinition &source)
     std::filesystem::remove(file, ignored);
     check(error.empty(), "written RPak did not load: " + error);
     auto expected = source;
+    std::set<std::string> registered;
+    order_for_registration(expected, registered);
     normalize_for_pack(expected);
     same(expected, *inspected, false, "RPak round trip");
     const auto compiled = compile_efct(*inspected);
@@ -172,7 +190,7 @@ void test_efct_edit()
     add(child, "Lifespan Decay", 1);
     add(child, "render_animated_sprites", 2);
     d.elements.push_back(std::move(child));
-    root.children.push_back({.25f, 0, 1});
+    d.elements[0].children.push_back({.25f, 0, 1}); // not through `root`: the element list has grown
     for (auto &e : d.elements)
         sync_header(e);
     // Typed field write/read: payload, prefix and header.
@@ -210,6 +228,7 @@ void test_efct_edit()
     check(h.can_undo() && h.undo_label() == "capacity" && h.undo()->elements[0].maximum_particles == 16 &&
               h.redo()->elements[0].maximum_particles == 32,
           "undo/redo");
+    registration_order(d);
     round_trip(d);
     if (auto corpus = corpus_effect())
         round_trip(*corpus);

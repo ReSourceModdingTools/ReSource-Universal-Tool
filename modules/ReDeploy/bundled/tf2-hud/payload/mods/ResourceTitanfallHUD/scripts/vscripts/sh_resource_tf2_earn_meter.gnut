@@ -17,6 +17,9 @@ global enum eResourceTF2MeterMode
 {
     DISABLED,
     DEFAULT,
+    CORE,
+    CORE_ACTIVE,
+    PET,
 }
 
 global enum eResourceTF2RewardState

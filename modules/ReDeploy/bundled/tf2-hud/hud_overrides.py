@@ -42,6 +42,13 @@ class Edit:
         body = ''.join(f'\n\t{line}' for line in lines)
         self.sub(f'change {function}', r'^(\w+ function ' + function + r'\s*\([^\n]*\)[^\S\n]*\n\{)', lambda m: m[1] + body)
 
+    def uncomment(self, name, start):
+        """Bring back the lines of a branch that Season 3 has as comments: from the line with start to its closing brace."""
+        self.sub(
+            name, r'^([^\S\n]*)//([^\n]*' + re.escape(start) + r'[^\n]*\n)((?:[^\S\n]*//[^\n]*\n)*?)([^\S\n]*)//\}',
+            lambda m: m[1] + m[2] + re.sub(r'(?m)^([^\S\n]*)//', r'\1', m[3]) + m[4] + '}',
+        )
+
     def route_calls(self):
         self.sub('route the RUI calls', CALL, lambda m: f'{hud_scripts.PREFIX}{m[1]}(')
 
@@ -280,6 +287,87 @@ void function ResourceTitanfallHUD_HideStockAmmoHint()
 ''')
 
 
+# ---------------------------------------------------------------- the cockpit of a Titan
+
+# Season 3 still has the cockpit script of Titanfall 2, but with a fixed name for every Titan and without the parts that
+# read a Titan loadout. These operations bring back what Titanfall 2 does.
+TITAN_NAME = r'string titanName = "[^"\n]*"//GetTitanCharacterName\( player \)'
+
+
+def titan_cockpit(edit):
+    edit.sub('name the Titan', TITAN_NAME, 'string titanName = ResourceTitanHUD_GetTitanName( player )')
+    edit.replace(
+        'hide the second screen', '//RuiSetDrawGroup( file.cockpitAdditionalRui, RUI_DRAW_NONE )', 'RuiSetVisible( file.cockpitAdditionalRui, false )')
+    edit.replace(
+        'show the second screen', '//RuiSetDrawGroup( file.cockpitAdditionalRui, RUI_DRAW_COCKPIT )', 'RuiSetVisible( file.cockpitAdditionalRui, true )')
+    edit.replace(
+        'hide the cockpit', '//RuiSetDrawGroup( tcRUI.rui, isVisible ? tcRUI.drawGroup : RUI_DRAW_NONE )', 'RuiSetVisible( tcRUI.rui, isVisible && ResourceTitanHUD_IsEnabled() )')
+    edit.sub('name the class of the Titan', r'string titanClass = "[^"\n]*"//titanLoadout\.titanClass', 'string titanClass = ResourceTitanHUD_GetTitanName( GetLocalClientPlayer() )')
+    # The hint for the core belongs to the Titan of the campaign.
+    edit.sub(
+        'create the core hint', r'^([^\S\n]*)(file\.coreHintRui = CreateTitanCockpitRui\( [^\n]* \))$',
+        r'\1if ( ResourceTitanHUD_GetTitanName( player ) == "bt" )' '\n' r'\1{' '\n' r'\1\t\2' '\n' r'\1\tif ( IsValid( player.GetTitanSoul() ) )' '\n'
+        r'\1\t\tLinkCoreHint( player.GetTitanSoul() )' '\n' r'\1}',
+    )
+    edit.sub(
+        'name the upgrades', r'^([^\S\n]*)/\*if \( index == 1 \)$[\s\S]*?^[^\S\n]*\}\*/\s*unreachable$',
+        r'\1return ResourceTitanHUD_GetUpgradeLine( player, index )',
+    )
+    edit.declare('ResourceTitanHUD_OpenCockpit', 'ClTitanCockpit_Init')
+    edit.declare('ResourceTitanHUD_GetCockpitScreens', 'ClTitanCockpit_Init')
+    edit.declare('ResourceTitanHUD_SetCockpitState', 'ClTitanCockpit_Init')
+    edit.append('''
+// Shows the screens for a cockpit model, without a player in a Titan.
+void function ResourceTitanHUD_OpenCockpit( entity cockpit )
+{
+	ShowRUIHUD( cockpit )
+}
+
+// Front, second, lower, core hint. One that is not there is null.
+array<var> function ResourceTitanHUD_GetCockpitScreens()
+{
+	return [ file.cockpitRui, file.cockpitAdditionalRui, file.cockpitLowerRui, file.coreHintRui ]
+}
+
+void function ResourceTitanHUD_SetCockpitState( bool doomed, bool ejecting )
+{
+	SetCockpitUIDoomedState( doomed )
+	SetCockpitUIEjectingState( ejecting )
+}
+''')
+    edit.route_calls()
+
+
+def titan_energy(edit):
+    edit.enter('FlashEnergyNeeded_Bar', ['ResourceTitanHUD_FlashEnergyNeeded( neededEnergy )'])
+
+
+def warnings(edit):
+    edit.replace('find the soul', '//entity soul = GetSoulFromPlayer( player )', 'entity soul = GetSoulFromPlayer( player )')
+    edit.uncomment('warn of a lock on the Titan', 'eStatusEffect.lockon_detected_titan')
+    edit.sub(
+        'warn of fire', r'^([^\S\n]*)(//else if \( [^\n]*WEAPONFLAG_AMPED)',
+        lambda m: ''.join(m[1] + line + '\n' for line in (
+            'else if ( ResourceTitanHUD_HasStatusEffect( player, "thermite" ) )', '{',
+            '\tRuiSetString( file.lockon_hud, "lockMessage", "#THERMITE_WARNING" )',
+            '\tRuiSetGameTime( file.lockon_hud, "lockEndTime", RUI_BADGAMETIME )',
+            '\tRuiSetBool( file.lockon_hud, "isVisible", true )',
+            *(f'\tRuiSetBool( file.lockon_hud, "{side}Lock", false )' for side in ('north', 'south', 'west', 'east')), '}',
+        )) + m[0],
+    )
+    edit.uncomment('tell of an amped weapon', 'WEAPONFLAG_AMPED')
+    # The compiler of Season 3 takes 32 scopes in each other, and every else is one more. So the rest of the chain has its own function.
+    rest = []
+    edit.sub(
+        'give the chain of warnings a second function', r'^([^\S\n]*)else (if \( ResourceTitanHUD_HasStatusEffect[\s\S]*?^\1else\n\1\{\n[\s\S]*?^\1\}\n)',
+        lambda m: rest.append(m[2]) or f'{m[1]}else\n{m[1]}{{\n{m[1]}\tResourceTitanHUD_ShowOtherWarnings( player, borderColor )\n{m[1]}}}\n',
+    )
+    # A call of the game takes a value of a table as it is, a function of a script needs its type.
+    edit.sub('give the arrows a type', r'(RuiSetBool\( file\.lockon_hud, "\w+Lock", )(showArrows\.\w+)( \))', r'\1expect bool( \2 )\3')
+    edit.append('\nvoid function ResourceTitanHUD_ShowOtherWarnings( entity player, vector borderColor )\n{\n\t\t' + rest[0] + '}\n')
+    edit.route_calls()
+
+
 # ---------------------------------------------------------------- widgets named by layouts and NPC settings
 
 
@@ -300,6 +388,10 @@ def scripts(overviews):
         VSCRIPTS + 'client/cl_scoreboard_mp.nut': scoreboard,
         VSCRIPTS + 'gamemodes/survival/cl_gamemode_survival.nut': survival,
         VSCRIPTS + 'client/rui/cl_weapon_status.gnut': weapon_status,
+        VSCRIPTS + 'client/cl_titan_cockpit.nut': titan_cockpit,
+        VSCRIPTS + 'titan/sh_ion_energy.gnut': titan_energy,
+        VSCRIPTS + 'titan/cl_tone_hud.gnut': wrapped,
+        VSCRIPTS + 'weapons/cl_smart_ammo.gnut': warnings,
     }
 
 

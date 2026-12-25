@@ -1,0 +1,497 @@
+// The HUD of a player in a Titan. The screens of the cockpit are in cl_titan_cockpit.nut, the slots in cl_resource_titanfall_hud.gnut
+// and the core meter in cl_resource_tf2_earn_meter.gnut. This file tells them about the Titan, has the displays of single Titans, and
+// has the switch and the test for all of it:
+//   script_client ResourceTitanHUD_SetEnabled( false )   hides the whole Titan HUD, true shows it again
+//   script_client ResourceTitanHUD_Demo( "ion" )         shows the HUD of a Titan with running values, without a Titan
+//   script_client ResourceTitanHUD_Demo( "" )            ends that
+global function ResourceTitanHUD_Init
+global function ResourceTitanHUD_SetEnabled
+global function ResourceTitanHUD_IsEnabled
+global function ResourceTitanHUD_IsDemo
+global function ResourceTitanHUD_Demo
+global function ResourceTitanHUD_GetTitanName
+global function ResourceTitanHUD_GetNameOfTitan
+global function ResourceTitanHUD_GetUpgradeLine
+global function ResourceTitanHUD_GetCoreIcon
+global function ResourceTitanHUD_FlashEnergyNeeded
+global function ResourceTitanHUD_HasStatusEffect
+
+const asset COCKPIT_MODEL = $"mdl/weapons/arms/pov_titan_medium_cockpit.rmdl"
+const string UPGRADING_TITAN = "vanguard"
+const string SMART_CORE = "mp_titancore_siege_mode"
+const string SHARED_ENERGY = "shared_energy"
+const float ENERGY_TOTAL = 1000.0
+// The test runs through all states of the HUD in this time.
+const float DEMO_LOOP = 12.0
+
+struct
+{
+    bool enabled = true
+    string demo = ""
+    float demoStart
+    var energyRui
+    var smartCoreRui
+} file
+
+void function ResourceTitanHUD_Init()
+{
+    RegisterSignal( "ResourceTitanHUD_EndDemo" )
+    AddTitanCockpitManagedRUI( CreateEnergyBar, DestroyEnergyBar, ShouldShowEnergyBar, RUI_DRAW_COCKPIT )
+    AddTitanCockpitManagedRUI( CreateSmartCore, DestroySmartCore, ShouldShowSmartCore, RUI_DRAW_COCKPIT )
+    AddLocalPlayerDidDamageCallback( FlashCriticalHit )
+}
+
+void function ResourceTitanHUD_SetEnabled( bool enabled )
+{
+    file.enabled = enabled
+    UpdateTitanCockpitVisibility()
+}
+
+bool function ResourceTitanHUD_IsEnabled()
+{
+    return file.enabled
+}
+
+bool function ResourceTitanHUD_IsDemo()
+{
+    return file.demo != ""
+}
+
+// The titanCharacterName of the Titan the player is in, or "".
+string function ResourceTitanHUD_GetTitanName( entity player )
+{
+    if ( file.demo != "" )
+        return file.demo
+    if ( !IsValid( player ) || !player.IsTitan() )
+        return ""
+    return GetGlobalSettingsString( player.GetPlayerSettings(), "titanCharacterName" )
+}
+
+// The same for a Titan without its pilot.
+string function ResourceTitanHUD_GetNameOfTitan( entity titan )
+{
+    if ( !IsValid( titan ) || !IsValid( titan.GetTitanSoul() ) )
+        return ""
+    return GetGlobalSettingsString( GetSoulPlayerSettings( titan.GetTitanSoul() ), "titanCharacterName" )
+}
+
+// The status effect may come from another mod.
+bool function ResourceTitanHUD_HasStatusEffect( entity player, string name )
+{
+    return GetSeverity( player, name ) > 0.0
+}
+
+int function GetStatusEffectIndex( string name )
+{
+    table constants = getconsttable()
+    if ( !( "eStatusEffect" in constants ) )
+        return -1
+    table effects = expect table( constants["eStatusEffect"] )
+    return name in effects ? expect int( effects[name] ) : -1
+}
+
+float function GetSeverity( entity player, string name )
+{
+    int index = GetStatusEffectIndex( name )
+    return index == -1 ? 0.0 : StatusEffect_GetSeverity( player, index )
+}
+
+// ---------------------------------------------------------------- the Titan that upgrades itself
+
+bool function HasAnyMod( entity weapon, array<string> mods )
+{
+    if ( !IsValid( weapon ) )
+        return false
+    foreach ( string mod in mods )
+        if ( weapon.HasMod( mod ) )
+            return true
+    return false
+}
+
+// Which of the 3 upgrades of a step the Titan has, seen from its weapons. The client does not know the loadout.
+array<int> function GetInstalledUpgrades( entity player, int step )
+{
+    entity primary = null
+    if ( player.GetMainWeapons().len() > 0 )
+        primary = player.GetMainWeapons()[0]
+    entity right = player.GetOffhandWeapon( OFFHAND_RIGHT )
+    entity left = player.GetOffhandWeapon( OFFHAND_LEFT )
+    array<int> found = []
+    switch ( step )
+    {
+        case 1:
+            if ( HasAnyMod( primary, [ "arc_rounds", "arc_rounds_with_battle_rifle" ] ) )
+                found.append( 1 )
+            if ( HasAnyMod( right, [ "missile_racks", "upgradeCore_MissileRack_Vanguard" ] ) )
+                found.append( 2 )
+            if ( HasAnyMod( left, [ "energy_transfer", "energy_field_energy_transfer" ] ) )
+                found.append( 3 )
+            break
+        case 2:
+            if ( HasAnyMod( player.GetOffhandWeapon( OFFHAND_ANTIRODEO ), [ "rapid_rearm" ] ) )
+                found.append( 4 )
+            if ( HasAnyMod( player.GetOffhandWeapon( OFFHAND_INVENTORY ), [ "maelstrom" ] ) )
+                found.append( 5 )
+            if ( HasAnyMod( left, [ "energy_field", "energy_field_energy_transfer" ] ) )
+                found.append( 6 )
+            break
+        case 3:
+            if ( IsValid( right ) && right.GetWeaponClassName() == "mp_titanweapon_shoulder_rockets" )
+                found.append( 7 )
+            if ( HasAnyMod( primary, [ "battle_rifle", "arc_rounds_with_battle_rifle" ] ) )
+                found.append( 9 )
+            // The better chassis changes no weapon.
+            if ( found.len() == 0 )
+                found.append( 8 )
+            break
+    }
+    return found
+}
+
+int function GetUpgradeCount( entity player )
+{
+    if ( file.demo != "" )
+        return int( DemoTime() / DEMO_LOOP * 4.0 )
+    entity soul = player.GetTitanSoul()
+    return IsValid( soul ) ? soul.GetTitanSoulNetInt( "upgradeCount" ) : 0
+}
+
+string function ResourceTitanHUD_GetUpgradeLine( entity player, int index )
+{
+    int count = GetUpgradeCount( player )
+    string state = "#UPGRADE_NOT_INSTALLED"
+    if ( file.demo != "" )
+    {
+        if ( index == 4 )
+            return ""
+        if ( count >= index )
+            state = ResourceTitanData_GetUpgradeName( index * 3 )
+    }
+    else if ( index == 4 )
+    {
+        // A second one of the first step comes with the core after the third.
+        array<int> found = GetInstalledUpgrades( player, 1 )
+        if ( found.len() < 2 )
+            return ""
+        state = ResourceTitanData_GetUpgradeName( found[found.len() - 1] )
+    }
+    else if ( count >= index )
+    {
+        array<int> found = GetInstalledUpgrades( player, index )
+        if ( found.len() > 0 )
+            state = ResourceTitanData_GetUpgradeName( found[0] )
+    }
+    if ( count == index - 1 )
+        state = "#UPGRADE_IN_PROGRESS"
+    string title = "#TITAN_UPGRADE1_TITLE"
+    if ( index == 2 )
+        title = "#TITAN_UPGRADE2_TITLE"
+    else if ( index == 3 )
+        title = "#TITAN_UPGRADE3_TITLE"
+    else if ( index == 4 )
+        title = "#TITAN_UPGRADE4_TITLE"
+    return Localize( "#TITAN_UPGRADE_STATUS_N_N", Localize( title ), Localize( state ) )
+}
+
+// The icon in the core meter. While the core runs, the Titan that upgrades itself shows what it just got.
+asset function ResourceTitanHUD_GetCoreIcon( entity player, bool active, bool ready )
+{
+    string name = ResourceTitanHUD_GetTitanName( player )
+    if ( !ResourceTitanData_Has( name ) )
+        return $""
+    if ( active && name == UPGRADING_TITAN )
+    {
+        int step = GetUpgradeCount( player )
+        if ( file.demo != "" )
+            return ResourceTitanData_GetUpgradeIcon( maxint( 1, step * 3 ) )
+        array<int> found = GetInstalledUpgrades( player, step )
+        if ( found.len() > 0 )
+            return ResourceTitanData_GetUpgradeIcon( found[0] )
+    }
+    ResourceTitan titan = ResourceTitanData_Get( name )
+    return ready ? titan.coreReadyIcon : titan.coreBuildingIcon
+}
+
+// ---------------------------------------------------------------- shared energy
+
+bool function ShouldShowEnergyBar()
+{
+    if ( file.demo != "" )
+        return ResourceTitanData_GetWeapon( ResourceTitanData_Get( file.demo ).ordnance ).cooldown == eWeaponCooldownType.shared_energy
+    entity player = GetLocalViewPlayer()
+    if ( !IsAlive( player ) || !player.IsTitan() || player.GetMainWeapons().len() == 0 )
+        return false
+    var kind = player.GetMainWeapons()[0].GetWeaponInfoFileKeyField( "npc_use_check_type" )
+    return kind != null && expect string( kind ) == SHARED_ENERGY
+}
+
+var function CreateEnergyBar()
+{
+    entity player = GetLocalViewPlayer()
+    float total = file.demo != "" ? ENERGY_TOTAL : float( player.GetSharedEnergyTotal() )
+    if ( total > ENERGY_TOTAL )
+        file.energyRui = ResourceTitanfallHUD_CreateTitanCockpitRui( $"ui/ion_energy_bar_fd.rpak" )
+    else
+        file.energyRui = ResourceTitanfallHUD_CreateTitanCockpitRui( $"ui/ion_energy_bar.rpak" )
+    RuiSetFloat( file.energyRui, "energyMax", total )
+    if ( file.demo == "" )
+        RuiTrackFloat( file.energyRui, "energy", player, RUI_TRACK_PLAYER_SHARED_ENERGY )
+    return file.energyRui
+}
+
+void function DestroyEnergyBar()
+{
+    TitanCockpitDestroyRui( file.energyRui )
+    file.energyRui = null
+}
+
+void function ResourceTitanHUD_FlashEnergyNeeded( int needed )
+{
+    if ( file.energyRui == null )
+        return
+    RuiSetFloat( file.energyRui, "energyNeededRatio", float( needed ) / ENERGY_TOTAL )
+    RuiSetGameTime( file.energyRui, "energyNeededFlashStartTime", Time() )
+}
+
+void function FlashCriticalHit( entity attacker, entity victim, vector position, int damageType )
+{
+    if ( file.energyRui != null && ( damageType & DF_CRITICAL ) )
+        RuiSetGameTime( file.energyRui, "criticalHitFlashStartTime", Time() )
+}
+
+// ---------------------------------------------------------------- smart core
+
+bool function ShouldShowSmartCore()
+{
+    if ( file.demo != "" )
+        return ResourceTitanData_Get( file.demo ).core == SMART_CORE
+    entity player = GetLocalViewPlayer()
+    if ( !IsValid( player ) || !player.IsTitan() )
+        return false
+    entity core = player.GetOffhandWeapon( OFFHAND_EQUIPMENT )
+    return IsValid( core ) && core.GetWeaponClassName() == SMART_CORE
+}
+
+var function CreateSmartCore()
+{
+    entity player = GetLocalViewPlayer()
+    file.smartCoreRui = ResourceTitanfallHUD_CreateTitanCockpitRui( $"ui/smart_core.rpak" )
+    int effect = GetStatusEffectIndex( "smartCore" )
+    if ( file.demo == "" && effect != -1 )
+    {
+        RuiTrackFloat( file.smartCoreRui, "smartCoreStatus", player, RUI_TRACK_STATUS_EFFECT_SEVERITY, effect )
+        thread RunSmartCore( player, file.smartCoreRui )
+    }
+    return file.smartCoreRui
+}
+
+void function DestroySmartCore()
+{
+    TitanCockpitDestroyRui( file.smartCoreRui )
+    file.smartCoreRui = null
+}
+
+void function RunSmartCore( entity player, var rui )
+{
+    player.EndSignal( "OnDestroy" )
+    while ( file.smartCoreRui == rui )
+    {
+        bool active = ResourceTitanHUD_HasStatusEffect( player, "smartCore" )
+        entity soul = player.GetTitanSoul()
+        if ( active && IsValid( soul ) && player.GetMainWeapons().len() > 0 )
+        {
+            entity weapon = player.GetMainWeapons()[0]
+            RuiSetBool( rui, "isLocked", HasSmartLock( weapon ) )
+            RuiSetString( rui, "remainingTime", TimeToString( soul.GetCoreChargeExpireTime() - Time(), true, true ) )
+            RuiSetString( rui, "killCountText", "X " + player.p.smartCoreKills )
+            RuiSetFloat( rui, "zoomFrac", player.GetZoomFrac() )
+            RuiSetBool( rui, "hasCloseRangeAmmo", !HasAnyMod( weapon, [ "LongRangeAmmo", "LongRangePowerShot" ] ) )
+        }
+        WaitFrame()
+    }
+}
+
+bool function HasSmartLock( entity weapon )
+{
+    if ( !weapon.SmartAmmo_IsEnabled() )
+        return false
+    foreach ( SmartAmmoTarget target in weapon.SmartAmmo_GetTargets() )
+        if ( target.fraction >= 1.0 )
+            return true
+    return false
+}
+
+// ---------------------------------------------------------------- the test
+
+float function DemoTime()
+{
+    return ( Time() - file.demoStart ) % DEMO_LOOP
+}
+
+void function ResourceTitanHUD_Demo( string name = "" )
+{
+    entity player = GetLocalClientPlayer()
+    player.Signal( "ResourceTitanHUD_EndDemo" )
+    if ( name == "" )
+        return
+    if ( !ResourceTitanData_Has( name ) )
+    {
+        printt( "There is no Titan " + name + ". There are:" )
+        foreach ( string titan in ResourceTitanData_GetNames() )
+            printt( "  " + titan )
+        return
+    }
+    if ( player.IsTitan() )
+    {
+        printt( "The test of the Titan HUD is for a player on foot" )
+        return
+    }
+    thread RunDemo( player, name )
+}
+
+void function RunDemo( entity player, string name )
+{
+    player.EndSignal( "OnDestroy" )
+    player.EndSignal( "OnDeath" )
+    player.EndSignal( "ResourceTitanHUD_EndDemo" )
+    // The screens of the test before this one end first.
+    WaitFrame()
+    file.demo = name
+    file.demoStart = Time()
+    ResourceTitan titan = ResourceTitanData_Get( name )
+    entity cockpit = CreateClientSidePropDynamic( player.EyePosition(), <0, 0, 0>, COCKPIT_MODEL )
+    cockpit.Hide()
+    ResourceTitanHUD_OpenCockpit( cockpit )
+    array<var> screens = ResourceTitanHUD_GetCockpitScreens()
+
+    var ammo = ResourceTitanfallHUD_CreateRetailCockpitRui( ResourceTitanfallHUD_MapWidget( $"ui/ammo_counter.rpak" ), HUD_Z_BASE )
+    var inventory = ResourceTitanfallHUD_CreateRetailCockpitRui( ResourceTitanfallHUD_MapWidget( $"ui/inventory_hud.rpak" ), HUD_Z_BASE )
+    var meter = ResourceTitanfallHUD_CreateRetailCockpitRui( ResourceTitanfallHUD_MapWidget( $"ui/earn_meter.rpak" ), HUD_Z_BASE )
+    array<var> slots = []
+    for ( int i = 0; i < 3; i++ )
+        slots.append( ResourceTitanfallHUD_CreateRetailCockpitRui( ResourceTitanfallHUD_MapWidget( $"ui/ability_hud.rpak" ), HUD_Z_BASE ) )
+
+    OnThreadEnd( function() : ( cockpit, ammo, inventory, meter, slots )
+    {
+        RuiDestroy( ammo )
+        RuiDestroy( inventory )
+        RuiDestroy( meter )
+        foreach ( var slot in slots )
+            RuiDestroy( slot )
+        file.demo = ""
+        if ( IsValid( cockpit ) )
+            cockpit.Destroy()
+    } )
+
+    array<string> weapons = [ titan.special, titan.antirodeo, titan.ordnance ]
+    for ( int i = 0; i < 3; i++ )
+    {
+        ResourceTitanWeapon weapon = ResourceTitanData_GetWeapon( weapons[i] )
+        RuiSetInt( slots[i], "xPos", i )
+        SetDemoSlot( slots[i], weapon )
+        RuiSetFloat( slots[i], "hudIconBlend", ResourceTitanfallHUD_IconBlend( weapon.icon ) )
+    }
+    RuiSetInt( inventory, "xPos", 1 )
+    RuiSetInt( inventory, "yPos", 1 )
+    SetDemoSlot( inventory, ResourceTitanData_GetWeapon( titan.inventory ) )
+    RuiSetFloat( inventory, "minFireFrac", 0.01 )
+    RuiSetFloat( inventory, "chargeFrac", 1.0 )
+    RuiSetInt( inventory, "segments", 2 )
+
+    ResourceTitanWeapon primary = ResourceTitanData_GetWeapon( titan.primary )
+    RuiSetBool( ammo, "isVisible", true )
+    RuiSetBool( ammo, "isTitan", true )
+    RuiSetString( ammo, "hintText", "" )
+    RuiSetImage( ammo, "hudIcon", primary.icon )
+    RuiSetFloat( ammo, "maxMagAmmo", float( primary.clip ) )
+    RuiSetFloat( ammo, "lifetimeShots", -1.0 )
+    RuiSetFloat( ammo, "maxStockpileAmmo", 0.0 )
+
+    RuiSetFloat( meter, "fillAnimDuration", 0.7 )
+    RuiSetGameTime( meter, "lastEarnChangeTime", RUI_BADGAMETIME )
+    RuiSetGameTime( meter, "lastOwnChangeTime", RUI_BADGAMETIME )
+    RuiSetInt( meter, "goalSubState", 0 )
+    RuiSetFloat( meter, "rewardFrac", 0.0 )
+    RuiSetString( meter, "rewardString", "" )
+    RuiSetString( meter, "buttonHintText", "" )
+
+    int oldUpgrades = -1
+    while ( true )
+    {
+        // Each value has its own part of the loop: shield, health, doomed, eject; the core fills, is ready and runs.
+        float now = DemoTime() / DEMO_LOOP
+        bool doomed = now > 0.7
+        bool ejecting = now > 0.85
+        float health = doomed ? GraphCapped( now, 0.7, 1.0, 1.0, 0.3 ) : GraphCapped( now, 0.2, 0.7, 1.0, 0.05 )
+        float dash = ( now * 3.0 ) % 1.0
+        RuiSetFloat( screens[0], "shieldFrac", GraphCapped( now, 0.0, 0.2, 1.0, 0.0 ) )
+        RuiSetFloat( screens[0], "healthFrac", health )
+        RuiSetInt( screens[0], "numHealthSegments", titan.health / titan.healthPerSegment )
+        foreach ( int i in [ 0, 2 ] )
+        {
+            RuiSetFloat( screens[i], "dashFrac", dash )
+            RuiSetInt( screens[i], "numDashSegments", titan.dashes )
+        }
+        ResourceTitanHUD_SetCockpitState( doomed, ejecting )
+        if ( name == UPGRADING_TITAN && GetUpgradeCount( player ) != oldUpgrades )
+        {
+            oldUpgrades = GetUpgradeCount( player )
+            for ( int i = 1; i <= 4; i++ )
+                RuiSetString( screens[0], "titanInfo" + i, ResourceTitanHUD_GetUpgradeLine( player, i ) )
+        }
+        if ( screens[3] != null )
+            RuiSetFloat( screens[3], "coreFrac", min( 1.0, now * 2.0 ) )
+
+        for ( int i = 0; i < 3; i++ )
+            RunDemoSlot( slots[i], ResourceTitanData_GetWeapon( weapons[i] ), ( now + 0.3 * i ) % 1.0 )
+        RuiSetFloat( ammo, "clipAmmoFrac", 1.0 - now )
+
+        bool active = now > 0.6
+        float core = active ? GraphCapped( now, 0.6, 1.0, 1.0, 0.0 ) : min( 1.0, now * 2.0 )
+        RuiSetInt( meter, "meterMode", active ? eResourceTF2MeterMode.CORE_ACTIVE : eResourceTF2MeterMode.CORE )
+        RuiSetInt( meter, "goalState", core >= 1.0 ? eResourceTF2RewardState.AVAILABLE : eResourceTF2RewardState.UNAVAILABLE )
+        RuiSetInt( meter, "rewardState", eResourceTF2RewardState.DISABLED )
+        RuiSetFloat( meter, "earnedFrac", core )
+        RuiSetFloat( meter, "ownedFrac", core )
+        RuiSetFloat( meter, "earnedStartFrac", core )
+        RuiSetFloat( meter, "ownedStartFrac", core )
+        RuiSetImage( meter, "goalBuildingIcon", ResourceTitanHUD_GetCoreIcon( player, active, false ) )
+        RuiSetImage( meter, "goalReadyIcon", ResourceTitanHUD_GetCoreIcon( player, active, true ) )
+
+        if ( file.energyRui != null )
+        {
+            RuiSetFloat( file.energyRui, "energy", ENERGY_TOTAL * ( 1.0 - now ) )
+            if ( now > 0.9 )
+                ResourceTitanHUD_FlashEnergyNeeded( 350 )
+        }
+        if ( file.smartCoreRui != null )
+        {
+            RuiSetFloat( file.smartCoreRui, "smartCoreStatus", active ? 1.0 : 0.0 )
+            RuiSetBool( file.smartCoreRui, "isLocked", now > 0.8 )
+            RuiSetBool( file.smartCoreRui, "hasCloseRangeAmmo", true )
+            RuiSetString( file.smartCoreRui, "remainingTime", TimeToString( ( 1.0 - now ) * DEMO_LOOP, true, true ) )
+            RuiSetString( file.smartCoreRui, "killCountText", "X " + int( now * 10.0 ) )
+        }
+        WaitFrame()
+    }
+}
+
+void function SetDemoSlot( var rui, ResourceTitanWeapon weapon )
+{
+    ResourceTitanfallHUD_ResetSlot( rui, weapon.icon, true )
+    RuiSetFloat( rui, "minFireFrac", weapon.minFireFrac )
+    RuiSetInt( rui, "segments", weapon.segments )
+    ResourceTitanfallHUD_SetCooldownStyle( rui, weapon.cooldown )
+    RuiSetFloat( rui, "readyFrac", 0.0 )
+    RuiSetFloat( rui, "refillRate", 1.0 )
+    if ( weapon.cooldown == eWeaponCooldownType.shared_energy )
+        RuiSetFloat( rui, "chargeMaxFrac", ENERGY_TOTAL / 2.0 )
+}
+
+void function RunDemoSlot( var rui, ResourceTitanWeapon weapon, float now )
+{
+    float charge = min( 1.0, now * 1.5 )
+    if ( weapon.cooldown == eWeaponCooldownType.shared_energy || weapon.cooldown == eWeaponCooldownType.shared_energy_drain )
+        charge = ENERGY_TOTAL * ( 1.0 - DemoTime() / DEMO_LOOP )
+    RuiSetFloat( rui, "chargeFrac", charge )
+}

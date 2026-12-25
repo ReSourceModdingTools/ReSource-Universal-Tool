@@ -26,12 +26,12 @@ import math
 import re
 import shutil
 import sys
-import tempfile
 from pathlib import Path
 
 import universal_redirect_assets as assets_api
 import universal_redirect_evidence as evidence_api
 import universal_redirect_managed as managed
+import rut_scratch
 import universal_mod_files as modfiles
 import universal_redirect_catalog as catalog_api
 
@@ -2107,7 +2107,7 @@ def install(seq, registry, evidence, game, *, entity_mode='auto', locator=True, 
     if reason:
         return _failed(reason, 'Change the mod name of this scene, or remove that mod.', str(target), validation=report)
     mods.mkdir(exist_ok=True)
-    staging = Path(tempfile.mkdtemp(prefix='.rut-sequence-', dir=game))  # outside mods/: the game never sees half a mod
+    staging = rut_scratch.make('.rut-sequence-', game)  # outside mods/: the game never sees half a mod
     try:
         stage = staging / mid
         modfiles.write_tree(stage, tree)

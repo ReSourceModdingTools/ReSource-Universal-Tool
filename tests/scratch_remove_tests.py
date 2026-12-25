@@ -1,4 +1,4 @@
-"""rut_scratch.remove deletes all of a folder RUT made and nothing outside it."""
+"""rut_scratch: its folders have the rights of their parent, and remove deletes all of one and nothing outside it."""
 
 import os
 from pathlib import Path
@@ -58,6 +58,74 @@ class Remove(unittest.TestCase):
         with self.assertRaises(FileNotFoundError):
             rut_scratch.remove(self.top / 'none')
 
+
+@unittest.skipUnless(os.name == 'nt', 'rights of Windows')
+class Rights(unittest.TestCase):
+    """What is moved or linked out of a scratch folder keeps the rights it got there, so they must be those of the parent."""
+
+    def setUp(self):
+        import shutil
+        import uuid
+
+        # Not a folder of tempfile: what is in one of those is locked in any case.
+        self.top = Path(tempfile.gettempdir(), 'rut-rights-' + uuid.uuid4().hex)
+        self.top.mkdir()
+        self.addCleanup(shutil.rmtree, self.top)
+        (self.top / 'plain').write_bytes(b'x')
+        (self.top / 'plain folder').mkdir()
+
+    def rights(self, path):
+        import ctypes
+        from ctypes import wintypes
+
+        security, kernel = ctypes.WinDLL('advapi32', use_last_error=True), ctypes.WinDLL('kernel32')
+        needed, text = wintypes.DWORD(), wintypes.LPWSTR()
+        security.GetFileSecurityW(str(path), 4, None, 0, ctypes.byref(needed))  # 4: the access list
+        found = ctypes.create_string_buffer(needed.value)
+        if not security.GetFileSecurityW(str(path), 4, found, needed, ctypes.byref(needed)):
+            raise ctypes.WinError(ctypes.get_last_error())
+        if not security.ConvertSecurityDescriptorToStringSecurityDescriptorW(found, 1, 4, ctypes.byref(text), None):
+            raise ctypes.WinError(ctypes.get_last_error())
+        try:
+            return text.value
+        finally:
+            kernel.LocalFree(text)
+
+    def check(self, scratch):
+        scratch, out = Path(scratch), self.top / 'out'
+        out.mkdir()
+        self.assertEqual(scratch.parent, self.top)
+        (scratch / 'mod').mkdir()
+        for name in ('moved', 'linked', 'mod/inside'):
+            (scratch / name).write_bytes(b'x')
+        os.replace(scratch / 'moved', out / 'moved')
+        os.link(scratch / 'linked', out / 'linked')
+        (scratch / 'mod').rename(out / 'mod')
+        for name in ('moved', 'linked', 'mod/inside'):
+            self.assertEqual(self.rights(out / name), self.rights(self.top / 'plain'), name)
+        self.assertEqual(self.rights(out / 'mod'), self.rights(self.top / 'plain folder'))
+        self.assertNotIn('D:P', self.rights(out / 'mod'))
+
+    def test_a_folder_that_lasts_as_long_as_the_process(self):
+        self.check(rut_scratch.folder('rut-', self.top))
+
+    def test_a_folder_that_lasts_as_long_as_a_block(self):
+        with rut_scratch.TemporaryDirectory(dir=self.top) as scratch:
+            self.check(scratch)
+            os.chmod(scratch, 0o555)
+            Path(scratch, 'left').write_bytes(b'x')
+            os.chmod(Path(scratch, 'left'), 0o444)
+        self.assertFalse(Path(scratch).exists())
+
+    def test_the_workspace_of_a_package_job(self):
+        from unittest import mock
+
+        sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'modules/RePort/porting'))
+        import port_packages
+
+        with mock.patch.object(port_packages.tempfile, 'gettempdir', return_value=str(self.top)):
+            with port_packages._short_workspace() as scratch:
+                self.check(scratch)
 
 
 class ByFolder(unittest.TestCase):

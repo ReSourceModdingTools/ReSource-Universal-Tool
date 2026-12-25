@@ -5,9 +5,11 @@ Event directory and action streams are rebuilt with their original references.
 """
 
 from pathlib import Path
-from tempfile import TemporaryDirectory, mkdtemp
+from tempfile import TemporaryDirectory
 from dataclasses import replace
 import json, shutil, struct, math, wave
+import audio_profiles  # noqa: F401  (finds the shared scripts)
+import rut_scratch
 from reaudition_tf2 import read_project, read_bank, u32, text, version
 
 
@@ -474,9 +476,8 @@ def prepare_import(catalog, name, directory):
     bank = catalog.bank.read_bytes()
     directory = Path(directory)
     directory.mkdir(parents=True, exist_ok=True)
-    destination = Path(mkdtemp(prefix='tf2-import-', dir=directory))
+    destination = rut_scratch.make('tf2-import-', directory)
     # Keep the directory after import: it becomes part of the authored project.
-    destination.mkdir(parents=True, exist_ok=True)
     events = {}
     sources = {}
     lookup = {n.casefold(): i for i, n in enumerate(catalog.events)}

@@ -242,7 +242,7 @@ def main():
         if failures:
             raise SystemExit("Unzipped release check failed\n" + "\n".join(failures))
         size = target.stat().st_size
-        os.replace(target, out / target.name)
+        shutil.copyfile(target, out / target.name)
         print(f"{target.name}  {size:,} bytes  {len(hashes)} files SHA-256 verified  0 privacy hits  "
               f"imports and {len(args.check_command)} commands verified")
 

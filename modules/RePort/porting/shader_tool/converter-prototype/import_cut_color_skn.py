@@ -6,7 +6,6 @@ from pathlib import Path
 import re
 import shutil
 import struct
-from tempfile import TemporaryDirectory
 
 from import_detail_skn import detail_constants, detail_texture
 from skn_detail_shader import compile_detail_pixel
@@ -32,6 +31,7 @@ from import_opaque_skn import (
     SkinLayout,
 )
 from material_creator import save_project, publish_project
+from rut_scratch import TemporaryDirectory
 from shader_contract import material_shader, analyze, pass_features, verified_shaderset
 from source_lighting_features import source_lighting_flags
 

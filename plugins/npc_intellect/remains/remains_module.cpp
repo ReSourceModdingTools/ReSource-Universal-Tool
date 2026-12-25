@@ -31,6 +31,11 @@ class RemainsModule final : public Module, public RemainsHands
         }
         handle_ = handle->at;
         origin_ = origin->at;
+        const Field* const flags = host.build().field("entity.flags");
+        if (!flags || flags->size != sizeof(std::uint32_t) || !host.build().value("entity_flag.highlights", highlights_))
+            plugin::warn("remains: this game build lets no entity take a highlight later");
+        else
+            flags_ = flags->at;
         host_ = &host;
         core_ = std::make_unique<RemainsCore>(host.kernel(), *this);
         Problems problems;
@@ -89,6 +94,8 @@ class RemainsModule final : public Module, public RemainsHands
         }
         else if (!settings.body_event.empty() && said.kind == settings.body_event)
             core_->left_body(said.source, said.subject);
+        else if (!settings.weapon_event.empty() && said.kind == settings.weapon_event && allow_highlight(said.subject))
+            run(settings.light_weapon, about(said.subject));
     }
 
     void tick(Host&, double now) override
@@ -118,6 +125,17 @@ class RemainsModule final : public Module, public RemainsHands
     }
 
   private:
+    // The engine takes and sends the highlights of an entity only if it got one in the tick it was made. All that says
+    // so is a flag, which its setters put there in that tick, and a weapon in somebody's hands got none.
+    bool allow_highlight(Handle entity)
+    {
+        void* const object = flags_ ? host_->entity(entity) : nullptr;
+        if (!object)
+            return false;
+        write(object, flags_, read<std::uint32_t>(object, flags_) | static_cast<std::uint32_t>(highlights_));
+        return true;
+    }
+
     Event about(Handle body) const
     {
         Event facts;
@@ -162,7 +180,8 @@ class RemainsModule final : public Module, public RemainsHands
     }
 
     Host* host_ = nullptr;
-    std::uint32_t handle_ = 0, origin_ = 0;
+    std::uint32_t handle_ = 0, origin_ = 0, flags_ = 0;
+    std::int64_t highlights_ = 0;
     std::unique_ptr<RemainsCore> core_;
     std::map<Handle, SquadId> squads_of_;
     std::set<std::string> told_;

@@ -176,6 +176,19 @@ bool fill_named(const TaskArgument& row, const Event& facts, const ScriptValue* 
 bool fill_argument(const TaskArgument& argument, const Event& facts, const ScriptValue* before,
                    const Registry& registry, ScriptValue& value, std::string& error)
 {
+    if (!argument.query.empty() && argument.optional && argument.type == ScriptType::text)
+    {
+        // Such as the name of a clip that not every model has: without an answer the function gets an empty text.
+        TaskArgument asked = argument;
+        asked.optional = false;
+        if (!fill_argument(asked, facts, before, registry, value, error))
+        {
+            value = ScriptValue{};
+            value.type = ScriptType::text;
+            error.clear();
+        }
+        return true;
+    }
     if (!argument.query.empty())
     {
         Value args;

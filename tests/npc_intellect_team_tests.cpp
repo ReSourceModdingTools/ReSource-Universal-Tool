@@ -586,6 +586,25 @@ void call_tests()
         check(scene.seen("backup.granted") && fact(scene.world.told, "seconds") == 5,
               "a specialist near the caller helps");
     }
+    {
+        Scene scene;
+        const TeamSettings settings = sure();
+        scene.team.configure(settings);
+        scene.world.task = true;
+        const std::vector<BackupEntry>& ways = settings.backup.type("reinforcements")->entries;
+        check(ways.size() > 1, "help has more than 1 way to come");
+        scene.world.refuses.insert(ways.front().task);
+        const SquadId squad = scene.add(kTeam, 3, {});
+        scene.step();
+        scene.team.ask(squad, kNoHandle, "reinforcements", {}, error);
+        scene.run(longest_call(settings) + 0.5);
+        const std::size_t at = scene.first("backup.entry_refused");
+        check(at < scene.events.size() && scene.events[at].text("entry") == ways.front().id &&
+                  scene.events[at].text("why") == "not_possible" && scene.count("backup.entry_refused") == 1 &&
+                  scene.seen("backup.granted") &&
+                  scene.events[scene.first("backup.granted")].text("entry") == ways[1].id,
+              "a way that cannot be taken is told with its reason, and the next one brings help");
+    }
     for (const bool joins : {false, true})
     {
         Scene scene;
@@ -844,7 +863,7 @@ void script_tests()
     const std::string doc = registry.markdown();
     bool described = true;
     for (const char* const event : {"backup.call_started", "backup.call_cut", "backup.granted", "backup.refused",
-                                    "backup.request", "backup.committed", "backup.arriving", "backup.arrived",
+                                    "backup.entry_refused", "backup.request", "backup.committed", "backup.arriving", "backup.arrived",
                                     "backup.no_answer", "backup.commitment_failed", "regroup.merged",
                                     "warning.machine_turned", "team.phase"})
         described = described && doc.find(event) != std::string::npos;

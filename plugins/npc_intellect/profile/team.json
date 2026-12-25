@@ -137,7 +137,8 @@
       "sky": 2048,
       "room": 160,
       "seen_most": 0.35,
-      "looks": 6
+      "looks": 6,
+      "numbers": {"nearest": 0, "farthest": 300, "tries": 24, "height": 700}
      },
      {
       "id": "walk_in",

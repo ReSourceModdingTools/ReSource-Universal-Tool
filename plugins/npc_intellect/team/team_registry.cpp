@@ -296,6 +296,11 @@ void register_team(Registry& registry, TeamCore& core, Problems* problems)
     entries.event("backup.granted", "Help is on its way. The position is where it comes in.",
                   {S::needs("id", Kind::number), S::needs("seconds", Kind::number), S::needs("type", Kind::text),
                    S::takes("count", Kind::number), S::takes("entry", Kind::text)});
+    entries.event("backup.entry_refused",
+                  "Help cannot come this way: no_place when no spot for it was found, not_possible when the game's "
+                  "script said no. The next way is tried.",
+                  {S::needs("id", Kind::number), S::needs("type", Kind::text), S::needs("entry", Kind::text),
+                   S::needs("why", Kind::text)});
     entries.event("backup.request", "The call was made. Whoever can come may promise it now.", backup);
     entries.event("backup.committed", "Somebody who really comes says so.",
                   {S::needs("request", Kind::number), S::needs("type", Kind::text), S::takes("eta", Kind::number)});

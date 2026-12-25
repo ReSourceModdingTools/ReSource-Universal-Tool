@@ -9,6 +9,7 @@
  "again": [20, 40],     // seconds between 2 ropes of a squad
  "in_combat": true,     // false: only while the squad fights nobody
  "tries": 2,            // edges or landings looked at in 1 look. More finds a way sooner and costs more
+ "unfinished": 40,      // looks more in 1 search, where the way to an edge or on from it had no time to be found
 
  // When it is worth it: the place is farther than goal_least, and there is no way on foot, or one that takes more than
  // `detour` times the straight way and `saves` seconds besides. The rope has to save that many seconds too.
@@ -59,7 +60,7 @@
   "foot": 90,
   "seconds": 1.6,
   "at": 1,
-  "speed": 600,
+  "speed": 400,
   "clips": ["pt_GRAPPLE_MP"],
   "model": "mdl/props/pathfinder_zipline/pathfinder_zipline.rmdl",
   "end_model": "mdl/props/pathfinder_zipline/pathfinder_zipline.rmdl",

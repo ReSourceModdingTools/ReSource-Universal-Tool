@@ -61,6 +61,8 @@ global function DEV_TestJam
 global function DEV_TestHack
 global function DEV_TestBackup
 global function DEV_TestBackupCut
+global function DEV_TestDropPod
+global function DEV_TestDropship
 global function DEV_TestMorale
 global function DEV_TestDisorient
 global function DEV_TestDamage
@@ -447,6 +449,8 @@ void function DEV_NpcHelp()
 	printt( "DEV_TestJam()                    the squad's radio is jammed" )
 	printt( "DEV_TestHack( start )            hack a radio with use, true starts it at once" )
 	printt( "DEV_TestBackup()                 a call for backup" )
+	printt( "DEV_TestDropPod()                backup by drop pod" )
+	printt( "DEV_TestDropship()               backup by dropship and ropes" )
 	printt( "DEV_TestBackupCut( how )         a call that is cut: \"disorient\", \"jam\" or \"kill\"" )
 	printt( "--- body and mind" )
 	printt( "DEV_TestMorale()                 shaken, pinned, panic, rally" )
@@ -1818,12 +1822,44 @@ void function DEV_TestBackupCut( string how = "disorient" )
 	thread TestBackup_Thread( how )
 }
 
-void function TestBackup_Thread( string cutBy )
+// Console: script DEV_TestDropPod()
+void function DEV_TestDropPod()
+{
+	thread TestBackup_Thread( "", "drop_pod" )
+}
+
+// Console: script DEV_TestDropship()
+void function DEV_TestDropship()
+{
+	thread TestBackup_Thread( "", "dropship" )
+}
+
+// Help of this type comes in this way only, and nobody says no.
+void function NpcTest_OnlyWay( int type, string way )
+{
+	string rows = "/backup/types/" + type + "/entries"
+	for ( int i = 0; i < NpcTest_RowCount( "team.json", rows ); i++ )
+	{
+		if ( NpcTest_Text( NpcTest_Setting( "team.json", rows + "/" + i + "/id" ) ) != way )
+			continue
+		array only = [ NpcTest_Setting( "team.json", rows + "/" + i ) ]
+		NpcTest_Change( "team.json", rows, only )
+		break
+	}
+	for ( int i = 0; i < NpcTest_RowCount( "team.json", "/backup/authority" ); i++ )
+		NpcTest_Change( "team.json", "/backup/authority/" + i + "/odds", 1.0 )
+}
+
+void function TestBackup_Thread( string cutBy, string way = "" )
 {
 	string watchFor = "1 man calls, is answered after a few seconds, and help comes by drop pod or on foot. It can be refused: run it again"
 	if ( cutBy != "" )
 		watchFor = "the call begins and is cut by " + cutBy + " (backup.call_cut), another man may try again"
-	int run = NpcTest_Begin( "call for backup " + cutBy, watchFor, "backup.,comms.call_denied,comms.jammed,comm.voiced" )
+	if ( way == "drop_pod" )
+		watchFor = "after the call a pod falls from the sky near them, its door flies off and 4 soldiers step out of it and join the fight"
+	else if ( way == "dropship" )
+		watchFor = "after the call a dropship flies in and stands in the air, 4 soldiers slide down its ropes with a hand on the rope, land and fight, then it leaves"
+	int run = NpcTest_Begin( "call for backup " + cutBy + way, watchFor, "script.arrival_refused,script.rope_ride,backup.,comms.call_denied,comms.jammed,comm.voiced" )
 	array<entity> soldiers = NpcTest_Facing( "comms,rifleman,rifleman", 1000.0, 0.0 )
 	if ( soldiers.len() == 0 )
 		return
@@ -1834,6 +1870,14 @@ void function TestBackup_Thread( string cutBy )
 	if ( types.len() == 0 )
 		return
 	string kind = types[0]
+	if ( way != "" )
+	{
+		int type = types.find( "reinforcements" )
+		if ( type == -1 )
+			return
+		kind = types[type]
+		NpcTest_OnlyWay( type, way )
+	}
 	int squad = NpcTest_SquadId( caller )
 	NpcTest_Call( "team.set_cooldown", { team = file.testTeam, type = kind, until = 0 } )
 	printt( "NPC test: need", NpcTest_Text( NpcTest_Call( "team.need", { squad = squad, type = kind } ) ), "of", kind )
@@ -3516,13 +3560,13 @@ void function DEV_TestZiplineGun()
 
 void function TestRope_Thread( bool down )
 {
-	string watchFor = "aim at a roof or a ledge that cannot be walked to: friendly soldiers shoot a zipline there and ride it"
+	string watchFor = "aim at a roof or a ledge that cannot be walked to: 2 soldiers shoot a zipline there and ride it, the left hand on the line all the way, then step off"
 	if ( down )
-		watchFor = "stand on a roof or a cliff and aim at the ground below: friendly soldiers beside you come down on a rope"
+		watchFor = "stand on a roof or a cliff and aim at the ground below: 2 soldiers in front of you hang a rope and slide down it, the left hand on it all the way"
 	entity player = NpcTest_Player()
 	vector goal = NpcTest_OnMesh( GetPlayerCrosshairOrigin( player ) )
-	int run = NpcTest_Begin( down ? "rappel" : "zipline gun", watchFor, "ropes.,soldier.ride_started,soldier.ride_ended" )
-	array<entity> soldiers = NpcTest_Squad( "rifleman,smg", player.GetTeam(), NpcTest_Place( player, 120.0, 0.0 ), player.EyeAngles().y )
+	int run = NpcTest_Begin( down ? "rappel" : "zipline gun", watchFor, "ropes.,soldier.ride_started,soldier.ride_ended,script.soldier_ride_ended" )
+	array<entity> soldiers = NpcTest_Squad( "rifleman,smg", file.testTeam, NpcTest_Place( player, 120.0, 0.0 ), player.EyeAngles().y )
 	if ( soldiers.len() == 0 )
 		return
 	foreach ( entity soldier in soldiers )

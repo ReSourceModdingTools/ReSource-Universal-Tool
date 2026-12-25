@@ -1,0 +1,984 @@
+// ReSource Universal Tool: NPC Intellect. How help comes from the sky: a troop pod the crew steps out of, and a dropship
+// they leave on ropes, both with the clips the soldiers' own model has for it. The plugin asks for them with the tasks
+// backup.* of platform/npc_intellect/script-bridge.json. Every function here answers at once with the seconds until all
+// are on the ground, 0 when it cannot be done there. Why not is told as the event script.arrival_refused with the texts
+// "how" and "why", and the plugin tries the next way.
+global function NpcIntellect_PrecacheArrivals
+global function NpcIntellect_BringReinforcements
+global function NpcIntellect_BringMechanized
+global function NpcIntellect_BringByDropship
+
+// The troop pod of the game: its body with the door as a model of its own, and what it does.
+const asset POD_DOOR_MODEL = $"mdl/vehicle/droppod_fireteam/droppod_fireteam_door.rmdl"
+const asset POD_TRAIL = $"droppod_trail"
+const string POD_CLOSED = "idle"
+const string POD_OPEN = "idle_door_open"
+const string POD_FLIGHT = "pod_testpath" // the authored fall: how high it begins and how long it takes
+const vector POD_MINS = < -65, -65, 18 > // of the body on its way down
+const vector POD_MAXS = < 65, 65, 240 >
+const float POD_LEVEL = 8.0              // units the floor may differ under its corners
+const float POD_STARTS = 0.7              // seconds until it has its full speed
+const float POD_DOOR_AFTER = 0.2         // seconds from the impact
+const float POD_CREW_AFTER = 0.25        // seconds from the door
+const float POD_DOOR_OUT = 390.0         // units the door flies
+const float POD_DOOR_UP = 140.0
+const float POD_DOOR_GRAVITY = 750.0
+const float POD_DOOR_LIES = 12.0         // units its middle is above the ground in the end
+
+// The dropship. Its clip for standing in the air has no motion, so the mover it hangs from flies it.
+const string SHIP_SETTINGS = "npc_dropship_respawn"
+const string SHIP_HOVERS = "dropship_VTOL_evac_idle_no_motion"
+const string SHIP_LEAVES = "dropship_VTOL_evac_end"
+const vector SHIP_MINS = < -325, -325, -96 >
+const vector SHIP_MAXS = < 325, 325, 185 >
+const float SHIP_RISE = 4200.0           // units above its place in the air it warps in
+const float SHIP_AWAY = 5600.0           // and beside it
+const float SHIP_LEAST = 0.8             // part of that way that has to be free where no sky ends it
+const float SHIP_WARPS = 0.73            // seconds from the flash until it is there
+const float SHIP_BRAKES = 2.0            // seconds of the flight
+const float SHIP_HOLDS = 0.6             // seconds before the ropes
+const float SHIP_STAYS = 0.8             // seconds after the last man
+const float SHIP_ROPE_TIME = 0.3         // seconds the ropes need to the ground
+const float SHIP_GAP = 0.9               // seconds between 2 men on 1 rope
+const int SHIP_SAMPLES = 24              // of the clip it leaves with, to see that nothing is in its way
+
+// Somebody who does nothing of his own until he is on the ground, and how he was before.
+struct Crew
+{
+    entity npc
+    bool isBlind
+    bool ignoresAll
+    bool isDeaf
+}
+
+struct Pod
+{
+    entity body
+    entity door
+    entity mover
+    vector landing
+    vector angles
+    float height
+    float seconds       // of the fall
+    array<string> exits // the clips of its seats that lead to free ground, none for a crew without such clips
+    string aiSettings
+    int team
+    int count
+    float stay
+    string squadName
+    int out             // of the crew
+    array<Crew> crew    // on their way out
+}
+
+struct ShipSeat
+{
+    int tag
+    string tagName
+    vector spot
+    string idle
+    int riders
+    float gap     // seconds until its first man goes
+    entity anchor // of the rope, on the ground
+}
+
+struct Ship
+{
+    entity body
+    entity mover
+    vector hover
+    vector start
+    vector angles       // of the clips
+    float yaw           // it flies this way
+    float seconds
+    array<vector> spots // where the ropes end
+    string aiSettings
+    int team
+    int count
+    string squadName
+    array<string> idles
+    array<ShipSeat> seats
+    array<entity> parts // ropes and what holds them
+    NpcIntellectRide ride
+    bool roped
+    int busy            // seats with somebody left, and men on the ropes
+}
+
+// The door is a model no script of the game loads, although the game has it.
+void function NpcIntellect_PrecacheArrivals()
+{
+    PrecacheModel( DROPPOD_MODEL )
+    PrecacheModel( POD_DOOR_MODEL )
+    PrecacheParticleSystem( POD_TRAIL )
+    PrecacheImpactEffectTable( HOTDROP_IMPACT_FX_TABLE )
+}
+
+float function Refuse( entity caller, string how, string why )
+{
+    NpcIntellect_Tell( "script.arrival_refused", IsValid( caller ) ? caller : null, null, NpcIntellect_TextFact( "how", how ) + NpcIntellect_TextFact( "why", why ) )
+    return 0.0
+}
+
+// More of the caller's own kind in a pod. `exitA` to `exitD` are the clips of the 4 seats, "" for one his model has not.
+float function NpcIntellect_BringReinforcements( entity caller, int team, vector place, int count, float nearest, float farthest, int tries, float stay,
+    string exitA, string exitB, string exitC, string exitD )
+{
+    if ( !IsValid( caller ) || !caller.IsNPC() )
+        return 0.0
+
+    array<string> exits = []
+    array<string> clips = [ exitA, exitB, exitC, exitD ]
+    foreach ( string exit in clips )
+    {
+        if ( exit != "" && caller.Anim_HasSequence( exit ) )
+            exits.append( exit )
+    }
+    return SendPod( caller, caller.GetAISettingsName(), team, place, count, nearest, farthest, tries, stay, exits )
+}
+
+float function NpcIntellect_BringMechanized( entity caller, int team, vector place, string aiSettings, int count, float nearest, float farthest, int tries, float stay )
+{
+    // A machine whose model this level did not load cannot come.
+    if ( !ModelIsPrecached( Dev_GetAISettingAssetByKeyField_Global( aiSettings, "DefaultModelName" ) ) )
+        return Refuse( caller, "pod", "the level did not load " + aiSettings )
+
+    array<string> exits = []
+    return SendPod( caller, aiSettings, team, place, count, nearest, farthest, tries, stay, exits )
+}
+
+float function SendPod( entity caller, string aiSettings, int team, vector place, int count, float nearest, float farthest, int tries, float stay, array<string> exits )
+{
+    if ( aiSettings == "" || count < 1 )
+        return 0.0
+    if ( !ModelIsPrecached( DROPPOD_MODEL ) || !ModelIsPrecached( POD_DOOR_MODEL ) )
+        return Refuse( caller, "pod", "the level did not load the pod" )
+
+    Pod pod
+    pod.aiSettings = aiSettings
+    pod.team = team
+    pod.count = count
+    pod.stay = stay
+    pod.body = CreatePropDynamic( DROPPOD_MODEL, place, < 0, 0, 0 > )
+    if ( !IsValid( pod.body ) )
+        return Refuse( caller, "pod", "the pod could not be made" )
+    pod.body.NotSolid()
+    pod.body.MakeInvisible()
+
+    string why = PlanPod( pod, caller, place, nearest, farthest, tries, exits )
+    if ( why != "" )
+    {
+        pod.body.Destroy()
+        return Refuse( caller, "pod", why )
+    }
+
+    // More men than seats go in turns.
+    float crew = 0.0
+    if ( pod.exits.len() > 0 )
+    {
+        foreach ( string exit in pod.exits )
+            crew = max( crew, caller.GetSequenceDuration( exit ) )
+        crew *= ( ( count - 1 ) / pod.exits.len() + 1 )
+    }
+    thread PodThread( pod )
+    return pod.seconds + POD_DOOR_AFTER + POD_CREW_AFTER + crew
+}
+
+// Where it lands and how it stands there. Answers with what is wrong, "" when it can come.
+string function PlanPod( Pod pod, entity caller, vector place, float nearest, float farthest, int tries, array<string> exits )
+{
+    entity body = pod.body
+    int seat = body.LookupAttachment( "ATTACH" )
+    array<string> tags = [ "ATTACH", "HATCH", "ORIGIN" ]
+    foreach ( string tag in tags )
+    {
+        if ( body.LookupAttachment( tag ) <= 0 )
+            return "its model has no " + tag
+    }
+    array<string> clips = [ POD_CLOSED, POD_OPEN, POD_FLIGHT ]
+    foreach ( string clip in clips )
+    {
+        if ( !body.Anim_HasSequence( clip ) )
+            return "its model has no " + clip
+    }
+
+    float impact = body.GetScriptedAnimEventCycleFrac( POD_FLIGHT, "OnImpact" )
+    if ( impact <= 0.0 || impact > 1.0 )
+        impact = 1.0
+    pod.seconds = body.GetSequenceDuration( POD_FLIGHT ) * impact
+    Attachment high = body.Anim_GetAttachmentAtTime( POD_FLIGHT, "ORIGIN", 0.0 )
+    Attachment low = body.Anim_GetAttachmentAtTime( POD_FLIGHT, "ORIGIN", pod.seconds )
+    pod.height = high.position.z - low.position.z
+    if ( pod.seconds <= 0.0 || pod.height <= 0.0 )
+        return "its fall has no height"
+
+    vector seatOffset = body.GetAttachmentOrigin( seat ) - body.GetOrigin()
+    float seatYaw = body.GetAttachmentAngles( seat ).y
+    bool isOpen = false
+    int most = 0
+    float height = pod.height
+    foreach ( vector spot in NavMesh_RandomPositions( place, HULL_HUMAN, tries, nearest, farthest ) )
+    {
+        float free = PodCorridor( pod, spot, height )
+        if ( free <= 0.0 )
+            continue
+        isOpen = true
+        float first = RandomFloat( 360.0 )
+        if ( exits.len() == 0 )
+        {
+            pod.landing = spot
+            pod.angles = < 0, first, 0 >
+            pod.height = free
+            pod.seconds *= free / height
+            return ""
+        }
+
+        // Turned so that as many of the crew as possible step onto free ground.
+        for ( int turn = 0; turn < 8; turn++ )
+        {
+            float yaw = first + 45.0 * turn
+            array<string> fits = []
+            foreach ( string exit in exits )
+            {
+                vector end = spot + NpcIntellect_TurnBy( seatOffset + NpcIntellect_TurnBy( NpcIntellect_ClipMove( caller, exit ), seatYaw ), yaw )
+                if ( StandsFree( caller, spot, end ) )
+                    fits.append( exit )
+            }
+            if ( fits.len() <= most )
+                continue
+            most = fits.len()
+            pod.landing = spot
+            pod.angles = < 0, yaw, 0 >
+            pod.height = free
+            pod.exits = fits
+        }
+        if ( most >= min( exits.len(), pod.count ) )
+            break
+    }
+    if ( most > 0 )
+    {
+        pod.seconds *= pod.height / height
+        return ""
+    }
+    return isOpen ? "no free ground to step out on" : "no level ground under open sky"
+}
+
+// How high above a place the pod can begin to fall, 0 where it cannot stand or something is above.
+float function PodCorridor( Pod pod, vector spot, float height )
+{
+    array<vector> corners = [ < 0, 0, 0 >, < 1, 1, 0 >, < 1, -1, 0 >, < -1, 1, 0 >, < -1, -1, 0 > ]
+    foreach ( vector corner in corners )
+    {
+        vector at = spot + corner * POD_MAXS.x
+        TraceResults ground = TraceLine( at + < 0, 0, POD_MINS.z >, at - < 0, 0, POD_MINS.z >, [ pod.body ], TRACE_MASK_NPCWORLDSTATIC, TRACE_COLLISION_GROUP_NONE )
+        if ( ground.startSolid || ground.fraction >= 1.0 || fabs( ground.endPos.z - spot.z ) > POD_LEVEL )
+            return 0.0
+    }
+    TraceResults up = TraceHull( spot, spot + < 0, 0, height >, POD_MINS, POD_MAXS, [ pod.body ], TRACE_MASK_NPCSOLID, TRACE_COLLISION_GROUP_NONE )
+    if ( up.startSolid || ( up.fraction < 1.0 && !up.hitSky ) )
+        return 0.0
+    return height * up.fraction
+}
+
+// Whether somebody of this man's size can walk away from there, and nothing stands between it and the place he comes from.
+bool function StandsFree( entity who, vector from, vector end )
+{
+    vector mins = who.GetBoundingMins()
+    vector maxs = who.GetBoundingMaxs()
+    TraceResults ground = TraceLine( end + < 0, 0, maxs.z * 0.5 >, end - < 0, 0, maxs.z * 0.5 >, [ who ], TRACE_MASK_NPCSOLID, TRACE_COLLISION_GROUP_NONE )
+    if ( ground.startSolid || ground.fraction >= 1.0 || fabs( ground.endPos.z - end.z ) > POD_MINS.z )
+        return false
+    vector over = ground.endPos + < 0, 0, 2 >
+    TraceResults room = TraceHull( over, over, mins, maxs, [ who ], TRACE_MASK_NPCSOLID, TRACE_COLLISION_GROUP_NONE )
+    if ( room.startSolid )
+        return false
+    vector middle = < 0, 0, maxs.z * 0.5 >
+    TraceResults between = TraceLine( from + middle, ground.endPos + middle, [ who ], TRACE_MASK_NPCWORLDSTATIC, TRACE_COLLISION_GROUP_NONE )
+    if ( between.startSolid || between.fraction < 1.0 )
+        return false
+    return NavMesh_ClampPointForAIWithExtents( ground.endPos, who, < maxs.x, maxs.y, maxs.z * 0.5 > ) != null
+}
+
+void function PodThread( Pod pod )
+{
+    entity body = pod.body
+    body.EndSignal( "OnDestroy" )
+    OnThreadEnd(
+        function() : ( pod )
+        {
+            if ( IsValid( pod.body ) )
+                pod.body.Destroy()
+            if ( IsValid( pod.door ) && pod.door.GetParent() == pod.body )
+                pod.door.Destroy()
+            if ( IsValid( pod.mover ) )
+                pod.mover.Destroy()
+            FreeCrew( pod.crew )
+        }
+    )
+
+    // Down from the sky. It is there all the time however far a player is away.
+    vector high = pod.landing + < 0, 0, pod.height >
+    body.SetOrigin( high )
+    body.SetAngles( pod.angles )
+    body.Anim_PlayOnly( POD_CLOSED )
+    body.Anim_DisableUpdatePosition()
+    pod.mover = CreateScriptMover( high, pod.angles )
+    body.SetParent( pod.mover )
+    body.EnableRenderAlways()
+    pod.door = CreatePropDynamic( POD_DOOR_MODEL, high, pod.angles )
+    pod.door.NotSolid()
+    pod.door.SetParent( body, "HATCH", false, 0.0 )
+    pod.door.EnableRenderAlways()
+    body.MakeVisible()
+    entity trail = StartParticleEffectOnEntityWithPos_ReturnEntity( body, GetParticleSystemIndex( POD_TRAIL ), FX_PATTACH_ABSORIGIN_FOLLOW, -1, < 0, 0, 152 >, < 0, 0, 0 > )
+    EmitSoundOnEntity( body, "spectre_drop_pod" )
+    pod.mover.NonPhysicsMoveTo( pod.landing, pod.seconds, min( POD_STARTS, pod.seconds * 0.5 ), 0.0 )
+    wait pod.seconds
+    WaitFrame()
+
+    if ( IsValid( trail ) )
+        trail.Destroy()
+    body.ClearParent()
+    body.SetOrigin( pod.landing )
+    body.SetAngles( pod.angles )
+    pod.mover.Destroy()
+    PlayImpactFXTable( pod.landing, body, HOTDROP_IMPACT_FX_TABLE )
+    EmitSoundAtPosition( TEAM_UNASSIGNED, pod.landing, "Survival_LootPod_Impact" )
+    CreateAirShake( pod.landing, 12, 150, 1.25, 1536 )
+    wait POD_DOOR_AFTER
+
+    thread PodDoorThread( pod )
+    wait POD_CREW_AFTER
+
+    // They step out as 1 squad.
+    pod.squadName = MakeSquadName( pod.team, UniqueString( "npc_intellect" ) )
+    if ( pod.exits.len() == 0 )
+        StepOutAround( pod )
+    int next = 0
+    while ( pod.exits.len() > 0 && next < pod.count )
+    {
+        pod.out = 0
+        int turn = 0
+        foreach ( string exit in pod.exits )
+        {
+            if ( next >= pod.count )
+                break
+            thread StepOutThread( pod, exit )
+            next++
+            turn++
+        }
+        while ( pod.out < turn )
+            WaitFrame()
+        // Some are out long before the others. Nobody runs through the rest: they get their will and their body together.
+        FreeCrew( pod.crew )
+        pod.crew.clear()
+    }
+
+    // Whoever stands in it is pushed out before it gets solid.
+    thread PushPlayerAndCreateDropPodCollision( body, pod.landing )
+    body.DisableRenderAlways()
+    wait pod.stay
+}
+
+// The door is blown off, falls and burns away.
+void function PodDoorThread( Pod pod )
+{
+    entity door = pod.door
+    entity body = pod.body
+    vector start = door.GetOrigin()
+    vector angles = door.GetAngles()
+    vector out = start - body.GetOrigin()
+    out = Length2D( out ) > 1.0 ? Normalize( < out.x, out.y, 0 > ) : AnglesToForward( < 0, angles.y, 0 > )
+
+    float up = sqrt( 2.0 * POD_DOOR_GRAVITY * POD_DOOR_UP )
+    float lies = min( pod.landing.z + POD_DOOR_LIES - start.z, POD_DOOR_UP )
+    float fall = ( up + sqrt( up * up - 2.0 * POD_DOOR_GRAVITY * lies ) ) / POD_DOOR_GRAVITY
+    vector from = < start.x, start.y, max( start.z, pod.landing.z + POD_MINS.z ) >
+    TraceResults way = TraceLine( from, from + out * POD_DOOR_OUT, [ body, door ], TRACE_MASK_NPCWORLDSTATIC, TRACE_COLLISION_GROUP_NONE )
+    float reach = way.startSolid ? 0.0 : POD_DOOR_OUT * way.fraction
+
+    entity mover = CreateScriptMover( start, angles )
+    door.EndSignal( "OnDestroy" )
+    OnThreadEnd(
+        function() : ( mover, door )
+        {
+            if ( IsValid( door ) )
+                door.Destroy()
+            if ( IsValid( mover ) )
+                mover.Destroy()
+        }
+    )
+    door.ClearParent()
+    door.SetOrigin( start )
+    door.SetAngles( angles )
+    door.SetParent( mover )
+    if ( IsValid( body ) )
+    {
+        body.Anim_PlayOnly( POD_OPEN )
+        body.Anim_DisableUpdatePosition()
+        body.Anim_SetPlaybackRate( 0.0 )
+        body.SetCycle( 0.0 )
+    }
+    EmitSoundOnEntity( door, "droppod_door_open" )
+    mover.NonPhysicsMoveWithGravity( out * ( reach / fall ) + < 0, 0, up >, < 0, 0, -POD_DOOR_GRAVITY > )
+    mover.NonPhysicsRotateTo( angles + < 225, 20, 115 >, fall, 0.0, 0.0 )
+    wait fall
+    mover.NonPhysicsStop()
+    door.ClearParent()
+    door.Dissolve( ENTITY_DISSOLVE_NORMAL, < 0, 0, 0 >, 100 )
+    door.WaitSignal( "OnDestroy" )
+}
+
+entity function CreateCrew( string aiSettings, int team, vector origin, vector angles, string squadName )
+{
+    entity npc = CreateNPCFromAISettings( aiSettings, team, origin, angles )
+    SetSpawnOption_SquadName( npc, squadName )
+    // The game makes who starts alert always alert as it spawns him, and he would break off his clip.
+    npc.SetValueForKey( "start_alert", "0" )
+    npc.SetValueForKey( "alwaysalert", "0" )
+    DispatchSpawn( npc )
+    if ( !IsAlive( npc ) )
+        return null
+    npc.SetValueForKey( "alwaysalert", "0" )
+    return npc
+}
+
+Crew function HoldCrew( entity npc, int flags )
+{
+    Crew one
+    one.npc = npc
+    one.isBlind = npc.GetNPCFlag( NPC_DISABLE_SENSING )
+    one.ignoresAll = npc.GetNPCFlag( NPC_IGNORE_ALL )
+    one.isDeaf = npc.GetNPCFlag( NPC_NO_LISTEN_TEAMMATE )
+    npc.EnableNPCFlag( flags )
+    return one
+}
+
+void function FreeCrew( array<Crew> crew )
+{
+    foreach ( Crew one in crew )
+    {
+        entity npc = one.npc
+        if ( !IsAlive( npc ) )
+            continue
+        npc.SetNPCFlag( NPC_DISABLE_SENSING, one.isBlind )
+        npc.SetNPCFlag( NPC_IGNORE_ALL, one.ignoresAll )
+        npc.SetNPCFlag( NPC_NO_LISTEN_TEAMMATE, one.isDeaf )
+        npc.Solid()
+        NpcIntellect_OutOfSolid( npc )
+    }
+}
+
+// 1 man out of his seat. The clip begins in the frame of the seat and carries him out on its own.
+void function StepOutThread( Pod pod, string exit )
+{
+    OnThreadEnd(
+        function() : ( pod )
+        {
+            pod.out++
+        }
+    )
+    entity body = pod.body
+    if ( !IsValid( body ) )
+        return
+    int seat = body.LookupAttachment( "ATTACH" )
+    entity npc = CreateCrew( pod.aiSettings, pod.team, body.GetAttachmentOrigin( seat ), body.GetAttachmentAngles( seat ), pod.squadName )
+    if ( npc == null )
+        return
+    // A model of its own choice may be without the clip the caller's has.
+    if ( !npc.Anim_HasSequence( exit ) )
+    {
+        StandAround( pod, npc, RandomFloat( 360.0 ) )
+        return
+    }
+
+    npc.EndSignal( "OnDeath" )
+    npc.EndSignal( "OnDestroy" )
+    pod.crew.append( HoldCrew( npc, NPC_DISABLE_SENSING | NPC_IGNORE_ALL | NPC_NO_LISTEN_TEAMMATE ) )
+    npc.NotSolid()
+    npc.SetParent( body, "ATTACH", false, 0.0 )
+    npc.Anim_ScriptedPlay( exit )
+    npc.ClearParent()
+    npc.Anim_EnablePlanting()
+    float until = Time() + npc.GetSequenceDuration( exit )
+    WaitFrame()
+    while ( Time() < until && npc.Anim_IsActive() )
+        WaitFrame()
+    npc.SetVelocity( < 0, 0, 0 > )
+}
+
+// A crew without clips for it stands around the pod.
+void function StepOutAround( Pod pod )
+{
+    for ( int i = 0; i < pod.count; i++ )
+    {
+        entity npc = CreateCrew( pod.aiSettings, pod.team, pod.landing, pod.angles, pod.squadName )
+        if ( npc != null )
+            StandAround( pod, npc, pod.angles.y + 360.0 * i / pod.count )
+    }
+}
+
+void function StandAround( Pod pod, entity npc, float yaw )
+{
+    vector size = npc.GetBoundingMaxs()
+    float reach = POD_MAXS.x * 1.5 + size.x
+    vector beside = pod.landing + AnglesToForward( < 0, yaw, 0 > ) * reach
+    vector ornull ground = NavMesh_ClampPointForAIWithExtents( beside, npc, < reach, reach, reach > )
+    npc.SetOrigin( ground == null ? beside : expect vector( ground ) )
+    npc.SetAngles( < 0, yaw, 0 > )
+}
+
+// A dropship flies in, stands `height` above the ground, and men of the caller's kind come down its ropes the way they
+// ride any line. `seconds` is its flight. The game has the flight data for its own drop-off in no level of this season
+// and stops the level when it is asked without, so where it can fly is looked for here.
+float function NpcIntellect_BringByDropship( entity caller, int team, vector place, int count, float seconds, float nearest, float farthest, int tries, float height,
+    float speed, string hand, string mount, string slide, string landA, string landB, string landC, float blend, float look, float miss, float stray,
+    string idleA, string idleB, string idleC, string idleD, string idleE, string idleF )
+{
+    if ( !IsValid( caller ) || !caller.IsNPC() || count < 1 || seconds <= 0.0 || speed <= 0.0 )
+        return 0.0
+    string aiSettings = caller.GetAISettingsName()
+    if ( aiSettings == "" )
+        return 0.0
+    if ( Flag( "DisableDropships" ) )
+        return Refuse( caller, "dropship", "the level allows no dropships" )
+    if ( !ModelIsPrecached( DROPSHIP_MODEL ) )
+        return Refuse( caller, "dropship", "the level did not load the ship" )
+    if ( slide == "" || !caller.Anim_HasSequence( slide ) )
+        return Refuse( caller, "dropship", "his kind has no clip for a rope" )
+
+    Ship ship
+    ship.aiSettings = aiSettings
+    ship.team = team
+    ship.count = count
+    ship.seconds = seconds
+    ship.idles = [ idleA, idleB, idleC, idleD, idleE, idleF ]
+    NpcIntellectRide ride
+    ride.speed = speed
+    ride.hand = hand
+    ride.mount = mount
+    ride.slide = slide
+    ride.lands = [ landA, landB, landC ]
+    ride.blend = blend
+    ride.look = look
+    ride.miss = miss
+    ride.stray = stray
+    ship.ride = ride
+
+    string why = PlanShip( ship, caller, place, nearest, farthest, tries, height )
+    if ( why != "" )
+        return Refuse( caller, "dropship", why )
+
+    thread ShipThread( ship )
+    if ( !IsValid( ship.body ) )
+        return Refuse( caller, "dropship", "the ship could not be made" )
+    int turns = ( count - 1 ) / ship.spots.len() + 1
+    float land = 0.0
+    foreach ( string clip in ship.ride.lands )
+    {
+        if ( clip != "" && caller.Anim_HasSequence( clip ) )
+            land = max( land, caller.GetSequenceDuration( clip ) )
+    }
+    return SHIP_WARPS + seconds + SHIP_HOLDS + SHIP_ROPE_TIME + turns * SHIP_GAP + height / speed + land
+}
+
+// Where it stands in the air, from where it comes, and where its ropes end.
+string function PlanShip( Ship ship, entity caller, vector place, float nearest, float farthest, int tries, float height )
+{
+    string why = "no ground to come down on"
+    int most = 0
+    foreach ( vector spot in NavMesh_RandomPositions( place, HULL_HUMAN, tries, nearest, farthest ) )
+    {
+        // Free from the ground up: that is where the ropes hang.
+        vector hover = spot + < 0, 0, height >
+        TraceResults air = TraceHull( hover, hover, SHIP_MINS, SHIP_MAXS, [], TRACE_MASK_NPCWORLDSTATIC, TRACE_COLLISION_GROUP_NONE )
+        if ( air.startSolid )
+        {
+            why = "no room for the ship"
+            continue
+        }
+
+        float first = RandomFloat( 360.0 )
+        for ( int turn = 0; turn < 8; turn++ )
+        {
+            float yaw = first + 45.0 * turn
+            vector forward = AnglesToForward( < 0, yaw, 0 > )
+            vector start = hover - forward * SHIP_AWAY + < 0, 0, SHIP_RISE >
+            TraceResults flight = TraceHull( hover, start, SHIP_MINS, SHIP_MAXS, [], TRACE_MASK_NPCWORLDSTATIC, TRACE_COLLISION_GROUP_NONE )
+            // Under a low sky it comes from as far as the sky lets it, and it warps in before a wall that is far enough
+            // away. It needs its own length at least.
+            if ( flight.startSolid || ( flight.fraction < SHIP_LEAST && !flight.hitSky ) || Distance( hover, flight.endPos ) < SHIP_MAXS.x * 2.0 )
+            {
+                why = "no free way for the ship"
+                continue
+            }
+
+            array<vector> spots = ShipSpots( caller, spot, hover, yaw )
+            if ( spots.len() <= most )
+                continue
+            most = spots.len()
+            ship.spots = spots
+            ship.hover = hover
+            ship.start = flight.endPos
+            ship.yaw = yaw
+            if ( most >= min( 6, ship.count ) )
+                return ""
+        }
+    }
+    return most > 0 ? "" : why
+}
+
+// The free ground on both sides of the ship, seen from it. First the 2 in the middle.
+array<vector> function ShipSpots( entity who, vector spot, vector hover, float yaw )
+{
+    array<vector> spots = []
+    array<vector> offsets = [ < 0, 168, 0 >, < 0, -168, 0 >, < 192, 168, 0 >, < 192, -168, 0 >, < -128, 168, 0 >, < -128, -168, 0 > ]
+    foreach ( vector offset in offsets )
+    {
+        vector at = spot + NpcIntellect_TurnBy( offset, yaw )
+        TraceResults down = TraceLine( < at.x, at.y, hover.z >, at - < 0, 0, POD_MAXS.z >, [ who ], TRACE_MASK_NPCSOLID, TRACE_COLLISION_GROUP_NONE )
+        if ( down.startSolid || down.fraction >= 1.0 || down.surfaceNormal.z < 0.7 )
+            continue
+        if ( StandsFree( who, down.endPos, down.endPos ) )
+            spots.append( down.endPos )
+    }
+    return spots
+}
+
+// Where its nose points, from the places its ropes hang at: 2 in front and 2 behind.
+float function ShipYaw( entity body )
+{
+    array<string> tags = [ "RopeAttachLeftA", "RopeAttachRightA", "RopeAttachLeftC", "RopeAttachRightC" ]
+    array<vector> at = []
+    foreach ( string tag in tags )
+    {
+        int index = body.LookupAttachment( tag )
+        if ( index <= 0 )
+            return body.GetAngles().y
+        at.append( body.GetAttachmentOrigin( index ) )
+    }
+    vector ahead = at[0] + at[1] - at[2] - at[3]
+    vector side = at[3] - at[2]
+    vector nose = < -side.y, side.x, 0 >
+    if ( Length( nose ) < 1.0 )
+        return body.GetAngles().y
+    if ( DotProduct( nose, ahead ) < 0.0 )
+        nose = nose * -1.0
+    return VectorToAngles( nose ).y
+}
+
+// Its clip in the air, still, at a place and in a direction.
+void function ShipStands( entity body, vector origin, vector angles )
+{
+    thread PlayAnim( body, SHIP_HOVERS, origin, angles )
+    body.SetCycle( 0.0 )
+    body.Anim_SetPlaybackRate( 0.0 )
+}
+
+void function ShipThread( Ship ship )
+{
+    vector angles = < 0, ship.yaw, 0 >
+    entity body = CreateDropship( ship.team, ship.hover, angles )
+    SetSpawnOption_AISettings( body, SHIP_SETTINGS )
+    DispatchSpawn( body )
+    if ( !IsAlive( body ) )
+        return
+    if ( !body.Anim_HasSequence( SHIP_HOVERS ) )
+    {
+        body.Destroy()
+        return
+    }
+    ship.body = body
+    body.EndSignal( "OnDestroy" )
+    body.EndSignal( "OnDeath" )
+
+    OnThreadEnd(
+        function() : ( ship )
+        {
+            foreach ( entity part in ship.parts )
+            {
+                if ( IsValid( part ) )
+                    part.Destroy()
+            }
+            if ( IsValid( ship.body ) )
+                ship.body.Destroy()
+            if ( IsValid( ship.mover ) )
+                ship.mover.Destroy()
+        }
+    )
+
+    body.DisableHibernation()
+    body.SetInvulnerable()
+    body.MakeInvisible()
+
+    // The hull does not look the way its entity does. Measured first, then put right.
+    ShipStands( body, ship.hover, angles )
+    WaitFrame()
+    ship.angles = < 0, ship.yaw - ( ShipYaw( body ) - ship.yaw ), 0 >
+    ShipStands( body, ship.hover, ship.angles )
+    WaitFrame()
+    vector pose = body.GetOrigin()
+    vector poseAngles = body.GetAngles()
+    body.Anim_Stop()
+    body.SetOrigin( pose )
+    body.SetAngles( poseAngles )
+    body.Anim_PlayOnly( SHIP_HOVERS )
+    body.Anim_DisableUpdatePosition()
+    body.SetCycle( 0.0 )
+    body.Anim_SetPlaybackRate( 0.0 )
+    ship.mover = CreateScriptMover( pose, < 0, 0, 0 > )
+    body.SetParent( ship.mover )
+    body.SetAngles( poseAngles )
+    body.EnableRenderAlways()
+    WaitFrame()
+    // The mover's frame can turn it once more.
+    ship.mover.SetAngles( < 0, ship.yaw - ShipYaw( body ), 0 > )
+    WaitFrame()
+    vector offset = pose - body.GetOrigin()
+    ship.mover.SetOrigin( ship.mover.GetOrigin() + offset + ship.start - ship.hover )
+    WaitFrame()
+
+    thread __WarpInEffectShared( body.GetOrigin(), < 0, ship.yaw, 0 >, "dropship_warpin", 0.0, body )
+    wait SHIP_WARPS
+    body.MakeVisible()
+    ShipCrew( ship )
+    EmitSoundOnEntity( body, "goblin_shadowsquad_evac_flyin" )
+    vector there = ship.mover.GetOrigin() + ship.hover - ship.start
+    ship.mover.NonPhysicsMoveTo( there, ship.seconds, 0.0, min( SHIP_BRAKES, ship.seconds * 0.5 ) )
+    wait ship.seconds
+    StopSoundOnEntity( body, "goblin_shadowsquad_evac_flyin" )
+    EmitSoundOnEntity( body, "goblin_imc_evac_hover" )
+    wait SHIP_HOLDS
+
+    ShipRopes( ship )
+    wait SHIP_ROPE_TIME
+    foreach ( ShipSeat seat in ship.seats )
+        EmitSoundAtPosition( TEAM_UNASSIGNED, seat.spot, "dropship_zipline_impact" )
+    ship.roped = true
+    while ( ship.busy > 0 )
+        WaitFrame()
+    wait SHIP_STAYS
+    foreach ( entity part in ship.parts )
+    {
+        if ( IsValid( part ) )
+            part.Destroy()
+    }
+    ShipGoes( ship )
+}
+
+// Everybody has a seat at 1 of the ropes, the nearest to the ground his rope ends on. More men than ropes take turns.
+void function ShipCrew( Ship ship )
+{
+    ship.squadName = MakeSquadName( ship.team, UniqueString( "npc_intellect" ) )
+    vector there = ship.hover - ship.start
+    array<ShipSeat> open = []
+    array<string> sides = [ "left", "right" ]
+    foreach ( string side in sides )
+    {
+        for ( int i = 0; i < 3; i++ )
+        {
+            table setup = CreateDropshipAnimTable( ship.body, side, i )
+            ShipSeat seat
+            seat.tagName = expect string( setup.shipAttach )
+            seat.tag = ship.body.LookupAttachment( seat.tagName )
+            if ( seat.tag <= 0 )
+                continue
+            string idle = expect string( setup.idleAnim ).tolower()
+            foreach ( string clip in ship.idles )
+            {
+                if ( clip.tolower().find( idle ) != -1 )
+                    seat.idle = clip
+            }
+            open.append( seat )
+        }
+    }
+
+    foreach ( vector spot in ship.spots )
+    {
+        if ( open.len() == 0 )
+            break
+        int nearest = 0
+        float least = 0.0
+        foreach ( int index, ShipSeat seat in open )
+        {
+            float away = Distance2D( ship.body.GetAttachmentOrigin( seat.tag ) + there, spot )
+            if ( index > 0 && away >= least )
+                continue
+            nearest = index
+            least = away
+        }
+        ShipSeat taken = open[nearest]
+        open.remove( nearest )
+        taken.spot = spot
+        ship.seats.append( taken )
+        if ( ship.seats.len() >= ship.count )
+            break
+    }
+    if ( ship.seats.len() == 0 )
+        return
+    // Not all of them go in the same moment.
+    float gap = 0.2
+    foreach ( int index, ShipSeat seat in ship.seats )
+    {
+        seat.riders = ( ship.count - 1 - index ) / ship.seats.len() + 1
+        seat.gap = gap
+        gap += RandomFloatRange( 0.1, 0.4 )
+        thread SeatThread( ship, seat )
+    }
+}
+
+void function ShipRopes( Ship ship )
+{
+    EmitSoundOnEntity( ship.body, "dropship_zipline_zipfire" )
+    foreach ( ShipSeat seat in ship.seats )
+    {
+        vector from = ship.body.GetAttachmentOrigin( seat.tag )
+        seat.anchor = CreateScriptMover( from, < 0, 0, 0 > )
+        ship.parts.append( seat.anchor )
+        entity rope = CreateRope( < 0, 0, 0 >, < 0, 0, 0 >, max( Distance( from, seat.spot ), 1.0 ), ship.body, seat.anchor, seat.tag, 0, 2, "cable/zipline", 5 )
+        if ( IsValid( rope ) )
+        {
+            rope.Rope_SetSlack( 2 )
+            rope.Rope_SetGravityEnabled( false )
+            rope.Rope_SetCollisionEnabled( false )
+            rope.Rope_SetTension( 1 )
+            rope.Rope_SetCanEnterRestingState( false )
+            rope.kv.VisibilityFlags = ENTITY_VISIBLE_TO_EVERYONE
+            ship.parts.append( rope )
+        }
+        seat.anchor.NonPhysicsMoveTo( seat.spot, SHIP_ROPE_TIME, 0.0, 0.0 )
+    }
+}
+
+// The men of 1 rope. The first sits there while the ship comes in, the next takes the seat when it is free.
+void function SeatThread( Ship ship, ShipSeat seat )
+{
+    entity body = ship.body
+    ship.busy++
+    table<string, entity> seated = {}
+    OnThreadEnd(
+        function() : ( ship, seated )
+        {
+            ship.busy--
+            // The ship is gone before he left it.
+            if ( "npc" in seated && IsValid( seated[ "npc" ] ) )
+                seated[ "npc" ].Destroy()
+        }
+    )
+    body.EndSignal( "OnDestroy" )
+
+    for ( int i = 0; i < seat.riders; i++ )
+    {
+        entity npc = CreateCrew( ship.aiSettings, ship.team, body.GetAttachmentOrigin( seat.tag ), body.GetAttachmentAngles( seat.tag ), ship.squadName )
+        if ( npc == null )
+            continue
+        seated[ "npc" ] <- npc
+        Crew one = HoldCrew( npc, NPC_DISABLE_SENSING )
+
+        NpcIntellectRide ride
+        ride.speed = ship.ride.speed
+        ride.hand = ship.ride.hand
+        ride.mount = ship.ride.mount
+        ride.slide = ship.ride.slide
+        ride.lands = ship.ride.lands
+        ride.blend = ship.ride.blend
+        ride.look = ship.ride.look
+        ride.miss = ship.ride.miss
+        ride.stray = ship.ride.stray
+        ride.off = seat.spot
+        ride.grip = NpcIntellect_RideGrip( npc, ride.slide, ride.hand )
+
+        npc.SetParent( body, seat.tagName, false, 0.0 )
+        if ( seat.idle != "" && npc.Anim_HasSequence( seat.idle ) )
+            npc.Anim_ScriptedPlay( seat.idle )
+        while ( !ship.roped )
+            WaitFrame()
+        float gap = i > 0 ? SHIP_GAP : seat.gap
+        wait gap
+        delete seated[ "npc" ]
+        if ( !IsAlive( npc ) )
+            continue
+        ride.line = seat.anchor
+        ride.way = [ body.GetAttachmentOrigin( seat.tag ), seat.spot ]
+        thread RopeThread( ship, one, ride )
+    }
+}
+
+void function RopeThread( Ship ship, Crew one, NpcIntellectRide ride )
+{
+    entity npc = one.npc
+    ship.busy++
+    OnThreadEnd(
+        function() : ( ship )
+        {
+            ship.busy--
+        }
+    )
+    waitthread NpcIntellect_Ride( npc, ride )
+    array<Crew> landed = [ one ]
+    FreeCrew( landed )
+    if ( IsValid( npc ) )
+        NpcIntellect_Tell( "script.rope_ride", npc, null, NpcIntellect_TextFact( "how", ride.how ) + NpcIntellect_NumberFact( "apart", ride.apart ) )
+}
+
+// It leaves with the game's own clip where nothing is in the way of it, else the way it came, onwards and up.
+void function ShipGoes( Ship ship )
+{
+    entity body = ship.body
+    body.DisableRenderAlways()
+    StopSoundOnEntity( body, "goblin_imc_evac_hover" )
+    EmitSoundOnEntity( body, "goblin_shadowsquad_evac_flyout" )
+    if ( ShipClipIsFree( ship ) )
+    {
+        vector origin = body.GetOrigin()
+        vector angles = body.GetAngles()
+        body.ClearParent()
+        body.SetOrigin( origin )
+        body.SetAngles( angles )
+        body.Anim_SetPlaybackRate( 1.0 )
+        waitthread PlayAnim( body, SHIP_LEAVES, ship.hover, ship.angles, 0.15 )
+    }
+    else
+    {
+        vector away = AnglesToForward( < 0, ship.yaw, 0 > ) * SHIP_AWAY + < 0, 0, SHIP_RISE >
+        TraceResults flight = TraceHull( ship.hover, ship.hover + away, SHIP_MINS, SHIP_MAXS, [ body ], TRACE_MASK_NPCWORLDSTATIC, TRACE_COLLISION_GROUP_NONE )
+        vector to = flight.endPos
+        if ( flight.startSolid || ( flight.fraction < 1.0 && !flight.hitSky ) )
+            to = ship.start
+        float seconds = max( ship.seconds * Distance( ship.hover, to ) / Length( away ), 0.1 )
+        ship.mover.NonPhysicsMoveTo( ship.mover.GetOrigin() + to - ship.hover, seconds, seconds * 0.5, 0.0 )
+        wait seconds
+    }
+    if ( body.LookupAttachment( "origin" ) > 0 )
+        __WarpOutEffectShared( body )
+}
+
+bool function ShipClipIsFree( Ship ship )
+{
+    entity body = ship.body
+    if ( !body.Anim_HasSequence( SHIP_LEAVES ) || body.LookupAttachment( "ORIGIN" ) <= 0 )
+        return false
+
+    // The game answers only for a model that hangs from nothing.
+    entity model = CreatePropDynamic( DROPSHIP_MODEL, ship.hover, ship.angles )
+    model.NotSolid()
+    model.MakeInvisible()
+    float seconds = model.GetSequenceDuration( SHIP_LEAVES )
+    Attachment first = model.Anim_GetAttachmentAtTime( SHIP_LEAVES, "ORIGIN", 0.0 )
+    vector before = ship.hover
+    bool isFree = true
+    for ( int i = 1; i <= SHIP_SAMPLES; i++ )
+    {
+        Attachment next = model.Anim_GetAttachmentAtTime( SHIP_LEAVES, "ORIGIN", seconds * i / SHIP_SAMPLES )
+        vector at = ship.hover + NpcIntellect_TurnBy( next.position - first.position, ship.angles.y )
+        TraceResults sweep = TraceHull( before, at, SHIP_MINS, SHIP_MAXS, [ body ], TRACE_MASK_NPCWORLDSTATIC, TRACE_COLLISION_GROUP_NONE )
+        if ( sweep.startSolid || ( sweep.fraction < 1.0 && !sweep.hitSky ) )
+        {
+            isFree = false
+            break
+        }
+        if ( sweep.fraction < 1.0 )
+            break
+        before = at
+    }
+    model.Destroy()
+    return isFree
+}

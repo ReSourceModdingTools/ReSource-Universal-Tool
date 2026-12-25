@@ -100,7 +100,7 @@ bool read_rope_settings(std::string_view text_in, RopeSettings& out, Problems& p
     report_unknown_keys(document,
                         {"format", "enabled", "look", "retry", "again", "goal_least", "detour", "saves", "lasts",
                          "breaks", "walk", "priority", "reach", "reach_up", "ride_most", "in_combat", "tries", "body",
-                         "follow", "rappel", "zipline"},
+                         "follow", "rappel", "zipline", "unfinished"},
                         "file", problems);
     flag(document, "enabled", out.enabled);
     flag(document, "in_combat", out.in_combat);
@@ -121,6 +121,8 @@ bool read_rope_settings(std::string_view text_in, RopeSettings& out, Problems& p
     read_number(document, "tries", 1, true, tries, "file", problems);
     read_number(document, "body", 0, true, out.body, "file", problems);
     out.tries = static_cast<int>(tries);
+    read_number(document, "unfinished", 0, true, most, "file", problems);
+    out.unfinished = static_cast<int>(most);
     if (const Json* const row = member(document, "follow"); row && row->IsObject())
     {
         report_unknown_keys(*row, {"most", "within", "gap"}, "follow", problems);
@@ -191,33 +193,71 @@ void RopesCore::say(const char* kind, Handle who, Handle line, const Vec3& at, d
 
 // ---- the way ----
 
-void RopesCore::take(RopeWorld& world, Search& job, const RopeOrder& rope) const
+const char* RopesCore::name_of(Refusal why)
+{
+    switch (why)
+    {
+    case Refusal::no_ground: return "no_ground";
+    case Refusal::near_by: return "near_by";
+    case Refusal::no_edge: return "no_edge";
+    case Refusal::wall: return "wall";
+    case Refusal::no_room: return "no_room";
+    case Refusal::too_deep: return "too_deep";
+    case Refusal::no_landing: return "no_landing";
+    case Refusal::too_long: return "too_long";
+    case Refusal::too_short: return "too_short";
+    case Refusal::no_way_to_rope: return "no_way_to_rope";
+    case Refusal::rope_too_far: return "rope_too_far";
+    case Refusal::no_way_on: return "no_way_on";
+    case Refusal::unfinished: return "unfinished";
+    case Refusal::none: break;
+    }
+    return "none";
+}
+
+void RopesCore::refuse(Search& job, Refusal why)
+{
+    job.why = std::max(job.why, why);
+}
+
+bool RopesCore::take(RopeWorld& world, Search& job, const RopeOrder& rope) const
 {
     const RopeWay& way = way_of(rope.kind);
+    const auto refused = [&](double seconds, Refusal why) {
+        if (seconds < 0 && world.walk_open())
+            return false; // not known yet
+        refuse(job, why);
+        return true;
+    };
     const double to = world.walk(job.who, job.from, rope.on);
     if (to < 0 || to > settings_.walk)
-        return;
+        return refused(to, to < 0 ? Refusal::no_way_to_rope : Refusal::rope_too_far);
     const double on = world.walk(job.who, rope.off, job.goal);
     if (on < 0)
-        return;
+        return refused(on, Refusal::no_way_on);
     const double seconds = to + way.seconds + apart(rope.on, rope.off) / way.speed + on;
     if (job.best.seconds < 0 || seconds < job.best.seconds)
         job.best = {rope, seconds};
+    return true;
 }
 
 // From him outward until the ground ends. The first edge with the right depth is the one in this direction.
-void RopesCore::look_for_edge(RopeWorld& world, Search& job, double yaw) const
+bool RopesCore::look_for_edge(RopeWorld& world, Search& job, double yaw) const
 {
     const RopeWay& way = settings_.rappel;
+    const auto no = [&](Refusal why) {
+        refuse(job, why);
+        return true;
+    };
     const Vec3 out = heading(yaw);
     Vec3 last;
     if (!world.ground(job.from, last))
-        return;
+        return no(Refusal::no_ground);
     for (double gone = way.step; gone <= way.search; gone += way.step)
     {
         const Vec3 next = last + out * static_cast<float>(way.step);
         if (!world.free(up(last, settings_.body), up(next, settings_.body), nullptr))
-            return;
+            return no(Refusal::wall);
         Vec3 floor;
         if (!world.free(up(next, settings_.body), up(next, -way.size.low), &floor))
         {
@@ -227,48 +267,53 @@ void RopesCore::look_for_edge(RopeWorld& world, Search& job, double yaw) const
         // The edge lies between the 2 places. The rope hangs a little beyond it.
         Vec3 on;
         if (!world.ground(last, on) || apart(on, last) > way.step + settings_.reach)
-            return;
+            return no(Refusal::no_way_to_rope);
         const Vec3 hang = next + out * static_cast<float>(way.over);
         if (!world.free(up(next, settings_.body), up(hang, settings_.body), nullptr) ||
             !world.free(up(on, way.height), up({hang.x, hang.y, on.z}, way.height), nullptr))
-            return;
+            return no(Refusal::no_room);
         if (world.free(up(hang, settings_.body), up(hang, -way.size.high), &floor))
-            return; // too deep, or no floor at all
+            return no(Refusal::too_deep); // or no floor at all
         // Room for his shoulders all the way down.
         const Vec3 across{-out.y, out.x, 0};
         for (const float side : {-1.0f, 1.0f})
         {
             const Vec3 beside = hang + across * (side * static_cast<float>(way.side));
             if (!world.free(up(beside, settings_.body), up({beside.x, beside.y, floor.z}, settings_.body), nullptr))
-                return;
+                return no(Refusal::no_room);
         }
         RopeOrder rope;
         rope.who = job.who;
         rope.on = on;
         if (!world.ground(floor, rope.off) || std::abs(rope.off.z - floor.z) > settings_.reach_up ||
             static_cast<double>(distance_2d(rope.off, floor)) > settings_.reach)
-            return;
+            return no(Refusal::no_landing);
         rope.top = up({hang.x, hang.y, on.z}, way.height);
         rope.foot = up(floor, way.foot);
-        take(world, job, rope);
-        return;
+        return take(world, job, rope);
     }
+    return no(Refusal::no_edge);
 }
 
-void RopesCore::look_for_landing(RopeWorld& world, Search& job, const Vec3& at) const
+bool RopesCore::look_for_landing(RopeWorld& world, Search& job, const Vec3& at) const
 {
     const RopeWay& way = settings_.zipline;
+    const auto no = [&](Refusal why) {
+        refuse(job, why);
+        return true;
+    };
     RopeOrder rope;
     rope.who = job.who;
     rope.kind = RopeKind::zipline;
     if (!world.ground(job.from, rope.on) || !world.ground(at, rope.off))
-        return;
+        return no(Refusal::no_ground);
     // He hangs below the line, so on the way up to a roof his legs would go through its edge. The landing moves
     // towards him until all of him gets over, and both ends hang a little higher where that is enough.
     const double step = settings_.rappel.step, far = static_cast<double>(distance_2d(rope.on, rope.off));
     const Vec3 back = far > 0 ? Vec3{(rope.on.x - rope.off.x) / static_cast<float>(far),
                                      (rope.on.y - rope.off.y) / static_cast<float>(far), 0}
                               : Vec3{};
+    Refusal why = Refusal::too_short;
     for (double gone = 0; gone < far; gone += step)
     {
         if (gone > 0)
@@ -277,22 +322,28 @@ void RopesCore::look_for_landing(RopeWorld& world, Search& job, const Vec3& at) 
             Vec3 floor;
             if (!world.ground(next, floor) || static_cast<double>(distance_2d(floor, next)) > settings_.reach ||
                 std::abs(static_cast<double>(floor.z - rope.off.z)) > settings_.reach_up)
-                return; // the ground ends here
+                return no(why); // the ground ends here
             rope.off = floor;
         }
         const double length = apart(rope.on, rope.off);
         if (length < way.size.low)
-            return;
+            return no(why);
         if (length > way.size.high)
+        {
+            why = Refusal::too_long;
             continue;
+        }
         const double lift = lift_of(world, rope);
         if (lift < 0)
+        {
+            why = Refusal::no_room;
             continue;
+        }
         rope.top = up(rope.on, way.height + lift);
         rope.foot = up(rope.off, way.foot + lift);
-        take(world, job, rope);
-        return;
+        return take(world, job, rope);
     }
+    return no(why);
 }
 
 // How much higher than the settings say the line has to hang for him to get along it, below 0 when that is too much.
@@ -323,7 +374,7 @@ double RopesCore::lift_of(RopeWorld& world, const RopeOrder& rope) const
     return -1;
 }
 
-bool RopesCore::begin(RopeWorld& world, const RopeSquad& squad, const RopeMan& man, const Vec3& goal, bool ordered)
+RopesCore::Refusal RopesCore::begin(RopeWorld& world, const RopeSquad& squad, const RopeMan& man, const Vec3& goal, bool ordered)
 {
     Search job;
     job.who = man.who;
@@ -331,18 +382,21 @@ bool RopesCore::begin(RopeWorld& world, const RopeSquad& squad, const RopeMan& m
     job.ordered = ordered;
     job.rappel = ordered || allowed(man, RopeKind::rappel);
     job.zipline = ordered || allowed(man, RopeKind::zipline);
-    if ((!job.rappel && !job.zipline) || !world.ground(goal, job.goal) ||
-        apart(man.at, job.goal) < settings_.goal_least)
-        return false;
+    if (!world.ground(goal, job.goal))
+        return Refusal::no_ground;
+    if (apart(man.at, job.goal) < settings_.goal_least)
+        return Refusal::near_by;
     job.on_foot = world.walk(man.who, man.at, job.goal);
+    if (job.on_foot < 0 && !ordered && world.walk_open())
+        return Refusal::unfinished; // it may be a short walk
     if (job.on_foot >= 0 && !ordered)
     {
         const double straight = apart(man.at, job.goal) / std::max(world.run_speed(), 1.0);
         if (job.on_foot < straight * settings_.detour + settings_.saves)
-            return false;
+            return Refusal::near_by;
     }
     searches_[squad.id] = job;
-    return true;
+    return Refusal::none;
 }
 
 void RopesCore::search(RopeWorld& world, const RopeSquad& squad, double now)
@@ -353,19 +407,28 @@ void RopesCore::search(RopeWorld& world, const RopeSquad& squad, double now)
     const std::size_t landings = job.zipline ? far.rings.size() * static_cast<std::size_t>(far.points) : 0;
     const Vec3 way = job.goal - job.from;
     const double yaw = std::atan2(static_cast<double>(way.y), static_cast<double>(way.x)) * 180 / std::numbers::pi;
-    for (int i = 0; i < settings_.tries && job.next < edges + landings; ++i, ++job.next)
-    {
+    const auto look_at = [&] {
         if (job.next < edges)
         {
             // Towards the goal first, then left and right of it in turn.
             const double share =
                 down.directions > 1 ? static_cast<double>((job.next + 1) / 2 * 2) / down.directions : 0;
-            look_for_edge(world, job, yaw + (job.next % 2 ? 1 : -1) * share * down.spread);
-            continue;
+            return look_for_edge(world, job, yaw + (job.next % 2 ? 1 : -1) * share * down.spread);
         }
         const std::size_t place = job.next - edges, points = static_cast<std::size_t>(far.points);
         const double turn = yaw + 180 + 360.0 * static_cast<double>(place % points) / far.points;
-        look_for_landing(world, job, job.goal + heading(turn) * static_cast<float>(far.rings[place / points]));
+        return look_for_landing(world, job, job.goal + heading(turn) * static_cast<float>(far.rings[place / points]));
+    };
+    for (int i = 0; i < settings_.tries && job.next < edges + landings; ++i, ++job.next)
+    {
+        if (look_at())
+            continue;
+        if (job.asked < settings_.unfinished)
+        {
+            ++job.asked;
+            return; // the next look has time of its own
+        }
+        refuse(job, Refusal::unfinished);
     }
     if (job.next < edges + landings)
         return;
@@ -376,7 +439,7 @@ void RopesCore::search(RopeWorld& world, const RopeSquad& squad, double now)
     if (pays)
         start(world, squad, done, now);
     else if (done.ordered)
-        say("ropes.none", done.who, kNoHandle, done.goal, now);
+        say("ropes.none", done.who, kNoHandle, done.goal, now, name_of(done.why));
 }
 
 void RopesCore::start(RopeWorld& world, const RopeSquad& squad, const Search& job, double now)
@@ -401,9 +464,10 @@ void RopesCore::think(RopeWorld& world, const RopeSquad& squad, double now)
         {
             const Vec3 goal = told->second;
             orders_.erase(told);
-            if (begin(world, squad, man, goal, true))
+            const Refusal why = begin(world, squad, man, goal, true);
+            if (why == Refusal::none)
                 return;
-            say("ropes.none", man.who, kNoHandle, goal, now);
+            say("ropes.none", man.who, kNoHandle, goal, now, name_of(why));
         }
     if (squad.level == AlertLevel::combat && !settings_.in_combat)
         return;
@@ -438,24 +502,26 @@ void RopesCore::let_go(RopeWorld& world, const Rider& rider) const
     world.own(rider.who, 0);
 }
 
-// False: he has nothing more to do with this rope.
-bool RopesCore::step_rider(RopeWorld& world, Rope& rope, Rider& rider, const RopeMan& man, AlertLevel level, double now)
+const char* RopesCore::step_rider(RopeWorld& world, Rope& rope, Rider& rider, const RopeMan& man, AlertLevel level,
+                                  double now)
 {
     const RopeWay& way = way_of(rope.at.kind);
     if (rider.phase == Phase::walks)
     {
         if (now < rider.from)
-            return true;
+            return nullptr;
         if (!rider.sent)
         {
             if (!world.go(rider.who, rope.at.on, settings_.walk))
-                return false;
+                return "no_order";
             rider.sent = true;
             rider.until = now + settings_.walk;
         }
         if (static_cast<double>(distance_2d(man.at, rope.at.on)) > settings_.reach ||
             std::abs(static_cast<double>(man.at.z - rope.at.on.z)) > settings_.reach_up)
-            return now < rider.until;
+            return now < rider.until ? nullptr : "too_slow";
+        if (!man.fit)
+            return now < rider.until ? nullptr : "busy"; // a jump or a clip on the way ends by itself
         world.stop_going(rider.who);
         if (rope.line == kNoHandle)
         {
@@ -469,7 +535,7 @@ bool RopesCore::step_rider(RopeWorld& world, Rope& rope, Rider& rider, const Rop
                     fit.push_back(&clip);
             if (!fit.empty())
                 world.play(rider.who, *fit[kernel_.stream("ropes").index(fit.size())], rope.at.foot);
-            return true;
+            return nullptr;
         }
     }
     if (rider.phase == Phase::fixes)
@@ -479,33 +545,33 @@ bool RopesCore::step_rider(RopeWorld& world, Rope& rope, Rider& rider, const Rop
             rope.at.who = rider.who;
             rope.line = world.make(rope.at, way);
             if (rope.line == kNoHandle)
-                return false;
+                return "no_line";
             rope.hangs = now;
             say(rope.at.kind == RopeKind::rappel ? "ropes.rappel" : "ropes.zipline", rider.who, rope.line, rope.at.off,
                 now);
         }
         if (now < rider.until)
-            return true;
+            return nullptr;
         world.clear_clip(rider.who);
     }
     if (rider.phase != Phase::rides)
     {
         world.own(rider.who, now + settings_.ride_most);
         if (!world.ride(rider.who, rope.line, man.at, rope.at.off))
-            return false;
+            return "no_ride";
         rider.phase = Phase::rides;
         rider.until = now + settings_.ride_most;
-        return true;
+        return nullptr;
     }
     if (world.riding(rider.who))
-        return now < rider.until;
+        return now < rider.until ? nullptr : "ride_too_long";
     let_go(world, rider);
     const bool over = apart(man.at, rope.at.off) <= apart(man.at, rope.at.on);
     say("ropes.landed", rider.who, rope.line, man.at, now, over ? "arrived" : "fell");
     if (over && (rope.ordered || level != AlertLevel::combat))
         world.go(rider.who, rope.goal, settings_.walk);
     rider.who = kNoHandle; // let go already
-    return false;
+    return "landed";
 }
 
 bool RopesCore::step(RopeWorld& world, Rope& rope, const RopeSquad* squad, double now)
@@ -516,16 +582,28 @@ bool RopesCore::step(RopeWorld& world, Rope& rope, const RopeSquad* squad, doubl
     for (auto at = rope.riders.begin(); at != rope.riders.end();)
     {
         const RopeMan* const man = squad ? man_of(*squad, at->who) : nullptr;
-        const bool able = man && (man->fit || at->phase == Phase::rides);
-        const bool stays = able && settings_.enabled && (!cut || at->phase == Phase::rides) &&
-                           step_rider(world, rope, *at, *man, squad->level, now);
-        if (stays)
+        // The clip in which he fixes the rope and the ride itself take his body, so there `fit` says nothing.
+        const char* why = nullptr;
+        if (!man)
+            why = "dead";
+        else if (!man->able && at->phase != Phase::rides)
+            why = "unable";
+        else if (!settings_.enabled)
+            why = "disabled";
+        else if (cut && at->phase != Phase::rides)
+            why = "cut";
+        else
+            why = step_rider(world, rope, *at, *man, squad->level, now);
+        if (!why)
         {
             ++at;
             continue;
         }
         if (at->who != kNoHandle)
+        {
             let_go(world, *at);
+            say("ropes.dropped", at->who, rope.line, man ? man->at : rope.at.on, now, why);
+        }
         at = rope.riders.erase(at);
     }
     if (cut)

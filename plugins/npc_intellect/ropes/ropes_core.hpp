@@ -55,6 +55,7 @@ struct RopeSettings
     double ride_most = 0;    // seconds after which a ride counts as failed
     bool in_combat = false;
     int tries = 0;           // edges or landings looked at in 1 look
+    int unfinished = 0;      // looks more in 1 search while the ways to and from a rope had no time to be found
     double body = 0;         // height above the ground at which the way of his body has to be free
     double follow_within = 0, follow_gap = 0; // mates who take the rope after him
     int follow_most = 0;
@@ -67,7 +68,8 @@ struct RopeMan
 {
     Handle who = kNoHandle;
     Vec3 at;
-    bool fit = false;  // alive, on his feet, in his right mind and not on a line
+    bool able = false; // on his feet and in his right mind, whatever his body does now
+    bool fit = false;  // and his body is free: no clip, no jump and no line
     bool rappel = false, zipline = false; // has the ability, or a script said so
     bool has_goal = false;
     Vec3 goal;         // where he wants to be
@@ -97,6 +99,7 @@ class RopeWorld
     virtual bool ground(const Vec3& at, Vec3& out) = 0;                       // the next place to stand
     virtual bool free(const Vec3& from, const Vec3& to, Vec3* stop) = 0;      // nothing of the level in between
     virtual double walk(Handle who, const Vec3& from, const Vec3& to) = 0;    // seconds, below 0: no way
+    virtual bool walk_open() const = 0; // the last walk() had no time to end, so its answer says nothing
     virtual double run_speed() const = 0;
     virtual bool go(Handle who, const Vec3& at, double seconds) = 0;
     virtual void stop_going(Handle who) = 0;
@@ -138,6 +141,27 @@ class RopesCore
     }
 
   private:
+    struct Search;
+    // Why there is no way for a rope. The later, the nearer it came to one.
+    enum class Refusal : std::uint8_t
+    {
+        none,
+        no_ground,
+        near_by,
+        no_edge,
+        too_short,
+        too_long,
+        wall,
+        no_room,
+        too_deep,
+        no_landing,
+        no_way_to_rope,
+        rope_too_far,
+        no_way_on,
+        unfinished
+    };
+    static const char* name_of(Refusal why);
+    static void refuse(Search& job, Refusal why);
     struct Plan
     {
         RopeOrder rope;
@@ -151,7 +175,9 @@ class RopesCore
         bool ordered = false;
         bool rappel = false, zipline = false;
         std::size_t next = 0; // of the directions, then of the landings
+        int asked = 0;        // looks spent again on one because its ways had no time to end
         Plan best;
+        Refusal why = Refusal::none; // of the one that came nearest to a way
     };
     enum class Phase : std::uint8_t
     {
@@ -182,15 +208,18 @@ class RopesCore
         return kind == RopeKind::rappel ? settings_.rappel : settings_.zipline;
     }
     void think(RopeWorld& world, const RopeSquad& squad, double now);
-    bool begin(RopeWorld& world, const RopeSquad& squad, const RopeMan& man, const Vec3& goal, bool ordered);
+    Refusal begin(RopeWorld& world, const RopeSquad& squad, const RopeMan& man, const Vec3& goal, bool ordered);
     void search(RopeWorld& world, const RopeSquad& squad, double now);
-    void look_for_edge(RopeWorld& world, Search& job, double yaw) const;
-    void look_for_landing(RopeWorld& world, Search& job, const Vec3& at) const;
+    // False: the ways to and from it had no time to end, so it says nothing yet.
+    bool look_for_edge(RopeWorld& world, Search& job, double yaw) const;
+    bool look_for_landing(RopeWorld& world, Search& job, const Vec3& at) const;
     double lift_of(RopeWorld& world, const RopeOrder& rope) const;
-    void take(RopeWorld& world, Search& job, const RopeOrder& rope) const;
+    bool take(RopeWorld& world, Search& job, const RopeOrder& rope) const;
     void start(RopeWorld& world, const RopeSquad& squad, const Search& job, double now);
     bool step(RopeWorld& world, Rope& rope, const RopeSquad* squad, double now); // false: it is over
-    bool step_rider(RopeWorld& world, Rope& rope, Rider& rider, const RopeMan& man, AlertLevel level, double now);
+    // Null: he goes on with it, else why he does not.
+    const char* step_rider(RopeWorld& world, Rope& rope, Rider& rider, const RopeMan& man, AlertLevel level,
+                           double now);
     void let_go(RopeWorld& world, const Rider& rider) const;
     void say(const char* kind, Handle who, Handle line, const Vec3& at, double now, std::string_view why = {});
 

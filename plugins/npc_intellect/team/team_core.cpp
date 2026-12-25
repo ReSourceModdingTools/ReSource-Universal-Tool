@@ -1157,11 +1157,26 @@ void TeamCore::find_provider(BackupRequest& request)
         return;
     request.tried = true;
     const double haste = helped(request, set_.backup.call.haste, true);
+    // Whoever looks for the reason why help came another way, or not at all, finds it.
+    const auto refused = [&](const BackupEntry& way, std::string_view why) {
+        Event event;
+        event.kind = "backup.entry_refused";
+        event.time = now_;
+        event.subject = request.caller;
+        event.squad = request.squad;
+        event.at(request.where);
+        event.set("id", static_cast<double>(request.id));
+        event.set("type", std::string_view(request.type)).set("entry", std::string_view(way.id)).set("why", why);
+        kernel_->publish(std::move(event));
+    };
     for (const BackupEntry& way : type->entries)
     {
         const Landing answer = world_->landing(request.squad, request.where, way, request.entry);
         if (answer == Landing::none)
+        {
+            refused(way, "no_place");
             continue;
+        }
         request.has_entry = answer == Landing::found;
         Facts numbers = way.numbers;
         numbers["count"] = way.count;
@@ -1172,7 +1187,10 @@ void TeamCore::find_provider(BackupRequest& request)
         // The task says no when it does not fit there, then the next way is tried.
         const Vec3& place = request.has_entry ? request.entry : request.where;
         if (!world_->call_task(way.task, request.squad, request.caller, place, numbers, provider, eta))
+        {
+            refused(way, "not_possible");
             continue;
+        }
         request.entry_by = way.id;
         request.count = static_cast<int>(way.count);
         commit_backup(request.id, provider, eta);

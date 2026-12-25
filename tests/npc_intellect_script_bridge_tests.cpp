@@ -830,6 +830,33 @@ void chain_tests()
     check(run() == ScriptStatus::bad_argument && !error.empty() && bridge.called.empty(),
           "script_bridge: a query that fails calls nothing and says so");
 
+    const TaskFunction& ride = bench.settings.tasks.find("soldier.ride")->second.front();
+    bridge.functions = {ride.function};
+    Event line;
+    line.kind = "test";
+    line.source = 5;
+    line.subject = 6;
+    line.at({1, 2, 3}).set("points", std::string_view("0 0 0 1 1 1"));
+    error.clear();
+    check(run_task(bridge, bench.settings, bench.kernel, bench.registry, "soldier.ride", line, &result, &used, error) ==
+              ScriptStatus::bad_argument,
+          "script_bridge: nobody rides without the clip of the ride");
+    answers = true;
+    error.clear();
+    check(run_task(bridge, bench.settings, bench.kernel, bench.registry, "soldier.ride", line, &result, &used, error) ==
+                  ScriptStatus::done &&
+              bridge.last.size() == ride.arguments.size() && bridge.last[8].text == "rig/pt_zipline_slide_idle",
+          "script_bridge: a rider gets the clips of his own model");
+    const TaskFunction& pod = bench.settings.tasks.find("backup.reinforcements")->second.front();
+    bridge.functions = {pod.function};
+    answers = false;
+    line.set("team", 2.0).set("count", 3.0).set("nearest", 0.0).set("farthest", 9.0).set("tries", 8.0).set("stay_s", 3.0);
+    error.clear();
+    check(run_task(bridge, bench.settings, bench.kernel, bench.registry, "backup.reinforcements", line, &result, &used,
+                   error) == ScriptStatus::done &&
+              bridge.last.back().type == ScriptType::text && bridge.last.back().text.empty(),
+          "script_bridge: an optional query without an answer gives an empty text");
+
     // The heal drone has the model of its animations before anybody looks them up on it.
     answers = true;
     std::vector<std::string> order;

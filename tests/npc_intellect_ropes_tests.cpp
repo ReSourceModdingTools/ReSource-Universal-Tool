@@ -32,6 +32,9 @@ struct Town final : RopeWorld
 {
     double stairs = -1; // seconds between roof and street
     bool walled = false, scripted = true, line_there = true;
+    int busy_searches = 0; // so many searches for a way have no time to end
+    bool open = false;
+    std::map<Handle, std::string> clips; // a clip takes his whole body until it is cleared, as in the game
     double ride_seconds = 1;
     double now = 0;
     std::map<Handle, Vec3>* bodies = nullptr;
@@ -69,10 +72,20 @@ struct Town final : RopeWorld
     }
     double walk(Handle, const Vec3& from, const Vec3& to) override
     {
+        open = busy_searches > 0;
+        if (open)
+        {
+            --busy_searches;
+            return -1;
+        }
         const bool same = floor_at(from.x) == floor_at(to.x);
         if (!same && stairs < 0)
             return -1;
         return static_cast<double>(distance(from, to)) / run_speed() + (same ? 0 : stairs);
+    }
+    bool walk_open() const override
+    {
+        return open;
     }
     double run_speed() const override
     {
@@ -95,12 +108,14 @@ struct Town final : RopeWorld
     {
         return 1;
     }
-    bool play(Handle, const std::string&, const Vec3&) override
+    bool play(Handle who, const std::string& clip, const Vec3&) override
     {
+        clips[who] = clip;
         return true;
     }
-    void clear_clip(Handle) override
+    void clear_clip(Handle who) override
     {
+        clips.erase(who);
     }
     bool can_make() override
     {
@@ -153,7 +168,7 @@ struct Scene
             RopeMan man;
             man.who = 10 + static_cast<Handle>(i);
             man.at = at + Vec3{0, 40 * static_cast<float>(i), 0};
-            man.fit = man.has_goal = true;
+            man.able = man.fit = man.has_goal = true;
             man.goal = goal;
             squad.men.push_back(man);
         }
@@ -179,7 +194,7 @@ struct Scene
                     const float far = length(way), step = static_cast<float>(200 * kStep);
                     man.at = far <= step ? goal->second : man.at + way * (step / far);
                 }
-                man.fit = !town.rides.contains(man.who);
+                man.fit = man.able && !town.rides.contains(man.who) && !town.clips.contains(man.who);
             }
             kernel.begin_tick(now, -1, -1);
             core.tick(town, {squad}, now);
@@ -211,7 +226,8 @@ void rappel_tests()
               one.town.made[0].off.z == 0,
           "ropes: he stands on the roof, the rope hangs beyond the edge and ends in the street");
     check(one.squad.men[0].at.z == 0, "ropes: he is down");
-    check(one.town.owned[10] == 0, "ropes: his body is his own again");
+    check(one.town.owned[10] == 0 && one.town.clips.empty(), "ropes: his body is his own again");
+    check(one.count("ropes.dropped.unable") == 0, "ropes: his own clip does not take him off the rope");
     one.pass(settings.lasts + 5);
     check(one.town.gone == 1 && one.count("ropes.gone.over") == 1 && one.core.count() == 0,
           "ropes: the rope is taken away later");
@@ -316,7 +332,35 @@ void order_tests()
     none.town.walled = true;
     none.core.order(10, kInStreet);
     none.pass(20);
-    check(none.count("ropes.none") == 1 && none.town.made.empty(), "ropes: he tells when there is no way");
+    check(none.count("ropes.none.no_room") == 1 && none.town.made.empty(), "ropes: he tells when there is no way");
+
+    Scene close(settings, 1, kOnRoof, kInStreet);
+    close.core.order(10, kOnRoof + Vec3{50, 0, 0});
+    close.pass(5);
+    check(close.count("ropes.none.near_by") == 1, "ropes: and why: he is there already");
+
+    Scene slow(settings, 1, kOnRoof, kInStreet);
+    slow.squad.men[0].has_goal = false;
+    slow.town.busy_searches = 5;
+    slow.core.order(10, kInStreet);
+    slow.pass(20);
+    check(slow.count("ropes.landed.arrived") == 1, "ropes: a search without time to end is asked again");
+    Scene never(settings, 1, kOnRoof, kInStreet);
+    never.squad.men[0].has_goal = false;
+    never.town.busy_searches = 1 << 30;
+    never.core.order(10, kInStreet);
+    never.pass(120);
+    check(never.count("ropes.none.unfinished") == 1, "ropes: but not for ever");
+
+    Scene hurt(settings, 1, kOnRoof, kInStreet);
+    hurt.core.order(10, kInStreet);
+    while (hurt.town.clips.empty() && hurt.now < 60)
+        hurt.pass(kStep);
+    hurt.squad.men[0].able = false;
+    hurt.pass(5);
+    check(hurt.count("ropes.dropped.unable") == 1 && hurt.town.clips.empty() && hurt.town.owned[10] == 0 &&
+              hurt.core.count() == 0,
+          "ropes: who goes down while he fixes it lets go of it");
 }
 
 void run()

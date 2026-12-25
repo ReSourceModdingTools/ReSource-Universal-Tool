@@ -348,6 +348,7 @@ struct SoldierHands
 {
     std::string rate; // a row of fire.json, empty: the weapon's own way
     FireHold hold;
+    std::string_view gate; // what keeps his next shot back, as last told
     FireRanges own;    // as the game worked them out
     FireRanges shaped; // in force
     FireRanges forced; // by script

@@ -336,6 +336,13 @@ struct MemberAction
     std::string face;        // on the leg, see "leg_face" in member.json
     bool stop = false;       // give up the running leg
     bool hold_fire = false;  // this step
+    std::string_view hold_why; // the first reason for it, for the debugger
+    void hold(std::string_view why)
+    {
+        if (!hold_fire)
+            hold_why = why;
+        hold_fire = true;
+    }
     bool want_token = false; // for leaving cover
     bool drop_token = false;
     std::uint64_t reserve = 0; // spot to reserve, 0 for none

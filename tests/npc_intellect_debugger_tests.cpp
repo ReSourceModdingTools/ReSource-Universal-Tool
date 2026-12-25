@@ -62,8 +62,42 @@ bool has(const std::vector<std::string>& lines, const std::string& words)
                        [&](const std::string& line) { return line.find(words) != std::string::npos; });
 }
 
+void fire_tests()
+{
+    DebuggerCore core = recorder();
+    const auto told = [&](const char* kind, double at, const char* reason) {
+        Event event;
+        event.kind = kind;
+        event.time = at;
+        event.source = kSoldier;
+        if (reason)
+            event.set("reason", std::string_view(reason));
+        core.event(event, "actuation");
+    };
+    NpcLook seen = look("aim");
+    seen.fights = true;
+    core.sample(1, kSoldier, seen);
+    told("member.holds_fire", 1, "works");
+    core.sample(3, kSoldier, seen);
+    told("member.holds_fire", 3, "");
+    told("actuation.gate", 3, "rest between bursts");
+    core.sample(4, kSoldier, seen);
+    for (const double at : {4.1, 4.2, 4.3, 6.3, 6.4})
+    {
+        seen.last_attack = at;
+        core.sample(at, kSoldier, seen);
+    }
+    core.sample(6.5, kSoldier, seen);
+    const std::vector<std::string> report = core.report();
+    check(has(report, "sees him for 5.5 s, 5 rounds in 2 bursts, 2.5 a burst, 2 s between them"),
+          "the report counts rounds, bursts and the time between them");
+    check(has(report, "2 s works") && has(report, "1 s rest between bursts") && has(report, "2.5 s shooting"),
+          "and says for how long what held him");
+}
+
 void run()
 {
+    fire_tests();
     {
         DebuggerSettings out;
         Problems problems;

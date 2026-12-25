@@ -285,7 +285,8 @@ class Planner final : public Module, public PlannerWorld
         const Handle who = read<Handle>(npc, handle_at_);
         find_services(host);
         BodyFacts body;
-        if (!configured_ || !hands_ || !hands_->manages(who) || !hands_->body(who, body) || !body.alive)
+        if (!configured_ || !book_->game().steers || !hands_ || !hands_->manages(who) || !hands_->body(who, body) ||
+            !body.alive)
             return;
         if (!world_ || !world_->ready())
         {
@@ -321,6 +322,9 @@ class Planner final : public Module, public PlannerWorld
         use_body(who, row, action, host.time());
         const bool may_fire = !passive && shape_fire(who, row, body, action, host.time());
         hold(who, row, action.hold_fire || !may_fire, host.time());
+        tell_hold(who, row,
+                  action.hold_fire ? action.hold_why : passive ? "out of action" : may_fire ? "" : "no turn to shoot",
+                  host.time());
         if (!passive)
         {
             // What he does with his hands now is no moment to reload.
@@ -445,6 +449,7 @@ class Planner final : public Module, public PlannerWorld
         std::uint64_t reserved = 0;
         bool holds_cover = false;
         bool held_fire = false;
+        std::string_view held_why; // as last told
         std::string rate;
 
         Handle target = kNoHandle; // of his squad, else the game's
@@ -544,7 +549,7 @@ class Planner final : public Module, public PlannerWorld
         knowledge_ = service_of<Knowledge>(host, "knowledge");
         Debug* const debug = service_of<Debug>(host, "debug");
         if (debug && debug != debug_)
-            for (const char* const name : {"open_dwell", "open_fire", "lane_fire", "reserved_use", "reaction_s",
+            for (const char* const name : {"open_dwell", "lane_fire", "reserved_use", "reaction_s",
                                            "exposed_s", "shot_from_cover"})
                 debug->declare(name);
         debug_ = debug;
@@ -614,6 +619,7 @@ class Planner final : public Module, public PlannerWorld
     void report(Handle who, const MemberFacts& facts, const MemberFaults& before, const MemberAction& action);
     void carry_out(Handle who, Row& row, const MemberAction& action, double now);
     void hold(Handle who, Row& row, bool on, double now);
+    void tell_hold(Handle who, Row& row, std::string_view why, double now) const;
     void leave_spot(Handle who, Row& row);
     void* leaves_corner(Host& host, void* npc, void* record);
     bool shape_fire(Handle who, Row& row, const BodyFacts& body, const MemberAction& action, double now);
@@ -1122,8 +1128,6 @@ void Planner::report(Handle who, const MemberFacts& facts, const MemberFaults& b
     const std::string doing = planner->intention().goal_kind + ", " + planner->intention().status;
     if (after.open_dwell != before.open_dwell)
         debug_->fault("open_dwell", who, doing);
-    if (after.open_fire != before.open_fire)
-        debug_->fault("open_fire", who, doing);
     if (after.lane_fire != before.lane_fire)
         debug_->fault("lane_fire", who, doing);
     if (after.reserved_use != before.reserved_use)
@@ -1432,6 +1436,20 @@ void Planner::hold(Handle who, Row& row, bool on, double now)
     book_->set_fire_held(who, on);
 }
 
+// On a change only. Empty: he may fire.
+void Planner::tell_hold(Handle who, Row& row, std::string_view why, double now) const
+{
+    if (why == row.held_why || !host_->kernel().wanted("member.holds_fire"))
+        return;
+    row.held_why = why;
+    Event event;
+    event.kind = "member.holds_fire";
+    event.time = now;
+    event.source = who;
+    event.set("reason", why);
+    host_->kernel().publish(std::move(event));
+}
+
 // The engine's own choice of enemy is overruled only by the squad's.
 void Planner::choose_target(Handle who, Row& row)
 {
@@ -1503,7 +1521,10 @@ bool Planner::shape_fire(Handle who, Row& row, const BodyFacts& body, const Memb
                         knowledge_->best_area(view.squad, row.target, static_cast<float>(fire.area), fire.centre,
                                               share);
         // A cease fire of his squad counts more than a chance he sees.
-        if (slot.end > now && (action.rate.empty() || slot.mode == FireMode::hold))
+        // Between his turns in the cover fire he shoots as himself at an enemy he sees.
+        const bool waits_for_turn = slot.begin > now;
+        if (slot.end > now && !(waits_for_turn && fire.target && fire.visible) &&
+            (action.rate.empty() || slot.mode == FireMode::hold))
             rate = slot.mode == FireMode::hold      ? "hold"
                    : slot.mode == FireMode::aimed   ? "aimed"
                    : slot.mode == FireMode::sustain ? "sustained"

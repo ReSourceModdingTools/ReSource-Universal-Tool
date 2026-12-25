@@ -20,7 +20,7 @@
   "aimed": {
    "own_burst": true,
    "rest_scale_min": 1.0,
-   "rest_scale_max": 1.4,
+   "rest_scale_max": 1.0,
    "precision_bias": 0.1
   },
   "hold": {

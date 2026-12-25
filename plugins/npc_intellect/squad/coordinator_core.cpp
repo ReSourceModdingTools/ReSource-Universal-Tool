@@ -2967,7 +2967,8 @@ bool Coordinator::take_token(Handle who, Token token, double now)
     if (token == Token::shoot)
     {
         facts.share = shooter_share(*group, *unit);
-        // Nobody goes down faster than the difficulty allows, however many could shoot.
+        facts.least = set_.targets.least_shooters;
+        // Beyond the attack slots of the game nobody goes down faster than the difficulty allows.
         const double least = tuning(him->squad, "min_time_to_down_s", 0);
         facts.most_rate = least > 0 ? 1 / least : kAnyNumber;
         for (const ShotOdds& odds : him->seen.odds)

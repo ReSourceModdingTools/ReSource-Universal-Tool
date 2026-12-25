@@ -1007,6 +1007,8 @@ void register_actuation(Registry& registry, ActuationCore& core, Problems& probl
     on.event("throw_failed", "the grenade he was told to throw never left his hand", {reason});
     on.event("melee", "he was told to attack the subject in close combat");
     on.event("shot", "he fired a bullet; built only while somebody listens");
+    on.event("gate", "what keeps his next shot back changed; built only while somebody listens",
+             {Param{"reason", Value::Kind::text, false, "empty when nothing does"}});
     on.event("bullet_stopped", "a bullet was stopped: friend, lowered, cease fire, rate or stopped; built only while "
                                "somebody listens",
              {reason});

@@ -97,6 +97,16 @@ class Registration(unittest.TestCase):
         self.assertEqual([e['name'] for e in made], ['rut_test/grandchild', 'rut_test/child', 'rut_test/parent'])
         self.assertEqual([[(c['index'], c['time']) for c in e['children']] for e in made], [[], [(0, 0.5)], [(1, 0.5)]])
 
+    @unittest.skipUnless(efct_pack.host_executable().is_file(), 'needs the RUT host')
+    def test_the_packer_keeps_the_effect_drawn_when_there_are_too_many(self):
+        document = parent_first()
+        document['effects'][0]['elements'][1]['fallback'] = 'rut_test/cheap'
+        with tempfile.TemporaryDirectory() as top:
+            pak = Path(top) / 'x.rpak'
+            pak.write_bytes(efct_pack.pack(document))
+            made = efct_pack.effects_of(pak)[0]['elements']
+        self.assertEqual({e['name']: e.get('fallback', '') for e in made}, {'rut_test/grandchild': '', 'rut_test/child': 'rut_test/cheap', 'rut_test/parent': ''})
+
 
 if __name__ == '__main__':
     unittest.main()

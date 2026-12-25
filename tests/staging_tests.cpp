@@ -1,4 +1,5 @@
 #include "formats/staging.hpp"
+#include <atomic>
 #include <chrono>
 #include <thread>
 
@@ -110,6 +111,36 @@ void test_staging()
         job.publish("{}");
     }
     need(fs::exists(root / "appeared/payload"), "published into a directory that appeared");
+    for (int round = 0; round < 32; ++round)
+    {
+        // Two exports into the same new directory: both see that it is not there yet.
+        const auto folder = root / ("shared" + std::to_string(round));
+        StagedExport first(folder), second(folder);
+        first.accept(one("first.bin"));
+        second.accept(one("second.bin"));
+        std::atomic<int> ready{};
+        std::string failure;
+        const auto publish = [&](StagedExport &job) {
+            ++ready;
+            while (ready < 2)
+                std::this_thread::yield();
+            job.publish("{}");
+        };
+        std::jthread other([&] {
+            try
+            {
+                publish(second);
+            }
+            catch (const std::exception &error)
+            {
+                failure = error.what();
+            }
+        });
+        publish(first);
+        other.join();
+        need(failure.empty(), failure.c_str());
+        need(fs::exists(folder / "first.bin") && fs::exists(folder / "second.bin"), "both exports are published");
+    }
     {
         StagedExport job(root / "long-file");
         const std::string name = "materials/" + std::string(80, 'a') + "/" + std::string(180, 'b') + ".json";

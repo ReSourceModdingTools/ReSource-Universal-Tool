@@ -116,8 +116,10 @@ Package fixture()
     put(b, 80 + 0x28, 0);
     put(b, 80 + 56, 1);
     pointer(b, 80 + 64, 544);
+    pointer(b, 80 + 128, 576);
     text(b, 16 + 512, "test_effect");
     text(b, 16 + 544, "material/test.rpak");
+    text(b, 16 + 576, "test_fallback");
     std::array<unsigned, 6> group_count{};
     unsigned index = 0;
     std::size_t op_at = 2048;
@@ -145,6 +147,7 @@ void test_efct()
     auto p = fixture();
     auto d = inspect_efct(p, p.assets[0]);
     check(d.name == "test_effect" && d.elements.size() == 1, "serialized page pointer inspection");
+    check(d.elements[0].fallback == "test_fallback", "fallback effect name");
     check(d.elements[0].groups[0].size() == 3 && d.elements[0].groups[0][0].name == "Radius Random",
           "dictionary/group mapping");
     check(d.elements[0].groups[0][0].prefix.size() == 112 && d.elements[0].groups[0][0].payload.size() == 24,

@@ -780,7 +780,14 @@ def check_effects(paks, game=None, report=lambda text: None):
         return
     elsewhere = check_materials(effects, {int(row['guid'], 16) for found in rows.values() for row in found if row.get('guid')})
     if game and elsewhere:
-        known = {guid_key(row['guid']) for row in tools.listed(sorted((Path(game) / 'paks/Win64').glob('*.rpak'))) if row['type'] == 'matl'}
+        def materials(pak):
+            try:
+                return {guid_key(row['guid']) for row in tools.listed([pak]) if row['type'] == 'matl'}
+            except RuntimeError as error:
+                report(f'{pak.name} was not searched for particle materials: {error}')
+                return set()
+
+        known = set().union(*side_by_side(materials, sorted((Path(game) / 'paks/Win64').glob('*.rpak'))))
         if absent := [f'{name} ({kind})' for name, kind in elsewhere if name_guid(material_asset(name, kind)) not in known]:
             report('No pak has these particle materials: ' + ', '.join(absent))
 

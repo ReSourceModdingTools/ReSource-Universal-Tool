@@ -16,6 +16,7 @@ Scripts:
     cl_resource_titanfall_keycaps.gnut
     cl_resource_tf2_earn_meter.gnut
     cl_resource_titan_hud.gnut
+    cl_resource_titan_world.gnut
     cl_resource_titanfall_hud.gnut
 ]
 

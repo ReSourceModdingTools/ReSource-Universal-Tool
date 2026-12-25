@@ -342,6 +342,18 @@ def titan_energy(edit):
     edit.enter('FlashEnergyNeeded_Bar', ['ResourceTitanHUD_FlashEnergyNeeded( neededEnergy )'])
 
 
+def titanfall(edit):
+    """The server tells the owner of a falling Titan where and when it lands. A Titan that comes without a player has its owner itself."""
+    edit.sub(
+        'tell the owner of the landing', r'^([^\S\n]*)origin = ModifyOriginForDrop\( origin, [^\n]*$',
+        lambda m: m[0] + ''.join(f'\n{m[1]}{line}' for line in (
+            'entity landingOwner = IsValid( player ) ? player : titan.GetBossPlayer()',
+            'if ( IsValid( landingOwner ) )',
+            '\tRemote_CallFunction_NonReplay( landingOwner, "ServerCallback_ResourceTitanHUD_Titanfall", origin, int( ( Time() + impactTime ) * 1000.0 ) )',
+        )),
+    )
+
+
 def warnings(edit):
     edit.replace('find the soul', '//entity soul = GetSoulFromPlayer( player )', 'entity soul = GetSoulFromPlayer( player )')
     edit.uncomment('warn of a lock on the Titan', 'eStatusEffect.lockon_detected_titan')
@@ -391,6 +403,7 @@ def scripts(overviews):
         VSCRIPTS + 'client/cl_titan_cockpit.nut': titan_cockpit,
         VSCRIPTS + 'titan/sh_ion_energy.gnut': titan_energy,
         VSCRIPTS + 'titan/cl_tone_hud.gnut': wrapped,
+        VSCRIPTS + 'titan/_titan_hotdrop.gnut': titanfall,
         VSCRIPTS + 'weapons/cl_smart_ammo.gnut': warnings,
     }
 

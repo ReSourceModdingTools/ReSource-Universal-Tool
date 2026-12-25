@@ -1,0 +1,100 @@
+// What a player on foot sees of the own Titan: the icon over it, and the time until it lands.
+//   script_client ResourceTitanWorld_Demo()   shows both in front of the player, without a Titan
+global function ResourceTitanWorld_AddClient
+global function ResourceTitanWorld_Demo
+global function ServerCallback_ResourceTitanHUD_Titanfall
+
+const vector TIMER_OFFSET = <0, 0, 48>
+const float DEMO_TIME = 8.0
+const float DEMO_DISTANCE = 500.0
+
+struct
+{
+    bool demo = false
+} file
+
+void function ResourceTitanWorld_AddClient( entity clientPlayer )
+{
+    thread RunIcon( clientPlayer )
+}
+
+// Season 3 has the callback for a new Titan, but it is empty and tells nothing of the end of the Titan. So this looks at the Titan itself.
+void function RunIcon( entity clientPlayer )
+{
+    clientPlayer.EndSignal( "OnDestroy" )
+    var rui = ResourceTitanfallHUD_CreateRetailCockpitRui( ResourceTitanfallHUD_MapWidget( $"ui/overhead_icon_pet_titan.rpak" ), MINIMAP_Z_BASE + 20 )
+    OnThreadEnd( function() : ( rui )
+    {
+        RuiDestroy( rui )
+    } )
+    entity tracked
+    while ( true )
+    {
+        if ( !file.demo )
+        {
+            entity player = GetLocalViewPlayer()
+            entity titan = IsValid( player ) && ResourceTitanHUD_IsEnabled() ? player.GetPetTitan() : null
+            bool visible = IsAlive( titan )
+            RuiSetBool( rui, "isVisible", visible )
+            if ( visible && titan != tracked )
+                RuiTrackFloat3( rui, "pos", titan, RUI_TRACK_ABSORIGIN_FOLLOW )
+            tracked = visible ? titan : null
+        }
+        else
+        {
+            RuiSetBool( rui, "isVisible", true )
+            RuiSetFloat3( rui, "pos", GetDemoPlace( clientPlayer, 150.0 ) )
+            tracked = null
+        }
+        WaitFrame()
+    }
+}
+
+// The server tells the place and the time in thousandths of a second. The light on the ground is an effect of the server.
+void function ServerCallback_ResourceTitanHUD_Titanfall( vector origin, int impactMilliseconds )
+{
+    if ( ResourceTitanHUD_IsEnabled() )
+        thread RunTimer( origin, float( impactMilliseconds ) / 1000.0 )
+}
+
+void function RunTimer( vector origin, float impactTime )
+{
+    entity player = GetLocalViewPlayer()
+    if ( !IsAlive( player ) )
+        return
+    player.EndSignal( "OnDestroy" )
+    player.EndSignal( "OnDeath" )
+    var rui = RuiCreate( ResourceTitanfallHUD_MapWidget( $"ui/titanfall_timer.rpak" ), clGlobal.topoFullScreen, RUI_DRAW_HUD, 0 )
+    OnThreadEnd( function() : ( rui )
+    {
+        RuiDestroy( rui )
+    } )
+    RuiTrackFloat3( rui, "playerPos", player, RUI_TRACK_ABSORIGIN_FOLLOW )
+    RuiSetFloat3( rui, "pos", origin + TIMER_OFFSET )
+    RuiSetGameTime( rui, "impactTime", impactTime )
+    while ( Time() < impactTime )
+        WaitFrame()
+}
+
+vector function GetDemoPlace( entity player, float right )
+{
+    vector forward = AnglesToForward( <0, player.EyeAngles().y, 0> )
+    return player.GetOrigin() + forward * DEMO_DISTANCE + AnglesToRight( <0, player.EyeAngles().y, 0> ) * right
+}
+
+void function ResourceTitanWorld_Demo()
+{
+    thread RunDemo( GetLocalClientPlayer() )
+}
+
+void function RunDemo( entity player )
+{
+    player.EndSignal( "OnDestroy" )
+    OnThreadEnd( function() : ()
+    {
+        file.demo = false
+    } )
+    file.demo = true
+    thread RunTimer( GetDemoPlace( player, -150.0 ), Time() + DEMO_TIME )
+    wait DEMO_TIME
+}

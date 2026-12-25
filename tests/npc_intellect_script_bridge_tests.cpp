@@ -735,7 +735,7 @@ void task_tests()
     }
 
     // What the team module gives when a squad calls for help: who, for which side and where.
-    for (const char* const task : {"backup.reinforcements", "backup.mechanized"})
+    for (const char* const task : {"backup.reinforcements", "backup.mechanized", "backup.dropship"})
     {
         const std::string title = std::string("script_bridge: help can be brought by script: ") + task;
         const auto known = bench.settings.tasks.find(task);
@@ -744,27 +744,43 @@ void task_tests()
             check(false, title.c_str());
             continue;
         }
-        const TaskFunction& bring = known->second.front();
+        const TaskFunction& shape = known->second.front();
+        if (shape.then.empty())
+        {
+            check(false, (title + ", in 2 steps: its clips are looked up on what comes").c_str());
+            continue;
+        }
+        const TaskFunction& bring = shape.then.front();
         Event call;
         call.kind = task;
         call.source = 5;
         call.squad = 7;
         call.at({1, 2, 3}).set("team", 2.0);
-        bridge.functions = {bring.function};
+        bridge.functions = {shape.function, bring.function};
+        bridge.answer.type = ScriptType::entity;
+        bridge.answer.entity = 9;
+        call.set("seconds", 5.0).set("height", 700.0);
         call.set("count", 3.0).set("nearest", 200.0).set("farthest", 900.0).set("tries", 8.0).set("stay_s", 30.0);
         error.clear();
         check(bridge.can_run(task) &&
                   run_task(bridge, bench.settings, bench.kernel, bench.registry, task, call, &result, &used, error) ==
                       ScriptStatus::done &&
-                  used == bring.function && bridge.last.size() == bring.arguments.size() &&
-                  bridge.last.size() > 3 && bridge.last[0].entity == 5 &&
-                  bridge.last[1].number == 2 && bridge.last[2].vector.y == 2,
+                  used == shape.function && bridge.called == bring.function &&
+                  bridge.last.size() == bring.arguments.size() && bridge.last.size() > 4 &&
+                  bridge.last[0].entity == 5 && bridge.last[1].entity == 9 && bridge.last[2].number == 2 &&
+                  bridge.last[3].vector.y == 2,
               title.c_str());
         call.source = kNoHandle;
         check(run_task(bridge, bench.settings, bench.kernel, bench.registry, task, call, &result, &used, error) ==
                       ScriptStatus::done &&
                   bridge.last.size() == bring.arguments.size() && bridge.last[0].entity == kNoHandle,
               (title + ", also when the caller is gone").c_str());
+        bridge.answer.entity = kNoHandle;
+        check(run_task(bridge, bench.settings, bench.kernel, bench.registry, task, call, &result, &used, error) ==
+                      ScriptStatus::done &&
+                  bridge.called == shape.function && result.entity == kNoHandle,
+              (title + ", and nothing is sent when the crew has no shape").c_str());
+        bridge.answer = ScriptValue::of(1);
     }
     bridge.functions = {row.back().function};
     bridge.running = false;
@@ -848,9 +864,16 @@ void chain_tests()
               bridge.last.size() == ride.arguments.size() && bridge.last[8].text == "rig/pt_zipline_slide_idle",
           "script_bridge: a rider gets the clips of his own model");
     const TaskFunction& pod = bench.settings.tasks.find("backup.reinforcements")->second.front();
-    bridge.functions = {pod.function};
-    answers = false;
+    bridge.functions = {pod.function, pod.then.front().function};
+    bridge.answer.entity = 9;
+    asked.clear();
     line.set("team", 2.0).set("count", 3.0).set("nearest", 0.0).set("farthest", 9.0).set("tries", 8.0).set("stay_s", 3.0);
+    error.clear();
+    check(run_task(bridge, bench.settings, bench.kernel, bench.registry, "backup.reinforcements", line, &result, &used,
+                   error) == ScriptStatus::done &&
+              asked == std::vector<Handle>{9, 9, 9, 9} && bridge.last.back().text == "rig/pt_dp_exit_d",
+          "script_bridge: the clips of a crew are looked up on its own model, never on the caller");
+    answers = false;
     error.clear();
     check(run_task(bridge, bench.settings, bench.kernel, bench.registry, "backup.reinforcements", line, &result, &used,
                    error) == ScriptStatus::done &&

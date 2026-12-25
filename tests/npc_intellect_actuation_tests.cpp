@@ -482,6 +482,10 @@ struct FakeHands final : EngineHands
         settings_given = name;
         return health_given == 0; // the health of the record would undo the captain's
     }
+    bool has_ai_settings(const std::string& name) const override
+    {
+        return name == "npc_known" || name == "npc_too";
+    }
     bool look(Handle, const Vec3& at, double) override
     {
         looks_at = at;
@@ -1654,6 +1658,15 @@ void command_tests()
           "sequence: another folder, a part of a name or none finds nothing");
     check(sequence(4000, "bow") == "refused", "sequence: nothing animated is refused");
     desk.hands.model_sequences = before;
+
+    const auto known = [&](const char* names) {
+        Value args = Value::object();
+        args.set("names", Value::str(names));
+        Value out;
+        return desk.registry.call("actuation.known_ai_settings", args, out, desk.error) ? out.text : "refused";
+    };
+    check(known("npc_other  npc_known npc_too") == "npc_known npc_too" && known("npc_other").empty() && known("").empty(),
+          "AI settings the game has not are left out");
 
     desk.hands.has_grenade = false;
     check(desk.command_refused("actuation.throw_grenade") && desk.error == "he has no grenade",

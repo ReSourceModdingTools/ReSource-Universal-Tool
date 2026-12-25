@@ -4,6 +4,7 @@
 #include <cmath>
 #include <iterator>
 #include <set>
+#include <sstream>
 #include <utility>
 
 namespace npci
@@ -274,6 +275,16 @@ const ModelClips* ActuationCore::table(Handle npc) const
 const ModelClips* ActuationCore::clips(Handle npc) const
 {
     return find(npc) ? table(npc) : nullptr;
+}
+
+std::string ActuationCore::known_ai_settings(std::string_view names) const
+{
+    std::istringstream words{std::string(names)};
+    std::string name, known;
+    while (words >> name)
+        if (hands_.has_ai_settings(name))
+            known += (known.empty() ? "" : " ") + name;
+    return known;
 }
 
 bool ActuationCore::sequence_name(Handle entity, std::string_view wanted, std::string& out) const

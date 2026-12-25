@@ -44,7 +44,7 @@ vector function FlatAngles( vector from, vector to )
 // when it has none.
 entity function NpcIntellect_HealDrone( entity npc, string aiSettings, float ahead, float openHeight, string soldierOpen, string soldierLow )
 {
-    if ( !IsAlive( npc ) || !npc.IsInterruptable() )
+    if ( aiSettings == "" || !IsAlive( npc ) || !npc.IsInterruptable() )
         return null
 
     HealDroneLaunch launch

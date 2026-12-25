@@ -192,6 +192,7 @@ class ActuationModule final : public Module, public EngineHands
     bool give_weapon(Handle npc, const std::string& name, std::string& error) override;
     bool set_model(Handle npc, const std::string& name, std::string& error) override;
     bool set_ai_settings(Handle npc, const std::string& name, std::string& error) override;
+    bool has_ai_settings(const std::string& name) const override;
     bool look(Handle npc, const Vec3& at, double seconds) override;
     bool turn_to(Handle npc, const Vec3& at) override;
     bool visible_part(const Vec3& eye, Handle target, Vec3& out, double& share) const override;
@@ -2356,6 +2357,11 @@ bool ActuationModule::set_model(Handle who, const std::string& name, std::string
     return false;
 }
 
+bool ActuationModule::has_ai_settings(const std::string& name) const
+{
+    return find_ai_settings_ && find_ai_settings_(name.c_str()) >= 0;
+}
+
 bool ActuationModule::set_ai_settings(Handle who, const std::string& name, std::string& error)
 {
     void* const npc = npc_of(who);
@@ -2364,7 +2370,7 @@ bool ActuationModule::set_ai_settings(Handle who, const std::string& name, std::
         error = npc ? "this game build has no known way to give it" : "he is gone";
         return false;
     }
-    if (find_ai_settings_(name.c_str()) < 0)
+    if (!has_ai_settings(name))
     {
         error = "the game has no AI settings " + name;
         return false;

@@ -1182,6 +1182,13 @@ void TeamCore::find_provider(BackupRequest& request)
         numbers["count"] = way.count;
         if (way.seconds > 0)
             numbers["seconds"] = way.seconds * haste;
+        // Its numbers are meant from the place found. Without 1 it is looked for from the caller, as far away as the way
+        // in asks.
+        if (!request.has_entry && numbers.count("nearest") != 0 && numbers.count("farthest") != 0)
+        {
+            numbers["nearest"] = way.nearest;
+            numbers["farthest"] = way.farthest;
+        }
         Handle provider = kNoHandle;
         double eta = 0;
         // The task says no when it does not fit there, then the next way is tried.

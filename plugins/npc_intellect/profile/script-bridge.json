@@ -74,47 +74,68 @@
   ],
   "backup.reinforcements": [
    {
-    "function": "NpcIntellect_BringReinforcements",
-    "signature": "float functionref( entity, int, vector, int, float, float, int, float, string, string, string, string )",
+    "function": "NpcIntellect_OwnShape", "signature": "entity functionref( entity, vector )",
     "args": [
      { "type": "entity", "from": "source", "optional": true },
-     { "type": "int", "from": "team" },
-     { "type": "vector", "from": "position" },
-     { "type": "int", "from": "count" },
-     { "type": "float", "from": "nearest" },
-     { "type": "float", "from": "farthest" },
-     { "type": "int", "from": "tries" },
-     { "type": "float", "from": "stay_s" },
-     { "type": "string", "query": "actuation.sequence", "optional": true, "args": {
-      "who": { "type": "entity", "from": "source" }, "name": { "type": "string", "value": "pt_dp_exit_a" } } },
-     { "type": "string", "query": "actuation.sequence", "optional": true, "args": {
-      "who": { "type": "entity", "from": "source" }, "name": { "type": "string", "value": "pt_dp_exit_b" } } },
-     { "type": "string", "query": "actuation.sequence", "optional": true, "args": {
-      "who": { "type": "entity", "from": "source" }, "name": { "type": "string", "value": "pt_dp_exit_c" } } },
-     { "type": "string", "query": "actuation.sequence", "optional": true, "args": {
-      "who": { "type": "entity", "from": "source" }, "name": { "type": "string", "value": "pt_dp_exit_d" } } }
-    ]
+     { "type": "vector", "from": "position" }
+    ],
+    "then": {
+     "function": "NpcIntellect_BringPod",
+     "signature": "float functionref( entity, entity, int, vector, int, float, float, int, float, string, string, string, string )",
+     "args": [
+      { "type": "entity", "from": "source", "optional": true },
+      { "type": "entity", "from": "result" },
+      { "type": "int", "from": "team" },
+      { "type": "vector", "from": "position" },
+      { "type": "int", "from": "count" },
+      { "type": "float", "from": "nearest" },
+      { "type": "float", "from": "farthest" },
+      { "type": "int", "from": "tries" },
+      { "type": "float", "from": "stay_s" },
+      { "type": "string", "query": "actuation.sequence", "optional": true, "args": {
+       "who": { "type": "entity", "from": "result" }, "name": { "type": "string", "value": "pt_dp_exit_a" } } },
+      { "type": "string", "query": "actuation.sequence", "optional": true, "args": {
+       "who": { "type": "entity", "from": "result" }, "name": { "type": "string", "value": "pt_dp_exit_b" } } },
+      { "type": "string", "query": "actuation.sequence", "optional": true, "args": {
+       "who": { "type": "entity", "from": "result" }, "name": { "type": "string", "value": "pt_dp_exit_c" } } },
+      { "type": "string", "query": "actuation.sequence", "optional": true, "args": {
+       "who": { "type": "entity", "from": "result" }, "name": { "type": "string", "value": "pt_dp_exit_d" } } }
+     ]
+    }
    }
   ],
   "backup.mechanized": [
    {
-    "function": "NpcIntellect_BringMechanized",
-    "signature": "float functionref( entity, int, vector, string, int, float, float, int, float, string, string, string, string )",
+    "function": "NpcIntellect_MachineShape", "signature": "entity functionref( entity, vector, string )",
     "args": [
      { "type": "entity", "from": "source", "optional": true },
-     { "type": "int", "from": "team" },
      { "type": "vector", "from": "position" },
-     { "type": "string", "value": "npc_spectre_tf2_port npc_spectre" },
-     { "type": "int", "from": "count" },
-     { "type": "float", "from": "nearest" },
-     { "type": "float", "from": "farthest" },
-     { "type": "int", "from": "tries" },
-     { "type": "float", "from": "stay_s" },
-     { "type": "string", "value": "pt_dp_exit_a" },
-     { "type": "string", "value": "pt_dp_exit_b" },
-     { "type": "string", "value": "pt_dp_exit_c" },
-     { "type": "string", "value": "pt_dp_exit_d" }
-    ]
+     { "type": "string", "query": "actuation.known_ai_settings", "optional": true, "args": {
+      "names": { "type": "string", "value": "npc_spectre_tf2_port npc_spectre" } } }
+    ],
+    "then": {
+     "function": "NpcIntellect_BringPod",
+     "signature": "float functionref( entity, entity, int, vector, int, float, float, int, float, string, string, string, string )",
+     "args": [
+      { "type": "entity", "from": "source", "optional": true },
+      { "type": "entity", "from": "result" },
+      { "type": "int", "from": "team" },
+      { "type": "vector", "from": "position" },
+      { "type": "int", "from": "count" },
+      { "type": "float", "from": "nearest" },
+      { "type": "float", "from": "farthest" },
+      { "type": "int", "from": "tries" },
+      { "type": "float", "from": "stay_s" },
+      { "type": "string", "query": "actuation.sequence", "optional": true, "args": {
+       "who": { "type": "entity", "from": "result" }, "name": { "type": "string", "value": "pt_dp_exit_a" } } },
+      { "type": "string", "query": "actuation.sequence", "optional": true, "args": {
+       "who": { "type": "entity", "from": "result" }, "name": { "type": "string", "value": "pt_dp_exit_b" } } },
+      { "type": "string", "query": "actuation.sequence", "optional": true, "args": {
+       "who": { "type": "entity", "from": "result" }, "name": { "type": "string", "value": "pt_dp_exit_c" } } },
+      { "type": "string", "query": "actuation.sequence", "optional": true, "args": {
+       "who": { "type": "entity", "from": "result" }, "name": { "type": "string", "value": "pt_dp_exit_d" } } }
+     ]
+    }
    }
   ],
   "deploy.shield_drone": [
@@ -123,7 +144,8 @@
     "signature": "entity functionref( entity, string, int, float, float, float, string, string )",
     "args": [
      { "type": "entity", "from": "source" },
-     { "type": "string", "value": "npc_drone" },
+     { "type": "string", "query": "actuation.known_ai_settings", "optional": true, "args": {
+      "names": { "type": "string", "value": "npc_drone" } } },
      { "type": "int", "value": 350 },
      { "type": "float", "value": 64 },
      { "type": "float", "value": 256 },
@@ -163,7 +185,8 @@
     "signature": "entity functionref( entity, string, float, float, string, string )",
     "args": [
      { "type": "entity", "from": "source" },
-     { "type": "string", "value": "npc_drone" },
+     { "type": "string", "query": "actuation.known_ai_settings", "optional": true, "args": {
+      "names": { "type": "string", "value": "npc_drone" } } },
      { "type": "float", "value": 64 },
      { "type": "float", "value": 256 },
      { "type": "string", "query": "actuation.sequence", "args": {
@@ -276,7 +299,8 @@
     "signature": "entity functionref( entity, string, float, float, float, string, string )",
     "args": [
      { "type": "entity", "from": "source" },
-     { "type": "string", "value": "npc_drone_plasma" },
+     { "type": "string", "query": "actuation.known_ai_settings", "optional": true, "args": {
+      "names": { "type": "string", "value": "npc_drone_plasma" } } },
      { "type": "float", "value": 64 },
      { "type": "float", "value": 256 },
      { "type": "float", "value": 120 },
@@ -680,47 +704,55 @@
   ],
   "backup.dropship": [
    {
-    "function": "NpcIntellect_BringByDropship",
-    "signature": "float functionref( entity, int, vector, int, float, float, float, int, float, float, string, string, string, string, string, string, float, float, float, float, string, string, string, string, string, string )",
+    "function": "NpcIntellect_OwnShape", "signature": "entity functionref( entity, vector )",
     "args": [
      { "type": "entity", "from": "source", "optional": true },
-     { "type": "int", "from": "team" },
-     { "type": "vector", "from": "position" },
-     { "type": "int", "from": "count" },
-     { "type": "float", "from": "seconds" },
-     { "type": "float", "from": "nearest" },
-     { "type": "float", "from": "farthest" },
-     { "type": "int", "from": "tries" },
-     { "type": "float", "from": "height" },
-     { "type": "float", "value": 400 },
-     { "type": "string", "value": "L_HAND" },
-     { "type": "string", "query": "actuation.sequence", "optional": true, "args": {
-      "who": { "type": "entity", "from": "source" }, "name": { "type": "string", "value": "pt_zipline_ready2slide" } } },
-     { "type": "string", "query": "actuation.sequence", "optional": true, "args": {
-      "who": { "type": "entity", "from": "source" }, "name": { "type": "string", "value": "pt_zipline_slide_idle" } } },
-     { "type": "string", "query": "actuation.sequence", "optional": true, "args": {
-      "who": { "type": "entity", "from": "source" }, "name": { "type": "string", "value": "pt_zipline_dismount_standF" } } },
-     { "type": "string", "query": "actuation.sequence", "optional": true, "args": {
-      "who": { "type": "entity", "from": "source" }, "name": { "type": "string", "value": "pt_zipline_dismount_crouchF" } } },
-     { "type": "string", "query": "actuation.sequence", "optional": true, "args": {
-      "who": { "type": "entity", "from": "source" }, "name": { "type": "string", "value": "pt_zipline_land" } } },
-     { "type": "float", "value": 0.2 },
-     { "type": "float", "value": 16 },
-     { "type": "float", "value": 48 },
-     { "type": "float", "value": 2 },
-     { "type": "string", "query": "actuation.sequence", "optional": true, "args": {
-      "who": { "type": "entity", "from": "source" }, "name": { "type": "string", "value": "pt_dropship_rider_L_A_idle" } } },
-     { "type": "string", "query": "actuation.sequence", "optional": true, "args": {
-      "who": { "type": "entity", "from": "source" }, "name": { "type": "string", "value": "pt_dropship_rider_L_C_idle" } } },
-     { "type": "string", "query": "actuation.sequence", "optional": true, "args": {
-      "who": { "type": "entity", "from": "source" }, "name": { "type": "string", "value": "pt_dropship_rider_L_B_idle" } } },
-     { "type": "string", "query": "actuation.sequence", "optional": true, "args": {
-      "who": { "type": "entity", "from": "source" }, "name": { "type": "string", "value": "pt_dropship_rider_R_A_idle" } } },
-     { "type": "string", "query": "actuation.sequence", "optional": true, "args": {
-      "who": { "type": "entity", "from": "source" }, "name": { "type": "string", "value": "pt_dropship_rider_R_C_idle" } } },
-     { "type": "string", "query": "actuation.sequence", "optional": true, "args": {
-      "who": { "type": "entity", "from": "source" }, "name": { "type": "string", "value": "pt_dropship_rider_R_B_idle" } } }
-    ]
+     { "type": "vector", "from": "position" }
+    ],
+    "then": {
+     "function": "NpcIntellect_BringByDropship",
+     "signature": "float functionref( entity, entity, int, vector, int, float, float, float, int, float, float, string, string, string, string, string, string, float, float, float, float, string, string, string, string, string, string )",
+     "args": [
+      { "type": "entity", "from": "source", "optional": true },
+      { "type": "entity", "from": "result" },
+      { "type": "int", "from": "team" },
+      { "type": "vector", "from": "position" },
+      { "type": "int", "from": "count" },
+      { "type": "float", "from": "seconds" },
+      { "type": "float", "from": "nearest" },
+      { "type": "float", "from": "farthest" },
+      { "type": "int", "from": "tries" },
+      { "type": "float", "from": "height" },
+      { "type": "float", "value": 400 },
+      { "type": "string", "value": "L_HAND" },
+      { "type": "string", "query": "actuation.sequence", "optional": true, "args": {
+       "who": { "type": "entity", "from": "result" }, "name": { "type": "string", "value": "pt_zipline_ready2slide" } } },
+      { "type": "string", "query": "actuation.sequence", "optional": true, "args": {
+       "who": { "type": "entity", "from": "result" }, "name": { "type": "string", "value": "pt_zipline_slide_idle" } } },
+      { "type": "string", "query": "actuation.sequence", "optional": true, "args": {
+       "who": { "type": "entity", "from": "result" }, "name": { "type": "string", "value": "pt_zipline_dismount_standF" } } },
+      { "type": "string", "query": "actuation.sequence", "optional": true, "args": {
+       "who": { "type": "entity", "from": "result" }, "name": { "type": "string", "value": "pt_zipline_dismount_crouchF" } } },
+      { "type": "string", "query": "actuation.sequence", "optional": true, "args": {
+       "who": { "type": "entity", "from": "result" }, "name": { "type": "string", "value": "pt_zipline_land" } } },
+      { "type": "float", "value": 0.2 },
+      { "type": "float", "value": 16 },
+      { "type": "float", "value": 48 },
+      { "type": "float", "value": 2 },
+      { "type": "string", "query": "actuation.sequence", "optional": true, "args": {
+       "who": { "type": "entity", "from": "result" }, "name": { "type": "string", "value": "pt_dropship_rider_L_A_idle" } } },
+      { "type": "string", "query": "actuation.sequence", "optional": true, "args": {
+       "who": { "type": "entity", "from": "result" }, "name": { "type": "string", "value": "pt_dropship_rider_L_C_idle" } } },
+      { "type": "string", "query": "actuation.sequence", "optional": true, "args": {
+       "who": { "type": "entity", "from": "result" }, "name": { "type": "string", "value": "pt_dropship_rider_L_B_idle" } } },
+      { "type": "string", "query": "actuation.sequence", "optional": true, "args": {
+       "who": { "type": "entity", "from": "result" }, "name": { "type": "string", "value": "pt_dropship_rider_R_A_idle" } } },
+      { "type": "string", "query": "actuation.sequence", "optional": true, "args": {
+       "who": { "type": "entity", "from": "result" }, "name": { "type": "string", "value": "pt_dropship_rider_R_C_idle" } } },
+      { "type": "string", "query": "actuation.sequence", "optional": true, "args": {
+       "who": { "type": "entity", "from": "result" }, "name": { "type": "string", "value": "pt_dropship_rider_R_B_idle" } } }
+     ]
+    }
    }
   ],
   "backup.walk_in": [

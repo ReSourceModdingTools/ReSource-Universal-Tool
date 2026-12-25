@@ -255,18 +255,17 @@ class TeamModule final : public Module, public TeamWorld
         const std::size_t looks = static_cast<std::size_t>(way.looks);
         if (way.sky > 0)
         {
-            bool unfinished = false;
             for (const spatial::DropPlace& place :
                  world_->drop_places(where, static_cast<float>(way.nearest), static_cast<float>(way.farthest), threats,
-                                     static_cast<float>(way.sky), static_cast<float>(way.room), looks,
-                                     &unfinished))
+                                     static_cast<float>(way.sky), static_cast<float>(way.room), looks))
                 if (static_cast<double>(place.seen) <= way.seen_most)
                 {
                     out = place.position;
                     return Landing::found;
                 }
-            // Out of time is not the same as no place: then whoever brings them looks near the caller.
-            return unfinished ? Landing::unknown : Landing::none;
+            // Only the middles of the ground were looked at, and not always all: none found is not none there. Whoever
+            // brings them looks closer and tells why when it does not fit.
+            return Landing::unknown;
         }
         for (const spatial::EntrySpot& spot : world_->entries(where, {way.id}, threats, {}, looks))
         {

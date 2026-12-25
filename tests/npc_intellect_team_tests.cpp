@@ -568,6 +568,23 @@ void call_tests()
         check(way_in({ways[0].id}, {}) == ways[1].id, "the next one where there is no place for it");
         check(way_in({}, {ways[0].task}) == ways[1].id, "and where its task says no");
     }
+    for (const bool found : {true, false})
+    {
+        // Without a place the task looks for one itself, as far from the caller as the way in asks.
+        Scene scene;
+        scene.team.configure(sure());
+        scene.world.task = true;
+        scene.world.has_landing = found;
+        const BackupEntry& way = shipped().backup.type("reinforcements")->entries.front();
+        const SquadId squad = scene.add(kTeam, 3, {});
+        scene.step();
+        scene.team.ask(squad, kNoHandle, "reinforcements", {}, error);
+        scene.run(longest_call(sure()) + 0.5);
+        check(way.nearest > 0 && !scene.world.asked.empty() &&
+                  fact(scene.world.told, "nearest") == (found ? fact(way.numbers, "nearest") : way.nearest) &&
+                  fact(scene.world.told, "farthest") == (found ? fact(way.numbers, "farthest") : way.farthest),
+              "help from the sky never comes down on the caller when no place was found for it");
+    }
     {
         // A specialist near the caller makes the call count for more and the help come sooner.
         Scene scene;

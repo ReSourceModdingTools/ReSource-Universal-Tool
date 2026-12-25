@@ -662,6 +662,13 @@ void questions(Entries& on, ActuationCore& core)
                  out = Value::str(found);
                  return true;
              });
+    on.query("known_ai_settings",
+             "those of these AI settings the game has. A script that asks the game about others is stopped by it",
+             {Param{"names", Kind::text, false, "with a space between them"}}, Kind::text,
+             [it](const Value& args, Value& out, std::string&) {
+                 out = Value::str(it->known_ai_settings(args.text_or("names", "")));
+                 return true;
+             });
     on.query("best_range", "the distances where his weapon does best",
              {who, Param{"enemy", Kind::entity, true, "whose weapon, as his squad saw it last, to compare with"}},
              Kind::table,

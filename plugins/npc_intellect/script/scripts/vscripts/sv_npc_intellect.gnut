@@ -29,7 +29,7 @@ entity function NpcIntellect_DeployDrone( entity npc, string aiSettings, float a
         return null
 
     // A machine whose model this level did not load cannot be sent out.
-    if ( !ModelIsPrecached( Dev_GetAISettingAssetByKeyField_Global( aiSettings, "DefaultModelName" ) ) )
+    if ( aiSettings == "" || !ModelIsPrecached( Dev_GetAISettingAssetByKeyField_Global( aiSettings, "DefaultModelName" ) ) )
         return null
 
     float clearance = GetVerticalClearance( PositionOffsetFromEnt( npc, ahead, 0, 0 ) )

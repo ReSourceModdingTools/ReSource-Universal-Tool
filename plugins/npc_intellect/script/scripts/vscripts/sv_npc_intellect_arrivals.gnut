@@ -1,11 +1,12 @@
 // ReSource Universal Tool: NPC Intellect. How help comes from the sky: a troop pod the crew steps out of, and a dropship
-// they leave on ropes, both with the clips the soldiers' own model has for it. The plugin asks for them with the tasks
-// backup.* of platform/npc_intellect/script-bridge.json. Every function here answers at once with the seconds until all
-// are on the ground, 0 when it cannot be done there. Why not is told as the event script.arrival_refused with the texts
+// they leave on ropes, both with the clips the crew's own model has for it. The plugin asks for them with the tasks
+// backup.* of platform/npc_intellect/script-bridge.json. NpcIntellect_BringPod and NpcIntellect_BringByDropship
+// answer at once with the seconds until all are on the ground, 0 when it cannot be done there. Why not is told as the event script.arrival_refused with the texts
 // "how" and "why", and the plugin tries the next way.
 global function NpcIntellect_PrecacheArrivals
-global function NpcIntellect_BringReinforcements
-global function NpcIntellect_BringMechanized
+global function NpcIntellect_OwnShape
+global function NpcIntellect_MachineShape
+global function NpcIntellect_BringPod
 global function NpcIntellect_BringByDropship
 
 // The troop pod of the game: its body with the door as a model of its own, and what it does.
@@ -23,8 +24,7 @@ const float POD_CREW_AFTER = 0.25        // seconds from the door
 const float POD_DOOR_OUT = 390.0         // units the door flies
 const float POD_DOOR_UP = 140.0
 const float POD_DOOR_GRAVITY = 750.0
-const float POD_PUSH = 630.0            // how hard players are pushed off the spot, as the game does it
-const float POD_PUSH_REACH = 192.0
+const float POD_PUSH = 630.0             // units per second a player is moved off the spot with, as the game does it
 const float POD_DOOR_LIES = 12.0         // units its middle is above the ground in the end
 
 // The dropship. Its clip for standing in the air has no motion, so the mover it hangs from flies it.
@@ -105,6 +105,11 @@ struct Ship
     int busy            // seats with somebody left, and men on the ropes
 }
 
+struct
+{
+    table< entity, string > shapes // the AI settings of those that wait for the second step
+} file
+
 // The door is a model no script of the game loads, although the game has it.
 void function NpcIntellect_PrecacheArrivals()
 {
@@ -120,15 +125,52 @@ float function Refuse( entity caller, string how, string why )
     return 0.0
 }
 
-// More of the caller's own kind in a pod. `exitA` to `exitD` are the clips of the 4 seats, "" for one his model has not.
-float function NpcIntellect_BringReinforcements( entity caller, int team, vector place, int count, float nearest, float farthest, int tries, float stay,
-    string exitA, string exitB, string exitC, string exitD )
+// Help comes in 2 steps of the same frame. The first makes the shape of the crew: a hidden model of the kind the game gives
+// them as it makes them. The names of their clips are looked up on it for the second step, since the caller may be dressed
+// as somebody else and then has other clips. null when that kind cannot come.
+// The caller's own kind.
+entity function NpcIntellect_OwnShape( entity caller, vector place )
+{
+    if ( !IsValid( caller ) || !caller.IsNPC() || caller.GetAISettingsName() == "" )
+        return null
+    return MakeShape( caller.GetSettingModelName(), caller.GetAISettingsName(), place )
+}
+
+// Machines. `kinds` are settings of theirs the game has, with a space between them. The first this level loaded the model
+// of comes.
+entity function NpcIntellect_MachineShape( entity caller, vector place, string kinds )
 {
     if ( !IsValid( caller ) || !caller.IsNPC() )
-        return 0.0
+        return null
+    foreach ( string kind in split( kinds, " " ) )
+    {
+        asset model = Dev_GetAISettingAssetByKeyField_Global( kind, "DefaultModelName" )
+        if ( model != $"" && ModelIsPrecached( model ) )
+            return MakeShape( model, kind, place )
+    }
+    Refuse( caller, "pod", kinds == "" ? "the game has no such machines" : "the level loaded no model of " + kinds )
+    return null
+}
 
-    array<string> exits = ClipsOf( caller, [ exitA, exitB, exitC, exitD ] )
-    return SendPod( caller, caller, caller.GetAISettingsName(), team, place, count, nearest, farthest, tries, stay, exits )
+entity function MakeShape( asset model, string aiSettings, vector place )
+{
+    entity shape = CreatePropDynamic( model, place, < 0, 0, 0 > )
+    if ( !IsValid( shape ) )
+        return null
+    shape.NotSolid()
+    shape.MakeInvisible()
+    file.shapes[ shape ] <- aiSettings
+    thread ShapeThread( shape )
+    return shape
+}
+
+// It is needed in this frame alone.
+void function ShapeThread( entity shape )
+{
+    WaitFrame()
+    delete file.shapes[ shape ]
+    if ( IsValid( shape ) )
+        shape.Destroy()
 }
 
 array<string> function ClipsOf( entity who, array<string> clips )
@@ -142,37 +184,14 @@ array<string> function ClipsOf( entity who, array<string> clips )
     return has
 }
 
-// A pod with machines alone. `kinds` are settings of theirs with a space between them, the first this level loaded the
-// model of comes. `exitA` to `exitD` as above, for the machine's own model.
-float function NpcIntellect_BringMechanized( entity caller, int team, vector place, string kinds, int count, float nearest, float farthest, int tries, float stay,
+// A pod with a crew of this shape. `exitA` to `exitD` are the clips of the 4 seats, "" for one the shape has not.
+float function NpcIntellect_BringPod( entity caller, entity shape, int team, vector place, int count, float nearest, float farthest, int tries, float stay,
     string exitA, string exitB, string exitC, string exitD )
 {
-    if ( !IsValid( caller ) || !caller.IsNPC() )
+    if ( !IsValid( caller ) || !IsValid( shape ) || !( shape in file.shapes ) )
         return 0.0
-
-    array<string> known = GetAllNPCSettings()
-    foreach ( string kind in split( kinds, " " ) )
-    {
-        // The game raises an error when asked about settings it does not have.
-        if ( known.find( kind ) == -1 )
-            continue
-
-        asset model = Dev_GetAISettingAssetByKeyField_Global( kind, "DefaultModelName" )
-        if ( model == $"" || !ModelIsPrecached( model ) )
-            continue
-
-        // Nobody of the crew is there yet, so its model alone tells which clips there are and where they lead.
-        entity shape = CreatePropDynamic( model, place, < 0, 0, 0 > )
-        if ( !IsValid( shape ) )
-            continue
-        shape.NotSolid()
-        shape.MakeInvisible()
-        array<string> exits = ClipsOf( shape, [ exitA, exitB, exitC, exitD ] )
-        float seconds = SendPod( caller, shape, kind, team, place, count, nearest, farthest, tries, stay, exits )
-        shape.Destroy()
-        return seconds
-    }
-    return Refuse( caller, "pod", "the level loaded no model of " + kinds )
+    array<string> exits = ClipsOf( shape, [ exitA, exitB, exitC, exitD ] )
+    return SendPod( caller, shape, file.shapes[ shape ], team, place, count, nearest, farthest, tries, stay, exits )
 }
 
 // `shape` has the model of the crew.
@@ -429,52 +448,53 @@ void function PodThread( Pod pod )
     }
 
     // Whoever stands in it is pushed out before it gets solid.
-    thread PodSolidThread( body, pod.landing )
+    thread PodSolidThread( body, pod.landing, pod.angles.y )
     body.DisableRenderAlways()
     wait pod.stay
 }
 
-// Pushes players off the spot and makes the pod solid as soon as nobody stands in it.
-void function PodSolidThread( entity body, vector landing )
+// Moves players off the spot and makes the pod solid as soon as nobody stands in it. Its crew and other NPCs walk away on
+// their own: a push would throw them across the level.
+void function PodSolidThread( entity body, vector landing, float yaw )
 {
     body.EndSignal( "OnDestroy" )
 
-    entity push = CreateEntity( "point_push" )
-    push.kv.spawnflags = 2 // players
-    push.kv.enabled = 1
-    push.kv.magnitude = POD_PUSH
-    push.kv.radius = POD_PUSH_REACH
-    push.SetOrigin( landing + < 0, 0, 10 > )
-    DispatchSpawn( push )
-
-    OnThreadEnd(
-        function() : ( push )
+    while ( true )
+    {
+        bool isFree = true
+        foreach ( entity player in GetPlayerArray_Alive() )
         {
-            if ( IsValid( push ) )
-                push.Destroy()
+            if ( !StandsInPod( player, landing, yaw ) )
+                continue
+            isFree = false
+            vector out = player.GetOrigin() - landing
+            out = Length2D( out ) > 1.0 ? Normalize( < out.x, out.y, 0 > ) : AnglesToForward( < 0, yaw, 0 > )
+            player.SetVelocity( out * POD_PUSH + < 0, 0, player.GetVelocity().z > )
         }
-    )
-
-    while ( SomebodyInPod( landing ) )
+        foreach ( entity npc in GetNPCArray() )
+        {
+            if ( StandsInPod( npc, landing, yaw ) )
+                isFree = false
+        }
+        if ( isFree )
+            break
         WaitFrame()
+    }
     body.Solid()
 }
 
-bool function SomebodyInPod( vector landing )
+// The pod stands turned, whoever stands there does not: seen from the pod his box reaches further.
+bool function StandsInPod( entity who, vector landing, float yaw )
 {
-    array<entity> all = GetPlayerArray_Alive()
-    all.extend( GetNPCArray() )
-    foreach ( entity who in all )
-    {
-        if ( !IsValid( who ) || !IsAlive( who ) )
-            continue
-        vector at = who.GetOrigin()
-        vector size = who.GetBoundingMaxs()
-        // The pod may stand turned: its corners reach as far as its diagonal.
-        if ( Distance2D( at, landing ) < ( POD_MAXS.x + size.x ) * sqrt( 2.0 ) && at.z < landing.z + POD_MAXS.z && at.z + size.z > landing.z )
-            return true
-    }
-    return false
+    if ( !IsValid( who ) || !IsAlive( who ) )
+        return false
+    vector away = who.GetOrigin() - landing
+    vector size = who.GetBoundingMaxs()
+    vector ahead = AnglesToForward( < 0, yaw, 0 > )
+    float reach = POD_MAXS.x + size.x * ( fabs( ahead.x ) + fabs( ahead.y ) )
+    if ( away.z >= POD_MAXS.z || away.z + size.z <= 0.0 )
+        return false
+    return fabs( away.x * ahead.x + away.y * ahead.y ) < reach && fabs( away.y * ahead.x - away.x * ahead.y ) < reach
 }
 
 // The door is blown off, falls and burns away.
@@ -626,26 +646,23 @@ void function StandAround( Pod pod, entity npc, float yaw )
 }
 
 // A dropship flies in, stands `height` above the ground, and men of the caller's kind come down its ropes the way they
-// ride any line. `seconds` is its flight. The game has the flight data for its own drop-off in no level of this season
+// ride any line, with the clips of `shape`. `seconds` is its flight. The game has the flight data for its own drop-off in no level of this season
 // and stops the level when it is asked without, so where it can fly is looked for here.
-float function NpcIntellect_BringByDropship( entity caller, int team, vector place, int count, float seconds, float nearest, float farthest, int tries, float height,
+float function NpcIntellect_BringByDropship( entity caller, entity shape, int team, vector place, int count, float seconds, float nearest, float farthest, int tries, float height,
     float speed, string hand, string mount, string slide, string landA, string landB, string landC, float blend, float look, float miss, float stray,
     string idleA, string idleB, string idleC, string idleD, string idleE, string idleF )
 {
-    if ( !IsValid( caller ) || !caller.IsNPC() || count < 1 || seconds <= 0.0 || speed <= 0.0 )
-        return 0.0
-    string aiSettings = caller.GetAISettingsName()
-    if ( aiSettings == "" )
+    if ( !IsValid( caller ) || !IsValid( shape ) || !( shape in file.shapes ) || count < 1 || seconds <= 0.0 || speed <= 0.0 )
         return 0.0
     if ( Flag( "DisableDropships" ) )
         return Refuse( caller, "dropship", "the level allows no dropships" )
     if ( !ModelIsPrecached( DROPSHIP_MODEL ) )
         return Refuse( caller, "dropship", "the level did not load the ship" )
-    if ( slide == "" || !caller.Anim_HasSequence( slide ) )
+    if ( slide == "" || !shape.Anim_HasSequence( slide ) )
         return Refuse( caller, "dropship", "his kind has no clip for a rope" )
 
     Ship ship
-    ship.aiSettings = aiSettings
+    ship.aiSettings = file.shapes[ shape ]
     ship.team = team
     ship.count = count
     ship.seconds = seconds
@@ -673,8 +690,8 @@ float function NpcIntellect_BringByDropship( entity caller, int team, vector pla
     float land = 0.0
     foreach ( string clip in ship.ride.lands )
     {
-        if ( clip != "" && caller.Anim_HasSequence( clip ) )
-            land = max( land, caller.GetSequenceDuration( clip ) )
+        if ( clip != "" && shape.Anim_HasSequence( clip ) )
+            land = max( land, shape.GetSequenceDuration( clip ) )
     }
     return SHIP_WARPS + seconds + SHIP_HOLDS + SHIP_ROPE_TIME + turns * SHIP_GAP + height / speed + land
 }

@@ -30,7 +30,7 @@ entity function NpcIntellect_ShieldDrone( entity npc, string aiSettings, int hea
 {
     if ( !IsAlive( npc ) || !npc.IsInterruptable() )
         return null
-    if ( !ModelIsPrecached( Dev_GetAISettingAssetByKeyField_Global( aiSettings, "DefaultModelName" ) ) )
+    if ( aiSettings == "" || !ModelIsPrecached( Dev_GetAISettingAssetByKeyField_Global( aiSettings, "DefaultModelName" ) ) )
         return null
 
     float clearance = GetVerticalClearance( PositionOffsetFromEnt( npc, ahead, 0, 0 ) )

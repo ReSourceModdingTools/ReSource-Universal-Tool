@@ -175,17 +175,21 @@ does jobs for the plugin never calls it, and compiles without it.
 ### Bringing help
 
 A squad that calls for help gets a free squad of its side, or a drop pod. The script mod `ResourceNpcIntellect` comes
-with the plugin and has the 2 server functions the plugin calls:
+with the plugin and has the server functions the plugin calls, 2 for each way:
 
 ```squirrel
-float function NpcIntellect_BringReinforcements( entity caller, int team, vector place, int count, float nearest,
-    float farthest, int tries, float podSeconds )
-float function NpcIntellect_BringMechanized( entity caller, int team, vector place, string aiSettings, int count,
-    float nearest, float farthest, int tries, float podSeconds )
+entity function NpcIntellect_OwnShape( entity caller, vector place )
+entity function NpcIntellect_MachineShape( entity caller, vector place, string kinds )
+float function NpcIntellect_BringPod( entity caller, entity shape, int team, vector place, int count, float nearest,
+    float farthest, int tries, float podSeconds, string exitA, string exitB, string exitC, string exitD )
 ```
 
-- They return the seconds until help lands, or 0 when nobody comes. The squad is told that help comes only when it does.
-- Reinforcements are of the caller's own kind. Machines come only when the level has loaded their model.
+- The first step makes the shape of the crew, a hidden model that is gone after 1 frame. The plugin looks up the names of
+  their clips on it, never on the caller, who may have another model. null when that kind cannot come.
+- The second returns the seconds until help lands, or 0 when nobody comes. The squad is told that help comes only when
+  it does.
+- `NpcIntellect_OwnShape` is the caller's own kind. `NpcIntellect_MachineShape` takes the first of `kinds` the level has
+  loaded the model of. Name only AI settings the game has: the query `actuation.known_ai_settings` leaves out the others.
 - The pod needs open sky and ground soldiers can walk on, between `nearest` and `farthest` units from `place`.
 - The numbers after `place` are in `script-bridge.json`, tasks `backup.reinforcements` and `backup.mechanized`.
 

@@ -295,7 +295,8 @@ bool function HoldsOn( entity npc, entity mover, NpcIntellectRide ride, float un
     return true
 }
 
-// The ride itself, for a caller who waits for its end. ride.how tells how it was.
+// The ride itself, for a caller who waits for its end. ride.how tells how it was. A clip his model has not is left out:
+// the game stops the level when it is told to play one.
 void function NpcIntellect_Ride( entity npc, NpcIntellectRide ride )
 {
     ride.how = "fell"
@@ -317,6 +318,7 @@ void function NpcIntellect_Ride( entity npc, NpcIntellectRide ride )
         part = LinePart( part, 0.0, LineLength( part ) - exit.back )
 
     bool mounts = ride.mount != "" && npc.Anim_HasSequence( ride.mount )
+    bool hangs = ride.slide != "" && npc.Anim_HasSequence( ride.slide )
     vector mountMove = mounts ? NpcIntellect_ClipMove( npc, ride.mount ) : < 0, 0, 0 >
     vector start = part[0] - NpcIntellect_TurnBy( ride.grip + mountMove, yaw )
     float mountTime = mounts ? npc.GetSequenceDuration( ride.mount ) : max( Distance( from, start ) / ride.speed, ride.blend )
@@ -346,13 +348,14 @@ void function NpcIntellect_Ride( entity npc, NpcIntellectRide ride )
     npc.ClearParent()
     npc.SetParent( mover, "ref", false, 0.0 )
     EmitSoundOnEntity( npc, "3p_zipline_attach" )
-    thread PlayAnim( npc, mounts ? ride.mount : ride.slide, mover, "ref" )
+    if ( mounts || hangs )
+        thread PlayAnim( npc, mounts ? ride.mount : ride.slide, mover, "ref" )
     mover.NonPhysicsMoveTo( start, mountTime, 0.0, 0.0 )
     mover.NonPhysicsRotateTo( < 0, yaw, 0 >, mountTime, 0.0, 0.0 )
     if ( !HoldsOn( npc, mover, ride, Time() + mountTime, false ) )
         return
 
-    if ( mounts )
+    if ( mounts && hangs )
         thread PlayAnim( npc, ride.slide, mover, "ref" )
     EmitSoundOnEntity( npc, "3p_zipline_loop" )
     if ( !HoldsOn( npc, mover, ride, Time() + 0.01, false ) )

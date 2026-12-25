@@ -251,6 +251,7 @@ class EngineHands
     virtual bool set_model(Handle npc, const std::string& name, std::string& error) = 0;
     // The game's record of what this kind of NPC can do. It is taken before health, shield and weapon.
     virtual bool set_ai_settings(Handle npc, const std::string& name, std::string& error) = 0;
+    virtual bool has_ai_settings(const std::string& name) const = 0;
 
     virtual bool look(Handle npc, const Vec3& at, double seconds) = 0;
     // The direction the game turns his body to.
@@ -515,6 +516,8 @@ class ActuationCore final : public Actuation, public ClipHands
     // The game's name of the sequence `wanted` means on this entity's model, see SequenceSearch. Empty: it has none.
     // False when the entity is gone or is not animated.
     bool sequence_name(Handle entity, std::string_view wanted, std::string& out) const;
+    // Those of these names, with a space between them, the game has AI settings of.
+    std::string known_ai_settings(std::string_view names) const;
     bool change(const std::string& file, std::string_view pointer, const Value& value, std::string& error) const;
     const std::string& why() const override
     {

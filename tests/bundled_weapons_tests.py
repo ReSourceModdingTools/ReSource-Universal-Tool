@@ -638,6 +638,23 @@ class Kept(unittest.TestCase):
             self.assertFalse(research_adapter.is_export_receipt(path))
 
 
+class DrivenModels(unittest.TestCase):
+    def test_a_model_that_stays_in_a_package_in_use_gets_its_line(self):
+        from weapons import material_models as listed
+        with tempfile.TemporaryDirectory() as d:
+            new, used = Path(d, 'mod/paks/Win64/new.rpak'), Path(d, 'installed/used.rpak')
+            new.parent.mkdir(parents=True)
+            new.touch()
+            wanted = {listed.tf2port.name_guid('m.rmdl'): '', listed.tf2port.name_guid('c.rpak'): ''}
+            with mock.patch.object(listed.tf2port, 'Tools'), \
+                    mock.patch.object(listed.tf2port, 'made', lambda _, pak: wanted if pak == used else {}), \
+                    mock.patch.object(listed, '_row', lambda *_: (1, 2)):
+                with self.assertRaises(ValueError):
+                    listed.write(Path(d, 'mod'), 'm.rmdl', 'c.rpak')
+                listed.write(Path(d, 'mod'), 'm.rmdl', 'c.rpak', [used])
+            self.assertEqual(Path(d, 'mod', listed.NAME).read_text(), '1 2 m.rmdl\n')
+
+
 class FontPackage:
     """An open package with 1 font asset. A row of faces: (face id, glyphs, place of its first glyph box)."""
 

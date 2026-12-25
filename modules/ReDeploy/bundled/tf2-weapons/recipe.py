@@ -24,9 +24,15 @@ DRIVEN = {
 }
 
 
-def build(job):
-    mods = weapons.build(job, HERE, ['TFWeapons', 'resource_tf2_optics', LSTAR], 'resource_tf2_weapons')
+def write_driven(mods):
+    """The list of the material plugin, also for the models that stay in a package in use."""
     for mod in mods:
         material, models = DRIVEN.get(mod.folder.name, (None, ()))
         for model in models:
-            material_models.write(mod.folder, mod.routes[model], material)
+            loaded = [Path(mod.packages[model])] if model in mod.packages else ()
+            material_models.write(mod.folder, mod.routes[model], material, loaded)
+
+
+def build(job):
+    mods = weapons.build(job, HERE, ['TFWeapons', 'resource_tf2_optics', LSTAR], 'resource_tf2_weapons')
+    write_driven(mods)

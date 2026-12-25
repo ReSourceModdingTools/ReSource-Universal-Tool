@@ -1,0 +1,224 @@
+// ReSource Universal Tool: NPC Intellect. The shield drone of Titanfall 2: it follows the soldier who sent it out and
+// keeps a wall in front of him that stops bullets. The wall is set up as this game's own script for it, which has lost
+// the AI settings it goes by, still does. The way to end it is to shoot the drone. Task deploy.shield_drone of
+// script-bridge.json, in 2 steps because the drone has to be there before anybody can say which animations it has.
+global function NpcIntellect_ShieldDrone
+global function NpcIntellect_ShieldDroneRises
+
+const asset NPC_INTELLECT_DRONE_WALL_FX = $"P_drone_shield_wall" // the game loads it for every level
+const float NPC_INTELLECT_SHIELD_DISSOLVE_SECONDS = 1.9 // from then on a dissolving thing is not drawn
+
+struct ShieldLaunch
+{
+    string soldierAnim
+    bool open
+}
+
+struct ShieldWall
+{
+    entity sphere
+    entity mover
+}
+
+struct
+{
+    table< entity, ShieldLaunch > launches // the drones that wait for NpcIntellect_ShieldDroneRises
+} file
+
+// The names of the animations are those of his own model, empty when it has none.
+entity function NpcIntellect_ShieldDrone( entity npc, string aiSettings, int health, float ahead, float openHeight, float lowHeight, string soldierOpen, string soldierLow )
+{
+    if ( !IsAlive( npc ) || !npc.IsInterruptable() )
+        return null
+    if ( !ModelIsPrecached( Dev_GetAISettingAssetByKeyField_Global( aiSettings, "DefaultModelName" ) ) )
+        return null
+
+    float clearance = GetVerticalClearance( PositionOffsetFromEnt( npc, ahead, 0, 0 ) )
+    if ( clearance <= lowHeight )
+        return null
+
+    ShieldLaunch launch
+    launch.open = clearance >= openHeight
+    launch.soldierAnim = launch.open ? soldierOpen : soldierLow
+    if ( launch.soldierAnim == "" )
+        return null
+
+    entity drone = CreateNPC( "npc_drone", npc.GetTeam(), npc.GetOrigin(), npc.GetAngles() )
+    SetSpawnOption_AISettings( drone, aiSettings )
+    DispatchSpawn( drone )
+    if ( !IsAlive( drone ) )
+        return null
+
+    drone.SetMaxHealth( health )
+    drone.SetHealth( health )
+    // It fights nobody: without an enemy the game leaves it with the one it follows.
+    drone.EnableNPCFlag( NPC_DISABLE_SENSING | NPC_IGNORE_ALL )
+    if ( IsValid( drone.GetActiveWeapon( eActiveInventorySlot.mainHand ) ) )
+        drone.TakeActiveWeapon( WEAPON_INVENTORY_SLOT_ANY )
+
+    file.launches[ drone ] <- launch
+    thread ShieldDroneLeftOverThread( drone )
+    return drone
+}
+
+// `leash`: farther from him the wall is gone until the drone has caught up. seconds 0: until one of them is dead.
+entity function NpcIntellect_ShieldDroneRises( entity npc, entity drone, string droneOpen, string droneLow, float radius, float height, float fov, float leash, float seconds )
+{
+    if ( !IsAlive( npc ) || !IsAlive( drone ) || !( drone in file.launches ) )
+        return null
+
+    ShieldLaunch launch = file.launches[ drone ]
+    string droneAnim = launch.open ? droneOpen : droneLow
+    if ( droneAnim == "" )
+        return null
+
+    delete file.launches[ drone ]
+    vector origin = npc.GetOrigin()
+    vector angles = npc.GetAngles()
+    drone.NotSolid()
+    NpcIntellect_Tell( "script.drone_out", npc, drone, NpcIntellect_TextFact( "model", string( drone.GetModelName() ) ) +
+        NpcIntellect_TextFact( "clip", droneAnim ) + NpcIntellect_NumberFact( "seconds", seconds ) )
+    npc.EnableNPCFlag( NPC_PAIN_IN_SCRIPTED_ANIM )
+    thread PlayAnim( npc, launch.soldierAnim, origin, angles )
+    thread ShieldDroneThread( npc, drone, droneAnim, origin, angles, radius, height, fov, leash, seconds )
+    return drone
+}
+
+// A drone that did not rise, for whatever reason, does not stay in the level.
+void function ShieldDroneLeftOverThread( entity drone )
+{
+    WaitFrame()
+    if ( !( drone in file.launches ) )
+        return
+
+    delete file.launches[ drone ]
+    if ( IsValid( drone ) )
+        drone.Destroy()
+}
+
+void function ShieldDroneThread( entity npc, entity drone, string rises, vector origin, vector angles, float radius, float height, float fov, float leash, float seconds )
+{
+    drone.EndSignal( "OnDestroy" )
+    drone.EndSignal( "OnDeath" )
+    npc.EndSignal( "OnDeath" )
+    npc.EndSignal( "OnDestroy" )
+
+    float began = Time()
+    ShieldWall wall
+    OnThreadEnd(
+        function() : ( npc, drone, wall, began )
+        {
+            ShieldWallEnds( wall )
+            string why = "its time is over"
+            if ( !IsValid( drone ) )
+                why = "something else removed it"
+            else if ( !IsAlive( drone ) )
+                why = "it was shot down"
+            else if ( !IsAlive( npc ) )
+                why = "his soldier is gone"
+            NpcIntellect_Tell( "script.drone_over", IsValid( npc ) ? npc : null, IsValid( drone ) ? drone : null,
+                NpcIntellect_TextFact( "why", why ) + NpcIntellect_NumberFact( "lasted", Time() - began ) )
+            // One that was shot down has the death the game gives a drone.
+            if ( IsAlive( drone ) )
+                thread ShieldDroneLeavesThread( drone )
+        }
+    )
+
+    waitthread PlayAnimTeleport( drone, rises, origin, angles )
+    drone.Solid()
+    NPCFollowsNPC( drone, npc )
+
+    float over = Time() + seconds
+    while ( seconds <= 0.0 || Time() < over )
+    {
+        bool near = Distance( drone.GetOrigin(), npc.GetOrigin() ) <= leash
+        if ( !near )
+            ShieldWallEnds( wall )
+        else if ( !IsValid( wall.sphere ) )
+            ShieldWallBegins( npc, drone, wall, radius, height, fov )
+
+        // It goes with him, and turns slower than he does.
+        if ( IsValid( wall.mover ) )
+        {
+            wall.mover.NonPhysicsMoveTo( npc.GetOrigin(), 0.1, 0.0, 0.0 )
+            wall.mover.NonPhysicsRotateTo( npc.GetAngles(), 0.75, 0.0, 0.0 )
+        }
+        WaitFrame()
+    }
+}
+
+void function ShieldWallBegins( entity npc, entity drone, ShieldWall wall, float radius, float height, float fov )
+{
+    ShieldWallEnds( wall )
+    vector origin = npc.GetOrigin()
+    vector angles = npc.GetAngles() + <0, 0, 180>
+
+    entity sphere = CreateEntity( "vortex_sphere" )
+    sphere.kv.spawnflags = SF_ABSORB_BULLETS | SF_BLOCK_OWNER_WEAPON | SF_BLOCK_NPC_WEAPON_LOF | SF_ABSORB_CYLINDER
+    sphere.kv.enabled = 0
+    sphere.kv.radius = radius
+    sphere.kv.height = height
+    sphere.kv.bullet_fov = fov
+    sphere.kv.physics_pull_strength = 25
+    sphere.kv.physics_side_dampening = 6
+    sphere.kv.physics_fov = 360
+    sphere.kv.physics_max_mass = 2
+    sphere.kv.physics_max_size = 6
+    sphere.SetAngles( angles )
+    sphere.SetOrigin( origin + <0, 0, radius - 64> )
+    SetTeam( sphere, npc.GetTeam() )
+    DispatchSpawn( sphere )
+    sphere.Fire( "Enable" )
+    sphere.SetInvulnerable()
+
+    entity color = CreateEntity( "info_placement_helper" )
+    SetTargetName( color, UniqueString( "shield_wall_controlpoint" ) )
+    DispatchSpawn( color )
+    entity effect = PlayFXWithControlPoint( NPC_INTELLECT_DRONE_WALL_FX, origin - <0, 0, 64>, color, -1, null, angles )
+    entity mover = CreateScriptMover()
+    mover.SetOrigin( origin )
+    mover.SetAngles( npc.GetAngles() )
+    sphere.SetParent( mover )
+    if ( IsValid( effect ) )
+    {
+        sphere.e.shieldWallFX = effect
+        SetVortexSphereShieldWallCPoint( sphere, color )
+        effect.SetParent( mover )
+        UpdateShieldWallColorForFrac( effect, 1.0 )
+    }
+    else
+    {
+        color.Destroy()
+    }
+    wall.sphere = sphere
+    wall.mover = mover
+    NpcIntellect_Tell( "script.shield_up", npc, drone, "" )
+}
+
+void function ShieldWallEnds( ShieldWall wall )
+{
+    if ( IsValid( wall.sphere ) )
+    {
+        StopShieldWallFX( wall.sphere ) // it takes the control point along
+        wall.sphere.Destroy()
+    }
+    if ( IsValid( wall.mover ) )
+        wall.mover.Destroy()
+    wall.sphere = null
+    wall.mover = null
+}
+
+// It stays where it is and dissolves. Dissolve() would kill it, and a drone that dies blows up.
+void function ShieldDroneLeavesThread( entity drone )
+{
+    drone.EndSignal( "OnDestroy" )
+    drone.EndSignal( "OnDeath" )
+
+    drone.DisableBehavior( "Follow" )
+    drone.SetNoTarget( true )
+    drone.NotSolid()
+    drone.DissolveNonLethal( ENTITY_DISSOLVE_CORE, <0, 0, 0>, 500 )
+
+    wait NPC_INTELLECT_SHIELD_DISSOLVE_SECONDS
+    drone.Destroy()
+}

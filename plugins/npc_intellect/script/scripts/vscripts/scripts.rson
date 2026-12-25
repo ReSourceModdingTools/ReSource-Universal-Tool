@@ -23,4 +23,5 @@ Scripts:
     sv_npc_intellect_ropes.gnut
     sv_npc_intellect_duty.gnut
     sv_npc_intellect_follow.gnut
+    sv_npc_intellect_shield.gnut
 ]

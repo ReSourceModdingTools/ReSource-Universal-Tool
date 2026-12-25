@@ -118,6 +118,7 @@
      "drone_rate": 0.3,
      "tick_rate": 0.3,
      "heal_drone_rate": 0.4,
+     "shield_drone_rate": 0.4,
      "wall_rate": 0.6,
      "hack_rate": 0.8,
      "rack_rate": 0.4,
@@ -154,6 +155,7 @@
      "drone_rate": 0.5,
      "tick_rate": 0.5,
      "heal_drone_rate": 0.7,
+     "shield_drone_rate": 0.7,
      "wall_rate": 1.05,
      "hack_rate": 1.4,
      "rack_rate": 0.7,
@@ -190,6 +192,7 @@
      "drone_rate": 1,
      "tick_rate": 1,
      "heal_drone_rate": 1,
+     "shield_drone_rate": 1,
      "wall_rate": 1.5,
      "hack_rate": 2,
      "rack_rate": 1,
@@ -226,6 +229,7 @@
      "drone_rate": 1.5,
      "tick_rate": 1.5,
      "heal_drone_rate": 1.3,
+     "shield_drone_rate": 1.3,
      "wall_rate": 1.95,
      "hack_rate": 2.6,
      "rack_rate": 1.3,
@@ -262,6 +266,7 @@
      "drone_rate": 2,
      "tick_rate": 2,
      "heal_drone_rate": 1.6,
+     "shield_drone_rate": 1.6,
      "wall_rate": 2.4,
      "hack_rate": 3.2,
      "rack_rate": 1.6,
@@ -3718,6 +3723,10 @@
    "heal_drone": {
     "task": "deploy.heal_drone", "rate": "heal_drone_rate", "thrown": false, "needs": "heal_drone", "action": "medic",
     "when": [{"fact": "und", "below": 0.6}], "live": 1, "near": 0, "far": 0, "again_s": 10
+   },
+   "shield_drone": {
+    "task": "deploy.shield_drone", "rate": "shield_drone_rate", "thrown": false, "needs": "shield_drone",
+    "when": [{"fact": "und", "below": 0.6}], "live": 1, "near": 0, "far": 0, "again_s": 15
    },
    "amped_wall": {
     "task": "deploy.amped_wall", "rate": "wall_rate", "thrown": false, "needs": "amped_wall",

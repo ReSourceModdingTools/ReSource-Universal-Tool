@@ -142,7 +142,7 @@
    "ordnance": ["mp_weapon_resource_tf2_grenade_electric_smoke", "mp_weapon_grenade_electric_smoke",
                 "mp_weapon_resource_tf2_grenade_emp", "mp_weapon_grenade_emp"],
    "purposes": ["scan", "screen", "stun"],
-   "abilities": { "drone_recon": 1, "drone_attack": 1, "scan": 1, "hack": 1, "rack": 1, "titan_stun": 1,
+   "abilities": { "drone_recon": 1, "drone_attack": 1, "shield_drone": 1, "scan": 1, "hack": 1, "rack": 1, "titan_stun": 1,
                   "backup_boost": 1.5, "backup_haste": 0.7 },
    "auras": [
     { "gives": "jam_resistance", "value": 0.5, "how": "add", "radius": 1200, "side": "own", "self": true,

@@ -1736,7 +1736,7 @@ void deploy_tests()
         check(row.action == (row.name == "heal_drone" ? "medic" : "deploy"),
               "deploy: the healing drone is work of the medic, the rest is not");
     }
-    check(rows.count("drone_recon") && rows.count("drone_attack") && rows.count("tick"),
+    check(rows.count("drone_recon") && rows.count("drone_attack") && rows.count("shield_drone") && rows.count("tick"),
           "deploy: the shipped data lists drones and ticks");
     for (const std::string& problem : problems)
         std::printf("  %s\n", problem.c_str());

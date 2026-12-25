@@ -43,6 +43,7 @@ global function DEV_TestHackSpectre
 global function DEV_TestRack
 global function DEV_TestTitanStun
 global function DEV_TestTitanFear
+global function DEV_TestShieldDrone
 global function DEV_TestFollow
 global function DEV_TestDismiss
 global function DEV_TestSecondWeapon
@@ -424,6 +425,7 @@ void function DEV_NpcHelp()
 	printt( "DEV_TestTitanStun()              the comms soldier slows your Titan, be in one or have one near" )
 	printt( "DEV_TestTitanFear()              grunts run from your Titan, or from a Reaper, into a building: stand near one" )
 	printt( "DEV_TestSecondWeapon()           who carries a launcher on his back changes to it against a Reaper or a Titan and back for you" )
+	printt( "DEV_TestShieldDrone()            a drone keeps a wall in front of the comms soldier that stops your bullets" )
 	printt( "DEV_TestFollow()                 2 of 3 friendly riflemen come along with you, also while enemies fight you" )
 	printt( "DEV_TestDismiss()                those who follow you stop it, their squad has them again" )
 	printt( "DEV_TestWeapon( weapon )         a soldier shoots at you with 1 weapon" )
@@ -2231,6 +2233,11 @@ void function DEV_TestHealDrone()
 	thread TestDeploy_Thread( "medic", "heal_drone", "the heal drone stays with the medic when he walks, and heals who is near" )
 }
 
+void function DEV_TestShieldDrone()
+{
+	thread TestDeploy_Thread( "comms", "shield_drone", "the drone flies up and a wall in front of him stops your bullets, also while he walks. Shoot the drone: the wall is gone" )
+}
+
 void function DEV_TestAmpedWall()
 {
 	thread TestDeploy_Thread( "amped_wall", "amped_wall", "he sets up his wall and shoots at you through it" )
@@ -2243,7 +2250,7 @@ void function DEV_TestBarrel()
 
 void function TestDeploy_Thread( string role, string what, string watchFor )
 {
-	int run = NpcTest_Begin( what, watchFor, "squad.deployed,squad.deploy_refused,ordnance.,comm.voiced" )
+	int run = NpcTest_Begin( what, watchFor, "squad.deployed,squad.deploy_refused,ordnance.,comm.voiced,script." )
 	array<entity> soldiers = NpcTest_Facing( role + ",rifleman", 800.0, 0.0 )
 	if ( soldiers.len() == 0 )
 		return

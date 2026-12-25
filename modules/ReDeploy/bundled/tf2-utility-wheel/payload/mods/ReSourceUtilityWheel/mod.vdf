@@ -11,7 +11,7 @@
 		{
 			"flags"		"REPLICATED|RELEASE"
 			"helpText"	"What the utility wheel shows, in this order: weapon classes and items of other mods. What is not installed is left out. Empty brings the heal wheel back. Read when a map starts."
-			"Values" { "default" "mp_weapon_data_knife_primary mp_weapon_resource_tf2_frag_grenade mp_weapon_resource_tf2_grenade_emp mp_weapon_resource_tf2_grenade_electric_smoke mp_weapon_resource_tf2_thermite_grenade mp_weapon_resource_tf2_grenade_gravity mp_weapon_resource_tf2_satchel battery" }
+			"Values" { "default" "mp_weapon_data_knife_primary mp_weapon_resource_tf2_kunai_primary mp_weapon_resource_tf2_frag_grenade mp_weapon_resource_tf2_grenade_emp mp_weapon_resource_tf2_grenade_electric_smoke mp_weapon_resource_tf2_thermite_grenade mp_weapon_resource_tf2_grenade_gravity mp_weapon_resource_tf2_satchel battery" }
 		}
 		"resource_wheel_all_ordnance"
 		{

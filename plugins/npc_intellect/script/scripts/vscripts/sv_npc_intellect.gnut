@@ -161,5 +161,6 @@ void function CodeCallback_ResourceNpcIntellect_ModInit()
     NpcIntellect_PrecacheArrivals()
     NpcIntellect_WatchPlayers()
     NpcIntellect_WatchClipSignals()
+    NpcIntellect_WatchWeaponDrops()
     NpcIntellect_WatchFollowTriggers()
 }

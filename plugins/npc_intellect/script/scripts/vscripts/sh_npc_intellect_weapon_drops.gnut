@@ -1,0 +1,130 @@
+// ReSource Universal Tool: NPC Intellect. A gun an NPC loses is a real weapon that lies there with its rounds, as in the
+// Titanfall 2 campaign: it lights up, shows its prompt and can be taken, and what the player held lies there instead.
+// The engine of this game can still do all of that. What it left out: an NPC other than a Titan loses his gun when he
+// dies, the callback of a dropped weapon does nothing, its highlights are not known and its prompt is turned off.
+global function NpcIntellect_WatchWeaponDrops
+#if SERVER
+global function NpcIntellect_WeaponLies
+#endif
+
+const string LIES_FRESH = "weapon_drop_fresh"   // the first seconds
+const string LIES_NORMAL = "weapon_drop_normal"
+const string LIES_ACTIVE = "weapon_drop_active" // the one the player would take
+const float FRESH_SECONDS = 4.0
+const float SEEN_FROM = 2000.0
+// The game's own name for it is not global: "outline_default_custom_obey_z".
+const int OUTLINE_OF_DROPS = 121
+
+#if SERVER
+struct
+{
+    table<entity, int> lying // counts how often a weapon was dropped, so an older drop does not end a newer one
+} file
+#endif
+
+// Once in every level, on the server and on every client in the same order: they tell each other a highlight by number.
+void function NpcIntellect_WatchWeaponDrops()
+{
+    if ( IsLobby() )
+        return
+    KnowHighlight( LIES_FRESH, HIGHLIGHT_FILL_SONAR, 4.0, HIGHLIGHT_COLOR_INTERACT, false )
+    KnowHighlight( LIES_ACTIVE, HIGHLIGHT_FILL_SONAR, 6.0, HIGHLIGHT_COLOR_ENEMY, false )
+    KnowHighlight( LIES_NORMAL, 0, 4.0, HIGHLIGHT_COLOR_INTERACT, true )
+#if SERVER
+    AddCallback_OnNPCKilled( DropsAtDeath )
+#endif
+#if CLIENT
+    SetConVarInt( "cl_prevent_weapon_text_hints", 0 )
+#endif
+}
+
+void function KnowHighlight( string name, int fill, float radius, vector color, bool fadesInSights )
+{
+    if ( name in shGlobal.highlight )
+        return
+    HighlightContext highlight
+    highlight.name = name
+    highlight.highlightId = shGlobal.highlight.len()
+    highlight.insideSlot = fill
+    highlight.outsideSlot = OUTLINE_OF_DROPS
+    highlight.outlineRadius = radius
+    highlight.paramVecs[0] = color
+    highlight.adsFade = fadesInSights
+    highlight.farDist = SEEN_FROM
+    highlight.drawFuncId = eHighlightDrawFunc.PICKUP
+    shGlobal.highlight[ name ] <- highlight
+}
+
+#if SERVER
+// The engine drops the gun of a dying Titan and deletes everybody else's.
+void function DropsAtDeath( entity npc, entity attacker, var damageInfo )
+{
+    if ( npc.IsTitan() )
+        return
+    entity held = npc.GetActiveWeapon( eActiveInventorySlot.mainHand )
+    if ( !IsValid( held ) )
+        return
+    npc.DropWeapon( held )
+    NpcIntellect_WeaponLies( held )
+}
+
+// Called right after the game dropped it. The engine has deleted it when it must not be dropped, holds no round or has
+// no body that could fall.
+void function NpcIntellect_WeaponLies( entity weapon )
+{
+    if ( !IsValid( weapon ) || IsValid( weapon.GetWeaponOwner() ) )
+        return
+
+    if ( !( weapon in file.lying ) )
+    {
+        file.lying[ weapon ] <- 0
+        AddCallback_OnUseEntity( weapon, OnWeaponUsed )
+        thread ForgetWeaponThread( weapon )
+    }
+    file.lying[ weapon ]++
+    SetTeam( weapon, TEAM_UNASSIGNED )
+    Highlight_SetOwnedHighlight( weapon, LIES_ACTIVE )
+    Highlight_SetNeutralHighlight( weapon, LIES_FRESH )
+    thread WeaponLiesThread( weapon, file.lying[ weapon ] )
+}
+
+void function ForgetWeaponThread( entity weapon )
+{
+    weapon.WaitSignal( "OnDestroy" )
+    delete file.lying[ weapon ]
+}
+
+// The engine keeps no more than "dropped_weapon_limit" of them. This is for how long.
+void function WeaponLiesThread( entity weapon, int drop )
+{
+    weapon.EndSignal( "OnDestroy" )
+    float until = Time() + GetConVarFloat( "sv_weapon_despawn_time" )
+
+    wait FRESH_SECONDS
+    if ( file.lying[ weapon ] != drop || IsValid( weapon.GetWeaponOwner() ) )
+        return
+    Highlight_SetNeutralHighlight( weapon, LIES_NORMAL )
+
+    wait max( until - Time(), 0.0 )
+    if ( file.lying[ weapon ] == drop && !IsValid( weapon.GetWeaponOwner() ) )
+        weapon.Destroy()
+}
+
+// Comes before the engine puts it into his hands and drops the one he held in its place.
+void function OnWeaponUsed( entity weapon, entity player, int useInputFlags )
+{
+    thread WeaponUsedThread( weapon, player.GetMainWeapons() )
+}
+
+void function WeaponUsedThread( entity weapon, array<entity> carried )
+{
+    WaitFrame()
+    if ( IsValid( weapon ) && IsValid( weapon.GetWeaponOwner() ) )
+    {
+        Highlight_ClearOwnedHighlight( weapon )
+        Highlight_ClearNeutralHighlight( weapon )
+    }
+    foreach ( entity before in carried )
+        NpcIntellect_WeaponLies( before )
+}
+#endif

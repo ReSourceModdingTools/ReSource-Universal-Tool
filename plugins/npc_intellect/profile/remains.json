@@ -1,6 +1,6 @@
 {
  "format": "npc-intellect-remains-v1",
- "about": "Where the dead lie. keep_seconds: how long a dead soldier can be found, 0 is for the whole level. script_jobs are rows of script-bridge.json, body_event is what the scripts publish for a body. convars are set once in every level: the game itself keeps 8 bodies for 5 seconds. All numbers are start values.",
+ "about": "Where the dead lie. keep_seconds: how long a dead soldier can be found, 0 is for the whole level. script_jobs are rows of script-bridge.json, body_event is what the scripts publish for a body. convars are set once in every level: the game itself keeps 8 bodies for 5 seconds. sv_weapon_despawn_time: how long a dropped gun lies there, 180 is the value of the Titanfall 2 campaign. All numbers are start values.",
  "keep_seconds": 0,
  "script_jobs": {
   "keep_bodies": "remains.keep_bodies",
@@ -12,6 +12,7 @@
  "convars": [
   {"name": "cl_ragdoll_maxcount", "value": "32"},
   {"name": "g_ragdoll_important_maxcount", "value": "8"},
-  {"name": "cl_ragdoll_force_fade_time", "value": "120"}
+  {"name": "cl_ragdoll_force_fade_time", "value": "120"},
+  {"name": "sv_weapon_despawn_time", "value": "180"}
  ]
 }

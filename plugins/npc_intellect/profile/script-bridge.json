@@ -613,12 +613,11 @@
   "soldier.drop_weapon": [
    {
     "function": "NpcIntellect_DropWeapon",
-    "signature": "bool functionref( entity, string, float, float )",
+    "signature": "bool functionref( entity, string, float )",
     "args": [
      { "type": "entity", "from": "source" },
      { "type": "string", "value": "script.soldier_weapon_lies" },
-     { "type": "float", "value": 0.25 },
-     { "type": "float", "value": 60.0 }
+     { "type": "float", "value": 0.25 }
     ]
    }
   ],

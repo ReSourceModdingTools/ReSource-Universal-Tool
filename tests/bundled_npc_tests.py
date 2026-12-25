@@ -215,6 +215,18 @@ class Melee(unittest.TestCase):
         spec.loader.exec_module(recipe)
         return recipe
 
+    def test_a_widget_that_season_3_lacks_only_has_a_display(self):
+        path = BUNDLED / 'tf2-hud/hud_scripts.py'
+        spec = importlib.util.spec_from_file_location('tf2_hud_scripts', path)
+        hud = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(hud)
+        widgets = {'both': ['new_both'], 'dropped': ['new_dropped']}
+        args = widgets, {name: {} for name in widgets}, {name: (1, 1) for name in widgets}, []
+        body = hud.contracts(*args, {'ui/both.rpak'}).split('bool function HasOriginal(')[1].split('\n}')[0]
+        self.assertIn('case $"ui/dropped.rpak":', body)
+        self.assertNotIn('ui/both.rpak', body)
+        self.assertNotIn('switch', hud.contracts(*args, {'ui/both.rpak', 'ui/dropped.rpak'}).split('bool function HasOriginal(')[1].split('\n}')[0])
+
     def test_the_damage_bloom_joins_the_hud_layout_once(self):
         path = BUNDLED / 'tf2-damage-bloom/recipe.py'
         spec = importlib.util.spec_from_file_location('tf2_damage_bloom_recipe', path)

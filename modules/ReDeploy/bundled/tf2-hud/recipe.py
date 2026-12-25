@@ -142,12 +142,14 @@ def build(job):
     restarted = rui_lifetime.restarted_sources(
         hud_scripts.replacements(widgets), ui.with_suffix('.dll'), sorted((job.game / PAKS).glob('ui*.dll'))
     )
+    own_paks = [str(p) for p in sorted((job.game / PAKS).glob('ui*.rpak'))]
+    own = {hud_scripts.pak(row['name'].casefold()) for row in tools.listed(own_paks) if row['type'] == 'ui'}
     own_icons = hud_icons({p.name: p for p in (job.game / 'platform/scripts/weapons').glob('*.txt')})
     script_aliases = {**aliases, **shared_icons(own_icons, icons, aliases)}
     vscripts = job.game / 'platform/scripts/vscripts'
     ui_keys, client_keys = hud_scripts.keycaps(decode((vscripts / 'ui/_embedded_text.nut').read_bytes()), key_routes)
     for name, text in {
-        'cl_resource_titanfall_hud_contracts': hud_scripts.contracts(widgets, arguments, sizes, restarted),
+        'cl_resource_titanfall_hud_contracts': hud_scripts.contracts(widgets, arguments, sizes, restarted, own),
         'cl_resource_titanfall_hud_assets': hud_scripts.images(script_aliases, icons),
         'cl_resource_titanfall_keycaps': client_keys,
         'ui_resource_titanfall_keycaps': ui_keys,

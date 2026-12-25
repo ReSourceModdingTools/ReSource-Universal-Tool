@@ -195,17 +195,31 @@ class WeakSpots(unittest.TestCase):
         self.assertEqual(new[types : types + 4], b'\1\2\2\2')
         self.assertEqual(new[0x100 : len(old)], old[0x100:])
 
+    def test_camo_skins_have_names(self):
+        import source_customization
+
+        metadata = {f'0x{guid:016x}': {'glueFlags': '0x40000', 'shaderType': 'sknp'} for guid in (1, 2)}
+        new = self.studio(2, ['elite'])
+        for family in range(2):
+            new, _ = source_customization.append_skin_families(new, metadata, layer_count=3, base_family=family)
+        self.assertEqual(model_states.skin_names(new), ['', 'elite', 'skin2', 'skin3', 'skin4', 'skin5'])
+        self.assertEqual(self.rows(new)[:2], [(0, 1), (1, 0)])
+        self.assertEqual(len(set(self.rows(new))), 6)
+
     def test_a_port_with_a_marker(self):
+        from porting_core import shader_module
         from resource_model.identity import asset_guid
 
         guid = asset_guid(self.MARKER)
         layers = [{'tint': [1, 0, 0]}, {'tint': [1, 0, 0]}]
         receipt = {'proxy_parameters': {'layers': layers, 'global_alpha': 0.0, 'weak_spot': {'alpha': 1.0, 'layers': [0]}},
-                   'frame_atlas': {}, 'secondary_frame_atlas': {}, 'secondary_frames': 1, 'draw_family': 'sknp'}
-        written = []
+                   'frame_atlas': {}, 'secondary_frame_atlas': {}, 'secondary_frames': 1, 'draw_family': 'sknp',
+                   'vertex_profile': {'frame': 'float32', 'color': False}}
+        written, profiles = [], []
 
         def wrapper(folder, values, *_, **__):
             written.append(values)
+            profiles.append(shader_module('skinned_frame_policy').vertex_profile())
             return Path(folder) / f'0x{len(written)}.msw'
 
         with tempfile.TemporaryDirectory() as folder, mock.patch('port_vmt_proxies.write_wrapper', wrapper):
@@ -227,6 +241,7 @@ class WeakSpots(unittest.TestCase):
         self.assertEqual(model_states.skin_names(studio), ['', 'weakspot_red', 'weakspot_white', 'weakspot_pink'])
         self.assertIn(('marker_weakspot_red', asset_guid('material/marker_weakspot_red_sknp.rpak')), model_states.textures(studio))
         self.assertEqual([v['global_alpha'] for v in written], [1.0] * 3)
+        self.assertEqual(profiles, [receipt['vertex_profile']] * 3)  # the colors are drawn on the same meshes
         self.assertEqual(written[1]['layers'], [{'tint': [1.0] * 3}, {'tint': [1, 0, 0]}])
         self.assertEqual(sum(e['_type'] == 'matl' for e in data['files']), 4)
 
@@ -239,6 +254,28 @@ class WeakSpots(unittest.TestCase):
                               {'name': 'basecritcolor', 'values': {'resultvar': '$layercolor1'}}]}
         values = port_vmt_proxies.inspect_proxies(parsed, draw_family='sknp')
         self.assertEqual((values['global_alpha'], values['weak_spot']), (0.0, {'alpha': 1.0, 'layers': [0]}))
+
+    def test_the_marker_is_blended_as_in_titanfall_2(self):
+        """UnlitTwoTexture has 1 Fresnel curve for all models, and takes the opacity of an additive pass from its brightest channel."""
+        import port_vmt_proxies
+
+        parsed = {'shader': 'unlittwotexture', 'proxies': [],
+                  'values': {'$basetexture': 'a', '$texture2': 'b', '$additive': '1', '$translucent': '1', '$addlayers': '1', '$fresnel': '1', '$fresnelsharpness1': '1'}}
+        values = port_vmt_proxies.inspect_proxies(parsed, draw_family='sknp')
+        self.assertFalse([w for w in values['warnings'] if 'Fresnel' in w])
+        sys.path[:0] = [str(port_vmt_proxies.SHADERS), str(port_vmt_proxies.HERE / 'shader_tool')]
+        import windows_shader_compiler
+
+        sources = []
+
+        def compiled(path, profile, *, preamble=b''):
+            sources.append(preamble)
+            return real(path, profile, preamble=preamble)
+
+        real = windows_shader_compiler.compile_hlsl
+        with tempfile.TemporaryDirectory() as folder, mock.patch('windows_shader_compiler.compile_hlsl', compiled):
+            port_vmt_proxies.write_wrapper(folder, values, {})
+        self.assertTrue(any(b'#define PROXY_PEAK_ADDITIVE (1)' in s and b'#define PROXY_PEAK_SAMPLE_ALPHA (1)' in s for s in sources))
 
 
 def project(banks, body=b'body'):

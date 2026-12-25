@@ -89,9 +89,11 @@ def with_states(studio, states):
 
 def _variants(receipt, entry, assets):
     """The material in each color: ({state: (name, GUID)}, the new entries of the project)."""
+    from porting_core import shader_module
     from port_vmt_proxies import write_wrapper
     from resource_model.identity import asset_guid
 
+    vertex_inputs = shader_module('skinned_frame_policy').use_vertex_profile
     source = (assets / entry).with_suffix('.json')
     material, states, entries = _json(source), {}, []
     for state, color in items('weak_spot_colors'):
@@ -100,9 +102,10 @@ def _variants(receipt, entry, assets):
         for layer in values['weak_spot']['layers']:
             values['layers'][layer]['tint'] = [c / 255 for c in color]
         values['tint'] = values['layers'][0]['tint']
-        shader = write_wrapper(
-            assets / 'shaderset', values, receipt['frame_atlas'], secondary_atlas=receipt['secondary_frame_atlas'],
-            secondary_frame_count=receipt['secondary_frames'], draw_family=receipt['draw_family'])
+        with vertex_inputs(receipt['vertex_profile']):
+            shader = write_wrapper(
+                assets / 'shaderset', values, receipt['frame_atlas'], secondary_atlas=receipt['secondary_frame_atlas'],
+                secondary_frame_count=receipt['secondary_frames'], draw_family=receipt['draw_family'])
         route = Path(entry)
         stem, family = route.stem.removesuffix('_' + material['shaderType']), '_' + material['shaderType']
         route = route.with_name(f'{stem}_{state}{family if route.stem.endswith(family) else ""}{route.suffix}').as_posix()

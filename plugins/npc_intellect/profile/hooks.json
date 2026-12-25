@@ -9,6 +9,13 @@
    ]
   },
   {
+   "name": "drops",
+   "enabled": true,
+   "hooks": [
+    "weapon_drop"
+   ]
+  },
+  {
    "name": "debug",
    "enabled": true,
    "hooks": [

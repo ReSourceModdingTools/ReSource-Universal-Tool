@@ -28,6 +28,7 @@
  },
  "variants": {
   "imc": {
+   "skin": "IMC white",
    "palette": {
     "shell": {
      "color": [
@@ -39,6 +40,7 @@
    }
   },
   "blackout": {
+   "skin": "Blackout",
    "palette": {
     "shell": {
      "color": [
@@ -50,6 +52,7 @@
    }
   },
   "militia": {
+   "skin": "Militia",
    "palette": {
     "shell": {
      "color": [
@@ -61,6 +64,7 @@
    }
   },
   "hazard": {
+   "skin": "Hazard",
    "palette": {
     "shell": {
      "color": [

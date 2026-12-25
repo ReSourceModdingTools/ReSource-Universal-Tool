@@ -1,8 +1,13 @@
-"""Skin names of a Season 3 studio model (version 54)."""
+"""Skins of a Season 3 studio model (version 54): read them, or give a finished model more of them."""
 
 import struct
 
-SKINS = 0xE0
+LENGTH, TYPES, TEXTURES, SKINS = 0x50, 0xCC, 0xD0, 0xE0
+TEXTURE = '<iQ'  # name offset from this row, GUID
+
+
+def _text(studio, at):
+    return bytes(studio[at : studio.index(0, at)]).decode('utf-8')
 
 
 def skin_names(studio):
@@ -10,4 +15,56 @@ def skin_names(studio):
     width, count, table = struct.unpack_from('<III', studio, SKINS)
     at = (table + 2 * width * count + 3) & ~3
     offsets = struct.unpack_from(f'<{count - 1}i', studio, at) if count > 1 else ()
-    return [''] + [bytes(studio[offset : studio.index(0, offset)]).decode('utf-8') for offset in offsets]
+    return [''] + [_text(studio, offset) for offset in offsets]
+
+
+def skins(studio):
+    """The material of every slot, as a number in the material list, for each skin."""
+    width, count, table = struct.unpack_from('<III', studio, SKINS)
+    return [struct.unpack_from(f'<{width}H', studio, table + 2 * width * skin) for skin in range(count)]
+
+
+def textures(studio):
+    """The materials of the model as (name, GUID)."""
+    count, table = struct.unpack_from('<II', studio, TEXTURES)
+    rows = ((at, *struct.unpack_from(TEXTURE, studio, at)) for at in range(table, table + 12 * count, 12))
+    return [(_text(studio, at + name), guid) for at, name, guid in rows]
+
+
+def set_skins(studio, added, rows, names):
+    """The model with this list of skins.
+
+    added: materials for the end of the material list, as (name, GUID, number of the material whose type they share).
+    rows: per skin the material number of every slot. names: a name for every skin but the first, which has none in
+    this format. The game looks skins up by name without checking for a missing table, so every skin needs one.
+    """
+    studio = bytearray(studio)
+    if studio[:8] != b'IDST\x36\0\0\0' or struct.unpack_from('<I', studio, LENGTH)[0] != len(studio):
+        raise ValueError('Not a finished Season 3 model')
+    have = textures(studio)
+    types_at, = struct.unpack_from('<I', studio, TYPES)
+    types = bytes(studio[types_at : types_at + len(have)]) + bytes(studio[types_at + like] for _, _, like in added)
+    have += [(name, guid) for name, guid, _ in added]
+    width, = struct.unpack_from('<I', studio, SKINS)
+    if any(len(row) != width or max(row, default=0) >= len(have) for row in rows):
+        raise ValueError('A skin does not fit the materials of the model')
+    if len(names) != len(rows) - 1 or not all(names) or len(set(names)) != len(names):
+        raise ValueError('Every skin but the first needs its own name')
+
+    def append(data):
+        studio.extend(b'\0' * (-len(studio) % 4))
+        studio.extend(data)
+        return len(studio) - len(data)
+
+    types_at, table = append(types), append(bytes(12 * len(have)))
+    for i, (name, guid) in enumerate(have):
+        at = table + 12 * i
+        struct.pack_into(TEXTURE, studio, at, append(name.encode() + b'\0') - at, guid)
+    labels = [append(name.encode() + b'\0') for name in names]
+    skins_at = append(b''.join(struct.pack(f'<{width}H', *row) for row in rows))
+    append(struct.pack(f'<{len(labels)}i', *labels))  # read right behind the skins
+    append(b'')
+    struct.pack_into('<III', studio, TYPES, types_at, len(have), table)
+    struct.pack_into('<III', studio, SKINS, width, len(rows), skins_at)
+    struct.pack_into('<I', studio, LENGTH, len(studio))
+    return bytes(studio)

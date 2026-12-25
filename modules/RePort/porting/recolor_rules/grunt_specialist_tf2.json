@@ -88,6 +88,7 @@
  },
  "variants": {
   "blackout": {
+   "skin": "Blackout",
    "palette": {
     "plate": {
      "color": [
@@ -120,6 +121,7 @@
    }
   },
   "desert": {
+   "skin": "Desert",
    "palette": {
     "plate": {
      "color": [
@@ -152,6 +154,7 @@
    }
   },
   "imc": {
+   "skin": "IMC gray",
    "palette": {
     "plate": null,
     "cloth": {
@@ -178,6 +181,7 @@
    }
   },
   "navy": {
+   "skin": "Navy",
    "palette": {
     "plate": null,
     "cloth": {

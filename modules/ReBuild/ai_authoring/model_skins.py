@@ -9,11 +9,6 @@ import json
 import os
 from pathlib import Path
 import shutil
-import struct
-
-# Season 3 studio header (version 54)
-LENGTH, TYPES, TEXTURES, SKINS = 0x50, 0xCC, 0xD0, 0xE0
-TEXTURE = '<iQ'
 
 
 def _read(path):
@@ -24,44 +19,17 @@ def _write(path, value):
     Path(path).write_text(json.dumps(value, indent=2) + '\n', encoding='utf-8', newline='\n')
 
 
-def textures(studio):
-    count, table = struct.unpack_from('<II', studio, TEXTURES)
-    out = []
-    for at in range(table, table + 12 * count, 12):
-        name, guid = struct.unpack_from(TEXTURE, studio, at)
-        out.append((bytes(studio[at + name:studio.index(0, at + name)]).decode('utf-8'), guid))
-    return out
-
-
-def with_skins(studio, slot, materials):
+def with_skins(studio, slot, materials, names):
     """The model with 1 skin for each of materials, a list of (name, guid), in the place of texture slot."""
-    studio = bytearray(studio)
-    if studio[:8] != b'IDST\x36\0\0\0' or struct.unpack_from('<I', studio, LENGTH)[0] != len(studio):
-        raise ValueError('Not a finished Season 3 model')
-    have = textures(studio)
-    types_at, = struct.unpack_from('<I', studio, TYPES)
-    width, count, table = struct.unpack_from('<III', studio, SKINS)
-    if count != 1:
-        raise ValueError(f'The model already has {count} skins')
-    base = struct.unpack_from(f'<{width}H', studio, table)
+    from studio_skins import set_skins, skins, textures
+
+    have, base = textures(studio), skins(studio)
+    if len(base) != 1:
+        raise ValueError(f'The model already has {len(base)} skins')
     added = [m for m in dict.fromkeys(materials) if m not in have]
-    types = bytes(studio[types_at:types_at + len(have)]) + bytes(studio[types_at + slot:types_at + slot + 1]) * len(added)
     have += added
-
-    def append(data):
-        studio.extend(b'\0' * (-len(studio) % 4))
-        studio.extend(data)
-        return len(studio) - len(data)
-
-    types_at, table = append(types), append(bytes(12 * len(have)))
-    skins = append(b''.join(struct.pack(f'<{width}H', *(have.index(m) if v == slot else v for v in base)) for m in materials))
-    for i, (name, guid) in enumerate(have):
-        at = table + 12 * i
-        struct.pack_into(TEXTURE, studio, at, append(name.encode() + b'\0') - at, guid)
-    struct.pack_into('<III', studio, TYPES, types_at, len(have), table)
-    struct.pack_into('<III', studio, SKINS, width, len(materials), skins)
-    struct.pack_into('<I', studio, LENGTH, len(studio))
-    return bytes(studio)
+    rows = [tuple(have.index(m) if v == slot else v for v in base[0]) for m in materials]
+    return set_skins(studio, [(*m, slot) for m in added], rows, names)
 
 
 def _link(source, target):
@@ -75,6 +43,7 @@ def add_skins(manifests, skins_file):
     """The manifests with a changed copy of the one that holds the model: for the change step of tf2port.port_models."""
     from port_vmt_proxies import write_wrapper
     from resource_model.identity import asset_guid
+    from studio_skins import textures
 
     plan = _read(skins_file)
     stem = Path(plan['model']).stem.casefold()
@@ -98,8 +67,9 @@ def add_skins(manifests, skins_file):
             material = _read(source)
             job = next(p.parent for p in manifest.parent.glob('job_*/material-conversion.json') if (p.parent / 'assets' / entry).with_suffix('.json').is_file())
             report = _read(job / 'material-conversion.json')
-            rows = []
+            rows, names = [], []
             for skin in plan['skins']:
+                names.append(skin['name'] if skin else 'original')
                 if skin is None:
                     rows.append((name, guid))
                     continue
@@ -115,7 +85,7 @@ def add_skins(manifests, skins_file):
                 build['files'] += [e for e in (shaders, {'_type': 'matl', '_path': route}) if e not in build['files']]
                 rows.append((f'{name}_{skin["name"]}', asset_guid(route)))
             path.unlink()  # a link to the converted model
-            path.write_bytes(with_skins(studio, slots[0], rows))
+            path.write_bytes(with_skins(studio, slots[0], rows, names[1:]))
             _write(changed / manifest.name, build)
             return [*manifests[:number], changed / manifest.name, *manifests[number + 1:]]
     raise ValueError(f'{plan["model"]} is not in this port')

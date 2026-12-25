@@ -24,6 +24,7 @@ import mod_banks  # noqa: E402
 import model_skins  # noqa: E402
 import npc_mods  # noqa: E402
 import port_native_converter as converter  # noqa: E402
+import studio_skins  # noqa: E402
 from resource_model import project_execution  # noqa: E402
 import universal_mod_merge  # noqa: E402
 import universal_worker  # noqa: E402,F401  (every module of RUT is on the path, as in the app)
@@ -167,10 +168,10 @@ class Skins(unittest.TestCase):
         body = struct.pack('<iQ', rows - table, 1) + struct.pack('<iQ', rows + 2 - table - 12, guid) + b'a\0b\0'
         types, skins = rows + 4, rows + 8
         body += b'\1\2\0\0' + struct.pack('<2H', 0, 1)
-        struct.pack_into('<III', head, model_skins.TYPES, types, 2, table)
-        struct.pack_into('<III', head, model_skins.SKINS, 2, 1, skins)
+        struct.pack_into('<III', head, studio_skins.TYPES, types, 2, table)
+        struct.pack_into('<III', head, studio_skins.SKINS, 2, 1, skins)
         studio = head + body
-        struct.pack_into('<I', studio, model_skins.LENGTH, len(studio))
+        struct.pack_into('<I', studio, studio_skins.LENGTH, len(studio))
         return bytes(studio)
 
     def test_converted_files_stay_as_they_are(self):
@@ -198,20 +199,21 @@ class Skins(unittest.TestCase):
             build = json.loads(changed.read_text())
             studio = (Path(build['assetsDir']) / 'mdl/x.rmdl').read_bytes()
         self.assertEqual(first.name, 'other.json')
-        self.assertEqual([name for name, _ in model_skins.textures(studio)], ['a', 'b', 'b_pink'])
+        self.assertEqual([name for name, _ in studio_skins.textures(studio)], ['a', 'b', 'b_pink'])
         self.assertIn({'_type': 'matl', '_path': 'material/b_pink.rpak'}, build['files'])
 
     def test_skins_are_added_and_old_data_stays(self):
         studio = self.studio()
-        new = model_skins.with_skins(studio, 1, [('b', 2), ('b_pink', 3), ('b', 2)])
-        self.assertEqual(model_skins.textures(new), [('a', 1), ('b', 2), ('b_pink', 3)])
-        width, count, at = struct.unpack_from('<III', new, model_skins.SKINS)
+        new = model_skins.with_skins(studio, 1, [('b', 2), ('b_pink', 3), ('b', 2)], ['pink', 'last'])
+        self.assertEqual(studio_skins.textures(new), [('a', 1), ('b', 2), ('b_pink', 3)])
+        width, count, at = struct.unpack_from('<III', new, studio_skins.SKINS)
         self.assertEqual(struct.unpack_from(f'<{width * count}H', new, at), (0, 1, 0, 2, 0, 1))
-        types, = struct.unpack_from('<I', new, model_skins.TYPES)
+        self.assertEqual(studio_skins.skin_names(new), ['', 'pink', 'last'])
+        types, = struct.unpack_from('<I', new, studio_skins.TYPES)
         self.assertEqual(new[types:types + 3], b'\1\2\2')
         self.assertEqual(new[0x100:len(studio)], bytes(studio[0x100:]))
         with self.assertRaisesRegex(ValueError, 'already has 3'):
-            model_skins.with_skins(new, 1, [('b', 2)])
+            model_skins.with_skins(new, 1, [('b', 2)], [])
 
 
 def project(banks, body=b'body'):

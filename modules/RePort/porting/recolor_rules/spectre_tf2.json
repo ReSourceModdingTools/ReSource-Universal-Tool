@@ -62,6 +62,7 @@
  },
  "variants": {
   "arctic": {
+   "skin": "Arctic",
    "palette": {
     "paint": {
      "color": [
@@ -87,6 +88,7 @@
    }
   },
   "desert": {
+   "skin": "Desert",
    "palette": {
     "paint": {
      "color": [
@@ -112,6 +114,7 @@
    }
   },
   "militia": {
+   "skin": "Militia",
    "palette": {
     "paint": {
      "color": [
@@ -137,6 +140,7 @@
    }
   },
   "riot": {
+   "skin": "Riot",
    "palette": {
     "paint": {
      "color": [

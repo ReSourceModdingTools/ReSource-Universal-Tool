@@ -105,6 +105,7 @@
  },
  "variants": {
   "blackout": {
+   "skin": "Blackout",
    "palette": {
     "plate": {
      "color": [
@@ -144,6 +145,7 @@
    }
   },
   "desert": {
+   "skin": "Desert",
    "palette": {
     "plate": {
      "color": [
@@ -183,6 +185,7 @@
    }
   },
   "militia": {
+   "skin": "Militia colors",
    "palette": {
     "plate": {
      "color": [

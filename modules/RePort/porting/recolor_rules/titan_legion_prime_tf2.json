@@ -96,6 +96,7 @@
  },
  "variants": {
   "imc": {
+   "skin": "IMC white",
    "palette": {
     "paint": {
      "color": [
@@ -135,6 +136,7 @@
    }
   },
   "militia": {
+   "skin": "Militia",
    "palette": {
     "paint": {
      "color": [
@@ -163,10 +165,12 @@
       72,
       66
      ]
-    }
+    },
+    "band": null
    }
   },
   "blackout": {
+   "skin": "Blackout",
    "palette": {
     "paint": {
      "color": [
@@ -206,6 +210,7 @@
    }
   },
   "crimson": {
+   "skin": "Crimson",
    "palette": {
     "paint": {
      "color": [

@@ -138,13 +138,15 @@ def wide_select(standard):
     return menu
 
 
-def pilot_select(standard):
-    """2 columns of wide pictures with the description below, for pilots."""
+def pilot_select(standard, pilots):
+    """2 columns of wide pictures with the description below the last row, for pilots."""
     menu = copy.deepcopy(standard)
-    for button in buttons(menu):
+    chosen = buttons(menu)
+    for button in chosen:
         size(button, 'suit_button')
+    last = max(min(pilots, len(chosen)) - 1, 0) // 2 * 2
     details = child(menu, 'ItemDetails')
-    for key, value in (('xpos', 0), ('ypos', 50), ('pin_to_sibling', 'Button6'), ('pin_corner_to_sibling', 'TOP_LEFT'),
+    for key, value in (('xpos', 0), ('ypos', 50), ('pin_to_sibling', chosen[last].key), ('pin_corner_to_sibling', 'TOP_LEFT'),
                        ('pin_to_sibling_corner', 'BOTTOM_LEFT')):
         details.set(key, value)
     return menu
@@ -224,7 +226,7 @@ def input_only_on_buttons(nodes):
             node.set('KeyboardInputEnabled', int(kind == 'RuiButton'))
 
 
-def build_layouts(game, boosts=0):
+def build_layouts(game, pilots, boosts=0):
     layouts = read_layouts(game)
     menu = {n: nodes[0].children[0] for n, nodes in layouts.items()}
     standard = menu['abilityselect.menu']
@@ -236,7 +238,7 @@ def build_layouts(game, boosts=0):
     wide = wide_select(standard)
     weapon_statistics(wide, 392)
     layouts['weaponselect.menu'] = [Entry(FOLDER + 'weaponselect.menu', children=[wide])]
-    layouts['pilotselect.menu'] = [Entry(FOLDER + 'pilotselect.menu', children=[pilot_select(standard)])]
+    layouts['pilotselect.menu'] = [Entry(FOLDER + 'pilotselect.menu', children=[pilot_select(standard, pilots)])]
     layouts['camoselect.menu'] = camo_grid(standard)
     boost_select(menu['burn_cards.menu'], layouts['burn_card_selection_grid.res'][0], boosts)
     layouts.pop('button_locked_tooltip.res', None)

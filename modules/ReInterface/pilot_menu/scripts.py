@@ -64,8 +64,8 @@ def stats_script(game, catalog):
     return STATS_SCRIPT % ''.join(f'  case "{n}": return {weapon_stats(game, n)}\n' for n in names)
 
 
-def mod_vdf(info, convars=()):
-    """convars: [(name, help text, {default, min, max})], saved with the player's settings."""
+def mod_vdf(info, convars=(), texts=()):
+    """convars: [(name, help text, {default, min, max})], saved with the player's settings. texts: the localization files."""
     rows = ''.join(f'    {quote(k)} {quote(v)}\n' for k, v in info.items())
     if convars:
         rows += '    "ConVars"\n    {\n'
@@ -74,6 +74,8 @@ def mod_vdf(info, convars=()):
             rows += '            "Values"\n            {\n' + ''.join(f'                {quote(k)} {quote(v)}\n' for k, v in values.items())
             rows += '            }\n        }\n'
         rows += '    }\n'
+    if texts:
+        rows += '    "LocalizationFiles"\n    {\n' + ''.join(f'        {quote(n)} "1"\n' for n in texts) + '    }\n'
     return f'"Mod"\n{{\n{rows}}}\n'
 
 

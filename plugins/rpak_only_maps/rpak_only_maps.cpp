@@ -2,6 +2,7 @@
 // A request is served when a WRAP asset whose GUID is the hash of the requested name exists, in a package an enabled
 // mod names in resource_requirements.json (read from the file, so it is there before the engine loads anything) or
 // in a package the engine has loaded. There is no list of paths or types. Such a file wins over VPK and loose copies.
+// It also puts the light of a scene a mod names there (a menu room) in every map, while the map is opened.
 // Every route writes to platform/ResourceRpakOnlyMaps.log when it first serves a name and whenever it fails.
 #define WIN32_LEAN_AND_MEAN
 #define NOMINMAX
@@ -15,10 +16,12 @@
 #include <cstring>
 #include <ctime>
 #include <fstream>
+#include <functional>
 #include <map>
 #include <mutex>
 #include <set>
 #include <sstream>
+#include "formats/scene_light_merge.hpp"
 #include "foundation/guid.hpp"
 #include "rpak_only_maps_core.hpp"
 #include "foundation/plugin_mods.hpp"
@@ -359,6 +362,7 @@ struct File
     const std::uint8_t *data = nullptr;
     std::uint64_t size = 0;
     std::int64_t time = 0;
+    std::shared_ptr<const Bytes> head; // replaces the first bytes
 };
 // A package that is not preloaded by its mod belongs to a level: its files are served only while the engine has the
 // package it is tied to loaded. Without the engine's package table that cannot be told, and the
@@ -371,6 +375,8 @@ bool inScope(const rpak_only_maps::PakOnDisk &pak)
     const std::lock_guard lock(loadedPaks.mutex);
     return loadedPaks.loadedNames.contains(pak.scope());
 }
+// Files a map gets while it is open: its lumps, entities and cubemap with the light of the scenes. Defined below.
+std::shared_ptr<const Bytes> litFile(const std::string &name);
 // `why` is set when a WRAP asset for the name exists and cannot be used. Without `bytes` only name, size and time
 // are filled, and nothing is mapped or copied.
 std::optional<File> lookup(const char *request, bool bytes, std::string *why = nullptr) noexcept
@@ -381,6 +387,13 @@ std::optional<File> lookup(const char *request, bool bytes, std::string *why = n
             return std::nullopt;
         for (auto &name : rpak_only_maps::candidates(request, roots))
         {
+            if (auto data = litFile(name))
+            {
+                const auto from = data->data();
+                const auto size = data->size();
+                return File{std::move(name), "the map with the scene light", nullptr, std::move(data), from, size,
+                            startTime};
+            }
             const auto file = store.find(name);
             if (file && !inScope(*file->pak))
             {
@@ -475,6 +488,8 @@ class MemoryFile
                 log("FAIL read \"" + file_.name + "\" at " + std::to_string(at_) + ": the package could not be read");
             return 0;
         }
+        if (file_.head && at_ < file_.head->size())
+            std::memcpy(to, file_.head->data() + at_, (std::min)(count, std::size_t(file_.head->size() - at_)));
         at_ += count;
         end_ = end_ || count < size;
         return count;
@@ -570,6 +585,247 @@ template <class Action> void quiet(Action action) noexcept
     }
 }
 
+// ---- The light of scenes for every map ----
+
+struct Scene
+{
+    std::string name;
+    scene_light::Scene data;
+};
+std::vector<Scene> scenes; // written at start only
+struct LitMap
+{
+    std::string map;
+    Bytes original;                       // header the light was added to
+    std::shared_ptr<const Bytes> header; // nothing when the map stays as it is
+    std::map<std::string, std::shared_ptr<const Bytes>> files;
+    std::map<std::string, std::int64_t> times; // of every file that was read for it
+};
+std::mutex litMutex; // never held during a call of the engine
+std::shared_ptr<const LitMap> litMap;
+std::atomic<void *> fileSystem = nullptr;
+// Set while the files of the map alone are read. `openedPath` then gets the place on disk the engine opened.
+thread_local bool originals = false;
+thread_local std::string *openedPath = nullptr;
+struct Originals
+{
+    bool before = std::exchange(originals, true);
+    ~Originals() { originals = before; }
+};
+
+// "maps/name.bsp" for that file and its lumps.
+std::string mapOf(const std::string &name)
+{
+    const auto end = name.starts_with("maps/") ? name.find(".bsp") : name.npos;
+    return end == name.npos || (end + 4 != name.size() && name[end + 4] != '.') ? std::string()
+                                                                                : name.substr(0, end + 4);
+}
+// A file as the game would open it without the light of scenes.
+std::optional<File> originalFile(void *self, const std::string &name, const char *pathID)
+{
+    const Originals scope;
+    if (auto file = lookup(name.c_str(), true))
+        return file;
+    std::string place;
+    const auto before = std::exchange(openedPath, &place);
+    const auto handle = originalOpenEx(self, name.c_str(), "rb", 0, pathID, nullptr);
+    openedPath = before;
+    if (!handle)
+        return std::nullopt;
+    // The engine's IBaseFileSystem: the second table of the same object.
+    const auto files = static_cast<std::uint8_t *>(self) + 8;
+    const auto table = *reinterpret_cast<void ***>(files);
+    const auto read = reinterpret_cast<std::int64_t (*)(void *, void *, std::int64_t, void *)>(table[0]);
+    const auto close = reinterpret_cast<void (*)(void *, void *)>(table[3]);
+    const auto length = reinterpret_cast<std::int64_t (*)(void *, void *)>(table[6]);
+    struct Close
+    {
+        std::function<void()> run;
+        ~Close() { run(); }
+    } closing{[&] { close(files, handle); }};
+    if (!place.empty())
+        try
+        {
+            auto mapped = std::make_shared<const rpak_only_maps::Mapping>(fs::path(place));
+            const auto data = mapped->data();
+            const auto size = mapped->size();
+            const auto time = mapped->time();
+            return File{name, "file " + place, std::move(mapped), nullptr, data, size, time};
+        }
+        catch (const std::exception &)
+        {
+            // An empty file cannot be mapped; it is read below.
+        }
+    const auto size = length(files, handle);
+    if (size < 0)
+        throw std::runtime_error("the size of " + name + " cannot be read");
+    auto bytes = std::make_shared<Bytes>(std::size_t(size));
+    for (std::size_t done = 0; done < bytes->size();)
+    {
+        const auto got = read(files, bytes->data() + done, std::int64_t(bytes->size() - done), handle);
+        if (got <= 0)
+            throw std::runtime_error(name + " cannot be read to its end");
+        done += std::size_t(got);
+    }
+    const auto data = bytes->data();
+    return File{name, "the game's VPK", nullptr, std::move(bytes), data, std::uint64_t(size), startTime};
+}
+std::int64_t originalTime(void *self, const std::string &name)
+{
+    const Originals scope;
+    if (const auto file = lookup(name.c_str(), false))
+        return file->time;
+    return originalFileTime ? originalFileTime(self, name.c_str(), "GAME") : 0;
+}
+Bytes part(const File &file, std::uint64_t from, std::uint64_t size)
+{
+    if (from >= file.size)
+        return {};
+    Bytes out(std::size_t((std::min)(size, file.size - from)));
+    if (!out.empty() && !guardedCopy(out.data(), file.data + from, out.size()))
+        throw std::runtime_error(file.name + " cannot be read");
+    return out;
+}
+// Adds the scenes to the map in `bsp`, or takes the last result when none of the map's files changed.
+std::shared_ptr<const LitMap> lightMap(void *self, const std::string &map, const File &bsp)
+{
+    const auto began = GetTickCount64();
+    auto made = std::make_shared<LitMap>();
+    made->map = map;
+    made->original = part(bsp, 0, scene_light::headerSize);
+    std::shared_ptr<const LitMap> last;
+    {
+        const std::lock_guard lock(litMutex);
+        last = litMap;
+    }
+    if (last && last->map == map && last->original == made->original &&
+        std::all_of(last->times.begin(), last->times.end(),
+                    [&](const auto &row) { return originalTime(self, row.first) == row.second; }))
+        return last;
+    made->times[map] = originalTime(self, map);
+    std::map<std::string, Bytes> files;
+    auto header = made->original;
+    std::string text;
+    for (const auto &scene : scenes)
+        try
+        {
+            auto merged = scene_light::merge(
+                scene.data, map,
+                [&](std::uint64_t from, std::uint64_t size) {
+                    auto out = part(bsp, from, size);
+                    for (std::size_t i = 0; i < out.size() && from + i < header.size(); ++i)
+                        out[i] = header[std::size_t(from) + i];
+                    return out;
+                },
+                [&](const std::string &name) -> std::optional<Bytes> {
+                    if (const auto found = files.find(name); found != files.end())
+                        return found->second;
+                    made->times[name] = originalTime(self, name);
+                    const auto file = originalFile(self, name, "GAME");
+                    return file ? std::optional(part(*file, 0, file->size)) : std::nullopt;
+                });
+            if (merged.present)
+            {
+                text += ", " + scene.name + " is in the map already";
+                continue;
+            }
+            header = std::move(merged.header);
+            for (auto &[name, data] : merged.files)
+                files[name] = std::move(data);
+            text += ", " + scene.name + " added at height " + std::to_string(std::int64_t(merged.height)) +
+                    (merged.note.empty() ? "" : " " + merged.note);
+        }
+        catch (const std::exception &problem)
+        {
+            text += ", NOT " + scene.name + ": " + problem.what();
+        }
+    std::uint64_t size = 0;
+    for (auto &[name, data] : files)
+    {
+        size += data.size();
+        made->files[name] = std::make_shared<const Bytes>(std::move(data));
+    }
+    if (!files.empty())
+        made->header = std::make_shared<const Bytes>(std::move(header));
+    log("light of scenes: \"" + map + "\"" + text + ", " + std::to_string(files.size()) + " files, " +
+        std::to_string(size) + " bytes, " + std::to_string(GetTickCount64() - began) + " ms");
+    const std::lock_guard lock(litMutex);
+    return litMap = std::move(made);
+}
+std::shared_ptr<const Bytes> litFile(const std::string &name)
+{
+    if (originals || scenes.empty())
+        return nullptr;
+    const auto map = mapOf(name);
+    if (map == name)
+        return nullptr; // the open adds the header itself
+    std::shared_ptr<const LitMap> lit;
+    {
+        const std::lock_guard lock(litMutex);
+        lit = litMap;
+    }
+    // The archive of a map can be asked for before its BSP.
+    if (const auto self = fileSystem.load(); self && !map.empty() && (!lit || lit->map != map))
+    {
+        const auto bsp = originalFile(self, map, "GAME");
+        lit = bsp ? lightMap(self, map, *bsp) : nullptr;
+    }
+    if (!lit)
+        return nullptr;
+    const auto found = lit->files.find(name);
+    return found == lit->files.end() ? nullptr : found->second;
+}
+// True when `file` is now the BSP `name` with the header of the lit map.
+bool lightBsp(void *self, const char *name, const char *pathID, File &file) noexcept
+{
+    if (scenes.empty() || !name)
+        return false;
+    try
+    {
+        for (const auto &wanted : rpak_only_maps::candidates(name, roots))
+        {
+            if (mapOf(wanted) != wanted || wanted.empty())
+                continue;
+            auto bsp = originalFile(self, wanted, pathID);
+            if (!bsp)
+                continue;
+            const auto lit = lightMap(self, wanted, *bsp);
+            if (!lit->header)
+                return false;
+            bsp->head = lit->header;
+            bsp->origin += " with the scene light";
+            file = std::move(*bsp);
+            return true;
+        }
+    }
+    catch (const std::exception &problem)
+    {
+        log(std::string("light of scenes: NOT in \"") + name + "\": " + problem.what());
+    }
+    catch (...)
+    {
+    }
+    return false;
+}
+void readScenes()
+{
+    for (const auto &row : store.lights)
+        try
+        {
+            scenes.push_back({row.folder.substr(row.folder.rfind('/') + 1),
+                              scene_light::readScene([&](const std::string &name) -> std::optional<Bytes> {
+                                  const auto file = row.pak->open(rsr::string_to_guid(row.folder + "/" + name));
+                                  return file ? std::optional(Bytes(file->data, file->data + file->size))
+                                              : std::nullopt;
+                              })});
+        }
+        catch (const std::exception &problem)
+        {
+            log("FAIL the scene light of " + modfiles::text(row.pak->path()) + ": " + problem.what() +
+                "; maps are opened without it");
+        }
+}
+
 void *hookedOpenEx(void *self, const char *name, const char *options, unsigned flags, const char *pathID,
                    char **resolved)
 {
@@ -579,11 +835,12 @@ void *hookedOpenEx(void *self, const char *name, const char *options, unsigned f
         Offer *outer = std::exchange(offer, nullptr);
         ~Scope() { offer = outer; }
     } scope;
-    if (stopping)
+    if (stopping || originals)
         return originalOpenEx(self, name, options, flags, pathID, resolved);
+    fileSystem = self;
     quiet([] { observePaks(); });
     File file;
-    if (!readMode(options) || !hasFile(name, file, true))
+    if (!readMode(options) || (!lightBsp(self, name, pathID, file) && !hasFile(name, file, true)))
         return originalOpenEx(self, name, options, flags, pathID, resolved);
     Offer mine{&file};
     offer = &mine;
@@ -631,6 +888,13 @@ void *hookedFopen(void *self, const char *name, const char *options, unsigned fl
 {
     if (stopping || passThrough)
         return originalFopen(self, name, options, flags, size);
+    if (originals)
+    {
+        const auto file = originalFopen(self, name, options, flags, size);
+        if (file && openedPath && name)
+            quiet([&] { *openedPath = name; });
+        return file;
+    }
     const auto give = [&](const File &from) -> void * {
         MemoryFile *file = nullptr;
         quiet([&] { file = new MemoryFile(from); });
@@ -694,7 +958,17 @@ int hookedStat(void *self, const char *path, struct _stat64i32 *out)
 bool hookedReadCache(void *self, const char *name, void *cache)
 {
     File file;
-    if (stopping || !hasFile(name, file))
+    if (stopping || originals)
+        return originalReadCache(self, name, cache);
+    bool bsp = false; // its header is added by the open
+    if (!scenes.empty() && name)
+        quiet([&] {
+            const auto wanted = modfiles::gameName(name);
+            bsp = !wanted.empty() && mapOf(wanted) == wanted;
+        });
+    if (bsp)
+        return false;
+    if (!hasFile(name, file))
         return originalReadCache(self, name, cache);
     quiet([&] { served(routeCache, file.name, "kept out of the VPK cache"); });
     return false;
@@ -951,6 +1225,7 @@ extern "C" __declspec(dllexport) bool PluginInstance_OnLoad(const char *, const 
             log("package files: " + std::to_string(mods.size()) + " enabled mods, " + std::to_string(store.mods) +
                 " with " + rpak_only_maps::requirementsFile + ", " + std::to_string(store.paks) + " packages, " +
                 std::to_string(store.files.size()) + " files, " + std::to_string(store.names.size()) + " named");
+            readScenes();
         }
 
         install(routeOpen, {{"open", slot(originalOpenEx), raw(&hookedOpenEx)},

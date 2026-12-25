@@ -83,8 +83,18 @@ void function TF2PilotPreview_WatchOwner(entity player)
  player.EndSignal("OnDestroy")
  player.EndSignal("TF2PilotPreviewClose")
  OnThreadEnd(void function() { TF2PilotPreview_Destroy() })
+ // The game streams a model in only once it is seen, and until then a new pilot is not there. So the menu asks for all of
+ // its pilots once, 1 after the other.
+ array<asset> pilots
+ foreach (var id, var pilot in TF2PilotLoadouts_GetCatalog().pilot)
+  pilots.append(expect asset(pilot.bodyModel))
+ int asked = 0
  while (file.active)
  {
+  while (asked < pilots.len() && StreamModelIsResident(pilots[asked]))
+   asked++
+  if (asked < pilots.len())
+   StreamModelHint(pilots[asked])
   if (IsValid(file.model) && IsValid(file.mover))
   {
    // The mouse turns the boost card while it is shown, and the pilot otherwise.

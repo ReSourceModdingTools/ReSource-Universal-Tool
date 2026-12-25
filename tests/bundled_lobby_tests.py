@@ -4,6 +4,7 @@ import json
 import math
 import re
 import struct
+import subprocess
 import sys
 import tempfile
 import types
@@ -30,7 +31,7 @@ import miles_v40_occlusion as occlusion  # noqa: E402
 import port_sounds  # noqa: E402
 import sound_names  # noqa: E402
 from formats.menu_scene_lighting import append_source_cubemap as cube  # noqa: E402
-from pilot_menu import catalog, kv, layouts, lighting, menu, scene, scripts, stock  # noqa: E402
+from pilot_menu import catalog, kv, layouts, lighting, menu, scene, scripts, stock, widgets  # noqa: E402
 
 BUNDLED = ROOT / 'modules/ReDeploy/bundled/tf2-lobby-loadouts'
 PAYLOAD = BUNDLED / 'payload/mods/ResourceTF2PilotLoadouts/scripts/vscripts'
@@ -63,6 +64,33 @@ class Texts(unittest.TestCase):
         (mod,) = kv.parse(text)
         self.assertEqual([n.key for n in mod.children], ['id', 'name', 'ConVars'])
         self.assertEqual(text.count('{'), text.count('}'))
+
+    def test_mod_vdf_names_the_localization_files(self):
+        (mod,) = kv.parse(scripts.mod_vdf(dict(id='A.B'), (), ['resource/localization/a_%language%.txt']))
+        self.assertEqual([(n.key, n.value) for n in mod.children[-1].children], [('resource/localization/a_%language%.txt', '1')])
+
+    def test_widgets_bring_the_text_season_3_lacks(self):
+        game = types.SimpleNamespace(languages=lambda: {'english': dict(cost='Cost: %s1', ok='OK'), 'french': dict(cost='Prix : %s1'), 'data': {}})
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            stock_text = root / 'platform/resource/localization/base_english.txt'
+            stock_text.parent.mkdir(parents=True)
+            stock_text.write_text('"lang"\n{\n"Tokens"\n{\n"OK" "OK"\n}\n}\n', encoding='utf-16')
+            pak = root / 'w.rpak'
+            pak.write_bytes(b'\0#COST\0#OK\0#UNKNOWN\0')
+            named = widgets.texts(game, root, [pak], root / 'mod', 'w')
+            made = {f.name: f.read_text(encoding='utf-16') for f in (root / 'mod').rglob('*.txt')}
+        self.assertEqual(named, ['resource/localization/w_%language%.txt'])
+        self.assertEqual(sorted(made), ['w_english.txt', 'w_french.txt'])
+        self.assertIn('"COST"', made['w_english.txt'])
+        self.assertNotIn('"OK"', made['w_english.txt'])
+
+    def test_the_pilot_text_is_below_the_last_used_row(self):
+        rows = ''.join(f'"Button{i}"\n{{\n}}\n' for i in range(12))
+        (standard,) = kv.parse('"m"\n{\n' + rows + '"ItemDetails"\n{\n}\n}')
+        for pilots, button in ((0, 0), (1, 0), (7, 6), (8, 6), (9, 8), (40, 10)):
+            details = layouts.child(layouts.pilot_select(standard, pilots), 'ItemDetails')
+            self.assertEqual({n.key: n.value for n in details.children}['pin_to_sibling'], f'Button{button}')
 
     def test_every_loadout_is_saved(self):
         slots = [{'name': f's_{i}_name', 'data': f's_{i}_data'} for i in range(3)]
@@ -152,35 +180,23 @@ class Bloom(unittest.TestCase):
 
 
 class Lighting(unittest.TestCase):
-    def test_paks_are_listed_with_their_map(self):
-        with tempfile.TemporaryDirectory() as folder:
-            folder = Path(folder)
-            (folder / 'light_a.rpak').write_bytes(b'pak')
-            row = {'pak': 'light_a.rpak', 'with': 'a.rpak', 'paths': ['maps/a.bsp']}
-            lighting.write_lighting({'a': row}, folder, folder / 'mod')
-            data = json.loads((folder / 'mod/resource_requirements.json').read_text())
-            self.assertEqual(data['files'], [row])
-            self.assertEqual((folder / 'mod/paks/Win64/light_a.rpak').read_bytes(), b'pak')
+    def test_every_map_gets_the_light_of_one_package(self):
+        def pack(command, **_):
+            plan = json.loads(Path(command[1]).read_text())
+            self.assertEqual([row['_path'] for row in plan['files']], [f'{lighting.FOLDER}/scene.json'])
+            (Path(plan['outputDir']) / f'{plan["name"]}.rpak').write_bytes(b'pak')
+            return subprocess.CompletedProcess(command, 0, '', '')
 
-    def test_lumps_inside_a_bsp_become_files(self):
-        header = lighting.BSP.header
-        end = lighting.entry_offset(header.lump_count)
-        data = bytearray(end)
-        data[:4] = lighting.BSP.magic.encode()
-        struct.pack_into('<I', data, header.version_offset, lighting.BSP.version)
-        struct.pack_into(header.lump_entry_format, data, lighting.entry_offset(3), end, 5, 7, 0)
-        with tempfile.TemporaryDirectory() as folder:
-            bsp = Path(folder) / 'a.bsp'
-            bsp.write_bytes(bytes(data) + b'light')
-            made = lighting.separate_lumps(bsp)
-            self.assertEqual([(p.name, p.read_bytes()) for p in made], [('a.bsp.0003.bsp_lump', b'light')])
-            self.assertEqual(bsp.stat().st_size, end)
-            self.assertEqual(lighting.read_entry(bsp.read_bytes(), 3), (0, 5, 7, 0))
-            self.assertEqual(lighting.separate_lumps(bsp), [])
-            bsp.write_bytes(bytes(data) + b'cut')
-            made[0].unlink()
-            with self.assertRaises(ValueError):
-                lighting.separate_lumps(bsp)
+        with tempfile.TemporaryDirectory() as folder, mock.patch.object(lighting.subprocess, 'run', pack):
+            folder = Path(folder)
+            files = {'scene.json': b'{}'}
+            with mock.patch.object(lighting, 'build_pack', lambda *_: files):
+                lighting.write_lighting(folder, folder / 'work', folder / 'mod')
+            data = json.loads((folder / 'mod/resource_requirements.json').read_text())
+            (row,) = data['sceneLights']
+            self.assertTrue((folder / 'mod/paks/Win64' / row['pak']).is_file())
+            self.assertEqual(row['folder'], lighting.FOLDER)
+            self.assertNotIn('files', data)  # nothing of it may answer for a file of a map
 
 
 def cubemap(frames, first=0):

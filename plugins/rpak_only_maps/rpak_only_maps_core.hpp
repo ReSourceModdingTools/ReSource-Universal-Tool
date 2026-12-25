@@ -19,7 +19,7 @@ namespace rpak_only_maps
 namespace fs = std::filesystem;
 using Log = std::function<void(const std::string &)>;
 
-inline constexpr unsigned contract = 1;
+inline constexpr unsigned contract = 2; // 2 added sceneLights
 inline constexpr std::uint32_t wrapType = 0x70617277; // "wrap"
 inline constexpr std::uint32_t wrapVersion = 1, wrapHeaderSize = 16;
 inline constexpr const char *requirementsFile = "resource_requirements.json";
@@ -106,12 +106,20 @@ struct Listed
     std::string folder, file; // game name split at the last slash, lower case
     std::string shown;        // the file name as the mod wrote it
 };
+// A lit scene (formats/scene_light_merge.hpp) that a mod wants in every map: a "sceneLights" row with the package and
+// the folder its files have there. They are never served by name.
+struct SceneLight
+{
+    std::shared_ptr<const PakOnDisk> pak;
+    std::string folder; // game name
+};
 // Everything the packages named by the enabled mods supply without the engine having loaded them.
 struct Store
 {
     std::unordered_map<std::uint64_t, DiskFile> files;
     std::unordered_map<std::uint64_t, std::string> known; // GUID to name, for the log
     std::vector<Listed> names;
+    std::vector<SceneLight> lights;
     std::size_t mods = 0, paks = 0;
 
     const DiskFile *find(std::string_view gameName) const;

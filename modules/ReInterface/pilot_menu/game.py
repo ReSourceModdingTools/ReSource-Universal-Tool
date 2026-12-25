@@ -91,11 +91,19 @@ class Game:
             self._configs[name] = text, scalar_settings(text) if text else {}
         return self._configs[name]
 
-    def words(self, value):
-        """The English text of a #KEY; other text comes back as it is."""
+    def languages(self):
+        """{language: {key in lower case: text}} of every language in the install."""
         if self._words is None:
             self._words = {}
-            for route in sorted(n for n in self.files.names if re.fullmatch(r'resource/[^/]*_english\.txt', n)):
-                nodes = descendants(parse(self.text(route)))
-                self._words.update({n.key.casefold(): n.value.replace('\\n', '\n') for n in nodes if n.value is not None})
-        return self._words.get(value.lstrip('#').casefold(), value) if value.startswith('#') else value
+            for route in sorted(self.files.names):
+                if named := re.fullmatch(r'resource/[^/]*_([a-z]+)\.txt', route):
+                    nodes = descendants(parse(self.text(route)))
+                    self._words.setdefault(named[1], {}).update({n.key.casefold(): n.value for n in nodes if n.value is not None})
+        return self._words
+
+    def words(self, value):
+        """The English text of a #KEY; other text comes back as it is."""
+        if not value.startswith('#'):
+            return value
+        text = self.languages().get('english', {}).get(value[1:].casefold())
+        return value if text is None else text.replace('\\n', '\n')

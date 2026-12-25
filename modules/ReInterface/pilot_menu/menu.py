@@ -46,7 +46,7 @@ def write(path, text):
 def build_menu(game, source_id, target, folder, light, work, report):
     report('Reading the loadouts of Titanfall 2')
     data = catalog.build_catalog(game, target)
-    menus = layouts.build_layouts(game, len(data['boost']))
+    menus = layouts.build_layouts(game, len(data['_order']['suit']), len(data['boost']))
     report('Converting the widgets and pictures of the menu')
     paks, programs, routes, aliases, missing = widgets.convert(game, data, menus, target, work / 'ui')
     for name in missing:
@@ -77,7 +77,8 @@ def build_menu(game, source_id, target, folder, light, work, report):
         write(vscripts / name, text)
     if missing := [n for _, names in GROUPS for n in names if not (vscripts / n).is_file()]:
         raise ValueError('The mod lacks its scripts ' + ', '.join(missing))
-    write(folder / 'mod.vdf', scripts.mod_vdf(MENU, scripts.saved_choices(data)))
+    named = widgets.texts(game, target, paks, folder, NAME)
+    write(folder / 'mod.vdf', scripts.mod_vdf(MENU, scripts.saved_choices(data), named))
     stock.write_overrides(target, game.text, folder)
 
 
@@ -102,12 +103,7 @@ def build(job, menu_folder, light_folder):
     build_menu(game, source_id, target, menu_folder, light, work, job.report)
     build_sounds(root, target, menu_folder, job.output, work / 'sounds', job.report)
 
-    job.report('Lighting your maps like the menu of Titanfall 2')
-    rows, failed = lighting.build_lighting(game, target, light, work / 'light', NAME.replace('loadout', 'menu_light'), job.report)
-    for name, reason in sorted(failed.items()):
-        job.report(f'No menu light for {name}: {reason}')
-    if not rows:
-        raise ValueError('No map could get the menu light')
-    lighting.write_lighting(rows, work / 'light/maps/paks', light_folder)
+    job.report('Preparing the light of the menu')
+    lighting.write_lighting(light, work / 'light', light_folder)
     scene.bloom(game, target, work / 'bloom', light_folder)
     write(light_folder / 'mod.vdf', scripts.mod_vdf(LIGHT))

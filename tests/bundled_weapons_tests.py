@@ -373,6 +373,17 @@ class Lacking(unittest.TestCase):
             sounds = names_.Sounds(known, lambda: [read])
             self.assertEqual(names_.unknown([port], known, read.names, sounds), {'Our_Typo': '2.txt'})
 
+    def test_a_quoted_block_name_of_the_target_game_is_no_lost_sound(self):
+        names_ = lacking.port_sounds.sound_names
+        with tempfile.TemporaryDirectory() as folder:
+            for place, text in (('source', '"Gun_Fire"\n{\n}\n'), ('target', '"WeaponData"\n{\n}\n'), ('port', '"WeaponData"\n{\n}\n"Typo"\n{\n}\n')):
+                (Path(folder) / place).mkdir()
+                (Path(folder) / place / 'gun.txt').write_text(text)
+            source, target = (names_.Texts([Path(folder) / place]) for place in ('source', 'target'))
+            known = {names_.event_key('Gun_Fire')}
+            sounds = names_.Sounds(known, lambda: [source, target])
+            self.assertEqual(names_.unknown([Path(folder) / 'port'], known, names_.Origin(source, target).said, sounds), {'Typo': 'gun.txt'})
+
     def test_a_control_that_changes_nothing_does_not_hold_a_sound_back(self):
         bank = types.SimpleNamespace(event=lambda name: {'name': name, 'actions': [{'action': 'named_control', 'idle': name == 'Flak'}]}, idle=lambda action: action['idle'])
         ready, blocked = lacking.port_sounds._importable(bank, {'Flak', 'Duck'})

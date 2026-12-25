@@ -1,0 +1,9 @@
+#base "npc_soldier.txt"
+
+npc_soldier_tf1_macallan
+{
+    DefaultModelName "@models/humans/mcor_hero/macallan/mcor_hero_macallan.mdl@"
+    DefaultModelName_IMC "@models/humans/mcor_hero/macallan/mcor_hero_macallan.mdl@"
+    DefaultModelName_MIL "@models/humans/mcor_hero/macallan/mcor_hero_macallan.mdl@"
+    DefaultWeapon "mp_weapon_rspn101"
+}

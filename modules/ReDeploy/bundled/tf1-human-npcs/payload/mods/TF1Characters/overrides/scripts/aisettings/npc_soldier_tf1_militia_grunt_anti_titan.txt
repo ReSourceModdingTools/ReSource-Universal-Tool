@@ -1,0 +1,9 @@
+#base "npc_soldier.txt"
+
+npc_soldier_tf1_militia_grunt_anti_titan
+{
+    DefaultModelName "@models/humans/mcor_grunt/anti_titan/mcor_grunt_anti_titan.mdl@"
+    DefaultModelName_IMC "@models/humans/mcor_grunt/anti_titan/mcor_grunt_anti_titan.mdl@"
+    DefaultModelName_MIL "@models/humans/mcor_grunt/anti_titan/mcor_grunt_anti_titan.mdl@"
+    DefaultWeapon "mp_weapon_rspn101"
+}

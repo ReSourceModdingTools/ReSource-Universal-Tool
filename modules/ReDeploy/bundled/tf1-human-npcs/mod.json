@@ -1,0 +1,19 @@
+{
+  "format": "resource-bundled-mod-v1",
+  "label": "Titanfall 1 Characters",
+  "about": "The people of Titanfall 1 as soldiers for Season 3: the Grunts of both sides, all Pilots, Bish, Sarah, MacAllan, Barker, Blisk, Graves and Spyglass. They move like the Titanfall 2 Grunts and keep the Titanfall 1 clips those lack. The Militia Grunts have 3 IMC looks as extra skins. The models come from your own unpacked Titanfall 1 files, the animations and material types from your own Titanfall 2. The server and every player need it.",
+  "category": "titanfall2",
+  "order": 81,
+  "needs": [
+    "tf2-human-npcs"
+  ],
+  "sources": [
+    "tf1",
+    "tf2"
+  ],
+  "mods": [
+    "TF1Characters"
+  ],
+  "payload": "payload",
+  "recipe": "recipe.py"
+}

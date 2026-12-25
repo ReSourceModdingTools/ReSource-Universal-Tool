@@ -1,0 +1,137 @@
+"""Choose which animations a Source model has: the models it takes them from, and the sequences of an animation library."""
+
+import struct
+
+from .binary import FormatError
+from .format_profiles import studio
+from .geometry import unpack
+
+# Fields of a sequence that are places relative to the sequence itself.
+RELATIVE = (4, 8, 28, 60, 64, 152, 156, 160, 168, 172, 180, 184)
+# The same for an animation. Field 32 is a place from version 52 on; the animation data is one when field 52 names no block file.
+ANIMATION_RELATIVE = (4, 24, 64, 76, 92)
+VERSIONS = (49, 52)
+
+
+def _append(out, raw):
+    out.extend(bytes(-len(out) % 16))
+    out.extend(raw)
+    return len(out) - len(raw)
+
+
+def _text(data, at):
+    return bytes(data[at : data.index(b'\0', at)]).decode('utf-8', 'surrogateescape')
+
+
+def _finish(out, shift):
+    struct.pack_into('<i', out, 76 + shift, len(out))
+    return bytes(out)
+
+
+def set_includes(data, names):
+    """The model with its animations from these models, in this order: the first that has a clip or an activity counts."""
+    version = unpack(data, 'i', 4)[0]
+    if version not in (*VERSIONS, 53):
+        raise FormatError(f'The animation models of a version {version} model cannot be set')
+    shift, out = 4 if version == 53 else 0, bytearray(data)
+    texts = [_append(out, name.encode('utf-8') + b'\0') for name in names]
+    table = _append(out, bytes(8 * len(names)))
+    for i, at in enumerate(texts):
+        record = table + 8 * i
+        struct.pack_into('<2i', out, record, at + texts_end(out, at) - record, at - record)
+    struct.pack_into('<2i', out, 336 + shift, len(names), table)
+    return _finish(out, shift)
+
+
+def texts_end(data, at):
+    """Distance from a text to its closing 0, where an empty label can point."""
+    return data.index(b'\0', at) - at
+
+
+def sequences(data):
+    """[(name, activity)] of the sequences in this file, both as the file spells them."""
+    version = unpack(data, 'i', 4)[0]
+    count, table = unpack(data, '2i', studio('localseq_pair', version))
+    stride = studio('seqdesc_stride', version)
+    return [tuple(_text(data, base + unpack(data, 'i', base + field)[0]) for field in (4, 8)) for base in range(table, table + count * stride, stride)]
+
+
+def _keep_animations(data, out, wanted, version):
+    """Give the file a table of only these animations. Returns {old number: new number}."""
+    count, table = unpack(data, '2i', 180)
+    stride, moving = studio('animdesc_stride', version), studio('animdesc_framemovement', version)
+    order = sorted(wanted)
+    if order and not 0 <= order[0] <= order[-1] < count:
+        raise FormatError('A sequence names an animation that the model does not have')
+    place = _append(out, bytes(stride * len(order)))
+    for new, old in enumerate(order):
+        was, base = table + old * stride, place + new * stride
+        moved = was - base
+        out[base : base + stride] = data[was : was + stride]
+        struct.pack_into('<i', out, base, -base)
+        fields = [*ANIMATION_RELATIVE, *([moving] if moving else [])]
+        if not unpack(data, 'i', was + 52)[0]:
+            fields.append(56)
+        for field in fields:
+            if at := unpack(data, 'i', was + field)[0]:
+                struct.pack_into('<i', out, base + field, at + moved)
+        sections, interval = unpack(data, '2i', was + 80)
+        if sections and interval:
+            number = (unpack(data, 'i', was + 16)[0] - 1) // interval + 2
+            rows = [(block, at if block else at + moved) for block, at in (unpack(data, '2i', was + sections + 8 * i) for i in range(number))]
+            copy = _append(out, b''.join(struct.pack('<2i', *row) for row in rows))
+            struct.pack_into('<i', out, base + 80, copy - base)
+    struct.pack_into('<2i', out, 180, len(order), place)
+    return {old: new for new, old in enumerate(order)}
+
+
+def keep_sequences(data, names, silent=()):
+    """The library with only these sequences and the ones they are layered with. Those lose an activity that is in silent.
+
+    Animations that no kept sequence plays leave the tables too: a port keeps every animation it finds there.
+    """
+    version = unpack(data, 'i', 4)[0]
+    if version not in VERSIONS:
+        raise FormatError(f'The sequences of a version {version} model cannot be chosen')
+    pair, stride = studio('localseq_pair', version), studio('seqdesc_stride', version)
+    count, table = unpack(data, '2i', pair)
+    listed, names, silent = sequences(data), {n.casefold() for n in names}, {a.casefold() for a in silent}
+
+    def layers(i):
+        base = table + i * stride
+        n, at = unpack(data, '2i', base + 148)
+        return [base + at + j * studio('seqdesc_autolayer_stride', version) for j in range(n)]
+
+    kept, waiting = set(), [i for i, (name, _) in enumerate(listed) if name.casefold() in names]
+    while waiting:
+        if (i := waiting.pop()) not in kept:
+            kept.add(i)
+            waiting += [unpack(data, 'h', p)[0] for p in layers(i)]
+    order = sorted(kept)
+    number, out = {old: new for new, old in enumerate(order)}, bytearray(data)
+
+    def blends(i):
+        base = table + i * stride
+        n, at = unpack(data, '2i', base + 56)
+        return unpack(data, f'{n}h', base + at) if n else ()
+
+    animation = _keep_animations(data, out, {a for i in order for a in blends(i)}, version)
+    place, empty = _append(out, bytes(stride * len(order))), _append(out, b'\0')
+    for new, old in enumerate(order):
+        was, base = table + old * stride, place + new * stride
+        out[base : base + stride] = data[was : was + stride]
+        struct.pack_into('<i', out, base, -base)
+        for field in RELATIVE:
+            if at := unpack(data, 'i', was + field)[0]:
+                struct.pack_into('<i', out, base + field, at + was - base)
+        if grid := [animation[a] for a in blends(old)]:
+            struct.pack_into('<i', out, base + 60, _append(out, struct.pack(f'<{len(grid)}h', *grid)) - base)
+        if listed[old][1].casefold() in silent:
+            struct.pack_into('<i', out, base + 8, empty - base)
+            struct.pack_into('<2i', out, base + 16, -1, 0)
+        following = unpack(data, 'i', was + 136)[0]
+        struct.pack_into('<i', out, base + 136, number.get(following, 0) if following > 0 else following)
+        for p in layers(old):
+            struct.pack_into('<h', out, p, number[unpack(data, 'h', p)[0]])
+    struct.pack_into('<2i', out, pair, len(order), place)
+    return _finish(out, 0)

@@ -45,24 +45,33 @@ def fill_routes(folder, routes):
             path.write_bytes(new.encode('utf-8'))
 
 
-def port(job, folder, pack, models=(), change=None):
-    """Port the marked models of the mod folder and models into 1 pak, and write their places into the texts."""
+def _only(sources):
+    if len(sources) != 1:
+        raise ValueError('This mod reads several games: say which one')
+    return sources
+
+
+def port(job, folder, pack, models=(), change=None, source=None):
+    """Port the marked models of the mod folder and models into 1 pak, and write their places into the texts.
+
+    source: (game, folder) to port from, for a mod with several games or with a set of files made ready for the port.
+    """
     import rut_paths
 
     rut_paths.bootstrap()
     import universal_tf2port as tf2port
 
-    (source_id, root), = job.sources.items()
+    source_id, root = source or next(iter(_only(job.sources).items()))
     names = list(dict.fromkeys([*marked_models(folder), *models]))
     routes = tf2port.port_models(names, folder, pack, game=job.game, source_root=root, work=Path(job.work) / 'port', source_id=source_id, change=change, report=job.report)
     fill_routes(folder, routes)
     return routes
 
 
-def sounds(job, folder, name, needs=(), stock=()):
+def sounds(job, folder, name, needs=(), stock=(), root=None):
     """Bring the sounds the ported animations and the scripts of the mod ask for.
 
-    needs: banks of mods it needs. stock: scripts of the game that run its NPCs; some name sounds Season 3 has lost.
+    needs: banks of mods it needs. root: the game that has the sounds, when the mod reads several. stock: scripts of the game that run its NPCs; some name sounds Season 3 has lost.
     """
     import rut_paths
 
@@ -71,7 +80,7 @@ def sounds(job, folder, name, needs=(), stock=()):
     import mod_banks
     import port_sounds
 
-    (root,) = job.sources.values()
+    root = root or next(iter(_only(job.sources).values()))
     folder = Path(folder)
     report = mod_banks.add_bank(job.game, folder, job.output, Path(job.work) / 'sounds', name, sources=[root], needs=needs,
                                 packages=sorted((folder / 'paks/Win64').glob('*.rpak')),

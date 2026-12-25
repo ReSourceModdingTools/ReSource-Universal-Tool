@@ -14,6 +14,7 @@ import porting_core  # noqa: E402
 from resource_model.animations import encode_bone_section  # noqa: E402
 from resource_model.companions import companion_files  # noqa: E402
 from resource_model.model import append_model_sections, parse_model  # noqa: E402
+from resource_model.source_sequences import keep_sequences, sequences, set_includes  # noqa: E402
 from resource_model.source_skins import add_skins, split_names  # noqa: E402
 import universal_tf2port  # noqa: E402
 
@@ -115,6 +116,90 @@ class Titanfall1Source(unittest.TestCase):
         self.assertIn(b'red\0', out)
         self.assertIn(b'prop_data { "base" "x" }', out)
         self.assertNotIn(b'skin_names', out)
+
+
+def library(rows, blocks=()):
+    """A version 52 animation library: rows are (clip, activity, animation, layer or None), each with 1 animation of its own number."""
+    out, count = bytearray(408), 1 + max(row[2] for row in rows)
+    out[:4] = b'IDST'
+    struct.pack_into('<i', out, 4, 52)
+    anims, seqs = len(out), len(out) + 100 * count
+    out += bytes(100 * count + 212 * len(rows))
+
+    def add(raw):
+        out.extend(raw)
+        return len(out) - len(raw)
+
+    for i in range(count):
+        at = anims + 100 * i
+        struct.pack_into('<2i', out, at, -at, add(b'anim%d\0' % i) - at)
+        struct.pack_into('<f2i', out, at + 8, 30.0, 0, 5)
+        struct.pack_into('<2i', out, at + 80, add(struct.pack('<6i', 0, add(b'DATA%d' % i) - at, int(i in blocks), 40 + i, 0, 0)) - at, 4)
+    for i, (clip, activity, animation, layer) in enumerate(rows):
+        at = seqs + 212 * i
+        struct.pack_into('<3i', out, at, -at, add(clip.encode() + b'\0') - at, add(activity.encode() + b'\0') - at)
+        struct.pack_into('<2i', out, at + 56, 1, add(struct.pack('<h', animation)) - at)
+        if layer is not None:
+            struct.pack_into('<2i', out, at + 148, 1, add(struct.pack('<hhi4f', layer, 0, 0, 0, 0, 0, 0)) - at)
+    struct.pack_into('<4i', out, 180, count, anims, len(rows), seqs)
+    return bytes(out)
+
+
+class ChosenAnimations(unittest.TestCase):
+    ROWS = [('walk', 'ACT_WALK', 0, None), ('aim', '', 1, None), ('salute', 'ACT_IDLE', 2, 1), ('run', 'ACT_RUN', 3, None)]
+
+    def test_kept_clips_bring_their_layers_and_lose_taken_activities(self):
+        kept = keep_sequences(library(self.ROWS), ['Salute'], silent=['act_idle'])
+        self.assertEqual(sequences(kept), [('aim', ''), ('salute', '')])
+        table = struct.unpack_from('<i', kept, 192)[0] + 212
+        layer = struct.unpack_from('<i', kept, table + 152)[0]
+        self.assertEqual(struct.unpack_from('<h', kept, table + layer)[0], 0)
+
+    def test_only_played_animations_stay_and_find_their_data(self):
+        kept = keep_sequences(library(self.ROWS, blocks=(3,)), ['run', 'walk'])
+        count, table, _, rows = struct.unpack_from('<4i', kept, 180)
+        self.assertEqual(count, 2)
+        for number, (name, data) in enumerate(((b'anim0', b'DATA0'), (b'anim3', b'DATA3'))):
+            at = table + 100 * number
+            self.assertEqual(kept[at + struct.unpack_from('<i', kept, at + 4)[0] :][:5], name)
+            sections = struct.unpack_from('<6i', kept, at + struct.unpack_from('<i', kept, at + 80)[0])
+            self.assertEqual(kept[at + sections[1] :][:5], data)
+            if number:
+                self.assertEqual(sections[2:4], (1, 43))  # a place in a block file does not move
+            sequence = rows + 212 * number
+            blend = sequence + struct.unpack_from('<i', kept, sequence + 60)[0]
+            self.assertEqual(struct.unpack_from('<h', kept, blend)[0], number)
+
+    def test_included_models_are_replaced_in_order(self):
+        from port_models import included_routes
+
+        names = ['models/b.mdl', 'models/a.mdl']
+        self.assertEqual(included_routes(set_includes(model(['m']), names)), names)
+
+
+class PreparedSet(unittest.TestCase):
+    def test_materials_bring_every_file_and_missing_ones_are_named(self):
+        from source_set import SourceSet
+
+        with tempfile.TemporaryDirectory() as folder:
+            root, made = Path(folder, 'game'), Path(folder, 'set')
+            for name, data in {
+                'models/x/body.mdl': model(['skin', 'gone']),
+                'materials/skin.vmt': b'"VertexLitGeneric" { "$basetexture" "a\\\\skin_col" $bumpmap a/skin_nml }',
+                'materials/a/skin_col.vtf': b'1',
+                'materials/a/skin_nml.vtf': b'2',
+                'materials/a/other.vtf': b'3',
+            }.items():
+                path = root / name
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.write_bytes(data)
+            source = SourceSet(root, made)
+            source.add_models(['Models\\x\\body.mdl'])
+            with mock.patch('resource_model.model.parse_model', return_value=mock.Mock(materials=['skin', 'gone'], material_dirs=[''])):
+                self.assertEqual(source.add_materials(), ['gone'])
+            self.assertEqual(sorted(p.name for p in (made / 'materials').rglob('*.*')), ['skin.vmt', 'skin_col.vtf', 'skin_nml.vtf'])
+            with self.assertRaises(ValueError):
+                source.add_models(['models/x/none.mdl'])
 
 
 class FinishedRoutes(unittest.TestCase):

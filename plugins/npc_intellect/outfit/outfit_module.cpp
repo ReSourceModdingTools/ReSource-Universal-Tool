@@ -24,6 +24,7 @@ namespace
 constexpr const char* kFile = "outfit.json";
 // Rows of script-bridge.json.
 constexpr const char* kWeaponTask = "outfit.weapon_real";
+constexpr const char* kSecondWeaponTask = "outfit.second_weapon";
 constexpr const char* kBodygroupTask = "outfit.bodygroup";
 constexpr const char* kSkinTask = "outfit.skin";
 constexpr const char* kTopHealthTask = "outfit.top_health";
@@ -217,6 +218,18 @@ class OutfitModule final : public Module, public Outfits
             book_.keeps_weapon(who);
             outfit.weapon.clear();
         }
+        // On his back. What he holds stays in his hands.
+        if (!outfit.second_weapon.empty())
+        {
+            Event facts;
+            facts.source = who;
+            facts.time = host_->time();
+            facts.set("weapon", std::string_view(outfit.second_weapon));
+            if (run(kSecondWeaponTask, facts))
+                book_.has_second_weapon(who, outfit.second_weapon);
+            else
+                outfit.second_weapon.clear();
+        }
         wear(who, look);
         Event said;
         said.kind = "outfit.assigned";
@@ -226,6 +239,7 @@ class OutfitModule final : public Module, public Outfits
         said.at(body.origin);
         said.set("role", std::string_view(outfit.role)).set("weapon", std::string_view(outfit.weapon));
         said.set("label", std::string_view(outfit.label)).set("seniority", outfit.seniority);
+        said.set("second_weapon", std::string_view(outfit.second_weapon));
         host_->kernel().publish(std::move(said));
         return true;
     }

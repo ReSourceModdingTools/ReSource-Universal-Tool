@@ -88,6 +88,17 @@ struct RoleRow
     std::vector<std::string> immune; // names of the game's damage sources that do him nothing
 };
 
+// A weapon on the back besides the one of the role. The game's own script puts the fitting one into his hands.
+struct SecondWeaponRow
+{
+    std::string id;
+    double every = 1;               // each man of this number who may have it, over all squads
+    double rank_low = 0, rank_high = 0;
+    SoldierTests when;
+    std::vector<std::vector<std::string>> weapons; // tried in order. Of several in 1 entry chance picks
+    std::vector<std::string> purposes; // what it adds. Who has them all by his role needs none
+};
+
 struct ExperienceRow
 {
     std::string id;
@@ -128,6 +139,7 @@ struct OutfitSettings
     std::string health_trait; // more top health, as a share of his own
     TraitCurves traits;
     std::vector<RoleRow> roles;
+    std::vector<SecondWeaponRow> second_weapons;
     std::vector<ExperienceRow> experience;
     std::vector<LookRow> looks;
     std::vector<EffectRow> effects;
@@ -188,7 +200,7 @@ class OutfitBook
         return ready_;
     }
 
-    // Draws everything about him. False: no role is open to him, which is final until forget(). `role` asks for that
+    // Draws everything about him. `out` names a second weapon only when he is to get one now. False: no role is open to him, which is final until forget(). `role` asks for that
     // one.
     bool draw(const Recruit& recruit, const Loaded& loaded, Random& chance, Outfit& out, Appearance& look,
               std::string_view role = {});
@@ -196,6 +208,8 @@ class OutfitBook
     bool decided(Handle who) const;
     // The weapon could not be given to him: he has his own.
     void keeps_weapon(Handle who);
+    // The second weapon is on his back now, with what it is for.
+    void has_second_weapon(Handle who, const std::string& weapon);
     void forget(Handle who);
     void clear();
 
@@ -212,6 +226,7 @@ class OutfitBook
         SquadId squad = kNoSquad;
         bool dressed = false;
         Outfit outfit;
+        std::vector<std::string> second_purposes;
     };
     // The strongest of each kind.
     struct Given
@@ -233,6 +248,7 @@ class OutfitBook
     bool ready_ = false;
     double now_ = 0;
     std::map<Handle, Man> men_;
+    std::map<std::string, int> since_second_; // men who could have had one since the last who got it, by row
     std::map<Handle, Gifts> gifts_;
     std::map<Handle, std::map<std::string, Running>> running_; // who has it, by effect
     // When an effect was last given by and to somebody.

@@ -43,6 +43,7 @@ global function DEV_TestHackSpectre
 global function DEV_TestRack
 global function DEV_TestTitanStun
 global function DEV_TestTitanFear
+global function DEV_TestSecondWeapon
 global function DEV_TestWeapon
 global function DEV_TestWeapons
 global function DEV_TestGrenades
@@ -420,6 +421,7 @@ void function DEV_NpcHelp()
 	printt( "DEV_TestRack()                   the comms soldier opens the Spectre rack you stand at" )
 	printt( "DEV_TestTitanStun()              the comms soldier slows your Titan, be in one or have one near" )
 	printt( "DEV_TestTitanFear()              grunts run from your Titan, or from a Reaper, into a building: stand near one" )
+	printt( "DEV_TestSecondWeapon()           who carries a launcher on his back changes to it against a Reaper or a Titan and back for you" )
 	printt( "DEV_TestWeapon( weapon )         a soldier shoots at you with 1 weapon" )
 	printt( "DEV_TestWeapons( role )          every weapon of a role, 1 after the other, \"\" is all roles" )
 	printt( "DEV_TestRole( role )             2 enemies of 1 role fight you: \"anti_titan\", \"demolitionist\" ..." )
@@ -2411,6 +2413,55 @@ void function TestTitanFear_Thread()
 		return
 	NpcTest_Alarm( soldiers, heavy )
 	thread NpcTest_Watch( run, soldiers )
+}
+
+void function DEV_TestSecondWeapon()
+{
+	thread TestSecondWeapon_Thread()
+}
+
+void function TestSecondWeapon_Thread()
+{
+	int run = NpcTest_Begin( "second weapon", "1 of the riflemen takes the launcher off his back against the Reaper or Titan, and his rifle again for you once it is gone", "outfit.assigned,squad.plan" )
+	entity player = NpcTest_Player()
+	array<entity> soldiers = NpcTest_Facing( "rifleman,rifleman,rifleman,rifleman", 1200.0, 0.0 )
+	if ( soldiers.len() == 0 )
+		return
+	int carriers = 0
+	foreach ( entity soldier in soldiers )
+	{
+		foreach ( entity weapon in soldier.GetMainWeapons() )
+		{
+			if ( weapon.GetWeaponType() == WT_ANTITITAN )
+				carriers++
+		}
+	}
+	printt( "NPC test:", carriers, "of", soldiers.len(), "carry a launcher. With 0 the level has loaded none" )
+
+	entity heavy = NpcTest_HeavyFriend( NpcTest_Place( player, 200.0, 150.0 ) )
+	if ( IsValid( heavy ) )
+		NpcTest_Alarm( soldiers, heavy )
+	else
+		NpcTest_Alarm( soldiers, player )
+	thread NpcTest_Watch( run, soldiers )
+
+	table< entity, string > held
+	while ( !NpcTest_Over( run, soldiers ) )
+	{
+		foreach ( entity soldier in soldiers )
+		{
+			if ( !IsAlive( soldier ) )
+				continue
+			entity weapon = soldier.GetActiveWeapon( eActiveInventorySlot.mainHand )
+			string name = IsValid( weapon ) ? weapon.GetWeaponClassName() : "none"
+			if ( soldier in held && held[ soldier ] == name )
+				continue
+			held[ soldier ] <- name
+			entity enemy = soldier.GetEnemy()
+			printt( "NPC test:", soldier, "has", name, "in hand, his enemy is", IsValid( enemy ) ? enemy.GetClassName() : "nobody" )
+		}
+		wait 0.25
+	}
 }
 
 // Console: script DEV_TestWeapon( "mp_weapon_tf2_epg" )

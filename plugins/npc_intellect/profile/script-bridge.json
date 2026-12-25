@@ -711,6 +711,16 @@
     "args": [ { "type": "string", "from": "weapon" } ]
    }
   ],
+  "outfit.second_weapon": [
+   {
+    "function": "NpcIntellect_CarrySecondWeapon",
+    "signature": "bool functionref( entity, string )",
+    "args": [
+     { "type": "entity", "from": "source" },
+     { "type": "string", "from": "weapon" }
+    ]
+   }
+  ],
   "outfit.bodygroup": [
    {
     "function": "NpcIntellect_WearBodygroup",

@@ -26,6 +26,7 @@ void register_outfit(Registry& registry, OutfitBook& book, AssignRole assign, Pr
                           traits.set(name, Value::num(value));
                       out.set("role", Value::str(outfit.role))
                           .set("weapon", Value::str(outfit.weapon))
+                          .set("second_weapon", Value::str(outfit.second_weapon))
                           .set("label", Value::str(outfit.label))
                           .set("seniority", Value::num(outfit.seniority))
                           .set("traits", std::move(traits));
@@ -61,6 +62,7 @@ void register_outfit(Registry& registry, OutfitBook& book, AssignRole assign, Pr
 
     entries.event("outfit.assigned", "A soldier got his outfit",
                   {needs("role", Kind::text, {}), takes("weapon", Kind::text, "empty: his own"),
+                   takes("second_weapon", Kind::text, "on his back, empty: none"),
                    takes("label", Kind::text, "row of experience in outfit.json"),
                    needs("seniority", Kind::number, "0 to 1")});
     entries.event("soldier.stimmed", "The source gave the subject a stim",

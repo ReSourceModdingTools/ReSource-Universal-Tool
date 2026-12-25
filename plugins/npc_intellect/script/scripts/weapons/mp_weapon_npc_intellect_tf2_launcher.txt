@@ -1,0 +1,8 @@
+#base "mp_weapon_rocket_launcher.txt"
+
+WeaponData
+{
+	"weaponBaseClass"	"mp_weapon_rocket_launcher"
+	"playermodel"	"mdl/ports/w_shoulder_rocket_sram_v_a7a8f3fc/w_shoulder_rocket_sram_v2.rmdl"
+	"weaponType"	"anti_titan"
+}

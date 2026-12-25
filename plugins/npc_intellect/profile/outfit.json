@@ -219,6 +219,16 @@
  // swap: a part of the name of the model he has, and the model he gets for it or several tried in order, so that his
  // side stays recognizable. bodygroups: chance picks 1 of the models
  // of each. skins: chance picks 1 of the numbers. What his model or the level lacks is left out.
+ // A weapon on the back besides the one of the role. "every" 4: each 4th man who may have one gets it, as in Titanfall 2.
+ // The game's own script takes it into his hands against heavy armor and his first weapon against everybody else. It
+ // knows such a weapon by "weaponType" "anti_titan" in the weapon file, which the launchers of this game lack.
+ "second_weapons": [
+  {
+   "id": "launcher", "every": 4, "ranks": [0, 1], "when": { "mechanical": false },
+   "weapons": [["mp_weapon_npc_intellect_tf2_launcher"], ["mp_weapon_npc_intellect_launcher"]],
+   "purposes": ["anti_armor"]
+  }
+ ],
  "looks": [
   { "id": "heads", "bodygroups": ["head"] },
   {

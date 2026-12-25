@@ -309,6 +309,14 @@
       "to": "mods/ResourceNpcIntellect/scripts/weapons/mp_weapon_tf2_wingman_n.txt"
     },
     {
+      "from": "plugins/npc_intellect/script/scripts/weapons/mp_weapon_npc_intellect_tf2_launcher.txt",
+      "to": "mods/ResourceNpcIntellect/scripts/weapons/mp_weapon_npc_intellect_tf2_launcher.txt"
+    },
+    {
+      "from": "plugins/npc_intellect/script/scripts/weapons/mp_weapon_npc_intellect_launcher.txt",
+      "to": "mods/ResourceNpcIntellect/scripts/weapons/mp_weapon_npc_intellect_launcher.txt"
+    },
+    {
       "from": "plugins/npc_intellect/script/scripts/weapons/mp_weapon_npc_intellect_gas_barrel.txt",
       "to": "mods/ResourceNpcIntellect/scripts/weapons/mp_weapon_npc_intellect_gas_barrel.txt"
     },

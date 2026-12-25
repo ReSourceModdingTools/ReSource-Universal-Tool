@@ -169,10 +169,10 @@ void read_gift(SettingsSection& part, const std::string& place, Gift& out, Setti
     choose(part, "how", kHow, out.how, place, report);
 }
 
-RoleRow read_role(const Json& entry, SettingsSection& part, const std::string& place, SettingsReport& report)
+// Who may have it and the weapons to try, the same in every row that gives weapons.
+template <class Row>
+void read_who_and_weapons(SettingsSection& part, const std::string& place, Row& row, SettingsReport& report)
 {
-    RoleRow row;
-    part.positive("share", row.share);
     row.rank_low = -SettingsSection::kUnbounded;
     row.rank_high = SettingsSection::kUnbounded;
     if (const Json* const ranks = part.nested("ranks"))
@@ -206,6 +206,13 @@ RoleRow read_role(const Json& entry, SettingsSection& part, const std::string& p
         if (!good)
             report.errors.push_back(place + ".weapons needs weapon names or lists of them, an empty list for his own");
     }
+}
+
+RoleRow read_role(const Json& entry, SettingsSection& part, const std::string& place, SettingsReport& report)
+{
+    RoleRow row;
+    part.positive("share", row.share);
+    read_who_and_weapons(part, place, row, report);
     row.ordnance = words_of(entry, part, "ordnance");
     row.purposes = words_of(entry, part, "purposes");
     row.immune = words_of(entry, part, "immune");
@@ -305,6 +312,16 @@ bool read_outfit_settings(std::string_view text_in, OutfitSettings& out, Problem
              });
         const std::vector<std::string> roles = ids;
         ids.clear();
+        each(file.nested("second_weapons"), "second_weapons", report,
+             [&](const Json& entry, SettingsSection& part, const std::string& place) {
+                 SecondWeaponRow row;
+                 read_id(part, place, ids, row.id, report);
+                 part.number("every", row.every, 1);
+                 read_who_and_weapons(part, place, row, report);
+                 row.purposes = words_of(entry, part, "purposes");
+                 next.second_weapons.push_back(std::move(row));
+             });
+        ids.clear();
         each(file.nested("experience"), "experience", report,
              [&](const Json&, SettingsSection& part, const std::string& place) {
                  ExperienceRow row;
@@ -401,6 +418,9 @@ bool OutfitBook::draw(const Recruit& recruit, const Loaded& loaded, Random& chan
                       std::string_view role)
 {
     Man& man = men_[recruit.who];
+    // Another role takes nothing off his back.
+    const std::string on_his_back = man.outfit.second_weapon;
+    const std::vector<std::string> what_for = man.second_purposes;
     man = {};
     man.squad = recruit.squad;
 
@@ -499,8 +519,49 @@ bool OutfitBook::draw(const Recruit& recruit, const Loaded& loaded, Random& chan
         if (const int* const skin = pick(one.skins, chance))
             look.skin = *skin;
     }
+    // The first is given at once, then each man of the number the row says.
+    for (const SecondWeaponRow& second : settings_.second_weapons)
+    {
+        if (!on_his_back.empty())
+            break;
+        const bool has_all = !second.purposes.empty() &&
+                             std::all_of(second.purposes.begin(), second.purposes.end(), [&](const std::string& one) {
+                                 return std::find(outfit.purposes.begin(), outfit.purposes.end(), one) !=
+                                        outfit.purposes.end();
+                             });
+        if (has_all || recruit.rank < second.rank_low || recruit.rank > second.rank_high ||
+            !holds(second.when, recruit.facts))
+            continue;
+        std::vector<std::string> there;
+        for (const std::vector<std::string>& entry : second.weapons)
+        {
+            std::copy_if(entry.begin(), entry.end(), std::back_inserter(there),
+                         [&](const std::string& name) { return loaded && loaded(name); });
+            if (!there.empty())
+                break;
+        }
+        if (there.empty())
+            continue;
+        const auto [count, first] = since_second_.try_emplace(second.id, 0);
+        if (!first && ++count->second < second.every)
+            continue;
+        count->second = 0;
+        outfit.second_weapon = *pick(there, chance);
+        man.second_purposes = second.purposes;
+        break;
+    }
     man.dressed = true;
+    if (!on_his_back.empty())
+    {
+        man.second_purposes = what_for;
+        has_second_weapon(recruit.who, on_his_back);
+        out = outfit;
+        out.second_weapon.clear();
+        return true;
+    }
     out = outfit;
+    // His only once he really has it.
+    outfit.second_weapon.clear();
     return true;
 }
 
@@ -513,6 +574,18 @@ void OutfitBook::keeps_weapon(Handle who)
 {
     if (const auto man = men_.find(who); man != men_.end())
         man->second.outfit.weapon.clear();
+}
+
+void OutfitBook::has_second_weapon(Handle who, const std::string& weapon)
+{
+    const auto man = men_.find(who);
+    if (man == men_.end())
+        return;
+    Outfit& outfit = man->second.outfit;
+    outfit.second_weapon = weapon;
+    for (const std::string& purpose : man->second.second_purposes)
+        if (std::find(outfit.purposes.begin(), outfit.purposes.end(), purpose) == outfit.purposes.end())
+            outfit.purposes.push_back(purpose);
 }
 
 void OutfitBook::forget(Handle who)
@@ -528,6 +601,7 @@ void OutfitBook::forget(Handle who)
 void OutfitBook::clear()
 {
     men_.clear();
+    since_second_.clear();
     gifts_.clear();
     running_.clear();
     given_.clear();

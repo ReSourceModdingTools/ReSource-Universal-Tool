@@ -406,7 +406,52 @@ void script_tests()
           "outfit: script reads a trait");
 }
 
+void second_weapon_tests()
+{
+    const OutfitSettings settings = shipped();
+    check(!settings.second_weapons.empty(), "outfit: the shipped settings give second weapons");
+    Kernel kernel;
+    OutfitBook book;
+    book.configure(settings);
+    const SecondWeaponRow& row = settings.second_weapons.front();
+    const auto draw = [&](Handle who, const char* role, const OutfitBook::Loaded& loaded, double rank = 0) {
+        Outfit outfit;
+        Appearance look;
+        book.draw(recruit(who, rank), loaded, kernel.stream("outfit", who), outfit, look, role);
+        return outfit.second_weapon;
+    };
+    int given = 0;
+    const int men = static_cast<int>(row.every) * 5;
+    for (Handle who = 1; who <= static_cast<Handle>(men); ++who)
+        given += !draw(who, "rifleman", everything).empty();
+    check(given == 5, "outfit: each man of the number of the row gets a second weapon, over all squads");
+
+    book.clear();
+    const auto old_only = [](const std::string& weapon) { return weapon != "mp_weapon_npc_intellect_tf2_launcher"; };
+    const std::string fallback = draw(1, "rifleman", old_only);
+    check(!fallback.empty() && old_only(fallback), "outfit: without the ported launcher that of this game is carried");
+    Outfit outfit;
+    check(book.of(1, outfit) && outfit.second_weapon.empty(), "outfit: a second weapon is his only once he has it");
+    book.has_second_weapon(1, fallback);
+    check(book.of(1, outfit) && outfit.second_weapon == fallback &&
+              std::find(outfit.purposes.begin(), outfit.purposes.end(), "anti_armor") != outfit.purposes.end(),
+          "outfit: a second weapon adds what it is for");
+    check(draw(1, "smg", everything).empty() && book.of(1, outfit) && outfit.second_weapon == fallback,
+          "outfit: another role takes nothing off his back");
+
+    book.clear();
+    const auto none = [&](const std::string& weapon) {
+        for (const auto& entry : row.weapons)
+            if (std::find(entry.begin(), entry.end(), weapon) != entry.end())
+                return false;
+        return true;
+    };
+    check(draw(1, "rifleman", none).empty() && book.decided(1), "outfit: no launcher in the level, nobody carries one");
+    check(draw(2, "anti_titan", everything).empty(), "outfit: who has a launcher by his role needs no second one");
+}
+
 const npci_tests::Suite suite("outfit", [] {
+    second_weapon_tests();
     settings_tests();
     draw_tests();
     loadout_tests();

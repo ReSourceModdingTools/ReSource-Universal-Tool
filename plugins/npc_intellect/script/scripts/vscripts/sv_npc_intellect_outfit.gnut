@@ -1,6 +1,7 @@
 // ReSource Universal Tool: NPC Intellect. How a soldier looks and how much health he can have, for the outfits.
 // Every function here answers at once. False: his model lacks it or the level has not loaded it, he stays as he is.
 global function NpcIntellect_WeaponIsReal
+global function NpcIntellect_CarrySecondWeapon
 global function NpcIntellect_WearBodygroup
 global function NpcIntellect_WearSkin
 global function NpcIntellect_SetTopHealth
@@ -26,6 +27,27 @@ bool function NpcIntellect_WeaponIsReal( string weapon )
     bool real = probe.LookupAttachment( expect string( muzzle ) ) > 0
     probe.Destroy()
     return real
+}
+
+// Onto his back, what he holds stays in his hands. The game's own script changes between them when his enemy changes.
+// It has 1 place for such a weapon, and a 2nd one there would end the level.
+bool function NpcIntellect_CarrySecondWeapon( entity npc, string weapon )
+{
+    if ( !IsAlive( npc ) || !npc.IsNPC() || !WeaponIsPrecached( weapon ) )
+        return false
+    entity held = npc.GetActiveWeapon( eActiveInventorySlot.mainHand )
+    if ( !IsValid( held ) )
+        return false
+    foreach ( entity carried in npc.GetMainWeapons() )
+    {
+        if ( carried.GetWeaponType() == WT_ANTITITAN )
+            return false
+    }
+
+    string first = held.GetWeaponClassName()
+    npc.GiveWeapon( weapon, WEAPON_INVENTORY_SLOT_ANTI_TITAN )
+    npc.SetActiveWeaponByName( eActiveInventorySlot.mainHand, first )
+    return true
 }
 
 // `choice` from 0 up to 1 picks one of the models the bodygroup has.

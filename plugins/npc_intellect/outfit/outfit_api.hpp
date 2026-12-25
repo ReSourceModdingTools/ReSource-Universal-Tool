@@ -20,6 +20,7 @@ struct Outfit
 {
     std::string role;                   // row of outfit.json "roles"
     std::string weapon;                 // what he was given, empty: his own
+    std::string second_weapon;          // carried besides it, empty: none
     double seniority = 0;               // 0 to 1
     std::string label;                  // row of "experience" his seniority falls into, only a name for it
     std::vector<std::string> ordnance;  // weapon names of what he throws, the preferred first. Empty: no preference

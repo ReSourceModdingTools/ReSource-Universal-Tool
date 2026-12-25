@@ -1,0 +1,7 @@
+#base "mp_weapon_rocket_launcher.txt"
+
+WeaponData
+{
+	"weaponBaseClass"	"mp_weapon_rocket_launcher"
+	"weaponType"	"anti_titan"
+}

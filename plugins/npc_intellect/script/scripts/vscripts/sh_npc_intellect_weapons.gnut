@@ -41,6 +41,8 @@ const array<string> NPC_INTELLECT_WEAPONS = [
     "mp_weapon_tf2_smr",
     "mp_weapon_tf2_shotgun_pistol",
     "mp_weapon_tf2_wingman_n",
+    "mp_weapon_npc_intellect_tf2_launcher",
+    "mp_weapon_npc_intellect_launcher",
     "mp_weapon_npc_intellect_gas_barrel",
     "mp_weapon_npc_intellect_distraction"
 ]

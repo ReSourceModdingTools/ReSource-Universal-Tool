@@ -36,7 +36,7 @@ import universal_mod_merge as texts  # noqa: E402
 import universal_redeploy as redeploy  # noqa: E402
 import universal_tf2port as tf2port  # noqa: E402
 from weapon_config import scalar_settings  # noqa: E402
-from weapons import assets, attachments, configs  # noqa: E402
+from weapons import assets, attachments, configs, lacking  # noqa: E402
 from weapons.source_files import SourceFiles  # noqa: E402
 
 CLIENT = assets.CLIENT
@@ -431,7 +431,8 @@ def make_all(games, mods, output, name):
             job.result()
     scripts = games.scripts([mod.folder for mod in mods])
     assets.write_json(games.work / 'attachments.json', {mod.folder.name: mod.check_attachments(scripts) for mod in mods if mod.guns})
-    add_sounds(games, mods, output, name, ahead.result())
+    sounds = add_sounds(games, mods, output, name, ahead.result())
+    lacking.check(games, mods, scripts, sounds)
 
 
 def add_sounds(games, mods, output, name, ahead=None):

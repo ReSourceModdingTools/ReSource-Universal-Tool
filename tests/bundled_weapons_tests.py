@@ -17,7 +17,7 @@ import rut_paths  # noqa: E402
 rut_paths.bootstrap()
 from pilots import config_edits, script_edits  # noqa: E402
 from weapon_config import parse_weapon_config  # noqa: E402
-from weapons import assets, attachments, build, configs  # noqa: E402
+from weapons import assets, attachments, build, configs, lacking  # noqa: E402
 
 PLUGIN = ROOT / 'plugins/npc_intellect'
 BUNDLED = ROOT / 'modules/ReDeploy/bundled'
@@ -276,6 +276,86 @@ class PilotGuns(unittest.TestCase):
                 with self.assertRaises(InterruptedError):
                     build.make_all(games, [stop], Path(folder), 'x')
         self.assertIn('2 of 3 pilot weapons of Source are not in this job: mp_weapon_pistol, mp_weapon_smart', said[0])
+
+
+class Lacking(unittest.TestCase):
+    """A finished mod that names something nobody has is not finished."""
+
+    GUN = {
+        'model': ('viewmodel', 'mdl/ports/gun_1/ptpov_gun.rmdl'), 'widget': ('ui', 'ui/ns_sight'), 'icon': ('hud_icon', 'ns/r2_ui/gun'),
+        'effect': ('fx_muzzle_flash_view', 'ns/P_Muzzle'), 'impact table': ('impact_effect_table', 'ns_gun'),
+        'script function': ('OnWeaponActivate', 'OnWeaponActivate_gun'),
+    }
+
+    def contents(self, *without):
+        rows = ''.join(f'"{key}" "{value}"\n' for kind, (key, value) in self.GUN.items() if kind not in without)
+        return {
+            'scripts/weapons/gun.txt': 'WeaponData\n{\n"fx_muzzle_flash_attach" "muzzle_flash"\n"mesh" "models/part"\n' + rows + '}\n',
+            'scripts/impacts/ns_gun.txt': '"impact"\n{\n"FX"\n{\n"default" "ns/P_Hit"\n"flesh" "none"\n}\n}\n',
+            'scripts/vscripts/gun.gnut': '// $"mdl/old.rmdl"\nPrecacheParticleSystem( $"ns/P_Shot" ) // "a // b"\nPrecacheModel( $"mdl/drop.rmdl" )\n',
+        }
+
+    def have(self, lost=''):
+        paths = {'mdl/ports/gun_1/ptpov_gun.rmdl', 'ui/ns_sight.rpak', 'effect/ns/P_Muzzle.rpak', 'effect/ns/P_Hit.rpak', 'effect/ns/P_Shot.rpak', 'mdl/drop.rmdl'}
+        return lacking.Have([lacking.tf2port.name_guid(p) for p in paths if p != lost], {'ns/r2_ui/gun'} - {lost}, {'ns_gun'} - {lost},
+                            {'OnWeaponActivate_gun'} - {lost})
+
+    def test_a_complete_mod_has_no_fault(self):
+        self.assertEqual(lacking.find(self.contents(), self.have(), lambda *_: True), ([], []))
+
+    def test_each_kind_of_missing_name_is_a_fault(self):
+        for lost, name in {
+            'mdl/ports/gun_1/ptpov_gun.rmdl': 'model mdl/ports/gun_1/ptpov_gun.rmdl', 'ui/ns_sight.rpak': 'widget ui/ns_sight', 'ns/r2_ui/gun': 'icon ns/r2_ui/gun',
+            'effect/ns/P_Muzzle.rpak': 'effect ns/P_Muzzle', 'effect/ns/P_Hit.rpak': 'effect ns/P_Hit', 'effect/ns/P_Shot.rpak': 'asset ns/P_Shot',
+            'mdl/drop.rmdl': 'asset mdl/drop.rmdl', 'ns_gun': 'impact table ns_gun', 'OnWeaponActivate_gun': 'script function OnWeaponActivate_gun',
+        }.items():
+            with self.subTest(lost):
+                errors, notes = lacking.find(self.contents(), self.have(lost), lambda *_: True)
+                self.assertEqual(([e.partition(' (')[0] for e in errors], notes), ([name], []))
+
+    def test_who_made_the_mistake(self):
+        source = lacking.Source({'models/weapons/at_rifle/w_at_rifle.mdl', 'scripts/impacts/gun.txt'}, {'P_Muzzle'}, {'ns'})
+        lost = [('model', 'models/weapons/at_rifle/w_at_rifle.mdl'), ('model', 'models/weapons/at_rifle/ptpov_at_rifle.rmdl'), ('model', 'mdl/ports/gun.rmdl'),
+                ('effect', 'P_Muzzle'), ('effect', 'ns/P_Any'), ('impact table', 'gun'), ('impact table', 'ns_gun'), ('script function', 'OnWeaponActivate_gun')]
+        self.assertEqual([row for row in lost if not source(*row)], [])
+        for row in (('model', 'models/typo.mdl'), ('effect', 'P_Typo'), ('impact table', 'typo')):
+            self.assertFalse(source(*row), row)
+
+    def test_a_name_the_source_game_lacks_too_is_only_told(self):
+        errors, notes = lacking.find(self.contents(), self.have('effect/ns/P_Muzzle.rpak'), lambda kind, name: name != 'ns/P_Muzzle')
+        self.assertEqual((errors, len(notes)), ([], 1))
+
+    def test_a_package_that_is_not_loaded_does_not_count(self):
+        with tempfile.TemporaryDirectory() as folder:
+            place = Path(folder) / 'paks/Win64'
+            place.mkdir(parents=True)
+            for name in ('a.rpak', 'b.rpak'):
+                (place / name).touch()
+            (place / 'preload.rson').write_text('Paks:\n[\n    a.rpak\n    gone.rpak\n]\n')
+            self.assertEqual([p.name for p in lacking.loaded(folder)], ['a.rpak'])
+
+    def test_sounds(self):
+        fine = {'status': 'complete', 'blocked': {}, 'unknown': {}, 'exported': ['a'], 'unresolved': ['a name of the source game with a mistake']}
+        self.assertEqual(lacking.sound_faults(fine), [])
+        for change in ({'blocked': {'a': 'why'}}, {'unknown': {'a': 'gun.txt'}}, {'available': ['a']}, {'status': 'unavailable', 'reason': 'why'}):
+            self.assertEqual(len(lacking.sound_faults(fine | change)), 1)
+
+    def test_a_sound_nobody_has_is_found_where_games_put_sounds(self):
+        names_ = lacking.port_sounds.sound_names
+        with tempfile.TemporaryDirectory() as folder:
+            game, port = Path(folder) / 'game', Path(folder) / 'port'
+            for place, sounds in ((game, ('Gun_Fire', 'Old_Typo')), (port, ('Gun_Fire', 'Old_Typo', 'Our_Typo'))):
+                place.mkdir()
+                for number, sound in enumerate(sounds):
+                    (place / f'{number}.txt').write_text(f'WeaponData\n{{\n"fire_sound" "{sound}"\n"printname" "Any"\n}}\n')
+            read, known = names_.Texts([game]), {names_.event_key('Gun_Fire')}
+            sounds = names_.Sounds(known, lambda: [read])
+            self.assertEqual(names_.unknown([port], known, read.names, sounds), {'Our_Typo': '2.txt'})
+
+    def test_a_control_that_changes_nothing_does_not_hold_a_sound_back(self):
+        bank = types.SimpleNamespace(event=lambda name: {'name': name, 'actions': [{'action': 'named_control', 'idle': name == 'Flak'}]}, idle=lambda action: action['idle'])
+        ready, blocked = lacking.port_sounds._importable(bank, {'Flak', 'Duck'})
+        self.assertEqual((ready, list(blocked)), (['Flak'], ['Duck']))
 
 
 class Classes(unittest.TestCase):

@@ -3,6 +3,7 @@
 import json
 import re
 import struct
+import symtable
 import sys
 import tempfile
 import types
@@ -767,6 +768,18 @@ void function Fire( entity weapon )
             struct.pack_into('<i', data, 400, 2 * row)
             struct.pack_into('<i', data, 400 + row, row + 2)
             self.assertEqual(attachments.names(bytes(data) + b'a\0bc\0'), ['a', 'bc'])
+
+    def test_no_local_name_hides_a_module(self):
+        for path in Path(build.__file__).parent.glob('*.py'):
+            top = symtable.symtable(path.read_text(encoding='utf-8'), str(path), 'exec')
+            modules = {s.get_name() for s in top.get_symbols() if s.is_imported()}
+            inner = list(top.get_children())
+            while inner:
+                table = inner.pop()
+                inner += table.get_children()
+                if table.get_type() == 'function':
+                    hidden = {s.get_name() for s in table.get_symbols() if s.is_local() and not s.is_imported() and not s.is_parameter()} & modules
+                    self.assertFalse(hidden, f'{path.name}: {table.get_name()}')
 
 
 if __name__ == '__main__':

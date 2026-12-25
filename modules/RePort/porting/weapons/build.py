@@ -367,9 +367,9 @@ class Mod:
         games, names, models = self.games, self.names, self.effect_models
         games.report(f'Converting {len(names.effects)} effects')
         ours = {n.casefold() for n in names.models.values()}
-        lacking = [m for m in models if m.casefold() not in ours]
+        absent = [m for m in models if m.casefold() not in ours]
         with ThreadPoolExecutor(1) as pool:
-            more = pool.submit(lambda: self.models(lacking, self.spec['name'] + '_effect_models', tools) if lacking else [])
+            more = pool.submit(lambda: self.models(absent, self.spec['name'] + '_effect_models', tools) if absent else [])
             bound, paks = assets.effect_materials(
                 self.effect_materials, games.files, self.work / 'materials', namespace=names.namespace, name=self.spec['name'], tools=games.tools,
                 source=games.source, profile=games.profile, game=games.game)
@@ -489,8 +489,8 @@ def sounds_ahead(games, mods, name):
 
 def make_all(games, mods, output, name):
     """Convert what planned mods name, and bring their sounds in 1 bank."""
-    if any(mod.guns for mod in mods) and (lacking := games.left_out(mods)):
-        games.report(f'{len(lacking)} of {len(games.pilot_guns)} pilot weapons of {games.source.data["label"]} are not in this job: {", ".join(lacking)}')
+    if any(mod.guns for mod in mods) and (others := games.left_out(mods)):
+        games.report(f'{len(others)} of {len(games.pilot_guns)} pilot weapons of {games.source.data["label"]} are not in this job: {", ".join(others)}')
     with ThreadPoolExecutor() as pool:
         named = [pool.submit(mod.name_effects) for mod in mods]
         made = [pool.submit(mod.make, job) for mod, job in zip(mods, named)]

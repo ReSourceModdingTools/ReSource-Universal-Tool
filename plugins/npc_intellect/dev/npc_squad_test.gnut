@@ -1873,7 +1873,7 @@ void function TestBackup_Thread( string cutBy, string way = "", string kindOfHel
 	if ( way == "drop_pod" )
 		watchFor = "after the call a pod falls from the sky near them, its door flies off and 4 soldiers step out of it and join the fight"
 	else if ( way == "dropship" )
-		watchFor = "after the call a dropship flies in and stands in the air, 4 soldiers slide down its ropes with a hand on the rope, land and fight, then it leaves"
+		watchFor = "after the call a dropship flies in and stands in the air, 4 soldiers slide down ropes the way the game does it, most of them roll as they land, they fight, then it leaves"
 	if ( kindOfHelp == "mechanized" )
 		watchFor = "after the call a pod falls from the sky near them and 4 Spectres step out of it and fight"
 	if ( cutBy == "" )

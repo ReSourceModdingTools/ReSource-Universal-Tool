@@ -40,8 +40,7 @@ const float SHIP_WARPS = 0.73            // seconds from the flash until it is t
 const float SHIP_BRAKES = 2.0            // seconds of the flight
 const float SHIP_HOLDS = 0.6             // seconds before the ropes
 const float SHIP_STAYS = 0.8             // seconds after the last man
-const float SHIP_ROPE_TIME = 0.3         // seconds the ropes need to the ground
-const float SHIP_GAP = 0.9               // seconds between 2 men on 1 rope
+const float SHIP_ROPE_PACE = 0.0029      // seconds per unit the game takes to shoot a rope out and to ride it down
 const int SHIP_SAMPLES = 24              // of the clip it leaves with, to see that nothing is in its way
 
 // Somebody who does nothing of his own until he is on the ground, and how he was before.
@@ -74,13 +73,9 @@ struct Pod
 
 struct ShipSeat
 {
-    int tag
-    string tagName
-    vector spot
-    string idle
-    int riders
-    float gap     // seconds until its first man goes
-    entity anchor // of the rope, on the ground
+    string side // as the game counts its seats
+    int number
+    vector spot // where its rope ends
 }
 
 struct Ship
@@ -97,12 +92,10 @@ struct Ship
     int team
     int count
     string squadName
-    array<string> idles
     array<ShipSeat> seats
-    array<entity> parts // ropes and what holds them
-    NpcIntellectRide& ride
-    bool roped
-    int busy            // seats with somebody left, and men on the ropes
+    int left            // men who have not been in a seat yet
+    array<entity> crew  // those of this turn
+    int busy            // of them, not on the ground yet
 }
 
 struct
@@ -645,39 +638,28 @@ void function StandAround( Pod pod, entity npc, float yaw )
     npc.SetAngles( < 0, yaw, 0 > )
 }
 
-// A dropship flies in, stands `height` above the ground, and men of the caller's kind come down its ropes the way they
-// ride any line, with the clips of `shape`. `seconds` is its flight. The game has the flight data for its own drop-off in no level of this season
-// and stops the level when it is asked without, so where it can fly is looked for here.
-float function NpcIntellect_BringByDropship( entity caller, entity shape, int team, vector place, int count, float seconds, float nearest, float farthest, int tries, float height,
-    float speed, string hand, string mount, string slide, string landA, string landB, string landC, float blend, float look, float miss, float stray,
-    string idleA, string idleB, string idleC, string idleD, string idleE, string idleF )
+// A dropship flies in, stands `height` above the ground, and men of the caller's kind come down its ropes. Seats, ropes,
+// slide and landing are the game's own, GuyDeploysOffShip. `seconds` is the flight. The game has the flight data for its
+// own drop-off in no level of this season and stops the level when it is asked without, so where it can fly is looked
+// for here.
+float function NpcIntellect_BringByDropship( entity caller, entity shape, int team, vector place, int count, float seconds, float nearest, float farthest, int tries, float height )
 {
-    if ( !IsValid( caller ) || !IsValid( shape ) || !( shape in file.shapes ) || count < 1 || seconds <= 0.0 || speed <= 0.0 )
+    if ( !IsValid( caller ) || !IsValid( shape ) || !( shape in file.shapes ) || count < 1 || seconds <= 0.0 )
         return 0.0
     if ( Flag( "DisableDropships" ) )
         return Refuse( caller, "dropship", "the level allows no dropships" )
     if ( !ModelIsPrecached( DROPSHIP_MODEL ) )
         return Refuse( caller, "dropship", "the level did not load the ship" )
-    if ( slide == "" || !shape.Anim_HasSequence( slide ) )
-        return Refuse( caller, "dropship", "his kind has no clip for a rope" )
+    string missing = MissingRopeClip( shape )
+    if ( missing != "" )
+        return Refuse( caller, "dropship", "his kind has no clip " + missing )
 
     Ship ship
     ship.aiSettings = file.shapes[ shape ]
     ship.team = team
     ship.count = count
+    ship.left = count
     ship.seconds = seconds
-    ship.idles = [ idleA, idleB, idleC, idleD, idleE, idleF ]
-    NpcIntellectRide ride
-    ride.speed = speed
-    ride.hand = hand
-    ride.mount = mount
-    ride.slide = slide
-    ride.lands = [ landA, landB, landC ]
-    ride.blend = blend
-    ride.look = look
-    ride.miss = miss
-    ride.stray = stray
-    ship.ride = ride
 
     string why = PlanShip( ship, caller, place, nearest, farthest, tries, height )
     if ( why != "" )
@@ -688,12 +670,29 @@ float function NpcIntellect_BringByDropship( entity caller, entity shape, int te
         return Refuse( caller, "dropship", "the ship could not be made" )
     int turns = ( count - 1 ) / ship.spots.len() + 1
     float land = 0.0
-    foreach ( string clip in ship.ride.lands )
+    foreach ( string clip in GetZiplineLandingAnims() )
+        land = max( land, shape.GetSequenceDuration( clip ) )
+    return SHIP_WARPS + seconds + turns * ( SHIP_HOLDS + height * SHIP_ROPE_PACE + land )
+}
+
+// The game plays these clips without a look whether his model has them, and stops the level when it has not. Empty when
+// none is missing.
+string function MissingRopeClip( entity who )
+{
+    array<string> clips = [ "pt_zipline_ready2slide", ZIPLINE_IDLE_ANIM ]
+    clips.extend( GetZiplineLandingAnims() )
+    array<string> sides = [ "left", "right" ]
+    foreach ( string side in sides )
     {
-        if ( clip != "" && shape.Anim_HasSequence( clip ) )
-            land = max( land, shape.GetSequenceDuration( clip ) )
+        foreach ( seat in level.DSAIziplineAnims[ side ] )
+            clips.append( expect string( seat.idle ) )
     }
-    return SHIP_WARPS + seconds + SHIP_HOLDS + SHIP_ROPE_TIME + turns * SHIP_GAP + height / speed + land
+    foreach ( string clip in clips )
+    {
+        if ( !who.Anim_HasSequence( clip ) )
+            return clip
+    }
+    return ""
 }
 
 // Where it stands in the air, from where it comes, and where its ropes end.
@@ -810,10 +809,11 @@ void function ShipThread( Ship ship )
     OnThreadEnd(
         function() : ( ship )
         {
-            foreach ( entity part in ship.parts )
+            // The ship is gone before they left it.
+            foreach ( entity npc in ship.crew )
             {
-                if ( IsValid( part ) )
-                    part.Destroy()
+                if ( IsValid( npc ) && IsValid( ship.body ) && npc.GetParent() == ship.body )
+                    npc.Destroy()
             }
             if ( IsValid( ship.body ) )
                 ship.body.Destroy()
@@ -856,6 +856,7 @@ void function ShipThread( Ship ship )
     thread __WarpInEffectShared( body.GetOrigin(), < 0, ship.yaw, 0 >, "dropship_warpin", 0.0, body )
     wait SHIP_WARPS
     body.MakeVisible()
+    ShipSeats( ship )
     ShipCrew( ship )
     EmitSoundOnEntity( body, "goblin_shadowsquad_evac_flyin" )
     vector there = ship.mover.GetOrigin() + ship.hover - ship.start
@@ -863,165 +864,110 @@ void function ShipThread( Ship ship )
     wait ship.seconds
     StopSoundOnEntity( body, "goblin_shadowsquad_evac_flyin" )
     EmitSoundOnEntity( body, "goblin_imc_evac_hover" )
-    wait SHIP_HOLDS
 
-    ShipRopes( ship )
-    wait SHIP_ROPE_TIME
-    foreach ( ShipSeat seat in ship.seats )
-        EmitSoundAtPosition( TEAM_UNASSIGNED, seat.spot, "dropship_zipline_impact" )
-    ship.roped = true
-    while ( ship.busy > 0 )
-        WaitFrame()
-    wait SHIP_STAYS
-    foreach ( entity part in ship.parts )
+    // More men than ropes take turns.
+    while ( ship.crew.len() > 0 )
     {
-        if ( IsValid( part ) )
-            part.Destroy()
+        wait SHIP_HOLDS
+        body.Signal( "deploy" )
+        while ( ship.busy > 0 )
+            WaitFrame()
+        ShipCrew( ship )
     }
+    wait SHIP_STAYS
     ShipGoes( ship )
 }
 
-// Everybody has a seat at 1 of the ropes, the nearest to the ground his rope ends on. More men than ropes take turns.
-void function ShipCrew( Ship ship )
+// For every place on the ground the nearest seat, told to the game as the drop table of the ship.
+void function ShipSeats( Ship ship )
 {
+    entity body = ship.body
     ship.squadName = MakeSquadName( ship.team, UniqueString( "npc_intellect" ) )
     vector there = ship.hover - ship.start
     array<ShipSeat> open = []
     array<string> sides = [ "left", "right" ]
+    DropTable drop
     foreach ( string side in sides )
     {
-        for ( int i = 0; i < 3; i++ )
+        table<string, NodeFP> nodes
+        drop.nodes[ side ] <- nodes
+        for ( int i = 0; i < level.DSAIziplineAnims[ side ].len(); i++ )
         {
-            table setup = CreateDropshipAnimTable( ship.body, side, i )
-            ShipSeat seat
-            seat.tagName = expect string( setup.shipAttach )
-            seat.tag = ship.body.LookupAttachment( seat.tagName )
-            if ( seat.tag <= 0 )
+            if ( body.LookupAttachment( SeatTag( body, side, i ) ) <= 0 )
                 continue
-            string idle = expect string( setup.idleAnim ).tolower()
-            foreach ( string clip in ship.idles )
-            {
-                if ( clip.tolower().find( idle ) != -1 )
-                    seat.idle = clip
-            }
+            ShipSeat seat
+            seat.side = side
+            seat.number = i
             open.append( seat )
         }
     }
 
     foreach ( vector spot in ship.spots )
     {
-        if ( open.len() == 0 )
-            break
-        int nearest = 0
+        int nearest = -1
         float least = 0.0
         foreach ( int index, ShipSeat seat in open )
         {
-            float away = Distance2D( ship.body.GetAttachmentOrigin( seat.tag ) + there, spot )
-            if ( index > 0 && away >= least )
+            vector from = body.GetAttachmentOrigin( body.LookupAttachment( SeatTag( body, seat.side, seat.number ) ) ) + there
+            float away = Distance2D( from, spot )
+            // A man whose rope finds no ground would wait in his seat forever.
+            if ( ( nearest >= 0 && away >= least ) || GetHookOriginFromNode( from, spot, from ) == null )
                 continue
             nearest = index
             least = away
         }
+        if ( nearest < 0 )
+            continue
         ShipSeat taken = open[nearest]
         open.remove( nearest )
         taken.spot = spot
         ship.seats.append( taken )
+
+        NodeFP node
+        node.origin = spot
+        node.attachName = SeatTag( body, taken.side, taken.number )
+        drop.nodes[ taken.side ][ node.attachName ] <- node
         if ( ship.seats.len() >= ship.count )
             break
     }
-    if ( ship.seats.len() == 0 )
-        return
-    // Not all of them go in the same moment.
-    float gap = 0.2
-    foreach ( int index, ShipSeat seat in ship.seats )
-    {
-        seat.riders = ( ship.count - 1 - index ) / ship.seats.len() + 1
-        seat.gap = gap
-        gap += RandomFloatRange( 0.1, 0.4 )
-        thread SeatThread( ship, seat )
-    }
+    drop.valid = true
+    AddDropshipDropTable( body, drop )
 }
 
-void function ShipRopes( Ship ship )
+string function SeatTag( entity body, string side, int number )
 {
-    EmitSoundOnEntity( ship.body, "dropship_zipline_zipfire" )
+    table setup = CreateDropshipAnimTable( body, side, number )
+    return expect string( setup.shipAttach )
+}
+
+// The men of the next turn, 1 in every seat.
+void function ShipCrew( Ship ship )
+{
+    ship.crew.clear()
     foreach ( ShipSeat seat in ship.seats )
     {
-        vector from = ship.body.GetAttachmentOrigin( seat.tag )
-        seat.anchor = CreateScriptMover( from, < 0, 0, 0 > )
-        ship.parts.append( seat.anchor )
-        entity rope = CreateRope( < 0, 0, 0 >, < 0, 0, 0 >, max( Distance( from, seat.spot ), 1.0 ), ship.body, seat.anchor, seat.tag, 0, 2, "cable/zipline", 5 )
-        if ( IsValid( rope ) )
-        {
-            rope.Rope_SetSlack( 2 )
-            rope.Rope_SetGravityEnabled( false )
-            rope.Rope_SetCollisionEnabled( false )
-            rope.Rope_SetTension( 1 )
-            rope.Rope_SetCanEnterRestingState( false )
-            rope.kv.VisibilityFlags = ENTITY_VISIBLE_TO_EVERYONE
-            ship.parts.append( rope )
-        }
-        seat.anchor.NonPhysicsMoveTo( seat.spot, SHIP_ROPE_TIME, 0.0, 0.0 )
-    }
-}
-
-// The men of 1 rope. The first sits there while the ship comes in, the next takes the seat when it is free.
-void function SeatThread( Ship ship, ShipSeat seat )
-{
-    entity body = ship.body
-    ship.busy++
-    table<string, entity> seated = {}
-    OnThreadEnd(
-        function() : ( ship, seated )
-        {
-            ship.busy--
-            // The ship is gone before he left it.
-            if ( "npc" in seated && IsValid( seated[ "npc" ] ) )
-                seated[ "npc" ].Destroy()
-        }
-    )
-    body.EndSignal( "OnDestroy" )
-
-    for ( int i = 0; i < seat.riders; i++ )
-    {
-        entity npc = CreateCrew( ship.aiSettings, ship.team, body.GetAttachmentOrigin( seat.tag ), body.GetAttachmentAngles( seat.tag ), ship.squadName )
+        if ( ship.left <= 0 )
+            return
+        ship.left--
+        table setup = CreateDropshipAnimTable( ship.body, seat.side, seat.number )
+        int tag = ship.body.LookupAttachment( expect string( setup.shipAttach ) )
+        entity npc = CreateCrew( ship.aiSettings, ship.team, ship.body.GetAttachmentOrigin( tag ), ship.body.GetAttachmentAngles( tag ), ship.squadName )
         if ( npc == null )
             continue
-        seated[ "npc" ] <- npc
-        Crew one = HoldCrew( npc, NPC_DISABLE_SENSING )
-
-        NpcIntellectRide ride
-        ride.speed = ship.ride.speed
-        ride.hand = ship.ride.hand
-        ride.mount = ship.ride.mount
-        ride.slide = ship.ride.slide
-        ride.lands = ship.ride.lands
-        ride.blend = ship.ride.blend
-        ride.look = ship.ride.look
-        ride.miss = ship.ride.miss
-        ride.stray = ship.ride.stray
-        ride.off = seat.spot
-        ride.grip = NpcIntellect_RideGrip( npc, ride.slide, ride.hand )
-
-        npc.SetParent( body, seat.tagName, false, 0.0 )
-        if ( seat.idle != "" && npc.Anim_HasSequence( seat.idle ) )
-            npc.Anim_ScriptedPlay( seat.idle )
-        while ( !ship.roped )
-            WaitFrame()
-        float gap = i > 0 ? SHIP_GAP : seat.gap
-        wait gap
-        delete seated[ "npc" ]
-        if ( !IsAlive( npc ) )
+        // A model of its own choice may be without the clips.
+        if ( MissingRopeClip( npc ) != "" )
+        {
+            npc.Destroy()
             continue
-        ride.line = seat.anchor
-        ride.way = [ body.GetAttachmentOrigin( seat.tag ), seat.spot ]
-        thread RopeThread( ship, one, ride )
+        }
+        ship.crew.append( npc )
+        thread SeatThread( ship, seat, npc, setup )
     }
 }
 
-void function RopeThread( Ship ship, Crew one, NpcIntellectRide ride )
+// 1 man from his seat to the ground, all of it by the game.
+void function SeatThread( Ship ship, ShipSeat seat, entity npc, table setup )
 {
-    entity npc = one.npc
     ship.busy++
     OnThreadEnd(
         function() : ( ship )
@@ -1029,11 +975,11 @@ void function RopeThread( Ship ship, Crew one, NpcIntellectRide ride )
             ship.busy--
         }
     )
-    waitthread NpcIntellect_Ride( npc, ride )
-    array<Crew> landed = [ one ]
+    array<Crew> landed = [ HoldCrew( npc, NPC_DISABLE_SENSING ) ]
+    waitthread GuyDeploysOffShip( npc, setup )
     FreeCrew( landed )
     if ( IsValid( npc ) )
-        NpcIntellect_Tell( "script.rope_ride", npc, null, NpcIntellect_TextFact( "how", ride.how ) + NpcIntellect_NumberFact( "apart", ride.apart ) )
+        NpcIntellect_Tell( "script.rope_ride", npc, null, NpcIntellect_TextFact( "how", IsAlive( npc ) ? "arrived" : "fell" ) + NpcIntellect_NumberFact( "off", Distance( npc.GetOrigin(), seat.spot ) ) )
 }
 
 // It leaves with the game's own clip where nothing is in the way of it, else the way it came, onwards and up.

@@ -11,6 +11,7 @@
 #include "../plugins/npc_intellect/script_bridge/value_stack.hpp"
 #include "npc_intellect_tests.hpp"
 
+#include <algorithm>
 #include <cstddef>
 #include <cstdint>
 #include <functional>
@@ -770,6 +771,10 @@ void task_tests()
                   bridge.last[0].entity == 5 && bridge.last[1].entity == 9 && bridge.last[2].number == 2 &&
                   bridge.last[3].vector.y == 2,
               title.c_str());
+        if (std::string_view(task) == "backup.dropship")
+            check(std::none_of(bridge.last.begin(), bridge.last.end(),
+                               [](const ScriptValue& given) { return given.type == ScriptType::text; }),
+                  "script_bridge: the ride from a dropship is the game's own, it is told no clips");
         call.source = kNoHandle;
         check(run_task(bridge, bench.settings, bench.kernel, bench.registry, task, call, &result, &used, error) ==
                       ScriptStatus::done &&

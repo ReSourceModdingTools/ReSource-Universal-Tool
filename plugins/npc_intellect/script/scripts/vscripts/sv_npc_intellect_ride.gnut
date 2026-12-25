@@ -1,15 +1,13 @@
-// ReSource Universal Tool: NPC Intellect. How a soldier rides a line: a zipline of the game, a rope of
-// sv_npc_intellect_ropes.gnut or the rope of a dropship, up or down. He gets on, slides and gets off with the clips of
-// his own model, and the hand of the slide clip lies on the line all the way. The plugin asks for it with the task
-// soldier.ride of platform/npc_intellect/script-bridge.json, which holds the clips and the numbers.
+// ReSource Universal Tool: NPC Intellect. How a soldier rides a line: a zipline of the game or a rope of
+// sv_npc_intellect_ropes.gnut, up or down. The game has a ride of its own only for the ropes of a dropship. He
+// gets on, slides and gets off with the clips of his own model, and the hand of the slide clip lies on the line all the
+// way. The plugin asks for it with the task soldier.ride of platform/npc_intellect/script-bridge.json, which holds the
+// clips and the numbers.
 global function NpcIntellect_RideLine
-global function NpcIntellect_Ride
-global function NpcIntellect_RideGrip
 global function NpcIntellect_TurnBy
-global function NpcIntellect_ClipMove
 global function NpcIntellect_OutOfSolid
 
-global struct NpcIntellectRide
+struct LineRide
 {
     entity line         // he falls when it goes
     array<vector> way   // the line as it hangs, from either end
@@ -49,7 +47,7 @@ bool function NpcIntellect_RideLine( entity npc, entity line, vector off, string
     if ( slide == "" || !npc.Anim_HasSequence( slide ) || IsValid( npc.GetParent() ) )
         return false
 
-    NpcIntellectRide ride
+    LineRide ride
     foreach ( string point in split( points, "," ) )
     {
         array<string> parts = split( point, " " )
@@ -71,14 +69,14 @@ bool function NpcIntellect_RideLine( entity npc, entity line, vector off, string
     ride.look = look
     ride.miss = miss
     ride.stray = stray
-    ride.grip = NpcIntellect_RideGrip( npc, slide, hand )
+    ride.grip = RideGrip( npc, slide, hand )
     thread RideThread( npc, ride, eventKind )
     return true
 }
 
-void function RideThread( entity npc, NpcIntellectRide ride, string eventKind )
+void function RideThread( entity npc, LineRide ride, string eventKind )
 {
-    waitthread NpcIntellect_Ride( npc, ride )
+    waitthread Ride( npc, ride )
     if ( IsValid( npc ) )
         NpcIntellect_Tell( eventKind, npc, null, NpcIntellect_TextFact( "how", ride.how ) + NpcIntellect_NumberFact( "apart", ride.apart ) )
 }
@@ -86,7 +84,7 @@ void function RideThread( entity npc, NpcIntellectRide ride, string eventKind )
 // Where the slide clip has the hand, from his feet, for a man who looks along x. The game answers with the place in the
 // world the hand would have if he played the clip where he stands, so his own place and turn are taken out of it. Asked
 // for before he is parented to anything: the game does not answer after that. A model without that attachment hangs below the line by its own height.
-vector function NpcIntellect_RideGrip( entity npc, string slide, string hand )
+vector function RideGrip( entity npc, string slide, string hand )
 {
     vector size = npc.GetBoundingMaxs()
     if ( hand == "" || npc.LookupAttachment( hand ) <= 0 || !npc.Anim_HasSequence( slide ) || IsValid( npc.GetParent() ) )
@@ -98,7 +96,7 @@ vector function NpcIntellect_RideGrip( entity npc, string slide, string hand )
 }
 
 // Whether he can have a hand on the line: no hand reaches farther from the feet than twice his height.
-bool function IsAtLine( entity npc, NpcIntellectRide ride )
+bool function IsAtLine( entity npc, LineRide ride )
 {
     vector feet = npc.GetOrigin()
     vector size = npc.GetBoundingMaxs()
@@ -113,7 +111,7 @@ vector function NpcIntellect_TurnBy( vector offset, float yaw )
 }
 
 // How far a clip carries him from its first to its last frame.
-vector function NpcIntellect_ClipMove( entity npc, string clip )
+vector function ClipMove( entity npc, string clip )
 {
     int sequence = npc.LookupSequence( clip )
     if ( sequence < 0 )
@@ -241,7 +239,7 @@ float function NearYaw( float yaw, float from )
 
 // The clip and the place on the line that bring his feet down on free floor he can walk on. He may let go before the end
 // by as much as the clip carries him.
-RideExit function FindExit( entity npc, NpcIntellectRide ride, array<vector> part, float yaw )
+RideExit function FindExit( entity npc, LineRide ride, array<vector> part, float yaw )
 {
     RideExit best
     float least = ride.miss
@@ -255,7 +253,7 @@ RideExit function FindExit( entity npc, NpcIntellectRide ride, array<vector> par
     {
         if ( clip == "" || !npc.Anim_HasSequence( clip ) )
             continue
-        vector move = NpcIntellect_ClipMove( npc, clip )
+        vector move = ClipMove( npc, clip )
         for ( float back = 0.0; back <= min( Length( move ), size ); back += ride.look )
         {
             vector feet = LinePoint( part, size - back ) - NpcIntellect_TurnBy( ride.grip, yaw )
@@ -288,7 +286,7 @@ RideExit function FindExit( entity npc, NpcIntellectRide ride, array<vector> par
 }
 
 // True when the time is up and he still hangs on the line.
-bool function HoldsOn( entity npc, entity mover, NpcIntellectRide ride, float until, bool slides )
+bool function HoldsOn( entity npc, entity mover, LineRide ride, float until, bool slides )
 {
     int hand = npc.LookupAttachment( ride.hand )
     while ( Time() < until )
@@ -317,7 +315,7 @@ bool function HoldsOn( entity npc, entity mover, NpcIntellectRide ride, float un
 
 // The ride itself, for a caller who waits for its end. ride.how tells how it was. A clip his model has not is left out:
 // the game stops the level when it is told to play one.
-void function NpcIntellect_Ride( entity npc, NpcIntellectRide ride )
+void function Ride( entity npc, LineRide ride )
 {
     ride.how = "fell"
     ride.apart = 0.0
@@ -340,7 +338,7 @@ void function NpcIntellect_Ride( entity npc, NpcIntellectRide ride )
 
     bool mounts = ride.mount != "" && npc.Anim_HasSequence( ride.mount )
     bool hangs = ride.slide != "" && npc.Anim_HasSequence( ride.slide )
-    vector mountMove = mounts ? NpcIntellect_ClipMove( npc, ride.mount ) : < 0, 0, 0 >
+    vector mountMove = mounts ? ClipMove( npc, ride.mount ) : < 0, 0, 0 >
     vector start = part[0] - NpcIntellect_TurnBy( ride.grip + mountMove, yaw )
     float mountTime = mounts ? npc.GetSequenceDuration( ride.mount ) : max( Distance( from, start ) / ride.speed, ride.blend )
 

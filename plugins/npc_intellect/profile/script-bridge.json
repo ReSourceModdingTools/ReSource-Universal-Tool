@@ -715,7 +715,7 @@
     ],
     "then": {
      "function": "NpcIntellect_BringByDropship",
-     "signature": "float functionref( entity, entity, int, vector, int, float, float, float, int, float, float, string, string, string, string, string, string, float, float, float, float, string, string, string, string, string, string )",
+     "signature": "float functionref( entity, entity, int, vector, int, float, float, float, int, float )",
      "args": [
       { "type": "entity", "from": "source", "optional": true },
       { "type": "entity", "from": "result" },
@@ -726,35 +726,7 @@
       { "type": "float", "from": "nearest" },
       { "type": "float", "from": "farthest" },
       { "type": "int", "from": "tries" },
-      { "type": "float", "from": "height" },
-      { "type": "float", "value": 400 },
-      { "type": "string", "value": "L_HAND" },
-      { "type": "string", "query": "actuation.sequence", "optional": true, "args": {
-       "who": { "type": "entity", "from": "result" }, "name": { "type": "string", "value": "pt_zipline_ready2slide" } } },
-      { "type": "string", "query": "actuation.sequence", "optional": true, "args": {
-       "who": { "type": "entity", "from": "result" }, "name": { "type": "string", "value": "pt_zipline_slide_idle" } } },
-      { "type": "string", "query": "actuation.sequence", "optional": true, "args": {
-       "who": { "type": "entity", "from": "result" }, "name": { "type": "string", "value": "pt_zipline_dismount_standF" } } },
-      { "type": "string", "query": "actuation.sequence", "optional": true, "args": {
-       "who": { "type": "entity", "from": "result" }, "name": { "type": "string", "value": "pt_zipline_dismount_crouchF" } } },
-      { "type": "string", "query": "actuation.sequence", "optional": true, "args": {
-       "who": { "type": "entity", "from": "result" }, "name": { "type": "string", "value": "pt_zipline_land" } } },
-      { "type": "float", "value": 0.2 },
-      { "type": "float", "value": 16 },
-      { "type": "float", "value": 48 },
-      { "type": "float", "value": 2 },
-      { "type": "string", "query": "actuation.sequence", "optional": true, "args": {
-       "who": { "type": "entity", "from": "result" }, "name": { "type": "string", "value": "pt_dropship_rider_L_A_idle" } } },
-      { "type": "string", "query": "actuation.sequence", "optional": true, "args": {
-       "who": { "type": "entity", "from": "result" }, "name": { "type": "string", "value": "pt_dropship_rider_L_C_idle" } } },
-      { "type": "string", "query": "actuation.sequence", "optional": true, "args": {
-       "who": { "type": "entity", "from": "result" }, "name": { "type": "string", "value": "pt_dropship_rider_L_B_idle" } } },
-      { "type": "string", "query": "actuation.sequence", "optional": true, "args": {
-       "who": { "type": "entity", "from": "result" }, "name": { "type": "string", "value": "pt_dropship_rider_R_A_idle" } } },
-      { "type": "string", "query": "actuation.sequence", "optional": true, "args": {
-       "who": { "type": "entity", "from": "result" }, "name": { "type": "string", "value": "pt_dropship_rider_R_C_idle" } } },
-      { "type": "string", "query": "actuation.sequence", "optional": true, "args": {
-       "who": { "type": "entity", "from": "result" }, "name": { "type": "string", "value": "pt_dropship_rider_R_B_idle" } } }
+      { "type": "float", "from": "height" }
      ]
     }
    }

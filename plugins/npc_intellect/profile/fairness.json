@@ -1,0 +1,14 @@
+{
+ "format": "npc-intellect-fairness-v1",
+ "about": "How forgiving the game is to a player whom NPCs shoot at. use names the row in force. The row named in untouched holds what the game sets itself at the start of every level: with it in use nothing is changed. The other rows are the 4 difficulty levels of Titanfall 2. This is apart from difficulty in npc-tactics.json, which says how clever a squad fights. most_damage: what NPCs together can take from a player on foot within window_s, 0 is without a limit; least_damage still gets through when that is used up. A melee execution is never softened. cone_focus_s: how long an NPC needs until his aim is as narrow as his weapon allows, cone_unfocused_scale: how much wider it is before that, 1 or more. pattern_focus_s: the same for the spread pattern, pattern_unseen_s and pattern_unseen_scale: for an NPC outside the player's view. reacquire_s: how long an enemy must be out of sight to count as found anew, reacquire_suppress_s: for an NPC who kept firing at his cover. Those 7 are for all NPCs of the level. From a script: NpcIntellect_SetSetting( \"fairness.json\", \"/use\", \"easy\" ).",
+ "use": "game",
+ "untouched": "game",
+ "task": "fairness.set",
+ "rows": [
+  {"id": "game", "most_damage": 0, "window_s": 0.25, "least_damage": 5, "cone_focus_s": 10, "cone_unfocused_scale": 2, "pattern_focus_s": 8, "pattern_unseen_s": 2.5, "pattern_unseen_scale": 0.2, "reacquire_s": 4, "reacquire_suppress_s": 3},
+  {"id": "easy", "most_damage": 40, "window_s": 0.25, "least_damage": 5, "cone_focus_s": 8, "cone_unfocused_scale": 3.5, "pattern_focus_s": 5, "pattern_unseen_s": 2.5, "pattern_unseen_scale": 0.2, "reacquire_s": 2.5, "reacquire_suppress_s": 2},
+  {"id": "normal", "most_damage": 60, "window_s": 0.25, "least_damage": 5, "cone_focus_s": 6, "cone_unfocused_scale": 3, "pattern_focus_s": 5, "pattern_unseen_s": 2.5, "pattern_unseen_scale": 0.2, "reacquire_s": 3, "reacquire_suppress_s": 2.5},
+  {"id": "hard", "most_damage": 70, "window_s": 0.25, "least_damage": 5, "cone_focus_s": 3, "cone_unfocused_scale": 2, "pattern_focus_s": 3, "pattern_unseen_s": 0.5, "pattern_unseen_scale": 0.8, "reacquire_s": 4, "reacquire_suppress_s": 3},
+  {"id": "master", "most_damage": 80, "window_s": 0.25, "least_damage": 5, "cone_focus_s": 0.2, "cone_unfocused_scale": 1, "pattern_focus_s": 0.2, "pattern_unseen_s": 0.1, "pattern_unseen_scale": 0.8, "reacquire_s": 5, "reacquire_suppress_s": 3.5}
+ ]
+}

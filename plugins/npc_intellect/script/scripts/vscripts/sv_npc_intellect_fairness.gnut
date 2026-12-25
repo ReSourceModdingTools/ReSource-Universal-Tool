@@ -1,0 +1,72 @@
+// ReSource Universal Tool: NPC Intellect. How forgiving the game is to a player whom NPCs shoot at, after the
+// difficulty levels of Titanfall 2: how fast NPCs aim well, and how much they can take from a player on foot at once.
+// The numbers come from fairness.json. Until the plugin calls this nothing is changed.
+global function NpcIntellect_SetFairness
+
+struct FairnessHit
+{
+    float time
+    float damage
+}
+
+struct
+{
+    bool watching
+    float mostDamage // 0: no limit
+    float window
+    float leastDamage
+    table< entity, array< FairnessHit > > hits // by player, those of the last window
+} file
+
+bool function NpcIntellect_SetFairness( float mostDamage, float window, float leastDamage, float coneFocus, float coneUnfocused, float patternFocus, float patternUnseen, float patternUnseenScale, float reacquire, float reacquireSuppress )
+{
+    NPCSetAimConeFocusParams( coneFocus, coneUnfocused )
+    NPCSetAimPatternFocusParams( patternFocus, patternUnseen, patternUnseenScale )
+    NPCSetReacquireParams( reacquire, reacquireSuppress )
+
+    file.mostDamage = mostDamage
+    file.window = window
+    file.leastDamage = leastDamage
+    file.hits = {}
+    if ( mostDamage > 0.0 && !file.watching )
+    {
+        file.watching = true
+        AddDamageCallback( "player", NpcIntellect_SoftenHit )
+    }
+    return true
+}
+
+void function NpcIntellect_SoftenHit( entity player, var damageInfo )
+{
+    if ( file.mostDamage <= 0.0 || player.IsTitan() || player.ContextAction_IsMeleeExecutionTarget() )
+        return
+    entity attacker = DamageInfo_GetAttacker( damageInfo )
+    if ( !IsValid( attacker ) || !attacker.IsNPC() )
+        return
+
+    if ( !( player in file.hits ) )
+        file.hits[ player ] <- []
+    array< FairnessHit > hits = file.hits[ player ]
+    float taken = 0.0
+    for ( int i = hits.len() - 1; i >= 0; i-- )
+    {
+        if ( Time() - hits[ i ].time > file.window )
+            hits.remove( i )
+        else
+            taken += hits[ i ].damage
+    }
+
+    float damage = DamageInfo_GetDamage( damageInfo )
+    float allowed = max( file.leastDamage, file.mostDamage - taken )
+    if ( damage > allowed )
+    {
+        DamageInfo_SetDamage( damageInfo, allowed )
+        NpcIntellect_Tell( "script.hit_softened", attacker, player, NpcIntellect_NumberFact( "damage", damage ) + NpcIntellect_NumberFact( "allowed", allowed ) + NpcIntellect_NumberFact( "taken", taken ) )
+        damage = allowed
+    }
+
+    FairnessHit hit
+    hit.time = Time()
+    hit.damage = damage
+    hits.append( hit )
+}

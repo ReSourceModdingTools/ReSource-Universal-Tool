@@ -93,6 +93,10 @@
       "to": "platform/npc_intellect/team.json"
     },
     {
+      "from": "plugins/npc_intellect/profile/fairness.json",
+      "to": "platform/npc_intellect/fairness.json"
+    },
+    {
       "from": "plugins/npc_intellect/profile/remains.json",
       "to": "platform/npc_intellect/remains.json"
     },
@@ -187,6 +191,10 @@
     {
       "from": "plugins/npc_intellect/script/scripts/vscripts/sv_npc_intellect_ropes.gnut",
       "to": "mods/ResourceNpcIntellect/scripts/vscripts/sv_npc_intellect_ropes.gnut"
+    },
+    {
+      "from": "plugins/npc_intellect/script/scripts/vscripts/sv_npc_intellect_fairness.gnut",
+      "to": "mods/ResourceNpcIntellect/scripts/vscripts/sv_npc_intellect_fairness.gnut"
     },
     {
       "from": "plugins/npc_intellect/script/scripts/vscripts/sv_npc_intellect_shield.gnut",

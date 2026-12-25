@@ -46,6 +46,7 @@ global function DEV_TestTitanFear
 global function DEV_TestShieldDrone
 global function DEV_TestFollow
 global function DEV_TestDismiss
+global function DEV_TestFairness
 global function DEV_TestSecondWeapon
 global function DEV_TestWeapon
 global function DEV_TestWeapons
@@ -428,6 +429,7 @@ void function DEV_NpcHelp()
 	printt( "DEV_TestShieldDrone()            a drone keeps a wall in front of the comms soldier that stops your bullets" )
 	printt( "DEV_TestFollow()                 2 of 3 friendly riflemen come along with you, also while enemies fight you" )
 	printt( "DEV_TestDismiss()                those who follow you stop it, their squad has them again" )
+	printt( "DEV_TestFairness( level )        4 riflemen shoot at you with the player protection of Titanfall 2: \"easy\", \"normal\", \"hard\", \"master\", or \"game\" for none" )
 	printt( "DEV_TestWeapon( weapon )         a soldier shoots at you with 1 weapon" )
 	printt( "DEV_TestWeapons( role )          every weapon of a role, 1 after the other, \"\" is all roles" )
 	printt( "DEV_TestRole( role )             2 enemies of 1 role fight you: \"anti_titan\", \"demolitionist\" ..." )
@@ -2517,6 +2519,23 @@ void function DEV_TestDismiss()
 	printt( "NPC test:", followers.len(), "followers are dismissed" )
 	foreach ( entity soldier in followers )
 		NpcIntellect_StopFollowing( soldier )
+}
+
+// Console: script DEV_TestFairness( "easy" ). The setting goes back when the next test begins.
+void function DEV_TestFairness( string level = "easy" )
+{
+	thread TestFairness_Thread( level )
+}
+
+void function TestFairness_Thread( string level )
+{
+	int run = NpcTest_Begin( "fairness " + level, "stand in their fire: with easy they need longer to aim well and you live longer than with game or master. Each hit made smaller is printed", "script.hit_softened,squad.fire_gap" )
+	NpcTest_Change( "fairness.json", "/use", level )
+	array<entity> soldiers = NpcTest_Facing( "rifleman,rifleman,rifleman,rifleman", 1200.0, 0.0 )
+	if ( soldiers.len() == 0 )
+		return
+	NpcTest_Alarm( soldiers, NpcTest_Player() )
+	thread NpcTest_Watch( run, soldiers )
 }
 
 // Console: script DEV_TestWeapon( "mp_weapon_tf2_epg" )

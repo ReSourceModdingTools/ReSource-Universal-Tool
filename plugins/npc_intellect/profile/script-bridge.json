@@ -8,6 +8,7 @@
   "tasks.backup": "The script mod ResourceNpcIntellect, which comes with the plugin, has these 2 functions. They answer at once with the seconds until help lands, 0 when nobody comes. After who, team and place come the numbers of the drop: for machines first their AI settings, then how many come, the nearest and farthest landing from the place in units (keep the farthest below backup.arrive_radius of team.json, or they count as late), how many landing spots are tried, and the seconds the pod stays. Without the mod only a free squad can help.",
   "tasks.soldier": "The same script mod, file sv_npc_intellect_soldier.gnut. soldier.watch_hits makes every hit of a soldier an event of the kind named here (actuation.json script_jobs.hit_event must name the same). soldier.stand_down and soldier.synced_melee take the number on. soldier.ride: after who, the line and where he leaves it come the event that tells the end, the speed in units per second, the points of the line as it hangs, the attachment of his model that holds it, and the clips of his model for getting on, sliding and landing; a model without the slide clip does not ride. backup.dropship: after who, team and place come the numbers count and seconds of the event. backup.walk_in: the last value is how fast they come, in units per second. soldier.hold_death: the event that tells of the deadly hit (actuation.json script_jobs.death_event must name the same) and the seconds after which another one kills. soldier.hold_kill: the clip events that kill. soldier.hackable: the classes the game has a hack for.",
   "tasks.remains": "The same script mod, file sv_npc_intellect_remains.gnut. remains.keep_bodies: on, the event that tells of a body (remains.json body_event must name the same) and the clip events a body does not follow.",
+  "tasks.fairness": "The same script mod, file sv_npc_intellect_fairness.gnut. fairness.set gives it the row of fairness.json that is in force. Every hit it makes smaller is an event script.hit_softened with damage, allowed and taken.",
   "tasks.events": "The same script mod, file sv_npc_intellect_events.gnut: what its scripts tell the plugin. Its scripts name no function of the plugin, so the mod can stay on without it. events.next gives the next event as text, events.source and events.subject whom it is about. They are run in every server tick.",
   "tasks.security": "The same script mod, file sv_npc_intellect_security.gnut. security.rule gives it the rows of security.json that are about props, security.siren begins and ends the noise of an alarm, security.heard tells of a noise a sound sensor picked up, security.repaired that a soldier has mended a hacked prop, security.say what soldiers or the loudspeakers say about it.",
   "tasks.breach": "The same script mod, file sv_npc_intellect_breach.gnut. breach.closed asks whether a door still closes the doorway and breach.locked whether it is locked, breach.try rattles at it, breach.prepare puts a charge on it, breach.open opens or destroys it, breach.over takes back a charge nobody needs any more.",
@@ -621,6 +622,24 @@
     "signature": "bool functionref( entity )",
     "args": [
      { "type": "entity", "from": "source" }
+    ]
+   }
+  ],
+  "fairness.set": [
+   {
+    "function": "NpcIntellect_SetFairness",
+    "signature": "bool functionref( float, float, float, float, float, float, float, float, float, float )",
+    "args": [
+     { "type": "float", "from": "most_damage" },
+     { "type": "float", "from": "window_s" },
+     { "type": "float", "from": "least_damage" },
+     { "type": "float", "from": "cone_focus_s" },
+     { "type": "float", "from": "cone_unfocused_scale" },
+     { "type": "float", "from": "pattern_focus_s" },
+     { "type": "float", "from": "pattern_unseen_s" },
+     { "type": "float", "from": "pattern_unseen_scale" },
+     { "type": "float", "from": "reacquire_s" },
+     { "type": "float", "from": "reacquire_suppress_s" }
     ]
    }
   ],

@@ -54,7 +54,7 @@ entity function NpcIntellect_ShieldDrone( entity npc, string aiSettings, int hea
     // It fights nobody: without an enemy the game leaves it with the one it follows.
     drone.EnableNPCFlag( NPC_DISABLE_SENSING | NPC_IGNORE_ALL )
     if ( IsValid( drone.GetActiveWeapon( eActiveInventorySlot.mainHand ) ) )
-        drone.TakeActiveWeapon( WEAPON_INVENTORY_SLOT_ANY )
+        drone.TakeActiveWeapon( eActiveInventorySlot.mainHand )
 
     file.launches[ drone ] <- launch
     thread ShieldDroneLeftOverThread( drone )

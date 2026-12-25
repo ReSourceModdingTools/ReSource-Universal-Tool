@@ -98,8 +98,6 @@ using FindSettingsFn = int (*)(const char*);
 using MoveAndShootFn = bool (*)(void*, bool);
 using TryStartMoveFn = bool (*)(void*, bool);
 constexpr int kOverlayHolds = 2; // the overlay's state while it neither aims nor fires
-using MoveFacingFn = void (*)(void*, const void*);
-using SetAnglesFn = void (*)(void*, const Vec3*);
 using SetActivityFn = void (*)(void*, int);
 
 class ActuationModule final : public Module, public EngineHands
@@ -340,7 +338,6 @@ class ActuationModule final : public Module, public EngineHands
     static bool on_try_start_move(void* npc, bool turns_only);
     static int on_stance_activity(void* npc, int activity);
     bool starts_plain(const void* npc) const;
-    static void on_move_facing(void* motor, const void* goal);
     static void on_rewind(void* all, void* entity, void* older, void* newer, void* kept, float share);
     static void on_restore(void* all, void* entity, void* track, void* kept, void* changed);
     void read_fighting(const FightingLegSettings& rule);
@@ -461,12 +458,7 @@ class ActuationModule final : public Module, public EngineHands
     bool told_fighting_ = false;
 
     // The body turns with the clip it moves in.
-    MoveFacingFn move_facing_ = nullptr;
-    SetAnglesFn set_angles_ = nullptr;
-    const Field* motor_outer_ = nullptr;
-    const Field* motor_yaw_ = nullptr;
     const Field* local_angles_ = nullptr;
-    const Field* think_interval_ = nullptr;
 
     // What the models say of their clips, and the clips on top of others.
     ClipLayout layout_;
@@ -815,19 +807,7 @@ bool ActuationModule::load(Host& host)
     if (!try_start_move_)
         plugin::warn("actuation: a soldier who sets off with his side to the enemy gets no start clip, this game "
                      "build lacks the calls");
-    take(host, "set_local_angles", set_angles_);
-    const auto sized = [&host](const char* name, std::uint32_t size) {
-        const Field* const field = host.build().field(name);
-        return field && field->size == size ? field : nullptr;
-    };
-    motor_outer_ = sized("motor.outer", sizeof(void*));
-    motor_yaw_ = sized("motor.ideal_yaw", sizeof(float));
-    local_angles_ = sized("npc.local_angles", sizeof(Vec3));
-    think_interval_ = sized("npc.think_interval", sizeof(float));
-    if (set_angles_ && motor_outer_ && motor_yaw_ && local_angles_ && think_interval_)
-        hook(host, "move_facing", &on_move_facing, move_facing_);
-    if (!move_facing_)
-        plugin::warn("actuation: soldiers slide while they turn on the move, this game build lacks the calls");
+    local_angles_ = start_field("npc.local_angles", sizeof(Vec3));
 
     read_layout(host);
 
@@ -1055,9 +1035,8 @@ void ActuationModule::configure(Host& host)
                                         settings.grenade_schedule, settings.melee_schedule, settings.turn_schedule})
             if (!knows_schedule(name))
                 plugin::warn("%s: the game has no schedule %s", kSettingsFile, name.c_str());
-        for (const std::string& name : {settings.salute_condition, settings.leg_condition})
-            if (!knows_condition(name))
-                plugin::warn("%s: the game has no condition %s", kSettingsFile, name.c_str());
+        if (!knows_condition(settings.salute_condition))
+            plugin::warn("%s: the game has no condition %s", kSettingsFile, settings.salute_condition.c_str());
     }
     ClipSettings clips;
     if (file(host, kClipFile, clips_known_, clips, read_clip_settings))
@@ -2790,27 +2769,6 @@ void ActuationModule::on_restore(void* all, void* entity, void* track, void* kep
     me.restore_(all, entity, track, kept, changed);
     if (untouched && read<int>(entity, me.sequence_now_->at) == before.sequence)
         write(entity, me.restarts_->at, before.restarts);
-}
-
-void ActuationModule::on_move_facing(void* motor, const void* goal)
-{
-    ActuationModule& me = *self;
-    me.move_facing_(motor, goal);
-    void* const npc = read<void*>(motor, me.motor_outer_->at);
-    if (!npc)
-        return;
-    {
-        const auto lock = me.host_->guard();
-        Vec3 angles = read<Vec3>(npc, me.local_angles_->at);
-        const double turn = me.core_->move_turn(me.handle_of(npc), angles.y, read<float>(motor, me.motor_yaw_->at),
-                                                read<float>(npc, me.think_interval_->at));
-        if (turn == 0)
-            return;
-        angles.y = static_cast<float>(std::remainder(angles.y + turn, 360.0));
-        me.set_angles_(npc, &angles);
-    }
-    // A clip with a pose for the direction of the feet had it set for the body as it was before.
-    me.move_facing_(motor, goal);
 }
 
 // ---- the game's scripts

@@ -212,6 +212,9 @@ class DebuggerCore
         SeenClip clip;
         std::string by;          // who started the clip
         double since = 0;
+        std::string clip_before; // the last one that was on him for longer than 1 tick's work
+        double ran_before = 0, fade_before = 0;
+        bool cut_before = false;
         bool judged_unseen = false, judged_frozen = false;
         double seen_at = -1;     // when the player's side first showed it
         std::map<std::string, std::vector<double>, std::less<>> starts;   // clip to when
@@ -223,7 +226,7 @@ class DebuggerCore
         bool slides = false;
         std::string shown_clip;
         std::string blend_from, blend_to; // the change on the player's side that fades now
-        double blend_since = -1;
+        double blend_since = -1, blend_fade = -1; // the fade is the one the game gave the old clip
         int snap_wait = 0;       // looks left in which a blend may still show
         std::string snap_from;
         bool apart = false;
@@ -246,7 +249,7 @@ class DebuggerCore
     struct Way
     {
         std::int64_t times = 0, cut = 0, blended = 0, snapped = 0;
-        double ran = 0, ran_least = 0, blend = 0, blend_most = 0, late = 0;
+        double ran = 0, ran_least = 0, blend = 0, blend_most = 0, fade_least = 0, late = 0;
         std::int64_t seen = 0;
         double fade_out = 0, fade_in = 0;
         std::string by, way;

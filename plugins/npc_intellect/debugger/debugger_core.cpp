@@ -487,12 +487,26 @@ void DebuggerCore::clip(double now, Handle npc, const SeenClip& look, std::strin
         line.set("before", was).set("before_by", row.by).set("before_ran", ran).set("before_of", row.clip.seconds);
         line.set("before_cycle", row.look.cycle).set("before_rate", row.look.rate);
         line.set("before_fade_out", row.clip.fade_out).set("before_exit_node", row.clip.exit_node);
-        Way& way = ways_[{was, is}];
-        way.ran_least = way.times == 0 ? ran : std::min(way.ran_least, ran);
+        // A clip that gave way in the tick it began was never on him. The change is one from the clip before it.
+        const bool passing = ran <= 0 && !row.clip_before.empty();
+        if (passing)
+            if (const auto at = ways_.find({row.clip_before, was}); at != ways_.end() && --at->second.times <= 0)
+                ways_.erase(at);
+        const std::string from = passing ? row.clip_before : was;
+        if (!passing)
+        {
+            row.clip_before = was;
+            row.ran_before = ran;
+            row.cut_before = !row.clip.loop && row.clip.seconds > 0 && ran < row.clip.seconds * settings_.cut_share;
+            row.fade_before = row.clip.fade_out;
+        }
+        line.set("from", from);
+        Way& way = ways_[{from, is}];
+        way.ran_least = way.times == 0 ? row.ran_before : std::min(way.ran_least, row.ran_before);
         ++way.times;
-        way.ran += ran;
-        way.cut += !row.clip.loop && row.clip.seconds > 0 && ran < row.clip.seconds * settings_.cut_share ? 1 : 0;
-        way.fade_out = row.clip.fade_out;
+        way.ran += row.ran_before;
+        way.cut += row.cut_before ? 1 : 0;
+        way.fade_out = row.fade_before;
         way.fade_in = look.fade_in;
         way.way = look.way;
         const std::string pair = row.by + " > " + starter;
@@ -570,6 +584,7 @@ void DebuggerCore::shown(double now, Handle npc, std::string_view clip)
     write(line);
     row.blend_from = row.shown_clip;
     row.blend_to = std::string(clip);
+    row.blend_fade = -1;
     row.blend_since = row.shown_clip.empty() ? -1 : now;
     if (row.known && row.clip.name == clip && !row.blend_from.empty())
         if (const auto way = ways_.find({row.blend_from, row.blend_to}); way != ways_.end())
@@ -680,12 +695,16 @@ void DebuggerCore::sample(double now, Handle npc, const NpcLook& look)
         const bool fades = fading != look.shown_blends.end();
         const bool faded = std::any_of(old.shown_blends.begin(), old.shown_blends.end(),
                                        [&](const LayerLook& layer) { return layer.clip == row.blend_from; });
+        if (fades && row.blend_fade < 0)
+            row.blend_fade = fading->fades;
         if (!fades && faded)
         {
             const double took = now - row.blend_since;
             Row line(now, "blend");
-            write(line.who(who(npc)).set("from", row.blend_from).set("to", row.blend_to).set("took_s", took));
+            write(line.who(who(npc)).set("from", row.blend_from).set("to", row.blend_to).set("took_s", took).set(
+                "fade_s", row.blend_fade));
             Way& way = ways_[{row.blend_from, row.blend_to}];
+            way.fade_least = way.blended == 0 ? row.blend_fade : std::min(way.fade_least, row.blend_fade);
             ++way.blended;
             way.blend += took;
             way.blend_most = std::max(way.blend_most, took);
@@ -697,7 +716,9 @@ void DebuggerCore::sample(double now, Handle npc, const NpcLook& look)
     // A change of clip on the player's side that never had a clip fading out is a snap.
     if (row.snap_wait > 0)
     {
-        if (!look.shown_blends.empty())
+        // Only the clip he comes from counts. Another one may still fade out from a change before this.
+        if (std::any_of(look.shown_blends.begin(), look.shown_blends.end(),
+                        [&](const LayerLook& layer) { return layer.clip == row.snap_from; }))
             row.snap_wait = 0;
         else if (--row.snap_wait == 0)
         {
@@ -854,7 +875,7 @@ void DebuggerCore::level(double now)
 std::vector<std::string> DebuggerCore::transitions() const
 {
     std::vector<std::string> out{"from;to;times;cut short;mean seconds the first ran;shortest;blended;snapped;"
-                                 "mean blend seconds;longest blend;mean delay to the player;fade out of the first;"
+                                 "mean blend seconds;longest blend;shortest fade the game used;mean delay to the player;fade out of the first;"
                                  "fade in of the second;clip the model has in between;who started them"};
     const auto mean = [](double sum, std::int64_t times) {
         return number_text(times > 0 ? sum / static_cast<double>(times) : 0);
@@ -863,7 +884,7 @@ std::vector<std::string> DebuggerCore::transitions() const
         out.push_back(pair.first + ";" + pair.second + ";" + std::to_string(way.times) + ";" + std::to_string(way.cut) +
                       ";" + mean(way.ran, way.times) + ";" + number_text(way.ran_least) + ";" +
                       std::to_string(way.blended) + ";" + std::to_string(way.snapped) + ";" +
-                      mean(way.blend, way.blended) + ";" + number_text(way.blend_most) + ";" +
+                      mean(way.blend, way.blended) + ";" + number_text(way.blend_most) + ";" + number_text(way.fade_least) + ";" +
                       mean(way.late, way.seen) + ";" + number_text(way.fade_out) + ";" + number_text(way.fade_in) + ";" +
                       way.way + ";" + way.by);
     return out;

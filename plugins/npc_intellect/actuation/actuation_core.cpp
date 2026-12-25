@@ -499,17 +499,6 @@ void ActuationCore::start_tried(Handle npc, bool started, bool plain)
         tell("actuation.move_start", npc, !started ? "none" : plain ? "turning" : "clip", kNoHandle, &row->leg.point);
 }
 
-// The game picks the clip for the direction his body will have and moves him at once, but it turns the body at 1 speed
-// for his kind of NPC. Until the body is there his feet walk one way and he goes another. The further off he is, the
-// faster he turns here, so both agree after about the time a clip takes to blend in.
-double ActuationCore::move_turn(Handle npc, double yaw, double wanted, double seconds) const
-{
-    if (settings_.move_turn_s <= 0 || seconds <= 0 || !find(npc))
-        return 0;
-    // The same turn over the same time, however many ticks it takes.
-    return std::remainder(wanted - yaw, 360.0) * (1 - std::exp(-seconds / settings_.move_turn_s));
-}
-
 // ---- what the model and the game's scripts can do
 
 bool ActuationCore::give_weapon(Handle npc, std::string_view weapon, std::string& error)
@@ -899,7 +888,9 @@ void ActuationCore::step_pose(Handle npc, SoldierHands& row, const BodyFacts& fa
         tell("actuation.guard_post", npc, "ended");
     }
     ClipWish wish;
-    if (row.lowering.phase() == WeaponLowering::Phase::low)
+    // Only an order shows the weapon low. For a friend in the line of fire he holds his fire and the game goes on
+    // choosing his clips: that lasts a moment, and 2 more changes of pose in it are what looks sudden.
+    if (row.told_low && row.lowering.phase() == WeaponLowering::Phase::low)
         wish.use = "lowered";
     else if (row.guard && !facts.moving)
         wish.use = "guard_post";
@@ -1278,9 +1269,8 @@ bool ActuationCore::move_to(Handle npc, const LegRequest& leg)
     row->leg_state = LegState::none;
     row->leg_ordered = row->leg_moved = now_;
     row->leg_again = false;
-    // The game treats the same point given twice as no news. The condition makes him look at it either way.
-    if (hands_.knows_condition(settings_.leg_condition))
-        row->conditions.push_back(settings_.leg_condition);
+    // The game interrupts what he does by itself when the point is a new one. A 2nd interrupt from here came a decision
+    // later and cut the clip he had just begun.
     set_leg(npc, *row, LegState::waiting);
     return true;
 }

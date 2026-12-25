@@ -987,8 +987,8 @@ void soldier_tests()
               "the bullet that would hit a friend is stopped, in the same frame");
         scene.tick();
         check(scene.core.lane(kSoldier).blocked && scene.core.lane(kSoldier).lowered &&
-                  scene.core.lane(kSoldier).friend_in_lane == kMate && scene.hands.shown == "CQB_Idle_Casual",
-              "he holds his weapon low while the friend is there");
+                  scene.core.lane(kSoldier).friend_in_lane == kMate && scene.hands.shown.empty(),
+              "he holds his fire while the friend is there, his clip stays the game's choice");
         scene.hands.shot.shots_left = 0;
         scene.hands.mates.clear();
         scene.tick();
@@ -1112,7 +1112,8 @@ void leg_tests()
         Scene scene;
         check(scene.core.move_to(kSoldier, leg) && scene.core.leg(kSoldier) == LegState::waiting, "a leg is ordered");
         scene.tick();
-        check(scene.raised(scene.data.settings.leg_condition) == 1, "the game is told to look at it");
+        check(scene.hands.legs == 1 && scene.hands.raised.empty(),
+              "the game interrupts him for a new point by itself, nothing here does it again");
         scene.hands.bodies[kSoldier].moving = true;
         scene.tick();
         check(scene.core.leg(kSoldier) == LegState::moving, "he moves");
@@ -1323,33 +1324,6 @@ void fighting_leg_tests()
     }
 }
 
-// The body points where the clip needs it soon after he sets off, or he slides.
-void move_turn_tests()
-{
-    Scene scene;
-    const double settle = scene.data.settings.move_turn_s;
-    check(settle > 0, "the shipped settings turn a moving body with its clip");
-    // What is left of a turn after a time cut into so many ticks.
-    const auto left = [&](double off, double seconds, int ticks) {
-        double yaw = 0;
-        for (int tick = 0; tick < ticks; ++tick)
-            yaw += scene.core.move_turn(kSoldier, yaw, off, seconds / ticks);
-        return off - yaw;
-    };
-    check(std::abs(left(90, settle, 1) - left(90, settle, 7)) < 1e-6, "the tick rate does not change how he turns");
-    check(left(90, settle, 5) > 0 && left(90, settle, 5) < 45, "most of the turn is done in that time");
-    check(std::abs(left(-170, settle * 3, 9)) < 10, "a turn about is as good as over after 3 times as long");
-    check(scene.core.move_turn(kSoldier, 170, -170, 0.05) > 0 && scene.core.move_turn(kSoldier, -170, 170, 0.05) < 0,
-          "he turns the short way round");
-    check(scene.core.move_turn(kSoldier, 40, 400, 0.05) == 0, "a body that points right stays");
-    check(scene.core.move_turn(kSoldier, 0, 90, 0) == 0, "no time, no turn");
-    check(scene.core.move_turn(9999, 0, 90, 0.05) == 0, "somebody who is not managed is left to the game");
-    ActuationSettings off = scene.data.settings;
-    off.move_turn_s = 0;
-    scene.core.set_settings(off);
-    check(scene.core.move_turn(kSoldier, 0, 90, 0.05) == 0, "0 leaves the turn to the game");
-}
-
 // What the game's scripts do for a soldier: surrender, the two-man melee, a ride, and the hits they report.
 void script_job_tests()
 {
@@ -1455,6 +1429,9 @@ void script_job_tests()
         check(scene.core.may_react(kSoldier) &&
                   scene.core.play_sequence(kSoldier, flinch, nullptr, false, "flinch"),
               "but the next hit");
+        scene.hands.faded = 0;
+        scene.tick();
+        check(scene.hands.faded == 0, "only the clip of a hit hurries what fades, the one after it keeps the game's fade");
     }
     {
         Scene scene;
@@ -2779,7 +2756,6 @@ const npci_tests::Suite suite("actuation", [] {
     soldier_tests();
     leg_tests();
     fighting_leg_tests();
-    move_turn_tests();
     script_job_tests();
     property_tests();
     command_tests();

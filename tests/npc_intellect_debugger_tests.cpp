@@ -146,6 +146,27 @@ void run()
         core.sample(1.25, kSoldier, look("idle"));
         check(!has(core.findings(), "clip.snap"), "a change that fades is no snap");
         check(has(core.rows(), "\"k\":\"blend\"") && has(core.rows(), "\"took_s\":0.2"), "how long it faded is written");
+        check(has(core.rows(), "\"fade_s\":0.2"), "and the fade the game gave it");
+    }
+    {
+        DebuggerCore core = recorder();
+        core.clip(1, kSoldier, clip("run", 1, 1, true), "", "");
+        core.sample(1, kSoldier, look("run"));
+        core.clip(1.05, kSoldier, clip("idle", 2, 1, true), "", "");
+        NpcLook other = look("idle");
+        other.shown_blends = {{0, "walk", 1, 0.5, 1, 1.05, 0.2}};
+        core.sample(1.05, kSoldier, other);
+        core.sample(1.1, kSoldier, other);
+        check(has(core.findings(), "clip.snap: run to idle"), "the fade of an older change does not hide a snap");
+    }
+    {
+        DebuggerCore core = recorder();
+        core.clip(1, kSoldier, clip("run", 1, 1, true), "", "");
+        core.clip(2, kSoldier, clip("ref", 0, 1), "member", "");
+        core.clip(2, kSoldier, clip("signal", 3, 3), "member", "");
+        check(has(core.transitions(), "run;signal;1;0;1;1;") && !has(core.transitions(), ";ref;") &&
+                  !has(core.transitions(), "ref;signal"),
+              "a clip that gives way in the tick it began is no state of its own");
     }
     {
         // His clip walks 100 units a second. He goes along with it first, then 3 times as fast.

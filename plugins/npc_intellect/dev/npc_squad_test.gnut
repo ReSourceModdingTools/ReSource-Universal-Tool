@@ -73,6 +73,7 @@ global function DEV_TestOutOfAmmo
 global function DEV_TestSurrender
 global function DEV_TestMelee
 global function DEV_TestMove
+global function DEV_TestStates
 global function DEV_TestZipline
 global function DEV_NpcClips
 global function DEV_TestClip
@@ -465,6 +466,7 @@ void function DEV_NpcHelp()
 	printt( "DEV_TestOutOfAmmo()              no rounds left" )
 	printt( "DEV_TestSurrender()              a soldier gives up" )
 	printt( "DEV_TestMelee()                  melee against another NPC" )
+	printt( "DEV_TestStates()                 hostile soldiers stand, set out, turn and stop: no hard change of pose" )
 	printt( "DEV_TestMove()                   a soldier goes where you aim: ledges, climbs, jumps down" )
 	printt( "DEV_TestZipline()                takes a zipline to where you aim" )
 	printt( "DEV_NpcClips()                   lists the uses of the animation repertoire" )
@@ -2122,6 +2124,31 @@ void function TestMelee_Thread()
 		wait 2.0
 	}
 	printt( "NPC test: the melee is over" )
+}
+
+void function DEV_TestStates()
+{
+	thread TestStates_Thread()
+}
+
+void function TestStates_Thread()
+{
+	int run = NpcTest_Begin( "changes of state", "3 hostile soldiers fight you and are sent from side to side every 6 s: standing, setting out, turning, stopping and aiming must flow into each other, and a friend in the line of fire must not make them drop and raise the weapon", "actuation.leg,actuation.pose,actuation.lowered,actuation.condition" )
+	entity player = NpcTest_Player()
+	array<entity> soldiers = NpcTest_Facing( "rifleman,rifleman,rifleman", 700.0, 0.0 )
+	if ( soldiers.len() == 0 )
+		return
+	float side = 300.0
+	while ( !NpcTest_Over( run, soldiers ) && IsValid( player ) )
+	{
+		foreach ( int i, entity soldier in soldiers )
+		{
+			if ( IsAlive( soldier ) )
+				NpcTest_Try( "member.give_order", { npc = soldier, kind = "advance", goal = NpcTest_OnMesh( NpcTest_Place( player, 500.0 + 120.0 * i, side ) ) } )
+		}
+		side = -side
+		wait 6.0
+	}
 }
 
 void function DEV_TestMove()

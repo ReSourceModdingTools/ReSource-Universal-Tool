@@ -590,14 +590,13 @@ bool read_actuation_settings(std::string_view text_in, ActuationSettings& out, P
                               {"lie_wait_s", &read.lie_wait_s},
                               {"reaction_blend_s", &read.reaction_blend_s},
                               {"reaction_skip_s", &read.reaction_skip_s},
-                              {"move_turn_s", &read.move_turn_s},
                               {"turn_degrees", &read.turn_degrees, NumberRule::above_zero},
                               {"turn_retry_s", &read.turn_retry_s, NumberRule::above_zero},
                               {"look_importance", &read.look_importance, NumberRule::share},
                               {"look_ramp_s", &read.look_ramp_s},
                               {"part_every_s", &read.part_every_s},
                               {"ray_step", &read.ray_step, NumberRule::above_zero}},
-                             {"format", "about", "leg_fallback", "leg_fallback_combat", "leg_condition",
+                             {"format", "about", "leg_fallback", "leg_fallback_combat",
                               "salute_condition", "grenade_schedule", "melee_schedule", "long_bursts", "aim_model",
                               "patrol_turns", "salute", "captain", "turn_schedule", "fighting_leg", "script_jobs",
                               "disabled_clips", "hit_rules", "deadly_events", "body_bones", "priorities", "corner",
@@ -606,7 +605,6 @@ bool read_actuation_settings(std::string_view text_in, ActuationSettings& out, P
     good = read_priorities(document, read.priorities, problems) && good;
     good = wanted_text(document, "leg_fallback", read.leg_fallback, problems) && good;
     good = wanted_text(document, "leg_fallback_combat", read.leg_fallback_combat, problems) && good;
-    good = wanted_text(document, "leg_condition", read.leg_condition, problems) && good;
     good = wanted_text(document, "salute_condition", read.salute_condition, problems) && good;
     good = wanted_text(document, "grenade_schedule", read.grenade_schedule, problems) && good;
     good = wanted_text(document, "melee_schedule", read.melee_schedule, problems) && good;

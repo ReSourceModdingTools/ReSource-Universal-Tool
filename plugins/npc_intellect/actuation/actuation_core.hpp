@@ -473,8 +473,6 @@ class ActuationCore final : public Actuation, public ClipHands
     // The burst and rest times the game worked out, shaped by his rate of fire.
     FireRanges shape(Handle npc, const FireRanges& own, int clip_size);
     double precision_bias(Handle npc) const;
-    // How far his body turns on top of the game's own turn while he moves, `wanted` is where the clip needs it.
-    double move_turn(Handle npc, double yaw, double wanted, double seconds) const;
     // False: this bullet stays in the barrel.
     bool bullet(Handle npc, double now);
     // Where the bullet leaves the weapon. False: the game's own way.

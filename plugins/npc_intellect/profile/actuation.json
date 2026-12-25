@@ -8,9 +8,8 @@
  "lane_step_s": 0.05,
  "lane_active_s": 3.0,
  "clip_blend_s": 0.2,
- // A downed man. How he falls is shown by an act of medic.json. When none has begun after lie_wait_s, or between 2 acts, he goes over into "disabled_clips" within lie_blend_s.
- "lie_wait_s": 0.15,
- "lie_blend_s": 0.4,
+ // A downed man goes straight into the first of "disabled_clips" his model has and stays in it. Only an act of medic.json that begins with the hit, such as a mate who catches him, has this long to come first.
+ "lie_wait_s": 0.1,
  // The game drops a body whose clip stands at its end from its list after 2 ticks, and then the next clip starts with a hard cut. true: a soldier stays on the list, and every clip fades into the next one for the time both clips ask for.
  "ended_clips_fade": true,
  // After a scripted clip the game holds a soldier for idle until he thinks again, and he yawns or drinks for a moment in the middle of a fight. true: with an enemy he takes the idle for a fight at once.

@@ -139,7 +139,7 @@ class ActuationModule final : public Module, public EngineHands
     bool play_clip(Handle npc, const ModelClip& clip, const double* yaw) override;
     bool place_clip(Handle npc, const ModelClip& clip, const Vec3& at, double yaw) override;
     bool clip_begins(Handle npc, const std::string& name, Vec3& offset, double& turn) const override;
-    bool play_at(void* npc, int number, const Vec3& at, const Vec3& angles, double blend);
+    bool play_at(void* npc, int number, const Vec3& at, const Vec3& angles);
     bool stop_clip(Handle npc) override;
     bool clip_facts(Handle who, std::vector<ClipFacts>& out) const override;
     std::string current_clip(Handle who) const override;
@@ -1807,7 +1807,7 @@ bool ActuationModule::play_clip(Handle who, const ModelClip& clip, const double*
         Placement begins;
         clip_start_(npc, number, &middle, &ahead, &begins);
         reference_for(begins, read<Vec3>(npc, at_.origin), *yaw, at, angles);
-        return play_at(npc, number, at, angles, clip.blend_s);
+        return play_at(npc, number, at, angles);
     }
     // The game reports a script error when it is asked while he cannot be interrupted, so that is asked first.
     if (number < 0 || !anim_play_ || !interruptible_ || !interruptible_(npc))
@@ -1819,7 +1819,7 @@ bool ActuationModule::play_clip(Handle who, const ModelClip& clip, const double*
 bool ActuationModule::place_clip(Handle who, const ModelClip& clip, const Vec3& at, double yaw)
 {
     void* const npc = npc_of(who);
-    return npc && play_at(npc, number_of(npc, clip.name), at, {0, static_cast<float>(yaw), 0}, clip.blend_s);
+    return npc && play_at(npc, number_of(npc, clip.name), at, {0, static_cast<float>(yaw), 0});
 }
 
 bool ActuationModule::clip_begins(Handle who, const std::string& name, Vec3& offset, double& turn) const
@@ -1837,12 +1837,12 @@ bool ActuationModule::clip_begins(Handle who, const std::string& name, Vec3& off
     return true;
 }
 
-bool ActuationModule::play_at(void* npc, int number, const Vec3& at, const Vec3& angles, double blend)
+bool ActuationModule::play_at(void* npc, int number, const Vec3& at, const Vec3& angles)
 {
     if (number < 0 || !placed_play_ || !interruptible_ || !interruptible_(npc))
         return false;
     placed_play_(npc, names_of(npc)->names[static_cast<std::size_t>(number)].c_str(), &at, &angles,
-                 static_cast<float>(blend > 0 ? blend : core_->settings().clip_blend_s));
+                 static_cast<float>(core_->settings().clip_blend_s));
     return true;
 }
 

@@ -61,7 +61,7 @@ struct ClipRow
     std::vector<std::string> cut_before;
     bool hold_death = false; // the event that would kill him comes but does nothing
     bool dies = false;       // the end the clip has in store for him is meant
-    bool room = false;       // only a clip that carries him into nothing
+    double begin = 0;        // seconds into the clip. It is played where he is then, not around the place of the act
 };
 
 struct GoRow
@@ -114,7 +114,6 @@ struct MedicStageRow
     double low = 0, high = 0; // seconds, both 0: until the clips are over
     StageRoot root = StageRoot::act;
     StageDrag drag = StageDrag::none;
-    double blend = 0; // seconds from the pose before into its clips, 0: as any clip
     std::vector<MedicEffectRow> effects; // when the stage is over
     bool last = false;              // the act ends here though rows follow
 };
@@ -218,10 +217,10 @@ struct PartPlay
 {
     Handle who = kNoHandle;
     std::string clip;
-    double until = 0; // seconds into the clip
+    double until = 0; // seconds after its start
     bool hold_death = false;
     double repeats = 0; // seconds in all, when the clip begins again until then
-    double blend = 0;   // seconds from the pose before, 0: as any clip
+    double begin = 0;   // it starts so far into the clip, where he is
 };
 
 class MedicWorld
@@ -350,6 +349,7 @@ class MedicCore final : public Medic
 
     std::vector<Subject> look_for_subjects(double now);
     void keep_downable(double now);
+    void let_die(Handle who, Memory& memory);
     void seek(const Subject& subject, double now);
     bool fits(const std::vector<FactRange>& when, const Subject& subject, double now);
     bool subject_fact(const Subject& subject, std::string_view name, double now, double& out);
@@ -366,7 +366,6 @@ class MedicCore final : public Medic
     void stand_on(Running& run, const std::string& part, bool turns);
     void replay(Running& run, double now);
     void let_fall(Running& run, double now);
-    bool room_for(Handle who, const std::string& clip, const Vec3& travel);
     void tell_kept(const Subject& subject, Memory& memory, const std::string& act);
     bool step(Running& run, double now); // false: it is over
     bool arrived(const Running& run, const MedicStageRow& stage);

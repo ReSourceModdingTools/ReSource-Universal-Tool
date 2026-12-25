@@ -414,19 +414,23 @@ class MedicModule final : public Module, public MedicWorld
     bool play(const std::vector<PartPlay>& parts, const Vec3& at, double yaw, std::string& error) override
     {
         // The service holds the death off for all parts of a call or for none.
-        std::vector<ClipPart> living, held;
+        std::vector<ClipPart> living, held, inside;
         std::vector<const PartPlay*> dead;
         for (const PartPlay& part : parts)
             if (remains_ && remains_->is_body(part.who))
                 dead.push_back(&part);
             else
-                (part.hold_death ? held : living)
-                    .push_back({part.who, part.clip, part.until, false, part.repeats, true, kAction, part.blend});
-        bool good = (living.empty() && held.empty()) || playing_;
+                (part.begin > 0 ? inside : part.hold_death ? held : living)
+                    .push_back({part.who, part.clip, part.begin + part.until, false, part.repeats, true, kAction,
+                                part.begin});
+        bool good = (living.empty() && held.empty() && inside.empty()) || playing_;
         if (!good)
             error = "the service clips is missing";
         good = good && (living.empty() || playing_->play_parts(living, at, yaw, false, error));
         good = good && (held.empty() || playing_->play_parts(held, at, yaw, true, error));
+        // Around a place the game would also move him by all that the clip travels before that point.
+        for (const ClipPart& part : inside)
+            good = good && playing_->play_clip(part, nullptr, true, error);
         for (const PartPlay* const part : dead)
             if (good)
             {

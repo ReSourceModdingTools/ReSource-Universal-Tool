@@ -37,6 +37,7 @@ struct Played
     bool hold_death;
     double repeats;
     Vec3 at;
+    double begin;
 };
 
 struct FakeWorld final : MedicWorld
@@ -139,7 +140,7 @@ struct FakeWorld final : MedicWorld
     bool play(const std::vector<PartPlay>& parts, const Vec3& at, double yaw, std::string&) override
     {
         for (const PartPlay& part : parts)
-            played.push_back({part.who, part.clip, part.until, yaw, part.hold_death, part.repeats, at});
+            played.push_back({part.who, part.clip, part.until, yaw, part.hold_death, part.repeats, at, part.begin});
         return true;
     }
     bool begins(Handle, const std::string& clip, Vec3& offset, double& turn) override
@@ -268,28 +269,34 @@ void shipped_tests()
     check(read_medic_settings(text, settings, problems) && problems.empty(), "medic.json loads without a remark");
     check(!settings.acts.empty() && !settings.downable.empty() && !settings.deadly.empty(), "medic.json has its rows");
 
-    // Who goes down falls, however he stood and wherever the hit came from, and only then lies there.
-    double lying = 0;
-    int anybody = 0;
+    // As in Titanfall 2 nobody lives on after a clip of a death, and only who was helped gets up.
+    int stands = 0;
     for (const MedicActRow& act : settings.acts)
-        lying = std::max(lying, act.of == SubjectKind::downed && act.yields ? act.rank : lying);
-    std::set<std::string> falls;
-    for (const MedicActRow& act : settings.acts)
-        if (act.id.rfind("falls_", 0) == 0)
+    {
+        bool helped = std::any_of(act.when.begin(), act.when.end(), [](const auto& fact) {
+            return fact.fact == "mark.tended" && fact.low >= 1;
+        });
+        for (const MedicStageRow& stage : act.stages)
         {
-            const auto fallen = std::find_if(act.when.begin(), act.when.end(),
-                                             [](const auto& fact) { return fact.fact == "fallen"; });
-            check(act.of == SubjectKind::downed && !act.yields && act.rank > lying && fallen != act.when.end(),
-                  "medic.json: a fall comes before lying there, once");
-            anybody += act.when.size() == 2;
-            for (const ClipRow& row : act.stages.at(0).clips)
+            const auto does = [&](EffectKind kind) {
+                return std::any_of(stage.effects.begin(), stage.effects.end(),
+                                   [&](const MedicEffectRow& effect) { return effect.kind == kind; });
+            };
+            if (act.of == SubjectKind::downed)
+                for (const ClipRow& row : stage.clips)
+                    check(row.part != "subject" || !row.hold_death || does(EffectKind::let_die),
+                          "medic.json: who is shown dying dies");
+            if (does(EffectKind::get_up))
             {
-                falls.insert(row.clips.begin(), row.clips.end());
-                check(row.cut_before.empty() && row.hold_death && !row.dies,
-                      "medic.json: a fall is seen to its end, and he lives");
+                ++stands;
+                check(helped, "medic.json: nobody gets up unhealed");
             }
+            helped = helped || std::any_of(stage.effects.begin(), stage.effects.end(), [](const auto& effect) {
+                         return effect.kind == EffectKind::mark && effect.what == "tended";
+                     });
         }
-    check(anybody >= 1 && falls.size() >= 20, "medic.json: there is a fall for everybody, and many of them");
+    }
+    check(stands >= 1, "medic.json: who was helped gets up");
     check(!settings.drops.empty(), "medic.json names the event his weapon falls with");
 
     problems.clear();
@@ -336,63 +343,71 @@ void tend_tests()
     check(kneels() == 1 && stage.core.act_of(kPatient) == "pose", "a man who was tended is not tended again");
 }
 
-// Who goes down falls before he lies there, never twice the same way while there is another, and only where there is room.
+// An act that begins with the hit comes once, with another clip each time, and what it lets die dies with its last clip.
 void fall_tests()
 {
-    const std::string rows = R"("acts": [
- {"id": "back", "of": "downed", "when": {"fallen": [0, 0], "since_s": [0, 1], "hit_angle": [0, 90]}, "rank": 9,
-  "again_s": 0, "stages": [{"id": "fall", "clips": [
-    {"part": "subject", "room": true, "hold_death": true, "clips": ["back_a", "back_b", "back_c"]}]}]},
- {"id": "any", "of": "downed", "when": {"fallen": [0, 0], "since_s": [0, 1]}, "rank": 8, "again_s": 0,
-  "stages": [{"id": "fall", "clips": [{"part": "subject", "hold_death": true, "clips": ["spot"]}]}]},
- {"id": "pose", "of": "downed", "when": {}, "rank": 1, "again_s": 0, "yields": true,
-  "stages": [{"id": "lie", "seconds": [100, 100], "blend_s": 0.4, "clips": [
-    {"part": "subject", "clips": ["lie"]}]}]}])";
-    Stage stage(rows);
+    Stage stage(R"("acts": [
+ {"id": "wall", "of": "downed", "when": {"fallen": [0, 0], "since_s": [0, 1]}, "rank": 9, "again_s": 0,
+  "stages": [{"id": "slide", "clips": [
+    {"part": "subject", "hold_death": true, "clips": ["slide_a", "slide_b"]}], "effects": [{"do": "let_die"}]}]}])");
     FakeWorld& world = stage.world;
-    world.add_clip("lie", 2, true);
-    for (const char* const name : {"back_a", "back_b", "back_c", "spot"})
+    for (const char* const name : {"slide_a", "slide_b"})
     {
-        world.add_clip(name, 3, false, -1, {-60, 0, 0});
-        world.clips[name].events = {{"AE_WPN_DROP", "", 0.5}, {"AE_RAGDOLL", "", 1.2}};
+        world.add_clip(name, 3);
+        world.clips[name].events = {{"AE_WPN_DROP", "", 0.5}, {"kill", "", 1.2}};
         world.clips[name].gives_way = 2.8;
     }
     world.add(kPatient, 0, 2);
-    world.men[kPatient].facts["hit_angle"] = 20;
     std::set<std::string> seen;
-    const auto goes_down = [&] {
+    for (int i = 0; i < 2; ++i)
+    {
         stage.run(0.3);
         world.played.clear();
         world.drops.clear();
+        world.downable.clear();
         world.men[kPatient].look.downed = true;
         stage.run(0.2);
-        return world.played.empty() ? std::string() : world.played.front().clip;
-    };
-    for (int i = 0; i < 3; ++i)
-    {
-        seen.insert(goes_down());
         check(world.played.size() == 1 && world.played.front().until == 2.8 && world.played.front().hold_death &&
                   world.drops.empty(),
-              "fall: he falls to the end of the clip, up to where it fades into the next");
+              "fall: it is shown to where it fades into the next");
+        seen.insert(world.played.empty() ? std::string() : world.played.front().clip);
         stage.run(0.4);
         check(world.drops.size() == 1, "fall: his weapon falls with it, once");
         stage.run(2);
-        check(world.played.size() == 1, "fall: nothing takes its place before");
+        check(world.downable.empty(), "fall: he lives until it is over");
         stage.run(0.4);
-        check(world.last(kPatient)->clip == "lie" && world.played.size() == 2, "fall: then he lies there, and falls no more");
+        check(world.downable.count(kPatient) && !world.downable[kPatient] && world.played.size() == 1,
+              "fall: then he dies and nothing else is shown");
         world.men[kPatient].look.downed = false;
     }
-    check(seen == std::set<std::string>{"back_a", "back_b", "back_c"}, "fall: every way before one comes again");
-    world.way_clear = false;
-    check(goes_down() == "spot", "fall: without room he falls where he stands");
-    world.men[kPatient].look.downed = false;
-    world.way_clear = true;
-    world.men[kPatient].facts["hit_angle"] = 170;
-    check(goes_down() == "spot", "fall: the way the hit came from decides");
-    world.men[kPatient].look.downed = false;
+    check(seen.size() == 2, "fall: every way before one comes again");
     stage.run(0.3);
-    world.men[kPatient].look.lies = true;
-    check(goes_down() == "lie", "fall: who is on the ground already does not fall");
+    world.played.clear();
+    world.men[kPatient].look.lies = world.men[kPatient].look.downed = true;
+    stage.run(0.3);
+    check(world.played.empty(), "fall: who is on the ground already does not fall");
+}
+
+// A clip shown from inside: what came before in it neither counts nor happens.
+void begin_tests()
+{
+    const auto shows = [](double begin, double kill) {
+        Stage stage(R"("acts": [{"id": "up", "of": "downed", "when": {}, "rank": 1, "again_s": 60,
+ "stages": [{"id": "up", "clips": [{"part": "subject", "clips": ["react"], "begin_s": )" +
+                    std::to_string(begin) + R"(}], "effects": [{"do": "get_up", "health": 0.6}]}]}])");
+        stage.world.add_clip("react", 4.5, false, kill);
+        stage.world.clips["react"].events.push_back({"AE_WPN_DROP", "", 0.3});
+        stage.world.add(kPatient, 0, 2, true);
+        stage.run(2.2);
+        const bool early = !stage.world.up.empty();
+        stage.run(0.6);
+        const Played* const last = stage.world.last(kPatient);
+        return last && last->begin == begin && std::fabs(last->until - 2.5) < 0.001 && !early &&
+               stage.world.up.count(kPatient) && stage.world.drops.empty();
+    };
+    check(shows(2, 0.6), "begin: he is up when what is left of it is over");
+    check(!shows(2, 2.1), "begin: a deadly event after it still counts");
+    check(!shows(5, -1), "begin: past its end there is nothing to show");
 }
 
 // Nothing fits a man who is down: that is told, once.
@@ -692,6 +707,7 @@ const npci_tests::Suite suite("medic", [] {
     shipped_tests();
     tend_tests();
     fall_tests();
+    begin_tests();
     kept_tests();
     given_up_tests();
     broken_tests();

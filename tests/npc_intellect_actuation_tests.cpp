@@ -362,14 +362,17 @@ struct FakeHands final : EngineHands
         shown = clip ? clip->clip->name : std::string();
         return true;
     }
-    bool play_clip(Handle npc, const ModelClip& clip, const double*) override
+    bool turned = false; // the last clip was given a yaw
+    bool play_clip(Handle npc, const ModelClip& clip, const double* yaw) override
     {
+        turned = yaw != nullptr;
         played = clip.clip ? clip.clip->name : clip.name;
         clip_players.insert(npc);
         clip_plays = true;
         return true;
     }
     double skipped = 0, faded = 0;
+    bool skips = true;
     int fades_begun = 0;
     void begin_fade(Handle) override
     {
@@ -383,8 +386,8 @@ struct FakeHands final : EngineHands
     }
     double skip_ahead(Handle, double seconds) override
     {
-        skipped = seconds;
-        return seconds;
+        skipped = skips ? seconds : 0;
+        return skipped;
     }
     void hurry_fades(Handle, double seconds) override
     {
@@ -2490,16 +2493,38 @@ void wound_tests()
         scene.tick();
         check(scene.hands.played == "act" && scene.hands.clip_runs(kSoldier) && stops() == before &&
                   !scene.core.lies(kSoldier),
-              "whoever shows his fall has a moment to begin");
+              "an act that begins with the hit has a moment to come first");
         scene.run(scene.data.settings.lie_wait_s + 0.1);
         check(scene.hands.played == "loop" && scene.hands.clip_runs(kSoldier) && stops() == before &&
                   scene.core.lies(kSoldier),
               "a downed man lies there by himself, with no gap");
+        check(!scene.hands.turned, "played where he is, the plain way of the game");
+        const auto dropped = [&] {
+            return std::count(scene.hands.jobs_done.begin(), scene.hands.jobs_done.end(),
+                              scene.data.settings.jobs.drop_weapon + " on");
+        };
+        check(dropped() == 1, "his weapon lies beside him");
         check(scene.core.play_clip({kSoldier, "act", 0.5}, nullptr, false, error), "others may play a clip with him");
         scene.run(0.4);
         check(scene.hands.played == "act", "it is shown to its end");
         scene.run(0.3);
         check(scene.hands.played == "loop" && stops() == before, "then he lies there again");
+        ClipPart inside{kSoldier, "act", 0};
+        inside.begin_s = 0.6;
+        check(scene.core.play_clip(inside, nullptr, true, error) && scene.hands.skipped == 0.6,
+              "a clip can begin inside");
+        scene.run(0.3);
+        const bool shown = scene.hands.played == "act";
+        scene.run(0.3);
+        check(shown && scene.hands.played == "loop", "it is over so much sooner");
+        scene.hands.skips = false;
+        check(!scene.core.play_clip(inside, nullptr, true, error) && !error.empty(),
+              "it is not shown from its beginning instead");
+        scene.hands.skips = true;
+        scene.hands.stops[kSoldier] = before; // that one was stopped
+        scene.run(0.3);
+        check(scene.hands.played == "loop" && scene.hands.clip_runs(kSoldier) && dropped() == 1,
+              "he lies there after that too, and drops it only once");
         check(scene.core.play_sequence(kSoldier, "act", nullptr) && scene.core.clear_clip(kSoldier) &&
                   scene.hands.clip_runs(kSoldier),
               "a clip taken from him does not set him free");
@@ -2511,8 +2536,9 @@ void wound_tests()
         scene.core.cease_fire(kSoldier, true);
         scene.core.cease_fire(kSoldier, false);
         check(!scene.hands.may_shoot, "nobody lets him shoot");
-        check(scene.core.get_up(kSoldier, 0.5) && !scene.hands.clip_runs(kSoldier) && scene.hands.may_shoot,
+        check(scene.core.get_up(kSoldier, 0.5) && !scene.hands.clip_runs(kSoldier) && !scene.hands.may_shoot,
               "helped up he has his body back");
+        check(scene.core.take_up_weapon(kSoldier, error) && scene.hands.may_shoot, "and shoots with his weapon again");
     }
     {
         BodyScene scene;

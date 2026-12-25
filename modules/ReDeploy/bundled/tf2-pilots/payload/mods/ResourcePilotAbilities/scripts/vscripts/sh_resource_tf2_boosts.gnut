@@ -399,6 +399,8 @@ void function ResourceTF2Boost_PopAfterUse( entity player, entity weapon, int ge
 
 void function ResourceTF2Boost_AddMeter( entity player, float earnedFraction )
 {
+    if ( "ResourceTF2EarnMeter_IsActive" in getroottable() )
+        return
     if ( !IsValid( player ) || !player.IsPlayer() || earnedFraction <= 0.0 )
         return
     ResourceTF2BoostState state = ResourceTF2Boost_State( player )

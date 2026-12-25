@@ -208,6 +208,8 @@ def build(job):
 
     color_files(files, folder, job.work / 'colors')
     label = labels(job, files)
+    for path in folder.rglob('*.*nut'):  # our own scripts name texts of Titanfall 2 too
+        path.write_bytes(LABEL.sub(label, path.read_bytes().decode('utf-8')).encode('utf-8'))
     for place, (text, encoding) in made.items():
         text = MODEL.sub(lambda m: routes[m[0].casefold()], text)
         made[place] = LABEL.sub(label, WIDGET.sub(lambda m: 'ui/' + widgets[m[1]], text)), encoding

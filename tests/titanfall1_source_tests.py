@@ -234,6 +234,30 @@ class Counterparts(unittest.TestCase):
             self.assertEqual(port.call_args.kwargs['source'][0], 'one')
 
 
+class LoadedTypes(unittest.TestCase):
+    def test_every_type_loads_what_no_script_of_the_mod_loads(self):
+        import npc_mods
+        with tempfile.TemporaryDirectory() as base:
+            mod = Path(base)
+            (mod / 'mod.vdf').write_text('"Mod"\n{\n"id" "Some.Mod"\n}\n')
+            types = mod / 'overrides' / npc_mods.SETTINGS['folder']
+            types.mkdir(parents=True)
+            for name, model, gun in (('npc_a', 'mdl/ports/a.rmdl', 'mp_weapon_one'), ('npc_b', 'mdl/ports/b.rmdl', 'mp_weapon_two')):
+                (types / (name + '.txt')).write_text(f'#base "npc_soldier.txt"\n\n{name}\n{{\n    DefaultModelName "{model}"\n    DefaultModelName_IMC "{model}"\n    DefaultWeapon "{gun}"\n}}\n')
+            scripts = mod / npc_mods.SCRIPTS
+            scripts.mkdir(parents=True)
+            (scripts / 'own.gnut').write_text('PrecacheModel( $"mdl/ports/a.rmdl" )\nPrecacheWeapon( "mp_weapon_one" )\n')
+            (scripts / 'scripts.rson').write_text('When: "SERVER"\nScripts:\n[\n    own.gnut\n]\n')
+            self.assertEqual(npc_mods.precache_types(mod), (['mdl/ports/b.rmdl'], ['mp_weapon_two']))
+            made = (scripts / 'some_mod_precache.gnut').read_text()
+            self.assertIn('void function CodeCallback_Some_Mod_ModInit()', made)
+            self.assertIn('PrecacheModel( $"mdl/ports/b.rmdl" )', made)
+            rows = (scripts / 'scripts.rson').read_text()
+            self.assertIn('own.gnut', rows)
+            self.assertIn('some_mod_precache.gnut', rows)
+            self.assertEqual(npc_mods.precache_types(mod), ([], []))
+
+
 class FinishedRoutes(unittest.TestCase):
     """What a porter gave each source file, read from the finished pak."""
 

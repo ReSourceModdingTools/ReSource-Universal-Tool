@@ -215,13 +215,25 @@ bool function UtilityWheel_Use( entity player, string id )
 	return UtilityWheel_EquipOrdnance( player, id )
 }
 
+// A hybrid weapon stays in the hand after its throw (the detonator of the satchels): at rest it can be put away.
+bool function UtilityWheel_IsThrowing( entity player )
+{
+	if ( !player.IsUsingOffhandWeapon( eActiveInventorySlot.mainHand ) )
+		return false
+	entity held = player.GetActiveWeapon( eActiveInventorySlot.mainHand )
+	if ( !IsValid( held ) || !held.IsReadyToFire() )
+		return true
+	var mode = GetWeaponInfoFileKeyField_Global( held.GetWeaponClassName(), "fire_mode" )
+	return mode == null || expect int( mode ) != eWeaponFireMode.offhandHybrid
+}
+
 // All ordnance runs on 1 charge, so switching never gives a grenade back.
 bool function UtilityWheel_EquipOrdnance( entity player, string weaponClass )
 {
 	entity old = UtilityWheel_GetOrdnance( player )
 	if ( IsValid( old ) && old.GetWeaponClassName() == weaponClass )
 		return true
-	if ( !GetConVarBool( "resource_wheel_all_ordnance" ) || player.IsUsingOffhandWeapon( eActiveInventorySlot.mainHand ) )
+	if ( !GetConVarBool( "resource_wheel_all_ordnance" ) || UtilityWheel_IsThrowing( player ) )
 		return false
 
 	float charge = UtilityWheel_GetCharge( player )

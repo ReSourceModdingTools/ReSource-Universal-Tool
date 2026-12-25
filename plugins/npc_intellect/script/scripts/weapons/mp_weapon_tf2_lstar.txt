@@ -4,4 +4,8 @@ WeaponData
 {
 	"weaponBaseClass"	"mp_weapon_lstar"
 	"playermodel"	"mdl/ports/w_lstar_9ae1aadb/w_lstar.rmdl"
+	"npc_min_burst"	"5"
+	"npc_max_burst"	"8"
+	"npc_rest_time_between_bursts_min"	"3.0"
+	"npc_rest_time_between_bursts_max"	"4.0"
 }

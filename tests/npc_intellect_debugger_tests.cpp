@@ -93,6 +93,14 @@ void fire_tests()
           "the report counts rounds, bursts and the time between them");
     check(has(report, "2 s works") && has(report, "1 s rest between bursts") && has(report, "2.5 s shooting"),
           "and says for how long what held him");
+
+    core = recorder();
+    core.sample(1, kSoldier, seen);
+    for (const double at : {2.0, 2.05, 2.1})
+        told("actuation.shot", at, nullptr);
+    seen.last_attack = 2;
+    core.sample(3, kSoldier, seen);
+    check(has(core.report(), "3 rounds in 1 bursts"), "rounds that are told of are counted, not the attacks");
 }
 
 void run()

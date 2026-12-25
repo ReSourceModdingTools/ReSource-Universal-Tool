@@ -341,6 +341,11 @@ void fire_tests()
     facts.has_token = facts.burst_over = false;
     facts.close = true;
     check(!plan_fire(facts).want_token, "in arm's reach he asks nobody");
+    facts.close = false;
+    facts.has_token = facts.lane_blocked = true;
+    check(plan_fire(facts).drop_token && !plan_fire(facts).want_token,
+          "with a friend in his line of fire he gives his turn to somebody who can shoot");
+    facts.has_token = facts.lane_blocked = false;
 
     facts.close = facts.visible = false;
     facts.suppressing = facts.believed = true;
@@ -730,6 +735,26 @@ void repair_tests()
 
 void choice_tests()
 {
+    {
+        Scene scene;
+        scene.world.places = {cover_at(1, 0), cover_at(2, 200), cover_at(3, 300)};
+        scene.world.places[0].friend_in_lane = scene.world.places[1].friend_in_lane = true;
+        scene.run(1);
+        scene.facts.target = kOpponent;
+        scene.facts.sees_target = scene.facts.lane_blocked = true;
+        check(scene.step().finds_lane && scene.legs == 0, "for a friend who runs past he does not leave his cover");
+        scene.facts.lane_stays = true;
+        scene.step();
+        check(scene.legs == 1 && scene.planner.spot().id == 3 &&
+                  scene.planner.intention().goal_kind == "free line of fire",
+              "a friend who stays there sends him to cover he can shoot from");
+        Scene stuck;
+        stuck.world.places = {cover_at(1, 0)};
+        stuck.run(1);
+        stuck.facts.target = kOpponent;
+        stuck.facts.sees_target = stuck.facts.lane_blocked = stuck.facts.lane_stays = true;
+        check(!stuck.step().finds_lane && stuck.legs == 0, "without such cover the game moves him");
+    }
     {
         Scene scene;
         scene.world.places = {cover_at(1, 0), cover_at(2, 200)};

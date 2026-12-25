@@ -983,6 +983,7 @@ void register_actuation(Registry& registry, ActuationCore& core, Problems& probl
     on.event("rate", "his rate of fire changed, the reason is its name", {reason});
     on.event("hold", "a hold on his fire began or ended: pause, bullets, cease fire or weapons free", {reason});
     on.event("lane", "a friend entered or left his line of fire: blocked or clear", {reason});
+    on.event("leaves_lane", "a friend stands in his line of fire, so the game has him go where he can shoot");
     on.event("lowered", "his weapon goes up, low or raising", {reason});
     on.event("reacted", "he reacted to a new target and starts to aim",
              {Param{"seconds", Value::Kind::number, false, "from the first look to the reaction"}});

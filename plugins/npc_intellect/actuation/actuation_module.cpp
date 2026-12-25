@@ -49,7 +49,7 @@ using OnNpcFn = void (*)(void*);
 using NamedClipFn = void (*)(void*, const char*);
 using PlacedClipFn = void (*)(void*, const char*, const Vec3*, const Vec3*, float);
 using InterruptibleFn = bool (*)(void*);
-using FireEventFn = void (*)(void*, void*, void*);
+using FireShotFn = void (*)(void* weapon, void* from, void* way, void* info);
 // The three calls that make a projectile. A value on the stack takes a whole place of 8 bytes, whatever its type is.
 using Slot = std::uint64_t;
 using BoltFn = void* (*)(void*, void*, void*, float, Slot, Slot, Slot, Slot predicted, Slot, Slot, Slot);
@@ -120,11 +120,13 @@ class ActuationModule final : public Module, public EngineHands
     bool weapon(Handle npc, WeaponFacts& out) const override;
     bool start_leg(Handle npc, const LegRequest& leg) override;
     bool end_leg(Handle npc) override;
+    void leg_over(Handle npc) override;
     bool leg_facts(Handle npc, LegFacts& out) const override;
     bool reselect(Handle npc) override;
     bool knows_schedule(std::string_view name) const override;
     bool knows_condition(std::string_view name) const override;
     bool raise(Handle npc, std::string_view condition) override;
+    bool swap_condition(Handle npc, std::string_view from, std::string_view to) override;
     void keep_clip(Handle npc) override;
     bool think_at(Handle npc, double time) override;
     bool allow_shoot(Handle npc, bool on) override;
@@ -225,7 +227,7 @@ class ActuationModule final : public Module, public EngineHands
                       next_throw = 0, next_decision = 0, engage_min = 0, engage_max = 0;
         std::uint32_t nav_type = 0, path = 0, first_waypoint = 0, goal_type = 0, path_activity = 0;
         std::uint32_t way_position = 0, way_corner = 0, way_flags = 0, way_next = 0;
-        std::uint32_t leg_arrived = 0, leg_goal = 0;
+        std::uint32_t leg_arrived = 0, leg_goal = 0, leg_tolerance = 0;
         std::uint32_t clip = 0, clip_size = 0, fire_rate = 0, w_burst_min = 0, w_burst_max = 0, w_rest_min = 0,
                       w_rest_max = 0, range_max = 0, damage_near = 0, damage_far = 0, near_distance = 0,
                       far_distance = 0, w_engage_min = 0, w_engage_max = 0,
@@ -317,7 +319,7 @@ class ActuationModule final : public Module, public EngineHands
 
     // The detours. Each of them runs outside the core's callbacks and so holds the plugin's lock itself.
     static void on_regulator(void* npc);
-    static void on_fire(void* npc, void* target, void* weapon);
+    static void on_fire(void* weapon, void* from, void* way, void* info);
     // A client foresees only the shots of its own player. A weapon file without an attack function for NPCs makes the
     // game call the one for players, which claims a foreseen shot, and the game ends the match over that.
     static Slot foreseen(void* weapon, Slot claimed);
@@ -385,7 +387,13 @@ class ActuationModule final : public Module, public EngineHands
     GetBehaviorFn get_behavior_ = nullptr;
     OnBehaviorFn clear_point_ = nullptr;
     SetPointFn set_point_ = nullptr;
-    SetFloatFn set_goal_radius_ = nullptr, set_fight_radius_ = nullptr;
+    SetFloatFn set_goal_radius_ = nullptr, set_fight_radius_ = nullptr, set_tolerance_ = nullptr;
+    struct Tolerance
+    {
+        float before = 0; // what a script had set
+        float ours = 0;
+    };
+    std::map<Handle, Tolerance> tolerances_; // of those on a leg
     NextThinkFn next_think_ = nullptr;
     SequenceSecondsFn sequence_seconds_ = nullptr;
     SequenceNameFn sequence_name_ = nullptr;
@@ -434,7 +442,7 @@ class ActuationModule final : public Module, public EngineHands
     FindSettingsFn find_ai_settings_ = nullptr;
 
     OnNpcFn regulator_ = nullptr;
-    FireEventFn fire_ = nullptr;
+    FireShotFn fire_ = nullptr;
     BoltFn bolt_ = nullptr;
     MissileFn missile_ = nullptr;
     GrenadeFn grenade_ = nullptr;
@@ -590,6 +598,7 @@ bool ActuationModule::read_offsets(const Build& build)
              {"waypoint.next", 8, &o.way_next},
              {"assault.arrived", 1, &o.leg_arrived},
              {"assault.has_goal", 1, &o.leg_goal},
+             {"assault.arrival_tolerance", 4, &o.leg_tolerance},
              {"weapon.clip", 4, &o.clip},
              {"weapon.clip_size", 4, &o.clip_size},
              {"weapon.fire_rate", 4, &o.fire_rate},
@@ -708,6 +717,7 @@ bool ActuationModule::load(Host& host)
     take(host, "assault_point_native", set_point_);
     take(host, "clear_assault_point", clear_point_);
     take(host, "assault_goal_radius", set_goal_radius_);
+    take(host, "assault_arrival_tolerance", set_tolerance_);
     take(host, "assault_fight_radius", set_fight_radius_);
     take(host, "set_next_think", next_think_);
     take(host, "sequence_seconds", sequence_seconds_);
@@ -791,7 +801,7 @@ bool ActuationModule::load(Host& host)
     shield_ = whole_number("npc.shield");
 
     hook(host, "update_shot_regulator", &on_regulator, regulator_);
-    hook(host, "fire_weapon_from_event", &on_fire, fire_);
+    hook(host, "npc_fire_shot", &on_fire, fire_);
     hook(host, "fire_weapon_bolt", &on_bolt, bolt_);
     hook(host, "fire_weapon_missile", &on_missile, missile_);
     hook(host, "fire_weapon_grenade", &on_grenade, grenade_);
@@ -835,7 +845,7 @@ bool ActuationModule::load(Host& host)
 
     if (!core_)
         core_ = std::make_unique<ActuationCore>(*this, host.kernel());
-    core_->set_bullets_watched(fire_ != nullptr);
+    core_->set_bullets_watched(fire_ != nullptr && at_.weapon_owner != 0);
     std::int64_t combat = 0;
     if (host.build().value("state.combat", combat))
         core_->set_combat_state(static_cast<int>(combat));
@@ -1066,8 +1076,10 @@ void ActuationModule::configure(Host& host)
                                         settings.grenade_schedule, settings.melee_schedule, settings.turn_schedule})
             if (!knows_schedule(name))
                 plugin::warn("%s: the game has no schedule %s", kSettingsFile, name.c_str());
-        if (!knows_condition(settings.salute_condition))
-            plugin::warn("%s: the game has no condition %s", kSettingsFile, settings.salute_condition.c_str());
+        for (const std::string& name :
+             {settings.salute_condition, settings.can_shoot_condition, settings.friend_in_way_condition})
+            if (!knows_condition(name))
+                plugin::warn("%s: the game has no condition %s", kSettingsFile, name.c_str());
     }
     ClipSettings clips;
     if (file(host, kClipFile, clips_known_, clips, read_clip_settings))
@@ -1158,6 +1170,7 @@ void ActuationModule::removed(void* npc)
     const Handle who = handle_of(npc);
     hits_watched_.erase(who);
     core_->forget(who);
+    tolerances_.erase(who);
     behaviors_.erase(who);
     end_throw(who);
     out_.erase(who);
@@ -1603,6 +1616,16 @@ bool ActuationModule::start_leg(Handle who, const LegRequest& leg)
     set_point_(npc, &leg.point);
     if (leg.arrive_radius > 0 && set_goal_radius_)
         set_goal_radius_(npc, leg.arrive_radius);
+    // The game raises a goal radius to the least one of his kind, 256 for a Spectre, and takes him for arrived that far
+    // away. Titanfall 2's scripts set the tolerance as well, which is taken as it is, and put it back afterwards.
+    if (void* const assault = behavior(npc); assault && leg.arrive_radius > 0 && set_tolerance_)
+    {
+        const auto [at, first] = tolerances_.try_emplace(who);
+        if (first)
+            at->second.before = read<float>(assault, at_.leg_tolerance);
+        set_tolerance_(npc, leg.arrive_radius);
+        at->second.ours = read<float>(assault, at_.leg_tolerance);
+    }
     if (leg.fight_radius > 0 && set_fight_radius_)
         set_fight_radius_(npc, leg.fight_radius);
     LegFacts facts;
@@ -1621,6 +1644,16 @@ bool ActuationModule::end_leg(Handle who)
         return false;
     clear_point_(assault);
     return true;
+}
+
+void ActuationModule::leg_over(Handle who)
+{
+    const auto held = tolerances_.extract(who);
+    void* const npc = held.empty() ? nullptr : npc_of(who);
+    const void* const assault = npc ? behavior(npc) : nullptr;
+    // Whoever set another one since then keeps it.
+    if (assault && read<float>(assault, at_.leg_tolerance) == held.mapped().ours)
+        set_tolerance_(npc, held.mapped().before);
 }
 
 bool ActuationModule::reselect(Handle who)
@@ -1650,6 +1683,17 @@ bool ActuationModule::raise(Handle who, std::string_view condition)
         return false;
     const std::size_t place = at_.conditions + static_cast<std::size_t>(bit / 8);
     write(npc, place, static_cast<unsigned char>(read<unsigned char>(npc, place) | (1 << (bit % 8))));
+    return true;
+}
+
+bool ActuationModule::swap_condition(Handle who, std::string_view from, std::string_view to)
+{
+    void* const npc = npc_of(who);
+    const int bit = host_->build().condition(from);
+    if (!npc || bit < 0 || !has_condition(npc, bit) || !raise(who, to))
+        return false;
+    const std::size_t place = at_.conditions + static_cast<std::size_t>(bit / 8);
+    write(npc, place, static_cast<unsigned char>(read<unsigned char>(npc, place) & ~(1 << (bit % 8))));
     return true;
 }
 
@@ -2526,14 +2570,17 @@ void ActuationModule::on_regulator(void* npc)
     write(npc, at.rest_max, static_cast<float>(out.rest_max));
 }
 
-void ActuationModule::on_fire(void* npc, void* target, void* weapon)
+// Every shot of an NPC comes through here: the event of the attack clip, each round of a burst weapon and a script.
+void ActuationModule::on_fire(void* weapon, void* from, void* way, void* info)
 {
+    if (weapon && self->at_.weapon_owner != 0)
     {
         const auto lock = self->host_->guard();
-        if (!self->core_->bullet(self->handle_of(npc), self->host_->time()))
+        const Handle who = read<Handle>(weapon, self->at_.weapon_owner);
+        if (self->npc_of(who) && !self->core_->bullet(who, self->host_->time()))
             return;
     }
-    self->fire_(npc, target, weapon);
+    self->fire_(weapon, from, way, info);
 }
 
 Slot ActuationModule::foreseen(void* weapon, Slot claimed)

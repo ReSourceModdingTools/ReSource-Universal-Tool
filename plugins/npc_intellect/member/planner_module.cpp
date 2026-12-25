@@ -318,6 +318,7 @@ class Planner final : public Module, public PlannerWorld
         const MemberFaults before = book_->planner(who) ? book_->planner(who)->faults() : MemberFaults();
         const MemberAction action = book_->step(who, facts, *this);
         report(who, facts, before, action);
+        hands_->set_finds_lane(who, action.finds_lane);
         carry_out(who, row, action, host.time());
         use_body(who, row, action, host.time());
         const bool may_fire = !passive && shape_fire(who, row, body, action, host.time());
@@ -1043,7 +1044,9 @@ MemberFacts Planner::gather(Handle who, Row& row, const BodyFacts& body, const S
     out.leg_arrived = !row.leg_waits && !out.leg_failed && leg == LegState::arrived;
     row.ground_lost = false;
     out.has_threat = nearest_threat(row.origin, row.threats, &out.threat_at) >= 0;
-    out.lane_blocked = hands_->lane(who).blocked;
+    const LaneState lane = hands_->lane(who);
+    out.lane_blocked = lane.blocked;
+    out.lane_stays = lane.stays;
 
     WeaponFacts weapon;
     const int clip = hands_->weapon(who, weapon) ? weapon.clip : 0;
@@ -1499,6 +1502,7 @@ bool Planner::shape_fire(Handle who, Row& row, const BodyFacts& body, const Memb
     fire.close = row.in_arms_reach;
     fire.area = book_->game().suppress_radius;
     fire.burst_over = row.burst_over;
+    fire.lane_blocked = hands_->lane(who).blocked;
     double stress = std::max(planner->pressure(), action.stress);
     MemberView view;
     std::string rate = !action.rate.empty()   ? action.rate
@@ -1774,6 +1778,8 @@ void Planner::judge(Handle npc, const Row& row, SpotChoice& spot) const
                  (squads_ && squads_->conflict(resource_of(spot.id), npc) != kNoHandle);
     spot.in_danger = world_->danger_at(spot.position, row.team, static_cast<float>(spot.travel_s),
                                        static_cast<float>(book_->game().danger_notice_s)) > 0;
+    spot.friend_in_lane =
+        row.target_visible && hands_->friend_in_lane(npc, spot.has_fire_from ? spot.fire_from : spot.position);
 }
 
 void Planner::set_limit(const spatial::Route& route, SpotChoice& spot)

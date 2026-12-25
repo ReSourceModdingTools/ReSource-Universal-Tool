@@ -284,6 +284,8 @@ class DebuggerCore
         std::map<std::string, double> held; // reason to seconds
     };
     void fire(double now, Handle npc, const NpcLook& look, double passed);
+    void shot(Fire& of, double at) const;
+    bool shots_told_ = false; // each round is told of, else only the last attack of every look is known
 
     void write(Row& row);
     // Writes a finding and counts it under `about`, which holds no numbers so the same trouble falls together.

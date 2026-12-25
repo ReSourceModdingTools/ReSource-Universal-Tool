@@ -312,6 +312,11 @@ void DebuggerCore::event(const Event& event, std::string_view by)
         fires_[npc].weapon_gate = event.text("reason");
     else if (kind == "member.holds_fire")
         fires_[npc].own_gate = event.text("reason");
+    else if (kind == "actuation.shot")
+    {
+        shots_told_ = true;
+        shot(fires_[npc], event.time);
+    }
     if (kind == "refused")
         ++refused_[std::string(or_game(by)) + ": " + std::string(event.text("reason"))];
     if (traced)
@@ -948,6 +953,22 @@ void DebuggerCore::face(double now, Handle npc, const NpcLook& look, double pass
         judge(held.shown, look.shown_layers, "for the player");
 }
 
+void DebuggerCore::shot(Fire& of, double at) const
+{
+    ++of.shots;
+    const double gap = at - of.last_shot;
+    if (of.last_shot < 0 || gap > settings_.burst_gap_s)
+    {
+        ++of.bursts;
+        if (of.last_shot >= 0)
+        {
+            ++of.rests;
+            of.rested += gap;
+        }
+    }
+    of.last_shot = at;
+}
+
 void DebuggerCore::fire(double now, Handle npc, const NpcLook& look, double passed)
 {
     if (!look.alive || !look.fights || passed <= 0)
@@ -955,23 +976,10 @@ void DebuggerCore::fire(double now, Handle npc, const NpcLook& look, double pass
     Fire& of = fires_[npc];
     of.model = look.model;
     of.fights += passed;
-    if (of.last_shot < 0 && of.shots == 0 && look.last_attack < now - passed)
-        ; // from an earlier fight
-    else if (look.last_attack > of.last_shot)
-    {
-        ++of.shots;
-        const double gap = look.last_attack - of.last_shot;
-        if (of.last_shot < 0 || gap > settings_.burst_gap_s)
-        {
-            ++of.bursts;
-            if (of.last_shot >= 0)
-            {
-                ++of.rests;
-                of.rested += gap;
-            }
-        }
-        of.last_shot = look.last_attack;
-    }
+    // The game notes 1 attack for all rounds of a burst weapon.
+    const bool earlier = of.last_shot < 0 && of.shots == 0 && look.last_attack < now - passed;
+    if (!shots_told_ && !earlier && look.last_attack > of.last_shot)
+        shot(of, look.last_attack);
     const auto is = [&](std::string_view name) {
         return std::find(look.conditions.begin(), look.conditions.end(), name) != look.conditions.end();
     };

@@ -115,6 +115,10 @@ class Image:
 
     def table(self, names):
         """{field: default} of the table that holds the most of these names. Only plain numbers count as defaults."""
+        return {name: default for name, kind, default in self.rows(names) if kind in (1, 4) and default and NUMBER.fullmatch(default)}
+
+    def rows(self, names):
+        """[(field, kind, default)] of the table that holds the most of these names."""
         best, seen = [], set()
         for name in names:
             if name.lower() in seen:
@@ -136,7 +140,7 @@ class Image:
                     if sum(n.lower() in hits for n in names) > sum(n.lower() in {r[0] for r in best} for n in names):
                         best = rows
                         seen = hits
-        return {name: default for name, kind, default in best if kind in (1, 4) and default and NUMBER.fullmatch(default)}
+        return best
 
 
 def native_defaults(server, fields):

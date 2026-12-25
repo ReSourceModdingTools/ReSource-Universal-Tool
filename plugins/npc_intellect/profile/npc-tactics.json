@@ -2903,7 +2903,8 @@
   "down_factor": 0.5,
   "luck": 0.5
  },
- "targets": {"keep": 0.15, "extra": 0.34, "shooters": 0.67, "any": 0.5},
+ // least_shooters: the game itself has 3 attack slots for each squad and enemy.
+ "targets": {"least_shooters": 3, "keep": 0.15, "extra": 0.34, "shooters": 0.67, "any": 0.5},
  "features": {
   "closing_speed": 200,
   "closing_half_life_s": 1,

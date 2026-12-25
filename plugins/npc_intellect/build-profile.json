@@ -135,6 +135,7 @@
    "ropes/ropes_core.cpp",
   "remains/remains_module.cpp",
   "fairness/fairness_module.cpp",
+  "drops/drops_module.cpp",
   "ordnance/ordnance_module.cpp",
   "outfit/outfit_module.cpp",
   "medic/medic_module.cpp",

@@ -4,4 +4,8 @@ WeaponData
 {
 	"weaponBaseClass"	"mp_weapon_smr"
 	"playermodel"	"mdl/ports/w_arl_425989f8/w_arl.rmdl"
+	"npc_min_burst"	"7"
+	"npc_max_burst"	"11"
+	"npc_rest_time_between_bursts_min"	"0.4"
+	"npc_rest_time_between_bursts_max"	"0.6"
 }

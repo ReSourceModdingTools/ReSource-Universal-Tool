@@ -4,4 +4,8 @@ WeaponData
 {
 	"weaponBaseClass"	"mp_weapon_g2"
 	"playermodel"	"mdl/ports/w_g2a4_a6b1228a/w_g2a4.rmdl"
+	"npc_min_burst"	"1"
+	"npc_max_burst"	"1"
+	"npc_rest_time_between_bursts_min"	"0.3"
+	"npc_rest_time_between_bursts_max"	"0.5"
 }

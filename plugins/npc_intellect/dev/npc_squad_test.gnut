@@ -51,6 +51,7 @@ global function DEV_TestSecondWeapon
 global function DEV_TestWeapon
 global function DEV_TestWeapons
 global function DEV_TestWeaponDrops
+global function DEV_TestPortedDrops
 global function DEV_NextWeapon
 global function DEV_TestGrenades
 global function DEV_TestGrenade
@@ -66,6 +67,7 @@ global function DEV_TestBackup
 global function DEV_TestBackupCut
 global function DEV_TestDropPod
 global function DEV_TestSpectrePod
+global function DEV_TestFire
 global function DEV_TestDropship
 global function DEV_TestMorale
 global function DEV_TestDisorient
@@ -494,6 +496,7 @@ void function DEV_NpcHelp()
 	printt( "DEV_TestHack( start )            hack a radio with use, true starts it at once" )
 	printt( "DEV_TestBackup()                 a call for backup" )
 	printt( "DEV_TestDropPod()                backup by drop pod" )
+	printt( "DEV_TestFire( planner )          who shoots how often at you in plain view, false: with the game's own AI" )
 	printt( "DEV_TestSpectrePod()             backup by a drop pod with Spectres alone" )
 	printt( "DEV_TestDropship()               backup by dropship and ropes" )
 	printt( "DEV_TestBackupCut( how )         a call that is cut: \"disorient\", \"jam\" or \"kill\"" )
@@ -1992,6 +1995,60 @@ void function DEV_TestSpectrePod()
 	thread TestBackup_Thread( "", "drop_pod", "mechanized" )
 }
 
+// Console: script DEV_TestFire()   or with false, to compare with the AI of the game itself
+void function DEV_TestFire( bool planner = true )
+{
+	thread TestFire_Thread( planner )
+}
+
+void function TestFire_Thread( bool planner )
+{
+	int run = NpcTest_Begin( "fire", "stand still in the open: 3 Grunts and 2 Spectres shoot at you, you take no harm. With -npcdebug the report of the debugger says for each of them how often he shot and what held him", "" )
+	entity player = NpcTest_Player()
+	NpcTest_Change( "member.json", "/game/steers", planner )
+	array<entity> fighters = NpcTest_Facing( "rifleman,rifleman,smg", 700.0, 0.0 )
+	array<string> weapons = [ "mp_weapon_tf2_rspn101", "mp_weapon_rspn101" ]
+	string kind = ""
+	foreach ( string settings in [ "npc_spectre_tf2_port", "npc_spectre" ] )
+	{
+		if ( kind == "" && ModelIsPrecached( Dev_GetAISettingAssetByKeyField_Global( settings, "DefaultModelName" ) ) )
+			kind = settings
+	}
+	if ( kind == "" )
+		printt( "NPC test: this level has no Spectre loaded, so only Grunts are here" )
+	for ( int i = 0; kind != "" && i < 2; i++ )
+	{
+		entity spectre = CreateSpectre( file.testTeam, NpcTest_Place( player, 700.0, 200.0 + 80.0 * i ), <0, player.EyeAngles().y + 180.0, 0> )
+		SetSpawnOption_AISettings( spectre, kind )
+		DispatchSpawn( spectre )
+		file.testSpawned.append( spectre )
+		SetSquad( spectre, "npctest_spectres" )
+		foreach ( string weapon in weapons )
+		{
+			if ( spectre.GetMainWeapons().len() == 0 && WeaponIsPrecached( weapon ) )
+				spectre.GiveWeapon( weapon, WEAPON_INVENTORY_SLOT_ANY )
+		}
+		fighters.append( spectre )
+	}
+	wait 1.0
+	player.SetInvulnerable()
+	OnThreadEnd(
+		function() : ( player )
+		{
+			if ( IsValid( player ) )
+				player.ClearInvulnerable()
+		}
+	)
+	NpcTest_Alarm( fighters, player )
+	foreach ( entity one in fighters )
+	{
+		if ( IsAlive( one ) )
+			printt( "NPC test: fire", planner ? "planner" : "game", one.GetEntIndex(), one.GetClassName(), one.GetMainWeapons().len() > 0 ? one.GetMainWeapons()[0].GetWeaponClassName() : "no weapon" )
+	}
+	while ( !NpcTest_Over( run, fighters ) )
+		wait 1.0
+}
+
 // Console: script DEV_TestDropship()
 void function DEV_TestDropship()
 {
@@ -3027,6 +3084,96 @@ void function TestWeaponDrops_Thread()
 			printt( "NPC test: a gun does not lie there" )
 	}
 	thread NpcTest_Watch( run, soldiers )
+}
+
+// Console: script DEV_TestPortedDrops()
+void function DEV_TestPortedDrops()
+{
+	thread TestPortedDrops_Thread()
+}
+
+void function NpcTest_SayGun( string what, entity gun )
+{
+	if ( !IsValid( gun ) )
+		printt( "NPC test:", what, "is gone" )
+	else
+		printt( "NPC test:", what, gun.GetWeaponClassName(), IsValid( gun.GetWeaponOwner() ) ? "is carried" : "lies there", "team", gun.GetTeam(), "rounds", gun.GetWeaponPrimaryClipCount() )
+}
+
+// A living soldier loses every ported gun in turn, then the player takes the last one and leaves his own.
+void function TestPortedDrops_Thread()
+{
+	int run = NpcTest_Begin( "ported drops", "a soldier loses each ported gun, then you take the last one and yours lies there", "" )
+	entity player = NpcTest_Player()
+	array<entity> soldiers = NpcTest_Facing( "rifleman", 200.0, 0.0 )
+	if ( soldiers.len() == 0 )
+		return
+	entity soldier = soldiers[0]
+	entity last
+	foreach ( string weapon in NPC_TEST_PORTED )
+	{
+		if ( file.testRun != run || !IsAlive( soldier ) )
+			return
+		if ( !WeaponIsPrecached( weapon ) )
+		{
+			printt( "NPC test:", weapon, "is not loaded in this level" )
+			continue
+		}
+		if ( IsValid( soldier.GetActiveWeapon( eActiveInventorySlot.mainHand ) ) )
+			soldier.TakeActiveWeapon( eActiveInventorySlot.mainHand )
+		soldier.GiveWeapon( weapon, WEAPON_INVENTORY_SLOT_ANY )
+		soldier.SetActiveWeaponByName( eActiveInventorySlot.mainHand, weapon )
+		wait 0.3
+		if ( !IsAlive( soldier ) )
+			return
+		entity held = soldier.GetActiveWeapon( eActiveInventorySlot.mainHand )
+		if ( !IsValid( held ) )
+		{
+			printt( "NPC test:", weapon, "he does not hold it" )
+			continue
+		}
+		soldier.DropWeapon( held )
+		wait 0.3
+		NpcTest_SayGun( "dropped " + weapon + ":", held )
+		if ( IsValid( held ) )
+		{
+			if ( IsValid( last ) )
+				last.Destroy()
+			last = held
+		}
+	}
+	soldier.Destroy()
+	if ( !IsValid( last ) )
+		return
+
+	// both slots full, or the game puts the new one into the free slot and drops nothing
+	foreach ( int slot in [ WEAPON_INVENTORY_SLOT_PRIMARY_0, WEAPON_INVENTORY_SLOT_PRIMARY_1 ] )
+	{
+		if ( IsValid( player.GetNormalWeapon( slot ) ) )
+			player.TakeNormalWeaponByIndexNow( slot )
+		player.GiveWeapon( NPC_TEST_PORTED[ slot ], slot )
+	}
+	player.SetActiveWeaponBySlot( eActiveInventorySlot.mainHand, WEAPON_INVENTORY_SLOT_PRIMARY_0 )
+	array<entity> before = player.GetMainWeapons()
+	wait 2.0
+	if ( !IsValid( last ) )
+		return
+	vector place = last.GetOrigin() - AnglesToForward( <0, player.EyeAngles().y, 0> ) * 40.0
+	player.SetOrigin( NpcTest_OnMesh( place ) )
+	WaitFrame()
+	player.SnapEyeAngles( VectorToAngles( last.GetOrigin() - player.EyePosition() ) )
+	wait 1.0
+	ClientCommand( player, "+use" )
+	wait 0.1 // held longer it takes his own back
+	ClientCommand( player, "-use" )
+	wait 0.5
+	NpcTest_SayGun( "you took", last )
+	foreach ( entity gun in before )
+		NpcTest_SayGun( "yours", gun )
+	wait 4.5 // the first look is over
+	foreach ( entity gun in before )
+		NpcTest_SayGun( "yours later", gun )
+	printt( "NPC test: ported drops are through" )
 }
 
 // ---- stealth, security, doors, wounds, ropes

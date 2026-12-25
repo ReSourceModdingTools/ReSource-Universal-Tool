@@ -139,6 +139,7 @@ struct SpotChoice
     std::size_t limit_leg = 0; // it lies on this one
     bool taken = false;   // reserved or used by somebody else
     bool crosses_lane = false;
+    bool friend_in_lane = false; // he could not shoot at his target from there
     Handle lane_of = kNoHandle;
     bool in_danger = false; // a grenade or a harmful area reaches it
     // No cover, only a place to run to: where nothing hides him, he keeps moving.
@@ -180,6 +181,7 @@ struct MemberFacts
     bool leg_failed = false;
     bool leg_arrived = false;
     bool lane_blocked = false;
+    bool lane_stays = false; // blocked, and by nobody who only runs through
     int shots = 0; // fired since the last step
     int hits = 0;  // taken since the last step
     int near_misses = 0;
@@ -202,6 +204,7 @@ struct MemberFacts
     std::vector<std::string> dodge_calls; // kinds of threat the game's own senses report
     DodgeLimits dodge;
     bool can_cower = false; // his type may
+    bool can_flee = true;   // his type may. One that never does fights from where it stands
     double daze = 0;        // how disoriented he is, 0 to 1
     double daze_until = 0;
     bool flees = false;     // broken or without a weapon: he does not fight back
@@ -336,6 +339,13 @@ struct MemberAction
     std::string face;        // on the leg, see "leg_face" in member.json
     bool stop = false;       // give up the running leg
     bool hold_fire = false;  // this step
+    std::string_view hold_why; // the first reason for it, for the debugger
+    void hold(std::string_view why)
+    {
+        if (!hold_fire)
+            hold_why = why;
+        hold_fire = true;
+    }
     bool want_token = false; // for leaving cover
     bool drop_token = false;
     std::uint64_t reserve = 0; // spot to reserve, 0 for none
@@ -345,6 +355,7 @@ struct MemberAction
     bool order_success = false;
     std::string order_reason;
     std::string order_by; // who gave the order that is done
+    bool finds_lane = false; // looks for a place with a free line of fire himself, else the game does it
     bool prepare = false; // time to work out his ready plans, see MemberPlanner::prepare
     std::vector<MemberNews> news;
     std::string schedule; // of the game, chosen now. Empty: none
@@ -393,6 +404,7 @@ struct MemberTimers
     double reaction = 0; // the reflex in force starts
     double order = 0;    // he acts on his order from here on
     double rescore = 0;  // he looks for a better spot
+    double lane = 0;     // and for one with a free line of fire
     double ready = 0;    // he works out the next ready plan
     double arrived = 0;
     double leg = 0; // the running leg was started
@@ -427,6 +439,7 @@ struct FireFacts
     Vec3 centre;
     double area = 0; // radius 1 man covers
     bool burst_over = false;
+    bool lane_blocked = false; // a friend is in the way
     bool has_token = false; // for shooting
     bool has_trap = false;  // a trap of his own is worth a shot now
     Vec3 trap;
@@ -588,6 +601,7 @@ class MemberPlanner
         bool any_exposure = false; // already in the open, or the spot is lost
         bool avoid_current = false;
         bool nearest = false; // speed before quality
+        bool free_lane = false; // only spots he can shoot from
         bool to_limit = false; // a watched way will do when he can stop before it is in view
         const Vec3* nearer = nullptr;  // only spots that bring him closer to it
         const Vec3* side_of = nullptr; // only spots on another side of it
@@ -623,6 +637,9 @@ class MemberPlanner
                const PlannerSettings& settings, MemberAction& out);
     void follow(const MemberFacts& facts, PlannerWorld& world, const PlannerSettings& settings, MemberAction& out);
     void obey(const MemberFacts& facts, PlannerWorld& world, const PlannerSettings& settings, MemberAction& out);
+    // Out of the way of a friend who stands in his line of fire. False: he found no way to do it.
+    bool clear_lane(const MemberFacts& facts, PlannerWorld& world, const PlannerSettings& settings,
+                    MemberAction& out);
     void improve(const MemberFacts& facts, PlannerWorld& world, const PlannerSettings& settings, MemberAction& out);
     // Aimed at before he shows himself he waits, and looks for a place they do not aim at.
     void mind_aim(const MemberFacts& facts, const PlannerSettings& settings, MemberAction& out);
@@ -698,6 +715,12 @@ class MemberPlanner
     // yes: he is at the end of the line. no: he does not get there on it.
     Done take_ride(const RideStep& ride, const MemberFacts& facts, PlannerWorld& world,
                    const PlannerSettings& settings, MemberAction& out);
+    // In the game's own data he never runs from an enemy, and he has one before him: he attacks, in cover or not.
+    // Whoever is broken or has nothing to shoot with looks for cover as everybody does.
+    static bool stands_his_ground(const MemberFacts& facts)
+    {
+        return !facts.can_flee && facts.sees_target && !facts.flees && !facts.out_of_ammo;
+    }
     bool shot_at(const MemberFacts& facts, const PlannerSettings& settings) const
     {
         return last_incoming_ >= 0 && facts.now - last_incoming_ <= settings.burst_window_s;

@@ -5,4 +5,8 @@ WeaponData
 	"weaponBaseClass"	"mp_weapon_arc_launcher"
 	"playermodel"	"mdl/ports/w_arc_launcher_1a478008/w_arc_launcher.rmdl"
 	"OnWeaponNpcPrimaryAttack"	"OnWeaponNpcPrimaryAttack_npc_intellect_arc_launcher"
+	"npc_min_burst"	"1"
+	"npc_max_burst"	"1"
+	"npc_rest_time_between_bursts_min"	"3.5"
+	"npc_rest_time_between_bursts_max"	"4"
 }

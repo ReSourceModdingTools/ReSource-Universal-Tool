@@ -83,9 +83,10 @@ struct TargetSettings
     double keep = 0;       // advantage of the target he already has
     double extra = 0;      // what a further shooter on the same target is still worth
     double shooters = 1;   // share of the men that may shoot at 1 target
+    double least_shooters = 1; // as many may in any case: the attack slots the game itself gives a squad for 1 enemy
 };
-// How many men may be on 1 target at the same time, at least 1.
-std::size_t shooters_allowed(double share, std::size_t men);
+// How many men may be on 1 target at the same time: a share of them, but not fewer than least.
+std::size_t shooters_allowed(double share, std::size_t men, double least);
 // kUnassigned for a man no target has room for: he covers and keeps his fire.
 std::vector<std::size_t> assign_targets(const TargetSettings& set, const std::vector<TargetView>& targets,
                                         const std::vector<ShooterView>& men);

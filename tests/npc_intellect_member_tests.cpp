@@ -188,6 +188,7 @@ struct Scene
     bool stuck = false; // the game does not move him
     float pace = kSpeed; // how fast it does
     std::uint64_t seen_through = 0; // this place was weighed as cover and is none
+    bool all_seen_through = false;  // no place is
     Vec3 target;
     int legs = 0;
     std::vector<MemberNews> news;
@@ -198,7 +199,7 @@ struct Scene
         facts.now = now;
         facts.moving = walking && !stuck;
         facts.in_cover = std::any_of(world.places.begin(), world.places.end(), [&](const SpotChoice& spot) {
-            return !spot.open && spot.id != seen_through && spot.protection >= settings.least_protection &&
+            return !spot.open && !all_seen_through && spot.id != seen_through && spot.protection >= settings.least_protection &&
                    distance(spot.position, facts.position) <= settings.arrive_radius;
         });
         facts.shots = last.hold_fire ? 0 : 1;
@@ -265,7 +266,7 @@ struct Scene
     bool clean() const
     {
         const MemberFaults& held = planner.faults();
-        return held.open_dwell == 0 && held.open_fire == 0 && held.lane_fire == 0 && held.reserved_use == 0;
+        return held.open_dwell == 0 && held.lane_fire == 0 && held.reserved_use == 0;
     }
     bool heard(std::string_view kind) const
     {
@@ -341,6 +342,11 @@ void fire_tests()
     facts.has_token = facts.burst_over = false;
     facts.close = true;
     check(!plan_fire(facts).want_token, "in arm's reach he asks nobody");
+    facts.close = false;
+    facts.has_token = facts.lane_blocked = true;
+    check(plan_fire(facts).drop_token && !plan_fire(facts).want_token,
+          "with a friend in his line of fire he gives his turn to somebody who can shoot");
+    facts.has_token = facts.lane_blocked = false;
 
     facts.close = facts.visible = false;
     facts.suppressing = facts.believed = true;
@@ -443,6 +449,42 @@ void ready_tests()
     }
 }
 
+// Where Spectre 297 stood in the recording of a fight, and the places he was sent to one after the other. None of
+// them hid him: the player saw him at each.
+void stands_ground_tests()
+{
+    const auto legs_of = [](bool can_flee, bool sees, bool broken = false) {
+        Scene scene;
+        const Vec3 places[] = {{-9885.7f, -313.9f, 0}, {-9717.7f, -384.9f, 0}, {-9717.7f, -444.5f, 0},
+                               {-9717.7f, -414.7f, 0}, {-9717.7f, -474.3f, 0}};
+        std::uint64_t id = 0;
+        for (const Vec3& at : places)
+        {
+            SpotChoice spot = cover_at(++id, 0);
+            spot.position = at;
+            scene.world.places.push_back(spot);
+        }
+        scene.facts.position = {-9934.3f, -284.9f, 0};
+        scene.facts.has_threat = true;
+        scene.facts.target = kOpponent;
+        scene.facts.threat_at = {-9000, -300, 0};
+        scene.facts.can_flee = can_flee;
+        scene.facts.sees_target = sees;
+        scene.facts.flees = broken;
+        scene.all_seen_through = true;
+        int held = 0;
+        for (const double end = scene.now + 20; scene.now < end;)
+            held += scene.step().hold_fire ? 1 : 0;
+        if (!can_flee && sees && !broken)
+            check(held == 0 && scene.clean(), "he shoots all the while and breaks no rule");
+        return scene.legs;
+    };
+    check(legs_of(true, true) >= 3, "before: from one nearest cover to the next, as in the recording");
+    check(legs_of(false, true) == 0, "after: who never flees in the game's data attacks from where he stands");
+    check(legs_of(false, false) >= 1, "without an enemy in view he still looks for cover");
+    check(legs_of(false, true, true) >= 1, "and so he does when his morale is broken");
+}
+
 void rule_tests()
 {
     {
@@ -472,11 +514,7 @@ void rule_tests()
         Scene scene; // no place at all
         scene.run(scene.settings.open_dwell_s * 3);
         check(scene.planner.faults().open_dwell > 0, "standing in the open is counted");
-        check(scene.last.hold_fire && scene.planner.faults().open_fire == 0, "he does not fire from there");
-        scene.facts.shots = 1;
-        scene.facts.now = scene.now;
-        scene.planner.step(scene.facts, scene.world, scene.settings);
-        check(scene.planner.faults().open_fire == 1, "a shot from the open is counted");
+        check(!scene.last.hold_fire, "and he shoots back from there");
     }
     {
         Scene scene;
@@ -734,6 +772,26 @@ void repair_tests()
 
 void choice_tests()
 {
+    {
+        Scene scene;
+        scene.world.places = {cover_at(1, 0), cover_at(2, 200), cover_at(3, 300)};
+        scene.world.places[0].friend_in_lane = scene.world.places[1].friend_in_lane = true;
+        scene.run(1);
+        scene.facts.target = kOpponent;
+        scene.facts.sees_target = scene.facts.lane_blocked = true;
+        check(scene.step().finds_lane && scene.legs == 0, "for a friend who runs past he does not leave his cover");
+        scene.facts.lane_stays = true;
+        scene.step();
+        check(scene.legs == 1 && scene.planner.spot().id == 3 &&
+                  scene.planner.intention().goal_kind == "free line of fire",
+              "a friend who stays there sends him to cover he can shoot from");
+        Scene stuck;
+        stuck.world.places = {cover_at(1, 0)};
+        stuck.run(1);
+        stuck.facts.target = kOpponent;
+        stuck.facts.sees_target = stuck.facts.lane_blocked = stuck.facts.lane_stays = true;
+        check(!stuck.step().finds_lane && stuck.legs == 0, "without such cover the game moves him");
+    }
     {
         Scene scene;
         scene.world.places = {cover_at(1, 0), cover_at(2, 200)};
@@ -1310,12 +1368,12 @@ void script_tests()
               desk.get("member.failed").list.empty(),
           "the list of spots to leave alone is his to change");
     Value counts = Value::object();
-    counts.set("open_fire", Value::num(3));
+    counts.set("lane_fire", Value::num(3));
     Value below = Value::object();
-    below.set("open_fire", Value::num(-3));
-    check(desk.set("member.faults", counts) && desk.get("member.fault_total").number_or("open_fire", 0) == 3 &&
+    below.set("lane_fire", Value::num(-3));
+    check(desk.set("member.faults", counts) && desk.get("member.fault_total").number_or("lane_fire", 0) == 3 &&
               desk.refuses("member.faults", below) && desk.set("member.fault_total", Value()) &&
-              desk.get("member.faults").number_or("open_fire", 1) == 0,
+              desk.get("member.faults").number_or("lane_fire", 1) == 0,
           "the counters are read, set and set back");
     check(desk.refuses("member.pressure", Value::num(0), kOpponent) &&
               desk.get("member.pressure", kOpponent).kind == Value::Kind::none,
@@ -2245,6 +2303,7 @@ void body_book_tests()
 const npci_tests::Suite suite("member", [] {
     settings_tests();
     rule_tests();
+    stands_ground_tests();
     order_tests();
     repair_tests();
     choice_tests();

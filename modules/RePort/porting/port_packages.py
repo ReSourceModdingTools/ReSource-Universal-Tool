@@ -72,7 +72,7 @@ def _reads_only(exe):
 @contextmanager
 def _short_workspace():
     parent = Path(tempfile.gettempdir()).resolve()
-    root = Path(rut_scratch.own(tempfile.mkdtemp(prefix='rpt-', dir=parent))).resolve()
+    root = rut_scratch.own(rut_scratch.make('rpt-', parent)).resolve()
     if root.parent != parent or not root.name.startswith('rpt-'):
         raise RuntimeError('Could not establish an owned temporary workspace.')
     try:
@@ -779,7 +779,7 @@ def pack(
         if standard.is_dir():
             temp_roots.append(standard)
     temporary_parent = min(temp_roots, key=lambda p: len(str(p)))
-    temporary = Path(rut_scratch.own(tempfile.mkdtemp(prefix='rpt-', dir=temporary_parent))).resolve()
+    temporary = rut_scratch.own(rut_scratch.make('rpt-', temporary_parent)).resolve()
     if temporary.parent != temporary_parent or not temporary.name.startswith('rpt-'):
         raise RuntimeError('Could not establish an owned temporary packing directory.')
     published = []

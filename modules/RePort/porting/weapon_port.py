@@ -9,12 +9,11 @@ from pathlib import Path
 import re
 import shutil
 import sys
-import tempfile
 
 TOOL = Path(__file__).resolve().parents[3]
 sys.path.insert(0, str(Path(__file__).resolve().parents[3] / 'modules/ReInterface/rui'))
 sys.path.insert(0, str(TOOL / 'foundation/scripts'))
-from rut_scratch import own
+from rut_scratch import make, own
 from weapon_config import rewrite_weapon_config, scalar_settings, adapt_s3_weapon_config
 from script_lifetime_shots import patch_mod
 
@@ -181,7 +180,7 @@ def assemble_weapon(request_file, output, *, emit=None, cancel=None):
     )
     config = adapt_s3_weapon_config(_route_strings(config, routes))
     output.parent.mkdir(parents=True, exist_ok=True)
-    stage = Path(own(tempfile.mkdtemp(prefix=output.name + "-", dir=output.parent)))
+    stage = own(make(output.name + "-", output.parent))
     try:
         mod = stage / "mods" / mod_id
         script_dir = mod / "scripts/vscripts"

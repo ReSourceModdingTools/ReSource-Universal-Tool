@@ -10,7 +10,6 @@ import json
 import math
 from pathlib import Path
 import struct
-from tempfile import TemporaryDirectory
 
 from import_compatible_wld import (
     number,
@@ -23,6 +22,7 @@ from import_compatible_wld import (
 from import_float_rgdc import compile_float_vertex, float_wrapper, depth_wrapper, depth_state, PASSES
 from import_opaque_fix import PASS_LINK_FIELDS
 from material_creator import MATERIAL_STATE_FIELDS, save_project, publish_project
+from rut_scratch import TemporaryDirectory
 from shader_abi import inspect_shader_abi
 from shader_contract import contract_digest, shader_contract
 from windows_shader_compiler import compile_hlsl

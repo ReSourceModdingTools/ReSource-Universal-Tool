@@ -355,7 +355,7 @@ def relocate_scene_streams(package, profile):
     manifest = workflow.read(marker)
     changed, unresolved = {}, {}
     from modules.RePort.porting.shader_tool.rpak_view import model_depth_graph
-    from tempfile import TemporaryDirectory
+    from rut_scratch import TemporaryDirectory
 
     isolated = set()
     for entry in manifest['files']:

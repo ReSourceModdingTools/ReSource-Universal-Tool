@@ -9,7 +9,6 @@ import struct
 import subprocess
 import sys
 import time
-from tempfile import TemporaryDirectory
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[5] / "foundation/scripts"))
 import rut_scratch  # noqa: E402
@@ -282,7 +281,7 @@ def save_project(destination, name, material_name, material, buffer, shaderset, 
         _write_project(destination, *project, dimensions=dimensions)
         return destination / "build.json"
     destination.parent.mkdir(parents=True, exist_ok=True)
-    with TemporaryDirectory(prefix=".material-", dir=destination.parent) as temporary:
+    with rut_scratch.TemporaryDirectory(prefix=".material-", dir=destination.parent) as temporary:
         staged = Path(temporary) / "project"
         _write_project(staged, *project, dimensions=dimensions)
         publish_project(staged, destination)

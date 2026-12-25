@@ -711,6 +711,15 @@
     ]
    }
   ],
+  "remains.light_weapon": [
+   {
+    "function": "NpcIntellect_LightWeapon",
+    "signature": "bool functionref( entity )",
+    "args": [
+     { "type": "entity", "from": "source" }
+    ]
+   }
+  ],
   "remains.remove_body": [
    {
     "function": "NpcIntellect_RemoveBody",

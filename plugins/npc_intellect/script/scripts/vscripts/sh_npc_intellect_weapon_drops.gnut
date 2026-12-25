@@ -5,12 +5,16 @@
 global function NpcIntellect_WatchWeaponDrops
 #if SERVER
 global function NpcIntellect_WeaponLies
+global function NpcIntellect_LightWeapon
 #endif
 
 const string LIES_FRESH = "weapon_drop_fresh"   // the first seconds
 const string LIES_NORMAL = "weapon_drop_normal"
 const string LIES_ACTIVE = "weapon_drop_active" // the one the player would take
 const float FRESH_SECONDS = 4.0
+#if SERVER
+const string LIES_EVENT = "script.weapon_lies"  // weapon_event of remains.json
+#endif
 const float SEEN_FROM = 2000.0
 // The game's own name for it is not global: "outline_default_custom_obey_z".
 const int OUTLINE_OF_DROPS = 121
@@ -19,6 +23,7 @@ const int OUTLINE_OF_DROPS = 121
 struct
 {
     table<entity, int> lying // counts how often a weapon was dropped, so an older drop does not end a newer one
+    table<entity, bool> lit
 } file
 #endif
 
@@ -89,15 +94,28 @@ void function NpcIntellect_WeaponLies( entity weapon )
     }
     file.lying[ weapon ]++
     SetTeam( weapon, TEAM_UNASSIGNED )
+    NpcIntellect_Tell( LIES_EVENT, null, weapon, "" )
+    thread WeaponLiesThread( weapon, file.lying[ weapon ] )
+}
+
+// A script error for an entity that got no highlight in the tick it was made, so the plugin calls this when it has made
+// the weapon ready for one. Without the plugin it lies there without a light.
+bool function NpcIntellect_LightWeapon( entity weapon )
+{
+    if ( !IsValid( weapon ) || IsValid( weapon.GetWeaponOwner() ) )
+        return false
+    file.lit[ weapon ] <- true
     Highlight_SetOwnedHighlight( weapon, LIES_ACTIVE )
     Highlight_SetNeutralHighlight( weapon, LIES_FRESH )
-    thread WeaponLiesThread( weapon, file.lying[ weapon ] )
+    return true
 }
 
 void function ForgetWeaponThread( entity weapon )
 {
     weapon.WaitSignal( "OnDestroy" )
     delete file.lying[ weapon ]
+    if ( weapon in file.lit )
+        delete file.lit[ weapon ]
 }
 
 // The engine keeps no more than "dropped_weapon_limit" of them. This is for how long.
@@ -109,7 +127,8 @@ void function WeaponLiesThread( entity weapon, int drop )
     wait FRESH_SECONDS
     if ( file.lying[ weapon ] != drop || IsValid( weapon.GetWeaponOwner() ) )
         return
-    Highlight_SetNeutralHighlight( weapon, LIES_NORMAL )
+    if ( weapon in file.lit )
+        Highlight_SetNeutralHighlight( weapon, LIES_NORMAL )
 
     wait max( until - Time(), 0.0 )
     if ( file.lying[ weapon ] == drop && !IsValid( weapon.GetWeaponOwner() ) )
@@ -125,7 +144,7 @@ void function OnWeaponUsed( entity weapon, entity player, int useInputFlags )
 void function WeaponUsedThread( entity weapon, array<entity> carried )
 {
     WaitFrame()
-    if ( IsValid( weapon ) && IsValid( weapon.GetWeaponOwner() ) )
+    if ( IsValid( weapon ) && IsValid( weapon.GetWeaponOwner() ) && weapon in file.lit )
     {
         Highlight_ClearOwnedHighlight( weapon )
         Highlight_ClearNeutralHighlight( weapon )

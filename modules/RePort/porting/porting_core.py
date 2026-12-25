@@ -16,6 +16,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[3] / 'foundation/scripts'))
 import rut_paths  # noqa: E402  (finds every scripts folder and the workspace)
 import rut_scratch  # noqa: E402
+import rut_job_log  # noqa: E402
 
 
 from pathlib import Path
@@ -119,6 +120,19 @@ def fingerprint(path):
 
     st = path.stat()
     return {'size': st.st_size, 'mtime_ns': st.st_mtime_ns}
+
+
+def read_files(rows):
+    """What a job declares about the files it read, for the project cache: path -> size and time when it was read."""
+    return {row['path']: row['fingerprint'] for row in rows if row.get('fingerprint')}
+
+
+def searched_folders(rows):
+    """Folders where a new file would change the result: those the user chose, and those that lacked something."""
+    return sorted({
+        row['_root'] for row in rows
+        if row.get('_root') and (row.get('_chosen_folder') or row.get('missing_dependencies') or row.get('_fallback_materials'))
+    })
 
 
 def _read_prefix(path, size):
@@ -691,7 +705,7 @@ def relative_route(path, root):
 
 def scan(paths, target, dependencies=None, emit=None, cancel=None, evidence=None, options=None, *, model_results=None):
 
-    rows, seen = [], set()
+    rows, seen, chosen = [], set(), set()
     inspections = []
     particle_types = (options or {}).get('particle_types') or {}
     from port_packages import real_paths, tree_files
@@ -725,6 +739,8 @@ def scan(paths, target, dependencies=None, emit=None, cancel=None, evidence=None
                 if research_adapter.is_export_receipt(file):
                     continue
             seen.add(key)
+            if file != path:
+                chosen.add(key)
             # Particle effects ask for a material as a card, as a strip or as both: each form is a conversion of its own.
             forms = particle_types.get(material_route_key(relative_route(resolved, root), ('.vmt',)), ()) if file.suffix.casefold() == '.vmt' else ()
             for form in forms or (None,):
@@ -743,6 +759,8 @@ def scan(paths, target, dependencies=None, emit=None, cancel=None, evidence=None
             if inspections[index][3] is not options:
                 row['id'] += ':form:' + inspections[index][3]['model_json_geometry_target']
             rows[index] = row
+            if row['path'].casefold() in chosen:
+                row['_chosen_folder'] = True
     del inspections, models, other
     if evidence is None:
         evidence = {key: value for item in automatic_evidence.values() for key, value in item.items()}
@@ -1005,6 +1023,7 @@ def inspect_vtf(path):
     return dict(version=f'{major}.{minor}', width=width, height=height, fmt=fmt, mips=mips, offset=offset, sizes=sizes)
 
 
+@rut_job_log.tracked('texture', note=lambda r, source, dest: rut_job_log.dds(dest))
 def convert_vtf(source, dest):
 
     info = inspect_vtf(source)
@@ -1108,7 +1127,7 @@ def apply_map_material_fallback(row, found, absent):
         row['missing_dependencies'] = [item for item in row['missing_dependencies'] if item not in removed]
 
 
-def prepare_model_dependencies(rows, run, target, dependencies, options, emit, cancel):
+def prepare_model_dependencies(rows, run, target, dependencies, options, emit, cancel, reads):
     """Unify selected loose exports, then batch-fetch only absent dependencies."""
     import port_models, port_materials, port_resolution, port_packages
     models = [r for r in rows if r['action'] == 'Convert model']
@@ -1140,10 +1159,12 @@ def prepare_model_dependencies(rows, run, target, dependencies, options, emit, c
         else:
             target_file = safe_copy(source, root, shared, link_all=True)
             copied[key] = (target_file, stamp)
+            reads[str(source)] = stamp
         origins.setdefault(str(target_file), set()).update(owner_ids)
         if source.suffix.casefold() == '.json':
             uber = source.with_suffix('.uber')
             if uber.is_file():
+                reads[str(uber)] = fingerprint(uber)
                 safe_copy(uber, root, shared, link_all=True)
         return target_file
     # All explicitly selected/automatically discovered local files are context.
@@ -1775,11 +1796,12 @@ def _project_batch(tasks, policy, keys, emit, cancel, worker, label, *, worker_l
                     if workers == 1:
                         return worker(*args)
                     return pool.submit(worker, *args).result()
-                try:
-                    return project(keys.cache, key, job, produce, pool)
-                except Exception as error:
-                    error.add_note(label + ': ' + str(row['path']))
-                    raise
+                with rut_job_log.item('asset', row['path'], counted=True, text=str(row.get('action', ''))):
+                    try:
+                        return project(keys.cache, key, job, produce, pool)
+                    except Exception as error:
+                        error.add_note(label + ': ' + str(row['path']))
+                        raise
             with futures.ThreadPoolExecutor(max_workers=workers) as io:
                 # Start the largest inputs first within their memory grant.
                 pending = {io.submit(dispatch, task): task[0] for task in sorted(group, key=lambda t: -t[-1])}
@@ -1905,9 +1927,11 @@ def _relink_models(models, material_links, frame_material_links, options, report
         emit({'kind': 'asset-converted', 'path': source, 'outputs': outputs})
 
 
+@rut_job_log.tracked('port', name=lambda rows, options, *a, **k: options.get('package_name', 'ported_assets'))
 def run_port(rows, options, emit=None, cancel=None):
 
     import port_packages
+    emit = rut_job_log.follow(emit)
     target = options.get('target', 'apex-s3')
     if target not in TARGETS:
         raise ValueError('Unsupported target.')
@@ -1966,6 +1990,10 @@ def run_port(rows, options, emit=None, cancel=None):
         'assets': [],
         'warnings': ['Offline validation does not establish in-game compatibility.'],
     }
+    expanded = []
+    reads = read_files(rows)
+    for package in dict.fromkeys(package for row in rows for package in row.get('_packages', ())):
+        reads[package] = fingerprint(Path(package))
     converter_path = str(HERE / 'shader_tool/converter-prototype')
     for directory in (str(HERE / 'shader_tool'), converter_path):
         if directory not in sys.path:
@@ -1982,66 +2010,69 @@ def run_port(rows, options, emit=None, cancel=None):
         if options.get('model_backend') != 'serial':
             start_workers(len(rows), WORKER_MODULES)
         emit({'kind': 'stage', 'stage': 'inspect', 'count': len(rows)})
-        expanded = []
         for row in rows:
             check_cancel(cancel)
-            if '_request' in row:
-                rsx = dependencies.get('rsx') or row['_request'].get('dependencies', {}).get('rsx')
-                if not rsx:
-                    raise ValueError('Locate ReSource ReSearch to export this selection.')
-                export = run / ('export_' + row['id'])
-                if row['_asset'].get('container_type') == 'VPK':
-                    event(emit, 'Extracting the VPK to resolve the selected asset’s loose dependencies.')
-                    port_packages.unpack_vpk(
-                        rsx,
-                        row['_asset']['container_path'],
-                        export,
-                        emit=emit,
-                        cancel=cancel,
-                    )
-                    raw = row['_asset']['name'].replace('\\', '/')
-                    selected = (export / raw).resolve()
-                    if not selected.is_relative_to(export.resolve()) or not selected.is_file():
-                        raise ValueError('Selected VPK file was not extracted at its recorded path.')
-                    evidence = {}
-                    if selected.suffix.lower() == '.mdl':
-                        import port_resolution
-                        resolved = port_resolution.resolve_vpk_materials(
-                            selected, export, row['_packages'], rsx, emit, cancel
+            work = 'export and inspect' if '_request' in row else 'check'
+            with rut_job_log.item('input', row['path'], counted=True, text=work):
+                if '_request' in row:
+                    rsx = dependencies.get('rsx') or row['_request'].get('dependencies', {}).get('rsx')
+                    if not rsx:
+                        raise ValueError('Locate ReSource ReSearch to export this selection.')
+                    export = run / ('export_' + row['id'])
+                    if row['_asset'].get('container_type') == 'VPK':
+                        event(emit, 'Extracting the VPK to resolve the selected asset’s loose dependencies.')
+                        port_packages.unpack_vpk(
+                            rsx,
+                            row['_asset']['container_path'],
+                            export,
+                            emit=emit,
+                            cancel=cancel,
                         )
-                        evidence = resolved['evidence']
-                        if resolved['missing']:
-                            event(
-                                emit,
-                                f'{len(resolved["missing"])} model materials were not found in the supplied RPAKs.',
+                        raw = row['_asset']['name'].replace('\\', '/')
+                        selected = (export / raw).resolve()
+                        if not selected.is_relative_to(export.resolve()) or not selected.is_file():
+                            raise ValueError('Selected VPK file was not extracted at its recorded path.')
+                        evidence = {}
+                        if selected.suffix.lower() == '.mdl':
+                            import port_resolution
+                            resolved = port_resolution.resolve_vpk_materials(
+                                selected, export, row['_packages'], rsx, emit, cancel
                             )
-                    found = scan([selected], target, dependencies, emit, cancel, evidence=evidence, options=options)
+                            evidence = resolved['evidence']
+                            if resolved['missing']:
+                                event(
+                                    emit,
+                                    f'{len(resolved["missing"])} model materials were not found in the supplied RPAKs.',
+                                )
+                        found = scan([selected], target, dependencies, emit, cancel, evidence=evidence, options=options)
+                    else:
+                        port_packages.extract_selection(
+                            rsx, row['_packages'], row['_asset']['guid'], export, emit=emit, cancel=cancel
+                        )
+                        found = scan(
+                            [export],
+                            target,
+                            dependencies,
+                            emit,
+                            cancel,
+                            evidence=port_packages.load_source_evidence(export),
+                            options=options,
+                        )
+                    bad = [r for r in found if r['status'] != 'Ready']
+                    if bad:
+                        raise ValueError(
+                            'Export contains unsupported conversion inputs:\n'
+                            + '\n'.join(r['path'] + ': ' + r['note'] for r in bad)
+                        )
+                    expanded.extend(found)
                 else:
-                    port_packages.extract_selection(
-                        rsx, row['_packages'], row['_asset']['guid'], export, emit=emit, cancel=cancel
-                    )
-                    found = scan(
-                        [export],
-                        target,
-                        dependencies,
-                        emit,
-                        cancel,
-                        evidence=port_packages.load_source_evidence(export),
-                        options=options,
-                    )
-                bad = [r for r in found if r['status'] != 'Ready']
-                if bad:
-                    raise ValueError(
-                        'Export contains unsupported conversion inputs:\n'
-                        + '\n'.join(r['path'] + ': ' + r['note'] for r in bad)
-                    )
-                expanded.extend(found)
-            else:
-                if fingerprint(Path(row['path'])) != row.get('fingerprint'):
-                    raise ValueError('Source changed since inspection; inspect again: ' + row['path'])
-                expanded.append(row)
+                    if fingerprint(Path(row['path'])) != row.get('fingerprint'):
+                        raise ValueError('Source changed since inspection; inspect again: ' + row['path'])
+                    expanded.append(row)
         emit({'kind': 'stage', 'stage': 'dependencies', 'count': len(expanded)})
-        expanded = prepare_model_dependencies(expanded, run, target, dependencies, options, emit, cancel)
+        expanded = prepare_model_dependencies(
+            expanded, run, target, dependencies, options, emit, cancel, reads
+        )
         for row in expanded:
             for route, family in row.get('_fallback_materials', []):
                 warning = f"{row['path']} missing material {route} in supplied sources. Using Basic {family} defaults."
@@ -2263,7 +2294,7 @@ def run_port(rows, options, emit=None, cancel=None):
             report['assets'].append({'source': str(source), 'sha256': source_digest, 'action': row['action']})
             event(emit, f'[{index+1}/{len(active)}] {source.name}: {row["action"]}')
             if index not in completed:
-                emit({'kind': 'asset', 'id': row['id'], 'status': 'Converting', 'path': row['path']})
+                emit({'kind': 'asset', 'id': row['id'], 'status': 'Converting', 'path': row['path'], 'action': row['action']})
             hit = None
             if index in materials:
                 result, hit = materials.pop(index)
@@ -2563,6 +2594,10 @@ def run_port(rows, options, emit=None, cancel=None):
         event(emit, str(error))
         raise
     finally:
+        # Files the run made for itself are not sources.
+        sources = {path: stamp for path, stamp in reads.items() if not Path(path).is_relative_to(run)}
+        searched = [folder for folder in searched_folders([*rows, *expanded]) if not Path(folder).is_relative_to(run)]
+        (run / 'source-files.json').write_text(json.dumps({'inputs': sources, 'source_folders': searched}, indent=2) + '\n', encoding='utf-8')
         report['work_cache'] = cache_summary(work_cache) if options.get('deduplicate', True) else {'enabled': False}
         scope.close()
         log.close()

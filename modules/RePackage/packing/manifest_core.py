@@ -9,6 +9,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[3] / 'foundation/scripts'))
 import rut_paths  # noqa: E402  (finds every scripts folder and the workspace)
+import rut_job_log  # noqa: E402
 import rut_streams  # noqa: E402
 
 
@@ -830,7 +831,9 @@ if __name__ == '__main__':
     requestpath = Path(sys.argv[2])
     state = read_json(statepath) if statepath.exists() else initial()
     try:
-        state = run(state, read_json(requestpath))
+        request = read_json(requestpath)
+        with rut_job_log.build_job(state, request):
+            state = run(state, request)
     except Exception as ex:
         state['status'] = 'Error: ' + str(ex)
         state['errors'] = [str(ex)]

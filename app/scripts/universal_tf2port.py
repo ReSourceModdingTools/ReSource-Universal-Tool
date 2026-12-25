@@ -33,6 +33,7 @@ import tempfile
 import threading
 
 import package_listings
+import rut_job_log
 import rut_paths
 import rut_scratch
 import universal_redeploy as redeploy
@@ -63,7 +64,9 @@ def say(text):
 
 def stage(key, done=0, total=0):
     """1 progress line for a caller that shows it: the step (read, convert, check) and how many source files are through."""
-    say(f'tf2port-stage {key} {done} {total}')
+    rut_job_log.step(key, total or None, done)
+    with rut_job_log.quiet():
+        say(f'tf2port-stage {key} {done} {total}')
 
 
 def guid_key(value):
@@ -170,7 +173,8 @@ class Tools:
             with subprocess.Popen(command, env=env, stdout=out, stderr=subprocess.PIPE, text=True, encoding='utf-8', errors='replace') as done:
                 last = ''
                 for line in done.stderr:
-                    sys.stderr.write(line)
+                    with rut_job_log.quiet():  # The command writes the same log itself.
+                        sys.stderr.write(line)
                     last = line.strip() or last
             out.seek(0)
             text = out.read().decode('utf-8', 'replace')

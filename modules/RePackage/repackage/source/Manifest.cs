@@ -87,6 +87,8 @@ internal sealed class AssetInput(BuildManifest manifest, JsonElement entry)
     internal JsonElement Entry { get; } = entry;
     // The parsed companion file, once a step has read it.
     internal JsonElement? Sidecar { get; set; }
+    // What the job log says about the asset once it is encoded.
+    internal string? Note { get; set; }
     internal string Type => Entry.RequiredString("_type");
     internal string Path => Entry.RequiredString("_path").Replace('\\', '/');
     internal ulong Guid => Entry.TryGetProperty("$guid", out JsonElement guid) ? AssetGuid.Parse(guid) : AssetGuid.Hash(Path);

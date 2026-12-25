@@ -45,7 +45,9 @@ if (view.items.empty() && !view.inspecting && !view.logDock)
 else
 {
     const float room = ImGui::GetContentRegionAvail().y;
-    const float benchH = std::min(room * .5f, std::max(230 * m.scale, std::min(316 * m.scale, room * .4f)));
+    // The log takes the larger part of the page while it is open.
+    const float benchH = view.logDock ? room * .625f
+                                      : std::min(room * .5f, std::max(230 * m.scale, std::min(316 * m.scale, room * .4f)));
     ImGui::BeginChild("report-preview", {0, room - benchH}, 0,
                       ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse);
     const ImVec2 a = ImGui::GetWindowPos(), all = ImGui::GetWindowSize();

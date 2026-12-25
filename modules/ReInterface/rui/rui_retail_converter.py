@@ -15,6 +15,7 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[3] / 'foundation/scripts'))
+import rut_job_log  # noqa: E402
 import package_listings
 from rui_atlas_port import build_atlas_recipe
 from rui_pack import recompile_project
@@ -116,6 +117,7 @@ def argument_map(source, target):
     return mapped
 
 
+@rut_job_log.tracked('interface')
 def convert_retail(
     source,
     targets,

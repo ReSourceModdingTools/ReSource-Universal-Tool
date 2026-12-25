@@ -11,6 +11,7 @@ import subprocess
 from rui_unpack import open_native_package
 
 import rut_paths
+import rut_job_log
 
 HEADER, FACE = 40, 96
 FACE_ID = 8
@@ -126,6 +127,7 @@ def font_data(package, used, slots=None):
     return dict(version=7, blocks=blocks, relocations=links), package.read('Q', header + ATLAS_GUID)[0]
 
 
+@rut_job_log.tracked('fonts', name=4)
 def build_fonts(tools, source, targets, work, name):
     """The pak with the fonts of the source game that the target game lacks, each at its face_slots() place, or None."""
     slots = face_slots(source, targets)

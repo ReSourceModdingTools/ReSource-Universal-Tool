@@ -9,6 +9,7 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path, PurePosixPath
 
 import rut_paths
+import rut_job_log
 
 if (folder := str(rut_paths.ROOT / 'modules/ReDeploy/scripts')) not in sys.path:
     sys.path.append(folder)
@@ -161,6 +162,7 @@ def key_caps(game, images, work):
     return rows, [manifest], {widget: f'ui/{NAME}_{widget}.rpak' for widget in KEYCAPS}
 
 
+@rut_job_log.tracked('interface')
 def convert(job):
     """Write the packages, and beside them the names and sizes of what is inside."""
     (source_id, root), = job.sources.items()

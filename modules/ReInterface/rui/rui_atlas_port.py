@@ -9,6 +9,10 @@ import json
 import shutil
 import struct
 from pathlib import Path
+import sys
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[3] / 'foundation/scripts'))
+import rut_job_log  # noqa: E402
 
 
 def _slice_prefix(pairs):
@@ -19,6 +23,12 @@ def _slice_prefix(pairs):
     return [image for image, _ in ordered], [row for _, row in ordered if row is not None]
 
 
+def _atlas_note(manifest, *_, **__):
+    page = json.loads(manifest.read_text())['files'][0]
+    return f"{len(page['images'])} images, 1 page, " + rut_job_log.dds(manifest.parent / Path(page['atlas']).with_suffix('.dds'))
+
+
+@rut_job_log.tracked('atlas', name=2, note=_atlas_note)
 def build_atlas_recipe(metadata, output, name, wanted=None, *, image_aliases=None):
     """Write a RePackage recipe from ReSearch UIMG JSON and its exported DDS.
 

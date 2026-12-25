@@ -66,6 +66,7 @@ internal static class AtlasAssets
         if (manifest.ReservedUiEntries < 0 || manifest.ReservedUiEntries > cap || count == 0 || count > cap - manifest.ReservedUiEntries)
             throw new InvalidDataException($"Atlas image count exceeds the available registry capacity ({cap} total).");
 
+        input.Note = $"{count} images";
         int slicesOffset = count * 32;
         int dimensionsOffset = slicesOffset + auxiliaryCount * 32;
         int hashesOffset = dimensionsOffset + count * 4;

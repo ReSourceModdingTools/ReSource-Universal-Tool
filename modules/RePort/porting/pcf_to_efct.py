@@ -9,6 +9,10 @@ from collections import Counter
 import json
 import math
 import struct
+import sys
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[3] / 'foundation/scripts'))
+import rut_job_log  # noqa: E402
 from pcf_operator_codecs import compile_operator, value, UnsupportedOperator
 from resource_model.identity import asset_guid
 
@@ -164,6 +168,7 @@ def load_root_profile():
     return json.loads(path.read_text(encoding="utf-8"))
 
 
+@rut_job_log.tracked('effects', name='namespace', note=lambda r, *a, **k: f"{len(r['effects'])} effects")
 def convert(document, *, namespace, systems=None, render_routes=None, material_profiles=None):
     if document.get('schema') != 'resource-pcf-interchange-v1':
         raise ValueError('Expected parsed PCF interchange')

@@ -171,6 +171,7 @@ class Reader
         maybe(section, "room", out.room);
         maybe(section, "begin_s", out.begin);
         maybe(section, "end_s", out.end);
+        maybe(section, "lets_go_s", out.lets_go);
         maybe(section, "stays", out.stays);
         if (const Json* const held = section.nested("joins"))
         {

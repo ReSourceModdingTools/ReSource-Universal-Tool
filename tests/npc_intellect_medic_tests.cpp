@@ -311,6 +311,8 @@ void shipped_tests()
                         ++falls;
                         check(goes_on(row) && row.room && does(EffectKind::drop_weapon),
                               "medic.json: a fall goes over into lying there, with empty hands");
+                        check(row.lets_go >= 0 || row.hold_death,
+                              "medic.json: his weapon falls as he is hit, or where the clip of a death says it");
                     }
                 }
             if (does(EffectKind::get_up))
@@ -421,7 +423,7 @@ void join_tests()
 {
     const std::string rows = R"("acts": [{"id": "falls", "of": "downed", "when": {"fallen": [0, 0]}, "rank": 9, "again_s": 0,
  "stages": [
-  {"id": "fall", "clips": [{"part": "subject", "room": true, "clips": ["fall"], "end_s": 2}],
+  {"id": "fall", "clips": [{"part": "subject", "room": true, "clips": ["fall"], "end_s": 2, "lets_go_s": 0}],
    "effects": [{"do": "drop_weapon"}]},
   {"id": "lie", "seconds": [0.2, 0.2], "clips": [{"part": "subject", "clips": ["loop"], "begin_s": 4,
    "joins": {"turn": 30, "ahead": 10, "left": 5}, "stays": true}]}]}])";
@@ -437,8 +439,9 @@ void join_tests()
         const auto stage = scene(3, 90);
         FakeWorld& world = stage->world;
         stage->run(1.9);
-        check(world.played.size() == 1 && world.played.front().until > 2.2 && world.carried_s == 2 && world.drops.empty(),
+        check(world.played.size() == 1 && world.played.front().until > 2.2 && world.carried_s == 2,
               "join: the fall runs on under the next clip, and only its way up to there needs room");
+        check(world.drops.size() == 1, "join: his weapon falls as he is hit, not when he lies there");
         // He was carried back, and looks somewhere else by now.
         world.men[kPatient].look.place = {0, -60, 0};
         world.men[kPatient].look.yaw = 10;
@@ -448,7 +451,6 @@ void join_tests()
               "join: then he lies there, from inside the loop");
         check(std::fabs(lies->yaw - 120) < 0.01 && std::fabs(lies->at.x + 5) < 0.01 && std::fabs(lies->at.y + 50) < 0.01,
               "join: laid over him, from how the fall left him");
-        check(world.drops.size() == 1, "join: his hands are empty");
         stage->run(1);
         check(!stage->core.busy(kPatient) && world.stops == 0 && world.played.size() == 2,
               "join: the loop goes on when the act is over");

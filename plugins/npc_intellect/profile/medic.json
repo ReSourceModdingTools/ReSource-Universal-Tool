@@ -21,6 +21,7 @@
  // the act, as Anim_Play and Anim_SetInitialTime do. "end_s" leaves it so far in for the clip of the next stage. "joins"
  // lays a clip that carries nobody anywhere over the pose he is in: "turn" degrees to the left of how he faces, "ahead" and
  // "left" of where he is. "stays": the loop goes on after the act. "room": only where nothing is in the way of the clip.
+ // "lets_go_s": so far in his weapon falls out of his hands, for a clip that has none of "drop_events".
  // Before one of "drop_events" his weapon falls the way he can take it up again, also when he is helped up later.
  "safety": {"deadly_events": ["kill"], "drop_events": ["AE_WPN_DROP"], "margin_s": 0.15, "least_s": 0.5},
  // Who goes down instead of dying at once, and how long he lies there. The falls below are of a man who stands, walks or
@@ -39,7 +40,7 @@
   {"id": "falls_chest", "of": "downed", "when": {"fallen": [0, 0], "since_s": [0, 1], "crouched": [0, 0], "hit_angle": [0, 90]}, "rank": 91, "weight": 2, "again_s": 0,
    "stages": [
     {"id": "fall", "clips": [
-     {"part": "subject", "room": true, "clips": ["CQB_Flinch_chest_winded"], "end_s": 3.033}],
+     {"part": "subject", "room": true, "clips": ["CQB_Flinch_chest_winded"], "end_s": 3.033, "lets_go_s": 0}],
      "effects": [{"do": "drop_weapon"}]},
     {"id": "lie", "seconds": [0.2, 0.2], "clips": [
      {"part": "subject", "clips": ["pt_wounded_drag_zinger_A_idle"], "begin_s": 2.333,
@@ -47,7 +48,7 @@
   {"id": "falls_head", "of": "downed", "when": {"fallen": [0, 0], "since_s": [0, 1], "crouched": [0, 0], "hit_angle": [0, 90]}, "rank": 91, "weight": 2, "again_s": 0,
    "stages": [
     {"id": "fall", "clips": [
-     {"part": "subject", "room": true, "clips": ["pt_agent_pain_helmet_knockdown"], "end_s": 1.8}],
+     {"part": "subject", "room": true, "clips": ["pt_agent_pain_helmet_knockdown"], "end_s": 1.8, "lets_go_s": 0}],
      "effects": [{"do": "drop_weapon"}]},
     {"id": "lie", "seconds": [0.2, 0.2], "clips": [
      {"part": "subject", "clips": ["pt_wounded_drag_zinger_A_idle"], "begin_s": 11.3,
@@ -55,7 +56,7 @@
   {"id": "falls_thrown_back", "of": "downed", "when": {"fallen": [0, 0], "since_s": [0, 1], "crouched": [0, 0], "hit_angle": [0, 90]}, "rank": 91, "weight": 2, "again_s": 0,
    "stages": [
     {"id": "fall", "clips": [
-     {"part": "subject", "room": true, "clips": ["pt_knockback_pain_chest"], "end_s": 2.9}],
+     {"part": "subject", "room": true, "clips": ["pt_knockback_pain_chest"], "end_s": 2.9, "lets_go_s": 0}],
      "effects": [{"do": "drop_weapon"}]},
     {"id": "lie", "seconds": [0.2, 0.2], "clips": [
      {"part": "subject", "clips": ["pt_wounded_drag_zinger_A_idle"], "begin_s": 0.967,
@@ -71,7 +72,7 @@
   {"id": "falls_side", "of": "downed", "when": {"fallen": [0, 0], "since_s": [0, 1], "crouched": [0, 0]}, "rank": 91, "weight": 1, "again_s": 0,
    "stages": [
     {"id": "fall", "clips": [
-     {"part": "subject", "room": true, "clips": ["pt_agent_react_ARC_sidefall"], "end_s": 1.733}],
+     {"part": "subject", "room": true, "clips": ["pt_agent_react_ARC_sidefall"], "end_s": 1.733, "lets_go_s": 0}],
      "effects": [{"do": "drop_weapon"}]},
     {"id": "lie", "seconds": [0.2, 0.2], "clips": [
      {"part": "subject", "clips": ["pt_wounded_drag_zinger_A_idle"], "begin_s": 4,
@@ -79,7 +80,7 @@
   {"id": "falls_crouched", "of": "downed", "when": {"fallen": [0, 0], "since_s": [0, 1], "crouched": [1]}, "rank": 91, "weight": 1, "again_s": 0,
    "stages": [
     {"id": "fall", "clips": [
-     {"part": "subject", "room": true, "clips": ["CQB_crouch_pain_shoulder_L"], "end_s": 1.2}],
+     {"part": "subject", "room": true, "clips": ["CQB_crouch_pain_shoulder_L"], "end_s": 1.2, "lets_go_s": 0}],
      "effects": [{"do": "drop_weapon"}]},
     {"id": "lie", "seconds": [0.2, 0.2], "clips": [
      {"part": "subject", "clips": ["pt_wounded_drag_zinger_A_idle"], "begin_s": 2.333,

@@ -683,6 +683,8 @@ bool MedicCore::play(Running& run, const MedicStageRow& stage, double now)
             for (const ClipMoment& moment : playing.look.events)
                 if (named(settings_.drops, moment) && moment.at <= std::min(playing.until, playing.hands_over))
                     playing.drops = std::min(playing.drops, now + moment.at - settings_.margin);
+        if (person && row.lets_go >= 0 && playing.drops == kNever)
+            playing.drops = now + row.lets_go;
         run.playing[row.part] = std::move(playing);
     }
 

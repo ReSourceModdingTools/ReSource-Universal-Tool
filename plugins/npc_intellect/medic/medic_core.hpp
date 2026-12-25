@@ -63,6 +63,7 @@ struct ClipRow
     bool dies = false;       // the end the clip has in store for him is meant
     bool room = false;       // only a clip that carries him into nothing until it ends
     double begin = 0;        // seconds into the clip. It is played where he is then, not around the place of the act
+    double lets_go = -1;     // seconds into the clip where his weapon falls, unless the clip says it. Below 0: it does not
     double end = 0;          // seconds into the clip where the next stage takes over from it, 0: at its end
     // It lays him over the pose he is in: turned by `turn` degrees from how he faces, `shift` forward and left of where
     // he is. For a clip that carries nobody anywhere, so it may begin inside.

@@ -149,8 +149,8 @@ bool function NpcIntellect_StandDown( entity npc, int on )
     return true
 }
 
-// The weapon falls out of his hands and lies on the ground. Where it lies is told as an event of the given kind
-// each time it has moved, looked at every `every` seconds, and with the number "gone" when somebody took it.
+// The weapon falls out of his hands, from where they hold it, the way the game drops one, and lies on the ground.
+// Where it lies is told as an event of the given kind each time it has moved, looked at every `every` seconds, and with the number "gone" when somebody took it.
 // `stays`: seconds it lies there after his death.
 bool function NpcIntellect_DropWeapon( entity npc, string eventKind, float every, float stays )
 {
@@ -165,12 +165,11 @@ bool function NpcIntellect_DropWeapon( entity npc, string eventKind, float every
     lost.name = held.GetWeaponClassName()
     lost.mods = held.GetMods()
     lost.rounds = held.GetWeaponPrimaryClipCount()
-    lost.weapon = CreateWeaponEntityByNameWithPhysics( lost.name, npc.GetWorldSpaceCenter(), npc.GetAngles() )
-    if ( !IsValid( lost.weapon ) )
+    lost.weapon = held
+    npc.DropWeapon( held )
+    if ( !IsValid( held ) )
         return false
 
-    lost.weapon.SetMods( lost.mods )
-    npc.TakeActiveWeapon( eActiveInventorySlot.mainHand )
     file.dropped[ npc ] <- lost
     Remember( npc )
     thread WatchDroppedThread( npc, lost.weapon, eventKind, every, stays )

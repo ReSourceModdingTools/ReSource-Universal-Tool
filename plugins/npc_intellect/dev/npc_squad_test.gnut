@@ -112,7 +112,7 @@ global function DEV_NpcSetting
 const float NPCTEST_ZIPLINE_MIN = 350.0 // the shortest line the zipline gun of the game shoots, mp_weapon_zipline
 
 // A setting a test changed, and what it was
-// The ported weapons of the plugin, in the order of its own list.
+// The ported weapons of the plugin, in the order of its own list. NpcTest_Ported() adds those that only a mod has.
 const array<string> NPC_TEST_PORTED = [
 	"mp_weapon_tf2_rspn101",
 	"mp_weapon_tf2_vinson",
@@ -155,7 +155,7 @@ struct
 	int testTeam = 99 // an enemy of every player, the team DEV_SpawnTestSquad uses
 	int testRun = 0 // the number of the test that runs, an older one stops when it changes
 	int testSquads = 0
-	int testPorted = -1 // the last weapon of NPC_TEST_PORTED a player got
+	int testPorted = -1 // the last weapon of NpcTest_Ported() a player got
 	array<int> testListens
 	array<entity> testSpawned
 	array<entity> testDoors // locked by a test
@@ -474,7 +474,7 @@ void function DEV_NpcHelp()
 	printt( "DEV_TestFairness( level )        4 riflemen shoot at you with the player protection of Titanfall 2: \"easy\", \"normal\", \"hard\", \"master\", or \"game\" for none" )
 	printt( "DEV_TestWeapon( weapon )         a soldier shoots at you with 1 weapon" )
 	printt( "DEV_TestWeapons( role )          every weapon of a role, 1 after the other, \"\" is all roles" )
-	printt( "DEV_NextWeapon()                 puts the next Titanfall 2 weapon in your hands, all 26 in turn. A name starts there" )
+	printt( "DEV_NextWeapon()                 puts the next Titanfall 2 weapon in your hands, every loaded one in turn. A name starts there" )
 	printt( "DEV_TestRole( role )             2 enemies of 1 role fight you: \"anti_titan\", \"demolitionist\" ..." )
 	printt( "DEV_TestDeploy( role, what )     has a role deploy something" )
 	printt( "DEV_TestTick()                   a friendly soldier throws a tick" )
@@ -2896,20 +2896,20 @@ void function DEV_TestWeapon( string weapon = "mp_weapon_tf2_rspn101" )
 	thread TestWeapons_Thread( weapons )
 }
 
-// Console: script DEV_TestWeapons( "anti_titan" )
 // You get the ported weapons yourself, the next one with each call: look at it, aim, fire, reload.
 void function DEV_NextWeapon( string weapon = "" )
 {
 	entity player = NpcTest_Player()
-	int asked = NPC_TEST_PORTED.find( weapon )
-	file.testPorted = asked >= 0 ? asked : ( file.testPorted + 1 ) % NPC_TEST_PORTED.len()
-	string next = NPC_TEST_PORTED[ file.testPorted ]
-	string count = string( file.testPorted + 1 ) + "/" + string( NPC_TEST_PORTED.len() )
-	if ( !WeaponIsPrecached( next ) )
+	array<string> ported = NpcTest_Ported()
+	int asked = ported.find( weapon )
+	if ( ported.len() == 0 || ( weapon != "" && asked < 0 ) )
 	{
-		printt( "NPC test:", next, count, "is not loaded in this level" )
+		printt( "NPC test:", weapon, "is not loaded in this level. Loaded Titanfall 2 weapons:", ported.len() )
 		return
 	}
+	file.testPorted = asked >= 0 ? asked : ( file.testPorted + 1 ) % ported.len()
+	string next = ported[ file.testPorted ]
+	string count = string( file.testPorted + 1 ) + "/" + string( ported.len() )
 	if ( IsValid( player.GetNormalWeapon( WEAPON_INVENTORY_SLOT_PRIMARY_0 ) ) )
 		player.TakeNormalWeaponByIndexNow( WEAPON_INVENTORY_SLOT_PRIMARY_0 )
 	player.GiveWeapon( next, WEAPON_INVENTORY_SLOT_PRIMARY_0 )
@@ -2917,6 +2917,28 @@ void function DEV_NextWeapon( string weapon = "" )
 	printt( "NPC test:", next, count )
 }
 
+// The Titanfall 2 weapons this level has loaded: those of the plugin, then those that only an installed mod has. A mod
+// tells its own in the root table, so none has to be there.
+array<string> function NpcTest_Ported()
+{
+	array<string> ported = []
+	foreach ( string weapon in NPC_TEST_PORTED )
+	{
+		if ( WeaponIsPrecached( weapon ) )
+			ported.append( weapon )
+	}
+	if ( !( "resourcePortedWeapons" in getroottable() ) )
+		return ported
+	foreach ( item in expect array( getroottable()[ "resourcePortedWeapons" ] ) )
+	{
+		string weapon = expect string( item )
+		if ( weapon.find( "mp_weapon_tf2_" ) == 0 && !ported.contains( weapon ) && WeaponIsPrecached( weapon ) )
+			ported.append( weapon )
+	}
+	return ported
+}
+
+// Console: script DEV_TestWeapons( "anti_titan" )
 void function DEV_TestWeapons( string role = "" )
 {
 	array<string> weapons = []

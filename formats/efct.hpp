@@ -23,6 +23,7 @@ struct EfctChild
 struct EfctElement
 {
     std::string name, material;
+    std::string fallback; // the effect that takes over when "fallback max count" of these are active
     std::uint64_t maximum_particles = 0;
     Bytes header;
     std::vector<EfctChild> children;

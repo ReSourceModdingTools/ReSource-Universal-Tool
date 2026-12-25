@@ -662,7 +662,10 @@ Value read_header(const FieldSchema &f, const EfctElement &e)
         return v;
     }
     if (f.offset == 0x80 && f.kind == FieldKind::String)
-        return v; // fallback definition: not carried by EfctElement (always empty in corpus)
+    {
+        v.s = e.fallback;
+        return v;
+    }
     if (f.offset == 0x38 && f.size == 4)
     {
         v.f[0] = static_cast<std::int32_t>(e.maximum_particles & 0xffffffffu);
@@ -1118,7 +1121,7 @@ std::string to_pack_json(std::span<const EfctDefinition> defs)
                 throw Error("EFCT element header must be 320 bytes");
             out << "{\"name\":" << json_string(e.name) << ",\"id\":" << json_string(element_id(e.header))
                 << ",\"material\":" << json_string(e.material)
-                << ",\"fallback\":\"\",\"maximumParticles\":" << e.maximum_particles
+                << ",\"fallback\":" << json_string(e.fallback) << ",\"maximumParticles\":" << e.maximum_particles
                 << ",\"headerHex\":" << json_string(hex(e.header)) << ",\"children\":[";
             for (std::size_t j = 0; j < e.children.size(); ++j)
             {
@@ -1180,6 +1183,7 @@ std::vector<EfctDefinition> from_pack_json(std::string_view json)
             EfctElement e;
             e.name = str(element, "name");
             e.material = str(element, "material");
+            e.fallback = str(element, "fallback");
             e.header = unhex(str(element, "headerHex"), 320);
             if (e.header.size() != 320)
                 throw Error("EFCT element header must be 320 bytes");
@@ -1269,7 +1273,7 @@ Bytes efct_text(std::string_view v)
     return b;
 }
 }
-EncodedEfct encode_efct_asset(const EfctDefinition &d, const EfctEncodeOptions &options)
+EncodedEfct encode_efct_asset(const EfctDefinition &d)
 {
     const auto n = d.elements.size();
     if (n < 1 || n > (std::numeric_limits<std::uint32_t>::max)())
@@ -1352,7 +1356,7 @@ EncodedEfct encode_efct_asset(const EfctDefinition &d, const EfctEncodeOptions &
             put_n(b, field + 24, 8, size);
         };
         block_string(at + 0x40, e.material, "material");
-        block_string(at + 0x80, options.fallback ? options.fallback(e) : std::string(), "fallback");
+        block_string(at + 0x80, e.fallback, "fallback");
     }
     for (std::size_t i = 0; i < n; ++i)
     {

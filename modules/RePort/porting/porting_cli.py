@@ -135,6 +135,11 @@ def common(parser, target=True, dependencies=True):
             help='Select the target rendering layout for a loose VMT',
         )
         parser.add_argument(
+            '--particle-types',
+            metavar='JSON',
+            help='File with {"material route": ["ptcu", "ptcs"]}: the forms in which particle effects draw each VMT',
+        )
+        parser.add_argument(
             '--runtime-proxy-contract',
             choices=RUNTIME_PROXY_CONTRACTS,
             help='Compile a named runtime input contract requiring a separate binder.',
@@ -484,6 +489,11 @@ def selection_options(args):
     options['runtime_proxy_contract'] = getattr(args, 'runtime_proxy_contract', None) or plan.get(
         'runtime_proxy_contract'
     )
+    options['particle_types'] = (
+        particle_types(read_control(args.particle_types))
+        if getattr(args, 'particle_types', None)
+        else plan.get('particle_types')
+    )
     options['texture_comparison'] = (
         False if getattr(args, 'skip_texture_comparison', False) else plan.get('texture_comparison', True)
     )
@@ -499,6 +509,13 @@ def selection_options(args):
     if options['runtime_proxy_contract'] not in (None, *RUNTIME_PROXY_CONTRACTS):
         raise ValueError('Unsupported runtime proxy contract.')
     return options
+
+
+def particle_types(forms):
+    """{material route: [form]} with the routes as the porter compares them."""
+    if not isinstance(forms, dict) or not all(isinstance(v, list) and v and set(v) <= {'ptcu', 'ptcs'} for v in forms.values()):
+        raise ValueError('Particle types are {"material route": ["ptcu", "ptcs"]}')
+    return {core.material_route_key(route, ('.vmt',)): sorted(set(found)) for route, found in forms.items()}
 
 
 def inspect_selection(inputs, request, target, deps, emit, cancel, options=None):

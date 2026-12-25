@@ -217,6 +217,10 @@ class Sounds:
             self.known[slot] = sound is not False
         return self.known[slot]
 
+    def sure(self, slot):
+        """Whether the games use this place, and for sounds."""
+        return self._share(slot) is True
+
     def field(self, field, values):
         """The same for a field of the settings in a package. values: what the port puts there."""
         if field not in self.known:
@@ -243,6 +247,10 @@ class Origin:
 
     def __init__(self, source, target):
         self.source, self.target = source, target
+
+    @property
+    def said(self):
+        return self.source.names | self.target.names
 
     def of_name(self, name):
         """A name in a ported setting. It is Season 3's own only when the source game never says it."""
@@ -309,6 +317,17 @@ def text_names(folders, known, origin, sounds):
                 judge = judge or origin().of_lines(text, path.name)
             found[key] = found.get(key, False) or not known[key] or judge(at, name)
     return found, steps, joined
+
+
+def unknown(folders, known, said, sounds):
+    """Names in a place both games only use for sounds, that are no event and that neither game says itself.
+
+    said: what the games say. A port can extend a file of the target game, which keeps the words of that file."""
+    found = {}
+    for path in text_files(folders):
+        sure = lambda slot, name: slot is not None and sounds.sure(slot) and event_key(name) not in known and event_key(name) not in said  # noqa: E731
+        found.update((name, path.name) for *_, name in _places(path, _text(path), sure))
+    return found
 
 
 def rename_texts(folders, names, steps, origin, sounds, place=lambda path: path):

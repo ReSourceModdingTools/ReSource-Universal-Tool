@@ -188,6 +188,8 @@ EfctDefinition inspect_efct(const Package &p, const Asset &a)
         element.source = {e, 416};
         element.name = r.string(e);
         element.material = r.string(e + 64);
+        if (r.view.u64(e + 128))
+            element.fallback = r.string(e + 128);
         element.maximum_particles = r.view.u64(e + 56);
         element.header = r.bytes(e, 0x140);
         const auto children = r.view.u64(e + 0x28);
@@ -314,11 +316,8 @@ std::string efct_interchange_json(std::span<const Package> packages,
             const auto &e = d.elements[i];
             if (i)
                 out << ',';
-            std::string fallback;
-            if (reader.view.u64(e.source.offset + 128))
-                fallback = reader.string(e.source.offset + 128);
             out << "{\"name\":" << json_string(e.name) << ",\"id\":" << json_string(identity(e.header))
-                << ",\"material\":" << json_string(e.material) << ",\"fallback\":" << json_string(fallback)
+                << ",\"material\":" << json_string(e.material) << ",\"fallback\":" << json_string(e.fallback)
                 << ",\"maximumParticles\":" << e.maximum_particles << ",\"headerHex\":" << json_string(hex(e.header))
                 << ",\"children\":[";
             for (std::size_t j = 0; j < e.children.size(); ++j)

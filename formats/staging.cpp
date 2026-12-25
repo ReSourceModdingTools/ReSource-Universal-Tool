@@ -177,14 +177,21 @@ void StagedExport::publish(std::string_view manifest)
         throw Error(failure_);
     if (published_)
         throw Error("Export has already finished");
-    const bool merge = fs::exists(native_io_path(destination_));
+    bool merge = fs::exists(native_io_path(destination_));
     if (merge && !fs::is_directory(native_io_path(destination_)))
         throw Error("Export destination is a file");
     write(staging_ / "resource-export.json",
           {reinterpret_cast<const std::uint8_t *>(manifest.data()), manifest.size()});
     if (!merge)
-        publish_rename(staging_, destination_);
-    else
+    {
+        std::error_code error;
+        publish_rename(staging_, destination_, error);
+        // Another export into the same new directory can publish first: this one then adds its files to it.
+        merge = error && fs::is_directory(native_io_path(destination_));
+        if (error && !merge)
+            publish_rename(staging_, destination_);
+    }
+    if (merge)
     {
         // Replace identically named files and leave everything else in the directory alone.
         const auto root = native_io_path(staging_);

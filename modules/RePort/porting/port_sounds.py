@@ -344,6 +344,8 @@ def footstep_families(keys):
 
 def _importable(bank, names):
     """Split names by whether the shared importer can carry the event and everything it calls."""
+    from miles_v13_import import called, unsupported
+
     ready, blocked = [], {}
     for name in sorted(names):
         pending, seen = [name], set()
@@ -353,13 +355,10 @@ def _importable(bank, names):
                 if key.casefold() in seen:
                     continue
                 seen.add(key.casefold())
-                for action in bank.event(key)['actions']:
-                    if 'childEvent' in action:
-                        pending.append(action['childEvent'])
-                    elif action.get('action') == 'stop':
-                        pending.append(action['target'].rsplit('/', 1)[-1])
-                    elif action.get('action') not in (None, 'stop_bus', 'marker'):
-                        raise ValueError(f"action {action['action']} has no target equivalent")
+                event = bank.event(key)
+                if reason := unsupported(bank, event):
+                    raise ValueError(f'{reason} has no target equivalent')
+                pending.extend(called(event))
             ready.append(name)
         except (KeyError, ValueError) as error:
             blocked[name] = str(error)
@@ -611,6 +610,9 @@ def deliver(name, out, *, target, sources=(), sequences=(), models=(), scripts=(
             meant |= {event_key(v) for guid, _, v in settings if event_key(v) in differs and guid not in spared and origin().of_name(v)}
             texts, types, joined = sound_names.text_names(ported, {key: key in differs for key in known}, origin, is_sound)
             meant |= {key for key, ours in texts.items() if ours}
+            if ported:
+                there = known.keys() | present.keys() | back.keys() | explicit.keys()
+                report['unknown'] = sound_names.unknown(ported, there, origin().said, is_sound)
             in_sequences = {}
             for guid, _, _, text in rows:
                 in_sequences.setdefault(event_key(text), set()).add(guid)
@@ -735,6 +737,8 @@ def messages(report):
     if report.get('absent_tables'):
         rows.append((True, 'Season 3 and this port do not have these impact tables, so their sounds cannot play: '
                      + ', '.join(report['absent_tables'])))
+    if report.get('unknown'):
+        rows.append((True, f"{len(report['unknown'])} sounds that the ported files name do not exist: " + ', '.join(sorted(report['unknown']))))
     if report.get('unresolved'):
         rows.append((True, f"{len(report['unresolved'])} sounds are in neither game's banks: "
                      + ', '.join(report['unresolved'])))

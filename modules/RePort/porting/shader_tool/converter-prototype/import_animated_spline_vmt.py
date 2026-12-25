@@ -36,19 +36,20 @@ def sheet_present(vmt, reference):
     return has_sheet(texture.read_bytes())
 
 
-def muzzle_profile(vmt):
-    _, values = parse_spritecard(vmt)
+def muzzle_profile(vmt, parsed=None):
+    parsed = parsed or parse_spritecard(vmt)
+    values = parsed[1]
     if values.get('$splinetype', '0') == '0' or '$ramptexture' not in values:
         return None
-    profile = spline_profile(vmt)
+    profile = spline_profile(vmt, parsed)
     return profile, profile.color_ramp
 
 
-def animated_spline_route(vmt):
-    reference, values = parse_spritecard(vmt)
+def animated_spline_route(vmt, parsed=None):
+    reference, values = parsed = parsed or parse_spritecard(vmt)
     if values.get('$splinetype', '0') == '0' or not sheet_present(vmt, reference):
         return None
-    spline_profile(vmt)  # a setting that cannot be converted is refused here, before the port starts
+    spline_profile(vmt, parsed)  # a setting that cannot be converted is refused here, before the port starts
     if '$ramptexture' in values:
         return MUZZLE_RAMP_ROUTE
     additive = values.get('$additive') == '1'
@@ -76,9 +77,3 @@ def save_animated_project(destination, package_name, material_name, material, ub
         manifest.write_text(json.dumps(build, indent=2) + "\n", encoding="utf-8")
         publish_project(staged, destination)
     return destination / "build.json"
-
-
-def import_animated_spline_vmt(vmt, destination, package_name, material_name):
-    from import_spline_vmt import import_spline_vmt
-
-    return import_spline_vmt(vmt, destination, package_name, material_name)

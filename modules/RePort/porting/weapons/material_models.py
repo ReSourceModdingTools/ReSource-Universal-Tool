@@ -29,10 +29,10 @@ def _row(pak, model, material, name):
         view.close()
 
 
-def write(folder, model, material):
-    """Adds the line for a model of a finished mod folder."""
+def write(folder, model, material, loaded=()):
+    """Adds the line for a model of a finished mod folder. loaded: the packages in use that hold models the job did not make again."""
     tools, wanted = tf2port.Tools(), (tf2port.name_guid(model), tf2port.name_guid(material))
-    for pak in sorted((folder / 'paks/Win64').glob('*.rpak')):
+    for pak in [*sorted((folder / 'paks/Win64').glob('*.rpak')), *loaded]:
         if {*wanted} <= tf2port.made(tools, pak).keys():
             with open(folder / NAME, 'a', encoding='ascii', newline='\n') as out:
                 out.write(' '.join(f'{v:X}' for v in _row(pak, *(int(g, 16) for g in wanted), model)) + f' {model}\n')

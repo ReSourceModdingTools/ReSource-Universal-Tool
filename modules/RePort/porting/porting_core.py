@@ -685,10 +685,15 @@ def _add_break_pieces(rows, rows_by_path, target, dependencies, evidence, option
                 pending.append(row)
 
 
+def relative_route(path, root):
+    return path.relative_to(root).as_posix() if path.is_relative_to(root) else path.name
+
+
 def scan(paths, target, dependencies=None, emit=None, cancel=None, evidence=None, options=None, *, model_results=None):
 
     rows, seen = [], set()
     inspections = []
+    particle_types = (options or {}).get('particle_types') or {}
     from port_packages import real_paths, tree_files
     real = real_paths()
     automatic_evidence = {}
@@ -715,12 +720,16 @@ def scan(paths, target, dependencies=None, emit=None, cancel=None, evidence=None
             key = str(resolved).casefold()
             if key in seen:
                 continue
-            if file != path and file.name.casefold() == 'resource-export.json':
+            if file != path:
                 import research_adapter
                 if research_adapter.is_export_receipt(file):
                     continue
             seen.add(key)
-            inspections.append((resolved, root, local_evidence, options))
+            # Particle effects ask for a material as a card, as a strip or as both: each form is a conversion of its own.
+            forms = particle_types.get(material_route_key(relative_route(resolved, root), ('.vmt',)), ()) if file.suffix.casefold() == '.vmt' else ()
+            for form in forms or (None,):
+                own = {**options, 'model_json_geometry_target': form} if form else options
+                inspections.append((resolved, root, local_evidence, own))
     # A large model must not serialize the independent texture and shader checks.
     models = []
     other = []
@@ -731,6 +740,8 @@ def scan(paths, target, dependencies=None, emit=None, cancel=None, evidence=None
         for (index, _), row in zip(
             batch, _inspect_all([item for _, item in batch], target, dependencies, options, cancel, limit)
         ):
+            if inspections[index][3] is not options:
+                row['id'] += ':form:' + inspections[index][3]['model_json_geometry_target']
             rows[index] = row
     del inspections, models, other
     if evidence is None:

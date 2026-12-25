@@ -276,6 +276,50 @@ def images(aliases, icons):
     return '\n'.join(lines)
 
 
+def earn_data(objects, rewards, texts, aliases, popup, size):
+    """The earn meter: rows of the 2 data tables, texts {name: text}, popup (route or None) with its size."""
+    named = {row['itemRef']: row for row in objects}
+
+    def fields(ref, name, building, ready, cost):
+        icons = [f'${quote(aliases.get(image, ""))}' for image in (building, ready)]
+        return f'{quote(ref)}, {quote(name)}, {", ".join(icons)}, {float(cost)!r}'
+
+    # A text can have an image in it: %$rui/image%.
+    texts = {name: re.sub(r'%\$([^%]+)%', lambda m: f'%${aliases.get(m[1], m[1])}%', text) for name, text in texts.items()}
+    titan = named['titan']
+    lines = [
+        *(f'global function ResourceTF2EarnData_{name}' for name in (
+            'GetTitan', 'GetReward', 'FindReward', 'GetText', 'GetPopup', 'GetPopupSize')),
+        '', 'global struct ResourceTF2EarnObject', '{', '    string ref', '    string name', '    asset buildingIcon', '    asset readyIcon',
+        '    float cost', '}', '',
+        'struct', '{', '    array<ResourceTF2EarnObject> rewards', '} file', '',
+        'ResourceTF2EarnObject function Object( string ref, string name, asset building, asset ready, float cost )', '{',
+        '    ResourceTF2EarnObject object', '    object.ref = ref', '    object.name = name', '    object.buildingIcon = building',
+        '    object.readyIcon = ready', '    object.cost = cost', '    return object', '}', '',
+        'ResourceTF2EarnObject function ResourceTF2EarnData_GetTitan()', '{',
+        f'    return Object( {fields("titan", titan["nameText"], titan["buildingImage"], titan["readyImage"], 1)} )', '}', '',
+        'array<ResourceTF2EarnObject> function Rewards()', '{', '    if ( file.rewards.len() > 0 )', '        return file.rewards',
+    ]
+    for row in rewards:
+        # A few boosts have no row in the earn table. Their own card has the picture.
+        shown = named.get(row['itemRef'], dict(buildingImage=row['image'], readyImage=row['image'], nameText=row['name']))
+        values = fields(row['itemRef'], shown['nameText'], shown['buildingImage'], shown['readyImage'], row['activationCost'])
+        lines.append(f'    file.rewards.append( Object( {values} ) )')
+    lines += [
+        '    return file.rewards', '}', '',
+        'ResourceTF2EarnObject function ResourceTF2EarnData_GetReward( int index )', '{', '    return Rewards()[index]', '}', '',
+        'int function ResourceTF2EarnData_FindReward( string ref )', '{',
+        '    foreach ( int index, ResourceTF2EarnObject reward in Rewards() )', '        if ( reward.ref == ref )', '            return index',
+        '    return -1', '}', '',
+        'string function ResourceTF2EarnData_GetText( string name )', '{', '    switch ( name )', '    {',
+        *(f'        case {quote(name)}: return {quote(text)}' for name, text in sorted(texts.items())),
+        '    }', '    return ""', '}', '',
+        'asset function ResourceTF2EarnData_GetPopup()', '{', f'    return ${quote(popup or "")}', '}', '',
+        'vector function ResourceTF2EarnData_GetPopupSize()', '{', f'    return <{float(size[0])!r}, {float(size[1])!r}, 0.0>', '}', '',
+    ]
+    return '\n'.join(lines)
+
+
 def keycaps(source, routes):
     """(UI script, client script). source is the key list of Season 3 (ui/_embedded_text.nut), routes {key cap widget: route}."""
     rows = re.findall(r'^\s*InitEmbeddedKeyRui\( \$"ui/([^"\n]+)\.rpak", "([^"\n]+)", ("(?:\\.|[^"\\])*") \)', source, re.M)
@@ -296,7 +340,7 @@ def keycaps(source, routes):
            'void function UICodeCallback_ResourceTitanfallHUD_ModInit()', '{', '}', '',
            'void function ResourceTitanfallHUD_RegisterKeycaps()', '{',
            '    if ( !file.initialized )', '    {',
-           '        array<string> actions = [ "TACTICAL", "ORDNANCE" ]',
+           '        array<string> actions = [ "TACTICAL", "ORDNANCE", "TITAN", "BOOST" ]',
            '        foreach ( string action in actions )', '        {',
            '            foreach ( string layout, asset route in file.variants )', '            {',
            '                string macro = "RESOURCE_TF2_" + action + "_" + layout',

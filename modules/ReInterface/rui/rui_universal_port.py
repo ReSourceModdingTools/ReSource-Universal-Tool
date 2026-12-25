@@ -103,6 +103,11 @@ def pack_atlases(recipes, output, name):
     return names
 
 
+def text_images(program):
+    """The images that the format texts of a callback program name: %$rui/image%."""
+    return {name.decode() for name in re.findall(rb'%\$([!-$&-~]+)%', Path(program).read_bytes())}
+
+
 def convert_universal(
     source,
     output,
@@ -194,7 +199,9 @@ def convert_universal(
         target_images = atlas_catalog([*targets, *target_resources], output / 'resource_sources/s3') if wanted else {}
     missing = {image for image in wanted if not sprite_source(target_images, image)}
     unavailable = sorted(image for image in missing if not sprite_source(source_images, image))
-    image_aliases = {image: name + '/' + image for image in sorted(missing - set(unavailable))}
+    # A text that the widget code builds names its images itself (%$rui/image%): those keep their own name.
+    in_text = text_images(source_dll)
+    image_aliases = {image: image if image in in_text else name + '/' + image for image in sorted(missing - set(unavailable))}
     # Imported sprite identities stay private even when no target installation
     # was supplied. Other mods may already import any of these source images.
     program = install_program(source_dll, paks)

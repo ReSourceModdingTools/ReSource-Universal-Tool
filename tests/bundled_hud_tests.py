@@ -246,6 +246,17 @@ class HudTests(unittest.TestCase):
             name: {p.relative_to(retail).as_posix(): p for p in (retail / name).rglob('*') if p.is_file()}
             for name in ('scripts/weapons/', 'scripts/vscripts/')
         }
+        folders['resource/r1_english.txt'] = {'a': self.write('retail/resource/r1_english.txt', '"BOOST_EARNED_DELTA_COMPACT" "%$rui/hud/gun%+%s1"\n')}
+        tables = {
+            'earn_meter_mp': [
+                dict(itemRef='titan', buildingImage='rui/hud/gun', readyImage='rui/hud/gun', nameText='#TITAN'),
+                dict(itemRef='boost_a', buildingImage='rui/hud/gun', readyImage='rui/none', nameText='#A'),
+            ],
+            'burn_meter_rewards': [
+                dict(itemRef='boost_a', name='#OTHER', image='rui/card', activationCost='0.7'),
+                dict(itemRef='boost_b', name='#B', image='rui/hud/gun', activationCost='0.25'),
+            ],
+        }
         widgets = ('ammo_counter', 'crosshair_plus', 'minimap_base', 'scoreboard_ping', 'targetinfo_a', 'not_the_hud')
         source = types.SimpleNamespace(data={'patch_suffix': r'\((\d+)\)$', 'label': 'Titanfall 2'}, root=retail)
         said = []
@@ -254,6 +265,7 @@ class HudTests(unittest.TestCase):
             mock.patch.object(convert, 'source_folder', lambda tools, source, name, work: folders[name]),
             mock.patch.object(convert, 'atlas_catalog', return_value={'rui/hud/gun': 'x.json'}),
             mock.patch.object(convert, 'key_caps', return_value=([], [], {'key_square_pc': 'ui/mine.rpak'})),
+            mock.patch.object(module, 'table', lambda tools, pak, name, work: tables[name]),
             mock.patch.object(module, 'overviews', return_value={'overviews/a': 4096}),
             mock.patch.object(module, 'used_classes', return_value={'mp_weapon_used'}),
             mock.patch.object(convert.rui, 'list_native_widgets', return_value=[{'name': w} for w in widgets]),
@@ -304,6 +316,23 @@ class HudTests(unittest.TestCase):
         listed = (scripts / 'scripts.rson').read_text()
         for path in scripts.glob('*.gnut'):
             self.assertIn(path.name, listed)
+
+    def test_images_in_program_texts(self):
+        from rui_universal_port import text_images
+
+        with tempfile.TemporaryDirectory() as folder:
+            program = Path(folder) / 'ui.dll'
+            program.write_bytes(b'\0%i`1%%%%`0%%$rui/hud/marker%%\0' + b'100`1%%`0%$rui/hud/other%\0%s%.0f%%%%\0')
+            self.assertEqual(text_images(program), {'rui/hud/marker', 'rui/hud/other'})
+
+    def test_earn_data(self):
+        text = (self.build() / 'scripts/vscripts/sh_resource_tf2_earn_data.gnut').read_text()
+        gun = '$"resource_titanfall_hud/rui/hud/gun"'
+        for part in (
+            f'Object( "titan", "#TITAN", {gun}, {gun}, 1.0 )', f'Object( "boost_a", "#A", {gun}, $"", 0.7 )',
+            f'Object( "boost_b", "#B", {gun}, {gun}, 0.25 )', 'return "%$resource_titanfall_hud/rui/hud/gun%+%s1"',
+        ):
+            self.assertIn(part, text)
 
     def test_a_changed_game_file_names_the_operation(self):
         edit = self.recipe.hud_overrides.Edit('a.gnut', 'nothing here')

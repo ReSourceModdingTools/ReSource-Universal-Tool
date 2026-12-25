@@ -67,5 +67,12 @@
     "ResourceTF2Ability_StimVisualsDisabled( $1, $2, $3 )"
    ]
   }
+ },
+ "scripts/vscripts/weapons/sh_phase_shift.gnut": {
+  "guards": {},
+  "words": {
+   "ColorCorrection_RegisterPhaseShift( SHIFTER_COLORCORRECTION )": "ResourceTF2Phase_SetSeason3Colors( SHIFTER_COLORCORRECTION )",
+   "localViewPlayer.IsPhaseShifted() && localViewPlayer.GetTeam()": "localViewPlayer.IsPhaseShifted() && !ResourceTF2Phase_IsMarked( localViewPlayer ) && localViewPlayer.GetTeam()"
+  }
  }
 }

@@ -2421,6 +2421,9 @@ def run_port(rows, options, emit=None, cancel=None):
         # all of them: when each decided for itself, 1 material could name another texture in each project.
         manifest, data = merge_projects(
             projects, run, name, deduplicate=options.get('deduplicate', True) and not options.get('merged_later'), link=True)
+        import model_states
+
+        report['weak_spot_models'] = model_states.add(run, manifest, data)
         if options.get('convert_camos', True):
             report['camos'] = port_camos.convert_graph(
                 manifest,

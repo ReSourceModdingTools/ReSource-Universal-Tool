@@ -1,12 +1,13 @@
 {
   "format": "resource-bundled-mod-v1",
   "label": "Robot NPC Assets",
-  "about": "The Spectre, Stalker, Reaper and Tick of Titanfall 2 for Season 3, with the parts they lose, Stalkers that crawl on, weak spots on the Reaper and Reapers that throw Ticks. The models come from your own Titanfall 2. The server and every player need it.",
+  "about": "The Spectre, Stalker, Reaper and Tick of Titanfall 2 for Season 3, with the parts they lose, Stalkers that crawl on, weak spots that glow for the player who aims at them and Reapers that throw Ticks. The models come from your own Titanfall 2. The server and every player need it.",
   "category": "titanfall2",
   "order": 90,
   "needs": [
     "core-script-overrides",
-    "asset-limits"
+    "asset-limits",
+    "vmt-materials"
   ],
   "sources": [
     "tf2"

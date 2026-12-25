@@ -1,0 +1,5 @@
+When: "CLIENT"
+Scripts:
+[
+    cl_resource_material_weak_spots.gnut
+]

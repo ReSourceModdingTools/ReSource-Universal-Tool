@@ -1939,10 +1939,12 @@ spatial::WayOut WorldService::way_out(const Walker& walker, int team, const std:
 
 std::vector<spatial::DropPlace> WorldService::drop_places(const Vec3& around, float nearest, float farthest,
                                                           const std::vector<Threat>& unseen_by, float sky,
-                                                          float room, std::size_t wanted_count)
+                                                          float room, std::size_t wanted_count, bool* unfinished)
 {
     Work work(*this, "drop_places", kNoHandle);
     Place middle;
+    if (unfinished)
+        *unfinished = false;
     if (!ground(around, middle))
         return {};
     spatial::DropQuery query;
@@ -1955,8 +1957,10 @@ std::vector<spatial::DropPlace> WorldService::drop_places(const Vec3& around, fl
     bool open = false;
     std::vector<spatial::DropPlace> result = spatial::drop_places(
         nav_, traces_, tracer_, middle, mover_of({}), body_, query, settings_.drop_seconds, wanted_count,
-        work.until(settings_.shares.dead_ground_flood), work.until(1), open);
+        work.until(settings_.shares.drop_flood), work.until(settings_.shares.drop_weigh), work.until(1), open);
     work.ran_out(open);
+    if (unfinished)
+        *unfinished = open;
     return result;
 }
 

@@ -270,7 +270,7 @@ class WorldService final : public WorldApi
     bool clip_place_kind(const std::string& kind) const override;
     std::vector<spatial::DropPlace> drop_places(const Vec3& around, float nearest, float farthest,
                                                 const std::vector<Threat>& unseen_by, float sky, float room,
-                                                std::size_t wanted) override;
+                                                std::size_t wanted, bool* unfinished = nullptr) override;
     std::vector<spatial::Ride> ziplines() const override;
     bool line_points(Handle line, std::vector<Vec3>& out) const override;
     spatial::Throw throw_arc(const ThrowWish& wish) override;

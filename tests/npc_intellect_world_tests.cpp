@@ -47,6 +47,7 @@ struct Box
     Vec3 low, high;
     Handle entity = kNoHandle;
     bool in_mesh = true; // false: it moves, the mesh does not know it
+    bool sky = false;
 };
 
 std::vector<Box> town()
@@ -131,6 +132,7 @@ class BoxRays final : public TraceSource
         {
             best = {};
             best.hit = best.inside = true;
+            best.sky = box.sky;
             best.fraction = 0;
             best.position = from;
             best.entity = box.entity;
@@ -141,6 +143,7 @@ class BoxRays final : public TraceSource
         float normal[3] = {0, 0, 0};
         normal[side] = way[side] > 0 ? -1.0f : 1.0f;
         best.hit = true;
+        best.sky = box.sky;
         best.fraction = enter;
         best.normal = {normal[0], normal[1], normal[2]};
         // A hair before the surface, as the engine does it.
@@ -960,6 +963,32 @@ void drop_tests()
     check(!places.empty() && hidden.size() == 1 &&
               hidden.front().seen <= s.exposure(places.front().position, Stance::standing, threats).seen,
           "world: a place out of sight counts for more");
+
+    // Flat ground with nothing on it, all of it in view, under a sky far lower than what is asked for.
+    const float far_off = 100000;
+    const auto lid = [&](bool sky) {
+        return Box{{-far_off, -far_off, 268}, {far_off, far_off, 300}, kNoHandle, false, sky};
+    };
+    const Vec3 centre{960, 960, 0};
+    Site open_ground({lid(true)});
+    bool unfinished = true;
+    const std::vector<Threat> watcher{threat_at({960, 1500, 0})};
+    const std::vector<spatial::DropPlace> seen =
+        open_ground.service.drop_places(centre, 150, 900, watcher, 4096, 96, 6, &unfinished);
+    check(seen.size() == 6 && !unfinished && seen.front().seen > 0.35f,
+          "world: a low sky is open air and a place in view is still a place");
+    Site roofed({lid(false)});
+    check(roofed.service.drop_places(centre, 150, 900, {}, 4096, 96, 6, &unfinished).empty() && !unfinished,
+          "world: under a roof nothing comes down");
+    // Every look at the clock takes a while, so the places cannot all be weighed.
+    Site slow({lid(true)});
+    slow.clock_step = 0.00001;
+    const std::vector<spatial::DropPlace> soon =
+        slow.service.drop_places(centre, 150, 900, watcher, 4096, 96, 6, &unfinished);
+    check(!soon.empty() && unfinished, "world: too little time to weigh every place still finds one");
+    slow.clock_step = 0.01;
+    check(slow.service.drop_places({300, 300, 0}, 150, 900, watcher, 4096, 96, 6, &unfinished).empty() && unfinished,
+          "world: no time at all is told, not taken for no place");
 }
 
 void clip_place_tests()

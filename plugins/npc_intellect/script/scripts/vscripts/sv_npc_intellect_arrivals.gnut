@@ -127,27 +127,56 @@ float function NpcIntellect_BringReinforcements( entity caller, int team, vector
     if ( !IsValid( caller ) || !caller.IsNPC() )
         return 0.0
 
-    array<string> exits = []
-    array<string> clips = [ exitA, exitB, exitC, exitD ]
-    foreach ( string exit in clips )
-    {
-        if ( exit != "" && caller.Anim_HasSequence( exit ) )
-            exits.append( exit )
-    }
-    return SendPod( caller, caller.GetAISettingsName(), team, place, count, nearest, farthest, tries, stay, exits )
+    array<string> exits = ClipsOf( caller, [ exitA, exitB, exitC, exitD ] )
+    return SendPod( caller, caller, caller.GetAISettingsName(), team, place, count, nearest, farthest, tries, stay, exits )
 }
 
-float function NpcIntellect_BringMechanized( entity caller, int team, vector place, string aiSettings, int count, float nearest, float farthest, int tries, float stay )
+array<string> function ClipsOf( entity who, array<string> clips )
 {
-    // A machine whose model this level did not load cannot come.
-    if ( !ModelIsPrecached( Dev_GetAISettingAssetByKeyField_Global( aiSettings, "DefaultModelName" ) ) )
-        return Refuse( caller, "pod", "the level did not load " + aiSettings )
-
-    array<string> exits = []
-    return SendPod( caller, aiSettings, team, place, count, nearest, farthest, tries, stay, exits )
+    array<string> has = []
+    foreach ( string clip in clips )
+    {
+        if ( clip != "" && who.Anim_HasSequence( clip ) )
+            has.append( clip )
+    }
+    return has
 }
 
-float function SendPod( entity caller, string aiSettings, int team, vector place, int count, float nearest, float farthest, int tries, float stay, array<string> exits )
+// A pod with machines alone. `kinds` are settings of theirs with a space between them, the first this level loaded the
+// model of comes. `exitA` to `exitD` as above, for the machine's own model.
+float function NpcIntellect_BringMechanized( entity caller, int team, vector place, string kinds, int count, float nearest, float farthest, int tries, float stay,
+    string exitA, string exitB, string exitC, string exitD )
+{
+    if ( !IsValid( caller ) || !caller.IsNPC() )
+        return 0.0
+
+    array<string> known = GetAllNPCSettings()
+    foreach ( string kind in split( kinds, " " ) )
+    {
+        // The game raises an error when asked about settings it does not have.
+        if ( known.find( kind ) == -1 )
+            continue
+
+        asset model = Dev_GetAISettingAssetByKeyField_Global( kind, "DefaultModelName" )
+        if ( model == $"" || !ModelIsPrecached( model ) )
+            continue
+
+        // Nobody of the crew is there yet, so its model alone tells which clips there are and where they lead.
+        entity shape = CreatePropDynamic( model, place, < 0, 0, 0 > )
+        if ( !IsValid( shape ) )
+            continue
+        shape.NotSolid()
+        shape.MakeInvisible()
+        array<string> exits = ClipsOf( shape, [ exitA, exitB, exitC, exitD ] )
+        float seconds = SendPod( caller, shape, kind, team, place, count, nearest, farthest, tries, stay, exits )
+        shape.Destroy()
+        return seconds
+    }
+    return Refuse( caller, "pod", "the level loaded no model of " + kinds )
+}
+
+// `shape` has the model of the crew.
+float function SendPod( entity caller, entity shape, string aiSettings, int team, vector place, int count, float nearest, float farthest, int tries, float stay, array<string> exits )
 {
     if ( aiSettings == "" || count < 1 )
         return 0.0
@@ -165,7 +194,7 @@ float function SendPod( entity caller, string aiSettings, int team, vector place
     pod.body.NotSolid()
     pod.body.MakeInvisible()
 
-    string why = PlanPod( pod, caller, place, nearest, farthest, tries, exits )
+    string why = PlanPod( pod, caller, shape, place, nearest, farthest, tries, exits )
     if ( why != "" )
     {
         pod.body.Destroy()
@@ -177,7 +206,7 @@ float function SendPod( entity caller, string aiSettings, int team, vector place
     if ( pod.exits.len() > 0 )
     {
         foreach ( string exit in pod.exits )
-            crew = max( crew, caller.GetSequenceDuration( exit ) )
+            crew = max( crew, shape.GetSequenceDuration( exit ) )
         crew *= ( ( count - 1 ) / pod.exits.len() + 1 )
     }
     thread PodThread( pod )
@@ -185,7 +214,7 @@ float function SendPod( entity caller, string aiSettings, int team, vector place
 }
 
 // Where it lands and how it stands there. Answers with what is wrong, "" when it can come.
-string function PlanPod( Pod pod, entity caller, vector place, float nearest, float farthest, int tries, array<string> exits )
+string function PlanPod( Pod pod, entity caller, entity shape, vector place, float nearest, float farthest, int tries, array<string> exits )
 {
     entity body = pod.body
     int seat = body.LookupAttachment( "ATTACH" )
@@ -240,7 +269,7 @@ string function PlanPod( Pod pod, entity caller, vector place, float nearest, fl
             array<string> fits = []
             foreach ( string exit in exits )
             {
-                vector end = spot + NpcIntellect_TurnBy( seatOffset + NpcIntellect_TurnBy( NpcIntellect_ClipMove( caller, exit ), seatYaw ), yaw )
+                vector end = spot + NpcIntellect_TurnBy( seatOffset + NpcIntellect_TurnBy( NpcIntellect_ClipMove( shape, exit ), seatYaw ), yaw )
                 if ( StandsFree( caller, spot, end ) )
                     fits.append( exit )
             }
@@ -528,7 +557,7 @@ void function StepOutThread( Pod pod, string exit )
     entity npc = CreateCrew( pod.aiSettings, pod.team, body.GetAttachmentOrigin( seat ), body.GetAttachmentAngles( seat ), pod.squadName )
     if ( npc == null )
         return
-    // A model of its own choice may be without the clip the caller's has.
+    // A model of its own choice may be without the clip.
     if ( !npc.Anim_HasSequence( exit ) )
     {
         StandAround( pod, npc, RandomFloat( 360.0 ) )

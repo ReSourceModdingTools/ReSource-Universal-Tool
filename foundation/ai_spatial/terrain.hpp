@@ -112,11 +112,13 @@ struct DropQuery
     float exposure_seconds = 0;      // seconds of walk being seen is worth
     std::vector<Threat> threats;
 };
-// The best first, `wanted` at most. `open` is set when time ran out before all were looked at.
+// The best first, `wanted` at most. `open` is set when time ran out before all were looked at: none found then says
+// nothing. Each stage has its own end, so weighing the places never eats the time to test the best of them. A place
+// nobody had the time to weigh counts as in full view.
 std::vector<DropPlace> drop_places(const NavSource& nav, TraceSource& rays, ExposureTracer& exposure,
                                    const Place& middle, const Mover& mover, const Body& body, const DropQuery& query,
-                                   float limit, std::size_t wanted, const More& flood_more, const More& more,
-                                   bool& open);
+                                   float limit, std::size_t wanted, const More& flood_more, const More& weigh_more,
+                                   const More& more, bool& open);
 // Where to walk behind somebody who carries a shield toward a threat. `rank` 0 is directly behind.
 Vec3 shield_shadow(const Vec3& carrier, const Vec3& threat, float shield_half_width, std::size_t rank,
                    const Body& body, bool& fits);

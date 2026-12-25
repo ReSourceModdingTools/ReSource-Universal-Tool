@@ -62,6 +62,7 @@ global function DEV_TestHack
 global function DEV_TestBackup
 global function DEV_TestBackupCut
 global function DEV_TestDropPod
+global function DEV_TestSpectrePod
 global function DEV_TestDropship
 global function DEV_TestMorale
 global function DEV_TestDisorient
@@ -450,6 +451,7 @@ void function DEV_NpcHelp()
 	printt( "DEV_TestHack( start )            hack a radio with use, true starts it at once" )
 	printt( "DEV_TestBackup()                 a call for backup" )
 	printt( "DEV_TestDropPod()                backup by drop pod" )
+	printt( "DEV_TestSpectrePod()             backup by a drop pod with Spectres alone" )
 	printt( "DEV_TestDropship()               backup by dropship and ropes" )
 	printt( "DEV_TestBackupCut( how )         a call that is cut: \"disorient\", \"jam\" or \"kill\"" )
 	printt( "--- body and mind" )
@@ -1833,6 +1835,12 @@ void function DEV_TestDropPod()
 	thread TestBackup_Thread( "", "drop_pod" )
 }
 
+// Console: script DEV_TestSpectrePod()
+void function DEV_TestSpectrePod()
+{
+	thread TestBackup_Thread( "", "drop_pod", "mechanized" )
+}
+
 // Console: script DEV_TestDropship()
 void function DEV_TestDropship()
 {
@@ -1855,7 +1863,7 @@ void function NpcTest_OnlyWay( int type, string way )
 		NpcTest_Change( "team.json", "/backup/authority/" + i + "/odds", 1.0 )
 }
 
-void function TestBackup_Thread( string cutBy, string way = "" )
+void function TestBackup_Thread( string cutBy, string way = "", string kindOfHelp = "reinforcements" )
 {
 	string watchFor = "1 man calls, is answered after a few seconds, and help comes by drop pod or on foot. It can be refused: run it again"
 	if ( cutBy != "" )
@@ -1864,6 +1872,10 @@ void function TestBackup_Thread( string cutBy, string way = "" )
 		watchFor = "after the call a pod falls from the sky near them, its door flies off and 4 soldiers step out of it and join the fight"
 	else if ( way == "dropship" )
 		watchFor = "after the call a dropship flies in and stands in the air, 4 soldiers slide down its ropes with a hand on the rope, land and fight, then it leaves"
+	if ( kindOfHelp == "mechanized" )
+		watchFor = "after the call a pod falls from the sky near them and 4 Spectres step out of it and fight"
+	if ( cutBy == "" )
+		watchFor += ". The soldiers you see first are the ones who call"
 	int run = NpcTest_Begin( "call for backup " + cutBy + way, watchFor, "script.arrival_refused,script.rope_ride,backup.,comms.call_denied,comms.jammed,comm.voiced" )
 	array<entity> soldiers = NpcTest_Facing( "comms,rifleman,rifleman", 1000.0, 0.0 )
 	if ( soldiers.len() == 0 )
@@ -1877,7 +1889,7 @@ void function TestBackup_Thread( string cutBy, string way = "" )
 	string kind = types[0]
 	if ( way != "" )
 	{
-		int type = types.find( "reinforcements" )
+		int type = types.find( kindOfHelp )
 		if ( type == -1 )
 			return
 		kind = types[type]

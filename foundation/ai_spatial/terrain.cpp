@@ -363,8 +363,8 @@ WayOut way_out(const NavSource& nav, ExposureTracer& exposure, const Place& from
 
 std::vector<DropPlace> drop_places(const NavSource& nav, TraceSource& rays, ExposureTracer& exposure,
                                    const Place& middle, const Mover& mover, const Body& body, const DropQuery& query,
-                                   float limit, std::size_t wanted, const More& flood_more, const More& more,
-                                   bool& open)
+                                   float limit, std::size_t wanted, const More& flood_more, const More& weigh_more,
+                                   const More& more, bool& open)
 {
     struct Candidate
     {
@@ -378,14 +378,23 @@ std::vector<DropPlace> drop_places(const NavSource& nav, TraceSource& rays, Expo
         const float away = polygon ? distance_2d(polygon->centre, middle.position) : -1.0f;
         if (away < query.nearest || away > query.farthest)
             continue;
-        if (!go_on(more))
+        candidates.push_back({polygon, query.threats.empty() ? 0.0f : 1.0f, reached.seconds});
+    }
+    // The nearest first: the time goes to those that can still be the best.
+    std::sort(candidates.begin(), candidates.end(), [](const Candidate& a, const Candidate& b) {
+        return a.cost != b.cost ? a.cost < b.cost : a.polygon->key < b.polygon->key;
+    });
+    bool weigh = !query.threats.empty();
+    for (Candidate& candidate : candidates)
+    {
+        if (weigh && !go_on(weigh_more))
         {
+            weigh = false;
             open = true;
-            break;
         }
-        const float seen =
-            query.threats.empty() ? 0.0f : exposure.at(polygon->centre, Stance::standing, query.threats).seen;
-        candidates.push_back({polygon, seen, reached.seconds + seen * query.exposure_seconds});
+        if (weigh)
+            candidate.seen = exposure.at(candidate.polygon->centre, Stance::standing, query.threats).seen;
+        candidate.cost += candidate.seen * query.exposure_seconds;
     }
     std::sort(candidates.begin(), candidates.end(), [](const Candidate& a, const Candidate& b) {
         return a.cost != b.cost ? a.cost < b.cost : a.polygon->key < b.polygon->key;
@@ -405,7 +414,8 @@ std::vector<DropPlace> drop_places(const NavSource& nav, TraceSource& rays, Expo
         // Above what a person steps over, so a kerb or a slope is no roof.
         const Vec3 low = at + Vec3{0, 0, body.step}, high = at + Vec3{0, 0, std::max(query.sky, body.height)};
         const Hit roof = rays.hull(low, high, {-half, -half, 0}, {half, half, 0}, Ray::body);
-        if (roof.hit || roof.inside)
+        // The sky is where it comes from, however low the level has it.
+        if (roof.inside || (roof.hit && !roof.sky))
             continue;
         // The search went outward. A ledge he drops down from is no way back up.
         PathQuery back;

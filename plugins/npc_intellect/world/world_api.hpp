@@ -216,9 +216,10 @@ class WorldApi
 
     // Reachable ground under open air, between 2 distances of a place, for whatever comes down from above. The best
     // first: a short walk to that place, out of sight of `unseen_by`. `room` is half the width of what comes down.
+    // `unfinished` is set when time ran out before all of them were looked at: then none is no answer.
     virtual std::vector<spatial::DropPlace> drop_places(const Vec3& around, float nearest, float farthest,
                                                         const std::vector<Threat>& unseen_by, float sky, float room,
-                                                        std::size_t wanted) = 0;
+                                                        std::size_t wanted, bool* unfinished = nullptr) = 0;
     // Where a clip fits that needs something around him: `kind` is a row of world.json "clip_places". Within a distance
     // of `around`, the soonest first. Empty with an unknown kind too, clip_place_kind tells.
     virtual std::vector<spatial::ClipPlace> clip_places(const Walker& walker, const std::string& kind,

@@ -99,17 +99,21 @@
   "backup.mechanized": [
    {
     "function": "NpcIntellect_BringMechanized",
-    "signature": "float functionref( entity, int, vector, string, int, float, float, int, float )",
+    "signature": "float functionref( entity, int, vector, string, int, float, float, int, float, string, string, string, string )",
     "args": [
      { "type": "entity", "from": "source", "optional": true },
      { "type": "int", "from": "team" },
      { "type": "vector", "from": "position" },
-     { "type": "string", "value": "npc_spectre" },
+     { "type": "string", "value": "npc_spectre_tf2_port npc_spectre" },
      { "type": "int", "from": "count" },
      { "type": "float", "from": "nearest" },
      { "type": "float", "from": "farthest" },
      { "type": "int", "from": "tries" },
-     { "type": "float", "from": "stay_s" }
+     { "type": "float", "from": "stay_s" },
+     { "type": "string", "value": "pt_dp_exit_a" },
+     { "type": "string", "value": "pt_dp_exit_b" },
+     { "type": "string", "value": "pt_dp_exit_c" },
+     { "type": "string", "value": "pt_dp_exit_d" }
     ]
    }
   ],

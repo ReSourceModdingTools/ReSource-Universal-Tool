@@ -61,6 +61,8 @@ struct Layout
     // Rays.
     std::uint32_t tracer = 0, hit_position = 0, hit_normal = 0, hit_fraction = 0, hit_contents = 0, hit_all_solid = 0,
                   hit_start_solid = 0, hit_entity = 0, trace_size = 0, ray_size = 0;
+    std::uint32_t hit_surface_flags = 0;
+    std::int64_t sky_flag = 0;
     std::uint32_t hit_surface = 0, surfaces = 0; // 0: this build does not tell what a wall is made of
     std::int64_t mask_shot = 0, mask_sight = 0, mask_body = 0, mask_ground = 0, mask_thrown = 0, slot_npc = 0,
                  slot_player = 0, index_bits = 0, invalid_handle = 0;
@@ -721,6 +723,7 @@ class GameRays final : public TraceSource
             out.inside = solid;
             out.position = end;
             out.normal = read<Vec3>(trace, l.hit_normal);
+            out.sky = (read<std::uint16_t>(trace, l.hit_surface_flags) & l.sky_flag) != 0;
             if (l.hit_surface)
                 out.surface = read<std::uint8_t>(trace, l.hit_surface);
             out.fraction = whole > 0 ? (std::clamp)(distance(from, end) / whole, 0.0f, 1.0f) : 0.0f;
@@ -1493,6 +1496,8 @@ class World final : public Module
         from.field("trace.all_solid", 1, l.hit_all_solid);
         from.field("trace.start_solid", 1, l.hit_start_solid);
         from.field("trace.entity", 8, l.hit_entity);
+        from.field("trace.surface_flags", 2, l.hit_surface_flags);
+        from.value("surface_flag.sky", l.sky_flag);
         from.size("trace", l.trace_size);
         from.size("ray", l.ray_size);
         from.value("trace_mask.shot", l.mask_shot);

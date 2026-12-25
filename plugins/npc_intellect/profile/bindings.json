@@ -2185,6 +2185,10 @@
       "0x48",
       1
      ],
+     "surface_flags": [
+      "0x4a",
+      2
+     ],
      "entity": [
       "0x60",
       8
@@ -2483,6 +2487,9 @@
     },
     "task": {
      "scripted_dialogue": 125
+    },
+    "surface_flag": {
+     "sky": 4
     },
     "nav_flag": {
      "walk": 1,

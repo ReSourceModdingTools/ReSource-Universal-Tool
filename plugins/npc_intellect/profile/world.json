@@ -151,6 +151,8 @@
   "entries_flood": 0.4,
   "clearing_thresholds": 0.5,
   "dead_ground_flood": 0.4,
+  "drop_flood": 0.25,
+  "drop_weigh": 0.6,
   "escape_flood": 0.3,
   "escape_gather": 0.5
  },

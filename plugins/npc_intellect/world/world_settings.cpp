@@ -197,6 +197,8 @@ const std::vector<ShareName>& share_names()
                                                  {"entries_flood", &WorkShares::entries_flood},
                                                  {"clearing_thresholds", &WorkShares::clearing_thresholds},
                                                  {"dead_ground_flood", &WorkShares::dead_ground_flood},
+                                                 {"drop_flood", &WorkShares::drop_flood},
+                                                 {"drop_weigh", &WorkShares::drop_weigh},
                                                  {"escape_flood", &WorkShares::escape_flood},
                                                  {"escape_gather", &WorkShares::escape_gather}};
     return names;

@@ -28,6 +28,8 @@ struct WorkShares
     float entries_flood = 0;
     float clearing_thresholds = 0;
     float dead_ground_flood = 0;
+    float drop_flood = 0;
+    float drop_weigh = 0;
     float escape_flood = 0, escape_gather = 0;
 };
 struct ShareName

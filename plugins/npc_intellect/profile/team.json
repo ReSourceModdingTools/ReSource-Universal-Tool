@@ -87,7 +87,7 @@
     "id": "radio_carrier",
     "caller": [{"fact": "role.comms", "at_least": 1}, {"fact": "may_attack", "at_least": 1}],
     "when": [],
-    "asks_as": "reinforcements",
+    "asks_as": "both",
     "granted_by": ["squad", "command"],
     "odds": 0.45,
     "weights": {"need": 0.3, "seniority": 0.2, "enemy_known": 0.15, "sent": -0.15},
@@ -107,7 +107,7 @@
   ],
   // entries: the ways in, tried in this order until 1 fits. sky and room are the open air above the landing and half
   // the width of what comes down, without sky they walk in by the row of that id in world.json. seen_most: how much
-  // of the landing the opponent may see. numbers go to the task by name. join_below: when less than this share of the
+  // of the landing the opponent may see, 1: a place out of sight is only liked better. numbers go to the task by name. join_below: when less than this share of the
   // squad lives, those who came join it.
   "types": [
    {
@@ -123,7 +123,7 @@
       "farthest": 1200,
       "sky": 4096,
       "room": 96,
-      "seen_most": 0.35,
+      "seen_most": 1,
       "looks": 6,
       "numbers": {"nearest": 0, "farthest": 150, "tries": 24, "stay_s": 20}
      },
@@ -136,7 +136,7 @@
       "farthest": 2000,
       "sky": 2048,
       "room": 160,
-      "seen_most": 0.35,
+      "seen_most": 1,
       "looks": 6,
       "numbers": {"nearest": 0, "farthest": 300, "tries": 24, "height": 700}
      },
@@ -174,13 +174,13 @@
      {
       "id": "drop_pod",
       "task": "backup.mechanized",
-      "count": 2,
+      "count": 4,
       "seconds": 0,
       "nearest": 150,
       "farthest": 1200,
       "sky": 4096,
       "room": 96,
-      "seen_most": 0.35,
+      "seen_most": 1,
       "looks": 6,
       "numbers": {"nearest": 0, "farthest": 150, "tries": 24, "stay_s": 20}
      }

@@ -76,6 +76,7 @@ struct Hit
     Vec3 position;
     Vec3 normal;
     Handle entity = kNoHandle; // kNoHandle: the world itself, or nothing
+    bool sky = false;          // what it met is the sky, not something to bump into
     int surface = -1;          // for surface_name, below 0: not known
 };
 

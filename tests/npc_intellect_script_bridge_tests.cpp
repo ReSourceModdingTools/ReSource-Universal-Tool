@@ -14,6 +14,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <functional>
+#include <map>
 #include <memory>
 #include <filesystem>
 #include <regex>
@@ -357,6 +358,10 @@ void settings_tests()
     // Anim_PlayOnly keeps the place of the clip before it (flag 0x8 of m_animNetworkFlags), and the entity goes back
     // there when nothing else moves it.
     std::string held;
+    // The game knows a function only by the exact types of its declaration.
+    std::map<std::string, std::string> declared;
+    const std::regex declares("(?:^|\\n)([\\w<> ]+) function (\\w+)(\\([^)]*\\))");
+    const std::regex parameters("([\\w>]) +\\w+(?: *= *(?:<[^>]*>|[^,)]*))?(?= *[,)])");
     const std::regex plays("(\\w+)\\.Anim_PlayOnly\\(");
     for (const auto& each : std::filesystem::recursive_directory_iterator(scripts))
     {
@@ -368,6 +373,10 @@ void settings_tests()
         for (const std::string& name : names)
             if (std::regex_search(source, std::regex("\\b" + name + "\\b")))
                 named += name + " ";
+        for (std::sregex_iterator one(source.begin(), source.end(), declares), end; one != end; ++one)
+            declared[(*one)[2].str()] =
+                (*one)[1].str() + " functionref" +
+                std::regex_replace(std::regex_replace((*one)[3].str(), std::regex("\\s+"), " "), parameters, "$1");
         for (std::sregex_iterator play(source.begin(), source.end(), plays), end; play != end; ++play)
         {
             const std::string after = play->suffix().str();
@@ -376,6 +385,19 @@ void settings_tests()
                 held += each.path().filename().string() + " ";
         }
     }
+    std::string differs;
+    const std::function<void(const TaskFunction&)> compare = [&](const TaskFunction& call) {
+        const auto own = declared.find(call.function);
+        if (own != declared.end() && !same_signature(call.signature, own->second))
+            differs += call.function + " ";
+        for (const TaskFunction& next : call.then)
+            compare(next);
+    };
+    for (const auto& [task, calls] : settings.tasks)
+        for (const TaskFunction& call : calls)
+            compare(call);
+    check(!declared.empty() && differs.empty(),
+          ("script_bridge: the profile calls the shipped scripts with the types they declare " + differs).c_str());
     check(held.empty(), ("script_bridge: a clip without a place does not keep the one before it " + held).c_str());
     check(files > 0 && named.empty(), ("script_bridge: a shipped script needs no native of the plugin " + named).c_str());
 }

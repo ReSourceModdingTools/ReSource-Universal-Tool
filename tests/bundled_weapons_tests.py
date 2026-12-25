@@ -611,6 +611,21 @@ class Kept(unittest.TestCase):
             self.assertEqual(run.call_args.args[1:3], (old, [Path('work/effects.rpak'), *new]))
             self.assertEqual(run.call_args.args[3], [*new, *there])
 
+    def test_a_new_bank_keeps_the_events_of_the_bank_it_replaces(self):
+        with tempfile.TemporaryDirectory() as folder:
+            game = Path(folder)
+            (game / build.mod_banks.SHIP).mkdir(parents=True)
+            (game / build.mod_banks.PROJECT).write_bytes(b'project')
+            for there, events in ((False, ['gun_fire']), (True, ['cloak_on', 'gun_fire'])):
+                if there:
+                    (game / build.mod_banks.SHIP / 'guns_audio.mbnk').write_bytes(b'bank')
+                with mock.patch('universal_map_audio_names.miles_inventory', return_value=[('guns_audio.mbnk', 'cloak_on')]), \
+                        mock.patch.object(build.mod_banks, '_place', return_value=([], None, False)), \
+                        mock.patch.object(build.mod_banks, 'bank_names', return_value=[]), \
+                        mock.patch.object(build.port_sounds, 'deliver', return_value={'status': 'complete'}) as run:
+                    build.mod_banks.add_bank(game, 'mod', game, game / 'work', 'guns', sources=[], events=['gun_fire'])
+                self.assertEqual(run.call_args.kwargs['events'], events)
+
     def test_a_finished_weapon_can_extend_a_file_of_the_game(self):
         mod = build.Mod.__new__(build.Mod)
         mod.games = mock.Mock(own_text=lambda route: ({'scripts/weapons/_base.txt': '"WeaponData" { "viewmodel" "theirs" "playermodel" "theirs" }'}[route], 'utf-8'))

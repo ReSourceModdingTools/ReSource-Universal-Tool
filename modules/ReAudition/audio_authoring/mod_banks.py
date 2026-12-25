@@ -72,6 +72,13 @@ def bank_ahead(game, work, name, *, sources, needs=(), events=(), scripts=()):
     return ahead
 
 
+def replaced_events(bank):
+    """The events of an installed bank that a new one of the same name takes the place of."""
+    from universal_map_audio_names import miles_inventory
+
+    return {event for _, event in miles_inventory(rut_paths.HOST, [bank])} if Path(bank).is_file() else set()
+
+
 def add_bank(game, folder, output, work, name, *, sources, needs=(), events=(), renames=None, packages=(), models=(),
              scripts=(), ahead=None):
     """Bring the sounds these packages, scripts and events ask for and Season 3 lacks into the mod folder.
@@ -79,6 +86,7 @@ def add_bank(game, folder, output, work, name, *, sources, needs=(), events=(), 
     folder: the mod folder in output, which is laid out like the game. needs: banks of mods this one needs.
     renames: source event -> its new name, for a name Season 3 uses for another sound.
     ahead: what bank_ahead() of the same game, work folder and name gave.
+    The bank replaces the installed one of the same name, so it keeps every event of that: other mods play them too.
     Another installed mod may bank the same event, so the result does not depend on the order of installs: the client
     plays the row of the bank loaded last (r5apex 0x1409AFB70, 0x14095B480) and the server keeps 1 row (0x14103DDF0).
     Returns the report of port_sounds.deliver(). Sounds that could not be brought are listed there.
@@ -89,6 +97,7 @@ def add_bank(game, folder, output, work, name, *, sources, needs=(), events=(), 
     banks, project, known = _place(game, work, name, needs)
     installed, bank = game / PROJECT, name + '_audio'
     names, old = bank_names(installed), installed.read_bytes()
+    events = sorted({*events, *replaced_events(game / SHIP / f'{bank}.mbnk')})
     package = work / 'package'
     if package.exists():
         shutil.rmtree(package)

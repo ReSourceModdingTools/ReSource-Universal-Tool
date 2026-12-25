@@ -1,0 +1,51 @@
+// Tells every client which players wear the cloak of Titanfall 2, so that it is drawn with that game's look and not with
+// the one of Season 3. The look itself is in the shaders of this mod.
+
+global function ResourceTF2Cloak_RegisterNetworking
+#if SERVER
+global function ResourceTF2Cloak_IsOn
+global function ResourceTF2Cloak_ShowLook
+#endif
+
+void function ResourceTF2Cloak_RegisterNetworking()
+{
+    ScriptRegisterNetworkedVariable( "resourceTF2Cloak", SNDC_PLAYER_GLOBAL, SNVT_BOOL, false )
+#if CLIENT
+    RegisterNetworkedVariableChangeCallback_bool( "resourceTF2Cloak", ResourceTF2Cloak_OnChanged )
+#endif
+}
+
+#if SERVER
+bool function ResourceTF2Cloak_IsOn( entity player )
+{
+    return IsValid( player ) && player.IsPlayer() && player.GetPlayerNetBool( "resourceTF2Cloak" )
+}
+
+// Runs from the start of a cloak to the end of its fade out, or until another cloak starts.
+void function ResourceTF2Cloak_ShowLook( entity player )
+{
+    player.EndSignal( "OnDestroy" )
+    player.EndSignal( "OnStartCloak" )
+
+    OnThreadEnd(
+        function() : ( player )
+        {
+            if ( IsValid( player ) )
+                player.SetPlayerNetBool( "resourceTF2Cloak", false )
+        }
+    )
+
+    player.SetPlayerNetBool( "resourceTF2Cloak", true )
+    while ( player.GetCloakEndTime() > Time() )
+        WaitFrame()
+    wait 1.0 // The longest fade out.
+}
+#endif
+
+#if CLIENT
+void function ResourceTF2Cloak_OnChanged( entity player, bool old, bool new, bool actuallyChanged )
+{
+    if ( IsValid( player ) )
+        ResourceMaterial_SetCloakLook( player, new )
+}
+#endif

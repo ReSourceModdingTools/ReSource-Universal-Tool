@@ -14,7 +14,8 @@
   "runtime-input-proof/lstar-proof/lstar_d3d11_binding.cpp",
   "script-material-bridge/script_proxy_packet.cpp",
   "script-material-bridge/material_contract_packets.cpp",
-  "native-material-plugin/projected_decal_native.cpp"
+  "native-material-plugin/projected_decal_native.cpp",
+  "native-material-plugin/cloak_look.cpp"
  ],
  "defines": [
   "NDEBUG",

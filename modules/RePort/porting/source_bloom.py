@@ -13,6 +13,20 @@ if str(PROTOTYPE) not in sys.path:
 from source_palette_dxbc import chunks, instructions, retail_checksum
 
 
+def repacked(program, tag, payload):
+    """The compiled program with another payload in 1 of its chunks and a valid checksum."""
+    entries = [(t, payload if t == tag else p) for t, p in chunks(program)]
+    head = bytearray(program[:32])
+    struct.pack_into('<I', head, 28, len(entries))
+    out = head + bytes(4 * len(entries))
+    for i, (t, p) in enumerate(entries):
+        struct.pack_into('<I', out, 32 + 4 * i, len(out))
+        out += t + struct.pack('<I', len(p)) + p
+    struct.pack_into('<I', out, 24, len(out))
+    out[4:20] = retail_checksum(out)
+    return bytes(out)
+
+
 def patch(source, target):
     if source == target:
         return target, False
@@ -49,16 +63,7 @@ def patch(source, target):
     words = th + [a for x in ops for a in x]
     words[1] = len(words)
     payload = struct.pack('<%dI' % len(words), *words)
-    entries = [(t, payload if t == tag else p) for t, p in tc]
-    head = bytearray(target[:32])
-    struct.pack_into('<I', head, 28, len(entries))
-    out = head + bytes(4 * len(entries))
-    for i, (t, p) in enumerate(entries):
-        struct.pack_into('<I', out, 32 + 4 * i, len(out))
-        out += t + struct.pack('<I', len(p)) + p
-    struct.pack_into('<I', out, 24, len(out))
-    out[4:20] = retail_checksum(out)
-    return bytes(out), True
+    return repacked(target, tag, payload), True
 
 
 def read_vcs(path):

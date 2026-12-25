@@ -67,5 +67,29 @@
     "ResourceTF2Ability_StimVisualsDisabled( $1, $2, $3 )"
    ]
   }
+ },
+ "scripts/vscripts/mp/player_cloak.nut": {
+  "guards": {
+   "DisableCloak": [
+    "if ( ResourceTF2Cloak_IsOn( $1 ) )",
+    "{",
+    "\tResourceTF2Ability_DisableCloak( $1, $2 )",
+    "\treturn",
+    "}"
+   ]
+  }
+ },
+ "scripts/vscripts/mp/_base_gametype.gnut": {
+  "words": {
+   "weapon.GetWeaponClassName() == \"mp_ability_cloak\"": "( weapon.GetWeaponClassName() == \"mp_ability_cloak\" || weapon.GetWeaponClassName() == \"mp_ability_resource_tf2_cloak\" )",
+   "player.TakeOffhandWeapon( OFFHAND_LEFT )\n\t\t\tplayer.GiveOffhandWeapon( \"mp_ability_cloak\", OFFHAND_LEFT )": "string cloak = weapon.GetWeaponClassName()\n\t\t\tplayer.TakeOffhandWeapon( OFFHAND_LEFT )\n\t\t\tplayer.GiveOffhandWeapon( cloak, OFFHAND_LEFT )"
+  },
+  "guards": {}
+ },
+ "scripts/vscripts/melee/sh_melee.gnut": {
+  "words": {
+   "bool shouldstartattack = false": "bool shouldstartattack = false\n\n#if SERVER\n\tif ( svGlobal.cloakBreaksOnMelee && ResourceTF2Cloak_IsOn( attacker ) )\n\t\tattacker.SetCloakFlicker( 1.0, 2.0 )\n#endif"
+  },
+  "guards": {}
  }
 }

@@ -309,7 +309,11 @@
   "words": {
    "EnableCloak": "ResourceTF2Ability_EnableCloak",
    "HandleCloakEnd": "ResourceTF2Ability_HandleCloakEnd",
-   "IsHuman": "SetCloakDuration"
+   "IsHuman": "SetCloakDuration",
+   "DisableCloak": "ResourceTF2Ability_DisableCloak",
+   "CLOAK_INCLUDE_FADE_IN_TIME": "true",
+   "PlayerHasBattery": "ResourceTF2Boost_HasBattery",
+   "Battery_StartFX": "ResourceTF2Ability_Battery_StartFX"
   },
   "edits": [
    [
@@ -318,8 +322,8 @@
     "#if SERVER"
    ],
    [
-    22,
-    12,
+    26,
+    8,
     ""
    ],
    [
@@ -365,11 +369,31 @@
    [
     205,
     5,
-    ""
+    "\n    if ( ResourceTF2Boost_HasBattery( player ) )\n        ResourceTF2Ability_Battery_StopFX( player.GetPlayerNetEnt( \"batteryOnBack\" ) )"
    ],
    [
     216,
-    264,
+    0,
+    "\n    thread ResourceTF2Cloak_ShowLook( player )"
+   ],
+   [
+    219,
+    136,
+    ""
+   ],
+   [
+    366,
+    1,
+    "1.0"
+   ],
+   [
+    399,
+    1,
+    "1.0"
+   ],
+   [
+    453,
+    30,
     ""
    ],
    [
@@ -383,9 +407,9 @@
     ""
    ],
    [
-    572,
-    16,
-    ""
+    582,
+    4,
+    "player.GetPlayerNetEnt( \"batteryOnBack\" )"
    ],
    [
     605,

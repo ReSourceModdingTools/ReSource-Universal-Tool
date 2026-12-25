@@ -1,5 +1,6 @@
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>
+#include <detours.h>
 #include <algorithm>
 #include <cctype>
 #include <stdexcept>
@@ -12,6 +13,7 @@
 #include <string>
 #include <string_view>
 #include <vector>
+#include "foundation/plugin_mods.hpp"
 
 namespace fs = std::filesystem;
 namespace
@@ -227,11 +229,97 @@ std::vector<std::string> overrideFiles(const fs::path &root)
     return files;
 }
 
+// The engine finds its own files on either of these: scripts and most others on GAME, the shader files on PLATFORM.
+constexpr const char *PathIds[] = {"GAME", "PLATFORM"};
+
 void unmount()
 {
     for (auto it = mounted.rbegin(); gameFiles && it != mounted.rend(); ++it)
-        gameFiles->RemoveSearchPath(it->c_str(), "GAME");
+        for (const char *id : PathIds)
+            gameFiles->RemoveSearchPath(it->c_str(), id);
     mounted.clear();
+}
+
+// ---- An overridden file also wins over the archives ----
+// The engine asks its VPKs before the search paths, and the SDK lets files on disk go first for 1 folder only. So a file that
+// is also in a VPK would never come from a mod: for the files of the overrides folders the archives say that they have none.
+
+std::set<std::string> overridden; // written before the hooks go in, only read after
+
+bool isOverridden(const char *path)
+{
+    if (!path)
+        return false;
+    auto name = lower(path);
+    std::replace(name.begin(), name.end(), '\\', '/');
+    if (const auto any = name.rfind("*/"); any != std::string::npos)
+        name.erase(0, any + 2);
+    name.erase(0, name.find_first_not_of('/'));
+    return overridden.contains(name);
+}
+
+void *(*openInArchive)(void *files, void *result, const char *path) = nullptr;
+bool (*findInArchive)(void *files, const char *path, void *entry) = nullptr;
+
+void *openUnlessOverridden(void *files, void *result, const char *path)
+{
+    if (!isOverridden(path))
+        return openInArchive(files, result, path);
+    *static_cast<std::int64_t *>(result) = -1; // not in an archive
+    return result;
+}
+
+bool findUnlessOverridden(void *files, const char *path, void *entry)
+{
+    return !isOverridden(path) && findInArchive(files, path, entry);
+}
+
+struct Hook
+{
+    const char *name, *bytes; // looked up in the game's file: the SDK changes the function starts in memory
+    void **original;
+    void *replacement;
+} hooks[] = {
+    {"open in archive", "48 89 5C 24 ?? 57 48 81 EC ?? ?? ?? ?? 49 8B C0 4C 8D 8C 24",
+     reinterpret_cast<void **>(&openInArchive), reinterpret_cast<void *>(openUnlessOverridden)},
+    {"find in archive", "40 53 48 81 EC ?? ?? ?? ?? 80 3D ?? ?? ?? ?? ?? 49 8B D8",
+     reinterpret_cast<void **>(&findInArchive), reinterpret_cast<void *>(findUnlessOverridden)},
+};
+
+LONG changeHooks(LONG (WINAPI *change)(void **, void *))
+{
+    LONG error = DetourTransactionBegin();
+    if (error != NO_ERROR)
+        return error;
+    error = DetourUpdateThread(GetCurrentThread());
+    for (auto &hook : hooks)
+        if (error == NO_ERROR)
+            error = change(hook.original, hook.replacement);
+    if (error == NO_ERROR)
+        return DetourTransactionCommit();
+    DetourTransactionAbort();
+    return error;
+}
+
+bool archivesHooked = false;
+
+void putBeforeArchives(const fs::path &executable)
+{
+    if (overridden.empty())
+        return;
+    const modfiles::Code code(executable);
+    const auto image = reinterpret_cast<std::uint64_t>(GetModuleHandleW(nullptr));
+    for (auto &hook : hooks)
+    {
+        const auto found = code.find(hook.bytes);
+        if (!found)
+            return log(std::string("FAIL files that are also in a VPK are not overridden: not found in this game: ") + hook.name);
+        *hook.original = reinterpret_cast<void *>(image + *found);
+    }
+    const auto error = changeHooks(DetourAttach);
+    archivesHooked = error == NO_ERROR;
+    log(archivesHooked ? std::string("Override files win over the VPKs")
+                       : "FAIL files that are also in a VPK are not overridden: hook error " + std::to_string(error));
 }
 
 void mountEnabledMods()
@@ -305,7 +393,8 @@ void mountEnabledMods()
             continue;
         }
         mounted.push_back(root.string());
-        gameFiles->AddSearchPath(mounted.back().c_str(), "GAME", addToHead);
+        for (const char *pathId : PathIds)
+            gameFiles->AddSearchPath(mounted.back().c_str(), pathId, addToHead);
         for (const auto &path : files)
         {
             const auto key = lower(path);
@@ -314,10 +403,14 @@ void mountEnabledMods()
                 log("Override conflict " + path + ": " + id + " (priority " + std::to_string(mod.priority) +
                     ") wins over " + previous->second);
             claimed[key] = id;
-            char resolved[4096]{};
-            const char *chosen =
-                gameFiles->RelativePathToFullPath(path.c_str(), "GAME", resolved, sizeof(resolved), 0, nullptr);
-            log(id + " " + path + " -> " + (chosen ? chosen : "<unresolved>"));
+            overridden.insert(key);
+            for (const char *pathId : PathIds)
+            {
+                char resolved[4096]{};
+                const char *chosen =
+                    gameFiles->RelativePathToFullPath(path.c_str(), pathId, resolved, sizeof(resolved), 0, nullptr);
+                log(id + " " + path + " (" + pathId + ") -> " + (chosen ? chosen : "<unresolved>"));
+            }
         }
     }
 }
@@ -347,6 +440,7 @@ extern "C" __declspec(dllexport) bool PluginInstance_OnLoad(const char *, const 
 
         log("Loading enabled mod native filesystem overrides");
         mountEnabledMods();
+        putBeforeArchives(executable);
         return true;
     }
     catch (const std::exception &error)
@@ -359,6 +453,9 @@ extern "C" __declspec(dllexport) bool PluginInstance_OnLoad(const char *, const 
 
 extern "C" __declspec(dllexport) bool PluginInstance_OnUnload()
 {
+    if (archivesHooked)
+        changeHooks(DetourDetach);
+    archivesHooked = false;
     unmount();
     return true;
 }

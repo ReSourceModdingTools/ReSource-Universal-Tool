@@ -1,4 +1,5 @@
 #include "formats/file_stat_cache.hpp"
+#include "foundation/job_log.hpp"
 #include "map_reference_exhibits.hpp"
 #include "foundation/load_trace.hpp"
 #include "map_reference_animated.hpp"
@@ -180,7 +181,8 @@ std::optional<Pick> best(std::vector<Pick> &picks, const AssetLocator &index, st
         std::vector<std::jthread> workers;
         const auto count = std::min<std::size_t>(picks.size(), std::max(1u, std::thread::hardware_concurrency() / 4));
         for (std::size_t n = 0; n < count; ++n)
-            workers.emplace_back([&] {
+            workers.emplace_back([&, place = rsr::job_log::here] {
+                const rsr::job_log::Bind bound(place);
                 Providers providers;
                 for (std::size_t at; (at = next++) < first;)
                     if (packs(picks[at], index, providers, notes[at]))

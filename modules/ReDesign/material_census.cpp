@@ -1,5 +1,6 @@
 // Original batch material coverage: parallel bounded MDL metadata, shared real renderer bindings.
 #include "formats/game_material_packages.hpp"
+#include "foundation/job_log.hpp"
 #include "formats/asset_locator.hpp"
 #include "formats/tf2_model_preview.hpp"
 #include "engine/model_material.hpp"
@@ -77,7 +78,8 @@ int run_material_census(const std::vector<std::string> &args)
     {
         std::vector<std::jthread> threads;
         for (unsigned t = 0; t < std::min<std::size_t>(workers, models.size()); ++t)
-            threads.emplace_back([&] {
+            threads.emplace_back([&, place = rsr::job_log::here] {
+                const rsr::job_log::Bind bound(place);
                 for (;;)
                 {
                     auto index = next.fetch_add(1);

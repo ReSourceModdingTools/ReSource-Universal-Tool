@@ -1,4 +1,5 @@
 #include "formats/asset_locator.hpp"
+#include "foundation/job_log.hpp"
 #include "formats/rpak_chain.hpp"
 #include "formats/rpak_legacy.hpp"
 #include "foundation/map_vpk_source.hpp"
@@ -904,7 +905,8 @@ LocatorProgress AssetLocator::scan(std::span<const fs::path> roots, const Locato
     std::vector<std::jthread> workers;
     auto count = std::min<std::size_t>(resources.workers(), paths.size());
     for (std::size_t i = 0; i < count; ++i)
-        workers.emplace_back([&](std::stop_token) {
+        workers.emplace_back([&, place = rsr::job_log::here](std::stop_token) {
+            const rsr::job_log::Bind bound(place);
             ChainDecodeScope scope(chain_cache);
             for (;;)
             {
@@ -1050,6 +1052,7 @@ struct InstalledIndex
     InstalledIndexStatus status;
     std::function<void(const InstalledIndexStatus &)> watcher;
     bool started = false, running = false, again = false;
+    std::shared_ptr<const job_log::Pulse> pulse; // of the reader
 };
 InstalledIndex &installed_index()
 {
@@ -1088,6 +1091,11 @@ void read_installed_index(InstalledIndex &index)
     std::shared_ptr<AssetLocator> loaded;
     std::string failure, notice;
     LocatorProgress progress;
+    job_log::Job log("research", "index of the game files");
+    {
+        std::lock_guard lock(index.mutex);
+        index.pulse = job_log::pulse();
+    }
     try
     {
         const auto file = installed_asset_index_file();
@@ -1121,9 +1129,12 @@ void read_installed_index(InstalledIndex &index)
                     status = index.status;
                     watcher = index.watcher;
                 }
+                job_log::step("read the packages", now.discovered, now.completed);
                 if (watcher)
                     watcher(status);
             });
+            for (const auto &error : progress.errors)
+                job_log::warn(error);
             for (const auto &error : progress.errors)
                 notice += (notice.empty() ? "" : "\n") + error;
             if (progress.indexed || rebuilt || !fs::is_regular_file(file, ec))
@@ -1139,6 +1150,7 @@ void read_installed_index(InstalledIndex &index)
     {
         failure = std::string("The game files could not be read: ") + e.what();
         loaded.reset();
+        log.fail(failure);
     }
     std::function<void(const InstalledIndexStatus &)> watcher;
     InstalledIndexStatus status;
@@ -1190,6 +1202,8 @@ std::shared_ptr<const AssetLocator> installed_asset_index(std::string *why)
     std::lock_guard lock(index.mutex);
     if (!index.started)
         start_installed_index(index);
+    if (index.running)
+        job_log::waits_for(index.pulse); // who needs it asks again until it is there
     if (why)
         *why = index.status.failure;
     return index.locator;
@@ -1200,7 +1214,8 @@ std::shared_ptr<const AssetLocator> wait_installed_asset_index(std::string *why)
     std::unique_lock lock(index.mutex);
     if (!index.started)
         start_installed_index(index);
-    index.finished.wait(lock, [&] { return !index.running; });
+    while (!index.finished.wait_for(lock, std::chrono::seconds(1), [&] { return !index.running; }))
+        job_log::waits_for(index.pulse);
     if (why)
         *why = index.status.failure;
     return index.locator;

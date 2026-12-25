@@ -3,6 +3,7 @@
 #include <array>
 #include <utility>
 #include "formats/imgui_blender.hpp"
+#include "foundation/job_log.hpp"
 #include <imgui.h>
 #include <misc/cpp/imgui_stdlib.h>
 #define WIN32_LEAN_AND_MEAN
@@ -295,7 +296,7 @@ struct ImGuiBlenderPanel::Impl
         if (worker.joinable())
             worker.join();
     }
-    template <class Action> void run(Action action)
+    template <class Action> void run(std::string what, Action action)
     {
         if (busy)
             return;
@@ -305,7 +306,8 @@ struct ImGuiBlenderPanel::Impl
         error.clear();
         try
         {
-            worker = std::thread([work, action = std::move(action)] {
+            worker = std::thread([work, what = std::move(what), action = std::move(action)] {
+                rsr::job_log::Job log("blender", what, &work->cancel);
                 try
                 {
                     work->status = action(*work);
@@ -313,6 +315,7 @@ struct ImGuiBlenderPanel::Impl
                 catch (const std::exception &e)
                 {
                     work->error = e.what();
+                    log.fail(work->error);
                 }
                 work->done.store(true, std::memory_order_release);
             });
@@ -529,7 +532,8 @@ struct ImGuiBlenderPanel::Impl
         const auto workdir = fresh(probeOnly ? "Blender-Probe-" : "Blender-Transfer-");
         const auto executablePath = send || probeOnly ? valid_executable(executable) : fs::path{};
         const auto pipe = bridge();
-        run([list = std::move(list), options, workdir, executablePath, pipe, send, probeOnly, what](Job &work) {
+        run(probeOnly ? "check the Blender addon" : send ? "send to Blender" : "export for Blender",
+            [list = std::move(list), options, workdir, executablePath, pipe, send, probeOnly, what](Job &work) {
             if (send || probeOnly)
             {
                 auto probe = prepare_blender_probe(workdir.string() + "-probe", options.format);
@@ -598,7 +602,7 @@ struct ImGuiBlenderPanel::Impl
     void refresh_connection()
     {
         auto exe = valid_executable(executable), pipe = bridge();
-        run([exe, pipe](Job &work) {
+        run("look for Blender", [exe, pipe](Job &work) {
             auto connected = ensure_blender_connection(exe, pipe);
             work.connection = connected.open ? 1 : 0;
             return connected.open ? std::string("Blender is connected.")
@@ -608,7 +612,7 @@ struct ImGuiBlenderPanel::Impl
     void launch()
     {
         auto exe = valid_executable(executable), pipe = bridge();
-        run([exe, pipe](Job &) {
+        run("start Blender", [exe, pipe](Job &) {
             auto now = blender_connection_status(exe, pipe);
             if (now.open)
                 throw Error("Blender is already open; refresh its connection instead");

@@ -8,6 +8,7 @@
 #include <optional>
 #include <windows.h>
 #include "formats/parallel_open.hpp"
+#include "foundation/job_log.hpp"
 #include "foundation/publish_rename.hpp"
 #include "formats/settings.hpp"
 #include <cstdio>

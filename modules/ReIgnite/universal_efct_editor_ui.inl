@@ -931,11 +931,13 @@ void start_load(std::vector<fs::path> paths, PackageSet base)
         LoadOut out;
         if (base)
             out.packages = *base;
+        const rsr::job_log::Job log("reignite", "open " + std::to_string(paths.size()) + " package(s)");
+        rsr::job_log::step("Open packages", paths.size());
         for (auto &p : paths)
         {
             try
             {
-                out.packages.push_back(open_rpak(p));
+                out.packages.push_back(rsr::job_log::item("package", path_text(p, false), [&] { return open_rpak(p); }));
             }
             catch (const std::exception &e)
             {
@@ -1104,7 +1106,8 @@ void auto_packages(const State &st)
                     LoadOut out;
                     try
                     {
-                        out.packages.push_back(open_rpak(common));
+                        const rsr::job_log::Job log("reignite", "open the common package");
+                        out.packages.push_back(rsr::job_log::item("package", path_text(common, false), [&] { return open_rpak(common); }, false));
                     }
                     catch (const std::exception &e)
                     {
@@ -1376,7 +1379,19 @@ void start_patch(fs::path source, fs::path out, bool overwrite)
     s.status = "Saving into " + path_text(source.filename()) + "...";
     s.saver = std::async(std::launch::async,
                          [source = std::move(source), out = std::move(out), options, defs = all_definitions()] {
-                             return ee::save_into_rpak(source, defs, out, options);
+                             return rsr::job_log::run("reignite", "save into " + path_text(source.filename()), nullptr, [&] {
+                                 rsr::job_log::step("Save package", 1);
+                                 auto saved = rsr::job_log::item("package", path_text(source, false), [&] {
+                                     return ee::save_into_rpak(source, defs, out, options);
+                                 });
+                                 for (const auto &name : saved.replaced)
+                                     rsr::job_log::info("effect replaced: " + name);
+                                 for (const auto &name : saved.added)
+                                     rsr::job_log::info("effect added: " + name);
+                                 for (const auto &warning : saved.warnings)
+                                     rsr::job_log::warn(warning);
+                                 return saved;
+                             });
                          });
 }
 // Package the effect came from, else the first loaded effects.rpak-like package holding one of the GUIDs.

@@ -1,4 +1,5 @@
 #include "formats/rb_triggers_io.hpp"
+#include "foundation/job_log.hpp"
 #include "formats/map_entity_io.hpp"
 #include "formats/map_entity_output.hpp"
 #include "formats/map_entity_io.hpp"
@@ -2081,7 +2082,8 @@ std::shared_ptr<const Document> Editor::reader_snapshot()
                           parts = std::clamp<std::size_t>(n / 4096, 1, std::max(1u, std::thread::hardware_concurrency()));
         std::vector<std::thread> workers;
         for (std::size_t p = 1; p < parts; ++p)
-            workers.emplace_back([&, p] {
+            workers.emplace_back([&, p, place = rsr::job_log::here] {
+                const rsr::job_log::Bind bound(place);
                 for (std::size_t i = n * p / parts; i < n * (p + 1) / parts; ++i)
                     to[i] = from[i];
             });

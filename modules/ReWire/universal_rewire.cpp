@@ -1,6 +1,7 @@
 // ReWire (VScript) page, compiled as its own translation unit.
 #define RUT_UNIVERSAL_TU_REWIRE
 #include "app/universal_internal.hpp"
+#include "foundation/job_log.hpp"
 #include "foundation/keybindings.hpp"
 #include "foundation/ui_tutorial.hpp"
 #include "app/universal_redirect.hpp"

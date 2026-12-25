@@ -1,5 +1,6 @@
 #include "engine/ui_job_log.hpp"
 #include "engine/ui_kit.hpp"
+#include "foundation/job_log.hpp"
 #include "foundation/runtime_settings.hpp"
 #include "foundation/spawn.hpp"
 #include <imgui.h>
@@ -93,8 +94,8 @@ Query wanted;
 Status status;
 std::vector<Job> jobs;
 std::string chosen, current; // chosen by the user; the one on show
-std::vector<unsigned long> mine, running;
-unsigned long over = 0;            // the last one that ended, until its end is known
+std::vector<std::string> mine, running;
+std::string over;                  // the last one that ended, until its end is known
 std::uint64_t looks = 0, over_at = 0; // rounds of the reader
 std::string seen;                  // job whose log was open
 int full_frame = -1;               // frame of the last whole view
@@ -211,6 +212,10 @@ Status read_status(const std::string &id)
                 const auto state = text_of(row, "state");
                 out.items.push_back({text_of(row, "kind") + " " + text_of(row, "name") + " (" +
                                          seconds(number_of(row, "seconds")) +
+                                         (number_of(row, "total") > 0
+                                              ? ", " + std::to_string((long long)number_of(row, "done")) + " of " +
+                                                    std::to_string((long long)number_of(row, "total"))
+                                              : std::string()) +
                                          (state == "slow" ? ", slow but working" : "") + ")",
                                      state == "still"});
             }
@@ -429,7 +434,7 @@ std::string on_show()
         return chosen;
     for (auto pid = mine.rbegin(); pid != mine.rend(); ++pid)
         for (const auto &job : jobs)
-            if (job.id.ends_with("-" + std::to_string(*pid)))
+            if (job.id.ends_with(*pid))
                 return job.id;
     return jobs.empty() ? std::string() : jobs.front().id;
 }
@@ -762,8 +767,8 @@ void lines(Place &place, const Document &d, ImU32 text, ImU32 dim)
 void started(unsigned long pid)
 {
     std::scoped_lock lock(mutex);
-    mine.push_back(pid);
-    running.push_back(pid);
+    mine.push_back("-" + std::to_string(pid));
+    running.push_back(mine.back());
 }
 void ended(unsigned long pid, unsigned long code)
 {
@@ -780,26 +785,44 @@ void ended(unsigned long pid, unsigned long code)
             std::ofstream(newest / "cancelled");
     }
     std::scoped_lock lock(mutex);
-    std::erase(running, pid);
-    over = pid;
+    over = "-" + std::to_string(pid);
+    std::erase(running, over);
     over_at = looks;
+}
+namespace
+{
+// A job of this program begins or ends; called on the thread that works for it.
+void native(const std::string &id, bool begins)
+{
+    std::scoped_lock lock(mutex);
+    if (begins)
+    {
+        mine.push_back(id);
+        running.push_back(id);
+        return;
+    }
+    std::erase(running, id);
+    over = id;
+    over_at = looks;
+}
+const bool listens = (rsr::job_log::listen(native), true);
 }
 bool news()
 {
     {
         std::scoped_lock lock(mutex);
-        if ((running.empty() && !over) || full_frame + 1 >= ImGui::GetFrameCount())
+        if ((running.empty() && over.empty()) || full_frame + 1 >= ImGui::GetFrameCount())
             return false;
     }
     look();
     std::scoped_lock lock(mutex);
-    if (std::find(running.begin(), running.end(), status.pid) != running.end())
+    if (std::any_of(running.begin(), running.end(), [](const auto &end) { return status.id.ends_with(end); }))
         return !status.state.empty();
     if (!running.empty() || looks < over_at + 2)
         return false;
-    if (status.pid == over && (status.state == "failed" || status.state == "crashed") && seen != status.id)
+    if (status.id.ends_with(over) && (status.state == "failed" || status.state == "crashed") && seen != status.id)
         return true;
-    over = 0;
+    over.clear();
     return false;
 }
 void select(const std::string &job)

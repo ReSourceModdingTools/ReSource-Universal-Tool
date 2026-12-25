@@ -2,6 +2,7 @@
 // Original atlas authoring. S3 layout facts: authored TXAN/native EFCT contracts,
 // UIMG v10 declarations; research credit r-ex/rexx, rika and RSX contributors.
 #include "formats/atlas.hpp"
+#include "foundation/job_log.hpp"
 #include "formats/texture_export_options.hpp"
 #include "formats/staging.hpp"
 #include "foundation/guid.hpp"
@@ -283,6 +284,7 @@ std::vector<AtlasImage> load_atlas_images(const std::vector<fs::path> &paths, At
             continue;
         if (progress)
             progress(index, unsigned(paths.size()), path_text(path.filename()));
+        rsr::job_log::Item reading("texture", path_text(path, false), true);
         need(fs::file_size(path) <= pixel_budget(), "source file exceeds available memory");
         auto source = read_file(path);
         auto ext = lower(path_text(path.extension()));

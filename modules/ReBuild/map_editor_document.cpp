@@ -1,4 +1,5 @@
 #include "map_editor_internal.hpp"
+#include "foundation/job_log.hpp"
 #include <set>
 #include <tuple>
 #include "formats/map_compile.hpp"
@@ -3645,7 +3646,7 @@ void build(State &s)
         auto &g = s.geometry();
         std::future<decltype(compute_auto_sky(s.editor.document(), g))> sky_worker;
         if (s.effects.projected_sky && !s.wire && !g.props.empty())
-            sky_worker = std::async(std::launch::async, [&s, &g] { return compute_auto_sky(s.editor.document(), g); });
+            sky_worker = std::async(std::launch::async, [&s, &g, place = rsr::job_log::here] { const rsr::job_log::Bind bound(place); return compute_auto_sky(s.editor.document(), g); });
         compute_prop_grid(g.props, g.prop_grid);
         g.prop_grid.serial = g.prop_serial;
         g.prop_hash.valid = false;
@@ -3956,6 +3957,7 @@ void launch_build(State &s)
     j.worker = std::thread([&j, defer_models = universal_map_packages_pending()] {
         SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_BELOW_NORMAL);
         const auto start = std::chrono::steady_clock::now();
+        rsr::job_log::Job log("rebuild", "scene of the open map");
         try
         {
             j.selection.insert(j.selection_list.begin(), j.selection_list.end());
@@ -4004,6 +4006,8 @@ void launch_build(State &s)
             j.failed = true;
             j.error = "unknown error";
         }
+        if (j.failed)
+            log.fail(j.error);
         j.seconds = std::chrono::duration<double>(std::chrono::steady_clock::now() - start).count();
         j.done = true;
     });

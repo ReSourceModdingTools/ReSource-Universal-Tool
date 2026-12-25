@@ -58,7 +58,7 @@ std::vector<SourceStamp> fingerprint_sources(const std::vector<fs::path> &paths)
         std::vector<std::jthread> pool;
         pool.reserve(workers - 1);
         for (std::size_t k = 1; k < workers; ++k)
-            pool.emplace_back(work);
+            pool.emplace_back(rsr::job_log::carried(work));
         work();
     }
     for (auto &failure : failures)
@@ -405,21 +405,27 @@ void build()
     auto progress = s.progress;
     s.worker =
         std::async(std::launch::async, [paths = std::move(paths), names = std::move(names), images = std::move(cached),
-                                        cachedStamps = std::move(cachedStamps), options, progress]() mutable {
+                                        cachedStamps = std::move(cachedStamps), options, progress,
+                                        name = s.name]() mutable {
+            return rsr::job_log::run("atlas", "preview of " + name, nullptr, [&] {
             {
                 std::scoped_lock lock(progress->mutex);
                 progress->label = "Checking source image hashes";
             }
+            rsr::job_log::step("Check images");
             auto stamps = fingerprint_sources(paths);
             if (stamps != cachedStamps)
                 images.clear();
             if (images.empty())
+            {
+                rsr::job_log::step("Read images", paths.size());
                 images = load_atlas_images(paths, [&](unsigned done, unsigned total, std::string_view label) {
                     progress->done = done;
                     progress->total = std::max(1u, total);
                     std::scoped_lock lock(progress->mutex);
                     progress->label = label;
                 });
+            }
             if (fingerprint_sources(paths) != stamps)
                 throw Error("Atlas source images changed while decoding; rebuild the preview");
             // Single-plane images have editable logical identities. Expanded DDS/VTF planes retain unique suffixes.
@@ -441,7 +447,11 @@ void build()
                 std::scoped_lock lock(progress->mutex);
                 progress->label = "Packing and extruding edges";
             }
-            return PreviewRun{create_atlas(std::move(images), options), std::move(stamps)};
+            rsr::job_log::step("Pack");
+            return rsr::job_log::item("atlas", name, [&] {
+                return PreviewRun{create_atlas(std::move(images), options), std::move(stamps)};
+            }, false);
+            });
         });
 }
 void start_export()
@@ -471,13 +481,17 @@ void start_export()
     auto paths = s.sources;
     s.exporter = std::async(std::launch::async, [result = std::move(result), out, name, expected = std::move(expected),
                                                  paths = std::move(paths)] {
+        rsr::job_log::run("atlas", "export " + name, nullptr, [&] {
+        rsr::job_log::step("Check images");
         if (fingerprint_sources(paths) != expected)
             throw Error("Atlas sources changed since the preview; rebuild before exporting");
-        export_atlas(result, out, name);
+        rsr::job_log::step("Write", 1);
+        rsr::job_log::item("atlas", name, [&] { export_atlas(result, out, name); });
         if (fingerprint_sources(paths) != expected)
             throw Error(
                 "Atlas sources changed during export; files were not added to the project. Rebuild the preview");
         write_source_evidence(out, expected);
+        });
     });
 }
 void finish_export(bool passed)

@@ -2,6 +2,7 @@
 #define NOMINMAX
 #endif
 #include "map_reference_exhibits.hpp"
+#include "foundation/job_log.hpp"
 #include "foundation/load_trace.hpp"
 #include "map_reference_particles.hpp"
 #include "map_reference_textures.hpp"
@@ -689,7 +690,8 @@ void search(std::shared_ptr<Found> out, std::shared_ptr<const std::vector<Packag
             std::vector<std::jthread> readers;
             const auto count = std::min<std::size_t>(sources.size(), std::max(1u, std::thread::hardware_concurrency()));
             for (std::size_t n = 0; n < count; ++n)
-                readers.emplace_back([&] {
+                readers.emplace_back([&, place = rsr::job_log::here] {
+                    const rsr::job_log::Bind bound(place);
                     for (std::size_t at; (at = next++) < sources.size();)
                         try
                         {

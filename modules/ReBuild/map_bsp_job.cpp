@@ -1058,9 +1058,15 @@ bool compile_candidate(const Document &document, const std::filesystem::path &fr
         "maps (.bsp_lump files) of this format.",
         "CRC32 detects ordinary data changes; it is not an authenticity or cryptographic hash guarantee."};
     using Clock = std::chrono::steady_clock;
+    const auto place = rsr::job_log::here; // work beside the stages belongs to the job, not to 1 of them
     Clock::time_point stage_started{};
     const char *measured_stage = nullptr;
+    std::optional<rsr::job_log::Item> stage_item; // stages differ too much to compare their times
+    std::size_t told = result.warnings.size();    // the notes above are the same for every map
     auto finish_stage = [&]() {
+        for (told = std::min(told, result.warnings.size()); told < result.warnings.size(); ++told)
+            rsr::job_log::warn(result.warnings[told]);
+        stage_item.reset();
         if (measured_stage)
         {
             auto now = Clock::now();
@@ -1074,6 +1080,7 @@ bool compile_candidate(const Document &document, const std::filesystem::path &fr
         result.stage = name;
         stage_started = Clock::now();
         measured_stage = name;
+        stage_item.emplace("stage", name, false, false);
         if (job_options.on_stage)
             job_options.on_stage(result.stage_timings.size() + 1, name);
     };
@@ -1202,7 +1209,7 @@ bool compile_candidate(const Document &document, const std::filesystem::path &fr
             if (!silent_events_job.valid())
                 return;
             auto finished = std::move(silent_events_job);
-            finished.get();
+            rsr::job_log::result_of(finished);
             result.concurrent_stage_timings.emplace_back("AudioEvents", silent_events_ms);
             const SerialOrder lines(result, silent_events_place);
             for (auto &[object, text] : silent_events)
@@ -1215,10 +1222,14 @@ bool compile_candidate(const Document &document, const std::filesystem::path &fr
             place_silent_events();
         }};
         silent_events_job = std::async(std::launch::async, [&] {
+            const rsr::job_log::Bind bound(place);
+            const rsr::job_log::Item task("task", "SilentEvents", false, false);
             const Stopwatch watch{Clock::now(), silent_events_ms};
             silent_events = silent_audio_event_warnings(document);
         });
         event_names_job = std::async(std::launch::async, [&] {
+            const rsr::job_log::Bind bound(place);
+            const rsr::job_log::Item task("task", "EventNames", false, false);
             const Stopwatch watch{Clock::now(), event_names_ms};
             event_names = collect_event_names(document, script_files, installed_npc_models(&events_cancel),
                                               unread_events, &events_cancel);
@@ -1377,8 +1388,11 @@ bool compile_candidate(const Document &document, const std::filesystem::path &fr
             // Critical-path wait for the 2 side jobs of SkyRegionPreflight; each one's own wall time is a concurrent
             // timing. User cancellation is forwarded to the event names job; the audio check takes no cancel flag.
             while (event_names_job.wait_for(std::chrono::milliseconds(10)) != std::future_status::ready)
+            {
+                rsr::job_log::waits_for(rsr::job_log::pulse());
                 if (job_options.cancel && job_options.cancel->load(std::memory_order_relaxed))
                     events_cancel.store(true, std::memory_order_relaxed);
+            }
             try
             {
                 place_silent_events();
@@ -1390,7 +1404,7 @@ bool compile_candidate(const Document &document, const std::filesystem::path &fr
                 throw;
             }
             auto finished = std::move(event_names_job);
-            finished.get();
+            rsr::job_log::result_of(finished);
             result.concurrent_stage_timings.emplace_back("EventNames", event_names_ms);
             result.warnings.insert(result.warnings.end(), unread_events.begin(), unread_events.end());
             Entity named = world != document.entities.end() ? *world : Entity{};
@@ -1570,7 +1584,7 @@ bool compile_candidate(const Document &document, const std::filesystem::path &fr
             if (!particle_job.valid())
                 return;
             auto finished = std::move(particle_job);
-            finished.get();
+            rsr::job_log::result_of(finished);
             result.concurrent_stage_timings.emplace_back("ParticlePrecache", particle_ms);
             const SerialOrder lines(result, particle_place);
             if (!particle_okay)
@@ -1599,6 +1613,8 @@ bool compile_candidate(const Document &document, const std::filesystem::path &fr
             {
                 particle_place = {result.warnings.size(), result.diagnostics.size()};
                 particle_job = std::async(std::launch::async, [&, runtime = runtime_document] {
+                    const rsr::job_log::Bind bound(place);
+                    const rsr::job_log::Item task("task", "ParticlePrecache", false, false);
                     const Stopwatch watch{Clock::now(), particle_ms};
                     particle_okay = job_options.particle_precache(*runtime, mp_name, particle, particle_error);
                 });
@@ -1701,6 +1717,8 @@ bool compile_candidate(const Document &document, const std::filesystem::path &fr
         } navmesh_join{navmesh_cancel, navmesh_job};
         if (job_options.navmesh)
             navmesh_job = std::async(std::launch::async, [&] {
+                const rsr::job_log::Bind bound(place);
+                const rsr::job_log::Item task("task", "NavMesh", false, false);
                 const auto started = Clock::now();
                 struct Elapsed
                 {
@@ -2001,10 +2019,13 @@ bool compile_candidate(const Document &document, const std::filesystem::path &fr
             // Critical-path wait; the worker's own wall time is a concurrent timing.
             // User cancellation is forwarded while waiting.
             while (navmesh_job.wait_for(std::chrono::milliseconds(10)) != std::future_status::ready)
+            {
+                rsr::job_log::waits_for(rsr::job_log::pulse());
                 if (job_options.cancel && job_options.cancel->load(std::memory_order_relaxed))
                     navmesh_cancel.store(true, std::memory_order_relaxed);
+            }
             auto finished = std::move(navmesh_job);
-            finished.get();
+            rsr::job_log::result_of(finished);
             result.concurrent_stage_timings.emplace_back("NavMesh", navmesh_ms);
             if (!navmesh_okay)
             {
@@ -2096,6 +2117,7 @@ bool compile_candidate(const Document &document, const std::filesystem::path &fr
             throw std::runtime_error(error);
         finish_stage();
         result.stage = "Staging";
+        stage_item.emplace("stage", "Staging", false, false);
         const auto staging_started = Clock::now();
         // Entries keep their declared order in result.files and the receipt;
         // independent files are written and CRC'd in parallel after all are known.
@@ -2308,6 +2330,8 @@ bool compile_candidate(const Document &document, const std::filesystem::path &fr
             if (staged_crc(i, read_back) != result.files[i].crc32)
                 throw std::runtime_error("Staged file verification failed");
         cancelled();
+        stage_item.reset();
+        stage_item.emplace("stage", "Publication", false, false);
         result.stage = "Publication";
         if (previous_build(target, mp_name))
             publish_over(result.retained_staging, target, mp_name);
@@ -2321,6 +2345,8 @@ bool compile_candidate(const Document &document, const std::filesystem::path &fr
     }
     catch (const std::exception &exception)
     {
+        if (stage_item)
+            stage_item->fail(exception.what());
         try
         {
             finish_stage();

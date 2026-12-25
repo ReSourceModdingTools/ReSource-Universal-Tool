@@ -78,16 +78,16 @@ class Scripts:
         return out
 
 
-def _settings(tree, path=''):
+def settings(tree, path=''):
     for key, value in tree.values():
         if isinstance(value, dict):
-            yield from _settings(value, f'{path}{key}/')
+            yield from settings(value, f'{path}{key}/')
         else:
             yield path + key, value
 
 
 def callbacks(tree, scripts):
-    return sorted({value for key, value in _settings(tree) if key.rpartition('/')[2].casefold().startswith('on') and value in scripts.public})
+    return sorted({value for key, value in settings(tree) if key.rpartition('/')[2].casefold().startswith('on') and value in scripts.public})
 
 
 def check(tree, models, scripts, events=()):
@@ -104,7 +104,7 @@ def check(tree, models, scripts, events=()):
         for function, side, point in sorted(scripts.uses(callback), key=str):
             if lacks(side, point):
                 errors.append(f'{callback} uses the attachment {point} in {function}, which the {side or "model"} does not have')
-    for key, value in _settings(tree):
+    for key, value in settings(tree):
         leaf = key.rpartition('/')[2].casefold()
         # The trail is on the projectile. A number switches something and names no point.
         if 'attach' in leaf and not leaf.startswith('projectile') and re.fullmatch(r'[A-Za-z_]\w*', value) and lacks(None, value):

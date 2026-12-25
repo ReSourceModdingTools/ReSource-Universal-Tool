@@ -8,6 +8,7 @@ import tempfile
 import types
 import unittest
 import unittest.mock
+from unittest import mock
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -17,7 +18,10 @@ import rut_paths  # noqa: E402
 rut_paths.bootstrap()
 from pilots import config_edits, script_edits  # noqa: E402
 from weapon_config import parse_weapon_config  # noqa: E402
-from weapons import assets, attachments, build, configs  # noqa: E402
+from resource_model import panels  # noqa: E402
+import rui_fonts  # noqa: E402
+from rui_engine_slots import provided_fonts  # noqa: E402
+from weapons import assets, attachments, build, configs, screens  # noqa: E402
 
 PLUGIN = ROOT / 'plugins/npc_intellect'
 BUNDLED = ROOT / 'modules/ReDeploy/bundled'
@@ -60,6 +64,19 @@ def values(text):
             yield from leaves(value, start + name + '/') if isinstance(value, dict) else [(start + name, value)]
 
     return dict(leaves(config_edits.block(parse_weapon_config(text).weapon.children)))
+
+
+def model(version, screen_names):
+    """A model file with only a table of panels."""
+    header, text = panels.TABLE[version]
+    data, records = bytearray(400), 400 + 8 * len(screen_names)
+    struct.pack_into('<i', data, 4, version)
+    struct.pack_into('<2i', data, header, len(screen_names), len(data))
+    body = b''
+    for i, name in enumerate(screen_names):
+        data += struct.pack('<Ii', 0, records + len(body) - (400 + 8 * i))
+        body += bytes(text) + name.encode() + b'\0'
+    return bytes(data) + body
 
 
 def names(**changes):
@@ -321,8 +338,81 @@ class Classes(unittest.TestCase):
         mod.reuse, route = True, 'mdl/ports/w_gun_abcdef01/w_gun.rmdl'
         mod.games.source = types.SimpleNamespace(named_models=lambda names: [('pak', n, 'abcdef0123') for n in names])
         mod.games.installed_models = {route: Path('there.rpak')}
-        self.assertEqual(mod.models(['models/gun/w_gun.mdl'], 'pack', None), [])
-        self.assertEqual((mod.routes, mod.packages), ({'models/gun/w_gun.mdl': route}, {'models/gun/w_gun.mdl': Path('there.rpak')}))
+        with tempfile.TemporaryDirectory() as folder:
+            source, ours = Path(folder, 'source.mdl'), Path(folder, 'ours.rmdl')
+            mod.games.source.files = lambda rows: [(source, None) for _ in rows]
+            mod.games.tools = types.SimpleNamespace(extract=lambda *_: ours)
+            source.write_bytes(model(53, ['gun_rui_upper']))
+            ours.write_bytes(model(54, ['gun_rui_upper', 'another']))
+            self.assertEqual(mod.models(['models/gun/w_gun.mdl'], 'pack', None), [])
+            self.assertEqual((mod.routes, mod.packages), ({'models/gun/w_gun.mdl': route}, {'models/gun/w_gun.mdl': Path('there.rpak')}))
+            # An older porter left the screens out: the model is made again.
+            ours.write_bytes(model(54, []))
+            said, mod.routes, mod.packages = [], {}, {}
+            mod.games.report, mod.games.game, mod.games.root, mod.games.source_id = said.append, None, None, None
+            with mock.patch.object(build.tf2port, 'port_models', lambda names, *_, **__: dict.fromkeys(names, 'made again')), \
+                    mock.patch.object(build.Mod, 'link_events', None):
+                mod.models(['models/gun/w_gun.mdl'], 'pack', None)
+            self.assertIn('there.rpak has models/gun/w_gun.mdl without its screens', said[0])
+            self.assertEqual(mod.routes, {'models/gun/w_gun.mdl': 'made again'})
+
+
+class Screens(unittest.TestCase):
+    TEXT = ('WeaponData\n{\n"UiData1"\n{\n"ui" "ui/Count"\n"mesh" "gun_rui_upper"\n}\n'
+            '"Mods"\n{\n"sight"\n{\n"UiData2"\n{\n"ui" "ui/gone"\n"mesh" "gun_rui_lower"\n}\n}\n}\n}\n')
+
+    def check(self, made, source, widgets):
+        return screens.check(config_edits.flat('gun', lambda route: self.TEXT), made, source, widgets)
+
+    def test_a_complete_weapon_has_no_blank_screen(self):
+        both = {'gun_rui_upper', 'gun_rui_lower'}
+        self.assertEqual(self.check(both, both, {'ui/count', 'ui/gone'}), [])
+
+    def test_a_missing_panel_or_widget_is_told(self):
+        found = self.check(set(), {'gun_rui_upper'}, {'ui/count'})
+        self.assertEqual(len(found), 2)
+        self.assertIn('mods/sight/uidata2/ui shows ui/gone', found[0].casefold())
+        self.assertIn('gun_rui_upper, which the viewmodel does not have', found[1])
+
+    def test_the_panels_of_a_model_of_each_game(self):
+        for version in panels.TABLE:
+            self.assertEqual(panels.panel_names(model(version, ['a', 'bc'])), {'a', 'bc'})
+
+
+class FontPackage:
+    """An open package with 1 font asset. A row of faces: (face id, glyphs, place of its first glyph box)."""
+
+    def __init__(self, faces):
+        table = bytearray(rui_fonts.FACE * len(faces))
+        for i, (face, glyphs, box) in enumerate(faces):
+            struct.pack_into('<H', table, i * rui_fonts.FACE + rui_fonts.FACE_ID, face)
+            struct.pack_into('<I', table, i * rui_fonts.FACE + rui_fonts.GLYPHS, glyphs)
+            struct.pack_into('<I', table, i * rui_fonts.FACE + rui_fonts.FIRST_BOX, box)
+        self.data = struct.pack('<H', len(faces)).ljust(16, b'\0') + struct.pack('<Q', 1) + bytes(16) + table
+        self.assets = {1: {'type': 'font', 'version': 7, 'header_size': rui_fonts.HEADER}}
+
+    def asset_header(self, asset):
+        return 0
+
+    def resolve(self, field, size):
+        return rui_fonts.HEADER, size
+
+    def read(self, kind, at):
+        return struct.unpack_from('<' + kind, self.data, at)
+
+
+class Fonts(unittest.TestCase):
+    FACES = [(16, 5, 0), (18, 7, 5), (30, 9, 12)]
+
+    def test_the_glyph_boxes_of_the_chosen_faces_start_at_0_and_follow_each_other(self):
+        native, _ = rui_fonts.font_data(FontPackage(self.FACES), {16})
+        rows = bytes.fromhex(native['blocks'][1]['hex'])
+        first = [struct.unpack_from('<I', rows, i * rui_fonts.FACE + rui_fonts.FIRST_BOX)[0] for i in range(2)]
+        self.assertEqual(first, [0, 7])
+
+    def test_a_face_whose_boxes_the_game_cannot_read_is_not_provided(self):
+        self.assertEqual(set(provided_fonts(FontPackage(self.FACES))), {16, 18, 30})
+        self.assertEqual(set(provided_fonts(FontPackage([(18, 7, 0), (30, 9, 12)]))), {18})
 
 
 class Attachments(unittest.TestCase):

@@ -30,12 +30,13 @@ from pilot_menu.catalog import TargetWeapons, weapon_classes  # noqa: E402
 from pilot_menu.game import Game as Tables  # noqa: E402
 from pilots import config_edits, effects, script_edits  # noqa: E402
 import port_sounds  # noqa: E402
+from resource_model.panels import panel_names  # noqa: E402
 from rui_retail_converter import atlas_catalog  # noqa: E402
 import rui_universal_port as rui  # noqa: E402
 import universal_mod_merge as texts  # noqa: E402
 import universal_redeploy as redeploy  # noqa: E402
 import universal_tf2port as tf2port  # noqa: E402
-from weapons import assets, attachments, configs  # noqa: E402
+from weapons import assets, attachments, configs, screens  # noqa: E402
 from weapons.source_files import SourceFiles  # noqa: E402
 
 CLIENT = assets.CLIENT
@@ -258,12 +259,24 @@ class Mod:
             self.unresolved_effects |= {n for n in found['unresolved'] if n.casefold() not in games.stock_effects}
         return changed
 
+    def lost_screens(self, model, package, route):
+        """The panels of a source model that its port lacks. The game draws nothing for a screen on a panel that is not there."""
+        games = self.games
+        (found,) = games.source.named_models([model])
+        ((path, _),) = games.source.files([found[:2]])
+        made = games.tools.extract(package, route, self.work / 'made' / Path(package).stem)
+        return panel_names(Path(path).read_bytes()) - panel_names(Path(made).read_bytes())
+
     def models(self, names, pack, tools):
-        """The paks with these models. A model an installed mod has under the route the porter would give it is the same model."""
+        """The paks with these models. A model an installed mod has under the route the porter would give it is made from the same
+        source, but maybe by an older porter that left parts out. Such a model is made again."""
         games, names = self.games, sorted(names)
         if self.reuse:
             there = {n: hits[0] for n, found in zip(names, games.source.named_models(names))
                      if found and (hits := tf2port.ported_routes(games.profile, games.installed_models, n, found[2]))}
+            for name in [n for n, route in there.items() if self.lost_screens(n, games.installed_models[route], route)]:
+                pak = games.installed_models[there.pop(name)]
+                games.report(f'{Path(pak).name} has {name} without its screens, so it is converted again')
             self.routes.update(there)
             self.packages.update({n: games.installed_models[r] for n, r in there.items()})
             names = [n for n in names if n not in there]
@@ -360,16 +373,29 @@ class Mod:
             place = self.class_file(self.spec['classes'].get('files', (CLASS_FILE,))[0], name)
             tree = config_edits.flat(place, lambda p: texts.decode((self.folder / p).read_bytes())[0])
             models = {side: by_route[tree[side][1]] for side in ('viewmodel', 'playermodel')}
-            made = {side: attachments.names(Path(games.tools.extract(self.packages[m], self.routes[m], self.work / 'made')).read_bytes())
-                    for side, m in models.items()}
+            ours = {side: Path(games.tools.extract(self.packages[m], self.routes[m], self.work / 'made')).read_bytes() for side, m in models.items()}
+            made = {side: attachments.names(data) for side, data in ours.items()}
             files = {side: [Path(f).read_bytes() for f in games.source.model_files([m])] for side, m in models.items()}
             errors, notes = attachments.check(tree, made, scripts, files)
-            problems[name] = {'errors': errors, 'notes': notes}
+            blank = screens.check(tree, panel_names(ours['viewmodel']), panel_names(files['viewmodel'][0]), self.known_widgets)
+            problems[name] = {'errors': errors, 'notes': notes, 'screens': blank}
+            for text in blank:
+                games.report(f'{name} would have a blank screen: {text}')
             for text in errors:
                 games.report(f'{name} would stop with a script error: {text}')
             for text in notes:
                 games.report(f'{name}: {text}')
         return problems
+
+    @cached_property
+    def known_widgets(self):
+        """The widgets that the game, the mods in use and this mod have."""
+        games = self.games
+        paks = sorted((games.game / redeploy.PAKS_DIR / CLIENT).glob('ui*.rpak'))
+        paks += [p for mod in redeploy.scan(games.game)['mods'] if mod['valid'] and mod['enabled']
+                 for name in mod['paks'].get(CLIENT, {}).get('preload', ()) if (p := Path(mod['path']) / redeploy.PAKS_DIR / CLIENT / name).is_file()]
+        paks += sorted((self.folder / 'paks' / CLIENT).glob('*.rpak'))
+        return {'ui/' + row['name'].casefold() for row in games.tools.listed(paks) if row['type'] == 'ui' and row['name']}
 
     def asset_script(self):
         """The script that tells the other scripts of the mod what was made."""

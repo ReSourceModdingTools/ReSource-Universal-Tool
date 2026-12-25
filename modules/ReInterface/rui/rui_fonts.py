@@ -16,6 +16,7 @@ HEADER, FACE = 40, 96
 FACE_ID = 8
 FACE_POINTERS = (0, 48, 56, 64, 72, 80, 88)
 ATLAS_GUID = 32
+GLYPHS, FIRST_BOX = 24, 44
 
 
 def font_faces(package):
@@ -61,7 +62,12 @@ def font_data(package, used):
         links.append(dict(sourceBlock=block, sourceOffset=offset, targetBlock=copied[page], targetOffset=target))
 
     link(0, 24, header + 24)
+    boxes = 0
     for index, source in enumerate(chosen):
+        # The game makes 1 buffer for the glyph boxes of an asset, as long as its faces have glyphs together.
+        # A face that keeps its place behind the faces that stay out would read past the end, and draw nothing.
+        struct.pack_into('<I', rows, index * FACE + FIRST_BOX, boxes)
+        boxes += struct.unpack_from('<I', rows, index * FACE + GLYPHS)[0]
         for offset in FACE_POINTERS:
             link(1, index * FACE + offset, faces + source * FACE + offset)
             rows[index * FACE + offset : index * FACE + offset + 8] = bytes(8)

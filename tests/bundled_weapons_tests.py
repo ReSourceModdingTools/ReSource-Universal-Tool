@@ -17,7 +17,7 @@ import rut_paths  # noqa: E402
 rut_paths.bootstrap()
 from pilots import config_edits, script_edits  # noqa: E402
 from weapon_config import parse_weapon_config  # noqa: E402
-from weapons import assets, attachments, build, configs  # noqa: E402
+from weapons import assets, attachments, build, configs, damage_numbers  # noqa: E402
 
 PLUGIN = ROOT / 'plugins/npc_intellect'
 BUNDLED = ROOT / 'modules/ReDeploy/bundled'
@@ -65,6 +65,35 @@ def values(text):
 def names(**changes):
     spec = {'name': 'pack', 'namespace': 'ns', 'impacts': {'gun': 'pack_gun'}} | changes
     return assets.Names(spec, effects=['P_Muzzle'])
+
+
+class DamageNumbers(unittest.TestCase):
+    """A mod that gives its weapons damage numbers brings the scripts that let the numbers through."""
+
+    def made(self, script):
+        with tempfile.TemporaryDirectory() as root:
+            game, mod = Path(root, 'game'), Path(root, 'mod')
+            for path, text in ((game / 'platform/scripts/vscripts/_remote_functions_mp.gnut',
+                                'void function Init()\r\n{\r\n\tint RT_EDAMAGESOURCE_MAX = eDamageSourceId.len() + 2 // old\r\n}\r\n'),
+                               (game / 'platform/scripts/vscripts/sh_damage_types.nut', ''.join(
+                                   f'string function {name}( int {arg} )\n{{\n\treturn file.damageSourceIDToString[{arg}]\n}}\n'
+                                   for name, arg in (('DamageSourceIDToString', 'index'), ('GetRefFromDamageSourceID', 'damageSourceID')))),
+                               (mod / 'scripts/vscripts/a.nut', script)):
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.write_bytes(text.encode())
+            damage_numbers.add(game, mod)
+            return {path.name: path.read_bytes().decode() for path in (mod / 'overrides').rglob('*nut')}
+
+    def test_the_range_does_not_come_from_the_list_of_the_game(self):
+        made = self.made('RegisterCustomWeaponDamageDef( "mp_weapon_a" )')
+        self.assertIn('\tint RT_EDAMAGESOURCE_MAX = INT_MAX ', made['_remote_functions_mp.gnut'])
+        self.assertNotIn('.len()', made['_remote_functions_mp.gnut'])
+        self.assertEqual(made['_remote_functions_mp.gnut'].count('\r\n'), 4)
+        self.assertIn('index in file.damageSourceIDToString ?', made['sh_damage_types.nut'])
+        self.assertIn('return DamageSourceIDToString( damageSourceID )', made['sh_damage_types.nut'])
+
+    def test_a_mod_without_own_numbers_changes_no_script(self):
+        self.assertEqual(self.made('void function A() {}'), {})
 
 
 class Settings(unittest.TestCase):

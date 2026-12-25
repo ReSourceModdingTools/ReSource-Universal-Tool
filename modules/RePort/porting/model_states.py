@@ -12,10 +12,11 @@ from pathlib import Path
 import struct
 
 import manifest_core
+from studio_skins import SKINS, skin_names
 from vmt_recipe_registry import items
 
 # Season 3 studio header (version 54)
-LENGTH, TYPES, TEXTURES, SKINS = 0x50, 0xCC, 0xD0, 0xE0
+LENGTH, TYPES, TEXTURES = 0x50, 0xCC, 0xD0
 TEXTURE = '<iQ'
 
 
@@ -38,13 +39,6 @@ def textures(studio):
     count, table = struct.unpack_from('<II', studio, TEXTURES)
     return [(_text(studio, at + name).decode('utf-8'), guid) for at in range(table, table + 12 * count, 12)
             for name, guid in [struct.unpack_from(TEXTURE, studio, at)]]
-
-
-def skin_names(studio):
-    """The name of each skin. The table after the skins has the offset of every name but the first, which is empty."""
-    width, count, table = struct.unpack_from('<III', studio, SKINS)
-    at = (table + 2 * width * count + 3) & ~3
-    return [''] + [_text(studio, offset).decode('utf-8') for offset in struct.unpack_from(f'<{count - 1}i', studio, at)]
 
 
 def with_states(studio, states):

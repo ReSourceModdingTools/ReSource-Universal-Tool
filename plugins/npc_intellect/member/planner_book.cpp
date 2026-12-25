@@ -333,6 +333,24 @@ bool MemberBook::intention(Handle npc, MemberIntention& out) const
     return found != nullptr;
 }
 
+bool MemberBook::relocating(Handle npc) const
+{
+    const MemberPlanner* const found = planner(npc);
+    return found && found->under_way();
+}
+
+bool MemberBook::fire_held(Handle npc) const
+{
+    const auto row = rows_.find(npc);
+    return row != rows_.end() && row->second.fire_held;
+}
+
+void MemberBook::set_fire_held(Handle npc, bool on)
+{
+    if (const auto row = rows_.find(npc); row != rows_.end())
+        row->second.fire_held = on;
+}
+
 bool MemberBook::order(Handle npc, const MemberOrder& order)
 {
     MemberPlanner* const found = planner(npc);

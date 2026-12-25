@@ -105,6 +105,8 @@ class EngineHands
     virtual bool shots(Handle npc, ShotState& out) const = 0;
     virtual bool set_next_shot(Handle npc, double time) = 0;
     virtual bool continue_burst(Handle npc, int shots_left) = 0;
+    // His burst is over and he rests until the next shot is due, as after any burst.
+    virtual bool end_burst(Handle npc) = 0;
 
     virtual std::string model(Handle npc) const = 0;
     // Every sequence of the model of any animated entity, in the model's order, until `take` answers true. False when
@@ -663,6 +665,7 @@ class ActuationCore final : public Actuation, public ClipHands
     const FireRate* rate(const SoldierHands& row) const;
     const ModelClips* table(Handle npc) const;
     void set_leg(Handle npc, SoldierHands& row, LegState state);
+    bool at_leg_end(const LegRequest& leg, const BodyFacts& facts) const;
     void step_leg(Handle npc, SoldierHands& row, const BodyFacts& facts, double now);
     void step_fight(Handle npc, SoldierHands& row, const BodyFacts& facts);
     void step_lane(Handle npc, SoldierHands& row, const BodyFacts& facts, double now, bool always);

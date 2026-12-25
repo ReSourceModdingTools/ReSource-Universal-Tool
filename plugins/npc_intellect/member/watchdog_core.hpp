@@ -39,6 +39,9 @@ struct Snapshot
     float aim_free = -1;
     float aim_target = -1;
     double aim_time = 0;
+    // What his planner says of him: on his way to another place it chose, and told not to fire. False without one.
+    bool relocating = false;
+    bool fire_held = false;
 };
 
 // What a planner module is asked for first.
@@ -80,6 +83,8 @@ struct When
     bool has_any = false;
     int has_goal = -1; // -1: does not matter, 0: must not, 1: must
     int has_enemy = -1;
+    int relocating = -1;
+    int fire_held = -1;
     // Sustained detectors only. The NPC has to stay within this distance of where the run began; negative: off.
     double still_radius = -1;
     // Sustained detectors only. The NPC has not attacked since the run began.
@@ -188,6 +193,9 @@ class Watchdog
     bool has_masks(std::uint64_t key) const;
     bool masked(std::uint64_t key, std::string_view selector) const;
     void clear_masks(std::uint64_t key);
+    // A schedule was chosen for him. When what he chose under a mask ended at once, in the decision that chose it or
+    // by the next, the mask leaves him nothing he can do: every mask of his is lifted. True when that happened.
+    bool chosen(std::uint64_t key, int schedule);
     // The schedule the NPC's next choice should be, taken once. -1 for none.
     void set_preferred(std::uint64_t key, int schedule);
     int take_preferred(std::uint64_t key);
@@ -234,6 +242,7 @@ class Watchdog
         std::vector<Run> runs;
         std::vector<Mask> masks;
         int preferred = -1;
+        Stamp choice; // the last one made under a mask
     };
 
     Record& record_of(const Snapshot& now);

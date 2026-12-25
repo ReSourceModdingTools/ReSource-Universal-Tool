@@ -94,6 +94,16 @@ class Members
     {
         return false;
     }
+    // On his way to a place his planner chose, also while he waits on it.
+    virtual bool relocating(Handle) const
+    {
+        return false;
+    }
+    // His planner does not let him fire at the moment.
+    virtual bool fire_held(Handle) const
+    {
+        return false;
+    }
     virtual MemberFaults faults() const = 0;
     virtual std::vector<Handle> all() const = 0;
 

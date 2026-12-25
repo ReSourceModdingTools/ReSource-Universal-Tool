@@ -118,6 +118,9 @@ class MemberBook final : public Members
     void cancel_order(Handle npc, std::string_view by) override;
     bool take_body(Handle npc, double until) override;
     bool body_taken(Handle npc) const;
+    bool relocating(Handle npc) const override;
+    bool fire_held(Handle npc) const override;
+    void set_fire_held(Handle npc, bool on);
     MemberFaults faults() const override;
     std::vector<Handle> all() const override;
 
@@ -130,6 +133,7 @@ class MemberBook final : public Members
         MemberPlanner planner;
         MemberFacts facts;
         SpotSearches searches;
+        bool fire_held = false; // whatever the reason: his place, a friend in the lane, whose turn it is
         double body_until = 0; // another module moves his body until then
     };
     void tell(Handle npc, const MemberNews& news);

@@ -224,6 +224,76 @@ void aim_tests(const Build& build)
     check(fired.empty(), "aim: an old reading says nothing");
 }
 
+// What his planner says of him keeps the watchdog from taking a plan for a man who is stuck.
+void planner_fact_tests(const Build& build)
+{
+    constexpr char text[] = R"({
+     "detectors": [
+      { "id": "idle", "type": "sustained", "when": { "fire_held": false }, "for": { "decisions": 3 } },
+      { "id": "aim", "type": "sustained", "when": { "relocating": false }, "for": { "decisions": 3 } }
+     ]
+    })";
+    WatchdogSettings settings;
+    check(settings_of(text, build, settings) && settings.detectors.size() == 2,
+          "watchdog: reads what the planner is asked for");
+    Watchdog watchdog;
+    watchdog.configure(settings);
+    std::vector<Firing> fired;
+    Snapshot now = at(0, 3, 1);
+    const auto step = [&](int count) {
+        for (int i = 0; i < count; ++i)
+        {
+            now.time += 0.1;
+            watchdog.decision(now, fired);
+        }
+    };
+    now.fire_held = now.relocating = true;
+    step(20);
+    check(fired.empty(), "watchdog: a held fire is not idle and a man on his way has no wrong place");
+    now.fire_held = false;
+    step(4);
+    check(fired.size() == 1 && fired[0].id == "idle", "watchdog: he is idle once nothing holds his fire");
+    now.relocating = false;
+    now.fire_held = true;
+    fired.clear();
+    step(4);
+    check(fired.size() == 1 && fired[0].id == "aim", "watchdog: his place counts again when he is there");
+}
+
+void mask_lift_tests(const Build& build)
+{
+    constexpr char text[] = R"({
+     "mask": { "for": { "decisions": 30 } },
+     "detectors": [ { "id": "idle", "type": "sustained", "when": {}, "for": { "decisions": 300 } } ]
+    })";
+    WatchdogSettings settings;
+    check(settings_of(text, build, settings), "watchdog: reads a mask of 30 decisions");
+    Watchdog watchdog;
+    watchdog.configure(settings);
+    std::vector<Firing> fired;
+    Snapshot now = at(0, 3, 1);
+    const auto decide = [&] {
+        now.time += 0.1;
+        watchdog.decision(now, fired);
+    };
+    decide();
+    check(!watchdog.chosen(now.key, 1) && !watchdog.chosen(now.key, 1), "mask: without one nothing is lifted");
+    watchdog.add_mask(now.key, "SelectSchedule_A", now.time);
+    check(!watchdog.chosen(now.key, 1) && watchdog.has_masks(now.key), "mask: the first choice under it stands");
+    check(watchdog.chosen(now.key, 2) && !watchdog.has_masks(now.key),
+          "mask: a choice that ended in the decision that made it lifts it");
+    watchdog.add_mask(now.key, "SelectSchedule_A", now.time);
+    watchdog.chosen(now.key, 1);
+    decide();
+    check(watchdog.chosen(now.key, 1) && !watchdog.has_masks(now.key),
+          "mask: the same choice again at the next decision lifts it");
+    watchdog.add_mask(now.key, "SelectSchedule_A", now.time);
+    watchdog.chosen(now.key, 1);
+    decide();
+    decide();
+    check(!watchdog.chosen(now.key, 1) && watchdog.has_masks(now.key), "mask: a choice that lasted keeps it");
+}
+
 void sustained_tests(const Build& build)
 {
     constexpr char text[] = R"({
@@ -563,6 +633,8 @@ int main(int argc, char** argv)
     if (const Build* const build = test_build(table))
     {
         sustained_tests(*build);
+        planner_fact_tests(*build);
+        mask_lift_tests(*build);
         aim_tests(*build);
         excepted_tests(*build);
     alternation_tests(*build);

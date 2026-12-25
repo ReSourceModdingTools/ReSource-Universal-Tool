@@ -128,6 +128,7 @@ class ActuationModule final : public Module, public EngineHands
     bool shots(Handle npc, ShotState& out) const override;
     bool set_next_shot(Handle npc, double time) override;
     bool continue_burst(Handle npc, int shots_left) override;
+    bool end_burst(Handle npc) override;
     std::string model(Handle npc) const override;
     bool each_sequence(Handle entity, const std::function<bool(int index, const char* name)>& take) const override;
     void sequences(Handle npc, const ClipSettings& settings, std::vector<ModelSequence>& out) const override;
@@ -1628,6 +1629,15 @@ bool ActuationModule::continue_burst(Handle who, int shots_left)
         return false;
     write(npc, at_.shots_left, shots_left);
     write(npc, at_.resting, static_cast<unsigned char>(0));
+    return true;
+}
+
+bool ActuationModule::end_burst(Handle who)
+{
+    void* const npc = npc_of(who);
+    if (!npc)
+        return false;
+    write(npc, at_.resting, static_cast<unsigned char>(1));
     return true;
 }
 

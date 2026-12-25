@@ -44,6 +44,7 @@
      "COND_SEE_ENEMY"
     ],
     "has_enemy": true,
+    "fire_held": false,
     "still_radius": 32,
     "no_attack": true
    },
@@ -162,7 +163,8 @@
     "any": [
      "COND_WEAPON_BLOCKED_BY_FRIEND",
      "COND_WEAPON_SIGHT_OCCLUDED"
-    ]
+    ],
+    "relocating": false
    },
    "for": {
     "decisions": 25
@@ -198,6 +200,7 @@
      "SCHED_WAIT_WHILE_ADVANCED_FROM_SHOOTING_COVER"
     ],
     "has_enemy": true,
+    "relocating": false,
     "aim_free_below": 0.5,
     "aim_reading_seconds": 1
    },

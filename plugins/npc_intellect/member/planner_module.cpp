@@ -1394,6 +1394,7 @@ void Planner::hold(Handle who, Row& row, bool on, double now)
         hands_->stop_bullets_until(who, now);
     }
     row.held_fire = on;
+    book_->set_fire_held(who, on);
 }
 
 // The engine's own choice of enemy is overruled only by the squad's.

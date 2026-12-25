@@ -184,6 +184,7 @@ struct Scene
     double now = kStart;
     bool walking = false;
     bool stuck = false; // the game does not move him
+    std::uint64_t seen_through = 0; // this place was weighed as cover and is none
     Vec3 target;
     int legs = 0;
     std::vector<MemberNews> news;
@@ -194,7 +195,7 @@ struct Scene
         facts.now = now;
         facts.moving = walking && !stuck;
         facts.in_cover = std::any_of(world.places.begin(), world.places.end(), [&](const SpotChoice& spot) {
-            return !spot.open && spot.protection >= settings.least_protection &&
+            return !spot.open && spot.id != seen_through && spot.protection >= settings.least_protection &&
                    distance(spot.position, facts.position) <= settings.arrive_radius;
         });
         facts.shots = last.hold_fire ? 0 : 1;
@@ -730,6 +731,19 @@ void repair_tests()
 
 void choice_tests()
 {
+    {
+        Scene scene;
+        scene.world.places = {cover_at(1, 0), cover_at(2, 200)};
+        scene.seen_through = 1;
+        scene.run(10);
+        check(scene.legs == 1 && scene.planner.spot().id == 2,
+              "a place that does not hide him sends him to another one, and he does not come back to it");
+        Scene alone;
+        alone.world.places = {cover_at(1, 0)};
+        alone.seen_through = 1;
+        alone.run(10);
+        check(alone.legs == 0, "without another place he is not sent to where he stands, again and again");
+    }
     {
         Scene scene;
         scene.world.places = {cover_at(1, 0, 0.8), cover_at(2, 200, 0.9)};

@@ -441,6 +441,9 @@ bool MemberPlanner::choose(const MemberFacts& facts, const Wish& wish, PlannerWo
         const bool here = spot.id == current_.id || stands_at(spot, facts, settings);
         if (wish.avoid_current && here)
             continue;
+        // What the place was weighed at is worth nothing against what he sees there: it does not hide him.
+        if (!facts.in_cover && stands_at(spot, facts, settings))
+            continue;
         if (wish.nearer && distance(spot.position, *wish.nearer) + settings.arrive_radius >
                                distance(facts.position, *wish.nearer))
             continue;
@@ -837,6 +840,9 @@ void MemberPlanner::react(Reflex wanted, const DangerFact* danger, const MemberF
     const Precedence by = wanted == Reflex::open ? Precedence::invariant : Precedence::reflex;
     const std::string kind = facts.in_cover ? "relocate" : "nearest cover";
     wish.avoid_current = facts.in_cover;
+    // Nor does he come right back to it from the next one.
+    if (!facts.in_cover && current_.id != 0 && stands_at(current_, facts, settings))
+        failed_[current_.id] = facts.now + settings.failed_memory_s;
     if (facts.in_cover && use_ready(kCoverLost, kind, by, facts, world, settings, out))
         return;
     if (!world.look(npc_, wish.around))

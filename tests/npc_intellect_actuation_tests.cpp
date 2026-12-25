@@ -313,6 +313,11 @@ struct FakeHands final : EngineHands
         restored = shots_left;
         return true;
     }
+    bool end_burst(Handle) override
+    {
+        shot.resting = true;
+        return true;
+    }
     std::string model(Handle) const override
     {
         return model_worn;
@@ -935,6 +940,24 @@ void salute_rule_tests()
     check(first == 0 || when - 10 >= settings.notice_min_s - kStep, "not before he noticed him");
 }
 
+void leg_here_tests()
+{
+    Scene scene;
+    scene.tick();
+    BodyFacts& body = scene.hands.bodies[kSoldier];
+    LegRequest leg;
+    leg.arrive_radius = 48;
+    leg.point = body.origin + Vec3{20, 0, 0};
+    const int sent = scene.hands.legs;
+    check(scene.core.move_to(kSoldier, leg) && scene.core.leg(kSoldier) == LegState::arrived &&
+              scene.hands.legs == sent,
+          "a leg to where he stands is over and ends nothing he does");
+    leg.point = body.origin + Vec3{400, 0, 0};
+    check(scene.core.move_to(kSoldier, leg) && scene.core.leg(kSoldier) == LegState::waiting &&
+              scene.hands.legs == sent + 1,
+          "a leg to another place is one");
+}
+
 void soldier_tests()
 {
     {
@@ -977,7 +1000,13 @@ void soldier_tests()
         scene.tick();
         check(std::abs(scene.hands.shot.next_shot - (scene.now + scene.data.fire.pause_ahead_s)) < 1e-9 &&
                   scene.core.bullet(kSoldier, scene.now),
-              "a pause delays the next shot and leaves the running burst alone");
+              "a pause delays the next shot and stops no bullet that is on its way");
+        check(scene.hands.shot.resting, "he rests while his fire is held, so the game does not have him attack");
+        scene.run(2.5);
+        scene.hands.shot.resting = false;
+        scene.tick();
+        check(!scene.hands.shot.resting && scene.hands.shot.next_shot <= scene.now,
+              "after the pause nothing holds him back");
         check(scene.core.cease_fire(kSoldier, true) && !scene.hands.may_shoot &&
                   !scene.core.bullet(kSoldier, scene.now) &&
                   scene.core.cease_fire(kSoldier, false) && scene.hands.may_shoot &&
@@ -1000,6 +1029,9 @@ void soldier_tests()
         scene.hands.shot.resting = true;
         scene.tick();
         check(scene.hands.shot.next_shot > scene.now, "the first aimed shot waits for his reaction");
+        scene.hands.shot.resting = false;
+        scene.tick();
+        check(!scene.hands.shot.resting, "taking aim is no rest");
         scene.run(2);
         check(scene.hands.shot.next_shot <= scene.now && scene.heard("actuation.reacted"), "then it comes");
         Vec3 out;
@@ -2587,6 +2619,7 @@ const npci_tests::Suite suite("actuation", [] {
     aim_tests();
     clip_tests();
     salute_rule_tests();
+    leg_here_tests();
     soldier_tests();
     leg_tests();
     fighting_leg_tests();

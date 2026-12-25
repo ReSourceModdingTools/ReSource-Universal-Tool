@@ -377,15 +377,19 @@ void ActuationCore::set_leg(Handle npc, SoldierHands& row, LegState state)
     tell("actuation.leg", npc, leg_name(state), kNoHandle, &row.leg.point);
 }
 
+bool ActuationCore::at_leg_end(const LegRequest& leg, const BodyFacts& facts) const
+{
+    return leg.arrive_radius > 0 && distance_2d(facts.origin, leg.point) <= leg.arrive_radius &&
+           std::abs(facts.origin.z - leg.point.z) <= settings_.arrive_height;
+}
+
 void ActuationCore::step_leg(Handle npc, SoldierHands& row, const BodyFacts& facts, double now)
 {
     if (row.leg_state != LegState::waiting && row.leg_state != LegState::moving)
         return;
     LegFacts game;
     const bool told = hands_.leg_facts(npc, game);
-    const bool there = row.leg.arrive_radius > 0 && distance_2d(facts.origin, row.leg.point) <= row.leg.arrive_radius &&
-                       std::abs(facts.origin.z - row.leg.point.z) <= settings_.arrive_height;
-    if (there || (told && game.arrived))
+    if (at_leg_end(row.leg, facts) || (told && game.arrived))
     {
         set_leg(npc, row, LegState::arrived);
         return;
@@ -823,8 +827,9 @@ void ActuationCore::step_fire(Handle npc, SoldierHands& row, const BodyFacts& fa
 
     FireHold hold = row.hold;
     const FireRate* const how = rate(row);
-    if (how && how->holds)
+    if (row.hold.ceased || (how && how->holds))
         hold.pause_until = std::max(hold.pause_until, now + fire_.pause_ahead_s);
+    const bool held = std::max(hold.pause_until, hold.bullets_until) > now;
     // Only the first shot of a burst waits. A burst that runs is not cut for a better aim.
     if (settings_.aim_model && target && how && how->precision_bias > 0 &&
         (shot.resting || shot.shots_left <= 0 || shot.next_shot > now))
@@ -840,6 +845,10 @@ void ActuationCore::step_fire(Handle npc, SoldierHands& row, const BodyFacts& fa
     const double next = paused_next_shot(hold, now, shot.next_shot, fire_.pause_ahead_s);
     if (next > shot.next_shot)
         hands_.set_next_shot(npc, next);
+    // The game waits between 2 bursts and faces the enemy then. A shot that is only late means to it that he can
+    // attack: the attack ends at once and is chosen again, as often as the game lets him choose in 1 decision.
+    if (held && !shot.resting && next > now)
+        hands_.end_burst(npc);
 }
 
 void ActuationCore::step_pose(Handle npc, SoldierHands& row, const BodyFacts& facts)
@@ -1208,10 +1217,21 @@ bool ActuationCore::move_to(Handle npc, const LegRequest& leg)
         return refuse("he lies on the ground");
     if (led(npc))
         return refuse("he follows a player");
+    BodyFacts facts;
+    const bool known = hands_.body(npc, facts);
+    if (known && !facts.moving && at_leg_end(leg, facts))
+    {
+        // He stands there. A leg would only end what he does and the clip of it.
+        if (row->leg_state == LegState::waiting || row->leg_state == LegState::moving)
+            hands_.end_leg(npc);
+        row->leg = leg;
+        row->leg_state = LegState::none;
+        set_leg(npc, *row, LegState::arrived);
+        return true;
+    }
     // The game lets only a heavy hit end a throw. An urgent leg waits for the end of it as well.
     LegRequest sent = leg;
-    BodyFacts facts;
-    if (hands_.body(npc, facts) && facts.throwing)
+    if (known && facts.throwing)
         sent.urgent = false;
     if (!hands_.start_leg(npc, sent))
         return refuse("the game did not take the point");

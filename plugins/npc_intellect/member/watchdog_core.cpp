@@ -47,6 +47,10 @@ bool matches(const When& when, const Snapshot& now)
         return false;
     if (when.has_enemy >= 0 && (when.has_enemy != 0) != now.has_enemy)
         return false;
+    if (when.relocating >= 0 && (when.relocating != 0) != now.relocating)
+        return false;
+    if (when.fire_held >= 0 && (when.fire_held != 0) != now.fire_held)
+        return false;
     if (when.aim_free_below >= 0)
     {
         if (now.aim_target <= 0 || now.aim_free < 0)
@@ -124,8 +128,8 @@ struct Reader
         }
         report_unknown_keys(
             *value,
-            {"states", "not_schedules", "all", "any", "none", "has_goal", "has_enemy", "still_radius", "no_attack", "aim_free_below",
-             "aim_reading_seconds"},
+            {"states", "not_schedules", "all", "any", "none", "has_goal", "has_enemy", "relocating", "fire_held",
+             "still_radius", "no_attack", "aim_free_below", "aim_reading_seconds"},
             where + " " + name, notes);
         for (const std::string& state : texts(*value, "states"))
         {
@@ -150,6 +154,10 @@ struct Reader
             out.has_goal = yes ? 1 : 0;
         if (flag(*value, "has_enemy", yes))
             out.has_enemy = yes ? 1 : 0;
+        if (flag(*value, "relocating", yes))
+            out.relocating = yes ? 1 : 0;
+        if (flag(*value, "fire_held", yes))
+            out.fire_held = yes ? 1 : 0;
         real(*value, "still_radius", out.still_radius);
         flag(*value, "no_attack", out.no_attack);
         real(*value, "aim_free_below", out.aim_free_below);
@@ -677,6 +685,26 @@ void Watchdog::clear_masks(std::uint64_t key)
     const auto found = records_.find(key);
     if (found != records_.end())
         found->second.masks.clear();
+}
+
+bool Watchdog::chosen(std::uint64_t key, int schedule)
+{
+    const auto found = records_.find(key);
+    if (found == records_.end())
+        return false;
+    Record& record = found->second;
+    const Stamp before = record.choice;
+    record.choice = Stamp{};
+    if (record.masks.empty())
+        return false;
+    const std::uint64_t passed = record.decisions - before.decision;
+    if (before.schedule >= 0 && (passed == 0 || (passed == 1 && before.schedule == schedule)))
+    {
+        record.masks.clear();
+        return true;
+    }
+    record.choice = Stamp{record.decisions, 0, schedule};
+    return false;
 }
 
 void Watchdog::set_preferred(std::uint64_t key, int schedule)

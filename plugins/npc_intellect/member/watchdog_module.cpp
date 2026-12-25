@@ -2,6 +2,7 @@
 // watchdog. This file is the game side of it: it feeds the watchdog and carries out what the watchdog decides.
 #include "../core/module.hpp"
 #include "../plugin.hpp"
+#include "member_api.hpp"
 
 #include <algorithm>
 #include <cctype>
@@ -153,6 +154,11 @@ class Member final : public Module
             now.aim_target = aim->second.target;
             now.aim_time = aim->second.time;
         }
+        if (const Members* const members = service_of<Members>(host, "member"))
+        {
+            now.relocating = members->relocating(now.handle);
+            now.fire_held = members->fire_held(now.handle);
+        }
         firings_.clear();
         watchdog_.decision(now, firings_);
         for (const Firing& firing : firings_)
@@ -204,6 +210,10 @@ class Member final : public Module
                 id = preferred;
                 by.clear();
             }
+
+        if (watchdog_.chosen(key, id) && settings.log_each_firing)
+            plugin::log("watchdog: NPC %x ended at once what he chose, his masks are lifted",
+                        read<std::uint32_t>(npc, handle_at_));
 
         chosen_[key] = Chosen{read<std::uint32_t>(npc, handle_at_), id, std::move(by)};
         return record;

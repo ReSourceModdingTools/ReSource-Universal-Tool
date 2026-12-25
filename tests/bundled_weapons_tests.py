@@ -213,6 +213,21 @@ class OtherClasses(unittest.TestCase):
         self.assertEqual(flag(fire_mode='offhand', core_duration='5'), 'WPT_ULTIMATE')
         self.assertEqual(flag(fire_mode='offhand_melee'), 'WPT_MELEE')
 
+    def test_a_model_that_the_source_game_lacks_becomes_the_empty_model(self):
+        names, said = assets.Names({'name': 'n', 'namespace': 'ours'}), []
+        self.assertEqual(names.model('models//w\\there.mdl'), 'models/w/there.mdl')
+        names.model('models/w/Gone.mdl')
+        source = types.SimpleNamespace(data={'label': 'The game'}, named_models=lambda wanted: [[1] if 'there' in n else [] for n in wanted])
+        build.Mod.without_model(types.SimpleNamespace(names=names, games=types.SimpleNamespace(source=source, report=said.append)))
+        self.assertEqual(names.models, {'models/w/there.mdl': 'models/w/there.mdl'})
+        self.assertEqual(names.model('models/w/gone.mdl'), assets.EMPTY_MODEL)
+        self.assertEqual(len(said), 1)
+
+    def test_an_interface_material_is_no_widget(self):
+        self.assertTrue(assets.is_widget('ui/ammo.rpak'))
+        self.assertFalse(assets.is_widget('ui/ammo'))
+        self.assertFalse(assets.is_widget('menu/common/icon'))
+
     def test_a_script_names_our_assets(self):
         found = assets.Names({'name': 'n', 'namespace': 'ours'}, effects=['P_Muzzle'])
         found.made_models = {'models/a/b.mdl': 'mdl/ours/b.rmdl'}

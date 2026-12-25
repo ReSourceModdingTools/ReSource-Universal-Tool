@@ -248,6 +248,14 @@ class Mod:
             out[route] = self.names.script(text) if change.get('assets') else text, PLAIN
         return out
 
+    def without_model(self):
+        """A setting can name a model that the source game itself lacks. There it draws nothing, so here it is the empty model."""
+        names, wanted = self.names, sorted(self.names.models)
+        for name, found in zip(wanted, self.games.source.named_models([self.names.models[n] for n in wanted])):
+            if not found:
+                self.games.report(f'{self.games.source.data["label"]} itself does not have the model {names.models.pop(name)}')
+                names.made_models[name] = assets.EMPTY_MODEL
+
     def plan(self):
         """What the texts name, before the long part, so a changed game file stops the job early."""
         made = self.texts()
@@ -260,6 +268,7 @@ class Mod:
                 raise ValueError(f'{self.games.source.data["label"]} has no effect {name}')
         for name in self.spec.get('models', ()):
             self.names.model(name)
+        self.without_model()
         ui = self.spec.get('ui', {})
         for name in ui.get('widgets', ()):
             self.names.widget(name)
@@ -384,6 +393,8 @@ class Mod:
             return [], [], []
         games, names, models = self.games, self.names, self.effect_models
         games.report(f'Converting {len(names.effects)} effects')
+        for route in sorted(r for r in self.effect_materials if r.casefold() not in games.files.names):
+            games.report(f'{games.source.data["label"]} itself does not have {route}, which an effect names')
         ours = {n.casefold() for n in names.models.values()}
         absent = [m for m in models if m.casefold() not in ours]
         with ThreadPoolExecutor(1) as pool:
@@ -416,7 +427,7 @@ class Mod:
             paks = [*image_paks, *widget_paks, *material_paks, *model_paks, *effect_paks] if platform == CLIENT else model_paks
             if paks:
                 tf2port.stage_paks(paks, self.folder, platform, game=games.game, report=games.report)
-        names.made_models = {n.casefold(): route for n, route in self.routes.items()}
+        names.made_models |= {n.casefold(): route for n, route in self.routes.items()}
         for place, (text, encoding) in {**self.texts(), **self.asset_script()}.items():
             path = self.folder / place
             path.parent.mkdir(parents=True, exist_ok=True)

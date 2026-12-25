@@ -16,6 +16,7 @@ import universal_tf2port as tf2port
 CLIENT = 'Win64'
 PROJECTED = 'rgdu-projected-impact-v1'
 ASSET = re.compile(r'\$"([^"\\\n]+)"')
+EMPTY_MODEL = 'mdl/dev/empty_model.rmdl'  # the model of the target game that draws nothing
 PAIR = re.compile(r'("[^"\n]*"\s+")([^"\n]*)(")')
 
 
@@ -38,6 +39,7 @@ class Names:
         self.own_impacts = set()  # the impact tables of the source game that come along as soon as a setting names them
 
     def model(self, name):
+        name = re.sub(r'[\\/]+', '/', name)
         self.models.setdefault(name.casefold(), name)
         return self.made_models.get(name.casefold(), name)
 
@@ -135,6 +137,8 @@ def effect_materials(routes, files, work, *, namespace, name, tools, source, pro
     A Subrect only cuts a part out of a native material, which is converted.
     """
     placed, native = [], {}
+    # An element whose material the source game lacks keeps the name: it draws as little as it does there.
+    routes = {route: forms for route, forms in routes.items() if route.casefold() in files.names}
     files.unpack(routes)
     for route in routes:
         text = files.text(route)

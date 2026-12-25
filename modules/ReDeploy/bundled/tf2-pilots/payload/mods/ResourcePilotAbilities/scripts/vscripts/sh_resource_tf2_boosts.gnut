@@ -102,6 +102,7 @@ void function ResourceTF2Boost_Init()
     file.initialized = true
     ResourceTF2Boost_LoadRewardData()
 #if SERVER
+    FlagInit( "ResourceTF2Boosts", true ) // tells other mods that the boosts are here
     RegisterSignal( "ResourceTF2Boost_History" )
     RegisterSignal( "ResourceTF2Boost_BoostRefunded" ) // the boost store of Titanfall 2 registers it
     AddCallback_EntitiesDidLoad( ResourceTF2Boost_FindEarnMeter )
@@ -116,9 +117,9 @@ void function ResourceTF2Boost_Init()
 }
 
 #if SERVER
-void function ResourceTF2Boost_FindEarnMeter() // after the init of all mods
+void function ResourceTF2Boost_FindEarnMeter() // after the init of all mods: the mod with the earn meter sets the flag in its init
 {
-    file.earnMeter = SafeCallFunctionBool( "ResourceTF2EarnMeter_IsActive", false )
+    file.earnMeter = FlagExists( "ResourceTF2EarnMeter" ) && Flag( "ResourceTF2EarnMeter" )
 }
 #endif
 

@@ -533,7 +533,14 @@ using Stat = int (*)(void *, const char *, struct _stat64i32 *);
 using ReadCache = bool (*)(void *, const char *, void *);
 using ReadKeyValues = std::uint64_t (*)(void *, void *, const char *, const char *, void *);
 using MountedVpk = void *(*)(void *, int);
-using FileTime = std::int64_t (*)(void *, const char *, const char *);
+// The engine's IBaseFileSystem: the second table of its file system object. A type of its own, because its functions
+// take that address and the others the object itself; with the wrong one the engine calls through unrelated memory.
+struct BaseFiles
+{
+    void **table;
+};
+BaseFiles *baseFiles(void *object) { return reinterpret_cast<BaseFiles *>(static_cast<std::uint8_t *>(object) + 8); }
+using FileTime = std::int64_t (*)(BaseFiles *, const char *, const char *);
 using FindFirstEx = const char *(*)(void *, const char *, const char *, std::int64_t *, void *);
 using FindNext = const char *(*)(void *, std::int64_t);
 using FindIsDirectory = bool (*)(void *, std::int64_t);
@@ -632,9 +639,8 @@ std::optional<File> originalFile(void *self, const std::string &name, const char
     openedPath = before;
     if (!handle)
         return std::nullopt;
-    // The engine's IBaseFileSystem: the second table of the same object.
-    const auto files = static_cast<std::uint8_t *>(self) + 8;
-    const auto table = *reinterpret_cast<void ***>(files);
+    const auto files = baseFiles(self);
+    const auto table = files->table;
     const auto read = reinterpret_cast<std::int64_t (*)(void *, void *, std::int64_t, void *)>(table[0]);
     const auto close = reinterpret_cast<void (*)(void *, void *)>(table[3]);
     const auto length = reinterpret_cast<std::int64_t (*)(void *, void *)>(table[6]);
@@ -675,7 +681,7 @@ std::int64_t originalTime(void *self, const std::string &name)
     const Originals scope;
     if (const auto file = lookup(name.c_str(), false))
         return file->time;
-    return originalFileTime ? originalFileTime(self, name.c_str(), "GAME") : 0;
+    return originalFileTime ? originalFileTime(baseFiles(self), name.c_str(), "GAME") : 0;
 }
 Bytes part(const File &file, std::uint64_t from, std::uint64_t size)
 {
@@ -998,7 +1004,7 @@ std::uint64_t hookedReadKeyValues(void *self, void *files, const char *name, con
         });
     return result;
 }
-std::int64_t hookedFileTime(void *self, const char *name, const char *pathID)
+std::int64_t hookedFileTime(BaseFiles *self, const char *name, const char *pathID)
 {
     File file;
     if (stopping || !hasFile(name, file))

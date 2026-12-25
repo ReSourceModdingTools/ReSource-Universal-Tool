@@ -4,12 +4,12 @@ global function ResourceTF2Melee_GetWeapons
 global function ResourceTF2Melee_GetAttackWeapon
 
 #if SERVER
-global function CodeCallback_ReSourceTF2Melee_ModInit
+global function CodeCallback_ReSourceTitanfallMelee_ModInit
 global function ResourceTF2Melee_Equip
 #endif
 
 #if CLIENT
-global function ClientCodeCallback_ReSourceTF2Melee_ModInit
+global function ClientCodeCallback_ReSourceTitanfallMelee_ModInit
 #endif
 
 const array<string> WEAPONS = [ "mp_weapon_data_knife_primary", "mp_weapon_resource_tf2_kunai_primary" ]
@@ -36,7 +36,7 @@ array<string> function ResourceTF2Melee_GetWeapons()
 }
 
 #if SERVER
-void function CodeCallback_ReSourceTF2Melee_ModInit()
+void function CodeCallback_ReSourceTitanfallMelee_ModInit()
 {
 	ResourceTF2Melee_Precache()
 }
@@ -68,7 +68,7 @@ bool function ResourceTF2Melee_Equip( entity player, string weaponClass )
 #endif
 
 #if CLIENT
-void function ClientCodeCallback_ReSourceTF2Melee_ModInit()
+void function ClientCodeCallback_ReSourceTitanfallMelee_ModInit()
 {
 	ResourceTF2Melee_Precache()
 }

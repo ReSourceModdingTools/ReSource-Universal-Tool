@@ -179,6 +179,18 @@ class UtilityWheel(unittest.TestCase):
             recipe.icons({})
 
 
+class ModIds(unittest.TestCase):
+    def test_the_game_accepts_every_id_and_finds_its_callbacks(self):
+        """The SDK skips a mod whose ID has anything but letters, periods and underscores."""
+        for settings in BUNDLED.glob('*/payload/mods/*/mod.vdf'):
+            with self.subTest(settings.parent.name):
+                name = re.search(r'^\s*"?id"?\s+"([^"]+)"', settings.read_text(encoding='utf-8'), re.M | re.I)[1]
+                self.assertRegex(name, r'^[A-Za-z._]+$')
+                scripts = ''.join(path.read_text(encoding='utf-8') for path in settings.parent.glob('scripts/vscripts/**/*nut'))
+                for found in re.findall(r'^global function \w*CodeCallback_(\w+)_ModInit', scripts, re.M):
+                    self.assertEqual(found, name.replace('.', '_'))
+
+
 class Melee(unittest.TestCase):
     folder = BUNDLED / 'tf2-melee'
 

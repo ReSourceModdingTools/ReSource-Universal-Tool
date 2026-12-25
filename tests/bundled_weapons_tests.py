@@ -218,20 +218,64 @@ class Script(unittest.TestCase):
             mod = types.SimpleNamespace(
                 spec={'asset_script': {'prefix': 'X', 'file': 'a.nut', 'constants': {'GUN': 'models/gun.mdl'}}},
                 routes={'models/gun.mdl': 'mdl/ports/gun.rmdl'}, document={'effects': [{'name': 'ns/P_Muzzle'}]}, folder=Path(folder),
-                guns={'mp_weapon_gun': 'mp_weapon_resource_tf2_gun'})
+                guns={'mp_weapon_gun': 'mp_weapon_resource_tf2_gun'}, class_file=lambda route, name: 'scripts/weapons/mp_weapon_resource_tf2_gun.txt')
             text = build.Mod.asset_script(mod)['a.nut'][0]
         self.assertIn('global const string GUN = "mdl/ports/gun.rmdl"', text)
         self.assertIn('$"ns/P_Muzzle"', text)
         self.assertRegex(text, r'array<string> function X_GetWeapons\(\)\n\{\n\treturn \[\n\t\t"mp_weapon_resource_tf2_gun"')
 
-    def test_the_script_has_every_list_when_another_mod_carries_the_weapon_files(self):
-        for classes, guns in (({'files': ['overrides/scripts/weapons/x_{weapon}.txt']}, {'mp_weapon_gun': 'mp_weapon_resource_tf2_gun'}), ({}, {})):
-            mod = types.SimpleNamespace(spec={'asset_script': {'prefix': 'X', 'file': 'a.nut'}, 'classes': classes}, routes={},
-                                        document={'effects': []}, guns=guns)
-            text = build.Mod.asset_script(mod)['a.nut'][0]
-            for kind in ('Models', 'Effects', 'Weapons'):
-                self.assertIn(f'global function X_Get{kind}\n', text)
-            self.assertIn('array<string> function X_GetWeapons()\n{\n\treturn []\n}', text)
+    def test_the_script_has_every_list_also_without_weapon_files(self):
+        mod = types.SimpleNamespace(spec={'asset_script': {'prefix': 'X', 'file': 'a.nut'}}, routes={}, document={'effects': []}, guns={})
+        text = build.Mod.asset_script(mod)['a.nut'][0]
+        for kind in ('Models', 'Effects', 'Weapons'):
+            self.assertIn(f'global function X_Get{kind}\n', text)
+        self.assertIn('array<string> function X_GetWeapons()\n{\n\treturn []\n}', text)
+
+    def test_the_script_names_a_weapon_under_every_file_it_has(self):
+        # A weapon whose only file is an override was in no list, so the game never loaded it.
+        mod = types.SimpleNamespace(spec={'asset_script': {'prefix': 'X', 'file': 'a.nut'}, 'classes': {'files': ['overrides/scripts/weapons/x_{weapon}.txt', build.CLASS_FILE]}},
+                                    routes={}, document={'effects': []}, guns={'mp_weapon_gun': 'mp_weapon_resource_tf2_gun'})
+        mod.class_file = types.MethodType(build.Mod.class_file, mod)
+        text = build.Mod.asset_script(mod)['a.nut'][0]
+        self.assertIn('return [\n\t\t"mp_weapon_resource_tf2_gun",\n\t\t"x_gun"\n\t]', text)
+
+
+class PilotGuns(unittest.TestCase):
+    """The set of weapons is what the tables of the source game give a pilot."""
+
+    def games(self, folder):
+        fire = {'rifle': 'auto', 'pistol': 'semi-auto', 'smart': 'semi-auto', 'turret': 'offhand_hybrid', 'cover': 'offhand', 'secret': 'auto', 'fists': 'offhand_melee'}
+        tables = {
+            'pilot_weapons': [{'itemRef': f'mp_weapon_{n}', 'hidden': n == 'secret', 'type': kind}
+                              for n, kind in (('rifle', 'PILOT_PRIMARY'), ('pistol', 'PILOT_SECONDARY'), ('secret', 'PILOT_PRIMARY'), ('fists', 'PILOT_MELEE'))],
+            'burn_meter_rewards': [{'name': n, 'weaponName': 'mp_ability_card'} for n in ('#MAPHACK', '#COVER', '#TURRET', '#Smart')]}
+        games = object.__new__(build.Games)
+        games.game, games.tools, games.source, games.work = Path(folder), None, types.SimpleNamespace(data={'label': 'Source'}), Path(folder)
+        files = {f'scripts/weapons/mp_weapon_{n}.txt': f'WeaponData\n{{\n"printname" "#{n.upper()}"\n"fire_mode" "{mode}"\n}}\n' for n, mode in fire.items()}
+        # The campaign's variation of the boost's pistol, and a file that is no weapon.
+        files['scripts/weapons/mp_weapon_smart_og.txt'] = '#base "mp_weapon_smart.txt"\nWeaponData\n{\n"damage" "1"\n}\n'
+        files['scripts/weapons/springs.txt'] = 'springs\n{\n}\n'
+        games.files = types.SimpleNamespace(names=files, text=files.get)
+        return games, unittest.mock.patch.object(build, 'Tables', lambda *_: types.SimpleNamespace(table=tables.get))
+
+    def test_guns_of_the_loadouts_and_of_the_boosts(self):
+        with tempfile.TemporaryDirectory() as folder:
+            games, tables = self.games(folder)
+            with tables:
+                self.assertEqual([*games.pilot_guns], ['mp_weapon_rifle', 'mp_weapon_pistol', 'mp_weapon_smart'])
+
+    def test_a_job_with_fewer_guns_than_the_game_says_so(self):
+        with tempfile.TemporaryDirectory() as folder:
+            games, tables = self.games(folder)
+            with tables:
+                self.assertEqual(games.left_out([types.SimpleNamespace(guns={'mp_weapon_rifle': ''}), types.SimpleNamespace(guns={})]),
+                                 ['mp_weapon_pistol', 'mp_weapon_smart'])
+                said = []
+                games.report = said.append
+                stop = types.SimpleNamespace(guns={'mp_weapon_rifle': ''}, name_effects=unittest.mock.Mock(side_effect=InterruptedError), make=lambda job: None)
+                with self.assertRaises(InterruptedError):
+                    build.make_all(games, [stop], Path(folder), 'x')
+        self.assertIn('2 of 3 pilot weapons of Source are not in this job: mp_weapon_pistol, mp_weapon_smart', said[0])
 
 
 class Classes(unittest.TestCase):
@@ -309,7 +353,13 @@ class Classes(unittest.TestCase):
         listed = lambda path: re.findall(r'"(mp_weapon_tf2_\w+)",?\n', path.read_text(encoding='utf-8'))  # noqa: E731
         plugin = listed(PLUGIN / 'script/scripts/vscripts/sh_npc_intellect_weapons.gnut')
         self.assertEqual(set(plugin), {p.stem for p in (PLUGIN / 'script/scripts/weapons').glob('mp_weapon_tf2_*.txt')})
-        self.assertEqual(listed(PLUGIN / 'dev/npc_squad_test.gnut'), plugin)
+        test = PLUGIN / 'dev/npc_squad_test.gnut'
+        self.assertEqual(listed(test), plugin)
+        # Weapons that soldiers do not carry come from the mods that load them.
+        told = '"resourcePortedWeapons" in getroottable()'
+        self.assertIn(told, test.read_text(encoding='utf-8'))
+        for script in ('TFWeapons/scripts/vscripts/sh_TFWeapons.gnut', 'ResourceRetailLstar/scripts/vscripts/sh_resource_retail_lstar_init.gnut'):
+            self.assertIn(told, (BUNDLED / 'tf2-weapons/payload/mods' / script).read_text(encoding='utf-8'))
 
     def test_the_tuning_of_the_plugin_for_soldiers_stays(self):
         thin = dict(re.findall(r'"(npc_\w+)"\s+"([^"]*)"', (PLUGIN / 'script/scripts/weapons/mp_weapon_tf2_defender.txt').read_text(encoding='utf-8')))

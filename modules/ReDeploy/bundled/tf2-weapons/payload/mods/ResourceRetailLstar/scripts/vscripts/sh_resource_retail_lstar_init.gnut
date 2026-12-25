@@ -1,3 +1,5 @@
+untyped
+
 #if SERVER
 global function CodeCallback_ResourceRetailLstar_ModInit
 void function CodeCallback_ResourceRetailLstar_ModInit()
@@ -15,6 +17,12 @@ void function ClientCodeCallback_ResourceRetailLstar_ModInit()
 	ResourceRetailLstar_MpWeaponLSTAR_Init()
 	foreach (asset effect in ResourceRetailLstar_GetEffects())
 		PrecacheParticleSystem(effect)
+	// Scripts of other mods find the ported weapons in the root table, whichever mods are there.
+	if (!("resourcePortedWeapons" in getroottable()))
+		getroottable().resourcePortedWeapons <- []
 	foreach (string weaponClass in ResourceRetailLstar_GetWeapons())
+	{
 		PrecacheWeapon(weaponClass)
+		getroottable().resourcePortedWeapons.append(weaponClass)
+	}
 }

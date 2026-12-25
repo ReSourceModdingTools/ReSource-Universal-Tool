@@ -35,6 +35,7 @@ import rui_universal_port as rui  # noqa: E402
 import universal_mod_merge as texts  # noqa: E402
 import universal_redeploy as redeploy  # noqa: E402
 import universal_tf2port as tf2port  # noqa: E402
+from weapon_config import scalar_settings  # noqa: E402
 from weapons import assets, attachments, configs  # noqa: E402
 from weapons.source_files import SourceFiles  # noqa: E402
 
@@ -103,16 +104,25 @@ class Games:
 
     @cached_property
     def pilot_guns(self):
-        """{gun a pilot can choose in the source game: its class in the target game}."""
+        """{gun the source game gives a pilot: its class in the target game}. He chooses it for his loadout, or a boost puts it in his hands."""
         targets, out = TargetWeapons(self.game / 'platform/scripts/weapons'), {}
-        for row in Tables(self.tools, self.source, self.work).table('pilot_weapons'):
-            if row['hidden'] or row['type'] == 'PILOT_MELEE':
-                continue
-            name = row['itemRef']
+        tables = Tables(self.tools, self.source, self.work)
+        chosen = [row['itemRef'] for row in tables.table('pilot_weapons') if not row['hidden'] and row['type'] != 'PILOT_MELEE']
+        boosts = {row['name'].casefold() for row in tables.table('burn_meter_rewards')}
+        for name in dict.fromkeys([*chosen, *(weapon for weapon, label in self._own_names() if label in boosts)]):
             settings = {k: v for k, (_, v) in config_edits.flat(f'scripts/weapons/{name}.txt', self.files.text).items() if isinstance(v, str)}
+            if name not in chosen and settings.get('fire_mode', '').casefold().startswith('offhand'):
+                continue  # A boost he throws, places or switches on is no gun.
             ours = [n for n in weapon_classes(name, settings, targets, True) if n != name]
             out[name] = ours[-1]  # With the name the target game gave the same weapon, when it has one.
         return out
+
+    def _own_names(self):
+        """(weapon, the name it is shown with) of each weapon file that says a name itself. A variation of a weapon takes the name of its #base."""
+        for route in sorted(r for r in map(str.casefold, self.files.names) if r.startswith('scripts/weapons/') and r.endswith('.txt')):
+            text = self.files.text(route)
+            if re.search(r'\bWeaponData\b', text, re.I) and (label := scalar_settings(text).get('printname')):
+                yield Path(route).stem, label.casefold()
 
     @cached_property
     def installed_models(self):
@@ -124,6 +134,10 @@ class Games:
             rows = self.tools.listed([p for p in paks if p.is_file()])
             found.append({row['name'].replace('\\', '/').casefold(): Path(row['package']) for row in rows if row['type'] == 'mdl_' and row['name']})
         return {route: pak for route, pak in found[0].items() if all(route in other for other in found)}
+
+    def left_out(self, mods):
+        """The guns of the source game that none of these mods makes."""
+        return sorted(self.pilot_guns.keys() - {gun for mod in mods for gun in mod.guns})
 
     def scripts(self, folders):
         """The functions a weapon can run: those of the game and of these mods."""
@@ -377,9 +391,9 @@ class Mod:
         if not row:
             return {}
         lists = {'Models': sorted(self.routes.values()), 'Effects': sorted(e['name'] for e in self.document['effects'])}
-        # Every list is there, also an empty one: the scripts call them, whichever mod carries the weapon files.
-        carried = CLASS_FILE in self.spec.get('classes', {}).get('files', (CLASS_FILE,))
-        lists['Weapons'] = sorted(self.guns.values()) if carried else []
+        # Every list is there, also an empty one: the scripts call them. A weapon is in it under each name it has a file for.
+        files = self.spec.get('classes', {}).get('files', (CLASS_FILE,))
+        lists['Weapons'] = sorted({Path(self.class_file(route, name)).stem for route in files for name in self.guns})
         lines = ['// Made by ReSource Universal Tool from what it converted.', *(f'global function {row["prefix"]}_Get{kind}' for kind in lists)]
         lines += [f'global const string {key} = "{self.routes[model]}"' for key, model in row.get('constants', {}).items()]
         for kind, found in lists.items():
@@ -405,6 +419,8 @@ def sounds_ahead(games, mods, name):
 
 def make_all(games, mods, output, name):
     """Convert what planned mods name, and bring their sounds in 1 bank."""
+    if any(mod.guns for mod in mods) and (lacking := games.left_out(mods)):
+        games.report(f'{len(lacking)} of {len(games.pilot_guns)} pilot weapons of {games.source.data["label"]} are not in this job: {", ".join(lacking)}')
     with ThreadPoolExecutor() as pool:
         named = [pool.submit(mod.name_effects) for mod in mods]
         made = [pool.submit(mod.make, job) for mod, job in zip(mods, named)]

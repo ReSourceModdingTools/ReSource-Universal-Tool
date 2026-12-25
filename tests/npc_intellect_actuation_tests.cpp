@@ -2494,10 +2494,11 @@ void wound_tests()
         check(scene.hands.played == "act" && scene.hands.clip_runs(kSoldier) && stops() == before &&
                   !scene.core.lies(kSoldier),
               "an act that begins with the hit has a moment to come first");
-        scene.run(scene.data.settings.lie_wait_s + 0.1);
-        check(scene.hands.played == "loop" && scene.hands.clip_runs(kSoldier) && stops() == before &&
-                  scene.core.lies(kSoldier),
-              "a downed man lies there by himself, with no gap");
+        ClipPart fall{kSoldier, "act", 0};
+        check(scene.core.play_clip(fall, nullptr, true, error) && scene.core.lies(kSoldier), "a clip takes him down");
+        scene.run(1.2);
+        check(scene.hands.played == "loop" && scene.hands.clip_runs(kSoldier) && stops() == before,
+              "after it he lies there by himself, with no gap");
         check(!scene.hands.turned, "played where he is, the plain way of the game");
         const auto dropped = [&] {
             return std::count(scene.hands.jobs_done.begin(), scene.hands.jobs_done.end(),
@@ -2539,6 +2540,28 @@ void wound_tests()
         check(scene.core.get_up(kSoldier, 0.5) && !scene.hands.clip_runs(kSoldier) && !scene.hands.may_shoot,
               "helped up he has his body back");
         check(scene.core.take_up_weapon(kSoldier, error) && scene.hands.may_shoot, "and shoots with his weapon again");
+    }
+    {
+        BodyScene scene;
+        std::string error;
+        scene.core.set_downable(kSoldier, true);
+        scene.core.note_death_held(kSoldier, kOpponent);
+        scene.run(scene.data.settings.lie_wait_s + 0.1);
+        check(scene.hands.played != "loop" && scene.did(scene.data.settings.jobs.let_die, false),
+              "whom no clip takes to the ground dies on his feet");
+    }
+    {
+        BodyScene scene;
+        std::string error;
+        scene.core.set_downable(kSoldier, true);
+        scene.core.note_death_held(kSoldier, kOpponent);
+        scene.tick();
+        check(scene.core.play_clip({kSoldier, "loop", 0, true}, nullptr, true, error), "he lies there with a loop");
+        const int before = scene.hands.stops[kSoldier];
+        scene.run(5);
+        check(scene.hands.played == "loop" && scene.hands.stops[kSoldier] == before && scene.hands.clip_runs(kSoldier) &&
+                  !scene.did(scene.data.settings.jobs.let_die, true),
+              "it goes on until somebody plays something else with him");
     }
     {
         BodyScene scene;

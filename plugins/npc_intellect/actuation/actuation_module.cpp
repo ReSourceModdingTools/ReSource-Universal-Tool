@@ -139,6 +139,7 @@ class ActuationModule final : public Module, public EngineHands
     bool play_clip(Handle npc, const ModelClip& clip, const double* yaw) override;
     bool place_clip(Handle npc, const ModelClip& clip, const Vec3& at, double yaw) override;
     bool clip_begins(Handle npc, const std::string& name, Vec3& offset, double& turn) const override;
+    bool clip_carries(Handle npc, const std::string& name, double seconds, Vec3& out) const override;
     bool play_at(void* npc, int number, const Vec3& at, const Vec3& angles);
     bool stop_clip(Handle npc) override;
     bool clip_facts(Handle who, std::vector<ClipFacts>& out) const override;
@@ -1834,6 +1835,27 @@ bool ActuationModule::clip_begins(Handle who, const std::string& name, Vec3& off
     clip_start_(npc, number, &middle, &ahead, &begins);
     offset = {begins.row[0][3], begins.row[1][3], begins.row[2][3]};
     turn = std::atan2(begins.row[1][0], begins.row[0][0]) * 57.29577951308232;
+    return true;
+}
+
+bool ActuationModule::clip_carries(Handle who, const std::string& name, double seconds, Vec3& out) const
+{
+    void* const entity = animated(who);
+    const int number = entity && layout_known_ && clip_movement_ ? number_of(entity, name) : -1;
+    const void* const header = number >= 0 ? model_header_(entity) : nullptr;
+    const void* const bones = header ? read<const void*>(header, model_bones_) : nullptr;
+    const void* const record = bones ? clip_record_(header, number) : nullptr;
+    if (!record || !clip_record_is_plain(layout_, record))
+        return false;
+    const double whole = clip_length_(entity, header, number);
+    if (whole <= 0)
+        return false;
+    const std::vector<float> no_poses(static_cast<std::size_t>(bone_count(layout_, bones)), 0.0f);
+    Vec3 turned;
+    // False: the clip carries nobody anywhere.
+    if (!clip_movement_(header, number, 0, static_cast<float>(std::clamp(seconds / whole, 0.0, 1.0)), no_poses.data(),
+                        &out, &turned))
+        out = {};
     return true;
 }
 

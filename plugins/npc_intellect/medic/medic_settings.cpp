@@ -33,7 +33,8 @@ constexpr std::pair<const char*, EffectKind> kEffects[] = {{"mark", EffectKind::
                                                            {"let_die", EffectKind::let_die},
                                                            {"stabilise", EffectKind::stabilise},
                                                            {"heal", EffectKind::heal},
-                                                           {"get_up", EffectKind::get_up}};
+                                                           {"get_up", EffectKind::get_up},
+                                                           {"drop_weapon", EffectKind::drop_weapon}};
 
 class Reader
 {
@@ -167,7 +168,22 @@ class Reader
         out.cut_before = list(section, "cut_before");
         maybe(section, "hold_death", out.hold_death);
         maybe(section, "dies", out.dies);
+        maybe(section, "room", out.room);
         maybe(section, "begin_s", out.begin);
+        maybe(section, "end_s", out.end);
+        maybe(section, "stays", out.stays);
+        if (const Json* const held = section.nested("joins"))
+        {
+            SettingsSection joins(held, where + " joins", report_);
+            joins.number("turn", out.turn, -SettingsSection::kUnbounded, SettingsSection::kUnbounded);
+            double ahead = 0, left = 0;
+            joins.number("ahead", ahead, -SettingsSection::kUnbounded, SettingsSection::kUnbounded);
+            joins.number("left", left, -SettingsSection::kUnbounded, SettingsSection::kUnbounded);
+            out.shift = {static_cast<float>(ahead), static_cast<float>(left), 0};
+            out.joins = true;
+        }
+        if (out.end > 0 && out.end <= out.begin)
+            wrong(where + " ends before it begins");
         if (out.clips.empty())
             wrong(where + " names no clips");
         return out;
@@ -278,7 +294,14 @@ class Reader
                     wrong(where + " goes to a place it does not have");
             }
             for (const ClipRow& clip : stage.clips)
+            {
                 known(clip.part);
+                const bool final = stage.last || &stage == &act.stages.back();
+                if (clip.end > 0 && final)
+                    wrong(where + " ends a clip early and has no stage after it");
+                if (clip.stays && (!final || clip.part != kSubject || act.of != SubjectKind::downed))
+                    wrong(where + " lets a clip stay that is not the last of a downed man");
+            }
             if ((stage.root == StageRoot::place || stage.drag != StageDrag::none) && act.place.empty())
                 wrong(where + " uses a place it does not have");
         }

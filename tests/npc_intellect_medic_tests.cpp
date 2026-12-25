@@ -38,6 +38,7 @@ struct Played
     double repeats;
     Vec3 at;
     double begin;
+    bool placed, stays;
 };
 
 struct FakeWorld final : MedicWorld
@@ -48,6 +49,7 @@ struct FakeWorld final : MedicWorld
     std::map<std::string, std::pair<Vec3, double>> starts; // where the body begins in a clip, and its turn
     PlaceLook spot;
     bool has_spot = false, way_clear = true;
+    double carried_s = 0; // up to where somebody asked how far a clip carries
     std::set<Handle> given_up; // no longer in a squad
     std::vector<Played> played;
     std::map<Handle, Vec3> walks;
@@ -140,7 +142,17 @@ struct FakeWorld final : MedicWorld
     bool play(const std::vector<PartPlay>& parts, const Vec3& at, double yaw, std::string&) override
     {
         for (const PartPlay& part : parts)
-            played.push_back({part.who, part.clip, part.until, yaw, part.hold_death, part.repeats, at, part.begin});
+            played.push_back({part.who, part.clip, part.until, yaw, part.hold_death, part.repeats, at, part.begin,
+                              part.placed, part.stays});
+        return true;
+    }
+    bool carries(Handle, const std::string& clip, double seconds, Vec3& out) override
+    {
+        carried_s = seconds;
+        const auto known = clips.find(clip);
+        if (known == clips.end())
+            return false;
+        out = known->second.travel;
         return true;
     }
     bool begins(Handle, const std::string& clip, Vec3& offset, double& turn) override
@@ -152,8 +164,10 @@ struct FakeWorld final : MedicWorld
         turn = known->second.second;
         return true;
     }
+    int stops = 0;
     void stop(Handle) override
     {
+        ++stops;
     }
     void own(Handle who, double until) override
     {
@@ -270,7 +284,7 @@ void shipped_tests()
     check(!settings.acts.empty() && !settings.downable.empty() && !settings.deadly.empty(), "medic.json has its rows");
 
     // As in Titanfall 2 nobody lives on after a clip of a death, and only who was helped gets up.
-    int stands = 0;
+    int stands = 0, falls = 0;
     for (const MedicActRow& act : settings.acts)
     {
         bool helped = std::any_of(act.when.begin(), act.when.end(), [](const auto& fact) {
@@ -282,10 +296,23 @@ void shipped_tests()
                 return std::any_of(stage.effects.begin(), stage.effects.end(),
                                    [&](const MedicEffectRow& effect) { return effect.kind == kind; });
             };
+            const std::size_t next = static_cast<std::size_t>(&stage - act.stages.data()) + 1;
+            const auto goes_on = [&](const ClipRow& row) {
+                return row.end > 0 && next < act.stages.size() && act.stages[next].clips.size() == 1 &&
+                       act.stages[next].clips.front().joins && act.stages[next].clips.front().stays;
+            };
             if (act.of == SubjectKind::downed)
                 for (const ClipRow& row : stage.clips)
-                    check(row.part != "subject" || !row.hold_death || does(EffectKind::let_die),
-                          "medic.json: who is shown dying dies");
+                {
+                    check(row.part != "subject" || !row.hold_death || does(EffectKind::let_die) || goes_on(row),
+                          "medic.json: who is shown dying dies, or is left before he lies there dead");
+                    if (row.end > 0)
+                    {
+                        ++falls;
+                        check(goes_on(row) && row.room && does(EffectKind::drop_weapon),
+                              "medic.json: a fall goes over into lying there, with empty hands");
+                    }
+                }
             if (does(EffectKind::get_up))
             {
                 ++stands;
@@ -297,6 +324,7 @@ void shipped_tests()
         }
     }
     check(stands >= 1, "medic.json: who was helped gets up");
+    check(falls >= 2, "medic.json: there is more than 1 way to go down");
     check(!settings.drops.empty(), "medic.json names the event his weapon falls with");
 
     problems.clear();
@@ -386,6 +414,67 @@ void fall_tests()
     world.men[kPatient].look.lies = world.men[kPatient].look.downed = true;
     stage.run(0.3);
     check(world.played.empty(), "fall: who is on the ground already does not fall");
+}
+
+// A fall is left inside for the pose he lies there with, which is laid over him and has no end.
+void join_tests()
+{
+    const std::string rows = R"("acts": [{"id": "falls", "of": "downed", "when": {"fallen": [0, 0]}, "rank": 9, "again_s": 0,
+ "stages": [
+  {"id": "fall", "clips": [{"part": "subject", "room": true, "clips": ["fall"], "end_s": 2}],
+   "effects": [{"do": "drop_weapon"}]},
+  {"id": "lie", "seconds": [0.2, 0.2], "clips": [{"part": "subject", "clips": ["loop"], "begin_s": 4,
+   "joins": {"turn": 30, "ahead": 10, "left": 5}, "stays": true}]}]}])";
+    const auto scene = [&](double kill, double yaw) {
+        auto stage = std::make_unique<Stage>(rows);
+        stage->world.add_clip("fall", 5, false, kill, {-60, 0, 0});
+        stage->world.add_clip("loop", 12, true);
+        stage->world.add(kPatient, 0, 2, true);
+        stage->world.men[kPatient].look.yaw = yaw;
+        return stage;
+    };
+    {
+        const auto stage = scene(3, 90);
+        FakeWorld& world = stage->world;
+        stage->run(1.9);
+        check(world.played.size() == 1 && world.played.front().until > 2.2 && world.carried_s == 2 && world.drops.empty(),
+              "join: the fall runs on under the next clip, and only its way up to there needs room");
+        // He was carried back, and looks somewhere else by now.
+        world.men[kPatient].look.place = {0, -60, 0};
+        world.men[kPatient].look.yaw = 10;
+        stage->run(0.2);
+        const Played* const lies = world.last(kPatient);
+        check(world.played.size() == 2 && lies->clip == "loop" && lies->begin == 4 && lies->placed && lies->stays,
+              "join: then he lies there, from inside the loop");
+        check(std::fabs(lies->yaw - 120) < 0.01 && std::fabs(lies->at.x + 5) < 0.01 && std::fabs(lies->at.y + 50) < 0.01,
+              "join: laid over him, from how the fall left him");
+        check(world.drops.size() == 1, "join: his hands are empty");
+        stage->run(1);
+        check(!stage->core.busy(kPatient) && world.stops == 0 && world.played.size() == 2,
+              "join: the loop goes on when the act is over");
+    }
+    {
+        const auto stage = scene(1.5, 0);
+        stage->run(0.5);
+        check(stage->world.played.empty(), "join: a fall that would kill him before that is not shown");
+    }
+    {
+        const auto stage = scene(-1, 0);
+        stage->world.way_clear = false;
+        stage->run(0.5);
+        check(stage->world.played.empty(), "join: nor one there is no room for");
+    }
+    {
+        const auto stage = scene(-1, 0);
+        stage->world.clips["fall"].seconds = 1.5;
+        stage->run(0.5);
+        check(stage->world.played.empty(), "join: nor one that is over before");
+    }
+    MedicSettings settings;
+    Problems problems;
+    check(!read_medic_settings(kHead + R"("acts": [{"id": "a", "of": "downed", "rank": 1, "again_s": 0, "stages": [
+        {"id": "s", "clips": [{"part": "subject", "clips": ["fall"], "end_s": 2}]}]}]})", settings, problems),
+          "join: a fall that is left for nothing is refused");
 }
 
 // A clip shown from inside: what came before in it neither counts nor happens.
@@ -708,6 +797,7 @@ const npci_tests::Suite suite("medic", [] {
     tend_tests();
     fall_tests();
     begin_tests();
+    join_tests();
     kept_tests();
     given_up_tests();
     broken_tests();

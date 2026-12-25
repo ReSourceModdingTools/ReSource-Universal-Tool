@@ -19,6 +19,12 @@ double yaw_of(const Vec3& way)
     return std::atan2(static_cast<double>(way.y), static_cast<double>(way.x)) * kDegrees;
 }
 
+Vec3 turned(const Vec3& way, double yaw)
+{
+    const double c = std::cos(yaw / kDegrees), s = std::sin(yaw / kDegrees);
+    return {static_cast<float>(way.x * c - way.y * s), static_cast<float>(way.x * s + way.y * c), way.z};
+}
+
 double length_of(const std::vector<Vec3>& way)
 {
     double out = 0;
@@ -473,15 +479,37 @@ bool MedicCore::usable(const ClipRow& row, Handle who, const std::string& clip, 
         if (named(row.cut_before, moment) ||
             (!row.dies && !row.hold_death && named(settings_.deadly, moment)))
             cut = std::min(cut, moment.at - settings_.margin);
-    if (cut < settings_.least)
+    if (row.end > 0)
+    {
+        const double end = row.end - row.begin;
+        // Cut or over before that, it is not the pose the next clip was chosen for.
+        if (look.loops || look.seconds < end || cut < end)
+            return false;
+        out.hands_over = end;
+    }
+    if (cut < settings_.least || (row.stays && !look.loops) ||
+        (row.room && !room_for(who, clip, row.end > 0 ? row.end : row.begin + look.seconds)))
         return false;
     out.row = &row;
     out.clip = clip;
     // Whoever dies of it sees it through.
-    out.own = look.loops ? kNever : !row.dies && look.gives_way > 0 ? look.gives_way : look.seconds;
+    out.own = look.loops ? kNever : !row.dies && row.end <= 0 && look.gives_way > 0 ? look.gives_way : look.seconds;
     out.until = std::min(cut, out.own);
     out.look = std::move(look);
     return true;
+}
+
+// A clip that turns him to where it begins carries him that way, seen from how he faces.
+bool MedicCore::room_for(Handle who, const std::string& clip, double seconds)
+{
+    PersonLook look;
+    Vec3 offset, way;
+    double turn = 0;
+    if (!world_.person(who, look) || !world_.carries(who, clip, seconds, way))
+        return false;
+    world_.begins(who, clip, offset, turn);
+    const Vec3 to = look.place + turned(way, look.yaw - turn);
+    return distance_2d(look.place, to) <= 0 || world_.clear(look.place, to);
 }
 
 bool MedicCore::can_show(const ClipRow& row, Handle who)
@@ -653,7 +681,7 @@ bool MedicCore::play(Running& run, const MedicStageRow& stage, double now)
             poses[pose] = playing.clip;
         if (person && !row.dies)
             for (const ClipMoment& moment : playing.look.events)
-                if (named(settings_.drops, moment) && moment.at <= playing.until)
+                if (named(settings_.drops, moment) && moment.at <= std::min(playing.until, playing.hands_over))
                     playing.drops = std::min(playing.drops, now + moment.at - settings_.margin);
         run.playing[row.part] = std::move(playing);
     }
@@ -714,6 +742,20 @@ bool MedicCore::play(Running& run, const MedicStageRow& stage, double now)
                 playing.until =
                     std::min(playing.until, std::max(settings_.least, playing.look.seconds * straight / reach));
     }
+    for (const auto& [part, playing] : run.playing)
+        if (playing.row->joins)
+        {
+            // From how the clip before turned him, not from where he looks.
+            Vec3 at;
+            double looks = 0;
+            if (!where(run, part, at, looks))
+                break;
+            const double faces = run.rooted && stage.root == StageRoot::act ? run.yaw + run.begun : looks;
+            root = at + turned(playing.row->shift, faces);
+            run.yaw = faces + playing.row->turn;
+            stands = part;
+            break;
+        }
     run.root = root;
     stand_on(run, stands, stage.drag == StageDrag::none);
 
@@ -726,6 +768,8 @@ bool MedicCore::play(Running& run, const MedicStageRow& stage, double now)
             length = std::max(length, playing.until);
         if (playing.until < playing.own)
             cut = std::min(cut, playing.until);
+        // It is ended by the clip that takes over, never by itself: then the game would stand him up in between.
+        cut = std::min(cut, playing.hands_over);
     }
     if (!stage.go.empty())
         length = run.ends - now;
@@ -739,12 +783,12 @@ bool MedicCore::play(Running& run, const MedicStageRow& stage, double now)
     std::vector<PartPlay> parts;
     for (auto& [part, playing] : run.playing)
     {
-        const double until = std::min(playing.until, length);
+        const double until = std::isfinite(playing.hands_over) ? playing.until : std::min(playing.until, length);
         const bool repeats = (stage.high > 0 || !stage.go.empty()) && !playing.look.loops && until < length;
         const bool body = part == kSubject && run.kind == SubjectKind::body;
         parts.push_back(
             {run.cast.at(part), playing.clip, until, playing.row->hold_death, repeats && !body ? length : 0,
-             playing.row->begin});
+             playing.row->begin, playing.row->joins, playing.row->stays});
         playing.again = repeats && body ? now + until : 0;
         ++shown_[clip_key(run.act->id, stage.id, part, playing.clip)];
     }
@@ -782,10 +826,8 @@ void MedicCore::stand_on(Running& run, const std::string& part, bool turns)
         return;
     if (turns)
         run.yaw -= turn;
-    const double angle = run.yaw / kDegrees, c = std::cos(angle), s = std::sin(angle);
-    run.root.x -= static_cast<float>(offset.x * c - offset.y * s);
-    run.root.y -= static_cast<float>(offset.x * s + offset.y * c);
-    run.root.z -= offset.z;
+    run.begun = turn;
+    run.root = run.root - turned(offset, run.yaw);
 }
 
 // A body does not begin a short clip again by itself.
@@ -914,6 +956,8 @@ bool MedicCore::step(Running& run, double now)
     if (stage.last || run.stage + 1 >= run.act->stages.size())
     {
         tell(run, "medic.act", "end");
+        for (auto it = run.playing.begin(); it != run.playing.end();)
+            it = it->second.row->stays ? run.playing.erase(it) : std::next(it);
         return false;
     }
     if (!enter(run, run.stage + 1, now))
@@ -958,6 +1002,10 @@ void MedicCore::finish_stage(Running& run, const MedicStageRow& stage)
         case EffectKind::get_up:
             if (run.kind == SubjectKind::downed && !world_.get_up(static_cast<Handle>(run.subject.second), effect.amount))
                 failed_[run.act->id] = "he could not be brought back into the fight";
+            break;
+        case EffectKind::drop_weapon:
+            if (run.kind == SubjectKind::downed)
+                world_.drop_weapon(static_cast<Handle>(run.subject.second));
             break;
         }
 }

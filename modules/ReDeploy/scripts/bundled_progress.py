@@ -12,6 +12,10 @@ import time
 from collections import Counter
 from pathlib import Path
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[3] / 'foundation/scripts'))
+import rut_job_log  # noqa: E402
+
+
 FILE = 'timeline.json'
 TAG = 'bundled-progress'  # then: mod number, number of mods, parts of 1000 of the whole install or -1 when not known, seconds left or -1
 STEPS = 500  # lines closer together than 1 of this many parts of the time show no difference on a bar
@@ -53,7 +57,8 @@ class Progress:
             rest = self.seconds * (1 - self.part) + sum(plan[self.at + 1 :])
             parts = int(1000 * (1 - rest / sum(plan))) if sum(plan) else 0
             left = round(rest * pace)
-        self.out.write(f'{TAG} {self.at + 1} {len(plan)} {parts} {left}\n')
+        with rut_job_log.quiet():
+            self.out.write(f'{TAG} {self.at + 1} {len(plan)} {parts} {left}\n')
         self.out.flush()
 
     def write(self, text):

@@ -235,7 +235,7 @@ def _convert_scroll(destination, package_name, material_name, source, texture, p
     with TemporaryDirectory(prefix='rpt-basic-scroll-') as temporary:
         work = Path(temporary)
         dds = work / 'original.dds'
-        dds.write_bytes(shader_module('import_spline_vmt').vtf_to_dds(texture.read_bytes()))
+        dds.write_bytes(shader_module('import_spline_vmt').vtf_to_dds(texture.read_bytes(), name=texture))
         manifest = card.save_project(
             destination,
             package_name,
@@ -312,7 +312,7 @@ def convert_basic(
     with TemporaryDirectory(prefix='rpt-basic-model-') as temporary:
         work = Path(temporary)
         dds = work / 'original.dds'
-        dds.write_bytes(shader_module('import_spline_vmt').vtf_to_dds(texture.read_bytes()))
+        dds.write_bytes(shader_module('import_spline_vmt').vtf_to_dds(texture.read_bytes(), name=texture))
         wrapper = (
             _rigid_wrapper(work, module, layout, draw_family)
             if draw_family in ('rgdp', 'rgdc')

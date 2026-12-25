@@ -1,5 +1,11 @@
 """Convert supported TF|2 materials using original local exports only."""
 
+import sys
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[5] / 'foundation/scripts'))
+import rut_job_log  # noqa: E402
+
 import dds_header
 from import_impact_wld import ROUTE as IMPACT_WLD_ROUTE, profile as impact_wld_profile, import_impact_wld
 from skinned_frame_policy import owner_frame
@@ -152,6 +158,7 @@ def find_export_root(path):
     raise ValueError("Keep the exported material, shaderset, and texture folders together.")
 
 
+@rut_job_log.tracked('texture', name=1, note=lambda path, *a, **k: rut_job_log.dds(path))
 def source_texture(root, route):
     if not isinstance(route, str):
         raise ValueError("Expected an exported TF|2 texture path.")
@@ -460,10 +467,10 @@ def import_billboard_vmt(source, destination, package_name, material_name, profi
     original = texture.read_bytes()
     atlas_rects = ()
     if has_sheet(original):
-        image, txan, atlas_rects = convert_sheet(original)
+        image, txan, atlas_rects = convert_sheet(original, name=texture)
         animation = True
     else:
-        image = vtf_to_dds(original)
+        image = vtf_to_dds(original, name=texture)
     alpha = route in CARD_ALPHA_ROUTES
     depth = route in CARD_DEPTH_ROUTES
     no_fog = route in CARD_NO_FOG_ROUTES and not profile.responsive_motion  # the motion layout has fog
@@ -1033,6 +1040,7 @@ def material_geometry_targets(path):
     return targets
 
 
+@rut_job_log.tracked('material', name=3)
 @owner_frame
 def import_material(
     source_json,

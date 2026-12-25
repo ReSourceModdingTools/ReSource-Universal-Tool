@@ -3,10 +3,16 @@
 from hashlib import sha256
 import json
 import struct
+import sys
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[5] / 'foundation/scripts'))
+import rut_job_log  # noqa: E402
 
 from sknp_instancing import depth_stages
 
 
+@rut_job_log.tracked('shader set', name=1)
 def write_shaderset(
     folder,
     identity,

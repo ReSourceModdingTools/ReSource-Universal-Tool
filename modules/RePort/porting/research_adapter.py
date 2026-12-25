@@ -293,7 +293,7 @@ def validate(host, rpak, report_dir, expected_assets=None, emit=None, cancel=Non
     with packages._short_workspace() as work:
         rows = _inventory(host, [rpak], work, emit, cancel)
         log = packages.run_external(
-            [host, 'validate', rpak, '--payloads'], work, work / 'retriever-validation.log', emit, cancel
+            [host, 'validate', rpak, '--payloads'], work, work / 'retriever-validation.log', emit, cancel, answer=True
         )
         native = json.loads(log)
         if (

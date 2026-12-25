@@ -11,6 +11,7 @@ import subprocess
 from rui_unpack import open_native_package
 
 import rut_paths
+import rut_job_log
 
 HEADER, FACE = 40, 96
 FACE_ID = 8
@@ -69,6 +70,7 @@ def font_data(package, used):
     return dict(version=7, blocks=blocks, relocations=links), package.read('Q', header + ATLAS_GUID)[0]
 
 
+@rut_job_log.tracked('fonts', name=4)
 def build_fonts(tools, source, targets, work, name):
     """The pak, or None when the target game has every face."""
     decoder, used = rut_paths.ROOT / 'build/resource_universal.exe', set()

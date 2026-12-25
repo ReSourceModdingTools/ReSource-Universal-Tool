@@ -643,7 +643,10 @@ void porting_ui(State &s)
         }
         else
         {
-            view.summary = parsed && str(result, "status") == "complete"
+            // A port the project already has is answered with the files of the earlier one.
+            const bool reused = parsed && s.result == 0 && str(result, "cache") == "hit";
+            view.summary = reused ? "This port ran before. Its files are used again."
+                           : parsed && str(result, "status") == "complete"
                                ? "Port job finished. Review validation results and warnings."
                                : "Port stopped. Review the log and resolve its notes.";
             if (s.result != 0)

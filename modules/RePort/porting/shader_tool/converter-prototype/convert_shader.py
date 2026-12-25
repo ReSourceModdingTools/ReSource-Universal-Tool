@@ -5,6 +5,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[5] / 'foundation/scripts'))
 import rut_paths  # noqa: E402  (finds every scripts folder and the workspace)
+import rut_job_log  # noqa: E402
 
 
 import argparse
@@ -259,6 +260,7 @@ def convert_owned_shader(source, owner, target, identity, output, repak):
     return output
 
 
+@rut_job_log.tracked('shader conversion')
 def convert_shader(source, *, workspace_reflection=False, repak=None, output=None, material_owner=None, target=None):
     source = source.resolve()
     output = output.resolve() if output is not None else source.with_name(source.stem + "-apex-s3")

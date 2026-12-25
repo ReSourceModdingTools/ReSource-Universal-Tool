@@ -2935,7 +2935,7 @@ bool Coordinator::reserve(const Reservation& wanted, double now, Handle* holder)
     return true;
 }
 
-bool Coordinator::take_token(Handle who, Token token, double now)
+bool Coordinator::take_token(Handle who, Token token, double now, Handle at)
 {
     const Man* const him = man_of(who);
     const Group* const group = him ? groups_.find(him->squad) : nullptr;
@@ -2963,11 +2963,14 @@ bool Coordinator::take_token(Handle who, Token token, double now)
     // Where nobody was told to cover there is nobody to wait for.
     facts.held_down = unit->state != "combat" || !base || held_down(*unit, now);
     facts.empty = him->seen.ammo <= set_.tactics.command.empty_below;
-    facts.target = him->shot_at;
+    // The squad hands out as many targets as may shoot at once. Whoever is left over takes a turn one of them gives
+    // back, else he would be silent for as long as the others live: the pool counts how many shoot at that enemy.
+    facts.target = him->shot_at != kNoHandle ? him->shot_at : at;
     if (token == Token::shoot)
     {
         facts.share = shooter_share(*group, *unit);
-        // Nobody goes down faster than the difficulty allows, however many could shoot.
+        facts.least = set_.targets.least_shooters;
+        // Beyond the attack slots of the game nobody goes down faster than the difficulty allows.
         const double least = tuning(him->squad, "min_time_to_down_s", 0);
         facts.most_rate = least > 0 ? 1 / least : kAnyNumber;
         for (const ShotOdds& odds : him->seen.odds)

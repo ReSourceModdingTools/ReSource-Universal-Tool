@@ -847,12 +847,13 @@ void share_tests()
         men.push_back({who, {0.5}, kNoHandle});
     TargetSettings how = shipped().targets;
     how.shooters = 0.5;
+    how.least_shooters = 1;
     std::vector<std::size_t> shots = assign_targets(how, one, men);
     check(std::count(shots.begin(), shots.end(), std::size_t{0}) == 2, "against 1 enemy only the allowed share shoots");
     how.shooters = 0;
     men[3].first = true;
     shots = assign_targets(how, one, men);
-    check(shooters_allowed(0, 4) == 1 && std::count(shots.begin(), shots.end(), std::size_t{0}) == 1 && shots[3] == 0,
+    check(shooters_allowed(0, 4, 1) == 1 && shooters_allowed(0, 4, 3) == 3 && std::count(shots.begin(), shots.end(), std::size_t{0}) == 1 && shots[3] == 0,
           "1 man always may, and he is the one who was told to");
 
     const CoverFireSettings& fire = shipped().fire;
@@ -870,6 +871,11 @@ void share_tests()
     facts.most_rate = 0.5;
     check(slow.take(fire, 1, 1, Token::shoot, facts, 0) && !slow.take(fire, 2, 1, Token::shoot, facts, 0),
           "nobody goes down faster than the difficulty allows");
+    TokenPool native;
+    facts.least = 3;
+    check(native.take(fire, 1, 1, Token::shoot, facts, 0) && native.take(fire, 2, 1, Token::shoot, facts, 0) &&
+              native.take(fire, 3, 1, Token::shoot, facts, 0) && !native.take(fire, 4, 1, Token::shoot, facts, 0),
+          "but as many as the game itself lets attack always have their turn");
 
     // Points in time.
     check(!solve_times(2, {{0, 1, 5, kForbidden}, {0, 1, 0, 3}}).holds, "times that contradict each other are noticed");
@@ -1066,10 +1072,33 @@ void feature_tests()
         turns = turns && scene.core.take_token(who, Token::shoot, scene.now) == his;
         known = known && (!his || scene.core.fire_slot(who, scene.now).target == kEnemy);
     }
-    check(on_him == shooters_allowed(view.shooters, 5) && on_him < 5,
+    check(on_him == shooters_allowed(view.shooters, 5, shipped().targets.least_shooters) && on_him < 5,
           "the attacker limit holds against a single player");
-    check(turns, "only who has him as a target gets a turn to shoot");
+    check(turns, "who has a target gets a turn to shoot, and nobody without one");
     check(known, "and he knows his target also when it is not his burst");
+
+    {
+        // Recorded in a fight of 4 Spectres against 1 player: 3 had him as a target, and the 4th waited 3 s and
+        // longer for a turn although one of the 3 had given his back.
+        Scene four(4);
+        four.fight();
+        four.run(3);
+        Handle left = kNoHandle;
+        for (Handle who = 1; who <= 4; ++who)
+            if (four.core.target_of(who) == kNoHandle)
+                left = who;
+            else
+                four.core.take_token(who, Token::shoot, four.now);
+        const Handle other = left == 1 ? 2 : 1;
+        check(left != kNoHandle && !four.core.take_token(left, Token::shoot, four.now, kEnemy),
+              "with every turn taken the man left over waits");
+        four.core.drop_token(other, Token::shoot);
+        check(!four.core.take_token(left, Token::shoot, four.now), "who shoots at nobody needs no turn");
+        check(four.core.take_token(left, Token::shoot, four.now, kEnemy), "he takes the turn another gives back");
+        check(!four.core.take_token(other, Token::shoot, four.now), "and no more than before shoot at once");
+        four.core.drop_token(left, Token::shoot);
+        check(four.core.take_token(other, Token::shoot, four.now), "then it is the other's again");
+    }
 
     const auto fact_of = [&](const Scene& from, std::string_view name) {
         const Facts* const facts = from.core.features(from.squad);

@@ -100,7 +100,7 @@ bool MemberPlanner::yield(const MemberFacts& facts, PlannerWorld& world, const P
             return false;
         if (facts.busy && !facts.stood_down)
         {
-            out.hold_fire = true;
+            out.hold("gives up");
             return false;
         }
         double seconds = 0;
@@ -132,7 +132,7 @@ bool MemberPlanner::yield(const MemberFacts& facts, PlannerWorld& world, const P
         move_.yields = move_.stood = false; // somebody gave him his weapon back
         return false;
     }
-    out.hold_fire = true;
+    out.hold("gave up");
     at_.open = -1;
     if (!move_.stood)
     {
@@ -176,7 +176,7 @@ bool MemberPlanner::yield(const MemberFacts& facts, PlannerWorld& world, const P
     {
         if (!facts.busy)
             follow(facts, world, settings, out);
-        out.hold_fire = true;
+        out.hold("a hit made him stumble");
         move_.pose_at = facts.now;
         return true;
     }
@@ -223,7 +223,7 @@ bool MemberPlanner::trip(const MemberFacts& facts, PlannerWorld& world, const Pl
     }
     if (move_.down_until < 0)
         return false;
-    out.hold_fire = true;
+    out.hold("a hit made him stumble");
     at_.open = -1;
     return true;
 }
@@ -246,10 +246,13 @@ bool MemberPlanner::fetch(const MemberFacts& facts, PlannerWorld& world, const P
         };
         if (!facts.held && !facts.unarmed && !facts.riding && !facts.in_synced_melee && !out.disable &&
             std::any_of(facts.wounds.begin(), facts.wounds.end(), drops))
-            out.drop_weapon = out.hold_fire = true;
+        {
+            out.drop_weapon = true;
+            out.hold("lost his weapon");
+        }
         return false; // he flinches first
     }
-    out.hold_fire = true;
+    out.hold("lost his weapon");
     at_.open = -1;
     if (move_.lost_at < 0)
     {
@@ -301,7 +304,7 @@ bool MemberPlanner::fetch(const MemberFacts& facts, PlannerWorld& world, const P
             state_ = MemberState::reflex;
         }
     }
-    out.hold_fire = true;
+    out.hold("lost his weapon");
     return true;
 }
 
@@ -314,7 +317,10 @@ bool MemberPlanner::stagger(const MemberFacts& facts, PlannerWorld& world, const
     if (!row)
         return false;
     out.stress = row->stress;
-    out.hold_fire = row->hold_fire || (row->stops && !facts.in_cover) || facts.lane_blocked;
+    if (row->hold_fire || (row->stops && !facts.in_cover))
+        out.hold("dazed");
+    if (facts.lane_blocked)
+        out.hold("a friend in his lane");
     // Afterwards everything is new to him: he takes his time and the nearest cover.
     if (row->stops)
         halt("disoriented", out);
@@ -430,7 +436,7 @@ bool MemberPlanner::cower(const MemberFacts& facts, PlannerWorld& world, const P
     }
     if (!move_.cowers)
         return false;
-    out.hold_fire = true;
+    out.hold("cowers");
     if (before && facts.now < move_.cower_at)
         return true;
     move_.cower_at = facts.now + rule.again_s;
@@ -532,7 +538,7 @@ void MemberPlanner::flinch(const MemberFacts& facts, PlannerWorld& world, const 
             return;
         if (const double seconds = play_first(row.clips, world); seconds > 0)
         {
-            out.hold_fire = true;
+            out.hold("flinches");
             move_.winced_until = facts.now + seconds;
         }
         return;
@@ -676,7 +682,7 @@ bool MemberPlanner::out_of_action(const MemberFacts& facts, MemberAction& out)
     move_.lies = facts.held;
     if (!facts.held)
         return false;
-    out.hold_fire = true;
+    out.hold("out of action");
     at_.open = -1;
     return true;
 }
@@ -704,7 +710,7 @@ void MemberPlanner::set_to_work(const ActRow& row, const MemberFacts& facts, Pla
         move_.act_at = facts.now + play_first(row.begin, world, aside ? &yaw : nullptr);
         move_.act_until = move_.act_at + row.seconds;
         intention_.status = row.order;
-        out.hold_fire = true;
+        out.hold("works");
         out.news.push_back({"member.acts", "begins", facts.position, order_.target, {}, {{"act", row.order}}, 0});
         return;
     }
@@ -755,7 +761,7 @@ bool MemberPlanner::work(const MemberFacts& facts, PlannerWorld& world, const Pl
         over("interrupted");
         return false;
     }
-    out.hold_fire = true;
+    out.hold("works");
     at_.open = -1;
     if (facts.now < move_.act_at)
         return true;

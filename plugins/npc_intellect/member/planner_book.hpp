@@ -35,6 +35,7 @@ struct PlannerGame
     double compromised_mark_s = 0;
     double melee_ahead_s = 0; // an opponent who runs at him counts as this much nearer
     double open_dash_s = 0;   // how far he runs where no cover is known, as time
+    bool steers = true;       // false: soldiers fight the way the game itself makes them, to compare with
     double hold_steps = 0;    // a hold on his fire lasts this many of his decisions, so none runs out between 2
     double watch_s = 0;       // his eyes stay on the place he watches this long before they are told again
     double suppress_radius = 0; // of the ground 1 man keeps busy with his fire

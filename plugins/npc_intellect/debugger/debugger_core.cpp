@@ -184,7 +184,7 @@ bool read_debugger_settings(std::string_view text_in, DebuggerSettings& out, Pro
         report_unknown_keys(*found,
                             {"cut_share", "cut_least_s", "flip_s", "flip_count", "unseen_s", "frozen_s", "reaction_s", "faces", "no_face_s",
                              "reactions", "jump_speed", "jump_least", "slide_speed", "slide_s", "apart", "passive_s", "thrash_s",
-                             "thrash_count"},
+                             "thrash_count", "burst_gap_s"},
                             "debugger.json findings", problems);
         positive(*found, "cut_share", out.cut_share);
         positive(*found, "cut_least_s", out.cut_least_s);
@@ -203,6 +203,7 @@ bool read_debugger_settings(std::string_view text_in, DebuggerSettings& out, Pro
         positive(*found, "passive_s", out.passive_s);
         positive(*found, "thrash_s", out.thrash_s);
         positive(*found, "thrash_count", out.thrash_count);
+        positive(*found, "burst_gap_s", out.burst_gap_s);
         out.reactions = texts(*found, "reactions");
     }
     return true;
@@ -307,6 +308,15 @@ void DebuggerCore::event(const Event& event, std::string_view by)
     std::string words;
     for (const auto& [name, value] : event.texts)
         words += name + "=" + value + ";";
+    if (kind == "actuation.gate")
+        fires_[npc].weapon_gate = event.text("reason");
+    else if (kind == "member.holds_fire")
+        fires_[npc].own_gate = event.text("reason");
+    else if (kind == "actuation.shot")
+    {
+        shots_told_ = true;
+        shot(fires_[npc], event.time);
+    }
     if (kind == "refused")
         ++refused_[std::string(or_game(by)) + ": " + std::string(event.text("reason"))];
     if (traced)
@@ -657,6 +667,7 @@ void DebuggerCore::sample(double now, Handle npc, const NpcLook& look)
     // How he moved against how his clip walks: what is left over is a slide.
     const double passed = row.looked >= 0 ? now - row.looked : 0;
     face(now, npc, look, passed);
+    fire(now, npc, look, passed);
     const Vec3 moved = passed > 0 ? Vec3{look.at.x - old.at.x, look.at.y - old.at.y, look.at.z - old.at.z} : Vec3{};
     const double slide = passed > 0 && look.walked_known
                              ? std::hypot(static_cast<double>(moved.x - look.walked.x),
@@ -842,6 +853,8 @@ void DebuggerCore::thing_gone(double now, Handle who_is)
 
 void DebuggerCore::removed(double now, Handle npc)
 {
+    if (auto fire = fires_.extract(npc)) // his number may be given to another
+        past_fires_.emplace_back(npc, std::move(fire.mapped()));
     if (npcs_.erase(npc) == 0 || !records(npc))
         return;
     Row line(now, "gone");
@@ -940,6 +953,58 @@ void DebuggerCore::face(double now, Handle npc, const NpcLook& look, double pass
         judge(held.shown, look.shown_layers, "for the player");
 }
 
+void DebuggerCore::shot(Fire& of, double at) const
+{
+    ++of.shots;
+    const double gap = at - of.last_shot;
+    if (of.last_shot < 0 || gap > settings_.burst_gap_s)
+    {
+        ++of.bursts;
+        if (of.last_shot >= 0)
+        {
+            ++of.rests;
+            of.rested += gap;
+        }
+    }
+    of.last_shot = at;
+}
+
+void DebuggerCore::fire(double now, Handle npc, const NpcLook& look, double passed)
+{
+    if (!look.alive || !look.fights || passed <= 0)
+        return;
+    Fire& of = fires_[npc];
+    of.model = look.model;
+    of.fights += passed;
+    // The game notes 1 attack for all rounds of a burst weapon.
+    const bool earlier = of.last_shot < 0 && of.shots == 0 && look.last_attack < now - passed;
+    if (!shots_told_ && !earlier && look.last_attack > of.last_shot)
+        shot(of, look.last_attack);
+    const auto is = [&](std::string_view name) {
+        return std::find(look.conditions.begin(), look.conditions.end(), name) != look.conditions.end();
+    };
+    std::string why;
+    if (of.last_shot >= 0 && now - of.last_shot <= settings_.burst_gap_s)
+        why = "shooting";
+    else if (!of.own_gate.empty())
+        why = of.own_gate;
+    else if (!of.weapon_gate.empty())
+        why = of.weapon_gate;
+    else if (is("COND_CAN_RANGE_ATTACK1"))
+        why = "free to shoot, does " + look.schedule;
+    else
+    {
+        why = "the game sees no shot";
+        for (const std::string& name : look.conditions)
+            if (name.find("FACING") != std::string::npos || name.find("OCCLUDED") != std::string::npos ||
+                name.find("BLOCKED") != std::string::npos || name.find("TOO_") != std::string::npos ||
+                name.find("AMMO") != std::string::npos)
+                why += " " + name;
+        why += ", does " + look.schedule;
+    }
+    of.held[why] += passed;
+}
+
 std::vector<std::string> DebuggerCore::report() const
 {
     std::vector<std::string> out;
@@ -1002,6 +1067,28 @@ std::vector<std::string> DebuggerCore::report() const
                           std::to_string(held.game.times) + "x, longest " + number_text(held.game.longest) +
                           " s; for the player " + number_text(held.shown.sum) + " s, " +
                           std::to_string(held.shown.times) + "x, longest " + number_text(held.shown.longest) + " s");
+    out.push_back("");
+    std::vector<std::pair<Handle, Fire>> fires = past_fires_;
+    fires.insert(fires.end(), fires_.begin(), fires_.end());
+    out.push_back(fires.empty() ? "Fire: nobody was in a fight" : "Fire while he sees his enemy, by soldier:");
+    for (const auto& [npc, of] : fires)
+    {
+        if (of.fights <= 0 && of.shots == 0)
+            continue;
+        const auto per = [](double sum, std::int64_t of_them) {
+            return number_text(of_them > 0 ? sum / static_cast<double>(of_them) : 0);
+        };
+        out.push_back("  " + who(npc) + " " + of.model + ": sees him for " + number_text(of.fights) + " s, " +
+                      std::to_string(of.shots) + " rounds in " + std::to_string(of.bursts) + " bursts, " +
+                      per(static_cast<double>(of.shots), of.bursts) + " a burst, " + per(of.rested, of.rests) +
+                      " s between them");
+        std::vector<std::pair<double, std::string>> rows;
+        for (const auto& [why, seconds] : of.held)
+            rows.emplace_back(seconds, why);
+        std::stable_sort(rows.begin(), rows.end(), [](const auto& a, const auto& b) { return a.first > b.first; });
+        for (std::size_t i = 0; i < limit(rows.size()); ++i)
+            out.push_back("    " + number_text(rows[i].first) + " s " + rows[i].second);
+    }
     out.push_back("");
     out.push_back(refused_.empty() ? "Refused: nothing" : "Refused:");
     ranked(refused_);

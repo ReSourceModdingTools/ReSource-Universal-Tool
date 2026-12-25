@@ -219,6 +219,7 @@ void function ResourcePilotAbilities_Init()
     ResourceTF2Ability_DeployableTurrentWeapon_Init()
     ResourceTF2Ability_MpWeaponFragDrone_Init()
     ResourceTF2Ability_MpWeaponSmartPistol_Init()
+    RegisterCustomWeaponDamageDef( "mp_weapon_resource_tf2_arc_trap", "Arc Trap" )  // on both sides, or the numbers of later weapons differ
     ResourceTF2Ability_MpWeaponArcTrap_Init()
 #if SERVER
     ResourceTF2Ability_Decoy_Init()

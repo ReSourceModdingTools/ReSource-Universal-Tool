@@ -307,6 +307,8 @@ class MedicModule final : public Module, public MedicWorld
             return false;
         out.seconds = facts->second.seconds;
         out.loops = facts->second.loop;
+        if (!(remains_ && remains_->is_body(who)))
+            out.gives_way = hands_->sequence_seconds(who, name);
         out.travel = facts->second.movement;
         out.events_known = facts->second.readable;
         for (const ClipEvent& event : facts->second.events)

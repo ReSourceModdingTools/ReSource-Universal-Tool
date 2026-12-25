@@ -161,6 +161,11 @@ struct FakeHands final : EngineHands
         ++runs_kept;
         return true;
     }
+    bool bodies_kept = true;
+    bool keeps_bodies() const override
+    {
+        return bodies_kept;
+    }
     bool script_job(const std::string& job, Handle, Handle, const Vec3*, double on) override
     {
         if (job.empty() || !jobs_work)
@@ -2225,6 +2230,60 @@ void repeat_clip_tests()
     check(!scene.hands.clip_plays, "it ends when its time is over");
 }
 
+// The clip of a fall hands his body to the physics long before he has landed.
+void whole_fall_tests()
+{
+    for (const bool kept : {true, false})
+    {
+        BodyScene scene;
+        check(!scene.data.settings.body_event.empty(), "the shipped settings name the event that takes a body");
+        ClipFacts fall = clip_of("fall", 3);
+        fall.events.push_back({scene.data.settings.body_event, "", 1.2});
+        scene.hands.model_clips.push_back(fall);
+        scene.hands.fades = 0.2;
+        scene.hands.bodies_kept = kept;
+        scene.core.set_settings(scene.data.settings);
+        std::string error;
+        const Vec3 at;
+        const std::vector<ClipPart> parts{{kSoldier, "fall", 2.8}};
+        check(!scene.core.keeps_body(kSoldier) && scene.core.play_parts(parts, at, 0, false, error) &&
+                  !scene.core.keeps_body(kSoldier),
+              "the game takes the body of who is meant to die in the clip");
+        check(scene.core.play_parts(parts, at, 0, true, error) && scene.core.keeps_body(kSoldier) == kept,
+              "it leaves him his body when he is meant to live");
+        scene.run(1);
+        check(scene.hands.clip_plays, "he falls");
+        scene.run(0.3);
+        check(scene.hands.clip_plays == kept, "past that event only when the game can be kept from it");
+        scene.run(1.3);
+        check(scene.hands.clip_plays == kept, "then up to where the clip fades");
+        scene.run(0.4);
+        check(!scene.hands.clip_plays && !scene.core.keeps_body(kSoldier), "after it the game has his body again");
+    }
+    // The same with a man who is down, and nobody comes with a clip after it.
+    for (const bool kept : {true, false})
+    {
+        BodyScene scene;
+        ClipFacts fall = clip_of("fall", 3);
+        fall.events.push_back({scene.data.settings.body_event, "", 1.2});
+        scene.hands.model_clips.push_back(fall);
+        scene.hands.fades = 0.2;
+        scene.hands.bodies_kept = kept;
+        scene.core.set_settings(scene.data.settings);
+        scene.core.set_downable(kSoldier, true);
+        scene.core.note_death_held(kSoldier, kOpponent);
+        scene.tick();
+        std::string error;
+        check(scene.core.play_clip({kSoldier, "fall", 2.8}, nullptr, true, error), "who goes down shows a fall");
+        const double began = scene.now;
+        while (scene.hands.played == "fall" && scene.now < began + 5)
+            scene.tick();
+        const double lay = scene.now - began;
+        check(kept ? lay > 2.8 && lay < 3 : lay <= 1.2,
+              "he lies there while the fall fades, or before the game would take his body");
+    }
+}
+
 void whole_clip_tests()
 {
     {
@@ -2766,6 +2825,7 @@ const npci_tests::Suite suite("actuation", [] {
     priority_tests();
     repeat_clip_tests();
     whole_clip_tests();
+    whole_fall_tests();
     act_tests();
     wound_tests();
     moving_signal_tests();

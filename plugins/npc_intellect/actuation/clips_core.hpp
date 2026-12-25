@@ -300,6 +300,8 @@ struct ActuationSettings
     std::vector<std::string> hit_rules;
     // Events of a clip that kill who plays it, by their name or their options.
     std::vector<std::string> deadly_events;
+    // The one of them with which the game itself takes the body of whoever plays the clip.
+    std::string body_event;
     // Parts of bone names. A clip that gives all these bones no weight leaves the body alone.
     std::vector<std::string> body_bones;
     CaptainRule captain;

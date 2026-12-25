@@ -457,7 +457,9 @@ bool MedicCore::usable(const ClipRow& row, Handle who, const std::string& clip, 
         return false;
     out.row = &row;
     out.clip = clip;
-    out.until = cut < kNever ? cut : (look.loops ? kNever : look.seconds);
+    // Whoever dies of it sees it through.
+    out.own = look.loops ? kNever : !row.dies && look.gives_way > 0 ? look.gives_way : look.seconds;
+    out.until = std::min(cut, out.own);
     out.look = std::move(look);
     return true;
 }
@@ -718,7 +720,7 @@ bool MedicCore::play(Running& run, const MedicStageRow& stage, double now)
         turn = std::max(turn, playing.look.seconds);
         if (!playing.look.loops)
             length = std::max(length, playing.until);
-        if (playing.until < playing.look.seconds || (playing.look.loops && playing.until < kNever))
+        if (playing.until < playing.own)
             cut = std::min(cut, playing.until);
     }
     if (!stage.go.empty())

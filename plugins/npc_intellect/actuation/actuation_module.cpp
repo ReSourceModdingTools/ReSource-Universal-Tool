@@ -63,6 +63,7 @@ using ClipLengthFn = float (*)(void*, const void*, int);
 using ClipStartFn = void (*)(void*, int, const Vec3*, Vec3*, Placement*);
 using ClipMovementFn = bool (*)(const void*, int, float, float, const float*, Vec3*, Vec3*);
 using AddLayerFn = int (*)(void*, int, bool, int);
+using AnimEventFn = bool (*)(void*, const void*, int);
 using OnLayerFn = void (*)(void*, int);
 using StartTimeFn = void (*)(void*, float);
 using BeginBlendFn = void (*)(void*, int, int);
@@ -332,6 +333,12 @@ class ActuationModule final : public Module, public EngineHands
     static int on_sequence(void* npc, int activity, const void* modifiers, int count);
     static int on_start_activity(void* npc);
     static int on_add_layer(void* npc, int sequence, bool ends_itself, int extra);
+    static bool on_anim_event(void* npc, const void* event, int arg);
+    bool takes_body(const void* npc, const void* event) const;
+    bool keeps_bodies() const override
+    {
+        return anim_event_ != nullptr;
+    }
     static void* on_corner(void* npc, float range);
     static const float* on_grenade_target(void* npc);
     static bool on_move_and_shoot(void* overlay, bool strict);
@@ -476,6 +483,12 @@ class ActuationModule final : public Module, public EngineHands
     RemoveLayerFn remove_layer_ = nullptr;
     DropLayerFn drop_layer_ = nullptr;
     AddLayerFn game_layer_ = nullptr; // past the detour
+    AnimEventFn anim_event_ = nullptr; // the same
+    const Field* life_state_ = nullptr;
+    const Field* event_id_ = nullptr;
+    const Field* event_short_id_ = nullptr;
+    const Field* event_flags_ = nullptr;
+    std::int64_t alive_ = 0, short_id_ = 0, ragdoll_ = 0;
     const Field* sequence_now_ = nullptr;
     StartTimeFn start_time_ = nullptr;
     BeginBlendFn begin_blend_ = nullptr;
@@ -957,6 +970,15 @@ void ActuationModule::read_layout(Host& host)
         hook(host, "add_layer", &on_add_layer, game_layer_);
     if (add_layer_ && !game_layer_)
         plugin::warn("actuation: a face that changes can keep the game's own gestures off a body in this game build");
+    life_state_ = field("entity.life_state", 1);
+    event_id_ = field("anim_event.id", 4);
+    event_short_id_ = field("anim_event.short_id", 2);
+    event_flags_ = field("anim_event.flags", 4);
+    if (life_state_ && event_id_ && event_short_id_ && event_flags_ && build.value("life_state.alive", alive_) &&
+        build.value("anim_event_flag.short_id", short_id_) && build.value("anim_event_id.ragdoll", ragdoll_))
+        hook(host, "npc_anim_event", &on_anim_event, anim_event_);
+    if (!anim_event_)
+        plugin::warn("actuation: whoever falls and lives lies down before he has landed in this game build");
 }
 
 void ActuationModule::unload()
@@ -1965,6 +1987,27 @@ int ActuationModule::on_add_layer(void* npc, int sequence, bool ends_itself, int
         self->core_->make_room(self->handle_of(npc));
     }
     return self->game_layer_(npc, sequence, ends_itself, extra);
+}
+
+// The game hands the body of who plays a death over to the physics in the middle of the clip, and the physics finish
+// the fall. Of a living man it calls that an error and takes his weapons and his body all the same.
+bool ActuationModule::takes_body(const void* npc, const void* event) const
+{
+    const bool is_short = (read<std::uint32_t>(event, event_flags_->at) & static_cast<std::uint32_t>(short_id_)) != 0;
+    const std::int64_t id = is_short ? static_cast<std::int64_t>(read<std::uint16_t>(event, event_short_id_->at))
+                                     : static_cast<std::int64_t>(read<std::int32_t>(event, event_id_->at));
+    return id == ragdoll_ && read<unsigned char>(npc, life_state_->at) == alive_;
+}
+
+bool ActuationModule::on_anim_event(void* npc, const void* event, int arg)
+{
+    if (npc && event && self->takes_body(npc, event))
+    {
+        const auto lock = self->host_->guard();
+        if (self->core_->keeps_body(self->handle_of(npc)))
+            return true; // done with, nobody else is asked
+    }
+    return self->anim_event_(npc, event, arg);
 }
 
 bool ActuationModule::is_body(Handle who) const

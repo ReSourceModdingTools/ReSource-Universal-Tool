@@ -48,43 +48,44 @@
   // Everybody else who goes down, by a deadly hit or by a shot into the leg, falls first and lies there after it. The
   // rows go from what fits him best to what fits everybody. "room": only a clip whose way is free. A man has every clip
   // of a row before he has one of it again.
+  // The game hands a dead man to the physics in the middle of these clips. He lives, so he falls to their end.
   {"id": "falls_leg", "of": "downed", "when": {"fallen": [0, 0], "since_s": [0, 1], "hit_group": [6, 7]},
    "rank": 91, "again_s": 0,
    "stages": [
     {"id": "fall", "clips": [
-     {"part": "subject", "room": true, "cut_before": ["AE_RAGDOLL", "kill", "gib"], "clips": [
+     {"part": "subject", "room": true, "hold_death": true, "clips": [
       "CQB_Death_grableg", "CQB_Death_grableg_straighten", "CQB_Death_hip_curlforward"]}]}]},
   {"id": "falls_crouched", "of": "downed", "when": {"fallen": [0, 0], "since_s": [0, 1], "crouched": [1]},
    "rank": 91, "again_s": 0,
    "stages": [
     {"id": "fall", "clips": [
-     {"part": "subject", "room": true, "cut_before": ["AE_RAGDOLL", "kill", "gib"], "clips": [
+     {"part": "subject", "room": true, "hold_death": true, "clips": [
       "CQB_crouch_death_grabside", "CQB_crouch_death_back_grabside", "CQB_crouch_death_back_twitch",
       "CQB_crouch_deathflop", "CQB_crouch_death_headshot"]}]}]},
   {"id": "falls_walking_back", "of": "downed", "when": {"fallen": [0, 0], "since_s": [0, 1], "crouched": [0, 0], "speed": [30, 130], "move_angle": [0, 45], "hit_angle": [0, 90]},
    "rank": 91, "again_s": 0,
    "stages": [
     {"id": "fall", "clips": [
-     {"part": "subject", "room": true, "cut_before": ["AE_RAGDOLL", "kill", "gib"], "clips": [
+     {"part": "subject", "room": true, "hold_death": true, "clips": [
       "pt_walk_death_back_shoulder", "pt_walk_death_back_fetal", "pt_walk_death_back_twitch"]}]}]},
   {"id": "falls_walking_ahead", "of": "downed", "when": {"fallen": [0, 0], "since_s": [0, 1], "crouched": [0, 0], "speed": [30, 130], "move_angle": [0, 45], "hit_angle": [90, 180]},
    "rank": 91, "again_s": 0,
    "stages": [
     {"id": "fall", "clips": [
-     {"part": "subject", "room": true, "cut_before": ["AE_RAGDOLL", "kill", "gib"], "clips": [
+     {"part": "subject", "room": true, "hold_death": true, "clips": [
       "pt_walk_death_forward_fetal", "pt_walk_death_forward_head", "pt_walk_death_forward_shoulder",
       "CQB_walk_death_falltohand", "CQB_walk_death_falltoknees"]}]}]},
   {"id": "falls_running_back", "of": "downed", "when": {"fallen": [0, 0], "since_s": [0, 1], "crouched": [0, 0], "speed": [130], "move_angle": [0, 45], "hit_angle": [0, 90]},
    "rank": 91, "again_s": 0,
    "stages": [
     {"id": "fall", "clips": [
-     {"part": "subject", "room": true, "cut_before": ["AE_RAGDOLL", "kill", "gib"], "clips": [
+     {"part": "subject", "room": true, "hold_death": true, "clips": [
       "pt_run_death_back_fetal", "pt_run_death_back_spin", "pt_run_death_back_twitch"]}]}]},
   {"id": "falls_running_ahead", "of": "downed", "when": {"fallen": [0, 0], "since_s": [0, 1], "crouched": [0, 0], "speed": [130], "move_angle": [0, 45], "hit_angle": [90, 180]},
    "rank": 91, "again_s": 0,
    "stages": [
     {"id": "fall", "clips": [
-     {"part": "subject", "room": true, "cut_before": ["AE_RAGDOLL", "kill", "gib"], "clips": [
+     {"part": "subject", "room": true, "hold_death": true, "clips": [
       "pt_run_death_forward_gutshot", "pt_run_death_forward_headshot",
       "pt_run_death_forward_headshot_face", "CQB_run_death_stumble_right", "CQB_run_death_stumble_swerve",
       "CQB_run_death_stumble_left"]}]}]},
@@ -92,7 +93,7 @@
    "rank": 90, "again_s": 0,
    "stages": [
     {"id": "fall", "clips": [
-     {"part": "subject", "room": true, "cut_before": ["AE_RAGDOLL", "kill", "gib"], "clips": [
+     {"part": "subject", "room": true, "hold_death": true, "clips": [
       "CQB_Death_neckflop", "CQB_Death_neckspirt", "CQB_Death_chestshot", "CQB_Death_knockback_slowfall",
       "CQB_Death_headsnap_stumble", "CQB_Death_headsnap_archback", "CQB_Death_headsnap_grabface",
       "a_Death_headshot_crumble", "pt_death_test1"]}]}]},
@@ -100,7 +101,7 @@
    "rank": 90, "again_s": 0,
    "stages": [
     {"id": "fall", "clips": [
-     {"part": "subject", "room": true, "cut_before": ["AE_RAGDOLL", "kill", "gib"], "clips": [
+     {"part": "subject", "room": true, "hold_death": true, "clips": [
       "CQB_Death_curlforward", "CQB_Death_flail", "CQB_Death_neck_fallforward",
       "CQB_Death_neckspirt_stumbleforward", "CQB_Death_shoulder_left", "CQB_Death_headshot_kneespin",
       "CQB_Death_headshot_twitch", "CQB_Death_headshot_slide", "CQB_Death_headsnap_toknees"]}]}]},
@@ -108,7 +109,7 @@
    "rank": 89, "again_s": 0,
    "stages": [
     {"id": "fall", "clips": [
-     {"part": "subject", "room": true, "cut_before": ["AE_RAGDOLL", "kill", "gib"], "clips": [
+     {"part": "subject", "room": true, "hold_death": true, "clips": [
       "CQB_Death_neckflop", "CQB_Death_neckspirt", "CQB_Death_chestshot", "CQB_Death_knockback_slowfall",
       "CQB_Death_headsnap_stumble", "CQB_Death_headsnap_archback", "CQB_Death_headsnap_grabface",
       "a_Death_headshot_crumble", "pt_death_test1", "CQB_Death_curlforward", "CQB_Death_flail",
@@ -119,7 +120,7 @@
    "rank": 88, "again_s": 0,
    "stages": [
     {"id": "fall", "clips": [
-     {"part": "subject", "cut_before": ["AE_RAGDOLL", "kill", "gib"], "clips": [
+     {"part": "subject", "hold_death": true, "clips": [
       "a_Death_headshot_crumble", "CQB_Death_curlforward", "CQB_Death_flail", "CQB_Death_hip_curlforward",
       "CQB_Death_headsnap_toknees"]}]}]},
   // 2 men carry him the long way out of fire.

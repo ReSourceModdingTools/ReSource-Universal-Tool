@@ -231,6 +231,10 @@
      "rva": "0xcce1b0",
      "bytes": "48 89 5c 24 08 57 48 83 ec 20 41 0f b6 f8 48 8b d9 45 8b c1"
     },
+    "npc_anim_event": {
+     "rva": "0xe9cf40",
+     "bytes": "40 55 56 57 41 56 48 8d ac 24 e8 fd ff ff 48 81 ec 18 03 00 00 f7 42 18 00 04 00 00 45 8b f0 48 8b fa 48 8b f1"
+    },
     "latch_layer": {
      "rva": "0xb439c0",
      "bytes": "48 89 5c 24 08 48 89 6c 24 10 48 89 74 24 18 57 48 83 ec 20 0f b7 41 58 4c 8d 89 f8"
@@ -675,6 +679,20 @@
      ],
      "modifier_count": [
       "0xbc",
+      4
+     ]
+    },
+    "anim_event": {
+     "id": [
+      "0x0",
+      4
+     ],
+     "short_id": [
+      "0x2",
+      2
+     ],
+     "flags": [
+      "0x18",
       4
      ]
     },
@@ -2438,6 +2456,12 @@
     },
     "life_state": {
      "alive": 0
+    },
+    "anim_event_flag": {
+     "short_id": "0x400"
+    },
+    "anim_event_id": {
+     "ragdoll": "0x40"
     },
     "activity": {
      "idle_casual": 1,

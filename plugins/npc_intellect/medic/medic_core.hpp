@@ -175,6 +175,7 @@ struct ClipMoment
 struct ClipLook
 {
     double seconds = 0;
+    double gives_way = 0; // the next clip of a living man begins here, while this one fades. 0: at the end
     bool loops = false;
     bool events_known = false;
     std::vector<ClipMoment> events;
@@ -322,7 +323,8 @@ class MedicCore final : public Medic
         const ClipRow* row = nullptr;
         std::string clip;
         ClipLook look;
-        double until = 0; // seconds into the clip
+        double own = 0;   // seconds into the clip where it is over by itself
+        double until = 0; // the same where it is ended
         double again = 0; // game time the clip of a body has to be started again, 0: never
         double drops = std::numeric_limits<double>::infinity(); // game time his weapon falls
     };

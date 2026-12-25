@@ -285,8 +285,8 @@ void shipped_tests()
             for (const ClipRow& row : act.stages.at(0).clips)
             {
                 falls.insert(row.clips.begin(), row.clips.end());
-                check(std::count(row.cut_before.begin(), row.cut_before.end(), "AE_RAGDOLL") == 1 && !row.dies,
-                      "medic.json: a fall ends before the game takes his body");
+                check(row.cut_before.empty() && row.hold_death && !row.dies,
+                      "medic.json: a fall is seen to its end, and he lives");
             }
         }
     check(anybody >= 1 && falls.size() >= 20, "medic.json: there is a fall for everybody, and many of them");
@@ -342,9 +342,9 @@ void fall_tests()
     const std::string rows = R"("acts": [
  {"id": "back", "of": "downed", "when": {"fallen": [0, 0], "since_s": [0, 1], "hit_angle": [0, 90]}, "rank": 9,
   "again_s": 0, "stages": [{"id": "fall", "clips": [
-    {"part": "subject", "room": true, "cut_before": ["AE_RAGDOLL"], "clips": ["back_a", "back_b", "back_c"]}]}]},
+    {"part": "subject", "room": true, "hold_death": true, "clips": ["back_a", "back_b", "back_c"]}]}]},
  {"id": "any", "of": "downed", "when": {"fallen": [0, 0], "since_s": [0, 1]}, "rank": 8, "again_s": 0,
-  "stages": [{"id": "fall", "clips": [{"part": "subject", "cut_before": ["AE_RAGDOLL"], "clips": ["spot"]}]}]},
+  "stages": [{"id": "fall", "clips": [{"part": "subject", "hold_death": true, "clips": ["spot"]}]}]},
  {"id": "pose", "of": "downed", "when": {}, "rank": 1, "again_s": 0, "yields": true,
   "stages": [{"id": "lie", "seconds": [100, 100], "blend_s": 0.4, "clips": [
     {"part": "subject", "clips": ["lie"]}]}]}])";
@@ -355,6 +355,7 @@ void fall_tests()
     {
         world.add_clip(name, 3, false, -1, {-60, 0, 0});
         world.clips[name].events = {{"AE_WPN_DROP", "", 0.5}, {"AE_RAGDOLL", "", 1.2}};
+        world.clips[name].gives_way = 2.8;
     }
     world.add(kPatient, 0, 2);
     world.men[kPatient].facts["hit_angle"] = 20;
@@ -370,11 +371,14 @@ void fall_tests()
     for (int i = 0; i < 3; ++i)
     {
         seen.insert(goes_down());
-        check(world.played.size() == 1 && world.played.front().until < 1.2 && world.drops.empty(),
-              "fall: it ends before the game takes his body");
+        check(world.played.size() == 1 && world.played.front().until == 2.8 && world.played.front().hold_death &&
+                  world.drops.empty(),
+              "fall: he falls to the end of the clip, up to where it fades into the next");
         stage.run(0.4);
         check(world.drops.size() == 1, "fall: his weapon falls with it, once");
         stage.run(2);
+        check(world.played.size() == 1, "fall: nothing takes its place before");
+        stage.run(0.4);
         check(world.last(kPatient)->clip == "lie" && world.played.size() == 2, "fall: then he lies there, and falls no more");
         world.men[kPatient].look.downed = false;
     }

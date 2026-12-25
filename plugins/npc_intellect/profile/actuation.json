@@ -113,7 +113,8 @@
   {"does": "head", "head": true, "within": 400, "adds": ["DF_HEADSHOT", "DF_RAGDOLL"],
    "weapons": ["mastiff", "weapon_shotgun", "tf2_shotgun"], "share": 0.25}
  ],
- "deadly_events": ["kill", "gib"],
+ "deadly_events": ["kill", "gib", "AE_RAGDOLL"],
+ "body_event": "AE_RAGDOLL",
  "disabled_clips": ["pt_wounded_drag_zinger_A_idle"],
  "body_bones": ["hip", "spine", "thigh"],
  "captain": {

@@ -121,16 +121,20 @@ bool ActuationCore::clip_end(Handle who, const ClipPart& part, ClipEnd& out, std
         for (const ClipEvent& event : facts->events)
             for (const std::string& deadly : settings_.deadly_events)
                 if ((event.name == deadly || event.options == deadly) && event.at <= reach)
+                {
                     out.deadly = std::min(out.deadly, event.at);
+                    out.takes_body = out.takes_body || event.name == settings_.body_event;
+                }
     return true;
 }
 
-// The scripts let the event of the clip that would kill him pass. Where they cannot, the clip ends before it.
+// The events of the clip that would kill him pass. Where that cannot be had, the clip ends before the first.
 bool ActuationCore::survive(Handle npc, ClipEnd& end, std::string& error)
 {
     if (std::isinf(end.deadly))
         return true;
-    end.kill_held = hands_.script_job(settings_.jobs.hold_kill, npc, kNoHandle, nullptr, 1);
+    end.kill_held = (!end.takes_body || hands_.keeps_bodies()) &&
+                    hands_.script_job(settings_.jobs.hold_kill, npc, kNoHandle, nullptr, 1);
     if (end.kill_held)
         return true;
     end.seconds = std::min(end.seconds, end.deadly);
@@ -158,6 +162,14 @@ void ActuationCore::hold_clip(Handle npc, SoldierHands& row, std::string name, c
     if (row.kill_held && !end.kill_held)
         release_kill(npc, row);
     row.kill_held = end.kill_held;
+}
+
+bool ActuationCore::keeps_body(Handle npc) const
+{
+    const SoldierHands* row = find(npc);
+    if (const auto guest = guests_.find(npc); !row && guest != guests_.end())
+        row = &guest->second;
+    return row && row->kill_held;
 }
 
 void ActuationCore::release_kill(Handle npc, SoldierHands& row)
@@ -499,8 +511,10 @@ void ActuationCore::step_down(Handle npc, SoldierHands& row, double now)
         row.lies_at = 0;
         return;
     }
+    // A clip that was ended because of what comes next in it cannot hold him any longer.
+    const bool waits = (runs || !row.lies) && !row.clip_deadly;
     if (row.lies_at <= 0)
-        row.lies_at = now + (runs || !row.lies ? settings_.lie_wait_s : 0);
+        row.lies_at = now + (waits ? settings_.lie_wait_s : 0);
     if (now >= row.lies_at)
         lie(npc);
 }

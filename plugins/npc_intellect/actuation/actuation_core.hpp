@@ -80,6 +80,11 @@ class EngineHands
     {
         return 0;
     }
+    // Can the game be kept from taking the body of a living man where his clip hands it over?
+    virtual bool keeps_bodies() const
+    {
+        return false;
+    }
     // A job of script-bridge.json for him. False when no loaded script does it or it answered no.
     virtual bool script_job(const std::string&, Handle, Handle, const Vec3*, double)
     {
@@ -416,7 +421,7 @@ struct SoldierHands
     double hurries_until = 0; // what fades out under it is still held to the time for a hit
     bool clip_cut = false; // it goes on after clip_until, so it is ended in the tick before
     bool clip_deadly = false; // what comes at clip_until would kill him
-    bool kill_held = false; // the scripts let an event of the clip pass that would kill him
+    bool kill_held = false; // an event of the clip that would kill him passes
     std::vector<LayerHold> layers;
     FaceLayer face;
     std::string wish;      // the hand signal he shows as soon as he can
@@ -607,6 +612,8 @@ class ActuationCore final : public Actuation, public ClipHands
     std::string worn_face(Handle npc) const override;
     // Takes a face that only fades out off its layer when somebody needs one and none is free.
     void make_room(Handle npc);
+    // His clip goes on past what would kill him, so the game must not take his body there either.
+    bool keeps_body(Handle npc) const;
     bool play_clip(const ClipPart& part, const double* yaw, bool hold_death, std::string& error) override;
     bool clip_begins(Handle npc, const std::string& sequence, Vec3& offset, double& turn) const override;
     bool play_parts(const std::vector<ClipPart>& parts, const Vec3& at, double yaw, bool hold_death,
@@ -698,7 +705,8 @@ class ActuationCore final : public Actuation, public ClipHands
         double seconds = 0;
         bool cut = false;                                          // before its own end
         double deadly = std::numeric_limits<double>::infinity(); // when something in it would kill him
-        bool kill_held = false;                                    // the scripts let that pass
+        bool kill_held = false;                                    // that passes
+        bool takes_body = false;                                   // the game would take his body in it
         bool at_deadly = false;                                    // it is cut where it would kill him
     };
     // In the game and alive, with a weapon to steer or without one because he is out of the fight.

@@ -50,6 +50,8 @@ internal static class Program
                 return SortClips(args) ? 0 : 1;
             else if (args[0] == "-bind-physics")
                 BindPhysics(args);
+            else if (args[0] == "-name-skins")
+                return NameSkins(args) ? 0 : 1;
             else if (args[0] is "-compress" or "-decompress")
                 Compress(args);
             else
@@ -74,6 +76,7 @@ internal static class Program
         Console.WriteLine("RePackage.exe -created PACKAGE [now | TIME]");
         Console.WriteLine("RePackage.exe -sort-clips PACKAGE [--output FILE] [--names PACKAGE]...");
         Console.WriteLine("RePackage.exe -bind-physics PACKAGE PHY... --output FILE");
+        Console.WriteLine("RePackage.exe -name-skins PACKAGE [--output FILE]");
         Console.WriteLine("RePackage.exe --version");
     }
 
@@ -135,6 +138,14 @@ internal static class Program
         if (files.Count < 2 || output is null)
             throw new ArgumentException("-bind-physics requires a package, its PHY files and --output.");
         PackagePhysics.Bind(files[0], files.Skip(1).ToArray(), output, Console.Out);
+    }
+
+    // Without --output it only checks. False: a model has skins without names and nothing was written.
+    private static bool NameSkins(string[] args)
+    {
+        if (args.Length != 2 && (args.Length != 4 || args[2] != "--output"))
+            throw new ArgumentException("-name-skins requires a package pathname and can have --output.");
+        return PackageSkins.Name(args[1], args.Length == 4 ? args[3] : null, Console.Out);
     }
 
     private static void Compress(string[] args)

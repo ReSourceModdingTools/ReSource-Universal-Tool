@@ -1,4 +1,4 @@
-"""An effect package registers each child before its parent, or the game crashes while it loads."""
+"""Effect packages that crash the game are refused: a child after its parent, or a material without the form a trail asks for."""
 
 from pathlib import Path
 import sys
@@ -58,6 +58,35 @@ class Registration(unittest.TestCase):
                 tf2port.stage_paks([Path(top) / 'x.rpak'], Path(top) / 'mod', 'Win64')
             self.assertFalse((Path(top) / 'mod').exists())
 
+    def test_a_renderer_decides_the_form_of_its_material(self):
+        def forms(*renderers):
+            return efct_pack.material_types({'renderers': [{'name': name} for name in renderers]})
+
+        self.assertEqual([{'ptcs'}, {'ptcs'}, {'ptcu'}, {'ptcu'}, {'ptcu', 'ptcs'}], [
+            forms('render_sprite_trail'), forms('render_rope'), forms('render_animated_sprites'), forms(),
+            forms('render_animated_sprites', 'render_sprite_trail')])
+
+    def test_a_trail_without_the_strip_form_of_its_material_is_not_staged(self):
+        trail = {**element('a'), 'material': 'particle\\rut\\spark.vmt', 'renderers': [{'name': 'render_sprite_trail'}]}
+        effects = [{'name': 'a', 'elements': [trail]}]
+        card, strip = (efct_pack.material_asset(trail['material'], kind) for kind in ('ptcu', 'ptcs'))
+        self.assertEqual('material/particle/rut/spark_ptcs.rpak', strip)
+
+        def stage(top, *materials):
+            rows = [{'type': 'efct'}] + [{'type': 'matl', 'guid': tf2port.name_guid(name)} for name in materials]
+            pak = Path(top) / 'x.rpak'
+            pak.write_bytes(b'')
+            with unittest.mock.patch.object(tf2port.Tools, 'list', lambda self, paks: rows), unittest.mock.patch.object(
+                    efct_pack, 'effects_of', lambda pak: effects):
+                tf2port.stage_paks([pak], Path(top) / 'mod', 'Win64')
+
+        with tempfile.TemporaryDirectory() as top:
+            with self.assertRaisesRegex(ValueError, 'spark.vmt as ptcs'):
+                stage(top, card)
+            self.assertFalse((Path(top) / 'mod').exists())
+            stage(top, card, strip)
+        self.assertEqual([(trail['material'], 'ptcs')], efct_pack.check_materials(effects, set()))
+
     @unittest.skipUnless(efct_pack.host_executable().is_file(), 'needs the RUT host')
     def test_the_packer_puts_children_before_their_parent(self):
         with tempfile.TemporaryDirectory() as top:
@@ -67,6 +96,16 @@ class Registration(unittest.TestCase):
             made = efct_pack.effects_of(pak)[0]['elements']
         self.assertEqual([e['name'] for e in made], ['rut_test/grandchild', 'rut_test/child', 'rut_test/parent'])
         self.assertEqual([[(c['index'], c['time']) for c in e['children']] for e in made], [[], [(0, 0.5)], [(1, 0.5)]])
+
+    @unittest.skipUnless(efct_pack.host_executable().is_file(), 'needs the RUT host')
+    def test_the_packer_keeps_the_effect_drawn_when_there_are_too_many(self):
+        document = parent_first()
+        document['effects'][0]['elements'][1]['fallback'] = 'rut_test/cheap'
+        with tempfile.TemporaryDirectory() as top:
+            pak = Path(top) / 'x.rpak'
+            pak.write_bytes(efct_pack.pack(document))
+            made = efct_pack.effects_of(pak)[0]['elements']
+        self.assertEqual({e['name']: e.get('fallback', '') for e in made}, {'rut_test/grandchild': '', 'rut_test/child': 'rut_test/cheap', 'rut_test/parent': ''})
 
 
 if __name__ == '__main__':

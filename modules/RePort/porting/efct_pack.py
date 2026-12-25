@@ -37,6 +37,58 @@ def unregistered_children(effects, registered):
     return found
 
 
+# These draw a strip along a path, and the game gives them the spline form (ptcs) of a material. All others draw cards (ptcu).
+STRIP_RENDERERS = frozenset({'render_sprite_trail', 'render_rope'})
+
+
+def material_types(element):
+    """The forms in which the game asks for the material of an element: {'ptcs'}, {'ptcu'} or both. Without a renderer: a card."""
+    strips = [operation['name'].casefold() in STRIP_RENDERERS for operation in element.get('renderers', ())]
+    return ({'ptcs'} if any(strips) else set()) | (set() if strips and all(strips) else {'ptcu'})
+
+
+def material_asset(name, particle_type):
+    """The asset that holds a particle's material in this form."""
+    name = name.replace('\\', '/')
+    return 'material/' + (name[:-4] if name.casefold().endswith('.vmt') else name) + f'_{particle_type}.rpak'
+
+
+def missing_materials(effects, provided):
+    """[(effect, element, material, form)] that no asset of provided (GUIDs) has."""
+    from resource_model.identity import asset_guid
+
+    found = []
+    for effect in effects:
+        for element in effect['elements']:
+            if name := element.get('material'):
+                for kind in sorted(material_types(element)):
+                    if asset_guid(material_asset(name, kind)) not in provided:
+                        found.append((effect['name'], element['name'], name, kind))
+    return found
+
+
+def check_materials(effects, provided):
+    """Refuse effects that draw a material of these packages (GUIDs) in a form that the packages do not have.
+
+    The game takes a card for a missing strip, and then writes the points of the trail outside its buffer: it crashes when
+    the effect plays. A missing card draws the error material. Returns the materials that no package here has in any form.
+    """
+    from resource_model.identity import asset_guid
+
+    elsewhere = set()
+    wrong = []
+    for row in missing_materials(effects, provided):
+        ours = any(asset_guid(material_asset(row[2], kind)) in provided for kind in ('ptcu', 'ptcs'))
+        wrong.append(row) if ours else elsewhere.add((row[2], row[3]))
+    if wrong:
+        effect, element, name, kind = wrong[0]
+        raise ValueError(
+            f'{len(wrong)} parts of effects draw a material in a form that was not converted, which can crash the game. '
+            f'First: {element} in {effect} needs {name} as {kind}. Convert the materials again with the types the effects ask for.'
+        )
+    return sorted(elsewhere)
+
+
 def effects_of(package):
     """The effects of an RPak, in the order of its asset table."""
     with tempfile.TemporaryDirectory(prefix='rut-efct-unpack-') as work:
@@ -54,15 +106,18 @@ def effects_of(package):
 
 
 def check_registration(packages):
-    """Refuse packages, in load order, with an effect that crashes the game while it loads."""
-    registered = set()
+    """Refuse packages, in load order, with an effect that crashes the game while it loads. Returns their effects."""
+    registered, everything = set(), []
     for package in packages:
-        if found := unregistered_children(effects_of(package), registered):
+        effects = effects_of(package)
+        everything += effects
+        if found := unregistered_children(effects, registered):
             effect, element, child = found[0]
             raise ValueError(
                 f'{Path(package).name} would crash the game while it loads: {len(found)} child effects come after their parent. '
                 f'First: {child}, a child of {element} in {effect}. Pack the effects again.'
             )
+    return everything
 
 
 def pack(document):

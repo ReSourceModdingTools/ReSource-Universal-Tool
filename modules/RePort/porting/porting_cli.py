@@ -296,7 +296,7 @@ def parser():
     )
     command.add_argument('rules', metavar='RULES', help='Rules file (texture-recolor-v1)')
     command.add_argument('--source', required=True, help='Folder that holds the models and materials folders; only read')
-    command.add_argument('--variant', required=True, help='Look to make, one of the variants in the rules')
+    command.add_argument('--variant', action='append', help='Look to make; repeat for more, leave out for all in the rules')
     command.add_argument('-o', '--output', required=True, help='Folder for the new textures, materials and skin.json')
     command.add_argument('--json', action='store_true', help='Print the result as JSON')
     command = commands.add_parser('validate', help='Validate target-native loose files, a build manifest, or an RPAK')

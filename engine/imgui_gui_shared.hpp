@@ -1,6 +1,7 @@
 // Shared declarations for the ReSearch frontend translation units (split from imgui_gui.cpp).
 #pragma once
 #include "engine/texture_streaming.hpp"
+#include "foundation/job_log.hpp"
 #include "foundation/local_folder.hpp"
 #include "formats/game_material_packages.hpp"
 #include "foundation/load_progress.hpp"
@@ -394,14 +395,16 @@ void rebuild(Snapshot &s);
 void filter(App &a);
 // work_stop is replaced only here, before the worker starts (the previous worker has been joined), so the worker
 // may read a.work_stop.get_token() while the UI thread only calls request_stop() (closing cancels the job).
-template <class F> void work(App &a, F f)
+// what: the name of the job in the job log.
+template <class F> void work(App &a, std::string what, F f)
 {
     if (a.busy)
         return;
     a.busy = true;
     a.work_stop = std::stop_source{};
-    a.worker = std::jthread([&a, f = std::move(f)]() mutable {
+    a.worker = std::jthread([&a, what = std::move(what), f = std::move(f)]() mutable {
         auto r = std::make_unique<Result>();
+        rsr::job_log::Job log("research", what, a.work_stop.get_token());
         try
         {
             f(*r);
@@ -414,6 +417,8 @@ template <class F> void work(App &a, F f)
         {
             r->error = "Background job failed with an unknown error";
         }
+        if (!r->error.empty())
+            log.fail(r->error);
         rsr::load_trace("worker: f returned");
         std::lock_guard lock(a.mutex);
         a.result = std::move(r);

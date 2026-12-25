@@ -21,6 +21,7 @@
 // the plugin loads is journaled by the plugin (first touch copied aside) and restored or deleted here; the
 // session log folder the SDK opened is removed. Only the processes started here are stopped, by handle.
 #include "foundation/squirrel_compile.hpp"
+#include "foundation/job_log.hpp"
 #include "foundation/runtime_settings.hpp"
 #include <windows.h>
 #include <winioctl.h>
@@ -503,6 +504,7 @@ Events run(const Host &host, const fs::path &game, const fs::path &job, const st
         return {};
     }
     CloseHandle(pi.hThread);
+    rsr::job_log::Program program(pi.dwProcessId, text(host.exe));
     const auto started = std::chrono::steady_clock::now();
     Events e;
     bool exited = false;
@@ -527,6 +529,7 @@ Events run(const Host &host, const fs::path &game, const fs::path &job, const st
     }
     DWORD code = 0;
     GetExitCodeProcess(pi.hProcess, &code);
+    program.ended(code);
     CloseHandle(pi.hProcess);
     e = readEvents(job);
     if (cancel)
@@ -697,6 +700,7 @@ CompileResult compile(const CompileRequest &request, const std::atomic_bool &can
                 continue;
             }
             std::string note;
+            rsr::job_log::Item checking("scripts", host.label, false, false);
             const auto e = run(host, l->game, job / std::to_string(index++), overlay, cancel, progress, note, problems);
             for (const auto &n : names(host.report))
             {
@@ -719,8 +723,12 @@ CompileResult compile(const CompileRequest &request, const std::atomic_bool &can
                             break;
                         }
                 }
+                if (!c.ran)
+                    checking.note(n + ": " + c.note);
                 result.contexts.push_back(c);
             }
+            if (!e.errors.empty())
+                checking.fail(std::to_string(e.errors.size()) + " script error(s)");
             for (const auto &f : e.errors)
             {
                 // error, vm, line, column, full path, relative path, compiler file name, message, source line

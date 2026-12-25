@@ -467,6 +467,11 @@ double ActuationCore::fight_within(Handle npc) const
     return row ? row->leg_fight_within : 0;
 }
 
+bool ActuationCore::idles_alert(Handle npc, bool has_enemy) const
+{
+    return settings_.alert_idle && has_enemy && find(npc);
+}
+
 bool ActuationCore::starts_plain(Handle npc, const Vec3& from, double yaw, const Vec3& enemy, double cosine) const
 {
     if (!settings_.fighting.turning_start || !fighting_leg(npc))
@@ -1514,6 +1519,14 @@ bool ActuationCore::find_signal(Handle npc, std::string_view activity, bool crou
     return false;
 }
 
+bool ActuationCore::carried(Handle npc, const BodyFacts& facts) const
+{
+    const std::string now = hands_.current_clip(npc);
+    const ClipFacts* const clip = now.empty() || facts.cycle >= 1 ? nullptr : known_clip(npc, now);
+    return clip && !clip->loop && clip->has_movement && clip->seconds > 0 &&
+           std::hypot(clip->movement.x, clip->movement.y) / clip->seconds > settings_.moving_speed;
+}
+
 ActuationCore::Shown ActuationCore::show_gesture(Handle npc, std::string_view activity)
 {
     const auto no = [this](Shown how, std::string reason) {
@@ -1543,6 +1556,9 @@ ActuationCore::Shown ActuationCore::show_gesture(Handle npc, std::string_view ac
     // The clips move the whole body, so they would stop him on his way.
     if (!on_the_way && facts.moving)
         return no(Shown::not_now, "he is moving");
+    // A start, a dodge or a step aside carries him with a clip while the game's own movement rests.
+    if (!on_the_way && carried(npc, facts))
+        return no(Shown::not_now, "a clip carries him to another place");
     if (std::string reason = taken_by(npc, *row, facts, kSignalAction); !reason.empty())
         return no(Shown::not_now, std::move(reason));
     if (hands_.endangered(npc))

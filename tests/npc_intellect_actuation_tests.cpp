@@ -170,6 +170,11 @@ struct FakeHands final : EngineHands
 
     // Whole bodies: clips by name, layers, and those who lie there.
     std::vector<ClipFacts> model_clips;
+    std::string clip_now; // the game plays it
+    std::string current_clip(Handle) const override
+    {
+        return clip_now;
+    }
     std::set<Handle> lying;
     std::set<Handle> stubborn; // cannot be interrupted
     std::map<Handle, std::string> placed;
@@ -2489,6 +2494,48 @@ void moving_signal_tests()
     body.velocity = {};
     check(scene.core.gesture(kSoldier, "wave_on") && scene.hands.played != "pt_generic_run_N_wave",
           "standing he stays where he is");
+    {
+        // The game's own velocity rests while a dodge carries him.
+        Scene dodging;
+        dodging.fight();
+        ClipFacts dodge, sway;
+        dodge.name = "dodge";
+        dodge.seconds = sway.seconds = 1.2;
+        dodge.has_movement = sway.has_movement = true;
+        dodge.movement = {5, -90, 0};
+        sway.name = "sway";
+        sway.movement = {5, 2, 0};
+        dodging.hands.model_clips = {dodge, sway};
+        dodging.hands.clip_now = "dodge";
+        dodging.hands.bodies[kSoldier].cycle = 0.1f;
+        check(dodging.core.gesture(kSoldier, "ACT_SIGNAL_HALT", dodging.now + 5) && !dodging.hands.clip_plays,
+              "a signal waits while a clip carries him");
+        dodging.hands.clip_now = "sway";
+        dodging.run(0.3);
+        check(dodging.hands.clip_plays, "and shows when he stands");
+    }
+    {
+        Scene idle;
+        idle.fight();
+        check(idle.core.idles_alert(kSoldier, true) && !idle.core.idles_alert(kSoldier, false) &&
+                  !idle.core.idles_alert(kOpponent, true),
+              "with an enemy he does not stand at ease");
+        idle.data.settings.alert_idle = false;
+        idle.core.set_settings(idle.data.settings);
+        check(!idle.core.idles_alert(kSoldier, true), "a setting turns it off");
+    }
+    {
+        // A leg on which he runs is no leg on which he stands: nothing sets it again.
+        Scene walk;
+        walk.fight();
+        LegRequest leg;
+        leg.point = {900, 0, 0};
+        leg.arrive_radius = 40;
+        walk.core.move_to(kSoldier, leg);
+        walk.hands.bodies[kSoldier].moving = true;
+        walk.run(walk.data.settings.leg_give_up_s * 2);
+        check(walk.core.leg(kSoldier) == LegState::moving, "a leg goes on for as long as he moves");
+    }
 }
 
 template <class T> void put(std::vector<unsigned char>& memory, std::size_t at, const T& value)

@@ -171,6 +171,14 @@
      "rva": "0xb38ee0",
      "bytes": "48 83 ec 28 48 8b d1 48 8d 0d f2 06 c5 24 e8 1d cf 15 00 85"
     },
+    "stance_activity": {
+     "rva": "0xe963d0",
+     "bytes": "40 53 48 83 ec 30 80 b9 fd 63 00 00 00 8b da 74"
+    },
+    "smoothed_velocity": {
+     "rva": "0xeba590",
+     "bytes": "40 53 48 83 ec 20 48 8b 81 28 5c 00 00 48 8b da"
+    },
     "translate_activity": {
      "rva": "0xe96610",
      "bytes": "48 89 5c 24 18 55 56 57 41 54 41 55 41 56 41 57 48 83 ec 30"
@@ -2378,6 +2386,8 @@
      "alive": 0
     },
     "activity": {
+     "idle_casual": 1,
+     "idle_combat": 3,
      "walk_casual": 10,
      "walk": 11,
      "start_move": 299,

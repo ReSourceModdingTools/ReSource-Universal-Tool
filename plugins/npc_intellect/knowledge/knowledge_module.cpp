@@ -210,6 +210,7 @@ class KnowledgeModule final : public Module
         if (!layout_.have_types)
             missing += (missing.empty() ? "" : ", ") + std::string("weapon_type");
         layout_.have_states = build.value("state.idle", layout_.idle) && build.value("state.alert", layout_.alert);
+        smoothed_velocity_ = reinterpret_cast<SmoothedVelocityFn>(host.callable("smoothed_velocity"));
         set_state_ = reinterpret_cast<SetStateFn>(host.callable("set_npc_state"));
         if (!set_state_ || !layout_.have_states || !layout_.state.known)
             plugin::warn("knowledge: the game's own state of a soldier cannot be set, so it does not follow the "
@@ -488,6 +489,7 @@ class KnowledgeModule final : public Module
         GameStateKeeper state;
     };
     using SetStateFn = void(__fastcall*)(void* npc, int state);
+    using SmoothedVelocityFn = Vec3*(__fastcall*)(void* npc, Vec3* out);
 
     // What the rows of vulnerabilities read but this game build does not give.
     std::set<std::string> unfed() const
@@ -1051,7 +1053,7 @@ class KnowledgeModule final : public Module
                 }
                 if (layout_.angles.known)
                     for (const Handle member : group.members)
-                        if (const void* const npc = host.npc(member); npc && in_sight(senses, member, who) &&
+                        if (void* const npc = host.npc(member); npc && in_sight(senses, member, who) &&
                             faces(where, read<Vec3>(entity, layout_.angles.at).y, read<Vec3>(npc, layout_.origin),
                                   settings_.awareness.view_angle))
                             board_.looked_at(who, member, strength(npc, where));
@@ -1069,10 +1071,13 @@ class KnowledgeModule final : public Module
     }
 
     // How much a look of somebody at `from` tells him about the soldier.
-    double strength(const void* npc, const Vec3& from) const
+    double strength(void* npc, const Vec3& from) const
     {
-        const double speed =
-            layout_.velocity.known ? static_cast<double>(length(read<Vec3>(npc, layout_.velocity.at))) : 0.0;
+        // The velocity of the entity itself stays 0 while an NPC walks, his motor has it.
+        Vec3 way = layout_.velocity.known ? read<Vec3>(npc, layout_.velocity.at) : Vec3{};
+        if (smoothed_velocity_)
+            smoothed_velocity_(npc, &way);
+        const double speed = static_cast<double>(length(way));
         return look_strength(settings_.awareness,
                              static_cast<double>(distance(from, read<Vec3>(npc, layout_.origin))), speed);
     }
@@ -1229,6 +1234,7 @@ class KnowledgeModule final : public Module
     bool hits_read_ = false;
     double discovered_ = 0;
     SetStateFn set_state_ = nullptr;
+    SmoothedVelocityFn smoothed_velocity_ = nullptr;
     std::map<std::pair<Handle, Handle>, std::deque<std::pair<double, double>>> harm_; // time and amount
     std::set<std::pair<Handle, Handle>> sized_;
     std::vector<std::pair<int, std::string>> conditions_; // bit and the row of alert.json it stands for

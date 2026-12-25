@@ -309,6 +309,7 @@ struct ActuationSettings
     double lane_step_s = 0;  // the lanes of all soldiers are tested this often, never less than each frame
     double lane_active_s = 0; // a soldier who fired within this time has a line of fire
     double clip_blend_s = 0; // into a clip that is played once
+    bool alert_idle = true; // with an enemy he never stands at ease
     bool ended_clips_fade = true; // a clip that stands at its end fades into the next one as well
     double reaction_blend_s = 0; // what he did before is gone so soon from under a clip that shows a hit
     double reaction_skip_s = 0;  // such a clip begins so far in, past the moment before anything moves

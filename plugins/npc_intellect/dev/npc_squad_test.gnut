@@ -980,7 +980,7 @@ void function DEV_TestCover()
 
 void function TestCover_Thread()
 {
-	int run = NpcTest_Begin( "cover, corners, cover to cover", "do it where there is cover: they lean out to shoot, go back in, and change to another cover every 10 s. in_cover, moving and at_post are the states", "member.state,actuation.leg,actuation.fighting_leg" )
+	int run = NpcTest_Begin( "cover, corners, cover to cover", "do it where there is cover: they lean out to shoot, go back in, and change to another cover every 10 s. they set off with a step or a turn, no foot slides, no arm signal stops a man who runs. actuation.leg says moving while he runs, actuation.move_start which start he had", "member.state,actuation.leg,actuation.fighting_leg,actuation.move_start" )
 	array<entity> soldiers = NpcTest_Facing( "rifleman,rifleman,smg", 800.0, 0.0 )
 	if ( soldiers.len() == 0 )
 		return

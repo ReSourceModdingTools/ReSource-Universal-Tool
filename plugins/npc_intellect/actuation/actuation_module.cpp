@@ -43,6 +43,8 @@ using SequenceNameFn = const char* (*)(void*, int);
 using WeightedSequenceFn = int (*)(void*, int, const void*, int);
 using ActivityIdFn = int (*)(const char*);
 using TranslateFn = int (*)(void*, int, int*);
+using StanceActivityFn = int (*)(void*, int);
+using SmoothedVelocityFn = Vec3* (*)(void*, Vec3*);
 using OnNpcFn = void (*)(void*);
 using NamedClipFn = void (*)(void*, const char*);
 using PlacedClipFn = void (*)(void*, const char*, const Vec3*, const Vec3*, float);
@@ -288,6 +290,14 @@ class ActuationModule final : public Module, public EngineHands
         virtual_at<ShootPositionFn>(npc, shoot_position_)(npc, &out);
         return out;
     }
+    // The game moves an NPC with his motor. The velocity of the entity itself stays 0 while he walks.
+    Vec3 velocity_of(void* entity) const
+    {
+        Vec3 out = read<Vec3>(entity, at_.velocity);
+        if (smoothed_velocity_ && host_->npc(handle_of(entity)) == entity)
+            smoothed_velocity_(entity, &out);
+        return out;
+    }
     const void* globals() const
     {
         return read<const void*>(reinterpret_cast<const void*>(host_->image().base + globals_pointer_), 0);
@@ -322,6 +332,7 @@ class ActuationModule final : public Module, public EngineHands
     static const float* on_grenade_target(void* npc);
     static bool on_move_and_shoot(void* overlay, bool strict);
     static bool on_try_start_move(void* npc, bool turns_only);
+    static int on_stance_activity(void* npc, int activity);
     bool starts_plain(const void* npc) const;
     static void on_move_facing(void* motor, const void* goal);
     static void on_rewind(void* all, void* entity, void* older, void* newer, void* kept, float share);
@@ -376,6 +387,9 @@ class ActuationModule final : public Module, public EngineHands
     InterruptibleFn interruptible_ = nullptr;
     ActivityIdFn activity_id_ = nullptr;
     TranslateFn translate_ = nullptr;
+    StanceActivityFn stance_activity_ = nullptr;
+    SmoothedVelocityFn smoothed_velocity_ = nullptr;
+    std::int64_t idle_casual_ = -1, idle_combat_ = -1;
     ShotDirectionFn shot_direction_ = nullptr;
     KeyFindFn key_find_ = nullptr;
     CanThrowFn can_throw_ = nullptr;
@@ -696,6 +710,15 @@ bool ActuationModule::load(Host& host)
     take(host, "is_interruptable", interruptible_);
     take(host, "activity_by_name", activity_id_);
     take(host, "translate_activity", translate_);
+    take(host, "smoothed_velocity", smoothed_velocity_);
+    if (!smoothed_velocity_)
+        plugin::warn("actuation: soldiers on their way count as standing, this game build lacks the call");
+    if (host.build().value("activity.idle_casual", idle_casual_) &&
+        host.build().value("activity.idle_combat", idle_combat_))
+        hook(host, "stance_activity", &on_stance_activity, stance_activity_);
+    if (!stance_activity_)
+        plugin::warn("actuation: after a clip a soldier in a fight may stand at ease for a moment, this game build "
+                     "lacks the call");
     modifiers_ = host.build().field("npc.activity_modifiers");
     take(host, "compute_shot_direction", shot_direction_);
     take(host, "key_values_find", key_find_);
@@ -1221,7 +1244,7 @@ bool ActuationModule::body(Handle who, BodyFacts& out) const
         return false;
     out = BodyFacts();
     out.origin = read<Vec3>(entity, at_.origin);
-    out.velocity = read<Vec3>(entity, at_.velocity);
+    out.velocity = velocity_of(entity);
     out.team = read<int>(entity, at_.team);
     out.health = read<int>(entity, at_.health);
     out.max_health = read<int>(entity, at_.max_health);
@@ -1413,7 +1436,7 @@ bool ActuationModule::throw_plan(Handle who, const Vec3& at, spatial::Throw& out
     LaneBody self_body;
     self_body.who = who;
     self_body.origin = read<Vec3>(npc, at_.origin);
-    self_body.velocity = read<Vec3>(npc, at_.velocity);
+    self_body.velocity = velocity_of(npc);
     mates.push_back(self_body);
     // First with everybody where he is. The time to the burst then says where he will be.
     const auto solve = [&](float seconds) {
@@ -1456,20 +1479,20 @@ void ActuationModule::friends(Handle who, std::vector<LaneBody>& out) const
     if (!npc)
         return;
     const int side = read<int>(npc, at_.team);
-    const auto consider = [&](const void* entity) {
+    const auto consider = [&](void* entity) {
         if (!entity || entity == npc || read<int>(entity, at_.team) != side || read<int>(entity, at_.health) <= 0)
             return;
         LaneBody body_of;
         body_of.who = handle_of(entity);
         body_of.origin = read<Vec3>(entity, at_.origin);
-        body_of.velocity = read<Vec3>(entity, at_.velocity);
+        body_of.velocity = velocity_of(entity);
         out.push_back(body_of);
     };
     const void* const list = reinterpret_cast<const void*>(host_->image().base + ai_list_);
     const auto* const items = read<const unsigned char*>(list, at_.list_items);
     const int count = items ? read<int>(list, at_.list_count) : 0;
     for (int i = 0; i < count; ++i)
-        consider(read<const void*>(items, static_cast<std::size_t>(i) * sizeof(void*)));
+        consider(read<void*>(items, static_cast<std::size_t>(i) * sizeof(void*)));
     std::vector<Handle> people;
     players(people);
     for (const Handle player : people)
@@ -2537,6 +2560,18 @@ int ActuationModule::on_sequence(void* npc, int activity, const void* modifiers,
             return clip->sequence;
     }
     return self->sequence_(npc, activity, modifiers, count);
+}
+
+// The end of a scripted clip leaves him in the idle state until he thinks again, and in that state the game picks an
+// idle for a man at ease, in the middle of a fight.
+int ActuationModule::on_stance_activity(void* npc, int activity)
+{
+    const int own = self->stance_activity_(npc, activity);
+    if (!npc || own != static_cast<int>(self->idle_casual_))
+        return own;
+    const auto lock = self->host_->guard();
+    const bool enemy = read<Handle>(npc, self->at_.enemy) != kNoHandle;
+    return self->core_->idles_alert(self->handle_of(npc), enemy) ? static_cast<int>(self->idle_combat_) : own;
 }
 
 int ActuationModule::on_start_activity(void* npc)

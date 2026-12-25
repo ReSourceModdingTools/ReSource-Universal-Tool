@@ -10,6 +10,8 @@
  "clip_blend_s": 0.2,
  // The game drops a body whose clip stands at its end from its list after 2 ticks, and then the next clip starts with a hard cut. true: a soldier stays on the list, and every clip fades into the next one for the time both clips ask for.
  "ended_clips_fade": true,
+ // After a scripted clip the game holds a soldier for idle until he thinks again, and he yawns or drinks for a moment in the middle of a fight. true: with an enemy he takes the idle for a fight at once.
+ "alert_idle": true,
  // A clip that shows a hit: what he did before fades out in this time instead of the clip's own (0.2 for most), and the clip begins this far in, past its slow start. Lower and higher make a hit show sooner, but harder.
  "reaction_blend_s": 0.1,
  "reaction_skip_s": 0.1,

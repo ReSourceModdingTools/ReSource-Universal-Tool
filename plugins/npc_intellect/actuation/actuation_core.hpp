@@ -609,6 +609,8 @@ class ActuationCore final : public Actuation, public ClipHands
     // The distance to his enemy up to which the game is to let him face and fire while he moves. 0: its own rule.
     double fight_within(Handle npc) const;
     // He sets off on a fighting leg with his enemy further to the side than `cosine`: he starts like a plain runner.
+    // Whether he stands ready for a fight where the game would let him stand at ease.
+    bool idles_alert(Handle npc, bool has_enemy) const;
     bool starts_plain(Handle npc, const Vec3& from, double yaw, const Vec3& enemy, double cosine) const;
     // The game looked for a clip to set off with.
     void start_tried(Handle npc, bool started, bool plain);
@@ -717,6 +719,7 @@ class ActuationCore final : public Actuation, public ClipHands
         not_now,
         never
     };
+    bool carried(Handle npc, const BodyFacts& facts) const; // by a clip that is no loop
     Shown show_gesture(Handle npc, std::string_view activity);
     bool find_signal(Handle npc, std::string_view activity, bool crouched, double speed, ModelClip& out,
                      double& seconds) const;

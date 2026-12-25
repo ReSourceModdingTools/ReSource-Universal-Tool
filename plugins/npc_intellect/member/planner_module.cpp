@@ -78,6 +78,7 @@ class TypeLimits
             missing = "ai_settings";
         }
         cowers_ready_ = field("ai_settings.allow_cower", 1, allow_cower_);
+        flees_ready_ = field("ai_settings.allow_flee", 1, allow_flee_);
         dodges_ready_ = field("ai_settings.dodge_period", 4, period_);
         dodges_ready_ = field("ai_settings.dodge_most", 4, most_) && dodges_ready_;
         dodges_ready_ = field("ai_settings.dodge_gap", 4, gap_) && dodges_ready_;
@@ -94,6 +95,7 @@ class TypeLimits
         if (!row)
             return;
         out.can_cower = cowers_ready_ && read<unsigned char>(row, allow_cower_) != 0;
+        out.can_flee = !flees_ready_ || read<unsigned char>(row, allow_flee_) != 0;
         if (!dodges_ready_)
             return;
         DodgeLimits& dodge = out.dodge;
@@ -117,8 +119,8 @@ class TypeLimits
         return rows && index >= 0 ? rows + static_cast<std::size_t>(index) * stride_ : nullptr;
     }
 
-    bool rows_ready_ = false, cowers_ready_ = false, dodges_ready_ = false;
-    std::uint32_t rows_ = 0, stride_ = 0, index_ = 0, allow_cower_ = 0, period_ = 0, most_ = 0, gap_ = 0;
+    bool rows_ready_ = false, cowers_ready_ = false, flees_ready_ = false, dodges_ready_ = false;
+    std::uint32_t rows_ = 0, stride_ = 0, index_ = 0, allow_cower_ = 0, allow_flee_ = 0, period_ = 0, most_ = 0, gap_ = 0;
     std::uint32_t count_ = 0, last_ = 0, began_ = 0, blocked_ = 0;
 };
 
@@ -1568,7 +1570,7 @@ bool Planner::shape_fire(Handle who, Row& row, const BodyFacts& body, const Memb
     row.aims_at_place = plan.at_place;
     if (plan.drop_token)
         squads_->drop_token(who, Token::shoot);
-    return !plan.want_token || squads_->take_token(who, Token::shoot) || is_out_now;
+    return !plan.want_token || squads_->take_token(who, Token::shoot, row.target) || is_out_now;
 }
 
 // The game wants him out from behind his corner. Without leave to shoot he would only stand in the open, so he waits
@@ -1596,7 +1598,7 @@ void* Planner::leaves_corner(Host& host, void* npc, void* record)
         const double now = host.time();
         const bool covers = (slot.mode == FireMode::sustain || slot.mode == FireMode::opening) && slot.begin <= now &&
                             now < slot.end;
-        may = covers || squads_->take_token(who, Token::shoot);
+        may = covers || squads_->take_token(who, Token::shoot, row.target);
     }
     if (!may)
     {

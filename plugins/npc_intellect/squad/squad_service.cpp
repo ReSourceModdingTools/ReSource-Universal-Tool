@@ -121,9 +121,9 @@ Handle CoordinatorService::conflict(std::string_view resource, Handle soldier) c
     return core_.reservations().conflict(resource, soldier, core_.now());
 }
 
-bool CoordinatorService::take_token(Handle soldier, Token token)
+bool CoordinatorService::take_token(Handle soldier, Token token, Handle at)
 {
-    return core_.take_token(soldier, token, core_.now());
+    return core_.take_token(soldier, token, core_.now(), at);
 }
 
 void CoordinatorService::drop_token(Handle soldier, Token token)

@@ -206,7 +206,7 @@ bool TokenPool::take(const CoverFireSettings& set, Handle who, int element, Toke
         forced = facts.empty;
         break;
     case Token::shoot:
-        // Without a target of his own he would be 1 too many on somebody else's.
+        // The turns are counted for each enemy.
         if (facts.target == kNoHandle)
             return false;
         used = static_cast<std::size_t>(std::count_if(held_.begin(), held_.end(), [&](const Held& held) {

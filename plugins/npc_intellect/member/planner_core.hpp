@@ -204,6 +204,7 @@ struct MemberFacts
     std::vector<std::string> dodge_calls; // kinds of threat the game's own senses report
     DodgeLimits dodge;
     bool can_cower = false; // his type may
+    bool can_flee = true;   // his type may. One that never does fights from where it stands
     double daze = 0;        // how disoriented he is, 0 to 1
     double daze_until = 0;
     bool flees = false;     // broken or without a weapon: he does not fight back
@@ -714,6 +715,12 @@ class MemberPlanner
     // yes: he is at the end of the line. no: he does not get there on it.
     Done take_ride(const RideStep& ride, const MemberFacts& facts, PlannerWorld& world,
                    const PlannerSettings& settings, MemberAction& out);
+    // In the game's own data he never runs from an enemy, and he has one before him: he attacks, in cover or not.
+    // Whoever is broken or has nothing to shoot with looks for cover as everybody does.
+    static bool stands_his_ground(const MemberFacts& facts)
+    {
+        return !facts.can_flee && facts.sees_target && !facts.flees && !facts.out_of_ammo;
+    }
     bool shot_at(const MemberFacts& facts, const PlannerSettings& settings) const
     {
         return last_incoming_ >= 0 && facts.now - last_incoming_ <= settings.burst_window_s;

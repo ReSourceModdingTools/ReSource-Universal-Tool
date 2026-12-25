@@ -725,7 +725,8 @@ bool MemberPlanner::reflexes(const MemberFacts& facts, PlannerWorld& world, cons
     // Where he waits for cover fire nobody can hit him. When that is not true any more, it is open ground.
     const bool found_out = halted_ && (under_fire || facts.threat_watching);
     const bool exposed =
-        !at_risk && !facts.in_cover && !facts.moving && (!under_way_ || found_out) && !at_work_place(facts, settings);
+        !at_risk && !facts.in_cover && !facts.moving && (!under_way_ || found_out) && !at_work_place(facts, settings) &&
+        !stands_his_ground(facts);
     if (exposed && found_out && current_.id != 0)
         failed_[current_.id] = facts.now + settings.failed_memory_s;
 
@@ -976,7 +977,7 @@ void MemberPlanner::follow(const MemberFacts& facts, PlannerWorld& world, const 
     wish.around = facts.position;
     wish.goal = nullptr;
     wish.nearest = true;
-    if (!facts.in_cover && choose(facts, wish, world, settings, spot))
+    if (!facts.in_cover && !stands_his_ground(facts) && choose(facts, wish, world, settings, spot))
         start(spot, "nearest cover", Precedence::invariant, true, facts, settings, out);
     else
     {
@@ -1316,7 +1317,7 @@ bool MemberPlanner::prepare(std::size_t& index, const MemberFacts& facts, Planne
 void MemberPlanner::check(const MemberFacts& facts, const PlannerSettings& settings, MemberAction& out)
 {
     const bool hand_to_hand = reflex_ == Reflex::melee && melee_decided_ && !melee_flees_;
-    if (facts.in_cover || facts.moving || facts.busy || hand_to_hand || move_.cowers)
+    if (facts.in_cover || facts.moving || facts.busy || hand_to_hand || move_.cowers || stands_his_ground(facts))
         at_.open = -1;
     else if (halted_ && !facts.threat_watching)
     {

@@ -291,6 +291,7 @@ class Bundles(unittest.TestCase):
         trap = rows['scripts/vscripts/weapons/resource_tf2_mp_weapon_arc_trap.nut']
         self.assertEqual(trap['words']['Minimap_PingForPlayer'], 'ResourceTF2Boost_PingMinimapForPlayer')
         boosts = (BUNDLED / 'tf2-pilots/payload/mods/ResourcePilotAbilities/scripts/vscripts/sh_resource_tf2_boosts.gnut').read_text('utf-8')
+        self.assertIn('RegisterSignal( %s )' % trap['words']['"BoostRefunded"'], boosts)
         for name in ('RadarJammerUsed', 'PingMinimap'):
             call = 'ServerCallback_ResourceTF2Boost_' + name
             self.assertIn(f'ScriptRemote_RegisterClientFunction( "{call}"', boosts)

@@ -886,6 +886,7 @@
   "sha256": "565319679492a958ff690d168739e33a707c1192222f9982ca098ca72b005fc3",
   "words": {
    "\"ActivateArcTrap\"": "\"ResourceTF2Boost_ActivateArcTrap\"",
+   "\"BoostRefunded\"": "\"ResourceTF2Boost_BoostRefunded\"",
    "\"DeployArcTrap\"": "\"ResourceTF2Boost_DeployArcTrap\"",
    "$\"P_arcTrap_light\"": "$\"resource/tf2/abilities/P_arcTrap_light\"",
    "$\"P_wpn_arcTrap\"": "$\"resource/tf2/abilities/P_wpn_arcTrap\"",

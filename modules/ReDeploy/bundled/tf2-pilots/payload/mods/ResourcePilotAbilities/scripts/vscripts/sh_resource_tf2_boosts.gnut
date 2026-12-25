@@ -102,6 +102,7 @@ void function ResourceTF2Boost_Init()
     ResourceTF2Boost_LoadRewardData()
 #if SERVER
     RegisterSignal( "ResourceTF2Boost_History" )
+    RegisterSignal( "ResourceTF2Boost_BoostRefunded" ) // the boost store of Titanfall 2 registers it
     AddCallback_OnClientConnected( ResourceTF2Boost_Connected )
     AddCallback_OnClientDisconnected( ResourceTF2Boost_Disconnected )
     AddCallback_OnPlayerRespawned( ResourceTF2Boost_Respawned )

@@ -455,6 +455,16 @@ void shipped_tests()
         check(wears(kMan, "relaxed"), "calm again, it is all gone");
     }
     check(settings.approved_scenes.empty(), "no scene is approved until somebody does");
+    {
+        const auto arc = ModelRepertoire::build(settings,
+            {made("pt_arc_mine_activate", "", 25.7), made("pt_arc_mine_activate_idle", "", 14.3),
+             made("pt_react_ARC_slowfall", "", 5.8), made("pt_agent_react_ARC_scream", "ACT_STUNNED", 4.2)});
+        check(arc.find("pt_arc_mine_activate")->is("scene") && !arc.find("pt_arc_mine_activate")->is("stun") &&
+                  arc.find("pt_arc_mine_activate_idle")->is("scene"),
+              "setting up an arc mine is a scene, not a stun");
+        check(arc.find("pt_react_ARC_slowfall")->is("stun") && arc.find("pt_agent_react_ARC_scream")->is("stun"),
+              "a man shaken by an arc blast is stunned, with or without an activity");
+    }
 
     const std::string path = setting_of_system("NPCI_CLIP_TABLE");
     if (path.empty())

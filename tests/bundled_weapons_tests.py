@@ -16,6 +16,7 @@ import rut_paths  # noqa: E402
 
 rut_paths.bootstrap()
 from pilots import config_edits, script_edits  # noqa: E402
+import weapon_config  # noqa: E402
 from weapon_config import parse_weapon_config  # noqa: E402
 from weapons import assets, attachments, build, configs, lacking  # noqa: E402
 
@@ -376,6 +377,24 @@ class Classes(unittest.TestCase):
         self.assertEqual({n: list(mods[n][1].values())[0][1] for n in ('s2s', 'still')}, {'s2s': '1', 'still': '0'})
         self.assertEqual(made['uses_ammo_pool'][1], '0')
 
+    def test_the_last_burst_of_a_clip_is_fired_to_the_end(self):
+        def needed(burst, minimum):
+            text = 'WeaponData\n{\n\t"projectilemodel" "a"\n\t"burst_fire_count" "%s"\n\t"ammo_min_to_fire" "%s"\n}\n' % (burst, minimum)
+            return weapon_config.scalar_settings(weapon_config.adapt_s3_weapon_config(text))['ammo_min_to_fire']
+
+        self.assertEqual(needed(4, 4), '1')
+        self.assertEqual(needed(3, 3), '1')
+        # without a burst the minimum is a rule of the weapon, not of its burst
+        self.assertEqual(needed(0, 2), '2')
+
+    def test_a_weapon_without_a_projectile_fires_bullets(self):
+        # Season 3 fires a projectile when a weapon does not say, and ends the match when there is no model for it.
+        self.assertEqual(self.made('WeaponData\n{\n"damage" "5"\n}\n')['ballistic_type'][1], 'hitscan')
+        self.assertNotIn('ballistic_type', self.made('WeaponData\n{\n"projectilemodel" "models/bolt.mdl"\n}\n'))
+        self.assertEqual(self.made('WeaponData\n{\n"ballistic_type" "projectile"\n}\n')['ballistic_type'][1], 'projectile')
+        based = '#base "other.txt"\nWeaponData\n{\n"lifetime_shots_default" "1"\n}\n'  # the other file can name the model
+        self.assertEqual(configs.adapt_s3_weapon_config(based), based)
+
     def test_an_unknown_meaning_is_refused(self):
         with self.assertRaises(ValueError):
             self.made('WeaponData\n{\n"projectile_damage_reduction_per_bounce" "0.5"\n}\n')
@@ -492,6 +511,55 @@ void function Eject( entity weapon )
         errors, notes = self.check(have, have, extra)
         self.assertEqual((errors, len(notes)), ([], 1))
         self.assertIn('fx_shell_eject_attach names the attachment gone', notes[0])
+
+    def faults(self, extra, view=(), was='', code=CODE, model='a.rmdl'):
+        with tempfile.TemporaryDirectory() as folder:
+            stock, own = Path(folder, 'stock'), Path(folder, 'mod')
+            for place in (stock, own):
+                place.mkdir()
+            (stock / 'a.nut').write_text('void function Wait( entity e )\n{\n\te.EndSignal( "OnDestroy" )\n}\n', encoding='utf-8')
+            (own / 'a.nut').write_text(code, encoding='utf-8')
+            scripts = attachments.Scripts([stock / 'a.nut', own / 'a.nut'], stock)
+        text = 'WeaponData\n{\n"projectilemodel" "' + model + '"\n' + extra + '}\n'
+        return attachments.script_faults(config_edits.flat('gun', lambda route: text), scripts, view, was)
+
+    def test_a_callback_that_no_script_has_is_told(self):
+        errors, notes = self.faults('"OnWeaponReload" "Fire"\n"OnWeaponActivate" "Gone"\n"only_x" "Gone"\n')
+        self.assertEqual((len(errors), notes), (1, []))
+        self.assertIn('OnWeaponActivate names the function Gone', errors[0])
+
+    def test_a_signal_that_nothing_registers_and_the_old_class_name_are_told(self):
+        code = """global function Fire
+void function Fire( entity weapon )
+{
+	RegisterSignal( "Own" )
+	weapon.EndSignal( "OnDestroy" )
+	weapon.Signal( "Own" )
+	EndSignal( weapon, "Gone" )
+	if ( weapon.GetWeaponClassName() == "mp_weapon_gun" )
+		return
+}
+"""
+        errors, notes = self.faults('"OnWeaponReload" "Fire"\n', was='mp_weapon_gun', code=code)
+        self.assertEqual((errors, len(notes)), ([], 2))
+        self.assertIn('the class name mp_weapon_gun', notes[0])
+        self.assertIn('the signal Gone', notes[1])
+
+    def test_a_projectile_weapon_without_a_projectile_is_told(self):
+        self.assertEqual(self.faults(''), ([], []))
+        self.assertEqual(len(self.faults('', model='')[0]), 1)
+        self.assertEqual(self.faults('"ballistic_type" "hitscan"\n', model=''), ([], []))
+
+    def test_a_lock_on_display_that_stays_empty_is_told(self):
+        style = '"smart_ammo_hud_lock_style" "pilot_launcher"\n'
+        self.assertIn('no smart_ammo_hud_type', self.faults(style)[1][0])
+        self.assertIn('does not have', self.faults('"smart_ammo_hud_type" "pilot_launcher"\n')[1][0])
+        made = weapon_config.adapt_s3_lock_display('WeaponData\n{\n' + style + '}\n')
+        self.assertIn('"rocket_launcher"', made)
+        self.assertEqual(weapon_config.adapt_s3_lock_display(made), made)
+        self.assertEqual(len(self.faults('"smart_ammo_hud_type" "rocket_launcher"\n', ['scr_bl'])[1]), 1)
+        self.assertEqual(self.faults(style + '"smart_ammo_hud_type" "rocket_launcher"\n', ['scr_bl', 'SCR_TR']), ([], []))
+        self.assertLessEqual(set(weapon_config.S3_LOCK_DISPLAYS.values()), set(attachments.LOCK_DISPLAYS))
 
     def test_the_attachments_of_a_model_of_each_game(self):
         for version, row in attachments.ROW.items():

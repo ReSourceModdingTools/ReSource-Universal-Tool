@@ -141,7 +141,8 @@ class Games:
 
     def scripts(self, folders):
         """The functions a weapon can run: those of the game and of these mods."""
-        return attachments.Scripts([p for folder in (self.game / 'platform', *folders) for p in sorted((folder / 'scripts/vscripts').rglob('*nut'))])
+        stock = self.game / 'platform'
+        return attachments.Scripts([p for folder in (stock, *folders) for p in sorted((folder / 'scripts/vscripts').rglob('*nut'))], stock)
 
     def own_text(self, route):
         path = self.game / 'platform' / route
@@ -367,7 +368,7 @@ class Mod:
         return self
 
     def check_attachments(self, scripts):
-        """Tell which attachment points the finished weapons use and their models lack, before a match ends on one."""
+        """Tell what the finished weapons name and their models, the scripts or the game lack, before a match ends on it."""
         games, by_route = self.games, {r: n for n, r in self.routes.items()}
         problems = {}
         for name in self.guns:
@@ -378,6 +379,8 @@ class Mod:
                     for side, m in models.items()}
             files = {side: [Path(f).read_bytes() for f in games.source.model_files([m])] for side, m in models.items()}
             errors, notes = attachments.check(tree, made, scripts, files)
+            more = attachments.script_faults(tree, scripts, made['viewmodel'], name if name != self.guns[name] else '')
+            errors, notes = errors + more[0], notes + more[1]
             problems[name] = {'errors': errors, 'notes': notes}
             for text in errors:
                 games.report(f'{name} would stop with a script error: {text}')

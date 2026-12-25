@@ -85,5 +85,11 @@
    "player.TakeOffhandWeapon( OFFHAND_LEFT )\n\t\t\tplayer.GiveOffhandWeapon( \"mp_ability_cloak\", OFFHAND_LEFT )": "string cloak = weapon.GetWeaponClassName()\n\t\t\tplayer.TakeOffhandWeapon( OFFHAND_LEFT )\n\t\t\tplayer.GiveOffhandWeapon( cloak, OFFHAND_LEFT )"
   },
   "guards": {}
+ },
+ "scripts/vscripts/melee/sh_melee.gnut": {
+  "words": {
+   "bool shouldstartattack = false": "bool shouldstartattack = false\n\n#if SERVER\n\tif ( svGlobal.cloakBreaksOnMelee && ResourceTF2Cloak_IsOn( attacker ) )\n\t\tattacker.SetCloakFlicker( 1.0, 2.0 )\n#endif"
+  },
+  "guards": {}
  }
 }

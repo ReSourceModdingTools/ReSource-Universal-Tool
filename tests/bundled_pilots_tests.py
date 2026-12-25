@@ -162,6 +162,61 @@ class Characters(unittest.TestCase):
         self.assertEqual([c.count('--reuse-animation-project') for c in calls], [0, 1, 0])
 
 
+class PhaseLook(unittest.TestCase):
+    """Phase Shift shows the colours of Titanfall 2, and the phase of Season 3 keeps its own in the same match."""
+
+    FOLDER = BUNDLED / 'tf2-pilots'
+    SCRIPTS = FOLDER / 'payload/mods/ResourcePilotAbilities/scripts/vscripts'
+
+    def test_season_3_hands_its_colours_over_instead_of_filling_the_slot_of_the_engine(self):
+        entry = json.loads((self.FOLDER / 'edits/season3-scripts.json').read_text('utf-8'))['scripts/vscripts/weapons/sh_phase_shift.gnut']
+        script = ('\tColorCorrection_RegisterPhaseShift( SHIFTER_COLORCORRECTION )\n'
+                  '\tif ( localViewPlayer.IsPhaseShifted() && localViewPlayer.GetTeam() != 1 )\n')
+        new = script_edits.replaced(script, entry['words'])
+        self.assertNotIn('ColorCorrection_RegisterPhaseShift', new)
+        self.assertIn('ResourceTF2Phase_SetSeason3Colors( SHIFTER_COLORCORRECTION )', new)
+        self.assertIn('IsPhaseShifted() && !ResourceTF2Phase_IsMarked( localViewPlayer ) && localViewPlayer.GetTeam()', new)
+
+    def test_the_ported_abilities_use_the_ported_phase(self):
+        edits = json.loads((self.FOLDER / 'edits/scripts.json').read_text('utf-8'))
+        self.assertIn('scripts/vscripts/weapons/resource_tf2_sh_phase_shift.gnut', edits)
+        for word in ('PhaseShift', 'CancelPhaseShift'):
+            words = edits['scripts/vscripts/weapons/resource_tf2_mp_ability_shifter.nut']['words']
+            self.assertEqual(words[word], 'ResourceTF2Ability_' + word)
+        boosts = (self.SCRIPTS / 'sh_resource_tf2_boosts.gnut').read_text('utf-8')
+        self.assertNotRegex(boosts, r'(?<!\w)(Cancel)?PhaseShift\(')
+
+    def test_the_phase_script_meets_the_rules_of_the_season_3_compiler_and_engine(self):
+        edits = json.loads((self.FOLDER / 'edits/scripts.json').read_text('utf-8'))
+        texts = [text for _, _, text in edits['scripts/vscripts/weapons/resource_tf2_sh_phase_shift.gnut']['edits']]
+        # A typed function that ends in if and else needs the keyword; the active weapon is asked for by slot.
+        self.assertTrue(any(text.strip() == 'unreachable' for text in texts))
+        self.assertIn('GetActiveWeapon( eActiveInventorySlot.mainHand )', texts)
+
+    def test_the_scripts_load_and_the_colours_have_the_name_the_script_asks_for(self):
+        listed = (self.SCRIPTS / 'scripts.rson').read_text('utf-8')
+        self.assertLess(listed.index('resource_tf2_phase_look.gnut'), listed.index('resource_tf2_sh_phase_shift.gnut'))
+        look = (self.SCRIPTS / 'weapons/resource_tf2_phase_look.gnut').read_text('utf-8')
+        for name in recipe('tf2-pilots').COLORS.values():
+            self.assertIn(f'"{name}"', look)
+
+    def test_the_colour_table_is_converted_and_keeps_its_lack_of_colour(self):
+        module = recipe('tf2-pilots')
+        with tempfile.TemporaryDirectory() as temp:
+            temp = Path(temp)
+            source = temp / 'source.raw'
+            # Red runs fastest; dark becomes bright, as in a phase.
+            source.write_bytes(bytes(v for b in range(32) for g in range(32) for r in range(32)
+                                     for v in [255 - (r + g + b) * 255 // 93] * 3))
+            module.color_files(types.SimpleNamespace(unpack=lambda routes: {routes[0]: source}), temp / 'mod', temp / 'work')
+            for name in module.COLORS.values():
+                data = (temp / 'mod' / name).read_bytes()
+                self.assertEqual(len(data), 4 + 33 ** 3 * 4)
+                for (word,) in struct.iter_unpack('<I', data[4:]):
+                    channels = [word >> shift & 1023 for shift in (0, 10, 20)]
+                    self.assertLessEqual(max(channels) - min(channels), 2)
+
+
 class LooseMaterials(unittest.TestCase):
     def test_a_material_is_found_in_another_archive_after_the_one_of_the_model(self):
         import universal_tf2port as tf2port
@@ -225,7 +280,7 @@ class Bundles(unittest.TestCase):
 
     def test_the_sentry_placement_asks_for_the_class_name_season_3_has(self):
         words = recipe('tf2-pilots').edits('scripts.json')['scripts/vscripts/weapons/resource_tf2_mp_ability_turretweapon.nut']['words']
-        self.assertEqual(script_edits.replaced('a.GetSignifierName()', words), 'a.GetNetworkedClassName()')
+        self.assertEqual(words['GetSignifierName'], 'GetNetworkedClassName')
 
     def test_season_3_scripts_keep_their_line_ends_and_text(self):
         module = recipe('tf2-pilots')

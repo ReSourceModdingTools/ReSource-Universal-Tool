@@ -186,6 +186,16 @@ class PhaseLook(unittest.TestCase):
         boosts = (self.SCRIPTS / 'sh_resource_tf2_boosts.gnut').read_text('utf-8')
         self.assertNotRegex(boosts, r'(?<!\w)(Cancel)?PhaseShift\(')
 
+    def test_the_ported_phase_shows_the_effects_of_titanfall_2_where_the_games_differ(self):
+        edits = json.loads((self.FOLDER / 'edits/scripts.json').read_text('utf-8'))
+        words = edits['scripts/vscripts/weapons/resource_tf2_sh_phase_shift.gnut']['words']
+        namespace = recipe('tf2-pilots').NAMESPACE
+        for name in ('P_phase_shift_main', 'P_phase_shift_player', 'P_phase_shift_screen', 'P_phase_shift_screen_start'):
+            self.assertEqual(words[f'$"{name}"'], f'$"{namespace}/{name}"')
+        # The phase of Season 3 keeps its own.
+        self.assertNotIn(namespace, json.dumps(
+            json.loads((self.FOLDER / 'edits/season3-scripts.json').read_text('utf-8'))['scripts/vscripts/weapons/sh_phase_shift.gnut']))
+
     def test_the_phase_script_meets_the_rules_of_the_season_3_compiler_and_engine(self):
         edits = json.loads((self.FOLDER / 'edits/scripts.json').read_text('utf-8'))
         texts = [text for _, _, text in edits['scripts/vscripts/weapons/resource_tf2_sh_phase_shift.gnut']['edits']]

@@ -14,6 +14,7 @@ import import_basic_vmt as basic
 import import_refract_vmt as refract
 from import_spline_vmt import basic_spline_profile, spline_uber
 from import_tf2_material import billboard_profile, describe_material_source
+from pcf_to_efct import compile_header, load_root_profile
 from particle_vmt import card_channels, drawn_as, parse_spritecard, read_particle_vmt
 from research_argv import command
 
@@ -152,6 +153,21 @@ class LongCommands(unittest.TestCase):
             filed = subprocess.run([*worker, '--worker-argv', str(response)], capture_output=True, text=True)
             self.assertEqual((plain.returncode, plain.stdout), (filed.returncode, filed.stdout))
             self.assertTrue(plain.stdout)
+
+
+class PhaseShift(unittest.TestCase):
+    """An effect that its viewer sees while in a phase says so in its header, and Season 3 has a byte for each of both fields."""
+
+    def header(self, **attributes):
+        system = {'attributes': {name: {'type': 4, 'value': value} for name, value in attributes.items()}}
+        header, _, _, issues = compile_header(system, load_root_profile())
+        self.assertEqual(issues, [])
+        return header
+
+    def test_both_fields_arrive_and_are_off_by_default(self):
+        self.assertEqual(bytes(self.header()[0x127:0x129]), b'\0\0')
+        self.assertEqual(bytes(self.header(**{'phase shift - allowed': True})[0x127:0x129]), b'\1\0')
+        self.assertEqual(bytes(self.header(**{'phase shift - only': True})[0x127:0x129]), b'\0\1')
 
 
 if __name__ == '__main__':

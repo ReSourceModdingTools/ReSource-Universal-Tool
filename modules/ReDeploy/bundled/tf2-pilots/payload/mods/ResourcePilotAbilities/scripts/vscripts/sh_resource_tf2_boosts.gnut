@@ -81,6 +81,7 @@ struct
     table<entity, string> entityRewards
     table<entity, array<string> > ampMods
     table<entity, int> ampedGeneration
+    bool earnMeter = false // the earn meter of Titanfall 2 is in the game and grants the boosts itself
 #endif
 } file
 
@@ -103,6 +104,7 @@ void function ResourceTF2Boost_Init()
 #if SERVER
     RegisterSignal( "ResourceTF2Boost_History" )
     RegisterSignal( "ResourceTF2Boost_BoostRefunded" ) // the boost store of Titanfall 2 registers it
+    AddCallback_EntitiesDidLoad( ResourceTF2Boost_FindEarnMeter )
     AddCallback_OnClientConnected( ResourceTF2Boost_Connected )
     AddCallback_OnClientDisconnected( ResourceTF2Boost_Disconnected )
     AddCallback_OnPlayerRespawned( ResourceTF2Boost_Respawned )
@@ -112,6 +114,13 @@ void function ResourceTF2Boost_Init()
         ResourceTF2Boost_Connected( player )
 #endif
 }
+
+#if SERVER
+void function ResourceTF2Boost_FindEarnMeter() // after the init of all mods
+{
+    file.earnMeter = SafeCallFunctionBool( "ResourceTF2EarnMeter_IsActive", false )
+}
+#endif
 
 ResourceTF2BoostReward function ResourceTF2Boost_GetReward( string ref )
 {
@@ -399,7 +408,7 @@ void function ResourceTF2Boost_PopAfterUse( entity player, entity weapon, int ge
 
 void function ResourceTF2Boost_AddMeter( entity player, float earnedFraction )
 {
-    if ( "ResourceTF2EarnMeter_IsActive" in getroottable() )
+    if ( file.earnMeter )
         return
     if ( !IsValid( player ) || !player.IsPlayer() || earnedFraction <= 0.0 )
         return

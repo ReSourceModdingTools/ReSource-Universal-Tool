@@ -1,0 +1,166 @@
+{
+ "schema": "texture-recolor-v1",
+ "models": [
+  "models/robots/turret_plasma/turret_plasma.mdl",
+  "models/robots/turret_rocket/turret_rocket.mdl",
+  "models/robots/turret_hitscan/turret_hitscan.mdl"
+ ],
+ "swatches": {},
+ "kits": {
+  "body": [
+   {
+    "part": "paint",
+    "key": {
+     "light": [
+      36,
+      110
+     ],
+     "chroma": [
+      -5,
+      12
+     ]
+    },
+    "all": true
+   },
+   {
+    "part": "paint",
+    "key": {
+     "light": [
+      26,
+      100
+     ],
+     "hue": [
+      62,
+      100
+     ],
+     "chroma": [
+      10,
+      45
+     ],
+     "chroma_soft": 3
+    },
+    "all": true
+   },
+   {
+    "part": "trim",
+    "key": {
+     "light": [
+      24,
+      100
+     ],
+     "hue": [
+      25,
+      62
+     ],
+     "chroma": [
+      34,
+      130
+     ]
+    },
+    "all": true
+   }
+  ],
+  "dull": [
+   {
+    "part": "paint",
+    "key": {
+     "light": [
+      25,
+      110
+     ],
+     "chroma": [
+      -5,
+      16
+     ],
+     "light_soft": 8
+    },
+    "all": true
+   }
+  ]
+ },
+ "variants": {
+  "militia": {
+   "palette": {
+    "paint": {
+     "color": [
+      78,
+      82,
+      56
+     ]
+    },
+    "trim": {
+     "color": [
+      196,
+      130,
+      40
+     ]
+    }
+   }
+  },
+  "imc": {
+   "palette": {
+    "paint": {
+     "color": [
+      180,
+      178,
+      170
+     ]
+    },
+    "trim": {
+     "color": [
+      190,
+      92,
+      36
+     ]
+    }
+   }
+  },
+  "blackout": {
+   "palette": {
+    "paint": {
+     "color": [
+      48,
+      49,
+      53
+     ]
+    },
+    "trim": {
+     "color": [
+      150,
+      34,
+      30
+     ]
+    }
+   }
+  },
+  "navy": {
+   "palette": {
+    "paint": {
+     "color": [
+      54,
+      64,
+      80
+     ]
+    },
+    "trim": {
+     "color": [
+      206,
+      202,
+      190
+     ]
+    }
+   }
+  }
+ },
+ "materials": {
+  "models/robotics_r2/turret_plasma/rbt_turret_plasma_skn_01": {
+   "kit": "body"
+  },
+  "models/robotics_r2/turret_rocket/rbt_turret_rocket_skn_01": {
+   "kit": "dull"
+  },
+  "models/robotics_r2/turret_hitscan/rbt_turret_hitscan_skn_01": {
+   "kit": "body"
+  }
+ }
+}

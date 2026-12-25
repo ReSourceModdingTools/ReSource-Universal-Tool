@@ -1,6 +1,9 @@
 import json
 import sys
+import tempfile
 import unittest
+from array import array
+from pathlib import Path
 
 import rut_paths
 
@@ -26,12 +29,41 @@ class Recolor(unittest.TestCase):
             self.assertEqual(rules['schema'], 'texture-recolor-v1')
             for name, variant in rules['variants'].items():
                 for item in variant['palette'].values():
+                    if item is None:
+                        continue  # this look leaves the part as it is
+                    if isinstance(item, dict) and 'color' in item:
+                        self.assertTrue(len(item['color']) == 3 and all(0 <= v <= 255 for v in item['color']), name)
+                        continue
                     self.assertIn(item['swatch'] if isinstance(item, dict) else item, rules['swatches'], name)
                 for material in {**rules['materials'], **variant.get('materials', {})}.values():
-                    for part in material.get('parts', ()):
+                    for part in tool.all_parts(rules, material):
                         self.assertIn(part['part'], variant['palette'], (path.name, name))
                     for mark in material.get('marks', ()):
                         self.assertIn(mark['mark'], rules['marks'], (path.name, name))
+
+    def test_picture_goes_there_and_back(self):
+        pixels = array('I', (0xFF000000 | x * 40 | y * 60 << 8 for y in range(3) for x in range(5)))
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / 'a.png'
+            shape = type('Shape', (), {'width': 5, 'height': 3})
+            self.assertEqual(tool.write_picture(shape, pixels, pixels, path), 0)
+            back = tool.Picture(path)
+            self.assertEqual((back.width, back.height), (5, 3))
+            self.assertEqual(back.pixels(), pixels)
+
+    def test_coordinates_follow_the_size_of_the_texture(self):
+        rule = {'at': [[100, 40]], 'boxes': [[10, 20, 30, 40]], 'not': {'box': [8, 8, 8, 8]}}
+        half = tool.scaled(rule, 0.5, 0.5)
+        self.assertEqual((half['at'], half['boxes'], half['not']['box']), ([[50, 20]], [[5, 10, 15, 20]], [4, 4, 4, 4]))
+        self.assertIs(tool.scaled(rule, 1, 1), rule)
+
+    def test_paint_has_its_color_in_the_middle_and_keeps_order(self):
+        source = type('Source', (), {'levels': [20 + 2 * i for i in range(len(tool.QUANTILES))]})
+        paint = tool.Paint([120, 60, 40], source, {})
+        light, a, b = tool.to_lab((120, 60, 40))
+        self.assertAlmostEqual(paint.levels[len(paint.levels) // 2], light)
+        self.assertEqual(paint.levels, sorted(paint.levels))
+        self.assertEqual(paint.tone(light), (a, b))
 
 
 if __name__ == '__main__':

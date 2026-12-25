@@ -9,6 +9,14 @@ Everything specific to a model or a faction is in a rules file (schema texture-r
              "clean" (printed marks covered with fabric from beside them), "marks" (marks taken from a
              reference texture), "base" (another material with the same UV layout to start from) or "use" (a
              finished material to point the skin at)
+  kits       named lists of parts that materials share ("kit": a name or a list of names)
+
+A palette entry names a swatch, or gives a plain paint "color". A part may also ask for a range of "gloss": artists
+give fabric, paint and bare metal their own gloss, so it tells them apart where the color does not. "size" is the
+texture size the coordinates of a material were written for; other mips and sizes are scaled to it.
+
+The source is a folder with materials and textures (VMT and VTF), or a folder exported from RPAKs (material and
+texture, with the textures as PNG); the result has the same form.
 
 The lightness of a part is mapped spread to spread, so folds, wear and dirt stay where the artist put them.
 Blocks without a changed texel keep their original bytes; size, format, mips, gloss and normals stay as they are.
@@ -24,6 +32,7 @@ import math
 from pathlib import Path
 import re
 import struct
+import zlib
 
 from port_vtf_atlas import decode_frame
 from porting_core import inspect_vtf
@@ -32,6 +41,8 @@ SCHEMA = 'texture-recolor-v1'
 QUANTILES = (0.02, 0.1, 0.25, 0.5, 0.75, 0.9, 0.98)
 COLOR, SPECULAR = '$basetexture', '$reflectiontint'
 MAPS = (COLOR, SPECULAR, '$bumpmap')
+GLOSS = '$gloss'
+SLOTS = {COLOR: '0', '$bumpmap': '1', GLOSS: '2', SPECULAR: '3'}  # texture slots of a skinned RPAK material
 BC1, BC3 = {13, 20}, {15}
 
 
@@ -101,6 +112,65 @@ class Texture:
         packed = array('I')
         packed.frombytes(bytes(raw))
         return packed
+
+
+class Picture:
+    """One texture of an RPAK export as PNG, 8 bits RGBA."""
+
+    def __init__(self, path):
+        self.path = Path(path)
+        data = self.path.read_bytes()
+        _check(data[:8] == b'\x89PNG\r\n\x1a\n', f'{self.path.name}: not a PNG file.')
+        at, packed = 8, []
+        while at < len(data):
+            length, tag = struct.unpack_from('>I4s', data, at)
+            if tag == b'IHDR':
+                self.width, self.height, *kind = struct.unpack_from('>IIBBBBB', data, at + 8)
+                _check(kind == [8, 6, 0, 0, 0], f'{self.path.name}: only 8-bit RGBA without interlacing is supported.')
+            elif tag == b'IDAT':
+                packed.append(data[at + 8 : at + 8 + length])
+            at += 12 + length
+        self.packed = b''.join(packed)
+
+    def pixels(self):
+        raw, stride = zlib.decompress(self.packed), self.width * 4
+        out, above = bytearray(), bytearray(stride)
+        for y in range(self.height):
+            at = y * (stride + 1)
+            kind, row = raw[at], bytearray(raw[at + 1 : at + 1 + stride])
+            if kind == 1:
+                for i in range(4, stride):
+                    row[i] = row[i] + row[i - 4] & 255
+            elif kind == 2:
+                row = bytearray(a + b & 255 for a, b in zip(row, above))
+            elif kind == 3:
+                for i in range(stride):
+                    row[i] = row[i] + ((row[i - 4] if i > 3 else 0) + above[i] >> 1) & 255
+            elif kind == 4:
+                for i in range(stride):
+                    a, b, c = (row[i - 4], above[i], above[i - 4]) if i > 3 else (0, above[i], 0)
+                    p, q, s = abs(b - c), abs(a - c), abs(a + b - 2 * c)
+                    row[i] = row[i] + (a if p <= q and p <= s else b if q <= s else c) & 255
+            out += row
+            above = row
+        packed = array('I')
+        packed.frombytes(bytes(out))
+        return packed
+
+
+def write_picture(source, before, after, destination):
+    stride, data = source.width * 4, after.tobytes()
+    raw = b''.join(b'\0' + data[at : at + stride] for at in range(0, len(data), stride))
+    destination.parent.mkdir(parents=True, exist_ok=True)
+    with destination.open('wb') as out:
+        out.write(b'\x89PNG\r\n\x1a\n')
+        for tag, body in (
+            (b'IHDR', struct.pack('>IIBBBBB', source.width, source.height, 8, 6, 0, 0, 0)),
+            (b'IDAT', zlib.compress(raw, 6)),
+            (b'IEND', b''),
+        ):
+            out.write(struct.pack('>I', len(body)) + tag + body + struct.pack('>I', zlib.crc32(tag + body)))
+    return sum(a != b for a, b in zip(before, after))
 
 
 def _split(value):
@@ -304,9 +374,20 @@ def _write_thumbnail(data, level):
 # ---------------------------------------------------------------- materials and pieces
 
 
+def exported_material(root, name):
+    """The file of a material in an RPAK export; the export adds the vertex type of the shader to the name."""
+    base = Path(root) / 'material' / name
+    return next((p for p in (base.with_name(base.name + end + '.json') for end in ('', '_skn', '_fix')) if p.is_file()), None)
+
+
 def read_material(root, name):
     from port_materials import parse_vmt
 
+    path = exported_material(root, name)
+    if path:
+        text = path.read_text(encoding='utf-8')
+        slots = json.loads(text)['$textures']
+        return text, {key: slots[slot] for key, slot in SLOTS.items() if slot in slots}
     path = Path(root) / 'materials' / (name + '.vmt')
     text = path.read_text(encoding='utf-8', errors='replace')
     values = parse_vmt(text)['values']
@@ -322,18 +403,33 @@ def texture_path(root, name):
     return Path(root) / 'materials' / (name + '.vtf')
 
 
+def open_texture(root, name):
+    folder = Path(root) / 'texture'
+    if folder.is_dir():
+        found = sorted(folder.glob(name + '*.png'))
+        _check(found, f'{name} is not in the export as PNG.')
+        return Picture(found[0])
+    return Texture(texture_path(root, name))
+
+
 def uv_triangles(root, models):
     """Material name -> UV triangles of every body group at full detail."""
     from resource_model.geometry import build_geometry, parse_vtx, parse_vvd
-    from resource_model.model import parse_model
+    from resource_model.model import embedded_companions, parse_model
 
     result = {}
     for relative in models:
         base = Path(root) / relative
-        model = parse_model(base.with_suffix('.mdl').read_bytes())
-        vtx = next(p for p in (base.with_suffix(s) for s in ('.dx11.vtx', '.dx90.vtx', '.vtx')) if p.is_file())
+        data = base.with_suffix('.mdl').read_bytes()
+        model, inside = parse_model(data), embedded_companions(data)
+        if inside.get('vvd'):
+            vvd, vtx = inside['vvd'], inside['vtx']
+        else:
+            vvd = base.with_suffix('.vvd').read_bytes()
+            files = (base.with_suffix(s) for s in ('.dx11.vtx', '.dx90.vtx', '.vtx'))
+            vtx = next(p for p in files if p.is_file()).read_bytes()
         lods = build_geometry(
-            model, parse_vvd(base.with_suffix('.vvd').read_bytes()), parse_vtx(vtx.read_bytes(), None, model.version)
+            model, parse_vvd(vvd), parse_vtx(vtx, None, model.version)
         )
         for mesh in lods[0].meshes:
             b, m, k = mesh.source_path
@@ -411,6 +507,35 @@ def _inside(shape, x, y):
         if (y0 > y) != (y1 > y) and x < (x1 - x0) * (y - y0) / (y1 - y0) + x0:
             inside = not inside
     return inside
+
+
+def scaled(rule, x, y):
+    """The coordinates of a rule for a texture that is x and y times the size they were written for."""
+    if x == y == 1:
+        return rule
+    out = dict(rule)
+    for key in ('at', 'from'):
+        if key in rule and rule[key] and isinstance(rule[key][0], (int, float)):
+            out[key] = [int(rule[key][0] * x), int(rule[key][1] * y)]
+        elif key in rule:
+            out[key] = [[int(u * x), int(v * y)] for u, v in rule[key]]
+    if 'box' in rule:
+        u, v, w, h = rule['box']
+        out['box'] = [int(u * x), int(v * y), max(1, int(w * x)), max(1, int(h * y))]
+    if 'boxes' in rule:
+        out['boxes'] = [scaled({'box': box}, x, y)['box'] for box in rule['boxes']]
+    if 'shapes' in rule:
+        out['shapes'] = [[[int(u * x), int(v * y)] for u, v in shape] for shape in rule['shapes']]
+    if 'not' in rule:
+        out['not'] = scaled(rule['not'], x, y)
+    if 'height' in rule:
+        out['height'] = rule['height'] * y
+    return out
+
+
+def _scale(rule, width, height):
+    size = rule.get('size')
+    return (width / size[0], height / size[1]) if size else (1, 1)
 
 
 def area_mask(rule, label, width, height):
@@ -523,6 +648,22 @@ class Spread:
         return tones[-1][1], tones[-1][2]
 
 
+class Paint:
+    """A plain color as the target of a Transfer. Shadows lose color with their light, like paint does, and the
+    spread around the color is that of the source: "contrast" 1 keeps every step in lightness, 0 keeps the ratio."""
+
+    def __init__(self, color, source, options):
+        light, self.a, self.b = to_lab(color)
+        middle = source.levels[len(QUANTILES) // 2]
+        gain = (max(1.0, light) / max(1.0, middle)) ** (1 - options.get('contrast', 0.5))
+        self.levels = [max(0.0, min(100.0, light + (level - middle) * gain)) for level in source.levels]
+        self.light = max(1.0, light)
+
+    def tone(self, light):
+        share = min(1.0, light / self.light)
+        return self.a * share, self.b * share
+
+
 class Transfer:
     """Moves a color from one spread to another. "detail" 1 keeps the contrast of the source part relative to its
     own middle, 0 takes the contrast of the swatch; "dirt" is how much of the color variation stays; "tone_only"
@@ -594,7 +735,7 @@ def stamp(pixels, width, height, item, mark, load):
     """Print a mark cut from a reference texture. Its strength follows the difference from the ground it was
     printed on, and it takes over the folds and wear of the new ground."""
     texture = load(mark['texture'])
-    tx, ty, tw, th = mark['box']
+    tx, ty, tw, th = scaled({'box': mark['box']}, *_scale(mark, texture.width, texture.height))['box']
     image = texture.pixels()
     cut = [[_split(image[(ty + r) * texture.width + tx + c]) for c in range(tw)] for r in range(th)]
     ground = None
@@ -667,8 +808,9 @@ def swatch_spreads(root, swatch):
     color, specular = Counter(), Counter()
     for place in swatch if isinstance(swatch, list) else [swatch]:
         _, maps = read_material(root, place['material'])
-        texture = Texture(texture_path(root, maps[COLOR]))
+        texture = open_texture(root, maps[COLOR])
         w, h = texture.width, texture.height
+        place = scaled(place, *_scale(place, w, h))
         mask = area_mask(place, array('H', bytes(2 * w * h)), w, h)
         pixels = texture.pixels()
         weight = {}
@@ -680,10 +822,16 @@ def swatch_spreads(root, swatch):
             weights.append(weight[v] if on else 0.0)
         color += _count(pixels, weights)
         if SPECULAR in maps:
-            shine = Texture(texture_path(root, maps[SPECULAR]))
+            shine = open_texture(root, maps[SPECULAR])
             if (shine.width, shine.height) == (w, h):
                 specular += _count(shine.pixels(), weights)
     return Spread(color), Spread(specular) if specular else None
+
+
+def all_parts(rules, rule):
+    kits = rule.get('kit', [])
+    kits = [kits] if isinstance(kits, str) else kits
+    return [part for kit in kits for part in rules['kits'][kit]] + rule.get('parts', [])
 
 
 def recolor_material(root, rules, variant, name, triangles, output, suffix):
@@ -696,19 +844,31 @@ def recolor_material(root, rules, variant, name, triangles, output, suffix):
 
     def load(key):
         if key not in cache:
-            cache[key] = Texture(texture_path(root, key))
+            cache[key] = open_texture(root, key)
         return cache[key]
 
     texture = load(maps[COLOR])
     width, height = texture.width, texture.height
     before = texture.pixels()
     ground = array('I', before)
-    for item in rule.get('clean', ()):
+    scale = _scale(rule, width, height)
+    rule['clean'] = [scaled(item, *scale) for item in rule.get('clean', ())]
+    for item in rule['clean']:
         cover(ground, width, height, item)
     label = pieces(triangles, width, height) if triangles else array('H', bytes(2 * width * height))
     smooth = blurred(ground, width, height, rule.get('smooth', 1))
     palette = rules['variants'][variant]['palette']
-    parts = [p for p in rule.get('parts', ()) if palette.get(p['part'])]
+    parts = [scaled(p, *scale) for p in all_parts(rules, rule) if palette.get(p['part'])]
+    gloss = None
+    if any('gloss' in p for p in parts):
+        _check(GLOSS in maps, name + ' has no gloss texture for a gloss range.')
+        shine = load(maps[GLOSS])
+        dull = blurred(shine.pixels(), shine.width, shine.height, rule.get('smooth', 1))
+        gloss = [
+            dull[y * shine.height // height * shine.width + x * shine.width // width] >> 2 & 63
+            for y in range(height)
+            for x in range(width)
+        ]
     areas = [area_mask(p, label, width, height) for p in parts]
     combined = [0] * (width * height)
     for bit, mask in enumerate(areas):
@@ -723,21 +883,26 @@ def recolor_material(root, rules, variant, name, triangles, output, suffix):
             found = labs[v] = to_lab(_split(v))
         return found
 
-    def weight_of(bits, v):
+    def weight_of(bits, v, shine):
         """Final share of every part: a later rule covers the earlier ones."""
-        found = weights.get((bits, v))
+        found = weights.get((bits, v, shine))
         if found is None:
             left, found = 1.0, []
             for bit in reversed(range(len(parts))):
                 if bits >> bit & 1 and left > 0:
                     w = left * key_weight(parts[bit].get('key'), lab_of(v))
+                    if w and 'gloss' in parts[bit]:
+                        w *= _band(shine / 63, parts[bit]['gloss'], parts[bit].get('gloss_soft', 0.06))
                     if w > 0.004:
                         found.append((bit, w))
                         left -= w
-            weights[bits, v] = found
+            weights[bits, v, shine] = found
         return found
 
-    shares = [weight_of(bits, v & 0xFFFFFF) if bits else () for bits, v in zip(combined, smooth)]
+    shares = [
+        weight_of(bits, v & 0xFFFFFF, g) if bits else ()
+        for bits, v, g in zip(combined, smooth, gloss or bytes(len(combined)))
+    ]
     spec = load(maps[SPECULAR]) if SPECULAR in maps else None
     same = spec is not None and (spec.width, spec.height) == (width, height)
     spec_before = spec.pixels() if spec else None
@@ -757,8 +922,12 @@ def recolor_material(root, rules, variant, name, triangles, output, suffix):
             continue
         choice = palette[group[0]]
         choice = {'swatch': choice} if isinstance(choice, str) else choice
-        color, shine = swatch_spreads(root, rules['swatches'][choice['swatch']])
-        transfer = Transfer(Spread(counts), color, choice)
+        own_spread = Spread(counts)
+        if 'color' in choice:
+            color, shine = Paint(choice['color'], own_spread, choice), None
+        else:
+            color, shine = swatch_spreads(root, rules['swatches'][choice['swatch']])
+        transfer = Transfer(own_spread, color, choice)
         gloss = None
         if same and shine:
             gloss = Transfer(Spread(_count(spec_ground, own)), shine, {'dirt': 0.0, 'tone_only': True})
@@ -790,7 +959,7 @@ def recolor_material(root, rules, variant, name, triangles, output, suffix):
     after = apply(ground, 0)
     marks = rule.get('marks', []) + rules['variants'][variant].get('marks', {}).get(name, [])
     for item in marks:
-        stamp(after, width, height, item, rules['marks'][item['mark']], load)
+        stamp(after, width, height, scaled(item, *scale), rules['marks'][item['mark']], load)
     target, files, replaced = name + suffix, [], {}
     jobs = [(COLOR, texture, before, after)]
     if same:
@@ -808,9 +977,21 @@ def recolor_material(root, rules, variant, name, triangles, output, suffix):
         if old == new:
             continue
         path = target + tail[key]
-        count = write_texture(source, old, new, texture_path(output, path))
+        if isinstance(source, Picture):
+            count = write_picture(source, old, new, Path(output) / 'texture' / (path + '.png'))
+        else:
+            count = write_texture(source, old, new, texture_path(output, path))
         files.append({'texture': path, 'from': maps[key], 'changed': round(count / len(old), 4)})
         replaced[maps[key]] = path
+
+    if exported_material(root, base):
+        row = json.loads(text)
+        row['name'] = target
+        row['$textures'] = {slot: replaced.get(value, value) for slot, value in row['$textures'].items()}
+        path = Path(output) / 'material' / (target + '.json')
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(json.dumps(row, indent=2) + '\n', encoding='utf-8', newline='\n')
+        return {'source': name, 'result': target, 'files': files}
 
     def swap(match):
         found = replaced.get(match[0].replace('\\', '/').lower())

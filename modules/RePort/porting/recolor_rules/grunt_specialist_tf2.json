@@ -1,0 +1,212 @@
+{
+ "schema": "texture-recolor-v1",
+ "models": [
+  "models/humans/grunts/grunt_specialist.mdl"
+ ],
+ "swatches": {},
+ "kits": {
+  "body": [
+   {
+    "part": "cloth",
+    "key": {
+     "hue": [
+      95,
+      150
+     ],
+     "chroma": [
+      5,
+      60
+     ],
+     "chroma_soft": 3
+    },
+    "all": true
+   },
+   {
+    "part": "canvas",
+    "key": {
+     "hue": [
+      40,
+      94
+     ],
+     "chroma": [
+      5,
+      24
+     ],
+     "chroma_soft": 2,
+     "light": [
+      16,
+      50
+     ]
+    },
+    "all": true
+   },
+   {
+    "part": "plate",
+    "key": {
+     "light": [
+      50,
+      110
+     ],
+     "chroma": [
+      -5,
+      22
+     ]
+    },
+    "all": true
+   },
+   {
+    "part": "accent",
+    "key": {
+     "hue": [
+      15,
+      75
+     ],
+     "chroma": [
+      30,
+      130
+     ],
+     "light": [
+      10,
+      100
+     ]
+    },
+    "all": true
+   }
+  ]
+ },
+ "variants": {
+  "blackout": {
+   "palette": {
+    "plate": {
+     "color": [
+      70,
+      72,
+      76
+     ]
+    },
+    "cloth": {
+     "color": [
+      40,
+      42,
+      45
+     ]
+    },
+    "canvas": {
+     "color": [
+      52,
+      53,
+      57
+     ]
+    },
+    "accent": {
+     "color": [
+      160,
+      36,
+      30
+     ]
+    }
+   }
+  },
+  "desert": {
+   "palette": {
+    "plate": {
+     "color": [
+      178,
+      156,
+      122
+     ]
+    },
+    "cloth": {
+     "color": [
+      98,
+      80,
+      56
+     ]
+    },
+    "canvas": {
+     "color": [
+      128,
+      108,
+      80
+     ]
+    },
+    "accent": {
+     "color": [
+      140,
+      58,
+      36
+     ]
+    }
+   }
+  },
+  "navy": {
+   "palette": {
+    "plate": null,
+    "cloth": {
+     "color": [
+      44,
+      54,
+      70
+     ]
+    },
+    "canvas": {
+     "color": [
+      64,
+      74,
+      90
+     ]
+    },
+    "accent": {
+     "color": [
+      206,
+      150,
+      40
+     ]
+    }
+   }
+  },
+  "imc": {
+   "palette": {
+    "plate": null,
+    "cloth": {
+     "color": [
+      78,
+      79,
+      82
+     ]
+    },
+    "canvas": {
+     "color": [
+      104,
+      103,
+      100
+     ]
+    },
+    "accent": {
+     "color": [
+      176,
+      74,
+      36
+     ]
+    }
+   }
+  }
+ },
+ "materials": {
+  "models/humans/titanpilot_gsuits/pilot_light_ged/p_l_ged_male_b_v1_skn01": {
+   "kit": "body"
+  },
+  "models/humans/titanpilot_gsuits/pilot_light_ged/p_l_ged_male_g_v1_skn01": {
+   "kit": "body"
+  },
+  "models/humans/titanpilot_gsuits/pilot_light_ged/p_l_ged_male_j_v1_skn01": {
+   "kit": "body"
+  },
+  "models/humans/titanpilot_gsuits/pilot_light_ged/p_l_ged_male_vh_v1_skn01": {
+   "kit": "body"
+  },
+  "models/humans/titanpilot_gsuits/pilot_light_ged/p_l_ged_male_he_v1_skn01": {
+   "kit": "body"
+  }
+ }
+}

@@ -1,0 +1,172 @@
+{
+ "schema": "texture-recolor-v1",
+ "models": [
+  "models/robots/drone_air_attack/drone_air_attack_plasma.mdl",
+  "models/robots/drone_air_attack/drone_air_attack_rockets.mdl"
+ ],
+ "swatches": {},
+ "kits": {
+  "body": [
+   {
+    "part": "paint",
+    "key": {
+     "light": [
+      52,
+      110
+     ],
+     "chroma": [
+      -5,
+      14
+     ]
+    },
+    "all": true
+   },
+   {
+    "part": "trim",
+    "key": {
+     "hue": [
+      235,
+      290
+     ],
+     "chroma": [
+      16,
+      120
+     ],
+     "light": [
+      20,
+      100
+     ]
+    },
+    "all": true
+   },
+   {
+    "part": "trim2",
+    "key": {
+     "hue": [
+      96,
+      140
+     ],
+     "chroma": [
+      14,
+      80
+     ],
+     "light": [
+      20,
+      100
+     ]
+    },
+    "all": true
+   }
+  ]
+ },
+ "variants": {
+  "militia": {
+   "palette": {
+    "paint": {
+     "color": [
+      78,
+      82,
+      56
+     ]
+    },
+    "trim": {
+     "color": [
+      190,
+      92,
+      36
+     ]
+    },
+    "trim2": {
+     "color": [
+      196,
+      150,
+      50
+     ]
+    }
+   }
+  },
+  "blackout": {
+   "palette": {
+    "paint": {
+     "color": [
+      48,
+      49,
+      53
+     ]
+    },
+    "trim": {
+     "color": [
+      160,
+      36,
+      30
+     ]
+    },
+    "trim2": {
+     "color": [
+      196,
+      110,
+      34
+     ]
+    }
+   }
+  },
+  "desert": {
+   "palette": {
+    "paint": {
+     "color": [
+      162,
+      136,
+      96
+     ]
+    },
+    "trim": {
+     "color": [
+      116,
+      52,
+      36
+     ]
+    },
+    "trim2": {
+     "color": [
+      84,
+      68,
+      48
+     ]
+    }
+   }
+  },
+  "hazard": {
+   "palette": {
+    "paint": {
+     "color": [
+      184,
+      134,
+      34
+     ]
+    },
+    "trim": {
+     "color": [
+      44,
+      45,
+      48
+     ]
+    },
+    "trim2": {
+     "color": [
+      44,
+      45,
+      48
+     ]
+    }
+   }
+  }
+ },
+ "materials": {
+  "models/robotics_r2/drone_air_attack/rbt_drone_air_skn_02": {
+   "kit": "body"
+  },
+  "models/robotics_r2/drone_air_attack/rbt_drone_air_skn_03": {
+   "kit": "body"
+  }
+ }
+}

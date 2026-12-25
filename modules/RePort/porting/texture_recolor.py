@@ -15,8 +15,8 @@ A palette entry names a swatch, or gives a plain paint "color". A part may also 
 give fabric, paint and bare metal their own gloss, so it tells them apart where the color does not. "size" is the
 texture size the coordinates of a material were written for; other mips and sizes are scaled to it.
 
-The source is a folder with materials and textures (VMT and VTF), or a folder exported from RPAKs (material and
-texture, with the textures as PNG); the result has the same form.
+The source is a folder with materials and textures (VMT and VTF), a folder exported from RPAKs (material and
+texture, with the textures as PNG), or the converted assets of a port (the same with DDS); the result has the same form.
 
 The lightness of a part is mapped spread to spread, so folds, wear and dirt stay where the artist put them.
 Blocks without a changed texel keep their original bytes; size, format, mips, gloss and normals stay as they are.
@@ -34,6 +34,7 @@ import re
 import struct
 import zlib
 
+import bc7_blocks
 from port_vtf_atlas import decode_frame
 from porting_core import inspect_vtf
 
@@ -42,8 +43,15 @@ QUANTILES = (0.02, 0.1, 0.25, 0.5, 0.75, 0.9, 0.98)
 COLOR, SPECULAR = '$basetexture', '$reflectiontint'
 MAPS = (COLOR, SPECULAR, '$bumpmap')
 GLOSS = '$gloss'
+VERTEX_TYPES, MATERIAL_KINDS = ('', '_skn', '_fix'), ('_sknp', '_skn', '_rgdp', '_rgd')
 SLOTS = {COLOR: '0', '$bumpmap': '1', GLOSS: '2', SPECULAR: '3'}  # texture slots of a skinned RPAK material
-BC1, BC3 = {13, 20}, {15}
+BC1, BC3, BC4, BC7 = {13, 20}, {15}, {'BC4'}, {'BC7'}
+DDS_FORMATS = {  # DXGI format or FourCC
+    **dict.fromkeys((70, 71, 72, b'DXT1'), 13),
+    **dict.fromkeys((76, 77, 78, b'DXT5'), 15),
+    **dict.fromkeys((79, 80, b'BC4U', b'ATI1'), 'BC4'),
+    **dict.fromkeys((97, 98, 99), 'BC7'),
+}
 
 
 def _check(ok, message):
@@ -108,10 +116,53 @@ class Texture:
         return self.data[at : at + size]
 
     def pixels(self, mip=0):
-        raw = decode_frame(self.blocks(mip), max(1, self.width >> mip), max(1, self.height >> mip), self.format)
+        blocks, width, height = self.blocks(mip), max(1, self.width >> mip), max(1, self.height >> mip)
+        if self.format in BC7:
+            return _bc7_pixels(blocks, width, height)
+        if self.format in BC4:  # the same as the alpha half of BC3
+            both = b''.join(blocks[at : at + 8] + bytes(8) for at in range(0, len(blocks), 8))
+            raw = decode_frame(both, width, height, 15)
+            return array('I', (v * 0x10101 | 0xFF000000 for v in bytes(raw)[3::4]))
+        raw = decode_frame(blocks, width, height, self.format)
         packed = array('I')
         packed.frombytes(bytes(raw))
         return packed
+
+
+class Dds(Texture):
+    """One texture of a converted port."""
+
+    def __init__(self, path):
+        self.path = Path(path)
+        self.data = self.path.read_bytes()
+        _check(self.data[:4] == b'DDS ', f'{self.path.name}: not a DDS file.')
+        self.height, self.width = struct.unpack_from('<II', self.data, 12)
+        kind, at = self.data[84:88], 128
+        if kind == b'DX10':
+            kind, at = struct.unpack_from('<I', self.data, 128)[0], 148
+        _check(kind in DDS_FORMATS, f'{self.path.name}: DDS format {kind} is not supported.')
+        self.format, self.mips = DDS_FORMATS[kind], []
+        stride = 8 if self.format in BC1 | BC4 else 16
+        for mip in range(max(1, struct.unpack_from('<I', self.data, 28)[0])):
+            size = (max(1, self.width >> mip) + 3) // 4 * ((max(1, self.height >> mip) + 3) // 4) * stride
+            self.mips.append((at, size))
+            at += size
+        _check(at == len(self.data), f'{self.path.name}: only 1 picture with its mips is supported.')
+
+
+def _bc7_pixels(blocks, width, height):
+    out, across, known = array('I', bytes(4 * width * height)), (width + 3) // 4, {}
+    for index in range(len(blocks) // 16):
+        block = blocks[16 * index : 16 * index + 16]
+        texels = known.get(block)
+        if texels is None:
+            texels = known[block] = array('I', bc7_blocks.decode_block(block))
+        x, y = index % across * 4, index // across * 4
+        wide = min(4, width - x)
+        for row in range(min(4, height - y)):
+            at = (y + row) * width + x
+            out[at : at + wide] = texels[4 * row : 4 * row + wide]
+    return out
 
 
 class Picture:
@@ -311,8 +362,8 @@ def write_texture(source, before, after, destination):
     """Same header, size, format and mips as the source; only blocks with changed texels are encoded again."""
     data = bytearray(source.data)
     alpha_blocks = source.format in BC3
-    _check(alpha_blocks or source.format in BC1, f'{source.path.name}: no encoder for VTF format {source.format}.')
-    stride = 16 if alpha_blocks else 8
+    _check(source.format in BC1 | BC3 | BC7, f'{source.path.name}: no encoder for format {source.format}.')
+    stride = 8 if source.format in BC1 else 16
     width, height = source.width, source.height
     changed = bytearray((a & 0xFFFFFF != b & 0xFFFFFF) | (a >> 24 != b >> 24) << 1 for a, b in zip(before, after))
     pixels, count = after, sum(map(bool, changed))
@@ -329,12 +380,15 @@ def write_texture(source, before, after, destination):
                     continue
                 values = [pixels[s] for s in spots]
                 here = at + (by * across + bx) * stride
+                if source.format in BC7:
+                    data[here : here + 16] = bc7_blocks.encode_block(values)
+                    continue
                 if alpha_blocks:
                     if any(changed[s] & 2 for s in spots):
                         data[here : here + 8] = encode_alpha([v >> 24 for v in values])
                     here += 8
                 data[here : here + 8] = encode_color([_split(v) for v in values])
-        if width <= data[61] and small is None:
+        if small is None and not isinstance(source, Dds) and width <= data[61]:
             small = pixels, width, height
         if mip + 1 < len(source.mips):
             old, w = changed, width
@@ -343,9 +397,10 @@ def write_texture(source, before, after, destination):
             for index, value in enumerate(old):
                 if value:
                     changed[min(index // w // 2, height - 1) * width + min(index % w // 2, width - 1)] |= value
-    _write_thumbnail(data, small)
-    linear = [sum(_LINEAR[v >> s & 255] for v in pixels) / len(pixels) for s in (0, 8, 16)]
-    struct.pack_into('<3f', data, 32, *linear)
+    if not isinstance(source, Dds):
+        _write_thumbnail(data, small)
+        linear = [sum(_LINEAR[v >> s & 255] for v in pixels) / len(pixels) for s in (0, 8, 16)]
+        struct.pack_into('<3f', data, 32, *linear)
     destination.parent.mkdir(parents=True, exist_ok=True)
     destination.write_bytes(data)
     return count
@@ -375,9 +430,11 @@ def _write_thumbnail(data, level):
 
 
 def exported_material(root, name):
-    """The file of a material in an RPAK export; the export adds the vertex type of the shader to the name."""
+    """The file of a material in an RPAK export or a port: the vertex type of the shader is added to the name, and a
+    port adds the type of the material asset behind it."""
     base = Path(root) / 'material' / name
-    return next((p for p in (base.with_name(base.name + end + '.json') for end in ('', '_skn', '_fix')) if p.is_file()), None)
+    names = (base.name + end + kind + '.json' for kind in ('', *MATERIAL_KINDS) for end in VERTEX_TYPES)
+    return next((p for p in map(base.with_name, names) if p.is_file()), None)
 
 
 def read_material(root, name):
@@ -406,6 +463,9 @@ def texture_path(root, name):
 def open_texture(root, name):
     folder = Path(root) / 'texture'
     if folder.is_dir():
+        converted = (Path(root) / name).with_suffix('.dds')
+        if converted.is_file():
+            return Dds(converted)
         found = sorted(folder.glob(name + '*.png'))
         _check(found, f'{name} is not in the export as PNG.')
         return Picture(found[0])
@@ -931,6 +991,10 @@ def recolor_material(root, rules, variant, name, triangles, output, suffix):
         gloss = None
         if same and shine:
             gloss = Transfer(Spread(_count(spec_ground, own)), shine, {'dirt': 0.0, 'tone_only': True})
+        elif same and 'shine' in choice:
+            # Bare metal colors the reflection, not the albedo: a paint over it needs a reflection of its own.
+            own_shine = Spread(_count(spec_ground, own))
+            gloss = Transfer(own_shine, Paint(choice['shine'], own_shine, choice), {'dirt': 0.0})
         for i in members:
             transfers[i] = transfer, gloss
 
@@ -980,27 +1044,82 @@ def recolor_material(root, rules, variant, name, triangles, output, suffix):
         if isinstance(source, Picture):
             count = write_picture(source, old, new, Path(output) / 'texture' / (path + '.png'))
         else:
-            count = write_texture(source, old, new, texture_path(output, path))
-        files.append({'texture': path, 'from': maps[key], 'changed': round(count / len(old), 4)})
-        replaced[maps[key]] = path
+            file = Path(output) / 'texture' / (path + '.dds') if isinstance(source, Dds) else texture_path(output, path)
+            count = write_texture(source, old, new, file)
+        files.append({'texture': path, 'from': maps[key], 'slot': SLOTS[key], 'changed': round(count / len(old), 4)})
+        replaced[key] = path
 
     if exported_material(root, base):
         row = json.loads(text)
         row['name'] = target
-        row['$textures'] = {slot: replaced.get(value, value) for slot, value in row['$textures'].items()}
+        row['$textures'] = {**row['$textures'], **{SLOTS[key]: path for key, path in replaced.items()}}
         path = Path(output) / 'material' / (target + '.json')
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(json.dumps(row, indent=2) + '\n', encoding='utf-8', newline='\n')
         return {'source': name, 'result': target, 'files': files}
 
+    named = {maps[key]: path for key, path in replaced.items()}
+
     def swap(match):
-        found = replaced.get(match[0].replace('\\', '/').lower())
+        found = named.get(match[0].replace('\\', '/').lower())
         return found.replace('/', '\\') if found else match[0]
 
     vmt = Path(output) / 'materials' / (target + '.vmt')
     vmt.parent.mkdir(parents=True, exist_ok=True)
     vmt.write_text(re.sub(r'[^"\s]+', swap, text), encoding='utf-8', newline='\n')
     return {'source': name, 'result': target, 'files': files}
+
+
+def leftover(root, rules, name, triangles, chroma=10.0):
+    """The colors of a material that no part of its rules takes, as rows of [share, hue, chroma, lightness, x, y].
+    A material without rules has only such colors.
+
+    Such a color stays as it was in every look, which shows as patches of the old paint. share is of the texels the
+    model uses, the others are the averages per 20 degrees of hue; x, y is a texel to look at.
+    """
+    rule = rules['materials'].get(name, {})
+    if rule.get('use'):
+        return []
+    texture = open_texture(root, read_material(root, rule.get('base', name))[1][COLOR])
+    width, height = texture.width, texture.height
+    label = pieces(triangles, width, height) if triangles else array('H', [1]) * (width * height)
+    smooth = blurred(texture.pixels(), width, height, rule.get('smooth', 1))
+    parts = [scaled(p, *_scale(rule, width, height)) for p in all_parts(rules, rule)]
+    areas = [area_mask(p, label, width, height) for p in parts]
+    left, bins, used = {}, {}, 0
+    for i, (on, v) in enumerate(zip(label, smooth)):
+        if not on:
+            continue
+        used += 1
+        key = v & 0xFFFFFF, sum(1 << bit for bit, area in enumerate(areas) if area[i])
+        row = left.get(key)
+        if row is None:
+            lab, share = to_lab(_split(v)), 1.0
+            for bit, part in enumerate(parts):
+                if key[1] >> bit & 1:
+                    share *= 1 - key_weight(part.get('key'), lab)
+            strength = math.hypot(lab[1], lab[2])
+            hue = math.degrees(math.atan2(lab[2], lab[1])) % 360
+            row = left[key] = (share if strength >= chroma else 0.0, hue, strength, lab[0])
+        if row[0]:
+            total = bins.setdefault(int(row[1] // 20), [0.0, 0.0, 0.0, 0.0, i, 0.0])
+            total[0] += row[0]
+            for k in (1, 2, 3):
+                total[k] += row[0] * row[k]
+            if row[0] * row[2] > total[5]:
+                total[4:] = i, row[0] * row[2]
+    rows = [[t[0] / used, *(t[k] / t[0] for k in (1, 2, 3)), t[4] % width, t[4] // width] for t in bins.values()]
+    return sorted(([round(v, 4) for v in row] for row in rows), reverse=True)
+
+
+def leftovers(root, rules, workers=None):
+    """Material -> the colors its rules do not take, for every material of the models that has a color texture."""
+    triangles = uv_triangles(root, rules['models'])
+    names = [n for n in triangles if exported_material(root, n) or (Path(root) / 'materials' / (n + '.vmt')).is_file()]
+    names = [n for n in names if n in rules['materials'] or COLOR in read_material(root, n)[1]]
+    with ProcessPoolExecutor(workers) as pool:
+        jobs = {n: pool.submit(leftover, root, rules, n, triangles[n]) for n in names}
+        return {name: job.result() for name, job in jobs.items()}
 
 
 def recolor(root, rules, variant, output, only=(), workers=None):
@@ -1036,10 +1155,17 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument('rules', help='Rules file (texture-recolor-v1)')
     parser.add_argument('--source', required=True, help='Folder that holds the models and materials folders; only read')
-    parser.add_argument('--variant', required=True, help='Look to make, one of the variants in the rules')
-    parser.add_argument('-o', '--output', required=True)
+    parser.add_argument('--variant', help='Look to make, one of the variants in the rules')
+    parser.add_argument('-o', '--output')
+    parser.add_argument('--leftovers', action='store_true', help='Only list the colors that no part of the rules takes')
     parser.add_argument('--only', action='append', default=[], help='Only materials with this text in their name')
     args = parser.parse_args()
+    if args.leftovers:
+        rules = json.loads(Path(args.rules).read_text(encoding='utf-8'))
+        print(json.dumps(leftovers(args.source, rules), indent=1))
+        return
+    if not args.variant or not args.output:
+        parser.error('--variant and --output are needed to make a look')
     result = recolor(args.source, args.rules, args.variant, args.output, args.only)
     print(json.dumps({'skin': result['skin'], 'textures': len(result['textures'])}))
 

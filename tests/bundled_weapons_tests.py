@@ -17,13 +17,14 @@ sys.path[:0] = [str(ROOT / 'modules/RePort/porting'), str(ROOT / 'foundation/scr
 import rut_paths  # noqa: E402
 
 rut_paths.bootstrap()
+import ai_settings  # noqa: E402
 from pilots import config_edits, script_edits  # noqa: E402
 import weapon_config  # noqa: E402
 from weapon_config import parse_weapon_config  # noqa: E402
 from resource_model import panels  # noqa: E402
 import rui_fonts  # noqa: E402
 from rui_engine_slots import provided_fonts  # noqa: E402
-from weapons import assets, attachments, build, configs, damage_numbers, keep, lacking, screens  # noqa: E402
+from weapons import assets, attachments, build, configs, damage_numbers, keep, lacking, material_twins, screens, status_effects  # noqa: E402
 
 PLUGIN = ROOT / 'plugins/npc_intellect'
 BUNDLED = ROOT / 'modules/ReDeploy/bundled'
@@ -203,6 +204,53 @@ class NamesOfAssets(unittest.TestCase):
         self.assertEqual(names().impact_table(text), text.replace('P_Muzzle', 'ns/P_Muzzle'))
 
 
+class OtherClasses(unittest.TestCase):
+    def test_a_weapon_that_is_not_of_a_pilot_gets_the_type_its_settings_tell(self):
+        flag = lambda **row: configs.class_settings({k: [k, v] for k, v in row.items()}, 'titan')['weapon_type_flags']  # noqa: E731
+        self.assertEqual(flag(fire_mode='semi-auto'), 'WPT_PRIMARY')
+        self.assertEqual(flag(), 'WPT_PRIMARY')
+        self.assertEqual(flag(fire_mode='offhand_instant'), 'WPT_TACTICAL')
+        self.assertEqual(flag(fire_mode='offhand', core_duration='5'), 'WPT_ULTIMATE')
+        self.assertEqual(flag(fire_mode='offhand_melee'), 'WPT_MELEE')
+
+    def test_a_model_that_the_source_game_lacks_becomes_the_empty_model(self):
+        names, said = assets.Names({'name': 'n', 'namespace': 'ours'}), []
+        self.assertEqual(names.model('models//w\\there.mdl'), 'models/w/there.mdl')
+        names.model('models/w/Gone.mdl')
+        source = types.SimpleNamespace(data={'label': 'The game'}, named_models=lambda wanted: [[1] if 'there' in n else [] for n in wanted])
+        build.Mod.without_model(types.SimpleNamespace(names=names, games=types.SimpleNamespace(source=source, report=said.append)))
+        self.assertEqual(names.models, {'models/w/there.mdl': 'models/w/there.mdl'})
+        self.assertEqual(names.model('models/w/gone.mdl'), assets.EMPTY_MODEL)
+        self.assertEqual(len(said), 1)
+
+    def test_an_interface_material_is_no_widget(self):
+        self.assertTrue(assets.is_widget('ui/ammo.rpak'))
+        self.assertFalse(assets.is_widget('ui/ammo'))
+        self.assertFalse(assets.is_widget('menu/common/icon'))
+
+    def test_a_script_names_our_assets(self):
+        found = assets.Names({'name': 'n', 'namespace': 'ours'}, effects=['P_Muzzle'])
+        found.made_models = {'models/a/b.mdl': 'mdl/ours/b.rmdl'}
+        text = 'PrecacheParticleSystem( $"P_muzzle" ); PrecacheModel( $"models/a/b.mdl" ); F( $"", $"other", "P_Muzzle" )'
+        self.assertEqual(found.script(text), 'PrecacheParticleSystem( $"ours/P_Muzzle" ); PrecacheModel( $"mdl/ours/b.rmdl" ); F( $"", $"other", "P_Muzzle" )')
+        self.assertEqual((list(found.effects), list(found.models)), (['p_muzzle'], ['models/a/b.mdl']))
+
+
+class StatusEffects(unittest.TestCase):
+    def test_a_full_list_gives_a_new_name_the_row_of_an_unused_one(self):
+        names = [f'effect_{i}' for i in range(status_effects.LIMIT - 1)] + ['effect_3']
+        text = '// list\n' + ''.join(f'\t{n}\n' for n in names) + '// end\n'
+        rows = lambda text: [m[2] for m in status_effects.ROW.finditer(text)]  # noqa: E731
+        used = lambda name: name != 'effect_9'  # noqa: E731
+        new = rows(status_effects.with_names(text, ['effect_1', 'our_b', 'our_a'], used))
+        self.assertEqual(new, [{'effect_9': 'our_b'}.get(n, n) for n in names[:-1]] + ['our_a'])
+        with self.assertRaisesRegex(ValueError, 'our_c'):
+            status_effects.with_names(text, ['our_a', 'our_b', 'our_c'], used)
+
+    def test_a_list_with_room_grows_at_its_end(self):
+        self.assertEqual(status_effects.with_names('\ta\n// end\n', ['b'], lambda name: False), '\ta\n\tb\n// end\n')
+
+
 class Bundles(unittest.TestCase):
     def specs(self):
         for mod in MODS:
@@ -318,11 +366,11 @@ class PilotGuns(unittest.TestCase):
         with tempfile.TemporaryDirectory() as folder:
             games, tables = self.games(folder)
             with tables:
-                self.assertEqual(games.left_out([types.SimpleNamespace(guns={'mp_weapon_rifle': ''}), types.SimpleNamespace(guns={})]),
+                self.assertEqual(games.left_out([types.SimpleNamespace(kind='pilot', guns={'mp_weapon_rifle': ''}), types.SimpleNamespace(kind='pilot', guns={})]),
                                  ['mp_weapon_pistol', 'mp_weapon_smart'])
                 said = []
                 games.report = said.append
-                stop = types.SimpleNamespace(guns={'mp_weapon_rifle': ''}, name_effects=unittest.mock.Mock(side_effect=InterruptedError), make=lambda job: None)
+                stop = types.SimpleNamespace(kind='pilot', guns={'mp_weapon_rifle': ''}, name_effects=unittest.mock.Mock(side_effect=InterruptedError), make=lambda job: None)
                 with self.assertRaises(InterruptedError):
                     build.make_all(games, [stop], Path(folder), 'x')
         self.assertIn('2 of 3 pilot weapons of Source are not in this job: mp_weapon_pistol, mp_weapon_smart', said[0])
@@ -437,6 +485,17 @@ class Classes(unittest.TestCase):
         self.assertEqual({n: list(mods[n][1].values())[0][1] for n in ('s2s', 'still')}, {'s2s': '1', 'still': '0'})
         self.assertEqual(made['uses_ammo_pool'][1], '0')
 
+    def test_npcs_get_the_lock_type_under_the_name_the_engine_reads(self):
+        text = 'npc_titan\r\n{\r\n\tSmartAmmoLockType\t\tlarge [$mp] // big\r\n\t"smartammolocktype" "any"}\r\n'
+        made = ai_settings.engine_names(text)
+        self.assertIn('\tSmartAmmoLockType\t\tlarge [$mp] // big\r\n\teSmartAmmoLockType\t\tlarge [$mp] // big\r\n', made)
+        self.assertEqual(ai_settings.engine_names(made), made)
+        self.assertEqual(ai_settings.engine_names('a\n{\nHealth 5\n}\n'), 'a\n{\nHealth 5\n}\n')
+        known = {row['name'] for row in json.loads((rut_paths.ROOT / 'foundation/profiles/ai/schema.json').read_text(encoding='utf-8'))['settings']}
+        for old, new in ai_settings.RENAMED.items():
+            self.assertNotIn(old, known)
+            self.assertIn(new, known)
+
     def test_the_last_burst_of_a_clip_is_fired_to_the_end(self):
         def needed(burst, minimum):
             text = 'WeaponData\n{\n\t"projectilemodel" "a"\n\t"burst_fire_count" "%s"\n\t"ammo_min_to_fire" "%s"\n}\n' % (burst, minimum)
@@ -466,7 +525,7 @@ class Classes(unittest.TestCase):
         self.assertEqual([*made['mods'][1]['burn_mod_gun_resource_suppressed'][1]], ['is_burn_mod'])
 
     def test_each_gun_is_made_by_1_folder(self):
-        games = types.SimpleNamespace(pilot_guns={'a': 'x_a', 'b': 'x_b'}, work=Path(), effects=(), stock_images=(), label=str)
+        games = types.SimpleNamespace(class_guns=lambda kind: {'a': 'x_a', 'b': 'x_b'}, work=Path(), effects=(), stock_images=(), label=str)
         rest = build.Mod(games, {'name': 'n', 'namespace': 'n', 'classes': {}}, 'f', taken={'b'})
         own = build.Mod(games, {'name': 'm', 'namespace': 'm', 'classes': {'guns': ['b']}}, 'f', taken={'b'})
         self.assertEqual((rest.guns, own.guns), ({'a': 'x_a'}, {'b': 'x_b'}))
@@ -486,7 +545,7 @@ class Classes(unittest.TestCase):
         """The mod with the real operations of a folder, over a small source game."""
         shown = types.SimpleNamespace(names={n.casefold() for n in files}, text=lambda route: files[route])
         guns = {'mp_weapon_defender': 'mp_weapon_resource_tf2_defender'}
-        games = types.SimpleNamespace(pilot_guns=guns, work=Path(), effects=['P_Hit'], stock_images={'r2_ui/gun': 1}, label=str, files=shown)
+        games = types.SimpleNamespace(class_guns=lambda kind: guns, work=Path(), effects=['P_Hit'], stock_images={'r2_ui/gun': 1}, label=str, files=shown)
         spec = {'name': 'pack', 'namespace': 'ns', 'images': 'own', 'classes': self.rules(folder) | {'guns': [*guns]}}
         return build.Mod(games, spec, 'f')
 
@@ -856,6 +915,81 @@ void function Fire( entity weapon )
                 if table.get_type() == 'function':
                     hidden = {s.get_name() for s in table.get_symbols() if s.is_local() and not s.is_imported() and not s.is_parameter()} & modules
                     self.assertFalse(hidden, f'{path.name}: {table.get_name()}')
+
+
+class MaterialTwinTests(unittest.TestCase):
+    """A material that a script names is there under that name, also if the game only has the same one with another name."""
+
+    ROPE = '"SplineRope"\n{\n"$basetexture" "cable\\\\hook_col"\n"$tint" "[16 8 4]"\n%s}\n'
+
+    def files(self, folder, texts):
+        files = mock.Mock(names=list(texts))
+        paths = {}
+        for name, text in texts.items():
+            paths[name] = Path(folder, name.replace('/', '_'))
+            paths[name].write_text(text, encoding='utf-8')
+        files.unpack = lambda names: {n: paths[n] for n in names}
+        return files
+
+    def test_only_a_material_that_draws_the_same_is_taken(self):
+        rows = [{'name': f'material/cable/{n}_rgdu.rpak', 'guid': g} for n, g in (('hook', '1'), ('other', '2'), ('hook_colpass', '3'))]
+        with tempfile.TemporaryDirectory() as folder:
+            files = self.files(folder, {
+                'materials/cable/line.vmt': self.ROPE % '', 'materials/cable/hook.vmt': self.ROPE % '"$catmullRomSpline" "0"\n',
+                'materials/cable/other.vmt': self.ROPE % '"$scale" "2"\n', 'materials/cable/odd.vmt': self.ROPE % '"$scale" "3"\n'})
+            found = material_twins.find(['cable/line.vmt', 'cable/odd', 'cable/hook', 'cable/nowhere'], files, rows)
+        self.assertEqual({'cable/line': rows[0]}, found)
+
+    def test_the_check_knows_a_material_by_the_name_a_script_uses(self):
+        have = lacking.Have([], materials=['material/cable/line_rgdu.rpak', 'material/cable/dark_colpass_rgdu.rpak'])
+        self.assertTrue(have('asset', 'cable/line.vmt') and have('asset', 'cable/line'))
+        self.assertFalse(have('asset', 'cable/dark') or have('effect', 'cable/line'))
+
+
+class LackingRuleTests(unittest.TestCase):
+    """What the check of a finished mod blames on the port, and what it only tells."""
+
+    def source(self):
+        return lacking.Source(['materials/vgui/hud/there.vmt', 'scripts/impacts/hit.txt'], ['P_known'], {'my/mod'}, {'Fire'})
+
+    def test_an_impact_table_is_known_by_its_path(self):
+        self.assertEqual('my/mod_hit', lacking.table_name('Mod/scripts/impacts/my/mod_hit.txt'))
+        have = lacking.Have([], tables=[lacking.table_name('Mod/scripts/impacts/my/mod_hit.txt')])
+        self.assertTrue(have('impact table', 'my/mod_hit'))
+        self.assertFalse(have('impact table', 'mod_hit'))
+
+    def test_what_the_source_game_lacks_is_no_fault_of_the_port(self):
+        has = self.source()
+        for kind, there, absent in (('asset', 'vgui/hud/there', 'vgui/hud/absent'), ('script function', 'Fire', 'Nowhere'),
+                                    ('effect', 'my/mod/P_x', 'other/P_x'), ('impact table', 'my/mod_x', 'absent')):
+            self.assertTrue(has(kind, there), (kind, there))
+            self.assertFalse(has(kind, absent), (kind, absent))
+        self.assertTrue(has('widget', 'ui/lost.rpak') and has('asset', 'mdl/lost.rmdl'))
+
+    def test_a_name_that_the_replaced_file_has_too_is_not_ours(self):
+        texts = {'Mod/overrides/scripts/vscripts/a.nut': 'x = $"rui/old"\ny = $"rui/new"\n'}
+        errors, _ = lacking.find(texts, lambda kind, name: False, self.source(), lambda route: 'x = $"rui/old"\n')
+        self.assertEqual(['asset rui/new (Mod/overrides/scripts/vscripts/a.nut)'], errors)
+
+
+class SingleBoneModels(unittest.TestCase):
+    def result(self, flags, pose=(0, 0, 0, 0, 0, 0, 1, 0, 0, 0)):
+        """What the reader says about a model with 1 bone and no geometry: the check that stops it."""
+        import port_models
+
+        data = bytes(32) + struct.pack('<10f', *pose) + bytes(200)
+        fields = {'flags': flags, 'boneindex': 0, 'vvd_offset': 0, 'vvd_size': 0}
+        with mock.patch.object(port_models, '_hdr', lambda _, field, version=None: fields[field]):
+            with self.assertRaises(ValueError) as stopped:
+                port_models._static_single_bone_source(data, [('root', -1)], [], 0, 0)
+        return str(stopped.exception)
+
+    def test_loose_physics_models_are_read_like_static_props(self):
+        self.assertIn('lacks embedded VVD geometry', self.result(0x800011))
+        self.assertEqual(self.result(0x800001), self.result(0x800011))
+
+    def test_a_moved_root_is_still_refused(self):
+        self.assertIn('identity rest root', self.result(0x800001, (1, 0, 0, 0, 0, 0, 1, 0, 0, 0)))
 
 
 if __name__ == '__main__':

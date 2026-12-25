@@ -1,0 +1,27 @@
+{
+	"source": "scripts/vscripts/weapons/mp_titanweapon_predator_cannon.nut",
+	"sha256": "35ff4b4326802542da6a44e26fc764b53925c7c9a2dbfd93b7270d16b55aec5b",
+	"edits": [
+		[
+			882,
+			1,
+			"FireHitscanShotgunBlast"
+		],
+		[
+			982,
+			0,
+			"ResourceTF2Titan_FireWeaponBolt("
+		],
+		[
+			983,
+			3,
+			","
+		],
+		[
+			1472,
+			0,
+			"eActiveInventorySlot.mainHand"
+		]
+	],
+	"assets": true
+}

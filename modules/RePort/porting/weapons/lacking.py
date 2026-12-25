@@ -13,6 +13,8 @@ import universal_redeploy as redeploy
 import universal_tf2port as tf2port
 from rui_retail_converter import atlas_catalog, sprite_source
 
+from . import material_twins
+
 CLIENT = 'Win64'
 ALWAYS = ('common*.rpak', 'effects*.rpak', 'ui*.rpak')  # what the game loads for every map
 MODEL = re.compile(r'(?:mdl|models)/.+\.r?mdl', re.I)
@@ -50,15 +52,18 @@ def named(route, text):
 class Have:
     """What is there to find: assets by GUID, icons, impact tables and functions that a weapon can call."""
 
-    def __init__(self, guids, images=(), tables=(), functions=()):
+    def __init__(self, guids, images=(), tables=(), functions=(), materials=()):
         self.guids, self.images = set(guids), dict.fromkeys(images, True) if not isinstance(images, dict) else images
         self.tables, self.functions = {t.casefold() for t in tables}, set(functions)
+        self.materials = {name for route in materials if (name := material_twins.base(route))}  # a script names one without its family
 
     def __call__(self, kind, name):
         if kind == 'script function':
             return name in self.functions
         if kind == 'impact table':
             return name.casefold() in self.tables
+        if kind == 'asset' and material_twins.plain(name) in self.materials:
+            return True
         forms = {'effect': [f'effect/{name}.rpak'], 'model': [name], 'widget': [name, name + '.rpak'], 'icon': []}.get(
             kind, [name, name + '.rpak', f'effect/{name}.rpak', f'material/{name}.rpak'])
         return any(tf2port.name_guid(form) in self.guids for form in forms) or kind in ('icon', 'asset') and bool(sprite_source(self.images, name))
@@ -80,11 +85,12 @@ def files(folder):
     return {route: texts.decode(p.read_bytes())[0] for route, p in rows.items() if re.search(r'scripts/(?:weapons|impacts|vscripts)/', route)}
 
 
-def find(contents, have, source_has):
-    """([what is missing], [what the source game lacks too]). contents: {file: text}. source_has(kind, name): whether that game has it."""
+def find(contents, have, source_has, stock=lambda route: ''):
+    """([what is missing], [what the source game lacks too]). contents: {file: text}. source_has(kind, name): whether that game has it.
+    stock(route): the text of the game that this file replaces. What that one names already is not ours."""
     where = {}
     for route, text in contents.items():
-        for row in named(route, text):
+        for row in named(route, text) - named(route, stock(route)):
             where.setdefault(row, []).append(route)
     errors, notes = [], []
     for (kind, name), routes in sorted(where.items()):
@@ -104,20 +110,35 @@ def sound_faults(report):
 class Source:
     """Whether the source game has what a finished text names. If it does, or if the name was made for the target, the port lost it."""
 
-    def __init__(self, routes, effects, namespaces):
+    def __init__(self, routes, effects, namespaces, functions=None):
+        """functions: those of its scripts, or None if they are not known."""
         self.routes, self.effects = {r.casefold() for r in routes}, {e.casefold() for e in effects}
         self.namespaces = {n.casefold() for n in namespaces}
-        self.tables = {Path(r).stem for r in self.routes if r.startswith('scripts/impacts/')}
+        self.tables = {table_name(r) for r in self.routes if r.startswith('scripts/impacts/')}
+        self.functions = functions
 
     def __call__(self, kind, name):
         low = name.casefold()
         if kind == 'effect':  # one that the source game has is named with the name of the mod
-            return low.partition('/')[0] in self.namespaces or low in self.effects
+            return self.ours(low) or low in self.effects
         if kind == 'model':  # the source game writes .mdl
             return low.endswith('.rmdl') or low in self.routes
         if kind == 'impact table':
             return low in self.tables or any(low.startswith(n + '_') for n in self.namespaces)
+        if kind == 'script function':
+            return self.functions is None or name in self.functions
+        if low.startswith(('vgui/', 'ui/')) and not low.endswith('.rpak'):  # a material of the old interface
+            return self.ours(low) or f'materials/{material_twins.plain(name)}.vmt' in self.routes
         return True
+
+    def ours(self, name):
+        """Whether a name was made for a mod of this job."""
+        return any(name.startswith(n + '/') for n in self.namespaces)
+
+
+def table_name(route):
+    """The name that a setting has for an impact table: its path below the folder of the tables, without the ending."""
+    return route.casefold().partition('scripts/impacts/')[2].rpartition('.')[0]
 
 
 def check(games, mods, scripts, sounds):
@@ -127,12 +148,13 @@ def check(games, mods, scripts, sounds):
     rows = games.tools.listed(sorted(own | stock))
     icons = sorted({Path(row['package']) for row in rows if row['type'] == 'uimg'} - stock)
     contents = {f'{mod.folder.name}/{route}': text for mod in mods for route, text in files(mod.folder).items()}
-    tables = [*(p.stem for p in (games.game / 'platform/scripts/impacts').glob('*.txt')),
-              *(Path(route).stem for route in contents if 'scripts/impacts/' in route)]
+    tables = {table_name(p.as_posix()) for p in (games.game / 'platform/scripts/impacts').rglob('*.txt')}
+    tables |= {table_name(route) for route in contents if 'scripts/impacts/' in route}
     have = Have((tf2port.guid_key(row['guid']) for row in rows if row.get('guid')),
-                {**games.stock_images, **(atlas_catalog(icons, games.work / 'images/made') if icons else {})}, tables, scripts.public)
-    source_has = Source(games.files.names, games.effects, {mod.names.namespace for mod in mods})
-    errors, notes = find(contents, have, source_has)
+                {**games.stock_images, **(atlas_catalog(icons, games.work / 'images/made') if icons else {})}, tables, scripts.public,
+                (row['name'] for row in rows if row['type'] == 'matl'))
+    source_has = Source(games.files.names, games.effects, {mod.names.namespace for mod in mods}, games.source_functions)
+    errors, notes = find(contents, have, source_has, games.replaced_text)
     for note in notes:
         games.report(f'{games.source.data["label"]} names it and does not have it: {note}')
     if errors := errors + sound_faults(sounds):

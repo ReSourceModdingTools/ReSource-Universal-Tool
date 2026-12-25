@@ -1,0 +1,37 @@
+{
+	"source": "scripts/vscripts/weapons/mp_titanweapon_stun_laser.nut",
+	"sha256": "61562617b91e7a274d3abd8c8da6f09258e0a87fa0a5bb5389eb91b29de69b40",
+	"edits": [
+		[
+			28,
+			1,
+			"ResourceTF2Titan_FX_EMP_BODY_HUMAN"
+		],
+		[
+			33,
+			1,
+			"ResourceTF2Titan_FX_EMP_BODY_TITAN"
+		],
+		[
+			43,
+			1,
+			"ResourceTF2Titan_SHIELD_BODY_FX"
+		],
+		[
+			80,
+			1,
+			"ResourceTF2Titan_SHIELD_BODY_FX"
+		],
+		[
+			243,
+			1,
+			"FireHitscanShotgunBlast"
+		],
+		[
+			618,
+			1,
+			"ResourceTF2Titan_SHIELD_BODY_FX"
+		]
+	],
+	"assets": true
+}

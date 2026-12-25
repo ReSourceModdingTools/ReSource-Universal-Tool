@@ -110,8 +110,6 @@ def compile_header(system, profile):
     for key, (kind, fmt, offset, default) in ROOT_FIELDS.items():
         try:
             v = value(attrs[key], kind, key) if key in attrs else default
-            if key in ('minimum sim tick rate', 'maximum sim tick rate') and not 0 <= v <= 60:
-                raise ValueError(key + ': simulation interval outside supported bounds')
             struct.pack_into('<' + fmt, header, offset, *(v if kind == 10 else (v,)))
         except (ValueError, TypeError, OverflowError, struct.error) as error:
             issues.append(str(error))

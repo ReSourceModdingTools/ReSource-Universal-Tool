@@ -7,6 +7,8 @@ npc_turret_sentry_turretsmoke
     HullType                        "HULL_CUSTOM"
     BodyType                        other
     ArmorType                       heavy
+    SmartAmmoLockType               any
+    eSmartAmmoLockType              any
     mechanical                      1
     collideWithPlayer               0
     Health                          300

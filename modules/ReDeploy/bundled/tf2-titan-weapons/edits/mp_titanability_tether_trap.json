@@ -1,0 +1,12 @@
+{
+	"source": "scripts/vscripts/weapons/mp_titanability_tether_trap.nut",
+	"sha256": "1e063bb9b7fd6cf7ffe15e9caf90d68cfdf7969531849ff0e0b7f3483ef176e7",
+	"edits": [
+		[
+			245,
+			1,
+			"ResourceTF2Titan_FireTether"
+		]
+	],
+	"assets": true
+}

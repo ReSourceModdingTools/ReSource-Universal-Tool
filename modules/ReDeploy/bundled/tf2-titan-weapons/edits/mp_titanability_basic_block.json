@@ -1,0 +1,42 @@
+{
+	"source": "scripts/vscripts/weapons/mp_titanability_basic_block.nut",
+	"sha256": "2bd70c492e0a7292b52642cc331319862d6a4cc49c07dbc0d65a664a11fb6c5b",
+	"edits": [
+		[
+			778,
+			0,
+			"eActiveInventorySlot.mainHand"
+		],
+		[
+			895,
+			2,
+			""
+		],
+		[
+			947,
+			0,
+			"eActiveInventorySlot.mainHand"
+		],
+		[
+			1017,
+			0,
+			"AMMOSOURCE_STOCKPILE"
+		],
+		[
+			1255,
+			0,
+			"AMMOSOURCE_STOCKPILE,"
+		],
+		[
+			1489,
+			1,
+			"AddCreditToTitanCoreBuilder"
+		],
+		[
+			1492,
+			2,
+			""
+		]
+	],
+	"assets": true
+}

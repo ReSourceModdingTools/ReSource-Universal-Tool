@@ -511,7 +511,7 @@ def depth_state(glue, raster, contract):
 
 def import_reflected_skin(data, source_json, root, destination, package_name, material_name):
     """Build opaque skin shading from pixel bindings and consumed constants."""
-    from import_compatible_wld import source_shader, source_fields, translate_constants, ROLES
+    from import_compatible_wld import source_shader, source_fields, translate_constants, EMISSIVE_RIM, ROLES
     from shader_abi import inspect_shader_abi
 
     shader = source_shader(root, data)
@@ -539,6 +539,8 @@ def import_reflected_skin(data, source_json, root, destination, package_name, ma
         flags += b'#define RESOURCE_VERTEX_COLOR_TINT 1\n'
     if '4' in slots:
         flags += b'#define RESOURCE_COLOR_EMISSIVE 1\n'
+        if EMISSIVE_RIM.keys() <= fields.keys():
+            flags += b'#define RESOURCE_EMISSIVE_RIM 1\n'
     if '11' in slots:
         flags += AO_ONLY_FLAGS
     if '12' in slots:
@@ -564,7 +566,7 @@ def import_reflected_skin(data, source_json, root, destination, package_name, ma
             source_json.with_suffix('.uber').read_bytes(),
             fields,
             inspect_shader_abi(wrapper),
-            {'emissivetint': 'emissivetint'},
+            {'emissivetint': 'emissivetint'} | EMISSIVE_RIM,
         )
         state = color_state(data, layout)
         state['samplers'] = data['samplers']

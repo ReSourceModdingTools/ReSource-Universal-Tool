@@ -14,6 +14,7 @@ for folder in (HERE, *(rut_paths.ROOT / f for f in ('modules/RePort/porting', 'm
     if str(folder) not in sys.path:
         sys.path.insert(0, str(folder))
 
+import ai_settings  # noqa: E402
 import hud_overrides  # noqa: E402
 import hud_scripts  # noqa: E402
 import rui_crosshair  # noqa: E402
@@ -268,7 +269,11 @@ def write_overrides(job, routes, config_routes, weapons, widths, used):
         edited(route, lambda edit: hud_overrides.named_widgets(edit, boards))
     marks = {old.removesuffix('.rpak'): new.removesuffix('.rpak') for old, new in routes.items() if old.startswith('ui/targetinfo_')}
     for path in sorted((platform / 'scripts/aisettings').glob('*.txt')):
-        change(path, lambda text: re.sub(r'"([^"\n]+)"', lambda m: f'"{marks.get(m[1], m[1])}"', text))
+        def marked(text):
+            new = re.sub(r'"([^"\n]+)"', lambda m: f'"{marks.get(m[1], m[1])}"', text)
+            return text if new == text else ai_settings.engine_names(new)
+
+        change(path, marked)
     # Season 3 still has the configs of Titanfall 2 weapons it does not use. Those get their own crosshair back.
     for path in sorted((platform / 'scripts/weapons').glob('*.txt')):
         source = weapons.get(f'scripts/weapons/{path.name}'.casefold())

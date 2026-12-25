@@ -1,0 +1,32 @@
+{
+	"source": "scripts/vscripts/weapons/mp_titanability_smoke.nut",
+	"sha256": "1831a2f7ce0d9b8e21b2ef767e2481a2a38a7f6cacd6fa5cfbb977376cef4b64",
+	"edits": [
+		[
+			24,
+			1,
+			"ResourceTF2Titan_SHIELD_BODY_FX"
+		],
+		[
+			38,
+			1,
+			"ResourceTF2Titan_SHIELD_BODY_FX"
+		],
+		[
+			167,
+			0,
+			"ResourceTF2Titan_GetWeaponAmmoStockpile("
+		],
+		[
+			168,
+			3,
+			","
+		],
+		[
+			610,
+			0,
+			", ent"
+		]
+	],
+	"assets": true
+}

@@ -1,0 +1,27 @@
+{
+	"source": "scripts/vscripts/weapons/mp_titanweapon_vortex_shield.nut",
+	"sha256": "b537d9e60e4aa5347c91a2977fd6ecb460ac391f9cb20ae2522d93f03eb636db",
+	"edits": [
+		[
+			469,
+			0,
+			"( !InPrediction() ||"
+		],
+		[
+			471,
+			0,
+			")"
+		],
+		[
+			738,
+			1,
+			"FireHitscanShotgunBlast"
+		],
+		[
+			1716,
+			0,
+			"eActiveInventorySlot.mainHand"
+		]
+	],
+	"assets": true
+}

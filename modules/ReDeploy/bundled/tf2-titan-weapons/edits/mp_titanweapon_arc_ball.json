@@ -1,0 +1,37 @@
+{
+	"source": "scripts/vscripts/weapons/mp_titanweapon_arc_ball.nut",
+	"sha256": "66ad0f52d5c40fe684a81c0dddcea7790eb5c561b5ffed6676a372dc8edefbfe",
+	"edits": [
+		[
+			147,
+			0,
+			"( !InPrediction() ||"
+		],
+		[
+			149,
+			0,
+			")"
+		],
+		[
+			207,
+			0,
+			"( !InPrediction() ||"
+		],
+		[
+			209,
+			0,
+			")"
+		],
+		[
+			578,
+			0,
+			"ResourceTF2Titan_FireWeaponBolt("
+		],
+		[
+			579,
+			3,
+			","
+		]
+	],
+	"assets": true
+}

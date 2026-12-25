@@ -1,0 +1,27 @@
+{
+	"source": "scripts/vscripts/weapons/mp_projectile_titanweapon_triple_threat.nut",
+	"sha256": "0c6f1d965b39d78717270d3c9544442ec673c48ca512a3091a1ff9aa5b15c55a",
+	"edits": [
+		[
+			1,
+			0,
+			"\nconst TRIPLETHREAT_MINE_FIELD_ACTIVATION_TIME = 1.15\nconst TRIPLETHREAT_MINE_FIELD_TITAN_ONLY = false\nconst PROX_MINE_RANGE = 200"
+		],
+		[
+			100,
+			1,
+			""
+		],
+		[
+			123,
+			0,
+			"expect vector("
+		],
+		[
+			128,
+			0,
+			")"
+		]
+	],
+	"assets": true
+}

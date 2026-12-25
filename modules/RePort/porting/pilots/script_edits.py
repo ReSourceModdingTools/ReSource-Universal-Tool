@@ -4,6 +4,7 @@ An edit file names its source file, a hash of its content, words to replace ever
 and spaces are not counted, so only a real difference in the source stops an edit. A line end is a token: scripts need it.
 """
 
+import difflib
 import hashlib
 import re
 
@@ -52,6 +53,21 @@ def apply(text, edits, label='The source file'):
         add(new)
         done, at = index + count, found[index + count - 1][2] if count else end
     return out
+
+
+def difference(text, wanted, source):
+    """The edit file that turns text into wanted. It holds only what is new in wanted, no text of the source file."""
+    text, wanted = text.replace('\r\n', '\n'), wanted.replace('\r\n', '\n')
+    old, new = tokens(text), tokens(wanted)
+    edits = []
+    match = difflib.SequenceMatcher(None, [t for t, _, _ in old], [t for t, _, _ in new], autojunk=False)
+    for kind, a, b, c, d in match.get_opcodes():
+        if kind != 'equal':
+            edits.append([a, b - a, wanted[new[c][1]:new[d - 1][2]] if d > c else ''])
+    made = {'source': source, 'sha256': digest(text), 'edits': edits}
+    if digest(apply(text, made)) != digest(wanted):
+        raise ValueError(f'{source}: the edits do not give the wanted text')
+    return made
 
 
 def guarded(text, name, lines):

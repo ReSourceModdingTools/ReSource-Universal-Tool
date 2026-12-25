@@ -2994,7 +2994,8 @@ void function TestWeaponDrops_Thread()
 		guns.append( soldier.GetActiveWeapon( eActiveInventorySlot.mainHand ) )
 	entity player = NpcTest_Player()
 	soldiers[0].Die( player, player, { damageSourceId = eDamageSourceId.damagedef_suicide } )
-	NpcTest_Call( "script.run_task", { task = "soldier.drop_weapon", facts = { source = soldiers[1] } } )
+	// through the plugin, or he does not know that his gun is gone and leaves it there
+	NpcTest_Set( "actuation.weapon_down", soldiers[1], true )
 	wait 1.0
 	foreach ( entity gun in guns )
 	{

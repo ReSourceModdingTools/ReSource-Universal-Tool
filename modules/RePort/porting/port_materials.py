@@ -149,7 +149,10 @@ def parse_vmt(text):
 
 def vmt_references(text):
     """All actual top-level texture values; proxy variable names are not paths."""
-    parsed = parse_vmt(text)
+    return _references(parse_vmt(text))
+
+
+def _references(parsed):
     from port_vmt_surface_model import texture_references
     from vmt_recipe_registry import runtime_base_texture
 
@@ -201,12 +204,33 @@ def inspect_material(
     vertex_color_stream=None,
     runtime_proxy_contract=None,
 ):
-    path = Path(path)
-    result = {'supported': False, 'profile': None, 'notes': [], 'required_texture_refs': []}
+    """Which converter takes this material. One it takes only without the inputs of the running game is read as declared."""
+    from port_vmt_declared import declared
+
     try:
-        text = path.read_text(encoding='utf-8-sig')
-        parsed = parse_vmt(text)
-        result['parsed'] = parsed
+        parsed = parse_vmt(Path(path).read_text(encoding='utf-8-sig'))
+    except (OSError, ValueError, UnicodeError) as error:
+        return {'supported': False, 'profile': None, 'notes': [], 'required_texture_refs': [], 'error': str(error)}
+    context = {'draw_family': draw_family, 'vertex_color_stream': vertex_color_stream}
+    result = _inspect_parsed(parsed, policy, runtime_proxy_contract=runtime_proxy_contract, **context)
+    if result['supported'] or policy != 'compatible':
+        return result
+    try:
+        plain = declared(parsed)
+    except (KeyError, ValueError):
+        plain = None
+    if plain:
+        second = _inspect_parsed(plain[0], policy, runtime_proxy_contract=None, **context)
+        if second['supported']:
+            second['notes'] = [*second['notes'], *plain[1]]
+            return second
+        result['error'] += ' As declared: ' + second['error']
+    return result
+
+
+def _inspect_parsed(parsed, policy, *, draw_family, vertex_color_stream, runtime_proxy_contract):
+    result = {'supported': False, 'profile': None, 'notes': [], 'required_texture_refs': [], 'parsed': parsed}
+    try:
         # Basic uses one layer, while the shared proxy compiler already owns
         # scrolling, vertex modulation, additive blending and distance fade.
         if parsed['values'].get('$basetexture') and recipe_matches('basic-as-unlittwotexture', parsed):
@@ -255,7 +279,7 @@ def inspect_material(
                     parameters=parameters,
                     runtime_proxy_contract=runtime_proxy_contract,
                     notes=[WARNING, COMPOSITION_NOTE],
-                    required_texture_refs=vmt_references(text),
+                    required_texture_refs=_references(parsed),
                 )
                 return result
         from port_vmt_damage_arrow import CONTRACT as damage_arrow_contract, inspect_damage_arrow, is_damage_arrow
@@ -276,7 +300,7 @@ def inspect_material(
                 runtime_input_binding=binding,
                 notes=parameters['warnings'],
                 parameters=parameters,
-                required_texture_refs=vmt_references(text),
+                required_texture_refs=_references(parsed),
             )
             return result
         from port_vmt_bound_proxies import PROXY_NAMES, RUNTIME_NOTE, inspect_bound_proxies
@@ -301,7 +325,7 @@ def inspect_material(
                 runtime_input_binding=asdict(binding),
                 notes=[RUNTIME_NOTE, APPROXIMATION] + parameters['warnings'],
                 parameters=parameters,
-                required_texture_refs=vmt_references(text),
+                required_texture_refs=_references(parsed),
             )
             return result
         from port_vmt_surface_model import PROFILE as LIT_SURFACE, SHADERS as LIT_SHADERS, inspect_surface
@@ -329,7 +353,7 @@ def inspect_material(
                 profile='basic-translucent-model-scroll' if scrolling else 'basic-opaque-model-defaults',
                 notes=basic['warnings'],
                 draw_family=draw_family or 'sknp',
-                required_texture_refs=vmt_references(text),
+                required_texture_refs=_references(parsed),
             )
             return result
         if draw_family == 'rgdu':
@@ -343,7 +367,7 @@ def inspect_material(
                 parameters=parameters,
                 draw_family=draw_family,
                 notes=[VGUI_APPROXIMATION],
-                required_texture_refs=vmt_references(text),
+                required_texture_refs=_references(parsed),
                 template='vgui/damageindicator_3d' if parsed['values'].get('$additive') == '1' else 'vgui/btn_bg_over',
             )
             if isinstance(parameters, dict) and parameters.get('SCRIPT_UV'):
@@ -360,7 +384,7 @@ def inspect_material(
                 parameters=parameters,
                 draw_family=draw_family,
                 notes=[WARNING],
-                required_texture_refs=vmt_references(text),
+                required_texture_refs=_references(parsed),
             )
             return result
         if recipe_matches('opaque-rigid-two-layer', parsed, draw_family=draw_family):
@@ -374,7 +398,7 @@ def inspect_material(
                 parameters=parameters,
                 draw_family=draw_family,
                 notes=[f'Opaque two-layer shader for {draw_family.upper()} rigid draws.'],
-                required_texture_refs=vmt_references(text),
+                required_texture_refs=_references(parsed),
             )
             if parameters.get('bound_sonar_input'):
                 _check(draw_family == 'rgdp', 'The sonar binding requires packed rigid geometry.')
@@ -394,7 +418,7 @@ def inspect_material(
                 supported=True,
                 profile='opaque-skinned-znear-proxy',
                 notes=parameters['warnings'],
-                required_texture_refs=vmt_references(text),
+                required_texture_refs=_references(parsed),
                 parameters=parameters,
                 draw_family=draw_family,
             )
@@ -408,7 +432,7 @@ def inspect_material(
                 supported=True,
                 profile='skinned-mesh-decal-proxy',
                 notes=parameters['warnings'],
-                required_texture_refs=vmt_references(text),
+                required_texture_refs=_references(parsed),
                 parameters=parameters,
                 draw_family=draw_family,
             )
@@ -454,7 +478,7 @@ def inspect_material(
                 supported=True,
                 profile='translucent-rigid-vmt-proxy',
                 notes=[APPROXIMATION] + parameters['warnings'],
-                required_texture_refs=vmt_references(text),
+                required_texture_refs=_references(parsed),
                 parameters=parameters,
                 draw_family=draw_family,
             )
@@ -467,7 +491,7 @@ def inspect_material(
             supported=True,
             profile='generated-vmt-proxy-hologram',
             notes=[APPROXIMATION] + profile['parameters']['warnings'],
-            required_texture_refs=vmt_references(text),
+            required_texture_refs=_references(parsed),
             parsed=parsed,
             tint=list(profile['tint']),
             parameters=profile['parameters'],
@@ -1123,6 +1147,15 @@ def convert_material(
     native.update(width=secondary_info['width'], height=secondary_info['height'])
     material = (assets / material_route).with_suffix('.json')
     material.parent.mkdir(parents=True, exist_ok=True)
+    if opaque and not opaque_znear:
+        from port_vmt_basic_model import depth_passes
+        from porting_core import shader_module
+        from rut_scratch import TemporaryDirectory
+
+        with TemporaryDirectory(prefix='rpt-opaque-depth-') as scratch:
+            shader_module('import_opaque_skn').link_passes(
+                assets, {'name': package_name, 'files': entries}, material_name, native, uber, Path(scratch), *depth_passes(draw_family)
+            )
     material.write_text(json.dumps(native, indent=2) + '\n', encoding='utf-8')
     material.with_suffix('.uber').write_bytes(uber)
     entries.extend(

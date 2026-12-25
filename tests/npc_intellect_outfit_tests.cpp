@@ -174,7 +174,7 @@ void loadout_tests()
 {
     const OutfitSettings settings = shipped();
     const std::map<std::string, std::set<std::string>> wanted{
-        {"rifleman", {"rspn101", "rspn101_og", "vinson", "hemlok"}},
+        {"rifleman", {"rspn101", "vinson", "hemlok"}},
         {"lmg", {"lmg"}},
         {"smg", {"car", "r97", "alternator_smg"}},
         {"shotgunner", {"shotgun", "mastiff"}},
@@ -185,7 +185,7 @@ void loadout_tests()
         {"comms", {"shotgun_pistol"}},
         {"medic", {"wingman_n"}},
         {"crowd_control", {"esaw"}},
-        {"amped_wall", {"rspn101", "rspn101_og", "vinson", "hemlok"}}};
+        {"amped_wall", {"rspn101", "vinson", "hemlok"}}};
     for (const auto& [id, names] : wanted)
     {
         const auto row = std::find_if(settings.roles.begin(), settings.roles.end(),

@@ -233,7 +233,7 @@
   "reach": 60, "retry_s": 1.5, "gives_up_s": 25,
   "clips": [{"sequence": "search_corpse_high", "at_s": 1.8, "until_s": 3.2}, {"sequence": "CQB_Reload_duck", "at_s": 1}],
   "hits": [
-   {"parts": ["arm"], "share": 0.15, "chance": [[0, 0.35], [1, 0.12]]},
+   {"parts": ["arm"], "share": 0.15, "chance": [[0, 0.7], [1, 0.4]]},
    {"parts": ["arm"], "share": 0.05, "chance": [[0, 0.15], [1, 0.04]]}
   ]
  },

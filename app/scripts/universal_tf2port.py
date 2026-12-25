@@ -443,9 +443,9 @@ class Source:
             if listed := extract([name]):
                 extract([n.replace('\\', '/').casefold() for n in re.findall(self.data['surface_file'], listed[0].read_text(encoding='utf-8-sig'))])
                 _porter_modules()
-                from resource_model.surface_cache import create_surface_cache, resolve_titanfall2_surface_cache
+                from resource_model.surface_cache import refresh_surface_cache, resolve_titanfall2_surface_cache
                 made = str(Path(folder) / 'surface-ids.json')
-                create_surface_cache(listed[0], made, engine_profile='titanfall2')
+                refresh_surface_cache(listed[0], made, engine_profile='titanfall2')
                 resolve_titanfall2_surface_cache(made)
                 self._surfaces[key] = made
         return self._surfaces.get(key)

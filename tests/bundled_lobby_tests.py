@@ -165,7 +165,7 @@ class FakeBank:
 
     def event(self, name):
         plays, calls, stops = self.ROWS[name.casefold()]
-        rows = [dict(selector=dict(kind='source', name=n), routes=[]) for n in plays]
+        rows = [dict(selector=dict(kind='source', name=n), routes=[], prefix=bytes(0x90).hex()) for n in plays]
         return dict(name=name, actions=[
             *rows, *(dict(childEvent=n) for n in calls), *(dict(action='stop', target='/bank/' + n, fade_ms=0) for n in stops)])
 

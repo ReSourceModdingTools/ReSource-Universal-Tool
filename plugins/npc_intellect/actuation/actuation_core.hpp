@@ -138,6 +138,11 @@ class EngineHands
     {
         return false;
     }
+    // How far it has carried him so many seconds after its start, seen from how he faces.
+    virtual bool clip_carries(Handle, const std::string&, double, Vec3&) const
+    {
+        return false;
+    }
     virtual bool stop_clip(Handle npc) = 0;
     // The clip that has just begun goes on from so many seconds in, for him and for whoever sees him. The seconds it
     // really jumped.
@@ -616,6 +621,7 @@ class ActuationCore final : public Actuation, public ClipHands
     bool keeps_body(Handle npc) const;
     bool play_clip(const ClipPart& part, const double* yaw, bool hold_death, std::string& error) override;
     bool clip_begins(Handle npc, const std::string& sequence, Vec3& offset, double& turn) const override;
+    bool clip_carries(Handle npc, const std::string& sequence, double seconds, Vec3& out) const override;
     bool play_parts(const std::vector<ClipPart>& parts, const Vec3& at, double yaw, bool hold_death,
                     std::string& error) override;
     // The scripts kept a hit from killing him.

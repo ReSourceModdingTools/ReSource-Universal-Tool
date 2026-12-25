@@ -61,7 +61,15 @@ struct ClipRow
     std::vector<std::string> cut_before;
     bool hold_death = false; // the event that would kill him comes but does nothing
     bool dies = false;       // the end the clip has in store for him is meant
+    bool room = false;       // only a clip that carries him into nothing until it ends
     double begin = 0;        // seconds into the clip. It is played where he is then, not around the place of the act
+    double end = 0;          // seconds into the clip where the next stage takes over from it, 0: at its end
+    // It lays him over the pose he is in: turned by `turn` degrees from how he faces, `shift` forward and left of where
+    // he is. For a clip that carries nobody anywhere, so it may begin inside.
+    bool joins = false;
+    double turn = 0;
+    Vec3 shift;
+    bool stays = false; // the loop goes on when the act is over, until somebody plays something else with him
 };
 
 struct GoRow
@@ -95,7 +103,8 @@ enum class EffectKind : std::uint8_t
     let_die,     // the downed man is not kept alive any longer
     stabilise,   // his time does not run out any more
     heal,        // a standing man has at least the share `amount` of his health
-    get_up       // he is back in the fight, with at least the share `amount` of his health
+    get_up,      // he is back in the fight, with at least the share `amount` of his health
+    drop_weapon  // his weapon falls, when he still has it
 };
 
 struct MedicEffectRow
@@ -221,6 +230,8 @@ struct PartPlay
     bool hold_death = false;
     double repeats = 0; // seconds in all, when the clip begins again until then
     double begin = 0;   // it starts so far into the clip, where he is
+    bool placed = false; // it starts there around the place all the same
+    bool stays = false;  // the loop has no end
 };
 
 class MedicWorld
@@ -248,6 +259,8 @@ class MedicWorld
     virtual bool play(const std::vector<PartPlay>& parts, const Vec3& at, double yaw, std::string& error) = 0;
     // Where he begins in the clip, seen from the place it is played around, and how far he is turned there.
     virtual bool begins(Handle who, const std::string& clip, Vec3& offset, double& turn) = 0;
+    // How far it has carried him so many seconds after its start, seen from how he faces.
+    virtual bool carries(Handle who, const std::string& clip, double seconds, Vec3& out) = 0;
     virtual void stop(Handle who) = 0;
     // The planner leaves him alone until then, 0 gives him back.
     virtual void own(Handle who, double until) = 0;
@@ -324,6 +337,7 @@ class MedicCore final : public Medic
         ClipLook look;
         double own = 0;   // seconds into the clip where it is over by itself
         double until = 0; // the same where it is ended
+        double hands_over = std::numeric_limits<double>::infinity(); // the same where the next stage takes over
         double again = 0; // game time the clip of a body has to be started again, 0: never
         double drops = std::numeric_limits<double>::infinity(); // game time his weapon falls
     };
@@ -336,6 +350,7 @@ class MedicCore final : public Medic
         std::size_t stage = 0;
         Vec3 root;
         double yaw = 0;
+        double begun = 0;    // how far the clip turned him where it began, from that yaw
         bool rooted = false; // a clip was played around it
         PlaceLook place;
         bool has_place = false;
@@ -357,6 +372,7 @@ class MedicCore final : public Medic
     bool cast(const MedicActRow& act, const Subject& subject, std::map<std::string, Handle>& out);
     bool can_play(const MedicActRow& act, const std::string& part, Handle who);
     bool can_show(const ClipRow& row, Handle who);
+    bool room_for(Handle who, const std::string& clip, double seconds);
     bool draw_clip(const ClipRow& row, Handle who, const std::string& before,
                    std::set<std::string>* shown, Playing& out);
     bool usable(const ClipRow& row, Handle who, const std::string& clip, Playing& out);

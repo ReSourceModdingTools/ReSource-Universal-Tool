@@ -8,7 +8,7 @@
  "lane_step_s": 0.05,
  "lane_active_s": 3.0,
  "clip_blend_s": 0.2,
- // A downed man goes straight into the first of "disabled_clips" his model has and stays in it. Only an act of medic.json that begins with the hit, such as a mate who catches him, has this long to come first.
+ // A fall of medic.json has this long to begin after the hit. A man none came for dies instead: nobody goes from his feet straight into the first of "disabled_clips" his model has, the pose he lies there with.
  "lie_wait_s": 0.1,
  // The game drops a body whose clip stands at its end from its list after 2 ticks, and then the next clip starts with a hard cut. true: a soldier stays on the list, and every clip fades into the next one for the time both clips ask for.
  "ended_clips_fade": true,

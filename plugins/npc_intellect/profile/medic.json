@@ -18,37 +18,72 @@
  },
  // A clip that would end the life of whoever plays it is cut before that. "hold_death" shows it whole and he lives,
  // "dies" shows it whole and he does not. "begin_s" begins a clip so far in, where he is and not around the place of
- // the act, as Anim_Play and Anim_SetInitialTime do.
+ // the act, as Anim_Play and Anim_SetInitialTime do. "end_s" leaves it so far in for the clip of the next stage. "joins"
+ // lays a clip that carries nobody anywhere over the pose he is in: "turn" degrees to the left of how he faces, "ahead" and
+ // "left" of where he is. "stays": the loop goes on after the act. "room": only where nothing is in the way of the clip.
  // Before one of "drop_events" his weapon falls the way he can take it up again, also when he is helped up later.
  "safety": {"deadly_events": ["kill"], "drop_events": ["AE_WPN_DROP"], "margin_s": 0.15, "least_s": 0.5},
- // Who goes down instead of dying at once, and how long he lies there. As in _revive.gnut of Titanfall 2 the hit takes him
- // straight into the clip he lies there with, "disabled_clips" of actuation.json, and he stays in it until he is helped up
- // or his time is over. Clips of a death are for who dies.
+ // Who goes down instead of dying at once, and how long he lies there. The falls below are of a man who stands, walks or
+ // crouches, so who runs dies as he always did.
  "downable": [
-  {"id": "soldier", "when": {"mechanical": [0, 0], "mates": [1]}, "chance": 0.35, "lasts_s": [25, 45]}
+  {"id": "soldier", "when": {"mechanical": [0, 0], "mates": [1], "speed": [0, 130]}, "chance": 0.35, "lasts_s": [25, 45]}
  ],
  // How long a man lasts whose legs were shot from under him, 0 and 0: he does not die of it.
  "disabled": {"lasts_s": [60, 90]},
  "acts": [
-  // Hit beside a mate, who catches him and lets him down.
-  {"id": "caught", "of": "downed", "when": {"fallen": [0, 0], "since_s": [0, 1], "disabled": [0, 0]}, "rank": 91, "weight": 2, "again_s": 60,
-   "parts": [{"id": "carrier", "from": "mate", "within": 72, "when": {"mechanical": [0, 0]}}],
+  // How he goes down. As the scripts of Titanfall 2 join 2 clips, PlayAnim of _anim.gnut with its blend time of 0.2 s and
+  // its initial time: the fall is left at "end_s", before he lies there limp or gets up again, and the clip he lies there
+  // with begins at "begin_s", where its pose is the nearest to that one. "joins" lays it over him. All of it was measured
+  // on the joints of the model with every fall there is. A fall that comes near no moment of it does not stand here, and
+  // neither does a clip that begins with somebody else or a wall he would have to slide to. Whom no row fits dies.
+  {"id": "falls_chest", "of": "downed", "when": {"fallen": [0, 0], "since_s": [0, 1], "crouched": [0, 0], "hit_angle": [0, 90]}, "rank": 91, "weight": 2, "again_s": 0,
    "stages": [
-    {"id": "hold", "seconds": [0.3, 0.6], "clips": [
-     {"part": "subject", "clips": ["pt_wounded_carry_zinger_A_idle"]},
-     {"part": "carrier", "clips": ["pt_wounded_carry_zinger_B_idle"]}]},
-    {"id": "let_down", "clips": [
-     {"part": "subject", "clips": ["pt_wounded_carry_zinger_A"], "cut_before": ["kill"]},
-     {"part": "carrier", "clips": ["pt_wounded_carry_zinger_B"]}]}]},
-  // Hit with a wall behind him: leans on it, slides down and is dead at the end of it.
-  {"id": "slides_down_wall", "of": "downed", "when": {"fallen": [0, 0], "since_s": [0, 1], "disabled": [0, 0]}, "rank": 91, "weight": 2, "again_s": 60,
-   "place": {"kind": "wall_behind", "within": 48},
+    {"id": "fall", "clips": [
+     {"part": "subject", "room": true, "clips": ["CQB_Flinch_chest_winded"], "end_s": 3.033}],
+     "effects": [{"do": "drop_weapon"}]},
+    {"id": "lie", "seconds": [0.2, 0.2], "clips": [
+     {"part": "subject", "clips": ["pt_wounded_drag_zinger_A_idle"], "begin_s": 2.333,
+      "joins": {"turn": 30, "ahead": 2.3, "left": -2.3}, "stays": true}]}]},
+  {"id": "falls_head", "of": "downed", "when": {"fallen": [0, 0], "since_s": [0, 1], "crouched": [0, 0], "hit_angle": [0, 90]}, "rank": 91, "weight": 2, "again_s": 0,
    "stages": [
-    {"id": "lean", "root": "place", "seconds": [0.5, 1.5], "clips": [
-     {"part": "subject", "clips": ["pt_dying_wallslide_zinger_idle"]}]},
-    {"id": "slide", "clips": [
-     {"part": "subject", "clips": ["pt_dying_wallslide_zinger"], "hold_death": true}],
-     "effects": [{"do": "let_die"}]}]},
+    {"id": "fall", "clips": [
+     {"part": "subject", "room": true, "clips": ["pt_agent_pain_helmet_knockdown"], "end_s": 1.8}],
+     "effects": [{"do": "drop_weapon"}]},
+    {"id": "lie", "seconds": [0.2, 0.2], "clips": [
+     {"part": "subject", "clips": ["pt_wounded_drag_zinger_A_idle"], "begin_s": 11.3,
+      "joins": {"turn": 30, "ahead": 3.5, "left": -0.1}, "stays": true}]}]},
+  {"id": "falls_thrown_back", "of": "downed", "when": {"fallen": [0, 0], "since_s": [0, 1], "crouched": [0, 0], "hit_angle": [0, 90]}, "rank": 91, "weight": 2, "again_s": 0,
+   "stages": [
+    {"id": "fall", "clips": [
+     {"part": "subject", "room": true, "clips": ["pt_knockback_pain_chest"], "end_s": 2.9}],
+     "effects": [{"do": "drop_weapon"}]},
+    {"id": "lie", "seconds": [0.2, 0.2], "clips": [
+     {"part": "subject", "clips": ["pt_wounded_drag_zinger_A_idle"], "begin_s": 0.967,
+      "joins": {"turn": -30, "ahead": -8.8, "left": 6.3}, "stays": true}]}]},
+  {"id": "falls_neck", "of": "downed", "when": {"fallen": [0, 0], "since_s": [0, 1], "crouched": [0, 0]}, "rank": 91, "weight": 2, "again_s": 0,
+   "stages": [
+    {"id": "fall", "clips": [
+     {"part": "subject", "room": true, "clips": ["CQB_Death_neckspirt"], "hold_death": true, "end_s": 2.767}],
+     "effects": [{"do": "drop_weapon"}]},
+    {"id": "lie", "seconds": [0.2, 0.2], "clips": [
+     {"part": "subject", "clips": ["pt_wounded_drag_zinger_A_idle"], "begin_s": 10.9,
+      "joins": {"turn": -45, "ahead": 4.9, "left": 3.5}, "stays": true}]}]},
+  {"id": "falls_side", "of": "downed", "when": {"fallen": [0, 0], "since_s": [0, 1], "crouched": [0, 0]}, "rank": 91, "weight": 1, "again_s": 0,
+   "stages": [
+    {"id": "fall", "clips": [
+     {"part": "subject", "room": true, "clips": ["pt_agent_react_ARC_sidefall"], "end_s": 1.733}],
+     "effects": [{"do": "drop_weapon"}]},
+    {"id": "lie", "seconds": [0.2, 0.2], "clips": [
+     {"part": "subject", "clips": ["pt_wounded_drag_zinger_A_idle"], "begin_s": 4,
+      "joins": {"turn": 45, "ahead": 18.6, "left": 1.2}, "stays": true}]}]},
+  {"id": "falls_crouched", "of": "downed", "when": {"fallen": [0, 0], "since_s": [0, 1], "crouched": [1]}, "rank": 91, "weight": 1, "again_s": 0,
+   "stages": [
+    {"id": "fall", "clips": [
+     {"part": "subject", "room": true, "clips": ["CQB_crouch_pain_shoulder_L"], "end_s": 1.2}],
+     "effects": [{"do": "drop_weapon"}]},
+    {"id": "lie", "seconds": [0.2, 0.2], "clips": [
+     {"part": "subject", "clips": ["pt_wounded_drag_zinger_A_idle"], "begin_s": 2.333,
+      "joins": {"turn": -15, "ahead": -13.2, "left": -0.6}, "stays": true}]}]},
   // The medic drags him to cover, works on him there and gets him back on his feet. Treated where he lies, below,
   // he is only when no cover is in reach or he has it already.
   {"id": "dragged_to_cover", "of": "downed", "when": {"since_s": [1], "left_s": [6], "exposed": [0.05], "mark.tended": [0, 0]}, "rank": 70,

@@ -271,6 +271,11 @@ bool ActuationCore::clip_begins(Handle npc, const std::string& sequence, Vec3& o
     return hands_.clip_begins(npc, sequence, offset, turn);
 }
 
+bool ActuationCore::clip_carries(Handle npc, const std::string& sequence, double seconds, Vec3& out) const
+{
+    return hands_.clip_carries(npc, sequence, seconds, out);
+}
+
 // Without a gap: where a clip only ends and is asked for again, the game stands him up in between.
 bool ActuationCore::repeat_clip(Handle npc, SoldierHands& row, double now)
 {
@@ -497,8 +502,8 @@ std::string ActuationCore::lying_clip(Handle npc) const
 }
 
 // To be down is a state of his own. Between the clips others play with him he lies there, so that neither the game nor
-// his planner gets his body back before somebody helped him up or he is dead. The plain Anim_Play of the game, as in
-// _revive.gnut of Titanfall 2: where he is, and the clip fades in as its author set it.
+// his planner gets his body back before somebody helped him up or he is dead. The plain Anim_Play of the game: where he
+// is, and the clip fades in as its author set it.
 void ActuationCore::lie(Handle npc)
 {
     std::string error;
@@ -512,7 +517,8 @@ void ActuationCore::lie(Handle npc)
 }
 
 // An act that begins with the hit, or what is done with him next, comes with its clip after this tick. The pose before holds
-// until then, but the game does not get him back.
+// until then, but the game does not get him back. Whom no clip took to the ground does not lie down out of a standing
+// pose: he dies, the way the game shows it.
 void ActuationCore::step_down(Handle npc, SoldierHands& row, double now)
 {
     const bool runs = hands_.clip_runs(npc);
@@ -525,7 +531,7 @@ void ActuationCore::step_down(Handle npc, SoldierHands& row, double now)
     const bool waits = (runs || !row.lies) && !row.clip_deadly;
     if (row.lies_at <= 0)
         row.lies_at = now + (waits ? settings_.lie_wait_s : 0);
-    if (now >= row.lies_at)
+    if (now >= row.lies_at && (row.lies || !let_die(npc, row, false)))
         lie(npc);
 }
 

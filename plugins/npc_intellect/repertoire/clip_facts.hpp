@@ -82,6 +82,8 @@ class ClipHands
     // Where his body begins in the clip, seen from the place the clip is played around, and how far it is turned
     // there. False when nobody can say.
     virtual bool clip_begins(Handle npc, const std::string& sequence, Vec3& offset, double& turn) const = 0;
+    // How far the clip has carried him `seconds` after its start: x forward, y left, z up. False when nobody can say.
+    virtual bool clip_carries(Handle npc, const std::string& sequence, double seconds, Vec3& out) const = 0;
     // All parts start in the same tick around `at`.
     virtual bool play_parts(const std::vector<ClipPart>& parts, const Vec3& at, double yaw, bool hold_death,
                             std::string& error) = 0;

@@ -972,6 +972,20 @@ class LackingRuleTests(unittest.TestCase):
         self.assertEqual(['asset rui/new (Mod/overrides/scripts/vscripts/a.nut)'], errors)
 
 
+class FireModeTests(unittest.TestCase):
+    def modes(self, name):
+        return weapon_config.adapt_s3_fire_modes('WeaponData\n{\n"fire_mode" "%s"\nMods\n{\na\n{\n"fire_mode" "%s"\n}\n}\n}\n' % (name, name))
+
+    def test_every_titanfall_2_fire_mode_has_its_season_3_name(self):
+        for old, new in {'auto': 'automatic', 'offhand': 'offhand', 'offhand_instant': 'offhandInstant', 'offhand_hybrid': 'offhandHybrid',
+                         'offhand_melee': 'offhandMelee', 'offhand_melee_hybrid': 'offhandMeleeHybrid'}.items():
+            self.assertEqual(self.modes(old).count('"fire_mode" "%s"' % new), 2, old)
+
+    def test_an_unknown_fire_mode_is_an_error(self):
+        with self.assertRaises(ValueError):
+            self.modes('offhand_something')
+
+
 class SingleBoneModels(unittest.TestCase):
     def result(self, flags, pose=(0, 0, 0, 0, 0, 0, 1, 0, 0, 0)):
         """What the reader says about a model with 1 bone and no geometry: the check that stops it."""

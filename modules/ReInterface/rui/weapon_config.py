@@ -135,7 +135,9 @@ def adapt_s3_fire_modes(text: str) -> str:
         'offhand_instant': 'offhandInstant',
         'offhand_hybrid': 'offhandHybrid',
         'offhand_melee': 'offhandMelee',
+        'offhand_melee_hybrid': 'offhandMeleeHybrid',
     }
+    native = {'automatic', 'offhand', *(name.casefold() for name in aliases.values())}
     edits = []
 
     def visit(nodes, close):
@@ -146,6 +148,9 @@ def adapt_s3_fire_modes(text: str) -> str:
                 if original in aliases:
                     edits.append((node.value.start, node.value.end, '"' + aliases[original] + '"'))
                     semi = semi or original == 'semi-auto'
+                elif original not in native:
+                    # S3 ends the game when it reads a mode that it doesn't know.
+                    raise ValueError(f'Season 3 has no fire mode for "{node.value.value}"')
             if node.children:
                 visit(node.children, node.close)
         if semi:

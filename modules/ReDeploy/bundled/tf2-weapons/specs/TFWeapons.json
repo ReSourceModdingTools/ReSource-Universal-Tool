@@ -145,7 +145,12 @@
    "OnWeaponPrimaryAttack_weapon_shotgun": "ResourceTF2_FireShotgun",
    "OnWeaponNpcPrimaryAttack_weapon_shotgun": "ResourceTF2_NpcFireShotgun",
    "OnWeaponPrimaryAttack_weapon_defender": "ResourceTF2_FireDefender",
-   "OnWeaponNpcPrimaryAttack_weapon_defender": "ResourceTF2_NpcFireDefender"
+   "OnWeaponNpcPrimaryAttack_weapon_defender": "ResourceTF2_NpcFireDefender",
+   "OnWeaponPrimaryAttack_weapon_smr": "ResourceTF2_FireSmr",
+   "OnWeaponNpcPrimaryAttack_weapon_smr": "ResourceTF2_NpcFireSmr",
+   "OnWeaponActivate_weapon_rocket_launcher": "ResourceTF2_ActivateArcher",
+   "OnProjectileCollision_weapon_softball": "ResourceTF2_SoftballCollision",
+   "OnProjectileCollision_weapon_doubletake": "ResourceTF2_DoubletakeCollision"
   },
   "change": {
    "mp_weapon_mastiff": {

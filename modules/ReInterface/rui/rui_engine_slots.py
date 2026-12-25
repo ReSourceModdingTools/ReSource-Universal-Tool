@@ -16,12 +16,17 @@ from rui_unpack import extract_native, native_catalog, native_index, open_native
 FONT_TYPE = 'font'
 FONT_COUNT, FONT_DESCRIPTORS, FONT_HEADER_BYTES = 0, 16, 24  # u16, page pointer; bytes read
 DESCRIPTOR_BYTES, DESCRIPTOR_NAME, DESCRIPTOR_INDEX = 96, 0, 8  # page pointer, u16
+DESCRIPTOR_GLYPHS, DESCRIPTOR_FIRST_BOX = 24, 44  # u32
 STYLE_BYTES, STYLE_FONT_SELECTOR = {39: 68}, {39: 44}  # per `ui` version; u16 offset into instance defaults
 TEXT_JOB_TYPE, TEXT_JOB_BYTES, TEXT_JOB_STYLES = 0, 22, slice(6, 10)
 
 
 def provided_fonts(pak):
-    """{engine font index: font name} for every font descriptor in the package."""
+    """{engine font index: font name} for every font of the package that can draw.
+
+    The engine makes 1 buffer for the glyph boxes of a font asset, as long as all its fonts have glyphs together (r5apex
+    1402f3460). It accepts a font whose boxes start behind that length, but the text shader then reads empty boxes.
+    """
     out = {}
     for asset in pak.assets.values():
         if asset['type'].rstrip('\0') != FONT_TYPE or asset['header_size'] < FONT_HEADER_BYTES:
@@ -31,8 +36,11 @@ def provided_fonts(pak):
         if not count or not pak.read('Q', header + FONT_DESCRIPTORS)[0]:
             continue
         table, _ = pak.resolve(header + FONT_DESCRIPTORS, count * DESCRIPTOR_BYTES)
-        for i in range(count):
-            at = table + i * DESCRIPTOR_BYTES
+        fonts = [table + i * DESCRIPTOR_BYTES for i in range(count)]
+        boxes = sum(pak.read('I', at + DESCRIPTOR_GLYPHS)[0] for at in fonts)
+        for at in fonts:
+            if pak.read('I', at + DESCRIPTOR_FIRST_BOX)[0] + pak.read('I', at + DESCRIPTOR_GLYPHS)[0] > boxes:
+                continue
             (index,) = pak.read('H', at + DESCRIPTOR_INDEX)
             try:
                 name = pak.string(at + DESCRIPTOR_NAME) if pak.read('Q', at + DESCRIPTOR_NAME)[0] else ''

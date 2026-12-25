@@ -5,6 +5,10 @@ global function ResourceTF2_FireDoubletake
 global function ResourceTF2_FireSniper
 global function ResourceTF2_FireShotgun
 global function ResourceTF2_FireDefender
+global function ResourceTF2_FireSmr
+global function ResourceTF2_ActivateArcher
+global function ResourceTF2_SoftballCollision
+global function ResourceTF2_DoubletakeCollision
 #if SERVER
 global function ResourceTF2_NpcFireMastiff
 global function ResourceTF2_NpcFireShotgunPistol
@@ -12,6 +16,7 @@ global function ResourceTF2_NpcFireDoubletake
 global function ResourceTF2_NpcFireSniper
 global function ResourceTF2_NpcFireShotgun
 global function ResourceTF2_NpcFireDefender
+global function ResourceTF2_NpcFireSmr
 global function ResourceTF2_NpcFireArcLauncher
 #endif
 
@@ -28,6 +33,7 @@ const float SPREAD_ADS = 0.025
 const float ADS_LIFETIME_FRAC = 0.8
 const float ADS_LIFETIME_SCALE = 1.25
 const int SHOTGUN_BLASTS = 8
+const float SOFTBALL_FUSE = 0.5
 
 float function ZoomFrac( entity weapon, bool playerFired, float npcFrac )
 {
@@ -139,8 +145,87 @@ int function FireShotgun( entity weapon, WeaponPrimaryAttackParams attackParams 
 int function FireDefender( entity weapon, WeaponPrimaryAttackParams attackParams )
 {
 	weapon.EmitWeaponNpcSound( LOUD_WEAPON_AI_SOUND_RADIUS_MP, 0.2 )
-	weapon.FireWeapon_Default( attackParams.pos, attackParams.dir, 1.0, 1.0, false )
+	weapon.FireWeaponBullet( attackParams.pos, attackParams.dir, 1, DF_GIB | DF_EXPLOSION )
 	return 1
+}
+
+entity function FireSmr( entity weapon, WeaponPrimaryAttackParams attackParams, int damageType, bool playerFired )
+{
+	WeaponFireMissileParams params
+	params.pos = attackParams.pos
+	params.dir = attackParams.dir
+	params.speed = 1.0
+	params.scriptTouchDamageType = damageType
+	params.scriptExplosionDamageType = damageType
+	params.doRandomVelocAndThinkVars = !playerFired
+	params.clientPredicted = playerFired
+	entity missile = weapon.FireWeaponMissile( params )
+	#if SERVER
+		if ( IsValid( missile ) )
+			EmitSoundOnEntity( missile, "Weapon_Sidwinder_Projectile" )
+	#endif
+	return missile
+}
+
+// The Archer fires at what it has locked on to and at nothing else. Season 3 lets it fire without a lock.
+void function ResourceTF2_ActivateArcher( entity weapon )
+{
+	OnWeaponActivate_weapon_rocket_launcher( weapon )
+	if ( !weapon.HasMod( "guided_missile" ) )
+	{
+		#if SP
+			SmartAmmo_SetAllowUnlockedFiring( weapon, true )
+		#else
+			SmartAmmo_SetAllowUnlockedFiring( weapon, false )
+		#endif
+	}
+}
+
+// A grenade explodes sooner after it sticks than in Season 3.
+void function ResourceTF2_SoftballCollision( entity projectile, vector pos, vector normal, entity hitEnt, int hitbox, bool isCritical )
+{
+	if ( !PlantSuperStickyGrenade( projectile, pos, normal, hitEnt, hitbox ) )
+		return
+
+	#if SERVER
+		if ( IsAlive( hitEnt ) && hitEnt.IsPlayer() )
+		{
+			EmitSoundOnEntityOnlyToPlayer( projectile, hitEnt, "weapon_softball_grenade_attached_1P" )
+			EmitSoundOnEntityExceptToPlayer( projectile, hitEnt, "weapon_softball_grenade_attached_3P" )
+		}
+		else
+		{
+			EmitSoundOnEntity( projectile, "weapon_softball_grenade_attached_3P" )
+		}
+		thread ExplodeAfter( projectile, SOFTBALL_FUSE, normal )
+	#endif
+}
+
+// It ricochets with a sound, which the function of Season 3 for this weapon leaves out.
+void function ResourceTF2_DoubletakeCollision( entity projectile, vector pos, vector normal, entity hitEnt, int hitbox, bool isCritical )
+{
+	OnProjectileCollision_weapon_sniper( projectile, pos, normal, hitEnt, hitbox, isCritical )
+}
+
+#if SERVER
+void function ExplodeAfter( entity projectile, float delay, vector normal )
+{
+	wait delay
+	if ( IsValid( projectile ) )
+		projectile.GrenadeExplode( normal )
+}
+#endif
+
+var function ResourceTF2_FireSmr( entity weapon, WeaponPrimaryAttackParams attackParams )
+{
+	weapon.EmitWeaponNpcSound( LOUD_WEAPON_AI_SOUND_RADIUS_MP, 0.2 )
+	attackParams.dir = ApplyVectorSpread( attackParams.dir, weapon.GetAttackSpreadAngle() - 1.0 )
+	if ( IsServer() || weapon.ShouldPredictProjectiles() )
+	{
+		entity missile = FireSmr( weapon, attackParams, DF_GIB | DF_EXPLOSION, true )
+		if ( IsValid( missile ) )
+			missile.InitMissileForRandomDriftFromWeaponSettings( attackParams.pos, attackParams.dir )
+	}
 }
 
 var function ResourceTF2_FireMastiff( entity weapon, WeaponPrimaryAttackParams attackParams )
@@ -205,6 +290,12 @@ var function ResourceTF2_NpcFireShotgun( entity weapon, WeaponPrimaryAttackParam
 var function ResourceTF2_NpcFireDefender( entity weapon, WeaponPrimaryAttackParams attackParams )
 {
 	return FireDefender( weapon, attackParams )
+}
+
+var function ResourceTF2_NpcFireSmr( entity weapon, WeaponPrimaryAttackParams attackParams )
+{
+	weapon.EmitWeaponNpcSound( LOUD_WEAPON_AI_SOUND_RADIUS_MP, 0.2 )
+	FireSmr( weapon, attackParams, damageTypes.largeCaliberExp, false )
 }
 
 // A soldier shoots it like a player. The engine takes only a function here that the client does not have.

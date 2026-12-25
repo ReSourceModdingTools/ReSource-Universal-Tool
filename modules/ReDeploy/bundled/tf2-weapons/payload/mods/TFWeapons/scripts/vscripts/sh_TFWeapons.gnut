@@ -1,3 +1,5 @@
+untyped
+
 #if SERVER
 global function CodeCallback_TFWeapons_ModInit
 void function CodeCallback_TFWeapons_ModInit()
@@ -14,8 +16,14 @@ void function ClientCodeCallback_TFWeapons_ModInit()
 	foreach ( asset effect in TFWeapons_GetEffects() )
 		PrecacheParticleSystem( effect )
 	// The server and the client both keep the table of weapon names.
+	// Scripts of other mods find the ported weapons in the root table, whichever mods are there.
+	if ( !( "resourcePortedWeapons" in getroottable() ) )
+		getroottable().resourcePortedWeapons <- []
 	foreach ( string weaponClass in TFWeapons_GetWeapons() )
+	{
 		PrecacheWeapon( weaponClass )
+		getroottable().resourcePortedWeapons.append( weaponClass )
+	}
 	#if CLIENT
 		AddCallback_OnClientScriptInit( TFWeapons_StartChargeGlow )
 	#endif

@@ -12,6 +12,7 @@ from pathlib import Path
 from rui_adapter import write_adapter
 from rui_atlas_port import build_atlas_recipe, compact_atlas_recipes, consolidate_atlas_recipes
 from rui_consolidate import consolidate_packages
+from rui_fonts import face_slots
 from rui_pack import recompile_project
 from rui_retail_bridge import adapter_widget, install_program
 from rui_retail_converter import DOTNET, HOME, atlas_catalog, sprite_hash, sprite_source
@@ -121,6 +122,7 @@ def convert_universal(
     more_atlases=(),
     source_images=None,
     target_images=None,
+    faces=None,
 ):
     """Convert by format and ABI, without a counterpart-name lookup or widget list.
 
@@ -129,6 +131,7 @@ def convert_universal(
     more_widgets [(package, adapter_widget row)] and more_atlases [UIMG recipe] go into the same packages.
     source_images is atlas_catalog([source, *resources]) and target_images atlas_catalog([*targets, *target_resources])
     when the caller already made them.
+    faces is rui_fonts.face_slots(source, the ui packages of the target). Without it the targets that have fonts decide.
     """
     source = Path(source).resolve(strict=True)
     output = Path(output).resolve()
@@ -147,6 +150,8 @@ def convert_universal(
     # Validate every input before creating the output folder so a rejected run leaves nothing behind.
     if any(not isinstance(image, str) or not image or "\0" in image for image in additional_images):
         raise ValueError('Additional image inputs must be exact nonempty resource names.')
+    if faces is None:
+        faces = face_slots(source, targets) if targets else {}
     output.mkdir(parents=True)
     paks = output / 'paks/Win64'
     paks.mkdir(parents=True)
@@ -162,7 +167,7 @@ def convert_universal(
         names = list(dict.fromkeys([own_name, *(also_named or {}).get(widget, ())]))
         for index, each in enumerate(names):
             project = convert_layout(
-                Path(retail['project']), output / 'projects/s3' / widget / str(index), each, **(layout_options or {}).get(widget, {})
+                Path(retail['project']), output / 'projects/s3' / widget / str(index), each, faces=faces, **(layout_options or {}).get(widget, {})
             )
             packed = recompile_project(Path(project['project']), output / 'widgets' / (each + '.rpak'), private_name=each, with_module=True)
             widget_paks.append(output / 'widgets' / (each + '.rpak'))
@@ -192,9 +197,10 @@ def convert_universal(
         source_images = atlas_catalog([source, *resources], output / 'resource_sources/retail') if wanted else {}
     if target_images is None:
         target_images = atlas_catalog([*targets, *target_resources], output / 'resource_sources/s3') if wanted else {}
-    missing = {image for image in wanted if not sprite_source(target_images, image)}
-    unavailable = sorted(image for image in missing if not sprite_source(source_images, image))
-    image_aliases = {image: name + '/' + image for image in sorted(missing - set(unavailable))}
+    # An image of the target game with the same name can be another picture, so it only stands in when the source has none.
+    ours = sorted(image for image in wanted if sprite_source(source_images, image))
+    unavailable = sorted(image for image in wanted - set(ours) if not sprite_source(target_images, image))
+    image_aliases = {image: name + '/' + image for image in ours}
     # Imported sprite identities stay private even when no target installation
     # was supplied. Other mods may already import any of these source images.
     program = install_program(source_dll, paks)
@@ -202,7 +208,7 @@ def convert_universal(
     consolidate_packages([*widget_paks, *(pak for pak, _ in more_widgets)], paks / f'{name}_widgets.rpak')
     adapter = write_adapter(paks / f'{name}_widgets.dll', [*rows, *(row for _, row in more_widgets)])
     grouped = {}
-    for image in sorted(missing - set(unavailable)):
+    for image in ours:
         grouped.setdefault(sprite_source(source_images, image), []).append(image)
     recipes = [
         build_atlas_recipe(

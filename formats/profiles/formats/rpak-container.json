@@ -7,6 +7,10 @@
       "7": 88,
       "8": 128
     },
+    "created": {
+      "_doc": "uint64 FILETIME of the build. The engine uses the asset of the newest pak when loaded paks share a GUID.",
+      "*": 8
+    },
     "compressed_size": {
       "_doc": "uint64 file size as stored on disk.",
       "*": 24

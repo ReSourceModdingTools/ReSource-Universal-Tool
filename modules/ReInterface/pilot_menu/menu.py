@@ -46,16 +46,18 @@ def write(path, text):
 def build_menu(game, source_id, target, folder, light, work, report):
     report('Reading the loadouts of Titanfall 2')
     data = catalog.build_catalog(game, target)
-    menus = layouts.build_layouts(game)
+    menus = layouts.build_layouts(game, len(data['boost']))
     report('Converting the widgets and pictures of the menu')
     paks, programs, routes, aliases, missing = widgets.convert(game, data, menus, target, work / 'ui')
     for name in missing:
         report(f'Titanfall 2 has no picture {name}')
     layouts.write_layouts(menus, folder, routes)
 
-    room, route = scene.room(game, target, source_id, work / 'room', f'{NAME}_environment', report)
-    if route != data['_preview'].get('environmentModel'):
-        raise ValueError(f'The room behind the menu was made as {route}, but the menu asks for {data["_preview"].get("environmentModel")}')
+    cards = {r['model']: data['boost'][r['itemRef']]['boostModel'] for r in catalog.boosts(game) if r['itemRef'] in data['boost']}
+    room, made = scene.room(game, target, source_id, work / 'room', f'{NAME}_environment', report, sorted(cards))
+    for model, route in {catalog.ENVIRONMENT: data['_preview'].get('environmentModel'), **cards}.items():
+        if made.get(model) != route:
+            raise ValueError(f'{model} was made as {made.get(model)}, but the menu asks for {route}')
     report('Converting the motes of the menu')
     paks += [room.pop('Win64'), *scene.motes(game, work / 'motes', f'{NAME}_motes')]
     tf2port.stage_paks(paks, folder, 'Win64')

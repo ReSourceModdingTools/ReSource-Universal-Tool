@@ -8,6 +8,7 @@ global function InitTF2CategorySelectionMenu
 global function InitTF2CamoSelectionMenu
 global function InitTF2ModSelectionMenu
 global function InitTF2PilotSelectionMenu
+global function InitTF2BoostMenu
 global function TF2Loadout_ShowFound
 
 struct
@@ -28,6 +29,8 @@ struct
     array categoryChoices
     string categoryFocus = ""
     var pilotSelection
+    var boostMenu
+    array boostChoices
     var panel
     table catalog
     array slots
@@ -64,6 +67,7 @@ void function TF2Loadout_ShowFound(array<bool> found)
         file.kept.clear()
         file.loaded = false
     }
+    TF2Loadout_SendBoost()
     AdvanceMenu(file.overview)
 }
 
@@ -86,6 +90,7 @@ void function InitTF2PilotLoadoutsOverview(var menu)
     AddMenuEventHandler(menu, eUIEvent.MENU_CLOSE, TF2Loadout_OverviewClose)
     AddMenuEventHandler(menu, eUIEvent.MENU_NAVIGATE_BACK, TF2Loadout_Back)
     AddMenuFooterOption(menu, LEFT, BUTTON_A, true, "#A_BUTTON_SELECT", "#SELECT")
+    AddMenuFooterOption(menu, LEFT, BUTTON_X, true, "%[X_BUTTON|]% Boosts", "Boosts", TF2Loadout_OpenBoosts, TF2Loadout_HasBoosts)
     AddMenuFooterOption(menu, LEFT, BUTTON_B, true, "#B_BUTTON_BACK", "#BACK")
 }
 
@@ -158,7 +163,7 @@ bool function TF2Loadout_HasPreviewMenu()
         return false
     foreach (var menu in [file.overview, file.menu, file.squareSelection,
         file.wideSelection, file.camoSelection, file.modSelection,
-        file.categorySelection, file.pilotSelection])
+        file.categorySelection, file.pilotSelection, file.boostMenu])
     {
         if (menu != null && active == menu)
             return true
@@ -563,6 +568,8 @@ void function TF2Loadout_Preview( var previewSlot = null )
     string presentation = "pilot"
     if (file.choosing && (file.selection == file.categorySelection || file.selection == file.wideSelection || (file.selection == file.camoSelection && file.editing.field != "camoIndex")))
         presentation = "weapon"
+    if (file.boostMenu != null && GetActiveMenu() == file.boostMenu)
+        presentation = "boost"
     RunClientScript( "UIToClient_TF2PilotPreview_Set", pilot, camo, weapon, menuAnimClass, weaponSkin, sourceClass, presentation, selectedBodygroupMods )
 }
 
@@ -1009,6 +1016,7 @@ void function TF2Loadout_Apply( var button )
         command += " " + (value == "" ? "-" : value)
     }
     ClientCommand( command )
+    TF2Loadout_SendBoost()
     RunClientScript("UIToClient_TF2Loadouts_SetAppliedKits", expect string(slot.passive1), expect string(slot.passive2))
 }
 
@@ -1358,4 +1366,106 @@ void function TF2Loadout_ShowModChoices()
         Hud_SetFocused(first)
         TF2Loadout_ChoiceFocused(first)
     }
+}
+
+// The boosts are 1 choice for the player, not part of a loadout, as in Titanfall 2.
+bool function TF2Loadout_HasBoosts()
+{
+    return file.catalog._order.boost.len() > 0
+}
+
+string function TF2Loadout_ChosenBoost()
+{
+    array ids = expect array(file.catalog._order.boost)
+    string chosen = GetConVarString(expect string(file.catalog._persistence.boost))
+    if (chosen in file.catalog.boost || ids.len() == 0)
+        return chosen
+    return expect string(ids[0])
+}
+
+// The server keeps the choice until the player leaves, so it gets the saved one when the menu opens and with each loadout.
+void function TF2Loadout_SendBoost()
+{
+    if (IsFullyConnected() && TF2Loadout_HasBoosts())
+        ClientCommand("resource_tf2_boost_select " + TF2Loadout_ChosenBoost())
+}
+
+void function TF2Loadout_OpenBoosts(var button)
+{
+    AdvanceMenu(file.boostMenu)
+}
+
+void function InitTF2BoostMenu(var menu)
+{
+    file.boostMenu = menu
+    AddMouseMovementCaptureHandler(Hud_GetChild(menu, "ModelRotateMouseCapture"), TF2Loadout_RotatePreview)
+    var grid = Hud_GetChild(menu, "GridPanel")
+    file.boostChoices.clear()
+    for (int index = 0; index < TF2PilotLoadouts_GetCatalog()._order.boost.len(); index++)
+    {
+        var button = Hud_GetChild(grid, "Button" + index)
+        button.s.tf2Boost <- index
+        file.boostChoices.append(button)
+        Hud_AddEventHandler(button, UIE_GET_FOCUS, TF2Loadout_BoostFocused)
+        Hud_AddEventHandler(button, UIE_CLICK, TF2Loadout_BoostClicked)
+    }
+    AddMenuEventHandler(menu, eUIEvent.MENU_SHOW, TF2Loadout_BoostShow)
+    AddMenuEventHandler(menu, eUIEvent.MENU_CLOSE, TF2Loadout_OverviewClose)
+    AddMenuEventHandler(menu, eUIEvent.MENU_NAVIGATE_BACK, TF2Loadout_Back)
+    AddMenuFooterOption(menu, LEFT, BUTTON_A, true, "#A_BUTTON_SELECT", "#SELECT")
+    AddMenuFooterOption(menu, LEFT, BUTTON_B, true, "#B_BUTTON_BACK", "#BACK")
+}
+
+void function TF2Loadout_BoostShow()
+{
+    array ids = expect array(file.catalog._order.boost)
+    string chosen = TF2Loadout_ChosenBoost()
+    TF2Loadout_Preview()
+    foreach (int index, var button in file.boostChoices)
+    {
+        bool used = index < ids.len()
+        Hud_SetVisible(button, used)
+        Hud_SetEnabled(button, used)
+        if (!used)
+            continue
+        string id = expect string(ids[index])
+        RuiSetImage(Hud_GetRui(button), "buttonImage", TF2Loadout_BoostImage(id))
+        Hud_SetSelected(button, id == chosen)
+        if (id == chosen)
+        {
+            Hud_SetFocused(button)
+            TF2Loadout_BoostFocused(button)
+        }
+    }
+}
+
+asset function TF2Loadout_BoostImage(string id)
+{
+    return expect asset(file.catalog.boost[id].image)
+}
+
+void function TF2Loadout_BoostFocused(var button)
+{
+    array ids = expect array(file.catalog._order.boost)
+    int index = expect int(button.s.tf2Boost)
+    if (index >= ids.len())
+        return
+    string id = expect string(ids[index])
+    table boost = expect table(file.catalog.boost[id])
+    TF2Loadout_Details(file.boostMenu, boost)
+    RuiSetInt(Hud_GetRui(Hud_GetChild(file.boostMenu, "ActivationCosts")), "activationCost", expect int(boost.activationCost))
+    if (IsFullyConnected())
+        RunClientScript("UIToClient_TF2PilotPreview_SetBoost", id)
+}
+
+void function TF2Loadout_BoostClicked(var button)
+{
+    array ids = expect array(file.catalog._order.boost)
+    int index = expect int(button.s.tf2Boost)
+    if (index >= ids.len())
+        return
+    SetConVarString(expect string(file.catalog._persistence.boost), expect string(ids[index]))
+    SavePlayerSettings()
+    TF2Loadout_SendBoost()
+    TF2Loadout_Back()
 }

@@ -7,7 +7,7 @@ from .kv import Entry, Scheme, descendants, entry, parse, render
 
 FOLDER = 'scripts/resource/ui/menus/resource_tf2_loadout/'
 SOURCE = 'resource/ui/menus/'
-MENUS = ('editpilotloadout', 'abilityselect', 'pilotloadouts', 'categoryselect', 'modselect')
+MENUS = ('editpilotloadout', 'abilityselect', 'pilotloadouts', 'categoryselect', 'modselect', 'burn_cards')
 
 
 def child(node, name):
@@ -196,6 +196,25 @@ def popup(menu, standard):
     menu.children.append(copy.deepcopy(child(standard, 'FooterButtons')))
 
 
+def boost_select(menu, grid, count):
+    """The boosts in 2 columns. Titanfall 2 places these buttons from script: 224 x 112 with 6 between them, row by row."""
+    drop(menu, 'MatchmakingStatus')
+    child(menu, 'MenuTitle').set('labelText', '#MENU_BURNCARD_MENU')
+    rows = (count + 1) // 2
+    chosen = []
+    for index in range(count):
+        row, column = divmod(index, 2)
+        button = child(grid, f'GridButton{row}x{column}')
+        button.key = f'Button{index}'
+        near = {'navLeft': row * 2 + 1 - column, 'navRight': row * 2 + 1 - column, 'navUp': (row - 1) % rows * 2 + column, 'navDown': (row + 1) % rows * 2 + column}
+        for key, value in dict(xpos=column * 230, ypos=row * 118, wide=224, tall=112, visible=1).items():
+            button.set(key, value)
+        for key, value in near.items():
+            button.set(key, f'Button{min(value, count - 1)}')
+        chosen.append(button)
+    grid.children = chosen
+
+
 def input_only_on_buttons(nodes):
     """Season 3 lets every control catch the mouse unless its layout says no."""
     for node in descendants(nodes):
@@ -205,7 +224,7 @@ def input_only_on_buttons(nodes):
             node.set('KeyboardInputEnabled', int(kind == 'RuiButton'))
 
 
-def build_layouts(game):
+def build_layouts(game, boosts=0):
     layouts = read_layouts(game)
     menu = {n: nodes[0].children[0] for n, nodes in layouts.items()}
     standard = menu['abilityselect.menu']
@@ -219,6 +238,7 @@ def build_layouts(game):
     layouts['weaponselect.menu'] = [Entry(FOLDER + 'weaponselect.menu', children=[wide])]
     layouts['pilotselect.menu'] = [Entry(FOLDER + 'pilotselect.menu', children=[pilot_select(standard)])]
     layouts['camoselect.menu'] = camo_grid(standard)
+    boost_select(menu['burn_cards.menu'], layouts['burn_card_selection_grid.res'][0], boosts)
     layouts.pop('button_locked_tooltip.res', None)
     # The guns of a category open in the wide menu, so these are only there because the layout names them.
     weapons = [n for n in menu['categoryselect.menu'].children if n.key.startswith('WeaponButton')]

@@ -85,6 +85,8 @@ def saved_choices(catalog):
             (slot['name'], f'Pilot loadout {number} display name', dict(default=default['name'])),
             (slot['data'], f'Pilot loadout {number} catalog selections', dict(default='')),
         ]
+    if 'boost' in saved:
+        rows.append((saved['boost'], 'Selected Titanfall boost', dict(default=saved['firstBoost'])))
     return rows
 
 

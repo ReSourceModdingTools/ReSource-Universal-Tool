@@ -30,7 +30,7 @@ import miles_v40_occlusion as occlusion  # noqa: E402
 import port_sounds  # noqa: E402
 import sound_names  # noqa: E402
 from formats.menu_scene_lighting import append_source_cubemap as cube  # noqa: E402
-from pilot_menu import catalog, kv, lighting, menu, scene, scripts, stock  # noqa: E402
+from pilot_menu import catalog, kv, layouts, lighting, menu, scene, scripts, stock  # noqa: E402
 
 BUNDLED = ROOT / 'modules/ReDeploy/bundled/tf2-lobby-loadouts'
 PAYLOAD = BUNDLED / 'payload/mods/ResourceTF2PilotLoadouts/scripts/vscripts'
@@ -88,6 +88,33 @@ class Catalog(unittest.TestCase):
         self.assertEqual(text.count('case $"mdl/a.rmdl"'), 1)
         self.assertIn('sourceIndex >= 4', text)
 
+    def test_a_pilot_without_a_row_takes_the_suit_with_its_body(self):
+        rows = [dict(id=f'{f}_male', family=f, body=b) for f, b in (('a', 'models/x.mdl'), ('b', 'models/y.mdl'), ('c', 'models\\Y.mdl'), ('d', 'models/z.mdl'))]
+        table = [dict(type='b', image='B'), dict(type='a', image='A')]
+        self.assertEqual([(f, r['image']) for f, _, r in catalog.suits(rows, table)], [('b', 'B'), ('a', 'A'), ('c', 'B')])
+
+    def test_the_boost_is_1_choice_of_the_player(self):
+        saved = dict(active='active', slots=[], boost='chosen', firstBoost='x')
+        self.assertEqual(scripts.saved_choices({'_persistence': saved, '_defaults': []})[-1][::2], ('chosen', dict(default='x')))
+
+
+class Boosts(unittest.TestCase):
+    def test_the_grid_has_1_button_for_each_boost(self):
+        for count in (12, 5, 0):
+            grid = kv.Entry('grid', children=[kv.entry(f'GridButton{r}x{c}', visible=0) for r in range(8) for c in range(8)])
+            page = kv.entry('menu')
+            page.children = [kv.entry('MatchmakingStatus'), kv.entry('MenuTitle', labelText='#OLD')]
+            layouts.boost_select(page, grid, count)
+            self.assertEqual([b.key for b in grid.children], [f'Button{i}' for i in range(count)])
+            self.assertEqual({b.get(k) for b in grid.children for k in ('navUp', 'navDown', 'navLeft', 'navRight')} - {b.key for b in grid.children}, set())
+            self.assertEqual(len({(b.get('xpos'), b.get('ypos')) for b in grid.children}), count)
+
+    def test_every_menu_is_added_and_closed(self):
+        text = (PAYLOAD / 'ui/ui_tf2_pilot_loadouts_integration.nut').read_text(encoding='utf-8')
+        menus = set(re.findall(r'var (\w+) = AddMenu\(', text))
+        for step in ('Init\\w+Menu|InitTF2PilotLoadoutsOverview', 'TF2PilotLoadouts_InitLateMenu', 'CloseMenu'):
+            self.assertLessEqual(menus, set(re.findall(rf'^  (?:{step})\((\w+)\)', text, re.M)), step)
+
 
 class Motes(unittest.TestCase):
     def test_the_effect_names_the_converted_material(self):
@@ -109,6 +136,19 @@ class Motes(unittest.TestCase):
         written = write.call_args.args[0]['effects'][0]
         self.assertEqual(written['elements'][0]['material'], f'particle/{scene.NAMESPACE}/x.vmt')
         self.assertEqual(len(written['dependencies']), 1)
+
+
+class Bloom(unittest.TestCase):
+    def test_the_shader_goes_where_the_game_opens_it(self):
+        def build(ours, stock, out):
+            (out / 'shaders/fxc').mkdir(parents=True)
+            (out / 'shaders/fxc/bloom.vcs').write_bytes(b'x')
+
+        with tempfile.TemporaryDirectory() as folder, mock.patch.object(scene, 'shader'):
+            with mock.patch.object(scene.source_bloom, 'build', build):
+                scene.bloom(mock.MagicMock(), folder, Path(folder) / 'work', Path(folder) / 'mod')
+            files = [p.relative_to(Path(folder) / 'mod').as_posix() for p in Path(folder, 'mod').rglob('*.vcs')]
+        self.assertEqual(files, ['overrides/shaders/fxc/bloom.vcs'])
 
 
 class Lighting(unittest.TestCase):

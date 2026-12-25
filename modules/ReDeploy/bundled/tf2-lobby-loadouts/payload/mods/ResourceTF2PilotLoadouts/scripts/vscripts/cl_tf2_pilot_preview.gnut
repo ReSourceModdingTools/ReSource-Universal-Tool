@@ -2,6 +2,7 @@ untyped
 
 global function TF2PilotPreview_Init
 global function UIToClient_TF2PilotPreview_Set
+global function UIToClient_TF2PilotPreview_SetBoost
 global function UIToClient_TF2PilotPreview_Close
 global function UIToClient_TF2PilotPreview_Rotate
 
@@ -22,6 +23,9 @@ struct
  entity cameraTarget
  vector baseAngles
  float rotateYaw = 0.0
+ entity boost
+ entity boostMover
+ float boostYaw = 0.0
  float mouseDeltaX = 0.0
  vector origin
  vector angles
@@ -46,6 +50,7 @@ void function TF2PilotPreview_Destroy()
   file.player.ClearMenuCameraEntity()
   file.player.SetScriptMenuOff()
  }
+ TF2PilotPreview_RemoveBoost()
  if (IsValid(file.weapon))
   file.weapon.Destroy()
  if (IsValid(file.model))
@@ -82,7 +87,15 @@ void function TF2PilotPreview_WatchOwner(entity player)
  {
   if (IsValid(file.model) && IsValid(file.mover))
   {
-   file.rotateYaw = (file.rotateYaw + file.mouseDeltaX * FrameTime()) % 360.0
+   // The mouse turns the boost card while it is shown, and the pilot otherwise.
+   if (IsValid(file.boostMover))
+   {
+    file.boostYaw = (file.boostYaw + file.mouseDeltaX * FrameTime()) % 360.0
+    vector cardAngles = file.scene.GetAttachmentAngles(file.scene.LookupAttachment("HEADFOCUS"))
+    file.boostMover.SetAngles(AnglesCompose(cardAngles, <0,file.boostYaw,0>))
+   }
+   else
+    file.rotateYaw = (file.rotateYaw + file.mouseDeltaX * FrameTime()) % 360.0
    file.mouseDeltaX = 0.0
    if (IsValid(file.scene))
     file.baseAngles = file.scene.GetAttachmentAngles(file.scene.LookupAttachment("ORIGIN"))
@@ -108,7 +121,49 @@ void function UIToClient_TF2PilotPreview_Close()
 
 string function TF2PilotPreview_CameraSequence(string presentation)
 {
+ if (presentation == "boost")
+  return "camera_menu_burncard_idle"
  return presentation == "weapon" ? "camera_menu_loadout_edit_idle_01" : "camera_menu_loadout_idle_01"
+}
+
+void function TF2PilotPreview_RemoveBoost()
+{
+ if (IsValid(file.boost))
+  file.boost.Destroy()
+ if (IsValid(file.boostMover))
+  file.boostMover.Destroy()
+ file.boost = null
+ file.boostMover = null
+ file.boostYaw = 0.0
+}
+
+// Titanfall 2 UpdateBoostModel: the card stands where the head of the scene model is, and its skin shows the boost.
+// The scene is a Titanfall 2 pilot, so without one there is only the page.
+void function UIToClient_TF2PilotPreview_SetBoost(string ref)
+{
+ table catalog = TF2PilotLoadouts_GetCatalog()
+ if (!file.active || !IsValid(file.scene) || !(ref in catalog.boost))
+  return
+ int attachment = file.scene.LookupAttachment("HEADFOCUS")
+ if (attachment <= 0)
+  return
+ asset model = expect asset(catalog.boost[ref].boostModel)
+ if (IsValid(file.boost) && file.boost.GetModelName() != model)
+  TF2PilotPreview_RemoveBoost()
+ if (!IsValid(file.boost))
+ {
+  vector origin = file.scene.GetAttachmentOrigin(attachment)
+  vector angles = file.scene.GetAttachmentAngles(attachment)
+  file.boostMover = CreateClientsideScriptMover($"mdl/dev/empty_model.rmdl", origin, angles)
+  file.boostMover.SetParent(file.scene, "HEADFOCUS", false, 0.0)
+  file.boost = CreateClientSidePropDynamic(origin, angles, model)
+  file.boost.MakeSafeForUIScriptHack()
+  file.boost.SetVisibleForLocalPlayer(0)
+  file.boost.SetParent(file.boostMover)
+  file.boost.SetLocalOrigin(<0,0,0>)
+  file.boost.SetLocalAngles(<0,0,90>)
+ }
+ file.boost.SetSkin(expect int(catalog.boost[ref].skinIndex))
 }
 
 // Without a Titanfall 2 pilot there is no camera animation. Then the camera looks at the whole model from the front, with
@@ -140,6 +195,8 @@ void function UIToClient_TF2PilotPreview_Set(string pilotId, int camoIndex, stri
  bool animationClassChanged = file.menuAnimClass != menuAnimClass
  file.presentation = presentation
  file.menuAnimClass = menuAnimClass
+ if (presentation != "boost")
+  TF2PilotPreview_RemoveBoost()
  bool createdScene = !file.active
  if (createdScene)
  {
@@ -240,6 +297,10 @@ void function UIToClient_TF2PilotPreview_Set(string pilotId, int camoIndex, stri
   else
    pose = "pt_menu_loadout_edit_idle_01"
  }
+
+ // Titanfall 2 leaves the pilot in its main pose behind the boosts.
+ if (presentation == "boost")
+  pose = (menuAnimClass.tolower() == "small" || menuAnimClass == "0") ? "pt_menu_main_idle_02" : "pt_menu_main_idle_01"
 
  asset weaponModel = weaponName != "" ? GetWeaponInfoFileKeyFieldAsset_Global(weaponName, "playermodel") : $""
  if (IsValid(file.weapon) && file.weapon.GetModelName() != weaponModel)

@@ -28,13 +28,13 @@ def pack(plan, folder, what):
     return path
 
 
-def room(game, target, source_id, work, name, report):
-    """Port the room. Returns ({platform: pak}, its route in the game)."""
+def room(game, target, source_id, work, name, report, others=()):
+    """Port the room and the other models of the menu. Returns ({platform: pak}, {model: its route in the game})."""
     shutil.rmtree(work, ignore_errors=True)
     routes = tf2port.port_models(
-        [ENVIRONMENT], work / 'mod', name, game=target, source_root=game.source.root, source_id=source_id, work=work / 'port', tools=game.tools, report=report,
+        [ENVIRONMENT, *others], work / 'mod', name, game=target, source_root=game.source.root, source_id=source_id, work=work / 'port', tools=game.tools, report=report,
     )
-    return {p.parent.name: p for p in (work / 'mod/paks').rglob('*.rpak')}, routes[ENVIRONMENT]
+    return {p.parent.name: p for p in (work / 'mod/paks').rglob('*.rpak')}, routes
 
 
 def motes(game, work, name):
@@ -83,4 +83,5 @@ def bloom(game, target, work, folder):
     ours = shader(game.tools, game.source.root.glob(game.source.data['model_archives']), work / 'source')
     stock = shader(game.tools, (Path(target) / 'vpk').glob('*client_*_dir.vpk'), work / 'target')
     source_bloom.build(ours, stock, work / 'made')
-    shutil.copytree(work / 'made/shaders', folder / 'shaders', dirs_exist_ok=True)
+    # The game opens legacy shaders on PLATFORM only, and of a mod only the overrides folder is mounted there.
+    shutil.copytree(work / 'made/shaders', folder / 'overrides/shaders', dirs_exist_ok=True)

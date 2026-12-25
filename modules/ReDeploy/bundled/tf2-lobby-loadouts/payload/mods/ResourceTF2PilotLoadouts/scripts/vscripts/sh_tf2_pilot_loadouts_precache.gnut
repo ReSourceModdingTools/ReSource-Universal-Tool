@@ -8,5 +8,7 @@ void function TF2PilotLoadouts_PrecacheModels()
  table catalog = TF2PilotLoadouts_GetCatalog()
  if ("environmentModel" in catalog._preview)
   PrecacheModel(expect asset(catalog._preview.environmentModel))
+ foreach (string id, table boost in expect table(catalog.boost))
+  PrecacheModel(expect asset(boost.boostModel))
  PrecacheModel($"mdl/dev/empty_model.rmdl")
 }

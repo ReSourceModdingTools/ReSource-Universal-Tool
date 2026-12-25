@@ -779,6 +779,12 @@ def stage_paks(paks, folder, platform, preload=True):
         (target / redeploy.PAKS['preload_list']).write_text(f'{redeploy.PAKS["preload_key"]}:\n[\n{rows}]\n', encoding='utf-8', newline='\n')
 
 
+def ported_routes(profile, routes, source, sha256):
+    """Which of these model routes a porter gave this source model: the file has its name, the folder the start of its hash."""
+    stem = porter_stem(PurePosixPath(source.replace('\\', '/')).stem)
+    return [r for r in routes if (m := re.match(profile['evidence']['mdl_']['route'], r)) and PurePosixPath(r).stem == stem and sha256.startswith(m['hash'])]
+
+
 def port_models(names, folder, pack, *, game, source_root, work, source_id=None, change=None, tools=None, source=None, report=lambda text: None):
     """Port models known by their source path into 1 pak of the mod folder, for clients and servers.
 
@@ -800,11 +806,9 @@ def port_models(names, folder, pack, *, game, source_root, work, source_id=None,
     if blocked or not pak:
         raise ValueError('; '.join(f'{u["name"]}: {u["reason"]}' for u in blocked) or f'No {label} model could be ported')
     routes = {}
-    rule = profile['evidence']['mdl_']['route']
     content = [a['name'] for a in made(tools, pak).values() if a['type'] == 'mdl_']
     for unit in ported:
-        stem = porter_stem(PurePosixPath(unit['source']).stem)
-        hits = [n for n in content if (m := re.match(rule, n)) and m['stem'] == stem and unit['sha256'].startswith(m['hash'])]
+        hits = ported_routes(profile, content, unit['source'], unit['sha256'])
         if len(hits) != 1:
             raise ValueError(f'{unit["name"]} is not in the finished pak')
         routes[unit['name']] = hits[0]

@@ -31,7 +31,7 @@ from import_opaque_skn import (
     write_skin_color_wrapper,
     SkinLayout,
 )
-from material_creator import save_project
+from material_creator import save_project, publish_project
 from shader_contract import material_shader, analyze, pass_features, verified_shaderset
 from source_lighting_features import source_lighting_flags
 
@@ -554,7 +554,7 @@ def import_cut_color_skn(
                     gpu_visual_parity=False,
                 ),
             )
-        staged.rename(destination)
+        publish_project(staged, destination)
     return destination / "build.json"
 
 

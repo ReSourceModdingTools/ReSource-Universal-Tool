@@ -5,7 +5,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 
 from import_spline_vmt import original_texture, spline_profile
-from material_creator import save_project
+from material_creator import save_project, publish_project
 from particle_vmt import parse_spritecard
 
 ANIMATED_DIRT_ROUTE = ("SpriteCard VMT", "PTCS", "Animated dirt spline with vertex fog")
@@ -74,7 +74,7 @@ def save_animated_project(destination, package_name, material_name, material, ub
         build["files"].insert(-1, {"_type": "txan", "_path": txan_route})
         build.update(assetsDir=str(destination / "assets"), outputDir=str(destination / "output"))
         manifest.write_text(json.dumps(build, indent=2) + "\n", encoding="utf-8")
-        staged.rename(destination)
+        publish_project(staged, destination)
     return destination / "build.json"
 
 

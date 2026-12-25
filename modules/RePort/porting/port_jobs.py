@@ -10,6 +10,7 @@ import time
 from zipfile import ZipFile, BadZipFile
 
 from batch_work_cache import _atomic, _identity, _lock, _receipt, _sha
+from material_creator import publish_project
 
 
 def fingerprint(files, root):
@@ -221,7 +222,7 @@ def project(cache, key, job, produce, pool=None):
                     pass
                 else:
                     if stage.exists():
-                        stage.rename(job)
+                        publish_project(stage, job)
                     hit = True
             if not hit:
                 result = produce()

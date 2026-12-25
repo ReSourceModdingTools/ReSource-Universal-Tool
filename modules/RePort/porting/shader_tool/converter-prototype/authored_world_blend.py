@@ -9,7 +9,7 @@ from tempfile import TemporaryDirectory
 from import_compatible_wld import write_world_depth
 from import_cut_color_wld import write_world_color, color_state, DEPTH_PASSES, BLEND
 from import_cut_depth_skn import SOURCE_STATE, ZERO_LINKS
-from material_creator import save_project, pack_project
+from material_creator import save_project, pack_project, publish_project
 
 ROLES = {'0': 'albedoTexture', '1': 'normalTexture', '2': 'glossTexture', '3': 'specularTexture'}
 
@@ -158,7 +158,7 @@ def prepare(request, packer=None):
         build['files'].append(primary_entry)
         build.update(assetsDir=str(output / 'assets'), outputDir=str(output / 'output'))
         manifest.write_text(json.dumps(build, indent=2), encoding="utf-8")
-        staged.rename(output)
+        publish_project(staged, output)
         manifest = output / 'build.json'
     packed = bool(request.get('pack', True))
     if packed:

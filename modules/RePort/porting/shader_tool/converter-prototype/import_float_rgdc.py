@@ -16,7 +16,7 @@ from import_opaque_fix import (
     texture_for_slot,
     write_json,
 )
-from material_creator import ASSET_NAME, MATERIAL_STATE_FIELDS, PACKAGE_NAME, add_pass_material, save_project
+from material_creator import ASSET_NAME, MATERIAL_STATE_FIELDS, PACKAGE_NAME, add_pass_material, save_project, publish_project
 from shader_contract import material_shader, analyze, pass_features, verified_shaderset
 from windows_shader_compiler import compile_hlsl
 from write_shaderset import write_shaderset
@@ -311,5 +311,5 @@ def import_float_rgdc(
         build["files"].append(main_entry)
         build.update(assetsDir=str(destination / "assets"), outputDir=str(destination / "output"))
         write_json(manifest, build)
-        project.rename(destination)
+        publish_project(project, destination)
     return destination / "build.json"

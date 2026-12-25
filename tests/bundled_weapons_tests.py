@@ -109,6 +109,16 @@ class NamesOfAssets(unittest.TestCase):
         table.harvest('Play( $"ns/P_Muzzle" )')
         self.assertEqual(set(table.effects), {'p_muzzle'})
 
+    def test_a_model_with_a_long_name_is_found_under_the_name_the_porter_gives_it(self):
+        from pilot_menu import catalog
+
+        name, digest = 'models/weapons/shoulder_rocket_SRAM/w_shoulder_rocket_SRAM_v2.mdl', 'a7a8f3fc' + '0' * 56
+        self.assertEqual(catalog.route(name, digest), 'mdl/ports/w_shoulder_rocket_sram_v2_a7a8f3fc/w_shoulder_rocket_sram_v2.rmdl')
+        # An older version of the porter cut the name of the folder. The model in it is the same.
+        cut = 'mdl/ports/w_shoulder_rocket_sram_v_a7a8f3fc/w_shoulder_rocket_sram_v2.rmdl'
+        other = 'mdl/ports/w_shoulder_rocket_sram_v2_11111111/w_shoulder_rocket_sram_v2.rmdl'
+        self.assertEqual(build.tf2port.ported_routes(build.tf2port.load_profile(), [other, cut], name, digest), [cut])
+
     def test_a_port_after_another_still_has_the_surface_list(self):
         import shutil
         import resource_model.surface_cache as cache
@@ -298,6 +308,7 @@ class Classes(unittest.TestCase):
 
     def test_installed_models_are_not_converted_again(self):
         mod = self.made_mod('TFWeapons', {})
+        mod.games.profile = build.tf2port.load_profile()
         mod.reuse, route = True, 'mdl/ports/w_gun_abcdef01/w_gun.rmdl'
         mod.games.source = types.SimpleNamespace(named_models=lambda names: [('pak', n, 'abcdef0123') for n in names])
         mod.games.installed_models = {route: Path('there.rpak')}

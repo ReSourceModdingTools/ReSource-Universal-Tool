@@ -19,7 +19,7 @@ from import_cut_color_wld import color_state, write_world_color, DEPTH_PASSES, B
 from import_cut_depth_wld import write_world_cut_depth
 from import_wld_decal import TARGET_BLEND as TRANSLUCENT_BLEND
 from import_cut_depth_skn import SOURCE_STATE, ZERO_LINKS
-from material_creator import save_project, _publish_project
+from material_creator import save_project, publish_project
 from shader_abi import inspect_shader_abi
 from shader_abi_plan import canonical
 from windows_shader_compiler import compile_hlsl
@@ -629,5 +629,5 @@ def import_compatible_world(data, source_json, root, destination, package_name, 
             ],
         )
         (staged / 'conversion.json').write_text(json.dumps(receipt, indent=2), encoding="utf-8")
-        _publish_project(staged, destination)
+        publish_project(staged, destination)
     return destination / 'build.json'

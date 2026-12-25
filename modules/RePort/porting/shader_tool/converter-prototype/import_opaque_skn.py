@@ -9,7 +9,7 @@ from tempfile import TemporaryDirectory
 
 from convert_shader import SKIN_DEPTH_CONTRACT, SKIN_VSM_CONTRACT, convert_depth
 from import_opaque_fix import AO_CAVITY, EMISSIVE, FOUR_MAP, MATERIAL_LAYOUT, texture_for_slot, write_json
-from material_creator import ASSET_NAME, OPAQUE_TEXTURE_ROLES, PACKAGE_NAME, add_pass_material, save_project
+from material_creator import ASSET_NAME, OPAQUE_TEXTURE_ROLES, PACKAGE_NAME, add_pass_material, save_project, publish_project
 from shader_contract import material_shader, contract_digest, shader_contract
 from source_lighting_features import source_lighting_flags
 from windows_shader_compiler import compile_hlsl
@@ -672,5 +672,5 @@ def save_skin_graph(
         build["files"].append({"_type": "matl", "_path": main_route})
         build.update(assetsDir=str(destination / "assets"), outputDir=str(destination / "output"))
         write_json(manifest, build)
-        staged.rename(destination)
+        publish_project(staged, destination)
     return destination / "build.json"

@@ -22,7 +22,7 @@ from import_compatible_wld import (
 )
 from import_float_rgdc import compile_float_vertex, float_wrapper, depth_wrapper, depth_state, PASSES
 from import_opaque_fix import PASS_LINK_FIELDS
-from material_creator import MATERIAL_STATE_FIELDS, save_project
+from material_creator import MATERIAL_STATE_FIELDS, save_project, publish_project
 from shader_abi import inspect_shader_abi
 from shader_contract import contract_digest, shader_contract
 from windows_shader_compiler import compile_hlsl
@@ -714,7 +714,7 @@ def _emit_surface(
             retained_unused_source_slots=['1'] if kind == 'flow_cut' else [],
         )
         (project / 'conversion.json').write_text(json.dumps(receipt, indent=2), encoding="utf-8")
-        project.rename(destination)
+        publish_project(project, destination)
     return destination / 'build.json'
 
 
@@ -863,7 +863,7 @@ def import_compatible_fade(data, source_json, root, destination, package_name, m
                 target_profile='s3-rgdc-scrolling-additive-compatible',
             )
         (project / 'conversion.json').write_text(json.dumps(receipt, indent=2), encoding="utf-8")
-        project.rename(destination)
+        publish_project(project, destination)
     return destination / 'build.json'
 
 

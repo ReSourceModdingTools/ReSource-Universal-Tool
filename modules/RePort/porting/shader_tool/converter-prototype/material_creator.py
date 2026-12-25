@@ -172,7 +172,7 @@ def validate_project_inputs(name, material_name, material, buffer, shaderset, te
     return dimensions
 
 
-def _publish_project(staged, destination):
+def publish_project(staged, destination):
     """Publish once; briefly retry transient Windows directory sharing failures."""
     delays = (0.05, 0.1, 0.2, 0.4, 0.8)
     for attempt in range(len(delays) + 1):
@@ -290,7 +290,7 @@ def save_project(destination, name, material_name, material, buffer, shaderset, 
     with TemporaryDirectory(prefix=".material-", dir=destination.parent) as temporary:
         staged = Path(temporary) / "project"
         _write_project(staged, *project, dimensions=dimensions)
-        _publish_project(staged, destination)
+        publish_project(staged, destination)
     return destination / "build.json"
 
 

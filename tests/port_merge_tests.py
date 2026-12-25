@@ -4,7 +4,9 @@ import json
 from pathlib import Path
 import sys
 import tempfile
+import re
 import unittest
+import unittest.mock
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path[:0] = [str(ROOT / 'foundation/scripts'), str(ROOT / 'modules/RePort/porting')]
@@ -69,6 +71,30 @@ class Merge(unittest.TestCase):
         manifest, data = merged('good', left, True)
         self.assertEqual([f['_path'] for f in data['files'] if f['_type'] == 'txtr'], ['texture/a.rpak'])
         self.assertEqual(json.loads((manifest.parent / 'assets/material/m.json').read_text())['$textures'], {'0': 'texture/a.rpak'})
+
+    def test_no_material_step_gives_up_when_another_program_reads_the_new_folder(self):
+        """Windows does not rename a folder while a scanner has 1 of its files open."""
+        sys.path.insert(0, str(ROOT / 'modules/RePort/porting/shader_tool/converter-prototype'))
+        import material_creator
+
+        tool = Path(material_creator.__file__).parent
+        bare = [p.name for p in tool.glob('*.py') if p.stem != 'material_creator' and re.search(r'\b(staged|stage|project)\.rename\(', p.read_text(encoding='utf-8'))]
+        self.assertEqual(bare, [])
+        staged = self.top / 'staged'
+        staged.mkdir()
+        rename, tries = Path.rename, []
+
+        def busy_once(path, target):
+            tries.append(path)
+            if len(tries) == 1:
+                error = PermissionError('busy')
+                error.winerror = 5
+                raise error
+            return rename(path, target)
+
+        with unittest.mock.patch.object(Path, 'rename', busy_once):
+            material_creator.publish_project(staged, self.top / 'done')
+        self.assertTrue((self.top / 'done').is_dir())
 
     def test_only_files_of_the_project_are_taken(self):
         root = self.top / 'root'

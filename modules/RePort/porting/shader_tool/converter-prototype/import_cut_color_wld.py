@@ -12,7 +12,7 @@ from import_cut_depth_wld import write_world_cut_depth
 from import_cut_depth_skn import SOURCE_BLEND, SOURCE_STATE, ZERO_LINKS
 from import_opaque_fix import texture_for_slot
 from import_wld_decal import SHADERS, SOURCE_ROLES, SLOT_MAP
-from material_creator import save_project
+from material_creator import save_project, publish_project
 from shader_contract import material_shader
 from windows_shader_compiler import compile_hlsl_bytes
 
@@ -265,5 +265,5 @@ def import_cut_color_wld(data, source_json, root, destination, package_name, mat
         build["files"].append(original_entry)
         build.update(assetsDir=str(destination / "assets"), outputDir=str(destination / "output"))
         manifest_file.write_text(json.dumps(build, indent=2) + "\n", encoding="utf-8")
-        staged.rename(destination)
+        publish_project(staged, destination)
     return destination / "build.json"

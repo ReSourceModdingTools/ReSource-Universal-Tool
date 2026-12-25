@@ -98,7 +98,7 @@ def route(model, sha256):
     import universal_tf2port as tf2port
 
     stem = tf2port.porter_stem(PurePosixPath(model.replace('\\', '/')).stem)
-    return f'mdl/ports/{stem[:24]}_{sha256[:8]}/{stem}.rmdl'
+    return f'mdl/ports/{stem}_{sha256[:8]}/{stem}.rmdl'
 
 
 def pilot_settings(game, name):

@@ -26,7 +26,7 @@ for _folder in ('modules/RePort/porting', 'modules/ReInterface', 'modules/ReInte
 
 from effect_event_links import relink_project, started_effects  # noqa: E402
 import mod_banks  # noqa: E402
-from pilot_menu.catalog import TargetWeapons, route, weapon_classes  # noqa: E402
+from pilot_menu.catalog import TargetWeapons, weapon_classes  # noqa: E402
 from pilot_menu.game import Game as Tables  # noqa: E402
 from pilots import config_edits, effects, script_edits  # noqa: E402
 import port_sounds  # noqa: E402
@@ -262,8 +262,8 @@ class Mod:
         """The paks with these models. A model an installed mod has under the route the porter would give it is the same model."""
         games, names = self.games, sorted(names)
         if self.reuse:
-            routes = {n: route(n, found[2]) for n, found in zip(names, games.source.named_models(names)) if found}
-            there = {n: r for n, r in routes.items() if r in games.installed_models}
+            there = {n: hits[0] for n, found in zip(names, games.source.named_models(names))
+                     if found and (hits := tf2port.ported_routes(games.profile, games.installed_models, n, found[2]))}
             self.routes.update(there)
             self.packages.update({n: games.installed_models[r] for n, r in there.items()})
             names = [n for n in names if n not in there]
@@ -424,7 +424,7 @@ def add_sounds(games, mods, output, name, ahead=None):
     report = mod_banks.add_bank(
         games.game, owner.folder, output, games.work / 'sounds', name, sources=[games.root],
         events=sorted({n for m in mods for n in m.spec.get('sounds', {}).get('also', ())}),
-        packages=sorted(p for m in mods for p in (m.folder / 'paks' / CLIENT).glob('*.rpak')), scripts=[m.folder for m in mods], ahead=ahead)
+        packages=sorted(p for m in mods for p in (m.folder / 'paks').glob('*/*.rpak')), scripts=[m.folder for m in mods], ahead=ahead)
     for _, text in port_sounds.messages(report):
         games.report(text)
     assets.write_json(games.work / 'sounds.json', report)

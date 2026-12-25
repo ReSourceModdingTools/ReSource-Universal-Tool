@@ -294,7 +294,7 @@ def convert_opaque(
     for path in (tool / "shader_tool", tool / "shader_tool" / "converter-prototype"):
         if str(path) not in sys.path:
             sys.path.insert(0, str(path))
-    from material_creator import _publish_project, add_pass_material, save_project
+    from material_creator import publish_project, add_pass_material, save_project
 
     source, destination = Path(source).resolve(strict=True), Path(destination).resolve()
     material_name = materials._safe_name(material_name)
@@ -470,7 +470,7 @@ def convert_opaque(
             }
         _write_json(staged / "material-conversion.json", receipt)
         materials._cancel(cancel)
-        _publish_project(staged, destination)
+        publish_project(staged, destination)
     if emit:
         for warning in profile["warnings"]:
             emit({"kind": "log", "message": warning, "verbose": False})

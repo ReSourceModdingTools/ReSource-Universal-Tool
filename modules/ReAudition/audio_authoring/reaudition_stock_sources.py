@@ -2,12 +2,12 @@
 
 import os
 from pathlib import Path
-from tempfile import TemporaryDirectory
 import wave
 
 import audio_profiles
 from miles_v40_pack import BINK_AUTHORING_CHANNELS, BINK_PREVIEW_CHANNELS, bink_info, pcm_info
 from reaudition_stock_catalog import STREAM_TAG
+from rut_scratch import TemporaryDirectory
 
 _WAVE = 1
 _BINK = 2

@@ -2,10 +2,10 @@
 
 import json
 from pathlib import Path
-from tempfile import TemporaryDirectory
 
 from import_spline_vmt import original_texture, spline_profile
 from material_creator import save_project, publish_project
+from rut_scratch import TemporaryDirectory
 from particle_vmt import parse_spritecard
 
 ANIMATED_DIRT_ROUTE = ("SpriteCard VMT", "PTCS", "Animated dirt spline with vertex fog")

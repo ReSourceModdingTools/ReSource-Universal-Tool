@@ -8,7 +8,6 @@ import subprocess
 from pathlib import Path
 import struct
 import sys
-from tempfile import TemporaryDirectory
 
 HERE = Path(__file__).resolve().parent
 SHADERS = HERE / "shader_tool" / "converter-prototype"
@@ -293,6 +292,7 @@ def convert_opaque(
         if str(path) not in sys.path:
             sys.path.insert(0, str(path))
     from material_creator import publish_project, add_pass_material, save_project
+    from rut_scratch import TemporaryDirectory
 
     source, destination = Path(source).resolve(strict=True), Path(destination).resolve()
     material_name = materials._safe_name(material_name)

@@ -4,12 +4,12 @@ import json
 import struct
 from hashlib import sha256
 from pathlib import Path
-from tempfile import TemporaryDirectory
 
 from import_compatible_wld import write_world_depth
 from import_cut_color_wld import write_world_color, color_state, DEPTH_PASSES, BLEND
 from import_cut_depth_skn import SOURCE_STATE, ZERO_LINKS
 from material_creator import save_project, pack_project, publish_project
+from rut_scratch import TemporaryDirectory
 
 ROLES = {'0': 'albedoTexture', '1': 'normalTexture', '2': 'glossTexture', '3': 'specularTexture'}
 

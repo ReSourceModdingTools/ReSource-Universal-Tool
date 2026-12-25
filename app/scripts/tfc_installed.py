@@ -23,7 +23,7 @@ def progress(name, verbose, detail):
     print(f'[RUT] {name} finished in {time.monotonic()-start:.2f}s', file=sys.stderr, flush=True)
 
 
-from tempfile import TemporaryDirectory
+from rut_scratch import TemporaryDirectory
 
 
 def register(sub):

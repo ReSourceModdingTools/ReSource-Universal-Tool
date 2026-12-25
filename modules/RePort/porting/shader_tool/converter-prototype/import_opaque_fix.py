@@ -7,11 +7,11 @@ import math
 from pathlib import Path
 import re
 import struct
-from tempfile import TemporaryDirectory
 
 import dds_header
 from convert_shader import DEPTH_CONTRACT, VSM_CONTRACT, convert_depth
 from material_creator import ASSET_NAME, MATERIAL_STATE_FIELDS, OPAQUE_TEXTURE_ROLES, PACKAGE_NAME, add_pass_material, save_project, publish_project
+from rut_scratch import TemporaryDirectory
 # analyze, pass_features and shader_contract are re-exported for importers of this module.
 from shader_contract import material_shader, analyze, pass_features, shader_contract  # noqa: F401
 from source_lighting_features import source_lighting_flags

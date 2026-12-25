@@ -5,7 +5,6 @@ import json
 import math
 from pathlib import Path
 import struct
-from tempfile import TemporaryDirectory
 
 from import_opaque_fix import (
     PASS_LINK_FIELDS,
@@ -17,6 +16,7 @@ from import_opaque_fix import (
     write_json,
 )
 from material_creator import ASSET_NAME, MATERIAL_STATE_FIELDS, PACKAGE_NAME, add_pass_material, save_project, publish_project
+from rut_scratch import TemporaryDirectory
 from shader_contract import material_shader, analyze, pass_features, verified_shaderset
 from windows_shader_compiler import compile_hlsl
 from write_shaderset import write_shaderset

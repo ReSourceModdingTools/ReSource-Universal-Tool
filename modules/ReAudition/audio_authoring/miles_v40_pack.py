@@ -977,7 +977,7 @@ def compile_events(spec, project, intern, expressions, controllers, voice_classe
         compiled += event_blob(
             actions, [intern(name) for name in sorted(names)], events[event_name].get("native_settings")
         )
-    return bytes(directory), bytes(compiled), max(4, state_words * 4), event_inputs
+    return bytes(directory), bytes(compiled), max(4, state_words * 4), event_inputs, sorted(banks)
 
 
 def apply_play_authoring(play, action, routes, expressions, controllers, used, intern, classes, gain_db):
@@ -1267,7 +1267,7 @@ def build_project(ship, spec, base, out, *, legacy_source_event=None, stock_proj
         )
     )
     chains = bytearray()
-    event_directory, event_data_bytes, selection_bytes, event_inputs = compile_events(
+    event_directory, event_data_bytes, selection_bytes, event_inputs, source_banks = compile_events(
         spec, project, intern, expressions, controllers, voice_classes, chains, ship, project_path
     )
     scripts = []
@@ -1342,6 +1342,7 @@ def build_project(ship, spec, base, out, *, legacy_source_event=None, stock_proj
             for i, (ref, _) in enumerate(struct.iter_unpack("<II", event_directory))
         },
         sources=source_results,
+        sourceBanks=source_banks,
     )
     if no_falloff := without_falloff(spec):
         result["noFalloff"] = no_falloff

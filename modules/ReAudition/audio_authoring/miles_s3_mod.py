@@ -204,7 +204,8 @@ def export_mod(ship, spec, base, out, *, stock_project=None, side_project=False)
             (output_ship / 'audio.mprj').rename(output_ship / project_name)
         python = Path(sys.executable).with_name('python.exe')
         metadata = subprocess.run(
-            [str(python), '-B', str(Path(__file__).resolve()), str(sdk), str(output_ship), bank, project_name],
+            [str(python), '-B', str(Path(__file__).resolve()), str(sdk), str(output_ship), bank, project_name,
+             str(ship.resolve()), *result['sourceBanks']],
             capture_output=True,
             text=True,
             timeout=audio_profiles.worker_timeout(
@@ -390,8 +391,9 @@ def install_files(game, package, manifest_path, manifest):
         raise
 
 
-def read_native_event_metadata(sdk, ship, bank, project='audio.mprj'):
-    """Run in the exporter child, with Miles' Null Output Mixer."""
+def read_native_event_metadata(sdk, ship, bank, project='audio.mprj', stock=None, source_banks=()):
+    """Run in the exporter child, with Miles' Null Output Mixer. source_banks: the banks in stock that hold
+    recordings of this one; the game has them loaded, and without them Miles reads a source that is not there."""
     c.WinDLL('kernel32', winmode=0x800).SetErrorMode(0x8003)
     miles_path = sdk / 'mileswin64.dll'
     miles = c.WinDLL(str(miles_path), winmode=0x900)
@@ -402,8 +404,8 @@ def read_native_event_metadata(sdk, ship, bank, project='audio.mprj'):
         function.restype, function.argtypes = result, args
         return function
 
-    def path(name):
-        return os.fsencode(ship / name)
+    def path(name, folder=ship):
+        return os.fsencode(folder / name)
 
     params = u32(1)
     api('SetStartupParameters', None, c.POINTER(u32))(c.byref(params))
@@ -435,14 +437,15 @@ def read_native_event_metadata(sdk, ship, bank, project='audio.mprj'):
         raise ValueError('Miles rejected the exported project.')
     project_status = api('ProjectGetStatus', i32, ptr)
     wait(lambda: project_status(driver))
-    handle = api('BankLoad', ptr, ptr, text, text, text, text)(
-        driver, path(f'{bank}.mbnk'), path(f'{bank}_stream.mstr'), path(f'{bank}_english.mstr'), bank.encode('ascii')
-    )
-    if not handle:
-        raise ValueError('Miles rejected the exported bank.')
+    load = api('BankLoad', ptr, ptr, text, text, text, text)
     status = api('BankGetStatus', i32, ptr, c.POINTER(i32))
     patches = i32()
-    wait(lambda: status(handle, c.byref(patches)))
+    for name, folder in (*((name, stock) for name in source_banks), (bank, ship)):
+        files = (path(name + end, folder) for end in ('.mbnk', '_stream.mstr', '_english.mstr'))
+        handle = load(driver, *files, name.encode('ascii'))
+        if not handle:
+            raise ValueError(f'Miles rejected the bank {name}.')
+        wait(lambda: status(handle, c.byref(patches)))
 
     count = api('BankGetEventCount', u32, ptr)(handle)
     get_template = api('BankGetEventTemplateId', None, ptr, u32, ptr)
@@ -461,5 +464,5 @@ def read_native_event_metadata(sdk, ship, bank, project='audio.mprj'):
 
 
 if __name__ == '__main__':
-    install, ship, bank_name, project_file = sys.argv[1:]
-    print(json.dumps(read_native_event_metadata(Path(install), Path(ship), bank_name, project_file)))
+    install, ship, bank_name, project_file, stock, *banks = sys.argv[1:]
+    print(json.dumps(read_native_event_metadata(Path(install), Path(ship), bank_name, project_file, Path(stock), banks)))

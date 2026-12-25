@@ -2,6 +2,7 @@
 // know, lets his planner think 1 step and carries the answer out through the services of the other modules. It
 // touches the game only through them. Without world data there is nothing to judge cover by, then it stands down.
 #include "../actuation/actuation_api.hpp"
+#include "../actuation/jolt_api.hpp"
 #include "../comms/comms_api.hpp"
 #include "../core/module.hpp"
 #include "../debug/debug_api.hpp"
@@ -332,6 +333,30 @@ class Planner final : public Module, public PlannerWorld
         if (action.prepare || row.prepare_waits)
             prepare_later(who);
         sweep(who, row, host.time());
+        // The clip of a burning man shows his hits.
+        if (jolts_)
+            jolts_->ready(who, !facts.burning);
+    }
+
+    // Who was hit after his decision of this tick: the same decision again, so the hit goes through the same order of
+    // what may take his body, and the clip is in what the players are sent for this tick.
+    void after_tick(Host& host, double) override
+    {
+        std::vector<Handle> hit;
+        for (const auto& [who, row] : rows_)
+            if (!row.wounds.empty())
+                hit.push_back(who);
+        for (const Handle who : hit)
+            if (void* const npc = host.npc(who))
+            {
+                Snapshot snapshot;
+                if (host.snapshot(npc, snapshot))
+                    decision(host, npc, snapshot);
+            }
+        // Who takes no decisions any more has nothing to show.
+        for (const Handle who : hit)
+            if (const auto row = rows_.find(who); row != rows_.end())
+                row->second.wounds.clear();
     }
 
     void* selected(Host& host, void* npc, void* record, int, const char*) override
@@ -527,6 +552,7 @@ class Planner final : public Module, public PlannerWorld
         ordnance_ = service_of<Ordnance>(host, "ordnance");
         outfits_ = service_of<Outfits>(host, "outfit");
         repertoire_ = service_of<Repertoire>(host, "repertoire");
+        jolts_ = service_of<Jolts>(host, "jolts");
     }
     // Whether comms says this kind of message at all. A kind without a row of its own uses the row above it.
     bool voiced(std::string_view kind) const
@@ -657,6 +683,7 @@ class Planner final : public Module, public PlannerWorld
     Ordnance* ordnance_ = nullptr;
     Outfits* outfits_ = nullptr;
     Repertoire* repertoire_ = nullptr;
+    Jolts* jolts_ = nullptr;
 };
 
 void Planner::take_order(Handle who, Row& row, double now)
@@ -1266,6 +1293,11 @@ double Planner::play(Handle npc, const MoveClip& clip, const double* yaw, double
     double seconds = 0;
     if (clip.kind == ClipKind::use)
     {
+        // The player at this machine sees it with the next picture, or has seen it when his shot landed. The server's
+        // clip would be a second jolt 0.1 s later. It is for the others, who see his body react when it does.
+        if (jolts_ && clip.name == jolts_->use() && (row->second.played || jolts_->alone()))
+            if (const double shown = jolts_->show(npc); shown > 0)
+                return shown;
         ClipAsk ask;
         ask.use = clip.name;
         ask.npc = npc;

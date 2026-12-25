@@ -560,6 +560,11 @@ bool ActuationCore::has_sequence(Handle npc, std::string_view sequence) const
     return hands_.clip_seconds(npc, sequence) > 0;
 }
 
+int ActuationCore::clip_number(Handle npc, std::string_view sequence) const
+{
+    return hands_.clip_number(npc, sequence);
+}
+
 bool ActuationCore::play_activity(Handle npc, std::string_view activity, double& seconds, std::string_view action)
 {
     if (!find(npc))

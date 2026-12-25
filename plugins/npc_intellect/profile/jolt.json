@@ -1,0 +1,15 @@
+{
+ "format": "npc-intellect-jolt-v1",
+ "about": "The first sign of a hit on the screen of the player who hosts. The clip the server sets needs about 0.1 s to reach any screen, so the plugin also starts a short clip on top of the soldier right there, with the next picture after the shot lands. Other players get the server's clips as before.",
+ // false: every hit waits for the server's clip.
+ "enabled": true,
+ // The row of repertoire.json whose clips it shows. They have to be made to go on top of others: whatever the soldier does goes on under them.
+ "use": "flinch_layer",
+ // How strong it shows, 0 to 1.
+ "weight": 1,
+ // Seconds until it shows fully. Lower shows sooner, but harder.
+ "fade_in_s": 0.03,
+ "fade_out_s": 0.2,
+ // A hit that comes while a clip runs starts the next one only when so much of it is over. Lower: a burst jerks him more often, and each start cuts off what is left of the one before.
+ "again_share": 0.6
+}

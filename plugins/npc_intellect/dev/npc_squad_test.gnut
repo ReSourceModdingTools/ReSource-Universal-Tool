@@ -3565,7 +3565,7 @@ void function DEV_TestFlinch()
 
 void function TestFlinch_Thread()
 {
-	int run = NpcTest_Begin( "flinches", "shoot close past them, then hit them: they flinch from both", "actuation.reacted,soldier.hurt_by" )
+	int run = NpcTest_Begin( "flinches", "shoot close past them, then hit them: they flinch from both, and a hit shows the moment it lands, 1 movement that goes over into the flinch of the whole body. With -npcdebug the latency rows tell first_move_s and clear_s", "actuation.reacted,actuation.jolt,soldier.hurt_by" )
 	int rows = NpcTest_RowCount( "member.json", "/flinches" )
 	for ( int i = 0; i < rows; i++ )
 		NpcTest_Change( "member.json", "/flinches/" + i + "/chance", [ [ 0.0, 1.0 ], [ 1.0, 1.0 ] ] ) // a curve over his trait

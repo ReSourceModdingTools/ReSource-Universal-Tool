@@ -3,6 +3,7 @@
 #include "../plugins/npc_intellect/actuation/actuation_core.hpp"
 #include "../plugins/npc_intellect/actuation/clip_lookup.hpp"
 #include "../plugins/npc_intellect/actuation/clip_reader.hpp"
+#include "../plugins/npc_intellect/actuation/jolt_core.hpp"
 #include "../plugins/npc_intellect/data/settings_json.hpp"
 #include "../plugins/npc_intellect/kernel/kernel.hpp"
 #include "../plugins/npc_intellect/kernel/registry.hpp"
@@ -2680,6 +2681,70 @@ void body_entry_tests()
           "script reads what a clip is");
 }
 
+// The clip on the player's own screen that shows a hit with the next picture.
+void jolt_tests()
+{
+    std::string text_in;
+    JoltSettings settings;
+    Problems problems;
+    check(read_file(npci_tests::profile_folder() / "jolt.json", text_in) &&
+              read_jolt_settings(text_in, settings, problems) && problems.empty() && settings.enabled,
+          "jolt: the shipped file is good");
+    settings.fade_in_s = 0.03;
+    settings.again_share = 0.5;
+    JoltTable table;
+    table.set(settings);
+    bool there = true;
+    const auto still = [&](Handle, int) { return there; };
+    const JoltClip first{4, "flinch_1", 0.6}, second{5, "flinch_2", 0.6};
+
+    table.landed(kSoldier, 0);
+    check(table.show(kSoldier, 0) == 0 && table.picture(0, still).empty(), "jolt: nothing shows without a clip at hand");
+    table.offer(kSoldier, first, false);
+    table.landed(kSoldier, 1);
+    check(table.picture(1, still).empty(), "jolt: a shot at the own side starts nothing");
+    table.open(kSoldier, true);
+    table.landed(kSoldier, 1);
+    table.landed(kSoldier, 1.001);
+    std::vector<JoltStart> starts = table.picture(1.005, still);
+    check(starts.size() == 1 && starts[0].npc == kSoldier && starts[0].clip.number == 4,
+          "jolt: it starts with the next picture after the shot lands");
+    check(!table.waits(kSoldier), "jolt: the clip is used up");
+    table.offer(kSoldier, second, true);
+    check(table.show(kSoldier, 1.05) == 0.6 && table.picture(1.012, still).empty(),
+          "jolt: the server's answer to the same hit is no second jolt");
+    table.picture(1.04, still);
+    std::vector<JoltSeen> seen = table.take_seen();
+    check(seen.size() == 1 && seen[0].by_shot && std::abs(seen[0].moves_after - 0.012) < 1e-9 &&
+              std::abs(seen[0].full_after - 0.04) < 1e-9,
+          "jolt: the wait is measured from the shot");
+    table.landed(kSoldier, 1.2);
+    check(table.picture(1.21, still).empty(), "jolt: a burst does not cut a clip off at its height");
+    check(table.show(kSoldier, 1.4) == 0.6, "jolt: a hit only the server knows of shows too");
+    starts = table.picture(1.41, still);
+    check(starts.size() == 1 && starts[0].clip.number == 5, "jolt: with the next clip");
+    there = false;
+    table.picture(1.42, still);
+    seen = table.take_seen();
+    check(seen.size() == 1 && !seen[0].by_shot && seen[0].moves_after < 0, "jolt: one that is gone counts as unseen");
+    table.offer(kSoldier, first, true);
+    table.show(kSoldier, 3);
+    table.picture(3, still);
+    table.failed(kSoldier);
+    table.offer(kSoldier, first, true);
+    check(table.show(kSoldier, 3.01) > 0 && table.picture(3.02, still).size() == 1,
+          "jolt: one that could not start does not block the next");
+    table.offer(kSoldier, second, true);
+    table.landed(kSoldier, 5);
+    table.withdraw(kSoldier);
+    check(table.picture(5.01, still).empty(), "jolt: none for who may not show it now");
+    table.offer(kSoldier, second, true);
+    settings.enabled = false;
+    table.set(settings);
+    table.landed(kSoldier, 6);
+    check(table.show(kSoldier, 6) == 0 && table.picture(6, still).empty(), "jolt: off means off");
+}
+
 const npci_tests::Suite suite("actuation", [] {
     perception_tests();
     settings_tests();
@@ -2711,5 +2776,6 @@ const npci_tests::Suite suite("actuation", [] {
     clip_lookup_tests();
     clip_reader_tests();
     body_entry_tests();
+    jolt_tests();
 });
 } // namespace

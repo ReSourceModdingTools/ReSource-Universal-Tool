@@ -144,6 +144,13 @@ class ScriptBridge
     // A key a map or script gave an entity. First what NpcIntellect_SetKey set, then the entity's own key values.
     virtual bool key(Handle entity, std::string_view name, std::string& out) = 0;
 
+    // Runs `run` once per picture on the thread that draws, while the server may be at work on another: outside the
+    // plugin's lock and before the client's bodies are drawn again. Call it in Module::load. False: there are no frames.
+    virtual bool each_frame(std::function<void()>)
+    {
+        return false;
+    }
+
   protected:
     ~ScriptBridge() = default;
 };

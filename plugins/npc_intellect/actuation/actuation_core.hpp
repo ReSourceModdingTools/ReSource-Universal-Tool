@@ -65,6 +65,11 @@ class EngineHands
         return false;
     }
 
+    // The number of a clip of his model by its name, below 0 when the model has none.
+    virtual int clip_number(Handle, std::string_view) const
+    {
+        return -1;
+    }
     // Seconds of a clip of his model by its name, 0 when the model has none.
     virtual double clip_seconds(Handle, std::string_view) const
     {
@@ -550,6 +555,7 @@ class ActuationCore final : public Actuation, public ClipHands
     bool give_model(Handle npc, const std::string& model);
     bool has_activity(Handle npc, std::string_view activity) const override;
     bool has_sequence(Handle npc, std::string_view sequence) const override;
+    int clip_number(Handle npc, std::string_view sequence) const override;
     double sequence_seconds(Handle npc, std::string_view sequence) const override;
     bool play_sequence(Handle npc, std::string_view sequence, const double* yaw, bool holds = false,
                        std::string_view action = kPlainAction) override;

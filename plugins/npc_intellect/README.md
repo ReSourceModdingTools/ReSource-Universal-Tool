@@ -126,6 +126,7 @@ Every address, offset, enum value, threshold and reaction is in these files. Not
   noises, areas with their own suspicion, and things to throw that only make noise.
 - `breach.json`: how a squad gets through a door, the methods, the grenades before it, and the corner checks.
 - `ropes.json`: who may use ropes and ziplines, when it is worth it, and how they are made.
+- `jolt.json`: the first sign of a hit on the screen of the player who hosts, before the server's clip arrives.
 - `remains.json`: how long the dead are remembered and the script functions that keep and pose bodies.
 - `script-bridge.json`: which VM may do what, tasks handed to script, map keys.
 

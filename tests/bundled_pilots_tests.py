@@ -362,5 +362,20 @@ class EffectMaterials(unittest.TestCase):
             add_material(materials, {'source_name': 'material/particle/x/spark_ptcs.rpak'})
 
 
+
+class RosterScriptTests(unittest.TestCase):
+    def test_the_roster_registers_every_model_on_both_sides(self):
+        module = recipe('tf2-pilots')
+        with tempfile.TemporaryDirectory() as folder:
+            module.precache_scripts(folder, module.ROSTER_ID, ['mdl/b.rmdl', 'mdl/a.rmdl', 'mdl/a.rmdl'])
+            scripts = Path(folder) / 'scripts/vscripts'
+            name, = [p.name for p in scripts.glob('*.gnut')]
+            text = (scripts / name).read_text(encoding='utf-8')
+            self.assertIn(name, (scripts / 'scripts.rson').read_text(encoding='utf-8'))
+        for model in ('mdl/a.rmdl', 'mdl/b.rmdl'):
+            self.assertEqual(text.count(f'PrecacheModel( $"{model}" )'), 2)
+        for prefix in ('CodeCallback', 'ClientCodeCallback'):
+            self.assertEqual(text.count(f'function {prefix}_ReSource_TitanfallPilotRoster_ModInit'), 2)
+
 if __name__ == '__main__':
     unittest.main()

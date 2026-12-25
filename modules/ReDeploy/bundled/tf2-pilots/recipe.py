@@ -22,6 +22,7 @@ import port_sounds  # noqa: E402
 import rui_hud  # noqa: E402
 import universal_map_color_correction_conversion as colors  # noqa: E402
 import source_cloak  # noqa: E402
+import universal_mod_files as mod_files  # noqa: E402
 import universal_mod_merge as texts  # noqa: E402
 import universal_tf2port as tf2port  # noqa: E402
 from pilot_menu import scene, stock  # noqa: E402
@@ -31,6 +32,7 @@ from weapons import assets  # noqa: E402
 from weapons.source_files import SourceFiles  # noqa: E402
 
 ROSTER, ABILITIES = 'mods/ReSourcePilotRoster', 'mods/ResourcePilotAbilities'
+ROSTER_ID = 'ReSource.TitanfallPilotRoster'
 NAMESPACE = 'resource/tf2/abilities'
 CLIENT = 'Win64'
 ENGLISH = 'resource/r1_english.txt'
@@ -130,6 +132,19 @@ def cloak_look(job, tools, source, folder):
     source_cloak.build_mask(work / 'mask/shader', folder / source_cloak.MASK)
 
 
+def precache_scripts(folder, mod_id, routes):
+    """The script that registers the models of a mod with the game. A model that is only in a pak is unknown to other mods."""
+    calls = ''.join(f'\tPrecacheModel( $"{route}" )\n' for route in sorted(set(routes)))
+    sides = {side: mod_files.mod_init_callback(mod_id, side) for side in ('SERVER', 'CLIENT')}
+    text = ''.join(f'#if {side}\nglobal function {name}\n#endif\n' for side, name in sides.items())
+    text += ''.join(f'\n#if {side}\nvoid function {name}()\n{{\n{calls}}}\n#endif\n' for side, name in sides.items())
+    scripts = Path(folder) / 'scripts/vscripts'
+    scripts.mkdir(parents=True, exist_ok=True)
+    name = 'sh_' + mod_id.replace('.', '_').lower() + '_models.gnut'
+    (scripts / name).write_text(text, encoding='utf-8', newline='\n')
+    (scripts / 'scripts.rson').write_text(mod_files.scripts_rson([('SERVER || CLIENT', [name])]), encoding='utf-8', newline='\n')
+
+
 def build(job):
     profile, tools = tf2port.load_profile(), tf2port.Tools()
     (source_id, root), = job.sources.items()
@@ -209,6 +224,7 @@ def build(job):
         classes = pilot_classes.build(rows, pilot_models, tools=tools, stock=job.game / 'paks' / platform / 'common.rpak',
                                       server=Path(root) / 'server.dll', work=work)
         tf2port.stage_paks([*pilot_paks, classes], shared, platform)
+    precache_scripts(shared, ROSTER_ID, pilot_models.values())
 
     job.report('Bringing the sounds')
     # 1 bank for both folders: the sound project of the game takes 1 new bank from a job.

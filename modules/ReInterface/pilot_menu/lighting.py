@@ -5,6 +5,7 @@ loaded, so maps that are not played cost no memory.
 """
 
 from concurrent.futures import ProcessPoolExecutor, ThreadPoolExecutor, as_completed
+import filecmp
 import json
 import os
 from pathlib import Path
@@ -101,6 +102,10 @@ def build_map(scene, target, name, work, pak):
     paths = sorted(p.relative_to(out).as_posix() for top in ('maps', 'materials') for p in (out / top).rglob('*') if p.is_file())
     # An empty file cannot be packed. Only lumps that are empty or absent in the user's map too are left out here.
     paths = [p for p in paths if (out / p).stat().st_size]
+    # The game opens each file by its name, so a file that is the same as the map's own is read from there.
+    own = {p.relative_to(target.parent).as_posix() for p in target.parent.rglob('*') if p.is_file()}
+    own -= {p.relative_to(target.parent).as_posix() for p in separated}
+    paths = [p for p in paths if p not in own or not filecmp.cmp(out / p, target.parent / p, shallow=False)]
     plan = dict(name=pak, version=8, keepDevOnly=True, assetsDir=str(out), outputDir=str(work / 'paks'))
     plan['files'] = [{'_type': 'wrap', '_path': p} for p in paths]
     (out / 'build.json').write_text(json.dumps(plan), encoding='utf-8')

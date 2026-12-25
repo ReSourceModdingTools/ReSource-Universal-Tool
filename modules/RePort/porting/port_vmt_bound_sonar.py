@@ -5,7 +5,7 @@ from dataclasses import dataclass
 import math
 import struct
 
-from port_vmt_proxies import _vector
+from port_vmt_proxies import _vector, teamless_sonar_color
 from port_vmt_visual_math import BASE_SINKS, VisualMath, references
 
 COOKIE = 0x314E4F53  # SON1
@@ -41,6 +41,7 @@ def inspect_bound_sonar(parsed, inspect_opaque, *, bound=True):
         or '$layercolor2' in values
     ):
         raise ValueError('Expected the opaque sonar result to be the live secondary tint.')
+    teamless = teamless_sonar_color(sonar, values)
     palettes = {}
     for key, kind in (('sameteamcolorvar', 'same'), ('otherteamcolorvar', 'other'), ('neutralteamcolorvar', 'neutral')):
         if key not in sonar:
@@ -74,7 +75,8 @@ def inspect_bound_sonar(parsed, inspect_opaque, *, bound=True):
         values.pop(variable)
     second['texturescrollrate'] = '1'
     if not bound:
-        values['$layercolor2'] = values.pop('$color2', '[1 1 1]')
+        values.pop('$color2', None)
+        values['$layercolor2'] = '[' + ' '.join(map(repr, teamless)) + ']'
     rewritten['proxies'] = [
         {'name': name, 'values': fields}
         for name, fields in (('animatedtexture', animation), ('texturescroll', scroll), ('texturescroll', second))
@@ -96,7 +98,7 @@ def inspect_bound_sonar(parsed, inspect_opaque, *, bound=True):
         )
     else:
         profile['warnings'].append(
-            'EntitySonarColor: the team tint is not resolved at run time; the declared $color2 is used for every team.'
+            'EntitySonarColor: the team is not read at run time; every entity gets the color of one without a team, as gibs are.'
         )
     profile['warnings'].append(
         'GaussianNoise uses seeded temporal GPU noise; the original per-bind random stream is unavailable.'

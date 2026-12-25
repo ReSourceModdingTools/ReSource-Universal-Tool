@@ -32,12 +32,23 @@ def _json(path, schema):
     return data
 
 
+# What ReSearch writes beside the assets of an export: its report, and what a rig or a model refers to.
+RECEIPTS = {
+    'resource-export.json': ('resource-explorer-export-v1',),
+    '.references.json': ('resource-rig-references-v1', 'resource-studio-model-references-v1'),
+}
+
+
 def is_export_receipt(path):
-    try:
-        _json(path, 'resource-explorer-export-v1')
-    except (OSError, ValueError, RecursionError):
-        return False
-    return True
+    for ending, schemas in RECEIPTS.items():
+        if path.name.casefold().endswith(ending):
+            for schema in schemas:
+                try:
+                    _json(path, schema)
+                except (OSError, ValueError, RecursionError):
+                    continue
+                return True
+    return False
 
 
 def _inventory(host, inputs, work, emit, cancel):

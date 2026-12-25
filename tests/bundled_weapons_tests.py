@@ -21,7 +21,7 @@ from weapon_config import parse_weapon_config  # noqa: E402
 from resource_model import panels  # noqa: E402
 import rui_fonts  # noqa: E402
 from rui_engine_slots import provided_fonts  # noqa: E402
-from weapons import assets, attachments, build, configs, screens  # noqa: E402
+from weapons import assets, attachments, build, configs, keep, screens  # noqa: E402
 
 PLUGIN = ROOT / 'plugins/npc_intellect'
 BUNDLED = ROOT / 'modules/ReDeploy/bundled'
@@ -377,6 +377,56 @@ class Screens(unittest.TestCase):
     def test_the_panels_of_a_model_of_each_game(self):
         for version in panels.TABLE:
             self.assertEqual(panels.panel_names(model(version, ['a', 'bc'])), {'a', 'bc'})
+
+
+class Kept(unittest.TestCase):
+    """What other mods use of a mod that is made again."""
+
+    PAKS = {  # package: {GUID: what it uses}
+        'old': {1: [2], 2: [3], 3: [], 4: [], 5: [], 6: []},
+        'new': {3: [], 5: []},
+        'other': {10: [1, 5], 11: [4], 4: []},
+    }
+
+    def setUp(self):
+        self.tools = mock.Mock()
+        self.tools.listed = lambda paks: [{'guid': hex(g), 'name': f'a/{g}', 'type': 'txtr', 'dependencies': [hex(d) for d in uses]}
+                                          for p in paks for g, uses in self.PAKS[str(p)].items()]
+
+    def lost(self, *others, names=()):
+        rows, _ = keep.lost(self.tools, ['old'], ['new'], others, names)
+        return {int(g, 16) for g in rows}
+
+    def test_what_another_mod_uses_and_what_that_uses_is_kept(self):
+        # 3 and 5 are in the new package, 4 is in the other mod itself, nobody uses 6.
+        self.assertEqual(self.lost('other'), {1, 2})
+
+    def test_what_a_text_names_is_kept(self):
+        self.assertEqual(self.lost(names={keep.tf2port.guid_key('6')}), {6})
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / 'scripts/weapons/gun.txt'
+            path.parent.mkdir(parents=True)
+            path.write_text('"viewmodel" "mdl/a/gun.rmdl"')
+            self.assertEqual(keep.named([folder]), {keep.tf2port.name_guid('mdl/a/gun.rmdl')})
+
+    def test_nothing_is_kept_when_nothing_is_used(self):
+        self.assertIsNone(keep.keep(self.tools, ['old'], ['new'], [], 'work', 'kept'))
+        self.tools.porter.assert_not_called()
+
+    def test_an_asset_that_cannot_be_kept_stops_the_build(self):
+        self.tools.porter.return_value = {'status': 'failed', 'error': 'no'}
+        with tempfile.TemporaryDirectory() as folder, mock.patch.object(keep, 'created', return_value=0):
+            with self.assertRaisesRegex(ValueError, 'could not be kept'):
+                keep.keep(self.tools, ['old'], ['new'], ['other'], folder, 'kept')
+
+    def test_the_receipt_beside_an_exported_rig_is_no_asset(self):
+        import research_adapter
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / 'gun.references.json'
+            path.write_text('{"schema": "resource-rig-references-v1"}')
+            self.assertTrue(research_adapter.is_export_receipt(path))
+            path.write_text('{"schema": "something else"}')
+            self.assertFalse(research_adapter.is_export_receipt(path))
 
 
 class FontPackage:

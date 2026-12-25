@@ -36,7 +36,7 @@ import rui_universal_port as rui  # noqa: E402
 import universal_mod_merge as texts  # noqa: E402
 import universal_redeploy as redeploy  # noqa: E402
 import universal_tf2port as tf2port  # noqa: E402
-from weapons import assets, attachments, configs, screens  # noqa: E402
+from weapons import assets, attachments, configs, keep, screens  # noqa: E402
 from weapons.source_files import SourceFiles  # noqa: E402
 
 CLIENT = assets.CLIENT
@@ -289,6 +289,18 @@ class Mod:
         self.packages.update(dict.fromkeys(routes, pak))
         return [pak]
 
+    def kept(self, made):
+        """The pak with what other mods use of the installed mod that this one replaces, if the new paks lack it."""
+        games, folder = self.games, self.folder.name.casefold()
+        mods = {Path(mod['path']) for mod in redeploy.scan(games.game)['mods'] if mod['valid']}
+        replaced = [p for mod in mods if mod.name.casefold() == folder for p in keep.packages(mod, CLIENT)]
+        if not replaced or not made:
+            return []
+        others = sorted(mod for mod in mods if mod.name.casefold() != folder)
+        pak = keep.keep(games.tools, replaced, made, [p for mod in others for p in keep.packages(mod, CLIENT)], self.work / 'kept',
+                        f'{self.ui_name}_kept', keep.named([*others, games.game / 'platform']), games.report)
+        return [pak] if pak else []
+
     def convert_widgets(self):
         ui, games = self.spec.get('ui', {}), self.games
         if not self.names.widgets:
@@ -351,6 +363,7 @@ class Mod:
             material_paks, more_models, effect_paks = self.convert_effects(tf2port.Tools(), own_models)
             model_paks = own_models.result() + more_models
             widget_paks, image_paks = widgets.result(), images.result()
+        model_paks += self.kept([*image_paks, *widget_paks, *material_paks, *model_paks, *effect_paks])
         for platform in games.platforms:
             # A dedicated server draws nothing, but it places the models and tests against them.
             paks = [*image_paks, *widget_paks, *material_paks, *model_paks, *effect_paks] if platform == CLIENT else model_paks

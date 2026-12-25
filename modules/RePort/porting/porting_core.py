@@ -715,7 +715,7 @@ def scan(paths, target, dependencies=None, emit=None, cancel=None, evidence=None
             key = str(resolved).casefold()
             if key in seen:
                 continue
-            if file != path and file.name.casefold() == 'resource-export.json':
+            if file != path:
                 import research_adapter
                 if research_adapter.is_export_receipt(file):
                     continue

@@ -597,6 +597,18 @@ class Kept(unittest.TestCase):
                     mock.patch.object(keep, 'packages', return_value=there), mock.patch.object(keep, 'keep', return_value=None) as run:
                 mod.kept([Path('work/effects.rpak')])
             self.assertEqual(run.call_args.args[1:3], (old, [Path('work/effects.rpak'), *new]))
+            self.assertEqual(run.call_args.args[3], [*new, *there])
+
+    def test_a_finished_weapon_can_extend_a_file_of_the_game(self):
+        mod = build.Mod.__new__(build.Mod)
+        mod.games = mock.Mock(own_text=lambda route: ({'scripts/weapons/_base.txt': '"WeaponData" { "viewmodel" "theirs" "playermodel" "theirs" }'}[route], 'utf-8'))
+        with tempfile.TemporaryDirectory() as folder:
+            mod.folder, mod.routes = Path(folder), {'gun': 'ours'}
+            place = 'overrides/scripts/weapons/gun.txt'
+            (mod.folder / place).parent.mkdir(parents=True)
+            (mod.folder / place).write_text('#base "_base.txt"\n"WeaponData" { "viewmodel" "ours" }')
+            mod.check_models(place)
+        mod.games.report.assert_called_once()
 
     def test_an_asset_that_cannot_be_kept_stops_the_build(self):
         self.tools.porter.return_value = {'status': 'failed', 'error': 'no'}

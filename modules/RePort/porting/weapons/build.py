@@ -309,11 +309,13 @@ class Mod:
     def kept(self, made):
         """The pak with what other mods use of the installed mod that this one replaces, if the new paks lack it.
 
-        With reuse the new files go over the installed mod: only a pak with the name of a new one is replaced, what loads the others stays."""
+        With reuse the new files go over the installed mod: only a pak with the name of a new one is replaced.
+        The others stay, and what they use counts too."""
         games, folder = self.games, self.folder.name.casefold()
         found = {Path(mod['path']): mod for mod in redeploy.scan(games.game)['mods'] if mod['valid']}
         mods = found.keys()
         replaced = [p for mod in mods if mod.name.casefold() == folder for p in keep.packages(mod, CLIENT)]
+        stay = []
         if self.reuse:
             new = {Path(p).name.casefold() for p in made}
             loaded = {n.casefold() for mod, row in found.items() if mod.name.casefold() == folder for n in row['paks'].get(CLIENT, {}).get('preload', ())}
@@ -322,7 +324,8 @@ class Mod:
         if not replaced or not made:
             return []
         others = sorted(mod for mod in mods if mod.name.casefold() != folder)
-        pak = keep.keep(games.tools, replaced, made, [p for mod in others for p in keep.packages(mod, CLIENT)], self.work / 'kept',
+        users = [*stay, *(p for mod in others for p in keep.packages(mod, CLIENT))]
+        pak = keep.keep(games.tools, replaced, made, users, self.work / 'kept',
                         f'{self.ui_name}_kept', keep.named([*others, games.game / 'platform']), games.report)
         return [pak] if pak else []
 
@@ -406,10 +409,15 @@ class Mod:
             games.report(f'A sequence starts the effect {missing}, which is in neither game')
         return self
 
+    def finished_text(self, place):
+        """A weapon file as the game finds it: the one of the mod, or else its own. The #base files of its own weapons are not in the mod."""
+        path = self.folder / place
+        return texts.decode(path.read_bytes())[0] if path.is_file() else self.games.own_text(place.removeprefix('overrides/'))[0]
+
     def check_models(self, place):
         """Tell where only 1 model of a finished weapon is ours: the model in the world then shows other parts than the one in the hands."""
         made = {route.casefold() for route in self.routes.values()}
-        tree = config_edits.flat(place, lambda p: texts.decode((self.folder / p).read_bytes())[0])
+        tree = config_edits.flat(place, self.finished_text)
         for where in configs.split_pairs(tree, lambda model: model.casefold() in made):
             self.games.report(f'{place}: {"/".join(filter(None, where))} is not from the same game as the other model of the weapon')
 
@@ -419,7 +427,7 @@ class Mod:
         problems = {}
         for name in self.guns:
             place = self.class_file(self.spec['classes'].get('files', (CLASS_FILE,))[0], name)
-            tree = config_edits.flat(place, lambda p: texts.decode((self.folder / p).read_bytes())[0])
+            tree = config_edits.flat(place, self.finished_text)
             models = {side: by_route[tree[side][1]] for side in ('viewmodel', 'playermodel')}
             ours = {side: Path(games.tools.extract(self.packages[m], self.routes[m], self.work / 'made')).read_bytes() for side, m in models.items()}
             made = {side: attachments.names(data) for side, data in ours.items()}

@@ -7,6 +7,25 @@
  "kits": {
   "body": [
    {
+    "part": "plate",
+    "key": {
+     "hue": [
+      84,
+      175
+     ],
+     "chroma": [
+      4,
+      60
+     ],
+     "chroma_soft": 3,
+     "light": [
+      8,
+      100
+     ]
+    },
+    "all": true
+   },
+   {
     "part": "paint",
     "key": {
      "hue": [

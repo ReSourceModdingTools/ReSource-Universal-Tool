@@ -72,6 +72,18 @@
     },
     "all": true
    }
+  ],
+  "fur": [
+   {
+    "part": "canvas",
+    "key": {
+     "light": [
+      4,
+      110
+     ]
+    },
+    "all": true
+   }
   ]
  },
  "variants": {
@@ -207,6 +219,9 @@
   },
   "models/humans/titanpilot_gsuits/pilot_light_ged/p_l_ged_male_he_v1_skn01": {
    "kit": "body"
+  },
+  "models/humans/titanpilot_gsuits/pilot_light_ged/p_l_ged_male_alpha_v1_skn01": {
+   "kit": "fur"
   }
  }
 }

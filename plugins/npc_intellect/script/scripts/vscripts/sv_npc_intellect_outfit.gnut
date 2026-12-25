@@ -1,6 +1,7 @@
 // ReSource Universal Tool: NPC Intellect. How a soldier looks and how much health he can have, for the outfits.
 // Every function here answers at once. False: his model lacks it or the level has not loaded it, he stays as he is.
 global function NpcIntellect_WeaponIsReal
+global function NpcIntellect_Arm
 global function NpcIntellect_CarrySecondWeapon
 global function NpcIntellect_WearBodygroup
 global function NpcIntellect_WearSkin
@@ -27,6 +28,33 @@ bool function NpcIntellect_WeaponIsReal( string weapon )
     bool real = probe.LookupAttachment( expect string( muzzle ) ) > 0
     probe.Destroy()
     return real
+}
+
+// Whoever was made without a weapon although his kind carries one gets it. Titanfall 2 gives it as he spawns, this game
+// has that part of its script switched off. `weapons`: names with a space between them, the first this level has loaded
+// with its model. With none of them it is the one his kind names itself.
+bool function NpcIntellect_Arm( entity npc, string weapons )
+{
+    if ( !IsAlive( npc ) || !npc.IsNPC() || npc.GetMainWeapons().len() > 0 )
+        return false
+    string own = npc.AISetting_GetDefaultWeapon()
+    if ( own == "" )
+        return false
+
+    array<string> names = split( weapons, " " )
+    names.append( own )
+    foreach ( string name in names )
+    {
+        if ( !WeaponIsPrecached( name ) || !NpcIntellect_WeaponIsReal( name ) )
+            continue
+        npc.GiveWeapon( name, WEAPON_INVENTORY_SLOT_ANY )
+        npc.SetActiveWeaponByName( eActiveInventorySlot.mainHand, name )
+        entity held = npc.GetActiveWeapon( eActiveInventorySlot.mainHand )
+        if ( IsValid( held ) && held.GetWeaponPrimaryClipCount() == 0 )
+            held.SetWeaponPrimaryClipCount( held.GetWeaponPrimaryClipCountMax() )
+        return IsValid( held )
+    }
+    return false
 }
 
 // Onto his back, what he holds stays in his hands. The game's own script changes between them when his enemy changes.

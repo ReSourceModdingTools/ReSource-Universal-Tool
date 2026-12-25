@@ -49,6 +49,7 @@ constexpr char kRecovered[] = "soldier.recovered";
 using EmitOnEntityFn = float (*)(void*, const char*);
 using EmitToPlayerFn = float (*)(void*, void*, const char*);
 using StopOnEntityFn = void (*)(void*, const char*);
+using SetFootstepTypeFn = void (*)(void*, const char*);
 using LookupFn = void (*)(const char*, std::uint64_t*, float*);
 using EyeAnglesFn = float* (*)(void*, float*);
 using StartTaskFn = void (*)(void*, const void*);
@@ -79,6 +80,7 @@ struct Soldier
     SquadId squad = kNoSquad; // the last one he was in
     Handle boss = kNoHandle;  // the player a machine follows
     bool dead = false;
+    bool stepped = false; // his footsteps were looked at
 };
 
 class CommsModule final : public Module, public CommsApi, public BusWorld
@@ -232,6 +234,7 @@ class CommsModule final : public Module, public CommsApi, public BusWorld
     void refresh(SquadId squad);
     void use_buttons(double now);
     void watch_soldiers(double now);
+    void give_steps(Handle who, void* entity);
     void watch_scene(double now);
     bool calm(SquadId squad) const; // nobody of it suspects anything
     void watch_banter(double now);
@@ -269,6 +272,9 @@ class CommsModule final : public Module, public CommsApi, public BusWorld
     EmitOnEntityFn emit_on_ = nullptr;
     EmitToPlayerFn emit_to_ = nullptr;
     StopOnEntityFn stop_on_ = nullptr;
+    SetFootstepTypeFn set_steps_ = nullptr;
+    const Field* steps_ = nullptr;
+    std::vector<StepSounds> step_sounds_; // of the catalog in use
     LookupFn lookup_ = nullptr;
     EyeAnglesFn eye_angles_ = nullptr;
     StartTaskFn start_task_ = nullptr;
@@ -356,6 +362,7 @@ bool CommsModule::load(Host& host)
     emit_on_ = reinterpret_cast<EmitOnEntityFn>(host.callable("sound_emit_on_entity"));
     emit_to_ = reinterpret_cast<EmitToPlayerFn>(host.callable("sound_emit_to_player"));
     stop_on_ = reinterpret_cast<StopOnEntityFn>(host.callable("sound_stop_on_entity"));
+    set_steps_ = reinterpret_cast<SetFootstepTypeFn>(host.callable("set_footstep_type"));
     lookup_ = reinterpret_cast<LookupFn>(host.callable("sound_lookup"));
     eye_angles_ = reinterpret_cast<EyeAnglesFn>(host.callable("player_eye_angles"));
     if (!emit_on_ || !lookup_)
@@ -371,6 +378,9 @@ bool CommsModule::load(Host& host)
     if (!classes_.load(build))
         plugin::warn("comms: the AI class cannot be read, nobody says what kind of machine he sees");
     shield_ = build.field("npc.shield");
+    steps_ = build.field("entity.footstep_type");
+    if (!set_steps_ || !steps_)
+        plugin::warn("comms: this game build cannot change footsteps, soldiers keep those of the game");
     if (!shield_ || shield_->size != 4)
     {
         shield_ = nullptr;
@@ -471,6 +481,7 @@ bool CommsModule::load_catalog(std::string& error)
     if (world_.catalog.empty())
     {
         bus_->set_catalog({});
+        step_sounds_.clear();
         catalog_file_.clear();
         catalog_text_.clear();
         return true;
@@ -499,6 +510,9 @@ bool CommsModule::load_catalog(std::string& error)
     for (const Take& take : catalog.takes)
         catalog_events_.push_back(take.event);
     sounds_counted_ = false;
+    step_sounds_ = catalog.steps;
+    for (auto& [who, soldier] : soldiers_)
+        soldier.stepped = false;
     bus_->set_catalog(std::move(catalog));
     catalog_file_ = world_.catalog;
     catalog_text_ = std::move(text_in);
@@ -669,7 +683,7 @@ Audience CommsModule::audience(Handle speaker) const
         if (!player.alive)
             continue;
         const double away = static_cast<double>(distance(player.origin, here));
-        const bool hears = away <= world_.earshot;
+        const bool hears = away <= world_.voice_range;
         bool sees = false;
         if (away <= world_.sight)
         {
@@ -814,9 +828,21 @@ bool CommsModule::play(Handle speaker, const Take& take, bool aloud, const std::
     bool played = false;
     Playing& playing = playing_[speaker];
     playing = {};
-    if (aloud && emit_on_)
-    {
+    // As Titanfall 2 does it: at the soldier, for each player in range and for nobody else.
+    std::size_t near_him = 0;
+    if (aloud)
+        for (const Player& player : players_)
+        {
+            if (static_cast<double>(distance(player.origin, here)) > world_.voice_range)
+                continue;
+            ++near_him;
+            if (emit_to_)
+                emit_to_(entity, player.entity, take.event.c_str());
+        }
+    if (near_him > 0 && !emit_to_ && emit_on_)
         emit_on_(entity, take.event.c_str());
+    if (near_him > 0 && (emit_to_ || emit_on_))
+    {
         playing.aloud = take.event;
         played = true;
         // The first of a level, as the sign that lines are spoken at all. The debug log has every one.
@@ -847,7 +873,7 @@ bool CommsModule::play(Handle speaker, const Take& take, bool aloud, const std::
         const auto listener = listeners.find(player.who);
         if (listener == listeners.end())
             continue;
-        const bool hears_him = aloud && static_cast<double>(distance(player.origin, here)) <= world_.earshot;
+        const bool hears_him = aloud && static_cast<double>(distance(player.origin, here)) <= world_.voice_range;
         if (hears_him && !listener->second)
             continue;
         emit_to_(player.entity, player.entity, name.c_str());
@@ -1230,11 +1256,33 @@ void CommsModule::hold_buttons(double now_time)
     }
 }
 
+// The engine makes the name of a step out of his type. The game's own steps of that name can be another sound than
+// those the type had in the game he comes from. Without the bank, or with a type a script chose, his stay.
+void CommsModule::give_steps(Handle who, void* entity)
+{
+    if (!set_steps_ || !steps_)
+        return;
+    const char* const text_at = static_cast<const char*>(entity) + steps_->at;
+    const std::string type(text_at, strnlen(text_at, steps_->size));
+    const auto row = std::find_if(step_sounds_.begin(), step_sounds_.end(),
+                                  [&type](const StepSounds& steps) { return steps.type == type; });
+    if (row == step_sounds_.end() || row->name.size() >= steps_->size || !has_sound(row->event))
+        return;
+    set_steps_(entity, row->name.c_str());
+    Event told;
+    told.kind = "comms.steps_given";
+    told.source = who;
+    told.at(read<Vec3>(entity, at_.origin));
+    told.set("type", type);
+    told.set("name", row->name);
+    host_->kernel().publish(std::move(told));
+}
+
 void CommsModule::watch_soldiers(double now_time)
 {
     for (auto& [who, soldier] : soldiers_)
     {
-        const void* const entity = host_->entity(who);
+        void* const entity = host_->entity(who);
         if (!entity || soldier.dead)
             continue;
         if (read<unsigned char>(entity, at_.life_state) != 0)
@@ -1242,6 +1290,12 @@ void CommsModule::watch_soldiers(double now_time)
             soldier.dead = true;
             bus_->taps.died(who, read<Vec3>(entity, at_.origin), now_time);
             continue;
+        }
+        // By the time somebody plays the game knows its sounds.
+        if (!soldier.stepped && !players_.empty())
+        {
+            soldier.stepped = true;
+            give_steps(who, entity);
         }
         if (!boss_)
             continue;

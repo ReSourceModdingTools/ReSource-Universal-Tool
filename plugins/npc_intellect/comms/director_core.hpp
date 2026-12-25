@@ -28,8 +28,17 @@ struct Take
     std::vector<LineClaim> claims;  // everything it says beyond that
 };
 
+// Footsteps of the game the voices come from, for soldiers whose own name of steps is another sound here.
+struct StepSounds
+{
+    std::string type;  // what the settings of a soldier say
+    std::string name;  // what the bank calls the same steps
+    std::string event; // 1 of them, to see whether the bank is there
+};
+
 struct Catalog
 {
+    std::vector<StepSounds> steps;
     std::vector<std::string> voices;
     std::vector<Take> takes;
 };

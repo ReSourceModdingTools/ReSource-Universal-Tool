@@ -38,7 +38,8 @@ struct JamRow
 struct CommsWorldSettings
 {
     std::string catalog;            // file name of the voice catalog
-    double earshot = 0;             // units
+    double earshot = 0;             // units, between soldiers
+    double voice_range = 0;         // units, a player farther away is not played a line
     double sight = 0;               // units
     double sight_dot = 0;           // how far to the side of his view a player notices somebody
     double metres_per_unit = 0;

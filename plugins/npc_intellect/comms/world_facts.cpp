@@ -65,10 +65,11 @@ bool read_comms_world(const Json& document, CommsWorldSettings& out, Problems& p
     {
         const std::string where = "world";
         report_unknown_keys(*part,
-                            {"earshot", "sight", "sight_dot", "metres_per_unit", "ahead_dot", "height",
+                            {"earshot", "voice_range", "sight", "sight_dot", "metres_per_unit", "ahead_dot", "height",
                              "moving_speed", "fast_speed", "roof", "people"},
                             where, problems);
         read_number(*part, "earshot", 0, true, settings.earshot, where, problems);
+        read_number(*part, "voice_range", 0, true, settings.voice_range, where, problems);
         read_number(*part, "sight", 0, true, settings.sight, where, problems);
         read_number(*part, "sight_dot", -1, true, settings.sight_dot, where, problems);
         read_number(*part, "metres_per_unit", 0, true, settings.metres_per_unit, where, problems);

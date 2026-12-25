@@ -57,6 +57,7 @@ global function DEV_TestSmoke
 global function DEV_TestBankShot
 global function DEV_TestDodge
 global function DEV_TestRadio
+global function DEV_TestSoldierSounds
 global function DEV_TestJam
 global function DEV_TestHack
 global function DEV_TestBackup
@@ -448,6 +449,7 @@ void function DEV_NpcHelp()
 	printt( "DEV_TestDodge()                  dodges and rolls away from grenades" )
 	printt( "--- radio" )
 	printt( "DEV_TestRadio()                  radio talk" )
+	printt( "DEV_TestSoldierSounds()        steps and voices of soldiers get quieter as you walk away" )
 	printt( "DEV_TestJam()                    the squad's radio is jammed" )
 	printt( "DEV_TestHack( start )            hack a radio with use, true starts it at once" )
 	printt( "DEV_TestBackup()                 a call for backup" )
@@ -1738,6 +1740,28 @@ void function TestDodge_Thread()
 }
 
 // ---- radio
+
+void function DEV_TestSoldierSounds()
+{
+	thread TestSoldierSounds_Thread()
+}
+
+void function TestSoldierSounds_Thread()
+{
+	int run = NpcTest_Begin( "soldier sounds", "steps and voices fade as you walk away: steps are gone at 1200 units, lines are not spoken to you beyond 1000", "comms.steps_given,comm.voiced" )
+	array<entity> soldiers = NpcTest_Facing( "rifleman,rifleman,smg", 300.0, 0.0 )
+	if ( soldiers.len() == 0 )
+		return
+	for ( int i = 0; i < 12; i++ )
+	{
+		if ( NpcTest_Over( run, soldiers ) )
+			return
+		entity soldier = soldiers[i % soldiers.len()]
+		if ( IsAlive( soldier ) )
+			NpcTest_Call( "comms.say", { kind = "status.sector_clear", source = soldier } )
+		wait 4.0
+	}
+}
 
 void function DEV_TestRadio()
 {

@@ -300,10 +300,11 @@ def build_catalog(rules, labels, rows):
     return catalog, unmapped, report
 
 
-def write_catalog(path, catalog):
+def write_catalog(path, catalog, steps=()):
     path.parent.mkdir(parents=True, exist_ok=True)
     with path.open("w", encoding="utf-8", newline="\n") as out:
         out.write(f'{{"format": {json.dumps(catalog["format"])},\n"voices": {json.dumps(catalog["voices"])},\n')
+        out.write(f'"steps": {json.dumps(list(steps))},\n')
         out.write('"claims": [\n' + ",\n".join(map(json.dumps, catalog["claims"])) + '],\n"takes": [\n')
         out.write(",\n".join(map(json.dumps, catalog["takes"])) + "]}\n")
 
@@ -346,6 +347,92 @@ def lines_beside(bank, reader, catalog, rules, chosen):
         else:
             found.append(event)
     return found, unusable
+
+
+def movement_sounds(events, stock, present, types, tag, heard):
+    """What the soldiers of the source game sound like when they move, for the footstep types of the target.
+
+    events: names in the source bank. stock: event keys of the target itself. present: keys of every bank it loads.
+    Returns ({source event: its name in the bank}, [steps for the catalog], {type: why its steps stay as they are}).
+    The target has steps of the same names that are another sound, so the steps get a new start and never hide them.
+    Other movement sounds of a type are taken only where the target has none; animations ask for them by name.
+    """
+    _port_sounds()
+    import port_sounds
+    import sound_names
+
+    known = {sound_names.event_key(name): name for name in events}
+    families, others = port_sounds.footstep_families(known), port_sounds.footstep_families(stock)
+    names = sound_names.new_names(known.values(), stock, tag, families)
+    wanted, steps, kept = {}, [], {}
+    for given in sorted(types):
+        kind = sound_names.event_key(given)
+        family = {key for key in families.get(kind, ()) if key.endswith(heard)}
+        lost = {key for key in others.get(kind, ()) if key.endswith(heard)} - family
+        if not family:
+            kept[given] = "the source game has no such steps"
+        elif lost:
+            kept[given] = f"the source game lacks {len(lost)} of them, for example {min(lost)}"
+        else:
+            wanted.update((known[key], names[key]) for key in family)
+            first = min(family)
+            steps.append({"type": given, "name": names[first][: len(names[first]) - len(first) + len(kind)],
+                          "event": names[first]})
+        wanted.update((name, name) for key, name in known.items()
+                      if key.startswith(kind + "_") and key not in families.get(kind, ()) and key not in present)
+    return wanted, steps, kept
+
+
+def movement_of(bank, bank_path, game, rules, own_name):
+    """movement_sounds() of this bank for an installed game, without the names that cannot be brought."""
+    rule = rules.get("movement")
+    if not rule:
+        return {}, {}, [], {}, {}
+    port_sounds = _port_sounds()
+    from sound_names import event_key
+    from universal_map_audio_names import miles_inventory
+
+    pattern = re.compile(r'"?' + re.escape(rule["key"]) + r'"?\s+"([^"]+)"', re.I)
+    types = set()
+    for path in sorted(game.glob(rule["settings"])):
+        types.update(pattern.findall(re.sub(r"//[^\n]*", "", path.read_text(encoding="utf-8", errors="replace"))))
+    ship = game / "audio/ship"
+    banks = [path for path in port_sounds.loaded_banks(ship) if path.stem.casefold() != own_name.casefold()]
+    own = {name.casefold() for name in port_sounds.own_banks(ship)}
+    present = {event_key(event): Path(owner).stem.casefold() for owner, event in miles_inventory(rut_paths.HOST, banks)}
+    stock = {key for key, owner in present.items() if owner in own}
+    wanted, steps, kept = movement_sounds(bank.events, stock, present.keys(), types,
+                                          port_sounds.source_tag(bank_path), rule["heard"])
+    ready, blocked = port_sounds._importable(bank, wanted)
+    # Steps with a hole would be silent on that ground, so then the type keeps those of the game.
+    for row in list(steps):
+        if holes := [name for name in blocked if event_key(wanted[name]).startswith(event_key(row["name"]) + "_")]:
+            steps.remove(row)
+            kept[row["type"]] = f"{len(holes)} of them cannot be brought, for example {min(holes)}"
+            ready = [n for n in ready if not event_key(wanted[n]).startswith(event_key(row["name"]) + "_")]
+    # What an event calls comes along, so it needs its new name too.
+    renames = {old: new for old, new in _called_names(bank, ready, stock, port_sounds.source_tag(bank_path)).items()}
+    renames.update((name, wanted[name]) for name in ready)
+    return {name: wanted[name] for name in ready}, renames, steps, kept, blocked
+
+
+def _called_names(bank, names, stock, tag):
+    """{event: new name} for what these events call where the target has another sound of that name."""
+    import sound_names
+    from miles_v13_import import called
+
+    seen, pending = set(), list(names)
+    while pending:
+        name = pending.pop()
+        for child in called(bank.event(name)):
+            if child.casefold() not in seen:
+                seen.add(child.casefold())
+                pending.append(child)
+    clash = {sound_names.event_key(name): name for name in seen if sound_names.event_key(name) in stock}
+    if not clash:
+        return {}
+    new = sound_names.new_names(clash.values(), stock | {sound_names.event_key(n) for n in bank.events} - clash.keys(), tag)
+    return {name: new[key] for key, name in clash.items()}
 
 
 def _port_sounds():
@@ -406,15 +493,18 @@ def deliver(transcripts=None, rules_path=None, *, bank=None, language=None, game
     chosen = [take["event"] for take in lines["takes"]]
     beside, unusable = lines_beside(source, reader, catalog, rules, chosen)
     chosen += beside
+    moves, renames, steps, kept, blocked = movement_of(source, bank, game, rules, name)
+    chosen += [event for event in moves if event not in set(chosen)]
     seconds = {"catalog": round(time.monotonic() - started, 1)}
 
     packed = export_map_events(
-        bank, chosen, game / "audio/ship", name, package, language=catalog.language, side_project=True
+        bank, chosen, game / "audio/ship", name, package, language=catalog.language, side_project=True,
+        renames=renames,
     )
-    absent = set(chosen) - set(packed["events"])
+    absent = {renames.get(event, event) for event in chosen} - set(packed["events"])
     if absent:
         raise ValueError(f"{len(absent)} chosen events are not in the bank, for example {min(absent)}")
-    write_catalog(package / catalog_path, lines)
+    write_catalog(package / catalog_path, lines, steps)
 
     def windows(path):
         return str(path).replace("/", "\\")
@@ -446,7 +536,9 @@ def deliver(transcripts=None, rules_path=None, *, bank=None, language=None, game
     return {
         "status": status, "game": str(game), "sourceBank": str(bank), "language": catalog.language, "bank": name,
         "transcripts": len(spoken), "linesKnown": len(labels), "unfinishedLines": unfinished, "alsoPacked": len(beside),
-        "alsoUnusable": unusable, "eventsAsked": len(chosen),
+        "alsoUnusable": unusable,
+        "movementPacked": len(moves), "steps": steps, "stepsKept": kept, "movementUnusable": blocked,
+        "eventsAsked": len(chosen),
         "eventsPacked": len(packed["events"]), "sources": len(packed["sources"]), "bytes": size, "seconds": seconds,
         "package": str(package) if package.exists() else None, "reports": str(out), "catalog": report,
         "manifest": windows(places["manifest"]), "files": manifest["files"],

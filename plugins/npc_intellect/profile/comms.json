@@ -33,7 +33,10 @@
   },
 
   "world": {
-    "earshot": 1575,         // units, 40 m: closer players hear a soldier, the sound event does the fading
+    "earshot": 1575,         // units, 40 m: closer soldiers hear each other without a radio
+    // Units. Lines hardly get quieter with distance, Titanfall 2 simply does not play them to a player farther away.
+    // This is its GRUNT_CHATTER_MP_RANGE of multiplayer; its campaign has MAX_VOICE_DIST, 3000.
+    "voice_range": 1000,
     "sight": 3150,           // units, from here on nobody reads a hand signal
     "sight_dot": 0.6,        // how far to the side of his view a player still notices it
     "metres_per_unit": 0.0254,

@@ -31,6 +31,18 @@ bool read_catalog(std::string_view text_in, Catalog& out, Problems& problems)
             usable.push_back(read_claim(row, claim, "claim " + std::to_string(claims.size()), problems));
             claims.push_back(std::move(claim));
         }
+    if (const Json* const list = member(document, "steps"); list && list->IsArray())
+        for (const Json& row : list->GetArray())
+        {
+            StepSounds steps;
+            text(row, "type", steps.type);
+            text(row, "name", steps.name);
+            text(row, "event", steps.event);
+            if (steps.type.empty() || steps.name.empty() || steps.event.empty())
+                problems.push_back("steps of \"" + steps.type + "\" are not complete and are left out");
+            else
+                catalog.steps.push_back(std::move(steps));
+        }
     const Json* const takes = member(document, "takes");
     if (!takes || !takes->IsArray())
     {

@@ -24,6 +24,10 @@
     "diag_sp_deadRadio_*_imc_grunt*"
   ],
 
+  // Footsteps and movement sounds of the source game come along for the types that these settings of the installed game
+  // name. Steps get a new name, because the installed game has another sound under the old one.
+  "movement": {"settings": "platform/scripts/aisettings/npc_*.txt", "key": "footstep_type", "heard": "_3p"},
+
   // What the parts of an event name mean: the first pattern that fits the whole name, without regard to case, names them.
   "names": [
     {"family": "chatter", "pattern": "diag_(?P<faction>imc|mcor|militia)_(?P<speaker_set>[^_]*?[^_0-9])(?P<voice>[0-9]+)_(?P<alias>.+?)(?:_(?P<variant>[0-9]+[a-z]?))?"}

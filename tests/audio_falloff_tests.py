@@ -163,6 +163,53 @@ class TitanfallImport(unittest.TestCase):
             curves = [a['expressions'].get('0x28') for a in bank.event(name)['actions'] if 'selector' in a]
             self.assertEqual(got[name.casefold()], [c and bytes.fromhex(c['bytes'])[8:] for c in curves], name)
 
+    def test_steps_come_under_a_new_name_with_their_own_falloff(self):
+        import miles_voice_lines
+        from miles_v13_import import LegacyBank, export_map_events
+
+        ship, source = folder('RUT_TEST_GAME') / 'audio/ship', folder('RUT_TEST_TF2') / 'r2/sound/general.mbnk'
+        bank, stock = LegacyBank(source), {'grunt_jog_concrete_3p'}
+        wanted, steps, _ = miles_voice_lines.movement_sounds(bank.events, stock, stock, {'grunt'}, 'tst', '_3p')
+        name, new = 'grunt_jog_concrete_3p', steps[0]['name'] + '_jog_concrete_3p'
+        self.assertEqual(wanted[name], new)
+        with tempfile.TemporaryDirectory() as temp:
+            out = Path(temp) / 'out'
+            export_map_events(source, [name], ship, 'steps_test', out, renames=wanted)
+            made = next(out.rglob('steps_test.mbnk')).read_bytes()
+        got = [(label, pack.u32(play, 0x20)) for label, play in occlusion.stock_plays(made)]
+        self.assertEqual({label.casefold() for label, _ in got}, {new.casefold()})
+        curves = [a['expressions'].get('0x28') for a in bank.event(name)['actions'] if 'selector' in a]
+        self.assertTrue(any(curves))
+        self.assertEqual([None if ref == NONE else occlusion.expression(made, ref)[1][8:] for _, ref in got],
+                         [c and bytes.fromhex(c['bytes'])[8:] for c in curves])
+
+
+class Movement(unittest.TestCase):
+    EVENTS = ('foo_jog_dirt_3p', 'foo_jog_mud_3p', 'foo_jog_mud', 'foo_rifle_mvmt', 'foo_cloth', 'bar_jog_dirt_3p')
+
+    def sounds(self, stock, present=()):
+        import miles_voice_lines
+
+        return miles_voice_lines.movement_sounds(self.EVENTS, set(stock), {*stock, *present}, {'foo', 'none'}, 'tst', '_3p')
+
+    def test_steps_never_hide_a_sound_of_the_game(self):
+        stock = {'foo_jog_dirt_3p', 'foo_cloth'}
+        wanted, steps, kept = self.sounds(stock)
+        self.assertEqual(set(wanted), {'foo_jog_dirt_3p', 'foo_jog_mud_3p', 'foo_rifle_mvmt'})
+        self.assertFalse(stock & {name.casefold() for name in wanted.values()})
+        self.assertEqual(wanted['foo_rifle_mvmt'], 'foo_rifle_mvmt')
+        self.assertEqual([row['type'] for row in steps], ['foo'])
+        self.assertTrue(wanted['foo_jog_dirt_3p'].startswith(steps[0]['name'] + '_'))
+        self.assertIn('none', kept)
+
+    def test_steps_with_a_hole_stay_those_of_the_game(self):
+        wanted, steps, kept = self.sounds({'foo_jog_snow_3p'})
+        self.assertEqual((steps, 'foo_jog_dirt_3p' in wanted), ([], False))
+        self.assertIn('foo_jog_snow_3p', kept['foo'])
+
+    def test_a_sound_of_another_bank_is_not_brought_twice(self):
+        self.assertNotIn('foo_rifle_mvmt', self.sounds(set(), {'foo_rifle_mvmt'})[0])
+
 
 if __name__ == '__main__':
     unittest.main()

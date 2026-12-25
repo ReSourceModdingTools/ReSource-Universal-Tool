@@ -273,7 +273,7 @@ void shipped_tests()
     CommsWorldSettings world;
     Problems problems;
     check(shipped(bus, world, problems) && problems.empty(), "comms: the shipped comms.json loads without a problem");
-    check(!bus.types.empty() && !bus.listens.empty() && !world.catalog.empty() && world.earshot > 0,
+    check(!bus.types.empty() && !bus.listens.empty() && !world.catalog.empty() && world.earshot > 0 && world.voice_range > 0,
           "comms: the shipped comms.json fills every part");
     bool leads_somewhere = true;
     for (const ListenRow& row : bus.listens)
@@ -320,6 +320,13 @@ void catalog_tests()
     check(read_catalog(good, out, problems) && out.takes.size() == 1 && out.takes.front().event == "e1",
           "comms: a take without a length, a known voice or a readable claim is left out");
     check(problems.size() == 3, "comms: each take that is left out is reported");
+    problems.clear();
+    check(out.steps.empty(), "comms: a catalog without footsteps leaves those of the game");
+    const char* const steps = R"({"format": "npc-intellect-voice-catalog-v1", "voices": [], "takes": [],
+        "steps": [{"type": "a", "name": "b", "event": "b_jog_default_3p"}, {"type": "c", "name": ""}]})";
+    check(read_catalog(steps, out, problems) && out.steps.size() == 1 && out.steps.front().type == "a" &&
+              out.steps.front().name == "b" && problems.size() == 1,
+          "comms: footsteps without a name or a sound are left out and reported");
     problems.clear();
     check(!read_catalog("{}", out, problems) && !problems.empty(), "comms: a file of another format is no catalog");
 }

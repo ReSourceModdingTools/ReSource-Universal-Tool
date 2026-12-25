@@ -552,6 +552,10 @@
      "rva": "0x1064ca0",
      "bytes": "40 53 48 83 ec 30 48 8b d9 8b 49 78 4c 8b 83 88"
     },
+    "set_footstep_type": {
+     "rva": "0xdfb570",
+     "bytes": "40 53 48 83 ec 20 0f b7 41 58 48 8d 99 50 13 00 00 66 83 f8 ff 74 1c 4c 0f bf c0"
+    },
     "sound_stop_on_entity": {
      "rva": "0x1041ee0",
      "bytes": "48 89 5c 24 10 56 48 81 ec 80 00 00 00 48 8b f2"
@@ -984,6 +988,10 @@
      "life_state": [
       "0x499",
       1
+     ],
+     "footstep_type": [
+      "0x1350",
+      64
      ],
      "velocity": [
       "0x3dc",

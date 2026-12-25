@@ -114,6 +114,19 @@
    ]
   },
   {
+   "name": "jolt",
+   "enabled": true,
+   "hooks": [
+    "client_bolt_touch",
+    "client_bullet_hit",
+    "npc_destructor",
+    "think_pass"
+   ],
+   "needs": [
+    "script_bridge"
+   ]
+  },
+  {
    "name": "comms",
    "enabled": true,
    "hooks": [

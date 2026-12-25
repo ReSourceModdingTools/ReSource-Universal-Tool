@@ -279,6 +279,12 @@ class RepertoireModule final : public Module, public Repertoire
         return plays;
     }
 
+    void showed(const ClipPick& pick) override
+    {
+        if (const ClipUseRow* const use = settings_ ? settings_->use(pick.use) : nullptr; use && !pick.parts.empty())
+            note(pick, *use);
+    }
+
     void note(const ClipPick& pick, const ClipUseRow& use)
     {
         if (use.varied)

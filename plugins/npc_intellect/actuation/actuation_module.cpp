@@ -169,6 +169,11 @@ class ActuationModule final : public Module, public EngineHands
     bool script_job(const std::string& job, Handle npc, Handle subject, const Vec3* at, double on) override;
     void friends(Handle npc, std::vector<LaneBody>& out) const override;
     void players(std::vector<Handle>& out) const override;
+    int clip_number(Handle npc, std::string_view name) const override
+    {
+        void* const body = npc_of(npc);
+        return body ? number_of(body, name) : -1;
+    }
     bool relaxed(Handle npc) const override;
     bool threatened(Handle npc) const override;
     bool signals(Handle npc) const override;

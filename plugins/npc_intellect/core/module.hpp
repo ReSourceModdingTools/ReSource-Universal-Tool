@@ -120,9 +120,10 @@ class Module
     virtual void removed(void* /*npc*/)
     {
     }
-    // What happened in the game since the last call goes onto the bus here. Called at the start of each server tick and
-    // again when the commands of the players have run, which is after tick and before the NPCs think. So what a player
-    // did, a hit above all, is known to the NPCs in the tick in which he did it.
+    // What happened in the game since the last call goes onto the bus here. Called at the start of each server tick,
+    // again when the commands of the players have run, which is after tick and before the NPCs think, and again when
+    // everything in the game has moved, right before after_tick. So what a player did, a hit above all, is known in the
+    // tick in which he did it: a shot that is traced lands with his commands, one that flies lands while things move.
     virtual void intake(Host&, double /*now*/)
     {
     }
@@ -130,7 +131,7 @@ class Module
     virtual void tick(Host&, double /*now*/)
     {
     }
-    // The same tick, after the NPCs thought.
+    // The same tick, after the NPCs thought and everything moved, before the players are sent what changed.
     virtual void after_tick(Host&, double /*now*/)
     {
     }
@@ -196,4 +197,5 @@ Module* security_module();
 Module* ropes_module();
 Module* debugger_module();
 Module* clip_names_module();
+Module* jolt_module();
 } // namespace npci

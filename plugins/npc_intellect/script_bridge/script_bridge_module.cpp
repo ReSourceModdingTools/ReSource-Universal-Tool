@@ -459,10 +459,19 @@ class ScriptBridgeModule final : public Module, public ScriptBridge
 
     // The frame of the UI VM, on the thread of the client's and the UI's scripts. The plugin's lock is not held while
     // a script runs here: the server's thread may be waiting for this one with the lock in its hand.
+    bool each_frame(std::function<void()> run) override
+    {
+        if (frames_)
+            each_frame_.push_back(std::move(run));
+        return frames_;
+    }
+
     void frame()
     {
         if (!plugin::active() || !loaded_)
             return;
+        for (const std::function<void()>& run : each_frame_)
+            run();
         for (const VmKind kind : {VmKind::client, VmKind::ui})
         {
             if (!vms_.running(kind))
@@ -617,6 +626,7 @@ class ScriptBridgeModule final : public Module, public ScriptBridge
     std::map<std::string, void*, std::less<>> functions_;
     std::set<std::string, std::less<>> missing_functions_;
     bool frames_ = false;
+    std::vector<std::function<void()>> each_frame_;
     bool server_runs_ = false;
     bool loaded_ = false;
     bool missing_logged_ = false;

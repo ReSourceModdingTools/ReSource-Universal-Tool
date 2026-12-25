@@ -43,6 +43,8 @@ class Repertoire
     // False with the reason in `why_not` when nothing fits, for example while the clips of a model are still read.
     virtual bool pick(const ClipAsk& ask, ClipPick& out, std::string& why_not) const = 0;
     virtual bool play(const ClipPick& pick, std::string& error) = 0;
+    // Somebody else shows the pick: for the next pick it counts as played.
+    virtual void showed(const ClipPick& pick) = 0;
     virtual std::vector<std::string> uses() const = 0;
 
   protected:

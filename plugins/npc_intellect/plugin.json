@@ -141,6 +141,10 @@
       "to": "platform/npc_intellect/ropes.json"
     },
     {
+      "from": "plugins/npc_intellect/profile/jolt.json",
+      "to": "platform/npc_intellect/jolt.json"
+    },
+    {
       "from": "plugins/npc_intellect/script/mod.vdf",
       "to": "mods/ResourceNpcIntellect/mod.vdf"
     },

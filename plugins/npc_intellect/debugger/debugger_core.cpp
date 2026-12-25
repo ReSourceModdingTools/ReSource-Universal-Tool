@@ -360,6 +360,15 @@ void DebuggerCore::event(const Event& event, std::string_view by)
     write(row);
     if (kind == "soldier.hurt_by")
         hit(event.time, npc, event.text("part"));
+    else if (kind == "actuation.jolt")
+    {
+        Npc& shown = npcs_[npc];
+        shown.jolt_at = event.time - event.number("asked_ago_s");
+        shown.jolt_seconds = event.number("seconds");
+        shown.jolt_moves = event.number("moves_after_s", -1);
+        shown.jolt_full = event.number("full_after_s", -1);
+        shown.jolt_by_shot = event.text("by") == "shot";
+    }
 }
 
 void DebuggerCore::message(double now, std::string_view text, std::string_view by)
@@ -411,7 +420,19 @@ void DebuggerCore::latency(double now, Handle npc, Npc& row, const NpcLook& look
         line.set("shown_under", row.late_under);
         if (there)
             line.set("full_after_s", now - row.late_hit);
+        // What the player waited for: from his shot, or from the hit on the server when that asked for the jolt, to the
+        // first movement and to a pose he cannot miss. A jolt that was over before the hit belongs to another.
+        const bool jolted = row.jolt_moves >= 0 && row.jolt_at + row.jolt_seconds >= row.late_hit;
+        line.set("first_by", !jolted ? "server clip" : row.jolt_by_shot ? "shot" : "server");
+        line.set("first_move_s", jolted ? row.jolt_moves : row.late_shown - row.late_hit);
+        if (jolted && row.jolt_full >= 0)
+            line.set("clear_s", row.jolt_full);
+        else if (!jolted && there)
+            line.set("clear_s", now - row.late_hit);
+        if (jolted)
+            line.set("jolt_before_hit_s", row.late_hit - row.jolt_at);
         write(line);
+        row.jolt_at = row.jolt_moves = -1;
     }
     row.late_clip.clear();
 }

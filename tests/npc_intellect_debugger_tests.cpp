@@ -230,6 +230,22 @@ void run()
                   return line.find("\"latency\"") != std::string::npos;
               }) == 1 && has(rows, "shown_under") && has(rows, "full_after_s"),
               "1 row tells how late a hit showed and how far in");
+        check(has(rows, "\"first_by\":\"server clip\""), "without a jolt the wait is for the server's clip");
+        Event jolt;
+        jolt.kind = "actuation.jolt";
+        jolt.source = kSoldier;
+        jolt.time = 3.05;
+        jolt.set("by", "shot").set("asked_ago_s", 0.1).set("seconds", 0.6);
+        jolt.set("moves_after_s", 0.01).set("full_after_s", 0.04);
+        hurt.time = 3;
+        core.event(hurt, "knowledge");
+        core.clip(3, kSoldier, clip("flinch_leg", 3, 2), "", "");
+        core.event(jolt, "jolt");
+        NpcLook next = look("flinch_leg", 0.05);
+        core.sample(3.1, kSoldier, next);
+        check(has(rows, "\"first_by\":\"shot\"") && has(rows, "\"first_move_s\":0.01") &&
+                  has(rows, "\"clear_s\":0.04") && has(rows, "jolt_before_hit_s"),
+              "the row tells how long after his shot the player saw it move");
     }
     {
         // Who is at work is put down for jobs, events and refusals.

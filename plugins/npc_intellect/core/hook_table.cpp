@@ -73,6 +73,7 @@ constexpr Factory kFactories[] = {
     {"ropes", ropes_module},
     {"debugger", debugger_module},
     {"clip_names", clip_names_module},
+    {"jolt", jolt_module},
 };
 
 struct Entry
@@ -543,6 +544,8 @@ std::uintptr_t hook_think_pass(std::uintptr_t a, std::uintptr_t b, std::uintptr_
     const std::uintptr_t result = g_think_pass(a, b, c, d);
     {
         const Dispatch lock(true);
+        // A bolt moves, and hits, in the pass itself. What it hit shows that in this tick too, not in the next.
+        take_in();
         // What the NPCs took in this tick decides what is left over in the next.
         g_think_used = g_think_seconds ? *g_think_seconds : -1;
         for (const Entry& entry : g_entries)

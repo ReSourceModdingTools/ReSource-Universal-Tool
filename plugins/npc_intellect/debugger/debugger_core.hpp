@@ -238,6 +238,10 @@ class DebuggerCore
         std::string late_clip;
         double late_hit = 0, late_set = 0, late_shown = -1;
         double late_in = 0, late_under = 0;
+        // The last jolt on the player's own screen: when it was asked for, how long its clip is, whether his shot asked,
+        // and how long after that he saw it move and saw it whole.
+        double jolt_at = -1, jolt_seconds = 0, jolt_moves = -1, jolt_full = -1;
+        bool jolt_by_shot = false;
     };
     struct Way
     {

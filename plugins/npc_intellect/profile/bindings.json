@@ -475,6 +475,14 @@
      "rva": "0x7a0cf0",
      "bytes": "48 83 ec 48 80 3d 6c 45 c7 0c 00 75 05 e8 ae fb ff ff 48 83 3d e6 44 c7"
     },
+    "client_bolt_touch": {
+     "rva": "0x9ff520",
+     "bytes": "48 89 5c 24 18 48 89 74 24 20 55 57 41 54 41 56 41 57 48 8d ac 24 40 ff ff ff"
+    },
+    "client_bullet_hit": {
+     "rva": "0x7d6c20",
+     "bytes": "48 89 5c 24 08 48 89 6c 24 10 48 89 74 24 18 57 48 81 ec 90 00 00 00 48 8b f9"
+    },
     "trace_ray_filtered": {
      "rva": "0x2214f0",
      "bytes": "40 53 48 81 ec 40 01 00 00 48 8b d9 c7 44 24 28"
@@ -604,6 +612,8 @@
     "client_script_vm": "0xd4d9700",
     "ui_script_vm": "0xd4151f0",
     "client_entity_list": "0x1f33f58",
+    "client_globals_pointer": "0x171f448",
+    "local_player": "0x1732b04",
     "engine_trace_server": "0xd4ec380",
     "surface_list": "0x171f278",
     "navmesh_array": "0xd4ecf00",
@@ -1928,9 +1938,59 @@
       8
      ]
     },
+    "client_jolt": {
+     "active": [
+      "0x15e0",
+      1
+     ],
+     "model": [
+      "0x15e4",
+      4
+     ],
+     "sequence": [
+      "0x15f4",
+      4
+     ],
+     "started": [
+      "0x1604",
+      4
+     ],
+     "weight": [
+      "0x1614",
+      4
+     ],
+     "fade_in": [
+      "0x1624",
+      4
+     ],
+     "fade_out": [
+      "0x1634",
+      4
+     ]
+    },
+    "client_shot": {
+     "hit": [
+      "0xb8",
+      8
+     ]
+    },
+    "client_globals": {
+     "curtime": [
+      "0x10",
+      4
+     ]
+    },
     "client_entity": {
      "handle": [
       "0x8",
+      4
+     ],
+     "model": [
+      "0x60",
+      4
+     ],
+     "owner": [
+      "0x43c",
       4
      ],
      "scriptable": [

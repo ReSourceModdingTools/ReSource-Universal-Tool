@@ -323,6 +323,11 @@ class Actuation
     {
         return false;
     }
+    // The number of a clip in his model, the same for the server and every player. Below 0: it has none of that name.
+    virtual int clip_number(Handle, std::string_view) const
+    {
+        return -1;
+    }
     // Seconds of a clip of his model, 0 when the model has none of that name.
     virtual double sequence_seconds(Handle, std::string_view) const
     {

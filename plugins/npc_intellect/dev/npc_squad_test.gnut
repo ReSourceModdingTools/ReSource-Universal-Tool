@@ -1479,18 +1479,23 @@ void function DEV_TestMedic()
 
 void function TestMedic_Thread()
 {
-	int run = NpcTest_Begin( "medic", "2 of 3 friendly riflemen are hurt: the medic goes to them, treats and stimulates them. Their health is printed", "medic.,soldier.healed,soldier.stimmed,soldier.downed,comm.voiced" )
-	entity player = NpcTest_Player()
-	array<entity> soldiers = NpcTest_Squad( "medic,rifleman,rifleman,rifleman", player.GetTeam(), NpcTest_Place( player, 500.0, 0.0 ), player.EyeAngles().y + 180.0 )
+	int run = NpcTest_Begin( "medic", "2 of 3 hostile riflemen are hurt to a quarter of their health: the medic walks to them, kneels and treats them, also while they fight you. A hit on him or his patient breaks it off, so hold your fire to watch. A while after they are well they are hurt again", "medic.,soldier.healed,soldier.stimmed,soldier.downed,comm.voiced" )
+	array<entity> soldiers = NpcTest_Facing( "medic,rifleman,rifleman,rifleman", 500.0, 0.0 )
 	if ( soldiers.len() < 3 )
 		return
-	for ( int i = 1; i < 3; i++ )
-	{
-		if ( IsAlive( soldiers[i] ) )
-			soldiers[i].TakeDamage( soldiers[i].GetShieldHealth() + int( float( soldiers[i].GetHealth() ) * 0.6 ), null, null, {} )
-	}
+	const float BETWEEN = 65.0 // the medic treats the same man once a minute
+	array<float> hurtAt = [ -1.0, -1.0, -1.0 ]
 	while ( !NpcTest_Over( run, soldiers ) )
 	{
+		for ( int i = 1; i < 3; i++ )
+		{
+			entity patient = soldiers[i]
+			if ( !IsAlive( patient ) || ( hurtAt[i] >= 0.0 && ( Time() - hurtAt[i] < BETWEEN || patient.GetHealth() < patient.GetMaxHealth() ) ) )
+				continue
+			hurtAt[i] = Time()
+			patient.TakeDamage( patient.GetShieldHealth() + int( float( patient.GetHealth() ) * 0.75 ), null, null, {} )
+			printt( "NPC test:", patient, "was hurt, health", patient.GetHealth(), "of", patient.GetMaxHealth() )
+		}
 		foreach ( entity soldier in soldiers )
 		{
 			if ( IsAlive( soldier ) )

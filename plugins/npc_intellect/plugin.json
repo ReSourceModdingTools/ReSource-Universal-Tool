@@ -201,6 +201,14 @@
       "to": "mods/ResourceNpcIntellect/scripts/vscripts/sv_npc_intellect_shield.gnut"
     },
     {
+      "from": "plugins/npc_intellect/script/scripts/vscripts/sv_npc_intellect_ride.gnut",
+      "to": "mods/ResourceNpcIntellect/scripts/vscripts/sv_npc_intellect_ride.gnut"
+    },
+    {
+      "from": "plugins/npc_intellect/script/scripts/vscripts/sv_npc_intellect_arrivals.gnut",
+      "to": "mods/ResourceNpcIntellect/scripts/vscripts/sv_npc_intellect_arrivals.gnut"
+    },
+    {
       "from": "plugins/npc_intellect/script/scripts/vscripts/sv_npc_intellect_follow.gnut",
       "to": "mods/ResourceNpcIntellect/scripts/vscripts/sv_npc_intellect_follow.gnut"
     },

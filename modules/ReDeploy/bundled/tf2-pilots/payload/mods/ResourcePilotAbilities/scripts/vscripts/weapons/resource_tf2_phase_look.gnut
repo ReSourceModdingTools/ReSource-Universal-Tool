@@ -1,0 +1,126 @@
+// Which kind of phase a player is in, and the colours of the screen for it.
+// The engine has 1 colour slot for every phase and, while it holds a file, no other colours show in a phase. So it stays
+// empty: both looks are ordinary colour layers, and the kind of phase decides which one the screen gets.
+
+global function ResourceTF2Phase_Register
+global function ResourceTF2Phase_Mark
+global function ResourceTF2Phase_IsMarked
+
+#if SERVER
+global function ResourceTF2Phase_Clear
+#endif
+
+#if CLIENT
+global function ResourceTF2Phase_SetSeason3Colors
+global function ResourceTF2Phase_ColorsInit
+
+const string TITANFALL_COLORS = "materials/correction/resource_tf2_phase_shift.raw_hdr"
+
+struct PhaseColors
+{
+    int strong
+    int last
+}
+
+struct
+{
+    bool colorsStarted = false
+    string season3Colors
+    entity marked // the server's word comes later than the player's own phase
+    float markEnds
+} file
+#endif
+
+void function ResourceTF2Phase_Register()
+{
+    RegisterNetworkedVariable( "resourceTf2Phase", SNDC_PLAYER_GLOBAL, SNVT_BOOL, false )
+}
+
+// Before the phase begins, on both sides.
+void function ResourceTF2Phase_Mark( entity player, float warmupTime )
+{
+#if SERVER
+    player.SetPlayerNetBool( "resourceTf2Phase", true )
+#endif
+#if CLIENT
+    file.marked = player
+    file.markEnds = Time() + warmupTime
+#endif
+}
+
+#if SERVER
+void function ResourceTF2Phase_Clear( entity player )
+{
+    player.SetPlayerNetBool( "resourceTf2Phase", false )
+}
+#endif
+
+bool function ResourceTF2Phase_IsMarked( entity player )
+{
+#if CLIENT
+    if ( IsValid( file.marked ) && file.marked == player )
+        return true
+#endif
+    return player.IsPlayer() && player.GetPlayerNetBool( "resourceTf2Phase" )
+}
+
+#if CLIENT
+// sh_phase_shift.gnut names its colours here instead of putting them in the engine's slot. The layers are made later, after
+// those of the other scripts: the last exclusive layer decides.
+void function ResourceTF2Phase_SetSeason3Colors( string path )
+{
+    file.season3Colors = path
+}
+
+void function ResourceTF2Phase_ColorsInit()
+{
+    if ( file.colorsStarted )
+        return
+    file.colorsStarted = true
+    thread ResourceTF2Phase_ColorsThread()
+}
+
+// The engine draws the 3 strongest layers, divided by their sum, and dims the map's own colours by the weight of the last
+// exclusive layer. 2 layers of 1 file, the most a layer can weigh and then 1, leave next to nothing to a ring or gas layer.
+PhaseColors function ResourceTF2Phase_LoadColors( string path )
+{
+    PhaseColors colors
+    colors.strong = ColorCorrection_Register( path )
+    colors.last = ColorCorrection_Register( path )
+    return colors
+}
+
+void function ResourceTF2Phase_ShowColors( PhaseColors colors, bool show )
+{
+    if ( colors.strong < 0 || colors.last < 0 )
+        return
+    // Exclusive only while it shows: an exclusive layer of weight 0 takes the place of another one that does show.
+    ColorCorrection_SetExclusive( colors.strong, show )
+    ColorCorrection_SetWeight( colors.strong, show ? 10.0 : 0.0 )
+    ColorCorrection_SetExclusive( colors.last, show )
+    ColorCorrection_SetWeight( colors.last, show ? 1.0 : 0.0 )
+}
+
+void function ResourceTF2Phase_ColorsThread()
+{
+    PhaseColors titanfall = ResourceTF2Phase_LoadColors( TITANFALL_COLORS )
+    PhaseColors season3 = ResourceTF2Phase_LoadColors( file.season3Colors )
+
+    while ( true )
+    {
+        entity player = GetLocalViewPlayer()
+        bool shifted = IsValid( player ) && player.IsPhaseShifted()
+        bool ours = shifted && ResourceTF2Phase_IsMarked( player )
+
+        // The mark holds until this phase is over, also when the server's word is gone a moment before.
+        if ( ours )
+            file.marked = player
+        else if ( Time() > file.markEnds )
+            file.marked = null
+
+        ResourceTF2Phase_ShowColors( titanfall, ours )
+        ResourceTF2Phase_ShowColors( season3, shifted && !ours )
+        WaitFrame()
+    }
+}
+#endif

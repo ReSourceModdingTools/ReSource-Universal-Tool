@@ -10,7 +10,7 @@ sys.path.insert(0, str(rut_paths.ROOT / 'modules/ReBuild/ai_authoring'))
 import npc_mods  # noqa: E402
 
 HERE = Path(__file__).resolve().parent
-FOLDER = 'mods/TF1Robots'
+FOLDER = 'mods/TitanfallOneRobots'
 PACK = 'tf1_robot_npcs'
 
 

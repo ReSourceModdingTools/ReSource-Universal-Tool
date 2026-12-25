@@ -12,7 +12,7 @@
     "tf2"
   ],
   "mods": [
-    "TF1Characters"
+    "TitanfallOneCharacters"
   ],
   "payload": "payload",
   "recipe": "recipe.py"

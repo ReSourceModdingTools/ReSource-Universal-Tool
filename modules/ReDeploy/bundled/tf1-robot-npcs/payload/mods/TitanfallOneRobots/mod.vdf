@@ -2,7 +2,7 @@
 {
     "author"      "ReSource"
     "name"        "Titanfall 1 Robots"
-    "id"          "TF1Robots"
+    "id"          "TitanfallOneRobots"
     "description" "The Spectres, Marvins, AGP and turrets of Titanfall 1."
     "version"     "1.0.0"
 }

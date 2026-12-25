@@ -33,6 +33,12 @@ class Shipped(unittest.TestCase):
                 self.assertLessEqual(set(mod['plugins']), plugins)
                 self.assertLessEqual(set(mod['sources']), set(bundled.tf2port.load_profile()['sources']))
 
+    def test_the_game_loads_every_mod(self):
+        for mod in bundled.catalog()[0].values():
+            if mod['payload']:
+                with self.subTest(mod=mod['id']):
+                    bundled._check_settings(mod['folder'] / mod['payload'])
+
 
 class Catalog(unittest.TestCase):
     def setUp(self):
@@ -106,6 +112,13 @@ class Catalog(unittest.TestCase):
         self.assertFalse((self.game / 'cfg/own.cfg').exists())
         self.assertEqual([p.name for p in (self.game / 'mods').iterdir()], ['mods.vdf'])
         self.assertEqual([m['installed'] for m in bundled.listing(self.game)['mods']], [False, False])
+
+    def test_a_mod_the_game_would_leave_out_is_refused_before_its_recipe(self):
+        self.add('Top1Mod', recipe='recipe.py', sources=['other'])
+        self.write(self.mods / 'top1mod/recipe.py', 'def build(job):\n    raise SystemExit("ran")\n')
+        mod = bundled.catalog()[0]['top1mod']
+        with tempfile.TemporaryDirectory() as work, self.assertRaisesRegex(ValueError, 'Top1Mod: Mod id may contain only'):
+            bundled._build(mod, self.game, {'other': self.source}, Path(work), print)
 
     def test_nothing_changes_when_something_is_missing(self):
         self.add('BaseMod')

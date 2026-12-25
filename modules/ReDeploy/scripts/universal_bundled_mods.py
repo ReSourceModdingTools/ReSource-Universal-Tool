@@ -186,18 +186,27 @@ def listing(game, chosen=None):
     return {'ok': True, 'game': str(game), 'categories': categories, 'mods': rows}
 
 
+def _check_settings(folder):
+    """The game leaves out a mod with wrong settings, such as a digit in its id, and says so only in its log."""
+    for root in sorted(p for p in (folder / redeploy.MODS_DIR).glob('*') if (p / redeploy.SETTINGS_FILE).is_file()):
+        if problems := redeploy._settings(root)[1]:
+            raise ValueError(f'The game would leave out the mod {root.name}: ' + '; '.join(problems))
+
+
 def _build(mod, game, sources, work, report):
     output, scratch = work / 'output', work / 'work'
     output.mkdir()
     scratch.mkdir()
     if mod['payload']:
         shutil.copytree(mod['folder'] / mod['payload'], output, dirs_exist_ok=True)
+    _check_settings(output)  # before a build of many minutes
     if mod['recipe']:
         path = mod['folder'] / mod['recipe']
         spec = importlib.util.spec_from_file_location('rut_bundled_' + mod['id'].replace('-', '_'), path)
         recipe = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(recipe)
         recipe.build(Job(game, {s: sources[s] for s in mod['sources']}, output, scratch, report))
+        _check_settings(output)
     return output
 
 

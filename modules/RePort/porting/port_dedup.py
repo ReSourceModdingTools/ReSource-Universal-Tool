@@ -2,7 +2,9 @@
 
 Named model/rig/sequence/material identities are retained. Content deduplication
 is restricted to implicit-GUID textures with byte-identical DDS files and equal
-RePak options, with explicit material-slot reference rewrites. No binary search
+RePak options, with explicit material-slot reference rewrites, and to render pass
+materials that differ only by their name, which other materials link to and no
+model names. No binary search
 and replace, third-party dependency code, file deletion or source-root mutation.
 """
 
@@ -93,6 +95,92 @@ def _payloads(entry, root):
     return result
 
 
+def _write_metadata(path, value):
+    encoded = (json.dumps(value, indent=2, ensure_ascii=False, allow_nan=False) + '\n').encode('utf-8')
+    # Temp file plus replacement prevents a partial JSON write, and leaves a linked source project as it is.
+    with tempfile.NamedTemporaryFile(dir=path.parent, prefix='.dedup-', suffix='.tmp', delete=False) as stream:
+        temporary = Path(stream.name)
+    try:
+        temporary.write_bytes(encoded)
+        temporary.replace(path)
+    finally:
+        temporary.unlink(missing_ok=True)
+
+
+def _reference_guid(value, routes):
+    """The GUID a material names as its render pass, 0 for none. routes: {route in lower case: GUID} of the declared assets."""
+    if value is None:
+        return 0
+    if isinstance(value, bool):
+        raise ValueError('Boolean material-pass reference is invalid.')
+    if isinstance(value, int):
+        if not 0 <= value <= 0xFFFFFFFFFFFFFFFF:
+            raise ValueError('Material-pass GUID is out of range.')
+        return value
+    if not isinstance(value, str):
+        raise ValueError('Material-pass reference must be a route or GUID.')
+    if value in {'', '0'}:
+        return 0
+    if _HEX.fullmatch(value):
+        return int(value, 16)
+    route = _route(value)
+    return routes.get(route.casefold(), asset_path_guid(route))
+
+
+def _share_passes(entries, root, report):
+    """Keep 1 of the render pass materials that are the same but for their name. The engine has room for few materials."""
+    from porting_core import shader_module
+
+    fields = shader_module('material_creator').OPAQUE_PASS_FIELDS
+    paths = manifest_core.Paths()
+    materials = {_entry_guid(e): e for e in entries if e['_type'] == 'matl'}
+    routes = {_route(e['_path']).casefold(): guid for guid, e in materials.items()}
+    files = {guid: _source(root, e['_path'], '.json', paths) for guid, e in materials.items()}
+    data = dict(zip(files, _map_io(_metadata, files.values())))
+
+    def links(guid):
+        for holder in (materials[guid], data[guid]):
+            for field in fields:
+                if target := _reference_guid(holder.get(field), routes):
+                    yield holder, field, target
+
+    passes = {target for guid in materials for _, _, target in links(guid)} & materials.keys()
+    passes = {guid for guid in passes if '$guid' not in materials[guid]}
+    companions = {guid: _payloads(materials[guid], root).get('.uber') for guid in passes}
+    changed, gone = set(), set()
+    # A pass can link to passes, so sharing some can make others the same.
+    while True:
+        kept, aliases = {}, {}
+        for guid in sorted(passes - gone, key=lambda g: materials[g]['_path'].casefold()):
+            content = {k: v for k, v in data[guid].items() if k != 'name'}
+            key = json.dumps([content, _options(materials[guid]), companions[guid]], sort_keys=True)
+            if (first := kept.setdefault(key, guid)) != guid:
+                aliases[guid] = first
+        if not aliases:
+            break
+        gone |= aliases.keys()
+        for guid in materials.keys() - gone:
+            for holder, field, target in list(links(guid)):
+                if target in aliases:
+                    holder[field] = materials[aliases[target]]['_path']
+                    changed.add(guid)
+        report['aliases'] += [
+            {
+                'reason': 'identical-render-pass',
+                'type': 'matl',
+                'from_route': materials[old]['_path'],
+                'to_route': materials[new]['_path'],
+                'from_guid': f'0x{old:016X}',
+                'to_guid': f'0x{new:016X}',
+            }
+            for old, new in aliases.items()
+        ]
+    for guid in changed:
+        _write_metadata(files[guid], data[guid])
+    report['render_pass_duplicates_removed'] = len(gone)
+    return [e for e in entries if not (e['_type'] == 'matl' and _entry_guid(e) in gone)]
+
+
 def deduplicate_assets(entries, assets_root, *, texture_content=True):
     """Return independent declarations/report; mutate only staged material JSONs.
 
@@ -100,7 +188,7 @@ def deduplicate_assets(entries, assets_root, *, texture_content=True):
     primary/companion payloads are never removed. A repeated effective asset GUID
     is accepted only if its type, packing fields and complete known payload set
     match. Content texture aliases require complete DDS bytes and all options to
-    match. An explicitly supplied $guid pins a texture identity and excludes it
+    match. Render pass materials that differ only by name become 1 as well. An explicitly supplied $guid pins a texture identity and excludes it
     from content deduplication. Other named asset types keep their identities.
     """
     if not isinstance(entries, list):
@@ -270,19 +358,11 @@ def deduplicate_assets(entries, assets_root, *, texture_content=True):
             for path, (obj, changed) in cache.items():
                 if not changed:
                     continue
-                encoded = (json.dumps(obj, indent=2, ensure_ascii=False, allow_nan=False) + '\n').encode('utf-8')
-                # Temp file plus replacement prevents a partial JSON write.
-                with tempfile.NamedTemporaryFile(
-                    dir=path.parent, prefix='.dedup-', suffix='.tmp', delete=False
-                ) as stream:
-                    temporary = Path(stream.name)
-                try:
-                    temporary.write_bytes(encoded)
-                    temporary.replace(path)
-                finally:
-                    temporary.unlink(missing_ok=True)
+                _write_metadata(path, obj)
                 report['material_files_rewritten'] += 1
     result = [e for e in unique if not (e['_type'] == 'txtr' and _entry_guid(e) in drop_guids)]
+    if texture_content:
+        result = _share_passes(result, root, report)
     report['output_assets'] = len(result)
     return result, report
 
@@ -323,24 +403,6 @@ def order_entries_for_packing(entries, assets_root, *, view=None):
             materials[guid] = entry
     dependencies = {guid: set() for guid in materials}
 
-    def reference_guid(value):
-        if value is None:
-            return 0
-        if isinstance(value, bool):
-            raise ValueError('Boolean material-pass reference is invalid.')
-        if isinstance(value, int):
-            if not 0 <= value <= 0xFFFFFFFFFFFFFFFF:
-                raise ValueError('Material-pass GUID is out of range.')
-            return value
-        if not isinstance(value, str):
-            raise ValueError('Material-pass reference must be a route or GUID.')
-        if value in {'', '0'}:
-            return 0
-        if _HEX.fullmatch(value):
-            return int(value, 16)
-        route = _route(value)
-        return routes.get(route.casefold(), asset_path_guid(route))
-
     paths = view or manifest_core.View()
 
     def load(entry):
@@ -355,7 +417,7 @@ def order_entries_for_packing(entries, assets_root, *, view=None):
             # Explicit build-entry fields, when supplied, have the same ordering
             # dependency as the source material field and take precedence.
             value = entry[field] if field in entry else metadata.get(field)
-            target = reference_guid(value)
+            target = _reference_guid(value, routes)
             if not target or target not in identities:
                 continue
             if identities[target]['_type'] != 'matl':

@@ -219,7 +219,8 @@ def inspect_proxies(
     godray = flag('$godray')
     additive = flag('$additive')
     translucent = flag('$translucent')
-    skinned_decal = skinned_model and flag('$decal')
+    # A blended decal only needs the depth bias. The additive one has a draw route of its own.
+    skinned_decal = skinned_model and flag('$decal') and (additive or not translucent)
     if skinned_decal and (not additive or not translucent or vertex_alpha or vertex_color):
         raise ValueError('Skinned mesh decals require the additive packed-model draw without vertex modulation.')
     opaque = (

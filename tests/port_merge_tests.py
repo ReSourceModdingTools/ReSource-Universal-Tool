@@ -44,6 +44,27 @@ class Merge(unittest.TestCase):
         self.assertEqual(json.loads((staged / 'material/m.json').read_text())['$textures'], {'0': 'texture/a.rpak', '1': 'texture/a.rpak'})
         self.assertEqual((source / 'material/m.json').read_text(), text)
 
+    def test_render_passes_that_differ_only_by_name_become_one(self):
+        folder = self.top / 'material'
+        folder.mkdir()
+
+        def add(name, uber=b'', **data):
+            (folder / f'{name}.json').write_text(json.dumps({'name': name, **data}))
+            (folder / f'{name}.uber').write_bytes(uber)
+            return {'_type': 'matl', '_path': f'material/{name}.rpak'}
+
+        links = lambda name: {'$depthShadowMaterial': f'material/{name}_depth.rpak', '$colpassMaterial': f'material/{name}_colpass.rpak'}
+        entries = []
+        for name, glue, uber in (('a', '0x1', b'1'), ('b', '0x1', b'1'), ('c', '0x2', b'1'), ('d', '0x1', b'2')):
+            shadow = {'$depthShadowMaterial': links(name)['$depthShadowMaterial']}
+            entries += [add(f'{name}_depth', uber, glueFlags=glue), add(f'{name}_colpass', **shadow), add(name, **links(name))]
+        kept, report = port_dedup.deduplicate_assets(entries, self.top)
+        # a and b stay: only a pass has no name anything outside the materials uses.
+        self.assertEqual({e['_path'][9:-5] for e in kept}, {'a', 'b', 'c', 'd', 'a_depth', 'c_depth', 'd_depth', 'a_colpass', 'c_colpass', 'd_colpass'})
+        self.assertEqual(report['render_pass_duplicates_removed'], 2)
+        self.assertEqual({k: v for k, v in json.loads((folder / 'b.json').read_text()).items() if k != 'name'}, links('a'))
+        port_dedup.order_entries_for_packing(kept, self.top)
+
     def test_projects_that_share_a_material_merge_whatever_else_each_of_them_holds(self):
         import porting_core
 

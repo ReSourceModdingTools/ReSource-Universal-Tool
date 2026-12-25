@@ -27,6 +27,19 @@ LIT = '''"VertexLitGeneric" {
 }'''
 
 
+COUNTER = '''"Basic" {
+ "$basetexture" "a/rounds" "$translucent" "1" "$decal" "1"
+ "$ammo" "0" "$frames" "[4 1]" "$start" "[0 0]" "$count" "[1 1]"
+ "Proxies" {
+  "ClipAmmo" { "resultVar" "$ammo" }
+  "TickCounterAtlasFrames" { "tickCount" "$ammo" "rowLength" "$ammo" "atlasFrameSize" "$frames[0]"
+   "resultAtlasFrameStartVar" "$start[0]" "resultAtlasFrameCountVar" "$count[0]" }
+  "ClipAmmoColor" { "resultVar" "$color" }
+  "TextureAtlas" { "frameSize" "$frames" "frameStart" "$start" "frameCount" "$count" "resultVar" "$basetexturetransform" }
+ }
+}'''
+
+
 def vtf(fmt, data, width=4, height=4):
     head = bytearray(80)
     head[:4] = b'VTF\0'
@@ -89,6 +102,17 @@ class Titanfall1Source(unittest.TestCase):
             {name[-3:] for name in port_materials.vmt_references(LIT % 1)}, {'col', 'nml', 'spc', 'glw'}
         )
         self.assertEqual({name[-3:] for name in port_materials.vmt_references(LIT % 0)}, {'col', 'nml', 'spc'})
+
+    def test_a_material_the_game_drives_keeps_its_declared_look(self):
+        source, texture = self.dir / 'materials/a/counter.vmt', self.dir / 'materials/a/rounds.vtf'
+        texture.parent.mkdir(parents=True)
+        source.write_text(COUNTER)
+        texture.write_bytes(vtf(13, bytes(8)))
+        found = port_materials.inspect_material(source, self.dir / 'materials', draw_family='sknp')
+        self.assertNotIn('clipammo', [p['name'] for p in found['parsed']['proxies']])
+        self.assertTrue(found['parameters']['mesh_decal_depth_bias'])
+        self.assertFalse(found['parameters'].get('additive'))
+        self.assertFalse(port_materials.inspect_material(source, self.dir / 'materials', 'strict', draw_family='sknp')['supported'])
 
     def test_block_compressed_normal_maps_convert(self):
         for fmt, code, size in ((34, b'ATI2', 16), (35, b'ATI1', 8)):

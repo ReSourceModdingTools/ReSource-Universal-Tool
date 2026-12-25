@@ -197,8 +197,8 @@ bool function NpcIntellect_StandDown( entity npc, int on )
 // The weapon falls out of his hands, from where they hold it, the way the game drops one, and lies on the ground. They
 // stay empty until he has it again.
 // Where it lies is told as an event of the given kind each time it has moved, looked at every `every` seconds, and with the number "gone" when somebody took it.
-// `stays`: seconds it lies there after his death.
-bool function NpcIntellect_DropWeapon( entity npc, string eventKind, float every, float stays )
+// How long it lies there: sh_npc_intellect_weapon_drops.gnut.
+bool function NpcIntellect_DropWeapon( entity npc, string eventKind, float every )
 {
     if ( !IsAlive( npc ) || !npc.IsNPC() || npc in file.dropped || every <= 0.0 )
         return false
@@ -216,13 +216,14 @@ bool function NpcIntellect_DropWeapon( entity npc, string eventKind, float every
     if ( !IsValid( held ) )
         return false
 
+    NpcIntellect_WeaponLies( held )
     file.dropped[ npc ] <- lost
     PutAway( npc )
-    thread WatchDroppedThread( npc, lost.weapon, eventKind, every, stays )
+    thread WatchDroppedThread( npc, lost.weapon, eventKind, every )
     return true
 }
 
-void function WatchDroppedThread( entity npc, entity weapon, string eventKind, float every, float stays )
+void function WatchDroppedThread( entity npc, entity weapon, string eventKind, float every )
 {
     weapon.EndSignal( "OnDestroy" )
 
@@ -253,10 +254,6 @@ void function WatchDroppedThread( entity npc, entity weapon, string eventKind, f
             NpcIntellect_Tell( eventKind, npc, null, NpcIntellect_PlaceFact( told ) )
         }
     }
-
-    wait stays
-    if ( !IsValid( weapon.GetWeaponOwner() ) )
-        weapon.Destroy()
 }
 
 // He has it in his hands again, as it was.

@@ -1,3 +1,5 @@
+untyped
+
 // Runs what the EntityScript and BaseCritColor proxies of Titanfall 2 do to the marker on a weak spot. RUT gives every model with
 // such a marker its skins again in each color, in model_states.py: the first skins hide it, "weakspot_red" and the others show it.
 

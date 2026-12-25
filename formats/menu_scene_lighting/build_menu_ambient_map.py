@@ -149,17 +149,21 @@ def build(source_maps, target_maps, spotlight_stage, target_script, target_cubem
         )
     changed[CUBE.id] = lump(target, CUBE.id) + cube_samples
     cube_name = PAK.cubemap_entry.format(map=name)
-    archive = io.BytesIO()
-    with zipfile.ZipFile(archive, 'w', compression=zipfile.ZIP_STORED) as z:
-        original_zip = lump(target, PAK.id)
-        if original_zip:
-            with zipfile.ZipFile(io.BytesIO(original_zip)) as old:
-                for entry in old.infolist():
-                    if entry.filename != cube_name:
-                        z.writestr(entry, old.read(entry.filename))
-        # A fixed timestamp makes identical source inputs reproducible.
-        z.writestr(zipfile.ZipInfo(cube_name, date_time=(1980, 1, 1, 0, 0, 0)), cube)
-    changed[PAK.id] = archive.getvalue()
+    original_zip = lump(target, PAK.id)
+    entries = {}
+    if original_zip:
+        with zipfile.ZipFile(io.BytesIO(original_zip)) as old:
+            entries = {entry.filename: (entry, old.read(entry.filename)) for entry in old.infolist()}
+    # A map that keeps its cubemaps as a file beside the BSP gets them back there, not a second time in its pakfile.
+    if cube_name in entries:
+        archive = io.BytesIO()
+        with zipfile.ZipFile(archive, 'w', compression=zipfile.ZIP_STORED) as z:
+            for filename, (entry, data) in entries.items():
+                if filename != cube_name:
+                    z.writestr(entry, data)
+            # A fixed timestamp makes identical source inputs reproducible.
+            z.writestr(zipfile.ZipInfo(cube_name, date_time=(1980, 1, 1, 0, 0, 0)), cube)
+        changed[PAK.id] = archive.getvalue()
     volume_lumps, volume_models, volume_facts = append_volumes(
         source_maps / (source.stem + '_env.ent'),
         {k: lump(target, k) for k in (L.models.id, L.bvh_nodes.id, L.bvh_leaf_data.id)},

@@ -7,6 +7,7 @@ from pathlib import Path
 import re
 import shutil
 import sys
+import types
 
 import rut_paths
 
@@ -23,6 +24,8 @@ import port_sounds  # noqa: E402
 import rui_hud  # noqa: E402
 import universal_map_color_correction_conversion as colors  # noqa: E402
 import source_cloak  # noqa: E402
+import source_bloom  # noqa: E402
+import source_entity_colors  # noqa: E402
 import universal_mod_files as mod_files  # noqa: E402
 import universal_mod_merge as texts  # noqa: E402
 import universal_tf2port as tf2port  # noqa: E402
@@ -134,17 +137,48 @@ def cloak_look(job, tools, source, folder):
     source_cloak.build_mask(work / 'mask/shader', folder / source_cloak.MASK)
 
 
-def precache_scripts(folder, mod_id, routes):
-    """The script that registers the models of a mod with the game. A model that is only in a pak is unknown to other mods."""
-    calls = ''.join(f'\tPrecacheModel( $"{route}" )\n' for route in sorted(set(routes)))
-    sides = {side: mod_files.mod_init_callback(mod_id, side) for side in ('SERVER', 'CLIENT')}
+def roster_scripts(folder, mod_id, routes, settings):
+    """The script that registers the models of a mod with the game and gives their glow the settings {name: value}.
+
+    A model that is only in a pak is unknown to other mods.
+    """
+    models = [f'PrecacheModel( $"{route}" )' for route in sorted(set(routes))]
+    calls = {'SERVER': models, 'CLIENT': [*models, *(f'SetConVarString( "{name}", "{value}" )' for name, value in settings.items())]}
+    sides = {side: mod_files.mod_init_callback(mod_id, side) for side in calls}
     text = ''.join(f'#if {side}\nglobal function {name}\n#endif\n' for side, name in sides.items())
-    text += ''.join(f'\n#if {side}\nvoid function {name}()\n{{\n{calls}}}\n#endif\n' for side, name in sides.items())
+    for side, name in sides.items():
+        body = ''.join(f'\t{call}\n' for call in calls[side])
+        text += f'\n#if {side}\nvoid function {name}()\n{{\n{body}}}\n#endif\n'
     scripts = Path(folder) / 'scripts/vscripts'
     scripts.mkdir(parents=True, exist_ok=True)
     name = 'sh_' + mod_id.replace('.', '_').lower() + '_models.gnut'
     (scripts / name).write_text(text, encoding='utf-8', newline='\n')
     (scripts / 'scripts.rson').write_text(mod_files.scripts_rson([('SERVER || CLIENT', [name])]), encoding='utf-8', newline='\n')
+
+
+def build_roster(job, shared, platforms, port):
+    """The bodies, arms and classes of the Pilots, with the light of their visors."""
+    tools, source = port['tools'], port['source']
+    read = movement_profile.extract_sets(tools, source)
+    rows = pilot_classes.roster(read.names, lambda name: read(name, job.work / 'sets'))
+    if not rows:
+        raise ValueError(f'{source.data["label"]} has no pilot classes')
+    pilot_models, pilot_paks = {}, []
+    for kind, pack in (('arms', 'tf2_pilot_hands'), ('body', 'tf2_pilot_world_models')):
+        pak, found = character_models.port(sorted({r[kind] for r in rows}), pack, work=job.work / pack, report=job.report, **port)
+        pilot_paks.append(pak)
+        pilot_models.update(found)
+    job.report(f'Making {len(rows)} pilot classes')
+    for platform in platforms:
+        work = job.work / 'classes' / platform
+        work.mkdir(parents=True, exist_ok=True)
+        classes = pilot_classes.build(rows, pilot_models, tools=tools, stock=job.game / 'paks' / platform / 'common.rpak',
+                                      server=source.root / 'server.dll', work=work)
+        tf2port.stage_paks([*pilot_paks, classes], shared, platform)
+    # The visor glows by the colour of the player and gets its glare from the bloom, which keeps a saturated colour in Titanfall 2.
+    scene.bloom(types.SimpleNamespace(tools=tools, source=source), job.game, job.work / 'bloom', shared)
+    colors = source_entity_colors.entity_colors(source.root / 'bin/x64_retail/client.dll', job.game / 'r5apex.exe')
+    roster_scripts(shared, ROSTER_ID, pilot_models.values(), {**colors, **source_bloom.SETTINGS})
 
 
 def build(job):
@@ -212,24 +246,8 @@ def build(job):
     npc_mods.add_types(job.game, folder)
     damage_numbers.add(job.game, folder)
 
-    read = movement_profile.extract_sets(tools, source)
-    rows = pilot_classes.roster(read.names, lambda name: read(name, job.work / 'sets'))
-    if not rows:
-        raise ValueError(f'{source.data["label"]} has no pilot classes')
-    shared, pilot_models = job.output / ROSTER, {}
-    pilot_paks = []
-    for kind, pack in (('arms', 'tf2_pilot_hands'), ('body', 'tf2_pilot_world_models')):
-        pak, found = character_models.port(sorted({r[kind] for r in rows}), pack, work=job.work / pack, report=job.report, **port)
-        pilot_paks.append(pak)
-        pilot_models.update(found)
-    job.report(f'Making {len(rows)} pilot classes')
-    for platform in platforms:
-        work = job.work / 'classes' / platform
-        work.mkdir(parents=True, exist_ok=True)
-        classes = pilot_classes.build(rows, pilot_models, tools=tools, stock=job.game / 'paks' / platform / 'common.rpak',
-                                      server=Path(root) / 'server.dll', work=work)
-        tf2port.stage_paks([*pilot_paks, classes], shared, platform)
-    precache_scripts(shared, ROSTER_ID, pilot_models.values())
+    shared = job.output / ROSTER
+    build_roster(job, shared, platforms, port)
 
     job.report('Bringing the sounds')
     # 1 bank for both folders: the sound project of the game takes 1 new bank from a job.

@@ -82,6 +82,7 @@ struct HintLayout
     std::uint32_t type = 0, owner = 0, next_use = 0, fov = 0, fov_cosine = 0, forward = 0, ideal_yaw = 0, scalar = 0,
                   disabled = 0, cover = 0, polygon = 0;
     std::uint32_t out_hint = 0, out_rating = 0, out_wait = 0;
+    std::uint32_t next_search = 0, stand_until = 0; // of the NPC
     std::int64_t type_left = 0, type_right = 0, type_middle = 0, type_low = 0, cover_left = 0, cover_right = 0,
                  cover_standing = 0, cover_crouched = 0, corner = 0, best_rating = 0, found = 0;
 };
@@ -796,7 +797,7 @@ void stop_offering(Handle who)
 bool hold(Handle who, const CoverSpot& spot, std::string& error)
 {
     const HintLayout& h = g_hints;
-    const void* const npc = g_host->npc(who);
+    void* const npc = g_host->npc(who);
     if (!npc)
         error = "there is no such NPC";
     else if (!on_our_mesh(npc))
@@ -861,10 +862,12 @@ bool hold(Handle who, const CoverSpot& spot, std::string& error)
     const Vec3 angles{0, spot.yaw, 0};
     g_set_origin(hint, &spot.position);
     g_set_angles(hint, &angles);
-    const float width = (std::min)(360.0f, 2 * (std::max)(spot.arc_left, spot.arc_right));
+    // The state of held cover decides alone when a side is no longer protected. With an angle of its own the game gave
+    // the spot up at every decision while the wall still hid him, and took it again at the next.
+    constexpr float kAllAround = 360, kNoCosine = -2;
     write(hint, h.type, static_cast<std::int16_t>(type));
-    write(hint, h.fov, width);
-    write(hint, h.fov_cosine, std::cos(radians(width * 0.5f)));
+    write(hint, h.fov, kAllAround);
+    write(hint, h.fov_cosine, kNoCosine);
     write(hint, h.forward, from_yaw(spot.yaw));
     write(hint, h.ideal_yaw, std::remainder(facing, 360.0f));
     write(hint, h.scalar, corner ? static_cast<float>(h.corner) : 0.0f);
@@ -874,6 +877,8 @@ bool hold(Handle who, const CoverSpot& spot, std::string& error)
     use->user = who;
     // Off until its NPC asks, so nobody else's search takes it.
     switch_hint(*use, false);
+    // A search that found nothing before says nothing about this spot.
+    write(npc, h.next_search, 0.0f);
     return true;
 }
 
@@ -1279,17 +1284,40 @@ class World final : public Module
         feed(host, npc, snapshot.handle);
         if (compromised_ < 0)
             return;
+        const std::size_t word = g_layout.conditions + static_cast<std::size_t>(compromised_ / 32) * 4;
+        const std::uint32_t bit = 1u << (compromised_ % 32);
         CoverSpot spot;
-        if (!g_service->held_cover(snapshot.handle, spot) ||
-            (g_service->cover_state(snapshot.handle) == CoverState::good &&
-             g_service->compromised().count(spot.id) == 0))
+        const bool told = told_.erase(snapshot.handle) != 0;
+        if (!g_service->held_cover(snapshot.handle, spot))
             return;
+        if (g_service->cover_state(snapshot.handle) == CoverState::good &&
+            g_service->compromised().count(spot.id) == 0)
+        {
+            const bool corner = spot.kind == CoverKind::corner_left || spot.kind == CoverKind::corner_right;
+            const auto mine = std::find_if(g_pool.begin(), g_pool.end(),
+                                           [&](const PooledHint& hint) { return hint.user == snapshot.handle; });
+            if (mine == g_pool.end() || !alive(*mine))
+                return;
+            if (holder_of(*mine) != snapshot.handle)
+            {
+                // Without a hint in hand the game crouches him by the distance to the enemy, and stands him up again
+                // once he has it.
+                const float until = static_cast<float>(snapshot.time) + g_service->settings().cover_settle_seconds;
+                if (spot.hidden_stance() == Stance::standing && read<float>(npc, g_hints.stand_until) < until)
+                    write(npc, g_hints.stand_until, until);
+            }
+            else if (corner && !told && (read<std::uint32_t>(npc, word) & bit) != 0)
+                // The game's own reason at a corner is an enemy who came too close. Without the mark it would get the
+                // same corner back.
+                g_service->mark_compromised(spot.id, g_service->settings().cover_crowded_seconds);
+            return;
+        }
         // The engine leaves a cover spot when this condition is set. Only for a hint of ours the NPC sits at.
         for (const PooledHint& hint : g_pool)
             if (hint.user == snapshot.handle && alive(hint) && holder_of(hint) == snapshot.handle)
             {
-                const std::size_t word = g_layout.conditions + static_cast<std::size_t>(compromised_ / 32) * 4;
-                write(npc, word, read<std::uint32_t>(npc, word) | 1u << (compromised_ % 32));
+                write(npc, word, read<std::uint32_t>(npc, word) | bit);
+                told_.insert(snapshot.handle);
             }
     }
 
@@ -1311,8 +1339,11 @@ class World final : public Module
 
     void removed(void* npc) override
     {
-        if (npc && g_service)
-            g_service->removed(read<Handle>(npc, g_layout.handle));
+        if (!npc || !g_service)
+            return;
+        const Handle who = read<Handle>(npc, g_layout.handle);
+        told_.erase(who);
+        g_service->removed(who);
     }
 
   private:
@@ -1551,6 +1582,8 @@ class World final : public Module
         from.field("hint.disabled", 1, h.disabled);
         from.field("hint.cover", 4, h.cover);
         from.field("hint.polygon", 4, h.polygon);
+        from.field("npc.next_cover_search", 4, h.next_search);
+        from.field("npc.stand_until", 4, h.stand_until);
         from.field("hint_answer.hint", 8, h.out_hint);
         from.field("hint_answer.rating", 4, h.out_rating);
         from.field("hint_answer.wait", 4, h.out_wait);
@@ -1795,6 +1828,7 @@ class World final : public Module
     static constexpr std::string_view kAim = "aim.ray";
 
     int compromised_ = -1; // the number of the engine's condition
+    std::set<Handle> told_; // whom the plugin itself told so at his last decision
     EngineClasses classes_;
     bool reads_lines_ = false;
     bool reads_dangers_ = false, names_level_ = false, names_weapons_ = false, names_grenades_ = false;

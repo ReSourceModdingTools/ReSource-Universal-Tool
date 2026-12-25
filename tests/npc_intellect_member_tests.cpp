@@ -1790,6 +1790,30 @@ MemberOrder order_of(const char* kind, double now)
     return out;
 }
 
+void corner_tests()
+{
+    Scene scene;
+    scene.world.places = {cover_at(1, 0), cover_at(2, 600)};
+    scene.facts.has_threat = true;
+    scene.facts.target = kOpponent;
+    scene.run(4);
+    check(!scene.walking, "corner: he is in his cover");
+    scene.facts.steps_out = true;
+    MemberAction action;
+    const int before = scene.legs;
+    check(scene.planner.ask(PlanAsk::change_position, scene.facts, scene.world, scene.settings, action) && !action.go,
+          "corner: a new position waits while he is out");
+    for (int i = 0; i < 20; ++i)
+    {
+        scene.facts.near_misses = 1;
+        scene.step();
+    }
+    check(scene.legs == before, "corner: near misses do not cut his step out short");
+    scene.facts.steps_out = false;
+    scene.run(3);
+    check(scene.legs > before, "corner: behind it again he goes to the new position");
+}
+
 void at_risk_tests()
 {
     const auto goes = [](bool at_risk) {
@@ -2132,6 +2156,7 @@ const npci_tests::Suite suite("member", [] {
     disarm_tests();
     daze_tests();
     cower_tests();
+    corner_tests();
     at_risk_tests();
     surrender_tests();
     ride_tests();

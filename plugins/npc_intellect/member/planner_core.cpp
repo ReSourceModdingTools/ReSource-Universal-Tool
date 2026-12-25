@@ -713,7 +713,7 @@ bool MemberPlanner::reflexes(const MemberFacts& facts, PlannerWorld& world, cons
     if (!close)
         melee_decided_ = false;
     const bool at_risk = has_order_ && order_.at_risk;
-    const bool lost = !at_risk && facts.in_cover && !under_way_ && spot_pressure_ >= settings.compromised_pressure;
+    const bool lost = !at_risk && facts.in_cover && !facts.steps_out && !under_way_ && spot_pressure_ >= settings.compromised_pressure;
     const bool under_fire = shot_at(facts, settings);
     // Where he waits for cover fire nobody can hit him. When that is not true any more, it is open ground.
     const bool found_out = halted_ && (under_fire || facts.threat_watching);
@@ -1291,7 +1291,7 @@ void MemberPlanner::think(const MemberFacts& facts, PlannerWorld& world, const P
         if (!out.go && !facts.busy)
             follow(facts, world, settings, out);
     }
-    else if (!reacting && !facts.busy && !calls)
+    else if (!reacting && !facts.busy && !calls && (!facts.steps_out || (has_order_ && order_.at_risk)))
     {
         mind_aim(facts, settings, out);
         // What his squad chose him for goes before the order it gave him earlier.
@@ -1363,6 +1363,11 @@ bool MemberPlanner::leave(PlanAsk what, Precedence by, const MemberFacts& facts,
 {
     if (facts.busy || move_.held || what == PlanAsk::none || (facts.now < facts.calls_until && facts.in_cover))
         return false;
+    if (facts.steps_out && by == Precedence::initiative)
+    {
+        asked_ = what; // carried out as soon as he is behind his corner again
+        return true;
+    }
     if (what == PlanAsk::change_position && current_.id != 0)
         failed_[current_.id] = facts.now + settings.failed_memory_s;
     Wish wish;

@@ -135,6 +135,14 @@ class Planner final : public Module, public PlannerWorld
         host_ = &host;
         debug_ = nullptr; // asked again, so the counters are declared again
         handle_at_ = handle->at;
+        const Field* const chosen = host.build().field("schedule.id");
+        const Field* const steps = host.build().field("npc.cover_steps");
+        corners_known_ = chosen && chosen->size == sizeof(int) && steps && steps->size == sizeof(int);
+        schedule_at_ = corners_known_ ? chosen->at : 0;
+        steps_at_ = corners_known_ ? steps->at : 0;
+        if (!corners_known_)
+            plugin::warn("planner: the bindings lack schedule.id or npc.cover_steps, so a squad takes no turns at "
+                         "corners");
         types_ = TypeLimits();
         if (std::string missing; !types_.load(host.build(), missing))
             plugin::warn("planner: the bindings lack %s, so soldiers do not dodge or cower", missing.c_str());
@@ -326,6 +334,11 @@ class Planner final : public Module, public PlannerWorld
         sweep(who, row, host.time());
     }
 
+    void* selected(Host& host, void* npc, void* record, int, const char*) override
+    {
+        return leaves_corner(host, npc, record);
+    }
+
     bool selecting(void* npc) override
     {
         return answers_hits(npc);
@@ -415,6 +428,7 @@ class Planner final : public Module, public PlannerWorld
         bool aims_at_place = false;
         Vec3 trap; // of his own, to be shot until then
         double trap_until = 0;
+        CornerStep corner = CornerStep::none;
         bool watches = false; // his eyes are on the place where somebody may appear
 
         // His weapon.
@@ -575,6 +589,7 @@ class Planner final : public Module, public PlannerWorld
     void carry_out(Handle who, Row& row, const MemberAction& action, double now);
     void hold(Handle who, Row& row, bool on, double now);
     void leave_spot(Handle who, Row& row);
+    void* leaves_corner(Host& host, void* npc, void* record);
     bool shape_fire(Handle who, Row& row, const BodyFacts& body, const MemberAction& action, double now);
     void choose_target(Handle who, Row& row);
     void set_skill(Handle who, const Row& row, const MemberView& view);
@@ -618,6 +633,8 @@ class Planner final : public Module, public PlannerWorld
     std::unique_ptr<MemberBook> book_;
     std::map<Handle, Row> rows_;
     std::uint32_t handle_at_ = 0;
+    std::uint32_t schedule_at_ = 0, steps_at_ = 0; // of a schedule, and of an NPC: steps out he has left
+    bool corners_known_ = false;                   // both of them
     std::vector<int> near_miss_, hit_;
     std::vector<std::pair<int, std::string>> condition_says_; // number of the condition, event
     std::map<int, std::string> schedule_says_;                // id of the schedule, event
@@ -709,7 +726,7 @@ bool Planner::covered(Handle who, const Row& row, const BodyFacts& body)
     const MemberPlanner* const planner = book_->planner(who);
     spatial::CoverSpot spot;
     if (planner && planner->spot().id != 0 && world_->cover_spot(planner->spot().id, spot) &&
-        (distance(body.origin, spot.position) <= reach || distance(body.origin, spot.fire_from) <= reach))
+        (steps_out(body.corner) || distance(body.origin, spot.position) <= reach || distance(body.origin, spot.fire_from) <= reach))
     {
         Handle by = kNoHandle;
         return world_->test_cover(who, spot, row.threats, by) == spatial::CoverState::good;
@@ -971,9 +988,12 @@ MemberFacts Planner::gather(Handle who, Row& row, const BodyFacts& body, const S
     out.now = now;
     out.position = body.origin;
     out.relaxed = alert == AlertLevel::relaxed && row.threats.empty() && body.enemy == kNoHandle;
+    row.corner = body.corner;
+    out.steps_out = steps_out(body.corner);
     out.in_cover = out.relaxed || covered(who, row, body);
     out.speed = length(Vec3{body.velocity.x, body.velocity.y, 0});
-    out.moving = out.speed > book_->game().settled_speed;
+    // The clip of a step out moves him, not his legs.
+    out.moving = out.speed > book_->game().settled_speed && !out.steps_out;
     out.busy = body.traversing || body.scripted || body.throwing;
     // Turns are for what the squad does together, not for what somebody else sends him to do.
     const MemberPlanner* const mind = book_->planner(who);
@@ -1459,6 +1479,13 @@ bool Planner::shape_fire(Handle who, Row& row, const BodyFacts& body, const Memb
         hands_->set_rate_of_fire(who, rate);
     row.rate = rate;
 
+    // He stepped out because it was his turn, and keeps it until he is back, whatever hides his opponent meanwhile.
+    const bool is_out_now = is_out(row.corner);
+    if (is_out_now && !fire.suppressing)
+    {
+        fire.visible = true;
+        fire.burst_over = false;
+    }
     fire.has_trap = now < row.trap_until && rate != "hold";
     fire.trap = row.trap;
     fire.trap_until = row.trap_until;
@@ -1480,7 +1507,50 @@ bool Planner::shape_fire(Handle who, Row& row, const BodyFacts& body, const Memb
     row.aims_at_place = plan.at_place;
     if (plan.drop_token)
         squads_->drop_token(who, Token::shoot);
-    return !plan.want_token || squads_->take_token(who, Token::shoot);
+    return !plan.want_token || squads_->take_token(who, Token::shoot) || is_out_now;
+}
+
+// The game wants him out from behind his corner. Without leave to shoot he would only stand in the open, so he waits
+// behind it. A grenade of the game's own idea needs what every other grenade needs.
+void* Planner::leaves_corner(Host& host, void* npc, void* record)
+{
+    if (!configured_ || !hands_ || !record || !corners_known_)
+        return record;
+    const CornerStep step = hands_->corner_step(read<int>(record, schedule_at_));
+    if (step != CornerStep::out && step != CornerStep::throws)
+        return record;
+    const Handle who = read<Handle>(npc, handle_at_);
+    const auto found = rows_.find(who);
+    if (found == rows_.end())
+        return record;
+    const Row& row = found->second;
+    const auto instead = [&](CornerStep other) {
+        const int number = hands_->corner_instead(who, other);
+        return number < 0 ? nullptr : host.schedule_record(npc, number);
+    };
+    bool may = !row.passive && !row.held_fire && row.rate != "hold";
+    if (may && squads_ && squad_of(who) != kNoSquad)
+    {
+        const FireSlot slot = squads_->fire_slot(who);
+        const double now = host.time();
+        const bool covers = (slot.mode == FireMode::sustain || slot.mode == FireMode::opening) && slot.begin <= now &&
+                            now < slot.end;
+        may = covers || squads_->take_token(who, Token::shoot);
+    }
+    if (!may)
+    {
+        void* const waits = instead(CornerStep::inside);
+        if (!waits)
+            return record;
+        // The game counted a step he does not take.
+        write(npc, steps_at_, read<int>(npc, steps_at_) + 1);
+        return waits;
+    }
+    std::string why;
+    if (step == CornerStep::throws && ordnance_ && !ordnance_->ready(who, std::string(), why))
+        if (void* const shoots = instead(CornerStep::out))
+            return shoots;
+    return record;
 }
 
 // He reloads early when his squad lets him, in cover and between bursts, so not everybody is empty at once. An empty
@@ -1497,6 +1567,9 @@ void Planner::reload(Handle who, Row& row, const MemberFacts& facts, double now)
         row.reload_from = -1;
         return;
     }
+    // Behind a corner the game reloads by itself, as a part of waiting there.
+    if (row.corner != CornerStep::none)
+        return;
     const bool empty = row.clip <= 0;
     const bool idle = facts.in_cover && !facts.busy && !facts.moving && !row.firing && !row.target_visible;
     if (row.clip >= row.clip_size || (!empty && !idle) || !squads_->take_token(who, Token::reload))

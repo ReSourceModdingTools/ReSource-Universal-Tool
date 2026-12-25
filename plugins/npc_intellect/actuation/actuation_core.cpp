@@ -1660,7 +1660,7 @@ bool ActuationCore::guard_post(Handle npc, bool on)
 std::string_view ActuationCore::action_of(Handle npc, const SoldierHands& row) const
 {
     if (!hands_.clip_runs(npc))
-        return {};
+        return hands_.at_corner_step(npc) ? std::string_view(kCornerAction) : std::string_view();
     if (!row.clip.empty())
         return row.clip_action;
     return row.turn.phase() != CornerTurn::Phase::walking ? std::string_view(kTurnAction) : std::string_view();

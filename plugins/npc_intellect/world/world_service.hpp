@@ -600,6 +600,7 @@ class WorldService final : public WorldApi
     std::map<std::uint64_t, double> marked_;
     std::map<Handle, CoverObject> objects_;
     std::map<Handle, spatial::CoverWatch> watches_;
+    std::map<Handle, double> watched_since_; // when the watch began to remember what it tested
     std::map<Handle, spatial::CoverState> states_;
     std::map<Handle, spatial::CoverSpot> held_;
     std::map<Handle, spatial::Leg> followed_;

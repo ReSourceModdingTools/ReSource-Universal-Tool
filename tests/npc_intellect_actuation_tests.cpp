@@ -2045,6 +2045,14 @@ void priority_tests()
         check(!yields("move", "signal") && yields("signal", "move") && yields("scene", "signal") &&
                   !yields("signal", "turn"),
               "then what he does, his signals, and what he does for fun");
+        check(!yields("corner", "signal") && !yields("corner", "salute") && !yields("corner", "turn") &&
+                  yields("corner", "flinch") && yields("corner", "medic") && yields("corner", "throw") &&
+                  yields("corner", "move"),
+              "only what matters more cuts a step out from a corner short");
+        check(shipped.corner.size() == std::size(kCornerSteps) &&
+                  std::none_of(shipped.corner.begin(), shipped.corner.end(),
+                               [](const auto& step) { return step.second.empty(); }),
+              "every step of a corner has a schedule");
         check(yields("move", "script") && yields("unheard_of", "script") && !yields("unheard_of", "signal"),
               "an unknown action counts as a script's");
         check(outranked({}, "flinch", "signal").empty(), "without an order everything makes way");

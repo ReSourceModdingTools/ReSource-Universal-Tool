@@ -73,6 +73,7 @@ struct Span
 struct When
 {
     std::vector<int> states; // empty: every state
+    std::vector<int> not_schedules; // schedules that look like this on purpose
     std::uint32_t all[3] = {};
     std::uint32_t any[3] = {};
     std::uint32_t none[3] = {};

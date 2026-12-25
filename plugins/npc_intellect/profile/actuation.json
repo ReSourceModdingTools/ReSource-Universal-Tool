@@ -14,7 +14,7 @@
  // What may take a soldier's body off what. The first row is the most important. A clip that runs only makes way for its own action, an action of its own row or one of a row above it; what comes lower waits or is dropped, and the debugger shows why. "keeps": the actions of this row do not take each other's place either, so a hit on a medic at work, or on a man he treats, only shows on top of what he does. An action no row names counts as "script". Going down and dying end everything.
  "priorities": [
   {"actions": ["flinch", "medic"], "keeps": true},
-  {"actions": ["throw", "melee", "ride", "breach", "deploy", "move", "near_miss", "lowered", "script"]},
+  {"actions": ["corner", "throw", "melee", "ride", "breach", "deploy", "move", "near_miss", "lowered", "script"]},
   {"actions": ["signal", "salute"]},
   {"actions": ["scene", "guard_post", "relaxed_walk", "turn", "lie"]}
  ],
@@ -27,6 +27,15 @@
  "grenade_schedule": "THROW_GRENADE",
  "melee_schedule": "MELEE_ATTACK1",
  "turn_schedule": "ALERT_FACE",
+ // The game's schedules for a soldier who fights from a corner. "inside": he stands behind it, "looks": he peeks, "out": he steps out, "throws": a grenade from there, "shoots": what he does while he is out, "back": he steps back. From "looks" to "back" his body is taken by the action "corner" of "priorities", and what he plans waits until he is behind the corner again. A squad's fire turns and the pauses between grenades are asked before "out" and "throws": without leave he does the first schedule of "inside" or "out" instead.
+ "corner": {
+  "inside": ["IDLE_INSIDE_SHOOTING_COVER"],
+  "looks": ["CHECK_INSIDE_SHOOTING_COVER"],
+  "out": ["ADVANCE_FROM_SHOOTING_COVER"],
+  "throws": ["GRENADE_FROM_SHOOTING_COVER", "GRENADE_ADVANCE_FROM_SHOOTING_COVER"],
+  "shoots": ["WAIT_WHILE_ADVANCED_FROM_SHOOTING_COVER", "RANGE_ATTACK1", "RANGE_ATTACK2", "RANGE_ATTACK_WAIT", "RANGE_ATTACK1_EVASIVE", "RANGE_ATTACK_TWITCH"],
+  "back": ["RETREAT_TO_SHOOTING_COVER"]
+ },
  "turn_degrees": 45,
  "turn_retry_s": 2.0,
  "look_importance": 1.0,

@@ -20,7 +20,10 @@
   "bend": 20,
   "crest_drop": 48,
   "corner_slack": 2,
-  "switch_margin": 0.12
+  "switch_margin": 0.12,
+  "crowded_seconds": 8,
+  "settle_seconds": 0.5,
+  "retest_seconds": 0.5
  },
  "cover_weights": {
   "hidden": 1.0,

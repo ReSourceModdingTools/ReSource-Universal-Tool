@@ -108,6 +108,9 @@ struct WorldSettings
     spatial::CoverSettings cover;
     spatial::CoverWeights cover_weights;
     float cover_switch_margin = 0;
+    float cover_crowded_seconds = 0; // a corner the game gave up since the enemy came too close is avoided this long
+    float cover_retest_seconds = 0;  // a door or a prop may have moved: his cover is tested anew after this long
+    float cover_settle_seconds = 0;  // who comes to standing cover stays on his feet this long between 2 decisions
     spatial::RouteSettings routes;
     spatial::ClearingSettings clearing;
     spatial::VantageSettings vantage;

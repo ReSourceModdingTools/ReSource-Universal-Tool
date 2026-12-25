@@ -87,6 +87,7 @@ global function DEV_TestRepair
 global function DEV_TestDoorPanel
 global function DEV_TestBreach
 global function DEV_TestCorners
+global function DEV_TestCornerFight
 global function DEV_TestLegs
 global function DEV_TestArms
 global function DEV_TestDeaths
@@ -475,6 +476,7 @@ void function DEV_NpcHelp()
 	printt( "--- wounds" )
 	printt( "DEV_TestLegs()                   shoot legs: he falls, the medic drags and revives" )
 	printt( "DEV_TestArms()                   shoot arms: they drop the weapon and pick it up" )
+	printt( "DEV_TestCornerFight()            aim at a wall with an end or a doorway: enemies fight you from its corners" )
 	printt( "DEV_TestFlinch()                 flinches from hits and near misses" )
 	printt( "DEV_TestDeaths( kind )           head, gib or burn, you get the weapon" )
 	printt( "--- settings" )
@@ -3281,6 +3283,23 @@ void function TestDeaths_Thread( string kind )
 	else
 		NpcTest_Arm( player, kind == "gib" ? "mp_weapon_frag_grenade" : "mp_weapon_thermite_grenade", WEAPON_INVENTORY_SLOT_ANTI_TITAN, [] )
 	array<entity> soldiers = NpcTest_Squad( "rifleman,rifleman,smg", file.testTeam, NpcTest_Place( player, 700.0, 0.0 ), player.EyeAngles().y )
+	if ( soldiers.len() == 0 )
+		return
+	thread NpcTest_Watch( run, soldiers )
+}
+
+// Console: script DEV_TestCornerFight()
+void function DEV_TestCornerFight()
+{
+	thread TestCornerFight_Thread()
+}
+
+void function TestCornerFight_Thread()
+{
+	int run = NpcTest_Begin( "a fight from corners", "aim at walls with an end or a doorway and stay in view: they wait behind a corner, peek, step out, fire a few bursts, step back and reload. Walk round behind 1: he leaves his corner", "world.cover_state" )
+	entity player = NpcTest_Player()
+	vector place = NpcTest_OnMesh( GetPlayerCrosshairOrigin( player ) )
+	array<entity> soldiers = NpcTest_Squad( "rifleman,rifleman,smg,rifleman", file.testTeam, place, player.EyeAngles().y + 180.0 )
 	if ( soldiers.len() == 0 )
 		return
 	thread NpcTest_Watch( run, soldiers )

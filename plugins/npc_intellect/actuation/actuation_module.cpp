@@ -170,6 +170,9 @@ class ActuationModule final : public Module, public EngineHands
     Handle carrier(Handle weapon) const override;
     bool aim_throw(Handle npc, const Vec3* at, Handle weapon, std::string& error) override;
     float throw_stamp(Handle npc) const override;
+    bool at_corner_step(Handle npc) const override;
+    CornerStep corner_step(int schedule) const override;
+    int corner_instead(Handle npc, CornerStep step) override;
     void end_throw(Handle who);
     bool set_enemy(Handle npc, Handle target, std::string& error) override;
     bool set_health(Handle npc, int most, std::string& error) override;
@@ -324,6 +327,9 @@ class ActuationModule final : public Module, public EngineHands
     std::string missing_;
     mutable std::map<Handle, void*> behaviors_;
     std::map<Handle, Throw> throws_;
+    std::map<int, CornerStep> corner_steps_; // by the game's number of the schedule
+    int corner_first_[std::size(kCornerSteps)] = {-1, -1, -1, -1, -1, -1}; // of each step, below 0: none
+    std::set<Handle> out_; // stepped out from a corner and not back yet
     int throw_schedule_ = -1; // the game's number of the grenade schedule
     std::set<std::string> told_captain_; // what a captain did not get, each reason is logged once
     const Field* max_shield_ = nullptr;
@@ -950,6 +956,22 @@ void ActuationModule::configure(Host& host)
         fighting_rule_ = settings.fighting;
         fighting_due_ = true;
         throw_schedule_ = host.build().schedule(settings.grenade_schedule);
+        corner_steps_.clear();
+        for (std::size_t at = 0; at < std::size(kCornerSteps); ++at)
+        {
+            corner_first_[at] = -1;
+            const auto names = settings.corner.find(kCornerSteps[at]);
+            if (names == settings.corner.end())
+                continue;
+            for (const std::string& name : names->second)
+                if (const int number = host.build().schedule(name); number >= 0)
+                {
+                    corner_steps_[number] = static_cast<CornerStep>(at + 1);
+                    corner_first_[at] = corner_first_[at] < 0 ? number : corner_first_[at];
+                }
+                else
+                    plugin::warn("%s: the game has no schedule %s", kSettingsFile, name.c_str());
+        }
         for (const std::string& name : {settings.leg_fallback, settings.leg_fallback_combat,
                                         settings.grenade_schedule, settings.melee_schedule, settings.turn_schedule})
             if (!knows_schedule(name))
@@ -1047,6 +1069,7 @@ void ActuationModule::removed(void* npc)
     core_->forget(who);
     behaviors_.erase(who);
     end_throw(who);
+    out_.erase(who);
 }
 
 void ActuationModule::tick(Host& host, double now)
@@ -1091,6 +1114,14 @@ void* ActuationModule::selected(Host& host, void* npc, void* record, int id, con
             end_throw(who);
         else
             thrown->second.started = true;
+    }
+    // Shooting is a step of the corner only for whoever stepped out from 1.
+    if (const CornerStep step = corner_step(chosen_id); step != CornerStep::shoots)
+    {
+        if (is_out(step))
+            out_.insert(who);
+        else
+            out_.erase(who);
     }
     return chosen;
 }
@@ -1163,6 +1194,10 @@ bool ActuationModule::body(Handle who, BodyFacts& out) const
     out.cycle = read<float>(entity, at_.cycle);
     const void* const schedule = read<const void*>(entity, at_.schedule);
     out.throwing = schedule && throw_schedule_ >= 0 && read<int>(schedule, at_.schedule_id) == throw_schedule_;
+    out.corner = schedule ? corner_step(read<int>(schedule, at_.schedule_id)) : CornerStep::none;
+    if (out.corner == CornerStep::shoots && !out_.count(who))
+        out.corner = CornerStep::none;
+    out.throwing = out.throwing || out.corner == CornerStep::throws;
     out.scripted = read<unsigned char>(entity, at_.scripted_anim) != 0 || out.state == scripted_;
     if (const void* const navigator = read<const void*>(entity, at_.navigator))
         out.traversing = std::find(traverse_.begin(), traverse_.end(), read<int>(navigator, at_.nav_type)) !=
@@ -2030,6 +2065,26 @@ bool ActuationModule::aim_throw(Handle who, const Vec3* at, Handle weapon, std::
     end_throw(who);
     error = "the game finds no arc for the throw";
     return false;
+}
+
+bool ActuationModule::at_corner_step(Handle who) const
+{
+    BodyFacts facts;
+    return body(who, facts) && facts.alive && steps_out(facts.corner);
+}
+
+CornerStep ActuationModule::corner_step(int schedule) const
+{
+    const auto step = corner_steps_.find(schedule);
+    return step == corner_steps_.end() ? CornerStep::none : step->second;
+}
+
+int ActuationModule::corner_instead(Handle who, CornerStep step)
+{
+    const int number = step == CornerStep::none ? -1 : corner_first_[static_cast<std::size_t>(step) - 1];
+    if (number >= 0 && !is_out(step))
+        out_.erase(who);
+    return number;
 }
 
 float ActuationModule::throw_stamp(Handle who) const

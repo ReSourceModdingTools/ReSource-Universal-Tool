@@ -598,7 +598,7 @@ bool read_actuation_settings(std::string_view text_in, ActuationSettings& out, P
                              {"format", "about", "leg_fallback", "leg_fallback_combat", "leg_condition",
                               "salute_condition", "grenade_schedule", "melee_schedule", "long_bursts", "aim_model",
                               "patrol_turns", "salute", "captain", "turn_schedule", "fighting_leg", "script_jobs",
-                              "disabled_clips", "hit_rules", "deadly_events", "body_bones", "priorities"},
+                              "disabled_clips", "hit_rules", "deadly_events", "body_bones", "priorities", "corner"},
                              "actuation", problems);
     good = read_priorities(document, read.priorities, problems) && good;
     good = wanted_text(document, "leg_fallback", read.leg_fallback, problems) && good;
@@ -608,6 +608,15 @@ bool read_actuation_settings(std::string_view text_in, ActuationSettings& out, P
     good = wanted_text(document, "grenade_schedule", read.grenade_schedule, problems) && good;
     good = wanted_text(document, "melee_schedule", read.melee_schedule, problems) && good;
     good = wanted_text(document, "turn_schedule", read.turn_schedule, problems) && good;
+    // Newer than the first data files: without it nothing guards a step out from a corner.
+    if (const Json* const corner = member(document, "corner"))
+    {
+        report_unknown_keys(*corner, {"about", "inside", "looks", "out", "throws", "shoots", "back"}, "corner",
+                            problems);
+        if (corner->IsObject())
+            for (const char* const step : kCornerSteps)
+                read.corner[step] = texts(*corner, step);
+    }
     flag(document, "long_bursts", read.long_bursts);
     flag(document, "aim_model", read.aim_model);
     flag(document, "patrol_turns", read.patrol_turns);

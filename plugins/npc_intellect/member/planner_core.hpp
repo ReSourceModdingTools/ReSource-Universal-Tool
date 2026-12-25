@@ -209,6 +209,7 @@ struct MemberFacts
     bool melee_npc = false; // the opponent in arm's reach is no player
     bool in_synced_melee = false;
     bool sees_target = false;
+    bool steps_out = false; // from behind a corner, is out or steps back: he finishes it before he plans anything else
     std::vector<Opening> openings; // of his target
     bool others_watch = false;     // threat_watching without the target
     std::string morale;

@@ -85,6 +85,28 @@ const char* name_of(CoverState state)
     return "unknown";
 }
 
+// Where the feet are after the step out around a corner. The clip always travels the whole step, so all of it needs
+// room and ground, and only its end counts for the shot.
+static bool step_out(const NavSource& nav, TraceSource& traces, const Vec3& foot, const Vec3& toward, const Vec3& way,
+                     const Body& body, const CoverSettings& settings, Vec3& out)
+{
+    Place place;
+    if (!locate(nav, foot + way * settings.step_out, body.radius, body.height, place))
+        return false;
+    const Vec3 feet = place.position;
+    const Hit past = traces.line(raised(feet, body.muzzle), raised(feet, body.muzzle) + toward * settings.open_beyond,
+                                 Ray::shot);
+    if (past.hit || past.inside)
+        return false;
+    const Vec3 mins{-body.radius, -body.radius, body.step};
+    const Vec3 maxs{body.radius, body.radius, body.height};
+    const Hit room = traces.hull(foot, feet, mins, maxs, Ray::body);
+    if (room.hit || room.inside)
+        return false;
+    out = feet;
+    return true;
+}
+
 void derive_cover(const NavSource& nav, TraceSource& traces, const NavPolygon& polygon, const Body& body,
                   const CoverSettings& settings, std::vector<CoverSpot>& out)
 {
@@ -191,29 +213,14 @@ void derive_cover(const NavSource& nav, TraceSource& traces, const NavPolygon& p
                     const float run = side == 0 ? run_left : run_right;
                     if (run > settings.step_out)
                         continue;
-                    const Vec3 way = left * (side == 0 ? 1.0f : -1.0f);
-                    for (float step = run + body.radius; step <= settings.step_out + body.radius;
-                         step += body.radius)
-                    {
-                        const Vec3 feet = foot + way * std::min(step, settings.step_out);
-                        const Hit past =
-                            traces.line(raised(feet, body.muzzle),
-                                        raised(feet, body.muzzle) + toward * settings.open_beyond, Ray::shot);
-                        if (past.hit || past.inside)
-                            continue;
-                        const Vec3 mins{-body.radius, -body.radius, body.step};
-                        const Vec3 maxs{body.radius, body.radius, body.height};
-                        const Hit room = traces.hull(foot, feet, mins, maxs, Ray::body);
-                        if (room.hit || room.inside)
-                            break;
-                        CoverSpot out_spot = spot;
-                        out_spot.kind = side == 0 ? CoverKind::corner_left : CoverKind::corner_right;
-                        out_spot.fire_from = feet;
-                        out_spot.id = spot_id(polygon.key, e, i, out_spot.kind);
-                        out.push_back(out_spot);
-                        corner = true;
-                        break;
-                    }
+                    CoverSpot out_spot = spot;
+                    if (!step_out(nav, traces, foot, toward, left * (side == 0 ? 1.0f : -1.0f), body, settings,
+                                  out_spot.fire_from))
+                        continue;
+                    out_spot.kind = side == 0 ? CoverKind::corner_left : CoverKind::corner_right;
+                    out_spot.id = spot_id(polygon.key, e, i, out_spot.kind);
+                    out.push_back(out_spot);
+                    corner = true;
                 }
                 if (corner)
                     continue;
@@ -274,16 +281,9 @@ bool cover_behind_object(const NavSource& nav, TraceSource& traces, const Vec3& 
         const float arc =
             std::atan2(std::max(run - body.radius, 0.0f), std::max(out.distance, 1.0f)) * 180.0f / kPi;
         (side == 0 ? out.arc_left : out.arc_right) = arc;
-        if (out.kind == CoverKind::high && run + body.radius <= settings.step_out)
-        {
-            const Vec3 at = place.position + way * (run + body.radius);
-            if (traces.clear(raised(at, body.muzzle), raised(at, body.muzzle) + toward * settings.open_beyond,
-                             Ray::shot))
-            {
-                out.kind = side == 0 ? CoverKind::corner_left : CoverKind::corner_right;
-                out.fire_from = at;
-            }
-        }
+        if (out.kind == CoverKind::high && run <= settings.step_out &&
+            step_out(nav, traces, place.position, toward, way, body, settings, out.fire_from))
+            out.kind = side == 0 ? CoverKind::corner_left : CoverKind::corner_right;
     }
     out.id = spot_id(place.polygon, static_cast<std::size_t>(front.entity), 0, out.kind);
     return true;
@@ -299,6 +299,20 @@ bool protected_from(const CoverSpot& spot, const Threat& threat)
     const float slack = std::atan2(threat.error_radius, reach) * 180.0f / kPi;
     const float turn = yaw_delta(yaw_of(way), spot.yaw);
     return turn >= 0 ? turn + slack <= spot.arc_left : -turn + slack <= spot.arc_right;
+}
+
+bool in_front(const CoverSpot& spot, const Threat& threat)
+{
+    const Vec3 way = flat(threat.position - spot.position);
+    return length(way) > 0 && dot(way, from_yaw(spot.yaw)) > 0;
+}
+
+bool corner_serves(const CoverSpot& spot, const std::vector<Threat>& threats)
+{
+    if (spot.kind != CoverKind::corner_left && spot.kind != CoverKind::corner_right)
+        return true;
+    return threats.empty() ||
+           std::any_of(threats.begin(), threats.end(), [&](const Threat& threat) { return in_front(spot, threat); });
 }
 
 CoverAnswer choose_cover(const std::vector<CoverSpot>& spots, const Flood& travel, const Mover& mover,
@@ -335,6 +349,9 @@ CoverAnswer choose_cover(const std::vector<CoverSpot>& spots, const Flood& trave
         if (!query.kinds.empty() && std::find(query.kinds.begin(), query.kinds.end(), spot.kind) == query.kinds.end())
             continue;
         if (distance_2d(spot.position, query.centre) > query.radius || (query.must_fire && !spot.can_fire()))
+            continue;
+        // It would be left again at once.
+        if (!corner_serves(spot, query.threats))
             continue;
         const auto reached = travel.find(spot.polygon);
         if (reached == travel.end() || mover.speed <= 0)
@@ -467,6 +484,11 @@ CoverState CoverWatch::test(const CoverSpot& spot, const std::vector<Threat>& th
             return arc ? CoverState::exposed : CoverState::turned;
         }
         tested_[threat.who] = threat.position;
+    }
+    if (!corner_serves(spot, threats))
+    {
+        by = threats.front().who;
+        return CoverState::turned;
     }
     return CoverState::good;
 }

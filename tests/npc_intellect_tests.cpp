@@ -343,6 +343,28 @@ void sustained_tests(const Build& build)
     check(watchdog.tracked() == 0, "identity: prune drops what is no longer alive");
 }
 
+void excepted_tests(const Build& build)
+{
+    constexpr char text[] = R"({
+     "detectors": [
+      { "id": "wall", "type": "sustained", "when": { "states": ["combat"], "not_schedules": ["SCHED_COVER"] },
+        "for": { "decisions": 3 }, "quiet": { "decisions": 10 },
+        "ladder": [ { "fallback": "reselect" } ] }
+     ]
+    })";
+    WatchdogSettings settings;
+    check(settings_of(text, build, settings), "watchdog: reads schedules a detector passes over");
+    for (const int schedule : {3, 1})
+    {
+        Watchdog watchdog;
+        watchdog.configure(settings);
+        std::vector<Firing> fired;
+        for (int i = 1; i <= 6; ++i)
+            watchdog.decision(at(i * 0.1, 3, schedule), fired);
+        check(fired.empty() == (schedule == 3), "watchdog: a detector is silent only in the schedules it passes over");
+    }
+}
+
 void alternation_tests(const Build& build)
 {
     constexpr char text[] = R"({
@@ -542,7 +564,8 @@ int main(int argc, char** argv)
     {
         sustained_tests(*build);
         aim_tests(*build);
-        alternation_tests(*build);
+        excepted_tests(*build);
+    alternation_tests(*build);
         failures_tests(*build);
         refusal_tests(*build);
     }

@@ -317,6 +317,7 @@ struct ActuationSettings
     std::string grenade_schedule;
     std::string melee_schedule;
     std::string turn_schedule;     // turns him on the spot
+    std::map<std::string, std::vector<std::string>, std::less<>> corner; // schedules by step, see kCornerSteps
     double turn_degrees = 0;       // the body turns to a watched place that is further off than this
     double turn_retry_s = 0;       // not more often than this
     double look_importance = 0;    // 0 to 1 against the game's own look targets
@@ -327,6 +328,9 @@ struct ActuationSettings
     bool aim_model = false;
     bool patrol_turns = false;
 };
+
+// The names of the steps of a corner in actuation.json, in the order of CornerStep from `inside` on.
+inline constexpr const char* kCornerSteps[] = {"inside", "looks", "out", "throws", "shoots", "back"};
 
 // Why an action may not take the place of the one that runs, empty when it may.
 std::string outranked(const std::vector<ActionRow>& rows, std::string_view running, std::string_view action);

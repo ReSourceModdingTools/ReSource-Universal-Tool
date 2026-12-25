@@ -1302,6 +1302,18 @@
      "next_throw": [
       "0x5ef4",
       4
+     ],
+     "cover_steps": [
+      "0x5f38",
+      4
+     ],
+     "next_cover_search": [
+      "0x5fb4",
+      4
+     ],
+     "stand_until": [
+      "0x6400",
+      4
      ]
     },
     "motor": {
@@ -2895,6 +2907,18 @@
     "npc.grenade_weapon": {
      "type": "int",
      "read_only": "it is the address of his grenade weapon, 0 without one; throw with actuation.throw_grenade"
+    },
+    "npc.cover_steps": {
+     "type": "int",
+     "read_only": "the game counts the steps out he has left at his corner and sets it anew with each cover"
+    },
+    "npc.next_cover_search": {
+     "type": "float",
+     "read_only": "the game searches no shooting cover before this time; world.held_cover clears it"
+    },
+    "npc.stand_until": {
+     "type": "float",
+     "read_only": "the game keeps him on his feet until this time; hold standing cover to use it"
     },
     "npc.next_throw": {
      "type": "float",

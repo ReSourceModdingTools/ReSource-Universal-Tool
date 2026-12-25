@@ -30,6 +30,8 @@ bool matches(const When& when, const Snapshot& now)
 {
     if (!when.states.empty() && std::find(when.states.begin(), when.states.end(), now.state) == when.states.end())
         return false;
+    if (std::find(when.not_schedules.begin(), when.not_schedules.end(), now.schedule) != when.not_schedules.end())
+        return false;
     bool any = !when.has_any;
     for (int word = 0; word < 3; ++word)
     {
@@ -122,7 +124,7 @@ struct Reader
         }
         report_unknown_keys(
             *value,
-            {"states", "all", "any", "none", "has_goal", "has_enemy", "still_radius", "no_attack", "aim_free_below",
+            {"states", "not_schedules", "all", "any", "none", "has_goal", "has_enemy", "still_radius", "no_attack", "aim_free_below",
              "aim_reading_seconds"},
             where + " " + name, notes);
         for (const std::string& state : texts(*value, "states"))
@@ -136,6 +138,9 @@ struct Reader
             for (const std::int64_t number : *numbers)
                 out.states.push_back(static_cast<int>(number));
         }
+        for (const std::string& name_of_schedule : texts(*value, "not_schedules"))
+            if (const int id = schedule(name_of_schedule, where); id >= 0)
+                out.not_schedules.push_back(id);
         conditions(*value, "all", out.all, where);
         conditions(*value, "any", out.any, where);
         conditions(*value, "none", out.none, where);

@@ -263,6 +263,7 @@ void WorldService::reset()
     marked_.clear();
     objects_.clear();
     watches_.clear();
+    watched_since_.clear();
     states_.clear();
     held_.clear();
     followed_.clear();
@@ -303,6 +304,7 @@ void WorldService::removed(Handle who)
     door_looks_.erase(alone);
     drop_searches(who);
     watches_.erase(who);
+    watched_since_.erase(who);
     states_.erase(who);
     opponents_.forget(who);
     std::erase_if(looks_, [&](const auto& one) { return one.first.first == who || one.first.second == who; });
@@ -968,8 +970,10 @@ std::uint32_t WorldService::rules_crc() const
     const auto add = [&](float value) {
         crc = crc32(std::string_view(reinterpret_cast<const char*>(&value), sizeof(value)), crc);
     };
+    // Raised whenever the same numbers give other spots.
+    constexpr float kDerivation = 2;
     for (const float value :
-         {body_.radius, body_.height, body_.step, body_.crouched_height, body_.crouched_eye, body_.standing_eye,
+         {kDerivation, body_.radius, body_.height, body_.step, body_.crouched_height, body_.crouched_eye, body_.standing_eye,
           body_.muzzle, body_.mesh_voxel, settings_.cover.pitch, settings_.cover.reach, settings_.cover.step_out,
           settings_.cover.open_beyond, settings_.cover.window_half, settings_.cover.bend, settings_.cover.crest_drop,
           settings_.cover.corner_slack})
@@ -1401,10 +1405,24 @@ CoverState WorldService::test_cover(Handle who, const CoverSpot& spot, const std
         state = CoverState::gone;
     else if (spot.entity != kNoHandle && ports_.position_of && !ports_.position_of(spot.entity, at))
         state = CoverState::gone;
+    else if (const auto object = objects_.find(spot.entity);
+             spot.entity != kNoHandle && ports_.position_of && object != objects_.end() &&
+             distance(at, object->second.centre) > body_.radius)
+        state = CoverState::gone; // it moved away from him
     else if (marked_.count(spot.id))
         state = CoverState::exposed;
     else
-        state = watches_[who].test(spot, threats, tracer_, body_, by);
+    {
+        spatial::CoverWatch& watch = watches_[who];
+        // It remembers a threat that stands still, but a door or a prop in between may have moved.
+        if (double& since = watched_since_.try_emplace(who, now_).first->second;
+            now_ < since || now_ - since >= settings_.cover_retest_seconds)
+        {
+            watch.reset();
+            since = now_;
+        }
+        state = watch.test(spot, threats, tracer_, body_, by);
+    }
     const CoverState before = cover_state(who);
     states_[who] = state;
     if (state != before)

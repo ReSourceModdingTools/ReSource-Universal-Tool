@@ -248,7 +248,10 @@ bool read_world_settings(std::string_view json, WorldSettings& out, Problems& pr
                       {"bend", &s.cover.bend},
                       {"crest_drop", &s.cover.crest_drop},
                       {"corner_slack", &s.cover.corner_slack},
-                      {"switch_margin", &s.cover_switch_margin}});
+                      {"switch_margin", &s.cover_switch_margin},
+                      {"crowded_seconds", &s.cover_crowded_seconds},
+                      {"settle_seconds", &s.cover_settle_seconds},
+                      {"retest_seconds", &s.cover_retest_seconds}});
     section("cover_weights", {{"hidden", &s.cover_weights.hidden},
                               {"line", &s.cover_weights.line},
                               {"height", &s.cover_weights.height},

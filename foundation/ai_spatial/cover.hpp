@@ -51,7 +51,7 @@ struct CoverSettings
 {
     float pitch = 0;          // distance between samples along a wall
     float reach = 0;          // how far from the mesh edge a wall may be
-    float step_out = 0;       // the farthest side step a person makes to fire around a corner
+    float step_out = 0;       // the side step a person makes to fire around a corner, the way of the clip
     float open_beyond = 0;    // what counts as open past an edge
     float window_half = 0;    // the widest half opening that is still a window
     float bend = 0;           // degrees a wall may turn and still be the same wall
@@ -69,6 +69,11 @@ bool cover_behind_object(const NavSource& nav, TraceSource& traces, const Vec3& 
 
 // 1: the threat's direction lies in the protected arc. 0: outside. Costs no ray.
 bool protected_from(const CoverSpot& spot, const Threat& threat);
+// The threat is on the side of the wall the person at the spot looks at.
+bool in_front(const CoverSpot& spot, const Threat& threat);
+// The step out of a corner shows only what is in front of its wall. False: every threat is behind it, so nobody can
+// fight from there, hidden or not. Always true for other kinds.
+bool corner_serves(const CoverSpot& spot, const std::vector<Threat>& threats);
 
 struct CoverWeights
 {

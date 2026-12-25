@@ -403,7 +403,8 @@ void MemberPlanner::move(const MemberFacts& facts, PlannerWorld& world, const Pl
         move_.rode = true;
     if (reflex_ == Reflex::none || !facts.has_threat)
         move_.trapped = move_.cower_judged = false;
-    if (facts.relaxed || facts.busy || facts.in_synced_melee || move_.dazed || out.ride)
+    if (facts.relaxed || facts.busy || facts.in_synced_melee || move_.dazed || out.ride ||
+        (facts.steps_out && reflex_ == Reflex::none))
         return;
     if (cower(facts, world, settings, out) || stride(facts, world, settings, out) || fights ||
         dodge(facts, world, settings, out))

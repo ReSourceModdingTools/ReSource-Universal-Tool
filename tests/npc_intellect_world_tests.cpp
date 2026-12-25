@@ -510,6 +510,29 @@ void cover_tests()
                           return one.spot.entity == kCrate && one.spot.position.x > 632;
                       }),
           "world: a thing that moves is cover on its far side");
+
+    // A corner is only offered where the whole step out can be taken and shows the opponent.
+    int corners = 0;
+    for (const CoverSpot& spot : spots)
+    {
+        if (spot.kind != CoverKind::corner_left && spot.kind != CoverKind::corner_right)
+            continue;
+        ++corners;
+        check(near_to(distance_2d(spot.position, spot.fire_from), settings.cover.step_out, 1),
+              "world: a corner has room for the whole step of the clip");
+        const float yaw = spot.yaw * 3.14159265f / 180;
+        const Vec3 ahead{std::cos(yaw), std::sin(yaw), 0};
+        const Threat front = threat_at(spot.position + ahead * 400);
+        const Threat rear = threat_at(spot.position - ahead * 400);
+        check(corner_serves(spot, {front}) && corner_serves(spot, {rear, front}) && corner_serves(spot, {}),
+              "world: a corner serves against somebody beyond its wall");
+        check(!corner_serves(spot, {rear}), "world: a corner is no use against somebody on his own side of the wall");
+        Handle who = kNoHandle;
+        site.service.begin(20 + corners);
+        check(site.service.test_cover(kSoldier, spot, {rear}, who) != CoverState::good && who == kOpponent,
+              "world: a flanked corner is left");
+    }
+    check(corners > 0, "world: the room has corners to test");
 }
 
 void route_tests()

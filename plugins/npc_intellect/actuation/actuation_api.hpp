@@ -83,6 +83,18 @@ struct DroppedWeapon
     Vec3 at;
 };
 
+// What he does at a corner he fights from. The game runs all of it, with a clip for each step, side and stance.
+enum class CornerStep
+{
+    none,
+    inside, // stands behind it
+    looks,  // peeks round it
+    out,    // steps out
+    throws, // a grenade, from behind it or on his way out
+    shoots, // is out
+    back    // steps back
+};
+
 struct BodyFacts
 {
     Vec3 origin;
@@ -100,8 +112,20 @@ struct BodyFacts
     bool traversing = false; // jumping or climbing: nothing interrupts it
     bool scripted = false;   // a script animation owns the body
     bool throwing = false;   // the game's grenade schedule runs, whoever ordered it
+    CornerStep corner = CornerStep::none;
     float cycle = 0;         // how far his clip is, 0 to 1
 };
+
+// He is between 2 places a corner hides him at: whatever cuts it short leaves him in the open.
+inline bool steps_out(CornerStep step)
+{
+    return step != CornerStep::none && step != CornerStep::inside;
+}
+// He shoots from there or is about to.
+inline bool is_out(CornerStep step)
+{
+    return step == CornerStep::out || step == CornerStep::throws || step == CornerStep::shoots;
+}
 
 // The weapon's own data as the game parsed it, mods included.
 struct WeaponFacts
@@ -309,6 +333,16 @@ class Actuation
     virtual bool play_activity(Handle, std::string_view, double&, std::string_view /*action*/ = kPlainAction)
     {
         return false;
+    }
+    // Which step of a corner a schedule of the game is, by its number.
+    virtual CornerStep corner_step(int /*schedule*/) const
+    {
+        return CornerStep::none;
+    }
+    // He does this step instead of the one the game chose just now. The number of its schedule, below 0: there is none.
+    virtual int corner_instead(Handle, CornerStep)
+    {
+        return -1;
     }
     // The game's own two-man melee against NPCs, for his kind of NPC when the game has clips for the pair.
     virtual bool allow_synced_melee(Handle, bool)

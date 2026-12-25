@@ -215,6 +215,21 @@ class EngineHands
     virtual bool aim_throw(Handle npc, const Vec3* at, Handle weapon, std::string& error) = 0;
     // A value the game changes only when a grenade has left his hand.
     virtual float throw_stamp(Handle npc) const = 0;
+    // Which step of a corner a schedule of the game is, by its number.
+    virtual CornerStep corner_step(int /*schedule*/) const
+    {
+        return CornerStep::none;
+    }
+    // He does this step instead of the one the game chose just now. The number of its schedule, below 0: there is none.
+    virtual int corner_instead(Handle, CornerStep)
+    {
+        return -1;
+    }
+    // The game takes him out from behind a corner or back.
+    virtual bool at_corner_step(Handle) const
+    {
+        return false;
+    }
     virtual bool set_enemy(Handle npc, Handle target, std::string& error) = 0;
 
     // The highest value, and the present one is filled up to it.
@@ -293,6 +308,7 @@ inline constexpr char kFlinchAction[] = "flinch";
 inline constexpr char kSignalAction[] = "signal";
 inline constexpr char kThrowAction[] = "throw";
 inline constexpr char kMeleeAction[] = "melee";
+inline constexpr char kCornerAction[] = "corner";
 inline constexpr char kTurnAction[] = "turn";
 inline constexpr char kLieAction[] = "lie";
 inline constexpr char kDyingAction[] = "dying"; // nothing is asked for his body then
@@ -523,6 +539,14 @@ class ActuationCore final : public Actuation, public ClipHands
                        std::string_view action = kPlainAction) override;
     bool play_activity(Handle npc, std::string_view activity, double& seconds,
                        std::string_view action = kPlainAction) override;
+    CornerStep corner_step(int schedule) const override
+    {
+        return hands_.corner_step(schedule);
+    }
+    int corner_instead(Handle npc, CornerStep step) override
+    {
+        return hands_.corner_instead(npc, step);
+    }
     bool allow_synced_melee(Handle npc, bool on) override;
     bool last_hit(Handle npc, HitFacts& out) const override;
     bool stand_down(Handle npc, bool on, std::string& error) override;

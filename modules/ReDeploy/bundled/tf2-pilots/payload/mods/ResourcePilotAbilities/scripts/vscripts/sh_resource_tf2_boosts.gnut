@@ -5,6 +5,7 @@ untyped
 global function ResourceTF2Boost_Init
 global function ResourceTF2Boost_RegisterNetworkVars
 global function ResourceTF2Boost_GetReward
+global function ResourceTF2Boost_GetRefs
 global function ResourceTF2Boost_GetSkin
 global function ResourceTF2Boost_GetSelected
 global function ResourceTF2Boost_GetCount
@@ -50,7 +51,8 @@ struct ResourceTF2BoostSnapshot
 struct ResourceTF2BoostState
 {
     string selected = "burnmeter_amped_weapons"
-    array<string> inventory
+    array<string> inventory // the last one is the card in the slot
+    array<string> granted // cards that came while a card was in the hand; they go on the inventory after it
     array<ResourceTF2BoostSnapshot> history
     float progress = 0.0
     bool enabled = false
@@ -108,6 +110,14 @@ ResourceTF2BoostReward function ResourceTF2Boost_GetReward( string ref )
     return file.rewards[file.rewardIds[ref]]
 }
 
+array<string> function ResourceTF2Boost_GetRefs()
+{
+    array<string> refs
+    foreach ( ResourceTF2BoostReward reward in file.rewards )
+        refs.append( reward.ref )
+    return refs
+}
+
 string function ResourceTF2Boost_GetSelected( entity player )
 {
 #if SERVER
@@ -121,7 +131,7 @@ string function ResourceTF2Boost_GetSelected( entity player )
 int function ResourceTF2Boost_GetCount( entity player )
 {
 #if SERVER
-    return ResourceTF2Boost_State( player ).inventory.len()
+    return ResourceTF2Boost_State( player ).inventory.len() + ResourceTF2Boost_State( player ).granted.len()
 #else
     return player.GetPlayerNetInt( "resourceTf2BoostCount" )
 #endif
@@ -158,6 +168,15 @@ int function ResourceTF2Boost_GetSkin( entity weapon )
 
 bool function ResourceTF2Boost_CanUseWeapon( entity weapon, entity player )
 {
+    if ( ResourceTF2Boost_CanUse( weapon, player ) )
+        return true
+    if ( IsValid( weapon ) )
+        weapon.EmitWeaponSound( "CoOp_SentryGun_DeploymentDeniedBeep" )
+    return false
+}
+
+bool function ResourceTF2Boost_CanUse( entity weapon, entity player )
+{
     if ( !IsValid( player ) || !player.IsPlayer() || !IsAlive( player ) || !IsValid( weapon ) )
         return false
     if ( player.IsPhaseShifted() || player.ContextAction_IsInVehicle() )
@@ -179,15 +198,6 @@ bool function ResourceTF2Boost_CanUseWeapon( entity weapon, entity player )
     ResourceTF2BoostState state = ResourceTF2Boost_State( player )
     if ( state.popPending || state.lastConsume == Time() )
         return false
-    if ( ref == "burnmeter_radar_jammer" )
-    {
-        bool enemyRadarExists = false
-        foreach ( entity enemy in GetPlayerArray() )
-            if ( IsAlive( enemy ) && IsEnemyTeam( player.GetTeam(), enemy.GetTeam() ) )
-                enemyRadarExists = true
-        if ( !enemyRadarExists )
-            return false
-    }
     if ( ref == "burnmeter_phase_rewind" && state.history.len() < 2 )
         return false
     if ( (ref == "burnmeter_emergency_battery" || ref == "burnmeter_instant_battery") && !ResourceTF2Boost_CanGiveBattery( player ) )
@@ -232,6 +242,8 @@ void function ResourceTF2Boost_EndCriticalForWeapon( entity weapon )
     WaitEndFrame()
     ResourceTF2BoostState state = ResourceTF2Boost_State( player )
     state.criticalDepth = maxint( 0, state.criticalDepth - 1 )
+    if ( state.granted.len() > 0 && state.criticalDepth == 0 && !state.popPending && IsAlive( player ) )
+        ResourceTF2Boost_EquipTop( player )
 #endif
 }
 
@@ -290,7 +302,7 @@ void function ResourceTF2Boost_Sync( entity player )
     ResourceTF2BoostState state = ResourceTF2Boost_State( player )
     player.SetPlayerNetInt( "resourceTf2BoostSelected", ResourceTF2Boost_GetReward( state.selected ).id )
     player.SetPlayerNetInt( "resourceTf2BoostTop", state.inventory.len() > 0 ? ResourceTF2Boost_GetReward( state.inventory.top() ).id : -1 )
-    player.SetPlayerNetInt( "resourceTf2BoostCount", state.inventory.len() )
+    player.SetPlayerNetInt( "resourceTf2BoostCount", state.inventory.len() + state.granted.len() )
     player.SetPlayerNetFloat( "resourceTf2BoostProgress", state.progress )
 }
 
@@ -320,14 +332,16 @@ bool function ResourceTF2Boost_GrantReward( entity player, string ref )
     }
     int limit = ref == "burnmeter_ticks" ? 6 : (ref == "burnmeter_ap_turret_weapon" || ref == "burnmeter_at_turret_weapon" || ref == "burnmeter_holopilot_nova") ? 3 : 2147483647
     int count = 0
-    foreach ( string item in state.inventory )
+    array<string> cards = clone state.inventory
+    cards.extend( state.granted )
+    foreach ( string item in cards )
         if ( item == ref )
             count++
     int number = minint( ref == "burnmeter_ticks" ? 2 : 1, limit - count )
     if ( number <= 0 )
         return false
     for ( int i = 0; i < number; i++ )
-        state.inventory.append( ref )
+        state.granted.append( ref )
     if ( state.criticalDepth == 0 && !state.popPending && IsAlive( player ) )
         ResourceTF2Boost_EquipTop( player )
     ResourceTF2Boost_Sync( player )
@@ -339,6 +353,9 @@ void function ResourceTF2Boost_EquipTop( entity player )
     ResourceTF2BoostState state = ResourceTF2Boost_State( player )
     if ( !state.enabled )
         return
+    state.inventory.extend( state.granted )
+    state.granted.clear()
+    ResourceTF2Boost_Sync( player )
     player.TakeOffhandWeapon( 4 )
     state.generation++
     if ( state.inventory.len() == 0 )
@@ -927,6 +944,8 @@ bool function ResourceTF2Boost_ApplyAmped( entity player, bool permanent )
         }
         int generation = weapon in file.ampedGeneration ? file.ampedGeneration[weapon] + 1 : 1
         file.ampedGeneration[weapon] <- generation
+        if ( weapon.GetWeaponPrimaryClipCountMax() > 0 )
+            weapon.SetWeaponPrimaryClipCount( weapon.GetWeaponPrimaryClipCountMax() )
         weapon.SetScriptFlags0( weapon.GetScriptFlags0() | WEAPONFLAG_AMPED )
         weapon.SetScriptTime0( permanent ? -1.0 : Time() + 30.0 )
         thread ResourceTF2Boost_EndAmped( player, weapon, generation, permanent )

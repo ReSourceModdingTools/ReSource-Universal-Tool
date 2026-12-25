@@ -206,6 +206,23 @@ class Bundles(unittest.TestCase):
             self.assertEqual(starts, sorted(starts), place)
             self.assertTrue(row['source'].startswith('scripts/') and re.fullmatch('[0-9a-f]{64}', row['sha256']), place)
 
+    def test_a_renamed_npc_type_keeps_its_entity_class(self):
+        # BaseClass names an entity of the engine, not a type; scripts make the entity from it.
+        for route, change in json.loads((BUNDLED / 'tf2-pilots/edits/scripts.json').read_text(encoding='utf-8')).items():
+            if '/aisettings/' in route:
+                with self.subTest(route=route):
+                    self.assertNotIn('"' + Path(change['source']).stem + '"', change['words'])
+
+    def test_a_weapon_calls_our_script_also_through_a_base_file(self):
+        module = recipe('tf2-pilots')
+        module.edits = lambda name: {
+            'weapons.json': {'scripts/weapons/mine.txt': {'source': 'scripts/weapons/a.txt', 'change': {}}},
+            'scripts.json': {'scripts/vscripts/mine.nut': {'source': 'a.nut', 'sha256': script_edits.digest('Fire()'), 'words': {'Fire': 'MyFire'}, 'edits': []}}}[name]
+        read = {'scripts/weapons/a.txt': '#base "b.txt"\nWeaponData\n{\n}\n', 'scripts/weapons/b.txt': 'WeaponData\n{\n"OnFire" "Fire"\n}\n', 'a.nut': 'Fire()'}
+        with tempfile.TemporaryDirectory() as folder:
+            texts = module.ability_texts(types.SimpleNamespace(output=Path(folder)), types.SimpleNamespace(text=read.__getitem__))
+        self.assertIn('"MyFire"', texts['scripts/weapons/mine.txt'][0])
+
     def test_season_3_scripts_keep_their_line_ends_and_text(self):
         module = recipe('tf2-pilots')
         text = 'void function Go( entity a )\r\n{\r\n\tRun( a )\r\n}\r\n'

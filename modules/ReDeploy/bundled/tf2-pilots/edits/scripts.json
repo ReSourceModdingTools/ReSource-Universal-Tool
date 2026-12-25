@@ -25,7 +25,6 @@
   "sha256": "ad28ae50da538e1b482d457771e23e6733eea4060211da3a67de8b9a291850ef",
   "words": {
    "\"mp_weapon_yh803_bullet\"": "\"mp_weapon_resource_tf2_yh803_bullet\"",
-   "\"npc_turret_sentry\"": "\"npc_resource_tf2_turret_sentry\"",
    "npc_turret_sentry": "npc_resource_tf2_turret_sentry"
   },
   "edits": []

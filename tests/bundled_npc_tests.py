@@ -281,6 +281,19 @@ class Shipped(unittest.TestCase):
                             if isinstance(edit['text'], str):
                                 self.assertTrue((path.parent / edit['text']).is_file())
 
+    def test_every_mod_with_npc_types_adds_them_to_the_class_list(self):
+        # The engine reads only the files the class list imports: a type that is not in it is an invalid setting in a script.
+        found = 0
+        for recipe in sorted(BUNDLED.glob('*/recipe.py')):
+            names = [p.as_posix() for p in (recipe.parent / 'payload').rglob('*.txt')]
+            for path in recipe.parent.glob('edits/*.json'):
+                names += json.loads(path.read_text(encoding='utf-8'))
+            if any(ai_data.SETTINGS['folder'] + '/' in name for name in names):
+                found += 1
+                with self.subTest(mod=recipe.parent.name):
+                    self.assertIn('npc_mods.add_types(', recipe.read_text(encoding='utf-8'))
+        self.assertGreater(found, 1)
+
     def test_payload_holds_no_assets_of_a_game(self):
         ours = {'.gnut', '.nut', '.txt', '.rson', '.vdf', '.json'}
         for name in MODS:

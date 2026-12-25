@@ -221,8 +221,8 @@ class Actuation
     // Whether a hit may move his whole body: nothing but clips of this plugin has it.
     virtual bool may_react(Handle npc) const = 0;
     // The clip he plays now shows a hit. For so long nothing but the next hit, going down or death takes it off him.
-    // 0 before a clip: makes room for the next one.
-    virtual bool react(Handle npc, double seconds) = 0;
+    // 0 before a clip: makes room for the next one. How long it still lasts, below 0 when he shows none.
+    virtual double react(Handle npc, double seconds) = 0;
     // Full-body actions. Each one names in the log why it was refused.
     // Weapon down until it is told to come up again. Bullets stop at once, a friend in the lane keeps it down longer.
     virtual bool lower_weapon(Handle npc, bool on) = 0;

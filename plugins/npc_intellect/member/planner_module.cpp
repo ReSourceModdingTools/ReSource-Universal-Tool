@@ -366,10 +366,10 @@ class Planner final : public Module, public PlannerWorld
     Mend repair(Handle npc, SpotChoice& spot) override;
     bool has_activity(Handle npc, std::string_view activity) const override;
     bool can_use(Handle npc, std::string_view purpose, const Vec3& at, Handle target) const override;
-    void react(Handle npc, double seconds) override
+    double react(Handle npc, double seconds) override
     {
-        if (hands_)
-            hands_->react(npc, seconds);
+        const double left = hands_ ? hands_->react(npc, seconds) : -1;
+        return left < 0 ? seconds : left;
     }
     double play(Handle npc, const MoveClip& clip, const double* yaw, double travel) override;
     void end_clip(Handle npc) override

@@ -125,8 +125,11 @@ class EngineHands
         return false;
     }
     virtual bool stop_clip(Handle npc) = 0;
-    // The clip that has just begun goes on from so many seconds in.
-    virtual void skip_ahead(Handle npc, double seconds) = 0;
+    // The clip that has just begun goes on from so many seconds in, for him and for whoever sees him. The seconds it
+    // really jumped.
+    virtual double skip_ahead(Handle npc, double seconds) = 0;
+    // What he did before begins to fade out now. The game does it by itself only after his next tick.
+    virtual void begin_fade(Handle npc) = 0;
     // Nothing that fades out under his clip takes longer than this.
     virtual void hurry_fades(Handle npc, double seconds) = 0;
     virtual bool clip_runs(Handle npc) const = 0;
@@ -337,7 +340,7 @@ struct SoldierHands
     bool clip_steady = false; // no hand signal takes its place
     ClipRule clip_rule = ClipRule::suspicion;
     double reacts_until = 0; // to a hit: the clip is his until then
-    double hurries_until = 0; // the game begins to fade the clip before it only when it next moves him
+    double hurries_until = 0; // what fades out under it is still held to the time for a hit
     bool clip_cut = false; // it goes on after clip_until, so it is ended in the tick before
     bool clip_deadly = false; // what comes at clip_until would kill him
     bool kill_held = false; // the scripts let an event of the clip pass that would kill him
@@ -541,7 +544,7 @@ class ActuationCore final : public Actuation, public ClipHands
     bool guard_post(Handle npc, bool on) override;
     bool free_body(Handle npc) override;
     bool may_react(Handle npc) const override;
-    bool react(Handle npc, double seconds) override;
+    double react(Handle npc, double seconds) override;
     bool throw_grenade(Handle npc, const Vec3* at, Handle weapon = kNoHandle) override;
     bool melee(Handle npc, Handle target) override;
     bool look_at(Handle npc, const Vec3* at, double seconds, bool turn) override;

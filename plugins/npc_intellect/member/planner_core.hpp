@@ -274,7 +274,11 @@ class PlannerWorld
     // Plays it with his whole body, toward the heading `yaw` when 1 is given. Seconds, 0: his model lacks it. What
     // he did with his legs ends.
     // The clip that plays shows a hit and is his for so long; 0 before it: makes room for it.
-    virtual void react(Handle, double /*seconds*/) {}
+    // How long the clip that shows the hit still lasts.
+    virtual double react(Handle, double seconds)
+    {
+        return seconds;
+    }
     // `travel` is how far it may carry him, 0: he stays where he is.
     virtual double play(Handle, const MoveClip&, const double* /*yaw*/, double /*travel*/)
     {

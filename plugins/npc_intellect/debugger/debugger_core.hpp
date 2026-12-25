@@ -232,6 +232,10 @@ class DebuggerCore
         std::string hit_part;
         std::string hit_shows;   // the first clip or layer after it
         double first_after = -1;
+        // The body clip that shows the hit, until nothing fades out under it any more.
+        std::string late_clip;
+        double late_hit = 0, late_set = 0, late_shown = -1;
+        double late_in = 0, late_under = 0;
     };
     struct Way
     {
@@ -252,6 +256,8 @@ class DebuggerCore
     void find(double now, Handle npc, std::string_view kind, std::string_view about, std::string_view detail);
     bool repeats(std::vector<double>& times, double now, double span, double count) const;
     void anim(double now, Handle npc, const Npc& row, const NpcLook& look, const Vec3& moved, double slide);
+    // Where the time from the hit to its reaction goes, 1 row for each hit.
+    void latency(double now, Handle npc, Npc& row, const NpcLook& look);
     void reacts(double now, Handle npc, Npc& row, std::string_view clip);
     bool is_reaction(std::string_view clip) const;
     bool left_out(std::string_view kind) const;

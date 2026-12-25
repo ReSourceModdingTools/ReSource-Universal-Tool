@@ -1646,11 +1646,14 @@ bool ActuationCore::may_react(Handle npc) const
            (own || !hands_.clip_runs(npc));
 }
 
-bool ActuationCore::react(Handle npc, double seconds)
+double ActuationCore::react(Handle npc, double seconds)
 {
     SoldierHands* const row = find(npc);
     if (!row)
-        return refuse("the plugin does not steer him");
+    {
+        refuse("the plugin does not steer him");
+        return -1;
+    }
     if (seconds <= 0)
     {
         row->reacts_until = 0;
@@ -1661,13 +1664,22 @@ bool ActuationCore::react(Handle npc, double seconds)
                 hands_.stop_clip(npc);
             row->turn = CornerTurn();
         }
-        return true;
+        return 0;
     }
     if (row->clip.empty())
-        return refuse("he plays no clip");
-    row->reacts_until = now_ + seconds;
+    {
+        refuse("he plays no clip");
+        return -1;
+    }
     row->clip_rule = ClipRule::time;
-    hands_.skip_ahead(npc, std::min(settings_.reaction_skip_s, seconds / 2));
+    // It is over so much sooner as well, else the game ends it by itself before he lets go of it.
+    const double skipped = hands_.skip_ahead(npc, std::min(settings_.reaction_skip_s, seconds / 2));
+    row->clip_until -= skipped;
+    seconds -= skipped;
+    row->reacts_until = now_ + seconds;
+    // In this tick, so that the first picture a player gets already has the clip well over what was before.
+    hands_.begin_fade(npc);
+    hands_.hurry_fades(npc, settings_.reaction_blend_s);
     row->hurries_until = now_ + settings_.clip_blend_s;
     Event event;
     event.kind = "actuation.reaction";
@@ -1678,7 +1690,7 @@ bool ActuationCore::react(Handle npc, double seconds)
     if (row->was_hit)
         event.set("after", now_ - row->hit.at);
     kernel_.publish(std::move(event));
-    return true;
+    return seconds;
 }
 
 bool ActuationCore::free_body(Handle npc)

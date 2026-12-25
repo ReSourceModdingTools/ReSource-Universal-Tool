@@ -79,6 +79,8 @@
     "grenade_target",
     "can_move_and_shoot",
     "move_facing",
+    "rewind_animation",
+    "restore_animation",
     "gather_conditions",
     "npc_destructor",
     "selector_registrar",

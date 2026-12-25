@@ -386,6 +386,34 @@ void DebuggerCore::hit(double now, Handle npc, std::string_view part)
     row.hit_shows.clear();
 }
 
+void DebuggerCore::latency(double now, Handle npc, Npc& row, const NpcLook& look)
+{
+    if (row.late_clip.empty())
+        return;
+    const bool there = look.shown && look.shown_clip == row.late_clip;
+    if (there && row.late_shown < 0)
+    {
+        row.late_shown = now;
+        row.late_in = look.shown_cycle * row.clip.seconds;
+        row.late_under = 0;
+        for (const LayerLook& layer : look.shown_blends)
+            row.late_under += layer.weight;
+    }
+    if (there && !look.shown_blends.empty())
+        return;
+    if (row.late_shown >= 0)
+    {
+        Row line(now, "latency");
+        line.who(who(npc)).set("clip", row.late_clip).set("set_after_s", row.late_set - row.late_hit);
+        line.set("shown_after_s", row.late_shown - row.late_hit).set("shown_in_s", row.late_in);
+        line.set("shown_under", row.late_under);
+        if (there)
+            line.set("full_after_s", now - row.late_hit);
+        write(line);
+    }
+    row.late_clip.clear();
+}
+
 void DebuggerCore::reacts(double now, Handle npc, Npc& row, std::string_view clip)
 {
     if (row.hit_at < 0 || clip.empty())
@@ -404,6 +432,13 @@ void DebuggerCore::reacts(double now, Handle npc, Npc& row, std::string_view cli
     held.most = std::max(held.most, late);
     Row line(now, "reaction");
     write(line.who(who(npc)).set("part", row.hit_part).set("clip", clip).set("after_s", late));
+    if (row.known && row.clip.name == clip && row.shown_clip == clip && row.since >= row.hit_at)
+    {
+        row.late_clip = std::string(clip);
+        row.late_hit = row.hit_at;
+        row.late_set = row.since;
+        row.late_shown = -1;
+    }
     row.hit_at = -1;
 }
 
@@ -631,6 +666,7 @@ void DebuggerCore::sample(double now, Handle npc, const NpcLook& look)
         }
     }
 
+    latency(now, npc, row, look);
     // A change of clip on the player's side that never had a clip fading out is a snap.
     if (row.snap_wait > 0)
     {

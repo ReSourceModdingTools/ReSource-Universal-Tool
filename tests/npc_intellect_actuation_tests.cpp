@@ -335,9 +335,15 @@ struct FakeHands final : EngineHands
         return true;
     }
     double skipped = 0, faded = 0;
-    void skip_ahead(Handle, double seconds) override
+    int fades_begun = 0;
+    void begin_fade(Handle) override
+    {
+        ++fades_begun;
+    }
+    double skip_ahead(Handle, double seconds) override
     {
         skipped = seconds;
+        return seconds;
     }
     void hurry_fades(Handle, double seconds) override
     {
@@ -1326,17 +1332,18 @@ void script_job_tests()
         known.name = flinch;
         known.seconds = 2;
         scene.hands.model_clips = {known};
-        check(scene.core.may_react(kSoldier) && scene.core.react(kSoldier, 0) && !scene.core.react(kSoldier, 1),
+        check(scene.core.may_react(kSoldier) && scene.core.react(kSoldier, 0) == 0 && scene.core.react(kSoldier, 1) < 0,
               "a reaction needs a clip");
-        check(scene.core.play_sequence(kSoldier, flinch, nullptr) && scene.core.react(kSoldier, 1),
-              "a clip shows a hit");
+        check(scene.core.play_sequence(kSoldier, flinch, nullptr), "a clip begins");
+        const double left = scene.core.react(kSoldier, 1);
         check(scene.hands.skipped > 0 && scene.hands.skipped <= 0.5, "it begins past its slow start");
-        scene.core.tick(scene.now + 0.05);
-        check(scene.hands.faded > 0, "what he did before is gone soon");
+        check(left > 0 && left == 1 - scene.hands.skipped, "and is over so much sooner");
+        check(scene.hands.fades_begun == 1 && scene.hands.faded > 0,
+              "what he did before begins to go in the tick of the hit");
         check(!scene.core.free_body(kSoldier) && !scene.core.play_sequence(kSoldier, flinch, nullptr) &&
                   scene.core.clear_clip(kSoldier) && scene.hands.clip_runs(kSoldier),
               "nothing else takes it off him");
-        check(scene.core.may_react(kSoldier) && scene.core.react(kSoldier, 0) &&
+        check(scene.core.may_react(kSoldier) && scene.core.react(kSoldier, 0) == 0 &&
                   scene.core.play_sequence(kSoldier, flinch, nullptr),
               "but the next hit");
     }

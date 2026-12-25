@@ -543,11 +543,11 @@ double MemberPlanner::react(const std::vector<MoveClip>& clips, const MemberFact
 {
     world.react(npc_, 0);
     const MoveClip* played = nullptr;
-    const double seconds = play_first(clips, world, nullptr, &played);
+    double seconds = play_first(clips, world, nullptr, &played);
     if (seconds <= 0)
         return 0;
     shown(clips, *played);
-    world.react(npc_, seconds);
+    seconds = world.react(npc_, seconds);
     move_.winced_until = move_.reacts_until = facts.now + seconds;
     if (under_way_)
         move_.cut_until = facts.now + seconds; // he goes on then

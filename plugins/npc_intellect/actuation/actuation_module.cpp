@@ -62,6 +62,10 @@ using ClipStartFn = void (*)(void*, int, const Vec3*, Vec3*, Placement*);
 using ClipMovementFn = bool (*)(const void*, int, float, float, const float*, Vec3*, Vec3*);
 using AddLayerFn = int (*)(void*, int, bool, int);
 using OnLayerFn = void (*)(void*, int);
+using StartTimeFn = void (*)(void*, float);
+using BeginBlendFn = void (*)(void*, int, int);
+using RewindFn = void (*)(void*, void*, void*, void*, void*, float);
+using RestoreFn = void (*)(void*, void*, void*, void*, void*);
 using WeighLayerFn = void (*)(void*, int, float);
 using RemoveLayerFn = void (*)(void*, int, float, float);
 using PrecisionFn = float (*)(void*, void*);
@@ -139,7 +143,8 @@ class ActuationModule final : public Module, public EngineHands
     bool pose_body(Handle body, const std::string& sequence, const Vec3& at, double yaw, double until) override;
     bool script_event(const std::string& job, const Event& facts) override;
     bool set_present_health(Handle npc, int health) override;
-    void skip_ahead(Handle npc, double seconds) override;
+    double skip_ahead(Handle npc, double seconds) override;
+    void begin_fade(Handle npc) override;
     void hurry_fades(Handle npc, double seconds) override;
     bool clip_runs(Handle npc) const override;
     bool signal_clip(Handle npc, std::string_view activity, ModelSequence& out) const override;
@@ -301,6 +306,8 @@ class ActuationModule final : public Module, public EngineHands
     static const float* on_grenade_target(void* npc);
     static bool on_move_and_shoot(void* overlay, bool strict);
     static void on_move_facing(void* motor, const void* goal);
+    static void on_rewind(void* all, void* entity, void* older, void* newer, void* kept, float share);
+    static void on_restore(void* all, void* entity, void* track, void* kept, void* changed);
     void read_fighting(const FightingLegSettings& rule);
     void watch_hits();
     void tell_hit_rules();
@@ -421,7 +428,16 @@ class ActuationModule final : public Module, public EngineHands
     WeighLayerFn weigh_layer_ = nullptr;
     RemoveLayerFn remove_layer_ = nullptr;
     const Field* sequence_now_ = nullptr;
-    const Field* body_cycle_ = nullptr;
+    StartTimeFn start_time_ = nullptr;
+    BeginBlendFn begin_blend_ = nullptr;
+    const Field* transition_ = nullptr;
+    const Field* blends_off_ = nullptr;
+    const Field* blend_flags_ = nullptr;
+    std::int64_t blend_skips_ = 0;
+    // The game puts everybody back to where a shooter saw him, for the time of the shot.
+    RewindFn rewind_ = nullptr;
+    RestoreFn restore_ = nullptr;
+    const Field* restarts_ = nullptr;
     // What still fades out under the clip of a body.
     const Field* fades_ = nullptr;
     const Field* fade_count_ = nullptr;
@@ -817,13 +833,34 @@ void ActuationModule::read_layout(Host& host)
     };
     sequence_now_ = field("entity.sequence", 4);
     clip_fade_out_ = field("clip_record.fade_out", 4);
-    body_cycle_ = field("body.cycle", 4);
     fades_ = field("body.blends", 4);
     fade_count_ = field("body.blend_count", 4);
     fade_active_ = field("blend.active", 1);
     fade_seconds_ = field("blend.fade_out", 4);
-    if (!body_cycle_ || !clip_length_ || !model_header_)
+    take(host, "anim_start_time", start_time_);
+    if (!start_time_ || !sequence_now_ || !clip_length_ || !model_header_)
+    {
+        start_time_ = nullptr;
         plugin::warn("actuation: a clip that shows a hit begins at its start in this game build");
+    }
+    take(host, "begin_blend", begin_blend_);
+    transition_ = build.field("body.transition");
+    blends_off_ = field("body.blends_off", 1);
+    blend_flags_ = field("body.blend_flags", 4);
+    restarts_ = field("body.restarts", 4);
+    if (!build.value("blend_flag.skips", blend_skips_) || !transition_ || !blends_off_ || !blend_flags_ ||
+        !restarts_ || !sequence_now_)
+        begin_blend_ = nullptr;
+    if (!begin_blend_)
+        plugin::warn("actuation: the clip before a hit begins to fade 1 tick late in this game build");
+    if (restarts_ && sequence_now_)
+    {
+        hook(host, "restore_animation", &on_restore, restore_);
+        if (restore_)
+            hook(host, "rewind_animation", &on_rewind, rewind_);
+    }
+    if (!rewind_)
+        plugin::warn("actuation: each shot near a soldier starts the blend of his clip again in this game build");
     if (!build.size("blend", fade_stride_) || !build.value("body.blends", fades_most_) || !fades_ || !fade_count_ ||
         !fade_active_ || !fade_seconds_)
     {
@@ -1781,14 +1818,28 @@ bool ActuationModule::stop_clip(Handle who)
     return true;
 }
 
-void ActuationModule::skip_ahead(Handle who, double seconds)
+// The game and every player work out how far a clip is from the time it began, so that is what moves.
+double ActuationModule::skip_ahead(Handle who, double seconds)
 {
     void* const npc = npc_of(who);
-    const void* const header = npc && body_cycle_ && sequence_now_ && clip_length_ && model_header_ ? model_header_(npc)
-                                                                                                    : nullptr;
+    const void* const header = npc && start_time_ && clip_runs(who) ? model_header_(npc) : nullptr;
     const double whole = header ? clip_length_(npc, header, read<int>(npc, sequence_now_->at)) : 0;
-    if (seconds > 0 && whole > seconds)
-        write(npc, body_cycle_->at, static_cast<float>(seconds / whole));
+    const double began = host_->time() - seconds;
+    if (seconds <= 0 || whole <= seconds || began < 0)
+        return 0;
+    start_time_(npc, static_cast<float>(began));
+    return seconds;
+}
+
+// The game asks the same at the end of the tick, under the same conditions, and then finds it done.
+void ActuationModule::begin_fade(Handle who)
+{
+    void* const npc = npc_of(who);
+    if (!npc || !begin_blend_ || read<unsigned char>(npc, blends_off_->at) != 0 ||
+        (read<std::uint32_t>(npc, blend_flags_->at) & static_cast<std::uint32_t>(blend_skips_)) != 0)
+        return;
+    begin_blend_(static_cast<unsigned char*>(npc) + transition_->at, read<int>(npc, sequence_now_->at),
+                 read<int>(npc, restarts_->at));
 }
 
 void ActuationModule::hurry_fades(Handle who, double seconds)
@@ -2392,6 +2443,55 @@ bool ActuationModule::on_move_and_shoot(void* overlay, bool strict)
 }
 
 // The game works out here where his body has to point for the clip he moves in, and turns it there afterwards.
+namespace
+{
+// What an entity showed before the game put it back for a shot.
+struct Rewound
+{
+    const void* entity = nullptr;
+    int sequence = -1;
+    int restarts = 0;
+    int after = 0; // the count once it was put back
+};
+// Put back and restored within 1 command of a player, on the thread that runs it.
+thread_local std::vector<Rewound> t_rewound;
+} // namespace
+
+void ActuationModule::on_rewind(void* all, void* entity, void* older, void* newer, void* kept, float share)
+{
+    const ActuationModule& me = *self;
+    Rewound now{entity};
+    if (entity)
+    {
+        now.sequence = read<int>(entity, me.sequence_now_->at);
+        now.restarts = read<int>(entity, me.restarts_->at);
+    }
+    me.rewind_(all, entity, older, newer, kept, share);
+    if (!entity)
+        return;
+    now.after = read<int>(entity, me.restarts_->at);
+    std::erase_if(t_rewound, [entity](const Rewound& row) { return row.entity == entity; });
+    if (now.after != now.restarts)
+        t_rewound.push_back(now);
+}
+
+// Going back to an older clip and forth again counts as 2 new clips, which nobody saw. The game restores the clip but
+// not the count, so the server and every player would blend into the running clip once more, with each shot.
+void ActuationModule::on_restore(void* all, void* entity, void* track, void* kept, void* changed)
+{
+    const ActuationModule& me = *self;
+    const auto at = std::find_if(t_rewound.begin(), t_rewound.end(),
+                                 [entity](const Rewound& row) { return row.entity == entity; });
+    const Rewound before = at == t_rewound.end() ? Rewound{} : *at;
+    if (at != t_rewound.end())
+        t_rewound.erase(at);
+    // A clip that began in between is really new and keeps its count.
+    const bool untouched = entity && before.entity == entity && read<int>(entity, me.restarts_->at) == before.after;
+    me.restore_(all, entity, track, kept, changed);
+    if (untouched && read<int>(entity, me.sequence_now_->at) == before.sequence)
+        write(entity, me.restarts_->at, before.restarts);
+}
+
 void ActuationModule::on_move_facing(void* motor, const void* goal)
 {
     ActuationModule& me = *self;

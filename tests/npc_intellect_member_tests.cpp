@@ -78,9 +78,10 @@ struct FakeWorld final : PlannerWorld
     {
         return std::find(purposes.begin(), purposes.end(), purpose) != purposes.end();
     }
-    void react(Handle, double seconds) override
+    double react(Handle, double seconds) override
     {
         reacts = seconds;
+        return seconds;
     }
     double play(Handle, const MoveClip& clip, const double*, double) override
     {

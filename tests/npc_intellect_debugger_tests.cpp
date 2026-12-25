@@ -203,6 +203,35 @@ void run()
         check(has(core.report(), "hit.no_reaction: 1"), "the report sums it up");
     }
     {
+        // Where the time between a hit and its flinch goes.
+        DebuggerCore core = recorder();
+        const std::vector<std::string>& rows = core.rows();
+        core.clip(1, kSoldier, clip("run", 1, 1, true), "", "");
+        core.sample(1, kSoldier, look("run"));
+        Event hurt;
+        hurt.kind = "soldier.hurt_by";
+        hurt.time = 2;
+        hurt.source = kSoldier;
+        core.event(hurt, "knowledge");
+        core.clip(2, kSoldier, clip("flinch_arm", 2, 2), "", "");
+        core.sample(2.05, kSoldier, look("run"));
+        NpcLook half = look("flinch_arm", 0.05);
+        half.shown_cycle = 0.05;
+        LayerLook under;
+        under.clip = "run";
+        under.weight = 0.5;
+        half.shown_blends = {under};
+        core.sample(2.1, kSoldier, half);
+        check(!has(rows, "\"latency\""), "the row waits for the blend");
+        half.shown_blends.clear();
+        core.sample(2.15, kSoldier, half);
+        core.sample(2.2, kSoldier, half);
+        check(std::count_if(rows.begin(), rows.end(), [](const std::string& line) {
+                  return line.find("\"latency\"") != std::string::npos;
+              }) == 1 && has(rows, "shown_under") && has(rows, "full_after_s"),
+              "1 row tells how late a hit showed and how far in");
+    }
+    {
         // Who is at work is put down for jobs, events and refusals.
         Kernel kernel;
         std::vector<std::string> seen;

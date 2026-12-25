@@ -101,7 +101,7 @@ ScriptSearchResult search_scripts(std::span<const Package> packages, ScriptSearc
         }
     };
     unsigned workers =
-        options.threads ? options.threads : std::min(16u, std::max(1u, std::thread::hardware_concurrency()));
+        options.threads ? options.threads : std::max(1u, std::thread::hardware_concurrency());
     workers = static_cast<unsigned>(std::min<std::size_t>(workers, scripts.size()));
     std::vector<std::jthread> pool;
     for (unsigned worker = 0; worker < workers; ++worker)

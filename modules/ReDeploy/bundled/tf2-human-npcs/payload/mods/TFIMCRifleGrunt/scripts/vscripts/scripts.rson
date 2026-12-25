@@ -1,0 +1,8 @@
+When: "SERVER"
+Scripts:
+[
+    ai/shield_captain.gnut
+    ai/imc_fireteam_pod.gnut
+    ai/imc_fireteam_goblin.gnut
+    ai/tf2_human_npcs.gnut
+]

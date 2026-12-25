@@ -187,18 +187,20 @@ public sealed class StarMap
     private static List<CacheEntry> ReadWrittenEntries(IReadOnlyList<WrittenArchive> written, IEnumerable<StreamUse>? uses)
     {
         var all = new List<CacheEntry>();
-        byte[] buffer = new byte[128 * 1024];
         foreach (var group in written.GroupBy(archive => archive.Path, StringComparer.OrdinalIgnoreCase))
         {
             Archive[] routeAliases = group.Select(archive => new Archive(archive.Reference, archive.Optional)).Distinct().ToArray();
             using FileStream archive = File.OpenRead(group.Key);
-            foreach (var (offset, size) in ReadArchiveIndex(archive).OrderBy(pair => pair.Key))
+            KeyValuePair<long, long>[] entries = ReadArchiveIndex(archive).OrderBy(pair => pair.Key).ToArray();
+            var digests = new Digest[entries.Length];
+            Parallel.For(0, entries.Length, () => new byte[128 * 1024], (index, _, buffer) =>
             {
-                archive.Position = offset;
-                Digest digest = HashBlock(archive, size, buffer);
+                digests[index] = HashBlock(archive.SafeFileHandle, entries[index].Key, entries[index].Value, buffer);
+                return buffer;
+            }, _ => { });
+            for (int index = 0; index < entries.Length; index++)
                 foreach (Archive reference in routeAliases)
-                    all.Add(new CacheEntry(reference, offset, size, digest));
-            }
+                    all.Add(new CacheEntry(reference, entries[index].Key, entries[index].Value, digests[index]));
         }
         if (uses is null)
             return all;
@@ -380,13 +382,19 @@ public sealed class StarMap
 
     private static long Align(int size) => ((long)size + Alignment - 1) & -Alignment;
 
-    private static Digest HashBlock(Stream stream, long count, Span<byte> buffer)
+    private static Digest HashBlock(Microsoft.Win32.SafeHandles.SafeFileHandle archive, long offset, long count, Span<byte> buffer)
     {
         var hash = new Murmur128();
         for (long remaining = count; remaining > 0;)
         {
             Span<byte> chunk = buffer[..(int)Math.Min(remaining, buffer.Length)];
-            stream.ReadExactly(chunk);
+            for (int filled = 0; filled < chunk.Length;)
+            {
+                int read = RandomAccess.Read(archive, chunk[filled..], offset + count - remaining + filled);
+                if (read == 0)
+                    throw new EndOfStreamException("A STARPAK ends inside one of its blocks.");
+                filled += read;
+            }
             hash.Add(chunk);
             remaining -= chunk.Length;
         }

@@ -1,8 +1,15 @@
 {
   "format": "resource-plugin-info-v1",
   "label": "Titanfall Ordnance Input",
-  "about": "Makes the ordnance key throw the offhand weapon of a ported Titanfall ordnance mod while the player carries one. Use it with that mod. Other weapons keep the normal key behavior.",
+  "about": "Makes the ordnance key throw the ordnance of the Titanfall 2 mods, and the second weapon key select the anti-Titan weapon. Use it with those mods. Other weapons keep the normal key behavior.",
+  "binaries": "plugins/native_offhand_input",
   "files": [
     "ResourceTitanfallOrdnanceInput.dll"
+  ],
+  "data": [
+    {
+      "from": "plugins/native_offhand_input/ResourceTitanfallOrdnanceInput.profile",
+      "to": "platform/ResourceTitanfallOrdnanceInput.profile"
+    }
   ]
 }

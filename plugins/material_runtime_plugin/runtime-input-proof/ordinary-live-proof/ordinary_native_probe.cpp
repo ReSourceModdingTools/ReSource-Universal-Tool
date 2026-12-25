@@ -112,7 +112,8 @@ const std::vector<Contract> Contracts = [] {
     {
         for (const auto &base : contracts)
         {
-            if (base.model != alias.canonical || base.material != alias.material)
+            // 1 contract per material. The model a mod gives it has a name of its own.
+            if (base.material != alias.material)
                 continue;
             auto copy = base;
             copy.model = alias.model;

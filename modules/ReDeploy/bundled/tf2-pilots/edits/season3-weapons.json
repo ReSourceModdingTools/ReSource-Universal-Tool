@@ -1,0 +1,62 @@
+{
+ "scripts/weapons/mp_weapon_arc_launcher.txt": {
+  "mdl/dev/empty_model.rmdl": "models/dev/empty_model.mdl",
+  "P_wpn_arcball_trail_amp": "resource/tf2/abilities/P_wpn_arcball_trail_amp",
+  "P_wpn_mflash_arcball_FP_amp": "resource/tf2/abilities/P_wpn_mflash_arcball_FP_amp",
+  "P_wpn_mflash_arcball_amp": "resource/tf2/abilities/P_wpn_mflash_arcball_amp"
+ },
+ "scripts/weapons/mp_weapon_epg.txt": {
+  "mdl/dev/empty_model.rmdl": "models/dev/empty_model.mdl",
+  "wpn_vortex_projectile_SuperSpec_FP": "resource/tf2/abilities/wpn_vortex_projectile_SuperSpec_FP",
+  "wpn_vortex_projectile_SuperSpec": "resource/tf2/abilities/wpn_vortex_projectile_SuperSpec",
+  "P_plasma_proj_LG_amp": "resource/tf2/abilities/P_plasma_proj_LG_amp",
+  "P_wpn_muzzleflash_epg_FP_amp": "resource/tf2/abilities/P_wpn_muzzleflash_epg_FP_amp",
+  "P_wpn_muzzleflash_epg_amp": "resource/tf2/abilities/P_wpn_muzzleflash_epg_amp"
+ },
+ "scripts/weapons/mp_weapon_mgl.txt": {
+  "weapon_tracers_xo16": "resource/tf2/abilities/weapon_tracers_xo16",
+  "wpn_grenade_frag_mag_burn": "resource/tf2/abilities/wpn_grenade_frag_mag_burn",
+  "P_wpn_muzzleflash_mgl_FP_burn": "resource/tf2/abilities/P_wpn_muzzleflash_mgl_FP_burn",
+  "P_wpn_muzzleflash_mgl_burn": "resource/tf2/abilities/P_wpn_muzzleflash_mgl_burn"
+ },
+ "scripts/weapons/mp_weapon_pulse_lmg.txt": {
+  "mdl/dev/empty_model.rmdl": "models/dev/empty_model.mdl",
+  "wpn_vortex_projectile_SuperSpec_FP": "resource/tf2/abilities/wpn_vortex_projectile_SuperSpec_FP",
+  "wpn_vortex_projectile_SuperSpec": "resource/tf2/abilities/wpn_vortex_projectile_SuperSpec",
+  "P_plasma_proj_MD_amp": "resource/tf2/abilities/P_plasma_proj_MD_amp",
+  "P_wpn_muzzleflash_coldwar_FP_amp": "resource/tf2/abilities/P_wpn_muzzleflash_coldwar_FP_amp",
+  "P_wpn_muzzleflash_coldwar_amp": "resource/tf2/abilities/P_wpn_muzzleflash_coldwar_amp"
+ },
+ "scripts/weapons/mp_weapon_rocket_launcher.txt": {
+  "weapon_tracers_xo16": "resource/tf2/abilities/weapon_tracers_xo16",
+  "Rocket_Smoke_Large_burn": "resource/tf2/abilities/Rocket_Smoke_Large_burn",
+  "P_wpn_muzzleflash_law_fp_burn": "resource/tf2/abilities/P_wpn_muzzleflash_law_fp_burn",
+  "P_wpn_muzzleflash_law_burn": "resource/tf2/abilities/P_wpn_muzzleflash_law_burn"
+ },
+ "scripts/weapons/mp_weapon_rspn101_og.txt": {
+  "wpn_vortex_projectile_rifle_FP": "resource/tf2/abilities/wpn_vortex_projectile_rifle_FP",
+  "wpn_vortex_projectile_rifle": "resource/tf2/abilities/wpn_vortex_projectile_rifle",
+  "P_wpn_tracer_BC": "resource/tf2/abilities/P_wpn_tracer_BC",
+  "wpn_muzzleflash_smg_elec_FP": "resource/tf2/abilities/wpn_muzzleflash_smg_elec_FP",
+  "wpn_muzzleflash_smg_elec": "resource/tf2/abilities/wpn_muzzleflash_smg_elec"
+ },
+ "scripts/weapons/mp_weapon_softball.txt": {
+  "weapon_tracers_xo16": "resource/tf2/abilities/weapon_tracers_xo16",
+  "wpn_grenade_frag_softball_burn": "resource/tf2/abilities/wpn_grenade_frag_softball_burn"
+ },
+ "scripts/weapons/mp_weapon_wingman_crate.txt": {},
+ "scripts/weapons/mp_weapon_wingman_n.txt": {
+  "wpn_vortex_projectile_rifle_FP": "resource/tf2/abilities/wpn_vortex_projectile_rifle_FP",
+  "wpn_vortex_projectile_rifle": "resource/tf2/abilities/wpn_vortex_projectile_rifle",
+  "wpn_muzzleflash_pistol_FP": "resource/tf2/abilities/wpn_muzzleflash_pistol_FP",
+  "wpn_muzzleflash_pistol": "resource/tf2/abilities/wpn_muzzleflash_pistol",
+  "P_wpn_tracer_pistol": "resource/tf2/abilities/P_wpn_tracer_pistol",
+  "wpn_muzzleflash_pistol_sup_FP": "resource/tf2/abilities/wpn_muzzleflash_pistol_sup_FP",
+  "wpn_muzzleflash_pistol_sup": "resource/tf2/abilities/wpn_muzzleflash_pistol_sup",
+  "P_wpn_tracer_BC": "resource/tf2/abilities/P_wpn_tracer_BC",
+  "wpn_muzzleflash_pistol_elec_FP": "resource/tf2/abilities/wpn_muzzleflash_pistol_elec_FP",
+  "wpn_muzzleflash_pistol_elec": "resource/tf2/abilities/wpn_muzzleflash_pistol_elec",
+  "weapon_kraber_projectile_burn": "resource/tf2/abilities/weapon_kraber_projectile_burn",
+  "titan_bullet_elec": "resource_pilot_abilities_titan_bullet_elec"
+ }
+}

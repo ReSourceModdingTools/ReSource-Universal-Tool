@@ -1,0 +1,12 @@
+{
+  "format": "resource-bundled-mod-v1",
+  "label": "TF|2 HUD",
+  "about": "The multiplayer heads-up display of Titanfall 2 in place of the Season 3 one: ammo and weapons, tactical and ordnance, round minimap, score and time, obituaries, damage indicators, scoreboard and crosshairs. It is made from your Titanfall 2. It works alone and with every other mod of this list.",
+  "category": "titanfall2",
+  "order": 20,
+  "needs": ["core-script-overrides", "tf2-hud-parts"],
+  "sources": ["tf2"],
+  "mods": ["ResourceTitanfallHUD"],
+  "payload": "payload",
+  "recipe": "recipe.py"
+}

@@ -1,0 +1,60 @@
+"""Merging converted projects: the source projects stay as they are, and only files of the project are taken."""
+
+import json
+from pathlib import Path
+import sys
+import tempfile
+import unittest
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path[:0] = [str(ROOT / 'foundation/scripts'), str(ROOT / 'modules/RePort/porting')]
+import rut_paths  # noqa: E402,F401
+import port_packages  # noqa: E402,F401
+import port_dedup  # noqa: E402
+from packing_tool import manifest_core  # noqa: E402
+
+
+class Merge(unittest.TestCase):
+    def setUp(self):
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        self.top = Path(temp.name).resolve()
+
+    def test_a_shared_file_that_changes_is_replaced_and_the_source_stays(self):
+        import porting_core
+
+        source, staged = self.top / 'source', self.top / 'staged'
+        for place, data in (('texture/a.dds', b'same'), ('texture/b.dds', b'same')):
+            (source / place).parent.mkdir(parents=True, exist_ok=True)
+            (source / place).write_bytes(data)
+        text = json.dumps({'$textures': {'0': 'texture/a.rpak', '1': 'texture/b.rpak'}})
+        (source / 'material').mkdir()
+        (source / 'material/m.json').write_text(text)
+        for file in [p for p in source.rglob('*') if p.is_file()]:
+            target = staged / file.relative_to(source)
+            target.parent.mkdir(parents=True, exist_ok=True)
+            porting_core.copy_into(file, target, target.name, link=True)
+            self.assertTrue(target.samefile(file))
+        entries = [{'_type': 'txtr', '_path': 'texture/a.rpak'}, {'_type': 'txtr', '_path': 'texture/b.rpak'},
+                   {'_type': 'matl', '_path': 'material/m.rpak'}]
+        kept, report = port_dedup.deduplicate_assets(entries, staged)
+        self.assertEqual((len(kept), report['material_files_rewritten']), (2, 1))
+        self.assertEqual(json.loads((staged / 'material/m.json').read_text())['$textures'], {'0': 'texture/a.rpak', '1': 'texture/a.rpak'})
+        self.assertEqual((source / 'material/m.json').read_text(), text)
+
+    def test_only_files_of_the_project_are_taken(self):
+        root = self.top / 'root'
+        root.mkdir()
+        (root / 'in.json').write_text('{}')
+        (self.top / 'out.json').write_text('{}')
+        paths = manifest_core.Paths()
+        self.assertEqual(paths.inside(root / 'in.json', root), root / 'in.json')
+        for bad in (root / '../out.json', root):
+            with self.assertRaises(ValueError):
+                paths.inside(bad, root)
+        with self.assertRaises(FileNotFoundError):
+            paths.inside(root / 'none.json', root)
+
+
+if __name__ == '__main__':
+    unittest.main()

@@ -1,0 +1,18 @@
+{
+  "format": "resource-bundled-mod-v1",
+  "label": "Sentry Turrets",
+  "about": "The anti pilot turret of Titanfall 2 with its legs, laser and gun. Give yourself mp_weapon_turretsmoke_deployer in the console to place turrets for your team. The model is converted from your own Titanfall 2. The server and every player need it.",
+  "category": "titanfall2",
+  "order": 100,
+  "needs": [
+    "core-script-overrides"
+  ],
+  "sources": [
+    "tf2"
+  ],
+  "mods": [
+    "TurretSmoke"
+  ],
+  "payload": "payload",
+  "recipe": "recipe.py"
+}

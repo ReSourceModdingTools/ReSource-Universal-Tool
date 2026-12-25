@@ -1,0 +1,14 @@
+{
+  "format": "resource-bundled-mod-v1",
+  "label": "ReSource On-Disk Datatables",
+  "about": "Reads datatables from CSV files in a mod.",
+  "category": "general",
+  "order": 100,
+  "plugins": [
+    "live_content"
+  ],
+  "mods": [
+    "ReSource.OnDiskDatatables"
+  ],
+  "payload": "payload"
+}

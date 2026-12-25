@@ -1,0 +1,81 @@
+global function ResourceTitanfallHUD_AuxInit
+global function ResourceTitanfallHUD_SetTitanMeter
+global function ResourceTitanfallHUD_ClearTitanMeter
+global function ResourceTitanfallHUD_UpdateSpectator
+
+struct
+{
+    var meterRui
+    entity meterOwner
+    var spectatorRui
+    entity spectatorTarget
+} file
+
+void function ResourceTitanfallHUD_AuxInit()
+{
+    // Earn/Titan state is supplied by the actual Titan gameplay backend.
+    // Apex ultimate cooldowns are intentionally not used as Titan progress.
+}
+
+void function ResourceTitanfallHUD_SetTitanMeter( entity player, float earned, float owned, float reward, int mode, int goalState, int rewardState, asset buildingIcon, asset readyIcon )
+{
+    if ( !IsValid( player ) || player != GetLocalViewPlayer() || !ResourceTitanfallHUD_IsEnabled() )
+        return
+    if ( file.meterRui == null )
+    {
+        file.meterRui = ResourceTitanfallHUD_CreatePermanentCockpitRui( $"ui/earn_meter.rpak", 0, false )
+        RuiSetFloat( file.meterRui, "fillAnimDuration", 0.7 )
+        RuiSetFloat( file.meterRui, "earnedStartFrac", 0.0 )
+        RuiSetFloat( file.meterRui, "ownedStartFrac", 0.0 )
+        RuiSetInt( file.meterRui, "goalSubState", 0 )
+        RuiSetString( file.meterRui, "buttonHintText", "%ability 1%" )
+    }
+    file.meterOwner = player
+    RuiSetFloat( file.meterRui, "earnedFrac", clamp( earned, 0.0, 1.0 ) )
+    RuiSetFloat( file.meterRui, "ownedFrac", clamp( owned, 0.0, 1.0 ) )
+    RuiSetFloat( file.meterRui, "rewardFrac", clamp( reward, 0.0, 1.0 ) )
+    RuiSetInt( file.meterRui, "meterMode", mode )
+    RuiSetInt( file.meterRui, "goalState", goalState )
+    RuiSetInt( file.meterRui, "rewardState", rewardState )
+    ResourceTitanfallHUD_RuiSetImage( file.meterRui, "goalBuildingIcon", buildingIcon )
+    ResourceTitanfallHUD_RuiSetImage( file.meterRui, "goalReadyIcon", readyIcon )
+    RuiSetGameTime( file.meterRui, "lastAliveTime", Time() )
+    RuiSetVisible( file.meterRui, IsAlive( player ) && mode != 0 )
+}
+
+void function ResourceTitanfallHUD_ClearTitanMeter()
+{
+    if ( file.meterRui == null )
+        return
+    ResourceTitanfallHUD_RuiDestroy( file.meterRui )
+    file.meterRui = null
+    file.meterOwner = null
+}
+
+void function ResourceTitanfallHUD_UpdateSpectator()
+{
+    entity player = GetLocalClientPlayer()
+    if ( !IsValid( player ) )
+        return
+    entity target = player.GetObserverTarget()
+    bool visible = ResourceTitanfallHUD_IsEnabled() && !IsAlive( player ) && IsValid( target ) && target.IsPlayer()
+    if ( !visible )
+    {
+        if ( file.spectatorRui != null )
+            RuiSetVisible( file.spectatorRui, false )
+        return
+    }
+    if ( file.spectatorRui == null )
+        file.spectatorRui = ResourceTitanfallHUD_CreatePermanentCockpitRui( $"ui/spectator_hud.rpak", 0, false )
+    if ( target != file.spectatorTarget )
+    {
+        RuiSetGameTime( file.spectatorRui, "startTime", Time() )
+        file.spectatorTarget = target
+    }
+    RuiSetString( file.spectatorRui, "playerName", target.GetPlayerName() )
+    RuiSetFloat( file.spectatorRui, "shouldShowPlayerSpectatingText", 1.0 )
+    RuiSetFloat( file.spectatorRui, "firstPersonSpectateEnabled", GetCurrentPlaylistVarInt( "firstpersonspectate_enabled", 0 ) == 1 ? 1.0 : 0.0 )
+    RuiSetString( file.spectatorRui, "switchViewString", player.GetObserverMode() == OBS_MODE_IN_EYE ? "#HUD_SWITCH_TO_THIRD_PERSON_VIEW" : "#HUD_SWITCH_TO_FIRST_PERSON_VIEW" )
+    RuiSetFloat( file.spectatorRui, "roundWinningKillReplayAlpha", IsWatchingReplay() ? 0.0 : 1.0 )
+    RuiSetVisible( file.spectatorRui, true )
+}

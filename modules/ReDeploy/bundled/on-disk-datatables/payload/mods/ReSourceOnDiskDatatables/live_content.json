@@ -1,0 +1,7 @@
+{
+  "format": "resource-live-content-features-v1",
+  "looseFiles": false,
+  "types": [
+    { "type": "dtbl", "folder": "datatable", "asset": ".rpak", "sources": [".csv"] }
+  ]
+}

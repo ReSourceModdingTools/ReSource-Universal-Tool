@@ -1,0 +1,9 @@
+"Mod"
+{
+    "id" "ResourcePilotAbilities"
+    "overridePriority" "200"
+    "name" "Titanfall Pilot Abilities"
+    "author" "ReSource"
+    "version" "1.0.0"
+    "description" "Private Pilot tacticals and native Pilot boost gameplay with PvE support."
+}

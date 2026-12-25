@@ -4,5 +4,12 @@
   "about": "Lets client scripts read and change material values, such as numbers and colors, on entities while the game runs. Use it for mods with materials that react to gameplay.",
   "files": [
     "ResourceMaterial.dll"
+  ],
+  "binaries": "plugins/material_runtime_plugin/build",
+  "data": [
+    {
+      "make": "plugins/material_runtime_plugin/make_catalog.py",
+      "beside": "ResourceMaterial.catalog.json"
+    }
   ]
 }

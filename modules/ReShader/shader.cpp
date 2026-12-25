@@ -1,5 +1,6 @@
 #include "formats/shader.hpp"
 #include "foundation/map_parallel.hpp"
+#include <optional>
 #include <array>
 #include <map>
 #include <set>
@@ -331,6 +332,23 @@ Bytes body(const Package &p, const Shader &s)
         }
     return out;
 }
+// The checks and the size of body(), without copying the bytecode.
+U body_size(const Package &p, const Shader &s)
+{
+    U cursor = U(s.programs.size()) * 24;
+    for (const auto &program : s.programs)
+        if (program.reference == UINT32_MAX && program.code.size)
+        {
+            if (program.code.size > UINT32_MAX || cursor > UINT32_MAX)
+                throw Error("MSW v3 shader body exceeds 32-bit offset fields");
+            cursor += program.code.size;
+        }
+    U size = s.features.size() + 9 + U(s.programs.size()) * 24;
+    for (const auto &program : s.programs)
+        if (program.code.size)
+            size += p.view().slice(program.code.offset, program.code.size).bytes.size();
+    return size;
+}
 using Providers = std::map<Bytes, std::set<std::string>>;
 // Every asset with a GUID, in loaded-package then asset order.
 using Provider = std::pair<const Package *, const Asset *>;
@@ -565,17 +583,67 @@ ExportResult make(std::span<const Package> loaded, const Package &p, const Asset
     return result;
 }
 }
-std::string shader_blocker(const Package &p, const Asset &a)
+// Throws what make() would. A set whose 2 stages are in its own package, the usual case, needs no copy of them.
+static void check_shader(std::span<const Package> loaded, const Package &p, const Asset &a, const ProviderIndex *index)
+{
+    if (a.type == "shdr")
+    {
+        (void)body_size(p, decode(p, a));
+        return;
+    }
+    if (a.type == "shds" && index)
+    {
+        const auto set = decode_set(p, a);
+        if (set.vertex && set.pixel && set.counts_known)
+        {
+            // The size, or nothing where only make() can tell.
+            const auto local_size = [&](U guid, unsigned stage) -> std::optional<U> {
+                const auto found = index->find(guid);
+                if (found == index->end())
+                    return {};
+                const Asset *local = nullptr;
+                for (const auto &[owner, asset] : found->second)
+                    if (owner == &p)
+                    {
+                        if (local)
+                            return {};
+                        local = asset;
+                    }
+                if (!local || local->type != "shdr")
+                    return {};
+                const auto shader = decode(p, *local);
+                if (shader.stage != stage && !(stage == 0 && shader.stage == 255))
+                    return {};
+                return body_size(p, shader);
+            };
+            if (const auto pixel = local_size(set.pixel, 0))
+                if (const auto vertex = local_size(set.vertex, 1))
+                    if (*pixel <= UINT32_MAX - 37 && *vertex <= UINT32_MAX - 37 - *pixel)
+                        return;
+        }
+    }
+    (void)make(loaded, p, a, index);
+}
+static std::string blocker_of(const Package &p, const Asset &a, const ProviderIndex *index)
 {
     try
     {
-        (void)make(std::span<const Package>(&p, 1), p, a);
+        check_shader(std::span<const Package>(&p, 1), p, a, index);
         return {};
     }
     catch (const std::exception &e)
     {
         return e.what();
     }
+}
+std::string shader_blocker(const Package &p, const Asset &a)
+{
+    return blocker_of(p, a, nullptr);
+}
+std::function<std::string(const Asset &)> shader_checker(const Package &p)
+{
+    return [&p, index = std::make_shared<const ProviderIndex>(index_providers(std::span<const Package>(&p, 1)))](
+               const Asset &a) { return blocker_of(p, a, index.get()); };
 }
 ExportResult export_shader(const Package &p, const Asset &a)
 {
@@ -740,7 +808,7 @@ void refresh_shader_eligibility(std::span<Package> loaded)
         const auto &[p, a] = shaders[i];
         try
         {
-            (void)make(context, *p, *a, &index);
+            check_shader(context, *p, *a, &index);
         }
         catch (const std::exception &e)
         {

@@ -1,0 +1,73 @@
+LeechActionInfo function SpectreLeeching_ResolveAnimations( entity player, entity target, LeechActionInfo original )
+{
+	LeechActionInfo action = clone original
+	entity proxy = player.GetFirstPersonProxy()
+	action.playerAnimation1pStart = SpectreLeeching_AvailableAnimation( proxy, original.playerAnimation1pStart )
+	action.playerAnimation1pIdle = SpectreLeeching_AvailableAnimation( proxy, original.playerAnimation1pIdle )
+	action.playerAnimation1pEnd = SpectreLeeching_AvailableAnimation( proxy, original.playerAnimation1pEnd )
+	action.playerAnimation3pStart = SpectreLeeching_AvailableAnimation( player, original.playerAnimation3pStart )
+	action.playerAnimation3pIdle = SpectreLeeching_AvailableAnimation( player, original.playerAnimation3pIdle )
+	action.playerAnimation3pEnd = SpectreLeeching_AvailableAnimation( player, original.playerAnimation3pEnd )
+	action.targetAnimation3pStart = SpectreLeeching_AvailableAnimation( target, original.targetAnimation3pStart )
+	action.targetAnimation3pIdle = SpectreLeeching_AvailableAnimation( target, original.targetAnimation3pIdle )
+	action.targetAnimation3pEnd = SpectreLeeching_AvailableAnimation( target, original.targetAnimation3pEnd )
+
+	if ( action.playerAnimation1pStart == "" )
+	{
+		action.playerAnimation1pStart = SpectreLeeching_AvailableAnimation( proxy, "ptpov_data_knife_console_leech_start" )
+		action.playerAnimation1pIdle = SpectreLeeching_AvailableAnimation( proxy, "ptpov_data_knife_console_leech_idle" )
+		action.playerAnimation1pEnd = SpectreLeeching_AvailableAnimation( proxy, "ptpov_data_knife_console_leech_end" )
+	}
+
+	return action
+}
+
+string function SpectreLeeching_AvailableAnimation( entity model, string sequence )
+{
+	if ( sequence != "" && IsValid( model ) && EntHasModelSet( model ) && model.Anim_HasSequence( sequence ) )
+		return sequence
+	return ""
+}
+
+bool function SpectreLeeching_StartTarget( entity player, entity target, FirstPersonSequenceStruct targetSequence, string intro, LeechData e )
+{
+	bool snappedFeet = false
+	entity proxy = player.GetFirstPersonProxy()
+	if ( intro != "" && IsValid( proxy ) && EntHasModelSet( proxy ) && proxy.LookupAttachment( "REF" ) > 0 )
+	{
+		// Match FirstPersonSequence's transform before either actor starts.
+		player.SnapFeetToEyes()
+		snappedFeet = true
+		proxy.ClearParent()
+		proxy.SetAbsOrigin( player.GetOrigin() )
+		proxy.SetAbsAngles( player.GetAngles() )
+		Attachment refPose = proxy.Anim_GetAttachmentAtTime( intro, "REF", 0.0 )
+		AnimRefPoint start = target.Anim_GetStartForRefPoint( targetSequence.thirdPersonAnim, refPose.position, refPose.angle )
+		// Limit the correction to the native use range.
+		if ( Distance( start.origin, e.targetStartPos ) <= 96.0 )
+		{
+			e.ref = CreateOwnedScriptMover( player )
+			e.ref.SetOrigin( refPose.position )
+			e.ref.SetAngles( refPose.angle )
+			targetSequence.attachment = ""
+			thread FirstPersonSequence( targetSequence, target, e.ref )
+			return snappedFeet
+		}
+	}
+
+	targetSequence.origin = e.targetStartPos
+	targetSequence.angles = target.GetAngles()
+	thread FirstPersonSequence( targetSequence, target )
+	return snappedFeet
+}
+
+float function SpectreLeeching_IntroDuration( entity player, LeechActionInfo action )
+{
+	float duration = 0.0
+	if ( action.playerAnimation3pStart != "" )
+		duration = player.GetSequenceDuration( action.playerAnimation3pStart )
+	if ( action.playerAnimation1pStart != "" )
+		duration = max( duration, player.GetFirstPersonProxy().GetSequenceDuration( action.playerAnimation1pStart ) )
+	return duration
+}
+

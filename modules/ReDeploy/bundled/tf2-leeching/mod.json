@@ -1,0 +1,16 @@
+{
+  "format": "resource-bundled-mod-v1",
+  "label": "Restored Leeching Mechanic",
+  "about": "Sneak up behind an enemy Spectre and hold Use to hack it with a Data Knife. It then fights for your team. The server and every player need it.",
+  "category": "titanfall2",
+  "order": 120,
+  "needs": [
+    "core-script-overrides",
+    "tf2-robot-npcs"
+  ],
+  "mods": [
+    "ReSourceSpectreLeeching"
+  ],
+  "payload": "payload",
+  "recipe": "recipe.py"
+}

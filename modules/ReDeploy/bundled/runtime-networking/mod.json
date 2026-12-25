@@ -1,0 +1,10 @@
+{
+  "format": "resource-bundled-mod-v1",
+  "label": "ReSource Runtime Networking Framework",
+  "about": "Lets mods register networked variables and remote functions of their own.",
+  "category": "general",
+  "order": 70,
+  "plugins": [
+    "ResourceRuntime"
+  ]
+}

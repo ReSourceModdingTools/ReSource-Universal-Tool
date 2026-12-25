@@ -1,0 +1,451 @@
+global function IMCFireteamPod_Precache
+global function IMCFireteamPod_Deploy
+
+const asset IMC_POD_BODY = $"mdl/vehicle/droppod_fireteam/droppod_fireteam.rmdl"
+const asset IMC_POD_DOOR = $"mdl/vehicle/droppod_fireteam/droppod_fireteam_door.rmdl"
+const vector IMC_POD_FLIGHT_MINS = <-65, -65, 18>
+const vector IMC_POD_FLIGHT_MAXS = <65, 65, 240>
+const string IMC_POD_CLOSED_POSE = "idle"
+const string IMC_POD_OPEN_POSE = "idle_door_open"
+const string IMC_POD_FLIGHT_SEQUENCE = "pod_testpath"
+const float IMC_POD_IMPACT_SHAKE_RADIUS = 1536.0
+const string IMC_POD_STOCK_CREW_BANK = "animseq/humans/pete_r2/pete_scripted_r1/"
+const string IMC_POD_RIFLE = "mp_weapon_rspn101"
+const int IMC_POD_DEFAULT_CREW = 3
+const float IMC_POD_IMPACT_TO_HATCH_DELAY = 0.2
+const float IMC_POD_EXIT_FIRST_DELAY = 0.25
+const float IMC_POD_EXIT_TIMEOUT = 10.0
+const float IMC_POD_HATCH_DISSOLVE_TIME = 0.8
+const float IMC_POD_HATCH_TRAVEL = 390.0
+const float IMC_POD_HATCH_ARC_HEIGHT = 140.0
+const float IMC_POD_HATCH_FLIGHT_TIME = 0.90
+const float IMC_POD_HATCH_UPDATE_INTERVAL = 0.05
+const float IMC_POD_HATCH_LOOKAHEAD = 0.20
+const vector IMC_POD_HATCH_SPIN = <225, 20, 115>
+const float IMC_POD_HATCH_REST_HEIGHT = 12.0
+const float IMC_POD_HATCH_BOUNCE_DISTANCE = 24.0
+const float IMC_POD_HATCH_BOUNCE_HEIGHT = 14.0
+const float IMC_POD_HATCH_BOUNCE_TIME = 0.30
+const vector IMC_POD_HATCH_BOUNCE_SPIN = <18, 8, 12>
+const string IMC_POD_HATCH_EJECT_SOUND = "droppod_door_open"
+const string IMC_POD_HATCH_IMPACT_SOUND = "metal_barrel_impacthard"
+const string IMC_POD_HATCH_SETTLE_SOUND = "metal_barrel_impactsoft"
+
+struct IMCFireteamPodDeployment
+{
+    entity body
+    entity descentMover
+    entity door
+    entity doorMover
+    entity trail
+    array<entity> soldiers
+    vector landing
+    float descentTime
+    vector angles
+    bool impacted
+    bool released
+    int exitsFinished
+    int exitsSucceeded
+}
+
+void function IMCFireteamPod_Precache()
+{
+    PrecacheModel( IMC_POD_BODY )
+    PrecacheModel( IMC_POD_DOOR )
+    PrecacheEffect( $"droppod_trail" )
+    PrecacheImpactEffectTable( HOTDROP_IMPACT_FX_TABLE )
+}
+
+// Lands a pod with up to 4 Grunts at a ground position. Returns null when the ground or the way down is not clear.
+entity function IMCFireteamPod_Deploy( vector origin, vector angles, int team, int count = IMC_POD_DEFAULT_CREW )
+{
+    IMCFireteamPodDeployment drop = IMCFireteamPod_Begin( origin, angles, team, count )
+    return drop.body
+}
+
+IMCFireteamPodDeployment function IMCFireteamPod_Begin( vector origin, vector angles, int team, int count )
+{
+    IMCFireteamPodDeployment drop
+    if ( count < 0 || count > 4 )
+    {
+        printt( "Fireteam pod requires zero to four occupants." )
+        return drop
+    }
+
+    if ( !IMCFireteamPod_CheckGround( origin ) )
+    {
+        printt( "Fireteam pod landing lacks a clear level footprint.", origin )
+        return drop
+    }
+
+    drop.landing = origin
+    drop.angles = <0, angles.y, 0>
+    try
+    {
+        drop.body = IMCFireteamPod_CreateProp( IMC_POD_BODY, origin, drop.angles, SOLID_VPHYSICS )
+        drop.body.NotSolid()
+        if ( drop.body.LookupAttachment( "HATCH" ) <= 0 || drop.body.LookupAttachment( "ORIGIN" ) <= 0 || drop.body.LookupAttachment( "ATTACH" ) <= 0 )
+            throw "Troop pod attachments are missing."
+
+        if ( drop.body.LookupSequence( IMC_POD_CLOSED_POSE ) < 0 || drop.body.LookupSequence( IMC_POD_OPEN_POSE ) < 0 )
+            throw "Troop pod closed or open pose is missing."
+
+        if ( drop.body.LookupSequence( IMC_POD_FLIGHT_SEQUENCE ) < 0 )
+            throw "Troop pod flight sequence is missing."
+
+        // Use the original sequence's vertical travel and impact timing, straight down.
+        float duration = drop.body.GetSequenceDuration( IMC_POD_FLIGHT_SEQUENCE )
+        float impactCycle = drop.body.GetScriptedAnimEventCycleFrac( IMC_POD_FLIGHT_SEQUENCE, "OnImpact" )
+        drop.descentTime = duration
+        if ( impactCycle > 0.0 && impactCycle <= 1.0 )
+            drop.descentTime = duration * impactCycle
+
+        Attachment launchPose = drop.body.Anim_GetAttachmentAtTime( IMC_POD_FLIGHT_SEQUENCE, "ORIGIN", 0.0 )
+        Attachment impactPose = drop.body.Anim_GetAttachmentAtTime( IMC_POD_FLIGHT_SEQUENCE, "ORIGIN", drop.descentTime )
+        float height = launchPose.position.z - impactPose.position.z
+        if ( height < 1000.0 || drop.descentTime <= 0.7 )
+            throw "Troop pod flight does not have usable vertical travel."
+
+        vector start = origin + <0, 0, height>
+        TraceResults corridor = TraceHull( start, origin, IMC_POD_FLIGHT_MINS, IMC_POD_FLIGHT_MAXS, [ drop.body ], TRACE_MASK_NPCSOLID, TRACE_COLLISION_GROUP_NONE )
+        if ( corridor.startSolid || corridor.fraction < 1.0 )
+        {
+            printt( "Fireteam pod vertical descent blocked", corridor.endPos, "trace fraction", corridor.fraction, "start solid", corridor.startSolid )
+            throw "Authored drop height has no clear vertical corridor here."
+        }
+        drop.body.SetOrigin( start )
+        drop.body.Anim_PlayOnly( IMC_POD_CLOSED_POSE )
+        drop.body.Anim_SetPlaybackRate( 0.0 )
+        drop.body.SetCycle( 0.0 )
+        drop.body.EnableRenderAlways()
+
+        drop.descentMover = CreateScriptMover( start, drop.angles )
+        drop.body.SetParent( drop.descentMover )
+
+        int hatch = drop.body.LookupAttachment( "HATCH" )
+        drop.door = IMCFireteamPod_CreateProp( IMC_POD_DOOR, drop.body.GetAttachmentOrigin( hatch ), drop.body.GetAttachmentAngles( hatch ) )
+        drop.door.SetParent( drop.body, "HATCH", false )
+        drop.door.EnableRenderAlways()
+        thread IMCFireteamPod_Run( drop, team, count )
+    }
+    catch ( e )
+    {
+        IMCFireteamPod_DestroyProps( drop )
+        drop.body = null
+        printt( "Fireteam pod setup failed", e )
+    }
+    return drop
+}
+
+bool function IMCFireteamPod_CheckGround( vector origin )
+{
+    array<vector> offsets = [ <0, 0, 0>, <-65, -65, 0>, <65, -65, 0>, <-65, 65, 0>, <65, 65, 0> ]
+    foreach ( vector offset in offsets )
+    {
+        vector foot = origin + offset
+        TraceResults ground = TraceLine( foot + <0, 0, 16>, foot - <0, 0, 16>, [], TRACE_MASK_NPCWORLDSTATIC, TRACE_COLLISION_GROUP_NONE )
+        if ( ground.startSolid || ground.fraction >= 1.0 || ground.surfaceNormal.z < 0.95 || Distance( ground.endPos, foot ) > 8.0 )
+            return false
+    }
+    return true
+}
+
+void function IMCFireteamPod_Run( IMCFireteamPodDeployment drop, int team, int count )
+{
+    drop.body.EndSignal( "OnDestroy" )
+    OnThreadEnd(
+        function () : ( drop )
+        {
+            if ( drop.released )
+            {
+                if ( IsValid( drop.body ) )
+                    drop.body.Destroy()
+            }
+            else
+                IMCFireteamPod_DestroyProps( drop )
+
+            if ( !drop.released )
+            {
+                foreach ( entity soldier in drop.soldiers )
+                {
+                    if ( IsValid( soldier ) )
+                        soldier.Destroy()
+                }
+            }
+        }
+    )
+
+    drop.trail = StartParticleEffectOnEntityWithPos_ReturnEntity( drop.body, GetParticleSystemIndex( $"droppod_trail" ), FX_PATTACH_ABSORIGIN_FOLLOW, -1, <0, 0, 152>, <0, 0, 0> )
+    EmitSoundOnEntity( drop.body, "spectre_drop_pod" )
+    drop.descentMover.NonPhysicsMoveTo( drop.landing, drop.descentTime, 0.7, 0.0 )
+    wait drop.descentTime
+    WaitFrame()
+
+    int anchor = drop.body.LookupAttachment( "ORIGIN" )
+    vector settled = drop.body.GetAttachmentOrigin( anchor )
+    if ( Distance( drop.descentMover.GetOrigin(), drop.landing ) > 4.0 || Distance( settled, drop.landing ) > 80.0 )
+    {
+        printt( "Fireteam pod did not settle at the landing. Hatch remains closed.", settled, drop.landing )
+        return
+    }
+    drop.body.ClearParent()
+    drop.descentMover.Destroy()
+    IMCFireteamPod_Impact( drop )
+    wait IMC_POD_IMPACT_TO_HATCH_DELAY
+    thread IMCFireteamPod_OpenHatch( drop )
+    if ( count > 0 )
+        wait IMC_POD_EXIT_FIRST_DELAY
+
+    array<string> seats = [ "a", "b", "c", "d" ]
+    string squad = MakeSquadName( team, UniqueString( "imc_fireteam_pod" ) )
+    // The stock fireteam exit clips are a coordinated set with distinct seat tracks.
+    for ( int i = 0; i < count; i++ )
+        thread IMCFireteamPod_ExitGrunt( drop, team, seats[i], squad )
+
+    float deadline = Time() + IMC_POD_EXIT_TIMEOUT
+    while ( drop.exitsFinished < count && Time() < deadline )
+        WaitFrame()
+    if ( drop.exitsFinished < count )
+    {
+        printt( "Fireteam pod exit timed out", drop.exitsFinished, "of", count )
+        return
+    }
+
+    drop.body.Solid()
+    drop.released = true
+    wait 20.0
+}
+
+void function IMCFireteamPod_Impact( IMCFireteamPodDeployment drop )
+{
+    if ( drop.impacted )
+        return
+    drop.impacted = true
+    if ( IsValid( drop.trail ) )
+        drop.trail.Destroy()
+    PlayImpactFXTable( drop.landing, drop.body, HOTDROP_IMPACT_FX_TABLE )
+    EmitSoundAtPosition( TEAM_UNASSIGNED, drop.landing, "Survival_LootPod_Impact" )
+    CreateAirShake( drop.landing, 12, 150, 1.25, IMC_POD_IMPACT_SHAKE_RADIUS )
+}
+
+void function IMCFireteamPod_OpenHatch( IMCFireteamPodDeployment drop )
+{
+    drop.body.EndSignal( "OnDestroy" )
+    drop.door.EndSignal( "OnDestroy" )
+    OnThreadEnd(
+        function() : ( drop )
+        {
+            if ( IsValid( drop.doorMover ) )
+                drop.doorMover.Destroy()
+            if ( IsValid( drop.body ) )
+                drop.body.DisableRenderAlways()
+        }
+    )
+    vector start = drop.door.GetOrigin()
+    vector angles = drop.door.GetAngles()
+    vector offset = start - drop.body.GetOrigin()
+    vector outward = <offset.x, offset.y, 0>
+    if ( Length( outward ) > 1.0 )
+        outward = Normalize( outward )
+    else
+        outward = AnglesToForward( <0, angles.y, 0> )
+
+    // The closed HATCH attachment can sit slightly below the floor.
+    vector sweepStart = <start.x, start.y, max( start.z, drop.landing.z + 24.0 )>
+    vector landingProbe = sweepStart + outward * IMC_POD_HATCH_TRAVEL + <0, 0, IMC_POD_HATCH_ARC_HEIGHT>
+    TraceResults floor = TraceLine( landingProbe, landingProbe - <0, 0, 512>, [ drop.body, drop.door ], TRACE_MASK_NPCWORLDSTATIC, TRACE_COLLISION_GROUP_NONE )
+    vector restOffset = <0, 0, IMC_POD_HATCH_REST_HEIGHT>
+    vector rest = landingProbe
+    bool hasFloor = !floor.startSolid && floor.fraction < 1.0
+    if ( hasFloor )
+        rest = floor.endPos + restOffset
+    else
+        printt( "Fireteam pod hatch debris could not find a floor", landingProbe )
+
+    drop.door.ClearParent()
+    drop.door.SetOrigin( start )
+    drop.door.SetAngles( angles )
+    drop.doorMover = CreateScriptMover( start, angles )
+    drop.door.SetParent( drop.doorMover )
+
+    drop.body.Anim_PlayOnly( IMC_POD_OPEN_POSE )
+    drop.body.Anim_SetPlaybackRate( 0.0 )
+    drop.body.SetCycle( 0.0 )
+    EmitSoundOnEntity( drop.door, IMC_POD_HATCH_EJECT_SOUND )
+
+    bool reachedFloor = IMCFireteamPod_MoveHatchArc( drop, sweepStart, rest, IMC_POD_HATCH_ARC_HEIGHT, IMC_POD_HATCH_SPIN, IMC_POD_HATCH_FLIGHT_TIME ) && hasFloor
+    if ( reachedFloor )
+    {
+        EmitSoundOnEntity( drop.door, IMC_POD_HATCH_IMPACT_SOUND )
+        thread IMCFireteamPod_DissolveHatch( drop.door )
+        vector bounceStart = drop.doorMover.GetOrigin()
+        vector bounceProbe = bounceStart + outward * IMC_POD_HATCH_BOUNCE_DISTANCE
+        TraceResults bounceFloor = TraceLine( bounceProbe + <0, 0, 24>, bounceProbe - <0, 0, 48>, [ drop.body, drop.door ], TRACE_MASK_NPCWORLDSTATIC, TRACE_COLLISION_GROUP_NONE )
+        if ( !bounceFloor.startSolid && bounceFloor.fraction < 1.0 && bounceFloor.surfaceNormal.z >= 0.65 &&
+             fabs( bounceFloor.endPos.z - floor.endPos.z ) <= IMC_POD_HATCH_BOUNCE_HEIGHT )
+        {
+            vector bounceEnd = bounceFloor.endPos + restOffset
+            bool landedBounce = IMCFireteamPod_MoveHatchArc( drop, bounceStart, bounceEnd, IMC_POD_HATCH_BOUNCE_HEIGHT, IMC_POD_HATCH_BOUNCE_SPIN, IMC_POD_HATCH_BOUNCE_TIME )
+            if ( landedBounce )
+                EmitSoundOnEntity( drop.door, IMC_POD_HATCH_SETTLE_SOUND )
+        }
+    }
+    vector debrisOrigin = drop.door.GetOrigin()
+    vector debrisAngles = drop.door.GetAngles()
+    drop.door.ClearParent()
+    drop.door.SetOrigin( debrisOrigin )
+    drop.door.SetAngles( debrisAngles )
+    drop.door.DisableRenderAlways()
+    if ( !reachedFloor )
+        thread IMCFireteamPod_DissolveHatch( drop.door )
+}
+
+bool function IMCFireteamPod_MoveHatchArc( IMCFireteamPodDeployment drop, vector sweepStart, vector rest, float arcHeight, vector spin, float duration )
+{
+    vector start = drop.doorMover.GetOrigin()
+    vector angles = drop.doorMover.GetAngles()
+    float startTime = Time()
+    while ( true )
+    {
+        float elapsed = Time() - startTime
+        float horizon = max( IMC_POD_HATCH_UPDATE_INTERVAL, min( IMC_POD_HATCH_LOOKAHEAD, duration - elapsed ) )
+        float fraction = min( 1.0, ( elapsed + horizon ) / duration )
+        float lift = 4.0 * arcHeight * fraction * ( 1.0 - fraction )
+        vector point = start + ( rest - start ) * fraction + <0, 0, lift>
+        vector current = drop.doorMover.GetOrigin()
+        if ( elapsed == 0.0 )
+            current = sweepStart
+        TraceResults path = TraceLine( current, point, [ drop.body, drop.door ], TRACE_MASK_NPCWORLDSTATIC, TRACE_COLLISION_GROUP_NONE )
+        vector next = path.startSolid ? drop.doorMover.GetOrigin() : path.endPos
+        drop.doorMover.NonPhysicsMoveTo( next, horizon, 0.0, 0.0 )
+        drop.doorMover.NonPhysicsRotateTo( angles + spin * fraction, horizon, 0.0, 0.0 )
+        if ( path.startSolid || path.fraction < 1.0 || fraction >= 1.0 )
+        {
+            wait horizon
+            WaitFrame()
+            return !path.startSolid && path.fraction >= 1.0
+        }
+        // Retarget before the current move finishes so the door keeps tumbling.
+        wait IMC_POD_HATCH_UPDATE_INTERVAL
+    }
+    unreachable
+}
+
+void function IMCFireteamPod_DissolveHatch( entity door )
+{
+    door.EndSignal( "OnDestroy" )
+    door.Dissolve( ENTITY_DISSOLVE_NORMAL, <0, 0, 0>, 100 )
+    wait IMC_POD_HATCH_DISSOLVE_TIME
+    if ( IsValid( door ) )
+        door.Destroy()
+}
+
+void function IMCFireteamPod_ExitGrunt( IMCFireteamPodDeployment drop, int team, string seat, string squad )
+{
+    drop.body.EndSignal( "OnDestroy" )
+    OnThreadEnd(
+        function() : ( drop )
+        {
+            drop.exitsFinished++
+        }
+    )
+
+    int attach = drop.body.LookupAttachment( "ATTACH" )
+    entity soldier = CreateSoldier( team, drop.body.GetAttachmentOrigin( attach ), drop.body.GetAttachmentAngles( attach ) )
+    drop.soldiers.append( soldier )
+    SetSpawnOption_SquadName( soldier, squad )
+    SetSpawnOption_Weapon( soldier, IMC_POD_RIFLE )
+    soldier.SetValueForKey( "start_alert", "0" )
+    soldier.SetValueForKey( "alwaysalert", "0" )
+    DispatchSpawn( soldier )
+    if ( !IsAlive( soldier ) )
+    {
+        printt( "Fireteam pod Soldier failed to spawn at seat", seat )
+        if ( IsValid( soldier ) )
+            soldier.Destroy()
+        return
+    }
+    soldier.SetValueForKey( "alwaysalert", "0" )
+    soldier.SetDefaultSchedule( "" )
+
+    soldier.EndSignal( "OnDeath" )
+    soldier.EndSignal( "OnDestroy" )
+    if ( soldier.GetMainWeapons().len() == 0 )
+        soldier.GiveWeapon( IMC_POD_RIFLE, WEAPON_INVENTORY_SLOT_PRIMARY_0, [] )
+    soldier.SetActiveWeaponByName( eActiveInventorySlot.mainHand, IMC_POD_RIFLE )
+    entity rifle = soldier.GetActiveWeapon( eActiveInventorySlot.mainHand )
+    if ( IsValid( rifle ) && rifle.GetWeaponPrimaryClipCount() == 0 )
+        rifle.SetWeaponPrimaryClipCount( rifle.GetWeaponPrimaryClipCountMax() )
+
+    // The stock clip first, then the one the ported Grunt brings.
+    string exitAnim = "pt_dp_exit_" + seat
+    if ( soldier.LookupSequence( IMC_POD_STOCK_CREW_BANK + exitAnim + ".rseq" ) >= 0 )
+        exitAnim = IMC_POD_STOCK_CREW_BANK + exitAnim + ".rseq"
+    if ( soldier.LookupSequence( exitAnim ) < 0 )
+    {
+        printt( "Fireteam pod Soldier has no exit animation", exitAnim )
+        soldier.Destroy()
+        return
+    }
+
+    soldier.MakeVisible()
+    if ( IsValid( rifle ) )
+        rifle.MakeVisible()
+    // The scripted exit owns movement while native sensing continues.
+    soldier.NotSolid()
+    soldier.SetParent( drop.body, "ATTACH", false )
+    // Start in the pod attachment frame, then let the authored motion carry the NPC out.
+    soldier.Anim_ScriptedPlay( exitAnim )
+    soldier.ClearParent()
+    soldier.Anim_EnablePlanting()
+    table completion = WaitSignal( soldier, "OnAnimationDone", "OnAnimationInterrupted" )
+    if ( completion.signal != "OnAnimationDone" )
+    {
+        printt( "Fireteam pod Soldier exit interrupted", soldier, seat, completion.signal )
+        soldier.Destroy()
+        return
+    }
+
+    // Restore collision only after the terminal root-motion and IK frames.
+    while ( soldier.GetCurrentSequenceName() == exitAnim && soldier.GetCycle() < 0.999 )
+        WaitFrame()
+
+    vector exitEnd = soldier.GetOrigin()
+    vector hullCheck = exitEnd + <0, 0, 2>
+    TraceResults clearance = TraceHull( hullCheck, hullCheck, soldier.GetBoundingMins(), soldier.GetBoundingMaxs(), [ soldier ], TRACE_MASK_NPCSOLID, TRACE_COLLISION_GROUP_NONE )
+    if ( clearance.startSolid || clearance.allSolid )
+    {
+        printt( "Fireteam pod Soldier exit was obstructed", seat, exitEnd, clearance.hitEnt )
+        soldier.Destroy()
+        return
+    }
+
+    soldier.SetVelocity( <0, 0, 0> )
+    soldier.Solid()
+    // Match the stock dropship handoff by sharing threats that teammates already know.
+    UpdateEnemyMemoryFromTeammates( soldier )
+    soldier.Signal( "npc_deployed" )
+    drop.exitsSucceeded++
+}
+
+entity function IMCFireteamPod_CreateProp( asset model, vector origin, vector angles, int solid = 0 )
+{
+    entity prop = CreateEntity( "prop_dynamic" )
+    prop.SetValueForModelKey( model )
+    prop.kv.solid = solid
+    prop.kv.fadedist = -1
+    prop.SetOrigin( origin )
+    prop.SetAngles( angles )
+    DispatchSpawn( prop )
+    return prop
+}
+
+void function IMCFireteamPod_DestroyProps( IMCFireteamPodDeployment drop )
+{
+    array<entity> props = [ drop.trail, drop.door, drop.doorMover, drop.body, drop.descentMover ]
+    foreach ( entity prop in props )
+    {
+        if ( IsValid( prop ) )
+            prop.Destroy()
+    }
+}

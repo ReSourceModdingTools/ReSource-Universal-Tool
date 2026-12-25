@@ -12,6 +12,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[5] / 'foundation/scripts
 import rut_paths  # noqa: E402  (finds every scripts folder and the workspace)
 
 
+from collections import OrderedDict
 from contextlib import contextmanager
 from contextvars import ContextVar
 import dds_header
@@ -105,15 +106,13 @@ def _sha(path):
         return hashlib.file_digest(stream, 'sha256').hexdigest()
 
 
-def _atomic(path, data, *, readonly=False, durable=True):
+def _atomic(path, data, *, readonly=False):
     path.parent.mkdir(parents=True, exist_ok=True)
     temporary = path.with_name(path.name + '.' + uuid.uuid4().hex + '.tmp')
     try:
         with temporary.open('xb') as stream:
+            # No flush to the disk itself: every reader checks the receipt's hash, so a torn file is made again.
             stream.write(data)
-            if durable:
-                stream.flush()
-                os.fsync(stream.fileno())
         if path.exists():
             path.chmod(stat.S_IREAD | stat.S_IWRITE)
         os.replace(temporary, path)
@@ -191,11 +190,12 @@ def _identity(namespace, inputs):
     return identity, key
 
 
-def cached_bytes(namespace, key_material, producer, *, validator=None):
+def cached_bytes(namespace, key_material, producer, *, validator=None, remember=False):
     """Return verified output, invoking producer once per complete scoped key.
 
     validator checks content on hits as well as misses. A malformed/corrupt entry
     is rebuilt under the same key lock. Standalone/off calls always produce.
+    remember keeps the output in this process, for small entries that are asked for often.
     """
     root = cache_dir()
     if root is None:
@@ -206,69 +206,120 @@ def cached_bytes(namespace, key_material, producer, *, validator=None):
     if not re.fullmatch(r'[a-z][a-z0-9_-]{0,31}', namespace):
         raise ValueError('Unsafe work-cache namespace.')
     identity, key = _identity(namespace, key_material)
-    return _cached_payload(root, identity, key, producer, validator)
+    return _cached_payload(root, identity, key, producer, validator, remember=remember)
 
 
-def _cached_payload(root, identity, key, producer, validator=None, *, verified=None):
+# What this process already read or made and checked. The caller's lease keeps the files in place.
+_PAYLOADS = OrderedDict()
+_VERIFIED = {}
+_MEMORY_LOCK = threading.Lock()
+
+
+def _remember(blob, output):
+    from shader_abi import _fits_in_memory, _workers
+
+    with _MEMORY_LOCK:
+        _PAYLOADS[blob] = output
+        # Every worker process can hold the same payloads, so ask whether all of them fit.
+        while len(_PAYLOADS) > 1 and not _fits_in_memory(sum(map(len, _PAYLOADS.values())) * _workers()):
+            _PAYLOADS.popitem(last=False)
+
+
+def _file_identity(path):
+    info = os.stat(path)
+    return info.st_ino, info.st_dev, info.st_size, info.st_mtime_ns
+
+
+def _verified_sha(path):
+    """The SHA-256 of a cache file. An unchanged file is read once per process."""
+    identity = _file_identity(path)
+    if (known := _VERIFIED.get(path)) and known[0] == identity:
+        return known[1]
+    digest = _sha(path)
+    _VERIFIED[path] = identity, digest
+    return digest
+
+
+def _read_payload(blob, receipt, identity, validator, verified):
+    """The finished entry, or None. A producer publishes the receipt last, so reading needs no lock."""
+    record = _receipt(receipt)
+    if record.get('identity') != identity:
+        return None
+    try:
+        if verified is not None:
+            output, digest = verified
+            if _verified_sha(blob) != digest:
+                return None
+        else:
+            output = blob.read_bytes()
+            digest = hashlib.sha256(output).hexdigest()
+        if len(output) != record.get('bytes') or digest != record.get('sha256'):
+            return None
+        if validator:
+            validator(output)
+        # Cleanup removes the entries first that went unused the longest.
+        os.utime(receipt)
+    except (OSError, ValueError, RuntimeError, struct.error):
+        return None
+    return output
+
+
+def _cached_payload(root, identity, key, producer, validator=None, *, verified=None, remember=False):
     """verified is a private (immutable source bytes, SHA-256) pair for DDS."""
     folder = root / identity['namespace']
-    folder.mkdir(parents=True, exist_ok=True)
     blob = folder / (key + '.bin')
     receipt = folder / (key + '.json')
-    with _lock(folder / (key + '.lock')):
-        previous = _receipt(receipt)
-        output = None
-        output_sha = None
-        if previous.get('identity') == identity:
-            try:
-                info = blob.stat()
-                if not stat.S_ISREG(info.st_mode) or info.st_size != previous.get('bytes'):
-                    raise ValueError('Cache size mismatch.')
-                if verified is not None:
-                    output, output_sha = verified
-                    if info.st_size != len(output) or _sha(blob) != output_sha:
-                        raise ValueError('Cache does not match source bytes.')
-                else:
-                    output = blob.read_bytes()
-                    output_sha = hashlib.sha256(output).hexdigest()
-                if output_sha != previous.get('sha256'):
-                    raise ValueError('Cache hash mismatch.')
-                if validator:
-                    validator(output)
-            except (OSError, ValueError, RuntimeError, struct.error):
-                output = None
-                output_sha = None
-
-        def counter(name):
-            value = previous.get(name, 0)
-            return value if type(value) is int and 0 <= value < 2**63 else 0
-
-        hit = output is not None
-        if not hit:
-            if verified is not None:
-                output, output_sha = verified
-            else:
-                output = producer()
-                if type(output) is not bytes:
-                    raise ValueError('Work-cache producer must return bytes.')
-                if validator:
-                    validator(output)
-                output_sha = hashlib.sha256(output).hexdigest()
-            _atomic(blob, output, readonly=True)
-        record = {
-            'identity': identity,
-            'key': key,
-            'bytes': len(output),
-            'sha256': output_sha,
-            'hits': counter('hits') + int(hit),
-            'misses': counter('misses') + int(not hit),
-            'invalidations': counter('invalidations') + int(bool(previous) and not hit),
-            'last_access_utc_seconds': time.time(),
-        }
-        # Receipts only carry counters; a lost or torn receipt reads as a miss and is rebuilt,
-        # so skip the per-hit fsync (the payload blob stays durable).
-        _atomic(receipt, (json.dumps(record, indent=2) + '\n').encode(), durable=False)
+    if (output := _PAYLOADS.get(blob)) is not None:
         return output
+    output = _read_payload(blob, receipt, identity, validator, verified)
+    if output is None:
+        folder.mkdir(parents=True, exist_ok=True)
+        with _lock(folder / (key + '.lock')):
+            # Another worker may have made it while this one waited.
+            output = _read_payload(blob, receipt, identity, validator, verified)
+            if output is None:
+                output = _produce(blob, receipt, identity, key, producer, validator, verified)
+    if remember:
+        _remember(blob, output)
+    return output
+
+
+def _produce(blob, receipt, identity, key, producer, validator, verified):
+    previous = _receipt(receipt)
+
+    def counter(name):
+        value = previous.get(name, 0)
+        return value if type(value) is int and 0 <= value < 2**63 else 0
+
+    if verified is not None:
+        output, digest = verified
+    else:
+        output = producer()
+        if type(output) is not bytes:
+            raise ValueError('Work-cache producer must return bytes.')
+        if validator:
+            validator(output)
+        digest = hashlib.sha256(output).hexdigest()
+    # Straight to its place: only this producer holds the key, and a reader compares the bytes with the receipt.
+    if os.path.exists(blob):
+        # Projects may link the old file, so it is replaced and never written over.
+        blob.chmod(stat.S_IREAD | stat.S_IWRITE)
+        blob.unlink()
+    with open(blob, 'xb') as stream:
+        stream.write(output)
+    blob.chmod(stat.S_IREAD)
+    _VERIFIED[blob] = _file_identity(blob), digest
+    record = {
+        'identity': identity,
+        'key': key,
+        'bytes': len(output),
+        'sha256': digest,
+        'misses': counter('misses') + 1,
+        'invalidations': counter('invalidations') + int(bool(previous)),
+        'last_access_utc_seconds': time.time(),
+    }
+    _atomic(receipt, (json.dumps(record, indent=2) + '\n').encode())
+    return output
 
 
 def validate_dxbc(data):
@@ -321,15 +372,16 @@ def shared_dds(source):
 def stage_shared_dds(planned, target):
     target = Path(target)
     owned = Path(planned['owned'])
-    if _sha(owned) != planned['sha256']:
+    if _verified_sha(owned) != planned['sha256']:
         raise ValueError('Owned DDS cache changed before staging.')
-    target.parent.mkdir(parents=True, exist_ok=True)
     if target.exists():
         if _sha(target) != planned['sha256']:
             raise ValueError('Conflicting planned DDS target.')
         return
     try:
+        # A link is the checked file itself.
         os.link(owned, target)
+        return
     except OSError:
         # Copy from the owned immutable cache, never hardlink the input.
         with owned.open('rb') as src, target.open('xb') as dst:
@@ -356,7 +408,6 @@ def cache_summary(path=None):
         'schema': 'resource-work-cache-summary-v1',
         'cache': str(root) if root else None,
         'entries': 0,
-        'hits': 0,
         'misses': 0,
         'invalidations': 0,
         'namespaces': {},
@@ -367,27 +418,21 @@ def cache_summary(path=None):
         p.name for p in root.iterdir() if p.is_dir() and re.fullmatch(r'[a-z][a-z0-9_-]{0,31}', p.name)
     }
     for namespace in sorted(namespaces):
-        total = {'entries': 0, 'hits': 0, 'misses': 0, 'invalidations': 0, 'logical_bytes_reused': 0}
+        total = {'entries': 0, 'misses': 0, 'invalidations': 0}
         for record in _summary_records(root / namespace):
             identity = record.get('identity', {})
             if not isinstance(identity, dict) or identity.get('namespace') != namespace:
                 continue
             total['entries'] += 1
-            for field in ('hits', 'misses', 'invalidations'):
+            for field in ('misses', 'invalidations'):
                 value = record.get(field, 0)
                 if type(value) is int and value >= 0:
                     total[field] += value
-            size, hits = record.get('bytes', 0), record.get('hits', 0)
-            if type(size) is int and type(hits) is int and 0 <= size < 2**63 and 0 <= hits < 2**63:
-                total['logical_bytes_reused'] += size * hits
         result['namespaces'][namespace] = total
-        for field in ('entries', 'hits', 'misses', 'invalidations'):
+        for field in ('entries', 'misses', 'invalidations'):
             result[field] += total[field]
     result.update(
-        shader_cache_hits=result['namespaces']['shader']['hits'],
         shader_compile_misses=result['namespaces']['shader']['misses'],
-        dds_cache_hits=result['namespaces']['dds']['hits'],
         dds_cache_misses=result['namespaces']['dds']['misses'],
-        dds_logical_bytes_reused=result['namespaces']['dds']['logical_bytes_reused'],
     )
     return result

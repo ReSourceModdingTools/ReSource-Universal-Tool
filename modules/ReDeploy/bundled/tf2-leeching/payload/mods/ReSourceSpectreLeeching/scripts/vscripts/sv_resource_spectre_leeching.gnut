@@ -1,0 +1,25 @@
+#if SERVER
+global function CodeCallback_ReSourceSpectreLeeching_ModInit
+
+void function CodeCallback_ReSourceSpectreLeeching_ModInit()
+{
+	if ( IsLobby() || !IsMultiplayer() )
+		return
+
+	AddSpawnCallback( "npc_spectre", ResourceSpectreLeeching_OnSpawn )
+	foreach ( entity spectre in GetNPCArrayByClass( "npc_spectre" ) )
+		ResourceSpectreLeeching_OnSpawn( spectre )
+}
+
+void function ResourceSpectreLeeching_OnSpawn( entity spectre )
+{
+	if ( !IsAlive( spectre ) || !IsSpectre( spectre ) || spectre.AISetting_LeechAnimSet() != "spectre" )
+		return
+
+	if ( !Leech_IsLeechable( spectre ) )
+		EnableLeeching( spectre )
+
+	spectre.SetUsePrompts( "#RESOURCE_SPECTRE_HACK_PROMPT", "#RESOURCE_SPECTRE_HACK_PROMPT" )
+	spectre.SetUsableByGroup( "enemies pilot" )
+}
+#endif

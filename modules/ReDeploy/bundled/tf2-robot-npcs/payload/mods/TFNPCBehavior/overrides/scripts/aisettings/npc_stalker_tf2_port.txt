@@ -1,0 +1,17 @@
+#base "npc_stalker.txt"
+
+npc_stalker_tf2_port
+{
+    DefaultModelName "@models/robots/stalker/robot_stalker.mdl@"
+    DefaultModelName_IMC "@models/robots/stalker/robot_stalker.mdl@"
+    DefaultModelName_MIL "@models/robots/stalker/robot_stalker.mdl@"
+    GibModel0 "@models/robots/stalker/robot_stalker_l_leg_gib.mdl@"
+    GibModel1 "@models/robots/stalker/robot_stalker_r_leg_gib.mdl@"
+    GibModel2 "@models/robots/stalker/robot_stalker_l_arm_gib.mdl@"
+    GibModel3 "@models/robots/stalker/robot_stalker_r_arm_gib.mdl@"
+    GibModelSoftened0 "@models/robots/stalker/robot_stalker_l_leg_gib.mdl@"
+    GibModelSoftened1 "@models/robots/stalker/robot_stalker_r_leg_gib.mdl@"
+    GibModelSoftened2 "@models/robots/stalker/robot_stalker_l_arm_gib.mdl@"
+    GibModelSoftened3 "@models/robots/stalker/robot_stalker_r_arm_gib.mdl@"
+    crawlingSettingsWrapper "npc_stalker_crawling"
+}

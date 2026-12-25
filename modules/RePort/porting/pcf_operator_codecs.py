@@ -48,6 +48,8 @@ RENDER_COMMON = {
 
 RENDER_PREFIX = COMMON | RENDER_COMMON
 ALIASES = {'operator time strength random scale max': 'operator strength random scale max'}
+# Graph operators: DMX array kind (its item kind is 14 lower) and floats in a point.
+GRAPHS = {'graph scalar': (23, 2), 'graph vector': (25, 4)}
 LIFETIME = (('lifetime_min', 0.0), ('lifetime_max', 0.0), ('lifetime_random_exponent', 1.0))
 
 # Native R2 field registrations (schema batch) and S3 copier/corpus contracts.
@@ -1421,7 +1423,12 @@ def _load_s3_profile():
                 (k, kind, fmt, off, tuple(d) if isinstance(d, list) else d)
                 for k, kind, fmt, off, d in variant['fields']
             ]
-            S3_VARIANTS[(key, group)] = (bytes.fromhex(variant['defaultHex']), fields)
+            default = bytes.fromhex(variant['defaultHex'])
+            if prior and group == first and len(prior[2]) == len(default):
+                # The profile has 0 at bytes no field names. Season 3's own effects hold the built-in values there.
+                named = {at for _, _, fmt, off, _ in fields for at in range(off, off + struct.calcsize('<' + fmt))}
+                default = bytes(new if at in named else new or old for at, (new, old) in enumerate(zip(default, prior[2])))
+            S3_VARIANTS[(key, group)] = (default, fields)
             if 'relocatedStrings' in variant:
                 RELOCATED_STRINGS[(key, group)] = variant['relocatedStrings']
         primary = S3_VARIANTS.get((key, first)) or next(S3_VARIANTS[(key, g)] for g in entry['variants'])
@@ -1507,13 +1514,19 @@ def compile_operator(element, group):
             ('emitter lifetime end time (seconds)', 3, 'f', 32, -1.0),
             ('output is scalar of initial random range', 4, 'B', 36, False),
         ]
+    # Source games differ in the letter case of the same field; the engine compares without it.
+    spelled = {k.casefold(): k for k, *_ in fields}
+    for key in [k for k in attributes if k not in spelled.values()]:
+        known = spelled.get(key.casefold())
+        if known and known not in attributes:
+            attributes[known] = attributes.pop(key)
     allowed = {'functionName', 'mute', *(k for k, t, f, o, v in fields), *COMMON, *ALIASES}
     relocated = RELOCATED_STRINGS.get((lname, group))
     if relocated:
         allowed.update(f"{relocated['name']} {i}" for i in range(relocated['count']))
     if lname == 'render models':
         allowed.add('activity override')
-    if lname == 'graph scalar':
+    if lname in GRAPHS:
         allowed.add('graph')
     if group == 'initializers':
         allowed.add('run for killed parent particles')
@@ -1553,21 +1566,22 @@ def compile_operator(element, group):
     size = 112 if group == 'initializers' else 160 if group == 'renderers' else 96
     prefix = bytearray(size)
     payload = bytearray(base)
-    if lname == 'graph scalar':
+    if lname in GRAPHS and ('graph' in attributes or lname == 'graph scalar'):
+        kind, width = GRAPHS[lname]
         try:
             graph = attributes.get('graph', {'type': 23, 'value': [[0.0, 0.0], [0.5, 1.0], [1.0, 0.0]]})
-            if graph.get('type') != 23:
-                raise ValueError('Graph Scalar: vector2 graph required')
+            if graph.get('type') != kind:
+                raise ValueError(f'{name}: vector{width} graph required')
             points = graph['value']
             if not isinstance(points, list) or not 2 <= len(points) <= 16:
-                raise ValueError('Graph Scalar: native graph requires 2..16 points')
+                raise ValueError(f'{name}: native graph requires 2..16 points')
             previous = -math.inf
             for i, point in enumerate(points):
-                x, y = value({'type': 9, 'value': point}, 9, 'graph point')
-                if x < previous:
-                    raise ValueError('Graph Scalar: graph coordinates must be ordered')
-                struct.pack_into('<2f', payload, i * 8, x, y)
-                previous = x
+                row = value({'type': kind - 14, 'value': point}, kind - 14, 'graph point')
+                if row[0] < previous:
+                    raise ValueError(f'{name}: graph coordinates must be ordered')
+                struct.pack_into(f'<{width}f', payload, i * 4 * width, *row)
+                previous = row[0]
         except (ValueError, TypeError, OverflowError, struct.error) as error:
             features.append(str(error))
     struct.pack_into(

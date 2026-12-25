@@ -53,8 +53,15 @@ float4 entityModulation=instanceModels[input.instanceID].modulation;
     float4 first = baseTexture.Sample(materialSampler, baseUV);
     float4 second = secondaryTexture.Sample(materialSampler, warped);
     float4 modulation = input.modulation*entityModulation;
-    float alpha = saturate(first.a*second.a*modulation.a);
-    float3 rgb = first.rgb*second.rgb*modulation.rgb*float3(SECONDARY_TINT_R, SECONDARY_TINT_G, SECONDARY_TINT_B);
+    float alpha = saturate(first.a*second.a*modulation.a*SECONDARY_ALPHA);
+#ifdef ALPHA_EROSION
+    // The texture dissolves along its own alpha while the impact fades.
+    float coverage = first.a*second.a*SECONDARY_ALPHA;
+    float width = clamp(1-ALPHA_EROSION, 1e-5, 1);
+    float eroded = saturate((1-modulation.a-(coverage-width))/(2*width));
+    alpha = min(coverage*10, 1)*(1-eroded*eroded*(3-2*eroded));
+#endif
+    float3 rgb = min(first.rgb*second.rgb*modulation.rgb*float3(SECONDARY_TINT_R, SECONDARY_TINT_G, SECONDARY_TINT_B), COLOR_LIMIT);
     Output output;
     output.color = float4(rgb*alpha, alpha);
     output.motion = 0;

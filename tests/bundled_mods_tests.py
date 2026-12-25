@@ -1,0 +1,265 @@
+"""Mods that come with RUT: valid manifests, order of installs, and install and removal. Usage: python tests/bundled_mods_tests.py"""
+
+from pathlib import Path
+import io
+import json
+import sys
+import tempfile
+import unittest
+from unittest import mock
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / 'modules/ReDeploy/scripts'))
+import universal_bundled_mods as bundled  # noqa: E402
+import universal_redeploy as redeploy  # noqa: E402
+import universal_replug as replug  # noqa: E402
+
+RECIPE = '''
+def build(job):
+    text = (job.sources["other"] / "a.txt").read_text()
+    path = job.output / "mods/TopMod/scripts/a.txt"
+    path.parent.mkdir(parents=True)
+    path.write_text(text + job.game.name)
+'''
+
+
+class Shipped(unittest.TestCase):
+    def test_every_manifest_is_valid(self):
+        mods, _ = bundled.catalog()
+        plugins = {p['id'] for p in replug.bundled_plugins()[0]}
+        for mod in mods.values():
+            with self.subTest(mod=mod['id']):
+                self.assertNotRegex((mod['label'] + mod['about']).replace('TF|2', ''), r'[\u00b7\u2022\u2014|]|TF2')
+                self.assertLessEqual(set(mod['plugins']), plugins)
+                self.assertLessEqual(set(mod['sources']), set(bundled.tf2port.load_profile()['sources']))
+
+
+class Catalog(unittest.TestCase):
+    def setUp(self):
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.top = Path(folder.name).resolve()
+        self.game, self.source, self.mods = self.top / 'game', self.top / 'other', self.top / 'bundled'
+        self.write(self.mods / 'categories.json', '[{"id": "one", "label": "One"}]')
+        self.write(self.game / 'mods/mods.vdf', '"ModList"\n{\n}\n')
+        self.write(self.source / 'a.txt', 'made from ')
+        find = lambda names, chosen=None: {n: self.source if self.source.is_dir() else None for n in names}  # noqa: E731
+        for owner, name, value in (
+            (bundled, 'FOLDER', self.mods), (bundled, '_sources', find),
+            (bundled.tf2port, 'load_profile', lambda: {'sources': {'other': {'label': 'Other game'}}}),
+            (bundled.rut_paths, 'WORKSPACE', self.top), (redeploy, '_game_closed', lambda game: None),
+            (replug, 'listing', lambda game: {'bundled': [], 'plugins': []}),
+        ):
+            patch = mock.patch.object(owner, name, value)
+            patch.start()
+            self.addCleanup(patch.stop)
+
+    def write(self, path, text):
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(text.encode())
+
+    def add(self, name, **extra):
+        ident = name.lower()
+        value = {'format': bundled.FORMAT, 'label': name, 'about': 't', 'category': 'one', 'mods': [name], 'payload': 'payload', **extra}
+        self.write(self.mods / ident / 'mod.json', json.dumps(value))
+        self.write(self.mods / ident / f'payload/mods/{name}/mod.vdf',
+                   f'"Mod"\n{{\n"id" "{name}"\n"name" "{name}"\n"author" "t"\n"version" "1"\n"description" "t"\n}}\n')
+
+    def test_widgets_need_every_font_they_read(self):
+        output = self.top / 'output'
+        self.write(output / 'mods/New/paks/Win64/widgets.rpak', '')
+        self.write(self.game / 'paks/Win64/ui.rpak', '')
+        self.write(self.game / 'mods/Fonts/paks/Win64/fonts.rpak', '')
+        row = lambda fills, reads: {'font': {'provides': dict.fromkeys(fills, ''), 'requires': {n: ['a'] for n in reads}, 'unread': []}}  # noqa: E731
+        slots = {'widgets.rpak': row([], [1, 2]), 'ui.rpak': row([1], []), 'fonts.rpak': row([2], [])}
+        mods = [{'folder': 'Fonts', 'valid': True, 'enabled': False}]
+        with mock.patch('rui_engine_slots.package_slots', lambda path, decoder=None: slots[path.name]), \
+                mock.patch.object(redeploy, 'scan', lambda game: {'mods': mods}):
+            self.assertRaisesRegex(ValueError, 'font 2, which a uses', bundled._check_slots, self.game, output)
+            mods[0]['enabled'] = True
+            bundled._check_slots(self.game, output)
+
+    def test_order_circle_and_unknown(self):
+        self.add('LastMod', needs=['midmod'])
+        self.add('MidMod')
+        self.add('FirstMod', required=True)
+        mods, _ = bundled.catalog()
+        self.assertEqual(bundled.resolve(mods, ['lastmod']), ['firstmod', 'midmod', 'lastmod'])
+        self.add('MidMod', needs=['lastmod'])
+        self.assertRaisesRegex(ValueError, 'circle', bundled.catalog)
+        self.add('MidMod', needs=['nothing'])
+        self.assertRaisesRegex(ValueError, 'nothing', bundled.catalog)
+
+    def test_install_and_remove(self):
+        self.add('BaseMod')
+        self.write(self.mods / 'basemod/payload/cfg/own.cfg', 'x')
+        self.add('TopMod', needs=['basemod'], sources=['other'], recipe='recipe.py')
+        self.write(self.mods / 'topmod/recipe.py', RECIPE)
+        value = bundled.install(self.game, ['topmod'])
+        self.assertEqual([r['id'] for r in value['installed']], ['basemod', 'topmod'])
+        self.assertEqual((self.game / 'mods/TopMod/scripts/a.txt').read_text(), 'made from game')
+        self.assertEqual([m['installed'] for m in bundled.listing(self.game)['mods']], [True, True])
+        self.assertEqual(bundled.install(self.game, ['topmod'])['installed'], [])
+        self.assertRaisesRegex(ValueError, 'needed by TopMod', bundled.remove, self.game, 'basemod')
+        bundled.remove(self.game, 'topmod')
+        bundled.remove(self.game, 'basemod')
+        self.assertFalse((self.game / 'cfg/own.cfg').exists())
+        self.assertEqual([p.name for p in (self.game / 'mods').iterdir()], ['mods.vdf'])
+        self.assertEqual([m['installed'] for m in bundled.listing(self.game)['mods']], [False, False])
+
+    def test_nothing_changes_when_something_is_missing(self):
+        self.add('BaseMod')
+        self.add('TopMod', needs=['basemod'], sources=['other'], recipe='recipe.py')
+        self.assertRaisesRegex(ValueError, 'recipe.py is not in', bundled.install, self.game, ['topmod'])
+        self.write(self.mods / 'topmod/recipe.py', RECIPE)
+        self.source.rename(self.top / 'gone')
+        self.assertRaisesRegex(ValueError, 'Other game was not found', bundled.install, self.game, ['topmod'])
+        self.assertFalse((self.game / 'mods/BaseMod').exists())
+
+    def test_game_files_are_not_replaced(self):
+        self.add('BaseMod')
+        self.write(self.mods / 'basemod/payload/cfg/game.cfg', 'mod')
+        self.write(self.game / 'cfg/game.cfg', 'game')
+        self.assertRaisesRegex(ValueError, 'already in the game', bundled.install, self.game, ['basemod'])
+        self.assertEqual((self.game / 'cfg/game.cfg').read_text(), 'game')
+
+
+class ProjectHistory(unittest.TestCase):
+    """Files a mod port makes and deletes again stay out of the user's project; any other port is recorded."""
+
+    def run_port(self, env):
+        import universal_worker as worker
+        import universal_project_hooks as hooks
+        with tempfile.TemporaryDirectory() as folder, mock.patch.dict('os.environ', env), \
+                mock.patch.object(worker, '_dispatch', return_value=0) as ran, \
+                mock.patch.object(hooks, 'invoke', side_effect=lambda project, tool, args, run: run()) as recorded:
+            project = Path(folder).resolve() / 'user.resource-project.json'
+            self.assertEqual(worker.main(['--project', str(project), 'porting', 'port', 'a.mdl']), 0)
+            self.assertEqual(ran.call_count, 1)
+            return recorded.call_count
+
+    def test_only_work_in_progress_is_left_out(self):
+        self.assertEqual(self.run_port({'RESOURCE_PROJECT_RECORD': 'off'}), 0)
+        self.assertEqual(self.run_port({'RESOURCE_PROJECT_RECORD': ''}), 1)
+
+    def test_the_mod_porter_asks_for_it(self):
+        port = bundled.tf2port
+        with mock.patch.object(port.subprocess, 'Popen', side_effect=OSError) as started, self.assertRaises(OSError):
+            port.Tools().porter(['plan', 'a.mdl'])
+        self.assertEqual(started.call_args.kwargs['env']['RESOURCE_PROJECT_RECORD'], 'off')
+
+
+class InstallProgress(unittest.TestCase):
+    """The bar of an install: measured times in, parts and seconds left out."""
+
+    def run_build(self, folder, plan=None, at=0, pace=1.0, extra=()):
+        import bundled_progress
+
+        now, out = [0.0], io.StringIO()
+        progress = bundled_progress.Progress(out, folder, 'X:/work', plan, at, lambda: now[0])
+        for text in ('Reading X:/work/a', 'Converting', *extra, 'Converting', 'Packing'):
+            now[0] += 10 * pace
+            progress.write(text + '\n')
+        told = [tuple(map(int, x.split()[1:])) for x in out.getvalue().splitlines() if x.startswith(bundled_progress.TAG)]
+        return progress, told, out.getvalue()
+
+    def test_measured_build(self):
+        import bundled_progress
+
+        with tempfile.TemporaryDirectory() as folder:
+            first, told, text = self.run_build(folder)
+            self.assertEqual(told[-1], (1, 1, -1, -1))  # never measured: no number is made up
+            self.assertIn('Converting\n', text)
+            (Path(folder) / bundled_progress.FILE).write_text(json.dumps(first.timeline()), encoding='utf-8')
+            self.assertEqual([t[2] for t in self.run_build(folder)[1]], [0, 250, 500, 750, 1000])
+            slow = self.run_build(folder, pace=2, extra=['A new line'])[1]
+            self.assertEqual([t[2] for t in slow], sorted(t[2] for t in slow))
+            self.assertGreater(slow[3][3], 10)  # a slower PC is told a longer time
+            second = self.run_build(folder, plan=[40, 40], at=1)[1]
+            self.assertEqual((second[0][:3], second[-1][:3]), ((2, 2, 500), (2, 2, 1000)))
+            self.assertEqual(self.run_build(folder, plan=[None, 40], at=1)[1][-1][2:], (-1, -1))
+
+
+class PortRetries(unittest.TestCase):
+    """1 bad file in a batch is found in few runs, and the files that convert stay converted."""
+
+    def port(self, bad, count=64, whole=False, modes=('map', 'omit')):
+        port = bundled.tf2port.Port.__new__(bundled.tf2port.Port)
+        port.profile, port.change, port.whole, port.runs = {'port': {'collision': list(modes)}}, None, whole, 0
+        port.tools = mock.Mock(porter=mock.Mock(return_value={'status': 'complete', 'rpak': 'merged.rpak'}))
+        port.work = Path('work')
+        port.prepare = lambda units: (units, [])
+        port.groups = lambda units: [{'collision': 'map', 'units': units}]
+        port.asked = []
+
+        def run(units, mode, pack, name):
+            port.asked.append((len(units), mode))
+            failed = [u['name'] for u in units if mode in bad.get(u['name'], ())]
+            if failed:
+                return {'status': 'failed', 'error': 'cannot convert ' + failed[0]}
+            return {'status': 'complete', 'manifest': 'm.json', 'rpak': 'one.rpak' if pack else None, 'visual_only': set()}
+
+        port.run = run
+        pak, ported, blocked = port.port([{'type': 'mdl_', 'name': f'm{i}', 'packages': [], 'materials': []} for i in range(count)], 'p')
+        return port, pak, ported, blocked
+
+    def test_a_good_batch_is_1_run(self):
+        port, pak, ported, blocked = self.port({})
+        self.assertEqual((len(port.asked), str(pak), len(ported), blocked), (1, 'one.rpak', 64, []))
+
+    def test_1_bad_model_costs_few_runs_and_loses_nothing_else(self):
+        port, _, ported, blocked = self.port({'m37': ('map', 'omit')})
+        self.assertEqual([(u['name'], u['reason']) for u in blocked], [('m37', 'cannot convert m37')])
+        self.assertEqual({u['name'] for u in ported}, {f'm{i}' for i in range(64)} - {'m37'})
+        self.assertLess(len(port.asked), 16)
+
+    def test_a_model_that_fails_with_collision_is_ported_without(self):
+        _, _, ported, blocked = self.port({'m3': ('map',)})
+        self.assertEqual((len(ported), blocked), (64, []))
+        self.assertEqual([u['name'] for u in ported if u['collision'] == 'omit'], ['m3'])
+
+    def test_a_port_that_needs_every_model_stops_at_the_first_bad_one(self):
+        everything = {f'm{i}': ('map', 'omit') for i in range(64)}
+        port, pak, _, blocked = self.port(everything, whole=True)
+        self.assertEqual((pak, len(blocked)), (None, 1))
+        self.assertLessEqual(len(port.asked), 8)
+
+
+class CamoSlot(unittest.TestCase):
+    """A camo replaces the detail texture, whose slot number differs per shader type."""
+
+    def setUp(self):
+        bundled.tf2port._porter_modules()
+
+    def test_the_slot_is_the_one_of_the_detail_texture(self):
+        import port_camos
+        self.assertEqual(port_camos.camo_slot({'$textureTypes': {'0': 'albedoTexture', '8': 'detailTexture'}}), 8)
+        self.assertEqual(port_camos.camo_slot({'$textureTypes': {'14': 'detailTexture', '15': 'detailMaskTexture'}}), 14)
+        self.assertIsNone(port_camos.camo_slot({'$textureTypes': {'0': 'albedoTexture'}}))
+
+    def test_a_camo_material_binds_the_palette_there(self):
+        import source_customization as custom
+        source = {'name': 'models/a', 'shaderType': 'rgdc', 'glueFlags': '0x56040020', 'textureSlotCount': 16, '$textures': {'14': 'old'}}
+        shader = {'layerOffset': 544, 'uberBytes': 560, 'textureSlot': 14, 'shaderSet': '0x1'}
+        _, made, _ = custom.material_layer(source, bytes(544), 3, shader, '0x2', source_guid='0x3')
+        self.assertEqual((made['$textures'], made['textureSlotCount']), ({'14': '0x2'}, 16))
+
+
+class LooseMaterials(unittest.TestCase):
+    def test_a_material_in_a_vpk_is_found_without_any_rpak(self):
+        bundled.tf2port._porter_modules()
+        import port_resolution as resolution
+        with tempfile.TemporaryDirectory() as folder:
+            root, vpk, tool = Path(folder) / 'root', Path(folder) / 'a_dir.vpk', Path(folder) / 'rsx.exe'
+            root.mkdir(), vpk.write_bytes(b''), tool.write_bytes(b'')
+            vmt = Path(folder) / 'a.vmt'
+            vmt.write_text('x')
+            with mock.patch.object(resolution, '_vpk_routes', side_effect=lambda exe, vpks, wanted, *a: ({r: 1 for r in wanted}, [], None)), \
+                    mock.patch.object(resolution, '_bulk_exports', return_value=([], None)), \
+                    mock.patch.object(resolution, '_raw_files'), mock.patch.object(resolution, '_exact_raw_file', return_value=vmt):
+                found = resolution.resolve_vpk_materials(None, root, [vpk], tool, _requested={'models/a_rgdc': 'models/a'}, _bulk=True)
+            self.assertEqual((found['missing'], len(found['exported'])), ([], 1))
+
+
+if __name__ == '__main__':
+    unittest.main()

@@ -1,0 +1,1356 @@
+{
+ "scripts/aisettings/npc_resource_tf2_frag_drone.txt": {
+  "source": "scripts/aisettings/npc_frag_drone.txt",
+  "sha256": "4804f89f116b95d558e7c48addc7e1021319acdebb36aeb506d72f7bb6cc4b65",
+  "words": {},
+  "edits": [
+   [
+    0,
+    1,
+    "npc_resource_tf2_frag_drone"
+   ]
+  ]
+ },
+ "scripts/aisettings/npc_resource_tf2_frag_drone_throwable.txt": {
+  "source": "scripts/aisettings/npc_frag_drone_throwable.txt",
+  "sha256": "c35ee20cc18ffd0634ff4fb1172511053df1cd837c8f6d74edc5f0fd7d560aa1",
+  "words": {
+   "\"npc_frag_drone.txt\"": "\"npc_resource_tf2_frag_drone.txt\"",
+   "npc_frag_drone_throwable": "npc_resource_tf2_frag_drone_throwable"
+  },
+  "edits": []
+ },
+ "scripts/aisettings/npc_resource_tf2_turret_sentry.txt": {
+  "source": "scripts/aisettings/npc_turret_sentry.txt",
+  "sha256": "ad28ae50da538e1b482d457771e23e6733eea4060211da3a67de8b9a291850ef",
+  "words": {
+   "\"mp_weapon_yh803_bullet\"": "\"mp_weapon_resource_tf2_yh803_bullet\"",
+   "\"npc_turret_sentry\"": "\"npc_resource_tf2_turret_sentry\"",
+   "npc_turret_sentry": "npc_resource_tf2_turret_sentry"
+  },
+  "edits": []
+ },
+ "scripts/aisettings/npc_resource_tf2_turret_sentry_burn_card_ap.txt": {
+  "source": "scripts/aisettings/npc_turret_sentry_burn_card_ap.txt",
+  "sha256": "101adadfc647bc6b105635b733bfd5a4b5074cd4b3bc8b1d1b95299ca5176f51",
+  "words": {
+   "\"models/Robots/turret_hitscan/turret_hitscan.mdl\"": "\"models/robots/turret_hitscan/turret_hitscan.mdl\"",
+   "\"mp_weapon_yh803_bullet\"": "\"mp_weapon_resource_tf2_yh803_bullet\"",
+   "\"npc_turret_sentry.txt\"": "\"npc_resource_tf2_turret_sentry.txt\"",
+   "npc_turret_sentry_burn_card_ap": "npc_resource_tf2_turret_sentry_burn_card_ap"
+  },
+  "edits": []
+ },
+ "scripts/aisettings/npc_resource_tf2_turret_sentry_burn_card_at.txt": {
+  "source": "scripts/aisettings/npc_turret_sentry_burn_card_at.txt",
+  "sha256": "cdaa0203fee7462674a06b6804feeaa3736d987276d65170597f7d2169ee445f",
+  "words": {
+   "\"mp_weapon_turretplasma\"": "\"mp_weapon_resource_tf2_turretplasma\"",
+   "\"npc_turret_sentry.txt\"": "\"npc_resource_tf2_turret_sentry.txt\"",
+   "npc_turret_sentry_burn_card_at": "npc_resource_tf2_turret_sentry_burn_card_at"
+  },
+  "edits": []
+ },
+ "scripts/aisettings/npc_resource_tf2_turret_sentry_plasma.txt": {
+  "source": "scripts/aisettings/npc_turret_sentry_plasma.txt",
+  "sha256": "b62604b11bf71a82aed2b1c473d084fdb71cdcbe8de1e065a381fa25f39bbcad",
+  "words": {
+   "\"mp_weapon_turretplasma\"": "\"mp_weapon_resource_tf2_turretplasma\"",
+   "\"npc_turret_sentry.txt\"": "\"npc_resource_tf2_turret_sentry.txt\"",
+   "npc_turret_sentry_plasma": "npc_resource_tf2_turret_sentry_plasma"
+  },
+  "edits": []
+ },
+ "scripts/impacts/resource_pilot_abilities_exp_plasma_sm.txt": {
+  "source": "scripts/impacts/exp_plasma_sm.txt",
+  "sha256": "5a3cd2402ea84b88a0ddbca6785775ec31cfa4ea24f8b349ff38745adfc16364",
+  "words": {
+   "\"P_impact_exp_med_water\"": "\"resource/tf2/abilities/P_impact_exp_med_water\"",
+   "\"P_xo_armor_impact_EXP\"": "\"resource/tf2/abilities/P_xo_armor_impact_EXP\""
+  },
+  "edits": [
+   [
+    27,
+    1,
+    "\"resource/tf2/abilities/P_plasma_exp_SM\""
+   ],
+   [
+    30,
+    1,
+    "\"resource/tf2/abilities/P_plasma_exp_SM\""
+   ],
+   [
+    33,
+    1,
+    "\"resource/tf2/abilities/P_plasma_exp_SM\""
+   ],
+   [
+    36,
+    1,
+    "\"resource/tf2/abilities/P_plasma_exp_SM\""
+   ],
+   [
+    39,
+    1,
+    "\"resource/tf2/abilities/P_plasma_exp_SM\""
+   ],
+   [
+    42,
+    1,
+    "\"resource/tf2/abilities/P_plasma_exp_SM\""
+   ],
+   [
+    45,
+    1,
+    "\"resource/tf2/abilities/P_plasma_exp_SM\""
+   ],
+   [
+    48,
+    1,
+    "\"resource/tf2/abilities/P_plasma_exp_SM\""
+   ],
+   [
+    51,
+    1,
+    "\"resource/tf2/abilities/P_plasma_exp_SM\""
+   ],
+   [
+    54,
+    1,
+    "\"resource/tf2/abilities/P_plasma_exp_SM\""
+   ],
+   [
+    57,
+    1,
+    "\"resource/tf2/abilities/P_plasma_exp_SM\""
+   ],
+   [
+    60,
+    1,
+    "\"resource/tf2/abilities/P_plasma_exp_SM\""
+   ],
+   [
+    63,
+    1,
+    "\"resource/tf2/abilities/P_plasma_exp_SM\""
+   ],
+   [
+    66,
+    1,
+    "\"resource/tf2/abilities/P_plasma_exp_SM\""
+   ],
+   [
+    72,
+    1,
+    "\"resource/tf2/abilities/P_plasma_exp_SM\""
+   ],
+   [
+    75,
+    1,
+    "\"resource/tf2/abilities/P_plasma_exp_SM\""
+   ],
+   [
+    78,
+    1,
+    "\"resource/tf2/abilities/P_plasma_exp_SM\""
+   ],
+   [
+    81,
+    1,
+    "\"resource/tf2/abilities/P_plasma_exp_SM\""
+   ],
+   [
+    84,
+    1,
+    "\"resource/tf2/abilities/P_plasma_exp_SM\""
+   ],
+   [
+    87,
+    1,
+    "\"resource/tf2/abilities/P_plasma_exp_SM\""
+   ],
+   [
+    90,
+    1,
+    "\"resource/tf2/abilities/P_plasma_exp_SM\""
+   ],
+   [
+    93,
+    1,
+    "\"resource/tf2/abilities/P_plasma_exp_SM\""
+   ],
+   [
+    96,
+    1,
+    "\"resource/tf2/abilities/P_plasma_exp_SM\""
+   ],
+   [
+    99,
+    1,
+    "\"resource/tf2/abilities/P_plasma_exp_SM\""
+   ],
+   [
+    102,
+    1,
+    "\"resource/tf2/abilities/P_plasma_exp_SM\""
+   ],
+   [
+    105,
+    1,
+    "\"resource/tf2/abilities/P_plasma_exp_SM\""
+   ],
+   [
+    108,
+    1,
+    "\"resource/tf2/abilities/P_plasma_exp_SM\""
+   ],
+   [
+    111,
+    1,
+    "\"resource/tf2/abilities/P_plasma_exp_SM\""
+   ],
+   [
+    114,
+    1,
+    "\"resource/tf2/abilities/P_plasma_exp_SM\""
+   ],
+   [
+    117,
+    1,
+    "\"resource/tf2/abilities/P_plasma_exp_SM\""
+   ],
+   [
+    120,
+    1,
+    "\"resource/tf2/abilities/P_plasma_exp_SM\""
+   ],
+   [
+    123,
+    1,
+    "\"resource/tf2/abilities/P_plasma_exp_SM\""
+   ],
+   [
+    126,
+    1,
+    "\"resource/tf2/abilities/P_plasma_exp_SM\""
+   ],
+   [
+    129,
+    1,
+    "\"resource/tf2/abilities/P_plasma_exp_SM\""
+   ]
+  ]
+ },
+ "scripts/impacts/resource_pilot_abilities_titan_bullet.txt": {
+  "source": "scripts/impacts/titan_bullet.txt",
+  "sha256": "36ca58b74169ca9578a68359e5d00c5d6fcfe9af9774dd01b691dcc85b4b53e6",
+  "words": {
+   "\"P_impact_slime_large\"": "\"resource/tf2/abilities/P_impact_slime_large\"",
+   "\"P_impact_water_LG\"": "\"resource/tf2/abilities/P_impact_water_LG\"",
+   "\"P_xo_armor_impact\"": "\"resource/tf2/abilities/P_xo_armor_impact\"",
+   "\"impact_alienflesh\"": "\"resource/tf2/abilities/impact_alienflesh\"",
+   "\"impact_concrete_large\"": "\"resource/tf2/abilities/impact_concrete_large\"",
+   "\"impact_dirt_large\"": "\"resource/tf2/abilities/impact_dirt_large\"",
+   "\"impact_flesh\"": "\"resource/tf2/abilities/impact_flesh\"",
+   "\"impact_glass\"": "\"resource/tf2/abilities/impact_glass\"",
+   "\"impact_metal_titan\"": "\"resource/tf2/abilities/impact_metal_titan\"",
+   "\"impact_mud_large\"": "\"resource/tf2/abilities/impact_mud_large\"",
+   "\"impact_plastic_large\"": "\"resource/tf2/abilities/impact_plastic_large\"",
+   "\"impact_puddle\"": "\"resource/tf2/abilities/impact_puddle\"",
+   "\"impact_sand_LG\"": "\"resource/tf2/abilities/impact_sand_LG\"",
+   "\"impact_wood_large\"": "\"resource/tf2/abilities/impact_wood_large\"",
+   "\"tracer_sparks_large\"": "\"resource/tf2/abilities/tracer_sparks_large\""
+  },
+  "edits": [
+   [
+    120,
+    1,
+    "\"resource/tf2/abilities/impact_metal_large\""
+   ],
+   [
+    135,
+    1,
+    "\"resource/tf2/abilities/impact_metal_large\""
+   ],
+   [
+    159,
+    1,
+    "\"resource/tf2/abilities/impact_metal_large\""
+   ]
+  ]
+ },
+ "scripts/impacts/resource_pilot_abilities_titan_bullet_elec.txt": {
+  "source": "scripts/impacts/titan_bullet_elec.txt",
+  "sha256": "cc46d96e493c438ab4c763c8676b7c27e905760544e58e7e0db57b082905b106",
+  "words": {
+   "\"P_impact_metal_titan_elec\"": "\"resource/tf2/abilities/P_impact_metal_titan_elec\"",
+   "\"P_impact_slime_large\"": "\"resource/tf2/abilities/P_impact_slime_large\"",
+   "\"P_impact_water_LG\"": "\"resource/tf2/abilities/P_impact_water_LG\"",
+   "\"P_impact_water_xo16_elec\"": "\"resource/tf2/abilities/P_impact_water_xo16_elec\"",
+   "\"P_impact_xo16_elec\"": "\"resource/tf2/abilities/P_impact_xo16_elec\"",
+   "\"P_xo_armor_impact\"": "\"resource/tf2/abilities/P_xo_armor_impact\"",
+   "\"impact_alienflesh\"": "\"resource/tf2/abilities/impact_alienflesh\"",
+   "\"impact_concrete_large\"": "\"resource/tf2/abilities/impact_concrete_large\"",
+   "\"impact_dirt_large\"": "\"resource/tf2/abilities/impact_dirt_large\"",
+   "\"impact_flesh\"": "\"resource/tf2/abilities/impact_flesh\"",
+   "\"impact_glass\"": "\"resource/tf2/abilities/impact_glass\"",
+   "\"impact_metal_large\"": "\"resource/tf2/abilities/impact_metal_large\"",
+   "\"impact_mud_large\"": "\"resource/tf2/abilities/impact_mud_large\"",
+   "\"impact_plastic_large\"": "\"resource/tf2/abilities/impact_plastic_large\"",
+   "\"impact_puddle\"": "\"resource/tf2/abilities/impact_puddle\"",
+   "\"impact_sand_LG\"": "\"resource/tf2/abilities/impact_sand_LG\"",
+   "\"impact_wood_large\"": "\"resource/tf2/abilities/impact_wood_large\""
+  },
+  "edits": []
+ },
+ "scripts/vscripts/weapons/resource_tf2_cloak.gnut": {
+  "source": "scripts/vscripts/mp/player_cloak.nut",
+  "sha256": "378d9fd9f8596e6ca4b3631303306e2906cd90e5b7c9c4533e7e27d134b6d3e4",
+  "words": {
+   "EnableCloak": "ResourceTF2Ability_EnableCloak",
+   "HandleCloakEnd": "ResourceTF2Ability_HandleCloakEnd",
+   "IsHuman": "SetCloakDuration"
+  },
+  "edits": [
+   [
+    2,
+    15,
+    "#if SERVER"
+   ],
+   [
+    22,
+    12,
+    ""
+   ],
+   [
+    36,
+    1,
+    "ResourceTF2Ability_EnableCloak"
+   ],
+   [
+    38,
+    0,
+    "entity player, float duration"
+   ],
+   [
+    42,
+    1,
+    "float fadeIn = 1.0\n    float cloakDuration = duration - fadeIn\n    if"
+   ],
+   [
+    44,
+    1,
+    "cloakDuration <= 0.0"
+   ],
+   [
+    47,
+    47,
+    "return"
+   ],
+   [
+    131,
+    56,
+    ""
+   ],
+   [
+    195,
+    1,
+    "1.0"
+   ],
+   [
+    203,
+    1,
+    "<-"
+   ],
+   [
+    205,
+    5,
+    ""
+   ],
+   [
+    216,
+    264,
+    ""
+   ],
+   [
+    498,
+    0,
+    ")\n    player.EndSignal( \"OnDestroy\""
+   ],
+   [
+    550,
+    1,
+    ""
+   ],
+   [
+    572,
+    16,
+    ""
+   ],
+   [
+    605,
+    1,
+    "IsAlive"
+   ],
+   [
+    611,
+    11,
+    ""
+   ],
+   [
+    626,
+    39,
+    "0.0, 0.0, 0.0"
+   ],
+   [
+    668,
+    3,
+    ""
+   ],
+   [
+    688,
+    1,
+    ""
+   ],
+   [
+    692,
+    1,
+    ""
+   ],
+   [
+    697,
+    0,
+    "player."
+   ],
+   [
+    699,
+    1,
+    "true"
+   ],
+   [
+    730,
+    2,
+    ""
+   ],
+   [
+    737,
+    37,
+    "#endif"
+   ]
+  ]
+ },
+ "scripts/vscripts/weapons/resource_tf2_mp_ability_burncardweapon.nut": {
+  "source": "scripts/vscripts/weapons/mp_ability_burncardweapon.nut",
+  "sha256": "c377fdeaca3e8c6dbe88bc76f280164f846538125cfbec01b07398905b6dd304",
+  "words": {
+   "GetBurnCardWeaponSkin": "ResourceTF2Boost_GetSkin",
+   "OnWeaponActivate_burncardweapon": "ResourceTF2Ability_OnWeaponActivate_burncardweapon",
+   "OnWeaponDeactivate_burncardweapon": "ResourceTF2Ability_OnWeaponDeactivate_burncardweapon",
+   "OnWeaponPrimaryAttackAnimEvent_burncardweapon": "ResourceTF2Ability_OnWeaponPrimaryAttackAnimEvent_burncardweapon",
+   "PlayerInventory_EndCriticalSectionForWeaponOnEndFrame": "ResourceTF2Boost_EndCriticalForWeapon",
+   "PlayerInventory_StartCriticalSection": "ResourceTF2Boost_BeginCritical",
+   "SetWeaponSkin": "SetSkin",
+   "TryUsingBurnCardWeaponInCriticalSection": "ResourceTF2Boost_TryUseWeapon"
+  },
+  "edits": [
+   [
+    0,
+    0,
+    "untyped\n"
+   ]
+  ]
+ },
+ "scripts/vscripts/weapons/resource_tf2_mp_ability_cloak.nut": {
+  "source": "scripts/vscripts/weapons/mp_ability_cloak.nut",
+  "sha256": "a65b42b87a93147edc155fa104618afb5a6e732cc4de13b032f94400f977fbeb",
+  "words": {
+   "EnableCloak": "ResourceTF2Ability_EnableCloak",
+   "OnWeaponPrimaryAttack_cloak": "ResourceTF2Ability_OnWeaponPrimaryAttack_cloak"
+  },
+  "edits": [
+   [
+    0,
+    0,
+    "untyped\n"
+   ]
+  ]
+ },
+ "scripts/vscripts/weapons/resource_tf2_mp_ability_grapple.nut": {
+  "source": "scripts/vscripts/weapons/mp_ability_grapple.nut",
+  "sha256": "67d0c3159f92a7b8b98c8730cb08eae77a413158939fead02f103bbb7bf50d61",
+  "words": {
+   "\"grapple\"": "\"mp_ability_resource_tf2_grapple\"",
+   "CodeCallback_OnGrapple": "ResourceTF2Ability_CodeCallback_OnGrapple",
+   "DoGrappleImpactExplosion": "ResourceTF2Ability_DoGrappleImpactExplosion",
+   "GetPVEAbilityLevel": "ResourceTF2Ability_GetPVEAbilityLevel",
+   "GrappleWeaponInit": "ResourceTF2Ability_GrappleWeaponInit",
+   "OnWeaponActivate_ability_grapple": "ResourceTF2Ability_OnWeaponActivate_ability_grapple",
+   "OnWeaponAttemptOffhandSwitch_ability_grapple": "ResourceTF2Ability_OnWeaponAttemptOffhandSwitch_ability_grapple",
+   "OnWeaponNpcPrimaryAttack_ability_grapple": "ResourceTF2Ability_OnWeaponNpcPrimaryAttack_ability_grapple",
+   "OnWeaponPrimaryAttack_ability_grapple": "ResourceTF2Ability_OnWeaponPrimaryAttack_ability_grapple"
+  },
+  "edits": [
+   [
+    0,
+    0,
+    "untyped\n"
+   ],
+   [
+    471,
+    9,
+    ""
+   ],
+   [
+    564,
+    0,
+    "ResourceTF2Ability_FireGrenade("
+   ],
+   [
+    565,
+    3,
+    ","
+   ],
+   [
+    652,
+    1,
+    "ABILITY_TYPE.TACTICAL, null"
+   ],
+   [
+    658,
+    0,
+    ", attached = true"
+   ],
+   [
+    659,
+    2,
+    ""
+   ]
+  ]
+ },
+ "scripts/vscripts/weapons/resource_tf2_mp_ability_heal.nut": {
+  "source": "scripts/vscripts/weapons/mp_ability_heal.nut",
+  "sha256": "7f3816508651b28bd646e9bb10dd811bd771a404a86bb492a74b9e4a47cf2fbb",
+  "words": {
+   "OnWeaponPrimaryAttack_ability_heal": "ResourceTF2Ability_OnWeaponPrimaryAttack_ability_heal",
+   "StimPlayer": "ResourceTF2Ability_StimPlayer"
+  },
+  "edits": [
+   [
+    0,
+    0,
+    "untyped\n"
+   ]
+  ]
+ },
+ "scripts/vscripts/weapons/resource_tf2_mp_ability_holopilot.nut": {
+  "source": "scripts/vscripts/weapons/mp_ability_holopilot.nut",
+  "sha256": "8da589896c45774980441319f21355b576c01c7efc2eaa020612e03d7320d62a",
+  "words": {
+   "Battery_StartFX": "ResourceTF2Ability_Battery_StartFX",
+   "Battery_StopFX": "ResourceTF2Ability_Battery_StopFX",
+   "CalculateAngleSegmentForDecoy": "ResourceTF2Ability_CalculateAngleSegmentForDecoy",
+   "CleanupExistingDecoy": "ResourceTF2Ability_CleanupExistingDecoy",
+   "CleanupFXAndSoundsForDecoy": "ResourceTF2Ability_CleanupFXAndSoundsForDecoy",
+   "CodeCallback_PlayerDecoyDie": "ResourceTF2Ability_CodeCallback_PlayerDecoyDie",
+   "CodeCallback_PlayerDecoyDissolve": "ResourceTF2Ability_CodeCallback_PlayerDecoyDissolve",
+   "CodeCallback_PlayerDecoyRemove": "ResourceTF2Ability_CodeCallback_PlayerDecoyRemove",
+   "CodeCallback_PlayerDecoyStateChange": "ResourceTF2Ability_CodeCallback_PlayerDecoyStateChange",
+   "CreateHoloPilotDecoys": "ResourceTF2Ability_CreateHoloPilotDecoys",
+   "DECOY_DURATION": "ResourceTF2Ability_DECOY_DURATION",
+   "DECOY_FADE_DISTANCE": "ResourceTF2Ability_DECOY_FADE_DISTANCE",
+   "Decoy_BatteryFX": "ResourceTF2Ability_Decoy_BatteryFX",
+   "Decoy_FlagFX": "ResourceTF2Ability_Decoy_FlagFX",
+   "Decoy_Init": "ResourceTF2Ability_Decoy_Init",
+   "FLAG_FX_ENEMY": "ResourceTF2Ability_FLAG_FX_ENEMY",
+   "GetDecoyActiveCountForPlayer": "ResourceTF2Ability_GetDecoyActiveCountForPlayer",
+   "HOLOPILOT_ANGLE_SEGMENT": "ResourceTF2Ability_HOLOPILOT_ANGLE_SEGMENT",
+   "HOLO_PILOT_TRAIL_FX": "ResourceTF2Ability_HOLO_PILOT_TRAIL_FX",
+   "MonitorDecoyActiveForPlayer": "ResourceTF2Ability_MonitorDecoyActiveForPlayer",
+   "OnHoloPilotDestroyed": "ResourceTF2Ability_OnHoloPilotDestroyed",
+   "OnWeaponPrimaryAttack_holopilot": "ResourceTF2Ability_OnWeaponPrimaryAttack_holopilot",
+   "PlayBattleChatterLine": "PlayBattleChatterLineToSpeakerAndTeam",
+   "PlayerCanUseDecoy": "ResourceTF2Ability_PlayerCanUseDecoy",
+   "SetupDecoy_Common": "ResourceTF2Ability_SetupDecoy_Common"
+  },
+  "edits": [
+   [
+    0,
+    0,
+    "untyped\n"
+   ],
+   [
+    115,
+    1,
+    "\"ResourceTF2Ability_CleanupDecoy\" )\n\t\tResourceTF2Ability_HoloAssetsInit("
+   ],
+   [
+    183,
+    1,
+    "\"ResourceTF2Ability_CleanupDecoy\""
+   ],
+   [
+    568,
+    0,
+    "$\"\", $\"\", -1, -1,"
+   ],
+   [
+    569,
+    0,
+    ", false )\n\t\tif ( !IsValid( decoy ) )\n\t\t\tcontinue\n\t\tdecoy.SetScriptName( \"resource_tf2_pilot_decoy\""
+   ],
+   [
+    886,
+    1,
+    "entity"
+   ],
+   [
+    903,
+    6,
+    ""
+   ],
+   [
+    1230,
+    1,
+    "\"ResourceTF2Ability_CleanupDecoy\""
+   ],
+   [
+    1304,
+    1,
+    "\"ResourceTF2Ability_CleanupDecoy\""
+   ]
+  ]
+ },
+ "scripts/vscripts/weapons/resource_tf2_mp_ability_holopilot_nova.nut": {
+  "source": "scripts/vscripts/weapons/mp_ability_holopilot_nova.nut",
+  "sha256": "202f4bed0e4d6c3a837ed3f14f9cd847db2ef1b3c5960064c73dc68fbbb456b8",
+  "words": {
+   "CanUseWeaponAsBurnCard": "ResourceTF2Boost_CanUseWeapon",
+   "CreateHoloPilotDecoys": "ResourceTF2Ability_CreateHoloPilotDecoys",
+   "OnWeaponPrimaryAttack_holopilot_nova": "ResourceTF2Ability_OnWeaponPrimaryAttack_holopilot_nova",
+   "PlayerCanUseDecoy": "ResourceTF2Ability_PlayerCanUseDecoy",
+   "TryUsingBurnCardWeapon": "ResourceTF2Boost_TryUseWeapon"
+  },
+  "edits": [
+   [
+    0,
+    0,
+    "untyped\n"
+   ],
+   [
+    110,
+    0,
+    "0"
+   ]
+  ]
+ },
+ "scripts/vscripts/weapons/resource_tf2_mp_ability_shifter.nut": {
+  "source": "scripts/vscripts/weapons/mp_ability_shifter.nut",
+  "sha256": "34251f5846b3fe83ea845b688f6bc688fc2d6dba8e99071b01d4b5294f882006",
+  "words": {
+   "AbilityShifter_ApplyInProgressStimIfNeeded": "ResourceTF2Ability_AbilityShifter_ApplyInProgressStimIfNeeded",
+   "ApplyInProgressStimIfNeededThread": "ResourceTF2Ability_ApplyInProgressStimIfNeededThread",
+   "DoPhaseExitExplosion": "ResourceTF2Ability_DoPhaseExitExplosion",
+   "EndlessStimBegin": "ResourceTF2Ability_EndlessStimBegin",
+   "EndlessStimEnd": "ResourceTF2Ability_EndlessStimEnd",
+   "GetPVEAbilityLevel": "ResourceTF2Ability_GetPVEAbilityLevel",
+   "MpAbilityShifterWeapon_Init": "ResourceTF2Ability_MpAbilityShifterWeapon_Init",
+   "MpAbilityShifterWeapon_OnWeaponTossPrep": "ResourceTF2Ability_MpAbilityShifterWeapon_OnWeaponTossPrep",
+   "OnWeaponPrimaryAttack_shifter": "ResourceTF2Ability_OnWeaponPrimaryAttack_shifter"
+  },
+  "edits": [
+   [
+    0,
+    0,
+    "untyped\n"
+   ],
+   [
+    653,
+    0,
+    "ResourceTF2Ability_FireGrenade("
+   ],
+   [
+    654,
+    3,
+    ","
+   ]
+  ]
+ },
+ "scripts/vscripts/weapons/resource_tf2_mp_ability_turretweapon.nut": {
+  "source": "scripts/vscripts/weapons/mp_ability_turretweapon.nut",
+  "sha256": "ff878cf68f289e503074f70b693bc3ca8a57ace7dc79774b8a7a8cab1b6f6f81",
+  "words": {
+   "\"InitTurretPoseDataForModel\"": "\"ResourceTF2Ability_InitTurretPoseDataForModel\"",
+   "\"npc_turret_sentry_burn_card_ap\"": "\"npc_resource_tf2_turret_sentry_burn_card_ap\"",
+   "\"npc_turret_sentry_burn_card_at\"": "\"npc_resource_tf2_turret_sentry_burn_card_at\"",
+   "\"npc_turret_sentry_plasma\"": "\"npc_resource_tf2_turret_sentry_plasma\"",
+   "CalculatePlayerTurretCount": "ResourceTF2Ability_CalculatePlayerTurretCount",
+   "CreateDeployableTurretProxy": "ResourceTF2Ability_CreateDeployableTurretProxy",
+   "DEPLOYABLE_TURRET_ACCURACY_MULTIPLIER": "2.0",
+   "DeployTurret": "ResourceTF2Ability_DeployTurret",
+   "DeployableTurrentWeapon_Init": "ResourceTF2Ability_DeployableTurrentWeapon_Init",
+   "DeployableTurretPlacement": "ResourceTF2Ability_DeployableTurretPlacement",
+   "DeployableTurret_ClientConnected": "ResourceTF2Ability_DeployableTurret_ClientConnected",
+   "DeployableTurret_GetAISettingsForPlayer_AP": "ResourceTF2Ability_DeployableTurret_GetAISettingsForPlayer_AP",
+   "DeployableTurret_GetAISettingsForPlayer_AT": "ResourceTF2Ability_DeployableTurret_GetAISettingsForPlayer_AT",
+   "DeployableTurret_SetAISettingsForPlayer_AP": "ResourceTF2Ability_DeployableTurret_SetAISettingsForPlayer_AP",
+   "DeployableTurret_SetAISettingsForPlayer_AT": "ResourceTF2Ability_DeployableTurret_SetAISettingsForPlayer_AT",
+   "DestroyOnDeathDelayed": "ResourceTF2Ability_DestroyOnDeathDelayed",
+   "GetDeployableTurretPlacementInfo": "ResourceTF2Ability_GetDeployableTurretPlacementInfo",
+   "InitTurretPoseDataForModel": "ResourceTF2Ability_InitTurretPoseDataForModel",
+   "KillTurretAfterDelay": "ResourceTF2Ability_KillTurretAfterDelay",
+   "OnBeginPlacingTurret": "ResourceTF2Ability_OnBeginPlacingTurret",
+   "OnEndPlacingTurret": "ResourceTF2Ability_OnEndPlacingTurret",
+   "OnWeaponActivate_turretweapon": "ResourceTF2Ability_OnWeaponActivate_turretweapon",
+   "OnWeaponDeactivate_turretweapon": "ResourceTF2Ability_OnWeaponDeactivate_turretweapon",
+   "OnWeaponPrimaryAttack_turretweapon": "ResourceTF2Ability_OnWeaponPrimaryAttack_turretweapon",
+   "PlayerInventory_EndCriticalSectionForWeaponOnEndFrame": "ResourceTF2Boost_EndCriticalForWeapon",
+   "PlayerInventory_StartCriticalSection": "ResourceTF2Boost_BeginCritical",
+   "TrackTurretDeath": "ResourceTF2Ability_TrackTurretDeath",
+   "TryUsingBurnCardWeaponInCriticalSection": "ResourceTF2Boost_TryUseWeapon",
+   "savedKillCount": ")",
+   "w": "GetScriptInt0"
+  },
+  "edits": [
+   [
+    0,
+    0,
+    "untyped\n"
+   ],
+   [
+    172,
+    48,
+    ""
+   ],
+   [
+    227,
+    0,
+    "foreach ( entity player in GetPlayerArray() )\n\t\t\tResourceTF2Ability_DeployableTurret_ClientConnected( player )\n"
+   ],
+   [
+    232,
+    1,
+    "\"ResourceTF2Boost_DeploySentryTurret\" )\n\tRegisterSignal( \"ResourceTF2Boost_TurretPlacement\""
+   ],
+   [
+    262,
+    10,
+    ""
+   ],
+   [
+    527,
+    2,
+    "#if CLIENT"
+   ],
+   [
+    530,
+    1,
+    "ResourceTF2Ability_OnBeginPlacingTurret( ownerPlayer,"
+   ],
+   [
+    538,
+    0,
+    "|| weapon.HasMod( \"burnmeter_at_turret_weapon_inf\" )) ? 1 : 0, true"
+   ],
+   [
+    540,
+    22,
+    "#endif"
+   ],
+   [
+    642,
+    1,
+    "#if CLIENT\n\tResourceTF2Ability_OnEndPlacingTurret"
+   ],
+   [
+    646,
+    3,
+    "0, true"
+   ],
+   [
+    651,
+    8,
+    "#endif"
+   ],
+   [
+    727,
+    0,
+    "("
+   ],
+   [
+    732,
+    0,
+    ") || weapon.HasMod( \"burnmeter_at_turret_weapon_inf\" )"
+   ],
+   [
+    909,
+    0,
+    "ResourceTF2Boost_SetEntityReward("
+   ],
+   [
+    910,
+    0,
+    ", ResourceTF2Boost_GetEntityReward( weapon )"
+   ],
+   [
+    911,
+    4,
+    "ref )\n\t\tif ( !"
+   ],
+   [
+    917,
+    1,
+    "HasMod( \"burnmeter_ap_turret_weapon_inf\" ) && !weapon"
+   ],
+   [
+    919,
+    1,
+    "HasMod( \"burnmeter_at_turret_weapon_inf\" ) )"
+   ],
+   [
+    932,
+    5,
+    ""
+   ],
+   [
+    1012,
+    0,
+    "\n\treturn weapon.GetWeaponSettingInt( eWeaponVar.ammo_min_to_fire )"
+   ],
+   [
+    1119,
+    12,
+    ""
+   ],
+   [
+    1138,
+    1,
+    "("
+   ],
+   [
+    1142,
+    0,
+    "("
+   ],
+   [
+    1148,
+    0,
+    ") || weapon.HasMod( \"burnmeter_at_turret_weapon_inf\" )"
+   ],
+   [
+    1209,
+    1,
+    "\"ResourceTF2Boost_DeploySentryTurret\""
+   ],
+   [
+    1244,
+    15,
+    "ResourceTF2Boost_TrackTurret"
+   ],
+   [
+    1261,
+    4,
+    ""
+   ],
+   [
+    1267,
+    40,
+    ""
+   ],
+   [
+    1321,
+    4,
+    "ResourceTF2Boost_GetTurretCount"
+   ],
+   [
+    1327,
+    46,
+    ""
+   ],
+   [
+    1595,
+    318,
+    ""
+   ],
+   [
+    2920,
+    3,
+    "1"
+   ],
+   [
+    3011,
+    1,
+    "\"ResourceTF2Boost_TurretPlacement\""
+   ],
+   [
+    3033,
+    1,
+    "\"OnDeath\" )\n\tplayer.EndSignal( \"OnDestroy\" )\n\tplayer.EndSignal( \"ResourceTF2Boost_TurretPlacement\""
+   ]
+  ]
+ },
+ "scripts/vscripts/weapons/resource_tf2_mp_weapon_arc_trap.nut": {
+  "source": "scripts/vscripts/weapons/mp_weapon_arc_trap.nut",
+  "sha256": "565319679492a958ff690d168739e33a707c1192222f9982ca098ca72b005fc3",
+  "words": {
+   "\"ActivateArcTrap\"": "\"ResourceTF2Boost_ActivateArcTrap\"",
+   "\"DeployArcTrap\"": "\"ResourceTF2Boost_DeployArcTrap\"",
+   "$\"P_arcTrap_light\"": "$\"resource/tf2/abilities/P_arcTrap_light\"",
+   "$\"P_wpn_arcTrap\"": "$\"resource/tf2/abilities/P_wpn_arcTrap\"",
+   "$\"P_wpn_arcTrap_beam\"": "$\"resource/tf2/abilities/P_wpn_arcTrap_beam\"",
+   "$\"P_wpn_arcTrap_start\"": "$\"resource/tf2/abilities/P_wpn_arcTrap_start\"",
+   "ActivateArcTrap": "ResourceTF2Ability_ActivateArcTrap",
+   "AddArcTrapTriggeredCallback": "ResourceTF2Ability_AddArcTrapTriggeredCallback",
+   "ArcTrap_DamagedTarget": "ResourceTF2Ability_ArcTrap_DamagedTarget",
+   "ArcTrap_StaggerTitan": "ResourceTF2Ability_ArcTrap_StaggerTitan",
+   "BeepSound": "ResourceTF2Ability_BeepSound",
+   "DEPLOYABLE_THROW_POWER": "ResourceTF2Ability_DEPLOYABLE_THROW_POWER",
+   "DeployArcTrap": "ResourceTF2Ability_DeployArcTrap",
+   "KillFxOnRefund": "ResourceTF2Ability_KillFxOnRefund",
+   "MpWeaponArcTrap_Init": "ResourceTF2Ability_MpWeaponArcTrap_Init",
+   "OnArcTrapPlanted": "ResourceTF2Ability_OnArcTrapPlanted",
+   "OnWeaponAttemptOffhandSwitch_weapon_arc_trap": "ResourceTF2Ability_OnWeaponAttemptOffhandSwitch_weapon_arc_trap",
+   "OnWeaponTossPrep_weapon_arc_trap": "ResourceTF2Ability_OnWeaponTossPrep_weapon_arc_trap",
+   "OnWeaponTossReleaseAnimEvent_weapon_arc_trap": "ResourceTF2Ability_OnWeaponTossReleaseAnimEvent_weapon_arc_trap",
+   "RODEO_BATTERY_MODEL": "$\"models/titans/medium/titan_medium_battery_static.mdl\"",
+   "ThrowDeployable": "ResourceTF2Ability_ThrowDeployable",
+   "TriggerSignal": "ResourceTF2Ability_TriggerSignal",
+   "TryUsingBurnCardWeapon": "ResourceTF2Boost_TryUseWeapon"
+  },
+  "edits": [
+   [
+    149,
+    0,
+    "RegisterBallLightningDamage( ResourceTF2Boost_GetDamageSourceID( \"mp_weapon_resource_tf2_arc_trap\" ) )\n"
+   ],
+   [
+    151,
+    3,
+    "ResourceTF2Boost_GetDamageSourceID( \"mp_weapon_resource_tf2_arc_trap\" )"
+   ],
+   [
+    315,
+    12,
+    ""
+   ],
+   [
+    357,
+    0,
+    "ResourceTF2Boost_SetEntityReward("
+   ],
+   [
+    358,
+    0,
+    ", ResourceTF2Boost_GetEntityReward( weapon )"
+   ],
+   [
+    359,
+    9,
+    "ref )"
+   ],
+   [
+    841,
+    0,
+    "ResourceTF2Boost_SetEntityReward("
+   ],
+   [
+    842,
+    0,
+    ", ResourceTF2Boost_GetEntityReward( projectile )"
+   ],
+   [
+    843,
+    9,
+    "ref )"
+   ],
+   [
+    858,
+    15,
+    ""
+   ],
+   [
+    1000,
+    13,
+    ""
+   ],
+   [
+    1215,
+    24,
+    ""
+   ],
+   [
+    1277,
+    1,
+    "\"activator\""
+   ],
+   [
+    1430,
+    13,
+    ""
+   ],
+   [
+    1753,
+    37,
+    ""
+   ]
+  ]
+ },
+ "scripts/vscripts/weapons/resource_tf2_mp_weapon_deployable_cover.nut": {
+  "source": "scripts/vscripts/weapons/mp_weapon_deployable_cover.nut",
+  "sha256": "368459822f363cf5540cd875622e42e81bd96af93dd4c4f0331822ceaaf47750",
+  "words": {
+   "\"mp_weapon_deployable_cover\"": "\"mp_weapon_resource_tf2_deployable_cover\"",
+   "$\"P_pilot_amped_shield\"": "$\"resource/tf2/abilities/P_pilot_amped_shield\"",
+   "$\"P_pilot_cover_shield\"": "$\"resource/tf2/abilities/P_pilot_cover_shield\"",
+   "DEPLOYABLE_THROW_POWER": "ResourceTF2Ability_DEPLOYABLE_THROW_POWER",
+   "DeployAmpedWall": "ResourceTF2Ability_DeployAmpedWall",
+   "DeployCover": "ResourceTF2Ability_DeployCover",
+   "GetAmpedWallsActiveCountForPlayer": "ResourceTF2Ability_GetAmpedWallsActiveCountForPlayer",
+   "MonitorAmpedWallsActiveForPlayer": "ResourceTF2Ability_MonitorAmpedWallsActiveForPlayer",
+   "MpWeaponDeployableCover_Init": "ResourceTF2Ability_MpWeaponDeployableCover_Init",
+   "OnAmpedWallDamaged": "ResourceTF2Ability_OnAmpedWallDamaged",
+   "OnDeployableCoverPlanted": "ResourceTF2Ability_OnDeployableCoverPlanted",
+   "OnWeaponAttemptOffhandSwitch_weapon_deployable_cover": "ResourceTF2Ability_OnWeaponAttemptOffhandSwitch_weapon_deployable_cover",
+   "OnWeaponTossPrep_weapon_deployable_cover": "ResourceTF2Ability_OnWeaponTossPrep_weapon_deployable_cover",
+   "OnWeaponTossReleaseAnimEvent_weapon_deployable_cover": "ResourceTF2Ability_OnWeaponTossReleaseAnimEvent_weapon_deployable_cover",
+   "ThrowDeployable": "ResourceTF2Ability_ThrowDeployable",
+   "TryUsingBurnCardWeapon": "ResourceTF2Boost_TryUseWeapon"
+  },
+  "edits": [
+   [
+    135,
+    0,
+    "if ( weapon.HasMod( \"burn_card_weapon_mod\" ) && !ResourceTF2Boost_CanUseWeapon( weapon, weapon.GetWeaponOwner() ) )\n\t\treturn false\n"
+   ],
+   [
+    201,
+    0,
+    "\n\tif ( weapon.HasMod( \"burn_card_weapon_mod\" ) && !ResourceTF2Boost_CanUseWeapon( weapon, weapon.GetWeaponOwner() ) )\n\t\treturn 0"
+   ]
+  ]
+ },
+ "scripts/vscripts/weapons/resource_tf2_mp_weapon_frag_drone.nut": {
+  "source": "scripts/vscripts/weapons/mp_weapon_frag_drone.nut",
+  "sha256": "88013d92140e18ba98c05ca2f360ff3a30664eb755ad366bf9e585707c0db4df",
+  "words": {
+   "\"OnFragDroneCollision\"": "\"ResourceTF2Boost_FragDroneCollision\"",
+   "\"npc_frag_drone_throwable\"": "\"npc_resource_tf2_frag_drone_throwable\"",
+   "DelayedExplode": "ResourceTF2Ability_DelayedExplode",
+   "FragDroneLifetime": "ResourceTF2Ability_FragDroneLifetime",
+   "FragDrone_OnDamagePlayerOrNPC": "ResourceTF2Ability_FragDrone_OnDamagePlayerOrNPC",
+   "Grenade_OnWeaponTossReleaseAnimEvent": "ResourceTF2Ability_Grenade_OnWeaponTossReleaseAnimEvent",
+   "MpWeaponFragDrone_Init": "ResourceTF2Ability_MpWeaponFragDrone_Init",
+   "OnProjectileCollision_weapon_frag_drone": "ResourceTF2Ability_OnProjectileCollision_weapon_frag_drone",
+   "OnProjectileExplode_weapon_frag_drone": "ResourceTF2Ability_OnProjectileExplode_weapon_frag_drone",
+   "OnWeaponAttemptOffhandSwitch_weapon_frag_drone": "ResourceTF2Ability_OnWeaponAttemptOffhandSwitch_weapon_frag_drone",
+   "OnWeaponTossReleaseAnimEvent_weapon_frag_drone": "ResourceTF2Ability_OnWeaponTossReleaseAnimEvent_weapon_frag_drone",
+   "TryUsingBurnCardWeapon": "ResourceTF2Boost_TryUseWeapon",
+   "WaitForEnemyNotification": "ResourceTF2Ability_WaitForEnemyNotification"
+  },
+  "edits": [
+   [
+    0,
+    0,
+    "untyped\n"
+   ],
+   [
+    450,
+    36,
+    ""
+   ],
+   [
+    496,
+    2,
+    ""
+   ]
+  ]
+ },
+ "scripts/vscripts/weapons/resource_tf2_mp_weapon_grenade_sonar.nut": {
+  "source": "scripts/vscripts/weapons/mp_weapon_grenade_sonar.nut",
+  "sha256": "0b6dce50cfeedb86a5c8c08c4d42a81aaa80f4293c0f74e324be8abf3cac3573",
+  "words": {
+   "\"EntitySonarDetectedDisabled\"": "\"ResourceTF2Ability_EntitySonarDetectedDisabled\"",
+   "\"mp_weapon_grenade_sonar\"": "\"mp_weapon_resource_tf2_grenade_sonar\"",
+   "$\"wpn_grenade_sonar_impact\"": "$\"resource/tf2/abilities/wpn_grenade_sonar_impact\"",
+   "AddCallback_ScriptTriggerEnter": "AddCallback_ScriptTriggerEnter_Deprecated",
+   "AddCallback_ScriptTriggerLeave": "AddCallback_ScriptTriggerLeave_Deprecated",
+   "AddSonarStartCallback": "ResourceTF2Ability_AddSonarStartCallback",
+   "ClSonarGrenade_Init": "ResourceTF2Ability_ClSonarGrenade_Init",
+   "CreateTriggerRadiusMultiple": "CreateTriggerRadiusMultiple_Deprecated",
+   "DecrementSonarPerTeam": "ResourceTF2Ability_DecrementSonarPerTeam",
+   "EntitySonarDetectedDisabled": "ResourceTF2Ability_EntitySonarDetectedDisabled",
+   "EntitySonarDetectedEnabled": "ResourceTF2Ability_EntitySonarDetectedEnabled",
+   "IncrementSonarPerTeam": "ResourceTF2Ability_IncrementSonarPerTeam",
+   "OnProjectileCollision_weapon_grenade_sonar": "ResourceTF2Ability_OnProjectileCollision_weapon_grenade_sonar",
+   "OnProjectileIgnite_weapon_grenade_sonar": "ResourceTF2Ability_OnProjectileIgnite_weapon_grenade_sonar",
+   "OnSonarTriggerEnter": "ResourceTF2Ability_OnSonarTriggerEnter",
+   "OnSonarTriggerLeave": "ResourceTF2Ability_OnSonarTriggerLeave",
+   "OnSonarTriggerLeaveInternal": "ResourceTF2Ability_OnSonarTriggerLeaveInternal",
+   "PlayBattleChatterLine": "PlayBattleChatterLineToSpeakerAndTeam",
+   "PlayLoopingSonarSound": "ResourceTF2Ability_PlayLoopingSonarSound",
+   "ScriptTriggerSetEnabled": "ScriptTriggerSetEnabled_Deprecated",
+   "SonarEnd": "ResourceTF2Ability_SonarEnd",
+   "SonarGrenadeThink": "ResourceTF2Ability_SonarGrenadeThink",
+   "SonarGrenade_Init": "ResourceTF2Ability_SonarGrenade_Init",
+   "SonarStart": "ResourceTF2Ability_SonarStart",
+   "StatusEffect_Get": "StatusEffect_GetSeverity"
+  },
+  "edits": [
+   [
+    0,
+    4,
+    ""
+   ],
+   [
+    5,
+    3,
+    ""
+   ],
+   [
+    247,
+    36,
+    ""
+   ],
+   [
+    433,
+    1,
+    "1250.0"
+   ],
+   [
+    729,
+    2,
+    ""
+   ],
+   [
+    732,
+    3,
+    "1250.0"
+   ],
+   [
+    736,
+    3,
+    "1.0"
+   ],
+   [
+    740,
+    1,
+    "false"
+   ]
+  ]
+ },
+ "scripts/vscripts/weapons/resource_tf2_mp_weapon_smart_pistol.nut": {
+  "source": "scripts/vscripts/weapons/mp_weapon_smart_pistol.nut",
+  "sha256": "0080483bd39da319a033829099bc975b429f3ea30a963b5248cba4b0af84d492",
+  "words": {
+   "$\"P_smartpistol_lockon\"": "$\"resource/tf2/abilities/P_smartpistol_lockon\"",
+   "$\"P_smartpistol_lockon_FP\"": "$\"resource/tf2/abilities/P_smartpistol_lockon_FP\"",
+   "MpWeaponSmartPistol_Init": "ResourceTF2Ability_MpWeaponSmartPistol_Init",
+   "OnWeaponActivate_weapon_smart_pistol": "ResourceTF2Ability_OnWeaponActivate_weapon_smart_pistol",
+   "OnWeaponBulletHit_weapon_smart_pistol": "ResourceTF2Ability_OnWeaponBulletHit_weapon_smart_pistol",
+   "OnWeaponDeactivate_weapon_smart_pistol": "ResourceTF2Ability_OnWeaponDeactivate_weapon_smart_pistol",
+   "OnWeaponPrimaryAttack_weapon_smart_pistol": "ResourceTF2Ability_OnWeaponPrimaryAttack_weapon_smart_pistol",
+   "OnWeaponStartZoomIn_weapon_smart_pistol": "ResourceTF2Ability_OnWeaponStartZoomIn_weapon_smart_pistol",
+   "OnWeaponStartZoomOut_weapon_smart_pistol": "ResourceTF2Ability_OnWeaponStartZoomOut_weapon_smart_pistol",
+   "SmartWeaponFireSound": "ResourceTF2Ability_SmartWeaponFireSound"
+  },
+  "edits": []
+ },
+ "scripts/vscripts/weapons/resource_tf2_npc_turretplasma.gnut": {
+  "source": "scripts/vscripts/weapons/mp_weapon_turretplasma.nut",
+  "sha256": "7fb0d79ede0adac992e4870fe23353e947a42d903775e255af8d5094917af510",
+  "words": {
+   "OnWeaponNpcPrimaryAttack_TurretPlasma_Mega": "ResourceTF2Boost_OnWeaponNpcPrimaryAttack_TurretPlasma"
+  },
+  "edits": [
+   [
+    1,
+    4,
+    ""
+   ],
+   [
+    16,
+    26,
+    "ResourceTF2Boost_OnWeaponNpcPreAttack_TurretPlasma"
+   ],
+   [
+    57,
+    1,
+    "owner"
+   ],
+   [
+    65,
+    21,
+    ""
+   ],
+   [
+    87,
+    1,
+    "flags"
+   ],
+   [
+    95,
+    0,
+    "WeaponFireBoltParams params\n    params.pos = attackParams.pos\n    params.dir = attackParams.dir\n    params.speed = 1.0\n    params.scriptTouchDamageType = flags\n    params.scriptExplosionDamageType = flags\n    params.clientPredicted = owner.IsPlayer()\n    params.additionalRandomSeed = 0\n"
+   ],
+   [
+    96,
+    1,
+    "bolt"
+   ],
+   [
+    102,
+    21,
+    "params"
+   ],
+   [
+    127,
+    1,
+    "IsValid( bolt"
+   ],
+   [
+    129,
+    146,
+    ""
+   ],
+   [
+    295,
+    1,
+    "bolt"
+   ],
+   [
+    301,
+    1,
+    "0"
+   ],
+   [
+    303,
+    1,
+    "bolt"
+   ],
+   [
+    311,
+    1,
+    "bolt"
+   ],
+   [
+    319,
+    1,
+    "bolt"
+   ],
+   [
+    327,
+    1,
+    "bolt"
+   ],
+   [
+    341,
+    1,
+    "ResourceTF2Boost_OnWeaponNpcPreAttack_TurretPlasma"
+   ],
+   [
+    351,
+    89,
+    ""
+   ]
+  ]
+ },
+ "scripts/vscripts/weapons/resource_tf2_npc_yh803.gnut": {
+  "source": "scripts/vscripts/weapons/mp_weapon_yh803.nut",
+  "sha256": "dca151876c74ec6b82c0a87940410f7ca923fc41b9f904f4562a5cecf107c33d",
+  "words": {},
+  "edits": [
+   [
+    1,
+    4,
+    ""
+   ],
+   [
+    12,
+    128,
+    "ResourceTF2Boost_OnWeaponNpcPrimaryAttack_weapon_yh803"
+   ],
+   [
+    143,
+    102,
+    "ResourceTF2Boost_OnWeaponNpcPrimaryAttack_weapon_yh803"
+   ],
+   [
+    256,
+    1,
+    "owner"
+   ],
+   [
+    267,
+    1,
+    "owner"
+   ]
+  ]
+ },
+ "scripts/vscripts/weapons/resource_tf2_sh_deployable.gnut": {
+  "source": "scripts/vscripts/weapons/sh_deployable.gnut",
+  "sha256": "805f3a2a697905b3b356631c523c41c581c6b9ef427381b4bd1eaef6264ae4cd",
+  "words": {
+   "DEPLOYABLE_THROW_POWER": "ResourceTF2Ability_DEPLOYABLE_THROW_POWER",
+   "GetDeployableThrowStartPos": "ResourceTF2Ability_GetDeployableThrowStartPos",
+   "GetDeployableThrowVelocity": "ResourceTF2Ability_GetDeployableThrowVelocity",
+   "OnProjectileCollision_weapon_deployable": "ResourceTF2Ability_OnProjectileCollision_weapon_deployable",
+   "OnProjectilePlanted": "ResourceTF2Ability_OnProjectilePlanted",
+   "ThrowDeployable": "ResourceTF2Ability_ThrowDeployable"
+  },
+  "edits": [
+   [
+    60,
+    0,
+    "null"
+   ],
+   [
+    181,
+    0,
+    "ResourceTF2Ability_FireGrenade("
+   ],
+   [
+    182,
+    3,
+    ","
+   ]
+  ]
+ },
+ "scripts/vscripts/weapons/resource_tf2_sh_stim.gnut": {
+  "source": "scripts/vscripts/weapons/sh_stim.gnut",
+  "sha256": "0da68048b95ea45a3463b85e320175380e87ab46a5bb9990b3856a59ad7f222f",
+  "words": {
+   "\"EndStim\"": "\"ResourceTF2Ability_EndStim\"",
+   "\"StopEndlessStim\"": "\"ResourceTF2Ability_StopEndlessStim\"",
+   "$\"P_heal\"": "$\"resource/tf2/abilities/P_heal\"",
+   "$\"P_pilot_stim_hld\"": "$\"resource/tf2/abilities/P_pilot_stim_hld\"",
+   "COCKPIT_STIM_FX": "ResourceTF2Ability_COCKPIT_STIM_FX",
+   "EndlessStimBegin": "ResourceTF2Ability_EndlessStimBegin",
+   "EndlessStimEnd": "ResourceTF2Ability_EndlessStimEnd",
+   "PILOT_STIM_HLD_FX": "ResourceTF2Ability_PILOT_STIM_HLD_FX",
+   "STIM_EFFECT_SEVERITY": "ResourceTF2Ability_STIM_EFFECT_SEVERITY",
+   "StimPlayer": "ResourceTF2Ability_StimPlayer",
+   "StimPlayer_Internal": "ResourceTF2Ability_StimPlayer_Internal",
+   "StimScreenFXThink": "ResourceTF2Ability_StimScreenFXThink",
+   "StimShared_Init": "ResourceTF2Ability_StimShared_Init",
+   "StimThink": "ResourceTF2Ability_StimThink",
+   "StimVisualsDisabled": "ResourceTF2Ability_StimVisualsDisabled",
+   "StimVisualsEnabled": "ResourceTF2Ability_StimVisualsEnabled"
+  },
+  "edits": [
+   [
+    0,
+    0,
+    "untyped\n#if CLIENT\nglobal function ResourceTF2Ability_StimVisualsEnabled\nglobal function ResourceTF2Ability_StimVisualsDisabled\n#endif\n\n"
+   ],
+   [
+    56,
+    18,
+    ""
+   ],
+   [
+    551,
+    0,
+    "stimWeapon = ent.GetOffhandWeapon( OFFHAND_TACTICAL )\n\tif ( !IsValid( stimWeapon ) || stimWeapon.GetWeaponClassName() != \"mp_ability_resource_tf2_heal\" )\n\t\treturn\n\tif ( ent != GetLocalViewPlayer() )\n\t\treturn\n\n\tentity"
+   ]
+  ]
+ }
+}

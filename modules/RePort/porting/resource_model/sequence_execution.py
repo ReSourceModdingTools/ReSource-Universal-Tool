@@ -93,12 +93,7 @@ def execute_sequences(
             if frames < 0 or frames > 1000000:
                 raise FormatError('Invalid source animation duration in workload estimate')
             work += frames * bone_count
-        cap = max(1, (work + 499999) // 500000)
-        settings['workers'] = min(settings['workers'], cap)
-        if settings['workers'] == 1:
-            settings['backend'] = 'serial'
         settings['source_frame_bone_estimate'] = work
-        settings['auto_worker_workload_cap'] = cap
     if not labels:
         converted, report = _sequence_job(data, bone_count, external_ani, layer_guids, None, hierarchy_options)
         return converted, {
@@ -126,7 +121,7 @@ def execute_sequences(
     retained = 0
     receipt_bytes = receipt_records = 0
     memory = settings.get('available_memory_bytes')
-    budget = min(2 * 1024**3, int(memory * 0.25)) if memory else 128 * 1024**2
+    budget = memory if memory else 128 * 1024**2
     try:
         for indices in chunks:
             futures[

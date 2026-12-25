@@ -1,18 +1,20 @@
 {
   "date": "2026-12-06",
   "sourceFiles": {
-    "sources\\engine_capacity\\asset_identity_watch.hpp": "1044df6e043a59764b124f7c89c246d8252572f9cd880a5da78d17957fe74601",
-    "sources\\engine_capacity\\asset_tracker_plugin.cpp": "6d4dcf3ebdbdcda9b4925cd68e6751aaae12def930c97fd93826a7ced073fc18",
-    "sources\\engine_capacity\\atlas_metadata.hpp": "51424e3287d4c16cd2990f7f54b1b1e4352d575a3b9941e788fab6ceb16daa76",
-    "sources\\engine_capacity\\material_allocator.hpp": "54e4eb1079ea8e8c667e195e019eb6755eb61e2b908b98c8e8d13f230f30a09f",
-    "sources\\engine_capacity\\material_index_mapping.hpp": "bf7ea2bc17c0383ec43b7f5516427d0d7256055d043612dd2c7e3e787e9148ab",
+    "sources\\engine_capacity\\asset_tracker_plugin.cpp": "7f1758ed7c4ee6a90212708d8e5dd967816ccb3944067dc03907f965705456e3",
+    "sources\\engine_capacity\\atlas_metadata.hpp": "dd76d76f9895f8b1fb8529bf31dad211c5262ee04515ed9bf262d30214364611",
+    "sources\\engine_capacity\\material_allocator.hpp": "67f0a2158170d14bb5fe506817326985ccbc250dcf5869f219bf3525045fedc9",
+    "sources\\engine_capacity\\material_index_mapping.hpp": "2142876a4d047f2a4aa51053a07db785456c48dc47c36b4cf094f27fea210278",
+    "sources\\engine_capacity\\native_patch.hpp": "4108de3f3bcfdd8610f6beb88f4fc609f0046c97822bdfa9fb302d879ff243b2",
     "sources\\engine_capacity\\pakparse-authoritative-pool.cpp": "fa64539014f2990effff449b7223089ed2e56bdcb1cf8a6eaa4469ba291da735",
-    "sources\\engine_capacity\\partial_map_cleanup.hpp": "f705225ad21884c53ba163648cdea3a51359d071b0d6b69180f497e86e461c79",
-    "sources\\engine_capacity\\profile.inl": "6c561cf8a64566527259177fb069a6b1f86ecb7d141ab097c32d6a03179388fc",
+    "sources\\engine_capacity\\partial_map_cleanup.hpp": "0dd25d322c948bb5b0f69fe34faa649a9a76b07bc955fd7c750c2058f73960ab",
+    "sources\\engine_capacity\\profile.inl": "1eedd3f502de5b8c0e22f2b248ca7693ac933f41bcbec156049516ec325ae000",
     "sources\\engine_capacity\\RETAINED-README.md": "3c1dd0040f8d3a8b1af6d7f723b6a2edb0b3ea5ee16417d2d1617c5063587f7f",
     "sources\\engine_capacity\\server_sound_registry.hpp": "806fed0e8b604ff9ced12e1d6cf9ca6299227fe9d1f3c9dbfa626afd83096d7e",
-    "sources\\engine_capacity\\tracker_migration.hpp": "720a2f08dda5b819c1c482867f3cff7ae60303f2cc254d2b99b5a9adf1d0ff31",
-    "sources\\engine_capacity\\tracker_storage.hpp": "a9202aa4c7d8bacbf1b1acf5b46fcd625b0982a766113bde7bfd6e2bc5811796",
+    "sources\\engine_capacity\\sound_bank_slots.hpp": "84dc51af2c21bf44dfdf6a8a1b9377c66fee8fe49115678b5302f3728ebdadbc",
+    "sources\\engine_capacity\\tracker_migration.hpp": "228aef36f28abce56a89ad383991e75966f40cade283518fa9b520b61947b307",
+    "sources\\engine_capacity\\tracker_storage.hpp": "d49af26a058a761aab6baae645400d4a04024f4420bce266821375a13de2c3f3",
+    "sources\\engine_capacity\\weapon_mod_names.hpp": "16350b147b8ae89efd1336eb24d62d5c43a644ce004745942407d89e15174596",
     "sources\\ReSourceGraphicsDebug\\engine_convars.inl": "2561fac4a9e295e3f684478a3163fed1be6747bf9747277d02fbac9908581166",
     "sources\\ReSourceGraphicsDebug\\engine_profile.hpp": "0684db60482e2f29b3e478394f1b67aa02837eb3871ee4cd4eee51cf8e71995e",
     "sources\\ReSourceGraphicsDebug\\RETAINED-README.md": "90628960a0b15da1f00ec283bfff341b42670c6b2b3af9bddfa7c617a9593265",
@@ -22,9 +24,7 @@
     "sources\\RSCPUD\\RETAINED-README.md": "8333cac70ff6251ef92d7f2764a6fb2a1480355288beb8e55a1dd06e5a9c8476",
     "sources\\RSCPUD\\rscpud.cpp": "f37d36262b1f9519ba62d319bb0f562dd643da2297a4c893aa3bfa0f858ff26b",
     "sources\\RSCPUD\\rscpud_api.hpp": "13c84d367b5fa346aadb83d66ba97f258b1ddb6748e5cf93655680320ec6147f",
-    "sources\\RSCPUD\\rscpud_panel.hpp": "a1617b5648d30cf0ba75fa6ad50b93c96e87b016aaa1cd1ad3e7b03568afcf99",
-    "sources\\engine_capacity\\native_patch.hpp": "4108de3f3bcfdd8610f6beb88f4fc609f0046c97822bdfa9fb302d879ff243b2",
-    "sources\\engine_capacity\\sound_bank_slots.hpp": "84dc51af2c21bf44dfdf6a8a1b9377c66fee8fe49115678b5302f3728ebdadbc"
+    "sources\\RSCPUD\\rscpud_panel.hpp": "a1617b5648d30cf0ba75fa6ad50b93c96e87b016aaa1cd1ad3e7b03568afcf99"
   },
   "runtimeStatus": "Current staged watchdog source; earlier installed DLL hashes differ. Building does not install."
 }

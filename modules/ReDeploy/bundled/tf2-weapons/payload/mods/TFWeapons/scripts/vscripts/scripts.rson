@@ -1,0 +1,12 @@
+When: "SERVER || CLIENT"
+Scripts:
+[
+	weapons/sh_resource_tf2_weapon_fire.gnut
+	sh_TFWeapons_assets.gnut
+	sh_TFWeapons.gnut
+]
+When: "CLIENT"
+Scripts:
+[
+	cl_TFWeapons_charge.gnut
+]

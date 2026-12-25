@@ -1,0 +1,8 @@
+{
+ "format": "resource-plugin-build-v1",
+ "name": "ResourceCoreScriptOverrides",
+ "standard": "c++20",
+ "sources": [
+  "core_script_overrides.cpp"
+ ]
+}

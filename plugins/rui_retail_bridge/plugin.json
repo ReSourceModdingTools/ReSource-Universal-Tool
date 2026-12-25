@@ -1,6 +1,6 @@
 {
   "format": "resource-plugin-info-v1",
   "label": "RUI Retail Bridge",
-  "about": "Source template that ReInterface compiles so RUIs from later Apex versions can run in Season 3. There is nothing to install by hand.",
+  "about": "Lets RUIs from Titanfall 2 and later Apex versions run in Season 3. ReInterface puts a copy beside the RUIs it converts, so there is nothing to install by hand.",
   "files": []
 }

@@ -1,0 +1,11 @@
+{
+  "format": "resource-bundled-mod-v1",
+  "label": "Asset Limit Expansion",
+  "about": "Raises the number of assets and UI images the game can hold, so large sets of mods load together.",
+  "category": "general",
+  "order": 30,
+  "plugins": [
+    "engine_capacity",
+    "s3-atlas-limit"
+  ]
+}

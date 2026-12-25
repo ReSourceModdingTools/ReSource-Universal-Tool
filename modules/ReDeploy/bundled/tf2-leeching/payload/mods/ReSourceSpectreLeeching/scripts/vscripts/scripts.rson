@@ -1,0 +1,5 @@
+When: "SERVER"
+Scripts:
+[
+    sv_resource_spectre_leeching.gnut
+]

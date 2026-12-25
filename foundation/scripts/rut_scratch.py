@@ -9,7 +9,10 @@ import atexit
 import ctypes
 import os
 import shutil
+import stat
 import tempfile
+from concurrent.futures import ThreadPoolExecutor
+from contextvars import copy_context
 from ctypes import wintypes
 from pathlib import Path
 
@@ -42,6 +45,63 @@ def own(path):
         except OSError:
             pass
     return path
+
+
+def by_folder(work, items, place):
+    """Run work on every item, each folder on 1 thread. place(item) is the file it makes or removes. Results keep the order.
+
+    Threads that make files in the same folder wait for each other: Windows then
+    places about 200 a second, and 15,000 when every thread has its own folder.
+    """
+    items = list(items)
+    folders = {}
+    for index, item in enumerate(items):
+        folders.setdefault(os.path.normcase(os.path.dirname(place(item))), []).append(index)
+    results = [None] * len(items)
+
+    def run(indexes):
+        for index in indexes:
+            results[index] = work(items[index])
+
+    with ThreadPoolExecutor() as pool:
+        jobs = [pool.submit(copy_context().run, run, indexes) for indexes in folders.values()]
+        try:
+            for job in jobs:
+                job.result()
+        finally:
+            for job in jobs:
+                job.cancel()
+    return results
+
+
+def _delete(path):
+    try:
+        os.unlink(path)
+    except PermissionError:
+        # Links to 1 file share its read-only flag, so another thread may have cleared it by now: always try again.
+        os.chmod(path, stat.S_IREAD | stat.S_IWRITE)
+        os.unlink(path)
+
+
+def _files(folder):
+    """The files in a folder and its own folders. A link to a folder is not entered."""
+    folders = [folder]
+    while folders:
+        with os.scandir(folders.pop()) as entries:
+            for entry in entries:
+                if entry.is_symlink() or entry.is_junction():
+                    continue
+                if entry.is_dir(follow_symlinks=False):
+                    folders.append(entry.path)
+                else:
+                    yield entry.path
+
+
+def remove(folder):
+    """Delete a folder RUT made, many files at a time. Its caches are read-only, so that nothing changes them by accident.
+    A link to another folder is removed, never what is in that folder."""
+    by_folder(_delete, _files(folder), str)
+    shutil.rmtree(folder)
 
 
 def folder(prefix, parent=None):

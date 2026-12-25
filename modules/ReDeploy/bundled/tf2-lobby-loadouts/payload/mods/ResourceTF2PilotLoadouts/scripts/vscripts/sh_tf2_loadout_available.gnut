@@ -1,0 +1,201 @@
+untyped
+
+// Which choices of the catalog are in the game now. The server tests them when the menu opens, because only the server
+// knows which weapons and models the level has loaded. So any mix of weapon, ordnance and pilot mods works.
+
+global function TF2Loadout_Filter
+#if SERVER || CLIENT
+global function TF2Loadout_InitAvailable
+#endif
+#if SERVER
+global function TF2PilotLoadouts_GetAvailable
+#endif
+#if UI
+global function TF2Loadout_AskAvailable
+global function ServerToUI_TF2Loadout_Found
+#endif
+
+const int CHUNK = 16
+
+struct
+{
+ bool filtered = false // server
+ bool asked = false // menu
+ table received = {}
+} file
+
+int function TF2Loadout_CandidateCount(table catalog)
+{
+ return expect int(catalog._candidates.weapons.len()) + expect int(catalog._candidates.models.len())
+}
+
+int function TF2Loadout_ChunkCount(table catalog)
+{
+ return (TF2Loadout_CandidateCount(catalog) + CHUNK - 1) / CHUNK
+}
+
+#if SERVER || CLIENT
+// Both sides register the same message, in the time that the game leaves for mods.
+void function TF2Loadout_InitAvailable()
+{
+ int chunks = TF2Loadout_ChunkCount(TF2PilotLoadouts_GetCatalog())
+ ScriptRemote_RegisterUIFunction("ServerToUI_TF2Loadout_Found", "int", 0, chunks, "int", 0, 1 << CHUNK)
+#if SERVER
+ AddClientCommandCallback("tf2_pilot_loadout_list", TF2Loadout_ListCommand)
+#endif
+}
+#endif
+
+#if SERVER
+array<bool> function TF2Loadout_Test(table catalog)
+{
+ array<bool> found = []
+ array shared = expect array(catalog._candidates.shared)
+ foreach (string name in expect array(catalog._candidates.weapons))
+ {
+  // A class with the name from Titanfall 2 counts only when it is not a weapon of the game's own loot.
+  bool present = WeaponIsPrecached(name)
+  if (present && shared.contains(name) && SURVIVAL_Loot_IsRefValid(name))
+   present = false
+  found.append(present)
+ }
+ foreach (var model in expect array(catalog._candidates.models))
+  found.append(ModelIsPrecached(expect asset(model)))
+ return found
+}
+
+bool function TF2Loadout_ListCommand(entity player, array<string> args)
+{
+ if (!IsValid(player))
+  return false
+ table catalog = TF2PilotLoadouts_GetCatalog()
+ array<bool> found = TF2Loadout_Test(catalog)
+ for (int chunk = 0; chunk < TF2Loadout_ChunkCount(catalog); chunk++)
+ {
+  int bits = 0
+  for (int bit = 0; bit < CHUNK && chunk * CHUNK + bit < found.len(); bit++)
+   if (found[chunk * CHUNK + bit])
+    bits = bits | (1 << bit)
+  Remote_CallFunction_UI(player, "ServerToUI_TF2Loadout_Found", chunk, bits)
+ }
+ return true
+}
+
+table function TF2PilotLoadouts_GetAvailable()
+{
+ table catalog = TF2PilotLoadouts_GetCatalog()
+ if (!file.filtered)
+ {
+  TF2Loadout_Filter(catalog, TF2Loadout_Test(catalog))
+  file.filtered = true
+ }
+ return catalog
+}
+#endif
+
+#if UI
+void function TF2Loadout_AskAvailable()
+{
+ file.asked = true
+ file.received = {}
+ ClientCommand("tf2_pilot_loadout_list")
+}
+
+void function ServerToUI_TF2Loadout_Found(int chunk, int bits)
+{
+ if (!file.asked)
+  return
+ file.received[chunk] <- bits
+ table catalog = TF2PilotLoadouts_GetCatalog()
+ if (file.received.len() < TF2Loadout_ChunkCount(catalog))
+  return
+ file.asked = false
+ array<bool> found = []
+ for (int index = 0; index < TF2Loadout_CandidateCount(catalog); index++)
+  found.append((expect int(file.received[index / CHUNK]) & (1 << (index % CHUNK))) != 0)
+ TF2Loadout_ShowFound(found)
+}
+#endif
+
+// The kits that something in the catalog answers to.
+table function TF2Loadout_KitUsers(table catalog)
+{
+ table users = {}
+ foreach (string group in ["pilot", "primary", "secondary", "weapon3", "ordnance", "suit"])
+  foreach (string id, table record in expect table(catalog[group]))
+   if (group == "pilot" || record.weaponClass != "")
+    foreach (string kit in expect array(record.passiveMods))
+     users[kit] <- true
+ return users
+}
+
+// Takes out what is not in the game. found: one entry for each candidate, weapons first.
+void function TF2Loadout_Filter(table catalog, array<bool> found)
+{
+ table present = {}
+ int index = 0
+ foreach (string key in ["weapons", "models"])
+  foreach (var candidate in expect array(catalog._candidates[key]))
+  {
+   if (found[index])
+    present[candidate] <- true
+   index++
+  }
+
+ array<string> weaponGroups = ["primary", "secondary", "weapon3", "ordnance", "tactical", "suit"]
+ foreach (string group in weaponGroups)
+  foreach (string id, table record in expect table(catalog[group]))
+   record.weaponClass <- expect string(record.weaponClasses[0])
+ table usersBefore = TF2Loadout_KitUsers(catalog)
+
+ foreach (string group in weaponGroups)
+  foreach (string id, table record in clone expect table(catalog[group]))
+  {
+   record.weaponClass = ""
+   foreach (string name in expect array(record.weaponClasses))
+    if (record.weaponClass == "" && name in present)
+     record.weaponClass = name
+   if (record.weaponClass == "" && group != "suit")
+    delete catalog[group][id]
+  }
+ foreach (string id, table pilot in clone expect table(catalog.pilot))
+  if (!(pilot.bodyModel in present) || !(pilot.armsModel in present))
+   delete catalog.pilot[id]
+ table races = {}
+ foreach (string id, table suit in clone expect table(catalog.suit))
+ {
+  foreach (string race, string pilot in clone expect table(suit.pilots))
+  {
+   if (pilot in catalog.pilot)
+    races[race] <- true
+   else
+    delete suit.pilots[race]
+  }
+  if (suit.pilots.len() == 0 && suit.weaponClass == "")
+   delete catalog.suit[id]
+ }
+ foreach (string id, table record in clone expect table(catalog.race))
+  if (!(id in races))
+   delete catalog.race[id]
+ if (catalog.pilot.len() == 0)
+  catalog.execution = {}
+
+ // A kit without anything that answers to it does nothing, except the kits that this menu does itself.
+ table usersAfter = TF2Loadout_KitUsers(catalog)
+ foreach (string group in ["passive1", "passive2"])
+  foreach (string id, table record in clone expect table(catalog[group]))
+  {
+   string kit = expect string(record.passive)
+   if (kit in usersBefore && !(kit in usersAfter) && !catalog._ownKits.contains(kit))
+    delete catalog[group][id]
+  }
+
+ foreach (string group, array ids in clone expect table(catalog._order))
+ {
+  array left = []
+  foreach (string id in ids)
+   if (id in catalog[group])
+    left.append(id)
+  catalog._order[group] = left
+ }
+}

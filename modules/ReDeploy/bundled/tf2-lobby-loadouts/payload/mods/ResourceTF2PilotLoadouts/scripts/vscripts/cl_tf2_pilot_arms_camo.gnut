@@ -1,0 +1,27 @@
+untyped
+
+global function TF2PilotLoadouts_InitArmsCamo
+
+void function TF2PilotLoadouts_InitArmsCamo()
+{
+ AddCallback_OnSelectedWeaponChanged(TF2PilotLoadouts_ArmsCamoWeaponChanged)
+}
+void function TF2PilotLoadouts_ArmsCamoWeaponChanged(entity weapon)
+{
+ thread TF2PilotLoadouts_ApplyArmsCamo()
+}
+void function TF2PilotLoadouts_ApplyArmsCamo()
+{
+ WaitFrame()
+ entity player = GetLocalViewPlayer()
+ if (!IsValid(player))
+  return
+ entity arms = player.GetViewModelArmsAttachment()
+ if (!IsValid(arms))
+  return
+ asset model = arms.GetModelName()
+ if (TF2Loadout_GetSourceCamoSkin(model, 1) < 0)
+  return
+ arms.SetSkin(player.GetSkin())
+ arms.SetCamo(-1)
+}

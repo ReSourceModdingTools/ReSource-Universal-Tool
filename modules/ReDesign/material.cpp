@@ -1,11 +1,11 @@
 #include "foundation/core.hpp"
 #include "formats/material.hpp"
 #include "foundation/guid.hpp"
+#include "foundation/text_out.hpp"
 #include <algorithm>
 #include <array>
+#include <charconv>
 #include <mutex>
-#include <sstream>
-#include <iomanip>
 
 // Original bounded profile adapters. Field facts from saved declarative
 // MaterialAssetHeader_v12/v15/v16/v22/v23_{1,2} and msnp-v1 layouts.
@@ -131,16 +131,22 @@ std::string name_at(const Package &p, U record)
 }
 std::string hex(U value)
 {
-    std::ostringstream s;
-    s << "0x" << std::hex << value;
-    return json_string(s.str());
+    std::array<char, 16> digits;
+    const auto end = std::to_chars(digits.data(), digits.data() + digits.size(), value, 16).ptr;
+    return "\"0x" + std::string(digits.data(), end) + '"';
 }
 std::string hex_bytes(View v, Range r)
 {
-    std::ostringstream out;
-    for (auto b : v.slice(r.offset, r.size).bytes)
-        out << std::hex << std::setw(2) << std::setfill('0') << unsigned(b);
-    return out.str();
+    constexpr char digits[] = "0123456789abcdef";
+    const auto bytes = v.slice(r.offset, r.size).bytes;
+    std::string out;
+    out.reserve(bytes.size() * 2);
+    for (auto b : bytes)
+    {
+        out += digits[b >> 4];
+        out += digits[b & 15];
+    }
+    return out;
 }
 void naming(Material &m, U guid)
 {
@@ -281,7 +287,7 @@ Material decode(const Package &p, const Asset &a, std::span<const Package> loade
 }
 std::string identities(const Material &m)
 {
-    std::ostringstream out;
+    TextOut out;
     out << "{";
     bool comma = false;
     for (size_t i = 0; i < m.textures.size(); ++i)
@@ -298,7 +304,7 @@ std::string identities(const Material &m)
 std::string state_json(View v, Range state, unsigned targets)
 {
     const U at = state.offset, flags = targets * 4;
-    std::ostringstream s;
+    TextOut s;
     s << "{\"blendStates\":[";
     for (unsigned i = 0; i < targets; ++i)
     {
@@ -429,7 +435,7 @@ std::string material_report(const Package &p)
 {
     if (p.format != "rpak")
         throw Error("Material report requires an RPAK package");
-    std::ostringstream out;
+    TextOut out;
     out << "{\"schema\":\"resource-material-report-v1\",\"materials\":[";
     bool comma = false;
     for (const auto &a : p.assets)
@@ -554,7 +560,7 @@ ExportResult export_material(const Package &p, const Asset &a)
     const auto route = path_text(checked_relative(m.logical));
     const auto stem = route.substr(0, route.size() - 5);
     const auto surface = material_surface_props(p, a);
-    std::ostringstream out;
+    TextOut out;
     out << "{\"name\":" << json_string(m.name) << ",\"version\":" << a.version << ",\"headerBytes\":" << a.header.size
         << ",\"nativeHeaderHex\":" << json_string(hex_bytes(v, a.header)) << ",\"width\":" << v.u16(h + q.dimensions)
         << ",\"height\":" << v.u16(h + q.dimensions + 2) << ",\"depth\":" << v.u16(h + q.dimensions + 4)

@@ -1,0 +1,219 @@
+untyped
+
+#if SERVER
+global function CodeCallback_ResourceTitanfallPilotLoadouts_ModInit
+global function TF2PilotLoadouts_GetSelected
+global function TF2PilotLoadouts_ResolveExecution
+
+struct
+{
+ table selected = {}
+ table<entity, array<string> > savedCommands = {}
+ table lastExecution = {}
+} file
+
+void function CodeCallback_ResourceTitanfallPilotLoadouts_ModInit()
+{
+ TF2PilotLoadouts_PrecacheModels()
+ TF2PilotLoadouts_InitHealthRegen()
+ TF2Loadout_InitAvailable()
+ AddClientCommandCallback("tf2_pilot_loadout_apply", TF2PilotLoadouts_ApplyCommand)
+ AddClientCommandCallback("tf2_pilot_loadout_weapon3", TF2PilotLoadouts_ThirdWeaponCommand)
+ AddCallback_OnPlayerRespawned(TF2PilotLoadouts_OnRespawned)
+}
+
+void function TF2PilotLoadouts_OnRespawned(entity player)
+{
+ if (player in file.savedCommands)
+  thread TF2PilotLoadouts_RestoreAfterSpawn(player)
+}
+
+void function TF2PilotLoadouts_RestoreAfterSpawn(entity player)
+{
+ player.EndSignal("OnDestroy")
+ WaitFrame()
+ if (IsAlive(player) && player in file.savedCommands)
+  TF2PilotLoadouts_ApplyCommand(player, clone file.savedCommands[player])
+}
+
+table function TF2PilotLoadouts_GetSelected(entity player)
+{
+ return expect table( player in file.selected ? file.selected[player] : {} )
+}
+
+table function TF2PilotLoadouts_ResolveExecution(entity player)
+{
+ table selected = clone TF2PilotLoadouts_GetSelected(player)
+ if (!("execution" in selected))
+  return selected
+ table catalog = TF2PilotLoadouts_GetAvailable()
+ string chosen = expect string( selected.execution.execution )
+ if ("randomSelector" in selected.execution && selected.execution.randomSelector)
+ {
+  array<string> possible = []
+  string previous = expect string( player in file.lastExecution ? file.lastExecution[player] : "" )
+  foreach (string id, table execution in catalog.execution)
+  {
+   if (!("attackerAnimation3p" in execution) || !("targetAnimation3p" in execution))
+    continue
+   if ("randomSelector" in execution && execution.randomSelector)
+    continue
+   if (id != previous)
+    possible.append(id)
+  }
+  // Like the source game, never the one from before again, unless there is no other.
+  if (possible.len() == 0)
+   chosen = previous != "" ? previous : chosen
+  else
+  {
+   possible.randomize()
+   chosen = possible[0]
+  }
+  selected.execution = catalog.execution[chosen]
+ }
+ file.lastExecution[player] <- chosen
+ return selected
+}
+
+bool function TF2PilotLoadouts_ThirdWeaponCommand(entity player, array<string> args)
+{
+ if (!IsValid(player) || !IsAlive(player) || args.len() != 0 || !(player in file.selected))
+  return false
+ table selected = expect table( file.selected[player] )
+ if (!("weapon3" in selected))
+  return false
+ player.SetActiveWeaponByName(eActiveInventorySlot.mainHand, expect string( selected.weapon3.weaponClass ))
+ return true
+}
+
+// The mods of a ported weapon can differ from those in the catalog when its mod is older or newer than this menu.
+void function TF2PilotLoadouts_AddMod(array<string> mods, array<string> known, string mod)
+{
+ if (mod != "" && known.contains(mod) && !mods.contains(mod))
+  mods.append(mod)
+}
+
+bool function TF2PilotLoadouts_ApplyCommand(entity player, array<string> args)
+{
+ if (!IsValid(player) || !player.IsPlayer() || !IsAlive(player))
+  return false
+ table catalog = TF2PilotLoadouts_GetAvailable()
+ if (args.len() != catalog._applyFields.len())
+  return false
+ // An empty choice means that nothing of its kind is in the game. That part of the player stays as it is.
+ table selected = {}
+ table ids = {}
+ foreach (int i, string field in expect array(catalog._applyFields))
+ {
+  string group = ""
+  foreach (table meta in expect array(catalog._fields))
+   if (meta.field == field)
+    group = expect string( meta.group )
+  string id = args[i] == "-" ? "" : args[i]
+  if (!(group in catalog))
+   return false
+  ids[field] <- id
+  if (id in catalog[group])
+   selected[field] <- expect table( catalog[group][id] )
+  else if (id != "")
+  {
+   printt("[TF2PilotLoadouts] Not in the game", field, id)
+   return false
+  }
+ }
+ table pilot = {}
+ if ("suit" in selected)
+ {
+  if (ids.race in selected.suit.pilots)
+   pilot = expect table( catalog.pilot[selected.suit.pilots[ids.race]] )
+  selected.tactical <- selected.suit
+ }
+
+ // Check everything before anything of the player changes.
+ foreach (table meta in expect array(catalog._fields))
+ {
+  if (!("parentField" in meta) || !(meta.field in selected))
+   continue
+  table record = expect table( selected[meta.field] )
+  if (record.mod != "" && !record.parents.contains(ids[meta.parentField]))
+   return false
+ }
+ if ("camoIndex" in selected && "weaponSkinIndex" in selected.camoIndex)
+  return false
+ array<string> weapons = []
+ foreach (string field in ["primary", "secondary", "weapon3", "ordnance", "tactical"])
+ {
+  if (!(field in selected) || selected[field].weaponClass == "")
+   continue
+  string cosmeticField = field + "CamoIndex"
+  if (cosmeticField in selected && "weaponSkinIndex" in selected[cosmeticField] && !selected[cosmeticField].parents.contains(ids[field]))
+   return false
+  weapons.append(field)
+ }
+ array<string> passives = []
+ foreach (string field in ["passive1", "passive2"])
+  if (field in selected)
+   passives.append(expect string( selected[field].passive ))
+ if (pilot.len() > 0)
+ {
+  selected.pilot <- pilot
+  array<string> settingsMods = []
+  foreach (string passive in passives)
+   if (pilot.passiveMods.contains(passive))
+    settingsMods.append(passive)
+  asset body = expect asset( pilot.bodyModel )
+  player.SetPlayerSettingsWithMods(expect asset( pilot.playerSettings ), settingsMods)
+  player.SetBodyModelOverride(body)
+  player.SetArmsModelOverride(expect asset( pilot.armsModel ))
+  int camo = "camoIndex" in selected ? expect int( selected.camoIndex.camoIndex ) : 0
+  int skin = TF2Loadout_GetSourceCamoSkin(body, camo)
+  player.SetSkin(camo > 0 && skin >= 0 ? skin : expect int( pilot.baseSkinIndex ))
+  player.SetCamo(-1)
+ }
+ foreach (string field in weapons)
+ {
+  table record = expect table( selected[field] )
+  string weaponClass = expect string( record.weaponClass )
+  array<string> known = GetWeaponMods_Global(weaponClass)
+  array<string> mods = []
+  foreach (string sourceMod in expect array(record.mods))
+   TF2PilotLoadouts_AddMod(mods, known, sourceMod)
+  foreach (table meta in expect array(catalog._fields))
+   if ("parentField" in meta && meta.parentField == field && meta.field in selected)
+    TF2PilotLoadouts_AddMod(mods, known, expect string( selected[meta.field].mod ))
+  foreach (string passive in passives)
+   if (record.passiveMods.contains(passive))
+    TF2PilotLoadouts_AddMod(mods, known, passive)
+  entity weapon
+  if ("offhandSlot" in record)
+  {
+   player.TakeOffhandWeapon(expect int( record.offhandSlot ))
+   player.GiveOffhandWeapon(weaponClass, expect int( record.offhandSlot ), mods)
+   weapon = player.GetOffhandWeapon(expect int( record.offhandSlot ))
+  }
+  else
+  {
+   player.TakeNormalWeaponByIndexNow(expect int( record.inventorySlot ))
+   weapon = player.GiveWeapon(weaponClass, expect int( record.inventorySlot ), mods)
+  }
+  string camoField = field + "CamoIndex"
+  if (IsValid(weapon) && camoField in selected && "camoSkinIndex" in record)
+  {
+   // The camos are skins of the ported model, after its own.
+   table paint = expect table( selected[camoField] )
+   int camo = expect int( paint.camoIndex )
+   if ("weaponSkinIndex" in paint)
+    weapon.SetSkin(expect int( paint.weaponSkinIndex ))
+   else
+    weapon.SetSkin(camo > 0 ? expect int( record.camoSkinIndex ) + camo - 1 : expect int( record.baseSkinIndex ))
+   weapon.SetCamo(-1)
+  }
+ }
+ TF2PilotLoadouts_StartHealthRegen(player, passives.contains("pas_fast_health_regen"))
+ file.selected[player] <- selected
+ file.savedCommands[player] <- clone args
+ if (weapons.contains("primary"))
+  player.SetActiveWeaponByName(eActiveInventorySlot.mainHand, expect string( selected.primary.weaponClass ))
+ return true
+}
+#endif

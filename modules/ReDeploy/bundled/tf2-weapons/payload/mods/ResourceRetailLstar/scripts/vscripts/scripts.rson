@@ -1,0 +1,12 @@
+When: "SERVER || CLIENT"
+Scripts:
+[
+	sh_resource_retail_lstar_assets.gnut
+	sh_resource_retail_lstar.gnut
+	sh_resource_retail_lstar_init.gnut
+]
+When: "CLIENT"
+Scripts:
+[
+	cl_resource_retail_lstar_heat.gnut
+]

@@ -48,6 +48,7 @@ ROOT_FIELDS = {
     'use height in yaw': (4, 'B', 0x126, False),
     'warm-up time': (3, 'f', 0x120, 0.0),
     'draw with screen space': (4, 'B', 0x100, False),
+    'draw through leafsystem': (4, 'B', 0x101, True),
 }
 
 

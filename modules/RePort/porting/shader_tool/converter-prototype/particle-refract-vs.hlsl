@@ -17,7 +17,11 @@ cbuffer Model : register(b3) {
 void main(float3 xyz : POSITION,
           float4 color : COLOR0,
           float3 texcoord : TEXCOORD0,
+#ifdef RESOURCE_PARTICLE_ATLAS_RECTS
+          out float3 uv : TEXCOORD0,
+#else
           out float2 uv : TEXCOORD0,
+#endif
           out float4 tint : COLOR0,
           out float3 screen : TEXCOORD2,
 #ifdef RESOURCE_REFRACT_MOTION
@@ -31,7 +35,11 @@ void main(float3 xyz : POSITION,
     [unroll] for (uint row = 0; row < 4; ++row)
         position[row] = dot(relative, project[row].xyz) + project[row].w;
     clip = position;
+#ifdef RESOURCE_PARTICLE_ATLAS_RECTS
+    uv = texcoord;
+#else
     uv = texcoord.xy;
+#endif
     tint = float4(4.0 * (color.rgb * color.rgb), color.a);
     float2 adjusted = position.xy * float2(1.0, -1.0) + position.w;
     float screenW = 2.0 * position.w;

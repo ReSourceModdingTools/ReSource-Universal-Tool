@@ -13,8 +13,10 @@ import shutil
 import tempfile
 import uuid
 
+import package_listings
 import port_models
 import port_packages
+import rut_scratch
 from porting_core import material_route_key
 
 
@@ -26,14 +28,10 @@ def _selector_valid(value):
 
 def _export_hashes(export):
     def fingerprint(path):
-        _check(
-            not path.is_symlink() and not getattr(path, 'is_junction', lambda: False)(),
-            'Linked cached export is not accepted.',
-        )
-        if path.is_file():
-            return str(path.relative_to(export)), _hash(path)
+        return str(path)[start:], _hash(path)
 
-    return dict(item for item in port_packages._map_io(fingerprint, export.rglob('*')) if item is not None)
+    start = len(str(export)) + 1
+    return dict(port_packages._map_io(fingerprint, port_packages.tree_files(export)))
 
 
 class ResolutionCache:
@@ -78,9 +76,11 @@ class ResolutionCache:
         # additional assets from them. Their bytes remain owned by the reader.
         observed = {reader, *supplied}
         for directory in {p.parent for p in supplied}:
-            for path in directory.iterdir():
-                if path.is_file() and path.suffix.casefold() in {'.rpak', '.starpak', '.vpk'}:
-                    observed.add(path.resolve())
+            with os.scandir(directory) as entries:
+                for entry in entries:
+                    if entry.name.casefold().endswith(('.rpak', '.starpak', '.vpk')) and entry.is_file():
+                        # The folder is resolved already: only a linked file has another place.
+                        observed.add(Path(entry.path).resolve() if entry.is_symlink() else Path(entry.path))
         identities = []
         for path in sorted(observed, key=lambda x: str(x).casefold()):
             stat = path.stat()
@@ -104,10 +104,24 @@ class ResolutionCache:
             work = Path(temporary)
             listing = work / 'inventory.csv'
             log = work / 'inventory.log'
-            args = [rsx_exe, '-nogui', '--list', listing, '--listformat', 'csv']
+            if all(Path(p).suffix.casefold() == '.rpak' for p in packages):
+                # The dependencies of each asset come with it, so that an export needs no second listing.
+                listing = work / 'inventory.json'
 
-            args += list(packages)
-            port_packages.run_external(args, work, log, emit=emit, cancel=cancel)
+                def read(lacking):
+                    found = work / 'lacking.json'
+                    port_packages.run_external(
+                        [rsx_exe, 'list', *lacking, '--list', found], work, log, emit=emit, cancel=cancel
+                    )
+                    return json.loads(found.read_bytes())['assets']
+
+                assets = package_listings.listed(rsx_exe, packages, read)
+                listing.write_text(
+                    json.dumps({'schema': 'resource-explorer-inventory-v1', 'assets': assets}), encoding='utf-8'
+                )
+            else:
+                args = [rsx_exe, '-nogui', '--list', listing, '--listformat', 'csv', *packages]
+                port_packages.run_external(args, work, log, emit=emit, cancel=cancel)
             rows = port_packages._inventory(listing)
             _check(self._key(rsx_exe, packages) == key, 'Source packages changed during inventory.')
             reports = self.workspace / 'inventories' / key
@@ -149,6 +163,7 @@ class ResolutionCache:
         if missing:
             export = self.workspace / 'exports' / (identity[:16] + '-bulk-' + uuid.uuid4().hex[:8])
             export.parent.mkdir(parents=True, exist_ok=True)
+            inventory = inventory or self._inventories.get(identity)
             port_packages.extract_selections(
                 rsx_exe, packages, missing, export, inventory=inventory, emit=emit, cancel=cancel
             )
@@ -183,7 +198,9 @@ class ResolutionCache:
             return export, True
         export = self.workspace / 'exports' / (identity[:16] + '-' + f'{int(guid):016x}' + '-' + uuid.uuid4().hex[:8])
         export.parent.mkdir(parents=True, exist_ok=True)
-        port_packages.extract_selection(rsx_exe, packages, int(guid), export, emit=emit, cancel=cancel)
+        port_packages.extract_selections(
+            rsx_exe, packages, [int(guid)], export, inventory=self._inventories.get(identity), emit=emit, cancel=cancel
+        )
         _check(self._key(rsx_exe, packages) == identity, 'Source packages changed during export.')
         files = _export_hashes(export)
         self._exports[key] = (export, files)
@@ -237,21 +254,11 @@ def _exact_raw_file(index, route):
 def _local_index(root, extensions):
     """Index chosen staged files only; preserve complete paths and ambiguity."""
     result = {}
-    for directory, dirs, names in os.walk(root, followlinks=False):
-        dirs[:] = [
-            name
-            for name in dirs
-            if name != '.port-reports'
-            and not (Path(directory) / name).is_symlink()
-            and not getattr(Path(directory) / name, 'is_junction', lambda: False)()
-        ]
-        for name in names:
-            path = Path(directory) / name
-            if path.suffix.casefold() not in extensions:
-                continue
-            resolved = path.resolve()
-            _check(not path.is_symlink() and resolved.is_relative_to(root), 'Linked/outside staged dependency.')
-            result.setdefault(path.relative_to(root).as_posix().casefold(), set()).add(resolved)
+    root = Path(root).resolve()
+    # A link is refused, so every file is at its real place.
+    for path in port_packages.tree_files(root, without={'.port-reports'}):
+        if path.suffix.casefold() in extensions:
+            result.setdefault(path.relative_to(root).as_posix().casefold(), set()).add(path)
     return result, port_models.route_suffixes(result)
 
 
@@ -300,8 +307,9 @@ def resolve_vmt_textures(root, packages, rsx_exe, emit=None, cancel=None, cache=
     root = Path(root).resolve(strict=True)
     wanted = set()
     local_textures = _local_index(root, {'.vtf'})
-    for source in root.rglob('*.vmt'):
-        _check(source.resolve().is_relative_to(root) and not source.is_symlink(), 'Unsafe staged VMT.')
+    for source in port_packages.tree_files(root):
+        if source.suffix.casefold() != '.vmt':
+            continue
         for reference in port_materials.material_texture_references(source.read_text(encoding='utf-8-sig')):
             route = material_route_key(reference)
             _check(
@@ -370,11 +378,7 @@ def _emit(emit, message):
 
 
 def _hash(file):
-    digest = hashlib.sha256()
-    with file.open("rb") as stream:
-        for block in iter(lambda: stream.read(1024 * 1024), b""):
-            digest.update(block)
-    return digest.hexdigest()
+    return port_packages._sha256(file)
 
 
 def _material_names(model):
@@ -388,44 +392,40 @@ def _material_names(model):
     return metadata["materials"], family
 
 
+def _link(source, target):
+    """The same file under a 2nd name, or a copy where the drive has no links."""
+    try:
+        os.link(source, target)
+    except OSError:
+        shutil.copyfile(source, target)
+
+
 def _copy_export(export, root, evidence, merged):
     export, root = export.resolve(), root.resolve()
     copied = []
-
-    def files():
-        for directory, directories, names in os.walk(export, followlinks=False):
-            directories[:] = [
-                name
-                for name in directories
-                if name != ".port-reports"
-                and not (Path(directory) / name).is_symlink()
-                and not getattr(Path(directory) / name, "is_junction", lambda: False)()
-            ]
-            for name in names:
-                yield Path(directory) / name
+    real = port_packages.real_paths()
 
     def inspect_file(file):
-        _check(not file.is_symlink(), "Symlinked ReSource ReSearch output is not accepted")
-        resolved = file.resolve()
-        _check(resolved.is_relative_to(export), "ReSource ReSearch output leaves its export directory")
         relative = file.relative_to(export)
         target = root / relative
-        destination = target.resolve()
+        destination = real(target)
         _check(destination.is_relative_to(root), "Export path leaves the unpacked asset root")
         fingerprint = _hash(file)
-        if target.exists():
+        if str(target).casefold() in present:
             _check(
                 not target.is_symlink() and target.is_file() and _hash(target) == fingerprint,
                 "Conflicting exported dependency: " + relative.as_posix(),
             )
-        metadata = evidence.get(str(resolved))
+        metadata = evidence.get(str(file))
         if metadata is not None:
             _check(metadata.get("sha256") == fingerprint, "Exported dependency changed after version inspection")
             old = merged.get(str(destination))
             _check(old is None or old == metadata, "Conflicting source-version evidence for " + relative.as_posix())
         return file, target, fingerprint, metadata, destination
 
-    plans = list(port_packages._map_io(inspect_file, files()))
+    present = {str(path).casefold() for path in port_packages.tree_files(root)}
+    # A link in the export is refused, so every file is at its real place.
+    plans = list(port_packages._map_io(inspect_file, port_packages.tree_files(export, without={'.port-reports'})))
     # Shader exports can have readable names although material JSON stores only
     # their GUID. Make a second route only when ReSource ReSearch supplied hash-bound identity;
     # never infer a shaderset GUID from a filename or arbitrary shader bytes.
@@ -464,25 +464,24 @@ def _copy_export(export, root, evidence, merged):
 
     # Refuse every known conflict before copying the first file from this export.
     def copy_file(plan):
-        file, target, fingerprint, metadata, destination = plan
-        target.parent.mkdir(parents=True, exist_ok=True)
-        if not target.exists():
-            temporary = None
+        file, target, fingerprint, _, _ = plan
+        if str(target).casefold() not in present:
             try:
-                with tempfile.NamedTemporaryFile(dir=target.parent, prefix=".port-copy-", delete=False) as stream:
-                    temporary = Path(stream.name)
-                shutil.copyfile(file, temporary)
-                _check(_hash(temporary) == fingerprint, "Copied dependency hash differs")
-                _check(not target.exists(), "Dependency appeared while copying: " + str(target))
-                os.replace(temporary, target)
-            finally:
-                if temporary is not None and temporary.exists():
-                    temporary.unlink()
-        _check(_hash(target) == fingerprint, "Merged dependency hash differs")
-        _check(target.resolve() == destination, "Merged dependency path changed")
-        return str(destination), metadata
+                # The same file under a 2nd name: its bytes were hashed above. RUT replaces files here, it never writes into them.
+                os.link(file, target)
+            except FileExistsError:
+                raise ValueError("Dependency appeared while copying: " + str(target)) from None
+            except OSError:
+                shutil.copyfile(file, target)
+                _check(_hash(target) == fingerprint, "Copied dependency hash differs")
 
-    for path, metadata in port_packages._map_io(copy_file, plans):
+    for folder in {plan[1].parent for plan in plans}:
+        folder.mkdir(parents=True, exist_ok=True)
+    rut_scratch.by_folder(copy_file, plans, lambda plan: plan[1])
+    real = port_packages.real_paths()
+    for _, target, _, metadata, destination in plans:
+        _check(real(target) == destination, "Merged dependency path changed")
+        path = str(destination)
         copied.append(path)
         if metadata is not None:
             merged[path] = dict(metadata)
@@ -536,37 +535,39 @@ def resolve_vpk_materials(
             supplied.append(path)
             seen.add(identity)
     _check(len(supplied) <= 10_000_000, "Excessive supplied RPAK count")
-    if not supplied:
+    if not supplied and not any(Path(p).suffix.casefold() == '.vpk' for p in packages):
         return {"evidence": {}, "missing": ["material/" + key + ".rpak" for key in requested], "exported": []}
     _check(rsx_exe and Path(rsx_exe).is_file(), "Locate ReSource ReSearch before resolving packed materials")
     reports = root / ".port-reports" / ("materials-" + uuid.uuid4().hex[:8])
     reports.mkdir(parents=True)
     _cancel(cancel)
-    _emit(emit, "Looking for the model's materials in the supplied RPAKs.")
-    # Native tool/report paths remain short even when the selected run folder
-    # is deeply nested. Only this created directory is cleaned automatically.
-    with tempfile.TemporaryDirectory(prefix="rsx-mi-") as temporary:
-        work = Path(temporary).resolve()
-        _check(
-            work.parent == Path(tempfile.gettempdir()).resolve() and work.name.startswith("rsx-mi-"),
-            "Unexpected inventory workspace",
-        )
-        listing = work / "material-inventory.csv"
-        log = work / "material-inventory.log"
-        try:
-            inventory = _inventory(
-                str(Path(rsx_exe).resolve()),
-                supplied,
-                work=work,
-                stem='material-inventory',
-                cache=cache,
-                emit=emit,
-                cancel=cancel,
+    inventory = []  # stays empty when only VPKs are supplied; their loose materials are searched below
+    if supplied:
+        _emit(emit, "Looking for the model's materials in the supplied RPAKs.")
+        # Native tool/report paths remain short even when the selected run folder
+        # is deeply nested. Only this created directory is cleaned automatically.
+        with tempfile.TemporaryDirectory(prefix="rsx-mi-") as temporary:
+            work = Path(temporary).resolve()
+            _check(
+                work.parent == Path(tempfile.gettempdir()).resolve() and work.name.startswith("rsx-mi-"),
+                "Unexpected inventory workspace",
             )
-        finally:
-            for file in (listing, log):
-                if file.is_file():
-                    shutil.copyfile(file, reports / file.name)
+            listing = work / "material-inventory.csv"
+            log = work / "material-inventory.log"
+            try:
+                inventory = _inventory(
+                    str(Path(rsx_exe).resolve()),
+                    supplied,
+                    work=work,
+                    stem='material-inventory',
+                    cache=cache,
+                    emit=emit,
+                    cancel=cancel,
+                )
+            finally:
+                for file in (listing, log):
+                    if file.is_file():
+                        shutil.copyfile(file, reports / file.name)
     candidates = {}
     for row in inventory:
         if row["type"].casefold() != "matl":
@@ -604,7 +605,7 @@ def resolve_vpk_materials(
                     if meta.get('type') == 'matl'
                 )
                 exported.update(_copy_export(export, root, source_evidence, evidence))
-                shutil.copytree(export / '.port-reports', reports / f'export-bulk-{index}')
+                shutil.copytree(export / '.port-reports', reports / f'export-bulk-{index}', copy_function=_link)
             _check(set(chosen) <= found, 'Bulk material export is missing selected hash-bound identities.')
     else:
         for index, (guid, key) in enumerate(sorted(chosen.items())):
@@ -676,7 +677,7 @@ def resolve_vpk_materials(
         result["cache"] = {key: cache.stats[key] - before[key] for key in cache.stats}
         result["cache_totals"] = dict(cache.stats)
     (reports / "resolution.json").write_text(json.dumps(result, indent=2) + "\n", encoding="utf-8")
-    _emit(emit, f"Resolved {len(chosen)} packed model materials; {len(missing)} were not found in the supplied RPAKs.")
+    _emit(emit, f"Resolved {len(chosen)} packed model materials; {len(missing)} were not found in the supplied packages.")
     return result
 
 

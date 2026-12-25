@@ -8,7 +8,7 @@ All affected raw tweak and encoded probe references are remapped together.
 import argparse, io, json, struct, zipfile
 from pathlib import Path
 from .append_source_probes import append as append_probes
-from .append_source_cubemap import append as append_cubemap, inspect as inspect_cube
+from .append_source_cubemap import append as append_cubemap
 from .source_menu_environment import (
     choose_translation,
     translated_environment,
@@ -99,10 +99,13 @@ def build(source_maps, target_maps, spotlight_stage, target_script, target_cubem
             raise ValueError(f'Source pakfile has no {cube_leaf.lstrip("/")} cubemap entry')
         source_cube = cube_source_zip.read(entry)
     original_cube = Path(target_cubemap).read_bytes()
-    cube_index = inspect_cube(original_cube)['frames']
-    if len(lump(target, CUBE.id)) // CUBE.stride != cube_index:
-        raise ValueError('Cubemap sample/frame mismatch')
-    cube = append_cubemap(original_cube, source_cube)
+    # The engine picks a cubemap by its sample, and sample N is frame N. A stock map can carry more frames than samples
+    # (mp_rr_arena_empty has 25 and 4), left by an earlier build. No sample names them, and the new samples need their place.
+    cube_index = len(lump(target, CUBE.id)) // CUBE.stride
+    refs = struct.iter_unpack(L.light_probe_refs.format, lump(target, L.light_probe_refs.id))
+    if max((ref[4] for ref in refs), default=-1) >= cube_index:
+        raise ValueError('A light probe names a cubemap the map does not list')
+    cube = append_cubemap(original_cube, source_cube, cube_index)
     keys = (L.light_probe_parent_infos.id, L.light_probes.id, L.light_probe_tree.id, L.light_probe_refs.id)
     # Isolation plane is derived from both probe sets (midway between them).
     changed.update(

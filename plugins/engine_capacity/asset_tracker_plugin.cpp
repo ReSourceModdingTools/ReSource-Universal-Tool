@@ -17,7 +17,6 @@
 #include "material_index_mapping.hpp"
 #include "atlas_metadata.hpp"
 #include "partial_map_cleanup.hpp"
-#include "asset_identity_watch.hpp"
 #include "weapon_mod_names.hpp"
 #include "server_sound_registry.hpp"
 #include "sound_bank_slots.hpp"
@@ -31,7 +30,6 @@ MaterialAllocatorExtension materialAllocator;
 MaterialIndexMapping materialMapping;
 AtlasMetadataLifetime atlasMetadata;
 PartialMapCubemapCleanup partialMapCleanup;
-AssetIdentityWatch assetIdentityWatch;
 WeaponModNameStorage weaponModNames;
 ServerSoundRegistry serverSounds;
 SoundBankSlots soundBanks;
@@ -327,14 +325,15 @@ bool install()
     host = reinterpret_cast<std::uintptr_t>(module);
     std::wstring path = modulePath(module);
     require(!path.empty(), "Cannot determine executable path");
-    require(fileHash(path.c_str()) == kHostHash, "Executable SHA256 differs from native profile; no changes made");
+    require(fileHash(path.c_str()) == kHostHash, 
+            "This plugin was made for another build of r5apex.exe. It stays off and the game keeps its own limits");
     auto sdkModule = GetModuleHandleA("gamesdk.dll");
     require(sdkModule != nullptr, "Client gamesdk.dll unavailable");
     sdkHost = reinterpret_cast<std::uintptr_t>(sdkModule);
     path = modulePath(sdkModule);
     require(!path.empty(), "Cannot determine current SDK path");
     require(fileHash(path.c_str()) == kSdkHash,
-            "Current gamesdk.dll SHA256 differs from reviewed installed SDK; no changes made");
+            "This plugin was made for another build of gamesdk.dll. It stays off and the game keeps its own limits");
     for (auto &site : kSites)
     {
         auto bytes = unhex(site.before);
@@ -526,11 +525,6 @@ bool install()
     std::snprintf(text, sizeof(text), "Sound bank lists of client and server expanded %u -> %u banks",
                   unsigned(SoundBankSlots::stockBanks), unsigned(SoundBankSlots::banks));
     logStatus(text);
-    std::wstring watchPath = platformFile(module, L"resource_asset_identity_watch.log");
-    if (!watchPath.empty())
-        logStatus(assetIdentityWatch.Install(host, storage.trackers, watchPath.c_str())
-                      ? "Asset identity diagnostic active; no cleanup semantics changed"
-                      : "Asset identity diagnostic could not attach; expansion remains active");
     std::snprintf(
         text, sizeof(text),
         "Material object pool expanded %u -> %u; original live pointers preserved=%u; "

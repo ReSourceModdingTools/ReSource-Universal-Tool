@@ -1,0 +1,335 @@
+"""The client scripts of the HUD that depend on what was converted: routes, argument types, images and key caps."""
+
+import json
+import re
+
+PREFIX = 'ResourceTitanfallHUD_'
+# Season 3 widgets without a Titanfall 2 widget of the same name. The map-object icons stay the ones of Season 3.
+ALIASES = {
+    'gamestate_info_survival': 'gamestate_info',
+    'gamestate_info_shadow_squad': 'gamestate_info',
+    'gamestate_info_winter_express': 'gamestate_info',
+    'minimap_square_base': 'minimap_base',
+    'minimap_square_you': 'minimap_you',
+    'minimap_square_player': 'minimap_player',
+    'minimap_square_obj_area': 'minimap_obj_area',
+    'minimap_square_jammer_layer': 'minimap_jammer_layer',
+    'minimap_square_ring_pulse': 'minimap_ping',
+    'player_hit_indicator': 'hit_indicator',
+}
+COCKPIT_HELPERS = ['CreateCockpitRui', 'CreateCockpitPostFXRui', 'CreatePermanentCockpitRui', 'CreatePermanentCockpitPostFXRui']
+CREATE_HELPERS = COCKPIT_HELPERS[:2] + [
+    'CreateFullscreenRui', 'CreateFullscreenPostFXRui', 'CreateTransientFullscreenRui', 'CreateTransientCockpitRui',
+] + COCKPIT_HELPERS[2:]
+SET_TYPES = {
+    'Bool': 'bool', 'Int': 'int', 'Float': 'float', 'Float2': 'vector', 'Float3': 'vector', 'GameTime': 'float',
+    'Image': 'asset', 'Asset': 'asset', 'String': 'string',
+}
+TRACK_TYPES = ['Bool', 'Int', 'Float', 'Float2', 'Float3', 'String', 'GameTime', 'Image']
+# Every RUI call of a script that has a wrapper in the contracts script.
+CALLS = [
+    'RuiCreate', 'RuiDestroy', 'RuiSetVisible', 'RuiSetColorAlpha', *CREATE_HELPERS,
+    *('RuiSet' + x for x in SET_TYPES), *('RuiTrack' + x for x in TRACK_TYPES),
+]
+quote = json.dumps
+
+
+def pak(widget):
+    return f'ui/{widget}.rpak'
+
+
+def replacements(widgets):
+    """{Season 3 route: converted Titanfall 2 widget}."""
+    return {**{pak(own): new for own, new in ALIASES.items() if new in widgets}, **{pak(name): name for name in widgets}}
+
+
+def contracts(widgets, arguments, sizes, restarted):
+    """widgets {Titanfall 2 name: [converted name, other names]}, arguments {name: {argument: type}}, sizes {name: (width, height)},
+    restarted: the routes of rui_lifetime.restarted_sources."""
+    routes = {name: pak(names[0]) for name, names in widgets.items()}
+    names = [PREFIX + x for x in ('MapWidget', 'RegisterWidget', 'AllowArgument', *CALLS, 'GetDisplayRui', 'ApplyRetailResolution')]
+    lines = ['global function ' + name for name in names]
+    # A rebuild finds these names here and keeps them, so a mod made with one of them stays right.
+    lines += ['', *(f'// also {pak(other)}' for each in sorted(widgets) for other in widgets[each][1:])]
+    lines += [
+        '', 'struct DisplayRestart', '{', '    asset source', '    var functionref() create', '    float startedAt', '}', '',
+        'struct', '{', '    table<var, asset> widgets', '    table<var, var> mirrors', '    table<var, DisplayRestart> restarts', '} file', '',
+        'asset function ResourceTitanfallHUD_MapWidget( asset source )', '{',
+        '    if ( !ResourceTitanfallHUD_IsEnabled() )', '        return source', '    switch ( source )', '    {',
+    ]
+    lines += [f'        case ${quote(source)}: return ${quote(routes[name])}' for source, name in sorted(replacements(widgets).items())]
+    lines += [
+        '    }', '    return source', '}', '',
+        'void function ResourceTitanfallHUD_RegisterWidget( var rui, asset source )', '{',
+        '    asset route = ResourceTitanfallHUD_MapWidget( source )', '    switch ( route )', '    {',
+    ]
+    lines += [f'        case ${quote(route)}: file.widgets[rui] <- ${quote(pak(name))}; return' for name, route in sorted(routes.items())]
+    lines += [
+        '    }', '    if ( source == $"ui/minimap_square_frame.rpak" && ResourceTitanfallHUD_IsEnabled() )',
+        '        file.widgets[rui] <- source', '}', '',
+        'bool function ResourceTitanfallHUD_AllowArgument( var rui, string name, string expectedType )', '{',
+        '    if ( !(rui in file.widgets) )', '        return true', '    switch ( file.widgets[rui] )', '    {',
+    ]
+    for name in sorted(widgets):
+        groups = {}
+        for argument, kind in arguments[name].items():
+            groups.setdefault(kind, []).append(argument)
+        conditions = []
+        for kind, members in sorted(groups.items()):
+            kinds = ('Image', 'Asset') if kind in ('Image', 'Asset') else (kind,)
+            types = ' || '.join('expectedType == ' + quote(k) for k in kinds)
+            conditions.append(f'( ({types}) && ({" || ".join("name == " + quote(m) for m in sorted(members))}) )')
+        lines += [f'        case ${quote(pak(name))}:', '            return ' + (' || '.join(conditions) or 'false')]
+    lines += ['    }', '    return true', '}', '']
+    lines += _resolutions(routes, sizes)
+    lines += _wrappers(restarted)
+    return '\n'.join(lines)
+
+
+def _resolutions(routes, sizes):
+    groups = {}
+    for name, size in sizes.items():
+        groups.setdefault(tuple(map(float, size)), []).append(routes[name])
+    lines = ['void function ResourceTitanfallHUD_ApplyRetailResolution( var rui, asset route )', '{', '    switch ( route )', '    {']
+    for (width, height), assets in sorted(groups.items()):
+        lines += [f'        case ${quote(route)}:' for route in sorted(assets)]
+        lines += [f'            RuiSetResolution( rui, {width!r}, {height!r} )', '            return']
+    return lines + ['    }', '}', '']
+
+
+def _wrappers(restarted):
+    # A restarted source is held and updated for good by its script, but the
+    # widget shown for it ends itself after its animation. Its display is
+    # therefore good only for the update that started it.
+    lines = ['bool function RestartsDisplay( asset source )', '{', '    switch ( source )', '    {']
+    lines += ['        case $"' + source + '":' for source in restarted]
+    if restarted:
+        lines += ['            return true']
+    lines += [
+        '    }', '    return false', '}', '',
+        'var function LiveDisplay( var rui )', '{',
+        '    if ( !( rui in file.restarts ) )', '        return file.mirrors[rui]',
+        '    DisplayRestart restart = file.restarts[rui]',
+        '    if ( restart.startedAt == Time() )', '        return file.mirrors[rui]',
+        '    var ended = file.mirrors[rui]',
+        '    if ( ended in file.widgets )', '        delete file.widgets[ended]',
+        '    RuiDestroyIfAlive( ended )',
+        '    var display = restart.create()',
+        '    ResourceTitanfallHUD_ApplyRetailResolution( display, ResourceTitanfallHUD_MapWidget( restart.source ) )',
+        '    ResourceTitanfallHUD_RegisterWidget( display, restart.source )',
+        '    file.mirrors[rui] = display', '    restart.startedAt = Time()',
+        '    return display', '}', '',
+        'var function ResourceTitanfallHUD_GetDisplayRui( var rui )', '{',
+        '    if ( rui in file.mirrors )', '        return LiveDisplay( rui )',
+        '    return rui', '}', '',
+    ]
+    factories = [('RuiCreate', 'asset source, var topology, int group, int sortKey', 'source, topology, group, sortKey', 'route, topology, group, sortKey')]
+    factories += [(helper, 'asset source, int sortKey = 0', 'source, sortKey', 'route, sortKey') for helper in CREATE_HELPERS]
+    for helper, parameters, original_args, display_args in factories:
+        lines += [
+            'var function ResourceTitanfallHUD_' + helper + '( ' + parameters + ', bool legacyCompatible = true )', '{',
+            '    asset route = ResourceTitanfallHUD_MapWidget( source )',
+            '    var display',
+        ]
+        if helper in COCKPIT_HELPERS:
+            lines += [
+                '    if ( route != source )',
+                '        display = ResourceTitanfallHUD_CreateRetailCockpitRui( route, sortKey )',
+                '    else',
+                '        display = ' + helper + '( ' + display_args + ' )',
+            ]
+        elif helper == 'RuiCreate':
+            lines += [
+                '    if ( route != source && group == RUI_DRAW_COCKPIT )',
+                '        display = ResourceTitanfallHUD_CreateRetailCockpitRui( route, sortKey )',
+                '    else',
+                '        display = ' + helper + '( ' + display_args + ' )',
+            ]
+        else:
+            lines += ['    display = ' + helper + '( ' + display_args + ' )']
+        lines += [
+            '    if ( route != source )',
+            '        ResourceTitanfallHUD_ApplyRetailResolution( display, route )',
+            '    ResourceTitanfallHUD_RegisterWidget( display, source )',
+            '    if ( !legacyCompatible || route == source )', '        return display',
+            '    var nativeRui = ' + helper + '( ' + original_args + ' )',
+            '    RuiSetVisible( nativeRui, false )',
+            '    file.mirrors[nativeRui] <- display',
+            '    if ( RestartsDisplay( source ) )', '    {',
+            '        DisplayRestart restart',
+            '        restart.source = source',
+            '        restart.startedAt = Time()',
+            '        restart.create = var function() : ( ' + ', '.join(['route'] + [p.split()[1] for p in parameters.split(', ')[1:]]) + ' )', '        {',
+        ]
+        retail_cockpit = '            return ResourceTitanfallHUD_CreateRetailCockpitRui( route, sortKey )'
+        if helper == 'RuiCreate':
+            lines += ['            if ( group == RUI_DRAW_COCKPIT )', '    ' + retail_cockpit, '            return RuiCreate( ' + display_args + ' )']
+        elif helper in COCKPIT_HELPERS:
+            lines += [retail_cockpit]
+        else:
+            lines += ['            return ' + helper + '( ' + display_args + ' )']
+        lines += [
+            '        }',
+            '        file.restarts[nativeRui] <- restart', '    }',
+            '    return nativeRui', '}', '',
+        ]
+    lines += [
+        'void function ResourceTitanfallHUD_RuiDestroy( var rui )', '{',
+        '    if ( rui in file.mirrors )', '    {',
+        '        var display = file.mirrors[rui]', '        delete file.mirrors[rui]',
+        '        if ( display in file.widgets )', '            delete file.widgets[display]',
+        '        if ( rui in file.restarts )', '            delete file.restarts[rui]',
+        '        RuiDestroyIfAlive( display )', '    }',
+        '    if ( rui in file.widgets )', '        delete file.widgets[rui]',
+        '    RuiDestroy( rui )', '}', '',
+        'void function ResourceTitanfallHUD_RuiSetVisible( var rui, bool visible )', '{',
+        '    if ( rui in file.mirrors )', '    {',
+        '        RuiSetVisible( rui, false )', '        rui = LiveDisplay( rui )', '    }',
+        '    if ( rui in file.widgets && file.widgets[rui] == $"ui/minimap_square_frame.rpak" )',
+        '        visible = false', '    RuiSetVisible( rui, visible )', '}', '',
+    ]
+    for suffix, kind in SET_TYPES.items():
+        lines += [
+            'void function ResourceTitanfallHUD_RuiSet' + suffix + '( var rui, string name, ' + kind + ' value )', '{',
+            '    if ( rui in file.mirrors )', '    {',
+            '        RuiSet' + suffix + '( rui, name, value )',
+            '        RuiSetVisible( rui, false )', '        rui = LiveDisplay( rui )', '    }',
+            '    if ( !ResourceTitanfallHUD_AllowArgument( rui, name, "' + suffix + '" ) )', '        return',
+        ]
+        if suffix in ('Image', 'Asset'):
+            lines += ['    if ( rui in file.widgets )', '        value = ResourceTitanfallHUD_ResolveIcon( value )']
+        lines += ['    RuiSet' + suffix + '( rui, name, value )', '}', '']
+    for suffix in TRACK_TYPES:
+        lines += [
+            'void function ResourceTitanfallHUD_RuiTrack' + suffix + '( var rui, string name, entity target, int track, int index = -1 )', '{',
+            '    if ( rui in file.mirrors )', '    {',
+            '        if ( index == -1 )', '            RuiTrack' + suffix + '( rui, name, target, track )',
+            '        else', '            RuiTrack' + suffix + '( rui, name, target, track, index )',
+            '        rui = LiveDisplay( rui )', '    }',
+            '    if ( !ResourceTitanfallHUD_AllowArgument( rui, name, "' + suffix + '" ) )', '        return',
+            '    if ( index == -1 )', '        RuiTrack' + suffix + '( rui, name, target, track )',
+            '    else', '        RuiTrack' + suffix + '( rui, name, target, track, index )', '}', '',
+        ]
+    lines += [
+        'void function ResourceTitanfallHUD_RuiSetColorAlpha( var rui, string name, vector color, float alpha )', '{',
+        '    if ( rui in file.mirrors )', '    {',
+        '        RuiSetColorAlpha( rui, name, color, alpha )',
+        '        rui = LiveDisplay( rui )', '    }',
+        '    if ( ResourceTitanfallHUD_AllowArgument( rui, name, "Float4" ) )',
+        '        RuiSetColorAlpha( rui, name, color, alpha )', '}', '',
+    ]
+    return lines
+
+
+def images(aliases, icons):
+    """aliases {image: converted image}, icons {weapon class: image}."""
+    lines = [
+        'global function ResourceTitanfallHUD_ResolveIcon',
+        'global function ResourceTitanfallHUD_ResolveWeaponIcon',
+        'global function ResourceTitanfallHUD_IconBlend',
+        '', 'struct', '{',
+        '    table<asset, asset> images',
+        '    table<string, asset> weapons',
+        '    table<asset, bool> rgbaImages',
+        '    bool initialized = false',
+        '} file', '',
+    ]
+    inserts = []
+    for source, target in sorted(aliases.items()):
+        inserts.append('    file.images[$' + quote(source) + '] <- $' + quote(target))
+    inserts += [f'    file.rgbaImages[${quote(target)}] <- true' for target in sorted(set(aliases.values()))]
+    for weapon, image in sorted(icons.items()):
+        if image in aliases:
+            inserts.append('    file.weapons[' + quote(weapon) + '] <- $' + quote(aliases[image]))
+    batches = [inserts[i:i + 64] for i in range(0, len(inserts), 64)]
+    for index, batch in enumerate(batches):
+        lines += ['void function ResourceTitanfallHUD_InitImages' + str(index) + '()', '{', *batch, '}', '']
+    lines += ['void function ResourceTitanfallHUD_InitImages()', '{',
+              '    if ( file.initialized )', '        return']
+    for index in range(len(batches)):
+        lines.append('    ResourceTitanfallHUD_InitImages' + str(index) + '()')
+    lines += [
+        '    file.initialized = true', '}', '',
+        'asset function ResourceTitanfallHUD_ResolveIcon( asset image )', '{',
+        '    ResourceTitanfallHUD_InitImages()',
+        '    if ( image in file.images )', '        return file.images[image]',
+        '    return image', '}', '',
+        'asset function ResourceTitanfallHUD_ResolveWeaponIcon( string weaponClass, asset fallback )', '{',
+        '    ResourceTitanfallHUD_InitImages()',
+        '    if ( weaponClass in file.weapons )', '        return file.weapons[weaponClass]',
+        '    return ResourceTitanfallHUD_ResolveIcon( fallback )', '}', '',
+    ]
+    lines += [
+        'float function ResourceTitanfallHUD_IconBlend( asset image )', '{',
+        '    ResourceTitanfallHUD_InitImages()',
+        '    return ( image in file.rgbaImages ) ? 1.0 : 0.0', '}', '',
+    ]
+    return '\n'.join(lines)
+
+
+def keycaps(source, routes):
+    """(UI script, client script). source is the key list of Season 3 (ui/_embedded_text.nut), routes {key cap widget: route}."""
+    rows = re.findall(r'^\s*InitEmbeddedKeyRui\( \$"ui/([^"\n]+)\.rpak", "([^"\n]+)", ("(?:\\.|[^"\\])*") \)', source, re.M)
+    profiles = []
+    for layout, key, label in rows:
+        key = re.match(r'[A-Z0-9_]+', key)[0]
+        if layout in routes and key.startswith('KEY_'):
+            profiles.append((layout, key, label))
+
+    ui = ['global function ResourceTitanfallHUD_RegisterKeycaps',
+          'global function ResourceTitanfallHUD_UpdateKeycap',
+          'global function UICodeCallback_ResourceTitanfallHUD_ModInit', '',
+          'struct', '{', '    bool initialized = false',
+          '    table<string, var> handles', '    table<string, asset> variants = {']
+    for layout, route in routes.items():
+        ui.append('        [' + quote(layout) + '] = $' + quote(route) + ',')
+    ui += ['    }', '} file', '',
+           'void function UICodeCallback_ResourceTitanfallHUD_ModInit()', '{', '}', '',
+           'void function ResourceTitanfallHUD_RegisterKeycaps()', '{',
+           '    if ( !file.initialized )', '    {',
+           '        array<string> actions = [ "TACTICAL", "ORDNANCE" ]',
+           '        foreach ( string action in actions )', '        {',
+           '            foreach ( string layout, asset route in file.variants )', '            {',
+           '                string macro = "RESOURCE_TF2_" + action + "_" + layout',
+           '                var handle = RuiCreateEmbedded( route, macro )',
+           '                RuiSetEmbeddedRuiString( handle, "displayText", "" )',
+           '                file.handles[macro] <- handle', '            }', '        }',
+           '        file.initialized = true', '    }',
+           '    thread ResourceTitanfallHUD_NotifyKeycapsReady()', '}', '',
+           'void function ResourceTitanfallHUD_UpdateKeycap( string action, string layout, string label )', '{',
+           '    if ( !file.initialized )', '        ResourceTitanfallHUD_RegisterKeycaps()',
+           '    string macro = "RESOURCE_TF2_" + action + "_" + layout',
+           '    if ( macro in file.handles )',
+           '        RuiSetEmbeddedRuiString( file.handles[macro], "displayText", label )', '}', '',
+           'void function ResourceTitanfallHUD_NotifyKeycapsReady()', '{', '    WaitFrame()',
+           '    RunClientScript( "ResourceTitanfallHUD_KeycapsReady" )', '}', '']
+
+    client = ['global function ResourceTitanfallHUD_KeycapsInit',
+              'global function ResourceTitanfallHUD_KeycapsReady',
+              'global function ResourceTitanfallHUD_BindingHint', '',
+              '// GetKeyCodeForBinding returns native ButtonCode_t (KEY_NONE=0, KEY_0=1).',
+              '// VScript KEY_* constants start at KEY_0=0: keycap lookup keys use the native domain.',
+              'struct', '{',
+              '    bool ready = false', '    table<string, int> lastKeys',
+              '    table<int, string> layouts = {']
+    for layout, key, _ in profiles:
+        client.append('        [' + key + ' + 1] = ' + quote(layout) + ',')
+    client += ['    }', '    table<int, string> labels = {']
+    for _, key, label in profiles:
+        client.append('        [' + key + ' + 1] = ' + label + ',')
+    client += ['    }', '} file', '',
+               'void function ResourceTitanfallHUD_KeycapsInit()', '{',
+               '    RunUIScript( "ResourceTitanfallHUD_RegisterKeycaps" )', '}', '',
+               'void function ResourceTitanfallHUD_KeycapsReady()', '{', '    file.ready = true', '}', '',
+               'string function ResourceTitanfallHUD_BindingHint( string command, string action )', '{',
+               '    string nativeHint = "%" + command + "%"',
+               '    if ( !file.ready || IsControllerModeActive() )', '        return nativeHint',
+               '    int key = GetKeyCodeForBinding( command )',
+               '    if ( key == -1 )', '        key = GetKeyCodeForBinding( "+" + command )',
+               '    if ( !(key in file.layouts) )', '        return nativeHint',
+               '    string layout = file.layouts[key]',
+               '    if ( !(action in file.lastKeys) || file.lastKeys[action] != key )', '    {',
+               '        RunUIScript( "ResourceTitanfallHUD_UpdateKeycap", action, layout, file.labels[key] )',
+               '        file.lastKeys[action] <- key', '    }',
+               '    return "%@RESOURCE_TF2_" + action + "_" + layout + "%"', '}', '']
+    return '\n'.join(ui), '\n'.join(client)

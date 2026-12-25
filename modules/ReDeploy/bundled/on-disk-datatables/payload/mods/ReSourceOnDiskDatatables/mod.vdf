@@ -1,0 +1,8 @@
+"Mod"
+{
+    "author" "ReSource"
+    "name" "ReSource On-Disk Datatables"
+    "id" "ReSource.OnDiskDatatables"
+    "description" "Reads datatables from CSV files in a mod"
+    "version" "1.0.0"
+}

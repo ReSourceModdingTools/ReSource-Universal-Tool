@@ -1,0 +1,56 @@
+{
+ "format": "resource-plugin-build-v1",
+ "name": "ResourceRuntime",
+ "standard": "c++20",
+ "sources": [
+  "src/plugin.cpp",
+  "src/sdk_adapter.cpp",
+  "src/native_channel.cpp"
+ ],
+ "defines": [
+  "NDEBUG",
+  "WIN32",
+  "_WINDOWS",
+  "COMPILER_MSVC",
+  "_CRT_SECURE_NO_WARNINGS",
+  "FMT_UNICODE=0",
+  "SPDLOG_COMPILED_LIB",
+  "SPDLOG_NO_EXCEPTIONS",
+  "CURL_STATICLIB",
+  "BOOST_ALL_NO_LIB",
+  "RAPIDJSON_SSE2",
+  "PLATFORM_64BITS",
+  "_CERT",
+  "_RETAIL",
+  "ThreadInterlockedExchangeAdd64=_InterlockedExchangeAdd64"
+ ],
+ "sdkIncludes": [
+  "src",
+  "src/public",
+  "src/thirdparty",
+  "src/thirdparty/boost",
+  "src/thirdparty/imgui",
+  "src/thirdparty/recast",
+  "src/thirdparty/detours/include"
+ ],
+ "sdkForceIncludes": [
+  "src/core/stdafx.h"
+ ],
+ "includes": [
+  "src"
+ ],
+ "sdkLibraries": [
+  "lib/tier1/Release/tier1.lib",
+  "lib/tier0/Release/tier0.lib",
+  "lib/libdetours/Release/libdetours.lib"
+ ],
+ "libraries": [
+  "kernel32.lib",
+  "bcrypt.lib",
+  "advapi32.lib",
+  "ws2_32.lib"
+ ],
+ "linkOptions": [
+  "/LTCG"
+ ]
+}

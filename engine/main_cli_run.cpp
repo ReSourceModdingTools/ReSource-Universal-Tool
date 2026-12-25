@@ -2,6 +2,7 @@
 // and its rsr::run_cli / run_cli_checked / load_profile entry points. Only the headers this code uses are included,
 // so map-editor header edits no longer recompile it; wmain stays in main.cpp.
 #include "engine/ui_kit.hpp"
+#include "foundation/load_trace.hpp"
 #include "foundation/local_folder.hpp"
 #include "foundation/map_vpk_source.hpp"
 #include "engine/ui_thumbnails.hpp"
@@ -1721,17 +1722,28 @@ int run(Options o)
         return 0;
     }
     std::vector<Package> packages;
+    struct ReleaseTogether
+    { // Unpacked packages are large; freeing them 1 after the other holds the process up when it is done.
+        std::vector<Package> &packages;
+        ~ReleaseTogether()
+        {
+            parallel_for_budgeted(packages.size(), {}, 0, [&](std::size_t i) { packages[i] = Package{}; });
+        }
+    } release{packages};
     std::optional<CompanionReadScope> companion_reads;
-    if (o.command == "export" || o.command == "plan")
+    if (o.command == "export" || o.command == "plan" || o.command == "validate")
         companion_reads.emplace();
     { // Packages decode in parallel (bounded by CPU and in-flight bytes); results keep input order.
         std::vector<fs::path> paths;
         for (const auto &input : o.inputs)
             paths.push_back(path_utf8(input));
         std::vector<std::optional<Package>> opened(paths.size());
+        // Revisions of 1 package are rebuilt from the same files: each file is unpacked once for all of them.
+        ChainDecodeCache chain_cache(available_physical_memory() / 3);
         parallel_for_budgeted(
             paths.size(), [&](std::size_t i) { return package_file_cost(paths[i]); }, parallel_package_budget,
             [&](std::size_t i) {
+                ChainDecodeScope chain_scope(chain_cache);
                 const auto &path = paths[i];
                 auto header = read_range(path, 0, std::min<std::uint64_t>(16, fs::file_size(path)));
                 View view{header};
@@ -1750,7 +1762,9 @@ int run(Options o)
         for (auto &package : opened)
             packages.push_back(std::move(*package));
     }
+    load_trace("packages open");
     refresh_contextual_eligibility(packages);
+    load_trace("packages checked together");
     std::vector<Ref> roots;
     std::optional<std::size_t> primary;
     if (!o.primary_package.empty())
@@ -1882,20 +1896,11 @@ int run(Options o)
         std::vector<std::string> failures;
         if (o.payloads)
         {
+            const NativeResourceLease resources(NativeResourceRequest{o.threads, 0});
             std::vector<std::jthread> jobs;
             for (std::size_t t = 0; t < std::min<std::size_t>(o.threads, roots.size()); ++t)
                 jobs.emplace_back([&] {
-                    std::optional<NativeResourceLease> resources;
-                    try
-                    {
-                        resources.emplace(NativeResourceRequest{1, 128ull * 1024 * 1024});
-                    }
-                    catch (const std::exception &e)
-                    {
-                        std::scoped_lock lock(validation_mutex);
-                        failures.push_back(e.what());
-                        return;
-                    }
+                    const NativeResourceLease::Member member(resources);
                     for (;;)
                     {
                         auto i = cursor.fetch_add(1);
@@ -1960,6 +1965,7 @@ int run(Options o)
         if (!o.list_file.empty())
             write_inventory_output(o, path_utf8(o.list_file), text);
         std::cout << text << '\n';
+        load_trace("listing written");
         return 0;
     }
     if (!o.all && o.guids.empty() && o.names.empty() && o.exact_names.empty() && o.types.empty())
@@ -2343,6 +2349,7 @@ int run(Options o)
     std::atomic_bool failed{false};
     std::mutex error_mutex;
     std::string error;
+    const NativeResourceLease resources(NativeResourceRequest{o.threads, 0});
     std::vector<std::jthread> workers;
     for (std::size_t n = 0; n < std::min<std::size_t>(o.threads, producer_inputs.size()); ++n)
         workers.emplace_back([&] {
@@ -2350,18 +2357,7 @@ int run(Options o)
             {
                 ~TextureWorkerCleanup() { release_texture_export_thread_resources(); }
             } cleanup;
-            std::optional<NativeResourceLease> resources;
-            try
-            {
-                resources.emplace(NativeResourceRequest{1, 128ull * 1024 * 1024});
-            }
-            catch (const std::exception &e)
-            {
-                std::scoped_lock lock(error_mutex);
-                if (!failed.exchange(true))
-                    error = e.what();
-                return;
-            }
+            const NativeResourceLease::Member member(resources);
             while (!failed)
             {
                 const auto producer = next.fetch_add(1);

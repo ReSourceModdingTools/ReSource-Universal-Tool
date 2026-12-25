@@ -416,12 +416,14 @@ def called(event):
 
 
 def export_map_events(
-    bank, requested, ship, bank_name, out, *, language=None, side_project=False, stock_project=None, renames=None, stock=None
+    bank, requested, ship, bank_name, out, *, language=None, side_project=False, stock_project=None, renames=None, stock=None,
+    aliases=None
 ):
     """Build a standalone S3 audio mod for event references from a map inventory. stock_project: used for audio.mprj.
 
     renames: source event -> its name in the new bank, for a name the target already uses for another sound.
     stock: source event -> (bank, name, inputs) of the same sound in another bank of the target, played or stopped there.
+    aliases: name in the new bank -> (bank, name, inputs) of the event of the target that it plays.
     """
     from collections import Counter, defaultdict
     from tempfile import TemporaryDirectory
@@ -518,7 +520,7 @@ def export_map_events(
             for node in sources_of(action['selector'])
         }
         report = export_sources(bank, Path(temp) / 'sources', names=source.sources, language=language)
-        aliases = {r['name'].casefold(): r['alias'] for r in report['sources']}
+        recorded = {r['name'].casefold(): r['alias'] for r in report['sources']}
         spec = dict(bank=bank_name, sources={r['alias']: r['file'] for r in report['sources']}, events={})
         for event in events.values():
             actions = []
@@ -547,7 +549,7 @@ def export_map_events(
                 if 'action' in row:
                     continue
                 for node in sources_of(row['selector']):
-                    node['name'] = aliases[node['name'].casefold()]
+                    node['name'] = recorded[node['name'].casefold()]
                 key = tuple((r['kind'], r['flags'] & 0x4000) for r in row['routes'])
                 buses, row['targetVoiceClass'] = route(key, frozenset(words(event['sourceName'])))
                 for target, bus in zip(row['routes'], buses):
@@ -555,6 +557,10 @@ def export_map_events(
                 actions.append(LegacyPlay(row))
             # An event of nothing but idle controls still exists for the scripts that play it.
             spec['events'][event['name']] = dict(actions=actions or [dict(action='marker')])
+        for name, (owner, target, inputs) in (aliases or {}).items():
+            if name.casefold() in {event.casefold() for event in spec['events']}:
+                raise ValueError(f'Two events of the bank would have the name {name}')
+            spec['events'][name] = dict(actions=[dict(event=target, bank=owner, inputs=sorted(inputs))])
         bind_control_buses(spec, project)
         return export_mod(ship, spec, Path(temp), out, stock_project=stock_project, side_project=side_project)
 

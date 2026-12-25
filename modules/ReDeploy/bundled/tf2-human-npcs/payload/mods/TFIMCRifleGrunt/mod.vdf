@@ -1,0 +1,8 @@
+"Mod"
+{
+    "author"      "ReSource"
+    "name"        "Titanfall 2 Grunts"
+    "id"          "IMCRifleGrunt"
+    "description" "Titanfall 2 Grunts for npc_soldier, and the fireteam drop pod."
+    "version"     "2.0.0"
+}

@@ -1,0 +1,12 @@
+untyped
+
+global function TF2PilotLoadouts_PrecacheModels
+
+// Only what the menu itself owns. The mods that bring guns and pilots precache their own.
+void function TF2PilotLoadouts_PrecacheModels()
+{
+ table catalog = TF2PilotLoadouts_GetCatalog()
+ if ("environmentModel" in catalog._preview)
+  PrecacheModel(expect asset(catalog._preview.environmentModel))
+ PrecacheModel($"mdl/dev/empty_model.rmdl")
+}

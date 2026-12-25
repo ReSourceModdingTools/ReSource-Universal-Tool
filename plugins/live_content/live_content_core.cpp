@@ -97,55 +97,100 @@ bool Config::isManaged(std::string_view name) const
 {
     return std::any_of(managed.begin(), managed.end(), [&](const auto &pattern) { return matches(pattern, name); });
 }
-Config readConfig(const fs::path &path)
+namespace
 {
-    rapidjson::Document json;
-    parseJson(json, path);
-    const auto fail = [&](const std::string &what) { throw std::runtime_error(text(path) + ": " + what); };
-    const auto string = [&](const rapidjson::Value &from, const char *name) {
+// A settings file. What it lacks is an error that names the file.
+class Settings
+{
+  public:
+    Settings(const fs::path &path, const char *format) : path_(path)
+    {
+        parseJson(json, path);
+        if (string(json, "format") != format)
+            fail(std::string("the format is not ") + format);
+    }
+    [[noreturn]] void fail(const std::string &what) const { throw std::runtime_error(text(path_) + ": " + what); }
+    std::string string(const rapidjson::Value &from, const char *name) const
+    {
         const auto found = from.FindMember(name);
         if (found == from.MemberEnd() || !found->value.IsString())
             fail(std::string("\"") + name + "\" is missing or is not text");
         return std::string(found->value.GetString(), found->value.GetStringLength());
-    };
-    const auto strings = [&](const rapidjson::Value &from, const char *name) {
+    }
+    const rapidjson::Value &list(const rapidjson::Value &from, const char *name) const
+    {
         const auto found = from.FindMember(name);
         if (found == from.MemberEnd() || !found->value.IsArray())
             fail(std::string("\"") + name + "\" is missing or is not a list");
+        return found->value;
+    }
+    std::vector<std::string> strings(const rapidjson::Value &from, const char *name) const
+    {
         std::vector<std::string> out;
-        for (const auto &item : found->value.GetArray())
+        for (const auto &item : list(from, name).GetArray())
         {
             if (!item.IsString())
                 fail(std::string("\"") + name + "\" holds something that is not text");
             out.emplace_back(item.GetString(), item.GetStringLength());
         }
         return out;
-    };
-    if (string(json, "format") != "resource-live-content-v1")
-        fail("the format is not resource-live-content-v1");
-    Config out;
-    out.packer = string(json, "packer");
-    out.cache = string(json, "cache");
-    out.roots = strings(json, "roots");
-    for (const auto &pattern : strings(json, "managed"))
-        out.managed.push_back(gameName(pattern));
-    const auto types = json.FindMember("types");
-    if (types == json.MemberEnd() || !types->value.IsArray())
-        fail("\"types\" is missing or is not a list");
-    for (const auto &row : types->value.GetArray())
-    {
-        if (!row.IsObject())
-            fail("\"types\" holds something that is not an object");
-        TypeRule rule{string(row, "type"), gameName(string(row, "folder")), string(row, "asset"), {}};
-        for (const auto &extension : strings(row, "sources"))
-            rule.sources.push_back(lower(extension));
-        if (rule.folder.empty() || rule.type.empty())
-            fail("a type has no name or no folder");
-        if (rule.folder.back() != '/')
-            rule.folder += '/';
-        out.types.push_back(std::move(rule));
     }
+    rapidjson::Document json;
+
+  private:
+    fs::path path_;
+};
+}
+
+Config readConfig(const fs::path &path)
+{
+    const Settings from(path, "resource-live-content-v1");
+    Config out;
+    out.packer = from.string(from.json, "packer");
+    out.cache = from.string(from.json, "cache");
+    out.roots = from.strings(from.json, "roots");
+    for (const auto &pattern : from.strings(from.json, "managed"))
+        out.managed.push_back(gameName(pattern));
     return out;
+}
+void readFeatures(Config &config, const std::vector<Root> &roots, const Log &log)
+{
+    config.files = false;
+    config.types.clear();
+    for (const auto &root : roots)
+    {
+        const auto path = root.path / featuresFile;
+        std::error_code ignored;
+        if (!fs::is_regular_file(path, ignored))
+            continue;
+        try
+        {
+            const Settings from(path, "resource-live-content-features-v1");
+            std::vector<TypeRule> types;
+            for (const auto &row : from.list(from.json, "types").GetArray())
+            {
+                if (!row.IsObject())
+                    from.fail("\"types\" holds something that is not an object");
+                TypeRule rule{from.string(row, "type"), gameName(from.string(row, "folder")), from.string(row, "asset"), {}};
+                for (const auto &extension : from.strings(row, "sources"))
+                    rule.sources.push_back(lower(extension));
+                if (rule.folder.empty() || rule.type.empty())
+                    from.fail("a type has no name or no folder");
+                if (rule.folder.back() != '/')
+                    rule.folder += '/';
+                types.push_back(std::move(rule));
+            }
+            const auto files = from.json.FindMember("looseFiles");
+            if (files == from.json.MemberEnd() || !files->value.IsBool())
+                from.fail("\"looseFiles\" is missing or is not true or false");
+            config.files = config.files || files->value.GetBool();
+            config.types.insert(config.types.end(), types.begin(), types.end());
+        }
+        catch (const std::exception &problem)
+        {
+            log(root.id + " turns nothing on: " + problem.what());
+        }
+    }
 }
 
 std::vector<LooseAsset> findAssets(const Config &config, const Root &root, const Log &log)
@@ -159,6 +204,7 @@ std::vector<LooseAsset> findAssets(const Config &config, const Root &root, const
                 best = &rule;
         return best;
     };
+    const auto anyRule = [](const TypeRule &) { return true; };
     for (const auto &[name, state] : root.files)
     {
         if (config.isManaged(name))
@@ -169,6 +215,8 @@ std::vector<LooseAsset> findAssets(const Config &config, const Root &root, const
         };
         if (extension == ".rpak")
         {
+            if (!config.files && !ruleOf(name, anyRule))
+                continue;
             const auto [key, path] = stem(extension.size());
             auto &asset = found[key];
             if (!asset.type.empty())
@@ -187,10 +235,16 @@ std::vector<LooseAsset> findAssets(const Config &config, const Root &root, const
                 rapidjson::Document json;
                 parseJson(json, root.path / pathOf(state.path));
                 const auto type = json.FindMember("_type");
-                const auto rule = ruleOf(name, [](const TypeRule &) { return true; });
+                const auto rule = ruleOf(name, anyRule);
                 std::string typeName = type != json.MemberEnd() && type->value.IsString() ? type->value.GetString()
                                        : rule                                             ? rule->type
                                                                                           : std::string();
+                if (!config.files && std::none_of(config.types.begin(), config.types.end(),
+                                                  [&](const TypeRule &known) { return known.type == typeName; }))
+                {
+                    found.erase(key);
+                    continue;
+                }
                 if (typeName.empty())
                     throw std::runtime_error("it has no \"_type\" and is not in the folder of a known type");
                 const auto named = json.FindMember("_path");

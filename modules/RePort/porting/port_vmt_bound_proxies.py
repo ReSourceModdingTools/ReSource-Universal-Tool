@@ -13,10 +13,13 @@ WRITE_TRANSLATION = 2
 BIND_COOKIE = 0x31545052
 RUNTIME_CONTRACT = "sknp-optic-charge-v1"
 LSTAR_RUNTIME_CONTRACT = "sknp-lstar-heat-v1"
-RUNTIME_CONTRACTS = (RUNTIME_CONTRACT, LSTAR_RUNTIME_CONTRACT)
+CHARGE_RUNTIME_CONTRACT = "sknp-charge-v1"
+RUNTIME_CONTRACTS = (RUNTIME_CONTRACT, LSTAR_RUNTIME_CONTRACT, CHARGE_RUNTIME_CONTRACT)
 PROXY_NAMES = {
     RUNTIME_CONTRACT: frozenset({"holosight", "holosightoffset", "weaponchargefraction"}),
     LSTAR_RUNTIME_CONTRACT: frozenset({"lstarheatfraction"}),
+    # Leaves the sights of the same model at their declared values.
+    CHARGE_RUNTIME_CONTRACT: frozenset({"weaponchargefraction"}),
 }
 RUNTIME_NOTE = (
     "Compiled runtime proxy contract only. This SKNP material drops draws "

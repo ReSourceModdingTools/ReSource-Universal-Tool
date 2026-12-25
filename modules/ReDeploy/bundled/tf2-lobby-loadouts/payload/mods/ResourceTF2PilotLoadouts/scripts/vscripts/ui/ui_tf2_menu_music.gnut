@@ -1,0 +1,130 @@
+untyped
+
+// The music selector belongs to this UI session. It must not depend on a
+// separately loaded gameplay mod registering a console variable first.
+
+global function ResourceTF2MenuMusic_Enter
+global function ResourceTF2MenuMusic_Leave
+global function ResourceTF2MenuMusic_Toggle
+global function ResourceTF2MenuMusic_GetModeLabel
+global function ResourceTF2MenuMusic_AddFooter
+
+const string TF2_MENU_MUSIC_NORMAL = "music_lobby_ambient"
+const string TF2_MENU_MUSIC_CLASSIC = "music_lobby_ambient_classic"
+const string TF2_MENU_MUSIC_MAIN = "tf2_mainmenu_music"
+const string TF2_MENU_MUSIC_STOP = "ResourceTF2MenuMusicStop"
+const string TF2_MENU_MUSIC_CHANGE = "ResourceTF2MenuMusicChange"
+
+struct
+{
+    bool initialized = false
+    int track = 0
+    bool active = false
+    table signaler = {}
+    array<InputDef> footers
+} file
+
+array<string> function ResourceTF2MenuMusic_Tracks()
+{
+    return [ TF2_MENU_MUSIC_NORMAL, TF2_MENU_MUSIC_CLASSIC, TF2_MENU_MUSIC_MAIN ]
+}
+
+void function ResourceTF2MenuMusic_Enter()
+{
+    if ( file.active )
+        return
+    if ( !file.initialized )
+    {
+        RegisterSignal( TF2_MENU_MUSIC_STOP )
+        RegisterSignal( TF2_MENU_MUSIC_CHANGE )
+        file.initialized = true
+    }
+    file.active = true
+    // Leave the native desired music state untouched. It is restored by its
+    // own updater when our actual root menu session ends.
+    string nativeTrack = GetActiveMusicTrack()
+    if ( nativeTrack != "" )
+        StopUISoundByName( nativeTrack )
+    thread ResourceTF2MenuMusic_Controller()
+}
+
+void function ResourceTF2MenuMusic_Controller()
+{
+    EndSignal( file.signaler, TF2_MENU_MUSIC_STOP )
+    string track = ResourceTF2MenuMusic_Tracks()[ file.track ]
+    thread ResourceTF2MenuMusic_Play( track )
+    while ( file.active )
+    {
+        // Native menu transitions may request ordinary Apex music. Suppress
+        // only that track during this session, without muting game/UI audio.
+        string nativeTrack = GetActiveMusicTrack()
+        if ( nativeTrack != "" && !ResourceTF2MenuMusic_Tracks().contains( nativeTrack ) )
+            StopUISoundByName( nativeTrack )
+        string desired = ResourceTF2MenuMusic_Tracks()[ file.track ]
+        if ( desired != track )
+        {
+            Signal( file.signaler, TF2_MENU_MUSIC_CHANGE )
+            track = desired
+            thread ResourceTF2MenuMusic_Play( track )
+        }
+        wait 0.1
+    }
+}
+
+void function ResourceTF2MenuMusic_Play( string track )
+{
+    EndSignal( file.signaler, TF2_MENU_MUSIC_STOP )
+    EndSignal( file.signaler, TF2_MENU_MUSIC_CHANGE )
+    OnThreadEnd( function() : ( track )
+    {
+        StopUISoundByName( track )
+    } )
+    while ( file.active )
+    {
+        // Original TF2 LoopLobbyMusic waits two seconds before replaying its
+        // selected event after OnSoundFinished.
+        wait 2.0
+        var handle = EmitUISound( track )
+        WaitSignal( handle, "OnSoundFinished" )
+    }
+}
+
+void function ResourceTF2MenuMusic_Leave()
+{
+    if ( !file.active )
+        return
+    file.active = false
+    Signal( file.signaler, TF2_MENU_MUSIC_STOP )
+    foreach ( string track in ResourceTF2MenuMusic_Tracks() )
+        StopUISoundByName( track )
+    // Force stock policy to re-evaluate its current desired context/pack.
+    // Connected gameplay correctly resolves to no UI music; lobby/front-end
+    // resumes the user's existing Apex music pack/custom request.
+    SetActiveMusicTrack( "" )
+    SetActiveMusicContext( eMenuMusicContext.NONE )
+    UIMusicUpdate()
+}
+
+void function ResourceTF2MenuMusic_Toggle( var button )
+{
+    file.track = ( file.track + 1 ) % ResourceTF2MenuMusic_Tracks().len()
+    foreach ( InputDef footer in file.footers )
+    {
+        footer.gamepadLabel = ResourceTF2MenuMusic_GetModeLabel()
+        footer.mouseLabel = footer.gamepadLabel
+    }
+    UpdateFooterOptions()
+}
+
+string function ResourceTF2MenuMusic_GetModeLabel()
+{
+    array<string> labels = [ "Lobby music: Normal", "Lobby music: Classic", "Lobby music: Main menu" ]
+    return labels[ file.track ]
+}
+
+void function ResourceTF2MenuMusic_AddFooter( var menu )
+{
+    string label = ResourceTF2MenuMusic_GetModeLabel()
+    InputDef footer = AddMenuFooterOption( menu, RIGHT, BUTTON_Y, true, label, label, ResourceTF2MenuMusic_Toggle )
+    file.footers.append( footer )
+}

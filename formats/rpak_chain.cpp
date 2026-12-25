@@ -2,6 +2,7 @@
 #include "formats/rpak_chain.hpp"
 #include "formats/parallel_open.hpp"
 #include "formats/scratch.hpp"
+#include "foundation/load_trace.hpp"
 #include "foundation/publish_rename.hpp"
 #include "formats/rpak_codec.hpp"
 #include "formats/rpak_legacy.hpp"
@@ -14,6 +15,7 @@
 #include <deque>
 #include <format>
 #include <fstream>
+#include <future>
 #include <limits>
 #include <map>
 #include <mutex>
@@ -21,6 +23,7 @@
 #include <span>
 #include <stdexcept>
 #include <string>
+#include <tuple>
 #include <vector>
 // Patch format research credit to r-ex / RSX contributors.
 // https://github.com/r-ex/rsx/blob/main/LICENSE
@@ -455,19 +458,40 @@ struct ChainView
         Need(contained == bytes.size() - metadataEnd - patchBytes, "Declared contained pages differ from file payload");
     }
 };
+// 1 file of a chain, read, hashed and unpacked. Revisions of a package share the files they have in common.
 struct Input
 {
     std::filesystem::path path;
-    Bytes original;
+    std::uint64_t stored_bytes = 0;
     std::string digest;
-    std::shared_ptr<const Bytes> decoded;
-    std::span<const uint8_t> image;
-    Input() = default;
-    Input(const Input &) = delete;
-    Input &operator=(const Input &) = delete;
-    Input(Input &&) noexcept = default;
-    Input &operator=(Input &&) noexcept = default;
+    std::array<std::uint8_t, 128> header{};
+    std::shared_ptr<const Bytes> image;
 };
+Input LoadInput(const std::filesystem::path &path, Bytes bytes)
+{
+    Input file;
+    file.path = path;
+    if (bytes.empty())
+        bytes = Read(path);
+    file.stored_bytes = bytes.size();
+    file.digest = sha256_hex(bytes);
+    const auto hdr = ReadHeader(bytes);
+    const size_t header_size = hdr.version == 7 ? 88 : 128;
+    Need(hdr.magic == 0x6b615052 && (hdr.version == 7 || hdr.version == 8) &&
+             (hdr.cmpSize == int64_t(bytes.size()) ||
+              ((hdr.flags & 0x200) && hdr.cmpSize + header_size == bytes.size())) &&
+             hdr.dcmpSize >= int64_t(header_size),
+         "Invalid chain storage header");
+    std::copy_n(bytes.begin(), header_size, file.header.begin());
+    if (!(hdr.flags & 0x8300))
+    {
+        Need(hdr.cmpSize == hdr.dcmpSize, "Unsupported raw chain flags/sizes");
+        file.image = std::make_shared<const Bytes>(std::move(bytes));
+    }
+    else
+        file.image = std::make_shared<const Bytes>(decode_rpak_storage(bytes));
+    return file;
+}
 void ValidateImage(std::span<const uint8_t> bytes)
 {
     const ChainView v(bytes);
@@ -550,48 +574,61 @@ struct ChainDecodeCache::Impl
     struct Entry
     {
         std::once_flag once;
-        std::shared_ptr<const Bytes> image;
+        chain_detail::Input file;
     };
+    using Key = std::tuple<fs::path, std::uint64_t, fs::file_time_type>;
     std::mutex mutex;
-    std::map<std::string, std::shared_ptr<Entry>> entries;
-    std::deque<std::string> ready;
+    std::map<Key, std::shared_ptr<Entry>> entries;
+    std::deque<Key> ready;
     std::uint64_t used = 0, limit = 0;
+    static Key key(const fs::path &path)
+    {
+        return {path, fs::file_size(path), fs::last_write_time(path)};
+    }
+    // The bytes, when given, were just read from this file.
+    std::shared_ptr<const chain_detail::Input> load(const fs::path &path, Bytes bytes)
+    {
+        const auto name = key(path);
+        std::shared_ptr<Entry> entry;
+        {
+            std::lock_guard lock(mutex);
+            auto &slot = entries[name];
+            if (!slot)
+                slot = std::make_shared<Entry>();
+            entry = slot;
+        }
+        std::call_once(entry->once, [&] {
+            entry->file = chain_detail::LoadInput(path, std::move(bytes));
+            chain_detail::Need(key(path) == name && entry->file.stored_bytes == std::get<1>(name),
+                               "A chain source changed while it was read");
+            std::lock_guard lock(mutex);
+            ready.push_back(name);
+            used += entry->file.image->size();
+            while (used > limit)
+            {
+                const auto oldest = entries.find(ready.front());
+                used -= oldest->second->file.image->size();
+                entries.erase(oldest);
+                ready.pop_front();
+            }
+        });
+        return {entry, &entry->file};
+    }
 };
 ChainDecodeCache::ChainDecodeCache(std::uint64_t budget) : impl(std::make_shared<Impl>())
 {
     impl->limit = budget;
 }
-std::shared_ptr<const Bytes> ChainDecodeCache::decode(const std::string &key, const Bytes &bytes)
+ChainDecodeCache::Impl &ChainDecodeCache::state()
 {
-    std::shared_ptr<Impl::Entry> entry;
-    {
-        std::lock_guard lock(impl->mutex);
-        auto &slot = impl->entries[key];
-        if (!slot)
-            slot = std::make_shared<Impl::Entry>();
-        entry = slot;
-    }
-    std::call_once(entry->once, [&] {
-        entry->image = std::make_shared<const Bytes>(decode_rpak_storage(bytes));
-        std::lock_guard lock(impl->mutex);
-        impl->ready.push_back(key);
-        impl->used += entry->image->size();
-        while (impl->used > impl->limit)
-        {
-            auto oldest = impl->entries.find(impl->ready.front());
-            impl->used -= oldest->second->image->size();
-            impl->entries.erase(oldest);
-            impl->ready.pop_front();
-        }
-    });
-    return entry->image;
+    return *impl;
 }
-std::vector<std::uint64_t> patch_asset_guids(const Bytes &top)
+std::vector<std::uint64_t> patch_asset_guids(const fs::path &path, const Bytes &top)
 {
     using namespace chain_detail;
     std::shared_ptr<const Bytes> decoded;
     if (ReadHeader(top).flags & 0x8300)
-        decoded = active_cache ? active_cache->decode(sha256_hex(top), top)
+        decoded = active_cache ? active_cache->state().load(fs::canonical(path), top)->image
                                : std::make_shared<const Bytes>(decode_rpak_storage(top));
     const auto &image = decoded ? *decoded : top;
     const ChainView view(image);
@@ -607,9 +644,11 @@ RpakChain reconstruct_rpak_chain(const fs::path &topPath, Bytes top_bytes)
     const auto source = std::filesystem::canonical(topPath);
     std::vector<Input> inputs;
     size_t budget = 0;
-    auto load = [&](const std::filesystem::path &path) {
-        Input file;
-        file.path = std::filesystem::canonical(path);
+    auto load = [cache = active_cache](const std::filesystem::path &path, Bytes bytes) {
+        const auto file = std::filesystem::canonical(path);
+        return cache ? *cache->state().load(file, std::move(bytes)) : LoadInput(file, std::move(bytes));
+    };
+    auto accept = [&](Input file) {
         for (const auto &old : inputs)
         {
             std::error_code ec;
@@ -617,32 +656,12 @@ RpakChain reconstruct_rpak_chain(const fs::path &topPath, Bytes top_bytes)
             Need(!ec, "Cannot verify chain file identity");
             Need(!same, "Patch chain repeats the same physical file");
         }
-        file.original = inputs.empty() && !top_bytes.empty() ? std::move(top_bytes) : Read(file.path);
-        file.digest = sha256_hex(file.original);
-        const auto hdr = ReadHeader(file.original);
-        Need(hdr.magic == 0x6b615052 && (hdr.version == 7 || hdr.version == 8) &&
-                 (hdr.cmpSize == int64_t(file.original.size()) ||
-                  ((hdr.flags & 0x200) &&
-                   hdr.cmpSize + (hdr.version == 7 ? 88 : 128) == int64_t(file.original.size()))) &&
-                 hdr.dcmpSize >= (hdr.version == 7 ? 88 : 128),
-             "Invalid chain storage header");
-        if (!(hdr.flags & 0x8300))
-        {
-            Need(hdr.cmpSize == hdr.dcmpSize, "Unsupported raw chain flags/sizes");
-            file.image = file.original;
-        }
-        else
-        {
-            file.decoded = active_cache ? active_cache->decode(file.digest, file.original)
-                                        : std::make_shared<const Bytes>(decode_rpak_storage(file.original));
-            file.image = *file.decoded;
-        }
-        Need(file.image.size() <= Limit - budget, "Combined chain size overflows");
-        budget += file.image.size();
-        return file;
+        Need(file.image->size() <= Limit - budget, "Combined chain size overflows");
+        budget += file.image->size();
+        inputs.push_back(std::move(file));
     };
-    inputs.push_back(load(source));
-    const ChainView top(inputs.front().image);
+    accept(load(source, std::move(top_bytes)));
+    const ChainView top(*inputs.front().image);
     Need(top.header.patchCount > 0, "Select a numbered patch RPAK; this file has no patch chain");
     const auto stem = source.stem().native();
     const auto open = stem.rfind(L'(');
@@ -656,41 +675,52 @@ RpakChain reconstruct_rpak_chain(const fs::path &topPath, Bytes top_bytes)
     Need(selected > 0 && selected <= 65535, "Invalid patch file index");
     const auto family = stem.substr(0, open);
     std::set<uint16_t> indices;
+    std::vector<fs::path> names;
     for (size_t i = 0; i < size_t(top.header.patchCount); ++i)
     {
         const auto index =
-            Get<uint16_t>(inputs[0].image, top.headerSize + 8 + size_t(top.header.patchCount) * 16 + i * 2);
+            Get<uint16_t>(*inputs[0].image, top.headerSize + 8 + size_t(top.header.patchCount) * 16 + i * 2);
         Need(index != selected && indices.insert(index).second, "Patch chain contains self or duplicate indices");
-        const auto name = index ? std::format(L"{}({:02}).rpak", family, index) : family + L".rpak";
-        auto file = load(source.parent_path() / name);
-        const auto expected = Get<PakPatchFileHdr_t>(inputs[0].image, top.headerSize + 8 + i * 16);
-        const auto hdr = ReadHeader(file.image);
-        Need(expected.cmpSize == int64_t(file.original.size()) && expected.dcmpSize == int64_t(file.image.size()) &&
+        names.push_back(source.parent_path() /
+                        (index ? std::format(L"{}({:02}).rpak", family, index) : family + L".rpak"));
+    }
+    std::vector<Input> loaded(names.size());
+    parallel_for_budgeted(
+        names.size(), [&](size_t i) { return package_file_cost(names[i]); }, parallel_package_budget,
+        [&](size_t i) { loaded[i] = load(names[i], {}); });
+    for (size_t i = 0; i < loaded.size(); ++i)
+    {
+        auto &file = loaded[i];
+        const auto expected = Get<PakPatchFileHdr_t>(*inputs[0].image, top.headerSize + 8 + i * 16);
+        const auto hdr = ReadHeader(*file.image);
+        Need(expected.cmpSize == int64_t(file.stored_bytes) && expected.dcmpSize == int64_t(file.image->size()) &&
                  hdr.version == top.header.version,
              "Required chain file size or version does not match patch metadata: " + file.path.string());
-        ChainView checked(file.image);
+        ChainView checked(*file.image);
         (void)checked;
-        inputs.push_back(std::move(file));
+        accept(std::move(file));
     }
+    rsr::load_trace("rpak: " + path_text(source.filename()) + " chain files ready");
     const auto start = top.metadataEnd + top.patchBytes;
     size_t initial = 0;
     for (size_t i = top.first; i < top.sizes.size(); ++i)
         initial += top.sizes[i];
-    const auto patch = std::span<const uint8_t>(inputs[0].image).subspan(top.metadataEnd, top.patchBytes);
+    const auto patch = std::span<const uint8_t>(*inputs[0].image).subspan(top.metadataEnd, top.patchBytes);
     // Each ChainView has validated its header and the decoded lengths sum to budget.
     // Drop the concatenation before allocating the normalized image.
     auto decoded = [&] {
         Bytes combined;
         combined.reserve(budget - start - (inputs.size() - 1) * top.headerSize);
-        combined.insert(combined.end(), inputs[0].image.begin() + start, inputs[0].image.end());
+        combined.insert(combined.end(), inputs[0].image->begin() + start, inputs[0].image->end());
         for (size_t i = 1; i < inputs.size(); ++i)
         {
             const size_t skip = top.headerSize;
-            Need(inputs[i].image.size() - skip <= Limit - combined.size(), "Patch source concatenation overflows");
-            combined.insert(combined.end(), inputs[i].image.begin() + skip, inputs[i].image.end());
+            Need(inputs[i].image->size() - skip <= Limit - combined.size(), "Patch source concatenation overflows");
+            combined.insert(combined.end(), inputs[i].image->begin() + skip, inputs[i].image->end());
         }
         return chain_decode::Decode(patch, combined, initial, top.sizes, top.first % top.sizes.size());
     }();
+    rsr::load_trace("rpak: " + path_text(source.filename()) + " chain commands applied");
     Bytes result(128);
     size_t output_size = 128 + top.metadataEnd - top.patchEnd + size_t(top.header.numAssets) * (80 - top.assetStride);
     for (const auto &page : decoded.pages)
@@ -699,16 +729,16 @@ RpakChain reconstruct_rpak_chain(const fs::path &topPath, Bytes top_bytes)
         output_size += page.size();
     }
     result.reserve(output_size);
-    result.insert(result.end(), inputs[0].image.begin() + top.patchEnd, inputs[0].image.begin() + top.assets);
+    result.insert(result.end(), inputs[0].image->begin() + top.patchEnd, inputs[0].image->begin() + top.assets);
     const size_t ptrAt = 128 + top.pointers - top.patchEnd, assetAt = result.size();
     for (int32_t i = 0; i < top.header.numAssets; ++i)
     {
-        const auto asset = ReadAsset(inputs[0].image, top.assets + size_t(i) * top.assetStride, top.assetStride);
+        const auto asset = ReadAsset(*inputs[0].image, top.assets + size_t(i) * top.assetStride, top.assetStride);
         const auto *bytes = reinterpret_cast<const uint8_t *>(&asset);
         result.insert(result.end(), bytes, bytes + sizeof(asset));
     }
-    result.insert(result.end(), inputs[0].image.begin() + top.assets + size_t(top.header.numAssets) * top.assetStride,
-                  inputs[0].image.begin() + top.metadataEnd);
+    result.insert(result.end(), inputs[0].image->begin() + top.assets + size_t(top.header.numAssets) * top.assetStride,
+                  inputs[0].image->begin() + top.metadataEnd);
     std::vector<PagePtr_t> pointers;
     for (int i = 0; i < top.header.numPointers; ++i)
     {
@@ -777,19 +807,19 @@ RpakChain reconstruct_rpak_chain(const fs::path &topPath, Bytes top_bytes)
     {
         ChainInputIdentity identity;
         identity.path = input.path;
-        identity.stored_bytes = input.original.size();
-        identity.expanded_bytes = input.image.size();
+        identity.stored_bytes = input.stored_bytes;
+        identity.expanded_bytes = input.image->size();
         identity.sha256 = input.digest;
-        identity.encoding = (Get<uint16_t>(input.original, 6) & 0x8000)  ? "zstd"
-                            : (Get<uint16_t>(input.original, 6) & 0x200) ? "oodle"
-                            : (Get<uint16_t>(input.original, 6) & 0x100) ? "rtech"
+        identity.encoding = (View{input.header}.u16(6) & 0x8000)  ? "zstd"
+                            : (View{input.header}.u16(6) & 0x200) ? "oodle"
+                            : (View{input.header}.u16(6) & 0x100) ? "rtech"
                                                                          : "raw";
-        std::copy_n(input.original.begin(), top.headerSize, identity.source_header.begin());
+        std::copy_n(input.header.begin(), top.headerSize, identity.source_header.begin());
         output.inputs.push_back(std::move(identity));
     }
     const auto paths = [&](size_t begin, size_t bytes, bool optional) {
         size_t handle = 0;
-        ForEachStreamPath(inputs[0].image, begin, bytes, [&](const std::string &name, const fs::path &filename) {
+        ForEachStreamPath(*inputs[0].image, begin, bytes, [&](const std::string &name, const fs::path &filename) {
             (optional ? output.optional_streams : output.mandatory_streams).push_back(name);
             output.streams.push_back({name, source.parent_path() / filename, handle++, optional});
         });
@@ -797,11 +827,20 @@ RpakChain reconstruct_rpak_chain(const fs::path &topPath, Bytes top_bytes)
     };
     paths(top.patchEnd, top.header.streamingFilesBufSize, false);
     paths(top.patchEnd + top.header.streamingFilesBufSize, top.header.optStreamingFilesBufSize, true);
+    rsr::load_trace("rpak: " + path_text(source.filename()) + " chain image built");
     // Source content fingerprints identify the bytes actually selected, while
     // top metadata itself verifies sizes/order rather than intended hashes.
     ValidateImage(output.image);
-    output.normalized_sha256 = sha256_hex(output.image);
+    rsr::load_trace("rpak: " + path_text(source.filename()) + " chain image checked");
+    if (active_cache)
+    { // Its files are bound to their size and time, so that revisions need not read them all again.
+        output.normalized_sha256 = sha256_hex(output.image);
+        rsr::load_trace("rpak: " + path_text(source.filename()) + " chain image hashed");
+        return output;
+    }
+    auto digest = std::async(std::launch::async, [&] { return sha256_hex(output.image); });
     verify_rpak_chain_sources(output);
+    output.normalized_sha256 = digest.get();
     return output;
 }
 void verify_rpak_chain_sources(const RpakChain &chain)

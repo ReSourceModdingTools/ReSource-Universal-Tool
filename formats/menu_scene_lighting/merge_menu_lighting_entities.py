@@ -29,7 +29,7 @@ def spot_lights(rows):
     return [row for row in rows if all(key in row for key in MENU.spot_light_keys)]
 
 
-def build(source_env, target_env, out):
+def build(source_env, target_env, out, slots=0):
     source = Path(source_env).read_bytes()
     target = Path(target_env).read_bytes()
     header = target.partition(b'\n')[0]
@@ -46,7 +46,7 @@ def build(source_env, target_env, out):
     prefix = MENU.light_alias_prefix
     if any(n.startswith(prefix) for n in names):
         raise ValueError('Target already contains menu-light aliases; use original extracted target env')
-    first = max(used, default=-1) + 1
+    first = max(slots, max(used, default=-1) + 1)
     emitted = []
     for i, light in enumerate(source_lights):
         item = dict(light)

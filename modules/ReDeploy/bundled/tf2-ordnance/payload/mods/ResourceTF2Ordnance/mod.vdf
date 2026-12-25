@@ -1,0 +1,17 @@
+"Mod"
+{
+	"id"			"ResourceTitanfallOrdnance"
+	"name"			"Titanfall 2 Ordnance"
+	"author"		"ReSource"
+	"version"		"1.0.0"
+	"description"	"The ordnance of Titanfall 2: frag, arc and electric smoke grenades, gravity star, firestar and satchel."
+	"ConVars"
+	{
+		"resource_tf2_lobby_music_classic"
+		{
+			"flags"		"ARCHIVE|RELEASE"
+			"helpText"	"Titanfall 2 menu lobby music: Normal (0) or Classic (1)"
+			"Values" { "default" "0" "min" "0" "max" "1" }
+		}
+	}
+}

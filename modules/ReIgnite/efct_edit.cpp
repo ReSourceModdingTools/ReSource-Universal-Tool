@@ -200,6 +200,8 @@ FieldKind kind_from_text(std::string_view k)
         return FieldKind::Bool;
     if (k == "vec3")
         return FieldKind::Vec3;
+    if (k == "vec4")
+        return FieldKind::Vec4;
     if (k == "rgba8")
         return FieldKind::Rgba8;
     if (k == "string")
@@ -290,6 +292,11 @@ FieldSchema profile_field(const Json &f)
     {
         s.kind = FieldKind::Vec3;
         s.size = 12;
+    }
+    else if (fmt == "4f")
+    {
+        s.kind = FieldKind::Vec4;
+        s.size = 16;
     }
     else if (fmt == "4B")
     {
@@ -521,7 +528,8 @@ Value read_value(const Bytes &b, const FieldSchema &f)
         v.f[0] = get_n(b, at, 1) ? 1 : 0;
         break;
     case FieldKind::Vec3:
-        for (int i = 0; i < 3; ++i)
+    case FieldKind::Vec4:
+        for (int i = 0; i < (f.kind == FieldKind::Vec4 ? 4 : 3); ++i)
             v.f[i] = get_f(b, at + 4 * i);
         break;
     case FieldKind::Rgba8:
@@ -573,7 +581,8 @@ void write_value(Bytes &b, const FieldSchema &f, const Value &v)
         put_n(b, at, 1, v.f[0] != 0);
         break;
     case FieldKind::Vec3:
-        for (int i = 0; i < 3; ++i)
+    case FieldKind::Vec4:
+        for (int i = 0; i < (f.kind == FieldKind::Vec4 ? 4 : 3); ++i)
             put_f(b, at + 4 * i, finite(v.f[i]));
         break;
     case FieldKind::Rgba8:

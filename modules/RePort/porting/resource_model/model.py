@@ -102,11 +102,12 @@ def parse_model(data, *, source_profile=None):
         body_count,
         body_offset,
     ) = unpack(data, '9i', 204 + shift)
-    # Source flex/mouth features have no faithful S3 counterpart.
+    # Source flex/mouth features have no faithful S3 counterpart. A flex descriptor is only a name: the meshes
+    # that use one are refused below.
     unsupported = (
         ()
         if native8
-        else ((260, 'flex descriptors'), (268, 'flex controllers'), (276, 'flex rules'))
+        else ((268, 'flex controllers'), (276, 'flex rules'))
         + (((292, 'mouths'),) if version in (48, 49, 52) else ())
     )
     for offset, label in unsupported:

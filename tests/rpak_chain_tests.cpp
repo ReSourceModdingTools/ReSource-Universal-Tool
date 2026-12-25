@@ -217,8 +217,13 @@ void test_rpak_chain()
             "modified reconstructed image accepted");
     ChainDecodeCache cache(1024 * 1024);
     ChainDecodeScope cache_scope(cache);
-    check(patch_asset_guids(top) == std::vector<std::uint64_t>{0xabc}, "top asset GUID table");
-    check(patch_asset_guids(encoded_literal(top)) == patch_asset_guids(top), "compressed top asset GUID table");
+    const std::vector<std::uint64_t> guids{0xabc};
+    check(patch_asset_guids(top_path, top) == guids, "top asset GUID table");
+    // The scope still knows the plain file under this path: a replaced one must be read again.
+    const auto encoded_top = encoded_literal(top);
+    write(top_path, encoded_top);
+    check(patch_asset_guids(top_path, encoded_top) == guids, "compressed top asset GUID table");
+    check(patch_asset_guids(top_path, encoded_top) == guids, "compressed top asset GUID table, read once");
     for (bool encode_top : {false, true})
     {
         auto b = base, t = top;

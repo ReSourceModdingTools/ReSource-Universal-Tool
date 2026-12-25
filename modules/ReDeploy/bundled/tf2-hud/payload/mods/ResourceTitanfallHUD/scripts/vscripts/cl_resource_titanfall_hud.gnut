@@ -1,0 +1,261 @@
+global function ClientCodeCallback_ResourceTitanfallHUD_ModInit
+global function ResourceTitanfallHUD_IsEnabled
+global function ResourceTitanfallHUD_GetRetailHudTopology
+global function ResourceTitanfallHUD_CreateRetailCockpitRui
+
+struct
+{
+    bool initialized = false
+    var retailHudTopology
+} file
+
+var function ResourceTitanfallHUD_GetRetailHudTopology()
+{
+    UISize screen = GetScreenSize()
+    float aspect = float( screen.width ) / float( screen.height )
+    vector origin = aspect <= 1.6 ? <-216, 0, 0> : <-218, 0, 0>
+    if ( file.retailHudTopology == null )
+        file.retailHudTopology = RuiTopology_CreateSphere( origin, <0, -1, 0>, <0, 0, -1>, 350.0, 34.0, 34.0 / 1.7665, 3.5 )
+    else
+        RuiTopology_UpdatePos( file.retailHudTopology, origin, <0, -1, 0>, <0, 0, -1> )
+    return file.retailHudTopology
+}
+
+var function ResourceTitanfallHUD_CreateRetailCockpitRui( asset route, int sortKey = 0 )
+{
+    var rui = RuiCreate( route, ResourceTitanfallHUD_GetRetailHudTopology(), RUI_DRAW_COCKPIT, sortKey )
+    // Keep the original asset header's authoring size, rather than replacing
+    // it with Apex InitHUDRui's configurable virtual HUD resolution.
+    ResourceTitanfallHUD_ApplyRetailResolution( rui, route )
+    return rui
+}
+
+bool function ResourceTitanfallHUD_IsEnabled()
+{
+    return true
+}
+
+void function ClientCodeCallback_ResourceTitanfallHUD_ModInit()
+{
+    if ( file.initialized )
+        return
+    file.initialized = true
+    AddCallback_OnClientScriptInit( ResourceTitanfallHUD_AddClient )
+    ResourceTitanfallHUD_AuxInit()
+}
+
+void function ResourceTitanfallHUD_AddClient( entity clientPlayer )
+{
+    ResourceTitanfallHUD_KeycapsInit()
+    thread ResourceTitanfallHUD_Run( clientPlayer )
+}
+
+void function ResourceTitanfallHUD_Run( entity clientPlayer )
+{
+    clientPlayer.EndSignal( "OnDestroy" )
+    // Keep the original retail widget layout and animation. Only the data adapter
+    // changes: S3 inventory slots 0/1/4, ordnance offhand0 and tactical offhand1.
+    var ammo = ResourceTitanfallHUD_CreateRetailCockpitRui( ResourceTitanfallHUD_MapWidget( $"ui/ammo_counter.rpak" ), HUD_Z_BASE )
+    var tactical = ResourceTitanfallHUD_CreateRetailCockpitRui( ResourceTitanfallHUD_MapWidget( $"ui/ability_hud.rpak" ), HUD_Z_BASE )
+    var ordnance = ResourceTitanfallHUD_CreateRetailCockpitRui( ResourceTitanfallHUD_MapWidget( $"ui/ability_hud.rpak" ), HUD_Z_BASE )
+    var reload = ResourceTitanfallHUD_CreateRetailCockpitRui( ResourceTitanfallHUD_MapWidget( $"ui/ammo_status_hint.rpak" ), HUD_Z_BASE )
+    RuiSetInt( tactical, "xPos", 0 )
+    RuiSetInt( ordnance, "xPos", 1 )
+    RuiSetString( ammo, "hintText", "" )
+    RuiSetBool( ammo, "isTitan", false )
+    OnThreadEnd( function() : ( ammo, tactical, ordnance, reload )
+    {
+        RuiDestroy( ammo )
+        RuiDestroy( tactical )
+        RuiDestroy( ordnance )
+        RuiDestroy( reload )
+    } )
+
+    entity oldPlayer = null
+    entity oldActive = null
+    entity oldTactical = null
+    entity oldOrdnance = null
+    array<entity> oldWeapons = [ null, null, null ]
+    while ( true )
+    {
+        ResourceTitanfallHUD_GetRetailHudTopology()
+        entity player = GetLocalViewPlayer()
+        bool visible = IsValid( player ) && IsAlive( player ) && ShouldDrawHUD( player ) && !IsMenuOpen()
+        if ( IsValid( player ) )
+            visible = visible && !player.IsTitan()
+        RuiSetVisible( ammo, visible )
+        RuiSetVisible( tactical, visible )
+        RuiSetVisible( ordnance, visible )
+        RuiSetVisible( reload, visible )
+        ResourceTitanfallHUD_HideApexWeaponRuis( player )
+        ResourceTitanfallHudAux_HideSurvival()
+        ResourceTitanfallHUD_UpdateMinimap()
+        if ( !IsValid( player ) )
+        {
+            WaitFrame()
+            continue
+        }
+
+        bool newPlayer = player != oldPlayer
+        entity active = player.GetActiveWeapon( eActiveInventorySlot.mainHand )
+        array<entity> weapons = []
+        foreach ( int slot in ResourceTF2Inventory_GetMainSlots() )
+            weapons.append( player.GetNormalWeapon( slot ) )
+        bool inventoryChanged = newPlayer || active != oldActive
+        for ( int i = 0; i < weapons.len(); i++ )
+            inventoryChanged = inventoryChanged || weapons[i] != oldWeapons[i]
+
+        if ( inventoryChanged )
+        {
+            bool mainSelected = IsValid( active ) && weapons.contains( active )
+            RuiSetBool( ammo, "isVisible", mainSelected )
+            RuiSetBool( ammo, "isWeaponAmped", mainSelected && active.GetWeaponSettingBool( eWeaponVar.is_burn_mod ) )
+            if ( mainSelected )
+            {
+                RuiTrackFloat( ammo, "maxMagAmmo", active, RUI_TRACK_WEAPON_CLIP_AMMO_MAX )
+                RuiTrackFloat( ammo, "maxStockpileAmmo", active, RUI_TRACK_WEAPON_AMMO_MAX )
+                RuiTrackFloat( ammo, "clipAmmoFrac", active, RUI_TRACK_WEAPON_CLIP_AMMO_FRACTION )
+                RuiTrackFloat( ammo, "remainingAmmoFrac", active, RUI_TRACK_WEAPON_REMAINING_AMMO_FRACTION )
+                RuiTrackFloat( ammo, "ammoRegenRate", active, RUI_TRACK_WEAPON_AMMO_REGEN_RATE )
+                RuiSetImage( ammo, "hudIcon", ResourceTitanfallHUD_WeaponIcon( active ) )
+                array<asset> others = []
+                foreach ( entity weapon in weapons )
+                    if ( weapon != active && IsValid( weapon ) )
+                        others.append( ResourceTitanfallHUD_WeaponIcon( weapon ) )
+                RuiSetImage( ammo, "secondaryHudIcon", others.len() > 0 ? others[0] : $"" )
+                RuiSetImage( ammo, "tertiaryHudIcon", others.len() > 1 ? others[1] : $"" )
+                RuiSetGameTime( ammo, "tapPingTime", Time() )
+                RuiSetFloat( reload, "lowAmmoFrac", active.GetWeaponSettingFloat( eWeaponVar.low_ammo_fraction ) )
+                RuiTrackFloat( reload, "ammoFrac", active, RUI_TRACK_WEAPON_CLIP_AMMO_FRACTION )
+                RuiTrackFloat( reload, "remainingAmmoFrac", active, RUI_TRACK_WEAPON_REMAINING_AMMO_FRACTION )
+                RuiTrackFloat( reload, "readyToFireFrac", active, RUI_TRACK_WEAPON_READY_TO_FIRE_FRACTION )
+                RuiTrackFloat( reload, "reloadingFrac", active, RUI_TRACK_WEAPON_RELOAD_FRACTION )
+            }
+        }
+        RuiSetBool( reload, "isVisible", IsValid( active ) && weapons.contains( active ) )
+        RuiSetBool( ammo, "isWeaponAmped", IsValid( active ) && weapons.contains( active ) && active.GetWeaponSettingBool( eWeaponVar.is_burn_mod ) )
+
+        entity tacticalWeapon = ResourceTF2Inventory_GetTactical( player )
+        entity ordnanceWeapon = ResourceTF2Inventory_GetOrdnance( player )
+        if ( newPlayer || tacticalWeapon != oldTactical )
+            ResourceTitanfallHUD_BindAbility( tactical, player, tacticalWeapon )
+        if ( newPlayer || ordnanceWeapon != oldOrdnance )
+            ResourceTitanfallHUD_BindAbility( ordnance, player, ordnanceWeapon )
+        ResourceTitanfallHUD_UpdateAbilityChargeSegments( tactical, tacticalWeapon )
+        ResourceTitanfallHUD_UpdateAbilityChargeSegments( ordnance, ordnanceWeapon )
+        // Binding tokens follow the user's current keys instead of drawing fixed Q/G.
+        bool hints = GetConVarInt( "hud_setting_showButtonHints" ) != 0
+        RuiSetString( tactical, "hintText", hints ? ResourceTitanfallHUD_BindingHint( "offhand1", "TACTICAL" ) : "" )
+        bool directOrdnanceBound = GetKeyCodeForBinding( "+offhand0" ) != -1 || GetKeyCodeForBinding( "offhand0" ) != -1
+        string ordnanceHint = ResourceTitanfallHUD_BindingHint( directOrdnanceBound ? "offhand0" : "weaponSelectOrdnance", "ORDNANCE" )
+        RuiSetString( ordnance, "hintText", hints ? ordnanceHint : "" )
+        oldPlayer = player
+        oldActive = active
+        oldTactical = tacticalWeapon
+        oldOrdnance = ordnanceWeapon
+        oldWeapons = weapons
+        if ( IsValid( active ) )
+            RuiSetFloat( ammo, "lifetimeShots", active.GetWeaponSettingInt( eWeaponVar.lifetime_shots_default ) > 0 ? float( active.GetLifetimeShotsRemaining() ) : -1.0 )
+        WaitFrame()
+    }
+}
+
+asset function ResourceTitanfallHUD_WeaponIcon( entity weapon )
+{
+    asset icon = GetWeaponInfoFileKeyFieldAsset_WithMods_Global( weapon.GetWeaponClassName(), weapon.GetMods(), "hud_icon" )
+    return ResourceTitanfallHUD_ResolveWeaponIcon( weapon.GetWeaponClassName(), icon )
+}
+
+void function ResourceTitanfallHUD_BindAbility( var rui, entity player, entity weapon )
+{
+    RuiSetBool( rui, "isVisible", IsValid( weapon ) )
+    if ( !IsValid( weapon ) )
+        return
+    RuiSetGameTime( rui, "hintTime", Time() )
+    RuiSetBool( rui, "isTitan", false )
+    RuiSetBool( rui, "isReverseCharge", false )
+    asset icon = ResourceTitanfallHUD_WeaponIcon( weapon )
+    RuiSetImage( rui, "hudIcon", icon )
+    RuiSetFloat( rui, "hudIconBlend", ResourceTitanfallHUD_IconBlend( icon ) )
+    RuiSetFloat( rui, "chargeFrac", 0.0 )
+    RuiSetFloat( rui, "useFrac", 0.0 )
+    RuiSetFloat( rui, "chargeMaxFrac", 1.0 )
+    RuiSetFloat( rui, "minFireFrac", 1.0 )
+    RuiSetInt( rui, "segments", 1 )
+    RuiSetFloat( rui, "chargeFracCaution", 0.0 )
+    RuiSetFloat( rui, "chargeFracAlert", 0.0 )
+    RuiSetFloat( rui, "chargeFracAlertSpeed", 16.0 )
+    RuiSetFloat( rui, "chargeFracAlertScale", 1.0 )
+    RuiTrackFloat( rui, "readyFrac", weapon, RUI_TRACK_WEAPON_READY_TO_FIRE_FRACTION )
+    RuiTrackFloat( rui, "dryfireFrac", weapon, RUI_TRACK_WEAPON_DRYFIRE_FRACTION )
+    RuiTrackFloat( rui, "refillRate", weapon, RUI_TRACK_WEAPON_AMMO_REGEN_RATE )
+    ResourceTitanfallHUD_UpdateAbilityChargeSegments( rui, weapon )
+    int cooldown = weapon.GetWeaponSettingEnum( eWeaponVar.cooldown_type, eWeaponCooldownType )
+    bool isGrapple = cooldown == eWeaponCooldownType.grapple
+    if ( isGrapple )
+        RuiTrackFloat( rui, "chargeFrac", player, RUI_TRACK_PLAYER_GRAPPLE_POWER )
+    else
+        RuiTrackFloat( rui, "chargeFrac", weapon, RUI_TRACK_WEAPON_CLIP_AMMO_FRACTION )
+    if ( cooldown == eWeaponCooldownType.ammo_timed || cooldown == eWeaponCooldownType.ammo_instant || cooldown == eWeaponCooldownType.ammo_deployed )
+        RuiSetFloat( rui, "readyFrac", 0.0 )
+    if ( cooldown == eWeaponCooldownType.ammo_timed )
+        RuiTrackFloat( rui, "useFrac", weapon, RUI_TRACK_STATUS_EFFECT_SEVERITY, eStatusEffect.simple_timer )
+    if ( cooldown == eWeaponCooldownType.vortex_drain )
+    {
+        RuiSetBool( rui, "isReverseCharge", true )
+        RuiSetFloat( rui, "readyFrac", 0.0 )
+        RuiSetFloat( rui, "minFireFrac", 0.0 )
+        RuiTrackFloat( rui, "chargeFrac", weapon, RUI_TRACK_WEAPON_CHARGE_FRACTION )
+    }
+}
+
+void function ResourceTitanfallHUD_UpdateAbilityChargeSegments( var rui, entity weapon )
+{
+    if ( !IsValid( weapon ) )
+        return
+    int cooldown = weapon.GetWeaponSettingEnum( eWeaponVar.cooldown_type, eWeaponCooldownType )
+    // Select the native resource contract: TF2 grapple uses suit power;
+    // Apex Pathfinder uses cooldown_type=ammo and its weapon clip.
+    if ( cooldown == eWeaponCooldownType.grapple )
+    {
+        float required = weapon.GetWeaponSettingFloat( eWeaponVar.grapple_power_required )
+        RuiSetFloat( rui, "minFireFrac", required / 100.0 )
+        int segments = required > 0.0 ? int( 100.0 / required ) : 1
+        RuiSetInt( rui, "segments", maxint( 1, segments ) )
+        return
+    }
+    if ( cooldown != eWeaponCooldownType.ammo && cooldown != eWeaponCooldownType.ammo_timed && cooldown != eWeaponCooldownType.ammo_instant && cooldown != eWeaponCooldownType.ammo_deployed )
+        return
+    // Match S3 SetupRuiForWeapon's units and its native clip-fraction tracker:
+    // maxAmmoReady and ammo_per_shot are expressed in the same ammo pool units.
+    int capacity = weapon.UsesClipsForAmmo() ? weapon.GetWeaponSettingInt( eWeaponVar.ammo_clip_size ) : weapon.GetWeaponPrimaryAmmoCountMax( weapon.GetActiveAmmoSource() )
+    if ( capacity < 1 )
+        capacity = weapon.GetWeaponPrimaryClipCountMax()
+    if ( capacity < 1 )
+        capacity = 1
+    int cost = weapon.GetWeaponSettingInt( eWeaponVar.ammo_per_shot )
+    if ( cost < 1 )
+        cost = 1
+    int minimum = weapon.GetWeaponSettingInt( eWeaponVar.ammo_min_to_fire )
+    if ( minimum < 1 )
+        minimum = cost
+    // The retail callback suppresses separators when minFireFrac is zero.
+    RuiSetInt( rui, "segments", maxint( 1, capacity / cost ) )
+    float activationFraction = float( minimum ) / float( capacity )
+    if ( activationFraction > 1.0 )
+        activationFraction = 1.0
+    RuiSetFloat( rui, "minFireFrac", activationFraction )
+}
+
+void function ResourceTitanfallHUD_HideApexWeaponRuis( entity player )
+{
+    var rui = ClWeaponStatus_GetWeaponHudRui( player )
+    if ( rui != null )
+        RuiSetVisible( rui, false )
+    rui = GetTacticalRui()
+    if ( rui != null )
+        RuiSetVisible( rui, false )
+    rui = GetUltimateRui()
+    if ( rui != null )
+        RuiSetVisible( rui, false )
+}

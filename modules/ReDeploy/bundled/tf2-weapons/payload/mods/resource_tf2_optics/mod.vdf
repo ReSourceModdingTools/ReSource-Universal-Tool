@@ -1,0 +1,8 @@
+"Mod"
+{
+	"id"			"resource_tf_optics"
+	"name"			"resource_tf2_optics"
+	"author"		"ReSource"
+	"version"		"1.0.0"
+	"description"	"Titanfall 2 weapon sights and ammo counters."
+}

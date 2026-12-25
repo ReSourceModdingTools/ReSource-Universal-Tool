@@ -1,0 +1,11 @@
+{
+  "format": "resource-bundled-mod-v1",
+  "label": "TF|2 Fonts",
+  "about": "The fonts of Titanfall 2 that Season 3 does not have, converted from your Titanfall 2. The TF|2 HUD and the loadout menu need them, and RUT adds them by itself with those mods.",
+  "category": "titanfall2",
+  "order": 15,
+  "sources": ["tf2"],
+  "mods": ["ResourceTitanfallFonts"],
+  "payload": "payload",
+  "recipe": "recipe.py"
+}

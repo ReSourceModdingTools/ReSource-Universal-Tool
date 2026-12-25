@@ -69,7 +69,7 @@ def inspect(path, pak_version=None):
     return data
 
 
-@lru_cache(maxsize=1024)
+@lru_cache(maxsize=None)
 def _inspect(filename, size, mtime, companion=None):
     p = Path(filename)
     ext = p.suffix.lower()

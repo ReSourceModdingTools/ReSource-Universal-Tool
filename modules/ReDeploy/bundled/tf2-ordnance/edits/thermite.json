@@ -1,0 +1,49 @@
+{
+ "source": "scripts/vscripts/weapons/mp_weapon_thermite_grenade.nut",
+ "sha256": "62d3d288e78504e54b29d65c15abae5b4b16eda510730a9327a5bf8f7f5297a7",
+ "words": {
+  "OnProjectileCollision_weapon_thermite_grenade": "ResourceTF2Firestar_OnProjectileCollision",
+  "OnProjectileIgnite_weapon_thermite_grenade": "ResourceTF2Firestar_OnProjectileIgnite",
+  "ThermiteBurn": "ResourceTF2Firestar_Burn",
+  "THERMITE_GRENADE_BURN_TIME": "RESOURCE_TF2_FIRESTAR_BURN_TIME",
+  "THERMITE_GRENADE_FX": "RESOURCE_TF2_FIRESTAR_FX",
+  "ShouldAddThermiteStatusEffect": "ResourceTF2Firestar_ShouldAddStatus"
+ },
+ "edits": [
+  [
+   0,
+   0,
+   "global function ResourceTF2Firestar_Init\nconst asset RESOURCE_TF2_FIRESTAR_FX = $\"resource/tf2/ordnance/P_grenade_thermite\"\n"
+  ],
+  [
+   25,
+   0,
+   "\nvoid function ResourceTF2Firestar_Init()\n{\n\tPrecacheParticleSystem( RESOURCE_TF2_FIRESTAR_FX )\n}"
+  ],
+  [
+   95,
+   27,
+   ""
+  ],
+  [
+   219,
+   88,
+   ""
+  ],
+  [
+   444,
+   0,
+   "&& \"thermite\" in eStatusEffect"
+  ],
+  [
+   452,
+   0,
+   "expect int("
+  ],
+  [
+   455,
+   0,
+   ")"
+  ]
+ ]
+}

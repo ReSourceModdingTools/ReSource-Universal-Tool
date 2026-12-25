@@ -23,6 +23,22 @@ def has_sheet(data):
 
 
 def create_atlas_sheet(data):
+    """(DDS array with the whole atlas in each layer, TXAN, rectangles)"""
+    return _atlas_sheet(data, layered=True)
+
+
+def sheet_frames(data):
+    """(VTF without its sheet, TXAN, rectangles) for a shader that finds a frame in 1 atlas image."""
+    _, txan, rects = _atlas_sheet(data, layered=False)
+    plain = bytearray(data)
+    count = struct.unpack_from('<I', data, 68)[0]
+    for i in range(count):
+        if data[80 + 8 * i : 84 + 8 * i] == b'\x10\0\0\0':
+            plain[80 + 8 * i : 84 + 8 * i] = b'SHT\2'  # an entry without data
+    return bytes(plain), txan, rects
+
+
+def _atlas_sheet(data, *, layered):
     if not 80 <= len(data) <= MAX_BYTES or data[:12] != struct.pack('<4sII', b'VTF\0', 7, 5):
         raise ValueError('Expected a bounded VTF 7.5 atlas')
     header, width, height, flags, frames = struct.unpack_from('<IHHIH', data, 12)
@@ -30,7 +46,7 @@ def create_atlas_sheet(data):
     depth = struct.unpack_from('<H', data, 63)[0]
     count = struct.unpack_from('<I', data, 68)[0]
     if (
-        fmt not in FORMATS
+        (layered and fmt not in FORMATS)
         or not width
         or not height
         or flags & 0x4000
@@ -82,6 +98,13 @@ def create_atlas_sheet(data):
         rows.append((start, n, duration, 3 if loop == 0 else 2, 0))
     if at != end or any(start > 0xFFFF for start, *_ in rows):
         raise ValueError('Atlas sheet has trailing data or a sequence start beyond the u16 TXAN field')
+    txan = (
+        struct.pack('<4sHHII', b'TXAN', 1, 1, len(rows), len(slots))
+        + b''.join(struct.pack('<HHfHH', *row) for row in rows)
+        + slots
+    )
+    if not layered:
+        return None, txan, tuple(rects)
     dxgi, block_bytes, block_width = FORMATS[fmt]
     sizes = [
         ((max(1, width >> i) + block_width - 1) // block_width)
@@ -107,11 +130,6 @@ def create_atlas_sheet(data):
     dds += bytes(44) + struct.pack('<II4s5I', 32, 4, b'DX10', 0, 0, 0, 0, 0)
     dds += struct.pack('<5I', 0x1000 | mip_caps, 0, 0, 0, 0) + struct.pack('<5I', dxgi, 3, 0, len(rects), 0)
     dds += pixels * len(rects)
-    txan = (
-        struct.pack('<4sHHII', b'TXAN', 1, 1, len(rows), len(slots))
-        + b''.join(struct.pack('<HHfHH', *row) for row in rows)
-        + slots
-    )
     return bytes(dds), txan, tuple(rects)
 
 

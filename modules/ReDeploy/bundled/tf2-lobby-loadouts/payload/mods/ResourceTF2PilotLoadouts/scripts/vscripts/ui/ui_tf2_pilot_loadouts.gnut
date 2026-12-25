@@ -1,0 +1,1359 @@
+untyped
+
+global function InitTF2PilotLoadoutsOverview
+global function InitTF2PilotLoadoutsMenu
+global function InitTF2LoadoutSelectionMenu
+global function InitTF2WideSelectionMenu
+global function InitTF2CategorySelectionMenu
+global function InitTF2CamoSelectionMenu
+global function InitTF2ModSelectionMenu
+global function InitTF2PilotSelectionMenu
+global function TF2Loadout_ShowFound
+
+struct
+{
+    var menu
+    var overview
+    int overviewIndex = 0
+    bool enteringEdit = false
+    var selection
+    var squareSelection
+    var wideSelection
+    var camoSelection
+    var modSelection
+    var modOriginButton
+    array modHiddenControls
+    array camoPages
+    var categorySelection
+    array categoryChoices
+    string categoryFocus = ""
+    var pilotSelection
+    var panel
+    table catalog
+    array slots
+    array<bool> found
+    // For each slot the saved choices that are not in the game now: { saved, shown }.
+    array kept
+    int active = 0
+    array fields
+    table editing
+    array choices
+    array weaponChoices
+    bool choosingCategory = false
+    int page = 0
+    bool choosing = false
+    string previewWeaponField = "primary"
+    bool loaded = false
+} file
+
+
+// The server answered which choices are in the game.
+void function TF2Loadout_ShowFound(array<bool> found)
+{
+    bool changed = found.len() != file.found.len()
+    for (int index = 0; index < found.len() && !changed; index++)
+        changed = found[index] != file.found[index]
+    if (changed)
+    {
+        table catalog = TF2PilotLoadouts_NewCatalog()
+        TF2Loadout_Filter(catalog, found)
+        file.catalog = catalog
+        file.fields = expect array(catalog._fields)
+        file.found = found
+        file.slots.clear()
+        file.kept.clear()
+        file.loaded = false
+    }
+    AdvanceMenu(file.overview)
+}
+
+// Original pilotloadouts.menu is a read-only overview of the same slots.
+void function InitTF2PilotLoadoutsOverview(var menu)
+{
+    ResourceTF2MenuMusic_AddFooter( menu )
+    file.overview = menu
+    AddMouseMovementCaptureHandler(Hud_GetChild(menu, "ModelRotateMouseCapture"), TF2Loadout_RotatePreview)
+    for (int index = 0; index < TF2PilotLoadouts_GetCatalog()._persistence.slots.len(); index++)
+    {
+        var button = Hud_GetChild(menu, "Button" + index)
+        button.s.tf2Slot <- index
+        Hud_AddEventHandler(button, UIE_GET_FOCUS, TF2Loadout_OverviewFocused)
+        Hud_AddEventHandler(button, UIE_CLICK, TF2Loadout_OverviewClicked)
+    }
+    Hud_Hide(Hud_GetChild(menu, "MatchmakingStatus"))
+    AddMenuEventHandler(menu, eUIEvent.MENU_OPEN, TF2Loadout_OverviewOpen)
+    AddMenuEventHandler(menu, eUIEvent.MENU_SHOW, TF2Loadout_OverviewShow)
+    AddMenuEventHandler(menu, eUIEvent.MENU_CLOSE, TF2Loadout_OverviewClose)
+    AddMenuEventHandler(menu, eUIEvent.MENU_NAVIGATE_BACK, TF2Loadout_Back)
+    AddMenuFooterOption(menu, LEFT, BUTTON_A, true, "#A_BUTTON_SELECT", "#SELECT")
+    AddMenuFooterOption(menu, LEFT, BUTTON_B, true, "#B_BUTTON_BACK", "#BACK")
+}
+
+void function TF2Loadout_OverviewOpen()
+{
+    ResourceTF2MenuMusic_Enter()
+    TF2Loadout_ReadSaved()
+    file.choosing = false
+    file.enteringEdit = false
+    file.overviewIndex = file.active
+    TF2Loadout_OverviewLabels()
+}
+
+void function TF2Loadout_OverviewLabels()
+{
+    for (int index = 0; index < file.slots.len(); index++)
+    {
+        var button = Hud_GetChild(file.overview, "Button" + index)
+        table slot = expect table(file.slots[index])
+        RuiSetString(Hud_GetRui(button), "buttonText", expect string(slot.name))
+    }
+}
+
+void function TF2Loadout_OverviewShow()
+{
+    file.enteringEdit = false
+    file.choosing = false
+    TF2Loadout_OverviewLabels()
+    Hud_SetFocused(Hud_GetChild(file.overview, "Button" + file.overviewIndex))
+    TF2Loadout_OverviewFocused(Hud_GetChild(file.overview, "Button" + file.overviewIndex))
+}
+
+void function TF2Loadout_OverviewFocused(var button)
+{
+    file.overviewIndex = expect int(button.s.tf2Slot)
+    int active = file.active
+    file.active = file.overviewIndex
+    file.previewWeaponField = expect string(file.catalog._preview.weaponField)
+    var panel = Hud_GetChild(file.overview, "PilotLoadoutDisplay")
+    TF2Loadout_Refresh(panel)
+    // Retail hides edit-only appearance controls and the name field here.
+    foreach (string control in ["RenameEditBox", "ButtonPilotCamo", "ButtonGender", "ButtonPrimarySkin", "ButtonSecondarySkin", "ButtonWeapon3Skin"])
+        Hud_Hide(Hud_GetChild(panel, control))
+    file.active = active
+}
+
+void function TF2Loadout_OverviewClicked(var button)
+{
+    file.active = expect int(button.s.tf2Slot)
+    file.overviewIndex = file.active
+    file.enteringEdit = true
+    TF2Loadout_Save()
+    AdvanceMenu(file.menu)
+}
+
+void function TF2Loadout_OverviewClose()
+{
+    if ( !TF2Loadout_HasPreviewMenu() )
+        ResourceTF2MenuMusic_Leave()
+    if (!TF2Loadout_HasPreviewMenu() && IsFullyConnected())
+        RunClientScript("UIToClient_TF2PilotPreview_Close")
+}
+
+bool function TF2Loadout_HasPreviewMenu()
+{
+    // CloseActiveMenu publishes the next active menu before MENU_CLOSE.
+    // All loadout pages share one scene/camera session, including overview.
+    var active = GetActiveMenu()
+    if (active == null)
+        return false
+    foreach (var menu in [file.overview, file.menu, file.squareSelection,
+        file.wideSelection, file.camoSelection, file.modSelection,
+        file.categorySelection, file.pilotSelection])
+    {
+        if (menu != null && active == menu)
+            return true
+    }
+    return false
+}
+
+void function InitTF2PilotLoadoutsMenu( var menu )
+{
+    ResourceTF2MenuMusic_AddFooter( menu )
+    file.menu = menu
+    file.panel = Hud_GetChild( menu, "PilotLoadoutButtons" )
+    file.catalog = TF2PilotLoadouts_GetCatalog()
+    file.fields = expect array( file.catalog._fields )
+    Hud_Hide(Hud_GetChild(menu, "MatchmakingStatus"))
+    file.previewWeaponField = expect string( file.catalog._preview.weaponField )
+    AddMouseMovementCaptureHandler( Hud_GetChild( menu, "ModelRotateMouseCapture" ), TF2Loadout_RotatePreview )
+    foreach ( table field in file.fields )
+    {
+        var button = Hud_GetChild( file.panel, expect string( field.button ) )
+        button.s.tf2Field <- field
+        Hud_AddEventHandler( button, UIE_CLICK, TF2Loadout_FieldClicked )
+        Hud_AddEventHandler( button, UIE_GET_FOCUS, TF2Loadout_FieldFocused )
+    }
+    Hud_AddEventHandler( Hud_GetChild( file.panel, "RenameEditBox" ), UIE_LOSE_FOCUS, TF2Loadout_Rename )
+    Hud_AddEventHandler( Hud_GetChild( file.panel, "RenameEditBox" ), UIE_GET_FOCUS, TF2Loadout_RenameFocus )
+    AddMenuEventHandler( menu, eUIEvent.MENU_OPEN, TF2Loadout_Open )
+    AddMenuEventHandler( menu, eUIEvent.MENU_SHOW, TF2Loadout_Focus )
+    AddMenuEventHandler( menu, eUIEvent.MENU_CLOSE, TF2Loadout_Close )
+    AddMenuEventHandler( menu, eUIEvent.MENU_NAVIGATE_BACK, TF2Loadout_Back )
+    AddMenuFooterOption( menu, LEFT, BUTTON_A, true, "#A_BUTTON_SELECT", "#SELECT" )
+    AddMenuFooterOption( menu, LEFT, BUTTON_X, true, "Apply loadout", "Apply loadout", TF2Loadout_Apply )
+    AddMenuFooterOption( menu, LEFT, BUTTON_SHOULDER_LEFT, true, "Previous loadout", "Previous loadout", TF2Loadout_PreviousSlot )
+    AddMenuFooterOption( menu, LEFT, BUTTON_SHOULDER_RIGHT, true, "Next loadout", "Next loadout", TF2Loadout_NextSlot )
+    AddMenuFooterOption( menu, LEFT, BUTTON_B, true, "#B_BUTTON_BACK", "#BACK" )
+}
+
+void function InitTF2LoadoutSelectionMenu( var menu )
+{
+    file.selection = menu
+    if (file.squareSelection == null)
+        file.squareSelection = menu
+    for ( int index = 0; index < 14; index++ )
+    {
+        var button = Hud_GetChild( menu, "Button" + index )
+        button.s.tf2Choice <- index
+        Hud_AddEventHandler( button, UIE_CLICK, TF2Loadout_ChoiceClicked )
+        Hud_AddEventHandler( button, UIE_GET_FOCUS, TF2Loadout_ChoiceFocused )
+    }
+    AddMenuEventHandler( menu, eUIEvent.MENU_OPEN, TF2Loadout_SelectionOpen )
+    AddMenuEventHandler( menu, eUIEvent.MENU_SHOW, TF2Loadout_SelectionFocus )
+    AddMenuEventHandler( menu, eUIEvent.MENU_CLOSE, TF2Loadout_SelectionClose )
+    AddMenuEventHandler( menu, eUIEvent.MENU_NAVIGATE_BACK, TF2Loadout_SelectionBack )
+    AddMenuFooterOption( menu, LEFT, BUTTON_A, true, "#A_BUTTON_SELECT", "#SELECT" )
+    AddMenuFooterOption( menu, LEFT, BUTTON_SHOULDER_LEFT, true, "Previous page", "Previous page", TF2Loadout_PreviousPage )
+    AddMenuFooterOption( menu, LEFT, BUTTON_SHOULDER_RIGHT, true, "Next page", "Next page", TF2Loadout_NextPage )
+    AddMenuFooterOption( menu, LEFT, BUTTON_B, true, "#B_BUTTON_BACK", "#BACK" )
+}
+
+void function TF2Loadout_ReadSaved()
+{
+    if ( file.loaded )
+        return
+    foreach ( index, defaults in file.catalog._defaults )
+    {
+        table slot = clone expect table( defaults )
+        table storage = expect table( file.catalog._persistence.slots[index] )
+        string name = GetConVarString( expect string( storage.name ) )
+        if ( name != "" )
+            slot.name = name
+        string data = GetConVarString( expect string( storage.data ) )
+        if ( data != "" )
+        {
+            array<string> values = split( data, "|" )
+            array fields = expect array( file.catalog._persistence.dataFields )
+            if ( values.len() == fields.len() )
+                foreach ( int position, string key in fields )
+                    slot[key] <- values[position] == "-" ? "" : values[position]
+        }
+        table saved = clone slot
+        TF2Loadout_FillMissing( slot )
+        table kept = {}
+        foreach ( string key in file.catalog._persistence.dataFields )
+            if ( string( saved[key] ) != string( slot[key] ) )
+                kept[key] <- { saved = string( saved[key] ), shown = string( slot[key] ) }
+        file.kept.append( kept )
+        file.slots.append( slot )
+    }
+    string active = GetConVarString( expect string( file.catalog._persistence.active ) )
+    file.active = active != "" ? int( active ) : 0
+    if ( file.active < 0 || file.active >= file.slots.len() )
+        file.active = 0
+    file.loaded = true
+}
+
+// Puts a choice that is in the game in the place of each one that is not.
+void function TF2Loadout_FillMissing( table slot )
+{
+    foreach ( table field in file.fields )
+    {
+        table group = expect table( file.catalog[field.group] )
+        string name = expect string( field.field )
+        if ( name in slot && string( slot[name] ) in group )
+            continue
+        slot[name] <- "0" in group ? "0" : ""
+        if ( "" in group || "0" in group )
+            continue
+        string taken = TF2Loadout_PeerCategory( name, slot )
+        foreach ( string id in file.catalog._order[field.group] )
+        {
+            table record = expect table( group[id] )
+            if ( taken != "" && "menuCategory" in record && record.menuCategory == taken )
+                continue
+            slot[name] = id
+            break
+        }
+    }
+    TF2Loadout_NormalizeDependentChoices( slot )
+    foreach ( table field in file.fields )
+        if ( field.group == "camo" && !TF2Loadout_AllowedParent( field, TF2Loadout_Record( field, slot ), slot ) )
+            slot[field.field] = "0"
+}
+
+// Two guns of one kind cannot be in one loadout.
+string function TF2Loadout_PeerCategory( string name, table slot )
+{
+    foreach ( pair in file.catalog._weaponSwapGroups )
+    {
+        if ( !pair.contains( name ) )
+            continue
+        string peer = expect string( pair[0] == name ? pair[1] : pair[0] )
+        string id = peer in slot ? string( slot[peer] ) : ""
+        if ( id in file.catalog[peer] )
+            return expect string( file.catalog[peer][id].menuCategory )
+    }
+    return ""
+}
+
+// The player's own choice, not a preview. It also takes the place of saved choices that are not in the game now.
+void function TF2Loadout_Choose( string id )
+{
+    string chosen = expect string( "previewWeaponField" in file.editing ? file.editing.previewWeaponField : file.editing.field )
+    array names = [chosen]
+    foreach ( pair in file.catalog._weaponSwapGroups )
+        if ( pair.contains( chosen ) )
+            names = clone expect array( pair )
+    table kept = expect table( file.kept[file.active] )
+    foreach ( string key, var entry in clone kept )
+        foreach ( string name in names )
+            if ( key.find( name ) == 0 && key in kept )
+                delete kept[key]
+    TF2Loadout_SetChoice( expect table( file.slots[file.active] ), file.editing, id )
+    TF2Loadout_Save()
+}
+
+table function TF2Loadout_Record( table field, table slot )
+{
+    if ( !(field.field in slot) || !(field.group in file.catalog) )
+        return {}
+    string id = string( slot[field.field] )
+    if ( !(id in file.catalog[field.group]) )
+        return {}
+    return expect table( file.catalog[field.group][id] )
+}
+
+string function TF2Loadout_Text( table record, string key )
+{
+    if ( !(key in record) )
+        return ""
+    return Localize( string( record[key] ) )
+}
+
+void function TF2Loadout_Details( var menu, table record )
+{
+    if (menu == file.camoSelection)
+    {
+        Hud_SetText(Hud_GetChild(menu, "CamoCategory"), TF2Loadout_Text(record, "categoryLabel"))
+        Hud_SetText(Hud_GetChild(menu, "CamoName"), TF2Loadout_Text(record, "label"))
+        Hud_SetText(Hud_GetChild(menu, "CamoDescription"), TF2Loadout_Text(record, "description"))
+        return
+    }
+    if (menu == file.modSelection)
+        menu = file.menu
+    var rui = Hud_GetRui( Hud_GetChild( menu, "ItemDetails" ) )
+    RuiSetString( rui, "nameText", TF2Loadout_Text( record, "label" ) )
+    RuiSetString( rui, "descText", TF2Loadout_Text( record, "description" ) )
+    RuiSetString( rui, "unlockText", "" )
+    RuiSetString( rui, "progressText", "" )
+    RuiSetFloat( rui, "progressFrac", 0.0 )
+    RuiSetBool( rui, "progressVisible", false )
+    RuiSetBool( rui, "skipDesc", !("description" in record) || record.description == "" )
+}
+
+bool function TF2Loadout_AllowedParent( table field, table record, table slot )
+{
+    if ("weaponSkinIndex" in record)
+    {
+        if (!("previewWeaponField" in field))
+            return false
+        string weaponField = expect string(field.previewWeaponField)
+        array parents = expect array(record.parents)
+        return parents.contains(string(slot[weaponField]))
+    }
+    if ( !("parentField" in field) )
+        return true
+    string parentId = string( slot[field.parentField] )
+    if ( "parent" in record && record["parent"] != "" && record["parent"] != parentId )
+        return false
+    if ( "parents" in record && !record.parents.contains( parentId ) && (!("mod" in record) || record.mod != "") )
+        return false
+    return true
+}
+
+bool function TF2Loadout_HasChoice( string group )
+{
+    foreach ( string id, var record in expect table( file.catalog[group] ) )
+        if ( id != "" )
+            return true
+    return false
+}
+
+// The gun in the pilot's hands: that of the last control, or the first kind of gun that is in the game.
+string function TF2Loadout_ShownGun()
+{
+    if ( TF2Loadout_HasChoice( file.previewWeaponField ) )
+        return file.previewWeaponField
+    foreach ( table field in file.fields )
+        if ( "previewWeaponField" in field && TF2Loadout_HasChoice( expect string( field.previewWeaponField ) ) )
+            return expect string( field.previewWeaponField )
+    return file.previewWeaponField
+}
+
+bool function TF2Loadout_FieldAvailable( table field, table slot )
+{
+    if ( !TF2Loadout_HasChoice( expect string( field.group ) ) )
+        return false
+    if ( "previewWeaponField" in field && !TF2Loadout_HasChoice( expect string( field.previewWeaponField ) ) )
+        return false
+    if ( field.field == "camoIndex" && !TF2Loadout_HasChoice( "pilot" ) )
+        return false
+    // Retail hides the primary optic slot for special weapons and handguns.
+    // Keep this tied to the source weapon category, not an individual weapon ID.
+    if ( field.group == "attachment" && "parentField" in field )
+    {
+        string parentField = expect string(field.parentField)
+        string id = string(slot[parentField])
+        if ( !(id in file.catalog[parentField]) )
+            return false
+        table weapon = expect table(file.catalog[parentField][id])
+        if ( "menuCategory" in weapon && (weapon.menuCategory == "special" || weapon.menuCategory == "handgun") )
+            return false
+    }
+    return true
+}
+
+void function TF2Loadout_Refresh(var displayPanel = null)
+{
+    var panel = displayPanel != null ? displayPanel : file.panel
+    table slot = expect table( file.slots[file.active] )
+    Hud_SetUTF8Text( Hud_GetChild( panel, "RenameEditBox" ), string( slot.name ) )
+    foreach ( table field in file.fields )
+    {
+        table record = TF2Loadout_Record( field, slot )
+        var button = Hud_GetChild( panel, expect string( field.button ) )
+        bool hasImage = "image" in record && record.image != $""
+        Hud_SetVisible( button, true )
+        bool available = TF2Loadout_FieldAvailable(field, slot)
+        Hud_SetEnabled( button, available )
+        Hud_SetLocked( button, false )
+        var rui = Hud_GetRui( button )
+        RuiSetBool( rui, "isVisible", available )
+        if (field.group == "attachment")
+        {
+            // These controls are square and sibling-pinned. Collapse the missing
+            // optic and its gap so Pro Screen occupies the next visible slot.
+            int size = Hud_GetHeight(button)
+            Hud_SetWidth(button, available ? size : 0)
+            Hud_SetPos(button, available ? size / 12 : 0, 0)
+        }
+        bool cosmetic = field.field == "camoIndex" || field.field == "primaryCamoIndex" || field.field == "secondaryCamoIndex" || field.field == "weapon3CamoIndex"
+        if ( cosmetic )
+        {
+            RuiSetImage( rui, "buttonImage", TF2Loadout_Image( "rui/menu/common/warpaint_appearance_button" ) )
+            asset swatch = TF2Loadout_Image( "rui/menu/common/appearance_button_swatch" )
+            if (hasImage && (("camoIndex" in record && record.camoIndex > 0) || "weaponSkinIndex" in record))
+                swatch = expect asset(record.image)
+            RuiSetImage( rui, "camoImage", swatch )
+        }
+        else
+            RuiSetImage( rui, "buttonImage", hasImage ? expect asset( record.image ) : $"" )
+        if ( field.field == "primary" || field.field == "secondary" || field.field == "weapon3" )
+        {
+            RuiSetString( rui, "subText", "" )
+            RuiSetFloat( rui, "numSegments", 0.0 )
+            RuiSetFloat( rui, "filledSegments", 0.0 )
+        }
+        if ( "labelControl" in field && field.labelControl != "" )
+        {
+            var label = Hud_GetRui( Hud_GetChild( panel, expect string( field.labelControl ) ) )
+            RuiSetString( label, "labelText", available ? TF2Loadout_Text( record, "label" ) : "" )
+        }
+    }
+    TF2Loadout_Preview()
+}
+
+asset function TF2Loadout_Image( string name )
+{
+    return TF2PilotLoadouts_ImageForName( name )
+}
+
+void function TF2Loadout_Save()
+{
+    foreach ( index, slot in file.slots )
+    {
+        table storage = expect table( file.catalog._persistence.slots[index] )
+        SetConVarString( expect string( storage.name ), string( slot.name ) )
+        string data = ""
+        foreach ( string key in file.catalog._persistence.dataFields )
+        {
+            string value = key in slot ? string( slot[key] ) : ""
+            if ( key in file.kept[index] && file.kept[index][key].shown == value )
+                value = expect string( file.kept[index][key].saved )
+            if ( data != "" )
+                data += "|"
+            data += value == "" ? "-" : value
+        }
+        SetConVarString( expect string( storage.data ), data )
+    }
+    SetConVarString( expect string( file.catalog._persistence.active ), string( file.active ) )
+    SavePlayerSettings()
+}
+
+void function TF2Loadout_Preview( var previewSlot = null )
+{
+    if ( !IsFullyConnected() || !file.loaded )
+        return
+    table slot = expect table( previewSlot == null ? file.slots[file.active] : previewSlot )
+    table preview = expect table( file.catalog._preview )
+    table suit = {}
+    string weapon = ""
+    string menuAnimClass = "MEDIUM"
+    string sourceClass = ""
+    table gun = {}
+    string weaponField = TF2Loadout_ShownGun()
+    array<string> bodygroupMods = []
+    foreach ( table field in file.fields )
+    {
+        if ( field.field == preview.pilotField )
+            suit = TF2Loadout_Record( field, slot )
+        if ( field.field == weaponField )
+        {
+            table record = TF2Loadout_Record( field, slot )
+            gun = record
+            if ("mods" in record)
+                foreach (string sourceMod in record.mods)
+                    if (!bodygroupMods.contains(sourceMod))
+                        bodygroupMods.append(sourceMod)
+            if ( "weaponClass" in record )
+                weapon = expect string( record.weaponClass )
+            if ( "menuAnimClass" in record )
+                menuAnimClass = string( record.menuAnimClass )
+            if ( "sourceClass" in record )
+                sourceClass = expect string( record.sourceClass )
+        }
+    }
+    foreach (table field in file.fields)
+    {
+        if (!("parentField" in field) || field.parentField != weaponField)
+            continue
+        table customization = TF2Loadout_Record(field, slot)
+        if (!("mod" in customization) || customization.mod == "")
+            continue
+        string modName = expect string(customization.mod)
+        if (!bodygroupMods.contains(modName))
+            bodygroupMods.append(modName)
+    }
+    string selectedBodygroupMods = ""
+    foreach (string modName in bodygroupMods)
+    {
+        if (selectedBodygroupMods != "")
+            selectedBodygroupMods += " "
+        selectedBodygroupMods += modName
+    }
+    string pilot = ""
+    if ( "pilots" in suit && preview.raceField in slot && slot[preview.raceField] in suit.pilots )
+        pilot = expect string( suit.pilots[slot[preview.raceField]] )
+    string camoID = preview.camoField in slot ? string( slot[preview.camoField] ) : "0"
+    int camo = camoID in file.catalog.camo ? expect int( file.catalog.camo[camoID].sourceIndex ) : -1
+    int weaponSkin = 0
+    if ( "camoSkinIndex" in gun )
+    {
+        // The camos are skins of the ported model, after its own.
+        weaponSkin = expect int( gun.baseSkinIndex )
+        string paintID = string( slot[weaponField + "CamoIndex"] )
+        table paint = expect table( paintID in file.catalog.camo ? file.catalog.camo[paintID] : {} )
+        if ( "weaponSkinIndex" in paint )
+            weaponSkin = expect int( paint.weaponSkinIndex )
+        else if ( "camoIndex" in paint && paint.camoIndex > 0 )
+            weaponSkin = expect int( gun.previewCamoSkinIndex ) + expect int( paint.camoIndex ) - 1
+    }
+    string presentation = "pilot"
+    if (file.choosing && (file.selection == file.categorySelection || file.selection == file.wideSelection || (file.selection == file.camoSelection && file.editing.field != "camoIndex")))
+        presentation = "weapon"
+    RunClientScript( "UIToClient_TF2PilotPreview_Set", pilot, camo, weapon, menuAnimClass, weaponSkin, sourceClass, presentation, selectedBodygroupMods )
+}
+
+void function TF2Loadout_Open()
+{
+    ResourceTF2MenuMusic_Enter()
+    TF2Loadout_ReadSaved()
+    file.choosing = false
+    TF2Loadout_Refresh()
+}
+
+void function TF2Loadout_Close()
+{
+    if ( !TF2Loadout_HasPreviewMenu() )
+        ResourceTF2MenuMusic_Leave()
+    TF2Loadout_Save()
+    if ( !TF2Loadout_HasPreviewMenu() && IsFullyConnected() )
+        RunClientScript( "UIToClient_TF2PilotPreview_Close" )
+}
+
+void function TF2Loadout_Rename( var button )
+{
+    string name = Hud_GetUTF8Text( button )
+    if ( name != "" )
+        file.slots[file.active].name = name
+    TF2Loadout_Save()
+}
+
+void function TF2Loadout_RotatePreview( int deltaX, int deltaY )
+{
+    if ( IsFullyConnected() )
+        RunClientScript( "UIToClient_TF2PilotPreview_Rotate", deltaX * (1920.0 / GetScreenSize().width) * 25.0, deltaY * (1080.0 / GetScreenSize().height) * 25.0 )
+}
+
+void function TF2Loadout_FieldFocused( var button )
+{
+    if ( !file.loaded )
+        return
+    table field = expect table( button.s.tf2Field )
+    if ( "previewWeaponField" in field )
+        file.previewWeaponField = expect string( field.previewWeaponField )
+    TF2Loadout_Preview()
+    TF2Loadout_Details( file.menu, TF2Loadout_Record( expect table( button.s.tf2Field ), expect table( file.slots[file.active] ) ) )
+}
+
+// Source Weapon_Equip and SwapSecondaryAndWeapon3LoadoutData semantics.
+void function TF2Loadout_SetField( table slot, table field, string id )
+{
+    if ( field.field in slot && string(slot[field.field]) == id )
+        return
+    slot[field.field] <- id
+    table parentRecord = TF2Loadout_Record( field, slot )
+    if ( "defaults" in parentRecord )
+        foreach ( suffix in ["CamoIndex", "SkinIndex"] )
+            if ( field.field + suffix in slot )
+                slot[field.field + suffix] = "0"
+    foreach ( table child in file.fields )
+    {
+        if ( !("parentField" in child) || child.parentField != field.field )
+            continue
+        string suffix = string( child.field ).slice(string(field.field).len())
+        if ( suffix == "CamoIndex" || suffix == "SkinIndex" )
+            slot[child.field] <- "0"
+        else if ( !(child.field in slot) || (slot[child.field] != "" && (!(slot[child.field] in file.catalog[child.group]) || !TF2Loadout_AllowedParent(child, TF2Loadout_Record(child, slot), slot))) )
+        {
+            string key = "default" + suffix
+            slot[child.field] <- "defaults" in parentRecord && key in parentRecord.defaults ? parentRecord.defaults[key] : ""
+        }
+    }
+}
+
+void function TF2Loadout_SetChoice( table slot, table field, string id )
+{
+    if ( field.field in slot && string(slot[field.field]) == id )
+        return
+    if ( "_weaponSwapGroups" in file.catalog )
+    {
+        foreach ( pair in file.catalog._weaponSwapGroups )
+        {
+            if ( !pair.contains(field.field) )
+                continue
+            string peer = expect string( pair[0] == field.field ? pair[1] : pair[0] )
+            table peerField = {}
+            foreach ( table candidate in file.fields )
+                if ( candidate.field == peer )
+                    peerField = candidate
+            if ( peerField.len() == 0 )
+                continue
+            table chosenSlot = clone slot
+            chosenSlot[field.field] <- id
+            table chosen = TF2Loadout_Record(field, chosenSlot)
+            table other = TF2Loadout_Record(peerField, slot)
+            bool sameId = id == string(slot[peer])
+            bool sameCategory = "menuCategory" in chosen && "menuCategory" in other && chosen.menuCategory != "" && chosen.menuCategory == other.menuCategory
+            if ( sameId || sameCategory )
+            {
+                // Same-category choice replaces the peer before the whole bundle swaps.
+                if ( !sameId )
+                    TF2Loadout_SetField(slot, peerField, id)
+                table before = clone slot
+                foreach ( key, value in before )
+                {
+                    if ( key.find(field.field) != 0 )
+                        continue
+                    string peerKey = peer + string(key).slice(string(field.field).len())
+                    if ( peerKey in before )
+                    {
+                        slot[key] = before[peerKey]
+                        slot[peerKey] = value
+                    }
+                }
+                return
+            }
+        }
+    }
+    TF2Loadout_SetField(slot, field, id)
+}
+
+void function TF2Loadout_FieldClicked( var button )
+{
+    table field = expect table(button.s.tf2Field)
+    if (!TF2Loadout_FieldAvailable(field, expect table(file.slots[file.active])))
+        return
+    TF2Loadout_FieldFocused( button )
+    file.editing = expect table( button.s.tf2Field )
+    // Gender has two source entries and switches in place, like Pro Screen.
+    if (file.editing.group == "race")
+    {
+        table slot = expect table(file.slots[file.active])
+        string selected = string(slot[file.editing.field])
+        foreach (string id, table record in file.catalog.race)
+        {
+            if (id == selected || !TF2Loadout_AllowedParent(file.editing, record, slot))
+                continue
+            TF2Loadout_Choose(id)
+            TF2Loadout_Refresh()
+            TF2Loadout_FieldFocused(button)
+            break
+        }
+        return
+    }
+    // The source Pro Screen slot is a direct boolean, not a selection popup.
+    if (file.editing.group == "mod3")
+    {
+        table slot = expect table(file.slots[file.active])
+        string selected = string(slot[file.editing.field])
+        string nextId = ""
+        if (selected == "")
+        {
+            foreach (string id, table record in file.catalog.mod3)
+            {
+                if (id != "" && TF2Loadout_AllowedParent(file.editing, record, slot))
+                {
+                    nextId = id
+                    break
+                }
+            }
+        }
+        TF2Loadout_Choose(nextId)
+        TF2Loadout_Refresh()
+        return
+    }
+    bool weaponGroup = file.editing.group == "primary" || file.editing.group == "secondary" || file.editing.group == "weapon3"
+    bool modGroup = file.editing.group == "mod" || file.editing.group == "mod3" || file.editing.group == "attachment"
+    file.modOriginButton = button
+    file.selection = weaponGroup ? file.categorySelection : (file.editing.group == "camo" ? file.camoSelection : (modGroup ? file.modSelection : (file.editing.group == "suit" ? file.pilotSelection : file.squareSelection)))
+    file.choices.clear()
+    table group = expect table( file.catalog[file.editing.group] )
+    array ids = []
+    if ( "_order" in file.catalog && file.editing.group in file.catalog._order )
+        ids = clone expect array( file.catalog._order[file.editing.group] )
+    else
+    {
+        foreach ( id, record in group )
+            ids.append( id )
+        ids.sort()
+    }
+    if (modGroup && ids.contains(""))
+    {
+        ids.remove(ids.find(""))
+        ids.insert(0, "")
+    }
+    foreach ( id in ids )
+    {
+        table record = expect table( group[id] )
+        if ( !TF2Loadout_AllowedParent( file.editing, record, expect table( file.slots[file.active] ) ) )
+            continue
+        bool duplicateMod = false
+        if ( id != "" && "parentField" in file.editing )
+            foreach ( table sibling in file.fields )
+                if ( sibling.field != file.editing.field && sibling.group == file.editing.group && "parentField" in sibling && sibling.parentField == file.editing.parentField && sibling.field in file.slots[file.active] && file.slots[file.active][sibling.field] == id )
+                    duplicateMod = true
+        if ( !duplicateMod )
+            file.choices.append( { id = id, record = record } )
+    }
+    file.weaponChoices.clear()
+    file.choosingCategory = false
+    if (weaponGroup)
+    {
+        file.categoryFocus = ""
+        file.weaponChoices = clone file.choices
+        TF2Loadout_ShowCategories()
+    }
+    file.page = 0
+    if (file.selection == file.camoSelection)
+        TF2Loadout_BuildCamoPages()
+    else if (!weaponGroup)
+    {
+        string saved = string(file.slots[file.active][file.editing.field])
+        foreach (int index, table choice in file.choices)
+            if (choice.id == saved)
+                file.page = index / TF2Loadout_ChoicePageSize()
+    }
+    file.choosing = true
+    AdvanceMenu( file.selection )
+}
+
+void function TF2Loadout_SelectionOpen()
+{
+    if (file.selection == file.categorySelection)
+        TF2Loadout_CategoryOpen()
+    else
+        TF2Loadout_ShowPage()
+}
+
+void function TF2Loadout_SelectionClose()
+{
+    foreach (var control in file.modHiddenControls)
+        Hud_SetVisible(control, true)
+    file.modHiddenControls.clear()
+    if (GetActiveMenu() == file.categorySelection)
+    {
+        file.selection = file.categorySelection
+        file.choosing = true
+        return
+    }
+    file.choosing = false
+    if (TF2Loadout_HasPreviewMenu())
+        TF2Loadout_Refresh()
+    else if (IsFullyConnected())
+        RunClientScript("UIToClient_TF2PilotPreview_Close")
+}
+
+void function TF2Loadout_ShowPage( bool refocusOnChoices = true )
+{
+    if (file.selection == file.modSelection)
+    {
+        TF2Loadout_ShowModChoices()
+        return
+    }
+    if (file.selection == file.camoSelection)
+    {
+        string titleToken = file.editing.field == "camoIndex" ? "#ITEM_TYPE_CAMO_SKIN_PILOT" : "#ITEM_TYPE_CAMO_SKIN"
+        string title = Localize(titleToken)
+        // These original TF2 tokens are absent in some S3 language tables.
+        if (title == titleToken || title == "")
+            title = file.editing.field == "camoIndex" ? "PILOT CAMO" : "WEAPON CAMO"
+        Hud_SetText(Hud_GetChild(file.selection, "MenuTitle"), title)
+        Hud_SetText(Hud_GetChild(file.selection, "PageLabel"), Localize("#GRID_PAGE_N_OF_N", string(file.page+1), string(TF2Loadout_PageCount())))
+        Hud_SetVisible(Hud_GetChild(file.selection, "PageButtonL"), file.page > 0)
+        Hud_SetVisible(Hud_GetChild(file.selection, "PageButtonR"), file.page+1 < TF2Loadout_PageCount())
+    }
+    else
+    Hud_SetText( Hud_GetChild( file.selection, "MenuTitle" ), Localize( string( file.editing.label ) ) )
+    for ( int index = 0; index < TF2Loadout_ChoicePageSize(); index++ )
+    {
+        var button = TF2Loadout_ChoiceButton(index)
+        int choice = TF2Loadout_ChoiceIndex(index)
+        bool visible = choice >= 0 && choice < file.choices.len()
+        Hud_SetVisible( button, visible )
+        // Category previews are display-only via their input flags, not disabled:
+        // disabling the control applies a locked-looking grey tint to its image.
+        Hud_SetEnabled( button, visible )
+        if ( !visible )
+            continue
+        var rui = Hud_GetRui( button )
+        if (file.selection == file.categorySelection)
+        {
+            RuiSetBool(rui, "isFocused", false)
+            RuiSetBool(rui, "isLocked", false)
+        }
+        table record = expect table( file.choices[choice].record )
+        if (file.selection != file.camoSelection)
+            RuiSetBool( rui, "isVisible", true )
+        RuiSetImage( rui, "buttonImage", "image" in record ? expect asset( record.image ) : $"" )
+        Hud_SetSelected(button, file.selection != file.categorySelection && string(file.slots[file.active][file.editing.field]) == string(file.choices[choice].id))
+        if (file.selection == file.wideSelection || file.selection == file.categorySelection)
+        {
+            RuiSetString(rui, "subText", file.choosingCategory ? expect string(record.label) : "")
+            RuiSetFloat(rui, "numSegments", 0.0)
+            RuiSetFloat(rui, "filledSegments", 0.0)
+        }
+        Hud_SetLocked( button, false )
+    }
+    if ( file.selection != file.categorySelection && TF2Loadout_ChoiceIndex(0) >= 0 && TF2Loadout_ChoiceIndex(0) < file.choices.len() )
+    {
+        var first = TF2Loadout_ChoiceButton(0)
+        if ( refocusOnChoices )
+            Hud_SetFocused( first )
+        TF2Loadout_ChoiceFocused( first )
+    }
+}
+
+void function TF2Loadout_ChoiceFocused( var button )
+{
+    int choice = TF2Loadout_ChoiceIndex(expect int( button.s.tf2Choice ))
+    if ( choice >= 0 && choice < file.choices.len() )
+    {
+        if (file.choosingCategory)
+        {
+            TF2Loadout_Details(file.selection, expect table(file.choices[choice].record))
+            return
+        }
+        TF2Loadout_Details( file.selection, expect table( file.choices[choice].record ) )
+        if (file.selection == file.wideSelection || file.selection == file.categorySelection)
+            TF2Loadout_UpdateWeaponStats(file.selection, expect table(file.choices[choice].record), TF2Loadout_Record(file.editing, expect table(file.slots[file.active])))
+        table previewSlot = clone expect table( file.slots[file.active] )
+        TF2Loadout_SetChoice( previewSlot, file.editing, expect string( file.choices[choice].id ) )
+        TF2Loadout_Preview( previewSlot )
+    }
+}
+
+void function TF2Loadout_ChoiceClicked( var button )
+{
+    if (file.selection == file.categorySelection)
+        return
+    int choice = TF2Loadout_ChoiceIndex(expect int( button.s.tf2Choice ))
+    if ( choice < 0 || choice >= file.choices.len() )
+        return
+    if (file.choosingCategory)
+    {
+        string category = expect string(file.choices[choice].id)
+        file.choices.clear()
+        foreach (table entry in file.weaponChoices)
+            if (entry.record.menuCategory == category)
+                file.choices.append(entry)
+        file.choosingCategory = false
+        file.page = 0
+        TF2Loadout_ShowPage()
+        return
+    }
+    TF2Loadout_Choose( expect string( file.choices[choice].id ) )
+    bool weaponSelection = file.selection == file.wideSelection
+    CloseActiveMenu()
+    if (weaponSelection && GetActiveMenu() == file.categorySelection)
+        CloseActiveMenu()
+}
+
+void function TF2Loadout_PreviousPage( var button )
+{
+    TF2Loadout_ChangePage( button, file.page - 1 )
+}
+
+void function TF2Loadout_NextPage( var button )
+{
+    TF2Loadout_ChangePage( button, file.page + 1 )
+}
+
+void function TF2Loadout_ChangePage( var button, int page )
+{
+    if ( page < 0 || page >= TF2Loadout_PageCount() || page == file.page )
+        return
+
+    // Match the stock grid: clicking a page arrow keeps its native focus;
+    // shoulder/footer navigation refocuses the choices. Do not steal focus
+    // from the arrow during its native click dispatch.
+    bool keepArrowFocus = false
+    if ( file.selection == file.camoSelection )
+    {
+        keepArrowFocus = (button == Hud_GetChild(file.selection, "PageButtonL") && page > 0)
+            || (button == Hud_GetChild(file.selection, "PageButtonR") && page + 1 < TF2Loadout_PageCount())
+    }
+    file.page = page
+    // If the clicked arrow disappears at an endpoint, focus a valid swatch.
+    // ShowPage still updates the first swatch's label and model preview.
+    TF2Loadout_ShowPage( !keepArrowFocus )
+}
+
+void function TF2Loadout_PreviousSlot( var button )
+{
+    TF2Loadout_Rename( Hud_GetChild( file.panel, "RenameEditBox" ) )
+    file.active = (file.active + file.slots.len() - 1) % file.slots.len()
+    TF2Loadout_Save()
+    TF2Loadout_Refresh()
+}
+
+void function TF2Loadout_NextSlot( var button )
+{
+    TF2Loadout_Rename( Hud_GetChild( file.panel, "RenameEditBox" ) )
+    file.active = (file.active + 1) % file.slots.len()
+    TF2Loadout_Save()
+    TF2Loadout_Refresh()
+}
+
+void function TF2Loadout_NormalizeDependentChoices(table slot)
+{
+ foreach (table field in file.fields)
+ {
+  if (!("parentField" in field) || !(field.field in slot) || !(field.parentField in slot))
+   continue
+  string id = string(slot[field.field])
+  table choices = expect table(file.catalog[field.group])
+  if (id in choices && TF2Loadout_AllowedParent(field, expect table(choices[id]), slot))
+   continue
+  string replacement = ""
+  foreach (table parentField in file.fields)
+   if (parentField.field == field.parentField)
+   {
+    table parentRecord = TF2Loadout_Record(parentField, slot)
+    string suffix = string(field.field).slice(string(field.parentField).len())
+    string defaultKey = "default" + suffix
+    if ("defaults" in parentRecord && defaultKey in parentRecord.defaults)
+     replacement = expect string(parentRecord.defaults[defaultKey])
+   }
+  if ("camoIndex" in choices && field.group == "camo")
+   replacement = "0"
+  if (!(replacement in choices))
+   continue
+  slot[field.field] <- replacement
+  printt("[TF2PilotLoadouts] Reset incompatible saved choice", field.field, id, replacement)
+ }
+}
+
+void function TF2Loadout_Apply( var button )
+{
+    TF2Loadout_Rename( Hud_GetChild( file.panel, "RenameEditBox" ) )
+    table slot = expect table( file.slots[file.active] )
+    TF2Loadout_NormalizeDependentChoices(slot)
+    TF2Loadout_Save()
+    string command = "tf2_pilot_loadout_apply"
+    foreach ( string name in file.catalog._applyFields )
+    {
+        string value = name in slot ? string( slot[name] ) : ""
+        bool known = value == ""
+        foreach ( table field in file.fields )
+            if ( field.field == name && value in file.catalog[field.group] )
+                known = true
+        if ( !known )
+        {
+            printt( "[TF2PilotLoadouts] Unknown saved choice", name, value )
+            return
+        }
+        command += " " + (value == "" ? "-" : value)
+    }
+    ClientCommand( command )
+    RunClientScript("UIToClient_TF2Loadouts_SetAppliedKits", expect string(slot.passive1), expect string(slot.passive2))
+}
+
+// MENU_SHOW runs after native OpenMenu and FocusDefaultMenuItem.
+// These are menu controls, not panels registered in uiGlobal.panelData.
+void function TF2Loadout_Focus()
+{
+    foreach (table field in file.fields)
+    {
+        if (!TF2Loadout_FieldAvailable(field, expect table(file.slots[file.active])))
+            continue
+        Hud_SetFocused(Hud_GetChild(file.panel, expect string(field.button)))
+        return
+    }
+}
+
+void function TF2Loadout_SelectionFocus()
+{
+    Hud_SetFocused(TF2Loadout_ChoiceButton(0))
+}
+
+void function InitTF2WideSelectionMenu(var menu)
+{
+    var previous = file.selection
+    InitTF2LoadoutSelectionMenu(menu)
+    file.wideSelection = menu
+    file.selection = previous
+}
+
+void function TF2Loadout_RenameFocus(var entry)
+{
+    Hud_SelectAll(entry)
+}
+
+void function TF2Loadout_ShowCategories()
+{
+    // Retail _loadout_shared.nut category order and weapon menuCategory values.
+    array order = ["ar", "smg", "lmg", "sniper", "shotgun", "special", "handgun", "pistol", "at"]
+    table labels = { ar = "Assault Rifles", smg = "Submachine Guns", lmg = "Light Machine Guns", sniper = "Sniper Rifles", shotgun = "Shotguns", special = "Grenadier", handgun = "Handguns", pistol = "Pistols", at = "Anti-Titan" }
+    file.choices.clear()
+    foreach (string category in order)
+    {
+        foreach (table entry in file.weaponChoices)
+        {
+            if (!("menuCategory" in entry.record) || entry.record.menuCategory != category)
+                continue
+            file.choices.append({id = category, record = {label = expect string(labels[category]), description = "", image = $""}})
+            break
+        }
+    }
+    file.choosingCategory = true
+    file.page = 0
+}
+
+void function TF2Loadout_Back()
+{
+    // The ported footer owns its focused artwork in RUI, independently of
+    // VGUI visibility. Clear both the native label and the RUI state before
+    // CloseMenu can replay its final focus transition. Footer refresh restores
+    // text and enabled state when this menu is opened again.
+    var menu = GetActiveMenu()
+    foreach (var button in GetElementsByClassname(menu, "LeftRuiFooterButtonClass"))
+        TF2Loadout_ClearClosingFooter(button)
+    foreach (var button in GetElementsByClassname(menu, "RightRuiFooterButtonClass"))
+        TF2Loadout_ClearClosingFooter(button)
+    CloseActiveMenu(true)
+}
+
+void function TF2Loadout_ClearClosingFooter(var button)
+{
+    Hud_SetEnabled(button, false)
+    Hud_SetText(button, "")
+    var rui = Hud_GetRui(button)
+    RuiSetBool(rui, "isFocused", false)
+    RuiSetString(rui, "buttonText", "")
+    Hud_Hide(button)
+}
+
+void function TF2Loadout_SelectionBack()
+{
+    if (file.selection == file.categorySelection)
+    {
+        TF2Loadout_Back()
+        return
+    }
+    TF2Loadout_Back()
+}
+
+void function InitTF2PilotSelectionMenu(var menu)
+{
+    var previous = file.selection
+    InitTF2LoadoutSelectionMenu(menu)
+    file.pilotSelection = menu
+    file.selection = previous
+}
+
+int function TF2Loadout_ChoicePageSize()
+{
+    return file.selection == file.camoSelection ? 20 : ((file.selection == file.categorySelection || file.selection == file.modSelection) ? 8 : 14)
+}
+
+var function TF2Loadout_ChoiceButton(int index)
+{
+    return Hud_GetChild(file.selection, (file.selection == file.categorySelection ? "WeaponButton" : "Button") + index)
+}
+
+void function InitTF2CategorySelectionMenu(var menu)
+{
+    file.categorySelection = menu
+    for (int index = 0; index < 8; index++)
+    {
+        var category = Hud_GetChild(menu, "Button" + index)
+        category.s.tf2CategoryIndex <- index
+        Hud_AddEventHandler(category, UIE_GET_FOCUS, TF2Loadout_CategoryFocused)
+        Hud_AddEventHandler(category, UIE_CLICK, TF2Loadout_CategoryClicked)
+        var weapon = Hud_GetChild(menu, "WeaponButton" + index)
+        weapon.s.tf2Choice <- index
+    }
+    AddMenuEventHandler(menu, eUIEvent.MENU_OPEN, TF2Loadout_SelectionOpen)
+    AddMenuEventHandler(menu, eUIEvent.MENU_SHOW, TF2Loadout_CategoryShow)
+    AddMenuEventHandler(menu, eUIEvent.MENU_CLOSE, TF2Loadout_SelectionClose)
+    AddMenuEventHandler(menu, eUIEvent.MENU_NAVIGATE_BACK, TF2Loadout_SelectionBack)
+    AddMouseMovementCaptureHandler(Hud_GetChild(menu, "ModelRotateMouseCapture"), TF2Loadout_RotatePreview)
+    AddMenuFooterOption(menu, LEFT, BUTTON_A, true, "#A_BUTTON_SELECT", "#SELECT")
+    AddMenuFooterOption(menu, LEFT, BUTTON_B, true, "#B_BUTTON_BACK", "#BACK")
+}
+
+void function TF2Loadout_CategoryOpen()
+{
+    file.categoryChoices = clone file.choices
+    file.choosingCategory = false
+    string currentCategory = ""
+    table current = TF2Loadout_Record(file.editing, expect table(file.slots[file.active]))
+    if ("menuCategory" in current)
+        currentCategory = expect string(current.menuCategory)
+    if (file.categoryFocus != "")
+        currentCategory = file.categoryFocus
+    int selected = 0
+    for (int index = 0; index < 8; index++)
+    {
+        var button = Hud_GetChild(file.selection, "Button" + index)
+        bool visible = index < file.categoryChoices.len()
+        Hud_SetVisible(button, visible)
+        Hud_SetEnabled(button, visible)
+        if (!visible)
+            continue
+        table record = expect table(file.categoryChoices[index].record)
+        RuiSetString(Hud_GetRui(button), "buttonText", expect string(record.label))
+        if (file.categoryChoices[index].id == currentCategory)
+            selected = index
+    }
+    TF2Loadout_CategoryFocused(Hud_GetChild(file.selection, "Button" + selected))
+    Hud_SetFocused(Hud_GetChild(file.selection, "Button" + selected))
+}
+
+void function TF2Loadout_CategoryFocused(var button)
+{
+    if (GetActiveMenu() != file.categorySelection)
+        return
+    int index = expect int(button.s.tf2CategoryIndex)
+    if (index >= file.categoryChoices.len())
+        return
+    string category = expect string(file.categoryChoices[index].id)
+    file.categoryFocus = category
+    file.choices.clear()
+    foreach (table entry in file.weaponChoices)
+        if (entry.record.menuCategory == category)
+            file.choices.append(entry)
+    for (int slot = 0; slot < file.categoryChoices.len(); slot++)
+        Hud_SetSelected(Hud_GetChild(file.selection, "Button" + slot), slot == index)
+    file.page = 0
+    TF2Loadout_ShowPage(false)
+}
+
+void function TF2Loadout_CategoryShow()
+{
+    file.selection = file.categorySelection
+    file.choosing = true
+    TF2Loadout_ShowCategories()
+    TF2Loadout_CategoryOpen()
+    Hud_Hide(Hud_GetChild(file.categorySelection, "ItemDetails"))
+    for (int index = 0; index < 4; index++)
+        Hud_Hide(Hud_GetChild(file.categorySelection, "TF2CircularStat" + index))
+    Hud_Hide(Hud_GetChild(file.categorySelection, "TF2NumberStat0"))
+    TF2Loadout_Preview()
+}
+
+void function TF2Loadout_CategoryClicked(var button)
+{
+    TF2Loadout_CategoryFocused(button)
+    if (file.choices.len() == 0)
+        return
+    file.selection = file.wideSelection
+    file.choosingCategory = false
+    file.page = 0
+    file.choosing = true
+    AdvanceMenu(file.wideSelection)
+}
+
+int function TF2Loadout_PageCount()
+{
+    if (file.selection == file.camoSelection)
+        return file.camoPages.len()
+    return (file.choices.len() + TF2Loadout_ChoicePageSize() - 1) / TF2Loadout_ChoicePageSize()
+}
+
+int function TF2Loadout_ChoiceIndex(int buttonIndex)
+{
+    if (file.selection != file.camoSelection)
+        return file.page * TF2Loadout_ChoicePageSize() + buttonIndex
+    if (file.page >= file.camoPages.len())
+        return -1
+    array pageChoices = expect array(file.camoPages[file.page])
+    return buttonIndex < pageChoices.len() ? expect int(pageChoices[buttonIndex]) : -1
+}
+
+void function TF2Loadout_BuildCamoPages()
+{
+    file.camoPages.clear()
+    table grouped = {}
+    array categoryOrder = []
+    foreach (int index, table choice in file.choices)
+    {
+        table record = expect table(choice.record)
+        int category = "category" in record ? expect int(record.category) : 0
+        if (!(category in grouped))
+        {
+            grouped[category] <- []
+            categoryOrder.append(category)
+        }
+        grouped[category].append(index)
+    }
+    foreach (int category in categoryOrder)
+    {
+        array indices = expect array(grouped[category])
+        for (int start = 0; start < indices.len(); start += 20)
+        {
+            int end = start + 20
+            if (end > indices.len())
+                end = indices.len()
+            file.camoPages.append(indices.slice(start, end))
+        }
+    }
+    string saved = string(file.slots[file.active][file.editing.field])
+    foreach (int pageIndex, array pageChoices in file.camoPages)
+        foreach (int choice in pageChoices)
+            if (file.choices[choice].id == saved)
+                file.page = pageIndex
+}
+
+void function InitTF2CamoSelectionMenu(var menu)
+{
+    file.camoSelection = menu
+    for (int index = 0; index < 20; index++)
+    {
+        var button = Hud_GetChild(menu, "Button" + index)
+        button.s.tf2Choice <- index
+        Hud_AddEventHandler(button, UIE_CLICK, TF2Loadout_ChoiceClicked)
+        Hud_AddEventHandler(button, UIE_GET_FOCUS, TF2Loadout_ChoiceFocused)
+    }
+    Hud_AddEventHandler(Hud_GetChild(menu, "PageButtonL"), UIE_CLICK, TF2Loadout_PreviousPage)
+    Hud_AddEventHandler(Hud_GetChild(menu, "PageButtonR"), UIE_CLICK, TF2Loadout_NextPage)
+    AddMouseMovementCaptureHandler(Hud_GetChild(menu, "ModelRotateMouseCapture"), TF2Loadout_RotatePreview)
+    AddMenuEventHandler(menu, eUIEvent.MENU_OPEN, TF2Loadout_SelectionOpen)
+    AddMenuEventHandler(menu, eUIEvent.MENU_SHOW, TF2Loadout_SelectionFocus)
+    AddMenuEventHandler(menu, eUIEvent.MENU_CLOSE, TF2Loadout_SelectionClose)
+    AddMenuEventHandler(menu, eUIEvent.MENU_NAVIGATE_BACK, TF2Loadout_SelectionBack)
+    AddMenuFooterOption(menu, LEFT, BUTTON_A, true, "#A_BUTTON_SELECT", "#SELECT")
+    AddMenuFooterOption(menu, LEFT, BUTTON_SHOULDER_LEFT, true, "#LB_BUTTON_BROWSE_PREVPAGE", "#PREVPAGE", TF2Loadout_PreviousPage)
+    AddMenuFooterOption(menu, LEFT, BUTTON_SHOULDER_RIGHT, true, "#RB_BUTTON_BROWSE_NEXTPAGE", "#NEXTPAGE", TF2Loadout_NextPage)
+    AddMenuFooterOption(menu, LEFT, BUTTON_B, true, "#B_BUTTON_BACK", "#BACK")
+}
+
+void function InitTF2ModSelectionMenu(var menu)
+{
+    file.modSelection = menu
+    SetPopup(menu, true)
+    for (int index = 0; index < 8; index++)
+    {
+        var button = Hud_GetChild(menu, "Button" + index)
+        button.s.tf2Choice <- index
+        Hud_AddEventHandler(button, UIE_CLICK, TF2Loadout_ChoiceClicked)
+        Hud_AddEventHandler(button, UIE_GET_FOCUS, TF2Loadout_ChoiceFocused)
+    }
+    Hud_AddEventHandler(Hud_GetChild(menu, "Screen"), UIE_CLICK, TF2Loadout_ModBackdropClicked)
+    AddMenuEventHandler(menu, eUIEvent.MENU_OPEN, TF2Loadout_ModOpen)
+    AddMenuEventHandler(menu, eUIEvent.MENU_SHOW, TF2Loadout_SelectionFocus)
+    AddMenuEventHandler(menu, eUIEvent.MENU_CLOSE, TF2Loadout_SelectionClose)
+    AddMenuEventHandler(menu, eUIEvent.MENU_NAVIGATE_BACK, TF2Loadout_SelectionBack)
+    AddMenuFooterOption(menu, LEFT, BUTTON_A, true, "#A_BUTTON_SELECT", "#SELECT")
+    AddMenuFooterOption(menu, LEFT, BUTTON_B, true, "#B_BUTTON_BACK", "#BACK")
+}
+
+void function TF2Loadout_ModBackdropClicked(var button)
+{
+    CloseActiveMenu()
+}
+
+void function TF2Loadout_ModOpen()
+{
+    var frame = Hud_GetChild(file.modSelection, "ButtonFrame")
+    Hud_SetPos(frame, Hud_GetAbsX(file.modOriginButton), Hud_GetAbsY(file.modOriginButton))
+    var frameRui = Hud_GetRui(frame)
+    RuiSetImage(frameRui, "basicImage", TF2Loadout_Image("rui/borders/menu_border_button"))
+    RuiSetFloat3(frameRui, "basicImageColor", <0,0,0>)
+    RuiSetFloat(frameRui, "basicImageAlpha", 0.25)
+    RuiSetFloat(Hud_GetRui(Hud_GetChild(file.modSelection, "Screen")), "basicImageAlpha", 0.0)
+    file.modHiddenControls = GetElementsByClassname(file.menu, "HideWhenEditing_" + string(file.editing.field))
+    foreach (var control in file.modHiddenControls)
+        Hud_SetVisible(control, false)
+    TF2Loadout_ShowModChoices()
+}
+
+void function TF2Loadout_ShowModChoices()
+{
+    int count = file.choices.len() - file.page * 8
+    if (count > 8)
+        count = 8
+    int columns = (count + 1) / 2
+    var frame = Hud_GetChild(file.modSelection, "ButtonFrame")
+    int width = Hud_GetWidth(Hud_GetChild(file.modSelection, "Button0"))
+    Hud_SetWidth(frame, width * columns + 6 * (columns - 1))
+    for (int index = 0; index < 8; index++)
+    {
+        var button = Hud_GetChild(file.modSelection, "Button" + index)
+        Hud_SetVisible(button, false)
+        Hud_SetEnabled(button, false)
+    }
+    for (int index = 0; index < count; index++)
+    {
+        int nativeIndex = index < columns ? index : index + 4 - columns
+        var button = Hud_GetChild(file.modSelection, "Button" + nativeIndex)
+        button.s.tf2Choice = index
+        int choice = file.page * 8 + index
+        table record = expect table(file.choices[choice].record)
+        var rui = Hud_GetRui(button)
+        RuiSetBool(rui, "isVisible", true)
+        RuiSetImage(rui, "buttonImage", "image" in record ? expect asset(record.image) : $"")
+        Hud_SetVisible(button, true)
+        Hud_SetEnabled(button, true)
+        Hud_SetLocked(button, false)
+        Hud_SetSelected(button, string(file.slots[file.active][file.editing.field]) == string(file.choices[choice].id))
+    }
+    if (count > 0)
+    {
+        var first = Hud_GetChild(file.modSelection, "Button0")
+        Hud_SetFocused(first)
+        TF2Loadout_ChoiceFocused(first)
+    }
+}

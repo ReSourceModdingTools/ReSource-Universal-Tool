@@ -6,13 +6,12 @@ import json
 import math
 from pathlib import Path
 import re
-import shutil
 import struct
 from tempfile import TemporaryDirectory
 
 import dds_header
 from convert_shader import DEPTH_CONTRACT, VSM_CONTRACT, convert_depth
-from material_creator import ASSET_NAME, MATERIAL_STATE_FIELDS, OPAQUE_TEXTURE_ROLES, PACKAGE_NAME, save_project
+from material_creator import ASSET_NAME, MATERIAL_STATE_FIELDS, OPAQUE_TEXTURE_ROLES, PACKAGE_NAME, add_pass_material, save_project
 # analyze, pass_features and shader_contract are re-exported for importers of this module.
 from shader_contract import material_shader, analyze, pass_features, shader_contract  # noqa: F401
 from source_lighting_features import source_lighting_flags
@@ -413,6 +412,7 @@ def import_opaque_fix(data, source_json, root, destination, package_name, materi
             constants,
             color_wrapper(scratch, layout, lighting_flags=source_lighting_flags(source_wrapper, rigid=True)),
             textures,
+            private=True,
         )
         build = json.loads(manifest.read_bytes())
         main_route = build["files"].pop()["_path"]
@@ -447,22 +447,15 @@ def import_opaque_fix(data, source_json, root, destination, package_name, materi
                 "$textureTypes": {},
                 "$textures": {},
             }
-            child = scratch / f"mat_{suffix}"
-            child_manifest = save_project(
-                child,
-                package_name,
+            main[field] = add_pass_material(
+                staged / "assets",
+                build,
                 f"{material_name}_depth_{suffix}",
                 depth_state,
                 bytes(544),
                 depth_wrappers[contract],
                 {},
             )
-            for entry in json.loads(child_manifest.read_bytes())["files"]:
-                if entry not in build["files"]:
-                    build["files"].append(entry)
-                if entry["_type"] == "matl":
-                    main[field] = entry["_path"]
-            shutil.copytree(child / "assets", staged / "assets", dirs_exist_ok=True)
         if int(data["$colpassMaterial"], 16):
             companion = f"material/{material_name}_colpass_rgdp.rpak"
             companion_path = (staged / "assets" / companion).with_suffix(".json")

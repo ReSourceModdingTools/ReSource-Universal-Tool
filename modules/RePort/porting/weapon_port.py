@@ -364,10 +364,14 @@ def assemble_weapon(request_file, output, *, emit=None, cancel=None):
                 "bin/x64_retail/plugins/ResourceMaterial.dll",
                 str(Path(__file__).resolve().parents[3] / 'plugins/material_runtime_plugin/build/ResourceMaterial.dll'),
             )
-            runtime_files.setdefault(
-                "bin/x64_retail/plugins/ResourceMaterial.catalog.json",
-                str(Path(__file__).resolve().parents[3] / 'plugins/material_runtime_plugin/material-catalog.json'),
-            )
+            catalog = "bin/x64_retail/plugins/ResourceMaterial.catalog.json"
+            if catalog not in runtime_files:
+                sys.path.insert(0, str(Path(__file__).resolve().parents[3] / 'plugins/material_runtime_plugin'))
+                import make_catalog
+
+                if (body := make_catalog.make()) is not None:
+                    (stage / catalog).parent.mkdir(parents=True, exist_ok=True)
+                    (stage / catalog).write_bytes(body)
         for relative, supplied in runtime_files.items():
             target = (stage / relative).resolve()
             if not target.is_relative_to(stage.resolve()) or target == stage:

@@ -277,7 +277,7 @@ def inspect_material(
             return result
         from port_vmt_bound_proxies import PROXY_NAMES, RUNTIME_NOTE, inspect_bound_proxies
 
-        binding_names = set().union(*PROXY_NAMES.values())
+        binding_names = PROXY_NAMES.get(runtime_proxy_contract, set().union(*PROXY_NAMES.values()))
         if runtime_proxy_contract and any(p['name'].casefold() in binding_names for p in parsed['proxies']):
             from dataclasses import asdict
 

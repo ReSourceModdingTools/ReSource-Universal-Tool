@@ -1,0 +1,11 @@
+When: "SERVER"
+Scripts:
+[
+    ai/tf2_npc_behavior.gnut
+]
+
+When: "CLIENT"
+Scripts:
+[
+    ai/cl_tf2_reaper_weakspots.gnut
+]

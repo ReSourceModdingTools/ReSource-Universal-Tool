@@ -1,0 +1,90 @@
+global function TurretSmoke_SamplePlacement
+global function TurretSmoke_GetFootAttachments
+global function OnWeaponActivate_TurretSmokeDeployer
+global function OnWeaponDeactivate_TurretSmokeDeployer
+global function OnWeaponPrimaryAttack_TurretSmokeDeployer
+global function OnWeaponAttack_TurretSmokeSpitfire
+
+global const asset TURRET_SMOKE_MODEL = $"@models/robots/turret_hitscan/turret_hitscan.mdl@"
+global const string TURRET_SMOKE_DEPLOYER = "mp_weapon_turretsmoke_deployer"
+global const array<string> TURRET_SMOKE_LEG_POSES = [ "front_right_leg", "front_left_leg", "back_right_leg", "back_left_leg" ]
+
+const float TURRET_SMOKE_PLACEMENT_RANGE = 144.0
+const array<string> TURRET_SMOKE_FEET = [ "foot_front_r", "foot_front_l", "foot_rear_r", "foot_rear_l" ]
+
+void function OnWeaponActivate_TurretSmokeDeployer( entity weapon )
+{
+    #if CLIENT
+        TurretSmoke_ActivateDeployer( weapon )
+    #endif
+}
+
+void function OnWeaponDeactivate_TurretSmokeDeployer( entity weapon )
+{
+    #if CLIENT
+        TurretSmoke_DeactivateDeployer( weapon )
+    #endif
+}
+
+var function OnWeaponPrimaryAttack_TurretSmokeDeployer( entity weapon, WeaponPrimaryAttackParams attackParams )
+{
+    #if SERVER
+        TurretSmoke_FireDeployer( weapon )
+    #endif
+    // The deployer places a sentry without running a weapon shot.
+    return 0
+}
+
+var function OnWeaponAttack_TurretSmokeSpitfire( entity weapon, WeaponPrimaryAttackParams attackParams )
+{
+    #if SERVER
+        return TurretSmoke_FireSentrySpitfire( weapon )
+    #else
+        return 0
+    #endif
+}
+
+array<int> function TurretSmoke_GetFootAttachments( entity probe )
+{
+    array<int> attachments = []
+    foreach ( string foot in TURRET_SMOKE_FEET )
+        attachments.append( probe.LookupAttachment( foot ) )
+    return attachments
+}
+
+SentryTurretPlacementInfo function TurretSmoke_SamplePlacement( entity player, array<entity> ignore, entity probe, array<int> feet )
+{
+    int mask = TRACE_MASK_SOLID | TRACE_MASK_SHOT
+    vector eye = player.EyePosition()
+    vector end = eye + player.GetViewVector() * TURRET_SMOKE_PLACEMENT_RANGE
+    TraceResults line = TraceLine( eye, end, ignore, mask, TRACE_COLLISION_GROUP_NONE )
+    TraceResults hull = TraceHull( eye, end, <-30, -30, 0>, <30, 30, 60>, ignore, mask, TRACE_COLLISION_GROUP_NONE )
+
+    SentryTurretPlacementInfo placement = CalculateViewBasedTurretLocation_Shared( player, hull, line )
+    if ( !placement.success || line.startSolid || hull.startSolid || line.hitSky )
+    {
+        placement.success = false
+        placement.angles = <0, player.EyeAngles().y, 0>
+        placement.origin = hull.startSolid ? player.GetOrigin() + AnglesToForward( placement.angles ) * 60.0 : hull.endPos
+        return placement
+    }
+
+    // Keep the attachment measurements independent of the offsets on the visible model.
+    probe.SetOrigin( placement.origin )
+    probe.SetAngles( placement.angles )
+    int plantedFeet = 0
+    for ( int foot = 0; foot < feet.len(); foot++ )
+    {
+        if ( feet[foot] <= 0 )
+            continue
+
+        vector origin = probe.GetAttachmentOrigin( feet[foot] )
+        TraceResults ground = TraceLineHighDetail( origin + <0, 0, 15>, origin - <0, 0, 15>, ignore, mask, TRACE_COLLISION_GROUP_NONE )
+        placement.poseParamOffsets[foot] = GraphCapped( ground.fraction, 0.0, 1.0, 16.0, -16.0 )
+        if ( ground.fraction < 1.0 && !ground.startSolid )
+            plantedFeet++
+    }
+
+    placement.success = plantedFeet >= 3 && PlayerCanSeePos( player, placement.origin, true, 90.0 )
+    return placement
+}

@@ -48,6 +48,7 @@ def animated_spline_route(vmt):
     reference, values = parse_spritecard(vmt)
     if values.get('$splinetype', '0') == '0' or not sheet_present(vmt, reference):
         return None
+    spline_profile(vmt)  # a setting that cannot be converted is refused here, before the port starts
     if '$ramptexture' in values:
         return MUZZLE_RAMP_ROUTE
     additive = values.get('$additive') == '1'

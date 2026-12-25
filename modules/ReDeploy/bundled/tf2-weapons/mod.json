@@ -1,0 +1,21 @@
+{
+  "format": "resource-bundled-mod-v1",
+  "label": "Weapons",
+  "about": "The weapons of Titanfall 2: their models, animations, materials, sights and sounds on the weapons of Season 3, the Flatline and Devotion of Titanfall 2, and the complete L-STAR with its heat, effects and screens. All of it is converted from your Titanfall 2. The server and every player need it.",
+  "category": "titanfall2",
+  "order": 60,
+  "needs": [
+    "core-script-overrides",
+    "vmt-materials"
+  ],
+  "sources": [
+    "tf2"
+  ],
+  "mods": [
+    "TFWeapons",
+    "resource_tf_optics",
+    "ResourceRetailLstar"
+  ],
+  "payload": "payload",
+  "recipe": "recipe.py"
+}

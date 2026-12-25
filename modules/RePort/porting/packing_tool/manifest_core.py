@@ -5,7 +5,7 @@ This module writes build maps, never rewrites imported assets.
 """
 
 from pathlib import Path
-import copy, json, re, sys, subprocess, datetime, os
+import copy, json, re, stat, sys, subprocess, datetime, os, threading
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[4] / 'foundation/scripts'))
 import rut_paths  # noqa: E402,F401  (finds every scripts folder)
@@ -226,8 +226,107 @@ def logical(path, root, t):
     return rel.as_posix()
 
 
-def _source_key(path):
-    return os.path.normcase(str(Path(path).resolve()))
+class Paths:
+    """Real paths of the files of one pass over a project. A folder is resolved once, a file only when it is a link."""
+
+    def __init__(self):
+        self.folders, self.sources = {}, {}
+
+    def resolve(self, path):
+        path = os.path.abspath(path)
+        folder, name = os.path.split(path)
+        try:
+            # A short name (PROGRA~1) is another name of the same file.
+            if not name or '~' in name or (info := os.lstat(path)) and (stat.S_ISLNK(info.st_mode) or getattr(info, 'st_reparse_tag', 0)):
+                return Path(path).resolve()
+        except OSError:
+            pass  # a missing file keeps the name it was asked for by
+        real = self.folders.get(folder)
+        if real is None:
+            real = self.folders[folder] = str(Path(folder).resolve())
+        return Path(os.path.join(real, name))
+
+    def inside(self, path, root):
+        """The real path of a file in root, a real folder. A link, a folder or a file elsewhere is refused."""
+        info = os.lstat(path)
+        real = self.resolve(path)
+        if not stat.S_ISREG(info.st_mode) or not real.is_relative_to(root):
+            raise ValueError(f'{path} is not a file of {root}')
+        return real
+
+
+class View(Paths):
+    """The files of one pass over a project that nothing changes meanwhile. A folder is listed once, however many of its
+    files are asked for, and a JSON document is read once. The documents are shared: read them, never change them."""
+
+    def __init__(self):
+        super().__init__()
+        self.listings, self.documents = {}, {}
+        self.listing = threading.Lock()
+
+    def _entry(self, path):
+        """(True, the directory entry or None) or (False, None) when a listing cannot answer for this name."""
+        folder, name = os.path.split(os.path.abspath(path))
+        # A listing holds neither short names (PROGRA~1) nor the names Windows shortens itself.
+        if not name or '~' in name or name[-1] in '. ':
+            return False, None
+        rows = self.listings.get(folder)
+        if rows is None:
+            with self.listing:
+                rows = self.listings.get(folder)
+                if rows is None:
+                    try:
+                        with os.scandir(folder) as found:
+                            rows = {os.path.normcase(row.name): row for row in found}
+                    except (FileNotFoundError, NotADirectoryError):
+                        rows = {}
+                    except OSError:
+                        rows = False
+                    self.listings[folder] = rows
+        return (False, None) if rows is False else (True, rows.get(os.path.normcase(name)))
+
+    @staticmethod
+    def _link(row):
+        return row.is_symlink() or bool(getattr(row.stat(follow_symlinks=False), 'st_reparse_tag', 0))
+
+    def is_file(self, path):
+        known, row = self._entry(path)
+        if not known or row is not None and self._link(row):
+            return os.path.isfile(path)
+        return row is not None and row.is_file()
+
+    def is_link(self, path):
+        known, row = self._entry(path)
+        return os.path.islink(path) if not known else row is not None and row.is_symlink()
+
+    def resolve(self, path):
+        known, row = self._entry(path)
+        if not known or row is not None and self._link(row):
+            return super().resolve(path)
+        folder, name = os.path.split(os.path.abspath(path))
+        real = self.folders.get(folder)
+        if real is None:
+            real = self.folders[folder] = str(Path(folder).resolve())
+        return Path(os.path.join(real, name))
+
+    def inside(self, path, root):
+        known, row = self._entry(path)
+        if not known or row is None or self._link(row) or not row.is_file():
+            return super().inside(path, root)
+        real = self.resolve(path)
+        if not real.is_relative_to(root):
+            raise ValueError(f'{path} is not a file of {root}')
+        return real
+
+    def read_json(self, path):
+        key = os.path.normcase(path)
+        if key not in self.documents:
+            self.documents[key] = read_json(path)
+        return self.documents[key]
+
+
+def _source_key(path, paths=None):
+    return os.path.normcase(str((paths or Paths()).resolve(path)))
 
 
 def add(state, paths, *, _known_sources=None):
@@ -351,28 +450,37 @@ def add(state, paths, *, _known_sources=None):
         known[key] = state['entries'][-1]
 
 
-def bounded_source(state, lp, suffix):
-    root = Path(state['assetsDir']).resolve()
+def bounded_source(state, lp, suffix, paths=None):
+    paths = paths or Paths()
+    key = state['assetsDir'], lp, suffix
+    if key not in paths.sources:
+        paths.sources[key] = _bounded_source(state, lp, suffix, paths)
+    return paths.sources[key]
+
+
+def _bounded_source(state, lp, suffix, paths):
+    root = paths.resolve(state['assetsDir'])
     normalized = lp.replace('\\', '/')
     if not normalized or ':' in normalized or normalized.startswith('/') or '..' in Path(normalized).parts:
         raise ValueError('Asset reference escapes the selected root: ' + lp)
-    source = (root / normalized).with_suffix(suffix).resolve()
+    source = paths.resolve((root / normalized).with_suffix(suffix))
     if not source.is_relative_to(root):
         raise ValueError('Asset reference escapes the selected root: ' + lp)
     return source
 
 
-def source_for(state, lp, t):
-    return bounded_source(state, lp, EXT.get(t, Path(lp).suffix))
+def source_for(state, lp, t, paths=None):
+    return bounded_source(state, lp, EXT.get(t, Path(lp).suffix), paths)
 
 
-def discover(state, *, map_io=map):
+def discover(state, *, map_io=map, view=None):
     # Read each level in parallel. Only the coordinator admits new assets,
     # in the same breadth-first order as the standalone editor.
     pending = state['entries'][:]
     seen = set()
+    paths, present = view or View(), {}
     sources = [e['source'] for e in pending]
-    source_keys = dict(zip(sources, map_io(_source_key, sources)))
+    source_keys = {source: _source_key(source, paths) for source in sources}
     known = {source_keys[e['source']]: e for e in pending}
     discovery_dirs = {str(Path(e['source']).parent) for e in pending}
 
@@ -385,10 +493,10 @@ def discover(state, *, map_io=map):
         refs = []
         for ext in companions(e['_type']):
             p = f.with_suffix(ext)
-            if p.is_file():
+            if paths.is_file(p):
                 e['companions'].append(str(p))
         rson = f.with_suffix('.rson')
-        if e['_type'] in ['mdl_', 'arig'] and rson.is_file():
+        if e['_type'] in ['mdl_', 'arig'] and paths.is_file(rson):
             try:
                 links, unknown = sidecar(rson)
                 for k, v in links.items():
@@ -419,7 +527,7 @@ def discover(state, *, map_io=map):
                 refs.append((x, t))
         if e['_type'] == 'matl':
             try:
-                j = read_json(f)
+                j = paths.read_json(f)
                 for x in j.get('$textures', {}).values():
                     refs.append((x, 'txtr'))
                 for k in [
@@ -433,22 +541,22 @@ def discover(state, *, map_io=map):
                         refs.append((j[k], 'matl'))
                 if isinstance(j.get('shaderSet'), str):
                     refs.append((j['shaderSet'], 'shds'))
-                uber = bounded_source(state, j['$uber'] + '.uber', '.uber') if '$uber' in j else f.with_suffix('.uber')
-                if uber.is_file() and str(uber) not in e['companions']:
+                uber = bounded_source(state, j['$uber'] + '.uber', '.uber', paths) if '$uber' in j else f.with_suffix('.uber')
+                if paths.is_file(uber) and str(uber) not in e['companions']:
                     e['companions'].append(str(uber))
             except Exception as ex:
                 e['warnings'].append('Material metadata: ' + str(ex))
         if e['_type'] == 'stgs':
             try:
-                settings = read_json(f)
+                settings = paths.read_json(f)
                 if 'layoutAsset' in settings:
                     refs.append((settings['layoutAsset'], 'stlt'))
             except Exception as ex:
                 e['warnings'].append('Settings metadata: ' + str(ex))
-        if e['_type'] == 'mdl_' and f.with_suffix('.phy').is_file():
+        if e['_type'] == 'mdl_' and paths.is_file(f.with_suffix('.phy')):
             try:
                 models, notes = model_break_pieces.package_references(
-                    f.with_suffix('.phy'), lambda model: source_for(state, model, 'mdl_')
+                    f.with_suffix('.phy'), lambda model: source_for(state, model, 'mdl_', paths)
                 )
                 refs.extend((model, 'mdl_') for model in models)
                 e['warnings'].extend(notes)
@@ -461,9 +569,12 @@ def discover(state, *, map_io=map):
             if not isinstance(lp, str) or lp.lower().startswith('0x'):
                 checked.append((lp, t, None, False))
             else:
-                p = source_for(state, lp, t)
-                discovery_dirs.add(str(p.parent))
-                checked.append((lp, t, p, p.is_file()))
+                p = source_for(state, lp, t, paths)
+                if p not in present:
+                    present[p] = paths.is_file(p), str(p.parent)
+                exists, folder = present[p]
+                discovery_dirs.add(folder)
+                checked.append((lp, t, p, exists))
         return e, discovery_dirs, checked
 
     # Every current source has a resolved key in known. Keep the first
@@ -501,14 +612,14 @@ def discover(state, *, map_io=map):
                         child = state['entries'][-1]
                         child['_type'] = t
                         child['_path'] = lp.replace('\\', '/')
-                        source_keys[child['source']] = _source_key(child['source'])
+                        source_keys[child['source']] = _source_key(child['source'], paths)
                         pending.append(child)
                 if e['_type'] == 'uimg' and key in known:
                     known[key]['fields']['$disableStreaming'] = True
     state['_discovery_dirs'] = sorted(discovery_dirs)
 
 
-def problems(state, *, map_io=map):
+def problems(state, *, map_io=map, view=None):
     """Messages that block a build. state['issues'] gets the same messages with the entry each one belongs to."""
     errors = []
     dev_types = set(RPAK['dev_only_required'].get(str(state.get('version')), []))
@@ -535,13 +646,17 @@ def problems(state, *, map_io=map):
     if not state.get('streamFileOptional') and state.get('version') in RPAK['optional_stream_required_versions']:
         errors.append('Set an optional STARPAK path for texture mips')
 
+    paths = view or View()
+
     def check_row(item):
         i, e = item
         errors = []
         key = None
         tag = f'Row {i+1}: '
         try:
-            e['inspection'] = asset_inspection.inspect(e['source'], state.get('version', 8))
+            e['inspection'] = asset_inspection.inspect(
+                e['source'], state.get('version', 8), read=paths.read_json
+            )
         except (OSError, ValueError) as ex:
             e['inspection'] = {
                 'verified': False,
@@ -583,11 +698,11 @@ def problems(state, *, map_io=map):
                 + ', '.join(missing)
                 + ' in the imported build manifest; game-specific DLL integration is separate'
             )
-        expected = source_for(state, lp, e['_type'])
-        if not expected.is_file():
+        expected = source_for(state, lp, e['_type'], paths)
+        if not paths.is_file(expected):
             errors.append(tag + 'source not found at logical path: ' + str(expected))
             return key, errors
-        if expected != Path(e['source']).resolve():
+        if expected != paths.resolve(e['source']):
             errors.append(tag + 'asset path must resolve to the selected source file')
             return key, errors
         versions = rule(e['_type'], 'versions', RPAK['versions'])
@@ -596,7 +711,7 @@ def problems(state, *, map_io=map):
         for ext, req in rule(e['_type'], 'required_siblings', {}).items():
             sibling = expected.with_suffix(ext)
             magic = bytes.fromhex(req['header_hex'])
-            if not sibling.is_file():
+            if not paths.is_file(sibling):
                 errors.append(tag + 'missing sibling ' + ext[1:].upper())
             else:
                 with sibling.open('rb') as f:
@@ -607,19 +722,19 @@ def problems(state, *, map_io=map):
                     )
         if (
             e['_type'] == 'stlt'
-            and not expected.with_suffix('.csv').is_file()
-            and not (expected.is_file() and read_json(expected).get('schema') == 'resource-structured-asset-v1')
+            and not paths.is_file(expected.with_suffix('.csv'))
+            and not (paths.is_file(expected) and paths.read_json(expected).get('schema') == 'resource-structured-asset-v1')
         ):
             errors.append(tag + 'settings layout needs sibling CSV')
         if e['_type'] == 'matl':
             try:
-                j = read_json(expected)
+                j = paths.read_json(expected)
                 uber = (
-                    bounded_source(state, j['$uber'] + '.uber', '.uber')
+                    bounded_source(state, j['$uber'] + '.uber', '.uber', paths)
                     if '$uber' in j
                     else expected.with_suffix('.uber')
                 )
-                if not uber.is_file():
+                if not paths.is_file(uber):
                     errors.append(tag + 'missing material .uber')
             except Exception as ex:
                 errors.append(tag + str(ex))
@@ -667,7 +782,7 @@ def _manifest_data(state):
     return result
 
 
-def open_manifest(state, path, *, map_io=map):
+def open_manifest(state, path, *, map_io=map, view=None):
     j = read_json(path)
     fresh = initial()
     base = Path(path).resolve().parent
@@ -682,12 +797,14 @@ def open_manifest(state, path, *, map_io=map):
     known = {'files', *MANIFEST_KEYS}
     fresh['extra'] = {k: v for k, v in j.items() if k not in known}
 
+    paths = view or View()
+
     def open_entry(e):
         if not isinstance(e, dict) or not isinstance(e.get('_type'), str) or not isinstance(e.get('_path'), str):
             raise ValueError('Manifest file entries need string _type and _path')
         t = e['_type']
         lp = e['_path']
-        f = source_for(fresh, lp, t)
+        f = source_for(fresh, lp, t, paths)
         return {
             'source': str(f),
             '_type': t,
@@ -697,7 +814,7 @@ def open_manifest(state, path, *, map_io=map):
             'warnings': [],
         }
 
-    fresh['entries'] = list(map_io(open_entry, j['files']))
+    fresh['entries'] = list(map(open_entry, j['files']))  # The view lists each folder once; threads only slow that down.
     fresh['status'] = 'Opened ' + str(path)
     return fresh
 

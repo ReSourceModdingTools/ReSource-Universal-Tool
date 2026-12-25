@@ -701,7 +701,9 @@ bool hookedReadCache(void *self, const char *name, void *cache)
 }
 void *hookedMountedVpk(void *self, int index)
 {
-    return std::exchange(hideMountedVpk, false) ? nullptr : originalMountedVpk(self, index);
+    // Another plugin can hook this too. It is asked every time, so its own 1 time is over with this one's.
+    const auto vpk = originalMountedVpk(self, index);
+    return std::exchange(hideMountedVpk, false) ? nullptr : vpk;
 }
 std::uint64_t hookedReadKeyValues(void *self, void *files, const char *name, const char *pathID, void *symbols)
 {

@@ -76,13 +76,17 @@ def inspect(blob):
     )
 
 
-def append(target, source):
+def append(target, source, keep=None):
+    """keep: how many frames of the target stay, from the first one. Default all."""
     t = inspect(target)
+    keep = t['frames'] if keep is None else keep
+    if not 0 < keep <= t['frames']:
+        raise ValueError(f"Cannot keep {keep} of {t['frames']} cubemap frames")
     s = inspect(source)
     for key in ('width', 'height', 'flags', 'format', 'mips', 'depth'):
         if t[key] != s[key]:
             raise ValueError('Incompatible cubemap ' + key)
-    frames = t['frames'] + s['frames']
+    frames = keep + s['frames']
     if frames > 65535:
         raise ValueError('VTF frame count overflow')
     # Keep the target's inline resources (they describe the array, not the file),
@@ -96,7 +100,7 @@ def append(target, source):
     struct.pack_into('<H', header, 24, frames)
     struct.pack_into('<I', header, 68, 2 + len(kept))
     header[80:] = bytes(len(header) - 80)
-    cma = t['cma'] + s['cma']
+    cma = t['cma'][: 4 * keep] + s['cma']
     dataoffset = len(header) + 4 + len(cma)
     struct.pack_into('<II', header, 80, IMAGE, dataoffset)
     struct.pack_into('<II', header, 88, CMA, len(header))
@@ -107,7 +111,7 @@ def append(target, source):
     to = t['offset']
     so = s['offset']
     for size in t['sizes']:
-        data.append(target_view[to : to + size * t['frames']])
+        data.append(target_view[to : to + size * keep])
         to += size * t['frames']
         data.append(source_view[so : so + size * s['frames']])
         so += size * s['frames']

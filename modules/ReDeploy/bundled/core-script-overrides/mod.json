@@ -1,0 +1,10 @@
+{
+  "format": "resource-bundled-mod-v1",
+  "label": "Core Script Overrides",
+  "about": "Loads the files in the overrides folder of each enabled mod in place of the game files with the same path. ReDeploy combines files that several mods change.",
+  "category": "general",
+  "order": 20,
+  "plugins": [
+    "core_script_overrides"
+  ]
+}

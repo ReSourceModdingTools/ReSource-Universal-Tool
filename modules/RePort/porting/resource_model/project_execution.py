@@ -62,7 +62,7 @@ def library_profile(profile):
     result = {
         key: value
         for key, value in profile.items()
-        if key not in ('material_maps', 'collision_maps', 'surface_catalog')
+        if key not in ('material_maps', 'collision_maps', 'surface_catalog', 'normal_tangent_profile')
     }
     result.setdefault('event_policy', 'preserve')
     result.setdefault('datapoint_basis', 'preserve')
@@ -74,10 +74,17 @@ def library_job(job):
     """Retain source/closure proof while excluding keys derived from model maps."""
     if not isinstance(job, dict):
         raise ProjectError('Library source job proof must be an object')
-    result = {key: value for key, value in job.items() if key != 'key'}
+    # The identity and the hashes are the proof. Each run stages its sources in its own folder.
+    moved = ('key', 'source', 'source_aliases')
+    result = {key: value for key, value in job.items() if key not in moved}
     result['dependencies'] = [
-        {key: value for key, value in dep.items() if key != 'key'} for dep in job.get('dependencies', [])
+        {key: value for key, value in dep.items() if key not in moved} for dep in job.get('dependencies', [])
     ]
+    if 'companions' in job:
+        result['companions'] = {
+            name: {key: value for key, value in row.items() if key != 'path'} if isinstance(row, dict) else row
+            for name, row in job['companions'].items()
+        }
     return result
 
 
@@ -98,7 +105,7 @@ def _admit_reuse(identity, entry, plan, names, options):
         proof.get('schema') != 1
         or proof.get('target') not in ('Apex Season 3', 'Apex ' + 'S3')
         or library_profile(proof.get('plan', {}).get('profile', {})) != library_profile(plan.profile)
-        or proof.get('effective_options') != options
+        or library_profile(proof.get('effective_options') or {}) != library_profile(options)
     ):
         raise ProjectError('Reuse project target/profile differs from this conversion')
     candidates = [j for j in proof.get('plan', {}).get('jobs', []) if j.get('identity') == identity]
@@ -115,14 +122,16 @@ def _admit_reuse(identity, entry, plan, names, options):
             raise ProjectError('Reuse project contains an unrecognized native edit-stage proof')
         if set(stage['assets']) & set(converted):
             raise ProjectError('Edited native animation libraries require fresh source conversion before reuse')
-    source_path = str(Path(job['source']).resolve())
-    required_inputs = {source_path: job['source_sha256']}
-    if 'external_ani' in job.get('companions', {}):
-        companion = job['companions']['external_ani']
-        required_inputs[str(Path(companion['path']).resolve())] = companion['sha256']
-    if receipt.get('inputs') != required_inputs:
+    # The project was made from its own staged copy: the paths of its plan, with the content of the sources of this plan.
+    def inputs(job):
+        rows = [(job['source'], job['source_sha256'])]
+        if 'external_ani' in job.get('companions', {}):
+            rows.append((job['companions']['external_ani']['path'], job['companions']['external_ani']['sha256']))
+        return {str(Path(path).resolve()): sha for path, sha in rows}
+
+    if receipt.get('inputs') != inputs(candidates[0]):
         raise ProjectError('Reuse job lacks complete exact original source/animation companion hash proof')
-    source_data = read_input(source_path)
+    source_data = read_input(str(Path(job['source']).resolve()))
     count = len(model_sequence_names(source_data))
     authored = [row for row in receipt.get('sequences', []) if row.get('kind') == 'authored-sequence']
     if len(authored) != count or {row.get('source_index') for row in authored} != set(range(count)):
@@ -157,7 +166,7 @@ def _admit_reuse(identity, entry, plan, names, options):
         native['packaging_entries'] = [e for e in proof.get('packaging_entries', []) if e.get('_path') in converted]
         (root / 'conversion.json').write_text(json.dumps(native), encoding='utf8')
         validate_bundle(root, verify_sources=True)
-    return dict(converted), json.loads(json.dumps(receipt))
+    return dict(converted), {**json.loads(json.dumps(receipt)), 'inputs': inputs(job)}
 
 
 def _produce_job(payload):
@@ -591,7 +600,7 @@ def execute_project(
         expanded_work_bytes=largest_animation_work + (192 * 1024**2 if event_policy != 'preserve' else 0),
     )
     memory = execution.get('available_memory_bytes')
-    retained_budget = min(2 * 1024**3, int(memory * 0.25)) if memory is not None else 128 * 1024**2
+    retained_budget = memory if memory is not None else 128 * 1024**2
     retained_bytes = 0
     execution['retained_output_budget_bytes'] = retained_budget
     payloads = {}

@@ -1,0 +1,88 @@
+"""Settings of a weapon: edits on the user's own file, or a new file made from the source game's settings.
+
+A row for a weapon the target game has: {"from": source route, "copy": [setting], "bring": [setting], "set": {setting: value},
+"remove": [setting]}. copy takes the value of the source game, bring only ports what it names. A row for a new weapon:
+{"from": source route, "change": {setting: value, block or null}}. A setting is a path such as "Mods/r97_altfire_single/fire_rate".
+Every value in a row is written with the names of the source game.
+"""
+
+import rut_paths  # noqa: F401  (finds the scripts of every module)
+from pilots import config_edits
+from rearmory import apply_operation, find_node, split_path
+from weapon_config import adapt_s3_weapon_config, parse_weapon_config
+
+ROOT = 'WeaponData'
+RENAMED = {
+    'bolt_speed': 'projectile_launch_speed',
+    'bolt_gravity_amount': 'projectile_gravity_scale',
+    'projectile_damage_reduction_per_bounce': 'projectile_bounce_damage_reduction_scale',
+}
+# A gun of a pilot. The target game shares ammo between weapons unless this says no.
+PILOT_GUN = {'weapon_type_flags': 'WPT_PRIMARY', 'uses_ammo_pool': '0'}
+
+
+def look_up(tree, path):
+    """(path as the source writes it, value) of a setting, or None."""
+    names, value = [], tree
+    for part in split_path(path):
+        if not isinstance(value, dict) or part.casefold() not in value:
+            return None
+        key, value = value[part.casefold()]
+        names.append(key)
+    return None if isinstance(value, dict) else ('/'.join(names), value)
+
+
+def taken(tree, row):
+    """{setting: value} of the source game that a row copies or brings."""
+    out = {}
+    for path in [*row.get('copy', ()), *row.get('bring', ())]:
+        if not (found := look_up(tree, path)):
+            raise ValueError(f'{row["from"]} has no {path}')
+        out[path] = found[1]
+    return out
+
+
+def own_file(text, tree, row, value):
+    """The user's own file with the edits of a row. value(key, text) gives what a source value becomes here."""
+    text = text.replace('\r\n', '\n')
+    found = taken(tree, row)
+    # A setting without a closing quote runs into the next line; the game reads only its start.
+    wanted = {path: found[path].strip() for path in row.get('copy', ())} | row.get('set', {})
+    for path, old in wanted.items():
+        text = apply_operation(text, {'op': 'set', 'path': f'{ROOT}/{path}', 'value': value(split_path(path)[-1], old)})
+    for path in row.get('remove', ()):
+        if find_node(parse_weapon_config(text).nodes, f'{ROOT}/{path}'):
+            text = apply_operation(text, {'op': 'remove', 'path': f'{ROOT}/{path}'})
+    return text
+
+
+def new_file(tree, row, value):
+    def swap(tree):
+        return {name: [key, swap(old) if isinstance(old, dict) else value(key, old)] for name, (key, old) in tree.items()}
+
+    return config_edits.text(swap(config_edits.edited(tree, {}, row.get('change', {}))))
+
+
+def target_settings(tree):
+    """The settings with the names the target engine reads, in the mods too. What it does not read stays, for the scripts."""
+    out = {}
+    for name, (key, value) in tree.items():
+        if isinstance(value, dict):
+            out[name] = [key, target_settings(value)]
+        elif name in RENAMED:
+            if name == 'projectile_damage_reduction_per_bounce' and float(value):
+                raise ValueError('No Season 3 setting is known for the damage a projectile loses at a bounce')
+            out.setdefault(RENAMED[name], [RENAMED[name], value])
+        elif name == 'npc_lead_time_scale':
+            # The source scales the lead with the distance, the target engine works it out from the speed of the projectile.
+            out.setdefault('npc_lead_projectiles', ['npc_lead_projectiles', str(int(float(value) != 0))])
+        elif not name.startswith('npc_lead_time_'):
+            out[name] = [key, value]
+    return out
+
+
+def new_class(tree, change, callbacks, value):
+    """A weapon of the source game as a class of its own. callbacks {source function: our function}."""
+    tree = target_settings(config_edits.with_suppressed(tree))
+    tree = {name: [key, callbacks.get(old, old) if isinstance(old, str) else old] for name, (key, old) in tree.items()}
+    return adapt_s3_weapon_config(new_file(tree, {'change': PILOT_GUN | change}, value))

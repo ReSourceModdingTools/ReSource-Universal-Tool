@@ -1,0 +1,12 @@
+{
+  "format": "resource-bundled-mod-v1",
+  "label": "TF|2 HUD Parts",
+  "about": "The icons, crosshairs, sights and HUD widgets of Titanfall 2, converted from your Titanfall 2. They change nothing by themselves. The TF|2 HUD and the pilot abilities draw with them, and RUT adds them by itself with those mods.",
+  "category": "titanfall2",
+  "order": 16,
+  "needs": ["tf2-fonts"],
+  "sources": ["tf2"],
+  "mods": ["ResourceTitanfallHudParts"],
+  "payload": "payload",
+  "recipe": "recipe.py"
+}

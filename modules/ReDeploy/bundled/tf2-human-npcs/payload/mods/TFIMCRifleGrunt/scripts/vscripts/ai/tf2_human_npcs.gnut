@@ -1,0 +1,37 @@
+global function CodeCallback_IMCRifleGrunt_ModInit
+
+const string SHIELD_CAPTAIN_SETTINGS = "npc_soldier_tf2_shield_captain"
+const array<asset> GRUNT_MODELS = [
+    $"@models/humans/grunts/imc_grunt_rifle.mdl@",
+    $"@models/humans/grunts/imc_grunt_lmg.mdl@",
+    $"@models/humans/grunts/imc_grunt_lmg_helmet.mdl@",
+    $"@models/humans/grunts/imc_grunt_smg.mdl@",
+    $"@models/humans/grunts/imc_grunt_shotgun.mdl@",
+    $"@models/humans/grunts/imc_grunt_shield_captain.mdl@",
+    $"@models/humans/grunts/mlt_grunt_rifle.mdl@",
+    $"@models/humans/grunts/mlt_grunt_smg.mdl@",
+    $"@models/humans/grunts/mlt_grunt_lmg.mdl@",
+    $"@models/humans/grunts/mlt_grunt_shotgun.mdl@"
+]
+const array<string> GRUNT_WEAPONS = [ "mp_weapon_rspn101", "mp_weapon_r97", "mp_weapon_esaw", "mp_weapon_shotgun" ]
+
+void function CodeCallback_IMCRifleGrunt_ModInit()
+{
+    if ( IsLobby() )
+        return
+
+    foreach ( asset model in GRUNT_MODELS )
+        PrecacheModel( model )
+    foreach ( string weapon in GRUNT_WEAPONS )
+        PrecacheWeapon( weapon )
+    IMCFireteamPod_Precache()
+    FireteamGoblin_Precache()
+    ShieldCaptain_Init()
+    AddSpawnCallback( "npc_soldier", HumanNPC_OnSpawn )
+}
+
+void function HumanNPC_OnSpawn( entity npc )
+{
+    if ( npc.GetAISettingsName() == SHIELD_CAPTAIN_SETTINGS )
+        ShieldCaptain_Attach( npc )
+}

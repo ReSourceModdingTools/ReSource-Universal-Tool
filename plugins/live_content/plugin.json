@@ -1,10 +1,11 @@
 {
   "format": "resource-plugin-info-v1",
   "label": "Live Content",
-  "about": "Loads what mods supply as loose files. Ordinary files are used before their VPK copies. Datatables, textures, materials, models and other assets load without being packed first, and most apply as soon as you save them.",
+  "about": "Loads what mods supply as loose files. A mod turns on what it needs with a live_content.json in its folder: ordinary files before their VPK copies, or asset types such as datatables, textures and models without packing them first. Most changes apply as soon as you save them.",
   "files": [
     "ResourceLiveContent.dll"
   ],
+  "binaries": "plugins/live_content",
   "data": [
     {
       "from": "plugins/live_content/live_content.json",

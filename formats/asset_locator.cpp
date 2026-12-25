@@ -968,7 +968,7 @@ LocatorProgress AssetLocator::scan(std::span<const fs::path> roots, const Locato
                     if (patch && options.defer_patch)
                     {
                         auto bytes = read_file(path);
-                        deferred = options.defer_patch(path, patch_asset_guids(bytes));
+                        deferred = options.defer_patch(path, patch_asset_guids(path, bytes));
                         if (!deferred)
                             package = open_legacy_rpak(path, std::move(bytes));
                     }

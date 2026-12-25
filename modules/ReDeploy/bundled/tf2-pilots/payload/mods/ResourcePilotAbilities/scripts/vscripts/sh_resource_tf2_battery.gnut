@@ -1,0 +1,157 @@
+untyped
+
+global function ResourceTF2Battery_Register
+global function ResourceTF2Boost_HasBattery
+#if SERVER
+global function ResourceTF2Battery_Init
+global function ResourceTF2Boost_CanGiveBattery
+global function ResourceTF2Boost_GiveBattery
+global function ResourceTF2Boost_DropBattery
+#endif
+
+struct
+{
+    bool registered = false
+    bool initialized = false
+} file
+
+void function ResourceTF2Battery_Register()
+{
+    if ( file.registered )
+        return
+    file.registered = true
+    // ModInit runs inside S3's open native registration phase, after the
+    // callback-collection phase has closed. Register directly in this phase.
+    ResourceTF2Battery_RegisterNetworking()
+}
+
+void function ResourceTF2Battery_RegisterNetworking()
+{
+    // Original TF2 rodeo inventory contract, also read by the native minimap.
+    ScriptRegisterNetworkedVariable( "batteryCount", SNDC_PLAYER_GLOBAL, SNVT_INT, 0 )
+    ScriptRegisterNetworkedVariable( "batteryOnBack", SNDC_PLAYER_EXCLUSIVE, SNVT_ENTITY )
+}
+
+bool function ResourceTF2Boost_HasBattery( entity player )
+{
+    return IsValid( player ) && IsValid( player.GetPlayerNetEnt( "batteryOnBack" ) )
+}
+
+#if SERVER
+const asset RESOURCE_TF2_BATTERY_MODEL = $"models/titans/medium/titan_medium_battery_static.mdl"
+
+void function ResourceTF2Battery_Init()
+{
+    if ( file.initialized )
+        return
+    file.initialized = true
+    PrecacheModel( RESOURCE_TF2_BATTERY_MODEL )
+    AddCallback_OnTouchHealthKit( "item_titan_battery", ResourceTF2Battery_OnTouch )
+    AddDeathCallback( "player", ResourceTF2Battery_OnPlayerDeath )
+}
+
+bool function ResourceTF2Boost_CanGiveBattery( entity player )
+{
+    return IsValid( player ) && player.IsPlayer() && IsAlive( player ) && !player.IsTitan()
+}
+
+entity function ResourceTF2Battery_Create( vector origin, bool amped = false )
+{
+    // Use the real native pickup entity; its touch callback owns pickup lifetime.
+    entity battery = CreateEntity( "item_titan_battery" )
+    if ( !IsValid( battery ) )
+        return null
+    battery.SetValueForModelKey( RESOURCE_TF2_BATTERY_MODEL )
+    battery.SetOrigin( origin )
+    battery.kv.fadedist = 10000
+    DispatchSpawn( battery )
+    battery.SetModel( RESOURCE_TF2_BATTERY_MODEL )
+    battery.SetSkin( amped ? 2 : 0 )
+    battery.s.resourceTF2Battery <- true
+    battery.s.resourceTF2TouchAfter <- Time()
+    battery.s.resourceTF2CarriedStatus <- 0
+    ResourceTF2Ability_Battery_StartFX( battery )
+    battery.Minimap_SetAlignUpright( true )
+    battery.Minimap_SetZOrder( MINIMAP_Z_OBJECT )
+    battery.Minimap_SetClampToEdge( false )
+    battery.Minimap_AlwaysShow( TEAM_IMC, null )
+    battery.Minimap_AlwaysShow( TEAM_MILITIA, null )
+    return battery
+}
+
+bool function ResourceTF2Boost_GiveBattery( entity player, bool amped = false )
+{
+    if ( !ResourceTF2Boost_CanGiveBattery( player ) )
+        return false
+    entity battery = ResourceTF2Battery_Create( player.GetOrigin() + <0, 0, 40>, amped )
+    if ( !IsValid( battery ) )
+        return false
+    if ( !ResourceTF2Boost_HasBattery( player ) && player.LookupAttachment( "BATTERY_ATTACH" ) > 0 )
+        ResourceTF2Battery_PickUp( player, battery )
+    else
+    {
+        // TF2 Emergency Battery drops a real pickup when inventory is full.
+        battery.s.resourceTF2TouchAfter = Time() + 0.3
+        battery.SetVelocity( player.GetVelocity() + player.GetViewVector() * 50 + <0, 0, 100> )
+    }
+    return true
+}
+
+bool function ResourceTF2Battery_OnTouch( entity player, entity battery )
+{
+    if ( !("resourceTF2Battery" in battery.s) || !battery.s.resourceTF2Battery )
+        return false
+    if ( Time() < battery.s.resourceTF2TouchAfter || !ResourceTF2Boost_CanGiveBattery( player ) )
+        return false
+    if ( player.IsPhaseShifted() || IsValid( battery.GetParent() ) || ResourceTF2Boost_HasBattery( player ) )
+        return false
+    if ( player.LookupAttachment( "BATTERY_ATTACH" ) <= 0 )
+        return false
+    ResourceTF2Battery_PickUp( player, battery )
+    // Native health-kit code must not delete an item now attached to a carrier.
+    return false
+}
+
+void function ResourceTF2Battery_PickUp( entity player, entity battery )
+{
+    player.SetPlayerNetEnt( "batteryOnBack", battery )
+    player.SetPlayerNetInt( "batteryCount", 1 )
+    battery.SetParent( player, "BATTERY_ATTACH" )
+    battery.MarkAsNonMovingAttachment()
+    battery.RemoveFromSpatialPartition()
+    battery.s.resourceTF2CarriedStatus = StatusEffect_AddEndless( battery, eStatusEffect.battery_carried, 1.0 )
+    battery.Minimap_Hide( TEAM_IMC, null )
+    battery.Minimap_Hide( TEAM_MILITIA, null )
+    if ( player.IsCloaked( true ) )
+        ResourceTF2Ability_Battery_StopFX( battery )
+}
+
+entity function ResourceTF2Boost_DropBattery( entity player )
+{
+    if ( !ResourceTF2Boost_HasBattery( player ) )
+        return null
+    entity battery = player.GetPlayerNetEnt( "batteryOnBack" )
+    player.SetPlayerNetEnt( "batteryOnBack", null )
+    player.SetPlayerNetInt( "batteryCount", 0 )
+    if ( battery.s.resourceTF2CarriedStatus != 0 )
+    {
+        StatusEffect_Stop( battery, expect int( battery.s.resourceTF2CarriedStatus ) )
+        battery.s.resourceTF2CarriedStatus = 0
+    }
+    battery.ClearParent()
+    battery.AddToSpatialPartition()
+    battery.SetOrigin( player.GetOrigin() + <0, 0, 40> )
+    battery.SetAngles( <0, 0, 0> )
+    battery.SetVelocity( player.GetVelocity() + <0, 0, 100> )
+    battery.s.resourceTF2TouchAfter = Time() + 0.3
+    battery.Minimap_AlwaysShow( TEAM_IMC, null )
+    battery.Minimap_AlwaysShow( TEAM_MILITIA, null )
+    ResourceTF2Ability_Battery_StartFX( battery )
+    return battery
+}
+
+void function ResourceTF2Battery_OnPlayerDeath( entity player, var damageInfo )
+{
+    ResourceTF2Boost_DropBattery( player )
+}
+#endif

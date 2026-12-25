@@ -56,8 +56,9 @@ def _animation_reuse(plan, projects, output_map):
                 'Animation project reuse requires current original writer proof; legacy or stale converted rigs cannot '
                 'qualify'
             )
-        if library_profile(proof.get('plan', {}).get('profile', {})) != library_profile(plan.profile):
-            raise ValueError('Animation project reuse profile differs from this conversion')
+        before, now = library_profile(proof.get('plan', {}).get('profile', {})), library_profile(plan.profile)
+        if changed := sorted(k for k in before.keys() | now.keys() if before.get(k) != now.get(k)):
+            raise ValueError('Animation project reuse profile differs from this conversion: ' + ', '.join(changed))
         proofs.append((assets, proof))
     for assets, proof in proofs:
         matched = False
@@ -108,6 +109,56 @@ def _animation_reuse(plan, projects, output_map):
         if not matched:
             raise ValueError('Animation project has no matching planned original library source')
     return selected, origins
+
+
+def _library_routes(plan):
+    """{identity: rig route}: named by what the library is made from, so models with the same library share one copy."""
+    # Libraries hold no mesh: the frame of the model's vertices does not change them.
+    profile = {k: v for k, v in library_profile(plan.profile).items() if k != 'normal_tangent_profile'}
+    routes, digests = {}, {}
+    for job in plan.jobs:
+        if job['role'] == 'library':
+            made = [
+                job['identity'],
+                job['source_sha256'],
+                sorted((role, file['sha256']) for role, file in job['companions'].items()),
+                [digests[dep['identity']] for dep in job['dependencies']],
+                profile,
+            ]
+            digest = hashlib.sha256(json.dumps(made, sort_keys=True).encode()).hexdigest()
+            digests[job['identity']] = digest
+            stem = re.sub('[^a-z0-9_]', '_', Path(job['identity']).stem.casefold()).strip('_') or 'library'
+            routes[job['identity']] = f'animrig/ports/{stem}_{digest[:12]}/{stem}.rrig'
+    return routes
+
+
+def _converted_before(plan, projects, output_map):
+    """The projects of this port that already hold libraries of this model, one project per library at most."""
+    wanted = {job['identity']: job for job in plan.jobs if job['role'] == 'library'}
+    result = []
+    for project in projects if wanted else ():
+        receipt = Path(project) / 'assets/conversion.json'
+        if not receipt.is_file():
+            continue
+        proof = read_control(receipt)
+        prior = {job['identity']: job for job in proof.get('plan', {}).get('jobs', []) if job['role'] == 'library'}
+        shared = wanted.keys() & prior.keys()
+        if (
+            shared
+            and proof.get('writer_fingerprint') == writer_fingerprint()
+            and library_profile(proof['plan']['profile']) == library_profile(plan.profile)
+            and all(
+                library_job(prior[name]) == library_job(wanted[name])
+                and proof['output_map'].get(name) == output_map[name]
+                for name in shared
+            )
+        ):
+            result.append(project)
+            for name in shared:
+                del wanted[name]
+        if not wanted:
+            break
+    return result
 
 
 def _port_name(source, data):
@@ -270,6 +321,7 @@ def convert(
     cancel=None,
     physics_mode='omit',
     animation_projects=(),
+    converted_before=(),
     workers=None,
     backend='process',
     collision_mapping=None,
@@ -291,7 +343,7 @@ def convert(
         raise InterruptedError('Cancelled before conversion')
     original = source.read_bytes()
     digest = hashlib.sha256(original).hexdigest()
-    stem, namespace, route = _port_name(source, original)
+    stem, _, route = _port_name(source, original)
     bindings = resolve_libraries(source)
     adapt_slide = declares_viewmodel(original)
     profile = {
@@ -334,13 +386,9 @@ def convert(
                 profile={**plan.profile, 'collision_maps': {plan.requested[0]: collision_mapping}},
             )
             plan.require_complete()
-    output_map = {}
-    for job in plan.jobs:
-        if job['role'] == 'model':
-            output_map[job['identity']] = route
-        else:
-            identity = hashlib.sha256(job['identity'].encode()).hexdigest()[:12]
-            output_map[job['identity']] = f'animrig/{namespace}/{identity}.rrig'
+    output_map = _library_routes(plan) | {job['identity']: route for job in plan.jobs if job['role'] == 'model'}
+    if not animation_projects:
+        animation_projects = _converted_before(plan, converted_before, output_map)
     reuse, origins = _animation_reuse(plan, animation_projects, output_map)
     reuse_options = {'preconverted_results': reuse} if reuse else {}
     outputs, receipt = execute_project(plan, output_map, workers=workers, backend=backend, **reuse_options)

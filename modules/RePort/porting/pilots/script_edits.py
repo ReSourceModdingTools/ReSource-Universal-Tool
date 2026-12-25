@@ -1,0 +1,73 @@
+"""Our own edits to scripts and settings files of a game, kept without any text of that file.
+
+An edit file names its source file, a hash of its content, words to replace everywhere, and places by token number. Comments
+and spaces are not counted, so only a real difference in the source stops an edit. A line end is a token: scripts need it.
+"""
+
+import hashlib
+import re
+
+SPACE = re.compile(r'//[^\n]*|/\*.*?\*/|\s+', re.S)
+TOKEN = re.compile(SPACE.pattern + r'|\$?"(?:\\.|[^"\\\n])*"|[A-Za-z_]\w*|\d+(?:\.\d*)?(?:[eE][+-]?\d+)?\w*|<-|[=!<>+\-*/%]=|&&|\|\||\+\+|--|.', re.S)
+
+
+def tokens(text):
+    """[(token, start, end)] without comments and spaces; any number of line ends together is 1 token."""
+    out, line = [], None
+    for m in TOKEN.finditer(text):
+        if SPACE.fullmatch(m[0]):
+            if m[0].isspace() and '\n' in m[0]:
+                line = m.start() + m[0].rindex('\n')
+            continue
+        if line is not None and out:
+            out.append(('\n', line, line + 1))
+        line = None
+        out.append((m[0], m.start(), m.end()))
+    return out
+
+
+def digest(text):
+    return hashlib.sha256('\0'.join(t for t, _, _ in tokens(text)).encode()).hexdigest()
+
+
+def apply(text, edits, label='The source file'):
+    """edits: {'source', 'sha256', 'words': {token: token}, 'edits': [[token number, count, text]]}, in ascending order."""
+    text = text.replace('\r\n', '\n')
+    if digest(text) != edits['sha256']:
+        raise ValueError(f'{label} ({edits["source"]}) is a different version than the one these edits were made for')
+    found, words = tokens(text), edits.get('words', {})
+    out, at, done = '', 0, 0
+
+    def add(part):
+        nonlocal out
+        out += ' ' * bool(re.search(r'\w\Z', out) and re.match(r'\w', part)) + part
+
+    for index, count, new in [*edits['edits'], [len(found), 0, '']]:
+        for token, start, stop in found[done:index]:
+            add(text[at:start])
+            add(words.get(token, token))
+            at = stop
+        end = found[index][1] if index < len(found) else len(text)
+        add(text[at:end])
+        add(new)
+        done, at = index + count, found[index + count - 1][2] if count else end
+    return out
+
+
+def guarded(text, name, lines):
+    """The script with these lines at the start of a function. $1, $2 ... are the names of its parameters."""
+    found = re.search(rf'(?m)^\S[^=;\n]*\bfunction\s+{re.escape(name)}\s*\(([^)]*)\)[^{{]*\{{[ \t]*\n', text)
+    if not found:
+        raise ValueError(f'has no function {name}')
+    names = [p.partition('=')[0].split()[-1] for p in found[1].split(',') if p.strip()]
+    body = ''.join(f'\t{line}\n' for line in lines)
+    return text[: found.end()] + re.sub(r'\$(\d)', lambda m: names[int(m[1]) - 1], body) + '\n' + text[found.end():]
+
+
+def replaced(text, words):
+    """The script with these pieces replaced. A piece it does not have is an error."""
+    for old, new in words.items():
+        if old not in text:
+            raise ValueError(f'does not have {old}')
+        text = text.replace(old, new)
+    return text

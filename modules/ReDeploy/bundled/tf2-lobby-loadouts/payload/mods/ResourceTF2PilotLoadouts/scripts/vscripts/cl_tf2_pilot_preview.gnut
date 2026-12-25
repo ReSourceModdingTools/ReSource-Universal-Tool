@@ -1,0 +1,346 @@
+untyped
+
+global function TF2PilotPreview_Init
+global function UIToClient_TF2PilotPreview_Set
+global function UIToClient_TF2PilotPreview_Close
+global function UIToClient_TF2PilotPreview_Rotate
+
+struct
+{
+ bool active = false
+ int cameraRevision = 0
+ string menuAnimClass = "MEDIUM"
+ string presentation = "pilot"
+ entity player
+ entity model
+ entity weapon
+ entity camera
+ entity scene
+ entity environment
+ int menuFx = -1
+ entity mover
+ entity cameraTarget
+ vector baseAngles
+ float rotateYaw = 0.0
+ float mouseDeltaX = 0.0
+ vector origin
+ vector angles
+} file
+
+void function TF2PilotPreview_Init()
+{
+ RegisterSignal("TF2PilotPreviewClose")
+ TF2PilotLoadouts_PrecacheModels()
+ PrecacheParticleSystem($"resource_tf2_loadout_menu/P_menu_motes")
+}
+
+void function TF2PilotPreview_Destroy()
+{
+ if (!file.active)
+  return
+ file.active = false
+ file.cameraRevision++
+ TF2PilotPreview_DisableAuthoredLights()
+ if (IsValid(file.player))
+ {
+  file.player.ClearMenuCameraEntity()
+  file.player.SetScriptMenuOff()
+ }
+ if (IsValid(file.weapon))
+  file.weapon.Destroy()
+ if (IsValid(file.model))
+  file.model.Destroy()
+ if (IsValid(file.camera))
+  file.camera.Destroy()
+ if (IsValid(file.cameraTarget))
+  file.cameraTarget.Destroy()
+ if (IsValid(file.mover))
+  file.mover.Destroy()
+ if (EffectDoesExist(file.menuFx))
+  EffectStop(file.menuFx, true, true)
+ file.menuFx = -1
+ if (IsValid(file.environment))
+  file.environment.Destroy()
+ if (IsValid(file.scene))
+  file.scene.Destroy()
+ file.weapon = null
+ file.model = null
+ file.camera = null
+ file.cameraTarget = null
+ file.mover = null
+ file.environment = null
+ file.scene = null
+ file.player = null
+}
+
+void function TF2PilotPreview_WatchOwner(entity player)
+{
+ player.EndSignal("OnDestroy")
+ player.EndSignal("TF2PilotPreviewClose")
+ OnThreadEnd(void function() { TF2PilotPreview_Destroy() })
+ while (file.active)
+ {
+  if (IsValid(file.model) && IsValid(file.mover))
+  {
+   file.rotateYaw = (file.rotateYaw + file.mouseDeltaX * FrameTime()) % 360.0
+   file.mouseDeltaX = 0.0
+   if (IsValid(file.scene))
+    file.baseAngles = file.scene.GetAttachmentAngles(file.scene.LookupAttachment("ORIGIN"))
+   file.mover.SetAngles(AnglesCompose(file.baseAngles, <0,file.rotateYaw,0>))
+  }
+  WaitFrame()
+ }
+}
+
+void function UIToClient_TF2PilotPreview_Rotate(float deltaX, float deltaY)
+{
+ if (file.active)
+  file.mouseDeltaX = deltaX
+ // Original PILOT_LOADOUT_EDIT maxPitchDegrees is zero.
+}
+
+void function UIToClient_TF2PilotPreview_Close()
+{
+ if (IsValid(file.player))
+  file.player.Signal("TF2PilotPreviewClose")
+ TF2PilotPreview_Destroy()
+}
+
+string function TF2PilotPreview_CameraSequence(string presentation)
+{
+ return presentation == "weapon" ? "camera_menu_loadout_edit_idle_01" : "camera_menu_loadout_idle_01"
+}
+
+// Without a Titanfall 2 pilot there is no camera animation. Then the camera looks at the whole model from the front.
+void function TF2PilotPreview_PlaceCamera(entity model)
+{
+ vector mins = model.GetBoundingMins()
+ vector maxs = model.GetBoundingMaxs()
+ float height = maxs.z - mins.z
+ vector middle = file.origin + <0, 0, (mins.z + maxs.z) * 0.5>
+ file.cameraTarget.SetOrigin(middle + AnglesToForward(file.angles) * height * 2.0)
+ file.cameraTarget.SetAngles(AnglesCompose(file.angles, <0,180,0>))
+}
+
+// pilotId: "" shows the player's own model. weaponName: "" shows no weapon. sourceClass: the weapon's name in Titanfall 2.
+void function UIToClient_TF2PilotPreview_Set(string pilotId, int camoIndex, string weaponName, string menuAnimClass, int weaponSkinIndex, string sourceClass, string presentation, string selectedBodygroupMods)
+{
+ entity player = GetLocalClientPlayer()
+ if (!IsValid(player))
+  return
+ table catalog = TF2PilotLoadouts_GetCatalog()
+ bool sourcePilot = pilotId in catalog.pilot
+ asset body = sourcePilot ? expect asset( catalog.pilot[pilotId].bodyModel ) : player.GetModelName()
+ if (file.active && (file.player != player || IsValid(file.scene) != sourcePilot))
+  UIToClient_TF2PilotPreview_Close()
+ bool presentationChanged = file.presentation != presentation
+ bool animationClassChanged = file.menuAnimClass != menuAnimClass
+ file.presentation = presentation
+ file.menuAnimClass = menuAnimClass
+ bool createdScene = !file.active
+ if (createdScene)
+ {
+  file.rotateYaw = 0.0
+  file.mouseDeltaX = 0.0
+  file.active = true
+  file.player = player
+  vector viewAngles = <0, player.CameraAngles().y, 0>
+  vector forward = AnglesToForward(viewAngles)
+  file.origin = player.GetOrigin() + forward * 128
+  file.angles = viewAngles
+  // Retail TF2 uses a dedicated frontend menu_scene_ref, never the active
+  // player's floor. Honor the same reference on maps which provide it.
+  array<entity> sceneReferences = GetEntArrayByScriptName("menu_scene_ref")
+  bool useMapSceneReference = sceneReferences.len() == 1
+  if (useMapSceneReference)
+  {
+   file.origin = sceneReferences[0].GetOrigin()
+   file.angles = sceneReferences[0].GetAngles()
+  }
+  if ("environmentModel" in catalog._preview)
+  {
+   asset environment = expect asset(catalog._preview.environmentModel)
+   file.environment = CreateClientSidePropDynamic(file.origin, file.angles, environment)
+   file.environment.MakeSafeForUIScriptHack()
+   file.environment.SetVisibleForLocalPlayer(0)
+   file.environment.kv.solid = 0
+   file.environment.kv.disableshadows = 1
+   if (!useMapSceneReference)
+   {
+    file.origin = TF2PilotPreview_FindClearSceneOrigin(player, file.environment, file.origin, expect table(catalog._preview.environmentBounds))
+    file.environment.SetOrigin(file.origin)
+   }
+   TF2PilotPreview_CreateMenuFX(file.environment)
+  }
+  // TF2 sh_menu_models: hidden scene animates VDU and ORIGIN together.
+  TF2PilotPreview_EnableAuthoredLights(file.origin, file.angles)
+  TF2PilotPreview_SetPresentationLighting(presentation)
+  file.mover = CreateClientsideScriptMover($"mdl/dev/empty_model.rmdl", file.origin, file.angles)
+  file.cameraTarget = CreateClientsideScriptMover($"mdl/dev/empty_model.rmdl", file.origin, file.angles)
+  file.baseAngles = file.angles
+  if (sourcePilot)
+  {
+   // The pilot's rig holds the scene sequence, which moves the camera and the pilot together.
+   file.scene = CreateClientSidePropDynamic(file.origin, file.angles, body)
+   file.scene.MakeSafeForUIScriptHack()
+   file.scene.Hide()
+   file.scene.Anim_PlayWithRefPoint(TF2PilotPreview_CameraSequence(presentation), file.origin, file.angles + <0,-90,0>, 0)
+   file.scene.Anim_SetStartTime(1.0)
+   file.mover.SetParent(file.scene, "ORIGIN", false, 0.0)
+   file.cameraTarget.SetParent(file.scene, "VDU", false, 0.0)
+   file.cameraTarget.SetAttachOffsetOrigin(<0,0,0>)
+   file.cameraTarget.SetAttachOffsetAngles(<0,0,0>)
+  }
+  file.camera = CreateClientSidePointCamera(file.origin, file.angles, 50)
+  // Do not install this camera at the scene reference: that is the pilot
+  // origin, not VDU. Activate only after the scene attachment is evaluated.
+  thread TF2PilotPreview_WatchOwner(player)
+ }
+ if (presentationChanged && !createdScene)
+ {
+  TF2PilotPreview_SetPresentationLighting(presentation)
+  if (IsValid(file.scene))
+  {
+   file.scene.Anim_PlayWithRefPoint(TF2PilotPreview_CameraSequence(presentation), file.origin, file.angles + <0,-90,0>, 0)
+   file.scene.Anim_SetStartTime(1.0)
+  }
+ }
+ bool bodyChanged = !IsValid(file.model) || file.model.GetModelName() != body
+ if (bodyChanged)
+ {
+  if (IsValid(file.weapon))
+   file.weapon.Destroy()
+  if (IsValid(file.model))
+   file.model.Destroy()
+  file.weapon = null
+  file.model = CreateClientSidePropDynamic(file.mover.GetOrigin(), file.mover.GetAngles(), body)
+  file.model.MakeSafeForUIScriptHack()
+  file.model.SetAlive(true)
+  file.model.SetVisibleForLocalPlayer(0)
+  SetTeam(file.model, player.GetTeam())
+  file.model.SetParent(file.mover)
+ }
+ int skin = sourcePilot ? expect int( catalog.pilot[pilotId].baseSkinIndex ) : player.GetSkin()
+ if (sourcePilot && camoIndex > 0 && TF2Loadout_GetSourceCamoSkin(body, camoIndex) >= 0)
+  skin = TF2Loadout_GetSourceCamoSkin(body, camoIndex)
+ file.model.SetSkin(skin)
+ file.model.SetCamo(-1)
+ // Source focused_idle table: SMALL uses 02, other menu classes use 01.
+ string pose = (menuAnimClass.tolower() == "small" || menuAnimClass == "0") ? "pt_menu_loadout_idle_02" : "pt_menu_loadout_idle_01"
+ // Original PILOT_WEAPON presentation changes both pilot and scene sequences.
+ if (presentation == "weapon")
+ {
+  if (menuAnimClass.tolower() == "small" || menuAnimClass == "0")
+   pose = "pt_menu_loadout_edit_idle_02"
+  else if (menuAnimClass.tolower() == "custom" || menuAnimClass == "3")
+   pose = "pt_menu_loadout_edit_idle_03"
+  else
+   pose = "pt_menu_loadout_edit_idle_01"
+ }
+
+ asset weaponModel = weaponName != "" ? GetWeaponInfoFileKeyFieldAsset_Global(weaponName, "playermodel") : $""
+ if (IsValid(file.weapon) && file.weapon.GetModelName() != weaponModel)
+ {
+  file.weapon.Destroy()
+  file.weapon = null
+ }
+ if (weaponModel != $"" && file.model.LookupAttachment("PROPGUN") > 0)
+ {
+  if (!IsValid(file.weapon))
+  {
+   // The prop starts at the evaluated attachment, as in Titanfall 2, and only then gets its parent.
+   int gunAttachment = file.model.LookupAttachment("PROPGUN")
+   file.weapon = CreateClientSidePropDynamic(file.model.GetAttachmentOrigin(gunAttachment), file.model.GetAttachmentAngles(gunAttachment), weaponModel)
+   file.weapon.MakeSafeForUIScriptHack()
+   file.weapon.SetParent(file.model, "PROPGUN", false, 0.0)
+   file.model.SetIKWeapon(file.weapon)
+  }
+  file.weapon.SetSkin(weaponSkinIndex)
+  file.weapon.SetCamo(-1)
+  TF2PilotPreview_ApplyBodygroups(file.weapon, sourceClass, selectedBodygroupMods)
+ }
+ if (bodyChanged || presentationChanged || animationClassChanged)
+ {
+  if (file.model.Anim_HasSequence(pose))
+   file.model.Anim_NonScriptedPlay(pose)
+  else if (bodyChanged && file.model.LookupSequence("ACT_MP_MENU_LOBBY_SELECT_IDLE") != -1)
+   file.model.Anim_NonScriptedPlay("ACT_MP_MENU_LOBBY_SELECT_IDLE")
+ }
+ if (bodyChanged && !sourcePilot)
+  TF2PilotPreview_PlaceCamera(file.model)
+
+ if (createdScene || presentationChanged)
+ {
+  file.cameraRevision++
+  thread TF2PilotPreview_ActivateCamera(player, file.camera, file.cameraTarget, file.cameraRevision)
+ }
+}
+
+
+void function TF2PilotPreview_ActivateCamera(entity player, entity camera, entity cameraTarget, int revision)
+{
+ player.EndSignal("OnDestroy")
+ player.EndSignal("TF2PilotPreviewClose")
+ // The scene pose must be evaluated before S3 snapshots its VDU transform.
+ WaitFrame()
+ WaitFrame()
+ // A newer presentation or session can supersede this two-frame request.
+ // Never let an old coroutine install another session's camera or target.
+ if (!file.active || file.player != player || file.cameraRevision != revision)
+  return
+ if (!IsValid(camera) || !IsValid(cameraTarget) || !IsValid(file.model))
+  return
+ if (file.camera != camera || file.cameraTarget != cameraTarget)
+  return
+ camera.SetTarget(cameraTarget, 50.0, false, EASING_CUBIC_INOUT, 0.0)
+ player.SetScriptMenuOn()
+ player.SetMenuCameraEntityWithAudio(camera)
+}
+
+// A gameplay map lacks TF2's dedicated empty frontend scene. Reserve one
+// collision-free volume for the same environment instead of letting nearby
+// map geometry depth-occlude the dome. Its clearance comes from the actual
+// ported model source bounds; no map name, saved position or per-frame mover is used.
+vector function TF2PilotPreview_FindClearSceneOrigin(entity player, entity environment, vector nearby, table bounds)
+{
+ array minValues = expect array(bounds.mins)
+ array maxValues = expect array(bounds.maxs)
+ vector mins = <expect float(minValues[0]), expect float(minValues[1]), expect float(minValues[2])>
+ vector maxs = <expect float(maxValues[0]), expect float(maxValues[1]), expect float(maxValues[2])>
+ float radius = max(max(max(fabs(mins.x), fabs(mins.y)), fabs(mins.z)), max(max(fabs(maxs.x), fabs(maxs.y)), fabs(maxs.z)))
+ if (radius <= 0.0)
+ {
+  printt("[TF2PilotPreview] Environment has no usable scene bounds", mins, maxs)
+  return nearby
+ }
+ vector hullMins = <-radius,-radius,-radius>
+ vector hullMaxs = <radius,radius,radius>
+ // Native coordinate limits bound the one-time search. Two radii keep the
+ // lowest extent of each candidate above the previous scene volume.
+ for (float height = nearby.z + radius * 2.0; height + radius < MAX_WORLD_COORD_BUFFER; height += radius * 2.0)
+ {
+  vector candidate = <nearby.x,nearby.y,height>
+  TraceResults result = TraceHull(candidate, candidate, hullMins, hullMaxs, [player,environment], TRACE_MASK_SOLID, TRACE_COLLISION_GROUP_NONE)
+  if (!result.startSolid && result.fraction == 1.0)
+  {
+   printt("[TF2PilotPreview] Isolated frontend scene", candidate, "clearance radius", radius)
+   return candidate
+  }
+ }
+ printt("[TF2PilotPreview] No collision-free frontend volume found; provide a menu_scene_ref on this map")
+ return nearby
+}
+
+// Original TF2 sh_menu_models.gnut CreateMenuFX. The stock S3 definition has
+// identical authored operator payloads and root parameters to hud_menu.pcf.
+void function TF2PilotPreview_CreateMenuFX(entity environment)
+{
+ int attachment = environment.LookupAttachment("ORIGIN")
+ if (attachment <= 0)
+ {
+  printt("[TF2PilotPreview] Original environment ORIGIN attachment is missing")
+  return
+ }
+ file.menuFx = StartParticleEffectOnEntity(environment, GetParticleSystemIndex($"resource_tf2_loadout_menu/P_menu_motes"), FX_PATTACH_POINT_FOLLOW, attachment)
+ EffectSetDontKillForReplay(file.menuFx)
+}

@@ -5,13 +5,21 @@
   "default_source": "tf2",
   "sources": {
     "tf2": {
-      "label": "TF|2",
+      "label": "Titanfall 2",
+      "aliases": ["titanfall2"],
       "content": ["r2/paks", "vpk"],
       "_content_doc": "Stock content folders of the install. Mod loaders keep their files elsewhere (R2Northstar), so those are never read as stock.",
       "model_archives": "vpk/*_dir.vpk",
       "model_type": "mdl",
+      "shared_archives": ["_common"],
+      "_shared_archives_doc": "Name part of the archives that belong to the whole game, not to 1 map. A model known by its path is taken from these first.",
       "material_suffixes": ["_fix", "_skn", "_gen", "_wld"],
       "_material_suffixes_doc": "Last name part of every matl in common.rpak and mp_eden.rpak (6,320 names, 2026-12-22). Only used for a model that is known by name alone.",
+      "loose_material": ["materials/", ".vmt"],
+      "_loose_material_doc": "Path of a material that is a loose file in the archives, before and after its name.",
+      "surfaces": "scripts/surfaceproperties_manifest.txt",
+      "surface_file": "(?i)\"file\"\\s+\"([^\"]+)\"",
+      "_surfaces_doc": "Surface list of the source game, and how it names its files. A model whose collision triangles name surfaces needs it.",
       "target": "apex-s3",
       "patch_suffix": "\\((\\d+)\\)$"
     }
@@ -25,6 +33,8 @@
   "port": {
     "_doc": "Options for the existing porter. collision: modes tried in order for each model; omit makes a model without collision and is reported.",
     "collision": ["map", "omit"],
+    "platforms": ["Win64", "Win64_server"],
+    "_platforms_doc": "Pak folders of a mod: clients and servers both load the models.",
     "material_policy": "compatible",
     "surfaces": "platform/scripts/surfaceproperties_manifest.txt",
     "_surfaces_doc": "Surface list of the Season 3 install. Collision needs it; without it models are made without collision.",

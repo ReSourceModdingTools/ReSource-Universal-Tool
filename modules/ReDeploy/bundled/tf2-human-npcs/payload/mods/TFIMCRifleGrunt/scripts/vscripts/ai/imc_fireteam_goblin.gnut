@@ -1,0 +1,926 @@
+untyped
+
+global function FireteamGoblin_Precache
+global function FireteamGoblin_BringSquad
+global function FireteamGoblin_BringBackup
+global function FireteamGoblin_RollOff
+global function FireteamGoblin_RideToHook
+global function FireteamGoblin_SlideOnCable
+global function FireteamGoblin_StyleRope
+global function FireteamGoblin_ShareRealms
+global function FireteamGoblin_ShowCable
+
+// A Goblin warps in, hovers, lets a squad down its ropes and flies out. The ride is the game's own, in
+// pilot/_zipline.gnut, which calls the functions at the end of this file for our riders.
+// Times are in seconds, distances are in map units, and yaw values are in degrees.
+
+const float FIRETEAM_GOBLIN_WARP_REVEAL_DELAY = 0.73 // Also starts the sound and glide.
+const asset FIRETEAM_GOBLIN_WARP_FLASH = $"P_phase_dash_end"
+const asset FIRETEAM_GOBLIN_WARP_TRAILS = $"veh_gunship_warp_FULL"
+const string FIRETEAM_GOBLIN_WARP_SOUND = "dropship_warpin"
+const string FIRETEAM_GOBLIN_FLY_IN_SOUND = "goblin_shadowsquad_evac_flyin"
+const string FIRETEAM_GOBLIN_HOVER_SOUND = "goblin_imc_evac_hover"
+const string FIRETEAM_GOBLIN_FLY_OUT_SOUND = "goblin_shadowsquad_evac_flyout"
+const string FIRETEAM_GOBLIN_HOVER_ANIM = "dropship_VTOL_evac_idle_no_motion"
+const string FIRETEAM_GOBLIN_DEPART_ANIM = "dropship_VTOL_evac_end"
+
+// Flight, straight from warp-in to hover.
+const float FIRETEAM_GOBLIN_WARP_RISE = 4200.0
+const float FIRETEAM_GOBLIN_MIN_MOVE_DURATION = 0.10
+const float FIRETEAM_GOBLIN_DESCENT_TIME = 7.0
+const float FIRETEAM_GOBLIN_DESCENT_EASE_OUT = 2.0
+const float FIRETEAM_GOBLIN_DEPART_BLEND = 0.15
+const float FIRETEAM_GOBLIN_MIN_HEADING_DOT = 0.995
+const int FIRETEAM_GOBLIN_DEPARTURE_TRACE_SAMPLES = 24
+
+// Hover and drop pacing.
+const float FIRETEAM_GOBLIN_HOVER_HEIGHT = 700.0
+const float FIRETEAM_GOBLIN_HOVER_SIDE_OFFSET = 240.0
+const float FIRETEAM_GOBLIN_HOVER_BOB = 20.0
+const float FIRETEAM_GOBLIN_HOVER_DRIFT = 6.0
+const float FIRETEAM_GOBLIN_HOVER_YAW = 0.6
+const float FIRETEAM_GOBLIN_HOVER_PERIOD = 3.45
+const float FIRETEAM_GOBLIN_HOVER_RAMP_IN = 0.70
+const float FIRETEAM_GOBLIN_HOVER_RAMP_OUT = 0.85
+const float FIRETEAM_GOBLIN_HOVER_UPDATE_INTERVAL = 0.10
+const float FIRETEAM_GOBLIN_HOVER_LOOKAHEAD = 0.25
+const float FIRETEAM_GOBLIN_SEAT_SETTLE_TIME = 0.2
+const float FIRETEAM_GOBLIN_PRE_DEPLOY_HOLD = 0.6
+const float FIRETEAM_GOBLIN_ROPE_PIN_TIME = 0.30
+const float FIRETEAM_GOBLIN_FIRST_RIDER_DELAY = 0.2 // After the ropes pin.
+const float FIRETEAM_GOBLIN_MIN_RIDER_GAP = 0.1
+const float FIRETEAM_GOBLIN_MAX_RIDER_GAP = 0.4
+const float FIRETEAM_GOBLIN_POST_DROP_HOLD = 0.8
+const float FIRETEAM_GOBLIN_RIDE_TIMEOUT = 12.0
+const float FIRETEAM_GOBLIN_FRONT_LANDING_OFFSET = 192.0
+const float FIRETEAM_GOBLIN_AFT_LANDING_OFFSET = -128.0
+const float FIRETEAM_GOBLIN_MIDDLE_LANDING_OFFSET = 32.0
+const float FIRETEAM_GOBLIN_SIDE_LANDING_OFFSET = 168.0
+const float FIRETEAM_GOBLIN_MIN_SEAT_GAP = 32.0
+const string FIRETEAM_GOBLIN_LANDING_ANIM = "pt_escape_grenade_roll_F"
+
+// Clearance. Bounds are relative to the sampled position.
+const float FIRETEAM_GOBLIN_MIN_FLOOR_NORMAL_Z = 0.7
+const vector FIRETEAM_GOBLIN_GROUND_TRACE_UP = <0, 0, 48>
+const vector FIRETEAM_GOBLIN_GROUND_TRACE_DOWN = <0, 0, 40>
+const vector FIRETEAM_GOBLIN_GROUND_HULL_MINS = <-16, -16, 0>
+const vector FIRETEAM_GOBLIN_GROUND_HULL_MAXS = <16, 16, 72>
+const vector FIRETEAM_GOBLIN_HULL_MINS = <-325, -325, -96>
+const vector FIRETEAM_GOBLIN_HULL_MAXS = <325, 325, 185>
+const vector FIRETEAM_GOBLIN_HOVER_HULL_MINS = <-337, -337, -96>
+const vector FIRETEAM_GOBLIN_HOVER_HULL_MAXS = <337, 337, 185>
+const vector FIRETEAM_GOBLIN_HOVER_TRACE_UP = <0, 0, 32>
+const vector FIRETEAM_GOBLIN_ROPE_TRACE_END_UP = <0, 0, 8>
+const vector FIRETEAM_GOBLIN_ROPE_HULL_MINS = <-12, -12, 0>
+const vector FIRETEAM_GOBLIN_ROPE_HULL_MAXS = <12, 12, 66>
+const vector FIRETEAM_GOBLIN_MOVING_ROPE_HULL_MINS = <-24, -24, 0>
+const vector FIRETEAM_GOBLIN_MOVING_ROPE_HULL_MAXS = <24, 24, 66>
+const vector FIRETEAM_GOBLIN_NAV_SEARCH_EXTENTS = <48, 48, 80>
+const float FIRETEAM_GOBLIN_MAX_NAV_GAP = 32.0
+const float FIRETEAM_GOBLIN_MAX_HOOK_GAP = 128.0
+const float FIRETEAM_GOBLIN_MIN_HOOK_SPACING = 96.0
+const float FIRETEAM_GOBLIN_ROLL_MAX_BELOW_FLOOR = 24.0
+const float FIRETEAM_GOBLIN_GRIP_SAMPLE_FRACTION = 0.5
+const float FIRETEAM_GOBLIN_MAX_GRIP_OFFSET = 150.0
+const float FIRETEAM_GOBLIN_ROLL_TRACE_UP = 28.0
+const float FIRETEAM_GOBLIN_ROLL_TRACE_DOWN = 40.0
+const float FIRETEAM_GOBLIN_ROLL_MAX_ABOVE_FLOOR = 32.0
+const float FIRETEAM_GOBLIN_ROLL_BLEND = 0.12
+const float FIRETEAM_GOBLIN_RELEASE_HEIGHT = 24.0
+const float FIRETEAM_GOBLIN_CABLE_EASE_IN = 0.5
+const float FIRETEAM_GOBLIN_CABLE_FADE_DISTANCE = 2400.0
+
+struct
+{
+    // Tried in order. The first clear corridor is used.
+    array<float> approachRadii = [ 5600.0, 5000.0, 4500.0, 4000.0 ]
+    array<float> headingOffsets = [ 0.0, 45.0, -45.0, 90.0, -90.0, 135.0, -135.0, 180.0 ]
+    table<asset, bool> modelRides
+} file
+
+struct FireteamGoblinRider
+{
+    entity grunt
+    table setup
+    int seat
+    vector landing
+    vector hook
+    bool deployed
+}
+
+struct FireteamGoblinRun
+{
+    entity ship
+    entity arrivalMover
+    array<FireteamGoblinRider> riders
+    bool unloaded
+    bool hoverBobbing
+}
+
+void function FireteamGoblin_Precache()
+{
+    PrecacheModel( DROPSHIP_MODEL )
+    PrecacheParticleSystem( FIRETEAM_GOBLIN_WARP_FLASH )
+    PrecacheParticleSystem( FIRETEAM_GOBLIN_WARP_TRAILS )
+    PrecacheMaterial( $"cable/zipline" )
+}
+
+// Brings `count` soldiers of an NPC type to a place, as 1 squad with the realms of the caller. A ship carries as many as
+// it has ropes for. Answers with the seconds until they are on the ground, 0 when the ship cannot come.
+float function FireteamGoblin_BringSquad( entity caller, int team, vector place, int count, string aiSettings )
+{
+    if ( !IsValid( caller ) || count < 1 || Flag( "DisableDropships" ) || !FireteamGoblin_CanRide( aiSettings ) )
+        return 0.0
+
+    TraceResults floor = FireteamGoblin_Floor( place, null )
+    if ( !FireteamGoblin_FloorIsGood( floor ) )
+        return 0.0
+
+    // Nose to the caller when there is room for that.
+    float yaw = VectorToAngles( caller.GetOrigin() - place ).y
+    foreach ( float offset in file.headingOffsets )
+    {
+        vector angles = <0, yaw + offset, 0>
+        vector hover = FireteamGoblin_Hover( floor.endPos, angles )
+        if ( !FireteamGoblin_HoverClear( hover ) || !FireteamGoblin_LandingsClear( floor.endPos, angles, count ) )
+            continue
+
+        vector forward = AnglesToForward( angles )
+        foreach ( float radius in file.approachRadii )
+        {
+            if ( !FireteamGoblin_GlideClear( null, hover + <0, 0, FIRETEAM_GOBLIN_WARP_RISE> - forward * radius, hover ) )
+                continue
+            thread FireteamGoblin_Run( floor.endPos, angles.y, team, caller, count, aiSettings )
+            return FireteamGoblin_Seconds( Distance( hover, floor.endPos ), count )
+        }
+    }
+    return 0.0
+}
+
+// The same for soldiers of the caller's own kind. NPC Intellect finds it by name (backup.dropship in its
+// script-bridge.json), and `seconds` is its guess for a ship that cannot tell.
+float function FireteamGoblin_BringBackup( entity caller, int team, vector place, int count, float seconds )
+{
+    if ( !IsValid( caller ) || !caller.IsNPC() )
+        return 0.0
+    return FireteamGoblin_BringSquad( caller, team, place, count, caller.GetAISettingsName() )
+}
+
+// The ride needs clips not every soldier has, and only a model can tell.
+bool function FireteamGoblin_CanRide( string aiSettings )
+{
+    if ( aiSettings == "" )
+        return false
+    asset model = Dev_GetAISettingAssetByKeyField_Global( aiSettings, "DefaultModelName" )
+    if ( model == $"" || !ModelIsPrecached( model ) )
+        return false
+    if ( model in file.modelRides )
+        return file.modelRides[ model ]
+
+    entity probe = CreatePropDynamic( model )
+    bool rides = IsValid( probe )
+    if ( rides )
+    {
+        foreach ( string clip in [ "pt_zipline_ready2slide", ZIPLINE_IDLE_ANIM, FIRETEAM_GOBLIN_LANDING_ANIM ] )
+            rides = rides && probe.LookupSequence( clip ) >= 0
+        probe.Destroy()
+    }
+    file.modelRides[ model ] <- rides
+    return rides
+}
+
+float function FireteamGoblin_Seconds( float ropeLength, int count )
+{
+    float arrival = FIRETEAM_GOBLIN_WARP_REVEAL_DELAY + FIRETEAM_GOBLIN_DESCENT_TIME
+    float ropes = FIRETEAM_GOBLIN_SEAT_SETTLE_TIME + FIRETEAM_GOBLIN_PRE_DEPLOY_HOLD + FIRETEAM_GOBLIN_ROPE_PIN_TIME
+    float last = FIRETEAM_GOBLIN_FIRST_RIDER_DELAY + FIRETEAM_GOBLIN_MAX_RIDER_GAP * ( count - 1 )
+    return arrival + ropes + last + Graph( ropeLength, 0, 1000, 0, 2.5 ) // the game's rope speed
+}
+
+TraceResults function FireteamGoblin_Floor( vector place, entity ship )
+{
+    array<entity> ignore
+    if ( IsValid( ship ) )
+        ignore.append( ship )
+    return TraceHull( place + FIRETEAM_GOBLIN_GROUND_TRACE_UP, place - FIRETEAM_GOBLIN_GROUND_TRACE_DOWN, FIRETEAM_GOBLIN_GROUND_HULL_MINS, FIRETEAM_GOBLIN_GROUND_HULL_MAXS, ignore, TRACE_MASK_NPCWORLDSTATIC, TRACE_COLLISION_GROUP_NONE )
+}
+
+bool function FireteamGoblin_FloorIsGood( TraceResults floor )
+{
+    return !floor.startSolid && floor.fraction < 1.0 && floor.surfaceNormal.z >= FIRETEAM_GOBLIN_MIN_FLOOR_NORMAL_Z && !floor.hitSky
+}
+
+vector function FireteamGoblin_Hover( vector landing, vector angles )
+{
+    return landing + AnglesToRight( angles ) * FIRETEAM_GOBLIN_HOVER_SIDE_OFFSET + <0, 0, FIRETEAM_GOBLIN_HOVER_HEIGHT>
+}
+
+bool function FireteamGoblin_HoverClear( vector hover )
+{
+    TraceResults air = TraceHull( hover + FIRETEAM_GOBLIN_HOVER_TRACE_UP, hover, FIRETEAM_GOBLIN_HULL_MINS, FIRETEAM_GOBLIN_HULL_MAXS, null, TRACE_MASK_NPCWORLDSTATIC, TRACE_COLLISION_GROUP_NONE )
+    return !air.startSolid && air.fraction >= 1.0
+}
+
+// Riders leave by the aft ropes first, then the front ones, then the ones between, left before right.
+vector function FireteamGoblin_LandingOffset( int index, int count, vector forward, vector right )
+{
+    if ( count == 1 )
+        return <0, 0, 0>
+    float fore = 0.0
+    if ( count > 2 )
+        fore = index < 2 ? FIRETEAM_GOBLIN_AFT_LANDING_OFFSET : ( index < 4 ? FIRETEAM_GOBLIN_FRONT_LANDING_OFFSET : FIRETEAM_GOBLIN_MIDDLE_LANDING_OFFSET )
+    return forward * fore + right * ( index % 2 == 0 ? -FIRETEAM_GOBLIN_SIDE_LANDING_OFFSET : FIRETEAM_GOBLIN_SIDE_LANDING_OFFSET )
+}
+
+bool function FireteamGoblin_LandingsClear( vector landing, vector angles, int count )
+{
+    int ropes = minint( count, expect int( level.DSAIziplineAnims[ "left" ].len() + level.DSAIziplineAnims[ "right" ].len() ) )
+    for ( int i = 0; i < ropes; i++ )
+    {
+        TraceResults floor = FireteamGoblin_Floor( landing + FireteamGoblin_LandingOffset( i, ropes, AnglesToForward( angles ), AnglesToRight( angles ) ), null )
+        if ( !FireteamGoblin_FloorIsGood( floor ) )
+            return false
+        vector ornull walkable = NavMesh_ClampPointForHullWithExtents( floor.endPos, HULL_HUMAN, FIRETEAM_GOBLIN_NAV_SEARCH_EXTENTS )
+        if ( walkable == null || Distance( expect vector( walkable ), floor.endPos ) > FIRETEAM_GOBLIN_MAX_NAV_GAP )
+            return false
+    }
+    return true
+}
+
+void function FireteamGoblin_Run( vector landing, float yaw, int team, entity realmSource, int count, string aiSettings )
+{
+    FireteamGoblinRun run
+    OnThreadEnd(
+        function() : ( run )
+        {
+            // Who is down stays. The others would hang in the air.
+            foreach ( FireteamGoblinRider member in run.riders )
+            {
+                if ( !member.deployed && IsAlive( member.grunt ) )
+                {
+                    member.grunt.ClearParent()
+                    member.grunt.Destroy()
+                }
+            }
+            if ( IsValid( run.ship ) )
+                run.ship.Destroy()
+            if ( IsValid( run.arrivalMover ) )
+                run.arrivalMover.Destroy()
+        }
+    )
+
+    vector angles = <0, yaw, 0>
+    vector hover = FireteamGoblin_Hover( landing, angles )
+    bool revealed = false
+    try
+    {
+        entity ship = CreateDropship( team, hover, angles )
+        run.ship = ship
+        SetSpawnOption_AISettings( ship, "npc_dropship_respawn" )
+        DispatchSpawn( ship )
+        if ( !IsAlive( ship ) )
+            throw "native Goblin did not spawn"
+        ship.DisableHibernation()
+        ship.SetInvulnerable()
+        ship.SetOrigin( hover )
+        ship.SetAngles( angles )
+        FireteamGoblin_CopyRealms( ship, realmSource )
+        ship.MakeInvisible()
+
+        if ( ship.LookupAttachment( "ORIGIN" ) <= 0 )
+            throw "native Goblin is missing the warp origin attachment"
+        string departAnim = FireteamGoblin_ResolveShipAnim( ship, FIRETEAM_GOBLIN_DEPART_ANIM )
+        bool flyOut = false
+        foreach ( float offset in file.headingOffsets )
+        {
+            vector candidate = <0, yaw + offset, 0>
+            if ( !FireteamGoblin_FlightClear( ship, departAnim, hover, candidate ) )
+                continue
+            angles = candidate
+            flyOut = true
+            break
+        }
+        ship.SetAngles( angles )
+        string hoverAnim = FireteamGoblin_ResolveShipAnim( ship, FIRETEAM_GOBLIN_HOVER_ANIM )
+        // Stage the exact hover pose before calculating a straight, nose-first approach.
+        thread PlayAnim( ship, hoverAnim, hover, angles )
+        ship.Anim_SetPlaybackRate( 0.0 )
+        ship.SetCycle( 0.0 )
+        WaitFrame()
+        if ( !IsAlive( ship ) )
+            return
+
+        int warpAttachment = ship.LookupAttachment( "ORIGIN" )
+        vector warpOrigin = ship.GetAttachmentOrigin( warpAttachment )
+        vector hoverPose = ship.GetOrigin()
+        vector shipAngles = ship.GetAngles()
+        vector measuredHeading = VectorToAngles( FireteamGoblin_HullForward( ship ) )
+        vector warpAngles = <0, measuredHeading.y, 0>
+        vector rise = <0, 0, FIRETEAM_GOBLIN_WARP_RISE>
+        float approachDistance = 0.0
+        float approachTurn = 0.0
+        foreach ( float radius in file.approachRadii )
+        {
+            foreach ( float turn in file.headingOffsets )
+            {
+                vector direction = AnglesToForward( <0, measuredHeading.y + turn, 0> )
+                vector launch = hoverPose + rise - direction * radius
+                if ( !FireteamGoblin_GlideClear( ship, launch, hoverPose ) )
+                    continue
+                approachDistance = radius
+                approachTurn = turn
+                break
+            }
+            if ( approachDistance > 0.0 )
+                break
+        }
+        if ( approachDistance <= 0.0 )
+            throw "No clear high Goblin arrival corridor"
+        if ( approachTurn != 0.0 )
+        {
+            angles = <0, angles.y + approachTurn, 0>
+            ship.Anim_SetPlaybackRate( 1.0 )
+            thread PlayAnim( ship, hoverAnim, hover, angles )
+            ship.Anim_SetPlaybackRate( 0.0 )
+            ship.SetCycle( 0.0 )
+            WaitFrame()
+            if ( !IsAlive( ship ) )
+                return
+            hoverPose = ship.GetOrigin()
+            shipAngles = ship.GetAngles()
+            warpOrigin = ship.GetAttachmentOrigin( warpAttachment )
+            flyOut = FireteamGoblin_FlightClear( ship, departAnim, hover, angles )
+        }
+        // Stop reference-driven motion before moving the NPC itself.
+        ship.Anim_Stop()
+        ship.SetOrigin( hoverPose )
+        ship.SetAngles( shipAngles )
+        ship.Anim_PlayOnly( hoverAnim )
+        ship.SetCycle( 0.0 )
+        ship.Anim_SetPlaybackRate( 0.0 )
+        WaitFrame()
+        if ( !IsAlive( ship ) )
+            return
+
+        hoverPose = ship.GetOrigin()
+        shipAngles = ship.GetAngles()
+        vector plannedHeading = VectorToAngles( FireteamGoblin_HullForward( ship ) )
+        run.arrivalMover = CreateScriptMover( hoverPose, <0, 0, 0> )
+        ship.SetParent( run.arrivalMover )
+        ship.SetAngles( shipAngles )
+        ship.EnableRenderAlways()
+        WaitFrame()
+        if ( !IsAlive( ship ) )
+            return
+
+        // Calibrate the parent frame against the actual rendered hull before choosing travel.
+        vector attachedHeading = VectorToAngles( FireteamGoblin_HullForward( ship ) )
+        run.arrivalMover.SetAngles( <0, plannedHeading.y - attachedHeading.y, 0> )
+        WaitFrame()
+        if ( !IsAlive( ship ) )
+            return
+
+        vector attachedForward = FireteamGoblin_HullForward( ship )
+        vector attachedHover = ship.GetOrigin()
+        bool hasGlide = false
+        foreach ( float distance in file.approachRadii )
+        {
+            if ( distance > approachDistance )
+                continue
+            vector launchOffset = rise - attachedForward * distance
+            if ( !FireteamGoblin_GlideClear( ship, attachedHover + launchOffset, attachedHover ) )
+                continue
+            run.arrivalMover.SetOrigin( hoverPose + launchOffset )
+            WaitFrame()
+            if ( !IsAlive( ship ) )
+                return
+            vector launchForward = FireteamGoblin_HullForward( ship )
+            if ( DotProduct( launchForward, attachedForward ) < FIRETEAM_GOBLIN_MIN_HEADING_DOT )
+                break
+            vector launchHeading = VectorToAngles( launchForward )
+            warpAngles = <0, launchHeading.y, 0>
+            warpOrigin = ship.GetAttachmentOrigin( warpAttachment )
+            hasGlide = true
+            break
+        }
+
+        if ( !hasGlide )
+            throw "No clear high Goblin corridor along the attached hull heading"
+        FireteamGoblin_PlayWarpFX( run, FIRETEAM_GOBLIN_WARP_FLASH, warpOrigin, warpAngles )
+        FireteamGoblin_PlayWarpFX( run, FIRETEAM_GOBLIN_WARP_TRAILS, warpOrigin, warpAngles )
+        wait FIRETEAM_GOBLIN_WARP_REVEAL_DELAY
+        if ( !IsAlive( ship ) || !IsValid( run.arrivalMover ) )
+            return
+        EmitSoundAtPosition( TEAM_UNASSIGNED, warpOrigin, FIRETEAM_GOBLIN_WARP_SOUND )
+        ship.MakeVisible()
+        revealed = true
+        EmitSoundOnEntity( ship, FIRETEAM_GOBLIN_FLY_IN_SOUND )
+        run.arrivalMover.NonPhysicsMoveTo( hoverPose, FIRETEAM_GOBLIN_DESCENT_TIME, 0.0, FIRETEAM_GOBLIN_DESCENT_EASE_OUT )
+        wait FIRETEAM_GOBLIN_DESCENT_TIME
+        WaitFrame()
+        if ( !IsAlive( ship ) )
+            return
+        vector settledPosition = ship.GetOrigin()
+        StopSoundOnEntity( ship, FIRETEAM_GOBLIN_FLY_IN_SOUND )
+        EmitSoundOnEntity( ship, FIRETEAM_GOBLIN_HOVER_SOUND )
+        vector bobOffset = <0, 0, FIRETEAM_GOBLIN_HOVER_BOB>
+        // Include room for drift and the small yaw correction at the hull extremities.
+        TraceResults hoverClearance = TraceHull( settledPosition, settledPosition + bobOffset, FIRETEAM_GOBLIN_HOVER_HULL_MINS, FIRETEAM_GOBLIN_HOVER_HULL_MAXS, [ ship ], TRACE_MASK_NPCWORLDSTATIC, TRACE_COLLISION_GROUP_NONE )
+        bool canBob = !hoverClearance.startSolid && hoverClearance.fraction >= 1.0
+
+        vector forward = FireteamGoblin_HullForward( ship )
+        vector right = AnglesToRight( VectorToAngles( forward ) )
+        int ropes = 0
+        for ( ; ropes < count; ropes++ )
+        {
+            FireteamGoblinRider member
+            if ( !FireteamGoblin_TakeSeat( run, member, ropes, forward ) )
+                break
+            run.riders.append( member )
+        }
+        if ( ropes == 0 )
+            throw "Goblin has no rope sockets"
+        if ( ropes < count )
+        {
+            printt( "Goblin has ropes for", ropes, "of", count )
+            count = ropes
+        }
+
+        string squadName = MakeSquadName( team, UniqueString( "goblin_fireteam" ) )
+        table<string, NodeFP> leftNodes
+        table<string, NodeFP> rightNodes
+        float releaseDelay = FIRETEAM_GOBLIN_FIRST_RIDER_DELAY
+        for ( int index = 0; index < count; index++ )
+        {
+            FireteamGoblinRider member = run.riders[index]
+            int seat = member.seat
+            table rider = member.setup
+            TraceResults seatFloor = FireteamGoblin_Floor( landing + FireteamGoblin_LandingOffset( index, count, forward, right ), ship )
+            if ( !FireteamGoblin_FloorIsGood( seatFloor ) )
+                throw "Goblin squad landing footprint is blocked"
+            member.landing = seatFloor.endPos
+            vector attach = ship.GetAttachmentOrigin( seat )
+            vector attachAngles = ship.GetAttachmentAngles( seat )
+            entity grunt = CreateNPCFromAISettings( aiSettings, team, attach, attachAngles )
+            member.grunt = grunt
+            SetSpawnOption_SquadName( grunt, squadName )
+            grunt.SetValueForKey( "start_alert", "0" )
+            grunt.SetValueForKey( "alwaysalert", "0" )
+            DispatchSpawn( grunt )
+            if ( !IsAlive( grunt ) )
+                throw "Soldier did not spawn"
+            grunt.SetValueForKey( "alwaysalert", "0" )
+            FireteamGoblin_CopyRealms( grunt, realmSource )
+
+            foreach ( string clip in [ expect string( rider.idleAnim ), "pt_zipline_ready2slide", ZIPLINE_IDLE_ANIM, FIRETEAM_GOBLIN_LANDING_ANIM ] )
+                if ( grunt.LookupSequence( clip ) < 0 )
+                    throw "Soldier sequence unavailable: " + clip
+            // Attachment sampling requires an unparented entity. Seating starts after preflight.
+            vector localGrip = <0, 0, 0>
+            if ( grunt.LookupAttachment( "L_HAND" ) > 0 )
+            {
+                if ( IsValid( grunt.GetParent() ) )
+                    throw "Goblin grip preflight needs an unparented Soldier."
+                float sampleTime = grunt.GetSequenceDuration( ZIPLINE_IDLE_ANIM ) * FIRETEAM_GOBLIN_GRIP_SAMPLE_FRACTION
+                Attachment grip = grunt.Anim_GetAttachmentAtTime( ZIPLINE_IDLE_ANIM, "L_HAND", sampleTime )
+                if ( Length( grip.position ) < FIRETEAM_GOBLIN_MAX_GRIP_OFFSET )
+                    localGrip = grip.position
+            }
+            rider.fireteamLocalGrip <- localGrip
+            if ( index > 0 )
+                releaseDelay += RandomFloatRange( FIRETEAM_GOBLIN_MIN_RIDER_GAP, FIRETEAM_GOBLIN_MAX_RIDER_GAP )
+            rider.fireteamReleaseDelay <- releaseDelay
+            rider.fireteamPinTime <- FIRETEAM_GOBLIN_ROPE_PIN_TIME
+            // Read by a pilot/_zipline.gnut that has the first version of this ride written into it.
+            rider.fireteamLandingAnim <- FIRETEAM_GOBLIN_LANDING_ANIM
+            rider.fireteamRollMaxBelowFloor <- FIRETEAM_GOBLIN_ROLL_MAX_BELOW_FLOOR
+            rider.fireteamRopeVisual <- true
+
+            vector ornull walkable = NavMesh_ClampPointForAIWithExtents( member.landing, grunt, FIRETEAM_GOBLIN_NAV_SEARCH_EXTENTS )
+            if ( walkable == null || Distance( expect vector( walkable ), member.landing ) > FIRETEAM_GOBLIN_MAX_NAV_GAP )
+                throw "Goblin squad landing lacks nearby human navmesh"
+
+            NodeFP node
+            node.origin = member.landing
+            node.attachName = expect string( rider.shipAttach )
+            if ( index % 2 == 1 )
+                rightNodes[ node.attachName ] <- node
+            else
+                leftNodes[ node.attachName ] <- node
+        }
+        DropTable drop
+        drop.nodes[ "left" ] <- leftNodes
+        if ( rightNodes.len() > 0 )
+            drop.nodes[ "right" ] <- rightNodes
+        drop.valid = true
+        AddDropshipDropTable( ship, drop )
+        foreach ( FireteamGoblinRider member in run.riders )
+        {
+            thread FireteamGoblin_ObserveDeploy( member )
+            thread GuyDeploysOffShip( member.grunt, member.setup )
+        }
+        wait FIRETEAM_GOBLIN_SEAT_SETTLE_TIME
+        if ( !IsAlive( ship ) )
+            return
+        array<vector> hooks
+        foreach ( FireteamGoblinRider member in run.riders )
+        {
+            entity grunt = member.grunt
+            if ( !IsAlive( grunt ) )
+                continue // shot on board
+            if ( grunt.GetParent() != ship )
+                throw "Soldier did not seat on the Goblin"
+            vector attach = ship.GetAttachmentOrigin( member.seat )
+            TraceResults line = TraceHull( grunt.GetOrigin(), member.landing + FIRETEAM_GOBLIN_ROPE_TRACE_END_UP, FIRETEAM_GOBLIN_ROPE_HULL_MINS, FIRETEAM_GOBLIN_ROPE_HULL_MAXS, null, TRACE_MASK_NPCWORLDSTATIC, TRACE_COLLISION_GROUP_NONE )
+            if ( canBob )
+            {
+                // Cover the full range of rope launch heights during the hover cycle.
+                vector raisedHull = FIRETEAM_GOBLIN_MOVING_ROPE_HULL_MAXS + bobOffset
+                TraceResults bobClearance = TraceHull( grunt.GetOrigin(), member.landing + FIRETEAM_GOBLIN_ROPE_TRACE_END_UP, FIRETEAM_GOBLIN_MOVING_ROPE_HULL_MINS, raisedHull, null, TRACE_MASK_NPCWORLDSTATIC, TRACE_COLLISION_GROUP_NONE )
+                canBob = !bobClearance.startSolid && bobClearance.fraction >= 1.0
+            }
+            var hook = GetHookOriginFromNode( grunt.GetOrigin(), member.landing, attach )
+            if ( line.startSolid || line.fraction < 1.0 || hook == null || Distance( expect vector( hook ), member.landing ) > FIRETEAM_GOBLIN_MAX_HOOK_GAP )
+                throw "Squad rope path is blocked or its hook missed the landing area"
+            member.hook = expect vector( hook )
+            foreach ( vector other in hooks )
+                if ( Distance2D( other, member.hook ) < FIRETEAM_GOBLIN_MIN_HOOK_SPACING )
+                    throw "Squad rope hooks are too close together"
+            hooks.append( member.hook )
+        }
+        wait FIRETEAM_GOBLIN_PRE_DEPLOY_HOLD
+        if ( !IsAlive( ship ) )
+            return
+        if ( canBob )
+            thread FireteamGoblin_BobDuringDrop( run, forward, bobOffset )
+        ship.Signal( "deploy" )
+        float deadline = Time() + FIRETEAM_GOBLIN_RIDE_TIMEOUT
+        while ( Time() < deadline && IsAlive( ship ) && FireteamGoblin_RidersOnRopes( run ) > 0 )
+            WaitFrame()
+        if ( FireteamGoblin_RidersOnRopes( run ) > 0 )
+            throw "Goblin squad did not finish the native rope dismount"
+        wait FIRETEAM_GOBLIN_POST_DROP_HOLD // Let the rope retract before departure.
+        run.unloaded = true
+        while ( run.hoverBobbing && IsAlive( ship ) )
+            WaitFrame()
+        if ( !IsAlive( ship ) )
+            return
+
+        vector departureOrigin = ship.GetOrigin()
+        vector departureAngles = ship.GetAngles()
+        ship.ClearParent()
+        ship.SetOrigin( departureOrigin )
+        ship.SetAngles( departureAngles )
+        run.arrivalMover.Destroy()
+        ship.DisableRenderAlways()
+        StopSoundOnEntity( ship, FIRETEAM_GOBLIN_HOVER_SOUND )
+        if ( flyOut )
+        {
+            ship.Anim_SetPlaybackRate( 1.0 )
+            EmitSoundOnEntity( ship, FIRETEAM_GOBLIN_FLY_OUT_SOUND )
+            waitthread PlayAnim( ship, departAnim, hover, angles, FIRETEAM_GOBLIN_DEPART_BLEND )
+            if ( IsAlive( ship ) )
+                StopSoundOnEntity( ship, FIRETEAM_GOBLIN_FLY_OUT_SOUND )
+        }
+        if ( IsAlive( ship ) )
+        {
+            __WarpOutEffectShared( ship )
+            ship.Hide()
+        }
+    }
+    catch ( error )
+    {
+        printt( "Goblin deployment stopped", error )
+        if ( revealed && IsAlive( run.ship ) )
+        {
+            StopSoundOnEntity( run.ship, FIRETEAM_GOBLIN_FLY_IN_SOUND )
+            StopSoundOnEntity( run.ship, FIRETEAM_GOBLIN_HOVER_SOUND )
+            StopSoundOnEntity( run.ship, FIRETEAM_GOBLIN_FLY_OUT_SOUND )
+            __WarpOutEffectShared( run.ship )
+            run.ship.Hide()
+            printt( "Goblin warp out after failed deployment", run.ship.GetOrigin() )
+        }
+    }
+}
+
+int function FireteamGoblin_RidersOnRopes( FireteamGoblinRun run )
+{
+    int riders = 0
+    foreach ( FireteamGoblinRider member in run.riders )
+        if ( !member.deployed && IsAlive( member.grunt ) )
+            riders++
+    return riders
+}
+
+// Aft sockets for the first 2 riders, then the front ones. No 2 riders share a place.
+bool function FireteamGoblin_TakeSeat( FireteamGoblinRun run, FireteamGoblinRider member, int index, vector forward )
+{
+    entity ship = run.ship
+    string side = index % 2 == 0 ? "left" : "right"
+    bool front = index > 1
+    float selectedOffset = 0.0
+    for ( int i = 0; i < level.DSAIziplineAnims[ side ].len(); i++ )
+    {
+        table setup = CreateDropshipAnimTable( ship, side, i )
+        int seat = ship.LookupAttachment( expect string( setup.shipAttach ) )
+        if ( seat <= 0 )
+            continue
+        vector socket = ship.GetAttachmentOrigin( seat )
+        bool separate = true
+        foreach ( FireteamGoblinRider other in run.riders )
+            if ( Distance( socket, ship.GetAttachmentOrigin( other.seat ) ) < FIRETEAM_GOBLIN_MIN_SEAT_GAP )
+                separate = false
+        if ( !separate )
+            continue
+        float offset = DotProduct( socket - ship.GetOrigin(), forward )
+        if ( member.seat > 0 && ( front ? offset <= selectedOffset : offset >= selectedOffset ) )
+            continue
+        member.seat = seat
+        member.setup = setup
+        selectedOffset = offset
+    }
+    return member.seat > 0
+}
+
+void function FireteamGoblin_BobDuringDrop( FireteamGoblinRun run, vector forward, vector offset )
+{
+    entity mover = run.arrivalMover
+    mover.EndSignal( "OnDestroy" )
+    vector center = mover.GetOrigin()
+    vector heading = mover.GetAngles()
+    vector drift = forward * FIRETEAM_GOBLIN_HOVER_DRIFT
+    vector yaw = <0, FIRETEAM_GOBLIN_HOVER_YAW, 0>
+    run.hoverBobbing = true
+    OnThreadEnd(
+        function() : ( run )
+        {
+            run.hoverBobbing = false
+        }
+    )
+
+    float startTime = Time()
+    float settleTime = -1.0
+    float period = max( FIRETEAM_GOBLIN_MIN_MOVE_DURATION, FIRETEAM_GOBLIN_HOVER_PERIOD )
+    float rampIn = max( FIRETEAM_GOBLIN_MIN_MOVE_DURATION, FIRETEAM_GOBLIN_HOVER_RAMP_IN )
+    float rampOut = max( FIRETEAM_GOBLIN_MIN_MOVE_DURATION, FIRETEAM_GOBLIN_HOVER_RAMP_OUT )
+    float interval = max( FIRETEAM_GOBLIN_MIN_MOVE_DURATION, FIRETEAM_GOBLIN_HOVER_UPDATE_INTERVAL )
+    float lookahead = max( interval * 2.0, FIRETEAM_GOBLIN_HOVER_LOOKAHEAD )
+
+    // Refresh the native mover before its current move can finish. Absolute time
+    // keeps the wave continuous across periods, with no pause at a loop boundary.
+    while ( true )
+    {
+        float now = Time()
+        if ( run.unloaded && settleTime < 0.0 )
+            settleTime = now + rampOut
+
+        float targetTime = now + lookahead
+        float elapsed = targetTime - startTime
+        float angle = 2.0 * PI * elapsed / period
+        float strength = clamp( elapsed / rampIn, 0.0, 1.0 )
+        if ( settleTime >= 0.0 )
+            strength = min( strength, clamp( ( settleTime - targetTime ) / rampOut, 0.0, 1.0 ) )
+        strength = strength * strength * ( 3.0 - 2.0 * strength )
+
+        float rise = ( 1.0 - cos( angle ) ) * 0.5
+        mover.NonPhysicsMoveTo( center + ( offset * rise + drift * sin( angle ) ) * strength, lookahead, 0.0, 0.0 )
+        mover.NonPhysicsRotateTo( heading + yaw * ( sin( angle + PI / 3.0 ) * strength ), lookahead, 0.0, 0.0 )
+        if ( settleTime >= 0.0 && targetTime >= settleTime )
+        {
+            wait lookahead
+            WaitFrame()
+            return
+        }
+        wait interval
+    }
+}
+
+void function FireteamGoblin_PlayWarpFX( FireteamGoblinRun run, asset effect, vector origin, vector angles )
+{
+    entity fx = PlayFX( effect, origin, angles )
+    if ( !IsValid( fx ) )
+        return
+    fx.FXEnableRenderAlways()
+    fx.DisableHibernation()
+    FireteamGoblin_CopyRealms( fx, run.ship )
+}
+
+bool function FireteamGoblin_GlideClear( entity ship, vector start, vector finish )
+{
+    array<entity> ignore
+    if ( IsValid( ship ) )
+        ignore.append( ship )
+    TraceResults sweep = TraceHull( start, finish, FIRETEAM_GOBLIN_HULL_MINS, FIRETEAM_GOBLIN_HULL_MAXS, ignore, TRACE_MASK_NPCWORLDSTATIC, TRACE_COLLISION_GROUP_NONE )
+    return !sweep.startSolid && sweep.fraction >= 1.0
+}
+
+vector function FireteamGoblin_HullForward( entity ship )
+{
+    int aftLeft = ship.LookupAttachment( "RopeAttachLeftC" )
+    int aftRight = ship.LookupAttachment( "RopeAttachRightC" )
+    int frontLeft = ship.LookupAttachment( "RopeAttachLeftA" )
+    int frontRight = ship.LookupAttachment( "RopeAttachRightA" )
+    if ( aftLeft > 0 && aftRight > 0 && frontLeft > 0 && frontRight > 0 )
+    {
+        vector left = ship.GetAttachmentOrigin( aftLeft )
+        vector right = ship.GetAttachmentOrigin( aftRight )
+        vector lateral = right - left
+        vector fore = ( ship.GetAttachmentOrigin( frontLeft ) + ship.GetAttachmentOrigin( frontRight ) - left - right ) * 0.5
+        vector axis = <-lateral.y, lateral.x, 0>
+        if ( Length( axis ) > 1.0 )
+        {
+            if ( DotProduct( axis, fore ) < 0.0 )
+                axis = -axis
+            return Normalize( axis )
+        }
+    }
+    vector angles = ship.GetAngles()
+    return AnglesToForward( <0, angles.y, 0> )
+}
+
+string function FireteamGoblin_ResolveShipAnim( entity ship, string key )
+{
+    if ( ship.LookupSequence( key ) >= 0 )
+        return key
+    string path = "animseq\\vehicle\\dropship\\dropship_common\\" + key + ".rseq"
+    if ( ship.LookupSequence( path ) >= 0 )
+        return path
+    throw "Goblin sequence unavailable: " + key
+    unreachable
+}
+
+bool function FireteamGoblin_FlightClear( entity ship, string animation, vector origin, vector angles )
+{
+    float duration = ship.GetSequenceDuration( animation )
+    if ( duration <= 0.0 )
+        return false
+    Attachment initial = ship.Anim_GetAttachmentAtTime( animation, "ORIGIN", 0.0 )
+    AnimRefPoint start = ship.Anim_GetStartForRefPoint( animation, origin, angles )
+    vector forward = AnglesToForward( angles )
+    vector right = AnglesToRight( angles )
+    vector previous = start.origin
+    for ( int i = 1; i <= FIRETEAM_GOBLIN_DEPARTURE_TRACE_SAMPLES; i++ )
+    {
+        Attachment sample = ship.Anim_GetAttachmentAtTime( animation, "ORIGIN", duration * i / FIRETEAM_GOBLIN_DEPARTURE_TRACE_SAMPLES )
+        vector delta = sample.position - initial.position
+        vector point = start.origin + forward * delta.x - right * delta.y + <0, 0, delta.z>
+        TraceResults sweep = TraceHull( previous, point, FIRETEAM_GOBLIN_HULL_MINS, FIRETEAM_GOBLIN_HULL_MAXS, [ ship ], TRACE_MASK_NPCWORLDSTATIC, TRACE_COLLISION_GROUP_NONE )
+        if ( sweep.startSolid || sweep.fraction < 1.0 )
+            return false
+        previous = point
+    }
+    return true
+}
+
+void function FireteamGoblin_ObserveDeploy( FireteamGoblinRider member )
+{
+    entity grunt = member.grunt
+    grunt.EndSignal( "OnDeath" )
+    grunt.EndSignal( "OnDestroy" )
+    grunt.WaitSignal( "npc_deployed" )
+    member.deployed = true
+}
+
+void function FireteamGoblin_CopyRealms( entity ent, entity source )
+{
+    if ( !IsValid( source ) )
+        return
+    ent.RemoveFromAllRealms()
+    ent.AddToOtherEntitysRealms( source )
+}
+
+// ---------------------------------------------------------------- the ride, called by pilot/_zipline.gnut
+
+// He leaves the rope with a roll on the ground under him. False when there is no ground for it.
+bool function FireteamGoblin_RollOff( entity guy )
+{
+    vector feet = guy.GetOrigin()
+    TraceResults ground = TraceLine( feet + <0, 0, FIRETEAM_GOBLIN_ROLL_TRACE_UP>, feet - <0, 0, FIRETEAM_GOBLIN_ROLL_TRACE_DOWN>, [ guy ], TRACE_MASK_NPCWORLDSTATIC, TRACE_COLLISION_GROUP_NONE )
+    float gap = feet.z - ground.endPos.z
+    ShowName( guy )
+    if ( !FireteamGoblin_FloorIsGood( ground ) || gap < -FIRETEAM_GOBLIN_ROLL_MAX_BELOW_FLOOR || gap > FIRETEAM_GOBLIN_ROLL_MAX_ABOVE_FLOOR )
+    {
+        guy.Anim_Stop()
+        return false
+    }
+
+    vector angles = <0, guy.GetAngles().y, 0>
+    vector reference = HackGetDeltaToRef( ground.endPos, angles, guy, FIRETEAM_GOBLIN_LANDING_ANIM )
+    guy.SetVelocity( <0, 0, 0> )
+    guy.Anim_ScriptedPlayWithRefPoint( FIRETEAM_GOBLIN_LANDING_ANIM, reference, angles, FIRETEAM_GOBLIN_ROLL_BLEND )
+    guy.Anim_EnablePlanting()
+    return true
+}
+
+void function FireteamGoblin_RideToHook( entity guy, entity mover, vector hook, float endTime )
+{
+    while ( Time() < endTime && IsAlive( guy ) && guy.GetParent() == mover && guy.GetOrigin().z > hook.z + FIRETEAM_GOBLIN_RELEASE_HEIGHT )
+        WaitFrame()
+}
+
+// His hand, not his feet, follows the cable.
+void function FireteamGoblin_SlideOnCable( table rider, entity mover, float seconds )
+{
+    entity ropeStart = expect entity( rider.start )
+    vector start = ropeStart.GetOrigin()
+    vector hook = expect vector( rider.hookOrigin )
+    vector angles = <0, VectorToAngles( hook - start ).y, 0>
+    vector grip = expect vector( rider.fireteamLocalGrip )
+    vector hand = AnglesToForward( angles ) * grip.x - AnglesToRight( angles ) * grip.y + <0, 0, grip.z>
+    mover.SetOrigin( start - hand )
+    mover.SetAngles( angles )
+    mover.MoveTo( hook - hand, seconds, seconds > FIRETEAM_GOBLIN_CABLE_EASE_IN ? FIRETEAM_GOBLIN_CABLE_EASE_IN : 0.0, 0 )
+}
+
+// The rider's midpoint stays for movement and cleanup, outside the rendered cable.
+void function FireteamGoblin_StyleRope( entity start, entity mid, entity finish, string finishName )
+{
+    start.kv.NextKey = finishName
+    foreach ( entity point in [ start, mid, finish ] )
+    {
+        point.kv.Slack = 0
+        point.kv.Subdiv = 0
+        point.kv.Width = "3"
+        point.kv.RopeMaterial = "cable/zipline.vmt"
+    }
+}
+
+void function FireteamGoblin_ShareRealms( table rider )
+{
+    entity ship = expect entity( rider.ship )
+    foreach ( entity point in [ expect entity( rider.start ), expect entity( rider.mid ), expect entity( rider.end ) ] )
+        FireteamGoblin_CopyRealms( point, ship )
+}
+
+// The cable shoots and retracts on the stock endpoints. During the ride it runs through the actual grip.
+void function FireteamGoblin_ShowCable( entity ship, entity start, entity finish, entity guy, entity mover )
+{
+    ship.EndSignal( "OnDestroy" )
+    start.EndSignal( "OnDestroy" )
+    finish.EndSignal( "OnDestroy" )
+    WaitFrame()
+    while ( Distance( start.GetOrigin(), finish.GetOrigin() ) < 1.0 )
+        WaitFrame()
+
+    array<entity> sections = []
+    OnThreadEnd(
+        function() : ( sections )
+        {
+            foreach ( entity section in sections )
+                if ( IsValid( section ) )
+                    section.Destroy()
+        }
+    )
+    int hand = guy.LookupAttachment( "L_HAND" )
+    bool attached = false
+    while ( true )
+    {
+        bool gripping = hand > 0 && IsAlive( guy ) && IsValid( mover ) && guy.GetParent() == mover
+        bool refresh = sections.len() == 0 || gripping != attached
+        if ( refresh )
+        {
+            foreach ( entity section in sections )
+                if ( IsValid( section ) )
+                    section.Destroy()
+            sections.clear()
+            attached = gripping
+            if ( gripping )
+            {
+                sections.append( FireteamGoblin_CableSpan( ship, start, 0, guy, hand ) )
+                sections.append( FireteamGoblin_CableSpan( ship, guy, hand, finish, 0 ) )
+            }
+            else
+                sections.append( FireteamGoblin_CableSpan( ship, start, 0, finish, 0 ) )
+        }
+        if ( gripping )
+        {
+            vector grip = guy.GetAttachmentOrigin( hand )
+            if ( IsValid( sections[0] ) )
+                sections[0].Rope_SetLength( max( 1.0, Distance( start.GetOrigin(), grip ) ) )
+            if ( IsValid( sections[1] ) )
+                sections[1].Rope_SetLength( max( 1.0, Distance( grip, finish.GetOrigin() ) ) )
+        }
+        else if ( IsValid( sections[0] ) )
+            sections[0].Rope_SetLength( max( 1.0, Distance( start.GetOrigin(), finish.GetOrigin() ) ) )
+        WaitFrame()
+    }
+}
+
+entity function FireteamGoblin_CableSpan( entity ship, entity start, int startTag, entity finish, int finishTag )
+{
+    vector a = startTag > 0 ? start.GetAttachmentOrigin( startTag ) : start.GetOrigin()
+    vector b = finishTag > 0 ? finish.GetAttachmentOrigin( finishTag ) : finish.GetOrigin()
+    entity span = CreateRope( <0, 0, 0>, <0, 0, 0>, max( 1.0, Distance( a, b ) ), start, finish, startTag, finishTag, 2, "cable/zipline", 5 )
+    if ( !IsValid( span ) )
+        return null
+    span.Rope_SetSlack( 2 )
+    span.Rope_SetGravityEnabled( false )
+    span.Rope_SetCollisionEnabled( false )
+    span.Rope_SetTension( 1 )
+    span.Rope_SetCanEnterRestingState( false )
+    span.SetFadeDistance( FIRETEAM_GOBLIN_CABLE_FADE_DISTANCE )
+    span.SetOwner( ship )
+    FireteamGoblin_CopyRealms( span, ship )
+    span.kv.VisibilityFlags = ENTITY_VISIBLE_TO_EVERYONE
+    return span
+}

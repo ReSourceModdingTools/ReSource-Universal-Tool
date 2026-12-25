@@ -1,0 +1,13 @@
+{
+  "format": "resource-bundled-mod-v1",
+  "label": "RSCPUD CPU Debugger",
+  "about": "Records where the game spends its processor time.",
+  "category": "general",
+  "order": 50,
+  "needs": [
+    "gpu-debugger"
+  ],
+  "plugins": [
+    "rscpud"
+  ]
+}

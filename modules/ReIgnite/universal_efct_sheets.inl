@@ -231,12 +231,14 @@ Cell field_cell(const ee::FieldSchema &f, std::function<ee::Value()> read, std::
                 fill({at.x - 4 * u, at.y}, {at.x + w, at.y + 25 * u}, rgb(0x1d1e20, 26), 3 * u);
             cell_text(at, w, shown, Face::Saira, ink);
             break;
-        case ee::FieldKind::Vec3: {
-            const float part = (w - 16 * u) / 3;
-            for (int i = 0; i < 3; ++i)
+        case ee::FieldKind::Vec3:
+        case ee::FieldKind::Vec4: {
+            const int count = f.kind == ee::FieldKind::Vec4 ? 4 : 3;
+            const float part = (w - 8 * u * float(count - 1)) / float(count);
+            for (int i = 0; i < count; ++i)
             {
                 float x = float(v.f[i]);
-                const char *ids[] = {"##x", "##y", "##z"};
+                const char *ids[] = {"##x", "##y", "##z", "##w"};
                 if (drag(ids[i], format("%.4g", x), {at.x + float(i) * (part + 8 * u), at.y}, part, [&](const char *id) {
                         return ImGui::DragFloat(id, &x, std::max(.01f, std::fabs(x) * .01f), 0, 0, "%.4g");
                     }))

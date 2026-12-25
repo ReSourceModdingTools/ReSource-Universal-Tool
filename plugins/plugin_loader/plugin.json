@@ -1,0 +1,9 @@
+{
+  "format": "resource-plugin-info-v1",
+  "label": "Plugin Loader",
+  "about": "Lets the game use any number of plugins. The SDK loads only 1 plugin by itself; with the loader installed, every plugin in its list starts in order. Plugins that are already installed are added to the list.",
+  "files": [
+    "PluginLoader.dll"
+  ],
+  "binaries": "plugins/plugin_loader"
+}

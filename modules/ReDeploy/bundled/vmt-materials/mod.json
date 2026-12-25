@@ -1,0 +1,10 @@
+{
+  "format": "resource-bundled-mod-v1",
+  "label": "VMT Material and Material Proxy Expansion",
+  "about": "Adds VMT materials and material proxies, so materials can animate and react to the game.",
+  "category": "general",
+  "order": 60,
+  "plugins": [
+    "material_runtime_plugin"
+  ]
+}

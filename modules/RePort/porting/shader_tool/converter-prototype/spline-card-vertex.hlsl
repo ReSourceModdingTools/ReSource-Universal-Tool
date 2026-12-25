@@ -25,6 +25,10 @@ cbuffer Camera : register(b2) {
     float4 fogDirection : packoffset(c14);
     float4 fogHeight : packoffset(c15);
 #endif
+#ifdef RESOURCE_SPLINE_SCREEN
+    float2 viewportBias : packoffset(c42.z);
+    float2 viewportScale : packoffset(c43);
+#endif
 }
 cbuffer Model : register(b3) {
     row_major float3x4 objectToCamera : packoffset(c0);
@@ -156,6 +160,12 @@ Outputs main(float3 curve : POSITION, uint2 fade : TEXCOORD0) {
     result.fade = float4(0.0, f16tof32(fade.x), 0.0, f16tof32(fade.y));
 #ifdef RESOURCE_SPLINE_DEPTH
     result.fade.z = result.position.w;
+#endif
+#ifdef RESOURCE_SPLINE_SCREEN
+    // Refraction reads the picture behind the ribbon: screen position instead of the size fade.
+    float screenW = 2.0 * result.position.w;
+    float2 adjusted = result.position.xy * float2(1.0, -1.0) + result.position.w;
+    result.fade = float4(adjusted * viewportScale + viewportBias * screenW, screenW, 0.0);
 #endif
 #ifdef RESOURCE_SPLINE_FOG
     result.fog = vertexFog(relative);

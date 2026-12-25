@@ -1,183 +1,207 @@
-// ABI adapter for retail v30 callback modules running against S3 v39 services.
-// Substitutions are generated from conversion metadata, never widget names.
-// @NAME@ placeholders are substituted by rui_retail_bridge.py and must stay intact.
-// clang-format off
+// Runs the callback program of a converted widget on the services of Season 3.
+// 1 prebuilt DLL for any set of widgets: rui_adapter.py copies it and appends the exports with 1 Record each.
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>
+#include <cmath>
 #include <cstdint>
 #include <cstring>
-#include <cmath>
+#include <cwchar>
 #include <immintrin.h>
 
-using Callback = void (*)(void *, void *, void *, unsigned char *);
-using MeasureText = __m128 (*)(void *, unsigned);
-using LookupImage = std::uint32_t (*)(void *, const char *);
-static HMODULE ownModule = nullptr;
-static INIT_ONCE moduleOnce = INIT_ONCE_STATIC_INIT;
-static HMODULE retailModule = nullptr;
-struct JobOffset
+namespace
 {
-    unsigned source, target;
-};
-static constexpr JobOffset jobOffsets[] = {@JOB_OFFSETS@};
+using Callback = void (*)(void *, void *, void *, unsigned char *);
+constexpr std::uint32_t none = UINT32_MAX;
+constexpr unsigned maxSlots = 24; // the service count of the classic v39 table, the larger one
 
-// Roles 0..6 retain their slots. S3 inserts localization/formatting, color and
-// trigonometric services. Its final curve entries retain scalar/vector roles.
-static constexpr unsigned utilitySlots[21] = {0, 1, 1, 3, 4, 5, 6, 8, 9, 10, 12, 0, 14, 15, 16, 18, 19, 20, 21, 22, 23};
+// Written by rui_adapter.py (_record). Offsets are signed and count from the start of the Record.
+struct Record
+{
+    std::uint32_t cache, module, name;
+    std::uint32_t slotCount, slots;
+    std::uint32_t text, bounds, sine, image; // source slots served here, or none
+    std::uint32_t jobCount, jobs;
+    std::uint32_t aliasCount, aliases;
+    std::uint32_t scalarCount, scalars;
+
+    template <class T> const T *at(std::uint32_t offset) const
+    {
+        return reinterpret_cast<const T *>(reinterpret_cast<const unsigned char *>(this) + static_cast<std::int32_t>(offset));
+    }
+};
+struct Job
+{
+    std::uint32_t source, target;
+};
+struct Alias
+{
+    std::uint64_t source;
+    std::uint32_t target, reserved; // target counts from the start of the table, which several Records share
+};
+struct Scalar
+{
+    std::uint32_t offset;
+    float value;
+};
 struct Invocation
 {
-    void **targetApi;
+    const Record *record;
+    void **api;
     Invocation *previous;
+
+    template <class T> T target(std::uint32_t slot) const
+    {
+        return reinterpret_cast<T>(api[record->at<std::uint32_t>(record->slots)[slot]]);
+    }
 };
-static thread_local Invocation *invocation = nullptr;
+thread_local Invocation *invocation = nullptr;
+HMODULE ownModule = nullptr;
 
-static BOOL CALLBACK loadRetail(PINIT_ONCE, PVOID, PVOID *)
-{
-    wchar_t file[32768];
-    const DWORD size = GetModuleFileNameW(ownModule, file, 32768);
-    if (!size || size >= 32768)
-        return FALSE;
-    wchar_t *last = file;
-    for (wchar_t *at = file; *at; ++at)
-        if (*at == L'\\' || *at == L'/')
-            last = at + 1;
-    constexpr wchar_t leaf[] = L"@RETAIL_MODULE@";
-    if ((last - file) + sizeof(leaf) / sizeof(wchar_t) >= 32768)
-        return FALSE;
-    std::memcpy(last, leaf, sizeof(leaf));
-    // Load only the packaged callback module beside this adapter. A same-named
-    // ui.dll from Apex must never satisfy the retail module dependency.
-    retailModule = LoadLibraryExW(file, nullptr, LOAD_LIBRARY_SEARCH_DLL_LOAD_DIR | LOAD_LIBRARY_SEARCH_SYSTEM32);
-    return retailModule != nullptr;
-}
-
-static __m128 measureText(void *instance, unsigned sourceByte)
+__m128 measureText(void *instance, unsigned sourceByte)
 {
     if (!invocation)
         return _mm_setzero_ps();
-    for (const auto &pair : jobOffsets)
-        if (pair.source == sourceByte)
-        {
-            return reinterpret_cast<MeasureText>(invocation->targetApi[4])(instance, pair.target);
-        }
-    // A non-boundary source job offset is invalid. Do not pass it to the target.
+    const Record &record = *invocation->record;
+    const Job *jobs = record.at<Job>(record.jobs);
+    for (std::uint32_t i = 0; i < record.jobCount; ++i)
+        if (jobs[i].source == sourceByte)
+            return invocation->target<__m128 (*)(void *, unsigned)>(record.text)(instance, jobs[i].target);
     OutputDebugStringA("ReSource retail RUI: invalid text job byte offset\n");
     return _mm_setzero_ps();
 }
 
 // Retail normalizes the measured range itself. S3 separates the range to
 // measure from the first point to translate; its fourth argument is required.
-static __m128 measureBounds(void *instance, int first, int end)
+__m128 measureBounds(void *instance, int first, int end)
 {
     if (!invocation)
         return _mm_setzero_ps();
-    using Bounds = __m128 (*)(void *, int, int, int);
-    return reinterpret_cast<Bounds>(invocation->targetApi[5])(instance, first, end, first);
+    return invocation->target<__m128 (*)(void *, int, int, int)>(invocation->record->bounds)(instance, first, end, first);
 }
 
-// The retail function is a sine whose phase is in turns, not a void stub
-//. Preserve its scalar ABI so
-// time inputs cannot leak into color/opacity output.
-static float retailSine(float phase)
+// The retail service takes its phase in turns.
+float retailSine(float phase)
 {
     return std::sin(phase * 6.28318530717958647692f);
 }
 
-// Atlas sprite hashes occupy one process-wide registry. Translate typed image
-// requests at the image lookup service, before it returns a native 32-bit image
-// ID. Callback output fields contain IDs, not string pointers.
-struct ImageAlias
+// FNV-1a 64 of the name in lower case with '/' (rui_adapter.image_key). False when the text cannot be read.
+bool imageKey(const char *name, std::uint64_t &key)
 {
-    const char *source;
-    const char *target;
-};
-static constexpr ImageAlias imageAliases[] = {@IMAGE_ALIASES@};
-static bool sameImage(const char *a, const char *b)
-{
-    if (!a || !b)
+    key = 14695981039346656037ull;
+    if (!name)
         return false;
-    // Compare through the terminator in chunks, so alias names of any length
-    // work and a mismatch stops reading early.
-    const std::size_t length = std::strlen(b) + 1;
     char text[256];
-    for (std::size_t done = 0; done < length;)
+    for (;;)
     {
-        const std::size_t count = length - done < sizeof(text) ? length - done : sizeof(text);
-        SIZE_T copied = 0;
+        // Never read past the page of the current character: the next page can be missing.
+        SIZE_T count = 4096 - (reinterpret_cast<std::uintptr_t>(name) & 4095), copied = 0;
+        if (count > sizeof(text))
+            count = sizeof(text);
         // An unreadable optional Image value must not raise a first-chance access
         // violation: the host's crash handler runs before a local SEH handler.
-        if (!ReadProcessMemory(GetCurrentProcess(), a + done, text, count, &copied) || copied != count)
+        if (!ReadProcessMemory(GetCurrentProcess(), name, text, count, &copied) || copied != count)
             return false;
-        for (std::size_t i = 0; i < count; ++i)
+        for (SIZE_T i = 0; i < count; ++i)
         {
-            char x = text[i], y = b[done + i];
+            unsigned char x = static_cast<unsigned char>(text[i]);
+            if (!x)
+                return true;
             if (x == '\\')
                 x = '/';
-            if (y == '\\')
-                y = '/';
             if (x >= 'A' && x <= 'Z')
                 x += 'a' - 'A';
-            if (y >= 'A' && y <= 'Z')
-                y += 'a' - 'A';
-            if (x != y)
-                return false;
+            key = (key ^ x) * 1099511628211ull;
         }
-        done += count;
+        name += count;
     }
-    return true;
 }
-static std::uint32_t lookupImage(void *instance, const char *name)
+
+// Atlas sprite hashes occupy one process-wide registry, so converted images have
+// names of their own. They are translated here, before the engine makes an image ID.
+std::uint32_t lookupImage(void *instance, const char *name)
 {
     if (!invocation)
-        return UINT32_MAX;
-    const char *resolved = name;
-    for (const auto &alias : imageAliases)
+        return none;
+    const Record &record = *invocation->record;
+    const Alias *aliases = record.at<Alias>(record.aliases);
+    std::uint64_t key;
+    if (record.aliasCount && imageKey(name, key))
     {
-        if (sameImage(name, alias.source))
+        std::uint32_t low = 0, high = record.aliasCount;
+        while (low < high)
         {
-            resolved = alias.target;
-            break;
+            const std::uint32_t middle = low + (high - low) / 2;
+            if (aliases[middle].source < key)
+                low = middle + 1;
+            else
+                high = middle;
         }
+        if (low < record.aliasCount && aliases[low].source == key)
+            name = reinterpret_cast<const char *>(aliases) + static_cast<std::int32_t>(aliases[low].target);
     }
-    return reinterpret_cast<LookupImage>(invocation->targetApi[utilitySlots[15]])(instance, resolved);
+    return invocation->target<std::uint32_t (*)(void *, const char *)>(record.image)(instance, name);
 }
 
-static void invoke(const char *exportName, void *api, void *context, void *instance, unsigned char *data)
+Callback load(const Record &record)
 {
-    if (!InitOnceExecuteOnce(&moduleOnce, loadRetail, nullptr, nullptr))
+    // Only the packaged program beside this adapter. A same-named ui.dll of the
+    // game must never satisfy the dependency.
+    static wchar_t file[32768];
+    static SRWLOCK lock = SRWLOCK_INIT;
+    AcquireSRWLockExclusive(&lock);
+    Callback callback = nullptr;
+    const DWORD size = GetModuleFileNameW(ownModule, file, 32768);
+    const wchar_t *leaf = record.at<wchar_t>(record.module);
+    DWORD folder = size;
+    while (folder && file[folder - 1] != L'\\' && file[folder - 1] != L'/')
+        --folder;
+    if (size && size < 32768 && folder + std::wcslen(leaf) < 32768)
+    {
+        std::memcpy(file + folder, leaf, (std::wcslen(leaf) + 1) * sizeof(wchar_t));
+        if (HMODULE program = LoadLibraryExW(file, nullptr, LOAD_LIBRARY_SEARCH_DLL_LOAD_DIR | LOAD_LIBRARY_SEARCH_SYSTEM32))
+            callback = reinterpret_cast<Callback>(GetProcAddress(program, record.at<char>(record.name)));
+    }
+    ReleaseSRWLockExclusive(&lock);
+    return callback;
+}
+} // namespace
+
+extern "C" void resourceRetailDispatch(void *api, void *context, void *instance, unsigned char *data, const Record *record)
+{
+    auto *cache = const_cast<void *volatile *>(record->at<void *volatile>(record->cache));
+    void *found = ReadPointerAcquire(cache);
+    if (!found)
+    {
+        found = reinterpret_cast<void *>(load(*record));
+        InterlockedExchangePointer(cache, found ? found : INVALID_HANDLE_VALUE);
+    }
+    if (!found || found == INVALID_HANDLE_VALUE)
         return;
-    const auto callback = reinterpret_cast<Callback>(GetProcAddress(retailModule, exportName));
-    if (!callback)
-        return;
-    auto **targetApi = static_cast<void **>(api);
-    void *retailApi[21];
-    for (unsigned slot = 0; slot < 21; ++slot)
-        retailApi[slot] = targetApi[utilitySlots[slot]];
-    retailApi[4] = reinterpret_cast<void *>(&measureText);
-    retailApi[5] = reinterpret_cast<void *>(&measureBounds);
-    retailApi[11] = reinterpret_cast<void *>(&retailSine);
-    retailApi[15] = reinterpret_cast<void *>(&lookupImage);
-    Invocation active{targetApi, invocation};
+    Invocation active{record, static_cast<void **>(api), invocation};
+    void *services[maxSlots] = {};
+    const std::uint32_t *slots = record->at<std::uint32_t>(record->slots);
+    for (std::uint32_t slot = 0; slot < record->slotCount; ++slot)
+        services[slot] = active.api[slots[slot]];
+    const auto serve = [&](std::uint32_t slot, void *service) {
+        if (slot != none)
+            services[slot] = service;
+    };
+    serve(record->text, reinterpret_cast<void *>(&measureText));
+    serve(record->bounds, reinterpret_cast<void *>(&measureBounds));
+    serve(record->sine, reinterpret_cast<void *>(&retailSine));
+    serve(record->image, reinterpret_cast<void *>(&lookupImage));
     invocation = &active;
-    // The converted render data keeps source selectors. The engine supplies the
-    // v39 instance to target services and the original source data contract to
-    // the callback through the separate fourth argument.
-    callback(retailApi, context, instance, data);
+    reinterpret_cast<Callback>(found)(services, context, instance, data);
     invocation = active.previous;
+    const Scalar *scalars = record->at<Scalar>(record->scalars);
+    for (std::uint32_t i = 0; i < record->scalarCount; ++i)
+        std::memcpy(data + scalars[i].offset, &scalars[i].value, sizeof(float));
 }
 
-extern "C" __declspec(dllexport) void @VISIBLE_EXPORT@(void *api, void *context, void *instance, unsigned char *data)
-{
-    invoke("@SOURCE_EXPORT@", api, context, instance, data);
-}
-extern "C" __declspec(dllexport) void @HIDDEN_EXPORT@(void *api, void *context, void *instance, unsigned char *data)
-{
-    invoke("@SOURCE_EXPORT@__hidden", api, context, instance, data);
-}
 BOOL WINAPI DllMain(HINSTANCE module, DWORD reason, LPVOID)
 {
     if (reason == DLL_PROCESS_ATTACH)
         ownModule = module;
     return TRUE;
 }
-// clang-format on

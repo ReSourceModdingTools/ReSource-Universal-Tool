@@ -1,0 +1,19 @@
+{
+  "format": "resource-bundled-mod-v1",
+  "label": "Human NPC Assets",
+  "about": "The Grunts of Titanfall 2 as soldiers for Season 3: Rifle, SMG, LMG, Shotgun and Shield Captain, with their heads, animations and the energy wall of the Shield Captain, a drop pod that lands with a fireteam, and a dropship that lets a squad down on ziplines and flies out. The models come from your own Titanfall 2. The server and every player need it.",
+  "category": "titanfall2",
+  "order": 80,
+  "needs": [
+    "core-script-overrides",
+    "asset-limits"
+  ],
+  "sources": [
+    "tf2"
+  ],
+  "mods": [
+    "IMCRifleGrunt"
+  ],
+  "payload": "payload",
+  "recipe": "recipe.py"
+}

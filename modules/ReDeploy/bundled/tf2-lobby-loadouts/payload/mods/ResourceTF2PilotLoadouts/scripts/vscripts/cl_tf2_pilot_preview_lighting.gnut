@@ -1,0 +1,180 @@
+untyped
+
+global function TF2PilotPreview_EnableAuthoredLights
+global function TF2PilotPreview_DisableAuthoredLights
+global function TF2PilotPreview_SetPresentationLighting
+
+// Original mp_lobby compiled spotlights, paired with the isolated authored
+// ambient-probe volume, sun environment and reflection cubemap.
+struct
+{
+ array<entity> activeLights
+ string presentation = ""
+ bool fogChanged = false
+ bool postProcessOwned = false
+ table<string,float> savedPostProcess
+ table<string,string> savedEntityColors
+} file
+
+void function TF2PilotPreview_SetPresentationLighting(string presentation)
+{
+ if (file.presentation == presentation)
+  return
+ TF2PilotPreview_EnableSourcePostProcess()
+ if (file.presentation == "" && !IsLobby())
+ {
+  SetMapSetting_FogEnabled(false)
+  file.fogChanged = true
+ }
+ // Original sh_menu_models.gnut PILOT/PILOT_CHARACTER/PILOT_WEAPON presets.
+ if (presentation == "weapon")
+ {
+  SetMapSetting_CsmTexelScale(0.22, 0.55)
+  SetMapSetting_CsmStartDistance(40.0)
+ }
+ else
+ {
+  SetMapSetting_CsmTexelScale(0.4, 0.55)
+  SetMapSetting_CsmStartDistance(70.0)
+ }
+ file.presentation = presentation
+}
+
+// Original TF2 client defaults recovered from hash-pinned cvar constructors.
+// Include the source exposure range/multipliers because map scripts can
+// override them. Bloom is intentionally not overridden: copying TF2's scalar
+// produced broad white halos in S3, whose native bloom policy must be retained.
+array function TF2PilotPreview_SourcePostProcess()
+{
+ return [
+  { name = "mat_autoexposure_min", value = 0.5 },
+  { name = "mat_autoexposure_max", value = 2.0 },
+  { name = "mat_autoexposure_min_multiplier", value = 1.0 },
+  { name = "mat_autoexposure_max_multiplier", value = 1.0 },
+  { name = "mat_bloom_streak_cutoff_exposure_adapt", value = -1.0 }
+ ]
+}
+
+// TF2 and S3 use the same native color parser but different HDR intensities.
+// The fourth idcolor field is8 in TF2,3 in S3; gamma2.2 turns that into the
+// exact captured emission difference. Preserve the native callback path.
+array function TF2PilotPreview_SourceEntityColors()
+{
+ return [
+  { name = "idcolor_ally", value = "0.34 0.59 0.86 8" },
+  { name = "idcolor_ally_cb1", value = "0.24 0.50 0.96 8" },
+  { name = "idcolor_ally_cb2", value = "0.0 0.58 0.77 8" },
+  { name = "idcolor_ally_cb3", value = "0.28 0.52 0.97 8" },
+  { name = "idcolor_enemy", value = "0.8 0.25 0.15 8" },
+  { name = "idcolor_enemy_cb1", value = "0.89 0.78 0.0 8" },
+  { name = "idcolor_enemy_cb2", value = "1.0 0.627 0.68 8" },
+  { name = "idcolor_enemy_cb3", value = "0.82 0.74 0.06 8" },
+  { name = "idcolor_neutral", value = "1.0 1.0 1.0 0.6" }
+ ]
+}
+
+void function TF2PilotPreview_EnableSourcePostProcess()
+{
+ if (file.postProcessOwned)
+  return
+ // Stock S3 client exposes GetConVarString and SetConVarFloat. Capture the
+ // actual pre-menu values once, before changing any setting.
+ array rows = TF2PilotPreview_SourcePostProcess()
+ file.savedPostProcess.clear()
+ foreach (table row in rows)
+ {
+  string name = expect string(row.name)
+  file.savedPostProcess[name] <- GetConVarString(name).tofloat()
+ }
+ file.savedEntityColors.clear()
+ foreach (table row in TF2PilotPreview_SourceEntityColors())
+  file.savedEntityColors[expect string(row.name)] <- GetConVarString(expect string(row.name))
+ file.postProcessOwned = true
+ foreach (table row in TF2PilotPreview_SourceEntityColors())
+  SetConVarString(expect string(row.name), expect string(row.value))
+ foreach (table row in rows)
+  SetConVarFloat(expect string(row.name), expect float(row.value))
+ printt("[TF2PilotPreview] TF2 native emission colors and RGB streak extraction enabled; native bloom strength retained")
+}
+
+void function TF2PilotPreview_RestorePostProcess()
+{
+ if (!file.postProcessOwned)
+  return
+ // Yield ownership if another system changed a setting while the menu was up.
+ // Otherwise restore its captured value, never a guessed S3/map default.
+ foreach (table row in TF2PilotPreview_SourcePostProcess())
+ {
+  string name = expect string(row.name)
+  if (name in file.savedPostProcess && GetConVarString(name).tofloat() == expect float(row.value))
+   SetConVarFloat(name, file.savedPostProcess[name])
+ }
+ foreach (table row in TF2PilotPreview_SourceEntityColors())
+ {
+  string name = expect string(row.name)
+  if (name in file.savedEntityColors && GetConVarString(name) == expect string(row.value))
+   SetConVarString(name, file.savedEntityColors[name])
+ }
+ file.savedEntityColors.clear()
+ file.savedPostProcess.clear()
+ file.postProcessOwned = false
+}
+
+void function TF2PilotPreview_EnableAuthoredLights(vector origin, vector angles)
+{
+ TF2PilotPreview_DisableAuthoredLights()
+ array rows = TF2PilotPreview_SourceLights()
+ array<entity> lights = []
+ foreach (table row in rows)
+ {
+  array<entity> found = GetEntArrayByScriptName(expect string(row.name))
+  if (found.len() != 1)
+  {
+   printt("[TF2PilotPreview] Authored menu lighting is unavailable on this map", expect string(row.name))
+   return
+  }
+  lights.append(found[0])
+ }
+ // Source menu_scene_ref is origin0,angles<0,-90,0>. Transform the authored
+ // scene once into the isolated destination; no light follows per-frame.
+ vector rotation = AnglesCompose(angles, <0,90,0>)
+ vector forward = AnglesToForward(rotation)
+ vector right = AnglesToRight(rotation)
+ vector up = AnglesToUp(rotation)
+ foreach (int index, table row in rows)
+ {
+  entity light = lights[index]
+  vector localOrigin = expect vector(row.origin)
+  light.SetTweakLightOrigin(origin + localOrigin.x * forward - localOrigin.y * right + localOrigin.z * up)
+  light.SetTweakLightAngles(AnglesCompose(rotation, expect vector(row.angles)))
+  light.SetTweakLightDistance(expect float(row.distance))
+  int shadowPolicy = expect int(row.shadows)
+  light.SetTweakLightRealtimeShadows(shadowPolicy != 0)
+  light.SetTweakLightUpdateShadowsEveryFrame(shadowPolicy == 2)
+ }
+ file.activeLights = lights
+ printt("[TF2PilotPreview] Original spotlights enabled", lights.len(), "scene", origin, angles)
+}
+
+void function TF2PilotPreview_DisableAuthoredLights()
+{
+ TF2PilotPreview_RestorePostProcess()
+ if (file.presentation != "")
+ {
+  SetMapSetting_CsmTexelScale(1.0, 1.0)
+  SetMapSetting_CsmStartDistance(0.0)
+  if (file.fogChanged)
+   SetMapSetting_FogEnabled(true)
+  file.presentation = ""
+  file.fogChanged = false
+ }
+ foreach (entity light in file.activeLights)
+ {
+  if (!IsValid(light))
+   continue
+  light.SetTweakLightRealtimeShadows(false)
+  light.SetTweakLightUpdateShadowsEveryFrame(false)
+  light.SetTweakLightDistance(2.0)
+ }
+ file.activeLights.clear()
+}

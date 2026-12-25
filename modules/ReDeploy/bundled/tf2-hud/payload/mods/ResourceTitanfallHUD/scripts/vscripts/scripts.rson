@@ -1,0 +1,16 @@
+When: "CLIENT"
+Scripts:
+[
+    sh_resource_tf2_inventory.gnut
+    cl_resource_titanfall_hud_assets.gnut
+    cl_resource_titanfall_hud_contracts.gnut
+    cl_resource_titanfall_hud_aux.gnut
+    cl_resource_titanfall_keycaps.gnut
+    cl_resource_titanfall_hud.gnut
+]
+
+When: "UI"
+Scripts:
+[
+    ui_resource_titanfall_keycaps.gnut
+]

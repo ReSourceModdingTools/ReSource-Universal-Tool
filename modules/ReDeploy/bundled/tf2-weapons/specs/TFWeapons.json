@@ -1,0 +1,173 @@
+{
+ "name": "resource_tfweapons",
+ "namespace": "resource_tfweapons",
+ "contract": "sknp-charge-v1",
+ "weapons": {
+  "scripts/weapons/mp_weapon_vinson.txt": {
+   "from": "scripts/weapons/mp_weapon_vinson.txt",
+   "copy": [
+    "viewmodel"
+   ],
+   "bring": [
+    "playermodel"
+   ]
+  },
+  "scripts/weapons/mp_weapon_esaw.txt": {
+   "from": "scripts/weapons/mp_weapon_esaw.txt",
+   "copy": [
+    "viewmodel"
+   ],
+   "bring": [
+    "playermodel"
+   ]
+  },
+  "scripts/weapons/mp_weapon_semipistol.txt": {
+   "from": "scripts/weapons/mp_weapon_semipistol.txt",
+   "copy": [
+    "viewmodel"
+   ],
+   "bring": [
+    "playermodel"
+   ]
+  },
+  "scripts/weapons/mp_weapon_hemlok.txt": {
+   "from": "scripts/weapons/mp_weapon_hemlok.txt",
+   "copy": [
+    "viewmodel"
+   ],
+   "bring": [
+    "playermodel"
+   ]
+  },
+  "scripts/weapons/mp_weapon_doubletake.txt": {
+   "from": "scripts/weapons/mp_weapon_doubletake.txt",
+   "copy": [
+    "viewmodel"
+   ],
+   "bring": [
+    "playermodel"
+   ]
+  },
+  "scripts/weapons/mp_weapon_lmg.txt": {
+   "from": "scripts/weapons/mp_weapon_lmg.txt",
+   "copy": [
+    "viewmodel"
+   ],
+   "bring": [
+    "playermodel"
+   ]
+  },
+  "scripts/weapons/mp_weapon_mastiff.txt": {
+   "from": "scripts/weapons/mp_weapon_mastiff.txt",
+   "copy": [
+    "viewmodel"
+   ],
+   "bring": [
+    "playermodel"
+   ]
+  },
+  "scripts/weapons/mp_weapon_r97.txt": {
+   "from": "scripts/weapons/mp_weapon_r97.txt",
+   "copy": [
+    "viewmodel"
+   ],
+   "bring": [
+    "playermodel"
+   ],
+   "set": {
+    "Mods/r97_altfire_single/is_semi_auto": "1",
+    "Mods/r97_altfire_single/burst_fire_count": "0",
+    "Mods/r97_altfire_single/fire_rate": "8.0"
+   }
+  },
+  "scripts/weapons/mp_weapon_rspn101.txt": {
+   "from": "scripts/weapons/mp_weapon_rspn101.txt",
+   "copy": [
+    "viewmodel",
+    "UiData1/ui",
+    "UiData1/mesh",
+    "UiData2/ui",
+    "UiData2/mesh"
+   ],
+   "bring": [
+    "playermodel"
+   ]
+  },
+  "scripts/weapons/mp_weapon_hemlok_smg.txt": {
+   "from": "scripts/weapons/mp_weapon_hemlok_smg.txt",
+   "bring": [
+    "viewmodel",
+    "playermodel"
+   ]
+  },
+  "scripts/weapons/mp_weapon_alternator_smg.txt": {
+   "from": "scripts/weapons/mp_weapon_alternator_smg.txt",
+   "bring": [
+    "viewmodel",
+    "playermodel"
+   ]
+  },
+  "scripts/weapons/mp_weapon_dmr.txt": {
+   "from": "scripts/weapons/mp_weapon_dmr.txt",
+   "bring": [
+    "viewmodel",
+    "playermodel"
+   ]
+  },
+  "scripts/weapons/mp_weapon_sniper.txt": {
+   "from": "scripts/weapons/mp_weapon_sniper.txt",
+   "bring": [
+    "viewmodel",
+    "playermodel"
+   ]
+  }
+ },
+ "ui": {
+  "name": "resource_tfweapons_ui",
+  "widgets": {
+   "r101_sights": [
+    "resource_retail_soar_r101_sights_25049ba6"
+   ],
+   "r101_ammo_counter": [
+    "resource_retail_soar_r101_ammo_counter_ef5e1a7b"
+   ]
+  }
+ },
+ "asset_script": {
+  "file": "scripts/vscripts/sh_TFWeapons_assets.gnut",
+  "prefix": "TFWeapons",
+  "constants": {
+   "TFWEAPONS_DEFENDER_VIEW_MODEL": "models/weapons/defender/ptpov_defender.mdl",
+   "TFWEAPONS_DEFENDER_WORLD_MODEL": "models/weapons/defender/w_defender.mdl"
+  }
+ },
+ "sounds": {
+  "bank": true
+ },
+ "classes": {
+  "callbacks": {
+   "OnWeaponPrimaryAttack_weapon_mastiff": "ResourceTF2_FireMastiff",
+   "OnWeaponNpcPrimaryAttack_weapon_mastiff": "ResourceTF2_NpcFireMastiff",
+   "OnWeaponPrimaryAttack_weapon_shotgun_pistol": "ResourceTF2_FireShotgunPistol",
+   "OnWeaponNpcPrimaryAttack_weapon_shotgun_pistol": "ResourceTF2_NpcFireShotgunPistol",
+   "OnWeaponPrimaryAttack_weapon_doubletake": "ResourceTF2_FireDoubletake",
+   "OnWeaponNpcPrimaryAttack_weapon_doubletake": "ResourceTF2_NpcFireDoubletake",
+   "OnWeaponPrimaryAttack_weapon_sniper": "ResourceTF2_FireSniper",
+   "OnWeaponNpcPrimaryAttack_weapon_sniper": "ResourceTF2_NpcFireSniper",
+   "OnWeaponPrimaryAttack_weapon_shotgun": "ResourceTF2_FireShotgun",
+   "OnWeaponNpcPrimaryAttack_weapon_shotgun": "ResourceTF2_NpcFireShotgun",
+   "OnWeaponPrimaryAttack_weapon_defender": "ResourceTF2_FireDefender",
+   "OnWeaponNpcPrimaryAttack_weapon_defender": "ResourceTF2_NpcFireDefender"
+  },
+  "change": {
+   "mp_weapon_mastiff": {
+    "projectile_launch_speed": "3000",
+    "projectile_gravity_scale": "0.09"
+   },
+   "mp_weapon_shotgun_pistol": {
+    "projectile_launch_speed": "3000",
+    "projectile_gravity_scale": "0.09"
+   }
+  }
+ }
+}

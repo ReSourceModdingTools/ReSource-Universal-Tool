@@ -1,0 +1,40 @@
+{
+ "format": "resource-plugin-build-v1",
+ "name": "ResourceRpakOnlyMaps",
+ "standard": "c++20",
+ "sources": [
+  "rpak_only_maps.cpp",
+  "rpak_only_maps_core.cpp",
+  "../../foundation/plugin_mods.cpp",
+  "../../formats/guid.cpp"
+ ],
+ "defines": [
+  "_CRT_SECURE_NO_WARNINGS"
+ ],
+ "includes": [
+  "../.."
+ ],
+ "libraries": [
+  "advapi32.lib"
+ ],
+ "sdkIncludes": [
+  "src/thirdparty/detours/include"
+ ],
+ "sdkLibraries": [
+  "lib/libdetours/Release/libdetours.lib"
+ ],
+ "tests": [
+  {
+   "name": "rpak_only_maps_tests",
+   "sources": [
+    "../../tests/rpak_only_maps_tests.cpp",
+    "rpak_only_maps_core.cpp",
+    "../../foundation/plugin_mods.cpp",
+    "../../formats/guid.cpp"
+   ],
+   "libraries": [
+    "advapi32.lib"
+   ]
+  }
+ ]
+}

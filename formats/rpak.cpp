@@ -18,6 +18,7 @@
 #include <algorithm>
 #include "formats/datatable.hpp"
 #include "formats/rpak_codec.hpp"
+#include "formats/shader.hpp"
 #include "formats/rpak_chain.hpp"
 #include "formats/structured.hpp"
 #include "formats/auxiliary.hpp"
@@ -137,7 +138,7 @@ bool heavy_inspection(const Asset &a)
            (a.type == "dtbl" && (a.version == 0 || a.version == 1)) ||
            (a.type == "mdl_" && model_version_profile(a.version));
 }
-void inspect_heavy(const Package &p, Asset &a)
+void inspect_heavy(const Package &p, Asset &a, const std::function<std::string(const Asset &)> &shader_check)
 {
     try
     {
@@ -159,7 +160,7 @@ void inspect_heavy(const Package &p, Asset &a)
         else if (a.type == "shdr" || a.type == "shds")
         {
             a.name = (a.type == "shdr" ? "shader/0x" : "shaderset/0x") + hex64(a.guid) + ".rpak";
-            a.blocker = shader_blocker(p, a);
+            a.blocker = shader_check(a);
         }
         else if (a.type == "arig")
             a.blocker = model_blocker(p, a);
@@ -444,6 +445,9 @@ Package parse_shared(fs::path path, StoragePtr storage, bool inspect_native = tr
                 heavy.push_back(&a);
             }
         }
+    std::function<std::string(const Asset &)> shader_check;
+    if (std::any_of(heavy.begin(), heavy.end(), [](const Asset *a) { return a->type == "shdr" || a->type == "shds"; }))
+        shader_check = shader_checker(p);
     // Per-asset native route checks are independent read-only walks of the
     // immutable image; run the expensive families across cores.
     constexpr std::size_t slice = 64;
@@ -455,7 +459,7 @@ Package parse_shared(fs::path path, StoragePtr storage, bool inspect_native = tr
         for (std::size_t j = i * slice; j < std::min(heavy.size(), (i + 1) * slice); ++j)
         {
             const auto begin = std::chrono::steady_clock::now();
-            inspect_heavy(p, *heavy[j]);
+            inspect_heavy(p, *heavy[j], shader_check);
             local[heavy[j]->type] +=
                 std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - begin).count();
         }

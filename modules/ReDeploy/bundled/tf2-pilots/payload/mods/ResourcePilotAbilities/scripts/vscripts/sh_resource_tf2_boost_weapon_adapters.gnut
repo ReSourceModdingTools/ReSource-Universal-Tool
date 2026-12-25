@@ -1,0 +1,11 @@
+untyped
+
+global function ResourceTF2Ability_OnWeaponAttemptOffhandSwitch_burncardweapon
+
+bool function ResourceTF2Ability_OnWeaponAttemptOffhandSwitch_burncardweapon( entity weapon )
+{
+    entity player = weapon.GetWeaponOwner()
+    if ( !IsValid( player ) || !player.IsPlayer() || player.IsUsingOffhandWeapon( eActiveInventorySlot.mainHand ) )
+        return false
+    return ResourceTF2Boost_CanUseWeapon( weapon, player )
+}

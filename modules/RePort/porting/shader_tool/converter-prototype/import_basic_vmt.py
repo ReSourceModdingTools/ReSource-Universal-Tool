@@ -2,13 +2,14 @@
 
 from dataclasses import dataclass
 from hashlib import sha256
+import math
 from pathlib import Path, PurePosixPath
 import struct
 from tempfile import TemporaryDirectory
 
 from import_spline_vmt import original_texture, vtf_to_dds
 from material_creator import OPAQUE_PASS_FIELDS, save_project
-from particle_vmt import base_texture_reference, read_particle_vmt
+from particle_vmt import base_texture_reference, read_particle_vmt, texture_transform
 from windows_shader_compiler import compile_hlsl
 from write_shaderset import write_shaderset
 
@@ -20,11 +21,8 @@ BASIC_FOG = ("Basic VMT", "PTCU", "Translucent billboard with particle lighting 
 BASIC_UV = ("Basic VMT", "PTCU", "Additive billboard with UV rotation")
 BASIC_VMT_ROUTES = (BASIC_UNLIT, BASIC_LIT, BASIC_ALPHA, BASIC_FOG, BASIC_UV)
 
-VERTEX_TINT = {"$vertexalpha": "1", "$vertexcolor": "1"}
-ALPHA_STATE = VERTEX_TINT | {"$translucent": "1"}
 ADDITIVE_BLEND = ["0xF0138086", "0x138286", "0xF0008286", "0x0", "0xF0138086", "0x0", "0x0", "0x0"]
 ALPHA_BLEND = ["0xF0138286", "0xF0138286", "0xF0008286", "0xF0000000", "0xF0138286", "0x0", "0x80500002", "0x0"]
-ROTATE_180 = "center .5 .5 scale 1 1 rotate 180 translate 0 0"
 
 
 @dataclass(frozen=True)
@@ -32,6 +30,9 @@ class BasicProfile:
     reference: PurePosixPath
     route: tuple[str, str, str]
     brightness: float = 1
+    vertex_alpha: bool = True
+    opacity: float = 1
+    transform: tuple[tuple[float, ...], tuple[float, float]] | None = None
 
     @property
     def fog(self):
@@ -57,23 +58,34 @@ def basic_profile(vmt, *, parsed=None):
     fog = parameters.pop('$vertexfogamount', '0')
     multiply = parameters.pop('$muloutputbyalpha', '0')
     transform = parameters.pop('$basetexturetransform', None)
-    if any(v not in ('0', '1') for v in (additive, translucent, fog, multiply)):
+    vertex_color = parameters.pop('$vertexcolor', '0')
+    vertex_alpha = parameters.pop('$vertexalpha', '0')
+    opacity = float(parameters.pop('$alpha', '1'))
+    if any(v not in ('0', '1') for v in (additive, translucent, fog, multiply, vertex_alpha)):
         raise ValueError('Expected boolean Basic particle flags')
-    for key in ('$startfadesize', '$endfadesize'):
-        parameters.pop(key, None)  # SpriteCard-only parameters
-    if parameters != VERTEX_TINT:
-        raise ValueError('Basic shader requires vertex color and alpha')
-    if transform is not None:
-        if transform != ROTATE_180 or additive != '1':
-            raise ValueError('Unsupported particle UV transform')
-        return BasicProfile(reference, BASIC_UV, 0.2 if multiply == '1' else 1)
+    if not math.isfinite(opacity) or opacity < 0:
+        raise ValueError('Basic $alpha is out of range')
+    # The fade sizes belong to SpriteCard, and a particle is never drawn by the fullbright view.
+    for key in ('$startfadesize', '$endfadesize', '$no_fullbright'):
+        parameters.pop(key, None)
+    if parameters:
+        raise ValueError('Unsupported Basic settings: ' + ', '.join(sorted(parameters)))
+    if vertex_color != '1':
+        raise ValueError('Basic shader requires vertex color')
+    own = {
+        'vertex_alpha': vertex_alpha == '1',
+        'opacity': opacity,
+        'transform': texture_transform(transform) if transform is not None else None,
+    }
+    if additive == '1' and transform is not None:
+        return BasicProfile(reference, BASIC_UV, 0.2 if multiply == '1' else 1, **own)
     if additive == '1':
         route = BASIC_LIT if translucent == '1' else BASIC_UNLIT
     elif translucent == '1':
         route = BASIC_FOG if fog == '1' else BASIC_ALPHA
     else:
         raise ValueError('Missing Basic particle blend operation')
-    return BasicProfile(reference, route)
+    return BasicProfile(reference, route, **own)
 
 
 def basic_uber(profile):
@@ -86,7 +98,9 @@ def basic_uber(profile):
         struct.pack_into("<f", buffer, offset, -0.0)
     if profile.route == BASIC_UV:
         struct.pack_into("<f", buffer, 36, profile.brightness)
-        struct.pack_into("<6f", buffer, 80, -1, -0.0, 0, -1, 0, 0)
+    if profile.transform is not None:
+        rows, offset = profile.transform
+        struct.pack_into("<6f", buffer, 80, *rows, *offset)
     return bytes(buffer)
 
 
@@ -95,9 +109,13 @@ def basic_shaderset(folder, profile, atlas_rects=()):
         "NO_FOG": not profile.fog,
         "NO_LIGHTING": not profile.lighting,
         "TRANSLUCENT": profile.translucent,
-        "UV_TRANSFORM": profile.route == BASIC_UV,
+        "UV_TRANSFORM": profile.transform is not None,
+        "NO_VERTEX_ALPHA": not profile.vertex_alpha,
     }
-    preamble = "".join(f"#define RESOURCE_SPRITE_{key} 1\n" for key, on in controls.items() if on).encode("ascii")
+    preamble = "".join(f"#define RESOURCE_SPRITE_{key} 1\n" for key, on in controls.items() if on)
+    if profile.opacity != 1:
+        preamble += f"#define RESOURCE_SPRITE_OPACITY ({profile.opacity:.9g})\n"
+    preamble = preamble.encode("ascii")
     if atlas_rects:
         from particle_atlas_sheet import shader_preamble
 

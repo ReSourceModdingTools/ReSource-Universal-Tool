@@ -1,0 +1,112 @@
+global function ResourceRetailLstar_HeatLoop
+
+struct LStarWorldHeat
+{
+	entity model
+	entity anchor
+	int handle = -1
+	bool emitting = false
+	float strength = 0.0
+}
+
+void function StopWorldHeat(LStarWorldHeat fx)
+{
+	if (fx.handle >= 0 && EffectDoesExist(fx.handle))
+		EffectStop(fx.handle, true, true)
+	if (IsValid(fx.anchor))
+		fx.anchor.Destroy()
+	fx.handle = -1
+	fx.emitting = false
+	fx.strength = 0.0
+	fx.anchor = null
+	fx.model = null
+}
+
+void function StartWorldHeat(LStarWorldHeat fx, entity model)
+{
+	// A previous cooldown may still have draining particles at negligible strength.
+	if (fx.handle >= 0 && EffectDoesExist(fx.handle))
+		EffectStop(fx.handle, true, false)
+	fx.model = model
+	fx.emitting = true
+	if (!IsValid(fx.anchor))
+	{
+		int spinner = model.LookupAttachment("spinner")
+		if (spinner <= 0)
+			return
+		fx.anchor = CreateClientsideScriptMover($"mdl/dev/empty_model.rmdl", model.GetAttachmentOrigin(spinner), model.GetAttachmentAngles(spinner))
+		fx.anchor.SetParent(model, "spinner", false, 0.0)
+		fx.anchor.SetAttachOffsetOrigin(<0,0,0>)
+		fx.anchor.SetAttachOffsetAngles(<0,0,0>)
+	}
+	int index = GetParticleSystemIndex($"resource_retail_lstar/P_lstar_heat_world")
+	fx.handle = StartParticleEffectOnEntity(fx.anchor, index, FX_PATTACH_ABSORIGIN_FOLLOW, -1)
+	if (EffectDoesExist(fx.handle))
+		EffectSetControlPointVector(fx.handle, 1, <fx.strength,0,0>)
+}
+
+void function ResourceRetailLstar_HeatLoop(entity owner, entity equipped)
+{
+	owner.EndSignal("OnDestroy")
+	owner.EndSignal("ResourceRetailLstarHeat")
+	equipped.EndSignal("OnDestroy")
+	equipped.EndSignal("ResourceRetailLstarHeat")
+	bool observed = false
+	bool enabled = false
+	LStarWorldHeat fx
+	float nextWarningTime = 0.0
+	int previousAmmo = equipped.GetWeaponPrimaryClipCount()
+	float previousTime = Time()
+	OnThreadEnd( void function() : (fx) { StopWorldHeat(fx) } )
+	while (IsValid(owner))
+	{
+		float now = Time()
+		float elapsed = max(0.0, now - previousTime)
+		previousTime = now
+		entity weapon = owner.GetActiveWeapon(eActiveInventorySlot.mainHand)
+		entity model = owner.GetViewModelEntity()
+		if (weapon == equipped && IsValid(model))
+		{
+			float ornull heat = ResourceMaterial_GetEngineFloat(weapon, "material/models/weapons/lstar/lstar_heat_charge_sknp.rpak", "opacity")
+			int ammo = weapon.GetWeaponPrimaryClipCount()
+			int capacity = weapon.GetWeaponPrimaryClipCountMax()
+			if (capacity > 0 && ammo > 0 && ammo < previousAmmo && owner == GetLocalViewPlayer())
+			{
+				float ammoHeat = 1.0 - float(ammo) / float(capacity)
+				if (now >= nextWarningTime)
+					nextWarningTime = ResourceRetailLstar_TryHeatWarning(owner, ammoHeat, now)
+			}
+			previousAmmo = ammo
+			bool visible = owner == GetLocalViewPlayer() && IsAlive(owner) && !owner.IsThirdPersonShoulderModeOn()
+			bool hot = heat != null && expect float(heat) > 0.0
+			if (fx.model != null && (!visible || fx.model != model))
+				StopWorldHeat(fx)
+			float targetStrength = 0.0
+			if (visible && heat != null)
+				targetStrength = clamp(expect float(heat), 0.0, 1.0)
+			float responseTime = targetStrength > fx.strength ? 0.2 : 0.25
+			fx.strength += (targetStrength - fx.strength) * elapsed / (responseTime + elapsed)
+			if (visible && hot && !fx.emitting)
+				StartWorldHeat(fx, model)
+			if (fx.handle >= 0 && EffectDoesExist(fx.handle))
+				EffectSetControlPointVector(fx.handle, 1, <fx.strength,0,0>)
+			if (fx.emitting && !hot && fx.strength < 0.001)
+			{
+				if (fx.handle >= 0 && EffectDoesExist(fx.handle))
+					EffectStop(fx.handle, false, false)
+				fx.emitting = false
+			}
+			if (heat != null)
+				ResourceMaterial_SetFloatForModel(model, "material/models/weapons/lstar/lstar_heat_charge_sknp.rpak", "opacity", expect float(heat), RESOURCE_RETAIL_LSTAR_VIEW_MODEL)
+			if (!observed) { ResourceMaterial_TestStartObservation(); observed = true }
+			if (!enabled) enabled = ResourceMaterial_TestEnableBindingFor("material/models/weapons/lstar/lstar_heat_charge_sknp.rpak")
+		}
+		else
+		{
+			enabled = false
+			if (fx.handle >= 0 || fx.model != null)
+				StopWorldHeat(fx)
+		}
+		WaitFrame()
+	}
+}

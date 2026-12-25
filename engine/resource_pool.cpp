@@ -167,11 +167,19 @@ void write_rows(const std::filesystem::path &root, const rapidjson::Document &ro
             throw Error("Cannot stage resource leases");
         }
     }
-    if (!MoveFileExW(temporary.c_str(), (root / L"leases.json").c_str(),
-                     MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH))
+    // Programs outside the pool, such as a virus scanner or an indexer, open the file without the pool lock, and Windows
+    // does not replace an open file. They let go of it quickly.
+    const auto deadline = Clock::now() + std::chrono::seconds(30);
+    while (!MoveFileExW(temporary.c_str(), (root / L"leases.json").c_str(),
+                        MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH))
     {
-        std::filesystem::remove(temporary);
-        throw Error("Cannot publish resource leases");
+        const auto error = GetLastError();
+        if ((error != ERROR_ACCESS_DENIED && error != ERROR_SHARING_VIOLATION) || Clock::now() >= deadline)
+        {
+            std::filesystem::remove(temporary);
+            throw Error("Cannot publish resource leases: Windows error " + std::to_string(error));
+        }
+        std::this_thread::sleep_for(std::chrono::milliseconds(25));
     }
 }
 bool token_is(const rapidjson::Value &row, const std::string &token)
@@ -239,7 +247,7 @@ unsigned native_cpu_limit()
 struct NativeResourceLease::Impl
 {
     std::filesystem::path root;
-    std::string token, previous_parent;
+    std::string token, previous_parent, members; // members: the lease that this run's other threads belong to
     unsigned workers{};
     bool thread_parent{};
 };
@@ -272,10 +280,9 @@ NativeResourceLease::NativeResourceLease(const NativeResourceRequest &request) :
             auto rows = read_rows(impl_->root, &pruned);
             const rapidjson::Value *parent = nullptr;
             bool blocked = false, inherited_gpu = false;
-            std::uint64_t used_cpu = 0, used_ram = 0, used_gpu = 0, used_vram = 0, effective_gpu_cap = gpu_cap;
+            std::uint64_t used_ram = 0, used_gpu = 0, used_vram = 0, effective_gpu_cap = gpu_cap;
             for (const auto &row : rows.GetArray())
             {
-                used_cpu += row["cpu"].GetUint64();
                 used_ram += std::min(UINT64_MAX - used_ram, row["ram"].GetUint64());
                 if (row.HasMember("exclusive") && row["exclusive"].IsBool() && row["exclusive"].GetBool() &&
                     !token_is(row, parent_token) && !token_is(row, native_parent_token))
@@ -298,6 +305,7 @@ NativeResourceLease::NativeResourceLease(const NativeResourceRequest &request) :
             impl_->workers = parent ? std::min(wanted, unsigned((*parent)["cpu"].GetUint64())) : wanted;
             if (parent && (!gpu || inherited_gpu))
             {
+                impl_->members = native_parent_token;
                 if (pruned)
                     write_rows(impl_->root, rows);
                 return;
@@ -317,7 +325,8 @@ NativeResourceLease::NativeResourceLease(const NativeResourceRequest &request) :
                 !gpu || (used_gpu < effective_gpu_cap && used_vram <= vram_cap &&
                          adapter.usage <= vram_cap - used_vram && vram_claim <= vram_cap - used_vram - adapter.usage);
             const bool exclusive = (!ram_ok || !gpu_ok) && (rows.Empty() || (parent && rows.Size() == 1));
-            if (!blocked && used_cpu + cpu_claim <= cpu && (exclusive || (ram_ok && gpu_ok)))
+            // Cores are never reserved: the system shares them, so no job waits for another to end.
+            if (!blocked && (exclusive || (ram_ok && gpu_ok)))
             {
                 std::ostringstream token;
                 token << "native-" << GetCurrentProcessId() << '-' << GetCurrentThreadId() << '-'
@@ -352,6 +361,7 @@ NativeResourceLease::NativeResourceLease(const NativeResourceRequest &request) :
                 impl_->previous_parent = native_parent_token;
                 native_parent_token = impl_->token;
                 impl_->thread_parent = true;
+                impl_->members = impl_->token;
             }
             return;
         }
@@ -381,6 +391,14 @@ NativeResourceLease::~NativeResourceLease()
     {
         OutputDebugStringA("ReSource resource lease release failed; exited-owner cleanup remains active.\n");
     }
+}
+NativeResourceLease::Member::Member(const NativeResourceLease &lease) : previous_(native_parent_token)
+{
+    native_parent_token = lease.impl_->members;
+}
+NativeResourceLease::Member::~Member()
+{
+    native_parent_token = previous_;
 }
 unsigned NativeResourceLease::workers() const
 {

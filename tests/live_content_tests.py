@@ -183,7 +183,10 @@ class DataFiles(unittest.TestCase):
 
 
 class LiveContent(unittest.TestCase):
-    @unittest.skipUnless((PLUGIN / 'ResourceLiveContent.dll').is_file(), 'the plugin is not built')
+    @unittest.skipUnless(
+        all(p.is_file() for p in (PLUGIN / 'ResourceLiveContent.dll',
+                                  *(d['source'] for d in replug.read_info(PLUGIN / replug.INFO)['data']))),
+        'the plugin or its packer is not built')
     def test_real_plugin_goes_in_and_out(self):
         profiles = json.loads(replug.PROFILES.read_text(encoding='utf-8'))['games'].values()
         for profile in (g for g in profiles if g.get('pluginDir')):

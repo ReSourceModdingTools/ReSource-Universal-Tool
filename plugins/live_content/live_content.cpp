@@ -86,7 +86,9 @@ bool hookedReadCache(void *self, const char *name, void *cache)
 }
 void *hookedMountedVpk(void *self, int index)
 {
-    return std::exchange(hideMountedVpk, false) ? nullptr : originalMountedVpk(self, index);
+    // Another plugin can hook this too. It is asked every time, so its own 1 time is over with this one's.
+    const auto vpk = originalMountedVpk(self, index);
+    return std::exchange(hideMountedVpk, false) ? nullptr : vpk;
 }
 std::uint64_t hookedReadKeyValues(void *self, void *files, const char *name, const char *pathID, void *symbols)
 {
@@ -383,6 +385,11 @@ class Worker
     void rescan()
     {
         roots_ = live::findRoots(gameRoot, config_.roots, log);
+        live::readFeatures(config_, roots_, log);
+        if (const auto on = std::string("loose files ") + (config_.files ? "on" : "off") + ", asset types " +
+                            std::to_string(config_.types.size());
+            on != features_)
+            log("turned on by the enabled mods: " + (features_ = on));
         auto names = std::make_shared<Names>();
         std::map<std::string, std::string> suppliers;
         supply_.assign(roots_.size(), {});
@@ -390,7 +397,7 @@ class Worker
         {
             live::scan(roots_[i], log);
             for (const auto &[name, state] : roots_[i].files)
-                if (!config_.isManaged(name))
+                if (config_.files && !config_.isManaged(name))
                     names->insert(name);
             if (!assets_)
                 continue;
@@ -468,6 +475,7 @@ class Worker
     std::vector<live::Root> roots_;
     Supply supply_;
     std::set<std::string> lacking_, conflicts_;
+    std::string features_;
     std::set<fs::path> used_;
     std::mutex mutex_;
     std::deque<Request> requests_;

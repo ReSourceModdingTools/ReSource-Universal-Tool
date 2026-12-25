@@ -22,6 +22,7 @@ DEPENDENCIES = {
 }
 RUNTIME_PROXY_CONTRACTS = (
     'sknp-optic-charge-v1',
+    'sknp-charge-v1',
     'beacon-heat-phase-v1',
     'rgdp-sonar-tint-v1',
     'sknp-lstar-heat-v1',
@@ -231,6 +232,11 @@ def parser():
     command.add_argument(
         '--pack', action='store_true', help='Pack an RPAK and validate it with bundled ReSource ReSearch'
     )
+    command.add_argument(
+        '--merged-later',
+        action='store_true',
+        help='The output goes into a merge, which checks all packing inputs. Skip that check here',
+    )
     command.add_argument('--work-cache', help='Persistent port work directory outside disposable stage outputs')
     command.add_argument(
         '--map-material-fallback',
@@ -273,7 +279,7 @@ def parser():
     )
     command.add_argument('inputs', nargs='+', metavar='INPUT', help='RPAK files, or mod folders with their packages')
     command.add_argument('--name', required=True, help='Name of the audio bank')
-    command.add_argument('-o', '--output', required=True, help='Fresh folder for the installable audio mod')
+    command.add_argument('-o', '--output', required=True, help='Fresh folder for the installable audio mod. Input files that must say a new sound name are copied to OUTPUT_renamed')
     command.add_argument('--game', help='Season 3 install; found from the inputs when omitted')
     command.add_argument('--source-game', help='Source game install; detected when omitted')
     command.add_argument('--report-only', action='store_true', help='List missing sounds without exporting them')
@@ -311,6 +317,11 @@ def parser():
     )
     command.add_argument('-o', '--output', required=True, help='Fresh nonexistent merged-project directory')
     command.add_argument('--name', default='merged_assets', help='Name of the combined package')
+    command.add_argument(
+        '--link',
+        action='store_true',
+        help='Share the files with the source projects instead of copying them, for projects nobody edits by hand',
+    )
     command.add_argument(
         '--pack', action='store_true', help='Pack the merged manifest and validate with bundled ReSource ReSearch'
     )
@@ -510,19 +521,22 @@ def validated_manifest(path):
     """Check actual target source payloads, companions and implicit shader IDs."""
     import manifest_core
 
-    state = manifest_core.open_manifest(manifest_core.initial(), Path(path).resolve(strict=True))
-    problems = manifest_core.problems(state)
+    side_by_side = packages._map_io
+    state = manifest_core.open_manifest(manifest_core.initial(), Path(path).resolve(strict=True), map_io=side_by_side)
+    problems = manifest_core.problems(state, map_io=side_by_side)
     if not state['entries']:
         problems.append('Manifest does not contain any assets.')
-    for entry in state['entries']:
-        if entry.get('_type') == 'txtr':
-            try:
-                core.validate_dds(entry['source'])
-            except (ValueError, OSError) as error:
-                problems.append(str(entry['source']) + ': ' + str(error))
+
+    def texture_problem(entry):
+        try:
+            core.validate_dds(entry['source'])
+        except (ValueError, OSError) as error:
+            return str(entry['source']) + ': ' + str(error)
+
+    problems += filter(None, side_by_side(texture_problem, [e for e in state['entries'] if e.get('_type') == 'txtr']))
     if problems:
         raise ValueError('Manifest validation failed:\n' + '\n'.join(problems))
-    data = manifest_core.manifest(state)
+    data = manifest_core._manifest_data(state)  # problems() has just checked every entry
     packages.validate_material_texture_slots(data)
     graph, explicit = packages.expected_asset_graph(data)
     return state, data, {'explicit_assets': explicit, 'expected_packed_assets': len(graph)}
@@ -634,17 +648,21 @@ def execute(args, emit, cancel):
 
         inputs = [Path(p).resolve(strict=True) for p in args.inputs]
         folders = [p for p in inputs if p.is_dir()]
+        output = Path(args.output).resolve()
         result = deliver(
             args.name,
-            Path(args.output).resolve(),
+            output,
             target=[args.game] if args.game else inputs,
             sources=[args.source_game] if args.source_game else [],
             scripts=folders,
             packages=[p for p in inputs if p.is_file()] + [p for f in folders for p in sorted(f.rglob('*.rpak'))],
             apply=not args.report_only,
+            copies=(copies := output.with_name(output.name + '_renamed')),  # the inputs are the user's and stay as they are
         )
         for _, text in messages(result):
             emit({'kind': 'log', 'message': text})
+        if result.get('changed'):
+            emit({'kind': 'log', 'message': f"{len(result['changed'])} files with new sound names were written to {copies}. Use them in place of the originals."})
         return result, 0
     if args.command == 'weapon':
         from weapon_port import assemble_weapon
@@ -689,10 +707,10 @@ def execute(args, emit, cancel):
         for value in args.manifests:
             core.check_cancel(cancel)
             source = Path(value).expanduser().resolve(strict=True)
-            state, data, _ = validated_manifest(source)
+            data = read_json(source)  # its assets are checked once, in the merged package below
             if data.get('version') != 8:
                 raise ValueError('Merge requires S3 RPAK v8 build manifests.')
-            asset_root = Path(data['assetsDir']).resolve(strict=True)
+            asset_root = (source.parent / data['assetsDir']).resolve(strict=True)
             if output.is_relative_to(asset_root):
                 raise ValueError('Merged output cannot be inside an input asset directory.')
             if source not in sources:
@@ -703,7 +721,11 @@ def execute(args, emit, cancel):
                     raise ValueError('Locate ' + key + ' before packing and validation.')
         output.mkdir(parents=True)
         core.check_cancel(cancel)
-        manifest, data = core.merge_projects(sources, output, args.name, deduplicate=args.deduplicate)
+        view = packages.manifest_core.View()
+        manifest, data = core.merge_projects(
+            sources, output, args.name, deduplicate=args.deduplicate, link=args.link, view=view
+        )
+        packages.prepare_packing_inputs(manifest, data['assetsDir'], view=view)
         report = output / 'deduplication.json'
         result = {
             'schema': 'resource-port-merge-v1',
@@ -740,7 +762,7 @@ def execute(args, emit, cancel):
         # the original manifest is never handed to a function that rewrites it.
         if args.output:
             state['outputDir'] = str(Path(args.output).expanduser().resolve())
-        data = manifest_core.manifest(state)
+        data = manifest_core._manifest_data(state)  # validated_manifest has checked it
         output = Path(data['outputDir']).resolve()
         reports = (
             Path(args.report_dir).resolve()
@@ -880,6 +902,7 @@ def execute(args, emit, cancel):
             'target': target,
             'output': args.output,
             'pack': args.pack,
+            'merged_later': args.merged_later,
             'package_name': args.name,
             'dependencies': deps,
             'verbose': args.verbose,
@@ -928,6 +951,10 @@ def main(argv=None):
         from resource_model.__main__ import main as native_main
 
         return native_main(native_args[1:])
+    if native_args and native_args[0] == 'weapons':
+        from weapons.build import main as weapons_main
+
+        return weapons_main(native_args[1:])
     # Keep machine output deterministic when launched from older Windows Python
     # versions whose redirected console encoding is otherwise locale-dependent.
     for stream in (sys.stdout, sys.stderr):

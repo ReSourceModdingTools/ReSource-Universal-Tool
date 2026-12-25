@@ -4,5 +4,24 @@
   "about": "Lets scripts share custom values between server and clients without using the stock script network variables. Use it when a mod needs its own networked values. Client and server both need it, together with the ResourceRuntimeNetwork mod.",
   "files": [
     "ResourceRuntime.dll"
+  ],
+  "binaries": "plugins/ResourceRuntime/build",
+  "data": [
+    {
+      "from": "plugins/ResourceRuntime/mod.vdf",
+      "to": "mods/ResourceRuntimeNetwork/mod.vdf"
+    },
+    {
+      "from": "plugins/ResourceRuntime/scripts/vscripts/scripts.rson",
+      "to": "mods/ResourceRuntimeNetwork/scripts/vscripts/scripts.rson"
+    },
+    {
+      "from": "plugins/ResourceRuntime/scripts/vscripts/sh_resource_runtime.gnut",
+      "to": "mods/ResourceRuntimeNetwork/scripts/vscripts/sh_resource_runtime.gnut"
+    },
+    {
+      "from": "plugins/ResourceRuntime/scripts/vscripts/sh_resource_runtime_schema.gnut",
+      "to": "mods/ResourceRuntimeNetwork/scripts/vscripts/sh_resource_runtime_schema.gnut"
+    }
   ]
 }

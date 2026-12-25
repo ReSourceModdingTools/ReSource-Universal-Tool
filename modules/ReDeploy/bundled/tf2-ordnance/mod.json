@@ -1,0 +1,22 @@
+{
+  "format": "resource-bundled-mod-v1",
+  "label": "Ordnance",
+  "about": "The ordnance of Titanfall 2: frag grenade, arc grenade, electric smoke, gravity star, firestar and satchel, with their models, animations, effects and sounds, thrown with the ordnance key. All of it is converted from your Titanfall 2. The server and every player need it.",
+  "category": "titanfall2",
+  "order": 70,
+  "needs": [
+    "core-script-overrides",
+    "vmt-materials"
+  ],
+  "sources": [
+    "tf2"
+  ],
+  "plugins": [
+    "native_offhand_input"
+  ],
+  "mods": [
+    "ResourceTitanfallOrdnance"
+  ],
+  "payload": "payload",
+  "recipe": "recipe.py"
+}

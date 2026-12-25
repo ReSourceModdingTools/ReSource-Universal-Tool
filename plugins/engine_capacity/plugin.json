@@ -4,5 +4,6 @@
   "about": "Raises the Season 3 limits for loaded assets, materials, image atlases, sound banks, sounds and weapon mod names. Use it when large maps, added sound banks or many mods run into those limits.",
   "files": [
     "resource_s3_asset_limit.dll"
-  ]
+  ],
+  "binaries": "foundation/runtime_diagnostics/build"
 }

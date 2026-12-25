@@ -4,5 +4,6 @@
   "about": "Loads the files in the overrides folder of each enabled mod in place of the game files with the same path, including core scripts. Use it for mods that change core scripts, configs or UI files without editing the game.",
   "files": [
     "ResourceCoreScriptOverrides.dll"
-  ]
+  ],
+  "binaries": "plugins/core_script_overrides"
 }

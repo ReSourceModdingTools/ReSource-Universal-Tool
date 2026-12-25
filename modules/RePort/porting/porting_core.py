@@ -15,6 +15,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[3] / 'foundation/scripts'))
 import rut_paths  # noqa: E402  (finds every scripts folder and the workspace)
+import rut_scratch  # noqa: E402
 
 
 from pathlib import Path
@@ -33,9 +34,13 @@ import re
 
 import shutil
 
+from contextvars import copy_context
+
 import struct
 
 import sys
+
+import threading
 
 import time
 
@@ -68,6 +73,18 @@ sys.path.insert(0, str(HERE / 'packing_tool'))
 if str(Path(__file__).resolve().parents[3]) not in sys.path:
     sys.path.append(str(Path(__file__).resolve().parents[3]))
     sys.path.append(str(rut_paths.ROOT / 'foundation/scripts'))
+
+
+# What the jobs of a port run import when they need it. Its workers load these as they start.
+WORKER_MODULES = (
+    'asset_inspection',
+    'port_models',
+    'port_materials',
+    'port_dependencies',
+    'convert_shader',
+    'import_tf2_material',
+    'resource_model.inspection',
+)
 
 
 def check_cancel(cancel):
@@ -562,6 +579,31 @@ def _ordered_io(function, items, *, cancel=None, worker_mib=256, limit=None):
                 future.cancel()
 
 
+def _inspect_all(items, target, dependencies, options, cancel, limit=None):
+    """inspect_one of each (file, root, evidence, options) in order, on every core."""
+    from resource_model.concurrency import spread
+
+    tasks = []
+    for file, root, evidence, own in items:
+        # Only this file's own record is read, so only that one travels to the worker.
+        path = str(file)
+        known = (evidence or {}).get(path)
+        tasks.append((path, target, dependencies, str(root), {path: known} if known else {}, own))
+    if (options or {}).get('model_backend') != 'serial' and len(tasks) > 1:
+        found = spread(_inspect_task, tasks)
+        if found is not None:
+            for row in found:
+                check_cancel(cancel)
+                yield row
+            return
+    yield from _ordered_io(_inspect_task, tasks, cancel=cancel, limit=limit)
+
+
+def _inspect_task(task):
+    path, target, dependencies, root, evidence, options = task
+    return inspect_one(path, target, dependencies, Path(root), evidence, options)
+
+
 def _inspection_limit(paths, options):
     """Honor model admission limits during concurrent inspection as well."""
     from resource_model.concurrency import resolve_execution
@@ -647,6 +689,8 @@ def scan(paths, target, dependencies=None, emit=None, cancel=None, evidence=None
 
     rows, seen = [], set()
     inspections = []
+    from port_packages import real_paths, tree_files
+    real = real_paths()
     automatic_evidence = {}
     scanned = set()
     for raw in paths:
@@ -661,12 +705,14 @@ def scan(paths, target, dependencies=None, emit=None, cancel=None, evidence=None
             receipt = root / '.port-reports/source-evidence.json'
             automatic_evidence[str(root)] = port_packages.load_source_evidence(root) if receipt.is_file() else {}
         local_evidence = evidence if evidence is not None else automatic_evidence[str(root)]
-        files = sorted(path.rglob('*')) if path.is_dir() else [path]
-        for file in files:
+        # The path is resolved and the walk leaves links out: every file in it is at its real place.
+        files = sorted(tree_files(path, without={'.port-reports'}, links='skip')) if path.is_dir() else [path]
+        for resolved in files:
             check_cancel(cancel)
-            if not file.is_file() or file.is_symlink() or '.port-reports' in file.parts:
+            file = resolved
+            if '.port-reports' in file.parts:
                 continue
-            key = str(file.resolve()).casefold()
+            key = str(resolved).casefold()
             if key in seen:
                 continue
             if file != path and file.name.casefold() == 'resource-export.json':
@@ -674,11 +720,7 @@ def scan(paths, target, dependencies=None, emit=None, cancel=None, evidence=None
                 if research_adapter.is_export_receipt(file):
                     continue
             seen.add(key)
-            inspections.append((file, root, local_evidence))
-
-    def inspect(item):
-        file, root, local_evidence = item
-        return inspect_one(file, target, dependencies, root, local_evidence, options)
+            inspections.append((resolved, root, local_evidence, options))
     # A large model must not serialize the independent texture and shader checks.
     models = []
     other = []
@@ -687,7 +729,7 @@ def scan(paths, target, dependencies=None, emit=None, cancel=None, evidence=None
     rows = [None] * len(inspections)
     for batch, limit in ((models, _inspection_limit((item[0] for _, item in models), options or {})), (other, None)):
         for (index, _), row in zip(
-            batch, _ordered_io(inspect, [item for _, item in batch], cancel=cancel, limit=limit)
+            batch, _inspect_all([item for _, item in batch], target, dependencies, options, cancel, limit)
         ):
             rows[index] = row
     del inspections, models, other
@@ -704,9 +746,18 @@ def scan(paths, target, dependencies=None, emit=None, cancel=None, evidence=None
     _add_break_pieces(rows, rows_by_path, target, dependencies, evidence, options, cancel)
     models = [row for row in rows if row['action'] == 'Convert model']
     companions = {}
+    resolved_files = {}
+
+    def known(raw):
+        """(path, key) of a file that many models name."""
+        if raw not in resolved_files:
+            source = real(raw)
+            resolved_files[raw] = source, str(source).casefold()
+        return resolved_files[raw]
+
     for row, found in _discover_models(models, options, cancel, evidence):
         check_cancel(cancel)
-        direct = {str(Path(p).resolve()).casefold() for p in found['direct_materials']}
+        direct = {known(p)[1] for p in found['direct_materials']}
         direct_materials.update(direct)
         for key in direct:
             model_material_families.setdefault(key, set()).add(found['draw_family'])
@@ -719,56 +770,62 @@ def scan(paths, target, dependencies=None, emit=None, cancel=None, evidence=None
         if found['missing']:
             row['note'] += ' Missing references: ' + ', '.join(found['missing'][:8])
         for raw in found['files']:
-            source = Path(raw).resolve()
-            key = str(source).casefold()
+            source, key = known(raw)
             model_context.add(key)
             if key not in rows_by_path and key not in companions:
-                companions[key] = (source, Path(row['_root']))
+                companions[key] = (source, Path(row['_root']), evidence, options)
     # Companion files first seen through a model are independent reads; inspect
     # them concurrently and append in discovery order.
-    def inspect_companion(item):
-        source, root = item
-        return inspect_one(source, target, dependencies, root, evidence, options)
-    for key, item in zip(companions, _ordered_io(inspect_companion, list(companions.values()), cancel=cancel)):
+    for key, item in zip(
+        companions, _inspect_all(list(companions.values()), target, dependencies, options, cancel)
+    ):
         rows.append(item)
         rows_by_path[key] = item
     del companions
 
-    def owner_context(item):
+    def owner_options(item):
+        """The options of each inspection that this file needs again for the models that use it."""
+        key = item['path'].casefold()
+        ext = Path(item['path']).suffix.lower()
+        own = options or {}
+        if ext == '.vmt':
+            families, colors = model_material_families[key], model_material_colors[key]
+            family = next(iter(families)) if len(families) == 1 and families <= {'rgdp', 'rgdc', 'sknp'} else None
+            color_stream = next(iter(colors)) if len(colors) == 1 else None
+            if (family, color_stream) != (own.get('vmt_draw_family'), own.get('vmt_vertex_color_stream')):
+                return [{**own, 'vmt_draw_family': family, 'vmt_vertex_color_stream': color_stream}]
+        elif ext == '.json' and len(model_material_families[key]) == 1:
+            (family,) = model_material_families[key]
+            if family in ('rgdc', 'sknp'):
+                frames = sorted(model_material_frames[key])
+                if not set(frames) <= {'packed', 'float32'}:
+                    raise ValueError('Unknown owner-derived normal/tangent profile')
+                geometry = {'model_json_geometry_target': 'rgdc'} if family == 'rgdc' else {}
+                return [{**own, 'model_json_frame_encoding': frame, **geometry} for frame in frames]
+        return []
+
+    def owner_context(item, again):
         key = item['path'].casefold()
         ext = Path(item['path']).suffix.lower()
         if ext == '.vmt' and key in model_material_families:
             families = model_material_families[key]
             family = next(iter(families)) if len(families) == 1 and families <= {'rgdp', 'rgdc', 'sknp'} else None
-            colors = model_material_colors[key]
-            color_stream = next(iter(colors)) if len(colors) == 1 else None
-            if (family, color_stream) != (
-                (options or {}).get('vmt_draw_family'),
-                (options or {}).get('vmt_vertex_color_stream'),
-            ):
-                item = inspect_one(
-                    item['path'],
-                    target,
-                    dependencies,
-                    Path(item['_root']),
-                    evidence,
-                    {**(options or {}), 'vmt_draw_family': family, 'vmt_vertex_color_stream': color_stream},
-                )
+            if again:
+                (item,) = again
+            if family == 'sknp' and item['action'] == 'Convert hologram':
+                # The shader must read the vertex frame each owning model was written with.
+                return [
+                    dict(item, id=f"{item['id']}:frame:{frame}", _material_frame_encoding=frame)
+                    for frame in sorted(model_material_frames[key])
+                ]
         if ext == '.json' and key in model_material_families:
             # Packed material metadata needs the same actual output-geometry
             # context as VMTs. A Source rigid model is written as float RGDC;
             # its material must not silently take a packed-position RGDP route.
             families = model_material_families[key]
             if len(families) == 1 and families <= {'rgdc', 'sknp'}:
-                frames = sorted(model_material_frames[key])
-                if not set(frames) <= {'packed', 'float32'}:
-                    raise ValueError('Unknown owner-derived normal/tangent profile')
                 variants = []
-                for frame in frames:
-                    context = {**(options or {}), 'model_json_frame_encoding': frame}
-                    if families == {'rgdc'}:
-                        context['model_json_geometry_target'] = 'rgdc'
-                    variant = inspect_one(item['path'], target, dependencies, Path(item['_root']), evidence, context)
+                for frame, variant in zip(sorted(model_material_frames[key]), again):
                     variant['_owner_family'] = next(iter(families))
                     variant['_material_frame_encoding'] = frame
                     variant['id'] += ':frame:' + frame
@@ -785,7 +842,16 @@ def scan(paths, target, dependencies=None, emit=None, cancel=None, evidence=None
     # Re-inspect only files with an actual owner-dependent variant. Keep
     # secondary frame variants after all primary rows, in the same order.
     owned = [(i, r) for i, r in enumerate(rows) if r['path'].casefold() in model_material_families]
-    for (index, _), variants in zip(owned, _ordered_io(owner_context, [r for _, r in owned], cancel=cancel)):
+    plans = [owner_options(row) for _, row in owned]
+    again = _inspect_all(
+        [(row['path'], row['_root'], evidence, own) for (_, row), plan in zip(owned, plans) for own in plan],
+        target,
+        dependencies,
+        options,
+        cancel,
+    )
+    for (index, row), plan in zip(owned, plans):
+        variants = owner_context(row, [next(again) for _ in plan])
         rows[index] = variants[0]
         rows.extend(variants[1:])
     for item in rows:
@@ -984,10 +1050,16 @@ def safe_copy(source, root, destination, link_textures=False, link_all=False):
     relative = source.relative_to(root)
     target = Path(destination) / relative
     target.parent.mkdir(parents=True, exist_ok=True)
+    copy_into(source, target, relative, link=link_all or link_textures and source.suffix.lower() == '.dds')
+    return target
+
+
+def copy_into(source, target, relative, link=False):
+    """Place 1 asset file. A 2nd file for the same place must hold the same bytes."""
     if target.exists():
-        if digest(target) != digest(source):
+        if not os.path.samefile(source, target) and digest(target) != digest(source):
             raise ValueError('Conflicting asset output path: ' + str(relative))
-    elif link_all or link_textures and source.suffix.lower() == '.dds':
+    elif link:
         # Merged textures are never edited in place: share the job's bytes instead of a 2nd copy.
         try:
             os.link(source, target)
@@ -995,7 +1067,6 @@ def safe_copy(source, root, destination, link_textures=False, link_all=False):
             shutil.copy2(source, target)
     else:
         shutil.copy2(source, target)
-    return target
 
 
 def convert_map_material(original, source, root, job, package, name, family, normal_tangent_profile='packed'):
@@ -1115,7 +1186,7 @@ def prepare_model_dependencies(rows, run, target, dependencies, options, emit, c
         root = Path(identity)
         for original, meta in items.items():
             destination = shared / Path(original).relative_to(root)
-            if destination.is_file() and digest(destination) == meta['sha256']:
+            if destination.is_file() and port_packages._sha256(destination) == meta['sha256']:
                 if str(destination) in evidence and evidence[str(destination)] != meta:
                     raise ValueError('Conflicting local source identity.')
                 evidence[str(destination)] = meta
@@ -1149,13 +1220,21 @@ def prepare_model_dependencies(rows, run, target, dependencies, options, emit, c
     )
     # Map newly resolved materials to their owning selected model jobs.
     direct_materials = set()
+    resolved_names = {}
+
+    def real_name(raw):
+        if raw not in resolved_names:
+            resolved_names[raw] = str(real(raw))
+        return resolved_names[raw]
+
+    real = port_packages.real_paths()
     for model in models:
         source = shared / Path(model['path']).relative_to(model['_root'])
         found = model_results[str(source.resolve())]
-        direct_materials.update(str(Path(file).resolve()) for file in found['direct_materials'])
+        direct_materials.update(real_name(file) for file in found['direct_materials'])
         owners = model.get('_origin_ids') or [model['id']]
         for file in [str(source), *found['files']]:
-            origins.setdefault(str(Path(file).resolve()), set()).update(owners)
+            origins.setdefault(real_name(file), set()).update(owners)
     absent = set(resolved['missing']) if models and options.get('map_material_fallback') and packages else set()
     for row in prepared:
         if absent and row['path'] in model_results:
@@ -1235,7 +1314,10 @@ def stage_native(rows, destination, package_name, emit, warnings=None, allow_ext
     return projects
 
 
-def merge_projects(projects, destination, name, *, deduplicate=True, resume=False):
+def merge_projects(projects, destination, name, *, deduplicate=True, resume=False, link=False, view=None):
+    """1 project with the files of several. link shares the files with the projects instead of copying them. That is for
+    projects nobody edits by hand; RUT itself replaces a changed file and never writes into it. view: a new manifest_core.View that remembers what is
+    read of the finished project, for the packing check after it."""
 
     import manifest_core
     if type(deduplicate) is not bool:
@@ -1266,9 +1348,18 @@ def merge_projects(projects, destination, name, *, deduplicate=True, resume=Fals
     def gather(item):
         project_index, (data, root) = item
         files = []
-        for source in root.rglob('*'):
-            if source.is_file():
-                if source.relative_to(root).as_posix() == 'conversion.json':
+        for folder, _, names in os.walk(root):
+            folder = Path(folder)
+            inside = folder.relative_to(root)
+            # A linked folder may lead out of the project; its files are then refused.
+            if not folder.resolve(strict=True).is_relative_to(root):
+                raise ValueError('Asset folder leaves its project: ' + str(folder))
+            for file in names:
+                source = folder / file
+                if source.is_symlink() and not source.resolve(strict=True).is_relative_to(root):
+                    raise ValueError('Asset file leaves its project: ' + str(source))
+                relative = (inside / file).as_posix()
+                if relative == 'conversion.json':
                     receipt = json.loads(source.read_text(encoding='utf-8'))
                     declared = any(
                         str(Path(entry['_path']).with_suffix('.json')).replace('\\', '/') == 'conversion.json'
@@ -1285,12 +1376,11 @@ def merge_projects(projects, destination, name, *, deduplicate=True, resume=Fals
                         provenance.parent.mkdir(parents=True, exist_ok=True)
                         shutil.copyfile(source, provenance)
                         continue
-                relative = source.relative_to(root).as_posix()
-                files.append((os.path.normcase(relative), source, root))
+                files.append((os.path.normcase(relative), source, relative))
         return data, files
     for data, files in _ordered_io(gather, list(enumerate(prepared))):
-        for relative, source, root in files:
-            copy_jobs.setdefault(relative, []).append((source, root))
+        for key, source, relative in files:
+            copy_jobs.setdefault(key, []).append((source, relative))
         for entry in data['files']:
             input_declarations += 1
             key = (entry['_type'], entry['_path'].replace('\\', '/').casefold())
@@ -1298,16 +1388,16 @@ def merge_projects(projects, destination, name, *, deduplicate=True, resume=Fals
                 raise ValueError('Conflicting asset declarations: ' + entry['_path'])
             entries[key] = entry
 
-    def copy_group(group):
-        # All collisions for one destination stay in the same worker. Preserve
-        # exact-byte conflict checks before accepting repeated shared assets.
-        for source, root in group:
-            safe_copy(source, root, assets, link_textures=True)
-    for _ in _ordered_io(copy_group, copy_jobs.values(), worker_mib=64):
-        pass
+    def place(group):
+        # All files for 1 place stay together for the exact-byte check.
+        for source, relative in group:
+            copy_into(source, assets / relative, relative, link=link or source.suffix.lower() == '.dds')
+    for folder in sorted({(assets / group[0][1]).parent for group in copy_jobs.values()}):
+        folder.mkdir(parents=True, exist_ok=True)
+    rut_scratch.by_folder(place, copy_jobs.values(), lambda group: assets / group[0][1])
     from port_dedup import deduplicate_assets, order_entries_for_packing
     deduplicated, report = deduplicate_assets(list(entries.values()), assets, texture_content=deduplicate)
-    deduplicated = order_entries_for_packing(deduplicated, assets)
+    deduplicated = order_entries_for_packing(deduplicated, assets, view=view)
     report['dependency_first_material_order'] = True
     report['source_manifest_declarations'] = input_declarations
     report['same_path_duplicates_removed'] = input_declarations - len(entries)
@@ -1324,8 +1414,6 @@ def merge_projects(projects, destination, name, *, deduplicate=True, resume=Fals
     }
     path = destination / 'build.json'
     path.write_text(json.dumps(result, indent=2), encoding='utf-8')
-    import port_packages
-    port_packages.prepare_packing_inputs(path, assets)
     return path, result
 
 
@@ -1365,7 +1453,8 @@ def _material_worker(index, row, job, options, cache):
 
 
 def _convert_material_job(index, row, job, options):
-    with shader_module('skinned_frame_policy').vertex_color_profile(row.get('_material_vertex_color')):
+    policy = shader_module('skinned_frame_policy')
+    with policy.vertex_color_profile(row.get('_material_vertex_color')), policy.frame_profile(row.get('_material_frame_encoding', 'packed')):
         return _convert_material_row(index, row, job, options)
 
 
@@ -1623,6 +1712,38 @@ def _material_batch(active, run, options, keys, emit, cancel, finished=None):
     return _project_batch(tasks, policy, keys, emit, cancel, _material_worker, 'materials', finished=finished)
 
 
+def _source_roots(active):
+    return sorted({str(Path(row['_root']).resolve()) for row in active if row.get('_root')})
+
+
+def _camo_materials(active):
+    """Source materials that carry the native camo flag."""
+    found = []
+    for row in active:
+        path = Path(row['path'])
+        if row.get('_type') == 'matl' and path.suffix.lower() == '.json':
+            flags = json.loads(path.read_text(encoding='utf-8-sig')).get('glueFlags', 0)
+            if (flags if isinstance(flags, int) else int(flags, 0)) & 0x40000:
+                found.append(str(path))
+    return found
+
+
+def _in_background(scope, cancel, work):
+    """Start work(stop) on its own thread and return the call that waits for its result.
+
+    Leaving the scope sets stop and waits, so that nothing writes to a run that has ended.
+    """
+    ended = threading.Event()
+
+    class Stop:
+        def is_set(self):
+            return ended.is_set() or (cancel is not None and cancel.is_set())
+
+    pool = scope.enter_context(futures.ThreadPoolExecutor(max_workers=1))
+    scope.callback(ended.set)
+    return pool.submit(copy_context().run, work, Stop()).result
+
+
 def _project_batch(tasks, policy, keys, emit, cancel, worker, label, *, worker_limit=None, finished=None):
     from port_jobs import project, material_groups, project_workers
     results = {}
@@ -1644,7 +1765,7 @@ def _project_batch(tasks, policy, keys, emit, cancel, worker, label, *, worker_l
                         return worker(*args)
                     return pool.submit(worker, *args).result()
                 try:
-                    return project(keys.cache, key, job, produce)
+                    return project(keys.cache, key, job, produce, pool)
                 except Exception as error:
                     error.add_note(label + ': ' + str(row['path']))
                     raise
@@ -1815,12 +1936,14 @@ def run_port(rows, options, emit=None, cancel=None):
         run, 'port:' + str(output) + ':' + name, project=os.environ.get('RESOURCE_UNIVERSAL_PROJECT')
     )
     log_path = run / 'port.log'
+    # Kept open: a virus scanner checks the whole file each time it is opened, and there are thousands of lines.
+    log, writing = log_path.open('a', encoding='utf-8', buffering=1), threading.Lock()
     outer_emit = emit
 
     def emit(item):
         if item.get('kind') == 'log':
-            with log_path.open('a', encoding='utf-8') as stream:
-                stream.write(item['message'] + '\n')
+            with writing:
+                log.write(item['message'] + '\n')
         if outer_emit:
             outer_emit(item)
     report = {
@@ -1839,12 +1962,14 @@ def run_port(rows, options, emit=None, cancel=None):
     from batch_work_cache import cache_scope, cache_summary
     work_cache = Path(options.get('work_cache') or output / '.resource-port-work-cache').resolve()
     from contextlib import ExitStack
-    from resource_model.concurrency import model_batch
+    from resource_model.concurrency import model_batch, start_workers
     scope = ExitStack()
     scoped_cache = scope.enter_context(cache_scope(work_cache if options.get('deduplicate', True) else None))
     scope.enter_context(model_batch())
     try:
         event(emit, 'Starting experimental Apex Season 3 port.')
+        if options.get('model_backend') != 'serial':
+            start_workers(len(rows), WORKER_MODULES)
         emit({'kind': 'stage', 'stage': 'inspect', 'count': len(rows)})
         expanded = []
         for row in rows:
@@ -2070,6 +2195,33 @@ def run_port(rows, options, emit=None, cancel=None):
             register_material_links(aliases, link, row.get('_source_guid'))
         from port_jobs import JobKeys, project
         keys = JobKeys(scoped_cache, options)
+        import port_camos
+
+        camo_context = camos = None
+        if options.get('convert_camos', True):
+            camo_packages = list(options.get('source_packages', []))
+            for source_row in rows:
+                camo_packages.extend(source_row.get('_packages', []))
+                camo_packages.extend(source_row.get('_request', {}).get('packages', []))
+            camo_context = {
+                'reader': dependencies.get('rsx'),
+                'packages': list(dict.fromkeys(camo_packages)),
+                'inputs': [row['path'] for row in rows],
+            }
+            if any(row['action'] == 'Convert model' for row in active) and _camo_materials(active):
+                # Only source packages are needed for these, so they are read while the materials and models convert.
+                camos = _in_background(
+                    scope,
+                    cancel,
+                    lambda stop: port_camos.begin_acquire(
+                        run,
+                        roots=_source_roots(active),
+                        palette=options.get('camo_palette'),
+                        cancel=stop,
+                        emit=emit,
+                        source_context=camo_context,
+                    ),
+                )
         report.update(job_cache_hits=0, job_cache_misses=0)
         completed = set()
 
@@ -2083,11 +2235,15 @@ def run_port(rows, options, emit=None, cancel=None):
                 emit({'kind': 'asset', 'id': original_id, 'status': 'Converted', 'path': row['path']})
             emit({'kind': 'progress', 'value': 5 + 65 * len(completed) / len(active)})
         emit({'kind': 'stage', 'stage': 'convert', 'count': len(active)})
+        # A model needs no converted material: its material links are written after both batches.
+        models = _in_background(
+            scope, cancel, lambda stop: _model_batch(active, run, options, keys, emit, stop, finished)
+        )
         materials = _material_batch(active, run, options, keys, emit, cancel, finished)
-        model_results = _model_batch(active, run, options, keys, emit, cancel, finished)
+        model_results = models()
         fallbacks = {}
         # Source hashes are independent streaming reads; hash them concurrently.
-        source_digests = list(_ordered_io(lambda row: digest(Path(row['path'])), active, cancel=cancel))
+        source_digests = list(_ordered_io(lambda row: port_packages._sha256(row['path']), active, cancel=cancel))
         for index, row in enumerate(active):
             check_cancel(cancel)
             source = Path(row['path'])
@@ -2212,7 +2368,13 @@ def run_port(rows, options, emit=None, cancel=None):
 
                     def convert_model():
                         return port_models.convert_model(
-                            source, job, dependencies, emit=emit, cancel=cancel, **_model_options(options)
+                            source,
+                            job,
+                            dependencies,
+                            emit=emit,
+                            cancel=cancel,
+                            converted_before=[Path(row['assets_dir']).parent for _, row in converted_models],
+                            **_model_options(options),
                         )
                     converted, hit = project(scoped_cache, keys.key(row, index), job, convert_model)
                 if converted.get('manifest'):
@@ -2255,38 +2417,22 @@ def run_port(rows, options, emit=None, cancel=None):
                     fallbacks[family] = link
                 register_material_links([route], fallbacks[family])
         _relink_models(converted_models, material_links, frame_material_links, options, report, emit, cancel)
-        manifest, data = merge_projects(projects, run, name, deduplicate=options.get('deduplicate', True))
+        manifest, data = merge_projects(projects, run, name, deduplicate=options.get('deduplicate', True), link=True)
         if options.get('convert_camos', True):
-            from port_camos import convert_graph
-            camo_packages = list(options.get('source_packages', []))
-            for source_row in rows:
-                camo_packages.extend(source_row.get('_packages', []))
-                camo_packages.extend(source_row.get('_request', {}).get('packages', []))
-            report['camos'] = convert_graph(
+            report['camos'] = port_camos.convert_graph(
                 manifest,
                 data,
-                roots=sorted({str(Path(row['_root']).resolve()) for row in active if row.get('_root')}),
+                roots=_source_roots(active),
                 palette=options.get('camo_palette'),
                 cancel=cancel,
                 emit=emit,
-                source_context={
-                    'reader': dependencies.get('rsx'),
-                    'packages': list(dict.fromkeys(camo_packages)),
-                    'inputs': [row['path'] for row in rows],
-                },
+                source_context=camo_context,
+                acquired=camos,
             )
             if report['camos']['status'] == 'not-applicable' and any(
                 entry['_type'] == 'mdl_' for entry in data['files']
             ):
-                original_camos = []
-                for row in active:
-                    source_path = Path(row['path'])
-                    if row.get('_type') == 'matl' and source_path.suffix.lower() == '.json':
-                        original_meta = json.loads(source_path.read_text(encoding='utf-8-sig'))
-                        flags = original_meta.get('glueFlags', 0)
-                        flags = flags if isinstance(flags, int) else int(flags, 0)
-                        if flags & 0x40000:
-                            original_camos.append(str(source_path))
+                original_camos = _camo_materials(active)
                 if original_camos:
                     raise ValueError(
                         'The selected material conversion profile does not retain a native camo shader contract. '
@@ -2301,7 +2447,9 @@ def run_port(rows, options, emit=None, cancel=None):
             + str(report['deduplication'].get('same_path_duplicates_removed', 0))
             + ' shared declarations consolidated after the pre-conversion plan.',
         )
-        event(emit, f'Validated {len(data["files"])} output asset declarations and their required companions.')
+        if not options.get('pack') and not options.get('merged_later'):
+            port_packages.prepare_packing_inputs(manifest, data['assetsDir'])
+        event(emit, f'Converted {len(data["files"])} output asset declarations and their required companions.')
         emit({'kind': 'progress', 'value': 80})
         if options.get('pack'):
             # The strict native validation immediately below checks the final
@@ -2367,6 +2515,7 @@ def run_port(rows, options, emit=None, cancel=None):
                 sources=origins,
                 sequences=sequences,
                 models=[row['path'] for row in active if row['action'] == 'Convert model'],
+                packages=[package] if options.get('pack') else (),
             )
             for warning, text in port_sounds.messages(report['sounds']):
                 if warning:
@@ -2399,6 +2548,7 @@ def run_port(rows, options, emit=None, cancel=None):
     finally:
         report['work_cache'] = cache_summary(work_cache) if options.get('deduplicate', True) else {'enabled': False}
         scope.close()
+        log.close()
         (run / 'report.json').write_text(json.dumps(report, indent=2), encoding='utf-8')
         try:
             universal_cleanup.finish(retention, report.get('status') == 'complete')

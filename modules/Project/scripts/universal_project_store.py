@@ -45,6 +45,12 @@ def path_key(path):
     return os.path.normcase(str(path))
 
 
+def _related(pins, path):
+    """Whether path is one of pins, inside one or above one."""
+    key = path_key(path)
+    return any(key == p or key.startswith(p.rstrip(os.sep) + os.sep) or p.startswith(key.rstrip(os.sep) + os.sep) for p in map(path_key, pins))
+
+
 def _dump(value):
     return json.dumps(value, separators=(',', ':'), ensure_ascii=True)
 
@@ -269,6 +275,21 @@ class Session:
             if key not in rows and any(pk == k or pk.startswith(k.rstrip(os.sep) + os.sep) for k in keys):
                 result.append(self._a[key])
         return result
+
+    def touches(self, paths):
+        """Whether any stored row lies at, inside or above one of these paths (indexed, reads no row)."""
+        for key in dict.fromkeys(map(path_key, paths)):
+            prefix = key.rstrip(os.sep) + os.sep
+            above, folder = [key], os.path.dirname(key)
+            while folder != above[-1]:
+                above.append(folder)
+                folder = os.path.dirname(folder)
+            if self.con.execute(
+                'SELECT 1 FROM artifacts WHERE path_key IN (SELECT value FROM json_each(?)) OR (path_key>=? AND path_key<?) LIMIT 1',
+                (_dump(above), prefix, prefix[:-1] + chr(ord(os.sep) + 1)),
+            ).fetchone():
+                return True
+        return any(self._a[key]['path'] and _related([self._a[key]['path']], path) for key in self._a_new for path in paths)
 
     def children(self, ids):
         """Artifacts whose expanded inputs or producer inputs contain ids (flushed state)."""

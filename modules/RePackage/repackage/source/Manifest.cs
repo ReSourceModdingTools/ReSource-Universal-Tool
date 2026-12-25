@@ -85,6 +85,8 @@ internal static class AssetGuid
 internal sealed class AssetInput(BuildManifest manifest, JsonElement entry)
 {
     internal JsonElement Entry { get; } = entry;
+    // The parsed companion file, once a step has read it.
+    internal JsonElement? Sidecar { get; set; }
     internal string Type => Entry.RequiredString("_type");
     internal string Path => Entry.RequiredString("_path").Replace('\\', '/');
     internal ulong Guid => Entry.TryGetProperty("$guid", out JsonElement guid) ? AssetGuid.Parse(guid) : AssetGuid.Hash(Path);
@@ -188,6 +190,34 @@ internal sealed class BuildManifest
             Add(input);
             declared.Add(input);
         }
+        OpenSources();
+    }
+
+    // Windows and antivirus programs check a file the first time it is opened. Encoding opens one file after
+    // another and would wait for each check, so all sources and their companions are opened on every core first.
+    private void OpenSources()
+    {
+        var folders = declared.Select(input => Resolve(input.Path)).GroupBy(path => Path.GetDirectoryName(path)!,
+            path => Path.GetFileNameWithoutExtension(path), StringComparer.OrdinalIgnoreCase);
+        string[] sources = folders.AsParallel().SelectMany(folder =>
+        {
+            var stems = folder.ToHashSet(StringComparer.OrdinalIgnoreCase);
+            return Directory.Exists(folder.Key)
+                ? Directory.EnumerateFiles(folder.Key).Where(file => stems.Contains(Path.GetFileNameWithoutExtension(file)))
+                : [];
+        }).ToArray();
+        Parallel.ForEach(sources, file =>
+        {
+            try
+            {
+                using var source = new FileStream(file, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete, 1);
+                source.ReadByte();
+            }
+            catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+            {
+                // The encoder reports a source that it needs and cannot read.
+            }
+        });
     }
 
     private static bool DeviceName(string name) =>
@@ -350,6 +380,8 @@ internal sealed class BuildManifest
 
     internal IReadOnlyList<AssetInput> Plan()
     {
+        // Planning and encoding both need the material files: every core reads them once.
+        Parallel.ForEach(declared.Where(input => input.Type == "matl"), RenderAssets.PrepareMaterial);
         // An explicitly declared stage owns its GUID before embedded MSW stages are visited.
         foreach (AssetInput input in declared.OrderBy(input => input.Type == "shdr" ? 0 : 1))
             Visit(input);

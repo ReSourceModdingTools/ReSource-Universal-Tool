@@ -1,0 +1,9 @@
+#base "npc_stalker_tf2_port.txt"
+
+npc_stalker_crawling
+{
+    DefaultModelName "@models/robots/stalker/robot_stalker.mdl@"
+    DefaultModelName_IMC "@models/robots/stalker/robot_stalker.mdl@"
+    DefaultModelName_MIL "@models/robots/stalker/robot_stalker.mdl@"
+    BehaviorSelector "behavior_stalker_crawling"
+}

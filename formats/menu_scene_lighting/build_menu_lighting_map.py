@@ -77,7 +77,7 @@ def emit(source_dir, target_dir, out_dir):
         raise ValueError('Native worldlight count limit exceeded')
     maps = out / 'maps'
     maps.mkdir(parents=True, exist_ok=True)
-    env_report = build(source_env, env, maps / env.name)
+    env_report = build(source_env, env, maps / env.name, len(map_values))
     expected = list(range(len(map_values), len(map_values) + len(rows)))
     if env_report['new_tweak_indices'] != expected:
         raise ValueError('Entity tweak slots do not align with compiled tweak table')

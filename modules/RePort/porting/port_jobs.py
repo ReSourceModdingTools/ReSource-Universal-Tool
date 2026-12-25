@@ -157,25 +157,13 @@ def project_workers(workers):
 
 
 def material_groups(tasks, *, worker_limit=None):
-    """Group jobs ending in input byte count by their safe process grant."""
+    """All jobs together on every core. The pool itself measures memory while they run."""
     from resource_model.concurrency import resolve_execution
 
-    # Keep outliers out of the regular batch so they cannot serialize all other work.
-    groups = {}
-    grants = {}
-    for task in tasks:
-        workers = resolve_execution(None, 'process', len(tasks), task[-1])['workers']
-        if worker_limit is not None:
-            workers = min(workers, worker_limit)
-        if os.name == 'nt':
-            workers = min(workers, 61)  # Windows ProcessPoolExecutor limit.
-        # Bucket similar sizes for pool reuse, but retain the smallest real
-        # CPU/RAM grant in each group (e.g. 12 available workers can use 12).
-        bucket = workers.bit_length()
-        groups.setdefault(bucket, []).append(task)
-        grants[bucket] = min(grants.get(bucket, workers), workers)
-    for bucket, group in groups.items():
-        yield min(grants[bucket], len(group)), group
+    tasks = list(tasks)
+    if tasks:
+        workers = resolve_execution(None, 'process', len(tasks))['workers']
+        yield workers if worker_limit is None else min(workers, worker_limit), tasks
 
 
 def rebase(raw, old, new):
@@ -186,8 +174,16 @@ def rebase(raw, old, new):
     return raw
 
 
-def project(cache, key, job, produce):
-    """Stream large jobs to disk. Publish a receipt only after a successful conversion."""
+def _store(job, result, temporary):
+    with ZipFile(temporary, 'w') as archive:
+        archive.writestr('result.json', json.dumps(dict(job=str(job), result=result)))
+        for path in job.rglob('*'):
+            archive.write(path, path.relative_to(job).as_posix())
+    return _sha(temporary)
+
+
+def project(cache, key, job, produce, pool=None):
+    """Stream large jobs to disk. Publish a receipt only after a successful conversion. The pool also writes the cache."""
     if not key:
         return produce(), False
     folder = cache / 'jobs'
@@ -230,16 +226,14 @@ def project(cache, key, job, produce):
             if not hit:
                 result = produce()
                 temporary = Path(temp) / 'job.bin'
-                with ZipFile(temporary, 'w') as archive:
-                    archive.writestr('result.json', json.dumps(dict(job=str(job), result=result)))
-                    for path in job.rglob('*'):
-                        archive.write(path, path.relative_to(job).as_posix())
+                store = (Path(job), result, temporary)
+                digest = pool.submit(_store, *store).result() if pool else _store(*store)
                 os.replace(temporary, blob)
             record = dict(
                 identity=dict(schema='resource-work-cache-v1', namespace='jobs'),
                 key=key,
                 bytes=blob.stat().st_size,
-                sha256=previous['sha256'] if hit else _sha(blob),
+                sha256=previous['sha256'] if hit else digest,
                 last_access_utc_seconds=time.time(),
             )
             for name, increment in [('hits', hit), ('misses', not hit), ('invalidations', bool(previous) and not hit)]:

@@ -1,0 +1,959 @@
+untyped
+// ReSource implementation of retail TF2 reward contracts. Server behavior references:
+// Northstar.CustomServers 1.31.4 burnmeter/_burnmeter.gnut and sv_item_inventory.gnut.
+// This is an S3 adaptation, not recovered retail server source.
+global function ResourceTF2Boost_Init
+global function ResourceTF2Boost_RegisterNetworkVars
+global function ResourceTF2Boost_GetReward
+global function ResourceTF2Boost_GetSkin
+global function ResourceTF2Boost_GetSelected
+global function ResourceTF2Boost_GetCount
+global function ResourceTF2Boost_GetProgress
+global function ResourceTF2Boost_CanUseWeapon
+global function ResourceTF2Boost_TryUseWeapon
+global function ResourceTF2Boost_BeginCritical
+global function ResourceTF2Boost_EndCriticalForWeapon
+#if SERVER
+global function ResourceTF2Boost_GetDamageSourceID
+global function ResourceTF2Boost_SetSelected
+global function ResourceTF2Boost_GrantReward
+global function ResourceTF2Boost_AddMeter
+global function ResourceTF2Boost_TrackTurret
+global function ResourceTF2Boost_GetTurretCount
+global function ResourceTF2Boost_GetEntityReward
+global function ResourceTF2Boost_SetEntityReward
+#endif
+
+global struct ResourceTF2BoostReward
+{
+    int id
+    string ref
+    string label
+    string description
+    asset icon
+    string weapon
+    string mod
+    int skin
+    float threshold
+    string userType
+    bool selectable
+}
+
+#if SERVER
+struct ResourceTF2BoostSnapshot
+{
+    vector origin
+    vector angles
+    vector velocity
+    bool crouched
+}
+struct ResourceTF2BoostState
+{
+    string selected = "burnmeter_amped_weapons"
+    array<string> inventory
+    array<ResourceTF2BoostSnapshot> history
+    float progress = 0.0
+    bool enabled = false
+    bool rewardEarned = false
+    bool popPending = false
+    int criticalDepth = 0
+    int generation = 0
+    float lastConsume = -1.0
+    array<entity> turrets
+}
+#endif
+
+struct
+{
+    bool initialized = false
+    array<ResourceTF2BoostReward> rewards
+    table<string, int> rewardIds
+#if SERVER
+    table<entity, ResourceTF2BoostState> players
+    table<entity, string> entityRewards
+    table<entity, array<string> > ampMods
+    table<entity, int> ampedGeneration
+#endif
+} file
+
+void function ResourceTF2Boost_RegisterNetworkVars()
+{
+    RegisterNetworkedVariable( "resourceTf2BoostSelected", SNDC_PLAYER_EXCLUSIVE, SNVT_INT, 1 )
+    RegisterNetworkedVariable( "resourceTf2BoostTop", SNDC_PLAYER_EXCLUSIVE, SNVT_INT, -1 )
+    RegisterNetworkedVariable( "resourceTf2BoostCount", SNDC_PLAYER_EXCLUSIVE, SNVT_INT, 0 )
+    RegisterNetworkedVariable( "resourceTf2BoostProgress", SNDC_PLAYER_EXCLUSIVE, SNVT_FLOAT_RANGE, 0.0, 0.0, 1.0 )
+}
+
+void function ResourceTF2Boost_Init()
+{
+    if ( file.initialized )
+        return
+    file.initialized = true
+    ResourceTF2Boost_LoadRewardData()
+#if SERVER
+    RegisterSignal( "ResourceTF2Boost_History" )
+    AddCallback_OnClientConnected( ResourceTF2Boost_Connected )
+    AddCallback_OnClientDisconnected( ResourceTF2Boost_Disconnected )
+    AddCallback_OnPlayerRespawned( ResourceTF2Boost_Respawned )
+    AddCallback_OnPlayerKilled( ResourceTF2Boost_Killed )
+    AddCallback_OnNPCKilled( ResourceTF2Boost_Killed )
+    foreach ( entity player in GetPlayerArray() )
+        ResourceTF2Boost_Connected( player )
+#endif
+}
+
+ResourceTF2BoostReward function ResourceTF2Boost_GetReward( string ref )
+{
+    Assert( ref in file.rewardIds, "Unknown TF2 boost: " + ref )
+    return file.rewards[file.rewardIds[ref]]
+}
+
+string function ResourceTF2Boost_GetSelected( entity player )
+{
+#if SERVER
+    return ResourceTF2Boost_State( player ).selected
+#else
+    int id = player.GetPlayerNetInt( "resourceTf2BoostSelected" )
+    return id >= 0 && id < file.rewards.len() ? file.rewards[id].ref : ""
+#endif
+}
+
+int function ResourceTF2Boost_GetCount( entity player )
+{
+#if SERVER
+    return ResourceTF2Boost_State( player ).inventory.len()
+#else
+    return player.GetPlayerNetInt( "resourceTf2BoostCount" )
+#endif
+}
+
+float function ResourceTF2Boost_GetProgress( entity player )
+{
+#if SERVER
+    return ResourceTF2Boost_State( player ).progress
+#else
+    return player.GetPlayerNetFloat( "resourceTf2BoostProgress" )
+#endif
+}
+
+string function ResourceTF2Boost_WeaponRef( entity weapon )
+{
+    entity owner = weapon.GetWeaponOwner()
+    if ( !IsValid( owner ) )
+        return ""
+#if SERVER
+    ResourceTF2BoostState state = ResourceTF2Boost_State( owner )
+    return state.inventory.len() > 0 ? state.inventory.top() : ""
+#else
+    int id = owner.GetPlayerNetInt( "resourceTf2BoostTop" )
+    return id >= 0 && id < file.rewards.len() ? file.rewards[id].ref : ""
+#endif
+}
+
+int function ResourceTF2Boost_GetSkin( entity weapon )
+{
+    string ref = ResourceTF2Boost_WeaponRef( weapon )
+    return ref in file.rewardIds ? ResourceTF2Boost_GetReward( ref ).skin : 0
+}
+
+bool function ResourceTF2Boost_CanUseWeapon( entity weapon, entity player )
+{
+    if ( !IsValid( player ) || !player.IsPlayer() || !IsAlive( player ) || !IsValid( weapon ) )
+        return false
+    if ( player.IsPhaseShifted() || player.ContextAction_IsInVehicle() )
+        return false
+    if ( player.GetOffhandWeapon( 4 ) != weapon )
+        return false
+    string ref = ResourceTF2Boost_WeaponRef( weapon )
+    if ( !(ref in file.rewardIds) )
+        return false
+    ResourceTF2BoostReward reward = ResourceTF2Boost_GetReward( ref )
+    if ( reward.weapon != weapon.GetWeaponClassName() )
+        return false
+    if ( reward.userType == "PILOT_ONLY" && player.IsTitan() )
+        return false
+    // These require their real Titan/Harvester/Rodeo systems, not a cosmetic substitute.
+    if ( ref == "burnmeter_nuke_titan" || ref == "burnmeter_harvester_shield" || ref == "burnmeter_rodeo_grenade" )
+        return false
+#if SERVER
+    ResourceTF2BoostState state = ResourceTF2Boost_State( player )
+    if ( state.popPending || state.lastConsume == Time() )
+        return false
+    if ( ref == "burnmeter_radar_jammer" )
+    {
+        bool enemyRadarExists = false
+        foreach ( entity enemy in GetPlayerArray() )
+            if ( IsAlive( enemy ) && IsEnemyTeam( player.GetTeam(), enemy.GetTeam() ) )
+                enemyRadarExists = true
+        if ( !enemyRadarExists )
+            return false
+    }
+    if ( ref == "burnmeter_phase_rewind" && state.history.len() < 2 )
+        return false
+    if ( (ref == "burnmeter_emergency_battery" || ref == "burnmeter_instant_battery") && !ResourceTF2Boost_CanGiveBattery( player ) )
+        return false
+#endif
+    return true
+}
+
+bool function ResourceTF2Boost_TryUseWeapon( entity weapon, entity player )
+{
+    if ( !ResourceTF2Boost_CanUseWeapon( weapon, player ) )
+        return false
+#if SERVER
+    string ref = ResourceTF2Boost_WeaponRef( weapon )
+    ResourceTF2BoostReward reward = ResourceTF2Boost_GetReward( ref )
+    if ( reward.weapon == "mp_ability_resource_tf2_burncardweapon" && !ResourceTF2Boost_ActivateCard( player, ref ) )
+        return false
+    ResourceTF2BoostState state = ResourceTF2Boost_State( player )
+    state.lastConsume = Time()
+    state.popPending = true
+    thread ResourceTF2Boost_PopAfterUse( player, weapon, state.generation )
+#endif
+    return true
+}
+
+void function ResourceTF2Boost_BeginCritical( entity player )
+{
+#if SERVER
+    ResourceTF2Boost_State( player ).criticalDepth++
+#endif
+}
+
+void function ResourceTF2Boost_EndCriticalForWeapon( entity weapon )
+{
+#if SERVER
+    if ( !IsValid( weapon ) )
+        return
+    entity player = weapon.GetWeaponOwner()
+    if ( !IsValid( player ) )
+        return
+    player.EndSignal( "OnDestroy" )
+    WaitEndFrame()
+    ResourceTF2BoostState state = ResourceTF2Boost_State( player )
+    state.criticalDepth = maxint( 0, state.criticalDepth - 1 )
+#endif
+}
+
+#if SERVER
+int function ResourceTF2Boost_GetDamageSourceID( string weaponClass )
+{
+    foreach ( int sourceID, string ref in DamageSourceIDToStringTable() )
+        if ( ref == weaponClass )
+            return sourceID
+    RegisterCustomWeaponDamageDef( weaponClass, "Arc Trap" )
+    foreach ( int sourceID, string ref in DamageSourceIDToStringTable() )
+        if ( ref == weaponClass )
+            return sourceID
+    Assert( false, "Native custom damage registry rejected private weapon: " + weaponClass )
+    return -1
+}
+
+ResourceTF2BoostState function ResourceTF2Boost_State( entity player )
+{
+    if ( !(player in file.players) )
+    {
+        ResourceTF2BoostState state
+        file.players[player] <- state
+    }
+    return file.players[player]
+}
+
+void function ResourceTF2Boost_Connected( entity player )
+{
+    ResourceTF2Boost_State( player )
+    ResourceTF2Boost_Sync( player )
+    thread ResourceTF2Boost_RecordHistory( player )
+}
+void function ResourceTF2Boost_Disconnected( entity player )
+{
+    if ( player in file.players )
+        delete file.players[player]
+}
+void function ResourceTF2Boost_Respawned( entity player )
+{
+    ResourceTF2BoostState state = ResourceTF2Boost_State( player )
+    state.criticalDepth = 0
+    state.popPending = false
+    state.history.clear()
+    thread ResourceTF2Boost_RefreshAfterSpawn( player )
+}
+void function ResourceTF2Boost_RefreshAfterSpawn( entity player )
+{
+    player.EndSignal( "OnDestroy" )
+    WaitFrame()
+    if ( IsAlive( player ) )
+        ResourceTF2Boost_EquipTop( player )
+}
+void function ResourceTF2Boost_Sync( entity player )
+{
+    ResourceTF2BoostState state = ResourceTF2Boost_State( player )
+    player.SetPlayerNetInt( "resourceTf2BoostSelected", ResourceTF2Boost_GetReward( state.selected ).id )
+    player.SetPlayerNetInt( "resourceTf2BoostTop", state.inventory.len() > 0 ? ResourceTF2Boost_GetReward( state.inventory.top() ).id : -1 )
+    player.SetPlayerNetInt( "resourceTf2BoostCount", state.inventory.len() )
+    player.SetPlayerNetFloat( "resourceTf2BoostProgress", state.progress )
+}
+
+bool function ResourceTF2Boost_SetSelected( entity player, string ref )
+{
+    if ( !(ref in file.rewardIds) )
+        return false
+    ResourceTF2Boost_State( player ).enabled = true
+    ResourceTF2Boost_State( player ).selected = ref
+    ResourceTF2Boost_Sync( player )
+    return true
+}
+
+bool function ResourceTF2Boost_GrantReward( entity player, string ref )
+{
+    if ( !IsValid( player ) || !(ref in file.rewardIds) )
+        return false
+    ResourceTF2BoostState state = ResourceTF2Boost_State( player )
+    state.enabled = true
+    if ( ref == "burnmeter_random_foil" )
+    {
+        array<string> options
+        foreach ( ResourceTF2BoostReward reward in file.rewards )
+            if ( reward.selectable && reward.ref != ref )
+                options.append( reward.ref )
+        ref = options[RandomInt( options.len() )]
+    }
+    int limit = ref == "burnmeter_ticks" ? 6 : (ref == "burnmeter_ap_turret_weapon" || ref == "burnmeter_at_turret_weapon" || ref == "burnmeter_holopilot_nova") ? 3 : 2147483647
+    int count = 0
+    foreach ( string item in state.inventory )
+        if ( item == ref )
+            count++
+    int number = minint( ref == "burnmeter_ticks" ? 2 : 1, limit - count )
+    if ( number <= 0 )
+        return false
+    for ( int i = 0; i < number; i++ )
+        state.inventory.append( ref )
+    if ( state.criticalDepth == 0 && !state.popPending && IsAlive( player ) )
+        ResourceTF2Boost_EquipTop( player )
+    ResourceTF2Boost_Sync( player )
+    return true
+}
+
+void function ResourceTF2Boost_EquipTop( entity player )
+{
+    ResourceTF2BoostState state = ResourceTF2Boost_State( player )
+    if ( !state.enabled )
+        return
+    player.TakeOffhandWeapon( 4 )
+    state.generation++
+    if ( state.inventory.len() == 0 )
+        return
+    ResourceTF2BoostReward reward = ResourceTF2Boost_GetReward( state.inventory.top() )
+    array<string> mods = ["burn_card_weapon_mod"]
+    if ( reward.mod != "" )
+        mods.append( reward.mod )
+    player.GiveOffhandWeapon( reward.weapon, 4, mods )
+    entity weapon = player.GetOffhandWeapon( 4 )
+    if ( IsValid( weapon ) )
+        weapon.SetSkin( reward.skin )
+}
+
+void function ResourceTF2Boost_PopAfterUse( entity player, entity weapon, int generation )
+{
+    player.EndSignal( "OnDestroy" )
+    WaitEndFrame()
+    ResourceTF2BoostState state = ResourceTF2Boost_State( player )
+    while ( state.criticalDepth > 0 && IsValid( weapon ) && IsAlive( player ) )
+        WaitFrame()
+    if ( state.generation != generation )
+        return
+    if ( state.inventory.len() > 0 )
+        state.inventory.pop()
+    state.criticalDepth = 0
+    state.popPending = false
+    if ( IsAlive( player ) )
+        ResourceTF2Boost_EquipTop( player )
+    ResourceTF2Boost_Sync( player )
+}
+
+void function ResourceTF2Boost_AddMeter( entity player, float earnedFraction )
+{
+    if ( !IsValid( player ) || !player.IsPlayer() || earnedFraction <= 0.0 )
+        return
+    ResourceTF2BoostState state = ResourceTF2Boost_State( player )
+    if ( !state.enabled )
+        return
+    state.progress = min( 1.0, state.progress + earnedFraction )
+    ResourceTF2BoostReward reward = ResourceTF2Boost_GetReward( state.selected )
+    if ( !state.rewardEarned && state.progress >= reward.threshold )
+    {
+        if ( ResourceTF2Boost_GrantReward( player, reward.ref ) )
+            state.rewardEarned = true
+    }
+    if ( state.progress >= 1.0 )
+    {
+        state.progress = 0.0
+        state.rewardEarned = false
+    }
+    ResourceTF2Boost_Sync( player )
+}
+
+void function ResourceTF2Boost_Killed( entity victim, entity attacker, var damageInfo )
+{
+    if ( !IsValid( attacker ) || !IsValid( victim ) )
+        return
+    if ( attacker.IsNPC() )
+        attacker = attacker.GetBossPlayer()
+    if ( !IsValid( attacker ) || !attacker.IsPlayer() || !IsEnemyTeam( attacker.GetTeam(), victim.GetTeam() ) )
+        return
+    float fraction = victim.IsTitan() ? 0.1 : victim.IsPlayer() ? 0.1 : victim.GetClassName() == "npc_soldier" ? 0.01 : 0.02
+    ResourceTF2Boost_AddMeter( attacker, fraction )
+}
+
+void function ResourceTF2Boost_RecordHistory( entity player )
+{
+    player.Signal( "ResourceTF2Boost_History" )
+    player.EndSignal( "ResourceTF2Boost_History" )
+    player.EndSignal( "OnDestroy" )
+    float previous = Time()
+    while ( true )
+    {
+        ResourceTF2BoostState state = ResourceTF2Boost_State( player )
+        float now = Time()
+        entity tactical = player.GetOffhandWeapon( 1 )
+        if ( IsValid( tactical ) )
+        {
+            string cls = tactical.GetWeaponClassName()
+            if ( cls.find( "mp_ability_resource_tf2_" ) == 0 || cls == "mp_weapon_resource_tf2_grenade_sonar" || cls == "mp_weapon_resource_tf2_deployable_cover" )
+                state.enabled = true
+        }
+        if ( IsAlive( player ) && !player.ContextAction_IsActive() && !player.IsPhaseShifted() )
+        {
+            ResourceTF2BoostSnapshot snapshot
+            snapshot.origin = player.GetOrigin()
+            snapshot.angles = <0, player.EyeAngles().y, 0>
+            snapshot.velocity = player.GetVelocity()
+            snapshot.crouched = player.IsCrouched()
+            if ( state.history.len() >= 21 )
+                state.history.remove( 0 )
+            state.history.append( snapshot )
+            if ( GetGameState() == eGameState.Playing )
+                ResourceTF2Boost_AddMeter( player, (now - previous) * 0.0025 )
+        }
+        previous = now
+        wait 0.1
+    }
+}
+
+bool function ResourceTF2Boost_ActivateCard( entity player, string ref )
+{
+    switch ( ref )
+    {
+        case "burnmeter_amped_weapons":
+            return ResourceTF2Boost_ApplyAmped( player, false )
+        case "burnmeter_amped_weapons_permanent":
+            return ResourceTF2Boost_ApplyAmped( player, true )
+        case "burnmeter_maphack":
+            thread ResourceTF2Boost_Maphack( player )
+            return true
+        case "burnmeter_radar_jammer":
+            foreach ( entity enemy in GetPlayerArray() )
+                if ( IsAlive( enemy ) && IsEnemyTeam( player.GetTeam(), enemy.GetTeam() ) )
+                    StatusEffect_AddTimed( enemy, eStatusEffect.minimap_jammed, 1.0, 6.0, 1.0 )
+            return true
+        case "burnmeter_phase_rewind":
+            thread ResourceTF2Boost_Rewind( player )
+            return true
+        case "burnmeter_smart_pistol":
+            player.TakeNormalWeaponByIndexNow( WEAPON_INVENTORY_SLOT_PRIMARY_1 )
+            player.GiveWeapon( "mp_weapon_resource_tf2_smart_pistol", WEAPON_INVENTORY_SLOT_PRIMARY_1, [] )
+            player.SetActiveWeaponBySlot( eActiveInventorySlot.mainHand, WEAPON_INVENTORY_SLOT_PRIMARY_1 )
+            return IsValid( player.GetNormalWeapon( WEAPON_INVENTORY_SLOT_PRIMARY_1 ) )
+        case "burnmeter_emergency_battery":
+            return ResourceTF2Boost_GiveBattery( player )
+        case "burnmeter_instant_battery":
+            return ResourceTF2Boost_GiveBattery( player, true )
+    }
+    return false
+}
+
+void function ResourceTF2Boost_Maphack( entity player )
+{
+    int team = player.GetTeam()
+    for ( int pulse = 0; pulse < 4; pulse++ )
+    {
+        if ( !IsValid( player ) )
+            break
+        array<entity> enemies = GetPlayerArray()
+        enemies.extend( GetNPCArray() )
+        enemies.extend( GetPlayerDecoyArray() )
+        array<entity> affected
+        ResourceTF2Ability_IncrementSonarPerTeam( team )
+        foreach ( entity enemy in enemies )
+        {
+            if ( !IsAlive( enemy ) || !IsEnemyTeam( team, enemy.GetTeam() ) )
+                continue
+            StatusEffect_AddTimed( enemy, eStatusEffect.maphack_detected, 1.0, 2.0, 0.0 )
+            ResourceTF2Ability_SonarStart( enemy, player.GetOrigin(), team, player )
+            affected.append( enemy )
+        }
+        EmitSoundOnEntityOnlyToPlayer( player, player, "Burn_Card_Map_Hack_Radar_Pulse_V1_1P" )
+        wait 0.5
+        ResourceTF2Ability_DecrementSonarPerTeam( team )
+        foreach ( entity enemy in affected )
+            if ( IsValid( enemy ) )
+                ResourceTF2Ability_SonarEnd( enemy, team )
+        wait 1.5
+    }
+}
+
+void function ResourceTF2Boost_Rewind( entity player )
+{
+    player.EndSignal( "OnDestroy" )
+    player.EndSignal( "OnDeath" )
+    array<ResourceTF2BoostSnapshot> positions = clone ResourceTF2Boost_State( player ).history
+    entity mover = CreateScriptMover( player.GetOrigin(), player.GetAngles() )
+    player.SetParent( mover, "REF" )
+    OnThreadEnd( function() : ( player, mover )
+    {
+        if ( IsValid( player ) )
+        {
+            CancelPhaseShift( player )
+            player.ClearParent()
+            player.SetPredictionEnabled( true )
+            player.DeployWeapon()
+            ViewConeFree( player )
+            vector origin = player.GetOrigin()
+            PutEntityInSafeSpot( player, player, null, origin + <0,0,20>, origin )
+        }
+        if ( IsValid( mover ) )
+            mover.Destroy()
+    } )
+    ViewConeZero( player )
+    player.HolsterWeapon()
+    player.SetPredictionEnabled( false )
+    PhaseShift( player, 0.0, positions.len() * 0.1 + 0.5 )
+    EmitSoundOnEntityOnlyToPlayer( player, player, "pilot_phaserewind_1p" )
+    EmitSoundOnEntityExceptToPlayer( player, player, "pilot_phaserewind_3p" )
+    for ( int i = positions.len() - 1; i >= 0; i-- )
+    {
+        mover.NonPhysicsMoveTo( positions[i].origin, 0.1, 0.0, 0.0 )
+        mover.NonPhysicsRotateTo( positions[i].angles, 0.1, 0.0, 0.0 )
+        wait 0.1
+    }
+    player.SetVelocity( positions[0].velocity )
+}
+
+void function ResourceTF2Boost_TrackTurret( entity player, entity turret )
+{
+    ResourceTF2BoostState state = ResourceTF2Boost_State( player )
+    state.turrets.append( turret )
+    turret.EndSignal( "OnDestroy" )
+    OnThreadEnd( function() : ( player, turret )
+    {
+        if ( player in file.players )
+            file.players[player].turrets.fastremovebyvalue( turret )
+    } )
+    WaitForever()
+}
+int function ResourceTF2Boost_GetTurretCount( entity player )
+{
+    return ResourceTF2Boost_State( player ).turrets.len()
+}
+void function ResourceTF2Boost_SetEntityReward( entity ent, string ref )
+{
+    bool first = !(ent in file.entityRewards)
+    file.entityRewards[ent] <- ref
+    if ( first )
+        thread ResourceTF2Boost_CleanupEntityReward( ent )
+}
+void function ResourceTF2Boost_CleanupEntityReward( entity ent )
+{
+    ent.EndSignal( "OnDestroy" )
+    OnThreadEnd( function() : ( ent )
+    {
+        if ( ent in file.entityRewards )
+            delete file.entityRewards[ent]
+    } )
+    WaitForever()
+}
+ResourceTF2BoostReward function ResourceTF2Boost_GetEntityReward( entity ent )
+{
+    if ( ent in file.entityRewards )
+        return ResourceTF2Boost_GetReward( file.entityRewards[ent] )
+    return ResourceTF2Boost_GetReward( ResourceTF2Boost_WeaponRef( ent ) )
+}
+#endif
+
+void function ResourceTF2Boost_LoadRewardData()
+{
+    {
+        ResourceTF2BoostReward reward
+        reward.id = 0
+        reward.ref = "burnmeter_maphack"
+        reward.label = "Map Hack"
+        reward.description = "Reveal enemies to your entire team."
+        reward.icon = $"resource_titanfall_hud/rui/menu/boosts/boost_map_hack"
+        reward.weapon = "mp_ability_resource_tf2_burncardweapon"
+        reward.mod = "burnmeter_maphack"
+        reward.skin = 9
+        reward.threshold = 0.7
+        reward.userType = "PILOT_AND_TITAN"
+        reward.selectable = true
+        file.rewardIds[reward.ref] <- reward.id
+        file.rewards.append( reward )
+    }
+    {
+        ResourceTF2BoostReward reward
+        reward.id = 1
+        reward.ref = "burnmeter_amped_weapons"
+        reward.label = "Amped Weapons"
+        reward.description = "Temporarily increase damage for your primary and secondary weapons."
+        reward.icon = $"resource_titanfall_hud/rui/menu/boosts/boost_amped_weapons"
+        reward.weapon = "mp_ability_resource_tf2_burncardweapon"
+        reward.mod = "burnmeter_amped_weapons"
+        reward.skin = 0
+        reward.threshold = 0.8
+        reward.userType = "PILOT_AND_TITAN"
+        reward.selectable = true
+        file.rewardIds[reward.ref] <- reward.id
+        file.rewards.append( reward )
+    }
+    {
+        ResourceTF2BoostReward reward
+        reward.id = 2
+        reward.ref = "burnmeter_ticks"
+        reward.label = "Ticks"
+        reward.description = "Spider-like drones actively seek out enemies before self-detonation. Comes with 2 charges.\n`2NOTE: Limit 6 in inventory."
+        reward.icon = $"resource_titanfall_hud/rui/menu/boosts/boost_ticks"
+        reward.weapon = "mp_weapon_resource_tf2_frag_drone"
+        reward.mod = ""
+        reward.skin = 5
+        reward.threshold = 0.65
+        reward.userType = "PILOT_ONLY"
+        reward.selectable = true
+        file.rewardIds[reward.ref] <- reward.id
+        file.rewards.append( reward )
+    }
+    {
+        ResourceTF2BoostReward reward
+        reward.id = 3
+        reward.ref = "burnmeter_random_foil"
+        reward.label = "Dice Roll"
+        reward.description = "A randomly chosen Boost is activated on use."
+        reward.icon = $"resource_titanfall_hud/rui/menu/boosts/boost_random"
+        reward.weapon = "mp_ability_resource_tf2_burncardweapon"
+        reward.mod = "burnmeter_random_foil"
+        reward.skin = 11
+        reward.threshold = 0.5
+        reward.userType = "PILOT_AND_TITAN"
+        reward.selectable = true
+        file.rewardIds[reward.ref] <- reward.id
+        file.rewards.append( reward )
+    }
+    {
+        ResourceTF2BoostReward reward
+        reward.id = 4
+        reward.ref = "burnmeter_ap_turret_weapon"
+        reward.label = "Pilot Sentry"
+        reward.description = "Anti-Personnel automated turret. 1 minute life time.\n`2NOTE: Limit 3 in inventory."
+        reward.icon = $"resource_titanfall_hud/rui/menu/boosts/boost_antipersonnel_sentry"
+        reward.weapon = "mp_ability_resource_tf2_turretweapon"
+        reward.mod = "burnmeter_ap_turret_weapon"
+        reward.skin = 6
+        reward.threshold = 0.72
+        reward.userType = "PILOT_ONLY"
+        reward.selectable = true
+        file.rewardIds[reward.ref] <- reward.id
+        file.rewards.append( reward )
+    }
+    {
+        ResourceTF2BoostReward reward
+        reward.id = 5
+        reward.ref = "burnmeter_phase_rewind"
+        reward.label = "#WPN_REWIND"
+        reward.description = "#WPN_REWIND_LONGDESC"
+        reward.icon = $"resource_titanfall_hud/rui/menu/boosts/boost_phase_rewind"
+        reward.weapon = "mp_ability_resource_tf2_burncardweapon"
+        reward.mod = "burnmeter_phase_rewind"
+        reward.skin = 8
+        reward.threshold = 0.25
+        reward.userType = "PILOT_ONLY"
+        reward.selectable = true
+        file.rewardIds[reward.ref] <- reward.id
+        file.rewards.append( reward )
+    }
+    {
+        ResourceTF2BoostReward reward
+        reward.id = 6
+        reward.ref = "burnmeter_at_turret_weapon"
+        reward.label = "Titan Sentry"
+        reward.description = "Anti-Titan automated turret. 1 minute life time.\n`2NOTE: Replaced with Amped Weapons in Pilots vs Pilots and Live Fire modes.`0\n`2Limit 3 in inventory."
+        reward.icon = $"resource_titanfall_hud/rui/menu/boosts/boost_antititan_sentry"
+        reward.weapon = "mp_ability_resource_tf2_turretweapon"
+        reward.mod = "burnmeter_at_turret_weapon"
+        reward.skin = 7
+        reward.threshold = 0.35
+        reward.userType = "PILOT_ONLY"
+        reward.selectable = true
+        file.rewardIds[reward.ref] <- reward.id
+        file.rewards.append( reward )
+    }
+    {
+        ResourceTF2BoostReward reward
+        reward.id = 7
+        reward.ref = "burnmeter_holopilot_nova"
+        reward.label = "#WPN_HOLOPILOT_NOVA"
+        reward.description = "#WPN_HOLOPILOT_NOVA_DESC_BOOST_ACTIVATION_TEXT"
+        reward.icon = $"resource_titanfall_hud/rui/menu/boosts/boost_holo_pilots"
+        reward.weapon = "mp_ability_resource_tf2_holopilot_nova"
+        reward.mod = ""
+        reward.skin = 10
+        reward.threshold = 0.4
+        reward.userType = "PILOT_ONLY"
+        reward.selectable = true
+        file.rewardIds[reward.ref] <- reward.id
+        file.rewards.append( reward )
+    }
+    {
+        ResourceTF2BoostReward reward
+        reward.id = 8
+        reward.ref = "burnmeter_emergency_battery"
+        reward.label = "Battery Back-up"
+        reward.description = "Give yourself a free battery.\n`2NOTE: Replaced with Amped Weapons in Pilots vs Pilots and Live Fire modes.`0"
+        reward.icon = $"resource_titanfall_hud/rui/menu/boosts/boost_battery"
+        reward.weapon = "mp_ability_resource_tf2_burncardweapon"
+        reward.mod = "burnmeter_emergency_battery"
+        reward.skin = 1
+        reward.threshold = 0.8
+        reward.userType = "PILOT_ONLY"
+        reward.selectable = true
+        file.rewardIds[reward.ref] <- reward.id
+        file.rewards.append( reward )
+    }
+    {
+        ResourceTF2BoostReward reward
+        reward.id = 9
+        reward.ref = "burnmeter_smart_pistol"
+        reward.label = "#WPN_SMART_PISTOL"
+        reward.description = "#WPN_SMART_PISTOL_LONGDESC"
+        reward.icon = $"resource_titanfall_hud/rui/menu/boosts/boost_smart_pistol"
+        reward.weapon = "mp_ability_resource_tf2_burncardweapon"
+        reward.mod = "burnmeter_smart_pistol"
+        reward.skin = 2
+        reward.threshold = 0.6
+        reward.userType = "PILOT_ONLY"
+        reward.selectable = true
+        file.rewardIds[reward.ref] <- reward.id
+        file.rewards.append( reward )
+    }
+    {
+        ResourceTF2BoostReward reward
+        reward.id = 10
+        reward.ref = "burnmeter_radar_jammer"
+        reward.label = "Radar Jammer"
+        reward.description = "Scramble the enemy's RADAR."
+        reward.icon = $"resource_titanfall_hud/rui/menu/boosts/boost_radar_jammer"
+        reward.weapon = "mp_ability_resource_tf2_burncardweapon"
+        reward.mod = "burnmeter_radar_jammer"
+        reward.skin = 3
+        reward.threshold = 0.4
+        reward.userType = "PILOT_ONLY"
+        reward.selectable = true
+        file.rewardIds[reward.ref] <- reward.id
+        file.rewards.append( reward )
+    }
+    {
+        ResourceTF2BoostReward reward
+        reward.id = 11
+        reward.ref = "burnmeter_hard_cover"
+        reward.label = "Hard Cover"
+        reward.description = "Reinforced Pilot-sized particle shield."
+        reward.icon = $"resource_titanfall_hud/rui/menu/boosts/boost_shield"
+        reward.weapon = "mp_weapon_resource_tf2_hard_cover"
+        reward.mod = ""
+        reward.skin = 4
+        reward.threshold = 0.2
+        reward.userType = "PILOT_ONLY"
+        reward.selectable = true
+        file.rewardIds[reward.ref] <- reward.id
+        file.rewards.append( reward )
+    }
+    {
+        ResourceTF2BoostReward reward
+        reward.id = 12
+        reward.ref = "burnmeter_nuke_titan"
+        reward.label = "Nuke Titan"
+        reward.description = "Call in a doomed titan with built-in Nuclear Eject."
+        reward.icon = $"resource_titanfall_hud/rui/menu/boosts/boost_nuke"
+        reward.weapon = "mp_ability_resource_tf2_burncardweapon"
+        reward.mod = "burnmeter_nuke_titan"
+        reward.skin = 9
+        reward.threshold = 0.2
+        reward.userType = "SPECIAL_PLAYERS_ONLY"
+        reward.selectable = false
+        file.rewardIds[reward.ref] <- reward.id
+        file.rewards.append( reward )
+    }
+    {
+        ResourceTF2BoostReward reward
+        reward.id = 13
+        reward.ref = "burnmeter_harvester_shield"
+        reward.label = "Harvester Shield Boost"
+        reward.description = "Press %[RIGHT|scoreboard_toggle_focus]% to make the Harvester invulnerable for 5 seconds"
+        reward.icon = $"resource_titanfall_hud/rui/menu/boosts/boost_harvester"
+        reward.weapon = "mp_ability_resource_tf2_burncardweapon"
+        reward.mod = "burnmeter_harvester_shield"
+        reward.skin = 9
+        reward.threshold = 0.2
+        reward.userType = "SPECIAL_PLAYERS_ONLY"
+        reward.selectable = false
+        file.rewardIds[reward.ref] <- reward.id
+        file.rewards.append( reward )
+    }
+    {
+        ResourceTF2BoostReward reward
+        reward.id = 14
+        reward.ref = "burnmeter_arc_trap"
+        reward.label = "Arc Trap"
+        reward.description = "A permanent trap that stuns nearby enemies"
+        reward.icon = $"resource_titanfall_hud/rui/menu/boosts/boost_arc_trap"
+        reward.weapon = "mp_weapon_resource_tf2_arc_trap"
+        reward.mod = ""
+        reward.skin = 9
+        reward.threshold = 0.2
+        reward.userType = "PILOT_ONLY"
+        reward.selectable = false
+        file.rewardIds[reward.ref] <- reward.id
+        file.rewards.append( reward )
+    }
+    {
+        ResourceTF2BoostReward reward
+        reward.id = 15
+        reward.ref = "burnmeter_ap_turret_weapon_infinite"
+        reward.label = "Sentry Turret"
+        reward.description = "Automated Turret."
+        reward.icon = $"resource_titanfall_hud/rui/menu/boosts/boost_antipersonnel_sentry"
+        reward.weapon = "mp_ability_resource_tf2_turretweapon"
+        reward.mod = "burnmeter_ap_turret_weapon_inf"
+        reward.skin = 6
+        reward.threshold = 0.72
+        reward.userType = "PILOT_ONLY"
+        reward.selectable = false
+        file.rewardIds[reward.ref] <- reward.id
+        file.rewards.append( reward )
+    }
+    {
+        ResourceTF2BoostReward reward
+        reward.id = 16
+        reward.ref = "burnmeter_at_turret_weapon_infinite"
+        reward.label = "Plasma Turret"
+        reward.description = "Automated Turret. Deals more damage to Armored Targets."
+        reward.icon = $"resource_titanfall_hud/rui/menu/boosts/boost_antititan_sentry"
+        reward.weapon = "mp_ability_resource_tf2_turretweapon"
+        reward.mod = "burnmeter_at_turret_weapon_inf"
+        reward.skin = 7
+        reward.threshold = 0.35
+        reward.userType = "PILOT_ONLY"
+        reward.selectable = false
+        file.rewardIds[reward.ref] <- reward.id
+        file.rewards.append( reward )
+    }
+    {
+        ResourceTF2BoostReward reward
+        reward.id = 17
+        reward.ref = "burnmeter_rodeo_grenade"
+        reward.label = "Nuke Rodeo"
+        reward.description = "Trigger a nuke eject when you rodeo an Enemy Titan."
+        reward.icon = $"resource_titanfall_hud/rui/menu/boosts/boost_core_grenade"
+        reward.weapon = "mp_ability_resource_tf2_burncardweapon"
+        reward.mod = "burnmeter_rodeo_grenade"
+        reward.skin = 9
+        reward.threshold = 0.35
+        reward.userType = "PILOT_ONLY"
+        reward.selectable = false
+        file.rewardIds[reward.ref] <- reward.id
+        file.rewards.append( reward )
+    }
+    {
+        ResourceTF2BoostReward reward
+        reward.id = 18
+        reward.ref = "burnmeter_instant_battery"
+        reward.label = "Amped Battery"
+        reward.description = "A more powerful battery, used to repair Titan health and shields.  Can bring Titans out of Doomed State."
+        reward.icon = $"resource_titanfall_hud/rui/menu/boosts/boost_battery"
+        reward.weapon = "mp_ability_resource_tf2_burncardweapon"
+        reward.mod = "burnmeter_emergency_battery"
+        reward.skin = 1
+        reward.threshold = 0.8
+        reward.userType = "PILOT_ONLY"
+        reward.selectable = false
+        file.rewardIds[reward.ref] <- reward.id
+        file.rewards.append( reward )
+    }
+    {
+        ResourceTF2BoostReward reward
+        reward.id = 19
+        reward.ref = "burnmeter_amped_weapons_permanent"
+        reward.label = "Amped Weapons"
+        reward.description = "Increase damage for your primary and secondary weapons."
+        reward.icon = $"resource_titanfall_hud/rui/menu/boosts/boost_amped_weapons"
+        reward.weapon = "mp_ability_resource_tf2_burncardweapon"
+        reward.mod = "burnmeter_amped_weapons"
+        reward.skin = 0
+        reward.threshold = 0.8
+        reward.userType = "PILOT_AND_TITAN"
+        reward.selectable = false
+        file.rewardIds[reward.ref] <- reward.id
+        file.rewards.append( reward )
+    }
+}
+#if SERVER
+bool function ResourceTF2Boost_ApplyAmped( entity player, bool permanent )
+{
+    bool changed = false
+    foreach ( int slot in [WEAPON_INVENTORY_SLOT_PRIMARY_0, WEAPON_INVENTORY_SLOT_PRIMARY_1, WEAPON_INVENTORY_SLOT_ANTI_TITAN] )
+    {
+        entity weapon = player.GetNormalWeapon( slot )
+        if ( !IsValid( weapon ) )
+            continue
+        array<string> mods = ResourceTF2Boost_GetAmpMods( weapon.GetWeaponClassName(), weapon.HasMod( "silencer" ) )
+        if ( mods.len() == 0 )
+            continue
+        if ( !(weapon in file.ampMods) )
+            file.ampMods[weapon] <- []
+        foreach ( string mod in mods )
+        {
+            if ( !weapon.HasMod( mod ) )
+            {
+                weapon.AddMod( mod )
+                file.ampMods[weapon].append( mod )
+            }
+        }
+        int generation = weapon in file.ampedGeneration ? file.ampedGeneration[weapon] + 1 : 1
+        file.ampedGeneration[weapon] <- generation
+        weapon.SetScriptFlags0( weapon.GetScriptFlags0() | WEAPONFLAG_AMPED )
+        weapon.SetScriptTime0( permanent ? -1.0 : Time() + 30.0 )
+        thread ResourceTF2Boost_EndAmped( player, weapon, generation, permanent )
+        changed = true
+    }
+    return changed
+}
+
+void function ResourceTF2Boost_EndAmped( entity player, entity weapon, int generation, bool permanent )
+{
+    weapon.EndSignal( "OnDestroy" )
+    player.EndSignal( "OnDeath" )
+    player.EndSignal( "OnDestroy" )
+    OnThreadEnd( function() : ( weapon, generation )
+    {
+        if ( !IsValid( weapon ) || !(weapon in file.ampedGeneration) || file.ampedGeneration[weapon] != generation )
+            return
+        foreach ( string mod in file.ampMods[weapon] )
+            if ( weapon.HasMod( mod ) )
+                weapon.RemoveMod( mod )
+        file.ampMods[weapon].clear()
+        weapon.SetScriptFlags0( weapon.GetScriptFlags0() & ~WEAPONFLAG_AMPED )
+        weapon.SetScriptTime0( 0.0 )
+    } )
+    if ( permanent )
+        WaitForever()
+    else
+        wait 30.0
+}
+#endif

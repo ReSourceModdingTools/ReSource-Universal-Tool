@@ -135,6 +135,14 @@ struct Ui
     bool bayWas = false, revealBay = false;
     float bayScroll = 0;       // deck scroll before the bay opened
     std::string shownSelected; // selection the deck last scrolled to
+    bool bundled = false;      // the deck shows the mods that come with RUT
+    J bundles;                 // answer of `bundled list`
+    bool hasBundles = false;
+    std::string bundlesError, bundling; // bundling: name of the bundled mod cmdJob installs or removes
+    std::chrono::steady_clock::time_point bundleStart{};
+    unsigned long long bundlesFor = 0;  // scan the list was asked for
+    std::future<Run> bundlesJob;
+    std::shared_ptr<State> bundleOwner; // output of the running install
     unsigned long long scanRev = 0, rowsRev = ~0ull;
     std::string rowsFor;
     std::vector<Row> rows;
@@ -504,6 +512,7 @@ void start_install(Ui &u, State &s)
                                    {"target", path_text(fs::u8path(in.source).filename(), false)}}));
 }
 #include "redeploy_tf2.inl"
+#include "redeploy_bundled.inl"
 
 void poll_plan(Ui &u, State &s)
 {
@@ -575,16 +584,23 @@ void poll(Ui &u, State &s)
             u.hist.Swap(d);
     }
     poll_offer(u, s);
+    poll_bundled(u, s);
     if (ready(u.cmdJob))
     {
         J d;
-        const auto error = result(u.cmdJob.get(), d, "change");
+        const bool bundling = !std::exchange(u.bundling, {}).empty();
+        const auto error = bundling ? task_result(u.cmdJob.get(), d) : result(u.cmdJob.get(), d, "change");
         const bool installed = std::exchange(u.installing, false);
         u.cmdText.clear();
         if (error.empty())
             RSR_TUT_EVENT("redeploy.changed");
         if (offer_placed(u, s, d, error, installed))
             return;
+        if (bundling)
+        {
+            u.notice = error.empty() ? bundled_notes(d) : error;
+            return start_scan(u, s); // also after an error: what was installed before it stays
+        }
         if (!error.empty())
         {
             u.notice = error;
@@ -732,7 +748,7 @@ void set_game(Ui &u, State &s, const std::string &g)
     offer_leave(u); // made for the other game folder
     u.game = g;
     s.values["redeploy/game"] = g;
-    u.hasScan = u.hasHist = false;
+    u.hasScan = u.hasHist = u.hasBundles = false;
     u.running = Running::Unknown;
     start_scan(u, s);
     if (u.install.open)
@@ -1097,12 +1113,13 @@ void draw(State &s)
 bool loading()
 {
     auto &u = view();
-    return u.scanJob.valid() || u.histJob.valid() || u.cmdJob.valid() || u.install.job.valid() ||
+    return u.scanJob.valid() || u.bundlesJob.valid() || u.histJob.valid() || u.cmdJob.valid() || u.install.job.valid() ||
            u.offer.task || !u.leaving.empty() || !u.sweeps.empty() || u.scanAgain;
 }
 /* --ui-capture only: scans the game folder named by RUT_REDEPLOY_CAPTURE_GAME (else the configured one) through
    the real worker and marks the status bar as sample data. RUT_REDEPLOY_CAPTURE_VERIFY=1 hashes.
-   RUT_REDEPLOY_CAPTURE_SOURCE names a mod folder whose install plan, and TF|2 offer, is shown. */
+   RUT_REDEPLOY_CAPTURE_SOURCE names a mod folder whose install plan, and TF|2 offer, is shown.
+   RUT_REDEPLOY_CAPTURE_BUNDLED=1 shows the mods that come with RUT; the id of 1 of them shows it being installed. */
 void capture_sample(State &s)
 {
     auto &u = view();
@@ -1115,7 +1132,27 @@ void capture_sample(State &s)
     start_scan(u, s);
     u.scanJob.wait();
     u.histJob.wait();
+    u.bundled = GetEnvironmentVariableW(L"RUT_REDEPLOY_CAPTURE_BUNDLED", input.data(), DWORD(input.size())) > 0;
     poll(u, s);
+    if (u.bundlesJob.valid())
+    {
+        u.bundlesJob.wait();
+        poll(u, s);
+    }
+    if (const V *mods = member(u.bundles, "mods"); u.bundled && mods && mods->IsArray())
+    {
+        GetEnvironmentVariableW(L"RUT_REDEPLOY_CAPTURE_BUNDLED", input.data(), DWORD(input.size()));
+        for (const auto &mod : mods->GetArray())
+            if (const auto id = text_of(member(mod, "id")); id == path_text(fs::path(input.data()), false))
+            {
+                u.bundling = id;
+                u.cmdText = fmt(txt("bundledInstalling"), {{"mod", text_of(member(mod, "label"))}});
+                u.bundleStart = std::chrono::steady_clock::now() - std::chrono::seconds(192);
+                u.bundleOwner = std::make_shared<State>();
+                u.bundleOwner->log = "bundled-progress 1 1 430 254\nConverting 70 models from Titanfall 2\n";
+                u.cmdJob = std::async(std::launch::deferred, [] { return Run{}; });
+            }
+    }
     if (const auto n = GetEnvironmentVariableW(L"RUT_REDEPLOY_CAPTURE_SOURCE", input.data(), DWORD(input.size()));
         n && n < input.size())
     {

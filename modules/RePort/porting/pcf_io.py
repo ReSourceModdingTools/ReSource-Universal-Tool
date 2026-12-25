@@ -114,7 +114,8 @@ class Reader:
         return value
 
 
-def loads(data):
+def _elements(data):
+    """The reader behind the element table, and the elements without their attributes."""
     r = Reader(data)
     header = b'<!-- dmx encoding binary 5 format pcf 2 -->\n\0'
     if r.take(len(header)).tobytes() != header:
@@ -132,6 +133,16 @@ def loads(data):
             raise ValueError('Duplicate PCF element identity')
         ids.add(identity)
         elements.append(Element(kind, name, identity, {}))
+    return r, elements
+
+
+def system_names(data):
+    """The names of the particle systems of a file. The attributes, nearly all of the file, are not read."""
+    return {e.name for e in _elements(data)[1] if e.type == 'DmeParticleSystemDefinition'}
+
+
+def loads(data):
+    r, elements = _elements(data)
     for element in elements:
         for i in range(r.integer(6)):
             name = r.symbol()

@@ -1,0 +1,18 @@
+{
+  "format": "resource-bundled-mod-v1",
+  "label": "Spectre Racks",
+  "about": "Wall racks with sleeping Spectres. Use a rack and its Spectres wake up and fight for your team. Map scripts place racks with ResourceSpectreRack_Place. The model and sounds come from your own Titanfall 2. The server and every player need it.",
+  "category": "titanfall2",
+  "order": 110,
+  "needs": [
+    "tf2-robot-npcs"
+  ],
+  "sources": [
+    "tf2"
+  ],
+  "mods": [
+    "ReSourceSpectreRacks"
+  ],
+  "payload": "payload",
+  "recipe": "recipe.py"
+}

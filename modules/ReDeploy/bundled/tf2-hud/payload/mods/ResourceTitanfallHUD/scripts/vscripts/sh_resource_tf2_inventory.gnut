@@ -1,0 +1,30 @@
+global function ResourceTF2Inventory_GetMainSlots
+global function ResourceTF2Inventory_GetThirdWeapon
+global function ResourceTF2Inventory_GetOrdnance
+global function ResourceTF2Inventory_GetTactical
+
+array<int> function ResourceTF2Inventory_GetMainSlots()
+{
+    return [ WEAPON_INVENTORY_SLOT_PRIMARY_0, WEAPON_INVENTORY_SLOT_PRIMARY_1, WEAPON_INVENTORY_SLOT_ANTI_TITAN ]
+}
+
+entity function ResourceTF2Inventory_GetThirdWeapon( entity player )
+{
+    if ( !IsValid( player ) )
+        return null
+    return player.GetNormalWeapon( WEAPON_INVENTORY_SLOT_ANTI_TITAN )
+}
+
+entity function ResourceTF2Inventory_GetOrdnance( entity player )
+{
+    if ( !IsValid( player ) )
+        return null
+    return player.GetOffhandWeapon( OFFHAND_ORDNANCE )
+}
+
+entity function ResourceTF2Inventory_GetTactical( entity player )
+{
+    if ( !IsValid( player ) )
+        return null
+    return player.GetOffhandWeapon( OFFHAND_TACTICAL )
+}

@@ -1,0 +1,16 @@
+#base "npc_super_spectre.txt"
+
+npc_super_spectre_tf2_port
+{
+    DefaultModelName "@models/robots/super_spectre/super_spectre_v1.mdl@"
+    DefaultModelName_IMC "@models/robots/super_spectre/super_spectre_v1.mdl@"
+    DefaultModelName_MIL "@models/robots/super_spectre/super_spectre_v1.mdl@"
+    GibModel0 "@models/robots/super_spectre/super_spectre_left_arm.mdl@"
+    GibModel1 "@models/robots/super_spectre/super_spectre_right_arm.mdl@"
+    GibModel2 "@models/robots/super_spectre/super_spectre_left_leg.mdl@"
+    GibModel3 "@models/robots/super_spectre/super_spectre_right_leg.mdl@"
+    GibModelSoftened0 "@models/robots/super_spectre/super_spectre_left_arm.mdl@"
+    GibModelSoftened1 "@models/robots/super_spectre/super_spectre_right_arm.mdl@"
+    GibModelSoftened2 "@models/robots/super_spectre/super_spectre_left_leg.mdl@"
+    GibModelSoftened3 "@models/robots/super_spectre/super_spectre_right_leg.mdl@"
+}

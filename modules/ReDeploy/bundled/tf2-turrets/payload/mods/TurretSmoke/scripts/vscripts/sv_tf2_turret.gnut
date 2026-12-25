@@ -1,0 +1,177 @@
+global function CodeCallback_TurretSmoke_ModInit
+global function TurretSmoke_Place
+global function TurretSmoke_FireDeployer
+global function TurretSmoke_FireSentrySpitfire
+global function OnWeaponNpcPrimaryAttack_TurretSmokeSpitfire
+
+const asset TURRET_SMOKE_AIM_LASER = $"P_wpn_lasercannon_aim_short_blue"
+const asset TURRET_SMOKE_MUZZLE_FLASH = $"wpn_muzzleflash_lmg"
+const string TURRET_SMOKE_WEAPON = "mp_weapon_turretsmoke_spitfire"
+const string TURRET_SMOKE_AI = "npc_turret_sentry_turretsmoke"
+const int TURRET_SMOKE_HEALTH = 300
+
+struct
+{
+    bool ownerFxError
+} file
+
+void function CodeCallback_TurretSmoke_ModInit()
+{
+    PrecacheModel( TURRET_SMOKE_MODEL )
+    PrecacheParticleSystem( TURRET_SMOKE_AIM_LASER )
+    PrecacheParticleSystem( TURRET_SMOKE_MUZZLE_FLASH )
+    PrecacheWeapon( TURRET_SMOKE_WEAPON )
+    PrecacheWeapon( TURRET_SMOKE_DEPLOYER )
+}
+
+void function TurretSmoke_FireDeployer( entity weapon )
+{
+    entity player = weapon.GetWeaponOwner()
+    if ( !IsAlive( player ) || !player.IsPlayer() )
+        return
+
+    SentryTurretPlacementInfo placement = TurretSmoke_ProbePlacement( player )
+    if ( placement.success )
+        TurretSmoke_Place( placement, player.GetTeam(), player )
+}
+
+SentryTurretPlacementInfo function TurretSmoke_ProbePlacement( entity player )
+{
+    SentryTurretPlacementInfo placement
+    entity probe = CreatePropDynamic( TURRET_SMOKE_MODEL, player.GetOrigin(), <0, 0, 0>, 0 )
+    if ( !IsValid( probe ) )
+        return placement
+
+    probe.Hide()
+    probe.Anim_Play( "deploy_idle_01" )
+    array<int> feet = TurretSmoke_GetFootAttachments( probe )
+    placement = TurretSmoke_SamplePlacement( player, [ player, probe ], probe, feet )
+    probe.Destroy()
+    return placement
+}
+
+void function TurretSmoke_ApplyLegPoses( entity turret, SentryTurretPlacementInfo placement )
+{
+    for ( int foot = 0; foot < TURRET_SMOKE_LEG_POSES.len(); foot++ )
+    {
+        int pose = turret.LookupPoseParameterIndex( TURRET_SMOKE_LEG_POSES[foot] )
+        if ( pose >= 0 )
+            turret.SetPoseParameter( pose, placement.poseParamOffsets[foot] )
+    }
+}
+
+// Puts a working turret at a tested place. owner may be null.
+entity function TurretSmoke_Place( SentryTurretPlacementInfo placement, int team, entity owner = null )
+{
+    entity turret = CreateEntity( "npc_turret_sentry" )
+    turret.SetValueForModelKey( TURRET_SMOKE_MODEL )
+    turret.SetOrigin( placement.origin + <0, 0, 1> )
+    turret.SetAngles( placement.angles )
+    turret.kv.TurretRange = 1500
+    turret.kv.AccuracyMultiplier = 1.0
+    turret.kv.FieldOfView = 0.4
+    turret.kv.FieldOfViewAlert = 0.4
+    SetSpawnOption_AISettings( turret, TURRET_SMOKE_AI )
+    SetSpawnOption_Weapon( turret, TURRET_SMOKE_WEAPON )
+    SetTeam( turret, team )
+    if ( IsValid( owner ) )
+    {
+        turret.SetOwner( owner )
+        turret.SetBossPlayer( owner )
+    }
+    turret.StartDeployed()
+    DispatchSpawn( turret )
+
+    entity weapon = turret.GetActiveWeapon( eActiveInventorySlot.mainHand )
+    if ( IsValid( weapon ) && weapon.GetWeaponClassName() != TURRET_SMOKE_WEAPON )
+    {
+        turret.TakeWeapon( weapon.GetWeaponClassName() )
+        weapon = null
+    }
+    if ( !IsValid( weapon ) )
+    {
+        turret.GiveWeapon( TURRET_SMOKE_WEAPON, WEAPON_INVENTORY_SLOT_ANY, [], false )
+        turret.SetActiveWeaponByName( eActiveInventorySlot.mainHand, TURRET_SMOKE_WEAPON )
+        weapon = turret.GetActiveWeapon( eActiveInventorySlot.mainHand )
+    }
+    int clipSize = weapon.GetWeaponPrimaryClipCountMax()
+    if ( clipSize > 0 && weapon.GetWeaponPrimaryClipCount() == 0 )
+        weapon.SetWeaponPrimaryClipCount( clipSize )
+    // The model of the turret has the gun.
+    weapon.Hide()
+
+    turret.SetMaxHealth( TURRET_SMOKE_HEALTH )
+    turret.SetHealth( TURRET_SMOKE_HEALTH )
+    turret.Show()
+    turret.kv.allowshoot = 1
+    TurretSmoke_ApplyLegPoses( turret, placement )
+    turret.EnableTurret()
+    thread TurretSmoke_Laser( turret )
+    return turret
+}
+
+var function OnWeaponNpcPrimaryAttack_TurretSmokeSpitfire( entity weapon, WeaponPrimaryAttackParams attackParams )
+{
+    return TurretSmoke_FireSentrySpitfire( weapon )
+}
+
+int function TurretSmoke_FireSentrySpitfire( entity weapon )
+{
+    entity turret = weapon.GetWeaponOwner()
+    if ( !IsAlive( turret ) || !turret.IsNPC() )
+        return 0
+
+    entity enemy = turret.GetEnemy()
+    int muzzle = turret.LookupAttachment( "turret_weapon" )
+    if ( !IsAlive( enemy ) || muzzle <= 0 )
+        return 0
+
+    vector origin = turret.GetAttachmentOrigin( muzzle )
+    vector toEnemy = enemy.GetWorldSpaceCenter() - origin
+    if ( Length( toEnemy ) < 1.0 )
+        return 0
+
+    weapon.EmitWeaponNpcSound( LOUD_WEAPON_AI_SOUND_RADIUS_MP, 0.2 )
+    entity bolt = FireBallisticRoundWithDrop( weapon, origin, Normalize( toEnemy ), false, false, 0, false )
+    if ( !IsValid( bolt ) )
+        return 0
+
+    // The gun is part of the turret model, so the flash belongs there.
+    int flash = turret.LookupAttachment( "muzzle_flash" )
+    if ( flash > 0 && !file.ownerFxError )
+    {
+        try
+        {
+            weapon.PlayWeaponEffectOnOwner( TURRET_SMOKE_MUZZLE_FLASH, flash )
+        }
+        catch ( error )
+        {
+            file.ownerFxError = true
+            printt( "The turret cannot show its muzzle flash", error )
+        }
+    }
+    return 1
+}
+
+void function TurretSmoke_Laser( entity turret )
+{
+    turret.EndSignal( "OnDestroy" )
+    turret.EndSignal( "OnDeath" )
+    float deadline = Time() + turret.GetSequenceDuration( "deploy" ) + 1.0
+    while ( turret.GetTurretState() == TURRET_DEPLOYING && Time() < deadline )
+        wait 0.05
+
+    int state = turret.GetTurretState()
+    if ( ( state != TURRET_SEARCHING && state != TURRET_ACTIVE ) || turret.LookupAttachment( "camera_glow" ) <= 0 )
+        return
+
+    entity laser = PlayLoopFXOnEntity( TURRET_SMOKE_AIM_LASER, turret, "camera_glow" )
+    OnThreadEnd(
+        function() : ( laser )
+        {
+            if ( IsValid( laser ) )
+                EffectStop( laser )
+        }
+    )
+    WaitForever()
+}

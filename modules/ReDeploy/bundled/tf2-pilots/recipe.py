@@ -16,6 +16,7 @@ for folder in ('modules/RePort/porting', 'modules/ReInterface', 'modules/ReInter
     if str(rut_paths.ROOT / folder) not in sys.path:
         sys.path.insert(0, str(rut_paths.ROOT / folder))
 
+import ai_settings  # noqa: E402
 import mod_banks  # noqa: E402
 import npc_mods  # noqa: E402
 import port_sounds  # noqa: E402
@@ -78,7 +79,8 @@ def ability_texts(job, files):
         out[route] = config_edits.text(config_edits.with_suppressed(tree)), plain
     for route, change in edits('scripts.json').items():
         place = route if route.startswith('scripts/vscripts/') else 'overrides/' + route
-        out[place] = script_edits.apply(files.text(change['source']), change, change['source']), plain
+        text = script_edits.apply(files.text(change['source']), change, change['source'])
+        out[place] = ai_settings.engine_names(text) if route.startswith('scripts/aisettings/') else text, plain
     return out
 
 

@@ -464,6 +464,16 @@ class Fonts(unittest.TestCase):
         self.assertEqual(set(provided_fonts(FontPackage(self.FACES))), {16, 18, 30})
         self.assertEqual(set(provided_fonts(FontPackage([(18, 7, 0), (30, 9, 12)]))), {18})
 
+    def test_a_face_whose_place_has_another_font_gets_a_free_place_for_its_text_and_its_pak(self):
+        source = {2: {65: .5}, 14: {65: .6, 66: .7}, 16: {65: .4}}
+        target = {0: {65: .3}, 2: {65: .5, 66: .1}, 14: {65: .6, 66: .8}}
+        with mock.patch.object(rui_fonts, 'all_advances', {'ours': source, 'theirs': target}.get):
+            slots = rui_fonts.face_slots('ours', ['theirs'])
+        self.assertEqual(slots, {2: 2, 14: 1, 16: 16})
+        native, _ = rui_fonts.font_data(FontPackage([(2, 4, 0), (14, 5, 4), (16, 6, 9)]), {0, 2, 14}, slots)
+        rows = bytes.fromhex(native['blocks'][1]['hex'])
+        self.assertEqual([struct.unpack_from('<H', rows, i * rui_fonts.FACE + rui_fonts.FACE_ID)[0] for i in range(2)], [1, 16])
+
 
 class Attachments(unittest.TestCase):
     CODE = '''global function Fire

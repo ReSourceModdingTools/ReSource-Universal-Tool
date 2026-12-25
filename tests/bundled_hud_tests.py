@@ -253,6 +253,7 @@ class HudTests(unittest.TestCase):
             mock.patch.object(module.tf2port, 'Tools'), mock.patch.object(module.tf2port, 'Source', return_value=source),
             mock.patch.object(convert, 'source_folder', lambda tools, source, name, work: folders[name]),
             mock.patch.object(convert, 'atlas_catalog', return_value={'rui/hud/gun': 'x.json'}),
+            mock.patch.object(convert, 'face_slots', return_value={}),
             mock.patch.object(convert, 'key_caps', return_value=([], [], {'key_square_pc': 'ui/mine.rpak'})),
             mock.patch.object(module, 'overviews', return_value={'overviews/a': 4096}),
             mock.patch.object(module, 'used_classes', return_value={'mp_weapon_used'}),

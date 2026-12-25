@@ -21,8 +21,11 @@ from rui_image_layer import asset_path_guid
 TRANSFORM_V30_TO_V39 = (0, 1, 2, 3, 4, 5, 6, 8, 9, 10, 11, 12, 13, 7)
 
 
-def convert_layout(control, output, private_name, *, target_arguments=None, target_style_arguments=None):
-    """Produce a relocation-complete v39 editor project from one v30 project."""
+def convert_layout(control, output, private_name, *, target_arguments=None, target_style_arguments=None, faces=None):
+    """Produce a relocation-complete v39 editor project from one v30 project.
+
+    faces {font face of the source game: its place in the target game}, see rui_fonts.face_slots.
+    """
     control = Path(control).resolve(strict=True)
     original = json.loads(control.read_text(encoding='utf-8-sig'))
     if original.get('native_version') != 30:
@@ -50,7 +53,7 @@ def convert_layout(control, output, private_name, *, target_arguments=None, targ
             (face,) = struct.unpack_from('<H', source_styles, index * 52 + 30)
             if face not in font_slots:
                 font_slots[face] = len(defaults)
-                defaults.extend(struct.pack('<H', face))
+                defaults.extend(struct.pack('<H', (faces or {}).get(face, face)))
     added_arguments = []
     names = bytearray(sections['argument_names'].data if 'argument_names' in sections else b'')
     for name, (kind, payload) in (target_arguments or {}).items():

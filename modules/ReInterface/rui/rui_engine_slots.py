@@ -21,12 +21,7 @@ STYLE_BYTES, STYLE_FONT_SELECTOR = {39: 68}, {39: 44}  # per `ui` version; u16 o
 TEXT_JOB_TYPE, TEXT_JOB_BYTES, TEXT_JOB_STYLES = 0, 22, slice(6, 10)
 
 
-def face_names(pak):
-    """{engine font index: font name} for the fonts of an open package, also those that cannot draw."""
-    return provided_fonts(pak, every=True)
-
-
-def provided_fonts(pak, every=False):
+def provided_fonts(pak):
     """{engine font index: font name} for every font of the package that can draw.
 
     The engine makes 1 buffer for the glyph boxes of a font asset, as long as all its fonts have glyphs together (r5apex
@@ -44,7 +39,7 @@ def provided_fonts(pak, every=False):
         fonts = [table + i * DESCRIPTOR_BYTES for i in range(count)]
         boxes = sum(pak.read('I', at + DESCRIPTOR_GLYPHS)[0] for at in fonts)
         for at in fonts:
-            if pak.read('I', at + DESCRIPTOR_FIRST_BOX)[0] + pak.read('I', at + DESCRIPTOR_GLYPHS)[0] > boxes and not every:
+            if pak.read('I', at + DESCRIPTOR_FIRST_BOX)[0] + pak.read('I', at + DESCRIPTOR_GLYPHS)[0] > boxes:
                 continue
             (index,) = pak.read('H', at + DESCRIPTOR_INDEX)
             try:

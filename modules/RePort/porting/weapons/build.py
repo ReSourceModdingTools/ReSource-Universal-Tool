@@ -31,6 +31,7 @@ from pilot_menu.game import Game as Tables  # noqa: E402
 from pilots import config_edits, effects, script_edits  # noqa: E402
 import port_sounds  # noqa: E402
 from resource_model.panels import panel_names  # noqa: E402
+from rui_fonts import face_slots  # noqa: E402
 from rui_retail_converter import atlas_catalog  # noqa: E402
 import rui_universal_port as rui  # noqa: E402
 import universal_mod_merge as texts  # noqa: E402
@@ -87,11 +88,12 @@ class Games:
             stock_effects = pool.submit(assets.stock_effects, self.tools, self.game)
             images = pool.submit(atlas_catalog, [self.ui, *resources], self.work / 'images/source')
             stock = [pool.submit(atlas_catalog, sorted(own.glob(kind)), self.work / 'images/stock') for kind in ('ui*.rpak', 'common*.rpak')]
+            faces = pool.submit(face_slots, self.ui, sorted(own.glob('ui*.rpak')))
             index = pool.submit(self.source.holders, {tf2port.name_guid('material')})  # makes the index of the source packages
             models = pool.submit(self.source.models)
         models.result()
         self.effects, self.label = loose.result()
-        self.stock_effects, self.images = stock_effects.result(), images.result()
+        self.stock_effects, self.images, self.faces = stock_effects.result(), images.result(), faces.result()
         self.stock_ui_images, shared = (catalog.result() for catalog in stock)
         self.stock_images = {**self.stock_ui_images, **shared}
         index.result()
@@ -308,7 +310,8 @@ class Mod:
         out = self.work / 'widgets'
         report = rui.convert_universal(
             games.ui, out, assets=sorted(self.names.widgets), name=self.ui_name, source_images=games.images,
-            also_named=ui.get('widgets', {}), target_images=games.stock_ui_images)
+            also_named=ui.get('widgets', {}), target_images=games.stock_ui_images,
+            faces=games.faces)
         for image in report['missing_images']:
             games.report(f'{games.source.data["label"]} has no image {image}')
         self.widgets = report

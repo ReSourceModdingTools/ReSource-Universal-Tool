@@ -9,6 +9,13 @@
    ]
   },
   {
+   "name": "drops",
+   "enabled": true,
+   "hooks": [
+    "weapon_drop"
+   ]
+  },
+  {
    "name": "debug",
    "enabled": true,
    "hooks": [
@@ -65,7 +72,7 @@
    "enabled": true,
    "hooks": [
     "update_shot_regulator",
-    "fire_weapon_from_event",
+    "npc_fire_shot",
     "fire_weapon_bolt",
     "fire_weapon_missile",
     "fire_weapon_grenade",

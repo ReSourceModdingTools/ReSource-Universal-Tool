@@ -223,8 +223,8 @@ class SquadService
     // The living grant that keeps `soldier` from using `resource`, kNoHandle when there is none.
     virtual Handle conflict(std::string_view resource, Handle soldier) const = 0;
 
-    // Whose turn it is.
-    virtual bool take_token(Handle soldier, Token token) = 0;
+    // Whose turn it is. `at`: who he shoots at when his squad gave him nobody.
+    virtual bool take_token(Handle soldier, Token token, Handle at = kNoHandle) = 0;
     virtual void drop_token(Handle soldier, Token token) = 0;
     virtual bool has_token(Handle soldier, Token token) const = 0;
     virtual FireSlot fire_slot(Handle soldier) const = 0;

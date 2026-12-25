@@ -17,7 +17,7 @@ import rut_paths  # noqa: E402
 rut_paths.bootstrap()
 from pilots import config_edits, script_edits  # noqa: E402
 from weapon_config import parse_weapon_config  # noqa: E402
-from weapons import assets, attachments, build, configs  # noqa: E402
+from weapons import assets, attachments, build, configs, damage_numbers  # noqa: E402
 
 PLUGIN = ROOT / 'plugins/npc_intellect'
 BUNDLED = ROOT / 'modules/ReDeploy/bundled'
@@ -65,6 +65,35 @@ def values(text):
 def names(**changes):
     spec = {'name': 'pack', 'namespace': 'ns', 'impacts': {'gun': 'pack_gun'}} | changes
     return assets.Names(spec, effects=['P_Muzzle'])
+
+
+class DamageNumbers(unittest.TestCase):
+    """A mod that gives its weapons damage numbers brings the scripts that let the numbers through."""
+
+    def made(self, script):
+        with tempfile.TemporaryDirectory() as root:
+            game, mod = Path(root, 'game'), Path(root, 'mod')
+            for path, text in ((game / 'platform/scripts/vscripts/_remote_functions_mp.gnut',
+                                'void function Init()\r\n{\r\n\tint RT_EDAMAGESOURCE_MAX = eDamageSourceId.len() + 2 // old\r\n}\r\n'),
+                               (game / 'platform/scripts/vscripts/sh_damage_types.nut', ''.join(
+                                   f'string function {name}( int {arg} )\n{{\n\treturn file.damageSourceIDToString[{arg}]\n}}\n'
+                                   for name, arg in (('DamageSourceIDToString', 'index'), ('GetRefFromDamageSourceID', 'damageSourceID')))),
+                               (mod / 'scripts/vscripts/a.nut', script)):
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.write_bytes(text.encode())
+            damage_numbers.add(game, mod)
+            return {path.name: path.read_bytes().decode() for path in (mod / 'overrides').rglob('*nut')}
+
+    def test_the_range_does_not_come_from_the_list_of_the_game(self):
+        made = self.made('RegisterCustomWeaponDamageDef( "mp_weapon_a" )')
+        self.assertIn('\tint RT_EDAMAGESOURCE_MAX = INT_MAX ', made['_remote_functions_mp.gnut'])
+        self.assertNotIn('.len()', made['_remote_functions_mp.gnut'])
+        self.assertEqual(made['_remote_functions_mp.gnut'].count('\r\n'), 4)
+        self.assertIn('index in file.damageSourceIDToString ?', made['sh_damage_types.nut'])
+        self.assertIn('return DamageSourceIDToString( damageSourceID )', made['sh_damage_types.nut'])
+
+    def test_a_mod_without_own_numbers_changes_no_script(self):
+        self.assertEqual(self.made('void function A() {}'), {})
 
 
 class Settings(unittest.TestCase):
@@ -289,7 +318,7 @@ class Classes(unittest.TestCase):
 
     def test_a_ported_weapon_takes_nothing_from_the_weapon_of_the_target_game_with_its_name(self):
         gun = ('WeaponData\n{\n"viewmodel" "models/gun/ptpov_gun.mdl"\n"playermodel" "models/gun/w_gun.mdl"\n"hud_icon" "r2_ui/gun"\n'
-               '"impact_effect_table" "Exp_Gun"\n"OnWeaponPrimaryAttack" "OnWeaponPrimaryAttack_weapon_defender"\n}\n')
+               '"impact_effect_table" "Exp_Gun"\n"OnWeaponPrimaryAttack" "OnWeaponPrimaryAttack_weapon_defender"\n"npc_max_range" "5000"\n}\n')
         mod = self.made_mod('TFWeapons', {'scripts/weapons/mp_weapon_defender.txt': gun, 'scripts/impacts/exp_gun.txt': 'FX\n{\n"C" "P_Hit"\n}\n'})
         mod.names.made_models = {'models/gun/ptpov_gun.mdl': 'mdl/ports/ptpov_gun.rmdl', 'models/gun/w_gun.mdl': 'mdl/ports/w_gun.rmdl'}
         made = mod.texts()
@@ -298,7 +327,7 @@ class Classes(unittest.TestCase):
         found = values(text)
         self.assertEqual((found['viewmodel'], found['playermodel']), ('mdl/ports/ptpov_gun.rmdl', 'mdl/ports/w_gun.rmdl'))
         self.assertEqual((found['hud_icon'], found['impact_effect_table']), ('pack/r2_ui/gun', 'ns_exp_gun'))
-        self.assertEqual((found['onweaponprimaryattack'], found['npc_max_range']), ('ResourceTF2_FireDefender', '4000'))
+        self.assertEqual((found['onweaponprimaryattack'], found['npc_max_range']), ('ResourceTF2_FireDefender', '5000'))
         self.assertIn('"ns/P_Hit"', made['scripts/impacts/ns_exp_gun.txt'][0])
 
     def test_every_ported_weapon_of_the_plugin_is_replaced_by_a_complete_one(self):
@@ -311,9 +340,11 @@ class Classes(unittest.TestCase):
         self.assertEqual(set(plugin), {p.stem for p in (PLUGIN / 'script/scripts/weapons').glob('mp_weapon_tf2_*.txt')})
         self.assertEqual(listed(PLUGIN / 'dev/npc_squad_test.gnut'), plugin)
 
-    def test_the_tuning_of_the_plugin_for_soldiers_stays(self):
-        thin = dict(re.findall(r'"(npc_\w+)"\s+"([^"]*)"', (PLUGIN / 'script/scripts/weapons/mp_weapon_tf2_defender.txt').read_text(encoding='utf-8')))
-        self.assertEqual(self.rules('TFWeapons')['change']['mp_weapon_defender'], thin)
+    def test_soldiers_shoot_as_the_files_of_titanfall_2_say(self):
+        own = ('burst', 'rest_time', 'range')
+        for folder in ('TFWeapons', 'ResourceRetailLstar'):
+            for gun, changes in self.rules(folder).get('change', {}).items():
+                self.assertFalse([name for name in changes if name.startswith('npc_') and any(word in name for word in own)], gun)
 
     def test_installed_models_are_not_converted_again(self):
         mod = self.made_mod('TFWeapons', {})

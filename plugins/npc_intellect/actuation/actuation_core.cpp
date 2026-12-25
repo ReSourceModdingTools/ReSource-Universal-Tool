@@ -404,6 +404,8 @@ void ActuationCore::set_leg(Handle npc, SoldierHands& row, LegState state)
     if (row.leg_state == state)
         return;
     row.leg_state = state;
+    if (state != LegState::waiting && state != LegState::moving)
+        hands_.leg_over(npc);
     tell("actuation.leg", npc, leg_name(state), kNoHandle, &row.leg.point);
 }
 
@@ -783,6 +785,22 @@ bool ActuationCore::aim_point(const SoldierHands& row, Handle target, const Body
     return known;
 }
 
+// What the game does for a soldier whose line of fire a squadmate stands in: he cannot attack, he is told why, and
+// goes to a place he can shoot from. The game itself tests that only for some kinds of NPC and for the squad alone.
+void ActuationCore::leave_lane(Handle npc, SoldierHands& row)
+{
+    if (!row.line_active || !row.lane.blocked || row.lane.in_seconds > 0 || row.finds_lane || row.led || row.riding ||
+        row.leg_state == LegState::waiting || row.leg_state == LegState::moving ||
+        !hands_.swap_condition(npc, settings_.can_shoot_condition, settings_.friend_in_way_condition) ||
+        row.lane_left == row.lane_since)
+        return;
+    row.lane_left = row.lane_since;
+    // The place his last leg led to would call him back.
+    if (row.leg_state == LegState::arrived && hands_.end_leg(npc))
+        set_leg(npc, row, LegState::none);
+    tell("actuation.leaves_lane", npc, {}, row.lane.who);
+}
+
 void ActuationCore::step_part(SoldierHands& row, const BodyFacts& facts, double now)
 {
     if (facts.enemy == kNoHandle)
@@ -877,6 +895,13 @@ void ActuationCore::step_fire(Handle npc, SoldierHands& row, const BodyFacts& fa
     if (row.hold.ceased || (how && how->holds))
         hold.pause_until = std::max(hold.pause_until, now + fire_.pause_ahead_s);
     const bool held = std::max(hold.pause_until, hold.bullets_until) > now;
+    std::string_view gate = row.hold.ceased         ? "cease fire"
+                            : how && how->holds     ? "no turn in the squad's fire"
+                            : row.lane.blocked      ? "friend"
+                            : input.blocked         ? "lowered"
+                            : held                  ? "held"
+                            : shot.resting          ? "rest between bursts"
+                                                    : "";
     // Only the first shot of a burst waits. A burst that runs is not cut for a better aim.
     if (settings_.aim_model && target && how && how->precision_bias > 0 &&
         (shot.resting || shot.shots_left <= 0 || shot.next_shot > now))
@@ -887,7 +912,21 @@ void ActuationCore::step_fire(Handle npc, SoldierHands& row, const BodyFacts& fa
                                                  distance(facts.eye, goal), aim_.target_radius)
                                     : 1;
         if (!row.aim.reacted() || !shot_ready(chance, now, row.aim.reacts_at(), aim_))
+        {
             hold.pause_until = std::max(hold.pause_until, now + settings_.lane_step_s);
+            if (gate.empty())
+                gate = row.aim.reacted() ? "takes aim" : "has not reacted";
+        }
+    }
+    if (gate != row.gate && kernel_.wanted("actuation.gate"))
+    {
+        row.gate = gate;
+        Event event;
+        event.kind = "actuation.gate";
+        event.time = now;
+        event.source = npc;
+        event.set("reason", gate);
+        kernel_.publish(std::move(event));
     }
     const double next = paused_next_shot(hold, now, shot.next_shot, fire_.pause_ahead_s);
     if (next > shot.next_shot)
@@ -1065,6 +1104,7 @@ void ActuationCore::decide(Handle npc, double now)
         if (hands_.relaxed(npc) && !hands_.threatened(npc) && hands_.raise(npc, settings_.salute_condition))
             tell("actuation.salute", npc, {}, player);
     }
+    leave_lane(npc, *row);
     for (const std::string& condition : std::exchange(row->conditions, {}))
         if (hands_.raise(npc, condition))
             tell("actuation.condition", npc, condition);
@@ -1418,9 +1458,29 @@ LaneState ActuationCore::lane(Handle npc) const
         out.blocked = row->lane.blocked;
         out.friend_in_lane = row->lane.who;
         out.since = row->lane_since;
+        out.stays = row->lane.blocked && now_ - row->lane_since >= fire_.lane.look_ahead_s;
         out.lowered = row->lowering.phase() == WeaponLowering::Phase::low;
     }
     return out;
+}
+
+bool ActuationCore::friend_in_lane(Handle npc, const Vec3& feet) const
+{
+    const SoldierHands* const row = find(npc);
+    BodyFacts facts;
+    if (!row || !row->line_active || !hands_.body(npc, facts))
+        return false;
+    Lane from_there = row->line;
+    from_there.from = feet + (facts.eye - facts.origin);
+    std::vector<LaneBody> friends;
+    hands_.friends(npc, friends);
+    return test_lane(from_there, friends, npc, fire_.lane).blocked;
+}
+
+void ActuationCore::set_finds_lane(Handle npc, bool on)
+{
+    if (SoldierHands* const row = find(npc))
+        row->finds_lane = on;
 }
 
 void ActuationCore::set_stress(Handle npc, double stress)

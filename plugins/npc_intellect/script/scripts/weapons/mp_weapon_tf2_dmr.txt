@@ -5,4 +5,8 @@ WeaponData
 	"weaponBaseClass"	"mp_weapon_dmr"
 	"playermodel"	"mdl/ports/w_rspn101_dmr_5f4fb392/w_rspn101_dmr.rmdl"
 	"viewmodel"	"mdl/ports/ptpov_rspn101_dmr_7de0b2a3/ptpov_rspn101_dmr.rmdl"
+	"npc_min_burst"	"1"
+	"npc_max_burst"	"1"
+	"npc_rest_time_between_bursts_min"	"2.0"
+	"npc_rest_time_between_bursts_max"	"3.0"
 }

@@ -289,6 +289,19 @@ struct FakeHands final : EngineHands
     {
         return name != "NO_SUCH_THING";
     }
+    bool can_shoot = false;
+    int swaps = 0;
+    bool swap_condition(Handle, std::string_view from, std::string_view to) override
+    {
+        const bool swapped = can_shoot && from == "CAN_RANGE_ATTACK1" && to == "WEAPON_BLOCKED_BY_FRIEND";
+        swaps += swapped ? 1 : 0;
+        return swapped;
+    }
+    int legs_over = 0;
+    void leg_over(Handle) override
+    {
+        ++legs_over;
+    }
     bool raise(Handle, std::string_view condition) override
     {
         raised.emplace_back(condition);
@@ -1008,6 +1021,23 @@ void soldier_tests()
         check(scene.heard("actuation.lane", "blocked") && scene.heard("actuation.lane", "clear") &&
                   scene.heard("actuation.lowered", "low"),
               "all of it is told");
+
+        scene.hands.can_shoot = true;
+        scene.core.decide(kSoldier, scene.now);
+        check(scene.hands.swaps == 0, "with a clear lane the game hears of no friend");
+        scene.core.set_finds_lane(kSoldier, true);
+        scene.hands.mates = {LaneBody{kMate, {500, 0, 0}, {}, 0}};
+        scene.run(1);
+        check(scene.core.lane(kSoldier).stays && scene.core.friend_in_lane(kSoldier, {0, 0, 0}) &&
+                  !scene.core.friend_in_lane(kSoldier, {0, 600, 0}),
+              "from another place the same friend is not in the way");
+        const int before = scene.hands.swaps;
+        scene.core.set_finds_lane(kSoldier, false);
+        scene.tick();
+        check(before == 0 && scene.hands.swaps == 1 && scene.heard("actuation.leaves_lane", ""),
+              "a friend in the way has the game move him, unless his planner does");
+        scene.hands.mates.clear();
+        scene.run(1);
 
         Handle shooter = kNoHandle;
         check(scene.core.crosses_fire(kMate, {500, -300, 0}, {500, 300, 0}, &shooter) && shooter == kSoldier &&

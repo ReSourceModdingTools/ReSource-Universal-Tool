@@ -4,4 +4,8 @@ WeaponData
 {
 	"weaponBaseClass"	"mp_weapon_hemlok"
 	"playermodel"	"mdl/ports/w_hemlok_d49a73a4/w_hemlok.rmdl"
+	"npc_min_burst"	"3"
+	"npc_max_burst"	"3"
+	"npc_rest_time_between_bursts_min"	"0.6"
+	"npc_rest_time_between_bursts_max"	"0.9"
 }

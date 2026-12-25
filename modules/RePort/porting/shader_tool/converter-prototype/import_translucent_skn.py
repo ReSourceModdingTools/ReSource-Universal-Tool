@@ -1,6 +1,8 @@
 """Convert verified translucent SKN materials to SKNP."""
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
+from functools import lru_cache
+from itertools import product
 import math
 from pathlib import Path
 import struct
@@ -13,6 +15,7 @@ from material_creator import OPAQUE_PASS_FIELDS, OPAQUE_TEXTURE_ROLES, save_proj
 from shader_contract import material_shader
 from skn_translucent_shader import compile_translucent_pixel
 from windows_shader_compiler import compile_hlsl
+from resource_model.identity import asset_guid
 from sknp_instancing import compile_variant
 
 HERE = Path(__file__).resolve().parent
@@ -48,6 +51,9 @@ class TranslucentLayout:
     premultiplied: bool = False
     vertex_tint: bool = False
     entity_fade: bool = False
+    feedback: bool = True
+    # The source slots that are read with the material's uv1 transform.
+    uv1_slots: frozenset[str] = frozenset()
 
 
 MASKED = TranslucentLayout(
@@ -117,6 +123,7 @@ EPG = extended_layout(
     "f73953f9ce707dfeb5ed75873453912636075de5f327d695b88f0aeafbab9b8d",
     "11",
     "12",
+    feedback=False,
     states={("0x56000122", "0x6")},
 )
 AO = extended_layout(
@@ -278,10 +285,42 @@ LAYOUTS = (
 
 
 def translucent_profile(data):
-    from shader_contract import identified_layout
+    from shader_contract import guid_value, identified_layout
 
     matches = [result for layout in LAYOUTS if (result := _match_layout(data, layout)) is not None]
+    source = guid_value(data.get('shaderSet'))
+    if source is not None and all(layout.guid != source for layout, *_ in matches):
+        for layout, *state in matches:
+            if (variant := uv_variant(layout, source)) is not None:
+                return variant, *state
     return identified_layout(data, matches)
+
+
+def uv_variant(layout, guid):
+    """The layout of a shader that differs from a known one only in the UV set of its textures."""
+    slots = tuple(sorted(layout.source_roles, key=int))
+    found = _uv_sets(layout.wrapper.removesuffix('.msw'), len(slots), guid)
+    if found is None:
+        return None
+    name, sets = found
+    uv1 = frozenset(slot for slot, uv in zip(slots, sets) if uv == '1')
+    return replace(layout, guid=guid, wrapper=name + '.msw', contracts=frozenset(), uv1_slots=uv1)
+
+
+@lru_cache(maxsize=None)
+def _uv_sets(wrapper, count, guid):
+    """The name and UV sets that a shaderSet GUID stands for, or None.
+
+    The GUID is the hash of the shader's name, and the name holds the number of UV sets
+    and then the set of each texture in slot order (UV210010 is 2 sets, with the 1st and
+    4th texture on uv1). An equal hash therefore proves the UV set of every texture.
+    """
+    head, samplers, tail = wrapper.rpartition('Samp')
+    for sets in product('01', repeat=count):
+        name = f'{head}UV2{"".join(sets)}{samplers}{tail}'
+        if '1' in sets and asset_guid(f'shaderset/{name}.rpak') == guid:
+            return name, sets
+    return None
 
 
 def _match_layout(data, layout):
@@ -353,6 +392,10 @@ def translucent_constants(source, target_size, layout=None):
     if responsive >= 1 << 15 or glitch not in (0, 0xFFFFFFFF):
         raise ValueError("Unexpected translucent SKN responsive or unused glitch values.")
     result[220:224] = source[188:192]
+    if layout is not None and layout.uv1_slots:
+        if not all(map(math.isfinite, struct.unpack_from('<6f', source))):
+            raise ValueError('Translucent SKN UV transform must be finite.')
+        result[:24] = source[:24]
     return bytes(result)
 
 
@@ -425,13 +468,14 @@ def emit_translucent(
             ao="11" in layout.slots,
             cavity="12" in layout.slots,
             emissive="4" in layout.slots,
-            feedback=layout is not EPG,
+            feedback=layout.feedback,
             additive=layout.additive,
             vertex_alpha=layout.vertex_alpha,
             alpha_discard=layout.alpha_discard,
             premultiplied=layout.premultiplied,
             vertex_tint=layout.vertex_tint,
             entity_fade=layout.entity_fade,
+            uv1_maps=[layout.source_roles[slot] for slot in layout.uv1_slots],
         )
         pixel = compile_translucent_pixel(**pixel_options)
         vertex_color = layout.vertex_alpha or layout.vertex_tint

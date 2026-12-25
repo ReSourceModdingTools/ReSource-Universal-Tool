@@ -80,6 +80,31 @@ Texture2D<float> staticAtlas : register(t46);
 SamplerComparisonState compareDepthSampler : register(s0);
 SamplerState environmentSampler : register(s1);
 SamplerState materialSampler : register(s2);
+// The UV of each map. A converter overrides them where the source gives its maps different UV sets.
+#ifndef RESOURCE_ALBEDO_UV
+#define RESOURCE_ALBEDO_UV surfaceUV
+#endif
+#ifndef RESOURCE_NORMAL_UV
+#define RESOURCE_NORMAL_UV input.uv
+#endif
+#ifndef RESOURCE_GLOSS_UV
+#define RESOURCE_GLOSS_UV surfaceUV
+#endif
+#ifndef RESOURCE_SPECULAR_UV
+#define RESOURCE_SPECULAR_UV surfaceUV
+#endif
+#ifndef RESOURCE_OPACITY_UV
+#define RESOURCE_OPACITY_UV opacityUV
+#endif
+#ifndef RESOURCE_EMISSIVE_UV
+#define RESOURCE_EMISSIVE_UV input.uv
+#endif
+#ifndef RESOURCE_AO_UV
+#define RESOURCE_AO_UV surfaceUV
+#endif
+#ifndef RESOURCE_CAVITY_UV
+#define RESOURCE_CAVITY_UV surfaceUV
+#endif
 cbuffer Material : register(b0) {
 #ifdef RESOURCE_LAYERED_WINDOW
     float2 normalUvX : packoffset(c0.x);
@@ -532,7 +557,7 @@ Output main(Input input) {
 #ifdef RESOURCE_SECOND_WARP
     surfaceUV += (warpTexture.Sample(materialSampler, surfaceUV).rg * 2 - 1) * distortionStrength;
 #endif
-    float4 albedoSample = albedoMap.Sample(materialSampler, surfaceUV);
+    float4 albedoSample = albedoMap.Sample(materialSampler, RESOURCE_ALBEDO_UV);
 #ifdef RESOURCE_RIM_FADE
     float edgeFactor = max(0, 1 - abs(dot(normalize(input.normal), -normalize(input.relativeWorld))));
     albedoSample.a *= max(0, mad(pow(edgeFactor,rimPower),rimMax-rimMin,rimMin));
@@ -599,10 +624,10 @@ Output main(Input input) {
     float2 opacityUV = input.uv;
 #endif
 #ifdef RESOURCE_LAYERED_WINDOW
-    float alpha = lerp(albedoSample.a * opacityMap.Sample(materialSampler, opacityUV).r, secondaryAlbedo.a, layer);
+    float alpha = lerp(albedoSample.a * opacityMap.Sample(materialSampler, RESOURCE_OPACITY_UV).r, secondaryAlbedo.a, layer);
 #else
 #ifdef RESOURCE_TRANSLUCENT_OPACITY_MAP
-    float alpha = opacityMap.Sample(materialSampler, opacityUV).r * albedoSample.a;
+    float alpha = opacityMap.Sample(materialSampler, RESOURCE_OPACITY_UV).r * albedoSample.a;
 #else
     float alpha = albedoSample.a;
 #endif
@@ -662,7 +687,7 @@ Output main(Input input) {
     float2 perturbation = lerp(basePerturbation, secondaryPerturbation, layer);
     perturbation = mad(detailNormalMap.Sample(materialSampler, detailUv).xy, 2.86766052, perturbation) - 1.43945312;
 #else
-    float2 perturbation = normalMap.Sample(materialSampler, input.uv).xy * 2.86766052 - 1.43945312;
+    float2 perturbation = normalMap.Sample(materialSampler, RESOURCE_NORMAL_UV).xy * 2.86766052 - 1.43945312;
 #endif
 #ifdef RESOURCE_SKIN_DETAIL_NORMAL
     float2 detailNormal = detailNormalMap.Sample(materialSampler, detailUv).xy;
@@ -694,7 +719,7 @@ Output main(Input input) {
     float3 normal = normalize(input.normal + perturbation.x * input.tangent + perturbation.y * input.bitangent);
 #endif
     float3 view = -normalize(input.relativeWorld);
-    float surfaceGloss = glossMap.Sample(materialSampler, surfaceUV).r;
+    float surfaceGloss = glossMap.Sample(materialSampler, RESOURCE_GLOSS_UV).r;
 #ifdef RESOURCE_LAYERED_WINDOW
     surfaceGloss = lerp(surfaceGloss, gloss2Map.Sample(materialSampler, input.uv).r, layer);
 #endif
@@ -702,7 +727,7 @@ Output main(Input input) {
     surfaceGloss = lerp(surfaceGloss, gloss2Map.Sample(materialSampler, layerUV).r, layerWeight);
 #endif
     float roughness = max(0.04, 1 - surfaceGloss);
-    float3 specular = specularMap.Sample(materialSampler, surfaceUV).rgb;
+    float3 specular = specularMap.Sample(materialSampler, RESOURCE_SPECULAR_UV).rgb;
 #ifdef RESOURCE_LAYERED_WINDOW
     specular = lerp(specular, spec2Map.Sample(materialSampler, input.uv).rgb, layer);
 #endif
@@ -711,18 +736,18 @@ Output main(Input input) {
 #endif
 #if defined(RESOURCE_SKIN_COLOR) || defined(RESOURCE_COLOR_AO_CAVITY) || \
     defined(RESOURCE_RIGID_AO_CAVITY) || defined(RESOURCE_COLOR_AO)
-    float ao = aoMap.Sample(materialSampler, surfaceUV).r;
+    float ao = aoMap.Sample(materialSampler, RESOURCE_AO_UV).r;
 #else
     const float ao = 1;
 #endif
 #if defined(RESOURCE_SKIN_COLOR) || defined(RESOURCE_COLOR_AO_CAVITY) || \
     defined(RESOURCE_RIGID_AO_CAVITY) || defined(RESOURCE_COLOR_CAVITY)
-    float cavity = cavityMap.Sample(materialSampler, surfaceUV).r;
+    float cavity = cavityMap.Sample(materialSampler, RESOURCE_CAVITY_UV).r;
 #else
     const float cavity = 1;
 #endif
 #if defined(RESOURCE_SKIN_COLOR) || defined(RESOURCE_COLOR_EMISSIVE)
-    float3 emissive = emissiveMap.Sample(materialSampler, input.uv).rgb;
+    float3 emissive = emissiveMap.Sample(materialSampler, RESOURCE_EMISSIVE_UV).rgb;
 #ifdef RESOURCE_EMISSIVE_MULTIPLY
 #ifdef RESOURCE_EMISSIVE_SCREEN_EDGE
     float2 emissiveUv = input.position.xy * inverseTargetSize;
@@ -739,7 +764,7 @@ Output main(Input input) {
 #endif
 #ifdef RESOURCE_RIGID_AO_CAVITY
 #ifdef RESOURCE_TF_RGB_AO
-    float3 ambientOcclusion = min(aoMap.Sample(materialSampler, surfaceUV).rgb, cavity);
+    float3 ambientOcclusion = min(aoMap.Sample(materialSampler, RESOURCE_AO_UV).rgb, cavity);
 #else
     float ambientOcclusion = min(ao, cavity);
 #endif
@@ -748,7 +773,7 @@ Output main(Input input) {
     float directOcclusion = cavity;
 #else
 #ifdef RESOURCE_TF_RGB_AO
-    float3 ambientOcclusion = aoMap.Sample(materialSampler, surfaceUV).rgb;
+    float3 ambientOcclusion = aoMap.Sample(materialSampler, RESOURCE_AO_UV).rgb;
 #else
     float ambientOcclusion = ao;
 #endif

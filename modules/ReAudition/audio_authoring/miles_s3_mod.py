@@ -11,7 +11,6 @@ import shutil
 import struct
 import subprocess
 import sys
-from tempfile import TemporaryDirectory
 import time
 from uuid import uuid4
 
@@ -194,7 +193,7 @@ def export_mod(ship, spec, base, out, *, stock_project=None, side_project=False)
         raise FileExistsError('Choose an empty directory for the installable mod package.')
     out.parent.mkdir(parents=True, exist_ok=True)
 
-    with TemporaryDirectory(prefix='.s3-audio-mod-', dir=out.parent) as temp:
+    with rut_scratch.TemporaryDirectory(prefix='.s3-audio-mod-', dir=out.parent) as temp:
         staging = Path(temp) / 'package'
         output_ship = staging / 'audio' / 'ship'
         result = build_project(ship, spec, base, output_ship, stock_project=stock_project)
@@ -259,18 +258,9 @@ def export_mod(ship, spec, base, out, *, stock_project=None, side_project=False)
             )
             (staging / 'audio-mod.json').write_text(json.dumps(manifest, indent=2) + '\n', encoding='ascii')
             shutil.copyfile(Path(__file__).with_name('Install-S3AudioMod.ps1'), staging / 'Install-S3AudioMod.ps1')
-        # A Windows temporary directory can grant access only to its creator.
-        # Copy into a sibling that inherits the same access as the output folder.
-        publication = out.parent / f'.s3-audio-publish-{uuid4().hex}'
-        publication.mkdir()
-        try:
-            shutil.copytree(staging, publication, dirs_exist_ok=True)
-            if out.exists():
-                out.rmdir()
-            rut_scratch.publish(publication, out)
-        finally:
-            if publication.exists():
-                shutil.rmtree(publication)
+        if out.exists():
+            out.rmdir()
+        rut_scratch.publish(staging, out)
     return dict(
         result,
         package=str(out),

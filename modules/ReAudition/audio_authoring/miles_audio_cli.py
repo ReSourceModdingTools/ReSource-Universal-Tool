@@ -5,7 +5,6 @@ import json
 import os
 from pathlib import Path
 from queue import Empty
-from tempfile import TemporaryDirectory
 import time
 import wave
 
@@ -14,6 +13,7 @@ from miles_v40_pack import build, build_project, checked_name, pcm_info
 from miles_s3_mod import export_mod
 from reaudition_event_preview import build_stock_preview
 import audio_profiles
+from rut_scratch import TemporaryDirectory
 from reaudition_stock_catalog import load_stock_catalog
 from reaudition_stock_workspace import prepare_stock_import, rename_import
 

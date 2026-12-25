@@ -5,11 +5,11 @@ import json
 import math
 from pathlib import Path
 import struct
-from tempfile import TemporaryDirectory
 
 from convert_shader import SKIN_DEPTH_CONTRACT, SKIN_VSM_CONTRACT, convert_depth
 from import_opaque_fix import AO_CAVITY, EMISSIVE, FOUR_MAP, MATERIAL_LAYOUT, texture_for_slot, write_json
 from material_creator import ASSET_NAME, OPAQUE_TEXTURE_ROLES, PACKAGE_NAME, add_pass_material, save_project, publish_project
+from rut_scratch import TemporaryDirectory
 from shader_contract import material_shader, contract_digest, shader_contract
 from source_lighting_features import source_lighting_flags
 from windows_shader_compiler import compile_hlsl

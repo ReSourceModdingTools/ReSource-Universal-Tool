@@ -174,7 +174,7 @@ def _navigation_props(bindings, serialization):
 
 def _bake_sidecars(stage, name, *, graph, activities=None):
     import subprocess
-    from tempfile import TemporaryDirectory
+    from rut_scratch import TemporaryDirectory
 
     native = workflow.path(Path(__file__).resolve().parents[3] / 'build/resource_universal.exe')
     command = 'map-ai-graph-bake' if graph else 'map-navmesh-from-bsp'

@@ -592,7 +592,7 @@ def resolve_vpk_materials(
             chosen[guid] = key
     evidence, exported = dict(local_evidence), set()
     if _bulk and chosen:
-        with tempfile.TemporaryDirectory(prefix='.mat-bulk-', dir=root.parent) as temporary:
+        with rut_scratch.TemporaryDirectory(prefix='.mat-bulk-', dir=root.parent) as temporary:
             exports, _ = _bulk_exports(
                 rsx_exe, supplied, sorted(chosen), Path(temporary), 'selected', cache, emit, cancel, inventory=inventory
             )
@@ -613,7 +613,7 @@ def resolve_vpk_materials(
             _emit(emit, f"Exporting model material {index + 1}/{len(chosen)} and its dependencies.")
             # Only this newly created sibling directory is automatically removed.
             # Its containment is checked before temporary-directory cleanup occurs.
-            with tempfile.TemporaryDirectory(prefix=f".mat-{guid:016x}-", dir=root.parent) as temporary:
+            with rut_scratch.TemporaryDirectory(prefix=f".mat-{guid:016x}-", dir=root.parent) as temporary:
                 export = Path(temporary).resolve()
                 _check(
                     export.parent == root.parent and export.name.startswith(f".mat-{guid:016x}-"),

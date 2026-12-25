@@ -307,10 +307,18 @@ class Mod:
         return [pak]
 
     def kept(self, made):
-        """The pak with what other mods use of the installed mod that this one replaces, if the new paks lack it."""
+        """The pak with what other mods use of the installed mod that this one replaces, if the new paks lack it.
+
+        With reuse the new files go over the installed mod: only a pak with the name of a new one is replaced, what loads the others stays."""
         games, folder = self.games, self.folder.name.casefold()
-        mods = {Path(mod['path']) for mod in redeploy.scan(games.game)['mods'] if mod['valid']}
+        found = {Path(mod['path']): mod for mod in redeploy.scan(games.game)['mods'] if mod['valid']}
+        mods = found.keys()
         replaced = [p for mod in mods if mod.name.casefold() == folder for p in keep.packages(mod, CLIENT)]
+        if self.reuse:
+            new = {Path(p).name.casefold() for p in made}
+            loaded = {n.casefold() for mod, row in found.items() if mod.name.casefold() == folder for n in row['paks'].get(CLIENT, {}).get('preload', ())}
+            stay = [p for p in replaced if p.name.casefold() in loaded - new]
+            replaced, made = [p for p in replaced if p.name.casefold() in new], [*made, *stay]
         if not replaced or not made:
             return []
         others = sorted(mod for mod in mods if mod.name.casefold() != folder)

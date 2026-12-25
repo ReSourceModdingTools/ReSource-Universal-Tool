@@ -2,7 +2,8 @@
 
 import struct
 
-LENGTH, TYPES, TEXTURES, SKINS = 0x50, 0xCC, 0xD0, 0xE0
+LENGTH, TYPES, TEXTURES, SKINS, PARTS = 0x50, 0xCC, 0xD0, 0xE0, 0xEC
+PART, MODEL, MESH = 16, 136, 92  # record sizes: body part, model of a body part, mesh of a model
 TEXTURE = '<iQ'  # name offset from this row, GUID
 
 
@@ -29,6 +30,21 @@ def textures(studio):
     count, table = struct.unpack_from('<II', studio, TEXTURES)
     rows = ((at, *struct.unpack_from(TEXTURE, studio, at)) for at in range(table, table + 12 * count, 12))
     return [(_text(studio, at + name), guid) for at, name, guid in rows]
+
+
+def mesh_slots(studio):
+    """The skin slots that a mesh of the model draws with. A skin can hold more slots than that."""
+    def rows(at, count, offset, size):
+        number, start = (struct.unpack_from('<i', studio, at + field)[0] for field in (count, offset))
+        return range(at + start, at + start + size * number, size)
+
+    number, start = struct.unpack_from('<2i', studio, PARTS)
+    return {
+        struct.unpack_from('<i', studio, mesh)[0]
+        for part in range(start, start + PART * number, PART)
+        for model in rows(part, 4, 12, MODEL)
+        for mesh in rows(model, 76, 80, MESH)
+    }
 
 
 def set_skins(studio, added, rows, names):

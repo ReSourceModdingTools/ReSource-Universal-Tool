@@ -110,6 +110,8 @@ global function DEV_TestZiplineGun
 global function DEV_NpcSetting
 global function DEV_TestUtilityWheel
 global function DEV_TestHealthRegen
+global function DEV_TestDataKnife
+global function DEV_TestKunai
 
 const float NPCTEST_ZIPLINE_MIN = 350.0 // the shortest line the zipline gun of the game shoots, mp_weapon_zipline
 
@@ -3908,4 +3910,62 @@ void function TestHealthRegen_Thread( entity player, int damage )
 		WaitFrame()
 	float took = max( Time() - started, 0.001 )
 	printt( "Regen test: health", player.GetHealth(), "after", took, "s,", ( player.GetHealth() - first ) / took, "per second. Titanfall 2: 60" )
+}
+
+// Console: script DEV_TestDataKnife()
+void function DEV_TestDataKnife()
+{
+	thread TestMelee_Thread( NpcTest_Player(), "mp_weapon_data_knife_primary" )
+}
+
+// Console: script DEV_TestKunai()
+void function DEV_TestKunai()
+{
+	thread TestMelee_Thread( NpcTest_Player(), "mp_weapon_resource_tf2_kunai_primary" )
+}
+
+// The weapon in the hand, a hostile Grunt ahead and a Spectre to hack beside him. Says what each attack did.
+void function TestMelee_Thread( entity player, string weaponClass )
+{
+	player.EndSignal( "OnDestroy" )
+	player.EndSignal( "OnDeath" )
+	var attackKey = WeaponIsPrecached( weaponClass ) ? GetWeaponInfoFileKeyField_Global( weaponClass, "resource_melee_attack_weapon" ) : null
+	if ( attackKey == null )
+	{
+		printt( "Melee test:", weaponClass, "is not installed. It comes with TF|2 Data Knife and Kunai" )
+		return
+	}
+	string attackClass = string( attackKey )
+	entity old = player.GetNormalWeapon( WEAPON_INVENTORY_SLOT_PRIMARY_2 )
+	if ( IsValid( old ) )
+		player.TakeWeaponByEntNow( old )
+	if ( IsValid( player.GetOffhandWeapon( OFFHAND_MELEE ) ) )
+		player.TakeOffhandWeapon( OFFHAND_MELEE )
+	player.GiveWeapon( weaponClass, WEAPON_INVENTORY_SLOT_PRIMARY_2 )
+	player.GiveOffhandWeapon( attackClass, OFFHAND_MELEE )
+	player.SetActiveWeaponBySlot( eActiveInventorySlot.mainHand, WEAPON_INVENTORY_SLOT_PRIMARY_2 )
+
+	int enemy = GetOtherTeam( player.GetTeam() )
+	entity grunt = NpcTest_Spawn( enemy, NpcTest_OnMesh( NpcTest_Place( player, 90.0, 0.0 ) ), player.EyeAngles().y + 180.0, "npctestmelee" )
+	grunt.EnableNPCFlag( NPC_IGNORE_ALL )
+	if ( ModelIsPrecached( Dev_GetAISettingAssetByKeyField_Global( "npc_spectre", "DefaultModelName" ) ) )
+	{
+		entity spectre = CreateSpectre( enemy, NpcTest_OnMesh( NpcTest_Place( player, 200.0, 150.0 ) ), <0, player.EyeAngles().y, 0> )
+		DispatchSpawn( spectre )
+		file.testSpawned.append( spectre )
+		spectre.EnableNPCFlag( NPC_IGNORE_ALL )
+	}
+	printt( "Melee test: attack the Grunt with fire or melee, then hold use behind the Spectre to hack it" )
+
+	int health = grunt.GetHealth()
+	float giveUp = Time() + 60.0
+	while ( IsAlive( grunt ) && Time() < giveUp )
+	{
+		if ( grunt.GetHealth() != health )
+			printt( "Melee test: the Grunt lost", health - grunt.GetHealth() )
+		health = grunt.GetHealth()
+		WaitFrame()
+	}
+	entity held = player.GetActiveWeapon( eActiveInventorySlot.mainHand )
+	printt( "Melee test: Grunt killed", !IsAlive( grunt ), "| in hand", IsValid( held ) ? held.GetWeaponClassName() : "none" )
 }

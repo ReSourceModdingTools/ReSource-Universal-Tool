@@ -30,7 +30,7 @@ import universal_worker  # noqa: E402,F401  (every module of RUT is on the path,
 
 BUNDLED = ROOT / 'modules/ReDeploy/bundled'
 MODS = ('tf2-human-npcs', 'tf2-robot-npcs', 'tf2-turrets', 'tf2-spectre-racks', 'tf2-leeching',
-        'tf2-pilot-health', 'tf2-utility-wheel', 'tf2-utility-wheel-battery')
+        'tf2-pilot-health', 'tf2-utility-wheel', 'tf2-utility-wheel-battery', 'tf2-melee', 'tf2-utility-wheel-melee')
 CLASSES = 'classes\n{\n\timport npc_one.txt\n\timport npc_two.txt\n}\n'
 TYPE = 'npc_one\n{\n\tDefaultModelName\t"models/a/one.rmdl"\n\tHealth\t"10"\n\tHealth\t"20"\t[$mp]\n}\n'
 SCRIPT = 'void function One()\n{\n\tint a = 1\n\tint b = 2\n}\n\nvoid function Two()\n{\n\tint a = 1\n}\n'
@@ -177,6 +177,38 @@ class UtilityWheel(unittest.TestCase):
         self.assertNotIn('other', text)
         with self.assertRaises(ValueError):
             recipe.icons({})
+
+
+class Melee(unittest.TestCase):
+    folder = BUNDLED / 'tf2-melee'
+
+    def test_every_held_weapon_has_its_model_attack_and_damage_name(self):
+        weapons = next(self.folder.rglob('scripts/weapons'))
+        held = {path.stem: dict(re.findall(r'^\s*"([^"]+)"\s+"([^"]*)"', path.read_text(encoding='utf-8'), re.M)) for path in weapons.glob('mp_weapon_*.txt')}
+        script = next(self.folder.rglob('sh_resource_tf2_melee.gnut')).read_text(encoding='utf-8')
+        models = json.loads((self.folder / 'models.json').read_text(encoding='utf-8'))['models']
+        names = (self.folder / 'edits/scripts.json').read_text(encoding='utf-8')
+        self.assertEqual(len(held), 2)
+        for name, keys in held.items():
+            attack = keys['resource_melee_attack_weapon']
+            self.assertIn(f'"{name}"', script)
+            self.assertIn(keys['viewmodel'], models)
+            self.assertTrue((weapons / f'{attack}.txt').is_file())
+            self.assertIn(f'eDamageSourceId.{attack} ', names)
+
+    def test_a_renamed_model_is_complete(self):
+        spec = importlib.util.spec_from_file_location('melee_recipe', self.folder / 'recipe.py')
+        recipe = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(recipe)
+        studio = bytearray(0x100)
+        studio[:8] = b'IDST\x36\0\0\0'
+        struct.pack_into('<I', studio, recipe.LENGTH, len(studio))
+        new = recipe.named(bytes(studio), 'mdl/a/b.rmdl')
+        at = struct.unpack_from('<I', new, recipe.NAME)[0]
+        self.assertEqual(new[at:new.index(0, at)], b'mdl/a/b.rmdl')
+        self.assertEqual(struct.unpack_from('<I', new, recipe.LENGTH)[0], len(new))
+        with self.assertRaises(ValueError):
+            recipe.named(bytes(studio[:-4]), 'mdl/a/b.rmdl')
 
 
 class Skins(unittest.TestCase):

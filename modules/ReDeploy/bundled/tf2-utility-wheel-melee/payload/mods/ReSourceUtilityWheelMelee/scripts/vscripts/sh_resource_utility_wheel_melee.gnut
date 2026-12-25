@@ -1,0 +1,56 @@
+// The Data Knife and the kunai on the utility wheel, each when resource_wheel_items lists it.
+
+#if SERVER
+global function CodeCallback_ReSourceUtilityWheelMelee_ModInit
+#endif
+#if CLIENT
+global function ClientCodeCallback_ReSourceUtilityWheelMelee_ModInit
+#endif
+
+#if SERVER
+void function CodeCallback_ReSourceUtilityWheelMelee_ModInit()
+{
+	AddCallback_EntitiesDidLoad( UtilityWheelMelee_Register )
+}
+#endif
+
+#if CLIENT
+void function ClientCodeCallback_ReSourceUtilityWheelMelee_ModInit()
+{
+	AddCallback_EntitiesDidLoad( UtilityWheelMelee_Register )
+}
+#endif
+
+void function UtilityWheelMelee_Register()
+{
+	foreach ( weaponClass in ResourceTF2Melee_GetWeapons() )
+	{
+		if ( !UtilityWheel_IsListed( weaponClass ) )
+			continue
+		UtilityWheelItem item
+		item.id = weaponClass
+		item.name = GetWeaponInfoFileKeyField_GlobalString( weaponClass, "printname" )
+		item.description = GetWeaponInfoFileKeyField_GlobalString( weaponClass, "description" )
+		item.icon = GetWeaponInfoFileKeyFieldAsset_Global( weaponClass, "hud_icon" )
+		item.prompt = "#LOOT_EQUIP"
+		item.count = UtilityWheelMelee_Count
+		item.held = bool function( entity player ) : ( weaponClass )
+		{
+			entity weapon = player.GetActiveWeapon( eActiveInventorySlot.mainHand )
+			return IsValid( weapon ) && weapon.GetWeaponClassName() == weaponClass
+		}
+		item.use = void function( entity player ) : ( weaponClass )
+		{
+			#if SERVER
+				ResourceTF2Melee_Equip( player, weaponClass )
+			#endif
+		}
+		UtilityWheel_Register( item )
+	}
+}
+
+// Every pilot carries 1.
+int function UtilityWheelMelee_Count( entity player )
+{
+	return 1
+}

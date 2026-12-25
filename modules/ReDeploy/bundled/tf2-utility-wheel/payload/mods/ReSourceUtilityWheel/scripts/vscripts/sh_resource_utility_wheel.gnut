@@ -3,6 +3,7 @@
 
 global function UtilityWheel_Register
 global function UtilityWheel_IsEnabled
+global function UtilityWheel_IsListed
 global function UtilityWheel_GetItems
 global function UtilityWheel_GetCount
 
@@ -38,6 +39,7 @@ global struct UtilityWheelItem
 	asset icon = $""
 	string prompt = "#LOOT_USE"
 	int functionref( entity ) count // how many the player has, on server and client
+	bool functionref( entity ) held = null // whether the player has it ready now; null when it is never ready
 	void functionref( entity ) use // on the server, after it was checked that the player is able to act and has 1
 }
 
@@ -65,6 +67,11 @@ void function UtilityWheel_Init()
 bool function UtilityWheel_IsEnabled()
 {
 	return file.listed.len() > 0
+}
+
+bool function UtilityWheel_IsListed( string id )
+{
+	return file.listed.contains( id )
 }
 
 // An item with its own rules. Register it on server and client. Items that the setting does not list come last.
@@ -262,6 +269,11 @@ array<CommsMenuOptionData> function UtilityWheel_MakeOptions()
 
 bool function UtilityWheel_IsHeld( entity player, string id )
 {
+	if ( id in file.registered )
+	{
+		UtilityWheelItem item = file.registered[ id ]
+		return item.held != null && item.held( player )
+	}
 	entity weapon = UtilityWheel_GetOrdnance( player )
 	return IsValid( weapon ) && weapon.GetWeaponClassName() == id
 }

@@ -1,0 +1,7 @@
+{
+  "rig": "animrig/weapons/kunai/ptpov_kunai_wraith.rrig",
+  "models": {
+    "mdl/weapons/data_knife/ptpov_resource_data_knife_held.rmdl": "mdl/Weapons/data_knife/ptpov_data_knife.rmdl",
+    "mdl/weapons/kunai/ptpov_resource_kunai_held.rmdl": "mdl/weapons/kunai/ptpov_kunai.rmdl"
+  }
+}

@@ -1,0 +1,15 @@
+{
+  "format": "resource-bundled-mod-v1",
+  "label": "TF|2 Utility Wheel Data Knife",
+  "about": "Puts the Data Knife on the utility wheel. Choose it to hold it, attack with it and hack with it. The kunai comes too when resource_wheel_items lists it.",
+  "category": "titanfall2",
+  "order": 82,
+  "needs": [
+    "tf2-melee",
+    "tf2-utility-wheel"
+  ],
+  "mods": [
+    "ReSourceUtilityWheelMelee"
+  ],
+  "payload": "payload"
+}

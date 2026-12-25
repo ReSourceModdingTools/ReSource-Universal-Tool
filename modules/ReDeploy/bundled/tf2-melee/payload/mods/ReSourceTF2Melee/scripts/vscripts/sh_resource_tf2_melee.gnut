@@ -1,0 +1,75 @@
+// The Data Knife and the kunai: a weapon to hold, and the attack weapon that its file names.
+
+global function ResourceTF2Melee_GetWeapons
+global function ResourceTF2Melee_GetAttackWeapon
+
+#if SERVER
+global function CodeCallback_ReSourceTF2Melee_ModInit
+global function ResourceTF2Melee_Equip
+#endif
+
+#if CLIENT
+global function ClientCodeCallback_ReSourceTF2Melee_ModInit
+#endif
+
+const array<string> WEAPONS = [ "mp_weapon_data_knife_primary", "mp_weapon_resource_tf2_kunai_primary" ]
+const string ATTACK_KEY = "resource_melee_attack_weapon"
+
+void function ResourceTF2Melee_Precache()
+{
+	foreach ( weaponClass in WEAPONS )
+	{
+		PrecacheWeapon( weaponClass )
+		PrecacheWeapon( ResourceTF2Melee_GetAttackWeapon( weaponClass ) )
+	}
+}
+
+string function ResourceTF2Melee_GetAttackWeapon( string weaponClass )
+{
+	var attackWeapon = GetWeaponInfoFileKeyField_Global( weaponClass, ATTACK_KEY )
+	return attackWeapon == null ? "" : string( attackWeapon )
+}
+
+array<string> function ResourceTF2Melee_GetWeapons()
+{
+	return WEAPONS
+}
+
+#if SERVER
+void function CodeCallback_ReSourceTF2Melee_ModInit()
+{
+	ResourceTF2Melee_Precache()
+}
+
+// Into the hand, in the place of the bare fists. The melee button then attacks with it too.
+bool function ResourceTF2Melee_Equip( entity player, string weaponClass )
+{
+	string attackClass = ResourceTF2Melee_GetAttackWeapon( weaponClass )
+	if ( attackClass == "" || player.PlayerMelee_IsAttackActive() )
+		return false
+
+	entity held = player.GetNormalWeapon( WEAPON_INVENTORY_SLOT_PRIMARY_2 )
+	if ( !IsValid( held ) || held.GetWeaponClassName() != weaponClass )
+	{
+		if ( IsValid( held ) )
+			player.TakeWeaponByEntNow( held )
+		player.GiveWeapon( weaponClass, WEAPON_INVENTORY_SLOT_PRIMARY_2 )
+	}
+	entity attack = player.GetOffhandWeapon( OFFHAND_MELEE )
+	if ( !IsValid( attack ) || attack.GetWeaponClassName() != attackClass )
+	{
+		if ( IsValid( attack ) )
+			player.TakeOffhandWeapon( OFFHAND_MELEE )
+		player.GiveOffhandWeapon( attackClass, OFFHAND_MELEE )
+	}
+	player.SetActiveWeaponBySlot( eActiveInventorySlot.mainHand, WEAPON_INVENTORY_SLOT_PRIMARY_2 )
+	return true
+}
+#endif
+
+#if CLIENT
+void function ClientCodeCallback_ReSourceTF2Melee_ModInit()
+{
+	ResourceTF2Melee_Precache()
+}
+#endif

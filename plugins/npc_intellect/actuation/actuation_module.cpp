@@ -121,6 +121,7 @@ class ActuationModule final : public Module, public EngineHands
     bool knows_schedule(std::string_view name) const override;
     bool knows_condition(std::string_view name) const override;
     bool raise(Handle npc, std::string_view condition) override;
+    void keep_clip(Handle npc) override;
     bool think_at(Handle npc, double time) override;
     bool allow_shoot(Handle npc, bool on) override;
     bool shots(Handle npc, ShotState& out) const override;
@@ -333,7 +334,7 @@ class ActuationModule final : public Module, public EngineHands
 
     std::uint32_t globals_pointer_ = 0, entity_list_ = 0, entity_stride_ = 0, ai_list_ = 0, ai_settings_ = 0,
                   ai_settings_stride_ = 0;
-    std::int64_t idle_ = 0, scripted_ = 0, dead_ = 0, disconnected_ = 0, signals_flag_ = 0, corner_flag_ = 0,
+    std::int64_t idle_ = 0, scripted_ = 0, dead_ = 0, disconnected_ = 0, signals_flag_ = 0, pain_flag_ = 0, corner_flag_ = 0,
                  corner_goal_ = 0, shoot_position_ = 0, walk_casual_ = 0, walk_ = 0, start_move_ = 0, start_walk_ = 0,
                  shot_standard_ = 0, shot_gravity_ = 0;
     std::vector<std::int64_t> traverse_;
@@ -592,6 +593,7 @@ bool ActuationModule::read_offsets(const Build& build)
              {"state.dead", &dead_},
              {"player.disconnected", &disconnected_},
              {"npc_flag.signals", &signals_flag_},
+             {"npc_flag.pain_in_scripted_anim", &pain_flag_},
              {"waypoint_flag.path_corner", &corner_flag_},
              {"goal_type.path_corner", &corner_goal_},
              {"vtable.shoot_position", &shoot_position_},
@@ -1494,6 +1496,15 @@ bool ActuationModule::raise(Handle who, std::string_view condition)
     const std::size_t place = at_.conditions + static_cast<std::size_t>(bit / 8);
     write(npc, place, static_cast<unsigned char>(read<unsigned char>(npc, place) | (1 << (bit % 8))));
     return true;
+}
+
+void ActuationModule::keep_clip(Handle who)
+{
+    // Scripts set it for 1 clip, the game takes it back with his next activity: nothing has to be put back.
+    void* const npc = npc_of(who);
+    const std::uint32_t flags = npc ? read<std::uint32_t>(npc, at_.flags) : 0;
+    if (flags & static_cast<std::uint32_t>(pain_flag_))
+        write(npc, at_.flags, flags & ~static_cast<std::uint32_t>(pain_flag_));
 }
 
 bool ActuationModule::think_at(Handle who, double time)

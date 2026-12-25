@@ -2317,7 +2317,8 @@
      "disconnected": 2
     },
     "npc_flag": {
-     "signals": "0x8"
+     "signals": "0x8",
+     "pain_in_scripted_anim": "0x40000"
     },
     "shot_flag": {
      "standard": "0xb",

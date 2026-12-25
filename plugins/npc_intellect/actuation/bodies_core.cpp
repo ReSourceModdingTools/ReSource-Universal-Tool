@@ -150,6 +150,7 @@ void ActuationCore::hold_clip(Handle npc, SoldierHands& row, std::string name, c
     row.clip_repeats = 0;
     row.clip_rule = rule;
     row.clip_action = action;
+    row.script_action.clear();
     row.turn = CornerTurn(); // that clip is gone
     row.clip_cut = end.cut;
     row.clip_deadly = end.at_deadly;

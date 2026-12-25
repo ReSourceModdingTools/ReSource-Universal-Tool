@@ -129,10 +129,12 @@ void read_deploys(const Json& object, const SquadSettings& squad, G& out, Proble
         DeployRow row;
         row.name.assign(entry.name.GetString(), entry.name.GetStringLength());
         const std::string where = "deploy " + row.name;
-        read_numbers(entry.value, row, kDeploy, where, problems, {"task", "rate", "thrown", "needs", "when", "places"});
+        read_numbers(entry.value, row, kDeploy, where, problems,
+                     {"task", "rate", "thrown", "needs", "action", "when", "places"});
         if (const Json* const when = member(entry.value, "when"))
             read_tests(*when, row.when, where + " when", problems);
         text(entry.value, "needs", row.needs);
+        text(entry.value, "action", row.action);
         if (const Json* const places = member(entry.value, "places"))
         {
             if (!places->IsArray())

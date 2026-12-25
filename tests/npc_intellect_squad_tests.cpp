@@ -1676,7 +1676,11 @@ void deploy_tests()
     read_squad_glue(text, settings, glue, problems);
     std::set<std::string> rows;
     for (const DeployRow& row : glue.deploys)
+    {
         rows.insert(row.name);
+        check(row.action == (row.name == "heal_drone" ? "medic" : "deploy"),
+              "deploy: the healing drone is work of the medic, the rest is not");
+    }
     check(rows.count("drone_recon") && rows.count("drone_attack") && rows.count("tick"),
           "deploy: the shipped data lists drones and ticks");
     for (const std::string& problem : problems)

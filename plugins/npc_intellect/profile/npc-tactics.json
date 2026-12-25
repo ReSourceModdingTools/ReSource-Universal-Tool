@@ -3615,7 +3615,7 @@
   // places: rows of places it goes to, tried in order; without them it goes to the enemy. What a place looks at counts:
   // the passage of a chokepoint, the corner the enemy will come around.
   "deploys": {
-   // needs: the ability of the outfit it takes. when: what it is for, on what the squad knows.
+   // action: of "priorities" in actuation.json, what may take his body off it, "deploy" without it. needs: the ability of the outfit it takes. when: what it is for, on what the squad knows.
    "drone_recon": {
     "task": "deploy.drone", "rate": "drone_rate", "thrown": false, "needs": "drone_recon",
     "when": [{"fact": "inf", "below": 0.4}], "live": 1, "near": 400, "far": 0, "again_s": 15
@@ -3630,7 +3630,7 @@
    },
    // und is low while somebody of the squad was hit just now.
    "heal_drone": {
-    "task": "deploy.heal_drone", "rate": "heal_drone_rate", "thrown": false, "needs": "heal_drone",
+    "task": "deploy.heal_drone", "rate": "heal_drone_rate", "thrown": false, "needs": "heal_drone", "action": "medic",
     "when": [{"fact": "und", "below": 0.6}], "live": 1, "near": 0, "far": 0, "again_s": 10
    },
    "amped_wall": {

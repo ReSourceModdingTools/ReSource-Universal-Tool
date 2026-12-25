@@ -1372,7 +1372,7 @@ class SquadModule final : public Module
         ScriptValue result;
         std::string used;
         // The task needs his whole body, so a hand signal ends first. Nothing is made for a man who cannot use it.
-        const bool ready = body_->free_body(who, "deploy");
+        const bool ready = body_->free_body(who, row->action);
         if (!ready)
             why = body_->why();
         const ScriptStatus status = !ready                          ? ScriptStatus::done

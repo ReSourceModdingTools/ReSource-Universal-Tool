@@ -961,6 +961,15 @@ void ActuationCore::step_turn(Handle npc, SoldierHands& row, double now)
 void ActuationCore::decide(Handle npc, double now)
 {
     now_ = now;
+    // The game looks right after this whether his schedule still stands.
+    if (SoldierHands* const row = find(npc))
+    {
+        if (!hands_.clip_runs(npc))
+            row->script_action.clear();
+        const std::string_view action = action_of(npc, *row);
+        if (kept(settings_.priorities, action.empty() ? std::string_view(row->script_action) : action))
+            hands_.keep_clip(npc);
+    }
     if (!see(npc))
         return;
     SoldierHands* const row = find(npc);
@@ -1737,7 +1746,10 @@ bool ActuationCore::free_body(Handle npc, std::string_view action)
         return refuse("he is gone or dead");
     if (std::string reason = taken_by(npc, *row, facts, action); !reason.empty())
         return refuse(std::move(reason));
-    return end_clip(npc, *row);
+    if (!end_clip(npc, *row))
+        return false;
+    row->script_action = action;
+    return true;
 }
 
 void ActuationCore::step_throw(Handle npc, SoldierHands& row, const BodyFacts& facts)

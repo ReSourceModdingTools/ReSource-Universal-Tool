@@ -524,6 +524,13 @@ std::string outranked(const std::vector<ActionRow>& rows, std::string_view runni
            std::string(running);
 }
 
+bool kept(const std::vector<ActionRow>& rows, std::string_view action)
+{
+    return !action.empty() && std::any_of(rows.begin(), rows.end(), [action](const ActionRow& row) {
+        return row.keeps && std::find(row.actions.begin(), row.actions.end(), action) != row.actions.end();
+    });
+}
+
 namespace
 {
 // Newer than the first data files: without it every action takes the place of any other.

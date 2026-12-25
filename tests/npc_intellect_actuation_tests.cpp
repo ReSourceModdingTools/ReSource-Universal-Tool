@@ -283,6 +283,11 @@ struct FakeHands final : EngineHands
         raised.emplace_back(condition);
         return true;
     }
+    int kept = 0;
+    void keep_clip(Handle) override
+    {
+        ++kept;
+    }
     bool think_at(Handle, double time) override
     {
         next_think = time;
@@ -2060,6 +2065,37 @@ void priority_tests()
         scene.core.note_death_held(kSoldier, kOpponent);
         check(scene.core.soldier(kSoldier)->clip != "act" || scene.core.soldier(kSoldier)->dies,
               "going down ends everything");
+    }
+    {
+        // A script may let a heavy hit end the clip of an NPC. The game looks right after each decision.
+        BodyScene scene;
+        const auto decides = [&scene] {
+            const int before = scene.hands.kept;
+            scene.core.decide(kSoldier, scene.now);
+            return scene.hands.kept > before;
+        };
+        std::string error;
+        ClipPart part{kSoldier, "act"};
+        check(!decides(), "without a clip the game decides alone");
+        for (const char* const action : {"flinch", "medic", "move", "deploy", "signal"})
+        {
+            part.action = action;
+            const bool holds = part.action == "flinch" || part.action == "medic";
+            check(scene.core.play_parts({part}, {}, 0, false, error) && decides() == holds,
+                  "a heavy hit ends no flinch and no work of a medic, but the rest");
+            check(scene.core.clear_clip(kSoldier, action) && !decides(), "and is as it was once the clip is over");
+        }
+        for (const char* const action : {"medic", "deploy"})
+        {
+            check(scene.core.free_body(kSoldier, action), "his body is free for a script");
+            scene.hands.clip_plays = true;
+            check(decides() == (std::string_view(action) == "medic"), "the clip a script plays for it counts as that");
+            scene.hands.clip_plays = false;
+            check(!decides(), "until it ends");
+            scene.hands.clip_plays = true;
+            check(!decides(), "the next one of a script is its own");
+            scene.hands.clip_plays = false;
+        }
     }
 }
 

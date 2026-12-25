@@ -97,6 +97,8 @@ class EngineHands
     virtual bool knows_condition(std::string_view name) const = 0;
     // Only right after the game gathered the conditions, else they are cleared again.
     virtual bool raise(Handle npc, std::string_view condition) = 0;
+    // The game does not end the clip that runs because of a heavy hit, whatever a script allowed it.
+    virtual void keep_clip(Handle npc) = 0;
     virtual bool think_at(Handle npc, double time) = 0;
 
     virtual bool allow_shoot(Handle npc, bool on) = 0;
@@ -369,6 +371,7 @@ struct SoldierHands
     double clip_until = 0;
     double clip_repeats = 0; // until then it begins again whenever it is over
     std::string clip_action; // what for: decides what may take its place
+    std::string script_action; // what his body was freed for: that of the clip a script then plays
     ClipRule clip_rule = ClipRule::suspicion;
     double hurries_until = 0; // what fades out under it is still held to the time for a hit
     bool clip_cut = false; // it goes on after clip_until, so it is ended in the tick before

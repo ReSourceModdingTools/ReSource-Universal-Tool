@@ -330,6 +330,8 @@ struct ActuationSettings
 
 // Why an action may not take the place of the one that runs, empty when it may.
 std::string outranked(const std::vector<ActionRow>& rows, std::string_view running, std::string_view action);
+// Whether nothing but its own end, a fall or his death may end this action.
+bool kept(const std::vector<ActionRow>& rows, std::string_view action);
 
 bool read_actuation_settings(std::string_view text, ActuationSettings& out, Problems& problems);
 

@@ -23,11 +23,8 @@ def inspect_opaque(parsed, *, runtime_proxy_contract=None):
     if any(proxy['name'] == 'entitysonarcolor' for proxy in parsed.get('proxies', ())):
         from port_vmt_bound_sonar import inspect_bound_sonar
 
-        if runtime_proxy_contract != 'rgdp-sonar-tint-v1':
-            raise ValueError(
-                'EntitySonarColor RGDP requires --runtime-proxy-contract rgdp-sonar-tint-v1 and a separate draw binder.'
-            )
-        return inspect_bound_sonar(parsed, inspect_opaque)
+        # Without a draw binder the tint keeps its declared value, as the source does when it has no owner or viewer.
+        return inspect_bound_sonar(parsed, inspect_opaque, bound=runtime_proxy_contract == 'rgdp-sonar-tint-v1')
     values = parsed["values"]
     color_fields = {
         "$addlayers",
@@ -220,6 +217,7 @@ def _color_wrapper(folder, shaders, profile, atlas=None, *, draw_family="rgdp"):
     if program := profile.get('bound_sonar_program'):
         from port_vmt_visual_math import shader_defines
 
+        preamble += b'#define OPAQUE_PROXY_PROGRAM 1\n'
         preamble += shader_defines(program).encode('ascii')
     pixel = compile_hlsl(ps, "ps_5_0", preamble=preamble)
     vertex_flags = b"#define RESOURCE_FIX_FLOATPOS 1\n" if draw_family == "rgdc" else b""

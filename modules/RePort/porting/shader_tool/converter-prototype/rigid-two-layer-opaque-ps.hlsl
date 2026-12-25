@@ -52,7 +52,9 @@ cbuffer SonarCommand : register(b13) {
 #ifdef BATCHED
 StructuredBuffer<SonarTint> sonarRows : register(t127);
 #endif
+#endif
 
+#if OPAQUE_PROXY_PROGRAM
 float proxyRandom(float time, uint stream) {
     uint seed = uint(floor(time * 60.0)) + stream;
     seed ^= seed >> 16u;
@@ -108,6 +110,8 @@ Output main(Input input) {
 #endif
     if (sonar.generation != sonarHeader.y || !all(isfinite(sonar.color)) || any(sonar.color < 0))
         discard;
+#endif
+#if OPAQUE_PROXY_PROGRAM
     float time = max(0, gameTime);
     RESOURCE_PROXY_PROGRAM
     direction2 *= BOUND_TEXTURE2_RATE;
@@ -162,6 +166,9 @@ Output main(Input input) {
 #else
 #if OPAQUE_BOUND_SONAR
     float3 body = layer1.rgb * layer2.rgb * sonar.color;
+#elif OPAQUE_PROXY_PROGRAM
+    // The recipe of these materials turns entity modulation off.
+    float3 body = layer1.rgb * layer2.rgb;
 #else
     float3 body = layer1.rgb * layer2.rgb * entityModulation.rgb;
 #endif

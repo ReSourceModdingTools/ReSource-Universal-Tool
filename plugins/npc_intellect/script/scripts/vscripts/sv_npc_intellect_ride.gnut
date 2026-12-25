@@ -5,6 +5,7 @@
 // clips and the numbers.
 global function NpcIntellect_RideLine
 global function NpcIntellect_TurnBy
+global function NpcIntellect_ClipMove
 global function NpcIntellect_OutOfSolid
 
 struct LineRide
@@ -111,7 +112,7 @@ vector function NpcIntellect_TurnBy( vector offset, float yaw )
 }
 
 // How far a clip carries him from its first to its last frame.
-vector function ClipMove( entity npc, string clip )
+vector function NpcIntellect_ClipMove( entity npc, string clip )
 {
     int sequence = npc.LookupSequence( clip )
     if ( sequence < 0 )
@@ -253,7 +254,7 @@ RideExit function FindExit( entity npc, LineRide ride, array<vector> part, float
     {
         if ( clip == "" || !npc.Anim_HasSequence( clip ) )
             continue
-        vector move = ClipMove( npc, clip )
+        vector move = NpcIntellect_ClipMove( npc, clip )
         for ( float back = 0.0; back <= min( Length( move ), size ); back += ride.look )
         {
             vector feet = LinePoint( part, size - back ) - NpcIntellect_TurnBy( ride.grip, yaw )
@@ -338,7 +339,7 @@ void function Ride( entity npc, LineRide ride )
 
     bool mounts = ride.mount != "" && npc.Anim_HasSequence( ride.mount )
     bool hangs = ride.slide != "" && npc.Anim_HasSequence( ride.slide )
-    vector mountMove = mounts ? ClipMove( npc, ride.mount ) : < 0, 0, 0 >
+    vector mountMove = mounts ? NpcIntellect_ClipMove( npc, ride.mount ) : < 0, 0, 0 >
     vector start = part[0] - NpcIntellect_TurnBy( ride.grip + mountMove, yaw )
     float mountTime = mounts ? npc.GetSequenceDuration( ride.mount ) : max( Distance( from, start ) / ride.speed, ride.blend )
 

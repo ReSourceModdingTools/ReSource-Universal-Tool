@@ -682,10 +682,11 @@ string function MissingRopeClip( entity who )
     array<string> clips = [ "pt_zipline_ready2slide", ZIPLINE_IDLE_ANIM ]
     clips.extend( GetZiplineLandingAnims() )
     array<string> sides = [ "left", "right" ]
+    table seats = expect table( level.DSAIziplineAnims )
     foreach ( string side in sides )
     {
-        foreach ( seat in level.DSAIziplineAnims[ side ] )
-            clips.append( expect string( seat.idle ) )
+        foreach ( seat in expect array( seats[ side ] ) )
+            clips.append( expect string( expect table( seat ).idle ) )
     }
     foreach ( string clip in clips )
     {
@@ -891,7 +892,7 @@ void function ShipSeats( Ship ship )
     {
         table<string, NodeFP> nodes
         drop.nodes[ side ] <- nodes
-        for ( int i = 0; i < level.DSAIziplineAnims[ side ].len(); i++ )
+        for ( int i = 0; i < expect array( expect table( level.DSAIziplineAnims )[ side ] ).len(); i++ )
         {
             if ( body.LookupAttachment( SeatTag( body, side, i ) ) <= 0 )
                 continue

@@ -348,9 +348,18 @@ class Mod:
             path = self.folder / place
             path.parent.mkdir(parents=True, exist_ok=True)
             path.write_bytes(texts.encode(text, encoding))
+            if '/weapons/' in place and place.endswith('.txt'):
+                self.check_models(place)
         for missing in sorted(self.unresolved_effects):
             games.report(f'A sequence starts the effect {missing}, which is in neither game')
         return self
+
+    def check_models(self, place):
+        """Tell where only 1 model of a finished weapon is ours: the model in the world then shows other parts than the one in the hands."""
+        made = {route.casefold() for route in self.routes.values()}
+        tree = config_edits.flat(place, lambda p: texts.decode((self.folder / p).read_bytes())[0])
+        for where in configs.split_pairs(tree, lambda model: model.casefold() in made):
+            self.games.report(f'{place}: {"/".join(filter(None, where))} is not from the same game as the other model of the weapon')
 
     def check_attachments(self, scripts):
         """Tell which attachment points the finished weapons use and their models lack, before a match ends on one."""

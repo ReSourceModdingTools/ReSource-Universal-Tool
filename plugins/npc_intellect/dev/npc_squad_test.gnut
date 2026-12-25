@@ -425,8 +425,8 @@ void function DEV_NpcHelp()
 	printt( "DEV_TestBarrel()                 a gas barrel is thrown towards you" )
 	printt( "DEV_TestHackSpectre()            the comms soldier turns a Spectre of your side against you" )
 	printt( "DEV_TestRack()                   the comms soldier opens the Spectre rack you stand at" )
-	printt( "DEV_TestTitanStun()              the comms soldier slows your Titan, be in one or have one near" )
-	printt( "DEV_TestTitanFear()              grunts run from your Titan, or from a Reaper, into a building: stand near one" )
+	printt( "DEV_TestTitanStun()              the comms soldier slows your Titan, or a new BT on your side" )
+	printt( "DEV_TestTitanFear()              grunts run from BT, on your side, into a building: stand near one" )
 	printt( "DEV_TestSecondWeapon()           who carries a launcher on his back changes to it against a Reaper or a Titan and back for you" )
 	printt( "DEV_TestShieldDrone()            a drone keeps a wall in front of the comms soldier that stops your bullets" )
 	printt( "DEV_TestFollow()                 2 of 3 friendly riflemen come along with you, also while enemies fight you" )
@@ -2410,8 +2410,10 @@ void function TestTitanStun_Thread()
 			titan = other
 	}
 	if ( titan == null )
+		titan = NpcTest_Titan( NpcTest_Place( player, 300.0, 250.0 ) )
+	if ( titan == null )
 	{
-		printt( "NPC test: be in a Titan or have one near you, so this test ends" )
+		printt( "NPC test: this level has no Titan loaded, so this test ends" )
 		return
 	}
 	array<entity> soldiers = NpcTest_Squad( "comms", file.testTeam, NpcTest_Place( titan, 900.0, 0.0 ), titan.GetAngles().y + 180.0 )
@@ -2421,8 +2423,27 @@ void function TestTitanStun_Thread()
 	NpcTest_Deploy( run, soldiers[0], "titan_stun", titan )
 }
 
-// Heavy armor of the player's side: himself as a Titan, a Titan near him, else a Reaper. Null where this level has none.
-entity function NpcTest_HeavyFriend( vector place )
+// The Titan of the game's own files on the player's side, set up as the game's DEV_SpawnTitanAtCrosshair and Titanfall
+// ability do. `model`: another Titan's model for him to wear, one that a mod has loaded. Null where the level has no Titan.
+entity function NpcTest_Titan( vector place, string model = "" )
+{
+	entity player = NpcTest_Player()
+	if ( !ModelIsPrecached( Dev_GetAISettingAssetByKeyField_Global( "npc_titan_buddy", "DefaultModelName" ) ) )
+		return null
+	entity titan = CreateBT( player.GetTeam(), NpcTest_OnMesh( place ), <0, player.EyeAngles().y, 0> )
+	titan.SetCollisionAllowed( false ) // the game's scripts do so too, they say it crashes otherwise
+	DispatchSpawn( titan )
+	if ( !IsAlive( titan ) )
+		return null
+	titan.kv.solid = SOLID_HITBOXES
+	file.testSpawned.append( titan )
+	if ( model != "" )
+		NpcTest_Call( "actuation.give_model", { npc = titan, model = model } )
+	return titan
+}
+
+// Heavy armor of the player's side: himself as a Titan, a Titan near him, a new Titan, else a Reaper. Null where this level has none.
+entity function NpcTest_HeavyFriend( vector place, string model = "" )
 {
 	entity player = NpcTest_Player()
 	if ( player.IsTitan() )
@@ -2432,6 +2453,9 @@ entity function NpcTest_HeavyFriend( vector place )
 		if ( IsAlive( other ) )
 			return other
 	}
+	entity titan = NpcTest_Titan( place, model )
+	if ( IsValid( titan ) )
+		return titan
 	array<string> kinds = [ "npc_super_spectre", "npc_super_spectre_tf2_port" ]
 	foreach ( string kind in kinds )
 	{
@@ -2449,20 +2473,21 @@ entity function NpcTest_HeavyFriend( vector place )
 		file.testSpawned.append( reaper )
 		return reaper
 	}
-	printt( "NPC test: no Titan is near and this level has no Reaper loaded, so this test ends. Be in a Titan or load a level with one" )
+	printt( "NPC test: this level has neither a Titan nor a Reaper loaded, so this test ends" )
 	return null
 }
 
-void function DEV_TestTitanFear()
+// Console: script DEV_TestTitanFear(), or with the model of another Titan that a mod has loaded
+void function DEV_TestTitanFear( string model = "" )
 {
-	thread TestTitanFear_Thread()
+	thread TestTitanFear_Thread( model )
 }
 
-void function TestTitanFear_Thread()
+void function TestTitanFear_Thread( string model )
 {
 	int run = NpcTest_Begin( "fear of Titans", "the riflemen run into the nearest building, the anti-Titan soldier stays outside and fires", "squad.plan,squad.plan_end,squad.step,comm.voiced" )
 	entity player = NpcTest_Player()
-	entity heavy = NpcTest_HeavyFriend( NpcTest_Place( player, 200.0, 150.0 ) )
+	entity heavy = NpcTest_HeavyFriend( NpcTest_Place( player, 200.0, 150.0 ), model )
 	if ( !IsValid( heavy ) )
 		return
 	array<entity> soldiers = NpcTest_Facing( "rifleman,rifleman,rifleman,anti_titan", 1400.0, 0.0 )

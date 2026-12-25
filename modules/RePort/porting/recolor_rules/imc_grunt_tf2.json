@@ -182,33 +182,6 @@
     }
    }
   },
-  "navy": {
-   "palette": {
-    "plate": null,
-    "cloth": {
-     "color": [
-      62,
-      72,
-      88
-     ]
-    },
-    "pouch": {
-     "color": [
-      42,
-      50,
-      62
-     ]
-    },
-    "web": null,
-    "accent": {
-     "color": [
-      216,
-      160,
-      40
-     ]
-    }
-   }
-  },
   "militia": {
    "palette": {
     "plate": {

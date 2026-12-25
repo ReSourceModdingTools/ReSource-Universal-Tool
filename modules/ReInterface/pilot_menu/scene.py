@@ -61,7 +61,7 @@ def motes(game, work, name):
         bound[route] = f'{stem}.vmt', made
     if missing := set(materials) - set(bound):
         raise ValueError('Particle materials are not in this install: ' + ', '.join(sorted(missing)))
-    effects.bind(document, bound, {})
+    document = effects.bind(document, bound, {})
     plan = dict(name=name, version=8, keepDevOnly=True, assetsDir=str(files), outputDir=str(work / 'paks'), files=list(assets.values()))
     plan.update(streamFileMandatory=f'paks/Win64/{name}.starpak', streamFileOptional=f'paks/Win64/{name}.opt.starpak')
     return pack(plan, work, 'the motes'), effects.write(document, work / 'paks' / f'{name}_effects.rpak')

@@ -30,7 +30,7 @@ import miles_v40_occlusion as occlusion  # noqa: E402
 import port_sounds  # noqa: E402
 import sound_names  # noqa: E402
 from formats.menu_scene_lighting import append_source_cubemap as cube  # noqa: E402
-from pilot_menu import catalog, kv, lighting, menu, scripts, stock  # noqa: E402
+from pilot_menu import catalog, kv, lighting, menu, scene, scripts, stock  # noqa: E402
 
 BUNDLED = ROOT / 'modules/ReDeploy/bundled/tf2-lobby-loadouts'
 PAYLOAD = BUNDLED / 'payload/mods/ResourceTF2PilotLoadouts/scripts/vscripts'
@@ -87,6 +87,28 @@ class Catalog(unittest.TestCase):
         text = catalog.catalog_script({'pilot': {'m': pilot, 'f': pilot}, '_camoCount': 4}, {})
         self.assertEqual(text.count('case $"mdl/a.rmdl"'), 1)
         self.assertIn('sourceIndex >= 4', text)
+
+
+class Motes(unittest.TestCase):
+    def test_the_effect_names_the_converted_material(self):
+        element = {'material': 'particle\\x.vmt', **{k: [] for k in ('initializers', 'operators', 'renderers', 'emitters', 'forces', 'constraints')}}
+        source = 'materials/particle/x.vmt'
+
+        def convert(path, out, group, stem, target):
+            (out / 'assets').mkdir(parents=True)
+            row = {'_path': f'material/{stem}_{target}.rpak', '_type': 'matl'}
+            (out / 'build.json').write_text(json.dumps({'assetsDir': str(out / 'assets'), 'files': [row]}), encoding='utf-8')
+
+        with tempfile.TemporaryDirectory() as folder, mock.patch.object(scene, 'import_material', convert), \
+                mock.patch.object(scene, 'pack'), mock.patch.object(scene.effects, 'write') as write, \
+                mock.patch.object(scene.effects, 'needs', return_value=({source: ['ptcu']}, [])), \
+                mock.patch.object(scene.effects, 'compiled', return_value={'effects': [{'elements': [element]}]}):
+            game = mock.Mock()
+            game.files.materials.return_value = {source: Path('x.vmt')}
+            scene.motes(game, Path(folder) / 'motes', 'motes')
+        written = write.call_args.args[0]['effects'][0]
+        self.assertEqual(written['elements'][0]['material'], f'particle/{scene.NAMESPACE}/x.vmt')
+        self.assertEqual(len(written['dependencies']), 1)
 
 
 class Lighting(unittest.TestCase):

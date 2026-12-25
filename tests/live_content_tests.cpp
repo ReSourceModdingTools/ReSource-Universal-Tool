@@ -48,6 +48,19 @@ live::Config testNames(const fs::path &config)
               live::matches("*.b*k", "x.bank") && !live::matches("mod.vdf", "mod.vdf2"),
           "wildcards");
     auto out = live::readConfig(config);
+    std::vector<live::Root> mods;
+    const auto shipped = config.parent_path().parent_path().parent_path() / "modules/ReDeploy/bundled";
+    for (const auto *mod : {"loose-assets/payload/mods/ReSourceLooseAssets",
+                            "on-disk-datatables/payload/mods/ReSourceOnDiskDatatables"})
+        mods.push_back({mod, shipped / mod, {}});
+    live::readFeatures(out, {mods[1]}, note);
+    check(!out.files && out.types.size() == 1 && out.types[0].type == "dtbl", "datatables are turned on alone");
+    live::readFeatures(out, {mods[0]}, note);
+    check(out.files && std::none_of(out.types.begin(), out.types.end(), [](auto &rule) { return rule.type == "dtbl"; }),
+          "loose assets are turned on without datatables");
+    live::readFeatures(out, {}, note);
+    check(!out.files && out.types.empty(), "nothing is on without a mod that asks for it");
+    live::readFeatures(out, mods, note);
     check(out.types.size() > 1 && out.isManaged("scripts/vscripts/scripts.rson"), "shipped settings are read");
     return out;
 }
@@ -92,6 +105,11 @@ void testAssets(const live::Config &config, live::Root &root)
           "a sidecar names any type and path");
     check(by["ui/menu"].package && !by.contains("paks/win64/level"), "packages, without those the SDK loads itself");
     check(logged("has no \"_type\""), "an unknown sidecar is explained");
+    auto only = config;
+    only.files = false;
+    std::erase_if(only.types, [](const live::TypeRule &rule) { return rule.type != "dtbl"; });
+    const auto tables = live::findAssets(only, root, note);
+    check(tables.size() == 1 && tables[0].type == "dtbl", "with only datatables on, no other asset is taken");
     check(live::affected(assets, root, {"rui/hud_a.dds"}).size() == 1, "a file named in a sidecar rebuilds its asset");
     check(live::affected(assets, root, {"datatable/sub/one.csv"}).size() == 1 &&
               live::affected(assets, root, {"datatable/sub/one2.csv"}).empty(),

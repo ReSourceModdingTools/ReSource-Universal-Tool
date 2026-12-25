@@ -117,7 +117,7 @@ def convert_rig_bundle(
             datapoint_basis=datapoint_basis,
             compression_error=compression_error,
         )
-    order = sorted(range(len(paths)), key=lambda i: paths[i])
+    order = engine_sequence_order(paths)
     rig = attach_sequences(
         seed_model54(data, skeleton.version, rig=True, name=name),
         data,

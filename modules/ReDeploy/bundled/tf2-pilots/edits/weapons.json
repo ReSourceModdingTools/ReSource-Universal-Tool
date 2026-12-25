@@ -1,0 +1,318 @@
+{
+ "scripts/weapons/mp_ability_resource_tf2_burncardweapon.txt": {
+  "source": "scripts/weapons/mp_ability_burncardweapon.txt",
+  "change": {
+   "Mods": {
+    "burnmeter_amped_weapons": {
+     "hud_icon": "resource_titanfall_hud/rui/menu/boosts/boost_icon_amped"
+    },
+    "burnmeter_ap_turret_weapon": {
+     "hud_icon": "resource_titanfall_hud/ui/temp"
+    },
+    "burnmeter_at_turret_weapon": {
+     "hud_icon": "resource_titanfall_hud/ui/temp"
+    },
+    "burnmeter_doublexp": {
+     "hud_icon": "resource_titanfall_hud/ui/temp"
+    },
+    "burnmeter_emergency_battery": {
+     "hud_icon": "resource_titanfall_hud/rui/menu/boosts/boost_icon_battery"
+    },
+    "burnmeter_harvester_shield": {
+     "hud_icon": "resource_titanfall_hud/rui/menu/boosts/boost_icon_harvester_shield"
+    },
+    "burnmeter_maphack": {
+     "hud_icon": "resource_titanfall_hud/rui/menu/boosts/boost_icon_map_hack"
+    },
+    "burnmeter_nuke_titan": {
+     "hud_icon": "resource_titanfall_hud/rui/menu/boosts/boost_icon_nuke"
+    },
+    "burnmeter_phase_rewind": {
+     "hud_icon": "resource_titanfall_hud/rui/menu/boosts/boost_icon_phase_rewind"
+    },
+    "burnmeter_radar_jammer": {
+     "hud_icon": "resource_titanfall_hud/rui/menu/boosts/boost_icon_radar_jam"
+    },
+    "burnmeter_random_foil": {
+     "hud_icon": "resource_titanfall_hud/ui/temp"
+    },
+    "burnmeter_rodeo_grenade": {
+     "hud_icon": "resource_titanfall_hud/rui/menu/boosts/boost_icon_core_overload"
+    },
+    "burnmeter_smart_pistol": {
+     "hud_icon": "resource_titanfall_hud/rui/menu/boosts/boost_icon_smart_pistol"
+    }
+   },
+   "OnWeaponActivate": "ResourceTF2Ability_OnWeaponActivate_burncardweapon",
+   "OnWeaponAttemptOffhandSwitch": "ResourceTF2Ability_OnWeaponAttemptOffhandSwitch_burncardweapon",
+   "OnWeaponDeactivate": "ResourceTF2Ability_OnWeaponDeactivate_burncardweapon",
+   "OnWeaponPrimaryAttackAnimEvent": "ResourceTF2Ability_OnWeaponPrimaryAttackAnimEvent_burncardweapon",
+   "hud_icon": "resource_titanfall_hud/rui/hud/earn_meter/burncard_icon",
+   "menu_icon": "resource_titanfall_hud/rui/hud/earn_meter/burncard_icon"
+  }
+ },
+ "scripts/weapons/mp_ability_resource_tf2_cloak.txt": {
+  "source": "scripts/weapons/mp_ability_cloak.txt",
+  "change": {
+   "OnWeaponPrimaryAttack": "ResourceTF2Ability_OnWeaponPrimaryAttack_cloak",
+   "fire_mode": "offhandInstant",
+   "hud_icon": "resource_titanfall_hud/rui/pilot_loadout/tactical/pilot_tactical_cloak",
+   "menu_icon": "resource_titanfall_hud/rui/pilot_loadout/tactical/pilot_tactical_cloak",
+   "weapon_type_flags": "WPT_TACTICAL"
+  }
+ },
+ "scripts/weapons/mp_ability_resource_tf2_grapple.txt": {
+  "source": "scripts/weapons/mp_ability_grapple.txt",
+  "change": {
+   "OnWeaponActivate": "ResourceTF2Ability_OnWeaponActivate_ability_grapple",
+   "OnWeaponAttemptOffhandSwitch": "ResourceTF2Ability_OnWeaponAttemptOffhandSwitch_ability_grapple",
+   "OnWeaponPrimaryAttack": "ResourceTF2Ability_OnWeaponPrimaryAttack_ability_grapple",
+   "fire_mode": "offhandInstant",
+   "hud_icon": "resource_titanfall_hud/rui/pilot_loadout/tactical/pilot_tactical_grapple",
+   "menu_icon": "resource_titanfall_hud/rui/pilot_loadout/tactical/pilot_tactical_grapple",
+   "weapon_type_flags": "WPT_TACTICAL"
+  }
+ },
+ "scripts/weapons/mp_ability_resource_tf2_heal.txt": {
+  "source": "scripts/weapons/mp_ability_heal.txt",
+  "change": {
+   "OnWeaponPrimaryAttack": "ResourceTF2Ability_OnWeaponPrimaryAttack_ability_heal",
+   "fire_mode": "offhandInstant",
+   "hud_icon": "resource_titanfall_hud/rui/pilot_loadout/tactical/pilot_tactical_stim",
+   "menu_icon": "resource_titanfall_hud/rui/pilot_loadout/tactical/pilot_tactical_stim",
+   "weapon_type_flags": "WPT_TACTICAL"
+  }
+ },
+ "scripts/weapons/mp_ability_resource_tf2_holopilot.txt": {
+  "source": "scripts/weapons/mp_ability_holopilot.txt",
+  "change": {
+   "OnWeaponPrimaryAttack": "ResourceTF2Ability_OnWeaponPrimaryAttack_holopilot",
+   "fire_mode": "offhandInstant",
+   "hud_icon": "resource_titanfall_hud/rui/pilot_loadout/tactical/pilot_tactical_holo_pilot",
+   "menu_icon": "resource_titanfall_hud/rui/pilot_loadout/tactical/pilot_tactical_holo_pilot",
+   "weapon_type_flags": "WPT_TACTICAL"
+  }
+ },
+ "scripts/weapons/mp_ability_resource_tf2_holopilot_nova.txt": {
+  "source": "scripts/weapons/mp_ability_holopilot_nova.txt",
+  "change": {
+   "OnWeaponPrimaryAttack": "ResourceTF2Ability_OnWeaponPrimaryAttack_holopilot_nova",
+   "fire_mode": "offhandInstant",
+   "hud_icon": "resource_titanfall_hud/rui/menu/boosts/boost_icon_holopilot",
+   "menu_icon": "resource_titanfall_hud/rui/menu/boosts/boost_icon_holopilot"
+  }
+ },
+ "scripts/weapons/mp_ability_resource_tf2_shifter.txt": {
+  "source": "scripts/weapons/mp_ability_shifter.txt",
+  "change": {
+   "OnWeaponPrimaryAttack": "ResourceTF2Ability_OnWeaponPrimaryAttack_shifter",
+   "OnWeaponTossPrep": "ResourceTF2Ability_MpAbilityShifterWeapon_OnWeaponTossPrep",
+   "OnWeaponTossReleaseAnimEvent": "ResourceTF2Ability_OnWeaponPrimaryAttack_shifter",
+   "activitymodifier": "ordnance",
+   "hud_icon": "resource_titanfall_hud/rui/pilot_loadout/tactical/pilot_tactical_phase_shift",
+   "is_toss_weapon": "1",
+   "menu_icon": "resource_titanfall_hud/rui/pilot_loadout/tactical/pilot_tactical_phase_shift",
+   "weapon_type_flags": "WPT_TACTICAL"
+  }
+ },
+ "scripts/weapons/mp_ability_resource_tf2_turretweapon.txt": {
+  "source": "scripts/weapons/mp_ability_turretweapon.txt",
+  "change": {
+   "Mods": {
+    "burnmeter_ap_turret_weapon": {
+     "hud_icon": "resource_titanfall_hud/rui/menu/boosts/boost_icon_personel_sentry"
+    },
+    "burnmeter_ap_turret_weapon_inf": {
+     "hud_icon": "resource_titanfall_hud/rui/menu/boosts/boost_icon_personel_sentry"
+    },
+    "burnmeter_at_turret_weapon": {
+     "hud_icon": "resource_titanfall_hud/rui/menu/boosts/boost_icon_titan_sentry"
+    },
+    "burnmeter_at_turret_weapon_inf": {
+     "hud_icon": "resource_titanfall_hud/rui/menu/boosts/boost_icon_titan_sentry"
+    }
+   },
+   "OnWeaponActivate": "ResourceTF2Ability_OnWeaponActivate_turretweapon",
+   "OnWeaponAttemptOffhandSwitch": "ResourceTF2Ability_OnWeaponAttemptOffhandSwitch_burncardweapon",
+   "OnWeaponDeactivate": "ResourceTF2Ability_OnWeaponDeactivate_turretweapon",
+   "OnWeaponPrimaryAttack": "ResourceTF2Ability_OnWeaponPrimaryAttack_turretweapon",
+   "fire_mode": "offhandHybrid",
+   "hud_icon": "resource_titanfall_hud/ui/temp",
+   "menu_icon": "resource_titanfall_hud/ui/temp"
+  }
+ },
+ "scripts/weapons/mp_weapon_resource_tf2_arc_trap.txt": {
+  "source": "scripts/weapons/mp_weapon_arc_trap.txt",
+  "change": {
+   "OnProjectileCollision": "ResourceTF2Ability_OnProjectileCollision_weapon_deployable",
+   "OnWeaponAttemptOffhandSwitch": "ResourceTF2Ability_OnWeaponAttemptOffhandSwitch_weapon_arc_trap",
+   "OnWeaponTossPrep": "ResourceTF2Ability_OnWeaponTossPrep_weapon_arc_trap",
+   "OnWeaponTossReleaseAnimEvent": "ResourceTF2Ability_OnWeaponTossReleaseAnimEvent_weapon_arc_trap",
+   "activitymodifier": "ordnance",
+   "hud_icon": "resource_titanfall_hud/rui/menu/boosts/boost_icon_arc_trap",
+   "is_toss_weapon": "1",
+   "menu_icon": "resource_titanfall_hud/rui/menu/boosts/boost_icon_arc_trap",
+   "offhand_default_inventory_slot": "4",
+   "vortex_absorb_effect": "resource/tf2/abilities/wpn_vortex_projectile_prox_mine_FP",
+   "vortex_absorb_effect_third_person": "resource/tf2/abilities/wpn_vortex_projectile_prox_mine"
+  }
+ },
+ "scripts/weapons/mp_weapon_resource_tf2_deployable_cover.txt": {
+  "source": "scripts/weapons/mp_weapon_deployable_cover.txt",
+  "change": {
+   "OnProjectileCollision": "ResourceTF2Ability_OnProjectileCollision_weapon_deployable",
+   "OnWeaponAttemptOffhandSwitch": "ResourceTF2Ability_OnWeaponAttemptOffhandSwitch_weapon_deployable_cover",
+   "OnWeaponTossPrep": "ResourceTF2Ability_OnWeaponTossPrep_weapon_deployable_cover",
+   "OnWeaponTossReleaseAnimEvent": "ResourceTF2Ability_OnWeaponTossReleaseAnimEvent_weapon_deployable_cover",
+   "activitymodifier": "ordnance",
+   "hud_icon": "resource_titanfall_hud/rui/pilot_loadout/tactical/pilot_tactical_hardcover",
+   "is_toss_weapon": "1",
+   "menu_icon": "resource_titanfall_hud/rui/pilot_loadout/tactical/pilot_tactical_hardcover",
+   "projectile_trail_effect_0": "resource/tf2/abilities/wpn_grenade_frag",
+   "vortex_absorb_effect": "resource/tf2/abilities/wpn_vortex_projectile_satchel_FP",
+   "vortex_absorb_effect_third_person": "resource/tf2/abilities/wpn_vortex_projectile_satchel",
+   "weapon_type_flags": "WPT_TACTICAL"
+  }
+ },
+ "scripts/weapons/mp_weapon_resource_tf2_frag_drone.txt": {
+  "source": "scripts/weapons/mp_weapon_frag_drone.txt",
+  "change": {
+   "OnProjectileCollision": "ResourceTF2Ability_OnProjectileCollision_weapon_frag_drone",
+   "OnProjectileExplode": "ResourceTF2Ability_OnProjectileExplode_weapon_frag_drone",
+   "OnWeaponAttemptOffhandSwitch": "ResourceTF2Ability_OnWeaponAttemptOffhandSwitch_weapon_frag_drone",
+   "OnWeaponDeactivate": "ResourceTF2Ability_Grenade_OnWeaponDeactivate",
+   "OnWeaponTossPrep": "ResourceTF2Ability_Grenade_OnWeaponTossPrep",
+   "OnWeaponTossReleaseAnimEvent": "ResourceTF2Ability_OnWeaponTossReleaseAnimEvent_weapon_frag_drone",
+   "activitymodifier": "ordnance",
+   "hud_icon": "resource_titanfall_hud/rui/pilot_loadout/ordnance/tick",
+   "is_toss_weapon": "1",
+   "menu_icon": "resource_titanfall_hud/rui/pilot_loadout/ordnance/tick",
+   "offhand_default_inventory_slot": "4",
+   "projectile_trail_effect_0": "resource/tf2/abilities/wpn_grenade_frag",
+   "vortex_absorb_effect": "resource/tf2/abilities/wpn_vortex_projectile_fragdrone_FP",
+   "vortex_absorb_effect_third_person": "resource/tf2/abilities/wpn_vortex_projectile_fragdrone"
+  }
+ },
+ "scripts/weapons/mp_weapon_resource_tf2_grenade_sonar.txt": {
+  "source": "scripts/weapons/mp_weapon_grenade_sonar.txt",
+  "change": {
+   "Mods": {
+    "spree_lvl1_grenade_sonar": {
+     "grenade_arc_indicator_effect": "resource/tf2/abilities/P_grenade_arc_proto_orange"
+    },
+    "spree_lvl2_grenade_sonar": {
+     "grenade_arc_indicator_effect": "resource/tf2/abilities/P_grenade_arc_proto_orange"
+    },
+    "spree_lvl3_grenade_sonar": {
+     "grenade_arc_indicator_effect": "resource/tf2/abilities/P_grenade_arc_proto_orange"
+    }
+   },
+   "OnProjectileCollision": "ResourceTF2Ability_OnProjectileCollision_weapon_grenade_sonar",
+   "OnProjectileIgnite": "ResourceTF2Ability_OnProjectileIgnite_weapon_grenade_sonar",
+   "OnWeaponDeactivate": "ResourceTF2Ability_Grenade_OnWeaponDeactivate",
+   "OnWeaponTossPrep": "ResourceTF2Ability_Grenade_OnWeaponTossPrep",
+   "OnWeaponTossReleaseAnimEvent": "ResourceTF2Ability_Grenade_OnWeaponTossReleaseAnimEvent",
+   "activitymodifier": "ordnance",
+   "grenade_arc_impact_indicator_effect": "resource/tf2/abilities/grenade_arc_impact_proto_orange",
+   "grenade_arc_indicator_effect_first": "resource/tf2/abilities/P_grenade_arc_proto_first_orange",
+   "hud_icon": "resource_titanfall_hud/rui/pilot_loadout/tactical/pilot_tactical_pulse_blade",
+   "is_toss_weapon": "1",
+   "menu_icon": "resource_titanfall_hud/rui/pilot_loadout/tactical/pilot_tactical_pulse_blade",
+   "projectile_trail_effect_0": "resource/tf2/abilities/wpn_grenade_sonar",
+   "vortex_absorb_effect": "resource/tf2/abilities/wpn_vortex_projectile_kunai_FP",
+   "vortex_absorb_effect_third_person": "resource/tf2/abilities/wpn_vortex_projectile_kunai",
+   "weapon_type_flags": "WPT_TACTICAL"
+  }
+ },
+ "scripts/weapons/mp_weapon_resource_tf2_hard_cover.txt": {
+  "source": "scripts/weapons/mp_weapon_hard_cover.txt",
+  "change": {
+   "activitymodifier": "ordnance",
+   "hud_icon": "resource_titanfall_hud/rui/menu/boosts/boost_icon_shield",
+   "is_toss_weapon": "1",
+   "menu_icon": "resource_titanfall_hud/rui/menu/boosts/boost_icon_shield",
+   "offhand_default_inventory_slot": "4",
+   "projectile_trail_effect_0": "resource/tf2/abilities/wpn_grenade_frag",
+   "vortex_absorb_effect": "resource/tf2/abilities/wpn_vortex_projectile_satchel_FP",
+   "vortex_absorb_effect_third_person": "resource/tf2/abilities/wpn_vortex_projectile_satchel"
+  }
+ },
+ "scripts/weapons/mp_weapon_resource_tf2_smart_pistol.txt": {
+  "source": "scripts/weapons/mp_weapon_smart_pistol.txt",
+  "change": {
+   "Mods": {
+    "burn_mod_smart_pistol": {
+     "fx_muzzle_flash_view": "resource/tf2/abilities/wpn_muzzleflash_pistol_elec_FP",
+     "fx_muzzle_flash_world": "resource/tf2/abilities/wpn_muzzleflash_pistol_elec",
+     "tracer_effect": "resource/tf2/abilities/P_wpn_tracer_BC",
+     "tracer_effect_first_person": "resource/tf2/abilities/P_wpn_tracer_BC"
+    },
+    "silencer": {
+     "fx_muzzle_flash_view": "resource/tf2/abilities/wpn_muzzleflash_pistol_sup_FP",
+     "fx_muzzle_flash_world": "resource/tf2/abilities/wpn_muzzleflash_pistol_sup",
+     "tracer_effect": "resource/tf2/abilities/P_wpn_tracer_pistol"
+    }
+   },
+   "OnWeaponActivate": "ResourceTF2Ability_OnWeaponActivate_weapon_smart_pistol",
+   "OnWeaponBulletHit": "ResourceTF2Ability_OnWeaponBulletHit_weapon_smart_pistol",
+   "OnWeaponDeactivate": "ResourceTF2Ability_OnWeaponDeactivate_weapon_smart_pistol",
+   "OnWeaponPrimaryAttack": "ResourceTF2Ability_OnWeaponPrimaryAttack_weapon_smart_pistol",
+   "OnWeaponStartZoomIn": "ResourceTF2Ability_OnWeaponStartZoomIn_weapon_smart_pistol",
+   "OnWeaponStartZoomOut": "ResourceTF2Ability_OnWeaponStartZoomOut_weapon_smart_pistol",
+   "UiData2": {
+    "Args": {
+     "clipCount": "weapon_ammoClipCount"
+    }
+   },
+   "fire_mode": "automatic",
+   "fx_muzzle_flash_view": "resource/tf2/abilities/wpn_muzzleflash_pistol_FP",
+   "fx_muzzle_flash_world": "resource/tf2/abilities/wpn_muzzleflash_pistol",
+   "fx_shell_eject_view": "resource/tf2/abilities/wpn_shelleject_pistol_fp",
+   "fx_shell_eject_world": "resource/tf2/abilities/wpn_shelleject_pistol",
+   "hud_icon": "resource_titanfall_hud/r2_ui/menus/loadout_icons/primary_weapon/primary_smartpistol",
+   "is_semi_auto": "1",
+   "menu_icon": "resource_titanfall_hud/r2_ui/menus/loadout_icons/primary_weapon/primary_smartpistol",
+   "smart_ammo_lock_effect_3p": "resource/tf2/abilities/P_smartpistol_lockon",
+   "tracer_effect": "resource/tf2/abilities/P_wpn_tracer_pistol",
+   "tracer_effect_first_person": "resource/tf2/abilities/P_wpn_tracer_pistol",
+   "vortex_absorb_effect": "resource/tf2/abilities/wpn_vortex_projectile_rifle_FP",
+   "vortex_absorb_effect_third_person": "resource/tf2/abilities/wpn_vortex_projectile_rifle"
+  }
+ },
+ "scripts/weapons/mp_weapon_resource_tf2_turretplasma.txt": {
+  "source": "scripts/weapons/mp_weapon_turretplasma.txt",
+  "change": {
+   "Mods": {
+    "fast_projectiles": {
+     "npc_lead_projectiles": "0",
+     "npc_lead_time_scale": null
+    }
+   },
+   "OnWeaponNpcPreAttack": "ResourceTF2Boost_OnWeaponNpcPreAttack_TurretPlasma",
+   "OnWeaponNpcPrimaryAttack": "ResourceTF2Boost_OnWeaponNpcPrimaryAttack_TurretPlasma",
+   "fire_mode": "automatic",
+   "impact_effect_table": "resource_pilot_abilities_exp_plasma_sm",
+   "projectile_trail_effect_0": "resource/tf2/abilities/P_plasma_proj_SM",
+   "projectile_trail_effect_1": "resource/tf2/abilities/P_plasma_proj_SM",
+   "vortex_absorb_effect": "resource/tf2/abilities/wpn_vortex_projectile_SuperSpec_FP",
+   "vortex_absorb_effect_third_person": "resource/tf2/abilities/wpn_vortex_projectile_SuperSpec"
+  }
+ },
+ "scripts/weapons/mp_weapon_resource_tf2_yh803_bullet.txt": {
+  "source": "scripts/weapons/mp_weapon_yh803_bullet.txt",
+  "change": {
+   "Mods": {
+    "overcharged": {
+     "impact_effect_table": "resource_pilot_abilities_titan_bullet_elec",
+     "tracer_effect": "resource/tf2/abilities/weapon_tracers_vortex"
+    }
+   },
+   "OnWeaponNpcPrimaryAttack": "ResourceTF2Boost_OnWeaponNpcPrimaryAttack_weapon_yh803",
+   "fire_mode": "automatic",
+   "impact_effect_table": "resource_pilot_abilities_titan_bullet",
+   "tracer_effect": "resource/tf2/abilities/weapon_tracers_xo16",
+   "vortex_absorb_effect": "resource/tf2/abilities/wpn_vortex_projectile_20mm_FP",
+   "vortex_absorb_effect_third_person": "resource/tf2/abilities/wpn_vortex_projectile_20mm"
+  }
+ }
+}

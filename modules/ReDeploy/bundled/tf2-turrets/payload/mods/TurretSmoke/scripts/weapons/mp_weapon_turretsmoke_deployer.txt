@@ -1,0 +1,32 @@
+#base "_base_handgun.txt"
+
+WeaponData
+{
+    "printname"                         "Sentry Deployer"
+    "shortprintname"                    "Sentry Deployer"
+    "description"                       "Places a turret on your side on clear ground."
+    "weapon_type_flags"                 "WPT_PRIMARY"
+    "menu_category"                     "pistol"
+    "menu_anim_class"                   "small"
+    "menu_icon"                         "rui/weapon_icons/r5/weapon_p2020"
+    "hud_icon"                          "rui/weapon_icons/r5/weapon_p2020"
+    "viewmodel"                         "mdl/weapons/p2011/ptpov_p2011.rmdl"
+    "playermodel"                       "mdl/weapons/p2011/w_p2011.rmdl"
+
+    "fire_mode"                         "automatic"
+    "is_semi_auto"                      "1"
+    "fire_rate"                        "3"
+    "allow_empty_fire"                  "1"
+    "allow_empty_click"                 "0"
+    "reload_enabled"                    "0"
+    "ammo_clip_size"                    "1"
+    "ammo_min_to_fire"                  "0"
+    "ammo_default_total"                "0"
+    "ammo_stockpile_max"                "0"
+    "ammo_no_remove_from_clip"           "1"
+    "uses_ammo_pool"                    "0"
+
+    "OnWeaponActivate"                  "OnWeaponActivate_TurretSmokeDeployer"
+    "OnWeaponDeactivate"                "OnWeaponDeactivate_TurretSmokeDeployer"
+    "OnWeaponPrimaryAttack"             "OnWeaponPrimaryAttack_TurretSmokeDeployer"
+}

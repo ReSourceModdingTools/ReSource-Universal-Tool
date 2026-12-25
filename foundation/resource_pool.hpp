@@ -3,6 +3,7 @@
 #include <cstdint>
 #include <memory>
 #include <stop_token>
+#include <string>
 struct ID3D11Device;
 namespace rsr
 {
@@ -27,6 +28,19 @@ class NativeResourceLease
     NativeResourceLease(const NativeResourceLease &) = delete;
     NativeResourceLease &operator=(const NativeResourceLease &) = delete;
     unsigned workers() const;
+
+    // Puts another thread of this run under the same lease, so the threads of 1 job claim resources once together
+    // instead of queueing for the shared state one by one.
+    class Member
+    {
+        std::string previous_;
+
+      public:
+        explicit Member(const NativeResourceLease &);
+        ~Member();
+        Member(const Member &) = delete;
+        Member &operator=(const Member &) = delete;
+    };
 };
 unsigned native_cpu_limit();
 }

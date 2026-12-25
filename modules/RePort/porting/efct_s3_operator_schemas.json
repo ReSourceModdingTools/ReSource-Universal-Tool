@@ -875,6 +875,54 @@
        "B",
        215,
        false
+      ],
+      [
+       "light 1 color",
+       8,
+       "4B",
+       17,
+       [
+        0,
+        0,
+        0,
+        0
+       ]
+      ],
+      [
+       "light 2 color",
+       8,
+       "4B",
+       69,
+       [
+        0,
+        0,
+        0,
+        0
+       ]
+      ],
+      [
+       "light 3 color",
+       8,
+       "4B",
+       121,
+       [
+        0,
+        0,
+        0,
+        0
+       ]
+      ],
+      [
+       "light 4 color",
+       8,
+       "4B",
+       173,
+       [
+        0,
+        0,
+        0,
+        0
+       ]
       ]
      ],
      "confidence": "medium"
@@ -9315,7 +9363,7 @@
    ],
    "variants": {
     "renderers": {
-     "defaultHex": "cdcccc3d000000000000fa4400000000010000000000000000000000000000000000000000000000ffffffffffffffff0000000000000000",
+     "defaultHex": "cdcccc3d000000000000fa4400000000010000000000803f0000803f0000803f0000803f00000000ffffffffffffffff0000000000000000",
      "fields": [
       [
        "animation rate",
@@ -9358,6 +9406,18 @@
        "B",
        17,
        false
+      ],
+      [
+       "tail color and alpha scale factor",
+       11,
+       "4f",
+       20,
+       [
+        1.0,
+        1.0,
+        1.0,
+        1.0
+       ]
       ],
       [
        "flip texture coord u",

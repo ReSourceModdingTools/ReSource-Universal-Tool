@@ -240,7 +240,7 @@ def install(args):
         profile = (Path(__file__).resolve().parents[2] / 'plugins/engine_capacity/profile.inl').read_text(encoding='utf-8')
         for variable, relative in game['capacityHashFiles'].items():
             file = root / relative
-            match = re.search(re.escape(variable) + r'="([a-f0-9]{64})"', profile)
+            match = re.search(re.escape(variable) + r'\s*=\s*"([a-f0-9]{64})"', profile)
             if not match:
                 raise ValueError(f'Retained capacity profile has no {variable} hash; no installation made')
             if not file.exists() or sha(file) != match.group(1):

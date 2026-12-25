@@ -1,0 +1,27 @@
+global function CodeCallback_ReSource_TitanfallMovement_ModInit
+
+void function CodeCallback_ReSource_TitanfallMovement_ModInit()
+{
+    if ( IsLobby() )
+        return
+
+    // The engine replicates these retail movement ConVars to connected clients.
+    SetConVarFloat( "skip_speed_reduce", 12.0 )
+    SetConVarFloat( "skip_speed_retain", 450.0 )
+    SetConVarFloat( "skip_time", 0.1 )
+    SetConVarFloat( "skip_jump_height_fraction", 0.75 )
+    SetConVarFloat( "skip_replenish_double_jump", 1.0 )
+    SetConVarFloat( "skip_sounds", 0.0 )
+    SetConVarFloat( "wallrun_maxViewTilt", 15.0 )
+    SetConVarFloat( "sv_maxvelocity", 12100.0 )
+    SetConVarFloat( "grapple_shootVel", 3000.0 )
+    SetConVarFloat( "grapple_speedRampMax_human", 800.0 )
+    SetConVarFloat( "skip_jump_height_speed", 0.0 )
+
+    printt( "[TitanfallMovement] Retail skip settings:",
+        GetConVarFloat( "skip_time" ), GetConVarFloat( "skip_jump_height_fraction" ),
+        GetConVarFloat( "skip_speed_reduce" ), GetConVarFloat( "skip_speed_retain" ),
+        GetConVarFloat( "skip_jump_height_speed" ) )
+    printt( "[TitanfallMovement] Retail grapple settings:",
+        GetConVarFloat( "grapple_shootVel" ), GetConVarFloat( "grapple_speedRampMax_human" ) )
+}

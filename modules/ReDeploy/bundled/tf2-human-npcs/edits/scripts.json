@@ -1,0 +1,202 @@
+{
+  "ai/_ai_soldiers.gnut": [
+    {
+      "in": "CommonMinionInit",
+      "at": "^//\\s*RandomizeHead\\( npc \\)$",
+      "do": "replace",
+      "text": [
+        "\tRandomizeHead( npc )"
+      ]
+    },
+    {
+      "in": "CommonMinionInit",
+      "at": "^if \\( IsMultiplayer\\(\\) \\)$",
+      "do": "replace",
+      "done": "bool startCalm",
+      "text": [
+        "\t// A soldier a map or script starts calm does not get the multiplayer scan schedule.",
+        "\tbool startCalm = npc.GetClassName() == \"npc_soldier\" && npc.HasKey( \"start_alert\" ) && npc.kv.start_alert.tointeger() == 0",
+        "\tif ( startCalm )",
+        "\t\tnpc.kv.alwaysalert = 0",
+        "",
+        "\tif ( IsMultiplayer() && !startCalm )"
+      ]
+    }
+  ],
+  "_utility.gnut": [
+    {
+      "in": "RandomizeHead",
+      "at": "^headIndex = model\\.FindBodyGroup\\( \"head\" \\)$",
+      "do": "replace",
+      "text": [
+        "\t\theadIndex = model.FindBodygroup( \"head\" )"
+      ]
+    },
+    {
+      "in": "RandomizeHead",
+      "at": "^var numOfHeads = model\\.GetBodyGroupModelCount",
+      "do": "replace",
+      "done": "^var numOfHeads = model\\.GetBodygroupModelCount",
+      "text": [
+        "\tvar numOfHeads = model.GetBodygroupModelCount( headIndex ) - 1 // the last one is no head"
+      ]
+    },
+    {
+      "in": "RandomizeHead",
+      "at": "^var numOfHeads =",
+      "do": "after",
+      "text": [
+        "\tif ( numOfHeads <= 0 )",
+        "\t\treturn"
+      ]
+    },
+    {
+      "in": "RandomizeHead",
+      "at": "^model\\.SetBodygroup\\( headIndex",
+      "do": "replace",
+      "text": [
+        "\t\tmodel.SetBodygroupModelByIndex( headIndex, randomHeadIndex )"
+      ]
+    },
+    {
+      "in": "RandomizeHeadByTeam",
+      "at": "^model\\.SetBodygroup\\( headIndex",
+      "do": "replace",
+      "text": [
+        "\tmodel.SetBodygroupModelByIndex( headIndex, randomHeadIndex )"
+      ]
+    }
+  ],
+  "pilot/_zipline.gnut": [
+    {
+      "in": "GuyZiplinesToGround",
+      "at": "^guy\\.Anim_ScriptedPlay\\( landingAnim \\)$",
+      "do": "before",
+      "done": "FireteamGoblin_RollOff|\"fireteamLandingAnim\" in",
+      "text": [
+        "\tif ( \"fireteamReleaseDelay\" in Table )",
+        "\t{",
+        "\t\tif ( FireteamGoblin_RollOff( guy ) )",
+        "\t\t\tthread AnimDoneStuckInSolidFailSafe( guy )",
+        "\t\treturn",
+        "\t}",
+        ""
+      ]
+    },
+    {
+      "in": "GuyRidesZiplineToGround",
+      "at": "^local rideDist = Distance\\( guy\\.GetOrigin\\(\\), zipline\\.hookOrigin \\)$",
+      "do": "before",
+      "text": [
+        "\tbool fireteam = \"fireteamReleaseDelay\" in zipline",
+        "\tif ( fireteam )",
+        "\t{",
+        "\t\tzipline.ship.EndSignal( \"OnDestroy\" )",
+        "\t\tguy.EndSignal( \"OnDestroy\" )",
+        "\t}",
+        ""
+      ],
+      "done": "^bool fireteam = "
+    },
+    {
+      "in": "GuyRidesZiplineToGround",
+      "at": "^zipline\\.pinTime <- Graph\\(",
+      "do": "after",
+      "done": "fireteamPinTime",
+      "text": [
+        "\tif ( fireteam )",
+        "\t\tzipline.pinTime = zipline.fireteamPinTime"
+      ]
+    },
+    {
+      "in": "GuyRidesZiplineToGround",
+      "at": "^delaythread\\( zipline\\.pinTime \\) ZiplineMoveCleanup\\( zipline \\)$",
+      "do": "after",
+      "done": "FireteamGoblin_ShowCable|FireteamGoblin_TrackRopeVisual",
+      "text": [
+        "\tif ( fireteam )",
+        "\t\tthread FireteamGoblin_ShowCable( expect entity( zipline.ship ), expect entity( zipline.start ), expect entity( zipline.end ), guy, mover )"
+      ]
+    },
+    {
+      "in": "GuyRidesZiplineToGround",
+      "at": "^EmitSoundAtPosition\\( TEAM_UNASSIGNED, zipline\\.hookOrigin, \\\"dropship_zipline_impact\\\" \\)$",
+      "do": "after",
+      "done": "expect float\\( zipline\\.fireteamReleaseDelay \\)",
+      "text": [
+        "\tif ( fireteam )",
+        "\t{",
+        "\t\t// All ropes hit the ground together, the riders follow 1 by 1.",
+        "\t\twait expect float( zipline.fireteamReleaseDelay )",
+        "\t\tif ( !IsAlive( guy ) || !IsAlive( expect entity( zipline.ship ) ) || guy.GetParent() != zipline.ship )",
+        "\t\t\treturn",
+        "\t}"
+      ]
+    },
+    {
+      "in": "GuyRidesZiplineToGround",
+      "at": "^thread MoverMovesToGround\\(",
+      "do": "before",
+      "text": [
+        "\tfloat moveEnd = Time() + rideTime"
+      ]
+    },
+    {
+      "in": "GuyRidesZiplineToGround",
+      "at": "^wait rideTime$",
+      "do": "replace",
+      "done": "FireteamGoblin_RideToHook|nextGripSample",
+      "text": [
+        "\tif ( fireteam )",
+        "\t\twaitthread FireteamGoblin_RideToHook( guy, mover, expect vector( zipline.hookOrigin ), moveEnd )",
+        "\telse",
+        "\t\twait rideTime"
+      ]
+    },
+    {
+      "in": "MoverMovesToGround",
+      "at": "^local blendTime = 0\\.5$",
+      "do": "before",
+      "done": "FireteamGoblin_SlideOnCable|fireteamLocalGrip",
+      "text": [
+        "\tif ( \"fireteamReleaseDelay\" in zipline )",
+        "\t{",
+        "\t\tFireteamGoblin_SlideOnCable( expect table( zipline ), expect entity( mover ), expect float( timeTotal ) )",
+        "\t\treturn",
+        "\t}",
+        ""
+      ]
+    },
+    {
+      "in": "CreateRopeEntities",
+      "at": "^rope_mid\\.kv\\.NextKey = endpointName$",
+      "do": "replace",
+      "text": [
+        "\tif ( !( \"fireteamReleaseDelay\" in Table ) )",
+        "\t\trope_mid.kv.NextKey = endpointName"
+      ],
+      "done": "^if \\( !"
+    },
+    {
+      "in": "CreateRopeEntities",
+      "at": "^Table\\.start <- rope_start$",
+      "do": "before",
+      "done": "FireteamGoblin_StyleRope|fireteamVisual",
+      "text": [
+        "\tif ( \"fireteamReleaseDelay\" in Table )",
+        "\t\tFireteamGoblin_StyleRope( rope_start, rope_mid, rope_end, endpointName )",
+        ""
+      ]
+    },
+    {
+      "in": "SpawnZiplineEntities",
+      "at": "^return Table$",
+      "do": "before",
+      "done": "FireteamGoblin_ShareRealms|fireteamRopeVisual",
+      "text": [
+        "\tif ( \"fireteamReleaseDelay\" in Table )",
+        "\t\tFireteamGoblin_ShareRealms( expect table( Table ) )"
+      ]
+    }
+  ]
+}

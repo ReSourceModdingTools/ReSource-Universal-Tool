@@ -189,8 +189,10 @@ def _publish_project(staged, destination):
             time.sleep(delays[attempt])
 
 
-def save_project(destination, name, material_name, material, buffer, shaderset, textures):
-    dimensions = validate_project_inputs(name, material_name, material, buffer, shaderset, textures)
+def add_material(assets, material_name, material, buffer, shaderset, textures, *, dimensions=None):
+    """Write a material with its shader set and textures into a project folder that only the caller uses.
+
+    Return the project's file entries. The material itself is the last one."""
     from model_material_capabilities import validate_model_material_capabilities
 
     validate_model_material_capabilities(material, shaderset)
@@ -199,6 +201,9 @@ def save_project(destination, name, material_name, material, buffer, shaderset, 
     # converter's contract, independent of cache hits and identical byte content.
     from batch_work_cache import shared_dds, stage_shared_dds
 
+    family = material["shaderType"]
+    if not PACKAGE_NAME.fullmatch(family):
+        raise ValueError("Invalid shader family in the material template.")
     planned_textures = {slot: shared_dds(source) for slot, source in textures.items()}
 
     material = dict(material)
@@ -207,65 +212,84 @@ def save_project(destination, name, material_name, material, buffer, shaderset, 
     # handle arrays from the highest populated slot, allowing those loops to
     # read surface-property strings immediately after the arrays as handles.
     material["textureSlotCount"] = shader["pixel_textures"] + shader["vertex_textures"]
+    guid = f"0x{int(shaderset.stem, 16):016X}"
+    set_route = f"shaderset/{guid}.rpak"
+    material_route = f"material/{material_name}_{family}.rpak"
+    wrapper = (assets / set_route).with_suffix(".msw")
+    wrapper.parent.mkdir(parents=True, exist_ok=True)
+    wrapper.write_bytes(shaderset.read_bytes())
+    files = [{"_type": "shds", "_path": set_route, "$guid": guid}]
+    routes, folders = {}, set()
+    for slot, source in sorted(textures.items(), key=lambda item: int(item[0])):
+        planned = planned_textures[slot]
+        route = planned["route"] if planned is not None else f"texture/{material_name}_slot{slot}.rpak"
+        target = (assets / route).with_suffix(".dds")
+        if target.parent not in folders:
+            target.parent.mkdir(parents=True, exist_ok=True)
+            folders.add(target.parent)
+        if planned is not None:
+            stage_shared_dds(planned, target)
+        else:
+            shutil.copyfile(source, target)
+        routes[slot] = route
+        entry = {"_type": "txtr", "_path": route}
+        if entry not in files:
+            files.append(entry)
+    material.update(name=material_name, shaderSet=guid, **{"$textures": routes})
+    if dimensions:
+        material.update(width=dimensions[0], height=dimensions[1])
+    asset = (assets / material_route).with_suffix(".json")
+    asset.parent.mkdir(parents=True, exist_ok=True)
+    _write_json(asset, material)
+    asset.with_suffix(".uber").write_bytes(buffer)
+    files.append({"_type": "matl", "_path": material_route})
+    return files
+
+
+def add_pass_material(assets, build, material_name, material, buffer, shaderset, textures):
+    """Add the material of one render pass to a project that is being made. Return its route."""
+    project = material_name, material, buffer, shaderset, textures
+    files = add_material(assets, *project, dimensions=validate_project_inputs(build["name"], *project))
+    build["files"].extend(entry for entry in files if entry not in build["files"])
+    return files[-1]["_path"]
+
+
+def _write_json(path, value):
+    path.write_text(json.dumps(value, indent=2) + "\n", encoding="utf-8")
+
+
+def _write_project(folder, destination, name, *material, dimensions):
+    (folder / "output").mkdir(parents=True)
+    files = add_material(folder / "assets", *material, dimensions=dimensions)
+    _write_json(
+        folder / "build.json",
+        dict(
+            name=name,
+            version=8,
+            assetsDir=str(destination / "assets"),
+            outputDir=str(destination / "output"),
+            keepDevOnly=True,
+            streamFileMandatory=f"paks/Win64/{name}.starpak",
+            streamFileOptional=f"paks/Win64/{name}.opt.starpak",
+            files=files,
+        ),
+    )
+
+
+def save_project(destination, name, material_name, material, buffer, shaderset, textures, *, private=False):
+    """Save a material project. private: only the caller uses the destination's parent, so write straight into it."""
+    dimensions = validate_project_inputs(name, material_name, material, buffer, shaderset, textures)
     destination = destination.resolve()
     if destination.exists():
         raise FileExistsError(f"Choose a new project folder: {destination}")
+    project = destination, name, material_name, material, buffer, shaderset, textures
+    if private:
+        _write_project(destination, *project, dimensions=dimensions)
+        return destination / "build.json"
     destination.parent.mkdir(parents=True, exist_ok=True)
-    final_assets = destination / "assets"
-    final_output = destination / "output"
-    guid = f"0x{int(shaderset.stem, 16):016X}"
-    set_route = f"shaderset/{guid}.rpak"
-    material_route = f"material/{material_name}_{material['shaderType']}.rpak"
-    family = material["shaderType"]
-    if not PACKAGE_NAME.fullmatch(family):
-        raise ValueError("Invalid shader family in the material template.")
-
-    def write_json(path, value):
-        path.write_text(json.dumps(value, indent=2) + "\n", encoding="utf-8")
-
     with TemporaryDirectory(prefix=".material-", dir=destination.parent) as temporary:
         staged = Path(temporary) / "project"
-        assets = staged / "assets"
-        (staged / "output").mkdir(parents=True)
-        wrapper = (assets / set_route).with_suffix(".msw")
-        wrapper.parent.mkdir(parents=True)
-        shutil.copyfile(shaderset, wrapper)
-        files = [{"_type": "shds", "_path": set_route, "$guid": guid}]
-        routes = {}
-        for slot, source in sorted(textures.items(), key=lambda item: int(item[0])):
-            planned = planned_textures[slot]
-            route = planned["route"] if planned is not None else f"texture/{material_name}_slot{slot}.rpak"
-            target = (assets / route).with_suffix(".dds")
-            target.parent.mkdir(parents=True, exist_ok=True)
-            if planned is not None:
-                stage_shared_dds(planned, target)
-            else:
-                shutil.copyfile(source, target)
-            routes[slot] = route
-            entry = {"_type": "txtr", "_path": route}
-            if entry not in files:
-                files.append(entry)
-        material.update(name=material_name, shaderSet=guid, **{"$textures": routes})
-        if dimensions:
-            material.update(width=dimensions[0], height=dimensions[1])
-        asset = (assets / material_route).with_suffix(".json")
-        asset.parent.mkdir(parents=True, exist_ok=True)
-        write_json(asset, material)
-        asset.with_suffix(".uber").write_bytes(buffer)
-        files.append({"_type": "matl", "_path": material_route})
-        write_json(
-            staged / "build.json",
-            dict(
-                name=name,
-                version=8,
-                assetsDir=str(final_assets),
-                outputDir=str(final_output),
-                keepDevOnly=True,
-                streamFileMandatory=f"paks/Win64/{name}.starpak",
-                streamFileOptional=f"paks/Win64/{name}.opt.starpak",
-                files=files,
-            ),
-        )
+        _write_project(staged, *project, dimensions=dimensions)
         _publish_project(staged, destination)
     return destination / "build.json"
 

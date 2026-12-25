@@ -28,11 +28,24 @@ float3 refractAt(float2 screenUV, float2 viewportLimit) {
     return refractTexture.Sample(refractSampler, min(screenUV, viewportLimit)).rgb;
 }
 
-void main(float2 uv : TEXCOORD0, float4 tint : COLOR0, float3 projected : TEXCOORD2,
+void main(
+#ifdef RESOURCE_PARTICLE_ATLAS_RECTS
+          float3 frameUV : TEXCOORD0,
+#else
+          float2 uv : TEXCOORD0,
+#endif
+#ifdef RESOURCE_REFRACT_SPLINE
+          nointerpolation uint2 frames : TEXCOORD1, float4 tint : COLOR0, float4 projected : TEXCOORD2,
+#else
+          float4 tint : COLOR0, float3 projected : TEXCOORD2,
+#endif
 #ifdef RESOURCE_REFRACT_MOTION
           float4 previousClip : TEXCOORD4, out float4 motion : SV_Target1,
 #endif
           float4 position : SV_Position, out float4 color : SV_Target0, out float4 focus : SV_Target4) {
+#ifdef RESOURCE_PARTICLE_ATLAS_RECTS
+    float2 uv = resourceAtlasUV(frameUV.xy, uint(frameUV.z + 0.5));
+#endif
     float4 stored = normalTexture.Sample(surfaceSampler, float3(uv, 0));
 #ifdef RESOURCE_REFRACT_NORMAL_ALPHA
     float opacity = stored.a;

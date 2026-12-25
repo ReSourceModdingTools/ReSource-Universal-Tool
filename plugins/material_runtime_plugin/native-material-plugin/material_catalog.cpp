@@ -19,9 +19,8 @@ namespace resource::materials::catalog
 namespace
 {
 
-// Authored VMT fields of the ported materials, loaded once from
-// <plugin>.catalog.json next to the plugin DLL (written by the material porting
-// tools from plugins/material_runtime_plugin/material-catalog.json).
+// Authored VMT fields of Titanfall 2 materials, loaded once from <plugin>.catalog.json next to the plugin DLL.
+// make_catalog.py makes that file on the user's PC. Without it the plugin works and has no authored values.
 struct CatalogField
 {
     std::string name;
@@ -127,16 +126,26 @@ const CatalogMaterial *FindMaterial(std::string_view query)
     const auto folded = Fold(query, true);
     const std::string_view id = folded;
     const auto &catalog = Catalog();
-    const auto source =
-        std::lower_bound(catalog.begin(), catalog.end(), id,
-                         [](const CatalogMaterial &entry, std::string_view path) { return entry.sourcePath < path; });
-    if (source != catalog.end() && source->sourcePath == id)
-        return &*source;
+    const auto bySource = [&catalog](std::string_view path) -> const CatalogMaterial * {
+        const auto source = std::lower_bound(
+            catalog.begin(), catalog.end(), path,
+            [](const CatalogMaterial &entry, std::string_view wanted) { return entry.sourcePath < wanted; });
+        return source != catalog.end() && source->sourcePath == path ? &*source : nullptr;
+    };
+    if (const auto *source = bySource(id))
+        return source;
     if (id.empty() || !id.ends_with(".rpak"))
         return nullptr;
     const auto route = std::find_if(catalog.begin(), catalog.end(),
                                     [id](const CatalogMaterial &entry) { return entry.packedRoute == id; });
-    return route != catalog.end() ? &*route : nullptr;
+    if (route != catalog.end())
+        return &*route;
+    // material/<name>_<geometry>.rpak is the packed form of materials/<name>.vmt for any geometry.
+    constexpr std::string_view packed = "material/";
+    const auto geometry = id.rfind('_');
+    if (!id.starts_with(packed) || geometry == id.npos || geometry < packed.size())
+        return nullptr;
+    return bySource("materials/" + std::string(id.substr(packed.size(), geometry - packed.size())) + ".vmt");
 }
 
 std::string_view Trim(std::string_view text)

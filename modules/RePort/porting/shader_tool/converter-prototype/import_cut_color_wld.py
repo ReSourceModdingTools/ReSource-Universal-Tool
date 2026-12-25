@@ -102,11 +102,11 @@ def write_world_color(folder, *, cut, extra_flags=b'', material_texture_count=8,
         flags += b"#define RESOURCE_WLD_OPAQUE_CUT 1\n"
     source = (SHADERS / "world-decal-indirect-pixel.hlsl").read_bytes()
     pixels = [
-        compile_hlsl_bytes(source, "ps_5_0", preamble=flags + dither, reuse=True)
+        compile_hlsl_bytes(source, "ps_5_0", preamble=flags + dither)
         for dither in (b"", b"#define RESOURCE_WLD_DITHER 1\n")
     ]
     vertex = compile_hlsl_bytes(
-        (SHADERS / "world-decal-vertex.hlsl").read_bytes(), "vs_5_0", preamble=flags, reuse=True
+        (SHADERS / "world-decal-vertex.hlsl").read_bytes(), "vs_5_0", preamble=flags
     )
     identity = sha256(b"".join(pixels) + vertex).hexdigest()
     guid, pixel_guid = (

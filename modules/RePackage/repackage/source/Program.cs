@@ -201,53 +201,41 @@ internal static class Program
         };
         if (manifest.CreatedTime is DateTime created)
             builder.TimestampUtc = created;
-        foreach (AssetInput input in inputs)
+        var parts = new (PakBuilder? Builder, Exception? Error)[inputs.Count];
+        Parallel.For(0, inputs.Count, index =>
         {
+            if (DependsOnPackage(inputs[index].Type))
+                return;
+            var part = new PakBuilder(manifest.Version);
             try
             {
-                if (manifest.ShowDebugInfo)
-                    Console.WriteLine($"  {input.Type} 0x{input.Guid:X16} {input.Path}");
-                if (builder.HasAsset(input.Guid))
-                    continue;
-                switch (input.Type)
-                {
-                    case "nativeGraph":
-                        NativeGraph(input, builder);
-                        break;
-                    case "mdl_" or "arig" or "aseq":
-                        Geometry.Encode(input, builder);
-                        break;
-                    case "txtr":
-                        RenderAssets.EncodeTexture(input, builder, manifest.IsUiAtlasTexture(input.Guid));
-                        break;
-                    case "matl" or "shdr" or "shds":
-                        RenderAssets.Encode(input, builder);
-                        break;
-                    case "font":
-                        FontAssets.Encode(input, manifest, builder);
-                        break;
-                    case "dtbl":
-                        DataTable.Encode(input, builder);
-                        break;
-                    case "txls" or "rlcd" or "Ptch" or "mt4a":
-                        CompanionAssets.Encode(input, builder);
-                        break;
-                    case "wrap" or "hsys" or "subt":
-                        EngineAssets.Encode(input, builder);
-                        break;
-                    case "rson":
-                        RsonAssets.Encode(input, builder);
-                        break;
-                    case "stlt" or "stgs":
-                        SettingsAssets.Encode(input, builder);
-                        break;
-                    case "anir" or "ui":
-                        LegacyAssets.Encode(input, builder);
-                        break;
-                    default:
-                        AtlasAssets.Encode(input, manifest, builder);
-                        break;
-                }
+                EncodeAsset(inputs[index], manifest, part);
+                parts[index] = (part, null);
+            }
+            catch (Exception error)
+            {
+                parts[index] = (null, error);
+            }
+        });
+        for (int index = 0; index < inputs.Count; index++)
+        {
+            AssetInput input = inputs[index];
+            if (manifest.ShowDebugInfo)
+                Console.WriteLine($"  {input.Type} 0x{input.Guid:X16} {input.Path}");
+            if (builder.HasAsset(input.Guid))
+                continue;
+            var (part, failure) = parts[index];
+            parts[index] = default;
+            if (failure is not null)
+                System.Runtime.ExceptionServices.ExceptionDispatchInfo.Throw(failure);
+            if (part is null)
+            {
+                EncodeAsset(input, manifest, builder);
+                continue;
+            }
+            try
+            {
+                builder.Append(part);
             }
             catch (Exception error) when (IsInputError(error))
             {
@@ -255,6 +243,60 @@ internal static class Program
             }
         }
         return builder;
+    }
+
+    // These encoders ask the package which assets it already holds, so they run in order on the package itself.
+    // Every other asset depends on its own sources only and is encoded on any core.
+    private static bool DependsOnPackage(string type) => type is "shds" or "stlt" or "stgs";
+
+    private static void EncodeAsset(AssetInput input, BuildManifest manifest, PakBuilder builder)
+    {
+        try
+        {
+            switch (input.Type)
+            {
+                case "nativeGraph":
+                    NativeGraph(input, builder);
+                    break;
+                case "mdl_" or "arig" or "aseq":
+                    Geometry.Encode(input, builder);
+                    break;
+                case "txtr":
+                    RenderAssets.EncodeTexture(input, builder, manifest.IsUiAtlasTexture(input.Guid));
+                    break;
+                case "matl" or "shdr" or "shds":
+                    RenderAssets.Encode(input, builder);
+                    break;
+                case "font":
+                    FontAssets.Encode(input, manifest, builder);
+                    break;
+                case "dtbl":
+                    DataTable.Encode(input, builder);
+                    break;
+                case "txls" or "rlcd" or "Ptch" or "mt4a":
+                    CompanionAssets.Encode(input, builder);
+                    break;
+                case "wrap" or "hsys" or "subt":
+                    EngineAssets.Encode(input, builder);
+                    break;
+                case "rson":
+                    RsonAssets.Encode(input, builder);
+                    break;
+                case "stlt" or "stgs":
+                    SettingsAssets.Encode(input, builder);
+                    break;
+                case "anir" or "ui":
+                    LegacyAssets.Encode(input, builder);
+                    break;
+                default:
+                    AtlasAssets.Encode(input, manifest, builder);
+                    break;
+            }
+        }
+        catch (Exception error) when (IsInputError(error))
+        {
+            throw new InvalidDataException($"'{input.Path}' ({input.Type}): {error.Message}", error);
+        }
     }
 
     private static bool IsInputError(Exception error) => error is IOException or InvalidDataException

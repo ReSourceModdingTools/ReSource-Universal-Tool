@@ -22,8 +22,8 @@ def compile_hlsl(path, profile, *, preamble=b""):
     return compile_hlsl_bytes(Path(path).read_bytes(), profile, preamble=preamble)
 
 
-def compile_hlsl_bytes(source, profile, *, preamble=b"", reuse=False):
-    """Compile source bytes, optionally reusing immutable variants in a batch."""
+def compile_hlsl_bytes(source, profile, *, preamble=b""):
+    """Compile source bytes. Inside a batch, the shared cache compiles each program once."""
     library = Path(os.environ["SystemRoot"]) / "System32/d3dcompiler_47.dll"
     from skinned_frame_policy import vertex_preamble
 
@@ -34,12 +34,10 @@ def compile_hlsl_bytes(source, profile, *, preamble=b"", reuse=False):
     if root is None:
         return _compile_bytes(library, preamble + source, profile)
     info = library.stat()
-    compile_shader = _reuse_shader if reuse else _cached_shader
-    return compile_shader(root, library, info.st_size, info.st_mtime_ns, source, profile, preamble)
+    return _cached_shader(library, info.st_size, info.st_mtime_ns, source, profile, preamble)
 
 
-def _cached_shader(root, library, size, mtime_ns, source, profile, preamble):
-    # The root isolates batch caches. The current context still owns disk I/O.
+def _cached_shader(library, size, mtime_ns, source, profile, preamble):
     from batch_work_cache import cached_bytes, validate_dxbc
 
     data = preamble + source
@@ -53,12 +51,7 @@ def _cached_shader(root, library, size, mtime_ns, source, profile, preamble):
         'flags': [0, 0],
         'compiler': _compiler_fingerprint(str(library), size, mtime_ns),
     }
-    return cached_bytes('shader', descriptor, lambda: _compile_bytes(library, data, profile), validator=validate_dxbc)
-
-
-# Key on the source and preamble, never on a path.
-# A hit avoids contending for the shared disk cache across material workers.
-_reuse_shader = lru_cache(maxsize=48)(_cached_shader)
+    return cached_bytes('shader', descriptor, lambda: _compile_bytes(library, data, profile), validator=validate_dxbc, remember=True)
 
 
 @lru_cache(maxsize=4)

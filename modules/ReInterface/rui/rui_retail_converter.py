@@ -10,9 +10,12 @@ import json
 import re
 import shutil
 import subprocess
+import sys
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[3] / 'foundation/scripts'))
+import package_listings
 from rui_atlas_port import build_atlas_recipe
 from rui_pack import recompile_project
 from rui_unpack import decompile_project, list_native_widgets
@@ -49,30 +52,30 @@ def run_json(arguments):
 
 def atlas_catalog(packages, destination):
     """Index exported sprite names once per package, in caller-specified order."""
-    result = {}
-    for package in dict.fromkeys(Path(p).resolve(strict=True) for p in packages):
+    host = HOME / 'build/resource_universal.exe'
+    packages = list(dict.fromkeys(Path(p).resolve(strict=True) for p in packages))
+
+    def inventory(paths):
+        found = run_json([host, 'list', *paths, '--format', 'json'])
+        if found.get('passed') is False:
+            raise ValueError(found.get('error') or '; '.join(found.get('errors', [])) or 'ReSearch could not list the package')
+        return found['assets']
+
+    # Callback-only RUI packages legitimately contain no atlases.
+    drawn = {row['package'] for row in package_listings.listed(host, packages, inventory) if row['type'] == 'uimg'}
+
+    def export(package):
         key = hashlib.sha256(str(package).casefold().encode()).hexdigest()[:10]
         folder = destination / (package.stem + '_' + key)
-        inventory = run_json(
-            [HOME / 'build/resource_universal.exe', 'list', package, '--type', 'uimg', '--format', 'json']
-        )
-        if not inventory.get('assets'):
-            continue  # Callback-only RUI packages legitimately contain no atlases.
         # ReSearch exports the original atlas DDS with each metadata document.
-        run_json(
-            [
-                HOME / 'build/resource_universal.exe',
-                'export',
-                package,
-                '--all',
-                '--type',
-                'uimg',
-                '--out',
-                folder,
-            ]
-        )
-        for metadata in sorted(folder.rglob('*.json')) if folder.exists() else ():
-            data = json.loads(metadata.read_text(encoding='utf-8'))
+        run_json([host, 'export', package, '--all', '--type', 'uimg', '--out', folder])
+        return [(p, json.loads(p.read_text(encoding='utf-8'))) for p in sorted(folder.rglob('*.json'))] if folder.exists() else []
+
+    result = {}
+    with ThreadPoolExecutor() as pool:
+        exported = list(pool.map(export, [p for p in packages if str(p) in drawn]))
+    for documents in exported:
+        for metadata, data in documents:
             if data.get('type') != 'uimg':
                 continue
             names = data['columns'].index('name')

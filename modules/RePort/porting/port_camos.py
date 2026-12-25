@@ -6,13 +6,21 @@ import json
 import struct
 import sys
 
-from source_customization import build_palette, append_skin_families, material_layer, material_variant
+from source_customization import append_skin_families, build_palette, color_passes, material_layer, material_variant
 from resource_model.identity import asset_guid
 from porting_core import material_route_key
 
 
 def number(value):
     return value if isinstance(value, int) else int(value, 0)
+
+
+def camo_slot(metadata):
+    """The texture slot the game puts a camo in: the material's detail texture. Its number differs per shader type."""
+    slots = [int(slot) for slot, role in (metadata.get('$textureTypes') or {}).items() if role == 'detailTexture']
+    if len(slots) > 1:
+        raise ValueError('Camo material has more than one detail texture: ' + str(metadata.get('name')))
+    return slots[0] if slots else None
 
 
 def model_camo_family(raw, metadata):
@@ -138,7 +146,58 @@ def _palette_layers(path, textures, roots):
     return result
 
 
-def convert_graph(manifest, data, *, roots=(), palette=None, cancel=None, emit=None, source_context=None):
+def begin_acquire(run, *, roots, palette, cancel=None, emit=None, source_context):
+    """Read the source camos ahead of convert_graph, which takes them as `acquired`. None when the inputs hold them."""
+    try:
+        _palette_descriptor(roots, palette)
+        return None
+    except FileNotFoundError:
+        return _acquire(run, roots, None, source_context, cancel, emit)
+
+
+def _acquire(run, roots, registry, context, cancel, emit):
+    from camo_sources import acquire
+
+    return acquire(
+        workspace=Path(run) / 'camo-source-assets',
+        reader=context.get('reader'),
+        packages=context.get('packages', ()),
+        inputs=context.get('inputs', ()),
+        roots=roots,
+        registry=registry,
+        emit=emit,
+        cancel=cancel,
+    )
+
+
+def _write_variants(assets, guid, uber, layers, shader, palette_guid, namespace, metadata):
+    """Every camo of 1 material. They share a folder that no other material uses, so materials can run side by side."""
+    routes = []
+    # The color pass is the same for every camo, so it is looked up once.
+    passes = color_passes(metadata[guid], metadata)
+    for index in range(1, layers):
+        route, meta, payload = material_layer(
+            metadata[guid],
+            uber,
+            index,
+            shader,
+            palette_guid,
+            namespace=namespace,
+            source_guid=guid,
+            colpass_metadata=passes,
+        )
+        target = Path(assets) / Path(route).with_suffix('.json')
+        if not routes:
+            target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_text(json.dumps(meta, indent=2))
+        target.with_suffix('.uber').write_bytes(payload)
+        routes.append(route)
+    return routes
+
+
+def convert_graph(
+    manifest, data, *, roots=(), palette=None, cancel=None, emit=None, source_context=None, acquired=None
+):
     """Apply after material relinking, before packing. Does not touch source assets."""
     import manifest_core
 
@@ -146,6 +205,7 @@ def convert_graph(manifest, data, *, roots=(), palette=None, cancel=None, emit=N
     assets = Path(data['assetsDir'])
     state = {'assetsDir': str(assets)}
     entries = list(data['files'])
+    view = manifest_core.View()
     metadata = {}
     materials = {}
     shaders = {}
@@ -156,7 +216,7 @@ def convert_graph(manifest, data, *, roots=(), palette=None, cancel=None, emit=N
         route = entry['_path']
         if kind not in ('matl', 'shds', 'txtr', 'mdl_'):
             continue
-        source = Path(manifest_core.source_for(state, route, kind))
+        source = Path(manifest_core.source_for(state, route, kind, view))
         guid = f'0x{number(entry.get("$guid",asset_guid(route))):016x}'
         if kind == 'matl':
             metadata[guid] = json.loads(source.read_text(encoding='utf-8-sig'))
@@ -167,6 +227,13 @@ def convert_graph(manifest, data, *, roots=(), palette=None, cancel=None, emit=N
             textures[guid] = source
         elif source.suffix.lower() == '.rmdl':
             models.append((route, source))
+    # A camo replaces the detail texture, so a material without one shows no camo in the source game either.
+    plain = [g for g, m in metadata.items() if number(m.get('glueFlags', 0)) & 0x40000 and camo_slot(m) is None]
+    for guid in plain:
+        metadata[guid] = {**metadata[guid], 'glueFlags': hex(number(metadata[guid]['glueFlags']) & ~0x40000)}
+    if plain and emit:
+        names = ', '.join(sorted(str(metadata[g].get('name')) for g in plain))
+        emit({'kind': 'log', 'message': f'Camo flag without a detail texture, material kept as it is: {names}'})
     selected = []
     needed = set()
     for route, path in models:
@@ -183,18 +250,9 @@ def convert_graph(manifest, data, *, roots=(), palette=None, cancel=None, emit=N
         descriptor = _palette_descriptor(roots, palette)
         layers = _palette_layers(descriptor, textures, roots)
     except FileNotFoundError:
-        from camo_sources import acquire
-
-        context = source_context or {}
-        descriptor, acquisition = acquire(
-            workspace=manifest.parent / 'camo-source-assets',
-            reader=context.get('reader'),
-            packages=context.get('packages', ()),
-            inputs=context.get('inputs', ()),
-            roots=roots,
-            registry=descriptor,
-            emit=emit,
-            cancel=cancel,
+        early = acquired() if acquired and descriptor is None else None
+        descriptor, acquisition = early or _acquire(
+            manifest.parent, roots, descriptor, source_context or {}, cancel, emit
         )
         layers = _palette_layers(descriptor, textures, roots)
 
@@ -244,37 +302,39 @@ def convert_graph(manifest, data, *, roots=(), palette=None, cancel=None, emit=N
         shader_guid = f'0x{number(meta["shaderSet"]):016x}'
         if shader_guid not in shaders:
             raise ValueError('Missing converted shader for camo material ' + guid)
-        if shader_guid not in shader_cache:
-            scratch = assets / 'shaderset' / ('camo_' + shader_guid[2:] + '.msw')
-            profile = patch_wrapper(shaders[shader_guid], scratch, texture_slot=8, layer_offset=544)
+        shader_key = shader_guid, camo_slot(meta)
+        if shader_key not in shader_cache:
+            scratch = assets / 'shaderset' / f'camo_{shader_guid[2:]}_{shader_key[1]}.msw'
+            profile = patch_wrapper(shaders[shader_guid], scratch, texture_slot=shader_key[1], layer_offset=544)
             target = assets / Path(profile['route']).with_suffix('.msw')
             target.parent.mkdir(parents=True, exist_ok=True)
             scratch.replace(target)
             new_entries.append({'_type': 'shds', '_path': profile['route'], '$guid': profile['shaderSet']})
-            shader_cache[shader_guid] = profile
-        profiles[guid] = shader_cache[shader_guid]
+            shader_cache[shader_key] = profile
+        profiles[guid] = shader_cache[shader_key]
     palette_report = build_palette(layers, assets / Path(palette_route).with_suffix('.dds'))
     new_entries.append({'_type': 'txtr', '_path': palette_route, '$guid': palette_guid, 'disableStreaming': True})
-    for guid in sorted(needed):
-        uber = materials[guid].with_suffix('.uber').read_bytes()
-        for index in range(1, len(layers)):
-            if cancel is not None and cancel.is_set():
-                raise InterruptedError('Camo conversion cancelled')
-            route, meta, payload = material_layer(
-                metadata[guid],
-                uber,
-                index,
-                profiles[guid],
-                palette_guid,
-                namespace=namespace,
-                source_guid=guid,
-                colpass_metadata={g: metadata[g] for g in needed},
-            )
-            target = assets / Path(route).with_suffix('.json')
-            target.parent.mkdir(parents=True, exist_ok=True)
-            target.write_text(json.dumps(meta, indent=2))
-            target.with_suffix('.uber').write_bytes(payload)
-            new_entries.append({'_type': 'matl', '_path': route, '$guid': f'0x{asset_guid(route):016x}'})
+    from port_jobs import project_workers
+    from resource_model.concurrency import resolve_execution
+
+    eligible = {g: metadata[g] for g in sorted(needed)}
+    jobs = [
+        (str(assets), g, materials[g].with_suffix('.uber').read_bytes(), len(layers), profiles[g])
+        + (palette_guid, namespace, eligible)
+        for g in eligible
+    ]
+    with project_workers(resolve_execution(None, 'process', len(jobs))['workers']) as pool:
+        # Without a pool the jobs run here, 1 after the other.
+        pending = [pool.submit(_write_variants, *job) if pool else job for job in jobs]
+        try:
+            for job in pending:
+                if cancel is not None and cancel.is_set():
+                    raise InterruptedError('Camo conversion cancelled')
+                routes = job.result() if pool else _write_variants(*job)
+                new_entries += [{'_type': 'matl', '_path': r, '$guid': f'0x{asset_guid(r):016x}'} for r in routes]
+        finally:
+            for job in pending if pool else ():
+                job.cancel()
     model_reports = []
     for route, path, families in selected:
         original = path.read_bytes()

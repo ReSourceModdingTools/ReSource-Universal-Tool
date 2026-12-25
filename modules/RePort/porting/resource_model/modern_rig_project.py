@@ -162,7 +162,7 @@ def convert_modern_rig_project(
     buffers = {}
     source_bytes = 0
     memory = available_memory()
-    source_budget = min(2 * 1024**3, int(memory * 0.25)) if memory is not None else 128 * 1024**2
+    source_budget = memory if memory is not None else 128 * 1024**2
     retained_budget = source_budget
 
     def load(path):
@@ -353,13 +353,6 @@ def convert_modern_rig_project(
     settings['workers'] = min(settings['workers'], max(1, ready_width))
     if settings['workers'] == 1:
         settings['backend'] = 'serial'
-    if workers is None and backend != 'serial':
-        work = sum(j['forecast']['frames'] * bones for j in jobs.values())
-        cap = max(1, (work + 499999) // 500000)
-        settings['workers'] = min(settings['workers'], cap)
-        settings['auto_worker_workload_cap'] = cap
-        if settings['workers'] == 1:
-            settings['backend'] = 'serial'
     if memory is None and settings['estimated_worker_bytes'] > 512 * 1024**2:
         raise FormatError('Modern sequence job exceeds unknown-memory fallback allowance')
     target_rig = (

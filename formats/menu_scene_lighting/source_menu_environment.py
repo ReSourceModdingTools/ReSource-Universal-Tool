@@ -156,7 +156,7 @@ def append_shadow_environment(target, source, offset):
         )
     for at in range(0, len(meshes), mesh.stride):
         row = dict(zip(mesh.fields, struct.unpack_from(mesh.format, meshes, at)))
-        if row['opaque'] != 1 or row['material'] != mesh.no_material:
+        if row['type'] != 1 or row['material'] != mesh.no_material:
             raise ValueError('Source uses material-dependent shadow meshes')
         row['first_vertex'] += base[verts.id]
         struct.pack_into(mesh.format, meshes, at, *(row[k] for k in mesh.fields))

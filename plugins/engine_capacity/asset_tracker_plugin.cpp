@@ -17,8 +17,9 @@
 #include "material_index_mapping.hpp"
 #include "atlas_metadata.hpp"
 #include "partial_map_cleanup.hpp"
-#include "asset_identity_watch.hpp"
 #include "weapon_mod_names.hpp"
+#include "server_sound_registry.hpp"
+#include "sound_bank_slots.hpp"
 #pragma comment(lib, "bcrypt.lib")
 namespace
 {
@@ -29,8 +30,9 @@ MaterialAllocatorExtension materialAllocator;
 MaterialIndexMapping materialMapping;
 AtlasMetadataLifetime atlasMetadata;
 PartialMapCubemapCleanup partialMapCleanup;
-AssetIdentityWatch assetIdentityWatch;
 WeaponModNameStorage weaponModNames;
+ServerSoundRegistry serverSounds;
+SoundBankSlots soundBanks;
 std::uintptr_t host = 0, sdkHost = 0;
 bool prepared = false;
 std::string status = "Not prepared";
@@ -323,14 +325,15 @@ bool install()
     host = reinterpret_cast<std::uintptr_t>(module);
     std::wstring path = modulePath(module);
     require(!path.empty(), "Cannot determine executable path");
-    require(fileHash(path.c_str()) == kHostHash, "Executable SHA256 differs from native profile; no changes made");
+    require(fileHash(path.c_str()) == kHostHash, 
+            "This plugin was made for another build of r5apex.exe. It stays off and the game keeps its own limits");
     auto sdkModule = GetModuleHandleA("gamesdk.dll");
     require(sdkModule != nullptr, "Client gamesdk.dll unavailable");
     sdkHost = reinterpret_cast<std::uintptr_t>(sdkModule);
     path = modulePath(sdkModule);
     require(!path.empty(), "Cannot determine current SDK path");
     require(fileHash(path.c_str()) == kSdkHash,
-            "Current gamesdk.dll SHA256 differs from reviewed installed SDK; no changes made");
+            "This plugin was made for another build of gamesdk.dll. It stays off and the game keeps its own limits");
     for (auto &site : kSites)
     {
         auto bytes = unhex(site.before);
@@ -381,6 +384,10 @@ bool install()
     }
     auto cubemapRelease = partialMapCleanup.Prepare(host);
     replacement.push_back({cubemapRelease.address, std::move(cubemapRelease.before), std::move(cubemapRelease.after)});
+    for (auto &patch : serverSounds.Prepare(host, [](const char *line) { logStatus(line); }))
+        replacement.push_back({patch.address, std::move(patch.before), std::move(patch.after)});
+    for (auto &patch : soundBanks.Prepare(host))
+        replacement.push_back({patch.address, std::move(patch.before), std::move(patch.after)});
     // The ID bitmap already supports 65536 entries, but the original pointer
     // table has only 32768. Its index 35160 aliases the TLS context cache.
     // Never migrate after overflow: adjacent state would already be corrupted.
@@ -463,6 +470,8 @@ bool install()
     materialMapping.Publish();
     atlasMetadata.Publish();
     partialMapCleanup.Publish();
+    serverSounds.Publish();
+    soundBanks.Publish();
     prepared = true;
     bool restored = true;
     for (auto &page : pages)
@@ -508,11 +517,14 @@ bool install()
     logStatus(text);
     logStatus(
         "Partial map cleanup skips only an uncreated cubemap texture release; remaining native teardown is preserved");
-    std::wstring watchPath = platformFile(module, L"resource_asset_identity_watch.log");
-    if (!watchPath.empty())
-        logStatus(assetIdentityWatch.Install(host, storage.trackers, watchPath.c_str())
-                      ? "Asset identity diagnostic active; no cleanup semantics changed"
-                      : "Asset identity diagnostic could not attach; expansion remains active");
+    std::snprintf(text, sizeof(text),
+                  "Server sound registry moved out of its fixed block of %u records; it grows with the loaded sound "
+                  "banks, now %u",
+                  unsigned(ServerSoundRegistry::stockRecords), unsigned(serverSounds.Capacity()));
+    logStatus(text);
+    std::snprintf(text, sizeof(text), "Sound bank lists of client and server expanded %u -> %u banks",
+                  unsigned(SoundBankSlots::stockBanks), unsigned(SoundBankSlots::banks));
+    logStatus(text);
     std::snprintf(
         text, sizeof(text),
         "Material object pool expanded %u -> %u; original live pointers preserved=%u; "
@@ -529,7 +541,8 @@ bool active()
     auto &hash = *reinterpret_cast<const NativeHash *>(host + kHashState);
     return pool.buffer == storage.trackers && pool.capacity == expandedCapacity && pool.stride == trackerStride &&
            hash.items == storage.hashItems && hash.capacity == expandedCapacity && hash.bucketMask == 0x3ffff &&
-           materialAllocator.Active() && weaponModNames.Active() && atlasMetadata.Active();
+           materialAllocator.Active() && weaponModNames.Active() && atlasMetadata.Active() &&
+           serverSounds.Active() && soundBanks.Active();
 }
 }
 extern "C" __declspec(dllexport) bool PluginInstance_OnLoad(const char *, const char *sdk)
@@ -548,6 +561,8 @@ extern "C" __declspec(dllexport) bool PluginInstance_OnLoad(const char *, const 
             weaponModNames.DiscardUnpublished();
             atlasMetadata.DiscardUnpublished();
             partialMapCleanup.DiscardUnpublished();
+            serverSounds.DiscardUnpublished();
+            soundBanks.DiscardUnpublished();
             materialMapping.DiscardUnpublished();
             materialAllocator.DiscardUnpublished();
         }

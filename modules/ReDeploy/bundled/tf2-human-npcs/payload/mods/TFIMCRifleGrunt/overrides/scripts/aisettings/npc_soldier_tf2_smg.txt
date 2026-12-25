@@ -1,0 +1,9 @@
+#base "npc_soldier.txt"
+
+npc_soldier_tf2_smg
+{
+    DefaultModelName "@models/humans/grunts/imc_grunt_smg.mdl@"
+    DefaultModelName_IMC "@models/humans/grunts/imc_grunt_smg.mdl@"
+    DefaultModelName_MIL "@models/humans/grunts/imc_grunt_smg.mdl@"
+    DefaultWeapon "mp_weapon_r97"
+}

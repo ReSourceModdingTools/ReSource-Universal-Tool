@@ -123,6 +123,36 @@ public sealed class PakBuilder
         BinaryPrimitives.WriteUInt64LittleEndian(page.Data.AsSpan((int)location.Offset, 8), referencedGuid);
     }
 
+    // Adds everything another builder holds, as if its pages and assets had been added here one by one.
+    internal void Append(PakBuilder part)
+    {
+        if (part.Version != Version)
+            throw new InvalidDataException("Package parts need the same RPak version.");
+        if (pages.Count + part.pages.Count > ushort.MaxValue)
+            throw new InvalidDataException("A package can contain at most 65,535 pages.");
+        foreach (Asset asset in part.assets)
+            if (HasAsset(asset.Guid))
+                throw new InvalidDataException($"Invalid or duplicate asset GUID 0x{asset.Guid:X16}.");
+        int firstPage = pages.Count;
+        PakPtr Move(PakPtr pointer) => pointer with { Page = (ushort)(pointer.Page + firstPage) };
+        pages.AddRange(part.pages);
+        foreach (var (location, target) in part.relocations)
+            Relocate(Move(location), Move(target));
+        foreach (var (location, guid) in part.references)
+            references.Add(Move(location), guid);
+        foreach (Asset asset in part.assets)
+        {
+            assetIndices.Add(asset.Guid, assets.Count);
+            assets.Add(asset with
+            {
+                Header = Move(asset.Header),
+                Cpu = asset.Cpu is PakPtr cpu ? Move(cpu) : null,
+                FirstPage = assets.Count == 0 ? 0 : assets[^1].PageEnd,
+                PageEnd = asset.PageEnd + firstPage
+            });
+        }
+    }
+
     public void Validate(string rpakPath, string? streamName = null, string? optionalStreamName = null) =>
         _ = PlanOutput(rpakPath, streamName, optionalStreamName);
 
@@ -191,12 +221,12 @@ public sealed class PakBuilder
                     FileShare.None, 1, FileOptions.DeleteOnClose));
             }
 
-            for (int i = 0; i < plan.Streams.Length; i++)
+            Parallel.For(0, plan.Streams.Length, i =>
             {
                 StreamTarget target = plan.Streams[i];
                 long[] offsets = target.Optional ? plan.OptionalOffsets : plan.MandatoryOffsets;
                 WriteStream(staged[i].Temporary, target, offsets);
-            }
+            });
             WritePackage(staged[^1].Temporary, plan.Layout, plan.MandatoryPaths, plan.OptionalPaths,
                 plan.MandatoryOffsets, plan.OptionalOffsets);
             if (map is not null)
@@ -454,12 +484,19 @@ public sealed class PakBuilder
         var footer = new List<(long Offset, long Size)>();
         var priorBlocks = new Dictionary<string, List<(long Offset, byte[] Bytes)>>();
         byte[] padding = new byte[StreamAlignment];
+        var keys = new string?[assets.Count];
+        Parallel.For(0, assets.Count, index =>
+        {
+            byte[]? payload = target.Optional ? assets[index].OptionalStream : assets[index].Stream;
+            if (payload is not null && offsets[index] < 0)
+                keys[index] = Convert.ToHexString(SHA256.HashData(payload));
+        });
         for (int index = 0; index < assets.Count; index++)
         {
             byte[]? payload = target.Optional ? assets[index].OptionalStream : assets[index].Stream;
             if (payload is null || offsets[index] >= 0)
                 continue;
-            string key = Convert.ToHexString(SHA256.HashData(payload));
+            string key = keys[index]!;
             if (!priorBlocks.TryGetValue(key, out var matches))
             {
                 matches = [];

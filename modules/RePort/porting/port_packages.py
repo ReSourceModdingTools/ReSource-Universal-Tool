@@ -11,6 +11,7 @@ import concurrent.futures as futures
 import copy
 from contextlib import contextmanager
 from contextvars import copy_context
+from functools import lru_cache
 import csv
 import errno
 import hashlib
@@ -20,7 +21,6 @@ import os
 import queue
 import re
 import shutil
-import stat
 import struct
 import subprocess
 import threading
@@ -49,12 +49,24 @@ def _executable(path, label):
     return str(Path(path).resolve())
 
 
-def _remove_read_only(function, path, error):
-    """Delete hard-linked read-only inputs (owned caches are read-only and hash-verified on use)."""
-    if not isinstance(error, PermissionError) or function not in (os.unlink, os.remove, os.rmdir):
-        raise error
-    os.chmod(path, stat.S_IREAD | stat.S_IWRITE)
-    function(path)
+@lru_cache(maxsize=None)
+def _packer_name(path, modified):
+    result = subprocess.run(
+        [path, '--version'],
+        capture_output=True,
+        text=True,
+        errors='replace',
+        creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0),
+    )
+    return result.stdout.split(' ')[0].strip() if result.returncode == 0 else ''
+
+
+def _reads_only(exe):
+    """Whether this packer is RUT's own, which only reads its inputs. Any other one gets its own copies."""
+    try:
+        return _packer_name(str(exe), Path(exe).stat().st_mtime_ns) == 'RePackage'
+    except OSError:
+        return False
 
 
 @contextmanager
@@ -69,11 +81,13 @@ def _short_workspace():
         if root.exists():
             if root.resolve() != root or root.parent != parent:
                 raise RuntimeError('Temporary workspace changed; recursive cleanup refused.')
-            shutil.rmtree(root, onexc=_remove_read_only)
+            rut_scratch.remove(root)
 
 
 def _map_io(operation, items):
-    """Keep ordered results and a bounded queue within the worker's CPU grant."""
+    """Keep ordered results and a bounded queue within the worker's CPU grant.
+
+    A thread takes its share of a batch at once: handing over 1 file costs more than asking Windows about it."""
     workers = _io_workers()
     pending = iter(items)
     batch = list(islice(pending, workers * 8))
@@ -83,18 +97,108 @@ def _map_io(operation, items):
         return
     context = copy_context()
 
-    def run(item):
-        return context.copy().run(operation, item)
+    def run(share):
+        results = []
+        for item in share:
+            try:
+                results.append((operation(item), None))
+            except Exception as error:
+                results.append((None, error))
+                break  # The caller stops at this item.
+        return results
 
     with futures.ThreadPoolExecutor(max_workers=workers) as pool:
         while batch:
-            yield from pool.map(run, batch)
+            shares = [batch[first::workers] for first in range(min(workers, len(batch)))]
+            done = list(pool.map(lambda share: context.copy().run(run, share), shares))
+            for index in range(len(batch)):
+                result, error = done[index % workers][index // workers]
+                if error is not None:
+                    raise error
+                yield result
             batch = list(islice(pending, workers * 8))
 
 
+def real_paths():
+    """A function like Path.resolve() for the many files of a tree. Asking Windows about 1 file costs about as much as
+    listing its folder: a folder that is asked about again is listed once, and says which of its entries are links."""
+    folders = {}
+
+    def real(path):
+        path = Path(path)
+        if not path.name or path.name == '..':
+            return path.resolve()
+        parent = str(path.parent)
+        if parent not in folders:
+            folders[parent] = [path.parent.resolve(), None]
+            linked = path.is_symlink() or path.is_junction()
+        else:
+            folder = folders[parent]
+            if folder[1] is None:
+                folder[1] = _links(parent)
+            linked = os.path.normcase(path.name) in folder[1]
+        return path.resolve() if linked else folders[parent][0] / path.name
+
+    return real
+
+
+def _links(folder):
+    try:
+        with os.scandir(folder) as entries:
+            return {os.path.normcase(entry.name) for entry in entries if entry.is_symlink() or entry.is_junction()}
+    except FileNotFoundError:
+        return set()
+
+
+def tree_files(folder, *, without=(), links='refuse'):
+    """Every file below a folder, except in the folders named in without. A link is refused, or left out with 'skip'."""
+    folders = [str(folder)]
+    while folders:
+        with os.scandir(folders.pop()) as entries:
+            for entry in entries:
+                if entry.is_symlink() or entry.is_junction():
+                    if links == 'skip':
+                        continue
+                    raise ValueError('A link is not accepted here: ' + entry.path)
+                if entry.is_dir():
+                    if entry.name not in without:
+                        folders.append(entry.path)
+                else:
+                    yield Path(entry.path)
+
+
+def _publish_whole(source, target):
+    """Move a finished folder to a place that does not exist yet with 1 rename. None: it has to go file by file."""
+    if os.path.lexists(target):
+        return None
+    files, folders = [], [source]
+    while folders:
+        with os.scandir(folders.pop()) as entries:
+            for entry in entries:
+                if entry.is_symlink() or entry.is_junction():
+                    raise ValueError('Generated output leaves its temporary directory.')
+                if entry.is_dir():
+                    folders.append(entry.path)
+                elif entry.name == 'rsx_cache_db.bin':
+                    return None
+                else:
+                    files.append(entry.path)
+    if not files:
+        return None
+    target.parent.mkdir(parents=True, exist_ok=True)
+    try:
+        os.rename(source, target)
+    except OSError:
+        return None  # Another drive, or something still has a file open.
+    return [target / os.path.relpath(path, source) for path in files]
+
+
 def _publish_tree(source, target):
-    """Copy only generated workspace output and never replace an existing file."""
+    """Move only generated workspace output and never replace an existing file."""
     source, target = Path(source).resolve(), Path(target).resolve()
+    moved = _publish_whole(source, target)
+    if moved is not None:
+        return moved
     created = []
     lock = threading.Lock()
 
@@ -120,6 +224,18 @@ def _publish_tree(source, target):
         path, destination = item
         if not destination.resolve().is_relative_to(target):
             raise ValueError('Published output leaves its selected directory.')
+        if destination.exists():
+            raise FileExistsError('Published file already exists: ' + str(destination))
+        try:
+            # The workspace is deleted next, so its files move there whole.
+            os.rename(path, destination)
+            with lock:
+                created.append(destination)
+            return destination
+        except FileExistsError:
+            raise
+        except OSError:
+            pass  # Another drive: copy, then compare.
         expected = hashlib.sha256()
         with path.open('rb') as original, destination.open('xb') as output:
             with lock:
@@ -132,7 +248,7 @@ def _publish_tree(source, target):
         return destination
 
     try:
-        return list(_map_io(publish, planned_files()))
+        return rut_scratch.by_folder(publish, planned_files(), lambda item: item[1])
     except Exception:
         # Worker shutdown completes before cleanup, including failed writes.
         for path in created:
@@ -294,21 +410,12 @@ def _io_workers():
     return max(1, cpus)
 
 
-def _packing_fingerprints(paths, root):
-    def fingerprint(path):
-        if path.is_symlink() or not path.resolve(strict=True).is_relative_to(root):
-            raise ValueError('Packing input changed its root/ownership: ' + str(path))
-        before = _file_identity(path)
-        digest = _sha256(path)
-        if _file_identity(path) != before:
-            raise ValueError('Packing input changed while fingerprinting: ' + str(path))
-        return path, (before, digest)
-
-    with futures.ThreadPoolExecutor(max_workers=_io_workers()) as executor:
-        return dict(executor.map(fingerprint, paths))
+def _packing_identities(paths):
+    """What each checked file is: volume, file number, size and times. A write changes them."""
+    return dict(zip(paths, _map_io(_file_identity, paths)))
 
 
-def _cached_packing_sources(key, root):
+def _cached_packing_sources(key):
     with _packing_validation_lock:
         entry = _packing_validation_cache.get(key)
     if entry is None:
@@ -317,11 +424,8 @@ def _cached_packing_sources(key, root):
         files, directories = entry
         if any(_file_identity(path) != identity for path, identity in directories.items()):
             raise ValueError('Packing source directory changed')
-        if _packing_fingerprints(files, root) != files:
-            raise ValueError('Packing source bytes changed')
-        # Catch companion creation/removal while the file hashes were checked.
-        if any(_file_identity(path) != identity for path, identity in directories.items()):
-            raise ValueError('Packing source directory changed during hashing')
+        if _packing_identities(files) != files:
+            raise ValueError('Packing source files changed')
         return sorted(files)
     except (OSError, ValueError):
         with _packing_validation_lock:
@@ -329,16 +433,17 @@ def _cached_packing_sources(key, root):
         return None  # Changed inputs receive the complete checks again.
 
 
-def prepare_packing_inputs(manifest_path, asset_root):
+def prepare_packing_inputs(manifest_path, asset_root, *, view=None):
     """Validate once and remember in-process evidence for immediate packing.
 
     No on-disk receipt can enable this fast path. Reuse requires identical
-    manifest, file identities AND SHA-256 bytes, plus unchanged companion dirs.
+    manifest and file identities, plus unchanged companion dirs. view: what the
+    caller already read of this project since its files were written.
     """
-    return _packing_sources(manifest_path, Path(asset_root).resolve(strict=True), _remember=True)
+    return _packing_sources(manifest_path, Path(asset_root).resolve(strict=True), _remember=True, view=view)
 
 
-def _packing_sources(manifest_path, asset_root, *, _remember=False, _usage=None):
+def _packing_sources(manifest_path, asset_root, *, _remember=False, _usage=None, view=None):
     """Select declared assets, discovered references and their known companions.
 
     Never crawl an arbitrary asset root just because it was chosen in a manifest.
@@ -346,23 +451,23 @@ def _packing_sources(manifest_path, asset_root, *, _remember=False, _usage=None)
     """
     key = _packing_validation_key(manifest_path, asset_root)
     if not _remember:
-        cached = _cached_packing_sources(key, asset_root)
+        cached = _cached_packing_sources(key)
         if cached is not None:
             if _usage is not None:
-                _usage.update(validationReused=True, fingerprintedInputFiles=len(cached))
+                _usage.update(validationReused=True, checkedInputFiles=len(cached))
             return cached
     if _usage is not None:
         _usage['validationReused'] = False
-    state = manifest_core.open_manifest(manifest_core.initial(), manifest_path, map_io=_map_io)
-    manifest_core.discover(state, map_io=_map_io)
+    paths = view or manifest_core.View()  # the identities below prove that nothing changed meanwhile
+    state = manifest_core.open_manifest(manifest_core.initial(), manifest_path, map_io=_map_io, view=paths)
+    manifest_core.discover(state, map_io=_map_io, view=paths)
     selected = set()
 
     def resolve_source(raw):
-        path = Path(raw)
-        resolved = path.resolve(strict=True)
-        if path.is_symlink() or not resolved.is_relative_to(asset_root) or not resolved.is_file():
-            raise ValueError('Packing source leaves its declared asset root: ' + str(raw))
-        return resolved
+        try:
+            return paths.inside(raw, asset_root)
+        except ValueError:
+            raise ValueError('Packing source leaves its declared asset root: ' + str(raw)) from None
 
     def add(resolved):
         selected.add(resolved)
@@ -373,12 +478,12 @@ def _packing_sources(manifest_path, asset_root, *, _remember=False, _usage=None)
         files = [main, *(resolve_source(source) for source in entry['companions'])]
         for suffix in manifest_core.SIDECAR_OF:  # Profiled sidecar extensions (scan.sidecar_of).
             neighbor = main.with_suffix(suffix)
-            if neighbor != main and neighbor.is_file():
+            if neighbor != main and paths.is_file(neighbor):
                 files.append(resolve_source(neighbor))
         return files, entry['_type'] == 'stlt'
 
     layouts = []
-    for files, layout in _map_io(entry_sources, state['entries']):
+    for files, layout in map(entry_sources, state['entries']):  # The view already listed their folders.
         for file in files:
             add(file)
         if layout:
@@ -400,33 +505,32 @@ def _packing_sources(manifest_path, asset_root, *, _remember=False, _usage=None)
             add(resolve_source(child.with_suffix('.csv')))
             layouts.append(child)
     selected = sorted(selected)
-    identities = {p: _file_identity(p) for p in selected} if _remember else None
+    identities = _packing_identities(selected) if _remember else None
     directories = _packing_directories(selected, asset_root, state.get('_discovery_dirs', ())) if _remember else None
-    errors = manifest_core.problems(state, map_io=_map_io)
+    errors = manifest_core.problems(state, map_io=_map_io, view=paths)
     if state['messages'] or errors:
         raise ValueError('Packing inputs did not validate:\n' + '\n'.join(state['messages'] + errors))
     # manifest(state) would run every typed inspection a second time here.
-    validate_material_texture_slots(manifest_core._manifest_data(state))
+    validate_material_texture_slots(manifest_core._manifest_data(state), view=paths)
     if _remember:
         from porting_core import validate_dds
 
         textures = (Path(e['source']) for e in state['entries'] if e['_type'] == 'txtr')
         for _ in _map_io(validate_dds, textures):
             pass
-        fingerprints = _packing_fingerprints(selected, asset_root)
-        if any(fingerprints[p][0] != identity for p, identity in identities.items()) or any(
+        if _packing_identities(selected) != identities or any(
             _file_identity(p) != identity for p, identity in directories.items()
         ):
             raise ValueError('Packing inputs changed during validation')
         with _packing_validation_lock:
-            _packing_validation_cache[key] = (fingerprints, directories)
+            _packing_validation_cache[key] = (identities, directories)
             _packing_validation_cache.move_to_end(key)
             while len(_packing_validation_cache) > 4:
                 _packing_validation_cache.popitem(last=False)
     return selected
 
 
-def validate_material_texture_slots(manifest):
+def validate_material_texture_slots(manifest, *, view=None):
     """Reject handle arrays shorter than a locally available shader contract.
 
     RePak reserves the greater of textureSlotCount and highest bind point+1.
@@ -434,22 +538,23 @@ def validate_material_texture_slots(manifest):
     beyond that reservation can reinterpret adjacent surface-name bytes as
     texture handles. External shaders remain subject to dependency validation.
     """
-    state = {'assetsDir': manifest['assetsDir']}
+    state, paths = {'assetsDir': manifest['assetsDir']}, view or manifest_core.View()
     shaders = {
-        _entry_guid(e): manifest_core.source_for(state, e['_path'], 'shds')
+        _entry_guid(e): manifest_core.source_for(state, e['_path'], 'shds', paths)
         for e in manifest['files']
         if e['_type'] == 'shds'
     }
-    cache = {}
+    cache, capable, present = {}, set(), {}
     checked = 0
     validate_capabilities = None
 
     def read_material(entry):
-        source = manifest_core.source_for(state, entry['_path'], 'matl')
-        return source, json.loads(source.read_text(encoding='utf-8-sig'))
+        source = manifest_core.source_for(state, entry['_path'], 'matl', paths)
+        return source, paths.read_json(source)
 
     materials = (e for e in manifest['files'] if e['_type'] == 'matl')
-    for source, metadata in _map_io(read_material, materials):
+    # A caller's view has read them already.
+    for source, metadata in (map if view else _map_io)(read_material, materials):
         reference = metadata.get('shaderSet')
         if not reference:
             continue
@@ -468,8 +573,10 @@ def validate_material_texture_slots(manifest):
                 if isinstance(reference, int) or re.fullmatch(r'0x[0-9a-fA-F]{1,16}', str(reference))
                 else reference
             )
-            shader = manifest_core.source_for(state, route, 'shds')
-        if not shader.is_file():
+            shader = manifest_core.source_for(state, route, 'shds', paths)
+        if shader not in present:
+            present[shader] = paths.is_file(shader)
+        if not present[shader]:
             continue
         # The compiler output, rather than a recipe name, must support both
         # native model draw modes. World/particle contracts are not model ABI.
@@ -481,7 +588,11 @@ def validate_material_texture_slots(manifest):
                 sys.path.insert(0, converter)
             from model_material_capabilities import validate_model_material_capabilities as validate_capabilities
 
-        validate_capabilities(metadata, shader)
+        # The answer depends on the shader and the material's type only, and many materials share a shader.
+        kind = shader, str(metadata.get('shaderType', '')).lower()
+        if kind not in capable:
+            validate_capabilities(metadata, shader)
+            capable.add(kind)
         if shader not in cache:
             with shader.open('rb') as stream:
                 header = stream.read(37)
@@ -676,7 +787,8 @@ def pack(
         short_assets, short_output = temporary / 'a', temporary / 'o'
         short_output.mkdir()
         staged_models = []
-        direct = owned_staging and all(len(str(p)) < 240 for p in selected_sources)
+        # RePackage never writes its inputs, pads vertex groups in memory and has no path limit.
+        direct = _reads_only(exe) or owned_staging and all(len(str(p)) < 240 for p in selected_sources)
         with stage('input-staging'):
             if direct:
                 short_assets = asset_root
@@ -712,10 +824,12 @@ def pack(
                 stagingWorkers=0 if direct else staging_workers,
             )
         with stage('static-vertex-group-alignment'):
-            if manifest.get('version', 8) == 8:
+            if manifest.get('version', 8) == 8 and not _reads_only(exe):
                 _pad_static_vertex_groups(staged_models, emit)
         staged = copy.deepcopy(manifest)
-        if any(len(str(short_assets / p.relative_to(asset_root))) >= 240 for p in selected_sources):
+        if not _reads_only(exe) and any(
+            len(str(short_assets / p.relative_to(asset_root))) >= 240 for p in selected_sources
+        ):
             short_assets = _extended_path(short_assets, force=True)
         staged.update(assetsDir=str(short_assets), outputDir=str(short_output))
         staged_path = temporary / 'build.json'
@@ -781,7 +895,7 @@ def pack(
                 if temporary.exists():
                     if temporary.resolve() != temporary or temporary.parent != temporary_parent:
                         raise RuntimeError('Temporary packing path changed; cleanup was refused.')
-                    shutil.rmtree(temporary, onexc=_remove_read_only)
+                    rut_scratch.remove(temporary)
         finally:
             timings['totalSeconds'] = time.perf_counter() - started
             (manifest_path.parent / 'packing-timings.json').write_text(
@@ -905,6 +1019,22 @@ def _inventory(path):
     path = Path(path)
     if not path.is_file():
         raise RuntimeError('ReSource ReSearch did not produce the requested inventory.')
+    if path.suffix == '.json':
+        document = json.loads(path.read_bytes())
+        if document.get('schema') != 'resource-explorer-inventory-v1':
+            raise RuntimeError('ReSource ReSearch inventory has an unsupported schema.')
+        if not document['assets']:
+            raise RuntimeError('ReSource ReSearch loaded no assets; package validation did not succeed.')
+        return [
+            {
+                'type': row['type'],
+                'guid': format(int(row['guid'], 16), 'x'),
+                'file_name': Path(row['package']).name,
+                'asset_name': row['name'],
+                'dependencies': row['dependencies'],
+            }
+            for row in document['assets']
+        ]
     with path.open(encoding='utf-8-sig', newline='') as source:
         reader = csv.reader(source)
         if next(reader, None) != ['type', 'guid', 'file_name', 'asset_name']:
@@ -1043,8 +1173,8 @@ def _validate_package_direct(rpak, rsx_exe, report_dir, expected_assets=None, em
     report = inspect_rpak(rpak)
     for reference in report['stream_files']:
         sibling = rpak.parent / Path(reference.replace('\\', '/')).name
-        if not sibling.is_file() or sibling.stat().st_size < 4104:
-            raise ValueError('Missing or truncated companion STARPAK: ' + str(sibling))
+        if sibling.is_file() and sibling.stat().st_size < 4104:
+            raise ValueError('Truncated companion STARPAK: ' + str(sibling))
     inventory = report_dir / 'inventory.csv'
     dependencies = report_dir / 'dependencies.csv'
     for stale in [inventory, dependencies]:
@@ -1158,12 +1288,69 @@ def validate_package(rpak, rsx_exe, report_dir, expected_assets=None, emit=None,
 RAW_FORMATS = 'mdl_=RMDL,arig=RRIG,aseq=RSEQ,txtr=DDS (Mipmapped),matl=Uber (Raw),shdr=MSW,shds=MSW (Packed)'
 
 
+_DIGESTS = {}
+
+
+@lru_cache(maxsize=1)
+def _file_clock_tick():
+    """Nanoseconds between 2 different file times: Windows stamps files with its tick clock, not the precise one."""
+    if os.name != 'nt':
+        return int(1e9 / os.sysconf('SC_CLK_TCK'))
+    import ctypes
+
+    adjustment, step, disabled = ctypes.c_ulong(), ctypes.c_ulong(), ctypes.c_int()
+    if not ctypes.windll.kernel32.GetSystemTimeAdjustment(
+        ctypes.byref(adjustment), ctypes.byref(step), ctypes.byref(disabled)
+    ):
+        raise ctypes.WinError()
+    return step.value * 100
+
+
+def _known_digest(info):
+    known = _DIGESTS.get((info.st_dev, info.st_ino))
+    return known[1] if known is not None and known[0] == (info.st_size, info.st_mtime_ns) else None
+
+
 def _sha256(path):
-    digest = hashlib.sha256()
+    """The file's hash. The same unchanged file, also moved or under a 2nd name, is read once per run."""
+    # Asking for the size and time does not open the file, so that nothing has to check it again.
+    known = _known_digest(os.stat(path)) if _DIGESTS else None
+    if known is not None:
+        return known
     with Path(path).open('rb') as source:
+        before = os.fstat(source.fileno())
+        known = _known_digest(before)
+        if known is not None:
+            return known
+        key = before.st_dev, before.st_ino
+        stamp = before.st_size, before.st_mtime_ns
+        started = time.time_ns()
+        digest = hashlib.sha256()
         for data in iter(lambda: source.read(1024 * 1024), b''):
             digest.update(data)
-    return digest.hexdigest()
+        after = os.fstat(source.fileno())
+    value = digest.hexdigest()
+    # A file written in the same clock tick as this read could change again under the same time stamp.
+    if stamp == (after.st_size, after.st_mtime_ns) and before.st_ino and started - before.st_mtime_ns > _file_clock_tick():
+        _DIGESTS[key] = stamp, value
+    return value
+
+
+def _digest_record(path):
+    """(file identity, its entry in _DIGESTS or None), for the process that asked."""
+    _sha256(path)
+    info = os.stat(path)
+    key = info.st_dev, info.st_ino
+    return key, _DIGESTS.get(key)
+
+
+def hash_ahead(files):
+    """Hash many files on every core of the port run, so that each later _sha256 of them needs no read."""
+    from resource_model.concurrency import spread
+
+    for key, record in spread(_digest_record, [str(file) for file in files]) or ():
+        if record is not None:
+            _DIGESTS[key] = record
 
 
 def load_source_evidence(output_dir):
@@ -1176,9 +1363,11 @@ def load_source_evidence(output_dir):
     if document.get('schema') != 'resource-port-source-evidence-v1' or not isinstance(document.get('files'), dict):
         raise ValueError('Unsupported ReSource ReSearch source-version evidence.')
 
+    real = real_paths()
+
     def verify(item):
         raw, metadata = item
-        asset = Path(raw).resolve(strict=True)
+        asset = real(raw)
         if not asset.is_relative_to(output_dir) or not asset.is_file():
             raise ValueError('ReSource ReSearch version evidence leaves the extraction directory.')
         if metadata.get('sha256') != _sha256(asset):

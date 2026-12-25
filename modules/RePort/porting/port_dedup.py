@@ -35,14 +35,12 @@ def _route(value):
     return normalized
 
 
-def _source(root, route, extension):
-    path = root / Path(_route(route)).with_suffix(extension)
-    if path.is_symlink():
-        raise ValueError('Deduplication refuses symlinked asset payloads.')
-    resolved = path.resolve(strict=True)
-    if not resolved.is_relative_to(root) or not resolved.is_file():
-        raise ValueError('Deduplication asset payload leaves the staged root.')
-    return resolved
+def _source(root, route, extension, paths=None):
+    """A staged file. paths keeps the folders of 1 pass, so that they are looked up once."""
+    try:
+        return (paths or manifest_core.Paths()).inside(root / Path(_route(route)).with_suffix(extension), root)
+    except ValueError:
+        raise ValueError('Deduplication asset payload leaves the staged root.') from None
 
 
 def _sha(path):
@@ -188,14 +186,14 @@ def deduplicate_assets(entries, assets_root, *, texture_content=True):
             }
         )
     if texture_content and not unsupported:
-        candidates = []
+        candidates, folders = [], manifest_core.Paths()
         for entry in unique:
             if entry['_type'] != 'txtr':
                 continue
             if '$guid' in entry:
                 report['skips'].append({'reason': 'explicit-texture-guid', 'route': entry['_path']})
                 continue
-            path = _source(root, entry['_path'], '.dds')
+            path = _source(root, entry['_path'], '.dds', folders)
             options = json.dumps(_options(entry), sort_keys=True, separators=(',', ':'), allow_nan=False)
             candidates.append((entry, path, path.stat().st_size, options))
         # Only textures sharing size and options can alias: hash just those,
@@ -256,12 +254,14 @@ def deduplicate_assets(entries, assets_root, *, texture_content=True):
 
         if aliases:
             # Prepare and validate all modifications before touching staged files.
-            for entry in unique:
-                if entry['_type'] != 'matl':
-                    continue
-                path = _source(root, entry['_path'], '.json')
-                if path not in cache:
-                    cache[path] = [_metadata(path), False]
+            paths = manifest_core.Paths()
+
+            def load(entry):
+                path = _source(root, entry['_path'], '.json', paths)
+                return entry, path, _metadata(path)
+
+            for entry, path, metadata in _map_io(load, [e for e in unique if e['_type'] == 'matl']):
+                cache.setdefault(path, [metadata, False])
                 obj, _ = cache[path]
                 count = slots(obj)
                 entry_count = slots(entry)
@@ -287,7 +287,7 @@ def deduplicate_assets(entries, assets_root, *, texture_content=True):
     return result, report
 
 
-def order_entries_for_packing(entries, assets_root):
+def order_entries_for_packing(entries, assets_root, *, view=None):
     """Topologically order known material passes before their consumers.
 
     RePak may auto-add a referenced material when it is not yet packed. Listing
@@ -341,8 +341,16 @@ def order_entries_for_packing(entries, assets_root):
         route = _route(value)
         return routes.get(route.casefold(), asset_path_guid(route))
 
-    for guid, entry in materials.items():
-        metadata = _metadata(_source(root, entry['_path'], '.json'))
+    paths = view or manifest_core.View()
+
+    def load(entry):
+        value = paths.read_json(_source(root, entry['_path'], '.json', paths))
+        if not isinstance(value, dict):
+            raise ValueError('Packing order material metadata must be an object.')
+        return value
+
+    loaded = _map_io(load, materials.values())
+    for (guid, entry), metadata in zip(materials.items(), loaded):
         for field in fields:
             # Explicit build-entry fields, when supplied, have the same ordering
             # dependency as the source material field and take precedence.

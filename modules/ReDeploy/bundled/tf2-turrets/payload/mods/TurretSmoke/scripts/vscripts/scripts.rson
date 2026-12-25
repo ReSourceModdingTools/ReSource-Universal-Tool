@@ -1,0 +1,17 @@
+When: "SERVER || CLIENT"
+Scripts:
+[
+    sh_tf2_turret.gnut
+]
+
+When: "SERVER"
+Scripts:
+[
+    sv_tf2_turret.gnut
+]
+
+When: "CLIENT"
+Scripts:
+[
+    cl_tf2_turret.gnut
+]

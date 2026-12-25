@@ -1,0 +1,116 @@
+global function CodeCallback_ReSourceSpectreRacks_ModInit
+global function ResourceSpectreRack_Place
+global function ResourceSpectreRack_Deploy
+
+const asset RACK_MODEL = $"@models/commercial/rack_spectre_wall.mdl@"
+const asset RACK_GLOW_FX = $"P_spectre_rack_glow_idle"
+const string RACK_SPECTRE_SETTINGS = "npc_spectre_tf2_port"
+const string RACK_SPECTRE_WEAPON = "npc_weapon_lstar"
+const string RACK_IDLE_ANIM = "sp_med_bay_dropidle_A"
+const string RACK_DEPLOY_ANIM = "sp_med_bay_drop_A"
+
+struct
+{
+    asset spectreModel
+    table<entity, SpectreRack> racks
+} file
+
+void function CodeCallback_ReSourceSpectreRacks_ModInit()
+{
+    if ( IsLobby() )
+        return
+
+    PrecacheModel( RACK_MODEL )
+    file.spectreModel = Dev_GetAISettingAssetByKeyField_Global( RACK_SPECTRE_SETTINGS, "DefaultModelName" )
+    PrecacheModel( file.spectreModel )
+    PrecacheWeapon( RACK_SPECTRE_WEAPON )
+    PrecacheParticleSystem( RACK_GLOW_FX )
+}
+
+// Places a rack at any transform and fills every spectre_attach_N the model has.
+entity function ResourceSpectreRack_Place( vector origin, vector angles )
+{
+    entity rack = CreatePropDynamic( RACK_MODEL, origin, angles, SOLID_VPHYSICS )
+
+    SpectreRack spectreRack
+    spectreRack.rackEnt = rack
+    for ( int number = 1; rack.LookupAttachment( "spectre_attach_" + number ) != 0; number++ )
+    {
+        SpectreRackSpectre slot
+        slot.attachName = "spectre_attach_" + number
+
+        int id = rack.LookupAttachment( slot.attachName )
+        entity dummy = CreatePropDynamic( file.spectreModel, rack.GetAttachmentOrigin( id ), rack.GetAttachmentAngles( id ) )
+        dummy.SetParent( rack, slot.attachName )
+        if ( dummy.LookupSequence( RACK_IDLE_ANIM ) >= 0 )
+            thread PlayAnimTeleport( dummy, RACK_IDLE_ANIM, rack, slot.attachName )
+        slot.dummyModel = dummy
+
+        string glow = "glow_" + ( number - 1 )
+        if ( rack.LookupAttachment( glow ) != 0 )
+            slot.glowFX = PlayLoopFXOnEntity( RACK_GLOW_FX, rack, glow )
+
+        spectreRack.spectreRackSpectres.append( slot )
+    }
+
+    file.racks[ rack ] <- spectreRack
+    rack.SetUsable()
+    rack.SetUsableByGroup( "pilot" )
+    rack.SetUsePrompts( "Press %use% to activate Spectre rack", "Press %use% to activate Spectre rack" )
+    AddCallback_OnUseEntity( rack, ResourceSpectreRack_OnUse )
+    return rack
+}
+
+void function ResourceSpectreRack_OnUse( entity rack, entity player, int useInputFlags )
+{
+    ResourceSpectreRack_Deploy( rack, player )
+}
+
+// Deploys a rack once. The activator's team owns the released Spectres.
+void function ResourceSpectreRack_Deploy( entity rack, entity activator = null )
+{
+    if ( !( rack in file.racks ) )
+        return
+
+    SpectreRack spectreRack = file.racks[ rack ]
+    delete file.racks[ rack ]
+    rack.UnsetUsable()
+
+    // The stock warning blink needs one glow attachment per slot.
+    int slots = spectreRack.spectreRackSpectres.len()
+    if ( slots > 0 && rack.LookupAttachment( "glow_" + ( slots - 1 ) ) != 0 )
+        thread SpectreRackActivationEffects( spectreRack )
+
+    foreach ( SpectreRackSpectre slot in spectreRack.spectreRackSpectres )
+        thread ResourceSpectreRack_Release( rack, slot, activator )
+}
+
+void function ResourceSpectreRack_Release( entity rack, SpectreRackSpectre slot, entity activator )
+{
+    rack.EndSignal( "OnDestroy" )
+    wait RandomFloatRange( 0.0, 0.25 )
+
+    int team = IsValid( activator ) ? activator.GetTeam() : TEAM_NPC_HOSTILE_TO_ALL
+    int id = rack.LookupAttachment( slot.attachName )
+    entity spectre = CreateNPCFromAISettings( RACK_SPECTRE_SETTINGS, team, rack.GetAttachmentOrigin( id ), rack.GetAttachmentAngles( id ) )
+    SetSpawnOption_SquadName( spectre, MakeSquadName( team, UniqueString( "spectre_rack" ) ) )
+    SetSpawnOption_Weapon( spectre, RACK_SPECTRE_WEAPON )
+
+    if ( IsValid( slot.dummyModel ) )
+        slot.dummyModel.Destroy()
+    DispatchSpawn( spectre )
+    if ( CoinFlip() )
+        EmitSoundOnEntity( spectre, "diag_stalker_generic" )
+    spectre.EndSignal( "OnDeath" )
+    spectre.ContextAction_SetBusy()
+    spectre.SetNoTarget( true )
+    spectre.SetParent( rack, slot.attachName )
+
+    if ( spectre.LookupSequence( RACK_DEPLOY_ANIM ) >= 0 )
+        waitthread PlayAnim( spectre, RACK_DEPLOY_ANIM, rack, slot.attachName )
+
+    spectre.ClearParent()
+    spectre.SetAngles( <0, spectre.GetAngles().y, 0> )
+    spectre.SetNoTarget( false )
+    spectre.ContextAction_ClearBusy()
+}

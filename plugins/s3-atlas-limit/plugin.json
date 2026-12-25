@@ -4,5 +4,6 @@
   "about": "Raises the number of UI images Season 3 can register from 8192 to 32768. Use it when mods add so many icons or other UI images that the game reaches its limit.",
   "files": [
     "resource_s3_atlas_limit.dll"
-  ]
+  ],
+  "binaries": "plugins/s3-atlas-limit/build"
 }

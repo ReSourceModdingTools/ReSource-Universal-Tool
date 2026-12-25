@@ -5,7 +5,6 @@ not establish pixel equivalence, lighting semantics, or native runtime parity.
 World and particle shaders have different geometry contracts and are excluded.
 """
 
-from collections import OrderedDict
 from hashlib import sha256
 from pathlib import Path
 import threading
@@ -13,7 +12,7 @@ import threading
 from shader_abi import inspect_shader_abi
 
 MODEL_FAMILIES = frozenset(('rgdu', 'rgdp', 'rgdc', 'sknu', 'sknp', 'sknc'))
-_CACHE = OrderedDict()
+_CACHE = {}
 _LOCK = threading.Lock()
 
 
@@ -99,7 +98,6 @@ def validate_model_material_capabilities(material, shader):
     with _LOCK:
         cached = _CACHE.get(digest)
         if cached is not None:
-            _CACHE.move_to_end(digest)
             return dict(cached)
     report = inspect_shader_abi(shader)
     if report['source_sha256'] != digest:
@@ -107,6 +105,4 @@ def validate_model_material_capabilities(material, shader):
     result = validate_model_shader_abi(report)
     with _LOCK:
         _CACHE[digest] = result
-        while len(_CACHE) > 32:
-            _CACHE.popitem(last=False)
     return dict(result)

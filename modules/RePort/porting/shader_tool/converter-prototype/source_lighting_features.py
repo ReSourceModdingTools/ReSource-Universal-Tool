@@ -1,5 +1,9 @@
 """Original source-reflected lighting feature policy; no asset-name rules."""
 
+from functools import cache
+from hashlib import sha256
+from pathlib import Path
+
 
 def source_environment_reflection(report):
     """Keep cube reflection only when source pixel reflection proves a cube SRV.
@@ -50,14 +54,29 @@ def _direct_ambient_sh(text):
 
 
 def source_pixel_lighting(source, *, rigid=False):
-    # These entrypoints already admit only TF2 source shader ABI contracts.
-    # Read the actual executable program, not a model/material name or GUID.
-    from pathlib import Path
-    from convert_reflection import inspect
-    from disassemble_material_shaders import disassemble
+    # Many materials share a shader, so the answer is kept with the shader's own bytes and this code as its key.
+    from batch_work_cache import cached_bytes
 
     path = Path(source)
     raw = path.read_bytes()
+    key = {'shader': sha256(raw).hexdigest(), 'rigid': bool(rigid), 'code': _code_identity()}
+    made = cached_bytes('lighting', key, lambda: _read_pixel_lighting(path, raw, rigid), remember=True)
+    return made[:1] == b'1', made[1:]
+
+
+@cache
+def _code_identity():
+    folder = Path(__file__).parent
+    names = 'source_lighting_features.py', '../disassemble_material_shaders.py', 'convert_reflection.py'
+    return [sha256((folder / name).read_bytes()).hexdigest() for name in names]
+
+
+def _read_pixel_lighting(path, raw, rigid):
+    # These entrypoints already admit only TF2 source shader ABI contracts.
+    # Read the actual executable program, not a model/material name or GUID.
+    from convert_reflection import inspect
+    from disassemble_material_shaders import disassemble
+
     observed = set()
     direct_sh = rigid
     for stage in inspect(path)['stages']:
@@ -70,7 +89,9 @@ def source_pixel_lighting(source, *, rigid=False):
                 direct_sh = direct_sh and _direct_ambient_sh(text)
     if len(observed) != 1:
         raise ValueError('Source pixel variants disagree on TF2 direct BRDF policy')
-    return observed.pop(), (b'#define RESOURCE_TF2_DIRECT_AMBIENT_SH 1\n' if direct_sh else b'')
+    return (b'1' if observed.pop() else b'0') + (
+        b'#define RESOURCE_TF2_DIRECT_AMBIENT_SH 1\n' if direct_sh else b''
+    )
 
 
 def source_titanfall_brdf(source):

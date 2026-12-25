@@ -1,0 +1,14 @@
+When: "SERVER || CLIENT"
+Scripts:
+[
+    sh_resource_tf2_ordnance_assets.gnut
+    weapons/resource_tf2_ordnance_other_damage.nut
+    weapons/mp_weapon_resource_tf2_frag_grenade.nut
+    weapons/mp_weapon_resource_tf2_grenade_gravity.nut
+    weapons/mp_weapon_resource_tf2_thermite_grenade.nut
+    weapons/resource_tf2_arc.nut
+    weapons/resource_tf2_satchel.nut
+    weapons/resource_tf2_smoke.nut
+    sh_resource_tf2_ordnance_registration.gnut
+    sh_resource_tf2_ordnance_bootstrap.gnut
+]

@@ -1,0 +1,35 @@
+When: "SERVER || CLIENT"
+Scripts:
+[
+    weapons/resource_tf2_native_abi.gnut
+    weapons/resource_tf2_cloak.gnut
+    weapons/resource_tf2_sh_stim.gnut
+    weapons/resource_tf2_sh_deployable.gnut
+    weapons/resource_tf2_mp_ability_heal.nut
+    weapons/resource_tf2_mp_ability_cloak.nut
+    weapons/resource_tf2_mp_ability_shifter.nut
+    weapons/resource_tf2_mp_ability_grapple.nut
+    weapons/resource_tf2_mp_ability_holopilot.nut
+    weapons/resource_tf2_mp_weapon_grenade_sonar.nut
+    weapons/resource_tf2_mp_weapon_deployable_cover.nut
+    sh_resource_tf2_boosts.gnut
+    sh_resource_tf2_boost_ampmods.gnut
+    sh_resource_tf2_boost_weapon_adapters.gnut
+    weapons/resource_tf2_mp_ability_burncardweapon.nut
+    weapons/resource_tf2_mp_ability_turretweapon.nut
+    weapons/resource_tf2_mp_weapon_frag_drone.nut
+    weapons/resource_tf2_mp_ability_holopilot_nova.nut
+    weapons/resource_tf2_mp_weapon_smart_pistol.nut
+    weapons/resource_tf2_mp_weapon_arc_trap.nut
+    sh_resource_tf2_battery.gnut
+    weapons/resource_tf2_npc_yh803.gnut
+    weapons/resource_tf2_npc_turretplasma.gnut
+    weapons/resource_tf2_dev_abi.gnut
+    sh_resource_pilot_abilities.gnut
+]
+
+When: "UI"
+Scripts:
+[
+    ui_resource_pilot_abilities.gnut
+]

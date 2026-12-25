@@ -4,9 +4,11 @@ The public intermediate representation retains source strip boundaries and emits
 one triangle list per mesh. No original converter code is used at runtime.
 """
 
+from array import array
 from dataclasses import dataclass, field
 import math
 import struct
+import sys
 from .format_profiles import studio, studio_shift_from
 
 
@@ -66,7 +68,8 @@ class VertexData:
         return result
 
 
-def parse_vvd(data, checksum=None, vvc=None, colors=False, uv2=False, *, packed_weights=False, vvw=None):
+def _vvd_layout(data, checksum, vvc, colors, uv2, vvw):
+    """The checked header: checksum, LOD counts, fixups and the offsets of the vertex, tangent, color, UV2 and extra weight tables."""
     if data[:4] != b'IDSV':
         raise GeometryError('Expected IDSV vertex data')
     version, stored, lods = unpack(data, 'iIi', 4)
@@ -105,15 +108,54 @@ def parse_vvd(data, checksum=None, vvc=None, colors=False, uv2=False, *, packed_
         extra_offset = unpack(vvw, 'i', 40)[0]
         if extra_offset < 44 or extra_offset > len(vvw) or (len(vvw) - extra_offset) % 4:
             raise GeometryError('VVW weight-data offset/size is invalid')
-    vertices = []
-    for i, p in enumerate(span(data, vertoff, counts[0], 48)):
-        b0, b1, b2, n = unpack(data, '4B', p + 12)
+    return stored, counts, fixes, vertoff, tanoff, coloroff, uv2off, extra_offset
+
+
+def vvd_summary(data, checksum=None, vvc=None, colors=False, uv2=False):
+    """(whether a normal is zero, the lowest and the highest position on each axis) of the vertices parse_vvd reads.
+
+    Whole columns are checked at once, so no vertex record is made. Only a file with something unusual in it goes
+    through parse_vvd, which accepts it or says what is wrong with which vertex.
+    """
+    _, counts, _, vertoff, tanoff, *_ = _vvd_layout(data, checksum, vvc, colors, uv2, None)
+    count = counts[0]
+    span(data, vertoff, count, 48)
+    if not count:
+        return False, (), ()
+    table = data[vertoff : vertoff + 48 * count]
+    floats, tangents = array('f', table), array('f', data[tanoff : tanoff + 16 * count])
+    if sys.byteorder != 'little':
+        floats.byteswap(), tangents.byteswap()
+    columns = [floats[at::12] for at in (*range(3), *range(4, 12))]
+    w0, w1, w2, *position = columns[:6]
+    # 32-bit floats cannot overflow a sum of 64-bit ones, so a sum is finite only when every value in it is.
+    plain = all(math.isfinite(sum(column)) for column in (*columns[3:], tangents))
+    if plain:
+        for n, *weights in zip(table[15::48], w0, w1, w2):
+            if not 1 <= n <= 3 or not 0 <= min(active := weights[:n]) <= max(active) <= 1 or abs(sum(active) - 1) > 0.002:
+                plain = False
+                break
+    if not plain:
+        parse_vvd(data, checksum, vvc, colors, uv2)
+    zero = 0.0 in columns[6] and (0.0, 0.0, 0.0) in zip(*columns[6:9])
+    return zero, tuple(map(min, position)), tuple(map(max, position))
+
+
+def parse_vvd(data, checksum=None, vvc=None, colors=False, uv2=False, *, packed_weights=False, vvw=None):
+    stored, counts, fixes, vertoff, tanoff, coloroff, uv2off, extra_offset = _vvd_layout(data, checksum, vvc, colors, uv2, vvw)
+    vertices, epsilon, finite = [], 2**-20, math.isfinite
+    span(data, vertoff, counts[0], 48)
+    # The whole tables are unpacked at once: a model has tens of thousands of vertices, and this runs for each of them.
+    rows = struct.iter_unpack('<3f4B8f', memoryview(data)[vertoff : vertoff + 48 * counts[0]])
+    tangents = struct.iter_unpack('<4f', memoryview(data)[tanoff : tanoff + 16 * counts[0]])
+    for i, ((w0, w1, w2, b0, b1, b2, n, *values), tangent) in enumerate(zip(rows, tangents)):
+        p = vertoff + 48 * i
         bones = (b0, b1, b2)[:n]
         if packed_weights:
             if not 1 <= n <= 16:
                 raise GeometryError(f'Vertex {i}: native packed weight count must be 1..16')
             quantized = unpack(data, '3h', p)[: min(n, 3)]
-            weights = tuple(w / 32767 for w in quantized)
+            active = tuple(w / 32767 for w in quantized)
             if n > 3:
                 if extra_offset is None:
                     raise GeometryError(f'Vertex {i}: {n} weights require VVW companion')
@@ -123,33 +165,28 @@ def parse_vvd(data, checksum=None, vvc=None, colors=False, uv2=False, *, packed_
                 external = [unpack(vvw, 'hh', q) for q in span(vvw, extra_offset + first * 4, n - 3, 4)]
                 if any(not 0 <= b <= 255 for _, b in external):
                     raise GeometryError('VVW bone index exceeds admitted byte-index skeleton')
-                weights += tuple(w / 32767 for w, _ in external)
+                active += tuple(w / 32767 for w, _ in external)
                 bones += tuple(b for _, b in external)
         elif not 1 <= n <= 3:
             raise GeometryError(f'Vertex {i}: unsupported weight count {n}; extended weights require another profile')
         else:
-            weights = unpack(data, '3f', p)
-        active = weights[:n]
-        if not packed_weights:
-            # Shipped R2 floats can exceed [0,1] by one float32 ULP. Clamp
-            # only that roundoff; malformed/nonfinite weights still fail below.
-            epsilon = 2**-20
-            active = tuple(
-                min(1.0, max(0.0, w)) if math.isfinite(w) and -epsilon <= w <= 1 + epsilon else w for w in active
-            )
-        if any(not math.isfinite(w) or w < 0 or w > 1 for w in active) or abs(sum(active) - 1) > 0.002:
+            active = (w0, w1, w2)[:n]
+            if not 0 <= min(active) <= max(active) <= 1:
+                # Shipped R2 floats can exceed [0,1] by one float32 ULP. Clamp
+                # only that roundoff; malformed/nonfinite weights still fail below.
+                active = tuple(min(1.0, max(0.0, w)) if finite(w) and -epsilon <= w <= 1 + epsilon else w for w in active)
+        if any(not finite(w) or w < 0 or w > 1 for w in active) or abs(sum(active) - 1) > 0.002:
             raise GeometryError(f'Vertex {i}: invalid skin weights {active}')
-        values = unpack(data, '8f', p + 16)
-        tangent = unpack(data, '4f', tanoff + 16 * i)
-        if not all(math.isfinite(x) for x in values + tangent):
+        # 32-bit floats cannot overflow this sum, so it is finite only when each of them is.
+        if not finite(sum(values) + sum(tangent)):
             raise GeometryError(f'Vertex {i}: non-finite geometry')
         color = bytes(vvc[coloroff + 4 * i : coloroff + 4 * i + 4]) if colors else None
         second_uv = unpack(vvc, '2f', uv2off + 8 * i) if uv2 else None
         vertices.append(
             Vertex(
-                values[:3],
-                values[3:6],
-                values[6:],
+                tuple(values[:3]),
+                tuple(values[3:6]),
+                tuple(values[6:]),
                 tangent,
                 active,
                 bones,

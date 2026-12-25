@@ -1,0 +1,192 @@
+{
+  "ai/_ai_spectre.gnut": [
+    {
+      "in": "SpectreOnDeath",
+      "at": "^var bodyGroupIndex = npc\\.FindBodyGroup\\( \"removableHead\" \\)$",
+      "to": "^npc\\.SetBodygroup\\( bodyGroupIndex, stateIndex \\)$",
+      "do": "replace",
+      "text": [
+        "\tint bodyGroupIndex = npc.FindBodygroup( \"removableHead\" )",
+        "\tif ( bodyGroupIndex >= 0 && npc.GetBodygroupModelCount( bodyGroupIndex ) > 1 )",
+        "\t\tnpc.SetBodygroupModelByIndex( bodyGroupIndex, 1 )"
+      ]
+    }
+  ],
+  "ai/_ai_stalker.gnut": [
+    {
+      "in": "StalkerOnDamaged_Internal",
+      "at": "^// don't die from damage$",
+      "to": "^DamageInfo_SetDamage\\( damageInfo, damage \\)$",
+      "do": "replace",
+      "done": "min\\( damage, max\\( 0\\.0",
+      "text": [
+        "\t\t// Leave the Stalker alive long enough for the reactor overload.",
+        "\t\tDamageInfo_SetDamage( damageInfo, min( damage, max( 0.0, npc.GetHealth() - 1.0 ) ) )"
+      ]
+    },
+    {
+      "in": "PlayerHitGear",
+      "at": "^if \\( !attacker\\.IsPlayer\\(\\) \\)$",
+      "do": "replace",
+      "text": [
+        "\tif ( !IsValid( attacker ) || !attacker.IsPlayer() )"
+      ]
+    },
+    {
+      "in": "PlayerHitGear",
+      "at": "^if \\( hitGroup != HITGROUP_GEAR \\)$",
+      "do": "replace",
+      "text": [
+        "\tif ( hitGroup != HITGROUP_GEAR || StalkerFindSwitchableBodygroup( npc, \"gear\" ) == -1 )"
+      ]
+    },
+    {
+      "at": "^bool function StalkerMeltingDown\\(",
+      "do": "before",
+      "text": [
+        "int function StalkerFindSwitchableBodygroup( entity npc, string name )",
+        "{",
+        "\tint bodyGroup = npc.FindBodygroup( name )",
+        "\tif ( bodyGroup < 0 || npc.GetBodygroupModelCount( bodyGroup ) < 2 )",
+        "\t\treturn -1",
+        "",
+        "\treturn bodyGroup",
+        "}",
+        ""
+      ]
+    },
+    {
+      "in": "StalkerMeltingDown",
+      "at": "^var bodyGroup = ",
+      "to": "^return ",
+      "do": "replace",
+      "text": [
+        "\tint bodyGroup = StalkerFindSwitchableBodygroup( npc, \"gear\" )",
+        "\treturn bodyGroup >= 0 && npc.GetBodygroupModelIndex( bodyGroup ) != 0"
+      ]
+    },
+    {
+      "in": "StalkerGearOverloads",
+      "at": "^var bodyGroup = npc\\.FindBodyGroup\\( \"gear\" \\)$",
+      "do": "replace",
+      "done": "StalkerFindSwitchableBodygroup",
+      "text": []
+    },
+    {
+      "in": "StalkerGearOverloads",
+      "at": "^Assert\\( !StalkerMeltingDown\\( npc \\) \\)$",
+      "do": "replace",
+      "text": [
+        "\tint bodyGroup = StalkerFindSwitchableBodygroup( npc, \"gear\" )",
+        "\tif ( bodyGroup < 0 || npc.GetBodygroupModelIndex( bodyGroup ) != 0 )",
+        "\t\treturn"
+      ]
+    },
+    {
+      "in": "StalkerGearOverloads",
+      "at": "^npc\\.SetBodygroup\\( bodyGroup, 1 \\)$",
+      "do": "replace",
+      "text": [
+        "\tnpc.SetBodygroupModelByIndex( bodyGroup, 1 )"
+      ]
+    },
+    {
+      "in": "IsStalkerLimbBlownOff",
+      "at": "^var bodyGroup = ",
+      "to": "^return false$",
+      "do": "replace",
+      "text": [
+        "\tint bodyGroup = StalkerFindSwitchableBodygroup( npc, limbName )",
+        "\treturn bodyGroup >= 0 && npc.GetBodygroupModelIndex( bodyGroup ) != 0"
+      ]
+    },
+    {
+      "in": "StalkerLimbBlownOff",
+      "at": "^var bodyGroup = ",
+      "to": "^if \\( IsStalkerLimbBlownOff\\( npc, limbName \\) \\)$",
+      "do": "replace",
+      "text": [
+        "\tint bodyGroup = StalkerFindSwitchableBodygroup( npc, limbName )",
+        "\tif ( bodyGroup < 0 || npc.GetBodygroupModelIndex( bodyGroup ) != 0 )"
+      ]
+    },
+    {
+      "in": "StalkerLimbBlownOff",
+      "at": "^npc\\.SetBodygroup\\( bodyGroup, 1 \\)$",
+      "do": "replace",
+      "text": [
+        "\tnpc.SetBodygroupModelByIndex( bodyGroup, 1 )"
+      ]
+    },
+    {
+      "in": "StalkerHeadShot",
+      "at": "^var bodyGroupIndex = ",
+      "to": "^npc\\.SetBodygroup\\( bodyGroupIndex, stateIndex \\)$",
+      "do": "replace",
+      "text": [
+        "\tint bodyGroupIndex = StalkerFindSwitchableBodygroup( npc, \"removableHead\" )",
+        "\tif ( bodyGroupIndex >= 0 )",
+        "\t\tnpc.SetBodygroupModelByIndex( bodyGroupIndex, 1 )"
+      ]
+    }
+  ],
+  "ai/_ai_suicide_spectres.gnut": [
+    {
+      "at": "^const FX_SPECTRE_EXPLOSION\\b",
+      "do": "after",
+      "text": [
+        "const asset FX_TF2_TICK_EXPLOSION = $\"P_crypto_drone_explosion\""
+      ]
+    },
+    {
+      "in": "SuicideSpectres_Init",
+      "at": "^PrecacheParticleSystem\\( FX_SPECTRE_EXPLOSION \\)$",
+      "do": "after",
+      "text": [
+        "\tPrecacheParticleSystem( FX_TF2_TICK_EXPLOSION )"
+      ]
+    },
+    {
+      "in": "FragDroneDeath_Think",
+      "at": "^vector fxOrg = spectre\\.GetAttachmentOrigin\\( tagID \\)$",
+      "do": "replace",
+      "text": [
+        "\tvector fxOrg = tagID > 0 ? spectre.GetAttachmentOrigin( tagID ) : spectre.GetWorldSpaceCenter()"
+      ]
+    },
+    {
+      "in": "FragDroneDeath_Think",
+      "at": "^EmitSoundAtPosition\\( spectre\\.GetTeam\\(\\), pos, expSFX \\)$",
+      "do": "before",
+      "done": "^if \\( !portedTick \\)$",
+      "text": [
+        "\tif ( !portedTick )"
+      ]
+    },
+    {
+      "in": "FragDroneDeath_Think",
+      "at": "^StartParticleEffectInWorld\\( expFX,",
+      "do": "before",
+      "done": "^StartParticleEffectInWorld\\( GetParticle|bool portedTick",
+      "text": [
+        "\tif ( !portedTick )"
+      ]
+    },
+    {
+      "in": "FragDroneDeath_Think",
+      "at": "^entity attacker = DamageInfo_GetAttacker\\( damageInfo \\)$",
+      "do": "before",
+      "done": "^bool portedTick",
+      "text": [
+        "\tstring settings = spectre.GetAISettingsName()",
+        "\tbool portedTick = settings == \"npc_frag_drone_tf2_port\" || settings == \"npc_frag_drone_tf2_can\"",
+        "\tif ( portedTick )",
+        "\t{",
+        "\t\tPlayFX( FX_TF2_TICK_EXPLOSION, fxOrg )",
+        "\t\tEmitSoundAtPosition( TEAM_UNASSIGNED, fxOrg, \"Char_11_TacticalA_F_3p\" )",
+        "\t}",
+        ""
+      ]
+    }
+  ]
+}

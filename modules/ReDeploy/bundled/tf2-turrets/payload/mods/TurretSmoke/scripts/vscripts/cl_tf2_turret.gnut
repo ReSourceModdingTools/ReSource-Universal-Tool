@@ -1,0 +1,146 @@
+global function ClientCodeCallback_TurretSmoke_ModInit
+global function TurretSmoke_ActivateDeployer
+global function TurretSmoke_DeactivateDeployer
+
+const string TURRET_SMOKE_END_PLACEMENT = "TurretSmoke_EndPlacement"
+const float TURRET_SMOKE_PLACEMENT_INTERVAL = 0.05
+
+struct
+{
+    entity proxy
+    entity deployer
+} file
+
+void function ClientCodeCallback_TurretSmoke_ModInit()
+{
+    RegisterSignal( TURRET_SMOKE_END_PLACEMENT )
+}
+
+void function TurretSmoke_ActivateDeployer( entity weapon )
+{
+    if ( InPrediction() && !IsFirstTimePredicted() )
+        return
+    if ( weapon.GetWeaponOwner() != GetLocalClientPlayer() )
+        return
+    if ( file.deployer == weapon && IsValid( file.proxy ) )
+        return
+
+    file.deployer = weapon
+    TurretSmoke_BeginPlacement()
+}
+
+void function TurretSmoke_DeactivateDeployer( entity weapon )
+{
+    if ( InPrediction() && !IsFirstTimePredicted() )
+        return
+    if ( file.deployer != weapon )
+        return
+
+    file.deployer = null
+    TurretSmoke_EndPlacement()
+}
+
+void function TurretSmoke_BeginPlacement()
+{
+    entity player = GetLocalClientPlayer()
+    if ( !IsAlive( player ) )
+        return
+
+    TurretSmoke_EndPlacement()
+    entity proxy = CreateClientSidePropDynamic( player.GetOrigin(), <0, 0, 0>, TURRET_SMOKE_MODEL )
+    if ( !IsValid( proxy ) )
+        return
+
+    entity probe = CreateClientSidePropDynamic( player.GetOrigin(), <0, 0, 0>, TURRET_SMOKE_MODEL )
+    if ( !IsValid( probe ) )
+    {
+        proxy.Destroy()
+        return
+    }
+
+    file.proxy = proxy
+    proxy.EnableRenderAlways()
+    // The hologram skins need the normal mesh pass to draw their materials.
+    proxy.Highlight_SetCurrentContext( -1 )
+    proxy.Anim_Play( "deploy_idle_01" )
+    probe.Hide()
+    probe.Anim_Play( "deploy_idle_01" )
+    thread TurretSmoke_PlacementThread( player, proxy, probe )
+}
+
+void function TurretSmoke_EndPlacement()
+{
+    if ( IsValid( file.proxy ) )
+        file.proxy.Signal( TURRET_SMOKE_END_PLACEMENT )
+}
+
+void function TurretSmoke_PlacementThread( entity player, entity proxy, entity probe )
+{
+    player.EndSignal( "OnDestroy" )
+    proxy.EndSignal( TURRET_SMOKE_END_PLACEMENT )
+    OnThreadEnd(
+        function() : ( proxy, probe )
+        {
+            if ( file.proxy == proxy )
+                file.proxy = null
+            if ( IsValid( proxy ) )
+                proxy.Destroy()
+            if ( IsValid( probe ) )
+                probe.Destroy()
+        }
+    )
+
+    array<entity> ignore = [ player, proxy, probe ]
+    array<int> feet = TurretSmoke_GetFootAttachments( probe )
+    SentryTurretPlacementInfo target = TurretSmoke_SamplePlacement( player, ignore, probe, feet )
+    float sampleTime = Time()
+    vector startOrigin = target.origin
+    vector startAngles = target.angles
+    vector angleDelta = <0, 0, 0>
+    float[4] startLegPoses
+    float[4] shownLegPoses
+    for ( int foot = 0; foot < TURRET_SMOKE_LEG_POSES.len(); foot++ )
+    {
+        startLegPoses[foot] = target.poseParamOffsets[foot]
+        shownLegPoses[foot] = startLegPoses[foot]
+        proxy.SetPoseParameter( TURRET_SMOKE_LEG_POSES[foot], shownLegPoses[foot] )
+    }
+    proxy.SetSkin( target.success ? 1 : 2 )
+
+    while ( IsAlive( player ) && IsValid( proxy ) )
+    {
+        float now = Time()
+        float fraction = Clamp( ( now - sampleTime ) / TURRET_SMOKE_PLACEMENT_INTERVAL, 0.0, 1.0 )
+        vector origin = startOrigin + ( target.origin - startOrigin ) * fraction
+        vector angles = startAngles + angleDelta * fraction
+        proxy.SetOrigin( origin )
+        proxy.SetAngles( angles )
+        for ( int foot = 0; foot < TURRET_SMOKE_LEG_POSES.len(); foot++ )
+        {
+            float pose = startLegPoses[foot] + ( target.poseParamOffsets[foot] - startLegPoses[foot] ) * fraction
+            if ( pose != shownLegPoses[foot] )
+            {
+                proxy.SetPoseParameter( TURRET_SMOKE_LEG_POSES[foot], pose )
+                shownLegPoses[foot] = pose
+            }
+        }
+
+        if ( now >= sampleTime + TURRET_SMOKE_PLACEMENT_INTERVAL )
+        {
+            SentryTurretPlacementInfo next = TurretSmoke_SamplePlacement( player, ignore, probe, feet )
+            if ( target.success != next.success )
+                proxy.SetSkin( next.success ? 1 : 2 )
+
+            startOrigin = origin
+            startAngles = angles
+            for ( int foot = 0; foot < TURRET_SMOKE_LEG_POSES.len(); foot++ )
+                startLegPoses[foot] = shownLegPoses[foot]
+            vector difference = next.angles - startAngles
+            angleDelta = <AngleNormalize( difference.x ), AngleNormalize( difference.y ), AngleNormalize( difference.z )>
+            target = next
+            sampleTime = now
+        }
+
+        WaitFrame()
+    }
+}

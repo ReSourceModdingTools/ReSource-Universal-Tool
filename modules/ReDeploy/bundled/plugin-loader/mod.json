@@ -1,0 +1,11 @@
+{
+  "format": "resource-bundled-mod-v1",
+  "label": "Plugin Loader",
+  "about": "Loads any number of plugins. The SDK loads only 1 by itself, so every other mod here needs this one.",
+  "category": "general",
+  "order": 10,
+  "required": true,
+  "plugins": [
+    "plugin_loader"
+  ]
+}

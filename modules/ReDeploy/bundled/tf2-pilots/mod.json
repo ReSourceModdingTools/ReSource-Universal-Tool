@@ -1,0 +1,20 @@
+{
+  "format": "resource-bundled-mod-v1",
+  "label": "Pilots & Pilot Abilities",
+  "about": "The Pilots of Titanfall 2 multiplayer as characters, with their bodies, arms and animations, and their abilities: grapple, stim, Holo Pilot, Pulse Blade, phase shift, A-Wall, cloak and every boost. All of it is converted from your Titanfall 2. The server and every player need it.",
+  "category": "titanfall2",
+  "order": 50,
+  "needs": [
+    "core-script-overrides",
+    "tf2-hud-parts"
+  ],
+  "sources": [
+    "tf2"
+  ],
+  "mods": [
+    "ReSource.TitanfallPilotRoster",
+    "ResourcePilotAbilities"
+  ],
+  "payload": "payload",
+  "recipe": "recipe.py"
+}

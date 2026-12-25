@@ -43,7 +43,7 @@ def compile_variant(path, profile, *, preamble=b""):
     """Compile the RESOURCE_INSTANCED branch the shader itself declares."""
     path = Path(path)
     define = b"#define RESOURCE_INSTANCED 1\n" + INSTANCE_BUFFER.encode("ascii")
-    code = compile_hlsl_bytes(path.read_bytes(), profile, preamble=preamble + define, reuse=True)
+    code = compile_hlsl_bytes(path.read_bytes(), profile, preamble=preamble + define)
     if not has_instance_input(code, profile):
         raise ValueError(f'{path.name} declares no RESOURCE_INSTANCED variant for {profile}.')
     return code

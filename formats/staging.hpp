@@ -5,6 +5,8 @@
 #include <mutex>
 #include <array>
 #include <shared_mutex>
+#include <string>
+#include <unordered_set>
 
 namespace rsr
 {
@@ -33,8 +35,10 @@ class StagedExport
     mutable std::shared_mutex publication_;
     std::array<std::mutex, 128> writers_;
     std::map<std::string, StagedFile> files_;
+    std::unordered_set<fs::path::string_type> folders_; // already created below staging_
     std::vector<std::string> warnings_;
     bool published_ = false, failed_ = false;
+    std::string failure_;
 };
 void test_staging();
 }

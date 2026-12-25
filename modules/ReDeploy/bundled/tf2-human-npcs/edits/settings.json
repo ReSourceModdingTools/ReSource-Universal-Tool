@@ -1,0 +1,25 @@
+{
+  "npc_soldier.txt": [
+    {
+      "key": "DefaultModelName",
+      "value": "@models/humans/grunts/imc_grunt_rifle.mdl@"
+    },
+    {
+      "key": "DefaultModelName_IMC",
+      "value": "@models/humans/grunts/imc_grunt_rifle.mdl@"
+    },
+    {
+      "key": "DefaultModelName_MIL",
+      "value": "@models/humans/grunts/mlt_grunt_rifle.mdl@"
+    },
+    {
+      "key": "GibModel0",
+      "value": "@models/gibs/human_gibs.mdl@"
+    },
+    {
+      "key": "Health",
+      "value": "50",
+      "when": "[$mp]"
+    }
+  ]
+}

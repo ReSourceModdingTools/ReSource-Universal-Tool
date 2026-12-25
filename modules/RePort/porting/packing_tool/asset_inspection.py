@@ -14,13 +14,7 @@ import rut_paths  # noqa: E402  (finds every scripts folder and the workspace)
 
 from pathlib import Path
 from functools import lru_cache
-import csv, json, struct, math, hashlib, os, uuid
-import threading
-
-_PARSER_ID = hashlib.sha256(Path(__file__).read_bytes()).hexdigest()
-_CACHE_COUNTS = {}
-_CACHE_LOCK = threading.Lock()
-_PENDING = set()
+import csv, json, struct, math
 
 
 @lru_cache(maxsize=None)
@@ -35,92 +29,6 @@ def _dds_reader():
     return module
 
 
-def _content_key(path):
-    with path.open('rb') as stream:
-        digest = hashlib.file_digest(stream, 'sha256').hexdigest()
-    neighbor = path.with_suffix('.json') if path.suffix.lower() == '.csv' else None
-    companion = None
-    if neighbor is not None and neighbor.is_file():
-        with neighbor.open('rb') as stream:
-            companion = hashlib.file_digest(stream, 'sha256').hexdigest()
-    return hashlib.sha256(json.dumps([_PARSER_ID, path.suffix.lower(), digest, companion]).encode()).hexdigest()
-
-
-def _metadata(path):
-    """Reuse standalone inspection across CLI, packing and GUI jobs by content.
-
-    This caches structural metadata only, never dependency resolution or runtime
-    compatibility. CSV's optional JSON companion participates in invalidation.
-    A missing/unwritable cache simply leaves ordinary inspection available.
-    """
-    stat = path.stat()
-    key = _content_key(path)
-    configured = os.environ.get('RESOURCE_PORT_INSPECTION_CACHE')
-    cache = (
-        (rut_paths.WORKSPACE / '.cache/porting-inspection')
-    )
-    if configured is None:
-        try:
-            from universal_project import cache_path
-
-            cache = cache_path('asset-inspection', fallback=cache)
-        except ImportError:
-            pass
-    entry = cache / (key + '.json') if cache is not None else None
-    if entry is not None:
-        try:
-            if entry.stat().st_size <= 65536:
-                saved = json.loads(entry.read_text(encoding='utf-8'))
-                if saved.get('key') == key and isinstance(saved.get('metadata'), dict):
-                    return saved['metadata']
-        except (OSError, ValueError, TypeError):
-            pass
-    # Include the digest in the memory-cache key too: same-size files with
-    # restored timestamps must not reuse metadata from different contents.
-    result = dict(_inspect(str(path), stat.st_size, stat.st_mtime_ns, key))
-    current = path.stat()
-    if (
-        entry is not None
-        and result.get('verified')
-        and (current.st_size, current.st_mtime_ns, current.st_ctime_ns)
-        == (stat.st_size, stat.st_mtime_ns, stat.st_ctime_ns)
-    ):
-        # Reserve one slot per content key. Keep slow writes outside the lock.
-        with _CACHE_LOCK:
-            if cache not in _CACHE_COUNTS:
-                try:
-                    cache.mkdir(parents=True, exist_ok=True)
-                    _CACHE_COUNTS[cache] = sum(1 for _ in cache.glob('*.json'))
-                except OSError:
-                    return result
-            if _CACHE_COUNTS[cache] >= 4096 or entry in _PENDING:
-                return result
-            _PENDING.add(entry)
-            _CACHE_COUNTS[cache] += 1
-        temporary = entry.with_name(entry.name + '.' + uuid.uuid4().hex + '.tmp')
-        published = False
-        try:
-            # A matching concurrent inspection may already have published
-            # after this reader missed. Replacing it consumes no new slot.
-            replacing = entry.is_file()
-            temporary.write_text(json.dumps({'key': key, 'metadata': result}), encoding='utf-8')
-            os.replace(temporary, entry)
-            published = True
-        except OSError:
-            pass
-        finally:
-            with _CACHE_LOCK:
-                _PENDING.remove(entry)
-                if not published or replacing:
-                    _CACHE_COUNTS[cache] -= 1
-            if not published:
-                try:
-                    temporary.unlink(missing_ok=True)
-                except OSError:
-                    pass
-    return result
-
-
 # Asset header versions written per RPak version: <RUT>/profiles/formats/rpak-container.json.
 _ASSET_VERSIONS = json.loads(
     (rut_paths.ROOT / 'formats/profiles/formats/rpak-container.json').read_text(encoding='utf-8')
@@ -133,9 +41,11 @@ def asset_versions(pak_version=None):
     return dict(_ASSET_VERSIONS.get(key, {}))
 
 
-def inspect(path, pak_version=8):
-    p = Path(path).resolve()
-    data = _metadata(p)
+def inspect(path, pak_version=8, *, read=None):
+    """read(path) returns the parsed content of a JSON file, for a caller that has it already."""
+    p = Path(path)
+    # Reading the header costs less than proving that an earlier answer is still true.
+    data = _inspect(p, None, read) if read and p.suffix.lower() == '.json' else _inspect(p, p.stat().st_size, None)
     version = asset_versions(pak_version).get(data.get('type'))
     data['file_format'] = data.get('file_format', p.suffix.lstrip('.').upper() if data['verified'] else 'Unverified')
     data['file_version_label'] = (
@@ -157,14 +67,14 @@ def inspect(path, pak_version=8):
     return data
 
 
-@lru_cache(maxsize=1024)
-def _inspect(filename, size, mtime, content_key=None):
-    p = Path(filename)
+def _inspect(p, size, read):
     ext = p.suffix.lower()
     out = {'type': '', 'verified': False, 'source_note': '', 'error': ''}
     try:
-        with p.open('rb') as f:
-            h = f.read(256)
+        h = b''
+        if not read:
+            with p.open('rb') as f:
+                h = f.read(256)
 
         def need(ok, message):
             if not ok:
@@ -280,7 +190,7 @@ def _inspect(filename, size, mtime, content_key=None):
                 source_note='CSV datatable schema checked; asset version is selected by target RPAK version.',
             )
         elif ext == '.json':
-            j = json.loads(p.read_text(encoding='utf-8-sig'))
+            j = read(p) if read else json.loads(p.read_text(encoding='utf-8-sig'))
             need(isinstance(j, dict), 'Asset JSON must be an object')
             candidates = []
             exported_atlas = j.get('type') == 'uimg'

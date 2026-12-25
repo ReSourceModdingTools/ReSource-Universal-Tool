@@ -1,8 +1,12 @@
 #pragma once
 #include "foundation/core.hpp"
+#include <functional>
 namespace rsr
 {
 std::string shader_blocker(std::span<const Package> loaded, const Package &, const Asset &);
+// shader_blocker() for many shaders of 1 package: its assets are looked up in an index made once. The package must
+// outlive the check and keep its assets in place.
+std::function<std::string(const Asset &)> shader_checker(const Package &);
 ExportResult export_shader(std::span<const Package> loaded, const Package &, const Asset &);
 std::string shader_preview_json(std::span<const Package> loaded, const Package &, const Asset &);
 // Call after a loaded package set changes. Uses the same eligibility route as

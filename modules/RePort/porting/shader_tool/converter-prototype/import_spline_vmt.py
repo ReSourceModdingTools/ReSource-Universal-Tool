@@ -59,6 +59,11 @@ OPTIONS = {
     "$ignorez",
     "$texcolorfromalpha",
     "$ramptexture",
+    "$muloutputbyalpha",
+    "$nofog",
+    "$blendframes",
+    "$dofopacityscaler",
+    "$dofopacityscalerthreshold",
 }
 RESPONSIVE_BEAM = {
     "$splinetype": "1",
@@ -93,6 +98,9 @@ class SplineProfile:
     motion_threshold: float = 0.1
     motion_ramp: float = 1
     color_ramp: PurePosixPath | None = None
+    blend_frames: bool = True
+    dof_scale: float = 1
+    dof_threshold: float = 1
 
 
 def spline_profile(vmt):
@@ -123,21 +131,25 @@ def spline_profile(vmt):
 
     def number(key, default, minimum, maximum):
         value = float(values.get(key, default))
-        if not minimum <= value <= maximum:
+        if not math.isfinite(value) or not minimum <= value <= maximum:
             raise ValueError(f"SpriteCard {key} must be between {minimum:g} and {maximum:g}.")
         return value
 
-    brightness = number("$overbrightfactor", 1, 0, 64)
-    add_self = number("$addself", 0, 0, 2)
+    brightness = number("$overbrightfactor", 1, 0, math.inf)
+    add_self = number("$addself", 0, 0, math.inf)
     alpha_at_end = number("$alphatrailfade", 1, -1, 1)
     radius_at_end = number("$radiustrailfade", 1, 0, 1)
-    fade_size_start = number("$startfadesize", 10, 0, 65536)
-    fade_size_end = number("$endfadesize", 20, fade_size_start, 65536)
+    fade_size_start = number("$startfadesize", 10, 0, math.inf)
+    fade_size_end = number("$endfadesize", 20, fade_size_start, math.inf)
     if values.get("$nocull", "1") != "1" or values.get("$orientation", "0") not in {"0", "4"}:
         raise ValueError("The supported splines are two-sided and use orientation 0 or 4.")
     if any(values.get(flag, "1") != "1" for flag in ("$vertexalpha", "$vertexcolor")):
         raise ValueError("The spline layout requires renderer-provided vertex alpha and color.")
-    fog = values.get("$vertexfogamount", "0")
+    if values.get("$muloutputbyalpha", "1") != "1" or values.get("$nofog", "0") not in {"0", "1"}:
+        raise ValueError("SpriteCard splines multiply their output by alpha, and $nofog is 0 or 1.")
+    if values.get("$blendframes", "1") not in {"0", "1"}:
+        raise ValueError("SpriteCard frame blending must be 0 or 1.")
+    fog = "0" if values.get("$nofog") == "1" else values.get("$vertexfogamount", "0")
     depth = values.get("$depthblend", "0")
     ignore_z = values.get("$ignorez", "0")
     if any(value not in {"0", "1"} for value in (fog, additive, depth, ignore_z)):
@@ -146,9 +158,10 @@ def spline_profile(vmt):
         raise ValueError("SpriteCard depth scale requires enabled depth blend.")
     if depth == "1" and ignore_z == "1":
         raise ValueError("Depth-feathered splines require depth testing.")
-    if fog == "0" and additive == "0" and add_self != 2 and "$ramptexture" not in values:
-        raise ValueError("The supported unfogged SpriteCard spline uses $addself 2.")
-    depth_feather = 1 / number("$depthblendscale", 20, 1, 256) if depth == "1" else 0
+    distance = number("$depthblendscale", 20, 0, math.inf)
+    if depth == "1" and not distance:
+        raise ValueError("SpriteCard $depthblendscale must be above 0.")
+    depth_feather = 1 / distance if depth == "1" else 0
     if depth == "1":
         route = SPLINE_DEPTH_ADD_ROUTE if additive == "1" else SPLINE_DEPTH_ROUTE
         if fog == '0':
@@ -177,6 +190,9 @@ def spline_profile(vmt):
         threshold,
         ramp,
         base_texture_reference(values["$ramptexture"]) if "$ramptexture" in values else None,
+        values.get("$blendframes", "1") == "1",
+        number("$dofopacityscaler", 1, 0, math.inf),
+        number("$dofopacityscalerthreshold", 1, 0, math.inf),
     )
 
 
@@ -302,7 +318,7 @@ def spline_uber(profile=None):
         fog_color,
     )
     struct.pack_into("<3fI", constants, 32, profile.depth_feather, profile.brightness, profile.add_self, 0xFFFFFFFF)
-    struct.pack_into("<2f2I", constants, 48, 1, 1, 0xFFFFFFFF, 0xFFFFFFFF)
+    struct.pack_into("<2f2I", constants, 48, profile.dof_scale, profile.dof_threshold, 0xFFFFFFFF, 0xFFFFFFFF)
     struct.pack_into("<4f", constants, 64, 0.001, 0.9, 10, 0)
     if profile.route == SPLINE_DEPTH_MOTION_ROUTE or profile.motion_mode:
         struct.pack_into(
@@ -323,6 +339,7 @@ def spline_shaderset(
     color_from_alpha=False,
     alpha_in_red=False,
     motion=False,
+    blend_frames=True,
 ):
     enabled = {
         "FOG": route not in UNFOGGED_ROUTES,
@@ -331,6 +348,7 @@ def spline_shaderset(
         "COLOR_RAMP": color_ramp,
         "MOTION": route == SPLINE_DEPTH_MOTION_ROUTE or motion,
         "COLOR_FROM_ALPHA": color_from_alpha,
+        "NO_FRAME_BLEND": not blend_frames,
         "ALPHA_IN_RED": alpha_in_red and not color_ramp,
     }
     preamble = "".join(f"#define RESOURCE_SPLINE_{feature} 1\n" for feature, active in enabled.items() if active)
@@ -424,6 +442,7 @@ def import_spline_vmt(vmt, destination, package_name, material_name):
             color_ramp=profile.color_ramp is not None,
             color_from_alpha=profile.color_from_alpha,
             motion=bool(profile.motion_mode),
+            blend_frames=profile.blend_frames,
             alpha_in_red=struct.unpack_from('<I', original, 52)[0] == 8,
         )
         textures = {"0": dds}

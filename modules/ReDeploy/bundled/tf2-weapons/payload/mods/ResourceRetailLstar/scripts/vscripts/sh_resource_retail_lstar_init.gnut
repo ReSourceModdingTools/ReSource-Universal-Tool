@@ -1,0 +1,20 @@
+#if SERVER
+global function CodeCallback_ResourceRetailLstar_ModInit
+void function CodeCallback_ResourceRetailLstar_ModInit()
+#else
+global function ClientCodeCallback_ResourceRetailLstar_ModInit
+void function ClientCodeCallback_ResourceRetailLstar_ModInit()
+#endif
+{
+#if CLIENT
+	RegisterSignal("ResourceRetailLstarHeat")
+#endif
+#if SERVER
+	RegisterSignal("ResourceRetailLstarRegen")
+#endif
+	ResourceRetailLstar_MpWeaponLSTAR_Init()
+	foreach (asset effect in ResourceRetailLstar_GetEffects())
+		PrecacheParticleSystem(effect)
+	foreach (string weaponClass in ResourceRetailLstar_GetWeapons())
+		PrecacheWeapon(weaponClass)
+}

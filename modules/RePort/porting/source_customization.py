@@ -166,11 +166,26 @@ def append_skin_families(
     )
 
 
+def color_passes(material, metadata):
+    """The camo materials of `metadata` that this material names as its color pass, by GUID."""
+    cp = material.get('$colpassMaterial', '0x0')
+    names = cp.lower(), material_route_key(cp, ('.rpak',), fold=False)
+    return {
+        guid: meta
+        for guid, meta in metadata.items()
+        if (
+            names[0] == guid.lower()
+            or names[1] in (meta.get('name'), str(meta.get('name')) + '_' + meta.get('shaderType', ''))
+        )
+        and int(meta['glueFlags'], 0) & 0x40000
+    }
+
+
 def material_layer(
     metadata, uber, index, shader, palette_guid, *, namespace="source_customization", source_guid, colpass_metadata=None
 ):
     """Produce one private material and exact Uber prefix; preserve noncamo passes."""
-    if (shader['layerOffset'], shader['uberBytes'], shader['textureSlot']) != (544, 560, 8):
+    if (shader['layerOffset'], shader['uberBytes']) != (544, 560):
         raise ValueError('Unsupported native palette ABI')
     if not int(metadata['glueFlags'], 0) & 0x40000:
         raise ValueError('Material does not use native camo override')
@@ -181,17 +196,9 @@ def material_layer(
     data['name'] = material_partial_name(route, data['shaderType'])
     data['shaderSet'] = shader['shaderSet']
     data['glueFlags'] = hex(int(data['glueFlags'], 0) & ~0x40000)
-    data.setdefault('$textures', {})['8'] = palette_guid
-    data['textureSlotCount'] = max(9, int(data.get('textureSlotCount', 0)), max(map(int, data['$textures'])) + 1)
-    cp = data.get('$colpassMaterial', '0x0')
-    matches = []
-    for guid, meta in (colpass_metadata or {}).items():
-        if (
-            cp.lower() == guid.lower()
-            or material_route_key(cp, ('.rpak',), fold=False)
-            in (meta.get('name'), str(meta.get('name')) + '_' + meta.get('shaderType', ''))
-        ) and int(meta['glueFlags'], 0) & 0x40000:
-            matches.append((guid, meta))
+    data.setdefault('$textures', {})[str(shader['textureSlot'])] = palette_guid
+    data['textureSlotCount'] = max(int(data.get('textureSlotCount', 0)), max(map(int, data['$textures'])) + 1)
+    matches = list(color_passes(data, colpass_metadata or {}).items())
     if len(matches) > 1:
         raise ValueError('Ambiguous source colpass')
     if matches:

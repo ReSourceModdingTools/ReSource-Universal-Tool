@@ -1,0 +1,9 @@
+"Mod"
+{
+    "id" "ResourceTitanfallHUD"
+    "name" "Titanfall 2 HUD"
+    "author" "ReSource"
+    "version" "1.0.0"
+    "description" "The heads-up display of Titanfall 2 multiplayer: weapons, tactical, ordnance, minimap, score, obituaries and scoreboard."
+    "overridePriority" "100"
+}

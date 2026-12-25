@@ -620,6 +620,23 @@ def model_sequence_names(data):
     return [_name(r, table + i * studio('seqdesc_stride', version), 4) for i in range(_count(n, r))]
 
 
+def model_sequence_events(data):
+    """{(event name, event number, options)} of all sequences of a source model."""
+    r, found = Reader(data), set()
+    version = r.i32(4)
+    if version not in (48, 49, 52, 53):
+        raise AnimationError(f"unsupported animation model version {version}")
+    n, table = r.unpack("<ii", studio('localseq_pair', version))
+    stride, size = studio('seqdesc_event_stride', version), studio('seqdesc_event_name_size', version)
+    for i in range(_count(n, r)):
+        base = table + i * studio('seqdesc_stride', version)
+        count, at = r.unpack("<ii", base + 24)
+        for j in range(_count(count, r)):
+            p = base + at + j * stride
+            found.add((_name(r, p, 12 + size), r.i32(p + 4), bytes(r.slice(p + 12, size)).split(b"\0", 1)[0]))
+    return found
+
+
 def inspect_source_hierarchies(data, *, payload_preview_bytes=0):
     """Read bounded source hierarchy headers without guessing payload encoding.
 

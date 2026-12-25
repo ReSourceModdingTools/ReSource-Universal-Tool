@@ -1,0 +1,164 @@
+untyped
+
+// The energy wall of the Shield Captain: the effect, and a sphere that stops the shots.
+global function ShieldCaptain_Init
+global function ShieldCaptain_Attach
+global function ShieldCaptain_Remove
+
+const asset SHIELD_CAPTAIN_FX = $"P_drone_shield_wall_sm"
+const asset SHIELD_CAPTAIN_BREAK_FX = $"P_xo_armor_break_CP"
+const string SHIELD_CAPTAIN_STOP_SIGNAL = "ShieldCaptain_Stop"
+
+struct
+{
+    bool initialized = false
+    table<entity, entity> anchors
+} file
+
+void function ShieldCaptain_Init()
+{
+    if ( file.initialized )
+        return
+
+    RegisterSignal( SHIELD_CAPTAIN_STOP_SIGNAL )
+    // Use the renderer models supplied by common_mp.rpak for the native effect.
+    PrecacheModel( $"mdl/fx/xo_shield_wall.rmdl" )
+    PrecacheModel( $"mdl/fx/xo_shield_wall_01.rmdl" )
+    PrecacheModel( $"mdl/fx/xo_shield_wall_02.rmdl" )
+    PrecacheModel( $"mdl/fx/xo_shield_wall_03.rmdl" )
+    PrecacheParticleSystem( SHIELD_CAPTAIN_FX )
+    PrecacheParticleSystem( SHIELD_CAPTAIN_BREAK_FX )
+    file.initialized = true
+}
+
+bool function ShieldCaptain_Attach( entity owner )
+{
+    if ( !IsAlive( owner ) )
+        return false
+
+    ShieldCaptain_Init()
+    ShieldCaptain_Remove( owner )
+
+    vector facing = <0, AngleNormalize( owner.EyeAngles().y ), 180>
+    entity mover = null
+    entity colorPoint = null
+    entity effect = null
+    entity vortex = null
+    try
+    {
+        mover = CreateScriptMover( owner.GetOrigin(), facing )
+        // CP1's position is a color, not an offset relative to the NPC.
+        colorPoint = CreateScriptMover( <115, 247, 255>, <0, 0, 0> )
+        SetTargetName( colorPoint, UniqueString( "shield_captain_color" ) )
+        effect = PlayFXOnEntityWithControlPoint( SHIELD_CAPTAIN_FX, mover,
+            colorPoint, -1, null, null, C_PLAYFX_LOOP )
+
+        // The particle is visual. Aperture and health come from the TF2 NPC shield.
+        vortex = CreateEntity( "vortex_sphere" )
+        vortex.kv.spawnflags = SF_ABSORB_BULLETS | SF_BLOCK_OWNER_WEAPON | SF_BLOCK_NPC_WEAPON_LOF | SF_ABSORB_CYLINDER
+        vortex.kv.enabled = 0
+        vortex.kv.radius = 45
+        vortex.kv.height = 102
+        vortex.kv.bullet_fov = DRONE_SHIELD_WALL_FOV_HUMAN
+        vortex.kv.physics_pull_strength = 25
+        vortex.kv.physics_side_dampening = 6
+        vortex.kv.physics_fov = 360
+        vortex.kv.physics_max_mass = 2
+        vortex.kv.physics_max_size = 6
+        vortex.SetOrigin( owner.GetOrigin() + <0, 0, -19> )
+        vortex.SetAngles( <0, AngleNormalize( facing.y + 180.0 ), 0> )
+        vortex.SetMaxHealth( 620 )
+        vortex.SetHealth( 620 )
+        SetTeam( vortex, owner.GetTeam() )
+        DispatchSpawn( vortex )
+        vortex.SetOwner( owner )
+        vortex.e.shieldWallFX = effect
+        SetVortexSphereShieldWallCPoint( vortex, colorPoint )
+        vortex.SetTakeDamageType( DAMAGE_YES )
+        vortex.ClearInvulnerable()
+        vortex.SetParent( mover, "", true )
+        vortex.Fire( "Enable" )
+    }
+    catch ( error )
+    {
+        if ( IsValid( vortex ) )
+            vortex.Destroy()
+        if ( IsValid( effect ) )
+            effect.Destroy()
+        if ( IsValid( colorPoint ) )
+            colorPoint.Destroy()
+        if ( IsValid( mover ) )
+            mover.Destroy()
+        printt( "ShieldCaptain: particle setup failed", error )
+        return false
+    }
+
+    if ( !IsValid( mover ) || !IsValid( colorPoint ) || !IsValid( effect ) || !IsValid( vortex ) )
+    {
+        if ( IsValid( vortex ) )
+            vortex.Destroy()
+        if ( IsValid( effect ) )
+            effect.Destroy()
+        if ( IsValid( colorPoint ) )
+            colorPoint.Destroy()
+        if ( IsValid( mover ) )
+            mover.Destroy()
+        printt( "ShieldCaptain: particle setup did not return valid entities." )
+        return false
+    }
+
+    file.anchors[ owner ] <- mover
+    thread ShieldCaptain_Follow( owner, mover, colorPoint, effect, vortex )
+    return true
+}
+
+void function ShieldCaptain_Remove( entity owner, bool playBreak = false )
+{
+    if ( !( owner in file.anchors ) )
+        return
+
+    entity mover = file.anchors[ owner ]
+    if ( playBreak && IsValid( mover ) )
+        PlayFX( SHIELD_CAPTAIN_BREAK_FX, mover.GetOrigin(), mover.GetAngles() )
+
+    if ( IsValid( owner ) )
+        owner.Signal( SHIELD_CAPTAIN_STOP_SIGNAL )
+    else if ( IsValid( mover ) )
+        mover.Destroy()
+}
+
+void function ShieldCaptain_Follow( entity owner, entity mover,
+    entity colorPoint, entity effect, entity vortex )
+{
+    owner.EndSignal( "OnDestroy" )
+    owner.EndSignal( "OnDeath" )
+    owner.EndSignal( SHIELD_CAPTAIN_STOP_SIGNAL )
+    mover.EndSignal( "OnDestroy" )
+    effect.EndSignal( "OnDestroy" )
+    OnThreadEnd(
+        function() : ( owner, mover, colorPoint, effect, vortex )
+        {
+            if ( owner in file.anchors && file.anchors[ owner ] == mover )
+                delete file.anchors[ owner ]
+            if ( IsValid( effect ) )
+            {
+                StopFX( effect )
+                effect.Destroy()
+            }
+            if ( IsValid( vortex ) )
+                vortex.Destroy()
+            if ( IsValid( colorPoint ) )
+                colorPoint.Destroy()
+            if ( IsValid( mover ) )
+                mover.Destroy()
+        }
+    )
+
+    while ( IsAlive( owner ) && IsValid( vortex ) && vortex.GetHealth() > 0 )
+    {
+        mover.NonPhysicsMoveTo( owner.GetOrigin(), 0.1, 0, 0 )
+        mover.SetAngles( <0, AngleNormalize( owner.EyeAngles().y ), 180> )
+        WaitFrame()
+    }
+    PlayFX( SHIELD_CAPTAIN_BREAK_FX, mover.GetOrigin(), mover.GetAngles() )
+}

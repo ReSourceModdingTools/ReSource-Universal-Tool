@@ -34,10 +34,63 @@ def _translucent_scroll(parsed, policy):
     }
 
 
+# Inputs the engine writes while the game runs. A translated material keeps the values its VMT declares.
+AMMO_INPUTS = {
+    'clipammo', 'clipammofraction', 'remainingammo', 'maxcarryammo', 'clipammocolor', 'remainingammocolor',
+    'backgroundammocolor', 'progressbar', 'progressbarwithfrac',
+}
+
+
+def _declared_counter(parsed, policy):
+    """A translucent ammo display at the values its VMT declares: the digit of the declared count in its atlas."""
+    values = parsed['values']
+    declared = {v.casefold() for proxy in parsed['proxies'] for v in proxy['values'].values()}
+    known = {'$basetexture', '$surfaceprop', '$translucent', '$model', '$decal', '$decalscale', '$selfillummask'}
+    if policy != 'compatible' or not values.get('$basetexture') or values.get('$model', '1') != '1':
+        raise ValueError('Expected a compatible translucent Basic ammo display.')
+    if extra := {key for key in values if key not in known and key not in declared}:
+        raise ValueError('Unsupported Basic ammo display fields: ' + ', '.join(sorted(extra)))
+
+    def vector(name):
+        numbers = [float(x) for x in values[name.casefold()].strip('[]{} ').split()]
+        if not numbers or not all(math.isfinite(x) for x in numbers):
+            raise ValueError('Invalid Basic ammo display value ' + name)
+        return numbers
+
+    frames, scale, offset = {}, (1.0, 1.0), (0.0, 0.0)
+    for proxy in parsed['proxies']:
+        name, fields = proxy['name'].casefold(), proxy['values']
+        if name in AMMO_INPUTS:
+            continue
+        if name == 'numericcounteratlasframe':
+            count, digit = int(vector(fields['value'])[0]), int(fields['digitindex'])
+            if count < 0 or digit < 0:
+                raise ValueError('Invalid Basic ammo display digit.')
+            frames[fields['resultatlasframeindexvar'].casefold()] = count // 10**digit % 10
+        elif name == 'textureatlas' and fields['resultvar'].casefold() == '$basetexturetransform':
+            size, start = vector(fields['framesize']), vector(fields['framestart'])
+            start = [frames.get(f"{fields['framestart'].casefold()}[{axis}]", value) for axis, value in enumerate(start)]
+            if len(size) != 2 or len(start) != 2 or min(size) <= 0:
+                raise ValueError('Invalid Basic ammo display atlas.')
+            scale, offset = tuple(1 / x for x in size), tuple(x / n for x, n in zip(start, size))
+        else:
+            raise ValueError('Unsupported Basic ammo display proxy ' + proxy['name'])
+    if any(offset):
+        raise ValueError('A Basic ammo display that declares another frame than the first is unsupported.')
+    return {
+        'scroll': (0.0, 0.0),
+        'scale': scale,
+        'depth_bias': values.get('$decal') == '1',
+        'warnings': ['The ammo display does not follow the weapon. It shows the values its material declares.'],
+    }
+
+
 def inspect_basic(parsed, policy='compatible'):
     if parsed['shader'] != 'basic' or parsed['other_blocks']:
         raise ValueError('Expected a flat Basic model material.')
     values = parsed['values']
+    if values.get('$translucent') == '1' and any(p['name'].casefold() in AMMO_INPUTS for p in parsed['proxies']):
+        return _declared_counter(parsed, policy)
     if values.get('$translucent') == '1':
         return _translucent_scroll(parsed, policy)
     if set(values) - {
@@ -153,7 +206,7 @@ def _convert_scroll(destination, package_name, material_name, source, texture, p
 
     card = shader_module('import_unlit_trans_skn')
     info = inspect_vtf_frames(texture)
-    if info['frames'] != 1 or not (info['wrap_s'] and info['wrap_t']):
+    if info['frames'] != 1 or any(profile['scroll']) and not (info['wrap_s'] and info['wrap_t']):
         raise ValueError('Basic TextureScroll requires a single repeat-sampled frame.')
     layout = card.UnlitLayout(0, '', '', 'Basic translucent scrolling model', masked=False, animated=True)
     state = card.SOURCE_STATE | {
@@ -168,8 +221,13 @@ def _convert_scroll(destination, package_name, material_name, source, texture, p
         'surfaceProp': parsed['values'].get('$surfaceprop', 'default'),
         'surfaceProp2': '',
     }
+    if profile.get('depth_bias'):
+        from port_materials import RASTERIZER_DEPTH_BIAS
+
+        state['rasterizerFlags'] = hex(int(str(state['rasterizerFlags']), 0) | RASTERIZER_DEPTH_BIAS)
     constants = bytearray(544)
-    struct.pack_into('<6f', constants, 0, 1.0, 0.0, 0.0, 1.0, *profile['scroll'])
+    across, down = profile.get('scale', (1.0, 1.0))
+    struct.pack_into('<6f', constants, 0, across, 0.0, 0.0, down, *profile['scroll'])
     struct.pack_into('<f', constants, 88, 1.0)  # Fog color scale.
     struct.pack_into('<2f', constants, 144, 1.0, 1.0)  # Opacity and specular modulation.
     struct.pack_into('<f', constants, 164, 1.0)  # Emissive modulation.

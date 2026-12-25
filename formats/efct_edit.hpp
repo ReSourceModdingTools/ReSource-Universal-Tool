@@ -21,6 +21,7 @@ enum class FieldKind
     UInt,
     Bool,
     Vec3,
+    Vec4,
     Rgba8,
     String,
     Pad,

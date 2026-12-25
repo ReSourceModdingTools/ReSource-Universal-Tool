@@ -168,7 +168,8 @@ def classify_material_shader_context(rows, evidence=None):
     """
     import json
     import struct
-    from port_packages import asset_path_guid
+    import manifest_core
+    from port_packages import _sha256, asset_path_guid
 
     if not isinstance(rows, list):
         raise ValueError('Invalid shader-context rows.')
@@ -199,24 +200,28 @@ def classify_material_shader_context(rows, evidence=None):
             before = path.stat()
             with path.open('rb') as stream:
                 header = stream.read(37)
-                stream.seek(0)
-                digest = hashlib.file_digest(stream, 'sha256').hexdigest()
+            digest = _sha256(path)
             after = path.stat()
             if (before.st_size, before.st_mtime_ns) != (after.st_size, after.st_mtime_ns):
                 raise ValueError('Shader-context source changed while inspecting.')
             files[path] = {'sha256': digest, 'header': header, 'bytes': after.st_size}
         return files[path]
 
+    real_roots = {}
+    view = manifest_core.View()  # nothing changes the files during this pass
     for index, row in enumerate(result):
         if not isinstance(row, dict):
             raise ValueError('Shader-context rows must be objects.')
         path = Path(row['path'])
-        if not path.is_file():
+        if not view.is_file(path):
             continue
-        if path.is_symlink():
+        if view.is_link(path):
             raise ValueError('Shader-context classification refuses symlinked sources.')
-        root = Path(row.get('_root', path.parent)).resolve(strict=True)
-        path = path.resolve(strict=True)
+        root = str(row.get('_root', path.parent))
+        if root not in real_roots:
+            real_roots[root] = Path(root).resolve(strict=True)
+        root = real_roots[root]
+        path = view.resolve(path)
         if not path.is_relative_to(root):
             raise ValueError('Shader-context source leaves its selected root.')
         roots.add(root)

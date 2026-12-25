@@ -1,0 +1,26 @@
+untyped
+
+global function UIToClient_TF2Loadouts_SetAppliedKits
+global function TF2PilotLoadouts_HasAppliedKit
+
+struct
+{
+ array<string> appliedKits = []
+} file
+
+void function UIToClient_TF2Loadouts_SetAppliedKits(string firstId, string secondId)
+{
+ table catalog = TF2PilotLoadouts_GetCatalog()
+ // UI invokes this only after validating and submitting the whole loadout.
+ // Keep the applied state separate from editable archived menu selections.
+ file.appliedKits = []
+ if (firstId in catalog.passive1)
+  file.appliedKits.append(expect string( catalog.passive1[firstId].passive ))
+ if (secondId in catalog.passive2)
+  file.appliedKits.append(expect string( catalog.passive2[secondId].passive ))
+}
+
+bool function TF2PilotLoadouts_HasAppliedKit(string passive)
+{
+ return file.appliedKits.contains(passive)
+}

@@ -923,6 +923,8 @@ def _dispatch(tool, args, project_path=None):
 def main(argv=None):
     global HOST
     args = list(sys.argv[1:] if argv is None else argv)
+    if args[:1] == ['--worker-argv'] and len(args) == 2:  # a request that is too long for a Windows command line
+        args = json.loads(Path(args[1]).read_text(encoding='utf-8'))
     project_path = None
     # These globals must precede the module. Backend --project options (for
     # example model dependency-first conversion) retain their own semantics.
@@ -1040,6 +1042,11 @@ def main(argv=None):
         import universal_tf2port
 
         return universal_tf2port.main(args)
+    if tool == 'bundled':
+        # Mods that come with RUT: makes what they need from the user's own games, installs through RePlug and ReDeploy.
+        import universal_bundled_mods
+
+        return universal_bundled_mods.main(args)
     if tool == 'redeploy':
         # Installed mod manager: reads the game install, journals its own mods.vdf edits; no project artifacts.
         import universal_redeploy
@@ -1115,8 +1122,12 @@ def main(argv=None):
         # earlier conversion ledger must not reinterpret a manifest hint as a
         # request to rerun its original asset producer.
         direct_asset_assembly = tool == 'porting' and args[:1] == ['privatize']
+        # A caller that keeps the output only while it works (the TF|2 mod porter) says so:
+        # files that are deleted right after do not belong in the user's project history.
+        recorded = os.environ.get('RESOURCE_PROJECT_RECORD') != 'off'
         if (
             selected_project is not None
+            and recorded
             and tool
             not in (
                 'menu-lighting',

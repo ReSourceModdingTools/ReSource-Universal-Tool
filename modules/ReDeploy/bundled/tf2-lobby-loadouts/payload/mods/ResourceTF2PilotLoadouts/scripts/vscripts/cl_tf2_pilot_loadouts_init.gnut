@@ -1,0 +1,8 @@
+global function ClientCodeCallback_ResourceTitanfallPilotLoadouts_ModInit
+
+void function ClientCodeCallback_ResourceTitanfallPilotLoadouts_ModInit()
+{
+    TF2Loadout_InitAvailable()
+    TF2PilotPreview_Init()
+    TF2PilotLoadouts_InitArmsCamo()
+}

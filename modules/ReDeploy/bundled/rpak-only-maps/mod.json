@@ -1,0 +1,10 @@
+{
+  "format": "resource-bundled-mod-v1",
+  "label": "ReSource RPAK-Only Map Support",
+  "about": "Loads maps whose files are all inside RPAKs, with no VPK.",
+  "category": "general",
+  "order": 80,
+  "plugins": [
+    "rpak_only_maps"
+  ]
+}

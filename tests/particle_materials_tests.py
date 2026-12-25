@@ -1,0 +1,117 @@
+"""TF|2 particle materials: every setting is read on its own, and an unknown one is refused."""
+import json
+import struct
+import subprocess
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path[:0] = [str(ROOT / 'app/scripts'), str(ROOT / 'modules/RePort/porting'), str(ROOT / 'modules/RePort/porting/shader_tool/converter-prototype')]
+
+import import_basic_vmt as basic
+import import_refract_vmt as refract
+from import_tf2_material import billboard_profile
+from particle_vmt import read_particle_vmt
+from research_argv import command
+
+
+class Materials(unittest.TestCase):
+    def setUp(self):
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.folder = Path(folder.name)
+
+    def vmt(self, shader, **settings):
+        path = self.folder / 'sample.vmt'
+        rows = ''.join(f'\t"{key}" "{value}"\n' for key, value in settings.items())
+        path.write_text(f'"{shader}"\n{{\n{rows}}}\n', encoding='utf-8')
+        return path
+
+
+class Basic(Materials):
+    BASE = {'$basetexture': 'particle/sample', '$vertexcolor': '1', '$additive': '1'}
+
+    def profile(self, **settings):
+        return basic.basic_profile(self.vmt('Basic', **(self.BASE | settings)))
+
+    def test_vertex_alpha_and_opacity_are_their_own_settings(self):
+        self.assertFalse(self.profile().vertex_alpha)
+        self.assertTrue(self.profile(**{'$vertexalpha': '1'}).vertex_alpha)
+        self.assertEqual(0.27, self.profile(**{'$alpha': '.27'}).opacity)
+
+    def test_a_turned_texture_reaches_the_material(self):
+        profile = self.profile(**{'$basetexturetransform': 'center .5 .5 scale 1 1 rotate 180 translate 0 0'})
+        rows = struct.unpack_from('<6f', basic.basic_uber(profile), 80)
+        for wanted, found in zip((-1, 0, 0, -1), rows):
+            self.assertAlmostEqual(wanted, found, 5)
+
+    def test_an_unknown_setting_is_refused_by_name(self):
+        with self.assertRaisesRegex(ValueError, r'\$notasetting'):
+            self.profile(**{'$notasetting': '1'})
+
+    def test_a_condition_decides_whether_a_setting_counts(self):
+        self.assertEqual('.27', read_particle_vmt(self.vmt('Basic', **{'$alpha': '1', 'srgb?$alpha': '.27'}))[1]['$alpha'])
+        self.assertEqual('1', read_particle_vmt(self.vmt('Basic', **{'$alpha': '1', '!srgb?$alpha': '.27'}))[1]['$alpha'])
+        with self.assertRaisesRegex(ValueError, 'condition'):
+            read_particle_vmt(self.vmt('Basic', **{'moon?$alpha': '1'}))
+
+
+class Refraction(Materials):
+    BASE = {
+        '$normalmap': 'particle/sample_nml', '$refractamount': '.1', '$vertexcolor': '1', '$vertexalpha': '1',
+        '$translucent': '1', '$forcerefract': '1', '$nofog': '1', '$vertexcolormodulate': '1',
+    }
+
+    def profile(self, **settings):
+        return refract.refract_profile(self.vmt('Refract', **(self.BASE | settings)))
+
+    def test_blur_is_a_whole_number_limited_to_one(self):
+        for value, blur in (('0', False), ('.5', False), ('1', True), ('100', True)):
+            self.assertEqual(blur, self.profile(**{'$bluramount': value}).blur, value)
+
+    def test_trails_and_additive_drops_have_their_own_routes(self):
+        self.assertEqual(refract.REFRACT_TRAIL, self.profile(**{'$splinetype': '1'}).route)
+        self.assertEqual(refract.REFRACT_ADD, self.profile(**{'$additive': '1'}).route)
+
+    def test_an_unknown_setting_is_refused_by_name(self):
+        with self.assertRaisesRegex(ValueError, r'\$notasetting'):
+            self.profile(**{'$notasetting': '1'})
+
+
+class Cards(Materials):
+    BASE = {'$basetexture': 'particle/sample', '$vertexcolor': '1', '$vertexalpha': '1', '$translucent': '1'}
+
+    def test_settings_combine_and_an_unknown_one_is_refused(self):
+        both = self.BASE | {'$overbrightfactor': '3', '$startfadesize': '2', '$endfadesize': '4'}
+        self.assertEqual(3, billboard_profile(self.vmt('SpriteCard', **both)).brightness)
+        with self.assertRaisesRegex(ValueError, r'\$notasetting'):
+            billboard_profile(self.vmt('SpriteCard', **(both | {'$notasetting': '1'})))
+
+
+class LongCommands(unittest.TestCase):
+    def test_a_command_too_long_for_windows_goes_through_a_file(self):
+        with tempfile.TemporaryDirectory() as folder:
+            response = Path(folder) / 'args.json'
+            short = ['tool', 'worker', 'inspect', 'a']
+            self.assertEqual(short, command(short, response, option='--worker-argv', program=2))
+            self.assertFalse(response.exists())
+            names = [f'materials/particle/sample_{index}.vmt' for index in range(4000)]
+            sent = command(['tool', 'worker', 'inspect', *names], response, option='--worker-argv', program=2)
+            self.assertEqual(['tool', 'worker', '--worker-argv', str(response)], sent)
+            self.assertEqual(['inspect', *names], json.loads(response.read_text(encoding='utf-8')))
+
+    def test_the_worker_reads_its_command_from_the_file(self):
+        with tempfile.TemporaryDirectory() as folder:
+            response = Path(folder) / 'args.json'
+            response.write_text(json.dumps(['porting', '--help']), encoding='utf-8')
+            worker = [sys.executable, str(ROOT / 'app/scripts/universal_worker.py')]
+            plain = subprocess.run([*worker, 'porting', '--help'], capture_output=True, text=True)
+            filed = subprocess.run([*worker, '--worker-argv', str(response)], capture_output=True, text=True)
+            self.assertEqual((plain.returncode, plain.stdout), (filed.returncode, filed.stdout))
+            self.assertTrue(plain.stdout)
+
+
+if __name__ == '__main__':
+    unittest.main()

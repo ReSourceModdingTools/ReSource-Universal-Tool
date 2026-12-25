@@ -67,14 +67,18 @@ def compile_authored_action(row, bank_name, events, intern, resolve_bus, control
         return bytearray(struct.pack("<BBHIBBhIff", 2, 0, 6, resolve_bus(row["bus"]), 0, 0, 0, opcode, 0.0, 0.0))
 
     fields = {
-        "stop": (("target",), ("fade_ms",)),
-        "break": (("target",), ()),
-        "seek": (("target", "time_ms"), ()),
-        "loop_range": (("target", "start_ms", "end_ms", "plays"), ()),
+        "stop": (("target",), ("fade_ms", "bank")),
+        "break": (("target",), ("bank",)),
+        "seek": (("target", "time_ms"), ("bank",)),
+        "loop_range": (("target", "start_ms", "end_ms", "plays"), ("bank",)),
     }
     _fields(row, *fields[action])
     target = row["target"]
-    if not isinstance(target, str) or target not in events:
+    # A target can also be an event of another loaded bank.
+    bank_name = row.get("bank", bank_name)
+    if not all(isinstance(text, str) and text for text in (target, bank_name)) or (
+        "bank" not in row and target not in events
+    ):
         raise ValueError(f"Unknown target event {target!r}.")
     target_ref = intern(f"{bank_name}/{target}")
     if action == "stop":

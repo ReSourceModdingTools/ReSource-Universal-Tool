@@ -1,0 +1,36 @@
+{
+  "name": "resource_tf2_optics",
+  "namespace": "resource_tf2_optics",
+  "ui": {
+    "name": "resource_tf2_optics",
+    "widgets": {
+      "acgs_redline": [
+        "resource_tf2_optics_acgs_redline_5765f765"
+      ],
+      "aog_ammo_counter": [
+        "resource_tf2_optics_aog_ammo_counter_347675d3"
+      ],
+      "aog_multi_reticles_lstar": [
+        "resource_tf2_optics_aog_multi_reticles_lstar_c0322e15"
+      ],
+      "cro_threat_front": [
+        "resource_tf2_optics_cro_threat_front_039fc29a"
+      ],
+      "doubletake_reticle_doublev": [
+        "resource_tf2_optics_doubletake_reticle_doublev_27363b35"
+      ],
+      "hcog_lower": [
+        "resource_tf2_optics_hcog_lower_d9225948"
+      ],
+      "holo_scope": [
+        "resource_tf2_optics_holo_scope_503a49db"
+      ],
+      "tracker_reticle": [
+        "resource_tf2_optics_tracker_reticle_d54b3cbe"
+      ],
+      "variable_zoom_crosshair": [
+        "resource_tf2_optics_variable_zoom_crosshair_9eb381eb"
+      ]
+    }
+  }
+}

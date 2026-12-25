@@ -1,6 +1,6 @@
 # ReSource Network Plugin 0.2.0 — native C++ build
 
-Install the DLL and matching ResourceRuntimeNetwork mod on BOTH client and server using the combined ReSource installer. All required VScripts, the compile list and mod manifest are included and installed automatically.
+Install the DLL and matching ResourceRuntimeNetwork mod on BOTH client and server with ReSource Universal Tool. The mod with its scripts comes with the DLL.
 
 ## Native implementation
 
@@ -12,7 +12,9 @@ The engine supplies reliable packet delivery. These extension values are not new
 
 ## Usage
 
-Edit schema.json and run Build.ps1. The generator produces typed global accessors.
+Edit schema.json and make the typed global accessors from it:
+
+    python generate_schema.py schema.json scripts/vscripts/sh_resource_runtime_schema.gnut
 
     // SERVER
     SetWeaponHeat( weapon, 0.75 )
@@ -54,15 +56,13 @@ C++ providers may publish copied scalar events through ResourceRuntime_EmitEvent
 
 ## Build, installation and verification
 
-Build.ps1 compiles the DLL and all offline tests, generates the accessor VScript and integrity receipts, and verifies the retained Valkyrie file fingerprint/client-state anchor. verify_runtime.py reads files only; it does not execute Apex.
+`powershell -File plugins/build_plugin.ps1 -Plugin ResourceRuntime` compiles the DLL as build-profile.json says. `python verify_runtime.py <game folder> <output.json>` checks a game build for the client-state pattern. It reads files only; it does not execute Apex.
 
-The combined installer installs:
+ReSource Universal Tool installs:
 - bin/x64_retail/plugin-packages/ResourceRuntime.dll
 - mods/ResourceRuntimeNetwork/mod.vdf
 - mods/ResourceRuntimeNetwork/scripts/vscripts/scripts.rson
 - mods/ResourceRuntimeNetwork/scripts/vscripts/sh_resource_runtime.gnut
 - mods/ResourceRuntimeNetwork/scripts/vscripts/sh_resource_runtime_schema.gnut
 
-The developer Install.ps1 uses the earlier direct SDK plugin layout; the distribution EXE handles the Loader Plugin's managed layout and load order.
-
-IMPORTANT: Offline native state, codec, SDK bit-buffer, SDK binding, installer and file-profile checks are automated. Actual connection-hook execution, Squirrel compilation in the game and end-to-end multiplayer replication have NOT yet been tested in a running game. This is a native build ready for that verification, not a confirmed production release. The installer keeps the component optional. No game/server was launched or modified during this work.
+IMPORTANT: The client-state check reads files only. Actual connection-hook execution, Squirrel compilation in the game and end-to-end multiplayer replication have NOT yet been tested in a running game. This is a native build ready for that verification, not a confirmed production release.

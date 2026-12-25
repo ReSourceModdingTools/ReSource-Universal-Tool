@@ -1,0 +1,227 @@
+"""The Pilots of Titanfall 2, their abilities and their boosts, converted from the user's Titanfall 2 for the user's Season 3.
+
+2 mod folders: the shared set of bodies, arms and classes, which other mods can need alone, and the abilities."""
+
+import json
+from pathlib import Path
+import re
+import sys
+
+import rut_paths
+
+HERE = Path(__file__).resolve().parent
+for folder in ('modules/RePort/porting', 'modules/ReInterface', 'modules/ReInterface/rui', 'modules/ReDeploy/scripts',
+               'modules/ReAudition/audio_authoring'):
+    if str(rut_paths.ROOT / folder) not in sys.path:
+        sys.path.insert(0, str(rut_paths.ROOT / folder))
+
+import mod_banks  # noqa: E402
+import port_sounds  # noqa: E402
+import rui_hud  # noqa: E402
+import universal_mod_merge as texts  # noqa: E402
+import universal_tf2port as tf2port  # noqa: E402
+from pilot_menu import stock  # noqa: E402
+from pilots import character_models, config_edits, effects, movement_profile, pilot_classes, script_edits  # noqa: E402
+from weapon_config import adapt_s3_trail_mod_settings  # noqa: E402
+from weapons.source_files import SourceFiles  # noqa: E402
+
+ROSTER, ABILITIES = 'mods/ReSourcePilotRoster', 'mods/ResourcePilotAbilities'
+NAMESPACE = 'resource/tf2/abilities'
+CLIENT = 'Win64'
+ENGLISH = 'resource/r1_english.txt'
+EXECUTIONS = 'scripts/vscripts/melee/sh_melee_synced_human.gnut'  # names the props and sounds of the pilots' executions
+PROJECTED = 'rgdu-projected-impact-v1'
+MODEL = re.compile(r'(?<=")models/[^"\n]+\.mdl(?=")')
+WIDGET = re.compile(r'(?<=")ui/(\w+)(?=")')
+EFFECT = re.compile(rf'(?<=")(?:{NAMESPACE})/(\w+)(?=")')
+LABEL = re.compile(r'"(#\w+)"')
+
+
+def edits(name):
+    return json.loads((HERE / 'edits' / name).read_text(encoding='utf-8'))
+
+
+def own_text(game, route):
+    path = game / 'platform' / route
+    if not path.is_file():
+        raise ValueError(f'This Season 3 has no {route}')
+    return texts.decode(path.read_bytes())
+
+
+def season3_script(text, change):
+    newline = '\r\n' if '\r\n' in text else '\n'
+    text = script_edits.replaced(text.replace('\r\n', '\n'), change.get('words', {}))
+    for name, lines in change['guards'].items():
+        text = script_edits.guarded(text, name, lines)
+    return text.replace('\n', newline)
+
+
+def ability_texts(job, files):
+    """{path below the mod folder: (text, encoding)} of the files the abilities bring, still with source routes."""
+    plain, out = (b'', 'utf-8', 'surrogateescape'), {}
+    folder = job.output / ABILITIES
+    for path in folder.rglob('*nut'):
+        out[path.relative_to(folder).as_posix()] = texts.decode(path.read_bytes())
+    for route, row in edits('weapons.json').items():
+        tree = config_edits.edited(config_edits.flat(row['source'], files.text), {}, row['change'])
+        out[route] = config_edits.text(config_edits.with_suppressed(tree)), plain
+    for route, change in edits('scripts.json').items():
+        place = route if route.startswith('scripts/vscripts/') else 'overrides/' + route
+        out[place] = script_edits.apply(files.text(change['source']), change, change['source']), plain
+    return out
+
+
+def season3_texts(job, files, asset=lambda value: value):
+    """The same for the user's own files that the abilities change. asset(value) gives the converted asset of a value of ours."""
+    out = {}
+    for route, words in edits('season3-weapons.json').items():
+        text, encoding = own_text(job.game, route)
+        source = config_edits.flat(route, files.text) if route in files.names else {}
+        out['overrides/' + route] = config_edits.amped_config(
+            adapt_s3_trail_mod_settings(text), {old: asset(new) for old, new in words.items()}, source), encoding
+    for route, change in edits('season3-scripts.json').items():
+        text, encoding = own_text(job.game, route)
+        try:
+            out['overrides/' + route] = season3_script(text, change), encoding
+        except ValueError as error:
+            raise ValueError(f'{route} of this Season 3 {error}. The script was changed; the mod cannot be made from it.') from None
+    return out
+
+
+def labels(job, files):
+    """'#KEY' -> the text of Titanfall 2, when this Season 3 does not know the key."""
+    known = set()
+    for path in (job.game / 'platform/resource/localization').rglob('*english*.txt'):
+        known |= config_edits.translations(path.read_bytes()).keys()
+    words = config_edits.translations(files.unpack([ENGLISH])[ENGLISH].read_bytes())
+    return lambda match: config_edits.quote(config_edits.labelled(match[1], known, words))
+
+
+def effect_materials(routes, files, work, *, tools, source, profile, game):
+    """({source route: (name, [asset route])}, paks). A Subrect only cuts a part out of a native material, which is converted."""
+    placed, native = [], {}
+    for route in routes:
+        text = files.text(route)
+        cut = re.search(r'(?i)"\$material"\s+"([^"]+)"', text)
+        if cut and re.match(r'(?i)\s*"?subrect\b', text):
+            native[route] = 'material/' + cut[1].replace('/', '\\') + '_wld.rpak'
+        else:
+            placed.append(route)
+    found = files.materials(placed, work / 'source', NAMESPACE)
+    result = tools.porter(['port', *found.values(), '--runtime-proxy-contract', PROJECTED, '--pack', '--name',
+                           'resource_pilot_ability_materials', '--output', work / 'converted'])
+    if result.get('status') != 'complete':
+        raise ValueError('Effect materials: ' + tf2port.porter_reason(result))
+    paks = [Path(result['rpak'])]
+    wanted = {route: f'{NAMESPACE}/{route.removeprefix("materials/").removesuffix(".vmt")}' for route in placed}
+    if native:
+        units = []
+        for name in sorted(set(native.values())):
+            held = source.holders({tf2port.name_guid(name)})
+            packages = held.get(tf2port.name_guid(name)) or next(iter(held.values()), [])
+            if not packages:
+                raise ValueError(f'{name} is not in this {source.data["label"]} install')
+            units.append({'type': 'matl', 'name': name, 'source': name, 'archive': source.rel(sorted(packages)[0]), 'sha256': None,
+                          'materials': [name]})
+        (work / 'native').mkdir(parents=True, exist_ok=True)
+        port = tf2port.Port(tools, source, profile, tf2port.templates(profile, game, ()), work / 'native', whole=True)
+        pak, _, blocked = port.port(units, 'resource_pilot_ability_decals')
+        if blocked or not pak:
+            raise ValueError('; '.join(f'{u["name"]}: {u["reason"]}' for u in blocked) or 'No decal could be converted')
+        paks.append(pak)
+        wanted.update({r: n.removeprefix('material/').removesuffix('.rpak').replace('\\', '/') for r, n in native.items()})
+    made = {}
+    for pak in paks:
+        for asset in tf2port.made(tools, pak).values():
+            # A particle names a material without the shader family at the end of its asset name.
+            if asset['type'] == 'matl' and (name := re.fullmatch(r'material/(.+)_[a-z]{4}\.rpak', asset['name'])):
+                made.setdefault(name[1].casefold(), (name[1], []))[1].append(asset['name'])
+    if missing := [route for route, name in wanted.items() if name.casefold() not in made]:
+        raise ValueError('No converted material for ' + ', '.join(missing))
+    return {route: made[name.casefold()] for route, name in wanted.items()}, paks
+
+
+def build(job):
+    profile, tools = tf2port.load_profile(), tf2port.Tools()
+    (source_id, root), = job.sources.items()
+    source = tf2port.Source(tools, profile, source_id, root)
+    files = SourceFiles(tools, source, job.work / 'files')
+    port = dict(tools=tools, source=source, profile=profile, game=job.game)
+    platforms = [p for p in profile['port']['platforms'] if (job.game / 'paks' / p / 'common.rpak').is_file()]
+    if CLIENT not in platforms:
+        raise ValueError(f'{job.game} has no common.rpak')
+
+    # The abilities come first: a changed Season 3 file stops the job before the long part.
+    job.report('Reading the abilities of Titanfall 2')
+    made = ability_texts(job, files)
+    season3_texts(job, files)
+    ours = [value for words in edits('season3-weapons.json').values() for value in words.values()]
+    ours += [value for row in edits('season3-scripts.json').values() for value in row.get('words', {}).values()]
+    everything = '\n'.join([*(text for text, _ in made.values()), *(f'"{value}"' for value in ours)])
+    widgets = rui_hud.widget_names(job.game, sorted(set(WIDGET.findall(everything))))
+
+    names = sorted(set(EFFECT.findall(everything)))
+    job.report(f'Converting {len(names)} effects')
+    document = effects.compiled(files, names, NAMESPACE)
+    materials, effect_models = effects.needs(document)
+    bound, paks = effect_materials(materials, files, job.work / 'materials', **port)
+
+    models = {}
+    executions = files.unpack([EXECUTIONS])[EXECUTIONS]
+    execution_text = '\n'.join(files.text(EXECUTIONS).splitlines())
+    props = sorted(set(MODEL.findall(execution_text)))
+    # Titanfall 2's own script also names a prop that no install has.
+    absent = [name for name in props if not source.named_model(name)]
+    for name in absent:
+        job.report(f'{source.data["label"]} names {name} but does not have it')
+    for name in [*MODEL.findall(everything), *effect_models, *(name for name in props if name not in absent)]:
+        models.setdefault(name.casefold(), name)
+    routes = tf2port.port_models(sorted(models.values()), job.work / 'models', 'resource_pilot_ability_models', game=job.game,
+                                 source_root=root, source_id=source_id, work=job.work / 'model-work', tools=tools, report=job.report)
+    routes = {name.casefold(): route for name, route in routes.items()}
+    folder = job.output / ABILITIES
+    model_pak = job.work / 'models/paks' / CLIENT / 'resource_pilot_ability_models.rpak'
+    effect_pak = effects.write(effects.bind(document, bound, {m: routes[m.casefold()] for m in effect_models}),
+                               job.work / 'resource_pilot_ability_effects.rpak')
+    for platform in platforms:
+        # A dedicated server draws nothing, but it places the models and tests against them.
+        tf2port.stage_paks([*paks, model_pak, effect_pak] if platform == CLIENT else [model_pak], folder, platform)
+
+    label = labels(job, files)
+    for place, (text, encoding) in made.items():
+        text = MODEL.sub(lambda m: routes[m[0].casefold()], text)
+        made[place] = LABEL.sub(label, WIDGET.sub(lambda m: 'ui/' + widgets[m[1]], text)), encoding
+    made.update(season3_texts(job, files, lambda value: routes.get(value.casefold(), value)))
+    for place, (text, encoding) in made.items():
+        path = folder / place
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(texts.encode(text, encoding))
+
+    read = movement_profile.extract_sets(tools, source)
+    rows = pilot_classes.roster(read.names, lambda name: read(name, job.work / 'sets'))
+    if not rows:
+        raise ValueError(f'{source.data["label"]} has no pilot classes')
+    shared, pilot_models = job.output / ROSTER, {}
+    pilot_paks = []
+    for kind, pack in (('arms', 'tf2_pilot_hands'), ('body', 'tf2_pilot_world_models')):
+        pak, found = character_models.port(sorted({r[kind] for r in rows}), pack, work=job.work / pack, report=job.report, **port)
+        pilot_paks.append(pak)
+        pilot_models.update(found)
+    job.report(f'Making {len(rows)} pilot classes')
+    for platform in platforms:
+        work = job.work / 'classes' / platform
+        work.mkdir(parents=True, exist_ok=True)
+        classes = pilot_classes.build(rows, pilot_models, tools=tools, stock=job.game / 'paks' / platform / 'common.rpak',
+                                      server=Path(root) / 'server.dll', work=work)
+        tf2port.stage_paks([*pilot_paks, classes], shared, platform)
+
+    job.report('Bringing the sounds')
+    # 1 bank for both folders: the sound project of the game takes 1 new bank from a job.
+    report = mod_banks.add_bank(
+        job.game, shared, job.output, job.work / 'sounds', 'resource_tf2_pilots', sources=[root],
+        packages=sorted(p for f in (shared, folder) for p in (f / 'paks' / CLIENT).glob('*.rpak')),
+        scripts=[folder, executions])
+    stock.write_execution_assets(job.game, execution_text, routes, report['renamed'], folder)
+    for _, text in port_sounds.messages(report):
+        job.report(text)
+    (job.work / 'sounds.json').write_text(json.dumps(report, indent=1, default=str), encoding='utf-8', newline='\n')

@@ -50,6 +50,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[3] / 'modules/RePort/por
 sys.path.append(str(Path(__file__).resolve().parents[3] / 'modules/ReInterface/rui'))  # rui_engine_slots
 
 import universal_mod_files as modfiles  # noqa: E402
+import universal_mod_merge as modmerge  # noqa: E402
 from universal_transactions import Store, inside as _inside, rel as _rel, sha256 as _sha256  # noqa: E402
 
 PROFILE_FILE = (Path(__file__).resolve().parents[3] / 'foundation/profiles/redeploy/mod-system.json')
@@ -336,7 +337,8 @@ def _markers(root):
         if kind is None:
             continue
         key = MANIFEST['path_key']
-        rows = [dict(r, path=r[key]) for r in value.get(MANIFEST['files_key']) or () if isinstance(r, dict) and isinstance(r.get(key), str)]
+        files = value.get(MANIFEST['files_key'])
+        rows = [dict(r, path=r[key]) for r in (files if isinstance(files, list) else ()) if isinstance(r, dict) and isinstance(r.get(key), str)]
         found.append({'file': path.name, 'schema': kind, 'rows': rows})
     return found
 
@@ -728,9 +730,12 @@ def conflicts(mods, needs=None):
                     key = row['path'][len(OVERRIDES_DIR) + 1 :]
                     overrides.setdefault(key.casefold(), (key, []))[1].append(mod)
         for _, (key, group) in sorted(overrides.items()):
+            merged = group[-1]['folder'].casefold() == OVERRIDES['merge']['folder'].casefold()
             if len(group) > 1:
-                emit('override_file', rule, key, group, priorities=[m['override_priority'] for m in group],
-                     message='Same overrides path; mounted by priority then id (core_script_overrides plugin)')
+                emit('override_file', {**rule, 'severity': 'info'} if merged else rule, key, group,
+                     priorities=[m['override_priority'] for m in group],
+                     message='Changed by several mods; ReDeploy merged the changes' if merged else
+                     'Same overrides path; mounted by priority then id (core_script_overrides plugin)')
     if rule := _rule('pak_name'):
         paks = {}
         for mod in mods:
@@ -810,6 +815,68 @@ def _encode_like(raw, text):
     return (b'\xef\xbb\xbf' if raw[:3] == b'\xef\xbb\xbf' else b'') + text.encode('utf-8')
 
 
+def _status_values(text):
+    from formats.resource_kv.resource_kv import parse
+
+    entries = parse(text) if text else ()
+    return {e.key.casefold(): (e.value or '').strip() for e in (entries[0].children if entries else ())}
+
+
+def merge_plan(game, text):
+    """The generated mod for the overrides that status list text mounts, and that text with the mod's own status."""
+    merge = OVERRIDES['merge']
+    values, ids = _status_values(text), {}
+    unreadable = []
+    for root in _walk(game / MODS_DIR, unreadable)[0]:
+        if OVERRIDES['direct_children_only'] and root.parent != game / MODS_DIR:
+            continue
+        if root.name.casefold() == merge['folder'].casefold() or not (root / OVERRIDES_DIR).is_dir():
+            continue
+        try:
+            fields = _settings(root)[0]
+        except (OSError, ValueError, IndexError):
+            continue
+        mod_id = fields.get(ID_KEY.casefold()) or ''
+        priority = (fields.get(OVERRIDES['priority_key'].casefold()) or str(OVERRIDES['default_priority'])).strip()
+        if mod_id and re.fullmatch(r'[+-]?\d+', priority):
+            ids.setdefault(mod_id.casefold(), []).append({'folder': _rel(root, game / MODS_DIR), 'id': mod_id, 'priority': int(priority)})
+    mounted = [g[0] for key, g in ids.items() if len(g) == 1 and values.get(key) in OVERRIDES['status_values']]
+    mounted.sort(key=lambda m: (m['priority'], m['id'].casefold()))
+    value = modmerge.plan(game, mounted, {**OVERRIDES, 'mods_dir': MODS_DIR, 'settings_file': SETTINGS_FILE})
+    own = merge['mod'][ID_KEY]
+    if value['enabled'] or own.casefold() in values:
+        text = status_text(text, own, value['enabled'])
+    return value, text
+
+
+def _finish(game, txn, raw, text):
+    """Write the merged overrides and then the status list, once, in an open transaction."""
+    value, text = merge_plan(game, text)
+    for route, data in value['writes'].items():
+        txn.change(route, data)
+    data = _encode_like(raw or b'', text)
+    if data != raw:
+        txn.change(f'{MODS_DIR}/{STATUS_LIST}', data)
+    return value['files']
+
+
+def merge(game, dry_run=False):
+    """Rebuild the merged overrides now, for example after a mod or a game file was edited by hand."""
+    game = _home(game)
+    path = game / MODS_DIR / STATUS_LIST
+    raw = path.read_bytes() if path.is_file() else None
+    before = _text(path) if raw is not None else None
+    value, text = merge_plan(game, before)
+    changed = bool(value['writes']) or text != before
+    out = {'ok': True, 'changed': changed, 'merged': value['files'], 'dry_run': dry_run, 'transaction': None}
+    if dry_run or not changed:
+        return out
+    _game_closed(game)
+    with _begin(game, 'merge', OVERRIDES['merge']['mod'][ID_KEY]) as txn:
+        out['merged'] = _finish(game, txn, raw, before)
+    return {**out, 'transaction': txn.id, 'backup': str(txn.folder)}
+
+
 def _begin(game, action, target):
     return BACKUPS.begin(game, action, target)
 
@@ -841,7 +908,7 @@ def set_enabled(game, ident, enabled, force=False):
     if raw == data:
         return {'ok': True, 'changed': False, 'mod': mod['folder'], 'id': mod['id'], 'enabled': enabled, 'transaction': None, 'shares_status_with': same}
     with _begin(game, 'enable' if enabled else 'disable', mod['id']) as txn:
-        txn.change(rel, data)
+        merged = _finish(game, txn, raw, text)
     warnings = [text + ('; enable one of them too, the game crashes on an empty slot' if enabled else '; it now reads an empty slot and the game crashes on use')
                 for text in broken]
     if not enabled and mod['ownership']['search_path_files']:
@@ -853,7 +920,40 @@ def set_enabled(game, ident, enabled, force=False):
     return {
         'ok': True, 'changed': True, 'mod': mod['folder'], 'id': mod['id'], 'enabled': enabled,
         'transaction': txn.id, 'backup': str(txn.folder), 'shares_status_with': same, 'warnings': warnings, 'breaks': breaks,
+        'merged': merged,
     }
+
+
+def uninstall(game, ids, files=()):
+    """Delete the folders of these mods and the given files, and disable the mods, in one transaction."""
+    game = _home(game)
+    wanted = {i.casefold() for i in ids}
+    folders = [m['folder'] for m in scan(game)['mods'] if m['id'].casefold() in wanted]
+    _game_closed(game)
+    path = game / MODS_DIR / STATUS_LIST
+    raw = path.read_bytes() if path.is_file() else None
+    text = _text(path) if raw is not None else None
+    with _begin(game, 'uninstall', ', '.join(ids)) as txn:
+        routes = [_rel(f, game) for folder in folders for f in _tree(game / MODS_DIR / folder)]
+        for route in dict.fromkeys([*routes, *files]):
+            txn.change(route)
+        listed = _status_values(text)
+        for ident in ids:
+            if ident.casefold() in listed:
+                text = status_text(text, ident, False)
+        merged = _finish(game, txn, raw, text) if text is not None else []
+    for folder in folders:
+        for sub in sorted((p for p in (game / MODS_DIR / folder).rglob('*') if p.is_dir()), key=lambda p: -len(p.parts)):
+            _drop_empty(sub)
+        _drop_empty(game / MODS_DIR / folder)
+    return {'ok': True, 'mods': folders, 'transaction': txn.id, 'backup': str(txn.folder), 'merged': merged}
+
+
+def _drop_empty(folder):
+    try:
+        folder.rmdir()
+    except OSError:
+        pass
 
 
 def history(game):
@@ -986,16 +1086,13 @@ def install(game, source, *, folder=None, replace=False, enable=None, dry_run=Fa
             txn.change(rel, None)
         for src, rel in writes:
             txn.change(rel, source=src)
-        if enable:
-            rel = f'{MODS_DIR}/{STATUS_LIST}'
-            path = game / rel
-            raw = path.read_bytes() if path.is_file() else None
-            text = _text(path) if raw is not None else None
-            for mod in plan['mods']:
-                text = status_text(text, mod['id'], True)
-            data = _encode_like(raw or b'', text)
-            if data != raw:
-                txn.change(rel, data)
+        path = game / MODS_DIR / STATUS_LIST
+        raw = path.read_bytes() if path.is_file() else None
+        text = _text(path) if raw is not None else None
+        for mod in plan['mods'] if enable else ():
+            text = status_text(text, mod['id'], True)
+        if text is not None:
+            plan['merged'] = _finish(game, txn, raw, text)
     plan.update(transaction=txn.id, backup=str(txn.folder))
     state = scan(game)
     folders = {m['folder'].casefold() for m in plan['mods']}
@@ -1042,6 +1139,8 @@ def parser():
     q.add_argument('--replace', action='store_true', help='Update an installed mod folder and overwrite differing files (all backed up)')
     q.add_argument('--no-enable', dest='enable', action='store_false', default=None, help='Copy only; leave the status list untouched')
     q.add_argument('--dry-run', action='store_true', help='Report the plan and collisions without writing')
+    q = add('merge', 'Rebuild the generated mod that combines files several enabled mods override')
+    q.add_argument('--dry-run', action='store_true', help='Report what would be merged without writing')
     for action in sub.choices.values():
         action.add_argument('--profile', help='JSON deep-merged over foundation/profiles/redeploy/mod-system.json and settings["redeploy"]')
     return p
@@ -1067,6 +1166,8 @@ def run(opts):
         return rollback(game, opts.transaction)
     if opts.action == 'install':
         return install(game, opts.source, folder=opts.folder, replace=opts.replace, enable=opts.enable, dry_run=opts.dry_run)
+    if opts.action == 'merge':
+        return merge(game, dry_run=opts.dry_run)
     raise ValueError('Unknown action ' + opts.action)
 
 

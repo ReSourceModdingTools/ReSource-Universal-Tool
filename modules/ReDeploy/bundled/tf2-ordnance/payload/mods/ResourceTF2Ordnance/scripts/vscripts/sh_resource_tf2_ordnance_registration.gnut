@@ -1,0 +1,49 @@
+untyped
+
+global function ResourceTF2Ordnance_ModInit
+global function ResourceTF2Ordnance_PostSharedInit
+global function ResourceTF2Ordnance_GetClasses
+
+struct
+{
+    bool callbackRegistered = false
+    bool initialized = false
+} file
+
+array<string> function ResourceTF2Ordnance_GetClasses()
+{
+    return [
+        "mp_weapon_resource_tf2_frag_grenade",
+        "mp_weapon_resource_tf2_grenade_emp",
+        "mp_weapon_resource_tf2_grenade_electric_smoke",
+        "mp_weapon_resource_tf2_thermite_grenade",
+        "mp_weapon_resource_tf2_grenade_gravity",
+        "mp_weapon_resource_tf2_satchel"
+    ]
+}
+
+// The mod callback runs before the weapon scripts of the game start, so the rest waits for the entities.
+void function ResourceTF2Ordnance_ModInit()
+{
+    if ( file.callbackRegistered )
+        return
+    file.callbackRegistered = true
+    foreach ( asset model in ResourceTF2Ordnance_GetModels() )
+        PrecacheModel( model )
+    foreach ( string weaponClass in ResourceTF2Ordnance_GetClasses() )
+        PrecacheWeapon( weaponClass )
+    AddCallback_EntitiesDidLoad( ResourceTF2Ordnance_PostSharedInit )
+}
+
+void function ResourceTF2Ordnance_PostSharedInit()
+{
+    if ( file.initialized )
+        return
+    file.initialized = true
+    ResourceTF2Frag_Init()
+    ResourceTF2Arc_Init()
+    ResourceTF2Smoke_Init()
+    ResourceTF2Satchel_Init()
+    ResourceTF2Firestar_Init()
+    ResourceTF2Gravity_Init()
+}

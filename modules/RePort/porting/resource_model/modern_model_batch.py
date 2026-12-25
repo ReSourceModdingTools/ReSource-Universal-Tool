@@ -50,7 +50,7 @@ def convert_modern_model_batch(plan_file, *, workers=None, backend=None):
     if not isinstance(rows, list) or not rows:
         raise FormatError('Modern model batch requires at least one job')
     memory = available_memory()
-    retained_budget = min(2 * 1024**3, memory // 4) if memory is not None else 128 * 1024**2
+    retained_budget = memory if memory is not None else 128 * 1024**2
     inputs = {str(plan_path): hashlib.sha256(plan_raw).hexdigest()}
     options = []
     names = set()

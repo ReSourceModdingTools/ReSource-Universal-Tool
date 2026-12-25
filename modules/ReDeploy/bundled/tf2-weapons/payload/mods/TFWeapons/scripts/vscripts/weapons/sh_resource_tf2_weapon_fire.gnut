@@ -1,0 +1,208 @@
+// How the pilot weapons fire whose Season 3 script does something else than the one of Titanfall 2.
+global function ResourceTF2_FireMastiff
+global function ResourceTF2_FireShotgunPistol
+global function ResourceTF2_FireDoubletake
+global function ResourceTF2_FireSniper
+global function ResourceTF2_FireShotgun
+global function ResourceTF2_FireDefender
+#if SERVER
+global function ResourceTF2_NpcFireMastiff
+global function ResourceTF2_NpcFireShotgunPistol
+global function ResourceTF2_NpcFireDoubletake
+global function ResourceTF2_NpcFireSniper
+global function ResourceTF2_NpcFireShotgun
+global function ResourceTF2_NpcFireDefender
+#endif
+
+// Where the bolts of a shot go: x is right, y is up.
+const array<vector> MASTIFF_BOLTS = [
+	<0.15, 0, 0>, <0.3, 0, 0>, <0.6, 0, 0>, <1.2, 0, 0>, <-0.3, 0, 0>, <-0.6, 0, 0>, <-1.2, 0, 0>, <-0.15, 0, 0>
+]
+const array<vector> SHOTGUN_PISTOL_BOLTS = [ <-0.4, -0.2, 0>, <0.4, -0.2, 0>, <0, 0, 0> ]
+const array<vector> DOUBLETAKE_BOLTS = [ <-0.25, 0, 0>, <0.25, 0, 0>, <0, 0, 0> ]
+const array<vector> SINGLE_BOLT = [ <0, 0, 0> ]
+
+const float SPREAD_HIP = 0.05
+const float SPREAD_ADS = 0.025
+const float ADS_LIFETIME_FRAC = 0.8
+const float ADS_LIFETIME_SCALE = 1.25
+const int SHOTGUN_BLASTS = 8
+
+float function ZoomFrac( entity weapon, bool playerFired, float npcFrac )
+{
+	return playerFired ? weapon.GetWeaponOwner().GetZoomFrac() : npcFrac
+}
+
+float function Spread( float zoomFrac, float hip, float ads )
+{
+	return hip + ( ads - hip ) * zoomFrac
+}
+
+// Speed and drop come from the settings of the weapon.
+array<entity> function FireBolts( entity weapon, WeaponPrimaryAttackParams attackParams, bool playerFired, array<vector> offsets, float spread, bool ownSeeds )
+{
+	array<entity> bolts
+	#if CLIENT
+		if ( !playerFired || !weapon.ShouldPredictProjectiles() )
+			return bolts
+	#endif
+
+	vector angles = VectorToAngles( attackParams.dir )
+	vector right  = AnglesToRight( angles )
+	vector up     = AnglesToUp( angles )
+	int damageFlags = weapon.GetWeaponDamageFlags()
+
+	foreach ( int index, vector offset in offsets )
+	{
+		WeaponFireBoltParams params
+		params.pos = attackParams.pos
+		params.dir = attackParams.dir + ( right * offset.x + up * offset.y ) * spread
+		params.speed = 1
+		params.scriptTouchDamageType = damageFlags
+		params.scriptExplosionDamageType = damageFlags
+		params.clientPredicted = playerFired
+		params.additionalRandomSeed = ownSeeds ? index : 0
+		entity bolt = weapon.FireWeaponBoltAndReturnEntity( params )
+		if ( bolt != null )
+		{
+			bolt.kv.gravity = 1
+			bolts.append( bolt )
+		}
+	}
+	return bolts
+}
+
+void function LimitBolts( array<entity> bolts, float shortest, float longest, bool aimed, string sound )
+{
+	foreach ( bolt in bolts )
+	{
+		bolt.SetProjectileLifetime( RandomFloatRange( shortest, longest ) * ( aimed ? ADS_LIFETIME_SCALE : 1.0 ) )
+		#if SERVER
+			EmitSoundOnEntity( bolt, sound )
+		#endif
+	}
+}
+
+int function FireMastiff( entity weapon, WeaponPrimaryAttackParams attackParams, bool playerFired )
+{
+	weapon.EmitWeaponNpcSound( LOUD_WEAPON_AI_SOUND_RADIUS_MP, 0.2 )
+	float zoom = ZoomFrac( weapon, playerFired, 0.5 )
+	array<entity> bolts = FireBolts( weapon, attackParams, playerFired, MASTIFF_BOLTS, Spread( zoom, SPREAD_HIP, SPREAD_ADS ), true )
+	LimitBolts( bolts, 0.65, 0.85, playerFired && zoom > ADS_LIFETIME_FRAC, "weapon_mastiff_projectile_crackle" )
+	return 1
+}
+
+int function FireShotgunPistol( entity weapon, WeaponPrimaryAttackParams attackParams, bool playerFired )
+{
+	weapon.EmitWeaponNpcSound( LOUD_WEAPON_AI_SOUND_RADIUS_MP, 0.2 )
+	float zoom = ZoomFrac( weapon, playerFired, 0.75 )
+	array<entity> bolts = FireBolts( weapon, attackParams, playerFired, SHOTGUN_PISTOL_BOLTS, Spread( zoom, SPREAD_HIP, SPREAD_ADS ), true )
+	LimitBolts( bolts, 0.5, 0.75, playerFired && zoom > ADS_LIFETIME_FRAC, "wpn_mozambique_projectile_crackle" )
+	return 1
+}
+
+int function FireDoubletake( entity weapon, WeaponPrimaryAttackParams attackParams, bool playerFired )
+{
+	weapon.EmitWeaponNpcSound( LOUD_WEAPON_AI_SOUND_RADIUS_MP, 0.2 )
+	float hip = expect float( weapon.GetWeaponInfoFileKeyField( "bolt_spread_max" ) )
+	float ads = expect float( weapon.GetWeaponInfoFileKeyField( "bolt_spread_min" ) )
+	array<vector> offsets = DOUBLETAKE_BOLTS.slice( 0, weapon.GetProjectilesPerShot() )
+	array<entity> bolts = FireBolts( weapon, attackParams, playerFired, offsets, Spread( ZoomFrac( weapon, playerFired, 0.5 ), hip, ads ), false )
+	if ( bolts.len() == DOUBLETAKE_BOLTS.len() )
+	{
+		entity middle = bolts[ bolts.len() - 1 ]
+		middle.SetReducedEffects()
+		middle.SetRicochetMaxCount( 0 )
+	}
+	return 2
+}
+
+int function FireSniper( entity weapon, WeaponPrimaryAttackParams attackParams, bool playerFired )
+{
+	weapon.EmitWeaponNpcSound( LOUD_WEAPON_AI_SOUND_RADIUS_MP, 0.2 )
+	array<entity> bolts = FireBolts( weapon, attackParams, playerFired, SINGLE_BOLT, 0.0, false )
+	#if CLIENT
+		foreach ( bolt in bolts )
+			StartParticleEffectOnEntity( bolt, GetParticleSystemIndex( $"resource_tfweapons/Rocket_Smoke_SMR_Glow" ), FX_PATTACH_ABSORIGIN_FOLLOW, -1 )
+	#endif
+	return 1
+}
+
+int function FireShotgun( entity weapon, WeaponPrimaryAttackParams attackParams )
+{
+	weapon.EmitWeaponNpcSound( LOUD_WEAPON_AI_SOUND_RADIUS_MP, 0.2 )
+	FireHitscanShotgunBlast( weapon, attackParams.pos, attackParams.dir, SHOTGUN_BLASTS, weapon.GetWeaponDamageFlags() )
+	return weapon.HasMod( "twin_slug" ) ? 2 : 1
+}
+
+int function FireDefender( entity weapon, WeaponPrimaryAttackParams attackParams )
+{
+	weapon.EmitWeaponNpcSound( LOUD_WEAPON_AI_SOUND_RADIUS_MP, 0.2 )
+	weapon.FireWeapon_Default( attackParams.pos, attackParams.dir, 1.0, 1.0, false )
+	return 1
+}
+
+var function ResourceTF2_FireMastiff( entity weapon, WeaponPrimaryAttackParams attackParams )
+{
+	return FireMastiff( weapon, attackParams, true )
+}
+
+var function ResourceTF2_FireShotgunPistol( entity weapon, WeaponPrimaryAttackParams attackParams )
+{
+	return FireShotgunPistol( weapon, attackParams, true )
+}
+
+var function ResourceTF2_FireDoubletake( entity weapon, WeaponPrimaryAttackParams attackParams )
+{
+	return FireDoubletake( weapon, attackParams, true )
+}
+
+var function ResourceTF2_FireSniper( entity weapon, WeaponPrimaryAttackParams attackParams )
+{
+	return FireSniper( weapon, attackParams, true )
+}
+
+var function ResourceTF2_FireShotgun( entity weapon, WeaponPrimaryAttackParams attackParams )
+{
+	return FireShotgun( weapon, attackParams )
+}
+
+var function ResourceTF2_FireDefender( entity weapon, WeaponPrimaryAttackParams attackParams )
+{
+	if ( weapon.GetWeaponChargeFraction() < 1.0 )
+		return 0
+
+	return FireDefender( weapon, attackParams )
+}
+
+#if SERVER
+var function ResourceTF2_NpcFireMastiff( entity weapon, WeaponPrimaryAttackParams attackParams )
+{
+	return FireMastiff( weapon, attackParams, false )
+}
+
+var function ResourceTF2_NpcFireShotgunPistol( entity weapon, WeaponPrimaryAttackParams attackParams )
+{
+	return FireShotgunPistol( weapon, attackParams, false )
+}
+
+var function ResourceTF2_NpcFireDoubletake( entity weapon, WeaponPrimaryAttackParams attackParams )
+{
+	return FireDoubletake( weapon, attackParams, false )
+}
+
+var function ResourceTF2_NpcFireSniper( entity weapon, WeaponPrimaryAttackParams attackParams )
+{
+	return FireSniper( weapon, attackParams, false )
+}
+
+var function ResourceTF2_NpcFireShotgun( entity weapon, WeaponPrimaryAttackParams attackParams )
+{
+	return FireShotgun( weapon, attackParams )
+}
+
+var function ResourceTF2_NpcFireDefender( entity weapon, WeaponPrimaryAttackParams attackParams )
+{
+	return FireDefender( weapon, attackParams )
+}
+#endif

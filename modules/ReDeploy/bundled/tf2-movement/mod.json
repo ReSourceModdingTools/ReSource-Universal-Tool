@@ -1,0 +1,12 @@
+{
+  "format": "resource-bundled-mod-v1",
+  "label": "Networked Movement",
+  "about": "Every pilot moves as in Titanfall 2 multiplayer: wall running, double jump, slide speed and air control, with the jump kit sounds. The values are read from your Titanfall 2 and put in a small package beside the stock ones. The server and every player need it.",
+  "category": "titanfall2",
+  "order": 30,
+  "needs": [],
+  "sources": ["tf2"],
+  "mods": ["ReSource.TitanfallMovement"],
+  "payload": "payload",
+  "recipe": "recipe.py"
+}

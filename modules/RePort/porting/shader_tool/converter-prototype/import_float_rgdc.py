@@ -4,7 +4,6 @@ from hashlib import sha256
 import json
 import math
 from pathlib import Path
-import shutil
 import struct
 from tempfile import TemporaryDirectory
 
@@ -17,7 +16,7 @@ from import_opaque_fix import (
     texture_for_slot,
     write_json,
 )
-from material_creator import ASSET_NAME, MATERIAL_STATE_FIELDS, PACKAGE_NAME, save_project
+from material_creator import ASSET_NAME, MATERIAL_STATE_FIELDS, PACKAGE_NAME, add_pass_material, save_project
 from shader_contract import material_shader, analyze, pass_features, verified_shaderset
 from windows_shader_compiler import compile_hlsl
 from write_shaderset import write_shaderset
@@ -281,6 +280,7 @@ def import_float_rgdc(
                 lighting_flags=source_lighting_flags(path, rigid=True),
             ),
             textures,
+            private=True,
         )
         assets = project / "assets"
         build = json.loads(manifest.read_bytes())
@@ -291,22 +291,15 @@ def import_float_rgdc(
         for field, suffix, glue, raster, vsm in PASSES:
             if field == "$depthPrepassMaterial" and data[field].lower() == TWO_SIDED_PREPASS.lower():
                 glue, raster = "0x10200080", "0x2"
-            child = folder / suffix
-            child_manifest = save_project(
-                child,
-                package_name,
+            main[field] = add_pass_material(
+                assets,
+                build,
                 f"{material_name}_depth_{suffix}",
                 depth_state(glue, raster, vsm),
                 bytes(544),
                 wrappers[vsm],
                 {},
             )
-            for entry in json.loads(child_manifest.read_bytes())["files"]:
-                if entry not in build["files"]:
-                    build["files"].append(entry)
-                if entry["_type"] == "matl":
-                    main[field] = entry["_path"]
-            shutil.copytree(child / "assets", assets, dirs_exist_ok=True)
         if int(data["$colpassMaterial"], 16):
             route = f"material/{material_name}_colpass_rgdc.rpak"
             colpass = (assets / route).with_suffix(".json")

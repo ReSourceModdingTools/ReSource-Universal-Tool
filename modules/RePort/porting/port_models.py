@@ -766,7 +766,7 @@ def required_model_frame_profile(data):
     material context must explicitly select an admitted float-input shader.
     """
     from resource_model.model import parse_model, embedded_companions
-    from resource_model.geometry import parse_vvd
+    from resource_model.geometry import vvd_summary
 
     if data[:4] != b'IDST' or _hdr(data, 'version') != 53:
         return 'packed'
@@ -784,7 +784,7 @@ def required_model_frame_profile(data):
     resolve_execution(
         1, 'serial', 1, expanded_work_bytes=12 * sum(len(raw) for key, raw in embedded.items() if key in ('vvd', 'vvc'))
     )
-    vertices = parse_vvd(
+    zero_normal, low, high = vvd_summary(
         embedded['vvd'],
         model.checksum,
         embedded.get('vvc'),
@@ -793,16 +793,14 @@ def required_model_frame_profile(data):
     )
     profile = (
         'float32'
-        if any(
-            vertex.normal == (0.0, 0.0, 0.0)
-            or (
-                model.bone_count > 1
-                and any(
-                    not 0 <= round((axis + bias) * 1024) < limit
-                    for axis, bias, limit in zip(vertex.position, (1024, 1024, 2048), (1 << 21, 1 << 21, 1 << 22))
-                )
+        if zero_normal
+        or (
+            model.bone_count > 1
+            and any(
+                not 0 <= round((axis + bias) * 1024) < limit
+                for corner in (low, high)
+                for axis, bias, limit in zip(corner, (1024, 1024, 2048), (1 << 21, 1 << 21, 1 << 22))
             )
-            for vertex in vertices.vertices
         )
         else 'packed'
     )
@@ -834,22 +832,13 @@ def _material_index(root, cache=None):
         return cached
     index = {}
     relevant = {".vmt", ".json", ".dds", ".vtf", ".msw", ".uber"}
-    root_text = os.path.normcase(str(root)).rstrip("\\/") + os.sep
-    for directory, directories, filenames in os.walk(root, followlinks=False):
-        directories[:] = [
-            name
-            for name in directories
-            if not (Path(directory) / name).is_symlink()
-            and not getattr(Path(directory) / name, "is_junction", lambda: False)()
-            and name != ".port-reports"
-        ]
-        for filename in filenames:
-            file = Path(directory) / filename
-            if file.suffix.casefold() not in relevant or file.is_symlink():
-                continue
-            resolved = file.resolve()
-            if os.path.normcase(str(resolved)).startswith(root_text) and resolved.is_file():
-                index.setdefault(file.relative_to(root).as_posix().casefold(), []).append(resolved)
+    from port_packages import tree_files
+
+    # The walk leaves links out, so every file below the real root is at its real place.
+    real_root = Path(root).resolve()
+    for file in tree_files(real_root, without={".port-reports"}, links="skip"):
+        if file.suffix.casefold() in relevant:
+            index.setdefault(file.relative_to(real_root).as_posix().casefold(), []).append(file)
     suffixes = route_suffixes(index)
     if cache is not None:
         cache[key] = index, suffixes
@@ -919,21 +908,29 @@ def discover_model_materials(source, root, material_policy="compatible", source_
         source_evidence_verified = False
     if source_evidence is not None and not source_evidence_verified:
         _check(isinstance(source_evidence, dict), "Invalid source-version evidence")
+        from port_packages import _sha256
+
+        indexed = {file for files in index.values() for file in files}
         for raw, metadata in source_evidence.items():
             if not isinstance(metadata, dict) or metadata.get("type") != "matl":
                 continue
             file = Path(raw)
+            if file not in indexed:  # The index holds only real files below the root.
+                _check(
+                    file.is_absolute() and not file.is_symlink(),
+                    "Material source evidence must identify an absolute non-symlink file",
+                )
+                file = file.resolve()
+                _check(
+                    file.is_relative_to(root) and file.is_file(),
+                    "Material source evidence leaves the chosen root or has no JSON export",
+                )
             _check(
-                file.is_absolute() and not file.is_symlink(),
-                "Material source evidence must identify an absolute non-symlink file",
-            )
-            file = file.resolve()
-            _check(
-                file.is_relative_to(root) and file.is_file() and file.suffix.casefold() == ".json",
+                file.suffix.casefold() == ".json",
                 "Material source evidence leaves the chosen root or has no JSON export",
             )
             _check(
-                hashlib.sha256(file.read_bytes()).hexdigest() == metadata.get("sha256"),
+                _sha256(file) == metadata.get("sha256"),
                 "Material export changed after its source identity was recorded",
             )
             value = metadata.get("guid")
@@ -1056,8 +1053,9 @@ def discover_model_materials(source, root, material_policy="compatible", source_
                 missing.add("Selected material JSON has no shaderType: " + str(file.relative_to(root)))
                 continue
             uber = file.with_suffix(".uber")
-            if uber.is_file() and not uber.is_symlink() and (resolved := uber.resolve()).is_relative_to(root):
-                add(resolved)
+            constants = index.get(uber.relative_to(root).as_posix().casefold())
+            if constants:
+                add(constants[0])
             else:
                 missing.add("Missing material constants: " + str(uber.relative_to(root)))
             textures = info.get("$textures", {})
@@ -1728,6 +1726,7 @@ def convert_model(
     surface_cache=None,
     source_surface_manifest=None,
     source_surface_cache=None,
+    converted_before=(),
 ):
     """Convert through original native Python writers; never launch old tools."""
     if physics_mode == 'map':
@@ -1755,6 +1754,7 @@ def convert_model(
                 surface_cache=surface_cache,
                 source_surface_manifest=source_surface_manifest,
                 source_surface_cache=source_surface_cache,
+                converted_before=converted_before,
             )
         except ValueError as exc:
             problem = str(exc)
@@ -1777,6 +1777,7 @@ def convert_model(
             animation_projects,
             workers=workers,
             backend=backend,
+            converted_before=converted_before,
         )
         result['warnings'].append(f'Visual-only model {source}. Collision omitted because {problem}')
         return result
@@ -1837,4 +1838,5 @@ def convert_model(
         surface_cache=surface_cache,
         source_surface_manifest=source_surface_manifest,
         source_surface_cache=source_surface_cache,
+        converted_before=converted_before,
     )

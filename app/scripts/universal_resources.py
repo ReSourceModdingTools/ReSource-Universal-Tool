@@ -325,7 +325,16 @@ def _write(rows):
             json.dump(rows, stream)
         if path.stat().st_size > 512 * 1024 * 1024:
             raise ValueError('Resource lease state exceeds limit')
-        os.replace(path, (rut_paths.WORKSPACE / '.resource-cache/resource-pool/leases.json'))
+        # A virus scanner or indexer opens the file without the pool lock, and Windows does not replace an open file.
+        deadline = time.monotonic() + 30
+        while True:
+            try:
+                os.replace(path, (rut_paths.WORKSPACE / '.resource-cache/resource-pool/leases.json'))
+                break
+            except PermissionError:
+                if time.monotonic() > deadline:
+                    raise
+                time.sleep(0.025)
     finally:
         path.unlink(missing_ok=True)
 
@@ -367,10 +376,12 @@ def lease(
     timeout=86400,
     cancel=None,
     _backend_only=False,
-    independent_cpu=False,
-    memory_base_mib=256,
-    memory_per_cpu_mib=256,
+    memory_base_mib=None,
+    memory_per_cpu_mib=1,
 ):
+    """Record a running job. No job takes cores away from another: each may use every core it is allowed, and
+    the system shares them. RAM is claimed only when the caller knows the amount; otherwise the pools
+    measure what is free while they run (resource_model.concurrency.MeasuredPool)."""
     if not 1 <= timeout <= 86400:
         raise ValueError('Resource wait timeout must be 1..86400 seconds')
     capacity = cpu_count()
@@ -378,20 +389,18 @@ def lease(
     want = 0 if _backend_only else integer(cpu, capacity, 'Resource CPU threads', capacity)
     if adaptive:
         want = min(want, cpu_budget())
-    if not 0 <= memory_base_mib <= 1048576 or not 1 <= memory_per_cpu_mib <= 1048576:
+    if memory_base_mib is not None and not 0 <= memory_base_mib <= 1048576 or not 1 <= memory_per_cpu_mib <= 1048576:
         raise ValueError('Invalid backend memory model')
     total, available = memory()
-    ram = (
-        integer(memory_mib, ((1 << 64) - 1) // MIB, 'Resource RAM MiB', memory_base_mib + memory_per_cpu_mib * want)
-        * MIB
-    )
+    known = 0 if memory_base_mib is None else memory_base_mib + memory_per_cpu_mib * want
+    ram = integer(memory_mib, ((1 << 64) - 1) // MIB, 'Resource RAM MiB', known) * MIB
     if _backend_only:
         # A GPU phase inside an admitted job is already covered by its RAM
         # estimate. Double charging can deadlock a fully occupied CPU pool.
         inherited = os.environ.get('RESOURCE_UNIVERSAL_LEASE')
         with _locked():
             parents = _read()
-        if any(r['token'] == inherited and r['ram'] >= ram for r in parents):
+        if any(r['token'] == inherited and (not r['ram'] or r['ram'] >= ram) for r in parents):
             ram = 0
     adapters = gpu_info() if gpu else []
     if gpu and not adapters:
@@ -421,24 +430,11 @@ def lease(
         vram_share = pool_share('resourcePoolVramBudgetShare') if gpu else 0
         with _locked():
             rows = _read()
-            used = sum(r['cpu'] for r in rows)
             gpu_rows = [r for r in rows if r.get('gpu') == (adapter['id'] if adapter else None) and r.get('vram', 0)]
-            cpu_room = capacity - used
             ram_room = min(
                 int(total * ram_total_share) - sum(r['ram'] for r in rows),
                 int(available * ram_available_share),
             )
-            current_cpu = want
-            current_ram = ram
-            if adaptive:
-                current_cpu = min(want, max(0, cpu_room))
-                if memory_mib in (None, 'auto'):
-                    ram_workers = min(current_cpu, max(0, (ram_room // MIB - memory_base_mib) // memory_per_cpu_mib))
-                    # Map stages have different footprints. Pass the RAM grant to
-                    # memory-heavy pools without throttling the streaming stages.
-                    if not independent_cpu or not ram_workers:
-                        current_cpu = ram_workers
-                    current_ram = (memory_base_mib + memory_per_cpu_mib * ram_workers) * MIB
             effective_limit = min([gpu_limit, *[r.get('gpu_limit', 64) for r in gpu_rows]])
             gpu_room = not gpu or (
                 len(gpu_rows) < effective_limit
@@ -452,25 +448,21 @@ def lease(
             # An oversized estimate can take the pool exclusively. A nested
             # backend may share its own parent reservation.
             alone = not rows or (_backend_only and all(r['token'] == inherited for r in rows))
-            if alone and adaptive and not current_cpu:
-                current_cpu = 1
-                current_ram = (memory_base_mib + memory_per_cpu_mib) * MIB
-            exclusive = alone and (ram_room < current_ram or not gpu_room)
+            fits = not ram or ram_room >= ram
+            exclusive = alone and not (fits and gpu_room)
             blocked = any(r.get('exclusive') and not (_backend_only and r['token'] == inherited) for r in rows)
             if (
                 len(rows) < 10_000_000
                 and not blocked
-                and (current_cpu > 0 or _backend_only)
-                and cpu_room >= current_cpu
-                and (exclusive or (ram_room >= current_ram and gpu_room))
+                and (exclusive or (fits and gpu_room))
             ):
                 granted = dict(
                     exclusive=exclusive,
                     token=token,
                     pid=pid,
                     process=identity,
-                    cpu=current_cpu,
-                    ram=current_ram,
+                    cpu=want,
+                    ram=ram,
                     gpu=adapter['id'] if adapter else None,
                     vram=vram,
                     gpu_limit=gpu_limit,
@@ -623,56 +615,21 @@ def _dispatch_lease(tool, args, options):
     hint = os.environ.get('RESOURCE_UNIVERSAL_CPU_HINT', 'auto')
     flag = {'models': '--workers', 'porting': '--model-workers'}.get(tool)
     explicit = args[args.index(flag) + 1] if flag and flag in args and args.index(flag) + 1 < len(args) else 'auto'
-    # Metadata/bookkeeping is single-threaded. Reserve parallel CPU capacity
-    # only for routes whose existing backends really own worker pools.
-    # convert-tf2 children inherit this lease, including the material and model pools.
-    parallel_map = tool == 'maps' and args[:1] in (
-        ['convert-tf2'],
-        ['convert-installed'],
-        ['convert-materials'],
-        ['prepare-source-test'],
-        ['plan-models'],
-    )
-    if parallel_map:
-        options.setdefault('independent_cpu', True)
-        # Allow texture-bearing jobs headroom under resolve_execution's 64x estimate.
-        # The adaptive lease still clamps both CPU and RAM to available capacity.
-        options.setdefault('memory_per_cpu_mib', min(1536, max(256, (memory()[0] // MIB // 2 - 256) // cpu_count())))
-    parallel = (
-        parallel_map
-        or tool == 'models'
-        or (tool == 'porting' and args[:1] == ['port'])
-        or (tool == 'retriever' and args[:1] in (['export'], ['validate'], ['efct-report']))
-        or (
-            tool == 'particles'
-            and args[:1] in (['inspect'], ['census'], ['model-events'], ['validate'], ['native-fields'])
-        )
-        or (tool == 'rui' and any(a.endswith('-batch') for a in args[:1]))
-        or (tool == 'native-analysis' and args[:1] == ['bsp-collision'])
-    )
     if native_parallel:
 
         def number(flag, default):
             if flag not in args or args.index(flag) + 1 >= len(args):
                 return default
             value = args[args.index(flag) + 1]
-            return default if value == '0' else integer(value, 64, flag, default)
+            return default if value == '0' else integer(value, cpu_count(), flag, default)
 
         threads = number('--threads', cpu_count()) if args[0] == 'ghidra' else number('--threads-per-worker', 1)
-        workers = 1 if args[0] == 'ghidra' else number('--workers', 0) or min(8, max(1, cpu_count() // threads))
+        workers = 1 if args[0] == 'ghidra' else number('--workers', 0) or max(1, cpu_count() // threads)
         options.setdefault('cpu', str(threads * workers))
-        options.setdefault(
-            'memory_mib',
-            (
-                args[args.index('--memory-budget-mib') + 1]
-                if '--memory-budget-mib' in args and args[args.index('--memory-budget-mib') + 1] != '0'
-                else str(min(8192, max(512, memory()[1] // MIB // 2)))
-            ),
-        )
-    requested = explicit if explicit != 'auto' else hint
-    if requested == 'auto' and not parallel:
-        requested = '1'
-    options.setdefault('cpu', requested)
+        if '--memory-budget-mib' in args and (budget := args[args.index('--memory-budget-mib') + 1]) != '0':
+            options.setdefault('memory_mib', budget)
+    # Every command may use every core. What it runs side by side is up to its own pools.
+    options.setdefault('cpu', explicit if explicit != 'auto' else hint)
     options.setdefault('memory_mib', os.environ.get('RESOURCE_UNIVERSAL_RAM_MIB', 'auto'))
     options.setdefault('gpu_workers', os.environ.get('RESOURCE_UNIVERSAL_GPU_WORKERS', 'auto'))
     options.setdefault('vram_mib', os.environ.get('RESOURCE_UNIVERSAL_VRAM_MIB', 'auto'))
@@ -687,7 +644,8 @@ def _dispatch_lease(tool, args, options):
         old = {key: os.environ.get(key) for key in keys}
         os.environ['RESOURCE_UNIVERSAL_CPU_LIMIT'] = str(granted['cpu'])
         os.environ['RESOURCE_UNIVERSAL_LEASE'] = granted['token']
-        os.environ['RESOURCE_UNIVERSAL_RAM_LIMIT_MIB'] = str(max(1, granted['ram'] // MIB))
+        if granted['ram']:
+            os.environ['RESOURCE_UNIVERSAL_RAM_LIMIT_MIB'] = str(max(1, granted['ram'] // MIB))
         os.environ['RESOURCE_UNIVERSAL_GPU_WORKERS'] = str(options.get('gpu_workers', 'auto'))
         os.environ['RESOURCE_UNIVERSAL_VRAM_MIB'] = str(options.get('vram_mib', 'auto'))
         try:

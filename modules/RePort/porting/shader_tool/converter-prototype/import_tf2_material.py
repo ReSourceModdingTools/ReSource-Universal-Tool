@@ -66,7 +66,7 @@ from import_opaque_fix import (
 from import_opaque_skn import SKIN_LAYOUTS, choose_skin_layout, import_opaque_skn
 from import_spline_vmt import SPLINE_VMT_ROUTES, import_spline_vmt, original_texture, spline_profile, vtf_to_dds
 from import_refract_vmt import REFRACT_VMT_ROUTES, import_refract_vmt, refract_profile
-from particle_vmt import base_texture_reference, parse_spritecard, read_particle_vmt
+from particle_vmt import base_texture_reference, parse_spritecard, read_particle_vmt, texture_transform
 from import_skinned_decal import SKINNED_DECAL_ROUTES, SKNU_ROUTE, import_skinned_decal, recognizes_skinned_decal
 from import_translucent_skn import import_translucent_skn, translucent_profile, FLOAT_TRANSLUCENT_ROUTE
 from import_wld_decal import import_wld_decal, recognizes_wld_decal
@@ -243,9 +243,6 @@ CARD_RAMP_FOG_ALPHA = ("SpriteCard VMT", "PTCU", "Translucent billboard with col
 CARD_RAMP_FOG_ALPHA_DEPTH = ("SpriteCard VMT", "PTCU", "Translucent billboard with color ramp and depth feather")
 CARD_RAMP_ADD = ("SpriteCard VMT", "PTCU", "Additive billboard with color ramp")
 CARD_RAMP_DEPTH = ("SpriteCard VMT", "PTCU", "Additive billboard with color ramp and depth feather")
-CARD_TINT_FLAGS = {"$translucent": "1", "$vertexcolor": "1", "$vertexalpha": "1"}
-CARD_FOG_FLAGS = {"$additive": "1", "$vertexfogamount": "1"}
-CARD_ALPHA_FLAGS = {"$translucent": "1", "$vertexfogamount": "1"}
 CARD_ALPHA_ROUTES = (
     CARD_ALPHA_ROUTE,
     CARD_ALPHA_DEPTH_ROUTE,
@@ -253,13 +250,6 @@ CARD_ALPHA_ROUTES = (
     CARD_RAMP_ALPHA,
     CARD_RAMP_FOG_ALPHA,
     CARD_RAMP_FOG_ALPHA_DEPTH,
-    CARD_ALPHA_NO_Z,
-    CARD_ALPHA_UNFOGGED_NO_Z,
-)
-CARD_NO_Z_ROUTES = (
-    CARD_NO_Z_ROUTE,
-    CARD_UNFOGGED_ROUTE,
-    CARD_ALPHA_RED_ROUTE,
     CARD_ALPHA_NO_Z,
     CARD_ALPHA_UNFOGGED_NO_Z,
 )
@@ -274,6 +264,18 @@ CARD_NO_DOF_ROUTES = {
         CARD_ALPHA_DEPTH_ROUTE,
         CARD_ALPHA_ROUTE,
         CARD_RAMP_FOG_ALPHA_DEPTH,
+    )
+}
+CARD_OVERLAY_ROUTES = {
+    route: (route[0], route[1], f"{route[2]}, no depth test")
+    for route in (
+        CARD_DEPTH_ROUTE,
+        CARD_ALPHA_DEPTH_ROUTE,
+        CARD_RAMP_ALPHA,
+        CARD_RAMP_FOG_ALPHA,
+        CARD_RAMP_FOG_ALPHA_DEPTH,
+        CARD_RAMP_ADD,
+        CARD_RAMP_DEPTH,
     )
 }
 CARD_SUPPRESSED_FOG_ROUTES = {
@@ -291,7 +293,6 @@ class BillboardProfile:
     feather: float = 0
     fade_start: float = 10
     fade_end: float = 20
-    uber_size: int = 128
     ramp: PurePosixPath | None = None
     min_size: float = 0
     max_size: float = 20
@@ -305,285 +306,125 @@ class BillboardProfile:
     blend_frames: bool = True
     cutoff: float = 0.001
     fog_amount: float = 1
+    ignore_z: bool = False
+    color_from_alpha: bool = False
+    alpha_from_red: bool = False
+    dof_scale: float = 1
+    dof_threshold: float = 1
+    transform: tuple[tuple[float, ...], tuple[float, float]] | None = None
 
     @property
     def display_route(self):
+        if self.ignore_z and self.route in CARD_OVERLAY_ROUTES:
+            return CARD_OVERLAY_ROUTES[self.route]
         if self.suppress_fog:
-            return CARD_SUPPRESSED_FOG_ROUTES[self.route]
-        return CARD_NO_DOF_ROUTES[self.route] if self.no_dof else self.route
+            return CARD_SUPPRESSED_FOG_ROUTES.get(self.route, self.route)
+        return CARD_NO_DOF_ROUTES.get(self.route, self.route) if self.no_dof else self.route
 
 
-def billboard_ramp_profile(reference, options, brightness, depth):
-    ramp = base_texture_reference(options.pop("$ramptexture"))
-    min_size = float(options.pop("$minsize", "0"))
-    add_self = float(options.pop("$addself", "0"))
-    if not 0 <= min_size <= 1 or not 0 <= add_self <= 2:
-        raise ValueError("Unsupported SpriteCard color-ramp size or self-blend.")
-    responsive = options.get("$tsaafullyresponsive") == "1"
-    if responsive:
-        motion = {
-            key: options.pop(key, None)
-            for key in (
-                "$tsaafullyresponsive",
-                "$tsaamotionalphathreshold",
-                "$tsaamotionalpharamp",
-            )
-        }
-        if motion != {
-            "$tsaafullyresponsive": "1",
-            "$tsaamotionalphathreshold": "0.01",
-            "$tsaamotionalpharamp": "10",
-        }:
-            raise ValueError("This SpriteCard ramp has no verified responsive motion layout.")
-    core = {"$texcolorfromalpha": "1", "$vertexcolor": "1", "$translucent": "1"}
-    if depth == "0" and add_self == 0 and options == core:
-        return BillboardProfile(reference, CARD_RAMP_ALPHA, brightness, ramp=ramp, min_size=min_size)
-    if depth not in ("0", "1"):
-        raise ValueError("Unsupported SpriteCard color-ramp depth mode.")
-    feather = 0
-    if depth == "1":
-        distance = float(options.pop("$depthblendscale", "20"))
-        if not 1 <= distance <= 1024:
-            raise ValueError("The SpriteCard depth feather distance must be between 1 and 1024.")
-        feather = 1 / distance
-    if add_self == 0 and "$additive" not in options:
-        if options.get("$nocull") == "1":
-            del options["$nocull"]
-        start = float(options.pop("$startfadesize", "10"))
-        end = float(options.pop("$endfadesize", "20"))
-        expected = core | {"$vertexfogamount": "1"}
-        if options in (expected, expected | {"$vertexalpha": "1"}) and 0 <= start < end <= 20:
-            route = CARD_RAMP_FOG_ALPHA_DEPTH if depth == "1" else CARD_RAMP_FOG_ALPHA
-            return BillboardProfile(reference, route, brightness, feather, start, end, ramp=ramp, min_size=min_size)
-    expected = core | CARD_FOG_FLAGS
-    if add_self:
-        expected |= {"$vertexalpha": "1"}
-    arc = depth == "0" and add_self == 2 and options == CARD_FOG_FLAGS | {"$texcolorfromalpha": "1"}
-    generic_core = {"$texcolorfromalpha": "1", "$vertexcolor": "1", "$vertexalpha": "1", "$translucent": "1"}
-    if options in (generic_core, generic_core | {"$additive": "1"}):
-        route = CARD_RAMP_DEPTH if depth == "1" else CARD_RAMP_ADD
-        return BillboardProfile(reference, route, brightness, feather, ramp=ramp, min_size=min_size, add_self=add_self)
-    if options != expected and not arc:
-        raise ValueError("Unsupported SpriteCard color-ramp directives.")
-    if responsive and not arc:
-        raise ValueError("This SpriteCard ramp has no verified responsive motion layout.")
-    route = CARD_RAMP_DEPTH if depth == "1" else CARD_RAMP_ADD
-    return BillboardProfile(
-        reference,
-        route,
-        brightness,
-        feather,
-        ramp=ramp,
-        min_size=min_size,
-        add_self=add_self,
-        responsive_motion=responsive,
-    )
+def card_route(*, additive, ramp, depth, ignore_z, fog, alpha_from_red):
+    """The label of a combination of switches. The switches themselves are in the profile."""
+    if ramp:
+        if additive:
+            return CARD_RAMP_DEPTH if depth else CARD_RAMP_ADD
+        return CARD_RAMP_FOG_ALPHA_DEPTH if depth else CARD_RAMP_FOG_ALPHA if fog else CARD_RAMP_ALPHA
+    if depth:
+        return CARD_DEPTH_ROUTE if additive else CARD_ALPHA_DEPTH_ROUTE
+    if additive:
+        if ignore_z:
+            return CARD_NO_Z_ROUTE if fog else CARD_UNFOGGED_ROUTE
+        return CARD_ROUTE if fog else CARD_UNFOGGED_Z_ROUTE
+    if ignore_z:
+        return CARD_ALPHA_RED_ROUTE if alpha_from_red else CARD_ALPHA_NO_Z if fog else CARD_ALPHA_UNFOGGED_NO_Z
+    return CARD_ALPHA_ROUTE
 
 
 def billboard_profile(vmt, parsed=None):
+    """Read every SpriteCard setting by itself: each switch has its own effect, in any combination with the others."""
     reference, options = parsed if parsed is not None else parse_spritecard(vmt)
     options = options.copy()
-    no_dof = options.pop("$disabledof", "0")
-    no_tsaa = options.pop("$disabletsaa", "0")
-    combined = options.pop("$nodoftsaa", "0")
-    if combined not in ("0", "1"):
-        raise ValueError("SpriteCard combined DOF/TSAA disable must be 0 or 1.")
-    if combined == "1":
-        if no_dof not in ("0", "1") or no_tsaa not in ("0", "1"):
-            raise ValueError("SpriteCard DOF/TSAA disable flags must be 0 or 1.")
-        no_dof = no_tsaa = "1"
-    blend_frames = options.pop("$blendframes", "1")
-    if blend_frames not in ("0", "1"):
-        raise ValueError("SpriteCard frame blending must be 0 or 1.")
-    if (no_dof, no_tsaa) not in (("0", "0"), ("1", "1")):
+
+    def flag(key, default="0"):
+        value = options.pop(key, default)
+        if value not in ("0", "1"):
+            raise ValueError(f"SpriteCard {key} must be 0 or 1.")
+        return value == "1"
+
+    def number(key, default, low=0.0, high=math.inf):
+        value = float(options.pop(key, default))
+        if not math.isfinite(value) or not low <= value <= high:
+            raise ValueError(f"SpriteCard {key} is out of range.")
+        return value
+
+    if flag("$splinetype"):
+        raise ValueError("A SpriteCard billboard has no spline.")
+    no_dof, no_tsaa = flag("$disabledof"), flag("$disabletsaa")
+    if flag("$nodoftsaa"):
+        no_dof = no_tsaa = True
+    if no_dof != no_tsaa:
         raise ValueError("This SpriteCard route requires DOF and TSAA to be disabled together.")
-    motion = None
-    if '$ramptexture' not in options and any(k in options for k in ('$tsaaresponsive', '$tsaafullyresponsive')):
-        responsive = options.pop('$tsaaresponsive', '0')
-        fully = options.pop('$tsaafullyresponsive', '0')
-        threshold = float(options.pop('$tsaamotionalphathreshold', '.1'))
-        ramp = float(options.pop('$tsaamotionalpharamp', '1'))
-        if (
-            responsive not in ('0', '1')
-            or fully not in ('0', '1')
-            or not math.isfinite(threshold)
-            or not 0 <= threshold <= 1
-            or not math.isfinite(ramp)
-            or not 0 <= ramp <= 1e6
-        ):
-            raise ValueError('Invalid SpriteCard TSAA responsiveness controls.')
-        motion = dict(
-            responsive_motion=responsive == '1' or fully == '1',
-            motion_threshold=threshold,
-            motion_ramp=ramp,
-            motion_mode=(0x2000 if responsive == '1' else 0) | (0x4000 if fully == '1' else 0),
-        )
-    profile = replace(billboard_profile_for_options(reference, options), blend_frames=blend_frames == "1")
-    if motion:
-        profile = replace(profile, **motion)
-    if no_dof == "1":
-        if profile.route not in CARD_NO_DOF_ROUTES or profile.suppress_fog:
-            raise ValueError("This SpriteCard layout has no verified DOF/TSAA-disabled shader.")
-        return replace(profile, no_dof=True)
-    return profile
-
-
-def billboard_profile_for_options(reference, options):
-    brightness = float(options.pop("$overbrightfactor", "1"))
-    if not 0 <= brightness <= 64:
-        raise ValueError("The SpriteCard overbright factor must be between 0 and 64.")
-    depth = options.pop("$depthblend", "0")
-    if "$ramptexture" in options:
-        return billboard_ramp_profile(reference, options, brightness, depth)
-    if depth not in ("0", "1"):
-        raise ValueError("Unsupported SpriteCard depth blend mode.")
-    if depth == "0":
-        tint ={"$vertexcolor": "1", "$vertexalpha": "1"}
-        if options == CARD_FOG_FLAGS | CARD_TINT_FLAGS | {"$nofog": "1"}:
-            return BillboardProfile(reference, CARD_ROUTE, brightness, suppress_fog=True)
-        if options == CARD_FOG_FLAGS | tint | {"$nofog": "1", "$ignorez": "1"}:
-            return BillboardProfile(reference, CARD_NO_Z_ROUTE, brightness, suppress_fog=True)
-        if options == CARD_FOG_FLAGS | CARD_TINT_FLAGS | {"$muloutputbyalpha": "1"}:
-            return BillboardProfile(reference, CARD_ROUTE, brightness)
-    if depth == "0":
-        sizes = {"$minsize", "$maxsize"}
-        remaining = {key: value for key, value in options.items() if key not in sizes}
-        if sizes <= options.keys() and remaining == CARD_FOG_FLAGS | CARD_TINT_FLAGS | {"$nocull": "1"}:
-            minimum, maximum = float(options["$minsize"]), float(options["$maxsize"])
-            if 0 < minimum <= maximum <= 20:
-                return BillboardProfile(reference, CARD_ROUTE, brightness, min_size=minimum, max_size=maximum)
-    alpha_flags = (CARD_ALPHA_FLAGS, CARD_ALPHA_FLAGS | CARD_TINT_FLAGS)
-    # SpriteCard's ordinary non-additive draw blends texture/vertex alpha even
-    # without an explicit $translucent key. Keep the original frame/fog options;
-    # do not reinterpret a particle card as an opaque world material.
-    # Concept reference: Valve's spritecard.cpp SHADOW_STATE blend selection.
-    if depth == "0" and options in (
-        {"$vertexfogamount": "1"},
-        {"$vertexfogamount": "1", "$vertexcolor": "1", "$vertexalpha": "1"},
-    ):
-        return BillboardProfile(reference, CARD_ALPHA_ROUTE, brightness)
-    # Additive blending already selects the translucent pass. The explicit
-    # translucent flag does not change it; vertex-color/alpha inputs retain the
-    # same renderer ABI used by the existing unqualified additive route.
-    additive_flags = (
-        CARD_FOG_FLAGS,
-        CARD_FOG_FLAGS | CARD_TINT_FLAGS,
-        CARD_FOG_FLAGS | {"$vertexcolor": "1", "$vertexalpha": "1"},
-        CARD_FOG_FLAGS | {"$translucent": "1"},
-    )
-    unfogged_flags = {"$additive": "1", "$vertexcolor": "1", "$vertexalpha": "1"}
-    if depth == "0" and options in (unfogged_flags, unfogged_flags | {"$translucent": "1"}):
-        return BillboardProfile(reference, CARD_UNFOGGED_Z_ROUTE, brightness)
-    additive_flags += (CARD_FOG_FLAGS | {"$vertexcolor": "1", "$translucent": "1"},)
-    additive_flags += (CARD_FOG_FLAGS | {"$vertexcolor": "1", "$vertexalpha": "1"},)
-    if depth == "0" and options == CARD_ALPHA_FLAGS | CARD_TINT_FLAGS | {
-        "$texalphafromcolor": "1",
-        "$ignorez": "1",
-    }:
-        return BillboardProfile(reference, CARD_ALPHA_RED_ROUTE, brightness)
-    if depth == "0" and (options in alpha_flags or options in tuple(flags | {"$nocull": "1"} for flags in alpha_flags)):
-        return BillboardProfile(reference, CARD_ALPHA_ROUTE, brightness)
-    if depth == "0" and options == CARD_ALPHA_FLAGS | CARD_TINT_FLAGS | {"$nocull": "1", "$ignorez": "1"}:
-        return BillboardProfile(reference, CARD_ALPHA_NO_Z, brightness)
-    if depth == "0" and options == CARD_TINT_FLAGS | {"$nocull": "1", "$ignorez": "1"}:
-        return BillboardProfile(reference, CARD_ALPHA_UNFOGGED_NO_Z, brightness)
-    if depth == "1":
-        distance = float(options.pop("$depthblendscale", "20"))
-        if not 1 <= distance <= 1024:
-            raise ValueError("The SpriteCard depth feather distance must be between 1 and 1024.")
-        if options.get("$nocull", "1") == "1":
-            options.pop("$nocull", None)
-        start = float(options.pop("$startfadesize", "10"))
-        end = float(options.pop("$endfadesize", "20"))
-        depth_route = None
-        if options in additive_flags:
-            depth_route = CARD_DEPTH_ROUTE
-        elif options in alpha_flags:
-            depth_route = CARD_ALPHA_DEPTH_ROUTE
-        if depth_route is not None:
-            if not 0 <= start < end <= 20:
-                raise ValueError("Expected SpriteCard fade start and end between 0 and 20 with start before end.")
-            return BillboardProfile(reference, depth_route, brightness, 1 / distance, start, end)
-    if depth == "0":
-        additive_options = options.copy()
-        if additive_options.get("$nocull") == "1":
-            del additive_options["$nocull"]
-        start = float(additive_options.pop("$startfadesize", "10"))
-        end = float(additive_options.pop("$endfadesize", "20"))
-        if additive_options in additive_flags and 0 <= start < end <= 20:
-            return BillboardProfile(reference, CARD_ROUTE, brightness, fade_start=start, fade_end=end)
-    if depth == "0" and options == CARD_FOG_FLAGS | CARD_TINT_FLAGS | {"$ignorez": "1"}:
-        return BillboardProfile(reference, CARD_NO_Z_ROUTE, brightness, uber_size=80)
-    if depth == "0" and options in (
-        CARD_FOG_FLAGS | {"$ignorez": "1"},
-        CARD_FOG_FLAGS | {"$ignorez": "1", "$muloutputbyalpha": "1"},
-    ):
-        return BillboardProfile(reference, CARD_NO_Z_ROUTE, brightness)
-    if depth == "0" and options == (CARD_FOG_FLAGS | CARD_TINT_FLAGS | {"$ignorez": "1", "$nocull": "1"}):
-        return BillboardProfile(reference, CARD_NO_Z_ROUTE, brightness)
-    if depth == "0" and options == {
-        "$additive": "1",
-        "$vertexfogamount": "0",
-        "$vertexcolor": "1",
-        "$translucent": "1",
-        "$nocull": "1",
-        "$ignorez": "1",
-    }:
-        return BillboardProfile(reference, CARD_UNFOGGED_ROUTE, brightness)
-    unfogged = {"$additive": "1", "$muloutputbyalpha": "1", "$ignorez": "1"}
-    if depth == "0" and options in (unfogged, unfogged | {"$translucent": "1"}):
-        return BillboardProfile(reference, CARD_UNFOGGED_ROUTE, brightness)
-    # Native SpriteCard switches compose independently: fog amount, alpha test,
-    # self-blend, particle lighting and vertex modulation use the same ABI.
-    remaining = options.copy()
-    fog = float(remaining.pop("$vertexfogamount", "0"))
-    additive = remaining.pop("$additive", "0")
-    alpha = remaining.pop("$translucent", "0")
-    add_self = float(remaining.pop("$addself", "0"))
-    cutoff = float(remaining.pop("$alphatestreference", ".001"))
-    minimum = float(remaining.pop("$minsize", "0"))
-    maximum = float(remaining.pop("$maxsize", "20"))
-    fade_start = float(remaining.pop("$startfadesize", "10"))
-    fade_end = float(remaining.pop("$endfadesize", "20"))
-    if depth == "0":
-        remaining.pop("$depthblendscale", None)  # inactive source permutation parameter
+    responsive, fully = flag("$tsaaresponsive"), flag("$tsaafullyresponsive")
+    motion_threshold = number("$tsaamotionalphathreshold", ".1", high=1)
+    motion_ramp = number("$tsaamotionalpharamp", "1")
+    # The renderer always gives the particle's colour and alpha and draws both sides, so these say what already happens.
+    # Every output is multiplied by alpha.
     for key in ("$vertexcolor", "$vertexalpha", "$nocull", "$muloutputbyalpha", "$no_fullbright"):
-        value = remaining.pop(key, "1")
-        if value != "1":
-            raise ValueError("Unsupported SpriteCard boolean " + key)
-    if (
-        not remaining
-        and 0 <= fog <= 1
-        and additive in ("0", "1")
-        and alpha in ("0", "1")
-        and 0 <= add_self <= 2
-        and 0 <= cutoff <= 1
-    ):
-        route = (
-            (CARD_DEPTH_ROUTE if additive == "1" else CARD_ALPHA_DEPTH_ROUTE)
-            if depth == "1"
-            else (CARD_ROUTE if additive == "1" else CARD_ALPHA_ROUTE)
-        )
-        feather = 1 / distance if depth == "1" else 0
-        return BillboardProfile(
-            reference,
-            route,
-            brightness,
-            feather,
-            add_self=add_self,
-            cutoff=cutoff,
-            fog_amount=fog,
-            min_size=minimum,
-            max_size=maximum,
-            fade_start=fade_start,
-            fade_end=fade_end,
-        )
-    raise ValueError("This SpriteCard billboard uses settings outside the verified layouts.")
+        if not flag(key, "1"):
+            raise ValueError(f"SpriteCard {key} 0 has no conversion.")
+    flag("$translucent")  # A card that is not additive blends by alpha with or without it.
+    additive, ignore_z, alpha_from_red = flag("$additive"), flag("$ignorez"), flag("$texalphafromcolor")
+    suppress_fog, fog = flag("$nofog"), number("$vertexfogamount", "0", high=1)
+    depth = number("$depthblend", "0") != 0  # a switch: the distance is $depthblendscale
+    distance = number("$depthblendscale", "20")
+    if depth and not distance:
+        raise ValueError("SpriteCard $depthblendscale must be above 0.")
+    fade_start, fade_end = number("$startfadesize", "10"), number("$endfadesize", "20")
+    min_size, max_size = number("$minsize", "0"), number("$maxsize", "20")
+    if fade_start >= fade_end or min_size > max_size:
+        raise ValueError("A SpriteCard size range ends before it starts.")
+    ramp, transform = options.pop("$ramptexture", None), options.pop("$basetexturetransform", None)
+    profile = BillboardProfile(
+        reference,
+        card_route(
+            additive=additive,
+            ramp=ramp is not None,
+            depth=depth,
+            ignore_z=ignore_z,
+            fog=fog > 0,
+            alpha_from_red=alpha_from_red,
+        ),
+        brightness=number("$overbrightfactor", "1"),
+        feather=1 / distance if depth else 0,
+        fade_start=fade_start,
+        fade_end=fade_end,
+        ramp=base_texture_reference(ramp) if ramp is not None else None,
+        min_size=min_size,
+        max_size=max_size,
+        add_self=number("$addself", "0"),
+        no_dof=no_dof,
+        suppress_fog=suppress_fog,
+        responsive_motion=responsive or fully,
+        motion_threshold=motion_threshold,
+        motion_ramp=motion_ramp,
+        motion_mode=(0x2000 if responsive else 0) | (0x4000 if fully else 0),
+        blend_frames=flag("$blendframes", "1"),
+        cutoff=number("$alphatestreference", ".001", high=1),
+        fog_amount=fog,
+        ignore_z=ignore_z,
+        color_from_alpha=flag("$texcolorfromalpha"),
+        alpha_from_red=alpha_from_red,
+        dof_scale=number("$dofopacityscaler", "1"),
+        dof_threshold=number("$dofopacityscalerthreshold", "1"),
+        transform=texture_transform(transform) if transform is not None else None,
+    )
+    if options:
+        raise ValueError("Unsupported SpriteCard settings: " + ", ".join(sorted(options)) + ".")
+    return profile
 
 
 def billboard_uber(profile):
     route = profile.route
-    buffer = bytearray(profile.uber_size)
+    buffer = bytearray(128)
     fog = profile.fog_amount if not profile.suppress_fog and route not in CARD_NO_FOG_ROUTES else 0
     fog_color = int(route in CARD_ALPHA_ROUTES)
     struct.pack_into(
@@ -600,13 +441,14 @@ def billboard_uber(profile):
         fog_color,
     )
     struct.pack_into("<3fI", buffer, 32, profile.feather, profile.brightness, profile.add_self, 0xFFFFFFFF)
-    struct.pack_into("<2f2I", buffer, 48, 1, 1, 0xFFFFFFFF, 0xFFFFFFFF)
+    struct.pack_into("<2f2I", buffer, 48, profile.dof_scale, profile.dof_threshold, 0xFFFFFFFF, 0xFFFFFFFF)
     struct.pack_into("<4f", buffer, 64, profile.cutoff, 0.9, 10, 0)
     if profile.responsive_motion:
         struct.pack_into("<2fI", buffer, 68, profile.motion_threshold, profile.motion_ramp, profile.motion_mode)
-    if len(buffer) == 128:
-        for offset in (88, 112):
-            struct.pack_into("<f", buffer, offset, -0.0)
+    for offset in (88, 112):
+        struct.pack_into("<f", buffer, offset, -0.0)
+    if profile.transform is not None:
+        struct.pack_into("<6f", buffer, 80, *profile.transform[0], *profile.transform[1])
     return bytes(buffer)
 
 
@@ -621,21 +463,24 @@ def import_billboard_vmt(source, destination, package_name, material_name, profi
         image, txan, atlas_rects = convert_sheet(original)
         animation = True
     else:
-        image = vtf_to_dds(original, alpha_as_red=profile.ramp is not None)
+        image = vtf_to_dds(original)
     alpha = route in CARD_ALPHA_ROUTES
     depth = route in CARD_DEPTH_ROUTES
-    no_fog = route in CARD_NO_FOG_ROUTES
+    no_fog = route in CARD_NO_FOG_ROUTES and not profile.responsive_motion  # the motion layout has fog
+    intensity_only = struct.unpack_from('<I', original, 52)[0] == 8  # A8: the only channel is alpha, kept in red
     options = {
         "DEPTH_FEATHER": depth,
         "NO_FOG": no_fog,
         "TRANSLUCENT": alpha,
-        "ALPHA_FROM_RED": route == CARD_ALPHA_RED_ROUTE,
+        "ALPHA_FROM_RED": profile.alpha_from_red,
+        "COLOR_FROM_ALPHA": profile.color_from_alpha and not (intensity_only and profile.ramp),
         "COLOR_RAMP": profile.ramp is not None,
         "RAMP_ADDSELF": bool(profile.add_self),
+        "UV_TRANSFORM": profile.transform is not None,
         "NO_DOF": profile.no_dof,
         "MOTION": profile.responsive_motion,
         "NO_FRAME_BLEND": not profile.blend_frames,
-        "ALPHA_IN_RED": struct.unpack_from('<I', original, 52)[0] == 8 and profile.ramp is None,
+        "ALPHA_IN_RED": intensity_only and profile.ramp is None,
     }
     preamble = "".join(f"#define RESOURCE_SPRITE_{name} 1\n" for name, active in options.items() if active).encode(
         "ascii"
@@ -651,7 +496,7 @@ def import_billboard_vmt(source, destination, package_name, material_name, profi
     state = target_material({}) | {
         "glueFlags": f"0x{0x8082 | (0 if alpha else 4) | (0x20000 if depth else 0):X}",
         "blendStateMask": "0xB" if depth else "0x7",
-        "depthStencilFlags": "0x0" if route in CARD_NO_Z_ROUTES else "0x7",
+        "depthStencilFlags": "0x0" if profile.ignore_z else "0x7",
     }
     if alpha:
         state["blendStates"] = list(CARD_ALPHA_BLEND)  # copied: patched below for responsive motion
@@ -878,6 +723,7 @@ SUPPORTED_MATERIAL_ROUTES = (
     CARD_RAMP_DEPTH,
     *CARD_NO_DOF_ROUTES.values(),
     *CARD_SUPPRESSED_FOG_ROUTES.values(),
+    *CARD_OVERLAY_ROUTES.values(),
     depth_route('fix'),
     *FIX_COLOR_ROUTES.values(),
     FIX_TWO_SIDED_ROUTE,

@@ -6,7 +6,6 @@ import math
 import os
 import subprocess
 from pathlib import Path
-import shutil
 import struct
 import sys
 from tempfile import TemporaryDirectory
@@ -295,7 +294,7 @@ def convert_opaque(
     for path in (tool / "shader_tool", tool / "shader_tool" / "converter-prototype"):
         if str(path) not in sys.path:
             sys.path.insert(0, str(path))
-    from material_creator import _publish_project, save_project
+    from material_creator import _publish_project, add_pass_material, save_project
 
     source, destination = Path(source).resolve(strict=True), Path(destination).resolve()
     material_name = materials._safe_name(material_name)
@@ -389,6 +388,7 @@ def convert_opaque(
             bytes(constants),
             _color_wrapper(scratch, SHADERS, profile, base_atlas, draw_family=draw_family),
             textures,
+            private=True,
         )
         build = json.loads(manifest.read_bytes())
         main = build["files"].pop()
@@ -405,7 +405,6 @@ def convert_opaque(
                     depth[vsm] = depth_wrapper(folder, vsm)
                 else:
                     depth[vsm] = _depth_wrapper(folder, SHADERS, vsm)
-            child = scratch / f"mat-{suffix}"
             pass_state = state | {
                 "glueFlags": "0x10200480" if vsm else "0x10200400",
                 "glueFlags2": "0x100000",
@@ -417,15 +416,15 @@ def convert_opaque(
                 "$textureTypes": {},
                 "$textures": {},
             }
-            child_manifest = save_project(
-                child, package_name, f"{material_name}_depth_{suffix}", pass_state, bytes(544), depth[vsm], {}
+            main_material[field] = add_pass_material(
+                staged / "assets",
+                build,
+                f"{material_name}_depth_{suffix}",
+                pass_state,
+                bytes(544),
+                depth[vsm],
+                {},
             )
-            for entry in json.loads(child_manifest.read_bytes())["files"]:
-                if entry not in build["files"]:
-                    build["files"].append(entry)
-                if entry["_type"] == "matl":
-                    main_material[field] = entry["_path"]
-            shutil.copytree(child / "assets", staged / "assets", dirs_exist_ok=True)
 
         companion = f"material/{material_name}_colpass_{draw_family}.rpak"
         companion_path = (staged / "assets" / companion).with_suffix(".json")

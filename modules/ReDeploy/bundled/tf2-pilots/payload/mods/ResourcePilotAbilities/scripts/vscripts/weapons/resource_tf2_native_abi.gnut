@@ -1,0 +1,74 @@
+untyped
+
+global function ResourceTF2Ability_FireGrenade
+global function ResourceTF2Ability_Grenade_OnWeaponTossReleaseAnimEvent
+global function ResourceTF2Ability_Grenade_OnWeaponDeactivate
+global function ResourceTF2Ability_Grenade_OnWeaponTossPrep
+#if SERVER
+global function ResourceTF2Ability_HoloAssetsInit
+global function ResourceTF2Ability_Battery_StartFX
+global function ResourceTF2Ability_Battery_StopFX
+
+global int ResourceTF2Ability_HOLO_PILOT_TRAIL_FX
+global const asset ResourceTF2Ability_FLAG_FX_ENEMY = $"resource/tf2/abilities/P_flag_fx_foe"
+#endif
+
+entity function ResourceTF2Ability_FireGrenade( entity weapon, vector pos, vector velocity, vector angularVelocity, float fuseTime, int touchDamageType, int explosionDamageType, bool predicted, bool lagCompensated, bool scriptDamage )
+{
+    WeaponFireGrenadeParams params
+    params.pos = pos
+    params.vel = velocity
+    params.angVel = angularVelocity
+    params.fuseTime = fuseTime
+    params.scriptTouchDamageType = touchDamageType
+    params.scriptExplosionDamageType = explosionDamageType
+    params.clientPredicted = predicted
+    params.lagCompensated = lagCompensated
+    params.useScriptOnDamage = scriptDamage
+    return weapon.FireWeaponGrenade( params )
+}
+
+var function ResourceTF2Ability_Grenade_OnWeaponTossReleaseAnimEvent( entity weapon, WeaponPrimaryAttackParams attackParams )
+{
+    return Grenade_OnWeaponTossReleaseAnimEvent( weapon, attackParams )
+}
+
+void function ResourceTF2Ability_Grenade_OnWeaponDeactivate( entity weapon )
+{
+    Grenade_OnWeaponDeactivate( weapon )
+}
+
+void function ResourceTF2Ability_Grenade_OnWeaponTossPrep( entity weapon, WeaponTossPrepParams prepParams )
+{
+    Grenade_OnWeaponTossPrep( weapon, prepParams )
+}
+
+#if SERVER
+void function ResourceTF2Ability_HoloAssetsInit()
+{
+    ResourceTF2Ability_HOLO_PILOT_TRAIL_FX = PrecacheParticleSystem( $"resource/tf2/abilities/P_ar_holopilot_trail" )
+    PrecacheParticleSystem( ResourceTF2Ability_FLAG_FX_ENEMY )
+    PrecacheParticleSystem( $"resource/tf2/abilities/P_xo_battery" )
+    PrecacheParticleSystem( $"resource/tf2/abilities/P_xo_battery_amped" )
+}
+
+void function ResourceTF2Ability_Battery_StartFX( entity battery )
+{
+    if ( !IsValid( battery ) )
+        return
+    ResourceTF2Ability_Battery_StopFX( battery )
+    int attachID = battery.LookupAttachment( "fx_center" )
+    asset fx = battery.GetSkin() == 2 ? $"resource/tf2/abilities/P_xo_battery_amped" : $"resource/tf2/abilities/P_xo_battery"
+    battery.e.fxArray.append( StartParticleEffectOnEntity_ReturnEntity( battery, GetParticleSystemIndex( fx ), FX_PATTACH_POINT_FOLLOW, attachID ) )
+}
+
+void function ResourceTF2Ability_Battery_StopFX( entity battery )
+{
+    if ( !IsValid( battery ) )
+        return
+    foreach ( entity fx in battery.e.fxArray )
+        if ( IsValid( fx ) )
+            EffectStop( fx )
+    battery.e.fxArray.clear()
+}
+#endif

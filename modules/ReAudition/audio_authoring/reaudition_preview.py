@@ -335,9 +335,10 @@ def read_preview(path, processing=None, offset=0, *, full=False):
         return channels, rate, samples, wav.getnframes() > first + frame_count
 
 
-def preview_source(path, ship, processing=None, offset=0, *, full=True):
+def bink_codec(path, ship):
+    """The Bink decoder of the game this source belongs to, or None for a WAV."""
     if path.suffix.casefold() == ".wav":
-        return read_preview(path, processing, offset, full=full)
+        return None
     if path.suffix.casefold() != ".bcf":
         raise ValueError("Choose a WAV or Bink Audio source to preview.")
     codec_file = ship.parent.parent / "binkawin64.dll"
@@ -345,6 +346,24 @@ def preview_source(path, ship, processing=None, offset=0, *, full=True):
         codec_file = ship.parent.parent / "bin" / "x64_retail" / "binkawin64.dll"
     if not codec_file.is_file():
         raise ValueError("Set the Miles audio folder to preview Bink Audio sources.")
+    return codec_file
+
+
+def decode_here(path, ship):
+    """preview_source of a whole recording inside this process, for a worker that decodes many of them."""
+    codec_file = bink_codec(path, ship)
+    if codec_file is None:
+        return read_preview(path, full=True)
+    c.WinDLL("kernel32", winmode=0x800).SetErrorMode(0x8003)
+    target = path.with_name(path.name + ".wav")
+    decode_bink(path, codec_file, target, full=True)
+    return read_preview(target, full=True)
+
+
+def preview_source(path, ship, processing=None, offset=0, *, full=True):
+    codec_file = bink_codec(path, ship)
+    if codec_file is None:
+        return read_preview(path, processing, offset, full=full)
     with TemporaryDirectory(prefix="reverberate-preview-") as directory:
         target = Path(directory) / "preview.wav"
         command = [

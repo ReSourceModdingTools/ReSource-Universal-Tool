@@ -61,9 +61,23 @@ class PluginInfo(unittest.TestCase):
         for game in (g for g in profiles['games'].values() if g.get('pluginDir')):
             loader = game.get('pluginLoader')
             for with_loader in (True, False) if loader else (False,):
-                for label in [i['label'] for i in replug.bundled_plugins()[0] if i['binaries']]:
+                for label in [
+                    i['label'] for i in replug.bundled_plugins()[0]
+                    if i['binaries'] and not (loader and loader['file'] in i['files'])
+                ]:
                     with self.subTest(game=game['label'], loader=with_loader, plugin=label):
                         self.check_offer(game, loader if with_loader else None, label)
+
+    def test_mods_that_come_with_rut_have_their_plugins(self):
+        """No bundled mod names a plugin that is not built or that RUT cannot offer."""
+        plugins = {i['id']: i for i in replug.bundled_plugins()[0]}
+        for path in (ROOT / 'modules/ReDeploy/bundled').glob('*/mod.json'):
+            for name in json.loads(path.read_text(encoding='utf-8')).get('plugins', []):
+                with self.subTest(mod=path.parent.name, plugin=name):
+                    info = plugins[name]
+                    self.assertTrue(info['binaries'], 'plugin.json has no "binaries"')
+                    for file in info['files']:
+                        self.assertTrue((ROOT / info['binaries'] / file).is_file(), file + ' is not built')
 
     def check_offer(self, game, loader, label):
         with tempfile.TemporaryDirectory() as work, mock.patch.object(replug, '_running', return_value=False):
@@ -102,8 +116,150 @@ class PluginInfo(unittest.TestCase):
             replug.remove(root, names)
             self.assertEqual(files(), before)
 
+
+class Loader(unittest.TestCase):
+    """The plugin loader RUT comes with, on game folders made for the test. The DLLs of others are stand-ins."""
+
+    def setUp(self):
+        games = json.loads(replug.PROFILES.read_text(encoding='utf-8'))['games'].values()
+        self.profile = next((g for g in games if g.get('pluginLoader')), None)
+        info = self.profile and replug._bundled(self.profile['pluginLoader']['file'])
+        if not info:
+            self.skipTest('no game loads plugins through a loader')
+        self.dll = ROOT / info['binaries'] / info['files'][0]
+        if not self.dll.is_file():
+            self.skipTest('the loader is not built')
+        work = tempfile.TemporaryDirectory()
+        self.addCleanup(work.cleanup)
+        self.root = Path(work.name).resolve() / 'game'
+        self.other = Path(work.name).resolve() / 'Other.dll'
+        self.write(self.other, b'other')
+        self.write(self.root / self.profile['executable'], b'')
+        self.layout = replug.Layout(self.root)
+        real = replug._check_plugin
+        for name, value in (
+            ('_running', lambda root: False),
+            ('_check_plugin', lambda layout, dll: real(layout, dll) if layout.is_loader(dll.name) else None),
+        ):
+            patcher = mock.patch.object(replug, name, value)
+            patcher.start()
+            self.addCleanup(patcher.stop)
+
+    @staticmethod
+    def write(path, data):
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(data)
+
+    def files(self):
+        return {p.relative_to(self.root).as_posix(): p.read_bytes() for p in self.root.rglob('*')
+                if p.is_file() and replug.STATE not in p.parts}
+
+    def active(self):
+        return replug.Layout(self.root).active()
+
+    def test_empty_game(self):
+        before = self.files()
+        replug.install(self.root, [self.dll])
+        self.assertTrue(self.layout.loader.is_file())
+        self.assertEqual(self.active(), [])
+        replug.install(self.root, [self.other])
+        self.assertEqual(self.active(), ['Other.dll'])
+        replug.remove(self.root, ['Other.dll', self.dll.name])
+        self.assertEqual(self.files(), before)
+
+    def test_direct_plugin_keeps_loading(self):
+        self.write(self.layout.direct / 'Mine.dll', b'mine')
+        self.write(self.layout.direct / 'Mine.json', b'settings')
+        before = self.files()
+        value = replug.install(self.root, [self.dll])
+        self.assertEqual([p.name for p in self.layout.direct.glob('*.dll')], [self.dll.name])
+        self.assertEqual((self.layout.managed / 'Mine.dll').read_bytes(), b'mine')
+        self.assertEqual((self.layout.managed / 'Mine.json').read_bytes(), b'settings')
+        self.assertEqual(self.active(), ['Mine.dll'])
+        self.assertEqual(len(value['moved']), 2)
+        replug.remove(self.root, [self.dll.name])
+        self.assertEqual(self.files(), before)
+
+    def test_direct_plugin_of_rut_keeps_its_record(self):
+        replug.install(self.root, [self.other])
+        before = self.files()
+        with self.assertRaisesRegex(replug.Refused, 'loads only 1'):
+            second = self.other.with_name('Second.dll')
+            self.write(second, b'second')
+            replug.install(self.root, [second])
+        self.assertEqual(self.files(), before)
+        replug.install(self.root, [self.dll, second])
+        self.assertEqual(sorted(self.active()), ['Other.dll', 'Second.dll'])
+        with self.assertRaisesRegex(replug.Refused, 'Remove those first'):
+            replug.remove(self.root, [self.dll.name])
+        replug.remove(self.root, ['Second.dll', self.dll.name])
+        self.assertEqual(self.files(), before)
+        replug.remove(self.root, ['Other.dll'])
+        self.assertEqual(list(self.files()), [self.profile['executable']])
+
+    def test_foreign_loader_stays_and_counts(self):
+        self.write(self.layout.loader, b'from elsewhere')
+        before = self.files()
+        with self.assertRaisesRegex(replug.Refused, 'from elsewhere'):
+            replug.install(self.root, [self.dll])
+        self.assertEqual(self.files(), before)
+        row = next(b for b in replug.listing(self.root)['bundled'] if self.dll.name in b['files'])
+        self.assertEqual((row['installed'], row['sources']), (True, []))
+        replug.install(self.root, [self.other])
+        self.assertEqual(self.active(), ['Other.dll'])
+        with self.assertRaisesRegex(replug.Refused, 'RUT did not install it'):
+            replug.remove(self.root, [self.dll.name])
+
+    def test_standalone_installer_record_is_taken_over(self):
+        self.write(self.layout.loader, b'older')
+        record = self.root / '.resource-plugin-installer/installed.json'
+        target = self.layout.rel(self.layout.loader).replace('/', '\\')
+        self.write(record, json.dumps(dict(Files=[dict(Target=target), dict(Target='keep.txt')])).encode())
+        replug.install(self.root, [self.dll])
+        self.assertEqual(json.loads(record.read_text(encoding='utf-8'))['Files'], [dict(Target='keep.txt')])
+        replug.remove(self.root, [self.dll.name])
+        self.assertEqual(self.layout.loader.read_bytes(), b'older')
+
+    def test_rollback(self):
+        self.write(self.layout.direct / 'Mine.dll', b'mine')
+        before = self.files()
+        installed = replug.install(self.root, [self.dll])['transaction']
+        after = self.files()
+        removed = replug.remove(self.root, [self.dll.name])['transaction']
+        replug.rollback(self.root, removed)
+        self.assertEqual(self.files(), after)
+        replug.rollback(self.root, installed)
+        self.assertEqual(self.files(), before)
+
+    def test_listed_first(self):
+        rows = json.loads(replug.PROFILES.read_text(encoding='utf-8'))['components'].values()
+        first = next(r['installPath'] for r in rows if isinstance(r, dict) and r.get('listFirst'))
+        self.write(self.other.with_name(Path(first).name), b'first')
+        replug.install(self.root, [self.dll, self.other])
+        value = replug.install(self.root, [self.other.with_name(Path(first).name)])
+        self.assertEqual(self.active(), [Path(first).name, 'Other.dll'])
+        self.assertIn('another build', value['notes'][0]['detail'])
+        self.assertTrue(any('another build' in text for text in replug.listing(self.root)['warnings']))
+
+    def test_made_file(self):
+        script = self.other.with_name('maker.py')
+        self.write(script, b"WITHOUT = 'No game.'\nbody = b'made'\ndef make():\n    return body\n")
+        data = [dict(source=script, to='Other.data', make=True, beside=True)]
+        with mock.patch.object(replug, '_bundled', lambda name: dict(data=[dict(d) for d in data], voices=None)):
+            replug.install(self.root, [self.other])
+            made = self.layout.direct / 'Other.data'
+            self.assertEqual(made.read_bytes(), b'made')
+            self.write(script, script.read_bytes().replace(b"b'made'", b'None'))
+            value = replug.install(self.root, [self.other])
+            self.assertIn('No game.', value['notes'][0]['detail'])
+        self.assertEqual(made.read_bytes(), b'made')
+        replug.remove(self.root, ['Other.dll'])
+        self.assertFalse(made.is_file())
+
+
+class Reading(unittest.TestCase):
     def test_missing_binaries_are_not_offered(self):
-        info = dict(label='A', about='B', files=['Missing.dll'], binaries='plugins')
+        info = dict(label='A', about='B', files=['Missing.dll'], binaries='plugins', voices=None)
         with mock.patch.object(replug, 'bundled_plugins', return_value=([info], [])), \
                 mock.patch.object(replug, '_running', return_value=False), tempfile.TemporaryDirectory() as work:
             game = next(iter(json.loads(replug.PROFILES.read_text(encoding='utf-8'))['games'].values()))

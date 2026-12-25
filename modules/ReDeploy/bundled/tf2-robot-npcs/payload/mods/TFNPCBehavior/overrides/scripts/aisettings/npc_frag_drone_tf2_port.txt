@@ -1,0 +1,8 @@
+#base "npc_frag_drone.txt"
+
+npc_frag_drone_tf2_port
+{
+    DefaultModelName "@models/robots/drone_frag/drone_frag.mdl@"
+    DefaultModelName_IMC "@models/robots/drone_frag/drone_frag.mdl@"
+    DefaultModelName_MIL "@models/robots/drone_frag/drone_frag.mdl@"
+}

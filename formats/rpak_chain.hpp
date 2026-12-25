@@ -29,8 +29,8 @@ struct RpakChain
     std::string normalized_sha256;
     std::size_t operations = 0, source_consumed = 0, replacement_consumed = 0;
 };
-// Shared only by readers in one directory scan. The digest also authenticates
-// the chain receipt, so file replacements cannot reuse an old decode.
+// Shared only by the readers of 1 scan. Each file is read, hashed and unpacked once; one that is replaced, with
+// another size or time, is read again.
 class ChainDecodeCache
 {
     struct Impl;
@@ -38,7 +38,7 @@ class ChainDecodeCache
 
   public:
     explicit ChainDecodeCache(std::uint64_t budget);
-    std::shared_ptr<const Bytes> decode(const std::string &, const Bytes &);
+    Impl &state();
 };
 struct ChainDecodeScope
 {
@@ -47,7 +47,7 @@ struct ChainDecodeScope
     ChainDecodeCache *previous;
 };
 // The complete asset table lives in the top patch, before the page commands.
-std::vector<std::uint64_t> patch_asset_guids(const Bytes &top);
+std::vector<std::uint64_t> patch_asset_guids(const fs::path &path, const Bytes &top);
 // Accepts native v7/v8 patch sources; produces a normalized v8 logical image.
 RpakChain reconstruct_rpak_chain(const fs::path &top_path, Bytes top_bytes = {});
 void verify_rpak_chain_sources(const RpakChain &chain);

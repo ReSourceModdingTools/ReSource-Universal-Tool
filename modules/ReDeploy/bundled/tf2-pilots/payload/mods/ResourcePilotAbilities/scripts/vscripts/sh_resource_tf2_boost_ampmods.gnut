@@ -1,0 +1,71 @@
+global function ResourceTF2Boost_GetAmpMods
+
+array<string> function ResourceTF2Boost_GetAmpMods( string weaponClass, bool suppressed = false )
+{
+    switch ( weaponClass )
+    {
+        case "mp_weapon_resource_tf2_alternator_smg":
+            return suppressed ? ["burn_mod_alternator_smg_resource_suppressed"] : ["burn_mod_alternator_smg"]
+        case "mp_weapon_arc_launcher":
+            return suppressed ? ["burn_mod_arc_launcher_resource_suppressed"] : ["burn_mod_arc_launcher"]
+        case "mp_weapon_resource_tf2_autopistol":
+            return suppressed ? ["burn_mod_autopistol_resource_suppressed"] : ["burn_mod_autopistol"]
+        case "mp_weapon_resource_tf2_car":
+            return suppressed ? ["burn_mod_car_resource_suppressed"] : ["burn_mod_car"]
+        case "mp_weapon_resource_tf2_defender":
+            return suppressed ? ["burn_mod_defender_resource_suppressed"] : ["burn_mod_defender"]
+        case "mp_weapon_resource_tf2_dmr":
+            return suppressed ? ["burn_mod_dmr_resource_suppressed"] : ["burn_mod_dmr"]
+        case "mp_weapon_resource_tf2_doubletake":
+            return suppressed ? ["burn_mod_doubletake_resource_suppressed"] : ["burn_mod_doubletake"]
+        case "mp_weapon_epg":
+            return suppressed ? ["burn_mod_epg_resource_suppressed"] : ["burn_mod_epg"]
+        case "mp_weapon_resource_tf2_esaw":
+            return suppressed ? ["burn_mod_esaw_resource_suppressed"] : ["burn_mod_esaw"]
+        case "mp_weapon_resource_tf2_g2":
+            return suppressed ? ["burn_mod_g2_resource_suppressed"] : ["burn_mod_g2"]
+        case "mp_weapon_resource_tf2_hemlok":
+            return suppressed ? ["burn_mod_hemlok_resource_suppressed"] : ["burn_mod_hemlok"]
+        case "mp_weapon_resource_tf2_lmg":
+            return suppressed ? ["burn_mod_lmg_resource_suppressed"] : ["burn_mod_lmg"]
+        case "mp_weapon_resource_tf2_lstar":
+            return suppressed ? ["burn_mod_lstar_resource_suppressed"] : ["burn_mod_lstar"]
+        case "mp_weapon_resource_tf2_mastiff":
+            return suppressed ? ["burn_mod_mastiff_resource_suppressed"] : ["burn_mod_mastiff"]
+        case "mp_weapon_mgl":
+            return suppressed ? ["burn_mod_mgl_resource_suppressed"] : ["burn_mod_mgl"]
+        case "mp_weapon_pulse_lmg":
+            return suppressed ? ["burn_mod_pulse_lmg_resource_suppressed"] : ["burn_mod_pulse_lmg"]
+        case "mp_weapon_resource_tf2_r97":
+            return suppressed ? ["burn_mod_r97_resource_suppressed"] : ["burn_mod_r97"]
+        case "mp_weapon_resource_tf2_smart_pistol":
+            return suppressed ? ["burn_mod_smart_pistol_resource_suppressed"] : ["burn_mod_smart_pistol"]
+        case "mp_weapon_rocket_launcher":
+            return suppressed ? ["burn_mod_rocket_launcher_resource_suppressed"] : ["burn_mod_rocket_launcher"]
+        case "mp_weapon_resource_tf2_rspn101":
+            return suppressed ? ["burn_mod_rspn101_resource_suppressed"] : ["burn_mod_rspn101"]
+        case "mp_weapon_rspn101_og":
+            return suppressed ? ["burn_mod_rspn101_resource_suppressed"] : ["burn_mod_rspn101"]
+        case "mp_weapon_resource_tf2_semipistol":
+            return suppressed ? ["burn_mod_semipistol_resource_suppressed"] : ["burn_mod_semipistol"]
+        case "mp_weapon_resource_tf2_shotgun":
+            return suppressed ? ["burn_mod_shotgun_resource_suppressed"] : ["burn_mod_shotgun"]
+        case "mp_weapon_resource_tf2_shotgun_pistol":
+            return suppressed ? ["burn_mod_shotgun_pistol_resource_suppressed"] : ["burn_mod_shotgun_pistol"]
+        case "mp_weapon_resource_tf2_smr":
+            return suppressed ? ["burn_mod_smr_resource_suppressed"] : ["burn_mod_smr"]
+        case "mp_weapon_resource_tf2_sniper":
+            return suppressed ? ["burn_mod_sniper_resource_suppressed"] : ["burn_mod_sniper"]
+        case "mp_weapon_softball":
+            return suppressed ? ["burn_mod_softball_resource_suppressed"] : ["burn_mod_softball"]
+        case "mp_weapon_resource_tf2_vinson":
+            return suppressed ? ["burn_mod_vinson_resource_suppressed"] : ["burn_mod_vinson"]
+        case "mp_weapon_resource_tf2_volt_smg":
+            return suppressed ? ["burn_mod_hemlok_smg_resource_suppressed"] : ["burn_mod_hemlok_smg"]
+        case "mp_weapon_resource_tf2_wingman":
+            return suppressed ? ["burn_mod_wingman_resource_suppressed"] : ["burn_mod_wingman"]
+        case "mp_weapon_wingman_n":
+            return suppressed ? ["burn_mod_wingman_n_resource_suppressed"] : ["burn_mod_wingman_n"]
+    }
+    return []
+}

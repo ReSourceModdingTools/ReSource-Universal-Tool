@@ -1,0 +1,8 @@
+"Mod"
+{
+    "author" "ReSource"
+    "name" "ReSource Loose Asset Loading"
+    "id" "ReSource.LooseAssets"
+    "description" "Loads textures, materials, models and other assets as loose files, with no packing step"
+    "version" "1.0.0"
+}

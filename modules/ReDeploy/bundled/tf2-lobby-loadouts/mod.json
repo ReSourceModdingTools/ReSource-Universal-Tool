@@ -1,0 +1,12 @@
+{
+  "format": "resource-bundled-mod-v1",
+  "label": "Lobby & Loadouts",
+  "about": "The pilot loadout menu of Titanfall 2 in the lobby, with its pictures, light and music, converted from your Titanfall 2. It lists the pilots, weapons and ordnance of the other mods that you have installed, so add those for more to choose from.",
+  "category": "titanfall2",
+  "order": 40,
+  "needs": ["core-script-overrides", "rpak-only-maps", "tf2-fonts"],
+  "sources": ["tf2"],
+  "mods": ["ResourceTitanfallPilotLoadouts", "ReSource.AuthoredMenuLighting"],
+  "payload": "payload",
+  "recipe": "recipe.py"
+}

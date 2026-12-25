@@ -60,7 +60,11 @@ void main(float2 uv : TEXCOORD0,
     float4 first = albedoTexture.Sample(albedoSampler, float3(uv, frames.x));
     float4 second = albedoTexture.Sample(albedoSampler, float3(uv, frames.y));
 #endif
+#ifdef RESOURCE_SPLINE_NO_FRAME_BLEND
+    float4 sample = first;
+#else
     float4 sample = lerp(first, second, blendAndFade.x);
+#endif
 #ifdef RESOURCE_SPLINE_ALPHA_IN_RED
     // Source A8 is preserved as target R8. Restore alpha-only sampling before
     // erosion, color-from-alpha, fog, premultiplication and depth outputs.

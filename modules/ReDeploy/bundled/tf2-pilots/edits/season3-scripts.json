@@ -1,0 +1,71 @@
+{
+ "scripts/vscripts/weapons/mp_ability_grapple.nut": {
+  "guards": {
+   "CodeCallback_OnGrappleActivate": [
+    "if ( IsValid( $1 ) && $1.IsPlayer() && IsValid( $1.GetOffhandWeapon( OFFHAND_TACTICAL ) ) && $1.GetOffhandWeapon( OFFHAND_TACTICAL ).GetWeaponClassName() == \"mp_ability_resource_tf2_grapple\" )",
+    "\treturn"
+   ],
+   "CodeCallback_OnGrappleAttach": [
+    "if ( IsValid( $1 ) && $1.IsPlayer() && IsValid( $1.GetOffhandWeapon( OFFHAND_TACTICAL ) ) && $1.GetOffhandWeapon( OFFHAND_TACTICAL ).GetWeaponClassName() == \"mp_ability_resource_tf2_grapple\" )",
+    "{",
+    "\tResourceTF2Ability_CodeCallback_OnGrapple( $1, $2, $3, $4 )",
+    "\treturn",
+    "}"
+   ],
+   "CodeCallback_OnGrappleDetach": [
+    "if ( IsValid( $1 ) && $1.IsPlayer() && IsValid( $1.GetOffhandWeapon( OFFHAND_TACTICAL ) ) && $1.GetOffhandWeapon( OFFHAND_TACTICAL ).GetWeaponClassName() == \"mp_ability_resource_tf2_grapple\" )",
+    "\treturn"
+   ]
+  }
+ },
+ "scripts/vscripts/weapons/mp_ability_holopilot.nut": {
+  "words": {
+   "$\"P_flag_fx_foe\"": "$\"resource/tf2/abilities/P_flag_fx_foe\"",
+   "weapon.GetWeaponClassName() != \"mp_ability_holopilot\"": "weapon.GetWeaponClassName() != \"mp_ability_holopilot\" && weapon.GetWeaponClassName() != \"mp_ability_resource_tf2_holopilot\""
+  },
+  "guards": {
+   "CodeCallback_PlayerDecoyDie": [
+    "if ( IsValid( $1 ) && $1.GetScriptName() == \"resource_tf2_pilot_decoy\" )",
+    "{",
+    "\tResourceTF2Ability_CodeCallback_PlayerDecoyDie( $1, $2 )",
+    "\treturn",
+    "}"
+   ],
+   "CodeCallback_PlayerDecoyDissolve": [
+    "if ( IsValid( $1 ) && $1.GetScriptName() == \"resource_tf2_pilot_decoy\" )",
+    "{",
+    "\tResourceTF2Ability_CodeCallback_PlayerDecoyDissolve( $1, $2 )",
+    "\treturn",
+    "}"
+   ],
+   "CodeCallback_PlayerDecoyRemove": [
+    "if ( IsValid( $1 ) && $1.GetScriptName() == \"resource_tf2_pilot_decoy\" )",
+    "{",
+    "\tResourceTF2Ability_CodeCallback_PlayerDecoyRemove( $1, $2 )",
+    "\treturn",
+    "}"
+   ],
+   "CodeCallback_PlayerDecoyStateChange": [
+    "if ( IsValid( $1 ) && $1.GetScriptName() == \"resource_tf2_pilot_decoy\" )",
+    "{",
+    "\tResourceTF2Ability_CodeCallback_PlayerDecoyStateChange( $1, $2, $3 )",
+    "\treturn",
+    "}"
+   ]
+  }
+ },
+ "scripts/vscripts/weapons/sh_stim.gnut": {
+  "guards": {
+   "StimVisualsEnabled": [
+    "if ( IsValid( $1 ) && $1.IsPlayer() && IsValid( $1.GetOffhandWeapon( OFFHAND_TACTICAL ) ) && $1.GetOffhandWeapon( OFFHAND_TACTICAL ).GetWeaponClassName() == \"mp_ability_resource_tf2_heal\" )",
+    "{",
+    "\tResourceTF2Ability_StimVisualsEnabled( $1, $2, $3 )",
+    "\treturn",
+    "}"
+   ],
+   "StimVisualsDisabled": [
+    "ResourceTF2Ability_StimVisualsDisabled( $1, $2, $3 )"
+   ]
+  }
+ }
+}

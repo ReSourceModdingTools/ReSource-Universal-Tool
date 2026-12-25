@@ -1,0 +1,9 @@
+#base "npc_soldier.txt"
+
+npc_soldier_tf2_shotgun
+{
+    DefaultModelName "@models/humans/grunts/imc_grunt_shotgun.mdl@"
+    DefaultModelName_IMC "@models/humans/grunts/imc_grunt_shotgun.mdl@"
+    DefaultModelName_MIL "@models/humans/grunts/imc_grunt_shotgun.mdl@"
+    DefaultWeapon "mp_weapon_shotgun"
+}

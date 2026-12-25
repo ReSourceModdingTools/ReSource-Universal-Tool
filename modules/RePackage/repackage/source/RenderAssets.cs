@@ -32,8 +32,22 @@ internal static partial class RenderAssets
     private static PakPtr At(ushort page, int offset = 0) => new(page, checked((uint)offset));
     private static int Align(int value, int alignment) => checked((value + alignment - 1) & -alignment);
 
+    internal static void PrepareMaterial(AssetInput input)
+    {
+        try
+        {
+            ReadSidecar(input, true);
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException or InvalidDataException or JsonException)
+        {
+            // Planning reads the file again and reports the problem with its place in the build.
+        }
+    }
+
     private static JsonElement ReadSidecar(AssetInput input, bool required)
     {
+        if (input.Sidecar is JsonElement known)
+            return known;
         string name = Path.ChangeExtension(input.Path, ".json");
         string path = input.Resolve(name);
         if (!required && !File.Exists(path))
@@ -45,7 +59,9 @@ internal static partial class RenderAssets
         });
         if (document.RootElement.ValueKind != JsonValueKind.Object)
             throw new InvalidDataException($"'{name}' must contain a JSON object.");
-        return document.RootElement.Clone();
+        JsonElement content = document.RootElement.Clone();
+        input.Sidecar = content;
+        return content;
     }
 
     private static JsonElement Field(JsonElement entry, string name) =>

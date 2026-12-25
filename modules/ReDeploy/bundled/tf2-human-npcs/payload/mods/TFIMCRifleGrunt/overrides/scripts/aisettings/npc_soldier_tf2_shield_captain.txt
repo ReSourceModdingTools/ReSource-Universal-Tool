@@ -1,0 +1,9 @@
+#base "npc_soldier.txt"
+
+npc_soldier_tf2_shield_captain
+{
+    DefaultModelName "@models/humans/grunts/imc_grunt_shield_captain.mdl@"
+    DefaultModelName_IMC "@models/humans/grunts/imc_grunt_shield_captain.mdl@"
+    DefaultModelName_MIL "@models/humans/grunts/imc_grunt_shield_captain.mdl@"
+    DefaultWeapon "mp_weapon_rspn101"
+}

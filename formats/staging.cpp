@@ -4,7 +4,6 @@
 #include <windows.h>
 #include <array>
 #include <chrono>
-#include <cerrno>
 #include <fstream>
 
 namespace rsr
@@ -26,38 +25,32 @@ fs::path native_io_path(const fs::path &path)
 }
 void write(const fs::path &path, std::span<const std::uint8_t> bytes)
 {
-    if (fs::exists(native_io_path(path)))
-        throw Error("Refusing to replace staged output");
-    auto failure = [&](std::string_view action, int crt, DWORD native) {
-        return Error(std::string(action) + ": " + path_text(path) + " (errno=" + std::to_string(crt) +
-                     ", Win32=" + std::to_string(native) + ")");
+    auto failure = [&](std::string_view action, DWORD native) {
+        return Error(std::string(action) + ": " + path_text(path) + " (Win32=" + std::to_string(native) + ")");
     };
-    errno = 0;
-    SetLastError(ERROR_SUCCESS);
-    std::ofstream stream(native_io_path(path), std::ios::binary);
-    if (!stream)
+    // One call both refuses an existing file and creates the new one.
+    const HANDLE file = CreateFileW(native_io_path(path).c_str(), GENERIC_WRITE, FILE_SHARE_READ, nullptr, CREATE_NEW,
+                                    FILE_ATTRIBUTE_NORMAL, nullptr);
+    if (file == INVALID_HANDLE_VALUE)
     {
-        const int crt = errno;
         const DWORD native = GetLastError();
-        throw failure("Cannot open staged export", crt, native);
+        throw failure(native == ERROR_FILE_EXISTS ? "Refusing to replace staged output" : "Cannot open staged export",
+                      native);
     }
-    errno = 0;
-    SetLastError(ERROR_SUCCESS);
-    if (!stream.write(reinterpret_cast<const char *>(bytes.data()), static_cast<std::streamsize>(bytes.size())))
+    for (std::size_t at = 0; at < bytes.size();)
     {
-        const int crt = errno;
-        const DWORD native = GetLastError();
-        throw failure("Cannot write staged export", crt, native);
+        const auto count = static_cast<DWORD>(std::min<std::size_t>(bytes.size() - at, 1u << 30));
+        DWORD written = 0;
+        if (!WriteFile(file, bytes.data() + at, count, &written, nullptr) || !written)
+        {
+            const DWORD native = GetLastError();
+            CloseHandle(file);
+            throw failure("Cannot write staged export", native);
+        }
+        at += written;
     }
-    errno = 0;
-    SetLastError(ERROR_SUCCESS);
-    stream.close();
-    if (!stream)
-    {
-        const int crt = errno;
-        const DWORD native = GetLastError();
-        throw failure("Cannot close staged export", crt, native);
-    }
+    if (!CloseHandle(file))
+        throw failure("Cannot close staged export", GetLastError());
 }
 bool equal_file(const fs::path &path, std::span<const std::uint8_t> bytes)
 {
@@ -123,8 +116,10 @@ void StagedExport::accept(ExportResult result)
             const auto hash = sha256_hex(file.bytes);
             std::lock_guard writer(writers_[std::hash<std::string>{}(key) % writers_.size()]);
             std::unique_lock lock(mutex_);
-            if (published_ || failed_)
-                throw Error("Export has already finished or failed");
+            if (failed_)
+                throw Error(failure_);
+            if (published_)
+                throw Error("Export has already finished");
             const auto found = files_.find(key);
             if (found != files_.end())
             {
@@ -137,7 +132,11 @@ void StagedExport::accept(ExportResult result)
                 continue;
             }
             const auto target = staging_ / checked_relative(relative);
-            fs::create_directories(native_io_path(target.parent_path()));
+            if (const auto folder = target.parent_path(); !folders_.contains(folder.native()))
+            {
+                fs::create_directories(native_io_path(folder));
+                folders_.insert(folder.native());
+            }
             lock.unlock();
             write(target, file.bytes);
             lock.lock();
@@ -146,9 +145,12 @@ void StagedExport::accept(ExportResult result)
         std::lock_guard lock(mutex_);
         warnings_.insert(warnings_.end(), result.warnings.begin(), result.warnings.end());
     }
-    catch (...)
+    catch (const std::exception &error)
     {
         std::lock_guard lock(mutex_);
+        // The first failure is the cause; the writers that stop after it report the same text.
+        if (!failed_)
+            failure_ = error.what();
         failed_ = true;
         throw;
     }
@@ -171,8 +173,10 @@ void StagedExport::publish(std::string_view manifest)
 {
     std::unique_lock barrier(publication_);
     std::unique_lock lock(mutex_);
-    if (published_ || failed_)
-        throw Error("Export has already finished or failed");
+    if (failed_)
+        throw Error(failure_);
+    if (published_)
+        throw Error("Export has already finished");
     const bool merge = fs::exists(native_io_path(destination_));
     if (merge && !fs::is_directory(native_io_path(destination_)))
         throw Error("Export destination is a file");

@@ -1,0 +1,125 @@
+{
+  "pilot/_pilot_leeching.gnut": [
+    {
+      "in": "LeechStartThread",
+      "at": "^/\\*$",
+      "do": "before",
+      "text": [
+        "\tif ( IsSpectre( target ) )",
+        "\t\taction = SpectreLeeching_ResolveAnimations( player, target, action )",
+        ""
+      ],
+      "done": "SpectreLeeching_ResolveAnimations"
+    },
+    {
+      "in": "LeechStartThread",
+      "at": "PAS_FAST_HACK",
+      "to": "^leechTime \\*= 0\\.85$",
+      "do": "replace",
+      "text": [
+        "\t// Season 3 has no Fast Hack passive."
+      ],
+      "done": "Fast Hack"
+    },
+    {
+      "in": "LeechStartThread",
+      "at": "^waitthread PlayerLeechTargetAnimation\\(",
+      "to": "ServerCallback_DataKnifeStartLeech",
+      "do": "replace",
+      "done": "SpectreLeeching_IntroDuration",
+      "text": [
+        "\tif ( IsSpectre( target ) )",
+        "\t{",
+        "\t\t// The hack runs while the opening animation plays.",
+        "\t\te.leechTime = max( e.leechTime, SpectreLeeching_IntroDuration( player, action ) )",
+        "\t\te.leechStartTime = Time()",
+        "\t\tRemote_CallFunction_Replay( player, \"ServerCallback_DataKnifeStartLeech\", e.leechTime )",
+        "\t\tthread PlayerLeechTargetAnimation( player, target, action, e )",
+        "\t}",
+        "\telse",
+        "\t{",
+        "\t\twaitthread PlayerLeechTargetAnimation( player, target, action, e )",
+        "\t\te.leechStartTime = Time()",
+        "\t\tRemote_CallFunction_Replay( player, \"ServerCallback_DataKnifeStartLeech\", e.leechTime )",
+        "\t}"
+      ]
+    },
+    {
+      "at": "^void function PlayerLeechTargetAnimation\\(",
+      "do": "before",
+      "text": "leech_animations.gnut"
+    },
+    {
+      "in": "PlayerLeechTargetAnimation",
+      "at": "^thread Animate_PlayerLeechTarget\\(",
+      "do": "replace",
+      "done": "SpectreLeeching_StartTarget",
+      "text": [
+        "\t{",
+        "\t\tif ( !IsSpectre( target ) )",
+        "\t\t\tthread Animate_PlayerLeechTarget( targetSequence, target, ref )",
+        "\t\telse if ( SpectreLeeching_StartTarget( player, target, targetSequence, action.playerAnimation1pStart, e ) )",
+        "\t\t\tplayerSequence.snapPlayerFeetToEyes = false // already done for the pose of the Spectre",
+        "\t}"
+      ]
+    },
+    {
+      "in": "PlayerExitLeechingAnim",
+      "at": "^thread FirstPersonSequence\\( targetSequence, target, ref \\)$",
+      "do": "replace",
+      "done": "^if \\( !?IsSpectre\\( target \\) \\)$",
+      "text": [
+        "\t\tif ( !IsSpectre( target ) )",
+        "\t\t{",
+        "\t\t\tthread FirstPersonSequence( targetSequence, target, ref )",
+        "\t\t}",
+        "\t\telse if ( IsValid( e.ref ) && e.ref != player )",
+        "\t\t{",
+        "\t\t\ttargetSequence.attachment = \"\"",
+        "\t\t\tthread FirstPersonSequence( targetSequence, target, e.ref )",
+        "\t\t}",
+        "\t\telse",
+        "\t\t{",
+        "\t\t\ttargetSequence.origin = target.GetOrigin()",
+        "\t\t\ttargetSequence.angles = target.GetAngles()",
+        "\t\t\tthread FirstPersonSequence( targetSequence, target )",
+        "\t\t}"
+      ]
+    }
+  ],
+  "pilot/sh_pilot_leeching.gnut": [
+    {
+      "in": "FindLeechAction",
+      "at": "^return bestAction$",
+      "do": "before",
+      "text": [
+        "\t// The Spectre has one authored leech pose, aligned with its rear.",
+        "\t// An invalid action also hides the native leech prompt on the client.",
+        "\tif ( bestAction.isValid && bestAction.leechAnimSet == \"spectre\" )",
+        "\t{",
+        "\t\tvector toTarget = targetPos - attackerPos",
+        "\t\tif ( toTarget.Dot( toTarget ) > PLAYER_LEECH_PROMPT_ACTIVE_DIST * PLAYER_LEECH_PROMPT_ACTIVE_DIST )",
+        "\t\t\treturn invalidAction",
+        "",
+        "\t\tvector flatToTarget = <toTarget.x, toTarget.y, 0>",
+        "\t\tif ( flatToTarget.Dot( flatToTarget ) <= 0.01 )",
+        "\t\t\treturn invalidAction",
+        "",
+        "\t\tvector approach = Normalize( flatToTarget )",
+        "\t\tvector targetYaw = <0, target.GetAngles().y, 0>",
+        "\t\tvector relativeApproach = CalcRelativeVector( targetYaw, approach * -1.0 )",
+        "\t\tif ( relativeApproach.Dot( bestAction.direction ) < PLAYER_LEECH_PROMPT_REQ_DOT )",
+        "\t\t\treturn invalidAction",
+        "",
+        "\t\tvector eyeToTarget = target.GetWorldSpaceCenter() - player.EyePosition()",
+        "\t\tif ( eyeToTarget.Dot( eyeToTarget ) <= 0.01 )",
+        "\t\t\treturn invalidAction",
+        "",
+        "\t\tif ( player.GetViewVector().Dot( Normalize( eyeToTarget ) ) < PLAYER_LEECH_PROMPT_REQ_DOT )",
+        "\t\t\treturn invalidAction",
+        "\t}",
+        ""
+      ]
+    }
+  ]
+}

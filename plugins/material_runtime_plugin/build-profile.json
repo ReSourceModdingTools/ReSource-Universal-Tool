@@ -1,0 +1,68 @@
+{
+ "format": "resource-plugin-build-v1",
+ "name": "ResourceMaterial",
+ "standard": "c++20",
+ "sources": [
+  "native-material-plugin/native_material_plugin.cpp",
+  "native-material-plugin/script_material_sdk.cpp",
+  "native-material-plugin/material_catalog.cpp",
+  "../../foundation/plugin_mods.cpp",
+  "script-material-bridge/script_material_values.cpp",
+  "runtime-input-proof/ordinary-live-proof/ordinary_native_probe.cpp",
+  "runtime-input-proof/ordinary-live-proof/ordinary_draw_adapter.cpp",
+  "runtime-input-proof/ordinary-live-proof/ordinary_queue_ownership.cpp",
+  "runtime-input-proof/lstar-proof/lstar_d3d11_binding.cpp",
+  "script-material-bridge/script_proxy_packet.cpp",
+  "script-material-bridge/material_contract_packets.cpp",
+  "native-material-plugin/projected_decal_native.cpp"
+ ],
+ "defines": [
+  "NDEBUG",
+  "NOMINMAX",
+  "WIN32",
+  "_WINDOWS",
+  "COMPILER_MSVC",
+  "_CRT_SECURE_NO_WARNINGS",
+  "FMT_UNICODE=0",
+  "SPDLOG_COMPILED_LIB",
+  "SPDLOG_NO_EXCEPTIONS",
+  "CURL_STATICLIB",
+  "BOOST_ALL_NO_LIB",
+  "RAPIDJSON_SSE2",
+  "PLATFORM_64BITS",
+  "_CERT",
+  "_RETAIL",
+  "ThreadInterlockedExchangeAdd64=_InterlockedExchangeAdd64",
+  "RESOURCE_ORDINARY_OBSERVER"
+ ],
+ "includes": [
+  "script-material-bridge",
+  "runtime-input-proof/ordinary-live-proof",
+  "runtime-input-proof/lstar-proof",
+  "native-material-plugin"
+ ],
+ "sdkIncludes": [
+  "src",
+  "src/public",
+  "src/thirdparty",
+  "src/thirdparty/boost",
+  "src/thirdparty/imgui",
+  "src/thirdparty/recast",
+  "src/thirdparty/detours/include"
+ ],
+ "sdkForceIncludes": [
+  "src/core/stdafx.h"
+ ],
+ "sdkLibraries": [
+  "lib/libdetours/Release/libdetours.lib"
+ ],
+ "libraries": [
+  "kernel32.lib",
+  "bcrypt.lib",
+  "advapi32.lib",
+  "d3d11.lib"
+ ],
+ "linkOptions": [
+  "/LTCG"
+ ]
+}

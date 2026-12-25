@@ -1,0 +1,119 @@
+{
+  "name": "resource_tf2_ordnance",
+  "namespace": "resource/tf2/ordnance",
+  "keep": [
+    "hud_icon"
+  ],
+  "weapons": {
+    "scripts/weapons/mp_weapon_resource_tf2_frag_grenade.txt": {
+      "from": "scripts/weapons/mp_weapon_frag_grenade.txt",
+      "change": {
+        "OnWeaponDeactivate": "ResourceTF2Frag_OnDeactivate",
+        "OnWeaponNpcTossGrenade": "ResourceTF2Frag_OnNpcToss",
+        "OnWeaponTossCancel": "ResourceTF2Frag_OnTossCancel",
+        "OnWeaponTossPrep": "ResourceTF2Frag_OnTossPrep",
+        "OnWeaponTossReleaseAnimEvent": "ResourceTF2Frag_OnTossRelease",
+        "activitymodifier": "ordnance",
+        "is_toss_weapon": "1",
+        "menu_category": "ordnance",
+        "start_fuse_on_launch": "0",
+        "weaponType": "anti_titan",
+        "weapon_type_flags": "WPT_GRENADE"
+      }
+    },
+    "scripts/weapons/mp_weapon_resource_tf2_grenade_electric_smoke.txt": {
+      "from": "scripts/weapons/mp_weapon_grenade_electric_smoke.txt",
+      "change": {
+        "OnProjectileCollision": "ResourceTF2Smoke_Collision",
+        "activitymodifier": "ordnance",
+        "is_toss_weapon": "1",
+        "menu_category": "ordnance",
+        "show_grenade_indicator": "0",
+        "weaponType": "anti_titan",
+        "weapon_type_flags": "WPT_GRENADE"
+      }
+    },
+    "scripts/weapons/mp_weapon_resource_tf2_grenade_emp.txt": {
+      "from": "scripts/weapons/mp_weapon_grenade_emp.txt",
+      "change": {
+        "OnProjectileCollision": "ResourceTF2Arc_Collision",
+        "activitymodifier": "ordnance",
+        "is_toss_weapon": "1",
+        "menu_category": "ordnance",
+        "weaponType": "anti_titan",
+        "weapon_type_flags": "WPT_GRENADE"
+      }
+    },
+    "scripts/weapons/mp_weapon_resource_tf2_grenade_gravity.txt": {
+      "from": "scripts/weapons/mp_weapon_grenade_gravity.txt",
+      "change": {
+        "OnProjectileCollision": "ResourceTF2Gravity_OnProjectileCollision",
+        "activitymodifier": "ordnance",
+        "is_toss_weapon": "1",
+        "menu_category": "ordnance",
+        "weaponType": "anti_titan",
+        "weapon_type_flags": "WPT_GRENADE"
+      }
+    },
+    "scripts/weapons/mp_weapon_resource_tf2_satchel.txt": {
+      "from": "scripts/weapons/mp_weapon_satchel.txt",
+      "change": {
+        "OnProjectileCollision": "ResourceTF2Satchel_Collision",
+        "OnWeaponActivate": "ResourceTF2Satchel_Activate",
+        "OnWeaponDeactivate": "ResourceTF2Satchel_Deactivate",
+        "OnWeaponPrimaryAttackAnimEvent": "ResourceTF2Satchel_Primary",
+        "OnWeaponTossReleaseAnimEvent": "ResourceTF2Satchel_Toss",
+        "fire_mode": "offhandHybrid",
+        "is_toss_weapon": "1",
+        "menu_category": "ordnance",
+        "weaponType": "anti_titan",
+        "weapon_type_flags": "WPT_GRENADE"
+      }
+    },
+    "scripts/weapons/mp_weapon_resource_tf2_thermite_grenade.txt": {
+      "from": "scripts/weapons/mp_weapon_thermite_grenade.txt",
+      "change": {
+        "OnProjectileCollision": "ResourceTF2Firestar_OnProjectileCollision",
+        "OnProjectileIgnite": "ResourceTF2Firestar_OnProjectileIgnite",
+        "activitymodifier": "ordnance",
+        "is_toss_weapon": "1",
+        "menu_category": "ordnance",
+        "weaponType": "anti_titan",
+        "weapon_type_flags": "WPT_GRENADE"
+      }
+    }
+  },
+  "effects": {
+    "also": []
+  },
+  "sounds": {
+    "bank": true,
+    "also": [
+      "HUD_ordinance_meter_replenished_SP",
+      "weapon_r1_clacker_raise",
+      "weapon_r1_clacker_triggerpull",
+      "explo_fraggrenade_impact_1p"
+    ]
+  },
+  "impacts": {
+    "bounce_arc": "resource_tf2_ordnance_bounce_arc",
+    "bounce_small": "resource_tf2_ordnance_bounce_small",
+    "exp_electric_smoke_grenade": "resource_tf2_ordnance_exp_electric_smoke_grenade",
+    "exp_emp": "resource_tf2_ordnance_exp_emp",
+    "exp_frag_grenade": "resource_tf2_ordnance_exp_frag_grenade",
+    "exp_gravity_grenade": "resource_tf2_ordnance_exp_gravity_grenade",
+    "exp_satchel": "resource_tf2_ordnance_exp_satchel",
+    "gravity_grenade_bounce_table": "resource_tf2_ordnance_gravity_grenade_bounce_table"
+  },
+  "ui": {
+    "name": "resource_tf2_ordnance"
+  },
+  "scripts": {
+    "scripts/vscripts/weapons/mp_weapon_resource_tf2_grenade_gravity.nut": "gravity.json",
+    "scripts/vscripts/weapons/mp_weapon_resource_tf2_thermite_grenade.nut": "thermite.json"
+  },
+  "asset_script": {
+    "file": "scripts/vscripts/sh_resource_tf2_ordnance_assets.gnut",
+    "prefix": "ResourceTF2Ordnance"
+  }
+}

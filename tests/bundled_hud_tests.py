@@ -1,0 +1,360 @@
+"""The adapter DLL of converted widgets and the Titanfall 2 HUD mod. Small fixtures, no game needed."""
+
+import ctypes
+import importlib.util
+import json
+import shutil
+import struct
+import subprocess
+import sys
+import tempfile
+import types
+import unittest
+from pathlib import Path
+from unittest import mock
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path[:0] = [str(ROOT / 'modules/ReInterface/rui'), str(ROOT / 'foundation/scripts')]
+import rut_paths  # noqa: E402,F401
+import rui_adapter  # noqa: E402
+import rui_crosshair  # noqa: E402
+import rui_lifetime  # noqa: E402
+import rui_universal_port  # noqa: E402
+
+
+def program(path, exports, code):
+    """A callback program: a DLL whose exports all run this machine code."""
+    rva, names = 0x1000, sorted(exports)
+    body = bytearray(code + bytes(-len(code) % 16))
+    strings = []
+    for name in names:
+        strings.append(rva + len(body))
+        body += name.encode() + b'\0'
+    body += bytes(-len(body) % 4)
+    tables = rva + len(body)
+    body += struct.pack(f'<{len(names)}I', *[rva] * len(names)) + struct.pack(f'<{len(names)}I', *strings)
+    body += struct.pack(f'<{len(names)}H', *range(len(names))) + bytes(-2 * len(names) % 4)
+    directory = rva + len(body)
+    body += struct.pack('<IIHHIIIIIII', 0, 0, 0, 0, strings[0], 1, len(names), len(names), tables, tables + 4 * len(names), tables + 8 * len(names))
+    raw = len(body) + -len(body) % 512
+    head = bytearray(512)
+    struct.pack_into('<2s58xI', head, 0, b'MZ', 64)
+    struct.pack_into('<4sHHIIIHH', head, 64, b'PE\0\0', 0x8664, 1, 0, 0, 0, 240, 0x2022)
+    struct.pack_into('<HBBIIIIIQII', head, 88, 0x20B, 14, 0, raw, 0, 0, 0, rva, 0x180000000, 4096, 512)
+    struct.pack_into('<6HIIIIHH4QII', head, 128, 6, 0, 0, 0, 6, 0, 0, 0x2000 + raw, 512, 0, 2, 0x100, 1 << 20, 4096, 1 << 20, 4096, 0, 16)
+    struct.pack_into('<II', head, 200, directory, 40)
+    struct.pack_into('<8s6I2HI', head, 328, b'.text', len(body), rva, raw, 512, 0, 0, 0, 0, 0x60000020)
+    Path(path).write_bytes(head + body.ljust(raw, b'\0'))
+
+
+# Calls the image, text, sine and bounds services of a Titanfall 2 program and keeps what they return in the instance.
+CODE = bytes.fromhex(
+    '535657 4883EC20 4889CB 4C89C6 4C89CF'
+    '4889F1 488B17 FF5378 894708'  # +8 = image(instance, *data)
+    '4889F1 8B5710 FF5320 F30F114720'  # +32 = text(instance, +16)
+    'F30F104718 FF5358 F30F11471C'  # +28 = sine(+24)
+    '4889F1 BA03000000 41B805000000 FF5328 F30F114724'  # +36 = bounds(instance, 3, 5)
+    '4883C420 5F5E5B C3'
+)
+
+
+class AdapterTests(unittest.TestCase):
+    def setUp(self):
+        self.folder = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, self.folder, True)
+
+    def unload(self, library):
+        kernel = ctypes.WinDLL('kernel32')
+        kernel.GetModuleHandleW.restype = ctypes.c_void_p
+        kernel.FreeLibrary.argtypes = [ctypes.c_void_p]
+        kernel.FreeLibrary(library._handle)
+        while handle := kernel.GetModuleHandleW(str(self.folder / 'program.dll')):
+            kernel.FreeLibrary(handle)
+
+    def run_widget(self, function, image, job):
+        asked = []
+        pointer, number = ctypes.c_void_p, ctypes.c_uint32
+        services = {
+            18: ctypes.CFUNCTYPE(number, pointer, ctypes.c_char_p)(lambda i, name: asked.append(name) or 77),
+            4: ctypes.CFUNCTYPE(ctypes.c_float, pointer, number)(lambda i, at: at + 0.5),
+            5: ctypes.CFUNCTYPE(ctypes.c_float, pointer, *[ctypes.c_int] * 3)(lambda i, a, b, c: a * 100 + b * 10 + c),
+        }
+        api = (pointer * 24)(*[ctypes.cast(services[i], pointer) if i in services else None for i in range(24)])
+        data = ctypes.create_string_buffer(64)
+        name = ctypes.create_string_buffer(image) if image is not None else None
+        struct.pack_into('<Q', data, 0, ctypes.addressof(name) if name else 16)
+        struct.pack_into('<If', data, 16, job, 0)
+        struct.pack_into('<f', data, 24, 0.25)
+        function.restype = None
+        function(api, None, None, data)
+        return asked, struct.unpack_from('<I', data, 8)[0], *struct.unpack_from('<3f', data, 28), struct.unpack_from('<f', data, 48)[0]
+
+    def test_one_dll_serves_every_widget(self):
+        program(self.folder / 'program.dll', ['one', 'two', 'two__hidden'], CODE)
+        aliases = {f'rui/{i}': f'mine/rui/{i}' for i in range(300)}
+        long = 'rui/' + 'x' * 5000
+        rows = [
+            dict(name='z_one', source_name='one', job_offsets=[(8, 12)], image_aliases=aliases | {long: 'mine/long'}, scalar_overrides={48: 2.5}),
+            dict(name='a_two', source_name='two', job_offsets=[(8, 40)], image_aliases={}),
+        ]
+        for row in rows:
+            row.update(retail_module='program.dll', source_profile='classic-tf2-v30')
+        rui_adapter.write_adapter(self.folder / 'mod_widgets.dll', rows)
+        library = ctypes.WinDLL(str(self.folder / 'mod_widgets.dll'))
+        self.addCleanup(self.unload, library)
+        asked, image, sine, text, bounds, scalar = self.run_widget(library.z_one, b'RUI\\7', 8)
+        self.assertEqual(asked, [b'mine/rui/7'])
+        self.assertEqual((image, text, bounds, scalar), (77, 12.5, 353, 2.5))
+        self.assertAlmostEqual(sine, 1, 5)
+        self.assertEqual(self.run_widget(library.z_one, long.encode(), 8)[0], [b'mine/long'])
+        self.assertEqual(self.run_widget(library.z_one, b'rui/other', 9)[::3], ([b'rui/other'], 0))
+        asked, _, _, text, _, scalar = self.run_widget(library.a_two, b'rui/7', 8)
+        self.assertEqual((asked, text, scalar), ([b'rui/7'], 40.5, 0))
+        self.run_widget(library.a_two__hidden, b'rui/7', 8)
+        self.assertEqual(self.run_widget(library.z_one__hidden, b'rui/7', 8)[1], 0)  # the program has no such export
+
+    def test_rejects_names_that_cannot_work(self):
+        row = dict(name='a', source_name='b', retail_module='p.dll', source_profile='classic-tf2-v30', job_offsets=[])
+        with self.assertRaises(ValueError):
+            rui_adapter.write_adapter(self.folder / 'x.dll', [row, row])
+        with self.assertRaises(ValueError):
+            rui_adapter.write_adapter(self.folder / 'x.dll', [dict(row, image_aliases={'A/b': 'x', 'a\\b': 'y'})])
+
+
+BUNDLED = ROOT / 'modules/ReDeploy/bundled/tf2-hud'
+
+
+def recipe():
+    spec = importlib.util.spec_from_file_location('hud_recipe', BUNDLED / 'recipe.py')
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+# Only the places the operations look for, in our own words.
+SCRIPTS = {
+    'client/cl_minimap.gnut': """global function ClMinimap_Init
+struct {
+\tvar minimap_base
+} file
+void function ClMinimap_Init()
+{
+}
+var function Make( asset ruiAsset, int sortKey )
+{
+\tvar rui = RuiCreate( ruiAsset, clGlobal.topoFullscreenHudPermanent, GetHudDrawGroup(), sortKey )
+\tInitHUDRui( rui, true )
+\tfloat mapScale = Minimap_GetFloatForKey( "scale" )
+\tRuiSetFloat( rui, "mapScale", mapScale )
+\tRuiTrackFloat( rui, "minimapZoomScale", player, RUI_TRACK_MINIMAP_ZOOM_SCALE )
+}
+void function UpdateImageAndScaleOnMinimapRUI( asset image, float scale )
+{
+}
+""",
+    'client/cl_gamestate.gnut': 'global function ClGameState_GetRui\nvoid function A()\n{\n\tRuiSetInt( rui, "a", 1 )\n}\n',
+    'client/cl_obituary.gnut': 'void function A()\n{\n\tRuiSetInt( rui, "a", 1 )\n}\n',
+    'client/cl_damage_indicator.gnut': 'void function A()\n{\n\tRuiSetInt( rui, "a", 1 )\n}\n',
+    'client/rui/cl_hud.gnut': 'void function A()\n{\n\tRuiSetInt( rui, "a", 1 )\n}\n',
+    'client/cl_scoreboard_mp.nut': "".join(
+        f'\t{panel} = HudElement( "X" )\n' for panel in (
+            'file.header.gametypeAndMap', 'file.header.gametypeDesc', 'file.header.scoreHeader', 'file.footer', 'file.pingText',
+            'rowElementTable.background',
+        )
+    ) + '\tfile.scoreboardElems.append( file.teamElems[team].logo )\n\tfile.scoreboardElems.append( file.teamElems[team].score )\n\tRuiSetInt( rui, "a", 1 )\n',
+    'gamemodes/survival/cl_gamemode_survival.nut': 'global function HealthkitWheelToggleEnabled\n' + "".join(
+        f'{kind} function {name}( entity player )\n{{\n}}\n' for kind, name in (
+            ('void', 'TryCycleOrdnance'), ('void', 'HealthkitButton_Down'), ('void', 'OrdnanceMenu_Down'),
+            ('bool', 'HealthkitWheelToggleEnabled'), ('bool', 'HealthkitWheelUseOnRelease'), ('bool', 'HealthkitUseOnHold'),
+        )
+    ),
+    'client/rui/cl_weapon_status.gnut': """global function ClWeaponStatus_Init
+void function A()
+{
+\t\tfile.ammo_status_hint = rui
+\t\tRuiTrackFloat( rui, "lifetimeShots", weapon, RUI_TRACK_WEAPON_LIFETIME_SHOTS )
+}
+void function AmmoStatusHint_OnCommsMenu( bool open )
+{
+}
+""",
+    'ui/_embedded_text.nut': '\tInitEmbeddedKeyRui( $"ui/key_square_pc.rpak", "KEY_A", "A" )\n',
+}
+RETAIL_WEAPON = """WeaponData
+{
+    "hud_icon" "rui/hud/gun"
+    "crosshair_scale" "2"
+    RUI_CrosshairData
+    {
+        DefaultArgs { adjustedSpread "weapon_spread" }
+        Crosshair_1 { ui "ui/crosshair_plus.rpak" base_spread "0.0" }
+    }
+}
+"""
+
+
+class HudTests(unittest.TestCase):
+    def setUp(self):
+        self.folder = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, self.folder, True)
+        self.recipe = recipe()
+
+    def write(self, name, text):
+        path = self.folder / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(text.replace('\n', '\r\n').encode())
+        return path
+
+    def game(self):
+        for name, text in SCRIPTS.items():
+            self.write(f'game/platform/scripts/vscripts/{name}', text)
+        for name in ('ui/hudscoreboard.res', 'hudscriptedscheme.res'):
+            self.write(f'game/platform/resource/{name}', '"ui/scoreboard_ping.rpak" "ui/other.rpak"\n')
+        self.write('game/platform/scripts/aisettings/npc_a.txt', '"ui" "ui/targetinfo_a"\n')
+        self.write('game/platform/scripts/aisettings/npc_b.txt', '"ui" "ui/other"\n')
+        for name in ('old', 'used'):
+            self.write(f'game/platform/scripts/weapons/mp_weapon_{name}.txt', 'WeaponData\n{\n    "hud_icon" "rui/s3"\n    "damage" "7"\n}\n')
+            self.write(f'retail/scripts/weapons/mp_weapon_{name}.txt', RETAIL_WEAPON)
+        self.write('game/mods/Other/scripts/a.nut', 'x = $"ui/resource_titanfall_hud_ammo_counter_00c0ffee.rpak"\n')
+        self.write('retail/r2/paks/Win64/ui.rpak', '')
+        for stem in ('ui(02)', 'ui(11)', 'common', 'common_mp', 'ui_mp'):
+            self.write(f'retail/r2/paks/Win64/{stem}.rpak', '')
+        return self.folder / 'game'
+
+    def convert(self, source, output, *, assets, name, also_named, **_):
+        self.assertEqual(source.name, 'ui(11).rpak')
+        (output / 'paks/Win64').mkdir(parents=True)
+        (output / 'paks/Win64/widgets.rpak').write_bytes(b'pak')
+        for widget in assets:
+            for kind, data in (('s3/%s/0', {'argument_descriptors': [{'name': 'a', 'type': 'Int'}]}), ('retail/%s', {'layout': {'width': 10, 'height': 5}})):
+                folder = output / 'projects' / (kind % widget)
+                folder.mkdir(parents=True)
+                (folder / 'control.json').write_text(json.dumps(data))
+        return dict(
+            widgets=[dict(source_name=w, name=f'{name}_{w}_new', other_names=also_named.get(w, [])) for w in assets],
+            image_aliases={'rui/hud/gun': f'{name}/rui/hud/gun'}, missing_images=[],
+        )
+
+    def build(self):
+        game, module, output, parts = self.game(), self.recipe, self.folder / 'output', self.folder / 'parts'
+        convert = module.rui_hud
+        for folder, target in ((BUNDLED, output), (BUNDLED.with_name('tf2-hud-parts'), parts)):
+            shutil.copytree(folder / 'payload', target)
+        (self.folder / 'work/keys/paks/Win64').mkdir(parents=True)
+        retail = self.folder / 'retail'
+        folders = {
+            name: {p.relative_to(retail).as_posix(): p for p in (retail / name).rglob('*') if p.is_file()}
+            for name in ('scripts/weapons/', 'scripts/vscripts/')
+        }
+        widgets = ('ammo_counter', 'crosshair_plus', 'minimap_base', 'scoreboard_ping', 'targetinfo_a', 'not_the_hud')
+        source = types.SimpleNamespace(data={'patch_suffix': r'\((\d+)\)$', 'label': 'Titanfall 2'}, root=retail)
+        said = []
+        with (
+            mock.patch.object(module.tf2port, 'Tools'), mock.patch.object(module.tf2port, 'Source', return_value=source),
+            mock.patch.object(convert, 'source_folder', lambda tools, source, name, work: folders[name]),
+            mock.patch.object(convert, 'atlas_catalog', return_value={'rui/hud/gun': 'x.json'}),
+            mock.patch.object(convert, 'key_caps', return_value=([], [], {'key_square_pc': 'ui/mine.rpak'})),
+            mock.patch.object(module, 'overviews', return_value={'overviews/a': 4096}),
+            mock.patch.object(module, 'used_classes', return_value={'mp_weapon_used'}),
+            mock.patch.object(convert.rui, 'list_native_widgets', return_value=[{'name': w} for w in widgets]),
+            mock.patch.object(convert.rui, 'convert_universal', self.convert),
+            mock.patch.object(module.rui_lifetime, 'restarted_sources', return_value=[]),
+        ):
+            job = types.SimpleNamespace(game=game, sources={'tf2': retail}, output=parts, work=self.folder / 'work', report=said.append)
+            convert.convert(job)
+            job.output = output
+            with self.assertRaisesRegex(ValueError, 'install the TF|2 HUD parts first'):
+                module.build(job)
+            shutil.copytree(parts, game, dirs_exist_ok=True)
+            module.build(job)
+            shutil.rmtree(game / convert.FOLDER)
+        self.assertTrue(said)
+        self.assertEqual([p.name for p in output.iterdir()], ['mods'])
+        return output / 'mods/ResourceTitanfallHUD'
+
+    def test_recipe(self):
+        before = {p: p.read_bytes() for p in self.game().rglob('*') if p.is_file()}
+        mod = self.build()
+        self.assertEqual({p: p.read_bytes() for p in (self.folder / 'game').rglob('*') if p.is_file()}, before)
+        overrides = mod / 'overrides'
+        names = {p.relative_to(overrides).as_posix() for p in overrides.rglob('*') if p.is_file()}
+        self.assertEqual(names, {
+            *(f'scripts/vscripts/{name}' for name in SCRIPTS if not name.startswith('ui/')),
+            'resource/ui/hudscoreboard.res', 'resource/hudscriptedscheme.res', 'scripts/aisettings/npc_a.txt',
+            'scripts/weapons/mp_weapon_old.txt',
+        })
+        for name in names:
+            data = (overrides / name).read_bytes()
+            self.assertEqual(data.count(b'\n'), data.count(b'\r\n'), name)
+        weapon = (overrides / 'scripts/weapons/mp_weapon_old.txt').read_text()
+        for part in ('"damage" "7"', 'ui/resource_titanfall_hud_crosshair_plus_new', 'crosshair_scale'):
+            self.assertIn(part, weapon)
+        self.assertIn('ui/resource_titanfall_hud_targetinfo_a_new', (overrides / 'scripts/aisettings/npc_a.txt').read_text())
+        self.assertIn('"ui/other.rpak"', (overrides / 'resource/hudscriptedscheme.res').read_text())
+        minimap = (overrides / 'scripts/vscripts/client/cl_minimap.gnut').read_text()
+        self.assertIn('case "overviews\\\\a": return nativeScale * 4096.0 / 1024.0', minimap)
+        self.assertIn('ResourceTitanfallHUD_SetMinimapScale( rui, mapScale, file.resourceTF2MapImage )', minimap)
+        contracts = (mod / 'scripts/vscripts/cl_resource_titanfall_hud_contracts.gnut').read_text()
+        self.assertIn('// also ui/resource_titanfall_hud_ammo_counter_00c0ffee.rpak', contracts)
+        self.assertNotIn('not_the_hud', contracts)
+        self.assertNotIn('\r', contracts)
+
+    def test_every_script_of_the_mod_is_listed(self):
+        scripts = self.build() / 'scripts/vscripts'
+        listed = (scripts / 'scripts.rson').read_text()
+        for path in scripts.glob('*.gnut'):
+            self.assertIn(path.name, listed)
+
+    def test_a_changed_game_file_names_the_operation(self):
+        edit = self.recipe.hud_overrides.Edit('a.gnut', 'nothing here')
+        with self.assertRaisesRegex(ValueError, 'a.gnut .*route the RUI calls'):
+            edit.route_calls()
+
+    def test_shared_icons(self):
+        own = {'a': 's3/a', 'b': 's3/b', 'c': 's3/b', 'd': 's3/d'}
+        source = {'a': 'tf/a', 'b': 'tf/a', 'c': 'tf/c', 'd': 'tf/none'}
+        self.assertEqual(self.recipe.shared_icons(own, source, {'tf/a': 'A', 'tf/c': 'C'}), {'s3/a': 'A'})
+
+    def test_widget_that_ends_itself(self):
+        def lines(*code):
+            return '\n'.join(f'{i:016x}: 90 {text}' for i, text in enumerate(code))
+
+        self.assertTrue(rui_lifetime.ends_itself(lines('mov rbx, rcx', 'call 0x10', 'mov rax, qword ptr [rbx]', 'call rax')))
+        self.assertFalse(rui_lifetime.ends_itself(lines('call 0x10', 'mov rax, qword ptr [rcx]')))
+        self.assertFalse(rui_lifetime.ends_itself(lines('mov rax, qword ptr [rcx + 8]')))
+
+    def test_crosshair_follows_base_files(self):
+        source = '#base "b.txt"\nWeaponData\n{\n}\n'
+        text = rui_crosshair.port_crosshair('WeaponData\n{\n    "damage" "7"\n}\n', source, {}, {'b.txt': RETAIL_WEAPON}.get)
+        self.assertIn('RUI_CrosshairData', text)
+        self.assertIn('"damage" "7"', text)
+        self.assertIsNone(rui_crosshair.port_crosshair('WeaponData\n{\n}\n', 'WeaponData\n{\n}\n', {}))
+
+
+class ConversionTests(unittest.TestCase):
+    def test_a_name_comes_from_the_content(self):
+        name = rui_universal_port.private_name('mine', 'ammo_counter', '0x01', 'ab' * 32)
+        self.assertRegex(name, '^mine_ammo_counter_[0-9a-f]{8}$')
+        self.assertNotEqual(name, rui_universal_port.private_name('mine', 'ammo_counter', '0x01', 'cd' * 32))
+
+    def test_convert_retail_command(self):
+        """The command the user runs, on 1 widget of an installed Titanfall 2."""
+        import universal_tf2port as tf2port
+
+        root = tf2port.find_source(tf2port.load_profile(), 'tf2')
+        if root is None or not (rui_universal_port.HOME / 'build/resource_universal.exe').is_file():
+            self.skipTest('needs Titanfall 2 and a built RUT')
+        folder = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, folder, True)
+        source = sorted((root / 'r2/paks/Win64').glob('ui(*).rpak'))[-1]
+        done = subprocess.run(
+            [sys.executable, str(ROOT / 'modules/ReInterface/rui/main.py'), 'convert-retail', str(source), '-o', str(folder / 'out'),
+             '--asset', 'ammo_counter', '--name', 'mine'], capture_output=True, text=True, errors='replace',
+        )
+        self.assertEqual(done.returncode, 0, done.stdout[-2000:] + done.stderr[-2000:])
+        paks = {p.name for p in (folder / 'out/paks/Win64').iterdir()}
+        self.assertLessEqual({'mine_widgets.rpak', 'mine_widgets.dll', 'preload.rson'}, paks)
+
+
+if __name__ == '__main__':
+    unittest.main()

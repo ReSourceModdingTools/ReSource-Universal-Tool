@@ -1,0 +1,223 @@
+#if SERVER
+global function ResourceRetailLstar_AmmoRegen
+#endif
+global function ResourceRetailLstar_OnWeaponReload_weapon_lstar
+global function ResourceRetailLstar_OnWeaponDeactivate_weapon_lstar
+
+global function ResourceRetailLstar_MpWeaponLSTAR_Init
+
+global function ResourceRetailLstar_OnWeaponPrimaryAttack_weapon_lstar
+global function ResourceRetailLstar_OnWeaponCooldown_weapon_lstar
+global function ResourceRetailLstar_OnWeaponActivate_weapon_lstar
+
+#if SERVER
+global function ResourceRetailLstar_OnWeaponNpcPrimaryAttack_weapon_lstar
+#endif
+
+const RESOURCE_RETAIL_LSTAR_COOLDOWN_EFFECT_1P = $"wpn_mflash_snp_hmn_smokepuff_side_FP"
+const RESOURCE_RETAIL_LSTAR_COOLDOWN_EFFECT_3P = $"wpn_mflash_snp_hmn_smokepuff_side"
+const RESOURCE_RETAIL_LSTAR_BURNOUT_EFFECT_1P = $"xo_spark_med"
+const RESOURCE_RETAIL_LSTAR_BURNOUT_EFFECT_3P = $"xo_spark_med"
+
+const float RESOURCE_RETAIL_LSTAR_OVERHEAT_WARNING_CHARGE_FRAC = 0.95
+
+const string RESOURCE_RETAIL_LSTAR_WARNING_SOUND_1P = "lstar_lowammowarning"
+const string RESOURCE_RETAIL_LSTAR_BURNOUT_SOUND_1P = "lstar_lensburnout"
+const string RESOURCE_RETAIL_LSTAR_BURNOUT_SOUND_3P = "lstar_lensburnout_3p"
+
+#if CLIENT
+global function ResourceRetailLstar_TryHeatWarning
+float function ResourceRetailLstar_TryHeatWarning(entity owner, float heat, float now)
+{
+	if (heat < RESOURCE_RETAIL_LSTAR_OVERHEAT_WARNING_CHARGE_FRAC)
+		return now
+	EmitSoundOnEntity(owner, RESOURCE_RETAIL_LSTAR_WARNING_SOUND_1P)
+	return now + max(0.1, GetSoundDuration(RESOURCE_RETAIL_LSTAR_WARNING_SOUND_1P))
+}
+#endif
+
+void function ResourceRetailLstar_MpWeaponLSTAR_Init()
+{
+	PrecacheParticleSystem( RESOURCE_RETAIL_LSTAR_COOLDOWN_EFFECT_1P )
+	PrecacheParticleSystem( RESOURCE_RETAIL_LSTAR_COOLDOWN_EFFECT_3P )
+	PrecacheParticleSystem( RESOURCE_RETAIL_LSTAR_BURNOUT_EFFECT_1P )
+	PrecacheParticleSystem( RESOURCE_RETAIL_LSTAR_BURNOUT_EFFECT_3P )
+}
+
+var function ResourceRetailLstar_OnWeaponPrimaryAttack_weapon_lstar( entity weapon, WeaponPrimaryAttackParams attackParams )
+{
+#if SERVER
+	// Restart the refill delay on an actual shot.
+	weapon.Signal("ResourceRetailLstarRegen")
+	thread ResourceRetailLstar_AmmoRegen(weapon)
+#endif
+
+	return OnWeaponPrimaryAttack_weapon_lstar( weapon, attackParams )
+}
+
+#if SERVER
+var function ResourceRetailLstar_OnWeaponNpcPrimaryAttack_weapon_lstar( entity weapon, WeaponPrimaryAttackParams attackParams )
+{
+	return OnWeaponNpcPrimaryAttack_weapon_lstar( weapon, attackParams )
+}
+#endif
+
+void function ResourceRetailLstar_OnWeaponCooldown_weapon_lstar( entity weapon, bool temp )
+{
+	weapon.PlayWeaponEffect(RESOURCE_RETAIL_LSTAR_COOLDOWN_EFFECT_1P, RESOURCE_RETAIL_LSTAR_COOLDOWN_EFFECT_3P, "SWAY_ROTATE")
+	weapon.EmitWeaponSound_1p3p("lstar_ventcooldown", "lstar_ventcooldown_3p")
+}
+
+#if SERVER
+void function ResourceRetailLstar_CheckForRCEE( entity weapon, entity player, int forcedMilestone = -1 )
+{
+	int milestone = forcedMilestone >= 0 ? forcedMilestone : weapon.GetReloadMilestoneIndex()
+	if ( milestone != 4 )
+		return
+
+	bool badCombo = (player.IsInputCommandHeld( IN_MELEE ) && (player.IsInputCommandHeld( IN_DUCKTOGGLE ) || player.IsInputCommandHeld( IN_DUCK )) && player.IsInputCommandHeld( IN_JUMP ))
+	if ( !badCombo )
+		return
+
+	bool fixButtons = (player.IsInputCommandHeld( IN_SPEED ) || player.IsInputCommandHeld( IN_ZOOM ) || player.IsInputCommandHeld( IN_ZOOM_TOGGLE ) || player.IsInputCommandHeld( IN_ATTACK ))
+	if ( fixButtons )
+		return
+
+	const string RCEE_MODNAME = "rcee"
+	if ( weapon.HasMod( RCEE_MODNAME ) )
+		return
+
+	weapon.AddMod( RCEE_MODNAME )
+	weapon.ForceDryfireEvent()
+	EmitSoundOnEntity( player, RESOURCE_RETAIL_LSTAR_WARNING_SOUND_1P )
+	EmitSoundOnEntity( player, "lstar_dryfire" )
+}
+#endif
+
+void function ResourceRetailLstar_OnWeaponActivate_weapon_lstar( entity weapon )
+{
+
+#if SERVER
+	weapon.Signal("ResourceRetailLstarRegen")
+	thread ResourceRetailLstar_AmmoRegen(weapon)
+#endif
+
+#if CLIENT
+	entity retailOwner = weapon.GetOwner()
+	if ( IsValid(retailOwner) && retailOwner == GetLocalViewPlayer() )
+	{
+		retailOwner.Signal("ResourceRetailLstarHeat")
+		thread ResourceRetailLstar_HeatLoop(retailOwner, weapon)
+	}
+#endif
+
+	entity owner = weapon.GetOwner()
+	if ( !owner.IsPlayer() )
+		return
+
+#if SERVER
+	ResourceRetailLstar_CheckForRCEE( weapon, owner )
+#endif
+}
+void function ResourceRetailLstar_OnWeaponReload_weapon_lstar(entity weapon, int milestoneIndex)
+{
+	if (milestoneIndex != 0) return
+	weapon.PlayWeaponEffect(RESOURCE_RETAIL_LSTAR_BURNOUT_EFFECT_1P, RESOURCE_RETAIL_LSTAR_BURNOUT_EFFECT_3P, "shell")
+	weapon.PlayWeaponEffect(RESOURCE_RETAIL_LSTAR_BURNOUT_EFFECT_1P, RESOURCE_RETAIL_LSTAR_BURNOUT_EFFECT_3P, "spinner")
+	weapon.PlayWeaponEffect(RESOURCE_RETAIL_LSTAR_BURNOUT_EFFECT_1P, RESOURCE_RETAIL_LSTAR_BURNOUT_EFFECT_3P, "vent_cover_L")
+	weapon.PlayWeaponEffect(RESOURCE_RETAIL_LSTAR_BURNOUT_EFFECT_1P, RESOURCE_RETAIL_LSTAR_BURNOUT_EFFECT_3P, "vent_cover_R")
+	weapon.EmitWeaponSound_1p3p(RESOURCE_RETAIL_LSTAR_BURNOUT_SOUND_1P, RESOURCE_RETAIL_LSTAR_BURNOUT_SOUND_3P)
+}
+void function ResourceRetailLstar_OnWeaponDeactivate_weapon_lstar(entity weapon)
+{
+#if CLIENT
+	weapon.Signal("ResourceRetailLstarHeat")
+#endif
+#if SERVER
+	if (weapon.IsInCustomActivity()) weapon.StopCustomActivity()
+#endif
+	weapon.StopWeaponEffect($"resource_retail_lstar/P_lstar_overheat_FP", $"")
+	weapon.StopWeaponEffect($"resource_retail_lstar/P_lstar_overheat_smoke_FP", $"")
+}
+
+#if SERVER
+void function ResourceRetailLstar_AmmoRegen(entity weapon)
+{
+	weapon.EndSignal("OnDestroy")
+	weapon.EndSignal("ResourceRetailLstarRegen")
+	int previous = weapon.GetWeaponPrimaryClipCount()
+	float lastShot = Time()
+	float credit = 0.0
+	float lastTick = Time()
+	while (IsValid(weapon))
+	{
+		WaitFrame()
+		float now = Time()
+		float elapsed = now - lastTick
+		lastTick = now
+		int ammo = weapon.GetWeaponPrimaryClipCount()
+		if (ammo < previous)
+		{
+			lastShot = now
+			credit = 0.0
+		}
+		// Empty ammo burns the lens; the base weapon can fire down to its last round.
+		// The charge state of Season 3 does not start these activities for a magazine that refills.
+		if (ammo <= 0 && !weapon.IsInCustomActivity() && !weapon.IsReloading())
+		{
+			entity owner = weapon.GetOwner()
+			if (IsValid(owner) && owner.GetActiveWeapon(eActiveInventorySlot.mainHand) == weapon)
+			{
+				weapon.SetWeaponPrimaryClipCountNoRegenReset(0)
+				weapon.StartCustomActivity("ACT_VM_RELOADEMPTY", WCAF_DISABLEWEAPON | WCAF_PLAYRAISEONCOMPLETE)
+				float duration = weapon.GetCustomActivityDuration()
+				if (duration > 0.0)
+				{
+					ResourceRetailLstar_OnWeaponReload_weapon_lstar(weapon, 0)
+					float finished = Time() + duration
+					float reloadTime = weapon.GetWeaponSettingFloat(eWeaponVar.reloadempty_time)
+					float checkpoint4 = weapon.GetWeaponSettingFloat(eWeaponVar.reloadempty_time_late4)
+					float checkpoint5 = weapon.GetWeaponSettingFloat(eWeaponVar.reloadempty_time_late5)
+					while (Time() < finished && weapon.IsInCustomActivity() && IsValid(owner) && owner.GetActiveWeapon(eActiveInventorySlot.mainHand) == weapon)
+					{
+						// The custom activity bypasses the native reload milestone state.
+						// Scale the authored remaining times to the actual activity duration.
+						if (reloadTime > 0.0 && checkpoint4 > checkpoint5 && checkpoint5 >= 0.0)
+						{
+							float remaining = (finished - Time()) * reloadTime / duration
+							if (remaining <= checkpoint4 && remaining > checkpoint5)
+								ResourceRetailLstar_CheckForRCEE(weapon, owner, 4)
+						}
+						WaitFrame()
+					}
+					if (Time() >= finished)
+						weapon.SetWeaponPrimaryClipCountNoRegenReset(weapon.GetWeaponPrimaryClipCountMax())
+				}
+				if (weapon.IsInCustomActivity()) weapon.StopCustomActivity()
+				previous = weapon.GetWeaponPrimaryClipCount()
+				lastShot = Time()
+				lastTick = lastShot
+				credit = 0.0
+				continue
+			}
+		}
+		int capacity = weapon.GetWeaponPrimaryClipCountMax()
+		float delay = weapon.GetWeaponSettingFloat(eWeaponVar.regen_ammo_refill_start_delay)
+		float rate = weapon.GetWeaponSettingFloat(eWeaponVar.regen_ammo_refill_rate)
+		if (ammo >= capacity || weapon.IsReloading() || weapon.IsInCustomActivity())
+			credit = 0.0
+		else if (now > lastShot + delay && rate > 0.0)
+		{
+			credit += min(elapsed, now - lastShot - delay) * rate
+			int rounds = int(credit)
+			if (rounds > 0)
+			{
+				ammo = int(min(capacity, ammo + rounds))
+				weapon.SetWeaponPrimaryClipCountNoRegenReset(ammo)
+				credit -= float(rounds)
+			}
+		}
+		previous = ammo
+	}
+}
+#endif

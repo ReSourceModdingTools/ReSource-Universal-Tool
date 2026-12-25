@@ -7,8 +7,10 @@ from pathlib import Path, PurePosixPath
 import struct
 from tempfile import TemporaryDirectory
 
+from import_animated_spline_vmt import save_animated_project
 from import_spline_vmt import original_texture, vtf_to_dds
 from material_creator import OPAQUE_PASS_FIELDS, save_project
+from particle_atlas_sheet import has_sheet, shader_preamble, sheet_frames
 from particle_vmt import base_texture_reference, read_particle_vmt
 from windows_shader_compiler import compile_hlsl
 
@@ -17,18 +19,9 @@ REFRACT_CLEAR = ("Refract VMT", "PTCU", "Masked particle refraction")
 REFRACT_BLUR = ("Refract VMT", "PTCU", "Masked particle refraction with four taps")
 REFRACT_BLUR_UNMODULATED = ("Refract VMT", "PTCU", "Four-tap masked particle refraction without vertex RGB tint")
 REFRACT_WARP = ("Refract VMT", "PTCU", "Four-tap refraction with normal-map alpha")
-REFRACT_VMT_ROUTES = (REFRACT_CLEAR, REFRACT_BLUR, REFRACT_BLUR_UNMODULATED, REFRACT_WARP)
-REQUIRED_FLAGS = ("$vertexalpha", "$vertexcolor", "$translucent", "$forcerefract", "$nofog")
-OPTIONS = set(REQUIRED_FLAGS) | {
-    "$nowritez",
-    "$vertexcolormodulate",
-    "$normalmap",
-    "$opacitymap",
-    "$refractamount",
-    "$bluramount",
-    "$nocull",
-    "$ignorez",
-}
+REFRACT_ADD = ("Refract VMT", "PTCU", "Additive masked particle refraction")
+REFRACT_TRAIL = ("Refract VMT", "PTCS", "Refracting particle trail")
+REFRACT_VMT_ROUTES = (REFRACT_ADD, REFRACT_TRAIL, REFRACT_CLEAR, REFRACT_BLUR, REFRACT_BLUR_UNMODULATED, REFRACT_WARP)
 ROLES = {"1": "normalTexture", "6": "opacityMultiplyTexture"}
 
 
@@ -44,9 +37,15 @@ class RefractProfile:
     motion_threshold: float = 0.9
     motion_ramp: float = 10.0
     fully_responsive: bool = False
+    additive: bool = False
+    spline: bool = False
 
     @property
     def route(self):
+        if self.spline:
+            return REFRACT_TRAIL
+        if self.additive:
+            return REFRACT_ADD
         if self.opacity is None:
             return REFRACT_WARP
         if not self.vertex_modulation:
@@ -75,44 +74,56 @@ def refract_profile(vmt, *, parsed=None):
     ):
         raise ValueError('Invalid Refract responsive-motion parameters.')
 
-    def profile(*args):
-        return RefractProfile(
-            *args, motion=motion, motion_threshold=threshold, motion_ramp=ramp, fully_responsive=responsive == '1'
-        )
-
     if shader != "refract":
         raise ValueError("Choose a flat TF|2 Refract particle VMT.")
-    if extra := options.keys() - OPTIONS:
-        raise ValueError(f"Unsupported Refract particle directives: {', '.join(sorted(extra))}.")
-    if any(options.get(name) != "1" for name in REQUIRED_FLAGS):
-        raise ValueError("Expected the flat, translucent, no-fog Refract particle layout.")
-    if any(options.get(name, "0") not in ("0", "1") for name in ("$ignorez", "$nocull")):
-        raise ValueError("Refract depth and culling options must be 0 or 1.")
+
+    def flag(key, default="0"):
+        value = options.pop(key, default)
+        if value not in ("0", "1"):
+            raise ValueError(f"Refract {key} must be 0 or 1.")
+        return value == "1"
+
     try:
-        amount = float(options["$refractamount"])
-        blur = float(options.get("$bluramount", "0"))
-    except (KeyError, ValueError) as error:
+        amount = float(options.pop("$refractamount"))
+        # The engine reads a whole number and limits it to 0 or 1: .5 is no blur, 100 is blur.
+        blur = min(max(int(float(options.pop("$bluramount", "0"))), 0), 1)
+    except (KeyError, ValueError, OverflowError) as error:
         raise ValueError("Expected numeric Refract amount and blur options.") from error
-    normal = base_texture_reference(options.get("$normalmap", ""))
-    if not math.isfinite(blur) or blur < 0 or not 0 <= amount <= 1:
-        raise ValueError('Expected normalized refraction and finite nonnegative blur')
-    opacity = base_texture_reference(options['$opacitymap']) if '$opacitymap' in options else None
-    if options.get('$vertexcolormodulate') == '1':
-        return profile(normal, opacity, amount, blur > 0, options.get('$ignorez') == '1', True)
-    if options.get("$nowritez") != "1":
-        raise ValueError("Expected the flat, translucent, no-fog Refract particle layout.")
-    if not 0.0 <= amount <= 1.0 or blur not in (0.0, 1.0):
-        raise ValueError("Refract amount must be within [0, 1], and blur must be 0 or 1.")
-    vertex_rgb = options.get("$vertexcolormodulate", "0")
-    ignore_z = options.get("$ignorez") == "1"
-    if vertex_rgb not in ("0", "1"):
-        raise ValueError("Refract $vertexcolormodulate must be 0 or 1.")
-    # Capability, not asset identity: the only masked route without vertex RGB
-    # is the four-tap shader; depth comes from $ignorez via depthStencilFlags
-    # and texture formats are enforced by refract_dds/nmc_range.
-    if vertex_rgb == "0" and opacity is not None and blur != 1:
-        raise ValueError("Unmodulated masked refraction requires $bluramount 1 (only a four-tap shader exists).")
-    return profile(normal, opacity, amount, bool(blur), ignore_z, vertex_rgb == "1")
+    if not math.isfinite(amount):
+        raise ValueError("Refraction needs a finite amount.")
+    for key in ("$vertexcolor", "$translucent", "$forcerefract", "$nofog"):
+        if not flag(key):
+            raise ValueError(f"Refract particles without {key} 1 have no conversion.")
+    modulation = flag("$vertexcolormodulate")
+    if not flag("$vertexalpha") and not modulation:
+        raise ValueError("Refract particles need $vertexalpha or $vertexcolormodulate.")
+    # Particles never write depth and are always drawn from both sides.
+    for key in ("$nowritez", "$nocull", "$spritegamma"):
+        flag(key)
+    spline = options.pop("$splinetype", "0")
+    if spline not in ("0", "1", "2"):
+        raise ValueError("Refract $splinetype must be 0, 1 or 2.")
+    if flag("$disabletsaa"):
+        motion = False
+    normal = base_texture_reference(options.pop("$normalmap", ""))
+    opacity = base_texture_reference(options.pop("$opacitymap")) if "$opacitymap" in options else None
+    ignore_z, additive = flag("$ignorez"), flag("$additive")
+    if options:
+        raise ValueError(f"Unsupported Refract particle directives: {', '.join(sorted(options))}.")
+    return RefractProfile(
+        normal,
+        opacity,
+        amount,
+        blur == 1,
+        ignore_z,
+        modulation,
+        motion=motion,
+        motion_threshold=threshold,
+        motion_ramp=ramp,
+        fully_responsive=responsive == "1",
+        additive=additive,
+        spline=spline != "0",
+    )
 
 
 def refract_dds(data, *, normal_map=False):
@@ -163,6 +174,8 @@ def refract_uber(amount, decode, *, profile=None):
     struct.pack_into("<f", uber, 32, -0.0)
     struct.pack_into("<4f", uber, 48, 1, 1, 1, amount)
     uber[64:80] = b"\xff" * 16
+    if profile is not None and profile.spline:
+        struct.pack_into("<2f", uber, 0, 1, 1)  # a trail keeps its alpha and its width to the end
     struct.pack_into("<f", uber, 80, 1.0)
     struct.pack_into("<6f", uber, 84, *decode)
     struct.pack_into("<4f", uber, 108, 1, 1, 1, 1)
@@ -176,7 +189,7 @@ def refract_uber(amount, decode, *, profile=None):
     return bytes(uber)
 
 
-def refract_shaderset(folder, *, normal_decode, blur=False, vertex_modulation=True, normal_alpha=False, motion=False):
+def refract_shaderset(folder, *, normal_decode, blur=False, vertex_modulation=True, normal_alpha=False, motion=False, rects=(), spline=False):
     preamble = b"#define RESOURCE_REFRACT_BLUR 1\n" if blur else b""
     if not vertex_modulation:
         preamble += b"#define RESOURCE_REFRACT_NO_VERTEX_RGB 1\n"
@@ -184,6 +197,14 @@ def refract_shaderset(folder, *, normal_decode, blur=False, vertex_modulation=Tr
         preamble += b"#define RESOURCE_REFRACT_NORMAL_ALPHA 1\n"
     if motion:
         preamble += b"#define RESOURCE_REFRACT_MOTION 1\n"
+    if spline:
+        if rects:
+            raise ValueError("A refracting trail with animation frames has no conversion.")
+        preamble += b"#define RESOURCE_REFRACT_SPLINE 1\n#define RESOURCE_SPLINE_SCREEN 1\n"
+        if motion:
+            preamble += b"#define RESOURCE_SPLINE_MOTION 1\n"
+    if rects:
+        preamble += shader_preamble(rects)
     if len(normal_decode) != 6 or not all(map(math.isfinite, normal_decode)):
         raise ValueError("Refraction requires the source normal-map decode metadata")
 
@@ -201,18 +222,20 @@ def refract_shaderset(folder, *, normal_decode, blur=False, vertex_modulation=Tr
         '#define RESOURCE_REFRACT_DECODE_BIAS ' + vector(normal_decode[3:]) + '\n'
     ).encode()
     pixel = compile_hlsl(SHADERS / "particle-refract-ps.hlsl", "ps_5_0", preamble=preamble)
-    vertex = compile_hlsl(SHADERS / "particle-refract-vs.hlsl", "vs_5_0", preamble=preamble)
+    vertex = compile_hlsl(SHADERS / ("spline-card-vertex.hlsl" if spline else "particle-refract-vs.hlsl"), "vs_5_0", preamble=preamble)
     identity = sha256(pixel + vertex).hexdigest()
     wrapper_guid, ps_guid, vs_guid = (
-        int.from_bytes(sha256(f"resource-converter:ptcu:refract:{identity}:{stage}".encode()).digest()[:8], "little")
+        int.from_bytes(sha256(f"resource-converter:{'ptcs' if spline else 'ptcu'}:refract:{identity}:{stage}".encode()).digest()[:8], "little")
         for stage in ("set", "pixel", "vertex")
     )
     flags = 0x01000000000000FF
-    varyings = 0x0000000302000011
+    varyings = 0x0000000472000011 if spline else 0x0000000302000011
+    if rects:
+        varyings += 1  # 3 texture coordinates in place of 2
     if motion:
         varyings |= 0x0000040000000000
     ps = struct.pack("<QIIIIQQ", flags, 0, 0, len(pixel), 24, varyings, 0)
-    vs = struct.pack("<QIIIIQQ", flags, 0, 0, len(vertex), 24, 0x03000011, varyings)
+    vs = struct.pack("<QIIIIQQ", flags, 0, 0, len(vertex), 24, 0x07000001 if spline else 0x03000011, varyings)
     header = b"MSW\x03\x01" + struct.pack(
         "<QQHHHBBII", ps_guid, vs_guid, 2 if normal_alpha else 7, 0, 3, 0, 0, 37, 37 + len(ps) + len(pixel)
     )
@@ -225,19 +248,20 @@ def import_refract_vmt(vmt, destination, package_name, material_name, *, parsed=
     profile = refract_profile(vmt, parsed=parsed)
     normal = original_texture(vmt, profile.normal).read_bytes()
     roles = {"1": ROLES["1"]} if profile.opacity is None else ROLES
+    blend = "0xF0138092" if profile.additive else "0xF0138292"  # source alpha on 1, or on the rest
     material = {
-        "shaderType": "ptcu",
+        "shaderType": "ptcs" if profile.spline else "ptcu",
         "width": 0,
         "height": 0,
         "depth": 0,
         "glueFlags": "0x10082",
         "glueFlags2": "0x0",
         "blendStates": [
-            "0xF0138292",
+            blend,
             "0xF0138286",
             "0xF0008286",
             "0xF0000000",
-            "0xF0138292",
+            blend,
             "0x0",
             "0x80500002",
             "0x0",
@@ -257,6 +281,11 @@ def import_refract_vmt(vmt, destination, package_name, material_name, *, parsed=
     }
     with TemporaryDirectory(prefix="resource-refract-") as temp:
         folder = Path(temp)
+        rects, txan = (), None
+        if has_sheet(normal):
+            if profile.opacity is not None:
+                raise ValueError("A Refract normal map with frames takes its opacity from its own alpha.")
+            normal, txan, rects = sheet_frames(normal)
         normal_dds = folder / "normal.dds"
         normal_dds.write_bytes(refract_dds(normal, normal_map=True))
         textures = {"1": normal_dds}
@@ -272,6 +301,12 @@ def import_refract_vmt(vmt, destination, package_name, material_name, *, parsed=
             vertex_modulation=profile.vertex_modulation,
             normal_alpha=profile.opacity is None,
             motion=profile.motion,
+            rects=rects,
+            spline=profile.spline,
         )
         constants = refract_uber(profile.amount, decode, profile=profile)
+        if txan:
+            return save_animated_project(
+                destination, package_name, material_name, material, constants, wrapper, textures, txan
+            )
         return save_project(destination, package_name, material_name, material, constants, wrapper, textures)

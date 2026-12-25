@@ -1,0 +1,10 @@
+{
+  "format": "resource-bundled-mod-v1",
+  "label": "RSGD GPU Debugger",
+  "about": "Captures frames in the game and shows draws, shaders and textures.",
+  "category": "general",
+  "order": 40,
+  "plugins": [
+    "ReSourceGraphicsDebug"
+  ]
+}

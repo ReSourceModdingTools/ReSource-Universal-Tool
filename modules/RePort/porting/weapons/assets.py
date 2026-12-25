@@ -1,0 +1,185 @@
+"""What the settings, scripts and impact tables of a weapon mod name in the source game, and its form in the target game."""
+
+import json
+from pathlib import Path
+import re
+
+import rut_paths  # noqa: F401
+from pilots import config_edits, effects
+import pcf_io
+import particle_render_routes
+import rui_universal_port as rui
+from rui_atlas_port import build_atlas_recipe
+from rui_retail_converter import sprite_hash, sprite_source
+import universal_tf2port as tf2port
+
+CLIENT = 'Win64'
+PROJECTED = 'rgdu-projected-impact-v1'
+PAIR = re.compile(r'("[^"\n]*"\s+")([^"\n]*)(")')
+
+
+class Names:
+    """Turns source names into names of the target game. What it met is kept, so a first pass tells what must be converted."""
+
+    def __init__(self, spec, *, effects=(), images=(), widgets=None, label=lambda text: text):
+        self.spec, self.label = spec, label
+        self.namespace = spec['namespace']
+        self.known_effects = {n.casefold(): n for n in effects}
+        self.stock_images = images
+        self.made_widgets, self.made_models = widgets or {}, {}
+        self.models, self.effects, self.images, self.widgets = {}, {}, set(), set()
+
+    def model(self, name):
+        self.models.setdefault(name.casefold(), name)
+        return self.made_models.get(name.casefold(), name)
+
+    def effect(self, name):
+        found = self.known_effects.get(name.casefold())
+        if not found:
+            return name
+        self.effects.setdefault(name.casefold(), found)
+        return f'{self.namespace}/{found}'
+
+    def widget(self, name):
+        self.widgets.add(name)
+        return self.made_widgets.get(name, name)
+
+    def image(self, name):
+        if sprite_source(self.stock_images, name):
+            return name
+        self.images.add(name)
+        return f'{self.spec["name"]}/{name}'
+
+    def value(self, key, value):
+        """A setting. Its key tells what kind of name an effect or an impact table is. Sounds keep their name: the bank of
+        the mod is made last and renames those that are another sound in the target game."""
+        key, low = key.casefold(), value.casefold()
+        if low.startswith('models/') and low.endswith('.mdl'):
+            return self.model(value)
+        if low.startswith('ui/'):
+            return 'ui/' + self.widget(value[3:])
+        if low.startswith(('rui/', 'r2_ui/')):
+            return value if key in self.spec.get('keep', ()) else self.image(value)
+        if low in self.spec.get('impacts', {}) and 'table' in key:
+            return self.spec['impacts'][low]
+        if 'sound' not in key and ('effect' in key or 'fx' in key):
+            return self.effect(value)
+        return self.label(value) if value.startswith('#') else value
+
+    def impact_table(self, text):
+        """An impact table with our effects. Everything else in it, comments too, stays."""
+        return PAIR.sub(lambda match: match[1] + self.effect(match[2]) + match[3], text)
+
+    def harvest(self, text):
+        """The effects a finished text names by their new name."""
+        for name in re.findall(rf'"{re.escape(self.namespace)}/(\w+)"', text):
+            if name.casefold() in self.known_effects:
+                self.effect(name)
+
+
+def effect_names(files):
+    """Every particle effect of the source game."""
+    paths = files.unpack([r for r in files.names if r.startswith('particles/') and r.endswith('.pcf')])
+    return sorted(set().union(*(pcf_io.system_names(path.read_bytes()) for path in paths.values())))
+
+
+def compiled(files, names, namespace):
+    """The effects, with those the engine draws in their place when there are too many of them."""
+    names = {n.casefold(): n for n in names}
+    while True:
+        document = effects.compiled(files, names.values(), namespace)
+        others = {e['fallback'].rpartition('/')[2] for effect in document['effects'] for e in effect['elements'] if e.get('fallback')}
+        if not (new := {n.casefold(): n for n in others} | names).keys() - names.keys():
+            return document
+        names = new
+
+
+def stock_effects(tools, game):
+    folder = Path(game) / 'paks' / CLIENT
+    rows = tools.listed([*folder.glob('effects*.rpak'), *folder.glob('common*.rpak')])
+    return {(row['name'] or '').replace('\\', '/').casefold().removeprefix('effect/').removesuffix('.rpak') for row in rows if row['type'] == 'efct'}
+
+
+def effect_materials(routes, files, work, *, namespace, name, tools, source, profile, game):
+    """({source route: (name, [asset route])}, paks). A Subrect only cuts a part out of a native material, which is converted."""
+    placed, native = [], {}
+    files.unpack(routes)
+    for route in routes:
+        text = files.text(route)
+        cut = re.search(r'(?i)"?\$material"?\s+"([^"]+)"', text)
+        if cut and re.match(r'(?i)\s*"?subrect\b', text) and f'materials/{cut[1]}.vmt'.casefold() not in files.names:
+            native[route] = 'material/' + cut[1].replace('/', '\\') + '_wld.rpak'
+        else:
+            placed.append(route)
+    def convert_placed():
+        found = files.materials(placed, work / 'source', namespace)
+        result = tools.porter(['port', *found.values(), '--runtime-proxy-contract', PROJECTED, '--pack', '--name', name + '_materials',
+                               '--output', work / 'converted'])
+        if result.get('status') != 'complete':
+            raise ValueError('Effect materials: ' + tf2port.porter_reason(result))
+        return Path(result['rpak'])
+
+    def convert_native():
+        units = []
+        for asset in sorted(set(native.values())):
+            packages = next(iter(source.holders({tf2port.name_guid(asset)}).values()), [])
+            if not packages:
+                raise ValueError(f'{asset} is not in this {source.data["label"]} install')
+            units.append({'type': 'matl', 'name': asset, 'source': asset, 'archive': source.rel(packages[0]), 'sha256': None, 'materials': [asset]})
+        (work / 'native').mkdir(parents=True, exist_ok=True)
+        port = tf2port.Port(tools, source, profile, tf2port.templates(profile, game, ()), work / 'native')
+        pak, _, blocked = port.port(units, name + '_decals')
+        if blocked or not pak:
+            raise ValueError('; '.join(f'{u["name"]}: {u["reason"]}' for u in blocked) or 'No decal could be converted')
+        return pak
+
+    paks = list(tf2port.side_by_side(lambda job: job(), [job for job, rows in ((convert_placed, placed), (convert_native, native)) if rows]))
+    wanted = {route: f'{namespace}/{route.removeprefix("materials/").removesuffix(".vmt")}' for route in placed}
+    wanted.update({r: n.removeprefix('material/').removesuffix('.rpak').replace('\\', '/') for r, n in native.items()})
+    made = {}
+    for pak in paks:
+        for asset in tf2port.made(tools, pak).values():
+            # A particle names a material without the shader family at the end of its asset name.
+            if asset['type'] == 'matl' and (match := re.fullmatch(r'material/(.+)_[a-z]{4}\.rpak', asset['name'])):
+                made.setdefault(match[1].casefold(), (match[1], []))[1].append(asset['name'])
+    if missing := [route for route, asset in wanted.items() if asset.casefold() not in made]:
+        raise ValueError('No converted material for ' + ', '.join(missing))
+    return {route: made[asset.casefold()] for route, asset in wanted.items()}, paks
+
+
+def with_world_effects(document, rules, files):
+    """The document with world copies of view model effects that refract."""
+    if not rules:
+        return document
+    names = {e['material'] for effect in document['effects'] for e in effect['elements'] if e.get('material')}
+    profiles, routes = {}, {name: 'materials/' + effects.reference_name(name, 'material') + '.vmt' for name in names}
+    routes = {name: route for name, route in routes.items() if route.casefold() in files.names}
+    files.unpack(routes.values())
+    for name, route in routes.items():
+        if (shader := re.match(r'\s*"?(\w+)', files.text(route))):
+            profiles[name] = {'shader': shader[1]}
+    return particle_render_routes.prepare_world_refraction(document, rules, profiles)
+
+
+def image_paks(images, catalog, output, name):
+    """Paks with these images under <name>/<image>."""
+    if missing := sorted(i for i in images if not sprite_source(catalog, i)):
+        raise ValueError('No image ' + ', '.join(missing))
+    aliases, grouped = {image: f'{name}/{image}' for image in sorted(images)}, {}
+    for image in aliases:
+        grouped.setdefault(sprite_source(catalog, image), []).append(image)
+    recipes = [build_atlas_recipe(sheet, output / 'atlas' / str(i), f'{name}_source_{i}', {sprite_hash(m): m for m in found}, image_aliases=aliases)
+               for i, (sheet, found) in enumerate(grouped.items())]
+    (output / 'paks' / CLIENT).mkdir(parents=True, exist_ok=True)
+    return [output / 'paks' / CLIENT / pak for pak in rui.pack_atlases(recipes, output, name)]
+
+
+def labels(files, game, route='resource/r1_english.txt'):
+    """'#KEY' -> the source game's text, always: a new weapon must not show the text of another one."""
+    words = config_edits.translations(files.unpack([route])[route].read_bytes())
+    return lambda value: words.get(value[1:].casefold(), value)
+
+
+def write_json(path, data):
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(data, indent=1, default=str), encoding='utf-8', newline='\n')

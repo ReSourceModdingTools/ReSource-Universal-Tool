@@ -5,6 +5,7 @@
   "roots": [],
   "managed": [
     "mod.vdf",
+    "live_content.json",
     "preload.rson",
     "playlists_r5_patch.txt",
     "playlist_r5_patch.txt",
@@ -14,25 +15,5 @@
     "audio/fmod/*",
     "paks/*",
     "vpk/*"
-  ],
-  "types": [
-    { "type": "dtbl", "folder": "datatable", "asset": ".rpak", "sources": [".csv"] },
-    { "type": "txtr", "folder": "texture", "asset": ".rpak", "sources": [".dds"] },
-    { "type": "matl", "folder": "material", "asset": ".rpak", "sources": [".json"] },
-    { "type": "shdr", "folder": "shader", "asset": ".rpak", "sources": [".msw"] },
-    { "type": "shds", "folder": "shaderset", "asset": ".rpak", "sources": [".msw"] },
-    { "type": "mdl_", "folder": "mdl", "asset": ".rmdl", "sources": [".rmdl"] },
-    { "type": "aseq", "folder": "animseq", "asset": ".rseq", "sources": [".rseq"] },
-    { "type": "arig", "folder": "animrig", "asset": ".rrig", "sources": [".rrig"] },
-    { "type": "anir", "folder": "anim_recording", "asset": ".rpak", "sources": [".anir"] },
-    { "type": "stlt", "folder": "settings_layout", "asset": ".rpak", "sources": [".json"] },
-    { "type": "stgs", "folder": "settings", "asset": ".rpak", "sources": [".json"] },
-    { "type": "txan", "folder": "texture_anim", "asset": ".rpak", "sources": [".txan"] },
-    { "type": "txls", "folder": "texture_list", "asset": ".rpak", "sources": [".json"] },
-    { "type": "hsys", "folder": "highlight", "asset": ".rpak", "sources": [".json"] },
-    { "type": "subt", "folder": "subtitles", "asset": ".rpak", "sources": [".csv"] },
-    { "type": "rson", "folder": "rson", "asset": ".rpak", "sources": [".rson", ".json"] },
-    { "type": "uimg", "folder": "ui_image", "asset": ".rpak", "sources": [] },
-    { "type": "font", "folder": "font", "asset": ".rpak", "sources": [] }
   ]
 }

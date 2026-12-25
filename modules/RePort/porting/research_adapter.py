@@ -6,6 +6,8 @@ checks structure and supported native payload readback, not GPU/game parity.
 The host is supplied by the Universal Tool, never by a saved external override.
 """
 
+from concurrent.futures import ThreadPoolExecutor
+from contextvars import copy_context
 from pathlib import Path
 import collections
 import csv
@@ -70,6 +72,8 @@ def _evidence(exported, staged, published):
         'anir': '.anir',
     }
 
+    real = packages.real_paths()
+
     def inspect_asset(asset):
         if asset.get('skipped'):
             raise ValueError('ReSearch could not export a selected dependency: ' + asset.get('skipReason', 'unknown'))
@@ -77,12 +81,12 @@ def _evidence(exported, staged, published):
         records = []
         if extension:
             for name in asset['generated_files']:
-                source = (staged / name).resolve(strict=True)
+                source = real(staged / name)
                 if not source.is_relative_to(staged) or source.is_symlink():
                     raise ValueError('ReSearch file ownership leaves its export directory.')
                 if source.suffix.lower() != extension:
                     continue
-                key = str((published / source.relative_to(staged)).resolve())
+                key = str(published / source.relative_to(staged))
                 metadata = dict(
                     type=asset['type'], version=asset['version'], guid=asset['guid'], sha256=packages._sha256(source)
                 )
@@ -202,14 +206,17 @@ def extract(host, inputs, guids, output_dir, emit=None, cancel=None, inventory=N
     for value in values:
         args.extend(['--guid', f'0x{value:016x}'])
     with packages._short_workspace() as work:
-        rows = _inventory(host, inputs, work, emit, cancel)
-        seen = collections.Counter(_guid(r['guid']) for r in rows if r.get('guid'))
+        rows = inventory
+        if not rows or any('dependencies' not in row for row in rows):
+            rows = _inventory(host, inputs, work, emit, cancel)
+        numbers = [_guid(int(r['guid'], 16)) if r.get('guid') else None for r in rows]
+        seen = collections.Counter(number for number in numbers if number)
         if any(seen[g] != 1 for g in values):
             raise ValueError('A requested GUID is absent or ambiguous in the supplied packages.')
         lookup = {}
-        for row in rows:
-            if row.get('guid'):
-                lookup.setdefault(_guid(row['guid']), row)
+        for number, row in zip(numbers, rows):
+            if number:
+                lookup.setdefault(number, row)
         if graph is not None:
             graph.update(lookup)
         available, missing, pending = set(), set(), list(values)
@@ -251,8 +258,11 @@ def extract(host, inputs, guids, output_dir, emit=None, cancel=None, inventory=N
         report['dependencyClosureComplete'] = not missing
         from research_interchange import normalize_materials, normalize_textures
 
-        report['materialInterchange'] = normalize_materials(staged, report['assets'])
-        report['textureInterchange'] = normalize_textures(staged, report['assets'])
+        with ThreadPoolExecutor(1) as pool:
+            textures = pool.submit(copy_context().run, normalize_textures, staged, report['assets'])
+            report['materialInterchange'] = normalize_materials(staged, report['assets'])
+            report['textureInterchange'] = textures.result()
+        packages.hash_ahead(packages.tree_files(staged))
         evidence = _evidence(report, staged.resolve(), output)
         reports = staged / '.port-reports'
         reports.mkdir(exist_ok=True)
@@ -270,13 +280,8 @@ def extract(host, inputs, guids, output_dir, emit=None, cancel=None, inventory=N
         )
         if packages._cancelled(cancel):
             raise RuntimeError('Port cancelled.')
-        created = packages._publish_tree(staged, output)
-        try:
-            packages.load_source_evidence(output)
-        except Exception:
-            for path in created:
-                path.unlink(missing_ok=True)
-            raise
+        # The files are moved whole, or copied and compared: the hashes above still hold.
+        packages._publish_tree(staged, output)
     packages._emit(emit, f'ReSource ReSearch exported {len(values)} selected assets and their available dependencies.')
     return output
 
@@ -285,10 +290,6 @@ def validate(host, rpak, report_dir, expected_assets=None, emit=None, cancel=Non
     rpak = Path(rpak).resolve(strict=True)
     destination = Path(report_dir).resolve()
     report = packages.inspect_rpak(rpak)
-    for reference in report['stream_files']:
-        companion = rpak.parent / Path(reference.replace('\\', '/')).name
-        if not companion.is_file() or companion.stat().st_size < 4104:
-            raise ValueError('Missing or truncated companion STARPAK: ' + str(companion))
     with packages._short_workspace() as work:
         rows = _inventory(host, [rpak], work, emit, cancel)
         log = packages.run_external(

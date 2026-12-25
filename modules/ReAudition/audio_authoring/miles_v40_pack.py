@@ -13,6 +13,16 @@ import struct
 import sys
 import wave
 import audio_profiles
+from miles_v40_occlusion import (
+    chain_controllers,
+    controller_inputs,
+    occlusion_axes,
+    filters_from_json,
+    pack_expression,
+    pack_filter_chain,
+    shifted_gain,
+    stock_occlusion,
+)
 from miles_v40_switches import (
     CONTAINER_FIELDS,
     build_state_helpers,
@@ -212,24 +222,36 @@ def play_action(layers, routes, plays, gain_db, state_index, container_states, r
     nodes = bytearray()
     node_offsets = []
     selector_state = state_index + 2
+
+    def source_pool(children, weight, mode, container_name, expression, root):
+        """Write one pool. A child is (source, weight) or (children, weight, mode); offsets count from the root pool."""
+        nonlocal selector_state
+        count = len(children)
+        state_ref = 0
+        if mode & 7 != SELECTION_MODES["switch"]:
+            state_ref = container_states.get(container_name)
+            if state_ref is None:
+                state_ref = selector_state
+                # A shuffle remembers its position and 1 bit per source.
+                selector_state += max(2, 1 + (count + 31) // 32) if mode & 7 == SELECTION_MODES["shuffle"] else 2
+                if container_name is not None:
+                    container_states[container_name] = state_ref
+        nodes.extend(struct.pack("<BBHII", mode, weight, count, expression, state_ref))
+        table = len(nodes)
+        nodes.extend(bytes(align(2 * count, 4)))
+        for i, child in enumerate(children):
+            struct.pack_into("<H", nodes, table + 2 * i, (len(nodes) - root) // 4)
+            if isinstance(child[0], list):
+                source_pool(*child, None, 1, root)
+            else:
+                nodes.extend(struct.pack("<BBHI", 0, child[1], 0, child[0]))
+
     for source_refs, _, mode, container_name, expression in layers:
         node_offsets.append(len(nodes) // 4)
-        if len(source_refs) > 1:
-            count = len(source_refs)
-            leaf_at = align(12 + 2 * count, 4)
-            state_ref = 0
-            if mode != SELECTION_MODES["switch"]:
-                state_ref = container_states.get(container_name)
-                if state_ref is None:
-                    state_ref = selector_state
-                    selector_state += 2
-                    if container_name is not None:
-                        container_states[container_name] = state_ref
-            nodes.extend(struct.pack("<BBHII", mode, 100, count, expression, state_ref))
-            nodes.extend(struct.pack(f"<{count}H", *(leaf_at // 4 + 2 * i for i in range(count))))
-            append(nodes, b"", 4)
-        for source_ref, weight in source_refs:
-            nodes.extend(struct.pack("<BBHI", 0, weight, 0, source_ref))
+        if len(source_refs) > 1 or isinstance(source_refs[0][0], list):
+            source_pool(source_refs, 100, mode, container_name, expression, len(nodes))
+        else:
+            nodes.extend(struct.pack("<BBHI", 0, source_refs[0][1], 0, source_refs[0][0]))
     play = bytearray(nodes_at) + nodes
     struct.pack_into("<BBHBBBB", play, 0, 0, 1, len(play) // 4, 0, 0xFF, len(routes) - 1, 0)
     # Opaque defaults are the observed scalar bit patterns from the simple UI action.
@@ -622,7 +644,22 @@ def container_layers(raw_layers, containers, controllers, event_name):
         }, name, bindings
 
 
-def compile_events(spec, project, intern, expressions, controllers, voice_classes):
+def used_by_play(action, controllers):
+    """Registered names of the controllers an authored Play binds."""
+    names, open_values = set(), [action]
+    while open_values:
+        value = open_values.pop()
+        if isinstance(value, dict):
+            name = value.get("controller")
+            if isinstance(name, str) and name.casefold() in controllers:
+                names.add(name)
+            open_values.extend(value.values())
+        elif isinstance(value, list):
+            open_values.extend(value)
+    return names
+
+
+def compile_events(spec, project, intern, expressions, controllers, voice_classes, chains, ship, project_path):
     bank_name, sources, events = spec["bank"], spec["sources"], spec["events"]
     containers = spec.get("containers", {})
     bus_count, bus_names = project_buses(project)
@@ -631,6 +668,8 @@ def compile_events(spec, project, intern, expressions, controllers, voice_classe
     container_states = {}
     children = {}
     event_inputs = {}
+    declared = controller_inputs(project)
+    axes = occlusion_axes(project)
     event_actions = {}
     for event_name in sorted(events, key=str.casefold):
         event = events[event_name]
@@ -646,7 +685,9 @@ def compile_events(spec, project, intern, expressions, controllers, voice_classe
 
         for action in event["actions"]:
             if isinstance(action, LegacyPlay):
-                play, state_words = compile_play(action, intern, expressions, state_words, used_controllers)
+                play, state_words = compile_play(
+                    action, intern, expressions, state_words, used_controllers, chains, axes
+                )
                 actions.append(play)
                 continue
             if isinstance(action, dict) and "action" in action:
@@ -664,8 +705,15 @@ def compile_events(spec, project, intern, expressions, controllers, voice_classe
                 )
                 continue
             if isinstance(action, dict) and "event" in action:
-                keys(action, ("event",))
+                keys(action, ("event",), ("bank", "inputs"))
                 child = checked_event_name(action["event"])
+                if "bank" in action:
+                    # An event of another loaded bank: Miles looks the name up in all of them.
+                    inputs = {name for name in action.get("inputs", ()) if name.casefold() in declared}
+                    used_controllers.update(inputs)
+                    qualified = intern(f"/{checked_name(action['bank'])}/{child}")
+                    actions.append(bytearray(struct.pack("<BBHBBHII", 8, 0, 4, 1, 0, 0, 0, qualified)))
+                    continue
                 if child not in events:
                     raise ValueError(f"{event_name} references missing child event {child}")
                 children[event_name].append(child)
@@ -694,6 +742,7 @@ def compile_events(spec, project, intern, expressions, controllers, voice_classe
                     "channel_matrix",
                     "route_mode_flags",
                     "native_scalar_words",
+                    "filters",
                 ),
             )
             action = play_with_audio_defaults(spec, action)
@@ -810,6 +859,22 @@ def compile_events(spec, project, intern, expressions, controllers, voice_classe
                 voice_classes,
                 gain_db,
             )
+            if "filters" in action:
+                chain, gain = filters_from_json(action["filters"]), None
+            elif "spatial" in action and not any(
+                "Occlusion" in declared[name.casefold()] for name in used_by_play(action, controllers)
+            ):
+                chain, gain = stock_occlusion(ship, project_path, routes[0][0])
+            else:
+                chain, gain = (), None
+            struct.pack_into("<I", play, 0x30, pack_filter_chain(chain, intern, expressions, chains, append))
+            used_controllers.update(chain_controllers(chain))
+            if gain and "gain_rtpc" not in authored_routes[0][1]:
+                gain = shifted_gain(gain, authored_routes[0][1].get("gain_db", 0))
+                flags = struct.unpack_from("<H", play, 0x82)[0]
+                struct.pack_into("<H", play, 0x82, flags | 0x8000)
+                struct.pack_into("<I", play, 0x88, pack_expression(gain, intern, expressions, append))
+                used_controllers.add(gain[0])
             for i, (layer, (_, base, _, _, _)) in enumerate(zip(layer_settings, layers)):
                 rtpc = layer.get("rtpc", {})
                 keys(rtpc, (), ("gain_db", "pitch_st"))
@@ -847,7 +912,12 @@ def compile_events(spec, project, intern, expressions, controllers, voice_classe
     compiled = bytearray()
     directory = bytearray()
     for event_name, actions in event_actions.items():
-        names = event_inputs[event_name]
+        unknown = {name for name in event_inputs[event_name] if name.casefold() not in declared}
+        if unknown:
+            raise ValueError(f"{event_name} uses values the audio project does not have: {', '.join(sorted(unknown))}")
+        names = event_inputs[event_name] = set().union(
+            *(declared[name.casefold()] for name in event_inputs[event_name])
+        )
         directory += struct.pack("<II", intern(event_name), len(compiled))
         compiled += event_blob(
             actions, [intern(name) for name in sorted(names)], events[event_name].get("native_settings")
@@ -1132,8 +1202,9 @@ def build_project(ship, spec, base, out, *, legacy_source_event=None, stock_proj
             struct.pack("<4fBBH", 0.0, 0.0, 0.0, 0.0, kind, edge, 0) for kind, edge in ((0, 1), (2, 0), (0, 0), (0, 0))
         )
     )
+    chains = bytearray()
     event_directory, event_data_bytes, selection_bytes, event_inputs = compile_events(
-        spec, project, intern, expressions, controllers, voice_classes
+        spec, project, intern, expressions, controllers, voice_classes, chains, ship, project_path
     )
     scripts = []
     if "game_bindings" in spec:
@@ -1163,7 +1234,7 @@ def build_project(ship, spec, base, out, *, legacy_source_event=None, stock_proj
     metadata = append(bank, struct.pack("<II", initial_read, 0) + struct.pack("<II", 0x20, 0) * language_count)
     empty = append(bank, bytes(0x10))
     expressions = append(bank, expressions)
-    after_expressions = append(bank, bytes(0x10))
+    filter_chains = append(bank, chains or bytes(0x10))
     bank.extend(bytes(max(0, 0x10000 - len(bank))))
     struct.pack_into("<4s5I", bank, 0, b"KNBC", 40, len(bank), bank_id, build_tag, bank_hash)
     for at, ptr in (
@@ -1179,7 +1250,7 @@ def build_project(ship, spec, base, out, *, legacy_source_event=None, stock_proj
         (0x78, empty),
         (0x80, text),
         (0x88, expressions),
-        (0x90, after_expressions),
+        (0x90, filter_chains),
         (0x98, metadata),
     ):
         struct.pack_into("<Q", bank, at, ptr)

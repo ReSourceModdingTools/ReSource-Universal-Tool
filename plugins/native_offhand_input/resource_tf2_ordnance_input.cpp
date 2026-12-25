@@ -1,22 +1,21 @@
 #define WIN32_LEAN_AND_MEAN
+#define NOMINMAX
+#include "foundation/plugin_mods.hpp"
 #include <windows.h>
 #include <detours.h>
-#include <array>
 #include <cstdint>
 #include <cstring>
 #include <filesystem>
 #include <fstream>
-#include <iterator>
 #include <map>
 #include <set>
 #include <sstream>
-#include <vector>
-#include <regex>
 #include <string>
+#include <vector>
 
 namespace
 {
-// Layouts and image offsets are data: <dll folder>/<dll stem>.profile (key=value).
+// Mods, layouts and image offsets are data: platform/<dll stem>.profile (key=value).
 // KeyEvent mirrors SDK engine/keys.h.
 struct KeyEvent
 {
@@ -28,14 +27,13 @@ static_assert(offsetof(KeyEvent, button) == 8 && offsetof(KeyEvent, down) == 12)
 using Dispatch = bool (*)(const KeyEvent &);
 Dispatch originalDispatch = nullptr;
 std::uintptr_t image = 0;
-bool enabled = false;
-std::vector<bool> held;
+std::vector<bool> held, consumed, thirdHeld;
 std::filesystem::path gameRoot;
 struct Profile
 {
-    std::string enableMod, weaponMod;
+    std::set<std::string> weaponMods;
     std::uintptr_t keyDispatch = 0, classNameGetter = 0, entityList = 0, entityStride = 0, localPlayerHandle = 0,
-                   offhand0Handle = 0, weaponClassName = 0, weaponClassNameBytes = 0;
+                   offhand0Handle = 0, offhand1Handle = 0, thirdWeaponHandle = 0, weaponClassName = 0, weaponClassNameBytes = 0;
     std::vector<unsigned char> verifyKeyDispatch, verifyClassNameGetter;
     std::size_t heldButtonCount = 0;
 } profile;
@@ -76,14 +74,17 @@ bool loadProfile(const std::filesystem::path &path)
                 result.push_back(static_cast<unsigned char>(std::stoul(token, nullptr, 16)));
             return result;
         };
-        profile.enableMod = values.at("enable_mod");
-        profile.weaponMod = values.at("weapon_mod");
+        std::istringstream mods(values.at("weapon_mods"));
+        for (std::string id; mods >> id;)
+            profile.weaponMods.insert(modfiles::lower(id));
         profile.keyDispatch = number("key_dispatch");
         profile.classNameGetter = number("class_name_getter");
         profile.entityList = number("entity_list");
         profile.entityStride = number("entity_list_stride");
         profile.localPlayerHandle = number("local_player_handle");
         profile.offhand0Handle = number("offhand0_handle");
+        profile.offhand1Handle = number("offhand1_handle");
+        profile.thirdWeaponHandle = number("third_weapon_handle");
         profile.weaponClassName = number("weapon_class_name");
         profile.weaponClassNameBytes = number("weapon_class_name_bytes");
         profile.heldButtonCount = number("held_button_count");
@@ -94,7 +95,7 @@ bool loadProfile(const std::filesystem::path &path)
     {
         return false;
     }
-    return !profile.verifyKeyDispatch.empty() && !profile.verifyClassNameGetter.empty() &&
+    return !profile.weaponMods.empty() && !profile.verifyKeyDispatch.empty() && !profile.verifyClassNameGetter.empty() &&
            profile.weaponClassNameBytes > 1 && profile.heldButtonCount > 0 && profile.entityStride > 0;
 }
 
@@ -126,46 +127,71 @@ std::uintptr_t resolve(std::uint32_t handle)
         return 0;
     return entity;
 }
-bool hasPrivateOrdnance()
+std::uintptr_t localPlayer()
 {
-    std::uint32_t local = 0xffffffffu, offhand = 0xffffffffu;
-    if (!enabled || !read(image + profile.localPlayerHandle, local))
-        return false;
-    const auto player = resolve(local);
-    // Offhand-zero entity handle; normal anti-Titan slot four is untouched.
-    if (!player || !read(player + profile.offhand0Handle, offhand))
-        return false;
-    const auto weapon = resolve(offhand);
+    std::uint32_t local = 0xffffffffu;
+    return read(image + profile.localPlayerHandle, local) ? resolve(local) : 0;
+}
+std::uintptr_t heldWeapon(std::uintptr_t player, std::uintptr_t slot)
+{
+    std::uint32_t handle = 0xffffffffu;
+    return player && read(player + slot, handle) ? resolve(handle) : 0;
+}
+// The weapon in this slot comes from one of the mods of the profile.
+bool isPorted(std::uintptr_t player, std::uintptr_t slot)
+{
+    const auto weapon = heldWeapon(player, slot);
     if (!weapon)
         return false;
     std::string name(profile.weaponClassNameBytes, '\0');
     if (!readBytes(weapon + profile.weaponClassName, name.data(), name.size()))
         return false;
-    name.resize(std::strlen(name.c_str()));
-    return weaponClasses.count(name) != 0;
+    name.back() = '\0';
+    return weaponClasses.contains(modfiles::lower(name.c_str()));
+}
+// Titanfall 2 has the anti-Titan weapon on the second weapon key. Season 3 selects that slot with the ordnance key.
+bool hasThirdWeapon()
+{
+    const auto player = localPlayer();
+    return heldWeapon(player, profile.thirdWeaponHandle) &&
+           (isPorted(player, profile.offhand0Handle) || isPorted(player, profile.offhand1Handle));
+}
+bool send(const KeyEvent &event, const char *command)
+{
+    KeyEvent native = event;
+    native.command = command;
+    return originalDispatch(native);
 }
 bool dispatch(const KeyEvent &event)
 {
     if (event.button < 0 || static_cast<std::size_t>(event.button) >= held.size())
         return originalDispatch(event);
-    auto routed = held[event.button];
-    // Complete a routed release even if equipment, player or mode changed
-    // while the physical key was held. Native key dispatch generates -offhand0.
-    if (!event.down && routed)
+    // A routed press gets its release even when equipment, player or mode changed while the key was held.
+    if (!event.down && held[event.button])
     {
         held[event.button] = false;
-        KeyEvent native = event;
-        native.command = "+offhand0";
-        return originalDispatch(native);
+        return send(event, "+offhand0");
     }
-    if (event.down && event.command && _stricmp(event.command, "weaponSelectOrdnance") == 0 &&
-        (routed || hasPrivateOrdnance()))
+    // Key repeat must not press again.
+    if (event.down && held[event.button])
+        return consumed[event.button];
+    if (!event.down && thirdHeld[event.button])
     {
-        KeyEvent native = event;
-        native.command = "+offhand0";
-        const bool consumed = originalDispatch(native);
-        held[event.button] = consumed;
-        return consumed;
+        thirdHeld[event.button] = false;
+        return send(event, "weaponSelectOrdnance");
+    }
+    if (event.down && event.command)
+    {
+        if (_stricmp(event.command, "weaponSelectOrdnance") == 0 && isPorted(localPlayer(), profile.offhand0Handle))
+        {
+            held[event.button] = true;
+            return consumed[event.button] = send(event, "+offhand0");
+        }
+        if (_stricmp(event.command, "weaponSelectPrimary2") == 0 && hasThirdWeapon())
+        {
+            thirdHeld[event.button] = true;
+            return send(event, "weaponSelectOrdnance");
+        }
     }
     return originalDispatch(event);
 }
@@ -201,37 +227,27 @@ extern "C" __declspec(dllexport) bool PluginInstance_OnLoad(const char *, const 
     if (_wcsicmp(std::filesystem::path(file).filename().c_str(), L"r5apex.exe") != 0)
         return true;
     const auto self = modulePath();
-    if (!loadProfile(std::filesystem::path(self).replace_extension(L".profile")))
+    if (!loadProfile(gameRoot / "platform" / self.filename().replace_extension(L".profile")))
     {
         line("Missing or invalid native input profile; no hook installed");
         return false;
     }
-    std::ifstream input(gameRoot / "mods/mods.vdf");
-    const std::string mods{std::istreambuf_iterator<char>(input), std::istreambuf_iterator<char>()};
-    std::string escaped;
-    for (char c : profile.enableMod)
+    for (const auto &mod : modfiles::findRoots(gameRoot, {}, [](const std::string &text) { line(text.c_str()); }))
     {
-        if (std::strchr(".^$|()[]{}*+?\\", c))
-            escaped += '\\';
-        escaped += c;
+        if (!mod.mod || !profile.weaponMods.contains(modfiles::lower(mod.id)))
+            continue;
+        std::error_code error;
+        for (const auto &entry : std::filesystem::directory_iterator(mod.path / "scripts/weapons", error))
+            if (entry.is_regular_file() && entry.path().extension() == ".txt")
+                weaponClasses.insert(modfiles::lower(modfiles::text(entry.path().stem())));
     }
-    // Whole mod name (not a suffix of another name) set to exactly 1 (not 10, 11...).
-    enabled = std::regex_search(
-        mods, std::regex("(?:^|[\\s\"])" + escaped + "\"?\\s+\"?1(?![0-9])", std::regex::icase));
-    if (!enabled)
-        return true;
-    // Exact weapon classes: the configs the weapon mod ships.
-    std::error_code error;
-    for (const auto &entry :
-         std::filesystem::directory_iterator(gameRoot / "mods" / profile.weaponMod / "scripts/weapons", error))
-        if (entry.is_regular_file() && entry.path().extension() == ".txt")
-            weaponClasses.insert(entry.path().stem().string());
     if (weaponClasses.empty())
     {
-        line("Weapon mod ships no weapon configs; no hook installed");
+        line("No enabled mod of the profile has weapon configs; no hook installed");
         return true;
     }
     held.assign(profile.heldButtonCount, false);
+    consumed = thirdHeld = held;
     image = reinterpret_cast<std::uintptr_t>(GetModuleHandleW(nullptr));
     if (!supportedImage())
     {
@@ -253,7 +269,7 @@ extern "C" __declspec(dllexport) bool PluginInstance_OnLoad(const char *, const 
         originalDispatch = nullptr;
         return false;
     }
-    line("Native key dispatch routes equipped private offhand-zero ordnance; bindings unchanged");
+    line("The ordnance key throws ported ordnance; bindings unchanged");
     return true;
 }
 extern "C" __declspec(dllexport) bool PluginInstance_OnUnload()

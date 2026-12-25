@@ -1,0 +1,366 @@
+"""Mods that come with RUT: list, install with everything they need, and remove (universal_worker.py bundled).
+
+Each mod is a folder modules/ReDeploy/bundled/<id> with a mod.json. Nothing here names a mod; a new folder is a new mod.
+mod.json (format resource-bundled-mod-v1):
+  label, about   shown text
+  category       a key of bundled/categories.json, whose order is the list's order
+  order          place in the category
+  required       true: installed before any other bundled mod
+  needs          ids of bundled mods installed first
+  sources        games whose own files the recipe reads (keys of the tf2port profile's "sources")
+  plugins        plugin folders of RUT installed through RePlug
+  mods           ids (mod.vdf) of the mods it installs; they tell whether it is installed
+  payload        folder with our own files, laid out like the game folder
+  recipe         Python file with build(job), which makes the rest from the user's own games
+A mod can be offered only when its folder has all it names; until then the list says what is missing.
+"""
+
+import sys
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[3] / 'foundation/scripts'))
+import rut_paths  # noqa: E402  (finds every scripts folder and the workspace)
+
+from dataclasses import dataclass, field  # noqa: E402
+from typing import Callable  # noqa: E402
+import argparse  # noqa: E402
+import contextlib  # noqa: E402
+import importlib.util  # noqa: E402
+import json  # noqa: E402
+import shutil  # noqa: E402
+import tempfile  # noqa: E402
+
+sys.path.append(str(rut_paths.ROOT / 'modules/ReAudition/audio_authoring'))
+import mod_banks  # noqa: E402
+from bundled_progress import Progress, measured  # noqa: E402
+import universal_redeploy as redeploy  # noqa: E402
+import universal_replug as replug  # noqa: E402
+import universal_tf2port as tf2port  # noqa: E402
+from universal_transactions import inside, sha256, write_atomic  # noqa: E402
+
+FOLDER = rut_paths.ROOT / 'modules/ReDeploy/bundled'
+FORMAT = 'resource-bundled-mod-v1'
+MANIFEST = 'mod.json'
+RECEIPT = 'bundled-mods.json'  # in ReDeploy's backup folder of the game
+LISTS = ('needs', 'sources', 'plugins', 'mods')
+
+
+@dataclass
+class Job:
+    """What a recipe gets. It writes only below output (laid out like the game folder) and work (scratch)."""
+
+    game: Path
+    sources: dict
+    output: Path
+    work: Path
+    report: Callable = field(default=lambda text: None)
+
+
+def read_manifest(path):
+    try:
+        value = json.loads(path.read_text(encoding='utf-8-sig'))
+    except ValueError as error:
+        raise ValueError(f'{path} is not valid JSON: {error}') from error
+    if not isinstance(value, dict) or value.get('format') != FORMAT:
+        raise ValueError(f'{path} is not in the format {FORMAT}')
+    for key in ('label', 'about', 'category'):
+        if not isinstance(value.get(key), str) or not value[key].strip():
+            raise ValueError(f'{path} has no {key}')
+    for key in LISTS:
+        rows = value.setdefault(key, [])
+        if not isinstance(rows, list) or not all(isinstance(r, str) and r for r in rows):
+            raise ValueError(f'{path}: {key} is not a list of names')
+    folder = path.parent
+    for key in ('payload', 'recipe'):
+        if value.get(key) is not None and not inside(folder / value[key], folder, strict=True):
+            raise ValueError(f'{path}: {key} is outside the mod folder')
+    if not value['plugins'] and not value['mods']:
+        raise ValueError(f'{path} installs no plugin and no mod')
+    return {'order': 0, 'required': False, 'payload': None, 'recipe': None, **value, 'id': folder.name, 'folder': folder}
+
+
+def catalog(folder=None):
+    """({id: manifest} in list order, [{id, label}] categories). A wrong manifest or an unknown need is an error."""
+    folder = folder or FOLDER
+    categories = json.loads((folder / 'categories.json').read_text(encoding='utf-8'))
+    place = {row['id']: at for at, row in enumerate(categories)}
+    mods = [read_manifest(path) for path in sorted(folder.glob('*/' + MANIFEST))]
+    for mod in mods:
+        if mod['category'] not in place:
+            raise ValueError(f"{mod['id']} has an unknown category: {mod['category']}")
+    mods = {m['id']: m for m in sorted(mods, key=lambda m: (place[m['category']], m['order'], m['id']))}
+    for ident in mods:
+        resolve(mods, [ident])
+    return mods, categories
+
+
+def resolve(mods, wanted):
+    """The wanted ids and all they need, each after what it needs."""
+    out = []
+
+    def add(ident, asking):
+        if ident not in mods:
+            raise ValueError(f'No bundled mod named {ident}' + (f' (needed by {asking[-1]})' if asking else ''))
+        if ident in asking:
+            raise ValueError('Bundled mods need each other in a circle: ' + ', '.join([*asking, ident]))
+        if ident in out:
+            return
+        for need in mods[ident]['needs']:
+            add(need, [*asking, ident])
+        out.append(ident)
+
+    for ident in [m for m, row in mods.items() if row['required']] + list(wanted):
+        add(ident, [])
+    return out
+
+
+def _receipt_path(game):
+    return game / redeploy.BACKUP_DIR / RECEIPT
+
+
+def _receipt(game):
+    path = _receipt_path(game)
+    return json.loads(path.read_text(encoding='utf-8')) if path.is_file() else {}
+
+
+def _write_receipt(game, rows):
+    _receipt_path(game).parent.mkdir(parents=True, exist_ok=True)
+    write_atomic(_receipt_path(game), (json.dumps(rows, indent=2) + '\n').encode())
+
+
+def _state(game):
+    """What tells which bundled mods are there: enabled mod ids and RePlug's view of the plugins that come with RUT."""
+    scan = redeploy.scan(game)
+    shown = replug.listing(game)
+    return {
+        'mods': {m['id'].casefold() for m in scan['mods'] if m['valid'] and m['enabled']},
+        'plugins': {info['id']: info for info in shown['bundled']},
+    }
+
+
+def _missing(mod, state):
+    """What RUT itself lacks to install this mod."""
+    out = []
+    for name in mod['plugins']:
+        info = state['plugins'].get(name)
+        if info is None:
+            out.append(f'RUT has no plugin {name}')
+        elif not info['installed'] and not info['sources']:
+            out.append(f"{info['label']} is not built")
+    out += [f'{mod[key]} is not in the mod folder' for key in ('payload', 'recipe') if mod[key] and not (mod['folder'] / mod[key]).exists()]
+    if mod['mods'] and not mod['payload'] and not mod['recipe']:
+        out.append('It has no files and no recipe yet')
+    return out
+
+
+def _installed(mod, state):
+    return all(m.casefold() in state['mods'] for m in mod['mods']) and all(
+        state['plugins'].get(p, {}).get('installed') for p in mod['plugins']
+    )
+
+
+def _sources(names, chosen=None):
+    profile = tf2port.load_profile()
+    return {n: tf2port.find_source(profile, n, (chosen or {}).get(n)) for n in names}
+
+
+def listing(game, chosen=None):
+    game = redeploy.game_root(game)
+    mods, categories = catalog()
+    state, receipt = _state(game), _receipt(game)
+    found = _sources({s for m in mods.values() for s in m['sources']}, chosen)
+    labels = {k: v['label'] for k, v in tf2port.load_profile()['sources'].items()}
+    rows = []
+    for ident, mod in mods.items():
+        chain = [i for i in resolve(mods, [ident]) if i == ident or not _installed(mods[i], state)]
+        missing = [(f"{mods[i]['label']}: " if i != ident else '') + text for i in chain for text in _missing(mods[i], state)]
+        sources = dict.fromkeys(s for i in chain for s in mods[i]['sources'])
+        rows.append({
+            'id': ident, **{k: mod[k] for k in ('label', 'about', 'category', 'required', 'needs')},
+            'installed': _installed(mod, state), 'installed_by_rut': ident in receipt,
+            'available': not missing, 'missing': missing,
+            'also': [mods[i]['label'] for i in chain if i != ident],
+            'sources': [{'id': s, 'label': labels[s], 'found': found[s] is not None} for s in sources],
+        })
+    return {'ok': True, 'game': str(game), 'categories': categories, 'mods': rows}
+
+
+def _build(mod, game, sources, work, report):
+    output, scratch = work / 'output', work / 'work'
+    output.mkdir()
+    scratch.mkdir()
+    if mod['payload']:
+        shutil.copytree(mod['folder'] / mod['payload'], output, dirs_exist_ok=True)
+    if mod['recipe']:
+        path = mod['folder'] / mod['recipe']
+        spec = importlib.util.spec_from_file_location('rut_bundled_' + mod['id'].replace('-', '_'), path)
+        recipe = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(recipe)
+        recipe.build(Job(game, {s: sources[s] for s in mod['sources']}, output, scratch, report))
+    return output
+
+
+def _check_slots(game, output):
+    """Refuse widgets that read an engine slot, such as a font, that neither the game nor an enabled mod fills: the game would crash."""
+    rule = redeploy._rule('engine_slot')
+    if not rule:
+        return
+    from rui_engine_slots import package_slots
+
+    decoder = rut_paths.ROOT / 'build/resource_universal.exe'
+    missing, filled = {}, {}
+    for pak in sorted((output / redeploy.MODS_DIR).glob(f'*/{redeploy.PAKS_DIR}/*/*.rpak')):
+        for kind, row in package_slots(pak, decoder).items():
+            filled.setdefault(kind, set()).update(row['provides'])
+            for slot, users in row['requires'].items():
+                missing.setdefault((kind, slot), []).extend(users)
+    if not (missing := {key: users for key, users in missing.items() if key[1] not in filled[key[0]]}):
+        return
+    mods = [game / redeploy.MODS_DIR / m['folder'] for m in redeploy.scan(game)['mods'] if m['valid'] and m['enabled']]
+    # A package of a mod can be any type; reading its slots is only worth it while something is still missing.
+    paks = [p for name in rule['game_paks'] for p in sorted((game / redeploy.PAKS_DIR).glob(f'*/{name}'))]
+    paks += [p for mod in mods for p in sorted((mod / redeploy.PAKS_DIR).glob('*/*.rpak'))]
+    for pak in paks:
+        if not missing:
+            return
+        rows = package_slots(pak, decoder)
+        missing = {key: users for key, users in missing.items() if key[1] not in rows[key[0]]['provides']}
+    if missing:
+        raise ValueError('Nothing installed fills ' + '; '.join(f'{kind} {slot}, which {users[0]} uses' for (kind, slot), users in sorted(missing.items())))
+
+
+def _claims(game, ident, output, receipt):
+    """{route: sha256} of what output puts outside mod folders. A file there that is not this mod's own is refused."""
+    prefix = redeploy.MODS_DIR.casefold() + '/'
+    own = receipt.get(ident, {}).get('files', {})
+    out = {}
+    for path in redeploy._tree(output):
+        route = path.relative_to(output).as_posix()
+        if route.casefold().startswith(prefix):
+            continue
+        there = game / route
+        if route == mod_banks.PROJECT and there.is_file():
+            # Shared by every mod with sounds: it only gets longer, and it stays when a mod is removed.
+            if not mod_banks.grows(there, path):
+                raise ValueError(f'{route} in the game was changed while the sounds were made')
+            continue
+        out[route] = sha256(path)
+        if there.is_file() and sha256(there) not in (out[route], own.get(route)):
+            raise ValueError(f'{route} is already in the game and is not from this mod')
+    return out
+
+
+def _voices(game, report):
+    """Voice banks hold a copy of the game's sound project, so they are made again after a mod added its bank to it."""
+    for info in replug.listing(game)['bundled']:
+        if (info.get('voices') or {}).get('installed'):
+            for row in replug.voices(game, [replug._dll_name(info['files'][0])])['voices']:
+                report(f"{row['plugin']}: {row['detail']}")
+
+
+def install(game, wanted, chosen=None, update=False, report=lambda text: None):
+    """Install the wanted mods and what they need, in order. Everything is checked before the first change."""
+    game = redeploy.game_root(game)
+    mods, _ = catalog()
+    state, receipt = _state(game), _receipt(game)
+    order = [i for i in resolve(mods, wanted) if not _installed(mods[i], state) or (update and i in wanted)]
+    problems = [f"{mods[i]['label']}: {text}" for i in order for text in _missing(mods[i], state)]
+    names = {s for i in order for s in mods[i]['sources']}
+    sources = _sources(names, chosen)
+    labels = tf2port.load_profile()['sources']
+    problems += [f"{labels[s]['label']} was not found; choose its folder" for s in sorted(names) if sources[s] is None]
+    if problems:
+        raise ValueError('; '.join(problems))
+    redeploy._game_closed(game)
+    done = []
+    project = game / mod_banks.PROJECT
+    before = sha256(project) if project.is_file() else None
+    plan = [measured(mods[i]['folder']).get('seconds') if mods[i]['recipe'] else 0 for i in order]
+    for at, ident in enumerate(order):
+        mod = mods[ident]
+        report(f"{mod['label']}")
+        with tempfile.TemporaryDirectory(prefix='bundled-', dir=rut_paths.WORKSPACE) as folder:
+            with contextlib.redirect_stderr(Progress(sys.stderr, mod['folder'], folder, plan, at)):
+                output = _build(mod, game, sources, Path(folder), report) if mod['mods'] else None
+            if output:
+                _check_slots(game, output)
+            files = _claims(game, ident, output, receipt) if output else {}
+            row = {'id': ident, 'plugins': [], 'transaction': None, 'files': files, 'notes': []}
+            for name in mod['plugins']:
+                info = _state(game)['plugins'][name]
+                if not info['installed'] or (update and info['sources']):
+                    value = replug.install(game, info['sources'])
+                    row['plugins'].append(value['transaction'])
+                    row['notes'] += [f"{note['plugin']}: {note['detail']}" for note in value.get('notes', [])]
+            if output:
+                value = redeploy.install(game, output, replace=True)
+                if not value['ok']:
+                    raise ValueError('; '.join(e['message'] for e in value['errors']))
+                made = {m['id'].casefold() for m in value['mods']}
+                if absent := [m for m in mod['mods'] if m.casefold() not in made]:
+                    raise ValueError(f"{mod['label']} did not make " + ', '.join(absent))
+                row.update(transaction=value['transaction'], merged=value.get('merged', []))
+        receipt[ident] = {'files': files}
+        _write_receipt(game, receipt)
+        done.append(row)
+    if project.is_file() and sha256(project) != before:
+        _voices(game, report)
+    return {'ok': True, 'installed': done, 'restart_required': bool(done)}
+
+
+def remove(game, ident):
+    """Take out the mods and files a bundled mod installed. Its plugins stay when another installed mod uses them."""
+    game = redeploy.game_root(game)
+    mods, _ = catalog()
+    if ident not in mods:
+        raise ValueError(f'No bundled mod named {ident}')
+    mod, state, receipt = mods[ident], _state(game), _receipt(game)
+    if ident not in receipt:
+        raise ValueError(f"{mod['label']} was not installed by RUT")
+    others = [m for i, m in mods.items() if i != ident and _installed(m, state)]
+    users = [m['label'] for m in others if ident in m['needs'] or (mod['required'] and m['id'] in receipt)]
+    if users:
+        raise ValueError(f"{mod['label']} is needed by " + ', '.join(users))
+    files = [r for r, digest in receipt[ident]['files'].items() if (game / r).is_file() and sha256(game / r) == digest]
+    value = redeploy.uninstall(game, mod['mods'], files) if mod['mods'] else {'transaction': None}
+    used = {p for m in others for p in m['plugins']}
+    names = [f for p in mod['plugins'] if p not in used for f in state['plugins'][p]['files']]
+    owned = {p['name'].lower() for p in replug.listing(game)['plugins'] if p['installed_by_rut']}
+    names = [n for n in names if n.lower() in owned]
+    if names:
+        replug.remove(game, names)
+    del receipt[ident]
+    _write_receipt(game, receipt)
+    return {'ok': True, 'removed': ident, 'transaction': value['transaction'], 'plugins': names, 'restart_required': True}
+
+
+def main(args):
+    p = argparse.ArgumentParser(prog='universal_worker.py bundled', description='Mods that come with RUT')
+    sub = p.add_subparsers(dest='action', required=True)
+    for name, text in (('list', 'What can be installed'), ('install', 'Install mods and what they need'), ('remove', 'Remove a mod')):
+        q = sub.add_parser(name, help=text)
+        q.add_argument('--game', help='Game folder (default: the one ReDeploy uses)')
+        if name != 'remove':
+            q.add_argument('--source', action='append', default=[], metavar='GAME=FOLDER', help='Folder of a source game RUT does not find')
+        if name == 'install':
+            q.add_argument('ids', nargs='+')
+            q.add_argument('--update', action='store_true', help='Make and install the named mods again')
+        if name == 'remove':
+            q.add_argument('id')
+    opts = p.parse_args(args)
+    try:
+        chosen = dict(s.split('=', 1) for s in getattr(opts, 'source', []))
+        if opts.action == 'list':
+            value = listing(opts.game, chosen)
+        elif opts.action == 'install':
+            value = install(opts.game, opts.ids, chosen, opts.update, lambda text: print(text, file=sys.stderr, flush=True))
+        else:
+            value = remove(opts.game, opts.id)
+    except (ValueError, OSError, RuntimeError) as error:
+        value = {'ok': False, 'errors': [{'message': str(error)}]}
+    print(json.dumps(value))
+    return 0 if value['ok'] else 1
+
+
+if __name__ == '__main__':
+    sys.exit(main(sys.argv[1:]))

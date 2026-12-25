@@ -1,0 +1,79 @@
+"""What each RPAK holds, kept between runs: a package is listed once, until its files or RUT change.
+
+A row has type, guid, name, package and dependencies. What else a listing says depends on the packages listed with it.
+"""
+
+from concurrent.futures import ThreadPoolExecutor
+import hashlib
+import json
+import os
+from pathlib import Path
+import re
+import tempfile
+
+import rut_paths
+
+SCHEMA = 'resource-package-listing-v1'
+FIELDS = ('type', 'guid', 'name', 'dependencies')
+
+
+def _state(path):
+    stat = os.stat(path)
+    return [os.path.normcase(str(path)), stat.st_size, stat.st_mtime_ns, stat.st_ino]
+
+
+def _identity(host, package, folders):
+    """The reader, the package and every file of its patch chain."""
+    family = re.sub(r'\(\d+\)$', '', package.stem).casefold()
+    if package.parent not in folders:
+        folders[package.parent] = files = {}
+        for path in sorted(package.parent.glob('*.rpak')):
+            files.setdefault(re.sub(r'\(\d+\)$', '', path.stem).casefold(), []).append(path)
+    return [_state(host), str(package), *map(_state, folders[package.parent].get(family, ()))]
+
+
+def _read(file, identity):
+    try:
+        kept = json.loads(file.read_bytes())
+        if kept['schema'] == SCHEMA and kept['identity'] == identity:
+            return kept['rows']
+    except (OSError, ValueError, KeyError, TypeError):
+        pass  # Not listed yet, or not readable: it is listed again.
+    return None
+
+
+def _keep(file, identity, rows):
+    try:
+        file.parent.mkdir(parents=True, exist_ok=True)
+        handle, name = tempfile.mkstemp(dir=file.parent, suffix='.tmp')
+        try:
+            with os.fdopen(handle, 'w', encoding='utf-8') as out:
+                out.write(json.dumps({'schema': SCHEMA, 'identity': identity, 'rows': rows}, separators=(',', ':')))
+            os.replace(name, file)
+        except BaseException:
+            os.unlink(name)
+            raise
+    except OSError:
+        pass  # Only saves time: a full or read-only drive must not stop the work.
+
+
+def listed(host, packages, list_packages, folder=None):
+    """The rows of these RPAKs in their order. list_packages(paths) lists those that are not known yet, in 1 run."""
+    folder = Path(folder or rut_paths.WORKSPACE / 'cache/source-content') / 'listings'
+    packages, folders = [Path(p).resolve(strict=True) for p in packages], {}
+    unique = list(dict.fromkeys(packages))
+    before = {p: _identity(host, p, folders) for p in unique}
+    files = {p: folder / (hashlib.sha256(os.path.normcase(str(p)).encode()).hexdigest()[:32] + '.json') for p in unique}
+    with ThreadPoolExecutor(max_workers=os.cpu_count()) as pool:
+        rows = dict(zip(unique, pool.map(lambda p: _read(files[p], before[p]), unique)))
+        if lacking := [p for p in unique if rows[p] is None]:
+            by_name = {os.path.normcase(str(p)): p for p in lacking}
+            found = {p: [] for p in lacking}
+            for row in list_packages(list(map(str, lacking))):
+                found[by_name[os.path.normcase(str(row['package']))]].append([row.get(f) for f in FIELDS])
+            rows.update(found)
+            folders = {}
+            # A package that changed while it was read is not kept.
+            keep = [p for p in lacking if found[p] and _identity(host, p, folders) == before[p]]
+            list(pool.map(lambda p: _keep(files[p], before[p], found[p]), keep))
+    return [{**dict(zip(FIELDS, row)), 'package': str(p)} for p in packages for row in rows[p]]

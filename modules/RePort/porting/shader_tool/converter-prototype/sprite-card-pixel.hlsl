@@ -120,6 +120,9 @@ Output main(Raster input) {
 #ifdef RESOURCE_SPRITE_ALPHA_IN_RED
     rgba = float4(1.0, 1.0, 1.0, rgba.r);
 #endif
+#ifdef RESOURCE_SPRITE_COLOR_FROM_ALPHA
+    rgba.rgb = rgba.aaa;
+#endif
 #ifdef RESOURCE_SPRITE_COLOR_RAMP
     float intensity = rgba.r;
     rgba = float4(colorRamp.Sample(albedoSampler, float2(intensity + input.animation.w, intensity)).rgb, intensity);
@@ -128,7 +131,14 @@ Output main(Raster input) {
     rgba.a = rgba.r;
 #endif
     rgba.rgb *= overbright;
+#ifdef RESOURCE_SPRITE_NO_VERTEX_ALPHA
+    float tintAlpha = 1.0;
+#else
     float tintAlpha = input.tint.a;
+#endif
+#ifdef RESOURCE_SPRITE_OPACITY
+    tintAlpha *= RESOURCE_SPRITE_OPACITY;
+#endif
 #ifdef RESOURCE_SPRITE_DEPTH_FEATHER
     float depthSample = sceneDepth.Load(int3(int2(input.position.xy), 0)).x;
     float backgroundDepth = nearClip / (depthSample - viewportDepthMin);

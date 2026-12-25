@@ -1,0 +1,226 @@
+"""The Titanfall 2 movement and pilot mods and the shared code below them. Small fixtures, no game needed."""
+
+import importlib.util
+import json
+import re
+import struct
+import sys
+import tempfile
+import types
+import unittest
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path[:0] = [str(ROOT / 'modules/RePort/porting'), str(ROOT / 'foundation/scripts')]
+import rut_paths  # noqa: E402
+
+rut_paths.bootstrap()
+from pilots import character_models, config_edits, effects, movement_profile, pilot_classes, player_settings, script_edits  # noqa: E402
+
+BUNDLED = ROOT / 'modules/ReDeploy/bundled'
+MODS = ('tf2-movement', 'tf2-pilots')
+
+
+def recipe(name):
+    spec = importlib.util.spec_from_file_location('recipe_' + name.replace('-', '_'), BUNDLED / name / 'recipe.py')
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def field(name, value, kind='float', offset=0):
+    return {'name': name, 'value': value, 'type': kind, 'offset': offset}
+
+
+class Movement(unittest.TestCase):
+    SETS = {
+        'base.set': '"PlayerSettings" { "global" { "health" "100" "speed" "200" } "stand" { "height" "72" } }',
+        'pilot_grapple_male.set': '#base "base.set"\n"PlayerSettings" { "global" { "speed" "250" "bodymodel" "models/a_light_m.mdl" "armsmodel" "models/arms.mdl" } }',
+    }
+
+    def test_a_class_overrides_its_base(self):
+        chain = movement_profile.lineage(self.SETS.__getitem__, 'pilot_grapple_male.set')
+        found = movement_profile.merged(chain, 'global')
+        self.assertEqual((found['health'], found['speed']), ('100', '250'))
+
+    def test_values_get_the_type_of_the_field(self):
+        self.assertIs(movement_profile.convert('true', 'bool', 'x'), True)
+        self.assertFalse(movement_profile.convertible('1 2', 'float3', 'x'))
+        self.assertTrue(movement_profile.convertible('1 2 3', 'float3', 'x'))
+
+    def test_changed_settings_keep_every_other_field(self):
+        fields = [field('jumpHeight', 60.0), field('other', 5, 'int')]
+        found = dict(player_settings.settings_object(fields, {'jumpHeight': 80.0}))
+        self.assertEqual((found['jumpHeight'], found['other']), (80.0, 5))
+
+    def test_unique_ids_never_repeat(self):
+        taken = set()
+        first, second = (pilot_classes.unique_id('settings/a.rpak', taken) for _ in range(2))
+        self.assertNotEqual(first, second)
+        self.assertEqual(taken, {first, second})
+
+
+class Configs(unittest.TestCase):
+    FILES = {
+        'scripts/weapons/a.txt': '#base "_base.txt"\nWeaponData\n{\n"name" "a"\n"MP_BASE"\n{\n"damage" "5"\n"kept" "<KEEP_DEFAULT>"\n}\n"Mods"\n{\n"burn_mod_a"\n{\n"damage" "9"\n"fx_x" "f"\n}\n}\n}\n',
+        'scripts/weapons/_base.txt': 'WeaponData\n{\n"name" "base"\n"clip" "3"\n"kept" "1"\n}\n',
+    }
+
+    def test_a_config_is_joined_with_its_base_for_multiplayer(self):
+        tree = config_edits.flat('scripts/weapons/a.txt', self.FILES.__getitem__)
+        self.assertEqual([tree[k][1] for k in ('name', 'clip', 'damage', 'kept')], ['a', '3', '5', '1'])
+
+    def test_edits_change_add_and_remove(self):
+        tree = config_edits.flat('scripts/weapons/a.txt', self.FILES.__getitem__)
+        new = config_edits.edited(tree, {'3': '4'}, {'damage': '7', 'clip': None, 'block': {'x': '1'}})
+        self.assertNotIn('clip', new)
+        self.assertEqual((new['damage'][1], new['block'][1]['x'][1]), ('7', '1'))
+        self.assertEqual(config_edits.edited(tree, {}, config_edits.difference(tree, new)), new)
+
+    def test_an_amped_mod_gets_a_silent_copy_without_effects(self):
+        tree = config_edits.with_suppressed(config_edits.flat('scripts/weapons/a.txt', self.FILES.__getitem__))
+        copy = tree['mods'][1]['burn_mod_a' + config_edits.SUPPRESSED][1]
+        self.assertEqual({k: v[1] for k, v in copy.items()}, {'damage': '9'})
+
+    def test_the_users_config_changes_only_in_named_values(self):
+        own = 'WeaponData\n{\n\t"model" "old" // mine\n\t"Mods"\n\t{\n\t\t"burn_mod_a"\n\t\t{\n\t\t\t"damage" "1"\n\t\t\t"fx_x" "f"\n\t\t}\n\t}\n}\n'
+        source = config_edits.flat('scripts/weapons/a.txt', self.FILES.__getitem__)
+        new = config_edits.amped_config(own, {'old': 'new'}, source)
+        self.assertIn('"model" "new" // mine', new)
+        self.assertIn('"damage" "9"', new)
+        self.assertEqual(new.count(config_edits.SUPPRESSED), 1)
+        self.assertEqual(new.count('"fx_x"'), 1)
+
+    def test_a_label_becomes_text_only_when_the_game_does_not_know_it(self):
+        words = config_edits.translations('"lang" {\n"WPN_A" "Name \\"A\\""\n}'.encode('utf-16'))
+        self.assertEqual(config_edits.labelled('#WPN_A', set(), words), 'Name "A"')
+        self.assertEqual(config_edits.labelled('#WPN_A', {'wpn_a'}, words), '#WPN_A')
+        self.assertEqual(config_edits.labelled('#WPN_B', set(), words), '#WPN_B')
+
+
+class Scripts(unittest.TestCase):
+    TEXT = 'global function Go\n\nvoid function Go( entity who, int state = 3 ) // note { a; b\n{\n\tPrint( "x" )\n}\n'
+
+    def test_token_edits_ignore_comments_and_refuse_another_file(self):
+        rows = [t for t, _, _ in script_edits.tokens(self.TEXT)]
+        edits = {'source': 'x.nut', 'sha256': script_edits.digest(self.TEXT), 'words': {'Print': 'Say'}, 'edits': [[rows.index('"x"'), 1, '"y"']]}
+        new = script_edits.apply(self.TEXT.replace('// note', '// another note'), edits)
+        self.assertEqual([t for t, _, _ in script_edits.tokens(new)], [{'Print': 'Say', '"x"': '"y"'}.get(t, t) for t in rows])
+        with self.assertRaises(ValueError):
+            script_edits.apply(self.TEXT.replace('"x"', '"z"'), edits)
+
+    def test_a_guard_uses_the_names_of_the_users_function(self):
+        text = self.TEXT.replace(' // note { a; b', ' // note; more')
+        new = script_edits.guarded(text, 'Go', ['if ( $1 )', '\treturn $2'])
+        self.assertIn('{\n\tif ( who )\n\t\treturn state\n\n\tPrint( "x" )', new)
+        self.assertEqual(new.replace('\tif ( who )\n\t\treturn state\n\n', ''), text)
+
+    def test_a_script_without_the_place_is_an_error(self):
+        with self.assertRaises(ValueError):
+            script_edits.guarded(self.TEXT, 'Gone', ['return'])
+        with self.assertRaises(ValueError):
+            script_edits.replaced(self.TEXT, {'missing': 'x'})
+
+
+class Effects(unittest.TestCase):
+    def test_materials_and_models_point_at_the_converted_assets(self):
+        payload = b'models/a/b.mdl'.ljust(256, b'\0') + b'rest'
+        element = dict.fromkeys(('initializers', 'operators', 'emitters', 'forces', 'constraints'), [])
+        element = {**element, 'material': 'particle/x', 'renderers': [{'name': 'Render Models', 'payloadHex': payload.hex()}]}
+        document = effects.bind({'effects': [{'elements': [element]}, {'elements': [element]}]},
+                                {'materials/particle/x.vmt': ('own/particle/x', ['material/own/particle/x_rgdu.rpak'])},
+                                {'models/a/b.mdl': 'mdl/own/b.rmdl'})
+        for effect in document['effects']:
+            self.assertEqual(effect['elements'][0]['material'], 'own/particle/x')
+            data = bytes.fromhex(effect['elements'][0]['renderers'][0]['payloadHex'])
+            self.assertEqual((data[:15], data[256:]), (b'mdl/own/b.rmdl\0', b'rest'))
+            self.assertEqual(len(effect['dependencies']), 2)
+
+
+class Characters(unittest.TestCase):
+    def test_a_run_reuses_the_animations_of_earlier_runs_with_the_same_options(self):
+        calls, needs = [], {'a.mdl': {'x', 'y'}, 'b.mdl': {'x'}, 'c.mdl': {'x'}}
+        old = character_models.included, character_models.conversion_options
+        character_models.included = lambda path: needs[path.name]
+        character_models.conversion_options = lambda path: path.name == 'c.mdl'
+        self.addCleanup(lambda: [setattr(character_models, n, f) for n, f in zip(('included', 'conversion_options'), old)])
+        with tempfile.TemporaryDirectory() as temp:
+            temp = Path(temp)
+
+            def porter(args):
+                calls.append(list(map(str, args)))
+                receipt = temp / str(len(calls)) / 'job_1/assets/conversion.json'
+                receipt.parent.mkdir(parents=True)
+                receipt.write_text('{}')
+                return {'status': 'complete', 'manifest': str(temp / str(len(calls)) / 'build.json')}
+
+            tools = character_models.Reusing(types.SimpleNamespace(porter=porter))
+            for name in needs:
+                request = temp / (name + '.json')
+                request.write_text(json.dumps({'files': [name]}))
+                tools.porter(['port', '--request', request, '--physics', 'omit'])
+        self.assertEqual([c.count('--reuse-animation-project') for c in calls], [0, 1, 0])
+
+
+class LooseMaterials(unittest.TestCase):
+    def test_a_material_is_found_in_another_archive_after_the_one_of_the_model(self):
+        import universal_tf2port as tf2port
+
+        with tempfile.TemporaryDirectory() as temp:
+            own, other = (Path(temp) / 'vpk' / name for name in ('own_dir.vpk', 'other_dir.vpk'))
+            own.parent.mkdir()
+            held = {own: {'materials/a.vmt'}, other: {'materials/a.vmt', 'materials/debug/b.vmt'}}
+            for path in held:
+                path.touch()
+
+            def listed(archives, _, text):
+                return [{'package': str(a), 'name': name} for a in archives for name in held[Path(a)] if text in name]
+
+            source = tf2port.Source.__new__(tf2port.Source)
+            source.root, source.tools, source._loose = Path(temp), types.SimpleNamespace(list=listed), None
+            source.data = {'loose_material': ['materials/', '.vmt'], 'model_archives': 'vpk/*_dir.vpk'}
+            self.assertEqual(source.loose_material(own, 'A'), str(own))
+            self.assertEqual(source.loose_material(own, 'debug\\b'), str(other))
+            self.assertIsNone(source.loose_material(own, 'c'))
+
+
+class Bundles(unittest.TestCase):
+    def test_catalog_text_and_payload(self):
+        for name in MODS:
+            folder = BUNDLED / name
+            mod = json.loads((folder / 'mod.json').read_text(encoding='utf-8'))
+            self.assertNotRegex(mod['label'] + mod['about'], '[\u00b7\u2022\u2014|]|TF2')
+            ids = {re.search(r'"id"\s*"([^"]+)"', p.read_text(encoding='utf-8'))[1] for p in folder.glob('payload/mods/*/mod.vdf')}
+            self.assertEqual(ids, set(mod['mods']))
+            for path in folder.rglob('*'):
+                if path.is_file() and '__pycache__' not in path.parts:
+                    data = path.read_bytes()
+                    self.assertNotIn(b'\r\n', data, path)
+                    self.assertNotRegex(data, rb'[A-Za-z]:[\\/]+Users', path)
+                    self.assertNotIn(path.suffix, {'.rpak', '.starpak', '.mbnk', '.mstr'}, path)
+
+    def test_every_token_edit_is_sorted_and_names_a_source(self):
+        rows = json.loads((BUNDLED / 'tf2-pilots/edits/scripts.json').read_text(encoding='utf-8'))
+        for place, row in rows.items():
+            starts = [e[0] for e in row['edits']]
+            self.assertEqual(starts, sorted(starts), place)
+            self.assertTrue(row['source'].startswith('scripts/') and re.fullmatch('[0-9a-f]{64}', row['sha256']), place)
+
+    def test_season_3_scripts_keep_their_line_ends_and_text(self):
+        module = recipe('tf2-pilots')
+        text = 'void function Go( entity a )\r\n{\r\n\tRun( a )\r\n}\r\n'
+        new = module.season3_script(text, {'guards': {'Go': ['Stop( $1 )']}})
+        self.assertEqual(new, 'void function Go( entity a )\r\n{\r\n\tStop( a )\r\n\r\n\tRun( a )\r\n}\r\n')
+
+    def test_the_latest_revision_of_a_package_is_used(self):
+        sys.path[:0] = [str(ROOT / 'modules/ReInterface/rui')]
+        import rui_hud
+
+        with tempfile.TemporaryDirectory() as temp:
+            for name in ('ui.rpak', 'ui(2).rpak', 'ui(11).rpak', 'ui_mp(20).rpak'):
+                (Path(temp) / name).touch()
+            self.assertEqual(rui_hud.newest(Path(temp), 'ui', r'\((\d+)\)$').name, 'ui(11).rpak')
+
+
+if __name__ == '__main__':
+    unittest.main()

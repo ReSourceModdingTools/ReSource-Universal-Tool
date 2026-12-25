@@ -4,10 +4,13 @@ This inspects serialized bytecode as data. It neither executes a source shader
 nor declares matching resource shapes to be equivalent engine behavior.
 """
 
+from collections import OrderedDict
 from hashlib import sha256
 from pathlib import Path
+import pickle
 import struct
 import sys
+import threading
 
 from convert_reflection import inspect
 from shader_contract import binding_chunks, shader_contract, contract_digest
@@ -164,11 +167,40 @@ def bytecode_abi(code):
     )
 
 
+_REPORTS = OrderedDict()
+_REPORT_LOCK = threading.Lock()
+
+
 def inspect_shader_abi(path):
+    """The report of a shader. Its nested parts are shared by everyone who asks: read them, do not change them.
+
+    Many materials use 1 shader, so each distinct shader is analyzed 1 time per process.
+    """
     path = Path(path)
     if not path.is_file():
         raise ValueError('Shader ABI input requires a file.')
     data = path.read_bytes()
+    digest = sha256(data).hexdigest()
+    # The analysis is pure Python: a second thread could not work on another shader meanwhile anyway.
+    with _REPORT_LOCK:
+        if digest in _REPORTS:
+            _REPORTS.move_to_end(digest)
+        else:
+            report = _inspect_shader_abi(path, data, digest)
+            _REPORTS[digest] = report, len(pickle.dumps(report))
+            # Each worker process keeps its own reports. The oldest go when memory runs short.
+            while len(_REPORTS) > 1 and not _fits_in_memory(sum(size for _, size in _REPORTS.values()) * _workers()):
+                _REPORTS.popitem(last=False)
+        return {**_REPORTS[digest][0], 'source': str(path)}
+
+
+def _workers():
+    from resource_model.concurrency import available_workers
+
+    return available_workers()
+
+
+def _inspect_shader_abi(path, data, digest):
     layout = inspect(path)
     stages = []
     for stage in layout['stages']:
@@ -190,7 +222,7 @@ def inspect_shader_abi(path):
         source=str(path),
         shader_contract=contract,
         shader_contract_digest=contract_digest(contract),
-        source_sha256=sha256(data).hexdigest(),
+        source_sha256=digest,
         target_compatible=False,
         semantics=(
             'Binding/layout evidence only; engine resource meanings and runtime values require a declared target '

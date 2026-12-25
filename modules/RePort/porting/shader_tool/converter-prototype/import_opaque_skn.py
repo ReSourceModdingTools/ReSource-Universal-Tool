@@ -4,13 +4,12 @@ from hashlib import sha256
 import json
 import math
 from pathlib import Path
-import shutil
 import struct
 from tempfile import TemporaryDirectory
 
 from convert_shader import SKIN_DEPTH_CONTRACT, SKIN_VSM_CONTRACT, convert_depth
 from import_opaque_fix import AO_CAVITY, EMISSIVE, FOUR_MAP, MATERIAL_LAYOUT, texture_for_slot, write_json
-from material_creator import ASSET_NAME, OPAQUE_TEXTURE_ROLES, PACKAGE_NAME, save_project
+from material_creator import ASSET_NAME, OPAQUE_TEXTURE_ROLES, PACKAGE_NAME, add_pass_material, save_project
 from shader_contract import material_shader, contract_digest, shader_contract
 from source_lighting_features import source_lighting_flags
 from windows_shader_compiler import compile_hlsl
@@ -628,8 +627,9 @@ def save_skin_graph(
     with TemporaryDirectory(prefix=".skn-", dir=destination.parent) as temp:
         scratch = Path(temp)
         staged = scratch / "project"
+        color_wrapper = build_color_wrapper(scratch)
         manifest = save_project(
-            staged, package_name, material_name, main_state, constants, build_color_wrapper(scratch), textures
+            staged, package_name, material_name, main_state, constants, color_wrapper, textures, private=True
         )
         build = json.loads(manifest.read_bytes())
         main_route = build["files"].pop()["_path"]
@@ -652,22 +652,15 @@ def save_skin_graph(
                     (depth_wrappers[contract],) = folder.rglob("*.msw")
                 else:
                     depth_wrappers[contract] = depth_builder(folder, contract)
-            child = scratch / f"mat_{suffix}"
-            child_manifest = save_project(
-                child,
-                package_name,
+            main[field] = add_pass_material(
+                staged / "assets",
+                build,
                 f"{material_name}_depth_{suffix}",
                 depth_material(glue, raster, contract),
                 bytes(544),
                 depth_wrappers[contract],
                 {},
             )
-            for entry in json.loads(child_manifest.read_bytes())["files"]:
-                if entry not in build["files"]:
-                    build["files"].append(entry)
-                if entry["_type"] == "matl":
-                    main[field] = entry["_path"]
-            shutil.copytree(child / "assets", staged / "assets", dirs_exist_ok=True)
         if main["depthStencilFlags"] in ("0x17", "0x7"):
             companion = f"material/{material_name}_colpass_{main['shaderType']}.rpak"
             companion_path = (staged / "assets" / companion).with_suffix(".json")

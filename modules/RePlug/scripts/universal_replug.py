@@ -9,10 +9,16 @@ plugins voices   --game DIR NAME.dll [--source DIR]
 
 Where plugins live, how they are listed and what they must export comes from the game profile
 (foundation/runtime_diagnostics/game-profiles.json). Its components say which plugins go in a subfolder and are loaded
-by another plugin. A plugins/<name>/plugin.json with "binaries" (a folder of RUT) offers its DLLs for install. Its "data" lists the other files the plugin needs in the
-game, each {"from": file of RUT, "to": path in the game}; they go in and out with the first DLL of the plugin. Changes
-need the game closed and are journaled (universal_transactions.py). <game>/.resource-universal-plugins holds the journals, the record of what RUT installed
-and the file each plugin replaced, so a plugin can be removed at any later time.
+by another plugin, which go first in the list, and which game files a plugin was made for ("<component>HashFiles").
+A plugins/<name>/plugin.json with "binaries" (a folder of RUT) offers its DLLs for install. Its "data" lists the other
+files the plugin needs in the game, each {"from": file of RUT, "to": path in the game}; they go in and out with the
+first DLL of the plugin. "beside": name instead of "to" puts the file next to that DLL. "make": Python file of RUT
+instead of "from" makes the file from the user's own games: its make() returns the bytes, or None when the game it reads
+is not there (the plugin installs without).
+The plugin loader RUT comes with installs like any plugin. DLLs already in the folder the SDK reads move to the loader's
+folder and list in the same change, and a lone one moves back when the loader is removed. A loader from elsewhere stays.
+Changes need the game closed and are journaled (universal_transactions.py). <game>/.resource-universal-plugins holds the
+journals, the record of what RUT installed and the file each plugin replaced, so a plugin can be removed at any time.
 
 A plugin.json with "voices" (a voice line rules file of RUT) speaks with lines ported from the user's own Titanfall 2
 (miles_voice_lines.py). They go in after its DLLs and come out with them. Without Titanfall 2 the plugin still installs
@@ -33,8 +39,10 @@ import contextlib
 import json
 import os
 from pathlib import Path, PureWindowsPath
+import importlib.util
 import subprocess
 import sys
+import tempfile
 import uuid
 
 from universal_transactions import Store, sha256 as _sha
@@ -64,7 +72,8 @@ UNFIT, KEPT_OUT, KEPT_IN = 'does not fit', 'was not installed', 'was not removed
 class Layout:
     """The plugin folders of one installed game."""
 
-    def __init__(self, game):
+    def __init__(self, game, loader_comes=False):
+        """loader_comes: as it is once the plugin loader is in."""
         self.root = Path(game).expanduser().absolute()
         profiles = json.loads(PROFILES.read_text(encoding='utf-8'))
         profile = next((g for g in profiles['games'].values() if (self.root / g['executable']).is_file()), None)
@@ -74,13 +83,13 @@ class Layout:
             raise ValueError('The game profile does not say where plugins live')
         self.game = profile
         self.exports = profile.get('pluginExports') or []
-        managed = self.root / profile['pluginDir']
+        self.managed = managed = self.root / profile['pluginDir']
         loader = profile.get('pluginLoader')
         self.direct = self.root / loader['dir'] if loader else managed
         self.loader = self.direct / loader['file'] if loader else None
         self.loads_one = bool(loader and loader.get('loadsOne'))
         # Without the loader DLL the listing is never read, so plugins go in the folder the SDK itself loads.
-        self.listed = bool(profile.get('pluginListing') and self.loader and self.loader.is_file())
+        self.listed = bool(profile.get('pluginListing') and self.loader and (loader_comes or self.loader.is_file()))
         self.folder = managed if self.listed else self.direct
         self.listing = managed / profile['pluginListing'] if self.listed else None
         rows = {k: v for k, v in profiles.get('components', {}).items() if isinstance(v, dict) and v.get('installPath')}
@@ -92,7 +101,20 @@ class Layout:
         known = self.components.get(name.lower())
         return known is None or known[0] in self.game.get('components', [])
 
+    def is_loader(self, name):
+        return self.loader is not None and name.lower() == self.loader.name.lower()
+
+    def lists(self, name):
+        """The plugin loader reads this name from its list."""
+        return self.listed and not self.is_nested(name) and not self.is_loader(name)
+
+    def lists_first(self, name):
+        known = self.components.get(name.lower())
+        return known is not None and bool(known[1].get('listFirst'))
+
     def target(self, name):
+        if self.is_loader(name):
+            return self.loader
         known = self.components.get(name.lower())
         return self.folder / (known[1]['installPath'] if known else name)
 
@@ -111,7 +133,7 @@ class Layout:
     def loads(self, name):
         if not self.target(name).is_file():
             return False
-        return not self.listed or self.is_nested(name) or name.lower() in {line.lower() for line in self.active()}
+        return not self.lists(name) or name.lower() in {line.lower() for line in self.active()}
 
     def rel(self, path):
         return path.relative_to(self.root).as_posix()
@@ -164,22 +186,29 @@ def read_info(path):
 def _read_data(path, value):
     data = value.get('data', [])
     if not isinstance(data, list) or not all(
-        isinstance(d, dict) and all(isinstance(d.get(k), str) and d[k].strip() for k in ('from', 'to')) for d in data
+        isinstance(d, dict)
+        and all(
+            len(given := [d[k] for k in pair if k in d]) == 1 and isinstance(given[0], str) and given[0].strip()
+            for pair in (('from', 'make'), ('to', 'beside'))
+        )
+        for d in data
     ):
-        raise ValueError(f'{path} does not give "from" and "to" for each data file')
+        raise ValueError(f'{path} does not give "from" or "make", and "to" or "beside", for each data file')
     if data and not value['files']:
         raise ValueError(f'{path} has data files but no DLL to install them with')
-    targets = set()
+    targets, result = set(), []
     for entry in data:
-        if not (ROOT / entry['from']).resolve().is_relative_to(ROOT):
-            raise ValueError(f"{path} has a data file that is not inside RUT: {entry['from']}")
-        to = PureWindowsPath(entry['to'])
+        source, given = entry.get('from', entry.get('make')), entry.get('to', entry.get('beside'))
+        if not (ROOT / source).resolve().is_relative_to(ROOT):
+            raise ValueError(f'{path} has a data file that is not inside RUT: {source}')
+        to = PureWindowsPath(given)
         if to.anchor or '..' in to.parts or not to.parts or to.parts[0].lower() == STATE:
-            raise ValueError(f"{path} has a data file that does not go in the game folder: {entry['to']}")
+            raise ValueError(f'{path} has a data file that does not go in the game folder: {given}')
         if to in targets:
-            raise ValueError(f"{path} names the data file {entry['to']} twice")
+            raise ValueError(f'{path} names the data file {given} twice')
         targets.add(to)
-    return [dict(source=ROOT / d['from'], to=PureWindowsPath(d['to']).as_posix()) for d in data]
+        result.append(dict(source=ROOT / source, to=to.as_posix(), make='make' in entry, beside='beside' in entry))
+    return result
 
 
 def bundled_plugins():
@@ -187,10 +216,21 @@ def bundled_plugins():
     plugins, problems = [], []
     for path in sorted(BUNDLED.glob('*/' + INFO)):
         try:
-            plugins.append(read_info(path))
+            plugins.append(dict(id=path.parent.name, **read_info(path)))
         except (OSError, ValueError) as error:
             problems.append(f'A plugin description could not be read: {error}')
     return sorted(plugins, key=lambda p: p['label'].lower()), problems
+
+
+def _built(files, folder):
+    return {_dll_name(f): ROOT / folder / f for f in files if (ROOT / folder / f).is_file()} if folder else {}
+
+
+def _foreign_loader(layout):
+    """There is a plugin loader that neither RUT nor the standalone installer put in."""
+    if not layout.loader or not layout.loader.is_file() or layout.loader.name.lower() in _receipt(layout):
+        return False
+    return layout.rel(layout.loader).lower() not in _installer_files(layout)
 
 
 def _offer(layout, bundled):
@@ -198,7 +238,7 @@ def _offer(layout, bundled):
     built = {}
     for info in bundled:
         folder = info.pop('binaries')
-        found = {_dll_name(f): ROOT / folder / f for f in info['files'] if (ROOT / folder / f).is_file()} if folder else {}
+        found = _built(info['files'], folder)
         info['not_built'] = bool(folder) and len(found) < len(info['files'])
         built.update(found)
 
@@ -219,6 +259,8 @@ def _offer(layout, bundled):
         have_data = all(d['source'].is_file() for d in info.pop('data', []))
         whole = have_data and bool(info['files']) and all([collect(f, sources) for f in info['files']])
         info['sources'] = sources if whole else []
+        if any(layout.is_loader(f) for f in info['files']) and _foreign_loader(layout):
+            info['sources'] = []
 
 
 def _dll_name(name):
@@ -240,13 +282,29 @@ def _receipt(layout):
     return value['plugins']
 
 
+def _installer_record(layout):
+    """The record of the standalone plugin installer: its path and content."""
+    record = layout.root / '.resource-plugin-installer/installed.json'
+    return record, json.loads(record.read_text(encoding='utf-8-sig')) if record.is_file() else {}
+
+
+def _installer_key(row):
+    return row['Target'].replace('\\', '/').lower()
+
+
 def _installer_files(layout):
     """Files of the standalone plugin installer by lower-case path: the hash it installed, when recorded."""
-    record = layout.root / '.resource-plugin-installer/installed.json'
-    if not record.is_file():
-        return {}
-    files = json.loads(record.read_text(encoding='utf-8-sig')).get('Files', [])
-    return {f['Target'].replace('\\', '/').lower(): f.get('InstalledHash') for f in files}
+    return {_installer_key(f): f.get('InstalledHash') for f in _installer_record(layout)[1].get('Files', [])}
+
+
+def _update_installer(layout, txn, taken, moved):
+    """RUT owns what it installs over: the standalone installer forgets those files and follows the moved ones."""
+    record, value = _installer_record(layout)
+    files = [f for f in value.get('Files', []) if _installer_key(f) not in taken]
+    files = [dict(f, Target=moved.get(_installer_key(f), f['Target'])) for f in files]
+    if files != value.get('Files', []):
+        body = json.dumps(dict(value, Files=files), indent=2, ensure_ascii=False) + '\n'
+        txn.change(layout.rel(record), body.encode('utf-8'))
 
 
 def _use(*folders):
@@ -282,8 +340,13 @@ def _check_plugin(layout, source):
     for folder in {layout.root, *layout.direct.parents} - set(layout.root.parents):
         if (folder / source.name).is_file():
             raise Refused(source.name, KEPT_OUT, 'It is a file of the game or its SDK; RUT does not replace those.')
-    if layout.loader and source.name.lower() == layout.loader.name.lower():
-        raise Refused(source.name, KEPT_OUT, 'It is the plugin loader; RUT does not install or replace it.')
+    if layout.is_loader(source.name):
+        if _foreign_loader(layout):
+            raise Refused(source.name, KEPT_OUT, 'The game already has a plugin loader from elsewhere; RUT keeps that one.')
+        info = _bundled(source.name)
+        own = _built(info['files'], info['binaries']).get(source.name.lower()) if info else None
+        if own is None or _sha(own) != _sha(source):
+            raise Refused(source.name, KEPT_OUT, 'It is not the plugin loader that comes with RUT.')
 
 
 def _write_receipt(txn, plugins):
@@ -292,17 +355,58 @@ def _write_receipt(txn, plugins):
 
 
 def _write_listing(layout, txn, add=(), drop=()):
-    """Add or drop active lines; comments, order and every other line stay as they are."""
+    """Add or drop active lines; comments, order and every other line stay as they are. What the profile lists first
+    goes above every other plugin. A list left with nothing in it is deleted."""
     text = layout.listing_text()
+    mark, body = ('\ufeff', text[1:]) if text.startswith('\ufeff') else ('', text)
     ending = '\r\n' if '\r\n' in text else '\n'
-    gone = {name.lower() for name in drop}
-    lines = [line for line in text.splitlines(keepends=True) if line.lstrip('\ufeff').strip().lower() not in gone]
-    body = ''.join(lines)
-    if add and body and not body.endswith('\n'):
-        body += ending
-    body += ''.join(name + ending for name in add)
+    first = [name for name in add if layout.lists_first(name)]
+    gone = {name.lower() for name in (*drop, *first)}
+    lines = [line for line in body.splitlines(keepends=True) if line.strip().lower() not in gone]
+    if add and lines and not lines[-1].endswith('\n'):
+        lines[-1] += ending
+    active = (at for at, line in enumerate(lines) if line.strip() and not line.strip().startswith('#'))
+    top = next(active, len(lines))
+    lines[top:top] = [name + ending for name in first]
+    lines += [name + ending for name in add if name not in first]
+    body = mark + ''.join(lines) if lines else ''
     if body != text:
-        txn.change(layout.rel(layout.listing), body.encode('utf-8'))
+        txn.change(layout.rel(layout.listing), body.encode('utf-8') if body else None)
+
+
+def _files_with(folder, names):
+    """The plugins of a folder with what goes with them: files named after one, and the DLLs in subfolders."""
+    if not folder.is_dir():
+        return []
+    stems = tuple(Path(name).stem.lower() + '.' for name in names)
+    own = [p for p in folder.iterdir() if p.is_file() and p.name.lower().startswith(stems)] if stems else []
+    return own + [p for p in folder.rglob('*.dll') if p.parent != folder and p.is_file()]
+
+
+def _moves(layout, names, source, target):
+    """{file: its new place} to load these plugins from the other plugin folder."""
+    result = {path: target / path.relative_to(source) for path in _files_with(source, names)} if names else {}
+    for path, new in result.items():
+        if new.is_file() and _sha(new) != _sha(path):
+            raise Refused(path.name, KEPT_OUT, f'{layout.rel(target)} already has a different file of that name.')
+    return result
+
+
+def _move(layout, txn, moves, owned, listed):
+    """Move plugin files and what RUT recorded about them. Returns {old path: new path}."""
+    moves = {path: new for path, new in moves.items() if path.is_file()}  # some may leave in this change
+    for path, new in moves.items():
+        if not new.is_file():
+            txn.change(layout.rel(new), source=path)
+        txn.change(layout.rel(path))
+    paths = {layout.rel(path).lower(): layout.rel(new) for path, new in moves.items()}
+    for plugin in owned.values():
+        if plugin['path'].lower() in paths:
+            # What it replaced was loaded too, so its line stays when RUT's file goes.
+            plugin['listed'] = listed and not layout.is_nested(plugin['name']) and not plugin['original']
+        for row in (plugin, *plugin['data']):
+            row['path'] = paths.get(row['path'].lower(), row['path'])
+    return paths
 
 
 def _running(root):
@@ -325,6 +429,19 @@ def _game_closed(game):
         raise ValueError('The game is running. Close it to install, remove or roll back plugins.')
 
 
+def _other_build(layout, name, dll):
+    """Why this plugin will stay off in this game: it holds the hash of the files it was made for. None when it runs."""
+    known = layout.components.get(name.lower())
+    files = layout.game.get(f'{known[0]}HashFiles', {}) if known else {}
+    if not files or not dll.is_file():
+        return None
+    body = dll.read_bytes()
+    other = [f for f in files.values() if not ((p := layout.root / f).is_file() and _sha(p).encode() in body)]
+    if not other:
+        return None
+    return f"It was made for another build of {' and '.join(other)}. It stays off and the game keeps its own limits."
+
+
 def _bundled(name):
     """What RUT says about the plugin whose first DLL this is, or None."""
     for info in bundled_plugins()[0]:
@@ -333,10 +450,35 @@ def _bundled(name):
     return None
 
 
-def _data_files(name):
+def _data_files(layout, name):
     """The data files RUT has for the plugin this DLL belongs to; they go with the first DLL it lists."""
     info = _bundled(name)
-    return info['data'] if info else []
+    folder = layout.rel(layout.target(name).parent)
+    return [dict(d, to=f"{folder}/{d['to']}" if d['beside'] else d['to']) for d in info['data']] if info else []
+
+
+def _make_data(name, data, work):
+    """Run what makes data files. Without a result the plugin goes in without the file, or keeps the one it has."""
+    notes = []
+    for entry in data:
+        if not entry['make']:
+            continue
+        script, entry['source'] = entry['source'], None
+        try:
+            spec = importlib.util.spec_from_file_location('rut_plugin_data_' + script.stem, script)
+            module = importlib.util.module_from_spec(spec)
+            spec.loader.exec_module(module)
+            with contextlib.redirect_stdout(sys.stderr):
+                body = module.make()
+            detail = getattr(module, 'WITHOUT', '')
+        except Exception as error:  # the user's own game files may be damaged; the plugin works without them
+            body, detail = None, str(error)
+        if body is None:
+            notes.append(dict(plugin=name, detail=f"{Path(entry['to']).name} was not made. {detail}".strip()))
+        else:
+            entry['source'] = Path(work) / uuid.uuid4().hex
+            entry['source'].write_bytes(body)
+    return notes
 
 
 def _voice_tool():
@@ -422,22 +564,23 @@ def voices(game, names, source=None):
     return dict(ok=True, voices=results, restart_required=True)
 
 
-def _check_data(layout, name, data, owned, installer):
+def _check_data(layout, name, data, owned):
     """Refuse when a data file is not there to install, or its place holds something RUT may not replace."""
     key = name.lower()
     others = {row['path'].lower() for other, plugin in owned.items() for row in (plugin, *plugin['data']) if other != key}
     recorded = {row['path'].lower(): row for row in owned.get(key, {}).get('data', [])}
     wanted = {entry['to'].lower(): entry for entry in data}
     for path, entry in wanted.items():
-        if not entry['source'].is_file():
+        if entry['source'] and not entry['source'].is_file():
             raise Refused(name, KEPT_OUT, f"RUT does not have its file {entry['source'].relative_to(ROOT).as_posix()}.")
-        if path in others or path in installer:
+        if path in others:
             raise Refused(name, KEPT_OUT, f"{entry['to']} belongs to another plugin.")
         if (layout.root / entry['to']).is_dir():
             raise Refused(name, KEPT_OUT, f"{entry['to']} is a folder in the game.")
     for path, row in recorded.items():
         target = layout.root / row['path']
-        same = (row['sha256'], _sha(wanted[path]['source'])) if path in wanted else (row['sha256'],)
+        source = wanted[path]['source'] if path in wanted else None
+        same = (row['sha256'], _sha(source)) if source else (row['sha256'],)
         if target.is_file() and _sha(target) not in same:
             raise Refused(
                 name, KEPT_OUT, f"{row['path']} was changed after RUT installed it; restore that file first."
@@ -460,8 +603,11 @@ def _put_data(layout, txn, data, rows):
     recorded = {row['path'].lower(): row for row in rows}
     result = []
     for entry in data:
-        target = layout.root / entry['to']
-        original = _put(layout, txn, target, entry['source'], recorded.pop(entry['to'].lower(), None))
+        target, row = layout.root / entry['to'], recorded.pop(entry['to'].lower(), None)
+        if entry['source'] is None:  # it could not be made this time
+            result += [row] if row else []
+            continue
+        original = _put(layout, txn, target, entry['source'], row)
         result.append(dict(path=entry['to'], sha256=_sha(target), original=original))
     for row in recorded.values():  # an earlier version of the plugin had these
         _take_out(layout, txn, row)
@@ -484,27 +630,42 @@ def install(game, sources):
     names = [s.name.lower() for s in sources]
     if len(set(names)) != len(names):
         raise ValueError('The same plugin name is given twice')
-    owned, installer = _receipt(layout), _installer_files(layout)
-    claimed = set()  # what the plugins of this change put in the game
     for source in sources:
         _check_plugin(layout, source)
-        target = layout.target(source.name)
+    before = layout
+    if any(layout.is_loader(name) for name in names):
+        layout = Layout(game, loader_comes=True)
+    with tempfile.TemporaryDirectory(prefix='plugins-', dir=rut_paths.WORKSPACE) as work:
+        return _install(before, layout, sources, work)
+
+
+def _install(before, layout, sources, work):
+    names = [s.name.lower() for s in sources]
+    owned = _receipt(layout)
+    direct = [n for n in layout.direct_plugins() if not layout.is_loader(n)] if layout.listed and not before.listed else []
+    moves = _moves(layout, direct, layout.direct, layout.managed)
+    claimed, data = set(), {}  # claimed: what the plugins of this change put in the game
+    for source in sources:
+        key, target = source.name.lower(), layout.target(source.name)
         for need in layout.needs(source.name):
-            if need.lower() not in names and not layout.loads(need):
+            if need.lower() not in names and not layout.loads(need) and not before.loads(need):
                 raise Refused(source.name, KEPT_OUT, f'It needs {need}, which the game does not load. Install that first.')
-        if layout.rel(target).lower() in installer:
-            raise Refused(source.name, KEPT_OUT, 'It belongs to the ReSource plugin installer; update it there.')
-        row = owned.get(source.name.lower())
-        if row and target.is_file() and _sha(target) not in (row['sha256'], _sha(source)):
+        row = owned.get(key)
+        there = layout.root / row['path'] if row else target
+        if row and there.is_file() and _sha(there) not in (row['sha256'], _sha(source)):
             raise Refused(
                 source.name, KEPT_OUT, 'The installed file was changed after RUT installed it; restore that file first.'
             )
-        data = _data_files(source.name)
-        _check_data(layout, source.name, data, owned, installer)
-        for path in (layout.rel(target), *(entry['to'] for entry in data)):
+        data[key] = _data_files(layout, source.name)
+        for path in (layout.rel(target), *(entry['to'] for entry in data[key])):
             if path.lower() in claimed:
                 raise Refused(source.name, KEPT_OUT, f'{path} belongs to another plugin.')
             claimed.add(path.lower())
+    _game_closed(layout.root)
+    notes = [dict(plugin=s.name, detail=text) for s in sources if (text := _other_build(layout, s.name, s))]
+    notes += [note for source in sources for note in _make_data(source.name, data[source.name.lower()], work)]
+    for source in sources:
+        _check_data(layout, source.name, data[source.name.lower()], owned)
     if not layout.listed and layout.loads_one:
         present = {n.lower() for n in layout.direct_plugins()}
         for source in sources:
@@ -515,19 +676,23 @@ def install(game, sources):
                 raise Refused(
                     source.name,
                     KEPT_OUT,
-                    f'The SDK loads only 1 DLL. Install {layout.loader.name} in the port first; it loads any number.',
+                    f'The SDK loads only 1 DLL. Install the plugin loader that comes with RUT ({layout.loader.name}) '
+                    'first; it loads any number.',
                 )
-    _game_closed(layout.root)
-    active = {name.lower() for name in layout.active()}
     result = []
     with HISTORY.begin(layout.root, 'install', ', '.join(s.name for s in sources)) as txn:
-        added = []
+        moved = _move(layout, txn, moves, owned, listed=True)
+        active = {name.lower() for name in layout.active()}
+        added = [name for name in direct if layout.lists(name) and name.lower() not in active]
+        active |= {name.lower() for name in added}
         for source in sources:
             key, target = source.name.lower(), layout.target(source.name)
             row = owned.get(key)
+            if row and row['path'].lower() != layout.rel(target).lower():
+                row = None  # the record is about the other plugin folder
             original = _put(layout, txn, target, source, row)
-            lists = layout.listed and not layout.is_nested(source.name) and key not in active
-            if lists:
+            lists = layout.lists(source.name) and key not in active
+            if lists or (layout.lists(source.name) and layout.lists_first(source.name)):
                 added.append(source.name)
             owned[key] = dict(
                 name=source.name,
@@ -535,16 +700,19 @@ def install(game, sources):
                 sha256=_sha(target),
                 listed=lists or bool(row and row['listed']),
                 original=original,
-                data=_put_data(layout, txn, _data_files(source.name), row['data'] if row else []),
+                data=_put_data(layout, txn, data[key], row['data'] if row else []),
             )
             result.append(owned[key])
         if added:
-            _write_listing(layout, txn, add=added)
+            _write_listing(layout, txn, add=list(dict.fromkeys(added)))
+        _update_installer(layout, txn, claimed, moved)
         _write_receipt(txn, owned)
     return dict(
         ok=True,
-        voices=_sync_voices(layout.root, set(), {s.name.lower() for s in sources}),
+        voices=_sync_voices(layout.root, set(), set(names)),
         installed=result,
+        moved=[dict(before=layout.rel(a), after=layout.rel(b)) for a, b in moves.items()],
+        notes=notes,
         listing=str(layout.listing) if layout.listed else None,
         transaction=txn.id,
         restart_required=True,
@@ -557,6 +725,11 @@ def _backup_problem(layout, row):
         if not backup.is_file() or _sha(backup) != row['original']['sha256']:
             return f'The file it replaced is missing from {layout.rel(backup.parent)}.'
     return None
+
+
+def _left_without_loader(layout, leaving=()):
+    """The plugins the loader loads that stay in the game."""
+    return [n for n in layout.active() if n.lower() not in leaving and layout.target(n).is_file()]
 
 
 def _removal_problem(layout, row, owned, leaving=()):
@@ -573,6 +746,11 @@ def _removal_problem(layout, row, owned, leaving=()):
     for entry in (row, *row['data']):
         if problem := _backup_problem(layout, entry):
             return problem
+    if layout.is_loader(row['name']):
+        left = _left_without_loader(layout, leaving)
+        if len(left) > 1:
+            return 'It loads ' + ', '.join(left) + '; without it the game loads only 1. Remove those first.'
+        return None
     if row['original']:
         return None  # the earlier file goes back in, so what needs this plugin still has it
     for key, other in owned.items():
@@ -590,6 +768,10 @@ def remove(game, names):
         if problem := _removal_problem(layout, row, owned, leaving):
             raise Refused(name, KEPT_IN, problem)
         rows[name.lower()] = row
+    moves, back = {}, []
+    if any(layout.is_loader(key) and not row['original'] for key, row in rows.items()):
+        back = _left_without_loader(layout, leaving)
+        moves = _moves(layout, back, layout.managed, layout.direct)
     _game_closed(layout.root)
     with HISTORY.begin(layout.root, 'remove', ', '.join(r['name'] for r in rows.values())) as txn:
         for key, row in rows.items():
@@ -597,8 +779,9 @@ def remove(game, names):
                 _take_out(layout, txn, entry)
             del owned[key]
         dropped = [row['name'] for row in rows.values() if row['listed']]
-        if dropped and layout.listed:
-            _write_listing(layout, txn, drop=dropped)
+        if layout.listed and (dropped or back):
+            _write_listing(layout, txn, drop=[*dropped, *back])
+        _update_installer(layout, txn, (), _move(layout, txn, moves, owned, listed=False))
         _write_receipt(txn, owned)
     return dict(
         ok=True,
@@ -633,15 +816,19 @@ def listing(game):
     described = {_dll_name(f): info for info in bundled for f in info['files']}
     plugins = []
     loaded = [(name, layout.folder / name) for name in (layout.active() if layout.listed else direct)]
+    if layout.loader and layout.loader.name.lower() in owned and layout.listed:
+        loaded.insert(0, (layout.loader.name, layout.loader))
     loaded += [(p.name, p) for p in layout.nested() if p.is_file() or p.name.lower() in owned]
     for name, target in loaded:
         row = owned.get(name.lower())
         if row and (layout.root / row['path']) != target:
             row = None  # RUT's record is about a file of this name in the other plugin folder
         about = describe(target, row)
+        if notice := _other_build(layout, name, target):
+            warnings.append(f"{described.get(_dll_name(name), {}).get('label') or name}: {notice}")
         problem = _removal_problem(layout, row, owned)
         if about['owner'] == 'installer':
-            problem = 'It belongs to the ReSource plugin installer; remove it there.'
+            problem = 'The ReSource plugin installer put it in; remove it there, or install it here first.'
         plugins.append(
             dict(
                 name=name,
@@ -678,7 +865,7 @@ def listing(game):
             installed=layout.loader.is_file(),
             loads_one=layout.loads_one,
             folder=shown(layout.direct),
-            **describe(layout.loader, None),
+            **describe(layout.loader, owned.get(layout.loader.name.lower())),
         )
     running, running_error = None, None
     try:

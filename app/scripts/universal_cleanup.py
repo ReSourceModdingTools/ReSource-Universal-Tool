@@ -271,8 +271,37 @@ def _remove(path):
     return freed
 
 
+def _above(key):
+    """The folders that hold this path, from the nearest up."""
+    while (folder := os.path.dirname(key)) != key:
+        yield folder
+        key = folder
+
+
+class _Paths:
+    """Answers which paths are in a set, inside one of it or above one of it, without comparing every pair."""
+
+    def __init__(self, paths):
+        self.exact, self.above = {os.path.normcase(str(p)) for p in paths}, set()
+        for key in self.exact:
+            for folder in _above(key):
+                if folder in self.above:
+                    break  # the folders above it are known too
+                self.above.add(folder)
+
+    def hold(self, path):
+        key = os.path.normcase(str(path))
+        return key in self.exact or any(folder in self.exact for folder in _above(key))
+
+    def touch(self, path):
+        return os.path.normcase(str(path)) in self.above or self.hold(path)
+
+
 def _project_pins(rows, retired, initial=()):
-    """Inputs of live/successful jobs, pinned rows and their ancestry (indexed project store)."""
+    """Inputs of live/successful jobs, pinned rows and their ancestry (indexed project store).
+
+    A project with no row at, inside or above a retired path cannot pin one, so it is not read.
+    """
     import universal_project as graph
 
     pins = []
@@ -282,6 +311,8 @@ def _project_pins(rows, retired, initial=()):
             continue
         retired_ids = {r['producer'] for r in retired if r['project'] == project and r['producer']}
         with graph.query(p) as view:
+            if not view.touches([r['path'] for r in retired]):
+                continue
             seeds = []
             for job in view.jobs(status='running') + view.jobs(status='passed'):
                 if job.get('id') not in retired_ids:
@@ -354,23 +385,24 @@ def prune(*, force=False):
                     retired.append(row)
             # Retiring a whole workflow retires its inactive owned child jobs,
             # rather than making every historical child pin its parent forever.
-            retired_paths = [Path(row['path']) for row in retired]
+            retired_paths = _Paths(row['path'] for row in retired)
             retired_tokens = {row['token'] for row in retired}
             for row in rows:
                 if row['token'] in retired_tokens or row['path'] in active:
                     continue
                 if row['status'] == 'running' and live(row['pid'], row['birth']):
                     continue
-                if any(Path(row['path']).is_relative_to(parent) for parent in retired_paths):
+                if retired_paths.hold(row['path']):
                     retired.append(row)
             if retired:  # reading every project store is only needed when something can be removed
                 pins += _project_pins(rows, retired, pins)
+            pinned = _Paths(pins)
             for row in retired:
                 path = Path(row['path'])
                 if not path.exists():
                     c.execute('DELETE FROM outputs WHERE path=?', (str(path),))
                     continue
-                if any(p == path or p.is_relative_to(path) or path.is_relative_to(p) for p in pins):
+                if pinned.touch(path):
                     result['retained_dependencies'] += 1
                     continue
                 try:
@@ -445,6 +477,27 @@ def session(project, tool, args):
         best_effort_prune(force=True)
 
 
+def _when_free(statement, values):
+    """Run 1 change, waiting for as long as another live process holds the database.
+
+    A cleanup holds it while it deletes files. Giving up would silently take the
+    cache from the job, which then names its shared textures differently. Windows
+    drops the lock of a process that ends, so the wait always ends too.
+    """
+    while True:
+        try:
+            c = db()
+            try:
+                with c:
+                    c.execute(statement, values)
+                return
+            finally:
+                c.close()
+        except sqlite3.OperationalError as error:
+            if (error.sqlite_errorcode & 0xFF) not in (sqlite3.SQLITE_BUSY, sqlite3.SQLITE_LOCKED):
+                raise
+
+
 @contextmanager
 def cache_session(root):
     """Register a cache lease; trim only after the final cooperating user exits."""
@@ -457,12 +510,7 @@ def cache_session(root):
         token = uuid.uuid4().hex
         pid = os.getpid()
         birth = identity(pid)
-        c = db()
-        try:
-            with c:
-                c.execute('INSERT INTO leases VALUES(?,?,?,?,?)', (token, str(root), pid, birth, '[]'))
-        finally:
-            c.close()
+        _when_free('INSERT INTO leases VALUES(?,?,?,?,?)', (token, str(root), pid, birth, '[]'))
     except (OSError, ValueError, sqlite3.Error):
         yield False
         return
@@ -470,12 +518,7 @@ def cache_session(root):
         yield True
     finally:
         try:
-            c = db()
-            try:
-                with c:
-                    c.execute('DELETE FROM leases WHERE token=?', (token,))
-            finally:
-                c.close()
+            _when_free('DELETE FROM leases WHERE token=?', (token,))
         except (OSError, sqlite3.Error):
             pass
         try:
@@ -519,7 +562,8 @@ def _cache_candidate(receipt, info):
     access = record.get('last_access_utc_seconds', info.st_mtime)
     if type(access) not in (int, float):
         return None
-    return access, s.st_size, blob, receipt
+    # A later read only touches the receipt's date.
+    return max(access, info.st_mtime), s.st_size, blob, receipt
 
 
 def trim_cache(root):

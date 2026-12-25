@@ -1,0 +1,48 @@
+global function TFWeapons_StartChargeGlow
+
+const string CHARGE_MATERIAL = "material/models/weapons/defender/defender_charge_sknp.rpak"
+
+// The coils of the Charge Rifle glow with its charge. The material draws nothing until a value is set.
+void function TFWeapons_StartChargeGlow( entity player )
+{
+	thread TFWeapons_ChargeGlow()
+}
+
+void function TFWeapons_ChargeGlow()
+{
+	clGlobal.levelEnt.EndSignal( "OnDestroy" )
+	asset viewModel = GetAssetFromString( TFWEAPONS_DEFENDER_VIEW_MODEL )
+	asset worldModel = GetAssetFromString( TFWEAPONS_DEFENDER_WORLD_MODEL )
+	bool observed = false
+	while ( true )
+	{
+		bool shown = false
+		foreach ( entity player in GetPlayerArray() )
+		{
+			entity weapon = player.GetActiveWeapon( eActiveInventorySlot.mainHand )
+			if ( !IsValid( weapon ) )
+				continue
+			entity view = player == GetLocalViewPlayer() ? player.GetViewModelEntity() : null
+			bool hasView = IsValid( view ) && view.GetModelName() == viewModel
+			bool hasWorld = weapon.GetModelName() == worldModel
+			if ( !hasView && !hasWorld )
+				continue
+			float ornull charge = ResourceMaterial_GetEngineFloat( weapon, CHARGE_MATERIAL, "opacity" )
+			float glow = charge == null ? 0.0 : expect float( charge )
+			if ( hasView )
+				ResourceMaterial_SetFloatForModel( view, CHARGE_MATERIAL, "opacity", glow, TFWEAPONS_DEFENDER_VIEW_MODEL )
+			if ( hasWorld )
+				ResourceMaterial_SetFloatForModel( weapon, CHARGE_MATERIAL, "opacity", glow, TFWEAPONS_DEFENDER_WORLD_MODEL )
+			shown = true
+		}
+		if ( shown && !observed )
+		{
+			ResourceMaterial_TestStartObservation()
+			observed = true
+		}
+		// Each model gets its own binding, from the first frame that draws it.
+		if ( shown )
+			ResourceMaterial_TestEnableBindingFor( CHARGE_MATERIAL )
+		WaitFrame()
+	}
+}

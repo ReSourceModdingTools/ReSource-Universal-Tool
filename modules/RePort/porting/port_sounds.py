@@ -1,10 +1,11 @@
 """Bring across the sounds that ported animations and scripts ask for.
 
 A port keeps its source animation events, so every sound they name has to exist
-in the target game. This module reads the names from the ported data, removes the
-ones the target's Miles banks already define, and exports the rest from the source
-game's own bank as an installable audio mod. Names found in neither game are
-reported. Nothing here names a sound: the event types and the footstep name format
+in the target game. This module reads the names from the ported data, compares the
+sounds both games have a name for, and exports what the target lacks from the source
+game's own bank as an installable audio mod. A name that is another sound in the
+target gets a new one (sound_names.py), also in the ported data. Names found in
+neither game are reported. Nothing here names a sound: the event types and the footstep name format
 are engine format data (sound_events.json), and the footstep prefix of a model comes
 from the source game's AI settings.
 """
@@ -15,12 +16,18 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[3] / 'foundation/scripts'))
 import rut_paths  # noqa: E402  (finds every scripts folder and the workspace)
 
+from concurrent.futures import ThreadPoolExecutor
+from contextlib import nullcontext
 import csv
 from functools import lru_cache
+from hashlib import file_digest
 import json
 import re
+import shutil
+import struct
 import subprocess
 import tempfile
+import threading
 
 HERE = Path(__file__).resolve().parent
 AUDIO = rut_paths.ROOT / 'modules/ReAudition/audio_authoring'
@@ -29,12 +36,14 @@ for folder in (AUDIO, MAP_SCRIPTS, rut_paths.ROOT):
     if str(folder) not in sys.path:
         sys.path.append(str(folder))
 
-SCRIPT_SUFFIXES = {'.nut', '.gnut', '.txt'}
-QUOTED = re.compile(r'"([^"\r\n]+)"')
+import sound_names  # noqa: E402
+from sound_names import QUOTED, STEPS, event_key  # noqa: E402
+
 SETTING = re.compile(r'^\s*"?([A-Za-z0-9_]+)"?\s+"([^"\r\n]*)"', re.M)
 
 
 QUOTED_PAIR = re.compile(r'"([^"\r\n]+)"[ \t]+"([^"\r\n]*)"')
+READING = threading.Lock()
 BANK_NAME = re.compile(r'\bname\s*:\s*"([^"\r\n]+)"')
 
 
@@ -47,47 +56,34 @@ def _format():
     return json.loads((HERE / 'sound_events.json').read_text(encoding='utf-8'))
 
 
-def event_key(name):
-    """The spelling the engine looks an event up by."""
-    return name.strip().replace('.', '_').casefold()
-
-
-def sequence_sounds(data):
-    """(sound names, uses footsteps) of one Season 3 rseq."""
+def sequence_rows(data):
+    """(place of the row, its size, room for the name, the name) of every sound event of one Season 3 rseq. A footstep has no name."""
     from resource_model.animations import Reader, _name, studio
 
     reader = Reader(data)
     count, at = reader.unpack('<ii', 24)
     stride, size = studio('seqdesc_event_stride', 7), studio('seqdesc_event_name_size', 7)
     reader.range(at, count * stride)
-    named, footstep = _format()['named'], _format()['footstep']
-    names, steps = set(), False
     for index in range(count):
         row = at + index * stride
         _, number, _ = reader.unpack('<fii', row)
         kind = _name(reader, row, 12 + size)
         option = bytes(reader.slice(row + 12, size)).split(b'\0', 1)[0].decode('utf-8', 'replace').strip()
-        if kind in named or (not kind and number in named.values()):
-            if option:
-                names.add(option)
-        elif kind in footstep or (not kind and number in footstep.values()):
-            if option:
-                names.add(option)
-            else:
-                steps = True
-    return names, steps
+        if option if (event := _sound_event(kind, number)) == 'named' else event:
+            yield row, stride, size, option
 
 
-def script_sounds(folders, known):
-    """Quoted names in scripts and settings that are events of the source bank."""
-    found = {}
-    for folder in folders:
-        for path in Path(folder).rglob('*'):
-            if path.suffix.lower() in SCRIPT_SUFFIXES and path.is_file():
-                for name in QUOTED.findall(path.read_text(encoding='utf-8', errors='replace')):
-                    if event_key(name) in known:
-                        found.setdefault(event_key(name), name)
-    return set(found.values())
+def _sound_event(name, number):
+    """'named' for an event of a sequence that plays the sound it names, 'footstep' for a step, else None."""
+    return next((kind for kind in ('named', 'footstep') if name in _format()[kind] or (not name and number in _format()[kind].values())), None)
+
+
+def model_sounds(data):
+    """The sounds that the sequences of a source model name."""
+    from resource_model.animations import model_sequence_events
+
+    options = {option for name, number, option in model_sequence_events(data) if _sound_event(name, number)}
+    return {text for option in options if (text := option.decode('utf-8', 'replace').strip())}
 
 
 def _native(args):
@@ -115,19 +111,111 @@ def _inventory(files, *filters):
 
 
 def package_content(packages, work):
-    """Extracted rseq files and model names of target packages."""
+    """([(rseq bytes, GUID)], model names, packages with settings) of target packages."""
     packages = [Path(p) for p in packages]
     if not packages:
-        return [], set()
-    rows = _inventory(packages)
+        return [], set(), []
+    rows, sequences = _inventory(packages), []
     models = {row['asset_name'] for row in rows if row['type'].startswith('mdl')}
-    owners = {row['file_name'] for row in rows if row['type'] == 'aseq'}
+    holders = lambda kind: {row['file_name'] for row in rows if row['type'] == kind}  # noqa: E731
+    animated = [p for p in packages if p.name in holders('aseq')]
+    settings = [p for p in packages if p.name in holders('stgs')]
+    unpack([*animated, *settings], work)
     # Packages may own different versions of the same GUID, and each one's sounds count: read them 1 at a time.
-    for index, package in enumerate(p for p in packages if p.name in owners):
-        _native(
-            ['export', package, '--type', 'aseq', '--no-auto-dependencies', '--out', Path(work) / str(index)]
-        )
-    return sorted(Path(work).rglob('*.rseq')), models
+    for index, package in enumerate(animated):
+        data = unpacked(package, work)
+        if is_patch(data):
+            sequences += _exported_sequences(package, Path(work) / f'patch-{index}')
+            continue
+        content = sound_names.Package(data)
+        sequences += [(data[start:end], f'0x{guid:016x}') for guid, start, end in content.sequences()]
+    return sequences, models, settings
+
+
+def _exported_sequences(package, folder):
+    """The sequences of a patch: it is complete only together with the package it changes."""
+    guids = {row['asset_name'].casefold(): row['guid'] for row in _inventory([package], '--type', 'aseq')}
+    _native(['export', package, '--type', 'aseq', '--no-auto-dependencies', '--out', folder])
+    return [(p.read_bytes(), guids.get(p.relative_to(folder).as_posix().casefold())) for p in sorted(folder.rglob('*.rseq'))]
+
+
+def is_patch(data):
+    return struct.unpack_from('<H', data, 80)[0] != 0
+
+
+def _flat(package, work):
+    """The file with the bytes of a package without compression. Packages with the same content share 1."""
+    package = Path(package)
+    with package.open('rb') as file:
+        head = file.read(56)
+        if head[:6] != b'RPak\x08\x00' or head[24:32] == head[48:56]:
+            return package
+        file.seek(0)
+        return Path(work) / file_digest(file, 'sha256').hexdigest() / 'flat.rpak'
+
+
+def unpack(packages, work):
+    """Take the compression off packages, all at the same time and each content once."""
+    from pilots.player_settings import repackage
+
+    def one(item):
+        flat, package = item
+        if not flat.is_file():
+            made = flat.with_name('new.rpak')
+            made.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copyfile(package, made)
+            repackage('-decompress', made)
+            made.replace(flat)
+
+    with ThreadPoolExecutor() as pool:
+        flats = dict(zip(pool.map(lambda p: _flat(p, work), packages), packages))
+        list(pool.map(one, ((flat, package) for flat, package in flats.items() if flat != Path(package))))
+
+
+def unpacked(package, work):
+    """The bytes of a package without compression."""
+    unpack([package], work)
+    return _flat(package, work).read_bytes()
+
+
+@lru_cache(maxsize=None)
+def stock_packages(install):
+    """The newest file of every client package of the game."""
+    newest = {}
+    for path in (Path(install) / 'paks/Win64').glob('*.rpak'):
+        name = re.fullmatch(r'(.*?)(?:\((\d+)\))?', path.stem)
+        key, number = name[1].casefold(), int(name[2] or 0)
+        if key not in newest or number > newest[key][0]:
+            newest[key] = number, path
+    return sorted(path for _, path in newest.values())
+
+
+def stock_guids(install):
+    """GUIDs of the animations and settings of the game. Read once, also when several threads ask at the same time."""
+    with READING:
+        return _stock_guids(install)
+
+
+@lru_cache(maxsize=None)
+def _stock_guids(install):
+    packages = stock_packages(install)
+    return {row['guid'] for row in _inventory(packages, '--type', 'aseq,stgs')} if packages else set()
+
+
+@lru_cache(maxsize=None)
+def _layouts(package):
+    """{GUID: layout} of the settings layouts in a package."""
+    if not any(row['type'] == 'stlt' for row in _inventory([package])):
+        return {}
+    with tempfile.TemporaryDirectory() as work:
+        _native(['export', package, '--type', 'stlt', '--no-auto-dependencies', '--out', work])
+        found = [json.loads(p.read_text(encoding='utf-8')) for p in Path(work).rglob('*.structured.json')]
+    return {int(row['guid'], 16): row['data'] for row in found if row.get('asset_type') == 'stlt'}
+
+
+def settings_layouts(install, package):
+    common = [p for p in stock_packages(install) if p.stem.split('(')[0].casefold() == 'common']
+    return {guid: row for path in [*common, package] for guid, row in _layouts(path).items()}
 
 
 def source_install(paths):
@@ -170,6 +258,22 @@ def target_ship(paths):
 
     ship = audio_profiles.default_banks(audio_profiles.default_profile()['id'])
     return Path(ship) if ship and (Path(ship) / 'audio.mprj').is_file() else None
+
+
+def own_banks(ship):
+    """Names of the banks in the list of the game itself."""
+    path = Path(ship).parents[1] / 'platform/scripts/audio/banks.rson'
+    return BANK_NAME.findall(_uncommented(path)) if path.is_file() else []
+
+
+def source_tag(bank):
+    """The letters that mark a name of this source game."""
+    import audio_profiles
+    from miles_v13_import import u32
+
+    with Path(bank).open('rb') as stream:
+        version = u32(stream.read(8), 4)
+    return next(row['id'] for row in audio_profiles.profiles() if row.get('bank_version') == version)[:3]
 
 
 def loaded_banks(ship):
@@ -227,15 +331,14 @@ def footstep_types(game, models, work):
     }
 
 
-def footstep_events(prefixes, known):
-    """Every surface event of these prefixes that the source bank defines."""
-    if not prefixes:
-        return set()
-    shape = re.compile(
-        '(?:' + '|'.join(re.escape(event_key(p)) for p in sorted(prefixes)) + ')_(?:'
-        + '|'.join(map(re.escape, _format()['footstep_movements'])) + ')_.+'
-    )
-    return {name for name in known if shape.fullmatch(name)}
+def footstep_families(keys):
+    """{footstep type: its event keys} of a game."""
+    shape = re.compile('(.+?)_(?:' + '|'.join(map(re.escape, _format()['footstep_movements'])) + ')_.+')
+    out = {}
+    for key in keys:
+        if found := shape.fullmatch(key):
+            out.setdefault(found[1], set()).add(key)
+    return out
 
 
 def _importable(bank, names):
@@ -262,55 +365,327 @@ def _importable(bank, names):
     return ready, blocked
 
 
-def deliver(name, out, *, target, sources=(), sequences=(), models=(), scripts=(), packages=(), supplied=(), apply=True):
-    """Export the missing sounds of one port to `out`. `supplied` are banks the port already ships."""
-    from miles_v13_import import LegacyBank, export_map_events
+def _alike(a, b):
+    """A worker process compares 2 recordings."""
+    from miles_same_sound import alike
+
+    return alike(a, b)
+
+
+def compare(bank, keys, known, ship, banks, project):
+    """(SameSounds, {event key: why the target's event of that name is another sound}). A bank that cannot be read is another."""
+    from concurrent.futures import ThreadPoolExecutor
+    from concurrent.futures.process import BrokenProcessPool
+
+    import miles_same_sound
+    from resource_model.concurrency import available_workers, discard_pool, process_pool
+
+    keys = sorted(keys)
+    workers, broken = available_workers(), []
+    processes, shared = process_pool(workers)
+    with nullcontext() if shared else processes, ThreadPoolExecutor(workers) as pool:
+
+        def alike(a, b):
+            if not broken:
+                try:
+                    return processes.submit(_alike, a, b).result()
+                except BrokenProcessPool:
+                    # A decoder ended its worker. Every recording still waiting gets a process of its own.
+                    broken.append(processes)
+            return miles_same_sound.alike(a, b, isolated=True)
+
+        same = miles_same_sound.SameSounds(bank, ship, banks, project, alike)
+        reasons = list(pool.map(lambda key: same.why(known[key]) if key in same.rows else 'bank not readable', keys))
+    if broken:
+        discard_pool(broken[0])
+    return same, {key: reason for key, reason in zip(keys, reasons) if reason}
+
+
+class Ahead:
+    """What a delivery worked out while the port still converts. The delivery of the finished port uses what is still true."""
+
+    def __init__(self):
+        self.asked = self.compared = self.package = None
+
+    def compare(self, bank, keys, *of):
+        asked = str(bank.path), *map(str, of[1:])
+        if self.compared is None or self.asked != asked or not keys <= self.compared[0]:
+            self.asked, self.compared = asked, (set(keys), *compare(bank, keys, *of))
+        _, same, differs = self.compared
+        return same, {key: differs[key] for key in sorted(keys) if key in differs}
+
+    def export(self, out, *args, **options):
+        """export_map_events, or its earlier result when the same is asked for again."""
+        from miles_v13_import import export_map_events
+
+        if self.package and self.package[1:] == (args, options) and self.package[0].is_dir():
+            shutil.move(self.package[0], out)
+        else:
+            export_map_events(*args, out, **options)
+        self.package = Path(out), args, options
+
+
+def _everything_called(bank, names, known):
+    """The keys of these source events and of all they play and stop."""
+    from miles_v13_import import called
+
+    seen, pending = set(), list(names)
+    while pending:
+        key = event_key(pending.pop())
+        if key not in seen and key in known:
+            seen.add(key)
+            pending.extend(called(bank.event(known[key])))
+    return seen
+
+
+def _rename_packages(packages, rows, names, steps, spared, fields, origin, install, work, place):
+    """Say the new names in packages. rows: {sound event row of a sequence: the new row}. Returns what changed."""
+    kinds = {}
+    for row in _inventory(packages) if packages else ():
+        kinds.setdefault(Path(row['file_name']).name, set()).add(row['type'])
+    packages = [p for p in packages if (rows and 'aseq' in kinds.get(p.name, ())) or 'stgs' in kinds.get(p.name, ())]
+    unpack(packages, work)
+    same = {}  # The server has the packages of the client: the same content is changed once.
+    for package in packages:
+        with _flat(package, work).open('rb') as file:
+            same.setdefault(file_digest(file, 'sha256').digest(), []).append(package)
+    changed, found = {}, set()
+    for group in same.values():
+        data, count = bytearray(unpacked(group[0], work)), 0
+        content = sound_names.Package(data)
+        for _, start, end in content.sequences() if rows else ():
+            for at, stride, *_ in sequence_rows(memoryview(data)[start:end].toreadonly()):
+                old = bytes(data[start + at : start + at + stride])
+                if old in rows:
+                    data[start + at : start + at + stride] = rows[old]
+                    found.add(old)
+                    count += 1
+        if any('stgs' in kinds[p.name] for p in group):
+            for guid, field, value, at in list(content.settings(settings_layouts(install, group[0]))):
+                new = (steps if field.casefold() == 'footstep_type' else names).get(event_key(value))
+                if new and field in fields and guid not in spared and origin().of_name(value):
+                    if len(new.encode()) != len(value.encode()):
+                        raise ValueError(f'{group[0].name} has no room for the sound name {new}')
+                    data[at : at + len(new)] = new.encode()
+                    count += 1
+        for package in group if count else ():
+            changed[str(sound_names.save(place(package), data))] = count
+    if rows.keys() - found:
+        raise ValueError(f'{len(rows.keys() - found)} sound events of the animations were not found in their packages')
+    return changed
+
+
+def deliver(name, out, *, target, sources=(), sequences=(), models=(), scripts=(), packages=(), supplied=(), apply=True, events=(),
+            banks=None, project=None, renames=None, copies=None, ahead=None):
+    """Export the sounds one port asks for and the target lacks to `out`. `supplied` are banks the port already ships.
+
+    events: more source events to bring. banks: the target's banks to look in, default all it loads. project: used for
+    the target's audio.mprj. The target's event is used when it is the same sound. A name that is another sound there gets a
+    new name, which the sequences, the scripts and the packages of the port then say. Files of the game itself are only read.
+    copies: a folder for the changed files instead. renames: source event -> a new name of the caller's choice, which its
+    scripts say already. ahead: the Ahead of an earlier delivery with the same games.
+    """
+    from miles_v13_import import LegacyBank, called
     from universal_map_audio_names import miles_inventory
 
+    ahead = ahead or Ahead()
     report = dict(schema='resource-port-sounds-v1', status='complete', requested=0, exported=[], unresolved=[])
-    with tempfile.TemporaryDirectory() as temp:
-        extracted, packed_models = package_content(packages, Path(temp) / 'sequences')
-        requested, steps = set(), False
-        for path in [*sequences, *extracted]:
-            names, walks = sequence_sounds(Path(path).read_bytes())
-            requested |= names
-            steps |= walks
-        if not requested and not steps and not scripts:
+    with tempfile.TemporaryDirectory() as temp, ThreadPoolExecutor() as early:
+        temp = Path(temp)
+        extracted, packed_models, settings_packs = package_content(packages, temp / 'flat')
+        rows, walks = [], False  # rows: (GUID, row, room, name) of the sound events in the sequences
+        for data, guid in [*((Path(p).read_bytes(), None) for p in sequences), *extracted]:
+            for at, stride, room, text in sequence_rows(data):
+                walks |= not text
+                if text:
+                    rows.append((guid, data[at : at + stride], room, text))
+        explicit = {event_key(old): (old, new) for old, new in (renames or {}).items()}
+        if not rows and not explicit and not walks and not scripts and not events and not settings_packs:
             return dict(report, status='not-applicable')
         ship = target_ship(target)
         if ship is None:
             return dict(
                 report,
                 status='unavailable',
-                requested=len(requested),
+                requested=len({row[3] for row in rows} | set(events)),
                 reason='No Season 3 install with audio/ship was found.',
             )
+        install = Path(ship).parents[1]
         bank_name = re.sub(r'[^a-z0-9_]+', '_', name.casefold()).strip('_') + '_audio'
-        banks = [p for p in loaded_banks(ship) if p.stem.casefold() != bank_name]
-        present = {event_key(event) for _, event in miles_inventory(rut_paths.HOST, [*banks, *supplied])}
+        banks = [p for p in (loaded_banks(ship) if banks is None else banks) if p.stem.casefold() != bank_name]
+        inventory = miles_inventory(rut_paths.HOST, [*banks, *supplied])
+        present = {event_key(event): (Path(owner).stem, event) for owner, event in inventory}
+        own = {n.casefold() for n in own_banks(ship)} or {p.stem.casefold() for p in banks}
         game, bank_path = source_install(sources)
         bank = LegacyBank(bank_path) if bank_path else None
         known = {event_key(event): event for event in bank.events} if bank else {}
-        requested |= script_sounds(scripts, known)
+        for old, new in explicit.values():
+            if event_key(new) in present or event_key(new) in known:
+                raise ValueError(f'The new sound name {new} is in use')
+        families = footstep_families(known)
+        names = sound_names.new_names(
+            known.values(), {key for key, (owner, _) in present.items() if owner.casefold() in own}, source_tag(bank_path), families,
+        ) if bank else {}
+        new_steps = {start: names[k := min(keys)][: len(names[k]) - len(k) + len(start)] for start, keys in families.items()}
+        # A port that was made before says the new names already.
+        back = {event_key(new): key for key, new in names.items()}
+        back_steps = {event_key(new): start for start, new in new_steps.items()}
+
+        # Three slow readings that do not need each other: the texts of both games and the list of the game's own assets.
+        if bank and (rows or settings_packs):
+            early.submit(stock_guids, install)
+        texts_of = [early.submit(sound_names.game_texts, *of) for of in ((game, None), (install, install / 'platform/scripts'))
+                    ] if bank and (scripts or settings_packs) else None
+
+        @lru_cache(maxsize=None)
+        def origin():
+            if texts_of is None:
+                return sound_names.Origin(sound_names.game_texts(game, None), sound_names.game_texts(install, install / 'platform/scripts'))
+            return sound_names.Origin(*(text.result() for text in texts_of))
+
+        def games():
+            return [origin().source, origin().target]
+
+        is_sound = sound_names.Sounds(known.keys() | present.keys(), games)
+        values = {}
+        inside = lambda path, folder: Path(path).resolve().is_relative_to(Path(folder).resolve())  # noqa: E731
+        inputs = [p for p in map(Path, scripts) if p.is_dir()]
+
+        def place(path):
+            if copies is None:
+                return path
+            base = next((folder for folder in inputs if inside(path, folder)), path.parent)
+            return Path(copies) / base.name / path.relative_to(base)
+
+        ported = [p for p in scripts if not inside(p, install) or inside(p, install / 'mods')]
+        settings = [
+            (guid, field, value) for package in settings_packs
+            for guid, field, value, _ in sound_names.Package(unpacked(package, temp / 'flat')).settings(settings_layouts(install, package))
+            if value
+        ]
+        for _, field, value in settings:
+            values.setdefault(field, set()).add(event_key(value))
+        settings = [row for row in settings if row[1].casefold() == 'footstep_type' or values[row[1]] & (known.keys() | back.keys())
+                    and is_sound.field(row[1].casefold(), {back.get(key, key) for key in values[row[1]]})]
+        spared = {int(guid, 16) for guid in stock_guids(install)} if settings else set()
+
+        # Everything the port asks for, by event key.
+        wanted = {event_key(text): text for *_, text in rows}
+        wanted.update((event_key(event), event) for event in events)
+        said = [n for path in sound_names.text_files(scripts) for n in QUOTED.findall(sound_names._text(path))]
+        said += [value for _, field, value in settings if field.casefold() != 'footstep_type']
+        wanted.update((key, n) for n in said if (key := event_key(n)) in known or key in back)
+        steps = {event_key(m[2]) for path in sound_names.text_files(ported) for m in STEPS.finditer(sound_names._text(path))}
+        steps |= {event_key(value) for guid, field, value in settings if field.casefold() == 'footstep_type' and guid not in spared}
         prefixes = set()
-        if steps and bank:
-            prefixes = footstep_types(game, {*models, *packed_models}, Path(temp) / 'settings')
-        wanted = {event_key(n): n for n in requested}
-        wanted.update((n, n) for n in footstep_events(prefixes, known))
-        missing = {key: text for key, text in wanted.items() if key not in present}
-        ready, blocked = _importable(bank, {known[k] for k in missing if k in known}) if bank else ([], {})
+        if walks and bank:
+            prefixes = {event_key(p) for p in footstep_types(game, {*models, *packed_models}, temp / 'settings')}
+        wanted.update((key, key) for p in prefixes | steps for key in families.get(back_steps.get(p, p), ()))
+        wanted.update((key, old) for key, (old, _) in explicit.items())
+        forced = {back[key] for key in wanted if key in back and key not in known}
+        wanted = {back.get(key, key) if key not in known else key: text for key, text in wanted.items()}
+
+        ready, blocked, differs, kept, joined = [], {}, {}, [], set()
+        new, stock, aliases, new_types = {}, {}, {}, {}
+        lost = [text for key, text in wanted.items() if key not in known and key not in present]
+        if bank:
+            importable, blocked = _importable(bank, {known[key] for key in wanted if key in known})
+            asked = {event_key(event) for event in importable}
+            carried = {event_key(event) for owner, event in inventory if Path(owner).stem in {Path(p).stem for p in supplied}}
+            compared = (_everything_called(bank, asked, known) & present.keys()) - explicit.keys() - carried
+            same, differs = ahead.compare(bank, compared, known, ship, [*banks, *supplied], project)
+
+            # A name that is another sound in the target only has to change where it means the sound of the source game.
+            meant = {event_key(event) for event in events} | explicit.keys() | forced
+            meant |= {event_key(v) for guid, _, v in settings if event_key(v) in differs and guid not in spared and origin().of_name(v)}
+            texts, types, joined = sound_names.text_names(ported, {key: key in differs for key in known}, origin, is_sound)
+            meant |= {key for key, ours in texts.items() if ours}
+            in_sequences = {}
+            for guid, _, _, text in rows:
+                in_sequences.setdefault(event_key(text), set()).add(guid)
+            for key in in_sequences.keys() & differs.keys() - meant:
+                if None in in_sequences[key] or in_sequences[key] - stock_guids(install):
+                    meant.add(key)
+            types = {event_key(p) for p in types}
+            types |= {event_key(v) for guid, field, v in settings
+                      if field.casefold() == 'footstep_type' and guid not in spared and origin().of_name(v)}
+            new_types = {p: new_steps[p] for p in types & families.keys() if families[p] & differs.keys()}
+            new_types.update((back_steps[p], new_steps[back_steps[p]]) for p in steps & back_steps.keys())
+            families_there = footstep_families(present)
+            walked = {key for p in new_types for key in families[p]}
+            kept = sorted(known[key] for key in asked & differs.keys() - meant - walked)
+
+            # What goes into the bank: all that is asked for and what it plays and stops, except what the target has.
+            pending, seen = sorted(asked - {event_key(n) for n in kept}), set()
+            while pending:
+                key = pending.pop()
+                if key in seen:
+                    continue
+                seen.add(key)
+                if key in explicit:
+                    new[key] = explicit[key][1]
+                elif key in differs or key in forced or key in walked and key not in present:
+                    new[key] = names[key]
+                elif key in present:
+                    stock[key] = present[key]
+                    continue
+                if key not in explicit and event_key(new.get(key, '')) in present:
+                    stock[key] = present[event_key(new[key])]  # a bank this port needs has brought it
+                    continue
+                ready.append(known[key])
+                pending.extend(event_key(n) for n in called(bank.event(known[key])))
+            for p in new_types:
+                for key in families[p] | families_there.get(p, set()):
+                    alias = new_types[p] + present[key][1][len(p):] if key in present else ''
+                    if alias and key not in new and event_key(alias) not in present:
+                        aliases[alias] = present[key]
+            heard = lambda row: (*row, same.inputs(row[1]) if event_key(row[1]) in same.rows else ())  # noqa: E731
+            stock = {known[key]: heard(row) for key, row in stock.items()}
+            aliases = {alias: heard(row) for alias, row in aliases.items()}
         report.update(
             requested=len(wanted),
             source_bank=str(bank_path) if bank_path else None,
-            footstep_types=sorted(prefixes),
-            missing=len(missing),
+            footstep_types=sorted(prefixes | new_types.keys()),
+            stock=sorted(known[k] for k in wanted if k in known and k in present and k not in differs and k not in new),
+            missing=len(ready),
             blocked=blocked,
-            unresolved=sorted(text for key, text in missing.items() if key not in known),
+            renamed={known[key]: text for key, text in sorted(new.items())},
+            differs={known[key]: reason for key, reason in sorted(differs.items())},
+            kept=kept,
+            joined=sorted(joined),
+            unresolved=sorted(lost),
         )
-        if ready and apply:
+        ready.sort()
+        if apply and (ready or aliases):
             Path(out).parent.mkdir(parents=True, exist_ok=True)
-            export_map_events(bank_path, ready, ship, bank_name, Path(out))
+            ahead.export(Path(out), bank_path, ready, ship, bank_name, stock_project=project, stock=stock, aliases=aliases,
+                         renames={known[key]: text for key, text in new.items()})
             report.update(output=str(out), bank=bank_name)
+        if apply and (new or new_types):
+            spoken = {key: text for key, text in new.items() if key not in explicit}
+            changed = sound_names.rename_texts(ported, spoken, new_types, origin, is_sound, place) if spoken or new_types else {}
+            swaps = {}  # row -> the row with the new name
+            for guid, row, room, text in rows:
+                if (text_new := new.get(event_key(text))) and not (guid and guid in stock_guids(install)):
+                    if len(text_new.encode()) >= room:
+                        raise ValueError(f'The sound name {text_new} is too long for an animation')
+                    swaps[row] = row[:12] + text_new.encode().ljust(room, b'\0') + row[12 + room :]
+            for path in map(Path, sequences):
+                data = path.read_bytes()
+                fixed = bytearray(data)
+                for at, stride, *_ in sequence_rows(data):
+                    fixed[at : at + stride] = swaps.get(data[at : at + stride], data[at : at + stride])
+                if fixed != data:
+                    changed[str(sound_names.save(place(path), fixed))] = 1
+            # The server has the same packages in a folder of its own.
+            files = {p for path in map(Path, packages) for p in (
+                path.parent.parent.rglob('*.rpak') if path.parent.parent.name.casefold() == 'paks' else [path])}
+            files = {p for p in files if not inside(p, install) or inside(p, install / 'mods')}
+            if packages:
+                fields = {field for _, field, _ in settings}
+                changed.update(_rename_packages(
+                    sorted(files), swaps, new, new_types, spared, fields, origin, install, temp / 'flat', place))
+            report['changed'] = changed
         report['exported' if apply else 'available'] = ready
     return report
 
@@ -340,6 +715,12 @@ def messages(report):
     if report.get('available'):
         text = f"{len(report['available'])} sounds are missing and can be exported from the source game."
         rows.append((True, text))
+    if report.get('renamed'):
+        rows.append((False, f"{len(report['renamed'])} sounds have a name Season 3 uses for another sound. They have a new name, "
+                     'also in the files of this port.'))
+    if report.get('joined'):
+        rows.append((True, 'Scripts put these sound names together while the game runs, so they were not checked: '
+                     + ', '.join(report['joined'])))
     if report.get('unresolved'):
         rows.append((True, f"{len(report['unresolved'])} sounds are in neither game's banks: "
                      + ', '.join(report['unresolved'])))

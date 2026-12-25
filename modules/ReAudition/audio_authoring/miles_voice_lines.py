@@ -327,6 +327,27 @@ def write_reports(folder, catalog, unmapped):
 # The step
 
 
+def lines_beside(bank, reader, catalog, rules, chosen):
+    """(events, unusable) of the patterns in "also": lines no voice is cast for, which scripts or settings name."""
+    patterns = [pattern.casefold() for pattern in rules.get("also", ())]
+    known, found, unusable = set(chosen), [], {}
+    for event in sorted(catalog.events):
+        if event in known or not any(fnmatch.fnmatchcase(event.casefold(), pattern) for pattern in patterns):
+            continue
+        if any(fnmatch.fnmatchcase(event, pattern) for pattern in rules["leave_out"]):
+            continue
+        try:
+            sources = [describe_source(reader, name) for name in event_sources(bank, event)[0]]
+        except (KeyError, ValueError) as error:
+            unusable[event] = str(error)
+            continue
+        if all(is_silent(read_source(catalog, source)[0]) for source in sources):
+            unusable[event] = "silent"
+        else:
+            found.append(event)
+    return found, unusable
+
+
 def _port_sounds():
     import sys
 
@@ -383,6 +404,8 @@ def deliver(transcripts=None, rules_path=None, *, bank=None, language=None, game
     if transcripts:
         write_reports(out, lines, unmapped)
     chosen = [take["event"] for take in lines["takes"]]
+    beside, unusable = lines_beside(source, reader, catalog, rules, chosen)
+    chosen += beside
     seconds = {"catalog": round(time.monotonic() - started, 1)}
 
     packed = export_map_events(
@@ -390,7 +413,7 @@ def deliver(transcripts=None, rules_path=None, *, bank=None, language=None, game
     )
     absent = set(chosen) - set(packed["events"])
     if absent:
-        raise ValueError(f"{len(absent)} catalog events are not in the bank, for example {min(absent)}")
+        raise ValueError(f"{len(absent)} chosen events are not in the bank, for example {min(absent)}")
     write_catalog(package / catalog_path, lines)
 
     def windows(path):
@@ -422,7 +445,8 @@ def deliver(transcripts=None, rules_path=None, *, bank=None, language=None, game
     seconds["total"] = round(time.monotonic() - started, 1)
     return {
         "status": status, "game": str(game), "sourceBank": str(bank), "language": catalog.language, "bank": name,
-        "transcripts": len(spoken), "linesKnown": len(labels), "unfinishedLines": unfinished, "eventsAsked": len(chosen),
+        "transcripts": len(spoken), "linesKnown": len(labels), "unfinishedLines": unfinished, "alsoPacked": len(beside),
+        "alsoUnusable": unusable, "eventsAsked": len(chosen),
         "eventsPacked": len(packed["events"]), "sources": len(packed["sources"]), "bytes": size, "seconds": seconds,
         "package": str(package) if package.exists() else None, "reports": str(out), "catalog": report,
         "manifest": windows(places["manifest"]), "files": manifest["files"],

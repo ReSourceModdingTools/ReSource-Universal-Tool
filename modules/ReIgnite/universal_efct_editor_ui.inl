@@ -804,6 +804,8 @@ const char *kind_name(ee::FieldKind k)
         return "bool";
     case ee::FieldKind::Vec3:
         return "vec3";
+    case ee::FieldKind::Vec4:
+        return "vec4";
     case ee::FieldKind::Rgba8:
         return "rgba8";
     case ee::FieldKind::String:

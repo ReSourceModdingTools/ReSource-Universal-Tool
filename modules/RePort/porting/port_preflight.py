@@ -16,6 +16,7 @@ import os
 from pathlib import Path
 import re
 
+import port_packages
 from porting_core import fits_in_memory, material_route_key
 
 _MATERIAL_ACTIONS = {'Convert material', 'Convert hologram', 'Use target equivalent'}
@@ -62,7 +63,10 @@ class _Proof:
         self.texture_groups = {}
         self.shader_contracts = {}
         self.regenerated_proofs = {}
+        self.pass_profiles = {}
         self.guid_index = {}
+        self.documents = {}
+        self.found = {}
         semantic = {
             key: options.get(key, default)
             for key, default in [
@@ -88,23 +92,25 @@ class _Proof:
             if old['stat'] != signature:
                 raise ValueError('Source changed during preflight: ' + str(path))
             return old['digest']
-        h = hashlib.sha256()
-        with path.open('rb') as stream:
-            for block in iter(lambda: stream.read(1024 * 1024), b''):
-                self.check()
-                h.update(block)
+        value = port_packages._sha256(path)
         after = path.stat()
         if (after.st_size, after.st_mtime_ns) != signature:
             raise ValueError('Source changed during preflight: ' + str(path))
-        self.files[path] = {'stat': signature, 'digest': h.hexdigest()}
-        return h.hexdigest()
+        self.files[path] = {'stat': signature, 'digest': value}
+        return value
 
     def metadata(self, path):
-        if not fits_in_memory(path.stat().st_size):
+        # Many materials share their passes. Callers only read the document.
+        stat = path.stat()
+        signature = (stat.st_size, stat.st_mtime_ns)
+        if (known := self.documents.get(path)) and known[0] == signature:
+            return known[1]
+        if not fits_in_memory(stat.st_size):
             raise ValueError('Preflight metadata does not fit in available memory.')
         value = json.loads(path.read_text(encoding='utf-8-sig'))
         if not isinstance(value, dict):
             raise ValueError('Preflight metadata must be an object.')
+        self.documents[path] = signature, value
         return value
 
     def index(self, root):
@@ -149,6 +155,13 @@ class _Proof:
         return value
 
     def find(self, root, reference, kind):
+        """The 1 file a reference names. The answer holds for the whole pass, like the index it comes from."""
+        key = (root, reference, kind)
+        if key not in self.found:
+            self.found[key] = self._find(root, reference, kind)
+        return self.found[key]
+
+    def _find(self, root, reference, kind):
         raw = _route(reference)
         index = self.index(root)
         candidates = []
@@ -246,38 +259,10 @@ class _Proof:
             'metadata_sha256': meta_digest,
         }
 
-    def regenerated_pass_profile(self, doc, root):
-        """Use the same reflected source and pass generator as material import."""
-        from porting_core import shader_module
-
-        helper = shader_module('shader_contract')
-        try:
-            doc = helper.with_interface(root, doc)
-        except (ValueError, KeyError, OSError):
-            return None
-        family = doc.get('shaderType')
-        if family == 'skn':
-            profile = 'opaque-skn'
-            layout = shader_module('import_opaque_skn').choose_skin_layout(doc)
-            if layout is None:
-                profile = 'detail-skn'
-                layout = shader_module('import_detail_skn').choose_detail_skn_layout(doc)
-        elif family == 'fix':
-            profile = 'opaque-fix'
-            layout = shader_module('import_opaque_fix').select_fix_layout(doc)
-        else:
-            return None
-        if layout is None:
-            return None
-        try:
-            source, digest = helper.material_shader(root, doc, layout.shader)
-        except (OSError, ValueError, KeyError):
-            return None
-        return {
-            'profile': profile + ':' + digest,
-            'shader': _bounded(source, root),
-            'pass_fields': {field: doc.get(field) for field in sorted(_MATERIAL_LINKS | {'$textureAnimation'})},
-        }
+    def pass_profile(self, path, doc, root):
+        if (path, root) not in self.pass_profiles:
+            self.pass_profiles[path, root] = _regenerated_pass_profile(doc, root)
+        return self.pass_profiles[path, root]
 
     def closure(self, path, root, *, converted=False):
         files = {}
@@ -317,7 +302,7 @@ class _Proof:
                 if not q.is_file():
                     raise LookupError('Missing material Uber companion.')
                 add(_bounded(q, root))
-                regenerated = self.regenerated_pass_profile(doc, root) if converted and p == path else None
+                regenerated = self.pass_profile(p, doc, root) if converted and p == path else None
                 if regenerated is not None:
                     add(regenerated['shader'])
                     self.regenerated_proofs[p] = {
@@ -344,6 +329,69 @@ class _Proof:
 
         material(path)
         return files, textures
+
+
+def _regenerated_pass_profile(doc, root):
+    """Use the same reflected source and pass generator as material import."""
+    from porting_core import shader_module
+
+    helper = shader_module('shader_contract')
+    try:
+        doc = helper.with_interface(root, doc)
+    except (ValueError, KeyError, OSError):
+        return None
+    family = doc.get('shaderType')
+    if family == 'skn':
+        profile = 'opaque-skn'
+        layout = shader_module('import_opaque_skn').choose_skin_layout(doc)
+        if layout is None:
+            profile = 'detail-skn'
+            layout = shader_module('import_detail_skn').choose_detail_skn_layout(doc)
+    elif family == 'fix':
+        profile = 'opaque-fix'
+        layout = shader_module('import_opaque_fix').select_fix_layout(doc)
+    else:
+        return None
+    if layout is None:
+        return None
+    try:
+        source, digest = helper.material_shader(root, doc, layout.shader)
+    except (OSError, ValueError, KeyError):
+        return None
+    return {
+        'profile': profile + ':' + digest,
+        'shader': _bounded(source, root),
+        'pass_fields': {field: doc.get(field) for field in sorted(_MATERIAL_LINKS | {'$textureAnimation'})},
+    }
+
+
+def _material_pass_profile(source):
+    """(True, the profile of 1 material file), or (False, None) when the planning pass has to report its error."""
+    path, root = source
+    try:
+        doc = json.loads(path.read_text(encoding='utf-8-sig'))
+        return True, _regenerated_pass_profile(doc, root)
+    except (AttributeError, KeyError, OSError, TypeError, ValueError):
+        return False, None
+
+
+def _prewarm_pass_profiles(proof, rows, roots):
+    """Reflect the shaders of the materials to convert on every core. The planning pass uses the results in row order."""
+    from resource_model.concurrency import spread
+
+    sources = {}
+    for row in rows:
+        try:
+            root = roots[row['_root']]
+            path = _bounded(Path(row['path']), root)
+        except (KeyError, OSError, ValueError):
+            continue  # The planning pass reports the same failure in row order.
+        if row.get('action') in _MATERIAL_ACTIONS and path.suffix.casefold() != '.vmt':
+            sources[path, root] = None
+    for source, (known, profile) in zip(sources, spread(_material_pass_profile, list(sources)) or ()):
+        proof.check()
+        if known:
+            proof.pass_profiles[source] = profile
 
 
 _MODEL_COMPANION_SUFFIXES = ('.vg', '.phy', '.rson', '.vvd', '.vtx', '.vvc')
@@ -411,6 +459,7 @@ def deduplicate_conversion_rows(rows, options=None, *, cancel=None):
     seen = {}
     roots = {}
     _prewarm_digests(proof, copied, roots, cancel)
+    _prewarm_pass_profiles(proof, copied, roots)
     for row in copied:
         proof.check()
         raw_root = row['_root']

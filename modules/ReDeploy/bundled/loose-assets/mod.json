@@ -1,0 +1,14 @@
+{
+  "format": "resource-bundled-mod-v1",
+  "label": "ReSource Loose Asset Loading",
+  "about": "Loads textures, materials, models and other assets as loose files, with no packing step.",
+  "category": "general",
+  "order": 90,
+  "plugins": [
+    "live_content"
+  ],
+  "mods": [
+    "ReSource.LooseAssets"
+  ],
+  "payload": "payload"
+}

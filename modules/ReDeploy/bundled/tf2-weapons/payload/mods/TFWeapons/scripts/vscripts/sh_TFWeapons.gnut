@@ -1,0 +1,22 @@
+#if SERVER
+global function CodeCallback_TFWeapons_ModInit
+void function CodeCallback_TFWeapons_ModInit()
+#else
+global function ClientCodeCallback_TFWeapons_ModInit
+void function ClientCodeCallback_TFWeapons_ModInit()
+#endif
+{
+	// Other mods and scripts can give a weapon any of these models, so all of them are precached.
+	#if SERVER
+		foreach ( asset model in TFWeapons_GetModels() )
+			PrecacheModel( model )
+	#endif
+	foreach ( asset effect in TFWeapons_GetEffects() )
+		PrecacheParticleSystem( effect )
+	// The server and the client both keep the table of weapon names.
+	foreach ( string weaponClass in TFWeapons_GetWeapons() )
+		PrecacheWeapon( weaponClass )
+	#if CLIENT
+		AddCallback_OnClientScriptInit( TFWeapons_StartChargeGlow )
+	#endif
+}

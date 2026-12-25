@@ -1,0 +1,8 @@
+"Mod"
+{
+    "author" "ReSource"
+    "name" "Titanfall 2 Pilot Movement"
+    "id" "ReSource.TitanfallMovement"
+    "description" "Titanfall 2 multiplayer pilot movement: wall running, double jump, slide and the jump kit sounds"
+    "version" "2.1.0"
+}

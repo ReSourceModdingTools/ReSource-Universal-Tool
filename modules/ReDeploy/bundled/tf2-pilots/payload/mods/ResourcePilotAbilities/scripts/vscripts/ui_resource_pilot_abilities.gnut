@@ -1,0 +1,63 @@
+untyped
+
+global function UICodeCallback_ResourcePilotAbilities_ModInit
+
+void function UICodeCallback_ResourcePilotAbilities_ModInit()
+{
+    AddUICallback_OnDevMenuLoaded( ResourcePilotAbilities_DevEntries )
+}
+
+void function ResourcePilotAbilities_DevEntries()
+{
+    SetupDevMenu( "Titanfall Pilot Tacticals", ResourcePilotAbilities_OpenTacticals )
+    SetupDevMenu( "Titanfall Pilot Boosts", ResourcePilotAbilities_OpenBoosts )
+}
+
+void function ResourcePilotAbilities_Tacticals()
+{
+    SetupDevFunc( "#WPN_GRAPPLE", ResourcePilotAbilities_RunDevAction, "resource_tf2_dev_equip mp_ability_resource_tf2_grapple" )
+    SetupDevFunc( "#WPN_STIM", ResourcePilotAbilities_RunDevAction, "resource_tf2_dev_equip mp_ability_resource_tf2_heal" )
+    SetupDevFunc( "#WPN_HOLOPILOT", ResourcePilotAbilities_RunDevAction, "resource_tf2_dev_equip mp_ability_resource_tf2_holopilot" )
+    SetupDevFunc( "Pulse Blade", ResourcePilotAbilities_RunDevAction, "resource_tf2_dev_equip mp_weapon_resource_tf2_grenade_sonar" )
+    SetupDevFunc( "#WPN_SHIFTER", ResourcePilotAbilities_RunDevAction, "resource_tf2_dev_equip mp_ability_resource_tf2_shifter" )
+    SetupDevFunc( "Amped Wall", ResourcePilotAbilities_RunDevAction, "resource_tf2_dev_equip mp_weapon_resource_tf2_deployable_cover" )
+    SetupDevFunc( "#WPN_CLOAK", ResourcePilotAbilities_RunDevAction, "resource_tf2_dev_equip mp_ability_resource_tf2_cloak" )
+}
+
+void function ResourcePilotAbilities_Boosts()
+{
+    SetupDevFunc( "Map Hack", ResourcePilotAbilities_RunDevAction, "resource_tf2_dev_boost burnmeter_maphack" )
+    SetupDevFunc( "Amped Weapons", ResourcePilotAbilities_RunDevAction, "resource_tf2_dev_boost burnmeter_amped_weapons" )
+    SetupDevFunc( "Ticks", ResourcePilotAbilities_RunDevAction, "resource_tf2_dev_boost burnmeter_ticks" )
+    SetupDevFunc( "Dice Roll", ResourcePilotAbilities_RunDevAction, "resource_tf2_dev_boost burnmeter_random_foil" )
+    SetupDevFunc( "Pilot Sentry", ResourcePilotAbilities_RunDevAction, "resource_tf2_dev_boost burnmeter_ap_turret_weapon" )
+    SetupDevFunc( "Phase Rewind", ResourcePilotAbilities_RunDevAction, "resource_tf2_dev_boost burnmeter_phase_rewind" )
+    SetupDevFunc( "Titan Sentry", ResourcePilotAbilities_RunDevAction, "resource_tf2_dev_boost burnmeter_at_turret_weapon" )
+    SetupDevFunc( "Holopilot Nova", ResourcePilotAbilities_RunDevAction, "resource_tf2_dev_boost burnmeter_holopilot_nova" )
+    SetupDevFunc( "Battery Back-up", ResourcePilotAbilities_RunDevAction, "resource_tf2_dev_boost burnmeter_emergency_battery" )
+    SetupDevFunc( "Smart Pistol", ResourcePilotAbilities_RunDevAction, "resource_tf2_dev_boost burnmeter_smart_pistol" )
+    SetupDevFunc( "Radar Jammer", ResourcePilotAbilities_RunDevAction, "resource_tf2_dev_boost burnmeter_radar_jammer" )
+    SetupDevFunc( "Hard Cover", ResourcePilotAbilities_RunDevAction, "resource_tf2_dev_boost burnmeter_hard_cover" )
+    SetupDevFunc( "Arc Trap (PvE)", ResourcePilotAbilities_RunDevAction, "resource_tf2_dev_boost burnmeter_arc_trap" )
+    SetupDevFunc( "Sentry Turret (PvE)", ResourcePilotAbilities_RunDevAction, "resource_tf2_dev_boost burnmeter_ap_turret_weapon_infinite" )
+    SetupDevFunc( "Plasma Turret (PvE)", ResourcePilotAbilities_RunDevAction, "resource_tf2_dev_boost burnmeter_at_turret_weapon_infinite" )
+    SetupDevFunc( "Amped Battery (PvE)", ResourcePilotAbilities_RunDevAction, "resource_tf2_dev_boost burnmeter_instant_battery" )
+    SetupDevFunc( "Amped Weapons (PvE)", ResourcePilotAbilities_RunDevAction, "resource_tf2_dev_boost burnmeter_amped_weapons_permanent" )
+    SetupDevFunc( "Grant selected reward (development)", ResourcePilotAbilities_RunDevAction, "resource_tf2_boost_grant" )
+}
+
+void function ResourcePilotAbilities_RunDevAction( var command )
+{
+    ClientCommand( expect string( command ) )
+    CloseAllMenus()
+}
+
+void function ResourcePilotAbilities_OpenTacticals( var unused )
+{
+    ChangeToThisMenu( ResourcePilotAbilities_Tacticals )
+}
+
+void function ResourcePilotAbilities_OpenBoosts( var unused )
+{
+    ChangeToThisMenu( ResourcePilotAbilities_Boosts )
+}

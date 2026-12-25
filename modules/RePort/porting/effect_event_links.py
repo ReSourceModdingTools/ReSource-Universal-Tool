@@ -60,6 +60,17 @@ def native_aliases(compiled, native):
     return aliases
 
 
+def started_effects(data):
+    """The effects that the sequences of a source model start or stop, as they name them."""
+    from resource_model.animations import model_sequence_events
+
+    found = set()
+    for event, _, options in model_sequence_events(data):
+        if event in EVENTS and (match := TOKEN.match(options.decode('utf-8'))):
+            found.add(match[3].replace('\\', '/'))
+    return found
+
+
 def rewrite(data, aliases, known_names=()):
     from resource_model.animations import Reader, _name as read_name
 
@@ -112,6 +123,14 @@ def rewrite(data, aliases, known_names=()):
     return bytes(output), {'changes': changes, 'unresolved': sorted(set(unresolved))}
 
 
+def merged_receipts(root):
+    """{path: receipt} of a project merged from several models: the merge keeps the receipt of each model beside the assets."""
+    found = sorted((root.parent / 'provenance').glob('project-*.json'))
+    if not found:
+        raise ValueError(f'{root.parent.name} has no conversion receipt')
+    return {path: json.loads(path.read_text(encoding='utf-8')) for path in found}
+
+
 def relink_project(manifest, aliases, known_names=()):
     from resource_model.receipts import record_native_edits
     from resource_model.validation import validate_bundle
@@ -119,13 +138,16 @@ def relink_project(manifest, aliases, known_names=()):
     manifest = Path(manifest).resolve()
     build = json.loads(manifest.read_text(encoding='utf-8-sig'))
     root = Path(build['assetsDir']).resolve()
-    receipt = json.loads((root / 'conversion.json').read_text(encoding='utf-8-sig'))
-    if (
+    single = root / 'conversion.json'
+    receipts = {single: json.loads(single.read_text(encoding='utf-8-sig'))} if single.is_file() else merged_receipts(root)
+    if any(
         receipt.get('target') not in ('Apex Season 3', 'Apex ' + 'S3')
         or receipt.get('report', {}).get('output_season', 3) != 3
+        for receipt in receipts.values()
     ):
         raise ValueError('Effect event relinking requires a validated S3 native project')
-    validate_bundle(root)
+    if single in receipts:
+        validate_bundle(root)
     files = []
     for asset in build['files']:
         if asset['_type'] != 'aseq':
@@ -144,6 +166,10 @@ def relink_project(manifest, aliases, known_names=()):
     unresolved = set()
     for path in files:
         before = path.read_bytes()
+        if single not in receipts:
+            name, digest = path.relative_to(root).as_posix(), hashlib.sha256(before).hexdigest()
+            if not any(r['outputs'].get(name, {}).get('sha256') == digest for r in receipts.values()):
+                raise ValueError('No receipt of this project has the sequence ' + name)
         after, report = rewrite(before, aliases, known_names)
         unresolved.update(report['unresolved'])
         if before != after:
@@ -162,16 +188,25 @@ def relink_project(manifest, aliases, known_names=()):
     try:
         for path, (_, after) in edits.items():
             write(path, after)
-        if edits:
-            record_native_edits(
-                root,
-                [p.relative_to(root).as_posix() for p in edits],
-                stage='effect-reference-relink',
-                details={
-                    'eventPolicy': 'namespace-mapped-particle-events',
-                    'aliasMapSha256': hashlib.sha256(json.dumps(aliases, sort_keys=True).encode()).hexdigest(),
-                },
-            )
+        stage, names = 'effect-reference-relink', [p.relative_to(root).as_posix() for p in edits]
+        details = {
+            'eventPolicy': 'namespace-mapped-particle-events',
+            'aliasMapSha256': hashlib.sha256(json.dumps(aliases, sort_keys=True).encode()).hexdigest(),
+        }
+        if edits and single in receipts:
+            record_native_edits(root, names, stage=stage, details=details)
+        elif edits:
+            for path, receipt in receipts.items():
+                own = {n: p for n, p in zip(names, edits) if n in receipt['outputs']}
+                for name, file in own.items():
+                    data = edits[file][1]
+                    current = {'size': len(data), 'sha256': hashlib.sha256(data).hexdigest()}
+                    for outputs in (receipt['outputs'], *(j.get('outputs', {}) for j in receipt.get('jobs', {}).values())):
+                        if name in outputs:
+                            outputs[name] = current
+                if own:
+                    receipt.setdefault('edit_stages', []).append({'stage': stage, 'assets': sorted(own), 'details': details})
+                    write(path, json.dumps(receipt, indent=2).encode())
     except Exception:
         for path, (before, _) in edits.items():
             write(path, before)

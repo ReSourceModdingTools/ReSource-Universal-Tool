@@ -1,0 +1,144 @@
+global function CodeCallback_TFNPCBehavior_ModInit
+global function ReaperLaunch
+
+const string REAPER_TICK_SETTINGS = "npc_frag_drone_tf2_can"
+const float REAPER_TICK_AIR_TIME = 3.0
+const array<asset> ROBOT_MODELS = [
+    $"@models/robots/spectre/imc_spectre.mdl@",
+    $"@models/robots/stalker/robot_stalker.mdl@",
+    $"@models/robots/super_spectre/super_spectre_v1.mdl@",
+    $"@models/robots/drone_frag/drone_frag.mdl@",
+    $"@models/robots/spectre/spectre_assault_d_gib_leg_l.mdl@",
+    $"@models/robots/spectre/spectre_assault_d_gib_leg_r.mdl@",
+    $"@models/robots/spectre/spectre_assault_d_gib_arm_l.mdl@",
+    $"@models/robots/spectre/spectre_assault_d_gib_arm_r.mdl@",
+    $"@models/robots/stalker/robot_stalker_l_leg_gib.mdl@",
+    $"@models/robots/stalker/robot_stalker_r_leg_gib.mdl@",
+    $"@models/robots/stalker/robot_stalker_l_arm_gib.mdl@",
+    $"@models/robots/stalker/robot_stalker_r_arm_gib.mdl@",
+    $"@models/robots/super_spectre/super_spectre_left_arm.mdl@",
+    $"@models/robots/super_spectre/super_spectre_right_arm.mdl@",
+    $"@models/robots/super_spectre/super_spectre_left_leg.mdl@",
+    $"@models/robots/super_spectre/super_spectre_right_leg.mdl@"
+]
+
+struct
+{
+    table<entity, bool> launching
+} file
+
+void function CodeCallback_TFNPCBehavior_ModInit()
+{
+    if ( IsLobby() )
+        return
+
+    foreach ( asset model in ROBOT_MODELS )
+        PrecacheModel( model )
+    PrecacheWeapon( "npc_weapon_lstar" )
+    AiStalker_Init()
+}
+
+// The Reaper throws a Tick in its can, which opens at landing. Thread it.
+void function ReaperLaunch( entity reaper, vector landing )
+{
+    if ( !IsAlive( reaper ) || reaper in file.launching )
+        return
+
+    entity weapon = reaper.GetOffhandWeapon( 0 )
+    int launchTag = reaper.LookupAttachment( "launch" )
+    string start = "sspec_idle_to_speclaunch"
+    string fire = "sspec_speclaunch_fire"
+    string finish = "sspec_speclaunch_to_idle"
+    if ( !IsValid( weapon ) || launchTag <= 0 || !reaper.IsInterruptable() ||
+         reaper.LookupSequence( start ) < 0 || reaper.LookupSequence( fire ) < 0 || reaper.LookupSequence( finish ) < 0 )
+    {
+        printt( "Reaper Tick launch requires the stock offhand, launch attachment, and authored launch sequences." )
+        return
+    }
+
+    file.launching[ reaper ] <- true
+    reaper.EndSignal( "OnDeath" )
+    reaper.EndSignal( "OnDestroy" )
+    OnThreadEnd(
+        function() : ( reaper )
+        {
+            delete file.launching[ reaper ]
+        }
+    )
+
+    waitthread PlayAnim( reaper, start )
+    if ( !IsValid( weapon ) )
+        return
+    vector origin = reaper.GetAttachmentOrigin( launchTag )
+    vector velocity = GetVelocityForDestOverTime( origin, landing, REAPER_TICK_AIR_TIME )
+    WeaponFireGrenadeParams params
+    params.pos = origin
+    params.vel = velocity
+    params.angVel = <200, 0, 0>
+    params.fuseTime = 5.0
+    params.scriptTouchDamageType = 0
+    params.scriptExplosionDamageType = 0
+    params.clientPredicted = false
+    params.lagCompensated = true
+    params.useScriptOnDamage = false
+    entity can = null
+    try
+    {
+        can = weapon.FireWeaponGrenade( params )
+    }
+    catch ( error )
+    {
+        printt( "Reaper Tick projectile failed", error )
+        waitthread PlayAnim( reaper, finish )
+        return
+    }
+    if ( IsValid( can ) )
+    {
+        can.SetOwner( reaper )
+        Grenade_Init( can, weapon )
+        EmitSoundOnEntity( reaper, "SpectreLauncher_AI_WpnFire" )
+        thread ReaperDeployTickCan( reaper, can )
+    }
+    waitthread PlayAnim( reaper, fire )
+    waitthread PlayAnim( reaper, finish )
+}
+
+void function ReaperDeployTickCan( entity reaper, entity can )
+{
+    can.EndSignal( "OnDestroy" )
+    wait REAPER_TICK_AIR_TIME
+    vector origin = can.GetOrigin()
+    vector angles = can.GetAngles()
+    thread ReaperRemoveTickProjectile( can )
+    if ( !IsAlive( reaper ) )
+        return
+
+    vector ornull clamped = NavMesh_ClampPointForHullWithExtents( origin, HULL_HUMAN, <100, 100, 100> )
+    if ( clamped == null )
+    {
+        printt( "Reaper Tick can found no navmesh near landing", origin )
+        return
+    }
+    entity tick = CreateFragDroneCan( reaper.GetTeam(), expect vector( clamped ), <0, angles.y, 0> )
+    SetSpawnOption_AISettings( tick, REAPER_TICK_SETTINGS )
+    SetSpawnOption_SquadName( tick, expect string( reaper.kv.squadname ) )
+    DispatchSpawn( tick )
+    if ( !IsAlive( tick ) )
+        return
+    int idleIndex = tick.LookupSequence( "sd_closed_idle" )
+    int openIndex = tick.LookupSequence( "sd_closed_to_open" )
+    if ( idleIndex < 0 || openIndex < 0 )
+    {
+        printt( "Ported Tick cannot deploy from can: authored opening sequence missing." )
+        tick.Destroy()
+        return
+    }
+    thread FragDroneDeplyAnimation( tick )
+}
+
+void function ReaperRemoveTickProjectile( entity can )
+{
+    WaitFrame()
+    if ( IsValid( can ) )
+        can.Destroy()
+}

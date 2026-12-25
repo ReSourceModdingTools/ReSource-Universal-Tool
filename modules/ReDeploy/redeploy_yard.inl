@@ -214,12 +214,11 @@ ImVec2 switch_at(ImVec2 a, const Crate &c)
 {
     return {std::round(a.x + 24 * sc() + width(type(Face::Stencil, 40), slot_number(c.number))), std::round(a.y + 22 * sc())};
 }
-void draw_crate(ImVec2 a, float w, const Crate &c, bool locked)
+/* Corrugated body with its rails and corner castings. */
+void crate_body(ImVec2 a, ImVec2 b, const Crate &c)
 {
-    const float s = sc(), h = px("containerHeight");
-    const ImVec2 b{a.x + w, a.y + h};
-    const ImU32 light = paint(c.painted(), "light"), dark = paint(c.painted(), "dark"), rail = paint(c.painted(), "rail"),
-                ink = paint(c.painted(), "ink");
+    const float s = sc(), h = b.y - a.y;
+    const ImU32 light = paint(c.painted(), "light"), dark = paint(c.painted(), "dark"), rail = paint(c.painted(), "rail");
     shadow(a, b, 0);
     fill(a, b, light);
     dl()->PushClipRect(a, b, true);
@@ -246,6 +245,13 @@ void draw_crate(ImVec2 a, float w, const Crate &c, bool locked)
             fill({x, y}, {x + 20 * s, y + 14 * s}, shade(rail, .65f));
             fill({x + 6 * s, y + 5 * s}, {x + 14 * s, y + 9 * s}, IM_COL32(0, 0, 0, 220));
         }
+}
+void draw_crate(ImVec2 a, float w, const Crate &c, bool locked)
+{
+    const float s = sc(), h = px("containerHeight");
+    const ImVec2 b{a.x + w, a.y + h};
+    const ImU32 ink = paint(c.painted(), "ink");
+    crate_body(a, b, c);
     text(type(Face::Stencil, 40), at(a, 14, 14), 40 * s, ink, slot_number(c.number));
     float x = a.x + 24 * s + width(type(Face::Stencil, 40), slot_number(c.number));
     if (const auto action = action_of(c.state); !action.empty())
@@ -364,7 +370,7 @@ void filter_box(Ui &u, ImVec2 a, float w)
         u.focusFilter = false;
     }
     ImGui::SetNextItemWidth(w - 50 * s);
-    ImGui::InputTextWithHint("##redeploy-filter", txt("filterHint").c_str(), u.query, sizeof u.query);
+    ImGui::InputTextWithHint("##redeploy-filter", txt(u.bundled ? "bundledFilter" : "filterHint").c_str(), u.query, sizeof u.query);
     RSR_TUT_TEXT("redeploy.query", u.query, sizeof u.query);
     ImGui::PopStyleVar(2);
     ImGui::PopFont();
@@ -378,15 +384,17 @@ void beam(Ui &u, float W)
     float x = o.x + pad;
     const auto on = type(Face::Semi, 19), off = type(Face::Body, 19);
     if (const V *f = pm("filters"); f && f->IsArray())
-        for (int i = 0; i < int(f->Size()); ++i)
+        for (int i = 0; i <= int(f->Size()); ++i) // the last tab holds the mods that come with RUT
         {
-            const V *states = member((*f)[i], "states");
+            const bool own = i == int(f->Size());
+            const V *states = own ? nullptr : member((*f)[i], "states");
             int n = 0;
             if (const V *all = mods(u))
                 for (const auto &mod : all->GetArray())
                     n += !count(states) || contains(states, text_of(member(mod, "load_state")));
-            const bool picked = u.filter == i;
-            const auto label = text_of(member((*f)[i], "label")), number = std::to_string(n);
+            const bool picked = own ? u.bundled : !u.bundled && u.filter == i;
+            const auto label = own ? txt("bundledTab") : text_of(member((*f)[i], "label"));
+            const auto number = !own ? std::to_string(n) : u.hasBundles ? std::to_string(count(member(u.bundles, "mods"))) : std::string();
             const float labelW = width(picked ? on : off, label), w = labelW + 6 * s + width(off, number) + 28 * s;
             const float bottom = o.y + h - 4 * s;
             const bool hit = area(("##filter" + std::to_string(i)).c_str(), {x, o.y + 4 * s}, {x + w, bottom});
@@ -394,7 +402,9 @@ void beam(Ui &u, float W)
             RSR_TUT_CONTROL_N("redeploy.filter.", label);
             if (hit)
             {
-                u.filter = i;
+                u.bundled = own;
+                if (!own)
+                    u.filter = i;
                 u.list.held.clear();
             }
             const float top = o.y + 4 * s, line = bottom - top;
@@ -1863,6 +1873,14 @@ void side_pane(Ui &u, State &s_, ImVec2 size)
 }
 
 // ---------------------------------------------------------------- page
+/* The bar. A block that runs along it stands for a build that was never measured. */
+void bundled_bar(const BundledProgress &p, ImVec2 a, ImVec2 b, ImU32 track, ImU32 full)
+{
+    fill(a, b, track);
+    const float w = b.x - a.x, block = w * .25f;
+    const float x = p.part >= 0 ? a.x : a.x + (w - block) * (.5f - .5f * std::cos(float(ImGui::GetTime()) * 1.5f));
+    fill({x, a.y}, {x + (p.part >= 0 ? w * p.part : block), b.y}, full);
+}
 void status_bar(Ui &u)
 {
     const float s = sc(), h = px("statusHeight"), W = ImGui::GetContentRegionAvail().x;
@@ -1873,9 +1891,12 @@ void status_bar(Ui &u)
     const auto fine = type(Face::Body, 16);
     fill(o, {o.x + W, o.y + h}, t.raised);
     fill(o, {o.x + W, o.y + hair()}, t.line);
+    if (!u.bundling.empty() && busy(u))
+        bundled_bar(bundled_progress(u), o, {o.x + W, o.y + 3 * s}, t.line, t.accent);
     const bool working = u.scanJob.valid() || busy(u) || u.install.job.valid() || u.offer.task, failed = !u.scanError.empty();
     const bool game = u.running == Running::Yes;
-    const auto label = busy(u) ? u.cmdText
+    const auto progress = bundled_progress(u);
+    const auto label = busy(u) ? u.cmdText + (u.bundling.empty() ? "" : ": " + bundled_time(progress) + (progress.line.empty() ? "" : ". " + progress.line))
                        : u.scanJob.valid() ? txt("scanning")
                        : u.install.job.valid() ? txt("planChecking")
                        : u.offer.task ? offer_text(u, "head")
@@ -1893,7 +1914,7 @@ void status_bar(Ui &u)
         right -= 18 * s;
     }
     float x = o.x + 38 * s;
-    fit(fine, {x, o.y}, h, right, t.dim, label);
+    fit(fine, {x, o.y}, h, right, u.bundling.empty() ? t.dim : t.text, label);
     x += width(fine, label) + 12 * s;
     if (x + 40 * s < right)
     {
@@ -1957,6 +1978,10 @@ void empty_yard(Ui &u, State &s_)
                 if (auto folder = pick(true); !folder.empty())
                     queue_install(u, s_, folder);
             bx += yard_button_width(install, true, true) + 12 * s;
+            const auto own = txt("bundledOpen");
+            if (yard_button("##empty-bundled", own, {bx, line}, true, true))
+                u.bundled = true;
+            bx += yard_button_width(own, true) + 12 * s;
         }
         if (yard_button("##empty-browse", browse, {bx, line}, !none, !busy(u)))
             browse_game(u, s_);
@@ -1968,12 +1993,15 @@ void empty_yard(Ui &u, State &s_)
         plate::caution({x, b.y + 20 * s}, w, col("gold"), txt("runningTitle"), txt("runningBody"), true);
     advance(o, 1, b.y + cautionH + 20 * s - o.y);
 }
+#include "redeploy_bundled_yard.inl"
 void page(Ui &u, State &s_)
 {
     if (px("containerWidth") < 1 || px("containerHeight") < 1)
         return notices(u); // the data file could not be read; the notice says why
     const ImVec2 size = ImGui::GetContentRegionAvail();
     const V *all = mods(u);
+    if (all && u.bundled && !u.install.open && !offering(u) && !ui::drag_active())
+        return bundled_page(u, s_, size);
     if (!all || (all->Empty() && !u.install.open && !offering(u) && !ui::drag_active()))
         return empty_yard(u, s_);
     const float edge = 4 * sc();

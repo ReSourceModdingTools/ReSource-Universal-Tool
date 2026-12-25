@@ -1,0 +1,62 @@
+untyped
+#if SERVER
+global function ResourceTF2Dev_Register
+
+void function ResourceTF2Dev_Register()
+{
+    AddClientCommandCallback( "resource_tf2_dev_equip", ResourceTF2Dev_Equip )
+    AddClientCommandCallback( "resource_tf2_dev_boost", ResourceTF2Dev_Boost )
+}
+
+bool function ResourceTF2Dev_Allowed( entity player )
+{
+    return IsValid( player ) && IsAlive( player ) && GetConVarInt( "sv_cheats" ) == 1
+}
+
+bool function ResourceTF2Dev_Equip( entity player, array<string> args )
+{
+    if ( !ResourceTF2Dev_Allowed( player ) || args.len() != 1 )
+    {
+        printt( "[ReSource Dev] Equip requires a living player and sv_cheats 1" )
+        return true
+    }
+    table<string, int> slots = {
+        ["mp_ability_resource_tf2_grapple"] = 1,
+        ["mp_ability_resource_tf2_heal"] = 1,
+        ["mp_ability_resource_tf2_holopilot"] = 1,
+        ["mp_weapon_resource_tf2_grenade_sonar"] = 1,
+        ["mp_ability_resource_tf2_shifter"] = 1,
+        ["mp_weapon_resource_tf2_deployable_cover"] = 1,
+        ["mp_ability_resource_tf2_cloak"] = 1,
+        ["mp_weapon_resource_tf2_frag_grenade"] = 0,
+        ["mp_weapon_resource_tf2_grenade_emp"] = 0,
+        ["mp_weapon_resource_tf2_grenade_electric_smoke"] = 0,
+        ["mp_weapon_resource_tf2_thermite_grenade"] = 0,
+        ["mp_weapon_resource_tf2_grenade_gravity"] = 0,
+        ["mp_weapon_resource_tf2_satchel"] = 0,
+    }
+    string weaponClass = args[0]
+    if ( !(weaponClass in slots) )
+        return true
+    int slot = slots[weaponClass]
+    player.TakeOffhandWeapon( slot )
+    player.GiveOffhandWeapon( weaponClass, slot, [] )
+    printt( "[ReSource Dev] Equipped", weaponClass, player.GetOffhandWeapon( slot ) )
+    return true
+}
+
+bool function ResourceTF2Dev_Boost( entity player, array<string> args )
+{
+    if ( !ResourceTF2Dev_Allowed( player ) || args.len() != 1 )
+    {
+        printt( "[ReSource Dev] Boost grant requires a living player and sv_cheats 1" )
+        return true
+    }
+    if ( ResourceTF2Boost_SetSelected( player, args[0] ) )
+    {
+        bool granted = ResourceTF2Boost_GrantReward( player, args[0] )
+        printt( "[ReSource Dev] Boost grant", args[0], granted, player.GetOffhandWeapon( 4 ) )
+    }
+    return true
+}
+#endif

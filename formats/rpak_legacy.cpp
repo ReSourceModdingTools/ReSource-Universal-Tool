@@ -6,6 +6,7 @@
 #include "formats/rpak_chain.hpp"
 #include "formats/asset_profiles.hpp"
 #include "formats/datatable.hpp"
+#include "foundation/load_trace.hpp"
 #include <limits>
 namespace rsr
 {
@@ -135,6 +136,7 @@ Package open_legacy_rpak(const fs::path &path, Bytes source)
         Bytes original(source.begin(), source.begin() + 88);
         auto chain = reconstruct_rpak_chain(path, std::move(source));
         auto p = parse_profiled_rpak(path, std::move(chain.image));
+        rsr::load_trace("rpak: " + path_text(path.filename()) + " chain parsed");
         p.version = 7;
         p.source_header = std::move(original);
         p.storage_encoding = "legacy-patch-chain";

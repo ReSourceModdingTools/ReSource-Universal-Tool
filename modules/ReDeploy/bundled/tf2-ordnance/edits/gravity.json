@@ -1,0 +1,66 @@
+{
+ "source": "scripts/vscripts/weapons/mp_weapon_grenade_gravity.nut",
+ "sha256": "cb7902dce205d57392e039043493fe967abe1885113c11c7649182f934aee88a",
+ "words": {
+  "MAX_WAIT_TIME": "RESOURCE_TF2_GRAVITY_MAX_WAIT_TIME",
+  "POP_DELAY": "RESOURCE_TF2_GRAVITY_POP_DELAY",
+  "PULL_DELAY": "RESOURCE_TF2_GRAVITY_PULL_DELAY",
+  "PUSH_DELAY": "RESOURCE_TF2_GRAVITY_PUSH_DELAY",
+  "POP_HEIGHT": "RESOURCE_TF2_GRAVITY_POP_HEIGHT",
+  "PULL_RANGE": "RESOURCE_TF2_GRAVITY_PULL_RANGE",
+  "PULL_STRENGTH_MAX": "RESOURCE_TF2_GRAVITY_PULL_STRENGTH_MAX",
+  "PULL_VERT_VEL": "RESOURCE_TF2_GRAVITY_PULL_VERT_VEL",
+  "PUSH_STRENGTH_MAX": "RESOURCE_TF2_GRAVITY_PUSH_STRENGTH_MAX",
+  "EXPLOSION_DELAY": "RESOURCE_TF2_GRAVITY_EXPLOSION_DELAY",
+  "FX_END_CAP_TIME": "RESOURCE_TF2_GRAVITY_FX_END_CAP_TIME",
+  "GRAVITY_VORTEX_FX": "RESOURCE_TF2_GRAVITY_VORTEX_FX",
+  "GRAVITY_SCREEN_FX": "RESOURCE_TF2_GRAVITY_SCREEN_FX",
+  "TriggerWait": "ResourceTF2Gravity_TriggerWait",
+  "SetGravityGrenadeTriggerFilters": "ResourceTF2Gravity_SetGravityGrenadeTriggerFilters",
+  "GravityGrenadeTriggerThink": "ResourceTF2Gravity_GravityGrenadeTriggerThink",
+  "GravityGrenadeThink": "ResourceTF2Gravity_GravityGrenadeThink",
+  "OnGravGrenadeTrigEnter": "ResourceTF2Gravity_OnGravGrenadeTrigEnter",
+  "OnGravGrenadeTrigLeave": "ResourceTF2Gravity_OnGravGrenadeTrigLeave",
+  "EndNPCGravGrenadeAnim": "ResourceTF2Gravity_EndNPCGravGrenadeAnim",
+  "GravityScreenFXEnable": "ResourceTF2Gravity_GravityScreenFXEnable",
+  "GravityScreenFXDisable": "ResourceTF2Gravity_GravityScreenFXDisable",
+  "\"GravityMineTriggered\"": "\"ResourceTF2Gravity_GravityMineTriggered\"",
+  "\"LeftGravityMine\"": "\"ResourceTF2Gravity_LeftGravityMine\"",
+  "OnProjectileCollision_weapon_grenade_gravity": "ResourceTF2Gravity_OnProjectileCollision",
+  "MpWeaponGrenadeGravity_Init": "ResourceTF2Gravity_Init",
+  "$\"P_wpn_grenade_gravity\"": "$\"resource/tf2/ordnance/P_wpn_grenade_gravity\"",
+  "$\"P_gravity_mine_FP\"": "$\"resource/tf2/ordnance/P_gravity_mine_FP\""
+ },
+ "edits": [
+  [
+   781,
+   0,
+   "if ( IsValid( FX ) )\n"
+  ],
+  [
+   1140,
+   451,
+   ""
+  ],
+  [
+   1613,
+   5,
+   ""
+  ],
+  [
+   1704,
+   5,
+   ""
+  ],
+  [
+   1728,
+   0,
+   "if ( file.cockpitFxHandle != -1 )\n"
+  ],
+  [
+   1739,
+   0,
+   "file.cockpitFxHandle = -1\n"
+  ]
+ ]
+}

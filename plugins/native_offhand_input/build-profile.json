@@ -1,0 +1,24 @@
+{
+ "format": "resource-plugin-build-v1",
+ "name": "ResourceTitanfallOrdnanceInput",
+ "standard": "c++20",
+ "sources": [
+  "resource_tf2_ordnance_input.cpp",
+  "../../foundation/plugin_mods.cpp"
+ ],
+ "defines": [
+  "_CRT_SECURE_NO_WARNINGS"
+ ],
+ "includes": [
+  "../.."
+ ],
+ "libraries": [
+  "advapi32.lib"
+ ],
+ "sdkIncludes": [
+  "src/thirdparty/detours/include"
+ ],
+ "sdkLibraries": [
+  "lib/libdetours/Release/libdetours.lib"
+ ]
+}

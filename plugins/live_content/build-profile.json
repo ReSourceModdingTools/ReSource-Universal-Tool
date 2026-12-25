@@ -1,0 +1,41 @@
+{
+ "format": "resource-plugin-build-v1",
+ "name": "ResourceLiveContent",
+ "standard": "c++20",
+ "sources": [
+  "live_content.cpp",
+  "live_content_core.cpp",
+  "../../foundation/plugin_mods.cpp",
+  "../../formats/guid.cpp"
+ ],
+ "defines": [
+  "_CRT_SECURE_NO_WARNINGS"
+ ],
+ "includes": [
+  "../.."
+ ],
+ "libraries": [
+  "advapi32.lib"
+ ],
+ "sdkIncludes": [
+  "src/thirdparty/detours/include"
+ ],
+ "sdkLibraries": [
+  "lib/libdetours/Release/libdetours.lib"
+ ],
+ "tests": [
+  {
+   "name": "live_content_tests",
+   "sources": [
+    "../../tests/live_content_tests.cpp",
+    "live_content_core.cpp",
+    "../../foundation/plugin_mods.cpp",
+    "../../formats/guid.cpp"
+   ],
+   "libraries": [
+    "advapi32.lib"
+   ],
+   "folder": true
+  }
+ ]
+}

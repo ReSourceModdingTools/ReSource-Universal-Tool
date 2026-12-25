@@ -1,0 +1,9 @@
+untyped
+#if SERVER
+global function CodeCallback_ResourceTitanfallOrdnance_ModInit
+void function CodeCallback_ResourceTitanfallOrdnance_ModInit() { ResourceTF2Ordnance_ModInit() }
+#endif
+#if CLIENT
+global function ClientCodeCallback_ResourceTitanfallOrdnance_ModInit
+void function ClientCodeCallback_ResourceTitanfallOrdnance_ModInit() { ResourceTF2Ordnance_ModInit() }
+#endif

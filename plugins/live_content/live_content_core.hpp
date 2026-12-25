@@ -27,7 +27,7 @@ using modfiles::readVdf;
 using modfiles::scan;
 using modfiles::text;
 
-// 1 row of live_content.json: the files in `folder` with 1 of the extensions `sources` are assets of `type`.
+// The files in `folder` with 1 of the extensions `sources` are assets of `type`.
 struct TypeRule
 {
     std::string type, folder, asset;
@@ -37,10 +37,15 @@ struct Config
 {
     std::string packer, cache;
     std::vector<std::string> roots, managed;
+    // What the enabled mods turn on.
+    bool files = false; // loose files of every kind, and assets no rule names
     std::vector<TypeRule> types;
     bool isManaged(std::string_view name) const;
 };
 Config readConfig(const fs::path &path);
+// A mod turns features on with this file in its folder. `config` gets what all of them turn on together.
+inline constexpr const char *featuresFile = "live_content.json";
+void readFeatures(Config &config, const std::vector<Root> &roots, const Log &log);
 
 struct LooseAsset
 {

@@ -79,17 +79,14 @@ class JobKeys:
             data['tree'] = self.tree(root)
         if row['action'] == 'Convert model':
             from resource_model.break_pieces import source_pieces
+            from resource_model.companions import companion_files
             from resource_model.source_project import resolve_libraries
 
             if libraries is None:
                 libraries = resolve_libraries(source)
             data['libraries'] = {name: _sha(path) for name, path in libraries.items()}
             data['companions'] = fingerprint(
-                (
-                    path.with_suffix(ext)
-                    for path in (source, *libraries.values())
-                    for ext in ('.dx11.vtx', '.dx90.vtx', '.vtx', '.vvd', '.vvc', '.ani', '.phy')
-                ),
+                (file for path in (source, *libraries.values()) for file in companion_files(path)),
                 root,
             )
             # The ported physics text holds the ported piece paths, which follow the content of each piece.

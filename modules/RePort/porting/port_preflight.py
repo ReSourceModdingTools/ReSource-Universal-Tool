@@ -18,6 +18,7 @@ import re
 
 import port_packages
 from porting_core import fits_in_memory, material_route_key
+from resource_model.companions import SUFFIXES
 
 _MATERIAL_ACTIONS = {'Convert material', 'Convert hologram', 'Use target equivalent'}
 _MATERIAL_LINKS = {
@@ -394,7 +395,7 @@ def _prewarm_pass_profiles(proof, rows, roots):
             proof.pass_profiles[source] = profile
 
 
-_MODEL_COMPANION_SUFFIXES = ('.vg', '.phy', '.rson', '.vvd', '.vtx', '.vvc')
+_MODEL_COMPANION_SUFFIXES = ('.vg', '.rson', *SUFFIXES)
 
 
 def _prewarm_digests(proof, rows, roots, cancel):

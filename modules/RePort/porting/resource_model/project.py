@@ -5,6 +5,7 @@ import hashlib
 import json
 from pathlib import Path
 import struct
+from .companions import SOURCE_COMPANIONS
 from .input_files import read_input
 
 from .rigs import parse_skeleton, RigError
@@ -145,13 +146,7 @@ def plan_project(sources, *, library_sources=None, profile=None):
         # Explicit aliases may intentionally bind an exported filename to the
         # exact declared include path; retain both identities in the receipt.
         companions = {}
-        for role, suffixes in (
-            ('vtx', ('.dx11.vtx', '.dx90.vtx', '.vtx')),
-            ('vvd', ('.vvd',)),
-            ('vvc', ('.vvc',)),
-            ('external_ani', ('.ani',)),
-            ('physics', ('.phy',)),
-        ):
+        for role, suffixes in SOURCE_COMPANIONS:
             matches = []
             for suffix in suffixes:
                 candidate = Path(path).with_suffix(suffix)

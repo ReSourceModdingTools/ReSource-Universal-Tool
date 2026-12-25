@@ -12,6 +12,7 @@ from .animations import convert_model_sequences, model_sequence_names, parse_rse
 from .binary import FormatError
 from .identity import asset_guid
 from .identity import material_guid
+from .companions import GEOMETRY
 from .model import convert_model, parse_model, embedded_companions
 from .rigs import seed_model54, attach_sequences, engine_sequence_order, parse_skeleton
 from .input_files import read_input
@@ -186,12 +187,7 @@ def convert_bundle(
     if physics_data and physics_data != native_physics_data and not omit_physics:
         raise FormatError('External PHY requires explicit compatibility preservation or --omit-physics')
     companions = {}
-    for kind, suffixes in (
-        ('vtx', ('.dx11.vtx', '.dx90.vtx', '.vtx')),
-        ('vvd', ('.vvd',)),
-        ('vvc', ('.vvc',)),
-        ('external_ani', ('.ani',)),
-    ):
+    for kind, suffixes in GEOMETRY:
         candidates = []
         for suffix in suffixes:
             path = source.with_suffix(suffix)

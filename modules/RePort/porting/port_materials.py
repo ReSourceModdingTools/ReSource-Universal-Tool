@@ -146,16 +146,16 @@ def parse_vmt(text):
 def vmt_references(text):
     """All actual top-level texture values; proxy variable names are not paths."""
     parsed = parse_vmt(text)
+    from port_vmt_surface_model import texture_references
     from vmt_recipe_registry import runtime_base_texture
 
     runtime_base = runtime_base_texture(parsed)
-    return list(
-        dict.fromkeys(
-            value
-            for key, value in parsed['values'].items()
-            if key in TEXTURE_KEYS and not (runtime_base and key == '$basetexture')
-        )
-    )
+    named = [
+        value
+        for key, value in parsed['values'].items()
+        if key in TEXTURE_KEYS and not (runtime_base and key == '$basetexture')
+    ]
+    return list(dict.fromkeys(named + texture_references(parsed)))
 
 
 def vmt_material_references(text):

@@ -1078,9 +1078,12 @@ def discover_model_materials(source, root, material_policy="compatible", source_
         except (ValueError, OSError, UnicodeError) as error:
             missing.add(f"{file.name}: {error}")
     if version in (48, 49, 52, 53):
+        from resource_model.companions import companion_files
         from resource_model.source_project import resolve_libraries
 
-        found.update(Path(path) for path in resolve_libraries(source, root=root).values())
+        libraries = [Path(path) for path in resolve_libraries(source, root=root).values()]
+        found.update(libraries)
+        found.update(file for model in (source, *libraries) for file in companion_files(model))
     return {
         "files": [str(p) for p in sorted(found, key=lambda p: str(p).casefold())],
         "direct_materials": [str(p) for p in direct_materials],

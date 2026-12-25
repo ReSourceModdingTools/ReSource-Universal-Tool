@@ -2873,6 +2873,9 @@ def encode_bone_section(bone_count, channels, *, compression_error=None, compres
             scale, axes = channels[bone][name]
             if len(axes) != 3 or len({len(axis) for axis in axes}) != 1 or not axes[0]:
                 raise AnimationError("inconsistent channel sample counts")
+            if len(axes[0]) == 1:
+                # The last section of a clip is its last frame. The engine reads a frame and the next one from a track.
+                axes = [[*axis, *axis] for axis in axes]
             if name == "position":
                 if not math.isfinite(scale) or scale <= 0:
                     raise AnimationError("invalid position quantization scale")

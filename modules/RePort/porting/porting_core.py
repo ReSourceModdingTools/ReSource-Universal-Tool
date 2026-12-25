@@ -65,7 +65,7 @@ NAMES = {
 
 BASIC_MODEL_PROFILES = {'basic-opaque-model-defaults', 'basic-translucent-model-scroll'}
 
-COMPANIONS = {'.vg', '.phy', '.rson', '.uber', '.vvd', '.vtx', '.dxbc', '.hlsl'}
+COMPANIONS = {'.vg', '.phy', '.rson', '.uber', '.vvd', '.vvc', '.vtx', '.ani', '.dxbc', '.hlsl'}
 
 sys.path.insert(0, str(HERE / 'packing_tool'))
 # RUT root holds the shared helpers (universal_resources) used by every
@@ -894,6 +894,8 @@ def scan(paths, target, dependencies=None, emit=None, cancel=None, evidence=None
                 status='Ready',
                 note='Original dependency consumed by the model/material conversion; not ported independently.',
             )
+            # Nothing draws it: an animation model can name preview materials that its game never shipped.
+            item.pop('missing_dependencies', None)
     from port_dependencies import classify_material_shader_context
     rows = classify_material_shader_context(rows, evidence=evidence)
     event(emit, f'Inspected {len(rows)} files. Review the queue before starting.')
@@ -959,6 +961,18 @@ def load_request(path, target, dependencies=None, emit=None, cancel=None, option
     return rows
 
 
+# VTF image format -> (DDS code, bytes per 4x4 block) of the block compressed formats: DXT1, DXT3, DXT5, DXT1 with
+# 1 bit alpha, ATI2N (normal maps, X and Y) and ATI1N.
+VTF_BLOCKS = {
+    13: (b'DXT1', 8),
+    14: (b'DXT3', 16),
+    15: (b'DXT5', 16),
+    20: (b'DXT1', 8),
+    34: (b'ATI2', 16),
+    35: (b'ATI1', 8),
+}
+
+
 def inspect_vtf(path):
 
     with Path(path).open('rb') as stream:
@@ -976,11 +990,10 @@ def inspect_vtf(path):
         raise ValueError(
             'Animated, cubemap and volume VTF conversion is not implemented; no frames/faces/slices will be discarded.'
         )
-    if fmt not in {0, 2, 3, 12, 13, 14, 15, 20}:
+    if fmt not in {0, 2, 3, 12, *VTF_BLOCKS}:
         raise ValueError(f'No verified DDS translation for VTF image format {fmt}.')
     if header_size > Path(path).stat().st_size or header_size < 65:
         raise ValueError('VTF header size exceeds the file.')
-    # VTF image format enum: DXT1=13, DXT3=14, DXT5=15, DXT1_ONEBITALPHA=20.
     if minor >= 3:
         if len(h) < 80:
             raise ValueError('Truncated VTF resource header.')
@@ -1008,8 +1021,8 @@ def inspect_vtf(path):
     for mip in range(mips):
         w, hh = max(1, width >> mip), max(1, height >> mip)
         sizes.append(
-            ((w + 3) // 4) * ((hh + 3) // 4) * (8 if fmt in {13, 20} else 16)
-            if fmt in {13, 14, 15, 20}
+            ((w + 3) // 4) * ((hh + 3) // 4) * VTF_BLOCKS[fmt][1]
+            if fmt in VTF_BLOCKS
             else w * hh * (3 if fmt in {2, 3} else 4)
         )
     if offset < header_size or offset + sum(sizes) > Path(path).stat().st_size:
@@ -1022,7 +1035,7 @@ def convert_vtf(source, dest):
     info = inspect_vtf(source)
     h = bytearray(128)
     h[:4] = b'DDS '
-    compressed = info['fmt'] in {13, 14, 15, 20}
+    compressed = info['fmt'] in VTF_BLOCKS
     struct.pack_into(
         '<7I',
         h,
@@ -1037,7 +1050,7 @@ def convert_vtf(source, dest):
     )
     struct.pack_into('<II', h, 76, 32, 4 if compressed else 0x41)
     if compressed:
-        h[84:88] = {13: b'DXT1', 14: b'DXT3', 15: b'DXT5', 20: b'DXT1'}[info['fmt']]
+        h[84:88] = VTF_BLOCKS[info['fmt']][0]
     else:
         masks = (
             (0xFF, 0xFF00, 0xFF0000, 0xFF000000) if info['fmt'] in {0, 2, 3} else (0xFF0000, 0xFF00, 0xFF, 0xFF000000)
@@ -1253,7 +1266,10 @@ def prepare_model_dependencies(rows, run, target, dependencies, options, emit, c
     real = port_packages.real_paths()
     for model in models:
         source = shared / Path(model['path']).relative_to(model['_root'])
-        found = model_results[str(source.resolve())]
+        found = model_results.get(str(source.resolve()))
+        if found is None:  # The scan refused the staged copy: its row says why.
+            notes = [row['note'] for row in prepared if row['path'] == str(source.resolve())]
+            raise ValueError(f'{model["path"]}: ' + ('; '.join(filter(None, notes)) or 'not found among the staged files'))
         direct_materials.update(real_name(file) for file in found['direct_materials'])
         owners = model.get('_origin_ids') or [model['id']]
         for file in [str(source), *found['files']]:
@@ -1705,6 +1721,7 @@ def _model_batch(active, run, options, keys, emit, cancel, finished=None):
     candidates = [(i, r) for i, r in enumerate(active) if r['action'] == 'Convert model']
     if len(candidates) < 4:
         return {}
+    from resource_model.companions import companion_files
     from resource_model.source_project import resolve_libraries
     tasks = []
     for index, row in candidates:
@@ -1719,11 +1736,7 @@ def _model_batch(active, run, options, keys, emit, cancel, finished=None):
         libraries = resolve_libraries(path)
         if libraries:
             continue
-        size = path.stat().st_size
-        for ext in ('.vvd', '.vvc', '.dx11.vtx', '.dx90.vtx', '.vtx', '.ani', '.phy'):
-            companion = path.with_suffix(ext)
-            if companion.is_file():
-                size += companion.stat().st_size
+        size = path.stat().st_size + sum(file.stat().st_size for file in companion_files(path))
         tasks.append(
             (index, {'path': str(path)}, run / f'job_{index:04d}', keys.key(row, index, libraries=libraries), size)
         )

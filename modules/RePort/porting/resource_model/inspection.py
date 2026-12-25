@@ -4,6 +4,7 @@ from pathlib import Path
 import hashlib
 import struct
 
+from .companions import SOURCE_COMPANIONS
 from .model import parse_model, embedded_companions
 from .rigs import parse_skeleton
 from .animations import model_sequence_names
@@ -203,13 +204,7 @@ def inspect_source_model(path, *, root=None, physics_mode=None, collision_tolera
                 else:
                     result['embedded_geometry'][kind] = info
         physical = []
-        for kind, suffixes in (
-            ('vtx', ('.dx11.vtx', '.dx90.vtx', '.vtx')),
-            ('vvd', ('.vvd',)),
-            ('vvc', ('.vvc',)),
-            ('external_ani', ('.ani',)),
-            ('physics', ('.phy',)),
-        ):
+        for kind, suffixes in SOURCE_COMPANIONS:
             candidates = []
             for suffix in suffixes:
                 file = source.with_suffix(suffix)

@@ -24,7 +24,7 @@ import subprocess
 import sys
 
 HOME = Path(__file__).resolve().parents[2]
-HOST = HOME / 'build' / 'resource_universal.exe'
+HOST = rut_paths.HOST
 PACKER = (Path(__file__).resolve().parents[2] / 'modules/RePackage/repackage/bin/RePackage.exe')
 
 
@@ -941,6 +941,7 @@ def main(argv=None):
         else:
             project_path = Path(value).expanduser().resolve()
     configure_paths()
+    rut_paths.HOST = HOST
     os.environ['RESOURCE_RESEARCH_HOST'] = str(HOST)
     if not args or args[0] in ('--help', 'help'):
         print(

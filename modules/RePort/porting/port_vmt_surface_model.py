@@ -156,6 +156,16 @@ def _image(path):
     return width, height, mips, dxgi, dds[148:]
 
 
+def texture_references(parsed):
+    """The textures that a lit VMT reads, or none for a material of another kind."""
+    if parsed['shader'] not in SHADERS or not parsed['values'].get('$basetexture'):
+        return []
+    try:
+        return list(inspect_surface(parsed)['maps'].values())
+    except ValueError:  # The inspection of the material reports it.
+        return []
+
+
 def _maps(profile, resolve):
     """{slot: DDS file} as the source game's lit shaders bind them."""
     slots = {}

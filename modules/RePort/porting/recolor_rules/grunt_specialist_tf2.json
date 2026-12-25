@@ -164,6 +164,32 @@
      ]
     }
    }
+  },
+  "navy": {
+   "palette": {
+    "plate": null,
+    "cloth": {
+     "color": [
+      44,
+      54,
+      70
+     ]
+    },
+    "canvas": {
+     "color": [
+      64,
+      74,
+      90
+     ]
+    },
+    "accent": {
+     "color": [
+      206,
+      150,
+      40
+     ]
+    }
+   }
   }
  },
  "materials": {

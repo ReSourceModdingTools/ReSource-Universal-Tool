@@ -59,6 +59,17 @@
      ]
     }
    }
+  },
+  "navy": {
+   "palette": {
+    "paint": {
+     "color": [
+      54,
+      64,
+      80
+     ]
+    }
+   }
   }
  },
  "materials": {

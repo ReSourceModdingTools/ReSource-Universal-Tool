@@ -479,7 +479,9 @@ class Classes(unittest.TestCase):
         place = 'overrides/scripts/weapons/mp_weapon_tf2_{weapon}.txt'
         for folder in ('TFWeapons', 'ResourceRetailLstar'):
             self.assertIn(place, self.rules(folder)['files'])
-            self.assertIn(build.CLASS_FILE, self.rules(folder)['files'])
+            self.assertTrue({build.CLASS_FILE, 'overrides/' + build.CLASS_FILE} & set(self.rules(folder)['files']))
+        # The loadout menu mod sorts before TFWeapons and has older files of the same names.
+        self.assertTrue(all(name.startswith('overrides/') for name in self.rules('TFWeapons')['files']))
         listed = lambda path: re.findall(r'"(mp_weapon_tf2_\w+)",?\n', path.read_text(encoding='utf-8'))  # noqa: E731
         plugin = listed(PLUGIN / 'script/scripts/vscripts/sh_npc_intellect_weapons.gnut')
         self.assertEqual(set(plugin), {p.stem for p in (PLUGIN / 'script/scripts/weapons').glob('mp_weapon_tf2_*.txt')})

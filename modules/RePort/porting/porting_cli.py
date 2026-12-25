@@ -286,6 +286,14 @@ def parser():
     command.add_argument('--report-only', action='store_true', help='List missing sounds without exporting them')
     command.add_argument('--verbose', action='store_true', help='Show detailed progress')
     command.add_argument('--json', action='store_true', help='Print the result as JSON')
+    command = commands.add_parser(
+        'recolor', help='Make an extra skin for Source models from the colors of other materials, as a rules file says'
+    )
+    command.add_argument('rules', metavar='RULES', help='Rules file (texture-recolor-v1)')
+    command.add_argument('--source', required=True, help='Folder that holds the models and materials folders; only read')
+    command.add_argument('--variant', required=True, help='Look to make, one of the variants in the rules')
+    command.add_argument('-o', '--output', required=True, help='Folder for the new textures, materials and skin.json')
+    command.add_argument('--json', action='store_true', help='Print the result as JSON')
     command = commands.add_parser('validate', help='Validate target-native loose files, a build manifest, or an RPAK')
     command.add_argument('inputs', nargs='*', metavar='INPUT')
     group = command.add_mutually_exclusive_group()
@@ -665,6 +673,10 @@ def execute(args, emit, cancel):
         if result.get('changed'):
             emit({'kind': 'log', 'message': f"{len(result['changed'])} files with new sound names were written to {copies}. Use them in place of the originals."})
         return result, 0
+    if args.command == 'recolor':
+        from texture_recolor import recolor
+
+        return recolor(args.source, args.rules, args.variant, args.output), 0
     if args.command == 'weapon':
         from weapon_port import assemble_weapon
 

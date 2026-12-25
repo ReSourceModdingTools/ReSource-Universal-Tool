@@ -1,0 +1,12 @@
+{
+  "format": "resource-bundled-mod-v1",
+  "label": "TF|2 Damage Bloom",
+  "about": "The red and orange bloom that fills the screen of a hurt pilot in Titanfall 2, in place of the hurt overlay of Season 3. It is made from your Titanfall 2. Set resource_damage_bloom to 0 for the overlay of Season 3.",
+  "category": "titanfall2",
+  "order": 36,
+  "needs": ["core-script-overrides"],
+  "sources": ["tf2"],
+  "mods": ["ReSourceDamageBloom"],
+  "payload": "payload",
+  "recipe": "recipe.py"
+}

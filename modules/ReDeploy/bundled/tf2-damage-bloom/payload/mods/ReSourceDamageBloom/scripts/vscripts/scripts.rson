@@ -1,0 +1,5 @@
+When: "CLIENT"
+Scripts:
+[
+    cl_resource_damage_bloom.gnut
+]

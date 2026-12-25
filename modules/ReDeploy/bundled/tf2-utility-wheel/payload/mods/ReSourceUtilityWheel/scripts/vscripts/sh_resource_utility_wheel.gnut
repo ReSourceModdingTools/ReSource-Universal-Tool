@@ -151,6 +151,15 @@ int function UtilityWheel_GetCount( entity player, string id )
 	return UtilityWheel_GetShots( id, UtilityWheel_GetCharge( player ) )
 }
 
+// Also at 0: a weapon with a trigger, as the satchel has, sets off what the player placed. The charge stays at 0.
+bool function UtilityWheel_CanUse( entity player, string id )
+{
+	if ( UtilityWheel_GetCount( player, id ) > 0 )
+		return true
+	return !( id in file.registered ) && GetConVarBool( "resource_wheel_all_ordnance" )
+		&& GetWeaponInfoFileKeyField_GlobalInt_WithDefault( id, "no_ammo_used_on_primary_attack", 0 ) != 0
+}
+
 #if SERVER
 void function CodeCallback_ReSourceUtilityWheel_ModInit()
 {
@@ -194,7 +203,7 @@ bool function UtilityWheel_Use( entity player, string id )
 		return false
 	if ( player.ContextAction_IsActive() || player.IsPhaseShifted() )
 		return false
-	if ( !UtilityWheel_GetItems().contains( id ) || UtilityWheel_GetCount( player, id ) <= 0 )
+	if ( !UtilityWheel_GetItems().contains( id ) || !UtilityWheel_CanUse( player, id ) )
 		return false
 
 	if ( id in file.registered )
@@ -280,7 +289,7 @@ bool function UtilityWheel_IsHeld( entity player, string id )
 
 void function UtilityWheel_Select( entity player, string id )
 {
-	if ( UtilityWheel_GetCount( player, id ) <= 0 )
+	if ( !UtilityWheel_CanUse( player, id ) )
 	{
 		EmitSoundOnEntity( player, "menu_deny" )
 		return
@@ -293,8 +302,8 @@ void function UtilityWheel_SetSlot( var slot, entity player, string id )
 {
 	int count = UtilityWheel_GetCount( player, id )
 	RuiSetString( slot, "text", string( count ) )
-	RuiSetInt( slot, "tier", count > 0 ? 0 : -1 )
-	RuiSetBool( slot, "isEnabled", count > 0 )
+	RuiSetInt( slot, "tier", UtilityWheel_CanUse( player, id ) ? 0 : -1 )
+	RuiSetBool( slot, "isEnabled", UtilityWheel_CanUse( player, id ) )
 }
 
 // The slot of the heal key on the survival HUD shows what the pilot throws.

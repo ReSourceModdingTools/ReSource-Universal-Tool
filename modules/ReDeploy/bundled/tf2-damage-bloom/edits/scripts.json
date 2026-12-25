@@ -1,0 +1,11 @@
+{
+  "pilot/cl_pilot_health_hud.gnut": [
+    {"in": "SettingsChange_Update", "at": "^default:$", "done": "DamageBloom_Hide", "do": "after", "text": ["\t\t\t\t\tDamageBloom_Hide()"]},
+    {"in": "HealthHUD_StopUpdate", "at": "^HealthHUD_ClearFX\\( player \\)$", "do": "after", "text": ["\tDamageBloom_Hide()"]},
+    {"in": "HealthHUD_Update", "at": "^RuiTrackFloat\\( file\\.healthOverlay, \"healthFrac\",", "done": "DamageBloom_IsEnabled", "do": "before", "text": ["\t// Titanfall 2 has the bloom in place of this overlay.", "\tRuiSetFloat( file.healthOverlay, \"healthFrac\", 1.0 )", "\tif ( !DamageBloom_IsEnabled() )"]},
+    {"in": "HealthHUD_Update", "at": "^while \\( true \\)$", "do": "before", "text": ["\tDamageBloom_Hide()", ""]},
+    {"in": "HealthHUD_Update", "at": "^//KillReplayHealthUpdate\\(\\)$", "done": "^if \\( GetLocalClientPlayer\\(\\) == GetLocalViewPlayer\\(\\) \\)$", "do": "after", "text": ["\t\t\tif ( GetLocalClientPlayer() == GetLocalViewPlayer() )", "\t\t\t\tDamageBloom_Hide()"]},
+    {"in": "DamageOverlayUpdate", "at": "^float OVER_TIME_VAL = ", "do": "before", "text": ["\tDamageBloom_Update( healthFrac, lastHealthFrac, file.healthDisplayMin, file.healthDisplayMax )", ""]},
+    {"in": "KillReplayHealthUpdate", "at": "^HealthHUD_ClearFX\\( player, true \\)$", "do": "before", "text": ["\tDamageBloom_Hide()"]}
+  ]
+}

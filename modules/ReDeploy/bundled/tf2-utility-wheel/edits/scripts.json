@@ -1,0 +1,201 @@
+{
+  "mp/sh_comms_menu.nut": [
+    {
+      "in": "",
+      "at": "^HOLOSPRAY$",
+      "done": "^UTILITY_ITEM$",
+      "do": "replace",
+      "text": [
+        "\tHOLOSPRAY,",
+        "\tUTILITY_ITEM"
+      ]
+    },
+    {
+      "in": "",
+      "at": "^SND_BUY_MENU,$",
+      "done": "^UTILITY,$",
+      "do": "after",
+      "text": [
+        "",
+        "\tUTILITY,"
+      ]
+    },
+    {
+      "in": "",
+      "at": "^asset Asset$",
+      "done": "^string utilityItem$",
+      "do": "after",
+      "text": [
+        "\tstring utilityItem"
+      ]
+    },
+    {
+      "in": "BuildMenuOptions",
+      "at": "^case eChatPage\\.INVENTORY_HEALTH:$",
+      "done": "UTILITY|UtilityWheel",
+      "do": "before",
+      "text": [
+        "\t\tcase eChatPage.UTILITY:",
+        "\t\t\tresults.extend( UtilityWheel_MakeOptions() )",
+        "\t\t\tbreak",
+        ""
+      ]
+    },
+    {
+      "in": "GetPromptsForMenuOption",
+      "at": "^case eOptionType\\.HEALTHITEM_USE:$",
+      "done": "UTILITY|UtilityWheel",
+      "do": "before",
+      "text": [
+        "\t\tcase eOptionType.UTILITY_ITEM:",
+        "\t\t\tpromptTexts[0] = UtilityWheel_GetName( op.utilityItem )",
+        "\t\t\tpromptTexts[1] = UtilityWheel_GetDescription( op.utilityItem )",
+        "\t\t\tbreak",
+        ""
+      ]
+    },
+    {
+      "in": "GetIconForMenuOption",
+      "at": "^case eOptionType\\.HEALTHITEM_USE:$",
+      "done": "UTILITY|UtilityWheel",
+      "do": "before",
+      "text": [
+        "\t\tcase eOptionType.UTILITY_ITEM:",
+        "\t\t\treturn UtilityWheel_GetIcon( op.utilityItem )",
+        ""
+      ]
+    },
+    {
+      "in": "SetRuiOptionsForChatPage",
+      "at": "^case eChatPage\\.INVENTORY_HEALTH:$",
+      "done": "UTILITY|UtilityWheel",
+      "do": "before",
+      "text": [
+        "\t\tcase eChatPage.UTILITY:",
+        "\t\t\tlabelText = \"#SURVIVAL_GEAR\"",
+        "\t\t\tpromptText = \"#LOOT_USE\"",
+        "\t\t\touterCircleColor = <25, 0, 15>",
+        "\t\t\tbreak",
+        ""
+      ]
+    },
+    {
+      "in": "ShowCommsMenu",
+      "at": "^if \\( chatPage == eChatPage\\.INVENTORY_HEALTH \\)$",
+      "done": "UtilityWheel_SetSlot",
+      "do": "before",
+      "text": [
+        "\t\tif ( chatPage == eChatPage.UTILITY )",
+        "\t\t\tUtilityWheel_SetSlot( nestedRui, GetLocalViewPlayer(), op.utilityItem )",
+        ""
+      ]
+    },
+    {
+      "in": "ShowCommsMenu",
+      "at": "^if \\( \\(chatPage == eChatPage\\.INVENTORY_HEALTH\\) \\)$",
+      "done": "UtilityWheel_IsHeld",
+      "do": "before",
+      "text": [
+        "\tif ( chatPage == eChatPage.UTILITY )",
+        "\t{",
+        "\t\tRuiSetInt( rui, \"selectedSlot\", -1 )",
+        "\t\tfor ( int idx = 0; idx < options.len(); ++idx )",
+        "\t\t{",
+        "\t\t\tif ( !UtilityWheel_IsHeld( GetLocalViewPlayer(), options[idx].utilityItem ) )",
+        "\t\t\t\tcontinue",
+        "",
+        "\t\t\tRuiSetInt( rui, \"selectedSlot\", idx )",
+        "\t\t\tSetCurrentChoice( idx )",
+        "\t\t\tbreak",
+        "\t\t}",
+        "\t}",
+        ""
+      ]
+    },
+    {
+      "in": "SetCurrentChoice",
+      "at": "^if \\( s_currentChatPage == eChatPage\\.INVENTORY_HEALTH \\)$",
+      "done": "UTILITY|UtilityWheel",
+      "do": "before",
+      "text": [
+        "\tif ( s_currentChatPage == eChatPage.UTILITY && IsValidChoice( choice ) )",
+        "\t\tRuiSetString( file.menuRui, \"promptText\", UtilityWheel_GetPrompt( s_currentMenuOptions[choice].utilityItem ) )",
+        ""
+      ]
+    },
+    {
+      "in": "MakeCommMenuSelection",
+      "at": "^case eOptionType\\.HEALTHITEM_USE:$",
+      "done": "UTILITY|UtilityWheel",
+      "do": "before",
+      "text": [
+        "\t\tcase eOptionType.UTILITY_ITEM:",
+        "\t\t{",
+        "\t\t\tif ( wheelInputType == eWheelInputType.REQUEST )",
+        "\t\t\t\treturn false // don't close the menu",
+        "\t\t\tUtilityWheel_Select( GetLocalViewPlayer(), op.utilityItem )",
+        "\t\t\treturn true",
+        "\t\t}",
+        ""
+      ]
+    }
+  ],
+  "gamemodes/survival/cl_gamemode_survival.nut": [
+    {
+      "in": "HealthkitButton_Down",
+      "at": "^if \\( !CommsMenu_CanUseMenu\\( player \\) \\)$",
+      "done": "UTILITY|UtilityWheel",
+      "do": "before",
+      "text": [
+        "\tif ( UtilityWheel_Open( player ) )",
+        "\t\treturn",
+        ""
+      ]
+    },
+    {
+      "in": "UpdateDpadHud",
+      "at": "^RuiSetInt\\( file\\.dpadMenuRui, \"healthTypeCount\"",
+      "done": "UTILITY|UtilityWheel",
+      "do": "after",
+      "text": [
+        "\tUtilityWheel_SetKeySlot( file.dpadMenuRui, player )"
+      ]
+    },
+    {
+      "in": "UpdateDpadHud_Copy",
+      "at": "^RuiSetInt\\( file\\.dpadMenuRui, \"healthTypeCount\"",
+      "done": "UTILITY|UtilityWheel",
+      "do": "after",
+      "text": [
+        "\tUtilityWheel_SetKeySlot( file.dpadMenuRui, player )"
+      ]
+    }
+  ],
+  "cl_survival_loot.nut": [
+    {
+      "in": "UseSelectedHealthPickupType",
+      "at": "^if \\( HealthkitWheelToggleEnabled\\(\\) && IsCommsMenuActive\\(\\) \\)$",
+      "done": "UTILITY|UtilityWheel",
+      "do": "before",
+      "text": [
+        "\t// The heal key only opens the utility wheel. Pilots heal by themselves.",
+        "\tif ( UtilityWheel_IsEnabled() )",
+        "\t\treturn",
+        ""
+      ]
+    }
+  ],
+  "cl_survival_inventory.nut": [
+    {
+      "in": "ShouldShowHealHint",
+      "at": "^if \\( !IsAlive\\( player \\) \\)$",
+      "done": "UTILITY|UtilityWheel",
+      "do": "before",
+      "text": [
+        "\tif ( UtilityWheel_IsEnabled() )",
+        "\t\treturn false",
+        ""
+      ]
+    }
+  ]
+}

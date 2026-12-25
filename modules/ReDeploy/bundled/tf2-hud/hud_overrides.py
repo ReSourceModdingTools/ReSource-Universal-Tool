@@ -233,7 +233,7 @@ void function ResourceTitanfallHUD_TrackMinimapZoom( var rui, entity player )
 
 def survival(edit):
     off = ['if ( ResourceTitanfallHUD_IsEnabled() )', '\treturn']
-    for function in ('TryCycleOrdnance', 'HealthkitButton_Down', 'OrdnanceMenu_Down'):
+    for function in ('TryCycleOrdnance', 'OrdnanceMenu_Down'):
         edit.enter(function, off)
     for function in ('HealthkitWheelToggleEnabled', 'HealthkitWheelUseOnRelease', 'HealthkitUseOnHold'):
         edit.enter(function, [off[0], '\treturn false'])

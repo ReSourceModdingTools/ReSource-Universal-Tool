@@ -1,0 +1,23 @@
+"Mod"
+{
+	"id"			"ReSourceUtilityWheel"
+	"name"			"Titanfall 2 Utility Wheel"
+	"author"		"ReSource"
+	"version"		"1.0.0"
+	"description"	"The heal wheel shows ordnance and gear instead of healing items."
+	"ConVars"
+	{
+		"resource_wheel_items"
+		{
+			"flags"		"REPLICATED|RELEASE"
+			"helpText"	"What the utility wheel shows, in this order: weapon classes and items of other mods. What is not installed is left out. Empty brings the heal wheel back. Read when a map starts."
+			"Values" { "default" "mp_weapon_data_knife_primary mp_weapon_resource_tf2_frag_grenade mp_weapon_resource_tf2_grenade_emp mp_weapon_resource_tf2_grenade_electric_smoke mp_weapon_resource_tf2_thermite_grenade mp_weapon_resource_tf2_grenade_gravity mp_weapon_resource_tf2_satchel battery" }
+		}
+		"resource_wheel_all_ordnance"
+		{
+			"flags"		"REPLICATED|RELEASE"
+			"helpText"	"The wheel offers all installed ordnance, on 1 shared charge (1), or only what the pilot carries (0)."
+			"Values" { "default" "1" "min" "0" "max" "1" }
+		}
+	}
+}

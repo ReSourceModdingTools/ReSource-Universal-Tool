@@ -27,7 +27,7 @@ MAIN_MENU = {'mainmenu_music': 'tf2_mainmenu_music'}
 GROUPS = (
     ('SERVER || CLIENT || UI', ('sh_tf2_pilot_loadouts_catalog.gnut', 'sh_tf2_loadout_available.gnut')),
     ('SERVER || CLIENT', ('sh_tf2_pilot_loadouts_precache.gnut',)),
-    ('SERVER', ('sh_tf2_pilot_health_regen.gnut', 'sh_tf2_pilot_loadouts_apply.gnut')),
+    ('SERVER', ('sh_tf2_pilot_loadouts_apply.gnut',)),
     ('CLIENT', (
         'cl_tf2_menu_lights.gnut', 'cl_tf2_pilot_preview_lighting.gnut', 'cl_tf2_preview_bodygroups.gnut', 'cl_tf2_pilot_preview.gnut',
         'cl_tf2_pilot_loadouts_applied.gnut', 'cl_tf2_pilot_arms_camo.gnut', 'cl_tf2_pilot_loadouts_init.gnut',

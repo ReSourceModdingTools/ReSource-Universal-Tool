@@ -29,7 +29,8 @@ import universal_mod_merge  # noqa: E402
 import universal_worker  # noqa: E402,F401  (every module of RUT is on the path, as in the app)
 
 BUNDLED = ROOT / 'modules/ReDeploy/bundled'
-MODS = ('tf2-human-npcs', 'tf2-robot-npcs', 'tf2-turrets', 'tf2-spectre-racks', 'tf2-leeching')
+MODS = ('tf2-human-npcs', 'tf2-robot-npcs', 'tf2-turrets', 'tf2-spectre-racks', 'tf2-leeching',
+        'tf2-pilot-health', 'tf2-utility-wheel', 'tf2-utility-wheel-battery')
 CLASSES = 'classes\n{\n\timport npc_one.txt\n\timport npc_two.txt\n}\n'
 TYPE = 'npc_one\n{\n\tDefaultModelName\t"models/a/one.rmdl"\n\tHealth\t"10"\n\tHealth\t"20"\t[$mp]\n}\n'
 SCRIPT = 'void function One()\n{\n\tint a = 1\n\tint b = 2\n}\n\nvoid function Two()\n{\n\tint a = 1\n}\n'
@@ -156,6 +157,26 @@ class Dropship(unittest.TestCase):
         self.assertLessEqual(called, set(re.findall(r'^global function (\w+)', self.ship, re.M)))
         for field in re.findall(r'"(fireteam\w+)" in', npc_mods.edit_script(RIDE, self.edits)):
             self.assertIn(f'.{field} <-', self.ship)
+
+
+class UtilityWheel(unittest.TestCase):
+    folder = BUNDLED / 'tf2-utility-wheel'
+    script = next(folder.rglob('sh_resource_utility_wheel.gnut')).read_text(encoding='utf-8')
+
+    def test_functions_the_game_calls_are_global(self):
+        called = set(re.findall(r'(UtilityWheel_\w+)\(', (self.folder / 'edits/scripts.json').read_text(encoding='utf-8')))
+        self.assertTrue(called)
+        self.assertLessEqual(called, set(re.findall(r'^global function (\w+)', self.script, re.M)))
+
+    def test_only_pictures_of_the_loadout_are_listed(self):
+        spec = importlib.util.spec_from_file_location('wheel_recipe', self.folder / 'recipe.py')
+        recipe = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(recipe)
+        text = recipe.icons({'rui/pilot_loadout/ordnance/frag': 'a/frag', 'rui/hud/other': 'a/other'})
+        self.assertIn('images[ $"rui/pilot_loadout/ordnance/frag" ] <- $"a/frag"', text)
+        self.assertNotIn('other', text)
+        with self.assertRaises(ValueError):
+            recipe.icons({})
 
 
 class Skins(unittest.TestCase):

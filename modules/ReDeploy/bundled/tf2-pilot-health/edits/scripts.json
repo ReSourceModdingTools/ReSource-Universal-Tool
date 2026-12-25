@@ -1,0 +1,204 @@
+{
+  "_health_regen.gnut": [
+    {
+      "in": "HealthRegen_IsPlayerAllowed",
+      "at": "^if\\( PlayerHasPassive\\(",
+      "done": "ReSourcePilotHealth",
+      "do": "before",
+      "text": [
+        "\t// ReSourcePilotHealth heals every pilot, also this one.",
+        "\tif ( GetConVarBool( \"resource_pilot_regen\" ) )",
+        "\t\treturn false",
+        ""
+      ]
+    }
+  ],
+  "_settings.nut": [
+    {
+      "in": "",
+      "at": "^global const MAX_DAMAGE_HISTORY_TIME\\s",
+      "done": "^global const MAX_DAMAGE_HISTORY_TIME\\s*= 12\\.0",
+      "do": "replace",
+      "text": [
+        "global const MAX_DAMAGE_HISTORY_TIME \t\t\t\t\t= 12.0 // Titanfall 2"
+      ]
+    }
+  ],
+  "client/cl_screenfade.gnut": [
+    {
+      "in": "PlayerPainSoundThread",
+      "at": "^if \\( true \\)\\s*// \\( GameRules_GetGameMode\\(\\) == SURVIVAL \\)$",
+      "to": "^}$",
+      "do": "replace",
+      "text": [
+        "\t// The breaths of a hurt pilot start and stop at the health of Titanfall 2, above."
+      ]
+    }
+  ],
+  "sh_survival_loot.gnut": [
+    {
+      "in": "Sh_SurvivalLoot_PlaylistSettings_Init",
+      "at": "^file\\.survival_shields =",
+      "done": "ResourcePilotShields_Enabled",
+      "do": "after",
+      "text": [
+        "\tif ( !ResourcePilotShields_Enabled() )",
+        "\t\tfile.survival_shields = 0"
+      ]
+    },
+    {
+      "in": "Inventory_SetPlayerEquipment_Internal",
+      "at": "^string currentEquip = ",
+      "done": "ResourcePilotShields_Enabled",
+      "do": "before",
+      "text": [
+        "\t\t// A pilot without shields wears no armor and no knockdown shield.",
+        "\t\tif ( ( equipmentSlot == \"armor\" || equipmentSlot == \"incapshield\" ) && !ResourcePilotShields_Enabled() )",
+        "\t\t\titemRef = \"\"",
+        ""
+      ]
+    },
+    {
+      "in": "SURVIVAL_AddToPlayerInventory",
+      "at": "^PerfStart\\( PerfIndexServer\\.AddToInventory \\)$",
+      "do": "before",
+      "text": [
+        "\tif ( ResourcePilotShields_IsRemovedItem( ref ) )",
+        "\t\treturn 0",
+        ""
+      ]
+    },
+    {
+      "in": "SURVIVAL_Loot_InitShared",
+      "at": "^healthKitUseOrder\\.append\\(eHealthPickupType\\.HEALTH_SMALL\\)$",
+      "done": "ResourcePilotShields_AddItem",
+      "do": "after",
+      "text": [
+        "",
+        "\tforeach ( kit in file.healthPickups )",
+        "\t{",
+        "\t\tif ( kit.shieldAmount > 0 && kit.healAmount <= 0 )",
+        "\t\t\tResourcePilotShields_AddItem( kit.lootData.ref )",
+        "\t}"
+      ]
+    }
+  ],
+  "sh_survival_loot_all.gnut": [
+    {
+      "in": "IsEnabledForGroundLoot",
+      "at": "^//Check mod exclusions first$",
+      "do": "before",
+      "text": [
+        "\tif ( ResourcePilotShields_IsRemovedItem( ref ) )",
+        "\t\treturn false",
+        ""
+      ]
+    },
+    {
+      "in": "SURVIVAL_Loot_IsRefDisabled",
+      "at": "^return file\\.disabledRefs\\.contains\\( ref \\)$",
+      "do": "before",
+      "text": [
+        "\tif ( ResourcePilotShields_IsRemovedItem( ref ) )",
+        "\t\treturn true",
+        ""
+      ]
+    },
+    {
+      "in": "",
+      "at": "^//Save$",
+      "done": "ResourcePilotShields_AddItem",
+      "do": "before",
+      "text": [
+        "\t\tif ( data.lootType == eLootType.ARMOR || data.lootType == eLootType.INCAPSHIELD )",
+        "\t\t\tResourcePilotShields_AddItem( data.ref )",
+        ""
+      ]
+    }
+  ],
+  "sh_survival_loot_distribution.gnut": [
+    {
+      "in": "SURVIVAL_GetMultipleWeightedItemsFromGroup",
+      "at": "^int numBlank = 0$",
+      "do": "before",
+      "text": [
+        "    // A group with nothing left but shield items would be rolled forever.",
+        "    if ( !ResourcePilotShields_Enabled() )",
+        "    {",
+        "        bool hasItem = false",
+        "        foreach ( string ref in SURVIVAL_GetAllRefsInLootGroup( lootGroup ) )",
+        "            hasItem = hasItem || IsEnabledForGroundLoot( ref )",
+        "        if ( !hasItem )",
+        "            return group",
+        "    }",
+        ""
+      ]
+    }
+  ],
+  "survival_ship.gnut": [
+    {
+      "in": "GiveBasicSurvivalItems",
+      "at": "^player\\.SetShieldHealthMax\\(50\\)$",
+      "done": "ResourcePilotShields_Enabled",
+      "do": "before",
+      "text": [
+        "\tif ( ResourcePilotShields_Enabled() )",
+        "\t{"
+      ]
+    },
+    {
+      "in": "GiveBasicSurvivalItems",
+      "at": "^player\\.SetShieldHealth\\(50\\)$",
+      "done": "// ResourcePilotShields$",
+      "do": "after",
+      "text": [
+        "\t} // ResourcePilotShields"
+      ]
+    }
+  ],
+  "mp/_codecallbacks.gnut": [
+    {
+      "in": "EvoCurrentShieldToNextTier",
+      "at": "^LootData currentShield = ",
+      "do": "before",
+      "text": [
+        "\tif ( !ResourcePilotShields_Enabled() )",
+        "\t\treturn",
+        ""
+      ]
+    }
+  ],
+  "gamemodes/custom_ctf/_gamemode_custom_ctf.nut": [
+    {
+      "in": "PlayerRestoreHP",
+      "at": "^if\\(shields == 0\\) return;$",
+      "do": "before",
+      "text": [
+        "\tif ( !ResourcePilotShields_Enabled() )",
+        "\t\tshields = 0"
+      ]
+    }
+  ],
+  "mp/_bleedout.gnut": [
+    {
+      "in": "",
+      "at": "^// All player's must at least have a basic lvl 0 knockdown shield$",
+      "done": "^incapShield = null$",
+      "do": "after",
+      "text": [
+        "\t\tif ( !ResourcePilotShields_Enabled() )",
+        "\t\t\tincapShield = null",
+        "\t\telse"
+      ]
+    },
+    {
+      "in": "",
+      "at": "^player\\.SetActiveWeaponBySlot\\( eActiveInventorySlot\\.mainHand, KNOCKDOWN_SHIELD_SLOT \\)$",
+      "done": "// none without shields$",
+      "do": "before",
+      "text": [
+        "\t\tif ( IsValid( incapShield ) ) // none without shields"
+      ]
+    }
+  ]
+}

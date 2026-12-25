@@ -596,7 +596,7 @@
    [
     569,
     0,
-    ", false )\n\t\tif ( !IsValid( decoy ) )\n\t\t\tcontinue\n\t\tdecoy.SetScriptName( \"resource_tf2_pilot_decoy\""
+    ", true )\n\t\tif ( !IsValid( decoy ) )\n\t\t\tcontinue\n\t\tdecoy.SetScriptName( \"resource_tf2_pilot_decoy\""
    ],
    [
     886,

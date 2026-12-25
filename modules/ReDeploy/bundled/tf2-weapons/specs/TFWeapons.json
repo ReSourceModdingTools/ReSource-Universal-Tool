@@ -7,72 +7,56 @@
   "scripts/weapons/mp_weapon_vinson.txt": {
    "from": "scripts/weapons/mp_weapon_vinson.txt",
    "copy": [
-    "viewmodel"
-   ],
-   "bring": [
+    "viewmodel",
     "playermodel"
    ]
   },
   "scripts/weapons/mp_weapon_esaw.txt": {
    "from": "scripts/weapons/mp_weapon_esaw.txt",
    "copy": [
-    "viewmodel"
-   ],
-   "bring": [
+    "viewmodel",
     "playermodel"
    ]
   },
   "scripts/weapons/mp_weapon_semipistol.txt": {
    "from": "scripts/weapons/mp_weapon_semipistol.txt",
    "copy": [
-    "viewmodel"
-   ],
-   "bring": [
+    "viewmodel",
     "playermodel"
    ]
   },
   "scripts/weapons/mp_weapon_hemlok.txt": {
    "from": "scripts/weapons/mp_weapon_hemlok.txt",
    "copy": [
-    "viewmodel"
-   ],
-   "bring": [
+    "viewmodel",
     "playermodel"
    ]
   },
   "scripts/weapons/mp_weapon_doubletake.txt": {
    "from": "scripts/weapons/mp_weapon_doubletake.txt",
    "copy": [
-    "viewmodel"
-   ],
-   "bring": [
+    "viewmodel",
     "playermodel"
    ]
   },
   "scripts/weapons/mp_weapon_lmg.txt": {
    "from": "scripts/weapons/mp_weapon_lmg.txt",
    "copy": [
-    "viewmodel"
-   ],
-   "bring": [
+    "viewmodel",
     "playermodel"
    ]
   },
   "scripts/weapons/mp_weapon_mastiff.txt": {
    "from": "scripts/weapons/mp_weapon_mastiff.txt",
    "copy": [
-    "viewmodel"
-   ],
-   "bring": [
+    "viewmodel",
     "playermodel"
    ]
   },
   "scripts/weapons/mp_weapon_r97.txt": {
    "from": "scripts/weapons/mp_weapon_r97.txt",
    "copy": [
-    "viewmodel"
-   ],
-   "bring": [
+    "viewmodel",
     "playermodel"
    ],
    "set": {
@@ -85,13 +69,11 @@
    "from": "scripts/weapons/mp_weapon_rspn101.txt",
    "copy": [
     "viewmodel",
+    "playermodel",
     "UiData1/ui",
     "UiData1/mesh",
     "UiData2/ui",
     "UiData2/mesh"
-   ],
-   "bring": [
-    "playermodel"
    ]
   },
   "scripts/weapons/mp_weapon_hemlok_smg.txt": {

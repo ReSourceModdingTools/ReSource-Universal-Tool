@@ -206,6 +206,20 @@ class Bundles(unittest.TestCase):
             self.assertEqual(starts, sorted(starts), place)
             self.assertTrue(row['source'].startswith('scripts/') and re.fullmatch('[0-9a-f]{64}', row['sha256']), place)
 
+    def test_a_decoy_of_a_pilot_moves(self):
+        """The last argument of the Season 3 function says whether the decoy moves; every decoy of Titanfall 2 does."""
+        rows = json.loads((BUNDLED / 'tf2-pilots/edits/scripts.json').read_text(encoding='utf-8'))
+        row = rows['scripts/vscripts/weapons/resource_tf2_mp_ability_holopilot.nut']
+        ends = [e[2] for e in row['edits'] if 'SetScriptName( "resource_tf2_pilot_decoy"' in e[2]]
+        self.assertEqual([e.split(')')[0].strip() for e in ends], [', true'])
+
+    def test_the_decoy_switch_answers_both_abilities(self):
+        rows = json.loads((BUNDLED / 'tf2-pilots/edits/season3-scripts.json').read_text(encoding='utf-8'))
+        words = rows['scripts/vscripts/weapons/mp_ability_holopilot.nut']['words']
+        new = words['weapon.GetWeaponClassName() != "mp_ability_holopilot"']
+        self.assertIn('!= "mp_ability_holopilot" &&', new)
+        self.assertIn('!= "mp_ability_resource_tf2_holopilot"', new)
+
     def test_season_3_scripts_keep_their_line_ends_and_text(self):
         module = recipe('tf2-pilots')
         text = 'void function Go( entity a )\r\n{\r\n\tRun( a )\r\n}\r\n'

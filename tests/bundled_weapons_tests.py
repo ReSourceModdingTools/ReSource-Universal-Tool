@@ -26,6 +26,7 @@ MODS = ('tf2-weapons', 'tf2-ordnance')
 SOURCE = '''WeaponData
 {
 	"viewmodel" "models/gun/ptpov_gun.mdl"
+	"playermodel" "models/gun/w_gun.mdl"
 	"damage" "30"
 	"broken" "0
 	"
@@ -41,6 +42,7 @@ OWN = '''// my own note
 WeaponData
 {
 	"viewmodel"	"mdl/stock.rmdl"
+	"playermodel"	"mdl/w_stock.rmdl"
 	"damage"	"14"
 	"mine"	"1"
 	Mods
@@ -70,15 +72,15 @@ def names(**changes):
 
 class Settings(unittest.TestCase):
     def test_only_the_named_settings_of_the_own_file_change(self):
-        row = {'from': 'gun', 'copy': ['viewmodel', 'Mods/fast/fire_rate'], 'set': {'damage': '20'}, 'remove': ['absent']}
+        row = {'from': 'gun', 'copy': ['viewmodel', 'playermodel', 'Mods/fast/fire_rate'], 'set': {'damage': '20'}, 'remove': ['absent']}
         text = configs.own_file(OWN, tree(), row, lambda key, value: value)
         found, before = values(text), values(OWN)
-        self.assertEqual({k for k in found if found[k] != before[k]}, {'viewmodel', 'damage', 'mods/fast/fire_rate'})
+        self.assertEqual({k for k in found if found[k] != before[k]}, {'viewmodel', 'playermodel', 'damage', 'mods/fast/fire_rate'})
         self.assertEqual((found['damage'], found['mods/fast/fire_rate'], found['mine']), ('20', '9', '1'))
         self.assertIn('// my own note', text)
 
     def test_the_same_edit_twice_changes_nothing_more(self):
-        row = {'from': 'gun', 'copy': ['viewmodel'], 'remove': ['mine']}
+        row = {'from': 'gun', 'copy': ['viewmodel', 'playermodel'], 'remove': ['mine']}
         once = configs.own_file(OWN, tree(), row, lambda key, value: value)
         self.assertEqual(once, configs.own_file(once, tree(), row, lambda key, value: value))
 
@@ -472,6 +474,28 @@ class Classes(unittest.TestCase):
         mod.games.installed_models = {route: Path('there.rpak')}
         self.assertEqual(mod.models(['models/gun/w_gun.mdl'], 'pack', None), [])
         self.assertEqual((mod.routes, mod.packages), ({'models/gun/w_gun.mdl': route}, {'models/gun/w_gun.mdl': Path('there.rpak')}))
+
+    def test_both_models_of_a_weapon_come_from_the_same_game(self):
+        ours = 'mdl/ports/gun.rmdl'
+        tree = lambda view, world, **more: {'viewmodel': ['viewmodel', view], 'playermodel': ['playermodel', world], **more}  # noqa: E731
+        split = lambda t: configs.split_pairs(t, lambda model: model == ours)  # noqa: E731
+        self.assertEqual(split(tree(ours, 'mdl/w.rmdl')), [('', 'playermodel')])
+        self.assertEqual(split(tree('mdl/v.rmdl', ours)), [('', 'viewmodel')])
+        skin = lambda **models: {'mods': ['Mods', {'skin': ['skin', {k: [k, v] for k, v in models.items()}]}]}  # noqa: E731
+        self.assertEqual(split(tree(ours, ours, **skin(viewmodel='mdl/v2.rmdl', playermodel='mdl/w2.rmdl'))), [])
+        self.assertEqual(split(tree(ours, ours, **skin(viewmodel='mdl/v2.rmdl'))), [('Mods/skin', 'viewmodel')])
+        self.assertEqual(split(tree(ours, 'mdl/w.rmdl', **skin(damage='5'))), [('', 'playermodel')])
+        self.assertEqual(split({'viewmodel': ['viewmodel', ours]}), [])
+
+    def test_no_weapon_takes_one_model_without_the_other(self):
+        rows = [(path.name, route, row) for path in sorted(BUNDLED.glob('*/specs/*.json'))
+                for route, row in json.loads(path.read_text(encoding='utf-8')).get('weapons', {}).items()]
+        self.assertTrue(rows)
+        for name, route, row in rows:
+            taken = {*row.get('copy', ()), *row.get('set', {})} & set(configs.MODEL_PAIR)
+            self.assertIn(len(taken), (0, 2), f'{name}: {route}')
+        with self.assertRaises(ValueError):
+            configs.own_file('WeaponData\n{\n}\n', {}, {'from': 'gun', 'copy': ['viewmodel']}, None)
 
 
 class Attachments(unittest.TestCase):

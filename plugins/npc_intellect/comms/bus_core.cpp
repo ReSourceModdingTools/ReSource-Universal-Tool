@@ -452,7 +452,8 @@ void Bus::break_off(BusWorld& world, Handle who, std::string_view kind, double n
         for (std::size_t i = 0; i < list->size();)
         {
             const Message& message = (*list)[i];
-            if (message.request.what.source != who || !kind_matches(message.request.what.kind, kind))
+            if (message.request.what.source != who ||
+                (!kind.empty() && !kind_matches(message.request.what.kind, kind)))
             {
                 ++i;
                 continue;

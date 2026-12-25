@@ -103,6 +103,7 @@ void KnowledgeBoard::clear()
     worries_.clear();
     shakes_.clear();
     yielded_.clear();
+    downed_.clear();
     areas_.clear();
     now_ = 0;
 }
@@ -197,6 +198,7 @@ bool KnowledgeBoard::hears(Handle listener, Handle speaker) const
     const Mind* const other = mind(listener);
     // The way of the sound only has to be found when there is no radio.
     return one && other && !yielded_.contains(speaker) && !yielded_.contains(listener) &&
+           !downed_.contains(speaker) &&
            ((one->comms && other->comms) ||
             can_tell(settings_.propagation, one->comms, other->comms, gap(listener, speaker)));
 }
@@ -220,6 +222,7 @@ bool KnowledgeBoard::knows_soldier(Handle soldier) const
 void KnowledgeBoard::removed(Handle who)
 {
     yielded_.erase(who);
+    downed_.erase(who);
     reports_.lost(who);
     std::erase_if(worries_, [&](const Worry& worry) { return worry.speaker == who; });
     std::erase_if(awareness_, [&](const auto& entry) { return entry.first.first == who || entry.first.second == who; });
@@ -344,6 +347,8 @@ void KnowledgeBoard::take(Handle soldier, Mind& own, const Perception& perceptio
         own.ladder.contact(perception.position, now_);
     else
         own.ladder.told(alert_, perception.confidence, perception.position, now_);
+    if (downed_.contains(soldier))
+        return;
 
     Squad* const group = squad(own.squad);
     if (!group)
@@ -558,8 +563,8 @@ void KnowledgeBoard::voice(Handle soldier, Mind& own, std::string_view stimulus,
 {
     const auto row = alert_.stimuli.find(stimulus);
     const AlertState state = own.ladder.state(alert_, now_);
-    if (row == alert_.stimuli.end() || row->second.says.empty() || state.level == AlertLevel::combat ||
-        state.suspicion < alert_.relaxed_below ||
+    if (row == alert_.stimuli.end() || row->second.says.empty() || downed_.contains(soldier) ||
+        state.level == AlertLevel::combat || state.suspicion < alert_.relaxed_below ||
         (own.ever_voiced && now_ - own.voiced < alert_.publish_interval))
         return;
     own.voiced = now_;
@@ -1118,7 +1123,7 @@ bool KnowledgeBoard::say(Handle speaker, Handle who)
     const Mind* const own = mind(speaker);
     Contact contact;
     if (!own || !ready() || own->squad == kNoSquad || yielded_.contains(speaker) ||
-        !contact_of_member(speaker, who, contact))
+        downed_.contains(speaker) || !contact_of_member(speaker, who, contact))
         return false;
     begin_report(speaker, own->squad, contact);
     return true;

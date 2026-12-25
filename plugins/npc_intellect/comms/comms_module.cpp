@@ -42,6 +42,9 @@ constexpr double kRadians = 0.017453292519943295;
 // What another module tells of a man who gives up, and of one who fights again.
 constexpr char kSurrendered[] = "soldier.surrendered";
 constexpr char kRearmed[] = "soldier.rearmed";
+// And of one who lies wounded on the ground, and is helped up.
+constexpr char kDowned[] = "soldier.downed";
+constexpr char kRecovered[] = "soldier.recovered";
 
 using EmitOnEntityFn = float (*)(void*, const char*);
 using EmitToPlayerFn = float (*)(void*, void*, const char*);
@@ -517,8 +520,8 @@ void CommsModule::watch_kinds(bool on)
         watched_.insert(watched_.end(), kind.by_events.begin(), kind.by_events.end());
     for (const JamRow& row : world_.jams)
         watched_.push_back(row.event);
-    watched_.insert(watched_.end(), {kSurrendered, kRearmed, "backup.call_started", "backup.call_cut",
-                                     "backup.granted", "backup.refused"});
+    watched_.insert(watched_.end(), {kSurrendered, kRearmed, kDowned, kRecovered, "backup.call_started",
+                                     "backup.call_cut", "backup.granted", "backup.refused"});
     for (const std::string& kind : watched_)
         kernel.watch(kind);
 }
@@ -1030,15 +1033,19 @@ void CommsModule::squad_event(const Event& event)
         refresh(from);
 }
 
-// Who surrenders is off the net before anybody speaks of it. His radio counts as lost, like that of a fallen man.
+// Who surrenders or goes down is off the net before anybody speaks of it: he takes no orders, answers nobody and says
+// only what a type with `off_net` allows. His radio counts as lost, like that of a fallen man.
 void CommsModule::arms_event(const Event& event)
 {
-    if (event.kind == kSurrendered)
+    if (event.kind == kSurrendered || event.kind == kDowned)
     {
         Vec3 where = event.position;
         if (!event.has_position)
             place_of(event.source, where);
         given_.erase(event.source);
+        // The hit takes the word out of his mouth.
+        if (event.kind == kDowned)
+            bus_->break_off(*this, event.source, {}, now());
         bus_->leave_net(event.source, where, now());
         return;
     }
@@ -1092,7 +1099,7 @@ void CommsModule::event(Host& host, const Event& event)
 {
     if (!configured_)
         return;
-    if (event.kind == kSurrendered || event.kind == kRearmed)
+    if (event.kind == kSurrendered || event.kind == kRearmed || event.kind == kDowned || event.kind == kRecovered)
         arms_event(event);
     jam_by(event);
     if (kind_matches(event.kind, "squad."))

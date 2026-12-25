@@ -3,8 +3,9 @@
  // Acts with the wounded and the dead. An act is of a soldier, a downed man, a captive or a body. The others in it are
  // cast from those near him. Every clip is looked up on the model of whoever plays it, what is missing skips the act.
  // Facts of a person: health (0 to 1), enemy, alert (0 relaxed, 1 suspicious, 2 combat), hit_s (seconds since a hit),
- // calm_s (since his squad fought), exposed (0 to 1), mates, leader, mechanical. Of the one it is about also: since_s,
- // left_s (a downed man), disabled (his legs, not a deadly hit), died_s and found (a body), mark.<name>. Of a part also: above (how much higher the one it is
+ // hit_group (where, 1 head to 7 right leg), hit_angle (0: from ahead of him, 180: from behind him), speed, move_angle
+ // (0: he goes where he looks), crouched, calm_s (since his squad fought), exposed (0 to 1), mates, leader, mechanical. Of the one it is about also: since_s,
+ // left_s (a downed man), fallen (1: he is on the ground already), disabled (his legs, not a deadly hit), died_s and found (a body), mark.<name>. Of a part also: above (how much higher the one it is
  // about lies).
  "glue": {
   "look_s": 0.25,
@@ -17,7 +18,8 @@
  },
  // A clip that would end the life of whoever plays it is cut before that. "hold_death" shows it whole and he lives,
  // "dies" shows it whole and he does not.
- "safety": {"deadly_events": ["kill"], "margin_s": 0.15, "least_s": 0.5},
+ // Before one of "drop_events" his weapon falls the way he can take it up again, also when he is helped up later.
+ "safety": {"deadly_events": ["kill"], "drop_events": ["AE_WPN_DROP"], "margin_s": 0.15, "least_s": 0.5},
  // Who goes down instead of dying at once, and how long he lies there.
  "downable": [
   {"id": "soldier", "when": {"mechanical": [0, 0], "mates": [1]}, "chance": 0.35, "lasts_s": [25, 45]}
@@ -26,7 +28,7 @@
  "disabled": {"lasts_s": [60, 90]},
  "acts": [
   // Hit beside a mate, who catches him and lets him down.
-  {"id": "caught", "of": "downed", "when": {"since_s": [0, 1], "disabled": [0, 0]}, "rank": 90, "weight": 2, "again_s": 60,
+  {"id": "caught", "of": "downed", "when": {"fallen": [0, 0], "since_s": [0, 1], "disabled": [0, 0]}, "rank": 91, "weight": 2, "again_s": 60,
    "parts": [{"id": "carrier", "from": "mate", "within": 72, "when": {"mechanical": [0, 0]}}],
    "stages": [
     {"id": "hold", "seconds": [0.3, 0.6], "clips": [
@@ -36,13 +38,90 @@
      {"part": "subject", "clips": ["pt_wounded_carry_zinger_A"], "cut_before": ["kill"]},
      {"part": "carrier", "clips": ["pt_wounded_carry_zinger_B"]}]}]},
   // Hit with a wall behind him: leans on it and slides down.
-  {"id": "slides_down_wall", "of": "downed", "when": {"since_s": [0, 1], "disabled": [0, 0]}, "rank": 90, "weight": 2, "again_s": 60,
+  {"id": "slides_down_wall", "of": "downed", "when": {"fallen": [0, 0], "since_s": [0, 1], "disabled": [0, 0]}, "rank": 91, "weight": 2, "again_s": 60,
    "place": {"kind": "wall_behind", "within": 48},
    "stages": [
     {"id": "lean", "root": "place", "seconds": [0.5, 1.5], "clips": [
      {"part": "subject", "clips": ["pt_dying_wallslide_zinger_idle"]}]},
     {"id": "slide", "clips": [
      {"part": "subject", "clips": ["pt_dying_wallslide_zinger"], "hold_death": true}]}]},
+  // Everybody else who goes down, by a deadly hit or by a shot into the leg, falls first and lies there after it. The
+  // rows go from what fits him best to what fits everybody. "room": only a clip whose way is free. A man has every clip
+  // of a row before he has one of it again.
+  {"id": "falls_leg", "of": "downed", "when": {"fallen": [0, 0], "since_s": [0, 1], "hit_group": [6, 7]},
+   "rank": 91, "again_s": 0,
+   "stages": [
+    {"id": "fall", "clips": [
+     {"part": "subject", "room": true, "cut_before": ["AE_RAGDOLL", "kill", "gib"], "clips": [
+      "CQB_Death_grableg", "CQB_Death_grableg_straighten", "CQB_Death_hip_curlforward"]}]}]},
+  {"id": "falls_crouched", "of": "downed", "when": {"fallen": [0, 0], "since_s": [0, 1], "crouched": [1]},
+   "rank": 91, "again_s": 0,
+   "stages": [
+    {"id": "fall", "clips": [
+     {"part": "subject", "room": true, "cut_before": ["AE_RAGDOLL", "kill", "gib"], "clips": [
+      "CQB_crouch_death_grabside", "CQB_crouch_death_back_grabside", "CQB_crouch_death_back_twitch",
+      "CQB_crouch_deathflop", "CQB_crouch_death_headshot"]}]}]},
+  {"id": "falls_walking_back", "of": "downed", "when": {"fallen": [0, 0], "since_s": [0, 1], "crouched": [0, 0], "speed": [30, 130], "move_angle": [0, 45], "hit_angle": [0, 90]},
+   "rank": 91, "again_s": 0,
+   "stages": [
+    {"id": "fall", "clips": [
+     {"part": "subject", "room": true, "cut_before": ["AE_RAGDOLL", "kill", "gib"], "clips": [
+      "pt_walk_death_back_shoulder", "pt_walk_death_back_fetal", "pt_walk_death_back_twitch"]}]}]},
+  {"id": "falls_walking_ahead", "of": "downed", "when": {"fallen": [0, 0], "since_s": [0, 1], "crouched": [0, 0], "speed": [30, 130], "move_angle": [0, 45], "hit_angle": [90, 180]},
+   "rank": 91, "again_s": 0,
+   "stages": [
+    {"id": "fall", "clips": [
+     {"part": "subject", "room": true, "cut_before": ["AE_RAGDOLL", "kill", "gib"], "clips": [
+      "pt_walk_death_forward_fetal", "pt_walk_death_forward_head", "pt_walk_death_forward_shoulder",
+      "CQB_walk_death_falltohand", "CQB_walk_death_falltoknees"]}]}]},
+  {"id": "falls_running_back", "of": "downed", "when": {"fallen": [0, 0], "since_s": [0, 1], "crouched": [0, 0], "speed": [130], "move_angle": [0, 45], "hit_angle": [0, 90]},
+   "rank": 91, "again_s": 0,
+   "stages": [
+    {"id": "fall", "clips": [
+     {"part": "subject", "room": true, "cut_before": ["AE_RAGDOLL", "kill", "gib"], "clips": [
+      "pt_run_death_back_fetal", "pt_run_death_back_spin", "pt_run_death_back_twitch"]}]}]},
+  {"id": "falls_running_ahead", "of": "downed", "when": {"fallen": [0, 0], "since_s": [0, 1], "crouched": [0, 0], "speed": [130], "move_angle": [0, 45], "hit_angle": [90, 180]},
+   "rank": 91, "again_s": 0,
+   "stages": [
+    {"id": "fall", "clips": [
+     {"part": "subject", "room": true, "cut_before": ["AE_RAGDOLL", "kill", "gib"], "clips": [
+      "pt_run_death_forward_gutshot", "pt_run_death_forward_headshot",
+      "pt_run_death_forward_headshot_face", "CQB_run_death_stumble_right", "CQB_run_death_stumble_swerve",
+      "CQB_run_death_stumble_left"]}]}]},
+  {"id": "falls_back", "of": "downed", "when": {"fallen": [0, 0], "since_s": [0, 1], "hit_angle": [0, 90]},
+   "rank": 90, "again_s": 0,
+   "stages": [
+    {"id": "fall", "clips": [
+     {"part": "subject", "room": true, "cut_before": ["AE_RAGDOLL", "kill", "gib"], "clips": [
+      "CQB_Death_neckflop", "CQB_Death_neckspirt", "CQB_Death_chestshot", "CQB_Death_knockback_slowfall",
+      "CQB_Death_headsnap_stumble", "CQB_Death_headsnap_archback", "CQB_Death_headsnap_grabface",
+      "a_Death_headshot_crumble", "pt_death_test1"]}]}]},
+  {"id": "falls_ahead", "of": "downed", "when": {"fallen": [0, 0], "since_s": [0, 1], "hit_angle": [90, 180]},
+   "rank": 90, "again_s": 0,
+   "stages": [
+    {"id": "fall", "clips": [
+     {"part": "subject", "room": true, "cut_before": ["AE_RAGDOLL", "kill", "gib"], "clips": [
+      "CQB_Death_curlforward", "CQB_Death_flail", "CQB_Death_neck_fallforward",
+      "CQB_Death_neckspirt_stumbleforward", "CQB_Death_shoulder_left", "CQB_Death_headshot_kneespin",
+      "CQB_Death_headshot_twitch", "CQB_Death_headshot_slide", "CQB_Death_headsnap_toknees"]}]}]},
+  {"id": "falls_anyhow", "of": "downed", "when": {"fallen": [0, 0], "since_s": [0, 1]},
+   "rank": 89, "again_s": 0,
+   "stages": [
+    {"id": "fall", "clips": [
+     {"part": "subject", "room": true, "cut_before": ["AE_RAGDOLL", "kill", "gib"], "clips": [
+      "CQB_Death_neckflop", "CQB_Death_neckspirt", "CQB_Death_chestshot", "CQB_Death_knockback_slowfall",
+      "CQB_Death_headsnap_stumble", "CQB_Death_headsnap_archback", "CQB_Death_headsnap_grabface",
+      "a_Death_headshot_crumble", "pt_death_test1", "CQB_Death_curlforward", "CQB_Death_flail",
+      "CQB_Death_neck_fallforward", "CQB_Death_neckspirt_stumbleforward", "CQB_Death_shoulder_left",
+      "CQB_Death_headshot_kneespin", "CQB_Death_headshot_twitch", "CQB_Death_headshot_slide",
+      "CQB_Death_headsnap_toknees"]}]}]},
+  {"id": "falls_on_the_spot", "of": "downed", "when": {"fallen": [0, 0], "since_s": [0, 1]},
+   "rank": 88, "again_s": 0,
+   "stages": [
+    {"id": "fall", "clips": [
+     {"part": "subject", "cut_before": ["AE_RAGDOLL", "kill", "gib"], "clips": [
+      "a_Death_headshot_crumble", "CQB_Death_curlforward", "CQB_Death_flail", "CQB_Death_hip_curlforward",
+      "CQB_Death_headsnap_toknees"]}]}]},
   // 2 men carry him the long way out of fire.
   {"id": "dragged_by_two", "of": "downed", "when": {"since_s": [1], "left_s": [6], "exposed": [0.05]}, "rank": 75,
    "again_s": 20,
@@ -144,18 +223,18 @@
      "effects": [{"do": "get_up", "health": 0.6}]}]},
   // Shot in the legs, see "disables" of the wounds in member.json: he goes down and stays down until a medic
   // comes. The only crawls his model has are parts of fights with a Spectre or another soldier.
-  {"id": "legs_give_way", "of": "downed", "when": {"since_s": [0, 1], "disabled": [1]}, "rank": 90, "again_s": 60,
+  {"id": "legs_give_way", "of": "downed", "when": {"fallen": [0, 0], "since_s": [0, 1], "disabled": [1]}, "rank": 91, "again_s": 60,
    "stages": [
     {"id": "fall", "root": "subject", "clips": [
      {"part": "subject", "clips": ["React_drop_crawl"], "cut_before": ["AE_NPC_RAGDOLL_IMMEDIATE_ON"]}]}]},
   {"id": "lies_disabled", "of": "downed", "when": {"disabled": [1]}, "rank": 2, "again_s": 0, "yields": true,
    "stages": [
-    {"id": "lie", "root": "subject", "seconds": [3600, 3600], "clips": [
+    {"id": "lie", "root": "subject", "seconds": [3600, 3600], "blend_s": 0.4, "clips": [
      {"part": "subject", "clips": ["pt_wounded_drag_zinger_A_idle"]}]}]},
   // What he does while nobody is with him.
   {"id": "lies_wounded", "of": "downed", "when": {}, "rank": 1, "again_s": 0, "yields": true,
    "stages": [
-    {"id": "lie", "seconds": [3600, 3600], "clips": [
+    {"id": "lie", "seconds": [3600, 3600], "blend_s": 0.4, "clips": [
      {"part": "subject", "clips": ["pt_wounded_drag_zinger_A_idle"]}]}]},
 
   // An opposing squad takes him away.

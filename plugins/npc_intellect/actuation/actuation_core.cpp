@@ -348,8 +348,8 @@ void ActuationCore::tick(double now)
                 }
                 step_clip(npc, row, now);
                 // Also when the game or a script ended it.
-                if (row.downed && (row.clip.empty() || !hands_.clip_runs(npc)))
-                    lie(npc);
+                if (row.downed)
+                    step_down(npc, row, now);
                 step_layers(npc, row, now);
                 step_face(npc, row, now);
             }
@@ -945,7 +945,7 @@ void ActuationCore::step_clip(Handle npc, SoldierHands& row, double now)
     {
         // The clip runs on until he is dead, so that he does not get up in between.
         row.clip.clear();
-        let_die(npc, row);
+        let_die(npc, row, true);
         return;
     }
     if (row.downed)
@@ -1698,7 +1698,7 @@ bool ActuationCore::end_clip(Handle npc, SoldierHands& row)
     row.turn = CornerTurn();
     row.clip.clear();
     if (row.dies)
-        return let_die(npc, row);
+        return let_die(npc, row, true);
     if (row.downed)
         return true; // he goes over into lying there with his next tick
     hands_.stop_clip(npc);

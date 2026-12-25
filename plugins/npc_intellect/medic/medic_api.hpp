@@ -3,6 +3,7 @@
 // Events it publishes:
 //   "medic.act"   an act began, went to its next stage or ended. Source the first living part, subject who it is about.
 //                 Texts act, stage, phase ("begin", "stage", "end" or "broken").
+//                 Phase "failed" with a reason: nothing could be done with a man who is down, told once per reason.
 //   the event of a "publish" effect in a row, with the same source, subject and texts.
 #pragma once
 

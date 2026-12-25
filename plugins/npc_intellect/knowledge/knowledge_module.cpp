@@ -433,6 +433,8 @@ class KnowledgeModule final : public Module
             board_.surrendered(said.source, true);
         else if (said.kind == "soldier.rearmed")
             board_.surrendered(said.source, false);
+        else if (said.kind == "soldier.downed" || said.kind == "soldier.recovered")
+            board_.downed(said.source, said.kind == "soldier.downed");
         else if (said.kind == "area.marked")
         {
             MarkedArea area;

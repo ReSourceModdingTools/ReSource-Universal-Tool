@@ -2421,6 +2421,8 @@ void wound_tests()
               "the scripts keep the deadly hit from him");
         scene.core.note_death_held(kSoldier, kOpponent);
         scene.tick();
+        std::string error;
+        check(scene.core.drop_weapon(kSoldier, error), "his weapon can fall while he goes down");
         check(scene.core.downed(kSoldier) && !scene.hands.may_shoot && scene.heard("soldier.downed"),
               "it leaves him lying and out of the fight");
         check(scene.core.play_sequence(kSoldier, "loop", nullptr), "a downed man can play a clip");
@@ -2441,7 +2443,12 @@ void wound_tests()
         const int before = stops();
         scene.core.note_death_held(kSoldier, kOpponent);
         scene.tick();
-        check(scene.hands.played == "loop" && scene.hands.clip_runs(kSoldier) && stops() == before,
+        check(scene.hands.played == "act" && scene.hands.clip_runs(kSoldier) && stops() == before &&
+                  !scene.core.lies(kSoldier),
+              "whoever shows his fall has a moment to begin");
+        scene.run(scene.data.settings.lie_wait_s + 0.1);
+        check(scene.hands.played == "loop" && scene.hands.clip_runs(kSoldier) && stops() == before &&
+                  scene.core.lies(kSoldier),
               "a downed man lies there by himself, with no gap");
         check(scene.core.play_clip({kSoldier, "act", 0.5}, nullptr, false, error), "others may play a clip with him");
         scene.run(0.4);
@@ -2468,8 +2475,8 @@ void wound_tests()
         scene.core.set_settings(scene.data.settings);
         scene.core.set_downable(kSoldier, true);
         scene.core.note_death_held(kSoldier, kOpponent);
-        check(!scene.core.downed(kSoldier) && scene.did(scene.data.settings.jobs.let_die, true),
-              "who has no clip to lie there with dies");
+        check(!scene.core.downed(kSoldier) && scene.did(scene.data.settings.jobs.let_die, false),
+              "who has no clip to lie there with dies on his feet");
     }
     {
         BodyScene scene;

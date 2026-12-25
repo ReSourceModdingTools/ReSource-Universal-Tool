@@ -10,28 +10,38 @@ struct
 {
     string eventKind  // empty: no bodies are kept
     string killEvents // events of clips that must not touch a body
+    string heightOf   // an attachment. He lies when it is less than liesBelow above the ground he stands on
+    float  liesBelow
+    float  goneAfter  // seconds until the entity of the dead man goes, whose place the body took
     table<entity, int> poses // counts the clips of a body, so an older one does not stop a newer one
 } file
 
-bool function NpcIntellect_KeepBodies( int on, string eventKind, string killEvents )
+bool function NpcIntellect_KeepBodies( int on, string eventKind, string killEvents, string heightOf, float liesBelow, float goneAfter )
 {
     file.eventKind = on != 0 ? eventKind : ""
     file.killEvents = killEvents
+    file.heightOf = heightOf
+    file.liesBelow = liesBelow
+    file.goneAfter = goneAfter
     return true
 }
 
 // Called right before somebody dies who lies on the ground already. What stays has his model and lies as he lies now.
-void function NpcIntellect_LeaveBody( entity npc )
+// False when nothing stays, also while he still falls: then the game shows his death.
+bool function NpcIntellect_LeaveBody( entity npc )
 {
     if ( file.eventKind == "" || !IsValid( npc ) )
-        return
+        return false
+    int part = npc.LookupAttachment( file.heightOf )
+    if ( part > 0 && npc.GetAttachmentOrigin( part ).z - npc.GetOrigin().z > file.liesBelow )
+        return false
 
     string clip = npc.GetCurrentSequenceName()
     entity body = CreatePropDynamic( npc.GetModelName(), npc.GetOrigin(), npc.GetAngles() )
     if ( !body.Anim_HasSequence( clip ) )
     {
         body.Destroy()
-        return
+        return false
     }
 
     body.SetFullBodygroup( npc.GetFullBodygroup() )
@@ -45,7 +55,20 @@ void function NpcIntellect_LeaveBody( entity npc )
 
     // The game would show him a second time.
     npc.Hide()
+    thread RemoveDeadThread( npc )
     NpcIntellect_Tell( file.eventKind, npc, body, "" )
+    return true
+}
+
+// The body took his place. Until he goes the game has him play how a standing man dies.
+void function RemoveDeadThread( entity npc )
+{
+    npc.EndSignal( "OnDestroy" )
+    wait file.goneAfter
+    if ( !IsAlive( npc ) )
+        npc.Destroy()
+    else
+        npc.Show()
 }
 
 void function ForgetBodyThread( entity body )

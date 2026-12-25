@@ -49,6 +49,7 @@ struct ClipPart
     double repeats_s = 0; // a clip that ends earlier begins again where he is, for so many seconds in all
     bool steady = false; // part of an act with others: no suspicion ends it
     std::string action = kPlainAction;
+    double blend_s = 0; // from the pose before, 0: "clip_blend_s" of actuation.json
 };
 
 // Service "clips".

@@ -1359,6 +1359,22 @@ void surrender_tests()
           "knowledge: a soldier who gave up tells his squad nothing");
 }
 
+// A man on the ground still sees, but nobody hears of it from him.
+void downed_tests()
+{
+    Scene scene;
+    const Vec3 where{500, 0, 0};
+    scene.board.downed(kLeader, true);
+    scene.perceive(kLeader, Sense::sight, where);
+    scene.run(3);
+    check(!scene.board.contacts_of_member(kLeader).empty() && scene.board.contacts_of_squad(kSquad).empty(),
+          "knowledge: a downed man reports no contact");
+    scene.board.downed(kLeader, false);
+    scene.perceive(kLeader, Sense::sight, where);
+    scene.run(3);
+    check(scene.board.contacts_of_squad(kSquad).size() == 1, "knowledge: helped up he does again");
+}
+
 void scan_tests()
 {
     Scene scene;
@@ -1443,6 +1459,7 @@ const npci_tests::Suite suite("knowledge", [] {
     daze_tests();
     hurt_by_tests();
     surrender_tests();
+    downed_tests();
     scan_tests();
     discovery_tests();
     settings_tests();

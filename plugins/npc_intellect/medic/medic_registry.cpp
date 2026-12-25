@@ -36,6 +36,7 @@ void register_medic(Registry& registry, MedicCore& core, Problems* problems)
               {S::needs("source", Kind::entity, "the first who does something"),
                S::needs("subject", Kind::entity, "who it is about"), S::needs("position", Kind::vector),
                S::needs("act", Kind::text), S::needs("stage", Kind::text),
-               S::needs("phase", Kind::text, "begin, stage, end or broken")});
+               S::needs("phase", Kind::text, "begin, stage, end or broken, or failed: nothing could be done with a man who is down"),
+               S::takes("reason", Kind::text, "why it failed")});
 }
 } // namespace npci

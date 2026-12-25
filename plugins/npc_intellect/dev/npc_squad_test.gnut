@@ -98,6 +98,7 @@ global function DEV_TestBreach
 global function DEV_TestCorners
 global function DEV_TestCornerFight
 global function DEV_TestLegs
+global function DEV_TestFalls
 global function DEV_TestArms
 global function DEV_TestDeaths
 global function DEV_TestFlinch
@@ -493,6 +494,7 @@ void function DEV_NpcHelp()
 	printt( "DEV_TestZiplineGun()             aim at a roof" )
 	printt( "--- wounds" )
 	printt( "DEV_TestLegs()                   shoot legs: he falls, the medic drags and revives" )
+	printt( "DEV_TestFalls()                  everybody you kill goes down first: falls, lies there, dies there" )
 	printt( "DEV_TestArms()                   shoot arms: they drop the weapon and pick it up" )
 	printt( "DEV_TestCornerFight()            aim at a wall with an end or a doorway: enemies fight you from its corners" )
 	printt( "DEV_TestFlinch()                 flinches from hits and near misses" )
@@ -3492,6 +3494,25 @@ void function TestCorners_Thread()
 void function DEV_TestLegs()
 {
 	thread TestWounds_Thread( true )
+}
+
+// Console: script DEV_TestFalls()
+void function DEV_TestFalls()
+{
+	thread TestFalls_Thread()
+}
+
+void function TestFalls_Thread()
+{
+	int run = NpcTest_Begin( "falls", "shoot them, from every side, standing, crouched and running: each falls in his own way, goes over into lying there, says nothing but that he is wounded, and when you shoot him again he dies as he lies", "soldier.,medic.,script.body_left,actuation.clip,comm.voiced" )
+	int rows = NpcTest_RowCount( "medic.json", "/downable" )
+	for ( int i = 0; i < rows; i++ )
+		NpcTest_Change( "medic.json", "/downable/" + i + "/chance", 1.0 )
+	entity player = NpcTest_Player()
+	array<entity> soldiers = NpcTest_Squad( "rifleman,rifleman,rifleman,smg", file.testTeam, NpcTest_Place( player, 700.0, 0.0 ), player.EyeAngles().y )
+	if ( soldiers.len() == 0 )
+		return
+	thread NpcTest_Watch( run, soldiers )
 }
 
 // Console: script DEV_TestArms()

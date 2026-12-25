@@ -61,6 +61,7 @@ struct ClipRow
     std::vector<std::string> cut_before;
     bool hold_death = false; // the event that would kill him comes but does nothing
     bool dies = false;       // the end the clip has in store for him is meant
+    bool room = false;       // only a clip that carries him into nothing
 };
 
 struct GoRow
@@ -113,6 +114,7 @@ struct MedicStageRow
     double low = 0, high = 0; // seconds, both 0: until the clips are over
     StageRoot root = StageRoot::act;
     StageDrag drag = StageDrag::none;
+    double blend = 0; // seconds from the pose before into its clips, 0: as any clip
     std::vector<MedicEffectRow> effects; // when the stage is over
     bool last = false;              // the act ends here though rows follow
 };
@@ -150,6 +152,7 @@ struct MedicSettings
     double retry = 0;   // after an act that could not be cast or placed
     double arrived = 0; // units from where he was sent that count as there
     std::vector<std::string> deadly; // clip events that end a life
+    std::vector<std::string> drops;  // clip events that take the weapon from whoever plays it
     double margin = 0;               // a clip is cut this long before such an event
     double least = 0;                // a clip that would be shorter than this after the cut is not played
     std::string walk;                // kind of the order that sends somebody to his part
@@ -188,6 +191,7 @@ struct PersonLook
     bool downed = false;
     bool disabled = false; // downed, but not by a deadly hit
     bool stood_down = false;
+    bool lies = false; // downed, and on the ground already
     bool free = false; // nothing else owns his body
 };
 
@@ -216,6 +220,7 @@ struct PartPlay
     double until = 0; // seconds into the clip
     bool hold_death = false;
     double repeats = 0; // seconds in all, when the clip begins again until then
+    double blend = 0;   // seconds from the pose before, 0: as any clip
 };
 
 class MedicWorld
@@ -246,6 +251,8 @@ class MedicWorld
     virtual void stop(Handle who) = 0;
     // The planner leaves him alone until then, 0 gives him back.
     virtual void own(Handle who, double until) = 0;
+    // His weapon falls the way every other does that a soldier loses. False when he has none to lose.
+    virtual bool drop_weapon(Handle who) = 0;
     virtual bool set_downable(Handle who, bool on) = 0;
     virtual bool heal(Handle who, double health) = 0;
     virtual bool get_up(Handle who, double health) = 0;
@@ -304,6 +311,9 @@ class MedicCore final : public Medic
         std::map<std::string, double> next; // act: not before then
         std::set<std::string> marks;
         std::map<std::string, std::string> pose; // part: his clip of an act that yields, so he keeps lying the same way
+        std::map<std::string, std::set<std::string>> shown; // act, stage and part: clips he had, until he had all
+        bool fallen = false;     // an act brought him to the ground since he went down
+        std::string kept;        // why no act began with him, told once
         std::optional<double> luck; // whether he is one of those who can be downed, drawn once
         bool downable = false;
     };
@@ -314,6 +324,7 @@ class MedicCore final : public Medic
         ClipLook look;
         double until = 0; // seconds into the clip
         double again = 0; // game time the clip of a body has to be started again, 0: never
+        double drops = std::numeric_limits<double>::infinity(); // game time his weapon falls
     };
     struct Running
     {
@@ -344,13 +355,17 @@ class MedicCore final : public Medic
     bool cast(const MedicActRow& act, const Subject& subject, std::map<std::string, Handle>& out);
     bool can_play(const MedicActRow& act, const std::string& part, Handle who);
     bool can_show(const ClipRow& row, Handle who);
-    bool draw_clip(const ClipRow& row, Handle who, const std::string& before, Playing& out);
+    bool draw_clip(const ClipRow& row, Handle who, const std::string& before,
+                   std::set<std::string>* shown, Playing& out);
     bool usable(const ClipRow& row, Handle who, const std::string& clip, Playing& out);
     bool begin(const MedicActRow& act, const Subject& subject, std::map<std::string, Handle> cast, double now);
     bool enter(Running& run, std::size_t stage, double now);
     bool play(Running& run, const MedicStageRow& stage, double now);
     void stand_on(Running& run, const std::string& part, bool turns);
     void replay(Running& run, double now);
+    void let_fall(Running& run, double now);
+    bool room_for(Handle who, const std::string& clip, const Vec3& travel);
+    void tell_kept(const Subject& subject, Memory& memory, const std::string& act);
     bool step(Running& run, double now); // false: it is over
     bool arrived(const Running& run, const MedicStageRow& stage);
     double near_enough(const GoRow& go) const

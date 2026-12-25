@@ -387,6 +387,8 @@ struct SoldierHands
     bool melee_pairs = false; // the game's two-man melee is on for him
     bool downable = false;
     bool downed = false;
+    bool lies = false;     // a clip was played with him since he went down
+    double lies_at = 0;    // without another clip he lies there from then on, 0: he has one
     bool weapon_down = false; // it lies somewhere
     DroppedWeapon weapon;
     bool disabled = false; // that way, he had health left
@@ -588,6 +590,7 @@ class ActuationCore final : public Actuation, public ClipHands
     void note_weapon(Handle npc, const DroppedWeapon& weapon);
     bool disable(Handle npc, std::string& error) override;
     bool disabled(Handle npc) const override;
+    bool lies(Handle npc) const override;
     bool get_up(Handle npc, double share) override;
     bool downed(Handle npc) const override;
     bool set_dying(Handle npc, std::string_view sequence) override;
@@ -716,9 +719,10 @@ class ActuationCore final : public Actuation, public ClipHands
     bool end_clip(Handle npc, SoldierHands& row);
     void release_kill(Handle npc, SoldierHands& row);
     bool hold_death(Handle npc, SoldierHands& row);
-    bool let_die(Handle npc, SoldierHands& row);
+    bool let_die(Handle npc, SoldierHands& row, bool lies);
     std::string lying_clip(Handle npc) const;
     void lie(Handle npc);
+    void step_down(Handle npc, SoldierHands& row, double now);
     void tell_death(Handle npc, SoldierHands& row, const BodyFacts& facts);
     void step_salute(Handle npc, SoldierHands& row, const BodyFacts& facts, double now);
     void step_turn(Handle npc, SoldierHands& row, double now);

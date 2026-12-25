@@ -194,6 +194,7 @@ class MedicModule final : public Module, public MedicWorld
         out.alive = body.alive;
         out.downed = hands_->downed(who);
         out.disabled = hands_->disabled(who);
+        out.lies = hands_->lies(who);
         out.stood_down = hands_->stood_down(who);
         out.free = !body.scripted && !body.traversing && !hands_->riding(who);
         return true;
@@ -223,6 +224,32 @@ class MedicModule final : public Module, public MedicWorld
         {
             HitFacts hit;
             out = hands_->last_hit(who, hit) ? host_->time() - hit.at : std::numeric_limits<double>::max();
+            return true;
+        }
+        if (name == "hit_group")
+        {
+            HitFacts hit;
+            out = hands_->last_hit(who, hit) ? hit.group : 0;
+            return true;
+        }
+        if (name == "hit_angle")
+        {
+            HitFacts hit;
+            BodyFacts from;
+            if (!hands_->last_hit(who, hit) || hit.attacker == who || !hands_->body(hit.attacker, from))
+                return false;
+            out = away_from(body.aim, from.origin - body.origin);
+            return true;
+        }
+        if (name == "speed" || name == "move_angle")
+        {
+            const double speed = std::hypot(static_cast<double>(body.velocity.x), static_cast<double>(body.velocity.y));
+            out = name == "speed" ? speed : speed > 0 ? away_from(body.aim, body.velocity) : 0;
+            return true;
+        }
+        if (name == "crouched")
+        {
+            out = body.stance != Stance::standing ? 1 : 0;
             return true;
         }
         if (name == "alert")
@@ -392,7 +419,7 @@ class MedicModule final : public Module, public MedicWorld
                 dead.push_back(&part);
             else
                 (part.hold_death ? held : living)
-                    .push_back({part.who, part.clip, part.until, false, part.repeats, true, kAction});
+                    .push_back({part.who, part.clip, part.until, false, part.repeats, true, kAction, part.blend});
         bool good = (living.empty() && held.empty()) || playing_;
         if (!good)
             error = "the service clips is missing";
@@ -429,6 +456,12 @@ class MedicModule final : public Module, public MedicWorld
     {
         if (members_)
             members_->take_body(who, until);
+    }
+
+    bool drop_weapon(Handle who) override
+    {
+        std::string error;
+        return hands_->drop_weapon(who, error);
     }
 
     bool set_downable(Handle who, bool on) override
@@ -475,6 +508,14 @@ class MedicModule final : public Module, public MedicWorld
         if (world_ && !world_->ready())
             world_ = nullptr;
         return hands_ != nullptr;
+    }
+
+    // Degrees between where he looks and there, on the ground: 0 ahead of him, 180 behind him.
+    static double away_from(const Vec3& aim, const Vec3& there)
+    {
+        const double turn = std::atan2(static_cast<double>(there.y), static_cast<double>(there.x)) -
+                            std::atan2(static_cast<double>(aim.y), static_cast<double>(aim.x));
+        return std::abs(std::remainder(turn * kDegrees, 360.0));
     }
 
     static std::string lower(std::string name)

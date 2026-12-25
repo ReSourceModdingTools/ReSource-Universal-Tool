@@ -1415,6 +1415,24 @@ void surrender_tests()
     check(!taps.off_net(kSecond) && taps.radio_works(kSquad, stage.now) && taps.fallen().empty(),
           "surrender: armed again he picks it up");
 
+    Stage hit;
+    hit.say("order.hold", kSecond);
+    hit.run(0.1);
+    hit.bus.break_off(hit.world, kSecond, {}, hit.now);
+    hit.bus.leave_net(kSecond, {}, hit.now);
+    check(std::none_of(hit.bus.messages().begin(), hit.bus.messages().end(),
+                       [](const CommView& row) { return row.source == kSecond; }),
+          "downed: what he was saying ends, whatever it was");
+    check(hit.say("contact.new", kSecond) == 0 && hit.say("order.hold", kSecond) == 0,
+          "downed: no contact and no order comes from him");
+    hit.bus.hear(hit.world, event_with("soldier.downed", kSecond), hit.now);
+    bool calls = false;
+    for (const CommView& row : hit.bus.messages())
+        calls = calls || (row.kind == "status.medic" && row.source == kSecond);
+    check(calls, "downed: he can call for a medic");
+    hit.bus.join_net(kSecond);
+    check(hit.say("order.hold", kSecond) != 0, "downed: helped up he speaks again");
+
     Stage told;
     told.bus.leave_net(kSecond, {}, told.now);
     told.bus.hear(told.world, event_with("soldier.surrendered", kSecond), told.now);

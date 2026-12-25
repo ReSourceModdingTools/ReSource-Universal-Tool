@@ -426,6 +426,11 @@ class Actuation
     {
         return false;
     }
+    // Downed, and a clip has brought him to the ground since.
+    virtual bool lies(Handle) const
+    {
+        return false;
+    }
     // A downed man is back in the fight with at least this share of his health, "soldier.recovered".
     virtual bool get_up(Handle, double)
     {

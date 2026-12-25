@@ -107,7 +107,8 @@
   // before it is said or shown again. Types with the same `topic` mean the same and wait together. The lines of the
   // kinds in `instead` are mixed with its own. `answers` are the kinds it is a reply to when another module sends it:
   // it waits until those words are heard, and only then its `expires` begins. `talks_over`: a man may say it while a
-  // mate speaks, and it holds nobody back but himself. `off_net`: also a man who laid down his arms says it.
+  // mate speaks, and it holds nobody back but himself. `off_net`: also said by a man who laid down
+  // his arms or lies wounded on the ground. He says nothing else.
   "types": {
     "order": {"priority": 60, "expires": 4, "own_seconds": 20, "squad_seconds": 20, "reaction": [0.25, 0.7],
               "salience": 0.8, "obeyed": true, "gesture": "ACT_SIGNAL_ADVANCE"},
@@ -277,7 +278,7 @@
     "status.call": {"like": "status", "talks_over": false, "priority": 80, "expires": 6},
     // Hurt men and the medic. No line names him, so a call for help is a call to the squad.
     "status.medic": {"like": "status", "talks_over": false, "topic": "medic", "priority": 76, "expires": 6,
-                     "own_seconds": 12, "squad_seconds": 6, "instead": ["status.call", "backup.request"]},
+                     "own_seconds": 12, "squad_seconds": 6, "off_net": true, "instead": ["status.call", "backup.request"]},
     "status.stimmed": {"like": "status", "own_seconds": 20, "squad_seconds": 6,
                        "gesture": "ACT_SIGNAL_ACKNOWLEDGE", "instead": ["acknowledge.plain", "acknowledge.moving"]},
     "status.fire_gap": {"like": "status", "topic": "keep_firing", "priority": 58, "own_seconds": 60,

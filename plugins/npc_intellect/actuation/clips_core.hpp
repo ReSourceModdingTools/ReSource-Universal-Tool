@@ -98,6 +98,7 @@ struct ModelClip
     const Clip* clip = nullptr;
     std::string name; // as the game knows it
     int sequence = -1;
+    double blend_s = 0; // from the pose before, 0: as every clip
 };
 
 struct ClipWish
@@ -309,6 +310,8 @@ struct ActuationSettings
     double lane_step_s = 0;  // the lanes of all soldiers are tested this often, never less than each frame
     double lane_active_s = 0; // a soldier who fired within this time has a line of fire
     double clip_blend_s = 0; // into a clip that is played once
+    double lie_blend_s = 0;  // into the clip a downed man lies there with
+    double lie_wait_s = 0;   // so long whoever shows how he falls has time to begin
     bool alert_idle = true; // with an enemy he never stands at ease
     bool ended_clips_fade = true; // a clip that stands at its end fades into the next one as well
     double reaction_blend_s = 0; // what he did before is gone so soon from under a clip that shows a hit

@@ -167,6 +167,7 @@ class Reader
         out.cut_before = list(section, "cut_before");
         maybe(section, "hold_death", out.hold_death);
         maybe(section, "dies", out.dies);
+        maybe(section, "room", out.room);
         if (out.clips.empty())
             wrong(where + " names no clips");
         return out;
@@ -196,6 +197,7 @@ class Reader
         seconds(section, "seconds", out.low, out.high, where);
         word(section, "root", kRoots, out.root, where);
         word(section, "drag", kDrags, out.drag, where);
+        maybe(section, "blend_s", out.blend);
         each(section.nested("effects"), where + " effects", [&](const Json& item, const std::string& place) {
             MedicEffectRow effect;
             SettingsSection row(&item, place, report_);
@@ -324,6 +326,7 @@ bool read_medic_settings(std::string_view source, MedicSettings& out, Problems& 
         {
             SettingsSection safety(top.nested("safety"), "safety", report);
             next.deadly = reader.list(safety, "deadly_events");
+            next.drops = reader.list(safety, "drop_events");
             safety.positive("margin_s", next.margin);
             safety.positive("least_s", next.least);
         }

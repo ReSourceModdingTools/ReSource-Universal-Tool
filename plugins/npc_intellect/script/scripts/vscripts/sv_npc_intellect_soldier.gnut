@@ -306,12 +306,12 @@ bool function NpcIntellect_HoldDeath( entity npc, int on, string eventKind, floa
 
 void function KeepFromDeath( entity npc, var damageInfo )
 {
-    if ( DamageInfo_GetForceKill( damageInfo ) || npc in file.letDie )
+    if ( npc in file.letDie )
         return
-    if ( NpcIntellect_ApplyHitRules( npc, damageInfo ) )
+    if ( DamageInfo_GetForceKill( damageInfo ) || NpcIntellect_ApplyHitRules( npc, damageInfo ) )
     {
         if ( npc in file.deaths )
-            delete file.deaths[ npc ]
+            DiesNow( npc, damageInfo, false )
         return
     }
     if ( !( npc in file.deaths ) )
@@ -322,8 +322,7 @@ void function KeepFromDeath( entity npc, var damageInfo )
     DeathHold hold = file.deaths[ npc ]
     if ( hold.told && Time() >= hold.until )
     {
-        delete file.deaths[ npc ]
-        NpcIntellect_LeaveBody( npc )
+        DiesNow( npc, damageInfo, true )
         return
     }
 
@@ -334,6 +333,16 @@ void function KeepFromDeath( entity npc, var damageInfo )
     hold.inflictor = DamageInfo_GetInflictor( damageInfo )
     hold.source = DamageInfo_GetDamageSourceIdentifier( damageInfo )
     TakeOutOfFight( npc, hold, DamageInfo_GetAttacker( damageInfo ) )
+}
+
+// This hit kills him. Whoever lies on the ground already dies as he lies: the clips the game has for a death all begin
+// with a man on his feet. `whole`: the hit does not tear him apart, so his body can stay.
+void function DiesNow( entity npc, var damageInfo, bool whole )
+{
+    DeathHold hold = file.deaths[ npc ]
+    delete file.deaths[ npc ]
+    if ( hold.told && !( whole && NpcIntellect_LeaveBody( npc ) ) )
+        DamageInfo_AddCustomDamageType( damageInfo, DF_RAGDOLL )
 }
 
 void function TakeOutOfFight( entity npc, DeathHold hold, entity attacker )
@@ -372,8 +381,9 @@ bool function NpcIntellect_GetUp( entity npc )
     return true
 }
 
-// He dies now, by the hand of whoever gave him the hit that was held back.
-bool function NpcIntellect_LetDie( entity npc )
+// He dies now, by the hand of whoever gave him the hit that was held back. `lies`: he is on the ground, so the game
+// must not play how a standing man dies.
+bool function NpcIntellect_LetDie( entity npc, int lies )
 {
     if ( !IsAlive( npc ) )
         return false
@@ -396,8 +406,10 @@ bool function NpcIntellect_LetDie( entity npc )
 
     file.letDie[ npc ] <- true
     Remember( npc )
-    NpcIntellect_LeaveBody( npc )
-    npc.Die( attacker, inflictor, { damageSourceId = source } )
+    int kind = 0
+    if ( lies != 0 && !NpcIntellect_LeaveBody( npc ) )
+        kind = DF_RAGDOLL
+    npc.Die( attacker, inflictor, { damageSourceId = source, scriptType = kind } )
     return true
 }
 
@@ -438,7 +450,7 @@ void function TakeOverEvent( string name )
         if ( who in file.killHeld )
             return
         if ( who in file.deaths )
-            NpcIntellect_LetDie( who )
+            NpcIntellect_LetDie( who, 1 )
         else
             file.stockEvents[ name ]( who )
     }

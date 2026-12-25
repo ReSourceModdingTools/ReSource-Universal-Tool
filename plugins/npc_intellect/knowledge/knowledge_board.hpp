@@ -129,6 +129,8 @@ class KnowledgeBoard final : public Knowledge
     // He laid down his weapon, or took it up again. While he has none he tells nobody anything and nobody counts him.
     void surrendered(Handle who, bool on);
     bool has_surrendered(Handle who) const;
+    // Out of the fight on the ground, or back in it. He still notices what goes on, but he tells nobody.
+    void downed(Handle who, bool on);
 
     // What a script or an order says. It is marked as told by script and goes through the same doors as a report.
     bool tell_member(Handle soldier, Handle who, const Vec3& position, float error_radius, double confidence);
@@ -385,6 +387,7 @@ class KnowledgeBoard final : public Knowledge
     std::map<std::string, MarkedArea> areas_;
     std::vector<Shake> shakes_;
     std::set<Handle> yielded_;
+    std::set<Handle> downed_;
 };
 
 // Everything of the module that script can read, set and call. `problems` gets what the registry refused.

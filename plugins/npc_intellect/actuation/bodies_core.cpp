@@ -205,6 +205,7 @@ bool ActuationCore::start_clip(const ClipPart& part, const Vec3* at, const doubl
         return false;
     ModelClip clip;
     clip.name = part.sequence;
+    clip.blend_s = part.blend_s;
     const bool calm = row && !row->downed && !row->stood_down && hands_.relaxed(npc) && !hands_.threatened(npc);
     if (at && yaw ? !hands_.place_clip(npc, clip, *at, *yaw) : !hands_.play_clip(npc, clip, yaw))
     {
@@ -217,6 +218,7 @@ bool ActuationCore::start_clip(const ClipPart& part, const Vec3* at, const doubl
     SoldierHands& held = row ? *row : guests_[npc];
     hold_clip(npc, held, part.sequence, end, calm && !part.steady ? ClipRule::suspicion : ClipRule::time,
               part.action);
+    held.lies = held.downed;
     held.clip_repeats = part.repeats_s > end.seconds ? now_ + part.repeats_s : 0;
     tell("actuation.clip", npc, part.sequence);
     return true;
@@ -394,7 +396,7 @@ bool ActuationCore::set_downable(Handle npc, bool on)
         return false;
     if (row->downed && !on)
     {
-        if (!let_die(npc, *row))
+        if (!let_die(npc, *row, row->lies))
             return false;
         tell("soldier.bled_out", npc, {}, row->hit.attacker);
         return true;
@@ -412,7 +414,7 @@ bool ActuationCore::drop_weapon(Handle npc, std::string& error)
     SoldierHands* const row = find(npc);
     const char* const why = !row                                 ? "he is not managed"
                             : row->weapon_down || row->stood_down ? "he holds none"
-                            : row->downed || row->dies           ? "he is out of the fight"
+                            : row->dies                          ? "he is out of the fight"
                             : row->riding                        ? "he is on a line"
                                                                  : nullptr;
     if (why || settings_.jobs.drop_weapon.empty() ||
@@ -478,7 +480,34 @@ void ActuationCore::lie(Handle npc)
     std::string error;
     ClipPart part{npc, lying_clip(npc), 0, true};
     part.action = kLieAction;
-    start_clip(part, nullptr, nullptr, true, error);
+    part.blend_s = settings_.lie_blend_s;
+    // Turned as he is: the clip is placed then, which is what takes the time to blend.
+    BodyFacts facts;
+    const bool seen = hands_.body(npc, facts);
+    const double yaw = seen ? std::atan2(facts.aim.y, facts.aim.x) * kDegrees : 0;
+    start_clip(part, nullptr, seen ? &yaw : nullptr, true, error);
+}
+
+// Whoever shows how he falls, or what is done with him next, comes with his clip after this tick. The pose before holds
+// until then, but the game does not get him back.
+void ActuationCore::step_down(Handle npc, SoldierHands& row, double now)
+{
+    const bool runs = hands_.clip_runs(npc);
+    if (runs && !row.clip.empty())
+    {
+        row.lies_at = 0;
+        return;
+    }
+    if (row.lies_at <= 0)
+        row.lies_at = now + (runs || !row.lies ? settings_.lie_wait_s : 0);
+    if (now >= row.lies_at)
+        lie(npc);
+}
+
+bool ActuationCore::lies(Handle npc) const
+{
+    const SoldierHands* const row = find(npc);
+    return row && row->downed && row->lies;
 }
 
 bool ActuationCore::disable(Handle npc, std::string& error)
@@ -572,6 +601,8 @@ void ActuationCore::note_death_held(Handle npc, Handle attacker)
         // What he played goes on until this tick gives him the next clip.
         row->clip.clear();
         row->downed = true;
+        row->lies = false;
+        row->lies_at = 0;
         Event event;
         event.kind = "soldier.downed";
         event.time = now_;
@@ -590,7 +621,7 @@ void ActuationCore::note_death_held(Handle npc, Handle attacker)
     const ClipPart part{npc, row->dying, hands_.clip_seconds(npc, row->dying)};
     if (!clip_end(npc, part, end, error) || !survive(npc, end, error) || !hands_.play_clip(npc, clip, nullptr))
     {
-        let_die(npc, *row);
+        let_die(npc, *row, false);
         return;
     }
     row->dies = true;
@@ -599,10 +630,11 @@ void ActuationCore::note_death_held(Handle npc, Handle attacker)
     hold_clip(npc, *row, row->dying, end, ClipRule::time, kDyingAction);
 }
 
-bool ActuationCore::let_die(Handle npc, SoldierHands& row)
+// `lies`: he is on the ground already, so the game must not play how a standing man dies.
+bool ActuationCore::let_die(Handle npc, SoldierHands& row, bool lies)
 {
     row.dies = false;
-    return hands_.script_job(settings_.jobs.let_die, npc, kNoHandle, nullptr, 1) ||
+    return hands_.script_job(settings_.jobs.let_die, npc, kNoHandle, nullptr, lies ? 1 : 0) ||
            refuse("the loaded scripts cannot let him die");
 }
 

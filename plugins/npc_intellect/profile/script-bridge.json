@@ -612,9 +612,10 @@
   "soldier.let_die": [
    {
     "function": "NpcIntellect_LetDie",
-    "signature": "bool functionref( entity )",
+    "signature": "bool functionref( entity, int )",
     "args": [
-     { "type": "entity", "from": "source" }
+     { "type": "entity", "from": "source" },
+     { "type": "int", "from": "on" }
     ]
    }
   ],
@@ -643,11 +644,14 @@
   "remains.keep_bodies": [
    {
     "function": "NpcIntellect_KeepBodies",
-    "signature": "bool functionref( int, string, string )",
+    "signature": "bool functionref( int, string, string, string, float, float )",
     "args": [
      { "type": "int", "from": "on" },
      { "type": "string", "value": "script.body_left" },
-     { "type": "string", "value": "kill gib" }
+     { "type": "string", "value": "kill gib" },
+     { "type": "string", "value": "CHESTFOCUS" },
+     { "type": "float", "value": 24.0 },
+     { "type": "float", "value": 0.2 }
     ]
    }
   ],

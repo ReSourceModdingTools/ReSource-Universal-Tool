@@ -411,6 +411,20 @@ bool KnowledgeBoard::has_surrendered(Handle who) const
     return yielded_.contains(who);
 }
 
+void KnowledgeBoard::downed(Handle who, bool on)
+{
+    if (who == kNoHandle || !ready())
+        return;
+    if (!on)
+    {
+        downed_.erase(who);
+        return;
+    }
+    downed_.insert(who);
+    reports_.lost(who);
+    std::erase_if(worries_, [&](const Worry& worry) { return worry.speaker == who; });
+}
+
 void KnowledgeBoard::surrendered(Handle who, bool on)
 {
     if (who == kNoHandle || !ready())

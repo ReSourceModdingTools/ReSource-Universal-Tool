@@ -404,6 +404,110 @@ def bind_physics(exe, root):
     assert (root / "packed.rpak").read_bytes() == bound.read_bytes()
 
 
+def skin_names(exe, root):
+    """Skins without names get them, when a package is made and in a finished one, and nothing else changes."""
+    assets = root / "assets"
+    assets.mkdir()
+    skins = {"plain": 1, "lost": 5, "named": 3, "large": 9000, "last": 2}
+    guids = {}
+    for index, (name, count) in enumerate(skins.items()):
+        studio = bytearray(548)
+        struct.pack_into("<4sI", studio, 0, b"IDST", 54)
+        guids[name] = [0xABC0000000000000 + index * 2, 0xABC0000000000001 + index * 2]
+        texture = len(studio)
+        for guid in guids[name]:
+            studio += struct.pack("<iQ", 0, guid)
+        table = len(studio)
+        studio += struct.pack(f"<{count * 3}H", *(i % 2 for i in range(count * 3)))
+        studio += bytes(-len(studio) % 4)
+        if name == "named":
+            at = len(studio) + 8
+            studio += struct.pack("<2i", at, at + 6) + b"elite\0\0"
+        elif count > 1:
+            # What followed the skins in the models that lost their names: data that is no offset.
+            studio += struct.pack("<4i", -5, 7, 1 << 28, 3) + b"tail" * index
+        struct.pack_into("<i", studio, 80, len(studio))
+        struct.pack_into("<2i", studio, 208, 2, texture)
+        struct.pack_into("<3i", studio, 224, 3, count, table)
+        (assets / f"{name}.rmdl").write_bytes(studio)
+        (assets / f"{name}.vg").write_bytes(struct.pack("<4s3I", b"0tVG", 1, 0, 4096) + name.encode() * 700 + bytes(4096))
+    document = {
+        "name": "skins", "version": 8, "assetsDir": "assets", "outputDir": "built", "keepClientOnly": True,
+        "streamFileMandatory": "paks/Win64/skins.starpak",
+        "files": [{"_type": "mdl_", "_path": f"{name}.rmdl"} for name in skins],
+    }
+    manifest = root / "build.json"
+    manifest.write_text(json.dumps(document), encoding="utf-8")
+    built = invoke(exe, manifest)
+    assert built.stderr.count("had no names") == 3
+    package = root / "built/skins.rpak"
+
+    def models(path):
+        data, image, out = path.read_bytes(), Image(path), {}
+        assert struct.unpack_from("<Q", data, 24)[0] == len(data) == struct.unpack_from("<Q", data, 48)[0]
+        mandatory, optional, segments, pages = struct.unpack_from("<4H", data, 72)
+        pointers, count, uses = struct.unpack_from("<3I", data, 84)
+        entry = 128 + mandatory + optional + segments * 16 + pages * 12 + pointers * 8
+        used = {image.target(entry + count * 80 + i * 8) for i in range(uses)}
+        for i in range(count):
+            head = image.target(entry + i * 80 + 16)
+            at = image.target(head)
+            studio = data[at : at + struct.unpack_from("<i", data, at + 80)[0]]
+            width, families, table = struct.unpack_from("<3i", studio, 224)
+            texture = struct.unpack_from("<i", studio, 212)[0]
+            names = []
+            if families > 1:
+                offsets = struct.unpack_from(f"<{families - 1}i", studio, (table + 2 * width * families + 3) & ~3)
+                if all(548 <= offset < len(studio) for offset in offsets):
+                    names = [studio[offset : studio.index(0, offset)].decode() for offset in offsets]
+            assert {at + texture + 4, at + texture + 16} <= used
+            out[image.text(image.target(head + 16))] = (
+                names, studio[table : table + 2 * width * families], [struct.unpack_from("<Q", studio, texture + 4 + k)[0] for k in (0, 12)],
+                data[head + 64 : head + 104], image.u32(head + 4) % 64)
+        return out
+
+    def check(path):
+        for (route, found), (name, count) in zip(models(path).items(), skins.items()):
+            expected = ["elite", ""] if name == "named" else [f"skin{i}" for i in range(1, count)]
+            assert found[0] == expected and found[2] == guids[name] and found[4] == 0, route
+            assert found[1] == struct.pack(f"<{count * 3}H", *(i % 2 for i in range(count * 3)))
+
+    check(package)
+    assert invoke(exe, "-name-skins", package).stdout == ""
+    invoke(exe, "-name-skins", package, "--output", root / "none.rpak")
+    assert not (root / "none.rpak").exists()
+
+    # The same package as it was made before names were added.
+    raw = bytearray(package.read_bytes())
+    broken = root / "broken.rpak"
+    image = Image(package)
+    mandatory, optional, segments, pages = struct.unpack_from("<4H", raw, 72)
+    entry = 128 + mandatory + optional + segments * 16 + pages * 12 + struct.unpack_from("<I", raw, 84)[0] * 8
+    for i, (name, count) in enumerate(skins.items()):
+        if name in ("plain", "named"):
+            continue
+        at = image.target(image.target(entry + i * 80 + 16))
+        width, families, table = struct.unpack_from("<3i", raw, at + 224)
+        struct.pack_into("<i", raw, at + ((table + 2 * width * families + 3) & ~3), 1 << 28)
+    broken.write_bytes(raw)
+    assert invoke(exe, "-name-skins", broken, success=False).stdout.count("without names") == 3
+    before = models(broken)
+    fixed = root / "fixed.rpak"
+    assert invoke(exe, "-name-skins", broken, "--output", fixed).stdout.count("skins named") == 3
+    check(fixed)
+    assert [row[1:] for row in before.values()] == [row[1:] for row in models(fixed).values()]
+    assert broken.read_bytes() == raw
+    (root / "skins.starpak").write_bytes((root / "built/skins.starpak").read_bytes())
+    inspect(fixed)
+
+    # A compressed package stays compressed.
+    invoke(exe, "-compress", broken)
+    invoke(exe, "-name-skins", broken, "--output", root / "packed.rpak")
+    assert (root / "packed.rpak").read_bytes()[7] & 0x80
+    invoke(exe, "-decompress", root / "packed.rpak")
+    assert (root / "packed.rpak").read_bytes() == fixed.read_bytes()
+
+
 def main():
     parser = argparse.ArgumentParser(description="Exercise the packer with authored disposable inputs.")
     parser.add_argument("executable", type=lambda value: Path(value).resolve(strict=True))
@@ -452,6 +556,8 @@ def main():
         sequence_order(args.executable, Path(directory))
     with tempfile.TemporaryDirectory(prefix="repackage-") as directory:
         bind_physics(args.executable, Path(directory))
+    with tempfile.TemporaryDirectory(prefix="repackage-") as directory:
+        skin_names(args.executable, Path(directory))
     print("v7/v8 atlas, engine types, creation time, native structure, repeat build, Zstandard roundtrip, and negative cases passed.")
 
 

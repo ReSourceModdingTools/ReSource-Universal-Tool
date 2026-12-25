@@ -8,6 +8,7 @@ import sys
 import tempfile
 import types
 import unittest
+import unittest.mock
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -220,6 +221,73 @@ class Bundles(unittest.TestCase):
             for name in ('ui.rpak', 'ui(2).rpak', 'ui(11).rpak', 'ui_mp(20).rpak'):
                 (Path(temp) / name).touch()
             self.assertEqual(rui_hud.newest(Path(temp), 'ui', r'\((\d+)\)$').name, 'ui(11).rpak')
+
+
+class RosterScriptTests(unittest.TestCase):
+    def test_the_roster_registers_every_model_on_both_sides(self):
+        module = recipe('tf2-pilots')
+        with tempfile.TemporaryDirectory() as folder:
+            module.roster_scripts(folder, module.ROSTER_ID, ['mdl/b.rmdl', 'mdl/a.rmdl', 'mdl/a.rmdl'], {'idcolor_ally': '1 1 1 8'})
+            scripts = Path(folder) / 'scripts/vscripts'
+            name, = [p.name for p in scripts.glob('*.gnut')]
+            text = (scripts / name).read_text(encoding='utf-8')
+            self.assertIn(name, (scripts / 'scripts.rson').read_text(encoding='utf-8'))
+        for model in ('mdl/a.rmdl', 'mdl/b.rmdl'):
+            self.assertEqual(text.count(f'PrecacheModel( $"{model}" )'), 2)
+        for prefix in ('CodeCallback', 'ClientCodeCallback'):
+            self.assertEqual(text.count(f'function {prefix}_ReSource_TitanfallPilotRoster_ModInit'), 2)
+        server, client = text.split('#if CLIENT\nvoid')
+        self.assertNotIn('SetConVarString', server)
+        self.assertIn('SetConVarString( "idcolor_ally", "1 1 1 8" )', client)
+
+    def test_the_glow_settings_come_from_the_source_and_only_those_the_game_has(self):
+        import source_entity_colors
+
+        start, code = 0x1000, 0x400
+        strings = b'\0idcolor_a\0idcolor_b\0other\0' + b'1 1 1 8\0'
+        at = {word: 0x100 + strings.index(word) for word in (b'idcolor_a', b'idcolor_b', b'other', b'1 1 1 8')}
+        body = b''
+        for word in (b'idcolor_a', b'idcolor_b', b'other'):
+            here = len(body)
+            body += b'\x4c\x8d\x05' + struct.pack('<i', at[b'1 1 1 8'] - here - 7) + b'\x48\x8d\x15' + struct.pack('<i', at[word] - here - 14)
+        head = bytearray(code)
+        struct.pack_into('<I', head, 60, 64)
+        struct.pack_into('<HH', head, 64 + 6, 1, 0)
+        struct.pack_into('<H', head, 64 + 20, 0)
+        struct.pack_into('<III', head, 64 + 24 + 12, start, 0x200, code)
+        with tempfile.TemporaryDirectory() as folder:
+            client, game = Path(folder) / 'client.dll', Path(folder) / 'game.exe'
+            client.write_bytes(head + body.ljust(0x100, b'\xcc') + strings.ljust(0x100, b'\0'))
+            game.write_bytes(b'\0idcolor_a\0other\0')
+            self.assertEqual({'idcolor_a': '1 1 1 8'}, source_entity_colors.entity_colors(client, game))
+            game.write_bytes(b'\0')
+            with self.assertRaises(ValueError):
+                source_entity_colors.entity_colors(client, game)
+
+    def test_a_staged_pak_opens_the_streams_of_its_own_mod(self):
+        import universal_redeploy as redeploy
+        import universal_tf2port as tf2port
+
+        tables = b'paks\\Win64\\own.starpak\0paks/Win64/game.starpak\0', b'paks/Win64/own.opt.starpak\0'
+        head = bytearray(128)
+        size = 128 + sum(map(len, tables)) + 4
+        struct.pack_into('<4sHH', head, 0, b'RPak', 8, 0)
+        struct.pack_into('<Q', head, 24, size)
+        struct.pack_into('<Q', head, 48, size)
+        struct.pack_into('<HH', head, 72, *map(len, tables))
+        with tempfile.TemporaryDirectory() as folder:
+            pak = Path(folder) / 'own.rpak'
+            pak.write_bytes(head + b''.join(tables) + b'BODY')
+            for name in ('own.starpak', 'own.opt.starpak'):
+                (Path(folder) / name).write_bytes(b'x')
+            with unittest.mock.patch.object(tf2port, 'check_effects'):
+                tf2port.stage_paks([pak], Path(folder) / 'Mod', 'Win64')
+            made = Path(folder) / 'Mod/paks/Win64/own.rpak'
+            info = redeploy.rpak_info(made)
+            self.assertEqual(['mods/Mod/paks/Win64/own.starpak', 'paks/Win64/game.starpak', 'mods/Mod/paks/Win64/own.opt.starpak'],
+                             [s['ref'] for s in info['streams']])
+            self.assertEqual(made.stat().st_size, info['decompressed_bytes'])
+            self.assertTrue(made.read_bytes().endswith(b'BODY'))
 
 
 if __name__ == '__main__':

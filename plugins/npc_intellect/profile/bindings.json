@@ -971,6 +971,10 @@
      ]
     },
     "entity": {
+     "flags": [
+      "0xd8",
+      4
+     ],
      "sequence": [
       "0xfe0",
       4
@@ -2367,6 +2371,9 @@
      "poses": 12,
      "blends": 6,
      "layers": 9
+    },
+    "entity_flag": {
+     "highlights": "0x8000"
     },
     "blend_flag": {
      "skips": "0x8000"

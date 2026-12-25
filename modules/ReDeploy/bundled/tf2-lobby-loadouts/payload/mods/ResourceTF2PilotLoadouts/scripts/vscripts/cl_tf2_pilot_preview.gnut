@@ -111,14 +111,17 @@ string function TF2PilotPreview_CameraSequence(string presentation)
  return presentation == "weapon" ? "camera_menu_loadout_edit_idle_01" : "camera_menu_loadout_idle_01"
 }
 
-// Without a Titanfall 2 pilot there is no camera animation. Then the camera looks at the whole model from the front.
-void function TF2PilotPreview_PlaceCamera(entity model)
+// Without a Titanfall 2 pilot there is no camera animation. Then the camera looks at the whole model from the front, with
+// the model beside the lists. A client prop reports no bounds, so its height comes from its head and the player's hull.
+void function TF2PilotPreview_PlaceCamera(entity player, entity model)
 {
- vector mins = model.GetBoundingMins()
- vector maxs = model.GetBoundingMaxs()
- float height = maxs.z - mins.z
- vector middle = file.origin + <0, 0, (mins.z + maxs.z) * 0.5>
- file.cameraTarget.SetOrigin(middle + AnglesToForward(file.angles) * height * 2.0)
+ float height = player.GetPlayerMaxs().z
+ int head = model.LookupAttachment("HEADFOCUS")
+ if (head > 0)
+  height = max(height, model.GetAttachmentOrigin(head).z - model.GetOrigin().z)
+ vector toCamera = AnglesToForward(file.angles) * height * 1.7
+ vector side = AnglesToRight(file.angles) * height * 0.45
+ file.cameraTarget.SetOrigin(file.origin + <0, 0, height * 0.5> + toCamera + side)
  file.cameraTarget.SetAngles(AnglesCompose(file.angles, <0,180,0>))
 }
 
@@ -266,10 +269,7 @@ void function UIToClient_TF2PilotPreview_Set(string pilotId, int camoIndex, stri
   else if (bodyChanged && file.model.LookupSequence("ACT_MP_MENU_LOBBY_SELECT_IDLE") != -1)
    file.model.Anim_NonScriptedPlay("ACT_MP_MENU_LOBBY_SELECT_IDLE")
  }
- if (bodyChanged && !sourcePilot)
-  TF2PilotPreview_PlaceCamera(file.model)
-
- if (createdScene || presentationChanged)
+ if (createdScene || presentationChanged || (bodyChanged && !sourcePilot))
  {
   file.cameraRevision++
   thread TF2PilotPreview_ActivateCamera(player, file.camera, file.cameraTarget, file.cameraRevision)
@@ -292,6 +292,8 @@ void function TF2PilotPreview_ActivateCamera(entity player, entity camera, entit
   return
  if (file.camera != camera || file.cameraTarget != cameraTarget)
   return
+ if (!IsValid(file.scene))
+  TF2PilotPreview_PlaceCamera(player, file.model)
  camera.SetTarget(cameraTarget, 50.0, false, EASING_CUBIC_INOUT, 0.0)
  player.SetScriptMenuOn()
  player.SetMenuCameraEntityWithAudio(camera)
@@ -315,16 +317,32 @@ vector function TF2PilotPreview_FindClearSceneOrigin(entity player, entity envir
  }
  vector hullMins = <-radius,-radius,-radius>
  vector hullMaxs = <radius,radius,radius>
- // Native coordinate limits bound the one-time search. Two radii keep the
- // lowest extent of each candidate above the previous scene volume.
- for (float height = nearby.z + radius * 2.0; height + radius < MAX_WORLD_COORD_BUFFER; height += radius * 2.0)
+ // A map can lie anywhere between the native coordinate limits, also just below the top one. So the search goes up and
+ // down from the player, nearest place first, and then does the same in the columns around it.
+ float step = radius * 2.0
+ int reach = int(2.0 * MAX_WORLD_COORD_BUFFER / step) + 1
+ for (int ring = 0; ring <= reach; ring++)
  {
-  vector candidate = <nearby.x,nearby.y,height>
-  TraceResults result = TraceHull(candidate, candidate, hullMins, hullMaxs, [player,environment], TRACE_MASK_SOLID, TRACE_COLLISION_GROUP_NONE)
-  if (!result.startSolid && result.fraction == 1.0)
+  for (int x = -ring; x <= ring; x++)
   {
-   printt("[TF2PilotPreview] Isolated frontend scene", candidate, "clearance radius", radius)
-   return candidate
+   for (int y = -ring; y <= ring; y++)
+   {
+    if (abs(x) != ring && abs(y) != ring)
+     continue
+    for (int level = 1; level <= reach * 2; level++)
+    {
+     int z = level % 2 == 1 ? (level + 1) / 2 : -level / 2
+     vector candidate = nearby + <x, y, z> * step
+     if (max(max(fabs(candidate.x), fabs(candidate.y)), fabs(candidate.z)) + radius >= MAX_WORLD_COORD_BUFFER)
+      continue
+     TraceResults result = TraceHull(candidate, candidate, hullMins, hullMaxs, [player,environment], TRACE_MASK_SOLID, TRACE_COLLISION_GROUP_NONE)
+     if (!result.startSolid && result.fraction == 1.0)
+     {
+      printt("[TF2PilotPreview] Isolated frontend scene", candidate, "clearance radius", radius)
+      return candidate
+     }
+    }
+   }
   }
  }
  printt("[TF2PilotPreview] No collision-free frontend volume found; provide a menu_scene_ref on this map")

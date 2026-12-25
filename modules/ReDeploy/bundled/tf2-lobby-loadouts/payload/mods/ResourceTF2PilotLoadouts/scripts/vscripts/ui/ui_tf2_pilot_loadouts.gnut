@@ -424,8 +424,9 @@ void function TF2Loadout_Refresh(var displayPanel = null)
         table record = TF2Loadout_Record( field, slot )
         var button = Hud_GetChild( panel, expect string( field.button ) )
         bool hasImage = "image" in record && record.image != $""
-        Hud_SetVisible( button, true )
         bool available = TF2Loadout_FieldAvailable(field, slot)
+        // Not every source widget has an "isVisible" input, so the control itself is hidden.
+        Hud_SetVisible( button, available )
         Hud_SetEnabled( button, available )
         Hud_SetLocked( button, false )
         var rui = Hud_GetRui( button )
@@ -585,7 +586,8 @@ void function TF2Loadout_Close()
 void function TF2Loadout_Rename( var button )
 {
     string name = Hud_GetUTF8Text( button )
-    if ( name != "" )
+    // A name of only spaces leaves the old one, as in Titanfall 2.
+    if ( strip( name ) != "" )
         file.slots[file.active].name = name
     TF2Loadout_Save()
 }

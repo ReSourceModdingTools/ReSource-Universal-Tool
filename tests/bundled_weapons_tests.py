@@ -151,7 +151,7 @@ class NamesOfAssets(unittest.TestCase):
             return path
 
         source = object.__new__(build.tf2port.Source)
-        source._surfaces, source.data = {}, {'surfaces': 'scripts/list.txt', 'surface_file': 'x^'}
+        source._surfaces, source.loose, source.data = {}, False, {'surfaces': 'scripts/list.txt', 'surface_file': 'x^'}
         source.tools = types.SimpleNamespace(extract=extract, locate=lambda index, names: {n: [{'package': 'p'}] for n in names})
         source._index = lambda: None
         with tempfile.TemporaryDirectory() as top, unittest.mock.patch.object(

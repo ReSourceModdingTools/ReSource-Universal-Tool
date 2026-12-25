@@ -43,6 +43,8 @@ global function DEV_TestHackSpectre
 global function DEV_TestRack
 global function DEV_TestTitanStun
 global function DEV_TestTitanFear
+global function DEV_TestFollow
+global function DEV_TestDismiss
 global function DEV_TestSecondWeapon
 global function DEV_TestWeapon
 global function DEV_TestWeapons
@@ -422,6 +424,8 @@ void function DEV_NpcHelp()
 	printt( "DEV_TestTitanStun()              the comms soldier slows your Titan, be in one or have one near" )
 	printt( "DEV_TestTitanFear()              grunts run from your Titan, or from a Reaper, into a building: stand near one" )
 	printt( "DEV_TestSecondWeapon()           who carries a launcher on his back changes to it against a Reaper or a Titan and back for you" )
+	printt( "DEV_TestFollow()                 2 of 3 friendly riflemen come along with you, also while enemies fight you" )
+	printt( "DEV_TestDismiss()                those who follow you stop it, their squad has them again" )
 	printt( "DEV_TestWeapon( weapon )         a soldier shoots at you with 1 weapon" )
 	printt( "DEV_TestWeapons( role )          every weapon of a role, 1 after the other, \"\" is all roles" )
 	printt( "DEV_TestRole( role )             2 enemies of 1 role fight you: \"anti_titan\", \"demolitionist\" ..." )
@@ -2462,6 +2466,50 @@ void function TestSecondWeapon_Thread()
 		}
 		wait 0.25
 	}
+}
+
+void function DEV_TestFollow()
+{
+	thread TestFollow_Thread()
+}
+
+void function TestFollow_Thread()
+{
+	int run = NpcTest_Begin( "follow", "walk away: 2 friendly riflemen come along and fight whom you meet, the 3rd stays. DEV_TestDismiss() sends them back to their squad", "script.soldier_led,script.follow_trigger,squad.plan,actuation.leg" )
+	entity player = NpcTest_Player()
+	array<entity> soldiers = NpcTest_Squad( "rifleman,rifleman,rifleman", player.GetTeam(), NpcTest_Place( player, 300.0, 0.0 ), player.GetAngles().y )
+	if ( soldiers.len() == 0 )
+		return
+	wait 1.0
+	if ( NpcTest_Over( run, soldiers ) || !IsAlive( player ) )
+		return
+	foreach ( int i, entity soldier in soldiers )
+	{
+		if ( i < 2 && IsAlive( soldier ) && !NpcIntellect_FollowPlayer( soldier, player ) )
+			printt( "NPC test:", soldier, "does not follow you" )
+	}
+	array<entity> enemies = NpcTest_Facing( "rifleman,rifleman", 2500.0, 0.0 )
+	thread NpcTest_Watch( run, soldiers )
+	while ( !NpcTest_Over( run, soldiers ) && IsValid( player ) )
+	{
+		foreach ( int i, entity soldier in soldiers )
+		{
+			if ( IsAlive( soldier ) )
+				printt( "NPC test:", soldier, "led", NpcTest_Text( NpcTest_Get( "actuation.led", soldier ) ), "at", Distance( soldier.GetOrigin(), player.GetOrigin() ), "from you" )
+		}
+		wait 4.0
+	}
+}
+
+void function DEV_TestDismiss()
+{
+	entity player = NpcTest_Player()
+	if ( !IsValid( player ) )
+		return
+	array<entity> followers = NpcIntellect_GetFollowers( player )
+	printt( "NPC test:", followers.len(), "followers are dismissed" )
+	foreach ( entity soldier in followers )
+		NpcIntellect_StopFollowing( soldier )
 }
 
 // Console: script DEV_TestWeapon( "mp_weapon_tf2_epg" )

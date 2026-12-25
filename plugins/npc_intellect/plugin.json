@@ -189,6 +189,10 @@
       "to": "mods/ResourceNpcIntellect/scripts/vscripts/sv_npc_intellect_ropes.gnut"
     },
     {
+      "from": "plugins/npc_intellect/script/scripts/vscripts/sv_npc_intellect_follow.gnut",
+      "to": "mods/ResourceNpcIntellect/scripts/vscripts/sv_npc_intellect_follow.gnut"
+    },
+    {
       "from": "plugins/npc_intellect/script/scripts/vscripts/sv_npc_intellect_duty.gnut",
       "to": "mods/ResourceNpcIntellect/scripts/vscripts/sv_npc_intellect_duty.gnut"
     },

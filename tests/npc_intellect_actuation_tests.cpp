@@ -495,6 +495,11 @@ struct FakeHands final : EngineHands
         out = arc;
         return arc_known;
     }
+    std::set<Handle> followers;
+    bool follows_player(Handle who) const override
+    {
+        return followers.count(who) != 0;
+    }
     std::set<Handle> heavy;
     bool heavy_armor(Handle who) const override
     {
@@ -1299,6 +1304,22 @@ void script_job_tests()
         check(scene.core.leg(kSoldier) == LegState::arrived, "and he arrives");
         scene.hands.bare = false;
         check(!scene.core.unarmed(kSoldier), "with a weapon he is one of the others");
+    }
+    {
+        Scene scene;
+        LegRequest leg;
+        leg.point = {600, 0, 0};
+        check(!scene.data.settings.jobs.lead_event.empty() && !scene.core.led(kSoldier), "nobody leads him at first");
+        scene.core.move_to(kSoldier, leg);
+        check(scene.core.set_led(kSoldier, true) && scene.core.led(kSoldier) &&
+                  scene.core.leg(kSoldier) == LegState::none,
+              "the way of his squad ends when a player leads him");
+        check(!scene.core.move_to(kSoldier, leg), "his squad sends him nowhere then");
+        check(scene.core.set_led(kSoldier, false) && !scene.core.led(kSoldier) && scene.core.move_to(kSoldier, leg),
+              "dismissed he takes orders again");
+        scene.hands.followers.insert(kSoldier);
+        check(scene.core.led(kSoldier) && !scene.core.move_to(kSoldier, leg),
+              "the game's own following of a player counts the same");
     }
     {
         Scene scene;

@@ -371,6 +371,11 @@ class Actuation
     {
         return false;
     }
+    // He follows a player with the game's own behavior, or a script leads him: where he goes is not up to his squad.
+    virtual bool led(Handle) const
+    {
+        return false;
+    }
     // False: he stays where he is.
     virtual bool ride(Handle, const RideRequest&, std::string&)
     {

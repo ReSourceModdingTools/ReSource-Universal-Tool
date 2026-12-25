@@ -63,7 +63,7 @@
   "sprints": ["ACT_SPRINT", "ACT_SPRINT_FORWARD", "ACT_SPRINT_BACKWARD", "ACT_SPRINT_LEFT", "ACT_SPRINT_RIGHT", "ACT_SPRINT_RUNAWAY"]
  },
  "script_jobs": {
-  "about": "Rows of script-bridge.json. hit_event, ride_event, death_event and weapon_event are what the scripts publish.",
+  "about": "Rows of script-bridge.json. hit_event, ride_event, death_event, weapon_event and lead_event are what the scripts publish.",
   "watch_hits": "soldier.watch_hits",
   "hit_event": "script.soldier_hit",
   "stand_down": "soldier.stand_down",
@@ -77,6 +77,7 @@
   "drop_weapon": "soldier.drop_weapon",
   "take_up_weapon": "soldier.take_up_weapon",
   "weapon_event": "script.soldier_weapon_lies",
+  "lead_event": "script.soldier_led",
   "get_up": "soldier.get_up",
   "hold_kill": "soldier.hold_kill",
   "hackable": "soldier.hackable",

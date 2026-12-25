@@ -271,7 +271,7 @@ class DutyModule final : public Module, public DutyWorld, public Duties
                 man.yaw = std::atan2(static_cast<double>(body.aim.y), static_cast<double>(body.aim.x)) * kDegrees;
                 man.calm = quiet && body.enemy == kNoHandle &&
                            knowledge_->alert_of_member(who).level == AlertLevel::relaxed;
-                man.free = !body.traversing && !hands_->stood_down(who) && !hands_->riding(who);
+                man.free = !body.traversing && !hands_->stood_down(who) && !hands_->led(who) && !hands_->riding(who);
                 man.moving = body.moving;
                 man.scripted = body.scripted;
                 man.armed = !hands_->unarmed(who);

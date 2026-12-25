@@ -413,6 +413,9 @@ void soldier_values(Entries& on, ActuationCore& core)
     on.soldier("downable", "a hit that would kill him leaves him lying instead. Set false for a downed man, he dies",
                Kind::boolean, [](Handle, const SoldierHands& row) { return Value::flag(row.downable); },
                [it](Handle npc, const Value& in) { return it->set_downable(npc, in.boolean); });
+    on.soldier("led", "he follows a player with the game's own behavior, or a script set this: his squad gives him no orders",
+               Kind::boolean, [it](Handle npc, const SoldierHands&) { return Value::flag(it->led(npc)); },
+               [it](Handle npc, const Value& in) { return it->set_led(npc, in.boolean); });
     on.soldier("downed", "he lies there, out of the fight", Kind::boolean,
                [](Handle, const SoldierHands& row) { return Value::flag(row.downed); }, nullptr,
                "a hit does it when actuation.downable is on");

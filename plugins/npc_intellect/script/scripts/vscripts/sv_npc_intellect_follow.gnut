@@ -1,0 +1,178 @@
+// ReSource Universal Tool: NPC Intellect. Soldiers who follow a player, after the friendly followers of Titanfall 2: a
+// script of the map gives a player a follower or takes him away again, and from then on the triggers the player touches
+// say what his followers do. trigger_friendly sends them along the info_move_target it is linked to,
+// trigger_friendly_follow has them come along again. The walking is the game's own Follow and Assault. The plugin hears
+// of it and their squad gives them no orders meanwhile.
+global function NpcIntellect_FollowPlayer
+global function NpcIntellect_StopFollowing
+global function NpcIntellect_GetFollowers
+global function NpcIntellect_WatchFollowTriggers
+
+struct Follower
+{
+    entity player
+    int npcFlags // of those the game's Follow takes away, what he had
+}
+
+struct
+{
+    table< entity, Follower > followers
+    table< entity, entity > lastTriggers // by player
+} file
+
+void function NpcIntellect_WatchFollowTriggers()
+{
+    RegisterSignal( "NpcIntellectStopsFollowing" )
+    AddTriggerEditorClassFunc( "trigger_friendly", NpcIntellect_FollowTriggerThink )
+    AddTriggerEditorClassFunc( "trigger_friendly_follow", NpcIntellect_FollowTriggerThink )
+}
+
+// False: one of them is dead, or they are not on the same side.
+bool function NpcIntellect_FollowPlayer( entity npc, entity player )
+{
+    if ( !IsAlive( npc ) || !npc.IsNPC() || !IsAlive( player ) || !player.IsPlayer() )
+        return false
+    if ( npc.GetTeam() != player.GetTeam() )
+        return false
+    if ( npc in file.followers )
+    {
+        if ( file.followers[ npc ].player == player )
+            return true
+        NpcIntellect_StopFollowing( npc )
+    }
+
+    Follower follower
+    follower.player = player
+    array<int> taken = [ NPC_ALLOW_PATROL, NPC_ALLOW_INVESTIGATE, NPC_USE_SHOOTING_COVER ]
+    foreach ( int flag in taken )
+    {
+        if ( npc.GetNPCFlag( flag ) )
+            follower.npcFlags = follower.npcFlags | flag
+    }
+    file.followers[ npc ] <- follower
+    NpcIntellect_Tell( "script.soldier_led", npc, player, NpcIntellect_NumberFact( "on", 1.0 ) )
+    NpcFollowsEntity( npc, player )
+    thread NpcIntellect_FollowerThink( npc, player )
+    return true
+}
+
+void function NpcIntellect_StopFollowing( entity npc )
+{
+    if ( IsValid( npc ) )
+        npc.Signal( "NpcIntellectStopsFollowing" )
+}
+
+array<entity> function NpcIntellect_GetFollowers( entity player )
+{
+    array<entity> found
+    foreach ( entity npc, Follower follower in file.followers )
+    {
+        if ( IsAlive( npc ) && follower.player == player )
+            found.append( npc )
+    }
+    return found
+}
+
+// Until he is dismissed, dies, or the player leaves the server.
+void function NpcIntellect_FollowerThink( entity npc, entity player )
+{
+    npc.EndSignal( "OnDeath" )
+    npc.EndSignal( "OnDestroy" )
+    npc.EndSignal( "NpcIntellectStopsFollowing" )
+    player.EndSignal( "OnDestroy" )
+
+    OnThreadEnd(
+        function() : ( npc, player )
+        {
+            NpcIntellect_FollowEnds( npc, player )
+        }
+    )
+
+    // The plugin first ends the way his squad sent him, in the next tick of the server.
+    WaitFrame()
+    WaitFrame()
+    // A trigger may have been touched before he came along.
+    if ( player in file.lastTriggers && IsValid( file.lastTriggers[ player ] ) )
+        NpcIntellect_ApplyFollowTrigger( npc, player, file.lastTriggers[ player ] )
+
+    WaitForever()
+}
+
+void function NpcIntellect_FollowEnds( entity npc, entity player )
+{
+    if ( !( npc in file.followers ) )
+        return
+    int npcFlags = file.followers[ npc ].npcFlags
+    delete file.followers[ npc ]
+    if ( !IsAlive( npc ) )
+        return
+
+    StopAssaultMoveTarget( npc )
+    npc.ai.lastFriendlyTrigger = null
+    npc.DisableBehavior( "Follow" )
+    npc.EnableBehavior( "Assault" )
+    if ( npcFlags != 0 )
+        npc.EnableNPCFlag( npcFlags )
+    NpcIntellect_Tell( "script.soldier_led", npc, IsValid( player ) ? player : null, NpcIntellect_NumberFact( "on", 0.0 ) )
+}
+
+void function NpcIntellect_FollowTriggerThink( entity trigger )
+{
+    trigger.EndSignal( "OnDestroy" )
+
+    if ( GetEditorClass( trigger ) == "trigger_friendly" )
+    {
+        array<entity> targets = trigger.GetLinkEntArray()
+        array<string> places = [ "info_move_target", "info_move_animation" ] // what AssaultMoveTarget takes
+        if ( targets.len() != 1 || !places.contains( GetEditorClass( targets[0] ) ) )
+        {
+            printt( "NPC Intellect: the trigger_friendly at", trigger.GetOrigin(), "has to be linked to 1 info_move_target" )
+            return
+        }
+    }
+
+    for ( ;; )
+    {
+        table results = trigger.WaitSignal( "OnTrigger" )
+        entity player = expect entity( results.activator )
+        if ( !IsValid( player ) || !player.IsPlayer() )
+            continue
+
+        if ( player in file.lastTriggers )
+        {
+            entity last = file.lastTriggers[ player ]
+            // He stands in the other one still.
+            if ( IsValid( last ) && last != trigger && last.IsTouching( player ) )
+                continue
+        }
+        file.lastTriggers[ player ] <- trigger
+
+        foreach ( entity npc in NpcIntellect_GetFollowers( player ) )
+            NpcIntellect_ApplyFollowTrigger( npc, player, trigger )
+    }
+}
+
+void function NpcIntellect_ApplyFollowTrigger( entity npc, entity player, entity trigger )
+{
+    if ( !npc.ai.enableFriendlyFollower || npc.ai.lastFriendlyTrigger == trigger )
+        return
+
+    StopAssaultMoveTarget( npc )
+    string editorClass = GetEditorClass( trigger )
+    if ( editorClass == "trigger_friendly" )
+    {
+        entity target = trigger.GetLinkEnt()
+        if ( !IsValid( target ) )
+            return
+        npc.DisableBehavior( "Follow" )
+        npc.EnableBehavior( "Assault" )
+        thread AssaultMoveTarget( npc, target )
+    }
+    else
+    {
+        npc.DisableBehavior( "Assault" )
+        npc.EnableBehavior( "Follow" )
+    }
+    npc.ai.lastFriendlyTrigger = trigger
+    NpcIntellect_Tell( "script.follow_trigger", npc, player, NpcIntellect_TextFact( "class", editorClass ) + NpcIntellect_PlaceFact( trigger.GetOrigin() ) )
+}

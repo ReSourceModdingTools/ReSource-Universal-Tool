@@ -253,6 +253,11 @@ class EngineHands
     // The weapon his squad saw the enemy hold last, by its name.
     virtual bool seen_weapon(Handle npc, Handle enemy, std::string& name) const = 0;
     virtual bool named_weapon(std::string_view name, WeaponFacts& out) const = 0;
+    // The game's own behavior has him follow a player.
+    virtual bool follows_player(Handle) const
+    {
+        return false;
+    }
     // The weapons of the game have damage of their own against such armor.
     virtual bool heavy_armor(Handle) const
     {
@@ -367,6 +372,7 @@ struct SoldierHands
     HitFacts hit;
     bool was_hit = false;
     bool stood_down = false; // surrendered
+    bool led = false;        // by a script, besides the game's own following
     bool melee_pairs = false; // the game's two-man melee is on for him
     bool downable = false;
     bool downed = false;
@@ -556,6 +562,8 @@ class ActuationCore final : public Actuation, public ClipHands
     bool last_hit(Handle npc, HitFacts& out) const override;
     bool stand_down(Handle npc, bool on, std::string& error) override;
     bool stood_down(Handle npc) const override;
+    bool led(Handle npc) const override;
+    bool set_led(Handle npc, bool on);
     bool ride(Handle npc, const RideRequest& ride, std::string& error) override;
     bool riding(Handle npc) const override;
     bool heal(Handle npc, double health) override;

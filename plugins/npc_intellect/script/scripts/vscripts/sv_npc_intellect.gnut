@@ -254,4 +254,5 @@ void function CodeCallback_ResourceNpcIntellect_ModInit()
     NpcIntellect_PrecacheWeapons()
     NpcIntellect_WatchPlayers()
     NpcIntellect_WatchClipSignals()
+    NpcIntellect_WatchFollowTriggers()
 }

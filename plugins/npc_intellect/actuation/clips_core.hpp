@@ -272,6 +272,7 @@ struct ScriptJobs
     std::string drop_weapon;  // it falls to the ground, where anybody can take it
     std::string take_up_weapon; // he has it again
     std::string weapon_event; // where it lies, or the number "gone"
+    std::string lead_event;   // number "on": a player leads him, the subject
     std::string get_up;       // and is back in it
     std::string hold_kill;    // number "on": an event of a clip that would kill him passes
     std::string hackable;     // number "on"

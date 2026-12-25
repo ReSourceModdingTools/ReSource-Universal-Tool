@@ -579,7 +579,7 @@ class SecurityModule final : public Module,
                 man.who = who;
                 man.at = body.origin;
                 man.velocity = body.velocity;
-                man.fit = !hands_->downed(who) && !hands_->stood_down(who) &&
+                man.fit = !hands_->downed(who) && !hands_->stood_down(who) && !hands_->led(who) &&
                           !knowledge_->disoriented(who, until, strength);
                 man.prefers = outfits_ && !prefers.empty() && outfits_->can(who, prefers);
                 man.mends = outfits_ && !mends.empty() && outfits_->can(who, mends);

@@ -653,7 +653,7 @@ bool read_actuation_settings(std::string_view text_in, ActuationSettings& out, P
         report_unknown_keys(*jobs,
                             {"about", "watch_hits", "hit_event", "stand_down", "synced_melee", "ride", "ride_event",
                              "hold_death", "death_event", "let_die", "disable", "get_up",
-                             "drop_weapon", "take_up_weapon", "weapon_event", "hold_kill", "hackable",
+                             "drop_weapon", "take_up_weapon", "weapon_event", "lead_event", "hold_kill", "hackable",
                              "hit_rule"},
                             "script_jobs", problems);
         good = wanted_text(*jobs, "watch_hits", read.jobs.watch_hits, problems) && good;
@@ -671,6 +671,7 @@ bool read_actuation_settings(std::string_view text_in, ActuationSettings& out, P
         text(*jobs, "drop_weapon", read.jobs.drop_weapon);
         text(*jobs, "take_up_weapon", read.jobs.take_up_weapon);
         text(*jobs, "weapon_event", read.jobs.weapon_event);
+        text(*jobs, "lead_event", read.jobs.lead_event);
         text(*jobs, "hold_kill", read.jobs.hold_kill);
         text(*jobs, "hackable", read.jobs.hackable);
         text(*jobs, "hit_rule", read.jobs.hit_rule);

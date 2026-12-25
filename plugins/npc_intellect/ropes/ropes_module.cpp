@@ -270,7 +270,8 @@ class RopesModule final : public Module, public RopeWorld
                 man.who = who;
                 man.at = body.origin;
                 double until = 0, strength = 0;
-                man.fit = !body.scripted && !body.traversing && !hands_->downed(who) && !hands_->stood_down(who) &&
+                man.fit = !body.scripted && !body.traversing && !hands_->downed(who) &&
+                          !hands_->stood_down(who) && !hands_->led(who) &&
                           !hands_->riding(who) && !knowledge_->disoriented(who, until, strength);
                 man.rappel = able(who, settings.rappel.ability);
                 man.zipline = able(who, settings.zipline.ability);

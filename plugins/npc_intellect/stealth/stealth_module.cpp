@@ -242,7 +242,8 @@ class StealthModule final : public Module, public StealthWorld
             man.level = knowledge_->alert_of_member(who).level;
             // A script clip, sitting at a desk for example, is no hindrance: the script asks the game whether he can
             // be interrupted.
-            man.free = body.enemy == kNoHandle && !body.traversing && !hands_->stood_down(who) && !hands_->riding(who);
+            man.free = body.enemy == kNoHandle && !body.traversing && !hands_->stood_down(who) &&
+                       !hands_->led(who) && !hands_->riding(who);
             out.push_back(man);
         }
         return out;

@@ -453,7 +453,7 @@ class SquadModule final : public Module
         bool out = false;         // he surrendered or lies wounded: he takes no part
         bool out_of_ammo = false; // he said so, until there are rounds in his weapon again
         bool riding = false;
-        bool unarmed = false; // he never had a weapon: he belongs to them and does not fight
+        bool aside = false; // unarmed, or a player leads him: he belongs to them and gets no part
     };
     struct Look
     {
@@ -763,7 +763,7 @@ class SquadModule final : public Module
         if (at == men_.end() || at->second.dead || at->second.out == out)
             return;
         at->second.out = out;
-        at->second.unarmed = false; // looked at again
+        at->second.aside = false; // looked at again
         const SquadId squad = core_->groups().of(who);
         if (out)
         {
@@ -972,10 +972,12 @@ class SquadModule final : public Module
                 read_keys(who);
             }
         }
-        if (const bool bare = body_ && body_->unarmed(who); him.joined && !him.out && bare != him.unarmed)
+        // Unarmed, or a player leads him.
+        const bool aside = body_ && (body_->unarmed(who) || body_->led(who));
+        if (him.joined && !him.out && aside != him.aside)
         {
-            him.unarmed = bare;
-            if (bare)
+            him.aside = aside;
+            if (aside)
                 core_->bystander(who, now);
             else
                 core_->rearmed(who, now);
@@ -1195,8 +1197,8 @@ class SquadModule final : public Module
             if (at->second.out)
                 continue;
             anybody = true;
-            // He has no weapon: he belongs to them but gets no part in what they do.
-            if (at->second.unarmed)
+            // He belongs to them but gets no part in what they do.
+            if (at->second.aside)
                 continue;
             Man& him = at->second;
             MemberPicture seen = picture_of(host, squad, member, him, picture.enemies, now, eyes);
@@ -1335,7 +1337,7 @@ class SquadModule final : public Module
             why = "npc-tactics.json lists no machine " + std::string(what) + " under deploys";
         else if (!script_ || !body_)
             why = "the parts of the plugin that do it are off";
-        else if (!body_->manages(who) || body_->unarmed(who))
+        else if (!body_->manages(who) || body_->unarmed(who) || body_->led(who))
             why = "the plugin does not steer him: he has to be alive, armed and past his first decision";
         else if (!row->needs.empty() && !(outfits_ && outfits_->can(who, row->needs)))
             why = "his role in outfit.json does not have the ability " + row->needs;

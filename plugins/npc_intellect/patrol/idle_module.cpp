@@ -239,7 +239,7 @@ class IdleModule final : public Module, public IdleWorld, public Pastime
                 man.at = body.origin;
                 man.calm = quiet && body.enemy == kNoHandle &&
                            knowledge_->alert_of_member(who).level == AlertLevel::relaxed;
-                man.free = !body.traversing && !hands_->stood_down(who) && !hands_->riding(who);
+                man.free = !body.traversing && !hands_->stood_down(who) && !hands_->led(who) && !hands_->riding(who);
                 man.moving = body.moving;
                 man.scripted = body.scripted;
                 Order order;

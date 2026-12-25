@@ -620,6 +620,23 @@ bool ActuationCore::stood_down(Handle npc) const
     return row && row->stood_down;
 }
 
+bool ActuationCore::led(Handle npc) const
+{
+    const SoldierHands* const row = find(npc);
+    return row && (row->led || hands_.follows_player(npc));
+}
+
+bool ActuationCore::set_led(Handle npc, bool on)
+{
+    SoldierHands* const row = find(npc);
+    if (!row)
+        return false;
+    if (on && !row->led && row->leg_state != LegState::none)
+        stop_leg(npc); // the way his squad sent him
+    row->led = on;
+    return true;
+}
+
 bool ActuationCore::ride(Handle npc, const RideRequest& ride, std::string& error)
 {
     SoldierHands* const row = find(npc);
@@ -1189,6 +1206,8 @@ bool ActuationCore::move_to(Handle npc, const LegRequest& leg)
         return false;
     if (row->downed || row->dies)
         return refuse("he lies on the ground");
+    if (led(npc))
+        return refuse("he follows a player");
     // The game lets only a heavy hit end a throw. An urgent leg waits for the end of it as well.
     LegRequest sent = leg;
     BodyFacts facts;
@@ -1212,7 +1231,8 @@ bool ActuationCore::stop_leg(Handle npc)
     SoldierHands* const row = find(npc);
     if (!row)
         return false;
-    if (!hands_.end_leg(npc))
+    // Where he goes now is an order of whoever leads him.
+    if (!row->led && !hands_.end_leg(npc))
         return refuse("the game did not end the leg");
     set_leg(npc, *row, LegState::none);
     return true;

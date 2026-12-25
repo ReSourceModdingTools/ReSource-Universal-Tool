@@ -85,6 +85,7 @@ using GiveWeaponFn = void (*)(void*, const char*);
 using SetModelFn = void (*)(void*, const char*);
 using ModelIndexFn = int (*)(void*, const char*);
 using HoldWeaponFn = void (*)(void*, unsigned, const char*);
+using FollowBehaviorFn = bool (*)(void*, void**);
 using FreeSlotFn = unsigned char (*)(void*, const void*);
 using CarriedWeaponFn = void* (*)(void*, const char*);
 using TakeWeaponFn = void (*)(void*, void*);
@@ -188,6 +189,7 @@ class ActuationModule final : public Module, public EngineHands
     bool seen_weapon(Handle npc, Handle enemy, std::string& name) const override;
     bool named_weapon(std::string_view name, WeaponFacts& out) const override;
     bool heavy_armor(Handle who) const override;
+    bool follows_player(Handle who) const override;
 
   private:
     struct Throw
@@ -386,6 +388,9 @@ class ActuationModule final : public Module, public EngineHands
     const Field* path_ = nullptr;
     HoldWeaponFn hold_weapon_ = nullptr;
     FreeSlotFn free_slot_ = nullptr;
+    FollowBehaviorFn follow_behavior_ = nullptr;
+    const Field* follow_on_ = nullptr;
+    const Field* follow_target_ = nullptr;
     CarriedWeaponFn carried_weapon_ = nullptr;
     TakeWeaponFn take_weapon_ = nullptr;
     const Field* inventory_ = nullptr;
@@ -687,6 +692,9 @@ bool ActuationModule::load(Host& host)
     take(host, "npc_give_weapon", give_weapon_);
     take(host, "set_active_weapon_by_name", hold_weapon_);
     take(host, "free_weapon_slot", free_slot_);
+    take(host, "npc_follow_behavior", follow_behavior_);
+    follow_on_ = host.build().field("follow.enabled");
+    follow_target_ = host.build().field("follow.target");
     take(host, "carried_weapon_by_name", carried_weapon_);
     take(host, "take_weapon", take_weapon_);
     inventory_ = host.build().field("character.inventory");
@@ -1054,6 +1062,8 @@ void ActuationModule::event(Host&, const Event& event)
         weapon.at = event.position;
         core_->note_weapon(event.source, weapon);
     }
+    else if (!jobs.lead_event.empty() && event.kind == jobs.lead_event)
+        core_->set_led(event.source, event.number("on") > 0);
     else if (!jobs.ride_event.empty() && event.kind == jobs.ride_event)
         core_->ride_ended(event.source, event.text("how"));
     else if (event.kind == "comm.gesture")
@@ -1289,6 +1299,20 @@ bool ActuationModule::heavy_armor(Handle who) const
 {
     void* const entity = who == kNoHandle ? nullptr : host_->entity(who);
     return entity && armor_slot_ > 0 && virtual_at<int (*)(const void*)>(entity, armor_slot_)(entity) == heavy_;
+}
+
+bool ActuationModule::follows_player(Handle who) const
+{
+    void* const npc = npc_of(who);
+    void* follow = nullptr;
+    if (!npc || !follow_behavior_ || !follow_on_ || !follow_target_ || !follow_behavior_(npc, &follow) || !follow ||
+        !read<bool>(follow, follow_on_->at))
+        return false;
+    const Handle whom = read<Handle>(follow, follow_target_->at);
+    std::vector<Handle> people;
+    if (whom != kNoHandle)
+        players(people);
+    return std::find(people.begin(), people.end(), whom) != people.end();
 }
 
 bool ActuationModule::seen_weapon(Handle who, Handle enemy, std::string& name) const

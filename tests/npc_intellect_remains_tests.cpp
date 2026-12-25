@@ -82,7 +82,7 @@ void settings_tests()
     Problems problems;
     check(read_remains_settings(shipped, settings, problems) && problems.empty() && !settings.keep_bodies.empty() &&
               !settings.pose_body.empty() && !settings.remove_body.empty() && !settings.convar.empty() &&
-              !settings.body_event.empty() && !settings.convars.empty(),
+              !settings.body_event.empty() && !settings.weapon_event.empty() && !settings.light_weapon.empty() && !settings.convars.empty(),
           "remains.json loads");
     RemainsSettings untouched;
     untouched.keep_seconds = 5;

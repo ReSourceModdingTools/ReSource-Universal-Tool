@@ -15,18 +15,20 @@ bool read_remains_settings(std::string_view source, RemainsSettings& out, Proble
         return false;
     RemainsSettings read;
     if (!read_numbers(document, {{"keep_seconds", &read.keep_seconds}},
-                      {"format", "about", "script_jobs", "body_event", "convars"}, "remains.json", problems))
+                      {"format", "about", "script_jobs", "body_event", "weapon_event", "convars"}, "remains.json", problems))
         return false;
     if (const Json* const jobs = member(document, "script_jobs"); jobs && jobs->IsObject())
     {
-        report_unknown_keys(*jobs, {"about", "keep_bodies", "pose_body", "remove_body", "convar"},
+        report_unknown_keys(*jobs, {"about", "keep_bodies", "pose_body", "remove_body", "convar", "light_weapon"},
                             "remains.json script_jobs", problems);
         text(*jobs, "keep_bodies", read.keep_bodies);
         text(*jobs, "pose_body", read.pose_body);
         text(*jobs, "remove_body", read.remove_body);
         text(*jobs, "convar", read.convar);
+        text(*jobs, "light_weapon", read.light_weapon);
     }
     text(document, "body_event", read.body_event);
+    text(document, "weapon_event", read.weapon_event);
     if (const Json* const convars = member(document, "convars"); convars && convars->IsArray())
         for (const Json& each : convars->GetArray())
         {

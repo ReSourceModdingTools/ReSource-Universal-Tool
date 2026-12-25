@@ -17,6 +17,7 @@ from script_index import ScriptIndex
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[3] / "foundation/scripts"))
 import rut_paths  # noqa: E402  (finds every scripts folder and the workspace)
+import rut_scratch  # noqa: E402
 import universal_mod_files as modfiles  # noqa: E402
 from universal_reconnect import lint_squirrel, sq_float, sq_str  # noqa: E402
 
@@ -408,7 +409,7 @@ def export(doc, loaded, game, out, *, stock=(), events=None):
         if previous is None:
             raise ValueError(f"{root} has files that were not made here. Choose another folder or mod id.")
     root.parent.mkdir(parents=True, exist_ok=True)
-    with tempfile.TemporaryDirectory(prefix=".rut-dialogue-", dir=root.parent) as stage:
+    with rut_scratch.TemporaryDirectory(prefix=".rut-dialogue-", dir=root.parent) as stage:
         stage = Path(stage)
         modfiles.write_tree(stage, result["files"])
         if loaded:

@@ -971,6 +971,10 @@
      ]
     },
     "entity": {
+     "flags": [
+      "0xd8",
+      4
+     ],
      "sequence": [
       "0xfe0",
       4
@@ -1570,6 +1574,10 @@
      "active_weapons": [
       "0x16cc",
       12
+     ],
+     "weapons": [
+      "0x1690",
+      36
      ]
     },
     "weapon": {
@@ -2336,6 +2344,10 @@
      "name": [
       "0x6",
       0
+     ],
+     "slot_kind": [
+      "0x264",
+      4
      ]
     }
    },
@@ -2359,6 +2371,9 @@
      "poses": 12,
      "blends": 6,
      "layers": 9
+    },
+    "entity_flag": {
+     "highlights": "0x8000"
     },
     "blend_flag": {
      "skips": "0x8000"
@@ -2568,6 +2583,10 @@
     },
     "weapon_index": {
      "none": 65535
+    },
+    "weapon_slot": {
+     "heavy_kind": 2,
+     "heavy": 4
     }
    },
    "drop_schedule": [

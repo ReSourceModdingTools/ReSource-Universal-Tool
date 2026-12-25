@@ -5,12 +5,12 @@ import json
 import os
 from pathlib import Path
 import shutil
-from tempfile import TemporaryDirectory
 import time
 from zipfile import ZipFile, BadZipFile
 
 from batch_work_cache import _atomic, _identity, _lock, _receipt, _sha
 from material_creator import publish_project
+from rut_scratch import TemporaryDirectory
 
 
 def fingerprint(files, root):

@@ -610,9 +610,9 @@ def analyze(
             identity=identity, ranges=ranges, files={r['assembly']: digest(dest / r['assembly']) for r in ranges}
         )
         # Exclusive publication: another run may already have populated this key.
-        import tempfile
+        import rut_scratch
 
-        with tempfile.TemporaryDirectory(prefix='publish-', dir=cache) as temporary:
+        with rut_scratch.TemporaryDirectory(prefix='publish-', dir=cache) as temporary:
             temp = Path(temporary) / 'entry'
             temp.mkdir()
             for name in receipt['files']:

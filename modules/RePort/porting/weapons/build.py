@@ -309,11 +309,13 @@ class Mod:
     def kept(self, made):
         """The pak with what other mods use of the installed mod that this one replaces, if the new paks lack it.
 
-        With reuse the new files go over the installed mod: only a pak with the name of a new one is replaced, what loads the others stays."""
+        With reuse the new files go over the installed mod: only a pak with the name of a new one is replaced.
+        The others stay, and what they use counts too."""
         games, folder = self.games, self.folder.name.casefold()
         found = {Path(mod['path']): mod for mod in redeploy.scan(games.game)['mods'] if mod['valid']}
         mods = found.keys()
         replaced = [p for mod in mods if mod.name.casefold() == folder for p in keep.packages(mod, CLIENT)]
+        stay = []
         if self.reuse:
             new = {Path(p).name.casefold() for p in made}
             loaded = {n.casefold() for mod, row in found.items() if mod.name.casefold() == folder for n in row['paks'].get(CLIENT, {}).get('preload', ())}
@@ -322,7 +324,8 @@ class Mod:
         if not replaced or not made:
             return []
         others = sorted(mod for mod in mods if mod.name.casefold() != folder)
-        pak = keep.keep(games.tools, replaced, made, [p for mod in others for p in keep.packages(mod, CLIENT)], self.work / 'kept',
+        users = [*stay, *(p for mod in others for p in keep.packages(mod, CLIENT))]
+        pak = keep.keep(games.tools, replaced, made, users, self.work / 'kept',
                         f'{self.ui_name}_kept', keep.named([*others, games.game / 'platform']), games.report)
         return [pak] if pak else []
 
@@ -364,9 +367,9 @@ class Mod:
         games, names, models = self.games, self.names, self.effect_models
         games.report(f'Converting {len(names.effects)} effects')
         ours = {n.casefold() for n in names.models.values()}
-        lacking = [m for m in models if m.casefold() not in ours]
+        absent = [m for m in models if m.casefold() not in ours]
         with ThreadPoolExecutor(1) as pool:
-            more = pool.submit(lambda: self.models(lacking, self.spec['name'] + '_effect_models', tools) if lacking else [])
+            more = pool.submit(lambda: self.models(absent, self.spec['name'] + '_effect_models', tools) if absent else [])
             bound, paks = assets.effect_materials(
                 self.effect_materials, games.files, self.work / 'materials', namespace=names.namespace, name=self.spec['name'], tools=games.tools,
                 source=games.source, profile=games.profile, game=games.game)
@@ -406,10 +409,15 @@ class Mod:
             games.report(f'A sequence starts the effect {missing}, which is in neither game')
         return self
 
+    def finished_text(self, place):
+        """A weapon file as the game finds it: the one of the mod, or else its own. The #base files of its own weapons are not in the mod."""
+        path = self.folder / place
+        return texts.decode(path.read_bytes())[0] if path.is_file() else self.games.own_text(place.removeprefix('overrides/'))[0]
+
     def check_models(self, place):
         """Tell where only 1 model of a finished weapon is ours: the model in the world then shows other parts than the one in the hands."""
         made = {route.casefold() for route in self.routes.values()}
-        tree = config_edits.flat(place, lambda p: texts.decode((self.folder / p).read_bytes())[0])
+        tree = config_edits.flat(place, self.finished_text)
         for where in configs.split_pairs(tree, lambda model: model.casefold() in made):
             self.games.report(f'{place}: {"/".join(filter(None, where))} is not from the same game as the other model of the weapon')
 
@@ -419,7 +427,7 @@ class Mod:
         problems = {}
         for name in self.guns:
             place = self.class_file(self.spec['classes'].get('files', (CLASS_FILE,))[0], name)
-            tree = config_edits.flat(place, lambda p: texts.decode((self.folder / p).read_bytes())[0])
+            tree = config_edits.flat(place, self.finished_text)
             models = {side: by_route[tree[side][1]] for side in ('viewmodel', 'playermodel')}
             ours = {side: Path(games.tools.extract(self.packages[m], self.routes[m], self.work / 'made')).read_bytes() for side, m in models.items()}
             made = {side: attachments.names(data) for side, data in ours.items()}
@@ -481,8 +489,8 @@ def sounds_ahead(games, mods, name):
 
 def make_all(games, mods, output, name):
     """Convert what planned mods name, and bring their sounds in 1 bank."""
-    if any(mod.guns for mod in mods) and (lacking := games.left_out(mods)):
-        games.report(f'{len(lacking)} of {len(games.pilot_guns)} pilot weapons of {games.source.data["label"]} are not in this job: {", ".join(lacking)}')
+    if any(mod.guns for mod in mods) and (others := games.left_out(mods)):
+        games.report(f'{len(others)} of {len(games.pilot_guns)} pilot weapons of {games.source.data["label"]} are not in this job: {", ".join(others)}')
     with ThreadPoolExecutor() as pool:
         named = [pool.submit(mod.name_effects) for mod in mods]
         made = [pool.submit(mod.make, job) for mod, job in zip(mods, named)]

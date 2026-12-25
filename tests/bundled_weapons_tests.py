@@ -3,6 +3,7 @@
 import json
 import re
 import struct
+import symtable
 import sys
 import tempfile
 import types
@@ -372,6 +373,17 @@ class Lacking(unittest.TestCase):
             sounds = names_.Sounds(known, lambda: [read])
             self.assertEqual(names_.unknown([port], known, read.names, sounds), {'Our_Typo': '2.txt'})
 
+    def test_a_quoted_block_name_of_the_target_game_is_no_lost_sound(self):
+        names_ = lacking.port_sounds.sound_names
+        with tempfile.TemporaryDirectory() as folder:
+            for place, text in (('source', '"Gun_Fire"\n{\n}\n'), ('target', '"WeaponData"\n{\n}\n'), ('port', '"WeaponData"\n{\n}\n"Typo"\n{\n}\n')):
+                (Path(folder) / place).mkdir()
+                (Path(folder) / place / 'gun.txt').write_text(text)
+            source, target = (names_.Texts([Path(folder) / place]) for place in ('source', 'target'))
+            known = {names_.event_key('Gun_Fire')}
+            sounds = names_.Sounds(known, lambda: [source, target])
+            self.assertEqual(names_.unknown([Path(folder) / 'port'], known, names_.Origin(source, target).said, sounds), {'Typo': 'gun.txt'})
+
     def test_a_control_that_changes_nothing_does_not_hold_a_sound_back(self):
         bank = types.SimpleNamespace(event=lambda name: {'name': name, 'actions': [{'action': 'named_control', 'idle': name == 'Flak'}]}, idle=lambda action: action['idle'])
         ready, blocked = lacking.port_sounds._importable(bank, {'Flak', 'Duck'})
@@ -597,6 +609,18 @@ class Kept(unittest.TestCase):
                     mock.patch.object(keep, 'packages', return_value=there), mock.patch.object(keep, 'keep', return_value=None) as run:
                 mod.kept([Path('work/effects.rpak')])
             self.assertEqual(run.call_args.args[1:3], (old, [Path('work/effects.rpak'), *new]))
+            self.assertEqual(run.call_args.args[3], [*new, *there])
+
+    def test_a_finished_weapon_can_extend_a_file_of_the_game(self):
+        mod = build.Mod.__new__(build.Mod)
+        mod.games = mock.Mock(own_text=lambda route: ({'scripts/weapons/_base.txt': '"WeaponData" { "viewmodel" "theirs" "playermodel" "theirs" }'}[route], 'utf-8'))
+        with tempfile.TemporaryDirectory() as folder:
+            mod.folder, mod.routes = Path(folder), {'gun': 'ours'}
+            place = 'overrides/scripts/weapons/gun.txt'
+            (mod.folder / place).parent.mkdir(parents=True)
+            (mod.folder / place).write_text('#base "_base.txt"\n"WeaponData" { "viewmodel" "ours" }')
+            mod.check_models(place)
+        mod.games.report.assert_called_once()
 
     def test_an_asset_that_cannot_be_kept_stops_the_build(self):
         self.tools.porter.return_value = {'status': 'failed', 'error': 'no'}
@@ -755,6 +779,18 @@ void function Fire( entity weapon )
             struct.pack_into('<i', data, 400, 2 * row)
             struct.pack_into('<i', data, 400 + row, row + 2)
             self.assertEqual(attachments.names(bytes(data) + b'a\0bc\0'), ['a', 'bc'])
+
+    def test_no_local_name_hides_a_module(self):
+        for path in Path(build.__file__).parent.glob('*.py'):
+            top = symtable.symtable(path.read_text(encoding='utf-8'), str(path), 'exec')
+            modules = {s.get_name() for s in top.get_symbols() if s.is_imported()}
+            inner = list(top.get_children())
+            while inner:
+                table = inner.pop()
+                inner += table.get_children()
+                if table.get_type() == 'function':
+                    hidden = {s.get_name() for s in table.get_symbols() if s.is_local() and not s.is_imported() and not s.is_parameter()} & modules
+                    self.assertFalse(hidden, f'{path.name}: {table.get_name()}')
 
 
 if __name__ == '__main__':

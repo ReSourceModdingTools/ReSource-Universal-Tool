@@ -612,7 +612,7 @@ def deliver(name, out, *, target, sources=(), sequences=(), models=(), scripts=(
             meant |= {key for key, ours in texts.items() if ours}
             if ported:
                 there = known.keys() | present.keys() | back.keys() | explicit.keys()
-                report['unknown'] = sound_names.unknown(ported, there, origin().source.names, is_sound)
+                report['unknown'] = sound_names.unknown(ported, there, origin().said, is_sound)
             in_sequences = {}
             for guid, _, _, text in rows:
                 in_sequences.setdefault(event_key(text), set()).add(guid)

@@ -248,6 +248,10 @@ class Origin:
     def __init__(self, source, target):
         self.source, self.target = source, target
 
+    @property
+    def said(self):
+        return self.source.names | self.target.names
+
     def of_name(self, name):
         """A name in a ported setting. It is Season 3's own only when the source game never says it."""
         key = event_key(name)
@@ -316,7 +320,9 @@ def text_names(folders, known, origin, sounds):
 
 
 def unknown(folders, known, said, sounds):
-    """Names in a place both games only use for sounds, that are no event and that the source game does not say either."""
+    """Names in a place both games only use for sounds, that are no event and that neither game says itself.
+
+    said: what the games say. A port can extend a file of the target game, which keeps the words of that file."""
     found = {}
     for path in text_files(folders):
         sure = lambda slot, name: slot is not None and sounds.sure(slot) and event_key(name) not in known and event_key(name) not in said  # noqa: E731

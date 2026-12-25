@@ -151,13 +151,13 @@ int function UtilityWheel_GetCount( entity player, string id )
 	return UtilityWheel_GetShots( id, UtilityWheel_GetCharge( player ) )
 }
 
-// Also at 0: a weapon with a trigger, as the satchel has, sets off what the player placed. The charge stays at 0.
+// Ordnance also while it recharges: 1 thrown satchel leaves less charge than a Gravity Star needs, and the satchel's
+// trigger works at 0. The charge moves along, so nobody gets a grenade for switching.
 bool function UtilityWheel_CanUse( entity player, string id )
 {
-	if ( UtilityWheel_GetCount( player, id ) > 0 )
+	if ( !( id in file.registered ) && GetConVarBool( "resource_wheel_all_ordnance" ) )
 		return true
-	return !( id in file.registered ) && GetConVarBool( "resource_wheel_all_ordnance" )
-		&& GetWeaponInfoFileKeyField_GlobalInt_WithDefault( id, "no_ammo_used_on_primary_attack", 0 ) != 0
+	return UtilityWheel_GetCount( player, id ) > 0
 }
 
 #if SERVER

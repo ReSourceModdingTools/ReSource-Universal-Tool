@@ -6,9 +6,9 @@
    "time_date_stamp": "0x5dba2a2f",
    "size_of_image": "0x2a5a2000",
    "notes": {
-    "source": "Addresses and prologue bytes were read from r5apex.exe on disk; offsets from decompiles, The Book and the shipped patrol plugin. See research/npc-intellect-20261223/build-handoff.md.",
-    "unconfirmed": "flag.frozen (0x20) is named in 2 research notes and was not found in code. squad.* comes from The Book and has no user yet.",
-    "names": "conditions and schedules are the game's own registration order (S3 compendium data/ai/tables)."
+    "source": "Addresses and prologue bytes are those of r5apex.exe with the time stamp and size above.",
+    "unconfirmed": "flag.frozen (0x20) was not found in code. squad.* has no user yet.",
+    "names": "conditions and schedules are the game's own registration order."
    },
    "sizes": {
     "clip_event": "0x110",

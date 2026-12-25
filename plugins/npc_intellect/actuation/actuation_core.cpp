@@ -877,6 +877,13 @@ void ActuationCore::step_fire(Handle npc, SoldierHands& row, const BodyFacts& fa
     if (row.hold.ceased || (how && how->holds))
         hold.pause_until = std::max(hold.pause_until, now + fire_.pause_ahead_s);
     const bool held = std::max(hold.pause_until, hold.bullets_until) > now;
+    std::string_view gate = row.hold.ceased         ? "cease fire"
+                            : how && how->holds     ? "no turn in the squad's fire"
+                            : row.lane.blocked      ? "friend"
+                            : input.blocked         ? "lowered"
+                            : held                  ? "held"
+                            : shot.resting          ? "rest between bursts"
+                                                    : "";
     // Only the first shot of a burst waits. A burst that runs is not cut for a better aim.
     if (settings_.aim_model && target && how && how->precision_bias > 0 &&
         (shot.resting || shot.shots_left <= 0 || shot.next_shot > now))
@@ -887,7 +894,21 @@ void ActuationCore::step_fire(Handle npc, SoldierHands& row, const BodyFacts& fa
                                                  distance(facts.eye, goal), aim_.target_radius)
                                     : 1;
         if (!row.aim.reacted() || !shot_ready(chance, now, row.aim.reacts_at(), aim_))
+        {
             hold.pause_until = std::max(hold.pause_until, now + settings_.lane_step_s);
+            if (gate.empty())
+                gate = row.aim.reacted() ? "takes aim" : "has not reacted";
+        }
+    }
+    if (gate != row.gate && kernel_.wanted("actuation.gate"))
+    {
+        row.gate = gate;
+        Event event;
+        event.kind = "actuation.gate";
+        event.time = now;
+        event.source = npc;
+        event.set("reason", gate);
+        kernel_.publish(std::move(event));
     }
     const double next = paused_next_shot(hold, now, shot.next_shot, fire_.pause_ahead_s);
     if (next > shot.next_shot)

@@ -208,10 +208,10 @@ std::vector<std::size_t> cast_roles(const PlanTemplate& plan, const std::vector<
     return out;
 }
 
-std::size_t shooters_allowed(double share, std::size_t men)
+std::size_t shooters_allowed(double share, std::size_t men, double least)
 {
     // The small part keeps 0.5 of 4 men at 2 although numbers are not exact.
-    return static_cast<std::size_t>(std::max(1.0, std::ceil(static_cast<double>(men) * share - 1e-9)));
+    return static_cast<std::size_t>(std::max(least, std::ceil(static_cast<double>(men) * share - 1e-9)));
 }
 
 std::vector<std::size_t> assign_targets(const TargetSettings& set, const std::vector<TargetView>& targets,
@@ -220,7 +220,7 @@ std::vector<std::size_t> assign_targets(const TargetSettings& set, const std::ve
     std::vector<std::size_t> out(men.size(), kUnassigned);
     if (targets.empty() || men.empty())
         return out;
-    const std::size_t room = shooters_allowed(set.shooters, men.size());
+    const std::size_t room = shooters_allowed(set.shooters, men.size(), set.least_shooters);
     // The first seat of each target is worth more than everything else together, so that all targets are watched
     // before 1 gets a second man. With too few men the most dangerous come first.
     double most = 0;
@@ -571,6 +571,7 @@ void read_target_settings(const Json& root, TargetSettings& out, Problems& probl
         {"keep", &A::keep, 0, kAnyNumber},
         {"extra", &A::extra, 0, 1},
         {"shooters", &A::shooters, 0, 1},
+        {"least_shooters", &A::least_shooters, 1, kAnyNumber},
     };
     if (const Json* const object = object_of(root, "targets", "npc-tactics", problems))
         read_numbers(*object, out, kKeys, "targets", problems);

@@ -265,7 +265,7 @@ struct Scene
     bool clean() const
     {
         const MemberFaults& held = planner.faults();
-        return held.open_dwell == 0 && held.open_fire == 0 && held.lane_fire == 0 && held.reserved_use == 0;
+        return held.open_dwell == 0 && held.lane_fire == 0 && held.reserved_use == 0;
     }
     bool heard(std::string_view kind) const
     {
@@ -472,11 +472,7 @@ void rule_tests()
         Scene scene; // no place at all
         scene.run(scene.settings.open_dwell_s * 3);
         check(scene.planner.faults().open_dwell > 0, "standing in the open is counted");
-        check(scene.last.hold_fire && scene.planner.faults().open_fire == 0, "he does not fire from there");
-        scene.facts.shots = 1;
-        scene.facts.now = scene.now;
-        scene.planner.step(scene.facts, scene.world, scene.settings);
-        check(scene.planner.faults().open_fire == 1, "a shot from the open is counted");
+        check(!scene.last.hold_fire, "and he shoots back from there");
     }
     {
         Scene scene;
@@ -1310,12 +1306,12 @@ void script_tests()
               desk.get("member.failed").list.empty(),
           "the list of spots to leave alone is his to change");
     Value counts = Value::object();
-    counts.set("open_fire", Value::num(3));
+    counts.set("lane_fire", Value::num(3));
     Value below = Value::object();
-    below.set("open_fire", Value::num(-3));
-    check(desk.set("member.faults", counts) && desk.get("member.fault_total").number_or("open_fire", 0) == 3 &&
+    below.set("lane_fire", Value::num(-3));
+    check(desk.set("member.faults", counts) && desk.get("member.fault_total").number_or("lane_fire", 0) == 3 &&
               desk.refuses("member.faults", below) && desk.set("member.fault_total", Value()) &&
-              desk.get("member.faults").number_or("open_fire", 1) == 0,
+              desk.get("member.faults").number_or("lane_fire", 1) == 0,
           "the counters are read, set and set back");
     check(desk.refuses("member.pressure", Value::num(0), kOpponent) &&
               desk.get("member.pressure", kOpponent).kind == Value::Kind::none,

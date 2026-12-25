@@ -20,7 +20,6 @@
  // at_least; without a bound the line of the report is INFO. A check nobody feeds is reported as SKIP, not PASS.
  "checks": [
   { "name": "nobody stands in the open", "counter": "open_dwell", "per_minute": 0 },
-  { "name": "nobody fires from the open", "counter": "open_fire", "per_minute": 0 },
   { "name": "no fire through a squadmate", "counter": "lane_fire", "per_minute": 0 },
   { "name": "1 holder per reservation", "counter": "reserved_use", "per_minute": 0 },
   // Without a bound a measure only informs: 1 line in the report of the run.

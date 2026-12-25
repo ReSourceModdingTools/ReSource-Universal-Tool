@@ -571,7 +571,8 @@ bool MemberPlanner::wait_at_limit(const MemberFacts& facts, const PlannerSetting
     if (!halted_)
     {
         halted_ = out.stop = true;
-        out.hold_fire = out.hold_fire || !facts.in_cover;
+        if (!facts.in_cover)
+            out.hold("waits for cover fire in the open");
         at_.waiting = facts.now;
         intention_.status = "waiting for cover fire";
     }
@@ -779,7 +780,7 @@ bool MemberPlanner::reflexes(const MemberFacts& facts, PlannerWorld& world, cons
     if (wanted == Reflex::none)
         return false;
     if (lost)
-        out.hold_fire = true; // he keeps his head down until he is out of there
+        out.hold("his cover is lost"); // he keeps his head down until he is out of there
     if (!facts.busy && facts.now >= at_.reaction)
         react(wanted, danger, facts, world, settings, out);
     return true;
@@ -1157,7 +1158,7 @@ void MemberPlanner::mind_aim(const MemberFacts& facts, const PlannerSettings& se
     if (began)
         at_.rescore = std::min(at_.rescore, facts.now + reaction(settings, false));
     if (facts.now < at_.quiet)
-        out.hold_fire = true;
+        out.hold("they aim at his cover");
 }
 
 // Something happened that he had an answer ready for. Only while nothing else moves him.
@@ -1288,7 +1289,7 @@ void MemberPlanner::check(const MemberFacts& facts, const PlannerSettings& setti
     {
         // Hidden, but not in cover: his fire would give him away.
         at_.open = -1;
-        out.hold_fire = true;
+        out.hold("hidden in the open");
     }
     else
     {
@@ -1296,16 +1297,13 @@ void MemberPlanner::check(const MemberFacts& facts, const PlannerSettings& setti
             at_.open = facts.now;
         if (facts.now - at_.open > settings.open_dwell_s)
             ++faults_.open_dwell;
-        // The step in which he stops is not a fault, the shot may have left before it.
-        if (facts.shots > 0 && facts.now > at_.open)
-            ++faults_.open_fire;
-        out.hold_fire = true;
+        // He is seen there whether he shoots or not, so he shoots back until he has a way to cover.
     }
     if (facts.lane_blocked)
     {
         if (facts.shots > 0)
             ++faults_.lane_fire;
-        out.hold_fire = true;
+        out.hold("a friend in his lane");
     }
 }
 
@@ -1318,7 +1316,8 @@ void MemberPlanner::think(const MemberFacts& facts, PlannerWorld& world, const P
         !forced_)
     {
         // Friends still count: nobody shoots through them, calm or not.
-        out.hold_fire = facts.lane_blocked;
+        if (facts.lane_blocked)
+            out.hold("a friend in his lane");
         if (facts.lane_blocked && facts.shots > 0)
             ++faults_.lane_fire;
         if (under_way_)
@@ -1385,10 +1384,11 @@ MemberAction MemberPlanner::step(const MemberFacts& facts, PlannerWorld& world, 
         asked_ = PlanAsk::none;
         if (asked != PlanAsk::none)
             ask(asked, facts, world, settings, out);
-        const bool holds = out.hold_fire;
         think(facts, world, settings, out);
-        out.hold_fire = out.hold_fire || holds || (facts.riding && !settings.moves.rides.fire) ||
-                        (facts.now < facts.calls_until && !facts.fires_on_call);
+        if (facts.riding && !settings.moves.rides.fire)
+            out.hold("rides a line");
+        if (facts.now < facts.calls_until && !facts.fires_on_call)
+            out.hold("calls for help");
         move(facts, world, settings, out);
     }
     wince(facts, world, settings, out);

@@ -50,6 +50,7 @@ struct DebuggerSettings
     double passive_s = 0;       // sees his enemy in combat and does not attack for this long
     double thrash_s = 0;        // the same schedule chosen again within this time
     double thrash_count = 0;    // this many times
+    double burst_gap_s = 0;     // a longer time between 2 shots begins a new burst
 };
 
 bool read_debugger_settings(std::string_view text, DebuggerSettings& out, Problems& problems);
@@ -274,6 +275,16 @@ class DebuggerCore
         std::string layer_by; // who last put something that is no face on a layer
     };
 
+    // How often an NPC shoots while he sees his enemy, and what holds him when he does not.
+    struct Fire
+    {
+        std::string model, weapon_gate, own_gate; // the last 2 as told by the hands and by his planner
+        double fights = 0, last_shot = -1, rested = 0;
+        std::int64_t shots = 0, bursts = 0, rests = 0;
+        std::map<std::string, double> held; // reason to seconds
+    };
+    void fire(double now, Handle npc, const NpcLook& look, double passed);
+
     void write(Row& row);
     // Writes a finding and counts it under `about`, which holds no numbers so the same trouble falls together.
     void find(double now, Handle npc, std::string_view kind, std::string_view about, std::string_view detail);
@@ -301,6 +312,8 @@ class DebuggerCore
     std::map<Handle, Thing> things_;
     std::map<Handle, Faces> faces_; // stays when he is gone, for the report
     std::map<Handle, Npc> npcs_;
+    std::map<Handle, Fire> fires_;
+    std::vector<std::pair<Handle, Fire>> past_fires_; // of those who are gone, for the report
     double watched_ = 0; // seconds, of all living soldiers together
     std::map<std::string, std::map<std::string, std::int64_t>> found_; // kind to about to times
     std::map<std::string, std::int64_t> refused_;

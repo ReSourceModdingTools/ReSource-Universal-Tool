@@ -162,7 +162,7 @@ def convert_world_grid(
         folder = Path(temp)
         _cancel(cancel)
         base_dds, animated_dds = folder / 'base.dds', folder / 'secondary.dds'
-        base_dds.write_bytes(vtf_to_dds(base.read_bytes()))
+        base_dds.write_bytes(vtf_to_dds(base.read_bytes(), name=base))
         animation = build_atlas(secondary, animated_dds, cancel=cancel, srgb=True)
         if animation['frame_count'] < 2:
             raise ValueError('The original secondary animated texture needs at least two frames.')

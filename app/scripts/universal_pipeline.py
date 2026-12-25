@@ -214,6 +214,10 @@ def producer_recipe(module, args=(), host=None):
     return recipe
 
 
+# What follows these options is made by the command, or is its cache: it does not change the result.
+PRODUCED = {'--out', '--output', '-o', '--parent', '--list', '--report', '--report-dir', '--report_dir', '--work-cache'}
+
+
 def _cache_arguments(module, args):
     values = list(map(str, args))
     if values[:1] == [module]:
@@ -226,8 +230,93 @@ def _cache_arguments(module, args):
             output = False
             continue
         result.append(value)
-        output = value in ('--out', '--output', '-o', '--parent', '--list', '--report', '--report-dir', '--report_dir')
+        output = value in PRODUCED
     return result
+
+
+def _folder_files(root):
+    """Every file below a folder -> its size and time."""
+    files = {}
+    pending = [root]
+    while pending:
+        folder = pending.pop()
+        try:
+            with os.scandir(folder) as entries:
+                for entry in entries:
+                    if entry.is_symlink() or entry.is_junction():
+                        continue
+                    if entry.is_dir():
+                        pending.append(entry.path)
+                    else:
+                        info = entry.stat()
+                        files[entry.path] = [info.st_size, info.st_mtime_ns]
+        except OSError as error:
+            files[folder] = [str(error.errno)]
+    return files
+
+
+def _named_files(control, found):
+    """The files a control file names, and those that they name; the assets folder of a build manifest is read whole."""
+    if control in found:
+        return
+    files = found[control] = {}
+    try:
+        if os.path.getsize(control) > graph._ram_bytes():
+            return
+        pending = [json.loads(Path(control).read_text(encoding='utf-8-sig'))]
+    except (OSError, ValueError, RecursionError):
+        return
+    if isinstance(pending[0], dict) and isinstance(pending[0].get('assetsDir'), str) and pending[0]['assetsDir']:
+        folder = str((Path(control).parent / pending[0]['assetsDir']).resolve())
+        if folder not in found and os.path.isdir(folder):
+            found[folder] = _folder_files(folder)
+    seen = set()
+    while pending:
+        value = pending.pop()
+        if isinstance(value, dict):
+            pending.extend(value.values())
+        elif isinstance(value, list):
+            pending.extend(value)
+        elif isinstance(value, str) and value not in seen and '\0' not in value and os.path.isabs(value):
+            seen.add(value)
+            if not os.path.isfile(value):
+                continue
+            info = os.stat(value)
+            files[os.path.normpath(value)] = [info.st_size, info.st_mtime_ns]
+            if value.lower().endswith('.json'):
+                _named_files(str(Path(value).resolve()), found)
+
+
+def source_contents(module, args, folders=()):
+    """What a command reads through the paths it is given: folder or control file -> its files with size and time.
+
+    folders: more folders, which the job itself reported."""
+    found = {}
+    for value in [*_cache_arguments(module, args), *folders]:
+        if value.startswith('-'):
+            option, _, value = value.partition('=')
+            if option in PRODUCED:
+                continue
+        if not value or '\0' in value:
+            continue
+        if os.path.isdir(value):
+            root = str(Path(value).resolve())
+            if root not in found:
+                found[root] = _folder_files(root)
+        elif value.lower().endswith('.json') and os.path.isfile(value):
+            _named_files(str(Path(value).resolve()), found)
+    return found
+
+
+def _source_state(contents, outputs):
+    """1 hash per folder or control file, without the files the job itself made: those are checked as its outputs."""
+    own = {os.path.normcase(p) for p in outputs}
+    return {
+        root: hashlib.sha256(
+            json.dumps(sorted(item for item in files.items() if os.path.normcase(item[0]) not in own)).encode()
+        ).hexdigest()
+        for root, files in contents.items()
+    }
 
 
 def _result_only_action(module, args):
@@ -243,15 +332,26 @@ def _result_only_action(module, args):
     )
 
 
-def record_successful_job(project, job_id, recipe, result=None):
-    """Attach recipe identity to an existing successful graph producer."""
+def record_successful_job(project, job_id, recipe, result=None, sources=None):
+    """Attach recipe identity to an existing successful graph producer.
+
+    sources: source_contents of the command, taken before it ran. Without it an earlier record keeps its own."""
     if not isinstance(recipe, dict) or not re.fullmatch('[a-f0-9]{64}', recipe.get('sha256', '')):
         raise ValueError('Invalid stage recipe fingerprint')
     with graph.update(project) as view:
         job = view.job(job_id)
         if job is None or job.get('status') != 'passed':
             return
-        job['stageCache'] = {'version': 1, 'recipe': recipe, 'arguments': _cache_arguments(job['module'], job['argv'])}
+        kept = (job.get('stageCache') or {}).get('sources', {})
+        if sources is not None:
+            rows = view.artifacts(job['outputs'])
+            kept = _source_state(sources, [rows[key]['path'] for key in job['outputs']])
+        job['stageCache'] = {
+            'version': 1,
+            'recipe': recipe,
+            'arguments': _cache_arguments(job['module'], job['argv']),
+            'sources': kept,
+        }
         if (
             _result_only_action(job['module'], job['argv'])
             and isinstance(result, dict)
@@ -283,6 +383,7 @@ def reuse_successful_job(project, module, action, args, input_paths, *, recipe, 
 def _reusable_job(view, module, action, args, required, recipe):
     """Indexed scan of this module/action's successful producers, newest first."""
     arguments = _cache_arguments(module, args)
+    contents = {}
     checked = {}
     bad = set()
 
@@ -342,6 +443,13 @@ def _reusable_job(view, module, action, args, required, recipe):
         if any(not current(key) for key in job['outputs']):
             continue
         rows = [view.artifact(key) for key in job['outputs']]
+        # A record names the folders its job reported; they are looked at again with those of the command.
+        recorded = (cached or {}).get('sources', {})
+        reported = tuple(root for root in recorded if os.path.isdir(root))
+        if reported not in contents:
+            contents[reported] = source_contents(module, args, reported)
+        if _source_state(contents[reported], [r['path'] for r in rows]) != recorded:
+            continue
         return (
             cached,
             job['id'],

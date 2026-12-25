@@ -7,6 +7,10 @@ import math
 from pathlib import Path
 import re
 import struct
+import sys
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[5] / 'foundation/scripts'))
+import rut_job_log  # noqa: E402
 
 import dds_header
 from convert_shader import DEPTH_CONTRACT, VSM_CONTRACT, convert_depth
@@ -295,6 +299,7 @@ def select_fix_layout(data):
     return surface_layout(data, matches)
 
 
+@rut_job_log.tracked('texture', name=1, note=lambda path, *a, **k: rut_job_log.dds(path))
 def texture_for_slot(
     root, route, slot, *, extended=False, allow_bc1_normal=False, allow_bc7_spec=False, allow_r8g8_normal=False
 ):

@@ -14,6 +14,7 @@ import sys
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[3] / 'foundation/scripts'))
 import rut_paths  # noqa: E402  (finds every scripts folder and the workspace)
+import rut_job_log  # noqa: E402
 
 for _folder in (rut_paths.ROOT / 'modules/RePort/porting', Path(__file__).resolve().parent):
     if str(_folder) not in sys.path:
@@ -61,6 +62,7 @@ def _place(game, work, name, needs):
     return [p for n in [*stock, *needs] if (p := game / SHIP / (n + '.mbnk')).is_file()], project, known
 
 
+@rut_job_log.tracked('sound list', name=2)
 def bank_ahead(game, work, name, *, sources, needs=(), events=(), scripts=()):
     """Work the bank out from the names a mod will ask for, while its packages are still converted. add_bank() takes the result."""
     import port_sounds
@@ -79,6 +81,7 @@ def replaced_events(bank):
     return {event for _, event in miles_inventory(rut_paths.HOST, [bank])} if Path(bank).is_file() else set()
 
 
+@rut_job_log.tracked('sound bank', name=4)
 def add_bank(game, folder, output, work, name, *, sources, needs=(), events=(), renames=None, packages=(), models=(),
              scripts=(), ahead=None):
     """Bring the sounds these packages, scripts and events ask for and Season 3 lacks into the mod folder.

@@ -160,7 +160,7 @@ def _static_opaque_dds(path):
     # Retail UnlitTwoTexture's opaque pass samples both RGB lanes only.
     # BC3 stores alpha independently from RGB; keep it intact in the DDS.
     if info["format"] == 15:
-        return vtf_to_dds(data)
+        return vtf_to_dds(data, name=path)
     if info["flags"] & 0x3000:
         raise ValueError(f"BC1 alpha-mode VTF needs its own color interpretation: {path}")
     for level, (offset, size) in enumerate(zip(info["mip_offsets"], info["frame_bytes"], strict=True)):
@@ -176,7 +176,7 @@ def _static_opaque_dds(path):
                 for dx in range(min(4, width - x))
             ):
                 raise ValueError(f"Transparent texel in BC1 mip {level}: {path}")
-    return vtf_to_dds(data)
+    return vtf_to_dds(data, name=path)
 
 
 def _color_wrapper(folder, shaders, profile, atlas=None, *, draw_family="rgdp"):

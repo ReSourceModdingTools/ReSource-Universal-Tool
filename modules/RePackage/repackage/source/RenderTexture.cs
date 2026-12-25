@@ -73,6 +73,9 @@ internal static partial class RenderAssets
             optionalMips = 0;
         }
         int streamedMips = optionalMips + mandatoryMips;
+        if (JobLog.Active)
+            input.Note = $"texture format {image.Format}, {image.Width}x{image.Height}, {image.MipCount} mips, {total} bytes, "
+                + (streamedMips == 0 ? "does not stream" : $"{streamedMips} mips stream");
         byte[] resident = new byte[SumAllocation(streamedMips, image.MipCount)];
         byte[]? mandatory = mandatoryMips == 0 ? null : new byte[SumAllocation(optionalMips, streamedMips)];
         byte[]? optional = optionalMips == 0 ? null : new byte[SumAllocation(0, optionalMips)];

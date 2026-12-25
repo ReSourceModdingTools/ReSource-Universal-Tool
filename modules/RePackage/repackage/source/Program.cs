@@ -235,9 +235,12 @@ internal static class Program
         }
 
         var first = jobs[0];
-        var outputs = batch || first.Manifest.CompressLevel > 0
-            ? BatchOutput.Write(Path.GetDirectoryName(first.Manifest.OutputPath)!, jobs)
-            : first.Builder.Write(first.Manifest.OutputPath, first.Manifest.MandatoryStream, first.Manifest.OptionalStream);
+        IReadOnlyList<string> outputs = [];
+        JobLog.Item("write package", 0, 0, string.Join(", ", jobs.Select(job => Path.GetFileName(job.Manifest.OutputPath))), () =>
+            outputs = batch || first.Manifest.CompressLevel > 0
+                ? BatchOutput.Write(Path.GetDirectoryName(first.Manifest.OutputPath)!, jobs)
+                : first.Builder.Write(first.Manifest.OutputPath, first.Manifest.MandatoryStream, first.Manifest.OptionalStream),
+            () => string.Join(", ", outputs.Select(file => $"{Path.GetFileName(file)} {new FileInfo(file).Length} bytes")));
         foreach (string file in outputs)
             Console.WriteLine(file);
     }
@@ -257,6 +260,10 @@ internal static class Program
         };
         if (manifest.CreatedTime is DateTime created)
             builder.TimestampUtc = created;
+        JobLog.Step($"pack {Path.GetFileName(manifest.OutputPath)}", inputs.Count);
+        int started = 0;
+        void Logged(AssetInput input, PakBuilder part) =>
+            JobLog.Item(input.Type, Interlocked.Increment(ref started), inputs.Count, input.Path, () => EncodeAsset(input, manifest, part), () => input.Note);
         var parts = new (PakBuilder? Builder, Exception? Error)[inputs.Count];
         Parallel.For(0, inputs.Count, index =>
         {
@@ -265,7 +272,7 @@ internal static class Program
             var part = new PakBuilder(manifest.Version);
             try
             {
-                EncodeAsset(inputs[index], manifest, part);
+                Logged(inputs[index], part);
                 parts[index] = (part, null);
             }
             catch (Exception error)
@@ -279,14 +286,17 @@ internal static class Program
             if (manifest.ShowDebugInfo)
                 Console.WriteLine($"  {input.Type} 0x{input.Guid:X16} {input.Path}");
             if (builder.HasAsset(input.Guid))
+            {
+                JobLog.Info($"{input.Type} 0x{input.Guid:X16} \"{input.Path}\" has the identifier of an earlier asset, which stays");
                 continue;
+            }
             var (part, failure) = parts[index];
             parts[index] = default;
             if (failure is not null)
                 System.Runtime.ExceptionServices.ExceptionDispatchInfo.Throw(failure);
             if (part is null)
             {
-                EncodeAsset(input, manifest, builder);
+                Logged(input, builder);
                 continue;
             }
             try

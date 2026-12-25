@@ -371,7 +371,7 @@ def convert_vgui(
                 if not info[f"wrap_{axis}"]:
                     sampling[f"CLAMP_{slot}_{axis.upper()}"] = 0.5 / info[dimension]
             textures[slot] = folder / f"layer-{slot}.dds"
-            textures[slot].write_bytes(vtf_to_dds(found.read_bytes()))
+            textures[slot].write_bytes(vtf_to_dds(found.read_bytes(), name=found))
             if slot == "0":
                 state.update(width=info["width"], height=info["height"])
         state.update({"$textures": {slot: ROLES[slot] for slot in textures}, "$textureTypes": ROLES})

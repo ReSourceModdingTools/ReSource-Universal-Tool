@@ -21,6 +21,8 @@ import re
 import sys
 import time
 
+import rut_job_log
+
 OUTPUT_OPTIONS = {'--output', '--out', '-o'}
 CONTROL_OPTIONS = {'--report', '--report-dir', '--report_dir', '--state'}
 REPORT_OPTIONS = {'--report', '--report-dir', '--report_dir'}
@@ -364,8 +366,8 @@ def _registered_inputs(api, project, job, inputs):
     return result
 
 
-def receipt_inputs(outputs, report):
-    """Read exact dependency declarations, never arbitrary source directories."""
+def receipt_documents(outputs, report):
+    """The report of a job and the receipts it left in its output folders."""
     roots = {p for p in outputs if p.is_dir()}
     bases = set(roots)
     if isinstance(report, dict):
@@ -385,10 +387,28 @@ def receipt_inputs(outputs, report):
             'report.json',
             '.port-reports/source-evidence.json',
             'source_inputs/batch/.port-reports/source-evidence.json',
+            'source-files.json',
         ):
             document = read_control(base / relative)
             if document is not None:
                 documents.append(document)
+    return roots, documents
+
+
+def reported_folders(outputs, report):
+    """Folders a job searched, by its own account: a file that is new there can change the result."""
+    _, documents = receipt_documents(outputs, report)
+    return [
+        raw
+        for document in documents
+        for raw in document.get('source_folders') or []
+        if isinstance(raw, str) and Path(raw).is_absolute()
+    ]
+
+
+def receipt_inputs(outputs, report):
+    """Read exact dependency declarations, never arbitrary source directories."""
+    roots, documents = receipt_documents(outputs, report)
     expected = {}
 
     def add(raw, digest=None):
@@ -405,6 +425,17 @@ def receipt_inputs(outputs, report):
             raise ValueError('Conflicting declared source hashes: ' + str(path))
         expected[path] = digest.lower() if digest else expected.get(path)
 
+    def unchanged(raw, seen):
+        """The file is registered as it is now, so it has to be the one the job read."""
+        if 'mtime_ns' not in seen or not isinstance(raw, str) or not Path(raw).is_absolute():
+            return
+        try:
+            now = Path(raw).stat()
+        except FileNotFoundError:
+            raise ValueError('Source was removed while the job ran: ' + raw) from None
+        if (now.st_size, now.st_mtime_ns) != (seen.get('size'), seen['mtime_ns']):
+            raise ValueError('Source changed while the job ran: ' + raw)
+
     for document in documents:
         for raw in document.get('source_export_receipts', []):
             add(raw)
@@ -420,6 +451,12 @@ def receipt_inputs(outputs, report):
                     add(raw, value)
                 elif isinstance(value, dict):
                     add(raw, value.get('sha256'))
+                    unchanged(raw, value)
+        # An inspection has no output folder: its rows are the files it read.
+        for row in document.get('rows') or []:
+            if isinstance(row, dict) and isinstance(row.get('fingerprint'), dict):
+                add(row.get('path'))
+                unchanged(row.get('path'), row['fingerprint'])
         for row in document.get('included_models', []):
             if isinstance(row, dict):
                 add(row.get('source'), row.get('sha256'))
@@ -505,7 +542,7 @@ def invoke(project_path, tool, args, dispatch):
         action = 'export'
     elif tool in ('models', 'shaders') and args and Path(args[0]).is_file():
         action = 'convert'
-    from universal_pipeline import producer_recipe, reuse_successful_job, record_successful_job
+    from universal_pipeline import producer_recipe, record_successful_job, reuse_successful_job, source_contents
 
     recipe = producer_recipe(tool, args, os.environ.get('RESOURCE_RESEARCH_HOST'))
     # The route must check --out and its own markers even after a successful job.
@@ -524,8 +561,12 @@ def invoke(project_path, tool, args, dispatch):
     )
     if cached:
         original = cached.pop('result', None)
+        rut_job_log.info(
+            f'Nothing was made: the result of an earlier run of the same job is used again (project job {cached.get("reused_job_id")}).'
+        )
         print(json.dumps(dict(original or dict(schema='resource-stage-cache-result-v1'), **cached)), flush=True)
         return 0
+    sources = source_contents(tool, args)
     job = api.start_job(project, tool, action, [tool, *args], input_paths=inputs, output_paths=outputs)
     observed = ObservedOutput(sys.stdout)
     code = 1
@@ -599,5 +640,7 @@ def invoke(project_path, tool, args, dispatch):
             raise
     api.finish_job(project, job, code, output_paths=generated, report=_report_summary(report))
     if code == 0:
-        record_successful_job(project, job, recipe, report)
+        for root, files in source_contents(tool, (), reported_folders(destinations, report)).items():
+            sources.setdefault(root, files)
+        record_successful_job(project, job, recipe, report, sources)
     return code

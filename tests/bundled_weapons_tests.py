@@ -586,6 +586,18 @@ class Kept(unittest.TestCase):
         self.assertIsNone(keep.keep(self.tools, ['old'], ['new'], [], 'work', 'kept'))
         self.tools.porter.assert_not_called()
 
+    def test_a_mod_that_reuses_models_replaces_only_packages_of_the_same_name(self):
+        mod = build.Mod.__new__(build.Mod)
+        mod.games, mod.folder, mod.work, mod.ui_name = mock.Mock(game=Path('game')), Path('out/Guns'), Path('work'), 'guns'
+        rows = [{'path': f'game/mods/{n}', 'valid': True, 'paks': {'Win64': {'preload': ['models.rpak', 'effects.rpak']}}} for n in ('Guns', 'Other')]
+        there = [Path('models.rpak'), Path('effects.rpak'), Path('idle.rpak')]
+        for reuse, old, new in ((False, there, []), (True, there[1:2], there[:1])):
+            mod.reuse = reuse
+            with mock.patch.object(build.redeploy, 'scan', return_value={'mods': rows}), mock.patch.object(keep, 'named'), \
+                    mock.patch.object(keep, 'packages', return_value=there), mock.patch.object(keep, 'keep', return_value=None) as run:
+                mod.kept([Path('work/effects.rpak')])
+            self.assertEqual(run.call_args.args[1:3], (old, [Path('work/effects.rpak'), *new]))
+
     def test_an_asset_that_cannot_be_kept_stops_the_build(self):
         self.tools.porter.return_value = {'status': 'failed', 'error': 'no'}
         with tempfile.TemporaryDirectory() as folder, mock.patch.object(keep, 'created', return_value=0):

@@ -172,7 +172,13 @@ void function ResourceTF2_ActivateArcher( entity weapon )
 {
 	OnWeaponActivate_weapon_rocket_launcher( weapon )
 	if ( !weapon.HasMod( "guided_missile" ) )
-		SmartAmmo_SetAllowUnlockedFiring( weapon, !IsMultiplayer() )
+	{
+		#if SP
+			SmartAmmo_SetAllowUnlockedFiring( weapon, true )
+		#else
+			SmartAmmo_SetAllowUnlockedFiring( weapon, false )
+		#endif
+	}
 }
 
 // A grenade explodes sooner after it sticks than in Season 3.

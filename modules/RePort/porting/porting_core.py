@@ -2417,7 +2417,10 @@ def run_port(rows, options, emit=None, cancel=None):
                     fallbacks[family] = link
                 register_material_links([route], fallbacks[family])
         _relink_models(converted_models, material_links, frame_material_links, options, report, emit, cancel)
-        manifest, data = merge_projects(projects, run, name, deduplicate=options.get('deduplicate', True), link=True)
+        # Which of 2 identical textures stays depends on what else is here. A merge of several projects decides that once for
+        # all of them: when each decided for itself, 1 material could name another texture in each project.
+        manifest, data = merge_projects(
+            projects, run, name, deduplicate=options.get('deduplicate', True) and not options.get('merged_later'), link=True)
         if options.get('convert_camos', True):
             report['camos'] = port_camos.convert_graph(
                 manifest,
@@ -2447,7 +2450,7 @@ def run_port(rows, options, emit=None, cancel=None):
             + str(report['deduplication'].get('same_path_duplicates_removed', 0))
             + ' shared declarations consolidated after the pre-conversion plan.',
         )
-        if not options.get('pack') and not options.get('merged_later'):
+        if not options.get('pack') and (options.get('check_inputs') or not options.get('merged_later')):
             port_packages.prepare_packing_inputs(manifest, data['assetsDir'])
         event(emit, f'Converted {len(data["files"])} output asset declarations and their required companions.')
         emit({'kind': 'progress', 'value': 80})

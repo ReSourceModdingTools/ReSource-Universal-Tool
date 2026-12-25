@@ -246,7 +246,8 @@ class Source:
 
     def __init__(self, tools, profile, source_id, root):
         self.tools, self.root, self.data = tools, Path(root), profile['sources'][source_id]
-        self._cache = self._models = self._surfaces = None
+        self._cache = self._models = None
+        self._surfaces = {}
         self._holders, self._contents, self._loose = {}, {}, None
         self._reading = threading.Lock()
         self._files, self._store = {}, None  # (archive, name): (file, SHA-256), and the folder that holds the files
@@ -384,18 +385,22 @@ class Source:
         return out
 
     def surfaces(self, folder):
-        """The surface names and numbers of the source game, or None. Collision triangles name surfaces by number."""
-        if self._surfaces is None and (name := self.data.get('surfaces')):
+        """The surface names and numbers of the source game, or None. Collision triangles name surfaces by number.
+
+        The file is made once for each folder: a port deletes its work folder, and other ports of this Source go on."""
+        key = str(folder)
+        if key not in self._surfaces and (name := self.data.get('surfaces')):
             def extract(names):
                 return [self.tools.extract(rows[0]['package'], n, folder) for n, rows in self.tools.locate(self._index(), names=names).items() if rows]
             if listed := extract([name]):
                 extract([n.replace('\\', '/').casefold() for n in re.findall(self.data['surface_file'], listed[0].read_text(encoding='utf-8-sig'))])
                 _porter_modules()
                 from resource_model.surface_cache import create_surface_cache, resolve_titanfall2_surface_cache
-                self._surfaces = str(Path(folder) / 'surface-ids.json')
-                create_surface_cache(listed[0], self._surfaces, engine_profile='titanfall2')
-                resolve_titanfall2_surface_cache(self._surfaces)
-        return self._surfaces
+                made = str(Path(folder) / 'surface-ids.json')
+                create_surface_cache(listed[0], made, engine_profile='titanfall2')
+                resolve_titanfall2_surface_cache(made)
+                self._surfaces[key] = made
+        return self._surfaces.get(key)
 
 
 def porter_stem(stem):
@@ -688,7 +693,7 @@ class Port:
             args += ['--model-surface-manifest', self.surfaces]
             if surfaces := self.source.surfaces(self.work / 'surfaces'):
                 args += ['--model-source-surface-cache', surfaces]
-        result = self.tools.porter(args + (['--pack'] if pack else [] if self.checked else ['--merged-later']))
+        result = self.tools.porter(args + (['--pack'] if pack else ['--merged-later', *(['--check-inputs'] if self.checked else [])]))
         # Mode map can still make a model without collision. The porter records the mode it used for each model.
         records = [json.loads(p.read_text(encoding='utf-8')) for p in out.glob('*/job_*/model-conversion.json')]
         result['visual_only'] = {r['source_sha256'] for r in records if r['physics']['mode'] == 'omit'}

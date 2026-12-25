@@ -42,6 +42,34 @@ class Merge(unittest.TestCase):
         self.assertEqual(json.loads((staged / 'material/m.json').read_text())['$textures'], {'0': 'texture/a.rpak', '1': 'texture/a.rpak'})
         self.assertEqual((source / 'material/m.json').read_text(), text)
 
+    def test_projects_that_share_a_material_merge_whatever_else_each_of_them_holds(self):
+        import porting_core
+
+        def project(name, textures):
+            root = self.top / name / 'assets'
+            for place, data in {**{f'texture/{t}.dds': b'same' for t in textures},
+                                'material/m.json': json.dumps({'$textures': {'0': 'texture/b.rpak'}}).encode()}.items():
+                (root / place).parent.mkdir(parents=True, exist_ok=True)
+                (root / place).write_bytes(data)
+            files = [*({'_type': 'txtr', '_path': f'texture/{t}.rpak'} for t in textures), {'_type': 'matl', '_path': 'material/m.rpak'}]
+            path = root.parent / 'build.json'
+            path.write_text(json.dumps({'version': 8, 'assetsDir': str(root), 'files': files}))
+            return path
+
+        def merged(name, projects, deduplicate):
+            (self.top / name).mkdir()
+            return porting_core.merge_projects(projects, self.top / name, name, deduplicate=deduplicate, link=True)
+
+        jobs = [project('with_a', 'ab'), project('alone', 'b')]
+        # When each run chooses the texture that stays, the runs say 2 things about 1 material.
+        chosen = [merged(f'chosen{i}', [job], True)[0] for i, job in enumerate(jobs)]
+        with self.assertRaisesRegex(ValueError, 'Conflicting asset output path'):
+            merged('conflict', chosen, True)
+        left = [merged(f'left{i}', [job], False)[0] for i, job in enumerate(jobs)]
+        manifest, data = merged('good', left, True)
+        self.assertEqual([f['_path'] for f in data['files'] if f['_type'] == 'txtr'], ['texture/a.rpak'])
+        self.assertEqual(json.loads((manifest.parent / 'assets/material/m.json').read_text())['$textures'], {'0': 'texture/a.rpak'})
+
     def test_only_files_of_the_project_are_taken(self):
         root = self.top / 'root'
         root.mkdir()

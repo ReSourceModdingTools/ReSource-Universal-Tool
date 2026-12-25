@@ -109,6 +109,28 @@ class NamesOfAssets(unittest.TestCase):
         table.harvest('Play( $"ns/P_Muzzle" )')
         self.assertEqual(set(table.effects), {'p_muzzle'})
 
+    def test_a_port_after_another_still_has_the_surface_list(self):
+        import shutil
+        import resource_model.surface_cache as cache
+
+        def extract(package, name, folder):
+            path = Path(folder) / Path(name).name
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text('')
+            return path
+
+        source = object.__new__(build.tf2port.Source)
+        source._surfaces, source.data = {}, {'surfaces': 'scripts/list.txt', 'surface_file': 'x^'}
+        source.tools = types.SimpleNamespace(extract=extract, locate=lambda index, names: {n: [{'package': 'p'}] for n in names})
+        source._index = lambda: None
+        with tempfile.TemporaryDirectory() as top, unittest.mock.patch.object(
+                cache, 'create_surface_cache', lambda listed, out, engine_profile: Path(out).write_text('{}')), unittest.mock.patch.object(
+                cache, 'resolve_titanfall2_surface_cache', lambda path: None):
+            first, second = Path(top) / 'first', Path(top) / 'second'
+            self.assertTrue(Path(source.surfaces(first)).is_file())
+            shutil.rmtree(first)
+            self.assertTrue(Path(source.surfaces(second)).is_file())
+
     def test_a_replacement_the_source_game_lacks_is_left_out(self):
         rows = {'a': 'ns/b', 'b': 'ns/gone'}
         convert = lambda files, wanted, namespace: {'effects': [{'elements': [{'fallback': rows[n]}]} for n in wanted]}  # noqa: E731

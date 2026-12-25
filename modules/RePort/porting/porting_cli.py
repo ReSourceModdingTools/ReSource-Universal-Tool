@@ -235,8 +235,9 @@ def parser():
     command.add_argument(
         '--merged-later',
         action='store_true',
-        help='The output goes into a merge, which checks all packing inputs. Skip that check here',
+        help='The output goes into a merge, which checks all packing inputs and joins identical textures. Skip both here',
     )
+    command.add_argument('--check-inputs', action='store_true', help='Check the packing inputs here too when --merged-later is given')
     command.add_argument('--work-cache', help='Persistent port work directory outside disposable stage outputs')
     command.add_argument(
         '--map-material-fallback',
@@ -903,6 +904,7 @@ def execute(args, emit, cancel):
             'output': args.output,
             'pack': args.pack,
             'merged_later': args.merged_later,
+            'check_inputs': args.check_inputs,
             'package_name': args.name,
             'dependencies': deps,
             'verbose': args.verbose,

@@ -1,4 +1,4 @@
-"""The NPC mods that come with RUT: NPC types, script edits, model skins, sound project rows and hack prompts.
+"""The NPC mods that come with RUT: NPC types, script edits, weak spots, sound project rows and hack prompts.
 
 Usage: python tests/bundled_npc_tests.py
 """
@@ -21,7 +21,7 @@ import rut_paths  # noqa: E402
 rut_paths.bootstrap()
 import ai_data  # noqa: E402
 import mod_banks  # noqa: E402
-import model_skins  # noqa: E402
+import model_states  # noqa: E402
 import npc_mods  # noqa: E402
 import port_native_converter as converter  # noqa: E402
 from resource_model import project_execution  # noqa: E402
@@ -158,60 +158,87 @@ class Dropship(unittest.TestCase):
             self.assertIn(f'.{field} <-', self.ship)
 
 
-class Skins(unittest.TestCase):
-    def studio(self, guid=2):
+class WeakSpots(unittest.TestCase):
+    """Every ported model with a weak spot marker gets skins that show it. The ones it had hide it."""
+
+    MARKER = 'material/marker_sknp.rpak'
+
+    def studio(self, guid, names=()):
+        """A model with materials a and b, and 1 skin more for each name, where the materials change places."""
         head = bytearray(0x100)
         head[:8] = b'IDST\x36\0\0\0'
         table = len(head)
-        rows = table + 24
-        body = struct.pack('<iQ', rows - table, 1) + struct.pack('<iQ', rows + 2 - table - 12, guid) + b'a\0b\0'
-        types, skins = rows + 4, rows + 8
-        body += b'\1\2\0\0' + struct.pack('<2H', 0, 1)
-        struct.pack_into('<III', head, model_skins.TYPES, types, 2, table)
-        struct.pack_into('<III', head, model_skins.SKINS, 2, 1, skins)
-        studio = head + body
-        struct.pack_into('<I', studio, model_skins.LENGTH, len(studio))
+        skins = table + 32
+        rows = b''.join(struct.pack('<2H', *((1, 0) if i % 2 else (0, 1))) for i in range(len(names) + 1))
+        offsets = skins + len(rows)
+        texts = offsets + 4 * len(names)
+        text = b'a\0b\0' + b''.join(n.encode() + b'\0' for n in names)
+        at = [texts + text.index(b'\0' + n.encode() + b'\0') + 1 for n in names]
+        body = struct.pack('<iQiQ', texts - table, 1, texts + 2 - table - 12, guid) + b'\1\2'.ljust(8, b'\0')
+        struct.pack_into('<III', head, model_states.TYPES, table + 24, 2, table)
+        struct.pack_into('<III', head, model_states.SKINS, 2, len(names) + 1, skins)
+        studio = head + body + rows + struct.pack(f'<{len(names)}i', *at) + text
+        struct.pack_into('<I', studio, model_states.LENGTH, len(studio))
         return bytes(studio)
 
-    def test_converted_files_stay_as_they_are(self):
-        """The project records them: a merge refuses a changed one as stale."""
+    def rows(self, studio):
+        width, count, at = struct.unpack_from('<III', studio, model_states.SKINS)
+        return [struct.unpack_from(f'<{width}H', studio, at + 2 * width * i) for i in range(count)]
+
+    def test_each_skin_again_for_each_state(self):
+        old = self.studio(2, ['elite'])
+        new = model_states.with_states(old, [('red', {2: ('b_red', 3)}), ('pink', {2: ('b_pink', 4)})])
+        self.assertEqual(model_states.textures(new), [('a', 1), ('b', 2), ('b_red', 3), ('b_pink', 4)])
+        self.assertEqual(self.rows(new), [(0, 1), (1, 0), (0, 2), (2, 0), (0, 3), (3, 0)])
+        self.assertEqual(model_states.skin_names(new), ['', 'elite', 'red', 'red_elite', 'pink', 'pink_elite'])
+        types, = struct.unpack_from('<I', new, model_states.TYPES)
+        self.assertEqual(new[types : types + 4], b'\1\2\2\2')
+        self.assertEqual(new[0x100 : len(old)], old[0x100:])
+
+    def test_a_port_with_a_marker(self):
         from resource_model.identity import asset_guid
 
-        entry = 'material/b.rpak'
-        with tempfile.TemporaryDirectory() as folder:
-            port = Path(folder) / 'port'
-            files = {
-                'assets/mdl/x.rmdl': self.studio(asset_guid(entry)), 'assets/material/b.json': b'{}', 'assets/material/b.uber': b'u',
-                'job_1/assets/material/b.json': b'{}',
-                'job_1/material-conversion.json': b'{"proxy_parameters": {"layers": [{}]}, "frame_atlas": 1, "secondary_frame_atlas": 2}',
-                'build.json': json.dumps({'assetsDir': str(port / 'assets'), 'files': [{'_type': 'mdl_', '_path': 'mdl/x.rmdl'}, {'_type': 'matl', '_path': entry}]}).encode(),
-            }
-            for name, data in files.items():
-                (port / name).parent.mkdir(parents=True, exist_ok=True)
-                (port / name).write_bytes(data)
-            (Path(folder) / 'other.json').write_text('{"assetsDir": "", "files": []}')
-            plan = Path(folder) / 'skins.json'
-            plan.write_text(json.dumps({'model': 'x.mdl', 'material': 'b', 'skins': [None, {'name': 'pink', 'tint': [1, 0, 1], 'alpha': 1.0}]}))
-            with mock.patch('port_vmt_proxies.write_wrapper', return_value=Path('0x1.msw')):
-                first, changed = model_skins.add_skins([Path(folder) / 'other.json', port / 'build.json'], plan)
-            self.assertEqual({p.relative_to(port).as_posix(): p.read_bytes() for p in port.rglob('*') if p.is_file()}, files)
-            build = json.loads(changed.read_text())
-            studio = (Path(build['assetsDir']) / 'mdl/x.rmdl').read_bytes()
-        self.assertEqual(first.name, 'other.json')
-        self.assertEqual([name for name, _ in model_skins.textures(studio)], ['a', 'b', 'b_pink'])
-        self.assertIn({'_type': 'matl', '_path': 'material/b_pink.rpak'}, build['files'])
+        guid = asset_guid(self.MARKER)
+        layers = [{'tint': [1, 0, 0]}, {'tint': [1, 0, 0]}]
+        receipt = {'proxy_parameters': {'layers': layers, 'global_alpha': 0.0, 'weak_spot': {'alpha': 1.0, 'layers': [0]}},
+                   'frame_atlas': {}, 'secondary_frame_atlas': {}, 'secondary_frames': 1, 'draw_family': 'sknp'}
+        written = []
 
-    def test_skins_are_added_and_old_data_stays(self):
-        studio = self.studio()
-        new = model_skins.with_skins(studio, 1, [('b', 2), ('b_pink', 3), ('b', 2)])
-        self.assertEqual(model_skins.textures(new), [('a', 1), ('b', 2), ('b_pink', 3)])
-        width, count, at = struct.unpack_from('<III', new, model_skins.SKINS)
-        self.assertEqual(struct.unpack_from(f'<{width * count}H', new, at), (0, 1, 0, 2, 0, 1))
-        types, = struct.unpack_from('<I', new, model_skins.TYPES)
-        self.assertEqual(new[types:types + 3], b'\1\2\2')
-        self.assertEqual(new[0x100:len(studio)], bytes(studio[0x100:]))
-        with self.assertRaisesRegex(ValueError, 'already has 3'):
-            model_skins.with_skins(new, 1, [('b', 2)])
+        def wrapper(folder, values, *_, **__):
+            written.append(values)
+            return Path(folder) / f'0x{len(written)}.msw'
+
+        with tempfile.TemporaryDirectory() as folder, mock.patch('port_vmt_proxies.write_wrapper', wrapper):
+            run = Path(folder)
+            files = {'assets/mdl/x.rmdl': self.studio(guid), 'assets/mdl/y.rmdl': self.studio(9), 'assets/material/marker_sknp.uber': b'u',
+                     'assets/material/marker_sknp.json': json.dumps({'name': 'marker', 'shaderType': 'sknp', 'shaderSet': '0x0'}).encode(),
+                     'job_1/material-conversion.json': json.dumps(receipt).encode(),
+                     'job_1/build.json': json.dumps({'files': [{'_type': 'matl', '_path': self.MARKER}]}).encode()}
+            for name, data in files.items():
+                (run / name).parent.mkdir(parents=True, exist_ok=True)
+                (run / name).write_bytes(data)
+            data = {'assetsDir': str(run / 'assets'), 'files': [{'_type': 'matl', '_path': self.MARKER}, *({'_type': 'mdl_', '_path': f'mdl/{n}.rmdl'} for n in 'xy')]}
+            with mock.patch('port_dedup.order_entries_for_packing', lambda entries, _: entries):
+                self.assertEqual(model_states.add(run, run / 'build.json', data), ['mdl/x.rmdl'])
+            studio = (run / 'assets/mdl/x.rmdl').read_bytes()
+            self.assertEqual((run / 'assets/mdl/y.rmdl').read_bytes(), files['assets/mdl/y.rmdl'])
+            red = json.loads((run / 'assets/material/marker_weakspot_red_sknp.json').read_bytes())
+        self.assertEqual((red['name'], red['shaderSet']), ('marker_weakspot_red', '0x1'))
+        self.assertEqual(model_states.skin_names(studio), ['', 'weakspot_red', 'weakspot_white', 'weakspot_pink'])
+        self.assertIn(('marker_weakspot_red', asset_guid('material/marker_weakspot_red_sknp.rpak')), model_states.textures(studio))
+        self.assertEqual([v['global_alpha'] for v in written], [1.0] * 3)
+        self.assertEqual(written[1]['layers'], [{'tint': [1.0] * 3}, {'tint': [1, 0, 0]}])
+        self.assertEqual(sum(e['_type'] == 'matl' for e in data['files']), 4)
+
+    def test_the_marker_is_converted_hidden(self):
+        """Without its proxy the material would keep the declared $alpha 1 and glow for everyone."""
+        import port_vmt_proxies
+
+        parsed = {'shader': 'unlittwotexture', 'values': {'$basetexture': 'a', '$texture2': 'b', '$additive': '1', '$translucent': '1', '$layercolor1': '[1 0.1 0.1]', '$layercolor2': '[1 0.1 0.1]'},
+                  'proxies': [{'name': 'entityscript', 'values': {'scriptfuncname': 'VMTCallback_MPEntityARAlpha', 'resultvar': '$alpha'}},
+                              {'name': 'basecritcolor', 'values': {'resultvar': '$layercolor1'}}]}
+        values = port_vmt_proxies.inspect_proxies(parsed, draw_family='sknp')
+        self.assertEqual((values['global_alpha'], values['weak_spot']), (0.0, {'alpha': 1.0, 'layers': [0]}))
 
 
 def project(banks, body=b'body'):

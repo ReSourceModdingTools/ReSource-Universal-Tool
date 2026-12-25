@@ -1,0 +1,108 @@
+// Runs what the EntityScript and BaseCritColor proxies of Titanfall 2 do to the marker on a weak spot. RUT gives every model with
+// such a marker its skins again in each color, in model_states.py: the first skins hide it, "weakspot_red" and the others show it.
+
+global function ClientCodeCallback_ResourceMaterial_ModInit
+
+struct
+{
+	array<entity> props
+	array<entity> shown
+} file
+
+void function ClientCodeCallback_ResourceMaterial_ModInit()
+{
+	AddCreateCallback( "prop_dynamic", WeakSpots_OnPropCreated )
+	thread WeakSpots_Think()
+}
+
+void function WeakSpots_OnPropCreated( entity prop )
+{
+	if ( WeakSpots_SkinCount( prop ) > 0 )
+		file.props.append( prop )
+}
+
+void function WeakSpots_Think()
+{
+	while ( true )
+	{
+		WaitFrame()
+		ArrayRemoveInvalid( file.props )
+
+		array<entity> targets = GetNPCArray()
+		targets.extend( GetPlayerArray() )
+		targets.extend( file.props )
+
+		array<entity> shown = []
+		foreach ( entity target in targets )
+		{
+			if ( WeakSpots_SkinCount( target ) > 0 && WeakSpots_ShouldShow( target ) )
+				shown.append( target )
+		}
+
+		foreach ( entity target in file.shown )
+		{
+			if ( IsValid( target ) && !shown.contains( target ) )
+				WeakSpots_SetSkin( target, "" )
+		}
+
+		string color = WeakSpots_Color()
+		foreach ( entity target in shown )
+			WeakSpots_SetSkin( target, color )
+		file.shown = shown
+	}
+}
+
+// How many skins the model had before the ones that show its weak spots, or 0 when it has no weak spots.
+int function WeakSpots_SkinCount( entity target )
+{
+	if ( !IsValid( target ) )
+		return 0
+	return maxint( target.GetSkinIndexByName( "weakspot_red" ), 0 )
+}
+
+void function WeakSpots_SetSkin( entity target, string color )
+{
+	int count = WeakSpots_SkinCount( target )
+	if ( count == 0 )
+		return
+	// The server may have changed the skin, so what it means is read again each time.
+	int skin = target.GetSkin() % count
+	ResourceMaterial_SetSkin( target, target.GetSkinIndexByName( color ) + skin )
+}
+
+// colorblind_mode, as BaseCritColor reads it
+string function WeakSpots_Color()
+{
+	int mode = GetConVarInt( "colorblind_mode" )
+	if ( mode == 0 )
+		return "weakspot_red"
+	return mode == 2 ? "weakspot_pink" : "weakspot_white"
+}
+
+bool function WeakSpots_ShouldShow( entity target )
+{
+	// The game's own check reads the soul of a shielded NPC, which has none.
+	if ( target.IsNPC() && target.GetShieldHealthMax() > 0 && !IsValid( target.GetTitanSoul() ) )
+	{
+		if ( target.GetShieldHealth() > 0 )
+			return false
+		return IsAlive( target ) && WeakSpots_ShouldShowUnshielded( target )
+	}
+	return ShouldShowWeakpoints( target )
+}
+
+// ShouldShowWeakpoints without its shield check
+bool function WeakSpots_ShouldShowUnshielded( entity target )
+{
+	entity viewer = GetLocalViewPlayer()
+	if ( !IsValid( viewer ) || target.GetTeam() == viewer.GetTeam() || IsCloaked( target ) )
+		return false
+	if ( viewer.GetWeaponDisableFlags() == WEAPON_DISABLE_FLAGS_ALL || !WeaponCanCrit( viewer.GetActiveWeapon( eActiveInventorySlot.mainHand ) ) )
+		return false
+
+	vector toTarget = target.GetWorldSpaceCenter() - viewer.EyePosition()
+	vector look = viewer.GetViewVector()
+	toTarget.z = 0
+	look.z = 0
+	return DotProduct( Normalize( toTarget ), Normalize( look ) ) >= 0.996
+}

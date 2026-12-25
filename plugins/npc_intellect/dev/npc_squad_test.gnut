@@ -50,6 +50,7 @@ global function DEV_TestFairness
 global function DEV_TestSecondWeapon
 global function DEV_TestWeapon
 global function DEV_TestWeapons
+global function DEV_TestWeaponDrops
 global function DEV_NextWeapon
 global function DEV_TestGrenades
 global function DEV_TestGrenade
@@ -468,6 +469,7 @@ void function DEV_NpcHelp()
 	printt( "DEV_TestTitanStun()              the comms soldier slows your Titan, or a new BT on your side" )
 	printt( "DEV_TestTitanFear()              grunts run from BT, on your side, into a building: stand near one" )
 	printt( "DEV_TestSecondWeapon()           who carries a launcher on his back changes to it against a Reaper or a Titan and back for you" )
+	printt( "DEV_TestWeaponDrops()           take the gun of a dead grunt and the one shot out of a grunt's hands: both light up and show a prompt" )
 	printt( "DEV_TestShieldDrone()            a drone keeps a wall in front of the comms soldier that stops your bullets" )
 	printt( "DEV_TestFollow()                 2 of 3 friendly riflemen come along with you, also while enemies fight you" )
 	printt( "DEV_TestDismiss()                those who follow you stop it, their squad has them again" )
@@ -2995,6 +2997,36 @@ void function TestWeapons_Thread( array<string> weapons )
 			soldier.Destroy()
 	}
 	printt( "NPC test: weapons are through" )
+}
+
+// Console: script DEV_TestWeaponDrops()
+void function DEV_TestWeaponDrops()
+{
+	thread TestWeaponDrops_Thread()
+}
+
+void function TestWeaponDrops_Thread()
+{
+	int run = NpcTest_Begin( "weapon drops", "1 grunt dies, 1 loses his gun: walk up to each gun, it lights up and shows its prompt. Take it, your own lies there instead. The grunt whose gun you leave takes it up again", "script.soldier_weapon_lies" )
+	array<entity> soldiers = NpcTest_Facing( "rifleman,rifleman", 300.0, 0.0 )
+	if ( soldiers.len() < 2 )
+		return
+	array<entity> guns = []
+	foreach ( entity soldier in soldiers )
+		guns.append( soldier.GetActiveWeapon( eActiveInventorySlot.mainHand ) )
+	entity player = NpcTest_Player()
+	soldiers[0].Die( player, player, { damageSourceId = eDamageSourceId.damagedef_suicide } )
+	// through the plugin, or he does not know that his gun is gone and leaves it there
+	NpcTest_Set( "actuation.weapon_down", soldiers[1], true )
+	wait 1.0
+	foreach ( entity gun in guns )
+	{
+		if ( IsValid( gun ) && !IsValid( gun.GetWeaponOwner() ) )
+			printt( "NPC test:", gun.GetWeaponClassName(), "lies at", gun.GetOrigin(), "with", gun.GetWeaponPrimaryClipCount(), "rounds" )
+		else
+			printt( "NPC test: a gun does not lie there" )
+	}
+	thread NpcTest_Watch( run, soldiers )
 }
 
 // ---- stealth, security, doors, wounds, ropes

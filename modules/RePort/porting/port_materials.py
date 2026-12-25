@@ -1134,6 +1134,7 @@ def convert_material(
         'animated_texture_sha256': _hash(noise_texture),
         'frame_atlas': atlas,
         'secondary_frame_atlas': secondary_atlas,
+        'secondary_frames': secondary_info['frames'],
         'secondary_frame_selection': (
             'AnimatedTexture selects secondary frames at the authored rate.'
             if 'secondary_animation_fps' in inspected['parameters']

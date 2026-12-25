@@ -59,8 +59,20 @@ def coverage_mask(bounds):
     return mask
 
 
+# {version of a model file: (where its header has the count and the place of the panels, where a panel has its name)}
+TABLE = {53: (296, 32), 54: (300, 28)}
+
+
+def panel_names(data):
+    """The panels of a model file of either game. A panel is a surface that shows a RUI, and the engine finds it by its name."""
+    header, text = TABLE[unpack(data, 'i', 4)[0]]
+    count, offset = unpack(data, '2i', header)
+    starts = [at + unpack(data, 'i', at + 4)[0] + text for at in span(data, offset, count, 8)]
+    return {data[at : data.index(b'\0', at)].decode('utf-8', 'surrogateescape') for at in starts}
+
+
 def parse_panels53(data, bone_count):
-    count, offset = unpack(data, '2i', 296)
+    count, offset = unpack(data, '2i', TABLE[53][0])
     panels = []
     for hp in span(data, offset, count, 8):
         hashed, relative = unpack(data, 'Ii', hp)
@@ -106,7 +118,7 @@ def append_panels54(out, panels):
     out.extend(bytes(-len(out) % 4))
     headers = len(out)
     out.extend(bytes(8 * len(panels)))
-    struct.pack_into('<2i', out, 300, len(panels), headers)
+    struct.pack_into('<2i', out, TABLE[54][0], len(panels), headers)
     for index, panel in enumerate(panels):
         out.extend(bytes(-len(out) % 16))
         start = len(out)

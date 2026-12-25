@@ -88,16 +88,16 @@ class Scripts:
         return out
 
 
-def _settings(tree, path=''):
+def settings(tree, path=''):
     for key, value in tree.values():
         if isinstance(value, dict):
-            yield from _settings(value, f'{path}{key}/')
+            yield from settings(value, f'{path}{key}/')
         else:
             yield path + key, value
 
 
 def callbacks(tree, scripts):
-    return sorted({value for key, value in _settings(tree) if key.rpartition('/')[2].casefold().startswith('on') and value in scripts.public})
+    return sorted({value for key, value in settings(tree) if key.rpartition('/')[2].casefold().startswith('on') and value in scripts.public})
 
 
 def check(tree, models, scripts, events=()):
@@ -114,7 +114,7 @@ def check(tree, models, scripts, events=()):
         for function, side, point in sorted(scripts.uses(callback), key=str):
             if lacks(side, point):
                 errors.append(f'{callback} uses the attachment {point} in {function}, which the {side or "model"} does not have')
-    for key, value in _settings(tree):
+    for key, value in settings(tree):
         leaf = key.rpartition('/')[2].casefold()
         # The trail is on the projectile. A number switches something and names no point.
         if 'attach' in leaf and not leaf.startswith('projectile') and re.fullmatch(r'[A-Za-z_]\w*', value) and lacks(None, value):
@@ -133,8 +133,8 @@ def script_faults(tree, scripts, view, was=''):
     view: the attachments of its view model. was: the class name the weapon had in its own game.
     """
     errors, notes = [], []
-    settings = {key.casefold(): value for key, value in _settings(tree)}
-    for key, value in _settings(tree):
+    given = {key.casefold(): value for key, value in settings(tree)}
+    for key, value in settings(tree):
         if CALLBACK.fullmatch(key.rpartition('/')[2]) and value and value not in scripts.public:
             errors.append(f'{key} names the function {value}, which no script has')
     for callback in callbacks(tree, scripts):
@@ -144,12 +144,12 @@ def script_faults(tree, scripts, view, was=''):
                 notes.append(f'{callback} uses the signal {signal} in {function}, which no script registers')
             if was and re.search(rf'"{re.escape(was)}"', body):
                 notes.append(f'{callback} asks for the class name {was} in {function}, which this weapon no longer has')
-    if settings.get('ballistic_type', '').casefold() != 'hitscan' and not settings.get('projectilemodel'):
+    if given.get('ballistic_type', '').casefold() != 'hitscan' and not given.get('projectilemodel'):
         errors.append('It fires projectiles and names no projectile model')
-    display = settings.get('smart_ammo_hud_type', '').casefold()
+    display = given.get('smart_ammo_hud_type', '').casefold()
     if display and display not in LOCK_DISPLAYS:
         notes.append(f'smart_ammo_hud_type names {display}, which the game does not have')
-    elif settings.get('smart_ammo_hud_lock_style', 'default').casefold() != 'default' and not display:
+    elif given.get('smart_ammo_hud_lock_style', 'default').casefold() != 'default' and not display:
         notes.append('It has a lock-on display, but no smart_ammo_hud_type says which')
     for point in LOCK_DISPLAYS.get(display, ()):
         if point.casefold() not in {n.casefold() for n in view}:

@@ -510,6 +510,8 @@ bool validate_candidate_geometry(const Container &image, GeometryInfo &output, s
         // Surface flags and the u8 prop id are plain data. The table is independent of the material table: rows come
         // in any order, may name surfaces that are never drawn, and may have an empty name.
         std::vector<std::uint32_t> property_material(property_count, no_material);
+        // Tool surfaces are never drawn: without a texture record they have no render triangles to compare with.
+        std::vector<bool> property_undrawn(property_count);
         for (std::size_t i = 0; i < property_count; ++i)
         {
             need(properties[i * 8 + 3] < content_count, "Collision property contents index exceeds the mask table");
@@ -518,9 +520,12 @@ bool validate_candidate_geometry(const Container &image, GeometryInfo &output, s
             need(name_at < names.size(), "Collision surface name is outside the name table");
             const auto begin = names.begin() + std::ptrdiff_t(name_at), end = std::find(begin, names.end(), 0);
             need(end != names.end(), "Unterminated collision surface name");
-            const auto found = material_by_name.find(upper(std::string(begin, end)));
+            const std::string surface(begin, end);
+            const auto found = material_by_name.find(upper(surface));
             if (found != material_by_name.end())
                 property_material[i] = found->second;
+            else
+                property_undrawn[i] = world_material_editor_only(surface);
         }
         // Any number of meshes may share a sort. +4 and +6 have no engine reader.
         need(sort_count <= engine_material_sorts, "Map file exceeds the engine limit of 8256 material sorts");
@@ -761,7 +766,7 @@ bool validate_candidate_geometry(const Container &image, GeometryInfo &output, s
                             continue;
                         const auto surface_material = property_material[face.surface_property];
                         if (surface_material == no_material)
-                            comparable = false;
+                            comparable = comparable && property_undrawn[face.surface_property];
                         else
                             collision_keys.push_back(key(triangle, surface_material));
                     }

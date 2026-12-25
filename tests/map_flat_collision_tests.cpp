@@ -2,7 +2,9 @@
 // No engine routines or external compiler implementation are reproduced here.
 #include "modules/ReBuild/map_flat_collision.hpp"
 #include "formats/map_bsp.hpp"
+#include "modules/ReBuild/map_tool_contents.hpp"
 #include "modules/ReBuild/map_water_candidate_validate.hpp"
+#include "modules/ReBuild/map_world_collision_packet.hpp"
 #include <algorithm>
 #include <bit>
 #include <cmath>
@@ -405,5 +407,76 @@ void test_map_flat_collision()
     wrong_material.lumps[0x52].bytes[sort_at + 1] = static_cast<std::uint8_t>(other_material >> 8);
     require_flat(!bsp::validate_candidate(wrong_material, error),
                  "Validator accepted changed render material routing over unchanged collision");
+
+    // The game stops when a shot ends outside its coordinate range, so a playable world is closed on every side: a ray
+    // from anywhere inside meets the sky surface before the limit, also in a map that has no sky brush of its own.
+    namespace collision = bsp::collision;
+    const auto &shell = world_shell();
+    require_flat(!shell.material.empty(), "The tool surface profile has no world_shell");
+    bsp::Container closed;
+    bsp::GeometryInfo closed_info;
+    bsp::GeometryOptions closing;
+    closing.close_world = true;
+    require_flat(bsp::emit_geometry(scene, closed, closed_info, error, closing), error.c_str());
+    require_flat(closed_info.render_vertices == info.render_vertices && closed_info.meshes.size() == info.meshes.size(),
+                 "Closing the world changed what is drawn");
+    collision::Tree tree;
+    require_flat(collision::model_tree(bsp::collision_lumps(closed), 0, tree, error), error.c_str());
+    std::vector<std::array<Vec3, 3>> sky;
+    std::size_t others = 0;
+    require_flat(collision::read_triangles(
+                     tree,
+                     [&](const collision::Triangle &found) {
+                         const auto row = collision::surface_property(tree, found.surface_property);
+                         if (!row || row->flags != shell.surface_flags || row->id != shell.surface_id)
+                         {
+                             ++others;
+                             return;
+                         }
+                         require_flat(collision::contents_mask(tree, found.contents_mask) == shell.contents &&
+                                          collision::surface_name(tree, *row) == "TOOLS\\TOOLSSKYBOX",
+                                      "The closing surface is not the game's sky surface");
+                         std::array<Vec3, 3> corners;
+                         for (unsigned i = 0; i < 3; ++i)
+                             corners[i] = {found.points[i][0], found.points[i][1], found.points[i][2]};
+                         sky.push_back(corners);
+                     },
+                     error),
+                 error.c_str());
+    require_flat(others == 14 && sky.size() == 12, "Closing the world changed its other collision");
+    for (const Vec3 start : {Vec3{0, 0, 64}, Vec3{-10070.77, -433.48, 53256.04}, Vec3{60000, -60000, -60000}})
+        for (int pitch = -90; pitch <= 90; pitch += 15)
+            for (int yaw = 0; yaw < 360; yaw += 15)
+            {
+                const double p = pitch * 3.14159265358979 / 180, y = yaw * 3.14159265358979 / 180;
+                const Vec3 way{std::cos(p) * std::cos(y), std::cos(p) * std::sin(y), std::sin(p)};
+                bool stopped = false;
+                for (const auto &[a, b, c] : sky)
+                {
+                    const auto across = cross(b - a, c - a);
+                    const double along = dot(way, across);
+                    if (std::abs(along) < 1e-3)
+                        continue;
+                    const double distance = dot(a - start, across) / along;
+                    const auto hit = start + way * distance;
+                    const double slack = -1e-6 * dot(across, across);
+                    if (distance <= 0 || dot(cross(b - a, hit - a), across) < slack ||
+                        dot(cross(c - b, hit - b), across) < slack || dot(cross(a - c, hit - c), across) < slack)
+                        continue;
+                    stopped = std::max({std::abs(hit.x), std::abs(hit.y), std::abs(hit.z)}) < shell.coordinate_limit;
+                    if (stopped)
+                        break;
+                }
+                require_flat(stopped, "A shot can leave a compiled world");
+            }
+    require_flat(bsp::emit_single_cell_world(closed_info, closed, error), error.c_str());
+    candidate_entities(closed, error);
+    require_flat(bsp::validate_candidate(closed, error), error.c_str());
+    // The sky surface has no render twin; the check of all other collision against the drawn geometry stays on.
+    auto closed_and_bad = closed;
+    const auto shifted = std::bit_cast<float>(read32(closed_and_bad.lumps[3].bytes, mutate_at));
+    write32(closed_and_bad.lumps[3].bytes, mutate_at, std::bit_cast<std::uint32_t>(shifted + 32));
+    require_flat(!bsp::validate_candidate(closed_and_bad, error),
+                 "Closing the world turned off the check of collision against the drawn geometry");
 }
 }

@@ -87,6 +87,9 @@ struct GeometryOptions
         std::uint32_t contents{};
     };
     std::vector<InstanceCollision> instance_collision;
+    // Closes the world with a sky surface just inside the engine's coordinate limit (map_tool_contents.hpp world_shell).
+    // The game stops when a shot leaves that range, so every playable world needs it; brush models must not have it.
+    bool close_world{};
 };
 // Transactional: only geometry-owned lumps change on success. Emits unlit
 // render vertices and one world model. No cell/visibility/entity data here.

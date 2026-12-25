@@ -21,4 +21,14 @@ struct StairRules
     double step_height{};
 };
 const StairRules &stair_rules();
+// The sky surface that closes every compiled world at the engine's coordinate limit, so that no trace leaves it.
+struct WorldShell
+{
+    std::string material; // empty when the profile is missing or incomplete
+    std::uint32_t contents{};
+    std::uint16_t surface_flags{};
+    std::uint8_t surface_id{};
+    double coordinate_limit{};
+};
+const WorldShell &world_shell();
 }

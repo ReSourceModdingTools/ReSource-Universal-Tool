@@ -1759,6 +1759,7 @@ bool compile_candidate(const Document &document, const std::filesystem::path &fr
             geometry_options.max_render_triangles_per_mesh = 1024;
         geometry_options.instance_collision = std::move(instance_collision);
         geometry_options.native32_blend_staging = bool(job_options.baked_lighting);
+        geometry_options.close_world = true;
         if (!emit_geometry(scene, image, geometry, error, geometry_options))
             throw std::runtime_error(error);
         result.meshes = geometry.meshes.size();

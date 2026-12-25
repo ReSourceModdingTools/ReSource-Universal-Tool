@@ -25,6 +25,10 @@ import struct
 import subprocess
 import threading
 import tempfile
+import sys
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[3] / 'foundation/scripts'))
+import rut_job_log  # noqa: E402
 from resource_model.format_profiles import rpak_header
 import time
 import zlib
@@ -691,6 +695,7 @@ def _publish_packed(source, target, published, cancel):
     }
 
 
+@rut_job_log.tracked('pack', name=lambda manifest, *a, **k: manifest['name'])
 def pack(
     manifest,
     repak_exe,
@@ -720,7 +725,8 @@ def pack(
         at = time.perf_counter()
         row = {'name': name, 'status': 'running'}
         try:
-            yield
+            with rut_job_log.item('packing', name):
+                yield
         except BaseException as error:
             row.update(status='failed', error=str(error))
             timings.update(status='failed', error=str(error))

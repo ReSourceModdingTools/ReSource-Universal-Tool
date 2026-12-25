@@ -16,6 +16,10 @@ import math
 import os
 from pathlib import Path, PurePosixPath
 from typing import NamedTuple
+import sys
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[3] / 'foundation/scripts'))
+import rut_job_log  # noqa: E402
 
 from porting_core import material_route_key
 import re
@@ -1709,6 +1713,7 @@ def _convert_model(
     )
 
 
+@rut_job_log.tracked('model')
 def convert_model(
     source,
     destination,

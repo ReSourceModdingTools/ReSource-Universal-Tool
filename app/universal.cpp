@@ -498,6 +498,7 @@ int process(const std::vector<std::string> &args, const std::string &given, std:
         throw Error("Cannot start " + python + " (Windows error " + std::to_string(e) + ").");
     }
     CloseHandle(wr);
+    ui::job_log::started(pi.dwProcessId);
     if (owner)
         owner->job = job;
     CloseHandle(pi.hThread);
@@ -545,6 +546,7 @@ int process(const std::vector<std::string> &args, const std::string &given, std:
     }
     CloseHandle(rd);
     WaitForSingleObject(pi.hProcess, INFINITE);
+    ui::job_log::ended(pi.dwProcessId);
     DWORD code = 2;
     GetExitCodeProcess(pi.hProcess, &code);
     CloseHandle(pi.hProcess);
@@ -2326,6 +2328,9 @@ void register_shell_commands()
         },
         "", "start launcher recent");
     add(
+        "shell.log", "Job log", "Shell", ui::Icon::Log, [] { state().jobLogOpen = !state().jobLogOpen; }, "",
+        "verbose log jobs running stuck failed progress status");
+    add(
         "shell.grid", "All modules", "Shell", ui::Icon::Grid, [] { state().shellGridRequest = true; }, "",
         "grid pin modules switcher");
     {
@@ -3963,6 +3968,44 @@ void game_folder_prompt(State &s)
         ImGui::EndPopup();
     }
 }
+/* The log of the jobs below the page of any module: the whole view when opened, else 1 line while a job runs or after
+   it failed. */
+constexpr float kLogGrip = 8;
+float job_log_space(State &s)
+{
+    const float z = ui::met().scale;
+    if (s.jobLogOpen)
+        return std::floor(ImGui::GetContentRegionAvail().y * std::clamp(s.jobLogHeight, .15f, .85f));
+    return ui::job_log::news() ? 30 * z : 0;
+}
+void job_log_dock(State &s, float height)
+{
+    if (height <= 0)
+        return;
+    const float z = ui::met().scale, whole = ImGui::GetWindowHeight();
+    const ImVec2 p = ImGui::GetCursorScreenPos();
+    const float w = ImGui::GetContentRegionAvail().x;
+    if (!s.jobLogOpen)
+    {
+        s.jobLogOpen = ui::job_log::strip("job-log-strip", height);
+        return;
+    }
+    const float bar = kLogGrip * z;
+    ImGui::InvisibleButton("job-log-grip", {w, bar});
+    if (ImGui::IsItemHovered() || ImGui::IsItemActive())
+        ImGui::SetMouseCursor(ImGuiMouseCursor_ResizeNS);
+    if (ImGui::IsItemActive())
+        s.jobLogHeight = std::clamp(s.jobLogHeight - ImGui::GetIO().MouseDelta.y / whole, .15f, .85f);
+    ImGui::GetWindowDrawList()->AddRectFilled(p, {p.x + w, p.y + bar}, ui::tok().raised);
+    ImGui::SetCursorScreenPos({p.x, p.y + bar});
+    const float side = ui::met().icon_button + 12 * z;
+    ImGui::BeginChild("job-log-dock", {w - side, height - bar});
+    ui::job_log::draw("job-log");
+    ImGui::EndChild();
+    ImGui::SameLine(0, 6 * z);
+    if (ui::icon_button("##close-job-log", ui::Icon::Close, "Close the job log"))
+        s.jobLogOpen = false;
+}
 }
 void universal_game_folder_prompt()
 {
@@ -4063,7 +4106,8 @@ void universal_draw(const std::function<void()> &application_settings, ID3D11Dev
         const int page = std::clamp(s.page, int(PortingPage), int(LastWorkspacePage));
         /* Catalog forms (ModelsPage, GameSystemsPage) draw their header, Run action and job row themselves (ui3 M8). */
         const bool showJobControls = false;
-        ImGui::BeginChild("tool-workspace", {0, showJobControls ? -70.f : 0.f});
+        const float logSpace = job_log_space(s);
+        ImGui::BeginChild("tool-workspace", {0, showJobControls ? -70.f : -logSpace});
         ImGui::BeginChild("tool-content", {0, 0});
         try
         {
@@ -4233,6 +4277,7 @@ void universal_draw(const std::function<void()> &application_settings, ID3D11Dev
         ImGui::EndChild();
         ImGui::EndChild();
 
+        job_log_dock(s, logSpace);
         ImGui::End();
     }
     catch (const std::exception &e)

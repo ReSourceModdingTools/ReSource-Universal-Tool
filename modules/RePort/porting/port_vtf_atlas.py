@@ -17,6 +17,10 @@ from pathlib import Path
 import struct
 import subprocess
 import tempfile
+import sys
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[3] / 'foundation/scripts'))
+import rut_job_log  # noqa: E402
 
 # D3D11_REQ_TEXTURE2D_U_OR_V_DIMENSION: the largest 2D texture edge the target
 # renderer (D3D11, feature level 11) can create. Frames and atlases are bounded by
@@ -333,6 +337,7 @@ def _hash(source, cancel=None):
     return digest.hexdigest()
 
 
+@rut_job_log.tracked('atlas', note=lambda r, *a, **k: f"{r['frame_count']} frames of {r['frame_width']}x{r['frame_height']}, {rut_job_log.dds(r['path'])}")
 def build_atlas(source, destination, cancel=None, *, srgb=False):
     """Write a fresh RGBA8 DDS containing every source mip-0 animation frame.
 

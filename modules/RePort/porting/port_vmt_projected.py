@@ -172,7 +172,7 @@ def convert_projected(source, destination, package_name, material_name, source_r
             for axis, dimension in (("s", "width"), ("t", "height")):
                 defines[f"CLAMP_{slot}_{axis.upper()}"] = 0.0 if info[f"wrap_{axis}"] else 0.5 / info[dimension]
             textures[slot] = folder / f"texture-{slot}.dds"
-            textures[slot].write_bytes(vtf_to_dds(data))
+            textures[slot].write_bytes(vtf_to_dds(data, name=path))
             source_textures[slot] = {
                 "reference": parsed["values"][key],
                 "sha256": sha256(data).hexdigest(),

@@ -16,6 +16,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[3] / 'foundation/scripts'))
 import rut_paths  # noqa: E402  (finds every scripts folder and the workspace)
 import rut_scratch  # noqa: E402
+import rut_job_log  # noqa: E402
 
 
 from pathlib import Path
@@ -994,6 +995,7 @@ def inspect_vtf(path):
     return dict(version=f'{major}.{minor}', width=width, height=height, fmt=fmt, mips=mips, offset=offset, sizes=sizes)
 
 
+@rut_job_log.tracked('texture', note=lambda r, source, dest: rut_job_log.dds(dest))
 def convert_vtf(source, dest):
 
     info = inspect_vtf(source)
@@ -1764,11 +1766,12 @@ def _project_batch(tasks, policy, keys, emit, cancel, worker, label, *, worker_l
                     if workers == 1:
                         return worker(*args)
                     return pool.submit(worker, *args).result()
-                try:
-                    return project(keys.cache, key, job, produce, pool)
-                except Exception as error:
-                    error.add_note(label + ': ' + str(row['path']))
-                    raise
+                with rut_job_log.item('asset', row['path'], counted=True, text=str(row['action'])):
+                    try:
+                        return project(keys.cache, key, job, produce, pool)
+                    except Exception as error:
+                        error.add_note(label + ': ' + str(row['path']))
+                        raise
             with futures.ThreadPoolExecutor(max_workers=workers) as io:
                 # Start the largest inputs first within their memory grant.
                 pending = {io.submit(dispatch, task): task[0] for task in sorted(group, key=lambda t: -t[-1])}
@@ -1894,9 +1897,11 @@ def _relink_models(models, material_links, frame_material_links, options, report
         emit({'kind': 'asset-converted', 'path': source, 'outputs': outputs})
 
 
+@rut_job_log.tracked('port', name=lambda rows, options, *a, **k: options.get('package_name', 'ported_assets'))
 def run_port(rows, options, emit=None, cancel=None):
 
     import port_packages
+    emit = rut_job_log.follow(emit)
     target = options.get('target', 'apex-s3')
     if target not in TARGETS:
         raise ValueError('Unsupported target.')
@@ -2252,7 +2257,7 @@ def run_port(rows, options, emit=None, cancel=None):
             report['assets'].append({'source': str(source), 'sha256': source_digest, 'action': row['action']})
             event(emit, f'[{index+1}/{len(active)}] {source.name}: {row["action"]}')
             if index not in completed:
-                emit({'kind': 'asset', 'id': row['id'], 'status': 'Converting', 'path': row['path']})
+                emit({'kind': 'asset', 'id': row['id'], 'status': 'Converting', 'path': row['path'], 'action': row['action']})
             hit = None
             if index in materials:
                 result, hit = materials.pop(index)

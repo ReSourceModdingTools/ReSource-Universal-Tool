@@ -67,7 +67,9 @@ void function WeakSpots_SetSkin( entity target, string color )
 		return
 	// The server may have changed the skin, so what it means is read again each time.
 	int skin = target.GetSkin() % count
-	ResourceMaterial_SetSkin( target, target.GetSkinIndexByName( color ) + skin )
+	if ( color != "" )
+		skin += target.GetSkinIndexByName( color )
+	ResourceMaterial_SetSkin( target, skin )
 }
 
 // colorblind_mode, as BaseCritColor reads it

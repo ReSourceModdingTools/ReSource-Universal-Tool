@@ -27,7 +27,7 @@ constexpr std::uintptr_t FactorFunctionRva = 0x5b9cf0;
 constexpr std::uintptr_t MaterialSetRvas[] = {0x27edd8f0, 0x27edd8f8}; // plain and with extra bone weights
 constexpr std::size_t MaterialsPerSet = 10;
 constexpr std::uintptr_t EntityTableRva = 0x1f33f58;
-constexpr std::size_t MaterialShaderSet = 0x48, ShaderSetPixel = 0x38, ShaderVariants = 0x10;
+constexpr std::size_t MaterialShaderSet = 0x58, ShaderSetPixel = 0x38, ShaderVariants = 0x10;
 constexpr std::size_t RenderableOffset = 0x10, EntityHandle = 0x08, MoveParent = 0x118, OwnerFunction = 0x1b0;
 
 using Factor = float (*)(char *renderable);
@@ -85,6 +85,12 @@ float MarkedFactor(char *renderable)
     return handles && !handles->empty() && IsMarked(renderable - RenderableOffset, *handles) ? factor + Mark : factor;
 }
 
+bool Fail(const char *reason)
+{
+    OutputDebugStringA(reason);
+    return false;
+}
+
 std::vector<char> MaskProgram()
 {
     wchar_t executable[32768]{};
@@ -106,7 +112,9 @@ ID3D11PixelShader **FindMask()
         void **const materials = At<void **>(Image(), rva);
         for (std::size_t i = 0; materials && i < MaterialsPerSet; ++i)
         {
-            void *const set = materials[i] ? At<void *>(materials[i], MaterialShaderSet) : nullptr;
+            if (!materials[i])
+                continue; // a set has a place for every shader type, also for those that it does not use
+            void *const set = At<void *>(materials[i], MaterialShaderSet);
             void *const pixel = set ? At<void *>(set, ShaderSetPixel) : nullptr;
             if (!pixel || (shader && shader != pixel))
                 return nullptr;
@@ -138,7 +146,7 @@ bool Install()
             auto &callback = At<Factor>(Image(), FactorCallbackRva);
             ID3D11PixelShader **const place = FindMask();
             if (!place)
-                return false;
+                return Fail("ResourceMaterial: the cloak materials do not share 1 loaded pixel shader\n");
             if (*place != ownMask.Get())
             {
                 if (!ownMask)
@@ -146,9 +154,11 @@ bool Install()
                     const auto program = MaskProgram();
                     ComPtr<ID3D11Device> device;
                     (*place)->GetDevice(&device);
-                    if (program.empty() || !device ||
+                    if (program.empty())
+                        return Fail("ResourceMaterial: no enabled mod brings resource_cloak_mask.dxbc\n");
+                    if (!device ||
                         FAILED(device->CreatePixelShader(program.data(), program.size(), nullptr, &ownMask)))
-                        return false;
+                        return Fail("ResourceMaterial: Direct3D refused resource_cloak_mask.dxbc\n");
                 }
                 engineMask = *place;
                 maskPlace = place;
@@ -157,7 +167,7 @@ bool Install()
             if (callback != &MarkedFactor)
             {
                 if (callback != reinterpret_cast<Factor>(Image() + FactorFunctionRva))
-                    return false;
+                    return Fail("ResourceMaterial: the cloak factor callback is not the engine's own\n");
                 engineFactor.store(callback);
                 callback = &MarkedFactor;
             }
@@ -166,7 +176,7 @@ bool Install()
     }
     __except (EXCEPTION_EXECUTE_HANDLER)
     {
-        return false;
+        return Fail("ResourceMaterial: the cloak materials of this client could not be read\n");
     }
 }
 } // namespace

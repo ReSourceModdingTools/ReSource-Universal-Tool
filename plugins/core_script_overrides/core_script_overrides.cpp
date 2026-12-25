@@ -227,10 +227,14 @@ std::vector<std::string> overrideFiles(const fs::path &root)
     return files;
 }
 
+// The engine finds its own files on either of these: scripts and most others on GAME, the shader files on PLATFORM.
+constexpr const char *PathIds[] = {"GAME", "PLATFORM"};
+
 void unmount()
 {
     for (auto it = mounted.rbegin(); gameFiles && it != mounted.rend(); ++it)
-        gameFiles->RemoveSearchPath(it->c_str(), "GAME");
+        for (const char *id : PathIds)
+            gameFiles->RemoveSearchPath(it->c_str(), id);
     mounted.clear();
 }
 
@@ -305,7 +309,8 @@ void mountEnabledMods()
             continue;
         }
         mounted.push_back(root.string());
-        gameFiles->AddSearchPath(mounted.back().c_str(), "GAME", addToHead);
+        for (const char *pathId : PathIds)
+            gameFiles->AddSearchPath(mounted.back().c_str(), pathId, addToHead);
         for (const auto &path : files)
         {
             const auto key = lower(path);
@@ -314,10 +319,13 @@ void mountEnabledMods()
                 log("Override conflict " + path + ": " + id + " (priority " + std::to_string(mod.priority) +
                     ") wins over " + previous->second);
             claimed[key] = id;
-            char resolved[4096]{};
-            const char *chosen =
-                gameFiles->RelativePathToFullPath(path.c_str(), "GAME", resolved, sizeof(resolved), 0, nullptr);
-            log(id + " " + path + " -> " + (chosen ? chosen : "<unresolved>"));
+            for (const char *pathId : PathIds)
+            {
+                char resolved[4096]{};
+                const char *chosen =
+                    gameFiles->RelativePathToFullPath(path.c_str(), pathId, resolved, sizeof(resolved), 0, nullptr);
+                log(id + " " + path + " (" + pathId + ") -> " + (chosen ? chosen : "<unresolved>"));
+            }
         }
     }
 }

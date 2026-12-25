@@ -147,8 +147,9 @@ def cloak_look(job, tools, source, folder):
     work, post = job.work / 'cloak', source_cloak.POST
     ours = scene.shader(tools, source.root.glob(source.data['model_archives']), work / 'source', post)
     stock_post = scene.shader(tools, (job.game / 'vpk').glob('*client_*_dir.vpk'), work / 'target', post)
-    (folder / post).parent.mkdir(parents=True, exist_ok=True)
-    source_cloak.build_post(ours, stock_post, folder / post, edits('cloak.json'))
+    made = folder / 'overrides' / post
+    made.parent.mkdir(parents=True, exist_ok=True)
+    source_cloak.build_post(ours, stock_post, made, edits('cloak.json'))
     tools._json(['export', job.game / 'paks' / CLIENT / 'startup.rpak', '--match', source_cloak.MATERIAL,
                  '--with-dependencies', '--no-auto-dependencies', '--out', work / 'mask'])
     source_cloak.build_mask(work / 'mask/shader', folder / source_cloak.MASK)

@@ -15,14 +15,16 @@ import rui_hud  # noqa: E402
 HERE = Path(__file__).resolve().parent
 FOLDER = 'mods/ReSourceUtilityWheel'
 ICONS = 'cl_resource_utility_wheel_icons.gnut'
-GROUPS = ('rui/pilot_loadout/', 'rui/menu/boosts/')  # what a pilot carries
 
 
 def icons(aliases):
-    """The script that gives each Titanfall 2 picture its converted copy. aliases {picture: converted picture}"""
-    rows = [f'\timages[ $"{old}" ] <- $"{new}"' for old, new in sorted(aliases.items()) if old.startswith(GROUPS)]
+    """The script that gives each Titanfall 2 picture its converted copy. aliases {picture: converted picture}
+
+    All of them: an item can show the picture of any weapon, and a picture is in aliases only when Season 3 does not have it.
+    """
+    rows = [f'\timages[ $"{old}" ] <- $"{new}"' for old, new in sorted(aliases.items())]
     if not rows:
-        raise ValueError('The TF|2 HUD parts have no pictures of ordnance and boosts')
+        raise ValueError('The TF|2 HUD parts have no converted pictures')
     return '\n'.join((
         '// Written by the recipe of the utility wheel from the installed TF|2 HUD parts.', '',
         'global function UtilityWheel_AddConvertedIcons', '',

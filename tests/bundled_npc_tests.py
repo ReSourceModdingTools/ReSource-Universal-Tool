@@ -168,13 +168,13 @@ class UtilityWheel(unittest.TestCase):
         self.assertTrue(called)
         self.assertLessEqual(called, set(re.findall(r'^global function (\w+)', self.script, re.M)))
 
-    def test_only_pictures_of_the_loadout_are_listed(self):
+    def test_every_converted_picture_is_listed(self):
         spec = importlib.util.spec_from_file_location('wheel_recipe', self.folder / 'recipe.py')
         recipe = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(recipe)
         text = recipe.icons({'rui/pilot_loadout/ordnance/frag': 'a/frag', 'rui/hud/other': 'a/other'})
         self.assertIn('images[ $"rui/pilot_loadout/ordnance/frag" ] <- $"a/frag"', text)
-        self.assertNotIn('other', text)
+        self.assertIn('images[ $"rui/hud/other" ] <- $"a/other"', text)  # the Kunai shows the stock melee picture
         with self.assertRaises(ValueError):
             recipe.icons({})
 

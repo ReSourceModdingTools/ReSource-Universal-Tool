@@ -229,6 +229,10 @@
       "to": "mods/ResourceNpcIntellect/scripts/vscripts/sh_npc_intellect_signals.gnut"
     },
     {
+      "from": "plugins/npc_intellect/script/scripts/vscripts/sh_npc_intellect_weapon_drops.gnut",
+      "to": "mods/ResourceNpcIntellect/scripts/vscripts/sh_npc_intellect_weapon_drops.gnut"
+    },
+    {
       "from": "plugins/npc_intellect/script/scripts/vscripts/sh_npc_intellect_weapons.gnut",
       "to": "mods/ResourceNpcIntellect/scripts/vscripts/sh_npc_intellect_weapons.gnut"
     },

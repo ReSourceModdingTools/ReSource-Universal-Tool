@@ -81,7 +81,7 @@
     ],
     "then": {
      "function": "NpcIntellect_BringPod",
-     "signature": "float functionref( entity, entity, int, vector, int, float, float, int, float, string, string, string, string )",
+     "signature": "float functionref( entity, entity, int, vector, int, float, float, int, float, string, string, string, string, string )",
      "args": [
       { "type": "entity", "from": "source", "optional": true },
       { "type": "entity", "from": "result" },
@@ -99,7 +99,8 @@
       { "type": "string", "query": "actuation.sequence", "optional": true, "args": {
        "who": { "type": "entity", "from": "result" }, "name": { "type": "string", "value": "pt_dp_exit_c" } } },
       { "type": "string", "query": "actuation.sequence", "optional": true, "args": {
-       "who": { "type": "entity", "from": "result" }, "name": { "type": "string", "value": "pt_dp_exit_d" } } }
+       "who": { "type": "entity", "from": "result" }, "name": { "type": "string", "value": "pt_dp_exit_d" } } },
+      { "type": "string", "value": "mp_weapon_tf2_rspn101 mp_weapon_rspn101" }
      ]
     }
    }
@@ -115,7 +116,7 @@
     ],
     "then": {
      "function": "NpcIntellect_BringPod",
-     "signature": "float functionref( entity, entity, int, vector, int, float, float, int, float, string, string, string, string )",
+     "signature": "float functionref( entity, entity, int, vector, int, float, float, int, float, string, string, string, string, string )",
      "args": [
       { "type": "entity", "from": "source", "optional": true },
       { "type": "entity", "from": "result" },
@@ -133,7 +134,8 @@
       { "type": "string", "query": "actuation.sequence", "optional": true, "args": {
        "who": { "type": "entity", "from": "result" }, "name": { "type": "string", "value": "pt_dp_exit_c" } } },
       { "type": "string", "query": "actuation.sequence", "optional": true, "args": {
-       "who": { "type": "entity", "from": "result" }, "name": { "type": "string", "value": "pt_dp_exit_d" } } }
+       "who": { "type": "entity", "from": "result" }, "name": { "type": "string", "value": "pt_dp_exit_d" } } },
+      { "type": "string", "value": "mp_weapon_tf2_rspn101 mp_weapon_rspn101" }
      ]
     }
    }
@@ -613,12 +615,11 @@
   "soldier.drop_weapon": [
    {
     "function": "NpcIntellect_DropWeapon",
-    "signature": "bool functionref( entity, string, float, float )",
+    "signature": "bool functionref( entity, string, float )",
     "args": [
      { "type": "entity", "from": "source" },
      { "type": "string", "value": "script.soldier_weapon_lies" },
-     { "type": "float", "value": 0.25 },
-     { "type": "float", "value": 60.0 }
+     { "type": "float", "value": 0.25 }
     ]
    }
   ],
@@ -710,6 +711,15 @@
     ]
    }
   ],
+  "remains.light_weapon": [
+   {
+    "function": "NpcIntellect_LightWeapon",
+    "signature": "bool functionref( entity )",
+    "args": [
+     { "type": "entity", "from": "source" }
+    ]
+   }
+  ],
   "remains.remove_body": [
    {
     "function": "NpcIntellect_RemoveBody",
@@ -756,7 +766,7 @@
     ],
     "then": {
      "function": "NpcIntellect_BringByDropship",
-     "signature": "float functionref( entity, entity, int, vector, int, float, float, float, int, float )",
+     "signature": "float functionref( entity, entity, int, vector, int, float, float, float, int, float, string )",
      "args": [
       { "type": "entity", "from": "source", "optional": true },
       { "type": "entity", "from": "result" },
@@ -767,7 +777,8 @@
       { "type": "float", "from": "nearest" },
       { "type": "float", "from": "farthest" },
       { "type": "int", "from": "tries" },
-      { "type": "float", "from": "height" }
+      { "type": "float", "from": "height" },
+      { "type": "string", "value": "mp_weapon_tf2_rspn101 mp_weapon_rspn101" }
      ]
     }
    }
@@ -775,13 +786,14 @@
   "backup.walk_in": [
    {
     "function": "NpcIntellect_WalkIn",
-    "signature": "float functionref( entity, int, vector, int, float )",
+    "signature": "float functionref( entity, int, vector, int, float, string )",
     "args": [
      { "type": "entity", "from": "source", "optional": true },
      { "type": "int", "from": "team" },
      { "type": "vector", "from": "position" },
      { "type": "int", "from": "count" },
-     { "type": "float", "value": 200 }
+     { "type": "float", "value": 200 },
+     { "type": "string", "value": "mp_weapon_tf2_rspn101 mp_weapon_rspn101" }
     ]
    }
   ],

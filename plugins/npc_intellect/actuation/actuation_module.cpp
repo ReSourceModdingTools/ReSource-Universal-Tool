@@ -425,6 +425,9 @@ class ActuationModule final : public Module, public EngineHands
     CarriedWeaponFn carried_weapon_ = nullptr;
     TakeWeaponFn take_weapon_ = nullptr;
     const Field* inventory_ = nullptr;
+    const Field* weapons_ = nullptr;   // the main ones he carries, by slot
+    const Field* slot_kind_ = nullptr; // of a weapon's data
+    std::int64_t heavy_slot_kind_ = 0, heavy_slot_ = 0;
     LookTargetFn add_look_ = nullptr;
     IdealYawFn ideal_yaw_ = nullptr;
     NamedSettingsFn set_ai_settings_ = nullptr;
@@ -749,6 +752,11 @@ bool ActuationModule::load(Host& host)
     take(host, "carried_weapon_by_name", carried_weapon_);
     take(host, "take_weapon", take_weapon_);
     inventory_ = host.build().field("character.inventory");
+    weapons_ = host.build().field("character.weapons");
+    slot_kind_ = host.build().field("weapon_info.slot_kind");
+    if (!host.build().value("weapon_slot.heavy_kind", heavy_slot_kind_) ||
+        !host.build().value("weapon_slot.heavy", heavy_slot_) || !slot_kind_ || slot_kind_->size != sizeof(int))
+        slot_kind_ = nullptr;
     take(host, "set_model", set_model_);
     model_index_ = host.build().field("entity.model_index");
     idle_sequence_ = host.build().field("npc.idle_sequence");
@@ -2320,7 +2328,7 @@ bool ActuationModule::give_weapon(Handle who, const std::string& name, std::stri
 {
     void* const npc = npc_of(who);
     if (!npc || !find_weapon_ || !give_weapon_ || !hold_weapon_ || !free_slot_ || !carried_weapon_ || !take_weapon_ ||
-        !inventory_)
+        !inventory_ || !weapons_ || !slot_kind_)
     {
         error = npc ? "this game build has no known way to give it" : "he is gone";
         return false;
@@ -2332,14 +2340,40 @@ bool ActuationModule::give_weapon(Handle who, const std::string& name, std::stri
         return false;
     }
     void* const inventory = static_cast<unsigned char*>(npc) + inventory_->at;
-    if (!carried_weapon_(inventory, name.c_str()))
+    const void* const had = carried_weapon_(inventory, name.c_str());
+    const void* const holds = weapon_of(npc);
+    // One he keeps would be drawn by the game's own scripts as soon as his hands are empty.
+    std::vector<Handle> slots(weapons_->size / sizeof(Handle), kNoHandle);
+    Handle held = kNoHandle, given = kNoHandle;
+    for (std::size_t at = 0; at < slots.size(); ++at)
+    {
+        const Handle one = read<Handle>(npc, weapons_->at + at * sizeof(Handle));
+        const void* const weapon = one == kNoHandle ? nullptr : host_->entity(one);
+        if (!weapon)
+            continue;
+        slots[at] = one;
+        if (weapon == holds)
+            held = one;
+        if (weapon == had)
+            given = one;
+    }
+    const Handle old = superseded_weapon(slots, static_cast<std::size_t>(heavy_slot_), held, given,
+                                         read<int>(info, slot_kind_->at) == heavy_slot_kind_);
+    const auto take_old = [&] {
+        if (void* const weapon = old == kNoHandle ? nullptr : host_->entity(old))
+            take_weapon_(npc, weapon);
+    };
+    bool taken = false;
+    if (!had)
     {
         // How many weapons fit is up to the game mode. Without room the game raises a script error, which ends the
-        // level. It makes room by itself for players only, by taking the weapon in hand, so the same is done here.
+        // level. It makes room by itself for players only.
         constexpr unsigned char no_slot = 0xff; // the game's own answer
         if (free_slot_(npc, info) == no_slot)
-            if (void* const held = weapon_of(npc))
-                take_weapon_(npc, held);
+        {
+            take_old();
+            taken = true;
+        }
         if (free_slot_(npc, info) == no_slot)
         {
             error = "he has no room for " + name;
@@ -2349,10 +2383,15 @@ bool ActuationModule::give_weapon(Handle who, const std::string& name, std::stri
     }
     hold_weapon_(npc, 0, name.c_str()); // slot 0 is the one he fires with
     const void* const carried = carried_weapon_(inventory, name.c_str());
-    if (carried && carried == weapon_of(npc))
-        return true;
-    error = "the game did not put " + name + " into his hands";
-    return false;
+    if (!carried || carried != weapon_of(npc))
+    {
+        error = "the game did not put " + name + " into his hands";
+        return false;
+    }
+    // Last where there was room, so that he is never without one.
+    if (!taken)
+        take_old();
+    return true;
 }
 
 // The game's script call for this refuses NPCs outside its PvE mode with an error that ends the match. That mode uses

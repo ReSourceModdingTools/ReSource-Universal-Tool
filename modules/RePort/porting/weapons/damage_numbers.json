@@ -1,0 +1,29 @@
+{
+  "_remote_functions_mp.gnut": [
+    {
+      "at": "^int RT_EDAMAGESOURCE_MAX = ",
+      "do": "replace",
+      "text": [
+        "\tint RT_EDAMAGESOURCE_MAX = INT_MAX  // weapons of mods get their numbers after this runs, so the enum doesn't tell the highest"
+      ]
+    }
+  ],
+  "sh_damage_types.nut": [
+    {
+      "in": "DamageSourceIDToString",
+      "at": "^return file\\.damageSourceIDToString\\[",
+      "do": "replace",
+      "text": [
+        "\treturn index in file.damageSourceIDToString ? file.damageSourceIDToString[ index ] : \"\""
+      ]
+    },
+    {
+      "in": "GetRefFromDamageSourceID",
+      "at": "^return file\\.damageSourceIDToString\\[",
+      "do": "replace",
+      "text": [
+        "\treturn DamageSourceIDToString( damageSourceID )"
+      ]
+    }
+  ]
+}

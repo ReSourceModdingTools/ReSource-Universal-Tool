@@ -18,7 +18,9 @@ struct RemainsSettings
 {
     double keep_seconds = 0; // 0: for the whole level
     std::string keep_bodies, pose_body, remove_body, convar; // rows of script-bridge.json, empty: not used
+    std::string light_weapon;
     std::string body_event;                                  // what the scripts publish for a body
+    std::string weapon_event;                                // and for a weapon that lies there now
     std::vector<std::pair<std::string, std::string>> convars;
 };
 

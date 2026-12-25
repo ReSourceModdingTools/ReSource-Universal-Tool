@@ -76,6 +76,33 @@ def texture_transform(value):
     return rows, (cx + tx - rows[0] * cx - rows[1] * cy, cy + ty - rows[2] * cx - rows[3] * cy)
 
 
+def card_channels(color_from_alpha, alpha_only, ramp):
+    """{switch: on} for the shader of a card or strip: which channel of its texture holds what the material reads.
+
+    An A8 texture (alpha_only) has data only in alpha, and is kept as R8: its data is in red, and alpha reads as 1.
+    A colour ramp takes its intensity from red.
+    """
+    return {
+        "COLOR_FROM_ALPHA": color_from_alpha and not (alpha_only and ramp),
+        "ALPHA_IN_RED": alpha_only and not ramp,
+    }
+
+
+# What only a strip has. The renderer of a card reads none of it.
+STRIP_SETTINGS = ("$splinetype", "$orientation", "$alphatrailfade", "$radiustrailfade")
+
+
+def drawn_as(parsed, particle_type):
+    """The parsed SpriteCard or Refract as a trail or rope (ptcs) or any other renderer (ptcu) draws it. None: as the material says."""
+    reference, values = parsed
+    strip = values.get("$splinetype", "0") != "0"
+    if particle_type == "ptcu" and strip:
+        values = {key: value for key, value in values.items() if key not in STRIP_SETTINGS}
+    elif particle_type == "ptcs" and not strip:
+        values = values | {"$splinetype": "1"}
+    return reference, values
+
+
 def parse_spritecard(vmt):
     values = read_spritecard(vmt)
     return base_texture_reference(values.pop("$basetexture", "")), values

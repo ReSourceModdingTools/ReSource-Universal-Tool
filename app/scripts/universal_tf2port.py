@@ -765,18 +765,33 @@ def porter_reason(result):
     return re.sub(r'^\S+ \([A-Za-z]:[^)]*\): ', '', str(result.get('error') or 'The porter gave no reason'))
 
 
-def check_effects(paks):
-    """Refuse paks, in load order, with effects that crash the game while it loads."""
+def check_effects(paks, game=None, report=lambda text: None):
+    """Refuse paks, in load order, with effects that crash the game: while it loads, or when they play.
+
+    game: the game folder. A material that neither the paks nor the game have is then reported.
+    """
     _porter_modules()
-    from efct_pack import check_registration
+    from efct_pack import check_materials, check_registration, material_asset
 
-    check_registration([p for p in paks if any(row['type'] == 'efct' for row in Tools().list([p]))])
+    tools = Tools()
+    rows = {p: tools.list([p]) for p in paks}
+    effects = check_registration([p for p in paks if any(row['type'] == 'efct' for row in rows[p])])
+    if not effects:
+        return
+    elsewhere = check_materials(effects, {int(row['guid'], 16) for found in rows.values() for row in found if row.get('guid')})
+    if game and elsewhere:
+        known = {guid_key(row['guid']) for row in tools.listed(sorted((Path(game) / 'paks/Win64').glob('*.rpak'))) if row['type'] == 'matl'}
+        if absent := [f'{name} ({kind})' for name, kind in elsewhere if name_guid(material_asset(name, kind)) not in known]:
+            report('No pak has these particle materials: ' + ', '.join(absent))
 
 
-def stage_paks(paks, folder, platform, preload=True):
-    """Copy paks and their stream files into a mod folder and list them for loading. The list is written for exactly these paks."""
+def stage_paks(paks, folder, platform, preload=True, *, game=None, report=lambda text: None):
+    """Copy paks and their stream files into a mod folder and list them for loading. The list is written for exactly these paks.
+
+    game, report: see check_effects.
+    """
     paks = [Path(p) for p in paks]
-    check_effects(paks)
+    check_effects(paks, game, report)
     target = Path(folder) / redeploy.PAKS_DIR / platform
     target.mkdir(parents=True, exist_ok=True)
     for pak in paks:

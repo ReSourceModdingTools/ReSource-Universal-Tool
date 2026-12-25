@@ -178,7 +178,7 @@ class Mod:
             folder = 'scripts/impacts/'
             self.names.own_impacts = {n[len(folder):-4] for n in map(str.casefold, games.files.names) if n.startswith(folder) and n.endswith('.txt')}
         self.unresolved_effects, self.document, self.routes = set(), {'effects': []}, {}
-        self.effect_materials, self.effect_models, self.sounds = [], [], set()
+        self.effect_materials, self.effect_models, self.sounds = {}, [], set()
 
     def class_file(self, route, name):
         return route.format(weapon=name.split('_', 2)[2], **{'class': self.guns[name]})
@@ -342,7 +342,7 @@ class Mod:
             # A dedicated server draws nothing, but it places the models and tests against them.
             paks = [*image_paks, *widget_paks, *material_paks, *model_paks, *effect_paks] if platform == CLIENT else model_paks
             if paks:
-                tf2port.stage_paks(paks, self.folder, platform)
+                tf2port.stage_paks(paks, self.folder, platform, game=games.game, report=games.report)
         names.made_models = {n.casefold(): route for n, route in self.routes.items()}
         for place, (text, encoding) in {**self.texts(), **self.asset_script()}.items():
             path = self.folder / place

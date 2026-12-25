@@ -222,5 +222,28 @@ class Bundles(unittest.TestCase):
             self.assertEqual(rui_hud.newest(Path(temp), 'ui', r'\((\d+)\)$').name, 'ui(11).rpak')
 
 
+class EffectMaterials(unittest.TestCase):
+    def test_each_material_is_made_in_the_forms_its_renderers_draw(self):
+        def part(name, material, *renderers):
+            return {'name': name, 'material': material, 'children': [], 'renderers': [{'name': r, 'payload': ''} for r in renderers]}
+
+        document = {'schema': 'resource-efct-pack-v1', 'effects': [{'name': 'a', 'elements': [
+            part('a', 'particle\\x\\spark.vmt', 'render_sprite_trail'), part('b', 'particle/x/spark.vmt', 'render_animated_sprites'),
+            part('c', 'particle/x/glow.vmt', 'render_animated_sprites'), part('d', 'effects/undrawn.vmt')]}]}
+        materials, models = effects.needs(document)
+        self.assertEqual({'materials/particle/x/spark.vmt': ['ptcs', 'ptcu'], 'materials/particle/x/glow.vmt': ['ptcu']}, materials)
+        self.assertEqual([], models)
+
+    def test_a_map_keeps_both_forms_of_a_material_apart(self):
+        from source_map_particles import add_material
+
+        materials = {}
+        for form in ('ptcu', 'ptcs'):
+            add_material(materials, {'source_name': f'material/particle/x/spark_{form}.rpak'})
+        self.assertEqual({('particle/x/spark', 'ptcu'), ('particle/x/spark', 'ptcs')}, set(materials))
+        with self.assertRaisesRegex(ValueError, 'Ambiguous'):
+            add_material(materials, {'source_name': 'material/particle/x/spark_ptcs.rpak'})
+
+
 if __name__ == '__main__':
     unittest.main()

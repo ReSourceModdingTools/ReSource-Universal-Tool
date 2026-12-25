@@ -12,8 +12,9 @@ sys.path[:0] = [str(ROOT / 'app/scripts'), str(ROOT / 'modules/RePort/porting'),
 
 import import_basic_vmt as basic
 import import_refract_vmt as refract
-from import_tf2_material import billboard_profile
-from particle_vmt import read_particle_vmt
+from import_spline_vmt import basic_spline_profile, spline_uber
+from import_tf2_material import billboard_profile, describe_material_source
+from particle_vmt import card_channels, drawn_as, parse_spritecard, read_particle_vmt
 from research_argv import command
 
 
@@ -88,6 +89,46 @@ class Cards(Materials):
         self.assertEqual(3, billboard_profile(self.vmt('SpriteCard', **both)).brightness)
         with self.assertRaisesRegex(ValueError, r'\$notasetting'):
             billboard_profile(self.vmt('SpriteCard', **(both | {'$notasetting': '1'})))
+
+
+class Forms(Materials):
+    """A trail and a rope draw the spline form (ptcs) of a material, every other renderer the card (ptcu)."""
+
+    def forms(self, shader, **settings):
+        path = self.vmt(shader, **settings)
+        return {kind: describe_material_source(path, target=kind)[0][1].lower() for kind in ('ptcu', 'ptcs')}
+
+    def test_every_shader_gives_the_form_that_is_asked_for(self):
+        both = {'ptcu': 'ptcu', 'ptcs': 'ptcs'}
+        for strip in ({}, {'$splinetype': '1'}):
+            self.assertEqual(both, self.forms('SpriteCard', **(Cards.BASE | strip)))
+            self.assertEqual(both, self.forms('Refract', **(Refraction.BASE | strip)))
+        self.assertEqual(both, self.forms('Basic', **Basic.BASE))
+        with self.assertRaisesRegex(ValueError, 'ptcu'):
+            describe_material_source(self.vmt('Basic', **Basic.BASE), target='sknp')
+
+    def test_without_a_wanted_form_the_material_decides(self):
+        self.assertEqual('PTCU', describe_material_source(self.vmt('SpriteCard', **Cards.BASE))[0][1])
+        self.assertEqual('PTCS', describe_material_source(self.vmt('SpriteCard', **(Cards.BASE | {'$splinetype': '1'})))[0][1])
+
+    def test_a_basic_strip_keeps_every_setting_of_the_material(self):
+        made = basic.basic_profile(self.vmt('Basic', **(Basic.BASE | {
+            '$alpha': '.27', '$basetexturetransform': 'center .5 .5 scale 1 1 rotate 180 translate 0 0'})))
+        strip = basic_spline_profile(made)
+        self.assertEqual((False, .27), (strip.vertex_alpha, strip.opacity))
+        self.assertEqual(struct.unpack_from('<6f', basic.basic_uber(made), 80), struct.unpack_from('<6f', spline_uber(strip), 80))
+
+    def test_a_card_reads_none_of_the_strip_settings(self):
+        parsed = parse_spritecard(self.vmt('SpriteCard', **(Cards.BASE | {'$splinetype': '1'})))
+        self.assertNotIn('$splinetype', drawn_as(parsed, 'ptcu')[1])
+        self.assertEqual(parsed, drawn_as(parsed, 'ptcs'))
+
+    def test_data_in_the_alpha_of_an_a8_texture_is_read_from_red(self):
+        # An A8 texture is kept as R8: alpha reads as 1 there, so a shader that takes its data from alpha draws a white sheet.
+        for from_alpha in (False, True):
+            self.assertFalse(card_channels(from_alpha, True, True)['COLOR_FROM_ALPHA'])
+            self.assertTrue(card_channels(from_alpha, True, False)['ALPHA_IN_RED'])
+            self.assertEqual({'COLOR_FROM_ALPHA': from_alpha, 'ALPHA_IN_RED': False}, card_channels(from_alpha, False, True))
 
 
 class LongCommands(unittest.TestCase):

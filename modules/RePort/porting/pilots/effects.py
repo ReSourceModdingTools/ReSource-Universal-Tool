@@ -4,8 +4,8 @@ import json
 import struct
 from pathlib import Path
 
-from efct_pack import pack
-from particle_assets import inventory, reference_name
+from efct_pack import material_types, pack
+from particle_assets import draws_material, inventory, reference_name
 from pcf_pipeline import parse_batch
 from pcf_to_efct import convert
 from resource_model.identity import asset_guid
@@ -27,12 +27,19 @@ def compiled(files, names, namespace):
 
 
 def needs(document):
-    """(materials, models) the effects draw with, as source routes."""
+    """({material: the forms (ptcu, ptcs) in which it is drawn}, models) of the effects, as source routes. A decal has no form."""
     found = inventory(document)
     if found['issues']:
         raise ValueError(f'Effects name assets that cannot exist: {found["issues"][:3]}')
     rows = found['dependencies']
-    return [f'materials/{r["name"]}.vmt' for r in rows if r['kind'] == 'material'], [f'models/{r["name"]}.mdl' for r in rows if r['kind'] == 'model']
+    materials = {f'materials/{r["name"]}.vmt': set() for r in rows if r['kind'] == 'material'}
+    drawn = {name for effect in document['effects'] for e in effect['elements'] if draws_material(e) and (name := e.get('material'))}
+    drawn = {reference_name(name, 'material') for name in drawn}
+    for element in (e for effect in document['effects'] for e in effect['elements'] if e.get('material')):
+        # The game also looks up the material of an element that draws nothing with it. It keeps the source name unless others draw it.
+        if (name := reference_name(element['material'], 'material')) in drawn:
+            materials[f'materials/{name}.vmt'] |= material_types(element)
+    return {route: sorted(kinds) for route, kinds in materials.items()}, [f'models/{r["name"]}.mdl' for r in rows if r['kind'] == 'model']
 
 
 def bind(document, materials, models):

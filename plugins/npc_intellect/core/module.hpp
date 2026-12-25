@@ -186,6 +186,7 @@ Module* member_module();
 Module* patrol_module();
 Module* remains_module();
 Module* fairness_module();
+Module* drops_module();
 Module* ordnance_module();
 Module* outfit_module();
 Module* medic_module();

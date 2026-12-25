@@ -1,0 +1,168 @@
+{
+ "schema": "texture-recolor-v1",
+ "models": [
+  "models/titans/heavy/titan_heavy_scorch_prime.mdl"
+ ],
+ "swatches": {},
+ "kits": {
+  "body": [
+   {
+    "part": "paint",
+    "key": {
+     "hue": [
+      36,
+      72
+     ],
+     "chroma": [
+      20,
+      120
+     ],
+     "light": [
+      12,
+      100
+     ]
+    },
+    "all": true
+   },
+   {
+    "part": "plate",
+    "key": {
+     "light": [
+      32,
+      110
+     ],
+     "chroma": [
+      -5,
+      13
+     ]
+    },
+    "all": true
+   },
+   {
+    "part": "trim",
+    "key": {
+     "hue": [
+      73,
+      98
+     ],
+     "chroma": [
+      26,
+      120
+     ],
+     "light": [
+      30,
+      100
+     ]
+    },
+    "all": true
+   }
+  ]
+ },
+ "variants": {
+  "imc": {
+   "palette": {
+    "paint": {
+     "color": [
+      166,
+      165,
+      158
+     ]
+    },
+    "plate": {
+     "color": [
+      88,
+      90,
+      94
+     ]
+    },
+    "trim": {
+     "color": [
+      190,
+      92,
+      36
+     ]
+    }
+   }
+  },
+  "militia": {
+   "palette": {
+    "paint": {
+     "color": [
+      78,
+      82,
+      56
+     ]
+    },
+    "plate": {
+     "color": [
+      116,
+      108,
+      86
+     ]
+    },
+    "trim": {
+     "color": [
+      184,
+      104,
+      40
+     ]
+    }
+   }
+  },
+  "desert": {
+   "palette": {
+    "paint": {
+     "color": [
+      156,
+      132,
+      96
+     ]
+    },
+    "plate": {
+     "color": [
+      94,
+      78,
+      58
+     ]
+    },
+    "trim": {
+     "color": [
+      116,
+      52,
+      36
+     ]
+    }
+   }
+  },
+  "blackout": {
+   "palette": {
+    "paint": {
+     "color": [
+      46,
+      47,
+      51
+     ]
+    },
+    "plate": {
+     "color": [
+      66,
+      67,
+      71
+     ]
+    },
+    "trim": {
+     "color": [
+      156,
+      34,
+      30
+     ]
+    }
+   }
+  }
+ },
+ "materials": {
+  "models/titans_r2/heavy_scorch_prime/warpaint/warpaint_01/t_h_scorch_prime_warpaint_skin01": {
+   "kit": "body"
+  }
+ }
+}

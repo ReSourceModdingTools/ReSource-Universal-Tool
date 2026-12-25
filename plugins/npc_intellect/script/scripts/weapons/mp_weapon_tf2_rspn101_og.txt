@@ -4,4 +4,8 @@ WeaponData
 {
 	"weaponBaseClass"	"mp_weapon_rspn101_og"
 	"playermodel"	"mdl/ports/w_r101_sfp_e05cd0f0/w_r101_sfp.rmdl"
+	"npc_min_burst"	"2"
+	"npc_max_burst"	"4"
+	"npc_rest_time_between_bursts_min"	"0.5"
+	"npc_rest_time_between_bursts_max"	"0.8"
 }

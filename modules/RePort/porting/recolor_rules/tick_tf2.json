@@ -1,0 +1,80 @@
+{
+ "schema": "texture-recolor-v1",
+ "models": [
+  "models/robots/drone_frag/drone_frag.mdl"
+ ],
+ "swatches": {},
+ "kits": {
+  "body": [
+   {
+    "part": "shell",
+    "key": {
+     "hue": [
+      10,
+      52
+     ],
+     "chroma": [
+      20,
+      130
+     ],
+     "light": [
+      12,
+      62
+     ]
+    },
+    "all": true
+   }
+  ]
+ },
+ "variants": {
+  "imc": {
+   "palette": {
+    "shell": {
+     "color": [
+      178,
+      177,
+      170
+     ]
+    }
+   }
+  },
+  "blackout": {
+   "palette": {
+    "shell": {
+     "color": [
+      46,
+      47,
+      51
+     ]
+    }
+   }
+  },
+  "militia": {
+   "palette": {
+    "shell": {
+     "color": [
+      78,
+      82,
+      56
+     ]
+    }
+   }
+  },
+  "hazard": {
+   "palette": {
+    "shell": {
+     "color": [
+      180,
+      128,
+      30
+     ]
+    }
+   }
+  }
+ },
+ "materials": {
+  "models/robotics_r2/drone_frag/rbr_drone_frag_skn_01": {
+   "kit": "body"
+  }
+ }
+}

@@ -72,7 +72,8 @@ struct TokenFacts
     bool empty = false;           // his magazine is empty: he reloads whatever the others do
     Handle target = kNoHandle;    // for the shoot token
     double rate = 0;              // share of the target's health his fire takes per second
-    double most_rate = kAnyNumber; // the most all together may take
+    double most_rate = kAnyNumber; // the most all together may take, once more than least are at it
+    double least = 1;             // so many may shoot at 1 target in any case
 };
 
 class TokenPool

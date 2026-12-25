@@ -983,6 +983,7 @@ void register_actuation(Registry& registry, ActuationCore& core, Problems& probl
     on.event("rate", "his rate of fire changed, the reason is its name", {reason});
     on.event("hold", "a hold on his fire began or ended: pause, bullets, cease fire or weapons free", {reason});
     on.event("lane", "a friend entered or left his line of fire: blocked or clear", {reason});
+    on.event("leaves_lane", "a friend stands in his line of fire, so the game has him go where he can shoot");
     on.event("lowered", "his weapon goes up, low or raising", {reason});
     on.event("reacted", "he reacted to a new target and starts to aim",
              {Param{"seconds", Value::Kind::number, false, "from the first look to the reaction"}});
@@ -1007,6 +1008,8 @@ void register_actuation(Registry& registry, ActuationCore& core, Problems& probl
     on.event("throw_failed", "the grenade he was told to throw never left his hand", {reason});
     on.event("melee", "he was told to attack the subject in close combat");
     on.event("shot", "he fired a bullet; built only while somebody listens");
+    on.event("gate", "what keeps his next shot back changed; built only while somebody listens",
+             {Param{"reason", Value::Kind::text, false, "empty when nothing does"}});
     on.event("bullet_stopped", "a bullet was stopped: friend, lowered, cease fire, rate or stopped; built only while "
                                "somebody listens",
              {reason});

@@ -39,7 +39,7 @@ import universal_mod_merge as texts  # noqa: E402
 import universal_redeploy as redeploy  # noqa: E402
 import universal_tf2port as tf2port  # noqa: E402
 from weapon_config import scalar_settings  # noqa: E402
-from weapons import assets, attachments, configs, keep, lacking, screens  # noqa: E402
+from weapons import assets, attachments, configs, damage_numbers, keep, lacking, screens  # noqa: E402
 from weapons.source_files import SourceFiles  # noqa: E402
 
 CLIENT = assets.CLIENT
@@ -534,6 +534,8 @@ def build(job, bundle, folders, name):
     for mod in mods:
         mod.plan()
     make_all(games, mods, job.output, name)
+    for mod in mods:
+        damage_numbers.add(job.game, mod.folder)
     return mods
 
 

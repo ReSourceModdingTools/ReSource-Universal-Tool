@@ -70,13 +70,20 @@ bool read_planner_game(std::string_view text_in, PlannerGame& out, Problems& pro
                               {"friend_near", &read.friend_near}},
                              {"about", "comments", "cover_wanted", "near_miss_conditions", "hit_conditions",
                               "reload_schedule", "condition_says", "schedule_says", "dodge_conditions",
-                              "no_ammo_conditions", "synced_melee_schedules", "flinch_schedules", "flinch_selectors", "trait_fallback"},
+                              "no_ammo_conditions", "synced_melee_schedules", "flinch_schedules", "flinch_selectors", "trait_fallback", "steers"},
                              "member.game", problems);
     if (const auto name = object.FindMember("reload_schedule"); name != object.MemberEnd() && name->value.IsString())
         read.reload_schedule = name->value.GetString();
     else
     {
         problems.push_back("member.game: \"reload_schedule\" is no text");
+        good = false;
+    }
+    if (const auto steers = object.FindMember("steers"); steers != object.MemberEnd() && steers->value.IsBool())
+        read.steers = steers->value.GetBool();
+    else
+    {
+        problems.push_back("member.game: \"steers\" is not true or false");
         good = false;
     }
     // 0 asks for every spot there is.
@@ -175,7 +182,6 @@ MemberAction MemberBook::step(Handle npc, const MemberFacts& facts, PlannerWorld
     MemberAction out = planner.step(facts, world, settings_);
     const MemberFaults& after = planner.faults();
     for (const auto& [name, was, is] : {std::tuple("open_dwell", before.open_dwell, after.open_dwell),
-                                        std::tuple("open_fire", before.open_fire, after.open_fire),
                                         std::tuple("lane_fire", before.lane_fire, after.lane_fire),
                                         std::tuple("reserved_use", before.reserved_use, after.reserved_use)})
         if (is != was)
@@ -257,7 +263,6 @@ void MemberBook::forget(Handle npc)
     // What went wrong stays counted when he is gone.
     const MemberFaults& own = row->second.planner.faults();
     gone_.open_dwell += own.open_dwell;
-    gone_.open_fire += own.open_fire;
     gone_.lane_fire += own.lane_fire;
     gone_.reserved_use += own.reserved_use;
     rows_.erase(row);
@@ -392,7 +397,6 @@ MemberFaults MemberBook::faults() const
     {
         const MemberFaults& own = row.planner.faults();
         out.open_dwell += own.open_dwell;
-        out.open_fire += own.open_fire;
         out.lane_fire += own.lane_fire;
         out.reserved_use += own.reserved_use;
     }
@@ -432,7 +436,6 @@ Value faults_value(const MemberFaults& faults)
 {
     Value out = Value::object();
     out.set("open_dwell", Value::num(static_cast<double>(faults.open_dwell)))
-        .set("open_fire", Value::num(static_cast<double>(faults.open_fire)))
         .set("lane_fire", Value::num(static_cast<double>(faults.lane_fire)))
         .set("reserved_use", Value::num(static_cast<double>(faults.reserved_use)));
     return out;
@@ -448,7 +451,6 @@ bool faults_of(const Value& in, MemberFaults& out, std::string& error)
         return false;
     }
     for (const auto& [name, field] : {std::pair("open_dwell", &MemberFaults::open_dwell),
-                                      std::pair("open_fire", &MemberFaults::open_fire),
                                       std::pair("lane_fire", &MemberFaults::lane_fire),
                                       std::pair("reserved_use", &MemberFaults::reserved_use)})
     {
@@ -849,7 +851,7 @@ void inner_values(Entries& on, MemberBook* book)
                    of.set_failed(std::move(spots));
                    return true;
                });
-    on.soldier("member.faults", "how often he broke a rule: open_dwell, open_fire, lane_fire, reserved_use. Null: 0",
+    on.soldier("member.faults", "how often he broke a rule: open_dwell, lane_fire, reserved_use. Null: 0",
                Kind::none, [](const MemberPlanner& of) { return faults_value(of.faults()); },
                [](Handle, MemberPlanner& of, const Value& in, std::string& error) {
                    MemberFaults faults = of.faults();
@@ -897,6 +899,7 @@ void inner_values(Entries& on, MemberBook* book)
                        .set("out_of_ammo", Value::flag(held->out_of_ammo))
                        .set("can_dodge", Value::flag(may_dodge(held->dodge, held->now)))
                        .set("can_cower", Value::flag(held->can_cower))
+                       .set("can_flee", Value::flag(held->can_flee))
                        .set("disoriented", Value::num(held->daze))
                        .set("flees", Value::flag(held->flees))
                        .set("stood_down", Value::flag(held->stood_down))
@@ -1057,6 +1060,8 @@ void register_member(Registry& registry, MemberBook& book, Problems& problems)
     on.event("member.enemy_pushes",
              "he sees an opponent come at him; subject is the opponent, position where. Once per push and squad",
              "not set");
+    on.event("member.holds_fire", "his own decision keeps him from shooting, or no longer; built only while somebody "
+                                  "listens", "why, empty when he may fire");
     on.event("member.fault", "a rule was broken", "which counter went up");
     const auto text = [](const char* name, const char* about) { return Param{name, Kind::text, false, about}; };
     const Param seconds{"seconds", Kind::number, true, "how long it takes"};

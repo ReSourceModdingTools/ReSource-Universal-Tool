@@ -206,14 +206,14 @@ bool TokenPool::take(const CoverFireSettings& set, Handle who, int element, Toke
         forced = facts.empty;
         break;
     case Token::shoot:
-        // Without a target of his own he would be 1 too many on somebody else's.
+        // The turns are counted for each enemy.
         if (facts.target == kNoHandle)
             return false;
         used = static_cast<std::size_t>(std::count_if(held_.begin(), held_.end(), [&](const Held& held) {
             return held.token == Token::shoot && held.target == facts.target && held.who != who;
         }));
-        // The first always may, whatever his weapon does.
-        if (used > 0)
+        // The first ones always may, whatever their weapons do.
+        if (static_cast<double>(used) >= facts.least)
         {
             double rate = facts.rate;
             for (const Held& held : held_)
@@ -228,7 +228,7 @@ bool TokenPool::take(const CoverFireSettings& set, Handle who, int element, Toke
     // For shooting the limit is the one the targets are shared out by.
     const double room =
         token == Token::shoot
-            ? static_cast<double>(shooters_allowed(facts.share, facts.strength))
+            ? static_cast<double>(shooters_allowed(facts.share, facts.strength, facts.least))
             : std::max(1.0, std::floor(static_cast<double>(facts.strength) * share * facts.share + 1e-9));
     if (!forced && static_cast<double>(used) >= room)
         return false;

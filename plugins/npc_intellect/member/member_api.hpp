@@ -73,7 +73,6 @@ struct MemberIntention
 struct MemberFaults
 {
     std::uint64_t open_dwell = 0;   // stood in the open for longer than the reaction time allows
-    std::uint64_t open_fire = 0;    // fired while standing in the open
     std::uint64_t lane_fire = 0;    // fired with a friend in the lane
     std::uint64_t reserved_use = 0; // headed for a spot of somebody else, or left cover without the token
 };

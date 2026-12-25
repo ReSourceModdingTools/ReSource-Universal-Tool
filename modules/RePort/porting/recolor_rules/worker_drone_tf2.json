@@ -1,0 +1,80 @@
+{
+ "schema": "texture-recolor-v1",
+ "models": [
+  "models/robots/aerial_unmanned_worker/aerial_unmanned_worker.mdl"
+ ],
+ "swatches": {},
+ "kits": {
+  "body": [
+   {
+    "part": "paint",
+    "key": {
+     "hue": [
+      70,
+      100
+     ],
+     "chroma": [
+      24,
+      130
+     ],
+     "light": [
+      14,
+      100
+     ]
+    },
+    "all": true
+   }
+  ]
+ },
+ "variants": {
+  "white": {
+   "palette": {
+    "paint": {
+     "color": [
+      178,
+      178,
+      172
+     ]
+    }
+   }
+  },
+  "militia": {
+   "palette": {
+    "paint": {
+     "color": [
+      78,
+      82,
+      56
+     ]
+    }
+   }
+  },
+  "red": {
+   "palette": {
+    "paint": {
+     "color": [
+      138,
+      42,
+      32
+     ]
+    }
+   }
+  },
+  "navy": {
+   "palette": {
+    "paint": {
+     "color": [
+      54,
+      64,
+      80
+     ]
+    }
+   }
+  }
+ },
+ "materials": {
+  "models/robotics_r2/aerial_unmanned_worker/rbt_aerial_unmanned_worker_skn_01": {
+   "kit": "body"
+  }
+ }
+}

@@ -17,6 +17,7 @@ sys.path[:0] = [str(ROOT / 'modules/RePort/porting'), str(ROOT / 'foundation/scr
 import rut_paths  # noqa: E402
 
 rut_paths.bootstrap()
+import ai_settings  # noqa: E402
 from pilots import config_edits, script_edits  # noqa: E402
 import weapon_config  # noqa: E402
 from weapon_config import parse_weapon_config  # noqa: E402
@@ -407,6 +408,17 @@ class Classes(unittest.TestCase):
         self.assertEqual(mods['fast'][1]['projectile_launch_speed'][1], '*2')
         self.assertEqual({n: list(mods[n][1].values())[0][1] for n in ('s2s', 'still')}, {'s2s': '1', 'still': '0'})
         self.assertEqual(made['uses_ammo_pool'][1], '0')
+
+    def test_npcs_get_the_lock_type_under_the_name_the_engine_reads(self):
+        text = 'npc_titan\r\n{\r\n\tSmartAmmoLockType\t\tlarge [$mp] // big\r\n\t"smartammolocktype" "any"}\r\n'
+        made = ai_settings.engine_names(text)
+        self.assertIn('\tSmartAmmoLockType\t\tlarge [$mp] // big\r\n\teSmartAmmoLockType\t\tlarge [$mp] // big\r\n', made)
+        self.assertEqual(ai_settings.engine_names(made), made)
+        self.assertEqual(ai_settings.engine_names('a\n{\nHealth 5\n}\n'), 'a\n{\nHealth 5\n}\n')
+        known = {row['name'] for row in json.loads((rut_paths.ROOT / 'foundation/profiles/ai/schema.json').read_text(encoding='utf-8'))['settings']}
+        for old, new in ai_settings.RENAMED.items():
+            self.assertNotIn(old, known)
+            self.assertIn(new, known)
 
     def test_the_last_burst_of_a_clip_is_fired_to_the_end(self):
         def needed(burst, minimum):

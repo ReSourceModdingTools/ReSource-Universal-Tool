@@ -24,6 +24,7 @@ for _folder in ('modules/RePort/porting', 'modules/ReInterface', 'modules/ReInte
     if str(rut_paths.ROOT / _folder) not in sys.path:
         sys.path.append(str(rut_paths.ROOT / _folder))
 
+import ai_settings  # noqa: E402
 from effect_event_links import relink_project, started_effects  # noqa: E402
 import mod_banks  # noqa: E402
 from pilot_menu.catalog import TargetWeapons, weapon_classes  # noqa: E402
@@ -223,6 +224,10 @@ class Mod:
             made = configs.new_class(tree, change, rules.get('callbacks', {}), self.names.value), PLAIN
             for route in rules.get('files', (CLASS_FILE,)):
                 out[self.class_file(route, name)] = made
+            if 'smart_ammo_lock_type' in tree:  # it finds only NPCs whose own lock type the engine reads
+                folder = 'scripts/aisettings'
+                found = ai_settings.overrides(self.games.game / 'platform' / folder, texts.decode)
+                out |= {f'overrides/{folder}/{file}': row for file, row in found.items()}
         for old, new in self.names.impacts.items():
             out[f'scripts/impacts/{new}.txt'] = self.names.impact_table(read(f'scripts/impacts/{old}.txt')), PLAIN
         for route, name in self.spec.get('scripts', {}).items():

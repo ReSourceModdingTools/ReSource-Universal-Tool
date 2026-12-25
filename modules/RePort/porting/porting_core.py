@@ -336,6 +336,18 @@ def inspect_one(path, target, dependencies=None, root=None, evidence=None, optio
                         _vmt_draw_family=family,
                     )
                     return row
+                if profile['profile'] == 'vmt-lit-surface':
+                    row.update(
+                        type='Material (VMT)',
+                        source_version='Lit model surface',
+                        target_version=f"Material v15 ({profile['draw_family'].upper()})",
+                        action='Convert material',
+                        status='Ready',
+                        note=' '.join(profile['notes']),
+                        _vmt_profile=profile['profile'],
+                        _vmt_draw_family=profile['draw_family'],
+                    )
+                    return row
                 if profile['profile'] == 'wldu-unlit-grid':
                     row.update(
                         type='Material (VMT)',
@@ -1581,6 +1593,19 @@ def _convert_material_row(index, row, job, options):
             runtime_proxy_contract=row.get('_runtime_proxy_contract'),
         )
         append_material_receipt_warnings(report, job / 'material-conversion.json')
+    elif row.get('_vmt_profile') == 'vmt-lit-surface':
+        from port_vmt_surface_model import convert_surface
+        convert_surface(
+            source,
+            job,
+            f'port_material_{index}',
+            relative,
+            Path(row['_root']),
+            draw_family=row['_vmt_draw_family'],
+            policy=options.get('material_policy', 'compatible'),
+            normal_tangent_profile=row.get('_material_frame_encoding', 'packed'),
+        )
+        append_material_receipt_warnings(report, job / 'material-conversion.json')
     elif row.get('_vmt_profile') == 'wldu-unlit-grid':
         from port_vmt_world_grid import convert_world_grid
         convert_world_grid(
@@ -1688,7 +1713,7 @@ def _model_batch(active, run, options, keys, emit, cancel, finished=None):
         if path.suffix.lower() != '.mdl':
             continue
         with path.open('rb') as stream:
-            if stream.read(8) != struct.pack('<4sI', b'IDST', 53):
+            if stream.read(8) not in (struct.pack('<4sI', b'IDST', v) for v in (52, 53)):
                 continue
         # Leave animation trees to their own scheduler.
         libraries = resolve_libraries(path)

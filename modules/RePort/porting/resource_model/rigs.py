@@ -291,7 +291,7 @@ def seed_model54(data, source_version=None, *, rig=False, name=None, include_met
     # without rebuilding their referenced structure would create dangling links.
     if not rig and sk.version == 52:
         secondary = _get(source, 'i', 400)[0]
-        if secondary and any(_get(source, '3i', secondary + 36)):
+        if secondary and any(_get(source, '3i', secondary + 36)):  # Callers that map or omit the tree clear these.
             raise RigError(
                 'Source52 secondary-header per-triangle BVH2 collision (counts at hdr2+0x24/0x28/0x2c) requires a verified BVH4 geometry conversion; external PHY preservation does not preserve this tree'
             )

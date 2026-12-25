@@ -691,8 +691,8 @@ def convert_model(
     if collision_mapping is not None:
         if not isinstance(collision_mapping, dict):
             raise GeometryError('Collision mapping must be an explicit JSON object')
-        if model.version != 53:
-            raise GeometryError('Explicit model collision conversion currently requires Source53')
+        if model.version not in (52, 53):
+            raise GeometryError('Explicit model collision conversion requires Source52 or Source53')
         from .collision import parse_source53_collision
 
         collision = parse_source53_collision(data, position_tolerance=collision_mapping.get('position_tolerance', 0.0))
@@ -723,21 +723,26 @@ def convert_model(
         # Only remove the old references in the temporary seed. The parsed
         # complete collision IR is bound below before any result is returned.
         # Legacy convex-only policy keeps the separate per-triangle guard.
-        seed_source = bytearray(data)
-        struct.pack_into('<2i', seed_source, 460, 0, 0)
-        if combined_collision:
-            # Complete IR is decoded first, and mandatory binding below must
-            # succeed before returning any output. Original input is untouched.
-            struct.pack_into('<4i', seed_source, 408, 0, 0, 0, 0)
-        count, bone_at = unpack(data, '2i', 160)
-        for i in range(count):
-            struct.pack_into('<2H', seed_source, bone_at + i * 244 + 212, 65535, 0)
-    collision_omitted = False
-    if allow_physics_omission and collision_mapping is None and model.version == 53:
-        collision_omitted = any(unpack(data, '3i', 412)) or any(unpack(data, '2i', 460))
-        from .collision import omit_source53_collision
+        # Complete IR is decoded first, and mandatory binding below must
+        # succeed before returning any output. Original input is untouched.
+        from .collision import clear_collision_references, source_tree_fields
 
-        seed_source = omit_source53_collision(seed_source)
+        seed_source = clear_collision_references(data)
+        if not combined_collision and (fields := source_tree_fields(data)) is not None:
+            seed_source[fields : fields + 16] = data[fields : fields + 16]
+    elif model.version in (52, 53):
+        from .collision_bvh2 import without_unreachable_tree
+
+        seed_source = without_unreachable_tree(data)
+    collision_omitted = False
+    if allow_physics_omission and collision_mapping is None and model.version in (52, 53):
+        from .collision import omit_source_collision, source_tree_fields
+
+        fields = source_tree_fields(data)
+        collision_omitted = (fields is not None and any(unpack(data, '3i', fields + 4))) or (
+            model.version == 53 and any(unpack(data, '2i', 460))
+        )
+        seed_source = omit_source_collision(seed_source)
     out = seed_model54(seed_source, model.version, name=name)
     if isinstance(out, tuple):
         out = out[0]

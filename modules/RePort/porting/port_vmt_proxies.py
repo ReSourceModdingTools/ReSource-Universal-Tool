@@ -222,13 +222,13 @@ def inspect_proxies(
     skinned_decal = skinned_model and flag('$decal')
     if skinned_decal and (not additive or not translucent or vertex_alpha or vertex_color):
         raise ValueError('Skinned mesh decals require the additive packed-model draw without vertex modulation.')
-    opaque_znear = (
-        draw_family == 'sknp'
-        and flag('$znearer')
-        and flag('$nofog')
+    opaque = (
+        (skinned_model or rigid_model)
         and not translucent
-        and not (additive or vertex_alpha or vertex_color or flag('$ignorez'))
+        and not (additive or vertex_alpha or vertex_color or godray or flag('$ignorez'))
+        and not camera_monitor
     )
+    opaque_znear = draw_family == 'sknp' and opaque and flag('$znearer') and flag('$nofog')
     if '$znearer' in values and not opaque_znear:
         raise ValueError('Z-nearer requires the verified opaque skinned draw without fog or vertex modulation.')
     rigid_fresnel = rigid_model and (flag('$fresnel') or flag('$fresnel2'))
@@ -257,7 +257,7 @@ def inspect_proxies(
         raise ValueError('Only the unbound neutral outline multiplier is supported.')
     if godray and (not rigid_model or not (vertex_color or vertex_alpha)):
         raise ValueError('Godray conversion requires a rigid model with a normal and COLOR0.')
-    if not translucent and not (camera_monitor or opaque_znear or (godray and additive and rigid_model)):
+    if not translucent and not (camera_monitor or opaque or (godray and additive and rigid_model)):
         raise ValueError('The proxy hologram route requires translucent material state.')
     if '%compilepassbullets' in values and (not rigid_model or not godray or '%compilepassbullets' in variable_keys):
         raise ValueError('The BSP bullet-pass compile flag needs an explicit world-surface route.')
@@ -325,6 +325,8 @@ def inspect_proxies(
     }
     if vertex_alpha or vertex_color:
         result.update(vertex_alpha=vertex_alpha, vertex_color=vertex_color)
+    if opaque:
+        result['opaque'] = True
     if opaque_znear:
         result['opaque_znear'] = True
     if flag('$decal'):
@@ -845,7 +847,7 @@ def write_wrapper(folder, params, atlas_info, *, secondary_atlas=None, secondary
         )
     if params.get('heatsink_phase_input'):
         defines['PROXY_HEATSINK_PHASE'] = 1
-    opaque_pass = params.get('opaque_znear', False) or camera_monitor
+    opaque_pass = params.get('opaque', False) or camera_monitor
     if opaque_pass:
         defines['PROXY_OPAQUE_ZNEAR'] = 1
     if camera_monitor:

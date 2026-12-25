@@ -300,6 +300,19 @@ def inspect_material(
                 required_texture_refs=vmt_references(text),
             )
             return result
+        from port_vmt_surface_model import PROFILE as LIT_SURFACE, SHADERS as LIT_SHADERS, inspect_surface
+
+        if parsed['shader'] in LIT_SHADERS:
+            _check(policy == 'compatible', 'Strict material policy requires the original lit pixel behavior.')
+            surface = inspect_surface(parsed)
+            result.update(
+                supported=True,
+                profile=LIT_SURFACE,
+                notes=surface['warnings'],
+                draw_family=draw_family or 'sknp',
+                required_texture_refs=list(surface['maps'].values()),
+            )
+            return result
         if parsed['shader'] == 'basic':
             from port_vmt_basic_model import inspect_basic
 
@@ -419,10 +432,9 @@ def inspect_material(
                 or parameters.get('rigid_fresnel')
                 or parameters.get('mesh_decal_depth_bias')
                 or scrolling_float
+                or parameters.get('opaque')
                 or (
-                    parameters.get('legacy_vertex_tint')
-                    and parameters.get('additive')
-                    and parameters.get('vertex_alpha')
+                    parameters.get('additive') and not parameters.get('unresolved_gameplay_proxies')
                 ),
                 'Rigid translucent proxy conversion requires a verified screen, responsive TSAA, or vertex-tinted '
                 'additive profile.',
@@ -447,8 +459,6 @@ def inspect_material(
             if parameters.get('heatsink_phase_input'):
                 result['runtime_proxy_contract'] = runtime_proxy_contract
             return result
-        if parameters.get('screen_blend'):
-            raise ValueError('Screen blending requires a proven rigid owner or --vmt-draw-family rgdp.')
         result.update(
             supported=True,
             profile='generated-vmt-proxy-hologram',
@@ -995,6 +1005,7 @@ def convert_material(
     )
     _check(inspected['supported'], inspected.get('error', 'Unsupported VMT material.'))
     _check(not destination.exists(), 'Choose a fresh material output directory.')
+    opaque = inspected['parameters'].get('opaque', False)
     opaque_znear = inspected['parameters'].get('opaque_znear', False)
     native = dict(
         shaderType=draw_family,
@@ -1028,9 +1039,12 @@ def convert_material(
     uber = bytes(16)
     if inspected['parameters'].get('depth_edge'):
         native.update(glueFlags='0x10120086', blendStateMask='0x9')
-    if opaque_znear:
+    if opaque:
         native.update(
-            glueFlags='0x10000400', blendStateMask='0x4', depthStencilFlags='0x13', blendStates=['0xF0000000'] * 8
+            glueFlags='0x10000400' if opaque_znear else '0x10000000',
+            blendStateMask='0x4',
+            depthStencilFlags='0x13' if opaque_znear else '0x17',
+            blendStates=['0xF0000000'] * 8,
         )
     texture = _texture_path(source, inspected['parsed']['values']['$texture2'], source_root)
     noise_texture = _texture_path(source, inspected['parsed']['values']['$basetexture'], source_root)
@@ -1045,12 +1059,6 @@ def convert_material(
 
     secondary_info = inspect_vtf_frames(texture)
     parameters = inspected['parameters']
-    if opaque_znear:
-        source_base = inspect_vtf_frames(noise_texture)
-        _check(
-            not (source_base['flags'] | secondary_info['flags']) & 0x3000,
-            'The opaque Z-nearer path requires source textures without authored alpha.',
-        )
     if parameters.get('godray', {}).get('implicit_alpha'):
         # TF2 blend classification considers base texture transparency even
         # when a material omits an explicit $translucent declaration.
@@ -1093,7 +1101,7 @@ def convert_material(
         blend_mode, blend_state = 'additive', '0xF0138086'
     elif inspected['parameters'].get('screen_blend'):
         blend_mode, blend_state = 'screen', '0xF0138186'
-    if opaque_znear:
+    if opaque:
         blend_mode = 'opaque'
     else:
         native['blendStates'][0] = native['blendStates'][4] = blend_state

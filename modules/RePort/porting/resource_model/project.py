@@ -16,7 +16,9 @@ class ProjectError(ValueError):
 
 def _identity(value):
     value = value.decode('utf8', 'surrogateescape') if isinstance(value, bytes) else str(value)
+    # The engine reads runs of slashes as 1, and old compilers wrote them ("models/\\\\robots").
     parts = value.replace('\\', '/').split('/')
+    parts = [part for i, part in enumerate(parts) if part or i in (0, len(parts) - 1)]
     if not value or value.startswith(('/', '\\')) or ':' in value or any(p in ('', '.', '..') for p in parts):
         raise ProjectError(f'Invalid declared model/library identity {value!r}; use a relative full asset path')
     return '/'.join(parts).casefold()

@@ -1045,8 +1045,8 @@ def bind_model_collision(model, convex, pertri, *, mapping):
         raise BVHError('Combined collision tolerance must be finite and nonnegative')
     if not isinstance(convex, CollisionModel) or not isinstance(pertri, DecodedSourceBVH2):
         raise BVHError('Combined collision requires parsed convex and decoded per-triangle records')
-    if pertri.present and (pertri.source_version != 53 or not pertri.triangles):
-        raise BVHError('Empty or non-Source53 per-triangle target representation remains unsupported')
+    if pertri.present and (pertri.source_version not in (52, 53) or not pertri.triangles):
+        raise BVHError('Empty or non-Titanfall per-triangle target representation remains unsupported')
     if not convex.sections and not pertri.present:
         raise BVHError('No referenced source collision geometry')
     model = bytes(model)

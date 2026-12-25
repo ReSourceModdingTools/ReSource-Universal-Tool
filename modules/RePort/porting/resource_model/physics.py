@@ -120,8 +120,8 @@ def parse_valve_physics(data, *, expected_checksum=None):
     size, kind, count, checksum = _read(data, 'iiiI', 0)
     if size != 16 or kind != 0:
         raise PhysicsError('Expected Valve PHY16/ID0 compact surface profile')
-    if expected_checksum is not None and checksum != (expected_checksum & 0xFFFFFFFF):
-        raise PhysicsError('Physics/model checksum mismatch')
+    # No known loader compares the checksum of a legacy PHY. A model that was compiled
+    # again after its PHY still works there, so the difference is reported and not refused.
     if count < 0 or count > 65536:
         raise PhysicsError('Invalid compact surface count')
     at = 16
@@ -206,6 +206,7 @@ def parse_valve_physics(data, *, expected_checksum=None):
     return {
         'profile': 'valve-phy16-id0-vphy256',
         'checksum': checksum,
+        'checksum_matches_model': expected_checksum is None or checksum == (expected_checksum & 0xFFFFFFFF),
         'surfaces': surfaces,
         'properties_offset': at,
         'properties': _properties(data, at),

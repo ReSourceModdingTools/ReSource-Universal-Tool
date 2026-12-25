@@ -80,7 +80,7 @@ def shader(tools, archives, folder):
 
 def bloom(game, target, work, folder):
     """Season 3's bloom with the Titanfall 2 bloom beside it, which only the light of the menu scene asks for."""
-    ours = shader(game.tools, game.source.root.glob(game.source.data['model_archives']), work / 'source')
+    ours = shader(game.tools, game.source.archives(), work / 'source')
     stock = shader(game.tools, (Path(target) / 'vpk').glob('*client_*_dir.vpk'), work / 'target')
     source_bloom.build(ours, stock, work / 'made')
     shutil.copytree(work / 'made/shaders', folder / 'shaders', dirs_exist_ok=True)

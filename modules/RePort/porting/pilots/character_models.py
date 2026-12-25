@@ -19,7 +19,7 @@ def included(path):
     root = next(p for p in Path(path).parents if p.name.casefold() == 'models').parent
     pending, seen = [Path(path)], set()
     while pending:
-        for route in port_models._source_metadata(pending.pop().read_bytes())['includes']:
+        for route in port_models.included_routes(pending.pop().read_bytes()):
             if route.casefold() not in seen:
                 seen.add(route.casefold())
                 pending.append(root / route)

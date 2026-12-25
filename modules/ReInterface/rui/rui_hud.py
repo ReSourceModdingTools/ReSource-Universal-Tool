@@ -94,8 +94,7 @@ def decode(raw):
 
 def source_folder(tools, source, name, work):
     """{route in lower case: path} of every file below a folder of the source game. Archives of 1 map come last."""
-    shared = source.data.get('shared_archives', ())
-    archives = sorted(source.root.glob(source.data['model_archives']), key=lambda a: (not any(re.search(p, a.name) for p in shared), a.name))
+    archives = source.archives()
     order = {archive.name.casefold(): archive for archive in archives}
     rows = {}
     for row in tools.list(archives, '--match', name):

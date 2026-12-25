@@ -3279,9 +3279,10 @@ def convert_model_sequences(
                 raise AnimationError("unsupported nonempty source movement/IK/hierarchy data")
             frames = _count(r.i32(p + 16))
             source_flags = r.i32(p + 12)
-            frame_codec = bool(source_flags & 64)
-            if frame_codec and (r.i32(4) not in (49, 52) or source_flags & 32):
-                raise AnimationError('unverified frame-animation version or ALLZEROS context')
+            # ALLZEROS owns no bone data, whichever codec it names: a delta that changes nothing.
+            frame_codec = bool(source_flags & 64) and not source_flags & 32
+            if frame_codec and r.i32(4) not in (49, 52):
+                raise AnimationError('unverified frame-animation version')
             flags = (source_flags & ~(32 | 64)) | (0 if source_flags & 32 else 0x20000) | (seq.scalars.get(12, 0) & 4)
             anim = Animation(_name(r, p, 4), r.f32(p + 8), flags, frames, [], interval)
             if frames < 1 or interval < 0:
@@ -3347,7 +3348,7 @@ def convert_model_sequences(
                         start_cycle, end_cycle = r.f32(q + cycle_offset), r.f32(q + cycle_offset + 12)
                         if not all(math.isfinite(value) for value in scales):
                             raise AnimationError('nonfinite compressed IK scale')
-                        if version == 53 and end_cycle < start_cycle:
+                        if version in (52, 53) and end_cycle < start_cycle:
                             _, first_section = _ik_aux_shape(frames, begin, r.unpack('<4f', q + cycle_offset))
                             f32 = lambda x: struct.unpack('<f', struct.pack('<f', x))[0]
                             coordinate = f32(f32(f32(end_cycle - start_cycle) * (frames - 1)) + begin)

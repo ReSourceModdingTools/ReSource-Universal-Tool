@@ -22,6 +22,29 @@
       "_surfaces_doc": "Surface list of the source game, and how it names its files. A model whose collision triangles name surfaces needs it.",
       "target": "apex-s3",
       "patch_suffix": "\\((\\d+)\\)$"
+    },
+    "tf1": {
+      "label": "Titanfall",
+      "aliases": ["titanfall1", "r1"],
+      "game": {
+        "executable": "Titanfall.exe",
+        "discovery": {
+          "folderNames": ["Titanfall"],
+          "registry": [{"key": "SOFTWARE\\Respawn\\Titanfall", "values": ["Install Dir"]}]
+        }
+      },
+      "content": ["vpk"],
+      "loose_content": ["models", "materials"],
+      "_loose_content_doc": "Folders of a game that is there as unpacked files. Such a folder can be chosen in place of the install and is only read.",
+      "model_archives": "vpk/*_dir.vpk",
+      "model_type": "mdl",
+      "shared_archives": ["_common"],
+      "material_suffixes": [],
+      "loose_material": ["materials/", ".vmt"],
+      "surfaces": "scripts/surfaceproperties_manifest.txt",
+      "surface_file": "(?i)\"file\"\\s+\"([^\"]+)\"",
+      "target": "apex-s3",
+      "patch_suffix": "\\((\\d+)\\)$"
     }
   },
   "evidence": {

@@ -24,6 +24,7 @@ QUOTED = re.compile(r'"([^"\r\n]+)"')
 STEPS = re.compile(r'("?\bfootstep_type\b"?\s+")([^"\r\n]+)(")', re.I)
 SCRIPTS = {'.nut', '.gnut'}
 SCRIPT = re.compile(r'//[^\n]*|/\*.*?\*/|"((?:\\.|[^"\\\n])*)"|([A-Za-z_][\w.]*)|<-|[()\[\]{},;=\n]', re.S)
+FUNCTION = re.compile(r'\bfunction\s+(\w+)\s*\(')
 SETTING = re.compile(r'//[^\n]*|"([^"\n]*)"|[^\s"{}]+|[{}\n]')
 WORDS = {'if', 'while', 'for', 'foreach', 'switch', 'return', 'in', 'case', 'expect', 'string', 'var'}
 JOINED = re.compile(r'"([^"\r\n]+)"\s*\+')
@@ -88,6 +89,19 @@ def text_files(folders):
 
 def _text(path):
     return path.read_bytes().decode('latin-1')
+
+
+def quoted(path, text):
+    """The names a text says in quotes, without the comments of a settings text."""
+    if path.suffix.lower() not in SCRIPTS:
+        text = re.sub(r'//[^\n]*', '', text)
+    return QUOTED.findall(text)
+
+
+def script_path(path):
+    """The name of a text below the scripts folder of a game or mod, else its file name."""
+    parts = [part.casefold() for part in Path(path).parts]
+    return '/'.join(parts[len(parts) - parts[::-1].index('scripts') :]) if 'scripts' in parts else parts[-1]
 
 
 def script_slots(text):
@@ -158,9 +172,16 @@ class Texts:
     def __init__(self, folders):
         self.lines, self.names, self.files = set(), set(), set()
         self.slots, self.uses = {}, {}  # slot -> event keys in it, variable -> the slots it is given to
+        self.quoted, self.stems, self.functions = {}, {}, {}  # file -> its names, file name -> files, function -> files
         for path in text_files(folders):
             self.files.add(path.name.casefold())
             text = _text(path)
+            file = script_path(path)
+            self.quoted[file] = quoted(path, text)  # a loose file comes last and is the one the game reads
+            self.stems.setdefault(path.name.casefold(), set()).add(file)
+            if path.suffix.lower() in SCRIPTS:
+                for name in FUNCTION.findall(text):
+                    self.functions.setdefault(name, set()).add(file)
             self.lines.update(map(_line, text.split('\n')))
             for start, _, slot, name in slots(path, text):
                 if start is None:

@@ -37,6 +37,7 @@ for folder in (AUDIO, MAP_SCRIPTS, rut_paths.ROOT):
         sys.path.append(str(folder))
 
 import sound_names  # noqa: E402
+import sound_references  # noqa: E402
 from sound_names import QUOTED, STEPS, event_key  # noqa: E402
 
 SETTING = re.compile(r'^\s*"?([A-Za-z0-9_]+)"?\s+"([^"\r\n]*)"', re.M)
@@ -575,6 +576,16 @@ def deliver(name, out, *, target, sources=(), sequences=(), models=(), scripts=(
         said = [n for path in sound_names.text_files(scripts) for n in QUOTED.findall(sound_names._text(path))]
         said += [value for _, field, value in settings if field.casefold() != 'footstep_type']
         wanted.update((key, n) for n in said if (key := event_key(n)) in known or key in back)
+        # The port also plays what the game's own tables, functions and models say for it. Those files keep their names.
+        if scripts and bank:
+            through, files, named, absent = sound_references.followed(scripts, *games())
+            played = sound_references.model_sequences(named - {sound_references._model(m) for m in packed_models}, stock_packages(install))
+            heard_there = {event_key(text): text for data, _ in played for *_, text in sequence_rows(data) if text}
+            through.update(heard_there)
+            indirect = {key: n for key, n in through.items() if key in known and key not in wanted}
+            wanted.update(indirect)
+            wanted.update((key, n) for key, n in heard_there.items() if key not in known and key not in back and key not in present)
+            report.update(indirect=sorted(known[key] for key in indirect), followed=sorted(files), absent_tables=sorted(absent))
         steps = {event_key(m[2]) for path in sound_names.text_files(ported) for m in STEPS.finditer(sound_names._text(path))}
         steps |= {event_key(value) for guid, field, value in settings if field.casefold() == 'footstep_type' and guid not in spared}
         prefixes = set()
@@ -721,6 +732,9 @@ def messages(report):
     if report.get('joined'):
         rows.append((True, 'Scripts put these sound names together while the game runs, so they were not checked: '
                      + ', '.join(report['joined'])))
+    if report.get('absent_tables'):
+        rows.append((True, 'Season 3 and this port do not have these impact tables, so their sounds cannot play: '
+                     + ', '.join(report['absent_tables'])))
     if report.get('unresolved'):
         rows.append((True, f"{len(report['unresolved'])} sounds are in neither game's banks: "
                      + ', '.join(report['unresolved'])))

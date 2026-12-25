@@ -288,6 +288,57 @@ class Sounds(unittest.TestCase):
             self.assertEqual((report['exported'], report['renamed']), ([event, 'theme'], {'theme': 'tf2me'}))
             self.assertEqual(export.call_args.kwargs['stock'], {})
 
+    def season(self, name, text, game='season'):
+        path = self.top / game / 'scripts' / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(text, encoding='ascii', newline='\n')
+
+    def test_the_tables_of_the_game_that_a_weapon_names_are_followed(self):
+        self.season('impacts/exp_blast.txt', '"Sound"\n{\n"default" "gone"\n"flesh" "theme"\n// "outer"\n}\n')
+        self.season('impacts/default.txt', '"Sound"\n{\n"default" "halt"\n}\n')
+        self.season('impacts/other.txt', '"Sound" "outer"\n')
+        self.text('gun.txt', '"impact_effect_table" "EXP_Blast"\n')
+        report, _ = self.deliver(scripts=[self.mod])
+        self.assertEqual(report['followed'], ['impacts/default.txt', 'impacts/exp_blast.txt'])
+        self.assertTrue({'gone', 'halt'} <= set(report['exported']))
+        self.assertNotIn('outer', report['exported'])
+        # The table is a file of the game: where it says a name of its own bank, it means that sound.
+        self.assertIn('theme', report['kept'])
+
+    def test_a_table_that_the_port_ships_is_read_from_the_port(self):
+        self.season('impacts/exp_blast.txt', '"Sound" "outer"\n')
+        (self.mod / 'scripts/impacts').mkdir(parents=True)
+        self.text('scripts/impacts/exp_blast.txt', '"Sound" "gone"\n')
+        self.text('gun.txt', '"impact_effect_table" "exp_blast"\n')
+        report, _ = self.deliver(scripts=[self.mod])
+        self.assertEqual((report['followed'], report['exported']), ([], ['gone']))
+
+    def test_a_table_that_only_the_source_game_has_is_reported(self):
+        self.season('impacts/exp_old.txt', '"Sound" "gone"\n', 'source')
+        self.text('gun.txt', '"impact_effect_table" "exp_old"\n')
+        report, _ = self.deliver(scripts=[self.mod])
+        self.assertEqual(report['absent_tables'], ['exp_old'])
+        self.assertTrue(any('exp_old' in text for warning, text in port_sounds.messages(report) if warning))
+
+    def test_base_files_and_weapon_functions_are_followed(self):
+        self.season('weapons/base_gun.txt', '"fire_sound_1" "gone"\n')
+        self.season('vscripts/gun.nut', 'void function OnFire_gun( entity w )\n{\n    Play( "outer" )\n}\n')
+        self.text('gun.txt', '#base "base_gun.txt"\n"OnWeaponPrimaryAttack" "OnFire_gun"\n')
+        report, _ = self.deliver(scripts=[self.mod])
+        self.assertEqual(report['followed'], ['vscripts/gun.nut', 'weapons/base_gun.txt'])
+        self.assertTrue({'gone', 'outer'} <= set(report['exported']))
+
+    def test_the_animations_of_a_model_of_the_game_are_heard(self):
+        self.text('gun.txt', '"viewmodel" "mdl/Weapons/gun/ptpov_gun.rmdl"\n')
+        with (
+            mock.patch.object(port_sounds.sound_references, 'model_sequences', return_value=[(b'', '0xaa')]) as asked,
+            mock.patch.object(port_sounds, 'stock_packages', return_value=[]),
+            mock.patch.object(port_sounds, 'sequence_rows', lambda data: [(0, 0, 0, n) for n in ('gone', 'nowhere', '')]),
+        ):
+            report, _ = self.deliver(scripts=[self.mod])
+        self.assertEqual(asked.call_args.args[0], {'weapons/gun/ptpov_gun'})
+        self.assertEqual((report['exported'], report['indirect'], report['unresolved']), (['gone'], ['gone'], ['nowhere']))
+
     def test_the_same_sound_is_not_brought(self):
         report, export = self.deliver(events=['steps'])
         self.assertEqual((report['exported'], report['stock'], report['renamed']), ([], ['steps'], {}))

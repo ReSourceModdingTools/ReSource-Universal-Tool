@@ -21,6 +21,7 @@ import rut_paths  # noqa: E402  (finds every scripts folder and the workspace)
 
 import argparse
 from concurrent.futures import ThreadPoolExecutor
+import filecmp
 import hashlib
 import json
 import os
@@ -818,6 +819,8 @@ def bind_streams(pak, target, directory, streams):
 def stage_paks(paks, folder, platform, preload=True, *, installed=None, game=None, report=lambda text: None):
     """Copy paks and their stream files into a mod folder and list them for loading. The list is written for exactly these paks.
 
+    A pak names the place of its stream files, and only a game that draws opens them. So all platforms of a mod folder use 1 copy.
+
     installed: the name of the mod folder in the game, when this folder has another one for now.
     game, report: see check_effects.
     """
@@ -828,9 +831,14 @@ def stage_paks(paks, folder, platform, preload=True, *, installed=None, game=Non
     for pak in paks:
         # the packer streams what the game already has from the game's own files
         streams = {s.name for s in (pak.parent / Path(s['ref']).name for s in redeploy.rpak_info(pak).get('streams', ())) if s.is_file()}
+        home = next((d for d in sorted(target.parent.iterdir()) if d != target and not any(
+            not (d / s).is_file() or not filecmp.cmp(pak.parent / s, d / s, shallow=False) for s in streams)), target)
         for stream in streams:
-            shutil.copyfile(pak.parent / stream, target / stream)
-        place = f'{redeploy.MODS_DIR}/{installed or Path(folder).name}/{redeploy.PAKS_DIR}/{platform}'
+            if home == target:
+                shutil.copyfile(pak.parent / stream, target / stream)
+            else:
+                (target / stream).unlink(missing_ok=True)
+        place = f'{redeploy.MODS_DIR}/{installed or Path(folder).name}/{redeploy.PAKS_DIR}/{home.name}'
         bind_streams(pak, target / pak.name, place, streams)
     if preload:
         rows = ''.join(f'    {Path(p).name}\n' for p in paks)

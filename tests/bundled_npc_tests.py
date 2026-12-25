@@ -240,6 +240,28 @@ class WeakSpots(unittest.TestCase):
         values = port_vmt_proxies.inspect_proxies(parsed, draw_family='sknp')
         self.assertEqual((values['global_alpha'], values['weak_spot']), (0.0, {'alpha': 1.0, 'layers': [0]}))
 
+    def test_the_marker_is_blended_as_in_titanfall_2(self):
+        """UnlitTwoTexture has 1 Fresnel curve for all models, and takes the opacity of an additive pass from its brightest channel."""
+        import port_vmt_proxies
+
+        parsed = {'shader': 'unlittwotexture', 'proxies': [],
+                  'values': {'$basetexture': 'a', '$texture2': 'b', '$additive': '1', '$translucent': '1', '$addlayers': '1', '$fresnel': '1', '$fresnelsharpness1': '1'}}
+        values = port_vmt_proxies.inspect_proxies(parsed, draw_family='sknp')
+        self.assertFalse([w for w in values['warnings'] if 'Fresnel' in w])
+        sys.path[:0] = [str(port_vmt_proxies.SHADERS), str(port_vmt_proxies.HERE / 'shader_tool')]
+        import windows_shader_compiler
+
+        sources = []
+
+        def compiled(path, profile, *, preamble=b''):
+            sources.append(preamble)
+            return real(path, profile, preamble=preamble)
+
+        real = windows_shader_compiler.compile_hlsl
+        with tempfile.TemporaryDirectory() as folder, mock.patch('windows_shader_compiler.compile_hlsl', compiled):
+            port_vmt_proxies.write_wrapper(folder, values, {})
+        self.assertTrue(any(b'#define PROXY_PEAK_ADDITIVE (1)' in s and b'#define PROXY_PEAK_SAMPLE_ALPHA (1)' in s for s in sources))
+
 
 def project(banks, body=b'body'):
     """A sound project with these banks, in the order of the real one: stored data, then rows and names."""

@@ -253,6 +253,16 @@ class Classes(unittest.TestCase):
         self.assertEqual({n: list(mods[n][1].values())[0][1] for n in ('s2s', 'still')}, {'s2s': '1', 'still': '0'})
         self.assertEqual(made['uses_ammo_pool'][1], '0')
 
+    def test_the_last_burst_of_a_clip_is_fired_to_the_end(self):
+        def needed(burst, minimum):
+            text = 'WeaponData\n{\n\t"projectilemodel" "a"\n\t"burst_fire_count" "%s"\n\t"ammo_min_to_fire" "%s"\n}\n' % (burst, minimum)
+            return weapon_config.scalar_settings(weapon_config.adapt_s3_weapon_config(text))['ammo_min_to_fire']
+
+        self.assertEqual(needed(4, 4), '1')
+        self.assertEqual(needed(3, 3), '1')
+        # without a burst the minimum is a rule of the weapon, not of its burst
+        self.assertEqual(needed(0, 2), '2')
+
     def test_a_weapon_without_a_projectile_fires_bullets(self):
         # Season 3 fires a projectile when a weapon does not say, and ends the match when there is no model for it.
         self.assertEqual(self.made('WeaponData\n{\n"damage" "5"\n}\n')['ballistic_type'][1], 'hitscan')

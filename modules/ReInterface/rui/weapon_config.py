@@ -285,6 +285,20 @@ def adapt_s3_shot_type(text: str) -> str:
     return rewrite_weapon_config(text, settings={'ballistic_type': 'hitscan'})
 
 
+def adapt_s3_burst_ammo(text: str) -> str:
+    """Let a burst weapon fire the last burst of its clip to the end.
+
+    S3 compares ammo_min_to_fire with the clip before every shot of a burst, not only before the first one. With the
+    TF2 value, the length of the burst, the last burst stops after 1 shot. The S3 versions of these weapons say 1.
+    """
+    settings = {k.casefold(): v for k, v in scalar_settings(text).items()}
+    try:
+        burst, needed = (int(settings.get(key, 0)) for key in ('burst_fire_count', 'ammo_min_to_fire'))
+    except ValueError:
+        return text
+    return rewrite_weapon_config(text, settings={'ammo_min_to_fire': '1'}) if burst > 1 and needed > 1 else text
+
+
 # The name TF2 gives the lock-on display of a smart ammo weapon -> the same display in S3. TF2's "default" has no twin.
 S3_LOCK_DISPLAYS = {
     'pilot_pistol': 'smart_pistol',
@@ -308,7 +322,7 @@ def adapt_s3_lock_display(text: str) -> str:
 
 
 def adapt_s3_weapon_config(text: str) -> str:
-    text = adapt_s3_lock_display(adapt_s3_shot_type(text))
+    text = adapt_s3_burst_ammo(adapt_s3_lock_display(adapt_s3_shot_type(text)))
     return adapt_s3_lifetime_shots(
         adapt_s3_toss_flags(
             adapt_s3_ui_sources(

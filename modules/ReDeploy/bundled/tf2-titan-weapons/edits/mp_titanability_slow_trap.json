@@ -3,16 +3,6 @@
 	"sha256": "d0c35e96bea33e50f43a1268d33e3a53df7a2082e9e471fac9172da795cb1e06",
 	"edits": [
 		[
-			32,
-			1,
-			"$\"mdl/fx/xo_shield.rmdl\""
-		],
-		[
-			38,
-			1,
-			"$\"mdl/weapons/titan_incendiary_trap/w_titan_incendiary_trap.rmdl\""
-		],
-		[
 			1610,
 			0,
 			"ResourceTF2Titan_FireWeaponGrenade("
@@ -21,11 +11,6 @@
 			1611,
 			3,
 			","
-		],
-		[
-			1664,
-			1,
-			"$\"mdl/dev/empty_model.rmdl\""
 		]
 	],
 	"assets": true

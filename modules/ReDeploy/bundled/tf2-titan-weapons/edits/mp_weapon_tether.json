@@ -3,16 +3,6 @@
 	"sha256": "766a36fb5a0dcb03d790d108cc6d6723063327403d6e8867cd3714b4baf3e207",
 	"edits": [
 		[
-			51,
-			1,
-			"$\"mdl/weapons/caber_shot/caber_shot_thrown_xl.rmdl\""
-		],
-		[
-			56,
-			1,
-			"$\"mdl/weapons/caber_shot/caber_shot_tether_xl.rmdl\""
-		],
-		[
 			251,
 			0,
 			"ResourceTF2Titan_FireWeaponGrenade("

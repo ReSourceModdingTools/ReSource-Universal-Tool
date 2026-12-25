@@ -52,5 +52,7 @@ void function ResourceTF2TitanWeapons_EntitiesDidLoad()
 	MpTitanAbilitySmoke_Init()
 	LaserCannon_Init()
 	MpWeaponTether_Init()
+	MpWeaponGunshipLauncher_Init()
+	SPWeaponViperBossRockets_S2S_Init()
 	MeleeTitanShared_Init()
 }

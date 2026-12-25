@@ -166,6 +166,17 @@ class Games:
         stock = self.game / 'platform'
         return attachments.Scripts([p for folder in (stock, *folders) for p in sorted((folder / 'scripts/vscripts').rglob('*nut'))], stock)
 
+    @cached_property
+    def source_functions(self):
+        """The names of the functions that the scripts of the source game have."""
+        paths = self.files.unpack([r for r in self.files.names if r.startswith('scripts/vscripts/') and r.endswith('nut')])
+        return {name for p in paths.values() for name in re.findall(r'\bfunction\s+(\w+)\s*\(', texts.decode(Path(p).read_bytes())[0])}
+
+    def replaced_text(self, route):
+        """The text of the game that a file of a mod replaces, or nothing. route: '<mod>/overrides/<file>'."""
+        path = self.game / 'platform' / route.partition('/overrides/')[2]
+        return texts.decode(path.read_bytes())[0] if path.is_file() else ''
+
     def own_text(self, route):
         path = self.game / 'platform' / route
         if not path.is_file():

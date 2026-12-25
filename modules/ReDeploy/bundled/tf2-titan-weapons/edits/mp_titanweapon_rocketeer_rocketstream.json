@@ -3,11 +3,6 @@
 	"sha256": "fb7c50cb8a7748505281f46c08f8b19a64af891ac074b0ac89745921ccc4d775",
 	"edits": [
 		[
-			172,
-			1,
-			"$\"mdl/weapons/bullets/temp_triple_threat_projectile_large.rmdl\""
-		],
-		[
 			658,
 			0,
 			"ResourceTF2Titan_FireWeaponMissile("

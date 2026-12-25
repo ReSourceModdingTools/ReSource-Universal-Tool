@@ -8,21 +8,6 @@
 			"\nconst FD_HOT_STREAK_DAMAGE_MAX = 10000\nconst FD_HOT_STREAK_DECAY_TIME = 30.0\n#if SERVER\nglobal function UpdateScorchHotStreakCoreMeter\n#endif"
 		],
 		[
-			150,
-			1,
-			"$\"mdl/Weapons/shellejects/shelleject_40mm.rmdl\""
-		],
-		[
-			203,
-			1,
-			"$\"mdl/dev/empty_physics.rmdl\""
-		],
-		[
-			1601,
-			1,
-			"$\"mdl/dev/empty_physics.rmdl\""
-		],
-		[
 			2257,
 			0,
 			"ResourceTF2Titan_FireWeaponBolt("

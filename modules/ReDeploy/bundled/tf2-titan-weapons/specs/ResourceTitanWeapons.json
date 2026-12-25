@@ -102,6 +102,7 @@
 		"scripts/vscripts/weapons/mp_ability_timeshift.nut": "mp_ability_timeshift.json",
 		"scripts/vscripts/weapons/mp_projectile_cluster_rocket.nut": "mp_projectile_cluster_rocket.json",
 		"scripts/vscripts/weapons/mp_projectile_titanweapon_triple_threat.nut": "mp_projectile_titanweapon_triple_threat.json",
+		"scripts/vscripts/weapons/mp_projectile_weapon_gunship_launcher.nut": "mp_projectile_weapon_gunship_launcher.json",
 		"scripts/vscripts/weapons/mp_titanability_ammo_swap.nut": "mp_titanability_ammo_swap.json",
 		"scripts/vscripts/weapons/mp_titanability_amped_wall.nut": "mp_titanability_amped_wall.json",
 		"scripts/vscripts/weapons/mp_titanability_basic_block.nut": "mp_titanability_basic_block.json",
@@ -137,8 +138,10 @@
 		"scripts/vscripts/weapons/mp_titanweapon_sword.nut": "mp_titanweapon_sword.json",
 		"scripts/vscripts/weapons/mp_titanweapon_tracker_rockets.nut": "mp_titanweapon_tracker_rockets.json",
 		"scripts/vscripts/weapons/mp_titanweapon_vortex_shield.nut": "mp_titanweapon_vortex_shield.json",
+		"scripts/vscripts/weapons/mp_weapon_gunship_launcher.nut": "mp_weapon_gunship_launcher.json",
 		"scripts/vscripts/weapons/mp_weapon_tether.nut": "mp_weapon_tether.json",
-		"scripts/vscripts/weapons/sh_resource_tf2_titan_vortex.gnut": "sh_resource_tf2_titan_vortex.json"
+		"scripts/vscripts/weapons/sh_resource_tf2_titan_vortex.gnut": "sh_resource_tf2_titan_vortex.json",
+		"scripts/vscripts/weapons/sp_weapon_viperbossrockets_s2s.nut": "sp_weapon_viperbossrockets_s2s.json"
 	},
 	"status_effects": [
 		"smartCore",

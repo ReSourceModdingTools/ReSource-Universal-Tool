@@ -3,11 +3,6 @@
 	"sha256": "c0f08162632176d857c7aac6ed6b431e3a88e2c9aba3f0bb0a31dd82c1fcd882",
 	"edits": [
 		[
-			68,
-			1,
-			"$\"mdl/Weapons/shellejects/shelleject_40mm.rmdl\""
-		],
-		[
 			400,
 			0,
 			"ResourceTF2Titan_FireWeaponBolt("

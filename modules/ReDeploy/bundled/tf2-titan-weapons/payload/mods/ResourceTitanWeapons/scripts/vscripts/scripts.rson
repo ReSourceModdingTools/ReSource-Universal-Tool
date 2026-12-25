@@ -7,6 +7,7 @@ Scripts:
     weapons/mp_ability_timeshift.nut
     weapons/mp_projectile_cluster_rocket.nut
     weapons/mp_projectile_titanweapon_triple_threat.nut
+    weapons/mp_projectile_weapon_gunship_launcher.nut
     weapons/mp_titanability_ammo_swap.nut
     weapons/mp_titanability_amped_wall.nut
     weapons/mp_titanability_basic_block.nut
@@ -42,7 +43,9 @@ Scripts:
     weapons/mp_titanweapon_sword.nut
     weapons/mp_titanweapon_tracker_rockets.nut
     weapons/mp_titanweapon_vortex_shield.nut
+    weapons/mp_weapon_gunship_launcher.nut
     weapons/mp_weapon_tether.nut
     weapons/sh_resource_tf2_titan_vortex.gnut
+    weapons/sp_weapon_viperbossrockets_s2s.nut
     weapons/sh_resource_titan_weapons_init.gnut
 ]

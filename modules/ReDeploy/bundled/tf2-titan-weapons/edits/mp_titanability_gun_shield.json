@@ -3,11 +3,6 @@
 	"sha256": "d3144bf95566b2715cecc5fbba92d686470845c4f681dc424c447dccfb4aff9c",
 	"edits": [
 		[
-			593,
-			1,
-			"$\"mdl/weapons/titan_predator/atpov_titan_predator.rmdl\""
-		],
-		[
 			622,
 			0,
 			"eActiveInventorySlot.mainHand"

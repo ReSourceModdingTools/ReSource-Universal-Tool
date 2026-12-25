@@ -3,11 +3,6 @@
 	"sha256": "66ad0f52d5c40fe684a81c0dddcea7790eb5c561b5ffed6676a372dc8edefbfe",
 	"edits": [
 		[
-			50,
-			1,
-			"$\"mdl/Weapons/bullets/projectile_arc_ball.rmdl\""
-		],
-		[
 			147,
 			0,
 			"( !InPrediction() ||"

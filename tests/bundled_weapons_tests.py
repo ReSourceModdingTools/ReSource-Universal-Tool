@@ -946,5 +946,31 @@ class MaterialTwinTests(unittest.TestCase):
         self.assertFalse(have('asset', 'cable/dark') or have('effect', 'cable/line'))
 
 
+class LackingRuleTests(unittest.TestCase):
+    """What the check of a finished mod blames on the port, and what it only tells."""
+
+    def source(self):
+        return lacking.Source(['materials/vgui/hud/there.vmt', 'scripts/impacts/hit.txt'], ['P_known'], {'my/mod'}, {'Fire'})
+
+    def test_an_impact_table_is_known_by_its_path(self):
+        self.assertEqual('my/mod_hit', lacking.table_name('Mod/scripts/impacts/my/mod_hit.txt'))
+        have = lacking.Have([], tables=[lacking.table_name('Mod/scripts/impacts/my/mod_hit.txt')])
+        self.assertTrue(have('impact table', 'my/mod_hit'))
+        self.assertFalse(have('impact table', 'mod_hit'))
+
+    def test_what_the_source_game_lacks_is_no_fault_of_the_port(self):
+        has = self.source()
+        for kind, there, absent in (('asset', 'vgui/hud/there', 'vgui/hud/absent'), ('script function', 'Fire', 'Nowhere'),
+                                    ('effect', 'my/mod/P_x', 'other/P_x'), ('impact table', 'my/mod_x', 'absent')):
+            self.assertTrue(has(kind, there), (kind, there))
+            self.assertFalse(has(kind, absent), (kind, absent))
+        self.assertTrue(has('widget', 'ui/lost.rpak') and has('asset', 'mdl/lost.rmdl'))
+
+    def test_a_name_that_the_replaced_file_has_too_is_not_ours(self):
+        texts = {'Mod/overrides/scripts/vscripts/a.nut': 'x = $"rui/old"\ny = $"rui/new"\n'}
+        errors, _ = lacking.find(texts, lambda kind, name: False, self.source(), lambda route: 'x = $"rui/old"\n')
+        self.assertEqual(['asset rui/new (Mod/overrides/scripts/vscripts/a.nut)'], errors)
+
+
 if __name__ == '__main__':
     unittest.main()

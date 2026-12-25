@@ -1,0 +1,42 @@
+{
+	"source": "scripts/vscripts/weapons/sp_weapon_viperbossrockets_s2s.nut",
+	"sha256": "192356e53a2ee705145d862200bde6f3f7cd6ec14c95a6fca728bd7ecd25224f",
+	"edits": [
+		[
+			216,
+			0,
+			"ResourceTF2Titan_FireWeaponMissile("
+		],
+		[
+			217,
+			3,
+			","
+		],
+		[
+			321,
+			0,
+			"ResourceTF2Titan_FireWeaponMissile("
+		],
+		[
+			322,
+			3,
+			","
+		],
+		[
+			438,
+			0,
+			"ResourceTF2Titan_FireWeaponMissile("
+		],
+		[
+			439,
+			3,
+			","
+		],
+		[
+			1415,
+			1,
+			""
+		]
+	],
+	"assets": true
+}

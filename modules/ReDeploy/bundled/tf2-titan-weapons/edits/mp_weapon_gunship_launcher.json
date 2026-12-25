@@ -1,0 +1,17 @@
+{
+	"source": "scripts/vscripts/weapons/mp_weapon_gunship_launcher.nut",
+	"sha256": "cbd8182eaaa65fae3cf1e04ee0e871de3e40fb2650a9f8f7ef182f6b08fea3f7",
+	"edits": [
+		[
+			510,
+			0,
+			"ResourceTF2Titan_FireWeaponGrenade("
+		],
+		[
+			511,
+			3,
+			","
+		]
+	],
+	"assets": true
+}

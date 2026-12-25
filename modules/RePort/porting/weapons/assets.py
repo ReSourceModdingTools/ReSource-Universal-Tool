@@ -171,16 +171,17 @@ def with_world_effects(document, rules, files):
 
 
 def image_paks(images, catalog, output, name):
-    """Paks with these images under <name>/<image>."""
+    """Paks with these images under <name>/<image>. Their files have names of their own: widgets bring image paks too."""
     if missing := sorted(i for i in images if not sprite_source(catalog, i)):
         raise ValueError('No image ' + ', '.join(missing))
+    pak_name = name + '_icons'
     aliases, grouped = {image: f'{name}/{image}' for image in sorted(images)}, {}
     for image in aliases:
         grouped.setdefault(sprite_source(catalog, image), []).append(image)
-    recipes = [build_atlas_recipe(sheet, output / 'atlas' / str(i), f'{name}_source_{i}', {sprite_hash(m): m for m in found}, image_aliases=aliases)
+    recipes = [build_atlas_recipe(sheet, output / 'atlas' / str(i), f'{pak_name}_source_{i}', {sprite_hash(m): m for m in found}, image_aliases=aliases)
                for i, (sheet, found) in enumerate(grouped.items())]
     (output / 'paks' / CLIENT).mkdir(parents=True, exist_ok=True)
-    return [output / 'paks' / CLIENT / pak for pak in rui.pack_atlases(recipes, output, name)]
+    return [output / 'paks' / CLIENT / pak for pak in rui.pack_atlases(recipes, output, pak_name)]
 
 
 def labels(files, game, route='resource/r1_english.txt'):

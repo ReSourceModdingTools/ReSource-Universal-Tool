@@ -173,7 +173,7 @@ def _uncomment(lines, edit):
     first, last = _function(lines, edit.get('in'))
     place, plain = edit.get('in') or 'the file', _commented(lines, first, last)
     hits = [i for i, line in plain.items() if re.search(edit['at'], line.strip())]
-    if not hits and any(re.search(edit['at'], lines[i].strip()) for i in range(first, last + 1) if i not in plain):
+    if not hits and any(re.search(edit['at'], lines[i].strip()) for i in range(first, last + 1)):
         return  # This Season 3 has the code already.
     if len(hits) != 1:
         raise ValueError(f'{"does not have" if not hits else "has more than 1"} commented line "{edit["at"]}" in {place}')

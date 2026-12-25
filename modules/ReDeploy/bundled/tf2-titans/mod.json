@@ -1,0 +1,18 @@
+{
+  "format": "resource-bundled-mod-v1",
+  "label": "Titan Assets",
+  "about": "Every Titan of Titanfall 2 for Season 3: the bodies with their skins, body groups, animations and ragdolls, the first person arms, the cockpits and the parts they lose. The models come from your own Titanfall 2. The server and every player need it.",
+  "category": "titanfall2",
+  "order": 95,
+  "needs": [
+    "asset-limits"
+  ],
+  "sources": [
+    "tf2"
+  ],
+  "mods": [
+    "ResourceTitans"
+  ],
+  "payload": "payload",
+  "recipe": "recipe.py"
+}

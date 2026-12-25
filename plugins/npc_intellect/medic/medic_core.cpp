@@ -139,6 +139,14 @@ const MedicCore::Running* MedicCore::running(Handle who) const
     return nullptr;
 }
 
+// Where the game refuses it is tried again with every look.
+void MedicCore::let_die(Handle who, Memory& memory)
+{
+    const bool done = world_.set_downable(who, false);
+    memory.until = done ? kNever : 0;
+    memory.downable = memory.downable && !done;
+}
+
 std::vector<MedicCore::Subject> MedicCore::look_for_subjects(double now)
 {
     std::vector<Subject> out;
@@ -194,11 +202,7 @@ std::vector<MedicCore::Subject> MedicCore::look_for_subjects(double now)
         Memory& memory = memory_[{false, who}];
         if (subject.kind == SubjectKind::downed && now >= memory.until)
         {
-            if (world_.set_downable(who, false))
-            {
-                memory.until = kNever;
-                memory.downable = false;
-            }
+            let_die(who, memory);
             continue;
         }
         if (look.free || subject.kind != SubjectKind::soldier || running(who))
@@ -363,7 +367,7 @@ void MedicCore::seek(const Subject& subject, double now)
         tell_kept(subject, memory, kept);
 }
 
-// A downed man nobody does anything with, not even that he lies there, says why. Once for each reason.
+// A downed man nobody does anything with says why. Once for each reason.
 void MedicCore::tell_kept(const Subject& subject, Memory& memory, const std::string& act)
 {
     const std::string& why = failed_[act];
@@ -448,12 +452,28 @@ bool MedicCore::usable(const ClipRow& row, Handle who, const std::string& clip, 
     // Without the events nobody knows whether the clip kills him.
     if (!look.events_known && (!row.cut_before.empty() || (!row.dies && !settings_.deadly.empty())))
         return false;
+    if (row.begin > 0)
+    {
+        // What came before is not part of what he shows.
+        if (look.seconds <= row.begin)
+            return false;
+        look.seconds -= row.begin;
+        look.gives_way = std::max(0.0, look.gives_way - row.begin);
+        std::vector<ClipMoment> left;
+        for (ClipMoment& moment : look.events)
+            if (moment.at >= row.begin)
+            {
+                moment.at -= row.begin;
+                left.push_back(std::move(moment));
+            }
+        look.events = std::move(left);
+    }
     double cut = kNever;
     for (const ClipMoment& moment : look.events)
         if (named(row.cut_before, moment) ||
             (!row.dies && !row.hold_death && named(settings_.deadly, moment)))
             cut = std::min(cut, moment.at - settings_.margin);
-    if (cut < settings_.least || (row.room && !room_for(who, clip, look.travel)))
+    if (cut < settings_.least)
         return false;
     out.row = &row;
     out.clip = clip;
@@ -462,22 +482,6 @@ bool MedicCore::usable(const ClipRow& row, Handle who, const std::string& clip, 
     out.until = std::min(cut, out.own);
     out.look = std::move(look);
     return true;
-}
-
-// A clip that turns him to where it begins carries him that way, seen from how he faces.
-bool MedicCore::room_for(Handle who, const std::string& clip, const Vec3& travel)
-{
-    PersonLook look;
-    Vec3 offset;
-    double turn = 0;
-    if (!world_.person(who, look))
-        return false;
-    world_.begins(who, clip, offset, turn);
-    const double angle = (look.yaw - turn) / kDegrees, c = std::cos(angle), s = std::sin(angle);
-    Vec3 to = look.place;
-    to.x += static_cast<float>(travel.x * c - travel.y * s);
-    to.y += static_cast<float>(travel.x * s + travel.y * c);
-    return distance_2d(look.place, to) <= 0 || world_.clear(look.place, to);
 }
 
 bool MedicCore::can_show(const ClipRow& row, Handle who)
@@ -740,7 +744,7 @@ bool MedicCore::play(Running& run, const MedicStageRow& stage, double now)
         const bool body = part == kSubject && run.kind == SubjectKind::body;
         parts.push_back(
             {run.cast.at(part), playing.clip, until, playing.row->hold_death, repeats && !body ? length : 0,
-             stage.blend});
+             playing.row->begin});
         playing.again = repeats && body ? now + until : 0;
         ++shown_[clip_key(run.act->id, stage.id, part, playing.clip)];
     }
@@ -793,7 +797,7 @@ void MedicCore::replay(Running& run, double now)
             continue;
         const double until = std::min(playing.until, run.ends - now);
         std::string error;
-        const PartPlay again{run.cast.at(part), playing.clip, until, playing.row->hold_death};
+        const PartPlay again{run.cast.at(part), playing.clip, until, playing.row->hold_death, 0, playing.row->begin};
         const bool good = world_.play({again}, run.root, run.yaw, error);
         playing.again = good ? now + until : 0;
     }
@@ -942,7 +946,7 @@ void MedicCore::finish_stage(Running& run, const MedicStageRow& stage)
             break;
         case EffectKind::let_die:
             if (run.kind == SubjectKind::downed)
-                memory_[run.subject].until = 0;
+                let_die(static_cast<Handle>(run.subject.second), memory_[run.subject]);
             break;
         case EffectKind::stabilise:
             memory_[run.subject].until = kNever;

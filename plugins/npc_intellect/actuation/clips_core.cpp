@@ -586,7 +586,6 @@ bool read_actuation_settings(std::string_view text_in, ActuationSettings& out, P
                               {"lane_step_s", &read.lane_step_s},
                               {"lane_active_s", &read.lane_active_s, NumberRule::above_zero},
                               {"clip_blend_s", &read.clip_blend_s},
-                              {"lie_blend_s", &read.lie_blend_s},
                               {"lie_wait_s", &read.lie_wait_s},
                               {"reaction_blend_s", &read.reaction_blend_s},
                               {"reaction_skip_s", &read.reaction_skip_s},

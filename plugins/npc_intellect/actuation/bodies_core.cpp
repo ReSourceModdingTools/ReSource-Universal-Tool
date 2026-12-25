@@ -218,15 +218,25 @@ bool ActuationCore::start_clip(const ClipPart& part, const Vec3* at, const doubl
         return false;
     ModelClip clip;
     clip.name = part.sequence;
-    clip.blend_s = part.blend_s;
     const bool calm = row && !row->downed && !row->stood_down && hands_.relaxed(npc) && !hands_.threatened(npc);
-    if (at && yaw ? !hands_.place_clip(npc, clip, *at, *yaw) : !hands_.play_clip(npc, clip, yaw))
-    {
+    const auto fail = [&](const char* why) {
         const SoldierHands* const before = clip_row(npc);
         if (end.kill_held && !(before && before->kill_held))
             hands_.script_job(settings_.jobs.hold_kill, npc, kNoHandle, nullptr, 0);
-        error = "he cannot be interrupted now";
+        error = why;
         return false;
+    };
+    if (at && yaw ? !hands_.place_clip(npc, clip, *at, *yaw) : !hands_.play_clip(npc, clip, yaw))
+        return fail("he cannot be interrupted now");
+    if (part.begin_s > 0)
+    {
+        // Shown from its beginning it would be another clip.
+        if (hands_.skip_ahead(npc, part.begin_s) < part.begin_s)
+        {
+            hands_.stop_clip(npc);
+            return fail("the clip cannot begin so far in");
+        }
+        end.seconds -= part.begin_s;
     }
     SoldierHands& held = row ? *row : guests_[npc];
     hold_clip(npc, held, part.sequence, end, calm && !part.steady ? ClipRule::suspicion : ClipRule::time,
@@ -487,21 +497,21 @@ std::string ActuationCore::lying_clip(Handle npc) const
 }
 
 // To be down is a state of his own. Between the clips others play with him he lies there, so that neither the game nor
-// his planner gets his body back before somebody helped him up or he is dead.
+// his planner gets his body back before somebody helped him up or he is dead. The plain Anim_Play of the game, as in
+// _revive.gnut of Titanfall 2: where he is, and the clip fades in as its author set it.
 void ActuationCore::lie(Handle npc)
 {
     std::string error;
     ClipPart part{npc, lying_clip(npc), 0, true};
     part.action = kLieAction;
-    part.blend_s = settings_.lie_blend_s;
-    // Turned as he is: the clip is placed then, which is what takes the time to blend.
-    BodyFacts facts;
-    const bool seen = hands_.body(npc, facts);
-    const double yaw = seen ? std::atan2(facts.aim.y, facts.aim.x) * kDegrees : 0;
-    start_clip(part, nullptr, seen ? &yaw : nullptr, true, error);
+    if (!start_clip(part, nullptr, nullptr, true, error))
+        return;
+    // The clip was made for empty hands. Once he is helped up he takes it up again.
+    if (const SoldierHands* const row = find(npc); row && !row->weapon_down)
+        drop_weapon(npc, error);
 }
 
-// Whoever shows how he falls, or what is done with him next, comes with his clip after this tick. The pose before holds
+// An act that begins with the hit, or what is done with him next, comes with its clip after this tick. The pose before holds
 // until then, but the game does not get him back.
 void ActuationCore::step_down(Handle npc, SoldierHands& row, double now)
 {

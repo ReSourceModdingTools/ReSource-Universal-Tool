@@ -110,7 +110,10 @@ def stock_effects(tools, game):
 
 
 def effect_materials(routes, files, work, *, namespace, name, tools, source, profile, game):
-    """({source route: (name, [asset route])}, paks). A Subrect only cuts a part out of a native material, which is converted."""
+    """({source route: (name, [asset route])}, paks). routes: {source route: the forms (ptcu, ptcs) in which effects draw it}.
+
+    A Subrect only cuts a part out of a native material, which is converted.
+    """
     placed, native = [], {}
     files.unpack(routes)
     for route in routes:
@@ -122,8 +125,10 @@ def effect_materials(routes, files, work, *, namespace, name, tools, source, pro
             placed.append(route)
     def convert_placed():
         found = files.materials(placed, work / 'source', namespace)
-        result = tools.porter(['port', *found.values(), '--runtime-proxy-contract', PROJECTED, '--pack', '--name', name + '_materials',
-                               '--output', work / 'converted'])
+        forms = work / 'particle_types.json'
+        write_json(forms, {path.relative_to(work / 'source').as_posix(): routes[route] for route, path in found.items() if routes[route]})
+        result = tools.porter(['port', *found.values(), '--runtime-proxy-contract', PROJECTED, '--particle-types', forms, '--pack',
+                               '--name', name + '_materials', '--output', work / 'converted'])
         if result.get('status') != 'complete':
             raise ValueError('Effect materials: ' + tf2port.porter_reason(result))
         return Path(result['rpak'])
@@ -153,6 +158,10 @@ def effect_materials(routes, files, work, *, namespace, name, tools, source, pro
                 made.setdefault(match[1].casefold(), (match[1], []))[1].append(asset['name'])
     if missing := [route for route, asset in wanted.items() if asset.casefold() not in made]:
         raise ValueError('No converted material for ' + ', '.join(missing))
+    for route, asset in wanted.items():
+        held = {found.casefold()[-9:-5] for found in made[asset.casefold()][1]}
+        if absent := set(routes[route]) - held:
+            raise ValueError(f'{route} was not converted as {", ".join(sorted(absent))}, which the effects draw')
     return {route: made[asset.casefold()] for route, asset in wanted.items()}, paks
 
 

@@ -1320,6 +1320,10 @@
   "source": "scripts/vscripts/weapons/sh_phase_shift.gnut",
   "sha256": "a260a7375f771acee8a6efdf616a5db2d342fdca23a1bb7a0cf3ac62cd7f754d",
   "words": {
+   "$\"P_phase_shift_main\"": "$\"resource/tf2/abilities/P_phase_shift_main\"",
+   "$\"P_phase_shift_player\"": "$\"resource/tf2/abilities/P_phase_shift_player\"",
+   "$\"P_phase_shift_screen\"": "$\"resource/tf2/abilities/P_phase_shift_screen\"",
+   "$\"P_phase_shift_screen_start\"": "$\"resource/tf2/abilities/P_phase_shift_screen_start\"",
    "CancelPhaseShift": "ResourceTF2Ability_CancelPhaseShift",
    "ClientPhaseShiftFirstPersonFXThread": "ResourceTF2Ability_ClientPhaseShiftFirstPersonFXThread",
    "ClientPhaseShiftWarmupThread": "ResourceTF2Ability_ClientPhaseShiftWarmupThread",

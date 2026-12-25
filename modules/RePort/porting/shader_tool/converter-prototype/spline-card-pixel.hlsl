@@ -11,6 +11,10 @@ cbuffer Material : register(b0) {
     float motionRamp : packoffset(c4.z);
     uint motionResponsive : packoffset(c4.w);
 #endif
+#ifdef RESOURCE_SPLINE_UV_TRANSFORM
+    float4 uvTransform : packoffset(c5);
+    float2 uvOffset : packoffset(c6);
+#endif
 }
 cbuffer ParticleDraw : register(b1) {
     float nearEnd : packoffset(c0);
@@ -53,6 +57,9 @@ void main(float2 uv : TEXCOORD0,
           float4 position : SV_Position,
           out float4 color : SV_Target0, out float4 dof : SV_Target2,
           out float4 focus : SV_Target4) {
+#ifdef RESOURCE_SPLINE_UV_TRANSFORM
+    uv = float2(dot(uv, uvTransform.xy), dot(uv, uvTransform.zw)) + uvOffset;
+#endif
 #ifdef RESOURCE_PARTICLE_ATLAS_RECTS
     float4 first = albedoTexture.Sample(albedoSampler, float3(resourceAtlasUV(uv, frames.x), frames.x));
     float4 second = albedoTexture.Sample(albedoSampler, float3(resourceAtlasUV(uv, frames.y), frames.y));
@@ -78,7 +85,14 @@ void main(float2 uv : TEXCOORD0,
     float2 rampUV = float2(intensity + blendAndFade.w, intensity);
     sample = float4(colorRampTexture.Sample(albedoSampler, rampUV).rgb, intensity);
 #endif
+#ifdef RESOURCE_SPLINE_NO_VERTEX_ALPHA
+    float vertexAlpha = 1.0;
+#else
     float vertexAlpha = tint.a;
+#endif
+#ifdef RESOURCE_SPLINE_OPACITY
+    vertexAlpha *= RESOURCE_SPLINE_OPACITY;
+#endif
 #ifdef RESOURCE_SPLINE_DEPTH
     float sceneDepth = nearPlane / (sceneDepthTexture.Load(int3(position.xy, 0)) - minDepth);
     vertexAlpha *= saturate(depthFeather * abs(sceneDepth - blendAndFade.z));

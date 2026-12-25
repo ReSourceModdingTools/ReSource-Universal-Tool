@@ -186,6 +186,16 @@ class PhaseLook(unittest.TestCase):
         boosts = (self.SCRIPTS / 'sh_resource_tf2_boosts.gnut').read_text('utf-8')
         self.assertNotRegex(boosts, r'(?<!\w)(Cancel)?PhaseShift\(')
 
+    def test_the_ported_phase_shows_the_effects_of_titanfall_2_where_the_games_differ(self):
+        edits = json.loads((self.FOLDER / 'edits/scripts.json').read_text('utf-8'))
+        words = edits['scripts/vscripts/weapons/resource_tf2_sh_phase_shift.gnut']['words']
+        namespace = recipe('tf2-pilots').NAMESPACE
+        for name in ('P_phase_shift_main', 'P_phase_shift_player', 'P_phase_shift_screen', 'P_phase_shift_screen_start'):
+            self.assertEqual(words[f'$"{name}"'], f'$"{namespace}/{name}"')
+        # The phase of Season 3 keeps its own.
+        self.assertNotIn(namespace, json.dumps(
+            json.loads((self.FOLDER / 'edits/season3-scripts.json').read_text('utf-8'))['scripts/vscripts/weapons/sh_phase_shift.gnut']))
+
     def test_the_phase_script_meets_the_rules_of_the_season_3_compiler_and_engine(self):
         edits = json.loads((self.FOLDER / 'edits/scripts.json').read_text('utf-8'))
         texts = [text for _, _, text in edits['scripts/vscripts/weapons/resource_tf2_sh_phase_shift.gnut']['edits']]
@@ -289,6 +299,29 @@ class Bundles(unittest.TestCase):
             for name in ('ui.rpak', 'ui(2).rpak', 'ui(11).rpak', 'ui_mp(20).rpak'):
                 (Path(temp) / name).touch()
             self.assertEqual(rui_hud.newest(Path(temp), 'ui', r'\((\d+)\)$').name, 'ui(11).rpak')
+
+
+class EffectMaterials(unittest.TestCase):
+    def test_each_material_is_made_in_the_forms_its_renderers_draw(self):
+        def part(name, material, *renderers):
+            return {'name': name, 'material': material, 'children': [], 'renderers': [{'name': r, 'payload': ''} for r in renderers]}
+
+        document = {'schema': 'resource-efct-pack-v1', 'effects': [{'name': 'a', 'elements': [
+            part('a', 'particle\\x\\spark.vmt', 'render_sprite_trail'), part('b', 'particle/x/spark.vmt', 'render_animated_sprites'),
+            part('c', 'particle/x/glow.vmt', 'render_animated_sprites'), part('d', 'effects/undrawn.vmt')]}]}
+        materials, models = effects.needs(document)
+        self.assertEqual({'materials/particle/x/spark.vmt': ['ptcs', 'ptcu'], 'materials/particle/x/glow.vmt': ['ptcu']}, materials)
+        self.assertEqual([], models)
+
+    def test_a_map_keeps_both_forms_of_a_material_apart(self):
+        from source_map_particles import add_material
+
+        materials = {}
+        for form in ('ptcu', 'ptcs'):
+            add_material(materials, {'source_name': f'material/particle/x/spark_{form}.rpak'})
+        self.assertEqual({('particle/x/spark', 'ptcu'), ('particle/x/spark', 'ptcs')}, set(materials))
+        with self.assertRaisesRegex(ValueError, 'Ambiguous'):
+            add_material(materials, {'source_name': 'material/particle/x/spark_ptcs.rpak'})
 
 
 if __name__ == '__main__':

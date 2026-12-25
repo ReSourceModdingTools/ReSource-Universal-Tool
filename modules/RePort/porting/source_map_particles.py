@@ -19,7 +19,7 @@ from pathlib import Path
 import re
 import shutil
 
-from efct_pack import pack_file
+from efct_pack import material_types, pack_file
 from port_packages import asset_path_guid, _sha256
 from porting_core import material_route_key
 
@@ -35,6 +35,15 @@ def read(path):
 def material_key(value):
     value = material_route_key(value, ('.vmt', '_ptcu.rpak', '_ptcs.rpak'))
     return value
+
+
+def add_material(materials, identity):
+    """Card and strip form of 1 material are 2 assets: {(name, form): identity}."""
+    form = re.search(r'_([a-z]{4})\.rpak$', identity['source_name'].casefold())
+    key = material_key(identity['source_name']), form[1] if form else None
+    if key in materials:
+        raise ValueError('Ambiguous isolated particle material')
+    materials[key] = identity
 
 
 def properties(row):
@@ -257,10 +266,7 @@ def prepare(
     for identity in isolation['identities']:
         if identity['type'] != 'matl':
             continue
-        key = material_key(identity['source_name'])
-        if key in materials:
-            raise ValueError('Ambiguous isolated particle material')
-        materials[key] = identity
+        add_material(materials, identity)
     extras = []
     for path in additional_material_isolations:
         extra, digest = read(path)
@@ -269,10 +275,7 @@ def prepare(
         extras.append(dict(path=str(Path(path).resolve()), sha256=digest))
         for identity in extra['identities']:
             if identity['type'] == 'matl':
-                key = material_key(identity['source_name'])
-                if key in materials:
-                    raise ValueError('Ambiguous additional particle material')
-                materials[key] = identity
+                add_material(materials, identity)
     output = Path(output).resolve()
     output.mkdir(parents=True, exist_ok=False)
     effects, aliases, translated, blocked = [], [], [], []
@@ -307,15 +310,22 @@ def prepare(
             if element.get('fallback'):
                 requirements.add('Fallback effect requires explicit typed relink')
             if element.get('material'):
-                material = materials.get(material_key(element['material']))
-                if material is None:
-                    requirements.add('Missing isolated material: ' + element['material'])
-                    continue
-                private = material['private_name']
-                if not private.startswith('material/') or not private.endswith('.rpak'):
-                    raise ValueError('Malformed private particle material identity')
-                element['material'] = private[9:-5]
-                deps.add('0x' + material['private_guid'])
+                source, names = element['material'], set()
+                for form in sorted(material_types(element)):
+                    material = materials.get((material_key(source), form))
+                    if material is None:
+                        requirements.add(f'Missing isolated material: {source} ({form})')
+                        continue
+                    private = material['private_name']
+                    if not private.startswith('material/') or not private.endswith(f'_{form}.rpak'):
+                        raise ValueError('Malformed private particle material identity')
+                    # The game adds the form to the name that the effect gives.
+                    names.add(private.removeprefix('material/').removesuffix(f'_{form}.rpak'))
+                    deps.add('0x' + material['private_guid'])
+                if len(names) > 1:
+                    requirements.add(f'Card and strip form of {source} have private names of their own')
+                elif names:
+                    (element['material'],) = names
         if requirements:
             blocked.append(
                 dict(

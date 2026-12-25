@@ -25,6 +25,7 @@ import universal_tf2port as tf2port  # noqa: E402
 from pilot_menu import stock  # noqa: E402
 from pilots import character_models, config_edits, effects, movement_profile, pilot_classes, script_edits  # noqa: E402
 from weapon_config import adapt_s3_trail_mod_settings  # noqa: E402
+from weapons import assets  # noqa: E402
 from weapons.source_files import SourceFiles  # noqa: E402
 
 ROSTER, ABILITIES = 'mods/ReSourcePilotRoster', 'mods/ResourcePilotAbilities'
@@ -35,7 +36,6 @@ EXECUTIONS = 'scripts/vscripts/melee/sh_melee_synced_human.gnut'  # names the pr
 # The look of Phase Shift: the colours of Titanfall 2 -> the file the scripts of the mod name.
 COLORS = {'materials/correction/mp_ability_shifter.raw': 'materials/correction/resource_tf2_phase_shift.raw_hdr'}
 COLOR_PROFILES = rut_paths.ROOT / 'app/profiles/color-correction'
-PROJECTED = 'rgdu-projected-impact-v1'
 MODEL = re.compile(r'(?<=")models/[^"\n]+\.mdl(?=")')
 WIDGET = re.compile(r'(?<=")ui/(\w+)(?=")')
 EFFECT = re.compile(rf'(?<=")(?:{NAMESPACE})/(\w+)(?=")')
@@ -113,50 +113,6 @@ def labels(job, files):
     return lambda match: config_edits.quote(config_edits.labelled(match[1], known, words))
 
 
-def effect_materials(routes, files, work, *, tools, source, profile, game):
-    """({source route: (name, [asset route])}, paks). A Subrect only cuts a part out of a native material, which is converted."""
-    placed, native = [], {}
-    for route in routes:
-        text = files.text(route)
-        cut = re.search(r'(?i)"\$material"\s+"([^"]+)"', text)
-        if cut and re.match(r'(?i)\s*"?subrect\b', text):
-            native[route] = 'material/' + cut[1].replace('/', '\\') + '_wld.rpak'
-        else:
-            placed.append(route)
-    found = files.materials(placed, work / 'source', NAMESPACE)
-    result = tools.porter(['port', *found.values(), '--runtime-proxy-contract', PROJECTED, '--pack', '--name',
-                           'resource_pilot_ability_materials', '--output', work / 'converted'])
-    if result.get('status') != 'complete':
-        raise ValueError('Effect materials: ' + tf2port.porter_reason(result))
-    paks = [Path(result['rpak'])]
-    wanted = {route: f'{NAMESPACE}/{route.removeprefix("materials/").removesuffix(".vmt")}' for route in placed}
-    if native:
-        units = []
-        for name in sorted(set(native.values())):
-            held = source.holders({tf2port.name_guid(name)})
-            packages = held.get(tf2port.name_guid(name)) or next(iter(held.values()), [])
-            if not packages:
-                raise ValueError(f'{name} is not in this {source.data["label"]} install')
-            units.append({'type': 'matl', 'name': name, 'source': name, 'archive': source.rel(sorted(packages)[0]), 'sha256': None,
-                          'materials': [name]})
-        (work / 'native').mkdir(parents=True, exist_ok=True)
-        port = tf2port.Port(tools, source, profile, tf2port.templates(profile, game, ()), work / 'native', whole=True)
-        pak, _, blocked = port.port(units, 'resource_pilot_ability_decals')
-        if blocked or not pak:
-            raise ValueError('; '.join(f'{u["name"]}: {u["reason"]}' for u in blocked) or 'No decal could be converted')
-        paks.append(pak)
-        wanted.update({r: n.removeprefix('material/').removesuffix('.rpak').replace('\\', '/') for r, n in native.items()})
-    made = {}
-    for pak in paks:
-        for asset in tf2port.made(tools, pak).values():
-            # A particle names a material without the shader family at the end of its asset name.
-            if asset['type'] == 'matl' and (name := re.fullmatch(r'material/(.+)_[a-z]{4}\.rpak', asset['name'])):
-                made.setdefault(name[1].casefold(), (name[1], []))[1].append(asset['name'])
-    if missing := [route for route, name in wanted.items() if name.casefold() not in made]:
-        raise ValueError('No converted material for ' + ', '.join(missing))
-    return {route: made[name.casefold()] for route, name in wanted.items()}, paks
-
-
 def build(job):
     profile, tools = tf2port.load_profile(), tf2port.Tools()
     (source_id, root), = job.sources.items()
@@ -180,7 +136,7 @@ def build(job):
     job.report(f'Converting {len(names)} effects')
     document = effects.compiled(files, names, NAMESPACE)
     materials, effect_models = effects.needs(document)
-    bound, paks = effect_materials(materials, files, job.work / 'materials', **port)
+    bound, paks = assets.effect_materials(materials, files, job.work / 'materials', namespace=NAMESPACE, name='resource_pilot_ability', **port)
 
     models = {}
     executions = files.unpack([EXECUTIONS])[EXECUTIONS]
@@ -201,7 +157,8 @@ def build(job):
                                job.work / 'resource_pilot_ability_effects.rpak')
     for platform in platforms:
         # A dedicated server draws nothing, but it places the models and tests against them.
-        tf2port.stage_paks([*paks, model_pak, effect_pak] if platform == CLIENT else [model_pak], folder, platform)
+        tf2port.stage_paks([*paks, model_pak, effect_pak] if platform == CLIENT else [model_pak], folder, platform,
+                           game=job.game, report=job.report)
 
     color_files(files, folder, job.work / 'colors')
     label = labels(job, files)

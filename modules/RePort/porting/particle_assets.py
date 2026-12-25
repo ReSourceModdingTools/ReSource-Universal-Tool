@@ -35,6 +35,11 @@ def reference_name(name, kind):
     return name.casefold()
 
 
+def draws_material(element):
+    """If any renderer of the element draws with the element's own material."""
+    return any(op['name'].casefold() not in OWN_MATERIAL_RENDERERS for op in element.get('renderers', []))
+
+
 def inventory(document):
     if document.get('schema') != 'resource-efct-pack-v1':
         raise ValueError('Compiled EFCT manifest required')
@@ -48,9 +53,7 @@ def inventory(document):
     for effect in effects:
         for element in effect['elements']:
             elements += 1
-            needs_element_material = any(
-                op['name'].casefold() not in OWN_MATERIAL_RENDERERS for op in element.get('renderers', [])
-            )
+            needs_element_material = draws_material(element)
             refs = [('material', element.get('material', ''))] if needs_element_material else []
             if not needs_element_material and element.get('material'):
                 unused.append({'effect': effect['name'], 'element': element['name'], 'material': element['material']})

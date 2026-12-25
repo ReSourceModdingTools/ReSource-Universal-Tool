@@ -25,6 +25,7 @@ def names_in_pcfs(folder, names):
 
 def build(host, game, name, bootstrap, out, requested, verbose=False):
     from modules.RePort.porting.source_map_particles import material_key, prepare, verify_providers, emit_bootstrap
+    from efct_pack import material_types
     from pcf_pipeline import parse_batch
     from pcf_to_efct import convert
     from universal_maps import _call
@@ -50,14 +51,10 @@ def build(host, game, name, bootstrap, out, requested, verbose=False):
         atomic(out / 'compiled.json', compiled)
         if not compiled.get('effects'):
             raise ValueError('No complete source particle effects. See compiled.json')
-        materials = sorted(
-            {
-                'materials/' + material_key(e['material']) + '.vmt'
-                for effect in compiled['effects']
-                for e in effect['elements']
-                if e.get('material')
-            }
-        )
+        forms = {}
+        for element in (e for effect in compiled['effects'] for e in effect['elements'] if e.get('material')):
+            forms.setdefault('materials/' + material_key(element['material']) + '.vmt', set()).update(material_types(element))
+        materials = sorted(forms)
         if not materials:
             raise ValueError('No supported source particle material providers')
         selectors = [arg for path in materials for arg in ('--name-exact', path)]
@@ -71,7 +68,10 @@ def build(host, game, name, bootstrap, out, requested, verbose=False):
         roots = [source / path for path in materials]
         if not all(path.is_file() for path in roots):
             raise ValueError('Missing source particle material inputs')
-        args = with_dependencies(['port', *map(str, roots), '--pack', '--output', str(scratch / 'port')])
+        atomic(scratch / 'particle_types.json', {route: sorted(kinds) for route, kinds in forms.items()})
+        args = with_dependencies(
+            ['port', *map(str, roots), '--particle-types', str(scratch / 'particle_types.json'), '--pack', '--output', str(scratch / 'port')]
+        )
         with (out / 'materials.log').open('x', encoding='utf-8') as log:
 
             def emit(event):

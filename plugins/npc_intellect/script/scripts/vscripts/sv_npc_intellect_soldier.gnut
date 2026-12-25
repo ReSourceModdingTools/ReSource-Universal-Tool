@@ -38,6 +38,7 @@ struct
     table<entity, bool> remembered // those the thread below cleans up after
     table<entity, bool> watched
     table<entity, string> laidDown // the weapon a surrendered soldier held
+    table< entity, array<entity> > putAway // what somebody with empty hands still carries and cannot draw
     table<entity, DeathHold> deaths
     table<entity, bool> deathWatched
     table<entity, bool> killHeld
@@ -62,6 +63,8 @@ void function ForgetThread( entity who )
         delete file.watched[ who ]
     if ( who in file.laidDown )
         delete file.laidDown[ who ]
+    if ( who in file.putAway )
+        delete file.putAway[ who ]
     if ( who in file.dropped )
         delete file.dropped[ who ]
     if ( who in file.deaths )
@@ -108,6 +111,49 @@ void function WatchDeadlyHits( entity npc )
     Remember( npc )
 }
 
+// His hands stay empty: what else he carries stays with him, but the game draws no weapon that may not be used, whoever
+// asks for it. Its own script would, as soon as his enemy changes. TakeOut ends it.
+void function PutAway( entity npc )
+{
+    if ( !( npc in file.putAway ) )
+        file.putAway[ npc ] <- []
+    Remember( npc )
+    foreach ( entity weapon in npc.GetMainWeapons() )
+    {
+        if ( !IsValid( weapon ) || file.putAway[ npc ].contains( weapon ) )
+            continue
+        weapon.AllowUse( false )
+        file.putAway[ npc ].append( weapon )
+    }
+}
+
+void function TakeOut( entity npc )
+{
+    if ( !( npc in file.putAway ) )
+        return
+    foreach ( entity weapon in file.putAway[ npc ] )
+    {
+        if ( IsValid( weapon ) )
+            weapon.AllowUse( true )
+    }
+    delete file.putAway[ npc ]
+}
+
+// Into his empty hands. A 2nd weapon of a name he carries already would end the level.
+void function TakeInHand( entity npc, string weaponName, array<string> mods )
+{
+    TakeOut( npc )
+    bool carries = false
+    foreach ( entity weapon in npc.GetMainWeapons() )
+    {
+        if ( IsValid( weapon ) && weapon.GetWeaponClassName() == weaponName )
+            carries = true
+    }
+    if ( !carries )
+        npc.GiveWeapon( weaponName, WEAPON_INVENTORY_SLOT_ANY, mods )
+    npc.SetActiveWeaponByName( eActiveInventorySlot.mainHand, weaponName )
+}
+
 // Surrendered, or back in the fight. The weapon is taken from his hands; the clip the plugin plays shows it going
 // down. Nobody's AI picks him as an enemy and he picks none.
 bool function NpcIntellect_StandDown( entity npc, int on )
@@ -124,6 +170,7 @@ bool function NpcIntellect_StandDown( entity npc, int on )
             Remember( npc )
             npc.TakeActiveWeapon( eActiveInventorySlot.mainHand )
         }
+        PutAway( npc )
         npc.SetNoTarget( true )
         npc.EnableNPCFlag( NPC_IGNORE_ALL )
         npc.ClearEnemy()
@@ -141,15 +188,14 @@ bool function NpcIntellect_StandDown( entity npc, int on )
         string weaponName = file.laidDown[ npc ]
         delete file.laidDown[ npc ]
         if ( WeaponIsPrecached( weaponName ) )
-        {
-            npc.GiveWeapon( weaponName, WEAPON_INVENTORY_SLOT_ANY )
-            npc.SetActiveWeaponByName( eActiveInventorySlot.mainHand, weaponName )
-        }
+            TakeInHand( npc, weaponName, [] )
     }
+    TakeOut( npc )
     return true
 }
 
-// The weapon falls out of his hands, from where they hold it, the way the game drops one, and lies on the ground.
+// The weapon falls out of his hands, from where they hold it, the way the game drops one, and lies on the ground. They
+// stay empty until he has it again.
 // Where it lies is told as an event of the given kind each time it has moved, looked at every `every` seconds, and with the number "gone" when somebody took it.
 // `stays`: seconds it lies there after his death.
 bool function NpcIntellect_DropWeapon( entity npc, string eventKind, float every, float stays )
@@ -171,7 +217,7 @@ bool function NpcIntellect_DropWeapon( entity npc, string eventKind, float every
         return false
 
     file.dropped[ npc ] <- lost
-    Remember( npc )
+    PutAway( npc )
     thread WatchDroppedThread( npc, lost.weapon, eventKind, every, stays )
     return true
 }
@@ -187,6 +233,8 @@ void function WatchDroppedThread( entity npc, entity weapon, string eventKind, f
             if ( IsAlive( npc ) && npc in file.dropped && file.dropped[ npc ].weapon == weapon )
             {
                 delete file.dropped[ npc ]
+                if ( !( npc in file.laidDown ) )
+                    TakeOut( npc ) // he will not get it back, so he may draw what else he carries
                 NpcIntellect_Tell( eventKind, npc, null, NpcIntellect_NumberFact( "gone", 1.0 ) )
             }
         }
@@ -223,8 +271,7 @@ bool function NpcIntellect_TakeUpWeapon( entity npc )
 
     delete file.dropped[ npc ]
     lost.weapon.Destroy()
-    npc.GiveWeapon( lost.name, WEAPON_INVENTORY_SLOT_ANY, lost.mods )
-    npc.SetActiveWeaponByName( eActiveInventorySlot.mainHand, lost.name )
+    TakeInHand( npc, lost.name, lost.mods )
     entity held = npc.GetActiveWeapon( eActiveInventorySlot.mainHand )
     if ( IsValid( held ) )
         held.SetWeaponPrimaryClipCount( lost.rounds )
@@ -243,8 +290,8 @@ bool function NpcIntellect_SyncedMelee( entity npc, int on )
 
 // Soldiers of the caller's kind start on foot, as 1 squad, at a place out of sight that the plugin has chosen. It tells
 // them where to go. `pace` is how fast they come, in units per second. Answers with the seconds until they are with
-// the caller on the straight way, 0 when nobody comes.
-float function NpcIntellect_WalkIn( entity caller, int team, vector place, int count, float pace )
+// the caller on the straight way, 0 when nobody comes. `weapons` as in NpcIntellect_Arm.
+float function NpcIntellect_WalkIn( entity caller, int team, vector place, int count, float pace, string weapons )
 {
     if ( !IsValid( caller ) || !caller.IsNPC() || count < 1 || pace <= 0.0 )
         return 0.0
@@ -271,8 +318,10 @@ float function NpcIntellect_WalkIn( entity caller, int team, vector place, int c
         entity npc = CreateNPCFromAISettings( aiSettings, team, expect vector( ground ), facing )
         SetSpawnOption_SquadName( npc, squadName )
         DispatchSpawn( npc )
-        if ( IsAlive( npc ) )
-            spawned++
+        if ( !IsAlive( npc ) )
+            continue
+        NpcIntellect_Arm( npc, weapons )
+        spawned++
     }
     return spawned > 0 ? Length( way ) / pace : 0.0
 }

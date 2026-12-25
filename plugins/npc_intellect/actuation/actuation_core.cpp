@@ -43,6 +43,23 @@ const char* captain_name(CaptainStep step)
     return "";
 }
 
+Handle superseded_weapon(const std::vector<Handle>& slots, std::size_t heavy_slot, Handle held, Handle given,
+                         bool heavy)
+{
+    Handle first = kNoHandle;
+    for (std::size_t at = 0; at < slots.size(); ++at)
+    {
+        if (slots[at] == kNoHandle || (at == heavy_slot) != heavy)
+            continue;
+        if (slots[at] == held)
+            return held == given ? kNoHandle : held;
+        if (first == kNoHandle)
+            first = slots[at];
+    }
+    // He holds one of the other kind or none. What he carries besides the new weapon was given to him on purpose.
+    return given == kNoHandle ? first : kNoHandle;
+}
+
 const char* leg_name(LegState state)
 {
     switch (state)

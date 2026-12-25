@@ -5,7 +5,8 @@ global function ResourceSpectreRack_Deploy
 const asset RACK_MODEL = $"@models/commercial/rack_spectre_wall.mdl@"
 const asset RACK_GLOW_FX = $"P_spectre_rack_glow_idle"
 const string RACK_SPECTRE_SETTINGS = "npc_spectre_tf2_port"
-const string RACK_SPECTRE_WEAPON = "npc_weapon_lstar"
+// The first the level has loaded. Titanfall 2 gives its Spectres the R-201, here a port of another mod.
+const array<string> RACK_SPECTRE_WEAPONS = [ "mp_weapon_tf2_rspn101", "mp_weapon_rspn101" ]
 const string RACK_IDLE_ANIM = "sp_med_bay_dropidle_A"
 const string RACK_DEPLOY_ANIM = "sp_med_bay_drop_A"
 
@@ -23,7 +24,7 @@ void function CodeCallback_ReSourceSpectreRacks_ModInit()
     PrecacheModel( RACK_MODEL )
     file.spectreModel = Dev_GetAISettingAssetByKeyField_Global( RACK_SPECTRE_SETTINGS, "DefaultModelName" )
     PrecacheModel( file.spectreModel )
-    PrecacheWeapon( RACK_SPECTRE_WEAPON )
+    PrecacheWeapon( RACK_SPECTRE_WEAPONS.top() )
     PrecacheParticleSystem( RACK_GLOW_FX )
 }
 
@@ -85,6 +86,21 @@ void function ResourceSpectreRack_Deploy( entity rack, entity activator = null )
         thread ResourceSpectreRack_Release( rack, slot, activator )
 }
 
+// This game's own script no longer gives an NPC the weapon of his spawn options.
+void function ResourceSpectreRack_Arm( entity spectre )
+{
+    if ( spectre.GetMainWeapons().len() > 0 )
+        return
+    foreach ( string weapon in RACK_SPECTRE_WEAPONS )
+    {
+        if ( !WeaponIsPrecached( weapon ) )
+            continue
+        spectre.GiveWeapon( weapon, WEAPON_INVENTORY_SLOT_ANY )
+        spectre.SetActiveWeaponByName( eActiveInventorySlot.mainHand, weapon )
+        return
+    }
+}
+
 void function ResourceSpectreRack_Release( entity rack, SpectreRackSpectre slot, entity activator )
 {
     rack.EndSignal( "OnDestroy" )
@@ -94,11 +110,13 @@ void function ResourceSpectreRack_Release( entity rack, SpectreRackSpectre slot,
     int id = rack.LookupAttachment( slot.attachName )
     entity spectre = CreateNPCFromAISettings( RACK_SPECTRE_SETTINGS, team, rack.GetAttachmentOrigin( id ), rack.GetAttachmentAngles( id ) )
     SetSpawnOption_SquadName( spectre, MakeSquadName( team, UniqueString( "spectre_rack" ) ) )
-    SetSpawnOption_Weapon( spectre, RACK_SPECTRE_WEAPON )
 
     if ( IsValid( slot.dummyModel ) )
         slot.dummyModel.Destroy()
     DispatchSpawn( spectre )
+    if ( !IsAlive( spectre ) )
+        return
+    ResourceSpectreRack_Arm( spectre )
     if ( CoinFlip() )
         EmitSoundOnEntity( spectre, "diag_stalker_generic" )
     spectre.EndSignal( "OnDeath" )

@@ -159,6 +159,8 @@ struct
 	array<int> testListens
 	array<entity> testSpawned
 	array<entity> testDoors // locked by a test
+	array<entity> testGuarded // nobody can kill them while they call for help
+	array<string> testCallWhy // what the plugin said about the call for help that was made last
 	array<NpcTestSetting> testSettings
 } file
 
@@ -678,6 +680,12 @@ void function NpcTest_Event( var event )
 		line += " squad " + string( data.squad )
 	printt( "NPC test event:", line, NpcTest_Text( data.texts ), NpcTest_Text( data.numbers ) )
 	string kind = string( data.kind )
+	if ( ( kind == "backup.call_cut" || kind == "backup.entry_refused" || kind == "script.arrival_refused" ) && typeof( data.texts ) == "table" )
+	{
+		table texts = expect table( data.texts )
+		if ( "why" in texts )
+			file.testCallWhy.append( string( texts.why ) )
+	}
 	if ( ( kind == "ropes.none" || kind == "ropes.dropped" ) && typeof( data.texts ) == "table" )
 	{
 		table texts = expect table( data.texts )
@@ -2001,7 +2009,66 @@ void function NpcTest_OnlyWay( int type, string way )
 		break
 	}
 	for ( int i = 0; i < NpcTest_RowCount( "team.json", "/backup/authority" ); i++ )
+	{
 		NpcTest_Change( "team.json", "/backup/authority/" + i + "/odds", 1.0 )
+		NpcTest_Change( "team.json", "/backup/authority/" + i + "/weights", {} ) // help that came before counts against it
+	}
+}
+
+// What the plugin says about a call for help now, "" when it knows it no more.
+string function NpcTest_CallState( float request, string field )
+{
+	var found = NpcTest_Try( "team.requests", null )
+	if ( typeof( found ) != "array" )
+		return ""
+	array rows = expect array( found )
+	foreach ( item in rows )
+	{
+		table row = expect table( item )
+		if ( "request" in row && NpcTest_Number( row.request, -1.0 ) == request )
+			return field in row ? string( row[ field ] ) : ""
+	}
+	return ""
+}
+
+// Says in 1 line how the call ended. Those who were guarded for it are as before from the moment it is over.
+void function NpcTest_CallEnds( int run, float request )
+{
+	string state = NpcTest_CallState( request, "state" )
+	while ( state == "calling" )
+	{
+		WaitFrame()
+		if ( file.testRun != run )
+			return
+		state = NpcTest_CallState( request, "state" )
+	}
+	NpcTest_Unguard()
+	while ( state == "asked" )
+	{
+		WaitFrame()
+		if ( file.testRun != run )
+			return
+		state = NpcTest_CallState( request, "state" )
+	}
+	wait 0.2 // the events with the reasons come after it
+	if ( file.testRun != run )
+		return
+
+	string why = ""
+	foreach ( string one in file.testCallWhy )
+		why += ( why == "" ? "" : ", " ) + one
+	if ( why == "" )
+		why = "no reason given"
+	if ( state == "cut" )
+		printt( "NPC test: the call was cut:", why )
+	else if ( state == "refused" )
+		printt( "NPC test: the call was refused: the odds of the caller's authority,", NpcTest_CallState( request, "authority" ) + ", were against it" )
+	else if ( state == "no_answer" )
+		printt( "NPC test: the call was granted, but no help can come:", why )
+	else if ( state == "" )
+		printt( "NPC test: the plugin knows nothing more of the call" )
+	else
+		printt( "NPC test: the call was answered, help comes by", NpcTest_CallState( request, "entry_by" ) )
 }
 
 void function TestBackup_Thread( string cutBy, string way = "", string kindOfHelp = "reinforcements" )
@@ -2016,30 +2083,41 @@ void function TestBackup_Thread( string cutBy, string way = "", string kindOfHel
 	if ( kindOfHelp == "mechanized" )
 		watchFor = "after the call a pod falls from the sky near them and 4 Spectres step out of it and fight"
 	if ( cutBy == "" )
-		watchFor += ". The soldiers you see first are the ones who call"
+		watchFor += ". The soldiers you see first are the ones who call. Nobody can kill them until the call is over"
 	int run = NpcTest_Begin( "call for backup " + cutBy + way, watchFor, "script.arrival_refused,script.rope_ride,backup.,comms.call_denied,comms.jammed,comm.voiced" )
 	array<entity> soldiers = NpcTest_Facing( "comms,rifleman,rifleman", 1000.0, 0.0 )
 	if ( soldiers.len() == 0 )
 		return
+	if ( cutBy == "" )
+		NpcTest_Guard( soldiers )
 	entity caller = soldiers[0]
 	entity player = NpcTest_Player()
 	NpcTest_Alarm( soldiers, player )
 	array<string> types = NpcTest_Ids( "team.json", "/backup/types" )
 	if ( types.len() == 0 )
+	{
+		NpcTest_Unguard()
 		return
+	}
 	string kind = types[0]
 	if ( way != "" )
 	{
 		int type = types.find( kindOfHelp )
 		if ( type == -1 )
+		{
+			NpcTest_Unguard()
 			return
+		}
 		kind = types[type]
 		NpcTest_OnlyWay( type, way )
 	}
 	int squad = NpcTest_SquadId( caller )
 	NpcTest_Call( "team.set_cooldown", { team = file.testTeam, type = kind, until = 0 } )
 	printt( "NPC test: need", NpcTest_Text( NpcTest_Call( "team.need", { squad = squad, type = kind } ) ), "of", kind )
-	printt( "NPC test: request", NpcTest_Text( NpcTest_Call( "team.request_backup", { squad = squad, type = kind, caller = caller } ) ) )
+	file.testCallWhy.clear()
+	var request = NpcTest_Call( "team.request_backup", { squad = squad, type = kind, caller = caller } )
+	printt( "NPC test: request", NpcTest_Text( request ) )
+	thread NpcTest_CallEnds( run, NpcTest_Number( request, -1.0 ) )
 	if ( cutBy != "" )
 	{
 		wait 1.0
@@ -2552,6 +2630,13 @@ void function TestHackSpectre_Thread()
 	entity spectre = CreateSpectre( player.GetTeam(), NpcTest_OnMesh( NpcTest_Place( player, 650.0, 0.0 ) ), <0, player.EyeAngles().y, 0> )
 	DispatchSpawn( spectre )
 	file.testSpawned.append( spectre )
+	// this game no longer gives him the one of his kind
+	array<string> weapons = [ "mp_weapon_tf2_rspn101", "mp_weapon_rspn101" ]
+	foreach ( string weapon in weapons )
+	{
+		if ( spectre.GetMainWeapons().len() == 0 && WeaponIsPrecached( weapon ) )
+			spectre.GiveWeapon( weapon, WEAPON_INVENTORY_SLOT_ANY )
+	}
 	spectre.EnableNPCFlag( NPC_IGNORE_ALL ) // else he shoots the soldier first
 	wait 1.0
 	if ( !IsAlive( spectre ) || !IsAlive( soldiers[0] ) )
@@ -2718,7 +2803,12 @@ void function TestSecondWeapon_Thread()
 	else
 		NpcTest_Alarm( soldiers, player )
 	thread NpcTest_Watch( run, soldiers )
+	NpcTest_Hands( run, soldiers )
+}
 
+// What each of them has in his hands, a line for every change.
+void function NpcTest_Hands( int run, array<entity> soldiers )
+{
 	table< entity, string > held
 	while ( !NpcTest_Over( run, soldiers ) )
 	{
@@ -2938,6 +3028,29 @@ void function NpcTest_Restore()
 			UnlockDoor( door )
 	}
 	file.testDoors.clear()
+	NpcTest_Unguard()
+}
+
+// Nobody can kill them until NpcTest_Unguard, which every end of a test calls too. The game counts how often it is told.
+void function NpcTest_Guard( array<entity> soldiers )
+{
+	foreach ( entity soldier in soldiers )
+	{
+		if ( !IsAlive( soldier ) || file.testGuarded.find( soldier ) != -1 )
+			continue
+		soldier.SetInvulnerable()
+		file.testGuarded.append( soldier )
+	}
+}
+
+void function NpcTest_Unguard()
+{
+	foreach ( entity soldier in file.testGuarded )
+	{
+		if ( IsValid( soldier ) )
+			soldier.ClearInvulnerable()
+	}
+	file.testGuarded.clear()
 }
 
 int function NpcTest_RowCount( string dataFile, string pointer )
@@ -3716,7 +3829,7 @@ void function DEV_TestArms()
 
 void function TestWounds_Thread( bool legs )
 {
-	string watchFor = "shoot the riflemen in the arms: they react and drop the weapon every time, then pick it up again"
+	string watchFor = "shoot the riflemen in the arms: they react and drop the weapon every time, their hands stay empty (none in hand), then they pick it up again"
 	if ( legs )
 		watchFor = "shoot a rifleman in the legs: he goes down every time and lies there wounded. Then leave them alone: the medic takes hold, pulls him behind cover in 1 go, never lets go or starts over on the way, treats him there and gets him up"
 	int run = NpcTest_Begin( legs ? "leg wounds" : "arm wounds", watchFor, "soldier.,medic.,actuation.reacted,comm.voiced" )
@@ -3734,6 +3847,8 @@ void function TestWounds_Thread( bool legs )
 	if ( soldiers.len() == 0 )
 		return
 	thread NpcTest_Watch( run, soldiers )
+	if ( !legs )
+		NpcTest_Hands( run, soldiers )
 }
 
 // Console: script DEV_TestDeaths( "gib" )

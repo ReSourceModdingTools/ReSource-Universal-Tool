@@ -96,6 +96,19 @@ class Scripts(unittest.TestCase):
         crlf = npc_mods.edit_script(SCRIPT.replace('\n', '\r\n'), edits)
         self.assertEqual(crlf, want.replace('\n', '\r\n'))
 
+    def test_uncomment_restores_the_code_that_is_there(self):
+        text = 'void function A()\n{\n\t//Old( a )\n\tLive()\n\t/*\t// why\n\tBlock( b )*/\n}\n// void function B()\n// {\n// \tC()\n// }\n'
+        edits = [{'in': 'A', 'at': r'^Old\(', 'do': 'uncomment', 'words': {'Old': 'New'}},
+                 {'in': 'A', 'at': '^// why', 'to': r'^\tBlock', 'do': 'uncomment'},
+                 {'at': '^void function B', 'to': '^}', 'do': 'uncomment'}]
+        want = 'void function A()\n{\n\tNew( a )\n\tLive()\n\t\t// why\n\tBlock( b )\n}\nvoid function B()\n{\n\tC()\n}\n'
+        self.assertEqual(npc_mods.edit_script(text, edits), want)
+        self.assertEqual(npc_mods.edit_script(want, edits[1:]), want)
+        self.assertEqual(npc_mods.edit_script(text.replace('\n', '\r\n'), edits), want.replace('\n', '\r\n'))
+        for edit in ({'at': '^Gone'}, {'at': r'^Old\(', 'in': 'A', 'words': {'x9': ''}}, {'at': '^void function B', 'to': '^Gone'}):
+            with self.assertRaises(ValueError):
+                npc_mods.edit_script(text, [{'do': 'uncomment', **edit}])
+
     def test_changed_script_is_refused(self):
         for edit, text in (({'in': 'One', 'at': '^int z'}, 'does not have line'), ({'in': '', 'at': '^int a'}, 'more than 1'),
                            ({'in': 'Three', 'at': '.'}, 'no function')):

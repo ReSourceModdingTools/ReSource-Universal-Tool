@@ -149,16 +149,62 @@ def _function(lines, name):
     return start, end
 
 
+_COMMENTED = re.compile(r'^([ \t]*)//[ ]?(.*)$')
+
+
+def _commented(lines, first, last):
+    """{line number: the line without its comment mark} of the lines that are commented out. A comment inside a block comment stays."""
+    out, block = {}, False
+    for i in range(first, last + 1):
+        line = lines[i]
+        if not block and (m := _COMMENTED.match(line)):
+            out[i] = m[1] + m[2]
+            continue
+        if not block and line.lstrip().startswith('/*'):
+            line, block = line.replace('/*', '', 1), True
+        if block:
+            if '*/' in line:
+                line, block = line.replace('*/', '', 1), False
+            out[i] = line
+    return out
+
+
+def _uncomment(lines, edit):
+    first, last = _function(lines, edit.get('in'))
+    place, plain = edit.get('in') or 'the file', _commented(lines, first, last)
+    hits = [i for i, line in plain.items() if re.search(edit['at'], line.strip())]
+    if not hits and any(re.search(edit['at'], lines[i].strip()) for i in range(first, last + 1) if i not in plain):
+        return  # This Season 3 has the code already.
+    if len(hits) != 1:
+        raise ValueError(f'{"does not have" if not hits else "has more than 1"} commented line "{edit["at"]}" in {place}')
+    at = end = hits[0]
+    if edit.get('to'):
+        end = next((i for i in range(at, last + 1) if i in plain and re.search(edit['to'], plain[i])), None)
+        if end is None:
+            raise ValueError(f'does not have commented line "{edit["to"]}" in {place}')
+    text = '\n'.join(plain.get(i, lines[i]) for i in range(at, end + 1))
+    for old, new in edit.get('words', {}).items():
+        if old not in text:
+            raise ValueError(f'does not have "{old}" in the commented part "{edit["at"]}" of {place}')
+        text = text.replace(old, new)
+    lines[at:end + 1] = text.split('\n')
+
+
 def edit_script(text, edits, folder=None):
     """Apply edits to a script and keep everything else byte for byte.
 
     {"in": function or "" for the whole file, "at": regex of 1 line, "to": regex of the last line (replace only),
      "do": "before", "after" or "replace", "text": our lines or a file beside the edits, "done": regex of a line that
      shows the script already has the change (default: our first line)}
+    "do": "uncomment" takes the comment marks off the lines from "at" to "to", which name the lines without their marks. Season 3 keeps
+    much of the code of Titanfall 2 that way. "words" {old: new} replaces names in the restored lines.
     """
     newline = '\r\n' if '\r\n' in text else '\n'
     lines = text.split(newline)
     for edit in edits:
+        if edit['do'] == 'uncomment':
+            _uncomment(lines, edit)
+            continue
         body = edit['text']
         if isinstance(body, str):
             body = (Path(folder) / body).read_text(encoding='utf-8').removesuffix('\n').split('\n')

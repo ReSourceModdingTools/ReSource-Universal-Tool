@@ -765,11 +765,21 @@ def porter_reason(result):
     return re.sub(r'^\S+ \([A-Za-z]:[^)]*\): ', '', str(result.get('error') or 'The porter gave no reason'))
 
 
+def check_effects(paks):
+    """Refuse paks, in load order, with effects that crash the game while it loads."""
+    _porter_modules()
+    from efct_pack import check_registration
+
+    check_registration([p for p in paks if any(row['type'] == 'efct' for row in Tools().list([p]))])
+
+
 def stage_paks(paks, folder, platform, preload=True):
     """Copy paks and their stream files into a mod folder and list them for loading. The list is written for exactly these paks."""
+    paks = [Path(p) for p in paks]
+    check_effects(paks)
     target = Path(folder) / redeploy.PAKS_DIR / platform
     target.mkdir(parents=True, exist_ok=True)
-    for pak in map(Path, paks):
+    for pak in paks:
         shutil.copyfile(pak, target / pak.name)
         for stream in {pak.parent / Path(s['ref']).name for s in redeploy.rpak_info(pak).get('streams', ())}:
             if stream.is_file():  # the packer streams what the game already has from the game's own files

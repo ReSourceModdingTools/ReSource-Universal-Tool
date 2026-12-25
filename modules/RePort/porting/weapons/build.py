@@ -377,8 +377,9 @@ class Mod:
         if not row:
             return {}
         lists = {'Models': sorted(self.routes.values()), 'Effects': sorted(e['name'] for e in self.document['effects'])}
-        if self.guns and CLASS_FILE in self.spec.get('classes', {}).get('files', (CLASS_FILE,)):
-            lists['Weapons'] = sorted(self.guns.values())
+        # Every list is there, also an empty one: the scripts call them, whichever mod carries the weapon files.
+        carried = CLASS_FILE in self.spec.get('classes', {}).get('files', (CLASS_FILE,))
+        lists['Weapons'] = sorted(self.guns.values()) if carried else []
         lines = ['// Made by ReSource Universal Tool from what it converted.', *(f'global function {row["prefix"]}_Get{kind}' for kind in lists)]
         lines += [f'global const string {key} = "{self.routes[model]}"' for key, model in row.get('constants', {}).items()]
         for kind, found in lists.items():

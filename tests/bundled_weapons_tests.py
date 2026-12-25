@@ -224,6 +224,15 @@ class Script(unittest.TestCase):
         self.assertIn('$"ns/P_Muzzle"', text)
         self.assertRegex(text, r'array<string> function X_GetWeapons\(\)\n\{\n\treturn \[\n\t\t"mp_weapon_resource_tf2_gun"')
 
+    def test_the_script_has_every_list_when_another_mod_carries_the_weapon_files(self):
+        for classes, guns in (({'files': ['overrides/scripts/weapons/x_{weapon}.txt']}, {'mp_weapon_gun': 'mp_weapon_resource_tf2_gun'}), ({}, {})):
+            mod = types.SimpleNamespace(spec={'asset_script': {'prefix': 'X', 'file': 'a.nut'}, 'classes': classes}, routes={},
+                                        document={'effects': []}, guns=guns)
+            text = build.Mod.asset_script(mod)['a.nut'][0]
+            for kind in ('Models', 'Effects', 'Weapons'):
+                self.assertIn(f'global function X_Get{kind}\n', text)
+            self.assertIn('array<string> function X_GetWeapons()\n{\n\treturn []\n}', text)
+
 
 class Classes(unittest.TestCase):
     def tree(self, text):

@@ -7,6 +7,8 @@
 #include "formats/efct.hpp"
 #include <filesystem>
 #include <functional>
+#include <set>
+#include <string>
 
 namespace rsr::efct_edit
 {
@@ -96,6 +98,13 @@ void sync_operator(EfctOperator &);                 // prefix descriptor (+2 byt
 // before children), dictionary indices = operator names in first-use order (element, group,
 // operator). Validates the child graph; throws on cycles/bad indices/depth.
 void normalize_for_pack(EfctDefinition &);
+// The game registers the elements of a package in table order and finds each child by its element
+// name at once; a child that is not registered yet crashes the game (r5apex 0x140b118fa). Shipped
+// packages store parents first because each child is also an effect of its own earlier in the table.
+// `registered` holds the element names registered before `d`. An order that loads is kept; any other
+// is changed to children before parents (names, links and timing stay). Then the names of `d` are
+// added to `registered`. Every package writer calls this. Returns whether the order changed.
+bool order_for_registration(EfctDefinition &d, std::set<std::string> &registered);
 
 // ---- diagnostics --------------------------------------------------------------------------
 struct Issue

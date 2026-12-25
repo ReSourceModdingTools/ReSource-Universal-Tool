@@ -26,6 +26,7 @@ import json
 import math
 from pathlib import Path
 import re
+import shutil
 import struct
 
 from port_vtf_atlas import decode_frame
@@ -928,8 +929,22 @@ def share(output, skins):
     return kept
 
 
+def write_models(root, output, models, skins):
+    """The models with the looks as extra skins, with the files a model keeps beside it. Laid over the source they port as usual."""
+    from resource_model.companions import companion_files
+    from resource_model.source_skins import add_skins
+
+    looks = [(skin['name'], {row['source']: row['result'] for row in skin['rows']}) for skin in skins]
+    for name in models:
+        source, target = Path(root) / name, Path(output) / name
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_bytes(add_skins(source.read_bytes(), looks)[0])
+        for path in companion_files(source):
+            shutil.copyfile(path, target.with_name(path.name))
+
+
 def recolor(root, rules, variants, output, only=(), workers=None):
-    """Write the textures and materials of the looks and the table that makes them extra skins.
+    """Write the textures and materials of the looks, and the models with them as extra skins.
 
     Skin 0 of the models stays as it is; the looks follow in the order of the rules file, or in the given order."""
     rules = json.loads(Path(rules).read_text(encoding='utf-8')) if not isinstance(rules, dict) else rules
@@ -956,6 +971,7 @@ def recolor(root, rules, variants, output, only=(), workers=None):
         for skin in skins:
             skin['rows'] = [job.result() for job in skin['rows']]
     textures = share(output, skins)
+    write_models(root, output, rules['models'], skins)
     base = rules.get('base_skin', {'name': 'default', 'title': 'Default'})
     result = {
         'schema': 'texture-recolor-result-v2',

@@ -14,6 +14,7 @@ from .geometry import (
     GeometryLod,
 )
 from .format_profiles import studio, studio_shift_from
+from .source_skins import split_names
 
 
 def string(data, start):
@@ -499,14 +500,14 @@ def append_model_sections(out, model, material_guids, material_types=None, mater
     if len(names) != len(material_guids) or len(types) != len(names) or any(t not in range(16) for t in types):
         raise GeometryError('Material names/types/GUID lengths or values mismatch')
     named_families = max(0, len(model.skins) - 1)
-    if skin_names is not None:
-        if not isinstance(skin_names, (list, tuple)) or len(skin_names) != named_families:
-            raise GeometryError('Skin names require exactly skin-family-count minus1 labels; family0 is implicit')
-        if any(
-            not isinstance(label, str) or not label.isascii() or '\0' in label or len(label) > 4096
-            for label in skin_names
-        ):
-            raise GeometryError('Explicit skin-family names require bounded ASCII NUL-free strings')
+    keyvalues = model.keyvalues
+    if skin_names is None:
+        named, keyvalues = split_names(model.keyvalues)
+        skin_names = [named.get(i, f'skin{i}') for i in range(1, len(model.skins))]
+    if not isinstance(skin_names, (list, tuple)) or len(skin_names) != named_families:
+        raise GeometryError('Skin names require exactly skin-family-count minus1 labels; family0 is implicit')
+    if any(not isinstance(label, str) or not label.isascii() or '\0' in label or len(label) > 4096 for label in skin_names):
+        raise GeometryError('Explicit skin-family names require bounded ASCII NUL-free strings')
 
     def patch(offset, *values):
         struct.pack_into('<' + 'i' * len(values), out, offset, *values)
@@ -578,11 +579,11 @@ def append_model_sections(out, model, material_guids, material_types=None, mater
     skin_name_table = len(out)
     out.extend(bytes(4 * named_families))
     for i in range(1, len(model.skins)):
-        text(f'skin{i}' if skin_names is None else skin_names[i - 1], 0, skin_name_table + 4 * (i - 1))
+        text(skin_names[i - 1], 0, skin_name_table + 4 * (i - 1))
     _align(out)
-    if model.keyvalues:
-        patch(320, len(out), len(model.keyvalues))
-        out.extend(model.keyvalues)
+    if keyvalues:
+        patch(320, len(out), len(keyvalues))
+        out.extend(keyvalues)
         _align(out)
     patch(80, len(out))
     return out

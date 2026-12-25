@@ -12,6 +12,8 @@ import port_materials  # noqa: E402
 import porting_core  # noqa: E402
 from resource_model.animations import encode_bone_section  # noqa: E402
 from resource_model.companions import companion_files  # noqa: E402
+from resource_model.model import append_model_sections, parse_model  # noqa: E402
+from resource_model.source_skins import add_skins, split_names  # noqa: E402
 
 LIT = '''"VertexLitGeneric" {
  "$basetexture" "a\\\\body_col"
@@ -31,6 +33,25 @@ def vtf(fmt, data, width=4, height=4):
     head[56] = 1
     struct.pack_into('<IBBH', head, 57, 0xFFFFFFFF, 0, 0, 1)
     return bytes(head) + data
+
+
+def model(names, version=52):
+    """A model with nothing but materials and 1 skin that uses them in order."""
+    shift, stride = (4, 44) if version == 53 else (0, 64)
+    out = bytearray(420)
+    struct.pack_into('<4sii', out, 0, b'IDST', version, 7)
+    table = len(out)
+    out += bytes(stride * len(names))
+    for i, name in enumerate(names):
+        struct.pack_into('<i', out, table + stride * i, len(out) - table - stride * i)
+        out += name.encode() + b'\0'
+    out += bytes(-len(out) % 4)
+    skins = len(out)
+    out += struct.pack(f'<{len(names)}H', *range(len(names)))
+    struct.pack_into('<2i', out, 204 + shift, len(names), table)
+    struct.pack_into('<3i', out, 220 + shift, len(names), 1, skins)
+    struct.pack_into('<i', out, 76 + shift, len(out))
+    return bytes(out)
 
 
 class Titanfall1Source(unittest.TestCase):
@@ -72,6 +93,26 @@ class Titanfall1Source(unittest.TestCase):
             source.write_bytes(vtf(fmt, bytes(range(size))))
             dds = porting_core.convert_vtf(source, self.dir / f'{fmt}.dds').read_bytes()
             self.assertEqual((dds[84:88], dds[128:]), (code, bytes(range(size))))
+
+    def test_added_skins_keep_the_first_and_share_materials(self):
+        looks = [('red', {'a/Body': 'a/body_red'}), ('blue', {'a\\body': 'a/body_red', 'a/head': 'a/head_blue'})]
+        data, numbers = add_skins(model(['a/body', 'a/head']), looks)
+        parsed = parse_model(data)
+        self.assertEqual((numbers, parsed.materials), ([1, 2], ['a/body', 'a/head', 'a/body_red', 'a/head_blue']))
+        self.assertEqual(parsed.skins, [(0, 1), (2, 1), (2, 3)])
+        again, numbers = add_skins(data, [('green', {})])
+        self.assertEqual((numbers, parse_model(again).skins[1:]), ([3], [(2, 1), (2, 3), (0, 1)]))
+        self.assertEqual(split_names(parse_model(again).keyvalues), ({1: 'red', 2: 'blue', 3: 'green'}, b''))
+        with self.assertRaises(ValueError):
+            add_skins(data, [('red', {})])
+
+    def test_skin_names_reach_the_finished_model_and_leave_the_key_values(self):
+        parsed = parse_model(add_skins(model(['a/body']), [('red', {})])[0])
+        parsed.keyvalues = b'prop_data { "base" "x" }\n' + parsed.keyvalues
+        out = append_model_sections(bytearray(548), parsed, [1])
+        self.assertIn(b'red\0', out)
+        self.assertIn(b'prop_data { "base" "x" }', out)
+        self.assertNotIn(b'skin_names', out)
 
 
 if __name__ == '__main__':

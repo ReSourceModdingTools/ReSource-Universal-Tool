@@ -695,6 +695,7 @@
    "DeployableTurret_SetAISettingsForPlayer_AT": "ResourceTF2Ability_DeployableTurret_SetAISettingsForPlayer_AT",
    "DestroyOnDeathDelayed": "ResourceTF2Ability_DestroyOnDeathDelayed",
    "GetDeployableTurretPlacementInfo": "ResourceTF2Ability_GetDeployableTurretPlacementInfo",
+   "GetSignifierName": "GetNetworkedClassName",
    "InitTurretPoseDataForModel": "ResourceTF2Ability_InitTurretPoseDataForModel",
    "KillTurretAfterDelay": "ResourceTF2Ability_KillTurretAfterDelay",
    "OnBeginPlacingTurret": "ResourceTF2Ability_OnBeginPlacingTurret",

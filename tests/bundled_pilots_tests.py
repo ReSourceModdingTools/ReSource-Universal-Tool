@@ -223,6 +223,10 @@ class Bundles(unittest.TestCase):
             texts = module.ability_texts(types.SimpleNamespace(output=Path(folder)), types.SimpleNamespace(text=read.__getitem__))
         self.assertIn('"MyFire"', texts['scripts/weapons/mine.txt'][0])
 
+    def test_the_sentry_placement_asks_for_the_class_name_season_3_has(self):
+        words = recipe('tf2-pilots').edits('scripts.json')['scripts/vscripts/weapons/resource_tf2_mp_ability_turretweapon.nut']['words']
+        self.assertEqual(script_edits.replaced('a.GetSignifierName()', words), 'a.GetNetworkedClassName()')
+
     def test_season_3_scripts_keep_their_line_ends_and_text(self):
         module = recipe('tf2-pilots')
         text = 'void function Go( entity a )\r\n{\r\n\tRun( a )\r\n}\r\n'

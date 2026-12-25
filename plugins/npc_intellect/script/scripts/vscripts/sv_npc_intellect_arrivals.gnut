@@ -100,7 +100,7 @@ struct Ship
     array<string> idles
     array<ShipSeat> seats
     array<entity> parts // ropes and what holds them
-    NpcIntellectRide ride
+    NpcIntellectRide& ride
     bool roped
     int busy            // seats with somebody left, and men on the ropes
 }

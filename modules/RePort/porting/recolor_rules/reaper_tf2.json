@@ -42,6 +42,7 @@
  },
  "variants": {
   "blackout": {
+   "skin": "Blackout",
    "palette": {
     "paint": {
      "color": [
@@ -60,6 +61,7 @@
    }
   },
   "militia": {
+   "skin": "Militia",
    "palette": {
     "paint": {
      "color": [
@@ -78,6 +80,7 @@
    }
   },
   "desert": {
+   "skin": "Desert",
    "palette": {
     "paint": {
      "color": [
@@ -96,6 +99,7 @@
    }
   },
   "navy": {
+   "skin": "Navy",
    "palette": {
     "paint": {
      "color": [

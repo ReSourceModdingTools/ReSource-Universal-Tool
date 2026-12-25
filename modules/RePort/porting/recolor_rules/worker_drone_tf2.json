@@ -28,6 +28,7 @@
  },
  "variants": {
   "white": {
+   "skin": "White",
    "palette": {
     "paint": {
      "color": [
@@ -39,6 +40,7 @@
    }
   },
   "militia": {
+   "skin": "Militia",
    "palette": {
     "paint": {
      "color": [
@@ -50,6 +52,7 @@
    }
   },
   "red": {
+   "skin": "Red",
    "palette": {
     "paint": {
      "color": [
@@ -61,6 +64,7 @@
    }
   },
   "navy": {
+   "skin": "Navy",
    "palette": {
     "paint": {
      "color": [

@@ -92,6 +92,7 @@
  },
  "variants": {
   "imc": {
+   "skin": "IMC colors",
    "palette": {
     "plate": {
      "color": [
@@ -133,6 +134,7 @@
    }
   },
   "night": {
+   "skin": "Night raid",
    "palette": {
     "plate": {
      "color": [
@@ -179,6 +181,7 @@
    }
   },
   "desert": {
+   "skin": "Desert",
    "palette": {
     "plate": {
      "color": [
@@ -220,6 +223,7 @@
    }
   },
   "winter": {
+   "skin": "Winter",
    "palette": {
     "plate": null,
     "camo": {

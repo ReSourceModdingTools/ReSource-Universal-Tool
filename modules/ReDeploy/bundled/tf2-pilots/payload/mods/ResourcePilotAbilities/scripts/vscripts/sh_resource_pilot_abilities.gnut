@@ -27,6 +27,7 @@ void function ResourcePilotAbilities_Register()
     file.registered = true
     ResourceTF2Battery_Register()
     ResourceTF2Boost_RegisterNetworkVars()
+    ResourceTF2Phase_Register()
     PrecacheModel( $"models/weapons/kunai/w_kunai_projectile.mdl" )
     PrecacheModel( $"models/robots/turret_hitscan/turret_hitscan.mdl" )
     PrecacheModel( $"models/weapons_r2/burn_card/burn_card.mdl" )
@@ -209,6 +210,7 @@ void function ResourcePilotAbilities_Init()
         return
     file.initialized = true
     ResourceTF2Ability_StimShared_Init()
+    ResourceTF2Ability_MpAbilityShifter_Init()
     ResourceTF2Ability_MpAbilityShifterWeapon_Init()
     ResourceTF2Ability_GrappleWeaponInit()
     ResourceTF2Ability_SonarGrenade_Init()

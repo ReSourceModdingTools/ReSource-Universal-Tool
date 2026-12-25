@@ -5,19 +5,21 @@
 import json
 from pathlib import Path
 import re
+import shutil
 import sys
 
 import rut_paths
 
 HERE = Path(__file__).resolve().parent
 for folder in ('modules/RePort/porting', 'modules/ReInterface', 'modules/ReInterface/rui', 'modules/ReDeploy/scripts',
-               'modules/ReAudition/audio_authoring'):
+               'modules/ReAudition/audio_authoring', 'formats/scripts'):
     if str(rut_paths.ROOT / folder) not in sys.path:
         sys.path.insert(0, str(rut_paths.ROOT / folder))
 
 import mod_banks  # noqa: E402
 import port_sounds  # noqa: E402
 import rui_hud  # noqa: E402
+import universal_map_color_correction_conversion as colors  # noqa: E402
 import universal_mod_merge as texts  # noqa: E402
 import universal_tf2port as tf2port  # noqa: E402
 from pilot_menu import stock  # noqa: E402
@@ -30,6 +32,9 @@ NAMESPACE = 'resource/tf2/abilities'
 CLIENT = 'Win64'
 ENGLISH = 'resource/r1_english.txt'
 EXECUTIONS = 'scripts/vscripts/melee/sh_melee_synced_human.gnut'  # names the props and sounds of the pilots' executions
+# The look of Phase Shift: the colours of Titanfall 2 -> the file the scripts of the mod name.
+COLORS = {'materials/correction/mp_ability_shifter.raw': 'materials/correction/resource_tf2_phase_shift.raw_hdr'}
+COLOR_PROFILES = rut_paths.ROOT / 'app/profiles/color-correction'
 PROJECTED = 'rgdu-projected-impact-v1'
 MODEL = re.compile(r'(?<=")models/[^"\n]+\.mdl(?=")')
 WIDGET = re.compile(r'(?<=")ui/(\w+)(?=")')
@@ -86,6 +91,17 @@ def season3_texts(job, files, asset=lambda value: value):
         except ValueError as error:
             raise ValueError(f'{route} of this Season 3 {error}. The script was changed; the mod cannot be made from it.') from None
     return out
+
+
+def color_files(files, folder, work):
+    """Write the colour tables of Titanfall 2, which work after its tone curve, as tables that work before the one of Season 3."""
+    for at, (route, name) in enumerate(COLORS.items()):
+        work.mkdir(parents=True, exist_ok=True)
+        made = colors.convert(files.unpack([route])[route], COLOR_PROFILES / 'titanfall2-legacy32-default.json',
+                              COLOR_PROFILES / 'apex-s3-hdr33-default-mode4.json', work / f'{at}')
+        path = folder / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(made['output']['path'], path)
 
 
 def labels(job, files):
@@ -187,6 +203,7 @@ def build(job):
         # A dedicated server draws nothing, but it places the models and tests against them.
         tf2port.stage_paks([*paks, model_pak, effect_pak] if platform == CLIENT else [model_pak], folder, platform)
 
+    color_files(files, folder, job.work / 'colors')
     label = labels(job, files)
     for place, (text, encoding) in made.items():
         text = MODEL.sub(lambda m: routes[m[0].casefold()], text)

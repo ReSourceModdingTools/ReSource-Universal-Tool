@@ -557,7 +557,7 @@ const char* RopesCore::step_rider(RopeWorld& world, Rope& rope, Rider& rider, co
     if (rider.phase != Phase::rides)
     {
         world.own(rider.who, now + settings_.ride_most);
-        if (!world.ride(rider.who, rope.line, man.at, rope.at.off))
+        if (!world.ride(rider.who, rope.line, rope.at.kind, man.at, rope.at.off))
             return "no_ride";
         rider.phase = Phase::rides;
         rider.until = now + settings_.ride_most;

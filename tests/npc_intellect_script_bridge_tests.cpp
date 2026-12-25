@@ -868,6 +868,19 @@ void chain_tests()
                   ScriptStatus::done &&
               bridge.last.size() == ride.arguments.size() && bridge.last[8].text == "rig/pt_zipline_slide_idle",
           "script_bridge: a rider gets the clips of his own model");
+    check(bridge.last[6].text == "rig/pt_zipline_start" && bridge.last[7].text.empty() &&
+              bridge.last[9].text == "rig/pt_zipline_dismount_standF" && bridge.last[10].text.empty() &&
+              bridge.last[14].text == "1" && bridge.last[15].number == 450 && bridge.last[16].number == 3,
+          "script_bridge: a zipline is ridden with the clips and the pace of The Beacon");
+    const TaskFunction& rope = bench.settings.tasks.find("soldier.rappel")->second.front();
+    error.clear();
+    check(run_task(bridge, bench.settings, bench.kernel, bench.registry, "soldier.rappel", line, &result, &used,
+                   error) == ScriptStatus::done &&
+              rope.function == ride.function && bridge.last.size() == rope.arguments.size() &&
+              bridge.last.size() == ride.arguments.size() && bridge.last[6].text.empty() &&
+              bridge.last[7].text == "rig/pt_zipline_ready2slide" && bridge.last[14].text == "6,1,1,1,1" &&
+              bridge.last[16].number == 1,
+          "script_bridge: down a rope he takes hold where he stands and lands as out of a dropship");
     const TaskFunction& pod = bench.settings.tasks.find("backup.reinforcements")->second.front();
     bridge.functions = {pod.function, pod.then.front().function};
     bridge.answer.entity = 9;

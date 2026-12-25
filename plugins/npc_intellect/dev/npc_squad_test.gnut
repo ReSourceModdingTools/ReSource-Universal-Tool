@@ -2180,7 +2180,7 @@ void function DEV_TestZipline()
 
 void function TestZipline_Thread()
 {
-	int run = NpcTest_Begin( "zipline", "aim at a far or high place first: the test hangs a line from in front of you to there, and a friendly soldier rides it when that is quicker than walking", "soldier.ride_started,actuation.leg,member.order_done,comm.voiced" )
+	int run = NpcTest_Begin( "zipline", "aim at a far or high place first: the test hangs a line from in front of you to there, and a friendly soldier rides it when that is quicker than walking: he runs up, jumps onto it, slides without a stop and steps off where he is to stand", "soldier.ride_started,soldier.ride_ended,script.soldier_ride_ended,actuation.leg,member.order_done,comm.voiced" )
 	entity player = NpcTest_Player()
 	vector bottom = NpcTest_Place( player, 250.0, 0.0 )
 	vector top = NpcTest_OnMesh( GetPlayerCrosshairOrigin( player ) )
@@ -3674,9 +3674,9 @@ void function DEV_TestZiplineGun()
 
 void function TestRope_Thread( bool down )
 {
-	string watchFor = "aim at a roof or a ledge that cannot be walked to: 2 soldiers shoot a zipline there and ride it, the left hand on the line all the way, then step off"
+	string watchFor = "aim at a roof or a ledge that cannot be walked to: 2 soldiers shoot a zipline there, run up and jump onto it, the left hand on the line all the way, then step off"
 	if ( down )
-		watchFor = "stand on a roof or a cliff and aim at the ground below: 2 soldiers in front of you hang a rope and slide down it, the left hand on it all the way"
+		watchFor = "stand on a roof or a cliff and aim at the ground below: 2 soldiers in front of you hang a rope and slide down it, the left hand on it all the way, and land as out of a dropship"
 	entity player = NpcTest_Player()
 	vector goal = NpcTest_OnMesh( GetPlayerCrosshairOrigin( player ) )
 	int run = NpcTest_Begin( down ? "rappel" : "zipline gun", watchFor, "ropes.,soldier.ride_started,soldier.ride_ended,script.soldier_ride_ended" )

@@ -681,7 +681,7 @@ bool ActuationCore::ride(Handle npc, const RideRequest& ride, std::string& error
         error = why;
         return false;
     }
-    if (!hands_.script_job(settings_.jobs.ride, npc, ride.line, &ride.off, ride.fire ? 1 : 0))
+    if (!hands_.script_job(ride.rope ? settings_.jobs.rappel : settings_.jobs.ride, npc, ride.line, &ride.off, ride.fire ? 1 : 0))
     {
         error = "the loaded scripts or his model cannot ride this line";
         return false;
@@ -704,6 +704,8 @@ void ActuationCore::ride_ended(Handle npc, std::string_view how)
     if (!row || !row->riding)
         return;
     row->riding = false;
+    // The game ran him to the line as it runs him along a leg. Else he would go back there.
+    hands_.end_leg(npc);
     tell("soldier.ride_ended", npc, how, row->ride_line, nullptr);
     row->ride_line = kNoHandle;
 }

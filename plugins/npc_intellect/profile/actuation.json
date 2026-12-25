@@ -74,6 +74,7 @@
   "stand_down": "soldier.stand_down",
   "synced_melee": "soldier.synced_melee",
   "ride": "soldier.ride",
+  "rappel": "soldier.rappel",
   "ride_event": "script.soldier_ride_ended",
   "hold_death": "soldier.hold_death",
   "death_event": "script.soldier_dying",

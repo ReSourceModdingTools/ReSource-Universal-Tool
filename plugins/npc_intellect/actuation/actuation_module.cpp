@@ -2846,7 +2846,8 @@ bool ActuationModule::script_job(const std::string& job, Handle who, Handle subj
     facts.set("on", on);
     // A ride follows the line as it hangs.
     if (const WorldApi* const world = service_of<WorldApi>(*host_, "world");
-        world && subject != kNoHandle && job == core_->settings().jobs.ride)
+        world && subject != kNoHandle &&
+        (job == core_->settings().jobs.ride || job == core_->settings().jobs.rappel))
         if (std::vector<Vec3> points; world->line_points(subject, points))
         {
             std::string text;

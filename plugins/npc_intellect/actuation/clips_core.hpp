@@ -266,6 +266,7 @@ struct ScriptJobs
     std::string stand_down;   // number "on"
     std::string synced_melee; // number "on"
     std::string ride;         // subject: the line, position: where he leaves it
+    std::string rappel;       // the same down a rope from an edge
     std::string ride_event;   // the script tells the end of a ride with it
     std::string hold_death;   // number "on": the hit that would kill him leaves him his last health point
     std::string death_event;  // the script tells that such a hit came, the subject is who did it

@@ -223,12 +223,13 @@ class RopesModule final : public Module, public RopeWorld
         return host_->entity(line) != nullptr;
     }
 
-    bool ride(Handle who, Handle line, const Vec3& on, const Vec3& off) override
+    bool ride(Handle who, Handle line, RopeKind kind, const Vec3& on, const Vec3& off) override
     {
         RideRequest ride;
         ride.line = line;
         ride.on = on;
         ride.off = off;
+        ride.rope = kind == RopeKind::rappel;
         std::string error;
         if (hands_->ride(who, ride, error))
             return true;

@@ -44,7 +44,7 @@
   "foot": 24,               // its lower end above the floor
   "seconds": 1.6,           // it takes him
   "at": 0.8,                // after so many of them the rope hangs
-  "speed": 400,             // units per second, to compare the ways
+  "speed": 450,             // units per second, to compare the ways
   "clips": ["pt_zipline_ready_idleA", "pt_zipline_ready_idleB"], // 1 that his model has
   "model": "mdl/props/pathfinder_zipline/pathfinder_zipline.rmdl",
   "sound": "pathfinder_zipline_expand"
@@ -60,7 +60,7 @@
   "foot": 90,
   "seconds": 1.6,
   "at": 1,
-  "speed": 400,
+  "speed": 450,
   "clips": ["pt_GRAPPLE_MP"],
   "model": "mdl/props/pathfinder_zipline/pathfinder_zipline.rmdl",
   "end_model": "mdl/props/pathfinder_zipline/pathfinder_zipline.rmdl",

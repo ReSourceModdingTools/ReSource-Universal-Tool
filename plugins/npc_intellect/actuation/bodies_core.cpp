@@ -608,8 +608,14 @@ void ActuationCore::note_death_held(Handle npc, Handle attacker)
         return;
     if (row->leg_state != LegState::none && hands_.end_leg(npc))
         set_leg(npc, *row, LegState::none);
-    hands_.allow_shoot(npc, false);
     row->hit.attacker = attacker;
+    // Nobody lies down on a line: he lets go of it and falls dead.
+    if (row->riding)
+    {
+        let_die(npc, *row, false);
+        return;
+    }
+    hands_.allow_shoot(npc, false);
     // Whose model has no clip to lie there with would stand and fight on.
     if (row->downable && !lying_clip(npc).empty())
     {

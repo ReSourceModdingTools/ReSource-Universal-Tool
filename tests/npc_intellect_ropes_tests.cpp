@@ -36,6 +36,7 @@ struct Town final : RopeWorld
     bool open = false;
     std::map<Handle, std::string> clips; // a clip takes his whole body until it is cleared, as in the game
     double ride_seconds = 1;
+    RopeKind ridden = RopeKind::zipline;
     double now = 0;
     std::map<Handle, Vec3>* bodies = nullptr;
     std::map<Handle, Vec3> goals;
@@ -134,8 +135,9 @@ struct Town final : RopeWorld
     {
         return line_there;
     }
-    bool ride(Handle who, Handle, const Vec3&, const Vec3& off) override
+    bool ride(Handle who, Handle, RopeKind kind, const Vec3&, const Vec3& off) override
     {
+        ridden = kind;
         rides[who] = {now + ride_seconds, off};
         return true;
     }
@@ -276,6 +278,7 @@ void rappel_tests()
     cut.town.ride_seconds = 5;
     while (cut.town.rides.empty() && cut.now < 60)
         cut.pass(kStep);
+    check(cut.town.ridden == RopeKind::rappel, "ropes: a rope from an edge is not ridden as a zipline");
     cut.town.line_there = false;
     cut.pass(10);
     check(cut.count("ropes.gone.cut") == 1 && cut.core.count() == 0 && cut.town.owned[10] == 0,
@@ -291,6 +294,7 @@ void zipline_tests()
     up.pass(40);
     check(up.count("ropes.zipline") == 1 && up.count("ropes.landed.arrived") == 2 && up.squad.men[0].at.z == kRoof,
           "ropes: he shoots a line up to a roof, and they ride it");
+    check(up.town.ridden == RopeKind::zipline, "ropes: a line that was shot is ridden as a zipline");
     const double length = up.town.made.empty() ? 0 : static_cast<double>(distance(up.town.made[0].top, up.town.made[0].foot));
     check(length >= settings.zipline.size.low && length <= settings.zipline.size.high,
           "ropes: the line is as long as the settings allow");

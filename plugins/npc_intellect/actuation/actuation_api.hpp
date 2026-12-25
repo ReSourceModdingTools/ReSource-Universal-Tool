@@ -43,13 +43,14 @@ struct HitFacts
     double at = 0; // game time
 };
 
-// A ride down a zipline of the level.
+// A ride along a zipline or down a rope.
 struct RideRequest
 {
     Handle line = kNoHandle;
     Vec3 on;  // where he takes the line
     Vec3 off; // where he leaves it
     bool fire = false; // he may fire on the way when his model can
+    bool rope = false; // it hangs down from an edge: he takes hold of it where he stands
 };
 
 enum class LegState

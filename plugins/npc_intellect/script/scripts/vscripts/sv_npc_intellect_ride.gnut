@@ -1,8 +1,9 @@
 // ReSource Universal Tool: NPC Intellect. How a soldier rides a line: a zipline of the game or a rope of
-// sv_npc_intellect_ropes.gnut, up or down. The game has a ride of its own only for the ropes of a dropship. He
-// gets on, slides and gets off with the clips of his own model, and the hand of the slide clip lies on the line all the
-// way. The plugin asks for it with the task soldier.ride of platform/npc_intellect/script-bridge.json, which holds the
-// clips and the numbers.
+// sv_npc_intellect_ropes.gnut, up or down. Ziplines go the way Titanfall 2 lets its men ride them (GuyDoZipline of The
+// Beacon), ropes that hang down the way it lets them slide out of a dropship (GuyDeploysToGround_Zipline): the clips of
+// his own model, 1 move along the line for a straight stretch, and the landing clip put down on the spot where he is to
+// stand, let go of where that clip has its hand. The plugin asks for it with the tasks soldier.ride and soldier.rappel
+// of platform/npc_intellect/script-bridge.json, which hold the clips and the numbers.
 global function NpcIntellect_RideLine
 global function NpcIntellect_TurnBy
 global function NpcIntellect_ClipMove
@@ -10,42 +11,51 @@ global function NpcIntellect_OutOfSolid
 
 struct LineRide
 {
-    entity line         // he falls when it goes
-    array<vector> way   // the line as it hangs, from either end
-    vector off          // where his feet are to end
-    float speed         // units per second
-    string hand         // the attachment of his model that holds the line
-    string mount
+    entity line       // he falls when it goes
+    array<vector> way // the line as it hangs, in the direction he rides it
+    vector off        // where he is to land
+    string hand       // the attachment of his model that holds the line
+    string start      // he runs to where this clip begins and jumps onto the line with it
+    string mount      // or he gets onto it from where he stands
     string slide
-    array<string> lands // the clip that comes down best on the floor there is taken
-    float blend         // seconds from 1 pose to the next
-    float look          // units between 2 places on the line where he may let go
-    float miss          // units the end of a landing clip may be off the floor
-    float stray         // units a straight move may be off a line that sags
-    vector grip         // of the slide clip, from his feet, for a man who looks along x
-    vector pace         // how the line carries him right now
-    string how          // the end: arrived, fell, cut or lost
-    float apart         // the farthest his hand has been from the line, in units
+    string land
+    float speed       // units per second
+    float ease        // seconds he gathers speed at most
+    float turn        // seconds he turns at a bend
+    float blend       // seconds from the slide to the landing clip
+    float lead        // units from the end of the line at which he gets on
+    float look        // units between 2 places on the line that are tried
+    float miss        // units the hand of a clip may be off the line, or its feet off the floor
+    float stray       // units a straight move may be off a line that sags
+    float patience    // seconds he may take to get to it
+    string how        // the end: arrived, fell, cut or no_start
+    float apart       // the farthest his hand has been from the line, in units
+    float rise        // the floor under the start clip, above or below where the clip has it
+    float gap         // from the line to the hand of the landing clip when he lets go
+    float frame       // seconds of the last frame
+    bool late
 }
 
-struct RideExit
+struct RidePlace
 {
-    bool fits
-    string clip
-    vector move
-    vector spot
-    float back // units before the end of the line
+    bool found
+    float along // units from the beginning of the line
+    vector spot // on the floor
+    float off   // units the clip and the floor or the line are apart
 }
 
-// He rides a line from where he stands to `off`. Without the slide clip he does not ride. `points` is the line as it
-// hangs, "x y z,x y z". The end is told as an event with the text "how": arrived, fell (he died or was torn off), cut
-// (the line is gone) or lost (he was not on the line), and the number "apart".
-bool function NpcIntellect_RideLine( entity npc, entity line, vector off, string eventKind, float speed, string points,
-    string hand, string mount, string slide, string landA, string landB, string landC, float blend, float look, float miss, float stray )
+// He rides a line from where he stands to `off`. `points` is the line as it hangs, "x y z,x y z". With `start` he runs
+// to it, without he takes hold of it where he is. A landing clip is drawn, `shares` says how often each of them comes,
+// "6,1,1". Without 1 of his clips he does not ride. The end is told as an event with the text "how": arrived, fell (he
+// died or was torn off), cut (the line is gone) or no_start (he did not get to it), and the numbers "apart", "rise" and
+// "gap".
+bool function NpcIntellect_RideLine( entity npc, entity line, vector off, string eventKind, string points, string hand,
+    string start, string mount, string slide, string landA, string landB, string landC, string landD, string landE, string shares,
+    float speed, float ease, float turn, float blend, float lead, float look, float miss, float stray, float patience )
 {
     if ( !IsAlive( npc ) || !npc.IsNPC() || !npc.IsInterruptable() || speed <= 0.0 || look <= 0.0 || !IsValid( line ) )
         return false
-    if ( slide == "" || !npc.Anim_HasSequence( slide ) || IsValid( npc.GetParent() ) )
+    if ( IsValid( npc.GetParent() ) || npc.LookupAttachment( hand ) <= 0 )
         return false
 
     LineRide ride
@@ -59,18 +69,40 @@ bool function NpcIntellect_RideLine( entity npc, entity line, vector off, string
     if ( ride.way.len() < 2 )
         return false
 
+    array<string> lands = []
+    array<string> given = [ landA, landB, landC, landD, landE ]
+    array<string> often = split( shares, "," )
+    for ( int i = 0; i < given.len() && i < often.len(); i++ )
+    {
+        for ( int n = 0; n < often[i].tointeger(); n++ )
+            lands.append( given[i] )
+    }
+    if ( lands.len() == 0 )
+        return false
+    ride.land = lands.getrandom()
+
+    array<string> clips = [ slide, ride.land, start != "" ? start : mount ]
+    foreach ( string clip in clips )
+    {
+        if ( clip == "" || !npc.Anim_HasSequence( clip ) )
+            return false
+    }
+
     ride.line = line
     ride.off = off
-    ride.speed = speed
     ride.hand = hand
+    ride.start = start
     ride.mount = mount
     ride.slide = slide
-    ride.lands = [ landA, landB, landC ]
+    ride.speed = speed
+    ride.ease = ease
+    ride.turn = turn
     ride.blend = blend
+    ride.lead = lead
     ride.look = look
     ride.miss = miss
     ride.stray = stray
-    ride.grip = RideGrip( npc, slide, hand )
+    ride.patience = patience
     thread RideThread( npc, ride, eventKind )
     return true
 }
@@ -79,29 +111,16 @@ void function RideThread( entity npc, LineRide ride, string eventKind )
 {
     waitthread Ride( npc, ride )
     if ( IsValid( npc ) )
-        NpcIntellect_Tell( eventKind, npc, null, NpcIntellect_TextFact( "how", ride.how ) + NpcIntellect_NumberFact( "apart", ride.apart ) )
+        NpcIntellect_Tell( eventKind, npc, null, NpcIntellect_TextFact( "how", ride.how ) + NpcIntellect_NumberFact( "apart", ride.apart )
+            + NpcIntellect_NumberFact( "rise", ride.rise ) + NpcIntellect_NumberFact( "gap", ride.gap ) )
 }
 
-// Where the slide clip has the hand, from his feet, for a man who looks along x. The game answers with the place in the
-// world the hand would have if he played the clip where he stands, so his own place and turn are taken out of it. Asked
-// for before he is parented to anything: the game does not answer after that. A model without that attachment hangs below the line by its own height.
-vector function RideGrip( entity npc, string slide, string hand )
+// Where a clip has the hand in its first frame, from his feet, for a man who looks along `yaw`. The game answers with the
+// place in the world the hand would have if he played the clip where he stands. It does not answer once he is parented.
+vector function ClipHand( entity npc, string clip, string hand, float yaw )
 {
-    vector size = npc.GetBoundingMaxs()
-    if ( hand == "" || npc.LookupAttachment( hand ) <= 0 || !npc.Anim_HasSequence( slide ) || IsValid( npc.GetParent() ) )
-        return < 0, 0, size.z >
-    Attachment held = npc.Anim_GetAttachmentAtTime( slide, hand, npc.GetSequenceDuration( slide ) * 0.5 )
-    vector reach = held.position - npc.GetOrigin()
-    vector angles = npc.GetAngles()
-    return < DotProduct( reach, AnglesToForward( angles ) ), -DotProduct( reach, AnglesToRight( angles ) ), DotProduct( reach, AnglesToUp( angles ) ) >
-}
-
-// Whether he can have a hand on the line: no hand reaches farther from the feet than twice his height.
-bool function IsAtLine( entity npc, LineRide ride )
-{
-    vector feet = npc.GetOrigin()
-    vector size = npc.GetBoundingMaxs()
-    return Distance( feet, LinePoint( ride.way, LineNearest( ride.way, feet ) ) ) <= 2.0 * size.z
+    Attachment held = npc.Anim_GetAttachmentAtTime( clip, hand, 0.0 )
+    return NpcIntellect_TurnBy( held.position - npc.GetOrigin(), yaw - npc.GetAngles().y )
 }
 
 // A move or an offset of somebody who looks along x, for the same man looking along yaw.
@@ -165,23 +184,17 @@ vector function LinePoint( array<vector> way, float along )
     return way[way.len() - 1]
 }
 
-// The part of the line he rides, in the direction he rides it.
+// The line between 2 places on it.
 array<vector> function LinePart( array<vector> way, float from, float to )
 {
-    array<vector> between = []
+    array<vector> part = [ LinePoint( way, from ) ]
     float gone = 0.0
     for ( int i = 1; i < way.len(); i++ )
     {
         gone += Distance( way[i - 1], way[i] )
-        if ( gone > min( from, to ) && gone < max( from, to ) )
-            between.append( way[i] )
+        if ( gone > from && gone < to )
+            part.append( way[i] )
     }
-    if ( to < from )
-        between.reverse()
-
-    array<vector> part = [ LinePoint( way, from ) ]
-    foreach ( vector point in between )
-        part.append( point )
     part.append( LinePoint( way, to ) )
     return part
 }
@@ -227,72 +240,149 @@ float function RideYaw( array<vector> part, vector from, vector off, float now )
     return VectorToAngles( < way.x, way.y, 0 > ).y
 }
 
-// The same direction, on the short way round from another 1.
-float function NearYaw( float yaw, float from )
+// The same for 1 straight stretch. One that hangs straight down has no direction of its own.
+float function LegYaw( vector from, vector to, float now )
 {
-    float near = yaw
-    while ( near - from > 180.0 )
-        near -= 360.0
-    while ( near - from < -180.0 )
-        near += 360.0
-    return near
+    vector leg = to - from
+    if ( Length2D( leg ) <= fabs( leg.z ) )
+        return now
+    return VectorToAngles( < leg.x, leg.y, 0 > ).y
 }
 
-// The clip and the place on the line that bring his feet down on free floor he can walk on. He may let go before the end
-// by as much as the clip carries him.
-RideExit function FindExit( entity npc, LineRide ride, array<vector> part, float yaw )
+// Everybody who walks about is somewhere else by the time he is there, like the man before him on the same line.
+array<entity> function WhoMoves()
 {
-    RideExit best
-    float least = ride.miss
-    float size = LineLength( part )
-    vector mins = npc.GetBoundingMins()
-    vector maxs = npc.GetBoundingMaxs()
-    // Whoever walks about is somewhere else by the time he is down, like the man before him on the same line.
     array<entity> movers = GetNPCArray()
     movers.extend( GetPlayerArray_Alive() )
-    foreach ( string clip in ride.lands )
-    {
-        if ( clip == "" || !npc.Anim_HasSequence( clip ) )
-            continue
-        vector move = NpcIntellect_ClipMove( npc, clip )
-        for ( float back = 0.0; back <= min( Length( move ), size ); back += ride.look )
-        {
-            vector feet = LinePoint( part, size - back ) - NpcIntellect_TurnBy( ride.grip, yaw )
-            vector end = feet + NpcIntellect_TurnBy( move, yaw )
-            TraceResults floor = TraceLine( end + < 0, 0, ride.miss >, end - < 0, 0, ride.miss >, movers, TRACE_MASK_NPCSOLID, TRACE_COLLISION_GROUP_NONE )
-            if ( floor.startSolid || floor.fraction >= 1.0 || floor.hitSky || fabs( floor.endPos.z - end.z ) >= least )
-                continue
-            vector spot = floor.endPos
-            if ( NavMesh_ClampPointForAIWithExtents( spot, npc, < maxs.x, maxs.y, ride.miss > ) == null )
-                continue
-            // Room to stand, and nothing between the line and there.
-            vector over = < 0, 0, 2 >
-            TraceResults room = TraceHull( spot + over, spot + over, mins, maxs, movers, TRACE_MASK_NPCSOLID, TRACE_COLLISION_GROUP_NONE )
-            if ( room.startSolid )
-                continue
-            vector middle = < 0, 0, maxs.z * 0.5 >
-            TraceResults between = TraceLine( feet + middle, spot + middle, movers, TRACE_MASK_NPCSOLID, TRACE_COLLISION_GROUP_NONE )
-            if ( between.startSolid || between.fraction < 1.0 )
-                continue
+    return movers
+}
 
-            least = fabs( spot.z - end.z )
-            best.clip = clip
-            best.move = move
-            best.spot = spot
-            best.back = back
-            best.fits = true
+// Whether he can stand there and nothing is between the line and him.
+bool function StandsUnder( entity npc, vector spot, vector held, float miss, array<entity> movers )
+{
+    vector size = npc.GetBoundingMaxs()
+    vector over = spot + < 0, 0, 2 >
+    TraceResults room = TraceHull( over, over, npc.GetBoundingMins(), size, movers, TRACE_MASK_NPCSOLID, TRACE_COLLISION_GROUP_NONE )
+    if ( room.startSolid )
+        return false
+    TraceResults between = TraceLine( held, spot + < 0, 0, size.z * 0.5 >, movers, TRACE_MASK_NPCSOLID, TRACE_COLLISION_GROUP_NONE )
+    if ( between.startSolid || between.fraction < 1.0 )
+        return false
+    return NavMesh_ClampPointForAIWithExtents( spot, npc, < size.x, size.y, miss > ) != null
+}
+
+// Where he gets on: `lead` units from the end, or as near to that or to him as the floor is where the start clip has his
+// feet. Where it is nowhere, the place that comes closest to it, never farther off than it saves in height.
+RidePlace function FindStart( entity npc, LineRide ride, float to, float yaw )
+{
+    RidePlace best
+    AnimRefPoint first = npc.Anim_GetStartForRefPoint( ride.start, < 0, 0, 0 >, < 0, yaw, 0 > )
+    vector size = npc.GetBoundingMaxs()
+    vector feet = npc.GetOrigin()
+    array<entity> movers = WhoMoves()
+    float begin = min( max( LineNearest( ride.way, feet - first.origin ), ride.lead ), to * 0.5 )
+    for ( float gone = 0.0; gone <= to && ( !best.found || best.off > max( ride.miss, gone ) ); gone += ride.look )
+    {
+        array<float> tried = [ begin + gone, begin - gone ]
+        foreach ( float along in tried )
+        {
+            if ( along < 0.0 || along >= to )
+                continue
+            vector held = LinePoint( ride.way, along )
+            vector stand = held + first.origin
+            TraceResults floor = TraceLine( < stand.x, stand.y, held.z >, < stand.x, stand.y, stand.z - 2.0 * size.z >, movers, TRACE_MASK_NPCSOLID, TRACE_COLLISION_GROUP_NONE )
+            if ( floor.startSolid || floor.fraction >= 1.0 || floor.hitSky )
+                continue
+            float off = fabs( floor.endPos.z - stand.z )
+            if ( ( best.found && off >= best.off ) || !StandsUnder( npc, floor.endPos, held, ride.miss, movers ) )
+                continue
+            best.found = true
+            best.along = along
+            best.spot = floor.endPos
+            best.off = off
+            ride.rise = floor.endPos.z - stand.z
         }
     }
     return best
 }
 
-// True when the time is up and he still hangs on the line.
-bool function HoldsOn( entity npc, entity mover, LineRide ride, float until, bool slides )
+// Where he lets go: where the line comes nearest to the hand of the landing clip, played where he is to land. When that
+// place is too far below the line, or he cannot stand there, he lands at the one that comes closest to it.
+RidePlace function FindLanding( entity npc, LineRide ride, vector reach )
+{
+    RidePlace best
+    array<entity> movers = WhoMoves()
+    float size = LineLength( ride.way )
+    vector tall = npc.GetBoundingMaxs()
+
+    best.spot = ride.off
+    best.along = LineNearest( ride.way, ride.off + reach )
+    best.off = Distance( LinePoint( ride.way, best.along ), ride.off + reach )
+    best.found = StandsUnder( npc, ride.off, LinePoint( ride.way, best.along ), ride.miss, movers )
+    if ( best.found && best.off <= ride.miss )
+        return best
+
+    float middle = best.along
+    float cost = best.found ? best.off : size
+    for ( float gone = 0.0; gone < cost; gone += ride.look )
+    {
+        array<float> tried = [ middle + gone, middle - gone ]
+        foreach ( float along in tried )
+        {
+            if ( along <= 0.0 || along > size )
+                continue
+            vector held = LinePoint( ride.way, along )
+            vector under = held - < reach.x, reach.y, 0 >
+            TraceResults floor = TraceLine( under, under - < 0, 0, reach.z + 2.0 * tall.z >, movers, TRACE_MASK_NPCSOLID, TRACE_COLLISION_GROUP_NONE )
+            if ( floor.startSolid || floor.fraction >= 1.0 || floor.hitSky )
+                continue
+            float at = LineNearest( ride.way, floor.endPos + reach )
+            float off = Distance( LinePoint( ride.way, at ), floor.endPos + reach )
+            float pays = off + Distance( floor.endPos, ride.off )
+            if ( pays >= cost || !StandsUnder( npc, floor.endPos, LinePoint( ride.way, at ), ride.miss, movers ) )
+                continue
+            cost = pays
+            best.found = true
+            best.along = at
+            best.spot = floor.endPos
+            best.off = off
+        }
+    }
+    return best
+}
+
+// The game's own run to a clip waits for ever for a man who cannot get there.
+void function StartGuard( entity npc, entity node, LineRide ride )
+{
+    node.EndSignal( "OnDestroy" )
+    npc.EndSignal( "OnDeath" )
+    npc.EndSignal( "OnDestroy" )
+    wait ride.patience + npc.GetSequenceDuration( ride.start )
+    ride.late = true
+    npc.Anim_Stop()
+    npc.Signal( "OnFinishedAssault" )
+    WaitFrame()
+    npc.Signal( "OnAnimationDone" )
+}
+
+// When he is `gone` units along a ride of `size` units: the game's own way of a mover that eases in, over all moves.
+float function RideTime( float gone, float size, float seconds, float ease )
+{
+    float pace = size / ( seconds - ease * 0.5 )
+    if ( gone < pace * ease * 0.5 )
+        return sqrt( 2.0 * gone * ease / pace )
+    return ease * 0.5 + gone / pace
+}
+
+// True when the time is up and he still hangs on the line. With `early` it ends in the last frame before that.
+bool function HoldsOn( entity npc, entity mover, LineRide ride, float until, bool early, float judged )
 {
     int hand = npc.LookupAttachment( ride.hand )
-    while ( Time() < until )
+    while ( Time() < until - ( early ? ride.frame : 0.0 ) )
     {
+        float before = Time()
         WaitFrame()
+        ride.frame = Time() - before
         if ( !IsValid( ride.line ) )
         {
             ride.how = "cut"
@@ -300,12 +390,7 @@ bool function HoldsOn( entity npc, entity mover, LineRide ride, float until, boo
         }
         if ( npc.GetParent() != mover )
             return false
-        if ( slides && !IsAtLine( npc, ride ) )
-        {
-            ride.how = "lost"
-            return false
-        }
-        if ( slides && hand > 0 )
+        if ( Time() >= judged )
         {
             vector held = npc.GetAttachmentOrigin( hand )
             ride.apart = max( ride.apart, Distance( held, LinePoint( ride.way, LineNearest( ride.way, held ) ) ) )
@@ -314,142 +399,152 @@ bool function HoldsOn( entity npc, entity mover, LineRide ride, float until, boo
     return true
 }
 
-// The ride itself, for a caller who waits for its end. ride.how tells how it was. A clip his model has not is left out:
-// the game stops the level when it is told to play one.
+// The ride itself, for a caller who waits for its end. ride.how tells how it was.
 void function Ride( entity npc, LineRide ride )
 {
     ride.how = "fell"
-    ride.apart = 0.0
-    ride.pace = < 0, 0, 0 >
-    if ( !IsAlive( npc ) || !IsValid( ride.line ) || ride.way.len() < 2 || ride.speed <= 0.0 || ride.look <= 0.0 )
-        return
-
     npc.EndSignal( "OnDeath" )
     npc.EndSignal( "OnDestroy" )
 
     vector from = npc.GetOrigin()
-    float yawNow = npc.GetAngles().y
-    vector up = < 0, 0, ride.grip.z >
-    array<vector> part = LinePart( ride.way, LineNearest( ride.way, from + up ), LineNearest( ride.way, ride.off + up ) )
-    float yaw = NearYaw( RideYaw( part, from, ride.off, yawNow ), yawNow )
+    vector size = npc.GetBoundingMaxs()
+    vector top = < 0, 0, size.z >
+    if ( LineNearest( ride.way, ride.off + top ) < LineNearest( ride.way, from + top ) )
+        ride.way.reverse()
+    float yaw = RideYaw( ride.way, from, ride.off, npc.GetAngles().y )
 
-    RideExit exit = FindExit( npc, ride, part, yaw )
-    if ( exit.fits && exit.back > 0.0 )
-        part = LinePart( part, 0.0, LineLength( part ) - exit.back )
+    // All that is asked of his clips comes before he is parented to anything.
+    float landYaw = yaw
+    array<vector> bends = LineMoves( ride.way, ride.stray )
+    float last = LineNearest( ride.way, ride.off + ClipHand( npc, ride.land, ride.hand, yaw ) )
+    float gone = 0.0
+    for ( int i = 1; i < bends.len() && gone < last; i++ )
+    {
+        landYaw = LegYaw( bends[i - 1], bends[i], landYaw )
+        gone += Distance( bends[i - 1], bends[i] )
+    }
+    RidePlace landing = FindLanding( npc, ride, ClipHand( npc, ride.land, ride.hand, landYaw ) )
+    ride.gap = landing.off
 
-    bool mounts = ride.mount != "" && npc.Anim_HasSequence( ride.mount )
-    bool hangs = ride.slide != "" && npc.Anim_HasSequence( ride.slide )
-    vector mountMove = mounts ? NpcIntellect_ClipMove( npc, ride.mount ) : < 0, 0, 0 >
-    vector start = part[0] - NpcIntellect_TurnBy( ride.grip + mountMove, yaw )
-    float mountTime = mounts ? npc.GetSequenceDuration( ride.mount ) : max( Distance( from, start ) / ride.speed, ride.blend )
+    RidePlace start
+    if ( ride.start != "" )
+    {
+        start = FindStart( npc, ride, landing.along, yaw )
+        if ( !start.found )
+        {
+            ride.how = "no_start"
+            return
+        }
+    }
+    else
+        start.along = min( LineNearest( ride.way, from + ClipHand( npc, ride.mount, ride.hand, npc.GetAngles().y ) ), landing.along )
 
-    entity mover = CreateScriptMover( from, < 0, yawNow, 0 > )
-    mover.EndSignal( "OnDestroy" )
+    vector hold = LinePoint( ride.way, start.along )
+    array<vector> moves = LineMoves( LinePart( ride.way, start.along, landing.along ), ride.stray )
+    yaw = LegYaw( moves[0], moves[1], yaw )
+    entity node = CreateScriptRef( hold + < 0, 0, ride.rise >, < 0, yaw, 0 > )
+    entity mover = CreateScriptMover( hold, < 0, yaw, 0 > )
+    bool ragdolls = npc.e.forceRagdollDeath
+
     OnThreadEnd(
-        function() : ( npc, mover, ride )
+        function() : ( npc, mover, node, ride, ragdolls )
         {
             if ( IsValid( npc ) )
             {
                 StopSoundOnEntity( npc, "3p_zipline_loop" )
-                if ( npc.GetParent() == mover )
-                {
-                    // What the game leaves him with after a parent that moved can be any speed. He keeps that of the line.
+                if ( IsValid( mover ) && npc.GetParent() == mover )
                     npc.ClearParent()
-                    npc.SetVelocity( ride.pace )
-                    // Away from the line there may be no ground at all, where the line leads there is.
-                    if ( ride.how == "lost" )
-                        npc.SetOrigin( ride.off )
-                }
                 if ( IsAlive( npc ) )
                 {
-                    npc.Anim_Stop()
+                    npc.e.forceRagdollDeath = ragdolls
+                    if ( ride.how != "arrived" )
+                    {
+                        // What the game leaves him with after a parent that moved can be any speed.
+                        npc.Anim_Stop()
+                        npc.SetVelocity( < 0, 0, 0 > )
+                    }
                     thread LetGoThread( npc )
                 }
             }
             if ( IsValid( mover ) )
                 mover.Destroy()
+            if ( IsValid( node ) )
+                node.Destroy()
         }
     )
 
-    // Up to the line. He is in the mover's frame from here on, so what a clip moves him comes on top of it.
-    npc.ClearParent()
-    npc.SetParent( mover, "ref", false, 0.0 )
+    if ( ride.start != "" )
+    {
+        thread StartGuard( npc, node, ride )
+        waitthread RunToAndPlayAnimAndWait( npc, ride.start, node )
+        node.Destroy()
+        if ( ride.late )
+        {
+            ride.how = "no_start"
+            return
+        }
+        if ( !IsValid( ride.line ) )
+        {
+            ride.how = "cut"
+            return
+        }
+    }
+    if ( !npc.IsInterruptable() || IsValid( npc.GetParent() ) )
+        return
+
+    // He hangs from the mover from here on, which is where the clips have the line. He keeps his body when he dies there.
+    npc.e.forceRagdollDeath = !npc.e.forceGibDeath
     EmitSoundOnEntity( npc, "3p_zipline_attach" )
-    if ( mounts || hangs )
-        thread PlayAnim( npc, mounts ? ride.mount : ride.slide, mover, "ref" )
-    mover.NonPhysicsMoveTo( start, mountTime, 0.0, 0.0 )
-    mover.NonPhysicsRotateTo( < 0, yaw, 0 >, mountTime, 0.0, 0.0 )
-    if ( !HoldsOn( npc, mover, ride, Time() + mountTime, false ) )
-        return
-
-    if ( mounts && hangs )
-        thread PlayAnim( npc, ride.slide, mover, "ref" )
+    // The start clip ends on the line, by as much as the floor was off he still has to come to it.
+    float reaches = ride.start != "" && ride.rise == 0.0 ? 0.0 : ride.blend
+    npc.SetParent( mover, "", false, reaches )
+    if ( ride.start == "" )
+    {
+        npc.Anim_ScriptedPlay( ride.mount )
+        if ( !HoldsOn( npc, mover, ride, Time() + npc.GetSequenceDuration( ride.mount ), false, Time() + reaches ) )
+            return
+        reaches = 0.0
+    }
+    npc.Anim_ScriptedPlay( ride.slide )
     EmitSoundOnEntity( npc, "3p_zipline_loop" )
-    if ( !HoldsOn( npc, mover, ride, Time() + 0.01, true ) )
-        return
-    ride.apart = 0.0
 
-    // Along it. Whatever is left between his hand and the line goes within the first `blend` seconds.
-    array<vector> moves = LineMoves( part, ride.stray )
-    float soon = ride.speed * ride.blend
-    if ( Distance( moves[0], moves[1] ) > soon )
-        moves.insert( 1, moves[0] + Normalize( moves[1] - moves[0] ) * soon )
-    vector shift = npc.GetOrigin() - mover.GetOrigin()
-    float clock = Time()
+    // Along the line: 1 move for a straight one. Before a bend the next move is given in the last frame of the one before,
+    // so he never stands still.
+    float units = LineLength( moves )
+    float seconds = units / ride.speed
+    float ease = min( ride.ease, seconds )
+    float begun = Time()
+    float done = 0.0
     for ( int i = 1; i < moves.len(); i++ )
     {
-        vector leg = moves[i] - moves[i - 1]
-        clock += Length( leg ) / ride.speed
-        float left = clock - Time()
+        done += Distance( moves[i - 1], moves[i] )
+        float due = begun + ( units > 0.0 ? RideTime( done, units, seconds, ease ) : 0.0 )
+        float left = due - Time()
         if ( left <= 0.0 )
             continue
-
-        // A bend in the line. One that hangs straight down has no direction of its own.
-        float turned = yaw
-        if ( Length2D( leg ) > fabs( leg.z ) )
-            turned = NearYaw( VectorToAngles( < leg.x, leg.y, 0 > ).y, yaw )
-        if ( turned != yaw )
+        float next = LegYaw( moves[i - 1], moves[i], yaw )
+        if ( next != yaw )
         {
-            shift = NpcIntellect_TurnBy( shift, turned - yaw )
-            yaw = turned
-            mover.NonPhysicsRotateTo( < 0, yaw, 0 >, min( left, ride.blend ), 0.0, 0.0 )
+            yaw = next
+            float turns = min( left, ride.turn )
+            mover.NonPhysicsRotateTo( < 0, yaw, 0 >, turns, turns, 0.0 )
         }
-        ride.pace = Normalize( leg ) * ride.speed
-        mover.NonPhysicsMoveTo( moves[i] - NpcIntellect_TurnBy( ride.grip, yaw ) - shift, left, 0.0, 0.0 )
-        if ( !HoldsOn( npc, mover, ride, clock, i > 1 || moves.len() == 2 ) )
+        mover.NonPhysicsMoveTo( moves[i], left, i == 1 ? min( ease, left ) : 0.0, 0.0 )
+        if ( !HoldsOn( npc, mover, ride, due, i < moves.len() - 1, begun + reaches ) )
             return
     }
 
-    ride.pace = < 0, 0, 0 >
+    // The landing clip stands on its spot, he comes into it from the line.
     StopSoundOnEntity( npc, "3p_zipline_loop" )
     EmitSoundOnEntity( npc, "3p_zipline_detach" )
-    if ( !exit.fits )
-    {
-        // No landing clip fits: he goes on to the place itself and stands there.
-        float seconds = Distance( npc.GetOrigin(), ride.off ) / ride.speed
-        if ( seconds > 0.0 )
-        {
-            mover.NonPhysicsMoveTo( ride.off - shift, seconds, 0.0, 0.0 )
-            if ( !HoldsOn( npc, mover, ride, Time() + seconds, false ) )
-                return
-        }
-        ride.how = "arrived"
-        return
-    }
-
-    // The clip is put down so that its last frame stands on the floor.
-    vector angles = < 0, yaw, 0 >
-    vector begin = exit.spot - NpcIntellect_TurnBy( exit.move, yaw )
     npc.ClearParent()
+    npc.e.forceRagdollDeath = ragdolls
     npc.SetVelocity( < 0, 0, 0 > )
-    vector reference = HackGetDeltaToRef( begin, angles, npc, exit.clip )
-    npc.Anim_ScriptedPlayWithRefPoint( exit.clip, reference, angles, ride.blend )
-    npc.Anim_EnablePlanting()
-    float until = Time() + npc.GetSequenceDuration( exit.clip )
+    npc.Anim_ScriptedPlayWithRefPoint( ride.land, landing.spot, < 0, landYaw, 0 >, ride.blend )
+    float until = Time() + npc.GetSequenceDuration( ride.land )
     WaitFrame()
     while ( Time() < until && npc.Anim_IsActive() )
         WaitFrame()
-    npc.SetVelocity( < 0, 0, 0 > )
     ride.how = "arrived"
 }
 

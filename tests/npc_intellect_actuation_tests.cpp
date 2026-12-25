@@ -1390,10 +1390,19 @@ void script_job_tests()
         check(scene.core.ride(kSoldier, line, error) && scene.core.riding(kSoldier) &&
                   !scene.core.ride(kSoldier, line, error),
               "he rides 1 line at a time");
+        const int legs_ended = scene.hands.legs_ended;
         scene.core.ride_ended(kSoldier, "arrived");
         scene.tick();
         check(!scene.core.riding(kSoldier) && scene.heard("soldier.ride_ended", "arrived"),
               "the script tells the end of the ride");
+        check(scene.hands.legs_ended == legs_ended + 1, "off the line he does not run back to where he got on");
+        line.rope = true;
+        check(scene.core.ride(kSoldier, line, error) && scene.hands.jobs_done.back() == jobs.rappel + " off",
+              "a rope from an edge has a job of its own");
+        scene.core.note_death_held(kSoldier, kOpponent);
+        check(!scene.core.downed(kSoldier) && scene.hands.jobs_done.back() == jobs.let_die + " off",
+              "whoever is shot on a line falls dead and does not lie down on it");
+        scene.core.ride_ended(kSoldier, "fell");
         check(scene.core.allow_synced_melee(kSoldier, true) && scene.core.allow_synced_melee(kSoldier, true) &&
                   std::count(scene.hands.jobs_done.begin(), scene.hands.jobs_done.end(),
                              jobs.synced_melee + " on") == 1,

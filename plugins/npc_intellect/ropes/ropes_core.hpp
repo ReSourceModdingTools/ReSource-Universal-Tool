@@ -111,7 +111,7 @@ class RopeWorld
     virtual Handle make(const RopeOrder& rope, const RopeWay& way) = 0; // the line, or none
     virtual void unmake(Handle line) = 0;
     virtual bool there(Handle line) const = 0;
-    virtual bool ride(Handle who, Handle line, const Vec3& on, const Vec3& off) = 0;
+    virtual bool ride(Handle who, Handle line, RopeKind kind, const Vec3& on, const Vec3& off) = 0;
     virtual bool riding(Handle who) const = 0;
 };
 

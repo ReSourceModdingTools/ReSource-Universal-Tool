@@ -655,7 +655,7 @@ bool read_actuation_settings(std::string_view text_in, ActuationSettings& out, P
     if (const Json* const jobs = member(document, "script_jobs"))
     {
         report_unknown_keys(*jobs,
-                            {"about", "watch_hits", "hit_event", "stand_down", "synced_melee", "ride", "ride_event",
+                            {"about", "watch_hits", "hit_event", "stand_down", "synced_melee", "ride", "rappel", "ride_event",
                              "hold_death", "death_event", "let_die", "disable", "get_up",
                              "drop_weapon", "take_up_weapon", "weapon_event", "lead_event", "hold_kill", "hackable",
                              "hit_rule"},
@@ -667,6 +667,7 @@ bool read_actuation_settings(std::string_view text_in, ActuationSettings& out, P
         good = wanted_text(*jobs, "ride", read.jobs.ride, problems) && good;
         good = wanted_text(*jobs, "ride_event", read.jobs.ride_event, problems) && good;
         // Newer than the first data files. Without a job only what it does is refused.
+        text(*jobs, "rappel", read.jobs.rappel);
         text(*jobs, "hold_death", read.jobs.hold_death);
         text(*jobs, "death_event", read.jobs.death_event);
         text(*jobs, "let_die", read.jobs.let_die);

@@ -962,7 +962,7 @@ void register_actuation(Registry& registry, ActuationCore& core, Problems& probl
     on.outside_event("soldier.rearmed", "he stopped being surrendered", {});
     on.outside_event("soldier.ride_started", "he takes a zipline, the subject; the position is where he leaves it",
                      {});
-    on.outside_event("soldier.ride_ended", "his ride is over, the reason is how: arrived, fell, cut or lost", {reason});
+    on.outside_event("soldier.ride_ended", "his ride is over, the reason is how: arrived, fell, cut or no_start", {reason});
     on.outside_event("soldier.shoots_trap", "a trap of his, the subject, is worth a shot; the position is where to aim",
                      {Param{"seconds", Value::Kind::number, false, "how long that counts"}});
     on.outside_event("soldier.burns", "fire hurts him, he burns for this many seconds unless it hurts him again",

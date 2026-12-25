@@ -71,6 +71,11 @@ class ClipHands
     virtual bool play_layer(Handle npc, const std::string& sequence, double weight, double seconds, double fade) = 0;
     // Ends only the layer that still plays this clip.
     virtual bool stop_layer(Handle npc, const std::string& sequence, double fade) = 0;
+    // His face has a layer of its own that nothing else takes and that never ends. The clip fades in over the one
+    // before; when every other layer is taken it waits `wait` seconds for one and then replaces it at once.
+    virtual bool wear_face(Handle npc, const std::string& sequence, double weight, double fade, double wait) = 0;
+    // The clip on that layer now. Empty when he has none.
+    virtual std::string worn_face(Handle npc) const = 0;
     // `yaw` may be null: he keeps his own. `hold_death`: an event of the clip that would kill him does nothing.
     virtual bool play_clip(const ClipPart& part, const double* yaw, bool hold_death, std::string& error) = 0;
     // Where his body begins in the clip, seen from the place the clip is played around, and how far it is turned

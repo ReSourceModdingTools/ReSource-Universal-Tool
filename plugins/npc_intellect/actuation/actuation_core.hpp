@@ -173,6 +173,15 @@ class EngineHands
     {
         return false;
     }
+    virtual bool layer_plays(Handle, int, const std::string&) const
+    {
+        return false;
+    }
+    // Takes a layer away in this moment, without a fade. Only when it still plays the clip.
+    virtual bool drop_layer(Handle, int, const std::string&)
+    {
+        return false;
+    }
     // One that lies there, of the service "remains".
     virtual bool is_body(Handle) const
     {
@@ -253,6 +262,19 @@ struct LayerHold
     double until = 0; // it fades out from then on
     double fade = 0;
     int layer = -1; // of the engine: the same clip may be on another one that still fades out
+};
+
+// The layer that is his face's alone, see face_layer.cpp. It is in no list of layers that end.
+struct FaceLayer
+{
+    std::string clip; // on `layer`
+    int layer = -1;
+    std::string wanted; // empty: the one he has is the one asked for
+    double weight = 1;
+    double fade = 0;
+    double wait_until = 0; // from then on it does not wait for a free layer to fade in on
+    std::string leaving_clip; // fades out under it
+    int leaving = -1;
 };
 
 // A throw from the order to the moment the grenade leaves his hand.
@@ -353,6 +375,7 @@ struct SoldierHands
     bool clip_deadly = false; // what comes at clip_until would kill him
     bool kill_held = false; // the scripts let an event of the clip pass that would kill him
     std::vector<LayerHold> layers;
+    FaceLayer face;
     std::string wish;      // the hand signal he shows as soon as he can
     double wish_until = 0; // what it says is old then
     CornerTurn turn;
@@ -523,6 +546,10 @@ class ActuationCore final : public Actuation, public ClipHands
     int free_layers(Handle npc) const override;
     bool play_layer(Handle npc, const std::string& sequence, double weight, double seconds, double fade) override;
     bool stop_layer(Handle npc, const std::string& sequence, double fade) override;
+    bool wear_face(Handle npc, const std::string& sequence, double weight, double fade, double wait) override;
+    std::string worn_face(Handle npc) const override;
+    // Takes a face that only fades out off its layer when somebody needs one and none is free.
+    void make_room(Handle npc);
     bool play_clip(const ClipPart& part, const double* yaw, bool hold_death, std::string& error) override;
     bool clip_begins(Handle npc, const std::string& sequence, Vec3& offset, double& turn) const override;
     bool play_parts(const std::vector<ClipPart>& parts, const Vec3& at, double yaw, bool hold_death,
@@ -597,6 +624,7 @@ class ActuationCore final : public Actuation, public ClipHands
     void step_pose(Handle npc, SoldierHands& row, const BodyFacts& facts);
     void step_clip(Handle npc, SoldierHands& row, double now);
     void step_layers(Handle npc, SoldierHands& row, double now);
+    void step_face(Handle npc, SoldierHands& row, double now);
     struct ClipEnd
     {
         double seconds = 0;

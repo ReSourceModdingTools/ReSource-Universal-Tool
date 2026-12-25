@@ -28,6 +28,7 @@
   "unseen_s": 0.3,
   "frozen_s": 0.3,
   "reaction_s": 0.3, "reactions": ["flinch", "pain", "wound", "stumble", "trip", "death", "knockback"],
+  "faces": ["face"], "no_face_s": 0.1,
   "jump_speed": 1200, "jump_least": 24,
   "slide_speed": 40, "slide_s": 0.15,
   "apart": 48,

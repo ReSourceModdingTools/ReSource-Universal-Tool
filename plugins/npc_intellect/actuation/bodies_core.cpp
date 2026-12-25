@@ -306,7 +306,9 @@ bool ActuationCore::play_parts(const std::vector<ClipPart>& parts, const Vec3& a
 
 int ActuationCore::free_layers(Handle npc) const
 {
-    return find(npc) ? hands_.free_layers(npc) : 0;
+    // A face that only fades out gives its layer up.
+    const SoldierHands* const row = find(npc);
+    return row ? hands_.free_layers(npc) + (row->face.leaving >= 0 ? 1 : 0) : 0;
 }
 
 bool ActuationCore::play_layer(Handle npc, const std::string& sequence, double weight, double seconds, double fade)
@@ -319,6 +321,7 @@ bool ActuationCore::play_layer(Handle npc, const std::string& sequence, double w
     if (length <= 0)
         return refuse("his model has no clip " + sequence);
     const double lasts = seconds > 0 ? seconds : facts && facts->loop ? kEndless : length;
+    make_room(npc);
     const int layer = hands_.free_layers(npc) <= 0
                           ? -1
                           : hands_.play_layer(npc, sequence, std::clamp(weight, 0.0, 1.0), fade, lasts > length);

@@ -79,6 +79,7 @@
     "grenade_target",
     "can_move_and_shoot",
     "move_facing",
+    "add_layer",
     "rewind_animation",
     "restore_animation",
     "gather_conditions",

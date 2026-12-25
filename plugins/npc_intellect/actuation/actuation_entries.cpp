@@ -969,6 +969,8 @@ void register_actuation(Registry& registry, ActuationCore& core, Problems& probl
     on.event("pose", "the clip he shows while standing or moving changed",
              {Param{"clip", Value::Kind::text, false, ""}});
     on.event("clip", "a clip was started (the reason is its use), ended or was cut by suspicion (startled)", {reason});
+    on.event("face_lost", "something took his face away and it was put back, the reason is its clip",
+             {Param{"reason", Value::Kind::text, false, "the clip"}});
     on.event("gesture", "he shows a hand signal, the reason is its activity", {reason});
     on.event("captain", "he got the captain's values: complete, or what was left out and why", {reason});
     on.event("salute", "he salutes the subject");

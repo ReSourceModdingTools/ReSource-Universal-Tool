@@ -40,6 +40,8 @@ struct DebuggerSettings
     double frozen_s = 0;        // a clip that does not repeat stands still this long after its end
     double reaction_s = 0;      // a hit shows no reaction in this time
     std::vector<std::string> reactions; // parts of the names of clips that are a reaction to a hit
+    std::vector<std::string> faces; // parts of the names of clips that are a face, empty judges none
+    double no_face_s = 0;       // a living soldier shows no face for longer than this
     double jump_speed = 0;      // units a second, faster is a jump
     double jump_least = 0;      // units, shorter ones are not judged
     double slide_speed = 0;     // units a second between how he moves and how his clip walks
@@ -251,6 +253,20 @@ class DebuggerCore
         double sum = 0, most = 0;
     };
 
+    struct Bare
+    {
+        double sum = 0, longest = 0, since = -1;
+        std::int64_t times = 0;
+        bool judged = false;
+        std::string last; // the face he had
+    };
+    struct Faces
+    {
+        double lived = 0;
+        Bare game, shown;
+        std::string layer_by; // who last put something that is no face on a layer
+    };
+
     void write(Row& row);
     // Writes a finding and counts it under `about`, which holds no numbers so the same trouble falls together.
     void find(double now, Handle npc, std::string_view kind, std::string_view about, std::string_view detail);
@@ -259,6 +275,9 @@ class DebuggerCore
     // Where the time from the hit to its reaction goes, 1 row for each hit.
     void latency(double now, Handle npc, Npc& row, const NpcLook& look);
     void reacts(double now, Handle npc, Npc& row, std::string_view clip);
+    // The time a living soldier has no face on top of his body, on either side of the game.
+    void face(double now, Handle npc, const NpcLook& look, double passed);
+    const LayerLook* face_of(const std::vector<LayerLook>& layers) const;
     bool is_reaction(std::string_view clip) const;
     bool left_out(std::string_view kind) const;
     void hit(double now, Handle npc, std::string_view part);
@@ -273,6 +292,7 @@ class DebuggerCore
         std::string written;
     };
     std::map<Handle, Thing> things_;
+    std::map<Handle, Faces> faces_; // stays when he is gone, for the report
     std::map<Handle, Npc> npcs_;
     std::map<std::string, std::map<std::string, std::int64_t>> found_; // kind to about to times
     std::map<std::string, std::int64_t> refused_;

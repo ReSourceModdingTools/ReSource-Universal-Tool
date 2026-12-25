@@ -219,7 +219,7 @@ struct FakeHands final : EngineHands
     }
     int free_layers(Handle) const override
     {
-        return 2 - static_cast<int>(on_top.size());
+        return 2 - static_cast<int>(on_top.size() + fading.size());
     }
     int play_layer(Handle, const std::string& name, double, double, bool holds) override
     {
@@ -231,6 +231,20 @@ struct FakeHands final : EngineHands
     bool stop_layer(Handle, int, const std::string& name, double) override
     {
         on_top.erase(std::remove(on_top.begin(), on_top.end(), name), on_top.end());
+        if (slow_fades)
+            fading.push_back(name);
+        return true;
+    }
+    bool slow_fades = false; // a stopped layer keeps its place until the test clears it
+    std::vector<std::string> fading;
+    bool layer_plays(Handle, int, const std::string& name) const override
+    {
+        return std::count(on_top.begin(), on_top.end(), name) + std::count(fading.begin(), fading.end(), name) > 0;
+    }
+    bool drop_layer(Handle, int, const std::string& name) override
+    {
+        on_top.erase(std::remove(on_top.begin(), on_top.end(), name), on_top.end());
+        fading.erase(std::remove(fading.begin(), fading.end(), name), fading.end());
         return true;
     }
 
@@ -2185,6 +2199,40 @@ void act_tests()
               "no more than his body has room for");
         check(scene.core.stop_layer(kSoldier, "loop", 0) && !scene.core.stop_layer(kSoldier, "loop", 0),
               "it is stopped once");
+    }
+    {
+        using Names = std::vector<std::string>;
+        BodyScene scene;
+        scene.hands.slow_fades = true;
+        check(!scene.core.wear_face(kSoldier, "no_such_clip", 1, 0.2, 0.5) &&
+                  scene.core.wear_face(kSoldier, "act", 1, 0.2, 0.5) && scene.core.worn_face(kSoldier) == "act" &&
+                  scene.hands.layer_holds,
+              "a face his model has is put on");
+        scene.run(3);
+        check(scene.hands.on_top == Names{"act"}, "and stays, however long its clip is");
+        check(scene.core.wear_face(kSoldier, "loop", 1, 0.2, 0.5) && scene.hands.on_top == Names{"loop"} &&
+                  scene.hands.fading == Names{"act"},
+              "the next one fades in over it");
+        check(scene.core.free_layers(kSoldier) == 1 && scene.core.play_layer(kSoldier, "deadly_act", 1, 0, 0) &&
+                  scene.hands.fading.empty() && scene.core.worn_face(kSoldier) == "loop",
+              "a gesture or a hit does not wait for the old face to be gone");
+        check(!scene.core.play_layer(kSoldier, "act", 1, 0, 0), "and nothing takes the layer of the face");
+        check(scene.core.wear_face(kSoldier, "act", 1, 0.2, 0) && scene.core.worn_face(kSoldier) == "act" &&
+                  scene.hands.on_top == Names{"deadly_act", "act"},
+              "without room to fade the new face takes the place of the old one at once");
+        scene.hands.on_top.clear();
+        scene.run(0.1);
+        check(scene.core.worn_face(kSoldier) == "act", "a face something took away is put back");
+    }
+    {
+        BodyScene scene;
+        scene.core.wear_face(kSoldier, "act", 1, 0.2, 0.5);
+        scene.hands.on_top.push_back("held");
+        scene.core.wear_face(kSoldier, "loop", 1, 0.2, 0.5);
+        scene.run(0.2);
+        const bool waits = scene.core.worn_face(kSoldier) == "act";
+        scene.run(0.6);
+        check(waits && scene.core.worn_face(kSoldier) == "loop", "a new face waits for room only as long as it may");
     }
 }
 

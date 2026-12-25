@@ -338,6 +338,7 @@ void ActuationCore::tick(double now)
                 if (row.downed && (row.clip.empty() || !hands_.clip_runs(npc)))
                     lie(npc);
                 step_layers(npc, row, now);
+                step_face(npc, row, now);
             }
             continue;
         }
@@ -350,6 +351,7 @@ void ActuationCore::tick(double now)
         step_fire(npc, row, facts, now);
         step_clip(npc, row, now);
         step_layers(npc, row, now);
+        step_face(npc, row, now);
         step_gesture(npc, row, now);
         step_salute(npc, row, facts, now);
         step_turn(npc, row, now);

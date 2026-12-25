@@ -68,6 +68,7 @@ using RewindFn = void (*)(void*, void*, void*, void*, void*, float);
 using RestoreFn = void (*)(void*, void*, void*, void*, void*);
 using WeighLayerFn = void (*)(void*, int, float);
 using RemoveLayerFn = void (*)(void*, int, float, float);
+using DropLayerFn = void (*)(void*, int);
 using PrecisionFn = float (*)(void*, void*);
 using ParseWeaponFn = void (*)(void*, void*, void*, void*);
 using ModdedSettingsFn = bool (*)(unsigned, void*, void*, bool, bool, unsigned);
@@ -139,6 +140,8 @@ class ActuationModule final : public Module, public EngineHands
     int free_layers(Handle npc) const override;
     int play_layer(Handle npc, const std::string& sequence, double weight, double fade, bool holds) override;
     bool stop_layer(Handle npc, int layer, const std::string& sequence, double fade) override;
+    bool layer_plays(Handle npc, int layer, const std::string& sequence) const override;
+    bool drop_layer(Handle npc, int layer, const std::string& sequence) override;
     bool is_body(Handle who) const override;
     bool pose_body(Handle body, const std::string& sequence, const Vec3& at, double yaw, double until) override;
     bool script_event(const std::string& job, const Event& facts) override;
@@ -302,6 +305,7 @@ class ActuationModule final : public Module, public EngineHands
     static bool on_mods(unsigned bits, void* asset, void* out, bool single, bool pve, unsigned extra);
     static int on_sequence(void* npc, int activity, const void* modifiers, int count);
     static int on_start_activity(void* npc);
+    static int on_add_layer(void* npc, int sequence, bool ends_itself, int extra);
     static void* on_corner(void* npc, float range);
     static const float* on_grenade_target(void* npc);
     static bool on_move_and_shoot(void* overlay, bool strict);
@@ -427,6 +431,8 @@ class ActuationModule final : public Module, public EngineHands
     OnLayerFn latch_layer_ = nullptr;
     WeighLayerFn weigh_layer_ = nullptr;
     RemoveLayerFn remove_layer_ = nullptr;
+    DropLayerFn drop_layer_ = nullptr;
+    AddLayerFn game_layer_ = nullptr; // past the detour
     const Field* sequence_now_ = nullptr;
     StartTimeFn start_time_ = nullptr;
     BeginBlendFn begin_blend_ = nullptr;
@@ -827,6 +833,7 @@ void ActuationModule::read_layout(Host& host)
     take(host, "latch_layer", latch_layer_);
     take(host, "weigh_layer", weigh_layer_);
     take(host, "remove_layer", remove_layer_);
+    take(host, "drop_layer", drop_layer_);
     const auto field = [&build](const char* name, std::uint32_t size) {
         const Field* const known = build.field(name);
         return known && known->size == size ? known : nullptr;
@@ -878,6 +885,11 @@ void ActuationModule::read_layout(Host& host)
         add_layer_ = nullptr;
         plugin::warn("actuation: no clip can be put on top of another in this game build");
     }
+    // Everything of the game that puts a clip on top comes through here.
+    if (add_layer_ && drop_layer_)
+        hook(host, "add_layer", &on_add_layer, game_layer_);
+    if (add_layer_ && !game_layer_)
+        plugin::warn("actuation: a face that changes can keep the game's own gestures off a body in this game build");
 }
 
 void ActuationModule::unload()
@@ -1773,18 +1785,42 @@ int ActuationModule::play_layer(Handle who, const std::string& sequence, double 
     return slot;
 }
 
-bool ActuationModule::stop_layer(Handle who, int layer, const std::string& sequence, double fade)
+bool ActuationModule::layer_plays(Handle who, int layer, const std::string& sequence) const
 {
     void* const npc = npc_of(who);
     const int number = npc && add_layer_ ? number_of(npc, sequence) : -1;
     if (number < 0 || layer < 0 || layer >= read<int>(npc, layer_count_->at))
         return false;
     const auto slot = static_cast<std::uint32_t>(layer);
-    if (read<unsigned char>(npc, layer_active_->at + slot) == 0 ||
-        read<int>(npc, layer_sequence_->at + slot * sizeof(int)) != number)
+    return read<unsigned char>(npc, layer_active_->at + slot) != 0 &&
+           read<int>(npc, layer_sequence_->at + slot * sizeof(int)) == number;
+}
+
+bool ActuationModule::stop_layer(Handle who, int layer, const std::string& sequence, double fade)
+{
+    if (!layer_plays(who, layer, sequence))
         return false;
-    remove_layer_(npc, layer, static_cast<float>(fade), 0);
+    remove_layer_(npc_of(who), layer, static_cast<float>(fade), 0);
     return true;
+}
+
+bool ActuationModule::drop_layer(Handle who, int layer, const std::string& sequence)
+{
+    if (!drop_layer_ || !layer_plays(who, layer, sequence))
+        return false;
+    drop_layer_(npc_of(who), layer);
+    return true;
+}
+
+int ActuationModule::on_add_layer(void* npc, int sequence, bool ends_itself, int extra)
+{
+    if (npc)
+    {
+        // Players and props come here too; only a soldier the core knows can have a face to put away.
+        const auto lock = self->host_->guard();
+        self->core_->make_room(self->handle_of(npc));
+    }
+    return self->game_layer_(npc, sequence, ends_itself, extra);
 }
 
 bool ActuationModule::is_body(Handle who) const

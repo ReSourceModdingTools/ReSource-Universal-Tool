@@ -47,7 +47,11 @@ constexpr const char* kRows = R"rows({
   {"id": "die", "classes": ["dodge"], "dying": [0]}],
  "approved_scenes": [],
  "reasons": [{"classes": ["aim"], "reason": "the game does it"}],
- "faces": {"any_class": "face", "resting": ["face_rest"], "asked_by": "faces", "keep_free": 1, "again_s": 1, "longest_s": 6, "rows": [
+ "faces": {"any_class": "face", "resting": ["face_rest"], "asked_by": "faces", "again_s": 1, "look_s": 0.2, "least_s": 0.5, "wait_s": 0.5,
+  "pose_least_s": 3, "pose_most_s": 7, "rows": [
+  {"id": "base", "from_start": true, "face": "face_rest", "priority": 0, "seconds": 0, "fade": 0.2, "weight": 1},
+  {"id": "pressed", "face": "face_pain", "priority": 1.5, "seconds": 0, "fade": 0.2, "weight": 1,
+   "while": [{"value": "stress", "range": [0.5, null], "slack": 0.2}, {"value": "order", "member": "kind", "texts": ["hold"]}]},
   {"id": "calm", "from_start": true, "face": "face_calm", "priority": 1, "seconds": 0, "fade": 0.2, "weight": 1,
    "starts": [{"event": "alert", "texts": {"level": ["calm"]}}], "ends": [{"event": "alert"}]},
   {"id": "hurt", "face": "face_pain", "priority": 2, "seconds": 1, "fade": 0.2, "weight": 1,
@@ -250,7 +254,32 @@ void face_tests()
     check(send("hurt", "", 0.5, 1).size() == 1 && book.face_of(kMan)->id == "hurt", "the higher priority shows");
     check(book.expire(1.5).empty() && book.expire(2.1).size() == 1 && book.face_of(kMan)->id == "calm",
           "when a short face is over the one below shows again");
-    check(send("alert", "combat", 0, 3).size() == 1 && !book.face_of(kMan), "an event ends a face");
+    check(send("alert", "combat", 0, 3).size() == 1 && book.face_of(kMan) && book.face_of(kMan)->id == "base",
+          "an event ends a face, and the one that holds always is there");
+
+    double stress = 0.4;
+    const auto read = [&](const std::string& name, Value& out) {
+        if (name == "stress")
+            out = Value::num(stress);
+        else
+            out = Value::object().set("kind", Value::str("hold"));
+        return name == "stress" || name == "order";
+    };
+    check(!book.look(kMan, read) && book.face_of(kMan)->id == "base", "a value below its range begins no face");
+    stress = 0.6;
+    check(book.look(kMan, read) && book.face_of(kMan)->id == "pressed", "values begin a face");
+    stress = 0.35;
+    check(!book.look(kMan, read) && book.face_of(kMan)->id == "pressed", "a small swing does not end it");
+    book.configure(rows);
+    check(book.face_of(kMan) && book.face_of(kMan)->id == "pressed", "settings read again keep the rows that hold");
+    stress = 0.2;
+    check(book.look(kMan, read) && book.face_of(kMan)->id == "base", "a large one does");
+    check(!book.look(kMan, [](const std::string&, Value&) { return false; }), "a value nobody can tell holds nothing");
+    std::string endless = kRows;
+    endless.replace(endless.find("\"from_start\": true, \"face\": \"face_rest\""), 18, "\"from_start\": false");
+    RepertoireSettings other;
+    FaceSettings refused;
+    check(!load(endless, other, refused, problems), "without a row that holds always the faces are refused");
 
     ClipFacts body = made("idle", "ACT_IDLE");
     body.layers = {"face_calm_2"};
@@ -267,9 +296,26 @@ void face_tests()
     fresh.configure(rows);
     check(fresh.begin(kMan) && fresh.face_of(kMan) && fresh.face_of(kMan)->id == "calm" && !fresh.begin(kMan),
           "a man nothing happened to has the face he starts with");
-    const KnownClip* const worn = face_clip(model, "face_calm", idle, 0);
+    const KnownClip* const worn = face_clip(model, "face_calm", idle, false, "", 0);
     check(worn && worn->facts.name == "face_calm_2", "a face made for such clips is taken first");
-    check(!face_clip(model, "aim", idle, 0), "a model without the face shows none");
+    check(!face_clip(model, "aim", idle, false, "", 0), "a model without the face shows none");
+    ClipFacts over = layer("face_pain_over"), added = layer("face_pain_add");
+    over.additive = false;
+    over.moves_body = false;
+    added.additive = true;
+    over.seconds = 2;
+    const auto both = ModelRepertoire::build(settings, {added, over});
+    const auto is = [](const KnownClip* clip, const char* name) { return clip && clip->facts.name == name; };
+    check(is(face_clip(both, "face_pain", nullptr, true, "", 0), "face_pain_over") &&
+              is(face_clip(both, "face_pain", nullptr, true, "face_pain_over", 0.99), "face_pain_over"),
+          "a body clip with an expression of its own is covered, not doubled");
+    check(is(face_clip(both, "face_pain", nullptr, false, "face_pain_add", 0), "face_pain_over") &&
+              is(face_clip(both, "face_pain", nullptr, false, "face_pain_over", 0), "face_pain_add"),
+          "the next face of a kind is another one");
+    check(face_seconds(*both.find("face_pain_over"), 0.2, rows, 0) == 1.8, "a moving face is followed before its end");
+    check(face_seconds(*both.find("face_pain_over"), 2, rows, 0) == 3 &&
+              face_seconds(*both.find("face_pain_over"), 2, rows, 1) == 7,
+          "a single pose is held as the settings say");
 }
 
 // ---- the shipped rows against a table of all clips, which is not part of the repository
@@ -360,7 +406,7 @@ void shipped_tests()
         std::printf("  %s\n", problem.c_str());
     check(good && problems.empty(), "the shipped repertoire.json is read without a remark");
     for (const FaceRow& row : rows.rows)
-        check(!row.starts.empty() && (row.seconds > 0 || !row.ends.empty()),
+        check(row.always() || !row.states.empty() || (!row.starts.empty() && (row.seconds > 0 || !row.ends.empty())),
               "every face begins somewhere and ends again");
     FaceBook book;
     book.configure(rows);
@@ -368,7 +414,7 @@ void shipped_tests()
     const auto wears = [&](Handle who, const char* id) { return book.face_of(who) && book.face_of(who)->id == id; };
     book.begin(kMan);
     book.begin(kMan + 1);
-    check(wears(kMan, "relaxed") && wears(kMan + 1, "relaxed"), "every soldier has a face before anything happened");
+    check(wears(kMan, "calm") && wears(kMan + 1, "calm"), "every soldier has a face before anything happened");
     Event said;
     said.kind = "remains.added";
     said.squad = 1;
@@ -378,7 +424,36 @@ void shipped_tests()
     book.expire(2);
     check(wears(kMan, "grieving"), "grief follows the shock");
     book.expire(10);
-    check(wears(kMan, "relaxed"), "then his lasting face is back");
+    check(wears(kMan, "calm"), "then his lasting face is back");
+    {
+        std::map<std::string, Value> now{{"knowledge.alert", Value::str("combat")}, {"squad.rank", Value::num(0)}};
+        const auto look = [&] {
+            book.look(kMan, [&](const std::string& name, Value& out) {
+                const auto at = now.find(name);
+                return at != now.end() && (out = at->second, true);
+            });
+        };
+        look();
+        check(wears(kMan, "fighting"), "a fighting man looks like one");
+        now["squad.rank"] = Value::num(1);
+        look();
+        check(wears(kMan, "fighting_veteran"), "an old hand looks another way");
+        now["actuation.stress"] = Value::num(0.5);
+        look();
+        check(wears(kMan, "under_fire"), "fire close by shows");
+        now["member.order"] = Value::object().set("kind", Value::str("withdraw"));
+        look();
+        check(wears(kMan, "falling_back"), "falling back shows");
+        now["actuation.stress"] = Value::num(0.9);
+        look();
+        check(wears(kMan, "suppressed"), "more fire than he can take shows");
+        now["actuation.stress"] = Value::num(0.7);
+        look();
+        check(wears(kMan, "suppressed"), "and stays over a small swing");
+        now = {{"knowledge.alert", Value::str("relaxed")}};
+        look();
+        check(wears(kMan, "relaxed"), "calm again, it is all gone");
+    }
     check(settings.approved_scenes.empty(), "no scene is approved until somebody does");
 
     const std::string path = setting_of_system("NPCI_CLIP_TABLE");

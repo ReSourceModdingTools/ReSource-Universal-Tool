@@ -259,6 +259,25 @@ void run()
         check(has(core.report(), "2x"), "and is counted");
     }
     {
+        DebuggerCore core = recorder();
+        NpcLook seen = look("run");
+        seen.alive = true;
+        seen.shown = false;
+        seen.layers = {LayerLook{0, "add_face_calm"}};
+        core.sample(1, kSoldier, seen);
+        core.sample(2, kSoldier, seen);
+        check(!has(core.findings(), "face.none"), "a man with a face is fine");
+        core.layer(2, kSoldier, 0, "wave", "member", "");
+        seen.layers = {LayerLook{0, "wave"}};
+        core.sample(3, kSoldier, seen);
+        core.sample(3.5, kSoldier, seen);
+        check(has(core.findings(), "face.none: in the game, after add_face_calm"), "one without is found");
+        check(has(core.rows(), "wave by member"), "with what took its layer");
+        seen.alive = false;
+        core.sample(9, kSoldier, seen);
+        check(has(core.report(), "7: 0.5 of 2.5 s, 1x, longest 0.5 s"), "and the report counts it while he lives");
+    }
+    {
         const std::vector<std::string> rows = model_rows("grunt", {ModelClipRow{clip("run", 1, 1, true)}}, {{1, 2, "turn"}});
         check(rows.size() == 3 && has(rows, "\"from_node\":1,\"to_node\":2,\"clip\":\"turn\""), "the ways of a model");
     }

@@ -140,7 +140,10 @@ class RepertoireModule final : public Module, public Repertoire
             },
             host.time());
         for (const Handle npc : changed)
+        {
+            again_.insert(npc);
             show_at(npc, host.time());
+        }
     }
 
     void tick(Host&, double now) override
@@ -162,6 +165,20 @@ class RepertoireModule final : public Module, public Repertoire
         }
         for (const Handle npc : book_.expire(now))
             show_at(npc, now);
+        if (now >= next_look_)
+        {
+            next_look_ = now + book_.settings().look;
+            const Registry& registry = host_->registry();
+            for (const auto& [npc, handle] : handles_)
+            {
+                const auto read = [&, who = handle](const std::string& name, Value& out) {
+                    std::string error;
+                    return registry.get(name, who, out, error);
+                };
+                if (book_.look(handle, read) || !wears(handle))
+                    show_at(handle, now);
+            }
+        }
         if (now < next_due_)
             return;
         std::vector<Handle> due;
@@ -280,11 +297,12 @@ class RepertoireModule final : public Module, public Repertoire
   private:
     struct Shown
     {
-        std::string clip; // empty: only the layer is his, while the last face fades out of it
+        std::string clip;
         std::string row;
-        double fade = 0;
+        std::string model;
+        double priority = 0;
         double began = 0;
-        double until = 0;
+        double until = 0; // then another clip of its class follows
     };
 
     ClipHands* hands() const
@@ -308,7 +326,9 @@ class RepertoireModule final : public Module, public Repertoire
         models_.clear();
         due_.clear();
         next_due_ = kNever;
+        next_look_ = 0;
         shown_.clear();
+        again_.clear();
         unread_.clear();
         for (const auto& [npc, handle] : handles_)
             unread_.insert(handle);
@@ -319,6 +339,7 @@ class RepertoireModule final : public Module, public Repertoire
         unread_.erase(npc);
         due_.erase(npc);
         shown_.erase(npc);
+        again_.erase(npc);
         std::erase_if(varied_, [npc](const auto& row) { return row.first.first == npc; });
         book_.forget(npc);
     }
@@ -388,56 +409,72 @@ class RepertoireModule final : public Module, public Repertoire
         next_due_ = std::min(next_due_, due);
     }
 
+    bool wears(Handle npc) const
+    {
+        const auto shown = shown_.find(npc);
+        return shown != shown_.end() && !hands()->worn_face(npc).empty() &&
+               shown->second.model == hands()->model_of(npc);
+    }
+
+    // His face stays on until the next one is, so nothing here ever takes one off.
     void show(Handle npc, double now)
     {
         ClipHands& engine = *hands();
-        const auto shown = shown_.find(npc);
-        const bool showing = shown != shown_.end() && shown->second.until > now;
-        const FaceRow* const row = book_.face_of(npc);
-        if (!row)
-        {
-            if (showing && !shown->second.clip.empty())
-                engine.stop_layer(npc, shown->second.clip, shown->second.fade);
-            shown_.erase(npc);
-            return;
-        }
         const FaceSettings& rules = book_.settings();
+        // The dead keep the face they died with.
+        const auto* const bodies = service_of<Actuation>(*host_, "actuation");
+        if (BodyFacts body; bodies && bodies->body(npc, body) && !body.alive)
+            return;
         const auto model = model_of(npc);
-        if (!model)
-            unread_.insert(npc);
-        const KnownClip* const body = model ? model->find(engine.current_clip(npc)) : nullptr;
-        // A second hit while his face still shows the first changes nothing: starting over would only be a flicker.
-        if (showing && shown->second.row == row->id && now < shown->second.began + rules.again)
+        const std::vector<const FaceRow*> rows = book_.faces_of(npc);
+        if (!model || rows.empty())
         {
-            show_at(npc, shown->second.until - shown->second.fade);
+            // The next look comes back to him.
+            if (!model)
+                unread_.insert(npc);
             return;
         }
-        // A clip with an expression of its own keeps it. A face at rest, which most idles bring, is covered.
-        const KnownClip* const face =
-            model && !(body && wears_face(*model, *body, rules))
-                ? face_clip(*model, row->face, body, host_->kernel().stream(kLayer, npc).real())
-                : nullptr;
-        // A face that fades still takes its layer, so the next one waits for it and leaves the others to his hits.
-        const int free = engine.free_layers(npc);
-        const double leaves = showing ? shown->second.fade : 0;
-        if (showing && !shown->second.clip.empty())
-            engine.stop_layer(npc, shown->second.clip, leaves);
-        const double lasts = std::min(book_.ends(npc) - now, rules.longest);
-        if (!face || lasts <= 0 || free <= rules.keep_free ||
-            !engine.play_layer(npc, face->facts.name, row->weight, lasts, row->fade))
+        const bool began_again = again_.erase(npc) != 0;
+        const bool showing = wears(npc);
+        const Shown before = showing ? shown_.at(npc) : Shown{};
+        if (showing && rows.front()->id == before.row)
         {
-            if (face && showing)
+            // A second hit while his face still shows the first changes nothing: starting over would only be a flicker.
+            const double next = began_again && rows.front()->seconds > 0 && now >= before.began + rules.again
+                                    ? now
+                                    : before.until;
+            if (now < next)
             {
-                shown->second = {{}, {}, leaves, now, now + leaves + rules.again};
-                show_at(npc, now + leaves);
+                show_at(npc, next);
                 return;
             }
-            shown_.erase(npc);
-            show_at(npc, now + rules.again);
+        }
+        else if (showing && rows.front()->priority < before.priority && now < before.began + rules.least)
+        {
+            show_at(npc, before.began + rules.least);
             return;
         }
-        shown_[npc] = {face->facts.name, row->id, row->fade, now, now + lasts};
-        show_at(npc, now + std::max(lasts - row->fade, 0.0));
+        const KnownClip* const body = model->find(engine.current_clip(npc));
+        const bool cover = body && wears_face(*model, *body, rules);
+        Random& random = host_->kernel().stream(kLayer, npc);
+        const auto put_on = [&](const std::string& face, const FaceRow& row) {
+            const KnownClip* const clip = face_clip(*model, face, body, cover, before.clip, random.real());
+            // The same row only varies, which can wait for a layer as long as it likes.
+            const double wait = before.row == rows.front()->id ? kNever : row.wait < 0 ? rules.wait : row.wait;
+            if (!clip || !engine.wear_face(npc, clip->facts.name, row.weight, row.fade, wait))
+                return false;
+            const double until = now + face_seconds(*clip, row.fade, rules, random.real());
+            shown_[npc] = {clip->facts.name, rows.front()->id, engine.model_of(npc), rows.front()->priority, now, until};
+            show_at(npc, until);
+            return true;
+        };
+        // A model may lack the clips of a row: then the next one that holds for him shows, at last a face at rest.
+        for (const FaceRow* const row : rows)
+            if (put_on(row->face, *row))
+                return;
+        for (const std::string& face : rules.resting)
+            if (put_on(face, *rows.back()))
+                return;
     }
 
     // ---- script
@@ -563,15 +600,21 @@ class RepertoireModule final : public Module, public Repertoire
                        out = value_of(chosen);
                        return true;
                    });
-        on.query("face", "The face row that holds for a soldier and the clip that shows it, empty texts for none",
+        on.query("face", "The face row that holds for a soldier, the one that shows, all that hold and the clip on his face now. "
+                 "The rows themselves are values of repertoire.json, under /faces/rows",
                  {needs("soldier", Kind::entity, {})}, Kind::table,
                  [this](const Value& args, Value& out, std::string&) {
                      const Handle npc = args.entity_or("soldier", kNoHandle);
                      const FaceRow* const row = book_.face_of(npc);
                      const auto shown = shown_.find(npc);
                      out = Value::object();
+                     Value rows = Value::array();
+                     for (const FaceRow* const held : book_.faces_of(npc))
+                         rows.add(Value::str(held->id));
                      out.set("row", Value::str(row ? row->id : ""))
-                         .set("clip", Value::str(shown == shown_.end() ? "" : shown->second.clip));
+                         .set("shows", Value::str(shown == shown_.end() ? "" : shown->second.row))
+                         .set("rows", std::move(rows))
+                         .set("clip", Value::str(hands() ? hands()->worn_face(npc) : std::string()));
                      return true;
                  });
         on.command("coverage",
@@ -598,7 +641,9 @@ class RepertoireModule final : public Module, public Repertoire
     mutable std::map<std::string, int> asked_;
     std::map<Handle, double> due_;
     double next_due_ = kNever;
+    double next_look_ = 0;
     std::map<Handle, Shown> shown_;
+    std::set<Handle> again_; // an event began a row of theirs, maybe the one they show
     std::map<std::pair<Handle, std::string>, ShownClips> varied_; // of the uses that want no clip twice
 };
 } // namespace

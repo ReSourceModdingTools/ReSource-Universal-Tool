@@ -182,7 +182,7 @@ bool read_debugger_settings(std::string_view text_in, DebuggerSettings& out, Pro
     if (const Json* const found = member(json, "findings"); found && found->IsObject())
     {
         report_unknown_keys(*found,
-                            {"cut_share", "cut_least_s", "flip_s", "flip_count", "unseen_s", "frozen_s", "reaction_s",
+                            {"cut_share", "cut_least_s", "flip_s", "flip_count", "unseen_s", "frozen_s", "reaction_s", "faces", "no_face_s",
                              "reactions", "jump_speed", "jump_least", "slide_speed", "slide_s", "apart", "passive_s", "thrash_s",
                              "thrash_count"},
                             "debugger.json findings", problems);
@@ -193,6 +193,8 @@ bool read_debugger_settings(std::string_view text_in, DebuggerSettings& out, Pro
         positive(*found, "unseen_s", out.unseen_s);
         positive(*found, "frozen_s", out.frozen_s);
         positive(*found, "reaction_s", out.reaction_s);
+        positive(*found, "no_face_s", out.no_face_s);
+        out.faces = texts(*found, "faces");
         positive(*found, "jump_speed", out.jump_speed);
         positive(*found, "jump_least", out.jump_least);
         positive(*found, "slide_speed", out.slide_speed);
@@ -506,6 +508,9 @@ void DebuggerCore::layer(double now, Handle npc, int slot, std::string_view clip
         return;
     Row line(now, "layer");
     write(line.who(who(npc)).set("slot", slot).set("clip", clip).set("by", or_game(by)).set("callers", callers));
+    if (!face_of({LayerLook{slot, std::string(clip)}}))
+        faces_[npc].layer_by = std::string(clip) + " by " + std::string(or_game(by)) +
+                               (callers.empty() ? "" : " from " + std::string(callers));
     if (settings_.shown_layers > 0 && slot >= settings_.shown_layers)
         find(now, npc, "layer.hidden", std::string(clip) + " by " + std::string(or_game(by)),
              "slot " + std::to_string(slot) + " is never shown");
@@ -615,6 +620,7 @@ void DebuggerCore::sample(double now, Handle npc, const NpcLook& look)
     }
     // How he moved against how his clip walks: what is left over is a slide.
     const double passed = row.looked >= 0 ? now - row.looked : 0;
+    face(now, npc, look, passed);
     const Vec3 moved = passed > 0 ? Vec3{look.at.x - old.at.x, look.at.y - old.at.y, look.at.z - old.at.z} : Vec3{};
     const double slide = passed > 0 && look.walked_known
                              ? std::hypot(static_cast<double>(moved.x - look.walked.x),
@@ -840,6 +846,56 @@ std::vector<std::string> DebuggerCore::transitions() const
     return out;
 }
 
+const LayerLook* DebuggerCore::face_of(const std::vector<LayerLook>& layers) const
+{
+    for (const LayerLook& layer : layers)
+    {
+        std::string small = layer.clip;
+        std::transform(small.begin(), small.end(), small.begin(),
+                       [](unsigned char letter) { return static_cast<char>(std::tolower(letter)); });
+        if (std::any_of(settings_.faces.begin(), settings_.faces.end(),
+                        [&](const std::string& part) { return small.find(part) != std::string::npos; }))
+            return &layer;
+    }
+    return nullptr;
+}
+
+void DebuggerCore::face(double now, Handle npc, const NpcLook& look, double passed)
+{
+    if (settings_.faces.empty() || !look.alive)
+        return;
+    Faces& held = faces_[npc];
+    held.lived += passed;
+    const auto judge = [&](Bare& side, const std::vector<LayerLook>& layers, const char* where) {
+        if (const LayerLook* const worn = face_of(layers))
+        {
+            side.last = worn->clip;
+            side.since = -1;
+            side.judged = false;
+            return;
+        }
+        if (side.since < 0)
+        {
+            side.since = now;
+            ++side.times;
+            return;
+        }
+        side.sum += passed;
+        side.longest = std::max(side.longest, now - side.since);
+        if (settings_.no_face_s <= 0 || side.judged || now - side.since < settings_.no_face_s)
+            return;
+        side.judged = true;
+        find(now, npc, "face.none",
+             std::string(where) + ", after " + (side.last.empty() ? "none at all" : side.last) + ", schedule " +
+                 look.schedule,
+             "for " + number_text(now - side.since) + " s so far, the last other layer was " +
+                 (held.layer_by.empty() ? "none" : held.layer_by));
+    };
+    judge(held.game, look.layers, "in the game");
+    if (look.shown)
+        judge(held.shown, look.shown_layers, "for the player");
+}
+
 std::vector<std::string> DebuggerCore::report() const
 {
     std::vector<std::string> out;
@@ -889,6 +945,14 @@ std::vector<std::string> DebuggerCore::report() const
             out.push_back("  " + part + ": " + std::to_string(held.times) + "x " + clip + ", after " +
                           number_text(held.sum / static_cast<double>(held.times)) + " s, slowest " +
                           number_text(held.most) + " s");
+    out.push_back("");
+    out.push_back(faces_.empty() ? "Faces: nobody was seen" : "Time without a face, by soldier:");
+    for (const auto& [npc, held] : faces_)
+        if (held.lived > 0)
+            out.push_back("  " + who(npc) + ": " + number_text(held.game.sum) + " of " + number_text(held.lived) + " s, " +
+                          std::to_string(held.game.times) + "x, longest " + number_text(held.game.longest) +
+                          " s; for the player " + number_text(held.shown.sum) + " s, " +
+                          std::to_string(held.shown.times) + "x, longest " + number_text(held.shown.longest) + " s");
     out.push_back("");
     out.push_back(refused_.empty() ? "Refused: nothing" : "Refused:");
     ranked(refused_);

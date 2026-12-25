@@ -251,6 +251,10 @@
      "rva": "0xde7d30",
      "bytes": "4c 8b dc 4d 89 43 18 49 89 53 10 49 89 4b 08 53 56 41 57 48 81 ec b0 00 00 00 0f b7 82 de 00 00 00 49 8b f1 4d 8b f8 48 8b da"
     },
+    "drop_layer": {
+     "rva": "0xccee70",
+     "bytes": "85 d2 0f 88 4f 01 00 00 53 41 56 48 83 ec 28 8b 81 f0 11 00 00 48 8b d9 4c 63 f2 44 3b f0"
+    },
     "anim_stop": {
      "rva": "0xb468c0",
      "bytes": "40 53 48 83 ec 40 80 b9 c0 0d 00 00 00 48 8b d9"

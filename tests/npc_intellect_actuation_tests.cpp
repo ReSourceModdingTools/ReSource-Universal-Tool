@@ -495,6 +495,11 @@ struct FakeHands final : EngineHands
         out = arc;
         return arc_known;
     }
+    std::set<Handle> heavy;
+    bool heavy_armor(Handle who) const override
+    {
+        return heavy.count(who) != 0;
+    }
     bool seen_weapon(Handle, Handle enemy, std::string& name) const override
     {
         const auto at = seen.find(enemy);
@@ -1723,6 +1728,14 @@ void perception_tests()
         check(scene.core.weapon_effect(kSoldier, 500, effect) && effect.hit > 0 && effect.damage_per_second > 0 &&
                   scene.core.weapon_effect(kSoldier, 9000, distant) && distant.hit == 0,
               "so does his own");
+        WeaponFacts rifle = machine_gun();
+        rifle.heavy_near = rifle.heavy_far = 0;
+        scene.hands.weapons[kSoldier] = rifle;
+        scene.hands.heavy.insert(kOpponent);
+        check(scene.core.weapon_effect(kSoldier, 500, effect, kOpponent) && effect.hit > 0 &&
+                  effect.damage_per_second == 0 && scene.core.weapon_effect(kSoldier, 500, effect) &&
+                  effect.damage_per_second > 0,
+              "a rifle without damage for heavy armor does nothing to a Titan");
     }
     {
         Scene scene;

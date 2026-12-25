@@ -141,6 +141,8 @@ struct WeaponFacts
     double spread_high = 0; // degrees at the highest
     double damage_near = 0;
     double damage_far = 0;
+    double heavy_near = 0; // the same against heavy armor: a Titan, a Reaper
+    double heavy_far = 0;
     double near_distance = 0;
     double far_distance = 0;
     double range = 0;
@@ -281,8 +283,13 @@ class Actuation
     virtual bool weapon_named(std::string_view name, WeaponFacts& out) const = 0;
     // Expected damage per second against somebody in the open, with that much aim error in degrees.
     virtual double damage_rate(const WeaponFacts& weapon, double distance, double error_degrees) const = 0;
-    // His own weapon with his present aim. False without fire data.
-    virtual bool weapon_effect(Handle npc, double distance, WeaponEffect& out) const = 0;
+    // His own weapon with his present aim. False without fire data. The armor of `victim` counts, when 1 is named.
+    virtual bool weapon_effect(Handle npc, double distance, WeaponEffect& out, Handle victim = kNoHandle) const = 0;
+    // The game counts the damage weapons have for heavy armor against him: a Titan, a Reaper.
+    virtual bool heavy_armor(Handle) const
+    {
+        return false;
+    }
     // What the enemy's weapon does to him, as his squad saw it last. False while nobody saw it.
     virtual bool enemy_effect(Handle npc, Handle enemy, double distance, WeaponEffect& out) const = 0;
     // The throw as throw_grenade makes it, with his own grenade and room for everybody on his side. out.found false

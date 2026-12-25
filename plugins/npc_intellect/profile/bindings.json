@@ -1615,6 +1615,22 @@
       "0x1b68",
       4
      ],
+     "heavy_damage_near": [
+      "0x226c",
+      4
+     ],
+     "heavy_damage_far": [
+      "0x2274",
+      4
+     ],
+     "plain_heavy_damage_near": [
+      "0x1b64",
+      4
+     ],
+     "plain_heavy_damage_far": [
+      "0x1b6c",
+      4
+     ],
      "plain_near_distance": [
       "0x1b50",
       4
@@ -2283,12 +2299,16 @@
     "schedule": {
      "count": 130
     },
+    "armor": {
+     "heavy": 1
+    },
     "vtable": {
      "translate_schedule": "0xc80",
      "is_player": "0x2e8",
      "shoot_position": "0xa30",
      "get_key_value": 224,
      "is_cloaked": "0x6d0",
+     "armor_type": "0x470",
      "is_phase_shifted": "0x6e8",
      "add_look_target": "0xdc8",
      "model_index": "0x10"
@@ -3042,6 +3062,26 @@
      "of": "npc.active_weapon"
     },
     "weapon.plain_damage_far": {
+     "type": "int",
+     "read_only": "the game writes it again from the weapon file and its mods whenever the mods change; change it with a weapon mod",
+     "of": "npc.active_weapon"
+    },
+    "weapon.heavy_damage_near": {
+     "type": "int",
+     "read_only": "the game writes it again from the weapon file and its mods whenever the mods change; change it with a weapon mod",
+     "of": "npc.active_weapon"
+    },
+    "weapon.heavy_damage_far": {
+     "type": "int",
+     "read_only": "the game writes it again from the weapon file and its mods whenever the mods change; change it with a weapon mod",
+     "of": "npc.active_weapon"
+    },
+    "weapon.plain_heavy_damage_near": {
+     "type": "int",
+     "read_only": "the game writes it again from the weapon file and its mods whenever the mods change; change it with a weapon mod",
+     "of": "npc.active_weapon"
+    },
+    "weapon.plain_heavy_damage_far": {
      "type": "int",
      "read_only": "the game writes it again from the weapon file and its mods whenever the mods change; change it with a weapon mod",
      "of": "npc.active_weapon"

@@ -29,6 +29,8 @@ struct PlaceRow
     // 0: he takes none.
     double rides = 0;
     bool must_fire = false;
+    // Above 0: a spot with a ceiling at most this high over its floor comes first, so in a building.
+    double roof = 0;
     // Which part of the front between the 2 sides it is about, empty for none. "strong": where the squad's own side is
     // strongest, "thin": where it is weakest, "gap": where the enemy behind it is weakest.
     std::string front;
@@ -105,6 +107,7 @@ void front_facts(const std::vector<FrontSpot>& front, Facts& out);
 // The stretches of the front, the one `row.front` asks for first.
 std::vector<std::size_t> rank_front(const std::vector<FrontSpot>& front, std::string_view which);
 // The order of things by what they cost, equal ones as they were.
+std::size_t nth_that(std::size_t count, std::size_t nth, const std::function<bool(std::size_t)>& holds);
 std::vector<std::size_t> cheapest_first(const std::vector<double>& cost);
 // Turns the arc a flank is looked for in to where the threat watches nobody. False when the 2 have nothing in common.
 bool narrow_flank(double& yaw, double& half, double blind_yaw, double blind_half);

@@ -404,6 +404,61 @@ void engine_squad_tests()
     check(open_squad("alpha", {}, 0).empty(), "without a known size no engine squad is opened");
 }
 
+void heavy_armor_tests()
+{
+    const PlanTemplate* const plan = shipped().planning.plan("run_into_buildings");
+    check(plan && plan->withdraws, "there is a plan that brings men into buildings");
+    if (!plan)
+        return;
+    const auto man = [](Handle who, Facts person) {
+        Candidate out;
+        out.who = who;
+        out.person = std::move(person);
+        return out;
+    };
+    const std::vector<Candidate> men{man(1, {{"will", 1}, {"seniority", 0.2}}),
+                                     man(2, {{"will", 1}, {"purpose.anti_armor", 1}}),
+                                     man(3, {{"will", 0.3}, {"purpose.anti_armor", 1}}),
+                                     man(4, {{"will", 1}, {"seniority", 0.9}})};
+    const std::vector<std::size_t> cast = cast_roles(*plan, men, 0);
+    const auto role = [&](std::size_t i) { return cast[i] == kUnassigned ? "" : plan->roles[cast[i]].name; };
+    check(role(0) == "runner" && role(1) == "stands" && role(2) == "runner" && role(3) == "stands",
+          "who can hurt it and the veteran stand, the recruit and the shaken one run");
+    const std::vector<std::size_t> brave = cast_roles(*plan, {men[1], men[3]}, 0);
+    check(brave[0] == brave[1] && brave[0] != kUnassigned, "a squad of brave men runs nowhere");
+
+    const auto run_from = [&](bool heavy, double armored, float away, bool rockets) {
+        Scene scene(4);
+        scene.fight();
+        scene.picture.enemies[0].heavy = heavy;
+        scene.picture.enemies[0].armored = armored;
+        scene.picture.enemies[0].threat.position = {away, 0, 0};
+        for (MemberPicture& member : scene.picture.members)
+        {
+            member.person["seniority"] = 0.2;
+            if (rockets)
+                member.person["purpose.anti_armor"] = 1;
+        }
+        scene.run(12);
+        return std::any_of(scene.events.begin(), scene.events.end(), [](const Event& event) {
+            return event.kind == "squad.plan" && event.text("plan") == "run_into_buildings";
+        });
+    };
+    check(run_from(true, 1, 1200, false), "a squad that cannot hurt a Titan near runs into a building");
+    check(!run_from(false, 1, 1200, false), "not from a man out of reach of its weapons");
+    check(!run_from(true, 0.1, 1200, false), "not from armor its weapons break");
+    check(!run_from(true, 1, 6000, false), "and not from a Titan far away");
+
+    std::vector<std::size_t> asked;
+    const auto roofed = [&](std::size_t i) {
+        asked.push_back(i);
+        return i == 2 || i == 5;
+    };
+    check(nth_that(8, 0, roofed) == 2 && asked.size() == 3, "the best spot under a roof, and no look at the others");
+    check(nth_that(8, 1, roofed) == 5 && nth_that(8, 4, roofed) == 5, "the next one for the next try");
+    check(nth_that(2, 1, roofed) == 1, "without a roof the best spot there is");
+}
+
 void plan_tests()
 {
     const PlanSettings& set = shipped().planning;
@@ -1842,6 +1897,7 @@ const npci_tests::Suite suite("squad", [] {
     group_tests();
     engine_squad_tests();
     plan_tests();
+    heavy_armor_tests();
     assign_tests();
     reservation_tests();
     token_tests();

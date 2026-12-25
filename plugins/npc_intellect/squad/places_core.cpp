@@ -77,7 +77,9 @@ void read_places(const Json& object, G& out, Problems& problems)
         const std::string where = "place " + name;
         PlaceRow row;
         read_numbers(entry.value, row, kPlace, where, problems, 
-                     {"find", "must_fire", "front", "habit_side", "rides", "clips"});
+                     {"find", "must_fire", "front", "habit_side", "rides", "clips", "roof"});
+        if (member(entry.value, "roof") && (!real(entry.value, "roof", row.roof) || row.roof <= 0))
+            problems.push_back(where + ": roof is no height above 0");
         if (member(entry.value, "rides") && (!real(entry.value, "rides", row.rides) || row.rides < 0))
             problems.push_back(where + ": rides is no number from 0 up");
         if (!text(entry.value, "find", row.find) || !one_of(kFinders, row.find))
@@ -344,6 +346,18 @@ void front_facts(const std::vector<FrontSpot>& front, Facts& out)
     }
     out["gap"] = clamp01(gap);
     out["lin"] = clamp01(line);
+}
+
+std::size_t nth_that(std::size_t count, std::size_t nth, const std::function<bool(std::size_t)>& holds)
+{
+    std::size_t last = nth;
+    for (std::size_t i = 0, found = 0; i < count && found <= nth; ++i)
+        if (holds(i))
+        {
+            last = i;
+            ++found;
+        }
+    return last;
 }
 
 std::vector<std::size_t> cheapest_first(const std::vector<double>& cost)

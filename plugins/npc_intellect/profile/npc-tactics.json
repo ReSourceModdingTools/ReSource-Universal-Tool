@@ -720,6 +720,75 @@
    ]
   },
   {
+   // Heavy armor near, and nothing that hurts it: into the nearest building. Who has a weapon for it or enough nerve
+   // stays and fights.
+   "id": "run_into_buildings",
+   "withdraws": true,
+   "states": ["combat"],
+   "needs": [
+    {"fact": "inf", "at_least": 0.3},
+    {"fact": "armored", "at_least": 0.7},
+    {"fact": "heavy_away", "below": 2500},
+    {"fact": "hlp", "below": 0.5}
+   ],
+   "keeps": [{"fact": "heavy_away", "below": 3500}],
+   "weights": {"armored": 4.0, "~mor": 2.0, "~seniority": 2.0, "~purpose.anti_armor": 2.0, "psh": 1.0},
+   "base": 0.5,
+   "push": -0.25,
+   "risk": 0.1,
+   "complexity": 0,
+   "roles": [
+    {
+     "name": "stands",
+     "weight": 1,
+     "wanted": 1,
+     "least": 0,
+     "optional": true,
+     "asks": [
+      [{"fact": "purpose.anti_armor", "at_least": 1}, {"fact": "will", "at_least": 0.6}],
+      [{"fact": "seniority", "at_least": 0.75}, {"fact": "will", "at_least": 0.9}]
+     ],
+     "fires": true,
+     "attacks": true,
+     "advances": false,
+     "suits": {}
+    },
+    {
+     "name": "runner",
+     "weight": 1,
+     "wanted": 1,
+     "least": 1,
+     "optional": false,
+     "fires": false,
+     "attacks": false,
+     "advances": false,
+     "suits": {}
+    }
+   ],
+   "steps": [
+    {
+     "id": "inside",
+     "uses": [{"purpose": "anti_armor", "at": "threat"}],
+     "orders": [
+      {"role": "stands", "verb": "suppress", "fire": "sustain"},
+      {"role": "runner", "verb": "fall_back", "place": "inside", "fallback": "take_cover"}
+     ],
+     "until": [{"fact": "arrived.runner", "at_least": 1.0}],
+     "expected_s": 10
+    },
+    {
+     "id": "stay_inside",
+     "uses": [{"purpose": "anti_armor", "at": "threat"}],
+     "orders": [
+      {"role": "stands", "verb": "suppress", "fire": "sustain"},
+      {"role": "runner", "verb": "hold"}
+     ],
+     "until": [{"fact": "elapsed", "at_least": 15.0}],
+     "expected_s": 15
+    }
+   ]
+  },
+  {
    "id": "react_to_contact",
    "trigger": "contact",
    "states": ["combat"],
@@ -3167,6 +3236,23 @@
     "spacing": 90,
     "seconds": 12,
     "caution": 1
+   },
+   // roof: a spot with a ceiling at most this high over its floor comes first, so in a building. Without one near the
+   // rest of the row finds the place.
+   "inside": {
+    "find": "cover",
+    "roof": 160,
+    "toward": -0.3,
+    "side": 0,
+    "angle": 60,
+    "radius": 1500,
+    "near": 0,
+    "far": 0,
+    "must_fire": false,
+    "spacing": 90,
+    "seconds": 20,
+    "caution": 1,
+    "rides": 1
    },
    "back": {
     "find": "cover",

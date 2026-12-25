@@ -253,6 +253,11 @@ class EngineHands
     // The weapon his squad saw the enemy hold last, by its name.
     virtual bool seen_weapon(Handle npc, Handle enemy, std::string& name) const = 0;
     virtual bool named_weapon(std::string_view name, WeaponFacts& out) const = 0;
+    // The weapons of the game have damage of their own against such armor.
+    virtual bool heavy_armor(Handle) const
+    {
+        return false;
+    }
 
   protected:
     ~EngineHands() = default;
@@ -624,7 +629,11 @@ class ActuationCore final : public Actuation, public ClipHands
     bool best_range(Handle npc, Handle enemy, RangeBand& out) const override;
     bool weapon_named(std::string_view name, WeaponFacts& out) const override;
     double damage_rate(const WeaponFacts& weapon, double distance, double error_degrees) const override;
-    bool weapon_effect(Handle npc, double distance, WeaponEffect& out) const override;
+    bool weapon_effect(Handle npc, double distance, WeaponEffect& out, Handle victim = kNoHandle) const override;
+    bool heavy_armor(Handle who) const override
+    {
+        return hands_.heavy_armor(who);
+    }
     bool enemy_effect(Handle npc, Handle enemy, double distance, WeaponEffect& out) const override;
     bool plan_throw(Handle npc, const Vec3& at, spatial::Throw& out) const override;
 

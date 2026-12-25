@@ -196,7 +196,7 @@ class SquadModule final : public Module
         };
         ask.dealt = [this](Handle who, Handle enemy, double distance, double& out) {
             WeaponEffect effect;
-            if (!body_ || !body_->weapon_effect(who, distance, effect))
+            if (!body_ || !body_->weapon_effect(who, distance, effect, enemy))
                 return false;
             out = share_of(effect, enemy);
             return true;
@@ -549,7 +549,7 @@ class SquadModule final : public Module
         for (const auto& [name, value] : outfit.traits)
             out[name] = outfits_->trait(who, name, value);
         for (const std::string& purpose : outfit.purposes)
-            out["purpose." + purpose] = 1;
+            out[std::string(kPurposeFact) + purpose] = 1;
         for (const std::string& ability : abilities_)
             out[std::string(kAbility) + ability] = outfits_->can(who, ability) ? 1.0 : 0.0;
         if (!outfit.role.empty())
@@ -1243,6 +1243,8 @@ class SquadModule final : public Module
         for (EnemyPicture& enemy : picture.enemies)
             if (const auto known = firepower_.find(enemy.threat.who); known != firepower_.end())
                 enemy.armored = known->second > 0 ? clamp01(1 / (known->second * set.armored)) : 1.0;
+        for (EnemyPicture& enemy : picture.enemies)
+            enemy.heavy = body_ && body_->heavy_armor(enemy.threat.who);
         picture.friend_present = friend_near(squad, group->team, group->centre());
 
         // This can end the squad: nothing of `group` may be used after it.
@@ -1523,7 +1525,7 @@ class SquadModule final : public Module
             out.sees_enemy = out.sees_enemy || sees;
             WeaponEffect effect;
             const double away = static_cast<double>(distance(out.position, enemy.threat.position));
-            if (!body_ || !body_->weapon_effect(member.who, away, effect))
+            if (!body_ || !body_->weapon_effect(member.who, away, effect, enemy.threat.who))
                 continue;
             firepower_[enemy.threat.who] += share_of(effect, enemy.threat.who);
             // What he sees he can hit. For the rest the ground between them decides how much of it he could.

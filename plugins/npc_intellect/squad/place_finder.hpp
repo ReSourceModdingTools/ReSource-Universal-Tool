@@ -123,6 +123,8 @@ class PlaceFinder final : public SquadWorld
     bool stand(const PlaceWish& wish, const PlaceRow& row, const Vec3& where, PlaceFound& out);
     bool cover(const PlaceWish& wish, const PlaceRow& row, const Vec3& centre, double radius, const Vec3* goal,
                PlaceFound& out);
+    // The place of the spot for this wish in a list with the best first: under a roof when the row wants 1.
+    std::size_t choice_of(const std::vector<spatial::CoverChoice>& spots, const PlaceRow& row, int variant);
     bool near_point(const PlaceWish& wish, const PlaceRow& row, PlaceFound& out);
     bool flank(const PlaceWish& wish, const PlaceRow& row, PlaceFound& out);
     // The part of the front the row asks for. False when there is none he can reach in time.
@@ -150,6 +152,7 @@ class PlaceFinder final : public SquadWorld
     std::map<SquadId, Memo> memos_;
     std::unordered_map<Handle, Post> posts_;
     std::unordered_map<Handle, double> shields_;
+    std::map<std::pair<std::uint64_t, double>, bool> roofs_; // by spot and height, the level does not change them
 };
 
 // The way of a squad and the stages of a map, for script.

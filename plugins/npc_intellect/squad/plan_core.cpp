@@ -61,7 +61,7 @@ void read_role(const Json& entry, PlanRole& role, const std::string& where, Prob
 {
     report_unknown_keys(entry,
                         {"name", "weight", "wanted", "least", "optional", "merges_into", "fires", "attacks",
-                         "advances", "suits", "keeps_distance"},
+                         "advances", "suits", "keeps_distance", "asks"},
                         where, problems);
     if (!text(entry, "name", role.name))
         problems.push_back(where + ": a role has no name");
@@ -82,6 +82,14 @@ void read_role(const Json& entry, PlanRole& role, const std::string& where, Prob
     flag(entry, "keeps_distance", role.keeps_distance);
     if (const Json* const suits = member(entry, "suits"))
         read_number_map(*suits, role.suits, where + " " + role.name + " suits", problems);
+    if (member(entry, "asks"))
+        if (const Json* const asks = array_of(entry, "asks", where + " " + role.name, problems))
+            for (const Json& group : asks->GetArray())
+            {
+                read_tests(group, role.asks.emplace_back(), where + " " + role.name + " asks", problems);
+                if (role.asks.back().empty())
+                    problems.push_back(where + " " + role.name + ": asks has an empty group");
+            }
 }
 
 constexpr std::string_view kUsePlaces[] = {"threat", "between", "squad"};
@@ -391,7 +399,7 @@ std::vector<int> size_roles(const PlanTemplate& plan, int men)
     double weights = 0;
     int wanted = 0, least = 0;
     for (std::size_t i = 0; i < count; ++i)
-        if (!plan.roles[i].optional)
+        if (!plan.roles[i].optional && plan.roles[i].asks.empty())
         {
             staffed[i] = true;
             weights += plan.roles[i].weight;
@@ -404,7 +412,7 @@ std::vector<int> size_roles(const PlanTemplate& plan, int men)
     for (std::size_t i = 0; i < count; ++i)
     {
         const PlanRole& role = plan.roles[i];
-        if (!role.optional)
+        if (!role.optional || !role.asks.empty())
             continue;
         const double share = men * role.weight / (weights + role.weight);
         if (share >= std::max(1, role.wanted) && men >= wanted + role.wanted)

@@ -61,6 +61,9 @@ std::vector<Facts> rank_abilities(const std::vector<Candidate>& men);
 std::vector<std::size_t> assign_roles(const PlanTemplate& plan, const std::vector<int>& counts,
                                       const std::vector<Candidate>& men, double switch_margin);
 
+// The same for a whole plan: first the roles that ask for certain men, then the others by size.
+std::vector<std::size_t> cast_roles(const PlanTemplate& plan, const std::vector<Candidate>& men, double switch_margin);
+
 // Everybody gets somebody to shoot at, and as long as there are men enough every known enemy stays watched.
 struct TargetView
 {

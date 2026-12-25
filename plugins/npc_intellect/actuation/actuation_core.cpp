@@ -1953,12 +1953,17 @@ double ActuationCore::damage_rate(const WeaponFacts& weapon_facts, double away, 
     return npci::damage_rate(curve_of(weapon_facts), away, aim_.target_radius, error_degrees);
 }
 
-bool ActuationCore::weapon_effect(Handle npc, double away, WeaponEffect& out) const
+bool ActuationCore::weapon_effect(Handle npc, double away, WeaponEffect& out, Handle victim) const
 {
     const SoldierHands* const row = find(npc);
     WeaponFacts own;
     if (!row || !weapon(npc, own))
         return false;
+    if (victim != kNoHandle && hands_.heavy_armor(victim))
+    {
+        own.damage_near = own.heavy_near;
+        own.damage_far = own.heavy_far;
+    }
     // Without a target his aim is what it settles to.
     const double off = row->aim.target() == kNoHandle ? envelope_.settled_error
                                                       : row->aim.error().size() / row->skill.accuracy_scale;

@@ -187,6 +187,7 @@ class ActuationModule final : public Module, public EngineHands
     bool throw_plan(Handle npc, const Vec3& at, spatial::Throw& out) const override;
     bool seen_weapon(Handle npc, Handle enemy, std::string& name) const override;
     bool named_weapon(std::string_view name, WeaponFacts& out) const override;
+    bool heavy_armor(Handle who) const override;
 
   private:
     struct Throw
@@ -214,7 +215,8 @@ class ActuationModule final : public Module, public EngineHands
         std::uint32_t clip = 0, clip_size = 0, fire_rate = 0, w_burst_min = 0, w_burst_max = 0, w_rest_min = 0,
                       w_rest_max = 0, range_max = 0, damage_near = 0, damage_far = 0, near_distance = 0,
                       far_distance = 0, w_engage_min = 0, w_engage_max = 0,
-                      plain_damage_near = 0, plain_damage_far = 0, plain_near_distance = 0,
+                      plain_damage_near = 0, plain_damage_far = 0, heavy_damage_near = 0, heavy_damage_far = 0,
+                      plain_heavy_near = 0, plain_heavy_far = 0, plain_near_distance = 0,
                       plain_far_distance = 0, spread_low = 0, spread_high = 0, projectile_speed = 0,
                       gravity_scale = 0, compensates_gravity = 0, suppresses = 0, weapon_owner = 0;
         std::uint32_t asset_base = 0, plain_min = 0, plain_max = 0, low_min = 0, low_max = 0, high_min = 0,
@@ -376,6 +378,8 @@ class ActuationModule final : public Module, public EngineHands
     SetModelFn set_model_ = nullptr;
     std::uint32_t model_info_ = 0;
     std::int64_t model_index_slot_ = 0;
+    std::int64_t armor_slot_ = 0; // of the game's own question for the armor of anybody
+    std::int64_t heavy_ = 0;
     const Field* model_index_ = nullptr;
     const Field* idle_sequence_ = nullptr;
     const Field* move_sequence_ = nullptr;
@@ -552,6 +556,10 @@ bool ActuationModule::read_offsets(const Build& build)
              {"weapon.far_distance", 4, &o.far_distance},
              {"weapon.plain_damage_near", 4, &o.plain_damage_near},
              {"weapon.plain_damage_far", 4, &o.plain_damage_far},
+             {"weapon.heavy_damage_near", 4, &o.heavy_damage_near},
+             {"weapon.heavy_damage_far", 4, &o.heavy_damage_far},
+             {"weapon.plain_heavy_damage_near", 4, &o.plain_heavy_near},
+             {"weapon.plain_heavy_damage_far", 4, &o.plain_heavy_far},
              {"weapon.plain_near_distance", 4, &o.plain_near_distance},
              {"weapon.plain_far_distance", 4, &o.plain_far_distance},
              {"weapon.spread_low", 4, &o.spread_low},
@@ -603,6 +611,8 @@ bool ActuationModule::read_offsets(const Build& build)
              {"waypoint_flag.path_corner", &corner_flag_},
              {"goal_type.path_corner", &corner_goal_},
              {"vtable.shoot_position", &shoot_position_},
+             {"vtable.armor_type", &armor_slot_},
+             {"armor.heavy", &heavy_},
              {"activity.walk_casual", &walk_casual_},
              {"activity.walk", &walk_},
              {"activity.start_move", &start_move_},
@@ -1225,6 +1235,13 @@ WeaponFacts ActuationModule::facts_of(const void* held) const
         const int value = read<int>(held, own);
         return static_cast<double>(value >= 0 ? value : std::max(0, read<int>(held, plain)));
     };
+    // As the game does it: without a value for NPCs the plain one for heavy armor counts, then the plain one.
+    const auto heavy = [held](std::uint32_t own, std::uint32_t armored, std::uint32_t plain) {
+        for (const std::uint32_t at : {own, armored})
+            if (const int value = read<int>(held, at); value >= 0)
+                return static_cast<double>(value);
+        return static_cast<double>(std::max(0, read<int>(held, plain)));
+    };
     const auto reach = [held](std::uint32_t own, std::uint32_t plain) {
         const float value = read<float>(held, own);
         return static_cast<double>(value >= 0 ? value : std::max(0.0f, read<float>(held, plain)));
@@ -1240,6 +1257,8 @@ WeaponFacts ActuationModule::facts_of(const void* held) const
     out.spread_high = read<float>(held, at_.spread_high);
     out.damage_near = damage(at_.damage_near, at_.plain_damage_near);
     out.damage_far = damage(at_.damage_far, at_.plain_damage_far);
+    out.heavy_near = heavy(at_.heavy_damage_near, at_.plain_heavy_near, at_.plain_damage_near);
+    out.heavy_far = heavy(at_.heavy_damage_far, at_.plain_heavy_far, at_.plain_damage_far);
     out.near_distance = reach(at_.near_distance, at_.plain_near_distance);
     out.far_distance = reach(at_.far_distance, at_.plain_far_distance);
     out.range = read<float>(held, at_.range_max);
@@ -1264,6 +1283,12 @@ bool ActuationModule::named_weapon(std::string_view name, WeaponFacts& out) cons
     out = facts_of(reinterpret_cast<const void*>(place));
     out.clip = out.clip_size;
     return true;
+}
+
+bool ActuationModule::heavy_armor(Handle who) const
+{
+    void* const entity = who == kNoHandle ? nullptr : host_->entity(who);
+    return entity && armor_slot_ > 0 && virtual_at<int (*)(const void*)>(entity, armor_slot_)(entity) == heavy_;
 }
 
 bool ActuationModule::seen_weapon(Handle who, Handle enemy, std::string& name) const

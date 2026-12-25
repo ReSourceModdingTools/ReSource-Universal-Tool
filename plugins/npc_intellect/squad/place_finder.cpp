@@ -102,6 +102,7 @@ void PlaceFinder::clear()
     memos_.clear();
     posts_.clear();
     shields_.clear();
+    roofs_.clear();
 }
 
 void PlaceFinder::gone(Handle who)
@@ -316,6 +317,23 @@ bool PlaceFinder::stand(const PlaceWish& wish, const PlaceRow& row, const Vec3& 
     return reach(wish, row, floor.position, out);
 }
 
+std::size_t PlaceFinder::choice_of(const std::vector<spatial::CoverChoice>& spots, const PlaceRow& row, int variant)
+{
+    const std::size_t any = pick(spots.size(), variant);
+    if (row.roof <= 0)
+        return any;
+    return nth_that(spots.size(), any, [&](std::size_t i) {
+        const auto [known, fresh] = roofs_.try_emplace({static_cast<std::uint64_t>(spots[i].spot.id), row.roof}, false);
+        if (fresh)
+        {
+            // From just above the floor up to where the ceiling of a room is.
+            const Vec3& floor = spots[i].spot.position;
+            known->second = !world_->sees(floor + Vec3{0, 0, world_->body().step}, floor + Vec3{0, 0, single(row.roof)});
+        }
+        return known->second;
+    });
+}
+
 bool PlaceFinder::cover(const PlaceWish& wish, const PlaceRow& row, const Vec3& centre, double radius,
                         const Vec3* goal, PlaceFound& out)
 {
@@ -336,10 +354,10 @@ bool PlaceFinder::cover(const PlaceWish& wish, const PlaceRow& row, const Vec3& 
     ask.must_fire = row.must_fire && !ask.threats.empty();
     if (const Group* const group = core_.groups().find(wish.squad))
         ask.aggression = clamp01((group->aggression + 1) / 2);
-    const spatial::CoverAnswer answer = world_->cover(walker(wish), ask, wanted(wish.variant));
+    const spatial::CoverAnswer answer = world_->cover(walker(wish), ask, row.roof > 0 ? 0 : wanted(wish.variant));
     if (answer.best.empty())
         return false;
-    const spatial::CoverChoice& choice = answer.best[pick(answer.best.size(), wish.variant)];
+    const spatial::CoverChoice& choice = answer.best[choice_of(answer.best, row, wish.variant)];
     out.resource = "cover:" + std::to_string(choice.spot.id);
     return reach(wish, row, choice.spot.position, out);
 }

@@ -179,6 +179,35 @@ std::vector<std::size_t> assign_roles(const PlanTemplate& plan, const std::vecto
     return out;
 }
 
+std::vector<std::size_t> cast_roles(const PlanTemplate& plan, const std::vector<Candidate>& men, double switch_margin)
+{
+    std::vector<std::size_t> out(men.size(), kUnassigned);
+    std::vector<Candidate> rest;
+    std::vector<std::size_t> places;
+    for (std::size_t i = 0; i < men.size(); ++i)
+    {
+        for (std::size_t role = 0; role < plan.roles.size() && out[i] == kUnassigned; ++role)
+        {
+            const PlanRole& row = plan.roles[role];
+            const bool able = (!row.attacks || men[i].may_attack) && (!row.advances || men[i].may_advance);
+            if (able && std::any_of(row.asks.begin(), row.asks.end(), [&](const std::vector<FactTest>& group) {
+                    return passes(group, men[i].person);
+                }))
+                out[i] = role;
+        }
+        if (out[i] == kUnassigned)
+        {
+            rest.push_back(men[i]);
+            places.push_back(i);
+        }
+    }
+    const std::vector<std::size_t> found =
+        assign_roles(plan, size_roles(plan, static_cast<int>(rest.size())), rest, switch_margin);
+    for (std::size_t i = 0; i < rest.size(); ++i)
+        out[places[i]] = found[i];
+    return out;
+}
+
 std::size_t shooters_allowed(double share, std::size_t men)
 {
     // The small part keeps 0.5 of 4 men at 2 although numbers are not exact.

@@ -928,6 +928,7 @@ void Coordinator::measure(Group& group, Unit& unit, const SquadPicture& picture,
     double living = 0, health = 0, ammo = 0, will = 0, able = 0, cover = 0, covers = 0, machines = 0, grenades = 0;
     double reach = 0, standoff = 0, scattered = 0, noticed = 1;
     double gives_in = 0, throw_rate = 0, senior = 0, seniors = 0;
+    Facts brought;
     const Vec3 middle = group.centre();
     for (const GroupMember& member : group.members)
     {
@@ -953,6 +954,9 @@ void Coordinator::measure(Group& group, Unit& unit, const SquadPicture& picture,
         if (member.traits.mechanical)
             machines += 1;
         gives_in += member.traits.surrender;
+        for (auto at = him->seen.person.lower_bound(kPurposeFact);
+             at != him->seen.person.end() && at->first.rfind(kPurposeFact, 0) == 0; ++at)
+            brought[at->first] += at->second;
         if (const auto his = him->seen.person.find("seniority"); his != him->seen.person.end())
         {
             senior += his->second;
@@ -1072,6 +1076,18 @@ void Coordinator::measure(Group& group, Unit& unit, const SquadPicture& picture,
     out["health"] = living > 0 ? health / men : 0.0;
     out["surrender"] = gives_in / men;
     out["armored"] = armored;
+    // Missing while no enemy has such armor.
+    for (const EnemyPicture& enemy : unit.enemies)
+        if (enemy.heavy)
+        {
+            const double away = static_cast<double>(distance(middle, enemy.threat.position));
+            const auto [nearer, first] = out.try_emplace("heavy_away", away);
+            if (!first)
+                nearer->second = std::min(nearer->second, away);
+        }
+    // Which part of the men brings what for a purpose, such as a weapon against armor.
+    for (const auto& [what, count] : brought)
+        out[what] = count / men;
     if (seniors > 0)
         out["seniority"] = senior / seniors;
     if (nearest >= 0)
@@ -1329,9 +1345,8 @@ void Coordinator::share_answers(Group& group, double now)
             men.push_back(std::move(man));
             those.push_back(him);
         }
-        const std::vector<int> counts = size_roles(row.cast, static_cast<int>(men.size()));
         const std::vector<std::size_t> found =
-            assign_roles(row.cast, counts, men, set_.planning.role_switch_margin);
+            cast_roles(row.cast, men, set_.planning.role_switch_margin);
         for (std::size_t i = 0; i < those.size(); ++i)
             if (found[i] != kUnassigned)
                 those[i]->duties[row.event] = row.cast.roles[found[i]].name;
@@ -1841,6 +1856,7 @@ Candidate Coordinator::candidate(const GroupMember& member, const Man& him, doub
     man.rank = member.traits.rank;
     man.noticed = him.seen.noticed;
     man.person = him.seen.person;
+    man.person["will"] = effect.will;
     man.may_attack = effect.may_attack;
     man.may_advance = effect.may_advance && him.seen.health >= set_.tactics.command.wounded_below;
     return man;
@@ -1870,9 +1886,8 @@ void Coordinator::staff_plan(Group& group, Unit& unit, const PlanTemplate& plan,
         men.push_back(std::move(man));
         those.push_back(him);
     }
-    const std::vector<int> counts = size_roles(plan, static_cast<int>(men.size()));
     const double margin = swap ? -set_.planning.swap_margin : set_.planning.role_switch_margin;
-    const std::vector<std::size_t> found = assign_roles(plan, counts, men, margin);
+    const std::vector<std::size_t> found = cast_roles(plan, men, margin);
     std::vector<int> seats(plan.roles.size(), 0);
     for (std::size_t i = 0; i < those.size(); ++i)
     {

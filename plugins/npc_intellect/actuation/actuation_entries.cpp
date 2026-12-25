@@ -183,6 +183,8 @@ Value weapon_value(const WeaponFacts& facts)
         .set("spread_high", Value::num(facts.spread_high))
         .set("damage_near", Value::num(facts.damage_near))
         .set("damage_far", Value::num(facts.damage_far))
+        .set("heavy_near", Value::num(facts.heavy_near))
+        .set("heavy_far", Value::num(facts.heavy_far))
         .set("near_distance", Value::num(facts.near_distance))
         .set("far_distance", Value::num(facts.far_distance))
         .set("range", Value::num(facts.range))
@@ -683,10 +685,13 @@ void questions(Entries& on, ActuationCore& core)
                  return true;
              });
     on.query("weapon_effect", "chance to hit and damage per second of his weapon with his present aim",
-             {who, Param{"distance", Kind::number, false, "units"}}, Kind::table,
+             {who, Param{"distance", Kind::number, false, "units"},
+              Param{"victim", Kind::entity, false, "whose armor counts"}},
+             Kind::table,
              [it](const Value& args, Value& out, std::string& error) {
                  WeaponEffect effect;
-                 if (!it->weapon_effect(args.entity_or("npc", kNoHandle), args.number_or("distance", 0), effect))
+                 if (!it->weapon_effect(args.entity_or("npc", kNoHandle), args.number_or("distance", 0), effect,
+                                        args.entity_or("victim", kNoHandle)))
                  {
                      error = it->why();
                      return false;

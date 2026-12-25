@@ -42,6 +42,7 @@ global function DEV_TestBarrel
 global function DEV_TestHackSpectre
 global function DEV_TestRack
 global function DEV_TestTitanStun
+global function DEV_TestTitanFear
 global function DEV_TestWeapon
 global function DEV_TestWeapons
 global function DEV_TestGrenades
@@ -418,6 +419,7 @@ void function DEV_NpcHelp()
 	printt( "DEV_TestHackSpectre()            the comms soldier turns a Spectre of your side against you" )
 	printt( "DEV_TestRack()                   the comms soldier opens the Spectre rack you stand at" )
 	printt( "DEV_TestTitanStun()              the comms soldier slows your Titan, be in one or have one near" )
+	printt( "DEV_TestTitanFear()              grunts run from your Titan, or from a Reaper, into a building: stand near one" )
 	printt( "DEV_TestWeapon( weapon )         a soldier shoots at you with 1 weapon" )
 	printt( "DEV_TestWeapons( role )          every weapon of a role, 1 after the other, \"\" is all roles" )
 	printt( "DEV_TestRole( role )             2 enemies of 1 role fight you: \"anti_titan\", \"demolitionist\" ..." )
@@ -2358,6 +2360,57 @@ void function TestTitanStun_Thread()
 		return
 	NpcTest_Alarm( soldiers, titan )
 	NpcTest_Deploy( run, soldiers[0], "titan_stun", titan )
+}
+
+// Heavy armor of the player's side: himself as a Titan, a Titan near him, else a Reaper. Null where this level has none.
+entity function NpcTest_HeavyFriend( vector place )
+{
+	entity player = NpcTest_Player()
+	if ( player.IsTitan() )
+		return player
+	foreach ( entity other in GetNPCArrayEx( "npc_titan", player.GetTeam(), TEAM_ANY, player.GetOrigin(), 3000.0 ) )
+	{
+		if ( IsAlive( other ) )
+			return other
+	}
+	array<string> kinds = [ "npc_super_spectre", "npc_super_spectre_tf2_port" ]
+	foreach ( string kind in kinds )
+	{
+		try
+		{
+			if ( !ModelIsPrecached( Dev_GetAISettingAssetByKeyField_Global( kind, "DefaultModelName" ) ) )
+				continue
+		}
+		catch ( error )
+		{
+			continue
+		}
+		entity reaper = CreateNPCFromAISettings( kind, player.GetTeam(), NpcTest_OnMesh( place ), <0, player.EyeAngles().y, 0> )
+		DispatchSpawn( reaper )
+		file.testSpawned.append( reaper )
+		return reaper
+	}
+	printt( "NPC test: no Titan is near and this level has no Reaper loaded, so this test ends. Be in a Titan or load a level with one" )
+	return null
+}
+
+void function DEV_TestTitanFear()
+{
+	thread TestTitanFear_Thread()
+}
+
+void function TestTitanFear_Thread()
+{
+	int run = NpcTest_Begin( "fear of Titans", "the riflemen run into the nearest building, the anti-Titan soldier stays outside and fires", "squad.plan,squad.plan_end,squad.step,comm.voiced" )
+	entity player = NpcTest_Player()
+	entity heavy = NpcTest_HeavyFriend( NpcTest_Place( player, 200.0, 150.0 ) )
+	if ( !IsValid( heavy ) )
+		return
+	array<entity> soldiers = NpcTest_Facing( "rifleman,rifleman,rifleman,anti_titan", 1400.0, 0.0 )
+	if ( soldiers.len() == 0 || !IsAlive( heavy ) )
+		return
+	NpcTest_Alarm( soldiers, heavy )
+	thread NpcTest_Watch( run, soldiers )
 }
 
 // Console: script DEV_TestWeapon( "mp_weapon_tf2_epg" )

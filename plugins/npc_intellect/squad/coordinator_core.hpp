@@ -127,6 +127,9 @@ struct Weakness
 };
 
 // An opponent as the squad knows him.
+// Facts about a man: 1 for everything of the service "ordnance" his weapon is for.
+inline constexpr std::string_view kPurposeFact = "purpose.";
+
 struct EnemyPicture
 {
     Threat threat;
@@ -149,6 +152,7 @@ struct EnemyPicture
     std::vector<Weakness> weak; // everything that keeps him from fighting now
     bool weak_known = false;    // false: nobody keeps such a list, the single values above count
     double armored = 0;         // 1: only what is made for it harms him much
+    bool heavy = false;         // heavy armor by the data of the game: a Titan, a Reaper
 };
 
 struct SquadPicture

@@ -37,6 +37,9 @@ struct PlanRole
     // threat comes closer.
     bool keeps_distance = false;
     std::map<std::string, double, std::less<>> suits; // which abilities make somebody good at it
+    // Who takes this role whatever its size: everybody for whom all tests of 1 of these groups hold. Nobody else gets
+    // it. The other roles share the rest of the men.
+    std::vector<std::vector<FactTest>> asks;
 };
 
 struct StepOrder

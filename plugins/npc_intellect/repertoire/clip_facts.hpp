@@ -50,6 +50,7 @@ struct ClipPart
     bool steady = false; // part of an act with others: no suspicion ends it
     std::string action = kPlainAction;
     double begin_s = 0; // it begins so far in. Of what until_s and events count nothing changes
+    double blend_s = 0; // of a part around a place: the time into it, 0: as every clip
 };
 
 // Service "clips".

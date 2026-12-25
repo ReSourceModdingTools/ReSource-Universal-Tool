@@ -218,6 +218,7 @@ bool ActuationCore::start_clip(const ClipPart& part, const Vec3* at, const doubl
         return false;
     ModelClip clip;
     clip.name = part.sequence;
+    clip.blend_s = part.blend_s;
     const bool calm = row && !row->downed && !row->stood_down && hands_.relaxed(npc) && !hands_.threatened(npc);
     const auto fail = [&](const char* why) {
         const SoldierHands* const before = clip_row(npc);

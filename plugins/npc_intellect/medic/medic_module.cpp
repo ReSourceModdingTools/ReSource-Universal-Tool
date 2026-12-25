@@ -422,7 +422,7 @@ class MedicModule final : public Module, public MedicWorld
             else
                 (part.begin > 0 && !part.placed ? inside : part.hold_death ? held : living)
                     .push_back({part.who, part.clip, part.stays ? 0 : part.begin + part.until, part.stays,
-                                part.repeats, true, kAction, part.begin});
+                                part.repeats, true, kAction, part.begin, part.blend});
         bool good = (living.empty() && held.empty() && inside.empty()) || playing_;
         if (!good)
             error = "the service clips is missing";

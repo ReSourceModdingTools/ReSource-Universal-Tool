@@ -449,27 +449,29 @@ bool MedicCore::can_play(const MedicActRow& act, const std::string& part, Handle
     return true;
 }
 
-bool MedicCore::usable(const ClipRow& row, Handle who, const std::string& clip, Playing& out)
+bool MedicCore::usable(const ClipRow& row, Handle who, const std::string& clip, bool again, Playing& out)
 {
     out = Playing();
+    const double begin = again && row.again > 0 ? row.again : row.begin;
+    out.begin = begin;
     ClipLook look;
     if (!world_.clip(who, clip, look) || (look.seconds <= 0 && !look.loops))
         return false;
     // Without the events nobody knows whether the clip kills him.
     if (!look.events_known && (!row.cut_before.empty() || (!row.dies && !settings_.deadly.empty())))
         return false;
-    if (row.begin > 0)
+    if (begin > 0)
     {
         // What came before is not part of what he shows.
-        if (look.seconds <= row.begin)
+        if (look.seconds <= begin)
             return false;
-        look.seconds -= row.begin;
-        look.gives_way = std::max(0.0, look.gives_way - row.begin);
+        look.seconds -= begin;
+        look.gives_way = std::max(0.0, look.gives_way - begin);
         std::vector<ClipMoment> left;
         for (ClipMoment& moment : look.events)
-            if (moment.at >= row.begin)
+            if (moment.at >= begin)
             {
-                moment.at -= row.begin;
+                moment.at -= begin;
                 left.push_back(std::move(moment));
             }
         look.events = std::move(left);
@@ -481,14 +483,14 @@ bool MedicCore::usable(const ClipRow& row, Handle who, const std::string& clip, 
             cut = std::min(cut, moment.at - settings_.margin);
     if (row.end > 0)
     {
-        const double end = row.end - row.begin;
+        const double end = row.end - begin;
         // Cut or over before that, it is not the pose the next clip was chosen for.
         if (look.loops || look.seconds < end || cut < end)
             return false;
         out.hands_over = end;
     }
     if (cut < settings_.least || (row.stays && !look.loops) ||
-        (row.room && !room_for(who, clip, row.end > 0 ? row.end : row.begin + look.seconds)))
+        (row.room && !room_for(who, clip, row.end > 0 ? row.end : begin + look.seconds)))
         return false;
     out.row = &row;
     out.clip = clip;
@@ -515,21 +517,21 @@ bool MedicCore::room_for(Handle who, const std::string& clip, double seconds)
 bool MedicCore::can_show(const ClipRow& row, Handle who)
 {
     Playing ignored;
-    const auto good = [&](const std::string& clip) { return usable(row, who, clip, ignored); };
+    const auto good = [&](const std::string& clip) { return usable(row, who, clip, false, ignored); };
     return std::any_of(row.clips.begin(), row.clips.end(), good) ||
            std::any_of(row.fallback.begin(), row.fallback.end(), good);
 }
 
 // `shown`: what he had of the row already. That comes again only when nothing else of it can be played.
 bool MedicCore::draw_clip(const ClipRow& row, Handle who, const std::string& before, std::set<std::string>* shown,
-                          Playing& out)
+                          bool again, Playing& out)
 {
     std::vector<std::string> order = row.clips;
     for (std::size_t i = order.size(); i > 1; --i)
         std::swap(order[i - 1], order[kernel_.stream("medic").index(i)]);
     if (const auto known = std::find(order.begin(), order.end(), before); known != order.end())
         std::iter_swap(order.begin(), known);
-    const auto good = [&](const std::string& clip) { return usable(row, who, clip, out); };
+    const auto good = [&](const std::string& clip) { return usable(row, who, clip, again, out); };
     if (shown)
     {
         const auto old = std::stable_partition(order.begin(), order.end(),
@@ -618,6 +620,7 @@ bool MedicCore::where(const Running& run, const std::string& part, Vec3& out, do
 bool MedicCore::enter(Running& run, std::size_t index, double now)
 {
     const MedicStageRow& stage = run.act->stages[index];
+    run.pulled = run.pulled && run.stage == index;
     run.stage = index;
     run.ends = now + stage.timeout;
     std::vector<std::pair<Handle, Vec3>> walks;
@@ -672,7 +675,7 @@ bool MedicCore::play(Running& run, const MedicStageRow& stage, double now)
         // A body has no turns to take, and whoever lies there keeps lying the same way.
         const bool varied = !run.act->yields && row.clips.size() > 1 && person;
         if (!draw_clip(row, who, run.act->yields ? poses[pose] : std::string(),
-                       varied ? &memory_[{false, who}].shown[pose] : nullptr, playing))
+                       varied ? &memory_[{false, who}].shown[pose] : nullptr, run.pulled, playing))
         {
             failed_[run.act->id] = "the " + row.part + " cannot play his clip of " + stage.id;
             return false;
@@ -717,30 +720,14 @@ bool MedicCore::play(Running& run, const MedicStageRow& stage, double now)
             run.yaw = run.place.yaw;
         break;
     }
+    const bool again = run.pulled;
     if (stage.drag != StageDrag::none)
     {
-        const auto dragged = run.playing.find(kSubject);
-        const Vec3 travel = (dragged != run.playing.end() ? dragged : run.playing.begin())->second.look.travel;
-        const double reach = static_cast<double>(distance_2d(travel, Vec3{}));
-        const std::vector<Vec3> way = world_.way(run.cast.at(kSubject), subject, run.place.position);
-        // The farthest corner he can be pulled to in a straight line.
-        const auto corner = std::find_if(way.rbegin(), way.rend(), [&](const Vec3& at) {
-            return distance_2d(at, subject) > 0 && world_.clear(subject, at);
-        });
-        if (corner == way.rend())
-        {
-            failed_[run.act->id] = way.empty() ? "no way to the place" : "something is in the way";
+        if (!lay_drag(run, stage, subject))
             return false;
-        }
-        run.left_to_go = length_of(way);
-        run.yaw = yaw_of(*corner - subject) - (reach > 0 ? yaw_of(travel) : 0);
-        const double straight = static_cast<double>(distance_2d(*corner, subject));
-        run.pulls = std::min(reach, straight);
-        // Not past the corner: everybody stops when he is there.
-        if (straight < reach)
-            for (auto& [part, playing] : run.playing)
-                playing.until =
-                    std::min(playing.until, std::max(settings_.least, playing.look.seconds * straight / reach));
+        if (again)
+            if (const auto dragged = run.playing.find(kSubject); dragged != run.playing.end())
+                root = root + turned(dragged->second.row->again_shift, yaw);
     }
     for (const auto& [part, playing] : run.playing)
         if (playing.row->joins)
@@ -780,6 +767,9 @@ bool MedicCore::play(Running& run, const MedicStageRow& stage, double now)
     length = std::min(length, cut);
     run.ends = now + length;
 
+    // Who is laid over his pose, or dragged, has the others with him around the same place.
+    const bool placed = stage.drag != StageDrag::none ||
+                        std::any_of(stage.clips.begin(), stage.clips.end(), [](const ClipRow& row) { return row.joins; });
     std::vector<PartPlay> parts;
     for (auto& [part, playing] : run.playing)
     {
@@ -788,7 +778,7 @@ bool MedicCore::play(Running& run, const MedicStageRow& stage, double now)
         const bool body = part == kSubject && run.kind == SubjectKind::body;
         parts.push_back(
             {run.cast.at(part), playing.clip, until, playing.row->hold_death, repeats && !body ? length : 0,
-             playing.row->begin, playing.row->joins, playing.row->stays});
+             playing.begin, placed, playing.row->stays, again ? 0 : stage.blend});
         playing.again = repeats && body ? now + until : 0;
         ++shown_[clip_key(run.act->id, stage.id, part, playing.clip)];
     }
@@ -815,6 +805,98 @@ void MedicCore::let_fall(Running& run, double now)
         }
 }
 
+// How far his clip carries him in so many seconds of what he shows of it, seen from what it is played around.
+Vec3 MedicCore::moved(Handle who, const Playing& playing, double seconds)
+{
+    Vec3 before, after;
+    if (!world_.carries(who, playing.clip, playing.begin + seconds, after) ||
+        (playing.begin > 0 && !world_.carries(who, playing.clip, playing.begin, before)))
+        return {};
+    return after - before;
+}
+
+// Turns the clips so that they carry him along the way to the place. Only by what they really do in the time they are
+// shown, and only where that brings him nearer.
+bool MedicCore::lay_drag(Running& run, const MedicStageRow& stage, const Vec3& from)
+{
+    const auto dragged = run.playing.find(kSubject);
+    if (dragged == run.playing.end())
+    {
+        failed_[run.act->id] = "nobody is dragged";
+        return false;
+    }
+    const Playing& playing = dragged->second;
+    const Handle who = run.cast.at(kSubject);
+    const Vec3 to = run.place.position;
+    double shown = kNever;
+    for (const auto& [part, other] : run.playing)
+        shown = std::min({shown, other.until, other.hands_over});
+
+    const std::vector<Vec3> way = world_.way(who, from, to);
+    // The farthest corner he can be pulled to in a straight line.
+    const auto corner = std::find_if(way.rbegin(), way.rend(), [&](const Vec3& at) {
+        return distance_2d(at, from) > 0 && world_.clear(from, at);
+    });
+    if (corner == way.rend())
+    {
+        failed_[run.act->id] = way.empty() ? "no way to the place" : "something is in the way";
+        return false;
+    }
+    run.left_to_go = length_of(way);
+    const double bearing = yaw_of(*corner - from), straight = static_cast<double>(distance_2d(*corner, from));
+    // Where a join lays him counts as well.
+    const Vec3 laid = run.pulled ? playing.row->again_shift : Vec3{};
+    const Vec3 whole = laid + moved(who, playing, shown);
+    const double reach = static_cast<double>(distance_2d(whole, Vec3{}));
+    const auto brings = [&](double yaw) {
+        const Vec3 end = from + turned(whole, yaw);
+        if (reach <= 0 || !world_.clear(from, end))
+            return false;
+        const std::vector<Vec3> rest = world_.way(who, end, to);
+        return !rest.empty() && run.left_to_go - length_of(rest) > reach / 2;
+    };
+    std::vector<double> yaws;
+    // More than 1 pull: aimed so that all of them together end at the corner, and no join turns him.
+    if (stage.drag == StageDrag::repeat && !run.pulled && playing.row->again > 0 && straight > reach)
+    {
+        Playing later = playing;
+        later.begin = playing.row->again;
+        const Vec3 pull = playing.row->again_shift + moved(who, later, playing.begin + shown - later.begin);
+        const double each = static_cast<double>(distance_2d(pull, Vec3{}));
+        if (each > 0)
+            yaws.push_back(bearing - yaw_of(whole + pull * static_cast<float>((straight - reach) / each)));
+    }
+    yaws.push_back(bearing - yaw_of(whole));
+    run.pulls = reach;
+    run.pulled = true;
+    for (const double yaw : yaws)
+        if (brings(yaw))
+        {
+            run.yaw = yaw;
+            return true;
+        }
+    if (reach > straight)
+    {
+        // Not past the corner: the next clip takes over when he is there.
+        double early = 0, late = shown;
+        for (int halved = 0; halved < std::numeric_limits<float>::digits; ++halved)
+        {
+            const double middle = (early + late) / 2;
+            (static_cast<double>(distance_2d(laid + moved(who, playing, middle), Vec3{})) < straight ? early : late) = middle;
+        }
+        if (late >= settings_.least)
+        {
+            run.yaw = bearing - yaw_of(laid + moved(who, playing, late));
+            run.pulls = straight;
+            for (auto& [part, other] : run.playing)
+                other.hands_over = std::min(other.hands_over, late);
+            return true;
+        }
+    }
+    failed_[run.act->id] = "the clip would not bring him nearer";
+    return false;
+}
+
 // Moves what the clips are played around so that this one begins where he is. `turns`: and the way he faces.
 void MedicCore::stand_on(Running& run, const std::string& part, bool turns)
 {
@@ -827,7 +909,11 @@ void MedicCore::stand_on(Running& run, const std::string& part, bool turns)
     if (turns)
         run.yaw -= turn;
     run.begun = turn;
-    run.root = run.root - turned(offset, run.yaw);
+    Vec3 skipped;
+    // The game puts him where the clip has carried him by then.
+    if (playing->second.begin > 0)
+        world_.carries(run.cast.at(part), playing->second.clip, playing->second.begin, skipped);
+    run.root = run.root - turned(offset + skipped, run.yaw);
 }
 
 // A body does not begin a short clip again by itself.
@@ -839,7 +925,7 @@ void MedicCore::replay(Running& run, double now)
             continue;
         const double until = std::min(playing.until, run.ends - now);
         std::string error;
-        const PartPlay again{run.cast.at(part), playing.clip, until, playing.row->hold_death, 0, playing.row->begin};
+        const PartPlay again{run.cast.at(part), playing.clip, until, playing.row->hold_death, 0, playing.begin};
         const bool good = world_.play({again}, run.root, run.yaw, error);
         playing.again = good ? now + until : 0;
     }
@@ -940,16 +1026,14 @@ bool MedicCore::step(Running& run, double now)
     {
         Vec3 at;
         double yaw = 0;
-        const auto dragged = run.playing.find(kSubject);
-        const double reach =
-            dragged != run.playing.end() ? static_cast<double>(distance_2d(dragged->second.look.travel, Vec3{})) : 0;
-        if (reach > 0 && where(run, kSubject, at, yaw))
+        if (where(run, kSubject, at, yaw))
         {
-            const double left = length_of(world_.way(run.cast.at(kSubject), at, run.place.position));
-            // Once more only when the last time brought him nearer and what is left is worth a clip.
-            if (left > settings_.arrived && run.left_to_go - left > run.pulls / 2 &&
-                dragged->second.look.seconds * left / reach >= settings_.least)
-                return enter(run, run.stage, now) || broken();
+            const std::vector<Vec3> way = world_.way(run.cast.at(kSubject), at, run.place.position);
+            const double left = length_of(way);
+            // Once more only when the last time brought him nearer and another one does. Else this is as far as he gets.
+            if (!way.empty() && left > settings_.arrived && run.left_to_go - left > run.pulls / 2 &&
+                enter(run, run.stage, now))
+                return true;
         }
     }
     finish_stage(run, stage);
@@ -1092,7 +1176,7 @@ std::vector<ClipReport> MedicCore::coverage()
                                           [&](Handle one) { return world_.clip(one, clip, look); }))
                         report.reason = "no model here has the clip";
                     else if (std::none_of(who.begin(), who.end(),
-                                          [&](Handle one) { return usable(row, one, clip, playing); }))
+                                          [&](Handle one) { return usable(row, one, clip, false, playing); }))
                         report.reason = "its events are not known or come too early";
                     else
                         report.reason = failed != failed_.end() ? failed->second : "has not come up yet";

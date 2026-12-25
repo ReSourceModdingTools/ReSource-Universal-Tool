@@ -21,6 +21,10 @@
  // the act, as Anim_Play and Anim_SetInitialTime do. "end_s" leaves it so far in for the clip of the next stage. "joins"
  // lays a clip that carries nobody anywhere over the pose he is in: "turn" degrees to the left of how he faces, "ahead" and
  // "left" of where he is. "stays": the loop goes on after the act. "room": only where nothing is in the way of the clip.
+ // A stage with "drag" turns its clips so that they carry the subject along the way to the place: "once", or "repeat"
+ // until he is there or another run would not bring him nearer. "again" says where a clip begins when it goes on, so
+ // that only the pulling is repeated, and how far "ahead" and "left" of where he is. "blend_s": how long everybody takes
+ // into his place in the clips when the stage begins.
  // Before one of "drop_events" his weapon falls the way he can take it up again, also when he is helped up later.
  "safety": {"deadly_events": ["kill"], "drop_events": ["AE_WPN_DROP"], "margin_s": 0.15, "least_s": 0.5},
  // Who goes down instead of dying at once, and how long he lies there. The falls below are of a man who stands, walks or
@@ -85,7 +89,9 @@
      {"part": "subject", "clips": ["pt_wounded_drag_zinger_A_idle"], "begin_s": 2.333,
       "joins": {"turn": -15, "ahead": -13.2, "left": -0.6}, "stays": true}]}]},
   // The medic drags him to cover, works on him there and gets him back on his feet. Treated where he lies, below,
-  // he is only when no cover is in reach or he has it already.
+  // he is only when no cover is in reach or he has it already. The clips of the pair go on after the pulling: the medic
+  // lets go at 3.1 s and walks off, the wounded crawls on alone and dies. So they are left before that, and where 1 pull
+  // is not enough the pulling alone goes on, joined where both men lie and stand the nearest to how they were.
   {"id": "dragged_to_cover", "of": "downed", "when": {"since_s": [1], "left_s": [6], "exposed": [0.05], "mark.tended": [0, 0]}, "rank": 70,
    "again_s": 20,
    "parts": [{"id": "medic", "from": "mate", "ability": "treat", "within": 900}],
@@ -93,26 +99,29 @@
    "stages": [
     {"id": "come", "timeout_s": 8, "go": [{"part": "medic", "to": "subject", "apart": 40}],
      "effects": [{"do": "stabilise"}]},
-    {"id": "drag", "root": "subject", "drag": "repeat", "clips": [
-     {"part": "subject", "clips": ["pt_wounded_drag_zinger_A"], "cut_before": ["kill"]},
-     {"part": "medic", "clips": ["pt_wounded_drag_zinger_B"]}]},
+    {"id": "drag", "root": "subject", "drag": "repeat", "blend_s": 0.8, "clips": [
+     {"part": "subject", "clips": ["pt_wounded_drag_zinger_A"], "cut_before": ["kill"], "end_s": 2.5,
+      "again": {"begin_s": 1.433, "ahead": -6.9, "left": -4.6}},
+     {"part": "medic", "clips": ["pt_wounded_drag_zinger_B"], "end_s": 2.5, "again": {"begin_s": 1.433}}]},
     {"id": "work", "root": "subject", "seconds": [6, 12], "clips": [
-     {"part": "subject", "clips": ["pt_wounded_drag_zinger_A_idle"]},
-     {"part": "medic", "clips": ["pt_wounded_drag_zinger_B_idle"]}],
+     {"part": "subject", "clips": ["pt_wounded_drag_zinger_A_idle"], "begin_s": 6.9,
+      "joins": {"turn": -64, "ahead": 1.7, "left": 0.7}},
+     {"part": "medic", "clips": ["pt_wounded_drag_zinger_B_idle"], "begin_s": 6.9}],
      "effects": [{"do": "mark", "what": "tended"}, {"do": "publish", "what": "medic.tended"}]},
     {"id": "up", "clips": [
      {"part": "subject", "clips": ["CQB_knockback_pain_react"], "begin_s": 2}],
      "effects": [{"do": "get_up", "health": 0.6}, {"do": "publish", "what": "medic.revived"}]}]},
-  // Treated where he lies. He gets up the way PlayerStandsBackUp of _revive.gnut shows it.
+  // Treated where he lies, from the moment of the loop that is the nearest to every other. He gets up the way PlayerStandsBackUp of _revive.gnut shows it.
   {"id": "tended", "of": "downed", "when": {"since_s": [1], "left_s": [6], "mark.tended": [0, 0]},
    "rank": 60, "again_s": 15,
    "parts": [{"id": "medic", "from": "mate", "ability": "treat", "within": 900}],
    "stages": [
     {"id": "come", "timeout_s": 8, "go": [{"part": "medic", "to": "subject", "apart": 40}],
      "effects": [{"do": "stabilise"}]},
-    {"id": "work", "root": "subject", "seconds": [6, 11], "clips": [
-     {"part": "subject", "clips": ["pt_wounded_drag_zinger_A_idle"]},
-     {"part": "medic", "clips": ["pt_wounded_drag_zinger_B_idle"]}],
+    {"id": "work", "root": "subject", "seconds": [6, 11], "blend_s": 0.5, "clips": [
+     {"part": "subject", "clips": ["pt_wounded_drag_zinger_A_idle"], "begin_s": 3.333,
+      "joins": {"turn": 0, "ahead": 0, "left": 0}},
+     {"part": "medic", "clips": ["pt_wounded_drag_zinger_B_idle"], "begin_s": 3.333}],
      "effects": [{"do": "mark", "what": "tended"}, {"do": "publish", "what": "medic.tended"}]},
     {"id": "up", "clips": [
      {"part": "subject", "clips": ["CQB_knockback_pain_react"], "begin_s": 2}],
@@ -161,7 +170,8 @@
      {"part": "second", "clips": ["pt_prisoner_drag_zinger_C"]}],
      "effects": [{"do": "mark", "what": "taken"}]}],
    "stop_when": {"hit_s": [0, 1]}},
-  // Then the long way to where his captors have cover.
+  // Then on towards where his captors have cover. Once: after 5 s of pulling the captors walk back, and no moment of the
+  // clip goes over into an earlier one.
   {"id": "prisoner_led_off", "of": "captive", "when": {"mark.taken": [1], "mark.away": [0, 0]}, "rank": 55,
    "again_s": 30,
    "parts": [
@@ -171,7 +181,7 @@
    "stages": [
     {"id": "come", "timeout_s": 10, "go": [
      {"part": "captor", "to": "subject", "apart": 40}, {"part": "second", "to": "subject", "apart": 40}]},
-    {"id": "drag", "root": "subject", "drag": "repeat", "clips": [
+    {"id": "drag", "root": "subject", "drag": "once", "clips": [
      {"part": "subject", "clips": ["a_mmt_drag_prisoner"]},
      {"part": "captor", "clips": ["a_mmt_drag_soldierA"]},
      {"part": "second", "clips": ["a_mmt_drag_soldierB"]}],

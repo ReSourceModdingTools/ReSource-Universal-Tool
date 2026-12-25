@@ -182,7 +182,16 @@ class Reader
             out.shift = {static_cast<float>(ahead), static_cast<float>(left), 0};
             out.joins = true;
         }
-        if (out.end > 0 && out.end <= out.begin)
+        if (const Json* const held = section.nested("again"))
+        {
+            SettingsSection again(held, where + " again", report_);
+            again.positive("begin_s", out.again);
+            double ahead = 0, left = 0;
+            maybe(again, "ahead", ahead, -SettingsSection::kUnbounded, SettingsSection::kUnbounded);
+            maybe(again, "left", left, -SettingsSection::kUnbounded, SettingsSection::kUnbounded);
+            out.again_shift = {static_cast<float>(ahead), static_cast<float>(left), 0};
+        }
+        if (out.end > 0 && out.end <= std::max(out.begin, out.again))
             wrong(where + " ends before it begins");
         if (out.clips.empty())
             wrong(where + " names no clips");
@@ -213,6 +222,10 @@ class Reader
         seconds(section, "seconds", out.low, out.high, where);
         word(section, "root", kRoots, out.root, where);
         word(section, "drag", kDrags, out.drag, where);
+        maybe(section, "blend_s", out.blend);
+        if (out.drag != StageDrag::repeat &&
+            std::any_of(out.clips.begin(), out.clips.end(), [](const ClipRow& row) { return row.again > 0; }))
+            wrong(where + " says how a drag goes on that does not");
         each(section.nested("effects"), where + " effects", [&](const Json& item, const std::string& place) {
             MedicEffectRow effect;
             SettingsSection row(&item, place, report_);

@@ -941,8 +941,34 @@ Value order_table(const char* kind, float x)
     return out;
 }
 
+// Whoever moved his body gives it back and sends him in the same tick, as an act of the medic does.
+void given_back_tests()
+{
+    for (const bool down : {false, true})
+    {
+        Desk desk;
+        MemberFacts facts;
+        facts.now = desk.now;
+        facts.held = true;
+        facts.down = down;
+        desk.book.take_body(kSoldier, desk.now + 100);
+        desk.kernel.begin_tick(desk.now, -1, -1);
+        desk.book.step(kSoldier, facts, desk.world);
+        MemberOrder order;
+        order.kind = "go_to";
+        order.goal = {600, 0, 0};
+        order.has_goal = true;
+        order.priority = 70;
+        order.expires = desk.now + 10;
+        check(!desk.book.order(kSoldier, order), "whose body is taken gets no order");
+        desk.book.take_body(kSoldier, 0);
+        check(desk.book.order(kSoldier, order) == !down, "given back he takes one at once, unless he is down");
+    }
+}
+
 void book_tests()
 {
+    given_back_tests();
     Desk desk;
     check(desk.problems.empty(), "every entry of the planner is registered");
     check(desk.book.all().size() == 2 && desk.book.known(kSoldier) && !desk.book.known(kOpponent),

@@ -63,6 +63,8 @@ struct ClipRow
     bool dies = false;       // the end the clip has in store for him is meant
     bool room = false;       // only a clip that carries him into nothing until it ends
     double begin = 0;        // seconds into the clip. It is played where he is then, not around the place of the act
+    double again = 0;        // where a drag that goes on begins it, `again_shift` from where he is. 0: as the first time
+    Vec3 again_shift;
     double end = 0;          // seconds into the clip where the next stage takes over from it, 0: at its end
     // It lays him over the pose he is in: turned by `turn` degrees from how he faces, `shift` forward and left of where
     // he is. For a clip that carries nobody anywhere, so it may begin inside.
@@ -123,6 +125,7 @@ struct MedicStageRow
     double low = 0, high = 0; // seconds, both 0: until the clips are over
     StageRoot root = StageRoot::act;
     StageDrag drag = StageDrag::none;
+    double blend = 0; // seconds everybody takes into his place in the clips, 0: as every clip
     std::vector<MedicEffectRow> effects; // when the stage is over
     bool last = false;              // the act ends here though rows follow
 };
@@ -232,6 +235,7 @@ struct PartPlay
     double begin = 0;   // it starts so far into the clip, where he is
     bool placed = false; // it starts there around the place all the same
     bool stays = false;  // the loop has no end
+    double blend = 0;    // seconds he takes into his place, 0: as every clip
 };
 
 class MedicWorld
@@ -335,6 +339,7 @@ class MedicCore final : public Medic
         const ClipRow* row = nullptr;
         std::string clip;
         ClipLook look;
+        double begin = 0; // seconds into the whole clip, all below count from there
         double own = 0;   // seconds into the clip where it is over by itself
         double until = 0; // the same where it is ended
         double hands_over = std::numeric_limits<double>::infinity(); // the same where the next stage takes over
@@ -356,6 +361,7 @@ class MedicCore final : public Medic
         bool has_place = false;
         std::map<std::string, Playing> playing;
         double ends = 0;
+        bool pulled = false;   // this stage dragged him before
         double left_to_go = 0; // of the way to the place when the drag was started
         double pulls = 0;      // how far the clip that runs now brings him
         bool stopping = false;
@@ -374,11 +380,13 @@ class MedicCore final : public Medic
     bool can_show(const ClipRow& row, Handle who);
     bool room_for(Handle who, const std::string& clip, double seconds);
     bool draw_clip(const ClipRow& row, Handle who, const std::string& before,
-                   std::set<std::string>* shown, Playing& out);
-    bool usable(const ClipRow& row, Handle who, const std::string& clip, Playing& out);
+                   std::set<std::string>* shown, bool again, Playing& out);
+    bool usable(const ClipRow& row, Handle who, const std::string& clip, bool again, Playing& out);
     bool begin(const MedicActRow& act, const Subject& subject, std::map<std::string, Handle> cast, double now);
     bool enter(Running& run, std::size_t stage, double now);
     bool play(Running& run, const MedicStageRow& stage, double now);
+    Vec3 moved(Handle who, const Playing& playing, double seconds);
+    bool lay_drag(Running& run, const MedicStageRow& stage, const Vec3& from);
     void stand_on(Running& run, const std::string& part, bool turns);
     void replay(Running& run, double now);
     void let_fall(Running& run, double now);

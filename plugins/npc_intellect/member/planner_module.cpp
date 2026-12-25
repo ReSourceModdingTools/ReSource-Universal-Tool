@@ -967,7 +967,8 @@ void Planner::add_body(Handle who, Row& row, const Snapshot& snapshot, const std
     BodyFacts body;
     out.crouched = hands_->body(who, body) && body.stance == Stance::crouched;
     // Who is down is out of action by himself, also while nobody plays a clip with him.
-    out.held = book_->body_taken(who) || hands_->downed(who);
+    out.down = hands_->downed(who);
+    out.held = book_->body_taken(who) || out.down;
     out.seen = std::any_of(contacts.begin(), contacts.end(), [](const Contact& at) { return at.visible; });
     out.friend_near = out.stood_down && friend_near(who, row);
     out.riding = hands_->riding(who);

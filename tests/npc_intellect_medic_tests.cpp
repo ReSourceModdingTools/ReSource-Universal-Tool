@@ -39,6 +39,7 @@ struct Played
     Vec3 at;
     double begin;
     bool placed, stays;
+    double blend;
 };
 
 struct FakeWorld final : MedicWorld
@@ -47,6 +48,7 @@ struct FakeWorld final : MedicWorld
     std::vector<BodyLook> dead;
     std::map<std::string, ClipLook> clips;
     std::map<std::string, std::pair<Vec3, double>> starts; // where the body begins in a clip, and its turn
+    std::map<std::string, std::vector<std::pair<double, Vec3>>> curves; // where it has carried him by when
     PlaceLook spot;
     bool has_spot = false, way_clear = true;
     double carried_s = 0; // up to where somebody asked how far a clip carries
@@ -143,7 +145,7 @@ struct FakeWorld final : MedicWorld
     {
         for (const PartPlay& part : parts)
             played.push_back({part.who, part.clip, part.until, yaw, part.hold_death, part.repeats, at, part.begin,
-                              part.placed, part.stays});
+                              part.placed, part.stays, part.blend});
         return true;
     }
     bool carries(Handle, const std::string& clip, double seconds, Vec3& out) override
@@ -152,7 +154,20 @@ struct FakeWorld final : MedicWorld
         const auto known = clips.find(clip);
         if (known == clips.end())
             return false;
-        out = known->second.travel;
+        out = known->second.travel * static_cast<float>(std::min(1.0, seconds / known->second.seconds));
+        if (const auto curve = curves.find(clip); curve != curves.end())
+        {
+            const auto& points = curve->second;
+            out = points.back().second;
+            for (std::size_t i = 1; i < points.size(); ++i)
+                if (seconds < points[i].first)
+                {
+                    const double share = (seconds - points[i - 1].first) / (points[i].first - points[i - 1].first);
+                    out = points[i - 1].second +
+                          (points[i].second - points[i - 1].second) * static_cast<float>(std::max(0.0, share));
+                    break;
+                }
+        }
         return true;
     }
     bool begins(Handle, const std::string& clip, Vec3& offset, double& turn) override
@@ -301,12 +316,16 @@ void shipped_tests()
                 return row.end > 0 && next < act.stages.size() && act.stages[next].clips.size() == 1 &&
                        act.stages[next].clips.front().joins && act.stages[next].clips.front().stays;
             };
+            for (const ClipRow& row : stage.clips)
+                check(stage.drag != StageDrag::repeat || (row.end > 0 && row.again > 0 && row.again < row.end),
+                      "medic.json: only the pulling of a drag is repeated");
             if (act.of == SubjectKind::downed)
                 for (const ClipRow& row : stage.clips)
                 {
                     check(row.part != "subject" || !row.hold_death || does(EffectKind::let_die) || goes_on(row),
                           "medic.json: who is shown dying dies, or is left before he lies there dead");
-                    if (row.end > 0)
+                    // The falls end early for the pose he lies there with, a drag before he is let go.
+                    if (row.end > 0 && stage.drag == StageDrag::none)
                     {
                         ++falls;
                         check(goes_on(row) && row.room && does(EffectKind::drop_weapon),
@@ -698,14 +717,128 @@ void drag_corner_tests()
     stage.run(0.4);
     const Played* const one = stage.world.last(kPatient);
     check(one && std::fabs(std::remainder(one->yaw - 180, 360.0)) < 0.01, "around a corner he is pulled to it first");
-    check(one && one->until < 1.5, "and not past it");
     stage.world.men[kPatient].look.place = {50, 0, 0};
     stage.world.corners.clear();
     stage.world.blocked.reset();
-    stage.run(1.2);
+    stage.run(0.8);
     check(stage.world.played.size() == 2 &&
               std::fabs(std::remainder(stage.world.played.back().yaw - 270, 360.0)) < 0.01,
-          "then on from there");
+          "not past it, but on from there");
+}
+
+Vec3 turned(const Vec3& way, double yaw)
+{
+    const float c = static_cast<float>(std::cos(yaw / 57.29577951308232)), s = static_cast<float>(std::sin(yaw / 57.29577951308232));
+    return {way.x * c - way.y * s, way.x * s + way.y * c, way.z};
+}
+
+// The real clips of the pair, measured on their roots, and the way of a recording: 195 units, he lies turned away.
+void drag_whole_tests()
+{
+    std::string text;
+    read_file(npci_tests::profile_folder() / "medic.json", text);
+    const auto scene = [&](Vec3 cover) {
+        auto stage = std::make_unique<Stage>(kTend);
+        MedicSettings settings;
+        Problems problems;
+        read_medic_settings(text, settings, problems);
+        std::erase_if(settings.acts, [](const MedicActRow& act) { return act.id != "dragged_to_cover"; });
+        stage->core.configure(std::move(settings));
+        FakeWorld& world = stage->world;
+        world.add_clip("pt_wounded_drag_zinger_A", 10.167, false, 9.67, {-47.9f, 96.8f, 0});
+        world.add_clip("pt_wounded_drag_zinger_B", 10.167);
+        world.add_clip("pt_wounded_drag_zinger_A_idle", 12.667, true);
+        world.add_clip("pt_wounded_drag_zinger_B_idle", 12.667, true);
+        world.add_clip("CQB_knockback_pain_react", 4.3);
+        for (const char* const name : {"pt_wounded_drag_zinger_A", "pt_wounded_drag_zinger_B", "pt_wounded_drag_zinger_A_idle"})
+            world.starts[name] = {};
+        world.curves["pt_wounded_drag_zinger_A"] = {{0, {}},           {0.667, {}},         {1, {-9, 5, 0}},
+                                                    {1.433, {-30, 17, 0}}, {1.667, {-35, 24, 0}}, {2, {-36, 36, 0}},
+                                                    {2.333, {-35, 45, 0}}, {2.533, {-35, 47, 0}}, {4, {-35, 47, 0}},
+                                                    {9.5, {-47.9f, 96.8f, 0}}};
+        world.add(kPatient, 0, 2, true);
+        world.men[kPatient].look.place = {-9837, -715, 0};
+        world.men[kPatient].look.yaw = -151;
+        world.men[kPatient].look.lies = true;
+        world.men[kPatient].facts["exposed"] = 1;
+        world.add(kMedic, -9800, 2);
+        world.men[kMedic].look.place = {-9800, -715, 0};
+        world.men[kMedic].abilities.insert("treat");
+        world.has_spot = true;
+        world.spot.position = cover;
+        return stage;
+    };
+    // Lets the game carry him: around the place the clip was played, by all it has moved him by then.
+    const auto carry = [](Stage& stage, double& started, std::size_t& seen, double& farthest) {
+        FakeWorld& world = stage.world;
+        const Played* const now = world.last(kPatient);
+        if (!now)
+            return;
+        if (world.played.size() != seen)
+        {
+            seen = world.played.size();
+            started = stage.now;
+        }
+        if (now->clip != "pt_wounded_drag_zinger_A")
+            return;
+        Vec3 way;
+        world.carries(kPatient, now->clip, now->begin + stage.now - started, way);
+        world.men[kPatient].look.place = now->at + turned(way, now->yaw);
+        world.men[kPatient].look.yaw = now->yaw;
+        farthest = std::max(farthest, static_cast<double>(distance_2d(world.men[kPatient].look.place, world.spot.position)));
+    };
+    {
+        const Vec3 cover{-9999, -608, 0};
+        const auto stage = scene(cover);
+        FakeWorld& world = stage->world;
+        double started = 0, begun = 0, farthest = 0, before = 1e9, worst = -1e9;
+        std::size_t seen = 0;
+        while (stage->now < 30 && !(world.last(kMedic) && world.last(kMedic)->clip == "pt_wounded_drag_zinger_B_idle"))
+        {
+            stage->run(0.04);
+            carry(*stage, started, seen, farthest);
+            if (begun <= 0 && seen)
+                begun = stage->now;
+            const double left = static_cast<double>(distance_2d(world.men[kPatient].look.place, cover));
+            // The join lays him back by the few units his body lies nearer there.
+            worst = std::max(worst, left - before);
+            before = left;
+        }
+        int openings = 0, runs = 0;
+        double first = 0;
+        for (const Played& one : world.played)
+            if (one.clip == "pt_wounded_drag_zinger_A")
+            {
+                openings += one.begin <= 0;
+                first = runs++ ? first : one.yaw;
+                check(std::fabs(std::remainder(one.yaw - first, 360.0)) < 5, "drag: no pull after the first turns him");
+                check(one.placed && (one.begin <= 0) == (one.blend > 0.5), "drag: only the first takes its time into place");
+            }
+        check(openings == 1 && runs == 5, "drag: he takes hold once, then only pulls");
+        check(stage->now - begun < 8.5, "drag: 195 units are 1 action of some seconds");
+        check(before <= 48 && farthest < 196 && worst < 3, "drag: he gets to the cover and never away from it");
+        const Played *const lies = world.last(kPatient), *const works = world.last(kMedic);
+        check(lies->clip == "pt_wounded_drag_zinger_A_idle" && lies->placed && works->placed && lies->begin == works->begin &&
+                  lies->begin > 0 && distance_2d(lies->at, works->at) < 0.01f,
+              "drag: both go over into the treatment at the same moment of it, around the same place");
+    }
+    {
+        // Behind something after the first pull: he is treated there.
+        const auto stage = scene({-9999, -608, 0});
+        FakeWorld& world = stage->world;
+        double started = 0, farthest = 0;
+        std::size_t seen = 0;
+        for (int i = 0; i < 100 && world.stops == 0; ++i)
+        {
+            stage->run(0.04);
+            carry(*stage, started, seen, farthest);
+            world.way_clear = world.played.empty();
+        }
+        const auto pulls = std::count_if(world.played.begin(), world.played.end(),
+                                         [](const Played& one) { return one.clip == "pt_wounded_drag_zinger_A"; });
+        check(pulls == 1 && world.last(kMedic) && world.last(kMedic)->clip == "pt_wounded_drag_zinger_B_idle",
+              "drag: where it does not go on he is treated where he lies");
+    }
 }
 
 void long_way_tests()
@@ -806,6 +939,7 @@ const npci_tests::Suite suite("medic", [] {
     deadly_tests();
     drag_tests();
     drag_corner_tests();
+    drag_whole_tests();
     long_way_tests();
     body_tests();
     downable_tests();

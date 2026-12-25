@@ -54,8 +54,8 @@ def shared_directory(catalog):
 
 
 from miles_records import expand_event, extent, f32, u16, u32
-from miles_v40_pack import CURVE_SHAPES, EDITABLE, NAME_MAX, SELECTION_MODES, SETTINGS
-from miles_v40_occlusion import filter_chain, filters_to_json
+from miles_v40_pack import CURVE_SHAPES, DISTANCE_CURVES, EDITABLE, NAME_MAX, SELECTION_MODES, SETTINGS
+from miles_v40_occlusion import expression, filter_chain, filters_to_json
 from reaudition_stock_catalog import StockCatalog, text_at
 
 NONE = 0xFFFFFFFF
@@ -286,6 +286,14 @@ class EventReader:
             )
         return {"controller": name, "points": points} if name else points
 
+    def native_curve(self, reference):
+        """A curve no control can show, as the bank has it."""
+        base, limit = u32(self.data, 0x88) + reference, u32(self.data, 0x90)
+        if reference & 0x80000000 or base + 8 > limit or base + 8 + (24 * self.data[base] or 8) > limit:
+            raise ValueError("Curve is outside the expression section.")
+        name, raw = expression(self.data, reference)
+        return dict(controller=name, curve=raw.hex())
+
     def controller_domain(self, name):
         strings, base, count = u32(self.project, 0x18), u32(self.project, 0x10), u32(self.project, 0xE4)
         extent(self.project, base, count * 0x2C)
@@ -463,15 +471,20 @@ class EventReader:
                 sends.append(target)
         if sends:
             row["sends"] = sends
-        spatial_fields = {}
+        spatial_fields, native_curves = {}, {}
         for field, offset, limits in (
-            ("distance_gain_db", 0x20, (-96, 12)),
-            ("distance_lowpass_hz", 0x24, (50, 24000)),
-            ("distance_spread", 0x28, (0, 1)),
+            ("distance_gain_db", DISTANCE_CURVES["distance_gain_db"], (-96, 12)),
+            ("distance_lowpass_hz", DISTANCE_CURVES["distance_lowpass_hz"], (50, 24000)),
+            ("distance_spread", DISTANCE_CURVES["distance_spread"], (0, 1)),
         ):
             ref = u32(record, offset)
-            if ref != NONE:
-                self.try_field(spatial_fields, field, lambda: self.curve(ref, (0, 1_000_000), limits, False), reasons)
+            if ref == NONE:
+                continue
+            try:
+                spatial_fields[field] = self.curve(ref, (0, 1_000_000), limits, False)
+            except ValueError as error:
+                native_curves[field] = self.native_curve(ref)
+                reasons.append(f"{field}: {error} The curve of the game is kept as it is.")
         if main_3d:
             row["spatial"] = spatial_fields
         else:
@@ -480,7 +493,12 @@ class EventReader:
                 field != "distance_gain_db" or any(point[1] for point in points)
                 for field, points in spatial_fields.items()
             ):
-                reasons.append("Non-neutral distance processing on a 2D route remains native-only.")
+                for field, offset in DISTANCE_CURVES.items():
+                    if field in spatial_fields:
+                        native_curves[field] = self.native_curve(u32(record, offset))
+                reasons.append("The distance curves of a 2D route are kept as they are.")
+        if native_curves:
+            row["native_curves"] = native_curves
 
     def target_action(self, record):
         extent(record, 0, 24)

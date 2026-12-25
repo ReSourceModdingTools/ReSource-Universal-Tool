@@ -16,6 +16,7 @@ import audio_profiles
 from miles_v40_occlusion import (
     chain_controllers,
     controller_inputs,
+    curve_from_json,
     occlusion_axes,
     filters_from_json,
     pack_expression,
@@ -45,6 +46,8 @@ U16_MAX = 0xFFFF
 EFFECT_BUSES = {"reverb_small": 7, "reverb_large": 8, "convolution": 9}
 SETTINGS = struct.pack("<BBHBBH4HI", 13, 1, 5, 0, 0, 8, *([0xFFFF] * 4), 0x7F7FFFFF)
 CURVE_SHAPES = {"linear": 0, "step": 2, "quadratic": 3, "cubic": 6}
+# Where a Play holds the curves over the distance to the listener.
+DISTANCE_CURVES = {"distance_gain_db": 0x20, "distance_lowpass_hz": 0x24, "distance_spread": 0x28}
 SELECTION_MODES = {"random": 1, "avoid_last": 2, "sequence": 3, "shuffle": 4, "switch": 5}
 CONTAINER_TYPES = ("random", "sequence", "property", "blend", "switch")
 PCM_DISTORTION_MODES = {"soft_clip": "Soft saturation", "hard_clip": "Hard clipping"}
@@ -576,6 +579,19 @@ def play_with_audio_defaults(spec, action):
     return resolved
 
 
+def without_falloff(spec):
+    """The events with a 3D Play that nobody gave a distance gain: it is as loud far away as it is close."""
+    names = []
+    for name, event in spec["events"].items():
+        plays = (play_with_audio_defaults(spec, action) for action in event["actions"] if "layers" in action)
+        if any(
+            "spatial" in play and "distance_gain_db" not in {**play["spatial"], **play.get("native_curves", {})}
+            for play in plays
+        ):
+            names.append(name)
+    return sorted(names)
+
+
 def container_layers(raw_layers, containers, controllers, event_name):
     for layer in raw_layers:
         if not isinstance(layer, dict) or "container" not in layer:
@@ -742,6 +758,7 @@ def compile_events(spec, project, intern, expressions, controllers, voice_classe
                     "channel_matrix",
                     "route_mode_flags",
                     "native_scalar_words",
+                    "native_curves",
                     "filters",
                 ),
             )
@@ -927,17 +944,26 @@ def compile_events(spec, project, intern, expressions, controllers, voice_classe
 
 def apply_play_authoring(play, action, routes, expressions, controllers, used, intern, classes, gain_db):
     spatial = "spatial" in action
-    if spatial:
-        settings = action["spatial"]
-        keys(settings, (), ("distance_gain_db", "distance_lowpass_hz", "distance_spread"))
-        for field, offset, limits, default in (
-            ("distance_gain_db", 0x20, (GAIN_MIN, GAIN_MAX), [[0, 0]]),
-            ("distance_lowpass_hz", 0x24, (50, 24000), None),
-            ("distance_spread", 0x28, (0, 1), None),
-        ):
-            if field in settings or default is not None:
-                ref = curve(expressions, settings.get(field, default), (0, 1000000), limits, field)
-                struct.pack_into("<I", play, offset, ref)
+    settings = action.get("spatial", {})
+    native_curves = action.get("native_curves", {})
+    keys(settings, (), DISTANCE_CURVES)
+    keys(native_curves, (), DISTANCE_CURVES)
+    for field, limits in (
+        ("distance_gain_db", (GAIN_MIN, GAIN_MAX)),
+        ("distance_lowpass_hz", (50, 24000)),
+        ("distance_spread", (0, 1)),
+    ):
+        if field in settings:
+            ref = curve(expressions, settings[field], (0, 1000000), limits, field)
+        elif field in native_curves:
+            value = curve_from_json(native_curves[field], field)
+            used.update({value[0]} - {None})
+            ref = pack_expression(value, intern, expressions, append)
+        elif spatial and field == "distance_gain_db":
+            ref = curve(expressions, [[0, 0]], (0, 1000000), limits, field)
+        else:
+            continue
+        struct.pack_into("<I", play, DISTANCE_CURVES[field], ref)
 
     rtpc = action.get("rtpc", {})
     keys(rtpc, (), ("gain_db", "pitch_st"))
@@ -1276,6 +1302,8 @@ def build_project(ship, spec, base, out, *, legacy_source_event=None, stock_proj
         events={name: i for i, name in enumerate(sorted(spec["events"], key=str.casefold))},
         sources=source_results,
     )
+    if no_falloff := without_falloff(spec):
+        result["noFalloff"] = no_falloff
     if custom_buses:
         result.update(dspBuses=custom_buses, dspOutputBuses=dsp_outputs, irSlots=ir_slots)
     if parallel_routes:

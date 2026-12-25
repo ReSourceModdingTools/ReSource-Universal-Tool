@@ -206,6 +206,14 @@ def stock_plays(bank):
             at += length
 
 
+def text(bank, at):
+    # A mapped file has find() but no index().
+    end = bank.find(b'\0', at)
+    if end < 0:
+        raise ValueError('A name in the bank has no end')
+    return bank[at:end].decode()
+
+
 def expression(bank, ref):
     """(controller name or None, the bytes of the expression)."""
     start = u32(bank, 0x88) + ref
@@ -213,8 +221,7 @@ def expression(bank, ref):
     name = u32(raw, 4)
     if name == NONE:
         return None, raw
-    at = u32(bank, 0x80) + name
-    return bank[at : bank.index(b'\0', at)].decode(), raw
+    return text(bank, u32(bank, 0x80) + name), raw
 
 
 def pack_expression(value, intern, expressions, append):
@@ -234,7 +241,7 @@ def filter_chain(bank, ref):
             (index, None if value == NONE else expression(bank, value), literal if value == NONE else 0)
             for index, value, literal in struct.iter_unpack('<3I', bank[at + 8 : at + 8 + 12 * count])
         )
-        label = bank[strings + label : bank.index(b'\0', strings + label)].decode()
+        label = text(bank, strings + label)
         chain.append((label, flags, properties))
         at += 8 + 12 * count
         if last:
@@ -268,6 +275,13 @@ def filters_to_json(chain):
     ]
 
 
+def curve_from_json(item, label):
+    raw = bytes.fromhex(item['curve'])
+    if len(raw) < 16 or len(raw) != 8 + (24 * raw[0] or 8):
+        raise ValueError(f'The curve of {label} is damaged')
+    return item['controller'], raw
+
+
 def filters_from_json(rows):
     chain = []
     for row in rows:
@@ -275,10 +289,7 @@ def filters_from_json(rows):
         for item in row['properties']:
             value = None
             if 'curve' in item:
-                raw = bytes.fromhex(item['curve'])
-                if len(raw) < 16 or len(raw) != 8 + (24 * raw[0] or 8):
-                    raise ValueError(f"The curve of filter {row['name']} is damaged")
-                value = item['controller'], raw
+                value = curve_from_json(item, f"filter {row['name']}")
             properties.append((item['index'], value, item.get('value', 0)))
         chain.append((row['name'], row['flags'], tuple(properties)))
     return tuple(chain)

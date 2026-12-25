@@ -747,6 +747,8 @@ class PropertyInspector:
                         spatial["distance_lowpass_hz"] = points
                     else:
                         spatial.pop("distance_lowpass_hz", None)
+                if any((key in row) != (key in record) for key in ("spatial", "force_2d")):
+                    row.pop("native_curves", None)  # the curves of the game belong to the positioning it had
                 if kind == "play":
                     owner.events[name]["actions"][index] = row
                 else:

@@ -303,10 +303,35 @@ float function PodCorridor( Pod pod, vector spot, float height )
         if ( ground.startSolid || ground.fraction >= 1.0 || fabs( ground.endPos.z - spot.z ) > POD_LEVEL )
             return 0.0
     }
+    // High ground leaves less of the fall below the top of the world.
+    height *= PartInWorld( spot, spot + < 0, 0, height >, POD_MINS, POD_MAXS )
+    if ( height <= 0.0 )
+        return 0.0
     TraceResults up = TraceHull( spot, spot + < 0, 0, height >, POD_MINS, POD_MAXS, [ pod.body ], TRACE_MASK_NPCSOLID, TRACE_COLLISION_GROUP_NONE )
     if ( up.startSolid || ( up.fraction < 1.0 && !up.hitSky ) )
         return 0.0
     return height * up.fraction
+}
+
+// How much of a way, 0 to 1, something of this size can go before it leaves the space the engine has. It refuses to put
+// anything further out, sky or not.
+float function PartInWorld( vector from, vector to, vector mins, vector maxs )
+{
+    float limit = MAX_WORLD_COORD
+    float part = PartOfAxis( from.x, to.x, mins.x, maxs.x, limit )
+    part = min( part, PartOfAxis( from.y, to.y, mins.y, maxs.y, limit ) )
+    return min( part, PartOfAxis( from.z, to.z, mins.z, maxs.z, limit ) )
+}
+
+float function PartOfAxis( float from, float to, float low, float high, float limit )
+{
+    if ( from + high >= limit || from + low <= -limit )
+        return 0.0
+    if ( to + high > limit )
+        return ( limit - high - from ) / ( to - from )
+    if ( to + low < -limit )
+        return ( -limit - low - from ) / ( to - from )
+    return 1.0
 }
 
 // Whether somebody of this man's size can walk away from there, and nothing stands between it and the place he comes from.
@@ -676,6 +701,7 @@ string function PlanShip( Ship ship, entity caller, vector place, float nearest,
             float yaw = first + 45.0 * turn
             vector forward = AnglesToForward( < 0, yaw, 0 > )
             vector start = hover - forward * SHIP_AWAY + < 0, 0, SHIP_RISE >
+            start = hover + ( start - hover ) * PartInWorld( hover, start, SHIP_MINS, SHIP_MAXS )
             TraceResults flight = TraceHull( hover, start, SHIP_MINS, SHIP_MAXS, [], TRACE_MASK_NPCWORLDSTATIC, TRACE_COLLISION_GROUP_NONE )
             // Under a low sky it comes from as far as the sky lets it, and it warps in before a wall that is far enough
             // away. It needs its own length at least.
@@ -1013,11 +1039,13 @@ void function ShipGoes( Ship ship )
     else
     {
         vector away = AnglesToForward( < 0, ship.yaw, 0 > ) * SHIP_AWAY + < 0, 0, SHIP_RISE >
+        float way = Length( away )
+        away *= PartInWorld( ship.hover, ship.hover + away, SHIP_MINS, SHIP_MAXS )
         TraceResults flight = TraceHull( ship.hover, ship.hover + away, SHIP_MINS, SHIP_MAXS, [ body ], TRACE_MASK_NPCWORLDSTATIC, TRACE_COLLISION_GROUP_NONE )
         vector to = flight.endPos
         if ( flight.startSolid || ( flight.fraction < 1.0 && !flight.hitSky ) )
             to = ship.start
-        float seconds = max( ship.seconds * Distance( ship.hover, to ) / Length( away ), 0.1 )
+        float seconds = max( ship.seconds * Distance( ship.hover, to ) / way, 0.1 )
         ship.mover.NonPhysicsMoveTo( ship.mover.GetOrigin() + to - ship.hover, seconds, seconds * 0.5, 0.0 )
         wait seconds
     }
@@ -1039,18 +1067,21 @@ bool function ShipClipIsFree( Ship ship )
     Attachment first = model.Anim_GetAttachmentAtTime( SHIP_LEAVES, "ORIGIN", 0.0 )
     vector before = ship.hover
     bool isFree = true
+    bool isPastSky = false
     for ( int i = 1; i <= SHIP_SAMPLES; i++ )
     {
         Attachment next = model.Anim_GetAttachmentAtTime( SHIP_LEAVES, "ORIGIN", seconds * i / SHIP_SAMPLES )
         vector at = ship.hover + NpcIntellect_TurnBy( next.position - first.position, ship.angles.y )
         TraceResults sweep = TraceHull( before, at, SHIP_MINS, SHIP_MAXS, [ body ], TRACE_MASK_NPCWORLDSTATIC, TRACE_COLLISION_GROUP_NONE )
-        if ( sweep.startSolid || ( sweep.fraction < 1.0 && !sweep.hitSky ) )
+        bool isBlocked = !isPastSky && ( sweep.startSolid || ( sweep.fraction < 1.0 && !sweep.hitSky ) )
+        if ( isBlocked || PartInWorld( before, at, SHIP_MINS, SHIP_MAXS ) < 1.0 )
         {
             isFree = false
             break
         }
+        // Past the sky nothing is in its way, only the end of the world still counts.
         if ( sweep.fraction < 1.0 )
-            break
+            isPastSky = true
         before = at
     }
     model.Destroy()

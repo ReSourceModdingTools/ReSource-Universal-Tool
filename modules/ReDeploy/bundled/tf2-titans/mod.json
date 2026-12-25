@@ -5,7 +5,8 @@
   "category": "titanfall2",
   "order": 95,
   "needs": [
-    "asset-limits"
+    "asset-limits",
+    "vmt-materials"
   ],
   "sources": [
     "tf2"

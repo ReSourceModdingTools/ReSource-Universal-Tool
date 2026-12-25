@@ -1469,6 +1469,12 @@ def _convert_material_job(index, row, job, options):
         return _convert_material_row(index, row, job, options)
 
 
+def _owner_suffix(row):
+    """Name what the owning meshes changed in the shader, so that independently merged batches keep both variants."""
+    frame = '_frame_float32' if row.get('_material_frame_encoding') == 'float32' else ''
+    return frame + ('_no_vertex_color' if row.get('_material_vertex_color') is False else '')
+
+
 def _convert_material_row(index, row, job, options):
     source = Path(row['path'])
     report = {'warnings': [], 'events': []}
@@ -1483,7 +1489,7 @@ def _convert_material_row(index, row, job, options):
             root,
             job,
             f'port_material_{index}',
-            material_name(relative + ('_frame_float32' if row.get('_material_frame_encoding') == 'float32' else '')),
+            material_name(relative + _owner_suffix(row)),
             row['_owner_family'],
             row.get('_material_frame_encoding', 'packed'),
         )
@@ -1492,10 +1498,9 @@ def _convert_material_row(index, row, job, options):
     relative = material_route_key(relative, fold=False)
     source_relative = relative
     relative = material_name(relative)
+    if suffix := _owner_suffix(row):
+        relative = material_name(relative + suffix)
     if row.get('_material_frame_encoding', 'packed') == 'float32':
-        # Material and shader identities must differ from the packed
-        # frame variant, including across independently merged batches.
-        relative = material_name(relative + '_frame_float32')
         report['normal_tangent_profile'] = 'float32'
     selected_route = None
     if row['action'] == 'Convert hologram':

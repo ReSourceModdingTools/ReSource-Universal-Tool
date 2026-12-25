@@ -122,6 +122,19 @@ def fingerprint(path):
     return {'size': st.st_size, 'mtime_ns': st.st_mtime_ns}
 
 
+def read_files(rows):
+    """What a job declares about the files it read, for the project cache: path -> size and time when it was read."""
+    return {row['path']: row['fingerprint'] for row in rows if row.get('fingerprint')}
+
+
+def searched_folders(rows):
+    """Folders where a new file would change the result: those the user chose, and those that lacked something."""
+    return sorted({
+        row['_root'] for row in rows
+        if row.get('_root') and (row.get('_chosen_folder') or row.get('missing_dependencies') or row.get('_fallback_materials'))
+    })
+
+
 def _read_prefix(path, size):
     """Read at most ``size`` leading bytes without loading the whole file."""
     with Path(path).open('rb') as stream:
@@ -688,7 +701,7 @@ def _add_break_pieces(rows, rows_by_path, target, dependencies, evidence, option
 
 def scan(paths, target, dependencies=None, emit=None, cancel=None, evidence=None, options=None, *, model_results=None):
 
-    rows, seen = [], set()
+    rows, seen, chosen = [], set(), set()
     inspections = []
     from port_packages import real_paths, tree_files
     real = real_paths()
@@ -721,6 +734,8 @@ def scan(paths, target, dependencies=None, emit=None, cancel=None, evidence=None
                 if research_adapter.is_export_receipt(file):
                     continue
             seen.add(key)
+            if file != path:
+                chosen.add(key)
             inspections.append((resolved, root, local_evidence, options))
     # A large model must not serialize the independent texture and shader checks.
     models = []
@@ -733,6 +748,8 @@ def scan(paths, target, dependencies=None, emit=None, cancel=None, evidence=None
             batch, _inspect_all([item for _, item in batch], target, dependencies, options, cancel, limit)
         ):
             rows[index] = row
+            if row['path'].casefold() in chosen:
+                row['_chosen_folder'] = True
     del inspections, models, other
     if evidence is None:
         evidence = {key: value for item in automatic_evidence.values() for key, value in item.items()}
@@ -1099,7 +1116,7 @@ def apply_map_material_fallback(row, found, absent):
         row['missing_dependencies'] = [item for item in row['missing_dependencies'] if item not in removed]
 
 
-def prepare_model_dependencies(rows, run, target, dependencies, options, emit, cancel):
+def prepare_model_dependencies(rows, run, target, dependencies, options, emit, cancel, reads):
     """Unify selected loose exports, then batch-fetch only absent dependencies."""
     import port_models, port_materials, port_resolution, port_packages
     models = [r for r in rows if r['action'] == 'Convert model']
@@ -1131,10 +1148,12 @@ def prepare_model_dependencies(rows, run, target, dependencies, options, emit, c
         else:
             target_file = safe_copy(source, root, shared, link_all=True)
             copied[key] = (target_file, stamp)
+            reads[str(source)] = stamp
         origins.setdefault(str(target_file), set()).update(owner_ids)
         if source.suffix.casefold() == '.json':
             uber = source.with_suffix('.uber')
             if uber.is_file():
+                reads[str(uber)] = fingerprint(uber)
                 safe_copy(uber, root, shared, link_all=True)
         return target_file
     # All explicitly selected/automatically discovered local files are context.
@@ -1960,6 +1979,10 @@ def run_port(rows, options, emit=None, cancel=None):
         'assets': [],
         'warnings': ['Offline validation does not establish in-game compatibility.'],
     }
+    expanded = []
+    reads = read_files(rows)
+    for package in dict.fromkeys(package for row in rows for package in row.get('_packages', ())):
+        reads[package] = fingerprint(Path(package))
     converter_path = str(HERE / 'shader_tool/converter-prototype')
     for directory in (str(HERE / 'shader_tool'), converter_path):
         if directory not in sys.path:
@@ -1976,7 +1999,6 @@ def run_port(rows, options, emit=None, cancel=None):
         if options.get('model_backend') != 'serial':
             start_workers(len(rows), WORKER_MODULES)
         emit({'kind': 'stage', 'stage': 'inspect', 'count': len(rows)})
-        expanded = []
         for row in rows:
             check_cancel(cancel)
             work = 'export and inspect' if '_request' in row else 'check'
@@ -2037,7 +2059,9 @@ def run_port(rows, options, emit=None, cancel=None):
                         raise ValueError('Source changed since inspection; inspect again: ' + row['path'])
                     expanded.append(row)
         emit({'kind': 'stage', 'stage': 'dependencies', 'count': len(expanded)})
-        expanded = prepare_model_dependencies(expanded, run, target, dependencies, options, emit, cancel)
+        expanded = prepare_model_dependencies(
+            expanded, run, target, dependencies, options, emit, cancel, reads
+        )
         for row in expanded:
             for route, family in row.get('_fallback_materials', []):
                 warning = f"{row['path']} missing material {route} in supplied sources. Using Basic {family} defaults."
@@ -2556,6 +2580,10 @@ def run_port(rows, options, emit=None, cancel=None):
         event(emit, str(error))
         raise
     finally:
+        # Files the run made for itself are not sources.
+        sources = {path: stamp for path, stamp in reads.items() if not Path(path).is_relative_to(run)}
+        searched = [folder for folder in searched_folders([*rows, *expanded]) if not Path(folder).is_relative_to(run)]
+        (run / 'source-files.json').write_text(json.dumps({'inputs': sources, 'source_folders': searched}, indent=2) + '\n', encoding='utf-8')
         report['work_cache'] = cache_summary(work_cache) if options.get('deduplicate', True) else {'enabled': False}
         scope.close()
         log.close()

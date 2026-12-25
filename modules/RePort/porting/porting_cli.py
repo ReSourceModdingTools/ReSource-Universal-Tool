@@ -872,6 +872,7 @@ def execute(args, emit, cancel):
             'valid': True,
             'scope': 'structural loose-file inspection',
             'rows': rows,
+            'source_folders': core.searched_folders(rows),
         }, 0
     inputs, request, target = inputs_and_target(args)
     options = selection_options(args)
@@ -888,6 +889,7 @@ def execute(args, emit, cancel):
             'request': str(Path(request).resolve()) if request else None,
             'ready': bool(rows) and all(str(row.get('status', '')).lower() == 'ready' for row in rows),
             'rows': rows,
+            'source_folders': core.searched_folders(rows),
             **options,
         }
         if args.command == 'plan' and args.save:

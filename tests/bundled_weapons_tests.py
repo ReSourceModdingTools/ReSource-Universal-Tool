@@ -981,6 +981,17 @@ class FireModeTests(unittest.TestCase):
                          'offhand_melee': 'offhandMelee', 'offhand_melee_hybrid': 'offhandMeleeHybrid'}.items():
             self.assertEqual(self.modes(old).count('"fire_mode" "%s"' % new), 2, old)
 
+    def test_the_range_of_the_kick_scale_is_written_for_both_axes(self):
+        text = 'WeaponData\n{\n"viewkick_scale_valueLerpStart" "5"\nMods\n{\na\n{\n"viewkick_scale_valueLerpEnd" "150"\n}\n}\n}\n'
+        text = weapon_config.adapt_s3_weapon_config(text)
+        settings = weapon_config.scalar_settings(text)
+        self.assertEqual([settings.get(f'viewkick_scale_{axis}_valueLerpStart') for axis in ('pitch', 'yaw')], ['5', '5'])
+        self.assertEqual(
+            weapon_config.config_mods(text)['a'],
+            {'viewkick_scale_pitch_valueLerpEnd': '150', 'viewkick_scale_yaw_valueLerpEnd': '150'},
+        )
+        self.assertNotIn('scale_valueLerp', text)
+
     def test_an_unknown_fire_mode_is_an_error(self):
         with self.assertRaises(ValueError):
             self.modes('offhand_something')

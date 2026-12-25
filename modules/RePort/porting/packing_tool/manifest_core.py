@@ -9,6 +9,7 @@ import copy, json, re, stat, sys, subprocess, datetime, os, threading
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[4] / 'foundation/scripts'))
 import rut_paths  # noqa: E402,F401  (finds every scripts folder)
+import rut_job_log  # noqa: E402
 import rut_streams  # noqa: E402
 import model_break_pieces  # noqa: E402
 
@@ -917,9 +918,10 @@ if __name__ == '__main__':
     from concurrent.futures import ThreadPoolExecutor
 
     try:
+        request = read_json(requestpath)
         # Asset inspection and discovery are file-bound; map keeps row order deterministic.
-        with ThreadPoolExecutor() as pool:
-            state = run(state, read_json(requestpath), map_io=pool.map)
+        with ThreadPoolExecutor() as pool, rut_job_log.build_job(state, request):
+            state = run(state, request, map_io=pool.map)
     except Exception as ex:
         state['status'] = 'Error: ' + str(ex)
         state['errors'] = [str(ex)]

@@ -18,6 +18,7 @@ import time
 sys.path.insert(0, str(Path(__file__).resolve().parents[4] / 'foundation/scripts'))
 import rut_paths  # noqa: E402
 import rut_scratch  # noqa: E402
+import rut_job_log  # noqa: E402
 
 for _folder in ('modules/RePort/porting', 'modules/ReInterface', 'modules/ReInterface/rui', 'modules/ReDeploy/scripts', 'modules/ReAudition/audio_authoring',
                 'modules/ReArmory/rearmory', 'app/scripts'):
@@ -329,6 +330,7 @@ class Mod:
                         f'{self.ui_name}_kept', keep.named([*others, games.game / 'platform']), games.report)
         return [pak] if pak else []
 
+    @rut_job_log.tracked('mod interface', name=lambda self: self.folder.name)
     def convert_widgets(self):
         ui, games = self.spec.get('ui', {}), self.games
         if not self.names.widgets:
@@ -360,6 +362,7 @@ class Mod:
             self.sequence_effects(m for m in self.effect_models if m.casefold() not in ours)
         return self
 
+    @rut_job_log.tracked('mod effects', name=lambda self, *a: self.folder.name)
     def convert_effects(self, tools, own_models):
         """(paks with materials, paks with models, pak with effects). own_models: the job that ports the models of the mod."""
         if not self.names.effects:
@@ -379,6 +382,7 @@ class Mod:
         self.document = effects.bind(self.document, bound, {m: known[m.casefold()] for m in models})
         return paks, model_paks, [effects.write(self.document, self.work / (self.spec['name'] + '_effects.rpak'))]
 
+    @rut_job_log.tracked('mod content', name=lambda self, *a: self.folder.name)
     def make(self, named):
         """named: the job that runs name_effects(). The models are the longest part, so they start before it ends."""
         self.named = named
@@ -505,6 +509,7 @@ def make_all(games, mods, output, name):
     lacking.check(games, mods, scripts, sounds)
 
 
+@rut_job_log.tracked('mod sounds', name=3)
 def add_sounds(games, mods, output, name, ahead=None):
     """1 bank for all the mods of a job: the sound project of the game takes 1 new bank from a job."""
     owner = next((m for m in mods if m.spec.get('sounds', {}).get('bank')), mods[0])

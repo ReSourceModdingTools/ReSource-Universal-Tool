@@ -9,6 +9,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / 'foundation/scripts'))
 import rut_paths  # noqa: E402  (finds every scripts folder and the workspace)
+import rut_job_log  # noqa: E402
 
 
 import rut_paths
@@ -736,7 +737,7 @@ def _dispatch(tool, args, project_path=None):
         cli = (rut_paths.ROOT / 'modules/ReAudition/audio_authoring/ReAuditionCLI.exe')
         if not cli.is_file():
             raise ValueError('The bundled ReAudition module is missing.')
-        return subprocess.call([str(cli), *args], stdin=subprocess.DEVNULL, creationflags=subprocess.CREATE_NO_WINDOW)
+        return rut_job_log.call([str(cli), *args], stdin=subprocess.DEVNULL, creationflags=subprocess.CREATE_NO_WINDOW)
     if tool == 'maps':
         import universal_maps
 
@@ -810,7 +811,7 @@ def _dispatch(tool, args, project_path=None):
         # Native EFCT editor CLI (efct-new / efct-pack / efct-unpack / efct-templates).
         if not args:
             args = ['efct-templates']
-        return subprocess.call(
+        return rut_job_log.call(
             [str(HOST), *args],
             stdin=subprocess.DEVNULL,
             stdout=sys.stdout,
@@ -820,7 +821,7 @@ def _dispatch(tool, args, project_path=None):
     if tool in ('atlas', 'shader-design'):
         # The native CLI owns the implementation; omit --project to avoid
         # recursively observing this same dispatch in the native host.
-        return subprocess.call(
+        return rut_job_log.call(
             [str(HOST), tool, *args],
             stdin=subprocess.DEVNULL,
             stdout=sys.stdout,
@@ -940,16 +941,25 @@ def main(argv=None):
             HOST = Path(value).resolve()
         else:
             project_path = Path(value).expanduser().resolve()
+    if args[:1] == ['jobs']:
+        # Status and logs of running and earlier jobs; only reads them.
+        return rut_job_log.main(args[1:])
     configure_paths()
     rut_paths.HOST = HOST
     os.environ['RESOURCE_RESEARCH_HOST'] = str(HOST)
     if not args or args[0] in ('--help', 'help'):
         print(
-            'ReSource Universal Tool: cleanup | project | pipeline | maps | audio | native-analysis | research | catalog | porting | studio | models | shaders | materials | packing | rui | rui-project | sequence | interact | atlas | shader-design | native-audit | particles | menu-lighting | runtime-diagnostics | plugins | source-bloom | source-exposure | source-customization'
+            'ReSource Universal Tool: jobs | cleanup | project | pipeline | maps | audio | native-analysis | research | catalog | porting | studio | models | shaders | materials | packing | rui | rui-project | sequence | interact | atlas | shader-design | native-audit | particles | menu-lighting | runtime-diagnostics | plugins | source-bloom | source-exposure | source-customization'
         )
         return 0
     tool, args = args[0], args[1:]
     tool = {'research': 'retriever', 'reconnect': 'interact'}.get(tool, tool)  # renamed modules, stable ids
+    with rut_job_log.job(tool, args) as job:
+        job['code'] = _run(tool, args, project_path)
+    return job['code']
+
+
+def _run(tool, args, project_path):
     if tool == 'studio' and args[:1] == ['preview-source']:
         # Transient viewport builds must never register scratch assets in a project.
         # --animation: rig and sequences only, for animation SMD/DMX files without geometry.

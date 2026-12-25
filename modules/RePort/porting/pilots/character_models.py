@@ -2,6 +2,10 @@
 
 import json
 from pathlib import Path
+import sys
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[4] / 'foundation/scripts'))
+import rut_job_log  # noqa: E402
 
 import port_models
 from resource_model.animations import declares_viewmodel
@@ -61,6 +65,7 @@ class Characters(tf2port.Port):
         return [{'collision': u['collision'], 'units': [u]} for u in units]
 
 
+@rut_job_log.tracked('character models', name=1)
 def port(names, pack, *, props=(), tools, source, profile, game, work, report=lambda text: None):
     """1 pak with these models. Returns (pak, {source path: route in the game}).
 

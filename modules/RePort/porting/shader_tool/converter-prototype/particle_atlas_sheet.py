@@ -8,6 +8,11 @@ no decompression, image resampling or source script execution is involved.
 
 import math
 import struct
+import sys
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[5] / 'foundation/scripts'))
+import rut_job_log  # noqa: E402
 
 FORMATS = {8: (61, 1, 1), 13: (72, 8, 4), 15: (78, 16, 4)}
 MAX_BYTES = 64 * 1024 * 1024
@@ -133,8 +138,9 @@ def _atlas_sheet(data, *, layered):
     return bytes(dds), txan, tuple(rects)
 
 
-def convert_sheet(data):
-    """Prefer the compact native array layout; retain full atlas for irregular UVs.
+@rut_job_log.tracked('atlas', name=lambda data, name='VTF': name, note=lambda made, *a, **k: f'{len(made[2]) or 1} images, {rut_job_log.dds(made[0])}')
+def convert_sheet(data, name='VTF'):
+    """Prefer the compact native array layout; retain full atlas for irregular UVs. name: what the job log calls it.
 
     Uniform non-unit source durations use the existing native TXAN time-scale
     field. The independent S3 explosion sheet preserves the same 16/4/128 rows.

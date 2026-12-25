@@ -31,6 +31,7 @@ import shutil  # noqa: E402
 import tempfile  # noqa: E402
 
 sys.path.append(str(rut_paths.ROOT / 'modules/ReAudition/audio_authoring'))
+import rut_job_log  # noqa: E402
 import mod_banks  # noqa: E402
 from bundled_progress import Progress, measured  # noqa: E402
 import universal_redeploy as redeploy  # noqa: E402
@@ -279,7 +280,8 @@ def install(game, wanted, chosen=None, update=False, report=lambda text: None):
     for at, ident in enumerate(order):
         mod = mods[ident]
         report(f"{mod['label']}")
-        with tempfile.TemporaryDirectory(prefix='bundled-', dir=rut_paths.WORKSPACE) as folder:
+        with rut_job_log.item('mod', mod['label'], text=f'{at + 1} of {len(order)}'), \
+             tempfile.TemporaryDirectory(prefix='bundled-', dir=rut_paths.WORKSPACE) as folder:
             with contextlib.redirect_stderr(Progress(sys.stderr, mod['folder'], folder, plan, at)):
                 output = _build(mod, game, sources, Path(folder), report) if mod['mods'] else None
             if output:

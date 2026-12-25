@@ -3,6 +3,11 @@
 from dataclasses import dataclass
 import math
 import struct
+import sys
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[4] / 'foundation/scripts'))
+import rut_job_log  # noqa: E402
 from .format_profiles import studio, studio_shift_from, field_max
 
 
@@ -535,6 +540,7 @@ def _metadata(sk, w):
     w.string(0, 316, _relative_text(data, 0, surface))
 
 
+@rut_job_log.tracked('rig', name='name')
 def convert_rig(data, source_version=None, *, name=None, animation_bank=False):
     sk = parse_skeleton(data, source_version, animation_bank=animation_bank)
     d = 4 if sk.version in (48, 49, 52) else 0

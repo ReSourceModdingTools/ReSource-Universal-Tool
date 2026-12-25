@@ -8,6 +8,11 @@ from dataclasses import dataclass, field
 import bisect
 import math
 import struct
+import sys
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[4] / 'foundation/scripts'))
+import rut_job_log  # noqa: E402
 
 from .concurrency import memory_byte_budget, INT32_FORMAT_MAX
 from .binary import Reader
@@ -2071,6 +2076,7 @@ def convert_embedded_model_sequences(
     return result
 
 
+@rut_job_log.tracked('animation', name=lambda seq, **k: seq.name, note=lambda r, *a, **k: f'{len(r)} bytes')
 def write_rseq(seq, *, output_season=3, maximum_bytes=OUTPUT_BUDGET_MAX):
     """Allocate independently sized records, then resolve all relative references."""
     maximum_bytes = _output_budget(maximum_bytes)

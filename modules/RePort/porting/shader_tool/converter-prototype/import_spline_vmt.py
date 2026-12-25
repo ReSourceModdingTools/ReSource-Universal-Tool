@@ -6,6 +6,10 @@ import math
 from pathlib import Path, PurePosixPath
 import struct
 from tempfile import TemporaryDirectory
+import sys
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[5] / 'foundation/scripts'))
+import rut_job_log  # noqa: E402
 
 from material_creator import OPAQUE_PASS_FIELDS, save_project
 from particle_vmt import base_texture_reference, card_channels, parse_spritecard, texture_transform
@@ -229,8 +233,9 @@ def original_texture(vmt, relative):
     raise ValueError(f"Keep the extracted materials directory and its original {relative} texture together.")
 
 
-def vtf_to_dds(data, *, alpha_as_red=False):
-    """Rewrap original static mip payloads in the target texture encoding."""
+@rut_job_log.tracked('texture', name=lambda data, name='VTF', **k: name, note=lambda data, *a, **k: rut_job_log.dds(data))
+def vtf_to_dds(data, *, alpha_as_red=False, name='VTF'):
+    """Rewrap original static mip payloads in the target texture encoding. name: what the job log calls it."""
     if len(data) < 63 or data[:4] != b"VTF\0":
         raise ValueError("Expected a bounded VTF header.")
     major, minor = struct.unpack_from('<II', data, 4)
@@ -461,9 +466,9 @@ def import_spline_vmt(vmt, destination, package_name, material_name, profile=Non
     atlas_rects = ()
     animated = has_sheet(original)
     if animated:
-        image, txan, atlas_rects = convert_sheet(original)
+        image, txan, atlas_rects = convert_sheet(original, name=texture)
     else:
-        image = vtf_to_dds(original)
+        image = vtf_to_dds(original, name=texture)
     with TemporaryDirectory(prefix="resource-spline-") as temp:
         folder = Path(temp)
         dds = folder / "albedo.dds"

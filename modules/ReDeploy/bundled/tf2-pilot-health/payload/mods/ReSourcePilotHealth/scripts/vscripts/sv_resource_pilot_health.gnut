@@ -59,9 +59,16 @@ void function ResourcePilotHealth_Think( entity player )
 {
 	player.EndSignal( "OnDestroy" )
 
+	float due = Time()
 	while ( true )
 	{
 		wait REGEN_TICK
+
+		// A wait ends at a server frame, so it lasts longer than a tick. Every tick that passed counts, or the healing would
+		// get slower with the frame rate of the server.
+		int ticks = 0
+		for ( ; due + REGEN_TICK <= Time() + 0.001; due += REGEN_TICK )
+			ticks++
 
 		if ( !ResourcePilotHealth_CanRegen( player ) )
 			continue
@@ -69,7 +76,7 @@ void function ResourcePilotHealth_Think( entity player )
 			continue
 
 		float delay = ResourcePilotHealth_GetDelay( player )
-		int amount = REGEN_AMOUNT
+		int amount = REGEN_AMOUNT * ticks
 		if ( StatusEffect_GetSeverity( player, eStatusEffect.stim_visual_effect ) > 0.0 )
 		{
 			delay = min( delay, REGEN_DELAY_STIM )

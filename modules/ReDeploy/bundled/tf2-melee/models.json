@@ -1,7 +1,19 @@
-{
-  "rig": "animrig/weapons/kunai/ptpov_kunai_wraith.rrig",
-  "models": {
-    "mdl/weapons/data_knife/ptpov_resource_data_knife_held.rmdl": "mdl/Weapons/data_knife/ptpov_data_knife.rmdl",
-    "mdl/weapons/kunai/ptpov_resource_kunai_held.rmdl": "mdl/weapons/kunai/ptpov_kunai.rmdl"
+[
+  {
+    "name": "mdl/weapons/data_knife/ptpov_resource_data_knife_held.rmdl",
+    "from": "mdl/Weapons/data_knife/ptpov_data_knife.rmdl",
+    "like": "mdl/Weapons/kunai/ptpov_kunai_wraith.rmdl",
+    "rig": "animrig/weapons/kunai/ptpov_kunai_wraith.rrig"
+  },
+  {
+    "name": "mdl/weapons/data_knife/w_resource_data_knife_held.rmdl",
+    "from": "mdl/Weapons/data_knife/data_knife.rmdl",
+    "like": "mdl/Weapons/kunai/w_kunai_wraith.rmdl"
+  },
+  {
+    "name": "mdl/weapons/kunai/ptpov_resource_kunai_held.rmdl",
+    "from": "mdl/weapons/kunai/ptpov_kunai.rmdl",
+    "like": "mdl/Weapons/kunai/ptpov_kunai_wraith.rmdl",
+    "rig": "animrig/weapons/kunai/ptpov_kunai_wraith.rrig"
   }
-}
+]

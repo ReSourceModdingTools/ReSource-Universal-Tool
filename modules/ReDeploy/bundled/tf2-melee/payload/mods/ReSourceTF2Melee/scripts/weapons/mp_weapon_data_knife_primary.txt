@@ -10,7 +10,7 @@ WeaponData
 	"hud_icon"							"rui/hud/gametype_icons/survival/data_knife"
 
 	"viewmodel"							"mdl/weapons/data_knife/ptpov_resource_data_knife_held.rmdl"
-	"playermodel"						"mdl/weapons/data_knife/data_knife.rmdl"
+	"playermodel"						"mdl/weapons/data_knife/w_resource_data_knife_held.rmdl"
 	"activitymodifier3P"				"kunai"
 
 	// the weapon that gives the attack while this one is in the hand

@@ -19,14 +19,16 @@ EVENTS = {
     'back_shot_low': 'AnimEvent_back_shot_low',
     'mechanical_sparks_sound': 'AnimEvent_mechanical_sparks_sound_event',
 }
+# The game's script is typed, unlike the scripts of the menu: each level of a table needs its type before the next one.
 EXECUTION = """\
 		table tf2Loadout = TF2PilotLoadouts_ResolveExecution( attacker )
-		if ( "execution" in tf2Loadout && "attackerAnimation3p" in tf2Loadout.execution && "targetAnimation3p" in tf2Loadout.execution )
+		table tf2Execution = "execution" in tf2Loadout ? expect table( tf2Loadout.execution ) : {}
+		if ( "attackerAnimation3p" in tf2Execution && "targetAnimation3p" in tf2Execution )
 		{
 			// Both actors use the source pair. The stock synced melee still owns alignment, camera and damage.
-			attackSequence.thirdPersonAnim = tf2Loadout.execution.attackerAnimation3p
-			targetSequence.thirdPersonAnim = tf2Loadout.execution.targetAnimation3p
-			tf2AttackerIsReference = tf2Loadout.execution.isAttackerRef || !target.IsPlayer()
+			attackSequence.thirdPersonAnim = expect string( tf2Execution.attackerAnimation3p )
+			targetSequence.thirdPersonAnim = expect string( tf2Execution.targetAnimation3p )
+			tf2AttackerIsReference = expect bool( tf2Execution.isAttackerRef ) || !target.IsPlayer()
 			if ( !tf2AttackerIsReference )
 			{
 				attackSequence.noParent = false

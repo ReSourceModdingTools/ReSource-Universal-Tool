@@ -498,6 +498,14 @@ class Mod(unittest.TestCase):
             with self.assertRaises(ValueError):
                 stock.write_overrides(folder, lambda route: '', folder / 'mod')
 
+    def test_code_for_typed_game_scripts_types_each_level(self):
+        # The game's compiler refuses a.b.c when a is a table: a.b has no type until `expect` gives it one.
+        code = re.sub(r'//[^\n]*', '', stock.EXECUTION)
+        for name in re.findall(r'\btable (\w+) =', code):
+            self.assertNotRegex(code, rf'\b{name}\.\w+[.\[]')
+            for use in re.finditer(rf'(\w+)\( {name}\.\w+ \)|\b{name}\.\w+', code):
+                self.assertTrue(use[1], use[0])
+
     def test_the_execution_script_gets_the_props_and_sounds(self):
         season = ('global const KNIFE = $"mdl/a.rmdl" // $"b"\nglobal const WALL = $"mdl/wall.rmdl"\nvoid function Make( entity e )\n{\n'
                   '\tCreatePropDynamic( $"mdl/wall.rmdl", e )\n\tPlay( "Theme" )\n}\nvoid function Own()\n{\n\tPlay( "Theme" )\n}\n')

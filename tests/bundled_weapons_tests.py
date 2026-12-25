@@ -972,5 +972,25 @@ class LackingRuleTests(unittest.TestCase):
         self.assertEqual(['asset rui/new (Mod/overrides/scripts/vscripts/a.nut)'], errors)
 
 
+class SingleBoneModels(unittest.TestCase):
+    def result(self, flags, pose=(0, 0, 0, 0, 0, 0, 1, 0, 0, 0)):
+        """What the reader says about a model with 1 bone and no geometry: the check that stops it."""
+        import port_models
+
+        data = bytes(32) + struct.pack('<10f', *pose) + bytes(200)
+        fields = {'flags': flags, 'boneindex': 0, 'vvd_offset': 0, 'vvd_size': 0}
+        with mock.patch.object(port_models, '_hdr', lambda _, field, version=None: fields[field]):
+            with self.assertRaises(ValueError) as stopped:
+                port_models._static_single_bone_source(data, [('root', -1)], [], 0, 0)
+        return str(stopped.exception)
+
+    def test_loose_physics_models_are_read_like_static_props(self):
+        self.assertIn('lacks embedded VVD geometry', self.result(0x800011))
+        self.assertEqual(self.result(0x800001), self.result(0x800011))
+
+    def test_a_moved_root_is_still_refused(self):
+        self.assertIn('identity rest root', self.result(0x800001, (1, 0, 0, 0, 0, 0, 1, 0, 0, 0)))
+
+
 if __name__ == '__main__':
     unittest.main()

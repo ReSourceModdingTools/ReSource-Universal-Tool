@@ -1088,7 +1088,8 @@ bool function ShipClipIsFree( Ship ship )
     for ( int i = 1; i <= SHIP_SAMPLES; i++ )
     {
         Attachment next = model.Anim_GetAttachmentAtTime( SHIP_LEAVES, "ORIGIN", seconds * i / SHIP_SAMPLES )
-        vector at = ship.hover + NpcIntellect_TurnBy( next.position - first.position, ship.angles.y )
+        // Both are places in the world: the model already stands there turned as the ship is.
+        vector at = ship.hover + next.position - first.position
         TraceResults sweep = TraceHull( before, at, SHIP_MINS, SHIP_MAXS, [ body ], TRACE_MASK_NPCWORLDSTATIC, TRACE_COLLISION_GROUP_NONE )
         bool isBlocked = !isPastSky && ( sweep.startSolid || ( sweep.fraction < 1.0 && !sweep.hitSky ) )
         if ( isBlocked || PartInWorld( before, at, SHIP_MINS, SHIP_MAXS ) < 1.0 )

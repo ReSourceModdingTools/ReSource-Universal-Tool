@@ -107,18 +107,23 @@ def add_types(game, folder):
     kv.write_config(_settings_file(out, SETTINGS['index']), text, bom)
 
 
-def edit_types(game, folder, edits_file):
-    """Set values of the game's own NPC types: {"npc_x.txt": [{"key", "value", "when": "[$mp]" for that row only}]}."""
+def set_values(game, folder, name, edits):
+    """Set values of 1 of the game's own NPC types: [{"key", "value", "when": "[$mp]" for that row only}]."""
     out = Path(folder) / 'overrides'
+    text, bom = kv.read_config(ai_data.required([out, game], SETTINGS['folder'], name))
+    for edit in edits:
+        rows = [n for n in ai_data.settings_block(text).children if n.key.value.casefold() == edit['key'].casefold()
+                and (kv._node_end(text, n)[0] or '').strip('[]') == edit.get('when', '').strip('[]')]
+        if len(rows) != 1:
+            raise ValueError(f'{name} of this Season 3 has {len(rows)} rows {edit["key"]} {edit.get("when", "")}')
+        text = kv._replace_token(text, rows[0].value, edit['value'])
+    kv.write_config(_settings_file(out, name), text, bom)
+
+
+def edit_types(game, folder, edits_file):
+    """Set values of the game's own NPC types: {"npc_x.txt": edits for set_values}."""
     for name, edits in json.loads(Path(edits_file).read_text(encoding='utf-8')).items():
-        text, bom = kv.read_config(ai_data.required([out, game], SETTINGS['folder'], name))
-        for edit in edits:
-            rows = [n for n in ai_data.settings_block(text).children if n.key.value.casefold() == edit['key'].casefold()
-                    and (kv._node_end(text, n)[0] or '').strip('[]') == edit.get('when', '').strip('[]')]
-            if len(rows) != 1:
-                raise ValueError(f'{name} of this Season 3 has {len(rows)} rows {edit["key"]} {edit.get("when", "")}')
-            text = kv._replace_token(text, rows[0].value, edit['value'])
-        kv.write_config(_settings_file(out, name), text, bom)
+        set_values(game, folder, name, edits)
 
 
 def route_settings(game, folder, routes):

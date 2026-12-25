@@ -1,0 +1,120 @@
+"""Titans that work: their classes, NPC types, behaviors and loadouts from Titanfall 2, and the game's own Titan scripts brought back."""
+
+import csv
+from pathlib import Path
+import sys
+
+import rut_paths
+
+HERE = Path(__file__).resolve().parent
+for _folder in ('modules/RePort/porting', 'modules/ReBuild/ai_authoring', 'modules/ReInterface/rui'):
+    if str(rut_paths.ROOT / _folder) not in sys.path:
+        sys.path.insert(0, str(rut_paths.ROOT / _folder))
+
+import ai_data  # noqa: E402
+import npc_mods  # noqa: E402
+import rui_hud  # noqa: E402
+import titan_classes  # noqa: E402
+import titan_npcs  # noqa: E402
+import titans  # noqa: E402
+import universal_tf2port as tf2port  # noqa: E402
+from pilots import config_edits  # noqa: E402
+from weapons.source_files import SourceFiles  # noqa: E402
+
+FOLDER = 'mods/ResourceTitanGameplay'
+BODIES = 'mods/ResourceTitans/paks/Win64/tf2_titans.rpak'  # made by tf2-titans
+DATA = 'scripts/vscripts/sh_resource_tf2_titan_data.gnut'
+ENGLISH = 'resource/r1_english.txt'
+
+
+def write(path, text):
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(text, encoding='utf-8', newline='\n')
+
+
+def converted_models(job, tools, profile, source, names):
+    """{source model: its place in Season 3} from the pak with the Titans, which is installed before."""
+    pak = job.game / BODIES
+    if not pak.is_file():
+        raise ValueError(f'Install Titan Assets first: {BODIES} is not in {job.game}')
+    content, routes = [a['name'] for a in tf2port.made(tools, pak).values() if a['type'] == 'mdl_'], {}
+    for name, found in zip(names, source.named_models(names)):
+        if not found:
+            continue
+        places = tf2port.ported_routes(profile, content, found[1], found[2])
+        if len(places) != 1:
+            raise ValueError(f'{BODIES} has {len(places)} models for {name}. Install Titan Assets again.')
+        routes[name] = places[0]
+    return routes
+
+
+def table(tools, pak, name, work):
+    tools._json(['export', pak, '--type', 'dtbl', '--guid', tf2port.name_guid(f'datatable/{name}.rpak'), '--no-auto-dependencies', '--out', work])
+    path = next(work.rglob('*.csv'), None)
+    if path is None:
+        raise ValueError(f'{pak} has no table {name}')
+    with path.open(encoding='utf-8', newline='') as stream:
+        return list(csv.DictReader(stream))[:-1]  # the last row has the types of the columns
+
+
+def labels(job, files):
+    """'#KEY' -> the text of the source game when this Season 3 does not know the key."""
+    known = set()
+    for path in (job.game / 'platform/resource/localization').rglob('*english*.txt'):
+        known |= config_edits.translations(path.read_bytes()).keys()
+    words = config_edits.translations(files.unpack([ENGLISH])[ENGLISH].read_bytes())
+    return lambda key: config_edits.labelled(key, known, words).replace('"', "'")
+
+
+def npc_types(job, folder, files, classes, routes):
+    """Write the types with their behaviors. Season 3 has 2 of the types itself; those get the class and body of the source game."""
+    texts, missing = titan_npcs.types(files.names, files.text, classes)
+    if missing:
+        job.report(f'{len(missing)} NPC types name a class that Titanfall 2 itself does not have: ' + ', '.join(sorted(missing)))
+    out, label = folder / 'overrides', labels(job, files)
+    index = {name.casefold() for name in ai_data.index_names([job.game])}
+    for name, text in texts.items():
+        if f'{name}.txt' in index:
+            own = titan_npcs.flat(text)
+            rows = [(key, pattern.search(own)) for key, pattern in (('DefaultModelName', titan_npcs.MODEL), ('npc_titan_player_settings', titan_npcs.CLASS))]
+            values = {key: titan_npcs.convert(found[0], routes, classes).split('"')[1] for key, found in rows if found}
+            npc_mods.set_values(job.game, folder, f'{name}.txt', [{'key': k, 'value': v} for k, v in values.items()])
+        else:
+            write(out / titan_npcs.SETTINGS / f'{name}.txt', titan_npcs.convert(text, routes, classes, label))
+    npc_mods.add_types(job.game, folder)
+
+    have = {name.casefold() for name in ai_data.behavior_names([job.game])}
+    wanted = [name for name in titan_npcs.behaviors(texts) if name not in have]
+    for name in wanted:
+        write(out / titan_npcs.BEHAVIORS / f'{name}.txt', files.text(f'{titan_npcs.BEHAVIORS}{name}.txt').replace('\r\n', '\n'))
+    listed = ai_data.required([job.game], *(ai_data.BEHAVIOR[k] for k in ('folder', 'index')))
+    write(out / titan_npcs.BEHAVIORS / listed.name, '\n'.join([listed.read_text(encoding='utf-8-sig').rstrip(), *wanted, '']))
+    return sorted(texts)
+
+
+def build(job):
+    ((source_id, root),) = job.sources.items()
+    folder = job.output / FOLDER
+    # A changed Season 3 script stops the job before the long part.
+    for edits in sorted((HERE / 'edits').glob('*.json')):
+        npc_mods.edit_scripts(job.game, folder, edits)
+    profile, tools = tf2port.load_profile(), tf2port.Tools()
+    source = tf2port.Source(tools, profile, source_id, root)
+    files = SourceFiles(tools, source, job.work / 'files')
+    rows = titan_classes.roster(files.names, files.text)
+    if not rows:
+        raise ValueError(f'{source.data["label"]} has no Titan classes')
+    everything = titans.roster(files.names, files.text)
+    routes = converted_models(job, tools, profile, source, sorted({m for r in rows for m in r['models']} | set(titans.models(everything))))
+    common = rui_hud.newest(Path(root) / rui_hud.SOURCE_PAKS, 'common', source.data['patch_suffix'])
+    properties = table(tools, common, 'titan_properties', job.work / 'table')
+    kinds = npc_types(job, folder, files, {row['id'] for row in rows}, routes)
+    write(folder / DATA, titan_npcs.script(rows, properties, kinds, sorted(set(routes.values()))))
+    job.report(f'Making {len(rows)} Titan classes and {len(kinds)} NPC types')
+    for platform in profile['port']['platforms']:
+        stock = job.game / 'paks' / platform / 'common.rpak'
+        if stock.is_file():
+            work = job.work / 'classes' / platform
+            work.mkdir(parents=True, exist_ok=True)
+            pak = titan_classes.build(rows, routes, tools=tools, stock=stock, server=Path(root) / 'server.dll', work=work, report=job.report)
+            tf2port.stage_paks([pak], folder, platform)

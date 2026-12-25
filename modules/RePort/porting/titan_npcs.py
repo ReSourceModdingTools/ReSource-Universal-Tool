@@ -1,0 +1,83 @@
+"""NPC types and behaviors of the Titans of Titanfall 2 for Season 3, and the data of their loadouts as a script."""
+
+import re
+
+import ai_settings
+import titan_classes
+
+SETTINGS, BEHAVIORS = 'scripts/aisettings/', 'scripts/aibehavior/'
+TYPE = re.compile(rf'{SETTINGS}(npc_titan\w*)\.txt')
+BLOCK = re.compile(r'(?ms)^[ \t]*"?general"?[ \t]*\[(!?)\$(\w+)\]\s*?\n[ \t]*\{[^\n]*\n([^{}]*)^[ \t]*\}[ \t]*\n?')
+VALUE = r'(?im)^([ \t]*"?{}"?[ \t]+)"?([^"\s]+)"?'
+CLASS, MODEL, BEHAVIOR = (re.compile(VALUE.format(k)) for k in ('npc_titan_player_settings', 'DefaultModelName', 'BehaviorSelector'))
+BASE = re.compile(r'(?im)^[ \t]*#base[ \t]+"([^"]+)"')
+LABEL = re.compile(r'(?im)^([ \t]*"?title"?[ \t]+)"?(#\w+)"?')
+PARTS = 'primary', 'melee', 'ordnance', 'special', 'antirodeo', 'coreAbility'  # the same names in the table and the script
+
+
+def flat(text):
+    """The settings as a multiplayer game reads them. Season 3 knows the conditions, but no blocks inside a type."""
+    text = BLOCK.sub(lambda m: m[3] if (m[2].casefold() == 'mp') != bool(m[1]) else '', text.replace('\r\n', '\n'))
+    return titan_classes.multiplayer(text)
+
+
+def convert(text, models, classes, label=lambda key: key):
+    """A type for Season 3: models by their converted route and the class by its settings asset, as the scripts of Season 3 read it."""
+    text = ai_settings.engine_names(flat(text))
+    text = MODEL.sub(lambda m: f'{m[1]}"{models.get(m[2].casefold(), m[2])}"', text)
+    text = CLASS.sub(lambda m: f'{m[1]}"{titan_classes.route(m[2].casefold())}"' if m[2].casefold() in classes else m[0], text)
+    return LABEL.sub(lambda m: f'{m[1]}"{label(m[2])}"', text)
+
+
+def _own(pattern, name, texts):
+    """The value a type has itself or from the types it is based on."""
+    while name in texts:
+        if found := pattern.search(texts[name]):
+            return found[2].casefold()
+        base = BASE.search(texts[name])
+        name = base and base[1].casefold().removesuffix('.txt')
+    return ''
+
+
+def types(names, read, classes):
+    """({type: text}, {type: class}): the types that can be spawned, and those whose class the source game does not have."""
+    texts = {m[1]: read(name) for name in sorted(names) if (m := TYPE.fullmatch(name))}
+    plain = {name: flat(text) for name, text in texts.items()}
+    missing = {name: ident for name in plain if (ident := _own(CLASS, name, plain)) not in classes}
+    return {name: text for name, text in texts.items() if name not in missing}, missing
+
+
+def behaviors(texts):
+    """The behaviors that these types ask for, in lower case."""
+    return sorted({m[2].casefold() for text in texts.values() for m in BEHAVIOR.finditer(flat(text))})
+
+
+def quote(text):
+    return '"' + str(text).replace('\\', '\\\\').replace('"', '\\"') + '"'
+
+
+def _list(kind, name, rows):
+    """A function that returns these rows of a struct, each a list of 'field = value'."""
+    body = [line for row in rows for line in ('\t{', f'\t\t{kind} row', *(f'\t\trow.{r}' for r in row), '\t\tlist.append( row )', '\t}')]
+    return [f'array<{kind}> function {name}()', '{', f'\tarray<{kind}> list', *body, '\treturn list', '}', '']
+
+
+def script(rows, properties, kinds, models):
+    """The script with the data of the Titans: their classes, the loadouts of the source game, the NPC types and the models to load."""
+    known = {row['id'] for row in rows}
+    classes = [[f'settings = $"{titan_classes.route(r["id"])}"', *(f'mods.append( {quote(m)} )' for m in r['settings']['mods'])] for r in rows]
+    loadouts = []
+    for row in properties:
+        sets = {key: row.get(key, '').casefold() for key in ('setFile', 'primeSetFile')}
+        if sets['setFile'] not in known:
+            raise ValueError(f'The Titan {row["titanRef"]} has no class {row["setFile"]}')
+        loadouts.append([f'titanClass = {quote(row["titanRef"])}', f'primeRef = {quote(row.get("primeTitanRef", ""))}',
+                         f'playable = {row["mp_npcUseAllowed"].casefold()}', f'difficulty = {int(row["difficulty"])}',
+                         *(f'{key} = $"{titan_classes.route(name)}"' for key, name in sets.items() if name in known),
+                         *(f'{key} = {quote(row[key])}' for key in PARTS)])
+    prefix = 'ResourceTF2TitanData_'
+    out = [f'global function {prefix}{name}' for name in ('Classes', 'Loadouts', 'Types', 'Models')] + ['']
+    out += _list('ResourceTF2TitanClass', prefix + 'Classes', classes) + _list('ResourceTF2TitanLoadout', prefix + 'Loadouts', loadouts)
+    for kind, name, values in (('string', 'Types', [quote(k) for k in kinds]), ('asset', 'Models', [f'$"{m}"' for m in models])):
+        out += [f'array<{kind}> function {prefix}{name}()', '{', '\treturn [', *(f'\t\t{v},' for v in values), '\t]', '}', '']
+    return '\n'.join(out)

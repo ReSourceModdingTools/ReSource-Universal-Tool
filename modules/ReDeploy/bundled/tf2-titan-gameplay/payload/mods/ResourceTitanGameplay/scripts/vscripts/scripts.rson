@@ -1,0 +1,12 @@
+When: "SERVER || CLIENT"
+Scripts:
+[
+    sh_resource_tf2_titans.gnut
+    sh_resource_tf2_titan_data.gnut
+]
+
+When: "SERVER"
+Scripts:
+[
+    sv_resource_tf2_titan_npcs.gnut
+]

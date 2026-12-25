@@ -40,14 +40,15 @@ void function ClientCodeCallback_ResourceTitanfallHUD_ModInit()
     if ( file.initialized )
         return
     file.initialized = true
+    ResourceTF2EarnMeter_RegisterNetworkVars()
     AddCallback_OnClientScriptInit( ResourceTitanfallHUD_AddClient )
-    ResourceTitanfallHUD_AuxInit()
 }
 
 void function ResourceTitanfallHUD_AddClient( entity clientPlayer )
 {
     ResourceTitanfallHUD_KeycapsInit()
     thread ResourceTitanfallHUD_Run( clientPlayer )
+    ResourceTF2EarnMeter_AddClient( clientPlayer )
 }
 
 void function ResourceTitanfallHUD_Run( entity clientPlayer )

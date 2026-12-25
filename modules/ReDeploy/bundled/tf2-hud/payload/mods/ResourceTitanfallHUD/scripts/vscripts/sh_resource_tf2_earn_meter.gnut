@@ -1,0 +1,334 @@
+// The earn meter of Titanfall 2: what a player has earned towards the Titan and the boost.
+// The costs and the names come from the data tables of Titanfall 2 (sh_resource_tf2_earn_data.gnut).
+global function ResourceTF2EarnMeter_IsActive
+global function ResourceTF2EarnMeter_IsTitanMode
+global function ResourceTF2EarnMeter_HasBoosts
+#if SERVER
+global function CodeCallback_ResourceTitanfallHUD_ModInit
+global function ResourceTF2EarnMeter_Add
+global function ResourceTF2EarnMeter_Reset
+#endif
+#if CLIENT
+global function ResourceTF2EarnMeter_RegisterNetworkVars
+#endif
+
+// The values the widget of Titanfall 2 knows.
+global enum eResourceTF2MeterMode
+{
+    DISABLED,
+    DEFAULT,
+}
+
+global enum eResourceTF2RewardState
+{
+    DISABLED,
+    UNAVAILABLE,
+    AVAILABLE,
+    USED,
+}
+
+const float DECAY_DELAY = 1.0
+const float DECAY_INTERVAL = 0.25
+const float DECAY_PER_SECOND = 1.0 / 135.0
+const float PASSIVE_INTERVAL = 4.0
+const float PASSIVE_OWNED = 0.01
+const float TITAN_DAMAGE_OWNED = 0.0001
+
+struct
+{
+    bool registered = false
+    bool boostsChecked = false
+    bool hasBoosts = false
+#if SERVER
+    float playingSince = -1.0
+    bool firstStrike = false
+#endif
+} file
+
+// True: this meter gives the boosts, the pilot abilities must not fill a meter of their own.
+bool function ResourceTF2EarnMeter_IsActive()
+{
+    return true
+}
+
+// The boosts are in the pilot abilities. The meter also works without them, then it only has the Titan.
+// -1: the mod is missing. 0: it has not loaded its list yet, so that answer is not kept.
+bool function ResourceTF2EarnMeter_HasBoosts()
+{
+    if ( !file.boostsChecked )
+    {
+        int count = SafeCallFunctionInt( "ResourceTF2Boost_GetRefs().len", -1 )
+        if ( count == 0 )
+            return false
+        file.boostsChecked = true
+        file.hasBoosts = count > 0
+    }
+    return file.hasBoosts
+}
+
+// The modes of Titanfall 2 without an earned Titan fill the meter for the boost alone.
+bool function ResourceTF2EarnMeter_IsTitanMode()
+{
+    if ( GetCurrentPlaylistVarInt( "riff_titan_availability", eTitanAvailability.Default ) == eTitanAvailability.Never )
+        return false
+    switch ( GameRules_GetGameMode() )
+    {
+        case "ps":
+        case "hunted":
+        case "don":
+        case "speedball":
+        case "coliseum":
+        case "lts":
+        case "ltsbomb":
+            return false
+    }
+    return true
+}
+
+void function ResourceTF2EarnMeter_RegisterNetworkVars()
+{
+    if ( file.registered )
+        return
+    file.registered = true
+    RegisterNetworkedVariable( "resourceTf2EarnEarned", SNDC_PLAYER_EXCLUSIVE, SNVT_FLOAT_RANGE, 0.0, 0.0, 1.0 )
+    RegisterNetworkedVariable( "resourceTf2EarnOwned", SNDC_PLAYER_EXCLUSIVE, SNVT_FLOAT_RANGE, 0.0, 0.0, 1.0 )
+    RegisterNetworkedVariable( "resourceTf2EarnRewardFrac", SNDC_PLAYER_EXCLUSIVE, SNVT_FLOAT_RANGE, 0.0, 0.0, 1.0 )
+    RegisterNetworkedVariable( "resourceTf2EarnReward", SNDC_PLAYER_EXCLUSIVE, SNVT_INT, -1 )
+    RegisterNetworkedVariable( "resourceTf2EarnRewardState", SNDC_PLAYER_EXCLUSIVE, SNVT_INT, 0 )
+    RegisterNetworkedVariable( "resourceTf2EarnGoalState", SNDC_PLAYER_EXCLUSIVE, SNVT_INT, 0 )
+    ScriptRemote_RegisterClientFunction( "ServerCallback_ResourceTF2Earn_Points", "float", 0.0, 1.0, 16, "float", 0.0, 1.0, 16 )
+    ScriptRemote_RegisterClientFunction( "ServerCallback_ResourceTF2Earn_RewardReady" )
+}
+
+#if SERVER
+void function CodeCallback_ResourceTitanfallHUD_ModInit()
+{
+    ResourceTF2EarnMeter_RegisterNetworkVars()
+    FlagInit( "ResourceTF2EarnMeter", true ) // other mods can see that this meter is here
+    RegisterSignal( "ResourceTF2Earn_Decay" )
+    RegisterSignal( "ResourceTF2Earn_Life" )
+    AddCallback_OnClientConnected( Connected )
+    AddCallback_OnPlayerRespawned( Respawned )
+    AddCallback_GameStateEnter( eGameState.Playing, Playing )
+    AddCallback_OnPlayerKilled( Killed )
+    AddCallback_OnNPCKilled( Killed )
+    AddPostDamageCallback( "player", Damaged )
+    AddPostDamageCallback( "npc_titan", Damaged )
+}
+
+string function SelectedBoost( entity player )
+{
+    if ( !ResourceTF2EarnMeter_HasBoosts() )
+        return ""
+    return SafeCallFunctionString( "ResourceTF2Boost_GetSelected", "", [ "GetEntByIndex( " + player.GetEntIndex() + " )" ] )
+}
+
+void function GrantBoost( entity player, string ref )
+{
+    SafeCallFunction2( "ResourceTF2Boost_GrantReward", "GetEntByIndex( " + player.GetEntIndex() + " )", "\"" + ref + "\"" )
+}
+
+void function Connected( entity player )
+{
+    ResourceTF2EarnMeter_Reset( player )
+    if ( file.playingSince < 0.0 || GetGameState() != eGameState.Playing )
+        return
+    float missed = ( Time() - file.playingSince ) / PASSIVE_INTERVAL * PASSIVE_OWNED
+    ResourceTF2EarnMeter_Add( player, 0.0, min( 1.0, missed ) )
+}
+
+void function Playing()
+{
+    file.playingSince = Time()
+    file.firstStrike = false
+    foreach ( entity player in GetPlayerArray() )
+        ResourceTF2EarnMeter_Reset( player )
+}
+
+void function ResourceTF2EarnMeter_Reset( entity player )
+{
+    player.Signal( "ResourceTF2Earn_Decay" )
+    player.SetPlayerNetFloat( "resourceTf2EarnEarned", 0.0 )
+    player.SetPlayerNetFloat( "resourceTf2EarnOwned", 0.0 )
+    player.SetPlayerNetInt( "resourceTf2EarnRewardState", eResourceTF2RewardState.DISABLED )
+    player.SetPlayerNetInt( "resourceTf2EarnGoalState", eResourceTF2RewardState.UNAVAILABLE )
+    UseSelectedBoost( player )
+}
+
+void function UseSelectedBoost( entity player )
+{
+    int reward = ResourceTF2EarnData_FindReward( SelectedBoost( player ) )
+    if ( reward == player.GetPlayerNetInt( "resourceTf2EarnReward" ) && player.GetPlayerNetInt( "resourceTf2EarnRewardState" ) != eResourceTF2RewardState.DISABLED )
+        return
+    bool earned = reward == player.GetPlayerNetInt( "resourceTf2EarnReward" ) && RewardPassed( player )
+    player.SetPlayerNetInt( "resourceTf2EarnReward", reward )
+    player.SetPlayerNetFloat( "resourceTf2EarnRewardFrac", reward < 0 ? 0.0 : ResourceTF2EarnData_GetReward( reward ).cost )
+    if ( reward >= 0 && !earned && !RewardPassed( player ) )
+        player.SetPlayerNetInt( "resourceTf2EarnRewardState", eResourceTF2RewardState.UNAVAILABLE )
+    else
+        player.SetPlayerNetInt( "resourceTf2EarnRewardState", eResourceTF2RewardState.DISABLED )
+}
+
+bool function RewardPassed( entity player )
+{
+    float frac = player.GetPlayerNetFloat( "resourceTf2EarnRewardFrac" )
+    return frac > 0.0 && max( player.GetPlayerNetFloat( "resourceTf2EarnEarned" ), player.GetPlayerNetFloat( "resourceTf2EarnOwned" ) ) >= frac
+}
+
+void function Respawned( entity player )
+{
+    UseSelectedBoost( player )
+    thread Life( player )
+}
+
+void function Life( entity player )
+{
+    player.Signal( "ResourceTF2Earn_Life" )
+    player.EndSignal( "ResourceTF2Earn_Life" )
+    player.EndSignal( "OnDestroy" )
+    player.EndSignal( "OnDeath" )
+    while ( true )
+    {
+        wait PASSIVE_INTERVAL
+        if ( GetGameState() > eGameState.Prematch )
+            ResourceTF2EarnMeter_Add( player, 0.0, PASSIVE_OWNED )
+    }
+}
+
+bool function CanEarn( entity player )
+{
+    return IsValid( player ) && player.IsPlayer() && !player.IsTitan() && !IsValid( player.GetPetTitan() )
+}
+
+void function ResourceTF2EarnMeter_Add( entity player, float addEarned, float addOwned )
+{
+    if ( !CanEarn( player ) || ( addEarned == 0.0 && addOwned == 0.0 ) )
+        return
+    switch ( GetCurrentPlaylistVarInt( "earn_meter_pilot_overdrive", 0 ) )
+    {
+        case 1: // overdrive only
+            addOwned = 0.0
+            break
+        case 2: // no overdrive
+            addEarned = 0.0
+            break
+    }
+    float multiplier = GetCurrentPlaylistVarFloat( "earn_meter_pilot_multiplier", 1.0 )
+    float earned = player.GetPlayerNetFloat( "resourceTf2EarnEarned" )
+    float owned = player.GetPlayerNetFloat( "resourceTf2EarnOwned" )
+    float newOwned = min( owned + addOwned * multiplier, 1.0 )
+    float newEarned = clamp( newOwned + max( 0.0, earned - owned ) + addEarned * multiplier, 0.0, 1.0 )
+    player.SetPlayerNetFloat( "resourceTf2EarnOwned", newOwned )
+    player.SetPlayerNetFloat( "resourceTf2EarnEarned", newEarned )
+    if ( newEarned > earned )
+        thread Decay( player )
+
+    if ( player.GetPlayerNetInt( "resourceTf2EarnRewardState" ) == eResourceTF2RewardState.UNAVAILABLE && RewardPassed( player ) )
+    {
+        player.SetPlayerNetInt( "resourceTf2EarnRewardState", eResourceTF2RewardState.AVAILABLE )
+        thread GiveReward( player )
+    }
+    if ( newEarned >= 1.0 && player.GetPlayerNetInt( "resourceTf2EarnGoalState" ) != eResourceTF2RewardState.AVAILABLE )
+        GoalEarned( player )
+}
+
+void function Decay( entity player )
+{
+    player.Signal( "ResourceTF2Earn_Decay" )
+    player.EndSignal( "ResourceTF2Earn_Decay" )
+    player.EndSignal( "OnDestroy" )
+    player.EndSignal( "OnDeath" )
+    wait DECAY_DELAY
+    while ( true )
+    {
+        float owned = player.GetPlayerNetFloat( "resourceTf2EarnOwned" )
+        float earned = player.GetPlayerNetFloat( "resourceTf2EarnEarned" )
+        if ( earned <= owned )
+            return
+        player.SetPlayerNetFloat( "resourceTf2EarnEarned", max( owned, earned - DECAY_PER_SECOND * DECAY_INTERVAL ) )
+        wait DECAY_INTERVAL
+    }
+}
+
+// The boost goes to the player when he is alive, else with his next life.
+void function GiveReward( entity player )
+{
+    player.EndSignal( "OnDestroy" )
+    while ( !IsAlive( player ) )
+        player.WaitSignal( "ResourceTF2Earn_Life" )
+    if ( player.GetPlayerNetInt( "resourceTf2EarnRewardState" ) != eResourceTF2RewardState.AVAILABLE )
+        return
+    GrantBoost( player, ResourceTF2EarnData_GetReward( player.GetPlayerNetInt( "resourceTf2EarnReward" ) ).ref )
+    player.SetPlayerNetInt( "resourceTf2EarnRewardState", eResourceTF2RewardState.DISABLED )
+    Remote_CallFunction_NonReplay( player, "ServerCallback_ResourceTF2Earn_RewardReady" )
+}
+
+void function GoalEarned( entity player )
+{
+    if ( ResourceTF2EarnMeter_IsTitanMode() )
+    {
+        player.SetPlayerNetFloat( "resourceTf2EarnOwned", 1.0 )
+        player.SetPlayerNetInt( "resourceTf2EarnGoalState", eResourceTF2RewardState.AVAILABLE )
+        return
+    }
+    // Without a Titan a full meter starts again, and the boost can be earned again.
+    ResourceTF2EarnMeter_Reset( player )
+}
+
+void function Killed( entity victim, entity attacker, var damageInfo )
+{
+    if ( !IsValid( attacker ) || !attacker.IsPlayer() || attacker == victim || attacker.GetTeam() == victim.GetTeam() )
+        return
+    float earned = 0.0
+    float owned = 0.0
+    if ( victim.IsPlayer() )
+    {
+        earned = 0.07
+        owned = 0.15
+        if ( victim.IsTitan() )
+            owned += 0.15
+        if ( DamageInfo_GetCustomDamageType( damageInfo ) & DF_HEADSHOT )
+            owned += 0.02
+        if ( !file.firstStrike )
+        {
+            file.firstStrike = true
+            owned += 0.05
+        }
+    }
+    else
+    {
+        switch ( victim.GetClassName() )
+        {
+            case "npc_titan":
+                owned = 0.15
+                break
+            case "npc_super_spectre":
+                owned = 0.1
+                break
+            case "npc_soldier":
+            case "npc_spectre":
+            case "npc_stalker":
+                earned = 0.02
+                owned = 0.02
+                break
+        }
+    }
+    Score( attacker, earned, owned )
+}
+
+void function Damaged( entity victim, var damageInfo )
+{
+    entity attacker = DamageInfo_GetAttacker( damageInfo )
+    if ( !victim.IsTitan() || !IsValid( attacker ) || !attacker.IsPlayer() || attacker.IsTitan() || attacker.GetTeam() == victim.GetTeam() )
+        return
+    ResourceTF2EarnMeter_Add( attacker, 0.0, DamageInfo_GetDamage( damageInfo ) * TITAN_DAMAGE_OWNED )
+}
+
+void function Score( entity player, float earned, float owned )
+{
+    if ( !CanEarn( player ) || ( earned == 0.0 && owned == 0.0 ) )
+        return
+    ResourceTF2EarnMeter_Add( player, earned, owned )
+    Remote_CallFunction_NonReplay( player, "ServerCallback_ResourceTF2Earn_Points", earned, owned )
+}
+#endif

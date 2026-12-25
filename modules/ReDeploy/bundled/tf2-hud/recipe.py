@@ -1,5 +1,6 @@
 """The scripts and changed Season 3 files of the Titanfall 2 HUD. Its widgets and images are the HUD parts (tf2-hud-parts)."""
 
+import csv
 import json
 import re
 import shutil
@@ -21,6 +22,7 @@ import rui_hud  # noqa: E402
 import rui_lifetime  # noqa: E402
 import universal_mod_merge as texts  # noqa: E402
 import universal_tf2port as tf2port  # noqa: E402
+from pilots import config_edits  # noqa: E402
 from rui_hud import PAKS, decode, hud_icons  # noqa: E402
 from rui_retail_converter import atlas_catalog, sprite_hash, sprite_source  # noqa: E402
 from weapon_config import parse_keyvalues  # noqa: E402
@@ -83,6 +85,46 @@ def overviews(tools, game, work):
         if atlases.is_dir():  # a map package without images makes no folder
             shutil.rmtree(atlases)
     return widths
+
+
+def table(tools, pak, name, work):
+    """The rows of a data table of the source game."""
+    tools._json(['export', pak, '--type', 'dtbl', '--guid', tf2port.name_guid(f'datatable/{name}.rpak'), '--no-auto-dependencies', '--out', work])
+    path = next(work.rglob('*.csv'), None)
+    if path is None:
+        raise ValueError(f'{pak} has no table {name}')
+    with path.open(encoding='utf-8', newline='') as stream:
+        return list(csv.DictReader(stream))[:-1]  # the last row has the types of the columns
+
+
+# The popup beside the meter: {name in the script: key in the texts of Titanfall 2}.
+EARN_TEXTS = {'titanReady': '#TITAN_READY', 'titanEarned': '#TITAN_EARNED_DELTA_COMPACT', 'boostEarned': '#BOOST_EARNED_DELTA_COMPACT'}
+# The announcement of a boost: its weapon has the keys of the texts.
+READY_TEXT = re.compile(r'"(?:readymessage|readyhint)"\s*"(#[^"\n]+)"', re.I)
+
+
+def earn_data(tools, source, game, parts, work):
+    common = rui_hud.newest(Path(source.root) / rui_hud.SOURCE_PAKS, 'common', source.data['patch_suffix'])
+    objects, rewards = (table(tools, common, name, work / name) for name in ('earn_meter_mp', 'burn_meter_rewards'))
+    words = {}
+    for path in rui_hud.source_folder(tools, source, 'resource/r1_english.txt', work / 'texts').values():
+        words.update(config_edits.translations(path.read_bytes()))
+    known = set()
+    for path in sorted((game / 'platform/resource/localization').rglob('*english*.txt')):
+        known |= config_edits.translations(path.read_bytes()).keys()
+    for row in (*objects, *rewards):
+        for key in ('nameText', 'name'):
+            if key in row:
+                row[key] = config_edits.labelled(row[key], known, words)
+    shown = {name: config_edits.labelled(key, known, words) for name, key in EARN_TEXTS.items()}
+    for path in rui_hud.source_folder(tools, source, 'scripts/weapons/', work / 'weapons').values():
+        for key in READY_TEXT.findall(decode(path.read_bytes())):
+            if (text := config_edits.labelled(key, known, words)) != key:
+                shown[key] = text
+    popup = parts['widgets'].get('ready_info')
+    return hud_scripts.earn_data(
+        objects, rewards, shown, parts['image_aliases'], popup and f'ui/{popup[0]}.rpak', parts['sizes'].get('ready_info', (1920, 1080)),
+    )
 
 
 def write_overrides(job, routes, config_routes, weapons, widths, used):
@@ -158,6 +200,7 @@ def build(job):
         'cl_resource_titanfall_hud_assets': hud_scripts.images(script_aliases, icons),
         'cl_resource_titanfall_keycaps': client_keys,
         'ui_resource_titanfall_keycaps': ui_keys,
+        'sh_resource_tf2_earn_data': earn_data(tools, source, job.game, parts, job.work / 'earn'),
     }.items():
         (scripts / (name + '.gnut')).write_text(text, encoding='utf-8', newline='\n')
 

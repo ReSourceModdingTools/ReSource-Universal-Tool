@@ -15,6 +15,7 @@ from rui_consolidate import consolidate_packages
 from rui_fonts import face_slots
 from rui_pack import recompile_project
 from rui_retail_bridge import adapter_widget, install_program
+from rui_preview_bindings import text_images
 from rui_retail_converter import DOTNET, HOME, atlas_catalog, sprite_hash, sprite_source
 from rui_retail_layout import convert_layout
 from rui_unpack import (
@@ -156,7 +157,7 @@ def convert_universal(
     paks = output / 'paks/Win64'
     paks.mkdir(parents=True)
     (output / 'widgets').mkdir()
-    wanted = set(additional_images)
+    wanted, in_text = set(additional_images), set()
     widgets = []
     widget_paks = []
     projects = []
@@ -177,6 +178,7 @@ def convert_universal(
         bindings = retail.get('preview_bindings', {})
         wanted.update(bindings.get('images', {}).values())
         wanted.update(bindings.get('image_dependencies', []))
+        in_text.update(bindings.get('text_images', []))
         widgets.append(
             dict(
                 source_name=widget,
@@ -200,7 +202,11 @@ def convert_universal(
     # An image of the target game with the same name can be another picture, so it only stands in when the source has none.
     ours = sorted(image for image in wanted if sprite_source(source_images, image))
     unavailable = sorted(image for image in wanted - set(ours) if not sprite_source(target_images, image))
-    image_aliases = {image: name + '/' + image for image in ours}
+    # The game looks up the images that a text names (%$rui/image%) without the adapter, so those the target lacks keep their name.
+    in_text |= text_images(Path(source_dll).read_bytes())
+    image_aliases = {
+        image: image if image in in_text and not sprite_source(target_images, image) else name + '/' + image for image in ours
+    }
     # Imported sprite identities stay private even when no target installation
     # was supplied. Other mods may already import any of these source images.
     program = install_program(source_dll, paks)

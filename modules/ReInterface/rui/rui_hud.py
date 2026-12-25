@@ -29,7 +29,7 @@ PAKS = 'paks/Win64'
 SOURCE_PAKS = 'r2/' + PAKS
 
 WIDGETS = {
-    'ability_hud', 'ability_hud_ammo', 'inventory_hud', 'ammo_counter', 'ammo_status_hint', 'earn_meter', 'meter_hint',
+    'ability_hud', 'ability_hud_ammo', 'inventory_hud', 'ready_info', 'ammo_counter', 'ammo_status_hint', 'earn_meter', 'meter_hint',
     'score_header', 'killdeath_info', 'damage_indicator', 'damage_flyout', 'hit_indicator', 'spectator_hud',
     'titanfall_timer', 'notification_box', 'battery_hud', 'boost_timed_effect_hud', 'spitfire_crosshair', 'sa3_crosshair',
     'variable_zoom_crosshair',

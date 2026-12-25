@@ -24,6 +24,11 @@ global function ResourceTF2Ability_DispatchSpawn
 global function ResourceTF2Boost_GetTurretCount
 global function ResourceTF2Boost_GetEntityReward
 global function ResourceTF2Boost_SetEntityReward
+global function ResourceTF2Boost_PingMinimapForPlayer
+#endif
+#if CLIENT
+global function ServerCallback_ResourceTF2Boost_RadarJammerUsed
+global function ServerCallback_ResourceTF2Boost_PingMinimap
 #endif
 
 global struct ResourceTF2BoostReward
@@ -85,6 +90,8 @@ void function ResourceTF2Boost_RegisterNetworkVars()
     RegisterNetworkedVariable( "resourceTf2BoostTop", SNDC_PLAYER_EXCLUSIVE, SNVT_INT, -1 )
     RegisterNetworkedVariable( "resourceTf2BoostCount", SNDC_PLAYER_EXCLUSIVE, SNVT_INT, 0 )
     RegisterNetworkedVariable( "resourceTf2BoostProgress", SNDC_PLAYER_EXCLUSIVE, SNVT_FLOAT_RANGE, 0.0, 0.0, 1.0 )
+    ScriptRemote_RegisterClientFunction( "ServerCallback_ResourceTF2Boost_RadarJammerUsed", "entity" )
+    ScriptRemote_RegisterClientFunction( "ServerCallback_ResourceTF2Boost_PingMinimap", "vector", -MAX_WORLD_COORD, MAX_WORLD_COORD, 32, "float", 0.0, MAX_WORLD_COORD, 32, "float", 0.0, MAX_WORLD_COORD, 32, "vector", 0.0, 1.0, 16 )
 }
 
 void function ResourceTF2Boost_Init()
@@ -473,6 +480,8 @@ bool function ResourceTF2Boost_ActivateCard( entity player, string ref )
             foreach ( entity enemy in GetPlayerArray() )
                 if ( IsAlive( enemy ) && IsEnemyTeam( player.GetTeam(), enemy.GetTeam() ) )
                     StatusEffect_AddTimed( enemy, eStatusEffect.minimap_jammed, 1.0, 6.0, 1.0 )
+            foreach ( entity other in GetPlayerArray() )
+                Remote_CallFunction_NonReplay( other, "ServerCallback_ResourceTF2Boost_RadarJammerUsed", player )
             return true
         case "burnmeter_phase_rewind":
             thread ResourceTF2Boost_Rewind( player )
@@ -488,6 +497,12 @@ bool function ResourceTF2Boost_ActivateCard( entity player, string ref )
             return ResourceTF2Boost_GiveBattery( player, true )
     }
     return false
+}
+
+void function ResourceTF2Boost_PingMinimapForPlayer( entity player, vector origin, float radius, float duration, vector color )
+{
+    if ( player.IsPlayer() )
+        Remote_CallFunction_NonReplay( player, "ServerCallback_ResourceTF2Boost_PingMinimap", origin, radius, duration, color )
 }
 
 void function ResourceTF2Boost_Maphack( entity player )
@@ -988,5 +1003,25 @@ void function ResourceTF2Boost_EndAmped( entity player, entity weapon, int gener
         WaitForever()
     else
         wait 30.0
+}
+#endif
+
+#if CLIENT
+void function ServerCallback_ResourceTF2Boost_RadarJammerUsed( entity user )
+{
+    entity viewer = GetLocalViewPlayer()
+    if ( !IsValid( user ) || !IsValid( viewer ) )
+        return
+    if ( user == viewer )
+        SetTimedEventNotification( 3.0, "#BURNMETER_RADAR_JAMMER_USED_EVENT_NOTIFICATION" )
+    else if ( user.GetTeam() == viewer.GetTeam() )
+        SetTimedEventNotification( 3.0, StringReplace( Localize( "#BURNMETER_FRIENDLY_RADAR_JAMMER_USED_EVENT_NOTIFICATION" ), "%s1", user.GetPlayerName() ) )
+    else
+        SetTimedEventNotification( 3.0, "#BURNMETER_ENEMY_RADAR_JAMMER_USED_EVENT_NOTIFICATION" )
+}
+
+void function ServerCallback_ResourceTF2Boost_PingMinimap( vector origin, float radius, float duration, vector color )
+{
+    Minimap_RingPulseAtLocation( origin, radius, color, duration, duration )
 }
 #endif

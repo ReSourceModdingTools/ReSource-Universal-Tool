@@ -283,6 +283,21 @@ class Bundles(unittest.TestCase):
         self.assertEqual(words['GetSignifierName'], 'GetNetworkedClassName')
         self.assertEqual(words['DispatchSpawn'], 'ResourceTF2Ability_DispatchSpawn')
 
+    def test_a_card_ends_and_tells_the_players_as_in_titanfall_2(self):
+        rows = recipe('tf2-pilots').edits('scripts.json')
+        turret = rows['scripts/vscripts/weapons/resource_tf2_mp_ability_turretweapon.nut']
+        self.assertFalse([e for e in turret['edits'] if 'if (' in e[2] and '_inf' in e[2]])  # the AI settings hold the lifetime, for every sentry
+        self.assertIn([911, 9, 'ref )'], turret['edits'])
+        trap = rows['scripts/vscripts/weapons/resource_tf2_mp_weapon_arc_trap.nut']
+        self.assertEqual(trap['words']['Minimap_PingForPlayer'], 'ResourceTF2Boost_PingMinimapForPlayer')
+        boosts = (BUNDLED / 'tf2-pilots/payload/mods/ResourcePilotAbilities/scripts/vscripts/sh_resource_tf2_boosts.gnut').read_text('utf-8')
+        for name in ('RadarJammerUsed', 'PingMinimap'):
+            call = 'ServerCallback_ResourceTF2Boost_' + name
+            self.assertIn(f'ScriptRemote_RegisterClientFunction( "{call}"', boosts)
+            self.assertIn(f'"{call}", ', boosts)
+            self.assertIn(f'global function {call}', boosts)
+            self.assertIn(f'void function {call}(', boosts)
+
     def test_season_3_scripts_keep_their_line_ends_and_text(self):
         module = recipe('tf2-pilots')
         text = 'void function Go( entity a )\r\n{\r\n\tRun( a )\r\n}\r\n'

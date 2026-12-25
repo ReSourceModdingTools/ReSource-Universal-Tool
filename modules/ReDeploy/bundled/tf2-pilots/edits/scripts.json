@@ -796,18 +796,8 @@
    ],
    [
     911,
-    4,
-    "ref )\n\t\tif ( !"
-   ],
-   [
-    917,
-    1,
-    "HasMod( \"burnmeter_ap_turret_weapon_inf\" ) && !weapon"
-   ],
-   [
-    919,
-    1,
-    "HasMod( \"burnmeter_at_turret_weapon_inf\" ) )"
+    9,
+    "ref )"
    ],
    [
     932,
@@ -917,7 +907,8 @@
    "RODEO_BATTERY_MODEL": "$\"models/titans/medium/titan_medium_battery_static.mdl\"",
    "ThrowDeployable": "ResourceTF2Ability_ThrowDeployable",
    "TriggerSignal": "ResourceTF2Ability_TriggerSignal",
-   "TryUsingBurnCardWeapon": "ResourceTF2Boost_TryUseWeapon"
+   "TryUsingBurnCardWeapon": "ResourceTF2Boost_TryUseWeapon",
+   "Minimap_PingForPlayer": "ResourceTF2Boost_PingMinimapForPlayer"
   },
   "edits": [
    [
@@ -988,11 +979,6 @@
    [
     1430,
     13,
-    ""
-   ],
-   [
-    1753,
-    37,
     ""
    ]
   ]

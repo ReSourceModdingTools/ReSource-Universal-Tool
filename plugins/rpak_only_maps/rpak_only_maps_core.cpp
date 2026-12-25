@@ -43,6 +43,15 @@ std::string rootKey(const fs::path &root)
     return out;
 }
 
+bool isPlaceOf(std::string_view place, std::string_view name)
+{
+    if (name.empty() || place.size() <= name.size() || !slash(place[place.size() - name.size() - 1]))
+        return false;
+    return std::equal(name.begin(), name.end(), place.end() - std::ptrdiff_t(name.size()), [](char a, char b) {
+        const auto key = [](char c) { return slash(c) ? '/' : char(std::tolower(static_cast<unsigned char>(c))); };
+        return key(a) == key(b);
+    });
+}
 std::vector<std::string> candidates(std::string_view request, const std::vector<std::string> &roots)
 {
     std::vector<std::string> out;

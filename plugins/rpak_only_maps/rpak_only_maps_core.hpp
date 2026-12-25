@@ -31,6 +31,9 @@ inline constexpr std::string_view preloadFile = "preload.rson"; // the SDK's lis
 std::vector<std::string> candidates(std::string_view request, const std::vector<std::string> &roots);
 // Lower case with forward slashes and without a slash at the end, as `candidates` compares roots.
 std::string rootKey(const fs::path &root);
+// True when the place on disk is that of the file with this game name. It is not when the engine opened the archive
+// that holds the file.
+bool isPlaceOf(std::string_view place, std::string_view name);
 // '*' is any text and '?' any 1 character; neither crosses a folder.
 bool wildcard(std::string_view pattern, std::string_view name);
 

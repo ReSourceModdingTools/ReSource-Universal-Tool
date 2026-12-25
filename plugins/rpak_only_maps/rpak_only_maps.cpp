@@ -643,13 +643,14 @@ std::optional<File> originalFile(void *self, const std::string &name, const char
     const auto table = files->table;
     const auto read = reinterpret_cast<std::int64_t (*)(void *, void *, std::int64_t, void *)>(table[0]);
     const auto close = reinterpret_cast<void (*)(void *, void *)>(table[3]);
-    const auto length = reinterpret_cast<std::int64_t (*)(void *, void *)>(table[6]);
+    const auto length = reinterpret_cast<std::int64_t (*)(void *, void *)>(table[7]); // of a handle; 6 takes a name
     struct Close
     {
         std::function<void()> run;
         ~Close() { run(); }
     } closing{[&] { close(files, handle); }};
-    if (!place.empty())
+    // For a file inside a VPK the engine opens the archive itself when it was not open yet.
+    if (rpak_only_maps::isPlaceOf(place, name))
         try
         {
             auto mapped = std::make_shared<const rpak_only_maps::Mapping>(fs::path(place));
@@ -674,7 +675,7 @@ std::optional<File> originalFile(void *self, const std::string &name, const char
         done += std::size_t(got);
     }
     const auto data = bytes->data();
-    return File{name, "the game's VPK", nullptr, std::move(bytes), data, std::uint64_t(size), startTime};
+    return File{name, place.empty() ? "the game's VPK" : "the archive " + place, nullptr, std::move(bytes), data, std::uint64_t(size), startTime};
 }
 std::int64_t originalTime(void *self, const std::string &name)
 {
@@ -753,7 +754,7 @@ std::shared_ptr<const LitMap> lightMap(void *self, const std::string &map, const
     }
     if (!files.empty())
         made->header = std::make_shared<const Bytes>(std::move(header));
-    log("light of scenes: \"" + map + "\"" + text + ", " + std::to_string(files.size()) + " files, " +
+    log("light of scenes: \"" + map + "\" from " + bsp.origin + text + ", " + std::to_string(files.size()) + " files, " +
         std::to_string(size) + " bytes, " + std::to_string(GetTickCount64() - began) + " ms");
     const std::lock_guard lock(litMutex);
     return litMap = std::move(made);

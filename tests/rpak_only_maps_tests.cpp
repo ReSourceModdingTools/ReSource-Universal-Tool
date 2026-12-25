@@ -34,6 +34,11 @@ int main(int argc, char **argv)
     check(one("D:\\other\\vpk\\englishclient_mp_x.bsp.pak000_dir.vpk").front() ==
               "vpk/englishclient_mp_x.bsp.pak000_dir.vpk",
           "second root is used");
+    check(isPlaceOf("C:\\Game\\platform\\Maps\\mp_x.bsp", "maps/mp_x.bsp"), "place of a loose map");
+    check(!isPlaceOf("C:\\Game\\vpk\\client_mp_x.bsp.pak000_000.vpk", "maps/mp_x.bsp"),
+          "the archive of a map is not the map");
+    check(!isPlaceOf("C:\\Game\\oldmaps/mp_x.bsp", "maps/mp_x.bsp"), "a place is matched by whole folder names");
+    check(!isPlaceOf("", "maps/mp_x.bsp") && !isPlaceOf("maps/mp_x.bsp", ""), "empty place or name");
     check(one("E:\\elsewhere\\a.txt").empty(), "absolute request outside the roots is not served");
     check(one("c:/gamefolder/a.txt").empty(), "a root is matched by whole folder names");
     check(one("").empty(), "empty request");

@@ -27,9 +27,6 @@ global enum eResourceTF2RewardState
     USED,
 }
 
-// The boost part of the meter. Off until it has passed on the client in the game.
-const bool BOOST_PART = false
-
 const float DECAY_DELAY = 1.0
 const float DECAY_INTERVAL = 0.25
 const float DECAY_PER_SECOND = 1.0 / 135.0
@@ -51,14 +48,14 @@ struct
 // True: this meter gives the boosts, the pilot abilities must not fill a meter of their own.
 bool function ResourceTF2EarnMeter_IsActive()
 {
-    return BOOST_PART
+    return true
 }
 
 // The boosts are in the pilot abilities. The meter also works without them, then it only has the Titan.
 // -1: the mod is missing. 0: it has not loaded its list yet, so that answer is not kept.
 bool function ResourceTF2EarnMeter_HasBoosts()
 {
-    if ( BOOST_PART && !file.boostsChecked )
+    if ( !file.boostsChecked )
     {
         int count = SafeCallFunctionInt( "ResourceTF2Boost_GetRefs().len", -1 )
         if ( count == 0 )
@@ -107,6 +104,7 @@ void function ResourceTF2EarnMeter_RegisterNetworkVars()
 void function CodeCallback_ResourceTitanfallHUD_ModInit()
 {
     ResourceTF2EarnMeter_RegisterNetworkVars()
+    FlagInit( "ResourceTF2EarnMeter", true ) // other mods can see that this meter is here
     RegisterSignal( "ResourceTF2Earn_Decay" )
     RegisterSignal( "ResourceTF2Earn_Life" )
     AddCallback_OnClientConnected( Connected )

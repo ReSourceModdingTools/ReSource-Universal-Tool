@@ -8,6 +8,10 @@ const float HINT_INTERVAL = 30.0
 const float PING_INTERVAL = 5.0
 const float POPUP_DURATION = 2.5
 const float READY_POPUP_INTERVAL = 15.0
+const int AMPED_BATTERY_SKIN = 2
+// The native code of the A button. All buttons of the controller come after the keys and the mouse. BUTTON_A is another number.
+const int FIRST_CONTROLLER_KEY = 115
+const string TF2_BOOST_KEY = "%ability 6%"
 
 // 1 bar of the meter: the widget animates from start to the tracked value.
 struct Bar
@@ -29,6 +33,14 @@ void function ResourceTF2EarnMeter_AddClient( entity clientPlayer )
 {
     thread RunMeter( clientPlayer )
     thread RunBoost( clientPlayer )
+    // The mod with the batteries registers these. Without it there is nothing to show.
+    if ( HasNetworkVar( "batteryCount" ) && HasNetworkVar( "batteryOnBack" ) )
+        thread RunBattery( clientPlayer )
+}
+
+bool function HasNetworkVar( string name )
+{
+    return SafeCallFunctionInt( "GetNetworkedVariableIndex", -1, [ "\"" + name + "\"" ] ) >= 0
 }
 
 bool function MeterVisible( entity player )
@@ -36,12 +48,16 @@ bool function MeterVisible( entity player )
     return IsValid( player ) && IsAlive( player ) && ShouldDrawHUD( player ) && !IsMenuOpen() && !player.IsTitan()
 }
 
-// The key of a command. A command without a key has no hint, the game would draw a missing image for it.
+// The key of a command. A command without a key has no hint, and with the keyboard also none that only the
+// controller has: the game would draw a missing image for it.
 string function KeyHint( string command, string action )
 {
     if ( GetConVarInt( "hud_setting_showButtonHints" ) == 0 )
         return ""
-    if ( !IsControllerModeActive() && GetKeyCodeForBinding( command ) == -1 && GetKeyCodeForBinding( "+" + command ) == -1 )
+    int key = GetKeyCodeForBinding( command )
+    if ( key == -1 )
+        key = GetKeyCodeForBinding( "+" + command )
+    if ( !IsControllerModeActive() && ( key == -1 || key >= FIRST_CONTROLLER_KEY ) )
         return ""
     return ResourceTitanfallHUD_BindingHint( command, action )
 }
@@ -232,6 +248,27 @@ var function CreateBoost( entity weapon, int count )
     return rui
 }
 
+// The sign of the battery that the player carries.
+void function RunBattery( entity clientPlayer )
+{
+    clientPlayer.EndSignal( "OnDestroy" )
+    var rui = ResourceTitanfallHUD_CreateRetailCockpitRui( ResourceTitanfallHUD_MapWidget( $"ui/battery_hud.rpak" ), HUD_Z_BASE )
+    OnThreadEnd( function() : ( rui )
+    {
+        RuiDestroy( rui )
+    } )
+    RuiTrackInt( rui, "batteryCount", clientPlayer, RUI_TRACK_SCRIPT_NETWORK_VAR_INT, GetNetworkedVariableIndex( "batteryCount" ) )
+    while ( true )
+    {
+        entity player = GetLocalViewPlayer()
+        RuiSetVisible( rui, MeterVisible( player ) )
+        entity battery = clientPlayer.GetPlayerNetEnt( "batteryOnBack" )
+        if ( IsValid( battery ) )
+            RuiSetBool( rui, "amped", battery.GetSkin() == AMPED_BATTERY_SKIN )
+        WaitFrame()
+    }
+}
+
 int function ResourceTF2EarnMeter_BoostCount( entity player )
 {
     if ( !ResourceTF2EarnMeter_HasBoosts() )
@@ -297,6 +334,15 @@ void function RewardReady( entity player )
     if ( title == null || hint == null )
         return
     asset icon = GetWeaponInfoFileKeyFieldAsset_WithMods_Global( weapon.GetWeaponClassName(), weapon.GetMods(), "hud_icon" )
+    // The boost is in the inventory slot here, so its key is another one.
+    string hintText = strip( StringReplace( WeaponText( expect string( hint ) ), TF2_BOOST_KEY, KeyHint( "offhand4", "BOOST" ) ) )
     EmitSoundOnEntity( player, "HUD_Boost_Card_Earned_1P" )
-    AnnouncementMessageQuick( player, expect string( title ), expect string( hint ), <1, 0.5, 0>, ResourceTitanfallHUD_ResolveWeaponIcon( weapon.GetWeaponClassName(), icon ) )
+    AnnouncementMessageQuick( player, WeaponText( expect string( title ) ), hintText, <1, 0.5, 0>, ResourceTitanfallHUD_ResolveWeaponIcon( weapon.GetWeaponClassName(), icon ) )
+}
+
+// Season 3 does not have the texts of the boosts, the data of the meter does.
+string function WeaponText( string key )
+{
+    string text = ResourceTF2EarnData_GetText( key )
+    return text == "" ? key : text
 }

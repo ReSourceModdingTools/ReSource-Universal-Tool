@@ -215,6 +215,7 @@ class HudTests(unittest.TestCase):
         for name in ('old', 'used'):
             self.write(f'game/platform/scripts/weapons/mp_weapon_{name}.txt', 'WeaponData\n{\n    "hud_icon" "rui/s3"\n    "damage" "7"\n}\n')
             self.write(f'retail/scripts/weapons/mp_weapon_{name}.txt', RETAIL_WEAPON)
+        self.write('retail/scripts/weapons/mp_ability_boost.txt', 'WeaponData { "readymessage" "#BOOST_READY" "readyhint" "#NOT_THERE" }')
         self.write('game/mods/Other/scripts/a.nut', 'x = $"ui/resource_titanfall_hud_ammo_counter_00c0ffee.rpak"\n')
         self.write('retail/r2/paks/Win64/ui.rpak', '')
         for stem in ('ui(02)', 'ui(11)', 'common', 'common_mp', 'ui_mp'):
@@ -246,7 +247,7 @@ class HudTests(unittest.TestCase):
             name: {p.relative_to(retail).as_posix(): p for p in (retail / name).rglob('*') if p.is_file()}
             for name in ('scripts/weapons/', 'scripts/vscripts/')
         }
-        folders['resource/r1_english.txt'] = {'a': self.write('retail/resource/r1_english.txt', '"BOOST_EARNED_DELTA_COMPACT" "%$rui/hud/gun%+%s1"\n')}
+        folders['resource/r1_english.txt'] = {'a': self.write('retail/resource/r1_english.txt', '"BOOST_EARNED_DELTA_COMPACT" "%$rui/hud/gun%+%s1"\n"BOOST_READY" "BOOST A"\n')}
         tables = {
             'earn_meter_mp': [
                 dict(itemRef='titan', buildingImage='rui/hud/gun', readyImage='rui/hud/gun', nameText='#TITAN'),
@@ -331,8 +332,10 @@ class HudTests(unittest.TestCase):
         for part in (
             f'Object( "titan", "#TITAN", {gun}, {gun}, 1.0 )', f'Object( "boost_a", "#A", {gun}, $"", 0.7 )',
             f'Object( "boost_b", "#B", {gun}, {gun}, 0.25 )', 'return "%$resource_titanfall_hud/rui/hud/gun%+%s1"',
+            'case "#BOOST_READY": return "BOOST A"',
         ):
             self.assertIn(part, text)
+        self.assertNotIn('#NOT_THERE', text)
 
     def test_a_changed_game_file_names_the_operation(self):
         edit = self.recipe.hud_overrides.Edit('a.gnut', 'nothing here')

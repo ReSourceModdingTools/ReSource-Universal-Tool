@@ -98,6 +98,8 @@ def table(tools, pak, name, work):
 
 # The popup beside the meter: {name in the script: key in the texts of Titanfall 2}.
 EARN_TEXTS = {'titanReady': '#TITAN_READY', 'titanEarned': '#TITAN_EARNED_DELTA_COMPACT', 'boostEarned': '#BOOST_EARNED_DELTA_COMPACT'}
+# The announcement of a boost: its weapon has the keys of the texts.
+READY_TEXT = re.compile(r'"(?:readymessage|readyhint)"\s*"(#[^"\n]+)"', re.I)
 
 
 def earn_data(tools, source, game, parts, work):
@@ -113,10 +115,14 @@ def earn_data(tools, source, game, parts, work):
         for key in ('nameText', 'name'):
             if key in row:
                 row[key] = config_edits.labelled(row[key], known, words)
+    shown = {name: config_edits.labelled(key, known, words) for name, key in EARN_TEXTS.items()}
+    for path in rui_hud.source_folder(tools, source, 'scripts/weapons/', work / 'weapons').values():
+        for key in READY_TEXT.findall(decode(path.read_bytes())):
+            if (text := config_edits.labelled(key, known, words)) != key:
+                shown[key] = text
     popup = parts['widgets'].get('ready_info')
     return hud_scripts.earn_data(
-        objects, rewards, {name: config_edits.labelled(key, known, words) for name, key in EARN_TEXTS.items()},
-        parts['image_aliases'], popup and f'ui/{popup[0]}.rpak', parts['sizes'].get('ready_info', (1920, 1080)),
+        objects, rewards, shown, parts['image_aliases'], popup and f'ui/{popup[0]}.rpak', parts['sizes'].get('ready_info', (1920, 1080)),
     )
 
 

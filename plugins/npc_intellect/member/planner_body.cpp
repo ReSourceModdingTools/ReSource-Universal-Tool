@@ -539,9 +539,10 @@ void MemberPlanner::flinch(const MemberFacts& facts, PlannerWorld& world, const 
 }
 
 // A clip that shows a hit takes the place of whatever clip of the plugin he plays, and his body until it is over.
-double MemberPlanner::react(const std::vector<MoveClip>& clips, const MemberFacts& facts, PlannerWorld& world)
+double MemberPlanner::react(std::vector<MoveClip> clips, const MemberFacts& facts, PlannerWorld& world)
 {
-    world.react(npc_, 0);
+    for (MoveClip& clip : clips)
+        clip.action = "flinch";
     const MoveClip* played = nullptr;
     double seconds = play_first(clips, world, nullptr, &played);
     if (seconds <= 0)
@@ -643,7 +644,9 @@ void MemberPlanner::wince(const MemberFacts& facts, PlannerWorld& world, const P
         // A leg that begins now would end his clip at once.
         if ((!row.layer && out.go) || !drawn(i, row, facts))
             continue;
-        const std::vector<MoveClip> clips = dealt(row.clips);
+        std::vector<MoveClip> clips = dealt(row.clips);
+        for (MoveClip& clip : clips)
+            clip.action = "near_miss";
         const MoveClip* played = nullptr;
         const double seconds = play_first(clips, world, nullptr, &played);
         if (seconds <= 0)

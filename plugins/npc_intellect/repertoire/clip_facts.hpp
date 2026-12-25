@@ -37,6 +37,9 @@ struct ClipFacts
     std::vector<std::string> layers; // names of the clips it plays on top of itself
 };
 
+// What a clip is played for, a name of "priorities" in actuation.json. This one when nobody says.
+inline constexpr char kPlainAction[] = "script";
+
 struct ClipPart
 {
     Handle npc = kNoHandle;
@@ -44,7 +47,8 @@ struct ClipPart
     double until_s = 0; // 0: to its end, which is 1 pass of a loop
     bool holds = false; // a loop goes on until clear_clip or the next clip instead
     double repeats_s = 0; // a clip that ends earlier begins again where he is, for so many seconds in all
-    bool steady = false; // part of an act with others: no hand signal and no suspicion ends it
+    bool steady = false; // part of an act with others: no suspicion ends it
+    std::string action = kPlainAction;
 };
 
 // Service "clips".

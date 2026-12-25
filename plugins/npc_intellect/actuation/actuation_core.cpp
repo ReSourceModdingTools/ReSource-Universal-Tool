@@ -522,7 +522,7 @@ bool ActuationCore::has_sequence(Handle npc, std::string_view sequence) const
     return hands_.clip_seconds(npc, sequence) > 0;
 }
 
-bool ActuationCore::play_activity(Handle npc, std::string_view activity, double& seconds)
+bool ActuationCore::play_activity(Handle npc, std::string_view activity, double& seconds, std::string_view action)
 {
     if (!find(npc))
         return refuse("he is not managed");
@@ -530,7 +530,9 @@ bool ActuationCore::play_activity(Handle npc, std::string_view activity, double&
     if (!hands_.signal_clip(npc, activity, found))
         return refuse("his model has no clip for the activity");
     std::string error;
-    if (!start_clip({npc, found.name, 0}, nullptr, nullptr, true, error))
+    ClipPart part{npc, found.name};
+    part.action = action;
+    if (!start_clip(part, nullptr, nullptr, true, error))
         return refuse(std::move(error));
     seconds = found.seconds;
     return true;
@@ -927,7 +929,9 @@ void ActuationCore::step_salute(Handle npc, SoldierHands& row, const BodyFacts& 
 
 void ActuationCore::step_turn(Handle npc, SoldierHands& row, double now)
 {
-    if (!settings_.patrol_turns || now < row.reacts_until)
+    if (!settings_.patrol_turns ||
+        (row.turn.phase() == CornerTurn::Phase::walking &&
+         !outranked(settings_.priorities, action_of(npc, row), kTurnAction).empty()))
         return;
     const bool relaxed = hands_.relaxed(npc) && !hands_.threatened(npc);
     if (!relaxed && row.turn.phase() == CornerTurn::Phase::walking)
@@ -1363,14 +1367,15 @@ bool ActuationCore::play(Handle npc, ClipUse use, double seconds)
     const ModelClip* const clip = known ? known->choose(wish, clips_) : nullptr;
     if (!clip)
         return refuse("his model has no clip measured for " + std::string(wish.use));
-    if (std::string reason = taken_by(npc, *row, facts); !reason.empty())
+    if (std::string reason = taken_by(npc, *row, facts, clip_use_name(use)); !reason.empty())
         return refuse(std::move(reason));
     if (!hands_.play_clip(npc, *clip, nullptr))
         return refuse("the game does not let him play a clip now");
     ClipEnd end;
     end.seconds = seconds > 0 ? seconds : until_next(npc, clip->name, clip->clip->seconds);
     // Relaxed clips end with the first suspicion, a lowered weapon does not.
-    hold_clip(npc, *row, clip_use_name(use), end, use == ClipUse::lowered ? ClipRule::time : ClipRule::suspicion);
+    hold_clip(npc, *row, clip_use_name(use), end, use == ClipUse::lowered ? ClipRule::time : ClipRule::suspicion,
+              clip_use_name(use));
     tell("actuation.clip", npc, row->clip);
     return true;
 }
@@ -1460,16 +1465,14 @@ ActuationCore::Shown ActuationCore::show_gesture(Handle npc, std::string_view ac
     // The clips move the whole body, so they would stop him on his way.
     if (!on_the_way && facts.moving)
         return no(Shown::not_now, "he is moving");
-    if (std::string reason = taken_by(npc, *row, facts); !reason.empty())
+    if (std::string reason = taken_by(npc, *row, facts, kSignalAction); !reason.empty())
         return no(Shown::not_now, std::move(reason));
-    if (!row->clip.empty() && row->clip_steady)
-        return no(Shown::not_now, "he has a part in an act");
     if (hands_.endangered(npc))
         return no(Shown::not_now, "he is in danger");
     if (!hands_.play_clip(npc, clip, nullptr))
         return no(Shown::not_now, "the game does not let him play a clip now");
     end.seconds = until_next(npc, clip.name, end.seconds);
-    hold_clip(npc, *row, std::string(activity), end, ClipRule::danger);
+    hold_clip(npc, *row, std::string(activity), end, ClipRule::danger, kSignalAction);
     tell("actuation.gesture", npc, activity);
     return Shown::yes;
 }
@@ -1564,20 +1567,32 @@ void ActuationCore::step_captain(Handle npc, SoldierHands& row)
     tell("actuation.captain", npc, row.captain_left_out.empty() ? "complete" : row.captain_left_out);
 }
 
-bool ActuationCore::clear_clip(Handle npc)
+bool ActuationCore::clear_clip(Handle npc, std::string_view action)
 {
     SoldierHands* const row = clip_row(npc);
     if (!row)
         return false;
-    if (row->clip.empty() || now_ < row->reacts_until)
+    if (row->clip.empty())
         return true;
-    row->clip.clear();
-    if (row->dies)
-        return let_die(npc, *row);
-    if (row->downed)
+    if (std::string reason = kept_from(npc, *row, action); !reason.empty())
+        return refuse(std::move(reason));
+    return end_clip(npc, *row);
+}
+
+bool ActuationCore::end_clip(Handle npc, SoldierHands& row)
+{
+    // The turn at a corner is no clip of his row.
+    const bool turns = action_of(npc, row) == kTurnAction;
+    if (row.clip.empty() && !turns)
+        return true;
+    row.turn = CornerTurn();
+    row.clip.clear();
+    if (row.dies)
+        return let_die(npc, row);
+    if (row.downed)
         return true; // he goes over into lying there with his next tick
     hands_.stop_clip(npc);
-    release_kill(npc, *row);
+    release_kill(npc, row);
     tell("actuation.clip", npc, "ended");
     return true;
 }
@@ -1622,28 +1637,58 @@ bool ActuationCore::guard_post(Handle npc, bool on)
     return true;
 }
 
-std::string ActuationCore::taken_by(Handle npc, const SoldierHands& row, const BodyFacts& facts) const
+std::string_view ActuationCore::action_of(Handle npc, const SoldierHands& row) const
+{
+    if (!hands_.clip_runs(npc))
+        return {};
+    if (!row.clip.empty())
+        return row.clip_action;
+    return row.turn.phase() != CornerTurn::Phase::walking ? std::string_view(kTurnAction) : std::string_view();
+}
+
+std::string ActuationCore::busy_with(Handle npc, const SoldierHands& row, const BodyFacts& facts) const
 {
     if (row.throwing != ThrowStep::none || facts.throwing)
         return "he throws a grenade";
     if (facts.traversing)
         return "he climbs or jumps";
-    if (now_ < row.reacts_until)
-        return "he reacts to a hit";
-    if (row.clip.empty() && hands_.clip_runs(npc))
+    if (row.clip.empty() && action_of(npc, row).empty() && hands_.clip_runs(npc))
         return "a script animation owns his body";
     return {};
 }
 
+std::string ActuationCore::kept_from(Handle npc, const SoldierHands& row, std::string_view action) const
+{
+    std::string reason = outranked(settings_.priorities, action_of(npc, row), action);
+    if (reason.empty())
+        return reason;
+    if (!row.clip.empty())
+        reason += ", he plays " + row.clip;
+    if (kernel_.tracing())
+    {
+        Event told;
+        told.kind = "trace.kept";
+        told.source = npc;
+        kernel_.trace(told.set("topic", action).set("reason", std::string_view(reason)));
+    }
+    return reason;
+}
+
+std::string ActuationCore::taken_by(Handle npc, const SoldierHands& row, const BodyFacts& facts,
+                                    std::string_view action) const
+{
+    std::string reason = busy_with(npc, row, facts);
+    return reason.empty() ? kept_from(npc, row, action) : reason;
+}
+
+// Asked all the time, so it is not told to who traces.
 bool ActuationCore::may_react(Handle npc) const
 {
     const SoldierHands* const row = find(npc);
     BodyFacts facts;
-    if (!row || row->riding || row->downed || row->dies || !hands_.body(npc, facts) || !facts.alive)
-        return false;
-    const bool own = !row->clip.empty() || row->turn.phase() != CornerTurn::Phase::walking;
-    return row->throwing == ThrowStep::none && !facts.throwing && !facts.traversing &&
-           (own || !hands_.clip_runs(npc));
+    return row && !row->riding && !row->downed && !row->dies && hands_.body(npc, facts) && facts.alive &&
+           busy_with(npc, *row, facts).empty() &&
+           outranked(settings_.priorities, action_of(npc, *row), kFlinchAction).empty();
 }
 
 double ActuationCore::react(Handle npc, double seconds)
@@ -1654,19 +1699,7 @@ double ActuationCore::react(Handle npc, double seconds)
         refuse("the plugin does not steer him");
         return -1;
     }
-    if (seconds <= 0)
-    {
-        row->reacts_until = 0;
-        // The turn at a corner is no clip of his row and would count as somebody else's.
-        if (row->turn.phase() != CornerTurn::Phase::walking)
-        {
-            if (row->clip.empty() && hands_.clip_runs(npc))
-                hands_.stop_clip(npc);
-            row->turn = CornerTurn();
-        }
-        return 0;
-    }
-    if (row->clip.empty())
+    if (row->clip.empty() || seconds <= 0)
     {
         refuse("he plays no clip");
         return -1;
@@ -1674,9 +1707,8 @@ double ActuationCore::react(Handle npc, double seconds)
     row->clip_rule = ClipRule::time;
     // It is over so much sooner as well, else the game ends it by itself before he lets go of it.
     const double skipped = hands_.skip_ahead(npc, std::min(settings_.reaction_skip_s, seconds / 2));
-    row->clip_until -= skipped;
     seconds -= skipped;
-    row->reacts_until = now_ + seconds;
+    row->clip_until = std::min(row->clip_until - skipped, now_ + seconds);
     // In this tick, so that the first picture a player gets already has the clip well over what was before.
     hands_.begin_fade(npc);
     hands_.hurry_fades(npc, settings_.reaction_blend_s);
@@ -1693,7 +1725,7 @@ double ActuationCore::react(Handle npc, double seconds)
     return seconds;
 }
 
-bool ActuationCore::free_body(Handle npc)
+bool ActuationCore::free_body(Handle npc, std::string_view action)
 {
     SoldierHands* const row = find(npc);
     if (!row)
@@ -1701,9 +1733,9 @@ bool ActuationCore::free_body(Handle npc)
     BodyFacts facts;
     if (!hands_.body(npc, facts) || !facts.alive)
         return refuse("he is gone or dead");
-    if (std::string reason = taken_by(npc, *row, facts); !reason.empty())
+    if (std::string reason = taken_by(npc, *row, facts, action); !reason.empty())
         return refuse(std::move(reason));
-    return clear_clip(npc);
+    return end_clip(npc, *row);
 }
 
 void ActuationCore::step_throw(Handle npc, SoldierHands& row, const BodyFacts& facts)
@@ -1743,7 +1775,7 @@ bool ActuationCore::throw_grenade(Handle npc, const Vec3* at, Handle weapon)
     BodyFacts facts;
     if (!hands_.body(npc, facts) || !facts.alive)
         return refuse("he is gone or dead");
-    if (std::string reason = taken_by(npc, *row, facts); !reason.empty())
+    if (std::string reason = taken_by(npc, *row, facts, kThrowAction); !reason.empty())
         return refuse(std::move(reason));
     // The game asks the same bit before a throw as before a shot.
     if (row->hold.ceased)
@@ -1760,7 +1792,7 @@ bool ActuationCore::throw_grenade(Handle npc, const Vec3* at, Handle weapon)
     // Off a wall he throws at the wall.
     if (!hands_.aim_throw(npc, planned ? &arc.aim : at, weapon, error))
         return refuse(std::move(error));
-    clear_clip(npc);
+    end_clip(npc, *row);
     row->throw_stamp = hands_.throw_stamp(npc);
     row->schedule = settings_.grenade_schedule;
     if (!hands_.reselect(npc))
@@ -1786,7 +1818,7 @@ bool ActuationCore::melee(Handle npc, Handle target)
     BodyFacts facts;
     if (!hands_.body(npc, facts) || facts.enemy == kNoHandle)
         return refuse("he has no enemy");
-    if (!free_body(npc))
+    if (!free_body(npc, kMeleeAction))
         return false;
     row->schedule = settings_.melee_schedule;
     if (!hands_.reselect(npc))

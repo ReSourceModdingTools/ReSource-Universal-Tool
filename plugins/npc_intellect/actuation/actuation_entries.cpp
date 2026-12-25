@@ -377,6 +377,11 @@ void soldier_values(Entries& on, ActuationCore& core)
                        return it->refuse_with("no clip use is named " + in.text);
                    return it->play(npc, use, 0);
                });
+    on.soldier("clip_action",
+               "what his body does now, a name of \"priorities\" in actuation.json, or empty: decides what may take its "
+               "place",
+               Kind::text, [it](Handle npc, const SoldierHands& row) { return Value::str(it->action_of(npc, row)); },
+               nullptr, "it goes with the clip, name the action where you play one");
     on.soldier("clip_until", "game time the started clip ends", Kind::number,
                [](Handle, const SoldierHands& row) { return Value::num(row.clip_until); },
                [it](Handle npc, const Value& in) {
@@ -807,8 +812,12 @@ void actions(Entries& on, ActuationCore& core)
                        return it->refuse_with("no clip use is named " + std::string(args.text_or("use", "")));
                    return it->play(npc, use, args.number_or("seconds", 0));
                });
-    on.command("clear_clip", "ends the started clip", {},
-               [it](Handle npc, const Value&) { return it->clear_clip(npc); });
+    const Param action{"action", Kind::text, true,
+                       "what for, a name of \"priorities\" in actuation.json, left out: script"};
+    on.command("clear_clip", "ends the started clip, unless it is more important", {action},
+               [it](Handle npc, const Value& args) {
+                   return it->clear_clip(npc, args.text_or("action", kPlainAction));
+               });
     on.command("salute", "he salutes, when he is relaxed and his kind of NPC gives hand signals",
                {Param{"player", Kind::entity, true, "whom"}},
                [it](Handle npc, const Value& args) { return it->salute(npc, args.entity_or("player", kNoHandle)); });
@@ -824,23 +833,25 @@ void actions(Entries& on, ActuationCore& core)
                [it](Handle npc, const Value& args) { return it->melee(npc, args.entity_or("target", kNoHandle)); });
     on.command("play_sequence", "plays a clip of his model by its name with the whole body",
                {Param{"clip", Kind::text, false, ""}, Param{"yaw", Kind::number, true, "left out: as he stands"},
-                Param{"holds", Kind::boolean, true, "a loop goes on until clear_clip, left out: it plays once"}},
+                Param{"holds", Kind::boolean, true, "a loop goes on until clear_clip, left out: it plays once"}, action},
                [it](Handle npc, const Value& args) {
                    const double yaw = args.number_or("yaw", 0);
                    return it->play_sequence(npc, args.text_or("clip", ""), args.get("yaw") ? &yaw : nullptr,
-                                            args.flag_or("holds", false));
+                                            args.flag_or("holds", false), args.text_or("action", kPlainAction));
                });
     on.command("play_pair", "he and a partner play 1 act from the same place in the same tick, or nobody does",
                {Param{"clip", Kind::text, false, "his part"},
                 Param{"partner", Kind::entity, false, "another NPC or a body"},
                 Param{"partner_clip", Kind::text, false, ""}, Param{"at", Kind::vector, false, "origin of the act"},
-                Param{"yaw", Kind::number, false, ""}},
+                Param{"yaw", Kind::number, false, ""}, action},
                [it](Handle npc, const Value& args) {
                    std::string error;
-                   return it->play_scene({{npc, std::string(args.text_or("clip", "")), 0},
-                                          {args.entity_or("partner", kNoHandle),
-                                           std::string(args.text_or("partner_clip", "")), 0}},
-                                         args.vector_or("at", Vec3{}), args.number_or("yaw", 0), error) ||
+                   std::vector<ClipPart> parts{{npc, std::string(args.text_or("clip", ""))},
+                                               {args.entity_or("partner", kNoHandle),
+                                                std::string(args.text_or("partner_clip", ""))}};
+                   for (ClipPart& part : parts)
+                       part.action = args.text_or("action", kPlainAction);
+                   return it->play_scene(parts, args.vector_or("at", Vec3{}), args.number_or("yaw", 0), error) ||
                           it->refuse_with(std::move(error));
                });
     on.command("play_layer", "plays a clip of his model on top of what his body does",

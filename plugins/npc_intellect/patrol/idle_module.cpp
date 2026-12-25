@@ -26,6 +26,7 @@ namespace npci
 namespace
 {
 constexpr const char* kFile = "idle.json";
+constexpr const char* kAction = "scene"; // of "priorities" in actuation.json
 
 class IdleModule final : public Module, public IdleWorld, public Pastime
 {
@@ -115,7 +116,7 @@ class IdleModule final : public Module, public IdleWorld, public Pastime
 
     bool play(Handle who, const std::string& clip, const double* yaw) override
     {
-        return hands_->play_sequence(who, clip, yaw, true);
+        return hands_->play_sequence(who, clip, yaw, true, kAction);
     }
 
     bool knows_use(const std::string& use) const override
@@ -143,6 +144,7 @@ class IdleModule final : public Module, public IdleWorld, public Pastime
         std::string error;
         if (!all || !all->pick(ask, pick, error))
             return false;
+        pick.action = kAction;
         pick.holds = true; // the next clip of his life or clear() ends it
         if (!all->play(pick, error))
             return false;
@@ -156,7 +158,7 @@ class IdleModule final : public Module, public IdleWorld, public Pastime
 
     void clear(Handle who) override
     {
-        hands_->clear_clip(who);
+        hands_->clear_clip(who, kAction);
     }
 
     bool find_place(const IdleMan& man, const std::string& kind, double within, const std::vector<Vec3>& taken,

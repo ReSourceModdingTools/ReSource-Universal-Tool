@@ -33,6 +33,7 @@ namespace npci
 namespace
 {
 constexpr const char* kFile = "security.json";
+constexpr const char* kAction = "breach"; // of "priorities" in actuation.json
 constexpr const char* kBreachFile = "breach.json";
 // Rows of script-bridge.json.
 constexpr const char* kRuleTask = "security.rule";
@@ -310,13 +311,13 @@ class SecurityModule final : public Module,
         const double yaw = std::atan2(static_cast<double>(facing.y - body.origin.y),
                                       static_cast<double>(facing.x - body.origin.x)) *
                            180 / std::numbers::pi;
-        return hands_->play_sequence(who, clip, &yaw, true);
+        return hands_->play_sequence(who, clip, &yaw, true, kAction);
     }
 
     void clear_clip(Handle who) override
     {
         if (hands_)
-            hands_->clear_clip(who);
+            hands_->clear_clip(who, kAction);
     }
 
     bool shut(Handle door, const Vec3& at, const Vec3& inward) override

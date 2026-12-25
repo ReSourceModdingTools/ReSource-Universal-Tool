@@ -1332,19 +1332,20 @@ void script_job_tests()
         known.name = flinch;
         known.seconds = 2;
         scene.hands.model_clips = {known};
-        check(scene.core.may_react(kSoldier) && scene.core.react(kSoldier, 0) == 0 && scene.core.react(kSoldier, 1) < 0,
+        check(scene.core.may_react(kSoldier) && scene.core.react(kSoldier, 1) < 0,
               "a reaction needs a clip");
-        check(scene.core.play_sequence(kSoldier, flinch, nullptr), "a clip begins");
+        check(scene.core.play_sequence(kSoldier, flinch, nullptr, false, "flinch"), "a clip begins");
         const double left = scene.core.react(kSoldier, 1);
         check(scene.hands.skipped > 0 && scene.hands.skipped <= 0.5, "it begins past its slow start");
         check(left > 0 && left == 1 - scene.hands.skipped, "and is over so much sooner");
         check(scene.hands.fades_begun == 1 && scene.hands.faded > 0,
               "what he did before begins to go in the tick of the hit");
         check(!scene.core.free_body(kSoldier) && !scene.core.play_sequence(kSoldier, flinch, nullptr) &&
-                  scene.core.clear_clip(kSoldier) && scene.hands.clip_runs(kSoldier),
+                  !scene.core.clear_clip(kSoldier) && scene.hands.clip_runs(kSoldier) &&
+                  scene.core.why().find("flinch") != std::string::npos,
               "nothing else takes it off him");
-        check(scene.core.may_react(kSoldier) && scene.core.react(kSoldier, 0) == 0 &&
-                  scene.core.play_sequence(kSoldier, flinch, nullptr),
+        check(scene.core.may_react(kSoldier) &&
+                  scene.core.play_sequence(kSoldier, flinch, nullptr, false, "flinch"),
               "but the next hit");
     }
     {
@@ -1991,6 +1992,63 @@ void clip_fade_tests()
           "a clip shorter than its fade plays to its end");
 }
 
+void priority_tests()
+{
+    {
+        Problems problems;
+        ActuationSettings shipped, read;
+        check(read_actuation_settings(shipped_text("actuation.json"), shipped, problems) && problems.empty(),
+              "the shipped order reads without a problem");
+        const auto& rows = shipped.priorities;
+        const auto yields = [&rows](const char* running, const char* action) {
+            return outranked(rows, running, action).empty();
+        };
+        for (const char* const top : {"flinch", "medic"})
+        {
+            for (const char* const other : {"signal", "salute", "script", "move", "scene", "deploy", "unheard_of"})
+                check(!yields(top, other) && yields(other, top), "hits and the medic come before everything");
+            check(yields(top, top), "the next one of the same goes on from it");
+        }
+        check(!yields("flinch", "medic") && !yields("medic", "flinch"), "neither takes the other's place");
+        check(!yields("move", "signal") && yields("signal", "move") && yields("scene", "signal") &&
+                  !yields("signal", "turn"),
+              "then what he does, his signals, and what he does for fun");
+        check(yields("move", "script") && yields("unheard_of", "script") && !yields("unheard_of", "signal"),
+              "an unknown action counts as a script's");
+        check(outranked({}, "flinch", "signal").empty(), "without an order everything makes way");
+        std::string twice = shipped_text("actuation.json");
+        twice.replace(twice.find("\"salute\"]"), 9, "\"medic\"]");
+        check(!read_actuation_settings(twice, read, problems) && !problems.empty(), "1 action in 2 rows is refused");
+    }
+    {
+        BodyScene scene;
+        std::string error;
+        ClipPart part{kSoldier, "act"};
+        part.action = "medic";
+        check(scene.core.play_parts({part}, {}, 0, false, error) && !scene.core.may_react(kSoldier),
+              "a medic at work shows a hit only on top of it");
+        check(!scene.core.gesture(kSoldier, "ACT_SIGNAL_HALT") && !scene.core.free_body(kSoldier) &&
+                  !scene.core.clear_clip(kSoldier, "move") && scene.core.soldier(kSoldier)->clip == "act",
+              "nothing less important takes his body");
+        check(scene.core.gesture(kSoldier, "ACT_SIGNAL_HALT", scene.now + 5), "a signal waits for its turn");
+        scene.run(0.5);
+        check(scene.core.soldier(kSoldier)->clip == "act", "for as long as he works");
+        scene.run(1);
+        check(scene.core.soldier(kSoldier)->clip == "ACT_SIGNAL_HALT", "and is shown then");
+        check(scene.core.may_react(kSoldier) && scene.core.play_parts({part}, {}, 0, false, error),
+              "work takes its place at once");
+        check(scene.core.clear_clip(kSoldier, "medic") && !scene.hands.clip_plays, "who began it can end it");
+        check(scene.core.play_parts({part}, {}, 0, false, error), "he works again");
+        scene.hands.stop_clip(kSoldier);
+        check(scene.core.may_react(kSoldier) && scene.core.play_sequence(kSoldier, "loop", nullptr),
+              "a clip the game has ended holds nothing");
+        check(scene.core.play_parts({part}, {}, 0, false, error), "and once more");
+        scene.core.note_death_held(kSoldier, kOpponent);
+        check(scene.core.soldier(kSoldier)->clip != "act" || scene.core.soldier(kSoldier)->dies,
+              "going down ends everything");
+    }
+}
+
 void repeat_clip_tests()
 {
     BodyScene scene;
@@ -2401,6 +2459,7 @@ const npci_tests::Suite suite("actuation", [] {
     captain_tests();
     clip_start_tests();
     clip_fade_tests();
+    priority_tests();
     repeat_clip_tests();
     whole_clip_tests();
     act_tests();

@@ -707,7 +707,9 @@ class SquadModule final : public Module
         }
         ClipPick pick;
         std::string why;
-        if ((!repertoire_->pick(ask, pick, why) || !repertoire_->play(pick, why)) &&
+        const bool found = repertoire_->pick(ask, pick, why);
+        pick.action = "breach"; // of "priorities" in actuation.json
+        if ((!found || !repertoire_->play(pick, why)) &&
             told_.insert("scene " + ask.use).second)
             plugin::log("squad: no scene %s, the soldiers go on without it: %s", ask.use.c_str(), why.c_str());
 #else
@@ -1370,7 +1372,7 @@ class SquadModule final : public Module
         ScriptValue result;
         std::string used;
         // The task needs his whole body, so a hand signal ends first. Nothing is made for a man who cannot use it.
-        const bool ready = body_->free_body(who);
+        const bool ready = body_->free_body(who, "deploy");
         if (!ready)
             why = body_->why();
         const ScriptStatus status = !ready                          ? ScriptStatus::done

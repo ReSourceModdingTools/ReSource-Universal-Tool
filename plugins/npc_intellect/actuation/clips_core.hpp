@@ -278,8 +278,16 @@ struct ScriptJobs
     std::string hit_rule;     // text "rule", number "index": 1 row of `hit_rules`
 };
 
+// Actions of the body that are equally important.
+struct ActionRow
+{
+    std::vector<std::string> actions;
+    bool keeps = false; // none of them takes the place of another
+};
+
 struct ActuationSettings
 {
+    std::vector<ActionRow> priorities; // the most important first
     SaluteSettings salute;
     FightingLegSettings fighting;
     ScriptJobs jobs;
@@ -319,6 +327,9 @@ struct ActuationSettings
     bool aim_model = false;
     bool patrol_turns = false;
 };
+
+// Why an action may not take the place of the one that runs, empty when it may.
+std::string outranked(const std::vector<ActionRow>& rows, std::string_view running, std::string_view action);
 
 bool read_actuation_settings(std::string_view text, ActuationSettings& out, Problems& problems);
 

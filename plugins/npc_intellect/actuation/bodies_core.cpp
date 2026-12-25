@@ -142,14 +142,15 @@ bool ActuationCore::survive(Handle npc, ClipEnd& end, std::string& error)
     return false;
 }
 
-void ActuationCore::hold_clip(Handle npc, SoldierHands& row, std::string name, const ClipEnd& end, ClipRule rule)
+void ActuationCore::hold_clip(Handle npc, SoldierHands& row, std::string name, const ClipEnd& end, ClipRule rule,
+                              std::string_view action)
 {
     row.clip = std::move(name);
     row.clip_until = now_ + end.seconds;
     row.clip_repeats = 0;
-    row.clip_steady = false;
     row.clip_rule = rule;
-    row.reacts_until = 0;
+    row.clip_action = action;
+    row.turn = CornerTurn(); // that clip is gone
     row.clip_cut = end.cut;
     row.clip_deadly = end.at_deadly;
     if (row.kill_held && !end.kill_held)
@@ -188,7 +189,13 @@ bool ActuationCore::start_clip(const ClipPart& part, const Vec3* at, const doubl
         if (!hands_.body(npc, facts) || !facts.alive)
             error = "he is gone or dead";
         else
-            error = taken_by(npc, *row, facts);
+            error = taken_by(npc, *row, facts, part.action);
+        if (!error.empty())
+            return false;
+    }
+    else if (const SoldierHands* const before = clip_row(npc))
+    {
+        error = kept_from(npc, *before, part.action);
         if (!error.empty())
             return false;
     }
@@ -207,9 +214,9 @@ bool ActuationCore::start_clip(const ClipPart& part, const Vec3* at, const doubl
         return false;
     }
     SoldierHands& held = row ? *row : guests_[npc];
-    hold_clip(npc, held, part.sequence, end, calm && !part.steady ? ClipRule::suspicion : ClipRule::time);
+    hold_clip(npc, held, part.sequence, end, calm && !part.steady ? ClipRule::suspicion : ClipRule::time,
+              part.action);
     held.clip_repeats = part.repeats_s > end.seconds ? now_ + part.repeats_s : 0;
-    held.clip_steady = part.steady;
     tell("actuation.clip", npc, part.sequence);
     return true;
 }
@@ -219,10 +226,13 @@ bool ActuationCore::play_clip(const ClipPart& part, const double* yaw, bool hold
     return start_clip(part, nullptr, yaw, hold_death, error);
 }
 
-bool ActuationCore::play_sequence(Handle npc, std::string_view sequence, const double* yaw, bool holds)
+bool ActuationCore::play_sequence(Handle npc, std::string_view sequence, const double* yaw, bool holds,
+                                  std::string_view action)
 {
     std::string error;
-    return start_clip({npc, std::string(sequence), 0, holds}, nullptr, yaw, true, error) || refuse(std::move(error));
+    ClipPart part{npc, std::string(sequence), 0, holds};
+    part.action = action;
+    return start_clip(part, nullptr, yaw, true, error) || refuse(std::move(error));
 }
 
 bool ActuationCore::play_scene(const std::vector<ClipPart>& parts, const Vec3& at, double yaw, std::string& error)
@@ -271,7 +281,8 @@ bool ActuationCore::play_parts(const std::vector<ClipPart>& parts, const Vec3& a
     std::vector<Handle> started;
     const auto take_back = [&] {
         for (const Handle npc : started)
-            clear_clip(npc);
+            if (SoldierHands* const row = clip_row(npc))
+                end_clip(npc, *row);
         return false;
     };
     // The bodies come last: a soldier may refuse, a body does not. Their own events never kill them.
@@ -461,7 +472,9 @@ std::string ActuationCore::lying_clip(Handle npc) const
 void ActuationCore::lie(Handle npc)
 {
     std::string error;
-    start_clip({npc, lying_clip(npc), 0, true}, nullptr, nullptr, true, error);
+    ClipPart part{npc, lying_clip(npc), 0, true};
+    part.action = kLieAction;
+    start_clip(part, nullptr, nullptr, true, error);
 }
 
 bool ActuationCore::disable(Handle npc, std::string& error)
@@ -511,7 +524,7 @@ bool ActuationCore::get_up(Handle npc, double share)
         return refuse("the loaded scripts cannot bring him back into the fight");
     row->downed = row->disabled = row->downable = row->death_held = false;
     hold_death(npc, *row);
-    clear_clip(npc);
+    end_clip(npc, *row);
     if (!row->stood_down && !row->weapon_down)
         hands_.allow_shoot(npc, true);
     if (const double wanted = share * facts.max_health; wanted > facts.health)
@@ -554,7 +567,6 @@ void ActuationCore::note_death_held(Handle npc, Handle attacker)
     {
         // What he played goes on until this tick gives him the next clip.
         row->clip.clear();
-        row->reacts_until = 0;
         row->downed = true;
         Event event;
         event.kind = "soldier.downed";
@@ -565,7 +577,7 @@ void ActuationCore::note_death_held(Handle npc, Handle attacker)
         kernel_.publish(std::move(event));
         return;
     }
-    clear_clip(npc);
+    end_clip(npc, *row);
     std::string error;
     ClipEnd end;
     ModelClip clip;
@@ -580,7 +592,7 @@ void ActuationCore::note_death_held(Handle npc, Handle attacker)
     row->dies = true;
     // Ended before its last picture, else he would stand up again to die.
     end.cut = true;
-    hold_clip(npc, *row, row->dying, end, ClipRule::time);
+    hold_clip(npc, *row, row->dying, end, ClipRule::time, kDyingAction);
 }
 
 bool ActuationCore::let_die(Handle npc, SoldierHands& row)

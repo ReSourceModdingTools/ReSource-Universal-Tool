@@ -264,6 +264,15 @@ enum class ThrowStep
 };
 
 // Everything held for 1 soldier.
+// What the module itself moves a body for, by the names of "priorities" in actuation.json.
+inline constexpr char kFlinchAction[] = "flinch";
+inline constexpr char kSignalAction[] = "signal";
+inline constexpr char kThrowAction[] = "throw";
+inline constexpr char kMeleeAction[] = "melee";
+inline constexpr char kTurnAction[] = "turn";
+inline constexpr char kLieAction[] = "lie";
+inline constexpr char kDyingAction[] = "dying"; // nothing is asked for his body then
+
 struct SoldierHands
 {
     std::string rate; // a row of fire.json, empty: the weapon's own way
@@ -337,9 +346,8 @@ struct SoldierHands
     std::string clip; // the use it was started for, or its own name
     double clip_until = 0;
     double clip_repeats = 0; // until then it begins again whenever it is over
-    bool clip_steady = false; // no hand signal takes its place
+    std::string clip_action; // what for: decides what may take its place
     ClipRule clip_rule = ClipRule::suspicion;
-    double reacts_until = 0; // to a hit: the clip is his until then
     double hurries_until = 0; // what fades out under it is still held to the time for a hit
     bool clip_cut = false; // it goes on after clip_until, so it is ended in the tick before
     bool clip_deadly = false; // what comes at clip_until would kill him
@@ -483,8 +491,10 @@ class ActuationCore final : public Actuation, public ClipHands
     bool has_activity(Handle npc, std::string_view activity) const override;
     bool has_sequence(Handle npc, std::string_view sequence) const override;
     double sequence_seconds(Handle npc, std::string_view sequence) const override;
-    bool play_sequence(Handle npc, std::string_view sequence, const double* yaw, bool holds = false) override;
-    bool play_activity(Handle npc, std::string_view activity, double& seconds) override;
+    bool play_sequence(Handle npc, std::string_view sequence, const double* yaw, bool holds = false,
+                       std::string_view action = kPlainAction) override;
+    bool play_activity(Handle npc, std::string_view activity, double& seconds,
+                       std::string_view action = kPlainAction) override;
     bool allow_synced_melee(Handle npc, bool on) override;
     bool last_hit(Handle npc, HitFacts& out) const override;
     bool stand_down(Handle npc, bool on, std::string& error) override;
@@ -538,13 +548,15 @@ class ActuationCore final : public Actuation, public ClipHands
     bool crosses_fire(Handle mover, const Vec3& from, const Vec3& to, Handle* shooter) const override;
     bool has_clip(Handle npc, ClipUse use) const override;
     bool play(Handle npc, ClipUse use, double seconds) override;
-    bool clear_clip(Handle npc) override;
+    bool clear_clip(Handle npc, std::string_view action = kPlainAction) override;
     bool lower_weapon(Handle npc, bool on) override;
     bool salute(Handle npc, Handle player) override;
     bool guard_post(Handle npc, bool on) override;
-    bool free_body(Handle npc) override;
+    bool free_body(Handle npc, std::string_view action = kPlainAction) override;
     bool may_react(Handle npc) const override;
     double react(Handle npc, double seconds) override;
+    // What his body does for this plugin, empty when nothing. Over when the game has ended its clip.
+    std::string_view action_of(Handle npc, const SoldierHands& row) const;
     bool throw_grenade(Handle npc, const Vec3* at, Handle weapon = kNoHandle) override;
     bool melee(Handle npc, Handle target) override;
     bool look_at(Handle npc, const Vec3* at, double seconds, bool turn) override;
@@ -603,7 +615,10 @@ class ActuationCore final : public Actuation, public ClipHands
     bool survive(Handle npc, ClipEnd& end, std::string& error);
     bool repeat_clip(Handle npc, SoldierHands& row, double now);
     bool start_clip(const ClipPart& part, const Vec3* at, const double* yaw, bool hold_death, std::string& error);
-    void hold_clip(Handle npc, SoldierHands& row, std::string name, const ClipEnd& end, ClipRule rule);
+    void hold_clip(Handle npc, SoldierHands& row, std::string name, const ClipEnd& end, ClipRule rule,
+                   std::string_view action);
+    // Whatever it is for.
+    bool end_clip(Handle npc, SoldierHands& row);
     void release_kill(Handle npc, SoldierHands& row);
     bool hold_death(Handle npc, SoldierHands& row);
     bool let_die(Handle npc, SoldierHands& row);
@@ -624,8 +639,12 @@ class ActuationCore final : public Actuation, public ClipHands
     void step_gesture(Handle npc, SoldierHands& row, double now);
     void step_throw(Handle npc, SoldierHands& row, const BodyFacts& facts);
     void throw_fails(Handle npc, SoldierHands& row, std::string_view reason);
-    // Why something that needs his whole body cannot begin now, empty when it can.
-    std::string taken_by(Handle npc, const SoldierHands& row, const BodyFacts& facts) const;
+    // What no action takes his body off, empty when nothing does.
+    std::string busy_with(Handle npc, const SoldierHands& row, const BodyFacts& facts) const;
+    // Why an action does not get his body from the clip that runs, empty when it does. Told to who traces.
+    std::string kept_from(Handle npc, const SoldierHands& row, std::string_view action) const;
+    // Why an action that needs his whole body cannot begin now, empty when it can.
+    std::string taken_by(Handle npc, const SoldierHands& row, const BodyFacts& facts, std::string_view action) const;
     void step_captain(Handle npc, SoldierHands& row);
     void step_part(SoldierHands& row, const BodyFacts& facts, double now);
     void step_look(Handle npc, SoldierHands& row, const BodyFacts& facts, double now);

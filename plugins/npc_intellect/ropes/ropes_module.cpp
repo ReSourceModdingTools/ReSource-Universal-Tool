@@ -25,6 +25,7 @@ namespace npci
 namespace
 {
 constexpr const char* kFile = "ropes.json";
+constexpr const char* kAction = "ride"; // of "priorities" in actuation.json
 constexpr const char* kMakeTask = "ropes.make";
 constexpr const char* kOverTask = "ropes.over";
 constexpr const char* kGoTo = "go_to"; // a kind of order of member.json
@@ -163,12 +164,12 @@ class RopesModule final : public Module, public RopeWorld
         const double yaw = std::atan2(static_cast<double>(facing.y - body.origin.y),
                                       static_cast<double>(facing.x - body.origin.x)) *
                            180 / std::numbers::pi;
-        return hands_->play_sequence(who, clip, &yaw, true);
+        return hands_->play_sequence(who, clip, &yaw, true, kAction);
     }
 
     void clear_clip(Handle who) override
     {
-        hands_->clear_clip(who);
+        hands_->clear_clip(who, kAction);
     }
 
     bool can_make() override

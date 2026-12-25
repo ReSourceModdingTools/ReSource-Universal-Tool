@@ -216,12 +216,12 @@ class Actuation
     // Clips. False when the model has no clip measured for that use, then only native behavior is left.
     virtual bool has_clip(Handle npc, ClipUse use) const = 0;
     virtual bool play(Handle npc, ClipUse use, double seconds) = 0;
-    // While he reacts to a hit it does nothing: the clip somebody had begun is over then.
-    virtual bool clear_clip(Handle npc) = 0;
-    // Whether a hit may move his whole body: nothing but clips of this plugin has it.
+    // `action` in these: what for, a name of "priorities" in actuation.json. A clip that runs only makes way for what
+    // is important enough. False when it stays: the clip somebody had begun is over then.
+    virtual bool clear_clip(Handle npc, std::string_view action = kPlainAction) = 0;
+    // Whether a hit may move his whole body: nothing has it, or a clip that makes way for one.
     virtual bool may_react(Handle npc) const = 0;
-    // The clip he plays now shows a hit. For so long nothing but the next hit, going down or death takes it off him.
-    // 0 before a clip: makes room for the next one. How long it still lasts, below 0 when he shows none.
+    // The clip he plays now shows a hit, for so long. How long it still lasts, below 0 when he plays none.
     virtual double react(Handle npc, double seconds) = 0;
     // Full-body actions. Each one names in the log why it was refused.
     // Weapon down until it is told to come up again. Bullets stop at once, a friend in the lane keeps it down longer.
@@ -232,7 +232,7 @@ class Actuation
     virtual bool guard_post(Handle npc, bool on) = 0;
     // Takes his own hand signal or other clip of this module off him, for something that needs the whole body. False
     // while he throws, climbs or plays a clip of somebody else's.
-    virtual bool free_body(Handle npc) = 0;
+    virtual bool free_body(Handle npc, std::string_view action = kPlainAction) = 0;
     // True: he is told to. The event actuation.thrown comes when it leaves his hand, actuation.throw_failed when it
     // never does, 1 of the 2 for certain.
     // The game's own throw. Null `at`: at the enemy. Needs an enemy and a grenade weapon. `weapon`: this 1 throw is
@@ -300,12 +300,13 @@ class Actuation
     // Full body, over everything else, to its end; one that loops plays 1 pass, or goes on until
     // clear_clip or his next clip when it `holds`: whoever asks for that ends it. `yaw` may be null. A clip
     // that began while he was relaxed ends with the first suspicion. False while he cannot be interrupted.
-    virtual bool play_sequence(Handle, std::string_view, const double*, bool /*holds*/ = false)
+    virtual bool play_sequence(Handle, std::string_view, const double*, bool /*holds*/ = false,
+                               std::string_view /*action*/ = kPlainAction)
     {
         return false;
     }
     // The clip the game picks for the activity, played the same way. `seconds` receives its length.
-    virtual bool play_activity(Handle, std::string_view, double&)
+    virtual bool play_activity(Handle, std::string_view, double&, std::string_view /*action*/ = kPlainAction)
     {
         return false;
     }

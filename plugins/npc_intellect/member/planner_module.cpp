@@ -375,7 +375,7 @@ class Planner final : public Module, public PlannerWorld
     void end_clip(Handle npc) override
     {
         if (hands_)
-            hands_->clear_clip(npc);
+            hands_->clear_clip(npc, MoveClip().action);
     }
     bool clear_way(Handle npc, const Vec3& to) const override;
     Mend way_to(Handle npc, const Vec3& place, SpotChoice& out) override;
@@ -1259,6 +1259,7 @@ double Planner::play(Handle npc, const MoveClip& clip, const double* yaw, double
         if (!repertoire_ || !repertoire_->pick(ask, pick, error))
             return 0;
         pick.holds = clip.holds;
+        pick.action = clip.action;
         seconds = pick.seconds;
     }
     else if (clip.kind == ClipKind::sequence)
@@ -1274,8 +1275,9 @@ double Planner::play(Handle npc, const MoveClip& clip, const double* yaw, double
     if (walks)
         hands_->stop_leg(npc);
     const bool begun = clip.kind == ClipKind::use        ? repertoire_->play(pick, error)
-                       : clip.kind == ClipKind::activity ? hands_->play_activity(npc, clip.name, seconds)
-                                                         : hands_->play_sequence(npc, clip.name, yaw, clip.holds);
+                       : clip.kind == ClipKind::activity ? hands_->play_activity(npc, clip.name, seconds, clip.action)
+                                                         : hands_->play_sequence(npc, clip.name, yaw, clip.holds,
+                                                                                  clip.action);
     if (!begun)
     {
         if (walks)

@@ -658,7 +658,7 @@ class MemberPlanner
     void move(const MemberFacts& facts, PlannerWorld& world, const PlannerSettings& settings, MemberAction& out);
     bool cower(const MemberFacts& facts, PlannerWorld& world, const PlannerSettings& settings, MemberAction& out);
     void show_hit(const MemberFacts& facts, PlannerWorld& world, const PlannerSettings& settings, MemberAction& out);
-    double react(const std::vector<MoveClip>& clips, const MemberFacts& facts, PlannerWorld& world);
+    double react(std::vector<MoveClip> clips, const MemberFacts& facts, PlannerWorld& world);
     bool drawn(std::size_t index, const FlinchRow& row, const MemberFacts& facts);
     // By chance, those he has not shown since he had shown them all first, the last one he showed at the very end.
     std::vector<MoveClip> dealt(const std::vector<MoveClip>& clips);

@@ -34,6 +34,7 @@ struct ClipPick
     bool layer = false;
     bool hold_death = false;
     bool holds = false; // set by the asker who ends it himself: loops go on until then
+    std::string action = kPlainAction; // set by the asker: what may take its place
 };
 
 class Repertoire

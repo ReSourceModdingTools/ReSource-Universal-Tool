@@ -3,8 +3,10 @@
 #include <algorithm>
 #include <cctype>
 #include <cmath>
+#include <set>
 #include <utility>
 
+#include "../repertoire/clip_facts.hpp"
 #include "number_fields.hpp"
 
 namespace npci
@@ -504,6 +506,65 @@ void SaluteMemory::set_next(Handle soldier, double at)
     row.player = kNoHandle; // the meeting is judged again
 }
 
+std::string outranked(const std::vector<ActionRow>& rows, std::string_view running, std::string_view action)
+{
+    const auto row_of = [&rows](std::string_view wanted) {
+        return std::find_if(rows.begin(), rows.end(), [wanted](const ActionRow& row) {
+            return std::find(row.actions.begin(), row.actions.end(), wanted) != row.actions.end();
+        });
+    };
+    if (running.empty() || running == action)
+        return {};
+    auto held = row_of(running), asked = row_of(action);
+    held = held == rows.end() ? row_of(kPlainAction) : held;
+    asked = asked == rows.end() ? row_of(kPlainAction) : asked;
+    if (asked < held || (asked == held && (held == rows.end() || !held->keeps)))
+        return {};
+    return std::string(action) + (asked == held ? " does not take the place of " : " is less important than ") +
+           std::string(running);
+}
+
+namespace
+{
+// Newer than the first data files: without it every action takes the place of any other.
+bool read_priorities(const Json& document, std::vector<ActionRow>& out, Problems& problems)
+{
+    const Json* const rows = member(document, "priorities");
+    if (!rows)
+        return true;
+    if (!rows->IsArray())
+    {
+        problems.push_back("actuation: \"priorities\" is no list");
+        return false;
+    }
+    bool good = true;
+    std::set<std::string> seen;
+    for (const Json& entry : rows->GetArray())
+    {
+        ActionRow row;
+        report_unknown_keys(entry, {"actions", "keeps"}, "priorities", problems);
+        if (entry.IsObject())
+        {
+            row.actions = texts(entry, "actions");
+            flag(entry, "keeps", row.keeps);
+        }
+        if (row.actions.empty())
+        {
+            problems.push_back("actuation: a row of \"priorities\" names no actions");
+            good = false;
+        }
+        for (const std::string& action : row.actions)
+            if (!seen.insert(action).second)
+            {
+                problems.push_back("actuation: \"priorities\" names " + action + " twice");
+                good = false;
+            }
+        out.push_back(std::move(row));
+    }
+    return good;
+}
+} // namespace
+
 bool read_actuation_settings(std::string_view text_in, ActuationSettings& out, Problems& problems)
 {
     rapidjson::Document document;
@@ -530,8 +591,9 @@ bool read_actuation_settings(std::string_view text_in, ActuationSettings& out, P
                              {"format", "about", "leg_fallback", "leg_fallback_combat", "leg_condition",
                               "salute_condition", "grenade_schedule", "melee_schedule", "long_bursts", "aim_model",
                               "patrol_turns", "salute", "captain", "turn_schedule", "fighting_leg", "script_jobs",
-                              "disabled_clips", "hit_rules", "deadly_events", "body_bones"},
+                              "disabled_clips", "hit_rules", "deadly_events", "body_bones", "priorities"},
                              "actuation", problems);
+    good = read_priorities(document, read.priorities, problems) && good;
     good = wanted_text(document, "leg_fallback", read.leg_fallback, problems) && good;
     good = wanted_text(document, "leg_fallback_combat", read.leg_fallback_combat, problems) && good;
     good = wanted_text(document, "leg_condition", read.leg_condition, problems) && good;

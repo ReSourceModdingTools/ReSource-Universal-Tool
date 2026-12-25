@@ -250,7 +250,10 @@ class RepertoireModule final : public Module, public Repertoire
         }
         std::vector<ClipPart> parts = pick.parts;
         for (ClipPart& part : parts)
+        {
             part.holds = pick.holds;
+            part.action = pick.action;
+        }
         const bool plays = parts.size() == 1
                                ? engine->play_clip(parts.front(), &pick.yaw, pick.hold_death, error)
                                : engine->play_parts(parts, pick.at, pick.yaw, pick.hold_death, error);

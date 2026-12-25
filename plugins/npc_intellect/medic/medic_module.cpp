@@ -29,6 +29,7 @@ namespace npci
 namespace
 {
 constexpr const char* kFile = "medic.json";
+constexpr const char* kAction = "medic"; // of "priorities" in actuation.json
 constexpr const char* kCover = "cover";
 constexpr double kDegrees = 57.295779513082320876;
 
@@ -391,7 +392,7 @@ class MedicModule final : public Module, public MedicWorld
                 dead.push_back(&part);
             else
                 (part.hold_death ? held : living)
-                    .push_back({part.who, part.clip, part.until, false, part.repeats, true});
+                    .push_back({part.who, part.clip, part.until, false, part.repeats, true, kAction});
         bool good = (living.empty() && held.empty()) || playing_;
         if (!good)
             error = "the service clips is missing";
@@ -421,7 +422,7 @@ class MedicModule final : public Module, public MedicWorld
     void stop(Handle who) override
     {
         if (who != kNoHandle && !(remains_ && remains_->is_body(who)))
-            hands_->clear_clip(who);
+            hands_->clear_clip(who, kAction);
     }
 
     void own(Handle who, double until) override

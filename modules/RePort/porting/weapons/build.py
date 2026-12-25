@@ -40,7 +40,7 @@ import universal_mod_merge as texts  # noqa: E402
 import universal_redeploy as redeploy  # noqa: E402
 import universal_tf2port as tf2port  # noqa: E402
 from weapon_config import scalar_settings  # noqa: E402
-from weapons import assets, attachments, configs, damage_numbers, keep, lacking, screens, status_effects  # noqa: E402
+from weapons import assets, attachments, configs, damage_numbers, keep, lacking, material_twins, screens, status_effects  # noqa: E402
 from weapons.source_files import SourceFiles  # noqa: E402
 
 CLIENT = assets.CLIENT
@@ -139,6 +139,12 @@ class Games:
             text = self.files.text(route)
             if re.search(r'\bWeaponData\b', text, re.I) and (label := scalar_settings(text).get('printname')):
                 yield Path(route).stem, label.casefold()
+
+    @cached_property
+    def stock_materials(self):
+        """The rows of the materials that the game has loaded for every map."""
+        paks = sorted({p for kind in lacking.ALWAYS for p in (self.game / 'paks' / CLIENT).glob(kind)})
+        return [row for row in self.tools.listed(paks) if row['type'] == 'matl' and row['name']]
 
     @cached_property
     def installed_models(self):
@@ -425,14 +431,16 @@ class Mod:
             material_paks, more_models, effect_paks = self.convert_effects(tf2port.Tools(), own_models)
             model_paks = own_models.result() + more_models
             widget_paks, image_paks = widgets.result(), images.result()
+        names.made_models |= {n.casefold(): route for n, route in self.routes.items()}
+        contents = {**self.texts(), **self.asset_script()}
+        material_paks = [*material_paks, *self.twins(contents)]
         model_paks += self.kept([*image_paks, *widget_paks, *material_paks, *model_paks, *effect_paks])
         for platform in games.platforms:
             # A dedicated server draws nothing, but it places the models and tests against them.
             paks = [*image_paks, *widget_paks, *material_paks, *model_paks, *effect_paks] if platform == CLIENT else model_paks
             if paks:
                 tf2port.stage_paks(paks, self.folder, platform, game=games.game, report=games.report)
-        names.made_models |= {n.casefold(): route for n, route in self.routes.items()}
-        for place, (text, encoding) in {**self.texts(), **self.asset_script()}.items():
+        for place, (text, encoding) in contents.items():
             path = self.folder / place
             path.parent.mkdir(parents=True, exist_ok=True)
             path.write_bytes(texts.encode(text, encoding))
@@ -441,6 +449,16 @@ class Mod:
         for missing in sorted(self.unresolved_effects):
             games.report(f'A sequence starts the effect {missing}, which is in neither game')
         return self
+
+    def twins(self, contents):
+        """The package with the materials that these scripts name and the game has under another name only."""
+        scripts = {**lacking.files(self.folder), **{place: text for place, (text, _) in contents.items()}}
+        wanted = {name for place, text in scripts.items() if place.endswith('nut') for kind, name in lacking.named(place, text) if kind == 'asset'}
+        found = material_twins.find(wanted, self.games.files, self.games.stock_materials)
+        for name, row in found.items():
+            self.games.report(f'{name} looks the same as {row["name"]} of the game, which is added under that name')
+        pak = material_twins.make(self.games.tools, found, self.work / 'twins', self.spec['name'] + '_materials_of_scripts')
+        return [pak] if pak else []
 
     def finished_text(self, place):
         """A weapon file as the game finds it: the one of the mod, or else its own. The #base files of its own weapons are not in the mod."""

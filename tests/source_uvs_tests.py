@@ -1,0 +1,53 @@
+"""The UVs of a source shader come from its own instructions."""
+
+from pathlib import Path
+import sys
+import unittest
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path[:0] = [str(ROOT / 'modules/RePort/porting/shader_tool'), str(ROOT / 'modules/RePort/porting/shader_tool/converter-prototype')]
+
+import source_uvs
+
+HEAD = '''//   float c_gameTime;                  // Offset:  300 Size:     4
+//   float2 c_rcpRenderTargetSize;      // Offset:  464 Size:     8
+// Input signature:
+// TEXCOORD                 0   xy          0     NONE   float   xy
+// TEXCOORD                 3   xyzw        1     NONE   float   xyzw
+// SV_Position              0   xyzw        5      POS   float   xyz
+// Output signature:
+ps_5_0
+dcl_temps 3
+'''
+
+
+class SourceUvTests(unittest.TestCase):
+    def test_a_warp_is_added_to_a_scrolled_uv(self):
+        found = source_uvs.translate(HEAD + '''dp2 r0.x, v0.xyxx, cb0[0].xyxx
+mad r0.x, cb0[1].x, cb2[18].w, r0.x
+mov r0.y, v0.y
+sample_indexable(texture2d)(float,float,float,float) r0.zw, v0.xyxx, t19.zwxy, s2
+mad r1.xy, r0.zwzz, cb0[5].xyxx, r0.xyxx
+sample_indexable(texture2d)(float,float,float,float) r2.xyzw, r1.xyxx, t0.xyzw, s2
+''', {'0', '19'})
+        self.assertEqual(('input.uv.x', 'input.uv.y'), found['19'])
+        self.assertEqual('(sampled19.x*sourceUvFields[5].x+(sourceUvFields[1].x*time+(input.uv.x*sourceUvFields[0].x+input.uv.y*sourceUvFields[0].y)))',
+                         found['0'][0])
+        self.assertEqual('(sampled19.y*sourceUvFields[5].y+input.uv.y)', found['0'][1])
+
+    def test_a_screen_uv_keeps_the_divisor_of_each_axis(self):
+        found = source_uvs.translate(HEAD + '''mul r2.xyzw, v5.xyxy, cb2[29].xxxy
+sample_indexable(texture2d)(float,float,float,float) r1.xyz, r2.xyxx, t4.xyzw, s2
+''', {'4'})
+        self.assertEqual(('(input.position.x*inverseTargetSize.x)', '(input.position.y*inverseTargetSize.x)'), found['4'])
+
+    def test_what_is_not_known_is_not_guessed(self):
+        sample = 'sample_indexable(texture2d)(float,float,float,float) r1.xyz, r2.xyxx, t4.xyzw, s2\n'
+        self.assertIsNone(source_uvs.translate(HEAD + 'mov r2.xy, v1.xyxx\n' + sample, {'4'}))
+        self.assertIsNone(source_uvs.translate(HEAD + 'sincos r2.x, r2.y, v0.x\n' + sample, {'4'}))
+        self.assertIsNone(source_uvs.translate(HEAD + 'mov r2.xy, v0.xyxx\nif_nz r0.x\n' + sample, {'4'}))
+        self.assertIsNone(source_uvs.translate(HEAD + 'mov r2.xy, v0.xyxx\n' + sample, {'0', '4'}))
+
+
+if __name__ == '__main__':
+    unittest.main()

@@ -24,7 +24,7 @@ from weapon_config import parse_weapon_config  # noqa: E402
 from resource_model import panels  # noqa: E402
 import rui_fonts  # noqa: E402
 from rui_engine_slots import provided_fonts  # noqa: E402
-from weapons import assets, attachments, build, configs, damage_numbers, keep, lacking, screens, status_effects  # noqa: E402
+from weapons import assets, attachments, build, configs, damage_numbers, keep, lacking, material_twins, screens, status_effects  # noqa: E402
 
 PLUGIN = ROOT / 'plugins/npc_intellect'
 BUNDLED = ROOT / 'modules/ReDeploy/bundled'
@@ -915,6 +915,35 @@ void function Fire( entity weapon )
                 if table.get_type() == 'function':
                     hidden = {s.get_name() for s in table.get_symbols() if s.is_local() and not s.is_imported() and not s.is_parameter()} & modules
                     self.assertFalse(hidden, f'{path.name}: {table.get_name()}')
+
+
+class MaterialTwinTests(unittest.TestCase):
+    """A material that a script names is there under that name, also if the game only has the same one with another name."""
+
+    ROPE = '"SplineRope"\n{\n"$basetexture" "cable\\\\hook_col"\n"$tint" "[16 8 4]"\n%s}\n'
+
+    def files(self, folder, texts):
+        files = mock.Mock(names=list(texts))
+        paths = {}
+        for name, text in texts.items():
+            paths[name] = Path(folder, name.replace('/', '_'))
+            paths[name].write_text(text, encoding='utf-8')
+        files.unpack = lambda names: {n: paths[n] for n in names}
+        return files
+
+    def test_only_a_material_that_draws_the_same_is_taken(self):
+        rows = [{'name': f'material/cable/{n}_rgdu.rpak', 'guid': g} for n, g in (('hook', '1'), ('other', '2'), ('hook_colpass', '3'))]
+        with tempfile.TemporaryDirectory() as folder:
+            files = self.files(folder, {
+                'materials/cable/line.vmt': self.ROPE % '', 'materials/cable/hook.vmt': self.ROPE % '"$catmullRomSpline" "0"\n',
+                'materials/cable/other.vmt': self.ROPE % '"$scale" "2"\n', 'materials/cable/odd.vmt': self.ROPE % '"$scale" "3"\n'})
+            found = material_twins.find(['cable/line.vmt', 'cable/odd', 'cable/hook', 'cable/nowhere'], files, rows)
+        self.assertEqual({'cable/line': rows[0]}, found)
+
+    def test_the_check_knows_a_material_by_the_name_a_script_uses(self):
+        have = lacking.Have([], materials=['material/cable/line_rgdu.rpak', 'material/cable/dark_colpass_rgdu.rpak'])
+        self.assertTrue(have('asset', 'cable/line.vmt') and have('asset', 'cable/line'))
+        self.assertFalse(have('asset', 'cable/dark') or have('effect', 'cable/line'))
 
 
 if __name__ == '__main__':

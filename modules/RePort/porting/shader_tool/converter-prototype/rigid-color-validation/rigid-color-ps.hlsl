@@ -30,6 +30,9 @@ Texture2D<float4> spec2Map : register(t16);
 #ifdef RESOURCE_SECOND_WARP
 Texture2D<float4> warpTexture : register(t11);
 #endif
+#ifdef RESOURCE_SOURCE_UVS
+RESOURCE_SOURCE_UV_TEXTURES
+#endif
 #ifdef RESOURCE_ALPHA_LAYER
 Texture2D<float4> alphaLayer : register(t9);
 #endif
@@ -165,8 +168,11 @@ cbuffer Material : register(b0) {
     float2 emissiveScroll : packoffset(c1.x);
 #endif
 #endif
-#ifdef RESOURCE_EMISSIVE_SCREEN_EDGE
+#if defined(RESOURCE_EMISSIVE_SCREEN_EDGE) || defined(RESOURCE_EMISSIVE_RIM)
     float3 emissiveEdge : packoffset(c8.y);
+#endif
+#ifdef RESOURCE_SOURCE_UVS
+    float4 sourceUvFields[6] : packoffset(c25);
 #endif
 #if defined(RESOURCE_COLOR_ALBEDO_CUT) || defined(RESOURCE_COLOR_OPACITY_CUT) || \
     defined(RESOURCE_COLOR_VERTEX_ALPHA_CUT)
@@ -205,7 +211,8 @@ cbuffer Draw : register(b1) {
     uint materialId : packoffset(c3.x);
 };
 cbuffer Camera : register(b2) {
-#if defined(RESOURCE_EMISSIVE_MULTIPLY) || defined(RESOURCE_COLOR_FLOW) || defined(RESOURCE_SCROLL_DETAIL)
+#if defined(RESOURCE_EMISSIVE_MULTIPLY) || defined(RESOURCE_COLOR_FLOW) || defined(RESOURCE_SCROLL_DETAIL) || \
+    defined(RESOURCE_SOURCE_UVS)
     float time : packoffset(c0.x);
 #endif
     float3 cameraOrigin : packoffset(c0.y);
@@ -520,6 +527,9 @@ Output main(Input input) {
     selectModel(input.instanceID);
 #endif
     float2 surfaceUV = input.uv;
+#ifdef RESOURCE_SOURCE_UVS
+    RESOURCE_SOURCE_UV_CODE
+#endif
 #ifdef RESOURCE_SURFACE_UV
     surfaceUV = float2(dot(input.uv, detailUvX), dot(input.uv, detailUvY)) + detailUvTranslate;
 #ifdef RESOURCE_SCROLL_DETAIL
@@ -671,7 +681,11 @@ Output main(Input input) {
     float3 view = -normalize(input.relativeWorld);
     float3 color = albedo;
 #ifdef RESOURCE_COLOR_EMISSIVE
+#ifdef RESOURCE_SOURCE_UVS
+    float3 emissive = emissiveMap.Sample(materialSampler, RESOURCE_EMISSIVE_UV).rgb;
+#else
     float3 emissive = emissiveMap.Sample(materialSampler, surfaceUV).rgb;
+#endif
 #endif
     float3 ambient = 0;
 #else
@@ -748,19 +762,6 @@ Output main(Input input) {
 #endif
 #if defined(RESOURCE_SKIN_COLOR) || defined(RESOURCE_COLOR_EMISSIVE)
     float3 emissive = emissiveMap.Sample(materialSampler, RESOURCE_EMISSIVE_UV).rgb;
-#ifdef RESOURCE_EMISSIVE_MULTIPLY
-#ifdef RESOURCE_EMISSIVE_SCREEN_EDGE
-    float2 emissiveUv = input.position.xy * inverseTargetSize;
-#else
-    float2 emissiveUv = input.uv;
-#endif
-    emissiveUv = mad(emissiveScroll, time, float2(dot(emissiveUv, emissiveUvX), dot(emissiveUv, emissiveUvY)));
-    emissive *= emissiveMultiplyMap.Sample(materialSampler, emissiveUv).rgb;
-#ifdef RESOURCE_EMISSIVE_SCREEN_EDGE
-    float grazingEdge = max(0, 1 - abs(dot(normalize(input.normal), view)));
-    emissive *= max(0, lerp(emissiveEdge.y, emissiveEdge.z, pow(grazingEdge, emissiveEdge.x)));
-#endif
-#endif
 #endif
 #ifdef RESOURCE_RIGID_AO_CAVITY
 #ifdef RESOURCE_TF_RGB_AO
@@ -852,6 +853,23 @@ Output main(Input input) {
     color = (lightingLimit * color) * rcp(max(lightingLimit, max(color.r, max(color.g, color.b))));
 #endif
 #if defined(RESOURCE_SKIN_COLOR) || defined(RESOURCE_COLOR_EMISSIVE)
+#ifdef RESOURCE_EMISSIVE_MULTIPLY
+#ifdef RESOURCE_EMISSIVE_MULTIPLY_UV
+    emissive *= emissiveMultiplyMap.Sample(materialSampler, RESOURCE_EMISSIVE_MULTIPLY_UV).rgb;
+#else
+#ifdef RESOURCE_EMISSIVE_SCREEN_EDGE
+    float2 emissiveUv = input.position.xy * inverseTargetSize;
+#else
+    float2 emissiveUv = input.uv;
+#endif
+    emissiveUv = mad(emissiveScroll, time, float2(dot(emissiveUv, emissiveUvX), dot(emissiveUv, emissiveUvY)));
+    emissive *= emissiveMultiplyMap.Sample(materialSampler, emissiveUv).rgb;
+#endif
+#endif
+#if defined(RESOURCE_EMISSIVE_SCREEN_EDGE) || defined(RESOURCE_EMISSIVE_RIM)
+    float grazingEdge = max(0, 1 - abs(dot(normalize(input.normal), view)));
+    emissive *= max(0, lerp(emissiveEdge.y, emissiveEdge.z, pow(grazingEdge, emissiveEdge.x)));
+#endif
 #ifdef RESOURCE_TF_ENTITY_EMISSIVE
     emissive *= entityColor;
 #endif

@@ -13,6 +13,8 @@ import universal_redeploy as redeploy
 import universal_tf2port as tf2port
 from rui_retail_converter import atlas_catalog, sprite_source
 
+from . import material_twins
+
 CLIENT = 'Win64'
 ALWAYS = ('common*.rpak', 'effects*.rpak', 'ui*.rpak')  # what the game loads for every map
 MODEL = re.compile(r'(?:mdl|models)/.+\.r?mdl', re.I)
@@ -50,15 +52,18 @@ def named(route, text):
 class Have:
     """What is there to find: assets by GUID, icons, impact tables and functions that a weapon can call."""
 
-    def __init__(self, guids, images=(), tables=(), functions=()):
+    def __init__(self, guids, images=(), tables=(), functions=(), materials=()):
         self.guids, self.images = set(guids), dict.fromkeys(images, True) if not isinstance(images, dict) else images
         self.tables, self.functions = {t.casefold() for t in tables}, set(functions)
+        self.materials = {name for route in materials if (name := material_twins.base(route))}  # a script names one without its family
 
     def __call__(self, kind, name):
         if kind == 'script function':
             return name in self.functions
         if kind == 'impact table':
             return name.casefold() in self.tables
+        if kind == 'asset' and material_twins.plain(name) in self.materials:
+            return True
         forms = {'effect': [f'effect/{name}.rpak'], 'model': [name], 'widget': [name, name + '.rpak'], 'icon': []}.get(
             kind, [name, name + '.rpak', f'effect/{name}.rpak', f'material/{name}.rpak'])
         return any(tf2port.name_guid(form) in self.guids for form in forms) or kind in ('icon', 'asset') and bool(sprite_source(self.images, name))
@@ -130,7 +135,8 @@ def check(games, mods, scripts, sounds):
     tables = [*(p.stem for p in (games.game / 'platform/scripts/impacts').glob('*.txt')),
               *(Path(route).stem for route in contents if 'scripts/impacts/' in route)]
     have = Have((tf2port.guid_key(row['guid']) for row in rows if row.get('guid')),
-                {**games.stock_images, **(atlas_catalog(icons, games.work / 'images/made') if icons else {})}, tables, scripts.public)
+                {**games.stock_images, **(atlas_catalog(icons, games.work / 'images/made') if icons else {})}, tables, scripts.public,
+                (row['name'] for row in rows if row['type'] == 'matl'))
     source_has = Source(games.files.names, games.effects, {mod.names.namespace for mod in mods})
     errors, notes = find(contents, have, source_has)
     for note in notes:

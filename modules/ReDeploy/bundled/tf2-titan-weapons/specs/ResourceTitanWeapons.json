@@ -1,6 +1,7 @@
 {
 	"name": "resource_tf2_titan_weapons",
 	"namespace": "resource/tf2/titan_weapons",
+	"contract": "sknp-charge-v1",
 	"images": "own",
 	"classes": {
 		"of": "titan",

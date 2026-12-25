@@ -2,12 +2,14 @@
 
 An event may only start events of its own bank: MilesEventGetDetails reads a started event with the texts of the bank of
 the first event (mileswin64 0x2f160), so in an event of another bank it finds no source and the game ends at its start.
-A copy brings the records with their texts, curves, filters and states. Its recordings stay in the bank that has them:
-Miles looks a source up in all loaded banks (0x524b0).
+A copy brings the records with their texts, curves, filters and states. Its recordings stay in the bank that has them,
+so the copy names them with that bank: Miles looks a plain name up in the bank of the event only, and /bank/name in all
+loaded banks (0x524b0).
 """
 
 import mmap
 import struct
+from pathlib import Path
 
 from miles_records import expand_event, u16, u32
 from miles_v40_occlusion import NONE, expression, filter_chain, pack_expression, pack_filter_chain, text
@@ -33,7 +35,7 @@ class EventCopies:
         with open(path, 'rb') as file:
             self.data = mmap.mmap(file.fileno(), 0, access=mmap.ACCESS_READ)
         self.intern, self.expressions, self.chains, self.append = intern, expressions, chains, append
-        self.states = {}
+        self.bank, self.states = Path(path).stem, {}
         strings, directory = u32(self.data, 0x80), u32(self.data, 0x68)
         rows = struct.iter_unpack('<2I', self.data[directory : directory + 8 * u32(self.data, 0xB0)])
         self.rows = {text(self.data, strings + name).casefold(): at for name, at in rows}
@@ -58,6 +60,12 @@ class EventCopies:
     def _name(self, record, at):
         if (ref := u32(record, at)) != NONE:
             struct.pack_into('<I', record, at, self.intern(self.text(ref)))
+
+    def _recording(self, record, at):
+        if (ref := u32(record, at)) != NONE:
+            names = self.text(ref).split(':')   # alternatives, tried in this order
+            name = ':'.join(name if name.startswith('/') else f'/{self.bank}/{name}' for name in names)
+            struct.pack_into('<I', record, at, self.intern(name))
 
     def _curve(self, record, at):
         if (ref := u32(record, at)) != NONE:
@@ -114,7 +122,7 @@ class EventCopies:
         seen.add(at)
         mode, count = play[at], u16(play, at + 2)
         if not mode & 7:
-            self._name(play, at + 4)
+            self._recording(play, at + 4)
             return next_state
         if mode & 7 == 5:
             self._curve(play, at + 4)

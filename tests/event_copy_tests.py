@@ -63,6 +63,14 @@ class Copies(unittest.TestCase):
             made.data.close()
         self.assertEqual(self.texts[u32(records[0], 4)], 'speed')
 
+    def test_a_recording_is_named_with_the_bank_that_has_it(self):
+        with tempfile.TemporaryDirectory() as folder:
+            made = self.copies(folder, {})
+            leaf = bytearray(struct.pack('<2I', 0, TEXTS.index(b'gear\0speed')))
+            made._sources(leaf, 0, 0, set(), 0)
+            made.data.close()
+        self.assertEqual(self.texts[u32(leaf, 4)], '/owner/gear')
+
     def test_what_is_not_understood_is_refused(self):
         with tempfile.TemporaryDirectory() as folder:
             made = self.copies(folder, {'step': record(3, bytes(8))})

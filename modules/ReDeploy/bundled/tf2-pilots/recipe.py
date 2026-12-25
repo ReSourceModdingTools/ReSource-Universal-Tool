@@ -26,7 +26,7 @@ import universal_tf2port as tf2port  # noqa: E402
 from pilot_menu import stock  # noqa: E402
 from pilots import character_models, config_edits, effects, movement_profile, pilot_classes, script_edits  # noqa: E402
 from weapon_config import adapt_s3_trail_mod_settings  # noqa: E402
-from weapons import assets  # noqa: E402
+from weapons import assets, damage_numbers  # noqa: E402
 from weapons.source_files import SourceFiles  # noqa: E402
 
 ROSTER, ABILITIES = 'mods/ReSourcePilotRoster', 'mods/ResourcePilotAbilities'
@@ -172,6 +172,7 @@ def build(job):
         path = folder / place
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_bytes(texts.encode(text, encoding))
+    damage_numbers.add(job.game, folder)
 
     read = movement_profile.extract_sets(tools, source)
     rows = pilot_classes.roster(read.names, lambda name: read(name, job.work / 'sets'))

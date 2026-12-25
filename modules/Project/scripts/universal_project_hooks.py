@@ -21,6 +21,8 @@ import re
 import sys
 import time
 
+import rut_job_log
+
 OUTPUT_OPTIONS = {'--output', '--out', '-o'}
 CONTROL_OPTIONS = {'--report', '--report-dir', '--report_dir', '--state'}
 REPORT_OPTIONS = {'--report', '--report-dir', '--report_dir'}
@@ -524,6 +526,9 @@ def invoke(project_path, tool, args, dispatch):
     )
     if cached:
         original = cached.pop('result', None)
+        rut_job_log.info(
+            f'Nothing was made: the result of an earlier run of the same job is used again (project job {cached.get("reused_job_id")}).'
+        )
         print(json.dumps(dict(original or dict(schema='resource-stage-cache-result-v1'), **cached)), flush=True)
         return 0
     job = api.start_job(project, tool, action, [tool, *args], input_paths=inputs, output_paths=outputs)

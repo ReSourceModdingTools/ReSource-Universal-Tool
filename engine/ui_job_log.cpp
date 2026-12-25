@@ -199,7 +199,11 @@ Status read_status(const std::string &id)
     out.finished = (long long)number_of(value, "finished");
     out.failed = (long long)number_of(value, "failed");
     if (out.live() && (!birth(out.pid) || (out.birth && birth(out.pid) != out.birth)))
-        out.state = "crashed"; // its process is gone and it never wrote an end
+    {
+        // Its process is gone and it never wrote an end.
+        std::error_code problem;
+        out.state = fs::exists(folder(id) / "cancelled", problem) ? "cancelled" : "crashed";
+    }
     if (const auto rows = value.FindMember("items"); out.live() && rows != value.MemberEnd() && rows->value.IsArray())
         for (const auto &row : rows->value.GetArray())
             if (row.IsObject())
@@ -216,7 +220,7 @@ Status read_status(const std::string &id)
     else if (const auto rows = value.FindMember("failures");
              rows != value.MemberEnd() && rows->value.IsArray() && !rows->value.Empty())
     {
-        const auto &row = rows->value[rows->value.Size() - 1];
+        const auto &row = rows->value[0]; // the first is the cause, later ones hold it
         if (row.IsObject())
             out.trouble = text_of(row, "kind") + " " + text_of(row, "name") + " failed. " + text_of(row, "error");
     }
@@ -556,6 +560,8 @@ Phrase phrase(const Status &s)
         return {"Failed", Tone::Err};
     if (s.state == "crashed")
         return {"Crashed", Tone::Err};
+    if (s.state == "cancelled")
+        return {"Cancelled", Tone::Dim};
     return {"Starting", Tone::Dim};
 }
 std::string facts(const Status &s)
@@ -601,21 +607,21 @@ void open_file(const std::string &id)
     if (reinterpret_cast<INT_PTR>(ShellExecuteW(nullptr, L"open", path.c_str(), nullptr, nullptr, SW_SHOWNORMAL)) <= 32)
         ShellExecuteW(nullptr, L"open", L"notepad.exe", (L"\"" + path.wstring() + L"\"").c_str(), nullptr, SW_SHOWNORMAL);
 }
-void pick_job(Place &place, float width, const std::string *output, const std::string &id)
+void pick_job(Place &place, float width, bool raw, const std::string *output, const std::string &id)
 {
-    std::string label = place.output ? "Worker output" : id.empty() ? "No job yet" : id;
+    std::string label = raw ? "Worker output" : id.empty() ? "No job yet" : id;
     for (const auto &job : jobs)
-        if (!place.output && job.id == id)
+        if (!raw && job.id == id)
             label = job.label;
     ImGui::SetNextItemWidth(width);
     if (!ImGui::BeginCombo("##job", label.c_str(), ImGuiComboFlags_HeightLarge))
         return;
-    if (ImGui::Selectable("Newest job", !place.output && chosen.empty()))
+    if (ImGui::Selectable("Newest job", !raw && chosen.empty()))
     {
         chosen.clear();
         place.output = false;
     }
-    if (output && ImGui::Selectable("Worker output", place.output))
+    if (output && ImGui::Selectable("Worker output", raw))
         place.output = true;
     ImGuiListClipper clip;
     clip.Begin(int(jobs.size()));
@@ -759,8 +765,20 @@ void started(unsigned long pid)
     mine.push_back(pid);
     running.push_back(pid);
 }
-void ended(unsigned long pid)
+void ended(unsigned long pid, unsigned long code)
 {
+    if (code == kCancelled)
+    {
+        // The newest log of this process: ids begin with the time.
+        std::error_code problem;
+        fs::path newest;
+        for (const auto &entry : fs::directory_iterator(workspace_root() / "logs", problem))
+            if (entry.path().filename().wstring().ends_with(L"-" + std::to_wstring(pid)) &&
+                entry.path().filename() > newest.filename())
+                newest = entry.path();
+        if (!newest.empty())
+            std::ofstream(newest / "cancelled");
+    }
     std::scoped_lock lock(mutex);
     std::erase(running, pid);
     over = pid;
@@ -851,15 +869,15 @@ void draw(const char *id, const std::string *output, const Colors &colors)
     if (!status.live())
         seen = status.id;
     const auto asked = wanted;
-    if (jobs.empty() && output)
-        place.output = true;
+    // Until there is a job, the text of the worker is all there is to show.
+    const bool raw = place.output || (jobs.empty() && output);
     // Job, filter, item, search and buttons, on 2 rows where 1 is too narrow.
     const float gap = 8 * z, room = ImGui::GetContentRegionAvail().x, buttons = 3 * (m.icon_button + gap);
     const bool two = room < 1050 * z;
     const float share = two ? (room - gap) / 2 : (room - buttons - 170 * z - 3 * gap) / 3;
-    pick_job(place, share, output, current);
+    pick_job(place, share, raw, output, current);
     ImGui::SameLine(0, gap);
-    if (place.output)
+    if (raw)
     {
         const bool take_all = icon_button("##copy", Icon::Copy, "Copy the text");
         lock.unlock();

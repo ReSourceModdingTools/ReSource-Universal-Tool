@@ -169,6 +169,25 @@ time.sleep(60)
         self.assertIn('\tcrashed\t', last)
         self.assertIn('"j.vtf"', last)
 
+    def test_job_the_user_stopped(self):
+        job = self.begin('''
+log.step('convert', 2)
+make('j.vtf', 'sleep')
+time.sleep(60)
+''')
+        logs = self.space / 'logs'
+        end = time.time() + 20
+        while time.time() < end and not list(logs.glob('*/status.json')):
+            time.sleep(0.05)
+        job.kill()
+        job.communicate()
+        folder = next(logs.iterdir())
+        (folder / 'cancelled').touch()  # what the window leaves
+        shown = subprocess.run([sys.executable, str(ROOT / 'app/scripts/universal_worker.py'), 'jobs'], env=self.env, capture_output=True, text=True)
+        self.assertIn('cancelled', shown.stdout, shown.stderr)
+        self.assertNotIn('crashed', shown.stdout)
+        self.assertIn('\tcancelled\t', (folder / 'job.log').read_text(encoding='utf-8').splitlines()[-1])
+
     def test_programs_and_secrets(self):
         _, rows, _, _ = self.run_job('''
 log.step('pack')

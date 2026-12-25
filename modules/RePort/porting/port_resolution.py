@@ -121,7 +121,7 @@ class ResolutionCache:
                 )
             else:
                 args = [rsx_exe, '-nogui', '--list', listing, '--listformat', 'csv', *packages]
-                port_packages.run_external(args, work, log, emit=emit, cancel=cancel)
+                port_packages.run_external(args, work, log, emit=emit, cancel=cancel, answer=True)
             rows = port_packages._inventory(listing)
             _check(self._key(rsx_exe, packages) == key, 'Source packages changed during inventory.')
             reports = self.workspace / 'inventories' / key
@@ -215,7 +215,7 @@ def _inventory(rsx_exe, packages, *, work, stem, cache=None, emit=None, cancel=N
     log = work / (stem + '.log')
     args = [rsx_exe, '-nogui', '--list', listing, '--listformat', 'csv']
 
-    port_packages.run_external(args + list(packages), work, log, emit=emit, cancel=cancel)
+    port_packages.run_external(args + list(packages), work, log, emit=emit, cancel=cancel, answer=True)
     return port_packages._inventory(listing)
 
 

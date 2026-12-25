@@ -261,8 +261,8 @@ def _publish_tree(source, target):
         raise
 
 
-def run_external(args, cwd, log_path, emit=None, cancel=None, timeout=None, argv0=None, environment=None):
-    """Run only the specified executable, without a shell or visible console."""
+def run_external(args, cwd, log_path, emit=None, cancel=None, timeout=None, argv0=None, environment=None, answer=False):
+    """Run only the specified executable, without a shell or visible console. answer: it prints data, not messages."""
     if _cancelled(cancel):
         raise RuntimeError('Port cancelled.')
     args = [str(a) for a in args]
@@ -297,7 +297,7 @@ def run_external(args, cwd, log_path, emit=None, cancel=None, timeout=None, argv
 
     thread = threading.Thread(target=reader, daemon=True)
     thread.start()
-    output = []
+    output, printed, characters = [], 0, 0
     done = False
     try:
         with log_path.open('wb') as log:
@@ -318,9 +318,24 @@ def run_external(args, cwd, log_path, emit=None, cancel=None, timeout=None, argv
                     text = line.decode('utf-8', errors='replace').rstrip()
                     # Logs are complete on disk; keep only bounded diagnostic tail.
                     output.append(text)
+                    printed += 1
                     if len(output) > 4000:
                         del output[:1000]
-                    _emit(emit, text, True)
+                    if not answer:
+                        # A line longer than 1 read, or JSON, is an answer for a program: its size is enough.
+                        whole = line.endswith(b'\n')
+                        if characters or not whole and len(line) == 65536 or rut_job_log.is_data(text):
+                            characters += len(text)
+                            if whole:
+                                rut_job_log.write('out', f'{characters} characters of data', process.pid, visible=False)
+                                characters = 0
+                        elif text:
+                            rut_job_log.write('out', text, process.pid, visible=False)
+                    with rut_job_log.quiet():
+                        _emit(emit, text, True)
+        if answer or characters:
+            size = f'{printed} lines of data' if answer else f'{characters} characters of data'
+            rut_job_log.write('out', size, process.pid, visible=False)
         result = process.wait(timeout=5)
         if result:
             tail = '\n'.join(output[-8:])[-4000:]

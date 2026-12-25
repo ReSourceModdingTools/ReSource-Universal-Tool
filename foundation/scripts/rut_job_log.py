@@ -13,6 +13,7 @@ each process), so a slow item and a stuck one are told apart. It only reports an
 
 import contextlib
 import functools
+import itertools
 import json
 import os
 import re
@@ -28,6 +29,7 @@ import rut_paths
 
 VARIABLE = 'RUT_JOB_LOG'
 LOG, STATUS = 'job.log', 'status.json'
+CANCELLED = 'cancelled'  # an empty file the window leaves when the user stops the job
 KEEP = 'jobLogKeepDays', 'jobLogKeepMegabytes'
 SCHEMA = 'resource-job-status-v1'
 LOOK = 1.0  # seconds between 2 looks
@@ -237,7 +239,10 @@ def tracked(kind, name=0, note=None):
             if not active():
                 return function(*args, **kwargs)
             if callable(name):
-                value = name(*args, **kwargs)
+                try:
+                    value = name(*args, **kwargs)
+                except Exception:  # A name never fails the work.
+                    value = function.__name__
             elif isinstance(name, int):
                 if len(args) > name:
                     value = args[name]
@@ -303,7 +308,9 @@ def follow(emit):
 
     def told(event):
         kind = event.get('kind')
-        if kind == 'log':
+        if getattr(_local, 'quiet', False):
+            pass
+        elif kind == 'log':
             text = str(event.get('message', ''))
             write('warn' if text.lower().startswith('warning') else 'info', text)
         elif kind == 'stage':
@@ -330,6 +337,7 @@ class _Tee:
 
     def __init__(self, out, mark):
         self._out, self._mark, self._rest, self._data = out, mark, {}, {}
+        self.said = ''  # the last message, whole
 
     def __getattr__(self, name):
         return getattr(self._out, name)
@@ -339,11 +347,13 @@ class _Tee:
         if text and not getattr(_local, 'quiet', False):
             me = threading.get_ident()
             rest = self._rest.get(me, '')
-            if not rest and not self._data.get(me) and _is_data(text):
+            if not rest and not self._data.get(me) and is_data(text):
                 self._data[me] = not text.endswith('\n')
             elif self._data.get(me):
                 self._data[me] = text != '\n'
             else:
+                if text.strip():
+                    self.said = text
                 *lines, self._rest[me] = (rest + text).split('\n')
                 for line in lines:
                     if line.strip():
@@ -358,7 +368,7 @@ class _Tee:
         self._out.flush()
 
 
-def _is_data(text):
+def is_data(text):
     text = text.lstrip()
     return text.startswith('{') or text == '[' or text[:1] == '[' and text[1:].lstrip()[:1] in ('{', '"', '[', ']')
 
@@ -378,7 +388,7 @@ def _hook_programs():
         try:
             _popen['__init__'](self, args, *more, **options)
         except OSError as problem:
-            write('error', f'could not start {command}: {problem}')
+            write('error', f'{problem}: could not start {command}')
             raise
         program = args if isinstance(args, (str, bytes)) else os.fspath(args[0])
         self._job_log = [time.perf_counter(), Path(os.fsdecode(program)).name, 'universal_worker.py' in command]
@@ -409,7 +419,7 @@ def _hook_programs():
                     continue
                 if isinstance(text, bytes):
                     text = text.decode('utf-8', 'replace') if b'\0' not in text[:4096] else '{'
-                if _is_data(text):
+                if is_data(text):
                     text = f'{len(text)} characters of data' if text != '{' else 'binary data'
                 write('out', '\n'.join(line.rstrip() for line in text.splitlines() if line.strip()), self.pid, visible=False)
         return result
@@ -430,7 +440,7 @@ def call(command, **options):
         out = getattr(target, 'buffer', None)
         for line in source:
             text = line.decode('utf-8', 'replace').rstrip()
-            if text and not _is_data(text):
+            if text and not is_data(text):
                 write('out', text, process.pid, visible=False)
             if out:
                 out.write(line)
@@ -553,7 +563,7 @@ class State:
         self.items, self.failed, self.kinds, self.parents, self.programs = {}, [], {}, {}, {}
         self.finished = self.lines = 0
         self.last = {}  # pid: when it last wrote something
-        self.text = ''
+        self.text = self.error = ''
         self._rest = b''
 
     def feed(self, data, now=None):
@@ -575,6 +585,8 @@ class State:
         if mark in ('still', 'slow', 'moves', 'beat'):
             return
         self.last[pid], self.text = at, text
+        if mark == 'error' and text[:1].strip():
+            self.error = text  # The last line of a trace that is not indented says what went wrong.
         if mark == 'step':
             found = re.match(r'"([^"]*)"(?: (\d+))?(?: ready (\d+))?', text)
             if found and found[3] and self.steps.get(pid, {}).get('name') == found[1]:
@@ -653,12 +665,20 @@ class State:
         return seen
 
 
+def _title(tool, args):
+    """What the job is called in lists: its words, with files by their name. The first line of the log has the whole command."""
+    words = list(itertools.takewhile(lambda arg: not arg.startswith('-'), args))
+    if '--name' in args[:-1]:
+        words.append(args[args.index('--name') + 1])
+    return ' '.join([tool, *(re.split(r'[\\/]', word.rstrip('\\/'))[-1] for word in words)])
+
+
 class _Owner:
     def __init__(self, tool, args):
         self.began, self.clock = time.time(), time.monotonic()
         self.id = time.strftime('%Y%m%d-%H%M%S', time.localtime(self.began)) + f'-{re.sub(r"[^A-Za-z0-9_-]", "_", tool)}-{os.getpid()}'
         self.folder, self.tool = folder() / self.id, tool
-        self.title = _clean(' '.join([tool, *args]))
+        self.title = _clean(_title(tool, args))
         self.waiting, self.shown, self.finished = [], False, None
         self.state, self.at, self.message = State(), 0, None
         self.processes = _Processes()
@@ -861,7 +881,7 @@ class _Owner:
         }
         _atomic(self.folder / STATUS, value)
 
-    error = None
+    error, said = None, ''
 
     def finish(self, result, problem=None):
         self.stop.set()
@@ -881,7 +901,7 @@ class _Owner:
         if failed:
             where = next(iter(self.state.failed), None)
             # An exit code alone says nothing: the reason is the error of the item that failed first.
-            self.error = _clean(str(problem) if problem is not None else (where or {}).get('error') or f'exit code {result}')
+            self.error = _clean(str(problem) if problem is not None else (where or {}).get('error') or self.state.error or self.said or f'exit code {result}')
             at = f'{where["kind"]} "{where["name"]}": ' if where else f'step "{self.state.step}": ' if self.state.step else ''
             write('failed', f'the job failed after {took}. {at}{self.error} Log: {self.folder / LOG}')
         else:
@@ -949,6 +969,8 @@ def job(tool, args=()):
         if isinstance(err, _Tee):
             sys.stderr = streams[1]
         if owner:
+            # A command that catches its own error prints it and leaves with a code.
+            owner.said = ' '.join(getattr(err, 'said', '').split())
             try:
                 if owner.finish(result['code'], problem):
                     print(f'Log: {owner.folder / LOG}', file=sys.stderr)
@@ -964,7 +986,7 @@ def job(tool, args=()):
 
 
 def read(path):
-    """The status of a job as it is now. A job whose process is gone without an end has crashed."""
+    """The status of a job as it is now. A job whose process is gone without an end has crashed, unless the user stopped it."""
     path = Path(path)
     try:
         value = json.loads((path / STATUS).read_text(encoding='utf-8'))
@@ -988,7 +1010,9 @@ def read(path):
                 state.feed((path / LOG).read_bytes())
             running = state.running()
             where = '; '.join(f'{r["kind"]} "{r["name"]}" in process {r["pid"]}' for r in reversed(running)) or f'step "{state.step}"'
-            value.update(state='crashed', error=f'the process of the job ended without a result, at work on {where}',
+            stopped = (path / CANCELLED).is_file()
+            value.update(state='cancelled' if stopped else 'crashed',
+                         error=None if stopped else f'the process of the job ended without a result, at work on {where}',
                          failures=state.failed, failed=len(state.failed), step=state.step, done=state.done, total=state.total)
         else:
             value['silent_seconds'] = round(max(0.0, time.time() - value['updated_unix']), 1)
@@ -996,13 +1020,13 @@ def read(path):
 
 
 def settle(path):
-    """Write the end of a crashed job into its log and status."""
+    """Write the end of a job that could not do it itself into its log and status."""
     value = read(path)
-    if value and value['state'] == 'crashed' and json.loads(_text(path / STATUS) or '{}').get('state') != 'crashed':
+    if value and value['state'] in ('crashed', 'cancelled') and json.loads(_text(path / STATUS) or '{}').get('state') != value['state']:
         with contextlib.suppress(OSError):
             handle = _open(path / LOG)
             try:
-                os.write(handle, f'{_stamp()}\tcrashed\t{value["pid"]}\t{value["error"]}\n'.encode('utf-8', 'replace'))
+                os.write(handle, f'{_stamp()}\t{value["state"]}\t{value["pid"]}\t{value["error"] or "the user stopped the job"}\n'.encode('utf-8', 'replace'))
             finally:
                 os.close(handle)
         _atomic(path / STATUS, value)
@@ -1077,6 +1101,20 @@ def describe(value):
     if value['state'] in ('failed', 'crashed', 'still'):
         lines.append(f'  log {value["log"]}')
     return '\n'.join(lines)
+
+
+def build_job(state, request):
+    """The job of a manifest editor's worker: a build is one, an edit of the list is not."""
+    if request.get('action') != 'build':
+        return contextlib.nullcontext()
+    return _build(state)
+
+
+@contextlib.contextmanager
+def _build(state):
+    with job('packing', ['build', str(state.get('name') or '')]):
+        step('Pack')
+        yield
 
 
 def main(args):

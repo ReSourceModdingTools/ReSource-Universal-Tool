@@ -13,6 +13,7 @@ import threading
 import time
 import uuid
 
+import rut_job_log
 import porting_core as core
 import port_packages as packages
 
@@ -876,6 +877,10 @@ def execute(args, emit, cancel):
     options = selection_options(args)
     rows = inspect_selection(inputs, request, target, deps, emit, cancel, options)
     if args.command in {'inspect', 'plan'}:
+        for row in rows:
+            if str(row.get('status', '')).lower() != 'ready':
+                missing = ', '.join(map(str, row.get('missing_dependencies') or []))
+                rut_job_log.error(f'{row["path"]}: {row.get("note") or row.get("status")}' + (f' {missing}' if missing else ''))
         result = {
             'schema': 'resource-port-plan-v1',
             'target': target,

@@ -1766,7 +1766,7 @@ def _project_batch(tasks, policy, keys, emit, cancel, worker, label, *, worker_l
                     if workers == 1:
                         return worker(*args)
                     return pool.submit(worker, *args).result()
-                with rut_job_log.item('asset', row['path'], counted=True, text=str(row['action'])):
+                with rut_job_log.item('asset', row['path'], counted=True, text=str(row.get('action', ''))):
                     try:
                         return project(keys.cache, key, job, produce, pool)
                     except Exception as error:
@@ -1979,61 +1979,63 @@ def run_port(rows, options, emit=None, cancel=None):
         expanded = []
         for row in rows:
             check_cancel(cancel)
-            if '_request' in row:
-                rsx = dependencies.get('rsx') or row['_request'].get('dependencies', {}).get('rsx')
-                if not rsx:
-                    raise ValueError('Locate ReSource ReSearch to export this selection.')
-                export = run / ('export_' + row['id'])
-                if row['_asset'].get('container_type') == 'VPK':
-                    event(emit, 'Extracting the VPK to resolve the selected asset’s loose dependencies.')
-                    port_packages.unpack_vpk(
-                        rsx,
-                        row['_asset']['container_path'],
-                        export,
-                        emit=emit,
-                        cancel=cancel,
-                    )
-                    raw = row['_asset']['name'].replace('\\', '/')
-                    selected = (export / raw).resolve()
-                    if not selected.is_relative_to(export.resolve()) or not selected.is_file():
-                        raise ValueError('Selected VPK file was not extracted at its recorded path.')
-                    evidence = {}
-                    if selected.suffix.lower() == '.mdl':
-                        import port_resolution
-                        resolved = port_resolution.resolve_vpk_materials(
-                            selected, export, row['_packages'], rsx, emit, cancel
+            work = 'export and inspect' if '_request' in row else 'check'
+            with rut_job_log.item('input', row['path'], counted=True, text=work):
+                if '_request' in row:
+                    rsx = dependencies.get('rsx') or row['_request'].get('dependencies', {}).get('rsx')
+                    if not rsx:
+                        raise ValueError('Locate ReSource ReSearch to export this selection.')
+                    export = run / ('export_' + row['id'])
+                    if row['_asset'].get('container_type') == 'VPK':
+                        event(emit, 'Extracting the VPK to resolve the selected asset’s loose dependencies.')
+                        port_packages.unpack_vpk(
+                            rsx,
+                            row['_asset']['container_path'],
+                            export,
+                            emit=emit,
+                            cancel=cancel,
                         )
-                        evidence = resolved['evidence']
-                        if resolved['missing']:
-                            event(
-                                emit,
-                                f'{len(resolved["missing"])} model materials were not found in the supplied RPAKs.',
+                        raw = row['_asset']['name'].replace('\\', '/')
+                        selected = (export / raw).resolve()
+                        if not selected.is_relative_to(export.resolve()) or not selected.is_file():
+                            raise ValueError('Selected VPK file was not extracted at its recorded path.')
+                        evidence = {}
+                        if selected.suffix.lower() == '.mdl':
+                            import port_resolution
+                            resolved = port_resolution.resolve_vpk_materials(
+                                selected, export, row['_packages'], rsx, emit, cancel
                             )
-                    found = scan([selected], target, dependencies, emit, cancel, evidence=evidence, options=options)
+                            evidence = resolved['evidence']
+                            if resolved['missing']:
+                                event(
+                                    emit,
+                                    f'{len(resolved["missing"])} model materials were not found in the supplied RPAKs.',
+                                )
+                        found = scan([selected], target, dependencies, emit, cancel, evidence=evidence, options=options)
+                    else:
+                        port_packages.extract_selection(
+                            rsx, row['_packages'], row['_asset']['guid'], export, emit=emit, cancel=cancel
+                        )
+                        found = scan(
+                            [export],
+                            target,
+                            dependencies,
+                            emit,
+                            cancel,
+                            evidence=port_packages.load_source_evidence(export),
+                            options=options,
+                        )
+                    bad = [r for r in found if r['status'] != 'Ready']
+                    if bad:
+                        raise ValueError(
+                            'Export contains unsupported conversion inputs:\n'
+                            + '\n'.join(r['path'] + ': ' + r['note'] for r in bad)
+                        )
+                    expanded.extend(found)
                 else:
-                    port_packages.extract_selection(
-                        rsx, row['_packages'], row['_asset']['guid'], export, emit=emit, cancel=cancel
-                    )
-                    found = scan(
-                        [export],
-                        target,
-                        dependencies,
-                        emit,
-                        cancel,
-                        evidence=port_packages.load_source_evidence(export),
-                        options=options,
-                    )
-                bad = [r for r in found if r['status'] != 'Ready']
-                if bad:
-                    raise ValueError(
-                        'Export contains unsupported conversion inputs:\n'
-                        + '\n'.join(r['path'] + ': ' + r['note'] for r in bad)
-                    )
-                expanded.extend(found)
-            else:
-                if fingerprint(Path(row['path'])) != row.get('fingerprint'):
-                    raise ValueError('Source changed since inspection; inspect again: ' + row['path'])
-                expanded.append(row)
+                    if fingerprint(Path(row['path'])) != row.get('fingerprint'):
+                        raise ValueError('Source changed since inspection; inspect again: ' + row['path'])
+                    expanded.append(row)
         emit({'kind': 'stage', 'stage': 'dependencies', 'count': len(expanded)})
         expanded = prepare_model_dependencies(expanded, run, target, dependencies, options, emit, cancel)
         for row in expanded:

@@ -546,9 +546,9 @@ int process(const std::vector<std::string> &args, const std::string &given, std:
     }
     CloseHandle(rd);
     WaitForSingleObject(pi.hProcess, INFINITE);
-    ui::job_log::ended(pi.dwProcessId);
     DWORD code = 2;
     GetExitCodeProcess(pi.hProcess, &code);
+    ui::job_log::ended(pi.dwProcessId, code);
     CloseHandle(pi.hProcess);
     if (owner)
     {
@@ -2434,7 +2434,7 @@ void register_shell_commands()
             auto &s = state();
             s.queue.clear();
             if (auto h = s.job.load())
-                TerminateJobObject(h, 130);
+                TerminateJobObject(h, ui::job_log::kCancelled);
         },
         "catalog", "stop");
     auto &groups = state().catalog["tools"];
@@ -2514,7 +2514,7 @@ void job_status_row(State &s)
     {
         s.queue.clear();
         if (auto h = s.job.load())
-            TerminateJobObject(h, 130);
+            TerminateJobObject(h, ui::job_log::kCancelled);
     }
     ImGui::SameLine();
     if (ui::icon_button("##clear-log", ui::Icon::Trash, "Clear log"))
@@ -3319,7 +3319,7 @@ void universal_persist_for_exit()
     auto &s = state();
     s.cancel = true;
     if (auto h = s.job.load())
-        TerminateJobObject(h, 130);
+        TerminateJobObject(h, ui::job_log::kCancelled);
 }
 void universal_shutdown()
 {
@@ -3340,7 +3340,7 @@ void universal_shutdown()
     auto &s = state();
     s.cancel = true;
     if (auto h = s.job.load())
-        TerminateJobObject(h, 130);
+        TerminateJobObject(h, ui::job_log::kCancelled);
     if (s.worker.joinable())
         s.worker.join();
 }

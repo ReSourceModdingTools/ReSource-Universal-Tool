@@ -13,7 +13,9 @@ struct Colors // 0 takes the colour of the theme
 };
 // A worker of this RUT started (process id) and ended. The view follows the newest one that has a log.
 void started(unsigned long pid);
-void ended(unsigned long pid);
+// code: how it ended; stopped by the user is not a crash.
+void ended(unsigned long pid, unsigned long code);
+constexpr unsigned long kCancelled = 130; // exit code of a worker the user stopped
 bool news(); // one of them runs, or failed since its log was last open: worth a strip
 // The whole view in the space left at the cursor: which job, state, filter, search and lines. output: text of the
 // running worker, shown for work that keeps no log (nullptr hides that choice).

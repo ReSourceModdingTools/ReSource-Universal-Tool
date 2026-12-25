@@ -1,0 +1,46 @@
+// The Titan battery on the utility wheel.
+
+#if SERVER
+global function CodeCallback_ReSourceUtilityWheelBattery_ModInit
+#endif
+#if CLIENT
+global function ClientCodeCallback_ReSourceUtilityWheelBattery_ModInit
+#endif
+
+#if SERVER
+void function CodeCallback_ReSourceUtilityWheelBattery_ModInit()
+{
+	UtilityWheelBattery_Register()
+}
+#endif
+
+#if CLIENT
+void function ClientCodeCallback_ReSourceUtilityWheelBattery_ModInit()
+{
+	UtilityWheelBattery_Register()
+}
+#endif
+
+void function UtilityWheelBattery_Register()
+{
+	UtilityWheelItem item
+	item.id = "battery"
+	item.name = "Titan Battery"
+	item.description = "Drop it for a teammate."
+	item.icon = $"rui/menu/boosts/boost_icon_battery"
+	item.count = UtilityWheelBattery_Count
+	item.use = UtilityWheelBattery_Use
+	UtilityWheel_Register( item )
+}
+
+int function UtilityWheelBattery_Count( entity player )
+{
+	return ResourceTF2Boost_HasBattery( player ) ? 1 : 0
+}
+
+void function UtilityWheelBattery_Use( entity player )
+{
+	#if SERVER
+		ResourceTF2Boost_DropBattery( player )
+	#endif
+}

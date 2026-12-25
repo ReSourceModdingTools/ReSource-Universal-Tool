@@ -1,0 +1,361 @@
+// The utility wheel. resource_wheel_items lists what it shows: weapon classes, and items that other scripts register
+// with UtilityWheel_Register. Weapons need no script; their name, text and picture come from the weapon file.
+
+global function UtilityWheel_Register
+global function UtilityWheel_IsEnabled
+global function UtilityWheel_IsListed
+global function UtilityWheel_GetItems
+global function UtilityWheel_GetCount
+
+#if SERVER
+global function CodeCallback_ReSourceUtilityWheel_ModInit
+global function UtilityWheel_Use
+#endif
+
+#if CLIENT
+global function ClientCodeCallback_ReSourceUtilityWheel_ModInit
+global function UtilityWheel_Open
+global function UtilityWheel_MakeOptions
+global function UtilityWheel_IsHeld
+global function UtilityWheel_Select
+global function UtilityWheel_SetSlot
+global function UtilityWheel_SetKeySlot
+global function UtilityWheel_GetName
+global function UtilityWheel_GetDescription
+global function UtilityWheel_GetIcon
+global function UtilityWheel_GetPrompt
+#endif
+
+const string USE_COMMAND = "resource_wheel_use"
+const string NET_ITEMS = "resourceWheelItems"
+const int NET_BITS = 8 // of 1 networked number
+const int MAX_SLOTS = 9 // what the wheel widget can hold
+
+global struct UtilityWheelItem
+{
+	string id
+	string name
+	string description
+	asset icon = $""
+	string prompt = "#LOOT_USE"
+	int functionref( entity ) count // how many the player has, on server and client
+	bool functionref( entity ) held = null // whether the player has it ready now; null when it is never ready
+	void functionref( entity ) use // on the server, after it was checked that the player is able to act and has 1
+}
+
+struct
+{
+	array<string> listed
+	table<string, UtilityWheelItem> registered
+	array<string> registeredOrder
+	#if CLIENT
+		table<asset, asset> icons
+	#endif
+} file
+
+void function UtilityWheel_Init()
+{
+	foreach ( string id in split( GetConVarString( "resource_wheel_items" ), WHITESPACE_CHARACTERS ) )
+	{
+		if ( id != "" && !file.listed.contains( id ) )
+			file.listed.append( id )
+	}
+	for ( int first = 0; first < file.listed.len(); first += NET_BITS )
+		RegisterNetworkedVariable( NET_ITEMS + first, SNDC_GLOBAL, SNVT_INT, 0 )
+}
+
+bool function UtilityWheel_IsEnabled()
+{
+	return file.listed.len() > 0
+}
+
+bool function UtilityWheel_IsListed( string id )
+{
+	return file.listed.contains( id )
+}
+
+// An item with its own rules. Register it on server and client. Items that the setting does not list come last.
+void function UtilityWheel_Register( UtilityWheelItem item )
+{
+	if ( !( item.id in file.registered ) )
+		file.registeredOrder.append( item.id )
+	file.registered[ item.id ] <- item
+}
+
+// Only the server knows which weapon classes the installed mods brought.
+bool function UtilityWheel_IsInstalledWeapon( int index )
+{
+	int bit = index % NET_BITS
+	return ( GetGlobalNetInt( NET_ITEMS + ( index - bit ) ) & ( 1 << bit ) ) != 0
+}
+
+array<string> function UtilityWheel_GetItems()
+{
+	array<string> items
+	if ( !UtilityWheel_IsEnabled() )
+		return items
+
+	foreach ( int index, string id in file.listed )
+	{
+		if ( id in file.registered || UtilityWheel_IsInstalledWeapon( index ) )
+			items.append( id )
+	}
+	foreach ( string id in file.registeredOrder )
+	{
+		if ( !items.contains( id ) )
+			items.append( id )
+	}
+	if ( items.len() > MAX_SLOTS )
+	{
+		Warning( "The utility wheel shows " + MAX_SLOTS + " of " + items.len() + " items. Shorten resource_wheel_items." )
+		items.resize( MAX_SLOTS )
+	}
+	return items
+}
+
+// ---------------------------------------------------------------- ordnance
+
+entity function UtilityWheel_GetOrdnance( entity player )
+{
+	return player.GetOffhandWeapon( OFFHAND_ORDNANCE )
+}
+
+int function UtilityWheel_GetShots( string weaponClass, float charge )
+{
+	int clip = GetWeaponInfoFileKeyField_GlobalInt( weaponClass, "ammo_clip_size" )
+	int perShot = maxint( 1, GetWeaponInfoFileKeyField_GlobalInt( weaponClass, "ammo_per_shot" ) )
+	return int( charge * clip + 0.5 ) / perShot
+}
+
+float function UtilityWheel_GetCharge( entity player )
+{
+	entity weapon = UtilityWheel_GetOrdnance( player )
+	if ( !IsValid( weapon ) || weapon.GetWeaponPrimaryClipCountMax() <= 0 )
+		return 1.0
+	return float( weapon.GetWeaponPrimaryClipCount() ) / float( weapon.GetWeaponPrimaryClipCountMax() )
+}
+
+int function UtilityWheel_GetCount( entity player, string id )
+{
+	if ( id in file.registered )
+	{
+		UtilityWheelItem item = file.registered[ id ]
+		return item.count( player )
+	}
+
+	entity weapon = UtilityWheel_GetOrdnance( player )
+	if ( IsValid( weapon ) && weapon.GetWeaponClassName() == id )
+		return weapon.GetWeaponPrimaryClipCount() / maxint( 1, weapon.GetWeaponSettingInt( eWeaponVar.ammo_per_shot ) )
+	if ( !GetConVarBool( "resource_wheel_all_ordnance" ) )
+		return 0
+	return UtilityWheel_GetShots( id, UtilityWheel_GetCharge( player ) )
+}
+
+// Also at 0: a weapon with a trigger, as the satchel has, sets off what the player placed. The charge stays at 0.
+bool function UtilityWheel_CanUse( entity player, string id )
+{
+	if ( UtilityWheel_GetCount( player, id ) > 0 )
+		return true
+	return !( id in file.registered ) && GetConVarBool( "resource_wheel_all_ordnance" )
+		&& GetWeaponInfoFileKeyField_GlobalInt_WithDefault( id, "no_ammo_used_on_primary_attack", 0 ) != 0
+}
+
+#if SERVER
+void function CodeCallback_ReSourceUtilityWheel_ModInit()
+{
+	UtilityWheel_Init()
+	AddCallback_EntitiesDidLoad( UtilityWheel_FindWeapons )
+	AddClientCommandCallback( USE_COMMAND, UtilityWheel_UseCommand )
+}
+
+void function UtilityWheel_FindWeapons()
+{
+	for ( int first = 0; first < file.listed.len(); first += NET_BITS )
+	{
+		int bits = 0
+		for ( int bit = 0; bit < NET_BITS && first + bit < file.listed.len(); bit++ )
+		{
+			string id = file.listed[ first + bit ]
+			if ( !( id in file.registered ) && WeaponIsPrecached( id ) && UtilityWheel_IsOrdnance( id ) )
+				bits = bits | ( 1 << bit )
+		}
+		SetGlobalNetInt( NET_ITEMS + first, bits )
+	}
+}
+
+bool function UtilityWheel_IsOrdnance( string weaponClass )
+{
+	var slot = GetWeaponInfoFileKeyField_Global( weaponClass, "offhand_default_inventory_slot" )
+	return slot != null && string( slot ) == string( OFFHAND_ORDNANCE )
+}
+
+bool function UtilityWheel_UseCommand( entity player, array<string> args )
+{
+	if ( args.len() == 1 )
+		UtilityWheel_Use( player, args[0] )
+	return true
+}
+
+// The player asks, the server decides.
+bool function UtilityWheel_Use( entity player, string id )
+{
+	if ( !IsValid( player ) || !IsAlive( player ) || !IsPilot( player ) || Bleedout_IsBleedingOut( player ) )
+		return false
+	if ( player.ContextAction_IsActive() || player.IsPhaseShifted() )
+		return false
+	if ( !UtilityWheel_GetItems().contains( id ) || !UtilityWheel_CanUse( player, id ) )
+		return false
+
+	if ( id in file.registered )
+	{
+		UtilityWheelItem item = file.registered[ id ]
+		item.use( player )
+		return true
+	}
+	return UtilityWheel_EquipOrdnance( player, id )
+}
+
+// All ordnance runs on 1 charge, so switching never gives a grenade back.
+bool function UtilityWheel_EquipOrdnance( entity player, string weaponClass )
+{
+	entity old = UtilityWheel_GetOrdnance( player )
+	if ( IsValid( old ) && old.GetWeaponClassName() == weaponClass )
+		return true
+	if ( !GetConVarBool( "resource_wheel_all_ordnance" ) || player.IsUsingOffhandWeapon( eActiveInventorySlot.mainHand ) )
+		return false
+
+	float charge = UtilityWheel_GetCharge( player )
+	array<string> mods
+	if ( IsValid( old ) )
+	{
+		array<string> known = GetWeaponMods_Global( weaponClass )
+		foreach ( string mod in old.GetMods() )
+		{
+			if ( known.contains( mod ) )
+				mods.append( mod )
+		}
+		player.TakeOffhandWeapon( OFFHAND_ORDNANCE )
+	}
+	player.GiveOffhandWeapon( weaponClass, OFFHAND_ORDNANCE, mods )
+
+	entity weapon = UtilityWheel_GetOrdnance( player )
+	if ( !IsValid( weapon ) )
+		return false
+	weapon.SetWeaponPrimaryClipCount( int( charge * weapon.GetWeaponPrimaryClipCountMax() + 0.5 ) )
+	return true
+}
+#endif
+
+#if CLIENT
+void function ClientCodeCallback_ReSourceUtilityWheel_ModInit()
+{
+	UtilityWheel_Init()
+	UtilityWheel_AddConvertedIcons( file.icons )
+}
+
+// true when the wheel took the key, also when it has nothing to show
+bool function UtilityWheel_Open( entity player )
+{
+	if ( !UtilityWheel_IsEnabled() )
+		return false
+	if ( CommsMenu_CanUseMenu( player ) && !player.ContextAction_IsInVehicle() && UtilityWheel_GetItems().len() > 0 )
+		CommsMenu_OpenMenuTo( player, eChatPage.UTILITY, eCommsMenuStyle.INVENTORY_HEALTH_MENU, false )
+	return true
+}
+
+array<CommsMenuOptionData> function UtilityWheel_MakeOptions()
+{
+	array<CommsMenuOptionData> options
+	foreach ( string id in UtilityWheel_GetItems() )
+	{
+		CommsMenuOptionData option
+		option.optionType = eOptionType.UTILITY_ITEM
+		option.utilityItem = id
+		options.append( option )
+	}
+	return options
+}
+
+bool function UtilityWheel_IsHeld( entity player, string id )
+{
+	if ( id in file.registered )
+	{
+		UtilityWheelItem item = file.registered[ id ]
+		return item.held != null && item.held( player )
+	}
+	entity weapon = UtilityWheel_GetOrdnance( player )
+	return IsValid( weapon ) && weapon.GetWeaponClassName() == id
+}
+
+void function UtilityWheel_Select( entity player, string id )
+{
+	if ( !UtilityWheel_CanUse( player, id ) )
+	{
+		EmitSoundOnEntity( player, "menu_deny" )
+		return
+	}
+	EmitSoundOnEntity( player, "menu_accept" )
+	player.ClientCommand( USE_COMMAND + " " + id )
+}
+
+void function UtilityWheel_SetSlot( var slot, entity player, string id )
+{
+	int count = UtilityWheel_GetCount( player, id )
+	RuiSetString( slot, "text", string( count ) )
+	RuiSetInt( slot, "tier", UtilityWheel_CanUse( player, id ) ? 0 : -1 )
+	RuiSetBool( slot, "isEnabled", UtilityWheel_CanUse( player, id ) )
+}
+
+// The slot of the heal key on the survival HUD shows what the pilot throws.
+void function UtilityWheel_SetKeySlot( var rui, entity player )
+{
+	if ( !UtilityWheel_IsEnabled() )
+		return
+	int count = 0
+	asset icon = $""
+	entity weapon = UtilityWheel_GetOrdnance( player )
+	if ( IsValid( weapon ) )
+	{
+		count = UtilityWheel_GetCount( player, weapon.GetWeaponClassName() )
+		icon = UtilityWheel_GetIcon( weapon.GetWeaponClassName() )
+	}
+	RuiSetInt( rui, "totalHealthPackCount", count )
+	RuiSetInt( rui, "totalShieldPackCount", 0 )
+	RuiSetInt( rui, "selectedHealthPickupCount", count )
+	RuiSetImage( rui, "selectedHealthPickupIcon", icon )
+	RuiSetInt( rui, "healthTypeCount", UtilityWheel_GetItems().len() )
+}
+
+string function UtilityWheel_GetName( string id )
+{
+	if ( id in file.registered )
+		return Localize( file.registered[ id ].name )
+	return Localize( GetWeaponInfoFileKeyField_GlobalString( id, "printname" ) )
+}
+
+string function UtilityWheel_GetDescription( string id )
+{
+	if ( id in file.registered )
+		return Localize( file.registered[ id ].description )
+	return Localize( GetWeaponInfoFileKeyField_GlobalString( id, "description" ) )
+}
+
+asset function UtilityWheel_GetIcon( string id )
+{
+	asset icon = $""
+	if ( id in file.registered )
+		icon = file.registered[ id ].icon
+	else
+		icon = GetWeaponInfoFileKeyFieldAsset_Global( id, "hud_icon" )
+	if ( icon in file.icons )
+		return file.icons[ icon ]
+	return icon
+}
+
+string function UtilityWheel_GetPrompt( string id )
+{
+	if ( id in file.registered )
+		return file.registered[ id ].prompt
+	return "#LOOT_EQUIP"
+}
+#endif

@@ -1,0 +1,15 @@
+{
+  "format": "resource-bundled-mod-v1",
+  "label": "TF|2 Pilot Health",
+  "about": "Pilots heal by themselves as in Titanfall 2: 5 seconds after the last damage, 60 health per second. They have no shields, and shield items are gone. Titans, NPCs and shield abilities keep theirs. Set resource_pilot_shields to 1 to bring the shields of pilots back.",
+  "category": "titanfall2",
+  "order": 35,
+  "needs": [
+    "core-script-overrides"
+  ],
+  "mods": [
+    "ReSourcePilotHealth"
+  ],
+  "payload": "payload",
+  "recipe": "recipe.py"
+}

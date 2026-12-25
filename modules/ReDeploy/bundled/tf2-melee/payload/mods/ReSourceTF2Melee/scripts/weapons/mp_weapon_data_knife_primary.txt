@@ -1,0 +1,18 @@
+#base "mp_weapon_melee_survival.txt"
+
+WeaponData
+{
+	"printname"							"Data Knife"
+	"shortprintname"					"Data Knife"
+	"description"						"Fight and hack with it."
+	"longdesc"							"Fight and hack with it."
+	"menu_icon"							"rui/hud/gametype_icons/survival/data_knife"
+	"hud_icon"							"rui/hud/gametype_icons/survival/data_knife"
+
+	"viewmodel"							"mdl/weapons/data_knife/ptpov_resource_data_knife_held.rmdl"
+	"playermodel"						"mdl/weapons/data_knife/w_resource_data_knife_held.rmdl"
+	"activitymodifier3P"				"kunai"
+
+	// the weapon that gives the attack while this one is in the hand
+	"resource_melee_attack_weapon"		"melee_resource_tf2_data_knife"
+}

@@ -149,16 +149,7 @@ def kill_report(edit, source_text):
     edit.text = edit.text.rstrip('\n') + KILL_REPORT
 
 
-def health_regen(edit, source_text):
-    """The regen kit replaces the game's own health regeneration while it is active."""
-    edit.after(
-        'pause the normal regeneration', r'bool function HealthRegen_IsPlayerAllowed\([^\n]*\n\{',
-        '\tif ( TF2PilotLoadouts_IsHealthRegenActive( player ) )\n\t\treturn false\n\n',
-    )
-
-
 SCRIPTS = {
-    '_health_regen.gnut': health_regen,
     '_anim.gnut': animation_events,
     'melee/sh_melee_synced.gnut': executions,
     'client/cl_indicators_hud.gnut': kill_report,

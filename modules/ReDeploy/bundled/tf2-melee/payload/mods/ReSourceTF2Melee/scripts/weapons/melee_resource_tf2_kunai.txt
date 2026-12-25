@@ -1,0 +1,29 @@
+#base "melee_pilot_emptyhanded.txt"
+
+WeaponData
+{
+	"printname"							"Kunai"
+	"shortprintname"					"Kunai"
+	"description"						"Kunai"
+	"longdesc"							"Kunai"
+
+	"viewmodel"							"mdl/weapons/kunai/ptpov_kunai.rmdl"
+	"playermodel"						"mdl/weapons/kunai/w_kunai.rmdl"
+	"impact_effect_table"				"melee_human"
+	"melee_anim_1p_number"				"1" // the activity of the attack clips of this model
+	"melee_sound_attack_1p"				"player_melee_kick_1p" // its clips have no sounds
+	// Titanfall 2, pilot melee in multiplayer
+	"melee_range"						"60"
+	"melee_lunge_target_range"			"110"
+	"melee_lunge_target_angle"			"30"
+	"melee_lunge_time"					"0.3"
+	"melee_attack_animtime"				"0"
+	"melee_damage"						"100"
+	"melee_damage_heavyarmor"			"0"
+	"melee_freezelook_on_hit"			"0.25"
+	"melee_raise_recovery_animtime_normal"	"0.75"
+	"melee_raise_recovery_animtime_quick"	"0.4"
+	"impulse_force"						"35000"
+	"damage_flags"						"DF_MELEE | DF_KNOCK_BACK"
+	"melee_sound_attack_3p"				"player_melee_kick_3p"
+}

@@ -15,7 +15,6 @@ struct
 void function CodeCallback_ResourceTitanfallPilotLoadouts_ModInit()
 {
  TF2PilotLoadouts_PrecacheModels()
- TF2PilotLoadouts_InitHealthRegen()
  TF2Loadout_InitAvailable()
  AddClientCommandCallback("tf2_pilot_loadout_apply", TF2PilotLoadouts_ApplyCommand)
  AddClientCommandCallback("tf2_pilot_loadout_weapon3", TF2PilotLoadouts_ThirdWeaponCommand)
@@ -209,7 +208,7 @@ bool function TF2PilotLoadouts_ApplyCommand(entity player, array<string> args)
    weapon.SetCamo(-1)
   }
  }
- TF2PilotLoadouts_StartHealthRegen(player, passives.contains("pas_fast_health_regen"))
+ ResourcePilotHealth_SetFastRegen(player, passives.contains("pas_fast_health_regen"))
  file.selected[player] <- selected
  file.savedCommands[player] <- clone args
  if (weapons.contains("primary"))

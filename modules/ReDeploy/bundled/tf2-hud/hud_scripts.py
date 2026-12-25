@@ -43,9 +43,9 @@ def replacements(widgets):
     return {**{pak(own): new for own, new in ALIASES.items() if new in widgets}, **{pak(name): name for name in widgets}}
 
 
-def contracts(widgets, arguments, sizes, restarted):
+def contracts(widgets, arguments, sizes, restarted, own):
     """widgets {Titanfall 2 name: [converted name, other names]}, arguments {name: {argument: type}}, sizes {name: (width, height)},
-    restarted: the routes of rui_lifetime.restarted_sources."""
+    restarted: the routes of rui_lifetime.restarted_sources, own: the routes of the widgets that this Season 3 has."""
     routes = {name: pak(names[0]) for name, names in widgets.items()}
     names = [PREFIX + x for x in ('MapWidget', 'RegisterWidget', 'AllowArgument', *CALLS, 'GetDisplayRui', 'ApplyRetailResolution')]
     lines = ['global function ' + name for name in names]
@@ -82,6 +82,7 @@ def contracts(widgets, arguments, sizes, restarted):
         lines += [f'        case ${quote(pak(name))}:', '            return ' + (' || '.join(conditions) or 'false')]
     lines += ['    }', '    return true', '}', '']
     lines += _resolutions(routes, sizes)
+    lines += _originals(sorted(replacements(widgets).keys() - own))
     lines += _wrappers(restarted)
     return '\n'.join(lines)
 
@@ -95,6 +96,14 @@ def _resolutions(routes, sizes):
         lines += [f'        case ${quote(route)}:' for route in sorted(assets)]
         lines += [f'            RuiSetResolution( rui, {width!r}, {height!r} )', '            return']
     return lines + ['    }', '}', '']
+
+
+def _originals(missing):
+    # Season 3 scripts still name widgets that the game no longer has. Those only have a display.
+    lines = ['bool function HasOriginal( asset source )', '{']
+    if missing:
+        lines += ['    switch ( source )', '    {', *(f'        case ${quote(source)}:' for source in missing), '            return false', '    }']
+    return [*lines, '    return true', '}', '']
 
 
 def _wrappers(restarted):
@@ -151,7 +160,7 @@ def _wrappers(restarted):
             '    if ( route != source )',
             '        ResourceTitanfallHUD_ApplyRetailResolution( display, route )',
             '    ResourceTitanfallHUD_RegisterWidget( display, source )',
-            '    if ( !legacyCompatible || route == source )', '        return display',
+            '    if ( !legacyCompatible || route == source || !HasOriginal( source ) )', '        return display',
             '    var nativeRui = ' + helper + '( ' + original_args + ' )',
             '    RuiSetVisible( nativeRui, false )',
             '    file.mirrors[nativeRui] <- display',

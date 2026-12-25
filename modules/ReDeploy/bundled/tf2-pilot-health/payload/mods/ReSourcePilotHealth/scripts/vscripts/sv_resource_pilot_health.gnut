@@ -1,0 +1,95 @@
+// The health regeneration of Titanfall 2 multiplayer, for every pilot.
+
+global function CodeCallback_ReSourcePilotHealth_ModInit
+global function ResourcePilotHealth_SetFastRegen
+global function ResourcePilotHealth_GetDelay
+
+const float REGEN_TICK = 0.1
+const int REGEN_AMOUNT = 6
+const float REGEN_DELAY = 5.0
+const float REGEN_DELAY_FAST = 2.5 // the pilot kit Fast Regen
+const float REGEN_DELAY_STIM = 2.0
+const int REGEN_STIM_SCALE = 2
+
+struct
+{
+	table<entity, bool> fastRegen
+} file
+
+void function CodeCallback_ReSourcePilotHealth_ModInit()
+{
+	AddCallback_OnClientConnected( ResourcePilotHealth_OnConnected )
+	AddCallback_OnClientDisconnected( ResourcePilotHealth_OnDisconnected )
+}
+
+void function ResourcePilotHealth_OnConnected( entity player )
+{
+	thread ResourcePilotHealth_Think( player )
+}
+
+void function ResourcePilotHealth_OnDisconnected( entity player )
+{
+	if ( player in file.fastRegen )
+		delete file.fastRegen[ player ]
+}
+
+void function ResourcePilotHealth_SetFastRegen( entity player, bool fast )
+{
+	file.fastRegen[ player ] <- fast
+}
+
+float function ResourcePilotHealth_GetDelay( entity player )
+{
+	if ( player in file.fastRegen && file.fastRegen[ player ] )
+		return REGEN_DELAY_FAST
+	return REGEN_DELAY
+}
+
+bool function ResourcePilotHealth_CanRegen( entity player )
+{
+	if ( !GetConVarBool( "resource_pilot_regen" ) )
+		return false
+	if ( !IsAlive( player ) || !IsPilot( player ) || player.IsPhaseShifted() )
+		return false
+	// Titanfall 2 has no downed state. A downed player waits for a revive.
+	return !Bleedout_IsBleedingOut( player )
+}
+
+void function ResourcePilotHealth_Think( entity player )
+{
+	player.EndSignal( "OnDestroy" )
+
+	float due = Time()
+	while ( true )
+	{
+		wait REGEN_TICK
+
+		// A wait ends at a server frame, so it lasts longer than a tick. Every tick that passed counts, or the healing would
+		// get slower with the frame rate of the server.
+		int ticks = 0
+		for ( ; due + REGEN_TICK <= Time() + 0.001; due += REGEN_TICK )
+			ticks++
+
+		if ( !ResourcePilotHealth_CanRegen( player ) )
+			continue
+		if ( player.GetHealth() >= player.GetMaxHealth() )
+			continue
+
+		float delay = ResourcePilotHealth_GetDelay( player )
+		int amount = REGEN_AMOUNT * ticks
+		if ( StatusEffect_GetSeverity( player, eStatusEffect.stim_visual_effect ) > 0.0 )
+		{
+			delay = min( delay, REGEN_DELAY_STIM )
+			amount *= REGEN_STIM_SCALE
+		}
+		if ( Time() - player.p.lastDamageTime < delay )
+			continue
+
+		player.SetHealth( minint( player.GetMaxHealth(), player.GetHealth() + amount ) )
+		if ( player.GetHealth() == player.GetMaxHealth() )
+		{
+			ClearRecentDamageHistory( player )
+			ClearLastAttacker( player )
+		}
+	}
+}

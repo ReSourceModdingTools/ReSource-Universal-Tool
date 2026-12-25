@@ -2,10 +2,12 @@
 
 import json
 import re
+import struct
 import sys
 import tempfile
 import types
 import unittest
+import unittest.mock
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -15,8 +17,9 @@ import rut_paths  # noqa: E402
 rut_paths.bootstrap()
 from pilots import config_edits, script_edits  # noqa: E402
 from weapon_config import parse_weapon_config  # noqa: E402
-from weapons import assets, build, configs  # noqa: E402
+from weapons import assets, attachments, build, configs  # noqa: E402
 
+PLUGIN = ROOT / 'plugins/npc_intellect'
 BUNDLED = ROOT / 'modules/ReDeploy/bundled'
 MODS = ('tf2-weapons', 'tf2-ordnance')
 SOURCE = '''WeaponData
@@ -105,6 +108,13 @@ class NamesOfAssets(unittest.TestCase):
         table = names()
         table.harvest('Play( $"ns/P_Muzzle" )')
         self.assertEqual(set(table.effects), {'p_muzzle'})
+
+    def test_a_replacement_the_source_game_lacks_is_left_out(self):
+        rows = {'a': 'ns/b', 'b': 'ns/gone'}
+        convert = lambda files, wanted, namespace: {'effects': [{'elements': [{'fallback': rows[n]}]} for n in wanted]}  # noqa: E731
+        with unittest.mock.patch.object(assets.effects, 'compiled', convert):
+            made = assets.compiled(None, ['a'], 'ns', {'a', 'b'})
+        self.assertEqual(sorted(e['elements'][0]['fallback'] for e in made['effects']), ['', 'ns/b'])
 
     def test_an_impact_table_keeps_what_is_not_ours(self):
         text = '// note\n"default"\n{\n\t"effect"\t"P_Muzzle"\n\t"sound"\t"gun_tail"\n\t"decal"\t"scorch"\n}\n'
@@ -224,6 +234,101 @@ class Classes(unittest.TestCase):
             code = ''.join(p.read_text(encoding='utf-8') for p in (base / 'payload/mods' / folder).rglob('*nut'))
             for function in rules['callbacks'].values():
                 self.assertIn(f'global function {function}\n', code)
+
+    def rules(self, folder):
+        return json.loads((BUNDLED / f'tf2-weapons/specs/{folder}.json').read_text(encoding='utf-8'))['classes']
+
+    def made_mod(self, folder, files):
+        """The mod with the real operations of a folder, over a small source game."""
+        shown = types.SimpleNamespace(names={n.casefold() for n in files}, text=lambda route: files[route])
+        guns = {'mp_weapon_defender': 'mp_weapon_resource_tf2_defender'}
+        games = types.SimpleNamespace(pilot_guns=guns, work=Path(), effects=['P_Hit'], stock_images={'r2_ui/gun': 1}, label=str, files=shown)
+        spec = {'name': 'pack', 'namespace': 'ns', 'images': 'own', 'classes': self.rules(folder) | {'guns': [*guns]}}
+        return build.Mod(games, spec, 'f')
+
+    def test_a_ported_weapon_takes_nothing_from_the_weapon_of_the_target_game_with_its_name(self):
+        gun = ('WeaponData\n{\n"viewmodel" "models/gun/ptpov_gun.mdl"\n"playermodel" "models/gun/w_gun.mdl"\n"hud_icon" "r2_ui/gun"\n'
+               '"impact_effect_table" "Exp_Gun"\n"OnWeaponPrimaryAttack" "OnWeaponPrimaryAttack_weapon_defender"\n}\n')
+        mod = self.made_mod('TFWeapons', {'scripts/weapons/mp_weapon_defender.txt': gun, 'scripts/impacts/exp_gun.txt': 'FX\n{\n"C" "P_Hit"\n}\n'})
+        mod.names.made_models = {'models/gun/ptpov_gun.mdl': 'mdl/ports/ptpov_gun.rmdl', 'models/gun/w_gun.mdl': 'mdl/ports/w_gun.rmdl'}
+        made = mod.texts()
+        text = made['overrides/scripts/weapons/mp_weapon_tf2_defender.txt'][0]
+        self.assertNotIn('#base', text)
+        found = values(text)
+        self.assertEqual((found['viewmodel'], found['playermodel']), ('mdl/ports/ptpov_gun.rmdl', 'mdl/ports/w_gun.rmdl'))
+        self.assertEqual((found['hud_icon'], found['impact_effect_table']), ('pack/r2_ui/gun', 'ns_exp_gun'))
+        self.assertEqual((found['onweaponprimaryattack'], found['npc_max_range']), ('ResourceTF2_FireDefender', '4000'))
+        self.assertIn('"ns/P_Hit"', made['scripts/impacts/ns_exp_gun.txt'][0])
+
+    def test_every_ported_weapon_of_the_plugin_is_replaced_by_a_complete_one(self):
+        place = 'overrides/scripts/weapons/mp_weapon_tf2_{weapon}.txt'
+        for folder in ('TFWeapons', 'ResourceRetailLstar'):
+            self.assertIn(place, self.rules(folder)['files'])
+            self.assertIn(build.CLASS_FILE, self.rules(folder)['files'])
+        listed = lambda path: re.findall(r'"(mp_weapon_tf2_\w+)",?\n', path.read_text(encoding='utf-8'))  # noqa: E731
+        plugin = listed(PLUGIN / 'script/scripts/vscripts/sh_npc_intellect_weapons.gnut')
+        self.assertEqual(set(plugin), {p.stem for p in (PLUGIN / 'script/scripts/weapons').glob('mp_weapon_tf2_*.txt')})
+        self.assertEqual(listed(PLUGIN / 'dev/npc_squad_test.gnut'), plugin)
+
+    def test_the_tuning_of_the_plugin_for_soldiers_stays(self):
+        thin = dict(re.findall(r'"(npc_\w+)"\s+"([^"]*)"', (PLUGIN / 'script/scripts/weapons/mp_weapon_tf2_defender.txt').read_text(encoding='utf-8')))
+        self.assertEqual(self.rules('TFWeapons')['change']['mp_weapon_defender'], thin)
+
+    def test_installed_models_are_not_converted_again(self):
+        mod = self.made_mod('TFWeapons', {})
+        mod.reuse, route = True, 'mdl/ports/w_gun_abcdef01/w_gun.rmdl'
+        mod.games.source = types.SimpleNamespace(named_models=lambda names: [('pak', n, 'abcdef0123') for n in names])
+        mod.games.installed_models = {route: Path('there.rpak')}
+        self.assertEqual(mod.models(['models/gun/w_gun.mdl'], 'pack', None), [])
+        self.assertEqual((mod.routes, mod.packages), ({'models/gun/w_gun.mdl': route}, {'models/gun/w_gun.mdl': Path('there.rpak')}))
+
+
+class Attachments(unittest.TestCase):
+    CODE = '''global function Fire
+global const SHELL = "shell2"
+const asset NONE = $""
+// weapon.PlayWeaponEffect( $"a", $"b", "in_a_note" )
+void function Fire( entity weapon )
+{
+	Eject( weapon )
+}
+
+void function Eject( entity weapon )
+{
+	weapon.PlayWeaponEffect( $"a", $"b", SHELL )
+	weapon.PlayWeaponEffectNoCull( NONE, $"b", "muzzle" )
+}
+'''
+
+    def check(self, view, world, extra=''):
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder, 'a.nut')
+            path.write_text(self.CODE, encoding='utf-8')
+            scripts = attachments.Scripts([path])
+        text = 'WeaponData\n{\n"OnWeaponReload" "Fire"\n' + extra + '}\n'
+        return attachments.check(config_edits.flat('gun', lambda route: text), {'viewmodel': view, 'playermodel': world}, scripts)
+
+    def test_a_script_that_uses_a_missing_attachment_is_told(self):
+        errors, notes = self.check(['shell'], ['Shell2', 'muzzle'])
+        self.assertEqual(len(errors), 1)
+        self.assertRegex(errors[0], 'Fire uses the attachment shell2 in Eject, which the viewmodel does not have')
+        self.assertEqual((notes, self.check(['shell2'], ['shell2', 'muzzle'])), ([], ([], [])))
+
+    def test_a_setting_that_names_a_missing_attachment_is_told(self):
+        have = ['shell2', 'muzzle']
+        extra = '"fx_shell_eject_attach" "gone"\n"fx_muzzle_flash_attach" "MUZZLE"\n"projectile_trail_attachment" "x"\n"some_attach" "1"\n'
+        errors, notes = self.check(have, have, extra)
+        self.assertEqual((errors, len(notes)), ([], 1))
+        self.assertIn('fx_shell_eject_attach names the attachment gone', notes[0])
+
+    def test_the_attachments_of_a_model_of_each_game(self):
+        for version, row in attachments.ROW.items():
+            data = bytearray(400 + 2 * row)
+            struct.pack_into('<i', data, 4, version)
+            struct.pack_into('<2i', data, attachments.HEADER, 2, 400)
+            struct.pack_into('<i', data, 400, 2 * row)
+            struct.pack_into('<i', data, 400 + row, row + 2)
+            self.assertEqual(attachments.names(bytes(data) + b'a\0bc\0'), ['a', 'bc'])
 
 
 if __name__ == '__main__':

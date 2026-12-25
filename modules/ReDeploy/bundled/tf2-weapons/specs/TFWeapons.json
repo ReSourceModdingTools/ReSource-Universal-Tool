@@ -2,6 +2,7 @@
  "name": "resource_tfweapons",
  "namespace": "resource_tfweapons",
  "contract": "sknp-charge-v1",
+ "images": "own",
  "weapons": {
   "scripts/weapons/mp_weapon_vinson.txt": {
    "from": "scripts/weapons/mp_weapon_vinson.txt",
@@ -145,6 +146,11 @@
   "bank": true
  },
  "classes": {
+  "files": [
+   "scripts/weapons/{class}.txt",
+   "overrides/scripts/weapons/mp_weapon_tf2_{weapon}.txt"
+  ],
+  "impacts": "own",
   "callbacks": {
    "OnWeaponPrimaryAttack_weapon_mastiff": "ResourceTF2_FireMastiff",
    "OnWeaponNpcPrimaryAttack_weapon_mastiff": "ResourceTF2_NpcFireMastiff",
@@ -167,6 +173,21 @@
    "mp_weapon_shotgun_pistol": {
     "projectile_launch_speed": "3000",
     "projectile_gravity_scale": "0.09"
+   },
+   "mp_weapon_defender": {
+    "npc_min_engage_range": "0",
+    "npc_max_engage_range": "4000",
+    "npc_min_engage_range_heavy_armor": "500",
+    "npc_max_engage_range_heavy_armor": "4000",
+    "npc_min_range": "0",
+    "npc_max_range": "4000",
+    "npc_min_burst": "1",
+    "npc_max_burst": "1",
+    "npc_rest_time_between_bursts_min": "3.5",
+    "npc_rest_time_between_bursts_max": "4.0"
+   },
+   "mp_weapon_arc_launcher": {
+    "OnWeaponNpcPrimaryAttack": "ResourceTF2_NpcFireArcLauncher"
    }
   }
  }

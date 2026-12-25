@@ -12,6 +12,7 @@ global function ResourceTF2_NpcFireDoubletake
 global function ResourceTF2_NpcFireSniper
 global function ResourceTF2_NpcFireShotgun
 global function ResourceTF2_NpcFireDefender
+global function ResourceTF2_NpcFireArcLauncher
 #endif
 
 // Where the bolts of a shot go: x is right, y is up.
@@ -204,5 +205,11 @@ var function ResourceTF2_NpcFireShotgun( entity weapon, WeaponPrimaryAttackParam
 var function ResourceTF2_NpcFireDefender( entity weapon, WeaponPrimaryAttackParams attackParams )
 {
 	return FireDefender( weapon, attackParams )
+}
+
+// A soldier shoots it like a player. The engine takes only a function here that the client does not have.
+var function ResourceTF2_NpcFireArcLauncher( entity weapon, WeaponPrimaryAttackParams attackParams )
+{
+	return OnWeaponPrimaryAttack_weapon_arc_launcher( weapon, attackParams )
 }
 #endif

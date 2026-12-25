@@ -50,6 +50,7 @@ global function DEV_TestFairness
 global function DEV_TestSecondWeapon
 global function DEV_TestWeapon
 global function DEV_TestWeapons
+global function DEV_NextWeapon
 global function DEV_TestGrenades
 global function DEV_TestGrenade
 global function DEV_TestSonar
@@ -111,6 +112,36 @@ global function DEV_NpcSetting
 const float NPCTEST_ZIPLINE_MIN = 350.0 // the shortest line the zipline gun of the game shoots, mp_weapon_zipline
 
 // A setting a test changed, and what it was
+// The ported weapons of the plugin, in the order of its own list.
+const array<string> NPC_TEST_PORTED = [
+	"mp_weapon_tf2_rspn101",
+	"mp_weapon_tf2_vinson",
+	"mp_weapon_tf2_hemlok",
+	"mp_weapon_tf2_sniper",
+	"mp_weapon_tf2_dmr",
+	"mp_weapon_tf2_doubletake",
+	"mp_weapon_tf2_g2",
+	"mp_weapon_tf2_lmg",
+	"mp_weapon_tf2_lstar",
+	"mp_weapon_tf2_esaw",
+	"mp_weapon_tf2_r97",
+	"mp_weapon_tf2_car",
+	"mp_weapon_tf2_shotgun",
+	"mp_weapon_tf2_mastiff",
+	"mp_weapon_tf2_rocket_launcher",
+	"mp_weapon_tf2_defender",
+	"mp_weapon_tf2_rspn101_og",
+	"mp_weapon_tf2_alternator_smg",
+	"mp_weapon_tf2_arc_launcher",
+	"mp_weapon_tf2_mgl",
+	"mp_weapon_tf2_softball",
+	"mp_weapon_tf2_pulse_lmg",
+	"mp_weapon_tf2_epg",
+	"mp_weapon_tf2_smr",
+	"mp_weapon_tf2_shotgun_pistol",
+	"mp_weapon_tf2_wingman_n"
+]
+
 struct NpcTestSetting
 {
 	string dataFile
@@ -124,6 +155,7 @@ struct
 	int testTeam = 99 // an enemy of every player, the team DEV_SpawnTestSquad uses
 	int testRun = 0 // the number of the test that runs, an older one stops when it changes
 	int testSquads = 0
+	int testPorted = -1 // the last weapon of NPC_TEST_PORTED a player got
 	array<int> testListens
 	array<entity> testSpawned
 	array<entity> testDoors // locked by a test
@@ -440,6 +472,7 @@ void function DEV_NpcHelp()
 	printt( "DEV_TestFairness( level )        4 riflemen shoot at you with the player protection of Titanfall 2: \"easy\", \"normal\", \"hard\", \"master\", or \"game\" for none" )
 	printt( "DEV_TestWeapon( weapon )         a soldier shoots at you with 1 weapon" )
 	printt( "DEV_TestWeapons( role )          every weapon of a role, 1 after the other, \"\" is all roles" )
+	printt( "DEV_NextWeapon()                 puts the next Titanfall 2 weapon in your hands, all 26 in turn. A name starts there" )
 	printt( "DEV_TestRole( role )             2 enemies of 1 role fight you: \"anti_titan\", \"demolitionist\" ..." )
 	printt( "DEV_TestDeploy( role, what )     has a role deploy something" )
 	printt( "DEV_TestTick()                   a friendly soldier throws a tick" )
@@ -2774,6 +2807,26 @@ void function DEV_TestWeapon( string weapon = "mp_weapon_tf2_rspn101" )
 }
 
 // Console: script DEV_TestWeapons( "anti_titan" )
+// You get the ported weapons yourself, the next one with each call: look at it, aim, fire, reload.
+void function DEV_NextWeapon( string weapon = "" )
+{
+	entity player = NpcTest_Player()
+	int asked = NPC_TEST_PORTED.find( weapon )
+	file.testPorted = asked >= 0 ? asked : ( file.testPorted + 1 ) % NPC_TEST_PORTED.len()
+	string next = NPC_TEST_PORTED[ file.testPorted ]
+	string count = string( file.testPorted + 1 ) + "/" + string( NPC_TEST_PORTED.len() )
+	if ( !WeaponIsPrecached( next ) )
+	{
+		printt( "NPC test:", next, count, "is not loaded in this level" )
+		return
+	}
+	if ( IsValid( player.GetNormalWeapon( WEAPON_INVENTORY_SLOT_PRIMARY_0 ) ) )
+		player.TakeNormalWeaponByIndexNow( WEAPON_INVENTORY_SLOT_PRIMARY_0 )
+	player.GiveWeapon( next, WEAPON_INVENTORY_SLOT_PRIMARY_0 )
+	player.SetActiveWeaponBySlot( eActiveInventorySlot.mainHand, WEAPON_INVENTORY_SLOT_PRIMARY_0 )
+	printt( "NPC test:", next, count )
+}
+
 void function DEV_TestWeapons( string role = "" )
 {
 	array<string> weapons = []

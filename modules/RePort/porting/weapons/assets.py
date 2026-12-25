@@ -28,6 +28,8 @@ class Names:
         self.stock_images = images
         self.made_widgets, self.made_models = widgets or {}, {}
         self.models, self.effects, self.images, self.widgets = {}, {}, set(), set()
+        self.impacts = dict(spec.get('impacts', {}))
+        self.own_impacts = set()  # the impact tables of the source game that come along as soon as a setting names them
 
     def model(self, name):
         self.models.setdefault(name.casefold(), name)
@@ -45,7 +47,8 @@ class Names:
         return self.made_widgets.get(name, name)
 
     def image(self, name):
-        if sprite_source(self.stock_images, name):
+        # The games can draw different pictures under 1 name, and a weapon of its own must show its own.
+        if self.spec.get('images') != 'own' and sprite_source(self.stock_images, name):
             return name
         self.images.add(name)
         return f'{self.spec["name"]}/{name}'
@@ -60,8 +63,10 @@ class Names:
             return 'ui/' + self.widget(value[3:])
         if low.startswith(('rui/', 'r2_ui/')):
             return value if key in self.spec.get('keep', ()) else self.image(value)
-        if low in self.spec.get('impacts', {}) and 'table' in key:
-            return self.spec['impacts'][low]
+        if 'table' in key and low in self.own_impacts:
+            self.impacts.setdefault(low, f'{self.namespace}_{low}')
+        if 'table' in key and low in self.impacts:
+            return self.impacts[low]
         if 'sound' not in key and ('effect' in key or 'fx' in key):
             return self.effect(value)
         return self.label(value) if value.startswith('#') else value
@@ -83,11 +88,15 @@ def effect_names(files):
     return sorted(set().union(*(pcf_io.system_names(path.read_bytes()) for path in paths.values())))
 
 
-def compiled(files, names, namespace):
-    """The effects, with those the engine draws in their place when there are too many of them."""
+def compiled(files, names, namespace, known):
+    """The effects, with those the engine draws in their place when there are too many of them. known: every effect of the source game."""
     names = {n.casefold(): n for n in names}
     while True:
         document = effects.compiled(files, names.values(), namespace)
+        for element in (e for effect in document['effects'] for e in effect['elements']):
+            # Some effects of the source name a replacement that it does not have either, so it never draws one.
+            if element.get('fallback') and element['fallback'].rpartition('/')[2].casefold() not in known:
+                element['fallback'] = ''
         others = {e['fallback'].rpartition('/')[2] for effect in document['effects'] for e in effect['elements'] if e.get('fallback')}
         if not (new := {n.casefold(): n for n in others} | names).keys() - names.keys():
             return document

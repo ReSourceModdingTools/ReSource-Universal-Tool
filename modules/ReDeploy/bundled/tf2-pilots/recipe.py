@@ -20,9 +20,10 @@ import mod_banks  # noqa: E402
 import port_sounds  # noqa: E402
 import rui_hud  # noqa: E402
 import universal_map_color_correction_conversion as colors  # noqa: E402
+import source_cloak  # noqa: E402
 import universal_mod_merge as texts  # noqa: E402
 import universal_tf2port as tf2port  # noqa: E402
-from pilot_menu import stock  # noqa: E402
+from pilot_menu import scene, stock  # noqa: E402
 from pilots import character_models, config_edits, effects, movement_profile, pilot_classes, script_edits  # noqa: E402
 from weapon_config import adapt_s3_trail_mod_settings  # noqa: E402
 from weapons import assets  # noqa: E402
@@ -113,6 +114,19 @@ def labels(job, files):
     return lambda match: config_edits.quote(config_edits.labelled(match[1], known, words))
 
 
+def cloak_look(job, tools, source, folder):
+    """The look of Titanfall 2's cloak in the shaders of the user's Season 3, for the players that wear this cloak."""
+    work, post = job.work / 'cloak', source_cloak.POST
+    ours = scene.shader(tools, source.root.glob(source.data['model_archives']), work / 'source', post)
+    stock_post = scene.shader(tools, (job.game / 'vpk').glob('*client_*_dir.vpk'), work / 'target', post)
+    made = folder / 'overrides' / post
+    made.parent.mkdir(parents=True, exist_ok=True)
+    source_cloak.build_post(ours, stock_post, made, edits('cloak.json'))
+    tools._json(['export', job.game / 'paks' / CLIENT / 'startup.rpak', '--match', source_cloak.MATERIAL,
+                 '--with-dependencies', '--no-auto-dependencies', '--out', work / 'mask'])
+    source_cloak.build_mask(work / 'mask/shader', folder / source_cloak.MASK)
+
+
 def build(job):
     profile, tools = tf2port.load_profile(), tf2port.Tools()
     (source_id, root), = job.sources.items()
@@ -161,6 +175,9 @@ def build(job):
                            game=job.game, report=job.report)
 
     color_files(files, folder, job.work / 'colors')
+    job.report('Bringing the look of the cloak')
+    cloak_look(job, tools, source, folder)
+
     label = labels(job, files)
     for place, (text, encoding) in made.items():
         text = MODEL.sub(lambda m: routes[m[0].casefold()], text)

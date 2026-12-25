@@ -320,6 +320,8 @@ void ActuationCore::tick(double now)
             tell_death(npc, row, facts);
             continue;
         }
+        if (settings_.ended_clips_fade)
+            hands_.follow_ended_clip(npc);
         if (now < row.hurries_until)
             hands_.hurry_fades(npc, settings_.reaction_blend_s);
         if (row.downed || row.dies || !hands_.manages(npc))

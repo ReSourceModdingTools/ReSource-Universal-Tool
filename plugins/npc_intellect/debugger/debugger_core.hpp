@@ -294,6 +294,7 @@ class DebuggerCore
     std::map<Handle, Thing> things_;
     std::map<Handle, Faces> faces_; // stays when he is gone, for the report
     std::map<Handle, Npc> npcs_;
+    double watched_ = 0; // seconds, of all living soldiers together
     std::map<std::string, std::map<std::string, std::int64_t>> found_; // kind to about to times
     std::map<std::string, std::int64_t> refused_;
     std::map<std::string, std::map<std::string, Reaction>> reactions_; // part to clip

@@ -278,6 +278,26 @@ void run()
         check(has(core.report(), "7: 0.5 of 2.5 s, 1x, longest 0.5 s"), "and the report counts it while he lives");
     }
     {
+        DebuggerCore core = recorder();
+        NpcLook seen = look("run");
+        seen.alive = true;
+        core.sample(1, kSoldier, seen);
+        core.sample(31, kSoldier, seen);
+        core.clip(31, kSoldier, clip("run", 1, 1, true), "", "");
+        Event hurt;
+        hurt.kind = "soldier.hurt_by";
+        hurt.time = 31;
+        hurt.source = kSoldier;
+        hurt.set("part", "left_arm");
+        core.event(hurt, "knowledge");
+        core.sample(61, kSoldier, seen);
+        check(has(core.report(), "Watched: 1 soldier-minutes"), "the report says how long soldiers were watched");
+        check(has(core.report(), "hit.no_reaction: 1, 1 per soldier-minute"), "and gives each finding as a rate");
+        seen.alive = false;
+        core.sample(121, kSoldier, seen);
+        check(has(core.report(), "Watched: 1 soldier-minutes"), "a dead man does not count");
+    }
+    {
         const std::vector<std::string> rows = model_rows("grunt", {ModelClipRow{clip("run", 1, 1, true)}}, {{1, 2, "turn"}});
         check(rows.size() == 3 && has(rows, "\"from_node\":1,\"to_node\":2,\"clip\":\"turn\""), "the ways of a model");
     }

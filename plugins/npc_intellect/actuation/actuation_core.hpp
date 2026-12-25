@@ -134,6 +134,9 @@ class EngineHands
     virtual double skip_ahead(Handle npc, double seconds) = 0;
     // What he did before begins to fade out now. The game does it by itself only after his next tick.
     virtual void begin_fade(Handle npc) = 0;
+    // The game stops following a clip that stands at its end, and then cuts to the next one without a fade. This keeps
+    // it following him. True when that was needed.
+    virtual bool follow_ended_clip(Handle npc) = 0;
     // Nothing that fades out under his clip takes longer than this.
     virtual void hurry_fades(Handle npc, double seconds) = 0;
     virtual bool clip_runs(Handle npc) const = 0;

@@ -765,6 +765,10 @@
       "0xda4",
       4
      ],
+     "idle_tick": [
+      "0xb11",
+      1
+     ],
      "transition": [
       "0xb60",
       8

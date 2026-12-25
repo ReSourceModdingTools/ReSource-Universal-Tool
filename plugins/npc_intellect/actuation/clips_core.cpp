@@ -598,7 +598,8 @@ bool read_actuation_settings(std::string_view text_in, ActuationSettings& out, P
                              {"format", "about", "leg_fallback", "leg_fallback_combat", "leg_condition",
                               "salute_condition", "grenade_schedule", "melee_schedule", "long_bursts", "aim_model",
                               "patrol_turns", "salute", "captain", "turn_schedule", "fighting_leg", "script_jobs",
-                              "disabled_clips", "hit_rules", "deadly_events", "body_bones", "priorities", "corner"},
+                              "disabled_clips", "hit_rules", "deadly_events", "body_bones", "priorities", "corner",
+                              "ended_clips_fade"},
                              "actuation", problems);
     good = read_priorities(document, read.priorities, problems) && good;
     good = wanted_text(document, "leg_fallback", read.leg_fallback, problems) && good;
@@ -620,6 +621,7 @@ bool read_actuation_settings(std::string_view text_in, ActuationSettings& out, P
     flag(document, "long_bursts", read.long_bursts);
     flag(document, "aim_model", read.aim_model);
     flag(document, "patrol_turns", read.patrol_turns);
+    flag(document, "ended_clips_fade", read.ended_clips_fade);
     const Json* const salute = member(document, "salute");
     if (!salute)
     {

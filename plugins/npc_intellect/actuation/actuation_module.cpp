@@ -151,6 +151,7 @@ class ActuationModule final : public Module, public EngineHands
     bool set_present_health(Handle npc, int health) override;
     double skip_ahead(Handle npc, double seconds) override;
     void begin_fade(Handle npc) override;
+    bool follow_ended_clip(Handle npc) override;
     void hurry_fades(Handle npc, double seconds) override;
     bool clip_runs(Handle npc) const override;
     bool signal_clip(Handle npc, std::string_view activity, ModelSequence& out) const override;
@@ -456,6 +457,7 @@ class ActuationModule final : public Module, public EngineHands
     const Field* transition_ = nullptr;
     const Field* blends_off_ = nullptr;
     const Field* blend_flags_ = nullptr;
+    const Field* idle_tick_ = nullptr;
     std::int64_t blend_skips_ = 0;
     // The game puts everybody back to where a shooter saw him, for the time of the shot.
     RewindFn rewind_ = nullptr;
@@ -877,6 +879,9 @@ void ActuationModule::read_layout(Host& host)
         start_time_ = nullptr;
         plugin::warn("actuation: a clip that shows a hit begins at its start in this game build");
     }
+    idle_tick_ = field("body.idle_tick", 1);
+    if (!idle_tick_)
+        plugin::warn("actuation: a clip that stood at its end is cut off without a fade in this game build");
     take(host, "begin_blend", begin_blend_);
     transition_ = build.field("body.transition");
     blends_off_ = field("body.blends_off", 1);
@@ -1981,6 +1986,17 @@ void ActuationModule::begin_fade(Handle who)
         return;
     begin_blend_(static_cast<unsigned char*>(npc) + transition_->at, read<int>(npc, sequence_now_->at),
                  read<int>(npc, restarts_->at));
+}
+
+// The game's list of moving bodies feeds the fades. It takes a body off in the 2nd tick in a row in which its clip does
+// not run, and marks the 1st one here. The clip before is then as old as that tick, and its fade over before it began.
+bool ActuationModule::follow_ended_clip(Handle who)
+{
+    void* const npc = npc_of(who);
+    if (!npc || !idle_tick_ || read<unsigned char>(npc, idle_tick_->at) == 0)
+        return false;
+    write(npc, idle_tick_->at, static_cast<unsigned char>(0));
+    return true;
 }
 
 void ActuationModule::hurry_fades(Handle who, double seconds)

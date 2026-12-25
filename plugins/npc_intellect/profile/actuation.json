@@ -8,6 +8,8 @@
  "lane_step_s": 0.05,
  "lane_active_s": 3.0,
  "clip_blend_s": 0.2,
+ // The game drops a body whose clip stands at its end from its list after 2 ticks, and then the next clip starts with a hard cut. true: a soldier stays on the list, and every clip fades into the next one for the time both clips ask for.
+ "ended_clips_fade": true,
  // A clip that shows a hit: what he did before fades out in this time instead of the clip's own (0.2 for most), and the clip begins this far in, past its slow start. Lower and higher make a hit show sooner, but harder.
  "reaction_blend_s": 0.1,
  "reaction_skip_s": 0.1,

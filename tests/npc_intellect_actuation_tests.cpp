@@ -364,6 +364,12 @@ struct FakeHands final : EngineHands
     {
         ++fades_begun;
     }
+    int followed = 0;
+    bool follow_ended_clip(Handle) override
+    {
+        ++followed;
+        return true;
+    }
     double skip_ahead(Handle, double seconds) override
     {
         skipped = seconds;
@@ -2085,6 +2091,9 @@ void clip_fade_tests()
     check(scene.hands.clip_plays, "it plays");
     scene.run(0.3);
     check(!scene.hands.clip_plays, "it ends while the next one can still fade in from it");
+    scene.hands.followed = 0;
+    scene.tick();
+    check(scene.hands.followed == 2, "for both soldiers the game goes on following the clip after its end, so the next one can fade in");
     scene.hands.fades = 5;
     check(std::abs(scene.core.sequence_seconds(kSoldier, "act") - 1) < 0.001,
           "a clip shorter than its fade plays to its end");

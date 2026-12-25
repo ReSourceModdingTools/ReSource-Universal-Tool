@@ -739,6 +739,8 @@ void DebuggerCore::sample(double now, Handle npc, const NpcLook& look)
                  "sees his enemy and has not attacked for " + number_text(now - row.passive_since) + " s");
         }
     }
+    if (row.looked >= 0 && look.alive)
+        watched_ += std::max(0.0, now - row.looked);
     row.look = look;
     row.looked = now;
 }
@@ -932,10 +934,15 @@ std::vector<std::string> DebuggerCore::report() const
         kinds.emplace_back(sum, kind);
     }
     std::stable_sort(kinds.begin(), kinds.end(), [](const auto& a, const auto& b) { return a.first > b.first; });
+    // Recordings differ in length and in how many soldiers lived. Only the rate compares them.
+    const double minutes = watched_ / 60;
+    out.push_back("Watched: " + number_text(minutes) + " soldier-minutes");
     out.push_back(kinds.empty() ? "Findings: none" : "Findings:");
     for (const auto& [sum, kind] : kinds)
     {
-        out.push_back(kind + ": " + std::to_string(sum));
+        out.push_back(kind + ": " + std::to_string(sum) +
+                      (minutes > 0 ? ", " + number_text(static_cast<double>(sum) / minutes) + " per soldier-minute"
+                                   : std::string()));
         ranked(found_.at(kind));
     }
     out.push_back("");

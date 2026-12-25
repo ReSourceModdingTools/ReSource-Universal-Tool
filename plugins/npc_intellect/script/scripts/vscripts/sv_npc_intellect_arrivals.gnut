@@ -23,6 +23,8 @@ const float POD_CREW_AFTER = 0.25        // seconds from the door
 const float POD_DOOR_OUT = 390.0         // units the door flies
 const float POD_DOOR_UP = 140.0
 const float POD_DOOR_GRAVITY = 750.0
+const float POD_PUSH = 630.0            // how hard players are pushed off the spot, as the game does it
+const float POD_PUSH_REACH = 192.0
 const float POD_DOOR_LIES = 12.0         // units its middle is above the ground in the end
 
 // The dropship. Its clip for standing in the air has no motion, so the mover it hangs from flies it.
@@ -373,9 +375,52 @@ void function PodThread( Pod pod )
     }
 
     // Whoever stands in it is pushed out before it gets solid.
-    thread PushPlayerAndCreateDropPodCollision( body, pod.landing )
+    thread PodSolidThread( body, pod.landing )
     body.DisableRenderAlways()
     wait pod.stay
+}
+
+// Pushes players off the spot and makes the pod solid as soon as nobody stands in it.
+void function PodSolidThread( entity body, vector landing )
+{
+    body.EndSignal( "OnDestroy" )
+
+    entity push = CreateEntity( "point_push" )
+    push.kv.spawnflags = 2 // players
+    push.kv.enabled = 1
+    push.kv.magnitude = POD_PUSH
+    push.kv.radius = POD_PUSH_REACH
+    push.SetOrigin( landing + < 0, 0, 10 > )
+    DispatchSpawn( push )
+
+    OnThreadEnd(
+        function() : ( push )
+        {
+            if ( IsValid( push ) )
+                push.Destroy()
+        }
+    )
+
+    while ( SomebodyInPod( landing ) )
+        WaitFrame()
+    body.Solid()
+}
+
+bool function SomebodyInPod( vector landing )
+{
+    array<entity> all = GetPlayerArray_Alive()
+    all.extend( GetNPCArray() )
+    foreach ( entity who in all )
+    {
+        if ( !IsValid( who ) || !IsAlive( who ) )
+            continue
+        vector at = who.GetOrigin()
+        vector size = who.GetBoundingMaxs()
+        // The pod may stand turned: its corners reach as far as its diagonal.
+        if ( Distance2D( at, landing ) < ( POD_MAXS.x + size.x ) * sqrt( 2.0 ) && at.z < landing.z + POD_MAXS.z && at.z + size.z > landing.z )
+            return true
+    }
+    return false
 }
 
 // The door is blown off, falls and burns away.

@@ -12,7 +12,6 @@ import math
 from pathlib import Path
 import re
 import struct
-from tempfile import TemporaryDirectory
 
 import dds_header
 from import_cut_color_wld import color_state, write_world_color, DEPTH_PASSES, BLEND
@@ -20,6 +19,7 @@ from import_cut_depth_wld import write_world_cut_depth
 from import_wld_decal import TARGET_BLEND as TRANSLUCENT_BLEND
 from import_cut_depth_skn import SOURCE_STATE, ZERO_LINKS
 from material_creator import save_project, publish_project
+from rut_scratch import TemporaryDirectory
 from shader_abi import inspect_shader_abi
 from shader_abi_plan import canonical
 from windows_shader_compiler import compile_hlsl

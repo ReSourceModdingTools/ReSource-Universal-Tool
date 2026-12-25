@@ -8,6 +8,7 @@ version kept to be put back on failure.
 import atexit
 import ctypes
 import os
+import secrets
 import shutil
 import stat
 import tempfile
@@ -101,8 +102,12 @@ def _files(folder):
 def remove(folder):
     """Delete a folder RUT made, many files at a time. Its caches are read-only, so that nothing changes them by accident.
     A link to another folder is removed, never what is in that folder."""
+    def writable(again, path, _error):
+        os.chmod(path, stat.S_IRWXU)
+        again(path)
+
     by_folder(_delete, _files(folder), str)
-    shutil.rmtree(folder)
+    shutil.rmtree(folder, onexc=writable)
 
 
 def publish(staged, destination, patience=30):
@@ -119,8 +124,38 @@ def publish(staged, destination, patience=30):
         delay = min(delay * 2, 0.5)
 
 
+def make(prefix='rut-', parent=None):
+    """A new empty folder with the rights of the folder it is in. The caller removes it.
+
+    tempfile.mkdtemp and tempfile.TemporaryDirectory lock theirs to the account that made them. A file keeps its rights
+    when it is moved or linked, so what leaves such a folder that way stays locked for everybody else.
+    """
+    parent = Path(parent or tempfile.gettempdir()).absolute()
+    while True:
+        path = parent / (prefix + secrets.token_hex(4))
+        try:
+            path.mkdir()
+            return path
+        except FileExistsError:
+            pass
+
+
+class TemporaryDirectory:
+    """tempfile.TemporaryDirectory with the rights of its parent folder: for files that are moved or linked to their place."""
+
+    def __init__(self, prefix='rut-', dir=None):
+        self.name = str(make(prefix, dir))
+
+    def __enter__(self):
+        return self.name
+
+    def __exit__(self, kind, error, trace):
+        if os.path.exists(self.name):
+            remove(self.name)
+
+
 def folder(prefix, parent=None):
     """A new scratch folder that is removed when this process ends."""
-    path = Path(own(tempfile.mkdtemp(prefix=prefix, dir=parent)))
+    path = own(make(prefix, parent))
     atexit.register(shutil.rmtree, path, ignore_errors=True)
     return path

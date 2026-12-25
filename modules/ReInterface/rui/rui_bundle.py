@@ -14,9 +14,9 @@ import shutil
 import struct
 import subprocess
 from pathlib import Path, PureWindowsPath
-from tempfile import TemporaryDirectory
 
 from rui_pack import recompile_project, rui_version, RPAK_PROFILE
+from rut_scratch import TemporaryDirectory
 
 HOME = Path(__file__).resolve().parents[3]
 

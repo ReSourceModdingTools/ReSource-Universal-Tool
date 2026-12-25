@@ -10,7 +10,10 @@ import hashlib
 import json
 from pathlib import Path
 import struct
-import tempfile
+import sys
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[3] / 'foundation/scripts'))
+import rut_scratch  # noqa: E402
 
 if __package__:
     from .source_bloom import chunks, instructions, read_vcs, retail_checksum, write_vcs
@@ -94,7 +97,7 @@ def build(source_dir, target_dir, output_dir):
     # Publish both halves together. A single replaced pass would interpret
     # its input in the wrong luminance space.
     root.parent.mkdir(parents=True, exist_ok=True)
-    with tempfile.TemporaryDirectory(dir=root.parent, prefix='.exposure-') as scratch:
+    with rut_scratch.TemporaryDirectory(dir=root.parent, prefix='.exposure-') as scratch:
         stage = Path(scratch) / 'pair'
         for name, (header, records) in programs.items():
             write_vcs(stage / 'shaders' / 'fxc' / name, header, records)

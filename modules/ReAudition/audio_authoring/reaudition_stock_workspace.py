@@ -5,7 +5,9 @@ from copy import deepcopy
 from dataclasses import asdict, dataclass
 import json
 from pathlib import Path
-from tempfile import TemporaryDirectory
+
+import audio_profiles  # noqa: F401  (finds the shared scripts)
+from rut_scratch import TemporaryDirectory
 
 
 @dataclass(frozen=True)

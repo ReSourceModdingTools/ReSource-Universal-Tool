@@ -29,9 +29,9 @@ import math
 import re
 import shutil
 import sys
-import tempfile
 from pathlib import Path
 
+import rut_scratch
 import universal_mod_files as modfiles
 
 FORMAT = 'rutinteract'
@@ -1158,7 +1158,7 @@ def install(doc, game, *, evidence=None):
         _check_owned(target, mod_id)
     mods.mkdir(exist_ok=True)
     # Stage outside mods/ so the SDK mod scan never sees a half-written copy.
-    staging = Path(tempfile.mkdtemp(prefix='.rut-interact-', dir=game))
+    staging = rut_scratch.make('.rut-interact-', game)
     try:
         stage = staging / mod_id
         _write(stage, doc, result['files'])

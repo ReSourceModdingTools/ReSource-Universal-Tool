@@ -677,6 +677,8 @@ def used_by_play(action, controllers):
 
 def compile_events(spec, project, intern, expressions, controllers, voice_classes, chains, ship, project_path):
     bank_name, sources, events = spec["bank"], spec["sources"], spec["events"]
+    from miles_v40_copy import EventCopies
+
     containers = spec.get("containers", {})
     bus_count, bus_names = project_buses(project)
     controller_names = {row[0] for row in controllers.values()}
@@ -687,6 +689,19 @@ def compile_events(spec, project, intern, expressions, controllers, voice_classe
     declared = controller_inputs(project)
     axes = occlusion_axes(project)
     event_actions = {}
+    copies, wanted, stops = {}, [], []
+    taken = {name.casefold() for name in events}
+
+    def copy_of(owner, name):
+        key = owner.casefold(), name.casefold()
+        if key not in copies:
+            copies[key] = f"{bank_name}_{name}"
+            if copies[key].casefold() in taken:
+                raise ValueError(f"Two events of the bank would have the name {copies[key]}")
+            taken.add(copies[key].casefold())
+            wanted.append((owner, name))
+        return intern(f"/{bank_name}/{copies[key]}")
+
     for event_name in sorted(events, key=str.casefold):
         event = events[event_name]
         keys(event, ("actions",), ("pre_delay_ms", "notes", "included", "native_settings"))
@@ -709,25 +724,26 @@ def compile_events(spec, project, intern, expressions, controllers, voice_classe
             if isinstance(action, dict) and "action" in action:
                 from miles_v40_event_controls import compile_authored_action
 
-                actions.append(
-                    compile_authored_action(
-                        action,
-                        bank_name,
-                        events,
-                        intern,
-                        lambda bus: bus_index(bus, bus_count, bus_names),
-                        controller_names,
-                    )
+                compiled_action = compile_authored_action(
+                    action,
+                    bank_name,
+                    events,
+                    intern,
+                    lambda bus: bus_index(bus, bus_count, bus_names),
+                    controller_names,
                 )
+                actions.append(compiled_action)
+                if "bank" in action:
+                    stops.append((actions, compiled_action, action))
                 continue
             if isinstance(action, dict) and "event" in action:
                 keys(action, ("event",), ("bank", "inputs"))
                 child = checked_event_name(action["event"])
                 if "bank" in action:
-                    # An event of another loaded bank: Miles looks the name up in all of them.
+                    # An event of another bank cannot be started from this one, so this bank gets a copy of it.
                     inputs = {name for name in action.get("inputs", ()) if name.casefold() in declared}
                     used_controllers.update(inputs)
-                    qualified = intern(f"/{checked_name(action['bank'])}/{child}")
+                    qualified = copy_of(checked_name(action["bank"]), child)
                     actions.append(bytearray(struct.pack("<BBHBBHII", 8, 0, 4, 1, 0, 0, 0, qualified)))
                     continue
                 if child not in events:
@@ -928,7 +944,29 @@ def compile_events(spec, project, intern, expressions, controllers, voice_classe
         raise ValueError(f"Nested events contain a cycle: {error.args[-1]}") from error
     compiled = bytearray()
     directory = bytearray()
-    for event_name, actions in event_actions.items():
+    copied, banks = {}, {}
+    while wanted:
+        owner, name = wanted.pop()
+        if owner not in banks:
+            banks[owner] = EventCopies(Path(ship) / f"{owner}.mbnk", intern, expressions, chains, append)
+        records, _, state_words = banks[owner].copy(name, lambda child: copy_of(owner, child), state_words)
+        copied[copies[owner.casefold(), name.casefold()]] = b"".join(records)
+    # What acts on an event of another bank also acts on the copy that this bank plays.
+    for actions, compiled_action, row in stops:
+        if name := copies.get((row["bank"].casefold(), row["target"].casefold())):
+            again = {**{k: v for k, v in row.items() if k != "bank"}, "target": name}
+            actions.insert(
+                actions.index(compiled_action),
+                compile_authored_action(
+                    again, bank_name, copied, intern, lambda bus: bus_index(bus, bus_count, bus_names), controller_names
+                ),
+            )
+    for event_name in sorted([*event_actions, *copied], key=str.casefold):
+        if event_name in copied:
+            directory += struct.pack("<II", intern(event_name), len(compiled))
+            compiled += struct.pack("<HH", *[len(copied[event_name])] * 2) + copied[event_name]
+            continue
+        actions = event_actions[event_name]
         unknown = {name for name in event_inputs[event_name] if name.casefold() not in declared}
         if unknown:
             raise ValueError(f"{event_name} uses values the audio project does not have: {', '.join(sorted(unknown))}")
@@ -1281,7 +1319,7 @@ def build_project(ship, spec, base, out, *, legacy_source_event=None, stock_proj
     ):
         struct.pack_into("<Q", bank, at, ptr)
     bank[0xA0] = bank_slot
-    struct.pack_into("<4I", bank, 0xA4, 0, len(source_results), 1, len(spec["events"]))
+    struct.pack_into("<4I", bank, 0xA4, 0, len(source_results), 1, len(event_directory) // 8)
     struct.pack_into("<2I", bank, 0xC0, len(bank), selection_bytes)
     out.mkdir(parents=True, exist_ok=True)
     payloads = {f"{bank_name}.mbnk": bank, f"{bank_name}_stream.mstr": stream, "audio.mprj": project}
@@ -1299,7 +1337,10 @@ def build_project(ship, spec, base, out, *, legacy_source_event=None, stock_proj
     result = dict(
         bank=bank_name,
         bankId=bank_id,
-        events={name: i for i, name in enumerate(sorted(spec["events"], key=str.casefold))},
+        events={
+            strings[ref : strings.index(0, ref)].decode("ascii"): i
+            for i, (ref, _) in enumerate(struct.iter_unpack("<II", event_directory))
+        },
         sources=source_results,
     )
     if no_falloff := without_falloff(spec):

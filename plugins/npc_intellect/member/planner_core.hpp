@@ -235,6 +235,7 @@ struct MemberFacts
     double calls_until = 0;    // he asks for help on the radio until then
     bool fires_on_call = false;
     bool held = false; // down, or another module moves his body: he plans nothing
+    bool down = false;
 };
 
 enum class Mend
@@ -457,6 +458,15 @@ class MemberPlanner
         asked_ = what;
     }
     bool give(const MemberOrder& order, double now, const PlannerSettings& settings);
+    // Nobody has his body any more. Orders count from now on, not from the next step.
+    void given_back()
+    {
+        move_.lies = false;
+    }
+    bool lies() const
+    {
+        return move_.lies;
+    }
     void cancel_order(std::string_view by = {})
     {
         has_order_ = has_order_ && !by.empty() && order_.by != by;

@@ -140,7 +140,7 @@ class ActuationModule final : public Module, public EngineHands
     bool place_clip(Handle npc, const ModelClip& clip, const Vec3& at, double yaw) override;
     bool clip_begins(Handle npc, const std::string& name, Vec3& offset, double& turn) const override;
     bool clip_carries(Handle npc, const std::string& name, double seconds, Vec3& out) const override;
-    bool play_at(void* npc, int number, const Vec3& at, const Vec3& angles);
+    bool play_at(void* npc, int number, const Vec3& at, const Vec3& angles, double blend = 0);
     bool stop_clip(Handle npc) override;
     bool clip_facts(Handle who, std::vector<ClipFacts>& out) const override;
     std::string current_clip(Handle who) const override;
@@ -1820,7 +1820,8 @@ bool ActuationModule::play_clip(Handle who, const ModelClip& clip, const double*
 bool ActuationModule::place_clip(Handle who, const ModelClip& clip, const Vec3& at, double yaw)
 {
     void* const npc = npc_of(who);
-    return npc && play_at(npc, number_of(npc, clip.name), at, {0, static_cast<float>(yaw), 0});
+    return npc && play_at(npc, number_of(npc, clip.name), at, {0, static_cast<float>(yaw), 0},
+                          clip.blend_s);
 }
 
 bool ActuationModule::clip_begins(Handle who, const std::string& name, Vec3& offset, double& turn) const
@@ -1859,12 +1860,12 @@ bool ActuationModule::clip_carries(Handle who, const std::string& name, double s
     return true;
 }
 
-bool ActuationModule::play_at(void* npc, int number, const Vec3& at, const Vec3& angles)
+bool ActuationModule::play_at(void* npc, int number, const Vec3& at, const Vec3& angles, double blend)
 {
     if (number < 0 || !placed_play_ || !interruptible_ || !interruptible_(npc))
         return false;
     placed_play_(npc, names_of(npc)->names[static_cast<std::size_t>(number)].c_str(), &at, &angles,
-                 static_cast<float>(core_->settings().clip_blend_s));
+                 static_cast<float>(blend > 0 ? blend : core_->settings().clip_blend_s));
     return true;
 }
 

@@ -98,6 +98,7 @@ struct ModelClip
     const Clip* clip = nullptr;
     std::string name; // as the game knows it
     int sequence = -1;
+    double blend_s = 0; // into the place it is played around, 0: clip_blend_s
 };
 
 struct ClipWish

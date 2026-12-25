@@ -354,6 +354,9 @@ void MemberBook::set_fire_held(Handle npc, bool on)
 bool MemberBook::order(Handle npc, const MemberOrder& order)
 {
     MemberPlanner* const found = planner(npc);
+    // Whoever moved his body may give it back and send him in the same tick, before he looked again.
+    if (const MemberFacts* const last = facts(npc); found && found->lies() && last && !last->down && !body_taken(npc))
+        found->given_back();
     if (!found || !found->give(order, kernel_.now(), settings_))
         return false;
     const MemberFacts* const last = facts(npc);

@@ -3718,7 +3718,7 @@ void function TestWounds_Thread( bool legs )
 {
 	string watchFor = "shoot the riflemen in the arms: they react and drop the weapon every time, then pick it up again"
 	if ( legs )
-		watchFor = "shoot a rifleman in the legs: he goes down every time and lies there wounded. Then leave them alone: the medic drags him behind cover and gets him up"
+		watchFor = "shoot a rifleman in the legs: he goes down every time and lies there wounded. Then leave them alone: the medic takes hold, pulls him behind cover in 1 go, never lets go or starts over on the way, treats him there and gets him up"
 	int run = NpcTest_Begin( legs ? "leg wounds" : "arm wounds", watchFor, "soldier.,medic.,actuation.reacted,comm.voiced" )
 	string list = legs ? "/wounds" : "/disarms/hits"
 	int rows = NpcTest_RowCount( "member.json", list )

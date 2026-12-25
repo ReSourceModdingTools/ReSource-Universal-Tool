@@ -254,6 +254,7 @@ struct FightingLegSettings
     std::string backward;   // an activity: only a model that has a clip for it can back away with the weapon up
     std::string run;        // an activity: what he moves with instead of a sprint
     std::vector<std::string> sprints; // activities the game ends facing and firing for
+    bool turning_start = true; // with his side to the enemy he sets off with a start clip into the way
 };
 
 // Jobs of script-bridge.json the hands give to the game's scripts. A job no loaded script can do is left out.

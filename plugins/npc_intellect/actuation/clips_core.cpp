@@ -644,8 +644,9 @@ bool read_actuation_settings(std::string_view text_in, ActuationSettings& out, P
         good = read_numbers(*fighting,
                             {{"range_share", &read.fighting.range_share},
                              {"asked_share", &read.fighting.asked_share}},
-                            {"about", "backward", "run", "sprints"}, "fighting_leg", problems) &&
+                            {"about", "backward", "run", "sprints", "turning_start"}, "fighting_leg", problems) &&
                good;
+        flag(*fighting, "turning_start", read.fighting.turning_start);
         good = wanted_text(*fighting, "backward", read.fighting.backward, problems) && good;
         good = wanted_text(*fighting, "run", read.fighting.run, problems) && good;
         read.fighting.sprints = texts(*fighting, "sprints");

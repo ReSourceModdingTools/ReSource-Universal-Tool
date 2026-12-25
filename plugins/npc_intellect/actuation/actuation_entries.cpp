@@ -947,6 +947,10 @@ void register_actuation(Registry& registry, ActuationCore& core, Problems& probl
     on.event("leg", "a leg changed its state, the reason is the new one", {reason});
     on.event("fighting_leg", "he starts or stops facing his enemy with the weapon up while he moves: on or off",
              {reason});
+    on.event("move_start",
+             "the game looked for a clip to set off with. none: he sets off without one, clip: the game's choice, "
+             "turning: on a fighting leg, into the way first and then to the enemy",
+             {reason});
     on.outside_event("soldier.surrendered", "his weapon is out of his hands and nobody's AI fights him", {});
     on.outside_event("soldier.rearmed", "he stopped being surrendered", {});
     on.outside_event("soldier.ride_started", "he takes a zipline, the subject; the position is where he leaves it",

@@ -556,6 +556,10 @@
      "rva": "0xd02300",
      "bytes": "48 89 5c 24 08 57 48 83 ec 30 f2 0f 10 02 48 8b"
     },
+    "try_start_move": {
+     "rva": "0xec5a90",
+     "bytes": "88 54 24 10 55 56 57 41 55 41 56 41 57 48 8d 6c"
+    },
     "can_move_and_shoot": {
      "rva": "0xf0b620",
      "bytes": "48 89 5c 24 08 57 48 83 ec 20 48 8b 59 08 0f b6"
@@ -1335,12 +1339,24 @@
      ]
     },
     "move_shoot_overlay": {
+     "state": [
+      "0x10",
+      4
+     ],
+     "until": [
+      "0x14",
+      4
+     ],
      "outer": [
       "0x8",
       8
      ]
     },
     "navigator": {
+     "transition": [
+      "0x7c",
+      4
+     ],
      "nav_type": [
       "0x18",
       4
@@ -1792,6 +1808,10 @@
      "allow_cower": [
       "0x1918",
       1
+     ],
+     "aim_angle_forward_cos": [
+      "0x1b2c",
+      4
      ],
      "allow_signals": [
       "0x1919",

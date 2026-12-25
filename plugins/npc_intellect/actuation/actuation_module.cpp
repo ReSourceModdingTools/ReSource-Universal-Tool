@@ -94,6 +94,8 @@ using IdealYawFn = void (*)(void*, const Vec3*);
 using NamedSettingsFn = void (*)(void*, const char*);
 using FindSettingsFn = int (*)(const char*);
 using MoveAndShootFn = bool (*)(void*, bool);
+using TryStartMoveFn = bool (*)(void*, bool);
+constexpr int kOverlayHolds = 2; // the overlay's state while it neither aims nor fires
 using MoveFacingFn = void (*)(void*, const void*);
 using SetAnglesFn = void (*)(void*, const Vec3*);
 using SetActivityFn = void (*)(void*, int);
@@ -319,6 +321,8 @@ class ActuationModule final : public Module, public EngineHands
     static void* on_corner(void* npc, float range);
     static const float* on_grenade_target(void* npc);
     static bool on_move_and_shoot(void* overlay, bool strict);
+    static bool on_try_start_move(void* npc, bool turns_only);
+    bool starts_plain(const void* npc) const;
     static void on_move_facing(void* motor, const void* goal);
     static void on_rewind(void* all, void* entity, void* older, void* newer, void* kept, float share);
     static void on_restore(void* all, void* entity, void* track, void* kept, void* changed);
@@ -417,6 +421,15 @@ class ActuationModule final : public Module, public EngineHands
 
     // Facing and firing while he moves.
     MoveAndShootFn move_and_shoot_ = nullptr;
+    TryStartMoveFn try_start_move_ = nullptr;
+    const Field* faces_to_start_ = nullptr; // the cosine of the game's widest angle to the enemy for such a start
+    const Field* start_plays_ = nullptr;
+    const Field* overlay_state_ = nullptr;
+    const Field* overlay_until_ = nullptr;
+    const void* starting_ = nullptr; // the game picks the start clip of this NPC right now
+    bool started_plain_ = false;
+    std::ptrdiff_t overlay_at_ = 0; // of an NPC
+    std::vector<Handle> plain_starts_; // they began with their back or side to the enemy
     SetActivityFn set_movement_activity_ = nullptr;
     const Field* enemy_distance_ = nullptr;
     const Field* overlay_outer_ = nullptr;
@@ -760,6 +773,19 @@ bool ActuationModule::load(Host& host)
         overlay_outer_ = nullptr;
     if (enemy_distance_ && overlay_outer_)
         hook(host, "can_move_and_shoot", &on_move_and_shoot, move_and_shoot_);
+    const auto start_field = [&host](const char* name, std::uint32_t size) {
+        const Field* const field = host.build().field(name);
+        return field && field->size == size ? field : nullptr;
+    };
+    faces_to_start_ = start_field("ai_settings.aim_angle_forward_cos", sizeof(float));
+    start_plays_ = start_field("navigator.transition", sizeof(int));
+    overlay_state_ = start_field("move_shoot_overlay.state", sizeof(int));
+    overlay_until_ = start_field("move_shoot_overlay.until", sizeof(float));
+    if (move_and_shoot_ && faces_to_start_ && start_plays_ && overlay_state_ && overlay_until_)
+        hook(host, "try_start_move", &on_try_start_move, try_start_move_);
+    if (!try_start_move_)
+        plugin::warn("actuation: a soldier who sets off with his side to the enemy gets no start clip, this game "
+                     "build lacks the calls");
     take(host, "set_local_angles", set_angles_);
     const auto sized = [&host](const char* name, std::uint32_t size) {
         const Field* const field = host.build().field(name);
@@ -2594,7 +2620,52 @@ bool ActuationModule::keep_running(Handle who)
     const int now = read<int>(path, at_.path_activity);
     if (std::find(sprints_.begin(), sprints_.end(), now) != sprints_.end())
         set_movement_activity_(navigator, fight_run_);
+    // The game holds his fire for a fixed time from such a start. The clip is what it waits for, so it ends with it.
+    const auto began = std::find(plain_starts_.begin(), plain_starts_.end(), who);
+    if (began != plain_starts_.end() && try_start_move_ && read<int>(navigator, start_plays_->at) == 0)
+    {
+        plain_starts_.erase(began);
+        void* const overlay = static_cast<unsigned char*>(npc) + overlay_at_;
+        if (read<int>(overlay, overlay_state_->at) == kOverlayHolds)
+            write(overlay, overlay_until_->at, 0.0f);
+    }
     return true;
+}
+
+// Whether his enemy stands further to the side than the game starts a fighting move at.
+bool ActuationModule::starts_plain(const void* npc) const
+{
+    const void* const enemy = host_->entity(read<Handle>(npc, at_.enemy));
+    const auto* const rows =
+        read<const unsigned char*>(reinterpret_cast<const void*>(host_->image().base + ai_settings_), 0);
+    const int row = read<int>(npc, at_.settings_index);
+    if (!enemy || !rows || row < 0 || !local_angles_)
+        return false;
+    const float cosine = read<float>(rows, static_cast<std::size_t>(row) * ai_settings_stride_ + faces_to_start_->at);
+    return core_->starts_plain(handle_of(npc), read<Vec3>(npc, at_.origin), read<Vec3>(npc, local_angles_->at).y,
+                               read<Vec3>(enemy, at_.origin), cosine);
+}
+
+// Who may fire on the move but does not face his enemy gets no start clip from the game: his body sets off at full
+// speed in a direction his feet do not go. The wider reach of a fighting leg makes that the common case, so for the
+// choice of the clip he is a plain runner: he turns into the way with an authored start and fights from there.
+bool ActuationModule::on_try_start_move(void* npc, bool turns_only)
+{
+    ActuationModule& me = *self;
+    {
+        const auto lock = me.host_->guard();
+        me.starting_ = npc;
+        me.started_plain_ = false;
+    }
+    const bool started = me.try_start_move_(npc, turns_only);
+    const auto lock = me.host_->guard();
+    me.starting_ = nullptr;
+    const Handle who = npc ? me.handle_of(npc) : kNoHandle;
+    std::erase(me.plain_starts_, who);
+    if (started && me.started_plain_)
+        me.plain_starts_.push_back(who);
+    me.core_->start_tried(who, started, me.started_plain_);
+    return started;
 }
 
 // The game asks here whether he may face his enemy and fire on the move. Its rule of distance is 1 number for his
@@ -2616,6 +2687,12 @@ bool ActuationModule::on_move_and_shoot(void* overlay, bool strict)
     *distance = 0;
     const bool can = me.move_and_shoot_(overlay, strict);
     *distance = own;
+    if (can && npc == me.starting_ && me.starts_plain(npc))
+    {
+        me.started_plain_ = true;
+        me.overlay_at_ = static_cast<const char*>(overlay) - static_cast<const char*>(npc);
+        return false;
+    }
     return can;
 }
 

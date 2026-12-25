@@ -57,9 +57,10 @@
   "notice_max_s": 1.0
  },
  "fighting_leg": {
-  "about": "Facing the enemy and firing while he moves. The game allows it within 1 distance per kind of NPC and never at a sprint, so a soldier who moves away turns his back. Shares are of the furthest distance his weapon engages at: range_share for every leg, asked_share for a leg that asks for it (a withdrawal). backward: only a model with a clip for this activity does it. A sprint on such a leg becomes run.",
+  "about": "Facing the enemy and firing while he moves. The game allows it within 1 distance per kind of NPC and never at a sprint, so a soldier who moves away turns his back. Shares are of the furthest distance his weapon engages at: range_share for every leg, asked_share for a leg that asks for it (a withdrawal). backward: only a model with a clip for this activity does it. A sprint on such a leg becomes run. turning_start: the game gives no start clip to a soldier who may fire but does not face his enemy yet, so he slides off sideways. On: he starts into the way with an authored clip and faces the enemy after it.",
   "range_share": 0.75,
   "asked_share": 1.0,
+  "turning_start": true,
   "backward": "ACT_RUN_AIM_BACKWARD",
   "run": "ACT_RUN",
   "sprints": ["ACT_SPRINT", "ACT_SPRINT_FORWARD", "ACT_SPRINT_BACKWARD", "ACT_SPRINT_LEFT", "ACT_SPRINT_RIGHT", "ACT_SPRINT_RUNAWAY"]

@@ -1243,11 +1243,26 @@ void fighting_leg_tests()
               "with his enemy within reach he faces him on the way and does not sprint");
         check(scene.core.fight_within(kSoldier) >= scene.hands.enemy_far,
               "the game's rule of distance is lifted as far as his weapon reaches");
+        const Vec3 here{}, enemy{500, 0, 0};
+        const double narrow = 0.7; // the cosine of the game's angle
+        check(!scene.core.starts_plain(kSoldier, here, 10, enemy, narrow),
+              "facing his enemy he sets off with the game's clip for a fighter");
+        check(scene.core.starts_plain(kSoldier, here, 100, enemy, narrow) &&
+                  scene.core.starts_plain(kSoldier, here, 180, enemy, narrow),
+              "with his side or back to him he starts into the way like a runner");
+        check(!scene.core.starts_plain(kSoldier, enemy, 100, enemy, narrow), "an enemy in the same place has no side");
+        scene.core.start_tried(kSoldier, true, true);
+        scene.tick();
+        check(scene.heard("actuation.move_start", "turning"), "the debugger hears how he set off");
+        scene.core.start_tried(kSoldier, false, false);
+        scene.tick();
+        check(scene.heard("actuation.move_start", "none"), "and that he had no clip for it");
         scene.hands.enemy_far = reach(scene) * rule.asked_share * 1.1;
         scene.tick();
         check(!scene.core.fighting_leg(kSoldier) && scene.core.fight_within(kSoldier) == 0 &&
                   scene.heard("actuation.fighting_leg", "off"),
               "beyond it he runs");
+        check(!scene.core.starts_plain(kSoldier, here, 180, enemy, narrow), "there the game chooses alone");
     }
     {
         Scene scene;

@@ -467,6 +467,22 @@ double ActuationCore::fight_within(Handle npc) const
     return row ? row->leg_fight_within : 0;
 }
 
+bool ActuationCore::starts_plain(Handle npc, const Vec3& from, double yaw, const Vec3& enemy, double cosine) const
+{
+    if (!settings_.fighting.turning_start || !fighting_leg(npc))
+        return false;
+    const double x = enemy.x - from.x, y = enemy.y - from.y, far = std::hypot(x, y);
+    const double angle = yaw / kDegrees;
+    return far > 0 && (x * std::cos(angle) + y * std::sin(angle)) / far < cosine;
+}
+
+void ActuationCore::start_tried(Handle npc, bool started, bool plain)
+{
+    const SoldierHands* const row = find(npc);
+    if (row)
+        tell("actuation.move_start", npc, !started ? "none" : plain ? "turning" : "clip", kNoHandle, &row->leg.point);
+}
+
 // The game picks the clip for the direction his body will have and moves him at once, but it turns the body at 1 speed
 // for his kind of NPC. Until the body is there his feet walk one way and he goes another. The further off he is, the
 // faster he turns here, so both agree after about the time a clip takes to blend in.

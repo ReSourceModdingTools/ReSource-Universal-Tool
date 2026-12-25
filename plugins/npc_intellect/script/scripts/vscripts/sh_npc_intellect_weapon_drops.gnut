@@ -22,20 +22,26 @@ struct
 } file
 #endif
 
-// Once in every level, on the server and on every client in the same order: they tell each other a highlight by number.
 void function NpcIntellect_WatchWeaponDrops()
 {
     if ( IsLobby() )
         return
-    KnowHighlight( LIES_FRESH, HIGHLIGHT_FILL_SONAR, 4.0, HIGHLIGHT_COLOR_INTERACT, false )
-    KnowHighlight( LIES_ACTIVE, HIGHLIGHT_FILL_SONAR, 6.0, HIGHLIGHT_COLOR_ENEMY, false )
-    KnowHighlight( LIES_NORMAL, 0, 4.0, HIGHLIGHT_COLOR_INTERACT, true )
+    AddCallback_EntitiesDidLoad( KnowHighlights )
 #if SERVER
     AddCallback_OnNPCKilled( DropsAtDeath )
 #endif
 #if CLIENT
     SetConVarInt( "cl_prevent_weapon_text_hints", 0 )
 #endif
+}
+
+// Server and client tell each other a highlight by its number, which is its place in the order they were added. The game
+// adds its own after it has started the mods, so these come when it is through: number 0 is on all that has none.
+void function KnowHighlights()
+{
+    KnowHighlight( LIES_FRESH, HIGHLIGHT_FILL_SONAR, 4.0, HIGHLIGHT_COLOR_INTERACT, false )
+    KnowHighlight( LIES_ACTIVE, HIGHLIGHT_FILL_SONAR, 6.0, HIGHLIGHT_COLOR_ENEMY, false )
+    KnowHighlight( LIES_NORMAL, 0, 4.0, HIGHLIGHT_COLOR_INTERACT, true )
 }
 
 void function KnowHighlight( string name, int fill, float radius, vector color, bool fadesInSights )

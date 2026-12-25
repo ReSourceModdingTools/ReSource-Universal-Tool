@@ -272,7 +272,21 @@ def adapt_s3_lifetime_shots(text: str) -> str:
     return rewrite_weapon_config(text, settings={'lifetime_shots_default': '-1'})
 
 
+def adapt_s3_shot_type(text: str) -> str:
+    """Say that a weapon without a projectile fires bullets, as every such weapon does in TF2.
+
+    S3 has 1 setting for the shot the engine fires by itself and for FireWeapon_Default. Without it the shot is a
+    projectile, and a weapon without a projectile model then stops the match with a script error.
+    """
+    document = parse_weapon_config(text)
+    settings = {k.casefold() for k in scalar_settings(text)}
+    if settings & {'ballistic_type', 'projectilemodel'} or re.search(r'(?im)^\s*"?#base\b', text[: document.weapon.key.start]):
+        return text
+    return rewrite_weapon_config(text, settings={'ballistic_type': 'hitscan'})
+
+
 def adapt_s3_weapon_config(text: str) -> str:
+    text = adapt_s3_shot_type(text)
     return adapt_s3_lifetime_shots(
         adapt_s3_toss_flags(
             adapt_s3_ui_sources(

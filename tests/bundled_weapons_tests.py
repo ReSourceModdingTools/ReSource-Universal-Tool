@@ -252,6 +252,14 @@ class Classes(unittest.TestCase):
         self.assertEqual({n: list(mods[n][1].values())[0][1] for n in ('s2s', 'still')}, {'s2s': '1', 'still': '0'})
         self.assertEqual(made['uses_ammo_pool'][1], '0')
 
+    def test_a_weapon_without_a_projectile_fires_bullets(self):
+        # Season 3 fires a projectile when a weapon does not say, and ends the match when there is no model for it.
+        self.assertEqual(self.made('WeaponData\n{\n"damage" "5"\n}\n')['ballistic_type'][1], 'hitscan')
+        self.assertNotIn('ballistic_type', self.made('WeaponData\n{\n"projectilemodel" "models/bolt.mdl"\n}\n'))
+        self.assertEqual(self.made('WeaponData\n{\n"ballistic_type" "projectile"\n}\n')['ballistic_type'][1], 'projectile')
+        based = '#base "other.txt"\nWeaponData\n{\n"lifetime_shots_default" "1"\n}\n'  # the other file can name the model
+        self.assertEqual(configs.adapt_s3_weapon_config(based), based)
+
     def test_an_unknown_meaning_is_refused(self):
         with self.assertRaises(ValueError):
             self.made('WeaponData\n{\n"projectile_damage_reduction_per_bounce" "0.5"\n}\n')

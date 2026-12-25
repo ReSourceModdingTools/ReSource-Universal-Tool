@@ -139,7 +139,7 @@ int function FireShotgun( entity weapon, WeaponPrimaryAttackParams attackParams 
 int function FireDefender( entity weapon, WeaponPrimaryAttackParams attackParams )
 {
 	weapon.EmitWeaponNpcSound( LOUD_WEAPON_AI_SOUND_RADIUS_MP, 0.2 )
-	weapon.FireWeapon_Default( attackParams.pos, attackParams.dir, 1.0, 1.0, false )
+	weapon.FireWeaponBullet( attackParams.pos, attackParams.dir, 1, DF_GIB | DF_EXPLOSION )
 	return 1
 }
 

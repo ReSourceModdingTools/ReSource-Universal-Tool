@@ -63,6 +63,7 @@ struct Pod
     float seconds       // of the fall
     array<string> exits // the clips of its seats that lead to free ground, none for a crew without such clips
     string aiSettings
+    string weapons      // as in NpcIntellect_Arm
     int team
     int count
     float stay
@@ -89,6 +90,7 @@ struct Ship
     float seconds
     array<vector> spots // where the ropes end
     string aiSettings
+    string weapons      // as in NpcIntellect_Arm
     int team
     int count
     string squadName
@@ -178,17 +180,18 @@ array<string> function ClipsOf( entity who, array<string> clips )
 }
 
 // A pod with a crew of this shape. `exitA` to `exitD` are the clips of the 4 seats, "" for one the shape has not.
+// `weapons` as in NpcIntellect_Arm.
 float function NpcIntellect_BringPod( entity caller, entity shape, int team, vector place, int count, float nearest, float farthest, int tries, float stay,
-    string exitA, string exitB, string exitC, string exitD )
+    string exitA, string exitB, string exitC, string exitD, string weapons )
 {
     if ( !IsValid( caller ) || !IsValid( shape ) || !( shape in file.shapes ) )
         return 0.0
     array<string> exits = ClipsOf( shape, [ exitA, exitB, exitC, exitD ] )
-    return SendPod( caller, shape, file.shapes[ shape ], team, place, count, nearest, farthest, tries, stay, exits )
+    return SendPod( caller, shape, file.shapes[ shape ], team, place, count, nearest, farthest, tries, stay, exits, weapons )
 }
 
 // `shape` has the model of the crew.
-float function SendPod( entity caller, entity shape, string aiSettings, int team, vector place, int count, float nearest, float farthest, int tries, float stay, array<string> exits )
+float function SendPod( entity caller, entity shape, string aiSettings, int team, vector place, int count, float nearest, float farthest, int tries, float stay, array<string> exits, string weapons )
 {
     if ( aiSettings == "" || count < 1 )
         return 0.0
@@ -197,6 +200,7 @@ float function SendPod( entity caller, entity shape, string aiSettings, int team
 
     Pod pod
     pod.aiSettings = aiSettings
+    pod.weapons = weapons
     pod.team = team
     pod.count = count
     pod.stay = stay
@@ -539,7 +543,8 @@ void function PodDoorThread( Pod pod )
     door.WaitSignal( "OnDestroy" )
 }
 
-entity function CreateCrew( string aiSettings, int team, vector origin, vector angles, string squadName )
+// His weapon is in his hands before the clip that brings him out begins.
+entity function CreateCrew( string aiSettings, string weapons, int team, vector origin, vector angles, string squadName )
 {
     entity npc = CreateNPCFromAISettings( aiSettings, team, origin, angles )
     SetSpawnOption_SquadName( npc, squadName )
@@ -550,6 +555,7 @@ entity function CreateCrew( string aiSettings, int team, vector origin, vector a
     if ( !IsAlive( npc ) )
         return null
     npc.SetValueForKey( "alwaysalert", "0" )
+    NpcIntellect_Arm( npc, weapons )
     return npc
 }
 
@@ -592,7 +598,7 @@ void function StepOutThread( Pod pod, string exit )
     if ( !IsValid( body ) )
         return
     int seat = body.LookupAttachment( "ATTACH" )
-    entity npc = CreateCrew( pod.aiSettings, pod.team, body.GetAttachmentOrigin( seat ), body.GetAttachmentAngles( seat ), pod.squadName )
+    entity npc = CreateCrew( pod.aiSettings, pod.weapons, pod.team, body.GetAttachmentOrigin( seat ), body.GetAttachmentAngles( seat ), pod.squadName )
     if ( npc == null )
         return
     // A model of its own choice may be without the clip.
@@ -622,7 +628,7 @@ void function StepOutAround( Pod pod )
 {
     for ( int i = 0; i < pod.count; i++ )
     {
-        entity npc = CreateCrew( pod.aiSettings, pod.team, pod.landing, pod.angles, pod.squadName )
+        entity npc = CreateCrew( pod.aiSettings, pod.weapons, pod.team, pod.landing, pod.angles, pod.squadName )
         if ( npc != null )
             StandAround( pod, npc, pod.angles.y + 360.0 * i / pod.count )
     }
@@ -642,7 +648,7 @@ void function StandAround( Pod pod, entity npc, float yaw )
 // slide and landing are the game's own, GuyDeploysOffShip. `seconds` is the flight. The game has the flight data for its
 // own drop-off in no level of this season and stops the level when it is asked without, so where it can fly is looked
 // for here.
-float function NpcIntellect_BringByDropship( entity caller, entity shape, int team, vector place, int count, float seconds, float nearest, float farthest, int tries, float height )
+float function NpcIntellect_BringByDropship( entity caller, entity shape, int team, vector place, int count, float seconds, float nearest, float farthest, int tries, float height, string weapons )
 {
     if ( !IsValid( caller ) || !IsValid( shape ) || !( shape in file.shapes ) || count < 1 || seconds <= 0.0 )
         return 0.0
@@ -656,6 +662,7 @@ float function NpcIntellect_BringByDropship( entity caller, entity shape, int te
 
     Ship ship
     ship.aiSettings = file.shapes[ shape ]
+    ship.weapons = weapons
     ship.team = team
     ship.count = count
     ship.left = count
@@ -952,7 +959,7 @@ void function ShipCrew( Ship ship )
         ship.left--
         table setup = CreateDropshipAnimTable( ship.body, seat.side, seat.number )
         int tag = ship.body.LookupAttachment( expect string( setup.shipAttach ) )
-        entity npc = CreateCrew( ship.aiSettings, ship.team, ship.body.GetAttachmentOrigin( tag ), ship.body.GetAttachmentAngles( tag ), ship.squadName )
+        entity npc = CreateCrew( ship.aiSettings, ship.weapons, ship.team, ship.body.GetAttachmentOrigin( tag ), ship.body.GetAttachmentAngles( tag ), ship.squadName )
         if ( npc == null )
             continue
         // A model of its own choice may be without the clips.

@@ -773,7 +773,7 @@ void task_tests()
               title.c_str());
         if (std::string_view(task) == "backup.dropship")
             check(std::none_of(bridge.last.begin(), bridge.last.end(),
-                               [](const ScriptValue& given) { return given.type == ScriptType::text; }),
+                               [](const ScriptValue& given) { return given.text.starts_with("rig/"); }),
                   "script_bridge: the ride from a dropship is the game's own, it is told no clips");
         call.source = kNoHandle;
         check(run_task(bridge, bench.settings, bench.kernel, bench.registry, task, call, &result, &used, error) ==
@@ -889,13 +889,14 @@ void chain_tests()
     error.clear();
     check(run_task(bridge, bench.settings, bench.kernel, bench.registry, "backup.reinforcements", line, &result, &used,
                    error) == ScriptStatus::done &&
-              asked == std::vector<Handle>{9, 9, 9, 9} && bridge.last.back().text == "rig/pt_dp_exit_d",
-          "script_bridge: the clips of a crew are looked up on its own model, never on the caller");
+              asked == std::vector<Handle>{9, 9, 9, 9} && (bridge.last.end() - 2)->text == "rig/pt_dp_exit_d" &&
+              !bridge.last.back().text.empty(),
+          "script_bridge: the clips of a crew are looked up on its own model, never on the caller, and it is told its weapons");
     answers = false;
     error.clear();
     check(run_task(bridge, bench.settings, bench.kernel, bench.registry, "backup.reinforcements", line, &result, &used,
                    error) == ScriptStatus::done &&
-              bridge.last.back().type == ScriptType::text && bridge.last.back().text.empty(),
+              (bridge.last.end() - 2)->type == ScriptType::text && (bridge.last.end() - 2)->text.empty(),
           "script_bridge: an optional query without an answer gives an empty text");
 
     // The heal drone has the model of its animations before anybody looks them up on it.

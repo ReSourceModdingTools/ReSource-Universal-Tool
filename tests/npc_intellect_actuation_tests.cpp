@@ -2345,6 +2345,26 @@ void whole_clip_tests()
         check(scene.heard("soldier.weapon_dropped") && scene.heard("soldier.weapon_taken_up"), "both are told");
     }
     {
+        // The slots of the game: 0 to 3 for guns, 4 against heavy armor.
+        constexpr Handle none = kNoHandle, lstar = 11, rifle = 12, launcher = 13, spare = 14;
+        const auto old = [](const std::vector<Handle>& slots, Handle held, Handle given, bool heavy) {
+            return superseded_weapon(slots, 4, held, given, heavy);
+        };
+        check(old({lstar, none, none, none, none}, lstar, none, false) == lstar,
+              "a new gun replaces the one he fires with, with room for both too");
+        check(old({lstar, none, none, none, launcher}, lstar, none, false) == lstar, "and not the second weapon");
+        check(old({lstar, none, none, none, launcher}, launcher, none, false) == lstar,
+              "also while he has the second weapon in his hands");
+        check(old({lstar, rifle, none, none, launcher}, lstar, rifle, false) == lstar,
+              "also when he carried the new one already");
+        check(old({rifle, spare, none, none, launcher}, rifle, rifle, false) == none, "his own gun replaces nothing");
+        check(old({rifle, spare, none, none, launcher}, launcher, rifle, false) == none,
+              "a gun he only takes to hand again replaces nothing");
+        check(old({none, none, none, none, launcher}, none, none, false) == none, "with empty hands nothing goes");
+        check(old({rifle, none, none, none, none}, rifle, none, true) == none, "a second weapon takes no gun away");
+        check(old({rifle, none, none, none, launcher}, rifle, none, true) == launcher, "but the other second weapon");
+    }
+    {
         BodyScene scene;
         const ActuationSettings& settings = scene.data.settings;
         check(!settings.hit_rules.empty(), "the shipped hit rules are read");

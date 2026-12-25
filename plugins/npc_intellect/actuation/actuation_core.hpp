@@ -788,6 +788,12 @@ class ActuationCore final : public Actuation, public ClipHands
     bool watched_ = false;
 };
 
+// The weapon a new one takes the place of. `slots` are the main weapons he carries, kNoHandle where there is none;
+// slot `heavy_slot` alone holds one against heavy armor, and those never replace a gun of the other kind or are
+// replaced by one. `given` is the new weapon when he carries it already, else kNoHandle. kNoHandle: nothing goes.
+Handle superseded_weapon(const std::vector<Handle>& slots, std::size_t heavy_slot, Handle held, Handle given,
+                         bool heavy);
+
 const char* leg_name(LegState state);
 const char* captain_name(CaptainStep step);
 const char* clip_use_name(ClipUse use);

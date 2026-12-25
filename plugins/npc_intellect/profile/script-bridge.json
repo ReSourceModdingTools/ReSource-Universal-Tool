@@ -111,7 +111,7 @@
     "signature": "entity functionref( entity, string, int, float, float, float, string, string )",
     "args": [
      { "type": "entity", "from": "source" },
-     { "type": "string", "value": "npc_drone_plasma" },
+     { "type": "string", "value": "npc_drone" },
      { "type": "int", "value": 350 },
      { "type": "float", "value": 64 },
      { "type": "float", "value": 256 },
@@ -122,6 +122,11 @@
       "who": { "type": "entity", "from": "source" }, "name": { "type": "string", "value": "pt_activate_drone_indoor" } } }
     ],
     "then": {
+     "before": [
+      { "command": "actuation.give_model", "args": {
+       "npc": { "type": "entity", "from": "result" },
+       "model": { "type": "string", "value": "mdl/robots/drone_air_attack/drone_air_attack_plasma.rmdl" } } }
+     ],
      "function": "NpcIntellect_ShieldDroneRises",
      "signature": "entity functionref( entity, entity, string, string, float, float, float, float, float )",
      "args": [

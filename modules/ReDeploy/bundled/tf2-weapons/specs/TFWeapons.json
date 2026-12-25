@@ -129,7 +129,7 @@
  },
  "classes": {
   "files": [
-   "scripts/weapons/{class}.txt",
+   "overrides/scripts/weapons/{class}.txt",
    "overrides/scripts/weapons/mp_weapon_tf2_{weapon}.txt"
   ],
   "impacts": "own",

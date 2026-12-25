@@ -15,7 +15,13 @@ import universal_tf2port as tf2port
 
 CLIENT = 'Win64'
 PROJECTED = 'rgdu-projected-impact-v1'
+ASSET = re.compile(r'\$"([^"\\\n]+)"')
 PAIR = re.compile(r'("[^"\n]*"\s+")([^"\n]*)(")')
+
+
+def is_widget(name):
+    """Whether a name in lower case is that of a widget. Without the ending of a package it is a material of the old interface."""
+    return name.startswith('ui/') and name.endswith('.rpak')
 
 
 class Names:
@@ -59,7 +65,7 @@ class Names:
         key, low = key.casefold(), value.casefold()
         if low.startswith('models/') and low.endswith('.mdl'):
             return self.model(value)
-        if low.startswith('ui/'):
+        if is_widget(low):
             return 'ui/' + self.widget(value[3:])
         if low.startswith(('rui/', 'r2_ui/')):
             return value if key in self.spec.get('keep', ()) else self.image(value)
@@ -74,6 +80,20 @@ class Names:
     def impact_table(self, text):
         """An impact table with our effects. Everything else in it, comments too, stays."""
         return PAIR.sub(lambda match: match[1] + self.effect(match[2]) + match[3], text)
+
+    def script(self, text):
+        """A script of the source game with our names for the assets it names. A model it names has the name of the source game."""
+        def ours(match):
+            low = match[1].casefold()
+            if low.startswith('models/') and low.endswith('.mdl'):
+                return f'$"{self.model(match[1])}"'
+            if is_widget(low):
+                return f'$"ui/{self.widget(match[1][3:])}"'
+            if low.startswith(('rui/', 'r2_ui/')):
+                return f'$"{self.image(match[1])}"'
+            return f'$"{self.effect(match[1])}"'
+
+        return ASSET.sub(ours, text)
 
     def harvest(self, text):
         """The effects a finished text names by their new name."""

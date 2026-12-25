@@ -1,0 +1,22 @@
+{
+	"source": "scripts/vscripts/weapons/mp_titanability_laser_trip.nut",
+	"sha256": "15baa0fb49fee9b287b1b2adbd29350f17774a570746bc1564cae49dd2fb7bb8",
+	"edits": [
+		[
+			68,
+			1,
+			"$\"mdl/weapons/titan_trip_wire/titan_trip_wire.rmdl\""
+		],
+		[
+			846,
+			1,
+			"$\"mdl/dev/empty_model.rmdl\""
+		],
+		[
+			1181,
+			1,
+			"$\"mdl/weapons/bullets/triple_threat_projectile.rmdl\""
+		]
+	],
+	"assets": true
+}

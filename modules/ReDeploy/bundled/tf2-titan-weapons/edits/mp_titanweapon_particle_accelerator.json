@@ -1,0 +1,52 @@
+{
+	"source": "scripts/vscripts/weapons/mp_titanweapon_particle_accelerator.nut",
+	"sha256": "927fc7bd0cf2cbf0c0acfd4b30ec0f830c08fd9fcc984a03b47560449d0835a3",
+	"edits": [
+		[
+			863,
+			0,
+			"ResourceTF2Titan_FireWeaponBolt("
+		],
+		[
+			864,
+			3,
+			","
+		],
+		[
+			934,
+			0,
+			", bool temp"
+		],
+		[
+			1020,
+			1,
+			"weapon"
+		],
+		[
+			1022,
+			1,
+			"GetWeaponPrimaryClipCountMax"
+		],
+		[
+			1024,
+			1,
+			""
+		],
+		[
+			1033,
+			1,
+			"weapon"
+		],
+		[
+			1035,
+			1,
+			"GetWeaponPrimaryClipCount"
+		],
+		[
+			1037,
+			1,
+			""
+		]
+	],
+	"assets": true
+}

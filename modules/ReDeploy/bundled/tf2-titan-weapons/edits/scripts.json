@@ -1,0 +1,290 @@
+{
+	"sh_damage_types.nut": [
+		{
+			"in": "",
+			"at": "^mp_ability_devices_jammer$",
+			"do": "after",
+			"text": [
+				"",
+				"\t// Titan weapons",
+				"\tmelee_titan_sword_aoe",
+				"\tmp_titanability_basic_block",
+				"\tmp_titanability_electric_smoke",
+				"\tmp_titanability_hover",
+				"\tmp_titanability_laser_trip",
+				"\tmp_titanability_nuke_eject",
+				"\tmp_titanability_particle_wall",
+				"\tmp_titanability_phase_dash",
+				"\tmp_titanability_rocketeer_ammo_swap",
+				"\tmp_titanability_tether_trap",
+				"\tmp_titanability_timeshift",
+				"\tmp_titancore_amp_core",
+				"\tmp_titancore_dash_core",
+				"\tmp_titancore_flame_wave",
+				"\tmp_titancore_flame_wave_secondary",
+				"\tmp_titancore_flight_core",
+				"\tmp_titancore_salvo_core",
+				"\tmp_titancore_shift_core",
+				"\tmp_titancore_siege_mode",
+				"\tmp_titanweapon_arc_ball",
+				"\tmp_titanweapon_arc_cannon",
+				"\tmp_titanweapon_arc_wave",
+				"\tmp_titanweapon_dumbfire_rockets",
+				"\tmp_titanweapon_homing_rockets",
+				"\tmp_titanweapon_laser_lite",
+				"\tmp_titanweapon_orbital_strike",
+				"\tmp_titanweapon_predator_cannon_siege",
+				"\tmp_titanweapon_salvo_rockets",
+				"\tmp_titanweapon_shoulder_rockets",
+				"\tmp_titanweapon_sticky_40mm",
+				"\tmp_titanweapon_tracker_rockets",
+				"\tmp_titanweapon_vortex_shield",
+				"\tmp_titanweapon_vortex_shield_ion"
+			],
+			"done": "^melee_titan_sword_aoe$"
+		}
+	],
+	"sh_passives.gnut": [
+		{
+			"in": "",
+			"at": "^_count,$",
+			"do": "before",
+			"text": [
+				"\tPAS_AUTO_EJECT,",
+				"\tPAS_BERSERKER,",
+				"\tPAS_BUBBLESHIELD,",
+				"\tPAS_CDR_ON_KILL,",
+				"\tPAS_DOOMED_TIME,",
+				"\tPAS_FAST_EMBARK,",
+				"\tPAS_FUSION_CORE,",
+				"\tPAS_HYPER_CORE,",
+				"\tPAS_ION_WEAPON,",
+				"\tPAS_LEGION_GUNSHIELD,",
+				"\tPAS_MARATHON_CORE,",
+				"\tPAS_NORTHSTAR_FLIGHTCORE,",
+				"\tPAS_PHASE_EJECT,",
+				"\tPAS_RONIN_AUTOSHIFT,",
+				"\tPAS_RONIN_SWORDCORE,",
+				"\tPAS_SALVO_CORE,",
+				"\tPAS_SCORCH_SELFDMG,",
+				"\tPAS_SHIELDED_CORE,",
+				"\tPAS_SHIELD_BOOST,",
+				"\tPAS_SHIELD_REGEN,",
+				"\tPAS_SHIFT_CORE,",
+				"\tPAS_SMART_CORE,",
+				"\tPAS_TONE_WALL,",
+				"\tPAS_VANGUARD_CORE1,",
+				"\tPAS_VANGUARD_CORE2,",
+				"\tPAS_VANGUARD_CORE3,",
+				"\tPAS_VANGUARD_CORE4,",
+				"\tPAS_VANGUARD_CORE5,",
+				"\tPAS_VANGUARD_CORE6,",
+				"\tPAS_VANGUARD_CORE7,",
+				"\tPAS_VANGUARD_CORE8,",
+				"\tPAS_VANGUARD_CORE9,",
+				"\tPAS_VANGUARD_COREMETER,",
+				"\tPAS_VANGUARD_SHIELD,",
+				"\tPAS_WARPFALL,"
+			]
+		}
+	],
+	"sh_consts.gnut": [
+		{
+			"in": "",
+			"at": "^SURVIVAL_DroppingSolo,$",
+			"do": "after",
+			"text": [
+				"\tVANGUARD_ShieldGain,"
+			]
+		}
+	],
+	"_entitystructs.gnut": [
+		{
+			"in": "",
+			"at": "^bool isBeingDataknifed$",
+			"do": "after",
+			"text": [
+				"",
+				"\tbool proto_weakToPilotWeapons = false",
+				"\tint laserPylonArrayIdx = -1",
+				"\tentity lastRodeoAttacker",
+				"\ttable< int, array<entity> > waveLinkFXTable",
+				"\ttable< int, vector > fireTrapEndPositions",
+				"\ttable< int, entity > fireTrapMovingGeo",
+				"\tint projectileID",
+				"\tbool ammoSwapPlaying = false",
+				"\tbool gunShieldActive = false"
+			]
+		},
+		{
+			"in": "",
+			"at": "^bool toggleShot = true$",
+			"do": "after",
+			"text": [
+				"",
+				"\tarray<entity> salvoMissileArray",
+				"\ttable< entity, int > targetLockEntityStatusEffectID",
+				"\tbool initialized = false",
+				"\tentity guidedMissileTarget = null"
+			]
+		}
+	],
+	"melee/sh_melee.gnut": [
+		{
+			"in": "CodeCallback_OnMeleePressed",
+			"at": "^if\\( !IsValid\\( attacker \\) \\|\\| !IsValid\\( meleeInputWeapon \\) \\)$",
+			"do": "before",
+			"text": [
+				"\tif ( IsValid( attacker ) && attacker.IsTitan() )",
+				"\t{",
+				"\t\tResourceTF2Titan_MeleePressed( attacker )",
+				"\t\treturn",
+				"\t}",
+				""
+			],
+			"done": "ResourceTF2Titan_MeleePressed"
+		},
+		{
+			"in": "CodeCallback_OnMeleeAttackAnimEvent",
+			"at": "^// printt\\( \"CodeCallback_OnMeleeAttackAnimEvent",
+			"do": "after",
+			"text": [
+				"\tif ( IsValid( attacker ) && attacker.IsTitan() )",
+				"\t{",
+				"\t\tif ( attacker.PlayerMelee_IsAttackActive() )",
+				"\t\t\tTitanMeleeAttack( attacker )",
+				"\t\treturn",
+				"\t}",
+				""
+			],
+			"done": "^TitanMeleeAttack\\("
+		},
+		{
+			"in": "CodeCallback_OnMeleeStartActivity",
+			"at": "^// printt\\( \"CodeCallback_OnMeleeStartActivity",
+			"do": "after",
+			"text": [
+				"\tif ( IsValid( attacker ) && attacker.IsTitan() )",
+				"\t\treturn",
+				""
+			],
+			"done": "attacker\\.IsTitan\\(\\)"
+		}
+	],
+	"weapons/_vortex.nut": [
+		{
+			"in": "EnableVortexSphere",
+			"at": "^SetVortexAmmo\\( vortexWeapon, 0 \\)$",
+			"do": "after",
+			"text": [
+				"\tResourceTF2Titan_VortexShown( vortexWeapon, tagname )"
+			]
+		},
+		{
+			"in": "DisableVortexSphereFromVortexWeapon",
+			"at": "^vortexWeapon\\.Signal\\( \"VortexStopping\" \\)$",
+			"do": "after",
+			"text": [
+				"\tResourceTF2Titan_VortexHidden( vortexWeapon )"
+			]
+		},
+		{
+			"in": "TryVortexAbsorb",
+			"at": "^entity vortexWeapon = vortexSphere\\.GetOwnerWeapon\\(\\)$",
+			"do": "before",
+			"text": [
+				"\tif ( ResourceTF2Titan_VortexIgnores( weaponName ) )",
+				"\t\treturn false",
+				""
+			]
+		},
+		{
+			"in": "CodeCallback_OnVortexHitBullet",
+			"at": "^damage = max\\( 0\\.0, damage \\)$",
+			"do": "after",
+			"text": [
+				"",
+				"\t\tif ( IsValid( weapon ) )",
+				"\t\t\tdamage = HandleWeakToPilotWeapons( vortexSphere, weapon.GetWeaponClassName(), damage )"
+			],
+			"done": "^damage = HandleWeakToPilotWeapons"
+		},
+		{
+			"in": "CodeCallback_OnVortexHitProjectile",
+			"at": "^//\\s*local damage = ceil",
+			"do": "after",
+			"text": [
+				"",
+				"\t\tdamage = HandleWeakToPilotWeapons( vortexSphere, projectile.ProjectileGetWeaponClassName(), damage )",
+				"\t\tdamage = damage + CalculateTitanSniperExtraDamage( projectile, vortexSphere )"
+			]
+		},
+		{
+			"in": "CodeCallback_OnVortexHitProjectile",
+			"at": "^switch \\( damageSourceID \\)$",
+			"do": "before",
+			"text": [
+				"\t\tResourceTF2Titan_VortexHitByProjectile( projectile, attacker, contactPos )",
+				""
+			]
+		},
+		{
+			"in": "OnVortexHitProjectile_BubbleShieldNPC",
+			"at": "EmitSoundAtPosition\\( teamNum, contactPos, \"TitanShieldWall\\.Explosive\\.BulletImpact_3P_vs_3P\" \\)",
+			"do": "after",
+			"text": [
+				"",
+				"\t\tif ( projectile.ProjectileGetDamageSourceID() == eDamageSourceId.mp_titanweapon_dumbfire_rockets )",
+				"\t\t\tResourceTF2Titan_VortexHitByProjectile( projectile, attacker, contactPos )"
+			]
+		},
+		{
+			"in": "Vortex_CreateImpactEventData",
+			"at": "^impactWeaponInfo\\.explosionradius\\s*= expect",
+			"do": "replace",
+			"text": [
+				"\t\timpactWeaponInfo.explosionradius = ResourceTF2Titan_FloatOr( GetWeaponInfoFileKeyField_Global( impact.weaponName, \"explosionradius\" ), 0.0 )"
+			]
+		},
+		{
+			"in": "Vortex_CreateImpactEventData",
+			"at": "^impactWeaponInfo\\.explosion_damage_heavy_armor\\s*= expect",
+			"do": "replace",
+			"text": [
+				"\t\timpactWeaponInfo.explosion_damage_heavy_armor = ResourceTF2Titan_IntOr( GetWeaponInfoFileKeyField_Global( impact.weaponName, \"explosion_damage_heavy_armor\" ), 0 )"
+			]
+		},
+		{
+			"in": "Vortex_CreateImpactEventData",
+			"at": "^impactWeaponInfo\\.explosion_damage\\s*= expect",
+			"do": "replace",
+			"text": [
+				"\t\timpactWeaponInfo.explosion_damage = ResourceTF2Titan_IntOr( GetWeaponInfoFileKeyField_Global( impact.weaponName, \"explosion_damage\" ), 0 )"
+			]
+		},
+		{
+			"in": "Vortex_CreateImpactEventData",
+			"at": "^impactWeaponInfo\\.grenade_ignition_time\\s*= expect",
+			"do": "replace",
+			"text": [
+				"\t\timpactWeaponInfo.grenade_ignition_time = ResourceTF2Titan_FloatOr( GetWeaponInfoFileKeyField_Global( impact.weaponName, \"grenade_ignition_time\" ), 0.0 )"
+			]
+		},
+		{
+			"in": "Vortex_CreateImpactEventData",
+			"at": "^impactWeaponInfo\\.grenade_fuse_time\\s*= expect",
+			"do": "replace",
+			"text": [
+				"\t\timpactWeaponInfo.grenade_fuse_time = ResourceTF2Titan_FloatOr( GetWeaponInfoFileKeyField_Global( impact.weaponName, \"grenade_fuse_time\" ), 0.0 )"
+			]
+		},
+		{
+			"in": "Vortex_CreateImpactEventData",
+			"at": "^impact\\.explosion_damage\\s*= file\\..*\\.explosion_damage$",
+			"do": "before",
+			"text": [
+				"\tif ( impact.explosion_damage == 0 )"
+			]
+		}
+	]
+}

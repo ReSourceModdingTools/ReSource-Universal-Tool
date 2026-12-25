@@ -1,0 +1,27 @@
+{
+	"source": "scripts/vscripts/weapons/mp_titancore_salvo_core.nut",
+	"sha256": "62679e97e6de970ab62329b24656fe95aabc4a552db9374149b6f46a79864d1c",
+	"edits": [
+		[
+			867,
+			0,
+			"ResourceTF2Titan_FireWeaponMissile("
+		],
+		[
+			868,
+			3,
+			","
+		],
+		[
+			1537,
+			1,
+			""
+		],
+		[
+			2109,
+			1,
+			"$\"mdl/dev/empty_model.rmdl\""
+		]
+	],
+	"assets": true
+}

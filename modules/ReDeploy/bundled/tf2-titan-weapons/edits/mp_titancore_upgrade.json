@@ -1,0 +1,32 @@
+{
+	"source": "scripts/vscripts/weapons/mp_titancore_upgrade.nut",
+	"sha256": "d1a08e3998e16445b3f40258fe016e667156d91942c41568b94e32324461f838",
+	"edits": [
+		[
+			888,
+			4,
+			""
+		],
+		[
+			927,
+			4,
+			""
+		],
+		[
+			1422,
+			1,
+			""
+		],
+		[
+			1698,
+			1,
+			"FindBodygroup"
+		],
+		[
+			1705,
+			1,
+			"SetBodygroupModelByIndex"
+		]
+	],
+	"assets": true
+}

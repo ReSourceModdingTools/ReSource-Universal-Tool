@@ -1,0 +1,17 @@
+{
+	"source": "scripts/vscripts/weapons/mp_titanweapon_flightcore_rockets.nut",
+	"sha256": "6770440620b579dcd0a424fa48440c5982d1d102a29ef788c947d6b71b4bfddf",
+	"edits": [
+		[
+			200,
+			0,
+			"ResourceTF2Titan_FireWeaponMissile("
+		],
+		[
+			201,
+			3,
+			","
+		]
+	],
+	"assets": true
+}

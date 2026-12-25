@@ -1,0 +1,32 @@
+{
+	"source": "scripts/vscripts/weapons/mp_titancore_lasercannon.nut",
+	"sha256": "a166838af08f29329e67a70b6360c753abe491b8205bb95d04fea9c6e61f4c4d",
+	"edits": [
+		[
+			59,
+			1,
+			"$\"mdl/weapons/empty_handed/w_laser_cannon.rmdl\""
+		],
+		[
+			846,
+			0,
+			"( !InPrediction() ||"
+		],
+		[
+			848,
+			0,
+			")"
+		],
+		[
+			955,
+			1,
+			"int"
+		],
+		[
+			1217,
+			1,
+			"1"
+		]
+	],
+	"assets": true
+}

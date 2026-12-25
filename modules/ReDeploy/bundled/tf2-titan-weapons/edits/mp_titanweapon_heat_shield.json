@@ -1,0 +1,42 @@
+{
+	"source": "scripts/vscripts/weapons/mp_titanweapon_heat_shield.nut",
+	"sha256": "ec43630aaff0c47e311c51c851ff9af508fc4b403963bf931d6a371363afcdf1",
+	"edits": [
+		[
+			449,
+			0,
+			"( !InPrediction() ||"
+		],
+		[
+			451,
+			0,
+			")"
+		],
+		[
+			810,
+			1,
+			"VortexImpact"
+		],
+		[
+			833,
+			2,
+			""
+		],
+		[
+			932,
+			1,
+			"VortexImpact"
+		],
+		[
+			957,
+			2,
+			""
+		],
+		[
+			1581,
+			1,
+			"ResourceTF2Titan_GetEnemyRodeoPilot"
+		]
+	],
+	"assets": true
+}

@@ -1,0 +1,47 @@
+{
+	"source": "scripts/vscripts/weapons/sh_titancore_utility.gnut",
+	"sha256": "4182826e544f876e83144214e1d2c8a2ad6b2819dab01207488293950f35e19a",
+	"edits": [
+		[
+			193,
+			4,
+			""
+		],
+		[
+			285,
+			1,
+			"StatusEffect_GetSeverity"
+		],
+		[
+			420,
+			0,
+			"( !InPrediction() ||"
+		],
+		[
+			422,
+			0,
+			")"
+		],
+		[
+			531,
+			25,
+			""
+		],
+		[
+			706,
+			1,
+			"ResourceTF2Titan_IsInExecutionMeleeState"
+		],
+		[
+			933,
+			1,
+			"ResourceTF2Titan_GiveOffhandElectricSmoke"
+		],
+		[
+			1080,
+			116,
+			""
+		]
+	],
+	"assets": true
+}

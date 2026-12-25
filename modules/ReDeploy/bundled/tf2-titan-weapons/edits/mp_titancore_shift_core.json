@@ -1,0 +1,12 @@
+{
+	"source": "scripts/vscripts/weapons/mp_titancore_shift_core.nut",
+	"sha256": "0c0f7842e5012fe3e79feda147a32f4593dfeddbcec3a46fab7fa66025ecfc2d",
+	"edits": [
+		[
+			785,
+			0,
+			"eActiveInventorySlot.mainHand,"
+		]
+	],
+	"assets": true
+}

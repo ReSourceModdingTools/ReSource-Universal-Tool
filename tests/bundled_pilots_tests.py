@@ -121,6 +121,12 @@ class Scripts(unittest.TestCase):
         with self.assertRaises(ValueError):
             script_edits.replaced(self.TEXT, {'missing': 'x'})
 
+    def test_the_edits_between_two_scripts_hold_only_what_is_new(self):
+        wanted = self.TEXT.replace('"x"', '"y"') + '\nvoid function New()\n{\n}\n'
+        made = script_edits.difference(self.TEXT, wanted, 'x.nut')
+        self.assertEqual(script_edits.digest(script_edits.apply(self.TEXT, made)), script_edits.digest(wanted))
+        self.assertNotIn('Print', str(made))
+
 
 class Effects(unittest.TestCase):
     def test_materials_and_models_point_at_the_converted_assets(self):

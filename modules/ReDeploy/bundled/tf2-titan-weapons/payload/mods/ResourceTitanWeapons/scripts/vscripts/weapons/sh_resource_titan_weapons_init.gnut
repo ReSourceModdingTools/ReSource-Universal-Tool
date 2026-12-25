@@ -1,0 +1,56 @@
+untyped
+
+#if SERVER
+global function CodeCallback_ResourceTitanWeapons_ModInit
+void function CodeCallback_ResourceTitanWeapons_ModInit() { ResourceTF2TitanWeapons_ModInit() }
+#endif
+#if CLIENT
+global function ClientCodeCallback_ResourceTitanWeapons_ModInit
+void function ClientCodeCallback_ResourceTitanWeapons_ModInit() { ResourceTF2TitanWeapons_ModInit() }
+#endif
+
+void function ResourceTF2TitanWeapons_ModInit()
+{
+	// Only its owner reads it. The numbers that every player gets are full in Season 3.
+	RegisterNetworkedVariable( "coreMeterModifier", SNDC_PLAYER_EXCLUSIVE, SNVT_FLOAT_RANGE_OVER_TIME, 0.0, 0.0, 1.0 )
+	ScriptRemote_RegisterClientFunction( "ServerCallback_PilotCreatedGunShield", "int", INT_MIN, INT_MAX, "int", INT_MIN, INT_MAX )
+	ScriptRemote_RegisterClientFunction( "ServerCallback_PlayTitanConversation", "int", 0, INT_MAX )
+	ScriptRemote_RegisterClientFunction( "ServerCallback_VanguardUpgradeMessage", "int", 0, 16 )
+	foreach ( asset model in ResourceTF2TitanWeapons_GetModels() )
+		PrecacheModel( model )
+	foreach ( asset effect in ResourceTF2TitanWeapons_GetEffects() )
+		PrecacheParticleSystem( effect )
+	foreach ( string weapon in ResourceTF2TitanWeapons_GetWeapons() )
+		PrecacheWeapon( weapon )
+	AddCallback_EntitiesDidLoad( ResourceTF2TitanWeapons_EntitiesDidLoad )
+}
+
+// The callback of a mod runs before the weapon scripts of the game start, so the rest waits for the entities.
+void function ResourceTF2TitanWeapons_EntitiesDidLoad()
+{
+	MpTitanabilityAmpedWall_Init()
+	MpTitanweapon40mm_Init()
+	MpTitanweaponVortexShield_Init()
+	MpTitanweaponArcBall_Init()
+	MpTitanAbilityBasicBlock_Init()
+	MpTitanAbilityLaserTrip_Init()
+	MpTitanWeaponArcWave_Init()
+	MpTitanWeaponFlameWave_Init()
+	MpTitanAbilitySmartCore_Init()
+	MpTitanAbilitySlowTrap_Init()
+	MpTitanAbilityPowerShot_Init()
+	MpTitanAbilityAmmoSwap_Init()
+	MpTitanAbilityRocketeerAmmoSwap_Init()
+	MpTitanAbilityHeatShield_Init()
+	MpTitanAbilityGunShield_Init()
+	MpTitanWeaponLaserLite_Init()
+	MpTitanWeaponSword_Init()
+	MpTitanAbilityHover_Init()
+	MpTitanWeaponTrackerRockets_Init()
+	MpTitanWeaponStunLaser_Init()
+	MpTitanWeaponShoulderRockets_Init()
+	MpTitanAbilitySmoke_Init()
+	LaserCannon_Init()
+	MpWeaponTether_Init()
+	MeleeTitanShared_Init()
+}

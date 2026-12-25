@@ -1,0 +1,67 @@
+{
+	"source": "scripts/vscripts/weapons/mp_titancore_flight_core.nut",
+	"sha256": "ff62007265ee116d9957f315634743c2842491a14e3a0b0f249fd181c878a908",
+	"edits": [
+		[
+			38,
+			1,
+			"int"
+		],
+		[
+			58,
+			1,
+			"0"
+		],
+		[
+			99,
+			1,
+			"ResourceTF2Titan_Melee_Disable"
+		],
+		[
+			152,
+			1,
+			"1"
+		],
+		[
+			202,
+			1,
+			"ResourceTF2Titan_Melee_Enable"
+		],
+		[
+			404,
+			1,
+			"ResourceTF2Titan_EnableWeapons"
+		],
+		[
+			500,
+			1,
+			"ResourceTF2Titan_DisableWeapons"
+		],
+		[
+			512,
+			0,
+			", WEAPON_INVENTORY_SLOT_ANY"
+		],
+		[
+			518,
+			0,
+			"eActiveInventorySlot.mainHand,"
+		],
+		[
+			687,
+			0,
+			", WEAPON_INVENTORY_SLOT_ANY"
+		],
+		[
+			693,
+			0,
+			"eActiveInventorySlot.mainHand,"
+		],
+		[
+			760,
+			0,
+			"eActiveInventorySlot.mainHand,"
+		]
+	],
+	"assets": true
+}

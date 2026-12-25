@@ -37,13 +37,8 @@
   ],
   [
    452,
-   0,
-   "expect int("
-  ],
-  [
-   455,
-   0,
-   ")"
+   3,
+   "eStatusEffect[ \"thermite\" ]"
   ]
  ]
 }

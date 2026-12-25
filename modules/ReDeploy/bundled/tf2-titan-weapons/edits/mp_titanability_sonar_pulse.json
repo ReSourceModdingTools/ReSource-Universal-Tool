@@ -1,0 +1,37 @@
+{
+	"source": "scripts/vscripts/weapons/mp_titanability_sonar_pulse.nut",
+	"sha256": "ee0210e476802db9c1a712260c4fbc0e68858992c507e0154346ae96e32e9772",
+	"edits": [
+		[
+			628,
+			10,
+			""
+		],
+		[
+			732,
+			5,
+			""
+		],
+		[
+			749,
+			0,
+			"sonarOwner,"
+		],
+		[
+			755,
+			5,
+			""
+		],
+		[
+			776,
+			0,
+			", sonarOwner"
+		],
+		[
+			952,
+			1,
+			"\"fw\""
+		]
+	],
+	"assets": true
+}

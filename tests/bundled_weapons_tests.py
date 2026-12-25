@@ -24,7 +24,7 @@ from weapon_config import parse_weapon_config  # noqa: E402
 from resource_model import panels  # noqa: E402
 import rui_fonts  # noqa: E402
 from rui_engine_slots import provided_fonts  # noqa: E402
-from weapons import assets, attachments, build, configs, damage_numbers, keep, lacking, screens  # noqa: E402
+from weapons import assets, attachments, build, configs, damage_numbers, keep, lacking, screens, status_effects  # noqa: E402
 
 PLUGIN = ROOT / 'plugins/npc_intellect'
 BUNDLED = ROOT / 'modules/ReDeploy/bundled'
@@ -204,6 +204,38 @@ class NamesOfAssets(unittest.TestCase):
         self.assertEqual(names().impact_table(text), text.replace('P_Muzzle', 'ns/P_Muzzle'))
 
 
+class OtherClasses(unittest.TestCase):
+    def test_a_weapon_that_is_not_of_a_pilot_gets_the_type_its_settings_tell(self):
+        flag = lambda **row: configs.class_settings({k: [k, v] for k, v in row.items()}, 'titan')['weapon_type_flags']  # noqa: E731
+        self.assertEqual(flag(fire_mode='semi-auto'), 'WPT_PRIMARY')
+        self.assertEqual(flag(), 'WPT_PRIMARY')
+        self.assertEqual(flag(fire_mode='offhand_instant'), 'WPT_TACTICAL')
+        self.assertEqual(flag(fire_mode='offhand', core_duration='5'), 'WPT_ULTIMATE')
+        self.assertEqual(flag(fire_mode='offhand_melee'), 'WPT_MELEE')
+
+    def test_a_script_names_our_assets(self):
+        found = assets.Names({'name': 'n', 'namespace': 'ours'}, effects=['P_Muzzle'])
+        found.made_models = {'models/a/b.mdl': 'mdl/ours/b.rmdl'}
+        text = 'PrecacheParticleSystem( $"P_muzzle" ); PrecacheModel( $"models/a/b.mdl" ); F( $"", $"other", "P_Muzzle" )'
+        self.assertEqual(found.script(text), 'PrecacheParticleSystem( $"ours/P_Muzzle" ); PrecacheModel( $"mdl/ours/b.rmdl" ); F( $"", $"other", "P_Muzzle" )')
+        self.assertEqual((list(found.effects), list(found.models)), (['p_muzzle'], ['models/a/b.mdl']))
+
+
+class StatusEffects(unittest.TestCase):
+    def test_a_full_list_gives_a_new_name_the_row_of_an_unused_one(self):
+        names = [f'effect_{i}' for i in range(status_effects.LIMIT - 1)] + ['effect_3']
+        text = '// list\n' + ''.join(f'\t{n}\n' for n in names) + '// end\n'
+        rows = lambda text: [m[2] for m in status_effects.ROW.finditer(text)]  # noqa: E731
+        used = lambda name: name != 'effect_9'  # noqa: E731
+        new = rows(status_effects.with_names(text, ['effect_1', 'our_b', 'our_a'], used))
+        self.assertEqual(new, [{'effect_9': 'our_b'}.get(n, n) for n in names[:-1]] + ['our_a'])
+        with self.assertRaisesRegex(ValueError, 'our_c'):
+            status_effects.with_names(text, ['our_a', 'our_b', 'our_c'], used)
+
+    def test_a_list_with_room_grows_at_its_end(self):
+        self.assertEqual(status_effects.with_names('\ta\n// end\n', ['b'], lambda name: False), '\ta\n\tb\n// end\n')
+
+
 class Bundles(unittest.TestCase):
     def specs(self):
         for mod in MODS:
@@ -319,11 +351,11 @@ class PilotGuns(unittest.TestCase):
         with tempfile.TemporaryDirectory() as folder:
             games, tables = self.games(folder)
             with tables:
-                self.assertEqual(games.left_out([types.SimpleNamespace(guns={'mp_weapon_rifle': ''}), types.SimpleNamespace(guns={})]),
+                self.assertEqual(games.left_out([types.SimpleNamespace(kind='pilot', guns={'mp_weapon_rifle': ''}), types.SimpleNamespace(kind='pilot', guns={})]),
                                  ['mp_weapon_pistol', 'mp_weapon_smart'])
                 said = []
                 games.report = said.append
-                stop = types.SimpleNamespace(guns={'mp_weapon_rifle': ''}, name_effects=unittest.mock.Mock(side_effect=InterruptedError), make=lambda job: None)
+                stop = types.SimpleNamespace(kind='pilot', guns={'mp_weapon_rifle': ''}, name_effects=unittest.mock.Mock(side_effect=InterruptedError), make=lambda job: None)
                 with self.assertRaises(InterruptedError):
                     build.make_all(games, [stop], Path(folder), 'x')
         self.assertIn('2 of 3 pilot weapons of Source are not in this job: mp_weapon_pistol, mp_weapon_smart', said[0])
@@ -478,7 +510,7 @@ class Classes(unittest.TestCase):
         self.assertEqual([*made['mods'][1]['burn_mod_gun_resource_suppressed'][1]], ['is_burn_mod'])
 
     def test_each_gun_is_made_by_1_folder(self):
-        games = types.SimpleNamespace(pilot_guns={'a': 'x_a', 'b': 'x_b'}, work=Path(), effects=(), stock_images=(), label=str)
+        games = types.SimpleNamespace(class_guns=lambda kind: {'a': 'x_a', 'b': 'x_b'}, work=Path(), effects=(), stock_images=(), label=str)
         rest = build.Mod(games, {'name': 'n', 'namespace': 'n', 'classes': {}}, 'f', taken={'b'})
         own = build.Mod(games, {'name': 'm', 'namespace': 'm', 'classes': {'guns': ['b']}}, 'f', taken={'b'})
         self.assertEqual((rest.guns, own.guns), ({'a': 'x_a'}, {'b': 'x_b'}))
@@ -498,7 +530,7 @@ class Classes(unittest.TestCase):
         """The mod with the real operations of a folder, over a small source game."""
         shown = types.SimpleNamespace(names={n.casefold() for n in files}, text=lambda route: files[route])
         guns = {'mp_weapon_defender': 'mp_weapon_resource_tf2_defender'}
-        games = types.SimpleNamespace(pilot_guns=guns, work=Path(), effects=['P_Hit'], stock_images={'r2_ui/gun': 1}, label=str, files=shown)
+        games = types.SimpleNamespace(class_guns=lambda kind: guns, work=Path(), effects=['P_Hit'], stock_images={'r2_ui/gun': 1}, label=str, files=shown)
         spec = {'name': 'pack', 'namespace': 'ns', 'images': 'own', 'classes': self.rules(folder) | {'guns': [*guns]}}
         return build.Mod(games, spec, 'f')
 

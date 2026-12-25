@@ -1,0 +1,22 @@
+{
+	"source": "scripts/vscripts/weapons/mp_titancore_flame_wave.nut",
+	"sha256": "5f18814977d1b62308d458ee165e24d8a99abef99a40c596879b61cbc1fd1550",
+	"edits": [
+		[
+			547,
+			0,
+			"ResourceTF2Titan_FireWeaponGrenade("
+		],
+		[
+			548,
+			3,
+			","
+		],
+		[
+			947,
+			2,
+			""
+		]
+	],
+	"assets": true
+}

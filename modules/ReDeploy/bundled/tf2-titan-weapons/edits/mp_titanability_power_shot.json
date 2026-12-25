@@ -1,0 +1,12 @@
+{
+	"source": "scripts/vscripts/weapons/mp_titanability_power_shot.nut",
+	"sha256": "092a800f2456bffd6beb38fa6ac0e64d5c5db3e54d6d1967331010e38a7e6c9c",
+	"edits": [
+		[
+			867,
+			1,
+			"StatusEffect_GetSeverity"
+		]
+	],
+	"assets": true
+}

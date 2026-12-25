@@ -1,0 +1,420 @@
+untyped
+
+// What Titanfall 2's Titan weapon scripts call and Season 3 does not have, or has with other parameters.
+
+global function OnWeaponPrimaryAttack_nuke_eject
+global function ResourceTF2Titan_GetMeleeWeapon
+global function ResourceTF2Titan_FloatOr
+global function ResourceTF2Titan_IntOr
+global function ResourceTF2Titan_FireWeaponBolt
+global function ResourceTF2Titan_FireWeaponMissile
+global function ResourceTF2Titan_FireWeaponGrenade
+global function ResourceTF2Titan_FireTether
+global function ResourceTF2Titan_SetAttackKickScale
+global function ResourceTF2Titan_SetAttackKickRollScale
+global function ResourceTF2Titan_Weapon_StartCustomActivity
+global function ResourceTF2Titan_SetSelectedOffhandToMelee
+global function ResourceTF2Titan_GetWeaponAmmoStockpile
+global function ResourceTF2Titan_IsInExecutionMeleeState
+global function ResourceTF2Titan_ShouldClampTargetVelocity
+global function ResourceTF2Titan_ClampVerticalVelocity
+global function ResourceTF2Titan_ObjectCanBeMeleed
+global function ResourceTF2Titan_PlayerTriesSyncedMelee
+global function ResourceTF2Titan_MeleePressed
+global function ResourceTF2Titan_GetTitanBeingRodeoed
+global function ResourceTF2Titan_GetEnemyRodeoPilot
+#if SERVER
+global function ResourceTF2Titan_SetGunVortexAngles
+global function ResourceTF2Titan_TakeAwayFriendlyRodeoPlayerProtection
+global function ResourceTF2Titan_Melee_Disable
+global function ResourceTF2Titan_Melee_Enable
+global function ResourceTF2Titan_DisableWeapons
+global function ResourceTF2Titan_EnableWeapons
+global function ResourceTF2Titan_GiveOffhandElectricSmoke
+global function ClusterRocket_Detonate
+#endif
+#if CLIENT
+global function ResourceTF2Titan_CreateButtonPressHint
+global function IsMultiplayer
+global function IsSingleplayer
+#endif
+
+global const PLAYER_SHIELD_WALL_FOV = 120
+global const int VANGUARD_CORE8_HEALTH_AMOUNT = 5000
+
+// The scripts of Titanfall 2 often leave the type of their parameters open.
+entity function ResourceTF2Titan_FireWeaponBolt( entity weapon, var pos, var dir, var speed, var touchDamageType, var explosionDamageType, var predicted, var seed )
+{
+	WeaponFireBoltParams params
+	params.pos = expect vector( pos )
+	params.dir = expect vector( dir )
+	params.speed = float( speed )
+	params.scriptTouchDamageType = expect int( touchDamageType )
+	params.scriptExplosionDamageType = expect int( explosionDamageType )
+	params.clientPredicted = expect bool( predicted )
+	params.additionalRandomSeed = expect int( seed )
+	return weapon.FireWeaponBolt( params )
+}
+
+entity function ResourceTF2Titan_FireWeaponMissile( entity weapon, var pos, var dir, var speed, var touchDamageType, var explosionDamageType, var randomVelocity, var predicted )
+{
+	WeaponFireMissileParams params
+	params.pos = expect vector( pos )
+	params.dir = expect vector( dir )
+	params.speed = float( speed )
+	params.scriptTouchDamageType = expect int( touchDamageType )
+	params.scriptExplosionDamageType = expect int( explosionDamageType )
+	params.doRandomVelocAndThinkVars = expect bool( randomVelocity )
+	params.clientPredicted = expect bool( predicted )
+	return weapon.FireWeaponMissile( params )
+}
+
+entity function ResourceTF2Titan_FireWeaponGrenade( entity weapon, var pos, var velocity, var angularVelocity, var fuseTime, var touchDamageType, var explosionDamageType, var predicted, var lagCompensated, var useScriptOnDamage )
+{
+	WeaponFireGrenadeParams params
+	params.pos = expect vector( pos )
+	params.vel = expect vector( velocity )
+	params.angVel = expect vector( angularVelocity )
+	params.fuseTime = float( fuseTime )
+	params.scriptTouchDamageType = expect int( touchDamageType )
+	params.scriptExplosionDamageType = expect int( explosionDamageType )
+	params.clientPredicted = expect bool( predicted )
+	params.lagCompensated = expect bool( lagCompensated )
+	params.useScriptOnDamage = expect bool( useScriptOnDamage )
+	return weapon.FireWeaponGrenade( params )
+}
+
+entity function ResourceTF2Titan_FireTether( entity weapon, vector pos, vector dir, bool predicted, float velocity )
+{
+	vector angVel = < RandomFloat( 720.0 ) - 360.0, RandomFloat( 720.0 ) - 360.0, RandomFloat( 720.0 ) - 360.0 >
+	entity projectile = ResourceTF2Titan_FireWeaponGrenade( weapon, pos, dir * velocity, angVel, 0.0, 0, 0, predicted, PROJECTILE_LAG_COMPENSATED, false )
+	if ( !IsValid( projectile ) )
+		return null
+	SetTeam( projectile, weapon.GetTeam() )
+	return projectile
+}
+
+// Season 3 cannot scale the kick of 1 shot. The weapon file has a mod for every scale the scripts use.
+void function ResourceTF2Titan_SetAttackKickScale( entity weapon, float scale )
+{
+	ResourceTF2Titan_SetKickMod( weapon, "resource_kick_", scale )
+}
+
+void function ResourceTF2Titan_SetAttackKickRollScale( entity weapon, float scale )
+{
+	ResourceTF2Titan_SetKickMod( weapon, "resource_kick_roll_", scale )
+}
+
+void function ResourceTF2Titan_SetKickMod( entity weapon, string prefix, float scale )
+{
+	string wanted = prefix + int( scale * 100.0 + 0.5 )
+	array<string> mods
+	foreach ( string mod in weapon.GetMods() )
+	{
+		if ( mod == wanted )
+			return
+		if ( mod.find( prefix ) != 0 || ( prefix == "resource_kick_" && mod.find( "resource_kick_roll_" ) == 0 ) )
+			mods.append( mod )
+	}
+	mods.append( wanted )
+	weapon.SetMods( mods )
+}
+
+void function ResourceTF2Titan_Weapon_StartCustomActivity( entity player, string activity, bool unused )
+{
+	entity weapon = player.GetActiveWeapon( eActiveInventorySlot.mainHand )
+	if ( IsValid( weapon ) )
+		weapon.StartCustomActivity( activity, 0 )
+}
+
+void function ResourceTF2Titan_SetSelectedOffhandToMelee( entity player )
+{
+	player.SetSelectedOffhand( eActiveInventorySlot.mainHand, ResourceTF2Titan_GetMeleeWeapon( player ) )
+}
+
+int function ResourceTF2Titan_GetWeaponAmmoStockpile( entity player, entity weapon )
+{
+	return weapon.GetWeaponPrimaryAmmoCount( AMMOSOURCE_STOCKPILE )
+}
+
+bool function ResourceTF2Titan_IsInExecutionMeleeState( entity player )
+{
+	local meleeState = player.PlayerMelee_GetState()
+	switch ( meleeState )
+	{
+		case PLAYER_MELEE_STATE_HUMAN_EXECUTION_PREDICTED:
+		case PLAYER_MELEE_STATE_HUMAN_EXECUTION:
+		case PLAYER_MELEE_STATE_TITAN_EXECUTION_PREDICTED:
+		case PLAYER_MELEE_STATE_TITAN_EXECUTION:
+			return true
+
+		default:
+			return false
+	}
+
+	unreachable
+}
+
+bool function ResourceTF2Titan_ShouldClampTargetVelocity( vector targetVelocity, vector pushBackVelocity, float clampRatio )
+{
+	float dot = DotProduct( targetVelocity, pushBackVelocity )
+	if ( dot < 0 )
+		return true
+
+	if ( dot <= 0 )
+		return false
+
+	float velRatio = LengthSqr( targetVelocity ) / LengthSqr( pushBackVelocity )
+
+	return velRatio < clampRatio
+}
+
+vector function ResourceTF2Titan_ClampVerticalVelocity( vector targetVelocity, float maxVerticalVelocity )
+{
+	vector clampedVelocity = targetVelocity
+	if ( clampedVelocity.z > maxVerticalVelocity )
+	{
+		printt( "clampedVelocity.z: " + clampedVelocity.z +", maxVerticalVelocity:" + maxVerticalVelocity )
+		clampedVelocity = Vector( targetVelocity.x, targetVelocity.y, maxVerticalVelocity )
+	}
+
+	return clampedVelocity
+}
+
+bool function ResourceTF2Titan_ObjectCanBeMeleed( entity ent )
+{
+	if ( !( "canBeMeleed" in ent.s ) )
+		return false
+
+	return expect bool( ent.s.canBeMeleed )
+}
+
+entity function ResourceTF2Titan_GetTitanBeingRodeoed( entity player )
+{
+	// Season 3's engine has no rodeo of its own: who rides a Titan is attached to it.
+	entity ridden = player.GetParent()
+	if ( !IsValid( ridden ) || !ridden.IsTitan() )
+		return null
+
+	return ridden
+}
+
+entity function ResourceTF2Titan_GetRodeoPilot( entity rodeoTarget )
+{
+	foreach ( entity player in GetPlayerArray_Alive() )
+	{
+		if ( player != rodeoTarget && ResourceTF2Titan_GetTitanBeingRodeoed( player ) == rodeoTarget && !player.IsTitan() )
+			return player
+	}
+
+	return null
+}
+
+entity function ResourceTF2Titan_GetEnemyRodeoPilot( entity rodeoTarget )
+{
+	entity rodeoPlayer = ResourceTF2Titan_GetRodeoPilot( rodeoTarget )
+
+	if ( !IsValid( rodeoPlayer ) )
+		return null
+
+	if ( rodeoPlayer.GetTeam() == rodeoTarget.GetTeam() )
+		return null
+
+	return rodeoPlayer
+}
+
+#if SERVER
+
+void function ResourceTF2Titan_TakeAwayFriendlyRodeoPlayerProtection( entity titan )
+{
+	entity friendlyRider = ResourceTF2Titan_GetRodeoPilot( titan )
+	if ( IsValid( friendlyRider ) && friendlyRider.GetTeam() == titan.GetTeam() )
+	{
+		//printt( "Set friendlyRider PassDamageToParent false" )
+		friendlyRider.kv.PassDamageToParent = false //rodeo player now takes full damage
+	}
+}
+
+array<entity> function ResourceTF2Titan_GetPlayerWeapons( entity player, array<string> excludeNames )
+{
+	array<entity> weapons = player.GetMainWeapons()
+	weapons.extend( player.GetOffhandWeapons() )
+
+	for ( int idx = weapons.len() - 1; idx > 0; idx-- )
+	{
+		if ( excludeNames.contains( weapons[idx].GetWeaponClassName() ) )
+			weapons.remove( idx )
+	}
+
+	return weapons
+}
+
+void function ResourceTF2Titan_DisableWeapons( entity player, array<string> excludeNames )
+{
+	array<entity> weapons = ResourceTF2Titan_GetPlayerWeapons( player, excludeNames )
+	foreach ( weapon in weapons )
+		weapon.AllowUse( false )
+}
+
+void function ResourceTF2Titan_EnableWeapons( entity player, array<string> excludeNames )
+{
+	array<entity> weapons = ResourceTF2Titan_GetPlayerWeapons( player, excludeNames )
+	foreach ( weapon in weapons )
+		weapon.AllowUse( true )
+}
+
+void function ResourceTF2Titan_GiveOffhandElectricSmoke( entity titan )
+{
+	entity soul = titan.GetTitanSoul()
+	bool hasAntiRodeoKit = IsValid( soul ) && SoulHasPassive( soul, ePassives.PAS_ANTI_RODEO )
+	if ( titan.GetOffhandWeapon( OFFHAND_INVENTORY ) != null )
+	{
+		entity weapon = titan.GetOffhandWeapon( OFFHAND_INVENTORY )
+		if ( hasAntiRodeoKit )
+			weapon.SetWeaponPrimaryAmmoCount( AMMOSOURCE_STOCKPILE, weapon.GetWeaponPrimaryAmmoCount( AMMOSOURCE_STOCKPILE ) + 2 )
+		else
+			weapon.SetWeaponPrimaryAmmoCount( AMMOSOURCE_STOCKPILE, weapon.GetWeaponPrimaryAmmoCount( AMMOSOURCE_STOCKPILE ) + 1 )
+	}
+	else
+	{
+		titan.GiveOffhandWeapon( "mp_titanability_electric_smoke", OFFHAND_INVENTORY )
+		entity weapon = titan.GetOffhandWeapon( OFFHAND_INVENTORY )
+		if ( hasAntiRodeoKit )
+		{
+			weapon.SetWeaponPrimaryAmmoCount( AMMOSOURCE_STOCKPILE, weapon.GetWeaponPrimaryAmmoCount( AMMOSOURCE_STOCKPILE ) + 1 )
+		}
+		if ( soul.GetTitanSoulNetInt( "upgradeCount" ) >= 2 && SoulHasPassive( soul, ePassives.PAS_VANGUARD_CORE5 ) )
+		{
+			array<string> mods = weapon.GetMods()
+			mods.append( "maelstrom" )
+			weapon.SetMods( mods )
+		}
+	}
+}
+
+function ClusterRocket_Detonate( entity rocket, vector normal )
+{
+	entity owner = rocket.GetOwner()
+	if ( !IsValid( owner ) )
+		return
+
+	int count
+	float duration
+	float range
+
+	array mods = rocket.ProjectileGetMods()
+	if ( mods.contains( "pas_northstar_cluster" ) )
+	{
+		count = CLUSTER_ROCKET_BURST_COUNT_BURN
+		duration = PAS_NORTHSTAR_CLUSTER_ROCKET_DURATION
+		range = CLUSTER_ROCKET_BURST_RANGE * 1.5
+	}
+	else
+	{
+		count = CLUSTER_ROCKET_BURST_COUNT
+		duration = CLUSTER_ROCKET_DURATION
+		range = CLUSTER_ROCKET_BURST_RANGE
+	}
+
+	if ( mods.contains( "fd_twin_cluster" ) )
+	{
+		count = int( count * 0.7 )
+		duration *= 0.7
+	}
+	PopcornInfo popcornInfo
+
+	popcornInfo.weaponName = "mp_titanweapon_dumbfire_rockets"
+	popcornInfo.weaponMods = mods
+	popcornInfo.damageSourceId = eDamageSourceId.mp_titanweapon_dumbfire_rockets
+	popcornInfo.count = count
+	popcornInfo.delay = CLUSTER_ROCKET_BURST_DELAY
+	popcornInfo.offset = CLUSTER_ROCKET_BURST_OFFSET
+	popcornInfo.range = range
+	popcornInfo.normal = normal
+	popcornInfo.duration = duration
+	popcornInfo.groupSize = CLUSTER_ROCKET_BURST_GROUP_SIZE
+	popcornInfo.hasBase = true
+
+	thread StartClusterExplosions( rocket, owner, popcornInfo, CLUSTER_ROCKET_FX_TABLE )
+}
+
+void function ResourceTF2Titan_SetGunVortexAngles( entity vortexSphere, vector angles )
+{
+	vortexSphere.SetLocalVortexAngles( angles )
+}
+
+void function ResourceTF2Titan_Melee_Disable( entity player )
+{
+	player.SetMeleeDisabled()
+}
+
+void function ResourceTF2Titan_Melee_Enable( entity player )
+{
+	player.ClearMeleeDisabled()
+}
+#endif
+
+void function ResourceTF2Titan_MeleePressed( entity player )
+{
+	if ( player.GetWeaponDisableFlags() == WEAPON_DISABLE_FLAGS_ALL || !IsAlive( player ) || player.PlayerMelee_GetState() != PLAYER_MELEE_STATE_NONE )
+		return
+	TitanUnsyncedMelee( player )
+}
+
+// Season 3 has the executions of humans only.
+bool function ResourceTF2Titan_PlayerTriesSyncedMelee( entity player, entity target )
+{
+	#if SERVER
+		return TryStartSyncedMelee( player, target )
+	#else
+		return false // only the server starts them
+	#endif
+}
+
+#if CLIENT
+// Season 3 has these two only on the server.
+bool function IsMultiplayer()
+{
+	return !IsSingleplayer()
+}
+
+bool function IsSingleplayer()
+{
+	return GAMETYPE == "solo" // GAMEMODE_SP, which a server script has
+}
+
+void function ResourceTF2Titan_CreateButtonPressHint( string hint, int offhandIndex, string useObject = "" )
+{
+	AddPlayerHint( 5.0, 0.25, $"", hint, "%offhand" + offhandIndex + "%" )
+}
+#endif
+
+float function ResourceTF2Titan_FloatOr( var value, float missing )
+{
+	return value == null ? missing : float( value )
+}
+
+int function ResourceTF2Titan_IntOr( var value, int missing )
+{
+	return value == null ? missing : int( value )
+}
+
+// A Titan has its melee weapon in the melee slot, a player of Season 3 has it among the main weapons.
+entity function ResourceTF2Titan_GetMeleeWeapon( entity player )
+{
+	entity weapon = player.GetOffhandWeapon( OFFHAND_MELEE )
+	return IsValid( weapon ) ? weapon : GetMeleeWeapon( player )
+}
+
+var function OnWeaponPrimaryAttack_nuke_eject( entity weapon, WeaponPrimaryAttackParams attackParams )
+{
+	#if CLIENT
+		entity weaponOwner = weapon.GetWeaponOwner()
+		if ( weaponOwner.IsPlayer() && IsValid( weaponOwner.GetCockpit() ) )
+		{
+			weaponOwner.ClientCommand( "TitanEject " + 3 )
+			PlayerEjects( weaponOwner, weaponOwner.GetCockpit() )
+		}
+	#endif
+	return 0
+}

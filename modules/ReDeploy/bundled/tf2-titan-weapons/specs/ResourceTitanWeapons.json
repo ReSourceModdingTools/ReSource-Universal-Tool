@@ -1,0 +1,156 @@
+{
+	"name": "resource_tf2_titan_weapons",
+	"namespace": "resource/tf2/titan_weapons",
+	"images": "own",
+	"classes": {
+		"of": "titan",
+		"files": [
+			"overrides/scripts/weapons/{name}.txt"
+		],
+		"impacts": "own",
+		"change": {
+			"mp_titanweapon_sniper": {
+				"Mods": {
+					"resource_kick_100": {
+						"viewkick_pitch_base": "*1",
+						"viewkick_pitch_random": "*1",
+						"viewkick_yaw_base": "*1",
+						"viewkick_yaw_random": "*1"
+					},
+					"resource_kick_75": {
+						"viewkick_pitch_base": "*0.75",
+						"viewkick_pitch_random": "*0.75",
+						"viewkick_yaw_base": "*0.75",
+						"viewkick_yaw_random": "*0.75"
+					},
+					"resource_kick_60": {
+						"viewkick_pitch_base": "*0.6",
+						"viewkick_pitch_random": "*0.6",
+						"viewkick_yaw_base": "*0.6",
+						"viewkick_yaw_random": "*0.6"
+					},
+					"resource_kick_45": {
+						"viewkick_pitch_base": "*0.45",
+						"viewkick_pitch_random": "*0.45",
+						"viewkick_yaw_base": "*0.45",
+						"viewkick_yaw_random": "*0.45"
+					},
+					"resource_kick_30": {
+						"viewkick_pitch_base": "*0.3",
+						"viewkick_pitch_random": "*0.3",
+						"viewkick_yaw_base": "*0.3",
+						"viewkick_yaw_random": "*0.3"
+					},
+					"resource_kick_20": {
+						"viewkick_pitch_base": "*0.2",
+						"viewkick_pitch_random": "*0.2",
+						"viewkick_yaw_base": "*0.2",
+						"viewkick_yaw_random": "*0.2"
+					},
+					"resource_kick_roll_300": {
+						"viewkick_roll_base": "*3",
+						"viewkick_roll_randomMin": "*3",
+						"viewkick_roll_randomMax": "*3"
+					},
+					"resource_kick_roll_250": {
+						"viewkick_roll_base": "*2.5",
+						"viewkick_roll_randomMin": "*2.5",
+						"viewkick_roll_randomMax": "*2.5"
+					},
+					"resource_kick_roll_200": {
+						"viewkick_roll_base": "*2",
+						"viewkick_roll_randomMin": "*2",
+						"viewkick_roll_randomMax": "*2"
+					},
+					"resource_kick_roll_160": {
+						"viewkick_roll_base": "*1.6",
+						"viewkick_roll_randomMin": "*1.6",
+						"viewkick_roll_randomMax": "*1.6"
+					},
+					"resource_kick_roll_135": {
+						"viewkick_roll_base": "*1.35",
+						"viewkick_roll_randomMin": "*1.35",
+						"viewkick_roll_randomMax": "*1.35"
+					},
+					"resource_kick_roll_100": {
+						"viewkick_roll_base": "*1",
+						"viewkick_roll_randomMin": "*1",
+						"viewkick_roll_randomMax": "*1"
+					}
+				}
+			}
+		}
+	},
+	"scripts": {
+		"overrides/scripts/vscripts/weapons/mp_projectile_titanweapon_rocket_launcher.nut": "mp_projectile_titanweapon_rocket_launcher.json",
+		"overrides/scripts/vscripts/weapons/mp_projectile_titanweapon_sniper.nut": "mp_projectile_titanweapon_sniper.json",
+		"overrides/scripts/vscripts/weapons/mp_titanability_hover.nut": "mp_titanability_hover.json",
+		"overrides/scripts/vscripts/weapons/mp_titancore_flight_core.nut": "mp_titancore_flight_core.json",
+		"overrides/scripts/vscripts/weapons/mp_titancore_lasercannon.nut": "mp_titancore_lasercannon.json",
+		"overrides/scripts/vscripts/weapons/mp_titanweapon_flame_wall.nut": "mp_titanweapon_flame_wall.json",
+		"overrides/scripts/vscripts/weapons/mp_titanweapon_flightcore_rockets.nut": "mp_titanweapon_flightcore_rockets.json",
+		"overrides/scripts/vscripts/weapons/mp_titanweapon_leadwall.nut": "mp_titanweapon_leadwall.json",
+		"overrides/scripts/vscripts/weapons/mp_titanweapon_meteor.nut": "mp_titanweapon_meteor.json",
+		"overrides/scripts/vscripts/weapons/mp_titanweapon_particle_accelerator.nut": "mp_titanweapon_particle_accelerator.json",
+		"overrides/scripts/vscripts/weapons/mp_titanweapon_predator_cannon.nut": "mp_titanweapon_predator_cannon.json",
+		"overrides/scripts/vscripts/weapons/mp_titanweapon_rocketeer_rocketstream.nut": "mp_titanweapon_rocketeer_rocketstream.json",
+		"overrides/scripts/vscripts/weapons/mp_titanweapon_sniper.nut": "mp_titanweapon_sniper.json",
+		"overrides/scripts/vscripts/weapons/mp_titanweapon_xo16.nut": "mp_titanweapon_xo16.json",
+		"overrides/scripts/vscripts/weapons/sh_titancore_utility.gnut": "sh_titancore_utility.json",
+		"scripts/vscripts/melee/sh_melee_titan.gnut": "sh_melee_titan.json",
+		"scripts/vscripts/weapons/mp_ability_timeshift.nut": "mp_ability_timeshift.json",
+		"scripts/vscripts/weapons/mp_projectile_cluster_rocket.nut": "mp_projectile_cluster_rocket.json",
+		"scripts/vscripts/weapons/mp_projectile_titanweapon_triple_threat.nut": "mp_projectile_titanweapon_triple_threat.json",
+		"scripts/vscripts/weapons/mp_titanability_ammo_swap.nut": "mp_titanability_ammo_swap.json",
+		"scripts/vscripts/weapons/mp_titanability_amped_wall.nut": "mp_titanability_amped_wall.json",
+		"scripts/vscripts/weapons/mp_titanability_basic_block.nut": "mp_titanability_basic_block.json",
+		"scripts/vscripts/weapons/mp_titanability_gun_shield.nut": "mp_titanability_gun_shield.json",
+		"scripts/vscripts/weapons/mp_titanability_laser_trip.nut": "mp_titanability_laser_trip.json",
+		"scripts/vscripts/weapons/mp_titanability_particle_wall.nut": "mp_titanability_particle_wall.json",
+		"scripts/vscripts/weapons/mp_titanability_phase_dash.nut": "mp_titanability_phase_dash.json",
+		"scripts/vscripts/weapons/mp_titanability_power_shot.nut": "mp_titanability_power_shot.json",
+		"scripts/vscripts/weapons/mp_titanability_rearm.nut": "mp_titanability_rearm.json",
+		"scripts/vscripts/weapons/mp_titanability_rocketeer_ammo_swap.nut": "mp_titanability_rocketeer_ammo_swap.json",
+		"scripts/vscripts/weapons/mp_titanability_slow_trap.nut": "mp_titanability_slow_trap.json",
+		"scripts/vscripts/weapons/mp_titanability_smoke.nut": "mp_titanability_smoke.json",
+		"scripts/vscripts/weapons/mp_titanability_sonar_pulse.nut": "mp_titanability_sonar_pulse.json",
+		"scripts/vscripts/weapons/mp_titanability_tether_trap.nut": "mp_titanability_tether_trap.json",
+		"scripts/vscripts/weapons/mp_titanability_timeshift.nut": "mp_titanability_timeshift.json",
+		"scripts/vscripts/weapons/mp_titancore_amp_core.nut": "mp_titancore_amp_core.json",
+		"scripts/vscripts/weapons/mp_titancore_dash_core.nut": "mp_titancore_dash_core.json",
+		"scripts/vscripts/weapons/mp_titancore_flame_wave.nut": "mp_titancore_flame_wave.json",
+		"scripts/vscripts/weapons/mp_titancore_salvo_core.nut": "mp_titancore_salvo_core.json",
+		"scripts/vscripts/weapons/mp_titancore_shift_core.nut": "mp_titancore_shift_core.json",
+		"scripts/vscripts/weapons/mp_titancore_siege_mode.nut": "mp_titancore_siege_mode.json",
+		"scripts/vscripts/weapons/mp_titancore_upgrade.nut": "mp_titancore_upgrade.json",
+		"scripts/vscripts/weapons/mp_titanweapon_40mm.nut": "mp_titanweapon_40mm.json",
+		"scripts/vscripts/weapons/mp_titanweapon_arc_ball.nut": "mp_titanweapon_arc_ball.json",
+		"scripts/vscripts/weapons/mp_titanweapon_arc_wave.nut": "mp_titanweapon_arc_wave.json",
+		"scripts/vscripts/weapons/mp_titanweapon_dumbfire_rockets.nut": "mp_titanweapon_dumbfire_rockets.json",
+		"scripts/vscripts/weapons/mp_titanweapon_heat_shield.nut": "mp_titanweapon_heat_shield.json",
+		"scripts/vscripts/weapons/mp_titanweapon_homing_rockets.nut": "mp_titanweapon_homing_rockets.json",
+		"scripts/vscripts/weapons/mp_titanweapon_laser_lite.nut": "mp_titanweapon_laser_lite.json",
+		"scripts/vscripts/weapons/mp_titanweapon_salvo_rockets.nut": "mp_titanweapon_salvo_rockets.json",
+		"scripts/vscripts/weapons/mp_titanweapon_shoulder_rockets.nut": "mp_titanweapon_shoulder_rockets.json",
+		"scripts/vscripts/weapons/mp_titanweapon_stun_laser.nut": "mp_titanweapon_stun_laser.json",
+		"scripts/vscripts/weapons/mp_titanweapon_sword.nut": "mp_titanweapon_sword.json",
+		"scripts/vscripts/weapons/mp_titanweapon_tracker_rockets.nut": "mp_titanweapon_tracker_rockets.json",
+		"scripts/vscripts/weapons/mp_titanweapon_vortex_shield.nut": "mp_titanweapon_vortex_shield.json",
+		"scripts/vscripts/weapons/mp_weapon_tether.nut": "mp_weapon_tether.json",
+		"scripts/vscripts/weapons/sh_resource_tf2_titan_vortex.gnut": "sh_resource_tf2_titan_vortex.json"
+	},
+	"status_effects": [
+		"smartCore",
+		"thermite"
+	],
+	"asset_script": {
+		"file": "scripts/vscripts/sh_resource_tf2_titan_weapons_assets.gnut",
+		"prefix": "ResourceTF2TitanWeapons"
+	},
+	"sounds": {
+		"bank": true
+	},
+	"ui": {
+		"name": "resource_tf2_titan_weapons_ui"
+	}
+}

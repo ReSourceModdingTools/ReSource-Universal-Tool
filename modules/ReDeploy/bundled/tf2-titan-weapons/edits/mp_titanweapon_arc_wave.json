@@ -1,0 +1,72 @@
+{
+	"source": "scripts/vscripts/weapons/mp_titanweapon_arc_wave.nut",
+	"sha256": "a8ae11b4cc61ea1f7a7205a8d8666e18eeae042e3a8793e5ee64221351959be6",
+	"edits": [
+		[
+			27,
+			8,
+			""
+		],
+		[
+			117,
+			4,
+			""
+		],
+		[
+			318,
+			0,
+			"ResourceTF2Titan_FireWeaponGrenade("
+		],
+		[
+			319,
+			3,
+			","
+		],
+		[
+			640,
+			0,
+			"ResourceTF2Titan_FireWeaponGrenade("
+		],
+		[
+			641,
+			3,
+			","
+		],
+		[
+			894,
+			1,
+			"ResourceTF2Titan_FX_EMP_BODY_HUMAN"
+		],
+		[
+			899,
+			1,
+			"ResourceTF2Titan_FX_EMP_BODY_TITAN"
+		],
+		[
+			1058,
+			1,
+			"ResourceTF2Titan_FX_EMP_BODY_TITAN"
+		],
+		[
+			1079,
+			1,
+			"ResourceTF2Titan_FX_EMP_BODY_HUMAN"
+		],
+		[
+			1100,
+			1,
+			"ResourceTF2Titan_FX_EMP_BODY_HUMAN"
+		],
+		[
+			1121,
+			1,
+			"ResourceTF2Titan_FX_EMP_BODY_TITAN"
+		],
+		[
+			1332,
+			133,
+			""
+		]
+	],
+	"assets": true
+}

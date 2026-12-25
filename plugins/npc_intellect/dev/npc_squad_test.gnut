@@ -3915,17 +3915,17 @@ void function TestHealthRegen_Thread( entity player, int damage )
 // Console: script DEV_TestDataKnife()
 void function DEV_TestDataKnife()
 {
-	thread TestMelee_Thread( NpcTest_Player(), "mp_weapon_data_knife_primary" )
+	thread TestMeleeWeapon_Thread( NpcTest_Player(), "mp_weapon_data_knife_primary" )
 }
 
 // Console: script DEV_TestKunai()
 void function DEV_TestKunai()
 {
-	thread TestMelee_Thread( NpcTest_Player(), "mp_weapon_resource_tf2_kunai_primary" )
+	thread TestMeleeWeapon_Thread( NpcTest_Player(), "mp_weapon_resource_tf2_kunai_primary" )
 }
 
 // The weapon in the hand, a hostile Grunt ahead and a Spectre to hack beside him. Says what each attack did.
-void function TestMelee_Thread( entity player, string weaponClass )
+void function TestMeleeWeapon_Thread( entity player, string weaponClass )
 {
 	player.EndSignal( "OnDestroy" )
 	player.EndSignal( "OnDeath" )

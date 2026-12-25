@@ -380,8 +380,13 @@ RopesCore::Refusal RopesCore::begin(RopeWorld& world, const RopeSquad& squad, co
     job.who = man.who;
     job.from = man.at;
     job.ordered = ordered;
-    job.rappel = ordered || allowed(man, RopeKind::rappel);
-    job.zipline = ordered || allowed(man, RopeKind::zipline);
+    // An order needs no ability, but what a script forbade him it does not bring back.
+    const auto may = [&](RopeKind kind) {
+        const auto said = allowed_.find(man.who);
+        return allowed(man, kind) || (ordered && (said == allowed_.end() || said->second.count(kind) == 0));
+    };
+    job.rappel = may(RopeKind::rappel);
+    job.zipline = may(RopeKind::zipline);
     if (!world.ground(goal, job.goal))
         return Refusal::no_ground;
     if (apart(man.at, job.goal) < settings_.goal_least)
@@ -450,11 +455,21 @@ void RopesCore::start(RopeWorld& world, const RopeSquad& squad, const Search& jo
     rope.goal = job.goal;
     rope.ordered = job.ordered;
     if (!world.go(job.who, rope.at.on, settings_.walk))
+    {
+        if (job.ordered)
+            say("ropes.none", job.who, kNoHandle, job.goal, now, "no_order");
         return;
+    }
     rope.riders.push_back({job.who, Phase::walks, now + settings_.walk, 0, true});
     next_rope_[squad.id] = now + kernel_.stream("ropes").range(settings_.again.low, settings_.again.high);
     say("ropes.started", job.who, kNoHandle, rope.at.on, now);
     ropes_.push_back(std::move(rope));
+}
+
+bool RopesCore::pressed() const
+{
+    return !orders_.empty() ||
+           std::any_of(searches_.begin(), searches_.end(), [](const auto& row) { return row.second.ordered; });
 }
 
 void RopesCore::think(RopeWorld& world, const RopeSquad& squad, double now)
@@ -586,8 +601,8 @@ bool RopesCore::step(RopeWorld& world, Rope& rope, const RopeSquad* squad, doubl
         const char* why = nullptr;
         if (!man)
             why = "dead";
-        else if (!man->able && at->phase != Phase::rides)
-            why = "unable";
+        else if (!man->unable.empty() && at->phase != Phase::rides)
+            why = man->unable.data();
         else if (!settings_.enabled)
             why = "disabled";
         else if (cut && at->phase != Phase::rides)
@@ -665,9 +680,20 @@ void RopesCore::tick(RopeWorld& world, const std::vector<RopeSquad>& squads, dou
     };
     std::erase_if(next_try_, [&](const auto& row) { return !lives(row.first); });
     std::erase_if(allowed_, [&](const auto& row) { return !lives(row.first); });
-    std::erase_if(orders_, [&](const auto& row) { return !lives(row.first); });
+    std::erase_if(orders_, [&](const auto& row) {
+        if (lives(row.first))
+            return false;
+        say("ropes.none", row.first, kNoHandle, row.second, now, "dead");
+        return true;
+    });
     if (!settings_.enabled || !world.can_make())
     {
+        for (const auto& [id, job] : searches_)
+            if (job.ordered)
+                orders_.try_emplace(job.who, job.goal);
+        for (const auto& [who, goal] : orders_)
+            say("ropes.none", who, kNoHandle, goal, now, settings_.enabled ? "no_script" : "disabled");
+        orders_.clear();
         searches_.clear();
         return;
     }
@@ -676,11 +702,19 @@ void RopesCore::tick(RopeWorld& world, const std::vector<RopeSquad>& squads, dou
         if (const auto at = searches_.find(squad.id); at != searches_.end())
         {
             const RopeMan* const man = man_of(squad, at->second.who);
-            // The search is about where he stood.
-            if (!man || !man->fit || apart(man->at, at->second.from) > settings_.goal_least)
-                searches_.erase(at);
-            else
+            const Search& job = at->second;
+            // The search is about where he stood. An order outlives it: a flinch or a leap aside ends by itself.
+            const bool moved = man && apart(man->at, job.from) > settings_.goal_least;
+            if (man && man->unable.empty() && !moved && (man->fit || job.ordered))
                 search(world, squad, now);
+            else
+            {
+                if (job.ordered && moved && man->unable.empty())
+                    orders_.try_emplace(job.who, job.goal);
+                else if (job.ordered)
+                    say("ropes.none", job.who, kNoHandle, job.goal, now, man ? man->unable : "dead");
+                searches_.erase(at);
+            }
             continue;
         }
         if (std::none_of(ropes_.begin(), ropes_.end(), [&](const Rope& rope) {

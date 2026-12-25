@@ -1108,8 +1108,7 @@ void Coordinator::measure(Group& group, Unit& unit, const SquadPicture& picture,
         if (!heard || heard->arrived >= 0 || heard->order.act_at > now)
             continue;
         const bool there = !heard->order.has_position ||
-                           static_cast<double>(distance_2d(heard->order.position, him->seen.position)) <=
-                                              set_.planning.arrive_radius;
+                           at_goal(him->seen.position, heard->order.position, set_.planning.arrive_radius);
         // What he throws has arrived when it goes off, not when he stands where it lands.
         if (there && (!heard->stays || (unit.run.burst_at >= 0 && now >= unit.run.burst_at)))
         {
@@ -1668,7 +1667,7 @@ void Coordinator::keep_together(Group& group, Unit& unit, double now)
             there = unit.run.burst_at >= 0 ? unit.run.burst_at : now + one.travel;
         else if (one.away > 0)
             // As long as he has been on the way he shows how fast he really is by what is left of it.
-            there = now + one.travel * std::min(1.0, static_cast<double>(distance_2d(
+            there = now + one.travel * std::min(1.0, static_cast<double>(distance(
                                                          him->seen.position, heard->order.position)) / one.away);
         meet = std::max(meet, there - one.lead);
     }
@@ -2055,7 +2054,7 @@ void Coordinator::issue_step(Group& group, Unit& unit, const PlanTemplate& plan,
             if (line.together)
                 unit.run.together.push_back(
                     {going.who, id, going.has ? going.found.travel : 0.0, line.lead,
-                     going.has ? static_cast<double>(distance_2d(going.found.position, going.him->seen.position)) : 0.0,
+                     going.has ? static_cast<double>(distance(going.found.position, going.him->seen.position)) : 0.0,
                      going.has && going.found.stays});
         }
         const Going& lead = parts[i].front();
@@ -2109,7 +2108,7 @@ bool Coordinator::goes_on(const Heard& last, const Order& next, double now) cons
     return old.verb == next.verb && old.place == next.place && old.intent == next.intent &&
            old.has_position == next.has_position &&
            (!old.has_position ||
-            static_cast<double>(distance_2d(old.position, next.position)) <= set_.planning.arrive_radius);
+            at_goal(old.position, next.position, set_.planning.arrive_radius));
 }
 
 bool Coordinator::reserve_way(Handle who, const PlaceFound& found, std::string_view purpose, int priority, double now,
@@ -2382,8 +2381,8 @@ StepWatch Coordinator::watch_step(const Group& group, Unit& unit, const PlanTemp
             shooters += 1;
         }
         if (heard && heard->arrived >= 0 && heard->order.has_position && heard->order.step == step.id)
-            out.displaced = std::max(out.displaced, static_cast<double>(distance_2d(heard->order.position,
-                                                                                     him->seen.position)));
+            out.displaced = std::max(out.displaced, static_cast<double>(distance(heard->order.position,
+                                                                                  him->seen.position)));
     }
     for (const EnemyPicture& enemy : unit.enemies)
         visible = visible || enemy.visible;

@@ -828,7 +828,7 @@ std::vector<TimeCost> WorldService::claim_costs(Handle who) const
                         const Vec3 line = closest_on_segment(polygon->centre, claim.centre, claim.end);
                         const Vec3 close = closest_on_polygon(line, *polygon);
                         // A line of fire passes above whoever stands more than a body lower.
-                        if (distance_2d(close, line) < room && std::abs(line.z - close.z) <= body_.height)
+                        if (distance_2d(close, line) < room && same_floor(line, close, body_.height))
                             cost.polygons.push_back(key);
                     }
                 if (!cost.polygons.empty())

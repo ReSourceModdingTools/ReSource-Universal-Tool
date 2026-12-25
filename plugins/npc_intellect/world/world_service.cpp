@@ -2314,15 +2314,17 @@ bool WorldService::conflict(const Claim& a, const Claim& b) const
         }
     if (b.kind != ClaimKind::lane)
         return false;
-    // Nobody stands or walks in a teammate's line of fire.
-    const float room = b.radius + body_.radius;
+    // Nobody stands or walks in a teammate's line of fire. It passes above whoever is more than a body lower.
+    const auto in_line = [&](const Vec3& feet, const Vec3& line) {
+        return distance_2d(feet, line) < b.radius + body_.radius && same_floor(feet, line, body_.height);
+    };
     if (a.kind == ClaimKind::spot)
-        return distance_2d(closest_on_segment(a.centre, b.centre, b.end), a.centre) < room;
+        return in_line(a.centre, closest_on_segment(a.centre, b.centre, b.end));
     for (const PathStep& step_on : a.way)
         if (const NavPolygon* const polygon = nav_.polygon(step_on.polygon))
         {
             const Vec3 close = closest_on_segment(polygon->centre, b.centre, b.end);
-            if (distance_2d(closest_on_polygon(close, *polygon), close) < room)
+            if (in_line(closest_on_polygon(close, *polygon), close))
                 return true;
         }
     return false;

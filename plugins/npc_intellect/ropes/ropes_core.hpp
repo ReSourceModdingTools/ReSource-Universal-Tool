@@ -68,8 +68,8 @@ struct RopeMan
 {
     Handle who = kNoHandle;
     Vec3 at;
-    bool able = false; // on his feet and in his right mind, whatever his body does now
-    bool fit = false;  // and his body is free: no clip, no jump and no line
+    std::string_view unable; // why he can use no rope for longer: downed, stood_down or led
+    bool fit = false; // his body is free too, and he in his right mind: no clip, no jump, no line and no daze
     bool rappel = false, zipline = false; // has the ability, or a script said so
     bool has_goal = false;
     Vec3 goal;         // where he wants to be
@@ -130,6 +130,8 @@ class RopesCore
     // What a script says about 1 soldier, above the settings.
     void allow(Handle who, RopeKind kind, bool on);
     bool allowed(const RopeMan& man, RopeKind kind) const;
+    // Somebody told to use a rope has none yet. Its search is short work a look, so it goes on in every server tick.
+    bool pressed() const;
     bool busy(Handle who) const;
     std::size_t count() const
     {

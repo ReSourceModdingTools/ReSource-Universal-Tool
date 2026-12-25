@@ -2,8 +2,10 @@
 // Engine-free. Nothing here knows the game; the glue of a module turns game data into these.
 #pragma once
 
+#include <algorithm>
 #include <cmath>
 #include <cstdint>
+#include <limits>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -49,6 +51,19 @@ inline float distance_2d(const Vec3& a, const Vec3& b)
 {
     const float x = a.x - b.x, y = a.y - b.y;
     return std::sqrt(x * x + y * y);
+}
+// Whether somebody at `at` is at his goal, the way the engine judges an assault point: within its radius on the ground
+// plane and within its height, which is never more than the radius. So a place on another floor is not reached from
+// below it. Without a height of its own the goal is as high as it is wide.
+inline bool at_goal(const Vec3& at, const Vec3& goal, double radius, double height = std::numeric_limits<double>::max())
+{
+    return static_cast<double>(distance_2d(at, goal)) <= radius &&
+           std::abs(static_cast<double>(at.z - goal.z)) <= std::min(radius, height);
+}
+// Whether 2 places are on 1 floor for somebody of this height: between 2 floors there is room for him.
+inline bool same_floor(const Vec3& a, const Vec3& b, double height)
+{
+    return std::abs(static_cast<double>(a.z - b.z)) <= height;
 }
 // The zero vector stays the zero vector.
 inline Vec3 normalized(const Vec3& a)

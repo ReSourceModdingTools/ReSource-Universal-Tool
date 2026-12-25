@@ -1094,6 +1094,8 @@ void claim_tests()
     const Claim c = s.claim_spot({1500, 200, 0}, 64);
     check(a.id != b.id && s.conflict(a, b) && !s.conflict(a, c), "world: 2 people do not take the same place");
     const Claim lane = s.claim_lane({500, 500, 55}, {900, 500, 55}, 16);
+    const Claim over = s.claim_lane({500, 500, 327}, {900, 500, 327}, 16);
+    check(!s.conflict(a, over) && !s.conflict(over, a), "world: a line of fire 1 floor higher is in nobody's way");
     const Claim cross = s.claim_lane({700, 300, 55}, {700, 700, 55}, 16);
     check(s.conflict(a, lane) && s.conflict(lane, a) && !s.conflict(c, lane) && !s.conflict(lane, cross),
           "world: nobody stands in a line of fire, and lines of fire may cross");

@@ -600,7 +600,7 @@ bool MedicCore::enter(Running& run, std::size_t index, double now)
             failed_[run.act->id] = "somebody is gone";
             return false;
         }
-        if (static_cast<double>(distance_2d(from, to)) <= near_enough(go))
+        if (at_goal(from, to, near_enough(go)))
             continue;
         // On his own side of whoever he goes to, and so that he is near enough even where a walk ends early.
         const double short_of = std::max(0.0, near_enough(go) - settings_.arrived);
@@ -831,7 +831,7 @@ bool MedicCore::arrived(const Running& run, const MedicStageRow& stage)
         Vec3 at, to = run.place.position;
         double yaw = 0;
         return where(run, go.part, at, yaw) && (go.to_place || where(run, kSubject, to, yaw)) &&
-               static_cast<double>(distance_2d(at, to)) <= near_enough(go);
+               at_goal(at, to, near_enough(go));
     });
 }
 

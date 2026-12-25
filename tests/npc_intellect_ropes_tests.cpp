@@ -6,6 +6,7 @@
 #include <algorithm>
 #include <cmath>
 #include <map>
+#include <memory>
 #include <string>
 #include <vector>
 
@@ -45,9 +46,10 @@ struct Town final : RopeWorld
     std::vector<RopeOrder> made;
     int gone = 0;
 
-    static float floor_at(float x)
+    float high = kRoof;
+    float floor_at(float x) const
     {
-        return x < 0 ? kRoof : 0;
+        return x < 0 ? high : 0;
     }
     bool ground(const Vec3& at, Vec3& out) override
     {
@@ -61,7 +63,7 @@ struct Town final : RopeWorld
         for (int i = 0; i <= kParts; ++i)
         {
             const Vec3 at = from + (to - from) * (static_cast<float>(i) / kParts);
-            if (at.z < floor_at(at.x) || (walled && std::abs(at.x) < 8 && at.z < kRoof + 400))
+            if (at.z < floor_at(at.x) || (walled && std::abs(at.x) < 8 && at.z < high + 400))
             {
                 if (stop)
                     *stop = {last.x, last.y, at.z < floor_at(last.x) ? floor_at(last.x) : last.z};
@@ -170,7 +172,7 @@ struct Scene
             RopeMan man;
             man.who = 10 + static_cast<Handle>(i);
             man.at = at + Vec3{0, 40 * static_cast<float>(i), 0};
-            man.able = man.fit = man.has_goal = true;
+            man.fit = man.has_goal = true;
             man.goal = goal;
             squad.men.push_back(man);
         }
@@ -196,7 +198,7 @@ struct Scene
                     const float far = length(way), step = static_cast<float>(200 * kStep);
                     man.at = far <= step ? goal->second : man.at + way * (step / far);
                 }
-                man.fit = man.able && !town.rides.contains(man.who) && !town.clips.contains(man.who);
+                man.fit = man.unable.empty() && !town.rides.contains(man.who) && !town.clips.contains(man.who);
             }
             kernel.begin_tick(now, -1, -1);
             core.tick(town, {squad}, now);
@@ -229,7 +231,7 @@ void rappel_tests()
           "ropes: he stands on the roof, the rope hangs beyond the edge and ends in the street");
     check(one.squad.men[0].at.z == 0, "ropes: he is down");
     check(one.town.owned[10] == 0 && one.town.clips.empty(), "ropes: his body is his own again");
-    check(one.count("ropes.dropped.unable") == 0, "ropes: his own clip does not take him off the rope");
+    check(one.count("ropes.dropped.downed") == 0, "ropes: his own clip does not take him off the rope");
     one.pass(settings.lasts + 5);
     check(one.town.gone == 1 && one.count("ropes.gone.over") == 1 && one.core.count() == 0,
           "ropes: the rope is taken away later");
@@ -360,11 +362,71 @@ void order_tests()
     hurt.core.order(10, kInStreet);
     while (hurt.town.clips.empty() && hurt.now < 60)
         hurt.pass(kStep);
-    hurt.squad.men[0].able = false;
+    hurt.squad.men[0].unable = "downed";
     hurt.pass(5);
-    check(hurt.count("ropes.dropped.unable") == 1 && hurt.town.clips.empty() && hurt.town.owned[10] == 0 &&
+    check(hurt.count("ropes.dropped.downed") == 1 && hurt.town.clips.empty() && hurt.town.owned[10] == 0 &&
               hurt.core.count() == 0,
           "ropes: who goes down while he fixes it lets go of it");
+
+    Scene both(settings, 1, kOnRoof, kInStreet);
+    both.core.allow(10, RopeKind::rappel, false);
+    both.core.order(10, kInStreet);
+    both.pass(20);
+    check(both.town.ridden == RopeKind::zipline, "ropes: an order leaves alone what a script forbade him");
+}
+
+// Orders as they were given in the game, from a man at the foot of a building and from one on its roof.
+void told_tests()
+{
+    const RopeSettings settings = shipped();
+    constexpr float kFloor = 272;
+    const Vec3 roof{-60, 0, kFloor}, below{141, 0, 0};
+    const auto scene = [&](const Vec3& from, const Vec3& to, RopeKind forbidden) {
+        auto out = std::make_unique<Scene>(settings, 1, from, to);
+        out->town.high = kFloor;
+        out->squad.men[0].has_goal = false;
+        out->core.allow(10, forbidden, false);
+        out->core.order(10, to);
+        return out;
+    };
+    const auto down = scene(roof, below, RopeKind::zipline);
+    down->pass(20);
+    check(down->count("ropes.landed.arrived") == 1 && down->town.ridden == RopeKind::rappel &&
+              down->squad.men[0].at.z == 0,
+          "ropes: told to, he comes down 1 floor of a building");
+    const auto up = scene({232, 0, 0}, {-40, 0, kFloor}, RopeKind::rappel);
+    up->pass(20);
+    check(up->count("ropes.landed.arrived") == 1 && up->squad.men[0].at.z == kFloor,
+          "ropes: told to, he shoots a line up 1 floor and rides it");
+    const auto near = scene({100, 0, 0}, {-52, 0, kFloor}, RopeKind::rappel);
+    near->pass(20);
+    check(near->count("ropes.landed.arrived") == 1 && !near->town.made.empty() &&
+              distance(near->town.made[0].on, near->town.made[0].off) >= settings.zipline.size.low,
+          "ropes: from right below he shoots it to a place on the roof that is far enough for a line");
+
+    const auto flinches = scene(roof, below, RopeKind::zipline);
+    flinches->pass(kStep);
+    check(flinches->core.pressed(), "ropes: an order is searched at once");
+    flinches->town.clips[10] = "flinch";
+    flinches->pass(1);
+    flinches->town.clips.clear();
+    flinches->pass(20);
+    check(flinches->count("ropes.landed.arrived") == 1 && !flinches->core.pressed(),
+          "ropes: a flinch does not take the order away");
+    const auto pushed = scene(roof, below, RopeKind::zipline);
+    pushed->pass(kStep);
+    pushed->squad.men[0].at = {-400, 0, kFloor};
+    pushed->pass(20);
+    check(pushed->count("ropes.landed.arrived") == 1, "ropes: nor does a way he was driven off");
+    const auto shot = scene(roof, below, RopeKind::zipline);
+    shot->pass(kStep);
+    shot->squad.men[0].unable = "downed";
+    shot->pass(1);
+    check(shot->count("ropes.none.downed") == 1 && !shot->core.pressed(), "ropes: shot down he says so");
+    const auto dead = scene(roof, below, RopeKind::zipline);
+    dead->squad.men.clear();
+    dead->pass(1);
+    check(dead->count("ropes.none.dead") == 1, "ropes: the order of a dead man ends with a word");
 }
 
 void run()
@@ -372,6 +434,7 @@ void run()
     rappel_tests();
     zipline_tests();
     order_tests();
+    told_tests();
 }
 
 const npci_tests::Suite suite("ropes", run);

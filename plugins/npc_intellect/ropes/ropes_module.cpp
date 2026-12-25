@@ -76,7 +76,7 @@ class RopesModule final : public Module, public RopeWorld
 
     void tick(Host& host, double now) override
     {
-        if (!configured_ || now < next_look_)
+        if (!configured_ || (now < next_look_ && !core_->pressed()))
             return;
         next_look_ = now + core_->settings().look;
         script_ = service_of<ScriptBridge>(host, "script_bridge");
@@ -276,9 +276,11 @@ class RopesModule final : public Module, public RopeWorld
                 man.who = who;
                 man.at = body.origin;
                 double until = 0, strength = 0;
-                man.able = !hands_->downed(who) && !hands_->stood_down(who) && !hands_->led(who) &&
-                           !knowledge_->disoriented(who, until, strength);
-                man.fit = man.able && !body.scripted && !body.traversing && !hands_->riding(who);
+                man.unable = hands_->downed(who)       ? "downed"
+                             : hands_->stood_down(who) ? "stood_down"
+                             : hands_->led(who)        ? "led"
+                                                       : "";
+                man.fit = man.unable.empty() && !knowledge_->disoriented(who, until, strength) && !body.scripted && !body.traversing && !hands_->riding(who);
                 man.rappel = able(who, settings.rappel.ability);
                 man.zipline = able(who, settings.zipline.ability);
                 Order order;
@@ -365,14 +367,15 @@ class RopesModule final : public Module, public RopeWorld
         add.event("ropes.dropped", "He gives the rope up before he is down",
                   {soldier, line, place,
                    S::needs("why", Kind::text,
-                            "dead, unable, disabled, cut, no_order, too_slow, busy, no_line, no_ride or "
+                            "dead, downed, stood_down, led, disabled, cut, no_order, too_slow, busy, no_line, no_ride or "
                             "ride_too_long")});
         add.event("ropes.none", "Told to use a rope, he found no way for one",
                   {soldier, place,
                    S::needs("why", Kind::text,
                             "what kept the best of the ways he looked at from being one: near_by, no_ground, no_edge, "
                             "wall, no_room, too_deep, no_landing, too_long, too_short, no_way_to_rope, rope_too_far, "
-                            "no_way_on or unfinished")});
+                            "no_way_on, unfinished or no_order; or why he cannot: dead, downed, stood_down, led, "
+                            "disabled or no_script")});
         add.event("ropes.gone", "The line is gone", {place, S::needs("why", Kind::text, "over or cut")});
         for (const std::string& problem : problems)
             plugin::warn("ropes: %s", problem.c_str());

@@ -108,6 +108,8 @@ global function DEV_TestRappel
 global function DEV_TestZiplineGun
 global function DEV_NpcSetting
 
+const float NPCTEST_ZIPLINE_MIN = 350.0 // the shortest line the zipline gun of the game shoots, mp_weapon_zipline
+
 // A setting a test changed, and what it was
 struct NpcTestSetting
 {
@@ -642,6 +644,54 @@ void function NpcTest_Event( var event )
 	if ( "squad" in data )
 		line += " squad " + string( data.squad )
 	printt( "NPC test event:", line, NpcTest_Text( data.texts ), NpcTest_Text( data.numbers ) )
+	string kind = string( data.kind )
+	if ( ( kind == "ropes.none" || kind == "ropes.dropped" ) && typeof( data.texts ) == "table" )
+	{
+		table texts = expect table( data.texts )
+		if ( "why" in texts )
+			printt( "NPC test: no rope,", NpcTest_RopeWhy( string( texts.why ) ) )
+	}
+}
+
+// Why a soldier does not take a rope, in plain words.
+string function NpcTest_RopeWhy( string why )
+{
+	switch ( why )
+	{
+		case "near_by":
+			return "the place is too near to him, aim farther away"
+		case "no_ground":
+			return "nobody can stand where you aim or where he is"
+		case "no_edge":
+			return "no edge between him and the place, stand him on a roof or a cliff"
+		case "too_short":
+			return "the line would be shorter than the game allows, aim farther away or higher"
+		case "too_long":
+			return "the line would be too long, aim nearer"
+		case "wall":
+			return "a wall is in the way"
+		case "no_room":
+			return "no room for his body along the line, aim where the way through the air is free"
+		case "too_deep":
+			return "it is too far down"
+		case "no_landing":
+			return "nobody can land below the edge"
+		case "no_way_to_rope":
+			return "he cannot walk to where the rope begins"
+		case "rope_too_far":
+			return "it is too far to where the rope begins"
+		case "no_way_on":
+			return "from the end of the rope no way leads to where you aim"
+		case "unfinished":
+			return "the search for the ways had no time to end, start the test again"
+		case "downed":
+			return "he was shot down"
+		case "dead":
+			return "he is dead"
+		case "no_script":
+			return "the script mod ResourceNpcIntellect is not loaded"
+	}
+	return why
 }
 
 void function NpcTest_Listen( string patterns )
@@ -671,9 +721,17 @@ int function NpcTest_Begin( string title, string watchFor, string patterns )
 	return file.testRun
 }
 
+// The next place to stand on the floor of `place`: nothing is a floor of its own that is less than a body away.
+vector ornull function NpcTest_OnFloor( vector place )
+{
+	return NavMesh_ClampPointForHullWithExtents( place, HULL_HUMAN, <300, 300, NpcTest_Player().GetBoundingMaxs().z> )
+}
+
 vector function NpcTest_OnMesh( vector place )
 {
-	vector ornull onMesh = NavMesh_ClampPointForHullWithExtents( place, HULL_HUMAN, <300, 300, 300> )
+	vector ornull onMesh = NpcTest_OnFloor( place )
+	if ( onMesh == null )
+		onMesh = NavMesh_ClampPointForHullWithExtents( place, HULL_HUMAN, <300, 300, 300> )
 	if ( onMesh == null )
 	{
 		printt( "NPC test: no navmesh near", place, "try another spot" )
@@ -688,6 +746,28 @@ vector function NpcTest_Place( entity player, float ahead, float right )
 	vector angles = <0, player.EyeAngles().y, 0>
 	vector place = player.GetOrigin() + AnglesToForward( angles ) * ahead + AnglesToRight( angles ) * right
 	return NpcTest_OnMesh( place )
+}
+
+// The same on the floor he stands on, and before a wall that is in the way. Null, and says so, where there is no room.
+vector ornull function NpcTest_Before( entity player, float ahead )
+{
+	vector eye = player.EyePosition()
+	vector forward = AnglesToForward( <0, player.EyeAngles().y, 0> )
+	TraceResults wall = TraceLine( eye, eye + forward * ahead, [ player ], TRACE_MASK_NPCSOLID, TRACE_COLLISION_GROUP_NONE )
+	float room = max( ahead * wall.fraction - player.GetBoundingMaxs().x, 0.0 )
+	vector ornull place = NpcTest_OnFloor( player.GetOrigin() + forward * room )
+	if ( place == null )
+		printt( "NPC test: soldiers cannot walk on the floor you stand on, there is no navmesh. Stand somewhere else and start the test again" )
+	return place
+}
+
+// Whether a zipline fits between 2 places. Says what to do when not.
+bool function NpcTest_LineFits( vector from, vector to )
+{
+	if ( Distance( from, to ) >= NPCTEST_ZIPLINE_MIN )
+		return true
+	printt( "NPC test: from", from, "to", to, "is too short for a zipline. Aim at a floor or a roof at least", NPCTEST_ZIPLINE_MIN, "units away and start the test again" )
+	return false
 }
 
 entity function NpcTest_Spawn( int team, vector origin, float yaw, string squadName )
@@ -2160,7 +2240,10 @@ void function TestMove_Thread()
 {
 	int run = NpcTest_Begin( "climb and jump down", "aim at a roof, a ledge or the ground below: every 5 s he sets out for where you aim. He only climbs or jumps where the navmesh of the map links the 2 levels", "actuation.leg,member.order_done,member.order_lost" )
 	entity player = NpcTest_Player()
-	array<entity> soldiers = NpcTest_Squad( "rifleman", player.GetTeam(), NpcTest_Place( player, 200.0, 0.0 ), player.EyeAngles().y )
+	vector ornull before = NpcTest_Before( player, 200.0 )
+	if ( before == null )
+		return
+	array<entity> soldiers = NpcTest_Squad( "rifleman", player.GetTeam(), expect vector( before ), player.EyeAngles().y )
 	if ( soldiers.len() == 0 )
 		return
 	entity soldier = soldiers[0]
@@ -2180,22 +2263,28 @@ void function DEV_TestZipline()
 
 void function TestZipline_Thread()
 {
-	int run = NpcTest_Begin( "zipline", "aim at a far or high place first: the test hangs a line from in front of you to there, and a friendly soldier rides it when that is quicker than walking: he runs up, jumps onto it, slides without a stop and steps off where he is to stand", "soldier.ride_started,soldier.ride_ended,script.soldier_ride_ended,actuation.leg,member.order_done,comm.voiced" )
+	int run = NpcTest_Begin( "zipline", "aim at a far or high place first: the test hangs a line from in front of you to there, and a friendly soldier rides it when that is quicker than walking: he runs up, jumps onto it, slides without a stop and steps off where he is to stand", "soldier.ride_started,soldier.ride_ended,script.soldier_ride_ended,actuation.leg,member.order_done,member.order_lost,comm.voiced" )
 	entity player = NpcTest_Player()
-	vector bottom = NpcTest_Place( player, 250.0, 0.0 )
+	vector ornull near = NpcTest_Before( player, 250.0 )
+	vector ornull stand = NpcTest_Before( player, 150.0 )
+	if ( near == null || stand == null )
+		return
+	vector bottom = expect vector( near )
 	vector top = NpcTest_OnMesh( GetPlayerCrosshairOrigin( player ) )
+	if ( !NpcTest_LineFits( bottom, top ) )
+		return
 	array<entity> parts = CreateZipline( bottom + <0, 0, 100>, top + <0, 0, 100> )
 	foreach ( entity part in parts )
 		file.testSpawned.append( part )
-	array<entity> soldiers = NpcTest_Squad( "rifleman", player.GetTeam(), NpcTest_Place( player, 150.0, 0.0 ), player.EyeAngles().y )
+	array<entity> soldiers = NpcTest_Squad( "rifleman", player.GetTeam(), expect vector( stand ), player.EyeAngles().y )
 	if ( soldiers.len() == 0 )
 		return
 	printt( "NPC test: ways by zipline the plugin knows:" )
 	NpcTest_PrintList( "world.ziplines" )
 	entity soldier = soldiers[0]
+	NpcTest_Try( "member.give_order", { npc = soldier, kind = "withdraw", goal = top } )
 	while ( file.testRun == run && IsAlive( soldier ) && Distance( soldier.GetOrigin(), top ) > 150.0 )
 	{
-		NpcTest_Try( "member.give_order", { npc = soldier, kind = "withdraw", goal = top } )
 		printt( "NPC test: at", soldier.GetOrigin(), "to", top, "clip", soldier.GetCurrentSequenceName() )
 		wait 5.0
 	}
@@ -3674,19 +3763,26 @@ void function DEV_TestZiplineGun()
 
 void function TestRope_Thread( bool down )
 {
-	string watchFor = "aim at a roof or a ledge that cannot be walked to: 2 soldiers shoot a zipline there, run up and jump onto it, the left hand on the line all the way, then step off"
+	string watchFor = "aim at a roof or a ledge that cannot be walked to: a friendly soldier shoots a zipline there, runs up and jumps onto it, the left hand on the line all the way, then steps off, and his mate comes after him"
 	if ( down )
-		watchFor = "stand on a roof or a cliff and aim at the ground below: 2 soldiers in front of you hang a rope and slide down it, the left hand on it all the way, and land as out of a dropship"
+		watchFor = "stand on a roof or a cliff and aim at the ground below: a friendly soldier hangs a rope and slides down it, the left hand on it all the way, lands as out of a dropship, and his mate comes after him"
 	entity player = NpcTest_Player()
 	vector goal = NpcTest_OnMesh( GetPlayerCrosshairOrigin( player ) )
 	int run = NpcTest_Begin( down ? "rappel" : "zipline gun", watchFor, "ropes.,soldier.ride_started,soldier.ride_ended,script.soldier_ride_ended" )
-	array<entity> soldiers = NpcTest_Squad( "rifleman,smg", file.testTeam, NpcTest_Place( player, 120.0, 0.0 ), player.EyeAngles().y )
+	vector ornull before = NpcTest_Before( player, 120.0 )
+	if ( before == null )
+		return
+	if ( !down && !NpcTest_LineFits( expect vector( before ), goal ) )
+		return
+	array<entity> soldiers = NpcTest_Squad( "rifleman,smg", player.GetTeam(), expect vector( before ), player.EyeAngles().y )
 	if ( soldiers.len() == 0 )
 		return
 	foreach ( entity soldier in soldiers )
 	{
-		if ( IsAlive( soldier ) )
-			NpcTest_Set( down ? "ropes.may_rappel" : "ropes.may_zipline", soldier, true )
+		if ( !IsAlive( soldier ) )
+			continue
+		NpcTest_Set( "ropes.may_rappel", soldier, down )
+		NpcTest_Set( "ropes.may_zipline", soldier, !down )
 	}
 	printt( "NPC test: from", soldiers[0].GetOrigin(), "to", goal )
 	NpcTest_Call( "ropes.go", { soldier = soldiers[0], position = goal } )

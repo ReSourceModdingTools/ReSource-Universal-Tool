@@ -549,7 +549,7 @@ void BreachCore::stand(BreachWorld& world, Job& job, double now)
     {
         if (!man.called)
             continue;
-        if (!man.there && static_cast<double>(distance_2d(man.at, man.goal)) <= settings_.reach)
+        if (!man.there && at_goal(man.at, man.goal, settings_.reach))
         {
             man.there = true;
             world.stop_going(man.who);
@@ -733,8 +733,7 @@ void BreachCore::begin_entry(BreachWorld& world, Job& job, double now)
     spatial::ClearingPlan now_open =
         world.plan(job.men.front().at, job.at + job.inward * static_cast<float>(settings_.reach), job.men.size());
     if (now_open.found && !now_open.interior.empty() &&
-        static_cast<double>(distance_2d(now_open.threshold.centre, job.at)) <=
-            static_cast<double>(job.plan.threshold.width))
+        at_goal(now_open.threshold.centre, job.at, static_cast<double>(job.plan.threshold.width)))
         job.plan = std::move(now_open);
     job.corners.clear();
     for (const spatial::HiddenCorner& corner : job.plan.corners)
@@ -840,7 +839,7 @@ void BreachCore::enter(BreachWorld& world, Job& job, bool fight, double now)
         }
         if (!man.there)
         {
-            if (static_cast<double>(distance_2d(man.at, man.goal)) > settings_.reach && now < man.due)
+            if (!at_goal(man.at, man.goal, settings_.reach) && now < man.due)
                 continue;
             man.there = true;
             if (!fight)

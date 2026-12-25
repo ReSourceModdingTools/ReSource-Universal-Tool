@@ -175,7 +175,7 @@ void PlaceFinder::walk_patrol(SquadId squad)
     if (own.way.empty() || !row || !group)
         return;
     const double close = core_.settings().planning.arrive_radius + crowd(*row, squad);
-    if (static_cast<double>(distance_2d(group->centre(), own.way[own.next % own.way.size()])) <= close)
+    if (at_goal(group->centre(), own.way[own.next % own.way.size()], close))
         own.next = (own.next + 1) % own.way.size();
 }
 

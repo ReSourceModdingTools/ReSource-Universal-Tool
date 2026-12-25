@@ -69,6 +69,7 @@ struct FakeWorld final : PlannerWorld
     std::vector<std::string> purposes; // what he carries serves these
     double ridden = std::numeric_limits<double>::infinity();
     bool reaches = true; // a way to any place
+    double way_exposed = 0; // seconds of that way in view of somebody
 
     bool has_activity(Handle, std::string_view activity) const override
     {
@@ -105,6 +106,7 @@ struct FakeWorld final : PlannerWorld
         out.id = 900;
         out.position = place;
         out.travel_s = distance(place, at) / kSpeed;
+        out.exposed_s = way_exposed;
         return Mend::done;
     }
     double ridden_ago(Handle, Handle) const override
@@ -184,6 +186,7 @@ struct Scene
     double now = kStart;
     bool walking = false;
     bool stuck = false; // the game does not move him
+    float pace = kSpeed; // how fast it does
     std::uint64_t seen_through = 0; // this place was weighed as cover and is none
     Vec3 target;
     int legs = 0;
@@ -217,7 +220,7 @@ struct Scene
         }
         if (walking && !stuck)
         {
-            const float reach = kSpeed * static_cast<float>(kStep);
+            const float reach = pace * static_cast<float>(kStep);
             const float away = distance(target, facts.position);
             facts.position = away <= reach ? target : facts.position + normalized(target - facts.position) * reach;
             if (away <= reach)
@@ -2118,6 +2121,72 @@ void exploit_tests()
     check(!broken.heard("member.exploits"), "a broken man uses no chance");
 }
 
+// Orders to another floor, with the places of 2 that went wrong in the game.
+void floor_tests()
+{
+    const auto spot_at = [](std::uint64_t id, const Vec3& at) {
+        SpotChoice out = cover_at(id, 0);
+        out.position = at;
+        return out;
+    };
+    const auto told = [](Scene& scene, const Vec3& from, const Vec3& to) {
+        scene.facts.position = from;
+        scene.facts.body_height = 72;
+        MemberOrder order = advance_to(0, scene.now);
+        order.goal = to;
+        scene.planner.give(order, scene.now, scene.settings);
+    };
+    const Vec3 street{-9279.66f, -23.382f, 53200.031f}, roof{-9125.709f, 38.044f, 53472.031f};
+    const Vec3 under{-9157.7f, -2, 53204};
+    const auto on = [](const Scene& scene, const Vec3& goal) {
+        return at_goal(scene.facts.position, goal, scene.settings.goal_radius, 72);
+    };
+    Scene up;
+    told(up, street, roof);
+    up.world.places = {spot_at(1, street), spot_at(2, under)};
+    check(up.until_done(30) > 0 && up.last.order_success && on(up, roof),
+          "a soldier told to go to a roof is done on the roof, not below it");
+
+    const Vec3 crest{-8869.7f, -98, 53472}, ground{-8855.5f, -262, 53200};
+    Scene down;
+    told(down, crest, ground);
+    down.world.places = {spot_at(1, {-8873.7f, -98, 53476})};
+    check(down.until_done(30) > 0 && down.last.order_success && on(down, ground),
+          "nor is he done on the roof when he is told to go down");
+
+    Scene covered_up;
+    told(covered_up, street, roof);
+    const Vec3 parapet = roof + Vec3{120, 0, 0};
+    covered_up.world.places = {spot_at(1, street), spot_at(2, under), spot_at(3, parapet)};
+    covered_up.until_leg(5);
+    check(covered_up.target.z == parapet.z && covered_up.target.x == parapet.x, "cover on that floor goes first");
+
+    Scene no_way;
+    told(no_way, street, roof);
+    no_way.world.places = {spot_at(1, street), spot_at(2, under)};
+    no_way.world.reaches = false;
+    check(no_way.until_done(30) > 0 && !no_way.last.order_success && no_way.legs == 0,
+          "without a way to that floor he says so and stays");
+
+    Scene watched;
+    const Vec3 off = street + Vec3{-200, 0, 0};
+    told(watched, off, roof);
+    watched.world.places = {spot_at(1, off), spot_at(2, under)};
+    watched.world.way_exposed = 2;
+    watched.facts.has_threat = watched.facts.threat_watching = true;
+    watched.facts.threat_at = street + Vec3{-3000, 0, 0};
+    watched.until_leg(5);
+    check(watched.target.z == under.z, "under fire he takes the cover on the way there");
+    check(watched.until_done(30) > 0 && !watched.last.order_success, "which is not the end of his order");
+
+    Scene strolls;
+    strolls.pace = 32;
+    strolls.world.places = {cover_at(1, 0), cover_at(2, 400)};
+    strolls.planner.give(advance_to(400, strolls.now), strolls.now, strolls.settings);
+    check(strolls.until_done(30) > 0 && strolls.last.order_success && strolls.legs == 1,
+          "a leg he walks in peace is not given up because a run is faster");
+}
+
 void face_tests()
 {
     Scene scene;
@@ -2178,6 +2247,7 @@ const npci_tests::Suite suite("member", [] {
     act_tests();
     flinch_tests();
     exploit_tests();
+    floor_tests();
     face_tests();
     body_book_tests();
 });

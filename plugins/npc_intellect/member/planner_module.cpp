@@ -1014,6 +1014,8 @@ MemberFacts Planner::gather(Handle who, Row& row, const BodyFacts& body, const S
     MemberFacts out;
     out.now = now;
     out.position = body.origin;
+    if (world_)
+        out.body_height = static_cast<double>(world_->body().height);
     out.relaxed = alert == AlertLevel::relaxed && row.threats.empty() && body.enemy == kNoHandle;
     row.corner = body.corner;
     out.steps_out = steps_out(body.corner);

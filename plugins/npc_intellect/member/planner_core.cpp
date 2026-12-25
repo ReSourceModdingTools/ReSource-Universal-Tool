@@ -444,6 +444,8 @@ bool MemberPlanner::choose(const MemberFacts& facts, const Wish& wish, PlannerWo
         // What the place was weighed at is worth nothing against what he sees there: it does not hide him.
         if (!facts.in_cover && stands_at(spot, facts, settings))
             continue;
+        if (wish.same_floor && wish.goal && !same_floor(spot.position, *wish.goal, facts.body_height))
+            continue;
         if (wish.nearer && distance(spot.position, *wish.nearer) + settings.arrive_radius >
                                distance(facts.position, *wish.nearer))
             continue;
@@ -850,7 +852,7 @@ void MemberPlanner::react(Reflex wanted, const DangerFact* danger, const MemberF
     if (choose(facts, wish, world, settings, spot))
         start(spot, kind, by, true, facts, settings, out);
     else if (!facts.in_cover && intention_.has_fallback &&
-             distance_2d(facts.position, intention_.fallback) > settings.arrive_radius)
+             !at_goal(facts.position, intention_.fallback, settings.arrive_radius, facts.body_height))
     {
         // No cover is known here. The place he came from was one.
         spot = SpotChoice();
@@ -887,8 +889,8 @@ void MemberPlanner::follow(const MemberFacts& facts, PlannerWorld& world, const 
         way_lost_ = !arrived;
     }
     else
-        arrived = facts.leg_arrived ||
-                  distance_2d(facts.position, current_.steps[intention_.current]) <= settings.arrive_radius;
+        arrived = facts.leg_arrived || at_goal(facts.position, current_.steps[intention_.current],
+                                               settings.arrive_radius, facts.body_height);
     if (halted_ || (arrived && intention_.has_limit && intention_.current == intention_.limit_step))
     {
         if (wait_at_limit(facts, settings, out))
@@ -924,8 +926,11 @@ void MemberPlanner::follow(const MemberFacts& facts, PlannerWorld& world, const 
         out.drop_token = true;
         return;
     }
+    // The time a leg takes is that of a run. Whom nobody threatens the game may let walk: while he moves, the leg
+    // itself tells when it fails.
+    const bool strolls = facts.moving && !facts.has_threat;
     const double expected = std::max(intention_.expected, settings.open_dwell_s);
-    if (!facts.leg_failed && !way_lost_ && (facts.busy || facts.now - at_.leg <= expected * settings.overrun_margin))
+    if (!facts.leg_failed && !way_lost_ && (facts.busy || strolls || facts.now - at_.leg <= expected * settings.overrun_margin))
         return;
     // Repair before anything is reported: the rest of the way when the ground changed, another spot near the same
     // goal, then the nearest cover at all.
@@ -957,6 +962,7 @@ void MemberPlanner::follow(const MemberFacts& facts, PlannerWorld& world, const 
     Wish wish;
     wish.around = goal;
     wish.goal = &goal;
+    wish.same_floor = has_order_ && order_.has_goal;
     wish.any_exposure = !facts.in_cover;
     SpotChoice spot;
     if ((!facts.in_cover || facts.can_go) && choose(facts, wish, world, settings, spot) &&
@@ -988,7 +994,7 @@ bool MemberPlanner::advanced(const MemberFacts& facts, const PlannerSettings& se
     if (!has_order_from_)
         return false;
     const double gained = order_.has_goal
-                              ? distance_2d(order_from_, order_.goal) - distance_2d(facts.position, order_.goal)
+                              ? distance(order_from_, order_.goal) - distance(facts.position, order_.goal)
                               : distance_2d(order_from_, facts.position);
     return gained > settings.arrive_radius;
 }
@@ -1034,7 +1040,9 @@ void MemberPlanner::obey(const MemberFacts& facts, PlannerWorld& world, const Pl
         }
         return;
     }
-    if (distance_2d(facts.position, order_.goal) <= settings.goal_radius || reached)
+    // Under or above the goal he is not there, and cover on the way to another floor is no end of the order.
+    const bool on_floor = same_floor(facts.position, order_.goal, facts.body_height);
+    if (at_goal(facts.position, order_.goal, settings.goal_radius, facts.body_height) || (reached && on_floor))
     {
         finish(true, std::string(), out);
         return;
@@ -1046,11 +1054,22 @@ void MemberPlanner::obey(const MemberFacts& facts, PlannerWorld& world, const Pl
     Wish wish;
     wish.around = order_.goal;
     wish.goal = &order_.goal;
+    wish.same_floor = true;
     wish.to_limit = true;
     wish.any_exposure = !facts.in_cover;
     SpotChoice spot;
     std::vector<SpotChoice> all;
     std::string refused;
+    const auto go = [&](const SpotChoice& to) {
+        if (facts.in_cover && !order_.at_risk && !(facts.can_go && order_.may_move))
+        {
+            out.want_token = true;
+            at_.waiting = -1; // a way is free
+            intention_.status = "waiting for his turn";
+            return;
+        }
+        start(to, order_.kind, Precedence::order, order_.at_risk, facts, settings, out);
+    };
     const bool found = choose(facts, wish, world, settings, spot, nullptr, &all, &refused);
     const bool stays = found && facts.in_cover && (spot.id == current_.id || stands_at(spot, facts, settings));
     if (found && !(stays && !refused.empty() && !advanced(facts, settings)))
@@ -1062,15 +1081,43 @@ void MemberPlanner::obey(const MemberFacts& facts, PlannerWorld& world, const Pl
             finish(true, std::string(), out); // nothing nearer can be had
             return;
         }
-        if (facts.in_cover && !order_.at_risk && !(facts.can_go && order_.may_move))
+        go(spot);
+        return;
+    }
+    // No cover to be had on that floor: like the game's own assault point he goes to the place itself.
+    const bool other_floor = std::any_of(all.begin(), all.end(), [&](const SpotChoice& at) {
+        return !same_floor(at.position, order_.goal, facts.body_height);
+    });
+    if (!found && (!on_floor || other_floor))
+    {
+        SpotChoice way;
+        const Mend way_there = world.way_to(npc_, order_.goal, way);
+        if (way_there == Mend::waiting)
         {
-            out.want_token = true;
-            at_.waiting = -1; // a way is free
-            intention_.status = "waiting for his turn";
+            at_.order = facts.now;
             return;
         }
-        start(spot, order_.kind, Precedence::order, order_.at_risk, facts, settings, out);
-        return;
+        if (way_there == Mend::done)
+        {
+            way.open = true;
+            way.has_limit = worth_a_stop(way, settings);
+            const std::string_view refusal =
+                facts.in_cover ? way_refused(way, wish.to_limit, facts, settings) : std::string_view();
+            if (refusal.empty())
+            {
+                go(way);
+                return;
+            }
+            refused = refusal;
+            // Not in 1 go under fire. Cover on the way there brings him nearer, the order goes on from it.
+            wish.same_floor = false;
+            wish.nearer = &order_.goal;
+            if (choose(facts, wish, world, settings, spot))
+            {
+                go(spot);
+                return;
+            }
+        }
     }
     // Better places are there and he can have none of them now. He keeps his own while he waits.
     if (stays && spot.id != current_.id)

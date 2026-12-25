@@ -169,6 +169,7 @@ struct MemberFacts
 {
     double now = 0;
     Vec3 position;
+    double body_height = std::numeric_limits<double>::max(); // what is higher or lower than this is another floor
     bool relaxed = false; // no threat, no suspicion
     bool in_cover = false;
     bool moving = false;
@@ -573,6 +574,7 @@ class MemberPlanner
     {
         Vec3 around;
         const Vec3* goal = nullptr;
+        bool same_floor = false;   // only spots on the floor of the goal
         bool any_exposure = false; // already in the open, or the spot is lost
         bool avoid_current = false;
         bool nearest = false; // speed before quality

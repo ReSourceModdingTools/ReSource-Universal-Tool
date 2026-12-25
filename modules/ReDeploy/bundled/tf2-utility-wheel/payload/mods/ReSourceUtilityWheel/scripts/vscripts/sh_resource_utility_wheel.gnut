@@ -55,7 +55,7 @@ struct
 
 void function UtilityWheel_Init()
 {
-	foreach ( id in split( GetConVarString( "resource_wheel_items" ), WHITESPACE_CHARACTERS ) )
+	foreach ( string id in split( GetConVarString( "resource_wheel_items" ), WHITESPACE_CHARACTERS ) )
 	{
 		if ( id != "" && !file.listed.contains( id ) )
 			file.listed.append( id )
@@ -100,7 +100,7 @@ array<string> function UtilityWheel_GetItems()
 		if ( id in file.registered || UtilityWheel_IsInstalledWeapon( index ) )
 			items.append( id )
 	}
-	foreach ( id in file.registeredOrder )
+	foreach ( string id in file.registeredOrder )
 	{
 		if ( !items.contains( id ) )
 			items.append( id )
@@ -220,7 +220,7 @@ bool function UtilityWheel_EquipOrdnance( entity player, string weaponClass )
 	if ( IsValid( old ) )
 	{
 		array<string> known = GetWeaponMods_Global( weaponClass )
-		foreach ( mod in old.GetMods() )
+		foreach ( string mod in old.GetMods() )
 		{
 			if ( known.contains( mod ) )
 				mods.append( mod )
@@ -257,7 +257,7 @@ bool function UtilityWheel_Open( entity player )
 array<CommsMenuOptionData> function UtilityWheel_MakeOptions()
 {
 	array<CommsMenuOptionData> options
-	foreach ( id in UtilityWheel_GetItems() )
+	foreach ( string id in UtilityWheel_GetItems() )
 	{
 		CommsMenuOptionData option
 		option.optionType = eOptionType.UTILITY_ITEM

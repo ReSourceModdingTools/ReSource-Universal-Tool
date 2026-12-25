@@ -17,7 +17,7 @@ const string ATTACK_KEY = "resource_melee_attack_weapon"
 
 void function ResourceTF2Melee_Precache()
 {
-	foreach ( weaponClass in WEAPONS )
+	foreach ( string weaponClass in WEAPONS )
 	{
 		PrecacheWeapon( weaponClass )
 		PrecacheWeapon( ResourceTF2Melee_GetAttackWeapon( weaponClass ) )

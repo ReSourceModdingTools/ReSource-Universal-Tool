@@ -23,7 +23,7 @@ void function ClientCodeCallback_ReSourceUtilityWheelMelee_ModInit()
 
 void function UtilityWheelMelee_Register()
 {
-	foreach ( weaponClass in ResourceTF2Melee_GetWeapons() )
+	foreach ( string weaponClass in ResourceTF2Melee_GetWeapons() )
 	{
 		if ( !UtilityWheel_IsListed( weaponClass ) )
 			continue

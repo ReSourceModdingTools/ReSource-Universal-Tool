@@ -285,8 +285,30 @@ def adapt_s3_shot_type(text: str) -> str:
     return rewrite_weapon_config(text, settings={'ballistic_type': 'hitscan'})
 
 
+# The name TF2 gives the lock-on display of a smart ammo weapon -> the same display in S3. TF2's "default" has no twin.
+S3_LOCK_DISPLAYS = {
+    'pilot_pistol': 'smart_pistol',
+    'pilot_launcher': 'rocket_launcher',
+    'titan_missile': 'homing_rockets',
+    'titan_target_missile': 'shoulder_rockets',
+}
+
+
+def adapt_s3_lock_display(text: str) -> str:
+    """Name the lock-on display, the screen of the Archer among them, under the key S3 reads.
+
+    S3 has the displays of TF2 but picks one by smart_ammo_hud_type. Without that key it goes by the class name of
+    TF2's own weapons, so a weapon with another class name gets an empty screen.
+    """
+    settings = {k.casefold(): v for k, v in scalar_settings(text).items()}
+    display = S3_LOCK_DISPLAYS.get(settings.get('smart_ammo_hud_lock_style', '').casefold())
+    if not display or 'smart_ammo_hud_type' in settings:
+        return text
+    return rewrite_weapon_config(text, settings={'smart_ammo_hud_type': display})
+
+
 def adapt_s3_weapon_config(text: str) -> str:
-    text = adapt_s3_shot_type(text)
+    text = adapt_s3_lock_display(adapt_s3_shot_type(text))
     return adapt_s3_lifetime_shots(
         adapt_s3_toss_flags(
             adapt_s3_ui_sources(

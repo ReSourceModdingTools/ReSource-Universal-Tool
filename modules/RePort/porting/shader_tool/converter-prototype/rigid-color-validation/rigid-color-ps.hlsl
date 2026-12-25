@@ -169,7 +169,9 @@ cbuffer Material : register(b0) {
 #endif
 #endif
 #if defined(RESOURCE_EMISSIVE_SCREEN_EDGE) || defined(RESOURCE_EMISSIVE_RIM)
-    float3 emissiveEdge : packoffset(c8.y);
+    float emissiveEdgeExponent : packoffset(c8.y);
+    float emissiveEdgeInner : packoffset(c8.z);
+    float emissiveEdgeOuter : packoffset(c8.w);
 #endif
 #ifdef RESOURCE_SOURCE_UVS
     float4 sourceUvFields[6] : packoffset(c25);
@@ -868,7 +870,7 @@ Output main(Input input) {
 #endif
 #if defined(RESOURCE_EMISSIVE_SCREEN_EDGE) || defined(RESOURCE_EMISSIVE_RIM)
     float grazingEdge = max(0, 1 - abs(dot(normalize(input.normal), view)));
-    emissive *= max(0, lerp(emissiveEdge.y, emissiveEdge.z, pow(grazingEdge, emissiveEdge.x)));
+    emissive *= max(0, lerp(emissiveEdgeInner, emissiveEdgeOuter, pow(grazingEdge, emissiveEdgeExponent)));
 #endif
 #ifdef RESOURCE_TF_ENTITY_EMISSIVE
     emissive *= entityColor;

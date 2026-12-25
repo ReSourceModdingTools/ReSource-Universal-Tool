@@ -84,6 +84,12 @@ FIELD_MAP = {
     'tsaaresponsiveflag': 'responsive',
 }
 DEFAULT_USED = {}
+# The emissive light by the angle of the surface to the view.
+EMISSIVE_RIM = {
+    'emissiveedgefadeexponent': 'emissiveedgeexponent',
+    'emissiveedgefadeinner': 'emissiveedgeinner',
+    'emissiveedgefadeouter': 'emissiveedgeouter',
+}
 
 
 def number(value):

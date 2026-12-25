@@ -3,6 +3,7 @@
 from pathlib import Path
 import sys
 import unittest
+from unittest import mock
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path[:0] = [str(ROOT / 'modules/RePort/porting/shader_tool'), str(ROOT / 'modules/RePort/porting/shader_tool/converter-prototype')]
@@ -47,6 +48,24 @@ sample_indexable(texture2d)(float,float,float,float) r1.xyz, r2.xyxx, t4.xyzw, s
         self.assertIsNone(source_uvs.translate(HEAD + 'sincos r2.x, r2.y, v0.x\n' + sample, {'4'}))
         self.assertIsNone(source_uvs.translate(HEAD + 'mov r2.xy, v0.xyxx\nif_nz r0.x\n' + sample, {'4'}))
         self.assertIsNone(source_uvs.translate(HEAD + 'mov r2.xy, v0.xyxx\n' + sample, {'0', '4'}))
+
+    def test_a_transform_of_one_texture_does_not_move_the_others(self):
+        text = HEAD + '''dp2 r1.x, v0.xyxx, cb0[0].xyxx
+dp2 r1.y, v0.xyxx, cb0[0].zwzz
+sample_indexable(texture2d)(float,float,float,float) r2.xyz, v0.xyxx, t0.xyzw, s2
+sample_indexable(texture2d)(float,float,float,float) r3.xyz, r1.xyxx, t17.xyzw, s2
+'''
+        with mock.patch.object(source_uvs, '_programs', lambda path: (text,)):
+            self.assertEqual([False, True, None], [source_uvs.moved('x', slot) for slot in ('0', '17', '4')])
+
+
+class EmissiveRimTests(unittest.TestCase):
+    def test_every_field_of_the_edge_fade_has_a_place_in_the_target_shader(self):
+        from import_compatible_wld import EMISSIVE_RIM
+
+        shader = (Path(source_uvs.__file__).parent / 'rigid-color-validation/rigid-color-ps.hlsl').read_text(encoding='utf-8').casefold()
+        for name in EMISSIVE_RIM.values():
+            self.assertIn(f'float {name} : packoffset(', shader)
 
 
 if __name__ == '__main__':

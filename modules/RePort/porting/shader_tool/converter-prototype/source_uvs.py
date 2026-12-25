@@ -149,6 +149,12 @@ def _programs(path):
     return tuple(disassemble(code) for code in distinct)
 
 
+def moved(path, slot):
+    """True if the first transform of the source moves this texture, False if it does not, None if that cannot be told."""
+    place = next((p for text in _programs(str(path)) if (p := translate(text, {slot}))), None)
+    return None if place is None else any(f'sourceUvFields[{row}]' in axis for axis in place[slot] for row in (0, 1))
+
+
 def flags(path, roles, registers):
     """The lines that make the target shader sample as the source does, or None if it has a texture without a place for its UV.
 

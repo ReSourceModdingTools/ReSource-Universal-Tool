@@ -12,6 +12,7 @@ from pathlib import Path
 import struct
 
 from import_compatible_wld import (
+    EMISSIVE_RIM,
     number,
     source_shader,
     source_fields,
@@ -485,6 +486,14 @@ def _emit_surface(
             b'#define RESOURCE_LAYER_UV 1\n' if 'uv2rotscalex' in fields else b'#define RESOURCE_LAYER_SECOND_UV1 1\n'
         )
     surface_uv = 'uv1rotscalex' in fields and kind in ('cutout', 'opaque', 'unlit')
+    if surface_uv and '17' in roles:
+        from source_uvs import moved
+
+        # The transform can belong to the emissive multiply map alone.
+        surface_uv = moved(shader, '0') is not False
+    emissive_rim = '4' in roles and EMISSIVE_RIM.keys() <= fields.keys()
+    if emissive_rim:
+        flags += b'#define RESOURCE_EMISSIVE_RIM 1\n'
     if surface_uv:
         flags += b'#define RESOURCE_SURFACE_UV 1\n'
     if vertex_tint:
@@ -567,6 +576,8 @@ def _emit_surface(
             extra.update(uv1rotscalex='detailuvx', uv1rotscaley='detailuvy', uv1translate='detailuvtranslate')
         if '4' in roles:
             extra['emissivetint'] = 'emissivetint'
+            if emissive_rim:
+                extra.update(EMISSIVE_RIM)
             if '17' in roles and extra.get('uv1rotscalex') != 'detailuvx':
                 extra.update(uv1rotscalex='emissiveuvx', uv1rotscaley='emissiveuvy', uv1translate='emissivescroll')
         if kind == 'cutout':

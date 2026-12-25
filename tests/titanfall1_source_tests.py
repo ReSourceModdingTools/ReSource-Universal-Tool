@@ -175,6 +175,7 @@ class ChosenAnimations(unittest.TestCase):
 
         names = ['models/b.mdl', 'models/a.mdl']
         self.assertEqual(included_routes(set_includes(model(['m']), names)), names)
+        self.assertEqual(included_routes(set_includes(model(['m']), ['models//b.mdl', 'models/a.mdl'])), names)
 
 
 class PreparedSet(unittest.TestCase):

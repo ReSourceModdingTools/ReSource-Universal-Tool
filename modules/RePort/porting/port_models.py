@@ -659,10 +659,13 @@ def _source_metadata(data):
 
 
 def included_routes(data):
-    """The paths of the models that hold this model's animations, for every Source version that RUT converts."""
+    """The paths of the models that hold this model's animations, for every Source version that RUT converts.
+
+    Some of Respawn's own models write a path with doubled slashes; the games find the files all the same.
+    """
     from resource_model.source_project import _declared_includes
 
-    return [name.replace('\\', '/') for _, name in _declared_includes(data)]
+    return [re.sub(r'[\\/]+', '/', name) for _, name in _declared_includes(data)]
 
 
 def included_model_graph(source):

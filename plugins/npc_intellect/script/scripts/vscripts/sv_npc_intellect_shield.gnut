@@ -169,7 +169,7 @@ void function ShieldWallBegins( entity npc, entity drone, ShieldWall wall, float
     sphere.SetOrigin( origin + <0, 0, radius - 64> )
     SetTeam( sphere, npc.GetTeam() )
     DispatchSpawn( sphere )
-    sphere.Fire( "Enable" )
+    EntFireByHandle( sphere, "Enable", "", 0, null, null )
     sphere.SetInvulnerable()
 
     entity color = CreateEntity( "info_placement_helper" )

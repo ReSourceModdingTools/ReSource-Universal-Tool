@@ -200,6 +200,7 @@ string function UpgradeLine( entity player, int index )
 """,
     'titan/sh_ion_energy.gnut': 'void function FlashEnergyNeeded_Bar( int neededEnergy )\n{\n}\n',
     'titan/cl_tone_hud.gnut': 'void function A()\n{\n\tRuiSetInt( rui, "a", 1 )\n}\n',
+    'client/cl_titan_cockpit_sounds.gnut': 'void function A( entity player )\n{\n\tstring titanName = "vanguard"//GetTitanCharacterName( player )\n}\n',
     'titan/_titan_hotdrop.gnut': 'void function A( entity titan, vector origin, entity player )\n{\n\torigin = ModifyOriginForDrop( origin, a, b, c, d )\n}\n',
     'weapons/cl_smart_ammo.gnut': """void function A( entity player )
 {

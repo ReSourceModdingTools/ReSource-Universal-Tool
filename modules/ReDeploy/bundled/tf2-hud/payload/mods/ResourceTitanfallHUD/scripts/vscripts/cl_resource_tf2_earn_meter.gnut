@@ -1,5 +1,6 @@
 // The bottom left of the Titanfall 2 HUD: the meter for Titan and boost, the boost in the hand slot, the earn popup.
 global function ResourceTF2EarnMeter_AddClient
+global function ResourceTF2EarnMeter_HasNetworkVar
 global function ServerCallback_ResourceTF2Earn_Points
 global function ServerCallback_ResourceTF2Earn_RewardReady
 
@@ -34,11 +35,11 @@ void function ResourceTF2EarnMeter_AddClient( entity clientPlayer )
     thread RunMeter( clientPlayer )
     thread RunBoost( clientPlayer )
     // The mod with the batteries registers these. Without it there is nothing to show.
-    if ( HasNetworkVar( "batteryCount" ) && HasNetworkVar( "batteryOnBack" ) )
+    if ( ResourceTF2EarnMeter_HasNetworkVar( "batteryCount" ) && ResourceTF2EarnMeter_HasNetworkVar( "batteryOnBack" ) )
         thread RunBattery( clientPlayer )
 }
 
-bool function HasNetworkVar( string name )
+bool function ResourceTF2EarnMeter_HasNetworkVar( string name )
 {
     return SafeCallFunctionInt( "GetNetworkedVariableIndex", -1, [ "\"" + name + "\"" ] ) >= 0
 }

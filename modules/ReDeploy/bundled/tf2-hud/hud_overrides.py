@@ -342,6 +342,15 @@ def titan_energy(edit):
     edit.enter('FlashEnergyNeeded_Bar', ['ResourceTitanHUD_FlashEnergyNeeded( neededEnergy )'])
 
 
+def cockpit_sounds(edit):
+    """The engine of the Titan the player is in. A Titan whose sound this game does not have keeps the one Season 3 plays for all."""
+    edit.sub(
+        'play the engine of the own Titan', r'^([^\S\n]*)string titanName = ("\w+")//GetTitanCharacterName\( player \)$',
+        lambda m: f'{m[1]}string titanName = ResourceTitanHUD_GetTitanName( player )\n'
+        f'{m[1]}if ( !DoesAliasExist( "titan_" + titanName + "_int_engine" ) )\n{m[1]}\ttitanName = {m[2]}',
+    )
+
+
 def titanfall(edit):
     """The server tells the owner of a falling Titan where and when it lands. A Titan that comes without a player has its owner itself."""
     edit.sub(
@@ -402,6 +411,7 @@ def scripts(overviews):
         VSCRIPTS + 'client/rui/cl_weapon_status.gnut': weapon_status,
         VSCRIPTS + 'client/cl_titan_cockpit.nut': titan_cockpit,
         VSCRIPTS + 'titan/sh_ion_energy.gnut': titan_energy,
+        VSCRIPTS + 'client/cl_titan_cockpit_sounds.gnut': cockpit_sounds,
         VSCRIPTS + 'titan/cl_tone_hud.gnut': wrapped,
         VSCRIPTS + 'titan/_titan_hotdrop.gnut': titanfall,
         VSCRIPTS + 'weapons/cl_smart_ammo.gnut': warnings,

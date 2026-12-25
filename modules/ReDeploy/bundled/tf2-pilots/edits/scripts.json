@@ -1424,6 +1424,16 @@
     ""
    ],
    [
+    1937,
+    0,
+    "\tunreachable\n"
+   ],
+   [
+    2071,
+    3,
+    "GetActiveWeapon( eActiveInventorySlot.mainHand )"
+   ],
+   [
     2095,
     87,
     ""

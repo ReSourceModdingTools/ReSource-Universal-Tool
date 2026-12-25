@@ -186,6 +186,13 @@ class PhaseLook(unittest.TestCase):
         boosts = (self.SCRIPTS / 'sh_resource_tf2_boosts.gnut').read_text('utf-8')
         self.assertNotRegex(boosts, r'(?<!\w)(Cancel)?PhaseShift\(')
 
+    def test_the_phase_script_meets_the_rules_of_the_season_3_compiler_and_engine(self):
+        edits = json.loads((self.FOLDER / 'edits/scripts.json').read_text('utf-8'))
+        texts = [text for _, _, text in edits['scripts/vscripts/weapons/resource_tf2_sh_phase_shift.gnut']['edits']]
+        # A typed function that ends in if and else needs the keyword; the active weapon is asked for by slot.
+        self.assertTrue(any(text.strip() == 'unreachable' for text in texts))
+        self.assertIn('GetActiveWeapon( eActiveInventorySlot.mainHand )', texts)
+
     def test_the_scripts_load_and_the_colours_have_the_name_the_script_asks_for(self):
         listed = (self.SCRIPTS / 'scripts.rson').read_text('utf-8')
         self.assertLess(listed.index('resource_tf2_phase_look.gnut'), listed.index('resource_tf2_sh_phase_shift.gnut'))

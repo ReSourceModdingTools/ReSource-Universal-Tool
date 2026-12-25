@@ -1,0 +1,19 @@
+{
+  "format": "resource-bundled-mod-v1",
+  "label": "Titanfall 1 Robots",
+  "about": "The robots of Titanfall 1 for Season 3: the Spectres of both sides and of the Corporate level with the parts they lose, the Marvin, the hovering AGP and the 2 turrets. They move like the Titanfall 2 ones and keep the Titanfall 1 clips those lack. The models come from your own unpacked Titanfall 1 files, the animations and material types from your own Titanfall 2. The server and every player need it.",
+  "category": "titanfall2",
+  "order": 91,
+  "needs": [
+    "tf2-robot-npcs"
+  ],
+  "sources": [
+    "tf1",
+    "tf2"
+  ],
+  "mods": [
+    "TF1Robots"
+  ],
+  "payload": "payload",
+  "recipe": "recipe.py"
+}

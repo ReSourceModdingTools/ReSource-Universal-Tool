@@ -1,0 +1,8 @@
+#base "npc_marvin.txt"
+
+npc_marvin_tf1
+{
+    DefaultModelName "@models/robots/marvin/marvin.mdl@"
+    DefaultModelName_IMC "@models/robots/marvin/marvin.mdl@"
+    DefaultModelName_MIL "@models/robots/marvin/marvin.mdl@"
+}

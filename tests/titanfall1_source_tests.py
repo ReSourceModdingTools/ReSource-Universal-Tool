@@ -202,6 +202,38 @@ class PreparedSet(unittest.TestCase):
                 source.add_models(['models/x/none.mdl'])
 
 
+class Counterparts(unittest.TestCase):
+    def test_the_longest_start_counts_and_a_model_without_libraries_keeps_its_own(self):
+        import json
+
+        sys.path.insert(0, str(ROOT / 'modules/ReBuild/ai_authoring'))
+        import npc_mods
+        import source_set
+
+        with tempfile.TemporaryDirectory() as folder:
+            base = Path(folder)
+            names = ['models/r/a/one.mdl', 'models/r/b/two.mdl', 'models/r/a/gib.mdl', 'models/other/x.mdl']
+            for name in names:
+                path = base / 'game' / name
+                path.parent.mkdir(parents=True, exist_ok=True)
+                data = model(['m'])
+                path.write_bytes(data if 'gib' in name else set_includes(data, ['models/own.mdl']))
+            plan = base / 'plan.json'
+            plan.write_text(json.dumps({'counterparts': {'models/r/': 'far', 'models/r/a/': 'near'}, 'clips_below': 'p', 'extra': names}))
+            job = mock.Mock(sources={'one': base / 'game', 'two': base}, work=base / 'work')
+            with (
+                mock.patch.object(npc_mods, 'marked_models', return_value=[]),
+                mock.patch.object(npc_mods, 'port', return_value={}) as port,
+                mock.patch.object(source_set.SourceSet, 'animate_like') as like,
+                mock.patch.object(source_set.SourceSet, 'add_materials', return_value=[]),
+                mock.patch.object(universal_tf2port, 'Source'),
+                mock.patch.object(universal_tf2port, 'Tools'),
+            ):
+                npc_mods.port_with_counterparts(job, base, 'pack', plan, 'one', 'two')
+            self.assertEqual([call.args[:2] for call in like.call_args_list], [(names[0], 'near'), (names[1], 'far')])
+            self.assertEqual(port.call_args.kwargs['source'][0], 'one')
+
+
 class FinishedRoutes(unittest.TestCase):
     """What a porter gave each source file, read from the finished pak."""
 

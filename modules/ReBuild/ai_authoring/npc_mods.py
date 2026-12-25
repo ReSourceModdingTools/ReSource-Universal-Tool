@@ -68,6 +68,44 @@ def port(job, folder, pack, models=(), change=None, source=None):
     return routes
 
 
+def port_with_counterparts(job, folder, pack, plan_file, game, other):
+    """port, for the bodies of one game that take the animations of their counterparts in another.
+
+    plan_file: {"counterparts": {start of a model name: body of the other game}, "clips_below": folder for the clips only
+    this game has, "extra": models no text names, "looks": rules of texture_recolor that add skins}. The longest start
+    counts. A model that has no animation models, or no counterpart, keeps what it has.
+    """
+    import rut_paths
+
+    rut_paths.bootstrap()
+    from port_models import included_routes
+    from source_set import SourceSet
+    import rut_scratch
+    import texture_recolor
+    import universal_tf2port as tf2port
+
+    plan, root, work = json.loads(Path(plan_file).read_text(encoding='utf-8')), Path(job.sources[game]), Path(job.work)
+    extra, starts = plan.get('extra', []), plan.get('counterparts', {})
+    names = list(dict.fromkeys([*marked_models(folder), *extra]))
+    made = SourceSet(root, work / 'set')
+    made.add_models(names)
+    for rules in plan.get('looks', []):
+        looks = work / 'looks' / Path(rules).stem
+        texture_recolor.recolor(root, Path(texture_recolor.__file__).with_name('recolor_rules') / rules, None, looks)
+        made.lay_over(looks)
+    source = tf2port.Source(tf2port.Tools(), tf2port.load_profile(), other, job.sources[other])
+    for name in names:
+        start = max((s for s in starts if name.startswith(s)), key=len, default=None)
+        if start is not None and included_routes((made.folder / name).read_bytes()):
+            made.animate_like(name, starts[start], source, plan['clips_below'])
+    for name in made.add_materials():
+        job.report(f'No material file for {name}')
+    made.add_files(path.relative_to(root).as_posix() for path in sorted((root / 'scripts').glob('surfaceproperties*')))
+    routes = port(job, folder, pack, extra, source=(game, made.folder))
+    rut_scratch.remove(made.folder)
+    return routes
+
+
 def sounds(job, folder, name, needs=(), stock=(), root=None):
     """Bring the sounds the ported animations and the scripts of the mod ask for.
 

@@ -695,6 +695,7 @@
    "DeployableTurret_GetAISettingsForPlayer_AT": "ResourceTF2Ability_DeployableTurret_GetAISettingsForPlayer_AT",
    "DeployableTurret_SetAISettingsForPlayer_AP": "ResourceTF2Ability_DeployableTurret_SetAISettingsForPlayer_AP",
    "DeployableTurret_SetAISettingsForPlayer_AT": "ResourceTF2Ability_DeployableTurret_SetAISettingsForPlayer_AT",
+   "DispatchSpawn": "ResourceTF2Ability_DispatchSpawn",
    "DestroyOnDeathDelayed": "ResourceTF2Ability_DestroyOnDeathDelayed",
    "GetDeployableTurretPlacementInfo": "ResourceTF2Ability_GetDeployableTurretPlacementInfo",
    "GetSignifierName": "GetNetworkedClassName",

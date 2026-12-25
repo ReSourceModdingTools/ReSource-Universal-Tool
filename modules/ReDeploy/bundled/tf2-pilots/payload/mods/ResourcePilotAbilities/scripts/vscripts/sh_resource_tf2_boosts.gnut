@@ -20,6 +20,7 @@ global function ResourceTF2Boost_SetSelected
 global function ResourceTF2Boost_GrantReward
 global function ResourceTF2Boost_AddMeter
 global function ResourceTF2Boost_TrackTurret
+global function ResourceTF2Ability_DispatchSpawn
 global function ResourceTF2Boost_GetTurretCount
 global function ResourceTF2Boost_GetEntityReward
 global function ResourceTF2Boost_SetEntityReward
@@ -554,6 +555,19 @@ void function ResourceTF2Boost_Rewind( entity player )
         wait 0.1
     }
     player.SetVelocity( positions[0].velocity )
+}
+
+// The spawn script of Titanfall 2 gives an NPC the weapon of its spawn options, which hold the default weapon of its AI settings.
+// The one of Season 3 only fills the spawn options in, so an NPC without another source of weapons stays unarmed.
+void function ResourceTF2Ability_DispatchSpawn( entity npc )
+{
+    DispatchSpawn( npc )
+    if ( !IsValid( npc ) || npc.ai.mySpawnOptions_weapon == null )
+        return
+    TakeWeaponsForArray( npc, npc.GetMainWeapons() )
+    NPCDefaultWeapon weapon = expect NPCDefaultWeapon( npc.ai.mySpawnOptions_weapon )
+    npc.GiveWeapon( weapon.wep, WEAPON_INVENTORY_SLOT_ANY, weapon.mods )
+    npc.SetActiveWeaponByName( eActiveInventorySlot.mainHand, weapon.wep )
 }
 
 void function ResourceTF2Boost_TrackTurret( entity player, entity turret )

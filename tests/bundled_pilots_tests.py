@@ -281,6 +281,7 @@ class Bundles(unittest.TestCase):
     def test_the_sentry_placement_asks_for_the_class_name_season_3_has(self):
         words = recipe('tf2-pilots').edits('scripts.json')['scripts/vscripts/weapons/resource_tf2_mp_ability_turretweapon.nut']['words']
         self.assertEqual(words['GetSignifierName'], 'GetNetworkedClassName')
+        self.assertEqual(words['DispatchSpawn'], 'ResourceTF2Ability_DispatchSpawn')
 
     def test_season_3_scripts_keep_their_line_ends_and_text(self):
         module = recipe('tf2-pilots')

@@ -250,7 +250,7 @@ class HudTests(unittest.TestCase):
         source = types.SimpleNamespace(data={'patch_suffix': r'\((\d+)\)$', 'label': 'Titanfall 2'}, root=retail)
         said = []
         with (
-            mock.patch.object(module.tf2port, 'Tools'), mock.patch.object(module.tf2port, 'Source', return_value=source),
+            mock.patch.object(module.tf2port, 'Tools') as tools, mock.patch.object(module.tf2port, 'Source', return_value=source),
             mock.patch.object(convert, 'source_folder', lambda tools, source, name, work: folders[name]),
             mock.patch.object(convert, 'atlas_catalog', return_value={'rui/hud/gun': 'x.json'}),
             mock.patch.object(convert, 'key_caps', return_value=([], [], {'key_square_pc': 'ui/mine.rpak'})),
@@ -260,6 +260,7 @@ class HudTests(unittest.TestCase):
             mock.patch.object(convert.rui, 'convert_universal', self.convert),
             mock.patch.object(module.rui_lifetime, 'restarted_sources', return_value=[]),
         ):
+            tools.return_value.listed.return_value = [{'guid': module.tf2port.name_guid(f'ui/{w}.rpak')} for w in widgets if w != 'minimap_base']
             job = types.SimpleNamespace(game=game, sources={'tf2': retail}, output=parts, work=self.folder / 'work', report=said.append)
             convert.convert(job)
             job.output = output
@@ -298,6 +299,14 @@ class HudTests(unittest.TestCase):
         self.assertIn('// also ui/resource_titanfall_hud_ammo_counter_00c0ffee.rpak', contracts)
         self.assertNotIn('not_the_hud', contracts)
         self.assertNotIn('\r', contracts)
+
+    def test_a_widget_only_titanfall_2_has_is_the_handle_itself(self):
+        contracts = (self.build() / 'scripts/vscripts/cl_resource_titanfall_hud_contracts.gnut').read_text()
+        listed = contracts.split('bool function HasNativeWidget( asset source )')[1].split('return true')[0]
+        self.assertIn('case $"ui/minimap_base.rpak":', listed)
+        self.assertNotIn('ui/ammo_counter.rpak', listed)
+        checks = contracts.count('|| !HasNativeWidget( source ) )\n        return display\n    var nativeRui = ')
+        self.assertEqual(checks, contracts.count('var nativeRui = '))
 
     def test_every_script_of_the_mod_is_listed(self):
         scripts = self.build() / 'scripts/vscripts'

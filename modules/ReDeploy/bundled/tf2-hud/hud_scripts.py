@@ -43,9 +43,9 @@ def replacements(widgets):
     return {**{pak(own): new for own, new in ALIASES.items() if new in widgets}, **{pak(name): name for name in widgets}}
 
 
-def contracts(widgets, arguments, sizes, restarted):
+def contracts(widgets, arguments, sizes, restarted, absent):
     """widgets {Titanfall 2 name: [converted name, other names]}, arguments {name: {argument: type}}, sizes {name: (width, height)},
-    restarted: the routes of rui_lifetime.restarted_sources."""
+    restarted: the routes of rui_lifetime.restarted_sources, absent: the routes no pak of Season 3 has."""
     routes = {name: pak(names[0]) for name, names in widgets.items()}
     names = [PREFIX + x for x in ('MapWidget', 'RegisterWidget', 'AllowArgument', *CALLS, 'GetDisplayRui', 'ApplyRetailResolution')]
     lines = ['global function ' + name for name in names]
@@ -82,7 +82,7 @@ def contracts(widgets, arguments, sizes, restarted):
         lines += [f'        case ${quote(pak(name))}:', '            return ' + (' || '.join(conditions) or 'false')]
     lines += ['    }', '    return true', '}', '']
     lines += _resolutions(routes, sizes)
-    lines += _wrappers(restarted)
+    lines += _wrappers(restarted, absent)
     return '\n'.join(lines)
 
 
@@ -97,11 +97,18 @@ def _resolutions(routes, sizes):
     return lines + ['    }', '}', '']
 
 
-def _wrappers(restarted):
+def _wrappers(restarted, absent):
+    # A script of Season 3 may name a widget that only Titanfall 2 has. There is no widget of Season 3 to keep a handle of
+    # then, so the script gets the display itself.
+    lines = ['bool function HasNativeWidget( asset source )', '{', '    switch ( source )', '    {']
+    lines += ['        case $"' + source + '":' for source in absent]
+    if absent:
+        lines += ['            return false']
+    lines += ['    }', '    return true', '}', '']
     # A restarted source is held and updated for good by its script, but the
     # widget shown for it ends itself after its animation. Its display is
     # therefore good only for the update that started it.
-    lines = ['bool function RestartsDisplay( asset source )', '{', '    switch ( source )', '    {']
+    lines += ['bool function RestartsDisplay( asset source )', '{', '    switch ( source )', '    {']
     lines += ['        case $"' + source + '":' for source in restarted]
     if restarted:
         lines += ['            return true']
@@ -151,7 +158,7 @@ def _wrappers(restarted):
             '    if ( route != source )',
             '        ResourceTitanfallHUD_ApplyRetailResolution( display, route )',
             '    ResourceTitanfallHUD_RegisterWidget( display, source )',
-            '    if ( !legacyCompatible || route == source )', '        return display',
+            '    if ( !legacyCompatible || route == source || !HasNativeWidget( source ) )', '        return display',
             '    var nativeRui = ' + helper + '( ' + original_args + ' )',
             '    RuiSetVisible( nativeRui, false )',
             '    file.mirrors[nativeRui] <- display',

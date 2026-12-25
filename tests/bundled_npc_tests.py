@@ -196,16 +196,19 @@ class WeakSpots(unittest.TestCase):
         self.assertEqual(new[0x100 : len(old)], old[0x100:])
 
     def test_a_port_with_a_marker(self):
+        from porting_core import shader_module
         from resource_model.identity import asset_guid
 
         guid = asset_guid(self.MARKER)
         layers = [{'tint': [1, 0, 0]}, {'tint': [1, 0, 0]}]
         receipt = {'proxy_parameters': {'layers': layers, 'global_alpha': 0.0, 'weak_spot': {'alpha': 1.0, 'layers': [0]}},
-                   'frame_atlas': {}, 'secondary_frame_atlas': {}, 'secondary_frames': 1, 'draw_family': 'sknp'}
-        written = []
+                   'frame_atlas': {}, 'secondary_frame_atlas': {}, 'secondary_frames': 1, 'draw_family': 'sknp',
+                   'vertex_profile': {'frame': 'float32', 'color': False}}
+        written, profiles = [], []
 
         def wrapper(folder, values, *_, **__):
             written.append(values)
+            profiles.append(shader_module('skinned_frame_policy').vertex_profile())
             return Path(folder) / f'0x{len(written)}.msw'
 
         with tempfile.TemporaryDirectory() as folder, mock.patch('port_vmt_proxies.write_wrapper', wrapper):
@@ -227,6 +230,7 @@ class WeakSpots(unittest.TestCase):
         self.assertEqual(model_states.skin_names(studio), ['', 'weakspot_red', 'weakspot_white', 'weakspot_pink'])
         self.assertIn(('marker_weakspot_red', asset_guid('material/marker_weakspot_red_sknp.rpak')), model_states.textures(studio))
         self.assertEqual([v['global_alpha'] for v in written], [1.0] * 3)
+        self.assertEqual(profiles, [receipt['vertex_profile']] * 3)  # the colors are drawn on the same meshes
         self.assertEqual(written[1]['layers'], [{'tint': [1.0] * 3}, {'tint': [1, 0, 0]}])
         self.assertEqual(sum(e['_type'] == 'matl' for e in data['files']), 4)
 

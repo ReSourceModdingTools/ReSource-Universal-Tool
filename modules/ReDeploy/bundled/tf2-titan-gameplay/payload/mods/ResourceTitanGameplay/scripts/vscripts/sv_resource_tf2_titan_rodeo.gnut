@@ -7,6 +7,7 @@ global function ResourceTF2Rodeo_UpdateRiderHud
 global function ResourceTF2Rodeo_ThrowRiderOff
 global function ResourceTF2Rodeo_ApplyBattery
 
+const float CLOAK_RETURN = 1.0 // the fade-in: less time left than this is not worth a cloak
 const string SPOT = "hijack"
 const string HATCH_TAG = "REF"
 const string HAND_TAG = "R_HAND"
@@ -326,20 +327,18 @@ void function ClearProps( Ride ride )
 void function Attack( Ride ride, bool grenade )
 {
 	entity player = ride.pilot
-	bool cloaked = IsCloaked( player )
-	if ( cloaked )
-		DisableCloak( player, 0.0 )
-
+	float cloakEnd = PauseCloak( player )
 	string name = grenade ? "rodeo_grenade" : "rodeo_back_right_hijack_battery"
 	string sound = grenade ? "rodeo_grenade" : "rodeo_battery_steal"
-	EmitDifferentSoundsOnEntityForPlayerAndWorld( GetAudioFromAlias( ride.kind, sound + "_1p" ), GetAudioFromAlias( ride.kind, sound + "_3p" ), player, player )
+	array<string> sounds = [ GetAudioFromAlias( ride.kind, sound + "_1p" ), GetAudioFromAlias( ride.kind, sound + "_3p" ) ]
+	EmitDifferentSoundsOnEntityForPlayerAndWorld( sounds[0], sounds[1], player, player )
 
 	array<string> events = grenade ? [ "rodeo_battery_grenade_show", "rodeo_battery_grenade_damage" ] : [ "rodeo_battery_show", "rodeo_battery_rip" ]
 	void functionref( entity ) show = grenade ? ShowGrenade : ShowBattery
 	AddAnimEvent( player, events[0], show )
 	AddAnimEvent( player, events[1], Damage )
 	OnThreadEnd(
-		function() : ( ride, player, events )
+		function() : ( ride, player, events, sounds, cloakEnd )
 		{
 			ClearProps( ride )
 			if ( !IsValid( player ) )
@@ -349,9 +348,40 @@ void function Attack( Ride ride, bool grenade )
 				if ( HasAnimEvent( player, event ) )
 					DeleteAnimEvent( player, event )
 			}
+			StopSounds( player, sounds )
+			ResumeCloak( player, cloakEnd )
 		}
 	)
 	waitthread Play( ride, name, "rodeo_back_right_idle", BLEND_OUT )
+}
+
+// A cloak ends for the sequence and comes back for the time it had left.
+// The Season 3 cloak has no end time of its own (its owner ends it, the engine keeps FLT_MAX), so only a timed cloak comes back.
+float function PauseCloak( entity player )
+{
+	if ( !IsCloaked( player ) )
+		return 0.0
+	float end = player.GetCloakEndTime()
+	if ( end >= FLT_MAX )
+	{
+		DisableCloak( player, 0.0 )
+		return 0.0
+	}
+	SafeCallFunction( "ResourceTF2Ability_DisableCloak", [ EntityText( player ), "0.0" ] )
+	return end
+}
+
+void function ResumeCloak( entity player, float end )
+{
+	float left = end - Time()
+	if ( IsAlive( player ) && left > CLOAK_RETURN )
+		SafeCallFunction( "ResourceTF2Ability_EnableCloak", [ EntityText( player ), format( "%.2f", left ) ] )
+}
+
+void function StopSounds( entity player, array<string> sounds )
+{
+	foreach ( string sound in sounds )
+		StopSoundOnEntity( player, sound )
 }
 
 Ride ornull function RideOf( entity player )
@@ -449,17 +479,22 @@ void function BringBattery( Ride ride )
 	entity hatch = ride.soul.soul.batteryContainer
 	if ( IsValid( hatch ) )
 		player.SetSyncedEntity( hatch )
+	float cloakEnd = PauseCloak( player )
+	array<string> sounds = [ GetAudioFromAlias( ride.kind, "rodeo_battery_return_1p" ), GetAudioFromAlias( ride.kind, "rodeo_battery_return_3p" ) ]
 	OnThreadEnd(
-		function() : ( ride, player )
+		function() : ( ride, player, sounds, cloakEnd )
 		{
 			ClearProps( ride )
-			if ( IsValid( player ) )
-				player.SetSyncedEntity( null )
+			if ( !IsValid( player ) )
+				return
+			player.SetSyncedEntity( null )
+			StopSounds( player, sounds )
+			ResumeCloak( player, cloakEnd )
 		}
 	)
 
 	HoldProp( ride, BATTERY_MODEL, HAND_TAG, skin )
-	EmitDifferentSoundsOnEntityForPlayerAndWorld( GetAudioFromAlias( ride.kind, "rodeo_battery_return_1p" ), GetAudioFromAlias( ride.kind, "rodeo_battery_return_3p" ), player, player )
+	EmitDifferentSoundsOnEntityForPlayerAndWorld( sounds[0], sounds[1], player, player )
 	waitthread Play( ride, "rodeo_back_right_apply_battery", "rodeo_back_right_idle", BLEND_OUT )
 
 	entity titan = ride.soul.GetTitan()

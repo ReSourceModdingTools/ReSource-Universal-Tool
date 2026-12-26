@@ -22,7 +22,9 @@ from pilots import config_edits  # noqa: E402
 from weapons.source_files import SourceFiles  # noqa: E402
 
 FOLDER = 'mods/ResourceTitanGameplay'
-BODIES = 'mods/ResourceTitans/paks/Win64/tf2_titans.rpak'  # made by tf2-titans
+BODIES = 'ResourceTitans'  # made by tf2-titans
+WEAPONS = 'ResourceTitanWeapons'  # made by tf2-titan-weapons
+DOME = 'models/fx/xo_shield.mdl'  # the shield over a Titan that landed
 DATA = 'scripts/vscripts/sh_resource_tf2_titan_data.gnut'
 ENGLISH = 'resource/r1_english.txt'
 
@@ -32,18 +34,19 @@ def write(path, text):
     path.write_text(text, encoding='utf-8', newline='\n')
 
 
-def converted_models(job, tools, profile, source, names):
-    """{source model: its place in Season 3} from the pak with the Titans, which is installed before."""
-    pak = job.game / BODIES
-    if not pak.is_file():
-        raise ValueError(f'Install Titan Assets first: {BODIES} is not in {job.game}')
-    content, routes = [a['name'] for a in tf2port.made(tools, pak).values() if a['type'] == 'mdl_'], {}
+def converted_models(job, tools, profile, source, names, mod):
+    """{source model: its place in Season 3} from the paks of a mod that is installed before."""
+    paks = sorted((job.game / 'mods' / mod / 'paks/Win64').glob('*.rpak'))
+    if not paks:
+        raise ValueError(f'{mod} is not in {job.game}. Install it first.')
+    content = sorted({a['name'] for pak in paks for a in tf2port.made(tools, pak).values() if a['type'] == 'mdl_'})
+    routes = {}
     for name, found in zip(names, source.named_models(names)):
         if not found:
             continue
         places = tf2port.ported_routes(profile, content, found[1], found[2])
         if len(places) != 1:
-            raise ValueError(f'{BODIES} has {len(places)} models for {name}. Install Titan Assets again.')
+            raise ValueError(f'{mod} has {len(places)} models for {name}. Install it again.')
         routes[name] = places[0]
     return routes
 
@@ -66,12 +69,12 @@ def labels(job, files):
     return lambda key: config_edits.labelled(key, known, words).replace('"', "'")
 
 
-def npc_types(job, folder, files, classes, routes):
+def npc_types(job, folder, files, classes, routes, label):
     """Write the types with their behaviors. Season 3 has 2 of the types itself; those get the class and body of the source game."""
     texts, missing = titan_npcs.types(files.names, files.text, classes)
     if missing:
         job.report(f'{len(missing)} NPC types name a class that Titanfall 2 itself does not have: ' + ', '.join(sorted(missing)))
-    out, label = folder / 'overrides', labels(job, files)
+    out = folder / 'overrides'
     index = {name.casefold() for name in ai_data.index_names([job.game])}
     for name, text in texts.items():
         if f'{name}.txt' in index:
@@ -105,11 +108,16 @@ def build(job):
     if not rows:
         raise ValueError(f'{source.data["label"]} has no Titan classes')
     everything = titans.roster(files.names, files.text)
-    routes = converted_models(job, tools, profile, source, sorted({m for r in rows for m in r['models']} | set(titans.models(everything))))
+    routes = converted_models(job, tools, profile, source, sorted({m for r in rows for m in r['models']} | set(titans.models(everything))), BODIES)
+    dome = converted_models(job, tools, profile, source, [DOME], WEAPONS)[DOME]
     common = rui_hud.newest(Path(root) / rui_hud.SOURCE_PAKS, 'common', source.data['patch_suffix'])
     properties = table(tools, common, 'titan_properties', job.work / 'table')
-    kinds = npc_types(job, folder, files, {row['id'] for row in rows}, routes)
-    write(folder / DATA, titan_npcs.script(rows, properties, kinds, sorted(set(routes.values()))))
+    label = labels(job, files)
+    kinds = npc_types(job, folder, files, {row['id'] for row in rows}, routes, label)
+    for row in rows:
+        for values in (row['settings']['global'], *row['settings']['mods'].values()):
+            values.update({key: label(value) for key, value in values.items() if key.casefold() == 'printname'})
+    write(folder / DATA, titan_npcs.script(rows, properties, kinds, sorted(set(routes.values())), dome))
     job.report(f'Making {len(rows)} Titan classes and {len(kinds)} NPC types')
     for platform in profile['port']['platforms']:
         stock = job.game / 'paks' / platform / 'common.rpak'

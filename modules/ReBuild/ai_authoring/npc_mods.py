@@ -9,6 +9,7 @@ import json
 from pathlib import Path
 import re
 import sys
+import tempfile
 
 ROOT = Path(__file__).resolve().parents[3]
 for _entry in (str(ROOT / 'foundation/scripts'), str(Path(__file__).resolve().parent)):
@@ -158,6 +159,75 @@ def sounds(job, folder, name, needs=(), stock=(), root=None):
     for _, text in port_sounds.messages(report):
         job.report(text)
     return report
+
+
+# ---------------------------------------------------------------- sounds of hits
+IMPACTS = 'scripts/impacts'
+IMPACT_ROW = re.compile(r'(?m)^(?P<start>[ \t]*"(?P<surface>[^"\n]+)"[ \t]+")(?P<value>[^"\n]*)"|^[ \t]*"?(?P<block>\w+)"?\s*?(?://[^\n]*)?$')
+
+
+def _impact_rows(text):
+    """((block, surface), match) of every row of an impact table."""
+    block = None
+    for row in IMPACT_ROW.finditer(text):
+        if row['block']:
+            block = row['block'].casefold()
+        else:
+            yield (block, row['surface'].casefold()), row
+
+
+def heard_impacts(text, source, present, event_key):
+    """(the table, [(sound it lacks, sound it got)]). A sound that no bank of this game has makes way for the one the source game plays there."""
+    there = {}
+    for place, row in _impact_rows(source):
+        there.setdefault(place, row['value'])
+    out, at, changes = [], 0, []
+    for place, row in _impact_rows(text):
+        sound = there.get(place, '')
+        if not (place[0] or '').startswith('sound') or event_key(row['value']) in present or event_key(sound) not in present:
+            continue
+        out += [text[at:row.start('value')], sound]
+        at = row.end('value')
+        changes.append((row['value'], sound))
+    return ''.join([*out, text[at:]]), changes
+
+
+def _shared_tables(game, source_root):
+    """(file name, text, text of the source game) of every impact table that both games have."""
+    import port_sounds
+
+    mine = {}
+    for folder in ai_data.data_folders(game, IMPACTS):
+        for path in folder.glob('*.txt'):
+            mine.setdefault(path.name.casefold(), path)
+    with tempfile.TemporaryDirectory() as work:
+        port_sounds._native(['export', *sorted((Path(source_root) / 'vpk').glob('*_dir.vpk')), '--match', f'*{IMPACTS}/*', '--out', work])
+        for path in sorted(Path(work).rglob('*.txt')):
+            if own := mine.pop(path.name.casefold(), None):
+                yield own.name, *(p.read_bytes().decode('utf-8', 'surrogateescape') for p in (own, path))
+
+
+def impact_sounds(job, folder):
+    """Give the game's impact tables the sounds they lost, from the same place in the source game's tables, as overrides."""
+    import rut_paths
+
+    rut_paths.bootstrap()
+    import port_sounds
+    import sound_names
+    from universal_map_audio_names import miles_inventory
+
+    ship = port_sounds.target_ship([job.game])
+    own = {name.casefold() for name in port_sounds.own_banks(ship)}
+    banks = [path for path in ship.glob('*.mbnk') if path.stem.casefold() in own]
+    present = {sound_names.event_key(event) for _, event in miles_inventory(rut_paths.HOST, banks)}
+    root = next(iter(_only(job.sources).values()))
+    for name, text, source in _shared_tables(job.game, root):
+        new, changes = heard_impacts(text, source, present, sound_names.event_key)
+        if changes:
+            target = Path(folder) / 'overrides' / IMPACTS / name
+            target.parent.mkdir(parents=True, exist_ok=True)
+            target.write_bytes(new.encode('utf-8', 'surrogateescape'))
+            job.report(f'{name}: ' + ', '.join(f'{old} is now {sound}' for old, sound in dict.fromkeys(changes)))
 
 
 # ---------------------------------------------------------------- NPC types

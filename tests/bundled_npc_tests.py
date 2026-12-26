@@ -319,6 +319,25 @@ def project(banks, body=b'body'):
     return bytes(data)
 
 
+class ImpactSounds(unittest.TestCase):
+    OURS = ('ImpactTable\r\n{\r\n\tInfo\r\n\t{\r\n\t\t"ricochet"\t"Lost.One"\r\n\t}\r\n\tSound_victim_from_AI // of an NPC\r\n\t{\r\n'
+            '\t\t"F" "Lost.One" // skin\r\n\t\t"P" "Kept.One"\r\n\t\t"H" "Lost.Two"\r\n\t\t//"F" "Lost.One"\r\n\t}\r\n}\r\n')
+    THEIRS = ('ImpactTable\n{\n\tInfo\n\t{\n\t\t"ricochet"\t"Here.One"\n\t}\n\tSound\n\t{\n\t\t"F" "Other.One"\n\t}\n\tSound_victim_from_AI\n\t{\n'
+              '\t\t"F" "Here.One"\n\t\t"P" "Here.Two"\n\t\t"H" "Gone.Too"\n\t}\n}\n')
+
+    def heard(self, text):
+        return npc_mods.heard_impacts(text, self.THEIRS, {'here_one', 'here_two', 'other_one', 'kept_one'}, lambda name: name.replace('.', '_').casefold())
+
+    def test_only_a_lost_sound_takes_the_one_of_the_same_place(self):
+        text, changes = self.heard(self.OURS)
+        self.assertEqual(changes, [('Lost.One', 'Here.One')])
+        self.assertEqual(text, self.OURS.replace('"F" "Lost.One" // skin', '"F" "Here.One" // skin'))
+
+    def test_a_second_pass_changes_nothing(self):
+        text, _ = self.heard(self.OURS)
+        self.assertEqual(self.heard(text), (text, []))
+
+
 class SoundProject(Folder):
     def test_only_a_longer_project_grows(self):
         old = self.write(self.top / 'old.mprj', project(['general', 'one_audio']))

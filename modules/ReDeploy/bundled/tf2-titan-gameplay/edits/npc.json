@@ -687,6 +687,22 @@
 			"words": {
 				"GetTitansHitMeInTime(": "ResourceTF2Titan_TitansThatHit("
 			}
+		},
+		{
+			"in": "Titan_MonarchCleanup",
+			"at": "^var statesIndex",
+			"do": "replace",
+			"text": [
+				"\tint statesIndex = titan.FindBodygroup( \"states\" )"
+			]
+		},
+		{
+			"in": "Titan_MonarchCleanup",
+			"at": "^titan\\.SetBodygroup\\(",
+			"do": "replace",
+			"text": [
+				"\ttitan.SetBodygroupModelByIndex( statesIndex, 2 )"
+			]
 		}
 	],
 	"titan/_titan_triple_health.gnut": [
@@ -898,6 +914,46 @@
 				"#if !UI",
 				"\tresult = ResourceTF2Titan_CharacterName( ResourceTF2Titan_Settings( setFile ) )",
 				"#endif"
+			]
+		}
+	],
+	"_anim.gnut": [
+		{
+			"in": "GlobalAnimEvent_TitanGib",
+			"at": "^local hitData",
+			"do": "replace",
+			"text": [
+				"\t\tif ( !( \"hit_data\" in entKVs ) )",
+				"\t\t\treturn",
+				"",
+				"\t\tlocal hitData = entKVs[\"hit_data\"]"
+			]
+		},
+		{
+			"in": "GlobalAnimEvent_TitanGib",
+			"at": "^local bodyGroupIndex",
+			"do": "replace",
+			"text": [
+				"\t\t\tint bodyGroupIndex = guy.FindBodygroup( expect string( bodyGroupName ) )",
+				"\t\t\tif ( bodyGroupIndex < 0 )",
+				"\t\t\t\tcontinue",
+				""
+			]
+		},
+		{
+			"in": "GlobalAnimEvent_TitanGib",
+			"at": "^local stateCount",
+			"do": "replace",
+			"text": [
+				"\t\t\tint stateCount = guy.GetBodygroupModelCount( bodyGroupIndex )"
+			]
+		},
+		{
+			"in": "GlobalAnimEvent_TitanGib",
+			"at": "^guy\\.SetBodygroup\\(",
+			"do": "replace",
+			"text": [
+				"\t\t\tguy.SetBodygroupModelByIndex( bodyGroupIndex, stateCount - 1 )"
 			]
 		}
 	]

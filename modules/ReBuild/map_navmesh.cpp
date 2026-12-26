@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: MIT
 // Recast/Detour dependency copyright/license notices remain in modules/ReBuild/map_navmesh.
 #include "modules/ReBuild/map_navmesh/nav_prelude.hpp"
+#include "foundation/job_log.hpp"
 #include "formats/map_navmesh.hpp"
 #include "formats/map_static_props.hpp"
 #include "modules/ReBuild/map_tool_contents.hpp"
@@ -1719,7 +1720,8 @@ bool generate_map_navmeshes(const CompileResult &scene, const NavMeshOptions &re
             run.clear(output_bytes);
             try
             {
-                buildHull(geometry, options, solids, output_bytes, run);
+                rsr::job_log::item("navmesh", map_navmesh_hull_specs().at(run.hull).name,
+                                   [&] { buildHull(geometry, options, solids, output_bytes, run); }, false);
             }
             catch (const std::bad_alloc &)
             {
@@ -1749,12 +1751,14 @@ bool generate_map_navmeshes(const CompileResult &scene, const NavMeshOptions &re
             std::mutex mutex;
             std::condition_variable changed;
             std::size_t ended = 0, done = 0, reported = 0;
+            const auto place = rsr::job_log::here;
             std::vector<std::jthread> threads;
             threads.reserve(runs.size() + 1);
             try
             {
                 for (auto &run : runs)
                     threads.emplace_back([&] {
+                        const rsr::job_log::Bind bound(place);
                         attempt(run);
                         std::lock_guard lock(mutex);
                         ++ended;

@@ -1,12 +1,14 @@
 {
-  "about": "Animation events that name a sound (S3 engine event names and ids) and the engine's footstep name format: <footstep_type>.<movement>.<surface>[.stealth][_3P]. The engine reads '.' in an event name as '_'.",
+  "about": "Animation events that name a sound (S3 engine event names and ids) and the engine's footstep name format: <footstep_type>.<movement>.<surface>[.stealth][_3P]. A by_type event names a sound without its first part: the engine plays <footstep_type>.<name>. The engine reads '.' in an event name as '_'.",
   "named": {
     "AE_CL_PLAYSOUND": 35,
-    "AE_CL_PLAYSOUND_FOR_TYPE": 36,
     "AE_CL_PLAYSOUND_SPECTRE": 37,
     "AE_CL_PLAYSOUND_HUMAN": 38,
     "AE_SV_PLAYSOUND": 39,
     "AE_CL_STOPSOUND": 40
+  },
+  "by_type": {
+    "AE_CL_PLAYSOUND_FOR_TYPE": 36
   },
   "footstep": {
     "AE_FOOTSTEP_L": 125,

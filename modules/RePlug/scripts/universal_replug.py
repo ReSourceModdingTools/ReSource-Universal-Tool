@@ -534,6 +534,13 @@ def _remove_voices(root, rules):
         return dict(status='failed', detail=f'The voice lines were not removed: {error}')
 
 
+def refresh_voices(root):
+    """Make the voices that are in the game again, for a changed sound project. Who installed the plugin does not matter."""
+    root = Path(root)
+    rules = [(i['label'], i['voices']) for i in bundled_plugins()[0] if i['voices'] and _voices_present(root, i['voices'])]
+    return [dict(plugin=label, **_add_voices(root, path)) for label, path in rules]
+
+
 def _sync_voices(root, before, after):
     """Voices follow their plugin: add them for one that came in, take them out for one that left."""
     results = []

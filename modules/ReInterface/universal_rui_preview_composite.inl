@@ -513,7 +513,8 @@ struct CaptureWriter
     std::condition_variable changed;
     std::optional<Bytes> waiting;
     std::string error;
-    bool closing = false, cancelled = false, finished = false, busy = false;
+    bool closing = false, finished = false, busy = false;
+    std::atomic_bool cancelled{false};
     fs::path path;
     unsigned width, height;
     double rate;
@@ -645,6 +646,8 @@ struct CaptureWriter
         const auto media = video ? MFStartup(MF_VERSION, MFSTARTUP_LITE) : E_NOTIMPL;
         std::string problem;
         std::vector<fs::path> written;
+        rsr::job_log::Job log("reinterface", "capture " + path_text(path.filename()), &cancelled);
+        std::optional<rsr::job_log::Item> capture(std::in_place, video ? "video" : "frames", path_text(path, false));
         try
         {
             Microsoft::WRL::ComPtr<IMFSinkWriter> writer;
@@ -668,6 +671,7 @@ struct CaptureWriter
                     waiting.reset();
                     busy = true;
                 }
+                rsr::job_log::beat();
                 if (video)
                 {
                     add(writer.Get(), stream, frame, index);
@@ -688,7 +692,10 @@ struct CaptureWriter
         catch (const std::exception &cause)
         {
             problem = cause.what();
+            capture->fail(problem);
+            log.fail(problem);
         }
+        capture.reset();
         if (cancelled) // an abandoned capture leaves none of its own files behind
             for (const auto &file : written)
             {

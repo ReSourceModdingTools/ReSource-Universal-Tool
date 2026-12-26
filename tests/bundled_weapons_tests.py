@@ -228,6 +228,15 @@ class OtherClasses(unittest.TestCase):
         self.assertFalse(assets.is_widget('ui/ammo'))
         self.assertFalse(assets.is_widget('menu/common/icon'))
 
+    def test_a_crosshair_is_a_widget_without_the_ending_of_a_package(self):
+        self.assertTrue(assets.is_widget('ui/crosshair_a', 'ui'))
+        self.assertFalse(assets.is_widget('ui/menu/icon', 'hud_icon'))
+        for images, wanted in (('own', 'ui/made_a'), ('', 'ui/crosshair_a')):
+            names = assets.Names({'name': 'n', 'namespace': 'ns', 'images': images}, widgets={'crosshair_a': 'made_a'}, stock_widgets={'ui/crosshair_a'})
+            self.assertEqual(names.value('ui', 'ui/crosshair_a'), wanted)
+            self.assertEqual(names.script('$"ui/crosshair_a.rpak"'), '$"ui/made_a.rpak"')
+            self.assertEqual(names.value('hud_icon', 'ui/menu/icon'), 'ui/menu/icon')
+
     def test_a_script_names_our_assets(self):
         found = assets.Names({'name': 'n', 'namespace': 'ours'}, effects=['P_Muzzle'])
         found.made_models = {'models/a/b.mdl': 'mdl/ours/b.rmdl'}
@@ -286,6 +295,19 @@ class Bundles(unittest.TestCase):
                 self.assertTrue(change['edits'] or change.get('words'))
                 ends = [0] + [index + count for index, count, _ in change['edits']]
                 self.assertTrue(all(row[0] >= end for row, end in zip(change['edits'], ends)))
+
+    def test_the_lifetime_of_a_projectile_is_set_through_its_function(self):
+        made = script_edits.season3_methods('\tm.kv.lifetime = 10\n\tb.kv.lifetime = RandomFloatRange( 1.0, 2.0 ) // x\n\tm.kv.gravity = 1\n')
+        self.assertEqual(made, '\tm.SetProjectileLifetime( 10.0 )\n\tb.SetProjectileLifetime( RandomFloatRange( 1.0, 2.0 ) ) // x\n\tm.kv.gravity = 1\n')
+
+    def test_a_method_has_the_name_of_season_3(self):
+        self.assertEqual(script_edits.season3_methods('if ( a.HasPusherRootParent() )\n'), 'if ( a.HasPusherAncestor() )\n')
+
+    def test_an_asset_that_a_shared_constant_names_comes_along(self):
+        shared = script_edits.asset_constants(['global const FX_A = $"P_a"\n\tglobal const asset FX_B = $"P_b"\nconst FX_C = $"P_c"\n'])
+        self.assertEqual(shared, {'FX_A': '$"P_a"', 'FX_B': '$"P_b"'})
+        text = 'global const FX_B = $"P_b"\nF( FX_A, x.FX_A, FX_B, "FX_A" ) // FX_A\n'
+        self.assertEqual(script_edits.with_constants(text, shared), text.replace('F( FX_A', 'F( $"P_a"'))
 
     def test_script_edits_need_the_script_they_were_made_for(self):
         source = 'void function A()\n{\n\tB( 1 )\n}\n'
@@ -410,6 +432,12 @@ class Lacking(unittest.TestCase):
             with self.subTest(lost):
                 errors, notes = lacking.find(self.contents(), self.have(lost), lambda *_: True)
                 self.assertEqual(([e.partition(' (')[0] for e in errors], notes), ([name], []))
+
+    def test_a_widget_of_the_target_game_is_a_fault_in_a_weapon_with_its_own(self):
+        text = {'Mod/scripts/weapons/gun.txt': 'WeaponData\n{\n"hud_icon" "ui/menu/icon"\n"Rui"\n{\n"ui" "ui/crosshair_a"\n}\n}\n'}
+        self.assertEqual(lacking.other_widgets(text, lambda kind, name: False), ['widget ui/crosshair_a (Mod/scripts/weapons/gun.txt) is the one of the target game'])
+        self.assertEqual(lacking.other_widgets(text, lambda kind, name: True), [])
+        self.assertEqual(lacking.other_widgets(text, lambda kind, name: False, lambda route: text[route]), [])
 
     def test_who_made_the_mistake(self):
         source = lacking.Source({'models/weapons/at_rifle/w_at_rifle.mdl', 'scripts/impacts/gun.txt'}, {'P_Muzzle'}, {'ns'})
@@ -537,7 +565,7 @@ class Classes(unittest.TestCase):
         self.assertEqual([*made['mods'][1]['burn_mod_gun_resource_suppressed'][1]], ['is_burn_mod'])
 
     def test_each_gun_is_made_by_1_folder(self):
-        games = types.SimpleNamespace(class_guns=lambda kind: {'a': 'x_a', 'b': 'x_b'}, work=Path(), effects=(), stock_images=(), label=str)
+        games = types.SimpleNamespace(class_guns=lambda kind: {'a': 'x_a', 'b': 'x_b'}, work=Path(), effects=(), stock_images=(), stock_widgets=(), label=str)
         rest = build.Mod(games, {'name': 'n', 'namespace': 'n', 'classes': {}}, 'f', taken={'b'})
         own = build.Mod(games, {'name': 'm', 'namespace': 'm', 'classes': {'guns': ['b']}}, 'f', taken={'b'})
         self.assertEqual((rest.guns, own.guns), ({'a': 'x_a'}, {'b': 'x_b'}))
@@ -557,7 +585,7 @@ class Classes(unittest.TestCase):
         """The mod with the real operations of a folder, over a small source game."""
         shown = types.SimpleNamespace(names={n.casefold() for n in files}, text=lambda route: files[route])
         guns = {'mp_weapon_defender': 'mp_weapon_resource_tf2_defender'}
-        games = types.SimpleNamespace(class_guns=lambda kind: guns, work=Path(), effects=['P_Hit'], stock_images={'r2_ui/gun': 1}, label=str, files=shown)
+        games = types.SimpleNamespace(class_guns=lambda kind: guns, work=Path(), effects=['P_Hit'], stock_images={'r2_ui/gun': 1}, stock_widgets=(), label=str, files=shown)
         spec = {'name': 'pack', 'namespace': 'ns', 'images': 'own', 'classes': self.rules(folder) | {'guns': [*guns]}}
         return build.Mod(games, spec, 'f')
 
@@ -984,6 +1012,31 @@ class LackingRuleTests(unittest.TestCase):
         self.assertEqual(['asset rui/new (Mod/overrides/scripts/vscripts/a.nut)'], errors)
 
 
+class FireModeTests(unittest.TestCase):
+    def modes(self, name):
+        return weapon_config.adapt_s3_fire_modes('WeaponData\n{\n"fire_mode" "%s"\nMods\n{\na\n{\n"fire_mode" "%s"\n}\n}\n}\n' % (name, name))
+
+    def test_every_titanfall_2_fire_mode_has_its_season_3_name(self):
+        for old, new in {'auto': 'automatic', 'offhand': 'offhand', 'offhand_instant': 'offhandInstant', 'offhand_hybrid': 'offhandHybrid',
+                         'offhand_melee': 'offhandMelee', 'offhand_melee_hybrid': 'offhandMeleeHybrid'}.items():
+            self.assertEqual(self.modes(old).count('"fire_mode" "%s"' % new), 2, old)
+
+    def test_the_range_of_the_kick_scale_is_written_for_both_axes(self):
+        text = 'WeaponData\n{\n"viewkick_scale_valueLerpStart" "5"\nMods\n{\na\n{\n"viewkick_scale_valueLerpEnd" "150"\n}\n}\n}\n'
+        text = weapon_config.adapt_s3_weapon_config(text)
+        settings = weapon_config.scalar_settings(text)
+        self.assertEqual([settings.get(f'viewkick_scale_{axis}_valueLerpStart') for axis in ('pitch', 'yaw')], ['5', '5'])
+        self.assertEqual(
+            weapon_config.config_mods(text)['a'],
+            {'viewkick_scale_pitch_valueLerpEnd': '150', 'viewkick_scale_yaw_valueLerpEnd': '150'},
+        )
+        self.assertNotIn('scale_valueLerp', text)
+
+    def test_an_unknown_fire_mode_is_an_error(self):
+        with self.assertRaises(ValueError):
+            self.modes('offhand_something')
+
+
 class SingleBoneModels(unittest.TestCase):
     def result(self, flags, pose=(0, 0, 0, 0, 0, 0, 1, 0, 0, 0)):
         """What the reader says about a model with 1 bone and no geometry: the check that stops it."""
@@ -1002,6 +1055,25 @@ class SingleBoneModels(unittest.TestCase):
 
     def test_a_moved_root_is_still_refused(self):
         self.assertIn('identity rest root', self.result(0x800001, (1, 0, 0, 0, 0, 0, 1, 0, 0, 0)))
+
+
+class CamoSkinTests(unittest.TestCase):
+    def test_a_port_can_leave_out_the_camo_skins(self):
+        for camos, flag in ((True, '--convert-camos'), (False, '--no-convert-camos')):
+            with self.subTest(camos), tempfile.TemporaryDirectory() as work:
+                tools, source = unittest.mock.Mock(), unittest.mock.Mock(root=Path(work), data={'patch_suffix': r'\((\d+)\)$', 'target': 'season3'})
+                tools.porter.return_value = {'status': 'complete'}
+                port = build.tf2port.Port(tools, source, build.tf2port.load_profile(), (), work, camos=camos)
+                port.run([{'type': 'mdl_', 'file': 'a.mdl', 'archive': 'a.vpk', 'packages': []}], 'omit', True, 'a')
+                self.assertIn(flag, tools.porter.call_args.args[0])
+
+
+class SharedBankTests(unittest.TestCase):
+    def test_a_spec_can_name_the_bank_it_shares(self):
+        mod = lambda **spec: types.SimpleNamespace(spec=spec)  # noqa: E731
+        plain, own, shared = mod(), mod(sounds={'bank': True}), mod(sounds={'bank': 'other_mod'})
+        for mods, wanted in (([plain], (plain, 'job')), ([plain, own], (own, 'job')), ([plain, shared], (shared, 'other_mod'))):
+            self.assertEqual(build.bank_owner(mods, 'job'), wanted)
 
 
 if __name__ == '__main__':

@@ -1302,7 +1302,10 @@ void pk_scan_start(const std::string &root, bool sync)
     if (sync)
         pk_scan_run(*job);
     else
-        std::thread([job] { pk_scan_run(*job); }).detach();
+        std::thread([job] {
+            const rsr::job_log::Job log("packing", "find the files in " + job->root);
+            pk_scan_run(*job);
+        }).detach();
 }
 void pk_missing()
 {

@@ -1,0 +1,195 @@
+{
+ "schema": "texture-recolor-v1",
+ "models": [
+  "models/titans/heavy/titan_heavy_ogre.mdl"
+ ],
+ "swatches": {},
+ "kits": {
+  "body": [
+   {
+    "part": "plate",
+    "key": {
+     "hue": [
+      84,
+      175
+     ],
+     "chroma": [
+      4,
+      60
+     ],
+     "chroma_soft": 3,
+     "light": [
+      8,
+      100
+     ]
+    },
+    "all": true
+   },
+   {
+    "part": "paint",
+    "key": {
+     "hue": [
+      62,
+      99
+     ],
+     "chroma": [
+      11,
+      120
+     ],
+     "light": [
+      18,
+      100
+     ]
+    },
+    "all": true
+   },
+   {
+    "part": "plate",
+    "key": {
+     "hue": [
+      100,
+      150
+     ],
+     "chroma": [
+      9,
+      60
+     ],
+     "light": [
+      15,
+      100
+     ]
+    },
+    "all": true
+   },
+   {
+    "part": "trim",
+    "key": {
+     "hue": [
+      25,
+      60
+     ],
+     "chroma": [
+      30,
+      120
+     ],
+     "light": [
+      15,
+      100
+     ]
+    },
+    "all": true
+   }
+  ]
+ },
+ "variants": {
+  "imc": {
+   "skin": "IMC white",
+   "palette": {
+    "paint": {
+     "color": [
+      166,
+      165,
+      158
+     ]
+    },
+    "plate": {
+     "color": [
+      88,
+      90,
+      94
+     ]
+    },
+    "trim": {
+     "color": [
+      190,
+      92,
+      36
+     ]
+    }
+   }
+  },
+  "blackout": {
+   "skin": "Blackout",
+   "palette": {
+    "paint": {
+     "color": [
+      46,
+      47,
+      51
+     ]
+    },
+    "plate": {
+     "color": [
+      66,
+      67,
+      71
+     ]
+    },
+    "trim": {
+     "color": [
+      156,
+      34,
+      30
+     ]
+    }
+   }
+  },
+  "crimson": {
+   "skin": "Crimson",
+   "palette": {
+    "paint": {
+     "color": [
+      108,
+      33,
+      30
+     ]
+    },
+    "plate": {
+     "color": [
+      58,
+      59,
+      63
+     ]
+    },
+    "trim": {
+     "color": [
+      196,
+      190,
+      176
+     ]
+    }
+   }
+  },
+  "arctic": {
+   "skin": "Arctic",
+   "palette": {
+    "paint": {
+     "color": [
+      150,
+      157,
+      161
+     ]
+    },
+    "plate": {
+     "color": [
+      68,
+      82,
+      96
+     ]
+    },
+    "trim": {
+     "color": [
+      46,
+      100,
+      136
+     ]
+    }
+   }
+  }
+ },
+ "materials": {
+  "models/titans_r2/heavy_scorch/warpaint/warpaint_01/t_h_scorch_warpaint_skin01": {
+   "kit": "body"
+  }
+ }
+}

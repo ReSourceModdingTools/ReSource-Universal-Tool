@@ -1,6 +1,7 @@
 #pragma once
 // The live log of RUT's jobs, for every module. Python side: foundation/scripts/rut_job_log.py, which writes
-// <workspace>/logs/<job>/job.log and status.json. A thread of its own reads and filters them, only while a view is on
+// <workspace>/logs/<job>/job.log and status.json; native jobs do the same through foundation/job_log.hpp, and the
+// view follows them without being told. A thread of its own reads and filters them, only while a view is on
 // screen, so a frame costs the lines it shows however long the log is.
 #include <cstdint>
 #include <string>

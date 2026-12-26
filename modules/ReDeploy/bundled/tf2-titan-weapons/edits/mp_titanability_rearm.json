@@ -1,6 +1,12 @@
 {
 	"source": "scripts/vscripts/weapons/mp_titanability_rearm.nut",
 	"sha256": "34a12b9f04eca6aded919918209412a12c447ff0cfdb18ac55e0d5e5e3b839ef",
-	"edits": [],
+	"edits": [
+		[
+			253,
+			0,
+			"!IsValid( ordnance ) || !IsValid( defensive ) )\n\t\treturn true\n\n\tif ("
+		]
+	],
 	"assets": true
 }

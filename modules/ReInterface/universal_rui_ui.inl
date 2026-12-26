@@ -2705,6 +2705,7 @@ void rui_tool_layout(State &s, ID3D11Device *device)
              pipeline = keepPreview ? v.nativePreview.pipeline : nullptr,
              additive = v.nativePreview.additiveBlendOverride, fit = v.nativePreview.fitVisibleJobs,
              desaturate = v.nativePreview.desaturate]() mutable {
+                return rsr::job_log::run("reinterface", "preview of " + path, nullptr, [&] {
                 J project;
                 project.Parse(manifest.c_str());
                 const auto notice =
@@ -2720,6 +2721,7 @@ void rui_tool_layout(State &s, ID3D11Device *device)
                 preview.fitVisibleJobs = fit;
                 preview.desaturate = desaturate;
                 return preview;
+                });
             });
     };
     auto openNative = [&](const std::string &path, const V &data, bool automatic = false) {
@@ -5513,7 +5515,10 @@ void rui_tool_layout(State &s, ID3D11Device *device)
                         v.imageExport = std::async(std::launch::async, [parent, title = std::move(title),
                                                                         identity = std::move(identity), width, height,
                                                                         layers = std::move(layers)] {
-                            return export_rui_hud_images(parent, title, identity, width, height, layers);
+                            return rsr::job_log::run("reinterface", "export the images of " + title, nullptr, [&] {
+                                rsr::job_log::step("Export images");
+                                return export_rui_hud_images(parent, title, identity, width, height, layers);
+                            });
                         });
                         v.status = "Exporting Apex images...";
                     }

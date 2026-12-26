@@ -35,6 +35,7 @@ import port_sounds  # noqa: E402
 from resource_model.panels import panel_names  # noqa: E402
 from rui_fonts import face_slots  # noqa: E402
 from rui_retail_converter import atlas_catalog  # noqa: E402
+import rui_hud  # noqa: E402
 import rui_universal_port as rui  # noqa: E402
 import universal_mod_merge as texts  # noqa: E402
 import universal_redeploy as redeploy  # noqa: E402
@@ -108,6 +109,12 @@ class Games:
         return assets.effect_names(self.files), assets.labels(self.files, self.game)
 
     @cached_property
+    def asset_constants(self):
+        """{name: asset} of the constants that every script of the source game can use."""
+        routes = [r for r in self.files.names if r.startswith('scripts/vscripts/') and r.endswith('nut')]
+        return script_edits.asset_constants(texts.decode(path.read_bytes())[0] for path in self.files.unpack(routes).values())
+
+    @cached_property
     def pilot_guns(self):
         """{gun the source game gives a pilot: its class in the target game}. He chooses it for his loadout, or a boost puts it in his hands."""
         targets, out = TargetWeapons(self.game / 'platform/scripts/weapons'), {}
@@ -145,6 +152,12 @@ class Games:
         """The rows of the materials that the game has loaded for every map."""
         paks = sorted({p for kind in lacking.ALWAYS for p in (self.game / 'paks' / CLIENT).glob(kind)})
         return [row for row in self.tools.listed(paks) if row['type'] == 'matl' and row['name']]
+
+    @cached_property
+    def stock_widgets(self):
+        """{ui/<name>} of the target game."""
+        rows = self.tools.listed(sorted((self.game / 'paks' / CLIENT).glob('ui*.rpak')))
+        return {'ui/' + row['name'].casefold() for row in rows if row['type'] == 'ui' and row['name']}
 
     @cached_property
     def installed_models(self):
@@ -222,7 +235,8 @@ class Mod:
         self.work = games.work / spec['name']
         ui = spec.get('ui', {})
         self.ui_name, self.widgets = ui.get('name', spec['name']), {}
-        self.names = assets.Names(spec, effects=games.effects, images=games.stock_images, label=games.label)
+        self.shared_widgets = {}  # those of the installed HUD parts, when the spec says ui.parts
+        self.names = assets.Names(spec, effects=games.effects, images=games.stock_images, stock_widgets=games.stock_widgets, label=games.label)
         if spec.get('classes', {}).get('impacts') == 'own':
             folder = 'scripts/impacts/'
             self.names.own_impacts = {n[len(folder):-4] for n in map(str.casefold, games.files.names) if n.startswith(folder) and n.endswith('.txt')}
@@ -262,8 +276,10 @@ class Mod:
             out[f'scripts/impacts/{new}.txt'] = self.names.impact_table(read(f'scripts/impacts/{old}.txt')), PLAIN
         for route, name in self.spec.get('scripts', {}).items():
             change = self.edits(name)
-            text = script_edits.apply(read(change['source']), change, change['source'])
-            out[route] = self.names.script(text) if change.get('assets') else text, PLAIN
+            text = script_edits.season3_methods(script_edits.apply(read(change['source']), change, change['source']))
+            if change.get('assets'):
+                text = self.names.script(script_edits.with_constants(text, self.games.asset_constants))
+            out[route] = text, PLAIN
         return out
 
     def without_model(self):
@@ -291,25 +307,28 @@ class Mod:
         for name in ui.get('widgets', ()):
             self.names.widget(name)
         if self.names.widgets:
-            self.names.made_widgets = rui.widget_names(self.games.ui, sorted(self.names.widgets), self.ui_name)
+            if ui.get('parts'):
+                made = rui_hud.installed(self.games.game)['widgets']
+                self.shared_widgets = {name: made[name][0] for name in sorted(self.names.widgets) if name in made}
+            self.names.made_widgets = self.shared_widgets | rui.widget_names(self.games.ui, self.own_widgets, self.ui_name)
         return self
 
     def sequence_effects(self, models):
-        """Name the effects that the sequences of these models start, as link_events will: those we have, and those the target game lacks.
+        """Name the effects that the sequences of these models start, as link_events will. The target game can have an effect with the
+        same name that is another one, or one whose models it does not have.
 
         The sounds they play are kept too."""
         for file in self.games.source.model_files(models):
             data = Path(file).read_bytes()
             self.sounds |= port_sounds.model_sounds(data)
             for name in started_effects(data):
-                if name.casefold() not in self.games.stock_effects:
-                    self.names.effect(name)
+                self.names.effect(name)
 
     def link_events(self, manifests):
-        """Sequences start our effects: those the mod has, and those the target game does not have."""
+        """Sequences start the effects of the source game, as the settings and scripts do."""
         self.named.result()
         games, ours = self.games, self.names.effects
-        aliases = {n: f'{self.names.namespace}/{n}' for n in games.effects if n.casefold() in ours or n.casefold() not in games.stock_effects}
+        aliases = {n: f'{self.names.namespace}/{n}' for n in games.effects}
         changed = []
         for manifest in map(Path, manifests):
             manifest = changed_copy(manifest, '_events')
@@ -345,7 +364,8 @@ class Mod:
             if not names:
                 return []
         routes = tf2port.port_models(names, self.work / pack, pack, game=games.game, source_root=games.root, source_id=games.source_id,
-                                     work=self.work / (pack + '_work'), change=self.link_events, tools=tools, source=games.source, report=games.report)
+                                     work=self.work / (pack + '_work'), change=self.link_events, tools=tools, source=games.source,
+                                     camos=self.spec.get('camo_skins', True), report=games.report)
         self.routes.update(routes)
         pak = self.work / pack / 'paks' / CLIENT / (pack + '.rpak')
         self.packages.update(dict.fromkeys(routes, pak))
@@ -374,14 +394,19 @@ class Mod:
                         f'{self.ui_name}_kept', keep.named([*others, games.game / 'platform']), games.report)
         return [pak] if pak else []
 
+    @property
+    def own_widgets(self):
+        """The widgets that this mod must bring itself."""
+        return sorted(self.names.widgets - self.shared_widgets.keys())
+
     @rut_job_log.tracked('mod interface', name=lambda self: self.folder.name)
     def convert_widgets(self):
         ui, games = self.spec.get('ui', {}), self.games
-        if not self.names.widgets:
+        if not self.own_widgets:
             return []
         out = self.work / 'widgets'
         report = rui.convert_universal(
-            games.ui, out, assets=sorted(self.names.widgets), name=self.ui_name, source_images=games.images,
+            games.ui, out, assets=self.own_widgets, name=self.ui_name, source_images=games.images,
             also_named=ui.get('widgets', {}), target_images=games.stock_ui_images,
             faces=games.faces)
         for image in report['missing_images']:
@@ -535,6 +560,14 @@ class Mod:
         return {row['file']: ('\n'.join(lines) + '\n', PLAIN)}
 
 
+def bank_owner(mods, name):
+    """(mod that lists the bank, name of the bank without _audio). A spec that says sounds.bank by name shares that bank with
+    other mods: it keeps the events it has, and the game opens no more sound files."""
+    owner = next((m for m in mods if m.spec.get('sounds', {}).get('bank')), mods[0])
+    said = owner.spec.get('sounds', {}).get('bank')
+    return owner, said if isinstance(said, str) else name
+
+
 def sounds_ahead(games, mods, name):
     """Work the bank out from the names in the source models and the texts, beside the conversion."""
     folder = games.work / 'texts'
@@ -558,7 +591,7 @@ def make_all(games, mods, output, name):
         made = [pool.submit(mod.make, job) for mod, job in zip(mods, named)]
         for job in named:
             job.result()
-        ahead = pool.submit(sounds_ahead, games, mods, name)
+        ahead = pool.submit(sounds_ahead, games, mods, bank_owner(mods, name)[1])
         for job in made:
             job.result()
     scripts = games.scripts([mod.folder for mod in mods])
@@ -569,8 +602,8 @@ def make_all(games, mods, output, name):
 
 @rut_job_log.tracked('mod sounds', name=3)
 def add_sounds(games, mods, output, name, ahead=None):
-    """1 bank for all the mods of a job: the sound project of the game takes 1 new bank from a job."""
-    owner = next((m for m in mods if m.spec.get('sounds', {}).get('bank')), mods[0])
+    """1 bank for all the mods of a job: the sound project of the game takes 1 new bank from a job, or none for a shared bank."""
+    owner, name = bank_owner(mods, name)
     games.report('Bringing the sounds')
     report = mod_banks.add_bank(
         games.game, owner.folder, output, games.work / 'sounds', name, sources=[games.root],

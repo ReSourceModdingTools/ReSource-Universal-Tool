@@ -224,14 +224,29 @@ def _uncomment(lines, edit):
     lines[at:end + 1] = text.split('\n')
 
 
-def edit_script(text, edits, folder=None):
+def statements(text, call):
+    """{first quoted name: lines} of the calls in a script to the functions that call, a regex, stands for."""
+    found = {}
+    for m in re.finditer(rf'(?m)^[ \t]*(?:{call})(\()\s*"(\w+)"', text):
+        depth = 0
+        for end in range(m.start(1), len(text)):
+            depth += (text[end] == '(') - (text[end] == ')')
+            if not depth:
+                break
+        found[m[2]] = [line.rstrip() for line in text[m.start() : end + 1].splitlines()]
+    return found
+
+
+def edit_script(text, edits, folder=None, source=None):
     """Apply edits to a script and keep everything else byte for byte.
 
     {"in": function or "" for the whole file, "at": regex of 1 line, "to": regex of the last line (replace only),
-     "do": "before", "after" or "replace", "text": our lines or a file beside the edits, "done": regex of a line that
+     "do": "before", "after" or "replace", "text": our lines, a file beside the edits or what to take from the source game, "done": regex of a line that
      shows the script already has the change (default: our first line)}
     "do": "uncomment" takes the comment marks off the lines from "at" to "to", which name the lines without their marks. Season 3 keeps
     much of the code of Titanfall 2 that way. "words" {old: new} replaces names in the restored lines.
+    What to take is {"script": its path, "call": regex of functions, "names": the first text of each call}, and source(path)
+    gives that script. So the text of the source game stays in the user's own copy.
     """
     newline = '\r\n' if '\r\n' in text else '\n'
     lines = text.split(newline)
@@ -240,7 +255,12 @@ def edit_script(text, edits, folder=None):
             _uncomment(lines, edit)
             continue
         body = edit['text']
-        if isinstance(body, str):
+        if isinstance(body, dict):
+            there = statements(source(body['script']), body['call'])
+            if missing := [n for n in body['names'] if n not in there]:
+                raise ValueError(f'needs {", ".join(missing)}, which {body["script"]} of the source game does not have')
+            body = [line for n in body['names'] for line in there[n]]
+        elif isinstance(body, str):
             body = (Path(folder) / body).read_text(encoding='utf-8').removesuffix('\n').split('\n')
         done = edit.get('done') or ('^' + re.escape(next(s for s in map(str.strip, body) if s)) + '$')
         first, last = _function(lines, edit.get('in'))
@@ -260,14 +280,14 @@ def edit_script(text, edits, folder=None):
     return newline.join(lines)
 
 
-def edit_scripts(game, folder, edits_file):
+def edit_scripts(game, folder, edits_file, source=None):
     """Write the user's own scripts with our edits into the overrides of the mod."""
     edits_file = Path(edits_file)
     for name, edits in json.loads(edits_file.read_text(encoding='utf-8')).items():
         directory, _, file = f'{SCRIPTS}/{name}'.rpartition('/')
-        source = ai_data.required([game], directory, file)
+        script = ai_data.required([game], directory, file)
         try:
-            new = edit_script(source.read_bytes().decode('utf-8', 'surrogateescape'), edits, edits_file.parent)
+            new = edit_script(script.read_bytes().decode('utf-8', 'surrogateescape'), edits, edits_file.parent, source)
         except ValueError as error:
             raise ValueError(f'{name} of this Season 3 {error}. The script was changed; the mod cannot be made from it.') from None
         target = Path(folder) / 'overrides' / directory / file

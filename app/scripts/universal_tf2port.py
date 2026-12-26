@@ -21,12 +21,14 @@ import rut_paths  # noqa: E402  (finds every scripts folder and the workspace)
 
 import argparse
 from concurrent.futures import ThreadPoolExecutor
+import filecmp
 import hashlib
 import json
 import os
 from pathlib import Path, PurePosixPath
 import re
 import shutil
+import struct
 import subprocess
 import sys
 import tempfile
@@ -101,10 +103,14 @@ class Tools:
     def __init__(self, cache=None):
         self.cache = (rut_paths.WORKSPACE / 'cache/source-content')
 
+    @property
+    def host(self):
+        """The native program of every step, the porter included."""
+        return os.environ.get('RESOURCE_RESEARCH_HOST') or rut_paths.HOST
+
     def _json(self, args):
-        host = os.environ.get('RESOURCE_RESEARCH_HOST') or rut_paths.HOST  # the porter reads the same variable
         with tempfile.TemporaryDirectory() as folder:
-            command = _argv_file()([host, *args], Path(folder) / 'research.json')
+            command = _argv_file()([self.host, *args], Path(folder) / 'research.json')
             done = subprocess.run(command, capture_output=True, text=True, encoding='utf-8', errors='replace')
         try:
             return json.loads(done.stdout[done.stdout.index('{'):])
@@ -119,8 +125,7 @@ class Tools:
 
     def listed(self, packages):
         """list() for packages of a game: type, GUID, name, package and dependencies, kept until the package changes."""
-        host = os.environ.get('RESOURCE_RESEARCH_HOST') or rut_paths.HOST
-        return package_listings.listed(host, packages, self.list, self.cache)
+        return package_listings.listed(self.host, packages, self.list, self.cache)
 
     def index(self, name, folders):
         """Index folders (unchanged packages are reused). Returns the cache file and the packages that could not be read."""
@@ -165,7 +170,7 @@ class Tools:
         return paths
     def porter(self, args):
         """Run one porting command. Returns its JSON result; the porter's own messages go to stderr."""
-        command = [sys.executable, str(rut_paths.ROOT / 'app/scripts/universal_worker.py'), 'porting', *map(str, args), '--json']
+        command = [sys.executable, str(rut_paths.ROOT / 'app/scripts/universal_worker.py'), '--host', str(self.host), 'porting', *map(str, args), '--json']
         # What the porter makes here is work in progress: the finished mod is delivered from it and the rest is deleted.
         env = {**os.environ, 'RESOURCE_PROJECT_RECORD': 'off'}
         with tempfile.TemporaryDirectory() as folder, tempfile.TemporaryFile() as out:
@@ -549,9 +554,9 @@ def side_by_side(work, items):
 class Port:
     """Port units with the existing porter: 1 run for units that share packages and collision mode, then 1 merged pak."""
 
-    def __init__(self, tools, source, profile, targets, work, surfaces=None, change=None, whole=False):
+    def __init__(self, tools, source, profile, targets, work, surfaces=None, change=None, whole=False, camos=True):
         self.tools, self.source, self.profile, self.targets, self.work, self.surfaces = tools, source, profile, targets, Path(work), surfaces
-        self.runs, self.change, self.whole, self.checked = 0, change, whole, False
+        self.runs, self.change, self.whole, self.checked, self.camos = 0, change, whole, False, camos
         self.archives = {}  # model file: the archive it came from
         patch = re.compile(source.data['patch_suffix'])
         self.rank = lambda p: (int(m[1]) if (m := patch.search(Path(p).stem)) else 0, str(p).casefold())
@@ -686,7 +691,7 @@ class Port:
         path = self.work / f'run{self.runs}.json'
         path.write_text(json.dumps(request), encoding='utf-8')
         args = ['port', '--request', path, '--output', out, '--name', name, '--target', self.source.data['target'], '--physics', mode,
-                '--material-policy', options['material_policy'], '--deduplicate', '--no-sounds', '--work-cache', self.work / 'cache']
+                '--material-policy', options['material_policy'], '--deduplicate', '--convert-camos' if self.camos else '--no-convert-camos', '--no-sounds', '--work-cache', self.work / 'cache']
         # The archives of a model also hold the loose materials that are in no RPAK.
         archives = {a for u in units if u['type'] == 'mdl_' for a in (u['archive'], *u.get('loose', ()))}
         for package in [*request['packages'], *sorted(str(self.source.root / a) for a in archives)]:
@@ -796,9 +801,27 @@ def check_effects(paks, game=None, report=lambda text: None):
             report('No pak has these particle materials: ' + ', '.join(absent))
 
 
-def stage_paks(paks, folder, platform, preload=True, *, game=None, report=lambda text: None):
+def bind_streams(pak, target, directory, streams):
+    """Write a copy of a pak that opens these stream files in this directory of the game.
+
+    The game looks for a stream path in its own folder first and then in every mod in load order. A path without the mod folder
+    therefore opens any older file of the same name, and the offsets of this pak do not fit that file.
+    """
+    if not streams:
+        shutil.copyfile(pak, target)
+        return
+    _porter_modules()
+    from mod_stream_paths import relocate
+
+    Path(target).write_bytes(relocate(Path(pak).read_bytes(), directory, streams)[0])
+
+
+def stage_paks(paks, folder, platform, preload=True, *, installed=None, game=None, report=lambda text: None):
     """Copy paks and their stream files into a mod folder and list them for loading. The list is written for exactly these paks.
 
+    A pak names the place of its stream files, and only a game that draws opens them. So all platforms of a mod folder use 1 copy.
+
+    installed: the name of the mod folder in the game, when this folder has another one for now.
     game, report: see check_effects.
     """
     paks = [Path(p) for p in paks]
@@ -806,10 +829,17 @@ def stage_paks(paks, folder, platform, preload=True, *, game=None, report=lambda
     target = Path(folder) / redeploy.PAKS_DIR / platform
     target.mkdir(parents=True, exist_ok=True)
     for pak in paks:
-        shutil.copyfile(pak, target / pak.name)
-        for stream in {pak.parent / Path(s['ref']).name for s in redeploy.rpak_info(pak).get('streams', ())}:
-            if stream.is_file():  # the packer streams what the game already has from the game's own files
-                shutil.copyfile(stream, target / stream.name)
+        # the packer streams what the game already has from the game's own files
+        streams = {s.name for s in (pak.parent / Path(s['ref']).name for s in redeploy.rpak_info(pak).get('streams', ())) if s.is_file()}
+        home = next((d for d in sorted(target.parent.iterdir()) if d != target and not any(
+            not (d / s).is_file() or not filecmp.cmp(pak.parent / s, d / s, shallow=False) for s in streams)), target)
+        for stream in streams:
+            if home == target:
+                shutil.copyfile(pak.parent / stream, target / stream)
+            else:
+                (target / stream).unlink(missing_ok=True)
+        place = f'{redeploy.MODS_DIR}/{installed or Path(folder).name}/{redeploy.PAKS_DIR}/{home.name}'
+        bind_streams(pak, target / pak.name, place, streams)
     if preload:
         rows = ''.join(f'    {Path(p).name}\n' for p in paks)
         (target / redeploy.PAKS['preload_list']).write_text(f'{redeploy.PAKS["preload_key"]}:\n[\n{rows}]\n', encoding='utf-8', newline='\n')
@@ -821,12 +851,14 @@ def ported_routes(profile, routes, source, sha256):
     return [r for r in routes if (m := re.match(profile['evidence']['mdl_']['route'], r)) and PurePosixPath(r).stem == stem and sha256.startswith(m['hash'])]
 
 
-def port_models(names, folder, pack, *, game, source_root, work, source_id=None, change=None, tools=None, source=None, report=lambda text: None):
+def port_models(names, folder, pack, *, game, source_root, work, source_id=None, change=None, tools=None, source=None, camos=True,
+                report=lambda text: None):
     """Port models known by their source path into 1 pak of the mod folder, for clients and servers.
 
     Returns {source path: route in the game}. change(manifests) returns the manifests to pack. It leaves the converted files as
     they are, because the project records them, and gives a changed copy its own folder. source is a Source that already read things. A model that cannot be ported is an
     error: a mod that names it would crash or show the error model. work is this port's own folder and is removed at the end.
+    camos: also make a skin with its own materials for each camo of the source game.
     """
     profile, tools = load_profile(), tools or Tools()
     source = source or Source(tools, profile, source_id or profile['default_source'], source_root)
@@ -838,7 +870,7 @@ def port_models(names, folder, pack, *, game, source_root, work, source_id=None,
         units.append({'type': 'mdl_', 'name': name, 'source': found[1], 'archive': source.rel(found[0]), 'sha256': found[2], 'materials': None})
     report(f'Converting {len(units)} models from {label}')
     Path(work).mkdir(parents=True, exist_ok=True)
-    pak, ported, blocked = Port(tools, source, profile, templates(profile, game, ()), work, surface_manifest(profile, game), change, whole=True).port(units, pack)
+    pak, ported, blocked = Port(tools, source, profile, templates(profile, game, ()), work, surface_manifest(profile, game), change, whole=True, camos=camos).port(units, pack)
     if blocked or not pak:
         raise ValueError('; '.join(f'{u["name"]}: {u["reason"]}' for u in blocked) or f'No {label} model could be ported')
     routes = {}
@@ -1127,7 +1159,7 @@ def port(tools, profile, manifest, out, *, game=None, source_root=None, targets=
             return {**result, 'errors': [{'message': f'No {label} content could be ported. The mod works without it.'}]}
         staged = Path(folder) / 'mod'
         for platform, load in manifest['load'].items():
-            stage_paks([pak], staged, platform, load['preload'])
+            stage_paks([pak], staged, platform, load['preload'], installed=out.name)
         levels = {}
         for load in manifest['load'].values():
             for level, context in load['levels'].items():

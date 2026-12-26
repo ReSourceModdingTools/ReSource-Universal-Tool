@@ -1,6 +1,7 @@
 // Original scene-lighting compiler. Layout and transfer are described
 // in docs/map-editor-baked-lighting.md; no third-party implementation is used.
 #include "formats/map_baked_lighting.hpp"
+#include "foundation/job_log.hpp"
 #include "formats/map_lighting_volumes.hpp"
 #include "modules/ReBuild/map_baked_bounce.hpp"
 #include "modules/ReBuild/map_baked_cache.hpp"
@@ -509,7 +510,9 @@ ParallelStats run_traced_jobs(std::size_t jobs, const ParallelOptions &workers, 
     std::size_t batch_samples = 0, batch_limit = 0, stride = 0;
     bool any_size = false, looks_ahead = false; // the tracer takes a job larger than a batch, and samples ahead
     std::string gpu_report;                     // what the tracer did, and why it traces nothing more
+    const auto place = rsr::job_log::here;
     std::thread feeder([&]() noexcept {
+        const rsr::job_log::Bind bound(place);
         std::unique_lock lock(mutex, std::defer_lock);
         Shared batch;
         // What the tracer did, kept for the trace log before it goes.
@@ -974,7 +977,8 @@ Bytes probe_tree(std::vector<Ref> &refs, unsigned first, unsigned end, unsigned 
         return nodes;
     }
     auto beside = std::async(std::launch::async,
-                             [&] { return probe_tree(refs, first, split.mid, depth + 1, share, split.axis); });
+                             rsr::job_log::carried(
+                                 [&] { return probe_tree(refs, first, split.mid, depth + 1, share, split.axis); }));
     const auto high = probe_tree(refs, split.mid, end, depth + 1, share, split.axis);
     const auto low = beside.get();
     // Depth first: the 2 children, then everything below the low one, then everything below the high one.

@@ -151,10 +151,12 @@
 		"file": "scripts/vscripts/sh_resource_tf2_titan_weapons_assets.gnut",
 		"prefix": "ResourceTF2TitanWeapons"
 	},
+	"camo_skins": false,
 	"sounds": {
-		"bank": true
+		"bank": "resource_tf2_weapons"
 	},
 	"ui": {
-		"name": "resource_tf2_titan_weapons_ui"
+		"name": "resource_tf2_titan_weapons_ui",
+		"parts": true
 	}
 }

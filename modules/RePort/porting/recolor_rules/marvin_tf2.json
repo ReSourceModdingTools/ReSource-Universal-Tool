@@ -1,0 +1,102 @@
+{
+ "schema": "texture-recolor-v1",
+ "models": [
+  "models/robots/marvin/marvin.mdl"
+ ],
+ "swatches": {},
+ "kits": {
+  "body": [
+   {
+    "part": "paint",
+    "key": {
+     "hue": [
+      52,
+      88
+     ],
+     "chroma": [
+      24,
+      130
+     ],
+     "light": [
+      14,
+      100
+     ]
+    },
+    "all": true
+   }
+  ]
+ },
+ "variants": {
+  "white": {
+   "skin": "Medical white",
+   "palette": {
+    "paint": {
+     "color": [
+      176,
+      176,
+      170
+     ]
+    }
+   }
+  },
+  "imc": {
+   "skin": "IMC slate",
+   "palette": {
+    "paint": {
+     "color": [
+      66,
+      80,
+      100
+     ]
+    }
+   }
+  },
+  "militia": {
+   "skin": "Militia",
+   "palette": {
+    "paint": {
+     "color": [
+      78,
+      82,
+      56
+     ]
+    }
+   }
+  },
+  "red": {
+   "skin": "Rescue red",
+   "palette": {
+    "paint": {
+     "color": [
+      130,
+      40,
+      32
+     ]
+    }
+   }
+  },
+  "blackout": {
+   "skin": "Blackout",
+   "palette": {
+    "paint": {
+     "color": [
+      48,
+      49,
+      53
+     ]
+    }
+   }
+  }
+ },
+ "materials": {
+  "models/robotics_r2/marvins/rbt_marvin_v1_chassis_bot_skn_01": {
+   "kit": "body"
+  },
+  "models/robotics_r2/marvins/rbt_marvin_v1_chassis_head_skn_01": {
+   "kit": "body"
+  },
+  "models/robotics_r2/marvins/rbt_marvin_v1_chassis_top_skn_01": {
+   "kit": "body"
+  }
+ }
+}

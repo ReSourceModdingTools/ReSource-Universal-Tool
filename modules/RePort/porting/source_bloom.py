@@ -12,6 +12,9 @@ if str(PROTOTYPE) not in sys.path:
     sys.path.insert(0, str(PROTOTYPE))
 from source_palette_dxbc import chunks, instructions, retail_checksum
 
+# What makes the finished shader use the bright pass of the source: the game hands this setting to cb0[1].x.
+SETTINGS = {'mat_bloom_streak_cutoff_exposure_adapt': '-1'}
+
 
 def patch(source, target):
     if source == target:

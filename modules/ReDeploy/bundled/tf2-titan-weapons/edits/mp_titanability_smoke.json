@@ -23,6 +23,11 @@
 			","
 		],
 		[
+			286,
+			0,
+			"\n\tsmokescreen.smokescreenFX = FX_ELECTRIC_SMOKESCREEN\n\tsmokescreen.damageSource = eDamageSourceId.mp_titanability_smoke"
+		],
+		[
 			610,
 			0,
 			", ent"

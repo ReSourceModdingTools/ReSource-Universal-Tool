@@ -1,4 +1,5 @@
 #include "modules/ReBuild/map_baked_bounce.hpp"
+#include "foundation/job_log.hpp"
 #include <algorithm>
 #include <atomic>
 #include <bit>
@@ -832,7 +833,8 @@ class TracerCall
         answered = false;
         failure = nullptr;
         ended = false;
-        thread = std::thread([this, call] {
+        thread = std::thread([this, call, place = rsr::job_log::here] {
+            const rsr::job_log::Bind bound(place);
             const auto began = std::chrono::steady_clock::now();
             try
             {

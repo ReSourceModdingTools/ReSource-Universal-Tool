@@ -108,6 +108,12 @@ class Games:
         return assets.effect_names(self.files), assets.labels(self.files, self.game)
 
     @cached_property
+    def asset_constants(self):
+        """{name: asset} of the constants that every script of the source game can use."""
+        routes = [r for r in self.files.names if r.startswith('scripts/vscripts/') and r.endswith('nut')]
+        return script_edits.asset_constants(texts.decode(path.read_bytes())[0] for path in self.files.unpack(routes).values())
+
+    @cached_property
     def pilot_guns(self):
         """{gun the source game gives a pilot: its class in the target game}. He chooses it for his loadout, or a boost puts it in his hands."""
         targets, out = TargetWeapons(self.game / 'platform/scripts/weapons'), {}
@@ -263,7 +269,9 @@ class Mod:
         for route, name in self.spec.get('scripts', {}).items():
             change = self.edits(name)
             text = script_edits.lifetimes(script_edits.apply(read(change['source']), change, change['source']))
-            out[route] = self.names.script(text) if change.get('assets') else text, PLAIN
+            if change.get('assets'):
+                text = self.names.script(script_edits.with_constants(text, self.games.asset_constants))
+            out[route] = text, PLAIN
         return out
 
     def without_model(self):

@@ -291,6 +291,12 @@ class Bundles(unittest.TestCase):
         made = script_edits.lifetimes('\tm.kv.lifetime = 10\n\tb.kv.lifetime = RandomFloatRange( 1.0, 2.0 ) // x\n\tm.kv.gravity = 1\n')
         self.assertEqual(made, '\tm.SetProjectileLifetime( 10.0 )\n\tb.SetProjectileLifetime( RandomFloatRange( 1.0, 2.0 ) ) // x\n\tm.kv.gravity = 1\n')
 
+    def test_an_asset_that_a_shared_constant_names_comes_along(self):
+        shared = script_edits.asset_constants(['global const FX_A = $"P_a"\n\tglobal const asset FX_B = $"P_b"\nconst FX_C = $"P_c"\n'])
+        self.assertEqual(shared, {'FX_A': '$"P_a"', 'FX_B': '$"P_b"'})
+        text = 'global const FX_B = $"P_b"\nF( FX_A, x.FX_A, FX_B, "FX_A" ) // FX_A\n'
+        self.assertEqual(script_edits.with_constants(text, shared), text.replace('F( FX_A', 'F( $"P_a"'))
+
     def test_script_edits_need_the_script_they_were_made_for(self):
         source = 'void function A()\n{\n\tB( 1 )\n}\n'
         change = {'source': 'a.nut', 'sha256': script_edits.digest(source), 'words': {'A': 'Mod_A'}, 'edits': []}

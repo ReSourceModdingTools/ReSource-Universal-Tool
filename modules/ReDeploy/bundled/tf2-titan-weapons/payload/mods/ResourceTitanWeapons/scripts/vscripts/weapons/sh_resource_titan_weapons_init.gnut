@@ -28,6 +28,10 @@ void function ResourceTF2TitanWeapons_ModInit()
 // The callback of a mod runs before the weapon scripts of the game start, so the rest waits for the entities.
 void function ResourceTF2TitanWeapons_EntitiesDidLoad()
 {
+	#if SERVER
+		Smokescreen_Init()
+	#endif
+	MpTitanabilityBubbleShield_Init()
 	MpTitanabilityAmpedWall_Init()
 	MpTitanweapon40mm_Init()
 	MpTitanweaponVortexShield_Init()

@@ -55,6 +55,22 @@ def apply(text, edits, label='The source file'):
     return out
 
 
+def asset_constants(scripts):
+    """{name: asset} of the global constants in these scripts that name an asset."""
+    return dict(m for text in scripts for m in re.findall(r'(?m)^[ \t]*global[ \t]+const[ \t]+(?:asset[ \t]+)?(\w+)[ \t]*=[ \t]*(\$"[^"\n]*")', text))
+
+
+def with_constants(text, constants):
+    """The text with the asset in place of each constant that another script declares: the target game can have another
+    asset under that name, and an asset that only a constant names would not come along."""
+    found, out, at = tokens(text), '', 0
+    own = {found[i + 1][0] for i, row in enumerate(found[:-1]) if row[0] in ('const', 'asset')}
+    for i, (token, start, end) in enumerate(found):
+        if token in constants and token not in own and (not i or found[i - 1][0] != '.'):
+            out, at = out + text[at:start] + constants[token], end
+    return out + text[at:]
+
+
 def lifetimes(text):
     """The script with the lifetime of a projectile set through the function of Season 3.
 

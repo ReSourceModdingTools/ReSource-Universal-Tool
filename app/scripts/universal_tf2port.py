@@ -992,6 +992,29 @@ def installed_guids(tools, game):
     return found, unread
 
 
+def load_order(folder):
+    """The game loads the paks of its mods in the order of the folder names, without upper and lower case."""
+    return Path(folder).name.upper()
+
+
+def loaded_too_late(tools, game, folder, pak):
+    """{mod folder: [assets]} that `pak` in the mod `folder` needs and only a mod after it has.
+    The game never waits for a later pak: it ends with "Failed to resolve asset dependency"."""
+    own = made(tools, pak)
+    needed = {guid_key(guid) for asset in own.values() for guid in asset['dependencies']} - own.keys()
+    before, after = set(), {}
+    for root in sorted((p for p in (Path(game) / redeploy.MODS_DIR).iterdir() if p.is_dir()), key=load_order):
+        if root.name.upper() == load_order(folder):
+            continue
+        for found in mod_paks(root):
+            guids = needed & made(tools, found).keys()
+            if load_order(root) < load_order(folder):
+                before |= guids
+            elif guids:
+                after.setdefault(root.name, set()).update(guids)
+    return {name: sorted(guids - before) for name, guids in after.items() if guids - before}
+
+
 def check(tools, profile, manifest, game=None, source_root=None, work=None):
     """What the player has, what can be ported and what is skipped without it. Writes nothing to a game."""
     label = profile['sources'][manifest['source']]['label']

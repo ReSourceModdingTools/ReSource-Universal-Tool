@@ -9,7 +9,6 @@ global function ResourceTF2Titan_Spawn
 global function ResourceTF2Titan_WarnOfTitanfall
 global function ResourceTF2Titan_TitansThatHit
 
-const asset DOME_FX = $"P_shield_hld_01_CP"
 const asset BATTERY_FX = $"P_xo_battery"
 const asset BATTERY_FX_AMPED = $"P_xo_battery_amped"
 
@@ -35,7 +34,7 @@ void function ResourceTF2TitanNpcs_Init()
 
 	PrecacheModel( ResourceTF2TitanData_Dome() )
 	PrecacheModel( RODEO_BATTERY_MODEL )
-	PrecacheParticleSystem( DOME_FX )
+	PrecacheParticleSystem( ResourceTF2TitanData_DomeEffect() )
 	PrecacheParticleSystem( BATTERY_FX )
 	PrecacheParticleSystem( BATTERY_FX_AMPED )
 
@@ -91,7 +90,7 @@ entity function ResourceTF2Titan_CreateBubbleShield( int team, vector origin, ve
 
 entity function DomeEffect( entity dome, vector origin )
 {
-	entity fx = StartParticleEffectInWorld_ReturnEntity( GetParticleSystemIndex( DOME_FX ), origin, <0, 0, 0> )
+	entity fx = StartParticleEffectInWorld_ReturnEntity( GetParticleSystemIndex( ResourceTF2TitanData_DomeEffect() ), origin, <0, 0, 0> )
 	SetTeam( fx, dome.GetTeam() )
 	return fx
 }

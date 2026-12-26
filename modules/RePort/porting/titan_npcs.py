@@ -98,7 +98,7 @@ def _flag(row, name):
     return 'true' if str(values.get(name, '0')).strip('"') == '1' else 'false'
 
 
-def script(rows, properties, kinds, models, dome, texts):
+def script(rows, properties, kinds, models, dome, dome_effect, texts):
     """The script with the data of the Titans: their classes, the loadouts of the source game, the NPC types, the models to load and
     the texts {'#KEY': text} that the scripts show."""
     known = {row['id'] for row in rows}
@@ -115,11 +115,12 @@ def script(rows, properties, kinds, models, dome, texts):
                          *(f'{key} = $"{titan_classes.route(name)}"' for key, name in sets.items() if name in known),
                          *(f'{key} = {quote(row[key])}' for key in PARTS)])
     prefix = 'ResourceTF2TitanData_'
-    out = [f'global function {prefix}{name}' for name in ('Classes', 'Loadouts', 'Types', 'Models', 'Dome', 'Label')] + ['', STRUCTS]
+    out = [f'global function {prefix}{name}' for name in ('Classes', 'Loadouts', 'Types', 'Models', 'Dome', 'DomeEffect', 'Label')] + ['', STRUCTS]
     out += _list('ResourceTF2TitanClass', prefix + 'Classes', classes) + _list('ResourceTF2TitanLoadout', prefix + 'Loadouts', loadouts)
     for kind, name, values in (('string', 'Types', [quote(k) for k in kinds]), ('asset', 'Models', [f'$"{m}"' for m in models])):
         out += [f'array<{kind}> function {prefix}{name}()', '{', '\treturn [', *(f'\t\t{v},' for v in values), '\t]', '}', '']
-    out += [f'asset function {prefix}Dome()', '{', f'\treturn $"{dome}"', '}', '']
+    for name, value in (('Dome', dome), ('DomeEffect', dome_effect)):
+        out += [f'asset function {prefix}{name}()', '{', f'\treturn $"{value}"', '}', '']
     out += [f'string function {prefix}Label( string key )', '{', '\tswitch ( key )', '\t{',
             *(line for key, text in texts.items() for line in (f'\t\tcase {quote(key)}:', f'\t\t\treturn {quote(text)}', '')),
             '\t}', '', '\treturn key', '}', '']

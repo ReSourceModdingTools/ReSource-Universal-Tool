@@ -258,6 +258,8 @@ def vtf_to_dds(data, *, alpha_as_red=False, name='VTF'):
         14: (75, 16),
         15: (78, 16),
         20: (72, 8),
+        34: (83, 16),
+        35: (80, 8),
     }
     if alpha_as_red:
         formats = {8: (61, 0)}
@@ -273,7 +275,7 @@ def vtf_to_dds(data, *, alpha_as_red=False, name='VTF'):
         or not 1 <= mip_count <= max(width, height).bit_length()
         or not minimum + 8 * count <= header_bytes <= len(data)
     ):
-        raise ValueError("Expected a static 2D VTF in RGB888, RGBA8888, BGR888, BGRA8888, BC1, BC2 or BC3 format.")
+        raise ValueError("Expected a static 2D VTF in RGB888, RGBA8888, BGR888, BGRA8888, BC1, BC2, BC3, BC4 or BC5 format.")
     resources = [struct.unpack_from("<3sBI", data, 80 + index * 8) for index in range(count)]
     if minor < 3:
         # Same classic-header layout admitted by our native ReSearch reader.

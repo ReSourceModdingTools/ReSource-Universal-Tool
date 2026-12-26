@@ -382,14 +382,12 @@ def _hash(file):
 
 
 def _material_names(model):
-    data = port_models._read(model)
-    _check(
-        data[:4] == b"IDST" and port_models._int(data, 4) == 53,
-        "Packed material resolution currently supports TF|2 MDL53 models",
-    )
-    metadata = port_models._source_metadata(data)
-    family = "fix" if port_models._int(data, 156) & 0x10 else "skn"
-    return metadata["materials"], family
+    """The full material names of a Source model and the family that its draws need."""
+    from resource_model.material_search import model_material_names
+    from resource_model.model import parse_model
+
+    parsed = parse_model(port_models._read(model))
+    return model_material_names(parsed, model), "fix" if parsed.flags & 0x10 else "skn"
 
 
 def _link(source, target):

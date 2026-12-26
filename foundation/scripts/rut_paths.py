@@ -13,7 +13,7 @@ from pathlib import Path
 
 SCRIPTS = Path(__file__).resolve().parent
 ROOT = SCRIPTS.parents[1]
-HOST = ROOT / 'build' / 'resource_universal.exe'
+HOST = Path(os.environ.get('RESOURCE_RESEARCH_HOST') or ROOT / 'build' / 'resource_universal.exe')
 
 
 def _workspace():

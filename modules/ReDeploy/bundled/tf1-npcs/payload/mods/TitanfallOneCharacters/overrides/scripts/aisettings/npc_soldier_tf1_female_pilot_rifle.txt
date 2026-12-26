@@ -1,0 +1,9 @@
+#base "npc_soldier.txt"
+
+npc_soldier_tf1_female_pilot_rifle
+{
+    DefaultModelName "@models/humans/pilot/female_br/pilot_female_br.mdl@"
+    DefaultModelName_IMC "@models/humans/pilot/female_br/pilot_female_br.mdl@"
+    DefaultModelName_MIL "@models/humans/pilot/female_br/pilot_female_br.mdl@"
+    DefaultWeapon "mp_weapon_rspn101"
+}

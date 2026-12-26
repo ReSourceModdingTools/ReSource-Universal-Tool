@@ -313,6 +313,8 @@ def texture_for_slot(
     # preserves that sampling contract just as it does for admitted albedo maps.
     if slot in ("0", "3", "4", "11", "12"):
         formats = {72, 99} if extended or allow_bc7_spec else {72}
+        if slot == "0":
+            formats.add(78)  # BC3 is the same sRGB color with an alpha channel.
     else:
         formats = {83 if slot == "1" else 80}
         if slot == "2" and extended:

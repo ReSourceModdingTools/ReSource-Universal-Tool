@@ -31,7 +31,8 @@ def inspect_bound_sonar(parsed, inspect_opaque, *, bound=True):
         ('$no_fullbright', '1'),
         ('$allowdiffusemodulation', '0'),
     ):
-        if values.pop(field, None) != desired:
+        # Titanfall 1 declares no diffuse modulation. Only the packet that replaces it needs it off.
+        if values.pop(field, None) != desired and (bound or field != '$allowdiffusemodulation'):
             raise ValueError(f'The bound opaque sonar draw requires {field} {desired}.')
     sonar, animation, scroll, low, high, wave, second = (item['values'] for item in rewritten['proxies'])
     if (

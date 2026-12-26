@@ -4,10 +4,12 @@ Everything specific to a model or a faction is in a rules file (schema texture-r
 
   models     the models whose UV layout divides the textures into pieces
   swatches   named palettes: places in a reference texture; lightness spread and hue are measured there
-  variants   which swatch each kind of part gets, one entry per look
+  variants   which swatch each kind of part gets, one entry per look; their order is the order of the skins, and
+             "skin" and "title" are the names that a script and a person use
+  base_skin  the same names for the look the models come with, skin 0
   materials  per source material: "parts" (which pieces and which of their colors are which kind of part),
-             "clean" (printed marks covered with fabric from beside them), "marks" (marks taken from a
-             reference texture), "base" (another material with the same UV layout to start from) or "use" (a
+             "clean" (printed marks covered with fabric from beside them, or with "ink" the color key of a
+             mark whose color is taken out where it is), "marks" (marks taken from a reference texture), "base" (another material with the same UV layout to start from) or "use" (a
              finished material to point the skin at)
   kits       named lists of parts that materials share ("kit": a name or a list of names)
 
@@ -29,10 +31,12 @@ from __future__ import annotations
 from array import array
 from collections import Counter
 from concurrent.futures import ProcessPoolExecutor
+import hashlib
 import json
 import math
 from pathlib import Path
 import re
+import shutil
 import struct
 import zlib
 
@@ -632,7 +636,10 @@ def _band(value, limits, soft):
 
 
 def key_weight(key, lab):
-    """How much a color belongs to a part, 0 to 1, from ranges of lightness, chroma and hue in degrees."""
+    """How much a color belongs to a part, 0 to 1, from ranges of lightness, chroma, saturation and hue in degrees.
+
+    Chroma falls with the light, so in shaded folds every fabric looks grey by its chroma. Its saturation, the
+    chroma per lightness, stays: use that to tell grey webbing from dyed cloth."""
     if not key:
         return 1.0
     weight = 1.0
@@ -641,6 +648,8 @@ def key_weight(key, lab):
         weight *= _band(lab[0], key['light'], key.get('light_soft', 4))
     if 'chroma' in key:
         weight *= _band(chroma, key['chroma'], key.get('chroma_soft', 4))
+    if 'saturation' in key:
+        weight *= _band(chroma / max(1.0, lab[0]), key['saturation'], key.get('saturation_soft', 0.1))
     if 'hue' in key:
         low, high = key['hue']
         middle = (low + high) / 2
@@ -793,6 +802,83 @@ def cover(pixels, width, height, item):
             pixels[at] = value
 
 
+def ink_shares(pixels, width, height, item):
+    """How much of every texel in a box is the ink of a mark, 0 to 1, as {index: share}.
+
+    The ink is what the color key selects. A texel on the edge of the mark is a mix of ink and ground: its share is
+    how far its color lies from the ground towards the ink."""
+    x, y, w, h = item['box']
+    _check(min(x, y) >= 0 and x + w <= width and y + h <= height, 'A clean box leaves the texture.')
+    labs = {(c, r): to_lab(_split(pixels[(y + r) * width + x + c] & 0xFFFFFF)) for r in range(h) for c in range(w)}
+    core = {at for at, lab in labs.items() if key_weight(item['ink'], lab) > 0.5}
+    _check(core, 'The ink key of a clean box selects no texels.')
+    edge = item.get('edge', 2)
+    near = {
+        (c + i, r + j) for c, r in core for i in range(-edge, edge + 1) for j in range(-edge, edge + 1)
+    } & labs.keys()
+    _check(len(near) < len(labs), 'The ink fills its whole clean box, so there is no ground to measure.')
+    ink = [sum(labs[at][k] for at in core) / len(core) for k in (1, 2)]
+    clear = [lab for at, lab in labs.items() if at not in near]
+    ground = [sum(lab[k] for lab in clear) / len(clear) for k in (1, 2)]
+    way = [a - b for a, b in zip(ink, ground)]
+    size = sum(v * v for v in way)
+    _check(size > 1, 'The ink of a clean box has the color of its ground.')
+    shares = {}
+    for c, r in near:
+        lab = labs[c, r]
+        share = sum((lab[k + 1] - ground[k]) * way[k] for k in (0, 1)) / size
+        if share > 0:
+            shares[(y + r) * width + x + c] = min(1.0, share)
+    return shares
+
+
+def lift(pixels, width, item, shares):
+    """Take the ink out of a box and leave the surface under it: wear and scratches stay."""
+    x, y, w, h = item['box']
+    labs = [[to_lab(_split(pixels[(y + r) * width + x + c] & 0xFFFFFF)) for c in range(w)] for r in range(h)]
+    free = [[(y + r) * width + x + c not in shares for c in range(w)] for r in range(h)]
+    # Summed areas of the clear texels: the ground is measured around every texel, as wide as it takes to see enough.
+    sums = [[(0.0, 0.0, 0.0, 0)] * (w + 1) for _ in range(h + 1)]
+    for r in range(h):
+        row = (0.0, 0.0, 0.0, 0)
+        for c in range(w):
+            if free[r][c]:
+                row = tuple(a + b for a, b in zip(row, (*labs[r][c], 1)))
+            sums[r + 1][c + 1] = tuple(a + b for a, b in zip(sums[r][c + 1], row))
+
+    def ground(c, r):
+        reach = 4
+        while True:
+            a, b, d, e = max(0, c - reach), max(0, r - reach), min(w, c + reach + 1), min(h, r + reach + 1)
+            total = [p - q - s + t for p, q, s, t in zip(sums[e][d], sums[b][d], sums[e][a], sums[b][a])]
+            if total[3] >= (2 * reach + 1) or (d - a, e - b) == (w, h):
+                return [v / total[3] for v in total[:3]]
+            reach *= 2
+
+    full = [i for i, share in shares.items() if share > 0.7] or list(shares)
+    here = {i: ground(i % width - x, i // width - y) for i in shares}
+    offset = [
+        sum(labs[i // width - y][i % width - x][k] - here[i][k] for i in full) / len(full) for k in range(3)
+    ]
+    for i, share in shares.items():
+        lab = labs[i // width - y][i % width - x]
+        rest = [v - share * o for v, o in zip(lab, offset)]
+        # What the ink hides of the ground's color cannot be read back, so it comes from around the mark.
+        color = [share * g + (1 - share) * v for g, v in zip(here[i][1:], rest[1:])]
+        pixels[i] = _pack(to_rgb((max(0.0, min(100.0, rest[0])), *color)), pixels[i] >> 24)
+
+
+def clean(layers, width, height, items):
+    """Take the printed marks off the color and, with the same places, off the other layers."""
+    for item in items:
+        shares = ink_shares(layers[0], width, height, item) if 'ink' in item else None
+        for pixels in layers:
+            if shares is None:
+                cover(pixels, width, height, item)
+            else:
+                lift(pixels, width, item, shares)
+
+
 def stamp(pixels, width, height, item, mark, load):
     """Print a mark cut from a reference texture. Its strength follows the difference from the ground it was
     printed on, and it takes over the folds and wear of the new ground."""
@@ -899,7 +985,7 @@ def all_parts(rules, rule):
 def recolor_material(root, rules, variant, name, triangles, output, suffix):
     rule = {**rules['materials'][name], **rules['variants'][variant].get('materials', {}).get(name, {})}
     if rule.get('use'):
-        return {'source': name, 'result': rule['use'], 'files': []}
+        return {'source': name, 'result': rule['use'], 'files': [], 'written': False}
     base = rule.get('base', name)
     text, maps = read_material(root, base)
     cache = {}
@@ -915,8 +1001,11 @@ def recolor_material(root, rules, variant, name, triangles, output, suffix):
     ground = array('I', before)
     scale = _scale(rule, width, height)
     rule['clean'] = [scaled(item, *scale) for item in rule.get('clean', ())]
-    for item in rule['clean']:
-        cover(ground, width, height, item)
+    spec = load(maps[SPECULAR]) if SPECULAR in maps else None
+    same = spec is not None and (spec.width, spec.height) == (width, height)
+    spec_before = spec.pixels() if spec else None
+    spec_ground = array('I', spec_before) if spec else None
+    clean([ground, spec_ground] if same else [ground], width, height, rule['clean'])
     label = pieces(triangles, width, height) if triangles else array('H', bytes(2 * width * height))
     smooth = blurred(ground, width, height, rule.get('smooth', 1))
     palette = rules['variants'][variant]['palette']
@@ -931,9 +1020,6 @@ def recolor_material(root, rules, variant, name, triangles, output, suffix):
             for y in range(height)
             for x in range(width)
         ]
-    spec = load(maps[SPECULAR]) if SPECULAR in maps else None
-    same = spec is not None and (spec.width, spec.height) == (width, height)
-    spec_before = spec.pixels() if spec else None
     mirror = None
     if any('shine_key' in p for p in parts):
         _check(spec, name + ' has no reflection texture for a shine_key.')
@@ -979,10 +1065,6 @@ def recolor_material(root, rules, variant, name, triangles, output, suffix):
         weight_of(bits, v & 0xFFFFFF, g, m) if bits else ()
         for bits, v, g, m in zip(combined, smooth, gloss or bytes(len(combined)), mirror or bytes(len(combined)))
     ]
-    spec_ground = array('I', spec_before) if spec else None
-    if same:
-        for item in rule.get('clean', ()):
-            cover(spec_ground, width, height, item)
 
     # A group is measured as one, so its pieces keep their differences to each other.
     groups = [(p['part'], p.get('group', '')) for p in parts]
@@ -1058,11 +1140,13 @@ def recolor_material(root, rules, variant, name, triangles, output, suffix):
             continue
         path = target + tail[key]
         if isinstance(source, Picture):
-            count = write_picture(source, old, new, Path(output) / 'texture' / (path + '.png'))
+            file = Path(output) / 'texture' / (path + '.png')
+            count = write_picture(source, old, new, file)
         else:
             file = Path(output) / 'texture' / (path + '.dds') if isinstance(source, Dds) else texture_path(output, path)
             count = write_texture(source, old, new, file)
-        files.append({'texture': path, 'from': maps[key], 'slot': SLOTS[key], 'changed': round(count / len(old), 4)})
+        row = {'texture': path, 'from': maps[key], 'slot': SLOTS[key], 'changed': round(count / len(old), 4)}
+        files.append({**row, 'file': file.relative_to(output).as_posix()})
         replaced[key] = path
 
     if exported_material(root, base):
@@ -1072,7 +1156,7 @@ def recolor_material(root, rules, variant, name, triangles, output, suffix):
         path = Path(output) / 'material' / (target + '.json')
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(json.dumps(row, indent=2) + '\n', encoding='utf-8', newline='\n')
-        return {'source': name, 'result': target, 'files': files}
+        return {'source': name, 'result': target, 'files': files, 'written': True}
 
     named = {maps[key]: path for key, path in replaced.items()}
 
@@ -1083,7 +1167,35 @@ def recolor_material(root, rules, variant, name, triangles, output, suffix):
     vmt = Path(output) / 'materials' / (target + '.vmt')
     vmt.parent.mkdir(parents=True, exist_ok=True)
     vmt.write_text(re.sub(r'[^"\s]+', swap, text), encoding='utf-8', newline='\n')
-    return {'source': name, 'result': target, 'files': files}
+    return {'source': name, 'result': target, 'files': files, 'written': True}
+
+
+def share(output, skins):
+    """Keep every texture and material that several looks have in common once, under the name of the first look."""
+    materials, exported = Path(output) / 'materials', Path(output) / 'material'
+    first, renamed, kept = {}, {}, []
+    for row in (row for skin in skins for row in skin['rows']):
+        for item in row['files']:
+            path = Path(output) / item.pop('file')
+            digest = hashlib.sha256(path.read_bytes()).digest()
+            if first.setdefault(digest, item['texture']) != item['texture']:
+                renamed[item['texture'].replace('/', '\\')] = first[digest].replace('/', '\\')
+                renamed[item['texture']] = first[digest]
+                path.unlink()
+            else:
+                kept.append(item)
+    texts = {}
+    for row in (row for skin in skins for row in skin['rows'] if row['written']):
+        path = exported / (row['result'] + '.json')
+        path = path if path.is_file() else materials / (row['result'] + '.vmt')
+        text = re.sub(r'[^"\s]+', lambda match: renamed.get(match[0], match[0]), path.read_text(encoding='utf-8'))
+        look = text.replace(f'"name": "{row["result"]}"', '', 1)  # an exported material holds its own name
+        if texts.setdefault(look, row['result']) != row['result']:
+            row['result'] = texts[look]
+            path.unlink()
+        else:
+            path.write_text(text, encoding='utf-8', newline='\n')
+    return kept
 
 
 def leftover(root, rules, name, triangles, chroma=10.0):
@@ -1138,27 +1250,60 @@ def leftovers(root, rules, workers=None):
         return {name: job.result() for name, job in jobs.items()}
 
 
-def recolor(root, rules, variant, output, only=(), workers=None):
-    """Write the textures and materials of one look and the table that makes it an extra skin."""
+def write_models(root, output, models, skins):
+    """The models with the looks as extra skins, with the files a model keeps beside it. Laid over the source they port as usual."""
+    from resource_model.companions import companion_files
+    from resource_model.source_skins import add_skins
+
+    looks = [(skin['name'], {row['source']: row['result'] for row in skin['rows']}) for skin in skins]
+    for name in models:
+        source, target = Path(root) / name, Path(output) / name
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_bytes(add_skins(source.read_bytes(), looks)[0])
+        for path in companion_files(source):
+            shutil.copyfile(path, target.with_name(path.name))
+
+
+def recolor(root, rules, variants, output, only=(), workers=None):
+    """Write the textures and materials of the looks, and the models with them as extra skins.
+
+    Skin 0 of the models stays as it is; the looks follow in the order of the rules file, or in the given order."""
     rules = json.loads(Path(rules).read_text(encoding='utf-8')) if not isinstance(rules, dict) else rules
     _check(rules.get('schema') == SCHEMA, 'Unsupported recolor rules.')
-    _check(variant in rules['variants'], f'No variant {variant}; there are: ' + ', '.join(rules['variants']))
+    variants = [variants] if isinstance(variants, str) else list(variants or rules['variants'])
+    for variant in variants:
+        _check(variant in rules['variants'], f'No variant {variant}; there are: ' + ', '.join(rules['variants']))
+    _check(len(set(variants)) == len(variants), 'A variant is named twice.')
     root, output = Path(root).resolve(), Path(output).resolve()
     _check(output != root and root not in output.parents, 'The output cannot be inside the source.')
     triangles = uv_triangles(root, rules['models'])
     names = [n for n in rules['materials'] if not only or any(o in n for o in only)]
-    suffix = rules['variants'][variant].get('suffix', '_' + variant)
+    skins = []
     with ProcessPoolExecutor(workers) as pool:
-        jobs = [
-            pool.submit(recolor_material, root, rules, variant, n, triangles.get(n, []), output, suffix) for n in names
-        ]
-        done = [job.result() for job in jobs]
+        for index, variant in enumerate(variants, 1):
+            look = rules['variants'][variant]
+            suffix = look.get('suffix', '_' + variant)
+            jobs = [
+                pool.submit(recolor_material, root, rules, variant, n, triangles.get(n, []), output, suffix)
+                for n in names
+            ]
+            skin = look.get('skin', variant)
+            skins.append({'index': index, 'name': skin, 'title': look.get('title', skin), 'rows': jobs})
+        for skin in skins:
+            skin['rows'] = [job.result() for job in skin['rows']]
+    textures = share(output, skins)
+    write_models(root, output, rules['models'], skins)
+    base = rules.get('base_skin', {'name': 'default', 'title': 'Default'})
     result = {
-        'schema': 'texture-recolor-result-v1',
-        'skin': rules['variants'][variant].get('skin', variant),
+        'schema': 'texture-recolor-result-v2',
         'models': rules['models'],
-        'materials': {row['source']: row['result'] for row in done},
-        'textures': [f for row in done for f in row['files']],
+        'skins': [{'index': 0, **base, 'materials': {}}]
+        + [
+            {k: skin[k] for k in ('index', 'name', 'title')}
+            | {'materials': {row['source']: row['result'] for row in skin['rows']}}
+            for skin in skins
+        ],
+        'textures': textures,
     }
     output.mkdir(parents=True, exist_ok=True)
     (output / 'skin.json').write_text(json.dumps(result, indent=2) + '\n', encoding='utf-8', newline='\n')
@@ -1171,7 +1316,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument('rules', help='Rules file (texture-recolor-v1)')
     parser.add_argument('--source', required=True, help='Folder that holds the models and materials folders; only read')
-    parser.add_argument('--variant', help='Look to make, one of the variants in the rules')
+    parser.add_argument('--variant', action='append', help='Look to make; repeat for more, leave out for all')
     parser.add_argument('-o', '--output')
     parser.add_argument('--leftovers', action='store_true', help='Only list the colors that no part of the rules takes')
     parser.add_argument('--only', action='append', default=[], help='Only materials with this text in their name')
@@ -1180,10 +1325,10 @@ def main():
         rules = json.loads(Path(args.rules).read_text(encoding='utf-8'))
         print(json.dumps(leftovers(args.source, rules), indent=1))
         return
-    if not args.variant or not args.output:
-        parser.error('--variant and --output are needed to make a look')
+    if not args.output:
+        parser.error('--output is needed to make a look')
     result = recolor(args.source, args.rules, args.variant, args.output, args.only)
-    print(json.dumps({'skin': result['skin'], 'textures': len(result['textures'])}))
+    print(json.dumps({'skins': [s['name'] for s in result['skins']], 'textures': len(result['textures'])}))
 
 
 if __name__ == '__main__':

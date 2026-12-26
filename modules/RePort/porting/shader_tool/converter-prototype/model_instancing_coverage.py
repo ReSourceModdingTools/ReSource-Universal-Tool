@@ -59,7 +59,7 @@ def compile_remaining_instances(output, *, include_cards=True):
                     capabilities=proof,
                 )
             )
-        for family in ('sknu', 'sknc'):
+        for family in ('sknp', 'sknu', 'sknc'):
             folder = output / family
             folder.mkdir()
             wrapper = write_skinned_decal(folder, family)

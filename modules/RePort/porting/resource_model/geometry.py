@@ -443,6 +443,45 @@ def matching_face_normals(vertices, indices):
     return {i: min(normals) for i, normals in result.items() if len(normals) == 1}
 
 
+def face_normals(vertices, indices):
+    """Normals for vertices that have none, from the faces that use them, weighted by area.
+
+    A vertex that only collapsed faces use takes the normal of a vertex at the same place, else of its own
+    face, else straight up: nothing of it is ever drawn, but the packed encoding needs a direction.
+    """
+    missing = {i for i, v in enumerate(vertices) if not math.hypot(*v.normal)}
+    if not missing:
+        return {}
+    sums = {i: [0.0, 0.0, 0.0] for i in missing}
+    neighbours = {}
+    for start in range(0, len(indices) - 2, 3):
+        triangle = indices[start : start + 3]
+        affected = missing.intersection(triangle)
+        if not affected:
+            continue
+        a, b, c = (vertices[i].position for i in triangle)
+        x, y, z = (u - v for u, v in zip(c, a))
+        p, q, r = (u - v for u, v in zip(b, a))
+        face = (y * r - z * q, z * p - x * r, x * q - y * p)
+        for i in affected:
+            sums[i] = [s + t for s, t in zip(sums[i], face)]
+            neighbours.setdefault(i, []).extend(j for j in triangle if j not in missing)
+    places = {vertices[i].position for i in missing}
+    same = {}
+    for i, v in enumerate(vertices):
+        if v.position in places and i not in missing:
+            same.setdefault(v.position, v.normal)
+    result = {}
+    for i, total in sums.items():
+        length = math.hypot(*total)
+        if length:
+            result[i] = tuple(t / length for t in total)
+        else:
+            near = next((vertices[j].normal for j in neighbours.get(i, ())), (0.0, 0.0, 1.0))
+            result[i] = same.get(vertices[i].position, near)
+    return result
+
+
 def encode_vg(
     lods,
     bone_count,
@@ -509,6 +548,10 @@ def encode_vg(
             vo, io, wo = len(vertex_data), len(indices), len(weight_data) // 16
             extra_start = len(extra_weights)
             repairs = matching_face_normals(mesh.vertices, mesh.indices) if float_frame and bone_count == 1 else {}
+            if not float_frame:
+                repairs = face_normals(mesh.vertices, mesh.indices)
+                if density_report is not None and repairs:
+                    density_report['normals_from_faces'] = density_report.get('normals_from_faces', 0) + len(repairs)
             for vertex_index, vertex in enumerate(mesh.vertices):
                 if (vertex.color is not None) != bool(flags & 0x10) or (vertex.uv2 is not None) != bool(
                     flags & 0x200000000
@@ -572,7 +615,7 @@ def encode_vg(
                     vertex_data += struct.pack('<3f', *repairs.get(vertex_index, vertex.normal))
                 else:
                     try:
-                        packed_normal = pack_normal_tangent(vertex.normal, vertex.tangent)
+                        packed_normal = pack_normal_tangent(repairs.get(vertex_index, vertex.normal), vertex.tangent)
                     except GeometryError as refused:
                         raise GeometryError(
                             f'LOD{lod_index} source mesh{mesh.source_path}, output vertex{vertex_index}, indexed={vertex_index in mesh.indices}, source VVD vertex={vertex.source_vertex_index}, float3 normal field offset={vertex.source_normal_offset} (VVD-relative): {refused}'

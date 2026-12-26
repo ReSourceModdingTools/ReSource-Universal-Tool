@@ -66,7 +66,7 @@ NAMES = {
 
 BASIC_MODEL_PROFILES = {'basic-opaque-model-defaults', 'basic-translucent-model-scroll'}
 
-COMPANIONS = {'.vg', '.phy', '.rson', '.uber', '.vvd', '.vtx', '.dxbc', '.hlsl'}
+COMPANIONS = {'.vg', '.phy', '.rson', '.uber', '.vvd', '.vvc', '.vtx', '.ani', '.dxbc', '.hlsl'}
 
 sys.path.insert(0, str(HERE / 'packing_tool'))
 # RUT root holds the shared helpers (universal_resources) used by every
@@ -348,6 +348,18 @@ def inspect_one(path, target, dependencies=None, root=None, evidence=None, optio
                         note=' '.join(profile['notes']),
                         _vmt_profile=profile['profile'],
                         _vmt_draw_family=family,
+                    )
+                    return row
+                if profile['profile'] == 'vmt-lit-surface':
+                    row.update(
+                        type='Material (VMT)',
+                        source_version='Lit model surface',
+                        target_version=f"Material v15 ({profile['draw_family'].upper()})",
+                        action='Convert material',
+                        status='Ready',
+                        note=' '.join(profile['notes']),
+                        _vmt_profile=profile['profile'],
+                        _vmt_draw_family=profile['draw_family'],
                     )
                     return row
                 if profile['profile'] == 'wldu-unlit-grid':
@@ -794,6 +806,7 @@ def scan(paths, target, dependencies=None, emit=None, cancel=None, evidence=None
             model_material_frames.setdefault(key, set()).add(found.get('normal_tangent_profile', 'packed'))
             model_mesh_colors.setdefault(key, set()).add(found.get('mesh_vertex_color'))
         row['missing_dependencies'] = found['missing']
+        row['draw_family'], row['direct_materials'] = found['draw_family'], sorted(direct)
         if model_results is not None:
             model_results[row['path']] = found
         if found['missing']:
@@ -900,6 +913,8 @@ def scan(paths, target, dependencies=None, emit=None, cancel=None, evidence=None
                 status='Ready',
                 note='Original dependency consumed by the model/material conversion; not ported independently.',
             )
+            # Nothing draws it: an animation model can name preview materials that its game never shipped.
+            item.pop('missing_dependencies', None)
     from port_dependencies import classify_material_shader_context
     rows = classify_material_shader_context(rows, evidence=evidence)
     event(emit, f'Inspected {len(rows)} files. Review the queue before starting.')
@@ -965,6 +980,18 @@ def load_request(path, target, dependencies=None, emit=None, cancel=None, option
     return rows
 
 
+# VTF image format -> (DDS code, bytes per 4x4 block) of the block compressed formats: DXT1, DXT3, DXT5, DXT1 with
+# 1 bit alpha, ATI2N (normal maps, X and Y) and ATI1N.
+VTF_BLOCKS = {
+    13: (b'DXT1', 8),
+    14: (b'DXT3', 16),
+    15: (b'DXT5', 16),
+    20: (b'DXT1', 8),
+    34: (b'ATI2', 16),
+    35: (b'ATI1', 8),
+}
+
+
 def inspect_vtf(path):
 
     with Path(path).open('rb') as stream:
@@ -982,11 +1009,10 @@ def inspect_vtf(path):
         raise ValueError(
             'Animated, cubemap and volume VTF conversion is not implemented; no frames/faces/slices will be discarded.'
         )
-    if fmt not in {0, 2, 3, 12, 13, 14, 15, 20}:
+    if fmt not in {0, 2, 3, 12, *VTF_BLOCKS}:
         raise ValueError(f'No verified DDS translation for VTF image format {fmt}.')
     if header_size > Path(path).stat().st_size or header_size < 65:
         raise ValueError('VTF header size exceeds the file.')
-    # VTF image format enum: DXT1=13, DXT3=14, DXT5=15, DXT1_ONEBITALPHA=20.
     if minor >= 3:
         if len(h) < 80:
             raise ValueError('Truncated VTF resource header.')
@@ -1014,8 +1040,8 @@ def inspect_vtf(path):
     for mip in range(mips):
         w, hh = max(1, width >> mip), max(1, height >> mip)
         sizes.append(
-            ((w + 3) // 4) * ((hh + 3) // 4) * (8 if fmt in {13, 20} else 16)
-            if fmt in {13, 14, 15, 20}
+            ((w + 3) // 4) * ((hh + 3) // 4) * VTF_BLOCKS[fmt][1]
+            if fmt in VTF_BLOCKS
             else w * hh * (3 if fmt in {2, 3} else 4)
         )
     if offset < header_size or offset + sum(sizes) > Path(path).stat().st_size:
@@ -1029,7 +1055,7 @@ def convert_vtf(source, dest):
     info = inspect_vtf(source)
     h = bytearray(128)
     h[:4] = b'DDS '
-    compressed = info['fmt'] in {13, 14, 15, 20}
+    compressed = info['fmt'] in VTF_BLOCKS
     struct.pack_into(
         '<7I',
         h,
@@ -1044,7 +1070,7 @@ def convert_vtf(source, dest):
     )
     struct.pack_into('<II', h, 76, 32, 4 if compressed else 0x41)
     if compressed:
-        h[84:88] = {13: b'DXT1', 14: b'DXT3', 15: b'DXT5', 20: b'DXT1'}[info['fmt']]
+        h[84:88] = VTF_BLOCKS[info['fmt']][0]
     else:
         masks = (
             (0xFF, 0xFF00, 0xFF0000, 0xFF000000) if info['fmt'] in {0, 2, 3} else (0xFF0000, 0xFF00, 0xFF, 0xFF000000)
@@ -1262,7 +1288,10 @@ def prepare_model_dependencies(rows, run, target, dependencies, options, emit, c
     real = port_packages.real_paths()
     for model in models:
         source = shared / Path(model['path']).relative_to(model['_root'])
-        found = model_results[str(source.resolve())]
+        found = model_results.get(str(source.resolve()))
+        if found is None:  # The scan refused the staged copy: its row says why.
+            notes = [row['note'] for row in prepared if row['path'] == str(source.resolve())]
+            raise ValueError(f'{model["path"]}: ' + ('; '.join(filter(None, notes)) or 'not found among the staged files'))
         direct_materials.update(real_name(file) for file in found['direct_materials'])
         owners = model.get('_origin_ids') or [model['id']]
         for file in [str(source), *found['files']]:
@@ -1486,8 +1515,14 @@ def _material_worker(index, row, job, options, cache):
 
 def _convert_material_job(index, row, job, options):
     policy = shader_module('skinned_frame_policy')
-    with policy.vertex_color_profile(row.get('_material_vertex_color')), policy.frame_profile(row.get('_material_frame_encoding', 'packed')):
-        return _convert_material_row(index, row, job, options)
+    color, frame = row.get('_material_vertex_color'), row.get('_material_frame_encoding', 'packed')
+    with policy.frame_profile(frame), policy.vertex_color_profile(color) as without_color:
+        report = _convert_material_row(index, row, job, options)
+        if without_color:
+            # Another shader than for meshes with vertex colors, so another name: runs merged later can hold both.
+            rut_scratch.remove(job)
+            report = _convert_material_row(index, dict(row, _material_variant='_no_vertex_color'), job, options)
+        return report
 
 
 def _convert_material_row(index, row, job, options):
@@ -1504,7 +1539,11 @@ def _convert_material_row(index, row, job, options):
             root,
             job,
             f'port_material_{index}',
-            material_name(relative + ('_frame_float32' if row.get('_material_frame_encoding') == 'float32' else '')),
+            material_name(
+                relative
+                + ('_frame_float32' if row.get('_material_frame_encoding') == 'float32' else '')
+                + row.get('_material_variant', '')
+            ),
             row['_owner_family'],
             row.get('_material_frame_encoding', 'packed'),
         )
@@ -1518,6 +1557,8 @@ def _convert_material_row(index, row, job, options):
         # frame variant, including across independently merged batches.
         relative = material_name(relative + '_frame_float32')
         report['normal_tangent_profile'] = 'float32'
+    if row.get('_material_variant'):
+        relative = material_name(relative + row['_material_variant'])
     selected_route = None
     if row['action'] == 'Convert hologram':
         import port_materials
@@ -1600,6 +1641,19 @@ def _convert_material_row(index, row, job, options):
             emit=emit,
             cancel=cancel,
             runtime_proxy_contract=row.get('_runtime_proxy_contract'),
+        )
+        append_material_receipt_warnings(report, job / 'material-conversion.json')
+    elif row.get('_vmt_profile') == 'vmt-lit-surface':
+        from port_vmt_surface_model import convert_surface
+        convert_surface(
+            source,
+            job,
+            f'port_material_{index}',
+            relative,
+            Path(row['_root']),
+            draw_family=row['_vmt_draw_family'],
+            policy=options.get('material_policy', 'compatible'),
+            normal_tangent_profile=row.get('_material_frame_encoding', 'packed'),
         )
         append_material_receipt_warnings(report, job / 'material-conversion.json')
     elif row.get('_vmt_profile') == 'wldu-unlit-grid':
@@ -1686,7 +1740,7 @@ def _model_worker(index, row, job, policy, cache):
     import port_models
     from batch_work_cache import worker_scope
     with worker_scope(cache):
-        return port_models.convert_model(Path(row['path']), job, **policy)
+        return port_models.convert_model(Path(row['path']), job, converted_before=row.get('converted_before', ()), **policy)
 
 
 def _model_batch(active, run, options, keys, emit, cancel, finished=None):
@@ -1701,34 +1755,76 @@ def _model_batch(active, run, options, keys, emit, cancel, finished=None):
     candidates = [(i, r) for i, r in enumerate(active) if r['action'] == 'Convert model']
     if len(candidates) < 4:
         return {}
+    import port_models
+    from resource_model.companions import companion_files
     from resource_model.source_project import resolve_libraries
-    tasks = []
+
+    def size(path):
+        return path.stat().st_size + sum(file.stat().st_size for file in companion_files(path))
+
+    tasks, animated = [], []
     for index, row in candidates:
         check_cancel(cancel)
         path = Path(row['path'])
         if path.suffix.lower() != '.mdl':
             continue
         with path.open('rb') as stream:
-            if stream.read(8) != struct.pack('<4sI', b'IDST', 53):
+            if stream.read(8) not in (struct.pack('<4sI', b'IDST', v) for v in (52, 53)):
                 continue
-        # Leave animation trees to their own scheduler.
         libraries = resolve_libraries(path)
+        key = keys.key(row, index, libraries=libraries)
         if libraries:
-            continue
-        size = path.stat().st_size
-        for ext in ('.vvd', '.vvc', '.dx11.vtx', '.dx90.vtx', '.vtx', '.ani', '.phy'):
-            companion = path.with_suffix(ext)
-            if companion.is_file():
-                size += companion.stat().st_size
-        tasks.append(
-            (index, {'path': str(path)}, run / f'job_{index:04d}', keys.key(row, index, libraries=libraries), size)
-        )
-    if len(tasks) < 4:
-        return {}
+            animated.append((index, row, key, sorted(set(libraries.values()))))
+        else:
+            tasks.append((index, {'path': str(path)}, run / f'job_{index:04d}', key, size(path)))
     policy = _model_options(options)
-    policy.update(workers=1, backend='serial', dependencies=options.get('dependencies', {}))
-    return _project_batch(tasks, policy, keys, emit, cancel, _model_worker, 'models', worker_limit=requested,
-                          finished=finished)
+    single = dict(policy, workers=1, backend='serial', dependencies=options.get('dependencies', {}))
+
+    def batch(tasks):
+        if len(tasks) < 4:
+            return {}
+        return _project_batch(tasks, single, keys, emit, cancel, _model_worker, 'models', worker_limit=requested, finished=finished)
+
+    results = batch(tasks)
+    # The first model in order that needs a library converts it, with every worker. The models after it only read
+    # what is converted, so they run at the same time like models without libraries.
+    from port_jobs import project
+
+    owners, following = {}, []
+    for index, row, key, libraries in animated:
+        before = sorted({owners[path] for path in libraries if path in owners})
+        if all(path in owners for path in libraries):
+            following.append((index, row, key, libraries, before))
+            continue
+        check_cancel(cancel)
+        job = run / f'job_{index:04d}'
+
+        def produce(row=row, job=job, before=before):
+            return port_models.convert_model(
+                Path(row['path']),
+                job,
+                options.get('dependencies', {}),
+                emit=emit,
+                cancel=cancel,
+                converted_before=[run / f'job_{owner:04d}' for owner in before],
+                **policy,
+            )
+
+        results[index] = project(keys.cache, key, job, produce)
+        if finished:
+            finished(index)
+        owners.update((path, index) for path in libraries if path not in owners)
+    results.update(batch([
+        (
+            index,
+            {'path': str(Path(row['path'])), 'converted_before': [str(run / f'job_{owner:04d}') for owner in before]},
+            run / f'job_{index:04d}',
+            key,
+            size(Path(row['path'])) + sum(map(size, libraries)),
+        )
+        for index, row, key, libraries, before in following
+    ]))
+    return results
 
 
 def _material_batch(active, run, options, keys, emit, cancel, finished=None):

@@ -297,7 +297,7 @@ def parser():
     )
     command.add_argument('rules', metavar='RULES', help='Rules file (texture-recolor-v1)')
     command.add_argument('--source', required=True, help='Folder that holds the models and materials folders; only read')
-    command.add_argument('--variant', required=True, help='Look to make, one of the variants in the rules')
+    command.add_argument('--variant', action='append', help='Look to make; repeat for more, leave out for all in the rules')
     command.add_argument('-o', '--output', required=True, help='Folder for the new textures, materials and skin.json')
     command.add_argument('--json', action='store_true', help='Print the result as JSON')
     command = commands.add_parser('validate', help='Validate target-native loose files, a build manifest, or an RPAK')
@@ -387,6 +387,13 @@ def dependencies(args):
         if values[key]:
             values[key] = str(Path(values[key]).expanduser().resolve())
     return values
+
+
+def need_packing_tools(deps):
+    """Error that names every program lacking to pack and check an RPAK, and where it was looked for."""
+    lacking = [f'{key} ({deps[key] or "no path set"})' for key in ('repak', 'rsx') if not deps[key] or not Path(deps[key]).is_file()]
+    if lacking:
+        raise ValueError('Locate ' + ' and '.join(lacking) + ' before packing and validation.')
 
 
 def inputs_and_target(args):
@@ -712,6 +719,9 @@ def execute(args, emit, cancel):
             'preflight again; --allow-external is not permitted for port.'
         )
     deps = dependencies(args)
+    if args.command == 'port' and (args.pack or args.merged_later):
+        # A conversion can take many minutes. What it makes is packed here or in a later merge, so the programs for it must be there first.
+        need_packing_tools(deps)
     if args.command == 'dependencies':
         return {
             'schema': 'resource-port-dependencies-v1',
@@ -747,9 +757,7 @@ def execute(args, emit, cancel):
             if source not in sources:
                 sources.append(source)
         if args.pack:
-            for key in ('repak', 'rsx'):
-                if not deps[key] or not Path(deps[key]).is_file():
-                    raise ValueError('Locate ' + key + ' before packing and validation.')
+            need_packing_tools(deps)
         output.mkdir(parents=True)
         core.check_cancel(cancel)
         view = packages.manifest_core.View()
@@ -803,9 +811,7 @@ def execute(args, emit, cancel):
         if reports.exists() and any(reports.iterdir()):
             raise ValueError('Packing report directory must be fresh and empty.')
         # Validate dependency configuration before creating control directories.
-        for key in ('repak', 'rsx'):
-            if not deps[key] or not Path(deps[key]).is_file():
-                raise ValueError('Locate ' + key + ' before packing and validation.')
+        need_packing_tools(deps)
         reports.mkdir(parents=True, exist_ok=True)
         package = packages.pack(data, deps['repak'], reports / 'build.json', emit=emit, cancel=cancel)
         checked = packages.validate_package(

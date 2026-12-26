@@ -1,0 +1,9 @@
+#base "npc_soldier.txt"
+
+npc_soldier_tf1_blisk
+{
+    DefaultModelName "@models/humans/imc_villain/blisk/imc_villain_blisk.mdl@"
+    DefaultModelName_IMC "@models/humans/imc_villain/blisk/imc_villain_blisk.mdl@"
+    DefaultModelName_MIL "@models/humans/imc_villain/blisk/imc_villain_blisk.mdl@"
+    DefaultWeapon "mp_weapon_rspn101"
+}

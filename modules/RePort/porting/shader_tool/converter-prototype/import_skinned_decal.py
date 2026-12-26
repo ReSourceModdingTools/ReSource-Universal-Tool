@@ -6,6 +6,7 @@ import struct
 from tempfile import TemporaryDirectory
 
 from import_opaque_fix import texture_for_slot
+from import_opaque_skn import write_skin_color_wrapper
 from import_translucent_skn import SHARED_STATE, SOURCE_BLEND, ZERO_LINKS, translucent_constants
 from import_wld_decal import TARGET_BLEND
 from material_creator import OPAQUE_TEXTURE_ROLES, save_project
@@ -19,8 +20,9 @@ SOURCE_SHADERSET = 0x8BD925B28419B370
 SOURCE_WRAPPER = "uberVcolaDecalTransSamp2222_skn.msw"
 SOURCE_CONTRACT = "2805fa24c4a4782e0a274e503c36abd5cfdd254fcaebbd538e66eaaa57d03177"
 SKNU_ROUTE = ("SKN", "SKNU", "Weighted concrete bullet decal, float vertex frame")
+SKNP_ROUTE = ("SKN", "SKNP", "Weighted concrete bullet decal, packed position and vertex frame")
 SKNC_ROUTE = ("SKN", "SKNC", "Weighted concrete bullet decal, packed vertex frame")
-SKINNED_DECAL_ROUTES = (SKNU_ROUTE, SKNC_ROUTE)
+SKINNED_DECAL_ROUTES = (SKNP_ROUTE, SKNU_ROUTE, SKNC_ROUTE)
 
 
 def recognizes_skinned_decal(data):
@@ -39,8 +41,21 @@ def recognizes_skinned_decal(data):
 
 
 def write_skinned_decal(folder, family):
-    if family not in ("sknu", "sknc"):
-        raise ValueError("Choose the SKNU float-frame or SKNC packed-frame decal contract.")
+    """The shader set for one way to store the vertices. RePort's skinned models are SKNP; the others have float positions."""
+    if family not in ("sknp", "sknu", "sknc"):
+        raise ValueError("Choose the SKNP, SKNU or SKNC decal contract.")
+    if family == "sknp":
+        path, color = HERE / "skinned-color-validation/skinned-color-vs.hlsl", b"#define RESOURCE_SKIN_VERTEX_COLOR 1\n"
+        options = dict(opacity_map=False, vertex_alpha=True)
+        return write_skin_color_wrapper(
+            folder,
+            compile_translucent_pixel(**options),
+            compile_hlsl(path, "vs_5_0", preamble=color),
+            4,
+            vertex_color=True,
+            instanced=(compile_translucent_pixel(instanced=True, **options), compile_variant(path, "vs_5_0", preamble=color)),
+            blended=True,
+        )
     preamble = b"#define RESOURCE_SKNC 1\n" if family == "sknc" else b""
     vertex = compile_hlsl(HERE / "skinned-decal-vs.hlsl", "vs_5_0", preamble=preamble)
     pixel = compile_translucent_pixel(opacity_map=False, vertex_alpha=True)
@@ -62,14 +77,14 @@ def write_skinned_decal(folder, family):
     return path
 
 
-def import_skinned_decal(data, source_json, root, destination, package_name, material_name, *, family="sknu"):
+def import_skinned_decal(data, source_json, root, destination, package_name, material_name, *, family="sknp"):
     if not recognizes_skinned_decal(data):
         raise ValueError("Expected the verified TF|2 concrete skinned bullet decal.")
     root = root.resolve()
     path, _ = material_shader(root, data, SOURCE_WRAPPER)
     constants = translucent_constants(source_json.with_suffix(".uber").read_bytes(), 544)
     textures = {
-        slot: texture_for_slot(root, reference, slot, extended=True, allow_r8g8_normal=True)
+        slot: texture_for_slot(root, reference, slot, extended=True, allow_bc1_normal=True, allow_r8g8_normal=True)
         for slot, reference in data["$textures"].items()
     }
     state = {

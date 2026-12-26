@@ -60,12 +60,12 @@ def _tf2_registration(payload):
     history = payload['definition_history']
     provenance = payload['provenance']
     if (
-        len(provenance['source_inputs']) != 2
-        or not isinstance(order, list)
+        not isinstance(order, list)
         or not 1 <= len(order) <= 128
         or order[0] != 'default'
         or len(history) != len(order)
         or provenance['overrides']
+        or len({row['source_path'] for row in history}) != 1  # Files of the list that define nothing do not count.
     ):
         raise SurfaceCacheError(
             'Verified TF2 registration requires one catalog, default first, no overrides and1..128 definitions'

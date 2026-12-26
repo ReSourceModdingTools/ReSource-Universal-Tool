@@ -1,0 +1,20 @@
+{
+  "format": "resource-bundled-mod-v1",
+  "label": "Titanfall 1 Models",
+  "about": "Every other model of Titanfall 1 for Season 3: weapons, Pilot arms, dropships, fighters, drop pods, terminals, props, effect meshes and gibs. The models come from your own unpacked Titanfall 1 files, the material types from your own Titanfall 2. The server and every player need it.",
+  "category": "titanfall2",
+  "order": 97,
+  "needs": [
+    "asset-limits",
+    "vmt-materials"
+  ],
+  "sources": [
+    "tf1",
+    "tf2"
+  ],
+  "mods": [
+    "TitanfallOneModels"
+  ],
+  "payload": "payload",
+  "recipe": "recipe.py"
+}

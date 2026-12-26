@@ -611,6 +611,35 @@ def import_opaque_skn(data, source_json, root, destination, package_name, materi
     )
 
 
+def link_passes(assets, build, material_name, main, constants, scratch, depth_builder, depth_material=depth_state):
+    """Add the depth and color prepass materials of an opaque material to the project and link them in main.
+
+    The opaque draws of the engine follow these links for every mesh.
+    """
+    depth_wrappers = {}
+    for field, suffix, glue, raster, contract in DEPTH_PASSES:
+        if field == "$depthPrepassMaterial" and main["rasterizerFlags"] == "0x2":
+            glue, raster = "0x10200080", "0x2"
+        if contract not in depth_wrappers:
+            depth_wrappers[contract] = depth_builder(scratch / suffix, contract)
+        main[field] = add_pass_material(
+            assets,
+            build,
+            f"{material_name}_depth_{suffix}",
+            depth_material(glue, raster, contract),
+            bytes(544),
+            depth_wrappers[contract],
+            {},
+        )
+    if main["depthStencilFlags"] in ("0x17", "0x7"):
+        companion = f"material/{material_name}_colpass_{main['shaderType']}.rpak"
+        companion_path = (assets / companion).with_suffix(".json")
+        write_json(companion_path, main | {"name": f"{material_name}_colpass", "depthStencilFlags": "0x5"})
+        companion_path.with_suffix(".uber").write_bytes(constants)
+        main["$colpassMaterial"] = companion
+        build["files"].append({"_type": "matl", "_path": companion})
+
+
 def save_skin_graph(
     destination,
     package_name,
@@ -637,39 +666,17 @@ def save_skin_graph(
         main_route = build["files"].pop()["_path"]
         main_path = (staged / "assets" / main_route).with_suffix(".json")
         main = json.loads(main_path.read_bytes())
-        depth_wrappers = {}
-        for field, suffix, glue, raster, contract in DEPTH_PASSES:
-            if field == "$depthPrepassMaterial" and main["rasterizerFlags"] == "0x2":
-                glue, raster = "0x10200080", "0x2"
-            if contract not in depth_wrappers:
-                folder = scratch / suffix
-                if depth_builder is None:
-                    convert_depth(
-                        source_shader,
-                        contract_digest(shader_contract(source_shader)),
-                        skinned=True,
-                        vsm=contract == SKIN_VSM_CONTRACT,
-                        output=folder,
-                    )
-                    (depth_wrappers[contract],) = folder.rglob("*.msw")
-                else:
-                    depth_wrappers[contract] = depth_builder(folder, contract)
-            main[field] = add_pass_material(
-                staged / "assets",
-                build,
-                f"{material_name}_depth_{suffix}",
-                depth_material(glue, raster, contract),
-                bytes(544),
-                depth_wrappers[contract],
-                {},
+        def native_depth(folder, contract):
+            convert_depth(
+                source_shader,
+                contract_digest(shader_contract(source_shader)),
+                skinned=True,
+                vsm=contract == SKIN_VSM_CONTRACT,
+                output=folder,
             )
-        if main["depthStencilFlags"] in ("0x17", "0x7"):
-            companion = f"material/{material_name}_colpass_{main['shaderType']}.rpak"
-            companion_path = (staged / "assets" / companion).with_suffix(".json")
-            write_json(companion_path, main | {"name": f"{material_name}_colpass", "depthStencilFlags": "0x5"})
-            companion_path.with_suffix(".uber").write_bytes(constants)
-            main["$colpassMaterial"] = companion
-            build["files"].append({"_type": "matl", "_path": companion})
+            return next(folder.rglob("*.msw"))
+
+        link_passes(staged / "assets", build, material_name, main, constants, scratch, depth_builder or native_depth, depth_material)
         write_json(main_path, main)
         build["files"].append({"_type": "matl", "_path": main_route})
         build.update(assetsDir=str(destination / "assets"), outputDir=str(destination / "output"))

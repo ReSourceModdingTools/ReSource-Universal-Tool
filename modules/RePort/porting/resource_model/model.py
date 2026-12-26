@@ -14,6 +14,7 @@ from .geometry import (
     GeometryLod,
 )
 from .format_profiles import studio, studio_shift_from
+from .source_skins import split_names
 
 
 def string(data, start):
@@ -499,14 +500,14 @@ def append_model_sections(out, model, material_guids, material_types=None, mater
     if len(names) != len(material_guids) or len(types) != len(names) or any(t not in range(16) for t in types):
         raise GeometryError('Material names/types/GUID lengths or values mismatch')
     named_families = max(0, len(model.skins) - 1)
-    if skin_names is not None:
-        if not isinstance(skin_names, (list, tuple)) or len(skin_names) != named_families:
-            raise GeometryError('Skin names require exactly skin-family-count minus1 labels; family0 is implicit')
-        if any(
-            not isinstance(label, str) or not label.isascii() or '\0' in label or len(label) > 4096
-            for label in skin_names
-        ):
-            raise GeometryError('Explicit skin-family names require bounded ASCII NUL-free strings')
+    keyvalues = model.keyvalues
+    if skin_names is None:
+        named, keyvalues = split_names(model.keyvalues)
+        skin_names = [named.get(i, f'skin{i}') for i in range(1, len(model.skins))]
+    if not isinstance(skin_names, (list, tuple)) or len(skin_names) != named_families:
+        raise GeometryError('Skin names require exactly skin-family-count minus1 labels; family0 is implicit')
+    if any(not isinstance(label, str) or not label.isascii() or '\0' in label or len(label) > 4096 for label in skin_names):
+        raise GeometryError('Explicit skin-family names require bounded ASCII NUL-free strings')
 
     def patch(offset, *values):
         struct.pack_into('<' + 'i' * len(values), out, offset, *values)
@@ -578,11 +579,11 @@ def append_model_sections(out, model, material_guids, material_types=None, mater
     skin_name_table = len(out)
     out.extend(bytes(4 * named_families))
     for i in range(1, len(model.skins)):
-        text(f'skin{i}' if skin_names is None else skin_names[i - 1], 0, skin_name_table + 4 * (i - 1))
+        text(skin_names[i - 1], 0, skin_name_table + 4 * (i - 1))
     _align(out)
-    if model.keyvalues:
-        patch(320, len(out), len(model.keyvalues))
-        out.extend(model.keyvalues)
+    if keyvalues:
+        patch(320, len(out), len(keyvalues))
+        out.extend(keyvalues)
         _align(out)
     patch(80, len(out))
     return out
@@ -691,8 +692,8 @@ def convert_model(
     if collision_mapping is not None:
         if not isinstance(collision_mapping, dict):
             raise GeometryError('Collision mapping must be an explicit JSON object')
-        if model.version != 53:
-            raise GeometryError('Explicit model collision conversion currently requires Source53')
+        if model.version not in (52, 53):
+            raise GeometryError('Explicit model collision conversion requires Source52 or Source53')
         from .collision import parse_source53_collision
 
         collision = parse_source53_collision(data, position_tolerance=collision_mapping.get('position_tolerance', 0.0))
@@ -723,21 +724,26 @@ def convert_model(
         # Only remove the old references in the temporary seed. The parsed
         # complete collision IR is bound below before any result is returned.
         # Legacy convex-only policy keeps the separate per-triangle guard.
-        seed_source = bytearray(data)
-        struct.pack_into('<2i', seed_source, 460, 0, 0)
-        if combined_collision:
-            # Complete IR is decoded first, and mandatory binding below must
-            # succeed before returning any output. Original input is untouched.
-            struct.pack_into('<4i', seed_source, 408, 0, 0, 0, 0)
-        count, bone_at = unpack(data, '2i', 160)
-        for i in range(count):
-            struct.pack_into('<2H', seed_source, bone_at + i * 244 + 212, 65535, 0)
-    collision_omitted = False
-    if allow_physics_omission and collision_mapping is None and model.version == 53:
-        collision_omitted = any(unpack(data, '3i', 412)) or any(unpack(data, '2i', 460))
-        from .collision import omit_source53_collision
+        # Complete IR is decoded first, and mandatory binding below must
+        # succeed before returning any output. Original input is untouched.
+        from .collision import clear_collision_references, source_tree_fields
 
-        seed_source = omit_source53_collision(seed_source)
+        seed_source = clear_collision_references(data)
+        if not combined_collision and (fields := source_tree_fields(data)) is not None:
+            seed_source[fields : fields + 16] = data[fields : fields + 16]
+    elif model.version in (52, 53):
+        from .collision_bvh2 import without_unreachable_tree
+
+        seed_source = without_unreachable_tree(data)
+    collision_omitted = False
+    if allow_physics_omission and collision_mapping is None and model.version in (52, 53):
+        from .collision import omit_source_collision, source_tree_fields
+
+        fields = source_tree_fields(data)
+        collision_omitted = (fields is not None and any(unpack(data, '3i', fields + 4))) or (
+            model.version == 53 and any(unpack(data, '2i', 460))
+        )
+        seed_source = omit_source_collision(seed_source)
     out = seed_model54(seed_source, model.version, name=name)
     if isinstance(out, tuple):
         out = out[0]
@@ -748,7 +754,9 @@ def convert_model(
     append_panels54(out, panels)
     append_reference_sequence(out, model.bone_count)
     density_report = {}
-    packed_positions = model.version == 53 and model.bone_count > 1 and normal_tangent_profile != "float32"
+    # The shaders of a skinned model read packed positions, whatever version the model came from. draw_check compares them.
+    # Skinned is what is not static, as for its materials: a skinned model can have 1 bone.
+    packed_positions = not model.flags & 0x10 and normal_tangent_profile != "float32"
     vg = encode_vg(
         lods,
         model.bone_count,

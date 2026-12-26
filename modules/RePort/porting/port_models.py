@@ -659,6 +659,16 @@ def _source_metadata(data):
     }
 
 
+def included_routes(data):
+    """The paths of the models that hold this model's animations, for every Source version that RUT converts.
+
+    Some of Respawn's own models write a path with doubled slashes; the games find the files all the same.
+    """
+    from resource_model.source_project import _declared_includes
+
+    return [re.sub(r'[\\/]+', '/', name) for _, name in _declared_includes(data)]
+
+
 def included_model_graph(source):
     """Resolve only declared includes below this model's explicit models root.
 
@@ -866,16 +876,9 @@ def discover_model_materials(source, root, material_policy="compatible", source_
         from resource_model.model import parse_model
 
         model_meta = parse_model(data)
-        names = list(model_meta.materials)
-        if version in (48, 49, 52):
-            directories = [folder for folder in model_meta.material_dirs if folder]
-            _check(
-                len(directories) <= 1,
-                'Multiple Source material search directories require an explicit identity mapping',
-            )
-            if directories:
-                folder = directories[0]
-                names = [folder.rstrip('/\\') + '/' + name.lstrip('/\\') for name in names]
+        from resource_model.material_search import model_material_names
+
+        names = model_material_names(model_meta, source)
         preferred = 'fix' if model_meta.flags & 0x10 else 'skn'
         # This candidate's original native writer always emits float positions.
         # RGDP is inappropriate even when the source positions fit its range.
@@ -1083,9 +1086,12 @@ def discover_model_materials(source, root, material_policy="compatible", source_
         except (ValueError, OSError, UnicodeError) as error:
             missing.add(f"{file.name}: {error}")
     if version in (48, 49, 52, 53):
+        from resource_model.companions import companion_files
         from resource_model.source_project import resolve_libraries
 
-        found.update(Path(path) for path in resolve_libraries(source, root=root).values())
+        libraries = [Path(path) for path in resolve_libraries(source, root=root).values()]
+        found.update(libraries)
+        found.update(file for model in (source, *libraries) for file in companion_files(model))
     return {
         "files": [str(p) for p in sorted(found, key=lambda p: str(p).casefold())],
         "direct_materials": [str(p) for p in direct_materials],
@@ -1798,16 +1804,8 @@ def convert_model(
     if not info['supported']:
         raise ValueError(info['note'])
     if info.get('role') == 'animation-library':
-        if any(
-            value is not None
-            for value in (
-                collision_mapping,
-                surface_manifest,
-                surface_cache,
-                source_surface_manifest,
-                source_surface_cache,
-            )
-        ):
+        # Surface lists describe the two games. Only a mapping speaks about this file.
+        if collision_mapping is not None:
             raise ValueError('Model collision mapping does not apply to an animation-only library')
         if animation_projects:
             raise ValueError('Converted-project reuse is not validated by the original converter candidate')

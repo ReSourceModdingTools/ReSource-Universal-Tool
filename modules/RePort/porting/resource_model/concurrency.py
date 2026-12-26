@@ -304,7 +304,9 @@ def _available_memory():
             status = MemoryStatus()
             status.length = ctypes.sizeof(status)
             if ctypes.WinDLL('kernel32').GlobalMemoryStatusEx(ctypes.byref(status)):
-                return status.avail_phys
+                # Windows refuses an allocation when either runs out, and memory a process has
+                # reserved but not touched yet counts only against the second.
+                return min(status.avail_phys, status.avail_page)
         return os.sysconf('SC_AVPHYS_PAGES') * os.sysconf('SC_PAGE_SIZE')
     except (ValueError, OSError, AttributeError):
         return None

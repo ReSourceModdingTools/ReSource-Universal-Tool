@@ -1,8 +1,7 @@
 """Bodies, hands and held items of characters, ported by the existing porter from the user's own source game."""
 
 import json
-from pathlib import Path, PurePosixPath
-import re
+from pathlib import Path
 import sys
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[4] / 'foundation/scripts'))
@@ -23,7 +22,7 @@ def included(path):
     root = next(p for p in Path(path).parents if p.name.casefold() == 'models').parent
     pending, seen = [Path(path)], set()
     while pending:
-        for route in port_models._source_metadata(pending.pop().read_bytes())['includes']:
+        for route in port_models.included_routes(pending.pop().read_bytes()):
             if route.casefold() not in seen:
                 seen.add(route.casefold())
                 pending.append(root / route)
@@ -88,13 +87,4 @@ def port(names, pack, *, props=(), tools, source, profile, game, work, report=la
                                        tf2port.surface_manifest(profile, game), whole=True).port(units, pack)
     if blocked or not pak:
         raise ValueError('; '.join(f'{u["name"]}: {u["reason"]}' for u in blocked) or f'No {label} model could be ported')
-    rule = profile['evidence']['mdl_']['route']
-    content = [a['name'] for a in tf2port.made(tools, pak).values() if a['type'] == 'mdl_']
-    routes = {}
-    for unit in ported:
-        stem = tf2port.porter_stem(PurePosixPath(unit['source']).stem)
-        hits = [n for n in content if (m := re.match(rule, n)) and PurePosixPath(n).stem == stem and unit['sha256'].startswith(m['hash'])]
-        if len(hits) != 1:
-            raise ValueError(f'{unit["name"]} is not in the finished pak')
-        routes[unit['name']] = hits[0]
-    return pak, routes
+    return pak, tf2port.finished_routes(tools, profile, pak, ported)

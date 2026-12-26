@@ -37,7 +37,7 @@ def map_packages(tools, archives):
 
 
 def source_scene(game):
-    maps = map_packages(game.tools, game.source.root.glob(game.source.data['model_archives']))
+    maps = map_packages(game.tools, game.source.archives())
     if SCENE not in maps:
         raise ValueError(f'The menu scene {SCENE} is not in this {game.source.data["label"]} install')
     return export(game.tools, maps[SCENE], SCENE, game.work / 'scene')

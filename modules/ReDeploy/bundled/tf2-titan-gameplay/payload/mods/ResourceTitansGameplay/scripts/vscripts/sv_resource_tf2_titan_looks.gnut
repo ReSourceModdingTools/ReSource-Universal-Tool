@@ -1,0 +1,162 @@
+// The camo, the paint and the Titanfall of a Titan, picked by command. Camos and paints have the numbers of Titanfall 2.
+global function ResourceTF2TitanLooks_Init
+global function ResourceTF2TitanLooks_Pick
+global function ResourceTF2TitanLooks_Dress
+
+struct TitanLook
+{
+	int paint = 0
+	int camo = 0
+}
+
+struct
+{
+	table<entity, TitanLook> looks // of a player for every Titan they call, or of 1 NPC Titan
+	table<entity, string> kits // the passive of a player for the Titanfall
+} file
+
+void function ResourceTF2TitanLooks_Init()
+{
+	AddClientCommandCallback( "resource_titan_camo", ClientCommand_TitanCamo )
+	AddClientCommandCallback( "resource_titan_paint", ClientCommand_TitanPaint )
+	AddClientCommandCallback( "resource_titan_titanfall", ClientCommand_TitanTitanfall )
+}
+
+// "resource_titan_camo 40", also next, previous and off. The next Titans of the player wear it too.
+bool function ClientCommand_TitanCamo( entity player, array<string> args )
+{
+	PickForPlayer( player, "camo", args )
+	return true
+}
+
+bool function ClientCommand_TitanPaint( entity player, array<string> args )
+{
+	PickForPlayer( player, "paint", args )
+	return true
+}
+
+// "resource_titan_titanfall warpfall", for the next Titans that the player calls. A kit of Titanfall 2 without its "pas_".
+bool function ClientCommand_TitanTitanfall( entity player, array<string> args )
+{
+	string words = ""
+	foreach ( string kit in ResourceTF2TitanData_Kits() )
+	{
+		string word = StringReplace( kit, "pas_", "" )
+		words += " " + word
+		if ( args.len() != 1 || args[0] != word )
+			continue
+		file.kits[ player ] <- kit
+		printt( "[Titan look]", player, "Titanfall", word )
+		return true
+	}
+	printt( "[Titan look] resource_titan_titanfall with 1 of:" + words )
+	return true
+}
+
+void function PickForPlayer( entity player, string kind, array<string> args )
+{
+	entity titan = player.IsTitan() ? player : player.GetPetTitan()
+	if ( args.len() != 1 )
+		printt( "[Titan look] resource_titan_" + kind + " <number>, next, previous or off" )
+	else if ( !IsAlive( titan ) )
+		printt( "[Titan look] call your Titan first" )
+	else if ( ResourceTF2TitanLooks_Pick( player, titan, kind, args[0] ) && player.IsTitan() )
+		thread RepaintArms( player )
+}
+
+// owner is who keeps the look: the player, or the NPC Titan itself.
+bool function ResourceTF2TitanLooks_Pick( entity owner, entity titan, string kind, string word )
+{
+	TitanLook look
+	if ( owner in file.looks )
+		look = file.looks[ owner ]
+
+	bool isCamo = kind == "camo"
+	array<int> numbers = isCamo ? CamoNumbers() : PaintNumbers( titan )
+	int number = NumberOf( word, isCamo ? look.camo : look.paint, numbers )
+	if ( number < 0 )
+	{
+		printt( "[Titan look]", titan, "has no", kind, word, "but these:", ListOf( numbers ) )
+		return false
+	}
+
+	// A Titan wears a camo or a paint, not both.
+	look.camo = isCamo ? number : 0
+	look.paint = isCamo ? 0 : number
+	file.looks[ owner ] <- look
+	ResourceTF2Titan_Paint( titan, look.paint, TITAN_SKIN_INDEX_CAMO, look.camo )
+	printt( "[Titan look]", titan, kind, number, "skin", titan.GetSkin(), "camo", titan.GetCamo() )
+	return true
+}
+
+// Before the Titan of a player spawns.
+void function ResourceTF2TitanLooks_Dress( entity player, TitanLoadoutDef loadout )
+{
+	if ( player in file.kits )
+		loadout.passive3 = file.kits[ player ]
+	if ( !( player in file.looks ) )
+		return
+	TitanLook look = file.looks[ player ]
+	loadout.skinIndex = look.paint
+	loadout.primeSkinIndex = look.paint
+	loadout.camoIndex = look.camo
+	loadout.primeCamoIndex = look.camo
+}
+
+// -1 for a word that names none of the numbers.
+int function NumberOf( string word, int now, array<int> numbers )
+{
+	if ( word == "off" )
+		return 0
+	if ( numbers.len() == 0 )
+		return -1
+
+	int at = numbers.find( now )
+	if ( word == "next" )
+		return numbers[ ( at + 1 ) % numbers.len() ]
+	if ( word == "previous" )
+		return numbers[ at > 0 ? at - 1 : numbers.len() - 1 ]
+
+	foreach ( int number in numbers )
+	{
+		if ( string( number ) == word )
+			return number
+	}
+	return -1
+}
+
+array<int> function CamoNumbers()
+{
+	array<int> numbers
+	for ( int camo = 1; camo < ResourceTF2TitanData_Camos().len(); camo++ )
+		numbers.append( camo )
+	return numbers
+}
+
+// The model says which paints it has. The row for camos is no paint.
+array<int> function PaintNumbers( entity titan )
+{
+	array<int> numbers
+	for ( int skin = 1; skin < titan.GetSkinCount(); skin++ )
+	{
+		if ( skin != TITAN_SKIN_INDEX_CAMO && titan.GetSkinIndexByName( "skin" + string( skin ) ) > 0 )
+			numbers.append( skin )
+	}
+	return numbers
+}
+
+string function ListOf( array<int> numbers )
+{
+	string words = ""
+	foreach ( int number in numbers )
+		words += " " + string( number )
+	return words
+}
+
+// The client copies the look of the body to the arms, so the body has to arrive there first.
+void function RepaintArms( entity player )
+{
+	player.EndSignal( "OnDestroy" )
+	WaitFrame()
+	Remote_CallFunction_NonReplay( player, "ServerCallback_ResourceTF2Titan_PaintArms" )
+}

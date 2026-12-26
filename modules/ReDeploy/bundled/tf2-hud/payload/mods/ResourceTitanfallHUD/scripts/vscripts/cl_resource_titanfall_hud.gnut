@@ -178,7 +178,9 @@ void function ResourceTitanfallHUD_Run( entity clientPlayer )
         if ( isTitan )
         {
             RuiSetString( third, "hintText", hints ? ResourceTitanfallHUD_BindingHint( "offhand0", "ORDNANCE" ) : "" )
-            ordnanceHint = ResourceTitanfallHUD_BindingHint( "offhand2", "SPECIAL" )
+            // Season 3 has no key for the third ability, so the Titans take the one of the utility for it.
+            bool directSpecialBound = GetKeyCodeForBinding( "+offhand2" ) != -1 || GetKeyCodeForBinding( "offhand2" ) != -1
+            ordnanceHint = ResourceTitanfallHUD_BindingHint( directSpecialBound ? "offhand2" : "offhand4", "SPECIAL" )
         }
         RuiSetString( ordnance, "hintText", hints ? ordnanceHint : "" )
         oldPlayer = player

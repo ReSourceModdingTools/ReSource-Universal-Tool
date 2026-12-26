@@ -11,3 +11,10 @@ titan_class = titan
 server = 0x10075fc | ff 90 f0 02 00 00 84 c0 0f 85 92 00 00 00 | rbx | 0x15a8 | 0x25a | 0x6f8
 # Client, the same check for the prediction
 client = 0xa437b5 | ff 90 c0 04 00 00 84 c0 74 15 | rsi | 0x16b8 | 0x25a | 0x6e4
+
+# The buttons that start the dash of a Titan: sprint 0x8000 and dodge 0x10000000. Only dodge stays.
+# NAME = OFFSET | BYTES THERE | BYTES INSTEAD
+# Server, CGameMovement::CheckJumpButton
+dash_server = 0xb8d575 | b8 00 80 00 10 | b8 00 00 00 10
+# Client, the same for the prediction
+dash_client = 0x809d77 | b8 00 80 00 10 | b8 00 00 00 10

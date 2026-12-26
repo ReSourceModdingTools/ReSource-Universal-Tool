@@ -14,7 +14,7 @@ void function ResourceTF2TitanNpcDev_Init()
 }
 
 #if DEVELOPER
-// spawn <class> [enemy|friend] [drop], doom, kill
+// spawn <class> [enemy|friend] [drop], camo <number|next|previous|off>, paint <the same>, doom, kill
 bool function ClientCommand_TitanNpc( entity player, array<string> args )
 {
 	if ( args.len() == 0 || !IsValid( player ) )
@@ -32,6 +32,11 @@ bool function ClientCommand_TitanNpc( entity player, array<string> args )
 	{
 		switch ( args[0] )
 		{
+			case "camo":
+			case "paint":
+				if ( args.len() > 1 )
+					ResourceTF2TitanLooks_Pick( titan, titan, args[0], args[1] )
+				break
 			case "doom":
 				titan.TakeDamage( titan.GetHealth(), null, null, { damageSourceId = eDamageSourceId.damagedef_suicide } )
 				break

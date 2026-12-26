@@ -538,12 +538,14 @@ HRESULT STDMETHODCALLTYPE Present(IDXGISwapChain *s, UINT interval, UINT flags)
         }
         if (cancelled.exchange(false))
             Finish();
-        static bool old8 = false, old9 = false;
-        bool k8 = Foreground() && (GetAsyncKeyState(VK_F8) & 0x8000),
-             k9 = Foreground() && (GetAsyncKeyState(VK_F9) & 0x8000);
-        if (k8 && !old8)
+        // The keys are followed in the background too, and start as held: a key that is already down when the game
+        // starts or comes back to the front is no new press.
+        static bool old8 = true, old9 = true;
+        const bool front = Foreground();
+        const bool k8 = (GetAsyncKeyState(VK_F8) & 0x8000) != 0, k9 = (GetAsyncKeyState(VK_F9) & 0x8000) != 0;
+        if (front && k8 && !old8)
             armed = true;
-        if (k9 && !old9)
+        if (front && k9 && !old9)
             visible = !visible;
         old8 = k8;
         old9 = k9;

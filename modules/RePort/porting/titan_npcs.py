@@ -103,6 +103,7 @@ global struct ResourceTF2TitanLoadout
 	array<string> primaryMods
 	array<string> ordnanceMods
 	array<string> specialMods
+	array<string> passives
 }
 """
 
@@ -115,7 +116,7 @@ def _flag(row, name):
 
 def data_rows(rows, properties):
     """The fields of the 2 structs, for the classes and for the loadouts of the source game. A row of the loadouts can also have the
-    names of weapon mods: {'primaryMods': [name]}."""
+    names of weapon mods: {'primaryMods': [name]}, and the passives that Titans of a player get: {'passives': [name]}."""
     known = {row['id'] for row in rows}
     classes = [[f'settings = $"{titan_classes.route(r["id"])}"', f'name = {quote(r["id"])}', f'path = {quote(titan_classes.route(r["id"]))}',
                 *(f'{field} = {_flag(r, key)}' for field, key in FLAGS.items()),
@@ -130,8 +131,15 @@ def data_rows(rows, properties):
                          f'playable = {row["mp_npcUseAllowed"].casefold()}', f'difficulty = {int(row["difficulty"])}',
                          *(f'{key} = $"{titan_classes.route(name)}"' for key, name in sets.items() if name in known),
                          *(f'{key} = {quote(row[key])}' for key in PARTS),
-                         *(f'{part}Mods.append( {quote(mod)} )' for part in PARTS for mod in row.get(f'{part}Mods', ()))])
+                         *(f'{part}Mods.append( {quote(mod)} )' for part in PARTS for mod in row.get(f'{part}Mods', ())),
+                         *(f'passives.append( {quote(p)} )' for p in row.get('passives', ()))])
     return classes, loadouts
+
+
+def with_passives(properties, defaults):
+    """The loadouts with the passives of the default loadouts of the source game, which names them by class. Some classes have none."""
+    have = {row['setFile'].casefold(): [row[key] for n in range(1, 7) if (key := f'passive{n}') in row] for row in defaults}
+    return [{**row, 'passives': have.get(row['setFile'].casefold(), [])} for row in properties]
 
 
 def _values(kind, name, values):
@@ -146,14 +154,15 @@ def more(prefix, rows, properties, models):
     return '\n'.join(out + _values('asset', prefix + 'Models', [f'$"{m}"' for m in models]))
 
 
-def script(rows, properties, kinds, models, dome, dome_effect, texts, camos):
+def script(rows, properties, kinds, models, dome, dome_effect, texts, camos, kits):
     """The script with the data of the Titans: their classes, the loadouts of the source game, the NPC types, the models to load,
-    the texts {'#KEY': text} that the scripts show and the camos in the order of the source game."""
+    the texts {'#KEY': text} that the scripts show, the camos in the order of the source game and the kits for a Titanfall."""
     classes, loadouts = data_rows(rows, properties)
     prefix = 'ResourceTF2TitanData_'
-    out = [f'global function {prefix}{name}' for name in ('Classes', 'Loadouts', 'Types', 'Models', 'Dome', 'DomeEffect', 'Label', 'Camos')] + ['', STRUCTS]
+    out = [f'global function {prefix}{name}' for name in ('Classes', 'Loadouts', 'Types', 'Models', 'Dome', 'DomeEffect', 'Label', 'Camos', 'Kits')] + ['', STRUCTS]
     out += _list('ResourceTF2TitanClass', prefix + 'Classes', classes) + _list('ResourceTF2TitanLoadout', prefix + 'Loadouts', loadouts)
-    for kind, name, values in (('string', 'Types', [quote(k) for k in kinds]), ('string', 'Camos', [quote(c) for c in camos]), ('asset', 'Models', [f'$"{m}"' for m in models])):
+    for kind, name, values in (('string', 'Types', [quote(k) for k in kinds]), ('string', 'Camos', [quote(c) for c in camos]), ('string', 'Kits', [quote(k) for k in kits]),
+                               ('asset', 'Models', [f'$"{m}"' for m in models])):
         out += _values(kind, prefix + name, values)
     for name, value in (('Dome', dome), ('DomeEffect', dome_effect)):
         out += [f'asset function {prefix}{name}()', '{', f'\treturn $"{value}"', '}', '']

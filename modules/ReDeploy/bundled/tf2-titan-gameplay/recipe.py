@@ -33,6 +33,7 @@ TEXTS = ('#NPC_AUTO_TITAN', '#NPC_AUTO_TITAN_ENHANCED', '#HOLD_TO_EMBARK', '#PRE
          '#RODEO_STOLE_BATTERY_ANNOUNCEMENT', '#RODEO_STOLE_BATTERY_ANNOUNCEMENT_SUBTEXT')  # shown by the scripts
 DOME = 'models/fx/xo_shield.mdl'  # the shield over a Titan that landed
 DOME_EFFECT = 'P_shield_hld_01_CP'  # what is seen of it. Season 3 has the effect, but not the models that draw it
+KIT = 'TITAN_TITANFALL_PASSIVE'  # the passives that say how a Titan arrives
 NAMESPACE = 'resource/tf2/titan_gameplay'
 DATA = 'scripts/vscripts/sh_resource_tf2_titan_data.gnut'
 DAMAGE = 'scripts/vscripts/cl_resource_tf2_titan_damage.gnut'
@@ -115,7 +116,9 @@ def build(job):
     write(folder / DAMAGE, titan_damage.script(damage, titan_damage.bodies(rows, damage), broken))
     dome = titan_mods.converted_models(job, tools, profile, source, [DOME], WEAPONS)[DOME]
     common = rui_hud.newest(Path(root) / rui_hud.SOURCE_PAKS, 'common', source.data['patch_suffix'])
-    properties = table(tools, common, 'titan_properties', job.work / 'table')
+    properties = titan_npcs.with_passives(table(tools, common, 'titan_properties', job.work / 'table'),
+                                          table(tools, common, 'default_titan_loadouts', job.work / 'defaults'))
+    kits = [row['passive'] for row in table(tools, common, 'titan_passives', job.work / 'passives') if row['type'] == KIT]
     camos = port_camos.menu_patterns(table_file(tools, common, 'camo_skins', job.work / 'camos'))
     label = titan_mods.labels(job, files)
     kinds = npc_types(job, folder, files, {row['id']: row['settings']['global']['bodymodel'] for row in rows}, routes, label)
@@ -123,7 +126,7 @@ def build(job):
         for values in (row['settings']['global'], *row['settings']['mods'].values()):
             values.update({key: label(value) for key, value in values.items() if key.casefold() == 'printname'})
     write(folder / DATA, titan_npcs.script(rows, properties, kinds, sorted(set(routes.values())), dome,
-                                          f'{NAMESPACE}/{DOME_EFFECT}', {key: label(key) for key in TEXTS}, camos))
+                                          f'{NAMESPACE}/{DOME_EFFECT}', {key: label(key) for key in TEXTS}, camos, kits))
     job.report(f'Making {len(rows)} Titan classes and {len(kinds)} NPC types')
     drawn = converted_effects(job, tools, profile, source, files, [DOME_EFFECT])
     # The 2 mods this one is made for count even while the user has them switched off.

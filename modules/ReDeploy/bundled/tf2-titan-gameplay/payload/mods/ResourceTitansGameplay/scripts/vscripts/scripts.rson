@@ -34,6 +34,7 @@ When: "SERVER"
 Scripts:
 [
     sv_resource_tf2_titan_calls.gnut
+    sv_resource_tf2_titan_looks.gnut
     sv_resource_tf2_titan_rodeo.gnut
     sv_resource_tf2_titan_dev.gnut
 ]

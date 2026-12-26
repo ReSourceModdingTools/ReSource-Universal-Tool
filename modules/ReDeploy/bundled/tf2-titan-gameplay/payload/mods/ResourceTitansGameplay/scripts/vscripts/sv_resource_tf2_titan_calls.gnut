@@ -270,6 +270,7 @@ void function DropTitan( entity player, vector origin, vector angles, bool spend
 	file.reserved.append( reserved )
 
 	TitanLoadoutDef loadout = ResourceTF2Titan_Loadout( ResourceTF2Titan_Chosen( player ) )
+	ResourceTF2TitanLooks_Dress( player, loadout )
 	bool hasWarpfall = loadout.passive3 == "pas_warpfall"
 	bool warpfall = hasWarpfall || Flag( "LevelHasRoof" )
 	string animation = warpfall ? WARPFALL_ANIM : CALL_ANIM

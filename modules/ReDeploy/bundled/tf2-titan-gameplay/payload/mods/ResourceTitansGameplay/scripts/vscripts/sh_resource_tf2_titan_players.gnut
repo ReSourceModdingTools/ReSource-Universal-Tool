@@ -24,6 +24,7 @@ global function ResourceTF2Titan_GiveSoulPassives
 global function ResourceTF2Titan_Stagger
 #endif
 #if CLIENT
+global function ServerCallback_ResourceTF2Titan_PaintArms
 global function ServerCallback_RodeoerEjectWarning
 global function ServerCallback_TitanLostHealthSegment
 global function ServerCallback_ResourceTF2Rodeo_Event
@@ -95,6 +96,7 @@ void function ResourceTF2TitanPlayers_Init()
 #if SERVER
 	AddCallback_OnPlayerRespawned( PlayerRespawned )
 	ResourceTF2TitanCalls_Init()
+	ResourceTF2TitanLooks_Init()
 	ResourceTF2Rodeo_Init()
 	ResourceTF2TitanDev_Init()
 	AddClientCommandCallback( "TitanEject", ClientCommand_TitanEject )
@@ -136,6 +138,7 @@ void function ResourceTF2TitanPlayers_RegisterNetworking()
 	ScriptRemote_RegisterUntypedFunction_deprecated( "ServerCallback_TitanFallWarning" )
 	ScriptRemote_RegisterUntypedFunction_deprecated( "ServerCallback_RodeoerEjectWarning" )
 	ScriptRemote_RegisterUntypedFunction_deprecated( "ServerCallback_ResourceTF2Rodeo_Event" )
+	ScriptRemote_RegisterUntypedFunction_deprecated( "ServerCallback_ResourceTF2Titan_PaintArms" )
 }
 
 // The path of player settings as text, for functions that take the name of a settings file.
@@ -335,6 +338,11 @@ void function TitanCockpitCreated( entity cockpit )
 }
 
 void function TitanWeaponSelected( entity weapon )
+{
+	thread PaintTitanArms()
+}
+
+void function ServerCallback_ResourceTF2Titan_PaintArms()
 {
 	thread PaintTitanArms()
 }

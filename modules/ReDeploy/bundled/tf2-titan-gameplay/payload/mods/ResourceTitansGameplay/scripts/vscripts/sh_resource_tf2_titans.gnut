@@ -197,8 +197,30 @@ string function ResourceTF2Titan_CharacterName( asset settings )
 TitanLoadoutDef function ResourceTF2Titan_Loadout( asset settings )
 {
 	TitanLoadoutDef loadout
+	GiveDefaultPassives( loadout, ResourceTF2Titan_CharacterName( settings ) )
 	ResourceTF2Titan_FillLoadout( loadout, settings )
 	return loadout
+}
+
+// The Titan of a player starts with the passives of the default loadout. Titans that a level spawns have none.
+void function GiveDefaultPassives( TitanLoadoutDef loadout, string character )
+{
+	foreach ( ResourceTF2TitanLoadout row in ResourceTF2TitanList_Loadouts() )
+	{
+		if ( row.titanClass != character )
+			continue
+
+		array<string> passives = clone row.passives
+		while ( passives.len() < 6 )
+			passives.append( "" )
+		loadout.passive1 = passives[0]
+		loadout.passive2 = passives[1]
+		loadout.passive3 = passives[2]
+		loadout.passive4 = passives[3]
+		loadout.passive5 = passives[4]
+		loadout.passive6 = passives[5]
+		return
+	}
 }
 
 // Titanfall 2 calls this OverwriteLoadoutWithDefaultsForSetFile.

@@ -4,6 +4,8 @@
 // still reads that class ("weaponClass" of the weapon file). At each place of the .profile the call that asks "is the
 // owner a Titan" becomes a call that asks "is the owner a Titan and the weapon not one of a Titan". Owners that are no
 // Titan get the same answer as before.
+// Season 3 also takes the sprint button of a Titan for its dash. The "dash" places of the .profile hold the buttons that
+// start a dash and get the ones without sprint.
 #define WIN32_LEAN_AND_MEAN
 #define NOMINMAX
 #include <windows.h>
@@ -25,7 +27,13 @@ struct Site
     std::uintptr_t offset = 0, settings = 0, classPlace = 0, texts = 0, isTitan = 0;
     Bytes before, after, loadWeapon; // loadWeapon: mov rdx, REGISTER
 };
+struct Change
+{
+    std::uintptr_t offset = 0;
+    Bytes before, after;
+};
 std::vector<Site> sites;
+std::vector<Change> dashes;
 std::string titanClass;
 std::filesystem::path gameRoot;
 std::uintptr_t image = 0;
@@ -40,6 +48,33 @@ std::string trim(const std::string &value)
     const auto first = value.find_first_not_of(" \t\r");
     return first == std::string::npos ? "" : value.substr(first, value.find_last_not_of(" \t\r") - first + 1);
 }
+Bytes bytesOf(const std::string &text)
+{
+    Bytes bytes;
+    std::istringstream code(text);
+    for (std::string token; code >> token;)
+        bytes.push_back(static_cast<unsigned char>(std::stoul(token, nullptr, 16)));
+    return bytes;
+}
+std::vector<std::string> fieldsOf(const std::string &row)
+{
+    std::vector<std::string> fields;
+    std::istringstream split(row);
+    for (std::string field; std::getline(split, field, '|');)
+        fields.push_back(trim(field));
+    return fields;
+}
+bool loadDash(const std::string &row)
+{
+    const auto fields = fieldsOf(row);
+    if (fields.size() != 3)
+        return false;
+    Change change{std::stoull(fields[0], nullptr, 0), bytesOf(fields[1]), bytesOf(fields[2])};
+    if (change.before.empty() || change.before.size() != change.after.size())
+        return false;
+    dashes.push_back(std::move(change));
+    return true;
+}
 bool loadSite(const std::string &row)
 {
     // The registers a function keeps over a call; only one of them can hold the weapon here.
@@ -47,17 +82,12 @@ bool loadSite(const std::string &row)
         {"rbx", {0x48, 0x89, 0xda}}, {"rbp", {0x48, 0x89, 0xea}}, {"rsi", {0x48, 0x89, 0xf2}},
         {"rdi", {0x48, 0x89, 0xfa}}, {"r12", {0x4c, 0x89, 0xe2}}, {"r13", {0x4c, 0x89, 0xea}},
         {"r14", {0x4c, 0x89, 0xf2}}, {"r15", {0x4c, 0x89, 0xfa}}};
-    std::vector<std::string> fields;
-    std::istringstream split(row);
-    for (std::string field; std::getline(split, field, '|');)
-        fields.push_back(trim(field));
+    const auto fields = fieldsOf(row);
     if (fields.size() != 6 || !registers.contains(fields[2]))
         return false;
     Site site;
     site.offset = std::stoull(fields[0], nullptr, 0);
-    std::istringstream code(fields[1]);
-    for (std::string token; code >> token;)
-        site.before.push_back(static_cast<unsigned char>(std::stoul(token, nullptr, 16)));
+    site.before = bytesOf(fields[1]);
     if (site.before.size() < CALL_SIZE || site.before[0] != 0xff || site.before[1] != 0x90)
         return false;
     std::uint32_t slot = 0;
@@ -84,8 +114,14 @@ bool loadProfile(const std::filesystem::path &path)
             if (split == std::string::npos)
                 return false;
             const auto value = trim(row.substr(split + 1));
-            if (trim(row.substr(0, split)) == "titan_class")
+            const auto name = trim(row.substr(0, split));
+            if (name == "titan_class")
                 titanClass = value;
+            else if (name.starts_with("dash"))
+            {
+                if (!loadDash(value))
+                    return false;
+            }
             else if (!loadSite(value))
                 return false;
         }
@@ -197,6 +233,9 @@ void restore()
     for (const auto &site : sites)
         if (!site.after.empty() && holds(site.offset, site.after))
             write(site.offset, site.before);
+    for (const auto &dash : dashes)
+        if (holds(dash.offset, dash.after))
+            write(dash.offset, dash.before);
 }
 std::filesystem::path modulePath(HMODULE module)
 {
@@ -216,28 +255,35 @@ extern "C" __declspec(dllexport) bool PluginInstance_OnLoad(const char *, const 
     GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
                        reinterpret_cast<LPCWSTR>(&loadProfile), &self);
     sites.clear();
+    dashes.clear();
     if (!loadProfile(gameRoot / "platform" / modulePath(self).filename().replace_extension(L".profile")))
     {
         line("Missing or invalid profile; nothing changed");
         return false;
     }
     image = reinterpret_cast<std::uintptr_t>(GetModuleHandleW(nullptr));
+    bool known = true;
     for (const auto &site : sites)
-        if (!holds(site.offset, site.before))
-        {
-            line("This build of the game is not the one of the profile; nothing changed");
-            return false;
-        }
+        known = known && holds(site.offset, site.before);
+    for (const auto &dash : dashes)
+        known = known && holds(dash.offset, dash.before);
+    if (!known)
+    {
+        line("This build of the game is not the one of the profile; nothing changed");
+        return false;
+    }
     bool done = makeStubs();
     for (std::size_t i = 0; done && i < sites.size(); ++i)
         done = write(sites[i].offset, sites[i].after);
+    for (std::size_t i = 0; done && i < dashes.size(); ++i)
+        done = write(dashes[i].offset, dashes[i].after);
     if (!done)
     {
         restore();
         line("The game code could not be changed");
         return false;
     }
-    line("Titans can use their own weapons");
+    line("Titans can use their own weapons" + std::string(dashes.empty() ? "" : " and sprint without a dash"));
     return true;
 }
 extern "C" __declspec(dllexport) bool PluginInstance_OnUnload()

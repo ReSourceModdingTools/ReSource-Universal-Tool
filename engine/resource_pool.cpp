@@ -167,6 +167,17 @@ void write_rows(const std::filesystem::path &root, const rapidjson::Document &ro
             throw Error("Cannot stage resource leases");
         }
     }
+    // The rename can reach the disk before the data does. A power loss in between leaves a list of zero bytes.
+    const HANDLE staged = CreateFileW(temporary.c_str(), GENERIC_WRITE, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
+                                      nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
+    const bool flushed = staged != INVALID_HANDLE_VALUE && FlushFileBuffers(staged);
+    if (staged != INVALID_HANDLE_VALUE)
+        CloseHandle(staged);
+    if (!flushed)
+    {
+        std::filesystem::remove(temporary);
+        throw Error("Cannot stage resource leases");
+    }
     // Programs outside the pool, such as a virus scanner or an indexer, open the file without the pool lock, and Windows
     // does not replace an open file. They let go of it quickly.
     const auto deadline = Clock::now() + std::chrono::seconds(30);

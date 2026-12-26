@@ -323,6 +323,8 @@ def _write(rows):
     try:
         with path.open('w', encoding='utf-8') as stream:
             json.dump(rows, stream)
+            stream.flush()
+            os.fsync(stream.fileno())  # a power loss after the rename would leave a list of zero bytes
         if path.stat().st_size > 512 * 1024 * 1024:
             raise ValueError('Resource lease state exceeds limit')
         # A virus scanner or indexer opens the file without the pool lock, and Windows does not replace an open file.

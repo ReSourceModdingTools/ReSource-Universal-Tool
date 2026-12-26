@@ -1,3 +1,5 @@
+untyped
+
 // Titanfall: a player with a full meter calls in the chosen Titan, and gets a new one after losing it.
 global function ResourceTF2TitanCalls_Init
 global function ResourceTF2TitanCall_Request
@@ -105,6 +107,8 @@ bool function ResourceTF2TitanCall_Ready( entity player )
 {
 	int state = GetGameState()
 	if ( state != eGameState.Playing && state != eGameState.SuddenDeath )
+		return false
+	if ( svGlobal.forceDisableTitanfalls || GetCurrentPlaylistVarInt( "enable_titanfalls", 1 ) != 1 )
 		return false
 	// The meter of Titanfall 2 decides when it is there. Without it the game's own list of ready players does.
 	if ( FlagExists( "ResourceTF2EarnMeter" ) && Flag( "ResourceTF2EarnMeter" ) )

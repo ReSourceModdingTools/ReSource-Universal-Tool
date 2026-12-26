@@ -201,10 +201,10 @@ class Packing(unittest.TestCase):
             return porter(args)
 
         with tempfile.TemporaryDirectory() as temp:
-            port = Port(types.SimpleNamespace(porter=record), types.SimpleNamespace(data={'patch_suffix': '$^'}),
+            port = Port(types.SimpleNamespace(porter=record), types.SimpleNamespace(data={'patch_suffix': '$^'}, cockpits=set),
                         {'port': {'collision': ['map', 'omit']}}, (), temp, **options)
             try:
-                return port.port([{'type': 'mdl_', 'name': n} for n in units], 'a'), calls
+                return port.port([{'type': 'mdl_', 'name': n, 'source': n} for n in units], 'a'), calls
             except RuntimeError as error:
                 return error, calls
 

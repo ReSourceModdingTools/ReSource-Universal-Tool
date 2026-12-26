@@ -68,6 +68,38 @@ def widget_names(source, assets, name):
     return {widget: private_name(name, widget, guids[widget], digest) for widget in assets}
 
 
+NAME_POOL = 0xFFFF  # an atlas points at each image name with 16 bits
+
+
+def _by_name_pool(manifests, folder):
+    """Lists of UIMG recipes, each with no more image names than 1 atlas can hold. A recipe on the border is cut in 2."""
+    lists, room = [[]], NAME_POOL
+    for manifest in manifests:
+        document = json.loads(Path(manifest).read_text())
+        entry = document['files'][0]
+        images, slices, start = entry['images'], entry.get('sliceDescriptors', []), 0
+        cuts = []
+        for at, image in enumerate(images):
+            size = len(image['path'].encode()) + 1
+            if size >= room and (at > start or lists[-1]):
+                cuts.append((lists[-1], start, at))
+                lists.append([])
+                start, room = at, NAME_POOL
+            room -= size
+        cuts.append((lists[-1], start, len(images)))
+        for target, first, last in cuts:
+            if last - first == len(images):
+                target.append(manifest)
+            elif last > first:  # the images with slices come first, so both lists are cut at the same place
+                part = {**entry, 'images': images[first:last], 'sliceDescriptors': slices[first:last]}
+                part['unkCount'] = len(part['sliceDescriptors'])
+                folder.mkdir(parents=True, exist_ok=True)
+                path = folder / f'{Path(manifest).stem}_{len(list(folder.iterdir()))}.json'
+                path.write_text(json.dumps({**document, 'files': [part]}))
+                target.append(path)
+    return lists
+
+
 def pack_atlases(recipes, output, name):
     """Pack UIMG recipes into as few atlases as their formats allow. Returns the packages in load order."""
     paks, manifests, groups, sheets = output / 'paks/Win64', [], {}, {}
@@ -81,7 +113,9 @@ def pack_atlases(recipes, output, name):
             head = stream.read(148)
         bc7 = head[84:88] == b'DX10' and struct.unpack_from('<I', head, 128)[0] in (98, 99)
         groups.setdefault(head[128:132] if bc7 else manifest, []).append(manifest)
-    for key, group in groups.items():
+    parts = [(key, part) for key, group in groups.items()
+             for part in (_by_name_pool(group, output / 'atlas_names') if isinstance(key, bytes) else [group])]
+    for key, group in parts:
         if isinstance(key, bytes):
             try:
                 folder = output / 'atlas_packed' / str(len(manifests))
@@ -127,6 +161,7 @@ def convert_universal(
     source_images=None,
     target_images=None,
     faces=None,
+    text_names=(),
 ):
     """Convert by format and ABI, without a counterpart-name lookup or widget list.
 
@@ -136,6 +171,7 @@ def convert_universal(
     source_images is atlas_catalog([source, *resources]) and target_images atlas_catalog([*targets, *target_resources])
     when the caller already made them.
     faces is rui_fonts.face_slots(source, the ui packages of the target). Without it the targets that have fonts decide.
+    text_names are the images that a package loaded beside this one holds for texts (rui_text_images). This one then keeps its own under private names.
     """
     source = Path(source).resolve(strict=True)
     output = Path(output).resolve()
@@ -206,7 +242,7 @@ def convert_universal(
     ours = sorted(image for image in wanted if sprite_source(source_images, image))
     unavailable = sorted(image for image in wanted - set(ours) if not sprite_source(target_images, image))
     # The game looks up the images that a text names (%$rui/image%) without the adapter, so those the target lacks keep their name.
-    in_text |= text_images(Path(source_dll).read_bytes())
+    in_text = (in_text | text_images(Path(source_dll).read_bytes())) - set(text_names)
     image_aliases = {
         image: image if image in in_text and not sprite_source(target_images, image) else name + '/' + image for image in ours
     }

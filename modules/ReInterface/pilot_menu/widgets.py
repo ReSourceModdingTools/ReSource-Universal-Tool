@@ -4,6 +4,7 @@ import re
 import struct
 
 from pilots import config_edits
+import rui_text_images
 import rui_universal_port as rui
 import universal_mod_files as mod_files
 
@@ -25,6 +26,7 @@ def convert(game, catalog, menus, target, work):
         callback=game.package('ui', '.dll'), resources=[game.package('common'), game.package('ui_mp')],
         targets=[paks / 'ui.rpak', paks / 'ui_mp.rpak'], target_resources=[paks / 'common.rpak', paks / 'common_mp.rpak'],
         additional_images=sorted({*images(catalog), 'rui/borders/menu_border_button'}), layout_options=OPTIONS,
+        text_names=rui_text_images.installed(target),
     )
     routes = {f'ui/{row["source_name"]}.rpak': row['route'] + '.rpak' for row in report['widgets']}
     out = work / 'widgets/paks/Win64'

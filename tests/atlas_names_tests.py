@@ -92,6 +92,47 @@ class Names(unittest.TestCase):
                 tf2port.stage_paks(paks, top / 'mod', 'Win64')
             self.assertFalse((top / 'mod').exists())
 
+    @unittest.skipUnless(CAN_PACK, 'needs the packer')
+    def test_more_names_than_1_atlas_can_hold_make_2(self):
+        names = [f'{at:04d}/' + 'n' * 200 for at in range(500)]
+        with tempfile.TemporaryDirectory() as top:
+            top = Path(top)
+            (top / 'out/paks/Win64').mkdir(parents=True)
+            made = rui.pack_atlases([recipe(top, 'a', names[:200]), recipe(top, 'b', names[200:], shade=1)], top / 'out', 'many')
+            found = [a for name in made for a in atlas_names.atlases(top / 'out/paks/Win64' / name)]
+        self.assertEqual(len(found), 2)
+        self.assertEqual(sorted(n for a in found for n in a['names'].values()), names)
+
+    def test_a_new_mod_is_checked_against_the_installed_ones(self):
+        with tempfile.TemporaryDirectory() as top:
+            top = Path(top).resolve()
+            game = top / 'game'
+            (game / 'paks/Win64').mkdir(parents=True)
+
+            def mod(mods, name, pak):
+                folder = mods / name
+                (folder / 'paks/Win64').mkdir(parents=True)
+                (folder / 'mod.vdf').write_text(f'"Mod"\n{{\n"id" "{name}"\n"name" "{name}"\n"author" "a"\n"version" "1.0.0"\n"description" "d"\n}}\n')
+                (folder / 'paks/Win64/preload.rson').write_text(f'Paks:\n[\n"{pak}.rpak"\n]\n')
+                (folder / 'paks/Win64' / (pak + '.rpak')).write_bytes(b'')
+
+            mod(game / 'mods', 'Older', 'old')
+            mod(top / 'new/mods', 'Newer', 'fresh')
+            (game / 'mods/mods.vdf').write_text('"ModList"\n{\n"Older" "1"\n}\n')
+            names = {'old': atlas('', 1, 'x', 'y'), 'fresh': atlas('', 2, 'y')}
+            kinds = lambda host, paks, *rest: [dict(package=str(p.resolve()), type=t, name=t) for p in paks for t in ('uimg', 'ui')]  # noqa: E731
+            read = lambda pak, decoder=None: [{**names[pak.stem], 'package': str(pak)}]  # noqa: E731
+            added = {'Newer': top / 'new/mods/Newer'}
+            with unittest.mock.patch('package_listings.listed', kinds), unittest.mock.patch.object(atlas_names, 'atlases', read):
+                self.assertTrue(redeploy.shared_images(game)['ok'])
+                found = redeploy.shared_images(game, added)
+                self.assertEqual([r['name'] for r in found['names']], ['y'])
+                self.assertEqual([len(r['paks']) for r in found['widgets']], [2])
+                with self.assertRaisesRegex(ValueError, 'hang when it closes: 1 images.*mods/Older/paks/Win64/old.rpak'):
+                    redeploy.install(game, top / 'new')
+                self.assertFalse((game / 'mods/Newer').exists())
+                redeploy.check_images(game, added, without=['Older'])
+
     def test_the_command_reads_only(self):
         self.assertIn('images', redeploy.READ_ONLY)
         self.assertEqual(redeploy.parser().parse_args(['images']).action, 'images')

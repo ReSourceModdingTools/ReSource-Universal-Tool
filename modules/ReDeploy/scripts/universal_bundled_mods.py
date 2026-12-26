@@ -293,7 +293,8 @@ def install(game, wanted, chosen=None, update=False, report=lambda text: None):
                     row['plugins'].append(value['transaction'])
                     row['notes'] += [f"{note['plugin']}: {note['detail']}" for note in value.get('notes', [])]
             if output:
-                value = redeploy.install(game, output, replace=True)
+                # An older mod that this run updates later does not count: a part can move from 1 mod to another.
+                value = redeploy.install(game, output, replace=True, without=[m for i in order[at + 1:] for m in mods[i]['mods']])
                 if not value['ok']:
                     raise ValueError('; '.join(e['message'] for e in value['errors']))
                 made = {m['id'].casefold() for m in value['mods']}

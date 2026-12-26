@@ -603,20 +603,41 @@ def scan(game, *, verify=False, files=False):
     return result
 
 
-def shared_images(game):
-    """Image names in more than 1 atlas, over the paks enabled mods load and the paks of the game. Reads only."""
+def _loaded_paks(root, paks):
+    """The paks of 1 mod folder that a preload or level list loads."""
+    out = []
+    for platform, row in paks.items():
+        listed = [*row['preload'], *(r['pak'] for rows in row['levels'].values() for r in rows if r['context'] != 'never')]
+        out += [root / PAKS_DIR / platform / name for name in listed]
+    return [pak for pak in out if pak.is_file()]
+
+
+def shared_images(game, added=(), without=()):
+    """Image names in more than 1 atlas, over the paks enabled mods load and the paks of the game. Reads only.
+
+    added: {folder below mods: path} of mods that are about to be installed, in place of the ones there. Only names they share count.
+    without: folders of installed mods to leave out, because they are replaced next.
+    widgets: interfaces that more than 1 mod brings, of which 1 shows.
+    """
     import atlas_names
     import package_listings
     import universal_tf2port as tf2port
 
-    game, paks = _home(game), []
-    for mod in scan(game)['mods']:
-        if mod['load_state'] != 'enabled':
-            continue
-        for platform, row in mod['paks'].items():
-            folder = game / MODS_DIR / mod['folder'] / PAKS_DIR / platform
-            listed = [*row['preload'], *(r['pak'] for rows in row['levels'].values() for r in rows if r['context'] != 'never')]
-            paks += [folder / name for name in listed if (folder / name).is_file()]
+    game, added = _home(game), {folder.casefold(): Path(path) for folder, path in dict(added).items()}
+    gone = added.keys() | {folder.casefold() for folder in without}
+    tools = tf2port.Tools()
+
+    def assets(paks):
+        return package_listings.listed(rut_paths.HOST, paks, tools.list, tools.cache) if paks else []
+
+    fresh = [pak for root in added.values() for pak in _loaded_paks(root, _paks(game, root, ())[0])]
+    result = {'ok': True, 'game': str(game), 'atlases': 0, 'names': [], 'replaced': [], 'widgets': [], 'game_only': [], 'unreadable': []}
+    if added and not any(row['type'] in ('uimg', 'ui') for row in assets(fresh)):
+        return result
+    paks = [pak for mod in scan(game)['mods'] if mod['load_state'] == 'enabled' and mod['folder'].casefold() not in gone
+            for pak in _loaded_paks(game / MODS_DIR / mod['folder'], mod['paks'])] + fresh
+    of_mods = {str(pak.resolve()) for pak in paks}
+    new = {str(pak.resolve()) for pak in fresh} if added else of_mods
     for folder in sorted(p for p in (game / PAKS_DIR).iterdir() if p.is_dir()):
         # name(01).rpak is a patch of name.rpak: the last one stands for the whole chain.
         chains = {}
@@ -625,24 +646,45 @@ def shared_images(game):
             chains.setdefault(stem.casefold(), []).append((int(revision or 0), pak))
         paks += [max(chain)[1] for _, chain in sorted(chains.items())]
     paks = list(dict.fromkeys(paks))
-    tools = tf2port.Tools()
-    rows = package_listings.listed(rut_paths.HOST, paks, tools.list, tools.cache)
+    rows = assets(paks)
     drawn = {row['package'] for row in rows if row['type'] == 'uimg'}
-    found, unreadable = [], []
+    found, unreadable, widgets = [], result['unreadable'], {}
+    for row in rows:
+        if row['type'] == 'ui' and row['package'] in of_mods:
+            widgets.setdefault(row['name'], set()).add(row['package'])
     for pak in paks:
         if str(pak.resolve()) in drawn:
             try:
                 found += atlas_names.atlases(pak, rut_paths.HOST)
             except (ValueError, OSError) as exc:
-                unreadable.append({'pak': _rel(pak, game), 'message': str(exc)})
-    result, own = {}, []
+                unreadable.append({'pak': _short(pak, game), 'message': str(exc)})
+    result['atlases'] = len(found)
     for kind, rows in atlas_names.shared(found).items():
         for row in rows:
-            row['paks'] = [_rel(Path(p), game) for p in row['paks']]
-        # The game itself has versions of a pak that it never loads together.
-        result[kind] = [row for row in rows if any(p.startswith(MODS_DIR + '/') for p in row['paks'])]
-        own += [row for row in rows if row not in result[kind]]
-    return {'ok': not result['names'], 'game': str(game), 'atlases': len(found), **result, 'game_only': own, 'unreadable': unreadable}
+            full = {str(Path(p).resolve()) for p in row['paks']}
+            row['paks'] = [_short(p, game) for p in row['paks']]
+            # The game itself has versions of a pak that it never loads together.
+            if full & new:
+                result[kind].append(row)
+            elif not full & of_mods:
+                result['game_only'].append(row)
+    result['widgets'] = [{'name': name, 'paks': sorted(_short(p, game) for p in there)} for name, there in sorted(widgets.items())
+                         if len(there) > 1 and there & new]
+    result['ok'] = not result['names']
+    return result
+
+
+def _short(path, game):
+    path = Path(path)
+    return _rel(path, game) if path.is_relative_to(game) else path.as_posix()
+
+
+def check_images(game, added, without=()):
+    """Refuse mods that share an image name with the game or with another enabled mod: the game would hang when it closes."""
+    if rows := shared_images(game, added, without)['names']:
+        raise ValueError(
+            f'The game would hang when it closes: {len(rows)} images are in more than 1 atlas. First: {rows[0]["name"] or rows[0]["hash"]} in '
+            + ' and '.join(rows[0]['paks']) + '. Update or turn off the other mod, or convert the images again.')
 
 
 def _resolve_streams(mods):
@@ -1110,8 +1152,11 @@ def install_plan(game, source, *, folder=None, replace=False):
     }
 
 
-def install(game, source, *, folder=None, replace=False, enable=None, dry_run=False):
-    """Copy a mod or overlay folder into the game as one transaction, then enable its mods."""
+def install(game, source, *, folder=None, replace=False, enable=None, dry_run=False, without=()):
+    """Copy a mod or overlay folder into the game as one transaction, then enable its mods.
+
+    without: folders of installed mods that the caller replaces next.
+    """
     game = _home(game)
     plan = install_plan(game, source, folder=folder, replace=replace)
     writes = plan.pop('_writes')
@@ -1120,6 +1165,8 @@ def install(game, source, *, folder=None, replace=False, enable=None, dry_run=Fa
     if not plan['ok']:
         plan['errors'] = [{'message': c['message'] + ': ' + c['path']} for c in plan['collisions'] if c['blocking']]
         return plan
+    if enable:
+        check_images(game, {mod['folder']: mod['source'] for mod in plan['mods']}, without)
     if dry_run:
         return plan
     _game_closed(game)

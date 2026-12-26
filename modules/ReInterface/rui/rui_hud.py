@@ -13,6 +13,7 @@ import rut_paths
 if (folder := str(rut_paths.ROOT / 'modules/ReDeploy/scripts')) not in sys.path:
     sys.path.append(folder)
 
+import rui_text_images  # noqa: E402
 import rui_universal_port as rui  # noqa: E402
 import universal_mod_merge as texts  # noqa: E402
 import universal_tf2port as tf2port  # noqa: E402
@@ -77,11 +78,15 @@ def newest(folder, stem, suffix):
 
 
 def installed_names(game, widgets):
-    """{widget: names} other mods of this game already use. Older versions made a name from the Titanfall 2 path."""
+    """{widget: more names} other mods of this game already use. Older versions made a name from the Titanfall 2 path.
+
+    widgets: {widget: its name now}. Long names are cut, so 2 widgets can differ in the last 8 digits only.
+    """
     pattern = re.compile(rf'{NAME}_\w+?_[0-9a-f]{{8}}(?![0-9A-Za-z_])'.encode())
-    stems = {(NAME + '_' + widget)[:54]: widget for widget in widgets}
-    found = {}
-    for folder, _, files in (game / 'mods').walk(on_error=lambda error: None):
+    stems = {name[:-9]: widget for widget, name in widgets.items()}
+    current, own, found = set(widgets.values()), game / FOLDER, {}
+    for folder, below, files in (game / 'mods').walk(on_error=lambda error: None):
+        below[:] = [name for name in below if folder / name != own]
         for file in files:
             if Path(file).suffix.casefold() not in TEXT_FILES:
                 continue
@@ -90,7 +95,7 @@ def installed_names(game, widgets):
             except OSError:
                 continue
             for name in names:
-                if name[:-9] in stems:
+                if name not in current and name[:-9] in stems:
                     found.setdefault(stems[name[:-9]], set()).add(name)
     return {widget: sorted(names) for widget, names in found.items()}
 
@@ -192,11 +197,11 @@ def convert(job):
 
     job.report(f'Converting {len(selected)} widgets and {len(wanted)} images')
     keys, key_atlases, key_routes = key_caps(job.game, images, job.work / 'keys')
-    more_names = installed_names(job.game, selected)
+    more_names = installed_names(job.game, rui.widget_names(ui, selected, NAME))
     report = rui.convert_universal(
         ui, job.work / 'converted', assets=selected, name=NAME, additional_images=wanted, source_images=images,
         layout_options=LAYOUT_OPTIONS, also_named=more_names, more_widgets=keys, more_atlases=key_atlases,
-        faces=face_slots(ui, sorted((job.game / PAKS).glob('ui*.rpak'))),
+        faces=face_slots(ui, sorted((job.game / PAKS).glob('ui*.rpak'))), text_names=rui_text_images.installed(job.game),
     )
     # An image only a map package has is drawn by that map alone; every other one must be there.
     for image in report['missing_images']:

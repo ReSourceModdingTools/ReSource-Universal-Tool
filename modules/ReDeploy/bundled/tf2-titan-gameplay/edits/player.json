@@ -1,6 +1,12 @@
 {
 	"titan/sh_titan_embark.gnut": [
 		{
+			"in": "",
+			"at": "^if \\( \"disembarkTime\" in titan\\.s \\)$",
+			"to": "^\t\\}$",
+			"do": "uncomment"
+		},
+		{
 			"in": "TitanEmbark_Init",
 			"at": "^\\{$",
 			"do": "after",

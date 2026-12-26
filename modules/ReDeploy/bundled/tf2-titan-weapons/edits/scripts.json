@@ -97,6 +97,42 @@
 				"\t\treturn false",
 				""
 			]
+		},
+		{
+			"in": "GivePassive",
+			"at": "^\\{$",
+			"do": "after",
+			"done": "^if \\( IsSoul\\( player \\) \\)$",
+			"text": [
+				"\t// a Titan keeps its passives on its soul, and a player inside has them too",
+				"\tif ( IsSoul( player ) )",
+				"\t{",
+				"\t\tplayer.passives[ passive ] = true",
+				"\t\tentity titan = player.GetTitan()",
+				"\t\tif ( IsValid( titan ) && titan.IsPlayer() )",
+				"\t\t\tGivePassive( titan, passive )",
+				"\t\treturn",
+				"\t}",
+				""
+			]
+		},
+		{
+			"in": "TakePassive",
+			"at": "^\\{$",
+			"do": "after",
+			"done": "^if \\( IsSoul\\( player \\) \\)$",
+			"text": [
+				"\t// a Titan keeps its passives on its soul, and a player inside has them too",
+				"\tif ( IsSoul( player ) )",
+				"\t{",
+				"\t\tplayer.passives[ passive ] = false",
+				"\t\tentity titan = player.GetTitan()",
+				"\t\tif ( IsValid( titan ) && titan.IsPlayer() )",
+				"\t\t\tTakePassive( titan, passive )",
+				"\t\treturn",
+				"\t}",
+				""
+			]
 		}
 	],
 	"sh_consts.gnut": [

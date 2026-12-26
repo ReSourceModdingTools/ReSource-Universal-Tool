@@ -73,8 +73,6 @@ struct
 	array<string> kits
 	// Asked once, because each question to a mod that is not there writes an error into the log.
 	bool noLoadouts = false
-#else
-	bool dashHeld = false
 #endif
 } file
 
@@ -90,6 +88,9 @@ void function ResourceTF2TitanPlayers_Init()
 	ResourceTF2TitanCalls_Init()
 	ResourceTF2Rodeo_Init()
 	ResourceTF2TitanDev_Init()
+	AddClientCommandCallback( "TitanEject", ClientCommand_TitanEject )
+	// Titanfall 2 registers it with its amped weapons, which Season 3 does not have.
+	RegisterSignal( "StopAmpedWeapons" )
 #else
 	// The cockpit scripts set up only the models they know as Titan cockpits.
 	foreach ( ResourceTF2TitanClass row in ResourceTF2TitanData_Classes() )
@@ -98,8 +99,11 @@ void function ResourceTF2TitanPlayers_Init()
 	RegisterConCommandTriggeredCallback( "+scriptCommand5", TitanButtonPressed )
 	// The jump button makes a Titan dash.
 	RegisterConCommandTriggeredCallback( "+jump", TitanDashPressed )
-	RegisterConCommandTriggeredCallback( "-jump", TitanDashReleased )
+	AddCreateCallback( "titan_cockpit", TitanCockpitCreated )
+	RegisterSignal( "TitanDash" )
 	RegisterSignal( "PetTitanModeChanged" )
+	RegisterSignal( "UpdateRodeoAlert" )
+	RegisterSignal( "OnSyncedMelee" ) // Season 3 registers it on the server only
 	PrecacheParticleSystem( HATCH_BOLT_FX )
 	PrecacheParticleSystem( SEGMENT_LOST_FX )
 #endif
@@ -239,6 +243,16 @@ bool function ResourceTF2Titan_Stagger( entity titan, var damageInfo )
 	titan.SetStaggering()
 	return true
 }
+
+bool function ClientCommand_TitanEject( entity player, array<string> args )
+{
+	if ( args.len() < 1 || !IsAlive( player ) || !player.IsTitan() )
+		return true
+	if ( IsPlayerDisembarking( player ) || TitanEjectIsDisabled() || args[0].tointeger() < 3 )
+		return true
+	thread TitanEjectPlayer( player )
+	return true
+}
 #endif
 
 #if CLIENT
@@ -259,17 +273,55 @@ void function TitanDashPressed( entity player )
 {
 	if ( player != GetLocalClientPlayer() || !IsAlive( player ) || !player.IsTitan() || IsWatchingReplay() )
 		return
-	file.dashHeld = true
-	player.ClientCommand( "+dodge" )
+	thread TitanDash( player )
 }
 
-// Also released by a player who left the Titan in between.
-void function TitanDashReleased( entity player )
+// While the jump button is down the engine never looks at the dodge button, so the jump has to end first.
+void function TitanDash( entity player )
 {
-	if ( !file.dashHeld )
+	player.Signal( "TitanDash" )
+	player.EndSignal( "TitanDash" )
+	player.EndSignal( "OnDestroy" )
+	player.ClientCommand( "-jump" )
+	do
+		WaitFrame()
+	while ( player.IsInputCommandHeld( IN_JUMP ) )
+	if ( !IsAlive( player ) || !player.IsTitan() )
 		return
-	file.dashHeld = false
+	player.ClientCommand( "+dodge" )
+	WaitFrame()
 	player.ClientCommand( "-dodge" )
+}
+
+// The main HUD of Titanfall 2 does this: the eject buttons work as long as the cockpit is there.
+void function TitanCockpitCreated( entity cockpit )
+{
+	entity player = GetLocalViewPlayer()
+	if ( IsAlive( player ) && player.IsTitan() && IsTitanCockpitModelName( cockpit.GetModelName() ) )
+		thread TitanBindingsThink( cockpit, player )
+}
+
+void function TitanBindingsThink( entity cockpit, entity player )
+{
+	TitanBindings bindings = GetTitanBindings()
+	if ( !RegisterTitanBindings( player, bindings ) )
+		return
+	RegisterConCommandTriggeredCallback( "+scriptCommand1", CloseQuickChat )
+	OnThreadEnd(
+		function() : ( bindings )
+		{
+			DeregisterTitanBindings( bindings )
+			DeregisterConCommandTriggeredCallback( "+scriptCommand1", CloseQuickChat )
+		}
+	)
+	cockpit.WaitSignal( "OnDestroy" )
+}
+
+// The eject button is the quick chat button of Season 3, which runs first. In a Titan it only ejects.
+void function CloseQuickChat( entity player )
+{
+	if ( player.IsTitan() )
+		CommsMenu_Shutdown( false )
 }
 
 void function ServerCallback_RodeoerEjectWarning( int soulHandle, float delay )

@@ -65,15 +65,15 @@ def motes(game, work, name):
     return pack(plan, work, 'the motes'), effects.write(document, work / 'paks' / f'{name}_effects.rpak')
 
 
-def shader(tools, archives, folder):
-    """The bloom shader of one game."""
-    if not (folder / BLOOM).is_file():
+def shader(tools, archives, folder, name=BLOOM):
+    """A shader file of one game."""
+    if not (folder / name).is_file():
         # The front end archive is loaded for every level.
-        found = [r['package'] for r in tools.list(sorted(archives), '--match', BLOOM) if r['name'] == BLOOM]
+        found = [r['package'] for r in tools.list(sorted(archives), '--match', name) if r['name'] == name]
         if not found:
-            raise ValueError(f'{BLOOM} is in none of the archives')
-        tools._json(['export', found[0], '--match', BLOOM, '--no-auto-dependencies', '--out', folder])
-    return folder / BLOOM
+            raise ValueError(f'{name} is in none of the archives')
+        tools._json(['export', found[0], '--match', name, '--no-auto-dependencies', '--out', folder])
+    return folder / name
 
 
 def bloom(game, target, work, folder):

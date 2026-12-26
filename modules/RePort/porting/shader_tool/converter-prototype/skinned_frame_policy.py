@@ -31,6 +31,17 @@ def vertex_color_profile(present):
         _COLOR.reset(token)
 
 
+def vertex_profile():
+    """The vertex inputs of the current material, to compile more shaders for the same meshes later."""
+    return {'frame': _FRAME.get(), 'color': _COLOR.get()}
+
+
+@contextmanager
+def use_vertex_profile(profile):
+    with frame_profile(profile['frame']), vertex_color_profile(profile['color']):
+        yield
+
+
 def owner_frame(function):
     @wraps(function)
     def run(*args, **kwargs):

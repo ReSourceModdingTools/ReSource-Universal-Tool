@@ -1,0 +1,8 @@
+"Mod"
+{
+    "id" "ResourceMaterial"
+    "name" "ReSource Material Script"
+    "author" "ReSource"
+    "description" "Scripts of the material plugin. Show the weak spots of ported Titanfall 2 models and make hits on them critical."
+    "version" "1.0.0"
+}

@@ -15,6 +15,20 @@
         ]
       ]
     },
+    "weak_spot_callbacks": {
+      "_doc": "entityscript callbacks that show the marker of a weak spot to the players who may see it.",
+      "items": [
+        "VMTCallback_MPEntityARAlpha"
+      ]
+    },
+    "weak_spot_colors": {
+      "_doc": "Skin name and RGB of each color BaseCritColor writes. colorblind_mode 0 is red, 1 and 3 white, 2 pink.",
+      "items": [
+        ["weakspot_red", [255, 26, 26]],
+        ["weakspot_white", [255, 255, 255]],
+        ["weakspot_pink", [255, 160, 173]]
+      ]
+    },
     "additive_scroll_keys": {
       "_doc": "Parameters admitted by the additive two-layer scrolling float-COLOR0 route.",
       "items": [
@@ -139,6 +153,16 @@
             }
           }
         ]
+      }
+    },
+    "weak-spot": {
+      "_doc": "entityscript proxy that shows a weak spot marker. The converted material is the hidden look; model_states.py makes the others.",
+      "match": {
+        "any_proxy": {
+          "name": "entityscript",
+          "key": "scriptfuncname",
+          "in_list": "weak_spot_callbacks"
+        }
       }
     },
     "bound-proxies": {

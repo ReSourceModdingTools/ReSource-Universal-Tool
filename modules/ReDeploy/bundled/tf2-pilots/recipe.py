@@ -19,9 +19,13 @@ for folder in ('modules/RePort/porting', 'modules/ReInterface', 'modules/ReInter
 import mod_banks  # noqa: E402
 import port_sounds  # noqa: E402
 import rui_hud  # noqa: E402
+<<<<<<< HEAD
 import source_bloom  # noqa: E402
 import source_entity_colors  # noqa: E402
 import universal_mod_files as mod_files  # noqa: E402
+=======
+import source_cloak  # noqa: E402
+>>>>>>> origin/weak-spots
 import universal_mod_merge as texts  # noqa: E402
 import universal_tf2port as tf2port  # noqa: E402
 from pilot_menu import scene, stock  # noqa: E402
@@ -147,6 +151,7 @@ def effect_materials(routes, files, work, *, tools, source, profile, game):
     return {route: made[name.casefold()] for route, name in wanted.items()}, paks
 
 
+<<<<<<< HEAD
 def roster_scripts(folder, mod_id, routes, settings):
     """The script that registers the models of a mod with the game and gives their glow the settings {name: value}.
 
@@ -189,6 +194,19 @@ def build_roster(job, shared, platforms, port):
     scene.bloom(types.SimpleNamespace(tools=tools, source=source), job.game, job.work / 'bloom', shared)
     colors = source_entity_colors.entity_colors(source.root / 'bin/x64_retail/client.dll', job.game / 'r5apex.exe')
     roster_scripts(shared, ROSTER_ID, pilot_models.values(), {**colors, **source_bloom.SETTINGS})
+=======
+def cloak_look(job, tools, source, folder):
+    """The look of Titanfall 2's cloak in the shaders of the user's Season 3, for the players that wear this cloak."""
+    work, post = job.work / 'cloak', source_cloak.POST
+    ours = scene.shader(tools, source.root.glob(source.data['model_archives']), work / 'source', post)
+    stock_post = scene.shader(tools, (job.game / 'vpk').glob('*client_*_dir.vpk'), work / 'target', post)
+    made = folder / 'overrides' / post
+    made.parent.mkdir(parents=True, exist_ok=True)
+    source_cloak.build_post(ours, stock_post, made, edits('cloak.json'))
+    tools._json(['export', job.game / 'paks' / CLIENT / 'startup.rpak', '--match', source_cloak.MATERIAL,
+                 '--with-dependencies', '--no-auto-dependencies', '--out', work / 'mask'])
+    source_cloak.build_mask(work / 'mask/shader', folder / source_cloak.MASK)
+>>>>>>> origin/weak-spots
 
 
 def build(job):
@@ -236,6 +254,9 @@ def build(job):
     for platform in platforms:
         # A dedicated server draws nothing, but it places the models and tests against them.
         tf2port.stage_paks([*paks, model_pak, effect_pak] if platform == CLIENT else [model_pak], folder, platform)
+
+    job.report('Bringing the look of the cloak')
+    cloak_look(job, tools, source, folder)
 
     label = labels(job, files)
     for place, (text, encoding) in made.items():

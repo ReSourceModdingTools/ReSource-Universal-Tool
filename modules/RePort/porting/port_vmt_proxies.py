@@ -19,6 +19,7 @@ import struct
 import sys
 
 from port_vmt_visual_math import OPERATORS, VisualMath, references, shader_defines
+from vmt_recipe_registry import matches as recipe_matches
 
 HERE = Path(__file__).resolve().parent
 SHADERS = HERE / 'shader_tool' / 'converter-prototype'
@@ -400,11 +401,6 @@ def inspect_proxies(
         raise ValueError('Negative global alpha is unsupported.')
     if rigid_fresnel and not (godray or edge):
         result['rigid_fresnel'] = True
-    elif (result['fresnel'] or result.get('secondary_fresnel')) and not (godray or edge):
-        result['warnings'].append(
-            'Numeric per-layer Fresnel is translated using a bounded compatible curve; native TF|2 curve parity is not '
-            'established.'
-        )
     if '%compilenonsolid' in values:
         result['source_map_compile_nonsolid'] = flag('%compilenonsolid')
         result['warnings'].append(
@@ -639,6 +635,14 @@ def inspect_proxies(
     program = visual.finish()
     if program is not None:
         result['visual_proxy_program'] = program
+    if recipe_matches('weak-spot', parsed):
+        # Shown to nobody until a client script picks a skin for its own player, as the callback returns 0 by default.
+        colored = [p['values']['resultvar'].casefold() for p in parsed['proxies'] if p['name'] == 'basecritcolor']
+        result['weak_spot'] = {
+            'alpha': result['global_alpha'],
+            'layers': [i for i in range(2) if f'$layercolor{i + 1}' in colored],
+        }
+        result['global_alpha'] = 0.0
     # Keep the original sentry parameter API and shader constants stable.
     for key in ('scroll_rate', 'scroll_angle', 'scroll_scale'):
         result[key] = layers[0][key]
@@ -841,7 +845,8 @@ def write_wrapper(folder, params, atlas_info, *, secondary_atlas=None, secondary
         defines['PROXY_OPAQUE_ZNEAR'] = 1
     if camera_monitor:
         defines['PROXY_CAMERA_MONITOR'] = 1
-    if params.get('skinned_mesh_decal'):
+    if params.get('additive') or params.get('skinned_mesh_decal'):
+        # The native additive pass multiplies the RGB by its alpha, then takes the peak RGB as opacity.
         defines.update(PROXY_PEAK_ADDITIVE=1, PROXY_PEAK_SAMPLE_ALPHA=1)
     if params.get('bound_lstar_heat'):
         defines['PROXY_PEAK_BOUND_ALPHA'] = 1

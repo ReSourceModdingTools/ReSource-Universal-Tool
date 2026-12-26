@@ -108,15 +108,10 @@ float2 transformLayer(float2 uv,float2 scale,float2 center,float rotation,float2
     return float2(uv.x*cs-uv.y*sn,uv.x*sn+uv.y*cs)+center+translation;
 }
 float layerFresnel(float facing,float sharpness,float inner,float outer) {
-#if PROXY_GODRAY || PROXY_RIGID_FRESNEL || PROXY_DEPTH_EDGE
+    // The curve of the UnlitTwoTexture pixel shader, the same in both games.
     float edge=1-abs(facing);
     float squared=edge*edge;
-    return lerp(inner,outer,squared*lerp(1,squared,sharpness));
-#else
-    // Compatible numeric curve; source-native curve equivalence is not claimed.
-    float edge=pow(saturate(1-abs(facing)),exp2(sharpness*8));
-    return max(0,lerp(inner,outer,edge));
-#endif
+    return lerp(inner,outer,squared*lerp(1,squared,saturate(sharpness)));
 }
 #endif
 float temporalNoise(float time,uint salt) {
@@ -313,9 +308,15 @@ Output main(Input input) {
 #endif
     float4 layer2=float4(art.rgb*float3(LAYER2_TINT_R,LAYER2_TINT_G,LAYER2_TINT_B),art.a);
 #if ADD_LAYERS
-    // Native add-layer path folds each layer's alpha into its RGB constants.
-    float3 color=(layer1.rgb*LAYER_ALPHA1*fade1+layer2.rgb*LAYER_ALPHA2*fade2)*modulation*instance.rgb;
-    float alpha=saturate((layer1.a+layer2.a)*boundProxyAlpha*instance.a);
+    // Native add-layer path: the layer alpha is part of the RGB constants, the
+    // fade scales the RGB and the alpha of a layer, and each layer is multiplied
+    // by its own alpha before the sum. The sum has the constant alpha 2.
+    float3 color=(layer1.rgb*(layer1.a*LAYER_ALPHA1*fade1*fade1)+
+                  layer2.rgb*(layer2.a*LAYER_ALPHA2*fade2*fade2))*modulation*instance.rgb;
+    float alpha=2;
+#if !PROXY_PEAK_BOUND_ALPHA
+    alpha*=boundProxyAlpha*instance.a;
+#endif
 #else
     float3 color=layer1.rgb*layer2.rgb*modulation*instance.rgb;
     float alpha=layer1.a*layer2.a*LAYER_ALPHA1*LAYER_ALPHA2*fade1*fade2;

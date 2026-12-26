@@ -72,21 +72,35 @@ std::optional<std::string_view> ReadString(HSQUIRRELVM vm, int index, std::size_
     return std::string_view(text, length);
 }
 
-std::optional<ScriptTarget> Resolve(HSQUIRRELVM vm, bool engineRead = false)
+// The entity of the first argument and its handle, or nullptr when it is gone.
+IClientEntity *ReadEntity(HSQUIRRELVM vm, std::uint32_t &rawHandle)
 {
     if (!IsClientVM(vm))
-        return std::nullopt;
+        return nullptr;
     HSQOBJECT object{};
     if (SQ_FAILED(squirrel->StackGetObject(vm, 2, &object)) || object._type != OT_ENTITY || !object._unVal.pInstance)
-        return std::nullopt;
+        return nullptr;
     // Stock sq_getentity reads this object payload for a method receiver.
     // Use the typed stack object to preserve full client-only entry indices.
     IClientEntity *entity = nullptr;
     std::memcpy(&entity, reinterpret_cast<const char *>(object._unVal.pInstance) + EntityObjectPointer, sizeof(entity));
+    if (!entity)
+        return nullptr;
+    std::memcpy(&rawHandle, reinterpret_cast<const char *>(entity) + ClientReferenceHandle, sizeof(rawHandle));
+    const CBaseHandle nativeHandle(static_cast<unsigned long>(rawHandle));
+    return nativeHandle.IsValid() && clientEntities->GetClientEntityFromHandle(nativeHandle) == entity ? entity : nullptr;
+}
+
+std::optional<ScriptTarget> Resolve(HSQUIRRELVM vm, bool engineRead = false)
+{
+    std::uint32_t rawHandle = UINT32_MAX;
+    IClientEntity *const entity = ReadEntity(vm, rawHandle);
+    if (!entity)
+        return std::nullopt;
     const auto route = ReadString(vm, 3, 240);
     const auto name = ReadString(vm, 4, PropertyNameLength);
     const auto property = name ? ParseProperty(*name) : std::nullopt;
-    if (!entity || !route || !property)
+    if (!route || !property)
         return std::nullopt;
 
     std::uint64_t session = 0;
@@ -97,12 +111,6 @@ std::optional<ScriptTarget> Resolve(HSQUIRRELVM vm, bool engineRead = false)
     const bool approved = callbacks.resolveMaterial(*route, material) && material != 0;
     if (!approved && (!engineRead || !callbacks.readCatalogEngine))
         return std::nullopt;
-    std::uint32_t rawHandle = UINT32_MAX;
-    std::memcpy(&rawHandle, reinterpret_cast<const char *>(entity) + ClientReferenceHandle, sizeof(rawHandle));
-    const CBaseHandle nativeHandle(static_cast<unsigned long>(rawHandle));
-    if (!nativeHandle.IsValid() || clientEntities->GetClientEntityFromHandle(nativeHandle) != entity)
-        return std::nullopt;
-
     // This SDK revision's GetEntryIndex() returns the packed value unchanged.
     const std::uint32_t index = rawHandle & ENT_ENTRY_MASK;
     const std::uint32_t serial = rawHandle >> NUM_SERIAL_NUM_SHIFT_BITS;
@@ -134,6 +142,32 @@ SQRESULT FinishWrite(HSQUIRRELVM vm, const ScriptTarget &target, bool success)
     if (success && callbacks.onWrite)
         callbacks.onWrite(target.session, target.key, *target.entity);
     return PushResult(vm, success);
+}
+
+// The part of the game's own skin setter after its refusal of every entity this client does not predict. nullptr on another game build.
+using SetSkin = void (*)(void *animating, int skin);
+SetSkin FindSetSkin()
+{
+    constexpr std::uintptr_t SetSkinRva = 0x5f9e20;
+    constexpr unsigned char Code[] = {0x39, 0x91, 0x48, 0x0e, 0, 0, 0x74, 0x0b, 0x89, 0x91, 0x48, 0x0e, 0, 0, 0xe9};
+    const auto at = reinterpret_cast<std::uintptr_t>(GetModuleHandleW(nullptr)) + SetSkinRva;
+    return std::memcmp(reinterpret_cast<const void *>(at), Code, sizeof(Code)) == 0 ? reinterpret_cast<SetSkin>(at) : nullptr;
+}
+
+SQRESULT ClientScript_ResourceMaterial_SetSkin(HSQUIRRELVM vm)
+{
+    static const SetSkin setSkin = FindSetSkin();
+    constexpr std::size_t GetBaseAnimating = 0x110 / sizeof(void *);
+    std::uint32_t handle = UINT32_MAX;
+    IClientEntity *const entity = ReadEntity(vm, handle);
+    SQInteger skin = 0;
+    if (!setSkin || !entity || SQ_FAILED(squirrel->StackGetInteger(vm, 3, &skin)) || skin < 0)
+        return PushResult(vm, false);
+    void *const base = entity->GetBaseEntity();
+    void *const animating = base ? (*static_cast<void *(***)(void *)>(base))[GetBaseAnimating](base) : nullptr;
+    if (animating)
+        setSkin(animating, static_cast<int>(skin));
+    return PushResult(vm, animating != nullptr);
 }
 
 SQRESULT ClientScript_ResourceMaterial_SetFloat(HSQUIRRELVM vm)
@@ -369,13 +403,24 @@ SQRESULT ClientScript_ResourceMaterial_TestEnableBindingFor(HSQUIRRELVM vm)
                               material && callbacks.enableBindingFor(material));
 }
 
+SQRESULT ClientScript_ResourceMaterial_SetCloakLook(HSQUIRRELVM vm)
+{
+    std::uint32_t handle = UINT32_MAX;
+    SQBool on = false;
+    return PushResult(vm, IsClientVM(vm) && callbacks.setCloakLook && ReadEntity(vm, handle) &&
+                              SQ_SUCCEEDED(squirrel->StackGetBool(vm, 3, &on)) && callbacks.setCloakLook(handle, on));
+}
+
 void Register(CSquirrelVM *const vm)
 {
     if (!squirrel || !vm || vm->GetContext() != SQCONTEXT::CLIENT)
         return;
     // These SDK records follow the stock macros' parsed-type path and remain
     // alive for the lifetime of any VM that retained the registration.
-    static ScriptFunctionBinding_t setFloat, setVector, clear, supported, setFloatModel;
+    static ScriptFunctionBinding_t setFloat, setVector, clear, supported, setFloatModel, setSkin;
+    setSkin.Init("ResourceMaterial_SetSkin", "Client_Script_ResourceMaterial_SetSkin",
+                 "Shows a skin of the model to this player only, on any entity. The server's next change of the skin replaces it.",
+                 "bool", "entity target, int skin", false, ClientScript_ResourceMaterial_SetSkin);
     setFloatModel.Init("ResourceMaterial_SetFloatForModel", "Client_Script_ResourceMaterial_SetFloatForModel",
                        "Sets a scalar on an explicitly configured model and material contract.", "bool",
                        "entity target, string materialRoute, string property, float value, string modelRoute", false,
@@ -394,7 +439,7 @@ void Register(CSquirrelVM *const vm)
     supported.Init("ResourceMaterial_GetSupportedProperties", "Client_Script_ResourceMaterial_GetSupportedProperties",
                    "Lists the script properties approved for a material route in the current client session.", "string",
                    "string materialRoute", false, ClientScript_ResourceMaterial_GetSupportedProperties);
-    for (auto *binding : {&setFloat, &setVector, &clear, &supported, &setFloatModel})
+    for (auto *binding : {&setFloat, &setVector, &clear, &supported, &setFloatModel, &setSkin})
         if (SQ_FAILED(squirrel->RegisterFunction(vm, binding, true)))
             return;
     static constexpr char EntityProperty[] = "entity target, string materialRoute, string property";
@@ -443,6 +488,15 @@ void Register(CSquirrelVM *const vm)
                     ClientScript_ResourceMaterial_TestObservationStatus);
         if (SQ_FAILED(squirrel->RegisterFunction(vm, &start, true)) ||
             SQ_FAILED(squirrel->RegisterFunction(vm, &status, true)))
+            return;
+    }
+    if (callbacks.setCloakLook)
+    {
+        static ScriptFunctionBinding_t cloakLook;
+        cloakLook.Init("ResourceMaterial_SetCloakLook", "Client_Script_ResourceMaterial_SetCloakLook",
+                       "Draws the cloak of an entity with the look that an enabled mod brings, or as the game does.", "bool",
+                       "entity target, bool on", false, ClientScript_ResourceMaterial_SetCloakLook);
+        if (SQ_FAILED(squirrel->RegisterFunction(vm, &cloakLook, true)))
             return;
     }
     if (callbacks.projectWorldDecal)

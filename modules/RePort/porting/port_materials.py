@@ -1126,6 +1126,8 @@ def convert_material(
         ]
     )
     manifest = _write_build(destination, package_name, entries)
+    from skinned_frame_policy import vertex_profile
+
     receipt = {
         'route': 'generated-vmt-proxy-hologram',
         'warning': APPROXIMATION,
@@ -1140,6 +1142,7 @@ def convert_material(
         'animated_texture_sha256': _hash(noise_texture),
         'frame_atlas': atlas,
         'secondary_frame_atlas': secondary_atlas,
+        'secondary_frames': secondary_info['frames'],
         'secondary_frame_selection': (
             'AnimatedTexture selects secondary frames at the authored rate.'
             if 'secondary_animation_fps' in inspected['parameters']
@@ -1148,6 +1151,7 @@ def convert_material(
         'target_template_guid': None,
         'target_shader_set': shader_guid,
         'draw_family': draw_family,
+        'vertex_profile': vertex_profile(),
         'blend_mode': blend_mode,
         'blend_states': native['blendStates'],
         'rasterizer_flags': native['rasterizerFlags'],

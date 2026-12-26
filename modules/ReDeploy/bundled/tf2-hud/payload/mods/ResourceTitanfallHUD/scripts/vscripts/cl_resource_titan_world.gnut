@@ -1,0 +1,168 @@
+// What the HUD shows in the world: the icon over your own Titan, the time until it lands, and the batteries that friends carry.
+//   script_client ResourceTitanWorld_Demo()   shows all of it in front of the player, without a Titan
+global function ResourceTitanWorld_AddClient
+global function ResourceTitanWorld_Demo
+global function ServerCallback_ResourceTitanHUD_Titanfall
+
+const vector TIMER_OFFSET = <0, 0, 48>
+const float BATTERY_TEXT_TIME = 3.0
+const float DEMO_TIME = 8.0
+const float DEMO_DISTANCE = 500.0
+
+struct
+{
+    bool demo = false
+} file
+
+void function ResourceTitanWorld_AddClient( entity clientPlayer )
+{
+    thread RunIcon( clientPlayer )
+    if ( ResourceTF2EarnMeter_HasNetworkVar( "batteryCount" ) )
+        thread RunBatteries( clientPlayer )
+}
+
+// Season 3 has the callback for a new Titan, but it is empty and tells nothing of the end of the Titan. So this looks at the Titan itself.
+void function RunIcon( entity clientPlayer )
+{
+    clientPlayer.EndSignal( "OnDestroy" )
+    var rui = ResourceTitanfallHUD_CreateRetailCockpitRui( ResourceTitanfallHUD_MapWidget( $"ui/overhead_icon_pet_titan.rpak" ), MINIMAP_Z_BASE + 20 )
+    OnThreadEnd( function() : ( rui )
+    {
+        RuiDestroy( rui )
+    } )
+    entity tracked
+    while ( true )
+    {
+        if ( !file.demo )
+        {
+            entity player = GetLocalViewPlayer()
+            entity titan = IsValid( player ) && ResourceTitanHUD_IsEnabled() ? player.GetPetTitan() : null
+            bool visible = IsAlive( titan )
+            RuiSetBool( rui, "isVisible", visible )
+            if ( visible && titan != tracked )
+                RuiTrackFloat3( rui, "pos", titan, RUI_TRACK_ABSORIGIN_FOLLOW )
+            tracked = visible ? titan : null
+        }
+        else
+        {
+            RuiSetBool( rui, "isVisible", true )
+            // The widget hides the icon while the Titan is in view, so the test Titan is far to the right.
+            RuiSetFloat3( rui, "pos", GetDemoPlace( clientPlayer, DEMO_DISTANCE * 4.0 ) )
+            tracked = null
+        }
+        WaitFrame()
+    }
+}
+
+bool function HasLivingTitan( entity player )
+{
+    if ( !IsAlive( player ) )
+        return false
+    return player.IsTitan() || IsAlive( player.GetPetTitan() )
+}
+
+// batteryCount is the value of the battery that all clients get. A friend with a battery can heal your Titan, so without one it is no news.
+void function RunBatteries( entity clientPlayer )
+{
+    clientPlayer.EndSignal( "OnDestroy" )
+    table<entity, var> icons
+    OnThreadEnd( function() : ( icons )
+    {
+        foreach ( entity carrier, var rui in icons )
+            RuiDestroy( rui )
+    } )
+    while ( true )
+    {
+        entity player = GetLocalViewPlayer()
+        array<entity> carriers = []
+        if ( ResourceTitanHUD_IsEnabled() && HasLivingTitan( player ) )
+        {
+            foreach ( entity friend in GetPlayerArrayOfTeam_Alive( player.GetTeam() ) )
+            {
+                if ( friend != player && friend.GetPlayerNetInt( "batteryCount" ) > 0 )
+                    carriers.append( friend )
+            }
+        }
+        array<entity> gone = []
+        foreach ( entity carrier, var rui in icons )
+        {
+            if ( !carriers.contains( carrier ) )
+                gone.append( carrier )
+        }
+        foreach ( entity carrier in gone )
+        {
+            RuiDestroy( icons[carrier] )
+            delete icons[carrier]
+        }
+        foreach ( entity carrier in carriers )
+        {
+            if ( carrier in icons )
+                continue
+            var rui = CreateBatteryIcon()
+            RuiTrackFloat3( rui, "pos", carrier, RUI_TRACK_OVERHEAD_FOLLOW )
+            icons[carrier] <- rui
+            SetTimedEventNotification( BATTERY_TEXT_TIME, "#RODEO_FRIENDLY_HAS_BATTERY_EVENT_NOTIFICATION", carrier.GetPlayerName() )
+        }
+        WaitFrame()
+    }
+}
+
+var function CreateBatteryIcon()
+{
+    var rui = ResourceTitanfallHUD_CreateRetailCockpitRui( ResourceTitanfallHUD_MapWidget( $"ui/battery_overhead_indicator_hud.rpak" ), HUD_Z_BASE )
+    ResourceTitanfallHUD_RuiSetImage( rui, "imageName", $"rui/hud/battery/battery_capture_friendly" )
+    RuiSetBool( rui, "shouldFadeOut", false )
+    return rui
+}
+
+// The server tells the place and the time in thousandths of a second. The light on the ground is an effect of the server.
+void function ServerCallback_ResourceTitanHUD_Titanfall( vector origin, int impactMilliseconds )
+{
+    if ( ResourceTitanHUD_IsEnabled() )
+        thread RunTimer( origin, float( impactMilliseconds ) / 1000.0 )
+}
+
+void function RunTimer( vector origin, float impactTime )
+{
+    entity player = GetLocalViewPlayer()
+    if ( !IsAlive( player ) )
+        return
+    player.EndSignal( "OnDestroy" )
+    player.EndSignal( "OnDeath" )
+    var rui = RuiCreate( ResourceTitanfallHUD_MapWidget( $"ui/titanfall_timer.rpak" ), clGlobal.topoFullScreen, RUI_DRAW_HUD, 0 )
+    OnThreadEnd( function() : ( rui )
+    {
+        RuiDestroy( rui )
+    } )
+    RuiTrackFloat3( rui, "playerPos", player, RUI_TRACK_ABSORIGIN_FOLLOW )
+    RuiSetFloat3( rui, "pos", origin + TIMER_OFFSET )
+    RuiSetGameTime( rui, "impactTime", impactTime )
+    while ( Time() < impactTime )
+        WaitFrame()
+}
+
+vector function GetDemoPlace( entity player, float right )
+{
+    vector forward = AnglesToForward( <0, player.EyeAngles().y, 0> )
+    return player.GetOrigin() + forward * DEMO_DISTANCE + AnglesToRight( <0, player.EyeAngles().y, 0> ) * right
+}
+
+void function ResourceTitanWorld_Demo()
+{
+    thread RunDemo( GetLocalClientPlayer() )
+}
+
+void function RunDemo( entity player )
+{
+    player.EndSignal( "OnDestroy" )
+    var battery = CreateBatteryIcon()
+    RuiSetFloat3( battery, "pos", GetDemoPlace( player, 0.0 ) )
+    OnThreadEnd( function() : ( battery )
+    {
+        RuiDestroy( battery )
+        file.demo = false
+    } )
+    file.demo = true
+    thread RunTimer( GetDemoPlace( player, -150.0 ), Time() + DEMO_TIME )
+    wait DEMO_TIME
+}

@@ -178,6 +178,51 @@ void function AmmoStatusHint_OnCommsMenu( bool open )
 {
 }
 """,
+    'client/cl_titan_cockpit.nut': """global function ClTitanCockpit_Init
+void function ShowRUIHUD( entity cockpit )
+{
+\tstring titanName = "vanguard"//GetTitanCharacterName( player )
+\t//RuiSetDrawGroup( file.cockpitAdditionalRui, RUI_DRAW_NONE )
+\t//RuiSetDrawGroup( file.cockpitAdditionalRui, RUI_DRAW_COCKPIT )
+\t//RuiSetDrawGroup( tcRUI.rui, isVisible ? tcRUI.drawGroup : RUI_DRAW_NONE )
+\tstring titanClass = "bt"//titanLoadout.titanClass
+\tfile.coreHintRui = CreateTitanCockpitRui( $"ui/core_hint.rpak" )
+\tRuiSetInt( rui, "a", 1 )
+}
+string function UpgradeLine( entity player, int index )
+{
+\t/*if ( index == 1 )
+\t{
+\t\treturn "one"
+\t}*/
+\tunreachable
+}
+""",
+    'titan/sh_ion_energy.gnut': 'void function FlashEnergyNeeded_Bar( int neededEnergy )\n{\n}\n',
+    'titan/cl_tone_hud.gnut': 'void function A()\n{\n\tRuiSetInt( rui, "a", 1 )\n}\n',
+    'client/cl_titan_cockpit_sounds.gnut': 'void function A( entity player )\n{\n\tstring titanName = "vanguard"//GetTitanCharacterName( player )\n}\n',
+    'titan/_titan_hotdrop.gnut': 'void function A( entity titan, vector origin, entity player )\n{\n\torigin = ModifyOriginForDrop( origin, a, b, c, d )\n}\n',
+    'weapons/cl_smart_ammo.gnut': """void function A( entity player )
+{
+\t//entity soul = GetSoulFromPlayer( player )
+\tRuiSetBool( file.lockon_hud, "northLock", showArrows.forward )
+\tif ( false )
+\t{
+\t}
+\t//else if ( StatusEffect_Get( player, eStatusEffect.lockon_detected_titan ) )
+\t//{
+\t//\tRuiSetInt( rui, "a", 1 )
+\t//}
+\t//else if ( weapon.GetWeaponPrimaryAmmo() & WEAPONFLAG_AMPED )
+\t//{
+\t//\tRuiSetInt( rui, "a", 2 )
+\t//}
+\telse
+\t{
+\t\tRuiSetInt( rui, "a", 3 )
+\t}
+}
+""",
     'ui/_embedded_text.nut': '\tInitEmbeddedKeyRui( $"ui/key_square_pc.rpak", "KEY_A", "A" )\n',
 }
 RETAIL_WEAPON = """WeaponData
@@ -216,6 +261,14 @@ class HudTests(unittest.TestCase):
             self.write(f'game/platform/scripts/weapons/mp_weapon_{name}.txt', 'WeaponData\n{\n    "hud_icon" "rui/s3"\n    "damage" "7"\n}\n')
             self.write(f'retail/scripts/weapons/mp_weapon_{name}.txt', RETAIL_WEAPON)
         self.write('retail/scripts/weapons/mp_ability_boost.txt', 'WeaponData { "readymessage" "#BOOST_READY" "readyhint" "#NOT_THERE" }')
+        self.write('retail/scripts/weapons/mp_titanweapon_base.txt', 'WeaponData { "hud_icon" "rui/hud/gun" "cooldown_type" "ammo" "ammo_clip_size" "4" "ammo_per_shot" "2" "ammo_min_to_fire" "2" }')
+        self.write('retail/scripts/weapons/mp_titanweapon_gun.txt', '#base "mp_titanweapon_base.txt"\nWeaponData { "ammo_clip_size" "6" MP_BASE { "cooldown_type" "none" } }')
+        self.write('retail/scripts/weapons/mp_titanability_smoke.txt', 'WeaponData { "hud_icon" "rui/hud/gun" }')
+        self.write('retail/scripts/players/mp/titan_base.set', 'player { global { "health" "100" "healthPerSegment" "50" "dodgePowerDrain" "50" "hud_follow_icon" "rui/hud/gun" } }')
+        self.write(
+            'retail/scripts/players/mp/titan_one.set',
+            '#base "titan_base.set"\nplayer\n{\n  global\n  {\n    "titanCharacterName" "one"\n    "health" "1" [$sp]\n    "health" "200" [$mp]\n  }\n  mods { a { "healthPerSegment" "9" } }\n}\n')
+        self.write('game/platform/resource/localization/base_english.txt', '"lang" { "Language" "english" "Tokens" { "KNOWN" "Known" } }')
         self.write('game/mods/Other/scripts/a.nut', 'x = $"ui/resource_titanfall_hud_ammo_counter_00c0ffee.rpak"\n')
         self.write('retail/r2/paks/Win64/ui.rpak', '')
         for stem in ('ui(02)', 'ui(11)', 'common', 'common_mp', 'ui_mp'):
@@ -245,9 +298,10 @@ class HudTests(unittest.TestCase):
         retail = self.folder / 'retail'
         folders = {
             name: {p.relative_to(retail).as_posix(): p for p in (retail / name).rglob('*') if p.is_file()}
-            for name in ('scripts/weapons/', 'scripts/vscripts/')
+            for name in ('scripts/weapons/', 'scripts/vscripts/', 'scripts/players/')
         }
-        folders['resource/r1_english.txt'] = {'a': self.write('retail/resource/r1_english.txt', '"BOOST_EARNED_DELTA_COMPACT" "%$rui/hud/gun%+%s1"\n"BOOST_READY" "BOOST A"\n')}
+        folders['resource/r1_'] = folders['resource/r1_english.txt'] = {'resource/r1_english.txt': self.write('retail/resource/r1_english.txt', '"BOOST_EARNED_DELTA_COMPACT" "%$rui/hud/gun%+%s1"\n"BOOST_READY" "BOOST A"\n')}
+        folders['resource/r1_'] = {**folders['resource/r1_'], 'resource/r1_tchinese.txt': self.write('retail/resource/r1_tchinese.txt', '"BOOST_READY" "A"\n')}
         tables = {
             'earn_meter_mp': [
                 dict(itemRef='titan', buildingImage='rui/hud/gun', readyImage='rui/hud/gun', nameText='#TITAN'),
@@ -258,6 +312,10 @@ class HudTests(unittest.TestCase):
                 dict(itemRef='boost_b', name='#B', image='rui/hud/gun', activationCost='0.25'),
             ],
         }
+        slots = dict.fromkeys(('primary', 'ordnance', 'special', 'antirodeo', 'coreAbility'), 'mp_titanweapon_gun')
+        tables['titan_properties'] = [dict(setFile='titan_one', **slots)]
+        # In another order, and with an upgrade of the core meter, which is not one of the numbered ones.
+        tables['titan_passives'] = [dict(passive=f'pas_vanguard_{n}', name=f'#GEAR_{n.upper()}', image='rui/hud/gun') for n in ('coremeter', 'core2', 'core1')]
         widgets = ('ammo_counter', 'crosshair_plus', 'minimap_base', 'scoreboard_ping', 'targetinfo_a', 'not_the_hud')
         source = types.SimpleNamespace(data={'patch_suffix': r'\((\d+)\)$', 'label': 'Titanfall 2'}, root=retail)
         said = []
@@ -290,6 +348,10 @@ class HudTests(unittest.TestCase):
         before = {p: p.read_bytes() for p in self.game().rglob('*') if p.is_file()}
         mod = self.build()
         self.assertEqual({p: p.read_bytes() for p in (self.folder / 'game').rglob('*') if p.is_file()}, before)
+        # 1 line for all languages: with a line for each file the last language would win.
+        self.assertEqual((mod / 'mod.vdf').read_text().count('resource/localization/'), 1)
+        self.assertIn('"resource/localization/resource_titanfall_hud_%language%.txt" "1"', (mod / 'mod.vdf').read_text())
+        self.assertEqual(len(list((mod / 'resource/localization').iterdir())), 2)
         overrides = mod / 'overrides'
         names = {p.relative_to(overrides).as_posix() for p in overrides.rglob('*') if p.is_file()}
         self.assertEqual(names, {
@@ -335,6 +397,30 @@ class HudTests(unittest.TestCase):
         ):
             self.assertIn(part, text)
         self.assertNotIn('#NOT_THERE', text)
+
+    def test_titan_data(self):
+        mod = self.build()
+        text = (mod / 'scripts/vscripts/cl_resource_titan_data.gnut').read_text()
+        self.assertIn('"one"', text)
+        # The slots of a weapon file come from its base file too, the blocks for one mode do not count.
+        self.assertRegex(text, r'LoadWeapon\( "mp_titanweapon_gun", \$"[^"]*rui/hud/gun", eWeaponCooldownType\.ammo, 3, 0\.33\d*, 6 \)')
+        self.assertIn('case 1: return "#GEAR_CORE1"', text)
+        self.assertIn('case 2: return "#GEAR_CORE2"', text)
+        self.assertNotIn('COREMETER', text)
+        self.assertEqual(
+            self.recipe.player_settings({p.relative_to(self.folder / 'retail').as_posix(): p for p in (self.folder / 'retail/scripts/players').rglob('*.set')}, 'titan_one.set'),
+            {'titancharactername': 'one', 'health': '200', 'healthpersegment': '50', 'dodgepowerdrain': '50', 'hud_follow_icon': 'rui/hud/gun'})
+
+    def test_titan_scripts(self):
+        scripts = self.build() / 'overrides/scripts/vscripts'
+        cockpit = (scripts / 'client/cl_titan_cockpit.nut').read_text()
+        self.assertIn('string titanName = ResourceTitanHUD_GetTitanName( player )', cockpit)
+        self.assertIn('return ResourceTitanHUD_GetUpgradeLine( player, index )', cockpit)
+        self.assertNotIn('//RuiSetDrawGroup', cockpit)
+        warnings = (scripts / 'weapons/cl_smart_ammo.gnut').read_text()
+        self.assertRegex(warnings, r'\telse\n\t\{\n\t\tResourceTitanHUD_ShowOtherWarnings\( player, borderColor \)\n\t\}\n\}')
+        for part in ('\telse if ( StatusEffect_Get( player, eStatusEffect.lockon_detected_titan ) )\n\t{\n', '"#THERMITE_WARNING"', '\telse if ( weapon'):
+            self.assertIn(part, warnings)
 
     def test_a_changed_game_file_names_the_operation(self):
         edit = self.recipe.hud_overrides.Edit('a.gnut', 'nothing here')

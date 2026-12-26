@@ -33,11 +33,18 @@ WIDGETS = {
     'score_header', 'killdeath_info', 'damage_indicator', 'damage_flyout', 'hit_indicator', 'spectator_hud',
     'titanfall_timer', 'notification_box', 'battery_hud', 'boost_timed_effect_hud', 'spitfire_crosshair', 'sa3_crosshair',
     'variable_zoom_crosshair',
+    # in a Titan and for the Titan of the player
+    'core_hint', 'ion_energy_bar', 'ion_energy_bar_fd', 'scorch_hotstreak_bar', 'smart_core', 'tone_tracker_hud', 'lockon_hud',
+    'rodeo_alert', 'rodeo_display', 'super_rodeo_hud', 'battery_flyout', 'battery_overhead_indicator_hud', 'overhead_icon_pet_titan',
+    'titanfall_timer_world', 'disembarking_progress', 'titan_level_up', 'titan_xp_added', 'grenade_threat_indicator', 'death_icons',
+    'new_bt_loadout_flyout', 'dropped_weapon_bt_loadout_flyout', 'buddy_titan_low_power', 'sp_boss_intro', 'wilds_battery_tracker',
+    'fra_battery_icon', 'skyway_cockpit_temperature', 'skyway_injector_screen',
     # drawn on the weapons themselves
     'diamond_reticle_rear', 'mk6_ammo_counter', 'pro_screen_panel',
 }
-WIDGET_GROUPS = ('minimap_', 'gamestate_', 'scoreboard_', 'obituary_', 'crosshair_', 'targetinfo_')
-IMAGE_GROUPS = ('rui/hud/', 'rui/menu/boosts/', 'rui/pilot_loadout/', 'r2_ui/menus/loadout_icons/')
+WIDGET_GROUPS = ('minimap_', 'gamestate_', 'scoreboard_', 'obituary_', 'crosshair_', 'targetinfo_',
+                 'ajax_cockpit_', 'cockpit_', 'helmet_', 'titan_protocol_')
+IMAGE_GROUPS = ('rui/hud/', 'rui/titan_loadout/', 'rui/menu/boosts/', 'rui/pilot_loadout/', 'r2_ui/menus/loadout_icons/')
 # An ability icon of Season 3 is a mask, one of Titanfall 2 has its own colors: the script picks the blend.
 LAYOUT_OPTIONS = {
     'ability_hud': dict(

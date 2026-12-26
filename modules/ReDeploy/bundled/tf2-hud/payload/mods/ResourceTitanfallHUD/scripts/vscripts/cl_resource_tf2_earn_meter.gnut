@@ -1,5 +1,6 @@
 // The bottom left of the Titanfall 2 HUD: the meter for Titan and boost, the boost in the hand slot, the earn popup.
 global function ResourceTF2EarnMeter_AddClient
+global function ResourceTF2EarnMeter_HasNetworkVar
 global function ServerCallback_ResourceTF2Earn_Points
 global function ServerCallback_ResourceTF2Earn_RewardReady
 
@@ -34,18 +35,20 @@ void function ResourceTF2EarnMeter_AddClient( entity clientPlayer )
     thread RunMeter( clientPlayer )
     thread RunBoost( clientPlayer )
     // The mod with the batteries registers these. Without it there is nothing to show.
-    if ( HasNetworkVar( "batteryCount" ) && HasNetworkVar( "batteryOnBack" ) )
+    if ( ResourceTF2EarnMeter_HasNetworkVar( "batteryCount" ) && ResourceTF2EarnMeter_HasNetworkVar( "batteryOnBack" ) )
         thread RunBattery( clientPlayer )
 }
 
-bool function HasNetworkVar( string name )
+bool function ResourceTF2EarnMeter_HasNetworkVar( string name )
 {
     return SafeCallFunctionInt( "GetNetworkedVariableIndex", -1, [ "\"" + name + "\"" ] ) >= 0
 }
 
 bool function MeterVisible( entity player )
 {
-    return IsValid( player ) && IsAlive( player ) && ShouldDrawHUD( player ) && !IsMenuOpen() && !player.IsTitan()
+    if ( !IsValid( player ) || ResourceTitanHUD_IsDemo() || ( player.IsTitan() && !ResourceTitanHUD_IsEnabled() ) )
+        return false
+    return IsAlive( player ) && ShouldDrawHUD( player ) && !IsMenuOpen()
 }
 
 // The key of a command. A command without a key has no hint, and with the keyboard also none that only the
@@ -72,6 +75,84 @@ bool function UpdateBar( Bar bar, float value )
     return true
 }
 
+// In a Titan the meter is the one of its core. A pilot whose Titan is in the match sees the Titan.
+int function GetMode( entity player )
+{
+    if ( player.IsTitan() )
+    {
+        entity soul = player.GetTitanSoul()
+        if ( !IsValid( soul ) )
+            return eResourceTF2MeterMode.DISABLED
+        return soul.GetTitanSoulNetFloat( "coreExpireFrac" ) > 0.0 ? eResourceTF2MeterMode.CORE_ACTIVE : eResourceTF2MeterMode.CORE
+    }
+    entity titan = player.GetPetTitan()
+    if ( IsAlive( titan ) && IsValid( titan.GetTitanSoul() ) )
+        return eResourceTF2MeterMode.PET
+    return eResourceTF2MeterMode.DEFAULT
+}
+
+float function GetHealthFracOf( entity titan )
+{
+    return float( titan.GetHealth() ) / float( maxint( 1, titan.GetMaxHealth() ) )
+}
+
+// What the 2 bars and the reward follow in a mode.
+void function TrackMode( var rui, entity player, int mode )
+{
+    if ( mode == eResourceTF2MeterMode.PET )
+    {
+        entity titan = player.GetPetTitan()
+        RuiTrackFloat( rui, "earnedFrac", titan, RUI_TRACK_HEALTH )
+        RuiTrackFloat( rui, "ownedFrac", titan, RUI_TRACK_HEALTH )
+    }
+    else if ( mode == eResourceTF2MeterMode.CORE || mode == eResourceTF2MeterMode.CORE_ACTIVE )
+    {
+        int index = GetNetworkedVariableIndex( mode == eResourceTF2MeterMode.CORE ? "coreAvailableFrac" : "coreExpireFrac" )
+        RuiTrackFloat( rui, "earnedFrac", player.GetTitanSoul(), RUI_TRACK_SCRIPT_NETWORK_VAR, index )
+        RuiTrackFloat( rui, "ownedFrac", player.GetTitanSoul(), RUI_TRACK_SCRIPT_NETWORK_VAR, index )
+    }
+    else
+    {
+        RuiTrackFloat( rui, "earnedFrac", player, RUI_TRACK_SCRIPT_NETWORK_VAR, GetNetworkedVariableIndex( "resourceTf2EarnEarned" ) )
+        RuiTrackFloat( rui, "ownedFrac", player, RUI_TRACK_SCRIPT_NETWORK_VAR, GetNetworkedVariableIndex( "resourceTf2EarnOwned" ) )
+    }
+    if ( HasReward( mode ) )
+        RuiTrackFloat( rui, "rewardFrac", player, RUI_TRACK_SCRIPT_NETWORK_VAR, GetNetworkedVariableIndex( "resourceTf2EarnRewardFrac" ) )
+    else
+        RuiSetFloat( rui, "rewardFrac", 0.0 )
+    RuiSetInt( rui, "goalSubState", 0 )
+    RuiSetBool( rui, "isPetDoomed", false )
+    RuiSetInt( rui, "meterMode", mode )
+}
+
+bool function HasReward( int mode )
+{
+    return mode == eResourceTF2MeterMode.DEFAULT || mode == eResourceTF2MeterMode.CORE
+}
+
+// The state of the Titan itself: its icons change with its upgrades, the ones of a Titan outside with what it was told.
+void function UpdateTitanMode( var rui, entity player, int mode )
+{
+    if ( mode == eResourceTF2MeterMode.PET )
+    {
+        entity titan = player.GetPetTitan()
+        string name = ResourceTitanHUD_GetNameOfTitan( titan )
+        if ( ResourceTitanData_Has( name ) )
+        {
+            RuiSetImage( rui, "goalBuildingIcon", ResourceTitanData_Get( name ).followIcon )
+            RuiSetImage( rui, "goalReadyIcon", ResourceTitanData_Get( name ).guardIcon )
+        }
+        RuiSetBool( rui, "isPetDoomed", titan.GetTitanSoul().IsDoomed() )
+        RuiSetInt( rui, "goalSubState", player.GetPetTitanMode() )
+    }
+    else if ( mode == eResourceTF2MeterMode.CORE || mode == eResourceTF2MeterMode.CORE_ACTIVE )
+    {
+        bool active = mode == eResourceTF2MeterMode.CORE_ACTIVE
+        RuiSetImage( rui, "goalBuildingIcon", ResourceTitanHUD_GetCoreIcon( player, active, false ) )
+        RuiSetImage( rui, "goalReadyIcon", ResourceTitanHUD_GetCoreIcon( player, active, true ) )
+    }
+}
+
 void function RunMeter( entity clientPlayer )
 {
     clientPlayer.EndSignal( "OnDestroy" )
@@ -85,12 +166,12 @@ void function RunMeter( entity clientPlayer )
     RuiSetFloat( rui, "ownedStartFrac", 0.0 )
     RuiSetGameTime( rui, "lastEarnChangeTime", RUI_BADGAMETIME )
     RuiSetGameTime( rui, "lastOwnChangeTime", RUI_BADGAMETIME )
-    RuiSetInt( rui, "goalSubState", 0 )
-    RuiSetInt( rui, "meterMode", eResourceTF2MeterMode.DEFAULT )
 
     Bar earnedBar
     Bar ownedBar
     entity oldPlayer = null
+    entity oldTitan = null
+    int oldMode = -1
     bool oldAlive = false
     int oldReward = -2
     int oldRewardState = -1
@@ -106,19 +187,38 @@ void function RunMeter( entity clientPlayer )
             WaitFrame()
             continue
         }
-        bool newPlayer = player != oldPlayer
+        int mode = GetMode( player )
+        entity titan = mode == eResourceTF2MeterMode.PET ? player.GetPetTitan() : player.GetTitanSoul()
+        bool newPlayer = player != oldPlayer || mode != oldMode || titan != oldTitan
         if ( newPlayer )
         {
-            RuiTrackFloat( rui, "earnedFrac", player, RUI_TRACK_SCRIPT_NETWORK_VAR, GetNetworkedVariableIndex( "resourceTf2EarnEarned" ) )
-            RuiTrackFloat( rui, "ownedFrac", player, RUI_TRACK_SCRIPT_NETWORK_VAR, GetNetworkedVariableIndex( "resourceTf2EarnOwned" ) )
-            RuiTrackFloat( rui, "rewardFrac", player, RUI_TRACK_SCRIPT_NETWORK_VAR, GetNetworkedVariableIndex( "resourceTf2EarnRewardFrac" ) )
+            TrackMode( rui, player, mode )
+            earnedBar.start = 0.0
+            earnedBar.end = 0.0
+            ownedBar.start = 0.0
+            ownedBar.end = 0.0
         }
-        if ( UpdateBar( earnedBar, player.GetPlayerNetFloat( "resourceTf2EarnEarned" ) ) )
+        float earned = 0.0
+        float owned = 0.0
+        if ( mode == eResourceTF2MeterMode.DEFAULT )
+        {
+            earned = player.GetPlayerNetFloat( "resourceTf2EarnEarned" )
+            owned = player.GetPlayerNetFloat( "resourceTf2EarnOwned" )
+        }
+        else if ( mode != eResourceTF2MeterMode.DISABLED )
+        {
+            if ( mode == eResourceTF2MeterMode.PET )
+                owned = GetHealthFracOf( titan )
+            else
+                owned = player.GetTitanSoul().GetTitanSoulNetFloat( mode == eResourceTF2MeterMode.CORE ? "coreAvailableFrac" : "coreExpireFrac" )
+            earned = owned
+        }
+        if ( UpdateBar( earnedBar, earned ) )
         {
             RuiSetGameTime( rui, "lastEarnChangeTime", earnedBar.changed )
             RuiSetFloat( rui, "earnedStartFrac", earnedBar.start )
         }
-        if ( UpdateBar( ownedBar, player.GetPlayerNetFloat( "resourceTf2EarnOwned" ) ) )
+        if ( UpdateBar( ownedBar, owned ) )
         {
             RuiSetGameTime( rui, "lastOwnChangeTime", ownedBar.changed )
             RuiSetFloat( rui, "ownedStartFrac", ownedBar.start )
@@ -126,9 +226,12 @@ void function RunMeter( entity clientPlayer )
 
         int reward = player.GetPlayerNetInt( "resourceTf2EarnReward" )
         if ( newPlayer || reward != oldReward )
-            SetIcons( rui, reward )
-        int rewardState = player.GetPlayerNetInt( "resourceTf2EarnRewardState" )
+            SetIcons( rui, HasReward( mode ) ? reward : -1 )
+        UpdateTitanMode( rui, player, mode )
+        int rewardState = HasReward( mode ) ? player.GetPlayerNetInt( "resourceTf2EarnRewardState" ) : eResourceTF2RewardState.DISABLED
         int goalState = player.GetPlayerNetInt( "resourceTf2EarnGoalState" )
+        if ( mode == eResourceTF2MeterMode.CORE )
+            goalState = owned >= 1.0 ? eResourceTF2RewardState.AVAILABLE : eResourceTF2RewardState.UNAVAILABLE
         bool alive = IsAlive( player )
         bool ready = rewardState == eResourceTF2RewardState.AVAILABLE || goalState == eResourceTF2RewardState.AVAILABLE
         bool showHint = alive && !oldAlive
@@ -144,13 +247,15 @@ void function RunMeter( entity clientPlayer )
             pingTime = Time()
             showHint = showHint || ready
         }
-        if ( showHint && Time() - hintTime > HINT_INTERVAL )
+        if ( showHint && HasReward( mode ) && Time() - hintTime > HINT_INTERVAL )
         {
             hintTime = Time()
             RuiSetGameTime( rui, "lastHintTime", hintTime )
         }
         RuiSetString( rui, "buttonHintText", KeyHint( "ability 1", "TITAN" ) )
         oldPlayer = player
+        oldTitan = titan
+        oldMode = mode
         oldAlive = alive
         oldReward = reward
         oldRewardState = rewardState
@@ -200,9 +305,15 @@ void function RunBoost( entity clientPlayer )
         int count = 0
         if ( IsValid( player ) && player == clientPlayer )
         {
-            count = ResourceTF2EarnMeter_BoostCount( player )
+            // A Titan has its own weapon in this slot, with its own count.
+            if ( player.IsTitan() )
+                weapon = player.GetOffhandWeapon( OFFHAND_INVENTORY )
+            else
+                count = ResourceTF2EarnMeter_BoostCount( player )
             if ( count > 0 )
                 weapon = player.GetOffhandWeapon( OFFHAND_INVENTORY )
+            else if ( IsValid( weapon ) )
+                count = weapon.GetWeaponPrimaryAmmoCount( weapon.GetActiveAmmoSource() ) + weapon.GetWeaponPrimaryClipCount()
         }
         if ( !IsValid( weapon ) )
             weapon = null
@@ -230,7 +341,7 @@ var function CreateBoost( entity weapon, int count )
     RuiSetInt( rui, "xPos", 1 )
     RuiSetInt( rui, "yPos", 1 )
     RuiSetBool( rui, "isVisible", true )
-    RuiSetBool( rui, "isTitan", false )
+    RuiSetBool( rui, "isTitan", weapon.GetWeaponOwner().IsTitan() )
     RuiSetBool( rui, "isReverseCharge", false )
     RuiSetGameTime( rui, "hintTime", Time() )
     RuiSetImage( rui, "hudIcon", ResourceTitanfallHUD_ResolveWeaponIcon( weapon.GetWeaponClassName(), icon ) )

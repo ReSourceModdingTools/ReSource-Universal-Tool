@@ -17,6 +17,9 @@ global enum eResourceTF2MeterMode
 {
     DISABLED,
     DEFAULT,
+    CORE,
+    CORE_ACTIVE,
+    PET,
 }
 
 global enum eResourceTF2RewardState
@@ -98,6 +101,7 @@ void function ResourceTF2EarnMeter_RegisterNetworkVars()
     RegisterNetworkedVariable( "resourceTf2EarnGoalState", SNDC_PLAYER_EXCLUSIVE, SNVT_INT, 0 )
     ScriptRemote_RegisterClientFunction( "ServerCallback_ResourceTF2Earn_Points", "float", 0.0, 1.0, 16, "float", 0.0, 1.0, 16 )
     ScriptRemote_RegisterClientFunction( "ServerCallback_ResourceTF2Earn_RewardReady" )
+    ScriptRemote_RegisterClientFunction( "ServerCallback_ResourceTitanHUD_Titanfall", "vector", -MAX_WORLD_COORD, MAX_WORLD_COORD, 32, "int", 0, INT_MAX )
 }
 
 #if SERVER

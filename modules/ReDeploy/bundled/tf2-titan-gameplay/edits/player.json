@@ -172,7 +172,7 @@
 			"at": "player\\.ClearDoomed\\(\\)",
 			"do": "replace",
 			"text": [
-				"\tplayer.DisableDoomed()"
+				"\tplayer.SetUseDoomedAnims( false )"
 			]
 		},
 		{

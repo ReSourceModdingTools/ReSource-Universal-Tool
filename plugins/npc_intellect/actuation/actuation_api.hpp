@@ -206,6 +206,11 @@ class Actuation
   public:
     // Whether the NPC can be steered and shaped: it has the game's assault behavior and a weapon with NPC fire data.
     virtual bool manages(Handle npc) const = 0;
+    // He fights by the behavior file of his type alone: nobody plans for him, steers him or corrects him.
+    virtual bool own_behavior(Handle) const
+    {
+        return false;
+    }
     // A soldier like the others, but nobody gave him a weapon. Not one who dropped his or gave himself up.
     virtual bool unarmed(Handle) const
     {

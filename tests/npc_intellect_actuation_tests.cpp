@@ -121,6 +121,11 @@ struct FakeHands final : EngineHands
     {
         return !bare && (npc == kSoldier || npc == kMate);
     }
+    std::string made_of = "CNPC_Soldier";
+    std::string native_class(Handle) const override
+    {
+        return made_of;
+    }
     bool bears_arms(Handle npc) const override
     {
         return npc == kSoldier || npc == kMate;
@@ -1785,6 +1790,21 @@ void captain_tests()
     std::string error;
     Desk dressed;
     dressed.tick();
+    for (const char* const kind : {"CNPC_Soldier", "", "CNPC_Titan"})
+    {
+        Desk fresh;
+        ActuationSettings shipped;
+        Problems wrong;
+        check(read_actuation_settings(shipped_text("actuation.json"), shipped, wrong) && wrong.empty(),
+              "actuation.json loads");
+        fresh.core.set_settings(shipped);
+        fresh.core.forget(kSoldier);
+        fresh.hands.made_of = kind;
+        const bool alone = std::string_view(kind) == "CNPC_Titan";
+        check(fresh.core.see(kSoldier) != alone && fresh.core.manages(kSoldier) != alone &&
+                  fresh.core.own_behavior(kSoldier) == alone,
+              alone ? "a Titan is left to his behavior file" : "a soldier is taken over");
+    }
     const std::string other = "mdl/humans/other_soldier.rmdl";
     dressed.hands.model_loaded = false;
     check(!dressed.core.wear_model(kSoldier, "test_", other, error) && error == "not loaded",

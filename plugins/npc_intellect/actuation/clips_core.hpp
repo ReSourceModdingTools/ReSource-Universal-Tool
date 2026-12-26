@@ -292,6 +292,7 @@ struct ActionRow
 struct ActuationSettings
 {
     std::vector<ActionRow> priorities; // the most important first
+    std::vector<std::string> own_behavior; // C++ classes that fight by their behavior file alone
     SaluteSettings salute;
     FightingLegSettings fighting;
     ScriptJobs jobs;

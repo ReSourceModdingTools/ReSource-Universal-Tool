@@ -548,7 +548,7 @@ void Watchdog::decision(const Snapshot& now, std::vector<Firing>& out)
         record.schedule = now.schedule;
         if (!exempt && history_ > 0)
         {
-            record.changes.push_back(Stamp{record.decisions, now.time, now.schedule});
+            record.changes.push_back(Stamp{record.decisions, now.time, now.schedule, now.selector});
             while (record.changes.size() > history_)
                 record.changes.pop_front();
             changed = true;
@@ -612,7 +612,13 @@ void Watchdog::decision(const Snapshot& now, std::vector<Firing>& out)
             for (std::size_t i = first + 2; flips && i < record.changes.size(); ++i)
                 flips = record.changes[i].schedule == record.changes[i - 2].schedule;
             const Stamp& oldest = record.changes[first];
-            if (flips && inside(detector.span, record.decisions - oldest.decision, now.time - oldest.time) &&
+            // 1 selector that goes back and forth while he attacks is an attack in its steps: a burst, the wait for
+            // the next one.
+            const bool one_attack =
+                !oldest.selector.empty() && now.last_attack > oldest.time &&
+                std::all_of(record.changes.begin() + static_cast<std::ptrdiff_t>(first), record.changes.end(),
+                            [&](const Stamp& change) { return change.selector == oldest.selector; });
+            if (flips && !one_attack && inside(detector.span, record.decisions - oldest.decision, now.time - oldest.time) &&
                 matches(detector.when, now))
             {
                 fire(index, record, run, now, out);

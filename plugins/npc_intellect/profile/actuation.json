@@ -1,6 +1,9 @@
 {
  "format": "npc-intellect-actuation-v1",
  "about": "Moving, clips and salutes. Schedules and conditions by the game's own names. All numbers are start values.",
+ // C++ classes of the game that fight by the behavior file of their type alone, as in Titanfall 2. The plugin does not
+ // take them over: no squad, plan, clip, hand signal or watchdog.
+ "own_behavior": ["CNPC_Titan"],
  "leg_retry_s": 1.5,
  "leg_give_up_s": 4.0,
  "arrive_height": 72,

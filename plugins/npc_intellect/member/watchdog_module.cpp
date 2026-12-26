@@ -1,5 +1,6 @@
 // Module "member": what the plugin does for 1 NPC at each of its decisions. Its first part is the behavior
 // watchdog. This file is the game side of it: it feeds the watchdog and carries out what the watchdog decides.
+#include "../actuation/actuation_api.hpp"
 #include "../core/module.hpp"
 #include "../plugin.hpp"
 #include "member_api.hpp"
@@ -142,6 +143,9 @@ class Member final : public Module
     void decision(Host& host, void* npc, const Snapshot& seen) override
     {
         if (!configured_)
+            return;
+        const Actuation* const body = service_of<Actuation>(host, "actuation");
+        if (body && body->own_behavior(seen.handle))
             return;
         Snapshot now = seen;
         // The selector is only known when the running schedule is the one the plugin saw being chosen.

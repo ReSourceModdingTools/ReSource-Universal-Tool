@@ -740,8 +740,9 @@
 			"do": "uncomment",
 			"to": "^\\}",
 			"words": {
-				"GetBodyGroupNameFromHitboxId": "GetBodygroupNameFromHitboxId",
-				"bodyGroup == null": "bodyGroup == \"\""
+				"\tstring bodyGroup = titan.GetBodyGroupNameFromHitboxId( hitBox ) // can be null": "\tstring ornull hitGroup = titan.GetBodygroupNameFromHitboxId( hitBox )",
+				"bodyGroup == null": "hitGroup == null",
+				"\t\tprintt( \"bodyGroup was null\" )\n\t\treturn\n\t}": "\t\tprintt( \"bodyGroup was null\" )\n\t\treturn\n\t}\n\tstring bodyGroup = expect string( hitGroup )"
 			}
 		},
 		{

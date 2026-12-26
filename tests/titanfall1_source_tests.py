@@ -260,6 +260,29 @@ class SkinnedDecal(unittest.TestCase):
             report = _shader_abi(write_skinned_decal(Path(folder), 'sknp'))
         self.assertEqual(shader_reads(report), {'POSITION': {UINT}, 'NORMAL': {UINT}})
 
+    def test_a_shader_without_the_vertex_colors_it_reads_gets_its_own_material_name(self):
+        sys.path.insert(0, str(ROOT / 'modules/RePort/porting'))
+        import porting_core
+
+        shaders = ROOT / 'modules/RePort/porting/shader_tool/converter-prototype'
+        sys.path.insert(0, str(shaders))
+        from windows_shader_compiler import compile_hlsl
+
+        shader = shaders / 'skinned-color-validation/skinned-color-vs.hlsl'
+        for color, reads, names in ((False, True, ['', '_no_vertex_color']), (False, False, ['']), (None, True, ['']), (True, True, [''])):
+            seen = []
+
+            def convert(index, row, job, options, reads=reads):
+                self.assertEqual(list(job.iterdir()), [])
+                (job / 'assets').mkdir()
+                seen.append(row.get('_material_variant', ''))
+                compile_hlsl(shader, 'vs_5_0', preamble=b'#define RESOURCE_SKIN_VERTEX_COLOR 1\n' if reads else b'')
+                return {}
+
+            with tempfile.TemporaryDirectory() as folder, mock.patch.object(porting_core, '_convert_material_row', convert):
+                porting_core._convert_material_job(0, {'_material_vertex_color': color}, Path(folder), {})
+            self.assertEqual(seen, names)
+
 
 class Counterparts(unittest.TestCase):
     def test_the_longest_start_counts_and_a_model_without_libraries_keeps_its_own(self):

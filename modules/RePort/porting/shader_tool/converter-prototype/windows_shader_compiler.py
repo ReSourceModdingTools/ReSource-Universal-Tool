@@ -30,16 +30,18 @@ def compile_hlsl(path, profile, *, preamble=b""):
 def compile_hlsl_bytes(source, profile, *, preamble=b""):
     """Compile source bytes. Inside a batch, the shared cache compiles each program once."""
     library = Path(os.environ["SystemRoot"]) / "System32/d3dcompiler_47.dll"
-    from skinned_frame_policy import vertex_preamble
-
-    preamble += vertex_preamble(profile)
+    from skinned_frame_policy import note_color_left_out, vertex_preamble
     from batch_work_cache import cache_dir
 
-    root = cache_dir()
-    if root is None:
-        return _compile_bytes(library, preamble + source, profile)
-    info = library.stat()
-    return _cached_shader(library, info.st_size, info.st_mtime_ns, source, profile, preamble)
+    def build(owner):
+        if cache_dir() is None:
+            return _compile_bytes(library, preamble + owner + source, profile)
+        info = library.stat()
+        return _cached_shader(library, info.st_size, info.st_mtime_ns, source, profile, preamble + owner)
+
+    code = build(vertex_preamble(profile))
+    note_color_left_out(profile, code, build)
+    return code
 
 
 def _cached_shader(library, size, mtime_ns, source, profile, preamble):

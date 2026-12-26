@@ -1514,8 +1514,15 @@ def _material_worker(index, row, job, options, cache):
 
 def _convert_material_job(index, row, job, options):
     policy = shader_module('skinned_frame_policy')
-    with policy.vertex_color_profile(row.get('_material_vertex_color')), policy.frame_profile(row.get('_material_frame_encoding', 'packed')):
-        return _convert_material_row(index, row, job, options)
+    color, frame = row.get('_material_vertex_color'), row.get('_material_frame_encoding', 'packed')
+    with policy.frame_profile(frame), policy.vertex_color_profile(color) as without_color:
+        report = _convert_material_row(index, row, job, options)
+        if without_color:
+            # Another shader than for meshes with vertex colors, so another name: runs merged later can hold both.
+            for path in Path(job).iterdir():
+                shutil.rmtree(path) if path.is_dir() else path.unlink()
+            report = _convert_material_row(index, dict(row, _material_variant='_no_vertex_color'), job, options)
+        return report
 
 
 def _convert_material_row(index, row, job, options):
@@ -1532,7 +1539,11 @@ def _convert_material_row(index, row, job, options):
             root,
             job,
             f'port_material_{index}',
-            material_name(relative + ('_frame_float32' if row.get('_material_frame_encoding') == 'float32' else '')),
+            material_name(
+                relative
+                + ('_frame_float32' if row.get('_material_frame_encoding') == 'float32' else '')
+                + row.get('_material_variant', '')
+            ),
             row['_owner_family'],
             row.get('_material_frame_encoding', 'packed'),
         )
@@ -1546,6 +1557,8 @@ def _convert_material_row(index, row, job, options):
         # frame variant, including across independently merged batches.
         relative = material_name(relative + '_frame_float32')
         report['normal_tangent_profile'] = 'float32'
+    if row.get('_material_variant'):
+        relative = material_name(relative + row['_material_variant'])
     selected_route = None
     if row['action'] == 'Convert hologram':
         import port_materials

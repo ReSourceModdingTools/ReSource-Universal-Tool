@@ -20,6 +20,7 @@
 #include "weapon_mod_names.hpp"
 #include "server_sound_registry.hpp"
 #include "sound_bank_slots.hpp"
+#include "bullet_map_limit.hpp"
 #pragma comment(lib, "bcrypt.lib")
 namespace
 {
@@ -33,6 +34,7 @@ PartialMapCubemapCleanup partialMapCleanup;
 WeaponModNameStorage weaponModNames;
 ServerSoundRegistry serverSounds;
 SoundBankSlots soundBanks;
+BulletMapLimit bulletLimit;
 std::uintptr_t host = 0, sdkHost = 0;
 bool prepared = false;
 std::string status = "Not prepared";
@@ -399,6 +401,8 @@ bool install()
         replacement.push_back({patch.address, std::move(patch.before), std::move(patch.after)});
     for (auto &patch : soundBanks.Prepare(host))
         replacement.push_back({patch.address, std::move(patch.before), std::move(patch.after)});
+    for (auto &patch : bulletLimit.Prepare(host))
+        replacement.push_back({patch.address, std::move(patch.before), std::move(patch.after)});
     // The ID bitmap already supports 65536 entries, but the original pointer
     // table has only 32768. Its index 35160 aliases the TLS context cache.
     // Never migrate after overflow: adjacent state would already be corrupted.
@@ -483,6 +487,7 @@ bool install()
     partialMapCleanup.Publish();
     serverSounds.Publish();
     soundBanks.Publish();
+    bulletLimit.Publish();
     prepared = true;
     bool restored = true;
     for (auto &page : pages)
@@ -536,6 +541,9 @@ bool install()
     std::snprintf(text, sizeof(text), "Sound bank lists of client and server expanded %u -> %u banks",
                   unsigned(SoundBankSlots::stockBanks), unsigned(SoundBankSlots::banks));
     logStatus(text);
+    std::snprintf(text, sizeof(text), "Server bullets that hit nothing end at the map limit, %.0f to %.0f",
+                  BulletMapLimit::Low(), BulletMapLimit::High());
+    logStatus(text);
     std::snprintf(
         text, sizeof(text),
         "Material object pool expanded %u -> %u; original live pointers preserved=%u; "
@@ -553,7 +561,7 @@ bool active()
     return pool.buffer == storage.trackers && pool.capacity == expandedCapacity && pool.stride == trackerStride &&
            hash.items == storage.hashItems && hash.capacity == expandedCapacity && hash.bucketMask == 0x3ffff &&
            materialAllocator.Active() && weaponModNames.Active() && atlasMetadata.Active() &&
-           serverSounds.Active() && soundBanks.Active();
+           serverSounds.Active() && soundBanks.Active() && bulletLimit.Active();
 }
 }
 extern "C" __declspec(dllexport) bool PluginInstance_OnLoad(const char *, const char *sdk)
@@ -574,6 +582,7 @@ extern "C" __declspec(dllexport) bool PluginInstance_OnLoad(const char *, const 
             partialMapCleanup.DiscardUnpublished();
             serverSounds.DiscardUnpublished();
             soundBanks.DiscardUnpublished();
+            bulletLimit.DiscardUnpublished();
             materialMapping.DiscardUnpublished();
             materialAllocator.DiscardUnpublished();
         }

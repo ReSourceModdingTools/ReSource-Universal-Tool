@@ -48,7 +48,7 @@ entity function ResourceTF2Titan_FireWeaponBolt( entity weapon, var pos, var dir
 	WeaponFireBoltParams params
 	params.pos = expect vector( pos )
 	params.dir = expect vector( dir )
-	params.speed = float( speed )
+	params.speed = ResourceTF2Titan_FloatOr( speed, 0.0 )
 	params.scriptTouchDamageType = expect int( touchDamageType )
 	params.scriptExplosionDamageType = expect int( explosionDamageType )
 	params.clientPredicted = expect bool( predicted )
@@ -61,7 +61,7 @@ entity function ResourceTF2Titan_FireWeaponMissile( entity weapon, var pos, var 
 	WeaponFireMissileParams params
 	params.pos = expect vector( pos )
 	params.dir = expect vector( dir )
-	params.speed = float( speed )
+	params.speed = ResourceTF2Titan_FloatOr( speed, 0.0 )
 	params.scriptTouchDamageType = expect int( touchDamageType )
 	params.scriptExplosionDamageType = expect int( explosionDamageType )
 	params.doRandomVelocAndThinkVars = expect bool( randomVelocity )
@@ -75,7 +75,7 @@ entity function ResourceTF2Titan_FireWeaponGrenade( entity weapon, var pos, var 
 	params.pos = expect vector( pos )
 	params.vel = expect vector( velocity )
 	params.angVel = expect vector( angularVelocity )
-	params.fuseTime = float( fuseTime )
+	params.fuseTime = ResourceTF2Titan_FloatOr( fuseTime, 0.0 )
 	params.scriptTouchDamageType = expect int( touchDamageType )
 	params.scriptExplosionDamageType = expect int( explosionDamageType )
 	params.clientPredicted = expect bool( predicted )
@@ -391,12 +391,17 @@ void function ResourceTF2Titan_CreateButtonPressHint( string hint, int offhandIn
 
 float function ResourceTF2Titan_FloatOr( var value, float missing )
 {
-	return value == null ? missing : float( value )
+	// Season 3 refuses to turn a value into the type that it has already
+	if ( value == null )
+		return missing
+	return typeof value == "float" ? expect float( value ) : float( value )
 }
 
 int function ResourceTF2Titan_IntOr( var value, int missing )
 {
-	return value == null ? missing : int( value )
+	if ( value == null )
+		return missing
+	return typeof value == "int" ? expect int( value ) : int( value )
 }
 
 // A Titan has its melee weapon in the melee slot, a player of Season 3 has it among the main weapons.

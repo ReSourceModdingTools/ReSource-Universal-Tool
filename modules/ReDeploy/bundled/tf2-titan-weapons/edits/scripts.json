@@ -88,13 +88,72 @@
 			]
 		},
 		{
+			"in": "GivePassive",
+			"at": "^bool didHavePassive = player\\.HasPassive\\( passive \\)$",
+			"do": "before",
+			"text": [
+				"\t// Titanfall 2 keeps the passives of a Titan on its soul. A player in the Titan has them too.",
+				"\tentity soul = ResourceTF2Titan_PassiveSoul( player )",
+				"\tif ( IsValid( soul ) )",
+				"\t{",
+				"\t\tResourceTF2Titan_SetSoulPassive( soul, passive, true )",
+				"\t\tentity titan = soul.GetTitan()",
+				"\t\tif ( IsValid( titan ) && titan.IsPlayer() )",
+				"\t\t\tGivePassive( titan, passive )",
+				"\t\treturn",
+				"\t}",
+				""
+			]
+		},
+		{
+			"in": "TakePassive",
+			"at": "^bool didHavePassive = player\\.HasPassive\\( passive \\)$",
+			"do": "before",
+			"text": [
+				"\t// Titanfall 2 keeps the passives of a Titan on its soul. A player in the Titan has them too.",
+				"\tentity soul = ResourceTF2Titan_PassiveSoul( player )",
+				"\tif ( IsValid( soul ) )",
+				"\t{",
+				"\t\tResourceTF2Titan_SetSoulPassive( soul, passive, false )",
+				"\t\tentity titan = soul.GetTitan()",
+				"\t\tif ( IsValid( titan ) && titan.IsPlayer() )",
+				"\t\t\tTakePassive( titan, passive )",
+				"\t\treturn",
+				"\t}",
+				""
+			]
+		},
+		{
+			"in": "TakeAllPassives",
+			"at": "^if ?\\( ?player\\.HasPassive\\( passiveIdx \\) \\)$",
+			"do": "replace",
+			"text": [
+				"\t\tif ( PlayerHasPassive( player, passiveIdx ) )"
+			]
+		},
+		{
+			"in": "GetAllPassivesForPlayer",
+			"at": "^if ?\\( ?player\\.HasPassive\\( i \\) \\)$",
+			"do": "replace",
+			"text": [
+				"\t\tif ( PlayerHasPassive( player, i ) )"
+			]
+		},
+		{
 			"in": "PlayerHasPassive",
 			"at": "^return player\\.HasPassive\\( passive \\)$",
 			"do": "before",
 			"text": [
-				"\t// passives are bits of a player; an NPC Titan reaches this as the owner of a sonar pulse",
+				"\t// passives are bits of a player; a Titan without one has those of its soul",
 				"\tif ( !player.IsPlayer() )",
+				"\t{",
+				"\t\t#if SERVER",
+				"\t\t\tentity soul = ResourceTF2Titan_PassiveSoul( player )",
+				"\t\t\tif ( IsValid( soul ) )",
+				"\t\t\t\treturn SoulHasPassive( soul, passive )",
+				"\t\t#endif",
 				"\t\treturn false",
+				"\t}",
 				""
 			]
 		}

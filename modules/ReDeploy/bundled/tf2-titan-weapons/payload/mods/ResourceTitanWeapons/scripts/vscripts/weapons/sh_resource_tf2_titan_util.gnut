@@ -32,6 +32,10 @@ global function ResourceTF2Titan_DisableWeapons
 global function ResourceTF2Titan_EnableWeapons
 global function ResourceTF2Titan_GiveOffhandElectricSmoke
 global function ClusterRocket_Detonate
+global function ResourceTF2Titan_PassiveSoul
+global function ResourceTF2Titan_SetSoulPassive
+global function ResourceTF2Titan_EmitSoundOnEntityOnlyToPlayer
+global function ResourceTF2Titan_EmitSoundOnEntityExceptToPlayer
 #endif
 #if CLIENT
 global function ResourceTF2Titan_CreateButtonPressHint
@@ -224,6 +228,39 @@ entity function ResourceTF2Titan_GetEnemyRodeoPilot( entity rodeoTarget )
 }
 
 #if SERVER
+// The soul that holds the passives of something that is no player: a soul itself or the one of an NPC Titan.
+entity function ResourceTF2Titan_PassiveSoul( entity ent )
+{
+	if ( !IsValid( ent ) || ent.IsPlayer() )
+		return null
+	if ( IsSoul( ent ) )
+		return ent
+	if ( ent.IsNPC() && ent.IsTitan() )
+		return ent.GetTitanSoul()
+	return null
+}
+
+void function ResourceTF2Titan_SetSoulPassive( entity soul, int passive, bool has )
+{
+	soul.passives[ passive ] = has
+}
+
+// The own sound of a player; a Titan without one has nobody to hear it.
+void function ResourceTF2Titan_EmitSoundOnEntityOnlyToPlayer( entity ent, entity player, string sound )
+{
+	if ( IsValid( player ) && player.IsPlayer() )
+		EmitSoundOnEntityOnlyToPlayer( ent, player, sound )
+}
+
+// What the others hear; without a player that is everybody.
+void function ResourceTF2Titan_EmitSoundOnEntityExceptToPlayer( entity ent, entity player, string sound )
+{
+	if ( IsValid( player ) && player.IsPlayer() )
+		EmitSoundOnEntityExceptToPlayer( ent, player, sound )
+	else
+		EmitSoundOnEntity( ent, sound )
+}
+
 
 void function ResourceTF2Titan_TakeAwayFriendlyRodeoPlayerProtection( entity titan )
 {

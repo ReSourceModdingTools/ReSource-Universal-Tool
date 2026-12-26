@@ -13,11 +13,12 @@ from unittest import mock
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-sys.path[:0] = [str(ROOT / 'modules/RePort/porting'), str(ROOT / 'foundation/scripts')]
+sys.path[:0] = [str(ROOT / 'modules/RePort/porting'), str(ROOT / 'foundation/scripts'), str(ROOT / 'modules/ReBuild/ai_authoring')]
 import rut_paths  # noqa: E402
 
 rut_paths.bootstrap()
 import ai_settings  # noqa: E402
+import npc_mods  # noqa: E402
 from pilots import config_edits, script_edits  # noqa: E402
 import weapon_config  # noqa: E402
 from weapon_config import parse_weapon_config  # noqa: E402
@@ -1074,6 +1075,31 @@ class SharedBankTests(unittest.TestCase):
         plain, own, shared = mod(), mod(sounds={'bank': True}), mod(sounds={'bank': 'other_mod'})
         for mods, wanted in (([plain], (plain, 'job')), ([plain, own], (own, 'job')), ([plain, shared], (shared, 'other_mod'))):
             self.assertEqual(build.bank_owner(mods, 'job'), wanted)
+
+
+class TitanWithoutPlayerTests(unittest.TestCase):
+    MOD = BUNDLED / 'tf2-titan-weapons'
+
+    def test_a_replaced_word_names_a_function_of_the_mod(self):
+        own = ''.join(path.read_text(encoding='utf-8') for path in self.MOD.glob('payload/**/*.gnut'))
+        for path in (self.MOD / 'edits').glob('mp_*.json'):
+            for name in json.loads(path.read_text(encoding='utf-8')).get('words', {}).values():
+                if name.startswith('ResourceTF2Titan_'):
+                    self.assertIn(f'global function {name}\n', own, path.name)
+
+    def test_passives_of_a_soul_never_reach_the_native_functions_of_a_player(self):
+        edits = json.loads((self.MOD / 'edits/scripts.json').read_text(encoding='utf-8'))['sh_passives.gnut']
+        text = ''
+        for name, body in (('GivePassive', 'bool didHavePassive = player.HasPassive( passive )'), ('TakePassive', 'bool didHavePassive = player.HasPassive( passive )'),
+                           ('TakeAllPassives', 'if ( player.HasPassive( passiveIdx ) )'), ('GetAllPassivesForPlayer', 'if( player.HasPassive( i ) )'),
+                           ('PlayerHasPassive', 'return player.HasPassive( passive )')):
+            text += f'void function {name}( entity player )\n{{\n\t{body}\n}}\n\n'
+        new = npc_mods.edit_script(text, [edit for edit in edits if edit['in']])
+        parts = dict(zip(re.findall(r'function (\w+)', new), new.split('void function ')[1:]))
+        for name in ('GivePassive', 'TakePassive', 'PlayerHasPassive'):
+            self.assertLess(parts[name].index('ResourceTF2Titan_PassiveSoul( player )'), parts[name].index('player.HasPassive('))
+        for name in ('TakeAllPassives', 'GetAllPassivesForPlayer'):
+            self.assertNotIn('player.HasPassive(', parts[name])
 
 
 if __name__ == '__main__':

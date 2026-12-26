@@ -334,25 +334,15 @@ void function ResourceTF2Titan_SetSettings( TitanSettings titanSettings, string 
 void function ResourceTF2Titan_GivePassive( entity soul, string passive )
 {
 	int index = PassiveIndex( passive )
-	if ( index < 0 )
-		return
-
-	soul.passives[ index ] = true
-	entity titan = soul.GetTitan()
-	if ( IsValid( titan ) && titan.IsPlayer() )
-		GivePassive( titan, index )
+	if ( index >= 0 )
+		GivePassive( soul, index )
 }
 
 void function ResourceTF2Titan_TakePassive( entity soul, string passive )
 {
 	int index = PassiveIndex( passive )
-	if ( index < 0 )
-		return
-
-	soul.passives[ index ] = false
-	entity titan = soul.GetTitan()
-	if ( IsValid( titan ) && titan.IsPlayer() )
-		TakePassive( titan, index )
+	if ( index >= 0 )
+		TakePassive( soul, index )
 }
 
 // Titanfall 2 calls this GiveTitanLoadout.

@@ -243,10 +243,10 @@ def edit_script(text, edits, folder=None, source=None):
     {"in": function or "" for the whole file, "at": regex of 1 line, "to": regex of the last line (replace only),
      "do": "before", "after" or "replace", "text": our lines, a file beside the edits or what to take from the source game, "done": regex of a line that
      shows the script already has the change (default: our first line)}
-    What to take is {"script": its path, "call": regex of functions, "names": the first text of each call}, and source(path)
-    gives that script. So the text of the source game stays in the user's own copy.
     "do": "uncomment" takes the comment marks off the lines from "at" to "to", which name the lines without their marks. Season 3 keeps
     much of the code of Titanfall 2 that way. "words" {old: new} replaces names in the restored lines.
+    What to take is {"script": its path, "call": regex of functions, "names": the first text of each call}, and source(path)
+    gives that script. So the text of the source game stays in the user's own copy.
     """
     newline = '\r\n' if '\r\n' in text else '\n'
     lines = text.split(newline)

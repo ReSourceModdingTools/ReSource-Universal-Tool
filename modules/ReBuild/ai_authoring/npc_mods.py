@@ -65,7 +65,7 @@ def port(job, folder, pack, models=(), change=None, source=None):
     names = list(dict.fromkeys([*marked_models(folder), *models]))
     routes = tf2port.port_models(names, folder, pack, game=job.game, source_root=root, work=Path(job.work) / 'port', source_id=source_id, change=change, report=job.report)
     fill_routes(folder, routes)
-    precache_types(folder)
+    precache_types(job.game, folder)
     return routes
 
 
@@ -185,11 +185,13 @@ def add_types(game, folder):
     kv.write_config(_settings_file(out, SETTINGS['index']), text, bom)
 
 
-def precache_types(folder):
-    """Load the models and weapons the NPC types of the mod name, in a script of the mod that runs when a level starts.
+def precache_types(game, folder):
+    """Load the models and weapons the NPC types of the mod name, and hand each NPC its weapon, in a script of the mod.
 
-    The engine ends the match when an NPC spawns with a model no script has loaded. What a script of the mod already
-    names is left to that script. Returns (models, weapons) that were added.
+    The engine ends the match when an NPC spawns with a model no script has loaded. Season 3 also reads the DefaultWeapon
+    of a type into the NPC's spawn options and then gives nothing: that line is commented out in its
+    ai/_ai_spawn_content.gnut, and Titanfall 2 has it. What a script of the mod already names is left to that script.
+    Returns (models, weapons) that were added.
     """
     import universal_mod_files as mod_files
 
@@ -197,6 +199,7 @@ def precache_types(folder):
     scripts = folder / SCRIPTS
     said = '\n'.join(p.read_text(encoding='utf-8', errors='surrogateescape') for p in texts(scripts)).casefold() if scripts.is_dir() else ''
     found = {'model': {}, 'weapon': {}}
+    armed = {}  # class of the engine: types
     for place in ai_data.data_folders(folder / 'overrides', SETTINGS['folder']):
         for path in sorted(place.glob('*' + SETTINGS['suffix'])):
             if path.name == SETTINGS['index']:
@@ -206,6 +209,10 @@ def precache_types(folder):
                 value = row.value.value if kind and row.value else ''
                 if value and value.casefold() not in said:
                     found[kind].setdefault(value.casefold(), value)
+                    if kind == 'weapon':
+                        values = ai_data.own_values(path, [folder / 'overrides', game])
+                        base = values.get(SETTINGS['class_key'].casefold(), ('', path.stem))[1]
+                        armed.setdefault(base, {})[path.stem] = None
     models, weapons = (list(found[k].values()) for k in ('model', 'weapon'))
     if not models and not weapons:
         return models, weapons
@@ -216,7 +223,19 @@ def precache_types(folder):
     if start.casefold() in said:
         raise ValueError(f'{start} is in a script of the mod already. Load there: ' + ', '.join(models + weapons))
     lines = [f'global function {start}', '', f'void function {start}()', '{', '\tif ( IsLobby() )', '\t\treturn', '',
-             *(f'\tPrecacheModel( $"{m}" )' for m in models), *(f'\tPrecacheWeapon( "{w}" )' for w in weapons), '}', '']
+             *(f'\tPrecacheModel( $"{m}" )' for m in models), *(f'\tPrecacheWeapon( "{w}" )' for w in weapons)]
+    if armed:
+        arm = mod_files.normalized_mod_id(mod_id) + '_Arm'
+        types = [t for names in armed.values() for t in names]
+        lines += [*(f'\tAddSpawnCallback( "{base}", {arm} )' for base in armed), '}', '',
+                  f'void function {arm}( entity npc )', '{',
+                  '\tarray<string> types = [', *(f'\t\t"{t}",' for t in types[:-1]), f'\t\t"{types[-1]}"', '\t]',
+                  '\tif ( !types.contains( npc.GetAISettingsName() ) || npc.GetMainWeapons().len() > 0 || npc.ai.mySpawnOptions_weapon == null )',
+                  '\t\treturn', '',
+                  '\tNPCDefaultWeapon weapon = expect NPCDefaultWeapon( npc.ai.mySpawnOptions_weapon )',
+                  '\tnpc.GiveWeapon( weapon.wep, WEAPON_INVENTORY_SLOT_ANY, weapon.mods )',
+                  '\tnpc.SetActiveWeaponByName( eActiveInventorySlot.mainHand, weapon.wep )']
+    lines += ['}', '']
     scripts.mkdir(parents=True, exist_ok=True)
     (scripts / name).write_bytes('\n'.join(lines).encode('utf-8'))
     old = index.read_text(encoding='utf-8').rstrip() + '\n' if index.is_file() else ''

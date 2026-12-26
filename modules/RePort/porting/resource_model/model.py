@@ -754,7 +754,8 @@ def convert_model(
     append_panels54(out, panels)
     append_reference_sequence(out, model.bone_count)
     density_report = {}
-    packed_positions = model.version == 53 and model.bone_count > 1 and normal_tangent_profile != "float32"
+    # The shaders of a skinned model read packed positions, whatever version the model came from. draw_check compares them.
+    packed_positions = model.bone_count > 1 and normal_tangent_profile != "float32"
     vg = encode_vg(
         lods,
         model.bone_count,

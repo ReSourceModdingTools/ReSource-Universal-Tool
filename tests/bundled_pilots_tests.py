@@ -242,6 +242,7 @@ class LooseMaterials(unittest.TestCase):
                 return [{'package': str(a), 'name': name} for a in archives for name in held[Path(a)] if text in name]
 
             source = tf2port.Source.__new__(tf2port.Source)
+            source.loose = False
             source.root, source.tools, source._loose = Path(temp), types.SimpleNamespace(list=listed), None
             source.data = {'loose_material': ['materials/', '.vmt'], 'model_archives': 'vpk/*_dir.vpk'}
             self.assertEqual(source.loose_material(own, 'A'), str(own))

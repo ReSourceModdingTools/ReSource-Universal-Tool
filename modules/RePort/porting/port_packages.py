@@ -531,6 +531,7 @@ def _packing_sources(manifest_path, asset_root, *, _remember=False, _usage=None,
         raise ValueError('Packing inputs did not validate:\n' + '\n'.join(state['messages'] + errors))
     # manifest(state) would run every typed inspection a second time here.
     validate_material_texture_slots(manifest_core._manifest_data(state), view=paths)
+    validate_models_draw(manifest_core._manifest_data(state), view=paths)
     if _remember:
         from porting_core import validate_dds
 
@@ -644,6 +645,85 @@ def validate_material_texture_slots(manifest, *, view=None):
             )
         checked += 1
     return {'materials_checked': checked, 'shader_sets_checked': len(cache)}
+
+
+LINKED_MATERIALS = tuple(f'${name}Material' for name in ('colpass', 'depthShadow', 'depthPrepass', 'depthVSM', 'depthShadowTight'))
+
+
+def validate_models_draw(manifest, *, view=None):
+    """Refuse a model its materials would draw torn: see resource_model.draw_check.
+
+    A material, shader set or rig that is not in the project keeps its part of the model unchecked.
+    """
+    models = [e for e in manifest['files'] if e['_type'] == 'mdl_']
+    if manifest.get('version') != 8 or not models:
+        return {'models_checked': 0}
+    from resource_model import concurrency, draw_check
+
+    state, paths = {'assetsDir': manifest['assetsDir']}, view or manifest_core.View()
+    by_type = {kind: {_entry_guid(e): e for e in manifest['files'] if e['_type'] == kind} for kind in ('matl', 'shds', 'arig')}
+
+    def find(kind, value):
+        # 0 is no reference, as a number and as text.
+        return by_type[kind].get(_entry_guid({'_path': value})) if value and value != '0x0' else None
+
+    def source(kind, entry):
+        path = manifest_core.source_for(state, entry['_path'], kind, paths)
+        return path if paths.is_file(path) else None
+
+    materials, shaders = {}, {}
+
+    def material(guid):
+        """(what the material's own shader set reads, the materials of its other passes)"""
+        if guid not in materials:
+            entry = by_type['matl'].get(guid)
+            path = source('matl', entry) if entry else None
+            data = paths.read_json(path) if path else {}
+            shader = find('shds', data.get('shaderSet'))
+            path = source('shds', shader) if shader else None
+            if path and path not in shaders:
+                shaders[path] = draw_check.shader_reads(_shader_abi(path))
+            passes = [found for found in (find('matl', data.get(key)) for key in LINKED_MATERIALS) if found]
+            materials[guid] = shaders.get(path, {}), [_entry_guid(e) for e in passes]
+        return materials[guid]
+
+    def reads(guid):
+        own, passes = material(guid)
+        found = {name: set(kinds) for name, kinds in own.items()}
+        for other in passes:
+            for name, kinds in material(other)[0].items():
+                found.setdefault(name, set()).update(kinds)
+        return found
+
+    jobs, clips = [], {}
+    for entry in models:
+        model = source('mdl_', entry)
+        if model is None or not paths.is_file(model.with_suffix('.vg')):
+            continue
+        rigs = []
+        for rig in filter(None, (find('arig', name) for name in entry.get('$animrigs', ()))):
+            guid = _entry_guid(rig)
+            if guid not in clips:
+                clips[guid] = tuple(manifest_core.source_for(state, name, 'aseq', paths) for name in rig.get('$sequences', ()))
+            path = source('arig', rig)
+            if path:
+                rigs.append((path, clips[guid]))
+        wanted = {guid: reads(guid) for guid in draw_check.material_guids(model)}
+        jobs.append((model, model.with_suffix('.vg'), wanted, rigs))
+    problems = (concurrency.spread(draw_check.problem, jobs) or map(draw_check.problem, jobs)) if jobs else ()
+    problems = [text for text in problems if text]
+    if problems:
+        raise ValueError('\n'.join(problems))
+    return {'models_checked': len(jobs)}
+
+
+def _shader_abi(path):
+    converter = str(Path(__file__).parent / 'shader_tool' / 'converter-prototype')
+    if converter not in sys.path:
+        sys.path.insert(0, converter)
+    from shader_abi import inspect_shader_abi
+
+    return inspect_shader_abi(path)
 
 
 def _pad_static_vertex_groups(staged_models, emit):

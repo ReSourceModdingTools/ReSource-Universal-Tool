@@ -35,6 +35,7 @@ global function ServerCallback_ResourceTF2Titan_LandingRings
 #endif
 
 const string PRIME = "titan_is_prime"
+const string NPC_CORE_MOD = "resource_npc_core"
 const float LANDING_RING_RADIUS = 64.0
 const int LANDING_RINGS = 4
 const string DEFAULT_CHARACTER = "ion" // of a class that names none, as in Titanfall 2
@@ -439,7 +440,14 @@ void function GivePassivesAndCore( entity titan, TitanLoadoutDef loadout, bool n
 		return
 
 	if ( newCore )
+	{
 		titan.GiveOffhandWeapon( loadout.coreAbility, OFFHAND_EQUIPMENT )
+		// The AI of Season 3 only begins a core that charges, see configs.npc_core of the port. The core of a player's
+		// Titan stays as it is, the player gets the same weapon when they embark.
+		entity core = titan.GetOffhandWeapon( OFFHAND_EQUIPMENT )
+		if ( titan.IsNPC() && !IsValid( titan.GetBossPlayer() ) && IsValid( core ) && DoesModExist( core, NPC_CORE_MOD ) )
+			core.AddMod( NPC_CORE_MOD )
+	}
 
 	if ( !TitanDamageRewardsTitanCoreTime() )
 	{

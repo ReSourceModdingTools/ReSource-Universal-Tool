@@ -30,6 +30,7 @@ write_adapter(output, widgets): 1 DLL for all of them. Each widget is a dict:
     job_offsets      [(source, target)] text job offsets
     image_aliases    {image the program asks for: image it gets}
     scalar_overrides {instance offset: float} written after the program ran
+    lights           [(red, green, blue) instance offsets] colours that are light in the scene (rui_retail_bridge.scene_lights)
 """
 
 import math
@@ -115,15 +116,20 @@ def _record(blob, widget, export, cache, tables):
     slot_table = blob.share(struct.pack(f'<{len(slots)}I', *slots), 4)
     jobs = blob.share(b''.join(struct.pack('<2I', *job) for job in widget['job_offsets']), 4)
     scalar_table = blob.share(b''.join(struct.pack('<If', *row) for row in scalars), 4)
-    record = blob.add(bytes(60), 16)
+    lights = sorted(set(widget.get('lights') or ()))
+    if any(offset < 0 or offset % 4 for light in lights for offset in light):
+        raise ValueError('A colour needs an aligned offset.')
+    light_table = blob.share(b''.join(struct.pack('<3I', *light) for light in lights), 4)
+    record = blob.add(bytes(68), 16)
 
     def offset(rva):
         return (rva - record) & NONE
 
     served = [NONE if profile[k] is None else profile[k] for k in ('text', 'bounds', 'sine', 'image')]
     struct.pack_into(
-        '<15I', blob.data, record - blob.rva, offset(cache), offset(module), offset(name), len(slots), offset(slot_table),
+        '<17I', blob.data, record - blob.rva, offset(cache), offset(module), offset(name), len(slots), offset(slot_table),
         *served, len(widget['job_offsets']), offset(jobs), alias_count, offset(alias_table), len(scalars), offset(scalar_table),
+        len(lights), offset(light_table),
     )
     return record
 

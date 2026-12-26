@@ -20,6 +20,7 @@ import rut_paths  # noqa: E402,F401
 import rui_adapter  # noqa: E402
 import rui_crosshair  # noqa: E402
 import rui_lifetime  # noqa: E402
+import rui_retail_bridge  # noqa: E402
 import rui_universal_port  # noqa: E402
 
 
@@ -113,6 +114,24 @@ class AdapterTests(unittest.TestCase):
         self.assertEqual((asked, text, scalar), ([b'rui/7'], 40.5, 0))
         self.run_widget(library.a_two__hidden, b'rui/7', 8)
         self.assertEqual(self.run_widget(library.z_one__hidden, b'rui/7', 8)[1], 0)  # the program has no such export
+
+    def test_a_colour_below_black_is_light_only_on_a_mesh_and_only_past_white(self):
+        program(self.folder / 'program.dll', ['one'], CODE)
+        row = dict(source_name='one', job_offsets=[(8, 12)], retail_module='program.dll', source_profile='classic-tf2-v30')
+        bright, light = {48: -2.5}, (52, 56, 48)
+        rows = [dict(row, name='flat', scalar_overrides=bright), dict(row, name='mesh', scalar_overrides=bright, lights=[light]),
+                dict(row, name='dim', scalar_overrides={48: -0.5}, lights=[light])]
+        rui_adapter.write_adapter(self.folder / 'mod_widgets.dll', rows)
+        library = ctypes.WinDLL(str(self.folder / 'mod_widgets.dll'))
+        self.addCleanup(self.unload, library)
+        self.assertEqual([self.run_widget(f, b'rui/7', 8)[-1] for f in (library.flat, library.mesh, library.dim)], [-2.5, 2.5, -0.5])
+
+    def test_the_colours_come_from_the_styles_and_the_meshes_from_the_weapon(self):
+        words = [2, 20, 24, 28, 4, 0, 0, 0, 4, 32, 36, 40, 4, *[4] * 4, 4, 0, 0, 4, 0, 36, *[0] * 11]
+        project = {'layout': {'style_words': [words]}, 'retail_conversion': {'zero_offset': 0, 'one_offset': 4}}
+        self.assertEqual(rui_retail_bridge.scene_lights(project), [(20, 24, 28)])
+        text = 'WeaponData\n{\n"ui" "ui/a"\nUiData1\n{\n"ui" "ui/b"\n"mesh" "m/x"\n"Args"\n{\n"vis" "one"\n}\n}\nRUI_Crosshair { "ui" "ui/c" } // "mesh" "m"\n}\n'
+        self.assertEqual(rui_retail_bridge.mesh_widgets(text), {'b'})
 
     def test_rejects_names_that_cannot_work(self):
         row = dict(name='a', source_name='b', retail_module='p.dll', source_profile='classic-tf2-v30', job_offsets=[])

@@ -712,6 +712,13 @@ def main():
         help='Additional exact runtime image resource; repeat for caller-supplied icons',
     )
     convert.add_argument(
+        '--on-mesh',
+        action='append',
+        default=[],
+        metavar='WIDGET',
+        help='A widget that a model shows, such as the screen of a weapon; repeat for more',
+    )
+    convert.add_argument(
         '--resource', type=Path, action='append', default=[], help='Additional retail image-atlas package'
     )
     convert.add_argument(
@@ -846,6 +853,7 @@ def main():
                         name=args.name,
                         callback=args.callback,
                         additional_images=args.image,
+                        on_mesh=args.on_mesh,
                     )
                 else:
                     from rui_retail_converter import convert_retail

@@ -22,7 +22,7 @@ import universal_tf2port as tf2port  # noqa: E402
 from rui_atlas_port import _slice_prefix, build_atlas_recipe  # noqa: E402
 from rui_fonts import face_slots  # noqa: E402
 from rui_pack import recompile_project  # noqa: E402
-from rui_retail_bridge import adapter_widget, install_program  # noqa: E402
+from rui_retail_bridge import adapter_widget, install_program, mesh_widgets  # noqa: E402
 from rui_retail_converter import atlas_catalog, sprite_hash, sprite_source  # noqa: E402
 
 FOLDER = 'mods/ResourceTitanfallHudParts'
@@ -212,8 +212,11 @@ def convert(job):
     images = atlas_catalog([ui, *resources], job.work / 'images')
     weapons = source_folder(tools, source, 'scripts/weapons/', job.work / 'weapons')
     wanted = {name for name in images if name.startswith(IMAGE_GROUPS)}
+    on_mesh = set()
     for path in weapons.values():  # the mods of a weapon have icons too
-        wanted.update(re.findall(HUD_ICON, decode(path.read_bytes())))
+        text = decode(path.read_bytes())
+        wanted.update(re.findall(HUD_ICON, text))
+        on_mesh |= mesh_widgets(text)
     for route, path in source_folder(tools, source, 'scripts/vscripts/', job.work / 'scripts').items():
         if route.endswith(('.gnut', '.nut')):
             wanted.update(re.findall(r'\$"((?:' + '|'.join(IMAGE_GROUPS) + r')[^"\n]+)"', decode(path.read_bytes())))
@@ -227,7 +230,7 @@ def convert(job):
     report = rui.convert_universal(
         ui, job.work / 'converted', assets=selected, name=NAME, additional_images=wanted, source_images=images,
         layout_options=LAYOUT_OPTIONS, also_named=more_names, more_widgets=keys, more_atlases=[*key_atlases, *own_atlases],
-        faces=face_slots(ui, sorted((job.game / PAKS).glob('ui*.rpak'))), text_names=text_names,
+        faces=face_slots(ui, sorted((job.game / PAKS).glob('ui*.rpak'))), text_names=text_names, on_mesh=on_mesh,
     )
     # An image only a map package has is drawn by that map alone; every other one must be there.
     for image in report['missing_images']:

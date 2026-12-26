@@ -179,6 +179,7 @@ def convert_universal(
     target_images=None,
     faces=None,
     text_names=(),
+    on_mesh=(),
 ):
     """Convert by format and ABI, without a counterpart-name lookup or widget list.
 
@@ -189,6 +190,7 @@ def convert_universal(
     when the caller already made them.
     faces is rui_fonts.face_slots(source, the ui packages of the target). Without it the targets that have fonts decide.
     text_names are the images that a package loaded beside this one holds for texts (rui_text_images). This one then keeps its own under private names.
+    on_mesh are the widgets that a model shows (rui_retail_bridge.mesh_widgets): their colours are light in the scene.
     """
     source = Path(source).resolve(strict=True)
     output = Path(output).resolve()
@@ -283,7 +285,7 @@ def convert_universal(
     # Imported sprite identities stay private even when no target installation
     # was supplied. Other mods may already import any of these source images.
     program = install_program(source_dll, paks)
-    rows = [adapter_widget(project, program, image_aliases=image_aliases) for project in projects]
+    rows = [adapter_widget(project, program, image_aliases=image_aliases, in_scene=project['retail_conversion']['source_name'] in on_mesh) for project in projects]
     consolidate_packages([*widget_paks, *(pak for pak, _ in more_widgets)], paks / f'{name}_widgets.rpak')
     adapter = write_adapter(paks / f'{name}_widgets.dll', [*rows, *(row for _, row in more_widgets)])
     grouped = {}

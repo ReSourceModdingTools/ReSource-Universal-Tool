@@ -23,6 +23,7 @@ struct Record
     std::uint32_t jobCount, jobs;
     std::uint32_t aliasCount, aliases;
     std::uint32_t scalarCount, scalars;
+    std::uint32_t lightCount, lights; // colours of a widget on a mesh
 
     template <class T> const T *at(std::uint32_t offset) const
     {
@@ -42,6 +43,10 @@ struct Scalar
 {
     std::uint32_t offset;
     float value;
+};
+struct Light
+{
+    std::uint32_t channels[3]; // offsets of red, green and blue
 };
 struct Invocation
 {
@@ -197,6 +202,22 @@ extern "C" void resourceRetailDispatch(void *api, void *context, void *instance,
     const Scalar *scalars = record->at<Scalar>(record->scalars);
     for (std::uint32_t i = 0; i < record->scalarCount; ++i)
         std::memcpy(data + scalars[i].offset, &scalars[i].value, sizeof(float));
+    // The tone curve of Titanfall 2, x(10x + 0.3) / (x(10x + 0.5) + 1.5), shows light of -c about as bright as c, and widgets on
+    // meshes use that. Season 3 shows it black. A colour that takes away less than white (1) only dims what is behind it, in both.
+    const Light *lights = record->at<Light>(record->lights);
+    for (std::uint32_t i = 0; i < record->lightCount; ++i)
+    {
+        float value[3];
+        for (int c = 0; c < 3; ++c)
+            std::memcpy(&value[c], data + lights[i].channels[c], sizeof(float));
+        if (value[0] > 0 || value[1] > 0 || value[2] > 0 || !(value[0] < -1 || value[1] < -1 || value[2] < -1))
+            continue;
+        for (int c = 0; c < 3; ++c)
+        {
+            value[c] = -value[c];
+            std::memcpy(data + lights[i].channels[c], &value[c], sizeof(float));
+        }
+    }
 }
 
 BOOL WINAPI DllMain(HINSTANCE module, DWORD reason, LPVOID)

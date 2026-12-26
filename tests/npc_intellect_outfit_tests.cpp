@@ -504,6 +504,7 @@ void second_weapon_tests()
 const npci_tests::Suite suite("outfit", [] {
     second_weapon_tests();
     settings_tests();
+    skin_tests();
     draw_tests();
     loadout_tests();
     trait_tests();

@@ -11,7 +11,6 @@ import json
 from pathlib import Path
 import struct
 
-import manifest_core
 from studio_skins import SKINS, skin_names
 from vmt_recipe_registry import items
 

@@ -256,6 +256,95 @@
    }
   }
  ],
+ // The skin each type of soldier or robot spawns with: the name of a skin and how often it is worn next to the others.
+ // "" is the original. A skin that the model does not have changes nothing. swap: a copy of the model without the skins
+ // is changed for the one with them, only when a skin is drawn. Scripts change a share with outfit.skin_share.
+ "skins": [
+  {
+   "id": "imc_grunt",
+   "models": ["imc_grunt_"],
+   "shares": { "": 1, "Blackout": 0, "Desert": 0, "Militia colors": 0 },
+   "swap": {
+    "imc_grunt_lmg_helmet": "mdl/ports/imc_grunt_lmg_helmet_1f7222ef/imc_grunt_lmg_helmet.rmdl",
+    "imc_grunt_rifle": "mdl/ports/imc_grunt_rifle_ec8b29f6/imc_grunt_rifle.rmdl",
+    "imc_grunt_smg": "mdl/ports/imc_grunt_smg_ccf2e683/imc_grunt_smg.rmdl",
+    "imc_grunt_shotgun": "mdl/ports/imc_grunt_shotgun_87399b27/imc_grunt_shotgun.rmdl",
+    "imc_grunt_lmg": "mdl/ports/imc_grunt_lmg_66ccaf90/imc_grunt_lmg.rmdl",
+    "imc_grunt_shield_captain": "mdl/ports/imc_grunt_shield_captain_a536de87/imc_grunt_shield_captain.rmdl"
+   }
+  },
+  {
+   "id": "militia_grunt",
+   "models": ["mlt_grunt_"],
+   "shares": { "": 1, "IMC colors": 0, "Night raid": 0, "Desert": 0, "Winter": 0 },
+   "swap": {
+    "mlt_grunt_rifle": "mdl/ports/mlt_grunt_rifle_8bf7baa4/mlt_grunt_rifle.rmdl",
+    "mlt_grunt_smg": "mdl/ports/mlt_grunt_smg_412ed3d1/mlt_grunt_smg.rmdl",
+    "mlt_grunt_shotgun": "mdl/ports/mlt_grunt_shotgun_cb19e614/mlt_grunt_shotgun.rmdl",
+    "mlt_grunt_lmg": "mdl/ports/mlt_grunt_lmg_9e6ede08/mlt_grunt_lmg.rmdl"
+   }
+  },
+  {
+   "id": "grunt_specialist",
+   "models": ["grunt_specialist"],
+   "shares": { "": 1, "Blackout": 0, "Desert": 0, "IMC gray": 0, "Navy": 0 },
+   "swap": {
+    "grunt_specialist": "mdl/ports/grunt_specialist_2308a256/grunt_specialist.rmdl"
+   }
+  },
+  {
+   "id": "spectre",
+   "models": ["mdl/ports/imc_spectre_0f498217/imc_spectre.rmdl",
+              "mdl/ports/spectre_corporate_199eaa4b/spectre_corporate.rmdl"],
+   "shares": { "": 1, "Arctic": 0, "Desert": 0, "Militia": 0, "Riot": 0 }
+  },
+  {
+   "id": "stalker",
+   "models": ["mdl/ports/robot_stalker_fcb0ef74/robot_stalker.rmdl"],
+   "shares": { "": 1, "IMC white": 0, "Militia": 0, "Blackout": 0, "Desert": 0, "Navy": 0 }
+  },
+  {
+   "id": "reaper",
+   "models": ["mdl/ports/super_spectre_v1_519abad6/super_spectre_v1.rmdl"],
+   "shares": { "": 1, "Blackout": 0, "Militia": 0, "Desert": 0, "Navy": 0 }
+  },
+  {
+   "id": "tick",
+   "models": ["mdl/ports/drone_frag_76720829/drone_frag.rmdl"],
+   "shares": { "": 1, "IMC white": 0, "Blackout": 0, "Militia": 0, "Hazard": 0 }
+  },
+  {
+   "id": "marvin",
+   "models": ["mdl/ports/marvin_93b5f095/marvin.rmdl"],
+   "shares": { "": 1, "Medical white": 0, "IMC slate": 0, "Militia": 0, "Rescue red": 0, "Blackout": 0 }
+  },
+  {
+   "id": "attack_drone",
+   "models": ["mdl/ports/drone_air_attack_plasma_3d648c82/drone_air_attack_plasma.rmdl",
+              "mdl/ports/drone_air_attack_rockets_72bb36a2/drone_air_attack_rockets.rmdl"],
+   "shares": { "": 1, "Militia": 0, "Blackout": 0, "Desert": 0, "Hazard": 0 }
+  },
+  {
+   "id": "worker_drone",
+   "models": ["mdl/ports/aerial_unmanned_worker_b30cb885/aerial_unmanned_worker.rmdl"],
+   "shares": { "": 1, "White": 0, "Militia": 0, "Red": 0, "Navy": 0 }
+  },
+  {
+   "id": "sentry_turret",
+   "models": ["mdl/ports/turret_plasma_2dea9c32/turret_plasma.rmdl",
+              "mdl/ports/turret_hitscan_d82f72e4/turret_hitscan.rmdl",
+              "mdl/ports/turret_rocket_f4855690/turret_rocket.rmdl"],
+   "shares": { "": 1, "Militia": 0, "IMC white": 0, "Blackout": 0, "Navy": 0 }
+  },
+  {
+   "id": "heavy_turret",
+   "models": ["mdl/ports/turret_heavy_6fa2d465/turret_heavy.rmdl",
+              "mdl/ports/turret_heavy_large_b6ca84dd/turret_heavy_large.rmdl",
+              "mdl/ports/mega_turret_e943ae2c/mega_turret.rmdl",
+              "mdl/ports/turret_imc_lrg_2f5d15be/turret_imc_lrg.rmdl"],
+   "shares": { "": 1, "Militia": 0, "Desert": 0, "Blackout": 0 }
+  }
+ ],
  // What a man with the ability does to the one near him who needs it most: whose health is below the share. Then he
  // cannot do it for pause seconds, and nobody does it to the same man for patient_pause.
  "effects": [

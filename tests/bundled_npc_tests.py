@@ -278,6 +278,26 @@ class WeakSpots(unittest.TestCase):
         self.assertTrue(any(b'#define PROXY_PEAK_ADDITIVE (1)' in s and b'#define PROXY_PEAK_SAMPLE_ALPHA (1)' in s for s in sources))
 
 
+class Looks(unittest.TestCase):
+    def test_the_profile_the_menu_and_the_rules_name_the_same_skins(self):
+        """A name the model does not have would silently leave the original skin."""
+        profile = ROOT / 'plugins/npc_intellect/profile/outfit.json'
+        text = re.sub(r'(?m)^\s*//.*$', '', profile.read_text(encoding='utf-8'))
+        menu = (ROOT / 'plugins/npc_intellect/dev/dev_menu.gnut').read_text(encoding='utf-8')
+        menu = {name: json.loads(f'[{skins}]') for name, skins in re.findall(r'DevMenu_Skin\( "[^"]+", "(\w+)", \[ (.*?) \] \)', menu)}
+        rules = [json.loads(p.read_text(encoding='utf-8')) for p in (ROOT / 'modules/RePort/porting/recolor_rules').glob('*.json')]
+        looks = {Path(m).stem: [v.get('skin', k) for k, v in r['variants'].items()] for r in rules for m in r['models']}
+        rows = json.loads(text)['skins']
+        self.assertEqual([r['id'] for r in rows], list(menu))
+        for row in rows:
+            names = [name for name in row['shares'] if name]
+            self.assertEqual(names, menu[row['id']])
+            routes = [*row.get('swap', {}).values(), *(m for m in row['models'] if m.endswith('.rmdl'))]
+            self.assertTrue(routes)
+            for stem in {Path(route).stem for route in routes} & looks.keys():
+                self.assertEqual(names, looks[stem], stem)
+
+
 def project(banks, body=b'body'):
     """A sound project with these banks, in the order of the real one: stored data, then rows and names."""
     data = bytearray(0x100) + body

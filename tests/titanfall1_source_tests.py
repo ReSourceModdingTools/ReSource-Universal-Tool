@@ -245,18 +245,100 @@ class LoadedTypes(unittest.TestCase):
             types.mkdir(parents=True)
             for name, model, gun in (('npc_a', 'mdl/ports/a.rmdl', 'mp_weapon_one'), ('npc_b', 'mdl/ports/b.rmdl', 'mp_weapon_two')):
                 (types / (name + '.txt')).write_text(f'#base "npc_soldier.txt"\n\n{name}\n{{\n    DefaultModelName "{model}"\n    DefaultModelName_IMC "{model}"\n    DefaultWeapon "{gun}"\n}}\n')
+            game = mod / 'game'
+            (game / npc_mods.SETTINGS['folder']).mkdir(parents=True)
+            (game / npc_mods.SETTINGS['folder'] / 'npc_soldier.txt').write_text('npc_soldier\n{\n    BaseClass "npc_soldier"\n}\n')
             scripts = mod / npc_mods.SCRIPTS
             scripts.mkdir(parents=True)
             (scripts / 'own.gnut').write_text('PrecacheModel( $"mdl/ports/a.rmdl" )\nPrecacheWeapon( "mp_weapon_one" )\n')
             (scripts / 'scripts.rson').write_text('When: "SERVER"\nScripts:\n[\n    own.gnut\n]\n')
-            self.assertEqual(npc_mods.precache_types(mod), (['mdl/ports/b.rmdl'], ['mp_weapon_two']))
+            self.assertEqual(npc_mods.precache_types(game, mod), (['mdl/ports/b.rmdl'], ['mp_weapon_two']))
             made = (scripts / 'some_mod_precache.gnut').read_text()
             self.assertIn('void function CodeCallback_Some_Mod_ModInit()', made)
             self.assertIn('PrecacheModel( $"mdl/ports/b.rmdl" )', made)
+            # Season 3 gives an NPC no weapon by itself. Only the type whose weapon no script of the mod names is armed here.
+            self.assertIn('AddSpawnCallback( "npc_soldier", Some_Mod_Arm )', made)
+            self.assertIn('"npc_b"', made)
+            self.assertNotIn('"npc_a"', made)
             rows = (scripts / 'scripts.rson').read_text()
             self.assertIn('own.gnut', rows)
             self.assertIn('some_mod_precache.gnut', rows)
-            self.assertEqual(npc_mods.precache_types(mod), ([], []))
+            self.assertEqual(npc_mods.precache_types(game, mod), ([], []))
+
+
+class DrawCheck(unittest.TestCase):
+    """2 triangles on 2 bones, each corner 10 units from the next."""
+
+    MATERIAL = 0x1234
+
+    def files(self, folder, packed):
+        from resource_model.geometry import GeometryLod, GeometryMesh, Vertex, encode_vg
+
+        corners = [((0, 0, z), ((1.0,), (0,))) for z in (0, 10)] + [((0, 10, z), ((0.5, 0.5), (0, 1))) for z in (0, 10)]
+        vertices = [Vertex(p, (1.0, 0.0, 0.0), (0.0, 0.0), (0.0, 1.0, 0.0, 1.0), *skin) for p, skin in corners]
+        lod = GeometryLod([GeometryMesh(vertices, [0, 1, 2, 1, 2, 3], (0, 0, 0))], 0.0)
+        model = bytearray(0x200)
+
+        def table(field, count, record):
+            struct.pack_into('<2i', model, field, count, len(model))
+            model.extend(record)
+
+        bones = bytearray(2 * 0xB8)
+        for i, parent in enumerate((-1, 0)):
+            struct.pack_into('<2i', bones, i * 0xB8, len(bones) - i * 0xB8, parent)
+        table(0xA0, 2, bones + b'bone\0\0\0\0')
+        table(0xD0, 1, struct.pack('<iQ', 0, self.MATERIAL))
+        struct.pack_into('<3i', model, 0xE0, 1, 1, len(model))
+        model.extend(bytes(4))
+        table(0xEC, 1, struct.pack('<4i', 0, 1, 1, 16))
+        model.extend(bytes(76) + struct.pack('<2i', 1, 0x88) + bytes(0x88 - 84) + bytes(92))
+        paths = Path(folder) / 'body.rmdl', Path(folder) / 'body.vg'
+        paths[0].write_bytes(model)
+        paths[1].write_bytes(encode_vg([lod], 2, native_skin=True, packed_positions=packed))
+        return paths
+
+    def test_a_model_must_store_positions_the_way_its_shaders_read_them(self):
+        from resource_model import draw_check as check
+
+        still = (1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0)
+        turned = (0, -1, 0, 5, 1, 0, 0, 0, 0, 0, 1, 0)
+        with tempfile.TemporaryDirectory() as folder:
+            for packed in (True, False):
+                files = self.files(folder, packed)
+                for read in (check.UINT, check.FLOAT):
+                    reads = {self.MATERIAL: {'POSITION': {read}, 'NORMAL': {check.UINT}}}
+                    model = check.Model(*(p.read_bytes() for p in files))
+                    torn, edges, _ = check.torn_edges(model, [still, turned], reads)
+                    self.assertEqual(edges, 5)
+                    if packed == (read == check.UINT):
+                        self.assertEqual(torn, 0)
+                        self.assertEqual(check.check_model(*files, reads)['meshes'], 1)
+                    else:
+                        if read == check.UINT:  # read the other way every corner lands near 0, which tears nothing
+                            self.assertGreater(torn, 0)
+                        self.assertIn('POSITION is stored as', check.problem((*files, reads, ())))
+
+    def test_the_pack_step_checks_models_with_every_pass_of_their_materials(self):
+        import json
+        import port_packages
+
+        with tempfile.TemporaryDirectory() as folder:
+            self.files(folder, False)
+            for name, data in (('look', {'shaderSet': '0x0', '$depthShadowMaterial': 'shade.rpak'}), ('shade', {'shaderSet': 'set.rpak'})):
+                (Path(folder) / f'{name}.json').write_text(json.dumps(data))
+            (Path(folder) / 'set.msw').write_bytes(b'')
+            files = [{'_type': 'mdl_', '_path': 'body.rmdl'}, {'_type': 'matl', '_path': 'look.rpak', '$guid': self.MATERIAL},
+                     {'_type': 'matl', '_path': 'shade.rpak'}, {'_type': 'shds', '_path': 'set.rpak'}]
+            for kind, fails in ((1, True), (3, False)):
+                field = {'semantic': 'POSITION', 'index': 0, 'component_type': kind, 'used_mask': 7}
+                report = {'stages': [{'stage': 'vertex', 'variants': [{'abi': {'inputs': [field]}}]}]}
+                with mock.patch.object(port_packages, '_shader_abi', return_value=report):
+                    manifest = {'version': 8, 'assetsDir': folder, 'files': files}
+                    if fails:
+                        with self.assertRaisesRegex(ValueError, 'body.rmdl would not draw'):
+                            port_packages.validate_models_draw(manifest)
+                    else:
+                        self.assertEqual(port_packages.validate_models_draw(manifest), {'models_checked': 1})
 
 
 class FinishedRoutes(unittest.TestCase):

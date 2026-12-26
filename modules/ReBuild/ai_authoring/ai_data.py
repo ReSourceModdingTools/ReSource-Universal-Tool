@@ -111,8 +111,11 @@ def settings_block(text):
     return blocks[0]
 
 
-def own_values(path):
-    """Unconditional scalar keys of a settings file and its #base files: key -> (name, value, file, line)."""
+def own_values(path, roots=()):
+    """Unconditional scalar keys of a settings file and its #base files: key -> (name, value, file, line).
+
+    roots: where a #base file is that is not next to the file, as with a mod's type on a type of the game.
+    """
     values, seen = {}, set()
 
     def visit(file):
@@ -130,7 +133,8 @@ def own_values(path):
             values.setdefault(node.key.value.casefold(), (node.key.value, node.value.value, file, line))
         for node in nodes:
             if node.value is not None and node.key.value.casefold() == SETTINGS["base_directive"]:
-                visit(file.parent / node.value.value)
+                base = file.parent / node.value.value
+                visit(base if base.is_file() else find_file(roots, SETTINGS["folder"], node.value.value) or base)
 
     visit(Path(path))
     return values
@@ -144,7 +148,7 @@ def settings_chain(roots, profile):
         path = find_file(roots, SETTINGS["folder"], profile + SETTINGS["suffix"])
         if path is None:
             break
-        values = own_values(path)
+        values = own_values(path, roots)
         chain.append((profile, values))
         profile = values.get(SETTINGS["class_key"].casefold(), ("", ""))[1]
     if not chain:

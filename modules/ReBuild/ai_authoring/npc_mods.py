@@ -102,7 +102,8 @@ def port_with_counterparts(job, folder, pack, plan_file, game, other):
 
     plan_file: {"counterparts": {start of a model name: body of the other game}, "clips_below": folder for the clips only
     this game has, "extra": models no text names, "below", "not_in", "leave_out" {model: why}: see planned_models, "looks": rules of texture_recolor that add skins}. The longest start
-    counts. A model that has no animation models, or no counterpart, keeps what it has.
+    counts. A model that has no animation models, no counterpart or bones of another length than its counterpart keeps the
+    clips of its own game; "activities" {clip: activities} and "events" name what else those are for, see SourceSet.animate_own.
     """
     import rut_paths
 
@@ -127,8 +128,11 @@ def port_with_counterparts(job, folder, pack, plan_file, game, other):
     source = tf2port.Source(tf2port.Tools(), tf2port.load_profile(), other, job.sources[other])
     for name in names:
         start = max((s for s in starts if name.startswith(s)), key=len, default=None)
-        if start is not None and included_routes((made.folder / name).read_bytes()):
-            made.animate_like(name, starts[start], source, plan['clips_below'])
+        if 'clips_below' not in plan or not included_routes((made.folder / name).read_bytes()):
+            continue
+        if start is None or made.animate_like(name, starts[start], source, plan['clips_below']) is None:
+            labelled = made.animate_own(name, plan['clips_below'], plan.get('activities'), plan.get('events'))
+            job.report(f'{name} keeps the animations of its own game' + (f', {len(labelled)} activities with clips it has under another name' if labelled else ''))
     made.add_animations()
     for name in made.add_materials():
         job.report(f'No material file for {name}')

@@ -14,7 +14,7 @@ import porting_core  # noqa: E402
 from resource_model.animations import encode_bone_section  # noqa: E402
 from resource_model.companions import companion_files  # noqa: E402
 from resource_model.model import append_model_sections, parse_model  # noqa: E402
-from resource_model.source_sequences import keep_sequences, sequences, set_includes  # noqa: E402
+from resource_model.source_sequences import keep_sequences, relabel_sequences, sequences, set_includes  # noqa: E402
 from resource_model.source_skins import add_skins, split_names  # noqa: E402
 import universal_tf2port  # noqa: E402
 
@@ -202,6 +202,79 @@ class ChosenAnimations(unittest.TestCase):
         self.assertEqual(included_routes(set_includes(model(['m']), names)), names)
         self.assertEqual(included_routes(set_includes(model(['m']), ['models//b.mdl', 'models/a.mdl'])), names)
 
+    def test_a_clip_gets_other_activities_and_events_without_other_motion(self):
+        made = relabel_sequences(library(self.ROWS), {'Salute': ['ACT_A', 'ACT_B']}, {'salute': [[0.5, 'AE_X']]})
+        self.assertEqual(sequences(made), [('aim', ''), ('salute', ''), ('salute_ACT_A', 'ACT_A'), ('salute_ACT_B', 'ACT_B')])
+        count, table = struct.unpack_from('<2i', made, 188)
+        blends = []
+        for number in range(1, count):
+            at = table + 212 * number
+            blends.append(struct.unpack_from('<h', made, at + struct.unpack_from('<i', made, at + 60)[0])[0])
+            self.assertEqual(struct.unpack_from('<i', made, at + 24)[0], int(number > 1))
+        self.assertEqual(blends, [1, 1, 1])
+        event = at + struct.unpack_from('<i', made, at + 28)[0]
+        self.assertEqual(struct.unpack_from('<f2i', made, event), (0.5, 0, 1024))
+        self.assertEqual(made[event + struct.unpack_from('<i', made, event + 76)[0] :][:5], b'AE_X\0')
+
+
+def boned(data, bones):
+    """The model with these bones: (name, length, carries vertices)."""
+    out = bytearray(data)
+    table = len(out)
+    out += bytes(216 * len(bones))
+    for i, (name, length, drawn) in enumerate(bones):
+        at = table + 216 * i
+        struct.pack_into('<2i', out, at, len(out) - at, i - 1)
+        struct.pack_into('<3f', out, at + 32, length, 0, 0)
+        struct.pack_into('<i', out, at + 160, 0x400 if drawn else 0)
+        out += name.encode() + b'\0'
+    struct.pack_into('<2i', out, 156, len(bones), table)
+    return bytes(out)
+
+
+class OwnAnimations(unittest.TestCase):
+    """The game takes the bone lengths from the model that holds the clip, so clips of a taller body stretch a smaller one."""
+
+    def test_only_the_bones_that_draw_decide_the_build(self):
+        from source_set import same_build
+
+        body = boned(model(['m']), [('Hip', 39.37, True), ('prop', 1, False)])
+        self.assertTrue(same_build(body, boned(model(['m']), [('hip', 39.38, True), ('prop', 4, False), ('extra', 9, True)])))
+        self.assertFalse(same_build(body, boned(model(['m']), [('hip', 35.74, True)])))
+
+    def test_a_body_of_another_build_keeps_its_clips_apart_from_those_of_the_other_game(self):
+        from port_models import included_routes
+        from source_set import SourceSet
+
+        with tempfile.TemporaryDirectory() as folder:
+            root, made, far = Path(folder, 'game'), Path(folder, 'set'), Path(folder, 'far.mdl')
+            own = library([('walk', 'ACT_WALK', 0, None), ('mp_run', 'ACT_MP_RUN', 1, None)])
+            for name, data in {'models/x/body.mdl': set_includes(boned(library([('pose', '', 0, None)]), [('hip', 35, True)]), ['models/x/core.mdl']), 'models/x/core.mdl': own}.items():
+                path = root / name
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.write_bytes(data)
+            far.write_bytes(set_includes(boned(model(['m']), [('hip', 39, True)]), ['models/x/core.mdl']))
+            other = mock.Mock(named_model=lambda name: (1, 2, 3), files=lambda rows: [(far,)])
+            source = SourceSet(root, made)
+            source.add_models(['models/x/body.mdl'])
+            self.assertIsNone(source.animate_like('models/x/body.mdl', 'far', other, 'p'))
+            self.assertFalse((made / 'models/x/core.mdl').exists())
+            counted = source.animate_own('models/x/body.mdl', 'p', {'MP_Run': ['ACT_RUN', 'ACT_WALK']})
+            self.assertEqual(counted, {'ACT_RUN': 'mp_run'})
+            names = included_routes((made / 'models/x/body.mdl').read_bytes())
+            self.assertEqual(names[0], 'models/p/own/x/core.mdl')
+            self.assertEqual((made / names[0]).read_bytes(), own)
+            self.assertIn(('mp_run_ACT_RUN', 'ACT_RUN'), sequences((made / names[1]).read_bytes()))
+            self.assertEqual(len(names), 2)
+
+    def test_no_named_character_is_given_a_grunt(self):
+        import json
+
+        plan = json.loads((ROOT / 'modules/ReDeploy/bundled/tf1-npcs/edits/models.json').read_text(encoding='utf-8'))
+        for start, body in plan['counterparts'].items():
+            for named in ('models/humans/mcor_hero/', 'models/humans/imc_villain/'):
+                self.assertFalse('/grunts/' in body and (start.startswith(named) or named.startswith(start)), start)
+
 
 class PreparedSet(unittest.TestCase):
     def test_materials_bring_every_file_and_missing_ones_are_named(self):
@@ -365,12 +438,14 @@ class Counterparts(unittest.TestCase):
                 mock.patch.object(npc_mods, 'marked_models', return_value=[]),
                 mock.patch.object(npc_mods, 'port', return_value={}) as port,
                 mock.patch.object(source_set.SourceSet, 'animate_like') as like,
+                mock.patch.object(source_set.SourceSet, 'animate_own', return_value={}) as own,
                 mock.patch.object(source_set.SourceSet, 'add_materials', return_value=[]),
                 mock.patch.object(universal_tf2port, 'Source'),
                 mock.patch.object(universal_tf2port, 'Tools'),
             ):
                 npc_mods.port_with_counterparts(job, base, 'pack', plan, 'one', 'two')
             self.assertEqual([call.args[:2] for call in like.call_args_list], [(names[0], 'near'), (names[1], 'far')])
+            self.assertEqual([call.args[0] for call in own.call_args_list], [names[3]])
             self.assertEqual(port.call_args.kwargs['source'][0], 'one')
 
 

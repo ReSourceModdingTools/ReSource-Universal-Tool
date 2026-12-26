@@ -6,6 +6,8 @@ global function ResourceTF2Titan_CreateBubbleShield
 global function ResourceTF2Titan_CreateBattery
 global function ResourceTF2Titan_GiveFriendlyRodeoPlayerProtection
 global function ResourceTF2Titan_Spawn
+global function ResourceTF2Titan_WarnOfTitanfall
+global function ResourceTF2Titan_TitansThatHit
 
 const asset DOME_FX = $"P_shield_hld_01_CP"
 const asset BATTERY_FX = $"P_xo_battery"
@@ -218,4 +220,27 @@ entity function ResourceTF2Titan_Spawn( asset settings, int team, vector origin,
 		SetSpawnOption_Titanfall( npc )
 	DispatchSpawn( npc )
 	return npc
+}
+
+// Enemies near the place where a Titan lands get the warning of their own Titan's voice.
+void function ResourceTF2Titan_WarnOfTitanfall( int team, vector origin )
+{
+	foreach ( entity enemy in GetPlayerArrayOfEnemies( team ) )
+	{
+		// Titanfall 2 warns up to twice the outer radius
+		if ( Distance( enemy.GetOrigin(), origin ) <= TITANFALL_OUTER_RADIUS * 2.0 )
+			Remote_CallFunction_NonReplay( enemy, "ServerCallback_TitanFallWarning" )
+	}
+}
+
+// The Titans that hit this one in the last seconds, each of them once.
+array<entity> function ResourceTF2Titan_TitansThatHit( entity target, float seconds )
+{
+	array<entity> titans
+	foreach ( hit in target.e.recentDamageHistory )
+	{
+		if ( hit.time >= Time() - seconds && IsValid( hit.attacker ) && hit.attacker.IsTitan() && !titans.contains( hit.attacker ) )
+			titans.append( hit.attacker )
+	}
+	return titans
 }

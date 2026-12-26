@@ -360,6 +360,22 @@
 	],
 	"titan/_titan_hotdrop.gnut": [
 		{
+			"in": "",
+			"at": "^//\\s*Minimap_PingForTeam\\( titan\\.GetTeam\\(\\), origin",
+			"do": "replace",
+			"text": [
+				"\tMinimap_RingPulseForTeam( titan.GetTeam(), origin, 64.0, duration, 4, TEAM_COLOR_FRIENDLY / 255.0 )"
+			]
+		},
+		{
+			"in": "",
+			"at": "^//\\s*TryAnnounceTitanfallWarningToEnemyTeam\\( titan\\.GetTeam\\(\\), origin \\)$",
+			"do": "replace",
+			"text": [
+				"\tResourceTF2Titan_WarnOfTitanfall( titan.GetTeam(), origin )"
+			]
+		},
+		{
 			"in": "TitanHotDrop",
 			"at": "^delete titan\\.s\\.hotDropPlayer",
 			"do": "uncomment"
@@ -646,6 +662,15 @@
 			"words": {
 				"string settings = GetSoulPlayerSettings(": "asset settings = GetSoulPlayerSettings(",
 				"expect float( Dev_GetAISettingByKeyField_Global( settings, \"titan_regen_delay\" ) )": "GetGlobalSettingsFloat( settings, \"titan_regen_delay\" )"
+			}
+		},
+		{
+			"in": "AutoTitan_TryMultipleTitanCallout",
+			"at": "^array<entity> titans = GetTitansHitMeInTime",
+			"do": "uncomment",
+			"to": "PlayAutoTitanConversation\\( titan, \"autoEngageTitans\" \\)",
+			"words": {
+				"GetTitansHitMeInTime(": "ResourceTF2Titan_TitansThatHit("
 			}
 		}
 	],

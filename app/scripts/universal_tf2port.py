@@ -287,17 +287,33 @@ class Source:
         found = self.holders(set(keys.values()))
         return {n: found[k] for n, k in keys.items()}
 
-    def loose_material(self, archive, name):
-        """The archive that holds this material as a loose file, first the given one, else None."""
+    def loose(self, kind, archive, name):
+        """(archive, name in it) of a loose material or texture, first from the given archive, else None."""
+        kinds = [[part.replace('\\', '/').casefold() for part in self.data[k]] for k in ('loose_material', 'loose_texture')]
         if self._loose is None:
-            first, last = (part.replace('\\', '/').casefold() for part in self.data['loose_material'])
             archives, self._loose = sorted(self.root.glob(self.data['model_archives'])), {}
-            for row in self.tools.list(archives, '--match', first) if archives else ():
-                found = row['name'].replace('\\', '/').casefold()
-                if found.startswith(first) and found.endswith(last):
-                    self._loose.setdefault(found, []).append(row['package'])
-        holders = self._loose.get(''.join((self.data['loose_material'][0], name, self.data['loose_material'][1])).replace('\\', '/').casefold(), ())
-        return next((p for p in holders if _same_file(p) == _same_file(archive)), min(holders, default=None))
+            for first in dict.fromkeys(first for first, _ in kinds):
+                for row in self.tools.list(archives, '--match', first) if archives else ():
+                    found = row['name'].replace('\\', '/').casefold()
+                    if any(found.startswith(a) and found.endswith(b) for a, b in kinds):
+                        self._loose.setdefault(found, []).append((row['package'], row['name']))
+        first, last = (part.replace('\\', '/').casefold() for part in self.data[kind])
+        holders = self._loose.get(first + name.replace('\\', '/').casefold().removeprefix(first).removesuffix(last) + last, ())
+        return next((h for h in holders if _same_file(h[0]) == _same_file(archive)), min(holders, default=None))
+
+    def loose_archives(self, archive, name):
+        """Archives a loose material needs: its own and those of its textures, which can be in another one. None if it is no loose file."""
+        if not (holder := self.loose('loose_material', archive, name)):
+            return None
+        _porter_modules()
+        from port_materials import material_texture_references
+        (path, _), = self.files([holder])
+        try:
+            names = material_texture_references(Path(path).read_text(encoding='utf-8-sig', errors='replace'))
+        except ValueError:
+            names = ()  # the porter reads this material too and says what is wrong with it
+        textures = (self.loose('loose_texture', archive, t) for t in names)
+        return {holder[0], *(t[0] for t in textures if t)}
 
     def contents(self, packages):
         """{package: {guid: dependencies}}, read from the packages themselves, all in 1 run: revisions share their base."""
@@ -676,8 +692,8 @@ class Port:
             out, loose = [], set()
             for name in materials:
                 found = next((n for n in names[name] if known[n]), None)
-                if not found and (holder := self.source.loose_material(archive, name)):
-                    loose.add(self.source.rel(holder))
+                if not found and (holders := self.source.loose_archives(archive, name)):
+                    loose.update(map(self.source.rel, holders))
                     continue
                 out.append(found or names[name][0])
             yield sorted(out), sorted(loose)

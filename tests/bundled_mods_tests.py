@@ -247,7 +247,7 @@ class LooseMaterials(unittest.TestCase):
             root.mkdir(), vpk.write_bytes(b''), tool.write_bytes(b'')
             vmt = Path(folder) / 'a.vmt'
             vmt.write_text('x')
-            with mock.patch.object(resolution, '_vpk_routes', side_effect=lambda exe, vpks, wanted, *a: ({r: 1 for r in wanted}, [], None)), \
+            with mock.patch.object(resolution, '_vpk_routes', side_effect=lambda exe, vpks, wanted, *a: ({r: 1 for r in wanted}, [], {r: [vpk] for r in wanted})), \
                     mock.patch.object(resolution, '_bulk_exports', return_value=([], None)), \
                     mock.patch.object(resolution, '_raw_files'), mock.patch.object(resolution, '_exact_raw_file', return_value=vmt):
                 found = resolution.resolve_vpk_materials(None, root, [vpk], tool, _requested={'models/a_rgdc': 'models/a'}, _bulk=True)

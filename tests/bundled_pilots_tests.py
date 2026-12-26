@@ -233,9 +233,11 @@ class LooseMaterials(unittest.TestCase):
         import universal_tf2port as tf2port
 
         with tempfile.TemporaryDirectory() as temp:
-            own, other = (Path(temp) / 'vpk' / name for name in ('own_dir.vpk', 'other_dir.vpk'))
+            own, other, third = (Path(temp) / 'vpk' / name for name in ('own_dir.vpk', 'other_dir.vpk', 'third_dir.vpk'))
+            text = Path(temp) / 'b.vmt'
+            text.write_text('"UnlitTwoTexture"\n{\n"$basetexture" "a\\none"\n"$Texture2" "effects/line"\n}\n')
             own.parent.mkdir()
-            held = {own: {'materials/a.vmt'}, other: {'materials/a.vmt', 'materials/debug/b.vmt'}}
+            held = {own: {'materials/a.vmt'}, other: {'materials/a.vmt', 'materials/debug/b.vmt'}, third: {'materials/effects/line.vtf'}}
             for path in held:
                 path.touch()
 
@@ -244,10 +246,12 @@ class LooseMaterials(unittest.TestCase):
 
             source = tf2port.Source.__new__(tf2port.Source)
             source.root, source.tools, source._loose = Path(temp), types.SimpleNamespace(list=listed), None
-            source.data = {'loose_material': ['materials/', '.vmt'], 'model_archives': 'vpk/*_dir.vpk'}
-            self.assertEqual(source.loose_material(own, 'A'), str(own))
-            self.assertEqual(source.loose_material(own, 'debug\\b'), str(other))
-            self.assertIsNone(source.loose_material(own, 'c'))
+            source.files = lambda rows: [(text, '')]
+            source.data = {'loose_material': ['materials/', '.vmt'], 'loose_texture': ['materials/', '.vtf'], 'model_archives': 'vpk/*_dir.vpk'}
+            self.assertEqual(source.loose('loose_material', own, 'A')[0], str(own))
+            self.assertEqual(source.loose('loose_material', own, 'debug\\b')[0], str(other))
+            self.assertEqual(source.loose_archives(own, 'debug\\b'), {str(other), str(third)})
+            self.assertIsNone(source.loose_archives(own, 'c'))
 
 
 class Bundles(unittest.TestCase):

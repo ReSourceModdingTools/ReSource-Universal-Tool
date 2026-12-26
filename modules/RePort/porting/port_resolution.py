@@ -295,9 +295,22 @@ def _vpk_routes(reader, packages, wanted, work, cache, emit, cancel):
         route = row['asset_name'].replace('\\', '/').casefold()
         if route in wanted:
             candidates = by_name.get(row['file_name'].casefold(), [])
-            _check(route not in providers and len(candidates) == 1, 'Ambiguous original VPK route: ' + route)
-            providers[route] = candidates[0]
+            _check(len(candidates) == 1, 'Ambiguous original VPK route: ' + route)
+            if candidates[0] not in providers.setdefault(route, []):
+                providers[route].append(candidates[0])
     return {route: 'name:' + route for route in sorted(providers)}, inventory, providers
+
+
+def _vpk_exports(reader, selected, providers, inventory, work, cache, emit, cancel):
+    """Export each route from every VPK that holds it, 1 folder per VPK. _exact_raw_file() refuses copies that differ."""
+    exports, hits = [], []
+    for index, package in enumerate(dict.fromkeys(p for route in selected for p in providers[route])):
+        names = [selector for route, selector in selected.items() if package in providers[route]]
+        rows = [row for row in inventory if row['file_name'].casefold() == package.name.casefold()]
+        found, hit = _bulk_exports(reader, [package], names, work, f'export-{index}', cache, emit, cancel, inventory=rows)
+        exports += found
+        hits.append(hit)
+    return exports, all(hits)
 
 
 def resolve_vmt_textures(root, packages, rsx_exe, emit=None, cancel=None, cache=None):
@@ -334,9 +347,7 @@ def resolve_vmt_textures(root, packages, rsx_exe, emit=None, cancel=None, cache=
         work = Path(temporary).resolve()
         selected, inventory, providers = _vpk_routes(rsx_exe, supplied, wanted, work, cache, emit, cancel)
         if selected:
-            exports, cache_hit = _bulk_exports(
-                rsx_exe, supplied, list(selected.values()), work, 'export', cache, emit, cancel, inventory=inventory
-            )
+            exports, cache_hit = _vpk_exports(rsx_exe, selected, providers, inventory, work, cache, emit, cancel)
             raw_files = _raw_files(exports, '.vtf')
             for route, guid in selected.items():
                 source = _exact_raw_file(raw_files, route)
@@ -349,7 +360,7 @@ def resolve_vmt_textures(root, packages, rsx_exe, emit=None, cancel=None, cache=
                     {
                         'path': str(target),
                         'route': route,
-                        'source_package': str(providers[route]),
+                        'source_package': str(providers[route][0]),
                         'source_selector': guid,
                         'sha256': _hash(target),
                         'cache_hit': cache_hit,
@@ -650,11 +661,9 @@ def resolve_vpk_materials(
             vpks = list(
                 dict.fromkeys(Path(p).resolve(strict=True) for p in packages if Path(p).suffix.casefold() == '.vpk')
             )
-            selected, inventory, _ = _vpk_routes(rsx_exe, vpks, wanted, work, cache, emit, cancel)
+            selected, inventory, providers = _vpk_routes(rsx_exe, vpks, wanted, work, cache, emit, cancel)
             if selected:
-                exports, _ = _bulk_exports(
-                    rsx_exe, vpks, list(selected.values()), work, 'export', cache, emit, cancel, inventory=inventory
-                )
+                exports, _ = _vpk_exports(rsx_exe, selected, providers, inventory, work, cache, emit, cancel)
                 raw_files = _raw_files(exports, '.vmt')
                 for route, guid in selected.items():
                     source = _exact_raw_file(raw_files, route)

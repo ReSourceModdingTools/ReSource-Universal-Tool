@@ -286,6 +286,8 @@ def install(game, wanted, chosen=None, update=False, report=lambda text: None):
                 output = _build(mod, game, sources, Path(folder), report) if mod['mods'] else None
             if output:
                 _check_slots(game, output)
+                for old, name in tf2port.order_folders(tf2port.Tools(), game, output).items():
+                    report(f'{old} goes into the folder {name}, so that it loads after the mods it needs')
             files = _claims(game, ident, output, receipt) if output else {}
             row = {'id': ident, 'plugins': [], 'transaction': None, 'files': files, 'notes': []}
             for name in mod['plugins']:

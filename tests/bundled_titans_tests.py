@@ -117,6 +117,48 @@ void function ClTitanAtlas_Init( asset titan_model )
             self.assertEqual(tf2port.loaded_too_late(Tools(), folder, 'mods/TitanGameplay', 'classes.rpak'), {'Titans': [tf2port.guid_key('0x1')]})
             self.assertEqual(tf2port.loaded_too_late(Tools(), folder, 'mods/TitansGameplay', 'classes.rpak'), {})
 
+    def test_a_new_mod_gets_a_folder_name_that_loads_after_what_it_needs(self):
+        import tempfile
+        import universal_tf2port as tf2port
+
+        class Tools:
+            rows = {'bodies': ['0x1'], 'classes': ['0x2', '0x1'], 'user': ['0x3', '0x2'], 'stock': ['0x4', '0x1']}
+
+            def list(self, paks):
+                guid, *needs = self.rows[Path(paks[0]).stem]
+                return [{'guid': guid, 'dependencies': needs}]
+
+            def listed(self, paks):
+                return [{'guid': '0x1'}] if paks else []
+
+        def mod(root, name, pak):
+            folder = Path(root) / 'mods' / name
+            (folder / 'paks/Win64').mkdir(parents=True)
+            (folder / 'paks/Win64' / f'{pak}.rpak').touch()
+            (folder / 'mod.vdf').write_text(''.join(('"Mod"\n{\n', *(f'"{k}" "{v}"\n' for k, v in (
+                ('id', pak), ('name', pak), ('author', 'a'), ('version', '1.0.0'), ('description', 'd'))), '}\n')), encoding='utf-8')
+
+        def run(installed, staged, stock=False):
+            with tempfile.TemporaryDirectory() as folder:
+                game, output = Path(folder) / 'game', Path(folder) / 'output'
+                (game / 'mods').mkdir(parents=True)
+                for row in installed:
+                    mod(game, *row)
+                if stock:
+                    (game / 'paks/Win64').mkdir(parents=True)
+                    (game / 'paks/Win64/common.rpak').touch()
+                for row in staged:
+                    mod(output, *row)
+                moved = tf2port.order_folders(Tools(), game, output)
+                return moved, sorted(p.name for p in (output / 'mods').iterdir())
+
+        self.assertEqual(run([('Bodies', 'bodies')], [('Classes', 'classes')]), ({}, ['Classes']))
+        self.assertEqual(run([('Titans', 'bodies')], [('Classes', 'classes')]), ({'Classes': 'Titans_Classes'}, ['Titans_Classes']))
+        self.assertEqual(run([], [('Titans', 'bodies'), ('Classes', 'classes'), ('A', 'user')])[1], ['Titans', 'Titans_Classes', 'Titans_Classes_A'])
+        self.assertEqual(run([('Titans', 'bodies')], [('Classes', 'classes')], stock=True), ({}, ['Classes']))
+        with self.assertRaisesRegex(ValueError, 'Classes needs assets of Titans'):
+            run([('Classes', 'classes')], [('Titans', 'bodies')])
+
     def test_a_block_for_multiplayer_only_is_read_as_multiplayer(self):
         block = 'general [{}$mp]\n{{\n\tkey 1\n}}\n'
         self.assertIn('key 1', titan_npcs.flat(block.format('')))

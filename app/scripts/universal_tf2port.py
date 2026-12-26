@@ -1015,6 +1015,61 @@ def loaded_too_late(tools, game, folder, pak):
     return {name: sorted(guids - before) for name, guids in after.items() if guids - before}
 
 
+def _pak_assets(tools, root):
+    """(GUIDs the paks of a mod folder have, GUIDs of others that they need)."""
+    own, needed = set(), set()
+    for pak in mod_paks(root):
+        assets = made(tools, pak)
+        own |= assets.keys()
+        needed |= {guid_key(guid) for asset in assets.values() for guid in asset['dependencies']}
+    return own, needed - own
+
+
+def order_folders(tools, game, output):
+    """Give new mods in `output` folder names that load after the mods whose assets they need, and refuse an order the game
+    cannot load. A mod that is installed keeps its folder. Returns {folder it had: folder it has now}."""
+    mods = Path(game) / redeploy.MODS_DIR
+    staged = [p for p in sorted((Path(output) / redeploy.MODS_DIR).iterdir()) if p.is_dir() and mod_paks(p)]
+    if not staged:
+        return {}
+    ids = {redeploy.normalized_id(m['id']): m['folder'] for m in redeploy.scan(game)['mods'] if m['id']}
+    fields = {p: redeploy._settings(p)[0].get(redeploy.ID_KEY.casefold(), '') for p in staged}
+    names = {p: ids.get(redeploy.normalized_id(fields[p]), p.name) for p in staged}
+    kept = {p for p in staged if redeploy.normalized_id(fields[p]) in ids}
+    replaced = {name.upper() for name in names.values()}
+    there = [p for p in mods.iterdir() if p.is_dir() and p.name.upper() not in replaced] if mods.is_dir() else []
+    assets = dict(zip([*there, *staged], side_by_side(lambda root: _pak_assets(tools, root), [*there, *staged])))
+    names.update((p, p.name) for p in there)
+    always = None
+
+    def late():
+        """[(mod, mods after it that it needs)], for the mods a staged one takes part in."""
+        nonlocal always
+        out = []
+        for root, (_, needed) in assets.items():
+            before = set().union(*(assets[p][0] for p in assets if load_order(names[p]) < load_order(names[root])))
+            waits = {p: assets[p][0] & needed - before for p in assets if load_order(names[p]) > load_order(names[root])}
+            if any(waits.values()) and always is None:
+                stock = Path(game) / redeploy.PAKS_DIR
+                paks = sorted({pak for kind in redeploy.PAKS['always_loaded'] for pak in stock.glob(f'*/{kind}')})
+                always = {guid_key(row['guid']) for row in tools.listed(paks) if row.get('guid')} if paks else set()
+            if after := [p for p, guids in waits.items() if guids - (always or set()) and (root in staged or p in staged)]:
+                out.append((root, after))
+        return out
+
+    for _ in staged:
+        for root, after in late():
+            if root in staged and root not in kept:
+                names[root] = f'{max((names[p] for p in after), key=load_order)}_{root.name}'
+    if wrong := late():
+        raise ValueError('; '.join(f'{names[root]} needs assets of {", ".join(sorted(names[p] for p in after))}, which the game loads after it'
+                                   for root, after in wrong))
+    moved = {p.name: names[p] for p in staged if p.name != names[p]}
+    for old, name in moved.items():
+        (Path(output) / redeploy.MODS_DIR / old).rename(Path(output) / redeploy.MODS_DIR / name)
+    return moved
+
+
 def check(tools, profile, manifest, game=None, source_root=None, work=None):
     """What the player has, what can be ported and what is skipped without it. Writes nothing to a game."""
     label = profile['sources'][manifest['source']]['label']

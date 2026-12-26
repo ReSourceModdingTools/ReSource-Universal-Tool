@@ -44,6 +44,7 @@
     "magic": "RPak",
     "preload_list": "preload.rson",
     "preload_key": "Paks",
+    "always_loaded": ["common*.rpak", "effects*.rpak", "ui*.rpak"],
     "level_settings_dir": "scripts/levels/settings",
     "level_settings_suffix": ".kv",
     "level_pak_key": "PakList",

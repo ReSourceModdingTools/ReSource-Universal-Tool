@@ -16,7 +16,7 @@ from rui_retail_converter import atlas_catalog, sprite_source
 from . import material_twins
 
 CLIENT = 'Win64'
-ALWAYS = ('common*.rpak', 'effects*.rpak', 'ui*.rpak')  # what the game loads for every map
+ALWAYS = tuple(redeploy.PAKS['always_loaded'])  # what the game loads for every map
 MODEL = re.compile(r'(?:mdl|models)/.+\.r?mdl', re.I)
 COMMENT = re.compile(r'("(?:\\.|[^"\\\n])*")|//[^\n]*|/\*.*?\*/', re.S)
 ASSET = re.compile(r'\$"([^"\n]+)"')

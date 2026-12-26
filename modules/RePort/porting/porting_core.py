@@ -806,6 +806,7 @@ def scan(paths, target, dependencies=None, emit=None, cancel=None, evidence=None
             model_material_frames.setdefault(key, set()).add(found.get('normal_tangent_profile', 'packed'))
             model_mesh_colors.setdefault(key, set()).add(found.get('mesh_vertex_color'))
         row['missing_dependencies'] = found['missing']
+        row['draw_family'], row['direct_materials'] = found['draw_family'], sorted(direct)
         if model_results is not None:
             model_results[row['path']] = found
         if found['missing']:
@@ -1519,8 +1520,7 @@ def _convert_material_job(index, row, job, options):
         report = _convert_material_row(index, row, job, options)
         if without_color:
             # Another shader than for meshes with vertex colors, so another name: runs merged later can hold both.
-            for path in Path(job).iterdir():
-                shutil.rmtree(path) if path.is_dir() else path.unlink()
+            rut_scratch.remove(job)
             report = _convert_material_row(index, dict(row, _material_variant='_no_vertex_color'), job, options)
         return report
 
@@ -1740,7 +1740,7 @@ def _model_worker(index, row, job, policy, cache):
     import port_models
     from batch_work_cache import worker_scope
     with worker_scope(cache):
-        return port_models.convert_model(Path(row['path']), job, **policy)
+        return port_models.convert_model(Path(row['path']), job, converted_before=row.get('converted_before', ()), **policy)
 
 
 def _model_batch(active, run, options, keys, emit, cancel, finished=None):
@@ -1755,9 +1755,14 @@ def _model_batch(active, run, options, keys, emit, cancel, finished=None):
     candidates = [(i, r) for i, r in enumerate(active) if r['action'] == 'Convert model']
     if len(candidates) < 4:
         return {}
+    import port_models
     from resource_model.companions import companion_files
     from resource_model.source_project import resolve_libraries
-    tasks = []
+
+    def size(path):
+        return path.stat().st_size + sum(file.stat().st_size for file in companion_files(path))
+
+    tasks, animated = [], []
     for index, row in candidates:
         check_cancel(cancel)
         path = Path(row['path'])
@@ -1766,20 +1771,60 @@ def _model_batch(active, run, options, keys, emit, cancel, finished=None):
         with path.open('rb') as stream:
             if stream.read(8) not in (struct.pack('<4sI', b'IDST', v) for v in (52, 53)):
                 continue
-        # Leave animation trees to their own scheduler.
         libraries = resolve_libraries(path)
+        key = keys.key(row, index, libraries=libraries)
         if libraries:
-            continue
-        size = path.stat().st_size + sum(file.stat().st_size for file in companion_files(path))
-        tasks.append(
-            (index, {'path': str(path)}, run / f'job_{index:04d}', keys.key(row, index, libraries=libraries), size)
-        )
-    if len(tasks) < 4:
-        return {}
+            animated.append((index, row, key, sorted(set(libraries.values()))))
+        else:
+            tasks.append((index, {'path': str(path)}, run / f'job_{index:04d}', key, size(path)))
     policy = _model_options(options)
-    policy.update(workers=1, backend='serial', dependencies=options.get('dependencies', {}))
-    return _project_batch(tasks, policy, keys, emit, cancel, _model_worker, 'models', worker_limit=requested,
-                          finished=finished)
+    single = dict(policy, workers=1, backend='serial', dependencies=options.get('dependencies', {}))
+
+    def batch(tasks):
+        if len(tasks) < 4:
+            return {}
+        return _project_batch(tasks, single, keys, emit, cancel, _model_worker, 'models', worker_limit=requested, finished=finished)
+
+    results = batch(tasks)
+    # The first model in order that needs a library converts it, with every worker. The models after it only read
+    # what is converted, so they run at the same time like models without libraries.
+    from port_jobs import project
+
+    owners, following = {}, []
+    for index, row, key, libraries in animated:
+        before = sorted({owners[path] for path in libraries if path in owners})
+        if all(path in owners for path in libraries):
+            following.append((index, row, key, libraries, before))
+            continue
+        check_cancel(cancel)
+        job = run / f'job_{index:04d}'
+
+        def produce(row=row, job=job, before=before):
+            return port_models.convert_model(
+                Path(row['path']),
+                job,
+                options.get('dependencies', {}),
+                emit=emit,
+                cancel=cancel,
+                converted_before=[run / f'job_{owner:04d}' for owner in before],
+                **policy,
+            )
+
+        results[index] = project(keys.cache, key, job, produce)
+        if finished:
+            finished(index)
+        owners.update((path, index) for path in libraries if path not in owners)
+    results.update(batch([
+        (
+            index,
+            {'path': str(Path(row['path'])), 'converted_before': [str(run / f'job_{owner:04d}') for owner in before]},
+            run / f'job_{index:04d}',
+            key,
+            size(Path(row['path'])) + sum(map(size, libraries)),
+        )
+        for index, row, key, libraries, before in following
+    ]))
+    return results
 
 
 def _material_batch(active, run, options, keys, emit, cancel, finished=None):

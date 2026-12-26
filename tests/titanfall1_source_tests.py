@@ -273,15 +273,29 @@ class SkinnedDecal(unittest.TestCase):
             seen = []
 
             def convert(index, row, job, options, reads=reads):
-                self.assertEqual(list(job.iterdir()), [])
-                (job / 'assets').mkdir()
+                self.assertFalse(job.exists(), 'the importers only write to a new folder')
+                (job / 'assets').mkdir(parents=True)
                 seen.append(row.get('_material_variant', ''))
                 compile_hlsl(shader, 'vs_5_0', preamble=b'#define RESOURCE_SKIN_VERTEX_COLOR 1\n' if reads else b'')
                 return {}
 
             with tempfile.TemporaryDirectory() as folder, mock.patch.object(porting_core, '_convert_material_row', convert):
-                porting_core._convert_material_job(0, {'_material_vertex_color': color}, Path(folder), {})
+                porting_core._convert_material_job(0, {'_material_vertex_color': color}, Path(folder) / 'job', {})
             self.assertEqual(seen, names)
+
+
+class Groups(unittest.TestCase):
+    def test_models_that_draw_a_material_with_other_vertices_are_converted_in_another_run(self):
+        from types import SimpleNamespace
+
+        import universal_tf2port
+
+        source = SimpleNamespace(root=Path('.'), contents=lambda paths: {'pak': set()})
+        unit = lambda name, **draws: {'name': name, 'packages': [], 'materials': [], 'collision': 'mesh', 'draws': draws}
+        units = [unit('body', metal='sknp'), unit('panel', metal='rgdc'), unit('arms', metal='sknp', glass='sknp'), unit('crate', wood='rgdc'), {**unit('known'), 'draws': None}]
+        del units[-1]['draws']
+        groups = universal_tf2port.Port.groups(SimpleNamespace(source=source), units)
+        self.assertEqual([[u['name'] for u in g['units']] for g in groups], [['body', 'arms', 'crate', 'known'], ['panel']])
 
 
 class Counterparts(unittest.TestCase):

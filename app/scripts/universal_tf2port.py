@@ -616,8 +616,8 @@ class Port:
         for unit in self.read(units):
             (blocked if 'reason' in unit else ready).append(unit)
         if unknown := [u for u in ready if u.get('materials') is None]:
-            for unit, (materials, loose) in zip(unknown, self.model_materials([(u['file'], self.archives[u['file']]) for u in unknown])):
-                unit['materials'], unit['loose'] = materials, loose
+            for unit, (materials, loose, draws) in zip(unknown, self.model_materials([(u['file'], self.archives[u['file']]) for u in unknown])):
+                unit['materials'], unit['loose'], unit['draws'] = materials, loose, draws
         out = []
         self.source.holders({name_guid(m) for u in ready if not u.get('packages') for m in u['materials']})  # 1 question for all of them
         for unit in side_by_side(self.choose, ready):
@@ -706,7 +706,7 @@ class Port:
         return None if lacking else list(tables)
 
     def model_materials(self, models):
-        """(RPAK materials, archives of the loose ones) of each (file, archive) known by name only: the porter says which ones it looks for.
+        """(RPAK materials, archives of the loose ones, {material: kind of vertices it draws}) of each (file, archive) known by name only: the porter says which ones it looks for.
 
         1 run answers for all of them. Nearly all the time of a run is the start of the program.
         """
@@ -723,7 +723,7 @@ class Port:
         names = {m: [f'material/{m}{s}.rpak'.replace('\\', '/').casefold().replace('material/material/', 'material/') for s in ('', *self.source.data['material_suffixes'])]
                  for materials in asked for m in materials}
         known = self.source.packages_with(sorted({n for v in names.values() for n in v})) if names else {}
-        for (_, archive), materials in zip(models, asked):
+        for (path, archive), materials in zip(models, asked):
             out, loose = [], set()
             for name in materials:
                 found = next((n for n in names[name] if known[n]), None)
@@ -731,7 +731,9 @@ class Port:
                     loose.add(self.source.rel(holder))
                     continue
                 out.append(found or names[name][0])
-            yield sorted(out), sorted(loose)
+            own = rows[_same_file(path)]
+            draws = {m: r['draw_family'] for r in own if r.get('draw_family') for m in (*r.get('direct_materials', ()), *(m.replace('\\', '/').casefold() for m in materials))}
+            yield sorted(out), sorted(loose), draws
 
     def run(self, units, mode, pack, name):
         self.runs += 1
@@ -760,13 +762,16 @@ class Port:
         return result
 
     def groups(self, units):
-        """Units whose packages can be used together: no material of the group has 2 providers."""
+        """Units that 1 run can convert: no material of the group has 2 providers, or draws 2 kinds of vertices (a run makes each material once)."""
         groups = []
         for unit in units:
             for group in groups:
                 packages = {p for u in (*group['units'], unit) for p in u['packages']}
                 named = {name_guid(m) for u in (*group['units'], unit) for m in u['materials']}
                 tables = self.source.contents([str(self.source.root / p) for p in sorted(packages)]).values()
+                draws = unit.get('draws', {})
+                if any(kind != draws.get(m, kind) for u in group['units'] for m, kind in u.get('draws', {}).items()):
+                    continue
                 if group['collision'] == unit['collision'] and all(sum(g in t for t in tables) == 1 for g in named):
                     group['units'].append(unit)
                     break

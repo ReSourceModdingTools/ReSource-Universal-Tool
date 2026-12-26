@@ -851,6 +851,14 @@
 	],
 	"ai/_titan_npc_behavior.gnut": [
 		{
+			"in": "GetBubbleShieldDuration",
+			"at": "^if \\( PlayerHasPassive",
+			"do": "replace",
+			"text": [
+				"\tif ( ResourceTF2Titan_HasPassive( GetSoulFromPlayer( player ), \"pas_longer_bubble\" ) )"
+			]
+		},
+		{
 			"in": "",
 			"at": "^global function ShouldBecomeAutoTitan",
 			"do": "uncomment"

@@ -1,3 +1,5 @@
+untyped
+
 // Titanfall: a player with a full meter calls in the chosen Titan, and gets a new one after losing it.
 global function ResourceTF2TitanCalls_Init
 global function ResourceTF2TitanCall_Request

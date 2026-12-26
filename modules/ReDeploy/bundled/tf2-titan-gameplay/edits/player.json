@@ -412,7 +412,7 @@
 			"at": "^local frequency = 40",
 			"do": "replace",
 			"text": [
-				"\tlocal frequency = 40.0"
+				"\tfloat frequency = 40.0"
 			]
 		},
 		{

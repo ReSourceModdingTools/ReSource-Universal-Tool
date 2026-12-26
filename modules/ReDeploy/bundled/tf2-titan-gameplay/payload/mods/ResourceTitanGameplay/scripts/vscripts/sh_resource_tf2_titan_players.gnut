@@ -1,3 +1,5 @@
+untyped
+
 // The Titans of players: what embarking, calling in and riding a Titan have in common on the server and the client.
 global function ResourceTF2TitanPlayers_Init
 global function ResourceTF2Rodeo_GetPilot

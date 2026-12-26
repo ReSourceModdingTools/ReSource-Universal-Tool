@@ -4,8 +4,7 @@
     "models/"
   ],
   "not_in": [
-    "tf1-human-npcs",
-    "tf1-robot-npcs",
+    "tf1-npcs",
     "tf1-titans"
   ],
   "leave_out": {

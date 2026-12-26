@@ -262,7 +262,7 @@ class Mod:
             out[f'scripts/impacts/{new}.txt'] = self.names.impact_table(read(f'scripts/impacts/{old}.txt')), PLAIN
         for route, name in self.spec.get('scripts', {}).items():
             change = self.edits(name)
-            text = script_edits.apply(read(change['source']), change, change['source'])
+            text = script_edits.lifetimes(script_edits.apply(read(change['source']), change, change['source']))
             out[route] = self.names.script(text) if change.get('assets') else text, PLAIN
         return out
 

@@ -285,6 +285,30 @@
 			"text": [
 				"\tif ( impact.explosion_damage == 0 )"
 			]
+		},
+		{
+			"in": "EnableVortexSphere",
+			"at": "^if \\( IsPilot\\( weaponOwner \\) \\)$",
+			"do": "replace",
+			"text": [
+				"\t\tif ( IsPilot( weaponOwner ) && \"fxChargingControlPointPilot\" in vortexWeapon.s )   // an effect without a name ends the game"
+			]
+		},
+		{
+			"in": "Vortex_SpawnShieldPingFX",
+			"at": "^if \\( IsPilot\\( player \\) \\)$",
+			"do": "replace",
+			"text": [
+				"\tif ( IsPilot( player ) && \"fxBulletHitPilot\" in vortexWeapon.s )"
+			]
+		},
+		{
+			"in": "Vortex_FireBackRocket",
+			"at": "^rocket\\.kv\\.lifetime = ",
+			"do": "replace",
+			"text": [
+				"\t\trocket.SetProjectileLifetime( RandomFloatRange( 2.6, 3.5 ) )"
+			]
 		}
 	],
 	"client/cl_rumble.gnut": [

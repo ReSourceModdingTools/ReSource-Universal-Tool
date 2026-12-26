@@ -287,6 +287,10 @@ class Bundles(unittest.TestCase):
                 ends = [0] + [index + count for index, count, _ in change['edits']]
                 self.assertTrue(all(row[0] >= end for row, end in zip(change['edits'], ends)))
 
+    def test_the_lifetime_of_a_projectile_is_set_through_its_function(self):
+        made = script_edits.lifetimes('\tm.kv.lifetime = 10\n\tb.kv.lifetime = RandomFloatRange( 1.0, 2.0 ) // x\n\tm.kv.gravity = 1\n')
+        self.assertEqual(made, '\tm.SetProjectileLifetime( 10.0 )\n\tb.SetProjectileLifetime( RandomFloatRange( 1.0, 2.0 ) ) // x\n\tm.kv.gravity = 1\n')
+
     def test_script_edits_need_the_script_they_were_made_for(self):
         source = 'void function A()\n{\n\tB( 1 )\n}\n'
         change = {'source': 'a.nut', 'sha256': script_edits.digest(source), 'words': {'A': 'Mod_A'}, 'edits': []}

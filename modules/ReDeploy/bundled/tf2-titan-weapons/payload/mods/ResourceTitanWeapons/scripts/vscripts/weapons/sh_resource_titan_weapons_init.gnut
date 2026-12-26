@@ -13,9 +13,9 @@ void function ResourceTF2TitanWeapons_ModInit()
 {
 	// Only its owner reads it. The numbers that every player gets are full in Season 3.
 	RegisterNetworkedVariable( "coreMeterModifier", SNDC_PLAYER_EXCLUSIVE, SNVT_FLOAT_RANGE_OVER_TIME, 0.0, 0.0, 1.0 )
-	ScriptRemote_RegisterClientFunction( "ServerCallback_PilotCreatedGunShield", "int", INT_MIN, INT_MAX, "int", INT_MIN, INT_MAX )
-	ScriptRemote_RegisterClientFunction( "ServerCallback_PlayTitanConversation", "int", 0, INT_MAX )
-	ScriptRemote_RegisterClientFunction( "ServerCallback_VanguardUpgradeMessage", "int", 0, 16 )
+	ScriptRemote_RegisterUntypedFunction_deprecated( "ServerCallback_PilotCreatedGunShield" )
+	ScriptRemote_RegisterUntypedFunction_deprecated( "ServerCallback_PlayTitanConversation" )
+	ScriptRemote_RegisterUntypedFunction_deprecated( "ServerCallback_VanguardUpgradeMessage" )
 	foreach ( asset model in ResourceTF2TitanWeapons_GetModels() )
 		PrecacheModel( model )
 	foreach ( asset effect in ResourceTF2TitanWeapons_GetEffects() )

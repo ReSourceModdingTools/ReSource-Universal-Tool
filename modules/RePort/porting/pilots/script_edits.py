@@ -55,6 +55,17 @@ def apply(text, edits, label='The source file'):
     return out
 
 
+def lifetimes(text):
+    """The script with the lifetime of a projectile set through the function of Season 3.
+
+    In Titanfall 2 it is a key of the projectile. Season 3 has no such key: it takes the value and does nothing with it,
+    and a script that reads it ends the session.
+    """
+    number = lambda value: value + '.0' if value.isdigit() else value
+    return re.sub(r'(?m)^([ \t]*\w+)\.kv\.lifetime[ \t]*=[ \t]*([^\n;]*?)(?=[ \t]*;?[ \t]*(?://[^\n]*)?$)',
+                  lambda m: f'{m[1]}.SetProjectileLifetime( {number(m[2])} )', text)
+
+
 def difference(text, wanted, source):
     """The edit file that turns text into wanted. It holds only what is new in wanted, no text of the source file."""
     text, wanted = text.replace('\r\n', '\n'), wanted.replace('\r\n', '\n')

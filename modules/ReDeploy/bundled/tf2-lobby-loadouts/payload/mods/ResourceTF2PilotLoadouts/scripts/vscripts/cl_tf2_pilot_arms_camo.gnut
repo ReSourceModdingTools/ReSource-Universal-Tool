@@ -20,7 +20,15 @@ void function TF2PilotLoadouts_ApplyArmsCamo()
  if (!IsValid(arms))
   return
  asset model = arms.GetModelName()
- if (TF2Loadout_GetSourceCamoSkin(model, 1) < 0)
+ // The arms show the camo that the player wears.
+ foreach (string id, table pilot in expect table(TF2PilotLoadouts_GetCatalog().pilot))
+ {
+  if (pilot.armsModel != model)
+   continue
+  int camoSkin = expect int( pilot.armsCamoSkinIndex )
+  int pattern = camoSkin >= 0 ? player.GetCamo() : -1
+  arms.SetSkin(pattern >= 0 ? camoSkin : expect int( pilot.baseSkinIndex ))
+  arms.SetCamo(pattern)
   return
- TF2Loadout_SetCamo(arms, player.GetSkin(), -1, 0)
+ }
 }

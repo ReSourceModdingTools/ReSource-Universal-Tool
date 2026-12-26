@@ -291,7 +291,7 @@ void function UIToClient_TF2PilotPreview_Set(string pilotId, int camoIndex, stri
   file.model.SetParent(file.mover)
  }
  int skin = sourcePilot ? expect int( catalog.pilot[pilotId].baseSkinIndex ) : player.GetSkin()
- TF2Loadout_SetCamo(file.model, skin, sourcePilot ? TF2Loadout_GetSourceCamoSkin(body, 1) : -1, camoIndex)
+ TF2Loadout_SetCamo(file.model, skin, sourcePilot ? expect int( catalog.pilot[pilotId].camoSkinIndex ) : -1, camoIndex)
  // Source focused_idle table: SMALL uses 02, other menu classes use 01.
  string pose = (menuAnimClass.tolower() == "small" || menuAnimClass == "0") ? "pt_menu_loadout_idle_02" : "pt_menu_loadout_idle_01"
  // Original PILOT_WEAPON presentation changes both pilot and scene sequences.

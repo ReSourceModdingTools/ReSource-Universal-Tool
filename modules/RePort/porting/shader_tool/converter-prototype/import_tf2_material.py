@@ -86,7 +86,7 @@ from particle_vmt import (
     read_particle_vmt,
     texture_transform,
 )
-from import_skinned_decal import SKINNED_DECAL_ROUTES, SKNU_ROUTE, import_skinned_decal, recognizes_skinned_decal
+from import_skinned_decal import SKINNED_DECAL_ROUTES, SKNP_ROUTE, import_skinned_decal, recognizes_skinned_decal
 from import_translucent_skn import import_translucent_skn, translucent_profile, FLOAT_TRANSLUCENT_ROUTE
 from import_wld_decal import import_wld_decal, recognizes_wld_decal
 from import_compatible_wld import ROUTE as WLD_COMPATIBLE_ROUTE, compatible_world_profile, import_compatible_world
@@ -939,7 +939,7 @@ def material_route(data, *, target=None, policy='strict'):
     if policy == 'compatible' and compatible_world_profile(data):
         return WLD_COMPATIBLE_ROUTE
     if recognizes_skinned_decal(data):
-        return SKNU_ROUTE
+        return SKNP_ROUTE
     if family == "skn" and (layout := choose_skin_layout(data)):
         return SKN_COLOR_ROUTES[layout.guid]
     if family == "skn" and (layout := choose_detail_skn_layout(data)):

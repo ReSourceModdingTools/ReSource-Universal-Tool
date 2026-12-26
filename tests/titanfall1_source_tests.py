@@ -227,6 +227,40 @@ class PreparedSet(unittest.TestCase):
                 source.add_models(['models/x/none.mdl'])
 
 
+    def test_animation_models_come_along_and_those_of_a_counterpart_stay(self):
+        from source_set import SourceSet
+
+        with tempfile.TemporaryDirectory() as folder:
+            root, made = Path(folder, 'game'), Path(folder, 'set')
+            for name, data in {
+                'models/x/body.mdl': set_includes(model(['m']), ['models/X/core.mdl', 'models/x/kept.mdl', 'models/x/gone.mdl']),
+                'models/x/core.mdl': set_includes(model(['m']), ['models/x/deep.mdl']),
+                'models/x/core.ani': b'ani', 'models/x/deep.mdl': model(['m']),
+                'models/x/kept.mdl': model(['m']), 'models/x/kept.ani': b'ani',
+            }.items():
+                path = root / name
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.write_bytes(data)
+            source = SourceSet(root, made)
+            source.add_models(['models/x/body.mdl'])
+            (made / 'models/x/kept.mdl').write_bytes(other := model(['other']))
+            source.add_animations()
+            self.assertEqual(sorted(p.name for p in made.rglob('*.*')), ['body.mdl', 'core.ani', 'core.mdl', 'deep.mdl', 'kept.mdl'])
+            self.assertEqual((made / 'models/x/kept.mdl').read_bytes(), other)
+
+
+class SkinnedDecal(unittest.TestCase):
+    def test_a_skinned_decal_reads_the_vertices_as_skinned_models_store_them(self):
+        sys.path.insert(0, str(ROOT / 'modules/RePort/porting/shader_tool/converter-prototype'))
+        from import_skinned_decal import write_skinned_decal
+        from port_packages import _shader_abi
+        from resource_model.draw_check import UINT, shader_reads
+
+        with tempfile.TemporaryDirectory() as folder:
+            report = _shader_abi(write_skinned_decal(Path(folder), 'sknp'))
+        self.assertEqual(shader_reads(report), {'POSITION': {UINT}, 'NORMAL': {UINT}})
+
+
 class Counterparts(unittest.TestCase):
     def test_the_longest_start_counts_and_a_model_without_libraries_keeps_its_own(self):
         import json

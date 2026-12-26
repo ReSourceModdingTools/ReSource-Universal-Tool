@@ -3,6 +3,11 @@
 	"sha256": "89f0d797fc1d7f4e6eb8fbd4b890f7b56bf89a87ceb523a40dbb5fd2fb80ac44",
 	"edits": [
 		[
+			72,
+			17,
+			""
+		],
+		[
 			824,
 			0,
 			"ResourceTF2Titan_Weapon_StartCustomActivity("

@@ -6,6 +6,7 @@ import struct
 import symtable
 import sys
 import tempfile
+import threading
 import types
 import unittest
 import unittest.mock
@@ -182,6 +183,7 @@ class NamesOfAssets(unittest.TestCase):
             return path
 
         source = object.__new__(build.tf2port.Source)
+        source._making_surfaces = threading.Lock()
         source._surfaces, source.data = {}, {'surfaces': 'scripts/list.txt', 'surface_file': 'x^'}
         source.tools = types.SimpleNamespace(extract=extract, locate=lambda index, names: {n: [{'package': 'p'}] for n in names})
         source._index = lambda: None

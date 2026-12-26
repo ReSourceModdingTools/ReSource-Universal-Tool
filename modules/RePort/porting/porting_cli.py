@@ -18,7 +18,7 @@ import porting_core as core
 import port_packages as packages
 
 DEPENDENCIES = {
-    'repak': 'RePak: optional RPAK packing',
+    'repak': 'RePackage: RPAK packing',
     'rsx': 'ReSource ReSearch: exact package asset export and final RPAK validation',
 }
 RUNTIME_PROXY_CONTRACTS = (

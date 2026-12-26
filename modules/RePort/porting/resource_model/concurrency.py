@@ -4,7 +4,7 @@ import importlib
 import os
 import threading
 import time
-from concurrent.futures import ProcessPoolExecutor
+from concurrent.futures import ProcessPoolExecutor, ThreadPoolExecutor
 from concurrent.futures import process as _process
 from contextlib import contextmanager
 from contextvars import ContextVar
@@ -74,6 +74,133 @@ def process_memory(pid):
         kernel.CloseHandle(handle)
 
 
+def child_processes():
+    """{process: the processes it started} of every running process, or {} when the system does not tell."""
+    parents = {}
+    if os.name != 'nt':
+        for folder in filter(str.isdecimal, os.listdir('/proc') if os.path.isdir('/proc') else ()):
+            try:
+                with open(f'/proc/{folder}/stat', encoding='utf-8', errors='replace') as stream:
+                    parents[int(folder)] = int(stream.read().rpartition(')')[2].split()[1])
+            except (OSError, ValueError, IndexError):
+                pass
+    else:
+        import ctypes
+        from ctypes import wintypes
+
+        class Entry(ctypes.Structure):
+            _fields_ = [
+                ('size', wintypes.DWORD),
+                ('usage', wintypes.DWORD),
+                ('pid', wintypes.DWORD),
+                ('heap', ctypes.c_size_t),
+                ('module', wintypes.DWORD),
+                ('threads', wintypes.DWORD),
+                ('parent', wintypes.DWORD),
+                ('priority', wintypes.LONG),
+                ('flags', wintypes.DWORD),
+                ('name', wintypes.WCHAR * 260),
+            ]
+
+        kernel = ctypes.WinDLL('kernel32')
+        kernel.CreateToolhelp32Snapshot.argtypes = [wintypes.DWORD, wintypes.DWORD]
+        kernel.CreateToolhelp32Snapshot.restype = wintypes.HANDLE
+        kernel.Process32FirstW.argtypes = kernel.Process32NextW.argtypes = [wintypes.HANDLE, ctypes.POINTER(Entry)]
+        kernel.CloseHandle.argtypes = [wintypes.HANDLE]
+        snapshot = kernel.CreateToolhelp32Snapshot(2, 0)
+        if snapshot in (None, wintypes.HANDLE(-1).value):
+            return {}
+        try:
+            entry = Entry(size=ctypes.sizeof(Entry))
+            more = kernel.Process32FirstW(snapshot, ctypes.byref(entry))
+            while more:
+                parents[entry.pid] = entry.parent
+                more = kernel.Process32NextW(snapshot, ctypes.byref(entry))
+        finally:
+            kernel.CloseHandle(snapshot)
+    out = {}
+    for pid, parent in parents.items():
+        out.setdefault(parent, []).append(pid)
+    return out
+
+
+def program_memory(pid):
+    """[bytes in use now] of each program that a process has started, with everything that program started itself."""
+    children, out = child_processes(), []
+    for program in children.get(pid, ()):
+        total, seen, waiting = 0, {pid}, [program]
+        while waiting:
+            if (one := waiting.pop()) in seen:
+                continue
+            seen.add(one)
+            total += (process_memory(one) or (0, 0))[0]
+            waiting += children.get(one, ())
+        out.append(total)
+    return out
+
+
+def room_for_another(running, used, most, free):
+    """Whether 1 more job fits. used: bytes each worker has now, most: the largest use seen, free: bytes nobody uses."""
+    if free is None:
+        return True
+    limit = os.environ.get('RESOURCE_UNIVERSAL_RAM_LIMIT_MIB')
+    if limit is not None:
+        free = min(free, int(limit) * MIB - sum(used))
+    # Running jobs may still grow to the largest use seen; the new one may need as much.
+    return free >= most * (running + 1) - sum(sorted(used, reverse=True)[:running])
+
+
+class ProgramPool(ThreadPoolExecutor):
+    """Jobs that each wait for a program they start. The rule of MeasuredPool, for programs instead of workers.
+
+    What such a program needs is known when the first one has ended, so that one runs alone. Its helpers count as part of it.
+    """
+
+    def __init__(self, workers=None):
+        super().__init__(max_workers=workers or available_workers(), thread_name_prefix='program')
+        self._running, self._most, self._measured = 0, 0, False
+        self._change, self._ended = threading.Condition(), threading.Event()
+
+    def fits(self):
+        """Whether 1 more job may start now."""
+        with self._change:
+            if not self._running:
+                return True
+            if self._running >= self._max_workers or not self._measured:
+                return False
+            running = self._running
+        used = program_memory(os.getpid())
+        self._most = max([self._most, *used])
+        return room_for_another(running, used, self._most, _available_memory())
+
+    def submit(self, function, /, *args, **kwargs):
+        with self._change:
+            self._running += 1
+            if self._running == 1 and not self._measured:
+                threading.Thread(target=self._measure, name='measure-programs', daemon=True).start()
+        try:
+            future = super().submit(function, *args, **kwargs)
+        except BaseException:
+            self._one_ended()
+            raise
+        future.add_done_callback(self._one_ended)
+        return future
+
+    def _measure(self):
+        """See the largest use of the first program. Looking takes at most a tenth of the time."""
+        pause = 0.0
+        while not self._ended.wait(pause):
+            start = time.monotonic()
+            self._most = max([self._most, *program_memory(os.getpid())])
+            pause = max(0.05, 9 * (time.monotonic() - start))
+
+    def _one_ended(self, _=None):
+        self._ended.set()
+        with self._change:
+            self._running -= 1
+            self._measured = True
+
+
 class MeasuredPool(ProcessPoolExecutor):
     """Every core works; only memory that is really short holds a job back.
 
@@ -122,16 +249,10 @@ class MeasuredPool(ProcessPoolExecutor):
         return self._enough(*reading)
 
     def _enough(self, used, free):
-        if not used or free is None:
+        if not used:
             return True
-        now = sorted((value[0] for value in used), reverse=True)
-        limit = os.environ.get('RESOURCE_UNIVERSAL_RAM_LIMIT_MIB')
-        if limit is not None:
-            free = min(free, int(limit) * MIB - sum(now))
-        # Running jobs may still grow to the largest use seen; the new one may need as much.
-        most = max(value[1] for value in used)
         running = min(self._running, self._max_workers)
-        return free >= most * (running + 1) - sum(now[:running])
+        return room_for_another(running, [value[0] for value in used], max(value[1] for value in used), free)
 
     def submit(self, function, /, *args, **kwargs):
         with self._room:

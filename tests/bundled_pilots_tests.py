@@ -6,10 +6,12 @@ import re
 import struct
 import sys
 import tempfile
+import threading
 import types
 import unittest
 import unittest.mock
 from pathlib import Path
+from unittest import mock
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path[:0] = [str(ROOT / 'modules/RePort/porting'), str(ROOT / 'foundation/scripts')]
@@ -145,28 +147,87 @@ class Effects(unittest.TestCase):
 
 
 class Characters(unittest.TestCase):
-    def test_a_run_reuses_the_animations_of_earlier_runs_with_the_same_options(self):
-        calls, needs = [], {'a.mdl': {'x', 'y'}, 'b.mdl': {'x'}, 'c.mdl': {'x'}}
-        old = character_models.included, character_models.conversion_options
-        character_models.included = lambda path: needs[path.name]
-        character_models.conversion_options = lambda path: path.name == 'c.mdl'
-        self.addCleanup(lambda: [setattr(character_models, n, f) for n, f in zip(('included', 'conversion_options'), old)])
-        with tempfile.TemporaryDirectory() as temp:
-            temp = Path(temp)
+    def test_models_convert_together_and_wait_only_for_animations_they_share(self):
+        needs = {'first': {'x', 'y'}, 'shares': {'x'}, 'other_options': {'x'}, 'alone': set(), 'shares_all': {'x', 'y'}}
+        names, calls, lock = list(needs), {}, threading.Lock()
+        together = threading.Barrier(2, timeout=20)
 
-            def porter(args):
-                calls.append(list(map(str, args)))
-                receipt = temp / str(len(calls)) / 'job_1/assets/conversion.json'
+        class Port(character_models.Characters):
+            def __init__(self, work):
+                super().__init__(None, types.SimpleNamespace(data={'patch_suffix': '$^'}), {'port': {'collision': ['omit']}}, (), work)
+
+            def run(self, units, mode, pack, name, number, extra):
+                unit = units[0]['name']
+                with lock:
+                    calls[unit] = list(map(str, extra))
+                if unit in ('other_options', 'alone'):  # both need the other one to run at the same time
+                    together.wait()
+                receipt = self.work / unit / 'job_1/assets/conversion.json'
                 receipt.parent.mkdir(parents=True)
                 receipt.write_text('{}')
-                return {'status': 'complete', 'manifest': str(temp / str(len(calls)) / 'build.json')}
+                return {'status': 'complete', 'manifest': str(self.work / unit / 'build.json')}
 
-            tools = character_models.Reusing(types.SimpleNamespace(porter=porter))
-            for name in needs:
-                request = temp / (name + '.json')
-                request.write_text(json.dumps({'files': [name]}))
-                tools.porter(['port', '--request', request, '--physics', 'omit'])
-        self.assertEqual([c.count('--reuse-animation-project') for c in calls], [0, 1, 0])
+        with tempfile.TemporaryDirectory() as temp, \
+                mock.patch.object(character_models, 'included', lambda path: needs[path]), \
+                mock.patch.object(character_models, 'conversion_options', lambda path: path == 'other_options'):
+            port = Port(Path(temp))
+            runs = [port.new_run([{'type': 'mdl_', 'name': n, 'file': n}], 'omit') for n in names]
+            blocked = []
+            port.convert(runs, blocked, 'a')
+            receipt = str(Path(temp) / 'first/job_1/assets/conversion.json')
+        self.assertEqual(([], names), (blocked, [r.units[0]['name'] for r in runs]))
+        self.assertEqual({n: ['--reuse-animation-project', receipt] if n.startswith('shares') else [] for n in names}, calls)
+
+
+class Packing(unittest.TestCase):
+    """What keeps a port from being packed is told at once or found in what is converted. Nothing is converted for nothing."""
+
+    def port(self, units, porter, **options):
+        calls = []
+
+        class Port(character_models.tf2port.Port):
+            def prepare(self, units):
+                return units, []
+
+            def groups(self, units):
+                return [{'collision': u['collision'], 'units': [u]} for u in units]
+
+            def run(self, units, mode, pack, name, number, extra):
+                calls.append(('convert', units[0]['name'], mode))
+                return {'status': 'complete', 'manifest': f'{units[0]["name"]}-{mode}', 'visual_only': set()}
+
+        def record(args):
+            calls.append((args[0], *map(str, args[1:args.index('--output')])) if args[0] == 'merge' else (args[0],))
+            return porter(args)
+
+        with tempfile.TemporaryDirectory() as temp:
+            port = Port(types.SimpleNamespace(porter=record), types.SimpleNamespace(data={'patch_suffix': '$^'}),
+                        {'port': {'collision': ['map', 'omit']}}, (), temp, **options)
+            try:
+                return port.port([{'type': 'mdl_', 'name': n} for n in units], 'a'), calls
+            except RuntimeError as error:
+                return error, calls
+
+    def test_a_missing_packer_is_told_before_anything_is_converted(self):
+        row = {'id': 'repak', 'description': 'the packer', 'path': '', 'exists': False}
+        error, calls = self.port(['a'], lambda args: {'dependencies': [row]})
+        self.assertIn('the packer', str(error))
+        self.assertEqual([('dependencies',)], calls)
+
+    def test_only_the_model_that_cannot_be_packed_is_converted_again(self):
+        def porter(args):
+            return {'status': 'failed', 'error': 'bad'} if 'b-map' in map(str, args) else {'status': 'complete', 'rpak': 'a.rpak'}
+
+        (pak, ported, blocked), calls = self.port(['a', 'b', 'c'], porter)
+        self.assertEqual((Path('a.rpak'), ['a', 'b', 'c'], []), (pak, [u['name'] for u in ported], blocked))
+        self.assertEqual([('convert', n, m) for n, m in (('a', 'map'), ('b', 'map'), ('b', 'omit'), ('c', 'map'))],
+                         sorted(c for c in calls if c[0] == 'convert'))
+        self.assertEqual(('merge', 'a-map', 'b-omit', 'c-map'), calls[-1])
+
+    def test_a_failure_of_no_single_model_is_reported_without_a_second_pass(self):
+        (pak, _, blocked), calls = self.port(['a', 'b'], lambda args: {'status': 'failed' if '--pack' in args else 'complete', 'error': 'disk full'})
+        self.assertEqual((None, ['disk full'] * 2), (pak, [u['reason'] for u in blocked]))
+        self.assertEqual(2, sum(c[0] == 'convert' for c in calls))
 
 
 class PhaseLook(unittest.TestCase):

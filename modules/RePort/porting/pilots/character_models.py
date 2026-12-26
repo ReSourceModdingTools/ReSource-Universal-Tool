@@ -1,6 +1,5 @@
 """Bodies, hands and held items of characters, ported by the existing porter from the user's own source game."""
 
-import json
 from pathlib import Path, PurePosixPath
 import re
 import sys
@@ -30,40 +29,39 @@ def included(path):
     return seen
 
 
-class Reusing:
-    """The tools of a port. An animation model that an earlier model of the same work already converted is reused, so the
-    characters share it."""
-
-    def __init__(self, tools):
-        self.tools, self.projects = tools, []
-
-    def __getattr__(self, name):
-        return getattr(self.tools, name)
-
-    def porter(self, args):
-        if args[0] != 'port':
-            return self.tools.porter(args)
-        files = [Path(f) for f in json.loads(Path(args[args.index('--request') + 1]).read_text(encoding='utf-8'))['files']]
-        needed = set().union(*map(included, files))
-        # The converter takes animations only from a model that it converted with the same options.
-        options = {conversion_options(f) for f in files}, args[args.index('--physics') + 1]
-        reuse, open_ = [], set(needed)
-        for manifest, made_with, held in self.projects:
-            if made_with == options and open_ & held:
-                reuse += ['--reuse-animation-project', manifest]
-                open_ -= held
-        result = self.tools.porter([*args, *reuse])
-        if result.get('status') == 'complete':
-            for receipt in Path(result['manifest']).parent.glob('job_*/assets/conversion.json'):
-                self.projects.append((receipt, options, needed))
-        return result
-
-
 class Characters(tf2port.Port):
-    """1 run for each model: a run can reuse the animations of the runs before it, not those of another model in the same run."""
+    """1 run for each model, so that models share animations: a run takes those that an earlier run converted, and waits for
+    that run only. It could not take them from another model in the same run."""
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        self._animations = {}
 
     def groups(self, units):
         return [{'collision': u['collision'], 'units': [u]} for u in units]
+
+    def animations(self, run):
+        """(what a run converts its animations with, the animation models it needs)."""
+        files = tuple(u['file'] for u in run.units if u['type'] == 'mdl_')
+        if files not in self._animations:
+            self._animations[files] = {conversion_options(f) for f in files}, set().union(*map(included, files))
+        options, needed = self._animations[files]
+        return (options, run.mode), needed
+
+    def extra(self, run, earlier):
+        # The converter takes animations only from a model that it converted with the same options.
+        options, needed = self.animations(run)
+        reuse, lacking = [], set(needed)
+        for other in earlier:
+            made_with, held = self.animations(other)
+            if made_with != options or not lacking & held:
+                continue
+            if not other.result:
+                return None
+            for receipt in sorted(Path(other.result['manifest']).parent.glob('job_*/assets/conversion.json')):
+                reuse += ['--reuse-animation-project', receipt]
+                lacking -= held
+        return reuse
 
 
 @rut_job_log.tracked('character models', name=1)
@@ -84,8 +82,8 @@ def port(names, pack, *, props=(), tools, source, profile, game, work, report=la
                       'materials': None, **({'collision': 'omit', 'tried': modes} if at < len(names) else {'collision': modes[0]})})
     report(f'Converting {len(units)} models from {label}')
     Path(work).mkdir(parents=True, exist_ok=True)
-    pak, ported, blocked = Characters(Reusing(tools), source, profile, tf2port.templates(profile, game, ()), work,
-                                       tf2port.surface_manifest(profile, game), whole=True).port(units, pack)
+    pak, ported, blocked = Characters(tools, source, profile, tf2port.templates(profile, game, ()), work,
+                                      tf2port.surface_manifest(profile, game), whole=True).port(units, pack)
     if blocked or not pak:
         raise ValueError('; '.join(f'{u["name"]}: {u["reason"]}' for u in blocked) or f'No {label} model could be ported')
     rule = profile['evidence']['mdl_']['route']

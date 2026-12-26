@@ -1,6 +1,9 @@
 """Every job may use every core. Only memory that is really short holds work back."""
 import os
+import subprocess
 import sys
+import threading
+import time
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -74,6 +77,38 @@ class Pool(unittest.TestCase):
         with pool, mock.patch.object(concurrency, '_available_memory', lambda: 1):
             self.assertEqual(12, len([f.result() for f in [pool.submit(nothing, n) for n in range(12)]]))
         self.assertEqual(0, pool._running)
+
+
+class Programs(unittest.TestCase):
+    def test_the_first_program_shows_what_the_others_need(self):
+        start = threading.Event()
+        with mock.patch.object(concurrency, 'program_memory', lambda pid: [60]), concurrency.ProgramPool(3) as pool:
+            self.addCleanup(start.set)
+            self.assertTrue(pool.fits())
+            first = pool.submit(start.wait)
+            self.assertFalse(pool.fits())
+            start.set()
+            first.result()
+            while pool._running:
+                time.sleep(0.001)
+            start.clear()
+            pool._most = 100
+            waiting = [pool.submit(start.wait)]
+            for free, fits in ((139, False), (140, True)):
+                with mock.patch.object(concurrency, '_available_memory', lambda: free):
+                    self.assertIs(fits, pool.fits(), free)
+            waiting += [pool.submit(start.wait) for _ in range(2)]
+            with mock.patch.object(concurrency, '_available_memory', lambda: 10**6):
+                self.assertFalse(pool.fits())
+            start.set()
+
+    def test_the_helpers_of_a_program_count_as_part_of_it(self):
+        code = 'import subprocess, sys; subprocess.run([sys.executable, "-c", "print(1, flush=True); input()"])'
+        with subprocess.Popen([sys.executable, '-c', code], stdin=subprocess.PIPE, stdout=subprocess.PIPE) as program:
+            program.stdout.readline()
+            alone, used = concurrency.process_memory(program.pid)[0], concurrency.program_memory(os.getpid())
+            program.communicate(b'\n')
+        self.assertGreater(max(used), alone)
 
 
 if __name__ == '__main__':

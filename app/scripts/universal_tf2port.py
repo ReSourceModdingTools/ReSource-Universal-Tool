@@ -20,7 +20,7 @@ import rut_paths  # noqa: E402  (finds every scripts folder and the workspace)
 
 
 import argparse
-from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures import FIRST_COMPLETED, ThreadPoolExecutor, wait
 import filecmp
 import hashlib
 import json
@@ -256,7 +256,7 @@ class Source:
     def __init__(self, tools, profile, source_id, root):
         self.tools, self.root, self.data = tools, Path(root), profile['sources'][source_id]
         self._cache = self._models = None
-        self._surfaces = {}
+        self._surfaces, self._making_surfaces = {}, threading.Lock()
         self._holders, self._contents, self._loose = {}, {}, None
         self._reading = threading.Lock()
         self._files, self._store = {}, None  # (archive, name): (file, SHA-256), and the folder that holds the files
@@ -397,6 +397,10 @@ class Source:
         """The surface names and numbers of the source game, or None. Collision triangles name surfaces by number.
 
         The file is made once for each folder: a port deletes its work folder, and other ports of this Source go on."""
+        with self._making_surfaces:
+            return self._made_surfaces(folder)
+
+    def _made_surfaces(self, folder):
         key = str(folder)
         if key not in self._surfaces and (name := self.data.get('surfaces')):
             def extract(names):
@@ -551,6 +555,13 @@ def side_by_side(work, items):
         yield from pool.map(work, items)
 
 
+class Run:
+    """Units that the porter converts together."""
+
+    def __init__(self, units, mode, pack, number):
+        self.units, self.mode, self.pack, self.number, self.result = units, mode, pack, number, None
+
+
 class Port:
     """Port units with the existing porter: 1 run for units that share packages and collision mode, then 1 merged pak."""
 
@@ -682,13 +693,12 @@ class Port:
                 out.append(found or names[name][0])
             yield sorted(out), sorted(loose)
 
-    def run(self, units, mode, pack, name):
-        self.runs += 1
-        out, options = self.work / f'run{self.runs}', self.profile['port']
+    def run(self, units, mode, pack, name, number=0, extra=()):
+        out, options = self.work / f'run{number}', self.profile['port']
         request = {'schema': 'resource-port-selection-v1', 'source_reader': 'resource-retriever', 'files': [str(u['file']) for u in units if u['type'] == 'mdl_'],
                    'packages': [str(self.source.root / p) for p in sorted({p for u in units for p in u['packages']})],
                    'assets': [{'guid': name_guid(u['source']), 'name': u['source'], 'type': 'matl', 'container_type': 'RPAK'} for u in units if u['type'] == 'matl']}
-        path = self.work / f'run{self.runs}.json'
+        path = self.work / f'run{number}.json'
         path.write_text(json.dumps(request), encoding='utf-8')
         args = ['port', '--request', path, '--output', out, '--name', name, '--target', self.source.data['target'], '--physics', mode,
                 '--material-policy', options['material_policy'], '--deduplicate', '--no-sounds', '--work-cache', self.work / 'cache']
@@ -702,7 +712,7 @@ class Port:
             args += ['--model-surface-manifest', self.surfaces]
             if surfaces := self.source.surfaces(self.work / 'surfaces'):
                 args += ['--model-source-surface-cache', surfaces]
-        result = self.tools.porter(args + (['--pack'] if pack else ['--merged-later', *(['--check-inputs'] if self.checked else [])]))
+        result = self.tools.porter([*args, *extra] + (['--pack'] if pack else ['--merged-later', *(['--check-inputs'] if self.checked else [])]))
         # Mode map can still make a model without collision. The porter records the mode it used for each model.
         records = [json.loads(p.read_text(encoding='utf-8')) for p in out.glob('*/job_*/model-conversion.json')]
         result['visual_only'] = {r['source_sha256'] for r in records if r['physics']['mode'] == 'omit'}
@@ -729,44 +739,113 @@ class Port:
 
     def port(self, units, name):
         """(pak or None, ported units, blocked units). When every unit is needed (whole), it stops at the first one that cannot be ported."""
+        self.packing_tools()
         ready, blocked = self.prepare(units)
         modes = self.profile['port']['collision']
         ready = [{**u, 'collision': u['collision'] if u.get('collision') in modes else modes[0] if u['type'] == 'mdl_' else modes[-1]} for u in ready]
-        done, groups = [], self.groups(ready)
-        stage('convert', 0, len(ready))
-        waiting = [(g['units'], g['collision'], len(groups) == 1 and not self.change) for g in groups]
-        while waiting and not (self.whole and blocked):
-            members, mode, pack = waiting.pop(0)
-            result = self.run(members, mode, pack, name)
-            if result.get('status') == 'complete':
-                done.append((result, members))
-                stage('convert', sum(len(us) for _, us in done), len(ready))
-            elif len(members) > 1:
-                # A run stops at its first problem. Halves find it in few runs, and what converts stays converted.
-                half = len(members) // 2
-                waiting[:0] = [(members[:half], mode, False), (members[half:], mode, False)]
-            elif members[0]['type'] == 'mdl_' and (left := self.other_modes(members[0], mode)):
-                waiting.insert(0, ([{**members[0], 'collision': left[0], 'tried': [*members[0].get('tried', ()), mode]}], left[0], False))
-            else:
-                blocked.append({**members[0], 'reason': porter_reason(result)})
-        if self.whole and blocked:
-            return None, [], blocked
-        if not done:
-            return None, [], blocked
-        ported = [{**u, 'collision': 'omit'} if u.get('sha256') in r['visual_only'] else u for r, us in done for u in us]
-        if len(done) == 1 and done[0][0].get('rpak'):
-            return Path(done[0][0]['rpak']), ported, blocked
-        manifests = [Path(r['manifest']) for r, _ in done]
-        if self.change:
-            manifests = self.change(manifests)
-        merged = self.tools.porter(['merge', *manifests, '--output', self.work / f'merged{self.runs}', '--name', name, '--pack', '--link'])
-        if merged.get('status') != 'complete' and not self.checked:
-            # Check the output of each run now, to find the units that cannot be packed. What converted is reused.
-            self.checked = True
-            return self.port(units, name)
-        if merged.get('status') != 'complete':
-            return None, [], blocked + [{**u, 'reason': porter_reason(merged)} for u in ported]
-        return Path(merged['rpak']), ported, blocked
+        groups = self.groups(ready)
+        runs = [self.new_run(g['units'], g['collision'], len(groups) == 1 and not self.change) for g in groups]
+        while True:
+            self.convert(runs, blocked, name)
+            if not runs or (self.whole and blocked):
+                return None, [], blocked
+            ported = [{**u, 'collision': 'omit'} if u.get('sha256') in r.result['visual_only'] else u for r in runs for u in r.units]
+            if len(runs) == 1 and runs[0].result.get('rpak'):
+                return Path(runs[0].result['rpak']), ported, blocked
+            manifests = [Path(r.result['manifest']) for r in runs]
+            if self.change:
+                manifests = self.change(manifests)
+            merged = self.merge(self.new_folder(), manifests, name, '--pack')
+            if merged.get('status') == 'complete':
+                return Path(merged['rpak']), ported, blocked
+            reason = porter_reason(merged)
+            say(f'The {len(runs)} converted parts cannot be packed together: {reason}')
+            if self.checked or not self.find_unpackable(runs, blocked, name):
+                return None, [], blocked + [{**u, 'reason': reason} for u in ported]
+
+    def packing_tools(self):
+        """Stop before any work when a program that packs and checks the result is missing."""
+        lacking = [row for row in self.tools.porter(['dependencies']).get('dependencies', ()) if not row['exists']]
+        if lacking:
+            raise RuntimeError('Nothing can be packed, a program is missing: ' + '; '.join(
+                f'{row["id"]} ({row["description"]})' + (f' at {row["path"]}' if row['path'] else '') for row in lacking))
+
+    def new_run(self, units, mode, pack=False):
+        self.runs += 1
+        return Run(units, mode, pack, self.runs)
+
+    def new_folder(self):
+        self.runs += 1
+        return self.work / f'merged{self.runs}'
+
+    def merge(self, folder, manifests, name, *options):
+        return self.tools.porter(['merge', *manifests, '--output', folder, '--name', name, '--link', *options])
+
+    def extra(self, run, earlier):
+        """More porter options for a run, or None while it has to wait for one of the earlier runs."""
+        return []
+
+    def convert(self, runs, blocked, name):
+        """Convert every run without a result, together as far as memory allows. runs keeps its order, so the pak does not
+        depend on which run ends first. Runs that fail leave it; what cannot be ported goes to blocked."""
+        _porter_modules()
+        from resource_model.concurrency import ProgramPool
+
+        total = sum(len(r.units) for r in runs)
+        report = lambda: stage('convert', sum(len(r.units) for r in runs if r.result), total)  # noqa: E731
+        report()
+        started = {}
+        with ProgramPool() as pool:
+            while True:
+                full = False
+                for at, run in enumerate(runs) if not (self.whole and blocked) else ():
+                    if run.result or run in started.values() or (extra := self.extra(run, runs[:at])) is None:
+                        continue
+                    if full := not pool.fits():
+                        break
+                    started[pool.submit(self.run, run.units, run.mode, run.pack, name, run.number, extra)] = run
+                if not started:
+                    return
+                # Memory can also become free without the end of a run.
+                for future in wait(started, timeout=1 if full else None, return_when=FIRST_COMPLETED).done:
+                    self.settle(runs, started.pop(future), future.result(), blocked)
+                    report()
+
+    def settle(self, runs, run, result, blocked):
+        """Keep the result of a run, or put what is to be tried next in its place."""
+        if result.get('status') == 'complete':
+            run.result = result
+            return
+        members, retry = run.units, []
+        if len(members) > 1:
+            # A run stops at its first problem. Halves find it in few runs, and what converts stays converted.
+            half = len(members) // 2
+            retry = [self.new_run(part, run.mode) for part in (members[:half], members[half:])]
+        elif members[0]['type'] == 'mdl_' and (left := self.other_modes(members[0], run.mode)):
+            retry = [self.new_run([{**members[0], 'collision': left[0], 'tried': [*members[0].get('tried', ()), run.mode]}], left[0])]
+        else:
+            blocked.append({**members[0], 'reason': porter_reason(result)})
+        at = runs.index(run)
+        runs[at:at + 1] = retry
+
+    def find_unpackable(self, runs, blocked, name):
+        """Check what each run converted on its own, without converting it again. Returns whether a run was at fault."""
+        self.checked = True
+        _porter_modules()
+        from resource_model.concurrency import ProgramPool
+
+        at_fault, waiting, started = False, list(runs), {}
+        with ProgramPool() as pool:
+            while waiting or started:
+                while waiting and pool.fits():
+                    run = waiting.pop(0)
+                    started[pool.submit(self.merge, self.new_folder(), [run.result['manifest']], name)] = run
+                for future in wait(started, timeout=1 if waiting else None, return_when=FIRST_COMPLETED).done:
+                    run, result = started.pop(future), future.result()
+                    if result.get('status') != 'complete':
+                        at_fault = True
+                        self.settle(runs, run, result, blocked)
+        return at_fault
 
 
 def porter_reason(result):

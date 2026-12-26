@@ -231,13 +231,14 @@ class PortRetries(unittest.TestCase):
     def port(self, bad, count=64, whole=False, modes=('map', 'omit')):
         port = bundled.tf2port.Port.__new__(bundled.tf2port.Port)
         port.profile, port.change, port.whole, port.runs = {'port': {'collision': list(modes)}}, None, whole, 0
+        port.checked = False
         port.tools = mock.Mock(porter=mock.Mock(return_value={'status': 'complete', 'rpak': 'merged.rpak'}))
         port.work = Path('work')
         port.prepare = lambda units: (units, [])
         port.groups = lambda units: [{'collision': 'map', 'units': units}]
         port.asked = []
 
-        def run(units, mode, pack, name):
+        def run(units, mode, pack, name, number, extra):
             port.asked.append((len(units), mode))
             failed = [u['name'] for u in units if mode in bad.get(u['name'], ())]
             if failed:
@@ -263,11 +264,13 @@ class PortRetries(unittest.TestCase):
         self.assertEqual((len(ported), blocked), (64, []))
         self.assertEqual([u['name'] for u in ported if u['collision'] == 'omit'], ['m3'])
 
-    def test_a_port_that_needs_every_model_stops_at_the_first_bad_one(self):
+    def test_a_port_that_needs_every_model_starts_nothing_after_a_bad_one(self):
         everything = {f'm{i}': ('map', 'omit') for i in range(64)}
         port, pak, _, blocked = self.port(everything, whole=True)
-        self.assertEqual((pak, len(blocked)), (None, 1))
-        self.assertLessEqual(len(port.asked), 8)
+        self.assertIsNone(pak)
+        self.assertTrue(blocked)
+        # Without the stop: 127 runs to take the batch apart, and 64 more without collision.
+        self.assertLess(len(port.asked), 127 + 64)
 
 
 class CamoSlot(unittest.TestCase):

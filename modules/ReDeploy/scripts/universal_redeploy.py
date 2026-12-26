@@ -72,7 +72,7 @@ def configure(profile=None, use_settings=False):
     global PROFILE, MODS_DIR, STATUS_LIST, REQUIRED_LIST, SETTINGS_FILE, MAX_MODS_TO_LOAD, HIDDEN_PREFIX
     global REQUIRED_KEYS, ID_KEY, ID_NORMALIZE, STATUS, SETTINGS_LISTS, SCRIPT_ROOT, SCRIPT_LIST, SCRIPT_LIST_KEY
     global SEARCH_PATH_STATES, ORDER_BASIS, PAKS, PAKS_DIR, OVERRIDES, OVERRIDES_DIR, CONFLICT_RULES, MANIFEST
-    global BACKUPS, BACKUP_DIR, INSTALL, GAME
+    global BACKUPS, BACKUP_DIR, INSTALL, GAME, SOUNDS
     data = json.loads(PROFILE_FILE.read_text(encoding='utf-8-sig'))
     if use_settings:
         try:
@@ -95,7 +95,7 @@ def configure(profile=None, use_settings=False):
     b = data['backups']
     BACKUP_DIR = b['dir']
     BACKUPS = Store(b['dir'], b['prefix'], JOURNAL_SCHEMA, b['journal'], b['before'])
-    INSTALL, GAME = data['install'], data['game']
+    INSTALL, GAME, SOUNDS = data['install'], data['game'], data['sound_banks']
     return data
 
 
@@ -371,6 +371,33 @@ def _engine_slots(rpaks, loaded):
     return out, unread
 
 
+def _bank_list(path):
+    """The names in a banks.rson."""
+    return re.findall(r'^\s*name\s*:\s*"([^"]+)"', _text(path), re.M) if path.is_file() else []
+
+
+def sound_files(game, lists, added=()):
+    """How many sound files the game keeps open with these banks.rson files, by bank. added: files about to be installed."""
+    folder = PurePosixPath(SOUNDS['dir'])
+    names = {f.name.casefold() for f in (game / folder).iterdir() if f.is_file()} if (game / folder).is_dir() else set()
+    names |= {PurePosixPath(a).name.casefold() for a in added if PurePosixPath(a).parent == folder}
+    banks = {}
+    for bank in sorted({b.casefold() for path in lists for b in _bank_list(path)}):
+        kinds = {}
+        for name in names:
+            found = re.fullmatch(re.escape(bank) + r'(?:_(?!patch_)([a-z]+))?(?:_patch_\d+)?(\.\w+)', name)
+            if found and found[2] in (SOUNDS['bank_suffix'], SOUNDS['stream_suffix']):
+                kinds[found[1]] = kinds.get(found[1], 0) + 1
+        shared = sum(kinds.pop(kind, 0) for kind in (None, SOUNDS['stream_word']))
+        banks[bank] = shared + max(kinds.values(), default=0)  # 1 language at a time
+    return {'open': sum(banks.values()), 'limit': SOUNDS['max_open_files'], 'banks': banks}
+
+
+def _sound_text(count):
+    return (f'The sound banks of the enabled mods need {count["open"]} open files and the game can keep {count["limit"]} open. '
+            'The banks past that make no sound, and the game stops with "is not a Miles Stream". Disable a mod with a sound bank')
+
+
 def _paks(game, root, rel_files):
     """Pak lists, residency and stream references of one mod, per pak read folder."""
     out, scoped, issues = {}, set(), []
@@ -582,6 +609,13 @@ def scan(game, *, verify=False, files=False):
         mod['depends_on'] = sorted({p['mod'] for r in result['dependencies'] if r['mod'] == mod['folder'] for p in r['providers']})
         mod['needed_by'] = sorted({r['mod'] for r in result['dependencies'] if any(p['mod'] == mod['folder'] for p in r['providers'])})
     result['conflicts'] = conflicts(mods, result['dependencies'])
+    bank_mods = [m for m in mods if m['load_state'] == 'enabled' and any(r['path'] == SOUNDS['mod_list'] for r in m['_files'])]
+    count = sound_files(game, [game / SOUNDS['game_list'], *(Path(m['path']) / SOUNDS['mod_list'] for m in bank_mods)])
+    result['sound_files'] = count
+    if (rule := _rule('sound_files')) and count['open'] > count['limit']:
+        result['conflicts'].append({
+            'kind': 'sound_files', 'severity': rule.get('severity', 'warning'), 'key': SOUNDS['dir'],
+            'mods': [m['folder'] for m in bank_mods], 'winner': None, 'message': _sound_text(count)})
     result['unreadable'] = unreadable
     result['loose_files'] = loose
     result['totals'] = {
@@ -1037,6 +1071,12 @@ def install_plan(game, source, *, folder=None, replace=False):
             collisions.append({'kind': 'mod_folder', 'blocking': not replace, 'path': target,
                                'message': 'Mod folder exists' + ('; replaced, stale files removed' if replace else '; pass --replace to update it')})
     planned = {rel.casefold() for _, rel in entries}
+    if _rule('sound_files'):  # with every mod of the source enabled
+        kept = [m for m in installed if m['load_state'] == 'enabled' and m['folder'].casefold() not in {x['folder'].casefold() for x in mods}]
+        count = sound_files(game, [game / SOUNDS['game_list'], *(Path(m['path']) / SOUNDS['mod_list'] for m in kept),
+                                   *(root / SOUNDS['mod_list'] for root in roots)], [rel for _, rel in entries])
+        if count['open'] > count['limit'] and any((root / SOUNDS['mod_list']).is_file() for root in roots):
+            collisions.append({'kind': 'sound_files', 'blocking': False, 'path': SOUNDS['dir'], 'message': _sound_text(count)})
     copy, identical, overwrite = [], [], []
     for src, rel in entries:
         dest = game / rel

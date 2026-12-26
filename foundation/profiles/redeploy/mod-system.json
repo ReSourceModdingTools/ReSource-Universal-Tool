@@ -71,12 +71,28 @@
       }
     }
   },
+  "sound_banks": {
+    "_doc": "Miles banks. The game loads the banks of its own list and of the list of every enabled mod at startup and keeps their files open. max_open_files: CSOM_MAX_OPENED_FILES in the SDK's codecs/miles/miles_impl.cpp; CSOM_MilesAsync_OpenOrFindFile gives no handle past it and never frees one, and the bank then fails with 'is not a Miles Stream'. A bank opens itself, its stream files and the files of 1 language, with their patches.",
+    "dir": "audio/ship",
+    "game_list": "platform/scripts/audio/banks.rson",
+    "mod_list": "scripts/audio/banks.rson",
+    "bank_suffix": ".mbnk",
+    "stream_suffix": ".mstr",
+    "stream_word": "stream",
+    "max_open_files": 32
+  },
   "conflicts": {
     "_doc": "Per kind: enabled, severity, load_states of the mods compared, winner (first | last | none).",
     "duplicate_id": {"enabled": true, "severity": "error", "winner": "first"},
     "shadowed_file": {"enabled": true, "severity": "warning", "load_states": ["enabled", "disabled"], "winner": "first"},
     "override_file": {"enabled": true, "severity": "warning", "winner": "last"},
     "pak_name": {"enabled": true, "severity": "warning", "load_states": ["enabled"], "winner": "none"},
+    "sound_files": {
+      "_doc": "The enabled mods bring more sound banks than the game can keep open (sound_banks.max_open_files).",
+      "enabled": true,
+      "severity": "error",
+      "winner": "none"
+    },
     "engine_slot": {
       "_doc": "A loaded mod reads an engine slot (font face of a ui text style) that only other mods fill (rui_engine_slots.py). game_paks: the packages of the game that fill slots. on_disable: warn | refuse (refuse needs --force).",
       "enabled": true, "severity": "error", "load_states": ["enabled"], "winner": "none", "game_paks": ["ui*.rpak"],

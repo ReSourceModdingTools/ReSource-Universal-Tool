@@ -304,6 +304,10 @@ def install(game, wanted, chosen=None, update=False, report=lambda text: None):
                     row['plugins'].append(value['transaction'])
                     row['notes'] += [f"{note['plugin']}: {note['detail']}" for note in value.get('notes', [])]
             if output:
+                for clash in redeploy.install_plan(game, output, replace=True)['collisions']:
+                    if clash['kind'] == 'sound_files':
+                        report('Warning: ' + clash['message'])
+                        row['notes'].append(clash['message'])
                 value = redeploy.install(game, output, replace=True)
                 if not value['ok']:
                     raise ValueError('; '.join(e['message'] for e in value['errors']))

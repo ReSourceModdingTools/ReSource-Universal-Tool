@@ -98,8 +98,9 @@ def _flag(row, name):
     return 'true' if str(values.get(name, '0')).strip('"') == '1' else 'false'
 
 
-def script(rows, properties, kinds, models, dome):
-    """The script with the data of the Titans: their classes, the loadouts of the source game, the NPC types and the models to load."""
+def script(rows, properties, kinds, models, dome, texts):
+    """The script with the data of the Titans: their classes, the loadouts of the source game, the NPC types, the models to load and
+    the texts {'#KEY': text} that the scripts show."""
     known = {row['id'] for row in rows}
     classes = [[f'settings = $"{titan_classes.route(r["id"])}"', f'name = {quote(r["id"])}', f'path = {quote(titan_classes.route(r["id"]))}',
                 *(f'{field} = {_flag(r, key)}' for field, key in FLAGS.items()),
@@ -114,9 +115,12 @@ def script(rows, properties, kinds, models, dome):
                          *(f'{key} = $"{titan_classes.route(name)}"' for key, name in sets.items() if name in known),
                          *(f'{key} = {quote(row[key])}' for key in PARTS)])
     prefix = 'ResourceTF2TitanData_'
-    out = [f'global function {prefix}{name}' for name in ('Classes', 'Loadouts', 'Types', 'Models', 'Dome')] + ['', STRUCTS]
+    out = [f'global function {prefix}{name}' for name in ('Classes', 'Loadouts', 'Types', 'Models', 'Dome', 'Label')] + ['', STRUCTS]
     out += _list('ResourceTF2TitanClass', prefix + 'Classes', classes) + _list('ResourceTF2TitanLoadout', prefix + 'Loadouts', loadouts)
     for kind, name, values in (('string', 'Types', [quote(k) for k in kinds]), ('asset', 'Models', [f'$"{m}"' for m in models])):
         out += [f'array<{kind}> function {prefix}{name}()', '{', '\treturn [', *(f'\t\t{v},' for v in values), '\t]', '}', '']
     out += [f'asset function {prefix}Dome()', '{', f'\treturn $"{dome}"', '}', '']
+    out += [f'string function {prefix}Label( string key )', '{', '\tswitch ( key )', '\t{',
+            *(line for key, text in texts.items() for line in (f'\t\tcase {quote(key)}:', f'\t\t\treturn {quote(text)}', '')),
+            '\t}', '', '\treturn key', '}', '']
     return '\n'.join(out)

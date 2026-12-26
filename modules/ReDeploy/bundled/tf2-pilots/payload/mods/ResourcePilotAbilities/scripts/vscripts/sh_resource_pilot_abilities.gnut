@@ -27,6 +27,7 @@ void function ResourcePilotAbilities_Register()
     file.registered = true
     ResourceTF2Battery_Register()
     ResourceTF2Boost_RegisterNetworkVars()
+    ResourceTF2Cloak_RegisterNetworking()
     ResourceTF2Phase_Register()
     PrecacheModel( $"models/weapons/kunai/w_kunai_projectile.mdl" )
     PrecacheModel( $"models/robots/turret_hitscan/turret_hitscan.mdl" )

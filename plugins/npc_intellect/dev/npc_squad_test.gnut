@@ -83,6 +83,8 @@ global function DEV_NpcClips
 global function DEV_TestClip
 global function DEV_TestAllClips
 global function DEV_TestFaces
+global function DEV_TestSkins
+global function DEV_TestSkinMix
 global function DEV_DebugMark
 global function DEV_DebugReport
 global function DEV_TestIdle
@@ -515,6 +517,8 @@ void function DEV_NpcHelp()
 	printt( "DEV_TestClip( use )              plays 1 use" )
 	printt( "DEV_TestAllClips()               plays every use, 1 after the other" )
 	printt( "DEV_TestFaces()                  faces for each state of mind" )
+	printt( "DEV_TestSkins( row, skin )       skins of outfit.json, \"every\" side by side" )
+	printt( "DEV_TestSkinMix( mixed )         who spawns next wears any skin" )
 	// stealth, security, doors, wounds, ropes
 	printt( "--- stealth" )
 	printt( "DEV_TestIdle( routine )          routines of calm soldiers: sit, console, lean, perimeter, stroll, visit, talk ... or all" )
@@ -4174,4 +4178,187 @@ void function DEV_NpcSetting( string dataFile, string pointer, var value = null 
 		return
 	}
 	printt( "NPC test: now", NpcTest_Text( NpcTest_Setting( dataFile, pointer ) ), "until the game is closed" )
+}
+
+// ---- skins of the ported models
+
+// Which living NPC wears the skins of a row in outfit.json. A row that is not here is shown on props.
+const array<string> NPCTEST_SKIN_ROWS = [ "imc_grunt", "militia_grunt", "grunt_specialist", "spectre", "stalker", "reaper", "tick" ]
+const array<string> NPCTEST_SKIN_CLASSES = [ "npc_soldier", "npc_soldier", "npc_soldier", "npc_spectre", "npc_stalker", "npc_super_spectre", "npc_frag_drone" ]
+const array<string> NPCTEST_SKIN_SETTINGS = [ "npc_soldier", "npc_soldier", "npc_soldier", "npc_spectre_tf2_port", "npc_stalker_tf2_port", "npc_super_spectre_tf2_port", "npc_frag_drone_tf2_port" ]
+
+// The names of the models with the skins that the level has loaded.
+array<string> function NpcTest_SkinModels( table row )
+{
+	array<string> names = []
+	if ( "swap" in row )
+	{
+		table swap = expect table( row.swap )
+		foreach ( part, model in swap )
+		{
+			array several = []
+			if ( typeof( model ) == "array" )
+				several = expect array( model )
+			else
+				several.append( model )
+			foreach ( item in several )
+				names.append( string( item ) )
+		}
+	}
+	array parts = expect array( row.models )
+	foreach ( item in parts )
+		names.append( string( item ) )
+	array<string> models = []
+	foreach ( string name in names )
+	{
+		if ( name.find( ".rmdl" ) != -1 && !models.contains( name ) && ModelIsPrecached( CastStringToAsset( name ) ) )
+			models.append( name )
+	}
+	models.sort()
+	return models
+}
+
+void function NpcTest_WearSkin( entity wearer, string skin )
+{
+	int index = wearer.GetSkinIndexByName( skin )
+	if ( index < 0 )
+		printt( "NPC test:", wearer.GetModelName(), "has no skin", skin )
+	else
+		wearer.SetSkin( index )
+}
+
+entity function NpcTest_SkinProp( string model, string skin, vector place, vector angles )
+{
+	entity prop = CreatePropDynamic( CastStringToAsset( model ), place, angles, 0 )
+	NpcTest_WearSkin( prop, skin )
+	if ( prop.Anim_HasActivity( "ACT_IDLE" ) )
+		prop.Anim_Play( "ACT_IDLE" )
+	file.testSpawned.append( prop )
+	return prop
+}
+
+float function NpcTest_Width( entity shown )
+{
+	vector size = shown.GetBoundingMaxs() - shown.GetBoundingMins()
+	return max( max( size.x, size.y ), 40.0 ) + 24.0
+}
+
+// 1 skin by name on every model of the row, "" is the original. "every": each model in all of them side by side, the
+// original first, 1 line for each model.
+// Console: script DEV_TestSkins( "spectre", "Riot" )
+void function DEV_TestSkins( string row = "imc_grunt", string skin = "every" )
+{
+	thread TestSkins_Thread( row, skin )
+}
+
+void function TestSkins_Thread( string id, string skin )
+{
+	int run = NpcTest_Begin( "skins, " + id, skin == "every" ? "the same model in each skin, from left to right as listed below" : "each model of this kind in the skin " + skin, "outfit.assigned" )
+	entity player = NpcTest_Player()
+	var found = NpcTest_Setting( "outfit.json", "/skins" )
+	if ( typeof( found ) != "array" )
+		return
+	array rows = expect array( found )
+	array<string> models = []
+	foreach ( item in rows )
+	{
+		table row = expect table( item )
+		if ( string( row.id ) == id )
+			models = NpcTest_SkinModels( row )
+	}
+	if ( models.len() == 0 )
+	{
+		printt( "NPC test: this level has no model with skins of", id )
+		return
+	}
+
+	vector forward = AnglesToForward( <0, player.EyeAngles().y, 0> )
+	vector right = AnglesToRight( <0, player.EyeAngles().y, 0> )
+	vector angles = <0, player.EyeAngles().y + 180.0, 0>
+	if ( skin == "every" )
+	{
+		float ahead = 300.0
+		foreach ( string model in models )
+		{
+			entity first = NpcTest_SkinProp( model, "", player.GetOrigin() + forward * ahead, angles )
+			float width = NpcTest_Width( first )
+			array<string> names = [ "" ]
+			array<string> known = NpcTest_SkinNames( id )
+			for ( int index = 1; index < first.GetSkinCount(); index++ )
+			{
+				foreach ( string name in known )
+				{
+					if ( first.GetSkinIndexByName( name ) == index )
+						names.append( name )
+				}
+			}
+			ahead += width
+			foreach ( int i, string name in names )
+			{
+				vector place = player.GetOrigin() + forward * ahead + right * width * ( i - ( names.len() - 1 ) / 2.0 )
+				entity shown = i == 0 ? first : NpcTest_SkinProp( model, name, place, angles )
+				shown.SetOrigin( place )
+				printt( "NPC test: skin", i + 1, name == "" ? "Original" : name, model )
+			}
+		}
+		return
+	}
+
+	int kind = NPCTEST_SKIN_ROWS.find( id )
+	float across = 0.0
+	foreach ( string model in models )
+	{
+		entity shown
+		if ( kind == -1 )
+		{
+			shown = NpcTest_SkinProp( model, skin, player.GetOrigin() + forward * 300.0 + right * across, angles )
+		}
+		else
+		{
+			shown = CreateNPC( NPCTEST_SKIN_CLASSES[kind], player.GetTeam(), NpcTest_Place( player, 300.0, across ), angles )
+			SetSpawnOption_AISettings( shown, NPCTEST_SKIN_SETTINGS[kind] )
+			DispatchSpawn( shown )
+			file.testSpawned.append( shown )
+			shown.SetModel( CastStringToAsset( model ) )
+			NpcTest_Call( "outfit.wear_skin", { soldier = shown, skin = skin } )
+		}
+		across += NpcTest_Width( shown )
+		printt( "NPC test: skin", shown.GetSkin(), "of", shown.GetSkinCount(), skin == "" ? "Original" : skin, shown.GetModelName() )
+	}
+}
+
+// The skins of a row of outfit.json, without the original.
+array<string> function NpcTest_SkinNames( string id )
+{
+	array<string> names = []
+	var found = NpcTest_Setting( "outfit.json", "/skins" )
+	if ( typeof( found ) != "array" )
+		return names
+	array rows = expect array( found )
+	foreach ( item in rows )
+	{
+		table row = expect table( item )
+		if ( string( row.id ) != id )
+			continue
+		table shares = expect table( row.shares )
+		foreach ( name, share in shares )
+		{
+			if ( string( name ) != "" )
+				names.append( string( name ) )
+		}
+	}
+	return names
+}
+
+// How many of those who come next wear each skin: every skin alike, or as outfit.json has it.
+// Console: script DEV_TestSkinMix( true )
+void function DEV_TestSkinMix( bool mixed = true )
+{
+	array<string> ids = NpcTest_Ids( "outfit.json", "/skins" )
+	foreach ( string id in ids )
+	{
+		foreach ( string name in NpcTest_SkinNames( id ) )
+			NpcTest_Call( "outfit.skin_share", { row = id, skin = name, share = mixed ? 1.0 : 0.0 } )
+	}
+	printt( "NPC test: who spawns from now on wears", mixed ? "any skin of his model" : "the original" )
 }

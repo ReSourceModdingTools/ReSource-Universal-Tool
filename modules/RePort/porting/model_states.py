@@ -11,7 +11,6 @@ import json
 from pathlib import Path
 import struct
 
-import manifest_core
 from studio_skins import SKINS, skin_names
 from vmt_recipe_registry import items
 
@@ -41,6 +40,16 @@ def textures(studio):
             for name, guid in [struct.unpack_from(TEXTURE, studio, at)]]
 
 
+def state_name(state, name):
+    """The name of a skin in a state. Without a state it keeps its name."""
+    return '_'.join(filter(None, (state, name)))
+
+
+def stateless(names):
+    """How many of the skins with these names come before the first state: each state has that many again."""
+    return next((names.index(state) for state, _ in items('weak_spot_colors') if state in names), len(names))
+
+
 def with_states(studio, states):
     """The model with all its skins again for each of states, (name, {material GUID: (material name, GUID)})."""
     studio = bytearray(studio)
@@ -60,7 +69,7 @@ def with_states(studio, states):
                 types.append(types[slot])
                 have = [*have, materials[guid]]
         rows += [tuple(moved.get(v, v) for v in row) for row in base]
-        names += [state if not i else f'{state}_{names[i]}' for i in range(count)]
+        names += [state_name(state, names[i]) for i in range(count)]
 
     def append(data):
         studio.extend(b'\0' * (-len(studio) % 4))
@@ -114,6 +123,7 @@ def _variants(receipt, entry, assets):
 
 def add(run, manifest, data):
     """Give the models of a finished port the skins for their weak spot materials. Returns the names of the changed models."""
+    import manifest_core
     from port_dedup import order_entries_for_packing
     from resource_model.identity import asset_guid
 

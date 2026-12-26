@@ -403,6 +403,14 @@ SQRESULT ClientScript_ResourceMaterial_TestEnableBindingFor(HSQUIRRELVM vm)
                               material && callbacks.enableBindingFor(material));
 }
 
+SQRESULT ClientScript_ResourceMaterial_SetCloakLook(HSQUIRRELVM vm)
+{
+    std::uint32_t handle = UINT32_MAX;
+    SQBool on = false;
+    return PushResult(vm, IsClientVM(vm) && callbacks.setCloakLook && ReadEntity(vm, handle) &&
+                              SQ_SUCCEEDED(squirrel->StackGetBool(vm, 3, &on)) && callbacks.setCloakLook(handle, on));
+}
+
 void Register(CSquirrelVM *const vm)
 {
     if (!squirrel || !vm || vm->GetContext() != SQCONTEXT::CLIENT)
@@ -480,6 +488,15 @@ void Register(CSquirrelVM *const vm)
                     ClientScript_ResourceMaterial_TestObservationStatus);
         if (SQ_FAILED(squirrel->RegisterFunction(vm, &start, true)) ||
             SQ_FAILED(squirrel->RegisterFunction(vm, &status, true)))
+            return;
+    }
+    if (callbacks.setCloakLook)
+    {
+        static ScriptFunctionBinding_t cloakLook;
+        cloakLook.Init("ResourceMaterial_SetCloakLook", "Client_Script_ResourceMaterial_SetCloakLook",
+                       "Draws the cloak of an entity with the look that an enabled mod brings, or as the game does.", "bool",
+                       "entity target, bool on", false, ClientScript_ResourceMaterial_SetCloakLook);
+        if (SQ_FAILED(squirrel->RegisterFunction(vm, &cloakLook, true)))
             return;
     }
     if (callbacks.projectWorldDecal)

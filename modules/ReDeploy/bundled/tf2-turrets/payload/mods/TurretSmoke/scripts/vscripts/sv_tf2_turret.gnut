@@ -14,10 +14,21 @@ struct
 {
     bool ownerFxError
 } file
+// The turrets nobody places here: for scripts and maps, with the same looks.
+const array<asset> TURRET_MODELS = [
+    $"@models/robots/turret_plasma/turret_plasma.mdl@",
+    $"@models/robots/turret_rocket/turret_rocket.mdl@",
+    $"@models/robots/turret_heavy/turret_heavy.mdl@",
+    $"@models/robots/turret_heavy/turret_heavy_large.mdl@",
+    $"@models/robotics_r2/heavy_turret/mega_turret.mdl@",
+    $"@models/turrets/turret_imc_lrg.mdl@"
+]
 
 void function CodeCallback_TurretSmoke_ModInit()
 {
     PrecacheModel( TURRET_SMOKE_MODEL )
+    foreach ( asset model in TURRET_MODELS )
+        PrecacheModel( model )
     PrecacheParticleSystem( TURRET_SMOKE_AIM_LASER )
     PrecacheParticleSystem( TURRET_SMOKE_MUZZLE_FLASH )
     PrecacheWeapon( TURRET_SMOKE_WEAPON )

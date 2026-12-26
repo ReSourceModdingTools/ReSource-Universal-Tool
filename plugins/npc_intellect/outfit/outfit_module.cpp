@@ -27,6 +27,7 @@ constexpr const char* kWeaponTask = "outfit.weapon_real";
 constexpr const char* kSecondWeaponTask = "outfit.second_weapon";
 constexpr const char* kBodygroupTask = "outfit.bodygroup";
 constexpr const char* kSkinTask = "outfit.skin";
+constexpr const char* kNamedSkinTask = "outfit.named_skin";
 constexpr const char* kTopHealthTask = "outfit.top_health";
 constexpr const char* kImmuneTask = "outfit.immune";
 
@@ -47,6 +48,13 @@ class OutfitModule final : public Module, public Outfits
             [this](Handle soldier, const std::string& role, std::string& error) {
                 return assign(soldier, role, error);
             },
+            [this](Handle npc, const std::string& skin, std::string& error) {
+                if (hands_ && wear_skin(npc, skin, false))
+                    return true;
+                error = "his model has no skin " + skin;
+                return false;
+            },
+            [this](Handle npc) { return hands_ ? hands_->model_of(npc) : std::string(); },
             &problems);
         for (const std::string& problem : problems)
             plugin::warn("outfit: script cannot use %s", problem.c_str());
@@ -76,6 +84,7 @@ class OutfitModule final : public Module, public Outfits
         book_.clear();
         handles_.clear();
         waiting_.clear();
+        skins_.clear();
         health_.clear();
         immune_.clear();
         told_.clear();
@@ -90,6 +99,7 @@ class OutfitModule final : public Module, public Outfits
             return;
         book_.forget(known->second);
         waiting_.erase(known->second);
+        skins_.erase(known->second);
         health_.erase(known->second);
         immune_.erase(known->second);
         handles_.erase(known);
@@ -104,9 +114,10 @@ class OutfitModule final : public Module, public Outfits
         {
             book_.forget(handle);
             health_.erase(handle);
+            skins_.erase(handle);
             handle = snapshot.handle;
         }
-        if (!book_.decided(handle))
+        if (!book_.decided(handle) || !skins_.contains(handle))
             waiting_.insert(handle);
     }
 
@@ -121,7 +132,11 @@ class OutfitModule final : public Module, public Outfits
             return;
         // Weapons and models change here and not in the middle of a decision.
         for (const Handle who : std::exchange(waiting_, {}))
-            dress(who, {}, nullptr);
+        {
+            if (!book_.decided(who))
+                dress(who, {}, nullptr);
+            draw_skin(who);
+        }
         if (looked_ && now < *looked_ + book_.settings().interval)
             return;
         const double passed = looked_ ? now - *looked_ : 0;
@@ -169,8 +184,48 @@ class OutfitModule final : public Module, public Outfits
         else if (!hands_ || !squads_)
             error = "the soldiers cannot be reached yet";
         else
-            return dress(who, role, &error);
+        {
+            if (!dress(who, role, &error))
+                return false;
+            // The role can come with another model.
+            if (const auto worn = skins_.find(who); worn != skins_.end() && !worn->second.empty())
+                wear_skin(who, worn->second, false);
+            return true;
+        }
         return false;
+    }
+
+    // Once for each NPC, also for those without a squad: the skin his model's row in outfit.json draws for him.
+    void draw_skin(Handle who)
+    {
+        if (skins_.contains(who))
+            return;
+        std::string& skin = skins_[who];
+        if (const SkinRow* const row = book_.skins_of(hands_->model_of(who)))
+            skin = OutfitBook::draw_skin(*row, host_->kernel().stream("skin", who));
+        if (!skin.empty() && !wear_skin(who, skin, true))
+            once("no model of this level has the skin " + skin + " for " + hands_->model_of(who));
+    }
+
+    // drawn: whoever a level script gave a skin keeps it.
+    bool wear_skin(Handle who, const std::string& skin, bool drawn)
+    {
+        Event facts;
+        facts.source = who;
+        facts.time = host_->time();
+        facts.set("skin", std::string_view(skin)).set("drawn", drawn ? 1.0 : 0.0);
+        bool worn = run(kNamedSkinTask, facts);
+        const std::string has = hands_->model_of(who);
+        if (const SkinRow* const row = worn ? nullptr : book_.skins_of(has))
+            for (const auto& [from, to] : row->swap)
+                if (has != to && has.find(from) != std::string::npos && hands_->give_model(who, to))
+                {
+                    worn = run(kNamedSkinTask, facts);
+                    break;
+                }
+        if (worn)
+            skins_[who] = skin;
+        return worn;
     }
 
     // Without a role: his first look, by chance. False: not now, or never.
@@ -407,6 +462,7 @@ class OutfitModule final : public Module, public Outfits
     OutfitBook book_;
     std::map<void*, Handle> handles_;
     std::set<Handle> waiting_;
+    std::map<Handle, std::string> skins_; // the named skin of whoever was looked at, empty: his own
     std::map<Handle, Health> health_;
     std::set<Handle> immune_; // whose role takes nothing from some damage
     std::set<std::string> told_;

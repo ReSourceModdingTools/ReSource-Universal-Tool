@@ -2,6 +2,7 @@ When: "SERVER || CLIENT"
 Scripts:
 [
     weapons/resource_tf2_native_abi.gnut
+    weapons/resource_tf2_cloak_look.gnut
     weapons/resource_tf2_cloak.gnut
     weapons/resource_tf2_sh_stim.gnut
     weapons/resource_tf2_sh_deployable.gnut

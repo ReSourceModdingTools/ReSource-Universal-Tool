@@ -2,11 +2,14 @@
 
 Every skin the model has stays where it is. Behind them comes 1 block per look, in the order of the rules file, with
 all skins of the model again in that look: skin = look number * skins of the model + skin, where look 0 is the
-original. So a model with a weak spot skin has that weak spot in every look. A skin has the name of its look, and the
-name of the model's own skin behind it if that is not the first.
+original. A skin has the name of its look, and the name of the model's own skin behind it if that is not the first.
+The skins of model_states (weak spots in a color) stay behind all of these: each color has every look again, because
+the script that shows a color adds it to the skin the model wears.
 
 A look has its own textures only where the recolor changes them. Everything else (normals, gloss, light maps, depth
 materials, shaders) is shared with the original.
+
+A model the rules do not name gets the looks too when it wears a material they change, like the limbs of a robot.
 """
 
 from __future__ import annotations
@@ -18,6 +21,7 @@ import os
 from pathlib import Path
 import shutil
 
+import model_states
 import texture_recolor
 from resource_model.identity import asset_guid
 from studio_skins import set_skins, skin_names, skins, textures
@@ -70,10 +74,10 @@ def _source(ports, folder):
 
 
 def _recolored(ports, rules_files, folder, workers, report):
-    """{material name in the rules: [(look, suffix, {texture slot: file})]} and {model stem: looks}"""
+    """{material name in the rules: [(look, suffix, {texture slot: file})]} and {the same name: looks of its rules file}"""
     source = folder / 'source'
     _source(ports, source)
-    looks, done, jobs = {}, {}, {}
+    looks, done, jobs, seen = {}, {}, {}, set()
     with ProcessPoolExecutor(workers) as pool:
         for file in rules_files:
             rules = file if isinstance(file, dict) else _read(file)
@@ -84,9 +88,10 @@ def _recolored(ports, rules_files, folder, workers, report):
             names = [n for n in rules['materials'] if n in triangles]
             for model in present:
                 stem = Path(model).stem.casefold()
-                if stem in looks:
+                if stem in seen:
                     raise ValueError(f'2 rules files have looks for {model}')
-                looks[stem] = [v.get('skin', key) for key, v in rules['variants'].items()]
+                seen.add(stem)
+            looks.update(dict.fromkeys(names, [v.get('skin', key) for key, v in rules['variants'].items()]))
             for variant, options in rules['variants'].items():
                 suffix = options.get('suffix', '_' + variant)
                 for name in names:
@@ -141,20 +146,23 @@ def _copy(port, assets, route, suffix, changed, entries):
 def _with_looks(studio, looks, rows):
     """The model with 1 more block of its skins per look. rows: {GUID: {look: (name, GUID)}}"""
     have, own, names = textures(studio), skins(studio), skin_names(studio)
-    added, new_rows, new_names = [], list(own), names[1:]
+    count = model_states.stateless(names)
+    added, new_rows, new_names = [], [], []
     place = {}
-    for look in looks:
-        for skin, name in zip(own, names):
-            row = []
-            for number in skin:
-                other = rows.get(have[number][1], {}).get(look)
-                if other and other not in place:
-                    place[other] = len(have) + len(added)
-                    added.append((*other, number))
-                row.append(place[other] if other else number)
-            new_rows.append(tuple(row))
-            new_names.append(f'{look}, {name}' if name else look)
-    return set_skins(studio, added, new_rows, new_names)
+    for start in range(0, len(own), count):
+        state = names[start] if start else ''
+        for look in [None, *looks]:
+            for skin, name in zip(own[start : start + count], names):
+                row = []
+                for number in skin:
+                    other = rows.get(have[number][1], {}).get(look)
+                    if other and other not in place:
+                        place[other] = len(have) + len(added)
+                        added.append((*other, number))
+                    row.append(place[other] if other else number)
+                new_rows.append(tuple(row))
+                new_names.append(model_states.state_name(state, ', '.join(filter(None, (look, name)))))
+    return set_skins(studio, added, new_rows, new_names[1:])
 
 
 def add_looks(manifests, rules_files, workers=None, report=lambda text: None):
@@ -164,18 +172,15 @@ def add_looks(manifests, rules_files, workers=None, report=lambda text: None):
     done, looks = _recolored(ports, rules_files, folder, workers, report)
     result = []
     for port in ports:
-        models = [m for m in port.models if Path(m).stem.casefold() in looks]
-        if not models:
+        routes = {name: route for name in done if (route := _material(name, port))}
+        if not routes:
             result.append(port.manifest)
             continue
         changed = port.manifest.parent.with_name(port.manifest.parent.name + '_looks')
         assets = Path(shutil.copytree(port.assets, changed / 'assets', copy_function=link))
         entries, images, rows = [], [], {}
-        for name, variants in done.items():
-            route = _material(name, port)
-            if not route:
-                continue
-            for look, suffix, files in variants:
+        for name, route in routes.items():
+            for look, suffix, files in done[name]:
                 refs = {}
                 for slot, (file, _) in files.items():
                     digest = hashlib.sha256(file.read_bytes()).hexdigest()
@@ -185,11 +190,16 @@ def add_looks(manifests, rules_files, workers=None, report=lambda text: None):
                         images.append({'_type': 'txtr', '_path': refs[slot]})
                 row, target = _copy(port, assets, route, suffix, refs, entries)
                 rows.setdefault(asset_guid(route), {})[look] = row, asset_guid(target)
-        for model in models:
+        order = {asset_guid(route): looks[name] for name, route in routes.items()}
+        for model in port.models:
             path = assets / model
             studio = path.read_bytes()
-            path.unlink()  # a link to the converted model
-            path.write_bytes(_with_looks(studio, looks[Path(model).stem.casefold()], rows))
+            worn = {tuple(order[guid]) for _, guid in textures(studio) if guid in order}
+            if len(worn) > 1:
+                raise ValueError(f'{model} wears materials of 2 rules files with other looks')
+            if worn:
+                path.unlink()  # a link to the converted model
+                path.write_bytes(_with_looks(studio, *worn, rows))
         files = port.build['files']
         first = next(i for i, e in enumerate(files) if e['_type'] == 'matl')
         last = max(i for i, e in enumerate(files) if e['_type'] == 'matl') + 1
@@ -197,5 +207,4 @@ def add_looks(manifests, rules_files, workers=None, report=lambda text: None):
         port.build['assetsDir'] = str(assets)
         _write(changed / port.manifest.name, port.build)
         result.append(changed / port.manifest.name)
-    shutil.rmtree(folder)
-    return result
+    return result  # folder holds links, some of them to read-only files of the port cache: it goes with the work folder

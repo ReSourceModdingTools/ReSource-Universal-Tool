@@ -3,6 +3,7 @@
 from dataclasses import dataclass, asdict
 import hashlib
 import json
+import re
 from pathlib import Path
 import struct
 from .input_files import read_input
@@ -16,7 +17,8 @@ class ProjectError(ValueError):
 
 def _identity(value):
     value = value.decode('utf8', 'surrogateescape') if isinstance(value, bytes) else str(value)
-    parts = value.replace('\\', '/').split('/')
+    # A model may name a file with a doubled separator (models/\\robots\\x.mdl); the game's file system reads it as 1.
+    parts = re.sub(r'(?<=[^\\/])[\\/]+', '/', value).split('/')
     if not value or value.startswith(('/', '\\')) or ':' in value or any(p in ('', '.', '..') for p in parts):
         raise ProjectError(f'Invalid declared model/library identity {value!r}; use a relative full asset path')
     return '/'.join(parts).casefold()

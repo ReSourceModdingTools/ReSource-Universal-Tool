@@ -26,6 +26,16 @@ import port_dedup  # noqa: E402
 import port_packages  # noqa: E402
 import port_sounds  # noqa: E402
 import source_customization  # noqa: E402
+from resource_model.project import ProjectError, _identity  # noqa: E402
+
+
+class IncludeNames(unittest.TestCase):
+    def test_a_doubled_separator_is_1_separator(self):
+        self.assertEqual(_identity('models/\\robots\\x\\x_anims.mdl'), 'models/robots/x/x_anims.mdl')
+
+    def test_a_name_outside_the_game_is_refused(self):
+        for name in ('', '/x.mdl', '\\\\x\\y.mdl', 'models/../x.mdl', 'c:/x.mdl'):
+            self.assertRaises(ProjectError, _identity, name)
 
 
 class SharedReads(unittest.TestCase):

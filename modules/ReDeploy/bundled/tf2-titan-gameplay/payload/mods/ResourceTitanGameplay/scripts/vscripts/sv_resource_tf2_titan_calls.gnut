@@ -7,10 +7,11 @@ global function ResourceTF2TitanCall_FindPoint
 
 const string CALL_ANIM = "at_hotdrop_drop_2knee_turbo"
 const string WARPFALL_ANIM = "at_hotdrop_drop_2knee_turbo_upgraded"
+const float WARPFALL_SOUND_DELAY = 1.1
 const float WARPFALL_FX_DELAY = 0.9
 const float WARPFALL_FX_HEIGHT = 104.0
 const float FACE_PLAYER_SPREAD = 60.0
-const asset WARPFALL_FX = $"P_warpjump_FP"
+const float WARNING_REACH = 2.0 // times the outer radius of a Titanfall
 
 global struct ResourceTF2TitanPoint
 {
@@ -19,10 +20,16 @@ global struct ResourceTF2TitanPoint
 	vector angles
 }
 
+struct
+{
+	array<entity> reserved // places where a Titan is about to land
+} file
+
 void function ResourceTF2TitanCalls_Init()
 {
 	RegisterSignal( "CalledInReplacementTitan" )
-	PrecacheParticleSystem( WARPFALL_FX )
+	PrecacheParticleSystem( TURBO_WARP_FX )
+	PrecacheParticleSystem( TURBO_WARP_COMPANY )
 	if ( !FlagExists( "LevelHasRoof" ) )
 		FlagInit( "LevelHasRoof" )
 
@@ -135,6 +142,11 @@ FlightPath function DropPath()
 
 bool function PointIsFree( vector origin, FlightPath path )
 {
+	foreach ( entity place in file.reserved )
+	{
+		if ( IsValid( place ) && Distance( place.GetOrigin(), origin ) < TITANHOTDROP_DISABLE_ENEMY_TITANFALL_RADIUS )
+			return false
+	}
 	return !NearTitanfallBlocker( origin ) && TitanHulldropSpawnpoint( path, origin, 0 ) != null && EdgeTraceDropPoint( origin ) && TitanTestDropPoint( origin, path )
 }
 
@@ -228,9 +240,14 @@ void function DropTitan( entity player, vector origin, vector angles, bool spend
 	player.EndSignal( "OnDestroy" )
 	player.s.replacementDropInProgress = true
 
+	// No enemy can call a Titan onto the same place.
+	entity reserved = CreateInfoTarget()
+	reserved.SetOrigin( origin )
+
 	OnThreadEnd(
-		function() : ( player )
+		function() : ( player, reserved )
 		{
+			FreePlace( reserved )
 			if ( !IsValid( player ) )
 				return
 			player.s.replacementDropInProgress = false
@@ -240,43 +257,63 @@ void function DropTitan( entity player, vector origin, vector angles, bool spend
 
 	if ( spend )
 		Spend( player )
+	if ( player.titansBuilt )
+		PlayConversationToPlayer( "TitanReplacement", player )
+	else
+		PlayConversationToPlayer( "FirstTitanInbound", player )
+	AddPlayerScore( player, level.firstTitanfall ? "Titanfall" : "FirstTitanfall", player )
+	level.firstTitanfall = true
 	player.Signal( "CalledInReplacementTitan" )
-	AddPlayerScore( player, "Titanfall", player )
 	WarnEnemies( player, origin )
+	file.reserved.append( reserved )
 
-	asset settings = ResourceTF2Titan_Chosen( player )
-	TitanLoadoutDef loadout = ResourceTF2Titan_Loadout( settings )
-	bool warpfall = loadout.passive3 == "pas_warpfall" || Flag( "LevelHasRoof" )
+	TitanLoadoutDef loadout = ResourceTF2Titan_Loadout( ResourceTF2Titan_Chosen( player ) )
+	bool hasWarpfall = loadout.passive3 == "pas_warpfall"
+	bool warpfall = hasWarpfall || Flag( "LevelHasRoof" )
 	string animation = warpfall ? WARPFALL_ANIM : CALL_ANIM
 
-	// A bare model of the Titan knows the animation before the Titan exists.
-	entity model = CreatePropDynamic( GetGlobalSettingsAsset( settings, "bodyModel" ), origin, angles )
+	// A bare model of the Titan knows the animations before the Titan exists.
+	entity model = CreatePropDynamic( GetGlobalSettingsAsset( loadout.setFile, "bodyModel" ), origin, angles )
 	model.Hide()
 	float impactTime = GetHotDropImpactTime( model, animation )
+	float regularTime = GetHotDropImpactTime( model, CALL_ANIM )
 	Attachment opening = model.Anim_GetAttachmentAtTime( animation, "OFFSET", 0.0 )
 	model.Destroy()
 
-	player.SetHotDropImpactDelay( warpfall ? impactTime + WARPFALL_FX_DELAY : impactTime )
 	if ( warpfall )
 	{
-		EmitDifferentSoundsAtPositionForPlayerAndWorld( "Titan_1P_Warpfall_CallIn", "Titan_3P_Warpfall_CallIn", origin, player, player.GetTeam() )
+		// A level with a roof asks for a warpfall that takes as long as a usual Titanfall.
+		float warpTime = impactTime + WARPFALL_SOUND_DELAY + WARPFALL_FX_DELAY
+		float extra = hasWarpfall ? 0.0 : max( 0.0, regularTime - warpTime )
+		int team = player.GetTeam()
+		player.SetHotDropImpactDelay( warpTime + extra )
+		EmitDifferentSoundsAtPositionForPlayerAndWorld( "Titan_1P_Warpfall_CallIn", "Titan_3P_Warpfall_CallIn", origin, player, team )
+		wait extra + WARPFALL_SOUND_DELAY
+		EmitSoundAtPositionOnlyToPlayer( team, origin, player, "Titan_1P_Warpfall_Start" )
+		EmitSoundAtPositionExceptToPlayer( team, origin, player, "Titan_3P_Warpfall_Start" )
+		PlayFX( TURBO_WARP_FX, opening.position - < 0, 0, WARPFALL_FX_HEIGHT >, opening.angle )
 		wait WARPFALL_FX_DELAY
-		PlayFX( WARPFALL_FX, opening.position - < 0, 0, WARPFALL_FX_HEIGHT >, < 0, angles.y, 0 > )
+	}
+	else
+	{
+		player.SetHotDropImpactDelay( impactTime )
 	}
 
 	entity titan = CreateAutoTitanForPlayer_FromTitanLoadout( player, loadout, origin, angles )
 	DispatchSpawn( titan )
+	if ( warpfall )
+		thread PlayFXOnEntity( TURBO_WARP_COMPANY, titan, "offset" )
 
+	titan.EndSignal( "OnDeath" )
 	titan.SetEfficientMode( true )
 	titan.SetTouchTriggers( false )
 	titan.SetNoTarget( true )
 	titan.SetAimAssistAllowed( false )
 	SetupAutoTitan( titan, player )
+	thread FreePlaceAfterLanding( reserved, titan )
 
 	waitthread PlayersTitanHotdrops( titan, origin, angles, player, animation )
 
-	if ( !IsAlive( titan ) )
-		return
 	titan.SetEfficientMode( false )
 	titan.SetTouchTriggers( true )
 	titan.SetAimAssistAllowed( true )
@@ -284,11 +321,34 @@ void function DropTitan( entity player, vector origin, vector angles, bool spend
 	thread TitanNPC_WaitForBubbleShield_StartAutoTitanBehavior( titan )
 }
 
+void function FreePlace( entity reserved )
+{
+	file.reserved.removebyvalue( reserved )
+	if ( IsValid( reserved ) )
+		reserved.Destroy()
+}
+
+void function FreePlaceAfterLanding( entity reserved, entity titan )
+{
+	reserved.EndSignal( "OnDestroy" )
+	titan.EndSignal( "ClearDisableTitanfall" )
+	titan.EndSignal( "OnDestroy" )
+
+	OnThreadEnd(
+		function() : ( reserved )
+		{
+			FreePlace( reserved )
+		}
+	)
+
+	WaitForever()
+}
+
 void function WarnEnemies( entity player, vector origin )
 {
-	foreach ( entity other in GetPlayerArray_Alive() )
+	foreach ( entity other in GetPlayerArrayOfEnemies( player.GetTeam() ) )
 	{
-		if ( other.GetTeam() != player.GetTeam() && Distance( other.GetOrigin(), origin ) <= TITANFALL_OUTER_RADIUS )
+		if ( Distance( other.GetOrigin(), origin ) <= TITANFALL_OUTER_RADIUS * WARNING_REACH )
 			Remote_CallFunction_NonReplay( other, "ServerCallback_TitanFallWarning" )
 	}
 }

@@ -30,6 +30,17 @@ global enum eResourceTF2RodeoEvent
 const string FAST_EMBARK_KIT = "pas_fast_embark"
 const float STAGGER_DEBOUNCE = 1.0
 const float STAGGER_DAMAGE = 1000.0
+const int HATCH_BOLTS = 6
+const asset HATCH_BOLT_FX = $"xo_spark_bolt"
+
+// The attacks that can make a Titan stumble. Names, because a list of the game has them only while the Titan weapons are on.
+const array<string> STAGGER_SOURCES = [
+	"mp_titanweapon_shoulder_rockets", "mp_titanweapon_tracker_rockets", "mp_titanweapon_laser_lite", "mp_titanweapon_stun_laser",
+	"mp_titanweapon_arc_wave", "mp_titanweapon_dumbfire_rockets", "mp_titanability_power_shot", "mp_titanweapon_sticky_40mm",
+	"mp_titanweapon_meteor", "mp_titanweapon_rocketeer_rocketstream", "mp_titanweapon_particle_accelerator", "mp_titanweapon_leadwall",
+	"mp_titanweapon_sniper", "mp_titancore_amp_core", "mp_titancore_salvo_core", "mp_titancore_flame_wave", "mp_titanweapon_flightcore_rockets",
+	"mp_titancore_laser_cannon", "mp_titancore_shift_core", "mp_titancore_siege_mode"
+]
 
 struct
 {
@@ -55,6 +66,7 @@ void function ResourceTF2TitanPlayers_Init()
 	// "+ability 1" is the Titan button of a gamepad. Keyboards have no key on it, so the character button counts too.
 	RegisterConCommandTriggeredCallback( "+ability 1", TitanButtonPressed )
 	RegisterConCommandTriggeredCallback( "+scriptCommand5", TitanButtonPressed )
+	PrecacheParticleSystem( HATCH_BOLT_FX )
 #endif
 }
 
@@ -182,6 +194,8 @@ bool function ResourceTF2Titan_Stagger( entity titan, var damageInfo )
 	entity soul = titan.GetTitanSoul()
 	if ( !IsValid( soul ) || soul.GetShieldHealth() > 0 )
 		return false
+	if ( !STAGGER_SOURCES.contains( DamageSourceIDToString( DamageInfo_GetDamageSourceIdentifier( damageInfo ) ) ) )
+		return false
 	if ( "lastStaggerTime" in titan.s && Time() - expect float( titan.s.lastStaggerTime ) < STAGGER_DEBOUNCE )
 		return false
 	titan.s.lastStaggerTime <- Time()
@@ -210,17 +224,41 @@ void function ServerCallback_RodeoerEjectWarning( int soulHandle, float delay )
 	thread EjectWarning( soulHandle, delay )
 }
 
-// The pilot on the Titan hears that it is about to eject.
+// The bolts of the hatch fly off one after the other, until the Titan ejects.
 void function EjectWarning( int soulHandle, float delay )
 {
 	entity soul = GetEntityFromEncodedEHandle( soulHandle )
 	if ( !IsValid( soul ) )
 		return
-	entity player = GetLocalViewPlayer()
-	player.EndSignal( "OnDestroy" )
-	player.EndSignal( "OnDeath" )
-	EmitSoundOnEntity( player, "TitanWar_Alert" )
-	AddPlayerHint( max( delay, 0.5 ), 0.25, $"", "#RODEO_TITAN_EJECTING" )
+	soul.EndSignal( "OnSoulTransfer" )
+	soul.EndSignal( "OnTitanDeath" )
+	soul.EndSignal( "OnDestroy" )
+
+	array<int> effects
+	OnThreadEnd(
+		function() : ( effects )
+		{
+			foreach ( int effect in effects )
+			{
+				if ( EffectDoesExist( effect ) )
+					EffectStop( effect, true, true )
+			}
+		}
+	)
+
+	int sparks = GetParticleSystemIndex( HATCH_BOLT_FX )
+	for ( int bolt = 1; bolt <= HATCH_BOLTS; bolt++ )
+	{
+		WaitEndFrame() // the death of the Titan comes first
+		entity titan = soul.GetTitan()
+		if ( !IsAlive( titan ) || !titan.IsTitan() )
+			return
+		int attachment = titan.LookupAttachment( "HATCH_BOLT" + bolt )
+		if ( attachment > 0 )
+			effects.append( StartParticleEffectOnEntity( titan, sparks, FX_PATTACH_POINT_FOLLOW, attachment ) )
+		EmitSoundOnEntity( titan, "titan_bolt_loose" )
+		wait delay / HATCH_BOLTS
+	}
 }
 
 void function ServerCallback_ResourceTF2Rodeo_Event( int event, entity other )

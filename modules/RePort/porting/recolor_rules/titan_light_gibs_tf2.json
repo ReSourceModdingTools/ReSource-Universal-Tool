@@ -1,0 +1,210 @@
+{
+ "schema": "texture-recolor-v1",
+ "label": "Light Titan arm parts",
+ "models": [
+  "models/gibs/titan_gibs/stry_gib_l_arm1_d.mdl",
+  "models/gibs/titan_gibs/stry_gib_l_arm2_d.mdl",
+  "models/gibs/titan_gibs/stry_gib_r_arm1_d.mdl",
+  "models/gibs/titan_gibs/stry_gib_r_arm2_d.mdl"
+ ],
+ "swatches": {},
+ "variants": {
+  "imc": {
+   "skin": "IMC white",
+   "palette": {
+    "paint": {
+     "color": [
+      166,
+      165,
+      158
+     ]
+    },
+    "trim": {
+     "color": [
+      190,
+      92,
+      36
+     ]
+    }
+   }
+  },
+  "militia": {
+   "skin": "Militia",
+   "palette": {
+    "paint": {
+     "color": [
+      78,
+      82,
+      56
+     ]
+    },
+    "trim": {
+     "color": [
+      184,
+      104,
+      40
+     ]
+    }
+   }
+  },
+  "desert": {
+   "skin": "Desert",
+   "palette": {
+    "paint": {
+     "color": [
+      156,
+      132,
+      96
+     ]
+    },
+    "trim": {
+     "color": [
+      116,
+      52,
+      36
+     ]
+    }
+   }
+  },
+  "blackout": {
+   "skin": "Blackout",
+   "palette": {
+    "paint": {
+     "color": [
+      46,
+      47,
+      51
+     ]
+    },
+    "trim": {
+     "color": [
+      156,
+      34,
+      30
+     ]
+    }
+   }
+  },
+  "crimson": {
+   "skin": "Crimson",
+   "palette": {
+    "paint": {
+     "color": [
+      108,
+      33,
+      30
+     ]
+    },
+    "trim": {
+     "color": [
+      196,
+      190,
+      176
+     ]
+    }
+   }
+  },
+  "hazard": {
+   "skin": "Hazard",
+   "palette": {
+    "paint": {
+     "color": [
+      172,
+      124,
+      36
+     ]
+    },
+    "trim": {
+     "color": [
+      44,
+      45,
+      48
+     ]
+    }
+   }
+  }
+ },
+ "materials": {
+  "models/titans/stryder/stryder_mcor_chassis_a": {
+   "kit": "militia"
+  },
+  "models/titans/stryder/stryder_imc_chassis_a": {
+   "kit": "imc_a"
+  },
+  "models/titans/stryder/stryder_imc_chassis_b": {
+   "kit": "imc_b"
+  }
+ },
+ "kits": {
+  "militia": [
+   {
+    "part": "paint",
+    "key": {
+     "hue": [
+      95,
+      135
+     ],
+     "chroma": [
+      8,
+      120
+     ],
+     "light": [
+      12,
+      100
+     ]
+    },
+    "all": true
+   },
+   {
+    "part": "trim",
+    "key": {
+     "hue": [
+      35,
+      80
+     ],
+     "chroma": [
+      40,
+      140
+     ],
+     "light": [
+      25,
+      100
+     ]
+    },
+    "all": true
+   }
+  ],
+  "imc_a": [
+   {
+    "part": "paint",
+    "key": {
+     "chroma": [
+      0,
+      14
+     ],
+     "light": [
+      28,
+      78
+     ]
+    },
+    "all": true
+   }
+  ],
+  "imc_b": [
+   {
+    "part": "paint",
+    "key": {
+     "chroma": [
+      0,
+      14
+     ],
+     "light": [
+      32,
+      100
+     ]
+    },
+    "all": true
+   }
+  ]
+ }
+}

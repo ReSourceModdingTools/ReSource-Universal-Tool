@@ -568,9 +568,8 @@ void porting_ui(State &s)
             args.insert(args.end(), {"--events", "--output", output, "--name", name});
             if (pref("pack", "false") == "true")
                 args.push_back("--pack");
-            args.push_back(pref("convert-camos", "true") == "true" ? "--convert-camos" : "--no-convert-camos");
-            if (!pref("camo-palette").empty())
-                args.insert(args.end(), {"--camo-palette", pref("camo-palette")});
+            if (!pref("camo-list").empty())
+                args.insert(args.end(), {"--camo-list", pref("camo-list")});
         }
         return args;
     };
@@ -649,6 +648,9 @@ void porting_ui(State &s)
                            : parsed && str(result, "status") == "complete"
                                ? "Port job finished. Review validation results and warnings."
                                : "Port stopped. Review the log and resolve its notes.";
+            if (parsed && s.result == 0 && result.HasMember("camos") && result["camos"].IsObject() &&
+                result["camos"].HasMember("note"))
+                view.summary += " It has camos. " + str(result["camos"], "note");
             if (s.result != 0)
                 view.valid = false;
             if (parsed && str(result, "status") == "complete" && s.result == 0)

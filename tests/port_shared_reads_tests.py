@@ -25,7 +25,6 @@ import manifest_core  # noqa: E402
 import port_dedup  # noqa: E402
 import port_packages  # noqa: E402
 import port_sounds  # noqa: E402
-import source_customization  # noqa: E402
 from resource_model.project import ProjectError, _identity  # noqa: E402
 
 
@@ -105,18 +104,6 @@ class SharedReads(unittest.TestCase):
             ahead.compare(bank, {'c'}, {}, 'ship', ['x'], 'p')
             ahead.compare(bank, {'c'}, {}, 'ship', ['y'], 'p')
             self.assertEqual(compare.call_count, 3)
-
-    def test_a_material_finds_its_camo_color_pass_by_guid_or_name(self):
-        metadata = {
-            '0x0a': {'name': 'gun', 'shaderType': 'skn', 'glueFlags': '0x40000'},
-            '0x0b': {'name': 'gun', 'shaderType': 'fix', 'glueFlags': '0x0'},
-            '0x0c': {'name': 'other', 'shaderType': 'skn', 'glueFlags': '0x40000'},
-        }
-        for reference, found in (('0x0A', ['0x0a']), ('other_skn', ['0x0c']), ('0x0b', []), ('0x0', [])):
-            passes = source_customization.color_passes({'$colpassMaterial': reference}, metadata)
-            self.assertEqual(list(passes), found)
-            # What was found once gives the same answer when it is asked again.
-            self.assertEqual(source_customization.color_passes({'$colpassMaterial': reference}, passes), passes)
 
 
 if __name__ == '__main__':

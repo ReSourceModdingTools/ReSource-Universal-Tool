@@ -1,5 +1,6 @@
 {
  "schema": "texture-recolor-v1",
+ "label": "Ion Prime",
  "models": [
   "models/titans/medium/titan_medium_ion_prime.mdl"
  ],

@@ -1,5 +1,6 @@
 {
  "schema": "texture-recolor-v1",
+ "label": "Legion Prime",
  "models": [
   "models/titans/heavy/titan_heavy_legion_prime.mdl"
  ],

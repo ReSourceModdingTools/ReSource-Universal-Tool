@@ -139,8 +139,8 @@ def registry_names(path):
             if len(matches) != 1:
                 raise ValueError('Loose SET requires one explicitly named ordered camo array')
             rows = matches[0]
-    if not isinstance(rows, list) or not 1 <= len(rows) <= 255:
-        raise ValueError('Source camo registry needs 1..255 ordered rows')
+    if not isinstance(rows, list) or not rows:
+        raise ValueError('Source camo registry needs ordered rows')
     names = []
     for index, row in enumerate(rows):
         if isinstance(row, str):
@@ -165,7 +165,7 @@ def registry_names(path):
     return names
 
 
-def _texture_identity(name):
+def texture_identity(name):
     path = Path(name)
     if path.is_absolute():
         return None
@@ -241,9 +241,9 @@ def acquire(*, workspace, reader, packages=(), inputs=(), roots=(), registry=Non
         # A settings texture array may contain additional valid suffix entries
         # absent from an older menu datatable. Admit only identical common prefixes.
         variants.sort(key=lambda row: len(row[0]), reverse=True)
-        canonical = [_texture_identity(name) for name in variants[0][0]]
+        canonical = [texture_identity(name) for name in variants[0][0]]
         for candidate in variants[1:]:
-            other = [_texture_identity(name) for name in candidate[0]]
+            other = [texture_identity(name) for name in candidate[0]]
             if other != canonical[: len(other)]:
                 raise ValueError(
                     'Conflicting source camo order across DTBL/TXLS/settings registries; refusing to guess'
@@ -274,7 +274,7 @@ def acquire(*, workspace, reader, packages=(), inputs=(), roots=(), registry=Non
         if source.is_file() and source.suffix.lower() == '.dds':
             local[index] = source.resolve()
             continue
-        route = _texture_identity(name)
+        route = texture_identity(name)
         if route is None:
             raise ValueError('Missing absolute camo DDS source: ' + name)
         guid = asset_path_guid(route)
@@ -338,17 +338,17 @@ def acquire(*, workspace, reader, packages=(), inputs=(), roots=(), registry=Non
             if guid not in exported:
                 raise ValueError('Exact camo texture export missing DDS: ' + route)
             local[index] = exported[guid]
-    descriptor = workspace / 'camo-palette.json'
+    descriptor = workspace / 'camo-list.json'
     document = {
-        'schema': 'resource-camo-palette-v1',
-        'layers': [{'sourceIndex': i, 'path': str(local[i])} for i in range(len(names))],
+        'schema': 'resource-camo-list-v1',
+        'layers': [{'sourceIndex': i, 'name': names[i], 'path': str(local[i])} for i in range(len(names))],
     }
     descriptor.write_text(json.dumps(document, indent=2))
     receipt = {
         'schema': 'resource-camo-source-acquisition-v1',
         **provenance,
         'registry': str(registry),
-        'palette': str(descriptor),
+        'list': str(descriptor),
         'layers': len(names),
         'texture_packages': list(map(str, owners)),
         'cache': cache.summary(),
@@ -356,6 +356,6 @@ def acquire(*, workspace, reader, packages=(), inputs=(), roots=(), registry=Non
     }
     (workspace / 'receipt.json').write_text(json.dumps(receipt, indent=2))
     if emit:
-        message = f'Automatically acquired {len(names)} ordered camo layers from source packages.'
+        message = f'Automatically acquired {len(names)} ordered camo patterns from source packages.'
         emit({'kind': 'log', 'message': message})
     return descriptor, receipt

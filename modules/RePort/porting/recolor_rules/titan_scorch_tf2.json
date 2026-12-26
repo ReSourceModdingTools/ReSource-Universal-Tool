@@ -1,5 +1,6 @@
 {
  "schema": "texture-recolor-v1",
+ "label": "Scorch",
  "models": [
   "models/titans/heavy/titan_heavy_ogre.mdl"
  ],

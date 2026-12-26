@@ -1,5 +1,6 @@
 {
  "schema": "texture-recolor-v1",
+ "label": "BT",
  "models": [
   "models/titans/buddy/titan_buddy.mdl"
  ],

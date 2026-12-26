@@ -1,8 +1,8 @@
-"""Source-scoped native palette customization; never append to Apex camo indices.
+"""The camo palette, model and material tools behind the RePaint screen. Only RePaint uses this file; it goes when that
+screen makes camos the way RePort does (port_camos.py).
 
-APIs consume explicit source layers, metadata and aliases. Geometry is unchanged.
-Model family zero retains the authored default; layer N maps through returned
-sourceIndexToSkin. Source DDS alpha, mip chains and native color IDs are retained.
+Geometry is unchanged. Skin 0 stays the default; layer N maps through the returned sourceIndexToSkin. DDS alpha, mip
+chains and native color IDs are retained.
 """
 
 from pathlib import Path

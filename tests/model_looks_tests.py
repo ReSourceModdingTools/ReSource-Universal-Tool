@@ -50,6 +50,15 @@ class Looks(unittest.TestCase):
         self.assertEqual(studio_skins.skins(new), [(0, 1), (3, 1), (0, 2), (3, 2)])
         self.assertEqual(studio_skins.skin_names(new), ['', 'White', 'weakspot_red', 'weakspot_red_White'])
 
+    def test_a_model_gets_the_rules_that_change_the_most_of_it(self):
+        ion, prime = ({'models': {n}, 'looks': looks, 'materials': {}} for n, looks in (('ion', ['A', 'B']), ('prime', ['C'])))
+        choose = model_looks._rules_of
+        self.assertEqual(choose('mdl/x/prime.rmdl', [2, 1], [ion, prime]), [prime])
+        self.assertEqual(choose('mdl/x/arms_ion.rmdl', [2, 1], [ion, prime]), [ion])
+        self.assertEqual(choose('mdl/x/other.rmdl', [0, 0], [ion, prime]), [])
+        with self.assertRaisesRegex(ValueError, 'Name it in one'):
+            choose('mdl/x/hatch.rmdl', [1, 1], [ion, prime])
+
     def test_a_skin_without_a_name_is_refused(self):
         with self.assertRaisesRegex(ValueError, 'needs its own name'):
             studio([(0, 1), (0, 2)], [''])

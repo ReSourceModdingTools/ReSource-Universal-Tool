@@ -17,6 +17,8 @@
       "_material_suffixes_doc": "Last name part of every matl in common.rpak and mp_eden.rpak (6,320 names, 2026-12-22). Only used for a model that is known by name alone.",
       "loose_material": ["materials/", ".vmt"],
       "_loose_material_doc": "Path of a material that is a loose file in the archives, before and after its name.",
+      "cockpits": ["scripts/players/", "cockpitmodel"],
+      "_cockpits_doc": "Folder of the player settings, and the key that names the cockpit model. The engine draws cockpits after it has read which textures the frame needs, so the textures of these models are stored without streaming.",
       "surfaces": "scripts/surfaceproperties_manifest.txt",
       "surface_file": "(?i)\"file\"\\s+\"([^\"]+)\"",
       "_surfaces_doc": "Surface list of the source game, and how it names its files. A model whose collision triangles name surfaces needs it.",

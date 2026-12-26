@@ -72,6 +72,26 @@ class Merge(unittest.TestCase):
         self.assertEqual([f['_path'] for f in data['files'] if f['_type'] == 'txtr'], ['texture/a.rpak'])
         self.assertEqual(json.loads((manifest.parent / 'assets/material/m.json').read_text())['$textures'], {'0': 'texture/a.rpak'})
 
+    def test_a_shared_texture_does_not_stream_when_1_project_needs_it_whole(self):
+        import porting_core
+
+        def project(name, **options):
+            root = self.top / name / 'assets'
+            (root / 'texture').mkdir(parents=True)
+            (root / 'texture/a.dds').write_bytes(b'same')
+            path = root.parent / 'build.json'
+            path.write_text(json.dumps({'version': 8, 'assetsDir': str(root), 'files': [{'_type': 'txtr', '_path': 'texture/a.rpak', **options}]}))
+            return path
+
+        jobs = {'plain': project('plain'), 'whole': project('whole', disableStreaming=True), 'other': project('other', resourceFlags=1)}
+        for at, names in enumerate((('plain', 'whole'), ('whole', 'plain'), ('plain', 'whole', 'plain'))):
+            (self.top / f'done{at}').mkdir()
+            _, data = porting_core.merge_projects([jobs[n] for n in names], self.top / f'done{at}', 'done', link=True)
+            self.assertEqual(data['files'], [{'_type': 'txtr', '_path': 'texture/a.rpak', 'disableStreaming': True}])
+        (self.top / 'conflict').mkdir()
+        with self.assertRaisesRegex(ValueError, 'Conflicting asset declarations'):
+            porting_core.merge_projects([jobs['whole'], jobs['other']], self.top / 'conflict', 'conflict', link=True)
+
     def test_no_material_step_gives_up_when_another_program_reads_the_new_folder(self):
         """Windows does not rename a folder while a scanner has 1 of its files open."""
         sys.path.insert(0, str(ROOT / 'modules/RePort/porting/shader_tool/converter-prototype'))

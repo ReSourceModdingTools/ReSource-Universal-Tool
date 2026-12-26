@@ -1426,6 +1426,10 @@ def merge_projects(projects, destination, name, *, deduplicate=True, resume=Fals
         for entry in data['files']:
             input_declarations += 1
             key = (entry['_type'], entry['_path'].replace('\\', '/').casefold())
+            if (known := entries.get(key)) and (whole := next((e for e in (known, entry) if e.get('disableStreaming')), None)):
+                # 1 project needs the texture without streaming, so the shared one does not stream.
+                if {**known, 'disableStreaming': True} == {**entry, 'disableStreaming': True}:
+                    entries[key] = entry = whole
             if key in entries and entries[key] != entry:
                 raise ValueError('Conflicting asset declarations: ' + entry['_path'])
             entries[key] = entry

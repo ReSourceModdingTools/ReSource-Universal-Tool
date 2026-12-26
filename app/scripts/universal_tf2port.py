@@ -265,6 +265,7 @@ class Source:
         self._holders, self._contents, self._loose = {}, {}, None
         self._reading = threading.Lock()
         self._skins, self._reading_skins = None, threading.Lock()
+        self._cockpits, self._reading_cockpits = None, threading.Lock()
         self._files, self._store = {}, None  # (archive, name): (file, SHA-256), and the folder that holds the files
         self._once, self._lock, self._pool = threading.Lock(), threading.Lock(), ThreadPoolExecutor(max_workers=os.cpu_count())
         self.unreadable = []
@@ -406,6 +407,27 @@ class Source:
                         self.tools.export(runtime_skins.newest(packages), guid, folder)
                         self._skins = runtime_skins.exported(folder)
             return self._skins
+
+    def cockpits(self):
+        """Models, in lower case, that the player settings of the game name as a cockpit. Empty for a game without such settings."""
+        with self._reading_cockpits:
+            if self._cockpits is None:
+                self._cockpits = set()
+                if rule := self.data.get('cockpits'):
+                    folder, key = rule
+                    archives, first = sorted(self.root.glob(self.data['model_archives'])), {}
+                    # The archives of the whole game come before those of 1 map.
+                    archives.sort(key=lambda a: not any(re.search(p, a.name) for p in self.data.get('shared_archives', ())))
+                    rank = {_same_file(a): at for at, a in enumerate(archives)}
+                    rows = self.tools.list(archives, '--match', folder) if archives else ()
+                    for row in sorted(rows, key=lambda r: rank[_same_file(r['package'])]):
+                        first.setdefault(row['name'].replace('\\', '/').casefold(), (row['package'], row['name']))
+                    # A game can also be there as unpacked files.
+                    paths = [path for path, _ in self.files(first.values())] + [p for p in (self.root / folder).rglob('*') if p.is_file()]
+                    line = re.compile(rf'^\s*"?{re.escape(key)}"?\s+"([^"\r\n]+)"', re.I | re.M)
+                    for path in paths:
+                        self._cockpits.update(re.sub(r'[\\/]+', '/', m).casefold() for m in line.findall(Path(path).read_text(encoding='utf-8', errors='replace')))
+            return self._cockpits
 
     def model_files(self, names):
         """The files of these models and of the models that hold their animations."""
@@ -766,12 +788,30 @@ class Port:
                 packages = {p for u in (*group['units'], unit) for p in u['packages']}
                 named = {name_guid(m) for u in (*group['units'], unit) for m in u['materials']}
                 tables = self.source.contents([str(self.source.root / p) for p in sorted(packages)]).values()
-                if group['collision'] == unit['collision'] and all(sum(g in t for t in tables) == 1 for g in named):
+                if group['collision'] == unit['collision'] and self.is_cockpit(group['units'][0]) == self.is_cockpit(unit) and all(sum(g in t for t in tables) == 1 for g in named):
                     group['units'].append(unit)
                     break
             else:
                 groups.append({'collision': unit['collision'], 'units': [unit]})
         return groups
+
+    def is_cockpit(self, unit):
+        return unit['type'] == 'mdl_' and unit['source'].replace('\\', '/').casefold() in self.source.cockpits()
+
+    def keep_whole(self, run):
+        """Turn off streaming for the textures of a run with a cockpit.
+
+        Season 3 loads the large mips of a texture when the drawn pixels ask for them. It reads those requests after the view
+        model and draws the cockpit later, so nothing ever asks for the mips of a cockpit and it would stay at the smallest ones.
+        """
+        if not any(map(self.is_cockpit, run.units)):
+            return
+        path = Path(run.result['manifest'])
+        data = json.loads(path.read_text(encoding='utf-8-sig'))
+        for entry in data['files']:
+            if entry['_type'] == 'txtr':
+                entry['disableStreaming'] = True
+        path.write_text(json.dumps(data, indent=2) + '\n', encoding='utf-8')
 
     def other_modes(self, unit, mode):
         tried = {*unit.get('tried', ()), mode}
@@ -784,7 +824,7 @@ class Port:
         modes = self.profile['port']['collision']
         ready = [{**u, 'collision': u['collision'] if u.get('collision') in modes else modes[0] if u['type'] == 'mdl_' else modes[-1]} for u in ready]
         groups = self.groups(ready)
-        runs = [self.new_run(g['units'], g['collision'], len(groups) == 1 and not self.change) for g in groups]
+        runs = [self.new_run(g['units'], g['collision'], len(groups) == 1 and not self.change and not any(map(self.is_cockpit, g['units']))) for g in groups]
         while True:
             self.convert(runs, blocked, name)
             if not runs or (self.whole and blocked):
@@ -792,6 +832,8 @@ class Port:
             ported = [{**u, 'collision': 'omit'} if u.get('sha256') in r.result['visual_only'] else u for r in runs for u in r.units]
             if len(runs) == 1 and runs[0].result.get('rpak'):
                 return Path(runs[0].result['rpak']), ported, blocked
+            for run in runs:
+                self.keep_whole(run)
             manifests = [Path(r.result['manifest']) for r in runs]
             if self.change:
                 manifests = self.change(manifests)

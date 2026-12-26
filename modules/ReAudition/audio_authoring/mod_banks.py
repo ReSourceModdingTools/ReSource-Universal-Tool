@@ -25,10 +25,20 @@ from reaudition_stock_catalog import read_project  # noqa: E402
 SHIP = 'audio/ship'
 PROJECT = SHIP + '/audio.mprj'
 ROWS, COUNT, BODY, HEADER = 0x68, 0xF2, 8, 0x100
+# The bank list the SDK reads, and the same list under the name that lets ReDeploy put the bank into the shared one.
+LIST, SHARED_LIST = 'scripts/audio/banks.rson', 'scripts/audio/banks.shared.rson'
 
 
 def bank_names(project):
     return [name.casefold() for name, _ in read_project(Path(project))[2]]
+
+
+def write_lists(folder, bank, lists=(LIST, SHARED_LIST)):
+    """Name the bank in the mod folder: the mod works on its own, and ReDeploy can put its sounds into the shared bank."""
+    for name in lists:
+        path = Path(folder) / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(f'{{\n    name: "{bank}"\n}}\n', encoding='ascii', newline='\n')
 
 
 def grows(old, new):
@@ -126,9 +136,7 @@ def add_bank(game, folder, output, work, name, *, sources, needs=(), events=(), 
         (output / PROJECT).write_bytes(new)
         if not grows(installed, output / PROJECT):
             raise ValueError('The sound project of the game cannot take one more bank')
-    lists = Path(folder) / 'scripts/audio/banks.rson'
-    lists.parent.mkdir(parents=True, exist_ok=True)
-    lists.write_text(f'{{\n    name: "{bank}"\n}}\n', encoding='ascii', newline='\n')
+    write_lists(folder, bank)
     for path in sorted((package / 'mods').rglob('scripts/vscripts/*')):
         raise ValueError(f'The bank needs a script the mod does not load: {path.name}')
     return report

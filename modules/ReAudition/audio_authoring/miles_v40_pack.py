@@ -1023,6 +1023,62 @@ def apply_play_authoring(play, action, routes, expressions, controllers, used, i
         at += 16 + 8 * len(route.get("channel_matrix", []))
 
 
+def stream_header(language, initial_read, build_tag):
+    return struct.pack("<4sHhIIIIII", b"RTSC", 2, language, initial_read, 0, build_tag, 0, 0, 0)
+
+
+def bank_tables(sources, descriptors, events, event_data, strings, expressions, chains, initial_read, language_count):
+    """The body of a bank after its header, and the header field of every table: ({field: offset}, bytes)."""
+    bank = bytearray(0xC8)
+    at = {0x48: append(bank, sources), 0x50: append(bank, descriptors), 0x68: append(bank, events)}
+    at[0x70] = append(bank, event_data)
+    at[0x18] = at[0x80] = append(bank, strings)
+    at[0x38] = append(bank, bytes(0x20))
+    at[0x40] = append(bank, bytes(0x20))
+    metadata = struct.pack("<II", initial_read, 0) + struct.pack("<II", 0x20, 0) * language_count
+    at[0x98] = append(bank, metadata)
+    at[0x58] = at[0x60] = at[0x78] = append(bank, bytes(0x10))
+    at[0x88] = append(bank, expressions)
+    at[0x90] = append(bank, chains or bytes(0x10))
+    bank.extend(bytes(max(0, 0x10000 - len(bank))))
+    return at, bank
+
+
+def bank_file(name, slot, bank_hash, build_tag, tables, source_count, event_count, selection_bytes):
+    at, bank = tables
+    bank_id = zlib.crc32(("ReVerberate/" + name).encode())
+    struct.pack_into("<4s5I", bank, 0, b"KNBC", 40, len(bank), bank_id, build_tag, bank_hash)
+    for field, offset in at.items():
+        struct.pack_into("<Q", bank, field, offset)
+    bank[0xA0] = slot
+    struct.pack_into("<4I", bank, 0xA4, 0, source_count, 1, event_count)
+    struct.pack_into("<2I", bank, 0xC0, len(bank), selection_bytes)
+    return bank
+
+
+def add_bank_row(project, bank_name, existing_banks):
+    """Give the bank the next row of the project (a bytearray, without what follows its body); returns (slot, hash)."""
+    bank_slot, body_size = len(existing_banks), len(project)
+    if bank_slot >= U8_MAX:
+        raise ValueError("Miles project bank directory is full")
+    first_bank = u32(project, 0x68)
+    base_string_table = u32(project, 0x18)
+    bank_name_bytes = bank_name.encode() + b"\0"
+    extra_name = append(project, bank_name_bytes)
+    bank_hash = zlib.crc32(bank_name.encode())
+    existing_hashes = {value for _, value in existing_banks}
+    while bank_hash in existing_hashes:
+        bank_hash = (bank_hash + 1) & 0xFFFFFFFF
+    if first_bank + bank_slot * 8 > body_size:
+        raise ValueError("Bank directory extends beyond the project body")
+    tables = bytes(project[first_bank : first_bank + bank_slot * 8]) + struct.pack(
+        "<II", extra_name - base_string_table, bank_hash
+    )
+    struct.pack_into("<Q", project, 0x68, append(project, tables))
+    project[0xF2] = bank_slot + 1
+    return bank_slot, bank_hash
+
+
 def build_project(ship, spec, base, out, *, legacy_source_event=None, stock_project=None):
     keys(
         spec,
@@ -1110,9 +1166,6 @@ def build_project(ship, spec, base, out, *, legacy_source_event=None, stock_proj
     if len(project) < 0x100 or project[:8] != b"JRPC\x28\0\0\0":
         raise ValueError("Audio authoring requires a complete Miles v40 project")
     _, _, existing_banks = read_project(project_path)
-    bank_slot = len(existing_banks)
-    if bank_slot >= U8_MAX:
-        raise ValueError("Miles project bank directory is full")
     if bank_name.casefold() in {name.casefold() for name, _ in existing_banks}:
         raise ValueError("Bank already exists in destination project")
     project_body_size = u32(project, 8)
@@ -1120,21 +1173,7 @@ def build_project(ship, spec, base, out, *, legacy_source_event=None, stock_proj
         raise ValueError("Invalid Miles project body size")
     trailer = bytes(project[project_body_size:])
     del project[project_body_size:]
-    first_bank = u32(project, 0x68)
-    base_string_table = u32(project, 0x18)
-    bank_name_bytes = bank_name.encode() + b"\0"
-    extra_name = append(project, bank_name_bytes)
-    bank_hash = zlib.crc32(bank_name.encode())
-    existing_hashes = {value for _, value in existing_banks}
-    while bank_hash in existing_hashes:
-        bank_hash = (bank_hash + 1) & 0xFFFFFFFF
-    if first_bank + bank_slot * 8 > project_body_size:
-        raise ValueError("Bank directory extends beyond the project body")
-    tables = bytes(project[first_bank : first_bank + bank_slot * 8]) + struct.pack(
-        "<II", extra_name - base_string_table, bank_hash
-    )
-    struct.pack_into("<Q", project, 0x68, append(project, tables))
-    project[0xF2] = bank_slot + 1
+    bank_slot, bank_hash = add_bank_row(project, bank_name, existing_banks)
     custom_buses, ir_slots, parallel_routes, dsp_outputs = {}, {}, {}, {}
     if "dsp" in spec:
         from miles_v40_dsp import install_chains
@@ -1158,13 +1197,12 @@ def build_project(ship, spec, base, out, *, legacy_source_event=None, stock_proj
     struct.pack_into("<I", project, 8, len(project))
     project += trailer
 
-    bank_id = zlib.crc32(("ReVerberate/" + bank_name).encode())
     build_tag = u32(project, 0xFC)
     language_count = u32(project, 0xD8)
     language_table = u32(project, 0x98)
     language_names = []
     for index in range(language_count):
-        pos = base_string_table + u32(project, language_table + index * 4)
+        pos = u32(project, 0x18) + u32(project, language_table + index * 4)
         language_names.append(project[pos : project.index(0, pos)].decode("ascii"))
     strings = bytearray()
     refs = {}
@@ -1246,51 +1284,22 @@ def build_project(ship, spec, base, out, *, legacy_source_event=None, stock_proj
         scripts.append(switch_script)
     if legacy_source_event:
         selection_bytes = 4
-    struct.pack_into("<4sHhIIIIII", stream, 0, b"RTSC", 2, -1, len(stream), 0, build_tag, 0, 0, 0)
     initial_read = len(stream)
+    stream[:0x20] = stream_header(-1, initial_read, build_tag)
     stream.extend(stream_tail)
-    bank = bytearray(0xC8)
-    sources = append(bank, source_directory)
-    descriptors = append(bank, source_data)
-    events = append(bank, event_directory)
-    event_data = append(bank, event_data_bytes)
-    text = append(bank, strings)
-    base_slot = append(bank, bytes(0x20))
-    locale_slot = append(bank, bytes(0x20))
-    metadata = append(bank, struct.pack("<II", initial_read, 0) + struct.pack("<II", 0x20, 0) * language_count)
-    empty = append(bank, bytes(0x10))
-    expressions = append(bank, expressions)
-    filter_chains = append(bank, chains or bytes(0x10))
-    bank.extend(bytes(max(0, 0x10000 - len(bank))))
-    struct.pack_into("<4s5I", bank, 0, b"KNBC", 40, len(bank), bank_id, build_tag, bank_hash)
-    for at, ptr in (
-        (0x18, text),
-        (0x38, base_slot),
-        (0x40, locale_slot),
-        (0x48, sources),
-        (0x50, descriptors),
-        (0x58, empty),
-        (0x60, empty),
-        (0x68, events),
-        (0x70, event_data),
-        (0x78, empty),
-        (0x80, text),
-        (0x88, expressions),
-        (0x90, filter_chains),
-        (0x98, metadata),
-    ):
-        struct.pack_into("<Q", bank, at, ptr)
-    bank[0xA0] = bank_slot
-    struct.pack_into("<4I", bank, 0xA4, 0, len(source_results), 1, len(spec["events"]))
-    struct.pack_into("<2I", bank, 0xC0, len(bank), selection_bytes)
+    tables = bank_tables(
+        source_directory, source_data, event_directory, event_data_bytes, strings, expressions, chains, initial_read,
+        language_count,
+    )
+    bank = bank_file(
+        bank_name, bank_slot, bank_hash, build_tag, tables, len(source_results), len(spec["events"]), selection_bytes
+    )
     out.mkdir(parents=True, exist_ok=True)
     payloads = {f"{bank_name}.mbnk": bank, f"{bank_name}_stream.mstr": stream, "audio.mprj": project}
     if scripts:
         payloads[f"{bank_name}_game_audio.nut"] = "\n".join(scripts).encode("ascii")
     for index, language in enumerate(language_names):
-        payloads[f"{bank_name}_{language}.mstr"] = struct.pack(
-            "<4sHhIIIIII", b"RTSC", 2, index, 0x20, 0, build_tag, 0, 0, 0
-        )
+        payloads[f"{bank_name}_{language}.mstr"] = stream_header(index, 0x20, build_tag)
     if any((out / name).exists() for name in payloads):
         raise FileExistsError("Output directory already contains a generated bank file")
     for name, data in payloads.items():
@@ -1298,7 +1307,7 @@ def build_project(ship, spec, base, out, *, legacy_source_event=None, stock_proj
             file.write(data)
     result = dict(
         bank=bank_name,
-        bankId=bank_id,
+        bankId=u32(bank, 0x0C),
         events={name: i for i, name in enumerate(sorted(spec["events"], key=str.casefold))},
         sources=source_results,
     )

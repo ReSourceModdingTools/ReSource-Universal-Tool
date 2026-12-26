@@ -675,6 +675,10 @@ def deliver(name, out, *, target, sources=(), sequences=(), models=(), scripts=(
             Path(out).parent.mkdir(parents=True, exist_ok=True)
             ahead.export(Path(out), bank_path, ready, ship, bank_name, stock_project=project, stock=stock, aliases=aliases,
                          renames={known[key]: text for key, text in new.items()})
+            import mod_banks
+
+            for path in Path(out).glob('mods/*/' + mod_banks.LIST):
+                mod_banks.write_lists(path.parents[2], bank_name, (mod_banks.SHARED_LIST,))
             report.update(output=str(out), bank=bank_name)
         if apply and (new or new_types):
             spoken = {key: text for key, text in new.items() if key not in explicit}

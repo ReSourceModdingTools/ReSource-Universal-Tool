@@ -251,14 +251,6 @@ def _claims(game, ident, output, receipt):
     return out
 
 
-def _voices(game, report):
-    """Voice banks hold a copy of the game's sound project, so they are made again after a mod added its bank to it."""
-    for info in replug.listing(game)['bundled']:
-        if (info.get('voices') or {}).get('installed'):
-            for row in replug.voices(game, [replug._dll_name(info['files'][0])])['voices']:
-                report(f"{row['plugin']}: {row['detail']}")
-
-
 def install(game, wanted, chosen=None, update=False, report=lambda text: None):
     """Install the wanted mods and what they need, in order. Everything is checked before the first change."""
     game = redeploy.game_root(game)
@@ -295,7 +287,7 @@ def install(game, wanted, chosen=None, update=False, report=lambda text: None):
                     row['plugins'].append(value['transaction'])
                     row['notes'] += [f"{note['plugin']}: {note['detail']}" for note in value.get('notes', [])]
             if output:
-                value = redeploy.install(game, output, replace=True)
+                value = redeploy.install(game, output, replace=True, voices=False)
                 if not value['ok']:
                     raise ValueError('; '.join(e['message'] for e in value['errors']))
                 made = {m['id'].casefold() for m in value['mods']}
@@ -305,8 +297,8 @@ def install(game, wanted, chosen=None, update=False, report=lambda text: None):
         receipt[ident] = {'files': files}
         _write_receipt(game, receipt)
         done.append(row)
-    if project.is_file() and sha256(project) != before:
-        _voices(game, report)
+    for row in redeploy.refresh_voices(game, before):
+        report(f"{row['plugin']}: {row['detail']}")
     return {'ok': True, 'installed': done, 'restart_required': bool(done)}
 
 

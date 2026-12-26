@@ -500,5 +500,51 @@
 				"global function GetReplacementTrace"
 			]
 		}
+	],
+	"client/cl_player.gnut": [
+		{
+			"in": "PlayShieldBreakEffect",
+			"at": "^vector shieldColor\\s+= GetShieldEffectCurrentColor",
+			"do": "after",
+			"text": [
+				"\tif ( IsSoul( ent ) )",
+				"\t{",
+				"\t\t// The shield of a Titan belongs to its soul, which is no model",
+				"\t\tshieldEnt = ent.GetTitan()",
+				"\t\tif ( !IsValid( shieldEnt ) )",
+				"\t\t\treturn",
+				"\t}"
+			]
+		},
+		{
+			"in": "PlayShieldBreakEffect",
+			"at": "^int attachID = shieldEnt\\.LookupAttachment\\( \"ref\" \\)$",
+			"do": "replace",
+			"text": [
+				"\tint attachID = shieldEnt.LookupAttachment( shieldEnt.IsTitan() ? \"exp_torso_main\" : \"ref\" )"
+			]
+		},
+		{
+			"in": "PlayShieldActivateEffect",
+			"at": "^vector shieldColor\\s+= GetShieldEffectCurrentColor",
+			"do": "after",
+			"text": [
+				"\tif ( IsSoul( ent ) )",
+				"\t{",
+				"\t\t// The shield of a Titan belongs to its soul, which is no model",
+				"\t\tshieldEnt = ent.GetTitan()",
+				"\t\tif ( !IsValid( shieldEnt ) )",
+				"\t\t\treturn",
+				"\t}"
+			]
+		},
+		{
+			"in": "PlayShieldActivateEffect",
+			"at": "^int attachID = ent\\.LookupAttachment\\( \"ref\" \\)$",
+			"do": "replace",
+			"text": [
+				"\tint attachID = shieldEnt.LookupAttachment( shieldEnt.IsTitan() ? \"exp_torso_main\" : \"ref\" )"
+			]
+		}
 	]
 }

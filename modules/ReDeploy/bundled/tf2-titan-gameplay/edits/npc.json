@@ -465,6 +465,16 @@
 			}
 		}
 	],
+	"_utility.gnut": [
+		{
+			"in": "ShieldModifyDamage",
+			"at": "^float shieldDamage$",
+			"do": "replace",
+			"text": [
+				"\tfloat shieldDamage = damageModifier.normalizeShieldDamage ? damage * 0.5 : damage - permanentDamage"
+			]
+		}
+	],
 	"_bubble_shield.gnut": [
 		{
 			"in": "CreateBubbleShield",

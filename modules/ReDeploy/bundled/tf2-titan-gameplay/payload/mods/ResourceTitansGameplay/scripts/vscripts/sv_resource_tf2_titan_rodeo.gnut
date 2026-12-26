@@ -286,7 +286,7 @@ void function PlayHatch( Ride ride, string name )
 void function TellTitan( entity titan, int event, entity other )
 {
 	if ( titan.IsPlayer() )
-		Remote_CallFunction_NonReplay( titan, "ServerCallback_ResourceTF2Rodeo_Event", event, other )
+		Remote_CallFunction_NonReplay( titan, "ServerCallback_ResourceTF2Rodeo_Event", event, other.GetEncodedEHandle() )
 }
 
 entity function HoldProp( Ride ride, asset model, string tag, int skin )
@@ -450,7 +450,7 @@ void function Damage( entity player )
 		SafeCallFunction( "ResourceTF2Boost_GiveBattery", [ EntityText( player ) ] )
 		if ( IsValid( titan ) )
 			TellTitan( titan, eResourceTF2RodeoEvent.BATTERY_LOST, player )
-		Remote_CallFunction_NonReplay( player, "ServerCallback_ResourceTF2Rodeo_Event", eResourceTF2RodeoEvent.BATTERY_STOLEN, titan )
+		Remote_CallFunction_NonReplay( player, "ServerCallback_ResourceTF2Rodeo_Event", eResourceTF2RodeoEvent.BATTERY_STOLEN, IsValid( titan ) ? titan.GetEncodedEHandle() : 0 )
 	}
 	ResourceTF2Rodeo_ThrowRiderOff( player, titan, direction )
 }

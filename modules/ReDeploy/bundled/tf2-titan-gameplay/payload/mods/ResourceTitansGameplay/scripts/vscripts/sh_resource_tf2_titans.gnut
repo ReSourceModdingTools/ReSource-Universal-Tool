@@ -69,6 +69,8 @@ void function ClientCodeCallback_ResourceTitanGameplay_ModInit()
 {
 	ResourceTF2Titan_RegisterNetworking()
 	ResourceTF2TitanDamage_Init()
+	ClTitanHud_Init()
+	ClTitanCockpitSounds_Init()
 }
 
 void function ServerCallback_ResourceTF2Titan_LandingRings( float x, float y, float z, float duration )

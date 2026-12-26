@@ -72,6 +72,7 @@ void function ResourceTF2TitanPlayers_Init()
 }
 
 // Runs with the start of the mod: the registration ends before the scripts of the level start.
+// Without types, as in Titanfall 2: all functions together have 2,048 bytes for types, and the game and its mods need most of them.
 void function ResourceTF2TitanPlayers_RegisterNetworking()
 {
 	RegisterNetworkedVariable( "resourceTf2ChosenTitan", SNDC_PLAYER_EXCLUSIVE, SNVT_INT, 0 )
@@ -79,9 +80,9 @@ void function ResourceTF2TitanPlayers_RegisterNetworking()
 	ScriptRemote_RegisterUntypedFunction_deprecated( "SCB_TitanDialogue" )
 	// Untyped: the function of Season 3 takes a direction as well, which Titanfall 2 does not send.
 	ScriptRemote_RegisterUntypedFunction_deprecated( "ServerCallback_ScreenShake" )
-	ScriptRemote_RegisterClientFunction( "ServerCallback_TitanFallWarning" )
+	ScriptRemote_RegisterUntypedFunction_deprecated( "ServerCallback_TitanFallWarning" )
 	ScriptRemote_RegisterUntypedFunction_deprecated( "ServerCallback_RodeoerEjectWarning" )
-	ScriptRemote_RegisterClientFunction( "ServerCallback_ResourceTF2Rodeo_Event", "int", 0, 16, "entity" )
+	ScriptRemote_RegisterUntypedFunction_deprecated( "ServerCallback_ResourceTF2Rodeo_Event" )
 }
 
 // The path of player settings as text, for functions that take the name of a settings file.
@@ -264,8 +265,9 @@ void function EjectWarning( int soulHandle, float delay )
 	}
 }
 
-void function ServerCallback_ResourceTF2Rodeo_Event( int event, entity other )
+void function ServerCallback_ResourceTF2Rodeo_Event( int event, int otherHandle )
 {
+	entity other = GetEntityFromEncodedEHandle( otherHandle )
 	entity player = GetLocalViewPlayer()
 	string name = IsValid( other ) && other.IsPlayer() ? other.GetPlayerName() : ""
 	switch ( event )

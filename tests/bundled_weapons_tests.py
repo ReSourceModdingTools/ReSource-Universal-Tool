@@ -1063,7 +1063,7 @@ class PorterArgumentTests(unittest.TestCase):
         import porting_cli
 
         with tempfile.TemporaryDirectory() as work:
-            tools, source = unittest.mock.Mock(), unittest.mock.Mock(root=Path(work), data={'patch_suffix': r'\((\d+)\)$', 'target': 'season3'})
+            tools, source = unittest.mock.Mock(), unittest.mock.Mock(root=Path(work), data={'patch_suffix': r'\((\d+)\)$', 'target': 'apex-s3'})
             tools.porter.return_value = {'status': 'complete'}
             port = build.tf2port.Port(tools, source, build.tf2port.load_profile(), (), work)
             port.run([{'type': 'mdl_', 'file': 'a.mdl', 'archive': 'a.vpk', 'packages': []}], 'omit', True, 'a')

@@ -1,4 +1,4 @@
-"""The attachment points a weapon uses, against the ones its view and world model have.
+"""What a weapon names in its settings and scripts, against what its models, the scripts and the game have.
 
 A script that plays an effect on an attachment a model lacks stops with an error, and that ends the match. Settings and
 sequences that name one only draw nothing there.
@@ -21,6 +21,12 @@ CONSTANT = re.compile(r'^\s*(?:global )?const\s+(?:\w+\s+)?(\w+)\s*=\s*(\$?"[^"\
 EFFECT = re.compile(r'\bPlayWeaponEffect\w*\s*\(((?:[^()]|\([^()]*\))*)\)')
 LOOKUP = re.compile(r'\bweapon\.LookupAttachment\s*\(\s*([^()]*?)\s*\)')
 CALL = re.compile(r'\b(\w+)\s*\(')
+SIGNAL = re.compile(r'\b(?:Signal|EndSignal|WaitSignal)\s*\(\s*(?:\w+\s*,\s*)?"(\w+)"')
+REGISTERED = re.compile(r'\bRegisterSignal\s*\(\s*"(\w+)"')
+CALLBACK = re.compile(r'On[A-Z]\w*')
+# {display S3 has for the lock-on of a weapon: attachments of the view model that its screen hangs on}
+LOCK_DISPLAYS = {'none': (), 'smart_pistol': (), 'rocket_launcher': ('SCR_BL', 'SCR_TR'), 'homing_rockets': (), 'shoulder_rockets': (), 'arc_tool': (),
+                 'predator_cannon': ()}
 
 
 def names(data):
@@ -37,14 +43,18 @@ def names(data):
 
 
 class Scripts:
-    """The functions of script files. A function is found in its own file first, then among the global ones."""
+    """The functions of script files. A function is found in its own file first, then among the global ones.
 
-    def __init__(self, paths):
-        self.bodies, self.public, self.constants = {}, {}, {}
+    stock: folder of the game's own scripts. The engine registers some signals itself, and those scripts use them.
+    """
+
+    def __init__(self, paths, stock=None):
+        self.bodies, self.public, self.constants, self.signals = {}, {}, {}, set()
         for path in paths:
             text = re.sub(r'//.*|/\*.*?\*/', '', texts.decode(path.read_bytes())[0].replace('\r\n', '\n'), flags=re.M)
             self.bodies.update({(path, name): body for name, body in FUNCTION.findall(text)})
             self.public.update({name: (path, name) for name in GLOBAL.findall(text)})
+            self.signals.update(REGISTERED.findall(text), SIGNAL.findall(text) if stock and stock in path.parents else ())
             self.constants.update({(path, name): value for name, value in CONSTANT.findall(text)})
         self.shared = {name: value for (_, name), value in self.constants.items()}
 
@@ -78,16 +88,16 @@ class Scripts:
         return out
 
 
-def _settings(tree, path=''):
+def settings(tree, path=''):
     for key, value in tree.values():
         if isinstance(value, dict):
-            yield from _settings(value, f'{path}{key}/')
+            yield from settings(value, f'{path}{key}/')
         else:
             yield path + key, value
 
 
 def callbacks(tree, scripts):
-    return sorted({value for key, value in _settings(tree) if key.rpartition('/')[2].casefold().startswith('on') and value in scripts.public})
+    return sorted({value for key, value in settings(tree) if key.rpartition('/')[2].casefold().startswith('on') and value in scripts.public})
 
 
 def check(tree, models, scripts, events=()):
@@ -104,7 +114,7 @@ def check(tree, models, scripts, events=()):
         for function, side, point in sorted(scripts.uses(callback), key=str):
             if lacks(side, point):
                 errors.append(f'{callback} uses the attachment {point} in {function}, which the {side or "model"} does not have')
-    for key, value in _settings(tree):
+    for key, value in settings(tree):
         leaf = key.rpartition('/')[2].casefold()
         # The trail is on the projectile. A number switches something and names no point.
         if 'attach' in leaf and not leaf.startswith('projectile') and re.fullmatch(r'[A-Za-z_]\w*', value) and lacks(None, value):
@@ -114,4 +124,34 @@ def check(tree, models, scripts, events=()):
             words = options.decode('utf-8', 'replace').split()
             if event in EVENTS and len(words) > 2 and 'attachment' in words[1] and lacks(side, words[-1]):
                 notes.append(f'A sequence of the {side} starts {words[0]} at {words[-1]}, which it does not have')
+    return errors, sorted(set(notes))
+
+
+def script_faults(tree, scripts, view, was=''):
+    """([what stops a match], [what does not work]) of the callbacks, the shot and the lock-on of a weapon.
+
+    view: the attachments of its view model. was: the class name the weapon had in its own game.
+    """
+    errors, notes = [], []
+    given = {key.casefold(): value for key, value in settings(tree)}
+    for key, value in settings(tree):
+        if CALLBACK.fullmatch(key.rpartition('/')[2]) and value and value not in scripts.public:
+            errors.append(f'{key} names the function {value}, which no script has')
+    for callback in callbacks(tree, scripts):
+        for path, function in scripts.reached(callback):
+            body = scripts.bodies[path, function]
+            for signal in sorted(set(SIGNAL.findall(body)) - scripts.signals):
+                notes.append(f'{callback} uses the signal {signal} in {function}, which no script registers')
+            if was and re.search(rf'"{re.escape(was)}"', body):
+                notes.append(f'{callback} asks for the class name {was} in {function}, which this weapon no longer has')
+    if given.get('ballistic_type', '').casefold() != 'hitscan' and not given.get('projectilemodel'):
+        errors.append('It fires projectiles and names no projectile model')
+    display = given.get('smart_ammo_hud_type', '').casefold()
+    if display and display not in LOCK_DISPLAYS:
+        notes.append(f'smart_ammo_hud_type names {display}, which the game does not have')
+    elif given.get('smart_ammo_hud_lock_style', 'default').casefold() != 'default' and not display:
+        notes.append('It has a lock-on display, but no smart_ammo_hud_type says which')
+    for point in LOCK_DISPLAYS.get(display, ()):
+        if point.casefold() not in {n.casefold() for n in view}:
+            notes.append(f'Its screen hangs on the attachment {point}, which the viewmodel does not have')
     return errors, sorted(set(notes))

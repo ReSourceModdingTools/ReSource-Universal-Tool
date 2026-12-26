@@ -50,6 +50,8 @@ ROOT_FIELDS = {
     'random seed override': (2, 'i', 0x12C, 0),
     'maximum portal recursion depth': (2, 'i', 0x104, 8),
     'use height in yaw': (4, 'B', 0x126, False),
+    'phase shift - allowed': (4, 'B', 0x127, False),
+    'phase shift - only': (4, 'B', 0x128, False),
     'warm-up time': (3, 'f', 0x120, 0.0),
     'draw with screen space': (4, 'B', 0x100, False),
     'draw through leafsystem': (4, 'B', 0x101, True),

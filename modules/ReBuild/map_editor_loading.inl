@@ -440,7 +440,7 @@ void draw_loading_screen(const State &s, ID3D11Device *device)
                                              source = ls.source] {
             // Shared job state: both results always complete, whatever the decoders throw.
             rb_jobs::JobState state;
-            rb_jobs::run(state, [&](rb_jobs::JobState &) {
+            rb_jobs::run(state, "loading screen of " + name, [&](rb_jobs::JobState &) {
                 const auto folders = loading_folders(source, paths);
                 const auto screens = find_loadscreens(folders, name);
                 job->own = !screens.empty() || is_game_map(folders, name);

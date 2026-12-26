@@ -31,8 +31,10 @@ class Recolor(unittest.TestCase):
                 for item in variant['palette'].values():
                     if item is None:
                         continue  # this look leaves the part as it is
-                    if isinstance(item, dict) and 'color' in item:
-                        self.assertTrue(len(item['color']) == 3 and all(0 <= v <= 255 for v in item['color']), name)
+                    colors = [item[k] for k in ('color', 'shine') if k in item] if isinstance(item, dict) else []
+                    for color in colors:
+                        self.assertTrue(len(color) == 3 and all(0 <= v <= 255 for v in color), name)
+                    if colors and 'swatch' not in item:
                         continue
                     self.assertIn(item['swatch'] if isinstance(item, dict) else item, rules['swatches'], name)
                 for material in {**rules['materials'], **variant.get('materials', {})}.values():

@@ -122,10 +122,6 @@ std::string cstring(const Layout &l, std::span<const std::uint8_t> b, U field)
         s.push_back(static_cast<char>(b[i]));
     return s;
 }
-std::string element_id(const Bytes &header)
-{
-    return header.size() >= 24 ? std::string(header.begin() + 8, header.begin() + 24) : std::string();
-}
 
 // Normalized standalone v8 image of `source`, as the package loader produces it.
 Bytes load_image(const fs::path &source, std::vector<std::string> &warnings)
@@ -212,14 +208,6 @@ Bytes patch_rpak_image(Bytes image, std::span<const EfctDefinition> definitions,
                                       "): not in package and add_missing is off");
     }
     require(!plans.empty(), "nothing to write");
-    // Fallback strings (element header +128) are not part of EfctDefinition: recover them by
-    // element id, preferring the replaced asset, then any EFCT asset of this package.
-    std::map<std::string, std::string> fallback_by_id;
-    std::set<std::string> wanted;
-    for (const auto &p : plans)
-        for (const auto &e : p.definition->elements)
-            if (auto id = element_id(e.header); !id.empty() && id != std::string(16, '\0'))
-                wanted.insert(id);
     auto each_element = [&](const Asset &a, const auto &visit) {
         if (a.type != "efct" || a.version != 2 || a.header.size != 16 || get<U>(b, a.header.offset + 8) != 1)
             return;
@@ -236,23 +224,6 @@ Bytes patch_rpak_image(Bytes image, std::span<const EfctDefinition> definitions,
     auto element_names = [&](const Asset &a, std::set<std::string> &names) {
         each_element(a, [&](U e) { names.insert(cstring(l, b, e)); });
     };
-    auto scan = [&](const Asset &a) {
-        each_element(a, [&](U e) {
-            std::string id(reinterpret_cast<const char *>(b.data() + e + 8), 16);
-            if (wanted.contains(id) && !fallback_by_id.contains(id))
-                fallback_by_id[id] = cstring(l, b, e + 128);
-        });
-    };
-    for (const auto &p : plans)
-        if (!p.added)
-            scan(src.assets[p.asset]);
-    if (std::any_of(wanted.begin(), wanted.end(), [&](const auto &id) { return !fallback_by_id.contains(id); }))
-        for (const auto &a : src.assets)
-            scan(a);
-    auto fallback = [&](const EfctElement &e) {
-        const auto found = fallback_by_id.find(element_id(e.header));
-        return found == fallback_by_id.end() ? std::string() : found->second;
-    };
 
     const std::size_t added =
         static_cast<std::size_t>(std::count_if(plans.begin(), plans.end(), [](const Plan &p) { return p.added; }));
@@ -265,8 +236,6 @@ Bytes patch_rpak_image(Bytes image, std::span<const EfctDefinition> definitions,
     std::vector<U> new_relocs;
     std::vector<std::pair<std::uint32_t, std::uint32_t>> data_at; // per plan: page, block offset
     const auto data_align = static_cast<std::uint32_t>(std::max<U>(16, segment_align(data_segment)));
-    EfctEncodeOptions encode;
-    encode.fallback = fallback;
     // Elements register in table order: replaced effects keep their place, added ones follow the table.
     std::vector<EfctDefinition> ordered(plans.size());
     std::set<std::string> registered;
@@ -287,7 +256,7 @@ Bytes patch_rpak_image(Bytes image, std::span<const EfctDefinition> definitions,
             order_for_registration(ordered[i], registered);
     for (std::size_t i = 0; i < plans.size(); ++i)
     {
-        const auto encoded = encode_efct_asset(ordered[i], encode);
+        const auto encoded = encode_efct_asset(ordered[i]);
         if (pages.empty() || !efct_page_fits(pages.back().bytes.size(), encoded))
             pages.push_back({static_cast<std::uint32_t>(data_segment), data_align, {}});
         const auto page = static_cast<std::uint32_t>(l.page_count + pages.size() - 1);
@@ -613,11 +582,7 @@ int efct_encode_check(const fs::path &source)
         {
             const auto d = inspect_efct(pkg, a);
             name = d.name;
-            EfctEncodeOptions options;
-            options.fallback = [&](const EfctElement &e) {
-                return cstring(l, b, e.source.offset + 0x80);
-            };
-            const auto e = encode_efct_asset(d, options);
+            const auto e = encode_efct_asset(d);
             const auto &x = e.data;
             const U head = a.header.offset;
             const auto hp = get<std::uint32_t>(b, head), ho = get<std::uint32_t>(b, head + 4);
@@ -803,6 +768,7 @@ EfctDefinition test_definition(U guid, std::string name)
         EfctElement e;
         e.name = d.name + "_e" + std::to_string(i);
         e.material = "effects/test_" + std::to_string(i);
+        e.fallback = "fallback";
         e.maximum_particles = 16;
         e.header.assign(0x140, 0);
         e.header[8] = static_cast<std::uint8_t>(guid);
@@ -819,16 +785,12 @@ EfctDefinition test_definition(U guid, std::string name)
 // with one EFCT2 asset, plus an unrelated opaque page that must survive byte-for-byte.
 Bytes test_package(const EfctDefinition &d, const Bytes &opaque)
 {
-    EfctEncodeOptions options;
-    options.fallback = [](const EfctElement &) {
-        return std::string("fallback");
-    };
     struct
     {
         Bytes bytes;
         std::vector<std::uint32_t> pointers;
     } encoded;
-    const auto at = place_efct_asset(encode_efct_asset(d, options), 1, encoded.bytes, encoded.pointers);
+    const auto at = place_efct_asset(encode_efct_asset(d), 1, encoded.bytes, encoded.pointers);
     const auto head = efct_head(1, at);
     const std::vector<std::pair<std::uint32_t, const Bytes *>> pages{{0, &head}, {1, &encoded.bytes}, {1, &opaque}};
     Bytes b(128);
@@ -917,10 +879,7 @@ void test_efct_rpak_patch()
     check(std::equal(opaque.begin(), opaque.end(),
                      after.storage->begin() + static_cast<std::ptrdiff_t>(opaque_page.file_offset)),
           "unrelated page preserved");
-    // Fallback text (not part of EfctDefinition) is recovered from the source by element id.
-    const std::span<const std::uint8_t> image{*after.storage};
-    check(cstring(layout(image), image, back.elements[0].source.offset + 128) == "fallback",
-          "fallback string recovered");
+    check(back.elements[0].fallback == "fallback" && added.elements[0].fallback == "fallback", "fallback effect kept");
     // Missing assets are skipped when add_missing is off; a cycle is rejected.
     RpakSaveOptions no_add;
     no_add.add_missing = false;

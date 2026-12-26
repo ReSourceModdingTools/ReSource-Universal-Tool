@@ -1,4 +1,5 @@
 #pragma once
+#include "job_log.hpp"
 #include <atomic>
 #include <chrono>
 #include <cstddef>
@@ -92,6 +93,7 @@ struct PhaseClock
         timing.name = std::move(name);
         timing.ms = std::chrono::duration<double, std::milli>(now - last).count();
         timing.cpu_ms = used - cpu;
+        rsr::job_log::part(timing.name, timing.ms);
         phases.push_back(std::move(timing));
         last = now;
         cpu = used;

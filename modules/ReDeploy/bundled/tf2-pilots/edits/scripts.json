@@ -620,7 +620,7 @@
    [
     569,
     0,
-    ", false )\n\t\tif ( !IsValid( decoy ) )\n\t\t\tcontinue\n\t\tdecoy.SetScriptName( \"resource_tf2_pilot_decoy\""
+    ", true )\n\t\tif ( !IsValid( decoy ) )\n\t\t\tcontinue\n\t\tdecoy.SetScriptName( \"resource_tf2_pilot_decoy\""
    ],
    [
     886,
@@ -673,13 +673,15 @@
   "words": {
    "AbilityShifter_ApplyInProgressStimIfNeeded": "ResourceTF2Ability_AbilityShifter_ApplyInProgressStimIfNeeded",
    "ApplyInProgressStimIfNeededThread": "ResourceTF2Ability_ApplyInProgressStimIfNeededThread",
+   "CancelPhaseShift": "ResourceTF2Ability_CancelPhaseShift",
    "DoPhaseExitExplosion": "ResourceTF2Ability_DoPhaseExitExplosion",
    "EndlessStimBegin": "ResourceTF2Ability_EndlessStimBegin",
    "EndlessStimEnd": "ResourceTF2Ability_EndlessStimEnd",
    "GetPVEAbilityLevel": "ResourceTF2Ability_GetPVEAbilityLevel",
    "MpAbilityShifterWeapon_Init": "ResourceTF2Ability_MpAbilityShifterWeapon_Init",
    "MpAbilityShifterWeapon_OnWeaponTossPrep": "ResourceTF2Ability_MpAbilityShifterWeapon_OnWeaponTossPrep",
-   "OnWeaponPrimaryAttack_shifter": "ResourceTF2Ability_OnWeaponPrimaryAttack_shifter"
+   "OnWeaponPrimaryAttack_shifter": "ResourceTF2Ability_OnWeaponPrimaryAttack_shifter",
+   "PhaseShift": "ResourceTF2Ability_PhaseShift"
   },
   "edits": [
    [
@@ -1335,6 +1337,149 @@
     182,
     3,
     ","
+   ]
+  ]
+ },
+ "scripts/vscripts/weapons/resource_tf2_sh_phase_shift.gnut": {
+  "source": "scripts/vscripts/weapons/sh_phase_shift.gnut",
+  "sha256": "a260a7375f771acee8a6efdf616a5db2d342fdca23a1bb7a0cf3ac62cd7f754d",
+  "words": {
+   "$\"P_phase_shift_main\"": "$\"resource/tf2/abilities/P_phase_shift_main\"",
+   "$\"P_phase_shift_player\"": "$\"resource/tf2/abilities/P_phase_shift_player\"",
+   "$\"P_phase_shift_screen\"": "$\"resource/tf2/abilities/P_phase_shift_screen\"",
+   "$\"P_phase_shift_screen_start\"": "$\"resource/tf2/abilities/P_phase_shift_screen_start\"",
+   "CancelPhaseShift": "ResourceTF2Ability_CancelPhaseShift",
+   "ClientPhaseShiftFirstPersonFXThread": "ResourceTF2Ability_ClientPhaseShiftFirstPersonFXThread",
+   "ClientPhaseShiftWarmupThread": "ResourceTF2Ability_ClientPhaseShiftWarmupThread",
+   "ClientPhaseShift_SCRIPT_HACKS_OFF": "ResourceTF2Ability_ClientPhaseShift_SCRIPT_HACKS_OFF",
+   "ClientPhaseShift_SCRIPT_HACKS_ON": "ResourceTF2Ability_ClientPhaseShift_SCRIPT_HACKS_ON",
+   "GetAttachedEnts": "ResourceTF2Ability_GetAttachedEnts",
+   "MpAbilityShifter_Init": "ResourceTF2Ability_MpAbilityShifter_Init",
+   "PhaseShift": "ResourceTF2Ability_PhaseShift",
+   "PhaseShiftDisappearEffectCleanup": "ResourceTF2Ability_PhaseShiftDisappearEffectCleanup",
+   "PlayPhaseShiftAppearFX": "ResourceTF2Ability_PlayPhaseShiftAppearFX",
+   "PlayPhaseShiftDisappearFX": "ResourceTF2Ability_PlayPhaseShiftDisappearFX",
+   "SHIFTER_END_SOUND_1P": "ResourceTF2Ability_SHIFTER_END_SOUND_1P",
+   "SHIFTER_END_SOUND_1P_TITAN": "ResourceTF2Ability_SHIFTER_END_SOUND_1P_TITAN",
+   "SHIFTER_END_SOUND_3P": "ResourceTF2Ability_SHIFTER_END_SOUND_3P",
+   "SHIFTER_END_SOUND_3P_TITAN": "ResourceTF2Ability_SHIFTER_END_SOUND_3P_TITAN",
+   "SHIFTER_START_SOUND_1P": "ResourceTF2Ability_SHIFTER_START_SOUND_1P",
+   "SHIFTER_START_SOUND_1P_TITAN": "ResourceTF2Ability_SHIFTER_START_SOUND_1P_TITAN",
+   "SHIFTER_START_SOUND_3P": "ResourceTF2Ability_SHIFTER_START_SOUND_3P",
+   "SHIFTER_START_SOUND_3P_TITAN": "ResourceTF2Ability_SHIFTER_START_SOUND_3P_TITAN",
+   "ServerPhaseShiftPlayerThread": "ResourceTF2Ability_ServerPhaseShiftPlayerThread",
+   "ShouldEntitySelfKill": "ResourceTF2Ability_ShouldEntitySelfKill"
+  },
+  "edits": [
+   [
+    15,
+    7,
+    ""
+   ],
+   [
+    35,
+    3,
+    ""
+   ],
+   [
+    87,
+    4,
+    ""
+   ],
+   [
+    215,
+    20,
+    ""
+   ],
+   [
+    236,
+    23,
+    ""
+   ],
+   [
+    309,
+    4,
+    "ResourceTF2Phase_ColorsInit()"
+   ],
+   [
+    319,
+    4,
+    ""
+   ],
+   [
+    367,
+    18,
+    ""
+   ],
+   [
+    487,
+    7,
+    "!ent.ContextAction_IsInVehicle()"
+   ],
+   [
+    503,
+    0,
+    "ResourceTF2Phase_Mark( ent, warmupTime )\n\t\tent.SetSeeOtherNonShifters( false )\n\t\t"
+   ],
+   [
+    669,
+    45,
+    ""
+   ],
+   [
+    779,
+    4,
+    "if ( ResourceTF2Boost_HasBattery( ent ) )\n\t\t\tResourceTF2Ability_Battery_StopFX( ent.GetPlayerNetEnt( \"batteryOnBack\" ) )"
+   ],
+   [
+    919,
+    0,
+    "ResourceTF2Phase_Clear( ent )\n\t\t\t\t\t"
+   ],
+   [
+    1002,
+    4,
+    "ResourceTF2Boost_HasBattery( ent )"
+   ],
+   [
+    1008,
+    7,
+    "ResourceTF2Ability_Battery_StartFX( ent.GetPlayerNetEnt( \"batteryOnBack\" ) )"
+   ],
+   [
+    1218,
+    51,
+    ""
+   ],
+   [
+    1937,
+    0,
+    "\tunreachable\n"
+   ],
+   [
+    2071,
+    3,
+    "GetActiveWeapon( eActiveInventorySlot.mainHand )"
+   ],
+   [
+    2095,
+    87,
+    ""
+   ],
+   [
+    2726,
+    6,
+    "localViewPlayer.IsPhaseShifted() && ResourceTF2Phase_IsMarked( localViewPlayer ) )"
+   ],
+   [
+    2964,
+    218,
+    ""
+   ],
+   [
+    3237,
+    13,
+    ""
    ]
   ]
  },

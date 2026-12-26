@@ -1,5 +1,6 @@
 #include "engine/map_graphics_device.hpp"
 #include "foundation/core.hpp"
+#include "foundation/job_log.hpp"
 #include "foundation/load_trace.hpp"
 #include <d3d11_4.h>
 #include <algorithm>
@@ -259,7 +260,10 @@ void MapGpuCompletion::wait(unsigned long long marker, const std::function<void(
             break;
         }
         if (s.completed >= marker)
+        {
+            rsr::job_log::beat();
             return;
+        }
         s.removed();
         if (poll)
             poll();

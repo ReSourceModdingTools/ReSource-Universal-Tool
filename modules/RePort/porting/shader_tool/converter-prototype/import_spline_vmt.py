@@ -12,7 +12,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[5] / 'foundation/scripts
 import rut_job_log  # noqa: E402
 
 from material_creator import OPAQUE_PASS_FIELDS, save_project
-from particle_vmt import parse_spritecard, base_texture_reference
+from particle_vmt import base_texture_reference, card_channels, parse_spritecard, texture_transform
 from windows_shader_compiler import compile_hlsl
 
 SPLINE_VMT_ROUTE = ("SpriteCard VMT", "PTCS", "Unlit translucent spline with additive self-blend")
@@ -68,6 +68,7 @@ OPTIONS = {
     "$blendframes",
     "$dofopacityscaler",
     "$dofopacityscalerthreshold",
+    "$basetexturetransform",
 }
 RESPONSIVE_BEAM = {
     "$splinetype": "1",
@@ -105,10 +106,31 @@ class SplineProfile:
     blend_frames: bool = True
     dof_scale: float = 1
     dof_threshold: float = 1
+    vertex_alpha: bool = True
+    opacity: float = 1
+    transform: tuple[tuple[float, ...], tuple[float, float]] | None = None
 
 
-def spline_profile(vmt):
-    reference, values = parse_spritecard(vmt)
+def basic_spline_profile(profile):
+    """The strip that a trail or rope draws with a Basic material. A strip has no particle lighting."""
+    if not profile.translucent:
+        route = SPLINE_HOT_ROUTE
+    else:
+        route = SPLINE_FOG_ROUTE if profile.fog else SPLINE_VMT_ROUTE
+    return SplineProfile(
+        profile.reference,
+        route,
+        profile.brightness,
+        add_self=0,
+        vertex_alpha=profile.vertex_alpha,
+        opacity=profile.opacity,
+        transform=profile.transform,
+    )
+
+
+def spline_profile(vmt, parsed=None):
+    reference, values = parse_spritecard(vmt) if parsed is None else parsed
+    values = values.copy()
     if values == RESPONSIVE_BEAM:
         return SplineProfile(reference, SPLINE_DEPTH_MOTION_ROUTE, brightness=6.0, add_self=0.0, depth_feather=1 / 64)
     disabled = values.pop('$disabletsaa', '0')
@@ -197,6 +219,7 @@ def spline_profile(vmt):
         values.get("$blendframes", "1") == "1",
         number("$dofopacityscaler", 1, 0, math.inf),
         number("$dofopacityscalerthreshold", 1, 0, math.inf),
+        transform=texture_transform(values["$basetexturetransform"]) if "$basetexturetransform" in values else None,
     )
 
 
@@ -332,6 +355,8 @@ def spline_uber(profile=None):
     # Match the observed disabled UV transform defaults.
     struct.pack_into("<f", constants, 88, -0.0)
     struct.pack_into("<f", constants, 112, -0.0)
+    if profile.transform is not None:
+        struct.pack_into("<6f", constants, 80, *profile.transform[0], *profile.transform[1])
     return bytes(constants)
 
 
@@ -345,6 +370,9 @@ def spline_shaderset(
     alpha_in_red=False,
     motion=False,
     blend_frames=True,
+    vertex_alpha=True,
+    opacity=1,
+    transform=False,
 ):
     enabled = {
         "FOG": route not in UNFOGGED_ROUTES,
@@ -352,11 +380,14 @@ def spline_shaderset(
         "DEPTH": route in DEPTH_ROUTES,
         "COLOR_RAMP": color_ramp,
         "MOTION": route == SPLINE_DEPTH_MOTION_ROUTE or motion,
-        "COLOR_FROM_ALPHA": color_from_alpha,
         "NO_FRAME_BLEND": not blend_frames,
-        "ALPHA_IN_RED": alpha_in_red and not color_ramp,
+        "NO_VERTEX_ALPHA": not vertex_alpha,
+        "UV_TRANSFORM": transform,
+        **card_channels(color_from_alpha, alpha_in_red, color_ramp),
     }
     preamble = "".join(f"#define RESOURCE_SPLINE_{feature} 1\n" for feature, active in enabled.items() if active)
+    if opacity != 1:
+        preamble += f"#define RESOURCE_SPLINE_OPACITY ({opacity:.9g})\n"
     if atlas_rects:
         from particle_atlas_sheet import shader_preamble
 
@@ -424,8 +455,8 @@ def spline_material(profile):
     }
 
 
-def import_spline_vmt(vmt, destination, package_name, material_name):
-    profile = spline_profile(vmt)
+def import_spline_vmt(vmt, destination, package_name, material_name, profile=None):
+    profile = profile or spline_profile(vmt)
     texture = original_texture(vmt, profile.reference)
     from particle_atlas_sheet import has_sheet, convert_sheet
 
@@ -449,6 +480,9 @@ def import_spline_vmt(vmt, destination, package_name, material_name):
             motion=bool(profile.motion_mode),
             blend_frames=profile.blend_frames,
             alpha_in_red=struct.unpack_from('<I', original, 52)[0] == 8,
+            vertex_alpha=profile.vertex_alpha,
+            opacity=profile.opacity,
+            transform=profile.transform is not None,
         )
         textures = {"0": dds}
         material = spline_material(profile)

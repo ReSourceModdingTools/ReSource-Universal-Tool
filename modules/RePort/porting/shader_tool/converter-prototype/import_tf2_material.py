@@ -32,7 +32,6 @@ from material_creator import save_project
 from import_animated_spline_vmt import (
     ANIMATED_SPLINE_ROUTES,
     animated_spline_route,
-    import_animated_spline_vmt,
     muzzle_profile,
     save_animated_project,
 )
@@ -70,9 +69,23 @@ from import_opaque_fix import (
     select_fix_layout,
 )
 from import_opaque_skn import SKIN_LAYOUTS, choose_skin_layout, import_opaque_skn
-from import_spline_vmt import SPLINE_VMT_ROUTES, import_spline_vmt, original_texture, spline_profile, vtf_to_dds
+from import_spline_vmt import (
+    SPLINE_VMT_ROUTES,
+    basic_spline_profile,
+    import_spline_vmt,
+    original_texture,
+    spline_profile,
+    vtf_to_dds,
+)
 from import_refract_vmt import REFRACT_VMT_ROUTES, import_refract_vmt, refract_profile
-from particle_vmt import base_texture_reference, parse_spritecard, read_particle_vmt, texture_transform
+from particle_vmt import (
+    base_texture_reference,
+    card_channels,
+    drawn_as,
+    parse_spritecard,
+    read_particle_vmt,
+    texture_transform,
+)
 from import_skinned_decal import SKINNED_DECAL_ROUTES, SKNU_ROUTE, import_skinned_decal, recognizes_skinned_decal
 from import_translucent_skn import import_translucent_skn, translucent_profile, FLOAT_TRANSLUCENT_ROUTE
 from import_wld_decal import import_wld_decal, recognizes_wld_decal
@@ -480,14 +493,13 @@ def import_billboard_vmt(source, destination, package_name, material_name, profi
         "NO_FOG": no_fog,
         "TRANSLUCENT": alpha,
         "ALPHA_FROM_RED": profile.alpha_from_red,
-        "COLOR_FROM_ALPHA": profile.color_from_alpha and not (intensity_only and profile.ramp),
         "COLOR_RAMP": profile.ramp is not None,
         "RAMP_ADDSELF": bool(profile.add_self),
         "UV_TRANSFORM": profile.transform is not None,
         "NO_DOF": profile.no_dof,
         "MOTION": profile.responsive_motion,
         "NO_FRAME_BLEND": not profile.blend_frames,
-        "ALPHA_IN_RED": intensity_only and profile.ramp is None,
+        **card_channels(profile.color_from_alpha, intensity_only, profile.ramp is not None),
     }
     preamble = "".join(f"#define RESOURCE_SPRITE_{name} 1\n" for name, active in options.items() if active).encode(
         "ascii"
@@ -984,21 +996,30 @@ def _load_material_json(path):
     return data
 
 
+PARTICLE_TYPES = ('ptcu', 'ptcs')
+
+
+def wanted_particle_type(target):
+    if target is not None and target not in PARTICLE_TYPES:
+        raise ValueError('A particle VMT is drawn as a card (ptcu) or as a strip (ptcs).')
+    return target
+
+
 def describe_material_source(path, *, target=None, policy=None):
     if path.suffix.casefold() == ".vmt":
-        if target is not None:
-            raise ValueError("A particle VMT only supports its detected particle target.")
+        target = wanted_particle_type(target)
         vmt = read_particle_vmt(path)
         if vmt[0] == "refract":
-            profile = refract_profile(path, parsed=vmt)
+            profile = refract_profile(path, parsed=drawn_as(vmt, target))
             references = (profile.normal, profile.opacity) if profile.opacity is not None else (profile.normal,)
             return profile.route, path.stem, tuple(map(str, references))
         if vmt[0] == "basic":
             profile = basic_profile(path, parsed=vmt)
-            return profile.route, path.stem, (str(profile.reference),)
-        parsed = parse_spritecard(path)
-        if animated := animated_spline_route(path):
-            muzzle = muzzle_profile(path)
+            route = basic_spline_profile(profile).route if target == 'ptcs' else profile.route
+            return route, path.stem, (str(profile.reference),)
+        parsed = drawn_as(parse_spritecard(path), target)
+        if animated := animated_spline_route(path, parsed):
+            muzzle = muzzle_profile(path, parsed)
             references = (parsed[0],) if muzzle is None else (parsed[0], muzzle[1])
             return animated, path.stem, tuple(map(str, references))
         if parsed[1].get("$splinetype", "0") == "0":
@@ -1006,7 +1027,7 @@ def describe_material_source(path, *, target=None, policy=None):
             references = (profile.reference,) if profile.ramp is None else (profile.reference, profile.ramp)
             route = animated_billboard_route(path, parsed=parsed) or profile.display_route
             return route, path.stem, tuple(map(str, references))
-        profile = spline_profile(path)
+        profile = spline_profile(path, parsed)
         return profile.route, path.stem, (str(profile.reference),)
     data = _load_material_json(path)
     policy = default_policy(data, policy)
@@ -1059,18 +1080,18 @@ def import_material(
         raise ValueError('Unknown native normal/tangent material profile')
     source_json = source_json.resolve()
     if source_json.suffix.casefold() == ".vmt":
-        if target is not None:
-            raise ValueError("A particle VMT only supports its detected particle target.")
+        target = wanted_particle_type(target)
         if albedo is not None:
             raise ValueError("Use the original TF|2 VTF files referenced by the particle material.")
         vmt = read_particle_vmt(source_json)
         if vmt[0] == "refract":
-            return import_refract_vmt(source_json, destination, package_name, material_name, parsed=vmt)
+            return import_refract_vmt(source_json, destination, package_name, material_name, parsed=drawn_as(vmt, target))
         if vmt[0] == "basic":
+            if target == 'ptcs':
+                strip = basic_spline_profile(basic_profile(source_json, parsed=vmt))
+                return import_spline_vmt(source_json, destination, package_name, material_name, strip)
             return import_basic_vmt(source_json, destination, package_name, material_name, parsed=vmt)
-        if animated_spline_route(source_json):
-            return import_animated_spline_vmt(source_json, destination, package_name, material_name)
-        parsed = parse_spritecard(source_json)
+        parsed = drawn_as(parse_spritecard(source_json), target)
         if parsed[1].get("$splinetype", "0") == "0":
             return import_billboard_vmt(
                 source_json,
@@ -1080,7 +1101,7 @@ def import_material(
                 billboard_profile(source_json, parsed),
                 animation=animated_billboard_route(source_json, parsed=parsed) is not None,
             )
-        return import_spline_vmt(source_json, destination, package_name, material_name)
+        return import_spline_vmt(source_json, destination, package_name, material_name, spline_profile(source_json, parsed))
     data = _load_material_json(source_json)
     policy = default_policy(data, policy)
     route = material_route(data, target=target, policy=policy)

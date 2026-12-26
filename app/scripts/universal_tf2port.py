@@ -21,6 +21,7 @@ import rut_paths  # noqa: E402  (finds every scripts folder and the workspace)
 
 import argparse
 from concurrent.futures import ThreadPoolExecutor
+import filecmp
 import hashlib
 import json
 import os
@@ -773,12 +774,31 @@ def porter_reason(result):
     return re.sub(r'^\S+ \([A-Za-z]:[^)]*\): ', '', str(result.get('error') or 'The porter gave no reason'))
 
 
-def check_effects(paks):
-    """Refuse paks, in load order, with effects that crash the game while it loads."""
-    _porter_modules()
-    from efct_pack import check_registration
+def check_effects(paks, game=None, report=lambda text: None):
+    """Refuse paks, in load order, with effects that crash the game: while it loads, or when they play.
 
-    check_registration([p for p in paks if any(row['type'] == 'efct' for row in Tools().list([p]))])
+    game: the game folder. A material that neither the paks nor the game have is then reported.
+    """
+    _porter_modules()
+    from efct_pack import check_materials, check_registration, material_asset
+
+    tools = Tools()
+    rows = {p: tools.list([p]) for p in paks}
+    effects = check_registration([p for p in paks if any(row['type'] == 'efct' for row in rows[p])])
+    if not effects:
+        return
+    elsewhere = check_materials(effects, {int(row['guid'], 16) for found in rows.values() for row in found if row.get('guid')})
+    if game and elsewhere:
+        def materials(pak):
+            try:
+                return {guid_key(row['guid']) for row in tools.listed([pak]) if row['type'] == 'matl'}
+            except RuntimeError as error:
+                report(f'{pak.name} was not searched for particle materials: {error}')
+                return set()
+
+        known = set().union(*side_by_side(materials, sorted((Path(game) / 'paks/Win64').glob('*.rpak'))))
+        if absent := [f'{name} ({kind})' for name, kind in elsewhere if name_guid(material_asset(name, kind)) not in known]:
+            report('No pak has these particle materials: ' + ', '.join(absent))
 
 
 def bind_streams(pak, target, directory, streams):
@@ -796,21 +816,29 @@ def bind_streams(pak, target, directory, streams):
     Path(target).write_bytes(relocate(Path(pak).read_bytes(), directory, streams)[0])
 
 
-def stage_paks(paks, folder, platform, preload=True, installed=None):
+def stage_paks(paks, folder, platform, preload=True, *, installed=None, game=None, report=lambda text: None):
     """Copy paks and their stream files into a mod folder and list them for loading. The list is written for exactly these paks.
 
+    A pak names the place of its stream files, and only a game that draws opens them. So all platforms of a mod folder use 1 copy.
+
     installed: the name of the mod folder in the game, when this folder has another one for now.
+    game, report: see check_effects.
     """
     paks = [Path(p) for p in paks]
-    check_effects(paks)
+    check_effects(paks, game, report)
     target = Path(folder) / redeploy.PAKS_DIR / platform
     target.mkdir(parents=True, exist_ok=True)
     for pak in paks:
         # the packer streams what the game already has from the game's own files
         streams = {s.name for s in (pak.parent / Path(s['ref']).name for s in redeploy.rpak_info(pak).get('streams', ())) if s.is_file()}
+        home = next((d for d in sorted(target.parent.iterdir()) if d != target and not any(
+            not (d / s).is_file() or not filecmp.cmp(pak.parent / s, d / s, shallow=False) for s in streams)), target)
         for stream in streams:
-            shutil.copyfile(pak.parent / stream, target / stream)
-        place = f'{redeploy.MODS_DIR}/{installed or Path(folder).name}/{redeploy.PAKS_DIR}/{platform}'
+            if home == target:
+                shutil.copyfile(pak.parent / stream, target / stream)
+            else:
+                (target / stream).unlink(missing_ok=True)
+        place = f'{redeploy.MODS_DIR}/{installed or Path(folder).name}/{redeploy.PAKS_DIR}/{home.name}'
         bind_streams(pak, target / pak.name, place, streams)
     if preload:
         rows = ''.join(f'    {Path(p).name}\n' for p in paks)

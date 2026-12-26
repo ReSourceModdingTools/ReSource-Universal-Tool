@@ -14,6 +14,7 @@
 #define NOMINMAX
 #endif
 #include <windows.h>
+#include "foundation/job_log.hpp"
 #include <algorithm>
 #include <atomic>
 #include <cstdint>
@@ -70,12 +71,13 @@ struct JobState
 };
 // Runs body(state) on the calling thread and always leaves the state terminal: exceptions of any type are failures,
 // a requested cancel ends Cancelled.
-template <class F> void run(JobState &state, F &&body) noexcept
+// what: the name of the job in the job log.
+template <class F> void run(JobState &state, std::string_view what, F &&body) noexcept
 {
     state.phase = int(Phase::Running);
     try
     {
-        body(state);
+        rsr::job_log::run("rebuild", what, &state.cancel, [&] { body(state); });
         state.phase = int(state.cancel.load() ? Phase::Cancelled : Phase::Done);
     }
     catch (const std::exception &e)

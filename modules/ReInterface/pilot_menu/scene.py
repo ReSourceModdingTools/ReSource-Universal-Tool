@@ -50,12 +50,14 @@ def motes(game, work, name):
         if route not in materials:
             continue
         stem = f'{place.parts[0]}/{NAMESPACE}/{place.name}'
-        out = work / 'materials' / place.name
-        import_material(path, out, 'motes', stem)
-        plan = json.loads((out / 'build.json').read_text(encoding='utf-8'))
-        shutil.copytree(plan['assetsDir'], files, dirs_exist_ok=True)
-        assets.update({row['_path']: row for row in plan['files']})
-        made = [row['_path'] for row in plan['files'] if row['_type'] == 'matl']
+        made = []
+        for form in materials[route] or (None,):
+            out = work / 'materials' / f'{place.name}_{form}'
+            import_material(path, out, 'motes', stem, target=form)
+            plan = json.loads((out / 'build.json').read_text(encoding='utf-8'))
+            shutil.copytree(plan['assetsDir'], files, dirs_exist_ok=True)
+            assets.update({row['_path']: row for row in plan['files']})
+            made += [row['_path'] for row in plan['files'] if row['_type'] == 'matl']
         bound[route] = f'{stem}.vmt', made
     if missing := set(materials) - set(bound):
         raise ValueError('Particle materials are not in this install: ' + ', '.join(sorted(missing)))

@@ -163,6 +163,71 @@ class Characters(unittest.TestCase):
         self.assertEqual([c.count('--reuse-animation-project') for c in calls], [0, 1, 0])
 
 
+class PhaseLook(unittest.TestCase):
+    """Phase Shift shows the colours of Titanfall 2, and the phase of Season 3 keeps its own in the same match."""
+
+    FOLDER = BUNDLED / 'tf2-pilots'
+    SCRIPTS = FOLDER / 'payload/mods/ResourcePilotAbilities/scripts/vscripts'
+
+    def test_season_3_hands_its_colours_over_instead_of_filling_the_slot_of_the_engine(self):
+        entry = json.loads((self.FOLDER / 'edits/season3-scripts.json').read_text('utf-8'))['scripts/vscripts/weapons/sh_phase_shift.gnut']
+        script = ('\tColorCorrection_RegisterPhaseShift( SHIFTER_COLORCORRECTION )\n'
+                  '\tif ( localViewPlayer.IsPhaseShifted() && localViewPlayer.GetTeam() != 1 )\n')
+        new = script_edits.replaced(script, entry['words'])
+        self.assertNotIn('ColorCorrection_RegisterPhaseShift', new)
+        self.assertIn('ResourceTF2Phase_SetSeason3Colors( SHIFTER_COLORCORRECTION )', new)
+        self.assertIn('IsPhaseShifted() && !ResourceTF2Phase_IsMarked( localViewPlayer ) && localViewPlayer.GetTeam()', new)
+
+    def test_the_ported_abilities_use_the_ported_phase(self):
+        edits = json.loads((self.FOLDER / 'edits/scripts.json').read_text('utf-8'))
+        self.assertIn('scripts/vscripts/weapons/resource_tf2_sh_phase_shift.gnut', edits)
+        for word in ('PhaseShift', 'CancelPhaseShift'):
+            words = edits['scripts/vscripts/weapons/resource_tf2_mp_ability_shifter.nut']['words']
+            self.assertEqual(words[word], 'ResourceTF2Ability_' + word)
+        boosts = (self.SCRIPTS / 'sh_resource_tf2_boosts.gnut').read_text('utf-8')
+        self.assertNotRegex(boosts, r'(?<!\w)(Cancel)?PhaseShift\(')
+
+    def test_the_ported_phase_shows_the_effects_of_titanfall_2_where_the_games_differ(self):
+        edits = json.loads((self.FOLDER / 'edits/scripts.json').read_text('utf-8'))
+        words = edits['scripts/vscripts/weapons/resource_tf2_sh_phase_shift.gnut']['words']
+        namespace = recipe('tf2-pilots').NAMESPACE
+        for name in ('P_phase_shift_main', 'P_phase_shift_player', 'P_phase_shift_screen', 'P_phase_shift_screen_start'):
+            self.assertEqual(words[f'$"{name}"'], f'$"{namespace}/{name}"')
+        # The phase of Season 3 keeps its own.
+        self.assertNotIn(namespace, json.dumps(
+            json.loads((self.FOLDER / 'edits/season3-scripts.json').read_text('utf-8'))['scripts/vscripts/weapons/sh_phase_shift.gnut']))
+
+    def test_the_phase_script_meets_the_rules_of_the_season_3_compiler_and_engine(self):
+        edits = json.loads((self.FOLDER / 'edits/scripts.json').read_text('utf-8'))
+        texts = [text for _, _, text in edits['scripts/vscripts/weapons/resource_tf2_sh_phase_shift.gnut']['edits']]
+        # A typed function that ends in if and else needs the keyword; the active weapon is asked for by slot.
+        self.assertTrue(any(text.strip() == 'unreachable' for text in texts))
+        self.assertIn('GetActiveWeapon( eActiveInventorySlot.mainHand )', texts)
+
+    def test_the_scripts_load_and_the_colours_have_the_name_the_script_asks_for(self):
+        listed = (self.SCRIPTS / 'scripts.rson').read_text('utf-8')
+        self.assertLess(listed.index('resource_tf2_phase_look.gnut'), listed.index('resource_tf2_sh_phase_shift.gnut'))
+        look = (self.SCRIPTS / 'weapons/resource_tf2_phase_look.gnut').read_text('utf-8')
+        for name in recipe('tf2-pilots').COLORS.values():
+            self.assertIn(f'"{name}"', look)
+
+    def test_the_colour_table_is_converted_and_keeps_its_lack_of_colour(self):
+        module = recipe('tf2-pilots')
+        with tempfile.TemporaryDirectory() as temp:
+            temp = Path(temp)
+            source = temp / 'source.raw'
+            # Red runs fastest; dark becomes bright, as in a phase.
+            source.write_bytes(bytes(v for b in range(32) for g in range(32) for r in range(32)
+                                     for v in [255 - (r + g + b) * 255 // 93] * 3))
+            module.color_files(types.SimpleNamespace(unpack=lambda routes: {routes[0]: source}), temp / 'mod', temp / 'work')
+            for name in module.COLORS.values():
+                data = (temp / 'mod' / name).read_bytes()
+                self.assertEqual(len(data), 4 + 33 ** 3 * 4)
+                for (word,) in struct.iter_unpack('<I', data[4:]):
+                    channels = [word >> shift & 1023 for shift in (0, 10, 20)]
+                    self.assertLessEqual(max(channels) - min(channels), 2)
+
+
 class LooseMaterials(unittest.TestCase):
     def test_a_material_is_found_in_another_archive_after_the_one_of_the_model(self):
         import universal_tf2port as tf2port
@@ -207,6 +272,20 @@ class Bundles(unittest.TestCase):
             self.assertEqual(starts, sorted(starts), place)
             self.assertTrue(row['source'].startswith('scripts/') and re.fullmatch('[0-9a-f]{64}', row['sha256']), place)
 
+    def test_a_decoy_of_a_pilot_moves(self):
+        """The last argument of the Season 3 function says whether the decoy moves; every decoy of Titanfall 2 does."""
+        rows = json.loads((BUNDLED / 'tf2-pilots/edits/scripts.json').read_text(encoding='utf-8'))
+        row = rows['scripts/vscripts/weapons/resource_tf2_mp_ability_holopilot.nut']
+        ends = [e[2] for e in row['edits'] if 'SetScriptName( "resource_tf2_pilot_decoy"' in e[2]]
+        self.assertEqual([e.split(')')[0].strip() for e in ends], [', true'])
+
+    def test_the_decoy_switch_answers_both_abilities(self):
+        rows = json.loads((BUNDLED / 'tf2-pilots/edits/season3-scripts.json').read_text(encoding='utf-8'))
+        words = rows['scripts/vscripts/weapons/mp_ability_holopilot.nut']['words']
+        new = words['weapon.GetWeaponClassName() != "mp_ability_holopilot"']
+        self.assertIn('!= "mp_ability_holopilot" &&', new)
+        self.assertIn('!= "mp_ability_resource_tf2_holopilot"', new)
+
     def test_season_3_scripts_keep_their_line_ends_and_text(self):
         module = recipe('tf2-pilots')
         text = 'void function Go( entity a )\r\n{\r\n\tRun( a )\r\n}\r\n'
@@ -223,6 +302,27 @@ class Bundles(unittest.TestCase):
             self.assertEqual(rui_hud.newest(Path(temp), 'ui', r'\((\d+)\)$').name, 'ui(11).rpak')
 
 
+class EffectMaterials(unittest.TestCase):
+    def test_each_material_is_made_in_the_forms_its_renderers_draw(self):
+        def part(name, material, *renderers):
+            return {'name': name, 'material': material, 'children': [], 'renderers': [{'name': r, 'payload': ''} for r in renderers]}
+
+        document = {'schema': 'resource-efct-pack-v1', 'effects': [{'name': 'a', 'elements': [
+            part('a', 'particle\\x\\spark.vmt', 'render_sprite_trail'), part('b', 'particle/x/spark.vmt', 'render_animated_sprites'),
+            part('c', 'particle/x/glow.vmt', 'render_animated_sprites'), part('d', 'effects/undrawn.vmt')]}]}
+        materials, models = effects.needs(document)
+        self.assertEqual({'materials/particle/x/spark.vmt': ['ptcs', 'ptcu'], 'materials/particle/x/glow.vmt': ['ptcu']}, materials)
+        self.assertEqual([], models)
+
+    def test_a_map_keeps_both_forms_of_a_material_apart(self):
+        from source_map_particles import add_material
+
+        materials = {}
+        for form in ('ptcu', 'ptcs'):
+            add_material(materials, {'source_name': f'material/particle/x/spark_{form}.rpak'})
+        self.assertEqual({('particle/x/spark', 'ptcu'), ('particle/x/spark', 'ptcs')}, set(materials))
+        with self.assertRaisesRegex(ValueError, 'Ambiguous'):
+            add_material(materials, {'source_name': 'material/particle/x/spark_ptcs.rpak'})
 class RosterScriptTests(unittest.TestCase):
     def test_the_roster_registers_every_model_on_both_sides(self):
         module = recipe('tf2-pilots')
@@ -281,7 +381,11 @@ class RosterScriptTests(unittest.TestCase):
             for name in ('own.starpak', 'own.opt.starpak'):
                 (Path(folder) / name).write_bytes(b'x')
             with unittest.mock.patch.object(tf2port, 'check_effects'):
-                tf2port.stage_paks([pak], Path(folder) / 'Mod', 'Win64')
+                for platform in ('Win64', 'Win64_server'):
+                    tf2port.stage_paks([pak], Path(folder) / 'Mod', platform)
+            # The server's pak names the same stream files, so there is no second copy.
+            self.assertEqual({'own.rpak', 'preload.rson'}, {p.name for p in (Path(folder) / 'Mod/paks/Win64_server').iterdir()})
+            self.assertEqual((Path(folder) / 'Mod/paks/Win64/own.rpak').read_bytes(), (Path(folder) / 'Mod/paks/Win64_server/own.rpak').read_bytes())
             made = Path(folder) / 'Mod/paks/Win64/own.rpak'
             info = redeploy.rpak_info(made)
             self.assertEqual(['mods/Mod/paks/Win64/own.starpak', 'paks/Win64/game.starpak', 'mods/Mod/paks/Win64/own.opt.starpak'],

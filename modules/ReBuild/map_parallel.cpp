@@ -13,6 +13,7 @@
 #include <memory>
 #include <limits>
 #include <mutex>
+#include <optional>
 #include <shared_mutex>
 #include <stdexcept>
 #include <string>
@@ -517,6 +518,11 @@ ParallelStats parallel_loop(std::size_t jobs, const ParallelOptions &options,
         }
     } release{g, member, stats.worker_limit, inherited};
     std::atomic_size_t next{first}, completed{};
+    // The job log shows how far a loop is by its counter, and what its helpers do as the work of this caller.
+    const auto place = rsr::job_log::here;
+    std::optional<rsr::job_log::Loop> counted;
+    if (!inherited)
+        counted.emplace(next, jobs);
     std::atomic_uint participants{first ? 1u : 0u}; // the caller counts for the jobs it ran before the helpers came
     std::atomic_bool stop{}, joined{};              // joined: a helper ran a job
     std::exception_ptr error;
@@ -612,6 +618,7 @@ ParallelStats parallel_loop(std::size_t jobs, const ParallelOptions &options,
         bool seated = false, left = false;
         try
         {
+            const rsr::job_log::Bind bound(place);
             {
                 std::lock_guard lock(g.mutex);
                 if (member.free_slots.empty())

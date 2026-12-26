@@ -42,8 +42,29 @@ def taken(tree, row):
     return out
 
 
+# The engine keeps the parts of a weapon in 1 number, made for the model in the hands and used again on the model in the world.
+# So both models have the same parts in the same order, which only holds for models that were made together.
+MODEL_PAIR = ('viewmodel', 'playermodel')
+
+
+def split_pairs(tree, ours, inherited=None, place=''):
+    """[(block, the setting that is not ours)] where 1 model of a weapon is one that we made (ours(model)) and the other is not.
+
+    A mod that names 1 model keeps the other one of the weapon."""
+    own = {k: tree[k][1] for k in MODEL_PAIR if k in tree}
+    models = {**(inherited or {}), **own}
+    mine = {k: bool(ours(model)) for k, model in models.items() if model}
+    out = [(place, k) for k, made in mine.items() if not made] if own and len(mine) == 2 and len(set(mine.values())) == 2 else []
+    for name, (key, child) in tree.items():
+        if isinstance(child, dict):
+            out += split_pairs(child, ours, models, f'{place}/{key}' if place else key)
+    return out
+
+
 def own_file(text, tree, row, value):
     """The user's own file with the edits of a row. value(key, text) gives what a source value becomes here."""
+    if len(both := set(MODEL_PAIR) & {*row.get('copy', ()), *row.get('set', {})}) == 1:
+        raise ValueError(f'{row["from"]}: {both.pop()} is taken without its other model, and the parts of the weapon would be wrong')
     text = text.replace('\r\n', '\n')
     found = taken(tree, row)
     # A setting without a closing quote runs into the next line; the game reads only its start.

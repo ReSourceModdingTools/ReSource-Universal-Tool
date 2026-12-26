@@ -2,8 +2,9 @@
 
 Every skin the model has stays where it is. Behind them comes 1 block per look, in the order of the rules file, with
 all skins of the model again in that look: skin = look number * skins of the model + skin, where look 0 is the
-original. So a model with a weak spot skin has that weak spot in every look. A skin has the name of its look, and the
-name of the model's own skin behind it if that is not the first.
+original. A skin has the name of its look, and the name of the model's own skin behind it if that is not the first.
+The skins of model_states (weak spots in a color) stay behind all of these: each color has every look again, because
+the script that shows a color adds it to the skin the model wears.
 
 A look has its own textures only where the recolor changes them. Everything else (normals, gloss, light maps, depth
 materials, shaders) is shared with the original.
@@ -20,6 +21,7 @@ import os
 from pathlib import Path
 import shutil
 
+import model_states
 import texture_recolor
 from resource_model.identity import asset_guid
 from studio_skins import set_skins, skin_names, skins, textures
@@ -144,20 +146,23 @@ def _copy(port, assets, route, suffix, changed, entries):
 def _with_looks(studio, looks, rows):
     """The model with 1 more block of its skins per look. rows: {GUID: {look: (name, GUID)}}"""
     have, own, names = textures(studio), skins(studio), skin_names(studio)
-    added, new_rows, new_names = [], list(own), names[1:]
+    count = model_states.stateless(names)
+    added, new_rows, new_names = [], [], []
     place = {}
-    for look in looks:
-        for skin, name in zip(own, names):
-            row = []
-            for number in skin:
-                other = rows.get(have[number][1], {}).get(look)
-                if other and other not in place:
-                    place[other] = len(have) + len(added)
-                    added.append((*other, number))
-                row.append(place[other] if other else number)
-            new_rows.append(tuple(row))
-            new_names.append(f'{look}, {name}' if name else look)
-    return set_skins(studio, added, new_rows, new_names)
+    for start in range(0, len(own), count):
+        state = names[start] if start else ''
+        for look in [None, *looks]:
+            for skin, name in zip(own[start : start + count], names):
+                row = []
+                for number in skin:
+                    other = rows.get(have[number][1], {}).get(look)
+                    if other and other not in place:
+                        place[other] = len(have) + len(added)
+                        added.append((*other, number))
+                    row.append(place[other] if other else number)
+                new_rows.append(tuple(row))
+                new_names.append(model_states.state_name(state, ', '.join(filter(None, (look, name)))))
+    return set_skins(studio, added, new_rows, new_names[1:])
 
 
 def add_looks(manifests, rules_files, workers=None, report=lambda text: None):

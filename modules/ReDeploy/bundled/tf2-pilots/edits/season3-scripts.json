@@ -91,5 +91,12 @@
    "bool shouldstartattack = false": "bool shouldstartattack = false\n\n#if SERVER\n\tif ( svGlobal.cloakBreaksOnMelee && ResourceTF2Cloak_IsOn( attacker ) )\n\t\tattacker.SetCloakFlicker( 1.0, 2.0 )\n#endif"
   },
   "guards": {}
+ },
+ "scripts/vscripts/weapons/sh_phase_shift.gnut": {
+  "guards": {},
+  "words": {
+   "ColorCorrection_RegisterPhaseShift( SHIFTER_COLORCORRECTION )": "ResourceTF2Phase_SetSeason3Colors( SHIFTER_COLORCORRECTION )",
+   "localViewPlayer.IsPhaseShifted() && localViewPlayer.GetTeam()": "localViewPlayer.IsPhaseShifted() && !ResourceTF2Phase_IsMarked( localViewPlayer ) && localViewPlayer.GetTeam()"
+  }
  }
 }

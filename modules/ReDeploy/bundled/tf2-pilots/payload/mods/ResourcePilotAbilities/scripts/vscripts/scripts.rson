@@ -6,6 +6,8 @@ Scripts:
     weapons/resource_tf2_cloak.gnut
     weapons/resource_tf2_sh_stim.gnut
     weapons/resource_tf2_sh_deployable.gnut
+    weapons/resource_tf2_phase_look.gnut
+    weapons/resource_tf2_sh_phase_shift.gnut
     weapons/resource_tf2_mp_ability_heal.nut
     weapons/resource_tf2_mp_ability_cloak.nut
     weapons/resource_tf2_mp_ability_shifter.nut

@@ -15,6 +15,7 @@ import rut_paths  # noqa: E402
 rut_paths.bootstrap()
 import bc7_blocks  # noqa: E402
 import model_looks  # noqa: E402
+import port_camos  # noqa: E402
 import studio_skins  # noqa: E402
 
 
@@ -42,9 +43,28 @@ class Looks(unittest.TestCase):
         self.assertEqual(studio_skins.skin_names(new), ['', 'weak spot', 'White', 'White, weak spot', 'Black', 'Black, weak spot'])
         self.assertEqual(studio_skins.textures(new), [('body', 1), ('eye', 2), ('red', 3), ('body_w', 10), ('body_b', 11)])
 
+    def test_weak_spot_colors_stay_behind_all_looks(self):
+        """The script that shows a color adds it to the skin the model wears, so each color has every look."""
+        old = studio([(0, 1), (0, 2)], ['weakspot_red'])
+        new = model_looks._with_looks(old, ['White'], {1: {'White': ('body_w', 10)}})
+        self.assertEqual(studio_skins.skins(new), [(0, 1), (3, 1), (0, 2), (3, 2)])
+        self.assertEqual(studio_skins.skin_names(new), ['', 'White', 'weakspot_red', 'weakspot_red_White'])
+
     def test_a_skin_without_a_name_is_refused(self):
         with self.assertRaisesRegex(ValueError, 'needs its own name'):
             studio([(0, 1), (0, 2)], [''])
+
+
+class Camos(unittest.TestCase):
+    def test_only_a_slot_that_a_mesh_draws_with_gets_camos(self):
+        model = bytearray(studio([(0, 1), (1, 1)], ['camo']))
+        part = len(model)
+        model += struct.pack('<4i', 0, 1, 1, studio_skins.PART) + bytes(studio_skins.MODEL + studio_skins.MESH)
+        struct.pack_into('<2i', model, part + studio_skins.PART + 76, 1, studio_skins.MODEL)  # 1 mesh, slot 0
+        struct.pack_into('<2i', model, studio_skins.PARTS, 1, part)
+        self.assertEqual(studio_skins.mesh_slots(model), {0})
+        eye = '0x0000000000000002'
+        self.assertEqual(port_camos.model_camo_family(bytes(model), {eye: {'glueFlags': '0x40000'}}), [(1, {eye})])
 
 
 class Bc7(unittest.TestCase):

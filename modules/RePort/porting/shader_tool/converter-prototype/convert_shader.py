@@ -127,7 +127,7 @@ def convert_unlit(source, identity, *, output=None):
             folder.mkdir(exist_ok=True)
             (folder / "ported-ps0.dxbc").write_bytes(pixel)
             (folder / "ported-vs0.dxbc").write_bytes(vertex)
-            wrapper = write_shaderset(folder, f"{identity}:{name}", pixel, vertex)
+            wrapper = write_shaderset(folder, f"unlit:{name}:{sha256(pixel + vertex).hexdigest()}", pixel, vertex)
             variant = {
                 "fog": fog,
                 "clip": clip,
@@ -166,9 +166,10 @@ def convert_depth(source, identity, *, skinned, vsm, output=None):
     (output / "ported-vs0.dxbc").write_bytes(vertex)
     if pixel is not None:
         (output / "ported-ps0.dxbc").write_bytes(pixel)
+    # Named by what is written: the source game holds several builds of 1 shader set, and all of them become this one.
     wrapper = write_shaderset(
         output,
-        f"{identity}:depth:{skinned}:{vsm}",
+        f"depth:{skinned}:{vsm}:{sha256(vertex + (pixel or b'')).hexdigest()}",
         pixel,
         vertex,
         depth_inputs=0x5002 if skinned else 2,

@@ -4,6 +4,7 @@
 #include <windows.h>
 #include <shobjidl.h>
 #include "modules/ReBuild/map_mod_package_panel.hpp"
+#include "foundation/job_log.hpp"
 #include "modules/ReBuild/map_mod_package.hpp"
 #include "formats/map_compile_panel.hpp"
 #include "foundation/core.hpp"
@@ -163,6 +164,8 @@ bool start_map_mod_package()
     options.cancel = &s.cancel;
     s.worker = std::thread([&s, options = std::move(options)]() {
         Completion done;
+        rsr::job_log::Job log("rebuild", "package " + options.map_name, options.cancel);
+        rsr::job_log::Item packing("mod", options.mod_folder);
         try
         {
             done.success = map::package_map_mod(options, done.result, done.error);
@@ -171,6 +174,14 @@ bool start_map_mod_package()
         {
             done.error = e.what();
         }
+        if (!done.success)
+        {
+            packing.fail(done.error);
+            log.fail(done.error);
+        }
+        else
+            for (const auto &warning : done.result.warnings)
+                rsr::job_log::warn(warning);
         s.pending = std::move(done);
         s.finished.store(true, std::memory_order_release);
     });

@@ -1,6 +1,7 @@
 // Editor move/placement collision: keeps moved and placed objects from passing into other objects. Editor behaviour
 // only; compiled contents, solidity and saved data are untouched.
 #include "modules/ReBuild/map_move_collide.hpp"
+#include "foundation/job_log.hpp"
 #include <algorithm>
 #include <atomic>
 #include <cmath>
@@ -384,7 +385,8 @@ void MoveCollider::build_all(const Document &document, const MoveSources &source
         std::exception_ptr failure;
         std::mutex failure_mutex;
         for (std::size_t w = 1; w < workers; ++w)
-            pool.emplace_back([&] {
+            pool.emplace_back([&, place = rsr::job_log::here] {
+                const rsr::job_log::Bind bound(place);
                 try
                 {
                     run();

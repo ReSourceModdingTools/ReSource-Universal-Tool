@@ -12,8 +12,10 @@ sys.path[:0] = [str(ROOT / 'app/scripts'), str(ROOT / 'modules/RePort/porting'),
 
 import import_basic_vmt as basic
 import import_refract_vmt as refract
-from import_tf2_material import billboard_profile
-from particle_vmt import read_particle_vmt
+from import_spline_vmt import basic_spline_profile, spline_uber
+from import_tf2_material import billboard_profile, describe_material_source
+from pcf_to_efct import compile_header, load_root_profile
+from particle_vmt import card_channels, drawn_as, parse_spritecard, read_particle_vmt
 from research_argv import command
 
 
@@ -90,6 +92,46 @@ class Cards(Materials):
             billboard_profile(self.vmt('SpriteCard', **(both | {'$notasetting': '1'})))
 
 
+class Forms(Materials):
+    """A trail and a rope draw the spline form (ptcs) of a material, every other renderer the card (ptcu)."""
+
+    def forms(self, shader, **settings):
+        path = self.vmt(shader, **settings)
+        return {kind: describe_material_source(path, target=kind)[0][1].lower() for kind in ('ptcu', 'ptcs')}
+
+    def test_every_shader_gives_the_form_that_is_asked_for(self):
+        both = {'ptcu': 'ptcu', 'ptcs': 'ptcs'}
+        for strip in ({}, {'$splinetype': '1'}):
+            self.assertEqual(both, self.forms('SpriteCard', **(Cards.BASE | strip)))
+            self.assertEqual(both, self.forms('Refract', **(Refraction.BASE | strip)))
+        self.assertEqual(both, self.forms('Basic', **Basic.BASE))
+        with self.assertRaisesRegex(ValueError, 'ptcu'):
+            describe_material_source(self.vmt('Basic', **Basic.BASE), target='sknp')
+
+    def test_without_a_wanted_form_the_material_decides(self):
+        self.assertEqual('PTCU', describe_material_source(self.vmt('SpriteCard', **Cards.BASE))[0][1])
+        self.assertEqual('PTCS', describe_material_source(self.vmt('SpriteCard', **(Cards.BASE | {'$splinetype': '1'})))[0][1])
+
+    def test_a_basic_strip_keeps_every_setting_of_the_material(self):
+        made = basic.basic_profile(self.vmt('Basic', **(Basic.BASE | {
+            '$alpha': '.27', '$basetexturetransform': 'center .5 .5 scale 1 1 rotate 180 translate 0 0'})))
+        strip = basic_spline_profile(made)
+        self.assertEqual((False, .27), (strip.vertex_alpha, strip.opacity))
+        self.assertEqual(struct.unpack_from('<6f', basic.basic_uber(made), 80), struct.unpack_from('<6f', spline_uber(strip), 80))
+
+    def test_a_card_reads_none_of_the_strip_settings(self):
+        parsed = parse_spritecard(self.vmt('SpriteCard', **(Cards.BASE | {'$splinetype': '1'})))
+        self.assertNotIn('$splinetype', drawn_as(parsed, 'ptcu')[1])
+        self.assertEqual(parsed, drawn_as(parsed, 'ptcs'))
+
+    def test_data_in_the_alpha_of_an_a8_texture_is_read_from_red(self):
+        # An A8 texture is kept as R8: alpha reads as 1 there, so a shader that takes its data from alpha draws a white sheet.
+        for from_alpha in (False, True):
+            self.assertFalse(card_channels(from_alpha, True, True)['COLOR_FROM_ALPHA'])
+            self.assertTrue(card_channels(from_alpha, True, False)['ALPHA_IN_RED'])
+            self.assertEqual({'COLOR_FROM_ALPHA': from_alpha, 'ALPHA_IN_RED': False}, card_channels(from_alpha, False, True))
+
+
 class LongCommands(unittest.TestCase):
     def test_a_command_too_long_for_windows_goes_through_a_file(self):
         with tempfile.TemporaryDirectory() as folder:
@@ -111,6 +153,21 @@ class LongCommands(unittest.TestCase):
             filed = subprocess.run([*worker, '--worker-argv', str(response)], capture_output=True, text=True)
             self.assertEqual((plain.returncode, plain.stdout), (filed.returncode, filed.stdout))
             self.assertTrue(plain.stdout)
+
+
+class PhaseShift(unittest.TestCase):
+    """An effect that its viewer sees while in a phase says so in its header, and Season 3 has a byte for each of both fields."""
+
+    def header(self, **attributes):
+        system = {'attributes': {name: {'type': 4, 'value': value} for name, value in attributes.items()}}
+        header, _, _, issues = compile_header(system, load_root_profile())
+        self.assertEqual(issues, [])
+        return header
+
+    def test_both_fields_arrive_and_are_off_by_default(self):
+        self.assertEqual(bytes(self.header()[0x127:0x129]), b'\0\0')
+        self.assertEqual(bytes(self.header(**{'phase shift - allowed': True})[0x127:0x129]), b'\1\0')
+        self.assertEqual(bytes(self.header(**{'phase shift - only': True})[0x127:0x129]), b'\0\1')
 
 
 if __name__ == '__main__':

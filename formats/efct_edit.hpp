@@ -6,7 +6,6 @@
 // structural edits, undo, interchange JSON round-trip, templates and a standalone RPak writer.
 #include "formats/efct.hpp"
 #include <filesystem>
-#include <functional>
 #include <set>
 #include <string>
 
@@ -147,11 +146,6 @@ std::vector<EfctDefinition> from_pack_json(std::string_view json);
 // Empty strings (fallback, empty material/name) point at the effect name's terminating NUL.
 // Header: +0x18 children ptr (null when none), +0x20 scripts ptr (null), +0x28 u32 child count,
 // +0x2C u32 script count (0); string blocks {ptr,size,1,size}.
-struct EfctEncodeOptions
-{
-    // Fallback material (element header +0x80). Empty in every shipped S3 effect.
-    std::function<std::string(const EfctElement &)> fallback;
-};
 struct EfctAllocation
 {
     std::uint32_t offset = 0, size = 0;
@@ -164,7 +158,7 @@ struct EncodedEfct
                                              // page=0 and offset relative to `data` until placed
     std::vector<EfctAllocation> allocations; // allocation map (diagnostics)
 };
-EncodedEfct encode_efct_asset(const EfctDefinition &, const EfctEncodeOptions & = {});
+EncodedEfct encode_efct_asset(const EfctDefinition &);
 // Data pages: assets are appended at 16-byte boundaries; a non-empty page takes another asset
 // only while it stays <= 64 KiB (larger assets get a page of their own), as effects.rpak does.
 inline constexpr std::size_t kEfctDataPageLimit = 0x10000;

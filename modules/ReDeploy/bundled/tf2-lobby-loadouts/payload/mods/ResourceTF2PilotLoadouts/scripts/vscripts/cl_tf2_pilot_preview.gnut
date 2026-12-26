@@ -191,7 +191,7 @@ void function TF2PilotPreview_PlaceCamera(entity player, entity model)
 }
 
 // pilotId: "" shows the player's own model. weaponName: "" shows no weapon. sourceClass: the weapon's name in Titanfall 2.
-void function UIToClient_TF2PilotPreview_Set(string pilotId, int camoIndex, string weaponName, string menuAnimClass, int weaponSkinIndex, string sourceClass, string presentation, string selectedBodygroupMods)
+void function UIToClient_TF2PilotPreview_Set(string pilotId, int camoIndex, string weaponName, string menuAnimClass, int weaponSkinIndex, int weaponCamoSkin, int weaponCamoIndex, string sourceClass, string presentation, string selectedBodygroupMods)
 {
  entity player = GetLocalClientPlayer()
  if (!IsValid(player))
@@ -291,10 +291,7 @@ void function UIToClient_TF2PilotPreview_Set(string pilotId, int camoIndex, stri
   file.model.SetParent(file.mover)
  }
  int skin = sourcePilot ? expect int( catalog.pilot[pilotId].baseSkinIndex ) : player.GetSkin()
- if (sourcePilot && camoIndex > 0 && TF2Loadout_GetSourceCamoSkin(body, camoIndex) >= 0)
-  skin = TF2Loadout_GetSourceCamoSkin(body, camoIndex)
- file.model.SetSkin(skin)
- file.model.SetCamo(-1)
+ TF2Loadout_SetCamo(file.model, skin, sourcePilot ? TF2Loadout_GetSourceCamoSkin(body, 1) : -1, camoIndex)
  // Source focused_idle table: SMALL uses 02, other menu classes use 01.
  string pose = (menuAnimClass.tolower() == "small" || menuAnimClass == "0") ? "pt_menu_loadout_idle_02" : "pt_menu_loadout_idle_01"
  // Original PILOT_WEAPON presentation changes both pilot and scene sequences.
@@ -329,8 +326,7 @@ void function UIToClient_TF2PilotPreview_Set(string pilotId, int camoIndex, stri
    file.weapon.SetParent(file.model, "PROPGUN", false, 0.0)
    file.model.SetIKWeapon(file.weapon)
   }
-  file.weapon.SetSkin(weaponSkinIndex)
-  file.weapon.SetCamo(-1)
+  TF2Loadout_SetCamo(file.weapon, weaponSkinIndex, weaponCamoSkin, weaponCamoIndex)
   TF2PilotPreview_ApplyBodygroups(file.weapon, sourceClass, selectedBodygroupMods)
  }
  if (bodyChanged || presentationChanged || animationClassChanged)

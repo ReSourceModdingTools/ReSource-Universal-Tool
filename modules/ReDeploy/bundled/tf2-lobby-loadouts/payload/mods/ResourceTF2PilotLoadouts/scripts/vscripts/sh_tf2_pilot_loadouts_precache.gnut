@@ -1,6 +1,7 @@
 untyped
 
 global function TF2PilotLoadouts_PrecacheModels
+global function TF2Loadout_SetCamo
 
 // Only what the menu itself owns. The mods that bring guns and pilots precache their own.
 void function TF2PilotLoadouts_PrecacheModels()
@@ -11,4 +12,12 @@ void function TF2PilotLoadouts_PrecacheModels()
  foreach (string id, table boost in expect table(catalog.boost))
   PrecacheModel(expect asset(boost.boostModel))
  PrecacheModel($"mdl/dev/empty_model.rmdl")
+}
+
+// The only place that puts a camo on a pilot, arms or gun. camo: its number, 0 for none. camoSkin: the model's first
+// skin with a camo, -1 when it has none. ownSkin: the skin without a camo.
+void function TF2Loadout_SetCamo(entity model, int ownSkin, int camoSkin, int camo)
+{
+ model.SetSkin(camo > 0 && camoSkin >= 0 ? camoSkin + camo - 1 : ownSkin)
+ model.SetCamo(-1)
 }

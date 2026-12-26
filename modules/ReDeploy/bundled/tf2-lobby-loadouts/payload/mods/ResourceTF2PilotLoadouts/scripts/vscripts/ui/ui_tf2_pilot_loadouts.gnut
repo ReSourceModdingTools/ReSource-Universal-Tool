@@ -554,23 +554,27 @@ void function TF2Loadout_Preview( var previewSlot = null )
     string camoID = preview.camoField in slot ? string( slot[preview.camoField] ) : "0"
     int camo = camoID in file.catalog.camo ? expect int( file.catalog.camo[camoID].sourceIndex ) : -1
     int weaponSkin = 0
+    int weaponCamoSkin = -1
+    int weaponCamo = 0
     if ( "camoSkinIndex" in gun )
     {
-        // The camos are skins of the ported model, after its own.
         weaponSkin = expect int( gun.baseSkinIndex )
         string paintID = string( slot[weaponField + "CamoIndex"] )
         table paint = expect table( paintID in file.catalog.camo ? file.catalog.camo[paintID] : {} )
         if ( "weaponSkinIndex" in paint )
             weaponSkin = expect int( paint.weaponSkinIndex )
         else if ( "camoIndex" in paint && paint.camoIndex > 0 )
-            weaponSkin = expect int( gun.previewCamoSkinIndex ) + expect int( paint.camoIndex ) - 1
+        {
+            weaponCamoSkin = expect int( gun.previewCamoSkinIndex )
+            weaponCamo = expect int( paint.camoIndex )
+        }
     }
     string presentation = "pilot"
     if (file.choosing && (file.selection == file.categorySelection || file.selection == file.wideSelection || (file.selection == file.camoSelection && file.editing.field != "camoIndex")))
         presentation = "weapon"
     if (file.boostMenu != null && GetActiveMenu() == file.boostMenu)
         presentation = "boost"
-    RunClientScript( "UIToClient_TF2PilotPreview_Set", pilot, camo, weapon, menuAnimClass, weaponSkin, sourceClass, presentation, selectedBodygroupMods )
+    RunClientScript( "UIToClient_TF2PilotPreview_Set", pilot, camo, weapon, menuAnimClass, weaponSkin, weaponCamoSkin, weaponCamo, sourceClass, presentation, selectedBodygroupMods )
 }
 
 void function TF2Loadout_Open()

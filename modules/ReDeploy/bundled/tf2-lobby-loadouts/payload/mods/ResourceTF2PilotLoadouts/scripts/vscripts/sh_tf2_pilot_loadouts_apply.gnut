@@ -165,9 +165,7 @@ bool function TF2PilotLoadouts_ApplyCommand(entity player, array<string> args)
   player.SetBodyModelOverride(body)
   player.SetArmsModelOverride(expect asset( pilot.armsModel ))
   int camo = "camoIndex" in selected ? expect int( selected.camoIndex.camoIndex ) : 0
-  int skin = TF2Loadout_GetSourceCamoSkin(body, camo)
-  player.SetSkin(camo > 0 && skin >= 0 ? skin : expect int( pilot.baseSkinIndex ))
-  player.SetCamo(-1)
+  TF2Loadout_SetCamo(player, expect int( pilot.baseSkinIndex ), TF2Loadout_GetSourceCamoSkin(body, 1), camo)
  }
  foreach (string field in weapons)
  {
@@ -198,14 +196,12 @@ bool function TF2PilotLoadouts_ApplyCommand(entity player, array<string> args)
   string camoField = field + "CamoIndex"
   if (IsValid(weapon) && camoField in selected && "camoSkinIndex" in record)
   {
-   // The camos are skins of the ported model, after its own.
    table paint = expect table( selected[camoField] )
    int camo = expect int( paint.camoIndex )
    if ("weaponSkinIndex" in paint)
-    weapon.SetSkin(expect int( paint.weaponSkinIndex ))
+    TF2Loadout_SetCamo(weapon, expect int( paint.weaponSkinIndex ), -1, 0)
    else
-    weapon.SetSkin(camo > 0 ? expect int( record.camoSkinIndex ) + camo - 1 : expect int( record.baseSkinIndex ))
-   weapon.SetCamo(-1)
+    TF2Loadout_SetCamo(weapon, expect int( record.baseSkinIndex ), expect int( record.camoSkinIndex ), camo)
   }
  }
  ResourcePilotHealth_SetFastRegen(player, passives.contains("pas_fast_health_regen"))

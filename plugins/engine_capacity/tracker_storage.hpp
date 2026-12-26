@@ -10,6 +10,7 @@
 #include <windows.h>
 #include <cstdint>
 #include <cstddef>
+#include <cstring>
 #include <limits>
 namespace resource::assettracker
 {
@@ -41,6 +42,7 @@ struct Storage
     std::uint8_t *trackers = nullptr;
     std::uint32_t *hashItems = nullptr;
     std::uintptr_t *materialPointers = nullptr;
+    std::uint16_t *feedbackEntries = nullptr;
     std::uint32_t capacity = 0;
     std::int32_t foldedTrackerBias = 0;
     bool AllocateNear(std::uintptr_t nativeGlobal, std::uint32_t count = expandedCapacity)
@@ -51,7 +53,8 @@ struct Storage
         GetSystemInfo(&info);
         const std::size_t gran = info.dwAllocationGranularity;
         const std::size_t need =
-            count * trackerStride + 24 + count * sizeof(std::uint32_t) + materialSlots * sizeof(std::uintptr_t);
+            count * trackerStride + 24 + count * sizeof(std::uint32_t) + materialSlots * sizeof(std::uintptr_t) +
+            materialSlots * sizeof(std::uint16_t);
         const std::uintptr_t center = nativeGlobal & ~std::uintptr_t(gran - 1);
         const int signs[] = {1, -1};
         for (std::uintptr_t delta = gran; delta < 0x70000000; delta += gran)
@@ -81,6 +84,10 @@ struct Storage
                 trackers = reinterpret_cast<std::uint8_t *>(p);
                 hashItems = reinterpret_cast<std::uint32_t *>(trackers + count * trackerStride);
                 materialPointers = reinterpret_cast<std::uintptr_t *>(hashItems + count);
+                // Starts as the engine starts its own: no material has an entry. Entries
+                // left by an earlier readback are cleared by the engine before the next.
+                feedbackEntries = reinterpret_cast<std::uint16_t *>(materialPointers + materialSlots);
+                std::memset(feedbackEntries, 0xff, materialSlots * sizeof(std::uint16_t));
                 capacity = count;
                 foldedTrackerBias = static_cast<std::int32_t>(bias);
                 return true;

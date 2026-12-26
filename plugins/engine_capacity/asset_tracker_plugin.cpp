@@ -301,6 +301,10 @@ std::vector<Write> makeReplacement()
                     checked32(static_cast<std::int64_t>(reinterpret_cast<std::uintptr_t>(storage.materialPointers)) -
                               static_cast<std::int64_t>(host));
                 break;
+            case Kind::FeedbackModuleOffset:
+                value = checked32(static_cast<std::int64_t>(reinterpret_cast<std::uintptr_t>(storage.feedbackEntries)) -
+                                  static_cast<std::int64_t>(host));
+                break;
             case Kind::Capacity:
                 require(site.value == stockCapacity || site.value == stockCapacity - 1, "Unknown capacity operand");
                 value =
@@ -313,6 +317,7 @@ std::vector<Write> makeReplacement()
     };
     append(host, kSites);
     append(host, kMaterialSites);
+    append(host, kFeedbackSites);
     append(sdkHost, kSdkSites);
     return result;
 }
@@ -345,6 +350,12 @@ bool install()
         auto bytes = unhex(site.before);
         require(!std::memcmp(reinterpret_cast<void *>(host + site.rva), bytes.data(), bytes.size()),
                 "Material registry before-byte mismatch; no changes made");
+    }
+    for (auto &site : kFeedbackSites)
+    {
+        auto bytes = unhex(site.before);
+        require(!std::memcmp(reinterpret_cast<void *>(host + site.rva), bytes.data(), bytes.size()),
+                "Texture feedback before-byte mismatch; no changes made");
     }
     for (auto &site : kSdkSites)
     {
@@ -487,7 +498,7 @@ bool install()
         "%s%u native + %u current-SDK sites: capacity %u -> %u; trackers=%p hashItems=%p preservedLive=%u "
         "migratedFree=%u stockLoadedGuidSlots/hashBuckets unchanged at %u%s",
         uninitialized ? "Prepared pre-init " : "Migrated under native FIFO ",
-        unsigned(std::size(kSites) + std::size(kMaterialSites)), unsigned(std::size(kSdkSites)), stockCapacity,
+        unsigned(std::size(kSites) + std::size(kMaterialSites) + std::size(kFeedbackSites)), unsigned(std::size(kSdkSites)), stockCapacity,
         expandedCapacity, storage.trackers, storage.hashItems, migration.oldUsed, migration.freeCount,
         expandedCapacity,
         restored ? "" : "; page protection restoration failed, restart required");

@@ -1,7 +1,7 @@
 {
   "date": "2026-12-06",
   "sourceFiles": {
-    "sources\\engine_capacity\\asset_tracker_plugin.cpp": "cc63c667a24a3410c5e06c7c2d3e58fc6122b9a2c2a5a4beb1d2da575c5acc09",
+    "sources\\engine_capacity\\asset_tracker_plugin.cpp": "1fd967177b22e09f1b2cfef274af3be81688a795ba4d6ebba567db04b7778474",
     "sources\\engine_capacity\\atlas_metadata.hpp": "40a63a6cb525f92f30358b0eba1dfdc5c98244c5a8823281d74ee6083323a7d5",
     "sources\\engine_capacity\\bullet_map_limit.hpp": "bf119f11f6994ff34cc8279c8ea5ecd510cd30857f09bbf100ec4131ca5db10a",
     "sources\\engine_capacity\\material_allocator.hpp": "67f0a2158170d14bb5fe506817326985ccbc250dcf5869f219bf3525045fedc9",
@@ -16,6 +16,7 @@
     "sources\\engine_capacity\\tracker_migration.hpp": "228aef36f28abce56a89ad383991e75966f40cade283518fa9b520b61947b307",
     "sources\\engine_capacity\\tracker_storage.hpp": "59b70564213e6cfdb6505035723ac7ea0dd85a5452339583009a4e9da93ba31d",
     "sources\\engine_capacity\\weapon_mod_names.hpp": "16350b147b8ae89efd1336eb24d62d5c43a644ce004745942407d89e15174596",
+    "sources\\engine_capacity\\weapon_types.hpp": "56231b0d42fe3d8d6d71d0501ef82fdec06434224bdf00ba542cb8fb1d9a13a7",
     "sources\\ReSourceGraphicsDebug\\engine_convars.inl": "2561fac4a9e295e3f684478a3163fed1be6747bf9747277d02fbac9908581166",
     "sources\\ReSourceGraphicsDebug\\engine_profile.hpp": "0684db60482e2f29b3e478394f1b67aa02837eb3871ee4cd4eee51cf8e71995e",
     "sources\\ReSourceGraphicsDebug\\RETAINED-README.md": "90628960a0b15da1f00ec283bfff341b42670c6b2b3af9bddfa7c617a9593265",

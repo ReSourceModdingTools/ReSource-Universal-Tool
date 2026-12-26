@@ -286,5 +286,45 @@
 				"\tif ( impact.explosion_damage == 0 )"
 			]
 		}
+	],
+	"client/cl_rumble.gnut": [
+		{
+			"in": "ClientCodeCallback_SetupRumble",
+			"at": "^DefineRumble\\(\\ \"loba_ultimate_deploy\",$",
+			"do": "before",
+			"text": {
+				"script": "scripts/vscripts/client/cl_rumble.gnut",
+				"call": "Define\\w*Rumble\\w*",
+				"names": [
+					"rumble_titan_xo16",
+					"rumble_titan_40mm",
+					"rumble_titan_meteor",
+					"rumble_titan_rocketlauncher",
+					"rumble_titan_splitterrifle",
+					"rumble_titan_leadwall",
+					"rumble_titan_railgun",
+					"rumble_titan_minigun",
+					"rumble_titan_lasershot",
+					"rumble_titan_ordnanceeject",
+					"rumble_titan_flamewall",
+					"rumble_titan_shoulder_rocket",
+					"rumble_titan_shoulder_rocketbig",
+					"rumble_titan_arcwave",
+					"rumble_titan_vortex_start",
+					"rumble_titan_vortex_release",
+					"rumble_titan_heatshield_start",
+					"rumble_titan_battery_pickup",
+					"rumble_titan_hover_activate",
+					"rumble_titan_hovercore_activate",
+					"rumble_titan_phasedash",
+					"rumble_titan_electric_smoke",
+					"titan_melee_hit_partial",
+					"titan_melee_hit",
+					"titan_melee_hit_sword",
+					"titan_melee_hit_swordcore"
+				]
+			},
+			"done": "\"rumble_titan_xo16\""
+		}
 	]
 }

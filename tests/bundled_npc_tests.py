@@ -96,6 +96,16 @@ class Scripts(unittest.TestCase):
         crlf = npc_mods.edit_script(SCRIPT.replace('\n', '\r\n'), edits)
         self.assertEqual(crlf, want.replace('\n', '\r\n'))
 
+    def test_text_of_the_source_game_is_taken_from_it(self):
+        theirs = 'void function Setup()\n{\n\tDefine( "a",\n\t\tpt( 0, 1 ) )  \n\tDefineBig( "b", 1 )\n\tDefine( "c", 2 )\n}\n'
+        edit = {'in': '', 'at': '^last$', 'do': 'before', 'done': '"a"', 'text': {'script': 'x.gnut', 'call': r'Define\w*', 'names': ['a', 'b']}}
+        want = 'first\n\tDefine( "a",\n\t\tpt( 0, 1 ) )\n\tDefineBig( "b", 1 )\nlast'
+        self.assertEqual(npc_mods.edit_script('first\nlast', [edit], source={'x.gnut': theirs}.get), want)
+        self.assertEqual(npc_mods.edit_script(want, [edit], source={'x.gnut': theirs}.get), want)
+        edit['text']['names'] = ['gone']
+        with self.assertRaisesRegex(ValueError, 'gone'):
+            npc_mods.edit_script('first\nlast', [edit], source={'x.gnut': theirs}.get)
+
     def test_changed_script_is_refused(self):
         for edit, text in (({'in': 'One', 'at': '^int z'}, 'does not have line'), ({'in': '', 'at': '^int a'}, 'more than 1'),
                            ({'in': 'Three', 'at': '.'}, 'no function')):

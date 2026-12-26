@@ -138,10 +138,21 @@ def decode_source_bvh2(tree):
         tree.surface,
         'TF2 StudioRender0x18000e570 ev_e3368a9b19bb6da317b1b51ff670fcd9616e445d407e8318d7403f6c9e4d0bd1',
         tree.source_version,
-        True,
+        # A tree whose leaves all start with the terminator can never be hit.
+        bool(triangles),
         tree.header_words,
         tree.version_auxiliary_word,
     )
+
+
+def without_unreachable_tree(data):
+    """The model without its per-triangle tree when no trace of the source game can hit that tree."""
+    from .collision import source_tree_fields
+
+    fields = source_tree_fields(data)
+    if fields is None or not any(data[fields + 4 : fields + 16]) or decode_source_bvh2(parse_source_bvh2(data)).present:
+        return data
+    return bytes(data[:fields]) + bytes(16) + bytes(data[fields + 16 :])
 
 
 def collision_mapping_for_target_query(convex, pertri, target_catalog, *, position_tolerance, source_catalog=None):
@@ -155,8 +166,8 @@ def collision_mapping_for_target_query(convex, pertri, target_catalog, *, positi
 
     if not isinstance(convex, CollisionModel) or not isinstance(pertri, DecodedSourceBVH2):
         raise BVH2Error('Expected fully parsed convex and decoded per-triangle collision records')
-    if pertri.present and (pertri.source_version != 53 or not pertri.triangles):
-        raise BVH2Error('Target query mapping requires nonempty decoded Source53 per-triangle geometry')
+    if pertri.present and (pertri.source_version not in (52, 53) or not pertri.triangles):
+        raise BVH2Error('Target query mapping requires nonempty decoded Source52 or Source53 per-triangle geometry')
     if not convex.sections and not pertri.present:
         raise BVH2Error('No referenced collision geometry requires mapping')
     if type(position_tolerance) not in (int, float) or not math.isfinite(position_tolerance) or position_tolerance < 0:
@@ -269,11 +280,13 @@ def collision_mapping_for_target_query(convex, pertri, target_catalog, *, positi
     return mapping
 
 
-def parse_source_bvh2(data, *, source52_pointer_base=None):
+def parse_source_bvh2(data, *, source52_pointer_base='secondary-relative'):
     """Retain bounded raw fields and check the source hierarchy's references.
 
-    Nonempty Source52 inputs require an explicit ``file-relative`` or
-    ``secondary-relative`` pointer profile; this reader never guesses a base.
+    The Source52 pointer counts from the second header: all 134 trees of the
+    Titanfall 1 content parse that way (version, ordered bounds, every record
+    reachable, extents equal to the model hull) and none parse from the file
+    start. Pass None to refuse instead of using that profile.
     Empty placeholder pointers are recorded without dereferencing them.
     """
     data = bytes(data)

@@ -257,6 +257,28 @@ def _convert_scroll(destination, package_name, material_name, source, texture, p
     return manifest
 
 
+def depth_passes(draw_family):
+    """(depth shader builder, depth state) of an opaque model material whose depth coverage is that of its triangles."""
+    from port_vmt_opaque_model import _depth_wrapper
+    from porting_core import shader_module
+
+    skin = shader_module('import_opaque_skn')
+    rigid = shader_module('import_float_rgdc')
+
+    def depth(folder, contract):
+        vsm = contract == skin.SKIN_VSM_CONTRACT
+        if draw_family == 'sknp':
+            return shader_module('import_unlit_skn').unlit_depth_wrapper(folder, contract)
+        if draw_family == 'rgdc':
+            return rigid.depth_wrapper(folder, vsm)
+        return _depth_wrapper(folder, rigid.HERE, vsm)
+
+    def state(glue, raster, contract):
+        return skin.depth_state(glue, raster, contract) | {'shaderType': draw_family}
+
+    return depth, state
+
+
 def convert_basic(
     source,
     destination,
@@ -323,20 +345,7 @@ def convert_basic(
         # Opaque model draws dereference these links for every selected mesh.
         if fallback_depth or not profile['alpha_test']:
             skin = shader_module('import_opaque_skn')
-            rigid = shader_module('import_float_rgdc')
-            from port_vmt_opaque_model import _depth_wrapper
-
-            def depth(folder, contract):
-                vsm = contract == skin.SKIN_VSM_CONTRACT
-                if draw_family == 'sknp':
-                    return module.unlit_depth_wrapper(folder, contract)
-                if draw_family == 'rgdc':
-                    return rigid.depth_wrapper(folder, vsm)
-                return _depth_wrapper(folder, rigid.HERE, vsm)
-
-            def state(glue, raster, contract):
-                return skin.depth_state(glue, raster, contract) | {'shaderType': draw_family}
-
+            depth, state = depth_passes(draw_family)
             manifest = skin.save_skin_graph(
                 Path(destination),
                 package_name,

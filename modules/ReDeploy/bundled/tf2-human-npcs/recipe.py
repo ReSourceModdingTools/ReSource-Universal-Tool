@@ -23,3 +23,4 @@ def build(job):
     routes = npc_mods.port(job, folder, PACK, looks=LOOKS)
     npc_mods.route_settings(job.game, folder, routes)
     npc_mods.sounds(job, folder, PACK, stock=['ai/_ai_soldiers.gnut'])
+    npc_mods.impact_sounds(job, folder)

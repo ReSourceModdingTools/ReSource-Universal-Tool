@@ -12,6 +12,7 @@ from .animations import convert_model_sequences, model_sequence_names, parse_rse
 from .binary import FormatError
 from .identity import asset_guid
 from .identity import material_guid
+from .companions import GEOMETRY
 from .model import convert_model, parse_model, embedded_companions
 from .rigs import seed_model54, attach_sequences, engine_sequence_order, parse_skeleton
 from .input_files import read_input
@@ -118,8 +119,8 @@ def convert_bundle(
     if surface_manifest is not None or surface_cache is not None:
         if collision_mapping is not None:
             raise FormatError('Choose an explicit collision mapping or a target surface catalog, not both')
-        if metadata.version != 53:
-            raise FormatError('Automatic target surface mapping currently requires Source53 collision geometry')
+        if metadata.version not in (52, 53):
+            raise FormatError('Automatic target surface mapping requires Source52 or Source53 collision geometry')
         from .collision import parse_source53_collision
         from .surface_catalog import collision_mapping_from_catalog
         from .collision_bvh2 import parse_source_bvh2, decode_source_bvh2, collision_mapping_for_target_query
@@ -186,12 +187,7 @@ def convert_bundle(
     if physics_data and physics_data != native_physics_data and not omit_physics:
         raise FormatError('External PHY requires explicit compatibility preservation or --omit-physics')
     companions = {}
-    for kind, suffixes in (
-        ('vtx', ('.dx11.vtx', '.dx90.vtx', '.vtx')),
-        ('vvd', ('.vvd',)),
-        ('vvc', ('.vvc',)),
-        ('external_ani', ('.ani',)),
-    ):
+    for kind, suffixes in GEOMETRY:
         candidates = []
         for suffix in suffixes:
             path = source.with_suffix(suffix)
@@ -251,7 +247,13 @@ def convert_bundle(
         compression_error=compression_error,
     )
     material_options = {}
-    if material_map is not None:
+    if material_map is None:
+        from .identity import material_guid
+        from .material_search import model_material_names
+
+        names = model_material_names(metadata, source)
+        material_options = {'material_names': names, 'material_guids': [material_guid(n) for n in names]}
+    else:
         material_names, guids = resolve_material_map(metadata.materials, material_map)
         material_options = {
             'material_names': material_names,
@@ -295,19 +297,13 @@ def convert_bundle(
     if collision_mapping is not None:
         # Model conversion above already parsed and rebound all source convex
         # geometry. Its animation-only companion must not carry model BVH refs.
-        import struct
+        from .collision import clear_collision_references
 
-        rig_source = bytearray(data)
-        struct.pack_into('<2i', rig_source, 460, 0, 0)
-        if collision_mapping.get('profile') == 'source53-collision-to-s3':
-            struct.pack_into('<4i', rig_source, 408, 0, 0, 0, 0)
-        count, bone_at = struct.unpack_from('<2i', rig_source, 160)
-        for i in range(count):
-            struct.pack_into('<2H', rig_source, bone_at + i * 244 + 212, 65535, 0)
-    if omit_physics and metadata.version == 53 and collision_mapping is None:
-        from .collision import omit_source53_collision
+        rig_source = clear_collision_references(data)
+    if omit_physics and metadata.version in (52, 53) and collision_mapping is None:
+        from .collision import omit_source_collision
 
-        rig_source = omit_source53_collision(rig_source)
+        rig_source = omit_source_collision(rig_source)
     rig = attach_sequences(
         seed_model54(rig_source, metadata.version, rig=True, name=rig_name),
         data,

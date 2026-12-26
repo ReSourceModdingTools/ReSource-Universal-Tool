@@ -216,6 +216,7 @@ class Watchdog
         std::uint64_t decision = 0;
         double time = 0;
         int schedule = -1;
+        std::string selector = {}; // of a schedule change, empty when unknown
     };
     struct Run
     {

@@ -9,6 +9,7 @@ import json
 from pathlib import Path
 import re
 import sys
+import tempfile
 
 ROOT = Path(__file__).resolve().parents[3]
 for _entry in (str(ROOT / 'foundation/scripts'), str(Path(__file__).resolve().parent)):
@@ -45,9 +46,16 @@ def fill_routes(folder, routes):
             path.write_bytes(new.encode('utf-8'))
 
 
-def port(job, folder, pack, models=(), change=None, looks=()):
+def _only(sources):
+    if len(sources) != 1:
+        raise ValueError('This mod reads several games: say which one')
+    return sources
+
+
+def port(job, folder, pack, models=(), change=None, source=None, looks=()):
     """Port the marked models of the mod folder and models into 1 pak, and write their places into the texts.
 
+    source: (game, folder) to port from, for a mod with several games or with a set of files made ready for the port.
     looks: names of recolor rules. Their models are ported too, with each look as extra skins (model_looks).
     """
     import rut_paths
@@ -55,7 +63,7 @@ def port(job, folder, pack, models=(), change=None, looks=()):
     rut_paths.bootstrap()
     import universal_tf2port as tf2port
 
-    (source_id, root), = job.sources.items()
+    source_id, root = source or next(iter(_only(job.sources).items()))
     rules = [json.loads((ROOT / f'modules/RePort/porting/recolor_rules/{name}.json').read_text(encoding='utf-8')) for name in looks]
     names = list(dict.fromkeys([*marked_models(folder), *models, *(m for r in rules for m in r['models'])]))
     if rules:
@@ -66,13 +74,83 @@ def port(job, folder, pack, models=(), change=None, looks=()):
         change = lambda manifests: model_looks.add_looks(first(manifests), rules, report=job.report)  # noqa: E731
     routes = tf2port.port_models(names, folder, pack, game=job.game, source_root=root, work=Path(job.work) / 'port', source_id=source_id, change=change, report=job.report)
     fill_routes(folder, routes)
+    precache_types(job.game, folder)
     return routes
 
 
-def sounds(job, folder, name, needs=(), stock=()):
+def drawn_models(root):
+    """Every model of an unpacked game that has a mesh and is not only the animations of other models."""
+    from port_models import included_routes
+
+    files = {p.relative_to(root).as_posix().casefold(): p for p in sorted((Path(root) / 'models').rglob('*.mdl'))}
+    libraries = {re.sub(r'[\\/]+', '/', name).casefold() for p in files.values() for name in included_routes(p.read_bytes())}
+    return [name for name, p in files.items() if name not in libraries and any(p.with_suffix(s).is_file() for s in ('.vvd', '.dx11.vtx'))]
+
+
+def planned_models(root, plan, mods, drawn=None):
+    """The models a plan of port_with_counterparts names: extra, and those of the game below its folders that no mod of
+    not_in brings and leave_out does not name. mods: the folder of the bundled mods."""
+    names = list(plan.get('extra', []))
+    if starts := plan.get('below'):
+        drawn = drawn or drawn_models(root)
+        gone = {name.casefold() for name in plan.get('leave_out', {})}
+        for mod in plan.get('not_in', []):
+            other = json.loads((Path(mods) / mod / 'edits/models.json').read_text(encoding='utf-8'))
+            gone.update(name.casefold() for name in [*marked_models(Path(mods) / mod), *planned_models(root, other, mods, drawn)])
+        names += [name for name in drawn if name.startswith(tuple(starts)) and name not in gone]
+    return list(dict.fromkeys(names))
+
+
+def write_routes(folder, routes):
+    """models.json in the mod folder: where the game finds each model, for scripts and mods that use them."""
+    (Path(folder) / 'models.json').write_bytes((json.dumps(dict(sorted(routes.items())), indent=2) + '\n').encode('utf-8'))
+
+
+def port_with_counterparts(job, folder, pack, plan_file, game, other):
+    """port, for the bodies of one game that take the animations of their counterparts in another.
+
+    plan_file: {"counterparts": {start of a model name: body of the other game}, "clips_below": folder for the clips only
+    this game has, "extra": models no text names, "below", "not_in", "leave_out" {model: why}: see planned_models, "looks": rules of texture_recolor that add skins}. The longest start
+    counts. A model that has no animation models, or no counterpart, keeps what it has.
+    """
+    import rut_paths
+
+    rut_paths.bootstrap()
+    from port_models import included_routes
+    from source_set import SourceSet
+    import rut_scratch
+    import texture_recolor
+    import universal_tf2port as tf2port
+
+    plan, root, work = json.loads(Path(plan_file).read_text(encoding='utf-8')), Path(job.sources[game]), Path(job.work)
+    extra, starts = planned_models(root, plan, Path(plan_file).parents[2]), plan.get('counterparts', {})
+    for name, why in plan.get('leave_out', {}).items():
+        job.report(f'{name} is left out: {why}')
+    names = list(dict.fromkeys([*marked_models(folder), *extra]))
+    made = SourceSet(root, work / 'set')
+    made.add_models(names)
+    for rules in plan.get('looks', []):
+        looks = work / 'looks' / Path(rules).stem
+        texture_recolor.recolor(root, Path(texture_recolor.__file__).with_name('recolor_rules') / rules, None, looks)
+        made.lay_over(looks)
+    source = tf2port.Source(tf2port.Tools(), tf2port.load_profile(), other, job.sources[other])
+    for name in names:
+        start = max((s for s in starts if name.startswith(s)), key=len, default=None)
+        if start is not None and included_routes((made.folder / name).read_bytes()):
+            made.animate_like(name, starts[start], source, plan['clips_below'])
+    made.add_animations()
+    for name in made.add_materials():
+        job.report(f'No material file for {name}')
+    made.add_files(path.relative_to(root).as_posix() for path in sorted((root / 'scripts').glob('surfaceproperties*')))
+    routes = port(job, folder, pack, extra, source=(game, made.folder))
+    rut_scratch.remove(made.folder)
+    return routes
+
+
+def sounds(job, folder, name, needs=(), stock=(), root=None):
     """Bring the sounds the ported animations and the scripts of the mod ask for.
 
-    needs: banks of mods it needs. stock: scripts of the game that run its NPCs; some name sounds Season 3 has lost.
+    needs: banks of mods it needs. root: the game that has the sounds, when the mod reads several. stock: scripts of the game that run its NPCs; some name sounds Season 3 has lost.
     """
     import rut_paths
 
@@ -81,7 +159,7 @@ def sounds(job, folder, name, needs=(), stock=()):
     import mod_banks
     import port_sounds
 
-    (root,) = job.sources.values()
+    root = root or next(iter(_only(job.sources).values()))
     folder = Path(folder)
     report = mod_banks.add_bank(job.game, folder, job.output, Path(job.work) / 'sounds', name, sources=[root], needs=needs,
                                 packages=sorted((folder / 'paks/Win64').glob('*.rpak')),
@@ -89,6 +167,75 @@ def sounds(job, folder, name, needs=(), stock=()):
     for _, text in port_sounds.messages(report):
         job.report(text)
     return report
+
+
+# ---------------------------------------------------------------- sounds of hits
+IMPACTS = 'scripts/impacts'
+IMPACT_ROW = re.compile(r'(?m)^(?P<start>[ \t]*"(?P<surface>[^"\n]+)"[ \t]+")(?P<value>[^"\n]*)"|^[ \t]*"?(?P<block>\w+)"?\s*?(?://[^\n]*)?$')
+
+
+def _impact_rows(text):
+    """((block, surface), match) of every row of an impact table."""
+    block = None
+    for row in IMPACT_ROW.finditer(text):
+        if row['block']:
+            block = row['block'].casefold()
+        else:
+            yield (block, row['surface'].casefold()), row
+
+
+def heard_impacts(text, source, present, event_key):
+    """(the table, [(sound it lacks, sound it got)]). A sound that no bank of this game has makes way for the one the source game plays there."""
+    there = {}
+    for place, row in _impact_rows(source):
+        there.setdefault(place, row['value'])
+    out, at, changes = [], 0, []
+    for place, row in _impact_rows(text):
+        sound = there.get(place, '')
+        if not (place[0] or '').startswith('sound') or event_key(row['value']) in present or event_key(sound) not in present:
+            continue
+        out += [text[at:row.start('value')], sound]
+        at = row.end('value')
+        changes.append((row['value'], sound))
+    return ''.join([*out, text[at:]]), changes
+
+
+def _shared_tables(game, source_root):
+    """(file name, text, text of the source game) of every impact table that both games have."""
+    import port_sounds
+
+    mine = {}
+    for folder in ai_data.data_folders(game, IMPACTS):
+        for path in folder.glob('*.txt'):
+            mine.setdefault(path.name.casefold(), path)
+    with tempfile.TemporaryDirectory() as work:
+        port_sounds._native(['export', *sorted((Path(source_root) / 'vpk').glob('*_dir.vpk')), '--match', f'*{IMPACTS}/*', '--out', work])
+        for path in sorted(Path(work).rglob('*.txt')):
+            if own := mine.pop(path.name.casefold(), None):
+                yield own.name, *(p.read_bytes().decode('utf-8', 'surrogateescape') for p in (own, path))
+
+
+def impact_sounds(job, folder):
+    """Give the game's impact tables the sounds they lost, from the same place in the source game's tables, as overrides."""
+    import rut_paths
+
+    rut_paths.bootstrap()
+    import port_sounds
+    import sound_names
+    from universal_map_audio_names import miles_inventory
+
+    ship = port_sounds.target_ship([job.game])
+    own = {name.casefold() for name in port_sounds.own_banks(ship)}
+    banks = [path for path in ship.glob('*.mbnk') if path.stem.casefold() in own]
+    present = {sound_names.event_key(event) for _, event in miles_inventory(rut_paths.HOST, banks)}
+    root = next(iter(_only(job.sources).values()))
+    for name, text, source in _shared_tables(job.game, root):
+        new, changes = heard_impacts(text, source, present, sound_names.event_key)
+        if changes:
+            target = Path(folder) / 'overrides' / IMPACTS / name
+            target.parent.mkdir(parents=True, exist_ok=True)
+            target.write_bytes(new.encode('utf-8', 'surrogateescape'))
+            job.report(f'{name}: ' + ', '.join(f'{old} is now {sound}' for old, sound in dict.fromkeys(changes)))
 
 
 # ---------------------------------------------------------------- NPC types
@@ -115,6 +262,64 @@ def add_types(game, folder):
             if path.name != SETTINGS['index'] and path.name.casefold() not in have:
                 text = ai_data.add_import(text, path.name)
     kv.write_config(_settings_file(out, SETTINGS['index']), text, bom)
+
+
+def precache_types(game, folder):
+    """Load the models and weapons the NPC types of the mod name, and hand each NPC its weapon, in a script of the mod.
+
+    The engine ends the match when an NPC spawns with a model no script has loaded. Season 3 also reads the DefaultWeapon
+    of a type into the NPC's spawn options and then gives nothing: that line is commented out in its
+    ai/_ai_spawn_content.gnut, and Titanfall 2 has it. What a script of the mod already names is left to that script.
+    Returns (models, weapons) that were added.
+    """
+    import universal_mod_files as mod_files
+
+    folder = Path(folder)
+    scripts = folder / SCRIPTS
+    said = '\n'.join(p.read_text(encoding='utf-8', errors='surrogateescape') for p in texts(scripts)).casefold() if scripts.is_dir() else ''
+    found = {'model': {}, 'weapon': {}}
+    armed = {}  # class of the engine: types
+    for place in ai_data.data_folders(folder / 'overrides', SETTINGS['folder']):
+        for path in sorted(place.glob('*' + SETTINGS['suffix'])):
+            if path.name == SETTINGS['index']:
+                continue
+            for row in ai_data.settings_block(kv.read_config(path)[0]).children:
+                kind = next((k for k in found if row.key.value.casefold().startswith('default' + k)), None)
+                value = row.value.value if kind and row.value else ''
+                if value and value.casefold() not in said:
+                    found[kind].setdefault(value.casefold(), value)
+                    if kind == 'weapon':
+                        values = ai_data.own_values(path, [folder / 'overrides', game])
+                        base = values.get(SETTINGS['class_key'].casefold(), ('', path.stem))[1]
+                        armed.setdefault(base, {})[path.stem] = None
+    models, weapons = (list(found[k].values()) for k in ('model', 'weapon'))
+    if not models and not weapons:
+        return models, weapons
+    mod_id = mod_files.read_mod_id(folder / 'mod.vdf')
+    start = mod_files.mod_init_callback(mod_id, 'SERVER')
+    name = mod_files.normalized_mod_id(mod_id).casefold() + '_precache.gnut'
+    index = scripts / 'scripts.rson'
+    if start.casefold() in said:
+        raise ValueError(f'{start} is in a script of the mod already. Load there: ' + ', '.join(models + weapons))
+    lines = [f'global function {start}', '', f'void function {start}()', '{', '\tif ( IsLobby() )', '\t\treturn', '',
+             *(f'\tPrecacheModel( $"{m}" )' for m in models), *(f'\tPrecacheWeapon( "{w}" )' for w in weapons)]
+    if armed:
+        arm = mod_files.normalized_mod_id(mod_id) + '_Arm'
+        types = [t for names in armed.values() for t in names]
+        lines += [*(f'\tAddSpawnCallback( "{base}", {arm} )' for base in armed), '}', '',
+                  f'void function {arm}( entity npc )', '{',
+                  '\tarray<string> types = [', *(f'\t\t"{t}",' for t in types[:-1]), f'\t\t"{types[-1]}"', '\t]',
+                  '\tif ( !types.contains( npc.GetAISettingsName() ) || npc.GetMainWeapons().len() > 0 || npc.ai.mySpawnOptions_weapon == null )',
+                  '\t\treturn', '',
+                  '\tNPCDefaultWeapon weapon = expect NPCDefaultWeapon( npc.ai.mySpawnOptions_weapon )',
+                  '\tnpc.GiveWeapon( weapon.wep, WEAPON_INVENTORY_SLOT_ANY, weapon.mods )',
+                  '\tnpc.SetActiveWeaponByName( eActiveInventorySlot.mainHand, weapon.wep )']
+    lines += ['}', '']
+    scripts.mkdir(parents=True, exist_ok=True)
+    (scripts / name).write_bytes('\n'.join(lines).encode('utf-8'))
+    old = index.read_text(encoding='utf-8').rstrip() + '\n' if index.is_file() else ''
+    index.write_bytes((old + mod_files.scripts_rson([('SERVER', [name])])).encode('utf-8'))
+    return models, weapons
 
 
 def set_values(game, folder, name, edits):

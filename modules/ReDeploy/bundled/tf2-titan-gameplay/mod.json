@@ -14,7 +14,9 @@
     "tf2"
   ],
   "plugins": [
-    "titan_weapon_use"
+    "titan_weapon_use",
+    "npc_facing",
+    "npc_nav_ray"
   ],
   "mods": [
     "ResourceTitanGameplay"

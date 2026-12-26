@@ -437,6 +437,8 @@ def execute_project(
         model = parents[identity]
         for child in closures[identity]:
             library = parents[child]
+            if not library:
+                continue  # It only includes other libraries; those are in this list themselves.
             common = set(model) & set(library)
             if not common:
                 raise ProjectError(f'{identity}: included rig {child} has no shared bone names')

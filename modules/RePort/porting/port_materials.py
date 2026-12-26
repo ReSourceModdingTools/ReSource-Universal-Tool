@@ -149,17 +149,20 @@ def parse_vmt(text):
 
 def vmt_references(text):
     """All actual top-level texture values; proxy variable names are not paths."""
-    parsed = parse_vmt(text)
+    return _references(parse_vmt(text))
+
+
+def _references(parsed):
+    from port_vmt_surface_model import texture_references
     from vmt_recipe_registry import runtime_base_texture
 
     runtime_base = runtime_base_texture(parsed)
-    return list(
-        dict.fromkeys(
-            value
-            for key, value in parsed['values'].items()
-            if key in TEXTURE_KEYS and not (runtime_base and key == '$basetexture')
-        )
-    )
+    named = [
+        value
+        for key, value in parsed['values'].items()
+        if key in TEXTURE_KEYS and not (runtime_base and key == '$basetexture')
+    ]
+    return list(dict.fromkeys(named + texture_references(parsed)))
 
 
 def vmt_material_references(text):
@@ -201,12 +204,33 @@ def inspect_material(
     vertex_color_stream=None,
     runtime_proxy_contract=None,
 ):
-    path = Path(path)
-    result = {'supported': False, 'profile': None, 'notes': [], 'required_texture_refs': []}
+    """Which converter takes this material. One it takes only without the inputs of the running game is read as declared."""
+    from port_vmt_declared import declared
+
     try:
-        text = path.read_text(encoding='utf-8-sig')
-        parsed = parse_vmt(text)
-        result['parsed'] = parsed
+        parsed = parse_vmt(Path(path).read_text(encoding='utf-8-sig'))
+    except (OSError, ValueError, UnicodeError) as error:
+        return {'supported': False, 'profile': None, 'notes': [], 'required_texture_refs': [], 'error': str(error)}
+    context = {'draw_family': draw_family, 'vertex_color_stream': vertex_color_stream}
+    result = _inspect_parsed(parsed, policy, runtime_proxy_contract=runtime_proxy_contract, **context)
+    if result['supported'] or policy != 'compatible':
+        return result
+    try:
+        plain = declared(parsed)
+    except (KeyError, ValueError):
+        plain = None
+    if plain:
+        second = _inspect_parsed(plain[0], policy, runtime_proxy_contract=None, **context)
+        if second['supported']:
+            second['notes'] = [*second['notes'], *plain[1]]
+            return second
+        result['error'] += ' As declared: ' + second['error']
+    return result
+
+
+def _inspect_parsed(parsed, policy, *, draw_family, vertex_color_stream, runtime_proxy_contract):
+    result = {'supported': False, 'profile': None, 'notes': [], 'required_texture_refs': [], 'parsed': parsed}
+    try:
         # Basic uses one layer, while the shared proxy compiler already owns
         # scrolling, vertex modulation, additive blending and distance fade.
         if parsed['values'].get('$basetexture') and recipe_matches('basic-as-unlittwotexture', parsed):
@@ -255,7 +279,7 @@ def inspect_material(
                     parameters=parameters,
                     runtime_proxy_contract=runtime_proxy_contract,
                     notes=[WARNING, COMPOSITION_NOTE],
-                    required_texture_refs=vmt_references(text),
+                    required_texture_refs=_references(parsed),
                 )
                 return result
         from port_vmt_damage_arrow import CONTRACT as damage_arrow_contract, inspect_damage_arrow, is_damage_arrow
@@ -276,7 +300,7 @@ def inspect_material(
                 runtime_input_binding=binding,
                 notes=parameters['warnings'],
                 parameters=parameters,
-                required_texture_refs=vmt_references(text),
+                required_texture_refs=_references(parsed),
             )
             return result
         from port_vmt_bound_proxies import PROXY_NAMES, RUNTIME_NOTE, inspect_bound_proxies
@@ -301,7 +325,20 @@ def inspect_material(
                 runtime_input_binding=asdict(binding),
                 notes=[RUNTIME_NOTE, APPROXIMATION] + parameters['warnings'],
                 parameters=parameters,
-                required_texture_refs=vmt_references(text),
+                required_texture_refs=_references(parsed),
+            )
+            return result
+        from port_vmt_surface_model import PROFILE as LIT_SURFACE, SHADERS as LIT_SHADERS, inspect_surface
+
+        if parsed['shader'] in LIT_SHADERS:
+            _check(policy == 'compatible', 'Strict material policy requires the original lit pixel behavior.')
+            surface = inspect_surface(parsed)
+            result.update(
+                supported=True,
+                profile=LIT_SURFACE,
+                notes=surface['warnings'],
+                draw_family=draw_family or 'sknp',
+                required_texture_refs=list(surface['maps'].values()),
             )
             return result
         if parsed['shader'] == 'basic':
@@ -316,7 +353,7 @@ def inspect_material(
                 profile='basic-translucent-model-scroll' if scrolling else 'basic-opaque-model-defaults',
                 notes=basic['warnings'],
                 draw_family=draw_family or 'sknp',
-                required_texture_refs=vmt_references(text),
+                required_texture_refs=_references(parsed),
             )
             return result
         if draw_family == 'rgdu':
@@ -330,7 +367,7 @@ def inspect_material(
                 parameters=parameters,
                 draw_family=draw_family,
                 notes=[VGUI_APPROXIMATION],
-                required_texture_refs=vmt_references(text),
+                required_texture_refs=_references(parsed),
                 template='vgui/damageindicator_3d' if parsed['values'].get('$additive') == '1' else 'vgui/btn_bg_over',
             )
             if isinstance(parameters, dict) and parameters.get('SCRIPT_UV'):
@@ -347,7 +384,7 @@ def inspect_material(
                 parameters=parameters,
                 draw_family=draw_family,
                 notes=[WARNING],
-                required_texture_refs=vmt_references(text),
+                required_texture_refs=_references(parsed),
             )
             return result
         if recipe_matches('opaque-rigid-two-layer', parsed, draw_family=draw_family):
@@ -361,7 +398,7 @@ def inspect_material(
                 parameters=parameters,
                 draw_family=draw_family,
                 notes=[f'Opaque two-layer shader for {draw_family.upper()} rigid draws.'],
-                required_texture_refs=vmt_references(text),
+                required_texture_refs=_references(parsed),
             )
             if parameters.get('bound_sonar_input'):
                 _check(draw_family == 'rgdp', 'The sonar binding requires packed rigid geometry.')
@@ -381,7 +418,7 @@ def inspect_material(
                 supported=True,
                 profile='opaque-skinned-znear-proxy',
                 notes=parameters['warnings'],
-                required_texture_refs=vmt_references(text),
+                required_texture_refs=_references(parsed),
                 parameters=parameters,
                 draw_family=draw_family,
             )
@@ -395,7 +432,7 @@ def inspect_material(
                 supported=True,
                 profile='skinned-mesh-decal-proxy',
                 notes=parameters['warnings'],
-                required_texture_refs=vmt_references(text),
+                required_texture_refs=_references(parsed),
                 parameters=parameters,
                 draw_family=draw_family,
             )
@@ -423,10 +460,9 @@ def inspect_material(
                 or parameters.get('rigid_fresnel')
                 or parameters.get('mesh_decal_depth_bias')
                 or scrolling_float
+                or parameters.get('opaque')
                 or (
-                    parameters.get('legacy_vertex_tint')
-                    and parameters.get('additive')
-                    and parameters.get('vertex_alpha')
+                    parameters.get('additive') and not parameters.get('unresolved_gameplay_proxies')
                 ),
                 'Rigid translucent proxy conversion requires a verified screen, responsive TSAA, or vertex-tinted '
                 'additive profile.',
@@ -442,7 +478,7 @@ def inspect_material(
                 supported=True,
                 profile='translucent-rigid-vmt-proxy',
                 notes=[APPROXIMATION] + parameters['warnings'],
-                required_texture_refs=vmt_references(text),
+                required_texture_refs=_references(parsed),
                 parameters=parameters,
                 draw_family=draw_family,
             )
@@ -451,13 +487,11 @@ def inspect_material(
             if parameters.get('heatsink_phase_input'):
                 result['runtime_proxy_contract'] = runtime_proxy_contract
             return result
-        if parameters.get('screen_blend'):
-            raise ValueError('Screen blending requires a proven rigid owner or --vmt-draw-family rgdp.')
         result.update(
             supported=True,
             profile='generated-vmt-proxy-hologram',
             notes=[APPROXIMATION] + profile['parameters']['warnings'],
-            required_texture_refs=vmt_references(text),
+            required_texture_refs=_references(parsed),
             parsed=parsed,
             tint=list(profile['tint']),
             parameters=profile['parameters'],
@@ -1001,6 +1035,7 @@ def convert_material(
     )
     _check(inspected['supported'], inspected.get('error', 'Unsupported VMT material.'))
     _check(not destination.exists(), 'Choose a fresh material output directory.')
+    opaque = inspected['parameters'].get('opaque', False)
     opaque_znear = inspected['parameters'].get('opaque_znear', False)
     native = dict(
         shaderType=draw_family,
@@ -1034,9 +1069,12 @@ def convert_material(
     uber = bytes(16)
     if inspected['parameters'].get('depth_edge'):
         native.update(glueFlags='0x10120086', blendStateMask='0x9')
-    if opaque_znear:
+    if opaque:
         native.update(
-            glueFlags='0x10000400', blendStateMask='0x4', depthStencilFlags='0x13', blendStates=['0xF0000000'] * 8
+            glueFlags='0x10000400' if opaque_znear else '0x10000000',
+            blendStateMask='0x4',
+            depthStencilFlags='0x13' if opaque_znear else '0x17',
+            blendStates=['0xF0000000'] * 8,
         )
     texture = _texture_path(source, inspected['parsed']['values']['$texture2'], source_root)
     noise_texture = _texture_path(source, inspected['parsed']['values']['$basetexture'], source_root)
@@ -1051,12 +1089,6 @@ def convert_material(
 
     secondary_info = inspect_vtf_frames(texture)
     parameters = inspected['parameters']
-    if opaque_znear:
-        source_base = inspect_vtf_frames(noise_texture)
-        _check(
-            not (source_base['flags'] | secondary_info['flags']) & 0x3000,
-            'The opaque Z-nearer path requires source textures without authored alpha.',
-        )
     if parameters.get('godray', {}).get('implicit_alpha'):
         # TF2 blend classification considers base texture transparency even
         # when a material omits an explicit $translucent declaration.
@@ -1099,7 +1131,7 @@ def convert_material(
         blend_mode, blend_state = 'additive', '0xF0138086'
     elif inspected['parameters'].get('screen_blend'):
         blend_mode, blend_state = 'screen', '0xF0138186'
-    if opaque_znear:
+    if opaque:
         blend_mode = 'opaque'
     else:
         native['blendStates'][0] = native['blendStates'][4] = blend_state
@@ -1115,6 +1147,15 @@ def convert_material(
     native.update(width=secondary_info['width'], height=secondary_info['height'])
     material = (assets / material_route).with_suffix('.json')
     material.parent.mkdir(parents=True, exist_ok=True)
+    if opaque and not opaque_znear:
+        from port_vmt_basic_model import depth_passes
+        from porting_core import shader_module
+        from rut_scratch import TemporaryDirectory
+
+        with TemporaryDirectory(prefix='rpt-opaque-depth-') as scratch:
+            shader_module('import_opaque_skn').link_passes(
+                assets, {'name': package_name, 'files': entries}, material_name, native, uber, Path(scratch), *depth_passes(draw_family)
+            )
     material.write_text(json.dumps(native, indent=2) + '\n', encoding='utf-8')
     material.with_suffix('.uber').write_bytes(uber)
     entries.extend(

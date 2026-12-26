@@ -150,6 +150,9 @@
     }
   },
   "conflictKinds": {
+    "sound_files": {
+      "label": "Too many sound files"
+    },
     "duplicate_id": {
       "label": "Duplicate id"
     },
@@ -791,6 +794,9 @@
   "collisionKinds": {
     "needs_plugin": {
       "label": "Needs a plugin"
+    },
+    "sound_files": {
+      "label": "Too many sound files"
     },
     "invalid_mod": {
       "label": "Not a valid mod"

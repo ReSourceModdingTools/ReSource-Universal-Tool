@@ -1401,7 +1401,7 @@ void plan_sheet(Ui &u)
                     continue;
                 const auto kind = text_of(member(x, "kind")), path = text_of(member(x, "path"));
                 if (blocking || !contains(over, path)) // an overwritten file already has its own line
-                    list.push_back({label_of("collisionKinds", kind), blocking ? "err" : "dim", shown_path(path), text_of(member(x, "message"))});
+                    list.push_back({label_of("collisionKinds", kind), blocking ? "err" : kind == "sound_files" ? "warn" : "dim", shown_path(path), text_of(member(x, "message"))});
             }
     };
     auto paths = [&](const V *a, const char *label, const char *tone) {

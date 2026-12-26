@@ -43,25 +43,51 @@ class CollisionModel:
     static_count: int
 
 
-def omit_source53_collision(data):
+def source_tree_fields(data):
+    """Offset of a Source model's per-triangle tree fields (pointer, nodes, leaves, vertices), or None.
+
+    Version 53 has them in its header. Version 52 has the same 4 fields in the second header.
+    """
+    version = struct.unpack_from('<I', data, 4)[0] if data[:4] == b'IDST' and len(data) >= 472 else 0
+    if version == 53:
+        return 408
+    secondary = struct.unpack_from('<i', data, 400)[0] if version == 52 else 0
+    if not secondary:
+        return None
+    if not 0 < secondary <= len(data) - 48:
+        raise CollisionError('Source52 secondary header exceeds its source extent')
+    return secondary + 32
+
+
+def clear_collision_references(data):
+    """Copy of a Source model that names no collision of its own; the reader of the original keeps it all.
+
+    Only version 53 has convex sections and the bone fields that select them.
+    """
+    result = bytearray(data)
+    fields = source_tree_fields(data)
+    if fields is not None:
+        struct.pack_into('<4i', result, fields, 0, 0, 0, 0)
+    if struct.unpack_from('<I', data, 4)[0] != 53:
+        return result
+    count, offset = struct.unpack_from('<2I', data, 160)
+    if count > 4096 or offset + count * 244 > len(data):
+        raise CollisionError('Invalid Source53 skeleton during collision omission')
+    struct.pack_into('<2i', result, 460, 0, 0)
+    for index in range(count):
+        struct.pack_into('<2H', result, offset + index * 244 + 212, 65535, 0)
+    return result
+
+
+def omit_source_collision(data):
     """Clear model and bone collision references under explicit omission policy.
 
     Only the temporary metadata seed changes. Geometry/animation readers retain
     the original source bytes and hitboxes are independent of these structures.
     """
-    import struct
-
-    if len(data) < 472 or data[:4] != b'IDST' or struct.unpack_from('<I', data, 4)[0] != 53:
-        raise CollisionError('Collision omission requires a Source53 model')
-    count, offset = struct.unpack_from('<2I', data, 160)
-    if count > 4096 or offset + count * 244 > len(data):
-        raise CollisionError('Invalid Source53 skeleton during collision omission')
-    result = bytearray(data)
-    struct.pack_into('<4i', result, 408, 0, 0, 0, 0)
-    struct.pack_into('<2i', result, 460, 0, 0)
-    for index in range(count):
-        struct.pack_into('<2H', result, offset + index * 244 + 212, 65535, 0)
-    return result
+    if len(data) < 472 or data[:4] != b'IDST' or struct.unpack_from('<I', data, 4)[0] not in (52, 53):
+        raise CollisionError('Collision omission requires a Source52 or Source53 model')
+    return clear_collision_references(data)
 
 
 def source53_plane_error(data):
@@ -104,6 +130,8 @@ def parse_source53_collision(data, *, position_tolerance=0.0):
             raise CollisionError('Unterminated collision surface name')
         return data[at:end]
 
+    if raw(0, 4) == b'IDST' and get('i', 4)[0] == 52:
+        return CollisionModel((), (), 0, 0)  # Version 52 has its hulls in the PHY file; only the tree is in the model.
     if raw(0, 4) != b'IDST' or get('i', 4)[0] != 53:
         raise CollisionError('Embedded convex section reader requires actual Source53 IDST')
     offset, static_count = get('ii', 460)

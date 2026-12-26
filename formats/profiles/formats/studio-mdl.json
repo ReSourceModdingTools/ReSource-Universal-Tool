@@ -35,6 +35,12 @@
       "54": 308,
       "*": 300
     },
+    "keyvalues_pair": {
+      "_doc": "studiohdr_t keyvalueindex, keyvaluesize.",
+      "53": 316,
+      "54": 320,
+      "*": 312
+    },
     "ikautoplaylock_pair": {
       "_doc": "studiohdr_t numlocalikautoplaylocks, localikautoplaylockindex.",
       "53": 324,

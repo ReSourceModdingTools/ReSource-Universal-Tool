@@ -1,0 +1,9 @@
+#base "npc_soldier.txt"
+
+npc_soldier_tf1_imc_pilot_rifle
+{
+    DefaultModelName "@models/humans/imc_pilot/male_br/imc_pilot_male_br.mdl@"
+    DefaultModelName_IMC "@models/humans/imc_pilot/male_br/imc_pilot_male_br.mdl@"
+    DefaultModelName_MIL "@models/humans/imc_pilot/male_br/imc_pilot_male_br.mdl@"
+    DefaultWeapon "mp_weapon_rspn101"
+}

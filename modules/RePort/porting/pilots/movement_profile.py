@@ -40,8 +40,8 @@ NEW_SOUNDS = {'sound_wallrunFall_1p': 'Jumpjet_Wallrun_Fall_1P', 'sound_wallrunF
 def extract_sets(tools, source):
     """Reader for the .set files of the user's Titanfall 2: read(name, folder) -> text. read.names are their names."""
     rows = {}
-    for package in sorted(source.root.glob(source.data['model_archives'])):
-        if any(p in package.name for p in source.data.get('shared_archives', ())):
+    for package in source.archives():
+        if source.loose or any(p in package.name for p in source.data.get('shared_archives', ())):
             rows.update({r['name'].replace('\\', '/').casefold(): (package, r['name']) for r in tools.list([package], '--match', SETS)})
     kept = {}
 

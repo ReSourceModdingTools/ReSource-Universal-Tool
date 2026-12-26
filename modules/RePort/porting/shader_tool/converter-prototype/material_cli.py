@@ -48,7 +48,7 @@ def main():
         default='packed',
         help='Actual native model frame encoding; float32 requires an admitted matching vertex stage',
     )
-    converter.add_argument("--target", choices=("rgdc", "sknu", "sknc"), help="Override automatic geometry target")
+    converter.add_argument("--target", choices=("rgdc", "sknp", "sknu", "sknc"), help="Override automatic geometry target")
     converter.add_argument(
         '--material-policy',
         choices=('strict', 'compatible'),

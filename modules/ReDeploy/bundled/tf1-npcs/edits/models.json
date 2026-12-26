@@ -1,0 +1,29 @@
+{
+  "_doc": "counterparts: start of a model name and the Titanfall 2 body whose animation models those bodies get. extra: models without an NPC type of their own. looks: rules of RePort/porting/recolor_rules that add skins.",
+  "counterparts": {
+    "models/humans/": "models/humans/grunts/imc_grunt_rifle.mdl",
+    "models/robots/spectre/": "models/robots/spectre/imc_spectre.mdl",
+    "models/robots/marvin/": "models/robots/marvin/marvin.mdl"
+  },
+  "clips_below": "tf1",
+  "extra": [
+    "models/humans/pilot/female_cq/mri_female.mdl",
+    "models/robots/agp/agp_hemlock_pc_1.mdl",
+    "models/robots/agp/agp_hemlock_pc_2.mdl",
+    "models/robots/agp/agp_hemlock_pc_3.mdl",
+    "models/robots/agp/agp_hemlock_pc_4.mdl",
+    "models/robots/agp/agp_hemlock_pc_5.mdl",
+    "models/robots/agp/agp_hemlok_larger.mdl",
+    "models/robots/marvin/marvin_no_jiggle.mdl",
+    "models/robots/spectre/spectre_assault_d_gib_chest.mdl",
+    "models/robots/spectre/spectre_assault_d_gib_foot_l.mdl",
+    "models/robots/spectre/spectre_assault_d_gib_foot_r.mdl",
+    "models/robots/spectre/spectre_assault_d_gib_head.mdl",
+    "models/robots/spectre/spectre_corporate_d_gib_head.mdl",
+    "models/turrets/turret_imc_lrg.mdl",
+    "models/weapons/sentry_turret/sentry_turret.mdl"
+  ],
+  "looks": [
+    "militia_grunt_imc.json"
+  ]
+}

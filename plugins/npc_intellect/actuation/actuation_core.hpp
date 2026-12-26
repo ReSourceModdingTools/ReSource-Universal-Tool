@@ -37,6 +37,11 @@ class EngineHands
 {
   public:
     virtual bool manages(Handle npc) const = 0;
+    // The C++ class the game made him of, empty when it cannot be read.
+    virtual std::string native_class(Handle) const
+    {
+        return {};
+    }
     // His type carries weapons, whether or not he has one now.
     virtual bool bears_arms(Handle) const
     {
@@ -567,6 +572,7 @@ class ActuationCore final : public Actuation, public ClipHands
     bool set_band(Handle npc, const Band* band);
 
     bool manages(Handle npc) const override;
+    bool own_behavior(Handle npc) const override;
     bool unarmed(Handle npc) const override;
     bool move_to(Handle npc, const LegRequest& leg) override;
     bool stop_leg(Handle npc) override;

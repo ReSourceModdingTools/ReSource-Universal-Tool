@@ -1,0 +1,9 @@
+#base "npc_soldier.txt"
+
+npc_soldier_tf1_sarah
+{
+    DefaultModelName "@models/humans/mcor_hero/sarah/mcor_hero_sarah.mdl@"
+    DefaultModelName_IMC "@models/humans/mcor_hero/sarah/mcor_hero_sarah.mdl@"
+    DefaultModelName_MIL "@models/humans/mcor_hero/sarah/mcor_hero_sarah.mdl@"
+    DefaultWeapon "mp_weapon_rspn101"
+}

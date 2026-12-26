@@ -130,6 +130,30 @@ class Install(unittest.TestCase):
         redeploy.rollback(self.game, value['transaction'])
         self.assertEqual(self.state(), before)
 
+    def test_more_sound_files_than_the_game_opens_are_told_before_the_install(self):
+        def bank(root, name):
+            for tail in ('.mbnk', '.mbnk_digest', '_stream.mstr', '_english.mstr', '_french.mstr'):
+                self.write(root / f'audio/ship/{name}{tail}', name)
+
+        bank(self.game, 'general')
+        self.write(self.game / 'audio/ship/general_stream_patch_1.mstr', '')
+        self.write(self.game / 'platform/scripts/audio/banks.rson', '// name: "no"\n{\n    name: "general"\n}\n')
+        self.assertEqual(redeploy.scan(self.game)['sound_files']['open'], 4)
+        with mock.patch.dict(redeploy.SOUNDS, max_open_files=7):
+            for name, told in (('ModOne', []), ('ModTwo', ['sound_files'])):
+                pack = self.top / name
+                bank(pack, 'general_' + name.lower())
+                self.write(pack / f'mods/{name}/scripts/audio/banks.rson', f'{{\n    name: "general_{name.lower()}"\n}}\n')
+                self.write(pack / f'mods/{name}/mod.vdf', f'"Mod"\n{{\n"id" "{name}"\n"name" "{name}"\n"author" "t"\n"version" "1"\n"description" "t"\n}}\n')
+                plan = redeploy.install_plan(self.game, pack)
+                self.assertEqual([c['kind'] for c in plan['collisions']], told)
+                self.assertTrue(redeploy.install(self.game, pack)['ok'])
+            state = redeploy.scan(self.game)
+            self.assertEqual(state['sound_files']['open'], 10)
+            self.assertIn('sound_files', [c['kind'] for c in state['conflicts']])
+            redeploy.set_enabled(self.game, 'ModOne', False)
+            self.assertNotIn('sound_files', [c['kind'] for c in redeploy.scan(self.game)['conflicts']])
+
     def test_game_file_change_is_picked_up(self):
         self.mod('ModOne', 0, {'scripts/classes.txt': BASE.replace('}\n', '\timport "one.txt"\n}\n')})
         self.mod('ModTwo', 0, {'scripts/classes.txt': BASE.replace('}\n', '\timport "two.txt"\n}\n')})

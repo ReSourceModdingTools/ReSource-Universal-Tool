@@ -210,6 +210,13 @@ def listing(game, chosen=None):
     return {'ok': True, 'game': str(game), 'categories': categories, 'mods': rows}
 
 
+def _check_settings(folder):
+    """The game leaves out a mod with wrong settings, such as a digit in its id, and says so only in its log."""
+    for root in sorted(p for p in (folder / redeploy.MODS_DIR).glob('*') if (p / redeploy.SETTINGS_FILE).is_file()):
+        if problems := redeploy._settings(root)[1]:
+            raise ValueError(f'The game would leave out the mod {root.name}: ' + '; '.join(problems))
+
+
 def make(mod, game, sources, work, report):
     """Make everything a bundled mod installs, below a new folder work/output. Installs and staged packages both come from here."""
     output, scratch = work / 'output', work / 'work'
@@ -217,6 +224,7 @@ def make(mod, game, sources, work, report):
     scratch.mkdir()
     if mod['payload']:
         shutil.copytree(mod['folder'] / mod['payload'], output, dirs_exist_ok=True)
+    _check_settings(output)  # before a build of many minutes
     if mod['recipe']:
         path = mod['folder'] / mod['recipe']
         spec = importlib.util.spec_from_file_location('rut_bundled_' + mod['id'].replace('-', '_'), path)
@@ -225,6 +233,7 @@ def make(mod, game, sources, work, report):
         job = Job(game, {s: sources[s] for s in mod['sources']}, output, scratch, report)
         with job.finished(mod):
             recipe.build(job)
+        _check_settings(output)
     return output
 
 
@@ -335,6 +344,10 @@ def install(game, wanted, chosen=None, update=False, report=lambda text: None):
                 # An older mod that this run updates later does not count: a part can move from 1 mod to another.
                 value = redeploy.install(
                     game, output, replace=True, voices=False, without=[m for i in order[at + 1:] for m in mods[i]['mods']])
+                for clash in value['collisions']:
+                    if clash['kind'] == 'sound_files':
+                        report('Warning: ' + clash['message'])
+                        row['notes'].append(clash['message'])
                 if not value['ok']:
                     raise ValueError('; '.join(e['message'] for e in value['errors']))
                 made = {m['id'].casefold() for m in value['mods']}

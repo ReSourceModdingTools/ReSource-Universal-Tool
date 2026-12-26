@@ -1,4 +1,4 @@
-"""Titanfall 1 people and robots as Season 3 NPCs: their own bodies and clips with the animation sets of their Titanfall 2 counterparts."""
+"""Titanfall 1 people and robots as Season 3 NPCs: their own bodies and clips. Grunts, male Pilots and robots also get the animation sets of their Titanfall 2 counterparts."""
 
 from pathlib import Path
 import sys

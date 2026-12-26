@@ -117,11 +117,12 @@ const Catalog& Director::catalog() const
     return catalog_;
 }
 
-int Director::cast(Handle soldier, SquadId squad, bool leader, Random& random)
+int Director::cast(Handle soldier, SquadId squad, bool leader, Random& random, std::string own)
 {
     Cast& his = cast_[soldier];
     his.squad = squad;
     his.leader = leader;
+    his.own = std::move(own);
     return his.voice >= 0 ? his.voice : draw(his, random);
 }
 
@@ -138,11 +139,17 @@ int Director::draw(Cast& soldier, Random& random) const
                 ++uses[static_cast<std::size_t>(held.voice)];
                 kept[static_cast<std::size_t>(held.voice)] = kept[static_cast<std::size_t>(held.voice)] || held.leader;
             }
-    const bool all_kept = std::all_of(kept.begin(), kept.end(), [](bool is) { return is; });
+    const auto may_have = [&](std::size_t voice) {
+        const std::string& name = catalog_.voices[voice];
+        return soldier.own.empty() || name == soldier.own || name.starts_with(soldier.own + "_");
+    };
+    bool all_kept = true;
+    for (std::size_t voice = 0; voice < kept.size(); ++voice)
+        all_kept = all_kept && (kept[voice] || !may_have(voice));
     std::vector<std::size_t> best;
     for (std::size_t voice = 0; voice < uses.size(); ++voice)
     {
-        if (kept[voice] && !all_kept)
+        if (!may_have(voice) || (kept[voice] && !all_kept))
             continue;
         if (!best.empty() && uses[voice] > uses[best.front()])
             continue;
@@ -150,6 +157,8 @@ int Director::draw(Cast& soldier, Random& random) const
             best.clear();
         best.push_back(voice);
     }
+    if (best.empty())
+        return -1;
     soldier.voice = static_cast<int>(best[random.index(best.size())]);
     return soldier.voice;
 }

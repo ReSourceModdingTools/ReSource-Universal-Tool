@@ -933,7 +933,7 @@ void Bus::enlist(BusWorld& world, Handle who, SquadId squad, bool leader)
     if (director.voice_of(who) >= 0 || world.mute(who))
         director.moved(who, squad, leader);
     else
-        director.cast(who, squad, leader, kernel_.stream("comms.voice", who));
+        director.cast(who, squad, leader, kernel_.stream("comms.voice", who), world.own_voice(who));
 }
 
 void Bus::set_catalog(Catalog catalog)

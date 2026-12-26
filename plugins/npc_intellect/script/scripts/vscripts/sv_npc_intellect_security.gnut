@@ -1254,7 +1254,8 @@ bool function NpcIntellect_SecuritySay( entity soldier, string occasion, vector 
 {
     if ( radio != 0 )
         Say( occasion, place )
-    if ( !IsValid( soldier ) || !IsAlive( soldier ) )
+    // The lines of the rows are soldiers' recordings, nobody with a voice of his own says them.
+    if ( !IsValid( soldier ) || !IsAlive( soldier ) || NpcIntellect_OwnVoice( soldier ) != "" )
         return true
     foreach ( Row row in file.rows )
     {

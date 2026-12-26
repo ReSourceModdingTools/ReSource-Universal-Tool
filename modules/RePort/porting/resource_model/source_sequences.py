@@ -11,6 +11,7 @@ RELATIVE = (4, 8, 28, 60, 64, 152, 156, 160, 168, 172, 180, 184)
 # The same for an animation. Field 32 is a place from version 52 on; the animation data is one when field 52 names no block file.
 ANIMATION_RELATIVE = (4, 24, 64, 76, 92)
 VERSIONS = (49, 52)
+EVENT_BY_NAME = 1024  # the type of an event that its name identifies
 
 
 def _append(out, raw):
@@ -134,4 +135,50 @@ def keep_sequences(data, names, silent=()):
         for p in layers(old):
             struct.pack_into('<h', out, p, number[unpack(data, 'h', p)[0]])
     struct.pack_into('<2i', out, pair, len(order), place)
+    return _finish(out, 0)
+
+
+def relabel_sequences(data, labels, events=None):
+    """A library with these sequences under other activities: labels {name: activities}. The motion stays as it is.
+
+    events: {name: [(cycle, event name)]} to add, for what the game waits for when it plays the sequence that way.
+    """
+    version = unpack(data, 'i', 4)[0]
+    labels = {name.casefold(): list(rows) for name, rows in labels.items()}
+    events = {name.casefold(): rows for name, rows in (events or {}).items()}
+    data = keep_sequences(data, labels, {activity for _, activity in sequences(data)})
+    pair, stride, event_stride = studio('localseq_pair', version), studio('seqdesc_stride', version), 80
+    count, table = unpack(data, '2i', pair)
+    listed = sequences(data)
+    rows = [(i, None) for i in range(count)] + [(i, activity) for i, (name, _) in enumerate(listed) for activity in labels.get(name.casefold(), ())]
+    out = bytearray(data)
+    place = _append(out, bytes(stride * len(rows)))
+    for new, (old, activity) in enumerate(rows):
+        was, base = table + old * stride, place + new * stride
+        out[base : base + stride] = data[was : was + stride]
+        struct.pack_into('<i', out, base, -base)
+        for field in RELATIVE:
+            if at := unpack(data, 'i', was + field)[0]:
+                struct.pack_into('<i', out, base + field, at + was - base)
+        if activity is None:
+            continue
+        name = listed[old][0]
+        for field, text in ((4, f'{name}_{activity}'), (8, activity)):
+            struct.pack_into('<i', out, base + field, _append(out, text.encode('utf-8') + b'\0') - base)
+        struct.pack_into('<2i', out, base + 16, -1, 1)
+        if added := events.get(name.casefold()):
+            number, at = unpack(data, '2i', was + 24)
+            total = number + len(added)
+            copy = _append(out, bytes(event_stride * total))
+            for i in range(number):
+                source, target = was + at + i * event_stride, copy + i * event_stride
+                out[target : target + event_stride] = data[source : source + event_stride]
+                if text := unpack(data, 'i', source + 76)[0]:
+                    struct.pack_into('<i', out, target + 76, text + source - target)
+            for i, (cycle, text) in enumerate(added, number):
+                target = copy + i * event_stride
+                struct.pack_into('<f2i', out, target, cycle, 0, EVENT_BY_NAME)
+                struct.pack_into('<i', out, target + 76, _append(out, text.encode('utf-8') + b'\0') - target)
+            struct.pack_into('<2i', out, base + 24, total, copy - base)
+    struct.pack_into('<2i', out, pair, len(rows), place)
     return _finish(out, 0)

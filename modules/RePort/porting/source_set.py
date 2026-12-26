@@ -2,17 +2,44 @@
 
 The game folder is only read. The set is what texture_recolor lays its looks over, and where a model can take the animations
 of its counterpart in another game: then it moves like that one, and of its own game's clips it keeps those the other lacks.
+A body of another build than the counterpart keeps its own: the game takes the length of every bone from the animation model.
 """
 
+import json
 from pathlib import Path
 import re
 import shutil
+import struct
+import zlib
 
+USED_BY_VERTEX = 0x3FC00
+HALF_STEP = 2.0**-10
 VALUE = re.compile(r'"([^"\n]+)"|(\S+)')
 
 
 def _plain(name):
     return name.replace('\\', '/').strip('/').casefold()
+
+
+def drawn_bones(data):
+    """{bone: its place from its parent} of the bones that carry vertices."""
+    from resource_model.format_profiles import studio
+
+    version = struct.unpack_from('<i', data, 4)[0]
+    shift, stride = studio('header_shift', version), studio('bone_stride', version)
+    count, table = struct.unpack_from('<2i', data, 156 + shift)
+    bones = {}
+    for base in range(table, table + count * stride, stride):
+        if struct.unpack_from('<i', data, base + 160)[0] & USED_BY_VERTEX:
+            name = base + struct.unpack_from('<i', data, base)[0]
+            bones[data[name : data.index(b'\0', name)].decode('utf-8', 'surrogateescape').casefold()] = struct.unpack_from('<3f', data, base + 32)
+    return bones
+
+
+def same_build(one, other):
+    """Whether the bones that both models draw with have the same places, as exactly as a half float holds them."""
+    one, other = drawn_bones(one), drawn_bones(other)
+    return all(abs(a - b) <= max(abs(a), abs(b), 1) * HALF_STEP for name in one.keys() & other.keys() for a, b in zip(one[name], other[name]))
 
 
 class SourceSet:
@@ -96,7 +123,7 @@ class SourceSet:
         """Give body the animation models of its counterpart, read from other, a universal_tf2port.Source.
 
         The clips only this game has stay, in copies of its animation models below prefix, without the activities the
-        counterpart has clips for. Returns {copy: number of clips}.
+        counterpart has clips for. Returns {copy: number of clips}, or None when the body is of another build: nothing changed.
         """
         from port_models import included_routes
         from resource_model.companions import companion_files
@@ -108,7 +135,10 @@ class SourceSet:
                 raise ValueError(f'{name} is not in this {other.data["label"]} install')
             return Path(other.files([row[:2]])[0][0])
 
-        libraries = list(dict.fromkeys(map(_plain, included_routes(read(counterpart).read_bytes()))))
+        path, like = self.folder / _plain(body), read(counterpart).read_bytes()
+        if not same_build(path.read_bytes(), like):
+            return None
+        libraries = list(dict.fromkeys(map(_plain, included_routes(like))))
         clips, activities = set(), set()
         for name in libraries:
             source, target = read(name), self.folder / name
@@ -117,7 +147,6 @@ class SourceSet:
                 activities.add(activity.casefold())
             target.parent.mkdir(parents=True, exist_ok=True)
             shutil.copyfile(source, target)
-        path = self.folder / _plain(body)
         added = {}
         for name in map(_plain, included_routes(path.read_bytes())):
             data = (self.root / name).read_bytes()
@@ -134,3 +163,49 @@ class SourceSet:
             added[copy] = len(own)
         path.write_bytes(set_includes(path.read_bytes(), [*libraries, *added]))
         return added
+
+    def animate_own(self, body, prefix, labels=None, events=None):
+        """Give body the animation models it names in its own game, and nothing else.
+
+        They go below prefix: another game can have other clips in a model of the same name. labels {clip: activities}: what
+        else the clips are for, counted only for activities none of the body's clips has. events: see relabel_sequences.
+        Returns {activity: clip} of the labels that count.
+        """
+        from port_models import included_routes
+        from resource_model.companions import companion_files
+        from resource_model.source_sequences import relabel_sequences, sequences, set_includes
+
+        path = self.folder / _plain(body)
+        libraries, waiting = [], list(map(_plain, included_routes(path.read_bytes())))
+        while waiting:
+            name = waiting.pop(0)
+            if name not in libraries and (self.root / name).is_file():
+                libraries.append(name)
+                waiting += map(_plain, included_routes((self.root / name).read_bytes()))
+
+        def put(name, data, folder):
+            target = self.folder / folder / name.removeprefix('models/')
+            if not target.is_file():
+                target.parent.mkdir(parents=True, exist_ok=True)
+                target.write_bytes(data)
+                for extra in companion_files(self.root / name):
+                    shutil.copyfile(extra, target.with_name(extra.name))
+            return target.relative_to(self.folder).as_posix()
+
+        files = {name: (self.root / name).read_bytes() for name in libraries}
+        known = {activity.casefold() for data in [path.read_bytes(), *files.values()] for _, activity in sequences(data)}
+        labels = {clip.casefold(): rows for clip, rows in (labels or {}).items()}
+        copies, extra, counted = [], [], {}
+        for name, data in files.items():
+            copies.append(put(name, set_includes(data, []) if included_routes(data) else data, f'models/{prefix}/own'))
+            wanted = {}
+            for clip, _ in sequences(data):
+                rows = [a for a in labels.get(clip.casefold(), ()) if a.casefold() not in known and a not in counted]
+                counted.update(dict.fromkeys(rows, clip))
+                if rows:
+                    wanted[clip] = rows
+            if wanted:
+                mark = zlib.crc32(json.dumps([wanted, events], sort_keys=True).encode('utf-8'))
+                extra.append(put(name, relabel_sequences(data, wanted, events), f'models/{prefix}/own_{mark:08x}'))
+        path.write_bytes(set_includes(path.read_bytes(), [*copies, *extra]))
+        return counted

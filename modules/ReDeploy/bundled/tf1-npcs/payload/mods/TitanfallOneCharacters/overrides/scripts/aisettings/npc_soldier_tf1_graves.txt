@@ -6,4 +6,5 @@ npc_soldier_tf1_graves
     DefaultModelName_IMC "@models/humans/imc_villain/graves/imc_villain_graves.mdl@"
     DefaultModelName_MIL "@models/humans/imc_villain/graves/imc_villain_graves.mdl@"
     DefaultWeapon "mp_weapon_rspn101"
+    npc_intellect_voice "graves"
 }

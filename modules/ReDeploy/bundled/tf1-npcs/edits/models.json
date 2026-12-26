@@ -1,11 +1,86 @@
 {
-  "_doc": "counterparts: start of a model name and the Titanfall 2 body whose animation models those bodies get. extra: models without an NPC type of their own. looks: rules of RePort/porting/recolor_rules that add skins.",
+  "_doc": "counterparts: start of a model name and the Titanfall 2 body whose animation models those bodies get. A named character only ever gets his own Titanfall 2 body here, never a Grunt; without one, or when his bones have other lengths, he keeps the clips Respawn made for him in Titanfall 1. activities: {clip: activities} what such a body's own clips are for besides their player activity, counted only where it has no clip for the activity. events: {clip: [[cycle, name]]} what the AI waits for in them. extra: models without an NPC type of their own. looks: rules of RePort/porting/recolor_rules that add skins.",
   "counterparts": {
-    "models/humans/": "models/humans/grunts/imc_grunt_rifle.mdl",
+    "models/humans/imc_grunt/": "models/humans/grunts/imc_grunt_rifle.mdl",
+    "models/humans/mcor_grunt/": "models/humans/grunts/imc_grunt_rifle.mdl",
+    "models/humans/imc_pilot/": "models/humans/grunts/imc_grunt_rifle.mdl",
+    "models/humans/mcor_pilot/": "models/humans/grunts/imc_grunt_rifle.mdl",
+    "models/humans/pilot/": "models/humans/grunts/imc_grunt_rifle.mdl",
+    "models/humans/imc_villain/blisk/": "models/humans/heroes/imc_hero_blisk.mdl",
+    "models/humans/mcor_hero/officer/": "models/humans/heroes/mlt_hero_barker.mdl",
     "models/robots/spectre/": "models/robots/spectre/imc_spectre.mdl",
     "models/robots/marvin/": "models/robots/marvin/marvin.mdl"
   },
   "clips_below": "tf1",
+  "activities": {
+    "CQB_Idle_MP": [
+      "ACT_IDLE",
+      "ACT_IDLE_ANGRY",
+      "ACT_IDLE_CASUAL",
+      "ACT_IDLE_COMBAT"
+    ],
+    "CQB_CrouchIdle_MP": [
+      "ACT_CROUCHIDLE",
+      "ACT_COVER_LOW"
+    ],
+    "ADS_Idle_MP": [
+      "ACT_RANGE_ATTACK1"
+    ],
+    "ADS_CrouchIdle_MP": [
+      "ACT_RANGE_ATTACK1_LOW",
+      "ACT_CROUCHIDLE_AIM"
+    ],
+    "gesture_mp_shootStand": [
+      "ACT_GESTURE_RANGE_ATTACK1"
+    ],
+    "mp_gesture_reload2": [
+      "ACT_RELOAD",
+      "ACT_GESTURE_RELOAD"
+    ],
+    "mp_gesture_reload_crouch": [
+      "ACT_RELOAD_LOW"
+    ],
+    "melee_seq": [
+      "ACT_MELEE_ATTACK1"
+    ],
+    "Walk_mp_forward": [
+      "ACT_WALK",
+      "ACT_WALK_CASUAL"
+    ],
+    "ads_mp_forward": [
+      "ACT_WALK_AIM"
+    ],
+    "Run_mp_forward": [
+      "ACT_RUN",
+      "ACT_RUN_AIM"
+    ],
+    "Sprint_mp_Rifle_forward": [
+      "ACT_SPRINT"
+    ],
+    "Jump_start_MP": [
+      "ACT_JUMP"
+    ],
+    "Jump_float_MP": [
+      "ACT_GLIDE"
+    ],
+    "Jump_land_MP": [
+      "ACT_LAND"
+    ]
+  },
+  "events": {
+    "mp_gesture_reload2": [
+      [
+        0.7,
+        "AE_NPC_WEAPON_RELOAD"
+      ]
+    ],
+    "mp_gesture_reload_crouch": [
+      [
+        0.7,
+        "AE_NPC_WEAPON_RELOAD"
+      ]
+    ]
+  },
   "extra": [
     "models/humans/pilot/female_cq/mri_female.mdl",
     "models/robots/agp/agp_hemlock_pc_1.mdl",

@@ -6,4 +6,5 @@ npc_soldier_tf1_macallan
     DefaultModelName_IMC "@models/humans/mcor_hero/macallan/mcor_hero_macallan.mdl@"
     DefaultModelName_MIL "@models/humans/mcor_hero/macallan/mcor_hero_macallan.mdl@"
     DefaultWeapon "mp_weapon_rspn101"
+    npc_intellect_voice "macallan"
 }

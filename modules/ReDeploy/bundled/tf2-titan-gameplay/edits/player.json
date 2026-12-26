@@ -113,7 +113,7 @@
 			"at": "^entity ignoreEnt = null",
 			"do": "replace",
 			"text": [
-				"\t\tentity ignoreEnt = ResourceTF2Titan_BubbleShieldOf( titan )"
+				"\t\tarray<entity> ignoreEnt = ResourceTF2Titan_StandTraceIgnores( titan )"
 			]
 		},
 		{

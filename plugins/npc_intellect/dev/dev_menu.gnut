@@ -54,7 +54,6 @@ void function DevMenu_Command( string label, string command )
 void function DevMenu_Run( var command )
 {
 	ClientCommand( expect string( command ) )
-	CloseAllMenus()
 }
 
 void function DevMenu_Test( string label, string call )

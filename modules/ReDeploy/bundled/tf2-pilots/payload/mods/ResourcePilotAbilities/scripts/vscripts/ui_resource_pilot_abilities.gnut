@@ -49,7 +49,6 @@ void function ResourcePilotAbilities_Boosts()
 void function ResourcePilotAbilities_RunDevAction( var command )
 {
     ClientCommand( expect string( command ) )
-    CloseAllMenus()
 }
 
 void function ResourcePilotAbilities_OpenTacticals( var unused )

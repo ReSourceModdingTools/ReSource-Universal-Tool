@@ -56,5 +56,4 @@ void function Choices()
 void function Run( var command )
 {
 	ClientCommand( expect string( command ) )
-	CloseAllMenus()
 }

@@ -15,7 +15,9 @@ class SoundBankSlots
     static constexpr std::uint32_t serverNames = 0x25e58264, clientNames = 0x255b9728, clientHandles = 0x255b9b30,
                                    metadataHandles = 0xd4df268;
 
-    std::vector<Patch> Prepare(std::uintptr_t host)
+    using Log = void (*)(const char *line);
+
+    std::vector<Patch> Prepare(std::uintptr_t host, Log log)
     {
         using namespace native;
         Need(!near_, "Sound bank lists already prepared");
@@ -65,6 +67,17 @@ class SoundBankSlots
             std::memcpy(message.after.data() + 1, &number, sizeof(number));
             patches.push_back(std::move(message));
         }
+
+        // The SDK replaces the reader by its own, which also reads the lists of the mods and knows only the original
+        // layout. So both callers go through Read, which takes the count from where the reader in place left it.
+        reader_ = reinterpret_cast<Reader>(host + 0xbbfdf0);
+        log_ = log;
+        const auto read = stubs.Here();
+        stubs.Bytes({0x48, 0xb8}); // mov rax,Read
+        stubs.U64(Address(reinterpret_cast<const void *>(&Read)));
+        stubs.Bytes({0xff, 0xe0}); // jmp rax
+        move(code(0x103de21, {0xe8, 0xca, 0x1f, 0xb8, 0xff}), 0, 1, 5, 0xbbfdf0, read);
+        move(code(0x95aba9, {0xe8, 0x42, 0x52, 0x26, 0x00}), 0, 1, 5, 0xbbfdf0, read);
 
         // Server.
         move(code(0x103de17, {0x48, 0x8d, 0x35, 0x46, 0xa4, 0xe1, 0x24}), 0, 3, 7, serverNames, server);
@@ -149,6 +162,38 @@ class SoundBankSlots
     const unsigned char *ClientList() const { return near_ + clientList; }
 
   private:
+    using Reader = void (*)(unsigned char *list);
+    static inline Reader reader_ = nullptr;
+    static inline Log log_ = nullptr;
+
+    static void Read(unsigned char *list)
+    {
+        constexpr std::uint32_t untouched = UINT32_MAX;
+        constexpr std::size_t stockCountOffset = stockBanks * nameBytes;
+        std::memset(list, 0, countOffset);
+        std::memcpy(list + countOffset, &untouched, sizeof(untouched));
+        reader_(list);
+        std::uint32_t count;
+        std::memcpy(&count, list + countOffset, sizeof(count));
+        const bool stockLayout = count == untouched;
+        if (stockLayout)
+        {
+            // The count sits where this list keeps its 17th name.
+            std::memcpy(&count, list + stockCountOffset, sizeof(count));
+            std::memset(list + stockCountOffset, 0, sizeof(count));
+            if (count > stockBanks)
+                count = 0;
+            std::memcpy(list + countOffset, &count, sizeof(count));
+        }
+        if (log_)
+        {
+            char text[128];
+            std::snprintf(text, sizeof(text), "Sound bank list read: %u banks, reader with room for %u", unsigned(count),
+                          unsigned(stockLayout ? stockBanks : banks));
+            log_(text);
+        }
+    }
+
     // Names and count of each side, the 2 handle lists, then the stubs on their own page.
     static constexpr std::size_t listBytes = countOffset + nameBytes, handleBytes = (banks + 1) * 8;
     static constexpr std::size_t serverList = 0, clientList = listBytes, handleList = 2 * listBytes,

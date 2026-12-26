@@ -15,8 +15,12 @@ global function ResourceTitanHUD_GetUpgradeLine
 global function ResourceTitanHUD_GetCoreIcon
 global function ResourceTitanHUD_FlashEnergyNeeded
 global function ResourceTitanHUD_HasStatusEffect
+global function ResourceTitanHUD_CreateCockpitBody
+global function ResourceTitanHUD_ReadPilotArms
 
 const asset COCKPIT_MODEL = $"mdl/weapons/arms/pov_titan_medium_cockpit.rmdl"
+// What the cockpit plays on the arms of the Pilot who sits in it.
+const array<string> COCKPIT_BODY_MOVES = [ "atpov_cockpit_hatch_close_idle", "atpov_cockpit_eject", "atpov_cockpit_eject_nuclear" ]
 const string UPGRADING_TITAN = "vanguard"
 const string SMART_CORE = "mp_titancore_siege_mode"
 const string SHARED_ENERGY = "shared_energy"
@@ -31,6 +35,9 @@ struct
     float demoStart
     var energyRui
     var smartCoreRui
+    asset lastPilotArms = $""
+    bool pilotArmsRead = false
+    array<asset> pilotArms
 } file
 
 void function ResourceTitanHUD_Init()
@@ -39,6 +46,63 @@ void function ResourceTitanHUD_Init()
     AddTitanCockpitManagedRUI( CreateEnergyBar, DestroyEnergyBar, ShouldShowEnergyBar, RUI_DRAW_COCKPIT )
     AddTitanCockpitManagedRUI( CreateSmartCore, DestroySmartCore, ShouldShowSmartCore, RUI_DRAW_COCKPIT )
     AddLocalPlayerDidDamageCallback( FlashCriticalHit )
+    AddCallback_OnSelectedWeaponChanged( RememberPilotArms )
+}
+
+// A player in a Titan has the arms of the Titan, so his own are known only from before.
+void function RememberPilotArms( entity weapon )
+{
+    entity player = GetLocalViewPlayer()
+    if ( !IsValid( player ) || player != GetLocalClientPlayer() || !IsPilot( player ) )
+        return
+    entity arms = player.GetViewModelArmsAttachment()
+    if ( IsValid( arms ) )
+        file.lastPilotArms = arms.GetModelName()
+}
+
+void function ResourceTitanHUD_ReadPilotArms( table catalog )
+{
+    table pilots = expect table( catalog.pilot )
+    array<string> names = []
+    foreach ( var name, var pilot in pilots )
+        names.append( expect string( name ) )
+    names.sort()
+    foreach ( string name in names )
+        file.pilotArms.append( expect asset( pilots[ name ].armsModel ) )
+}
+
+// The body in the cockpit, as in Titanfall 2 the arms of the player's last Pilot. The arms of a character that is no Pilot of
+// Titanfall 2 have none of the moves, so he gets the arms of a Pilot that the loadouts have. Null when no model has the moves.
+entity function ResourceTitanHUD_CreateCockpitBody( vector origin, asset ownArms )
+{
+    if ( !file.pilotArmsRead )
+    {
+        file.pilotArmsRead = true
+        SafeCallFunction( "ResourceTitanHUD_ReadPilotArms", [ "TF2PilotLoadouts_GetCatalog()" ] )
+    }
+    array<asset> choices = [ file.lastPilotArms, ownArms ]
+    choices.extend( file.pilotArms )
+    foreach ( asset arms in choices )
+    {
+        if ( arms == $"" )
+            continue
+        entity body = CreateClientSidePropDynamic( origin, <0, 0, 0>, arms )
+        if ( HasCockpitMoves( body ) )
+            return body
+        body.Destroy()
+    }
+    printt( "No arms model in the game has the cockpit moves of a Pilot, so the cockpit has no body" )
+    return null
+}
+
+bool function HasCockpitMoves( entity body )
+{
+    foreach ( string move in COCKPIT_BODY_MOVES )
+    {
+        if ( !body.Anim_HasSequence( move ) )
+            return false
+    }
+    return true
 }
 
 void function ResourceTitanHUD_SetEnabled( bool enabled )

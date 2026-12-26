@@ -102,6 +102,13 @@ def pattern_name(source):
     return route.removeprefix('texture/').removesuffix('.rpak').casefold()
 
 
+def menu_patterns(table):
+    """The names of the patterns in the order of a game's camo table: the names a converted package lists them by."""
+    from camo_sources import registry_names
+
+    return [pattern_name(name) for name in registry_names(Path(table))]
+
+
 def _patterns(path, textures, roots):
     """The source camos in their order, as (name in the list, texture file). textures: {GUID: (route, file)}."""
     from porting_core import fits_in_memory

@@ -17,6 +17,7 @@ sys.path[:0] = [str(ROOT / p) for p in ('modules/RePort/porting', 'modules/ReBui
 import rut_paths  # noqa: E402
 
 rut_paths.bootstrap()
+import npc_mods  # noqa: E402
 import titan_classes  # noqa: E402
 import titan_damage  # noqa: E402
 import titan_npcs  # noqa: E402
@@ -80,6 +81,14 @@ class Keys(unittest.TestCase):
         text = '\n'.join(edit['text'])
         self.assertRegex(text, r'if \(.*IsTitan\(\) && \( useInputFlags & \( USE_INPUT_DEFAULT \| USE_INPUT_LONG \) \) \)\s+ClientCommand_TitanDisembark')
         self.assertNotIn('USE_INPUT_ALT', text)
+
+
+class Loot(unittest.TestCase):
+    def test_the_weapons_of_a_titan_are_no_loot(self):
+        edits = json.loads((ROOT / 'modules/ReDeploy/bundled/tf2-titan-gameplay/edits/player.json').read_text(encoding='utf-8'))
+        script = 'array<entity> function GetPrimaryWeapons_( entity player )\n{\n\tarray<entity> results\n\tforeach ( w in weapons )\n\t\tresults.append( w )\n\treturn results\n}\n'
+        new = npc_mods.edit_script(script, edits['sh_survival_loot.gnut'], ROOT)
+        self.assertRegex(new, r'array<entity> results\n.*\n\tif \( player.IsTitan\(\) \)\n\t\treturn results\n\tforeach')
 
 
 class Functional(unittest.TestCase):

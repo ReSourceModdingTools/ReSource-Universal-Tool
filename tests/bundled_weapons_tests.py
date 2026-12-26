@@ -516,6 +516,20 @@ class Classes(unittest.TestCase):
         self.assertEqual({n: list(mods[n][1].values())[0][1] for n in ('s2s', 'still')}, {'s2s': '1', 'still': '0'})
         self.assertEqual(made['uses_ammo_pool'][1], '0')
 
+    def test_a_replaced_weapon_keeps_the_mods_that_only_the_game_gives_it(self):
+        """The loot table of the game gives a weapon the mod crate, and a name that the file lacks is a script error."""
+        game = self.tree('WeaponData\n{\nMods\n{\ncrate { }\nGOLD { }\nfinite { "ammo_stockpile_max" "200" }\n}\n}\n')
+        made = 'WeaponData\n{\n\t"Mods"\n\t{\n\t\t"gold"\n\t\t{\n\t\t\t"zoom_fov"\t"40"\n\t\t}\n\t}\n}\n'
+        for text in (made, made.replace('\n\t}\n}', '}}'), 'WeaponData\n{\n}\n', 'WeaponData\n{ "a" "b" }\n'):
+            kept = configs.with_game_mods(text, game)
+            mods = self.tree(kept)['mods'][1]
+            self.assertEqual(set(mods), {'gold', 'crate', 'finite'})
+            self.assertEqual(mods['finite'][1]['ammo_stockpile_max'][1], '200')
+            self.assertEqual(mods['gold'][1].get('zoom_fov', ['', ''])[1], '40' if 'gold' in text else '')
+            self.assertEqual(list(mods)[0] if 'gold' in text else 'gold', 'gold')
+            self.assertEqual(configs.with_game_mods(kept, game), kept)
+        self.assertEqual(configs.with_game_mods(made, {}), made)
+
     def test_npcs_get_the_lock_type_under_the_name_the_engine_reads(self):
         text = 'npc_titan\r\n{\r\n\tSmartAmmoLockType\t\tlarge [$mp] // big\r\n\t"smartammolocktype" "any"}\r\n'
         made = ai_settings.engine_names(text)
@@ -588,7 +602,8 @@ class Classes(unittest.TestCase):
         """The mod with the real operations of a folder, over a small source game."""
         shown = types.SimpleNamespace(names={n.casefold() for n in files}, text=lambda route: files[route])
         guns = {'mp_weapon_defender': 'mp_weapon_resource_tf2_defender'}
-        games = types.SimpleNamespace(class_guns=lambda kind: guns, work=Path(), effects=['P_Hit'], stock_images={'r2_ui/gun': 1}, stock_widgets=(), label=str, files=shown)
+        games = types.SimpleNamespace(class_guns=lambda kind: guns, work=Path(), effects=['P_Hit'], stock_images={'r2_ui/gun': 1}, stock_widgets=(), label=str, files=shown,
+                                      replaced_settings=lambda place: {})
         spec = {'name': 'pack', 'namespace': 'ns', 'images': 'own', 'classes': self.rules(folder) | {'guns': [*guns]}}
         return build.Mod(games, spec, 'f')
 

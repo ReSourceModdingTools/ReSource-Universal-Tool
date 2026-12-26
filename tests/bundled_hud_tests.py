@@ -3,6 +3,7 @@
 import ctypes
 import importlib.util
 import json
+import re
 import shutil
 import struct
 import subprocess
@@ -196,6 +197,21 @@ string function UpgradeLine( entity player, int index )
 \t\treturn "one"
 \t}*/
 \tunreachable
+}
+entity function CreateCockpitBody( entity cockpit, entity cockpitParent )
+{
+\tentity cockpitBody = CreateClientSidePropDynamic( cockpitParent.GetOrigin(), Vector( 0, 0, 0 ), bodyModelName )
+\treturn cockpitBody
+}
+function TitanCockpitAnimThink( cockpit, body )
+{
+\t//if ( body )
+\t\t//body.Anim_NonScriptedPlay( "atpov_cockpit_hatch_close_idle" )
+}
+function Eject( cockpit )
+{
+\tcockpit.e.body.Anim_NonScriptedPlay( "atpov_cockpit_eject" )
+\tcockpit.e.body.Anim_NonScriptedPlay( "atpov_cockpit_eject_nuclear" )
 }
 """,
     'titan/sh_ion_energy.gnut': 'void function FlashEnergyNeeded_Bar( int neededEnergy )\n{\n}\n',
@@ -419,6 +435,11 @@ class HudTests(unittest.TestCase):
         self.assertIn('string titanName = ResourceTitanHUD_GetTitanName( player )', cockpit)
         self.assertIn('return ResourceTitanHUD_GetUpgradeLine( player, index )', cockpit)
         self.assertNotIn('//RuiSetDrawGroup', cockpit)
+        self.assertIn('entity cockpitBody = ResourceTitanHUD_CreateCockpitBody( cockpitParent.GetOrigin(), bodyModelName )\n\tif ( !IsValid( cockpitBody ) )\n\t\treturn null\n', cockpit)
+        # The model for the body is chosen by these moves, so the cockpit plays no other move on it.
+        played = re.findall(r'^\s*(?:cockpit\.e\.)?body\.Anim_NonScriptedPlay\( "(\w+)" \)', cockpit, re.M)
+        chooser = (scripts.parents[2] / 'scripts/vscripts/cl_resource_titan_hud.gnut').read_text(encoding='utf-8')
+        self.assertEqual(sorted(played), sorted(re.findall(r'"(\w+)"', re.search(r'COCKPIT_BODY_MOVES = \[([^\]]*)\]', chooser)[1])))
         warnings = (scripts / 'weapons/cl_smart_ammo.gnut').read_text()
         self.assertRegex(warnings, r'\telse\n\t\{\n\t\tResourceTitanHUD_ShowOtherWarnings\( player, borderColor \)\n\t\}\n\}')
         for part in ('\telse if ( StatusEffect_Get( player, eStatusEffect.lockon_detected_titan ) )\n\t{\n', '"#THERMITE_WARNING"', '\telse if ( weapon'):

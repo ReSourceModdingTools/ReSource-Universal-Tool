@@ -172,6 +172,15 @@ class Port(unittest.TestCase):
         kept, _ = port_dedup.deduplicate_assets([{k: v for k, v in e.items() if k != '$guid' or e['_type'] != 'txtr'} for e in data['files']], out / 'assets')
         self.assertEqual(self.routes({'files': kept}, 'txtr'), sorted(['texture/none.rpak', *(f'texture/{n}.rpak' for n in patterns)]))
 
+    def test_a_script_names_every_camo_the_way_the_list_does(self):
+        """Whatever a game's camo table writes, the numbers of its scripts lead to the names in the list of the package."""
+        out, _, patterns = self.port('five', 5)
+        listed = [name for name, _ in port_camos.list_patterns(out / 'assets/texture_list/camo_skins/five.json')]
+        table = self.top / 'camo_skins.csv'
+        for write in (lambda name: name, lambda name: name.rsplit('/', 1)[1], lambda name: f'texture/{name}.rpak'):
+            table.write_text('texture,category\n' + ''.join(f'{write(name)},0\n' for name in patterns) + 'asset,int\n')
+            self.assertEqual(port_camos.menu_patterns(table), listed)
+
     def test_a_merge_has_1_list_under_its_own_name(self):
         outs = [self.port(name, count)[0] for name, count in (('one', 1), ('five', 5))]
         done = self.top / 'done'

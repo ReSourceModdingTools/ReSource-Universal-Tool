@@ -13,6 +13,7 @@ for _folder in ('modules/RePort/porting', 'modules/ReBuild/ai_authoring', 'modul
 
 import ai_data  # noqa: E402
 import npc_mods  # noqa: E402
+import port_camos  # noqa: E402
 import rui_hud  # noqa: E402
 import titan_classes  # noqa: E402
 import titan_damage  # noqa: E402
@@ -56,12 +57,16 @@ def converted_effects(job, tools, profile, source, files, names):
     return [*paks, effects.write(effects.bind(document, bound, routes), work / (name + '_effects.rpak'))]
 
 
-def table(tools, pak, name, work):
+def table_file(tools, pak, name, work):
     tools._json(['export', pak, '--type', 'dtbl', '--guid', tf2port.name_guid(f'datatable/{name}.rpak'), '--no-auto-dependencies', '--out', work])
     path = next(work.rglob('*.csv'), None)
     if path is None:
         raise ValueError(f'{pak} has no table {name}')
-    with path.open(encoding='utf-8', newline='') as stream:
+    return path
+
+
+def table(tools, pak, name, work):
+    with table_file(tools, pak, name, work).open(encoding='utf-8', newline='') as stream:
         return list(csv.DictReader(stream))[:-1]  # the last row has the types of the columns
 
 
@@ -111,13 +116,14 @@ def build(job):
     dome = titan_mods.converted_models(job, tools, profile, source, [DOME], WEAPONS)[DOME]
     common = rui_hud.newest(Path(root) / rui_hud.SOURCE_PAKS, 'common', source.data['patch_suffix'])
     properties = table(tools, common, 'titan_properties', job.work / 'table')
+    camos = port_camos.menu_patterns(table_file(tools, common, 'camo_skins', job.work / 'camos'))
     label = titan_mods.labels(job, files)
     kinds = npc_types(job, folder, files, {row['id']: row['settings']['global']['bodymodel'] for row in rows}, routes, label)
     for row in rows:
         for values in (row['settings']['global'], *row['settings']['mods'].values()):
             values.update({key: label(value) for key, value in values.items() if key.casefold() == 'printname'})
     write(folder / DATA, titan_npcs.script(rows, properties, kinds, sorted(set(routes.values())), dome,
-                                          f'{NAMESPACE}/{DOME_EFFECT}', {key: label(key) for key in TEXTS}, source.camos()))
+                                          f'{NAMESPACE}/{DOME_EFFECT}', {key: label(key) for key in TEXTS}, camos))
     job.report(f'Making {len(rows)} Titan classes and {len(kinds)} NPC types')
     drawn = converted_effects(job, tools, profile, source, files, [DOME_EFFECT])
     # The 2 mods this one is made for count even while the user has them switched off.

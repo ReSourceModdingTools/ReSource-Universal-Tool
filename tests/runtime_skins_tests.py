@@ -27,7 +27,6 @@ LIST = {'data': [{'camo_skins': ['none', 'camo_a']},
 class List(unittest.TestCase):
     def test_the_first_entry_of_a_model_counts(self):
         self.assertEqual(runtime_skins.registry(LIST)['body.mdl']['skins'], ['a', 'a_warpaint'])
-        self.assertEqual(runtime_skins.camos(LIST), ['none', 'camo_a'])
 
     def test_the_last_patch_of_the_package_is_read(self):
         self.assertEqual(runtime_skins.newest(['x/common.rpak', 'x/common(02).rpak', 'x/common(11).rpak']), 'x/common(11).rpak')
@@ -43,7 +42,6 @@ class List(unittest.TestCase):
         source = tf2port.Source.__new__(tf2port.Source)
         source.tools, source._skins, source._reading_skins = Tools(), None, tf2port.threading.Lock()
         with mock.patch.object(tf2port.Source, 'holders', lambda self, guids: {guids[0]: ['common.rpak']}):
-            self.assertEqual(source.camos(), ['none', 'camo_a'])
             self.assertEqual(list(source.runtime_skins()), ['body.mdl'])
         self.assertEqual(source.tools.exports, 1)
 

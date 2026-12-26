@@ -42,11 +42,6 @@ def registry(document):
     return found
 
 
-def camos(document):
-    """The names of the camo textures. The place of a name is the number that the game's scripts use."""
-    return next((block['camo_skins'] for block in document['data'] if 'camo_skins' in block), [])
-
-
 def exported(folder):
     """The list in a folder that it was exported to."""
     paths = list(Path(folder).rglob('*.structured.json'))

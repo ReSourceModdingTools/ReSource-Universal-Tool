@@ -190,6 +190,13 @@ class Games:
         path = self.game / 'platform' / route.partition('/overrides/')[2]
         return texts.decode(path.read_bytes())[0] if path.is_file() else ''
 
+    def replaced_settings(self, place):
+        """The settings of the weapon of the game that a file of a mod replaces, with its #base files, or nothing."""
+        route = place.partition('overrides/')[2]
+        if not route or not (self.game / 'platform' / route).is_file():
+            return {}
+        return config_edits.flat(route, lambda name: self.own_text(name)[0])
+
     def own_text(self, route):
         path = self.game / 'platform' / route
         if not path.is_file():
@@ -265,9 +272,10 @@ class Mod:
         for name, ours in self.guns.items():
             tree = config_edits.flat(f'scripts/weapons/{name}.txt', read)
             change = rules.get('change', {}).get(name, {})
-            made = configs.new_class(tree, change, rules.get('callbacks', {}), self.names.value, self.kind), PLAIN
+            made = configs.new_class(tree, change, rules.get('callbacks', {}), self.names.value, self.kind)
             for route in rules.get('files', (CLASS_FILE,)):
-                out[self.class_file(route, name)] = made
+                place = self.class_file(route, name)
+                out[place] = configs.with_game_mods(made, self.games.replaced_settings(place)), PLAIN
             if 'smart_ammo_lock_type' in tree:  # it finds only NPCs whose own lock type the engine reads
                 folder = 'scripts/aisettings'
                 found = ai_settings.overrides(self.games.game / 'platform' / folder, texts.decode)

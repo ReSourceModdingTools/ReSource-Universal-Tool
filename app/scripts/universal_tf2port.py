@@ -393,13 +393,6 @@ class Source:
 
         return runtime_skins.registry(self._skin_list())
 
-    def camos(self):
-        """The camo textures of the game by their number."""
-        _porter_modules()
-        import runtime_skins
-
-        return runtime_skins.camos(self._skin_list())
-
     def _skin_list(self):
         _porter_modules()
         import runtime_skins

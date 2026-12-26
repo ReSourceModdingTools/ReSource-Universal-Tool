@@ -677,5 +677,17 @@
 				""
 			]
 		}
+	],
+	"sh_survival_loot.gnut": [
+		{
+			"in": "GetPrimaryWeapons_",
+			"at": "^array<entity> results$",
+			"do": "after",
+			"text": [
+				"\t// The weapons of a Titan are part of it, as in Titanfall 2: they are no loot and stay with it when it dies.",
+				"\tif ( player.IsTitan() )",
+				"\t\treturn results"
+			]
+		}
 	]
 }

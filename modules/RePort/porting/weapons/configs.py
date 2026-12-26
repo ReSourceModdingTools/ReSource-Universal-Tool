@@ -137,3 +137,23 @@ def new_class(tree, change, callbacks, value, kind='pilot'):
     tree = target_settings(config_edits.with_suppressed(tree))
     tree = {name: [key, callbacks.get(old, old) if isinstance(old, str) else old] for name, (key, old) in tree.items()}
     return adapt_s3_weapon_config(new_file(tree, {'change': own | change}, value))
+
+
+def with_game_mods(text, game):
+    """The weapon file with the mods that only the target game's own file of this weapon has. game: the settings of that file.
+
+    The scripts and the loot tables of the target game give the weapon those mods by name, and a name that the file lacks is a
+    script error. They come last, so the mods of the source game keep their places."""
+    weapon = parse_weapon_config(text).weapon
+    own = next((n for n in weapon.children if n.key.value.casefold() == 'mods' and n.close is not None), None)
+    names = {n.key.value.casefold() for n in own.children} if own else set()
+    missing = {name: row for name, row in game.get('mods', ['', {}])[1].items() if name not in names}
+    if not missing:
+        return text
+    depth = 2 if own else 1
+    added = config_edits.lines(missing if own else {'mods': ['Mods', missing]}, depth)
+    end = (own or weapon).close
+    start = text.rfind('\n', 0, end) + 1
+    if text[start:end].strip():  # The block closes on a line with other text.
+        return text[:end] + '\n' + '\n'.join(added) + '\n' + '\t' * (depth - 1) + text[end:]
+    return text[:start] + '\n'.join(added) + '\n' + text[start:]

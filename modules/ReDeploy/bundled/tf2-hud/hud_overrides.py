@@ -313,6 +313,16 @@ def titan_cockpit(edit):
         'name the upgrades', r'^([^\S\n]*)/\*if \( index == 1 \)$[\s\S]*?^[^\S\n]*\}\*/\s*unreachable$',
         r'\1return ResourceTitanHUD_GetUpgradeLine( player, index )',
     )
+    # Season 3 has the arms of a Legend here, which have none of the moves that the cockpit plays on them.
+    edit.sub(
+        'give the cockpit the arms of a Pilot',
+        r'^([^\S\n]*)entity cockpitBody = CreateClientSidePropDynamic\( (cockpitParent\.GetOrigin\(\)), [^\n]*, bodyModelName \)$',
+        r'\1entity cockpitBody = ResourceTitanHUD_CreateCockpitBody( \2, bodyModelName )' '\n' r'\1if ( !IsValid( cockpitBody ) )' '\n' r'\1\treturn null',
+    )
+    edit.sub(
+        'close the hatch with the arms', r'^([^\S\n]*)//if \( body \)\n[^\S\n]*//(body\.Anim_NonScriptedPlay\( [^\n]* \))$',
+        r'\1if ( IsValid( body ) )' '\n' r'\1\t\2',
+    )
     edit.declare('ResourceTitanHUD_OpenCockpit', 'ClTitanCockpit_Init')
     edit.declare('ResourceTitanHUD_GetCockpitScreens', 'ClTitanCockpit_Init')
     edit.declare('ResourceTitanHUD_SetCockpitState', 'ClTitanCockpit_Init')

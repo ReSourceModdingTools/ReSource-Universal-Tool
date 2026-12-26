@@ -156,17 +156,18 @@ def translations(data):
     return {k.casefold(): v.replace('\\"', '"') for k, v in re.findall(r'(?m)^[ \t]*"([^"\n]+)"[ \t]+"((?:\\.|[^"\\])*)"', text)}
 
 
-def text(tree, name='WeaponData'):
-    def lines(tree, depth):
-        pad = '\t' * depth
-        for key, value in tree.values():
-            if isinstance(value, dict):
-                yield f'{pad}{quote(key)}\n{pad}{{'
-                yield from lines(value, depth + 1)
-                yield pad + '}'
-            else:
-                yield f'{pad}{quote(key)}\t{quote(value)}'
+def lines(tree, depth):
+    pad = '\t' * depth
+    for key, value in tree.values():
+        if isinstance(value, dict):
+            yield f'{pad}{quote(key)}\n{pad}{{'
+            yield from lines(value, depth + 1)
+            yield pad + '}'
+        else:
+            yield f'{pad}{quote(key)}\t{quote(value)}'
 
+
+def text(tree, name='WeaponData'):
     return '\n'.join([name, '{', *lines(tree, 1), '}', ''])
 
 

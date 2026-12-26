@@ -73,6 +73,40 @@ class Collision(unittest.TestCase):
         self.assertEqual(other(SimpleNamespace(profile=profile), seen[1], 'map'), ['omit'])
 
 
+class Cockpits(unittest.TestCase):
+    """The engine reads which mips the frame needs before it draws the cockpit, so a cockpit cannot stream its textures."""
+
+    def test_the_player_settings_name_them_packed_or_as_files(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            for name, text in {'vpk/a_map_dir.vpk': '', 'vpk/b_common_dir.vpk': '', 'map.set': 'cockpitmodel "models/old.mdl"',
+                               'common.set': '"x"\n{\n\t"CockpitModel"\t"models\\\\arms\\One.mdl"\n\tbodymodel "models/b.mdl"\n}',
+                               'scripts/players/loose.set': 'cockpitmodel\t\t"models/two.mdl"'}.items():
+                (root / name).parent.mkdir(parents=True, exist_ok=True)
+                (root / name).write_text(text)
+            data = {**tf2port.load_profile()['sources']['tf2'], 'model_archives': 'vpk/*_dir.vpk'}
+            tools = SimpleNamespace(list=lambda archives, *_: [{'package': str(a), 'name': 'scripts/players/a.set'} for a in archives])
+            source = tf2port.Source(tools, {'sources': {'s': data}}, 's', root)
+            source.files = lambda rows: [(root / ('common.set' if 'common' in package else 'map.set'), '') for package, _ in rows]
+            self.assertEqual(source.cockpits(), {'models/arms/one.mdl', 'models/two.mdl'})
+            self.assertEqual(tf2port.Source(tools, {'sources': {'s': {**data, 'cockpits': None}}}, 's', root).cockpits(), set())
+
+    def test_only_the_textures_of_a_cockpit_are_kept_whole_and_it_gets_a_run_of_its_own(self):
+        source = SimpleNamespace(data={'patch_suffix': '$^'}, cockpits=lambda: {'models/arms/one.mdl'}, contents=lambda paths: {}, root=ROOT)
+        port = tf2port.Port(None, source, {}, (), ROOT)
+        units = [{'type': 'mdl_', 'source': s, 'collision': 'omit', 'packages': [], 'materials': []} for s in ('models/body.mdl', 'models\\arms\\One.mdl', 'models/gun.mdl')]
+        groups = port.groups(units)
+        self.assertEqual([[u['source'] for u in g['units']] for g in groups], [['models/body.mdl', 'models/gun.mdl'], ['models\\arms\\One.mdl']])
+        with tempfile.TemporaryDirectory() as temp:
+            for group, marked in zip(groups, (False, True)):
+                run, path = port.new_run(group['units'], 'omit'), Path(temp) / 'build.json'
+                path.write_text(json.dumps({'files': [{'_type': 'txtr', '_path': 't'}, {'_type': 'matl', '_path': 'm'}]}))
+                run.result = {'manifest': str(path)}
+                port.keep_whole(run)
+                texture, material = json.loads(path.read_text())['files']
+                self.assertEqual((texture.get('disableStreaming', False), 'disableStreaming' in material), (marked, False))
+
+
 class Keys(unittest.TestCase):
     def test_only_the_use_button_lets_the_pilot_out(self):
         """The engine makes a Titan use itself with every use button; the second use key is the eject key."""

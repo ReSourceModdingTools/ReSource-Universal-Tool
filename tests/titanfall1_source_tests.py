@@ -261,6 +261,23 @@ class SkinnedDecal(unittest.TestCase):
             report = _shader_abi(write_skinned_decal(Path(folder), 'sknp'))
         self.assertEqual(shader_reads(report), {'POSITION': {UINT}, 'NORMAL': {UINT}})
 
+    def test_a_shader_that_reads_the_alpha_test_threshold_is_no_opaque_layout(self):
+        sys.path.insert(0, str(ROOT / 'modules/RePort/porting'))
+        from porting_core import shader_module
+
+        shader_contract = shader_module('shader_contract')
+
+        class Data(dict):
+            interface = True
+
+        layout = mock.Mock(vertex_color=False)
+        for used, found in ((False, layout), (True, None)):
+            field = {'name': 'c_alphaTestReference', 'used': used}
+            program = {'constant_buffers': [{'fields': [field]}], 'inputs': []}
+            with (mock.patch.object(shader_contract, 'programs', lambda report, stage: [program]),
+                  mock.patch.object(shader_contract, 'identified_layouts', lambda data, matches: matches)):
+                self.assertIs(shader_contract.surface_layout(Data(), [layout]), found)
+
     def test_a_shader_without_the_vertex_colors_it_reads_gets_its_own_material_name(self):
         sys.path.insert(0, str(ROOT / 'modules/RePort/porting'))
         import porting_core

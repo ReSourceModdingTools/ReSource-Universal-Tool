@@ -142,9 +142,24 @@ def identified_layout(data, matches):
     return matches[0] if len(matches) == 1 else None
 
 
+def used_fields(report):
+    """Lowercase names of the constants that the pixel programs read."""
+    return {
+        f['name'].lower()
+        for p in programs(report, 'pixel')
+        for b in p['constant_buffers']
+        for f in b['fields']
+        if f['used']
+    }
+
+
 def surface_layout(data, matches):
+    """The one opaque layout of a material. A shader that reads the alpha test threshold cuts, so it has none."""
     report = getattr(data, 'interface', None)
     if report:
+        fields = used_fields(report)
+        if 'c_alphatestreference' in fields:
+            return None
         color = any(
             x['semantic'].upper() == 'COLOR' and x.get('index', 0) == 0 and x['used_mask']
             for v in programs(report, 'vertex')
@@ -152,13 +167,6 @@ def surface_layout(data, matches):
         )
         matches = [m for m in matches if m.vertex_color == color]
         if len(matches) > 1:
-            fields = {
-                f['name'].lower()
-                for p in programs(report, 'pixel')
-                for b in p['constant_buffers']
-                for f in b['fields']
-                if f['used']
-            }
             edge = any('edge' in field for field in fields)
             matches = [m for m in matches if (b'RESOURCE_EMISSIVE_SCREEN_EDGE' in getattr(m, 'flags', b'')) == edge]
         # Entity tint and similar inputs reflect alike; the shader's name separates them.

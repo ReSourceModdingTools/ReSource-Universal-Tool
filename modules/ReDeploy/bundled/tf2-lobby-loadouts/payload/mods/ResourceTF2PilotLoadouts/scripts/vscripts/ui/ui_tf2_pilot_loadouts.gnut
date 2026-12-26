@@ -552,7 +552,7 @@ void function TF2Loadout_Preview( var previewSlot = null )
     if ( "pilots" in suit && preview.raceField in slot && slot[preview.raceField] in suit.pilots )
         pilot = expect string( suit.pilots[slot[preview.raceField]] )
     string camoID = preview.camoField in slot ? string( slot[preview.camoField] ) : "0"
-    int camo = camoID in file.catalog.camo ? expect int( file.catalog.camo[camoID].sourceIndex ) : -1
+    int camo = camoID in file.catalog.camo ? expect int( file.catalog.camo[camoID].camoIndex ) : 0
     int weaponSkin = 0
     int weaponCamoSkin = -1
     int weaponCamo = 0

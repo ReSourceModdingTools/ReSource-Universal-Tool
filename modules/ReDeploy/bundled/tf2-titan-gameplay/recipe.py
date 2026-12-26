@@ -26,7 +26,9 @@ from weapons.source_files import SourceFiles  # noqa: E402
 FOLDER = 'mods/ResourceTitanGameplay'
 BODIES = 'ResourceTitans'  # made by tf2-titans
 WEAPONS = 'ResourceTitanWeapons'  # made by tf2-titan-weapons
-TEXTS = ('#NPC_AUTO_TITAN', '#NPC_AUTO_TITAN_ENHANCED', '#HOLD_TO_EMBARK', '#PRESS_TO_EMBARK')  # shown by the changed scripts
+TEXTS = ('#NPC_AUTO_TITAN', '#NPC_AUTO_TITAN_ENHANCED', '#HOLD_TO_EMBARK', '#PRESS_TO_EMBARK',
+         '#RODEO_BATTERY_REMOVAL_ANNOUNCEMENT', '#RODEO_BATTERY_REMOVAL_ANNOUNCEMENT_SUBTEXT',
+         '#RODEO_STOLE_BATTERY_ANNOUNCEMENT', '#RODEO_STOLE_BATTERY_ANNOUNCEMENT_SUBTEXT')  # shown by the scripts
 DOME = 'models/fx/xo_shield.mdl'  # the shield over a Titan that landed
 DATA = 'scripts/vscripts/sh_resource_tf2_titan_data.gnut'
 DAMAGE = 'scripts/vscripts/cl_resource_tf2_titan_damage.gnut'

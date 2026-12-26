@@ -286,11 +286,13 @@ void function ServerCallback_ResourceTF2Rodeo_Event( int event, entity other )
 
 void function Announce( entity player, string title, string name )
 {
-	AnnouncementData announcement = Announcement_Create( title )
-	Announcement_SetSubText( announcement, title + "_SUBTEXT" )
+	AnnouncementData announcement = Announcement_Create( ResourceTF2TitanData_Label( title ) )
+	Announcement_SetSubText( announcement, ResourceTF2TitanData_Label( title + "_SUBTEXT" ) )
 	Announcement_SetOptionalSubTextArgsArray( announcement, [ name ] )
 	Announcement_SetDuration( announcement, 3.0 )
 	Announcement_SetPriority( announcement, 200 )
+	Announcement_SetPurge( announcement, true )
+	Announcement_SetHideOnDeath( announcement, true )
 	AnnouncementFromClass( player, announcement )
 }
 #endif

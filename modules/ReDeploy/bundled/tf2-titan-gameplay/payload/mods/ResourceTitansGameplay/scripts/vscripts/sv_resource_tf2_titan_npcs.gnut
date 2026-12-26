@@ -83,7 +83,7 @@ entity function ResourceTF2Titan_CreateBubbleShield( int team, vector origin, ve
 		effects.append( enemy )
 	}
 
-	EmitSoundOnEntity( dome, "BubbleShield_Sustain_Loop" )
+	EmitSoundOnEntity( dome, "tf2bleshield_sustain_loop" )
 	thread DomeEnds( dome, effects, duration )
 	thread DomeDamagesEnemies( dome, owner )
 	return dome
@@ -105,8 +105,8 @@ void function DomeEnds( entity dome, array<entity> effects, float duration )
 		{
 			if ( IsValid( dome ) )
 			{
-				StopSoundOnEntity( dome, "BubbleShield_Sustain_Loop" )
-				EmitSoundOnEntity( dome, "BubbleShield_End" )
+				StopSoundOnEntity( dome, "tf2bleshield_sustain_loop" )
+				EmitSoundOnEntity( dome, "tf2bleshield_end" )
 				DestroyBubbleShield( dome )
 			}
 

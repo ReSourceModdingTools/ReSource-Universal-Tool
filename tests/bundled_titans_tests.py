@@ -83,6 +83,45 @@ class Keys(unittest.TestCase):
         self.assertNotIn('USE_INPUT_ALT', text)
 
 
+class InAndOut(unittest.TestCase):
+    """What a Pilot who gets into or out of a Titan, or dies in one, must have back."""
+
+    MOD = ROOT / 'modules/ReDeploy/bundled/tf2-titan-gameplay'
+    SCRIPTS = MOD / 'payload/mods/ResourceTitansGameplay/scripts/vscripts'
+
+    def edits(self, function):
+        files = json.loads((self.MOD / 'edits/player.json').read_text('utf-8'))
+        return ['\n'.join(e.get('text', ())) for rows in files.values() if isinstance(rows, list)
+                for e in rows if isinstance(e, dict) and e.get('in') == function]
+
+    def function(self, script, name):
+        text = (self.SCRIPTS / script).read_text('utf-8')
+        return text.split(f' function {name}(', 1)[1].split('\n}', 1)[0]
+
+    def test_getting_out_starts_the_wait_before_a_rodeo(self):
+        self.assertTrue(any('ResourceTF2Rodeo_SetCooldown( player )' in t for t in self.edits('TitanBecomesPilot')))
+        self.assertIn('CanStart(', self.function('sv_resource_tf2_titan_rodeo.gnut', 'WatchPilotThread'))
+
+    def test_weapons_are_put_away_in_the_way_a_respawn_undoes(self):
+        for name in ('ForceScriptedEmbark', 'TitanEmbark_PlayerEmbarks', 'PlayerDisembarksTitanWithSequenceFuncs'):
+            self.assertTrue(any('HolsterViewModelAndDisableWeapons( player, true )' in t for t in self.edits(name)), name)
+
+    def test_a_ride_puts_weapons_away_once_and_gives_them_back_once(self):
+        text = (self.SCRIPTS / 'sv_resource_tf2_titan_rodeo.gnut').read_text('utf-8')
+        thread = self.function('sv_resource_tf2_titan_rodeo.gnut', 'HoldWeaponsBack')
+        for call in ('HolsterAndDisableWeapons(', 'DeployAndEnableWeapons('):
+            self.assertEqual((text.count(call), thread.count(call)), (1, 1), call)
+
+    def test_the_body_returns_after_the_animation_view_ends(self):
+        self.assertTrue(any('ReturnPilotBody' in t for t in self.edits('PlayerEndsDisembarkThread')))
+        self.assertFalse(any('ReturnPilotBody' in t for t in self.edits('PlayerDisembarksTitanWithSequenceFuncs')))
+
+    def test_a_respawn_after_a_death_in_a_titan_gives_the_weapons_back(self):
+        script = 'sh_resource_tf2_titan_players.gnut'
+        self.assertIn('BecomePilotAgain( player )', self.function(script, 'PlayerRespawned'))
+        self.assertIn('DeployWeapon()', self.function(script, 'BecomePilotAgain'))
+
+
 class Loot(unittest.TestCase):
     def test_the_weapons_of_a_titan_are_no_loot(self):
         edits = json.loads((ROOT / 'modules/ReDeploy/bundled/tf2-titan-gameplay/edits/player.json').read_text(encoding='utf-8'))

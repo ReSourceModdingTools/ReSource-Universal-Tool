@@ -140,7 +140,8 @@ def new_class(tree, change, callbacks, value, kind='pilot'):
 
 
 def with_game_mods(text, game):
-    """The weapon file with the mods that only the target game's own file of this weapon has. game: the settings of that file.
+    """The weapon file with the mods that only the target game's own file of this weapon has. text: a whole file,
+    without #base. game: the settings of the own file.
 
     The scripts and the loot tables of the target game give the weapon those mods by name, and a name that the file lacks is a
     script error. They come last, so the mods of the source game keep their places."""

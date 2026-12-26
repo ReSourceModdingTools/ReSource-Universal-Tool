@@ -268,7 +268,7 @@ class Mod:
             out[f'scripts/impacts/{new}.txt'] = self.names.impact_table(read(f'scripts/impacts/{old}.txt')), PLAIN
         for route, name in self.spec.get('scripts', {}).items():
             change = self.edits(name)
-            text = script_edits.lifetimes(script_edits.apply(read(change['source']), change, change['source']))
+            text = script_edits.season3_methods(script_edits.apply(read(change['source']), change, change['source']))
             if change.get('assets'):
                 text = self.names.script(script_edits.with_constants(text, self.games.asset_constants))
             out[route] = text, PLAIN

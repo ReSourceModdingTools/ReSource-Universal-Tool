@@ -71,12 +71,18 @@ def with_constants(text, constants):
     return out + text[at:]
 
 
-def lifetimes(text):
+METHODS = {'HasPusherRootParent': 'HasPusherAncestor'}  # {method of Titanfall 2: the same one in Season 3}
+
+
+def season3_methods(text):
+    """The script with the lifetime of a projectile set through the function of Season 3, and with its names of methods.
+
     """The script with the lifetime of a projectile set through the function of Season 3.
 
     In Titanfall 2 it is a key of the projectile. Season 3 has no such key: it takes the value and does nothing with it,
     and a script that reads it ends the session.
     """
+    text = re.sub(r'(?<=\.)(?:' + '|'.join(METHODS) + r')(?=[ \t]*\()', lambda m: METHODS[m[0]], text)
     number = lambda value: value + '.0' if value.isdigit() else value
     return re.sub(r'(?m)^([ \t]*\w+)\.kv\.lifetime[ \t]*=[ \t]*([^\n;]*?)(?=[ \t]*;?[ \t]*(?://[^\n]*)?$)',
                   lambda m: f'{m[1]}.SetProjectileLifetime( {number(m[2])} )', text)

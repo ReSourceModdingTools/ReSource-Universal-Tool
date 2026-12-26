@@ -288,8 +288,11 @@ class Bundles(unittest.TestCase):
                 self.assertTrue(all(row[0] >= end for row, end in zip(change['edits'], ends)))
 
     def test_the_lifetime_of_a_projectile_is_set_through_its_function(self):
-        made = script_edits.lifetimes('\tm.kv.lifetime = 10\n\tb.kv.lifetime = RandomFloatRange( 1.0, 2.0 ) // x\n\tm.kv.gravity = 1\n')
+        made = script_edits.season3_methods('\tm.kv.lifetime = 10\n\tb.kv.lifetime = RandomFloatRange( 1.0, 2.0 ) // x\n\tm.kv.gravity = 1\n')
         self.assertEqual(made, '\tm.SetProjectileLifetime( 10.0 )\n\tb.SetProjectileLifetime( RandomFloatRange( 1.0, 2.0 ) ) // x\n\tm.kv.gravity = 1\n')
+
+    def test_a_method_has_the_name_of_season_3(self):
+        self.assertEqual(script_edits.season3_methods('if ( a.HasPusherRootParent() )\n'), 'if ( a.HasPusherAncestor() )\n')
 
     def test_an_asset_that_a_shared_constant_names_comes_along(self):
         shared = script_edits.asset_constants(['global const FX_A = $"P_a"\n\tglobal const asset FX_B = $"P_b"\nconst FX_C = $"P_c"\n'])

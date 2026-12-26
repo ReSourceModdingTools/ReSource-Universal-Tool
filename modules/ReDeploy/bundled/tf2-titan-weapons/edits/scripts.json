@@ -350,5 +350,15 @@
 			},
 			"done": "\"rumble_titan_xo16\""
 		}
+	],
+	"weapons/_particle_wall.gnut": [
+		{
+			"in": "CreateParticleWallForOwnerFromDirection",
+			"at": "^if \\( groundEntity != null && groundEntity\\.HasPusherRootParent\\(\\) \\)$",
+			"do": "replace",
+			"text": [
+				"\tif ( groundEntity != null && groundEntity.HasPusherAncestor() )   // Season 3 has no HasPusherRootParent"
+			]
+		}
 	]
 }

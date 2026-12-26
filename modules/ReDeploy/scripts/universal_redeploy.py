@@ -618,7 +618,12 @@ def shared_images(game):
             listed = [*row['preload'], *(r['pak'] for rows in row['levels'].values() for r in rows if r['context'] != 'never')]
             paks += [folder / name for name in listed if (folder / name).is_file()]
     for folder in sorted(p for p in (game / PAKS_DIR).iterdir() if p.is_dir()):
-        paks += sorted(p for p in folder.iterdir() if p.suffix.casefold() == PAKS['suffix'].casefold())
+        # name(01).rpak is a patch of name.rpak: the last one stands for the whole chain.
+        chains = {}
+        for pak in (p for p in folder.iterdir() if p.suffix.casefold() == PAKS['suffix'].casefold()):
+            stem, revision = re.fullmatch(r'(.*?)(?:\((\d+)\))?', pak.stem).groups()
+            chains.setdefault(stem.casefold(), []).append((int(revision or 0), pak))
+        paks += [max(chain)[1] for _, chain in sorted(chains.items())]
     paks = list(dict.fromkeys(paks))
     tools = tf2port.Tools()
     rows = package_listings.listed(rut_paths.HOST, paks, tools.list, tools.cache)
@@ -630,10 +635,14 @@ def shared_images(game):
                 found += atlas_names.atlases(pak, rut_paths.HOST)
             except (ValueError, OSError) as exc:
                 unreadable.append({'pak': _rel(pak, game), 'message': str(exc)})
-    result = atlas_names.shared(found)
-    for row in (*result['names'], *result['replaced']):
-        row['paks'] = [_rel(Path(p), game) for p in row['paks']]
-    return {'ok': not result['names'] and not unreadable, 'game': str(game), 'atlases': len(found), **result, 'unreadable': unreadable}
+    result, own = {}, []
+    for kind, rows in atlas_names.shared(found).items():
+        for row in rows:
+            row['paks'] = [_rel(Path(p), game) for p in row['paks']]
+        # The game itself has versions of a pak that it never loads together.
+        result[kind] = [row for row in rows if any(p.startswith(MODS_DIR + '/') for p in row['paks'])]
+        own += [row for row in rows if row not in result[kind]]
+    return {'ok': not result['names'], 'game': str(game), 'atlases': len(found), **result, 'game_only': own, 'unreadable': unreadable}
 
 
 def _resolve_streams(mods):

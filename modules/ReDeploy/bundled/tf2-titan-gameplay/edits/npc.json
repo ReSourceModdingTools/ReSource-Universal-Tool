@@ -1,0 +1,860 @@
+{
+	"ai/_ai_spawn.gnut": [
+		{
+			"in": "CreateHenchTitan",
+			"at": "^// string settings =",
+			"do": "replace",
+			"text": [
+				"\tasset settings = ResourceTF2Titan_Settings( titanType )",
+				"\tSetSpawnOption_AISettings( npc, GetGlobalSettingsString( settings, \"sp_aiSettingsFile\" ) )",
+				"\tSetSpawnOption_Titanfall( npc )",
+				"\tSetSpawnOption_Alert( npc )",
+				"\tSetSpawnOption_NPCTitan( npc, TITAN_HENCH )",
+				"\tResourceTF2Titan_FillLoadout( npc.ai.titanSpawnLoadout, settings )"
+			],
+			"to": "^//OverwriteLoadoutWithDefaults"
+		},
+		{
+			"in": "CreateNPCTitan",
+			"at": "^//SetTitanSettings\\(",
+			"do": "replace",
+			"text": [
+				"\tResourceTF2Titan_SetSettings( npc.ai.titanSettings, settings, settingsMods )"
+			]
+		}
+	],
+	"ai/_ai_spawn_content.gnut": [
+		{
+			"in": "",
+			"at": "^SPMP_UpdateNPCProficiency\\( npc \\)",
+			"do": "uncomment",
+			"words": {
+				"SPMP_UpdateNPCProficiency(": "UpdateNPCForAILethality("
+			}
+		},
+		{
+			"in": "",
+			"at": "^CommonNPCTitanOnSpawned\\( npc \\)$",
+			"do": "uncomment"
+		},
+		{
+			"in": "CommonNPCTitanOnSpawned",
+			"at": "^if \\( npc\\.ai\\.titanSpawnLoadout\\.primary != \"\" \\)",
+			"do": "uncomment",
+			"to": "soul\\.soul\\.titanLoadout = npc\\.ai\\.titanSpawnLoadout",
+			"words": {
+				"GiveTitanLoadout(": "ResourceTF2Titan_GiveLoadout(",
+				"string playerSettings = expect string(  npc.Dev_GetAISettingByKeyField( \"npc_titan_player_settings\" ) )": "asset playerSettings = ResourceTF2Titan_Settings( expect string( npc.Dev_GetAISettingByKeyField( \"npc_titan_player_settings\" ) ) )",
+				"GetPlayerSettingsAssetForClassName( playerSettings, \"bodymodel\" )": "GetGlobalSettingsAsset( playerSettings, \"bodyModel\" )",
+				"GetTitanCamoIndexFromLoadoutAndPrimeStatus(": "ResourceTF2Titan_CamoIndex(",
+				"GetTitanSkinIndexFromLoadoutAndPrimeStatus(": "ResourceTF2Titan_SkinIndex(",
+				"GetTitanDecalIndexFromLoadoutAndPrimeStatus (": "ResourceTF2Titan_DecalIndex(",
+				"local maxHealth = GetPlayerSettingsFieldForClassName_Health( npc.ai.titanSettings.titanSetFile )": "float maxHealth = GetGlobalSettingsFloat( npc.ai.titanSettings.titanSetFile, \"health\" )",
+				"npc.SetMaxHealth( maxHealth )": "npc.SetMaxHealth( int( maxHealth ) )",
+				"npc.SetHealth( maxHealth )": "npc.SetHealth( int( maxHealth ) )",
+				"\t// TODO: Have code allow us to put this in titan_base.set\n\tnpc.SetNumRodeoSlots( PROTOTYPE_DEFAULT_TITAN_RODEO_SLOTS )\n\n": ""
+			}
+		},
+		{
+			"in": "CommonNPCTitanOnSpawned",
+			"at": "^\\}$",
+			"do": "uncomment"
+		}
+	],
+	"ai/_ai_lethality.gnut": [
+		{
+			"in": "SetTitanAccuracyAndProficiency",
+			"at": "^float accuracyMultiplier",
+			"do": "uncomment",
+			"to": "npcTitan\\.kv\\.WeaponProficiency",
+			"words": {
+				"SoulHasPassive( soul, ePassives.PAS_ENHANCED_TITAN_AI )": "ResourceTF2Titan_HasPassive( soul, \"pas_enhanced_titan_ai\" )"
+			}
+		},
+		{
+			"in": "UpdateNPCForAILethality",
+			"at": "^if \\( npc\\.IsTitan\\(\\) \\)",
+			"do": "uncomment",
+			"to": "^\\t\\}"
+		}
+	],
+	"_on_spawned.gnut": [
+		{
+			"in": "",
+			"at": "^SetTitanSettings\\( npc\\.ai\\.titanSettings, expect string\\( npc\\.kv\\.leveled_titan_settings \\) \\)$",
+			"do": "replace",
+			"text": [
+				"\t\t\t\tResourceTF2Titan_SetSettings( npc.ai.titanSettings, expect string( npc.kv.leveled_titan_settings ) )"
+			]
+		},
+		{
+			"in": "",
+			"at": "^if \\( npc\\.ai\\.titanSettings\\.titanSetFile != builtInLoadout \\)$",
+			"do": "replace",
+			"text": [
+				"\t\t\tasset loadoutSettings = ResourceTF2Titan_Settings( expect string( builtInLoadout ) )",
+				"\t\t\tif ( npc.ai.titanSettings.titanSetFile != loadoutSettings )",
+				"\t\t\t\tResourceTF2Titan_SetSettings( npc.ai.titanSettings, expect string( builtInLoadout ) )",
+				"",
+				"\t\t\tResourceTF2Titan_FillLoadout( npc.ai.titanSpawnLoadout, loadoutSettings )"
+			],
+			"to": "^// OverwriteLoadoutWithDefaultsForSetFile\\("
+		},
+		{
+			"in": "",
+			"at": "^expect string\\( builtInLoadout \\)$",
+			"do": "replace",
+			"text": [
+				"\t\t\t// The name of a class of Titanfall 2 or the path of its settings."
+			]
+		},
+		{
+			"in": "",
+			"at": "^SetTitanSettings\\( npc\\.ai\\.titanSettings, expect string\\( npc\\.Dev_",
+			"do": "replace",
+			"text": [
+				"\t\t\tResourceTF2Titan_SetSettings( npc.ai.titanSettings, expect string( npc.Dev_GetAISettingByKeyField( \"npc_titan_player_settings\" ) ) )"
+			]
+		},
+		{
+			"in": "",
+			"at": "^// temp fix for npc_create npc_titan",
+			"do": "replace",
+			"text": [
+				"\t\t// npc_create npc_titan brings no class",
+				"\t\tif ( npc.ai.titanSettings.titanSetFile == $\"\" )"
+			],
+			"to": "^if \\( npc\\.ai\\.titanSettings\\.titanSetFile == \"\" \\)$"
+		},
+		{
+			"in": "",
+			"at": "^if \\( npc\\.ai\\.titanSettings\\.titanSetFile == \"\" \\)$",
+			"do": "replace",
+			"text": [
+				"\t\tif ( npc.ai.titanSettings.titanSetFile == $\"\" ) // no class yet"
+			]
+		},
+		{
+			"in": "",
+			"at": "^CreateTitanModelAndSkinSetup\\( npc \\)$",
+			"do": "uncomment"
+		},
+		{
+			"in": "GetDefaultAISetting",
+			"at": "^if \\( npc\\.IsTitan\\(\\) && ",
+			"do": "replace",
+			"text": [
+				"\tif ( npc.IsTitan() && npc.ai.titanSettings.titanSetFile != $\"\" )",
+				"\t{",
+				"\t\tstring aiSettings = GetGlobalSettingsString( npc.ai.titanSettings.titanSetFile, GetAISettingsStringForMode() )",
+				"\t\tif ( aiSettings != \"\" )",
+				"\t\t\treturn aiSettings",
+				"\t}"
+			],
+			"to": "^\\}$"
+		}
+	],
+	"titan/sh_titan_soul.gnut": [
+		{
+			"in": "",
+			"at": "^void function InitSoul\\(",
+			"do": "before",
+			"text": [
+				"const int TITAN_CORE_BUILD_TIME = 200 // seconds, sh_consts.gnut of Titanfall 2",
+				""
+			]
+		},
+		{
+			"in": "InitSoul",
+			"at": "^asset settings = \\$\"settings/player/mp/titan_survival_buddy",
+			"do": "replace",
+			"text": [
+				"\tasset settings = GetNPCTitanSettingFile( titan )"
+			]
+		},
+		{
+			"in": "InitSoul",
+			"at": "^int coreBuildTime",
+			"do": "uncomment",
+			"to": "SoulTitanCore_SetNextAvailableTime"
+		}
+	],
+	"class/CTitanSoul.nut": [
+		{
+			"in": "",
+			"at": "^//this\\.passives = ",
+			"do": "replace",
+			"text": [
+				"\t\tthis.passives = arrayofsize( ePassives._count, false )"
+			],
+			"to": "^this\\.passives = \\[\\]"
+		}
+	],
+	"mp/_titan_npc.nut": [
+		{
+			"in": "",
+			"at": "^global function GetRandomTitanWeapon$",
+			"do": "uncomment"
+		},
+		{
+			"in": "",
+			"at": "^global function CreateTitanBattery$",
+			"do": "uncomment"
+		},
+		{
+			"in": "NPCTitanNextMode",
+			"at": "^if \\( !SoulHasPassive",
+			"do": "uncomment",
+			"to": "return",
+			"words": {
+				"SoulHasPassive( soul, ePassives.PAS_ENHANCED_TITAN_AI )": "ResourceTF2Titan_HasPassive( soul, \"pas_enhanced_titan_ai\" )"
+			}
+		},
+		{
+			"in": "NPCTitanSetBehaviorForMode",
+			"at": "^switch \\(",
+			"do": "replace",
+			"text": [
+				"\tbool enhanced = soul != null && ResourceTF2Titan_HasPassive( soul, \"pas_enhanced_titan_ai\" )",
+				"\tswitch ( player.GetPetTitanMode() )",
+				"\t{",
+				"\t\tcase eNPCTitanMode.FOLLOW:",
+				"\t\t\tnpcTitan.SetBehaviorSelector( enhanced ? \"behavior_mp_auto_titan_enhanced\" : \"behavior_mp_auto_titan\" )",
+				"\t\t\tbreak",
+				"",
+				"\t\tcase eNPCTitanMode.STAY:",
+				"\t\t\tnpcTitan.SetBehaviorSelector( enhanced ? \"behavior_mp_auto_titan_enhanced_guard\" : \"behavior_mp_auto_titan_guard\" )",
+				"\t\t\tbreak",
+				"\t}"
+			],
+			"to": "^\\}$"
+		},
+		{
+			"in": "AutoTitanShouldSpeak",
+			"at": "^//if \\( owner\\.s\\.autoTitanLastEngageCallout ==",
+			"do": "replace",
+			"text": [
+				"\tif ( !( \"autoTitanLastEngageCallout\" in owner.s ) )",
+				"\t{",
+				"\t\towner.s.autoTitanLastEngageCallout <- null",
+				"\t\towner.s.autoTitanLastEngageCalloutTime <- 0.0",
+				"\t}",
+				"",
+				"\tif ( owner.s.autoTitanLastEngageCallout == aliasSuffix )",
+				"\t{",
+				"\t\t// just did this line, so significant time has to pass before we will use it again",
+				"\t\treturn Time() > owner.s.autoTitanLastEngageCalloutTime + 28",
+				"\t}",
+				"",
+				"\t// this is a new line, so just make sure we haven't spoken too recently",
+				"\treturn Time() > owner.s.autoTitanLastEngageCalloutTime + 7"
+			],
+			"to": "^return Time\\(\\)$"
+		},
+		{
+			"in": "SetupAutoTitan",
+			"at": "^//#if SP$",
+			"do": "replace",
+			"text": [
+				"\tnpcTitan.SetUsePrompts( ResourceTF2TitanData_Label( \"#HOLD_TO_EMBARK\" ), ResourceTF2TitanData_Label( \"#PRESS_TO_EMBARK\" ) )"
+			],
+			"to": "^#endif$"
+		},
+		{
+			"in": "SetupAutoTitan",
+			"at": "^npcTitan\\.EnableNPCFlag\\( NPC_ALLOW_PATROL",
+			"do": "replace",
+			"text": [
+				"\tnpcTitan.DisableNPCFlag( NPC_ALLOW_PATROL | NPC_ALLOW_INVESTIGATE )",
+				"\tnpcTitan.EnableNPCFlag( NPC_NEW_ENEMY_FROM_SOUND )"
+			],
+			"to": "^//npcTitan\\.EnableNPCFlag"
+		},
+		{
+			"in": "SetupAutoTitan",
+			"at": "^SPMP_UpdateNPCProficiency",
+			"do": "uncomment",
+			"words": {
+				"SPMP_UpdateNPCProficiency(": "UpdateNPCForAILethality("
+			}
+		},
+		{
+			"in": "bt_OnUse",
+			"at": "^thread PlayerEmbarksTitan",
+			"do": "replace",
+			"text": [
+				"\tif ( !PlayerCanEmbarkTitan( user, bt ) )",
+				"\t\treturn",
+				"",
+				"\tvar embark = FindBestEmbark( user, bt, false )",
+				"\tif ( embark == null )",
+				"\t\treturn",
+				"",
+				"\tthread PlayerEmbarksTitan( user, bt, expect table( embark ) )"
+			]
+		},
+		{
+			"in": "SetPlayerPetTitan",
+			"at": "^string settings = GetSoulPlayerSettings",
+			"do": "replace",
+			"text": [
+				"\tasset settings = GetSoulPlayerSettings( soul )",
+				"\tif ( ResourceTF2Titan_KeepsTitle( settings ) )",
+				"\t{",
+				"\t\tnpcTitan.SetTitle( GetGlobalSettingsString( settings, \"printName\" ) )",
+				"\t}",
+				"\telse if ( ResourceTF2Titan_HasPassive( soul, \"pas_enhanced_titan_ai\" ) )",
+				"\t{",
+				"\t\tnpcTitan.SetTitle( ResourceTF2TitanData_Label( \"#NPC_AUTO_TITAN_ENHANCED\" ) )",
+				"\t}",
+				"\telse",
+				"\t{",
+				"\t\tnpcTitan.SetTitle( ResourceTF2TitanData_Label( \"#NPC_AUTO_TITAN\" ) )"
+			],
+			"to": "^npcTitan\\.SetTitle\\( \"#NPC_AUTO_TITAN\" \\)"
+		},
+		{
+			"in": "CreateTitanModelAndSkinSetup",
+			"at": "^string settings = npc",
+			"do": "replace",
+			"text": [
+				"\tasset settings = npc.ai.titanSettings.titanSetFile",
+				"\tasset model = GetGlobalSettingsAsset( settings, \"bodyModel\" )"
+			],
+			"to": "^asset model = "
+		},
+		{
+			"in": "",
+			"at": "^string function GetRandomTitanWeapon",
+			"do": "uncomment",
+			"to": "^\\}",
+			"words": {
+				"GetAllowedTitanLoadouts().getrandom()": "ResourceTF2Titan_Loadout( ResourceTF2Titan_All().getrandom() )"
+			}
+		},
+		{
+			"in": "CreateTitanBattery",
+			"at": "^entity battery = null",
+			"do": "replace",
+			"text": [
+				"\tentity battery = ResourceTF2Titan_CreateBattery( origin )"
+			]
+		},
+		{
+			"in": "ResetTitanLoadoutFromPrimary",
+			"at": "^Assert\\( titan\\.IsTitan",
+			"do": "uncomment",
+			"to": "^\\t\\tbreak",
+			"words": {
+				"TitanLoadoutDef ornull titanLoadout = GetTitanLoadoutForPrimary( weapon.GetWeaponClassName() )": "TitanLoadoutDef titanLoadout",
+				"if ( titanLoadout == null )": "if ( !ResourceTF2Titan_FillLoadoutForPrimary( titanLoadout, weapon.GetWeaponClassName() ) )",
+				"\n\t\texpect TitanLoadoutDef( titanLoadout )": "",
+				"ReplaceTitanLoadoutWhereDifferent(": "ResourceTF2Titan_ReplaceLoadout("
+			}
+		},
+		{
+			"in": "ResetTitanLoadoutFromPrimary",
+			"at": "^\\}$",
+			"do": "uncomment"
+		}
+	],
+	"titan/_titan_hotdrop.gnut": [
+		{
+			"in": "TitanHotDrop",
+			"at": "^delete titan\\.s\\.hotDropPlayer",
+			"do": "uncomment"
+		},
+		{
+			"in": "TitanHotDrop",
+			"at": "^titan\\.s\\.hotDropPlayer <- player",
+			"do": "uncomment"
+		},
+		{
+			"in": "PlayersTitanHotdrops",
+			"at": "^delete titan\\.s\\.hotDropPlayer",
+			"do": "uncomment"
+		},
+		{
+			"in": "PlayersTitanHotdrops",
+			"at": "^titan\\.s\\.hotDropPlayer <- player",
+			"do": "uncomment"
+		},
+		{
+			"in": "PlayersTitanHotdrops",
+			"at": "^int markerIndex",
+			"do": "replace",
+			"text": [
+				"\t// The player who calls the Titan in shows its own marker, as in Titanfall 2."
+			],
+			"to": "^EffectSetControlPointVector"
+		},
+		{
+			"in": "PlayersTitanHotdrops",
+			"at": "^if \\( SoulHasPassive\\( titan\\.GetTitanSoul\\(\\), ePassives\\.PAS_BUBBLESHIELD",
+			"do": "uncomment"
+		},
+		{
+			"in": "PlayersTitanHotdrops",
+			"at": "^else if \\( SoulHasPassive\\( titan\\.GetTitanSoul\\(\\), ePassives\\.PAS_WARPFALL",
+			"do": "uncomment"
+		},
+		{
+			"in": "PlayersTitanHotdrops",
+			"at": "^angles = AnglesCompose",
+			"do": "uncomment"
+		},
+		{
+			"in": "PlayersTitanHotdrops",
+			"at": "^markerFx\\.Destroy",
+			"do": "replace",
+			"text": [
+				"\t// landed"
+			]
+		},
+		{
+			"in": "PlayersTitanHotdrops",
+			"at": "^if \\( IsValid\\( GetEmbarkPlayer",
+			"do": "uncomment",
+			"to": "^\\t\\t\\}"
+		},
+		{
+			"in": "PlayersTitanHotdrops",
+			"at": "^SetStanceStand\\(",
+			"do": "replace",
+			"text": [
+				"\t// It stays on its knee until a player climbs in or its own behavior stands it up."
+			],
+			"to": "^waitthread PlayAnimGravity"
+		},
+		{
+			"in": "",
+			"at": "^global function NPCPrespawnWarpfallSequence",
+			"do": "uncomment"
+		},
+		{
+			"in": "",
+			"at": "^void function NPCPrespawnWarpfallSequence",
+			"do": "uncomment",
+			"to": "^\\}",
+			"words": {
+				"string playerSettings = expect string( Dev_GetAISettingByKeyField_Global( aiSettings, \"npc_titan_player_settings\" ) )": "asset playerSettings = ResourceTF2Titan_Settings( expect string( Dev_GetAISettingByKeyField_Global( aiSettings, \"npc_titan_player_settings\" ) ) )",
+				"//asset model = GetPlayerSettingsAssetForClassName( playerSettings, \"bodymodel\" )": "asset model = GetGlobalSettingsAsset( playerSettings, \"bodyModel\" )",
+				"\tAttachment warpAttach = GetAttachmentAtTimeFromModel( model, animation, \"offset\", spawnOrigin, spawnAngle, 0 )\n": "",
+				"entity fakeTitan = CreatePropDynamic( model )": "entity fakeTitan = CreatePropDynamic( model, spawnOrigin, spawnAngle )\n\tAttachment warpAttach = fakeTitan.Anim_GetAttachmentAtTime( animation, \"OFFSET\", 0 )"
+			}
+		}
+	],
+	"_bubble_shield.gnut": [
+		{
+			"in": "CreateBubbleShield",
+			"at": "^entity bubbleShield = CreateBubbleShieldWithSettings",
+			"do": "replace",
+			"text": [
+				"\tentity bubbleShield = ResourceTF2Titan_CreateBubbleShield( titan.GetTeam(), origin, angles, player, bubTime )"
+			]
+		},
+		{
+			"in": "CreateGenericBubbleShield",
+			"at": "^entity bubbleShield = CreateBubbleShieldWithSettings",
+			"do": "replace",
+			"text": [
+				"\tentity bubbleShield = ResourceTF2Titan_CreateBubbleShield( titan.GetTeam(), origin, angles, titan, 9999 )"
+			]
+		},
+		{
+			"in": "CreateParentedBubbleShield",
+			"at": "^entity bubbleShield = CreateBubbleShieldWithSettings",
+			"do": "replace",
+			"text": [
+				"\tentity bubbleShield = ResourceTF2Titan_CreateBubbleShield( titan.GetTeam(), origin, angles, titan, 9999 )"
+			]
+		}
+	],
+	"titan/_titan_health.gnut": [
+		{
+			"in": "",
+			"at": "^global function GetShieldRegenDelay$",
+			"do": "uncomment"
+		},
+		{
+			"in": "",
+			"at": "^global function IsRodeoDamageFromBatteryPack$",
+			"do": "uncomment"
+		},
+		{
+			"in": "",
+			"at": "^global function DoomedHealthThink$",
+			"do": "uncomment"
+		},
+		{
+			"in": "",
+			"at": "^global function UndoomTitan$",
+			"do": "uncomment"
+		},
+		{
+			"in": "",
+			"at": "^global function RestoreTitan$",
+			"do": "uncomment"
+		},
+		{
+			"in": "",
+			"at": "^const TITAN_HEALTH_HISTORY_FALLOFF_START",
+			"do": "before",
+			"text": [
+				"// Titanfall 2 has these in sh_consts.gnut.",
+				"#if MP",
+				"const float TITAN_SHIELD_REGEN_DELAY = 6.0",
+				"#else",
+				"const float TITAN_SHIELD_REGEN_DELAY = 3.0",
+				"#endif",
+				"const float SHIELD_BEACON_REGEN_RATE = 20.0",
+				""
+			]
+		},
+		{
+			"in": "TitanHealth_Init",
+			"at": "^HealthRegenInit",
+			"do": "uncomment"
+		},
+		{
+			"in": "",
+			"at": "^\\w[\\w ]* function UndoomTitan\\(",
+			"do": "uncomment",
+			"to": "^\\}",
+			"words": {
+				"string settings = GetSoulPlayerSettings(": "asset settings = GetSoulPlayerSettings(",
+				"int( GetPlayerSettingsFieldForClassName_Health( settings ) )": "int( GetGlobalSettingsFloat( settings, \"health\" ) )",
+				"SetSoulBatteryCount(": "ResourceTF2Titan_SetSoulBatteryCount("
+			}
+		},
+		{
+			"in": "",
+			"at": "^\\w[\\w ]* function RestoreTitan\\(",
+			"do": "uncomment",
+			"to": "^\\}",
+			"words": {
+				"SetSoulBatteryCount(": "ResourceTF2Titan_SetSoulBatteryCount("
+			}
+		},
+		{
+			"in": "",
+			"at": "^\\w[\\w ]* function IsRodeoDamage\\(",
+			"do": "uncomment",
+			"to": "^\\}",
+			"words": {
+				"attacker.GetTitanSoulBeingRodeoed() != soul": "ResourceTF2Titan_GetTitanBeingRodeoed( attacker ) != titan"
+			}
+		},
+		{
+			"in": "",
+			"at": "^\\w[\\w ]* function IsCoopRodeoDamage\\(",
+			"do": "uncomment",
+			"to": "^\\}"
+		},
+		{
+			"in": "",
+			"at": "^\\w[\\w ]* function CheckRodeoRiderHitsTitan\\(",
+			"do": "uncomment",
+			"to": "^\\}"
+		},
+		{
+			"in": "",
+			"at": "^\\w[\\w ]* function IsRodeoDamageFromBatteryPack\\(",
+			"do": "uncomment",
+			"to": "^\\}",
+			"words": {
+				"damageTypes.rodeoBatteryRemoval": "( DF_RODEO | DF_EXPLOSION | DF_STOPS_TITAN_REGEN )"
+			}
+		},
+		{
+			"in": "ShieldHealthUpdate",
+			"at": "^if \\( soul\\.e\\.forcedRegenTime",
+			"do": "uncomment",
+			"to": "nextRegenTime = "
+		},
+		{
+			"in": "ShieldHealthUpdate",
+			"at": "^else$",
+			"do": "uncomment",
+			"to": "^\\t\\}",
+			"words": {
+				"TakeAwayFriendlyRodeoPlayerProtection(": "ResourceTF2Titan_TakeAwayFriendlyRodeoPlayerProtection("
+			}
+		},
+		{
+			"in": "PlayerOrNPCTitanTookDamage",
+			"at": "^CheckRodeoRiderHitsTitan",
+			"do": "uncomment"
+		},
+		{
+			"in": "PlayerOrNPCTitanTookDamage",
+			"at": "^bool rodeoDamage",
+			"do": "uncomment"
+		},
+		{
+			"in": "PlayerOrNPCTitanTookDamage",
+			"at": "^if \\( soul\\.e\\.forcedRegenTime",
+			"do": "uncomment",
+			"to": "nextHealthRegenTime = "
+		},
+		{
+			"in": "HandleKillshot",
+			"at": "^thread DoomedHealthThink",
+			"do": "uncomment"
+		},
+		{
+			"in": "",
+			"at": "^\\w[\\w ]* function DoomedHealthThink\\(",
+			"do": "uncomment",
+			"to": "^\\}",
+			"words": {
+				"\tif (  DamageInfo_GetCustomDamageType( damageInfo ) & DF_SKIP_DAMAGE_PROT )\n\t\tdoomedHealth = min( doomedHealth + soulOwner.GetHealth() - DamageInfo_GetDamage( damageInfo ), doomedHealth )\n": "",
+				"soulOwner.SetDoomed()": "soulOwner.SetUseDoomedAnims( true )",
+				"soulOwner.ClearDoomed()": "soulOwner.SetUseDoomedAnims( false )",
+				"\tstring settings = GetSoulPlayerSettings( titanSoul )\n": "",
+				"SetHealth( doomedHealth )": "SetHealth( int( doomedHealth ) )",
+				"SetMaxHealth( maxDoomedHealth )": "SetMaxHealth( int( maxDoomedHealth ) )"
+			}
+		},
+		{
+			"in": "TitanShieldRegenThink",
+			"at": "^thread TitanShieldRegenThink_Internal",
+			"do": "uncomment"
+		},
+		{
+			"in": "",
+			"at": "^\\w[\\w ]* function TitanShieldRegenThink_Internal\\(",
+			"do": "uncomment",
+			"to": "^\\}",
+			"words": {
+				"string settings = GetSoulPlayerSettings(": "asset settings = GetSoulPlayerSettings(",
+				"Dev_GetAISettingByKeyField_Global( settings, \"start_with_shields\" ) == 1": "ResourceTF2Titan_StartsWithShields( settings )",
+				"GiveFriendlyRodeoPlayerProtection(": "ResourceTF2Titan_GiveFriendlyRodeoPlayerProtection("
+			}
+		},
+		{
+			"in": "",
+			"at": "^\\w[\\w ]* function GetHealthRegenDelay\\(",
+			"do": "uncomment",
+			"to": "^\\}"
+		},
+		{
+			"in": "",
+			"at": "^\\w[\\w ]* function GetShieldRegenDelay\\(",
+			"do": "uncomment",
+			"to": "^\\}",
+			"words": {
+				"string settings = GetSoulPlayerSettings(": "asset settings = GetSoulPlayerSettings(",
+				"expect float( Dev_GetAISettingByKeyField_Global( settings, \"titan_regen_delay\" ) )": "GetGlobalSettingsFloat( settings, \"titan_regen_delay\" )"
+			}
+		}
+	],
+	"titan/_titan_triple_health.gnut": [
+		{
+			"in": "HealthRegenInit",
+			"at": "^AddSoulInitFunc\\( TitanHealthRegenThink",
+			"do": "uncomment"
+		},
+		{
+			"in": "",
+			"at": "^\\w[\\w ]* function TitanHealthRegenThink\\(",
+			"do": "uncomment",
+			"to": "^\\}"
+		},
+		{
+			"in": "",
+			"at": "^\\w[\\w ]* function TitanHealthRegenThink_Internal\\(",
+			"do": "uncomment",
+			"to": "^\\}",
+			"words": {
+				"GetSoulBatteryCount(": "ResourceTF2Titan_GetSoulBatteryCount(",
+				"SetSoulBatteryCount(": "ResourceTF2Titan_SetSoulBatteryCount("
+			}
+		},
+		{
+			"in": "ShouldReduceDamageForSegmentedHealth",
+			"at": "^if \\( IsRodeoDamageFromBatteryPack",
+			"do": "uncomment",
+			"to": "return false"
+		},
+		{
+			"in": "CalculateHealthFloorForDamage",
+			"at": "^if \\( IsRodeoDamageFromBatteryPack",
+			"do": "uncomment",
+			"to": "return minint"
+		},
+		{
+			"in": "TitanSegmentedHealth_OnDamage_Thread",
+			"at": "^string settings =",
+			"do": "replace",
+			"text": [
+				"\tif ( ResourceTF2Titan_HasDamageStates( GetSoulPlayerSettings( soul ) ) )",
+				"\t\tUpdateDamageStateForTab( titan, GetTitanCurrentRegenTab( titan ), hitBox )"
+			],
+			"to": "^// \\tUpdateDamageStateForTab"
+		},
+		{
+			"in": "TitanLoseSegement",
+			"at": "^SetSoulBatteryCount",
+			"do": "uncomment",
+			"words": {
+				"SetSoulBatteryCount(": "ResourceTF2Titan_SetSoulBatteryCount("
+			}
+		},
+		{
+			"in": "",
+			"at": "^\\w[\\w ]* function UpdateDamageStateForTab\\(",
+			"do": "uncomment",
+			"to": "^\\}",
+			"words": {
+				"GetBodyGroupNameFromHitboxId": "GetBodygroupNameFromHitboxId",
+				"bodyGroup == null": "bodyGroup == \"\""
+			}
+		},
+		{
+			"in": "IsBroken",
+			"at": "^local bodyGroupIndex",
+			"do": "replace",
+			"text": [
+				"\tint bodyGroupIndex = titan.FindBodygroup( bodyGroup )",
+				"\tif ( bodyGroupIndex < 0 )",
+				"\t\treturn false",
+				""
+			]
+		},
+		{
+			"in": "IsBroken",
+			"at": "^local bodyGroupState",
+			"do": "replace",
+			"text": [
+				"\tint bodyGroupState = titan.GetBodygroupModelIndex( bodyGroupIndex )"
+			]
+		},
+		{
+			"in": "GibBodyPart",
+			"at": "^local bodyGroupIndex",
+			"do": "replace",
+			"text": [
+				"\tint bodyGroupIndex = titan.FindBodygroup( bodyGroup )",
+				"\tif ( bodyGroupIndex < 0 )",
+				"\t\treturn",
+				""
+			]
+		},
+		{
+			"in": "GibBodyPart",
+			"at": "^local bodyGroupState",
+			"do": "replace",
+			"text": [
+				"\tint bodyGroupState = titan.GetBodygroupModelIndex( bodyGroupIndex )"
+			]
+		},
+		{
+			"in": "GibBodyPart",
+			"at": "^titan\\.SetBodygroup\\(",
+			"do": "replace",
+			"text": [
+				"\ttitan.SetBodygroupModelByIndex( bodyGroupIndex, bodyGroupState + 1 )"
+			]
+		}
+	],
+	"ai/_titan_npc_behavior.gnut": [
+		{
+			"in": "",
+			"at": "^global function ShouldBecomeAutoTitan",
+			"do": "uncomment"
+		},
+		{
+			"in": "OnClassChangeBecomePilot",
+			"at": "^if \\( !SoulHasPassive",
+			"do": "uncomment",
+			"words": {
+				"SoulHasPassive( soul, ePassives.PAS_ENHANCED_TITAN_AI )": "ResourceTF2Titan_HasPassive( soul, \"pas_enhanced_titan_ai\" )"
+			}
+		},
+		{
+			"in": "TitanNPC_Think",
+			"at": "^if \\( soul\\.capturable",
+			"do": "uncomment",
+			"to": "^\\t\\}"
+		},
+		{
+			"in": "",
+			"at": "^waitthread TitanStandUp\\( titan \\)$",
+			"do": "uncomment"
+		},
+		{
+			"in": "TitanShouldKneel",
+			"at": "^if \\( !ShouldBecomeAutoTitan",
+			"do": "uncomment",
+			"to": "return true"
+		},
+		{
+			"in": "TitanStandUp",
+			"at": "^entity soul",
+			"do": "uncomment",
+			"to": "SetStanceStand"
+		},
+		{
+			"in": "",
+			"at": "^thread HideOgreMainWeaponFromEnemies",
+			"do": "uncomment"
+		},
+		{
+			"in": "HideOgreMainWeaponFromEnemies",
+			"at": "^expect entity",
+			"do": "uncomment",
+			"to": "^\\t\\}",
+			"words": {
+				"local titanSubClass": "string titanSubClass",
+				"GetEnemyRodeoPilot(": "ResourceTF2Titan_GetEnemyRodeoPilot("
+			}
+		},
+		{
+			"in": "",
+			"at": "^\\w[\\w ]* function ShouldBecomeAutoTitan\\(",
+			"do": "uncomment",
+			"to": "^\\}",
+			"words": {
+				"SoulHasPassive( soul, ePassives.PAS_ENHANCED_TITAN_AI )": "ResourceTF2Titan_HasPassive( soul, \"pas_enhanced_titan_ai\" )"
+			}
+		}
+	],
+	"sh_utility_all.gnut": [
+		{
+			"in": "GetAllowedPlayerTitanSettings",
+			"at": "^return \\[\\]//TODO",
+			"do": "replace",
+			"text": [
+				"\treturn ResourceTF2Titan_All()"
+			]
+		},
+		{
+			"in": "GetAllowedTitanAISettings",
+			"at": "^return \\[\\]$",
+			"do": "replace",
+			"text": [
+				"\tarray<string> list",
+				"#if !UI",
+				"\tif ( settings == \"\" )",
+				"\t\tsettings = GetAISettingsStringForMode()",
+				"",
+				"\tforeach ( asset titan in ResourceTF2Titan_All() )",
+				"\t\tlist.append( GetGlobalSettingsString( titan, settings ) )",
+				"#endif",
+				"\treturn list"
+			]
+		},
+		{
+			"in": "GetTitanCharacterNameFromSetFile",
+			"at": "^var result = \"BT-7274\"",
+			"do": "replace",
+			"text": [
+				"\tvar result = null",
+				"#if !UI",
+				"\tresult = ResourceTF2Titan_CharacterName( ResourceTF2Titan_Settings( setFile ) )",
+				"#endif"
+			]
+		}
+	]
+}

@@ -24,6 +24,7 @@ from weapons.source_files import SourceFiles  # noqa: E402
 FOLDER = 'mods/ResourceTitanGameplay'
 BODIES = 'ResourceTitans'  # made by tf2-titans
 WEAPONS = 'ResourceTitanWeapons'  # made by tf2-titan-weapons
+TEXTS = ('#NPC_AUTO_TITAN', '#NPC_AUTO_TITAN_ENHANCED', '#HOLD_TO_EMBARK', '#PRESS_TO_EMBARK')  # shown by the changed scripts
 DOME = 'models/fx/xo_shield.mdl'  # the shield over a Titan that landed
 DATA = 'scripts/vscripts/sh_resource_tf2_titan_data.gnut'
 ENGLISH = 'resource/r1_english.txt'
@@ -117,7 +118,7 @@ def build(job):
     for row in rows:
         for values in (row['settings']['global'], *row['settings']['mods'].values()):
             values.update({key: label(value) for key, value in values.items() if key.casefold() == 'printname'})
-    write(folder / DATA, titan_npcs.script(rows, properties, kinds, sorted(set(routes.values())), dome))
+    write(folder / DATA, titan_npcs.script(rows, properties, kinds, sorted(set(routes.values())), dome, {key: label(key) for key in TEXTS}))
     job.report(f'Making {len(rows)} Titan classes and {len(kinds)} NPC types')
     for platform in profile['port']['platforms']:
         stock = job.game / 'paks' / platform / 'common.rpak'

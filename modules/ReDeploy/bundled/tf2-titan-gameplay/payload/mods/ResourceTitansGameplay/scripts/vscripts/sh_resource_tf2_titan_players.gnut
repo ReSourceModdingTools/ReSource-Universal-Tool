@@ -14,7 +14,7 @@ global function ResourceTF2Titan_LoadoutOfPlayer
 global function ResourceTF2Titan_Title
 global function ResourceTF2Titan_StorePilotPassives
 global function ResourceTF2Titan_StorePilotLook
-global function ResourceTF2Titan_RestorePilotLook
+global function ResourceTF2Titan_RestorePilot
 global function ResourceTF2Titan_TakePilotBody
 global function ResourceTF2Titan_ReturnPilotBody
 global function ResourceTF2Titan_ReadPilots
@@ -81,6 +81,7 @@ void function ResourceTF2TitanPlayers_Init()
 	file.started = true
 
 #if SERVER
+	AddCallback_OnPlayerRespawned( PlayerRespawned )
 	ResourceTF2TitanCalls_Init()
 	ResourceTF2Rodeo_Init()
 	ResourceTF2TitanDev_Init()
@@ -182,7 +183,7 @@ TitanLoadoutDef function ResourceTF2Titan_LoadoutOfPlayer( entity player )
 
 string function ResourceTF2Titan_Title( asset settings )
 {
-	return GetGlobalSettingsString( settings, "printname" )
+	return GetGlobalSettingsString( settings, "printName" )
 }
 
 void function ResourceTF2Titan_StorePilotPassives( entity player )
@@ -203,7 +204,7 @@ void function ResourceTF2Titan_GiveSoulPassives( entity player, entity soul )
 {
 	foreach ( string name, int passive in ePassives )
 	{
-		if ( passive >= 0 && SoulHasPassive( soul, passive ) )
+		if ( passive >= 0 && passive < soul.passives.len() && SoulHasPassive( soul, passive ) )
 			GivePassive( player, passive )
 	}
 }
@@ -329,8 +330,9 @@ void function ResourceTF2Titan_ReadKits( table selected )
 	}
 }
 
-void function ResourceTF2Titan_ReadPilots( table pilots )
+void function ResourceTF2Titan_ReadPilots( table catalog )
 {
+	table pilots = expect table( catalog.pilot )
 	array<string> names = []
 	foreach ( var name, var pilot in pilots )
 		names.append( expect string( name ) )
@@ -377,7 +379,30 @@ void function ResourceTF2Titan_StorePilotLook( entity player )
 	player.SetArmsModelOverride( $"" )
 }
 
-void function ResourceTF2Titan_RestorePilotLook( entity player )
+// Gives a player the class and the look from before the embark.
+void function ResourceTF2Titan_RestorePilot( entity player )
+{
+	player.SetPlayerSettingsWithMods( player.p.storedPlayerSettings, player.p.storedPlayerSettingsMods )
+	RestorePilotLook( player )
+	player.SetSkin( expect int( player.s.storedPlayerSkinIndex ) )
+	player.SetCamo( expect int( player.s.storedPlayerCamoIndex ) )
+	delete player.s.storedPlayerSkinIndex
+	delete player.s.storedPlayerCamoIndex
+}
+
+// Who dies as a Titan comes back as the Pilot. In Titanfall 2 the loadout of the next spawn does that.
+void function PlayerRespawned( entity player )
+{
+	if ( !player.IsTitan() )
+		return
+	TakeAllPassives( player )
+	ResourceTF2Titan_RestorePilotPassives( player )
+	ResourceTF2Titan_RestorePilot( player )
+	player.SetTitle( "" )
+	RetrievePilotWeapons( player )
+}
+
+void function RestorePilotLook( entity player )
 {
 	if ( !( player in file.pilotLooks ) )
 		return
@@ -391,7 +416,7 @@ void function ResourceTF2Titan_TakePilotBody( entity player, string move )
 	if ( move == "" || player in file.ownLooks || player.Anim_HasSequence( move ) )
 		return
 	if ( file.pilotBodies.len() == 0 && !file.noLoadouts )
-		file.noLoadouts = !SafeCallFunction( "ResourceTF2Titan_ReadPilots", [ "TF2PilotLoadouts_GetCatalog().pilot" ] )
+		file.noLoadouts = !SafeCallFunction( "ResourceTF2Titan_ReadPilots", [ "TF2PilotLoadouts_GetCatalog()" ] )
 	file.ownLooks[ player ] <- LookOf( player )
 	foreach ( PilotBody body in file.pilotBodies )
 	{

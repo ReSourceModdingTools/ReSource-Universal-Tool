@@ -296,11 +296,6 @@
 		},
 		{
 			"in": "TitanBecomesPilot",
-			"at": "^titan\\.SetModel",
-			"do": "uncomment"
-		},
-		{
-			"in": "TitanBecomesPilot",
 			"at": "^player\\.TransferChildrenTo",
 			"do": "uncomment",
 			"to": "TransferTethersToEntity"
@@ -318,47 +313,9 @@
 			"at": "^//player\\.SetPlayerSettingsWithMods",
 			"do": "replace",
 			"text": [
-				"\tplayer.SetPlayerSettingsWithMods( player.p.storedPlayerSettings, player.p.storedPlayerSettingsMods )"
-			]
-		},
-		{
-			"in": "TitanBecomesPilot",
-			"at": "^player\\.SetSkin\\( player\\.s",
-			"do": "before",
-			"text": [
-				"\tResourceTF2Titan_RestorePilotLook( player )"
-			]
-		},
-		{
-			"in": "TitanBecomesPilot",
-			"at": "^player\\.SetSkin\\( player\\.s",
-			"do": "replace",
-			"text": [
-				"\tplayer.SetSkin( expect int( player.s.storedPlayerSkinIndex ) )"
-			]
-		},
-		{
-			"in": "TitanBecomesPilot",
-			"at": "^player\\.SetCamo\\( player\\.s",
-			"do": "replace",
-			"text": [
-				"\tplayer.SetCamo( expect int( player.s.storedPlayerCamoIndex ) )"
-			]
-		},
-		{
-			"in": "TitanBecomesPilot",
-			"at": "^delete player\\.s\\.storedPlayerSettings$",
-			"do": "replace",
-			"text": [
-				"\t// The settings from before the embark are in player.p."
+				"\tResourceTF2Titan_RestorePilot( player )"
 			],
-			"to": "^delete player\\.s\\.storedPlayerSettingsMods"
-		},
-		{
-			"in": "TitanBecomesPilot",
-			"at": "^delete player\\.s\\.storedPlayerSkinIndex",
-			"do": "uncomment",
-			"to": "storedPlayerCamoIndex"
+			"to": "storedPlayerCamoIndex$"
 		},
 		{
 			"in": "PilotBecomesTitan",
@@ -618,6 +575,25 @@
 			"do": "replace",
 			"text": [
 				"\tint attachID = shieldEnt.LookupAttachment( shieldEnt.IsTitan() ? \"exp_torso_main\" : \"ref\" )"
+			]
+		}
+	],
+	"rodeo/sh_rodeo_titan_anim.nut": [
+		{
+			"in": "RodeoSharedTitanAnim_Init",
+			"at": "^AddAudioAlias\\( \"stryder\", \"nuke_rodeo_battery_return_1p\"",
+			"do": "after",
+			"text": [
+				"",
+				"\t// Titanfall 2 has no battery moves for BT. Monarch shows that the moves of the medium Titans fit his body.",
+				"\tforeach ( aliases in [ level.animAliases, level.audioAliases ] )",
+				"\t{",
+				"\t\tforeach ( name, titans in aliases )",
+				"\t\t{",
+				"\t\t\tif ( expect string( name ).find( \"rodeo\" ) >= 0 && \"atlas\" in titans && !( \"buddy\" in titans ) )",
+				"\t\t\t\ttitans[ \"buddy\" ] <- titans[ \"atlas\" ]",
+				"\t\t}",
+				"\t}"
 			]
 		}
 	]

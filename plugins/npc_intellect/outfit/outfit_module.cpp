@@ -48,12 +48,7 @@ class OutfitModule final : public Module, public Outfits
             [this](Handle soldier, const std::string& role, std::string& error) {
                 return assign(soldier, role, error);
             },
-            [this](Handle npc, const std::string& skin, const std::string& model, std::string& error) {
-                if (hands_ && !model.empty() && hands_->model_of(npc) != model && !hands_->give_model(npc, model))
-                {
-                    error = "he cannot get the model " + model;
-                    return false;
-                }
+            [this](Handle npc, const std::string& skin, std::string& error) {
                 if (hands_ && wear_skin(npc, skin, false))
                     return true;
                 error = "his model has no skin " + skin;
@@ -90,6 +85,7 @@ class OutfitModule final : public Module, public Outfits
         handles_.clear();
         waiting_.clear();
         skins_.clear();
+        silent_.clear();
         health_.clear();
         immune_.clear();
         told_.clear();
@@ -99,6 +95,11 @@ class OutfitModule final : public Module, public Outfits
 
     void removed(void* npc) override
     {
+        if (const auto silent = silent_.find(npc); silent != silent_.end())
+        {
+            skins_.erase(silent->second);
+            silent_.erase(silent);
+        }
         const auto known = handles_.find(npc);
         if (known == handles_.end())
             return;
@@ -138,14 +139,20 @@ class OutfitModule final : public Module, public Outfits
         // Weapons and models change here and not in the middle of a decision.
         for (const Handle who : std::exchange(waiting_, {}))
         {
+            const std::string had = hands_->model_of(who);
             if (!book_.decided(who))
                 dress(who, {}, nullptr);
+            // His role can come with another model, on which the skin he has already is another number.
+            if (const auto worn = skins_.find(who);
+                worn != skins_.end() && !worn->second.empty() && hands_->model_of(who) != had)
+                wear_skin(who, std::string(worn->second), false);
             draw_skin(who);
         }
         if (looked_ && now < *looked_ + book_.settings().interval)
             return;
         const double passed = looked_ ? now - *looked_ : 0;
         looked_ = now;
+        draw_silent(host);
         care(host, now, passed);
     }
 
@@ -198,6 +205,20 @@ class OutfitModule final : public Module, public Outfits
             return true;
         }
         return false;
+    }
+
+    // Some NPCs never make a decision, a Tick for one. Whoever still has made none at the next look gets his skin here.
+    void draw_silent(Host& host)
+    {
+        for (const Handle who : host.npcs())
+            if (void* const npc = skins_.contains(who) ? nullptr : host.npc(who))
+            {
+                const auto [known, first] = silent_.try_emplace(npc, who);
+                if (first || known->second != who)
+                    known->second = who;
+                else
+                    draw_skin(who);
+            }
     }
 
     // Once for each NPC, also for those without a squad: the skin his model's row in outfit.json draws for him.
@@ -465,6 +486,7 @@ class OutfitModule final : public Module, public Outfits
     SquadService* squads_ = nullptr;
     ScriptBridge* script_ = nullptr;
     OutfitBook book_;
+    std::map<void*, Handle> silent_; // seen before their first decision, if they ever make one
     std::map<void*, Handle> handles_;
     std::set<Handle> waiting_;
     std::map<Handle, std::string> skins_; // the named skin of whoever was looked at, empty: his own

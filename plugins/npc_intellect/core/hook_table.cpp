@@ -105,8 +105,8 @@ struct Fields
 {
     Field handle, state, conditions, schedule, task_status, flags, enemy, last_attack, navigator, pathfinder, origin,
         selector_name, nav_type, nav_path, goal_type, fail_reason, schedule_id, schedule_loaded, curtime, entry_name,
-        list_entity, list_serial;
-    std::uint32_t globals_pointer = 0, entity_list = 0, schedule_table = 0, entity_stride = 0, schedule_stride = 0;
+        list_entity, list_serial, ai_items, ai_count;
+    std::uint32_t globals_pointer = 0, entity_list = 0, ai_list = 0, schedule_table = 0, entity_stride = 0, schedule_stride = 0;
     std::int64_t schedule_count = 0, index_bits = 0, invalid_handle = 0, guard_flags = 0, translate_slot = 0;
     std::vector<std::int64_t> traverse;
 };
@@ -344,7 +344,31 @@ class Core final : public Host
     void* npc(std::uint32_t handle) const override
     {
         void* const found = entity(handle);
-        return found && g_npcs.count(found) ? found : nullptr;
+        if (!found || g_npcs.count(found))
+            return found;
+        bool listed = false;
+        each_listed([&](void* one) { listed = listed || one == found; });
+        return listed ? found : nullptr;
+    }
+
+    std::vector<std::uint32_t> npcs() const override
+    {
+        std::vector<std::uint32_t> all;
+        each_listed([&](void* one) { all.push_back(read<std::uint32_t>(one, g_fields.handle.at)); });
+        return all;
+    }
+
+    // The game's list of its NPCs. One is on it from his spawn until he is destroyed.
+    template <class Take> void each_listed(const Take& take) const
+    {
+        if (!g_fields_ok)
+            return;
+        const unsigned char* const list = at_rva(g_fields.ai_list);
+        const auto* const items = read<const unsigned char*>(list, g_fields.ai_items.at);
+        const int count = items ? read<std::int32_t>(list, g_fields.ai_count.at) : 0;
+        for (int i = 0; i < count; ++i)
+            if (void* const one = read<void*>(items, static_cast<std::size_t>(i) * sizeof(void*)))
+                take(one);
     }
 
     bool snapshot(void* npc, Snapshot& out) const override;
@@ -797,6 +821,9 @@ bool resolve_fields()
     field("entity_entry.serial", 4, f.list_serial);
     global("globals_pointer", f.globals_pointer);
     global("entity_list", f.entity_list);
+    global("ai_list", f.ai_list);
+    field("ai_list.items", 8, f.ai_items);
+    field("ai_list.count", 4, f.ai_count);
     global("schedule_table", f.schedule_table);
     size("entity_entry", f.entity_stride);
     size("schedule", f.schedule_stride);

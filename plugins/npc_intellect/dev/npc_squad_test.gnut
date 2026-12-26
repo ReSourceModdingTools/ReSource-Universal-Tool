@@ -4251,6 +4251,35 @@ void function DEV_TestSkins( string row = "imc_grunt", string skin = "every" )
 	thread TestSkins_Thread( row, skin )
 }
 
+// Gives an NPC a model and a skin of it. NPC Intellect knows him from his first decision on, which comes after the spawn.
+void function NpcTest_Dress_Thread( entity npc, string model, string skin )
+{
+	npc.EndSignal( "OnDestroy" )
+	npc.EndSignal( "OnDeath" )
+	string why = ""
+	float end = Time() + 5.0
+	do
+	{
+		WaitFrame()
+		try
+		{
+			why = ""
+			if ( string( npc.GetModelName() ).find( model ) == -1 ) // soldiers take theirs from their settings
+				NpcIntellect_Call( "actuation.give_model", { npc = npc, model = model } )
+			if ( skin != "" )
+				NpcIntellect_Call( "outfit.wear_skin", { soldier = npc, skin = skin } )
+			else
+				npc.SetSkin( 0 )
+		}
+		catch ( error )
+		{
+			why = string( error )
+		}
+	}
+	while ( why != "" && Time() < end )
+	printt( "NPC test: skin", npc.GetSkin(), "of", npc.GetSkinCount(), skin == "" ? "Original" : skin, npc.GetModelName(), why )
+}
+
 void function TestSkins_Thread( string id, string skin )
 {
 	int run = NpcTest_Begin( "skins, " + id, skin == "every" ? "the same model in each skin, from left to right as listed below" : "each model of this kind in the skin " + skin, "outfit.assigned" )
@@ -4319,10 +4348,11 @@ void function TestSkins_Thread( string id, string skin )
 			SetSpawnOption_AISettings( shown, NPCTEST_SKIN_SETTINGS[kind] )
 			DispatchSpawn( shown )
 			file.testSpawned.append( shown )
-			NpcTest_Call( "outfit.wear_skin", { soldier = shown, skin = skin, model = model } ) // his settings name another model
+			thread NpcTest_Dress_Thread( shown, model, skin )
 		}
 		across += NpcTest_Width( shown )
-		printt( "NPC test: skin", shown.GetSkin(), "of", shown.GetSkinCount(), skin == "" ? "Original" : skin, shown.GetModelName() )
+		if ( kind == -1 )
+			printt( "NPC test: skin", shown.GetSkin(), "of", shown.GetSkinCount(), skin == "" ? "Original" : skin, shown.GetModelName() )
 	}
 }
 

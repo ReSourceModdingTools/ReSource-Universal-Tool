@@ -77,9 +77,7 @@ METHODS = {'HasPusherRootParent': 'HasPusherAncestor'}  # {method of Titanfall 2
 def season3_methods(text):
     """The script with the lifetime of a projectile set through the function of Season 3, and with its names of methods.
 
-    """The script with the lifetime of a projectile set through the function of Season 3.
-
-    In Titanfall 2 it is a key of the projectile. Season 3 has no such key: it takes the value and does nothing with it,
+    In Titanfall 2 the lifetime is a key of the projectile. Season 3 has no such key: it takes the value and does nothing with it,
     and a script that reads it ends the session.
     """
     text = re.sub(r'(?<=\.)(?:' + '|'.join(METHODS) + r')(?=[ \t]*\()', lambda m: METHODS[m[0]], text)

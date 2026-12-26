@@ -45,15 +45,25 @@ def fill_routes(folder, routes):
             path.write_bytes(new.encode('utf-8'))
 
 
-def port(job, folder, pack, models=(), change=None):
-    """Port the marked models of the mod folder and models into 1 pak, and write their places into the texts."""
+def port(job, folder, pack, models=(), change=None, looks=()):
+    """Port the marked models of the mod folder and models into 1 pak, and write their places into the texts.
+
+    looks: names of recolor rules. Their models are ported too, with each look as extra skins (model_looks).
+    """
     import rut_paths
 
     rut_paths.bootstrap()
     import universal_tf2port as tf2port
 
     (source_id, root), = job.sources.items()
-    names = list(dict.fromkeys([*marked_models(folder), *models]))
+    rules = [json.loads((ROOT / f'modules/RePort/porting/recolor_rules/{name}.json').read_text(encoding='utf-8')) for name in looks]
+    names = list(dict.fromkeys([*marked_models(folder), *models, *(m for r in rules for m in r['models'])]))
+    if rules:
+        sys.path.append(str(ROOT / 'modules/RePort/porting'))
+        import model_looks
+
+        first = change or (lambda manifests: manifests)
+        change = lambda manifests: model_looks.add_looks(first(manifests), rules, report=job.report)  # noqa: E731
     routes = tf2port.port_models(names, folder, pack, game=job.game, source_root=root, work=Path(job.work) / 'port', source_id=source_id, change=change, report=job.report)
     fill_routes(folder, routes)
     return routes

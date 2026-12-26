@@ -320,6 +320,15 @@ class Actuation
     {
         return false;
     }
+    // The name of his model, and another one for anybody, also for who is not managed. The same limits as above.
+    virtual std::string model_of(Handle) const
+    {
+        return {};
+    }
+    virtual bool give_model(Handle, const std::string&)
+    {
+        return false;
+    }
     // His model has a clip for the activity, with his stance and weapon as the game would pick it.
     virtual bool has_activity(Handle, std::string_view) const
     {

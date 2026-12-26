@@ -81,7 +81,7 @@ def weapon_classes(name, config, targets, gun):
 
 
 def model_facts(game, model):
-    """The number of skins and the SHA-256 of a source model. The porter adds the camo skins after its own skins."""
+    """The number of skins and the SHA-256 of a source model."""
     found = game.source.named_model(model) if model else None
     if not found:
         return None
@@ -93,6 +93,17 @@ def model_facts(game, model):
         raise ValueError(f'{model} is not a Titanfall 2 model')
     bounds = struct.unpack_from('<6f', data, 108)
     return dict(families=struct.unpack_from('<i', data, 228)[0], sha256=found[2], bounds=dict(mins=bounds[:3], maxs=bounds[3:]), path=path)
+
+
+def camo_rows(text):
+    """The skins that show a camo, from the constants of the source game: (of a pilot, of a gun)."""
+    found = dict(re.findall(r'^\s*global const int (\w+)_SKIN_INDEX_CAMO\s*=\s*(\d+)', text, re.M))
+    return int(found['PILOT']), int(found['WEAPON'])
+
+
+def camo_row(row, families):
+    """The skin of a model that shows a camo, -1 for a model without it."""
+    return row if row < families else -1
 
 
 def route(model, sha256):
@@ -211,6 +222,7 @@ def build_catalog(game, target):
     catalog = {k: {} for k in groups.split()}
     passives = [r for r in game.table('pilot_passives') if not r['hidden']]
     kits = [r['passive'] for r in passives]
+    pilot_camo, gun_camo = camo_rows(game.text('scripts/vscripts/sh_consts.gnut'))
 
     def weapon(name, slot, gun=False):
         text, config = game.config(name)
@@ -222,9 +234,8 @@ def build_catalog(game, target):
         )
         world, view = (model_facts(game, config.get(k)) if gun else None for k in ('playermodel', 'viewmodel'))
         if world and view:
-            # The porter adds the camos after the skins of each model, and a few guns have more skins in the world than in the hands.
             row.update(
-                baseSkinIndex=0, camoSkinIndex=view['families'], previewCamoSkinIndex=world['families'],
+                baseSkinIndex=0, camoSkinIndex=camo_row(gun_camo, view['families']), previewCamoSkinIndex=camo_row(gun_camo, world['families']),
                 skinFamilies=min(world['families'], view['families']),
             )
         return row
@@ -250,7 +261,8 @@ def build_catalog(game, target):
             catalog['pilot'][name] = dict(
                 bodyModel=route(pilot['body'], body['sha256']), armsModel=route(pilot['arms'], arms['sha256']),
                 playerSettings=pilot_classes.routes(name)['player'], baseSkinIndex=0,
-                skinFamilies=body['families'], armsSkinFamilies=arms['families'], passiveMods=named_blocks(text, kits),
+                camoSkinIndex=camo_row(pilot_camo, body['families']), armsCamoSkinIndex=camo_row(pilot_camo, arms['families']),
+                passiveMods=named_blocks(text, kits),
             )
         tactical = catalog['tactical'].get(row['tactical']) or weapon(row['tactical'], 'tactical')
         catalog['suit'][family] = {
@@ -293,7 +305,8 @@ def build_catalog(game, target):
         text = game.words(row['description'])
         catalog['camo'][str(index)] = dict(
             label=game.words(row['name']), description='' if text.startswith('#') else text, image=row['image'],
-            sourceIndex=index, camoIndex=index, category=row['category'], categoryLabel=game.words(f'#MENU_TITAN_CAMO_CATEGORY_{row["category"]}'),
+            # The texture of the pattern, not a number: the engine's number depends on the mods that are on.
+            camoTexture=row['image'] if index else '', camoIndex=index, category=row['category'], categoryLabel=game.words(f'#MENU_TITAN_CAMO_CATEGORY_{row["category"]}'),
         )
     guns = {name: row for group in GUNS for name, row in catalog[group].items()}
     paints = max((row['category'] for row in camos), default=0) + 1
@@ -301,7 +314,7 @@ def build_catalog(game, target):
         # A warpaint is a skin of the gun's own model, so a model without that skin cannot show it.
         if row['skinIndex'] < guns.get(row['weaponRef'], {}).get('skinFamilies', 0):
             catalog['camo'][row['ref']] = dict(
-                label=game.words(row['name']), description='', image=row['image'], sourceIndex=-1, camoIndex=0, weaponSkinIndex=row['skinIndex'],
+                label=game.words(row['name']), description='', image=row['image'], camoTexture='', camoIndex=0, weaponSkinIndex=row['skinIndex'],
                 parents=[row['weaponRef']], category=paints, categoryLabel=game.words('#ITEM_TYPE_WEAPON_SKIN'),
             )
     scheme = Scheme(game.text('resource/basemodui_scheme.res'))
@@ -341,7 +354,7 @@ def build_catalog(game, target):
             boost='resource_tf2_boost', firstBoost=FIRST_BOOST if FIRST_BOOST in catalog['boost'] else next(iter(catalog['boost']), ''),
             dataFields=[f for f in SAVED if f in names] + [f for f in names if f not in SAVED],
         ),
-        _fields=fields, _defaults=defaults, _camoCount=len(camos), _applyFields=names,
+        _fields=fields, _defaults=defaults, _applyFields=names,
         _weaponSwapGroups=[['secondary', 'weapon3']],
         _preview=preview, _ownKits=list(OWN_KITS),
         _order={k: list(v) for k, v in catalog.items()},
@@ -370,9 +383,7 @@ def squirrel(value, key='', aliases={}):
 def catalog_script(catalog, aliases):
     names = (*SWATCHES, 'rui/borders/menu_border_button')
     cases = ''.join(f' case {json.dumps(n)}: return ${json.dumps(aliases.get(n, n))}\n' for n in names)
-    families = {row[model]: row[count] for row in catalog['pilot'].values() for model, count in (('bodyModel', 'skinFamilies'), ('armsModel', 'armsSkinFamilies'))}
-    skins = ''.join(f' case ${json.dumps(model)}: return {count} + sourceIndex - 1\n' for model, count in families.items())
-    return SCRIPT % dict(catalog=squirrel(catalog, aliases=aliases), cases=cases, skins=skins, camos=catalog['_camoCount'])
+    return SCRIPT % dict(catalog=squirrel(catalog, aliases=aliases), cases=cases)
 
 
 SCRIPT = """untyped
@@ -380,7 +391,6 @@ SCRIPT = """untyped
 global function TF2PilotLoadouts_GetCatalog
 global function TF2PilotLoadouts_NewCatalog
 global function TF2PilotLoadouts_ImageForName
-global function TF2Loadout_GetSourceCamoSkin
 
 struct
 {
@@ -396,19 +406,6 @@ table function TF2PilotLoadouts_GetCatalog()
   file.built = true
  }
  return file.catalog
-}
-
-// 0 without a camo, -1 for a model or a camo that is not known.
-int function TF2Loadout_GetSourceCamoSkin(asset model, int sourceIndex)
-{
- if (sourceIndex <= 0)
-  return 0
- if (sourceIndex >= %(camos)d)
-  return -1
- switch (model)
- {
-%(skins)s }
- return -1
 }
 
 asset function TF2PilotLoadouts_ImageForName(string sourcePath)

@@ -23,8 +23,8 @@ import npc_mods  # noqa: E402
 import port_sounds  # noqa: E402
 import rui_hud  # noqa: E402
 import universal_map_color_correction_conversion as colors  # noqa: E402
-import source_cloak  # noqa: E402
 import source_bloom  # noqa: E402
+import source_cloak  # noqa: E402
 import source_entity_colors  # noqa: E402
 import universal_mod_files as mod_files  # noqa: E402
 import universal_mod_merge as texts  # noqa: E402

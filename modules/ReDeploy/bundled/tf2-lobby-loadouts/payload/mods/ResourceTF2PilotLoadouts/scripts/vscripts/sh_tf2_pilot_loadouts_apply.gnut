@@ -165,7 +165,7 @@ bool function TF2PilotLoadouts_ApplyCommand(entity player, array<string> args)
   player.SetBodyModelOverride(body)
   player.SetArmsModelOverride(expect asset( pilot.armsModel ))
   int camo = "camoIndex" in selected ? expect int( selected.camoIndex.camoIndex ) : 0
-  TF2Loadout_SetCamo(player, expect int( pilot.baseSkinIndex ), TF2Loadout_GetSourceCamoSkin(body, 1), camo)
+  TF2Loadout_SetCamo(player, expect int( pilot.baseSkinIndex ), expect int( pilot.camoSkinIndex ), camo)
  }
  foreach (string field in weapons)
  {
@@ -202,6 +202,8 @@ bool function TF2PilotLoadouts_ApplyCommand(entity player, array<string> args)
     TF2Loadout_SetCamo(weapon, expect int( paint.weaponSkinIndex ), -1, 0)
    else
     TF2Loadout_SetCamo(weapon, expect int( record.baseSkinIndex ), expect int( record.camoSkinIndex ), camo)
+   weapon.SetWeaponSkin(weapon.GetSkin())
+   weapon.SetWeaponCamo(weapon.GetCamo())
   }
  }
  ResourcePilotHealth_SetFastRegen(player, passives.contains("pas_fast_health_regen"))

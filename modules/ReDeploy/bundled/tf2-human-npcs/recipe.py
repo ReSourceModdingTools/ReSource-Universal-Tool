@@ -12,6 +12,7 @@ import npc_mods  # noqa: E402
 HERE = Path(__file__).resolve().parent
 FOLDER = 'mods/TFIMCRifleGrunt'
 PACK = 'tf2_human_npcs'
+LOOKS = ('imc_grunt_tf2', 'militia_grunt_tf2', 'grunt_specialist_tf2')
 
 
 def build(job):
@@ -19,6 +20,6 @@ def build(job):
     npc_mods.edit_scripts(job.game, folder, HERE / 'edits/scripts.json')
     npc_mods.add_types(job.game, folder)
     npc_mods.edit_types(job.game, folder, HERE / 'edits/settings.json')
-    routes = npc_mods.port(job, folder, PACK)
+    routes = npc_mods.port(job, folder, PACK, looks=LOOKS)
     npc_mods.route_settings(job.game, folder, routes)
     npc_mods.sounds(job, folder, PACK, stock=['ai/_ai_soldiers.gnut'])

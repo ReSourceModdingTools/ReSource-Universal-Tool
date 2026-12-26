@@ -110,11 +110,15 @@ class Statistics(unittest.TestCase):
 
 
 class Catalog(unittest.TestCase):
-    def test_a_shared_model_is_one_case(self):
-        pilot = dict(bodyModel='mdl/a.rmdl', skinFamilies=2, armsModel='mdl/b.rmdl', armsSkinFamilies=3)
-        text = catalog.catalog_script({'pilot': {'m': pilot, 'f': pilot}, '_camoCount': 4}, {})
-        self.assertEqual(text.count('case $"mdl/a.rmdl"'), 1)
-        self.assertIn('sourceIndex >= 4', text)
+    def test_the_camo_skins_come_from_the_source_game(self):
+        text = 'global const int PILOT_SKIN_INDEX_CAMO = 3\nglobal const int TITAN_SKIN_INDEX_CAMO = 2\n global const int WEAPON_SKIN_INDEX_CAMO  =  4 // x'
+        self.assertEqual(catalog.camo_rows(text), (3, 4))
+        self.assertEqual([catalog.camo_row(1, n) for n in (1, 2, 5)], [-1, 1, 1])
+
+    def test_1_function_puts_every_camo_on_and_no_script_counts_skins(self):
+        text = {p.name: p.read_text(encoding='utf8') for p in PAYLOAD.rglob('*.*nut')}
+        self.assertEqual([n for n, t in text.items() if 'RePaintCompanion_GetCamoIndex(' in t], ['sh_tf2_pilot_loadouts_precache.gnut'])
+        self.assertFalse([n for n, t in text.items() if re.search(r'[cC]amoSkin\w*\s*[^\n]{0,4}\+|GetSourceCamoSkin|sourceIndex', t)])
 
     def test_a_pilot_without_a_row_takes_the_suit_with_its_body(self):
         rows = [dict(id=f'{f}_male', family=f, body=b) for f, b in (('a', 'models/x.mdl'), ('b', 'models/y.mdl'), ('c', 'models\\Y.mdl'), ('d', 'models/z.mdl'))]

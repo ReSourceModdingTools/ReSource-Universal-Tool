@@ -22,6 +22,10 @@
     {
       "from": "plugins/material_runtime_plugin/script/scripts/vscripts/cl_resource_material_weak_spots.gnut",
       "to": "mods/ResourceMaterial/scripts/vscripts/cl_resource_material_weak_spots.gnut"
+    },
+    {
+      "from": "plugins/material_runtime_plugin/script/scripts/vscripts/sv_resource_material_weak_spots.gnut",
+      "to": "mods/ResourceMaterial/scripts/vscripts/sv_resource_material_weak_spots.gnut"
     }
   ]
 }

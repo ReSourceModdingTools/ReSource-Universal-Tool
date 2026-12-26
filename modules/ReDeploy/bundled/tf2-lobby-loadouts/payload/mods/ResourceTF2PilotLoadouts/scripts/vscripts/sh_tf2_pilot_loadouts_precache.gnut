@@ -3,6 +3,11 @@ untyped
 global function TF2PilotLoadouts_PrecacheModels
 global function TF2Loadout_SetCamo
 
+struct
+{
+ table<string, bool> missing
+} file
+
 // Only what the menu itself owns. The mods that bring guns and pilots precache their own.
 void function TF2PilotLoadouts_PrecacheModels()
 {
@@ -14,10 +19,28 @@ void function TF2PilotLoadouts_PrecacheModels()
  PrecacheModel($"mdl/dev/empty_model.rmdl")
 }
 
-// The only place that puts a camo on a pilot, arms or gun. camo: its number, 0 for none. camoSkin: the model's first
-// skin with a camo, -1 when it has none. ownSkin: the skin without a camo.
+// The only place that puts a camo on a pilot or gun. camo: its number in the catalog, 0 for none. camoSkin: the skin of
+// the model that shows a camo, -1 when it has none. ownSkin: the skin without a camo.
 void function TF2Loadout_SetCamo(entity model, int ownSkin, int camoSkin, int camo)
 {
- model.SetSkin(camo > 0 && camoSkin >= 0 ? camoSkin + camo - 1 : ownSkin)
- model.SetCamo(-1)
+ int pattern = camoSkin >= 0 ? TF2Loadout_GetCamoPattern(camo) : -1
+ model.SetSkin(pattern >= 0 ? camoSkin : ownSkin)
+ model.SetCamo(pattern)
+}
+
+// The engine's number of a camo, -1 for none. It depends on the mods that are on, so it is asked for each time.
+int function TF2Loadout_GetCamoPattern(int camo)
+{
+ table camos = expect table(TF2PilotLoadouts_GetCatalog().camo)
+ string id = string(camo)
+ if (camo <= 0 || !(id in camos))
+  return -1
+ string texture = expect string(camos[id].camoTexture)
+ int pattern = RePaintCompanion_GetCamoIndex(texture)
+ if (pattern < 0 && !(texture in file.missing))
+ {
+  file.missing[texture] <- true
+  printt("Loadout menu: no active mod has the camo", texture)
+ }
+ return pattern
 }

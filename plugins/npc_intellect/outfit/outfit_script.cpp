@@ -6,7 +6,8 @@
 
 namespace npci
 {
-void register_outfit(Registry& registry, OutfitBook& book, AssignRole assign, Problems* problems)
+void register_outfit(Registry& registry, OutfitBook& book, AssignRole assign, AssignRole wear, ModelOf model,
+                     Problems* problems)
 {
     using Kind = Value::Kind;
     ScriptEntries entries(registry, "outfit", problems);
@@ -58,6 +59,34 @@ void register_outfit(Registry& registry, OutfitBook& book, AssignRole assign, Pr
                     [assign = std::move(assign)](const Value& args, Value&, std::string& error) {
                         return assign(args.entity_or("soldier", kNoHandle), std::string(args.text_or("role", "")),
                                       error);
+                    });
+
+    entries.command("wear_skin", "Gives an NPC a skin of its model by name. Empty: the first one",
+                    {soldier, needs("skin", Kind::text, {})}, Kind::none,
+                    [wear = std::move(wear)](const Value& args, Value&, std::string& error) {
+                        return wear(args.entity_or("soldier", kNoHandle), std::string(args.text_or("skin", "")), error);
+                    });
+    entries.query("skins", "The row of skins in outfit.json for an NPC: its id and the share of each skin by name",
+                  {soldier}, Kind::table, [read, model = std::move(model)](const Value& args, Value& out, std::string&) {
+                      out = Value::object();
+                      const SkinRow* const row = read->skins_of(model(args.entity_or("soldier", kNoHandle)));
+                      if (!row)
+                          return true;
+                      Value shares = Value::object();
+                      for (const auto& [skin, share] : row->shares)
+                          shares.set(skin, Value::num(share));
+                      out.set("id", Value::str(row->id)).set("shares", std::move(shares));
+                      return true;
+                  });
+    entries.command("skin_share", "How many of those who come next wear a skin, against the other shares of its row",
+                    {needs("row", Kind::text, "row of skins in outfit.json"), needs("skin", Kind::text, {}),
+                     needs("share", Kind::number, "0: nobody")},
+                    Kind::none, [write = &book](const Value& args, Value&, std::string& error) {
+                        if (write->set_skin_share(args.text_or("row", ""), args.text_or("skin", ""),
+                                                  args.number_or("share", 0)))
+                            return true;
+                        error = "outfit.json has no such skin, or the share is below 0";
+                        return false;
                     });
 
     entries.event("outfit.assigned", "A soldier got his outfit",

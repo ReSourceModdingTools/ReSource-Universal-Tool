@@ -5,9 +5,14 @@ const string REAPER_TICK_SETTINGS = "npc_frag_drone_tf2_can"
 const float REAPER_TICK_AIR_TIME = 3.0
 const array<asset> ROBOT_MODELS = [
     $"@models/robots/spectre/imc_spectre.mdl@",
+    $"@models/robots/spectre/spectre_corporate.mdl@",
     $"@models/robots/stalker/robot_stalker.mdl@",
     $"@models/robots/super_spectre/super_spectre_v1.mdl@",
     $"@models/robots/drone_frag/drone_frag.mdl@",
+    $"@models/robots/marvin/marvin.mdl@",
+    $"@models/robots/drone_air_attack/drone_air_attack_plasma.mdl@",
+    $"@models/robots/drone_air_attack/drone_air_attack_rockets.mdl@",
+    $"@models/robots/aerial_unmanned_worker/aerial_unmanned_worker.mdl@",
     $"@models/robots/spectre/spectre_assault_d_gib_leg_l.mdl@",
     $"@models/robots/spectre/spectre_assault_d_gib_leg_r.mdl@",
     $"@models/robots/spectre/spectre_assault_d_gib_arm_l.mdl@",

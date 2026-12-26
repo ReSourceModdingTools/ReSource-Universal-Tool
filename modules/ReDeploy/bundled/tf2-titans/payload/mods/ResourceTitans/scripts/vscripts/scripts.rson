@@ -1,0 +1,5 @@
+When: "SERVER || UI"
+Scripts:
+[
+    sh_resource_titan_looks.gnut
+]

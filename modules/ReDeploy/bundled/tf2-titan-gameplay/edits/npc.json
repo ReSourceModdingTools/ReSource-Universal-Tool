@@ -714,7 +714,7 @@
 			"in": "CalculateHealthFloorForDamage",
 			"at": "^if \\( IsRodeoDamageFromBatteryPack",
 			"do": "uncomment",
-			"to": "^\\*/$"
+			"to": "return minint"
 		},
 		{
 			"in": "TitanSegmentedHealth_OnDamage_Thread",
@@ -740,8 +740,9 @@
 			"do": "uncomment",
 			"to": "^\\}",
 			"words": {
-				"GetBodyGroupNameFromHitboxId": "GetBodygroupNameFromHitboxId",
-				"bodyGroup == null": "bodyGroup == \"\""
+				"string bodyGroup = titan.GetBodyGroupNameFromHitboxId": "string ornull found = titan.GetBodygroupNameFromHitboxId",
+				"bodyGroup == null": "found == null",
+				"\n#if MP\n": "\n\tstring bodyGroup = expect string( found )\n#if MP\n"
 			}
 		},
 		{

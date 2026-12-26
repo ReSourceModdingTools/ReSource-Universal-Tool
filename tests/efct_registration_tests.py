@@ -1,5 +1,6 @@
 """Effect packages that crash the game are refused: a child after its parent, or a material without the form a trail asks for."""
 
+import json
 from pathlib import Path
 import sys
 import tempfile
@@ -85,6 +86,7 @@ class Registration(unittest.TestCase):
                 stage(top, card)
             self.assertFalse((Path(top) / 'mod').exists())
             stage(top, card, strip)
+            self.assertFalse((Path(top) / 'mod/resource_requirements.json').exists())
         self.assertEqual([(trail['material'], 'ptcs')], efct_pack.check_materials(effects, set()))
 
     @unittest.skipUnless(efct_pack.host_executable().is_file(), 'needs the RUT host')
@@ -106,6 +108,18 @@ class Registration(unittest.TestCase):
             pak.write_bytes(efct_pack.pack(document))
             made = efct_pack.effects_of(pak)[0]['elements']
         self.assertEqual({e['name']: e.get('fallback', '') for e in made}, {'rut_test/grandchild': '', 'rut_test/child': 'rut_test/cheap', 'rut_test/parent': ''})
+
+    def test_a_mod_with_a_camo_list_says_that_it_needs_the_plugin(self):
+        with tempfile.TemporaryDirectory() as top, unittest.mock.patch.object(tf2port.Tools, 'list', lambda self, paks: [
+                {'type': 'txls', 'guid': tf2port.name_guid('texture_list/camo_skins/x.rpak')}]):
+            pak, needs = Path(top) / 'x.rpak', Path(top) / 'mod/resource_requirements.json'
+            pak.write_bytes(b'')
+            needs.parent.mkdir()
+            needs.write_text('{"format": "resource-mod-requirements-v1", "files": [1]}')
+            for platform in ('Win64', 'Win64_server'):
+                tf2port.stage_paks([pak], needs.parent, platform)
+            self.assertEqual({'format': 'resource-mod-requirements-v1', 'files': [1], 'plugins': [
+                {'file': 'ResourceRePaintCompanion.dll', 'contract': 1}]}, json.loads(needs.read_text()))
 
 
 if __name__ == '__main__':

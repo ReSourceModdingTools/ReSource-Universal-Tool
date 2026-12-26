@@ -778,6 +778,7 @@ def check_effects(paks, game=None, report=lambda text: None):
     """Refuse paks, in load order, with effects that crash the game: while it loads, or when they play.
 
     game: the game folder. A material that neither the paks nor the game have is then reported.
+    Returns {pak: its assets}.
     """
     _porter_modules()
     from efct_pack import check_materials, check_registration, material_asset
@@ -786,7 +787,7 @@ def check_effects(paks, game=None, report=lambda text: None):
     rows = {p: tools.list([p]) for p in paks}
     effects = check_registration([p for p in paks if any(row['type'] == 'efct' for row in rows[p])])
     if not effects:
-        return
+        return rows
     elsewhere = check_materials(effects, {int(row['guid'], 16) for found in rows.values() for row in found if row.get('guid')})
     if game and elsewhere:
         def materials(pak):
@@ -799,6 +800,17 @@ def check_effects(paks, game=None, report=lambda text: None):
         known = set().union(*side_by_side(materials, sorted((Path(game) / 'paks/Win64').glob('*.rpak'))))
         if absent := [f'{name} ({kind})' for name, kind in elsewhere if name_guid(material_asset(name, kind)) not in known]:
             report('No pak has these particle materials: ' + ', '.join(absent))
+    return rows
+
+
+def require_plugin(folder, file, contract=1):
+    """Say in the requirements of a mod that it needs this plugin. What they already say stays."""
+    path = Path(folder) / 'resource_requirements.json'
+    data = json.loads(path.read_text(encoding='utf-8')) if path.is_file() else {'format': 'resource-mod-requirements-v1'}
+    plugins = data.setdefault('plugins', [])
+    if all(row['file'].casefold() != file.casefold() for row in plugins):
+        plugins.append({'file': file, 'contract': contract})
+        path.write_text(json.dumps(data, indent=2) + '\n', encoding='utf-8', newline='\n')
 
 
 def bind_streams(pak, target, directory, streams):
@@ -825,7 +837,7 @@ def stage_paks(paks, folder, platform, preload=True, *, installed=None, game=Non
     game, report: see check_effects.
     """
     paks = [Path(p) for p in paks]
-    check_effects(paks, game, report)
+    content = check_effects(paks, game, report)
     target = Path(folder) / redeploy.PAKS_DIR / platform
     target.mkdir(parents=True, exist_ok=True)
     for pak in paks:
@@ -840,6 +852,10 @@ def stage_paks(paks, folder, platform, preload=True, *, installed=None, game=Non
                 (target / stream).unlink(missing_ok=True)
         place = f'{redeploy.MODS_DIR}/{installed or Path(folder).name}/{redeploy.PAKS_DIR}/{home.name}'
         bind_streams(pak, target / pak.name, place, streams)
+    import port_camos
+
+    if any(row.get('guid') and guid_key(row['guid']) == name_guid(port_camos.list_route(p.stem)) for p in paks for row in content[p]):
+        require_plugin(folder, port_camos.PLUGIN_FILE)
     if preload:
         rows = ''.join(f'    {Path(p).name}\n' for p in paks)
         (target / redeploy.PAKS['preload_list']).write_text(f'{redeploy.PAKS["preload_key"]}:\n[\n{rows}]\n', encoding='utf-8', newline='\n')

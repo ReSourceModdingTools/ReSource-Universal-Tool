@@ -38,7 +38,7 @@
   [
    452,
    3,
-   "expect int( getconsttable().eStatusEffect[ \"thermite\" ] )"
+   "expect int( expect table( getconsttable().eStatusEffect )[ \"thermite\" ] )"
   ]
  ]
 }

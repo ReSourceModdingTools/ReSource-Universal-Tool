@@ -251,15 +251,9 @@ def parser():
         help='Use Basic model defaults for direct map materials absent from source packages',
     )
     command.add_argument(
-        '--convert-camos',
-        action=argparse.BooleanOptionalAction,
-        default=None,
-        help='Automatically convert supported source camo palettes, materials and model skin families (default)',
-    )
-    command.add_argument(
-        '--camo-palette',
-        metavar='JSON',
-        help='Ordered source camo registry; automatically discovered from source exports when omitted',
+        '--camo-list',
+        metavar='FILE',
+        help='Ordered list of the source camo patterns; found in the source packages when omitted',
     )
     command.add_argument(
         '--reuse-animation-project',
@@ -481,14 +475,10 @@ def selection_options(args):
     options['deduplicate'] = choice if choice is not None else plan.get('deduplicate', True)
     if type(options['deduplicate']) is not bool:
         raise ValueError('deduplicate must be Boolean.')
-    camo_choice = getattr(args, 'convert_camos', None)
-    options['convert_camos'] = camo_choice if camo_choice is not None else plan.get('convert_camos', True)
-    if type(options['convert_camos']) is not bool:
-        raise ValueError('convert_camos must be Boolean')
-    camo_palette = getattr(args, 'camo_palette', None) or plan.get('camo_palette')
-    if camo_palette is not None and not isinstance(camo_palette, str):
-        raise ValueError('camo_palette must be a path')
-    options['camo_palette'] = str(Path(camo_palette).resolve(strict=True)) if camo_palette else None
+    camo_list = getattr(args, 'camo_list', None) or plan.get('camo_list')
+    if camo_list is not None and not isinstance(camo_list, str):
+        raise ValueError('camo_list must be a path')
+    options['camo_list'] = str(Path(camo_list).resolve(strict=True)) if camo_list else None
     options['physics_mode'] = getattr(args, 'physics', None) or plan.get('physics_mode', 'omit')
     options['material_policy'] = getattr(args, 'material_policy', None) or plan.get('material_policy', 'compatible')
     options['source_materials_only'] = getattr(args, 'source_materials_only', False) or plan.get(
@@ -754,7 +744,7 @@ def execute(args, emit, cancel):
         core.check_cancel(cancel)
         view = packages.manifest_core.View()
         manifest, data = core.merge_projects(
-            sources, output, args.name, deduplicate=args.deduplicate, link=args.link, view=view
+            sources, output, args.name, deduplicate=args.deduplicate, link=args.link, view=view, emit=emit
         )
         packages.prepare_packing_inputs(manifest, data['assetsDir'], view=view)
         report = output / 'deduplication.json'

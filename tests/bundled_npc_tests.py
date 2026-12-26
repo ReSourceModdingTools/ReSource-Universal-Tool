@@ -218,17 +218,6 @@ class WeakSpots(unittest.TestCase):
         self.assertEqual(new[types : types + 4], b'\1\2\2\2')
         self.assertEqual(new[0x100 : len(old)], old[0x100:])
 
-    def test_camo_skins_have_names(self):
-        import source_customization
-
-        metadata = {f'0x{guid:016x}': {'glueFlags': '0x40000', 'shaderType': 'sknp'} for guid in (1, 2)}
-        new = self.studio(2, ['elite'])
-        for family in range(2):
-            new, _ = source_customization.append_skin_families(new, metadata, layer_count=3, base_family=family)
-        self.assertEqual(model_states.skin_names(new), ['', 'elite', 'skin2', 'skin3', 'skin4', 'skin5'])
-        self.assertEqual(self.rows(new)[:2], [(0, 1), (1, 0)])
-        self.assertEqual(len(set(self.rows(new))), 6)
-
     def test_a_port_with_a_marker(self):
         from porting_core import shader_module
         from resource_model.identity import asset_guid

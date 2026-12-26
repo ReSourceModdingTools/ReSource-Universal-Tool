@@ -45,7 +45,7 @@
   },
   "dedup": {
     "texture_alias_safe_types": {
-      "_doc": "Asset types whose payload texture references are all known to the deduplicator (material/shader/model/rig/sequence references are rewritten; texture content aliasing is disabled when any other type is present).",
+      "_doc": "Asset types whose payload texture references are all known to the deduplicator (material/shader/model/rig/sequence references are rewritten; a texture named by a texture list keeps its identity; texture content aliasing is disabled when any other type is present).",
       "types": [
         "shdr",
         "shds",
@@ -53,7 +53,8 @@
         "matl",
         "mdl_",
         "arig",
-        "aseq"
+        "aseq",
+        "txls"
       ]
     }
   },

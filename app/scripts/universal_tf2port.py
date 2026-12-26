@@ -816,13 +816,29 @@ def bind_streams(pak, target, directory, streams):
     Path(target).write_bytes(relocate(Path(pak).read_bytes(), directory, streams)[0])
 
 
+CREATED = 8  # RPak header: creation time
+
+
+def newer_than_installed(pak, mod):
+    """Date a pak after everything the mod has in the game now. Of 2 loaded paks with the same asset the game uses the newer one."""
+    def created(path):
+        with path.open('rb') as stream:
+            return struct.unpack_from('<q', stream.read(CREATED + 8), CREATED)[0]
+
+    if there := [created(p) for p in Path(mod).glob(f'{redeploy.PAKS_DIR}/*/*.rpak')]:
+        if created(pak) <= max(there):
+            with pak.open('r+b') as stream:
+                stream.seek(CREATED)
+                stream.write(struct.pack('<q', max(there) + 1))
+
+
 def stage_paks(paks, folder, platform, preload=True, *, installed=None, game=None, report=lambda text: None):
     """Copy paks and their stream files into a mod folder and list them for loading. The list is written for exactly these paks.
 
     A pak names the place of its stream files, and only a game that draws opens them. So all platforms of a mod folder use 1 copy.
 
     installed: the name of the mod folder in the game, when this folder has another one for now.
-    game, report: see check_effects.
+    game, report: see check_effects. With the game a pak is also dated after the ones it replaces there.
     """
     paks = [Path(p) for p in paks]
     check_effects(paks, game, report)
@@ -840,6 +856,8 @@ def stage_paks(paks, folder, platform, preload=True, *, installed=None, game=Non
                 (target / stream).unlink(missing_ok=True)
         place = f'{redeploy.MODS_DIR}/{installed or Path(folder).name}/{redeploy.PAKS_DIR}/{home.name}'
         bind_streams(pak, target / pak.name, place, streams)
+        if game:
+            newer_than_installed(target / pak.name, Path(game) / redeploy.MODS_DIR / (installed or Path(folder).name))
     if preload:
         rows = ''.join(f'    {Path(p).name}\n' for p in paks)
         (target / redeploy.PAKS['preload_list']).write_text(f'{redeploy.PAKS["preload_key"]}:\n[\n{rows}]\n', encoding='utf-8', newline='\n')

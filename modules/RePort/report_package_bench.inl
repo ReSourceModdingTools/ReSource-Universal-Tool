@@ -108,9 +108,8 @@
                 stage::PlanRow r;
                 r.kind = "Skins";
                 r.detail = port_count(view.facts->skins, "skin");
-                r.to = pref("convert-camos", "true") == "true" ? "With source camos" : "Without source camos";
-                r.note = "Skin families kept";
-                r.tip = "Click for the source camo setting";
+                r.to = "All skins kept";
+                r.tip = "The model keeps its skins and their numbers. Click for the camo list";
                 if (row(-1, r))
                     view.tab = 1, view.shownTab = -1, g_portTutorialMore = true;
             }

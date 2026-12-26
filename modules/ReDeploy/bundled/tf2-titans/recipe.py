@@ -35,4 +35,4 @@ def build(job):
     pak, _ = character_models.port(characters, PACK, props=[n for n in present if n not in characters], tools=tools, source=source,
                                    profile=profile, game=job.game, work=job.work / 'models', report=job.report)
     for platform in profile['port']['platforms']:
-        tf2port.stage_paks([pak], job.output / FOLDER, platform)
+        tf2port.stage_paks([pak], job.output / FOLDER, platform, game=job.game, report=job.report)

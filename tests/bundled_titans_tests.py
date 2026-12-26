@@ -5,7 +5,9 @@ Usage: python tests/bundled_titans_tests.py
 
 from pathlib import Path
 from types import SimpleNamespace
+import struct
 import sys
+import tempfile
 import unittest
 from unittest import mock
 
@@ -18,6 +20,7 @@ import titan_classes  # noqa: E402
 import titan_damage  # noqa: E402
 import titan_npcs  # noqa: E402
 import titans  # noqa: E402
+import universal_tf2port as tf2port  # noqa: E402
 from pilots import character_models  # noqa: E402
 
 PLAYERS, NPCS = 'scripts/players/mp/', 'scripts/aisettings/'
@@ -180,6 +183,21 @@ void function ClTitanAtlas_Init( asset titan_model )
         self.assertEqual({name: titan_npcs.MODEL.search(text)[2] for name, text in found.items()},
                          {'npc_titan_a': 'models/t/one.mdl', 'npc_titan_b': 'models/t/two.mdl'})
         self.assertEqual(missing, {'npc_titan_c': 'none'})
+
+    def test_a_rebuilt_pak_is_newer_than_the_ones_it_replaces(self):
+        def write(path, created):
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_bytes(struct.pack('<4sHHq', b'RPak', 8, 0, created))
+            return path
+
+        with tempfile.TemporaryDirectory() as folder:
+            mod = Path(folder) / 'mods/Mod'
+            pak = write(Path(folder) / 'own.rpak', 5)
+            tf2port.newer_than_installed(pak, mod)
+            self.assertEqual(struct.unpack_from('<q', pak.read_bytes(), 8)[0], 5)
+            write(mod / 'paks/Win64/own.rpak', 5), write(mod / 'paks/Win64_server/part.rpak', 9)
+            tf2port.newer_than_installed(pak, mod)
+            self.assertEqual(struct.unpack_from('<q', pak.read_bytes(), 8)[0], 10)
 
 
 if __name__ == '__main__':

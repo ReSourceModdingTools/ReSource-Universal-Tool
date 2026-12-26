@@ -68,7 +68,10 @@ void function ResourceTitanHUD_ReadPilotArms( table catalog )
         names.append( expect string( name ) )
     names.sort()
     foreach ( string name in names )
-        file.pilotArms.append( expect asset( pilots[ name ].armsModel ) )
+    {
+        table pilot = expect table( pilots[ name ] )
+        file.pilotArms.append( expect asset( pilot.armsModel ) )
+    }
 }
 
 // The body in the cockpit, as in Titanfall 2 the arms of the player's last Pilot. The arms of a character that is no Pilot of

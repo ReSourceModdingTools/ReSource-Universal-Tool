@@ -40,12 +40,22 @@ def _own(pattern, name, texts):
     return ''
 
 
+def _with_body(text, model):
+    """The type with this body. The source game gives every Titan the body of its class when it spawns. Season 3 cannot
+    change the body of an NPC, so the type names it from the start."""
+    text = flat(text)
+    if MODEL.search(text):
+        return MODEL.sub(lambda m: f'{m[1]}"{model}"', text)
+    return text.replace('{', f'{{\n\tDefaultModelName\t\t\t"{model}"', 1)
+
+
 def types(names, read, classes):
-    """({type: text}, {type: class}): the types that can be spawned, and those whose class the source game does not have."""
+    """({type: text}, {type: class}): the types that can be spawned, and those whose class the source game does not have.
+    classes: {class: its body}."""
     texts = {m[1]: read(name) for name in sorted(names) if (m := TYPE.fullmatch(name))}
     plain = {name: flat(text) for name, text in texts.items()}
     missing = {name: ident for name in plain if (ident := _own(CLASS, name, plain)) not in classes}
-    return {name: text for name, text in texts.items() if name not in missing}, missing
+    return {name: _with_body(text, classes[_own(CLASS, name, plain)]) for name, text in texts.items() if name not in missing}, missing
 
 
 def behaviors(texts):

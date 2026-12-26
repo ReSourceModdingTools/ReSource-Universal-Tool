@@ -138,7 +138,7 @@ def build(job):
     common = rui_hud.newest(Path(root) / rui_hud.SOURCE_PAKS, 'common', source.data['patch_suffix'])
     properties = table(tools, common, 'titan_properties', job.work / 'table')
     label = labels(job, files)
-    kinds = npc_types(job, folder, files, {row['id'] for row in rows}, routes, label)
+    kinds = npc_types(job, folder, files, {row['id']: row['settings']['global']['bodymodel'] for row in rows}, routes, label)
     for row in rows:
         for values in (row['settings']['global'], *row['settings']['mods'].values()):
             values.update({key: label(value) for key, value in values.items() if key.casefold() == 'printname'})

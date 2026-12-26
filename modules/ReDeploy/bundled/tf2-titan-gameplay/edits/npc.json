@@ -44,8 +44,7 @@
 			"to": "soul\\.soul\\.titanLoadout = npc\\.ai\\.titanSpawnLoadout",
 			"words": {
 				"GiveTitanLoadout(": "ResourceTF2Titan_GiveLoadout(",
-				"string playerSettings = expect string(  npc.Dev_GetAISettingByKeyField( \"npc_titan_player_settings\" ) )": "asset playerSettings = ResourceTF2Titan_Settings( expect string( npc.Dev_GetAISettingByKeyField( \"npc_titan_player_settings\" ) ) )",
-				"GetPlayerSettingsAssetForClassName( playerSettings, \"bodymodel\" )": "GetGlobalSettingsAsset( playerSettings, \"bodyModel\" )",
+				"\tstring playerSettings = expect string(  npc.Dev_GetAISettingByKeyField( \"npc_titan_player_settings\" ) )\n\tasset modelName = GetPlayerSettingsAssetForClassName( playerSettings, \"bodymodel\" )\n\tif ( npc.GetModelName() != modelName )\n\t\tnpc.SetModel( modelName )\n": "",
 				"GetTitanCamoIndexFromLoadoutAndPrimeStatus(": "ResourceTF2Titan_CamoIndex(",
 				"GetTitanSkinIndexFromLoadoutAndPrimeStatus(": "ResourceTF2Titan_SkinIndex(",
 				"GetTitanDecalIndexFromLoadoutAndPrimeStatus (": "ResourceTF2Titan_DecalIndex(",

@@ -164,6 +164,16 @@ void function ClTitanAtlas_Init( asset titan_model )
         self.assertIn('key 1', titan_npcs.flat(block.format('')))
         self.assertNotIn('key 1', titan_npcs.flat(block.format('!')))
 
+    def test_a_type_names_the_body_of_its_class(self):
+        """Season 3 cannot change the body of an NPC after it spawned."""
+        files = {NPCS + 'npc_titan_a.txt': 'npc_titan_a\n{\n\tnpc_titan_player_settings "Big_One"\n\tDefaultModelName "models/t/npc.mdl"\n}\n',
+                 NPCS + 'npc_titan_b.txt': '#base "npc_titan_a.txt"\nnpc_titan_b\n{\n\tnpc_titan_player_settings "big_two"\n}\n',
+                 NPCS + 'npc_titan_c.txt': 'npc_titan_c\n{\n\tnpc_titan_player_settings "none"\n}\n'}
+        found, missing = titan_npcs.types(files, files.__getitem__, {'big_one': 'models/t/one.mdl', 'big_two': 'models/t/two.mdl'})
+        self.assertEqual({name: titan_npcs.MODEL.search(text)[2] for name, text in found.items()},
+                         {'npc_titan_a': 'models/t/one.mdl', 'npc_titan_b': 'models/t/two.mdl'})
+        self.assertEqual(missing, {'npc_titan_c': 'none'})
+
 
 if __name__ == '__main__':
     unittest.main()

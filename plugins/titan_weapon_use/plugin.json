@@ -1,7 +1,7 @@
 {
   "format": "resource-plugin-info-v1",
   "label": "Titan Weapon Use",
-  "about": "Lets a Titan use the weapons and abilities it carries: the core, and every ability that is aimed or drawn first. Season 3 refuses them to Titans. Use it with the Titanfall 2 Titans. Nothing changes for other characters. The server and every player need it.",
+  "about": "Lets a Titan use its own weapons and abilities that are drawn first, such as the core and the sonar. Season 3 refuses them to Titans. Use it with the Titanfall 2 Titans. Nothing changes for other characters and weapons. The server and every player need it.",
   "binaries": "plugins/titan_weapon_use",
   "files": [
     "ResourceTitanWeaponUse.dll"

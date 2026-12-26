@@ -1,7 +1,9 @@
-// Lets a Titan use the weapons it carries.
+// Lets a Titan use its own weapons.
 // Season 3 kept the Titan class but refuses an attack to every weapon whose owner is a Titan. Weapons that are drawn
-// first (cores, sonar, rockets) therefore never start. The places and their bytes are in the .profile next to the
-// plugin's settings, so another build of the game needs another profile and no other plugin.
+// first (cores, sonar, rockets) therefore never start. In Titanfall 2 the class of the weapon decides, and Season 3
+// still reads that class ("weaponClass" of the weapon file). At each place of the .profile the call that asks "is the
+// owner a Titan" becomes a call that asks "is the owner a Titan and the weapon not one of a Titan". Owners that are no
+// Titan get the same answer as before.
 #define WIN32_LEAN_AND_MEAN
 #define NOMINMAX
 #include <windows.h>
@@ -9,6 +11,7 @@
 #include <cstring>
 #include <filesystem>
 #include <fstream>
+#include <map>
 #include <sstream>
 #include <string>
 #include <vector>
@@ -16,61 +19,94 @@
 namespace
 {
 using Bytes = std::vector<unsigned char>;
-struct Patch
+constexpr std::size_t CALL_SIZE = 6; // call qword ptr [rax + disp32]
+struct Site
 {
-    std::uintptr_t offset = 0;
-    Bytes before, after;
+    std::uintptr_t offset = 0, settings = 0, classPlace = 0, texts = 0, isTitan = 0;
+    Bytes before, after, loadWeapon; // loadWeapon: mov rdx, REGISTER
 };
-std::vector<Patch> patches;
+std::vector<Site> sites;
+std::string titanClass;
 std::filesystem::path gameRoot;
 std::uintptr_t image = 0;
-bool applied = false;
+unsigned char *stubs = nullptr;
 
 void line(const std::string &message)
 {
     std::ofstream(gameRoot / "platform/ResourceTitanWeaponUse.log", std::ios::app) << message << '\n';
 }
-bool bytes(const std::string &text, Bytes &out)
+std::string trim(const std::string &value)
 {
-    std::istringstream stream(text);
-    for (std::string token; stream >> token;)
-    {
-        if (token.size() != 2 || token.find_first_not_of("0123456789abcdefABCDEF") != std::string::npos)
-            return false;
-        out.push_back(static_cast<unsigned char>(std::stoul(token, nullptr, 16)));
-    }
-    return !out.empty();
+    const auto first = value.find_first_not_of(" \t\r");
+    return first == std::string::npos ? "" : value.substr(first, value.find_last_not_of(" \t\r") - first + 1);
+}
+bool loadSite(const std::string &row)
+{
+    // The registers a function keeps over a call; only one of them can hold the weapon here.
+    static const std::map<std::string, Bytes> registers{
+        {"rbx", {0x48, 0x89, 0xda}}, {"rbp", {0x48, 0x89, 0xea}}, {"rsi", {0x48, 0x89, 0xf2}},
+        {"rdi", {0x48, 0x89, 0xfa}}, {"r12", {0x4c, 0x89, 0xe2}}, {"r13", {0x4c, 0x89, 0xea}},
+        {"r14", {0x4c, 0x89, 0xf2}}, {"r15", {0x4c, 0x89, 0xfa}}};
+    std::vector<std::string> fields;
+    std::istringstream split(row);
+    for (std::string field; std::getline(split, field, '|');)
+        fields.push_back(trim(field));
+    if (fields.size() != 6 || !registers.contains(fields[2]))
+        return false;
+    Site site;
+    site.offset = std::stoull(fields[0], nullptr, 0);
+    std::istringstream code(fields[1]);
+    for (std::string token; code >> token;)
+        site.before.push_back(static_cast<unsigned char>(std::stoul(token, nullptr, 16)));
+    if (site.before.size() < CALL_SIZE || site.before[0] != 0xff || site.before[1] != 0x90)
+        return false;
+    std::uint32_t slot = 0;
+    std::memcpy(&slot, site.before.data() + 2, sizeof(slot));
+    site.isTitan = slot;
+    site.loadWeapon = registers.at(fields[2]);
+    site.settings = std::stoull(fields[3], nullptr, 0);
+    site.classPlace = std::stoull(fields[4], nullptr, 0);
+    site.texts = std::stoull(fields[5], nullptr, 0);
+    sites.push_back(std::move(site));
+    return true;
 }
 bool loadProfile(const std::filesystem::path &path)
 {
     std::ifstream input(path);
-    for (std::string row; std::getline(input, row);)
+    try
     {
-        const auto first = row.find_first_not_of(" \t\r");
-        if (first == std::string::npos || row[first] == '#')
-            continue;
-        const auto split = row.find('=');
-        if (split == std::string::npos)
-            return false;
-        std::istringstream fields(row.substr(split + 1));
-        std::string offset, before, after;
-        std::getline(fields, offset, '|');
-        std::getline(fields, before, '|');
-        std::getline(fields, after);
-        Patch patch;
-        try
+        for (std::string row; std::getline(input, row);)
         {
-            patch.offset = static_cast<std::uintptr_t>(std::stoull(offset, nullptr, 0));
+            row = trim(row);
+            if (row.empty() || row[0] == '#')
+                continue;
+            const auto split = row.find('=');
+            if (split == std::string::npos)
+                return false;
+            const auto value = trim(row.substr(split + 1));
+            if (trim(row.substr(0, split)) == "titan_class")
+                titanClass = value;
+            else if (!loadSite(value))
+                return false;
         }
-        catch (const std::exception &)
-        {
-            return false;
-        }
-        if (!bytes(before, patch.before) || !bytes(after, patch.after) || patch.before.size() != patch.after.size())
-            return false;
-        patches.push_back(std::move(patch));
     }
-    return !patches.empty();
+    catch (const std::exception &)
+    {
+        return false;
+    }
+    return !sites.empty() && !titanClass.empty();
+}
+// Takes the place of owner->IsTitan(). True refuses the attack.
+bool refuses(void *owner, const unsigned char *weapon, const Site *site)
+{
+    const auto table = *reinterpret_cast<const std::uintptr_t *>(owner);
+    if (!(*reinterpret_cast<bool (**)(void *)>(table + site->isTitan))(owner))
+        return false;
+    const auto *settings = *reinterpret_cast<const unsigned char *const *>(weapon + site->settings);
+    if (!settings)
+        return true;
+    const auto place = *reinterpret_cast<const std::uint16_t *>(settings + site->classPlace);
+    return _stricmp(reinterpret_cast<const char *>(settings + site->texts + place), titanClass.c_str()) != 0;
 }
 bool holds(std::uintptr_t offset, const Bytes &expected)
 {
@@ -91,13 +127,76 @@ bool write(std::uintptr_t offset, const Bytes &data)
     FlushInstructionCache(GetCurrentProcess(), place, data.size());
     return true;
 }
-// Puts back every place that holds our bytes.
+bool reaches(std::uintptr_t from, std::uintptr_t to)
+{
+    const auto wide = static_cast<std::int64_t>(to) - static_cast<std::int64_t>(from);
+    return wide >= INT32_MIN && wide <= INT32_MAX;
+}
+// Memory a 32-bit call at every site can reach.
+unsigned char *nearMemory(std::size_t size)
+{
+    MEMORY_BASIC_INFORMATION info;
+    SYSTEM_INFO system;
+    GetSystemInfo(&system);
+    const std::uintptr_t step = system.dwAllocationGranularity;
+    for (auto at = image; VirtualQuery(reinterpret_cast<void *>(at), &info, sizeof(info));)
+    {
+        const auto base = reinterpret_cast<std::uintptr_t>(info.BaseAddress);
+        const auto start = (base + step - 1) / step * step;
+        if (!reaches(image, start + size))
+            break;
+        if (info.State == MEM_FREE && start + size <= base + info.RegionSize)
+            if (auto *memory = VirtualAlloc(reinterpret_cast<void *>(start), size, MEM_RESERVE | MEM_COMMIT, PAGE_READWRITE))
+                return static_cast<unsigned char *>(memory);
+        at = base + info.RegionSize;
+    }
+    return nullptr;
+}
+bool makeStubs()
+{
+    Bytes code;
+    std::vector<std::size_t> starts;
+    auto pointer = [&](std::uint64_t value) {
+        for (int i = 0; i < 8; ++i)
+            code.push_back(static_cast<unsigned char>(value >> (8 * i)));
+    };
+    for (const auto &site : sites)
+    {
+        starts.push_back(code.size());
+        code.insert(code.end(), site.loadWeapon.begin(), site.loadWeapon.end());
+        code.insert(code.end(), {0x49, 0xb8}); // mov r8, site
+        pointer(reinterpret_cast<std::uintptr_t>(&site));
+        code.insert(code.end(), {0x48, 0xb8}); // mov rax, refuses
+        pointer(reinterpret_cast<std::uintptr_t>(&refuses));
+        code.insert(code.end(), {0xff, 0xe0}); // jmp rax
+    }
+    stubs = nearMemory(code.size());
+    if (!stubs)
+        return false;
+    std::memcpy(stubs, code.data(), code.size());
+    DWORD old = 0;
+    if (!VirtualProtect(stubs, code.size(), PAGE_EXECUTE_READ, &old))
+        return false;
+    FlushInstructionCache(GetCurrentProcess(), stubs, code.size());
+    for (std::size_t i = 0; i < sites.size(); ++i)
+    {
+        const auto next = image + sites[i].offset + 5, target = reinterpret_cast<std::uintptr_t>(stubs + starts[i]);
+        if (!reaches(next, target))
+            return false;
+        const auto distance = static_cast<std::int32_t>(static_cast<std::int64_t>(target) - static_cast<std::int64_t>(next));
+        sites[i].after = sites[i].before;
+        sites[i].after[0] = 0xe8; // call rel32, nop
+        std::memcpy(sites[i].after.data() + 1, &distance, sizeof(distance));
+        sites[i].after[5] = 0x90;
+    }
+    return true;
+}
+// Puts the game's code back. The stubs stay, a thread of the game may still be in one.
 void restore()
 {
-    for (const auto &patch : patches)
-        if (holds(patch.offset, patch.after))
-            write(patch.offset, patch.before);
-    applied = false;
+    for (const auto &site : sites)
+        if (!site.after.empty() && holds(site.offset, site.after))
+            write(site.offset, site.before);
 }
 std::filesystem::path modulePath(HMODULE module)
 {
@@ -116,33 +215,33 @@ extern "C" __declspec(dllexport) bool PluginInstance_OnLoad(const char *, const 
     HMODULE self = nullptr;
     GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
                        reinterpret_cast<LPCWSTR>(&loadProfile), &self);
-    patches.clear();
+    sites.clear();
     if (!loadProfile(gameRoot / "platform" / modulePath(self).filename().replace_extension(L".profile")))
     {
         line("Missing or invalid profile; nothing changed");
         return false;
     }
     image = reinterpret_cast<std::uintptr_t>(GetModuleHandleW(nullptr));
-    for (const auto &patch : patches)
-        if (!holds(patch.offset, patch.before))
+    for (const auto &site : sites)
+        if (!holds(site.offset, site.before))
         {
             line("This build of the game is not the one of the profile; nothing changed");
             return false;
         }
-    for (const auto &patch : patches)
-        if (!write(patch.offset, patch.after))
-        {
-            restore();
-            line("The game code could not be changed");
-            return false;
-        }
-    applied = true;
-    line("Titans can use the weapons they carry");
+    bool done = makeStubs();
+    for (std::size_t i = 0; done && i < sites.size(); ++i)
+        done = write(sites[i].offset, sites[i].after);
+    if (!done)
+    {
+        restore();
+        line("The game code could not be changed");
+        return false;
+    }
+    line("Titans can use their own weapons");
     return true;
 }
 extern "C" __declspec(dllexport) bool PluginInstance_OnUnload()
 {
-    if (applied)
-        restore();
+    restore();
     return true;
 }

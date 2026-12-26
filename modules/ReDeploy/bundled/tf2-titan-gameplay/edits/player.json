@@ -596,5 +596,42 @@
 				"\t}"
 			]
 		}
+	],
+	"client/cl_cockpit_model_names.gnut": [
+		{
+			"in": "",
+			"at": "^global function IsTitanCockpitModelName$",
+			"do": "after",
+			"text": [
+				"global function AddTitanCockpitModelName"
+			]
+		},
+		{
+			"in": "",
+			"at": "^bool function IsTitanCockpitModelName\\(",
+			"do": "before",
+			"text": [
+				"struct",
+				"{",
+				"\tarray<asset> added",
+				"} file",
+				"",
+				"void function AddTitanCockpitModelName( asset cockpitModelName )",
+				"{",
+				"\tif ( cockpitModelName != $\"\" && !file.added.contains( cockpitModelName ) )",
+				"\t\tfile.added.append( cockpitModelName )",
+				"}",
+				""
+			],
+			"done": "^void function AddTitanCockpitModelName\\("
+		},
+		{
+			"in": "IsTitanCockpitModelName",
+			"at": "^return cockpitModelName in TitanModels$",
+			"do": "replace",
+			"text": [
+				"\treturn cockpitModelName in TitanModels || file.added.contains( cockpitModelName )"
+			]
+		}
 	]
 }

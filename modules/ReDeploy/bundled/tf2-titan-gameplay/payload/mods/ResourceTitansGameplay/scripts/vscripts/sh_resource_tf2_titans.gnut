@@ -71,6 +71,9 @@ void function ClientCodeCallback_ResourceTitanGameplay_ModInit()
 	ResourceTF2TitanDamage_Init()
 	ClTitanHud_Init()
 	ClTitanCockpitSounds_Init()
+	// The cockpit scripts set up only the models they know as Titan cockpits.
+	foreach ( ResourceTF2TitanClass row in ResourceTF2TitanData_Classes() )
+		AddTitanCockpitModelName( GetGlobalSettingsAsset( row.settings, "cockpitModel" ) )
 }
 
 void function ServerCallback_ResourceTF2Titan_LandingRings( float x, float y, float z, float duration )

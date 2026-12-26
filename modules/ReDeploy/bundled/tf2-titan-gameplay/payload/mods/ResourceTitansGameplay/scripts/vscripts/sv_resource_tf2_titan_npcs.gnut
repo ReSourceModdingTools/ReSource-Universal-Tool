@@ -204,7 +204,7 @@ entity function ResourceTF2Titan_CreateBattery( vector origin, bool amped = fals
 // While the shield of a Titan holds, it also protects a friend who rides it.
 void function ResourceTF2Titan_GiveFriendlyRodeoPlayerProtection( entity titan )
 {
-	entity rider = ResourceTF2Titan_GetRodeoPilot( titan )
+	entity rider = GetRodeoPilot( titan )
 	if ( IsValid( rider ) && rider.GetTeam() == titan.GetTeam() )
 		rider.kv.PassDamageToParent = true
 }

@@ -765,18 +765,21 @@ def porter_reason(result):
     return re.sub(r'^\S+ \([A-Za-z]:[^)]*\): ', '', str(result.get('error') or 'The porter gave no reason'))
 
 
-def check_effects(paks):
-    """Refuse paks, in load order, with effects that crash the game while it loads."""
+def check_loading(paks):
+    """Refuse paks, in load order, that crash the game while it loads (effects) or hang it when it closes (image names)."""
     _porter_modules()
+    from atlas_names import check
     from efct_pack import check_registration
 
-    check_registration([p for p in paks if any(row['type'] == 'efct' for row in Tools().list([p]))])
+    types = {p: {row['type'] for row in Tools().list([p])} for p in paks}
+    check_registration([p for p in paks if 'efct' in types[p]])
+    check([p for p in paks if 'uimg' in types[p]], rut_paths.HOST)
 
 
 def stage_paks(paks, folder, platform, preload=True):
     """Copy paks and their stream files into a mod folder and list them for loading. The list is written for exactly these paks."""
     paks = [Path(p) for p in paks]
-    check_effects(paks)
+    check_loading(paks)
     target = Path(folder) / redeploy.PAKS_DIR / platform
     target.mkdir(parents=True, exist_ok=True)
     for pak in paks:

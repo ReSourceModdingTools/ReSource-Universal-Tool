@@ -603,6 +603,39 @@ def scan(game, *, verify=False, files=False):
     return result
 
 
+def shared_images(game):
+    """Image names in more than 1 atlas, over the paks enabled mods load and the paks of the game. Reads only."""
+    import atlas_names
+    import package_listings
+    import universal_tf2port as tf2port
+
+    game, paks = _home(game), []
+    for mod in scan(game)['mods']:
+        if mod['load_state'] != 'enabled':
+            continue
+        for platform, row in mod['paks'].items():
+            folder = game / MODS_DIR / mod['folder'] / PAKS_DIR / platform
+            listed = [*row['preload'], *(r['pak'] for rows in row['levels'].values() for r in rows if r['context'] != 'never')]
+            paks += [folder / name for name in listed if (folder / name).is_file()]
+    for folder in sorted(p for p in (game / PAKS_DIR).iterdir() if p.is_dir()):
+        paks += sorted(p for p in folder.iterdir() if p.suffix.casefold() == PAKS['suffix'].casefold())
+    paks = list(dict.fromkeys(paks))
+    tools = tf2port.Tools()
+    rows = package_listings.listed(rut_paths.HOST, paks, tools.list, tools.cache)
+    drawn = {row['package'] for row in rows if row['type'] == 'uimg'}
+    found, unreadable = [], []
+    for pak in paks:
+        if str(pak.resolve()) in drawn:
+            try:
+                found += atlas_names.atlases(pak, rut_paths.HOST)
+            except (ValueError, OSError) as exc:
+                unreadable.append({'pak': _rel(pak, game), 'message': str(exc)})
+    result = atlas_names.shared(found)
+    for row in (*result['names'], *result['replaced']):
+        row['paks'] = [_rel(Path(p), game) for p in row['paks']]
+    return {'ok': not result['names'] and not unreadable, 'game': str(game), 'atlases': len(found), **result, 'unreadable': unreadable}
+
+
 def _resolve_streams(mods):
     """Resolve each starpak reference like the GAME search path: game root, then mods in load order."""
     provided = {}
@@ -1106,7 +1139,7 @@ def install(game, source, *, folder=None, replace=False, enable=None, dry_run=Fa
 
 # ---------------------------------------------------------------- CLI
 
-READ_ONLY = ('scan', 'inspect', 'conflicts', 'history', 'locate')
+READ_ONLY = ('scan', 'inspect', 'conflicts', 'history', 'locate', 'images')
 
 
 def parser():
@@ -1127,6 +1160,7 @@ def parser():
     q = add('inspect', 'One mod with its files and conflicts', mod=True)
     q.add_argument('--verify', action='store_true')
     add('conflicts', 'Only the conflicts between mods')
+    add('images', 'Image names that are in more than 1 atlas of the enabled mods and the game: these hang the game when it closes')
     add('enable', 'Enable a mod in mods/mods.vdf (backed up)', mod=True)
     q = add('disable', 'Disable a mod in mods/mods.vdf (backed up)', mod=True)
     q.add_argument('--force', action='store_true', help='Disable even when conflicts.engine_slot.on_disable is "refuse" and loaded mods read slots only this mod fills')
@@ -1158,6 +1192,8 @@ def run(opts):
     if opts.action == 'conflicts':
         result = scan(game)
         return {'ok': True, 'schema': SCHEMA, 'game': result['game'], 'conflicts': result['conflicts']}
+    if opts.action == 'images':
+        return {'schema': SCHEMA, **shared_images(game)}
     if opts.action in ('enable', 'disable'):
         return set_enabled(game, opts.mod, opts.action == 'enable', force=getattr(opts, 'force', False))
     if opts.action == 'history':

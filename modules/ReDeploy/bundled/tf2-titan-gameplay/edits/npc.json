@@ -46,6 +46,7 @@
 				"GiveTitanLoadout(": "ResourceTF2Titan_GiveLoadout(",
 				"string playerSettings = expect string(  npc.Dev_GetAISettingByKeyField( \"npc_titan_player_settings\" ) )": "asset playerSettings = ResourceTF2Titan_Settings( expect string( npc.Dev_GetAISettingByKeyField( \"npc_titan_player_settings\" ) ) )",
 				"GetPlayerSettingsAssetForClassName( playerSettings, \"bodymodel\" )": "GetGlobalSettingsAsset( playerSettings, \"bodyModel\" )",
+				"npc.SetModel( modelName )": "printt( \"The Titan has the model \" + npc.GetModelName() + \" and not \" + modelName )",
 				"GetTitanCamoIndexFromLoadoutAndPrimeStatus(": "ResourceTF2Titan_CamoIndex(",
 				"GetTitanSkinIndexFromLoadoutAndPrimeStatus(": "ResourceTF2Titan_SkinIndex(",
 				"GetTitanDecalIndexFromLoadoutAndPrimeStatus (": "ResourceTF2Titan_DecalIndex(",
@@ -319,6 +320,11 @@
 			"do": "replace",
 			"text": [
 				"\tasset settings = npc.ai.titanSettings.titanSetFile",
+				"\t// Season 3 does not change the model of an NPC that has spawned. Titanfall 2 gives it the model of its AI settings' class then, so it gets that one here.",
+				"\tvar settingsOfAI = Dev_GetAISettingByKeyField_Global( npc.GetAISettingsName(), \"npc_titan_player_settings\" )",
+				"\tif ( settingsOfAI != null && settingsOfAI != \"\" )",
+				"\t\tsettings = ResourceTF2Titan_Settings( expect string( settingsOfAI ) )",
+				"",
 				"\tasset model = GetGlobalSettingsAsset( settings, \"bodyModel\" )"
 			],
 			"to": "^asset model = "

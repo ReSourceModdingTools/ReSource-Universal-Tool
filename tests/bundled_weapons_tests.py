@@ -1017,5 +1017,16 @@ class SingleBoneModels(unittest.TestCase):
         self.assertIn('identity rest root', self.result(0x800001, (1, 0, 0, 0, 0, 0, 1, 0, 0, 0)))
 
 
+class CamoSkinTests(unittest.TestCase):
+    def test_a_port_can_leave_out_the_camo_skins(self):
+        for camos, flag in ((True, '--convert-camos'), (False, '--no-convert-camos')):
+            with self.subTest(camos), tempfile.TemporaryDirectory() as work:
+                tools, source = unittest.mock.Mock(), unittest.mock.Mock(root=Path(work), data={'patch_suffix': r'\((\d+)\)$', 'target': 'season3'})
+                tools.porter.return_value = {'status': 'complete'}
+                port = build.tf2port.Port(tools, source, build.tf2port.load_profile(), (), work, camos=camos)
+                port.run([{'type': 'mdl_', 'file': 'a.mdl', 'archive': 'a.vpk', 'packages': []}], 'omit', True, 'a')
+                self.assertIn(flag, tools.porter.call_args.args[0])
+
+
 if __name__ == '__main__':
     unittest.main()

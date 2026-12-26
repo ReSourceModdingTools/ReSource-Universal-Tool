@@ -15,3 +15,23 @@ Scripts:
 [
     sv_resource_tf2_titan_npcs.gnut
 ]
+
+When: "SERVER || CLIENT"
+Scripts:
+[
+    sh_resource_tf2_titan_players.gnut
+]
+
+When: "SERVER"
+Scripts:
+[
+    sv_resource_tf2_titan_calls.gnut
+    sv_resource_tf2_titan_rodeo.gnut
+    sv_resource_tf2_titan_dev.gnut
+]
+
+When: "UI"
+Scripts:
+[
+    ui_resource_tf2_titan_dev.gnut
+]

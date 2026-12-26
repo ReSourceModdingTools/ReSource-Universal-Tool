@@ -1,0 +1,256 @@
+// The Titans of players: what embarking, calling in and riding a Titan have in common on the server and the client.
+global function ResourceTF2TitanPlayers_Init
+global function ResourceTF2Rodeo_GetPilot
+global function ResourceTF2Titan_PlayerHasFastEmbark
+global function ResourceTF2Titan_Route
+global function ResourceTF2Titan_Chosen
+#if SERVER
+global function ResourceTF2Titan_Choose
+global function ResourceTF2Titan_BubbleShieldOf
+global function ResourceTF2Titan_LoadoutOfPlayer
+global function ResourceTF2Titan_Title
+global function ResourceTF2Titan_StorePilotPassives
+global function ResourceTF2Titan_RestorePilotPassives
+global function ResourceTF2Titan_GiveSoulPassives
+global function ResourceTF2Titan_Stagger
+#endif
+#if CLIENT
+global function ServerCallback_RodeoerEjectWarning
+global function ServerCallback_ResourceTF2Rodeo_Event
+#endif
+
+global enum eResourceTF2RodeoEvent
+{
+	ENEMY_ATTACHED,
+	FRIEND_ATTACHED,
+	BATTERY_LOST,
+	BATTERY_STOLEN,
+}
+
+const string FAST_EMBARK_KIT = "pas_fast_embark"
+const float STAGGER_DEBOUNCE = 1.0
+const float STAGGER_DAMAGE = 1000.0
+
+struct
+{
+	bool started = false
+#if SERVER
+	table< entity, array<int> > pilotPassives
+#endif
+} file
+
+// Runs from the start of the embark script, on the server and on the client.
+void function ResourceTF2TitanPlayers_Init()
+{
+	if ( file.started )
+		return
+	file.started = true
+
+	AddCallback_OnNetworkRegistration( RegisterNetworking )
+#if SERVER
+	ResourceTF2TitanCalls_Init()
+	ResourceTF2Rodeo_Init()
+	ResourceTF2TitanDev_Init()
+#else
+	// "+ability 1" is the Titan button of a gamepad. Keyboards have no key on it, so the character button counts too.
+	RegisterConCommandTriggeredCallback( "+ability 1", TitanButtonPressed )
+	RegisterConCommandTriggeredCallback( "+scriptCommand5", TitanButtonPressed )
+#endif
+}
+
+void function RegisterNetworking()
+{
+	RegisterNetworkedVariable( "resourceTf2ChosenTitan", SNDC_PLAYER_EXCLUSIVE, SNVT_INT, 0 )
+	ScriptRemote_RegisterUntypedFunction_deprecated( "ServerCallback_TitanDisembark" )
+	ScriptRemote_RegisterClientFunction( "SCB_TitanDialogue", "int", 0, INT_MAX )
+	ScriptRemote_RegisterClientFunction( "ServerCallback_ScreenShake", "float", 0.0, 1000.0, 16, "float", 0.0, 1000.0, 16, "float", 0.0, 100.0, 16 )
+	ScriptRemote_RegisterClientFunction( "ServerCallback_TitanFallWarning" )
+	ScriptRemote_RegisterClientFunction( "ServerCallback_RodeoerEjectWarning", "int", INT_MIN, INT_MAX, "float", 0.0, 100.0, 16 )
+	ScriptRemote_RegisterClientFunction( "ServerCallback_ResourceTF2Rodeo_Event", "int", 0, 16, "entity" )
+}
+
+// The path of player settings as text, for functions that take the name of a settings file.
+string function ResourceTF2Titan_Route( asset settings )
+{
+	string text = string( settings )
+	if ( text.len() > 3 && text.slice( 0, 2 ) == "$\"" )
+		return text.slice( 2, text.len() - 1 )
+	return text
+}
+
+// The pilot who rides on this Titan. A player who is getting in or out is attached to the Titan too, but does not ride.
+entity function ResourceTF2Rodeo_GetPilot( entity titan )
+{
+	if ( !IsValid( titan ) )
+		return null
+#if SERVER
+	return ResourceTF2Rodeo_PilotOfSoul( titan.GetTitanSoul() )
+#else
+	foreach ( entity player in GetPlayerArray() )
+	{
+		if ( player != titan && !player.IsTitan() && player.GetParent() == titan && player != titan.GetBossPlayer() )
+			return player
+	}
+	return null
+#endif
+}
+
+bool function ResourceTF2Titan_PlayerHasFastEmbark( entity player )
+{
+	if ( PlayerHasPassive( player, ePassives.PAS_FAST_EMBARK ) )
+		return true
+#if SERVER
+	// The kits come from the Pilot loadouts, if that mod is on.
+	foreach ( string slot in [ "passive1", "passive2" ] )
+	{
+		string kit = SafeCallFunctionString( "string", "", [ "TF2PilotLoadouts_GetSelected( GetEntByIndex( " + player.GetEntIndex() + " ) )." + slot + ".passive" ] )
+		if ( kit == FAST_EMBARK_KIT )
+			return true
+	}
+	return false
+#else
+	return player == GetLocalClientPlayer() && SafeCallFunctionBool( "TF2PilotLoadouts_HasAppliedKit", false, [ "\"" + FAST_EMBARK_KIT + "\"" ] )
+#endif
+}
+
+// The Titan that this player gets with the next call.
+asset function ResourceTF2Titan_Chosen( entity player )
+{
+	array<asset> titans = ResourceTF2Titan_All()
+	int index = player.GetPlayerNetInt( "resourceTf2ChosenTitan" )
+	return titans[ index < titans.len() ? index : 0 ]
+}
+
+#if SERVER
+bool function ResourceTF2Titan_Choose( entity player, asset settings )
+{
+	int index = ResourceTF2Titan_All().find( settings )
+	if ( index < 0 )
+		return false
+	player.SetPlayerNetInt( "resourceTf2ChosenTitan", index )
+	return true
+}
+
+entity function ResourceTF2Titan_BubbleShieldOf( entity titan )
+{
+	entity soul = titan.GetTitanSoul()
+	if ( IsValid( soul ) && IsValid( soul.soul.bubbleShield ) )
+		return soul.soul.bubbleShield
+	return null
+}
+
+TitanLoadoutDef function ResourceTF2Titan_LoadoutOfPlayer( entity player )
+{
+	TitanLoadoutDef loadout = ResourceTF2Titan_Loadout( player.GetPlayerSettings() )
+	loadout.setFileMods = player.GetPlayerSettingsMods()
+	return loadout
+}
+
+string function ResourceTF2Titan_Title( asset settings )
+{
+	return GetGlobalSettingsString( settings, "printname" )
+}
+
+void function ResourceTF2Titan_StorePilotPassives( entity player )
+{
+	file.pilotPassives[ player ] <- clone GetAllPassivesForPlayer( player )
+}
+
+void function ResourceTF2Titan_RestorePilotPassives( entity player )
+{
+	if ( !( player in file.pilotPassives ) )
+		return
+	foreach ( int passive in file.pilotPassives[ player ] )
+		GivePassive( player, passive )
+	delete file.pilotPassives[ player ]
+}
+
+void function ResourceTF2Titan_GiveSoulPassives( entity player, entity soul )
+{
+	foreach ( string name, int passive in ePassives )
+	{
+		if ( passive >= 0 && SoulHasPassive( soul, passive ) )
+			GivePassive( player, passive )
+	}
+}
+
+// One heavy hit makes a player's Titan stumble, unless a shield takes the hit.
+bool function ResourceTF2Titan_Stagger( entity titan, var damageInfo )
+{
+	if ( !IsAlive( titan ) || !titan.IsPlayer() || DamageInfo_GetDamage( damageInfo ) < STAGGER_DAMAGE )
+		return false
+	entity soul = titan.GetTitanSoul()
+	if ( !IsValid( soul ) || soul.GetShieldHealth() > 0 )
+		return false
+	if ( "lastStaggerTime" in titan.s && Time() - expect float( titan.s.lastStaggerTime ) < STAGGER_DEBOUNCE )
+		return false
+	titan.s.lastStaggerTime <- Time()
+	titan.SetStaggering()
+	return true
+}
+#endif
+
+#if CLIENT
+void function TitanButtonPressed( entity player )
+{
+	if ( player != GetLocalClientPlayer() || !IsAlive( player ) || IsWatchingReplay() )
+		return
+	if ( !player.IsTitan() )
+	{
+		player.ClientCommand( "ClientCommand_RequestTitan" )
+		return
+	}
+	// The core is the equipment of a Titan.
+	player.ClientCommand( "+offhand3" )
+	player.ClientCommand( "-offhand3" )
+}
+
+void function ServerCallback_RodeoerEjectWarning( int soulHandle, float delay )
+{
+	thread EjectWarning( soulHandle, delay )
+}
+
+// The pilot on the Titan hears that it is about to eject.
+void function EjectWarning( int soulHandle, float delay )
+{
+	entity soul = GetEntityFromEncodedEHandle( soulHandle )
+	if ( !IsValid( soul ) )
+		return
+	entity player = GetLocalViewPlayer()
+	player.EndSignal( "OnDestroy" )
+	player.EndSignal( "OnDeath" )
+	EmitSoundOnEntity( player, "TitanWar_Alert" )
+	AddPlayerHint( max( delay, 0.5 ), 0.25, $"", "#RODEO_TITAN_EJECTING" )
+}
+
+void function ServerCallback_ResourceTF2Rodeo_Event( int event, entity other )
+{
+	entity player = GetLocalViewPlayer()
+	string name = IsValid( other ) && other.IsPlayer() ? other.GetPlayerName() : ""
+	switch ( event )
+	{
+		case eResourceTF2RodeoEvent.ENEMY_ATTACHED:
+			TitanCockpit_PlayDialog( player, "rodeoWarning" )
+			break
+		case eResourceTF2RodeoEvent.FRIEND_ATTACHED:
+			TitanCockpit_PlayDialog( player, "allyRodeoAttach" )
+			break
+		case eResourceTF2RodeoEvent.BATTERY_LOST:
+			Announce( player, "#RODEO_BATTERY_REMOVAL_ANNOUNCEMENT", name )
+			break
+		case eResourceTF2RodeoEvent.BATTERY_STOLEN:
+			Announce( player, "#RODEO_STOLE_BATTERY_ANNOUNCEMENT", name )
+			break
+	}
+}
+
+void function Announce( entity player, string title, string name )
+{
+	AnnouncementData announcement = Announcement_Create( title )
+	Announcement_SetSubText( announcement, title + "_SUBTEXT" )
+	Announcement_SetOptionalSubTextArgsArray( announcement, [ name ] )
+	Announcement_SetDuration( announcement, 3.0 )
+	Announcement_SetPriority( announcement, 200 )
+	AnnouncementFromClass( player, announcement )
+}
+#endif

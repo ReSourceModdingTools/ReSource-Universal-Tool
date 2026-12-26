@@ -1,0 +1,294 @@
+// Titanfall: a player with a full meter calls in the chosen Titan, and gets a new one after losing it.
+global function ResourceTF2TitanCalls_Init
+global function ResourceTF2TitanCall_Request
+global function ResourceTF2TitanCall_AtPoint
+global function ResourceTF2TitanCall_Ready
+global function ResourceTF2TitanCall_FindPoint
+
+const string CALL_ANIM = "at_hotdrop_drop_2knee_turbo"
+const string WARPFALL_ANIM = "at_hotdrop_drop_2knee_turbo_upgraded"
+const float WARPFALL_FX_DELAY = 0.9
+const float WARPFALL_FX_HEIGHT = 104.0
+const float FACE_PLAYER_SPREAD = 60.0
+const asset WARPFALL_FX = $"P_warpjump_FP"
+
+global struct ResourceTF2TitanPoint
+{
+	bool found = false
+	vector origin
+	vector angles
+}
+
+void function ResourceTF2TitanCalls_Init()
+{
+	RegisterSignal( "CalledInReplacementTitan" )
+	PrecacheParticleSystem( WARPFALL_FX )
+	if ( !FlagExists( "LevelHasRoof" ) )
+		FlagInit( "LevelHasRoof" )
+
+	AddCallback_OnClientConnected( Connected )
+	AddClientCommandCallback( "ClientCommand_RequestTitan", ClientCommand_RequestTitan )
+	AddClientCommandCallback( "resource_titan_choose", ClientCommand_ChooseTitan )
+}
+
+void function Connected( entity player )
+{
+	if ( !( "replacementDropInProgress" in player.s ) )
+		player.s.replacementDropInProgress <- false
+}
+
+// "resource_titan_choose titan_atlas_stickybomb": the Titan of the next call.
+bool function ClientCommand_ChooseTitan( entity player, array<string> args )
+{
+	if ( args.len() != 1 )
+		return true
+	foreach ( asset settings in ResourceTF2Titan_All() )
+	{
+		string route = ResourceTF2Titan_Route( settings )
+		if ( route == args[0] || route.find( "/" + args[0] + ".rpak" ) >= 0 )
+		{
+			ResourceTF2Titan_Choose( player, settings )
+			return true
+		}
+	}
+	return true
+}
+
+bool function ClientCommand_RequestTitan( entity player, array<string> args )
+{
+	ResourceTF2TitanCall_Request( player )
+	return true
+}
+
+// The Titan button of a Pilot: calls the Titan in, or switches it between following and guarding when it is already here.
+bool function ResourceTF2TitanCall_Request( entity player )
+{
+	if ( !IsAlive( player ) || player.IsTitan() || player.p.isEmbarking || player.p.isDisembarking )
+		return false
+
+	entity pet = player.GetPetTitan()
+	if ( IsAlive( pet ) )
+	{
+		if ( !pet.e.isHotDropping )
+			NPCTitanNextMode( pet, player )
+		return false
+	}
+
+	if ( player.s.replacementDropInProgress || player.isSpawning || !ResourceTF2TitanCall_Ready( player ) )
+		return false
+
+	ResourceTF2TitanPoint point = ResourceTF2TitanCall_FindPoint( player )
+	if ( !point.found )
+		return false
+
+	thread DropTitan( player, point.origin, point.angles, true )
+	return true
+}
+
+// For a weapon that has already picked the place.
+void function ResourceTF2TitanCall_AtPoint( entity player, vector origin, vector angles )
+{
+	entity pet = player.GetPetTitan()
+	if ( IsAlive( pet ) || player.IsTitan() || player.s.replacementDropInProgress )
+		return
+	waitthread DropTitan( player, origin, angles, false )
+}
+
+bool function ResourceTF2TitanCall_Ready( entity player )
+{
+	int state = GetGameState()
+	if ( state != eGameState.Playing && state != eGameState.SuddenDeath )
+		return false
+	// The meter of Titanfall 2 decides when it is there. Without it the game's own list of ready players does.
+	if ( FlagExists( "ResourceTF2EarnMeter" ) && Flag( "ResourceTF2EarnMeter" ) )
+		return player.GetPlayerNetInt( "resourceTf2EarnGoalState" ) == eResourceTF2TitanGoal.AVAILABLE
+	return IsTitanAvailable( player )
+}
+
+// The same numbers as the meter's own list, which does not exist when that mod is off.
+enum eResourceTF2TitanGoal
+{
+	DISABLED,
+	UNAVAILABLE,
+	AVAILABLE,
+	USED,
+}
+
+void function Spend( entity player )
+{
+	if ( FlagExists( "ResourceTF2EarnMeter" ) && Flag( "ResourceTF2EarnMeter" ) )
+		SafeCallFunction( "ResourceTF2EarnMeter_Reset", [ "GetEntByIndex( " + player.GetEntIndex() + " )" ] )
+	else
+		ClearTitanAvailable( player )
+}
+
+// ---- the place ----
+
+FlightPath function DropPath()
+{
+	FlightPath path
+	path.mins = GetBoundsMin( HULL_TITAN )
+	path.maxs = GetBoundsMax( HULL_TITAN )
+	path.anim = CALL_ANIM
+	return path
+}
+
+bool function PointIsFree( vector origin, FlightPath path )
+{
+	return !NearTitanfallBlocker( origin ) && TitanHulldropSpawnpoint( path, origin, 0 ) != null && EdgeTraceDropPoint( origin ) && TitanTestDropPoint( origin, path )
+}
+
+float function WrapYaw( float yaw )
+{
+	while ( yaw > 180.0 )
+		yaw -= 360.0
+	while ( yaw < -180.0 )
+		yaw += 360.0
+	return yaw
+}
+
+ResourceTF2TitanPoint function PointAt( vector origin, entity player )
+{
+	ResourceTF2TitanPoint point
+	point.found = true
+	point.origin = origin
+	float yaw = VectorToAngles( player.GetOrigin() - origin ).y + RandomFloatRange( -FACE_PLAYER_SPREAD, FACE_PLAYER_SPREAD )
+	point.angles = < 0, WrapYaw( yaw ), 0 >
+	return point
+}
+
+// Where the player looks, else the free place that is closest to it and in view, else nothing.
+ResourceTF2TitanPoint function ResourceTF2TitanCall_FindPoint( entity player )
+{
+	FlightPath path = DropPath()
+	vector origin = player.GetOrigin()
+	vector eye = player.EyePosition()
+	vector view = player.GetViewVector()
+
+	vector search
+	vector ornull looked = GetReplacementTrace( eye, view )
+	if ( looked != null )
+	{
+		expect vector( looked )
+		if ( PointIsFree( looked, path ) )
+			return PointAt( looked, player )
+		search = GetPathNodeSearchPosWithLookPos( origin, eye, view, looked, false )
+	}
+	else
+	{
+		search = GetPathNodeSearchPos( origin, eye, view, false )
+	}
+
+	// The mesh for Titans takes the place of the drop nodes, which Season 3 maps do not have. The rings are one Titan apart.
+	vector flatView = Normalize( < view.x, view.y, 0 > )
+	float width = path.maxs.x - path.mins.x
+	array<vector> places
+	array<float> scores
+	for ( float radius = 0.0; radius <= float( TITANDROP_LOS_DIST ); radius += width )
+	{
+		int count = maxint( 1, int( 2.0 * PI * radius / width ) )
+		for ( int i = 0; i < count; i++ )
+		{
+			float angle = 360.0 * i / count
+			vector ornull place = NavMesh_ClampPointForHullWithExtents( search + AnglesToForward( < 0, WrapYaw( angle ), 0 > ) * radius, HULL_TITAN, < width, width, TITANDROP_LOS_DIST * 0.5 > )
+			if ( place == null )
+				continue
+			expect vector( place )
+			vector toPlace = Normalize( < place.x - origin.x, place.y - origin.y, 0 > )
+			float off = DotToAngle( DotProduct( toPlace, flatView ) )
+			if ( off > TITANDROP_MAX_FOV )
+				continue
+			places.append( place )
+			scores.append( Distance( place, search ) + max( 0.0, off - TITANDROP_MIN_FOV ) * TITANDROP_FOV_PENALTY )
+		}
+	}
+
+	while ( places.len() > 0 )
+	{
+		int best = 0
+		for ( int i = 1; i < scores.len(); i++ )
+		{
+			if ( scores[i] < scores[best] )
+				best = i
+		}
+		vector place = places.remove( best )
+		scores.remove( best )
+		if ( PointIsFree( place, path ) )
+			return PointAt( place, player )
+	}
+
+	ResourceTF2TitanPoint none
+	return none
+}
+
+// ---- the drop ----
+
+void function DropTitan( entity player, vector origin, vector angles, bool spend )
+{
+	player.EndSignal( "OnDestroy" )
+	player.s.replacementDropInProgress = true
+
+	OnThreadEnd(
+		function() : ( player )
+		{
+			if ( !IsValid( player ) )
+				return
+			player.s.replacementDropInProgress = false
+			player.ClearHotDropImpactTime()
+		}
+	)
+
+	if ( spend )
+		Spend( player )
+	player.Signal( "CalledInReplacementTitan" )
+	AddPlayerScore( player, "Titanfall", player )
+	WarnEnemies( player, origin )
+
+	asset settings = ResourceTF2Titan_Chosen( player )
+	TitanLoadoutDef loadout = ResourceTF2Titan_Loadout( settings )
+	bool warpfall = loadout.passive3 == "pas_warpfall" || Flag( "LevelHasRoof" )
+	string animation = warpfall ? WARPFALL_ANIM : CALL_ANIM
+
+	// A bare model of the Titan knows the animation before the Titan exists.
+	entity model = CreatePropDynamic( GetGlobalSettingsAsset( settings, "bodyModel" ), origin, angles )
+	model.Hide()
+	float impactTime = GetHotDropImpactTime( model, animation )
+	Attachment opening = model.Anim_GetAttachmentAtTime( animation, "OFFSET", 0.0 )
+	model.Destroy()
+
+	player.SetHotDropImpactDelay( warpfall ? impactTime + WARPFALL_FX_DELAY : impactTime )
+	if ( warpfall )
+	{
+		EmitDifferentSoundsAtPositionForPlayerAndWorld( "Titan_1P_Warpfall_CallIn", "Titan_3P_Warpfall_CallIn", origin, player, player.GetTeam() )
+		wait WARPFALL_FX_DELAY
+		PlayFX( WARPFALL_FX, opening.position - < 0, 0, WARPFALL_FX_HEIGHT >, < 0, angles.y, 0 > )
+	}
+
+	entity titan = CreateAutoTitanForPlayer_FromTitanLoadout( player, loadout, origin, angles )
+	DispatchSpawn( titan )
+
+	titan.SetEfficientMode( true )
+	titan.SetTouchTriggers( false )
+	titan.SetNoTarget( true )
+	titan.SetAimAssistAllowed( false )
+	SetupAutoTitan( titan, player )
+
+	waitthread PlayersTitanHotdrops( titan, origin, angles, player, animation )
+
+	if ( !IsAlive( titan ) )
+		return
+	titan.SetEfficientMode( false )
+	titan.SetTouchTriggers( true )
+	titan.SetAimAssistAllowed( true )
+	player.Signal( "titan_impact" )
+	thread TitanNPC_WaitForBubbleShield_StartAutoTitanBehavior( titan )
+}
+
+void function WarnEnemies( entity player, vector origin )
+{
+	foreach ( entity other in GetPlayerArray_Alive() )
+	{
+		if ( other.GetTeam() != player.GetTeam() && Distance( other.GetOrigin(), origin ) <= TITANFALL_OUTER_RADIUS )
+			Remote_CallFunction_NonReplay( other, "ServerCallback_TitanFallWarning" )
+	}
+}

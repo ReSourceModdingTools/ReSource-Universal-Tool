@@ -461,6 +461,33 @@ def _paks(game, root, rel_files):
     return out, scoped, issues
 
 
+def missing_plugins(game, root):
+    """Why the mod in root lacks something: a sentence for each plugin it asks for that this game does not load."""
+    from universal_mod_rpak_only import requirements
+    import universal_replug as replug
+
+    wanted = [row['file'] for row in requirements(root).get('plugins', [])]
+    if not wanted:
+        return []
+    layout = replug.Layout(game)
+    labels = {file.casefold(): info['label'] for info in replug.bundled_plugins()[0] for file in info['files']}
+    out = []
+    for file in wanted:
+        if layout.loads(file):
+            continue
+        problem = 'is installed but switched off' if layout.target(file).is_file() else 'is not installed'
+        where = 'Install it in RePlug' if file.casefold() in labels else 'It does not come with RUT'
+        out.append(f'Needs the plugin {labels.get(file.casefold(), file)}, which {problem}. {where}.')
+    return out
+
+
+def _plugin_problems(game, root):
+    try:
+        return missing_plugins(game, root)
+    except (OSError, ValueError, KeyError, AttributeError, TypeError) as exc:
+        return [f'The plugins this mod needs could not be checked: {exc}']
+
+
 def _mod(game, root, files, order, status, required, verify):
     mods_root = game / MODS_DIR
     rel_files = {_rel(f, root): f for f in files}
@@ -501,6 +528,7 @@ def _mod(game, root, files, order, status, required, verify):
         mod['paks'], pak_scoped, pak_issues = {}, set(), [{'kind': 'unreadable_paks', 'message': str(exc)}]
     scoped |= pak_scoped
     mod['issues'] += pak_issues
+    mod['issues'] += [{'kind': 'needs_plugin', 'message': text} for text in _plugin_problems(game, root)]
     markers = _markers(root)
     mod['producers'] = [{'file': m['file'], 'schema': m['schema'], 'declared_files': len(m['rows'])} for m in markers]
     declared = {}
@@ -965,6 +993,10 @@ def _begin(game, action, target):
     return BACKUPS.begin(game, action, target)
 
 
+def _needs_text(mod):
+    return [f'{mod["folder"]}: {issue["message"]}' for issue in mod.get('issues', ()) if issue['kind'] == 'needs_plugin']
+
+
 def set_enabled(game, ident, enabled, force=False):
     game = _home(game)
     state = scan(game)
@@ -995,6 +1027,8 @@ def set_enabled(game, ident, enabled, force=False):
         merged = _finish(game, txn, raw, text)
     warnings = [text + ('; enable one of them too, the game crashes on an empty slot' if enabled else '; it now reads an empty slot and the game crashes on use')
                 for text in broken]
+    if enabled:
+        warnings += _needs_text(mod)
     if not enabled and mod['ownership']['search_path_files']:
         warnings.append(f'{mod["ownership"]["search_path_files"]} loose files stay on the GAME search path while disabled (SDK code read; paks, scripts and overrides stop)')
     if not enabled and mod['required']:
@@ -1108,6 +1142,8 @@ def install_plan(game, source, *, folder=None, replace=False):
         if problems:
             collisions.append({'kind': 'invalid_mod', 'blocking': True, 'path': target, 'message': '; '.join(problems)})
             continue
+        for text in _plugin_problems(game, root):
+            collisions.append({'kind': 'needs_plugin', 'blocking': False, 'path': target, 'message': text})
         key = normalized_id(mod_id)
         if key in ids:
             collisions.append({'kind': 'duplicate_id', 'blocking': True, 'id': mod_id, 'path': target, 'message': f'Same id as {ids[key]} in the source'})
@@ -1189,6 +1225,7 @@ def install(game, source, *, folder=None, replace=False, enable=None, dry_run=Fa
     for mod in plan['mods']:
         row = rows.get(mod['folder'].casefold(), {})
         mod.update(load_state=row.get('load_state'), skip_reason=row.get('skip_reason'))
+    plan['warnings'] = [text for m in plan['mods'] for text in _needs_text(rows.get(m['folder'].casefold(), {}))]
     plan['conflicts'] = [c for c in state['conflicts'] if folders & {f.casefold() for f in c['mods']}]
     return plan
 

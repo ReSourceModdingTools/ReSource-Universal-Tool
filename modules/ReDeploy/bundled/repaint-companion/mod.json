@@ -1,0 +1,10 @@
+{
+  "format": "resource-bundled-mod-v1",
+  "label": "RePaintCompanion",
+  "about": "Adds the camos of installed mods to the game's camo list. Needed for camos made with RePaint or ported with RePort.",
+  "category": "general",
+  "order": 85,
+  "plugins": [
+    "repaint_companion"
+  ]
+}

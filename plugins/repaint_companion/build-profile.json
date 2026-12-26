@@ -1,0 +1,40 @@
+{
+ "format": "resource-plugin-build-v1",
+ "name": "ResourceRePaintCompanion",
+ "standard": "c++20",
+ "sources": [
+  "repaint_companion.cpp",
+  "camo_list.cpp",
+  "../../foundation/plugin_mods.cpp",
+  "../../formats/guid.cpp"
+ ],
+ "defines": [
+  "_CRT_SECURE_NO_WARNINGS"
+ ],
+ "includes": [
+  "../.."
+ ],
+ "libraries": [
+  "advapi32.lib"
+ ],
+ "sdkIncludes": [
+  "src/thirdparty/detours/include"
+ ],
+ "sdkLibraries": [
+  "lib/libdetours/Release/libdetours.lib"
+ ],
+ "tests": [
+  {
+   "name": "repaint_companion_tests",
+   "sources": [
+    "../../tests/repaint_companion_tests.cpp",
+    "camo_list.cpp",
+    "../../foundation/plugin_mods.cpp",
+    "../../formats/guid.cpp"
+   ],
+   "libraries": [
+    "advapi32.lib"
+   ]
+  }
+ ]
+}

@@ -249,6 +249,10 @@
       "label": "Pak cost unknown",
       "tone": "dim"
     },
+    "needs_plugin": {
+      "label": "Needs a plugin",
+      "tone": "warn"
+    },
     "missing_pak": {
       "label": "Missing pak",
       "tone": "err"
@@ -781,6 +785,9 @@
     }
   ],
   "collisionKinds": {
+    "needs_plugin": {
+      "label": "Needs a plugin"
+    },
     "invalid_mod": {
       "label": "Not a valid mod"
     },

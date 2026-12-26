@@ -377,6 +377,7 @@ void script_tests()
     book.configure(shipped());
     Registry registry;
     Problems problems;
+    std::string worn;
     register_outfit(
         registry, book,
         [&](Handle soldier, const std::string& role, std::string& error) {
@@ -385,7 +386,12 @@ void script_tests()
             error = "no such role";
             return false;
         },
-        &problems);
+        [&](Handle, const std::string& skin, std::string& error) {
+            worn = skin;
+            error = skin == "none" ? "no such skin" : "";
+            return error.empty();
+        },
+        [](Handle) { return std::string("mdl/test/imc_grunt_rifle.rmdl"); }, &problems);
     check(problems.empty(), "outfit: the registry takes every entry");
     const auto soldier = [] { return Value::object().set("soldier", Value::ent(kGiver)); };
     std::string error;
@@ -404,6 +410,51 @@ void script_tests()
     check(registry.call("outfit.trait", soldier().set("name", Value::str("mobility")), out, error) &&
               out.kind == Value::Kind::number,
           "outfit: script reads a trait");
+    check(registry.call("outfit.wear_skin", soldier().set("skin", Value::str("Desert")), out, error) && worn == "Desert",
+          "outfit: script gives a skin");
+    check(!registry.call("outfit.wear_skin", soldier().set("skin", Value::str("none")), out, error) && !error.empty(),
+          "outfit: script gets a reason for a skin the model lacks");
+    const SkinRow* const row = book.skins_of("mdl/test/imc_grunt_rifle.rmdl");
+    check(row && registry.call("outfit.skins", soldier(), out, error) && out.text_or("id", "") == row->id,
+          "outfit: script reads the skins of a soldier");
+    const auto share = [&](const char* skin, double value) {
+        return registry.call("outfit.skin_share",
+                             Value::object()
+                                 .set("row", Value::str(row ? row->id : ""))
+                                 .set("skin", Value::str(skin))
+                                 .set("share", Value::num(value)),
+                             out, error);
+    };
+    check(share("", 0) && share("Desert", 1) && row && OutfitBook::draw_skin(*row, chance) == "Desert",
+          "outfit: script sets how many wear a skin");
+    check(!share("no such skin", 1) && !share("Desert", -1), "outfit: a wrong skin or share is refused");
+}
+
+void skin_tests()
+{
+    const OutfitSettings settings = shipped();
+    check(!settings.skins.empty(), "outfit: the shipped settings name skins");
+    Kernel kernel;
+    Random& chance = kernel.stream("test");
+    OutfitBook book;
+    book.configure(settings);
+    for (const SkinRow& row : settings.skins)
+    {
+        bool own = true;
+        for (int i = 0; i < 50; i++)
+            own = own && OutfitBook::draw_skin(row, chance).empty();
+        check(own, ("outfit: as shipped everybody keeps the first skin, " + row.id).c_str());
+        for (const auto& [part, model] : row.swap)
+            check(book.skins_of(model) && book.skins_of(model)->id == row.id,
+                  ("outfit: the model with the skins is in the same row, " + model).c_str());
+    }
+    SkinRow mixed;
+    mixed.shares = {{"", 1}, {"a", 3}, {"b", 0}};
+    std::map<std::string, int> count;
+    for (int i = 0; i < 4000; i++)
+        count[OutfitBook::draw_skin(mixed, chance)]++;
+    check(count["b"] == 0 && count[""] > 800 && count[""] < 1200, "outfit: skins follow their shares");
+    check(!book.skins_of("mdl/test/no_such_model.rmdl"), "outfit: a model without a row has no skins");
 }
 
 void second_weapon_tests()

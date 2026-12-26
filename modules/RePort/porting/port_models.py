@@ -590,7 +590,7 @@ def _source_metadata(data):
         at = included_at + i * 8
         label, name = _unpack("<ii", data, at)
         _check(not label or not _string(data, at + label), "Named included-model aliases are not supported")
-        route = _string(data, at + name).replace("\\", "/")
+        route = re.sub("/+", "/", _string(data, at + name).replace("\\", "/"))  # the Marvin names models//robots
         _check(
             route.casefold().startswith("models/")
             and route.casefold().endswith(".mdl")

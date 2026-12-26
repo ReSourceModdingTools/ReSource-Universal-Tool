@@ -1,4 +1,4 @@
-// Pages of the developer menu: every test of npc_squad_test.gnut, the ported Titanfall 2 weapons and infinite ammo.
+// Pages of the developer menu: every test of npc_squad_test.gnut, the skins of the NPCs, the ported Titanfall 2 weapons and infinite ammo.
 
 global function DevMenu_AddEntries
 global function DevMenu_ClearWeapons
@@ -22,6 +22,7 @@ void function DevMenu_AddEntries()
 		return
 	DevMenu_Page( "Titanfall 2 Weapons", DevMenu_Weapons )
 	DevMenu_Page( "NPC Tests", DevMenu_Npc )
+	DevMenu_Page( "NPC Skins", DevMenu_Skins )
 }
 
 void function DevMenu_ClearWeapons()
@@ -264,4 +265,36 @@ void function DevMenu_Npc_ConsoleOutput()
 	DevMenu_Test( "Script reference", "NpcReference()" )
 	DevMenu_Test( "Mark for the debugger", "DebugMark()" )
 	DevMenu_Test( "Debugger report", "DebugReport()" )
+}
+
+// ---- skins of the ported models
+
+// The rows and names of "skins" in outfit.json.
+void function DevMenu_Skins()
+{
+	DevMenu_Test( "Remove what the tests spawned", "NpcCleanup()" )
+	DevMenu_Skin( "IMC Grunts", "imc_grunt", [ "Blackout", "Desert", "Militia colors" ] )
+	DevMenu_Skin( "Militia Grunts", "militia_grunt", [ "IMC colors", "Night raid", "Desert", "Winter" ] )
+	DevMenu_Skin( "Grunt Specialist", "grunt_specialist", [ "Blackout", "Desert", "IMC gray", "Navy" ] )
+	DevMenu_Skin( "Spectres", "spectre", [ "Arctic", "Desert", "Militia", "Riot" ] )
+	DevMenu_Skin( "Stalker", "stalker", [ "IMC white", "Militia", "Blackout", "Desert", "Navy" ] )
+	DevMenu_Skin( "Reaper", "reaper", [ "Blackout", "Militia", "Desert", "Navy" ] )
+	DevMenu_Skin( "Tick", "tick", [ "IMC white", "Blackout", "Militia", "Hazard" ] )
+	DevMenu_Skin( "Marvin", "marvin", [ "Medical white", "IMC slate", "Militia", "Rescue red", "Blackout" ] )
+	DevMenu_Skin( "Attack drones", "attack_drone", [ "Militia", "Blackout", "Desert", "Hazard" ] )
+	DevMenu_Skin( "Worker drone", "worker_drone", [ "White", "Militia", "Red", "Navy" ] )
+	DevMenu_Skin( "Sentry turrets", "sentry_turret", [ "Militia", "IMC white", "Blackout", "Navy" ] )
+	DevMenu_Skin( "Heavy turrets", "heavy_turret", [ "Militia", "Desert", "Blackout" ] )
+	DevMenu_Test( "Who spawns next wears any skin", "TestSkinMix( true )" )
+	DevMenu_Test( "Who spawns next wears the original", "TestSkinMix( false )" )
+}
+
+void function DevMenu_Skin( string label, string row, array<string> skins )
+{
+	DevMenu_Page( label, void function() : ( row, skins ) {
+		DevMenu_Test( "All looks side by side, original first", "TestSkins( \"" + row + "\", \"every\" )" )
+		DevMenu_Test( "Original", "TestSkins( \"" + row + "\", \"\" )" )
+		foreach ( string skin in skins )
+			DevMenu_Test( skin, "TestSkins( \"" + row + "\", \"" + skin + "\" )" )
+	} )
 }

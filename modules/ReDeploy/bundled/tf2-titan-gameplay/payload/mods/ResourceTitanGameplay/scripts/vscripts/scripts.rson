@@ -10,6 +10,12 @@ Scripts:
     sh_resource_tf2_titans.gnut
 ]
 
+When: "CLIENT"
+Scripts:
+[
+    cl_resource_tf2_titan_damage.gnut
+]
+
 When: "SERVER"
 Scripts:
 [

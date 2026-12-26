@@ -178,8 +178,16 @@ def modifiers(row, layout, template, models):
     return {'$modFlags': template['$modFlags'], '$modNames': names, '$modValues': records}, unplaced
 
 
-def build(rows, models, *, tools, stock, server, work, report=lambda text: None):
-    """The pak with these classes, for the package of the game that holds its own ones. models: {source path: route}."""
+def without_absent(values, fields, held):
+    """({field: value}, [asset]): the engine stops while it loads a class that names an asset no loaded pak has, so that name is left empty."""
+    kinds = {f['name']: f['type'] for f in fields}
+    absent = {k: v for k, v in values.items() if kinds.get(k) == 'asset_path' and v and not held(v)}
+    return {**values, **dict.fromkeys(absent, '')}, [f'{k} ({v})' for k, v in absent.items()]
+
+
+def build(rows, models, *, tools, stock, server, work, held, report=lambda text: None):
+    """The pak with these classes, for the package of the game that holds its own ones. models: {source path: route}.
+    held( name ) says whether the game loads an asset of this name."""
     template = player_settings.export(tools, stock, [TEMPLATE], work / 'export').get(TEMPLATE)
     if template is None:
         raise ValueError(f'{stock} has no {TEMPLATE}')
@@ -187,16 +195,20 @@ def build(rows, models, *, tools, stock, server, work, report=lambda text: None)
     image = movement_profile.Image(server)
     known = {n: d if k in (1, 4) and d and movement_profile.NUMBER.fullmatch(d) else None for n, k, d in image.rows([f['name'] for f in data['fields']])}
     poses = image.table([f['name'] for f in next(f for f in data['fields'] if f['name'] == 'poseSettings')['value'][0]])
-    assets, nowhere = {}, set()
+    assets, nowhere, gone = {}, set(), set()
     with player_settings.RawSettings(stock, work) as raw:
         base, taken = raw.modifiers(template), raw.unique_ids
     for row in rows:
         path = route(row['id'])
         changes, unplaced = class_changes(row, data['fields'], (known, poses), models)
+        changes, absent = without_absent(changes, data['fields'], held)
+        gone.update(absent)
         mods, more = modifiers(row, data['layout'], base, models)
         nowhere |= {*unplaced, *more}
         assets[path] = {'layoutAsset': data['layout']['name'], 'uniqueId': unique_id(path, taken),
                         'settings': player_settings.settings_object(data['fields'], {**changes, 'assetName': path}), **mods}
     if nowhere:
         report('Season 3 has no place for these settings of a Titan: ' + ', '.join(sorted(nowhere)))
+    if gone:
+        report('These assets of the Titans are not in the game and stay empty: ' + ', '.join(sorted(gone)))
     return player_settings.pack(PACK, assets, {data['layout']['name']: data['layout']}, work, [stock])

@@ -15,10 +15,12 @@ import ai_data  # noqa: E402
 import npc_mods  # noqa: E402
 import rui_hud  # noqa: E402
 import titan_classes  # noqa: E402
+import titan_damage  # noqa: E402
 import titan_npcs  # noqa: E402
 import titans  # noqa: E402
 import universal_tf2port as tf2port  # noqa: E402
 from pilots import config_edits  # noqa: E402
+from weapons import lacking  # noqa: E402
 from weapons.source_files import SourceFiles  # noqa: E402
 
 FOLDER = 'mods/ResourceTitanGameplay'
@@ -27,6 +29,7 @@ WEAPONS = 'ResourceTitanWeapons'  # made by tf2-titan-weapons
 TEXTS = ('#NPC_AUTO_TITAN', '#NPC_AUTO_TITAN_ENHANCED', '#HOLD_TO_EMBARK', '#PRESS_TO_EMBARK')  # shown by the changed scripts
 DOME = 'models/fx/xo_shield.mdl'  # the shield over a Titan that landed
 DATA = 'scripts/vscripts/sh_resource_tf2_titan_data.gnut'
+DAMAGE = 'scripts/vscripts/cl_resource_tf2_titan_damage.gnut'
 ENGLISH = 'resource/r1_english.txt'
 
 
@@ -110,6 +113,9 @@ def build(job):
         raise ValueError(f'{source.data["label"]} has no Titan classes')
     everything = titans.roster(files.names, files.text)
     routes = converted_models(job, tools, profile, source, sorted({m for r in rows for m in r['models']} | set(titans.models(everything))), BODIES)
+    damage = titan_damage.families(files.names, files.text)
+    broken = {**routes, **converted_models(job, tools, profile, source, titan_damage.gibs(damage), BODIES)}
+    write(folder / DAMAGE, titan_damage.script(damage, titan_damage.bodies(rows, damage), broken))
     dome = converted_models(job, tools, profile, source, [DOME], WEAPONS)[DOME]
     common = rui_hud.newest(Path(root) / rui_hud.SOURCE_PAKS, 'common', source.data['patch_suffix'])
     properties = table(tools, common, 'titan_properties', job.work / 'table')
@@ -120,10 +126,16 @@ def build(job):
             values.update({key: label(value) for key, value in values.items() if key.casefold() == 'printname'})
     write(folder / DATA, titan_npcs.script(rows, properties, kinds, sorted(set(routes.values())), dome, {key: label(key) for key in TEXTS}))
     job.report(f'Making {len(rows)} Titan classes and {len(kinds)} NPC types')
+    # The 2 mods this one is made for count even while the user has them switched off.
+    installed = tf2port.installed_guids(tools, job.game)[0].union(
+        *(tf2port.made(tools, pak) for mod in (BODIES, WEAPONS) for pak in (job.game / 'mods' / mod / 'paks/Win64').glob('*.rpak')))
     for platform in profile['port']['platforms']:
         stock = job.game / 'paks' / platform / 'common.rpak'
         if stock.is_file():
             work = job.work / 'classes' / platform
             work.mkdir(parents=True, exist_ok=True)
-            pak = titan_classes.build(rows, routes, tools=tools, stock=stock, server=Path(root) / 'server.dll', work=work, report=job.report)
+            always = sorted({pak for kind in lacking.ALWAYS for pak in stock.parent.glob(kind)})
+            loaded = installed | {tf2port.guid_key(a['guid']) for a in tools.listed(always) if a.get('guid')}
+            pak = titan_classes.build(rows, routes, tools=tools, stock=stock, server=Path(root) / 'server.dll', work=work,
+                                      held=lambda name: tf2port.name_guid(name) in loaded, report=job.report)
             tf2port.stage_paks([pak], folder, platform)

@@ -19,8 +19,8 @@ import titan_damage  # noqa: E402
 import titan_npcs  # noqa: E402
 import titans  # noqa: E402
 import universal_tf2port as tf2port  # noqa: E402
-from pilots import config_edits  # noqa: E402
-from weapons import lacking  # noqa: E402
+from pilots import config_edits, effects  # noqa: E402
+from weapons import assets, lacking  # noqa: E402
 from weapons.source_files import SourceFiles  # noqa: E402
 
 FOLDER = 'mods/ResourceTitansGameplay'  # the game loads paks in the order of the folder names and never waits for a later one: this name comes after ResourceTitans
@@ -30,6 +30,8 @@ TEXTS = ('#NPC_AUTO_TITAN', '#NPC_AUTO_TITAN_ENHANCED', '#HOLD_TO_EMBARK', '#PRE
          '#RODEO_BATTERY_REMOVAL_ANNOUNCEMENT', '#RODEO_BATTERY_REMOVAL_ANNOUNCEMENT_SUBTEXT',
          '#RODEO_STOLE_BATTERY_ANNOUNCEMENT', '#RODEO_STOLE_BATTERY_ANNOUNCEMENT_SUBTEXT')  # shown by the scripts
 DOME = 'models/fx/xo_shield.mdl'  # the shield over a Titan that landed
+DOME_EFFECT = 'P_shield_hld_01_CP'  # what is seen of it. Season 3 has the effect, but not the models that draw it
+NAMESPACE = 'resource/tf2/titan_gameplay'
 DATA = 'scripts/vscripts/sh_resource_tf2_titan_data.gnut'
 DAMAGE = 'scripts/vscripts/cl_resource_tf2_titan_damage.gnut'
 ENGLISH = 'resource/r1_english.txt'
@@ -55,6 +57,20 @@ def converted_models(job, tools, profile, source, names, mod):
             raise ValueError(f'{mod} has {len(places)} models for {name}. Install it again.')
         routes[name] = places[0]
     return routes
+
+
+def converted_effects(job, tools, profile, source, files, names):
+    """The paks with these effects of the source game under names of this mod, and with what draws them, in load order."""
+    name, work = 'resource_titan_gameplay', job.work / 'effects'
+    document = effects.compiled(files, names, NAMESPACE)
+    materials, models = effects.needs(document)
+    bound, paks = assets.effect_materials(materials, files, work / 'materials', namespace=NAMESPACE, name=name, tools=tools, source=source,
+                                          profile=profile, game=job.game)
+    routes = tf2port.port_models(sorted(models), work / 'models', name + '_models', game=job.game, source_root=source.root,
+                                 work=work / 'model-work', tools=tools, source=source, report=job.report) if models else {}
+    if models:
+        paks.append(work / 'models/paks' / lacking.CLIENT / (name + '_models.rpak'))
+    return [*paks, effects.write(effects.bind(document, bound, routes), work / (name + '_effects.rpak'))]
 
 
 def table(tools, pak, name, work):
@@ -126,8 +142,10 @@ def build(job):
     for row in rows:
         for values in (row['settings']['global'], *row['settings']['mods'].values()):
             values.update({key: label(value) for key, value in values.items() if key.casefold() == 'printname'})
-    write(folder / DATA, titan_npcs.script(rows, properties, kinds, sorted(set(routes.values())), dome, {key: label(key) for key in TEXTS}))
+    write(folder / DATA, titan_npcs.script(rows, properties, kinds, sorted(set(routes.values())), dome,
+                                          f'{NAMESPACE}/{DOME_EFFECT}', {key: label(key) for key in TEXTS}))
     job.report(f'Making {len(rows)} Titan classes and {len(kinds)} NPC types')
+    drawn = converted_effects(job, tools, profile, source, files, [DOME_EFFECT])
     # The 2 mods this one is made for count even while the user has them switched off.
     installed = tf2port.installed_guids(tools, job.game)[0].union(
         *(tf2port.made(tools, pak) for mod in (BODIES, WEAPONS) for pak in (job.game / 'mods' / mod / 'paks/Win64').glob('*.rpak')))
@@ -142,4 +160,5 @@ def build(job):
                                       held=lambda name: tf2port.name_guid(name) in loaded, report=job.report)
             if late := tf2port.loaded_too_late(tools, job.game, folder, pak):
                 raise ValueError(f'{folder.name} needs assets of mods that the game loads after it: ' + ', '.join(sorted(late)))
-            tf2port.stage_paks([pak], folder, platform)
+            # A dedicated server draws nothing.
+            tf2port.stage_paks([*drawn, pak] if platform == lacking.CLIENT else [pak], folder, platform, game=job.game, report=job.report)

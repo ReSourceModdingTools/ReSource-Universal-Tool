@@ -65,8 +65,7 @@ void function ResourceTF2TitanPlayers_Init()
 	ResourceTF2Rodeo_Init()
 	ResourceTF2TitanDev_Init()
 #else
-	// "+ability 1" is the Titan button of a gamepad. Keyboards have no key on it, so the character button counts too.
-	RegisterConCommandTriggeredCallback( "+ability 1", TitanButtonPressed )
+	// The character button of the keyboard and of the gamepad (down) is the Titan button.
 	RegisterConCommandTriggeredCallback( "+scriptCommand5", TitanButtonPressed )
 	PrecacheParticleSystem( HATCH_BOLT_FX )
 #endif

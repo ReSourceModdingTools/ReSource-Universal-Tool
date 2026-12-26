@@ -28,13 +28,13 @@ def pack(plan, folder, what):
     return path
 
 
-def room(game, target, source_id, work, name, report):
-    """Port the room. Returns ({platform: pak}, its route in the game)."""
+def room(game, target, source_id, work, name, report, others=()):
+    """Port the room and the other models of the menu. Returns ({platform: pak}, {model: its route in the game})."""
     shutil.rmtree(work, ignore_errors=True)
     routes = tf2port.port_models(
-        [ENVIRONMENT], work / 'mod', name, game=target, source_root=game.source.root, source_id=source_id, work=work / 'port', tools=game.tools, report=report,
+        [ENVIRONMENT, *others], work / 'mod', name, game=target, source_root=game.source.root, source_id=source_id, work=work / 'port', tools=game.tools, report=report,
     )
-    return {p.parent.name: p for p in (work / 'mod/paks').rglob('*.rpak')}, routes[ENVIRONMENT]
+    return {p.parent.name: p for p in (work / 'mod/paks').rglob('*.rpak')}, routes
 
 
 def motes(game, work, name):
@@ -61,21 +61,21 @@ def motes(game, work, name):
         bound[route] = f'{stem}.vmt', made
     if missing := set(materials) - set(bound):
         raise ValueError('Particle materials are not in this install: ' + ', '.join(sorted(missing)))
-    effects.bind(document, bound, {})
+    document = effects.bind(document, bound, {})
     plan = dict(name=name, version=8, keepDevOnly=True, assetsDir=str(files), outputDir=str(work / 'paks'), files=list(assets.values()))
     plan.update(streamFileMandatory=f'paks/Win64/{name}.starpak', streamFileOptional=f'paks/Win64/{name}.opt.starpak')
     return pack(plan, work, 'the motes'), effects.write(document, work / 'paks' / f'{name}_effects.rpak')
 
 
-def shader(tools, archives, folder):
-    """The bloom shader of one game."""
-    if not (folder / BLOOM).is_file():
+def shader(tools, archives, folder, name=BLOOM):
+    """A shader file of one game."""
+    if not (folder / name).is_file():
         # The front end archive is loaded for every level.
-        found = [r['package'] for r in tools.list(sorted(archives), '--match', BLOOM) if r['name'] == BLOOM]
+        found = [r['package'] for r in tools.list(sorted(archives), '--match', name) if r['name'] == name]
         if not found:
-            raise ValueError(f'{BLOOM} is in none of the archives')
-        tools._json(['export', found[0], '--match', BLOOM, '--no-auto-dependencies', '--out', folder])
-    return folder / BLOOM
+            raise ValueError(f'{name} is in none of the archives')
+        tools._json(['export', found[0], '--match', name, '--no-auto-dependencies', '--out', folder])
+    return folder / name
 
 
 def bloom(game, target, work, folder):
@@ -83,4 +83,5 @@ def bloom(game, target, work, folder):
     ours = shader(game.tools, game.source.root.glob(game.source.data['model_archives']), work / 'source')
     stock = shader(game.tools, (Path(target) / 'vpk').glob('*client_*_dir.vpk'), work / 'target')
     source_bloom.build(ours, stock, work / 'made')
-    shutil.copytree(work / 'made/shaders', folder / 'shaders', dirs_exist_ok=True)
+    # The game opens legacy shaders on PLATFORM only, and of a mod only the overrides folder is mounted there.
+    shutil.copytree(work / 'made/shaders', folder / 'overrides/shaders', dirs_exist_ok=True)

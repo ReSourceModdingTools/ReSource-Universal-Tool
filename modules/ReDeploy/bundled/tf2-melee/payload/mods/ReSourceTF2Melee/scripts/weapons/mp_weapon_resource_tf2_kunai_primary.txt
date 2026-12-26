@@ -1,0 +1,18 @@
+#base "mp_weapon_melee_survival.txt"
+
+WeaponData
+{
+	"printname"							"Kunai"
+	"shortprintname"					"Kunai"
+	"description"						"Fight with it."
+	"longdesc"							"Fight with it."
+	"menu_icon"							"rui/hud/common/melee_icon"
+	"hud_icon"							"rui/hud/common/melee_icon"
+
+	"viewmodel"							"mdl/weapons/kunai/ptpov_resource_kunai_held.rmdl"
+	"playermodel"						"mdl/weapons/kunai/w_kunai.rmdl"
+	"activitymodifier3P"				"kunai"
+
+	// the weapon that gives the attack while this one is in the hand
+	"resource_melee_attack_weapon"		"melee_resource_tf2_kunai"
+}

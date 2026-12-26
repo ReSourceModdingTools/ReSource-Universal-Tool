@@ -13,6 +13,13 @@ bool function ResourceTF2Dev_Allowed( entity player )
     return IsValid( player ) && IsAlive( player ) && GetConVarInt( "sv_cheats" ) == 1
 }
 
+void function ResourceTF2Dev_Say( string message, array<string> names )
+{
+    printt( "[ReSource Dev]", message )
+    foreach ( string name in names )
+        printt( "[ReSource Dev]    " + name )
+}
+
 bool function ResourceTF2Dev_Equip( entity player, array<string> args )
 {
     if ( !ResourceTF2Dev_Allowed( player ) || args.len() != 1 )
@@ -37,7 +44,14 @@ bool function ResourceTF2Dev_Equip( entity player, array<string> args )
     }
     string weaponClass = args[0]
     if ( !(weaponClass in slots) )
+    {
+        array<string> names
+        foreach ( string name, int slot in slots )
+            names.append( name )
+        names.sort()
+        ResourceTF2Dev_Say( "Cannot equip " + weaponClass + ". Boosts are given with: resource_tf2_dev_boost <name>. Abilities to equip:", names )
         return true
+    }
     int slot = slots[weaponClass]
     player.TakeOffhandWeapon( slot )
     player.GiveOffhandWeapon( weaponClass, slot, [] )
@@ -47,7 +61,12 @@ bool function ResourceTF2Dev_Equip( entity player, array<string> args )
 
 bool function ResourceTF2Dev_Boost( entity player, array<string> args )
 {
-    if ( !ResourceTF2Dev_Allowed( player ) || args.len() != 1 )
+    if ( args.len() != 1 || !ResourceTF2Boost_GetRefs().contains( args[0] ) )
+    {
+        ResourceTF2Dev_Say( args.len() == 1 ? "No boost has the name " + args[0] + ". Boosts:" : "Use: resource_tf2_dev_boost <name>. Boosts:", ResourceTF2Boost_GetRefs() )
+        return true
+    }
+    if ( !ResourceTF2Dev_Allowed( player ) )
     {
         printt( "[ReSource Dev] Boost grant requires a living player and sv_cheats 1" )
         return true

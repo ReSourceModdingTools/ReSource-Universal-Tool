@@ -1,0 +1,23 @@
+"Mod"
+{
+	"id"			"ReSourcePilotHealth"
+	"name"			"Titanfall 2 Pilot Health"
+	"author"		"ReSource"
+	"version"		"1.0.0"
+	"description"	"Pilots heal by themselves after a time without damage and have no shields, as in Titanfall 2."
+	"ConVars"
+	{
+		"resource_pilot_shields"
+		{
+			"flags"		"REPLICATED|RELEASE"
+			"helpText"	"Pilots have the shields of Season 3 (1) or none, as in Titanfall 2 (0). Read when a map starts."
+			"Values" { "default" "0" "min" "0" "max" "1" }
+		}
+		"resource_pilot_regen"
+		{
+			"flags"		"REPLICATED|RELEASE"
+			"helpText"	"Pilots heal by themselves, as in Titanfall 2 (1) or not (0)."
+			"Values" { "default" "1" "min" "0" "max" "1" }
+		}
+	}
+}

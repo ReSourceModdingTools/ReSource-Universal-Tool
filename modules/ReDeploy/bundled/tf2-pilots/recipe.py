@@ -13,15 +13,17 @@ import rut_paths
 
 HERE = Path(__file__).resolve().parent
 for folder in ('modules/RePort/porting', 'modules/ReInterface', 'modules/ReInterface/rui', 'modules/ReDeploy/scripts',
-               'modules/ReAudition/audio_authoring', 'formats/scripts'):
+               'modules/ReAudition/audio_authoring', 'modules/ReBuild/ai_authoring', 'formats/scripts'):
     if str(rut_paths.ROOT / folder) not in sys.path:
         sys.path.insert(0, str(rut_paths.ROOT / folder))
 
 import ai_settings  # noqa: E402
 import mod_banks  # noqa: E402
+import npc_mods  # noqa: E402
 import port_sounds  # noqa: E402
 import rui_hud  # noqa: E402
 import universal_map_color_correction_conversion as colors  # noqa: E402
+import source_cloak  # noqa: E402
 import source_bloom  # noqa: E402
 import source_entity_colors  # noqa: E402
 import universal_mod_files as mod_files  # noqa: E402
@@ -73,8 +75,10 @@ def ability_texts(job, files):
     folder = job.output / ABILITIES
     for path in folder.rglob('*nut'):
         out[path.relative_to(folder).as_posix()] = texts.decode(path.read_bytes())
+    # a weapon calls our copy of a script by the name it has there, also when the callback comes from a #base file
+    names = {old: new for change in edits('scripts.json').values() for old, new in change.get('words', {}).items()}
     for route, row in edits('weapons.json').items():
-        tree = config_edits.edited(config_edits.flat(row['source'], files.text), {}, row['change'])
+        tree = config_edits.edited(config_edits.flat(row['source'], files.text), names, row['change'])
         out[route] = config_edits.text(config_edits.with_suppressed(tree)), plain
     for route, change in edits('scripts.json').items():
         place = route if route.startswith('scripts/vscripts/') else 'overrides/' + route
@@ -118,6 +122,19 @@ def labels(job, files):
         known |= config_edits.translations(path.read_bytes()).keys()
     words = config_edits.translations(files.unpack([ENGLISH])[ENGLISH].read_bytes())
     return lambda match: config_edits.quote(config_edits.labelled(match[1], known, words))
+
+
+def cloak_look(job, tools, source, folder):
+    """The look of Titanfall 2's cloak in the shaders of the user's Season 3, for the players that wear this cloak."""
+    work, post = job.work / 'cloak', source_cloak.POST
+    ours = scene.shader(tools, source.root.glob(source.data['model_archives']), work / 'source', post)
+    stock_post = scene.shader(tools, (job.game / 'vpk').glob('*client_*_dir.vpk'), work / 'target', post)
+    made = folder / 'overrides' / post
+    made.parent.mkdir(parents=True, exist_ok=True)
+    source_cloak.build_post(ours, stock_post, made, edits('cloak.json'))
+    tools._json(['export', job.game / 'paks' / CLIENT / 'startup.rpak', '--match', source_cloak.MATERIAL,
+                 '--with-dependencies', '--no-auto-dependencies', '--out', work / 'mask'])
+    source_cloak.build_mask(work / 'mask/shader', folder / source_cloak.MASK)
 
 
 def roster_scripts(folder, mod_id, routes, settings):
@@ -212,7 +229,12 @@ def build(job):
                            game=job.game, report=job.report)
 
     color_files(files, folder, job.work / 'colors')
+    job.report('Bringing the look of the cloak')
+    cloak_look(job, tools, source, folder)
+
     label = labels(job, files)
+    for path in folder.rglob('*.*nut'):  # our own scripts name texts of Titanfall 2 too
+        path.write_bytes(LABEL.sub(label, path.read_bytes().decode('utf-8')).encode('utf-8'))
     for place, (text, encoding) in made.items():
         text = MODEL.sub(lambda m: routes[m[0].casefold()], text)
         made[place] = LABEL.sub(label, WIDGET.sub(lambda m: 'ui/' + widgets[m[1]], text)), encoding
@@ -221,6 +243,7 @@ def build(job):
         path = folder / place
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_bytes(texts.encode(text, encoding))
+    npc_mods.add_types(job.game, folder)
     damage_numbers.add(job.game, folder)
 
     shared = job.output / ROSTER

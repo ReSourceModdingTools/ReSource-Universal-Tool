@@ -1,0 +1,5 @@
+When: "SERVER || CLIENT"
+Scripts:
+[
+	sh_resource_tf2_melee.gnut
+]

@@ -722,6 +722,25 @@ def _compared_numbers(listing):
     return sorted(value for value in out if 0 < value < 1 << 31)
 
 
+def text_images(data):
+    """The images that texts name themselves, as in '`1%$rui/image%`0 '."""
+    return {name.decode() for name in re.findall(rb'%\$([!-$&-~]+)%', data)}
+
+
+def _program_strings(binary, listing):
+    """Every text whose address the listed code takes, in whichever branch."""
+    found = b''
+    for row in map(_INSTRUCTION.match, listing.splitlines()):
+        if row and row[3] == 'lea' and (place := re.search(r'\[rip ([+-]) (0x[0-9a-f]+|[0-9]+)\]', row[4] or '')):
+            distance = int(place[2], 0) * (1 if place[1] == '+' else -1)
+            try:
+                at = binary.offset(int(row[1], 16) + len(row[2]) // 2 + distance - binary.pe.image_base, 1)
+            except ValueError:
+                continue
+            found += binary.data[at : binary.data.index(b'\0', at) + 1]
+    return found
+
+
 def _callback_listing(binary, start, span):
     """Each frame of an animation replays the same code: read and check it once per run."""
     key = binary.sha, start, span
@@ -792,7 +811,8 @@ def collect_preview_bindings(
     from rui_preview_inputs import game_palette
     from rui_native_layout import ARGUMENT_TYPES, NUMBER_DEFAULTS, STRING_DEFAULTS, encode_default
 
-    result = {'schema': 'resource-rui-preview-bindings-v22', 'images': {}, 'text': {}}
+    result = {'schema': 'resource-rui-preview-bindings-v23', 'images': {}, 'text': {}}
+    in_text = set()
     retail = report.get('native_version') == 30
     layout = report.get('layout', {})
     if not retail and layout.get('width') == layout.get('height') == 1:
@@ -882,6 +902,7 @@ def collect_preview_bindings(
                         if expr and expr[0] == 'string' and expr[1]
                     }
                 )
+                in_text = text_images(_program_strings(binary, listing))
                 if allow_samples or samples_by_offset:
                     pair = _zeroed_ratio_arguments(listing, arguments, defaults)
                     if pair:
@@ -1159,6 +1180,10 @@ def collect_preview_bindings(
                 )
     if 'tokens' not in result:
         result['tokens'] = _language_tokens(source, (v for v in strings.values() if v.startswith('#')))
+    in_text |= text_images('\0'.join((*strings.values(), *result['tokens'].values())).encode())
+    if in_text:
+        result['text_images'] = sorted(in_text)
+        result['image_dependencies'] = sorted({*result.get('image_dependencies', []), *in_text})
     return result
 
 

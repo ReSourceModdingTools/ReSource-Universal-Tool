@@ -920,6 +920,14 @@ def check_effects(paks, game=None, report=lambda text: None):
             report('No pak has these particle materials: ' + ', '.join(absent))
 
 
+def check_loading(paks, game=None, report=lambda text: None):
+    """Refuse paks, in load order, that crash the game (effects, see check_effects) or hang it when it closes (image names)."""
+    check_effects(paks, game, report)
+    from atlas_names import check
+
+    check([p for p in paks if any(row['type'] == 'uimg' for row in Tools().list([p]))], rut_paths.HOST)
+
+
 def bind_streams(pak, target, directory, streams):
     """Write a copy of a pak that opens these stream files in this directory of the game.
 
@@ -951,7 +959,7 @@ def newer_than_installed(pak, mod):
                 stream.write(struct.pack('<q', max(there) + 1))
 
 
-def stage_paks(paks, folder, platform, preload=True, *, installed=None, game=None, report=lambda text: None):
+def stage_paks(paks, folder, platform, preload=True, installed=None, *, game=None, report=lambda text: None):
     """Copy paks and their stream files into a mod folder and list them for loading. The list is written for exactly these paks.
 
     A pak names the place of its stream files, and only a game that draws opens them. So all platforms of a mod folder use 1 copy.
@@ -960,7 +968,7 @@ def stage_paks(paks, folder, platform, preload=True, *, installed=None, game=Non
     game, report: see check_effects. With the game a pak is also dated after the ones it replaces there.
     """
     paks = [Path(p) for p in paks]
-    check_effects(paks, game, report)
+    check_loading(paks, game, report)
     target = Path(folder) / redeploy.PAKS_DIR / platform
     target.mkdir(parents=True, exist_ok=True)
     for pak in paks:

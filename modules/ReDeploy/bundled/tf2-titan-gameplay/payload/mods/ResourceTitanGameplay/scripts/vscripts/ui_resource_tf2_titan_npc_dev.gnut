@@ -1,0 +1,44 @@
+// The dev menu entries for the Titans of NPCs.
+global function ResourceTF2TitanNpcDev_AddEntry
+
+struct
+{
+	string words
+} file
+
+void function ResourceTF2TitanNpcDev_AddEntry()
+{
+	SetupDevMenu( "NPC Titans of Titanfall 2", Open )
+}
+
+void function Open( var unused )
+{
+	ChangeToThisMenu( Entries )
+}
+
+void function Entries()
+{
+	SetupDevMenu( "Spawn an enemy", OpenChoice, "enemy" )
+	SetupDevMenu( "Spawn a friend", OpenChoice, "friend" )
+	SetupDevMenu( "Drop an enemy from the sky", OpenChoice, "enemy drop" )
+	SetupDevMenu( "Drop a friend from the sky", OpenChoice, "friend drop" )
+	SetupDevFunc( "Doom these Titans", Run, "resource_titan_npc doom" )
+	SetupDevFunc( "Kill these Titans", Run, "resource_titan_npc kill" )
+}
+
+void function OpenChoice( var words )
+{
+	file.words = expect string( words )
+	ChangeToThisMenu( Choices )
+}
+
+void function Choices()
+{
+	foreach ( ResourceTF2TitanClass row in ResourceTF2TitanData_Classes() )
+		SetupDevFunc( row.name, Run, "resource_titan_npc spawn " + row.name + " " + file.words )
+}
+
+void function Run( var command )
+{
+	ClientCommand( expect string( command ) )
+}

@@ -14,6 +14,7 @@ When: "SERVER"
 Scripts:
 [
     sv_resource_tf2_titan_npcs.gnut
+    sv_resource_tf2_titan_npc_dev.gnut
 ]
 
 When: "SERVER || CLIENT"
@@ -34,4 +35,5 @@ When: "UI"
 Scripts:
 [
     ui_resource_tf2_titan_dev.gnut
+    ui_resource_tf2_titan_npc_dev.gnut
 ]

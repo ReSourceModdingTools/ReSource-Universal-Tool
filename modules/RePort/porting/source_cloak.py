@@ -8,7 +8,7 @@ side with the arithmetic and the values of Titanfall 2. Every other draw takes t
 import struct
 
 from source_bloom import read_vcs, repacked, write_vcs
-from source_palette_dxbc import chunks, instructions
+from dxbc_container import chunks, instructions
 
 POST = 'shaders/fxc/engine_post_ps50.vcs'
 MATERIAL = 'material/engine/cloak_sknp'  # 1 of the engine's cloak materials, they all share the mask program

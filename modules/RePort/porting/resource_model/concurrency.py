@@ -177,6 +177,17 @@ def process_pool(workers, modules=()):
     return batch['pool'], True
 
 
+@contextmanager
+def worker_pool(workers=None):
+    """The port run's worker processes, or measured ones of its own outside a run."""
+    pool, shared = process_pool(workers)
+    try:
+        yield pool
+    finally:
+        if not shared:
+            pool.shutdown(wait=True, cancel_futures=True)
+
+
 def start_workers(jobs, modules=()):
     """Start the port run's workers beside the first steps: Windows needs a moment for each program, and Python for the
     modules of its first job."""

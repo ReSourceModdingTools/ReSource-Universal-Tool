@@ -403,7 +403,7 @@ bool install()
     replacement.push_back({cubemapRelease.address, std::move(cubemapRelease.before), std::move(cubemapRelease.after)});
     for (auto &patch : serverSounds.Prepare(host, [](const char *line) { logStatus(line); }))
         replacement.push_back({patch.address, std::move(patch.before), std::move(patch.after)});
-    for (auto &patch : soundBanks.Prepare(host))
+    for (auto &patch : soundBanks.Prepare(host, [](const char *line) { logStatus(line); }))
         replacement.push_back({patch.address, std::move(patch.before), std::move(patch.after)});
     for (auto &patch : bulletLimit.Prepare(host))
         replacement.push_back({patch.address, std::move(patch.before), std::move(patch.after)});

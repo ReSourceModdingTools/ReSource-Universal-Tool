@@ -9,6 +9,7 @@
 #include <fstream>
 #include <iostream>
 #include <stdexcept>
+#include "foundation/guid.hpp"
 #include "formats/scene_light_merge.hpp"
 #include "foundation/plugin_mods.hpp"
 #include "plugins/rpak_only_maps/rpak_only_maps_core.hpp"
@@ -91,6 +92,9 @@ void validate(const scene_light::Scene &scene, const std::string &name, const sc
     };
     const auto oldSky = sky(lights), newSky = sky(lit);
     need(lit.size() / light <= 16352, "too many lights");
+    // The engine moves an origin beyond these limits to the limit.
+    for (std::size_t at = lit.size() - scene.spots * light; at < lit.size(); at += light)
+        need(std::abs(get<float>(lit, at + 8)) < 65536, "a light of the scene is outside the world");
     for (std::size_t i = newSky; i < 2 * newSky; ++i)
         need(get<std::uint32_t>(lit, i * light + 52) == 3, "a sky has no sun");
     need(newSky >= scene.environments + (std::max<std::size_t>)(1, before(0x05).size() / 36), "too few skies");
@@ -203,10 +207,17 @@ int main(int argc, char **argv)
 {
     if (argc < 3)
     {
-        std::cout << "SKIP: give <scene folder> <maps folder> [<mod folder with lit maps>]\n";
+        std::cout << "SKIP: give <scene or mod folder> <maps folder> [<mod folder with lit maps>]\n";
         return 0;
     }
-    const auto scene = scene_light::readScene([&](const std::string &name) { return load(fs::path(argv[1]) / name); });
+    // The scene as files, or the mod that ships it.
+    const auto mod = rpak_only_maps::readStore({argv[1]}, [](const std::string &) {});
+    const auto scene = scene_light::readScene([&](const std::string &name) -> std::optional<Bytes> {
+        if (mod.lights.empty())
+            return load(fs::path(argv[1]) / name);
+        const auto file = mod.lights[0].pak->open(rsr::string_to_guid(mod.lights[0].folder + "/" + name));
+        return file ? std::optional(Bytes(file->data, file->data + file->size)) : std::nullopt;
+    });
     const auto lit = argc > 3 ? rpak_only_maps::readStore({argv[3]}, [](const std::string &) {}) : rpak_only_maps::Store();
     int failures = 0, compared = 0, maps = 0;
     for (const auto &entry : fs::recursive_directory_iterator(argv[2], fs::directory_options::skip_permission_denied))

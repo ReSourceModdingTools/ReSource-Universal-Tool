@@ -35,6 +35,10 @@ enum Lump : unsigned
     probes = 0x65,
     probeTree = 0x67,
     probeRefs = 0x68,
+    unlitVertices = 0x47, // and the 3 other vertex types after it
+    triangles = 0x4f,
+    meshes = 0x50,
+    materialSorts = 0x52,
     lightPages = 0x7a,
     levelInfo = 0x7b,
     shadowVertices = 0x7c,
@@ -47,9 +51,9 @@ constexpr std::size_t lightSize = 112, lightColour = 12, lightType = 52, probeSi
                       probeHandles = 36, probeSlots = 4, refSize = 20, nodeSize = 8, parentSize = 28,
                       environmentSize = 36, shadowNodeSize = 32, shadowVertexSize = 12, shadowMeshSize = 12,
                       modelSize = 64, bvhNodeSize = 64, bvhLeafSize = 4, sampleSize = 16, lightParentSize = 76,
-                      lightParentRow = 74, levelModels = 32, partitionLimit = 16;
+                      lightParentRow = 74, propName = 128, propSize = 64, levelModels = 32, partitionLimit = 16;
 constexpr std::uint32_t ambientType = 5, sunType = 3, leafAxis = 3, maxLights = 16352, unusedHandle = 0xffff,
-                        handleLimit = 0x10000 - 32, treeDepth = 64,
+                        handleLimit = 0x10000 - 32, treeDepth = 64, staticProps = 0x73707270 /* sprp */, meshTypeMask = 0x600, meshTypeShift = 9,
                         cubemapFrames = 64; // the engine copies 1 value per frame to a place with room for 64
 
 [[noreturn]] void fail(const std::string &why)
@@ -201,6 +205,7 @@ struct Map
     std::uint32_t version = 0;
 
     std::uint32_t length(unsigned id) const { return get<std::uint32_t>(header, 16 + id * 16 + 4); }
+    bool inside(unsigned id) const { return !read(lumpName(name, id)); }
     // The same order as the engine's loader: the file of the lump, else its place in the BSP. The size is the header's.
     Bytes lump(unsigned id, std::size_t stride) const
     {
@@ -384,16 +389,20 @@ void mergeProbes(const Scene &scene, const Environments &e, double height, std::
         if (axis == 2)
             put(tree, at + 4, float(double(get<float>(tree, at + 4)) + height));
     }
-    // The old root moves behind the tree, and the new one splits between the highest probe of the map and the lowest
-    // of the scene.
-    const auto top = double(highest(t.refs)), bottom = double(lowest(refs));
+    // The old root moves behind the tree, and the new one splits between the probes of the map and those of the scene.
+    // Its first branch is the lower one.
+    const bool above = lowest(refs) > highest(t.refs);
+    const auto top = double(highest(above ? t.refs : refs)), bottom = double(lowest(above ? refs : t.refs));
     const auto split = float((top + bottom) / 2);
     if (!(top < split && split < bottom))
-        fail("the scene does not lie above the light probes of the map");
+        fail("the scene lies between the light probes of the map");
     Bytes oldRoot;
     append(oldRoot, t.tree, std::size_t(head) * nodeSize, nodeSize);
-    append(t.tree, oldRoot);
+    if (above)
+        append(t.tree, oldRoot);
     append(t.tree, tree, 0, nodeSize);
+    if (!above)
+        append(t.tree, oldRoot);
     append(t.tree, tree);
     put(t.tree, std::size_t(head) * nodeSize, std::uint32_t(treeBase << 2 | 2));
     put(t.tree, std::size_t(head) * nodeSize + 4, split);
@@ -425,6 +434,114 @@ std::string block(const Row &row, double height, std::size_t firstTweak, std::si
     }
     return out + "}\n";
 }
+// The engine holds an origin between these limits. What lies beyond them comes back moved to the limit.
+constexpr double worldLimit = 65536;
+
+struct Box
+{
+    double low[3]{worldLimit, worldLimit, worldLimit}, high[3]{-worldLimit, -worldLimit, -worldLimit};
+    void add(const Bytes &data, std::size_t at)
+    {
+        for (int axis = 0; axis < 3; ++axis)
+        {
+            const double value = get<float>(data, at + axis * 4);
+            low[axis] = (std::min)(low[axis], value);
+            high[axis] = (std::max)(high[axis], value);
+        }
+    }
+};
+// All of the scene, as far as its lights reach.
+Box extent(const Scene &scene)
+{
+    Box out;
+    const auto &volumes = scene.lumps.at(models), &refs = scene.lumps.at(probeRefs), &lights = scene.lumps.at(worldLights);
+    for (std::size_t at = 0; at < volumes.size(); at += modelSize)
+        out.add(volumes, at), out.add(volumes, at + 12);
+    for (std::size_t at = 0; at < refs.size(); at += refSize)
+        out.add(refs, at);
+    for (std::size_t at = 2 * scene.environments * lightSize; at < lights.size(); at += lightSize)
+        out.add(lights, at);
+    out.low[2] = (std::min)(out.low[2], scene.bottom);
+    for (int axis = 0; axis < 3; ++axis)
+        out.low[axis] -= scene.clearance, out.high[axis] += scene.clearance;
+    return out;
+}
+// The heights the world of the map takes: its triangles in the column of the scene, and the places of all its props, as
+// only their models tell how wide they are.
+std::vector<std::pair<double, double>> taken(const Map &map, const Box &scene)
+{
+    std::vector<std::pair<double, double>> out;
+    const auto points = map.lump(vertices, 12), rows = map.lump(meshes, 28), corners = map.lump(triangles, 2),
+               sorts = map.lump(materialSorts, 12), model = map.lump(models, modelSize);
+    // Bytes of a vertex by its type; the types with a lightmap were longer before version 47.
+    const std::size_t sizes[4] = {20, map.version < 47 ? 36u : 28u, map.version < 47 ? 44u : 32u,
+                                  map.version < 47 ? 28u : 24u};
+    // The lumps are in the order unlit, lit flat, lit bump, unlit with tangents; the mesh flags count them otherwise.
+    const unsigned lumpOf[4] = {1, 2, 0, 3};
+    Bytes corner[4];
+    for (unsigned i = 0; i < 4; ++i)
+        corner[i] = map.lump(unlitVertices + i, sizes[i]);
+    const std::size_t first = model.empty() ? 0 : get<std::uint32_t>(model, 0x18),
+                      count = model.empty() ? 0 : get<std::uint32_t>(model, 0x1c);
+    for (std::size_t mesh = first; mesh < first + count; ++mesh)
+    {
+        const auto at = mesh * 28;
+        const auto kind = lumpOf[(get<std::uint32_t>(rows, at + 24) & meshTypeMask) >> meshTypeShift];
+        const std::size_t base = get<std::uint32_t>(sorts, get<std::uint16_t>(rows, at + 22) * std::size_t(12) + 8),
+                          start = get<std::uint32_t>(rows, at);
+        for (std::size_t i = 0; i < get<std::uint16_t>(rows, at + 4); ++i)
+        {
+            Box box;
+            for (std::size_t j = 0; j < 3; ++j)
+            {
+                const auto vertex = base + get<std::uint16_t>(corners, (start + i * 3 + j) * 2);
+                box.add(points, get<std::uint32_t>(corner[kind], vertex * sizes[kind]) * std::size_t(12));
+            }
+            if (box.low[0] <= scene.high[0] && box.high[0] >= scene.low[0] && box.low[1] <= scene.high[1] &&
+                box.high[1] >= scene.low[1])
+                out.emplace_back(box.low[2], box.high[2]);
+        }
+    }
+    const auto game = map.lump(gameLump, 1);
+    // The table names places in the file that holds the lump.
+    const std::size_t place = map.inside(gameLump) ? get<std::uint32_t>(map.header, 16 + gameLump * 16) : 0;
+    for (std::size_t i = 0, parts = game.size() < 4 ? 0 : get<std::uint32_t>(game, 0); i < parts; ++i)
+    {
+        if (get<std::uint32_t>(game, 4 + i * 16) != staticProps)
+            continue;
+        auto at = get<std::uint32_t>(game, 4 + i * 16 + 8) - place;
+        at += 4 + get<std::uint32_t>(game, at) * propName;
+        const std::size_t props = get<std::uint32_t>(game, at);
+        for (std::size_t prop = 0; prop < props; ++prop)
+        {
+            const double z = get<float>(game, at + 12 + prop * propSize + 8);
+            out.emplace_back(z, z);
+        }
+    }
+    return out;
+}
+// Where the scene stands when the place above the whole map is beyond the limits of the world, as with a map inside a
+// shell as large as the world: the middle of the largest free part of its column. The probe tree is split by height,
+// so that part is above or below every probe.
+double freeHeight(const Map &map, const Scene &scene, const Bytes &refs)
+{
+    const auto box = extent(scene);
+    auto used = taken(map, box);
+    used.emplace_back(lowest(refs), highest(refs));
+    used.emplace_back(worldLimit, worldLimit);
+    std::sort(used.begin(), used.end());
+    double from = -worldLimit, size = 0, middle = 0;
+    for (const auto &[low, high] : used)
+    {
+        if (low - from > size)
+            size = low - from, middle = (low + from) / 2;
+        from = (std::max)(from, high);
+    }
+    if (size < box.high[2] - box.low[2] + 2) // the height is a whole number
+        fail("it has no free place for the scene inside the limits of the world");
+    return std::round(middle - (box.low[2] + box.high[2]) / 2);
+}
+
 // 1 + the highest number any entity has under this key.
 std::size_t after(const std::string &text, const std::string &key)
 {
@@ -788,6 +905,8 @@ Merged merge(const Scene &scene, const std::string &name, const ReadBsp &bsp, co
         out.height = std::ceil(top - lowestRef + scene.clearance);
     if (!std::isfinite(out.height))
         fail("it has a point without a place");
+    if (out.height + extent(scene).high[2] > worldLimit)
+        out.height = freeHeight(map, scene, p.refs);
 
     auto shadow = map.lump(shadowEnvironments, environmentSize);
     const auto e = mergeLights(scene, map.lump(worldLights, lightSize), shadow.size() / environmentSize, out.height,

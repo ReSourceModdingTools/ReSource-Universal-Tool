@@ -1,5 +1,5 @@
 // Adds the light of a small lit scene (a menu room) to any rBSP map while the map is opened. The scene is placed above
-// everything the map has, so it changes nothing the player sees in the map. What a map lacks (sky, sun, light probes,
+// everything the map has, or in free space inside it when that is beyond the limits of the world, so it changes nothing the player sees in the map. What a map lacks (sky, sun, light probes,
 // a cubemap) gets the value the engine itself uses for a map without it.
 // The scene is built by formats/menu_scene_lighting/scene_pack.py. Nothing here needs the game.
 #pragma once

@@ -114,6 +114,15 @@ struct LookRow
     std::vector<int> skins;                                // chance picks 1
 };
 
+// The named skins of a kind of model.
+struct SkinRow
+{
+    std::string id;
+    std::vector<std::string> models;                       // a part of the name of the model somebody has
+    std::vector<std::pair<std::string, double>> shares;    // skin and how many wear it, against the other shares
+    std::vector<std::pair<std::string, std::string>> swap; // as in LookRow, for whoever gets a skin his model lacks
+};
+
 // Something a man does to another one near him, with an end and a pause.
 struct EffectRow
 {
@@ -142,6 +151,7 @@ struct OutfitSettings
     std::vector<SecondWeaponRow> second_weapons;
     std::vector<ExperienceRow> experience;
     std::vector<LookRow> looks;
+    std::vector<SkinRow> skins;
     std::vector<EffectRow> effects;
 };
 
@@ -215,6 +225,12 @@ class OutfitBook
 
     // Who gives what to whom now. `all` holds the living only. Effects that begin are returned.
     std::vector<Started> pass(const std::vector<Standing>& all, double now);
+
+    // The first row for a model, null without one. A skin from it, empty: he keeps what he has.
+    const SkinRow* skins_of(std::string_view model) const;
+    static std::string draw_skin(const SkinRow& row, Random& chance);
+    // Until the file is read again.
+    bool set_skin_share(std::string_view row, std::string_view skin, double share);
 
     bool of(Handle who, Outfit& out) const;
     double trait(Handle who, std::string_view name, double fallback) const;

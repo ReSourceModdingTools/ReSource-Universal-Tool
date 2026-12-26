@@ -8,6 +8,7 @@
 #include <filesystem>
 #include <mutex>
 #include <string>
+#include <vector>
 
 #include "../kernel/kernel.hpp"
 #include "../kernel/registry.hpp"
@@ -39,9 +40,11 @@ class Host
     virtual double time() const = 0;
     // The entity of a handle, null when it is gone.
     virtual void* entity(std::uint32_t handle) const = 0;
-    // The NPC of a handle: null when it is gone, is no NPC, or has not made a decision since the plugin started.
+    // The NPC of a handle: null when it is gone or is no NPC.
     // Use this, not entity(), before reading NPC fields of a handle that came from outside (script, an event).
     virtual void* npc(std::uint32_t handle) const = 0;
+    // Every NPC on the game's own list, also those that never make a decision, a Tick for one.
+    virtual std::vector<std::uint32_t> npcs() const = 0;
     // What the core reads of an NPC at a decision, read now. False when decision events are off.
     virtual bool snapshot(void* npc, Snapshot& out) const = 0;
     // Module callbacks already run under the plugin's lock. Code that enters from elsewhere on the frame thread

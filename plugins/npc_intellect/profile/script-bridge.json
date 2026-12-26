@@ -934,6 +934,17 @@
     ]
    }
   ],
+  "outfit.named_skin": [
+   {
+    "function": "NpcIntellect_WearNamedSkin",
+    "signature": "bool functionref( entity, string, int )",
+    "args": [
+     { "type": "entity", "from": "source" },
+     { "type": "string", "from": "skin" },
+     { "type": "int", "from": "drawn" }
+    ]
+   }
+  ],
   "outfit.top_health": [
    {
     "function": "NpcIntellect_SetTopHealth",

@@ -45,7 +45,7 @@ QUANTILES = (0.02, 0.1, 0.25, 0.5, 0.75, 0.9, 0.98)
 COLOR, SPECULAR = '$basetexture', '$reflectiontint'
 MAPS = (COLOR, SPECULAR, '$bumpmap')
 GLOSS = '$gloss'
-VERTEX_TYPES, MATERIAL_KINDS = ('', '_skn', '_fix'), ('_sknp', '_skn', '_rgdp', '_rgd')
+VARIANT = re.compile(r'(_skn|_fix)?(_frame_float32)?(_(skn|rgd|wld|ptc)[a-z]?)?')  # vertex type, tangent encoding, type of the asset
 SLOTS = {COLOR: '0', '$bumpmap': '1', GLOSS: '2', SPECULAR: '3'}  # texture slots of a skinned RPAK material
 BC1, BC3, BC4, BC7 = {13, 20}, {15}, {'BC4'}, {'BC7'}
 DDS_FORMATS = {  # DXGI format or FourCC
@@ -431,12 +431,16 @@ def _write_thumbnail(data, level):
 # ---------------------------------------------------------------- materials and pieces
 
 
-def exported_material(root, name):
-    """The file of a material in an RPAK export or a port: the vertex type of the shader is added to the name, and a
-    port adds the type of the material asset behind it."""
+def exported_materials(root, name):
+    """The files of a material in an RPAK export or a port: the vertex type of the shader is added to the name, and a
+    port adds the encoding of the tangents and the type of the material asset behind it."""
     base = Path(root) / 'material' / name
-    names = (base.name + end + kind + '.json' for kind in ('', *MATERIAL_KINDS) for end in VERTEX_TYPES)
-    return next((p for p in map(base.with_name, names) if p.is_file()), None)
+    found = (p for p in base.parent.glob(base.name + '*.json') if VARIANT.fullmatch(p.stem.removeprefix(base.name)))
+    return sorted(found, key=lambda p: (len(p.stem), p.stem))
+
+
+def exported_material(root, name):
+    return next(iter(exported_materials(root, name)), None)
 
 
 def read_material(root, name):

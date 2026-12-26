@@ -235,25 +235,21 @@
         RSR_TUT_STATE("report.more_open", ImGui::GetStateStorage()->GetBool(ImGui::GetID("report-more")));
         if (ui::more_options("report-more", 3))
         {
-            ui::prop_label("Source camos");
-            changed |= checkbox("##camos", "convert-camos", true);
-            tip("Convert camo-enabled model materials automatically, preserving source patterns and skin families. "
-                "Automatically locates and extracts the ordered camo registry and DDS textures from the selected "
-                "source package context.");
-            ui::prop_label("Camo registry");
+            ui::prop_label("Camo list");
             ImGui::SetNextItemWidth(-m.icon_button - m.space_s);
             // Reinspect once the path is committed, not on every keystroke (each rescan starts an inspection run).
-            ImGui::InputTextWithHint("##source-camo-palette", "Find automatically", &pref("camo-palette"));
+            ImGui::InputTextWithHint("##source-camo-list", "Find automatically", &pref("camo-list"));
             changed |= ImGui::IsItemDeactivatedAfterEdit();
-            tip("Optional registry override (DTBL/TXLS JSON, SET or STGS export). Leave empty for automatic "
-                "source-package discovery and extraction; order is never guessed from filenames.");
+            tip("The ordered list of the source game's camo patterns. Leave empty to find it in the source packages. "
+                "To choose another one, pick a DTBL, TXLS or STGS export or a SET file.\n"
+                "Ported camos need the RePaintCompanion plugin in the game. It comes with RUT.");
             ImGui::SameLine(0, m.space_s);
             if (rsr::browse_icon(false))
             {
                 const auto path = pick();
                 if (!path.empty())
                 {
-                    pref("camo-palette") = path;
+                    pref("camo-list") = path;
                     changed = true;
                 }
             }

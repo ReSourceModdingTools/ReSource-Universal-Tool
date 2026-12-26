@@ -596,9 +596,10 @@ RSR_TUTORIAL("report.settings", "report", "Choose how things are converted", "Wh
         .focus("report.panel.props")
         .missing("Deduplicate is on the Port settings tab on the right.");
     tile_step(t, "More options",
-              "\"Source camos\" converts the weapon camouflage patterns that belong to a model. \"Camo registry\" is "
-              "the list of those patterns. Leave it empty to let RePort find it in your source packages. \"Verbose "
-              "logs\" writes more detail to the log, which is useful when you ask someone for help.")
+              "Models keep their camos. \"Camo list\" is the list of the camouflage patterns. Leave it empty to let "
+              "RePort find it in your source packages. In the game the camos need the RePaintCompanion plugin, which "
+              "comes with RUT. \"Verbose logs\" writes more detail to the log, which is useful when you ask someone "
+              "for help.")
         .open("report.show", "packages/settings")
         .target("report.settings.more")
         .focus("report.panel.props")

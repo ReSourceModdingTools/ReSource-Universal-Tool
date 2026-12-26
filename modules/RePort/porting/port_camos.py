@@ -17,7 +17,7 @@ FLAG = 0x40000  # glue flag: the game puts the camo of the entity in SLOT of thi
 SLOT = 8
 LISTS = 'texture_list/camo_skins/'
 PLUGIN = 'RePaintCompanion'
-PLUGIN_NOTE = f'The {PLUGIN} plugin is needed for them in the game. It comes with RUT.'
+PLUGIN_NOTE = f'In the game they need the {PLUGIN} plugin, which comes with RUT.'
 # What the converted shaders call the detail texture, for a finished material that has no slot roles.
 DETAIL_NAMES = ('detailMap', 'detailColorMap')
 

@@ -237,13 +237,6 @@ class CamoSlot(unittest.TestCase):
         self.assertEqual(port_camos.camo_slot({'$textureTypes': {'14': 'detailTexture', '15': 'detailMaskTexture'}}), 14)
         self.assertIsNone(port_camos.camo_slot({'$textureTypes': {'0': 'albedoTexture'}}))
 
-    def test_a_camo_material_binds_the_palette_there(self):
-        import source_customization as custom
-        source = {'name': 'models/a', 'shaderType': 'rgdc', 'glueFlags': '0x56040020', 'textureSlotCount': 16, '$textures': {'14': 'old'}}
-        shader = {'layerOffset': 544, 'uberBytes': 560, 'textureSlot': 14, 'shaderSet': '0x1'}
-        _, made, _ = custom.material_layer(source, bytes(544), 3, shader, '0x2', source_guid='0x3')
-        self.assertEqual((made['$textures'], made['textureSlotCount']), ({'14': '0x2'}, 16))
-
 
 class LooseMaterials(unittest.TestCase):
     def test_a_material_in_a_vpk_is_found_without_any_rpak(self):

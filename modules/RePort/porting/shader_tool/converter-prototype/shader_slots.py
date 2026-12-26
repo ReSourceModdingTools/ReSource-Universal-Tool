@@ -4,7 +4,7 @@ import hashlib
 from pathlib import Path
 import struct
 
-from source_palette_dxbc import chunks, instructions, operand_end, retail_checksum
+from dxbc_container import chunks, instructions, operand_end, retail_checksum
 
 _RESOURCE = 7  # operand type t#
 _DECLARES_RESOURCE = (88, 161, 162)  # typed, raw, structured

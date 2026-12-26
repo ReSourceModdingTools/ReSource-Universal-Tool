@@ -432,7 +432,7 @@ void function Damage( entity player )
 	vector direction = ThrowDirection( player, titan )
 	vector hatch = SpotOf( titan )
 	titan.TakeDamage( damage, player, player, {
-		scriptType = DF_RODEO | DF_EXPLOSION | DF_STOPS_TITAN_REGEN,
+		scriptType = DF_EXPLOSION | DF_STOPS_TITAN_REGEN,
 		forceKill = false,
 		damageSourceId = eDamageSourceId.rodeo_battery_removal,
 		origin = titan.GetOrigin(),

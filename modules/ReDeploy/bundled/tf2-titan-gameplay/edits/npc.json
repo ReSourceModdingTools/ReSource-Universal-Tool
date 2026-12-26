@@ -571,7 +571,10 @@
 			"in": "",
 			"at": "^\\w[\\w ]* function CheckRodeoRiderHitsTitan\\(",
 			"do": "uncomment",
-			"to": "^\\}"
+			"to": "^\\}",
+			"words": {
+				"\t\tDamageInfo_AddCustomDamageType( damageInfo, DF_RODEO )": ""
+			}
 		},
 		{
 			"in": "",
@@ -579,7 +582,7 @@
 			"do": "uncomment",
 			"to": "^\\}",
 			"words": {
-				"damageTypes.rodeoBatteryRemoval": "( DF_RODEO | DF_EXPLOSION | DF_STOPS_TITAN_REGEN )"
+				"DamageInfo_GetCustomDamageType( damageInfo ) != damageTypes.rodeoBatteryRemoval": "DamageInfo_GetDamageSourceIdentifier( damageInfo ) != eDamageSourceId.rodeo_battery_removal"
 			}
 		},
 		{
@@ -605,7 +608,10 @@
 		{
 			"in": "PlayerOrNPCTitanTookDamage",
 			"at": "^bool rodeoDamage",
-			"do": "uncomment"
+			"do": "uncomment",
+			"words": {
+				"( ( DamageInfo_GetCustomDamageType( damageInfo ) & DF_RODEO ) > 0 )": "IsValid( soul ) && IsRodeoDamage( soul, damageInfo )"
+			}
 		},
 		{
 			"in": "PlayerOrNPCTitanTookDamage",
@@ -628,6 +634,8 @@
 				"soulOwner.SetDoomed()": "soulOwner.SetUseDoomedAnims( true )",
 				"soulOwner.ClearDoomed()": "soulOwner.SetUseDoomedAnims( false )",
 				"\tstring settings = GetSoulPlayerSettings( titanSoul )\n": "",
+				"\t\tentity soulOwner = titanSoul.GetTitan()": "\t\tsoulOwner = titanSoul.GetTitan()",
+				"\t\tif ( expect int( lastAttackInfo.scriptType ) & DF_BURN_CARD_WEAPON )\n\t\t\textraDeathInfo.scriptType = expect int( extraDeathInfo.scriptType ) | DF_BURN_CARD_WEAPON\n": "",
 				"SetHealth( doomedHealth )": "SetHealth( int( doomedHealth ) )",
 				"SetMaxHealth( maxDoomedHealth )": "SetMaxHealth( int( maxDoomedHealth ) )"
 			}
@@ -706,7 +714,7 @@
 			"in": "CalculateHealthFloorForDamage",
 			"at": "^if \\( IsRodeoDamageFromBatteryPack",
 			"do": "uncomment",
-			"to": "return minint"
+			"to": "^\\*/$"
 		},
 		{
 			"in": "TitanSegmentedHealth_OnDamage_Thread",
@@ -818,7 +826,10 @@
 			"in": "TitanStandUp",
 			"at": "^entity soul",
 			"do": "uncomment",
-			"to": "SetStanceStand"
+			"to": "SetStanceStand",
+			"words": {
+				"entity soul = titan.GetTitanSoul()": "entity soul = expect entity( titan.GetTitanSoul() )"
+			}
 		},
 		{
 			"in": "",

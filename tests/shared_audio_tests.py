@@ -193,6 +193,20 @@ class SharedAudio(unittest.TestCase):
         self.assertEqual(self.lists(), {'One', 'Two', 'Own'})
         self.assertTrue(value['ok'])
 
+    def test_a_bank_that_is_asked_for_comes_along_when_its_mod_is_off(self):
+        script = self.game / 'mods/Own/scripts/vscripts/own.gnut'
+        script.parent.mkdir(parents=True)
+        script.write_text('EmitSoundOnEntity( player, "Only.One" ) // "shot"\n')
+        value = redeploy.set_enabled(self.game, 'Test.One', False)
+        self.assertEqual(self.lists(), {'Own', 'ReSourceSharedAudio'})
+        self.assertIn('mods/Own asks for 1 of its events, such as only_one', value['warnings'][0])
+        self.assertFalse(redeploy.merge(self.game)['changed'])
+        redeploy.set_enabled(self.game, 'Test.Two', False)  # 1 bank whose own mod is off still needs the shared one
+        self.assertEqual(set(shared_bank.Bank(self.ship / 'resource_shared_audio.mbnk').events), {'shot', 'only_one', 'quiet'})
+        script.write_text('EmitSoundOnEntity( player, "own" )\n')
+        redeploy.merge(self.game)
+        self.assertFalse((self.ship / 'resource_shared_audio.mbnk').exists())
+
     def test_a_changed_member_is_merged_again(self):
         redeploy.merge(self.game)
         write_bank(self.ship, 'two_bank', 2, 1, {'tone': b'new tones'}, {'shot': [('play', 'tone')]})

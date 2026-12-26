@@ -852,24 +852,32 @@ def merge_plan(game, text):
 
 def audio_plan(game, text):
     """The shared sound bank for the mods that status list text enables, and that text with the mod's own status."""
-    values, rows, unreadable = _status_values(text), [], []
+    values, rows, askers, unreadable = _status_values(text), [], [], []
     for root in _walk(game / MODS_DIR, unreadable)[0]:
-        if not (root / SHARED_AUDIO['marker']).is_file():
-            continue
         try:
             mod_id = _settings(root)[0].get(ID_KEY.casefold()) or ''
         except (OSError, ValueError, IndexError):
             continue
-        rows.append({'root': _rel(root, game), 'enabled': values.get(mod_id.casefold()) in SHARED_AUDIO['status_values']})
-    value = sharedaudio.plan(game, rows, {**SHARED_AUDIO, 'mods_dir': MODS_DIR, 'settings_file': SETTINGS_FILE})
+        route, enabled = _rel(root, game), values.get(mod_id.casefold()) in SHARED_AUDIO['status_values']
+        if enabled:
+            askers.append(route)
+        if (root / SHARED_AUDIO['marker']).is_file():
+            rows.append({'root': route, 'enabled': enabled})
+    value = sharedaudio.plan(game, rows, {**SHARED_AUDIO, 'mods_dir': MODS_DIR, 'settings_file': SETTINGS_FILE}, askers)
     own = SHARED_AUDIO['mod'][ID_KEY]
     if value['banks'] or own.casefold() in values:
         text = status_text(text, own, bool(value['banks']))
     return value, text
 
 
+def _needed(audio):
+    """What to say about the banks that are in the shared bank although their mod is off."""
+    return [f'The sound bank {bank} stays in the shared bank although its mod is off: {root} asks for {len(events)} of its events, such as {events[0]}'
+            for bank, asked in sorted(audio['needed'].items()) for root, events in asked.items()]
+
+
 def _finish(game, txn, raw, text):
-    """Write the merged overrides, the shared sound bank and then the status list, once, in an open transaction."""
+    """(merged files, warnings): write the merged overrides, the shared sound bank and then the status list, once, in an open transaction."""
     value, text = merge_plan(game, text)
     for route, data in value['writes'].items():
         txn.change(route, data)
@@ -878,7 +886,7 @@ def _finish(game, txn, raw, text):
     data = _encode_like(raw or b'', text)
     if data != raw:
         txn.change(f'{MODS_DIR}/{STATUS_LIST}', data)
-    return value['files']
+    return value['files'], _needed(audio)
 
 
 def merge(game, dry_run=False):
@@ -890,13 +898,14 @@ def merge(game, dry_run=False):
     value, text = merge_plan(game, before)
     audio, text = audio_plan(game, text)
     changed = bool(value['writes'] or audio['writes'] or audio['build']) or text != before
-    out = {'ok': True, 'changed': changed, 'merged': value['files'], 'shared_audio': audio['banks'], 'dry_run': dry_run, 'transaction': None}
+    out = {'ok': True, 'changed': changed, 'merged': value['files'], 'shared_audio': audio['banks'], 'dry_run': dry_run, 'transaction': None,
+           'warnings': _needed(audio)}
     if dry_run or not changed:
         return out
     _game_closed(game)
     project = _project_hash(game)
     with _begin(game, 'merge', OVERRIDES['merge']['mod'][ID_KEY]) as txn:
-        out['merged'] = _finish(game, txn, raw, before)
+        out['merged'], out['warnings'] = _finish(game, txn, raw, before)
     return {**out, 'voices': refresh_voices(game, project), 'transaction': txn.id, 'backup': str(txn.folder)}
 
 
@@ -946,10 +955,10 @@ def set_enabled(game, ident, enabled, force=False):
         return {'ok': True, 'changed': False, 'mod': mod['folder'], 'id': mod['id'], 'enabled': enabled, 'transaction': None, 'shares_status_with': same}
     project = _project_hash(game)
     with _begin(game, 'enable' if enabled else 'disable', mod['id']) as txn:
-        merged = _finish(game, txn, raw, text)
+        merged, needed = _finish(game, txn, raw, text)
     voices = refresh_voices(game, project)
     warnings = [text + ('; enable one of them too, the game crashes on an empty slot' if enabled else '; it now reads an empty slot and the game crashes on use')
-                for text in broken]
+                for text in broken] + needed
     if not enabled and mod['ownership']['search_path_files']:
         warnings.append(f'{mod["ownership"]["search_path_files"]} loose files stay on the GAME search path while disabled (SDK code read; paks, scripts and overrides stop)')
     if not enabled and mod['required']:
@@ -981,7 +990,7 @@ def uninstall(game, ids, files=()):
         for ident in ids:
             if ident.casefold() in listed:
                 text = status_text(text, ident, False)
-        merged = _finish(game, txn, raw, text) if text is not None else []
+        merged = _finish(game, txn, raw, text)[0] if text is not None else []
     for folder in folders:
         for sub in sorted((p for p in (game / MODS_DIR / folder).rglob('*') if p.is_dir()), key=lambda p: -len(p.parts)):
             _drop_empty(sub)
@@ -1137,7 +1146,8 @@ def install(game, source, *, folder=None, replace=False, enable=None, dry_run=Fa
         for mod in plan['mods'] if enable else ():
             text = status_text(text, mod['id'], True)
         if text is not None:
-            plan['merged'] = _finish(game, txn, raw, text)
+            plan['merged'], needed = _finish(game, txn, raw, text)
+            plan.setdefault('warnings', []).extend(needed)
     plan.update(transaction=txn.id, backup=str(txn.folder))
     if voices:
         plan['voices'] = refresh_voices(game, project)

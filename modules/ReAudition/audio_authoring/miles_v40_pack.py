@@ -13,6 +13,7 @@ import struct
 import sys
 import wave
 import audio_profiles
+from bank_states import free_start, moved
 from miles_v40_occlusion import (
     chain_controllers,
     controller_inputs,
@@ -1284,6 +1285,9 @@ def build_project(ship, spec, base, out, *, legacy_source_event=None, stock_proj
         scripts.append(switch_script)
     if legacy_source_event:
         selection_bytes = 4
+    state_start = free_start(ship, bank_name, selection_bytes // 4)
+    event_data_bytes = moved(event_directory, event_data_bytes, state_start)
+    selection_bytes += 4 * state_start
     initial_read = len(stream)
     stream[:0x20] = stream_header(-1, initial_read, build_tag)
     stream.extend(stream_tail)

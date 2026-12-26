@@ -915,8 +915,7 @@ def refresh_voices(game, before):
     if _project_hash(game) in (None, before):
         return []
     import universal_replug as replug
-    names = [replug._dll_name(i['files'][0]) for i in replug.listing(game)['bundled'] if (i.get('voices') or {}).get('installed')]
-    return replug.voices(game, names)['voices'] if names else []
+    return replug.refresh_voices(game)
 
 
 def set_enabled(game, ident, enabled, force=False):

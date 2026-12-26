@@ -35,6 +35,7 @@ def plan(game, mods, rules):
     mods: [{root, enabled}] in load order, each with a marker. rules: profile "shared_audio".
     Returns {banks: the names in the shared bank, build: whether it has to be made, writes: {route: bytes | None}, receipt, rules}.
     """
+    import bank_states
     import mod_banks
     import shared_bank
 
@@ -48,7 +49,9 @@ def plan(game, mods, rules):
         if mod['enabled'] and names and all(p.is_file() and shared_bank.is_authored(p, project) for p in files):
             members.append(mod['root'])
             banks += [n for n in names if n not in banks]
-    if len(banks) < 2:
+    numbers = bank_states.ranges(ship) if banks else {}
+    meet = {name for pair in bank_states.shared(numbers) for name in pair}
+    if len(banks) < 2 and not meet.intersection(banks):
         members, banks = [], []
     wanted = {f"{mod['root']}/{rules['list']}": None if mod['root'] in members else (game / mod['root'] / rules['marker']).read_bytes()
               for mod in mods}
@@ -59,7 +62,7 @@ def plan(game, mods, rules):
             old = json.loads(receipt.read_text(encoding='utf-8'))
         except (OSError, ValueError):
             old = {}
-        build = {k: old.get(k) for k in row} != row or not old.get('files') or old['files'] != _hashes(ship, name)
+        build = {k: old.get(k) for k in row} != row or not old.get('files') or old['files'] != _hashes(ship, name) or name in meet
         body = ''.join(f'\t"{key}"\t\t"{value}"\n' for key, value in rules['mod'].items())
         wanted[f"{root}/{rules['settings_file']}"] = f'"Mod"\n{{\n{body}}}\n'.encode()
         wanted[f"{root}/{rules['list']}"] = f'{{\n    name: "{name}"\n}}\n'.encode()

@@ -9,27 +9,13 @@ when several have it (r5apex 0x1409AFB70), so the last member wins here too.
 from pathlib import Path
 import hashlib
 import struct
-import zlib
 
-from miles_records import expand_event, extent, u16, u32
+from bank_states import EXTERNAL, NONE, event_records, free_start, is_authored, references, used
+from miles_records import u32
 from miles_v40_pack import add_bank_row, align, append, bank_file, bank_tables, stream_header
 
-NONE = 0xFFFFFFFF
-EXTERNAL = 0x80000000
 SOURCE_ROW, STREAM_HEAD = 0x48, 0x20
-# The parameter of a play that is an expression when its flag at 0x7C is set.
-PLAY_FLAGS = ((1, 0x3C), (4, 0x38), (32, 0x50), (64, 0x40), (128, 0x44), (512, 0x48))
-PLAY_EXPRESSIONS = (0x1C, 0x20, 0x24, 0x28)
-PROJECT_BODY, PROJECT_TAG = 8, 0xFC
-
-
-def is_authored(path, project=None):
-    """Whether RUT made this bank (its id comes from its name), for this sound project if one is given."""
-    with Path(path).open('rb') as stream:
-        head = stream.read(0x14)
-    if head[:8] != b'KNBC\x28\0\0\0' or u32(head, 0x0C) != zlib.crc32(('ReVerberate/' + Path(path).stem).encode()):
-        return False
-    return project is None or u32(head, 0x10) == u32(Path(project).read_bytes(), PROJECT_TAG)
+PROJECT_BODY = 8
 
 
 def with_row(project, name):
@@ -59,7 +45,7 @@ class Bank:
         with self.stream.open('rb') as stream:
             head = stream.read(STREAM_HEAD)
         self.resident = u32(head, 0x08)
-        self.build_tag, self.states = u32(data, 0x10), u32(data, 0xC4) // 4
+        self.build_tag, (self.first_state, self.end_state) = u32(data, 0x10), used(data)
         if u32(data, 0xAC) != 1 or head[:4] != b'RTSC' or u32(head, 0x10) != self.build_tag:
             raise ValueError(f'{self.path.name} and its stream do not belong together')
         rows, first = u32(data, 0x48), u32(data, 0x50)
@@ -68,13 +54,7 @@ class Bank:
             ref, index = struct.unpack_from('<II', data, rows + 8 * i)
             at = first + SOURCE_ROW * index
             self.sources[self.text(ref)] = data[at : at + SOURCE_ROW]
-        self.events = {}
-        for i in range(u32(data, 0xB0)):
-            ref, at = struct.unpack_from('<II', data, u32(data, 0x68) + 8 * i)
-            at += u32(data, 0x70)
-            size, packed = struct.unpack_from('<HH', data, at)
-            raw = data[at + 4 : at + 4 + packed]
-            self.events[self.text(ref)] = raw if size == packed else expand_event(raw, size)
+        self.events = {self.text(ref): raw for ref, raw in event_records(data)}
         self.by_name = {name.casefold(): name for name in self.events}
 
     def text(self, ref):
@@ -89,86 +69,6 @@ class Bank:
         """(bank, event) a reference to an event names; the bank is None when it names no bank."""
         parts = self.text(ref).removeprefix('/').split('/')
         return (parts[0], parts[1]) if len(parts) == 2 else (None, parts[-1])
-
-
-def records(raw):
-    """(offset, opcode, size) of every action of an event."""
-    at = 0
-    while at < len(raw):
-        extent(raw, at, 4)
-        opcode = raw[at] & 15
-        size = 4 if opcode == 10 else 4 * u16(raw, at + 2)
-        if size < 4:
-            raise ValueError('An event action has no length')
-        extent(raw, at, size)
-        yield at, opcode, size
-        at += size
-
-
-def references(raw):
-    """(offset, kind) of every word of an event that means something only inside its bank."""
-    for at, opcode, size in records(raw):
-        record = raw[at : at + size]
-        if opcode == 0:
-            yield from ((at + offset, kind) for offset, kind in _play_references(record))
-        elif opcode == 1:
-            yield from ((at + 4, 'name'), (at + 8, 'name'))
-        elif opcode == 2 and record[8] & 0x40:
-            yield at + 4, 'target'
-        elif opcode == 8:
-            yield from ((at + 12 + 4 * i, 'event') for i in range(record[4]))
-            if record[5]:
-                yield at + 8, 'expression'
-        elif opcode == 9:
-            yield at + 16, 'name'
-        elif opcode == 11:
-            yield from ((at + 4 + 4 * i, 'name') for i in range(record[1]))
-        elif opcode == 12:
-            yield from ((at + offset, 'expression') for flag, offset in ((1, 8), (2, 12)) if record[1] & flag)
-
-
-def _play_references(record):
-    extent(record, 0, 0x80)
-    yield from ((offset, 'expression') for offset in PLAY_EXPRESSIONS)
-    yield from ((offset, 'expression') for flag, offset in PLAY_FLAGS if u32(record, 0x7C) & flag)
-    yield from ((0x30, 'chain'), (0x54, 'name'), (0x64, 'state'))
-    route = 4 * u16(record, 0x6E)
-    for _ in range((record[6] & 15) + 1):
-        flags = u16(record, route + 2)
-        if flags & 0x8000:
-            yield route + 8, 'expression'
-        route += 16 + 8 * (flags & 0xFFF)
-    groups, layers, tree, table = (4 * u16(record, offset) for offset in (0x72, 0x74, 0x76, 0x7A))
-    seen = set()
-    for index in range(record[0x61]):
-        group = groups + 4 * u16(record, table + 2 * index)
-        flags = u16(record, group + 0x12)
-        yield from ((group + offset, 'expression') for flag, offset in ((2, 0x34), (0x200, 0x54)) if flags & flag)
-        for i in range(record[group + 4]):
-            layer = layers + 4 * record[group + 6] + 0x20 * i
-            if layer in seen:
-                continue
-            seen.add(layer)
-            flags = u16(record, layer + 4)
-            yield from ((layer + offset, 'expression') for flag, offset in ((1, 8), (2, 0x10)) if flags & flag)
-            if u32(record, layer) != NONE:
-                root = tree + 4 * u32(record, layer)
-                yield from _selector_references(record, root, root, seen)
-
-
-def _selector_references(record, node, root, seen):
-    if ('node', node) in seen:
-        return
-    seen.add(('node', node))
-    extent(record, node, 8)
-    tag, _, count = struct.unpack_from('<BBH', record, node)
-    if tag & 7 == 0:
-        yield node + 4, 'source'
-        return
-    yield node + (4 if tag & 7 == 5 else 8), 'expression' if tag & 7 == 5 else 'state'
-    table = node + (16 if tag & 0x80 else 12)
-    for i in range(count):
-        yield from _selector_references(record, root + 4 * u16(record, table + 2 * i), root, seen)
 
 
 def _digest_rows(bank):
@@ -223,8 +123,9 @@ def merge(paths, name, slot, bank_hash, languages, out):
     sources, by_content, used_names = {}, {}, {}
     state_base, states = {}, 0
     for bank in banks:
-        state_base[bank.name] = states
-        states += bank.states
+        state_base[bank.name] = states - bank.first_state
+        states += bank.end_state - bank.first_state
+    first_state = free_start(banks[0].path.parent, name, states)
     files = {bank.name: bank.stream.open('rb') for bank in banks}
 
     def expression(bank, ref):
@@ -293,7 +194,7 @@ def merge(paths, name, slot, bank_hash, languages, out):
     writers = {
         'name': lambda bank, ref: intern(bank.text(ref)), 'source': source, 'event': event,
         'target': lambda bank, ref: event(bank, ref, True), 'expression': expression, 'chain': chain,
-        'state': lambda bank, ref: ref + state_base[bank.name],
+        'state': lambda bank, ref: first_state + state_base[bank.name] + ref,
     }
     # Both constants every bank starts with stay at the start: a play that sets no curve refers to offset 0.
     expression(banks[0], 0)
@@ -303,7 +204,7 @@ def merge(paths, name, slot, bank_hash, languages, out):
             raw = bytearray(bank.events[label])
             for at, kind in list(references(bytes(raw))):
                 value = u32(raw, at)
-                if value != NONE and (kind == 'state' or not value & EXTERNAL):
+                if not value & EXTERNAL:
                     struct.pack_into('<I', raw, at, writers[kind](bank, value))
             blobs[new_names[bank.name, label]] = bytes(raw)
         directory, data = bytearray(), bytearray()
@@ -346,7 +247,7 @@ def merge(paths, name, slot, bank_hash, languages, out):
         for file in files.values():
             file.close()
     tables = bank_tables(source_directory, source_data, directory, data, strings, expressions, chains, resident, len(languages))
-    bank_data = bank_file(name, slot, bank_hash, build_tag, tables, len(by_content), len(blobs), max(4, 4 * states))
+    bank_data = bank_file(name, slot, bank_hash, build_tag, tables, len(by_content), len(blobs), 4 * (first_state + max(1, states)))
     (out / f'{name}.mbnk').write_bytes(bank_data)
     for index, language in enumerate(languages):
         (out / f'{name}_{language}.mstr').write_bytes(stream_header(index, STREAM_HEAD, build_tag))

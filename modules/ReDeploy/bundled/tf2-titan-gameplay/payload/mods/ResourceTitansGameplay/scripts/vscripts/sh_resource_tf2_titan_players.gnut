@@ -73,6 +73,8 @@ struct
 	array<string> kits
 	// Asked once, because each question to a mod that is not there writes an error into the log.
 	bool noLoadouts = false
+#else
+	bool dashHeld = false
 #endif
 } file
 
@@ -91,6 +93,9 @@ void function ResourceTF2TitanPlayers_Init()
 #else
 	// The character button of the keyboard and of the gamepad (down) is the Titan button.
 	RegisterConCommandTriggeredCallback( "+scriptCommand5", TitanButtonPressed )
+	// The jump button makes a Titan dash.
+	RegisterConCommandTriggeredCallback( "+jump", TitanDashPressed )
+	RegisterConCommandTriggeredCallback( "-jump", TitanDashReleased )
 	RegisterSignal( "PetTitanModeChanged" )
 	PrecacheParticleSystem( HATCH_BOLT_FX )
 	PrecacheParticleSystem( SEGMENT_LOST_FX )
@@ -244,8 +249,24 @@ void function TitanButtonPressed( entity player )
 		return
 	}
 	// The core is the equipment of a Titan.
-	player.ClientCommand( "+offhand3" )
-	player.ClientCommand( "-offhand3" )
+	ActivateOffhandWeaponByIndex( OFFHAND_EQUIPMENT )
+}
+
+void function TitanDashPressed( entity player )
+{
+	if ( player != GetLocalClientPlayer() || !IsAlive( player ) || !player.IsTitan() || IsWatchingReplay() )
+		return
+	file.dashHeld = true
+	player.ClientCommand( "+dodge" )
+}
+
+// Also released by a player who left the Titan in between.
+void function TitanDashReleased( entity player )
+{
+	if ( !file.dashHeld )
+		return
+	file.dashHeld = false
+	player.ClientCommand( "-dodge" )
 }
 
 void function ServerCallback_RodeoerEjectWarning( int soulHandle, float delay )

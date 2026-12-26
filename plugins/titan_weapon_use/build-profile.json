@@ -1,0 +1,8 @@
+{
+ "format": "resource-plugin-build-v1",
+ "name": "ResourceTitanWeaponUse",
+ "standard": "c++20",
+ "sources": [
+  "titan_weapon_use.cpp"
+ ]
+}

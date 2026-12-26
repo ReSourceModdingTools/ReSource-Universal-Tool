@@ -12,6 +12,9 @@
   "sources": [
     "tf2"
   ],
+  "plugins": [
+    "titan_weapon_use"
+  ],
   "mods": [
     "ResourceTitanGameplay"
   ],

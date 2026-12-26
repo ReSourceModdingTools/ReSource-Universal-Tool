@@ -9,6 +9,11 @@
 			]
 		},
 		{
+			"in": "",
+			"at": "^global function ClientCommand_TitanDisembark$",
+			"do": "uncomment"
+		},
+		{
 			"in": "TitanEmbark_Init",
 			"at": "^AddClientCommandCallback\\( \"TitanStand\"",
 			"do": "uncomment"
@@ -631,6 +636,38 @@
 			"do": "replace",
 			"text": [
 				"\treturn cockpitModelName in TitanModels || file.added.contains( cockpitModelName )"
+			]
+		}
+	],
+	"sh_codecallbacks.gnut": [
+		{
+			"in": "CodeCallback_CanUseEntity",
+			"at": "^if \\( ent == player \\)$",
+			"do": "replace",
+			"to": "^\\}$",
+			"text": [
+				"\t// A Titan that uses itself lets its Pilot out.",
+				"\tif ( ent == player )",
+				"\t{",
+				"\t\t#if SERVER",
+				"\t\t\t// The client does not know these.",
+				"\t\t\tif ( IsPlayerDisembarking( player ) || IsPlayerEmbarking( player ) )",
+				"\t\t\t\treturn false",
+				"\t\t#endif",
+				"\t\treturn player.IsTitan()",
+				"\t}"
+			]
+		},
+		{
+			"in": "CodeCallback_OnUseEntity",
+			"at": "^if \\( useInputFlags & USE_INPUT_DEFAULT \\)$",
+			"do": "before",
+			"text": [
+				"\t#if SERVER",
+				"\t\tif ( ent == player && player.IsTitan() )",
+				"\t\t\tClientCommand_TitanDisembark( player, [] )",
+				"\t#endif",
+				""
 			]
 		}
 	]

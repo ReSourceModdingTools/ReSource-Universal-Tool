@@ -1,28 +1,16 @@
-"""Bounded cross-process single-producer cache lock using an owned directory."""
+"""One producer per cache key, also between programs."""
 
 from contextlib import contextmanager
 from pathlib import Path
-import time
+
+from rut_file_lock import file_lock
 
 
 @contextmanager
-def producer_lock(cache_root, key, timeout=30):
+def producer_lock(cache_root, key):
     if len(key) != 64 or any(c not in '0123456789abcdef' for c in key):
         raise ValueError('Invalid cache lock identity')
     root = Path(cache_root).absolute()
     root.mkdir(parents=True, exist_ok=True)
-    lock = root / ('.' + key + '.lock')
-    deadline = time.monotonic() + timeout
-    while True:
-        try:
-            lock.mkdir()
-            break
-        except FileExistsError:
-            if time.monotonic() >= deadline:
-                raise ValueError('Cache producer is busy or a previous run left a lock; no cached assets were changed')
-            time.sleep(0.05)
-    try:
+    with file_lock(root / ('.' + key + '.lock')):
         yield
-    finally:
-        # Never recursively remove or follow anything placed into a lock path.
-        lock.rmdir()

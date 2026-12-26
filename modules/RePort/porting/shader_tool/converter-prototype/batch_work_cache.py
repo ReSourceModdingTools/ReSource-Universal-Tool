@@ -21,6 +21,7 @@ import json
 import os
 from pathlib import Path
 import re
+from rut_file_lock import file_lock
 import shutil
 import stat
 import struct
@@ -128,45 +129,11 @@ def _atomic(path, data, *, readonly=False):
 _LOCAL_LOCKS = tuple(threading.RLock() for _ in range(1024))
 
 
-def _transient_lock_error(exc):
-    return getattr(exc, 'winerror', None) in (5, 32, 33)
-
-
 @contextmanager
 def _lock(path):
-    with _LOCAL_LOCKS[hash(path) % len(_LOCAL_LOCKS)]:
-        start = time.monotonic()
-        denied_since = None
-        while True:
-            try:
-                path.mkdir(parents=False)
-                break
-            except FileExistsError:
-                denied_since = None
-            except PermissionError as exc:
-                if not _transient_lock_error(exc):
-                    raise
-                if denied_since is None:
-                    denied_since = time.monotonic()
-                if time.monotonic() - denied_since >= 2:
-                    raise
-            if time.monotonic() - start > 120:
-                raise RuntimeError(
-                    'Work-cache key is locked; use a fresh cache after interrupted producers: ' + str(path)
-                )
-            time.sleep(0.025)
-        try:
-            yield
-        finally:
-            release = time.monotonic()
-            while True:
-                try:
-                    path.rmdir()
-                    break
-                except PermissionError as exc:
-                    if not _transient_lock_error(exc) or time.monotonic() - release >= 2:
-                        raise
-                    time.sleep(0.025)
+    # The local lock spares threads of this program the look at the disk.
+    with _LOCAL_LOCKS[hash(path) % len(_LOCAL_LOCKS)], file_lock(path):
+        yield
 
 
 def _receipt(path):

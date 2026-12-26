@@ -86,6 +86,17 @@
 				"\tPAS_VANGUARD_SHIELD,",
 				"\tPAS_WARPFALL,"
 			]
+		},
+		{
+			"in": "PlayerHasPassive",
+			"at": "^return player\\.HasPassive\\( passive \\)$",
+			"do": "before",
+			"text": [
+				"\t// passives are bits of a player; an NPC Titan reaches this as the owner of a sonar pulse",
+				"\tif ( !player.IsPlayer() )",
+				"\t\treturn false",
+				""
+			]
 		}
 	],
 	"sh_consts.gnut": [

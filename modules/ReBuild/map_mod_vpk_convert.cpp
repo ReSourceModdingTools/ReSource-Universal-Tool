@@ -655,7 +655,8 @@ void convert(const Path &mod, MapModVpkConvertResult &out, bool dry_run, Changes
     if (!own_files && fs::exists(mod / folder.path, ec))
         out.warnings.push_back("The empty VPK folder could not be removed: " + path_text(folder.path));
 }
-void repair(const Path &mod, MapModRepairResult &out, bool dry_run, Changes &changes)
+void repair(const Path &mod, MapModRepairResult &out, bool dry_run, Changes &changes,
+            const std::vector<std::string> &map_paks)
 {
     auto receipt = open_mod(mod);
     out.resource_mod = true;
@@ -674,6 +675,12 @@ void repair(const Path &mod, MapModRepairResult &out, bool dry_run, Changes &cha
     std::set<std::string> global;
     for (const auto &name : *every_map)
         global.insert(lower(name));
+    std::set<std::string> declared;
+    for (const auto &name : map_paks)
+    {
+        check(!global.contains(lower(name)), "The mod declares that every map needs this package: " + name);
+        declared.insert(lower(name));
+    }
     // Each change adds to what the file holds, so a file that was changed after RUT built the mod is repaired too. Its
     // receipt row stays as it is, and with it the difference that shows the change.
     const auto listed = [&](const std::string &route) {
@@ -689,12 +696,14 @@ void repair(const Path &mod, MapModRepairResult &out, bool dry_run, Changes &cha
     std::map<std::string, Platform> platforms; // by lower-case folder
     std::vector<std::pair<std::string, Bytes>> packages;
     // A package can have copies for other platforms that were added later, for a dedicated server for example.
-    std::map<std::string, std::set<std::string>> named; // the receipt's packages by the folder of all platforms
+    std::map<std::string, std::set<std::string>> named; // the map's packages by the folder of all platforms
     for (const auto &[key, file] : receipt.files)
         if (const auto path = checked_relative(key); path_text(path.extension()) == ".rpak")
             named[path_text(path.parent_path().parent_path())].insert(path_text(path.filename()));
-    for (const auto &[root, names] : named)
+    auto missing = declared;
+    for (auto &[root, names] : named)
     {
+        names.insert(declared.begin(), declared.end());
         if (root.empty() || !fs::is_directory(mod / checked_relative(root)))
             continue;
         std::vector<Path> folders;
@@ -709,6 +718,7 @@ void repair(const Path &mod, MapModRepairResult &out, bool dry_run, Changes &cha
                 if (!fs::is_regular_file(mod / checked_relative(route)))
                     continue;
                 platforms[lower(path_text(checked_relative(route).parent_path()))].paks.insert(name);
+                missing.erase(name);
                 const auto view = file_view(mod / checked_relative(route));
                 if (resident_model_room(view->span()).empty())
                     continue;
@@ -721,41 +731,52 @@ void repair(const Path &mod, MapModRepairResult &out, bool dry_run, Changes &cha
             }
     }
 
+    check(missing.empty(), "The mod has no such package: " + (missing.empty() ? "" : *missing.begin()));
     std::vector<std::pair<std::string, std::string>> preloads; // path and new text; empty text takes the file out
     std::vector<LevelPak> level;
     const auto text_of = [&](const std::string &route) {
         const auto bytes = read_file(mod / checked_relative(route));
         return std::string(bytes.begin(), bytes.end());
     };
-    if (!lists_done)
-        for (auto &[folder, platform] : platforms)
+    std::set<std::string> undeclared;
+    std::error_code ec; // a row of the user's can be anything
+    for (auto &[folder, platform] : platforms)
+    {
+        const auto route = folder + "/" + PakLists::preload_file;
+        if (!fs::is_regular_file(mod / checked_relative(route)))
+            continue;
+        const auto text = text_of(route);
+        const auto context = lower(path_text(path_utf8(folder).filename())) == lower(PakLists::server_platform)
+                                 ? PakContext::server
+                                 : PakContext::client;
+        std::set<std::string> moved;
+        for (const auto &row : preload_paks(text))
         {
-            const auto route = folder + "/" + PakLists::preload_file;
-            if (!fs::is_regular_file(mod / checked_relative(route)))
+            const auto name = lower(row);
+            if (global.contains(name) || name == level_name)
                 continue;
-            const auto text = text_of(route);
-            const auto context = lower(path_text(path_utf8(folder).filename())) == lower(PakLists::server_platform)
-                                     ? PakContext::server
-                                     : PakContext::client;
-            std::set<std::string> moved;
-            for (const auto &row : preload_paks(text))
+            if (!platform.paks.contains(name))
             {
-                const auto name = lower(row);
-                if (!platform.paks.contains(name) || global.contains(name) || name == level_name ||
-                    !moved.insert(name).second)
-                    continue;
-                const auto known = std::ranges::find(level, name, [](const LevelPak &pak) { return lower(pak.name); });
-                if (known == level.end())
-                    level.push_back({row, context});
-                else if (known->context != context)
-                    known->context = PakContext::both;
+                if (fs::is_regular_file(mod / path_utf8(folder) / path_utf8(row), ec) && undeclared.insert(name).second)
+                    out.warnings.push_back("Added after RUT built the mod, so it still loads on every map: " + row +
+                                           ". If only this map needs it, repair the mod with --map-pak " + row);
+                continue;
             }
-            if (!moved.empty())
-                preloads.emplace_back(route, preload_without(text, moved));
+            // Of a repaired mod only what is declared now moves; another row was put back by the user.
+            if ((lists_done && !declared.contains(name)) || !moved.insert(name).second)
+                continue;
+            const auto known = std::ranges::find(level, name, [](const LevelPak &pak) { return lower(pak.name); });
+            if (known == level.end())
+                level.push_back({row, context});
+            else if (known->context != context)
+                known->context = PakContext::both;
         }
+        if (!moved.empty())
+            preloads.emplace_back(route, preload_without(text, moved));
+    }
     for (const auto &pak : level)
         out.map_paks.push_back(pak.name);
-    if (lists_done && packages.empty())
+    if (lists_done && packages.empty() && level.empty())
     {
         out.already = true;
         return;
@@ -826,10 +847,11 @@ bool change_mod(const Path &mod, Result &out, std::string &error, bool dry_run, 
 struct ModSelection
 {
     std::vector<Path> folders;
+    std::vector<std::string> map_paks;
     bool every{}, dry_run{};
 };
-// Args: --mod DIR or --mods DIR, [--dry-run].
-ModSelection select_mods(std::span<const std::string> args)
+// Args: --mod DIR or --mods DIR, [--dry-run]; of a repair also [--map-pak NAME]..., with --mod.
+ModSelection select_mods(std::span<const std::string> args, bool repairs = false)
 {
     std::string mod, mods;
     ModSelection out;
@@ -841,6 +863,14 @@ ModSelection select_mods(std::span<const std::string> args)
             out.dry_run = true;
             continue;
         }
+        if (repairs && key == "--map-pak")
+        {
+            check(i + 1 < args.size(), key + " needs the name of a package");
+            const auto name = checked_relative(args[++i]);
+            check(!name.has_parent_path() && path_text(name.extension()) == ".rpak", "Not the name of a package: " + args[i]);
+            out.map_paks.push_back(args[i]);
+            continue;
+        }
         check(key == "--mod" || key == "--mods", "Unknown option: " + key);
         check(i + 1 < args.size() && !args[i + 1].empty(), key + " needs a folder");
         auto &value = key == "--mod" ? mod : mods;
@@ -849,6 +879,7 @@ ModSelection select_mods(std::span<const std::string> args)
     }
     check(mod.empty() != mods.empty(), "Give either --mod or --mods");
     out.every = !mods.empty();
+    check(!out.every || out.map_paks.empty(), "--map-pak belongs to 1 mod, so give --mod");
     if (!out.every)
         out.folders.push_back(plain_folder(path_utf8(mod)));
     else
@@ -870,15 +901,19 @@ bool convert_map_mod_vpks(const Path &mod, MapModVpkConvertResult &out, std::str
 {
     return change_mod(mod, out, error, dry_run, convert);
 }
-bool repair_map_mod(const Path &mod, MapModRepairResult &out, std::string &error, bool dry_run)
+bool repair_map_mod(const Path &mod, MapModRepairResult &out, std::string &error, bool dry_run,
+                    const std::vector<std::string> &map_paks)
 {
-    return change_mod(mod, out, error, dry_run, repair);
+    return change_mod(mod, out, error, dry_run,
+                      [&](const Path &folder, MapModRepairResult &result, bool dry, Changes &changes) {
+                          repair(folder, result, dry, changes, map_paks);
+                      });
 }
 int run_map_mod_repair(std::span<const std::string> args)
 {
     try
     {
-        const auto selection = select_mods(args);
+        const auto selection = select_mods(args, true);
         std::size_t repaired = 0, ready = 0, already = 0, skipped = 0, failed = 0;
         std::ostringstream rows;
         const char *comma = "";
@@ -894,7 +929,7 @@ int run_map_mod_repair(std::span<const std::string> args)
                     ++skipped;
                     continue;
                 }
-                good = repair_map_mod(folder, result, error, selection.dry_run);
+                good = repair_map_mod(folder, result, error, selection.dry_run, selection.map_paks);
             }
             catch (const std::exception &problem)
             {

@@ -42,9 +42,11 @@ struct MapModRepairResult
 // Brings a map mod an earlier RUT built to what the packager writes today: a package the mod does not declare for every
 // map leaves preload.rson for the map's own list, and a model package gets the room the game needs (map_pak_lists.hpp and
 // rpak_resident_models.hpp have the reasons). Other lines of both lists stay as they are. Backup, failure, dry_run and the
-// recognition of mods work as for the conversion.
-bool repair_map_mod(const std::filesystem::path &mod, MapModRepairResult &out, std::string &error, bool dry_run = false);
-// The arguments and return values of run_map_mod_vpk_convert.
+// recognition of mods work as for the conversion. The receipt does not know a package that was added to the mod later, so it
+// stays on every map with a warning; `map_paks` declares such packages as needed by the mod's map only.
+bool repair_map_mod(const std::filesystem::path &mod, MapModRepairResult &out, std::string &error, bool dry_run = false,
+                    const std::vector<std::string> &map_paks = {});
+// The arguments and return values of run_map_mod_vpk_convert, and [--map-pak NAME]... with --mod.
 int run_map_mod_repair(std::span<const std::string> args);
 void test_map_mod_vpk_convert();
 }

@@ -524,6 +524,35 @@ void test_repair()
              "no backup was kept, or the repair is not complete");
     }
     {
+        // A package that was added to the mod later: only its declaration moves it, before or after the first repair.
+        Fixture f("repair-declared");
+        f.install();
+        const std::string late = "fixture_late.rpak";
+        write(f.mod / path_utf8(pak_route(late)), resident_model_fixture(4096, 1000, 3096));
+        auto names = preload_paks(text_of(f.mod / path_utf8(preload)));
+        names.push_back(late);
+        write(f.mod / path_utf8(preload), bytes(preload_list(names)));
+        const auto lists = [&](std::string_view where) {
+            const auto file = f.mod / path_utf8(preload); // goes away with its last package
+            const auto global = fs::exists(file) ? preload_paks(text_of(file)) : std::vector<std::string>{};
+            const auto level = level_paks(text_of(f.mod / path_utf8(own_level_list("fixture_mod", map_name))));
+            const bool with_map = std::ranges::any_of(level, [&](const LevelPak &pak) { return pak.name == late; });
+            need((std::ranges::find(global, late) != global.end()) == !with_map, "the package is in 2 lists or in none");
+            return with_map == (where == "map");
+        };
+        const auto first = repaired(f);
+        need(lists("every map") && std::ranges::any_of(first.warnings, [&](const auto &w) { return w.find(late) != w.npos; }),
+             "a package without a declaration was moved or not reported");
+        MapModRepairResult result;
+        std::string error;
+        const auto before = snapshot(f.base);
+        need(!repair_map_mod(f.mod, result, error, false, {"not_there.rpak"}) && snapshot(f.base) == before,
+             "a package that is not in the mod was accepted");
+        need(repair_map_mod(f.mod, result, error, false, {late}) && result.map_paks == std::vector{late} && lists("map"),
+             "the declared package did not move: " + error);
+        need(repair_map_mod(f.mod, result, error, false, {late}) && result.already, "a second declaration changed the mod");
+    }
+    {
         Fixture f("repair-rollback");
         f.install();
         const auto before = snapshot(f.base);

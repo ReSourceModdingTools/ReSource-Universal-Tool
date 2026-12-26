@@ -174,6 +174,28 @@ def _commented(lines, first, last):
     return out
 
 
+def _cut_block(lines, plain, first, at, end):
+    """Close and reopen a block comment that the lines from at to end are only a part of. What is left of it stays a comment."""
+    start = None
+    for i in range(first, len(lines)):
+        if start is None and lines[i].lstrip().startswith('/*') and i in plain:
+            start = i
+        if start is None or '*/' not in lines[i]:
+            if start is None and i > end:
+                break
+            continue
+        if start <= end < i:
+            if any(plain[k].strip() for k in range(end + 1, i + 1)):
+                lines[end + 1] = '/*' + lines[end + 1]
+            else:
+                del lines[end + 1:i + 1]
+        if start < at <= i:
+            lines[at - 1] += ' */'
+        start = None
+        if i >= end:
+            break
+
+
 def _uncomment(lines, edit):
     first, last = _function(lines, edit.get('in'))
     place, plain = edit.get('in') or 'the file', _commented(lines, first, last)
@@ -198,6 +220,7 @@ def _uncomment(lines, edit):
         if old not in text:
             raise ValueError(f'does not have "{old}" in the commented part "{edit["at"]}" of {place}')
         text = text.replace(old, new)
+    _cut_block(lines, plain, first, at, end)
     lines[at:end + 1] = text.split('\n')
 
 

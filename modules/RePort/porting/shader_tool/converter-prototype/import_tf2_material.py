@@ -38,7 +38,7 @@ from import_animated_spline_vmt import (
 from import_animated_billboard_vmt import ANIMATED_BILLBOARD_ROUTES, animated_billboard_route
 from import_basic_vmt import BASIC_VMT_ROUTES, basic_profile, import_basic_vmt
 from import_layered_skn import import_layered_skn, layered_profile
-from import_unlit_trans_skn import UNLIT_LAYOUTS as UNLIT_TRANS_LAYOUTS, import_unlit_trans_skn, unlit_trans_profile
+from import_unlit_trans_skn import UNLIT_LAYOUTS as UNLIT_TRANS_LAYOUTS, import_unlit_trans_skn, scene_panel_profile, unlit_trans_profile
 from import_unlit_skn import LAYOUTS as UNLIT_LAYOUTS, import_unlit_skn, unlit_profile
 from import_unlit_fix import LAYOUTS as UNLIT_FIX_LAYOUTS, import_unlit_fix, unlit_fix_profile
 from import_holo_skn import HOLO_LAYOUTS, holo_profile, import_holo_skn, FIX_FLAME, FLOAT_HOLO_ROUTE
@@ -940,6 +940,8 @@ def material_route(data, *, target=None, policy='strict'):
         return WLD_COMPATIBLE_ROUTE
     if recognizes_skinned_decal(data):
         return SKNU_ROUTE
+    if layout := scene_panel_profile(data):
+        return SKN_UNLIT_TRANS_ROUTES[layout.guid]
     if family == "skn" and (layout := choose_skin_layout(data)):
         return SKN_COLOR_ROUTES[layout.guid]
     if family == "skn" and (layout := choose_detail_skn_layout(data)):

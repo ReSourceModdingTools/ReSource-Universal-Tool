@@ -24,6 +24,9 @@ from sknp_instancing import color_stages, compile_variant
 HERE = Path(__file__).resolve().parent
 ALBEDO = {"0": "albedoTexture"}
 OPACITY = {"13": "opacityMultiplyTexture"}
+PANEL_ROLES = {"1": "normalTexture", "2": "glossTexture", "3": "specTexture"}
+# The engine gives these to a cockpit glass: a copy of the scene, and how opaque each of its panels is.
+SCENE_PANEL_INPUTS = {"CockpitScreenTexture", "CockpitScreenMaskTexture"}
 CROSSHAIR_ROLES = {"1": "unavailable", "2": "unavailable", "3": "unavailable", "4": "emissiveTexture"}
 
 
@@ -47,6 +50,7 @@ class UnlitLayout:
     emissive_masked: bool = False
     smoke: bool = False
     godray: bool = False
+    scene_panel: bool = False
 
     @property
     def roles(self):
@@ -57,6 +61,7 @@ class UnlitLayout:
             | dict.fromkeys(self.unused_slots, "unavailable")
             | ({"4": "emissiveTexture"} if self.emissive_masked else {})
             | ({"14": "detailTexture"} if self.smoke else {})
+            | (PANEL_ROLES if self.scene_panel else {})
         )
 
 
@@ -196,7 +201,16 @@ UNLIT_LAYOUTS = (
         vertex_tint=True,
         godray=True,
     ),
+    UnlitLayout(
+        0x4E4C25665B62C238,
+        "",
+        "",
+        "Cockpit glass that shows the scene behind it",
+        masked=False,
+        scene_panel=True,
+    ),
 )
+SCENE_PANEL = next(layout for layout in UNLIT_LAYOUTS if layout.scene_panel)
 SOURCE_STATE = (
     SHARED_STATE
     | ZERO_LINKS
@@ -210,7 +224,23 @@ SOURCE_STATE = (
 )
 
 
+def scene_panel_profile(data):
+    """The glass layout when the material's own shader reads the scene copy and the panel mask of the engine.
+
+    Its render state and its material textures are those of an opaque surface; only the shader tells them apart.
+    """
+    from shader_contract import programs
+
+    report = getattr(data, "interface", None)
+    if not report or data.get("shaderType") != "skn":
+        return None
+    names = {resource["name"] for program in programs(report, "pixel") for resource in program["resources"]}
+    return SCENE_PANEL if SCENE_PANEL_INPUTS <= names else None
+
+
 def unlit_trans_profile(data):
+    if panel := scene_panel_profile(data):
+        return panel
     from shader_contract import identified_layout
 
     matches = [layout for layout in UNLIT_LAYOUTS if _match_layout(data, layout) is not None]
@@ -219,6 +249,8 @@ def unlit_trans_profile(data):
 
 
 def _match_layout(data, layout):
+    if layout.scene_panel:
+        return None
     state = SOURCE_STATE
     if layout.additive:
         state = state | {
@@ -265,6 +297,9 @@ def unlit_trans_constants(source, layout):
         if struct.unpack_from("<f", source, 88)[0] != 1 or struct.unpack_from("<f", source, 128)[0] < 0:
             raise ValueError("Unsupported TF|2 crosshair fog scale or emissive alpha mode.")
         used.extend(((160, 372, 3), (176, 208, 1)))
+    if layout.scene_panel:
+        # Color = scene + mask * (surface - scene), and the mask of a running panel is 0. The opacity is that mask.
+        used = [row for row in used if row[0] != 108]
     for old, new, count in used:
         if not all(map(math.isfinite, struct.unpack_from(f"<{count}f", source, old))):
             raise ValueError("Unlit card Uber contains non-finite shader inputs.")
@@ -372,6 +407,9 @@ def import_unlit_trans_skn(data, source_json, root, destination, package_name, m
         "surfaceProp": data["surfaceProp"],
         "surfaceProp2": data.get("surfaceProp2", ""),
     }
+    if layout.scene_panel:
+        # The opaque source draws its copy of the scene; the blended glass leaves the scene itself in place.
+        material |= {"glueFlags": SOURCE_STATE["glueFlags"], "samplers": SHARED_STATE["samplers"]}
     with TemporaryDirectory() as temp:
         wrapper = unlit_wrapper(Path(temp), layout)
         return save_project(destination, package_name, material_name, material, constants, wrapper, textures)

@@ -13,6 +13,12 @@ global function ResourceTF2Titan_BubbleShieldOf
 global function ResourceTF2Titan_LoadoutOfPlayer
 global function ResourceTF2Titan_Title
 global function ResourceTF2Titan_StorePilotPassives
+global function ResourceTF2Titan_StorePilotLook
+global function ResourceTF2Titan_RestorePilotLook
+global function ResourceTF2Titan_TakePilotBody
+global function ResourceTF2Titan_ReturnPilotBody
+global function ResourceTF2Titan_ReadPilots
+global function ResourceTF2Titan_ReadKits
 global function ResourceTF2Titan_RestorePilotPassives
 global function ResourceTF2Titan_GiveSoulPassives
 global function ResourceTF2Titan_Stagger
@@ -45,11 +51,25 @@ const array<string> STAGGER_SOURCES = [
 	"mp_titancore_laser_cannon", "mp_titancore_shift_core", "mp_titancore_siege_mode"
 ]
 
+#if SERVER
+struct PilotBody
+{
+	asset body = $""
+	asset arms = $""
+}
+#endif
+
 struct
 {
 	bool started = false
 #if SERVER
 	table< entity, array<int> > pilotPassives
+	table< entity, PilotBody > pilotLooks
+	table< entity, PilotBody > ownLooks
+	array<PilotBody> pilotBodies
+	array<string> kits
+	// Asked once, because each question to a mod that is not there writes an error into the log.
+	bool noLoadouts = false
 #endif
 } file
 
@@ -117,13 +137,11 @@ bool function ResourceTF2Titan_PlayerHasFastEmbark( entity player )
 		return true
 #if SERVER
 	// The kits come from the Pilot loadouts, if that mod is on.
-	foreach ( string slot in [ "passive1", "passive2" ] )
-	{
-		string kit = SafeCallFunctionString( "string", "", [ "TF2PilotLoadouts_GetSelected( GetEntByIndex( " + player.GetEntIndex() + " ) )." + slot + ".passive" ] )
-		if ( kit == FAST_EMBARK_KIT )
-			return true
-	}
-	return false
+	if ( file.noLoadouts )
+		return false
+	file.kits.clear()
+	file.noLoadouts = !SafeCallFunction( "ResourceTF2Titan_ReadKits", [ "TF2PilotLoadouts_GetSelected( GetEntByIndex( " + player.GetEntIndex() + " ) )" ] )
+	return file.kits.contains( FAST_EMBARK_KIT )
 #else
 	return player == GetLocalClientPlayer() && SafeCallFunctionBool( "TF2PilotLoadouts_HasAppliedKit", false, [ "\"" + FAST_EMBARK_KIT + "\"" ] )
 #endif
@@ -297,5 +315,101 @@ void function Announce( entity player, string title, string name )
 	Announcement_SetPurge( announcement, true )
 	Announcement_SetHideOnDeath( announcement, true )
 	AnnouncementFromClass( player, announcement )
+}
+#endif
+
+#if SERVER
+// A player without a Pilot loadout has none of these fields.
+void function ResourceTF2Titan_ReadKits( table selected )
+{
+	foreach ( string slot in [ "passive1", "passive2" ] )
+	{
+		if ( slot in selected )
+			file.kits.append( expect string( selected[ slot ].passive ) )
+	}
+}
+
+void function ResourceTF2Titan_ReadPilots( table pilots )
+{
+	array<string> names = []
+	foreach ( var name, var pilot in pilots )
+		names.append( expect string( name ) )
+	names.sort()
+	foreach ( string name in names )
+	{
+		PilotBody body
+		body.body = expect asset( pilots[ name ].bodyModel )
+		body.arms = expect asset( pilots[ name ].armsModel )
+		if ( ModelIsPrecached( body.body ) && ModelIsPrecached( body.arms ) )
+			file.pilotBodies.append( body )
+	}
+}
+
+PilotBody function LookOf( entity player )
+{
+	PilotBody look
+	look.body = player.GetModelName()
+	entity arms = player.GetFirstPersonProxy()
+	if ( IsValid( arms ) )
+		look.arms = arms.GetModelName()
+	return look
+}
+
+// A body that differs from the one in the player's settings is an override, and nothing in the game tells which one is set.
+void function SetLook( entity player, PilotBody look )
+{
+	player.SetBodyModelOverride( $"" )
+	player.SetArmsModelOverride( $"" )
+	PilotBody own = LookOf( player )
+	if ( look.body != own.body )
+		player.SetBodyModelOverride( look.body )
+	if ( look.arms != own.arms && look.arms != $"" )
+		player.SetArmsModelOverride( look.arms )
+}
+
+// An override of the Pilot's body would stay on the player as a Titan.
+void function ResourceTF2Titan_StorePilotLook( entity player )
+{
+	file.pilotLooks[ player ] <- player in file.ownLooks ? file.ownLooks[ player ] : LookOf( player )
+	if ( player in file.ownLooks )
+		delete file.ownLooks[ player ]
+	player.SetBodyModelOverride( $"" )
+	player.SetArmsModelOverride( $"" )
+}
+
+void function ResourceTF2Titan_RestorePilotLook( entity player )
+{
+	if ( !( player in file.pilotLooks ) )
+		return
+	SetLook( player, file.pilotLooks[ player ] )
+	delete file.pilotLooks[ player ]
+}
+
+// Only the Pilots of Titanfall 2 can climb on a Titan. Another character gets the body of one for the length of the move.
+void function ResourceTF2Titan_TakePilotBody( entity player, string move )
+{
+	if ( move == "" || player in file.ownLooks || player.Anim_HasSequence( move ) )
+		return
+	if ( file.pilotBodies.len() == 0 && !file.noLoadouts )
+		file.noLoadouts = !SafeCallFunction( "ResourceTF2Titan_ReadPilots", [ "TF2PilotLoadouts_GetCatalog().pilot" ] )
+	file.ownLooks[ player ] <- LookOf( player )
+	foreach ( PilotBody body in file.pilotBodies )
+	{
+		player.SetBodyModelOverride( body.body )
+		if ( !player.Anim_HasSequence( move ) )
+			continue
+		player.SetArmsModelOverride( body.arms )
+		return
+	}
+	printt( "No Pilot body in the game has the move", move, file.pilotBodies.len() )
+	ResourceTF2Titan_ReturnPilotBody( player )
+}
+
+void function ResourceTF2Titan_ReturnPilotBody( entity player )
+{
+	if ( !( player in file.ownLooks ) )
+		return
+	SetLook( player, file.ownLooks[ player ] )
+	delete file.ownLooks[ player ]
 }
 #endif

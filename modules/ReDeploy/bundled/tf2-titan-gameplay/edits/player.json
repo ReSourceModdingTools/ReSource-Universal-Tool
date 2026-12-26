@@ -156,6 +156,64 @@
 			"text": [
 				"\treturn ResourceTF2Titan_PlayerHasFastEmbark( player )"
 			]
+		},
+		{
+			"in": "TitanEmbark_PlayerEmbarks",
+			"at": "^thread FirstPersonSequence\\( sequence, player, titan \\)",
+			"do": "before",
+			"text": [
+				"\tResourceTF2Titan_TakePilotBody( player, sequence.thirdPersonAnim )"
+			]
+		},
+		{
+			"in": "TitanEmbark_PlayerEmbarks",
+			"at": "^// ensure these are cleared regardless",
+			"do": "after",
+			"text": [
+				"\t\t\t\tResourceTF2Titan_ReturnPilotBody( player )"
+			]
+		},
+		{
+			"in": "PlayerDisembarksTitanWithSequenceFuncs",
+			"at": "^PlayerEndsDisembark\\( player, e \\)",
+			"do": "after",
+			"text": [
+				"\t\t\t\tResourceTF2Titan_ReturnPilotBody( player )"
+			]
+		},
+		{
+			"in": "PlayerDisembarksTitanWithSequenceFuncs",
+			"at": "^thread FirstPersonSequence\\( titanSequence, titan \\)",
+			"do": "before",
+			"text": [
+				"\tResourceTF2Titan_TakePilotBody( player, playerSequence.thirdPersonAnim )"
+			]
+		},
+		{
+			"in": "ClientCommand_TitanStand",
+			"at": "^titan\\.s\\.kneelQueued = ",
+			"do": "replace",
+			"text": [
+				"\ttitan.s.kneelQueued <- false"
+			]
+		},
+		{
+			"in": "ForceScriptedEmbark",
+			"at": "^thread PlayAnim\\( player, \"cqb_idle_mp\" \\)",
+			"do": "replace",
+			"text": [
+				"\tif ( player.Anim_HasSequence( \"cqb_idle_mp\" ) )",
+				"\t\tthread PlayAnim( player, \"cqb_idle_mp\" )"
+			]
+		},
+		{
+			"in": "TitanEmbark_PlayerEmbarks",
+			"at": "^thread PlayAnim\\( player, \"cqb_idle_mp\" \\)",
+			"do": "replace",
+			"text": [
+				"\tif ( player.Anim_HasSequence( \"cqb_idle_mp\" ) )",
+				"\t\tthread PlayAnim( player, \"cqb_idle_mp\" )"
+			]
 		}
 	],
 	"mp/_titan_transfer.nut": [
@@ -261,6 +319,14 @@
 			"do": "replace",
 			"text": [
 				"\tplayer.SetPlayerSettingsWithMods( player.p.storedPlayerSettings, player.p.storedPlayerSettingsMods )"
+			]
+		},
+		{
+			"in": "TitanBecomesPilot",
+			"at": "^player\\.SetSkin\\( player\\.s",
+			"do": "before",
+			"text": [
+				"\tResourceTF2Titan_RestorePilotLook( player )"
 			]
 		},
 		{
@@ -378,6 +444,14 @@
 			"do": "replace",
 			"text": [
 				"\t// The mods belong to the settings, not to the weapons."
+			]
+		},
+		{
+			"in": "PilotBecomesTitan",
+			"at": "^player\\.p\\.storedPlayerSettings = ",
+			"do": "before",
+			"text": [
+				"\tResourceTF2Titan_StorePilotLook( player )"
 			]
 		}
 	],

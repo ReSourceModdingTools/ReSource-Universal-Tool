@@ -218,6 +218,7 @@ void function RideTitan( entity player, entity titan )
 		PlayHatch( ride, "hatch_rodeo_down" )
 	TellTitan( titan, ride.enemy ? eResourceTF2RodeoEvent.ENEMY_ATTACHED : eResourceTF2RodeoEvent.FRIEND_ATTACHED, player )
 
+	ResourceTF2Titan_TakePilotBody( player, Pose( ride, "pt_", "rodeo_move_" + way[0] + "_entrance" ) )
 	string sound = "Rodeo_" + ride.kind + "_Rodeo_" + way[1]
 	EmitDifferentSoundsOnEntityForPlayerAndWorld( sound + "_Interior", sound + "_Exterior", player, player )
 	Play( ride, "rodeo_move_" + way[0] + "_entrance", "rodeo_move_back_idle", blend )
@@ -270,6 +271,10 @@ void function Play( Ride ride, string name, string idle, float blend )
 		sequence.firstPersonAnimIdle = Pose( ride, "ptpov_", idle )
 		sequence.thirdPersonAnimIdle = Pose( ride, "pt_", idle )
 	}
+	// Titanfall 2 names a first person idle for the Ogre body that it does not have.
+	entity arms = ride.pilot.GetFirstPersonProxy()
+	if ( IsValid( arms ) && !arms.Anim_HasSequence( sequence.firstPersonAnimIdle ) )
+		sequence.firstPersonAnimIdle = ""
 	sequence.attachment = SPOT
 	sequence.useAnimatedRefAttachment = true
 	sequence.blendTime = blend
@@ -572,6 +577,7 @@ void function EndRide( Ride ride )
 	player.Anim_Stop()
 	player.ClearParent()
 	ClearPlayerAnimViewEntity( player )
+	ResourceTF2Titan_ReturnPilotBody( player )
 	if ( !IsAlive( player ) )
 		return
 	player.AnimViewEntity_SetLerpOutTime( BLEND_OUT )

@@ -714,7 +714,7 @@
 			"in": "CalculateHealthFloorForDamage",
 			"at": "^if \\( IsRodeoDamageFromBatteryPack",
 			"do": "uncomment",
-			"to": "^\\*/$"
+			"to": "^\\s*$"
 		},
 		{
 			"in": "TitanSegmentedHealth_OnDamage_Thread",
